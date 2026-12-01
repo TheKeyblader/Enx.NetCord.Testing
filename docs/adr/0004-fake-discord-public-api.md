@@ -972,7 +972,9 @@ binaire avant la première publication (M6-05).
 /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero.</exception>
 /// <exception cref="ArgumentException"><paramref name="ownerId"/> is the bot and <paramref name="withBot"/> is <see langword="false"/>.</exception>
 /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-/// <exception cref="InvalidOperationException">The owner does not exist in this fake, or the ID was already assigned. Nothing is created.</exception>
+/// <exception cref="InvalidOperationException">
+/// The owner does not exist in this fake, the ID was already assigned in this fake, or the generator violates its contract. Nothing is created.
+/// </exception>
 public SeededGuild Guild(string name, ulong? id = null, bool withBot = true, ulong? ownerId = null);
 
 // SeededGuild
@@ -980,6 +982,12 @@ public SeededGuild Guild(string name, ulong? id = null, bool withBot = true, ulo
 /// <remarks>The owner is a member of the guild. Remains readable after the fake has been disposed.</remarks>
 public ulong OwnerId { get; }
 ```
+
+La remarque de la classe `SeededGuild` dit aujourd'hui que la poignée garde « the fake and an
+ID, never mutable state ». Elle reste vraie avec `OwnerId`, à condition de le dire : une phrase
+s'y ajoute, du type « The owner ID is kept too: it never changes, since the fake has no
+ownership transfer. ». Si un transfert de propriété est un jour modélisé, `OwnerId` devra lire
+l'état ou être renommé.
 
 Exemples d'usage dans des tests (pseudo-code) :
 
@@ -1085,9 +1093,13 @@ async Task LeaveGuild_BotIsTheOwner_Returns50055()
 
 **Tâches impactées.**
 
-- **M1-DEBT-09** (en cours) cite UR-026 dans la puce « Propriétaire » de la skill : `M1-06` la
-  réécrit ensuite.
+- **M1-DEBT-09** (fusionnée) a fait citer UR-026 et M1-ADR-04D par la puce « Propriétaire » de
+  la skill `fake-rest-endpoint` : `M1-06` réécrit cette puce sur l'invariant.
 - **M2-10, M3-ADR-09, M3-02** : § 4.
+- **M3-ADR-09, commande de test qui retire le bot d'une guilde** (renvoyée par 04B, § 3) : elle
+  doit tenir l'invariant « le propriétaire est membre ». Quand le bot est propriétaire, elle
+  refuse le retrait, comme `DELETE /users/@me/guilds/{guild_id}` rend `50055` ; elle ne laisse
+  jamais une guilde dont le propriétaire n'est plus membre.
 - **M4-REST-05** : remplace la règle provisoire du § 3 et lit le propriétaire stocké.
 
 **Tâche à créer** (l'orchestrateur l'ajoute à `docs/roadmap.md`) :
@@ -1096,14 +1108,22 @@ async Task LeaveGuild_BotIsTheOwner_Returns50055()
   `SeededGuild.OwnerId`, propriétaire synthétique et adhésion du propriétaire dans le commit de
   création et dans `GuildCreated`, `OwnerId` non nullable, retrait d'`EffectiveOwnerId` et des
   replis, règle provisoire unique « bot ou propriétaire » (timeout compris), migration des tests
-  ci-dessus, skill `fake-rest-endpoint` — rest-implementer — M1-ADR-04D, M1-REST-10, M1-DEBT-09
-  (même puce de skill). À placer avant la suite de M1-ADR-04E, qui touche aussi `SeededGuild.cs`.
+  ci-dessus, notes de parité (ci-dessous), skill `fake-rest-endpoint` — rest-implementer —
+  M1-ADR-04D, M1-REST-10. À placer avant la suite de M1-ADR-04E, qui touche aussi
+  `SeededGuild.cs`.
 
 **Parité.** Aucune ligne promue ni exclue par cet amendement. `M1-06` mettra à jour les notes de
 `rest.md` pour `GET /guilds/{guild_id}`, `GET /users/@me/guilds`,
 `DELETE /users/@me/guilds/{guild_id}`, `DELETE /guilds/{guild_id}/members/{user_id}`,
 `PATCH /guilds/{guild_id}/members/{user_id}` et les lignes de ban, et celles de `errors.md` pour
 `50013` et `50055`. Ces lignes restent 🟡 : UR-019, UR-025 et UR-027 sont ouverts.
+
+L'hypothèse 3 d'**UR-016** est caduque pour sa partie « `owner_id` d'une guilde sans
+propriétaire dans l'état = ID du bot » : il n'y a plus de guilde sans propriétaire. `M1-06`
+retire donc de la note `rest.md` de `GET /guilds/{guild_id}` le passage sur `owner_id` et son
+« à confirmer (UR-016) », ainsi que le renvoi à UR-026 des notes de `GET /users/@me/guilds` et
+de `DELETE /users/@me/guilds/{guild_id}`. Les autres points d'UR-016 (`region`,
+`approximate_presence_count`, limites) restent ouverts.
 
 ---
 
@@ -1125,11 +1145,14 @@ l'expose pas. Deux besoins restent sans réponse publique :
 - **Un ban dans une guilde sans le bot.** Le REST y répond `50001` : un test passe par l'état
   (`State.BanGuildUser(StateCaller.Fixture, …)`, `Rest/Bans/UnbanAndBulkBanTests.cs:82`).
 
-Sources (`discord-api-docs` @ `639452bd`) : un ban porte `user` et `reason`, nulle si absente ;
-l'utilisateur banni n'a pas à être membre ; `PUT /guilds/{guild_id}/bans/{user_id}` déclenche
-`GUILD_BAN_ADD` (`developers/resources/guild.mdx:1185-1200`). L'expulsion qui l'accompagne
-déclenche `GUILD_MEMBER_REMOVE` (`developers/events/gateway-events.mdx:866`). L'ordre de ces
-deux events et la forme de la purge sont les hypothèses d'UR-027.
+Sources (`discord-api-docs` @ `639452bd`) : `PUT /guilds/{guild_id}/bans/{user_id}` déclenche
+`GUILD_BAN_ADD` (`developers/resources/guild.mdx:1185-1200`), et le retrait d'un membre
+`GUILD_MEMBER_REMOVE` (`developers/events/gateway-events.mdx:866`). Un ban porte `user` et
+`reason`, nulle si absente (`GuildBanResponse` de la spec @ `65423001`). Que l'utilisateur banni
+n'ait pas à être membre n'est écrit dans aucune de ces pages : c'est un comportement connu de
+Discord, déjà celui de l'état depuis M1-REST-09 (`BanUserInput`, test
+`Rest/Bans/BanUserTests.cs:56`). L'ordre des deux events et la forme de la purge sont les
+hypothèses d'UR-027.
 
 ### Options
 
@@ -1378,6 +1401,13 @@ IDs plutôt que les gestes).
 
 `Message` garde ses trois premiers paramètres sur les trois poignées.
 
+**Chaque poignée garde sa documentation actuelle** : son `<summary>`, sa `<remarks>` sur la date
+tirée d'un `id` explicite, ses `<param>` et ses exceptions, dont celle de `SeededDMChannel`
+(« the author is unknown or is not a participant of the channel »). L'amendement n'y ajoute
+que deux choses : `<param name="options">` et, dans l'`InvalidOperationException`, la clause
+« or the channel already has 250 pinned messages ». Le bloc ci-dessous montre ces ajouts sur la
+doc de `SeededTextChannel` ; il ne remplace pas celle des deux autres poignées.
+
 ```csharp
 namespace Enx.NetCord.Testing;
 
@@ -1393,8 +1423,13 @@ public sealed class SeededMessageOptions
     public bool Pinned { get; init; }
 }
 
-// SeededTextChannel, SeededVoiceChannel, SeededDMChannel — replaces Message(string content, ulong authorId, ulong? id = null)
+// SeededTextChannel (same two additions on SeededVoiceChannel and SeededDMChannel, whose own docs are kept)
+// — replaces Message(string content, ulong authorId, ulong? id = null)
 /// <summary>Creates a message by the specified user and returns the message ID.</summary>
+/// <remarks>
+/// With an explicit <paramref name="id"/> the message timestamp is the millisecond encoded in that ID, so a test can
+/// compose a snowflake to seed an old message; fixtures need not be created in chronological order.
+/// </remarks>
 /// <param name="content">The message content.</param>
 /// <param name="authorId">The ID of a user of this fake.</param>
 /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
@@ -1443,6 +1478,9 @@ async Task SeedMessage_Pinned_IsListedNewestPinFirstWithoutSystemMessage()
   système (`CreateMessageInput(…, Type: 1)`), sans que cet amendement en décide.
 - L'état publie un fait de plus pour un message créé épinglé (`ChannelPinsUpdated`) : seul
   changement de comportement interne.
+- `SeedGuard.Describe` gagne un message pour `StateFailureKind.MaxPins`, que le seed ne
+  rencontrait pas : « Channel {id} already has 250 pinned messages. ». Sans lui, l'exception du
+  251ᵉ pin porterait le texte par défaut du refus d'état.
 - UR-018 est levé pour son point 2 (pas de seed public de pin) ; son point 1 (`pinned_at` à la
   seconde) reste la règle, étendue au seed.
 
