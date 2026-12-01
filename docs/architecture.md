@@ -118,6 +118,11 @@
   l'interception, puis le handler : contrôles métier et commit sous le verrou de l'ADR 0003.
   Hors verrou : sérialisation, ajout des en-têtes de quota, puis enregistrement de la tentative.
   Un échec local est journalisé sans réponse HTTP fictive.
+- `X-Audit-Log-Reason` : le pipeline lit l'en-tête, le décode d'URL (NetCord l'encode avec
+  `Uri.EscapeDataString`) et l'expose aux validateurs par `FakeRestRequest.AuditLogReason`,
+  `null` s'il est absent. Seuls les bans s'en servent, comme raison du ban ; les autres routes
+  (expulsion, rôles, salons) l'ignorent encore. Aucun journal d'audit avant M4-REST-08, et le
+  fake ne borne pas la longueur, que Discord limite à 512 caractères.
 - `DiscordError` est le catalogue interne de fabriques d'erreurs (statut HTTP et corps JSON), avec un arbre
   `errors` pour `50035` ([catalogue](parity/errors.md)). Pour une route non implémentée,
   `FakeDiscordOptions.UnimplementedRoutes` choisit `Lenient` (défaut : 404, code `0`) ou
