@@ -355,7 +355,7 @@ internal sealed partial class FakeDiscordState
             ulong? syntheticOwnerId = input.OwnerId is null ? ResolveNewId(null, now) : null;
             if (syntheticOwnerId == id)
             {
-                throw new InvalidOperationException($"The snowflake {id} was already assigned in this fake.");
+                throw new InvalidOperationException($"The snowflake {id} allocated for the owner collides with the guild's explicit ID.");
             }
 
             _assigned.Add(id);

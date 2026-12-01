@@ -109,6 +109,8 @@ public sealed class DiscordSeedTests
         Assert.Empty(membership.RoleIds);
         Assert.Equal(created.Guild.CreatedAt, membership.JoinedAt);
         Assert.Empty(discord.Journal.Snapshot());
+        Assert.Equal(guild.Id + 1, guild.OwnerId); // the owner's ID follows the guild's, with the default generator
+        Assert.Equal(guild.OwnerId + 1, discord.Seed.User("next"));
     }
 
     [Fact]
@@ -214,6 +216,7 @@ public sealed class DiscordSeedTests
         var b = without.Seed.Guild("g", withBot: false);
 
         Assert.Equal(b.Id, a.Id);
+        Assert.Equal(b.OwnerId, a.OwnerId);
         Assert.Equal(without.Seed.User("u"), with.Seed.User("u"));
     }
 

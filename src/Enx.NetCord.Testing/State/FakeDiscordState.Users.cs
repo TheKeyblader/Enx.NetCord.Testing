@@ -6,7 +6,7 @@ namespace Enx.NetCord.Testing.State;
 /// <param name="Guild">The guild.</param>
 /// <param name="Owner">Whether the bot owns the guild: the stored owner of the guild is the bot (<c>false</c> for a default seeded guild).</param>
 /// <param name="Permissions">The permission bits the bot holds in the guild: the OR of the <c>@everyone</c> role and of its roles, with no channel overwrite.</param>
-/// <param name="MemberCount">The number of members of the guild, the bot included.</param>
+/// <param name="MemberCount">The number of members of the guild: every member, the bot and the owner included.</param>
 internal sealed record CurrentUserGuild(GuildSnapshot Guild, bool Owner, ulong Permissions, int MemberCount);
 
 internal sealed partial class FakeDiscordState

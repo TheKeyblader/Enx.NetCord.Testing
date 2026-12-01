@@ -185,6 +185,35 @@ public sealed class GuildStateTests
     }
 
     [Fact]
+    public void CreateGuild_OwnerIdAllocatedEqualToTheExplicitGuildId_ThrowsAndCreatesNothing()
+    {
+        var ids = new ScriptedGenerator(timestamp => IdAt(timestamp, 5));
+        var state = NewState(ids: ids);
+        using var subscription = state.SubscribeGateway();
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => state.CreateGuild(new CreateGuildInput("g", Id: IdAt(Start, 5))));
+
+        Assert.Contains("collides with the guild's explicit ID", exception.Message, StringComparison.Ordinal);
+        Assert.Empty(Drain(subscription));
+        var projection = state.TakeProjection();
+        Assert.Empty(projection.Guilds);
+        Assert.Empty(projection.Users);
+    }
+
+    [Fact]
+    public void CreateGuild_DefaultGenerator_AllocatesTheOwnerRightAfterTheGuildAndTheNextIdAfterTheOwner()
+    {
+        var state = NewState();
+
+        var guild = state.CreateGuild(new CreateGuildInput("g")).Value.Guild;
+        var next = state.CreateUser(new CreateUserInput("alice")).Id;
+
+        Assert.Equal(guild.Id + 1, guild.OwnerId);
+        Assert.Equal(guild.OwnerId + 1, next);
+    }
+
+    [Fact]
     public void CreateGuild_UnknownOwner_FailsBeforeAnyAllocation()
     {
         var ids = new ScriptedGenerator(timestamp => IdAt(timestamp, 1));
