@@ -137,6 +137,7 @@ public sealed class DeleteMessageTests
         await rest.DeleteMessageAsync(general.Id, message.Id, cancellationToken: Ct);
 
         Assert.Null(discord.State.FindMessage(general.Id, message.Id));
+        Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests.Single(r => r.Method == "DELETE").StatusCode);
     }
 
     [Fact]
@@ -181,6 +182,7 @@ public sealed class DeleteMessageTests
     // Order of refusals: 10003/50001 and 10008 come before the message type.
     [Fact]
     [Parity("DELETE /channels/{channel_id}/messages/{message_id}")]
+    [Parity("50001")]
     [Parity("50021")]
     public async Task DeleteMessageAsync_SystemMessageOfAChannelTheBotCannotSee_Returns50001NotTheTypeError()
     {
