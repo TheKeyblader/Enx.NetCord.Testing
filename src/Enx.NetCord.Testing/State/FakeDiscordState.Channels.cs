@@ -20,7 +20,7 @@ internal sealed partial class FakeDiscordState
     /// <param name="input">The channel to create.</param>
     /// <returns>
     /// The channel, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/>,
-    /// <see cref="StateFailureKind.MaxGuildChannels"/>, <see cref="StateFailureKind.InvalidChannelType"/> (a DM, or a value that is
+    /// <see cref="StateFailureKind.MaxGuildChannels"/>, <see cref="StateFailureKind.InvalidChannelType"/> (a private channel, or a value that is
     /// not a channel type), <see cref="StateFailureKind.InvalidChannelParent"/>, <see cref="StateFailureKind.ChannelParentNotCategory"/>,
     /// <see cref="StateFailureKind.ChannelCannotHaveParent"/>, <see cref="StateFailureKind.ChannelParentFull"/>,
     /// <see cref="StateFailureKind.InvalidChannelName"/>, <see cref="StateFailureKind.InvalidChannelTopic"/>,
@@ -45,7 +45,7 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.MaxGuildChannels, guild.Id);
             }
 
-            if (!Enum.IsDefined(input.Kind) || input.Kind == ChannelKind.Dm)
+            if (!Enum.IsDefined(input.Kind) || ChannelTraits.Of(input.Kind).Family == ChannelFamily.Private)
             {
                 return new StateFailure(StateFailureKind.InvalidChannelType, guild.Id);
             }

@@ -69,6 +69,11 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.UnknownUser, input.AuthorId);
             }
 
+            if (!MayActIn(channel, author.Id))
+            {
+                return new StateFailure(StateFailureKind.NotChannelRecipient, channel.Id);
+            }
+
             var now = ReadClock();
             if (input is { EnforceNonce: true, Nonce: { } nonce }
                 && _nonces.TryGetValue((author.Id, nonce), out var prior)

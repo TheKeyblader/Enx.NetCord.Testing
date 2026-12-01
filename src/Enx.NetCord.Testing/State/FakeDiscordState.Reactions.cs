@@ -36,6 +36,11 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.UnknownUser, userId);
             }
 
+            if (!MayActIn(channel, userId))
+            {
+                return new StateFailure(StateFailureKind.NotChannelRecipient, channel.Id);
+            }
+
             var reaction = FindReaction(message, emoji);
             if (reaction is null)
             {

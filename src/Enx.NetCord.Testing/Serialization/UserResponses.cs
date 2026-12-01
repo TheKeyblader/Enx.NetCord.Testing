@@ -118,3 +118,52 @@ internal sealed class PrivateChannelResponse
     [JsonPropertyName("recipients")]
     public required List<UserResponse> Recipients { get; init; }
 }
+
+/// <summary>The Discord <c>PrivateGroupChannelResponse</c> (type 3), a group DM (ADR 0014, § 6).</summary>
+internal sealed class PrivateGroupChannelResponse
+{
+    /// <summary>Gets the channel ID.</summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+
+    /// <summary>Gets the channel type; <c>3</c> for a group DM.</summary>
+    [JsonPropertyName("type")]
+    public required int Type { get; init; }
+
+    /// <summary>Gets the ID of the last message.</summary>
+    [JsonPropertyName("last_message_id")]
+    public string? LastMessageId { get; init; }
+
+    /// <summary>Gets the channel flags.</summary>
+    [JsonPropertyName("flags")]
+    public required int Flags { get; init; }
+
+    /// <summary>Gets the timestamp of the last pin.</summary>
+    [JsonPropertyName("last_pin_timestamp")]
+    public string? LastPinTimestamp { get; init; }
+
+    /// <summary>Gets the recipients: the participants other than the bot, in order; empty when the bot is alone.</summary>
+    [JsonPropertyName("recipients")]
+    public required List<UserResponse> Recipients { get; init; }
+
+    /// <summary>Gets the group name, written as <c>null</c> for an unnamed group.</summary>
+    [JsonPropertyName("name")]
+    public required string? Name { get; init; }
+
+    /// <summary>Gets the icon hash, written as <c>null</c> for none.</summary>
+    [JsonPropertyName("icon")]
+    public required string? Icon { get; init; }
+
+    /// <summary>Gets the ID of the creator of the group.</summary>
+    [JsonPropertyName("owner_id")]
+    public required string OwnerId { get; init; }
+
+    /// <summary>Gets whether the channel is managed by an application via the <c>gdm.join</c> OAuth2 scope.</summary>
+    [JsonPropertyName("managed")]
+    public required bool Managed { get; init; }
+
+    /// <summary>Gets the ID of the application that created the group; omitted when there is none (the spec does not admit <c>null</c>).</summary>
+    [JsonPropertyName("application_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ApplicationId { get; init; }
+}

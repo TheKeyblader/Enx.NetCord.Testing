@@ -98,6 +98,22 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
     NetCord : `GetGuildUsersAsync` n'a pas de `cancellationToken` (`.WithCancellation(Ct)`), pagine par `after` jusqu'à une page **plus courte** que `BatchSize` (une dernière requête vide quand
     le total est un multiple) ; `TimeOutUntil = default(DateTimeOffset)` écrit `null` (efface le timeout) et `ImageProperties.Empty` écrit `null` (efface l'image) ; `Nickname = ""` efface le pseudo, `null` n'est jamais envoyé
     (tester `{"nick":null}` par `SendRequestAsync`). Le bot est le membre d'ID le plus petit : il ouvre tout listing trié par ID.
+- **Salons privés** (ADR 0014, M1-REST-02C1) : DM (type 1) et group DM (type 3) sont la famille `ChannelFamily.Private` de la table de traits ; tester « salon privé » par
+  `ChannelTraits.Of(kind).Family == ChannelFamily.Private` (ou `channel.Traits.Family`), jamais par `GuildId is null` ni `Kind == Dm` quand la règle vaut pour les deux.
+  - **Rendu `/channels/{id}`** : `ChannelRoutes.Render` choisit le DTO par le **type** (guilde ⇒ `ChannelWire.RenderGuildChannel`, 1 ⇒ `PrivateChannelResponse`, 3 ⇒
+    `PrivateGroupChannelResponse`) ; un nouveau type privé = une branche de plus, sans toucher aux autres.
+  - **`RecipientIds` n'est jamais le bot** : le bot est participant implicite de tout salon privé (le DM avec soi-même est refusé : `CannotMessageUser` ⇒ 403 `50007`,
+    qui vient **après** `UnknownUser`) ; une liste de destinataires qui ne décrit pas un groupe est une `ArgumentException` levée par l'état avant toute écriture,
+    pas un `StateFailure`.
+  - **« Seuls les participants agissent »** : `MayActIn(channel, userId)` (`FakeDiscordState.PrivateChannels.cs`) est appelé par `CreateMessage` et `AddReaction`, **après**
+    `UnknownUser` et avant tout commit, pour tout appelant ; un test d'état qui écrit dans un DM au nom d'un tiers prend un utilisateur qui en est participant.
+    `NotChannelRecipient` et `MaxGroupDms` n'atteignent pas REST (pas de fabrique `DiscordError`, `FromStateFailure` lève `NotSupportedException` ; le seed les rend en
+    `InvalidOperationException` par `SeedGuard.Describe`).
+  - **Seed** : `Seed.DMChannel(userId, id?)` passe par `GetOrCreateDmChannel` (un utilisateur n'a jamais deux DM ; un `id` qui diffère de celui du DM déjà ouvert est une
+    `InvalidOperationException`) ; `Seed.GroupDMChannel(recipients, name?, id?)` par `CreateGroupDmChannel` (sans `StateCaller`, le seed est son seul appelant) ; la poignée
+    est `SeededDMChannel`. Pour un état sans seed, le test d'état crée d'abord le bot : `state.CreateBotIdentity(new CreateBotIdentityInput("bot"))`.
+  - **NetCord** : `GroupDMChannel` (`Users` = les destinataires, `OwnerId`, `ApplicationId`, `Managed`, `IconHash`, `Name` qui vaut `null` sans nom) ; un group DM n'a **pas** de
+    `guild_id`, `position` ni `topic` dans le JSON.
 
 ## 3. Handler (`src/Enx.NetCord.Testing/Rest/Routes/<Domaine>/`)
 

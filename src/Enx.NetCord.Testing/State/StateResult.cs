@@ -106,6 +106,15 @@ internal enum StateFailureKind
 
     /// <summary>The message was already published by a crosspost: 400 <c>40033</c> (status is a hypothesis).</summary>
     MessageAlreadyCrossposted,
+
+    /// <summary>The bot opens a DM with itself (ADR 0014, § 2, invariant 3): 403 <c>50007</c> (the status is a hypothesis, UR-003).</summary>
+    CannotMessageUser,
+
+    /// <summary>Ten group DMs already exist (ADR 0014, § 2, invariant 4): only reachable by the seed, so with no catalog error yet (<c>30011</c>).</summary>
+    MaxGroupDms,
+
+    /// <summary>The author of a message or the user of a reaction is not a participant of the private channel (ADR 0014, § 2, invariant 6): only reachable by the seed, so with no catalog error yet.</summary>
+    NotChannelRecipient,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>
