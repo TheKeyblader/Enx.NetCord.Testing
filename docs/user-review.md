@@ -553,8 +553,11 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
 - **Concerne** : `rest.md` `/guilds/{guild_id}/roles…` (6 lignes) ; `errors.md` `10011`, `30005`, `50028`, `50035` ; `gateway.md` `GUILD_ROLE_DELETE`, `GUILD_MEMBER_UPDATE` ; tests `tests/Enx.NetCord.Testing.Tests/Rest/Roles/*`, `State/RoleStateTests.cs`, `Conformance/Rest/RolesConformanceTests.cs`
 - **Hypothèse** :
   1. Supprimer ou déplacer `@everyone` ⇒ 400 `50028` (fauxcord pour la suppression).
-  2. Un rôle créé prend la position `max + 1` (Discord le met probablement en 1, juste au-dessus
-     d'`@everyone`, en décalant les autres).
+  2. Un rôle créé prend la position `max + 1`, même règle que le seed, sans renumérotation des
+     voisins (analogie ADR 0013 § 4). Discord le place probablement en 1, juste au-dessus
+     d'`@everyone` : sans renumérotation, une position 1 reproduirait sans doute l'affichage
+     (à égalité, le rôle d'ID plus grand se classe dessous, tri de discord.py, à vérifier) ;
+     noter aussi les `GUILD_ROLE_UPDATE` reçus pour les autres rôles.
   3. 250 rôles au plus, `@everyone` compris ⇒ 400 `30005`.
   4. ID inconnu dans un lot de positions ⇒ 404 `10011`, lot refusé en entier.
   5. Supprimer un rôle porté par des membres ⇒ `GUILD_ROLE_DELETE` seul, sans `GUILD_MEMBER_UPDATE`.
@@ -562,7 +565,10 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   7. `GET …/roles` rendu dans l'ordre de création, `@everyone` en premier.
   8. Sans test manuel (peu risqué) : `@everyone` renommable ; `icon`, `unicode_emoji` et couleurs
      secondaire/tertiaire acceptés sans les features `ROLE_ICONS`/`ENHANCED_ROLE_COLORS`
-     (M4-REST-10) ; `X-Audit-Log-Reason` ignoré ; `POST` sans `permissions` ⇒ celles d'`@everyone`.
+     (M4-REST-10) ; `X-Audit-Log-Reason` ignoré ; `POST` sans `permissions` ⇒ celles d'`@everyone` ;
+     `position` du lot ≥ 0 (la spec ne fixe pas de minimum) ; `PATCH` avec le seul `color`
+     (déprécié) sur un rôle holographique : `secondary_color`/`tertiary_color` conservés, alors
+     que Discord refuse ce mélange en écriture via `colors`.
 - **Procédure** (G1, bot `MANAGE_ROLES`, connecté avec `GUILDS` + `GUILD_MEMBERS`, qui journalise les dispatchs) :
   1. `DELETE /guilds/$G1/roles/$G1` ; `PATCH /guilds/$G1/roles` `[{"id":"$G1","position":3}]`.
   2. Guilde à 3 rôles : `POST /guilds/$G1/roles` `{}`, puis `GET /guilds/$G1/roles` ; noter toutes les positions.
