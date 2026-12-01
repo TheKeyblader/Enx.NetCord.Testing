@@ -776,6 +776,34 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
 - **Conséquence** : le point 2 d'UR-018 est levé.
 - **Réponse** : _(à remplir)_
 
+### UR-033 — Forme du payload d'interaction (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-01 (`18dba9f`, `5fe1cb2`, `53a42aa`)
+- **Concerne** : `interactions.md` `field:channel`, `field:resolved`, `field:app_permissions`, `option:1`, `option:7` ; tests `InteractionPayloadTests` (`Materialize_GuildCommand_WritesTheGuildFieldsAndNoUser`, `Materialize_DMCommand_WritesTheUserAndNoGuildField`, `Materialize_ResolvedDMChannel_OmitsRecipientsAndPermissions`), `SlashCommandOptionTests` (`ExecuteAsync_SubcommandWithoutOptions_SendsAnEmptyList`, `ExecuteAsync_ChannelOptionInADM_ResolvesTheDMItself`), `SlashCommandExecutionTests.ExecuteAsync_DMWithTheBot_HandlerReceivesTheUserAndTheBotDMContext`
+- **Hypothèse** : les docs (`receiving-and-responding.mdx`, `application-commands.mdx`) ne fixent
+  pas quatre détails ; NetCord lit les deux formes possibles dans chaque cas.
+  1. Les champs facultatifs absents d'un salon partiel (`parent_id`, `topic`, `last_message_id`)
+     sont **omis**, pas écrits `null`.
+  2. Une sous-commande sans option envoie `"options": []`.
+  3. `app_permissions` en DM avec le bot = `"360448"` (les quatre bits de la note *** des docs,
+     l. 49) ; reste à voir si Discord en envoie davantage.
+  4. Une option `CHANNEL` invoquée en DM ne peut viser que ce DM, résolu sans `recipients`
+     (`id`, `type`, `flags`).
+- **Procédure** : un bot de test qui journalise le JSON brut de chaque `INTERACTION_CREATE`.
+  1. `/ping` dans un salon texte sans catégorie, sans sujet ni message ; puis une option `CHANNEL`
+     visant ce salon (`resolved.channels.*`).
+  2. Enregistrer `/tag list` (sous-commande sans option) et la lancer ; relever `data.options[0]`.
+  3. `/ping` dans le DM avec le bot ; relever `app_permissions`.
+  4. Commande globale avec option `CHANNEL`, ouverte dans le DM avec le bot : noter les salons
+     proposés par le client, valider avec le DM, relever `data.resolved.channels`.
+- **Résultat attendu** : 1 ⇒ champs absents ; 2 ⇒ `{"name":"list","type":1,"options":[]}` ;
+  3 ⇒ `"360448"` ; 4 ⇒ seul le DM proposé, résolu sans `recipients`.
+- **Si différent** : 1 ⇒ écrire `null` dans `InteractionChannelPayload` ; 2 ⇒ omettre `options` ;
+  3 ⇒ changer `BotDmPermissions` (`State/FakeDiscordState.Permissions.cs`) ; 4 ⇒ ajuster
+  `ResolveOptionsUnderLock` ; puis retirer « à confirmer (UR-033) » des notes.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-013 — Garde « un scénario de conformité par handler », sans exemption (`décision`)
