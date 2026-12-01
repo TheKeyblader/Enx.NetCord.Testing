@@ -30,12 +30,14 @@ internal sealed class ApplicationEntity(ulong id, string name, long ordinal)
         new(Id, Name, Description, Snowflake.CreatedAt(Id), Ordinal);
 }
 
-internal sealed class GuildEntity(ulong id, string name, long ordinal)
+internal sealed class GuildEntity(ulong id, string name, ulong ownerId, long ordinal)
 {
     internal ulong Id { get; } = id;
     internal long Ordinal { get; } = ordinal;
     internal string Name { get; set; } = name;
-    internal ulong? OwnerId { get; set; }
+
+    // Every guild has an owner, who is one of its members (ADR 0004, amendment 04D); nothing transfers or removes it.
+    internal ulong OwnerId { get; } = ownerId;
     internal string? IconHash { get; set; }
     internal string? Description { get; set; }
 

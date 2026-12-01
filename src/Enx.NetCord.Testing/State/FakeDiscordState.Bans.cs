@@ -196,8 +196,8 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Whether a ban of the user is refused: the bot, and the guild owner (the bot when no owner was given). Call only under the lock.</summary>
-    private bool IsProtectedFromBan(GuildEntity guild, ulong userId) => userId == _botId || userId == (guild.OwnerId ?? _botId);
+    /// <summary>Whether a ban of the user is refused: the bot and the guild owner (<see cref="IsProtectedMember"/>). Call only under the lock.</summary>
+    private bool IsProtectedFromBan(GuildEntity guild, ulong userId) => IsProtectedMember(guild, userId);
 
     /// <summary>
     /// Records the ban, removes the membership and deletes the recent messages of the user in the guild, publishing the facts in that

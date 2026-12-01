@@ -4,7 +4,7 @@ namespace Enx.NetCord.Testing.State;
 
 /// <summary>A guild as <c>GET /users/@me/guilds</c> reports it for the bot: the guild and what the bot is in it.</summary>
 /// <param name="Guild">The guild.</param>
-/// <param name="Owner">Whether the bot owns the guild (an owner stored on the guild; the owner every reader reports when none was given is not the bot's doing).</param>
+/// <param name="Owner">Whether the bot owns the guild: the stored owner of the guild is the bot (<c>false</c> for a default seeded guild).</param>
 /// <param name="Permissions">The permission bits the bot holds in the guild: the OR of the <c>@everyone</c> role and of its roles, with no channel overwrite.</param>
 /// <param name="MemberCount">The number of members of the guild, the bot included.</param>
 internal sealed record CurrentUserGuild(GuildSnapshot Guild, bool Owner, ulong Permissions, int MemberCount);
