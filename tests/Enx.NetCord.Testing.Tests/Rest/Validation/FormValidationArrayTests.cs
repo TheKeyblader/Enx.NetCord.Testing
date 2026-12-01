@@ -1,12 +1,10 @@
-using System.Text;
 using System.Text.Json;
 using Enx.NetCord.Testing.Rest;
-using Enx.NetCord.Testing.State;
 using Xunit;
 
 namespace Enx.NetCord.Testing.Tests.Rest.Validation;
 
-/// <summary>The typed-array, nested-object and query helpers of <see cref="FormValidation"/>, and <see cref="FormErrors.Scope"/>.</summary>
+/// <summary>The typed-array and nested-object helpers of <see cref="FormValidation"/>, and <see cref="FormErrors.Scope"/>. The query helpers are in <see cref="FormValidationQueryTests"/>.</summary>
 public sealed class FormValidationArrayTests
 {
     private static JsonElement Root(string json)
@@ -14,15 +12,6 @@ public sealed class FormValidationArrayTests
         using var document = JsonDocument.Parse(json);
         return document.RootElement.Clone();
     }
-
-    private static FakeRestRequest Request(params (string Name, string Value)[] query)
-        => new(
-            new RouteOperation("GET", "/x", null, RouteSecurity.Bot),
-            new Dictionary<string, string>(),
-            [.. query.Select(q => new KeyValuePair<string, string>(q.Name, q.Value))],
-            null,
-            RestCaller.Anonymous,
-            FakeDiscordState.Create());
 
     private static JsonElement Tree(FormErrors errors)
     {
@@ -162,35 +151,6 @@ public sealed class FormValidationArrayTests
         Assert.True(errors.IsEmpty);
         Assert.False(FormValidation.CheckMaxCount(11, "embeds", 10, errors));
         Assert.Equal("BASE_TYPE_MAX_LENGTH", CodeAt(Tree(errors), "embeds"));
-    }
-
-    [Fact]
-    public void ReadQueryInteger_AbsentValidAndInvalid_FollowTheBodyCoercionRules()
-    {
-        var errors = new FormErrors();
-
-        Assert.Null(FormValidation.ReadQueryInteger(Request(), "limit", 1, 100, errors));
-        Assert.Equal(25, FormValidation.ReadQueryInteger(Request(("limit", "25")), "limit", 1, 100, errors));
-        Assert.True(errors.IsEmpty);
-
-        Assert.Null(FormValidation.ReadQueryInteger(Request(("limit", "0")), "limit", 1, 100, errors));
-        Assert.Equal("NUMBER_TYPE_MIN", CodeAt(Tree(errors), "limit"));
-        var coerce = new FormErrors();
-        Assert.Null(FormValidation.ReadQueryInteger(Request(("limit", "")), "limit", 1, 100, coerce));
-        Assert.Equal("NUMBER_TYPE_COERCE", CodeAt(Tree(coerce), "limit"));
-    }
-
-    [Fact]
-    public void ReadQuerySnowflake_AbsentValidAndInvalid_ReturnTheIdNullOrAnError()
-    {
-        var errors = new FormErrors();
-
-        Assert.Null(FormValidation.ReadQuerySnowflake(Request(), "before", errors));
-        Assert.Equal(123UL, FormValidation.ReadQuerySnowflake(Request(("before", "123")), "before", errors));
-        Assert.True(errors.IsEmpty);
-
-        Assert.Null(FormValidation.ReadQuerySnowflake(Request(("before", "-1")), "before", errors));
-        Assert.Equal("NUMBER_TYPE_COERCE", CodeAt(Tree(errors), "before"));
     }
 
     [Fact]

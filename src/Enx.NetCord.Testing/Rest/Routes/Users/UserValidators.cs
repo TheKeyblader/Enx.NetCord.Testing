@@ -60,21 +60,10 @@ internal static class UserValidators
         var limit = FormValidation.ReadQueryInteger(request, "limit", 1, MaxMyGuildsLimit, errors);
         _ = FormValidation.ReadQueryInteger(request, "shard", 0, int.MaxValue, errors);
 
-        var withCounts = false;
-        if (request.GetQuery("with_counts") is { } raw)
-        {
-            if (raw.Equals("true", StringComparison.OrdinalIgnoreCase) || raw == "1")
-            {
-                withCounts = true;
-            }
-            else if (!raw.Equals("false", StringComparison.OrdinalIgnoreCase) && raw != "0")
-            {
-                errors.Add("with_counts", "BOOLEAN_TYPE_COERCE", $"Value \"{raw}\" is not boolean.");
-            }
-        }
+        var withCounts = FormValidation.ReadQueryBoolean(request, "with_counts", errors);
 
         return errors.IsEmpty
-            ? RestValidation.Valid(new ListMyGuildsRequest(before, after, limit ?? MaxMyGuildsLimit, withCounts))
+            ? RestValidation.Valid(new ListMyGuildsRequest(before, after, limit ?? MaxMyGuildsLimit, withCounts ?? false))
             : DiscordError.InvalidFormBody(errors);
     }
 
