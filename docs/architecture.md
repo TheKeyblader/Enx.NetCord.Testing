@@ -54,6 +54,24 @@
   (**accepté**) : `Seed.Guild("Test")` inscrit aussi le bot, dans le même commit ;
   `Seed.Guild("Elsewhere", withBot: false)` crée une guilde que le bot ne voit pas, et
   `guild.Member(discord.ApplicationId)` l'y fait entrer plus tard. L'adhésion n'alloue aucun ID.
+- [Amendement 04D](adr/0004-fake-discord-public-api.md#amendement-04d--propriétaire-des-guildes-seedées)
+  (**proposé**) : toute guilde a un propriétaire stocké, qui est l'un de ses membres. Par défaut,
+  `Seed.Guild("Test")` crée dans le même commit un utilisateur `owner` qui n'est pas le bot (un
+  ID alloué après celui de la guilde) ; `Seed.Guild("Test", ownerId: alice)` désigne un
+  utilisateur existant et l'inscrit, `ownerId: discord.ApplicationId` fait du bot le
+  propriétaire. `guild.OwnerId` rend son ID. `owner_id`, `owner`, le départ du bot (`50055`
+  s'il est propriétaire) et la protection provisoire du bot et du propriétaire (`50013` :
+  expulsion, ban, timeout) lisent cette seule valeur, sans repli sur le bot.
+- [Amendement 04E](adr/0004-fake-discord-public-api.md#amendement-04e--seed-dun-ban)
+  (**proposé**) : `guild.Ban(userId, reason)` bannit un utilisateur, membre ou non, comme le
+  ferait un modérateur, par l'opération d'état de la route. Un membre banni sort de la guilde
+  dans le même commit ; aucun message n'est purgé. Le bot et le propriétaire ne se bannissent
+  pas par le seed, qui ne lève pas non plus de ban.
+- [Amendement 05C](adr/0004-fake-discord-public-api.md#amendement-05c--seed-dun-message-épinglé)
+  (**proposé**) : `channel.Message("rules", alice, options: new() { Pinned = true })` crée un
+  message déjà épinglé, sans message système type 6. `pinned_at` suit la règle des pins REST :
+  horloge tronquée à la seconde, strictement croissant par salon. `SeededMessageOptions` vaut
+  pour les trois poignées qui portent des messages.
 - Le seed accepte un ID explicite non nul, jamais attribué dans ce fake. Sa milliseconde
   encodée fixe la date de création sans faire reculer l'horloge ni avancer le générateur.
 - [ADR 0013 — Hiérarchie et types de salons](adr/0013-channel-hierarchy-and-types.md), § 6 :
