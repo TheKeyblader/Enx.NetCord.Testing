@@ -123,17 +123,17 @@ public sealed class PinMessageTests
     {
         await using var discord = FakeDiscord.Create();
         var alice = discord.Seed.User("alice");
-        var dm = OpenDm(discord, alice);
-        var message = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(dm, alice, "hi bot")).Value.Id;
+        var dm = discord.Seed.DMChannel(alice);
+        var message = dm.Message("hi bot", alice);
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        await rest.PinMessageAsync(dm, message, cancellationToken: Ct);
+        await rest.PinMessageAsync(dm.Id, message, cancellationToken: Ct);
 
-        var pin = Assert.Single(await rest.GetChannelPinsAsync(dm, cancellationToken: Ct).ToListAsync(Ct));
+        var pin = Assert.Single(await rest.GetChannelPinsAsync(dm.Id, cancellationToken: Ct).ToListAsync(Ct));
         Assert.Equal(message, pin.Message.Id);
         var pins = Assert.Single(Drain(subscription).OfType<ChannelPinsUpdated>());
-        Assert.Equal((null, dm), (pins.GuildId, pins.ChannelId));
+        Assert.Equal((null, dm.Id), (pins.GuildId, pins.ChannelId));
     }
 
     [Fact]

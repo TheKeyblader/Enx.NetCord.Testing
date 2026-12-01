@@ -3,6 +3,7 @@ using Microsoft.Extensions.Time.Testing;
 using NetCord.Rest;
 using Xunit;
 using static Enx.NetCord.Testing.Tests.Rest.Messages.MessagesTestSupport;
+using static Enx.NetCord.Testing.Tests.Rest.Pins.PinsTestSupport;
 using static Enx.NetCord.Testing.Tests.State.StateTestSupport;
 
 namespace Enx.NetCord.Testing.Tests.Facade;
@@ -10,8 +11,6 @@ namespace Enx.NetCord.Testing.Tests.Facade;
 public sealed class SeedPinnedMessageTests
 {
     private static readonly DateTimeOffset Now = VirtualTimeProvider.DefaultNow;
-
-    private static SeededMessageOptions Pinned => new() { Pinned = true };
 
     [Fact]
     public async Task Message_Pinned_IsListedNewestPinFirstWithoutSystemMessage()
@@ -112,6 +111,7 @@ public sealed class SeedPinnedMessageTests
     }
 
     [Fact]
+    [Parity("GET /channels/{channel_id}/messages/pins")]
     public async Task Message_PinnedMixedWithRestPins_KeepsStrictlyIncreasingPinTimesAndPagesWithoutLoss()
     {
         await using var discord = FakeDiscord.Create();

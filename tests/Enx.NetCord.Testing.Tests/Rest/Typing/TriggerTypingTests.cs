@@ -3,7 +3,6 @@ using Enx.NetCord.Testing.State;
 using NetCord.Rest;
 using Xunit;
 using static Enx.NetCord.Testing.Tests.Rest.Messages.MessagesTestSupport;
-using static Enx.NetCord.Testing.Tests.Rest.Pins.PinsTestSupport;
 using static Enx.NetCord.Testing.Tests.State.StateTestSupport;
 
 namespace Enx.NetCord.Testing.Tests.Rest.Typing;
@@ -50,14 +49,14 @@ public sealed class TriggerTypingTests
     public async Task TriggerTypingAsync_DirectMessageChannel_IsAcceptedWithoutAGuild()
     {
         await using var discord = FakeDiscord.Create();
-        var dm = OpenDm(discord, discord.Seed.User("alice"));
+        var dm = discord.Seed.DMChannel(discord.Seed.User("alice"));
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        await rest.TriggerTypingAsync(dm, cancellationToken: Ct);
+        await rest.TriggerTypingAsync(dm.Id, cancellationToken: Ct);
 
         var typing = Assert.IsType<TypingStarted>(Assert.Single(Drain(subscription)));
-        Assert.Equal((null, dm, null), (typing.GuildId, typing.ChannelId, typing.Member));
+        Assert.Equal((null, dm.Id, null), (typing.GuildId, typing.ChannelId, typing.Member));
     }
 
     [Fact]
