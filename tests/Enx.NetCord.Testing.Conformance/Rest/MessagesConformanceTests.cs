@@ -1,5 +1,6 @@
 using System.Net;
 using Enx.NetCord.Testing.Conformance.Contract;
+using Enx.NetCord.Testing.State;
 using NetCord;
 using NetCord.Rest;
 using Xunit;
@@ -221,6 +222,22 @@ public sealed class MessagesConformanceTests
         var exception = await Assert.ThrowsAsync<RestException>(() => rest.DeleteMessageAsync(general.Id, 123456789, cancellationToken: Ct));
 
         Assert.Equal(10008, exception.Error!.Code);
+        ContractAssert.Conforms(discord, "DELETE /channels/{channel_id}/messages/{message_id}");
+    }
+
+    [Fact]
+    [Parity("DELETE /channels/{channel_id}/messages/{message_id}")]
+    [Parity("50021")]
+    public async Task DeleteMessageAsync_NonDeletableSystemMessage_Returns50021WithTheDiscordErrorEnvelope()
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        var system = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(general.Id, discord.ApplicationId, string.Empty, Type: 1)).Value;
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() => rest.DeleteMessageAsync(general.Id, system.Id, cancellationToken: Ct));
+
+        Assert.Equal(50021, exception.Error!.Code);
         ContractAssert.Conforms(discord, "DELETE /channels/{channel_id}/messages/{message_id}");
     }
 

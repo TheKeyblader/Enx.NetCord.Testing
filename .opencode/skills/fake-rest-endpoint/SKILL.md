@@ -164,6 +164,9 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
   `crosspost` : `10008` → DM `50003` → type ≠ 5 `50024` → déjà `CROSSPOSTED` `40033` (sans `StateChange`). Un salon media n'est pas seedable :
   `discord.State.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildMedia, "gallery"))` dans les tests.
   Une fabrique `DiscordError` ajoute aussi sa paire `(status, code)` à `TryCreateSimple` et à `DiscordErrorTests`.
+- **Type de message** (M1-REST-05B) : la règle « ce type est-il supprimable » vit dans `FakeDiscordState.IsDeletableMessageType` (colonne *Deletable* de `message.mdx:82-120` : seuls 1-5 et 21 sont refusés ; le type 6 d'un pin
+  **est supprimable**, le type 24 `true*` est accepté faute de permissions) ; `DeleteMessage` rend `50021` après `10003`/`50001`/`10008` et après `50003`, rien committé. Pour tester, semer un message système par
+  `discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel, authorId, "", Type: 1))` (le seed public n'a pas de type). La suppression en masse ne l'applique pas (docs muettes).
 - Ordre des contrôles d'un message : champs invalides (`50035`) puis message vide (`50006`) à l'étape structurelle ; salon
   (`10003`/`50001`) puis message (`10008`) puis règles d'auteur (`50005`) dans l'état. Un `50006` précède donc `10003` : les
   tests de `404`/`403` envoient un corps valide.

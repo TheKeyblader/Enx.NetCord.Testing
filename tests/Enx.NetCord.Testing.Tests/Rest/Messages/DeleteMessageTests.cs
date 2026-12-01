@@ -71,6 +71,132 @@ public sealed class DeleteMessageTests
         Assert.Equal(mine.Id, Assert.IsType<MessageDeleted>(Assert.Single(Drain(subscription))).MessageId);
     }
 
+    // Docs "Message Types" table (message.mdx lines 82-120): RECIPIENT_ADD 1, RECIPIENT_REMOVE 2, CALL 3, CHANNEL_NAME_CHANGE 4,
+    // CHANNEL_ICON_CHANGE 5 and THREAD_STARTER_MESSAGE 21 are Deletable = false.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(21)]
+    [Parity("DELETE /channels/{channel_id}/messages/{message_id}")]
+    [Parity("50021")]
+    public async Task DeleteMessageAsync_NonDeletableSystemMessage_Returns400CannotExecuteOnSystemMessageAndKeepsIt(int type)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var system = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(general.Id, discord.ApplicationId, string.Empty, Type: type)).Value;
+        using var rest = discord.CreateRestClient();
+        using var subscription = discord.State.SubscribeGateway();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() => rest.DeleteMessageAsync(general.Id, system.Id, cancellationToken: Ct));
+
+        AssertError(exception, HttpStatusCode.BadRequest, 50021);
+        Assert.Equal(type, discord.State.FindMessage(general.Id, system.Id)?.Type);
+        Assert.Empty(Drain(subscription));
+        Assert.Equal(HttpStatusCode.BadRequest, discord.Recorded.Requests.Single(r => r.Method == "DELETE").StatusCode);
+    }
+
+    // The system message a pin creates (type 6, CHANNEL_PINNED_MESSAGE) is Deletable = true in the same table: it is not refused.
+    [Fact]
+    [Parity("DELETE /channels/{channel_id}/messages/{message_id}")]
+    public async Task DeleteMessageAsync_PinSystemMessage_IsDeletable()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var pinned = general.Message("remember this", guild.Member("alice"));
+        using var rest = discord.CreateRestClient();
+        await rest.PinMessageAsync(general.Id, pinned, cancellationToken: Ct);
+        var systemId = discord.State.FindChannel(general.Id)!.LastMessageId!.Value;
+        Assert.Equal(6, discord.State.FindMessage(general.Id, systemId)!.Type);
+        using var subscription = discord.State.SubscribeGateway();
+
+        await rest.DeleteMessageAsync(general.Id, systemId, cancellationToken: Ct);
+
+        Assert.Null(discord.State.FindMessage(general.Id, systemId));
+        Assert.NotNull(discord.State.FindMessage(general.Id, pinned));
+        Assert.Equal(systemId, Assert.IsType<MessageDeleted>(Assert.Single(Drain(subscription))).MessageId);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(19)]
+    [InlineData(20)]
+    [InlineData(24)]
+    [Parity("DELETE /channels/{channel_id}/messages/{message_id}")]
+    public async Task DeleteMessageAsync_DeletableMessageType_Returns204(int type)
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        var message = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(general.Id, discord.ApplicationId, "x", Type: type)).Value;
+        using var rest = discord.CreateRestClient();
+
+        await rest.DeleteMessageAsync(general.Id, message.Id, cancellationToken: Ct);
+
+        Assert.Null(discord.State.FindMessage(general.Id, message.Id));
+        Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests.Single(r => r.Method == "DELETE").StatusCode);
+    }
+
+    [Fact]
+    [Parity("DELETE /channels/{channel_id}/messages/{message_id}")]
+    [Parity("50021")]
+    public async Task DeleteMessageAsync_NonDeletableSystemMessage_LeavesOrdinaryMessagesDeletable()
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        var system = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(general.Id, discord.ApplicationId, string.Empty, Type: 1)).Value;
+        using var rest = discord.CreateRestClient();
+        var ordinary = await rest.SendMessageAsync(general.Id, "hello", cancellationToken: Ct);
+
+        await Assert.ThrowsAsync<RestException>(() => rest.DeleteMessageAsync(general.Id, system.Id, cancellationToken: Ct));
+        await rest.DeleteMessageAsync(general.Id, ordinary.Id, cancellationToken: Ct);
+
+        Assert.NotNull(discord.State.FindMessage(general.Id, system.Id));
+        Assert.Null(discord.State.FindMessage(general.Id, ordinary.Id));
+    }
+
+    // Order of refusals (hypothesis, docs/parity/errors.md): the other party's DM message is refused with 50003 before the message type is looked at.
+    [Fact]
+    [Parity("DELETE /channels/{channel_id}/messages/{message_id}")]
+    [Parity("50003")]
+    [Parity("50021")]
+    public async Task DeleteMessageAsync_NonDeletableSystemMessageOfTheOtherPartyInADm_Returns50003BeforeTheTypeCheck()
+    {
+        await using var discord = FakeDiscord.Create();
+        var aliceId = discord.Seed.User("alice");
+        using var rest = discord.CreateRestClient();
+        var dm = await rest.GetDMChannelAsync(aliceId, cancellationToken: Ct);
+        var theirs = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(dm.Id, aliceId, string.Empty, Type: 3)).Value;
+        var mine = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(dm.Id, discord.ApplicationId, string.Empty, Type: 3)).Value;
+
+        var other = await Assert.ThrowsAsync<RestException>(() => rest.DeleteMessageAsync(dm.Id, theirs.Id, cancellationToken: Ct));
+        var own = await Assert.ThrowsAsync<RestException>(() => rest.DeleteMessageAsync(dm.Id, mine.Id, cancellationToken: Ct));
+
+        AssertError(other, HttpStatusCode.Forbidden, 50003);
+        AssertError(own, HttpStatusCode.BadRequest, 50021);
+    }
+
+    // Order of refusals: 10003/50001 and 10008 come before the message type.
+    [Fact]
+    [Parity("DELETE /channels/{channel_id}/messages/{message_id}")]
+    [Parity("50001")]
+    [Parity("50021")]
+    public async Task DeleteMessageAsync_SystemMessageOfAChannelTheBotCannotSee_Returns50001NotTheTypeError()
+    {
+        await using var discord = FakeDiscord.Create();
+        var secret = discord.Seed.Guild("Elsewhere", withBot: false).TextChannel("secret");
+        var system = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(secret.Id, discord.Seed.User("alice"), string.Empty, Type: 1)).Value;
+        using var rest = discord.CreateRestClient();
+
+        var forbidden = await Assert.ThrowsAsync<RestException>(() => rest.DeleteMessageAsync(secret.Id, system.Id, cancellationToken: Ct));
+
+        AssertError(forbidden, HttpStatusCode.Forbidden, 50001);
+        Assert.NotNull(discord.State.FindMessage(secret.Id, system.Id));
+    }
+
     [Fact]
     [Parity("DELETE /channels/{channel_id}/messages/{message_id}")]
     [Parity("10008")]
