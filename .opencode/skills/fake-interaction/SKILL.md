@@ -40,9 +40,15 @@ description: Recette pour ajouter un type d'interaction (slash/user/message comm
   fermé (string, entier, double, booléen ; snowflake en chaîne). Les projections partagées
   (`UserWire.ToUser`, `RoleWire.ToRole`, `MessageWire.CdnHost`) sont **lues** depuis
   `Rest/Routes/**`, jamais modifiées par cette famille.
-- Permissions : `PermissionsUnderLock(guild, member)` (propriétaire stocké ou `ADMINISTRATOR`
-  ⇒ `AllPermissions`, sinon OR des rôles) ; DM avec le bot : `BotDmPermissions`. Overwrites :
-  M4-REST-05, au même endroit.
+- Permissions : **un seul fichier**, `State/FakeDiscordState.Permissions.cs`.
+  `BasePermissionsUnderLock(guild, member)` = OR de `@everyone` et des rôles, sans permission
+  implicite (c'est ce que rend `/users/@me/guilds`) ; `PermissionsUnderLock(guild, member)`
+  ajoute le propriétaire stocké et `ADMINISTRATOR` ⇒ `AllPermissions` (interactions :
+  `member.permissions`, `app_permissions`, `permissions`/`app_permissions` des salons partiels).
+  DM avec le bot : `BotDmPermissions`. Ne jamais recalculer un OR de rôles ailleurs ; les
+  overwrites (M4-REST-05) s'ajoutent dans ce fichier.
+- `CreatedAt` d'une interaction = l'instant lu par la mutation (`now`), pas
+  `Snowflake.CreatedAt(id)` (tronqué à la ms) : les bornes 3 s / 15 min s'y comparent.
 - Piège : le salon d'une interaction doit être « messageable » (`ChannelTraits.Of(kind)`) ; un
   group DM exige une installation utilisateur (M2-13) et est refusé localement.
 
@@ -64,9 +70,11 @@ description: Recette pour ajouter un type d'interaction (slash/user/message comm
   membre sans `StateCaller` doit alors être ajouté explicitement à `AllowedUnguardedMembers`
   (`tests/…/Architecture/RestIsolationTests.cs`), comme le prévoit son commentaire.
 - Puis via un `GatewayClient` (dispatch `INTERACTION_CREATE`, M3-08) ou via HTTP (Hosting, M5-02).
-- Résultat `InteractionResult` : `Callback` (type + données typées), `Followups`,
-  `OriginalResponse` (message dans l'état), `Edits`, `Deleted`, `Modal`, `AutocompleteChoices`,
-  `IsDeferred`, `IsEphemeral`.
+- Résultat `InteractionResult` (ADR 0007 § 4), photographie détachée : `InteractionId` (M2-01) ;
+  avec M2-02/M2-03 : `Callback` (`InteractionCallbackSnapshot` : `Type`, `Data`, `IsDeferred`,
+  `IsEphemeral`), `Response` (réponse originale dans son état courant, `RestMessage`),
+  `Followups`, `Modal`, `AutocompleteChoices` (lus dans l'état), `Requests` et
+  `RejectedCallbacks` (observations du journal).
 - Règles : un seul callback initial → sinon `40060`; followup/edit avant callback → `10015 Unknown Webhook`;
   token expiré (15 min via `TimeProvider`) → `50027 Invalid Webhook Token`; modal en réponse
   à un modal/autocomplete → `50035`.

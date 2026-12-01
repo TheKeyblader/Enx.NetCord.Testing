@@ -89,7 +89,9 @@ public sealed class FakeDiscordInteractions
         var interaction = Interaction.CreateFromJson(json, guild: null, CreateResponder(transport, client), client);
 
         // The handler is neither interrupted nor informed by the token: only the wait is abandoned (ADR 0007, § 4).
-        await handler(interaction).WaitAsync(cancellationToken).ConfigureAwait(false);
+        var running = handler(interaction)
+            ?? throw new InvalidOperationException("The interaction handler returned a null task; return Task.CompletedTask when there is nothing to await.");
+        await running.WaitAsync(cancellationToken).ConfigureAwait(false);
         return new InteractionResult(creation.Interaction.Id);
     }
 

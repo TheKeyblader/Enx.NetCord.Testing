@@ -55,7 +55,7 @@ internal static class InteractionWire
                 ? null
                 : new InteractionGuildPayload { Id = Id(guild.Id), Features = [], Locale = guild.Settings.PreferredLocale },
             GuildId = guild is null ? null : Id(guild.Id),
-            Channel = ToChannel(creation.Channel, creation.UserPermissions, creation.ChannelRecipients),
+            Channel = ToChannel(creation.Channel, creation.UserPermissions, creation.AppPermissions, creation.ChannelRecipients),
             ChannelId = Id(creation.Channel.Id),
             Member = creation.Member is { } member ? ToMember(member, creation.User, creation.UserPermissions) : null,
             User = creation.Member is null ? UserWire.ToUser(creation.User) : null,
@@ -137,14 +137,20 @@ internal static class InteractionWire
                 : resolved.Roles.ToDictionary(role => Id(role.Id), RoleWire.ToRole, StringComparer.Ordinal),
             Channels = resolved.Channels.IsEmpty
                 ? null
-                : resolved.Channels.ToDictionary(c => Id(c.Channel.Id), c => ToChannel(c.Channel, c.Permissions, []), StringComparer.Ordinal),
+                : resolved.Channels.ToDictionary(
+                    c => Id(c.Channel.Id), c => ToChannel(c.Channel, c.Permissions, c.AppPermissions, recipients: null), StringComparer.Ordinal),
             Attachments = resolved.Attachments.IsEmpty
                 ? null
                 : resolved.Attachments.ToDictionary(a => Id(a.Id), a => ToAttachment(a, applicationId), StringComparer.Ordinal),
         };
     }
 
-    private static InteractionChannelPayload ToChannel(ChannelSnapshot channel, ulong permissions, IEnumerable<UserSnapshot> recipients)
+    /// <summary>
+    /// Projects a partial channel. <paramref name="recipients"/> is given for the DM an interaction is invoked in only: a resolved
+    /// channel has no <c>recipients</c> in the docs' list of partial fields, so it is omitted rather than written empty or guessed.
+    /// </summary>
+    private static InteractionChannelPayload ToChannel(
+        ChannelSnapshot channel, ulong permissions, ulong appPermissions, IEnumerable<UserSnapshot>? recipients)
     {
         if (channel.GuildId is null)
         {
@@ -155,7 +161,7 @@ internal static class InteractionWire
                 Flags = channel.Flags,
                 LastMessageId = channel.LastMessageId is { } last ? Id(last) : null,
                 LastPinTimestamp = channel.LastPinTimestamp?.ToString("O", CultureInfo.InvariantCulture),
-                Recipients = [.. recipients.Select(UserWire.ToUser)],
+                Recipients = recipients is null ? null : [.. recipients.Select(UserWire.ToUser)],
             };
         }
 
@@ -168,6 +174,7 @@ internal static class InteractionWire
             GuildId = Id(channel.GuildId.Value),
             Position = channel.Position,
             Permissions = Id(permissions),
+            AppPermissions = Id(appPermissions),
             Flags = channel.Flags,
             ParentId = channel.ParentId is { } parent ? Id(parent) : null,
             Nsfw = traits.HasNsfw ? channel.Nsfw : null,
@@ -221,6 +228,9 @@ internal static class InteractionWire
             Url = MessageWire.CdnHost + path,
             ProxyUrl = MediaHost + path,
             ContentType = upload.ContentType,
+
+            // An option upload is an ephemeral attachment: it lives with the interaction, not in a message.
+            Ephemeral = true,
         };
     }
 

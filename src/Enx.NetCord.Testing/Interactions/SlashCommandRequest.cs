@@ -143,7 +143,7 @@ public sealed class SlashCommandRequest : InteractionRequest
     /// <param name="contentType">The media type, such as <c>image/png</c>, or <see langword="null"/> when unknown.</param>
     /// <returns>This request.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> or <paramref name="fileName"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException"><paramref name="name"/> is not a valid option name, or <paramref name="fileName"/> is empty.</exception>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is not a valid option name, or <paramref name="fileName"/> is empty or white space.</exception>
     public SlashCommandRequest WithAttachment(string name, string fileName, ReadOnlyMemory<byte> content, string? contentType = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fileName);

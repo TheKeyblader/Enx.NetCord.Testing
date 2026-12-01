@@ -163,6 +163,11 @@ internal sealed class MessageAttachmentResponse
     [JsonPropertyName("description")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Description { get; init; }
+
+    /// <summary>Gets whether the attachment is ephemeral (an upload of an interaction option); omitted for a message attachment.</summary>
+    [JsonPropertyName("ephemeral")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Ephemeral { get; init; }
 }
 
 /// <summary>The Discord <c>MessageReferenceResponse</c>.</summary>

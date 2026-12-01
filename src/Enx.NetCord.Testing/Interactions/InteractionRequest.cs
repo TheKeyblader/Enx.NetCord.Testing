@@ -65,7 +65,9 @@ public abstract class InteractionRequest
     /// <param name="options">The transport and client, or <see langword="null"/> for the Gateway transport and a client of the fake.</param>
     /// <param name="cancellationToken">Abandons the wait for the handler.</param>
     /// <returns>The outcome of the interaction.</returns>
-    /// <exception cref="InvalidOperationException">The request does not match the fake's state; nothing was created.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The request does not match the fake's state (nothing was created), or the handler returned a <see langword="null"/> task.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The transport of <paramref name="options"/> is not a defined value.</exception>

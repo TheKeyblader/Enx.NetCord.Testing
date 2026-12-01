@@ -2,7 +2,7 @@
 
 <!-- Baseline 2026-11-25 : discord-api-docs@62ab2d50 (developers/interactions/*.mdx, developers/components/reference.mdx) et NetCord@bb5f4e13 (InteractionType.cs, ApplicationCommandType.cs, ApplicationCommandOptionType.cs, Rest/InteractionCallbackType.cs, Components/ComponentType.cs, *Interaction.cs, NetCord.Services). Maintenue par les agents (skill discord-parity). -->
 
-Progression `Fake` (hors ➖) : ✅ **3** · 🟡 **20** · ⬜ **60** · ⛔ **0** — ➖ **2**
+Progression `Fake` (hors ➖) : ✅ **2** · 🟡 **21** · ⬜ **60** · ⛔ **0** — ➖ **2**
 
 Légende — `NetCord` : type/classe NetCord correspondant (vide ⇒ non supporté). `Fake` : ⬜ · 🟡 · ✅ · ➖ · ⛔. `Tests` : ⬜ / ✅ (`[Parity("<clé>")]`).
 
@@ -30,26 +30,26 @@ Légende — `NetCord` : type/classe NetCord correspondant (vide ⇒ non support
 | --- | --- | --- | --- | --- |
 | `field:guild-context` | `guild_id`, `guild` (partiel), `member` (+ `permissions`) | 🟡 | ✅ | `guild` = `{id, features: [], locale}` ; `member.permissions` sans overwrites (M4-REST-05) ; `Interaction.Guild` (cache Gateway) vaut `null` jusqu'à M2-10 |
 | `field:dm-context` | `user` (DM / bot DM), `context` = 1/2 | 🟡 | ✅ | DM avec le bot : `user`, `context` 1. Group DM et DM sans le bot (`context` 2) refusés localement : installation utilisateur, M2-13 |
-| `field:channel` | `channel` partiel + `channel_id` | ✅ | ✅ | champs du salon partiel des docs applicables au type ; DM : `recipients` ; champs absents omis |
-| `field:app_permissions` | permissions calculées de l'app dans le salon | 🟡 | ✅ | rôles, propriétaire et `ADMINISTRATOR` (tout) ; DM : bits de `receiving-and-responding.mdx` note *** ; overwrites : M4-REST-05 |
+| `field:channel` | `channel` partiel + `channel_id` | 🟡 | ✅ | champs du salon partiel des docs applicables au type, dont `permissions` et `app_permissions` (salon de guilde) ; DM : `recipients` ; champs facultatifs absents **omis** plutôt qu'écrits `null` : à confirmer (UR-033) |
+| `field:app_permissions` | permissions calculées de l'app dans le salon | 🟡 | ✅ | racine et `app_permissions` des salons partiels de guilde : rôles du bot, propriétaire et `ADMINISTRATOR` (tout) ; overwrites : M4-REST-05. DM : les quatre bits de `receiving-and-responding.mdx` note *** (360448) : à confirmer (UR-033) |
 | `field:locale` | `locale`, `guild_locale` | ✅ | ✅ | `WithLocale` (locales Discord), `en-US` par défaut ; `guild_locale` = locale préférée de la guilde |
 | `field:entitlements` | `entitlements` (SKUs de test) | 🟡 | ✅ | toujours `[]` jusqu'à M4-REST-09 |
 | `field:authorizing_integration_owners` | guild install / user install | 🟡 | ✅ | installation de guilde seule (`{"0": guild_id}` ou `{"0": "0"}` en DM) ; installation utilisateur : M2-13 |
 | `field:attachment_size_limit` | limite d'upload | ✅ | ✅ | constante 10 MiB (guilde sans boost) |
-| `field:resolved` | users/members/roles/channels/messages/attachments | 🟡 | ✅ | slash : users, members partiels (+ `permissions`), roles, channels partiels, attachments ; `messages` avec les commandes de message (M2-04) |
+| `field:resolved` | users/members/roles/channels/messages/attachments | 🟡 | ✅ | slash : users, members partiels (+ `permissions`), roles, channels partiels (`permissions`, `app_permissions` ; sans `recipients`, absent de la liste des docs), attachments (`ephemeral: true`) ; champs facultatifs absents omis : à confirmer (UR-033) ; `messages` avec les commandes de message (M2-04) |
 | `field:message` | message source (composants) | ⬜ | ⬜ | doit exister dans l'état |
 
 ## Types de commande & options
 
 | Clé | Discord | NetCord | Fake | Tests | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `option:1` | SUB_COMMAND | `SubCommand` | 🟡 | ✅ | interaction : `SlashCommand("cmd sub", …)`, options imbriquées (`options: []` si vide). Définition au registre : M2-07, M2-11 |
+| `option:1` | SUB_COMMAND | `SubCommand` | 🟡 | ✅ | interaction : `SlashCommand("cmd sub", …)`, options imbriquées (`options: []` si vide : à confirmer (UR-033)). Définition au registre : M2-07, M2-11 |
 | `option:2` | SUB_COMMAND_GROUP | `SubCommandGroup` | 🟡 | ✅ | interaction : `SlashCommand("cmd group sub", …)`. Définition au registre : M2-07, M2-11 |
 | `option:3` | STRING | `String` | 🟡 | ✅ | interaction : `WithString`, ≤ 6000 caractères. min/max length, choices : M2-11 |
 | `option:4` | INTEGER | `Integer` | 🟡 | ✅ | interaction : `WithInteger`, bornes ±(2^53−1), nombre JSON. min/max value, choices : M2-11 |
 | `option:5` | BOOLEAN | `Boolean` | 🟡 | ✅ | interaction : `WithBoolean`. Définition au registre : M2-07, M2-11 |
 | `option:6` | USER | `User` | 🟡 | ✅ | interaction : `WithUser`, `resolved.users` + `members` partiels si membre. Définition au registre : M2-07, M2-11 |
-| `option:7` | CHANNEL | `Channel` | 🟡 | ✅ | interaction : `WithChannel` (salon de la guilde, ou le DM lui-même), `resolved.channels`. `channel_types` : M2-11 |
+| `option:7` | CHANNEL | `Channel` | 🟡 | ✅ | interaction : `WithChannel` (salon de la guilde, ou le DM lui-même : à confirmer (UR-033)), `resolved.channels`. `channel_types` : M2-11 |
 | `option:8` | ROLE | `Role` | 🟡 | ✅ | interaction : `WithRole` (rôle de la guilde), `resolved.roles`. Définition au registre : M2-07, M2-11 |
 | `option:9` | MENTIONABLE | `Mentionable` | 🟡 | ✅ | interaction : `WithMentionable`, résolu en utilisateur (+ membre) ou en rôle. Définition au registre : M2-07, M2-11 |
 | `option:10` | NUMBER | `Double` | 🟡 | ✅ | interaction : `WithNumber`, double fini dans ±2^53. min/max value, choices : M2-11 |

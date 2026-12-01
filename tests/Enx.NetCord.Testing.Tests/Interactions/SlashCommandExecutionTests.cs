@@ -223,6 +223,20 @@ public sealed class SlashCommandExecutionTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_HandlerReturnsANullTask_ThrowsInvalidOperationException()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(_ => null!, cancellationToken: Ct));
+
+        Assert.Contains("null task", thrown.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_Committed_PublishesOneInteractionCreatedFactIndexedByToken()
     {
         await using var discord = FakeDiscord.Create();

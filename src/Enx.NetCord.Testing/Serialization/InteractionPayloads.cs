@@ -150,6 +150,11 @@ internal sealed class InteractionChannelPayload
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Permissions { get; init; }
 
+    /// <summary>Gets the application's permissions in the channel, a decimal string; omitted for a DM.</summary>
+    [JsonPropertyName("app_permissions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AppPermissions { get; init; }
+
     /// <summary>Gets the channel flags.</summary>
     [JsonPropertyName("flags")]
     public required int Flags { get; init; }
@@ -184,7 +189,10 @@ internal sealed class InteractionChannelPayload
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Topic { get; init; }
 
-    /// <summary>Gets the recipients of a DM (the user, never the bot); omitted for a guild channel.</summary>
+    /// <summary>
+    /// Gets the recipients of the DM an interaction is invoked in (the user, never the bot); omitted for a guild channel and for every
+    /// resolved channel, whose partial form has no <c>recipients</c> (<c>receiving-and-responding.mdx</c>, resolved data, note **).
+    /// </summary>
     [JsonPropertyName("recipients")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<UserResponse>? Recipients { get; init; }

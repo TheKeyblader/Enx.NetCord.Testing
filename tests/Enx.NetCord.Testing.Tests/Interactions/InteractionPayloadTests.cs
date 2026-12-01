@@ -57,6 +57,7 @@ public sealed class InteractionPayloadTests
         Assert.Equal("hello", channel.GetProperty("topic").GetString());
         Assert.Equal(5, channel.GetProperty("rate_limit_per_user").GetInt32());
         Assert.Equal(Id(FakeDiscordState.DefaultEveryonePermissions), channel.GetProperty("permissions").GetString());
+        Assert.Equal(json.GetProperty("app_permissions").GetString(), channel.GetProperty("app_permissions").GetString());
         Assert.False(channel.TryGetProperty("recipients", out _));
 
         var member = json.GetProperty("member");
@@ -126,5 +127,81 @@ public sealed class InteractionPayloadTests
         Assert.Equal(JsonValueKind.String, member.GetProperty("permissions").ValueKind);
         Assert.Equal("bob", resolved.GetProperty("users").GetProperty(Id(bob)).GetProperty("username").GetString());
         Assert.Equal("general", resolved.GetProperty("channels").GetProperty(Id(general.Id)).GetProperty("name").GetString());
+    }
+
+    [Fact]
+    [Parity("field:channel")]
+    [Parity("field:app_permissions")]
+    [Parity("field:resolved")]
+    public async Task Materialize_ChannelsOfAGuild_CarryTheUserAndTheApplicationPermissions()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var talk = guild.VoiceChannel("talk");
+        var helper = discord.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(guild.Id, "helper", Permissions: 1UL << 13)).Value.Id;
+        var erin = discord.Seed.User("erin");
+        discord.State.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, erin, RoleIds: [helper])).ValueOrThrow();
+        var botRole = discord.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(guild.Id, "bot", Permissions: 1UL << 28)).Value.Id;
+        discord.State.AddMemberRole(StateCaller.Fixture, guild.Id, discord.ApplicationId, botRole).ValueOrThrow();
+
+        var json = Materialize(discord, discord.Interactions.SlashCommand("x", erin, general.Id).WithChannel("to", talk.Id));
+
+        var user = Id(FakeDiscordState.DefaultEveryonePermissions | (1UL << 13));
+        var app = Id(FakeDiscordState.DefaultEveryonePermissions | (1UL << 28));
+        Assert.Equal(app, json.GetProperty("app_permissions").GetString());
+        var channel = json.GetProperty("channel");
+        Assert.Equal((user, app), (channel.GetProperty("permissions").GetString(), channel.GetProperty("app_permissions").GetString()));
+        var resolved = json.GetProperty("data").GetProperty("resolved").GetProperty("channels").GetProperty(Id(talk.Id));
+        Assert.Equal((user, app), (resolved.GetProperty("permissions").GetString(), resolved.GetProperty("app_permissions").GetString()));
+    }
+
+    [Fact]
+    [Parity("field:resolved")]
+    [Parity("option:7")]
+    public async Task Materialize_ResolvedDMChannel_OmitsRecipientsAndPermissions()
+    {
+        await using var discord = FakeDiscord.Create();
+        var alice = discord.Seed.User("alice");
+        var dm = discord.Seed.DMChannel(alice);
+
+        var json = Materialize(discord, discord.Interactions.SlashCommand("here", alice, dm.Id).WithChannel("where", dm.Id));
+
+        Assert.Equal(1, json.GetProperty("channel").GetProperty("recipients").GetArrayLength());
+        var resolved = json.GetProperty("data").GetProperty("resolved").GetProperty("channels").GetProperty(Id(dm.Id));
+        Assert.Equal(["flags", "id", "type"], Names(resolved));
+    }
+
+    [Fact]
+    [Parity("option:11")]
+    public async Task Materialize_AttachmentOption_WritesAnEphemeralAttachment()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+
+        var json = Materialize(discord, discord.Interactions.SlashCommand("upload", alice, general.Id).WithAttachment("file", "a.txt", "hi"u8.ToArray()));
+
+        var attachment = json.GetProperty("data").GetProperty("resolved").GetProperty("attachments").EnumerateObject().Single().Value;
+        Assert.True(attachment.GetProperty("ephemeral").GetBoolean());
+        Assert.False(attachment.TryGetProperty("content_type", out _));
+    }
+
+    [Fact]
+    public async Task Materialize_SubMillisecondClock_StoresTheInstantReadByTheMutation()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(
+            new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero).AddTicks(4_321));
+        await using var discord = FakeDiscord.Create(new FakeDiscordOptions { TimeProvider = clock });
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+
+        var (creation, _) = discord.Interactions.Materialize(
+            discord.Interactions.SlashCommand("ping", alice, general.Id), InteractionDelivery.Direct);
+
+        Assert.Equal(clock.GetUtcNow(), creation.Interaction.CreatedAt);
+        Assert.Equal(clock.GetUtcNow(), discord.State.FindInteraction(creation.Interaction.Id)!.CreatedAt);
     }
 }

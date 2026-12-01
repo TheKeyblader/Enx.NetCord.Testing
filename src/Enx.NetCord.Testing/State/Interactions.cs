@@ -90,10 +90,11 @@ internal sealed record InteractionAttachment(ulong Id, InteractionUpload Upload)
 /// <param name="Permissions">The permission bits.</param>
 internal sealed record ResolvedMember(MemberSnapshot Member, ulong Permissions);
 
-/// <summary>A channel resolved by an option, with the invoking user's permissions in it.</summary>
+/// <summary>A channel resolved by an option, with the invoking user's and the application's permissions in it.</summary>
 /// <param name="Channel">The channel.</param>
-/// <param name="Permissions">The permission bits.</param>
-internal sealed record ResolvedChannel(ChannelSnapshot Channel, ulong Permissions);
+/// <param name="Permissions">The invoking user's permission bits.</param>
+/// <param name="AppPermissions">The application's permission bits (the bot's; channel overwrites wait for M4-REST-05).</param>
+internal sealed record ResolvedChannel(ChannelSnapshot Channel, ulong Permissions, ulong AppPermissions);
 
 /// <summary>The entities the options name (<c>data.resolved</c>), each listed once, in order of first mention.</summary>
 internal sealed record InteractionResolved(

@@ -9,15 +9,6 @@ namespace Enx.NetCord.Testing.State;
 // before anything is allocated or committed.
 internal sealed partial class FakeDiscordState
 {
-    /// <summary>Every permission Discord defines (bits 0 to 52, bit 47 unused): what an owner or an administrator holds.</summary>
-    internal const ulong AllPermissions = ((1UL << 53) - 1) & ~(1UL << 47);
-
-    /// <summary>
-    /// The <c>app_permissions</c> of an interaction in a DM with the bot: <c>EMBED_LINKS | ATTACH_FILES | MENTION_EVERYONE |
-    /// USE_EXTERNAL_EMOJIS</c> (<c>receiving-and-responding.mdx</c>, interaction structure, note ***).
-    /// </summary>
-    internal const ulong BotDmPermissions = (1UL << 14) | (1UL << 15) | (1UL << 17) | (1UL << 18);
-
     /// <summary>The <c>type</c> of an application command interaction.</summary>
     private const int ApplicationCommandInteractionType = 2;
 
@@ -62,7 +53,8 @@ internal sealed partial class FakeDiscordState
             ValidateOptionNames(input.Options);
 
             var userPermissions = member is not null && guild is not null ? PermissionsUnderLock(guild, member) : BotDmPermissions;
-            var resolved = ResolveOptionsUnderLock(input.Options, channel, guild, userPermissions);
+            var appPermissions = guild is null ? BotDmPermissions : PermissionsUnderLock(guild, _members[(guild.Id, botId)]);
+            var resolved = ResolveOptionsUnderLock(input.Options, channel, guild, userPermissions, appPermissions);
 
             // Allocate every ID before writing anything: a generator fault leaves no partial interaction.
             var now = ReadClock();
@@ -118,7 +110,9 @@ internal sealed partial class FakeDiscordState
                 guild?.Id,
                 input.Locale,
                 input.Delivery,
-                Snowflake.CreatedAt(id),
+
+                // The instant read by this mutation, not the millisecond encoded in the ID: the 3 s and 15 min rules compare against it.
+                now,
                 ordinal);
 
             var leafOptions = options.ToImmutable();
@@ -134,7 +128,7 @@ internal sealed partial class FakeDiscordState
                 channel.ToSnapshot(),
                 [.. channel.RecipientIds.Where(_users.ContainsKey).Select(recipient => _users[recipient].ToSnapshot())],
                 guild is null ? null : SnapshotOf(guild),
-                guild is null ? BotDmPermissions : PermissionsUnderLock(guild, _members[(guild.Id, botId)]),
+                appPermissions,
                 leafOptions,
                 resolved with { Attachments = interactionAttachments });
 
@@ -165,24 +159,6 @@ internal sealed partial class FakeDiscordState
         {
             return _interactionIdsByToken.TryGetValue(token, out var id) ? _interactions[id].Snapshot : null;
         }
-    }
-
-    /// <summary>
-    /// Computes the permission bits a member holds in a guild: every permission for the stored owner or an administrator, otherwise
-    /// the OR of <c>@everyone</c> and of their roles (Discord's base permissions). Channel overwrites wait for M4-REST-05. Call only
-    /// under the lock.
-    /// </summary>
-    private ulong PermissionsUnderLock(GuildEntity guild, MemberEntity member)
-    {
-        if (guild.OwnerId == member.UserId)
-        {
-            return AllPermissions;
-        }
-
-        var bits = member.RoleIds
-            .Append(guild.Id)
-            .Aggregate(0UL, (current, roleId) => _roles.TryGetValue(roleId, out var role) ? current | role.Permissions : current);
-        return (bits & AdministratorPermission) != 0 ? AllPermissions : bits;
     }
 
     private (ChannelEntity Channel, GuildEntity? Guild) ResolveInteractionChannelUnderLock(ulong channelId, ulong botId)
@@ -261,7 +237,7 @@ internal sealed partial class FakeDiscordState
     }
 
     private InteractionResolved ResolveOptionsUnderLock(
-        ImmutableArray<InteractionOptionInput> options, ChannelEntity channel, GuildEntity? guild, ulong userPermissions)
+        ImmutableArray<InteractionOptionInput> options, ChannelEntity channel, GuildEntity? guild, ulong userPermissions, ulong appPermissions)
     {
         var users = new List<UserSnapshot>();
         var members = new List<ResolvedMember>();
@@ -329,7 +305,8 @@ internal sealed partial class FakeDiscordState
                             : $"The channel {option.Id} of the option '{option.Name}' is not a channel of the guild {guild.Id}.");
                     if (channels.All(existing => existing.Channel.Id != target.Id))
                     {
-                        channels.Add(new ResolvedChannel(target.ToSnapshot(), userPermissions));
+                        // Without channel overwrites (M4-REST-05) both values are the guild-wide ones of the user and of the bot.
+                        channels.Add(new ResolvedChannel(target.ToSnapshot(), userPermissions, appPermissions));
                     }
 
                     break;
