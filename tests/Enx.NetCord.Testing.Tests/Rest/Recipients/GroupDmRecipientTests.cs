@@ -161,7 +161,7 @@ public sealed class GroupDmRecipientTests
 
     [Fact]
     [Parity(PutKey)]
-    public async Task GroupDMChannelAddUserAsync_ChecksRunInTheOrderOfTheAdr()
+    public async Task GroupDMChannelAddUserAsync_SeveralFaults_ReturnsTheFirstInAdrOrder()
     {
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
@@ -263,7 +263,6 @@ public sealed class GroupDmRecipientTests
 
     [Fact]
     [Parity(PutKey)]
-    [Parity("50035")]
     public async Task SendRequest_PutRecipientWithTheMaximumLength_IsStillWellFormed()
     {
         await using var discord = FakeDiscord.Create();
