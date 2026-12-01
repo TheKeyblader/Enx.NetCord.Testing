@@ -32,6 +32,7 @@ public sealed class FakeDiscord : IAsyncDisposable
         Seed = new DiscordSeed(this);
         Rest = new FakeDiscordRest(context.Interceptions);
         Recorded = new DiscordRecording(this, journal, context.Routes);
+        Interactions = new FakeDiscordInteractions(this);
     }
 
     /// <summary>Gets the ID shared by the bot user and its application.</summary>
@@ -46,6 +47,9 @@ public sealed class FakeDiscord : IAsyncDisposable
 
     /// <summary>Gets the observations collected by this fake.</summary>
     public DiscordRecording Recorded { get; }
+
+    /// <summary>Gets the interaction controls bound to this fake.</summary>
+    public FakeDiscordInteractions Interactions { get; }
 
     /// <summary>Gets the state shared by every transport of this fake.</summary>
     internal FakeDiscordState State { get; }
@@ -146,6 +150,7 @@ public sealed class FakeDiscord : IAsyncDisposable
         if (Interlocked.Exchange(ref _disposed, 1) == 0)
         {
             _context.Close();
+            Interactions.Close();
         }
 
         return ValueTask.CompletedTask;

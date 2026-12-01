@@ -1,0 +1,228 @@
+using System.Globalization;
+using System.Text.Json;
+using Enx.NetCord.Testing.Rest.Routes.Messages;
+using Enx.NetCord.Testing.Rest.Routes.Roles;
+using Enx.NetCord.Testing.Rest.Routes.Users;
+using Enx.NetCord.Testing.Serialization;
+using Enx.NetCord.Testing.State;
+
+namespace Enx.NetCord.Testing.Interactions;
+
+/// <summary>
+/// Projects an <see cref="InteractionCreation"/> into the interaction object Discord sends, then into its UTF-8 bytes (ADR 0007, § 2):
+/// the single payload of the three delivery paths. Runs outside the state lock, on detached values only.
+/// </summary>
+internal static class InteractionWire
+{
+    /// <summary>The attachment size limit of every interaction, in bytes (Discord's limit for a server without boosts).</summary>
+    internal const long AttachmentSizeLimit = 10 * 1024 * 1024;
+
+    /// <summary>The interaction context of a guild (<c>GUILD</c>).</summary>
+    private const int GuildContext = 0;
+
+    /// <summary>The interaction context of a DM with the bot (<c>BOT_DM</c>).</summary>
+    private const int BotDmContext = 1;
+
+    /// <summary>The key of a guild installation in <c>authorizing_integration_owners</c> (<c>GUILD_INSTALL</c>).</summary>
+    private const string GuildInstallKey = "0";
+
+    private const string MediaHost = "https://media.discordapp.net";
+
+    /// <summary>Serializes the payload of an interaction.</summary>
+    /// <param name="creation">The interaction and what it names.</param>
+    /// <param name="applicationId">The ID of the fake's application.</param>
+    /// <returns>The UTF-8 JSON bytes.</returns>
+    internal static byte[] Serialize(InteractionCreation creation, ulong applicationId)
+        => JsonSerializer.SerializeToUtf8Bytes(ToPayload(creation, applicationId), FakeDiscordJsonContext.Default.InteractionCreatePayload);
+
+    /// <summary>Projects an interaction to its wire DTO.</summary>
+    /// <param name="creation">The interaction and what it names.</param>
+    /// <param name="applicationId">The ID of the fake's application.</param>
+    /// <returns>The DTO.</returns>
+    internal static InteractionCreatePayload ToPayload(InteractionCreation creation, ulong applicationId)
+    {
+        ArgumentNullException.ThrowIfNull(creation);
+
+        var interaction = creation.Interaction;
+        var guild = creation.Guild;
+        return new InteractionCreatePayload
+        {
+            Id = Id(interaction.Id),
+            ApplicationId = Id(applicationId),
+            Type = interaction.Type,
+            Data = ToData(creation, applicationId),
+            Guild = guild is null
+                ? null
+                : new InteractionGuildPayload { Id = Id(guild.Id), Features = [], Locale = guild.Settings.PreferredLocale },
+            GuildId = guild is null ? null : Id(guild.Id),
+            Channel = ToChannel(creation.Channel, creation.UserPermissions, creation.ChannelRecipients),
+            ChannelId = Id(creation.Channel.Id),
+            Member = creation.Member is { } member ? ToMember(member, creation.User, creation.UserPermissions) : null,
+            User = creation.Member is null ? UserWire.ToUser(creation.User) : null,
+            Token = interaction.Token,
+            Version = 1,
+            AppPermissions = Id(creation.AppPermissions),
+            Locale = interaction.Locale,
+            GuildLocale = guild?.Settings.PreferredLocale,
+            Entitlements = [],
+            AuthorizingIntegrationOwners = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [GuildInstallKey] = guild is null ? "0" : Id(guild.Id),
+            },
+            Context = guild is null ? BotDmContext : GuildContext,
+            AttachmentSizeLimit = AttachmentSizeLimit,
+        };
+    }
+
+    private static InteractionDataPayload ToData(InteractionCreation creation, ulong applicationId)
+    {
+        var interaction = creation.Interaction;
+        var leaf = creation.Options.Select(ToOption).ToList();
+
+        List<InteractionDataOptionPayload>? options;
+        if (interaction.SubcommandName is { } subcommand)
+        {
+            var sub = new InteractionDataOptionPayload { Name = subcommand, Type = InteractionOptionType.SubCommand, Options = leaf };
+            options = interaction.GroupName is { } group
+                ? [new InteractionDataOptionPayload { Name = group, Type = InteractionOptionType.SubCommandGroup, Options = [sub] }]
+                : [sub];
+        }
+        else
+        {
+            options = leaf.Count == 0 ? null : leaf;
+        }
+
+        return new InteractionDataPayload
+        {
+            Id = Id(interaction.CommandId),
+            Name = interaction.CommandName,
+            Type = interaction.CommandType,
+            Options = options,
+            Resolved = ToResolved(creation, applicationId),
+        };
+    }
+
+    private static InteractionDataOptionPayload ToOption(InteractionOptionInput option) => new()
+    {
+        Name = option.Name,
+        Type = option.Type,
+        Value = option.Type switch
+        {
+            InteractionOptionType.String => InteractionOptionValue.OfString(option.String ?? string.Empty),
+            InteractionOptionType.Integer => InteractionOptionValue.OfInteger(option.Integer),
+            InteractionOptionType.Number => InteractionOptionValue.OfNumber(option.Number),
+            InteractionOptionType.Boolean => InteractionOptionValue.OfBoolean(option.Boolean),
+            _ => InteractionOptionValue.OfString(Id(option.Id)),
+        },
+    };
+
+    private static InteractionResolvedPayload? ToResolved(InteractionCreation creation, ulong applicationId)
+    {
+        var resolved = creation.Resolved;
+        if (resolved.IsEmpty)
+        {
+            return null;
+        }
+
+        return new InteractionResolvedPayload
+        {
+            Users = resolved.Users.IsEmpty
+                ? null
+                : resolved.Users.ToDictionary(user => Id(user.Id), UserWire.ToUser, StringComparer.Ordinal),
+            Members = resolved.Members.IsEmpty
+                ? null
+                : resolved.Members.ToDictionary(m => Id(m.Member.UserId), m => ToResolvedMember(m.Member, m.Permissions), StringComparer.Ordinal),
+            Roles = resolved.Roles.IsEmpty
+                ? null
+                : resolved.Roles.ToDictionary(role => Id(role.Id), RoleWire.ToRole, StringComparer.Ordinal),
+            Channels = resolved.Channels.IsEmpty
+                ? null
+                : resolved.Channels.ToDictionary(c => Id(c.Channel.Id), c => ToChannel(c.Channel, c.Permissions, []), StringComparer.Ordinal),
+            Attachments = resolved.Attachments.IsEmpty
+                ? null
+                : resolved.Attachments.ToDictionary(a => Id(a.Id), a => ToAttachment(a, applicationId), StringComparer.Ordinal),
+        };
+    }
+
+    private static InteractionChannelPayload ToChannel(ChannelSnapshot channel, ulong permissions, IEnumerable<UserSnapshot> recipients)
+    {
+        if (channel.GuildId is null)
+        {
+            return new InteractionChannelPayload
+            {
+                Id = Id(channel.Id),
+                Type = (int)channel.Kind,
+                Flags = channel.Flags,
+                LastMessageId = channel.LastMessageId is { } last ? Id(last) : null,
+                LastPinTimestamp = channel.LastPinTimestamp?.ToString("O", CultureInfo.InvariantCulture),
+                Recipients = [.. recipients.Select(UserWire.ToUser)],
+            };
+        }
+
+        var traits = channel.Traits;
+        return new InteractionChannelPayload
+        {
+            Id = Id(channel.Id),
+            Type = (int)channel.Kind,
+            Name = channel.Name,
+            GuildId = Id(channel.GuildId.Value),
+            Position = channel.Position,
+            Permissions = Id(permissions),
+            Flags = channel.Flags,
+            ParentId = channel.ParentId is { } parent ? Id(parent) : null,
+            Nsfw = traits.HasNsfw ? channel.Nsfw : null,
+            LastMessageId = channel.LastMessageId is { } lastMessage ? Id(lastMessage) : null,
+            LastPinTimestamp = channel.LastPinTimestamp?.ToString("O", CultureInfo.InvariantCulture),
+            RateLimitPerUser = traits.HasSlowmode ? channel.RateLimitPerUser : null,
+            Topic = traits.TopicMaxLength > 0 ? channel.Topic : null,
+        };
+    }
+
+    private static InteractionMemberPayload ToMember(MemberSnapshot member, UserSnapshot user, ulong permissions) => new()
+    {
+        User = UserWire.ToUser(user),
+        Nick = member.Nick,
+        Avatar = member.AvatarHash,
+        Banner = member.BannerHash,
+        Roles = [.. member.RoleIds.Select(Id)],
+        JoinedAt = member.JoinedAt.ToString("O", CultureInfo.InvariantCulture),
+        PremiumSince = null,
+        Deaf = member.Deaf,
+        Mute = member.Mute,
+        Flags = member.Flags,
+        Pending = false,
+        Permissions = Id(permissions),
+        CommunicationDisabledUntil = member.CommunicationDisabledUntil?.ToString("O", CultureInfo.InvariantCulture),
+    };
+
+    private static InteractionResolvedMemberPayload ToResolvedMember(MemberSnapshot member, ulong permissions) => new()
+    {
+        Nick = member.Nick,
+        Avatar = member.AvatarHash,
+        Banner = member.BannerHash,
+        Roles = [.. member.RoleIds.Select(Id)],
+        JoinedAt = member.JoinedAt.ToString("O", CultureInfo.InvariantCulture),
+        PremiumSince = null,
+        Flags = member.Flags,
+        Pending = false,
+        Permissions = Id(permissions),
+        CommunicationDisabledUntil = member.CommunicationDisabledUntil?.ToString("O", CultureInfo.InvariantCulture),
+    };
+
+    private static MessageAttachmentResponse ToAttachment(InteractionAttachment attachment, ulong applicationId)
+    {
+        var upload = attachment.Upload;
+        var path = $"/ephemeral-attachments/{Id(applicationId)}/{Id(attachment.Id)}/{Uri.EscapeDataString(upload.FileName)}";
+        return new MessageAttachmentResponse
+        {
+            Id = Id(attachment.Id),
+            FileName = upload.FileName,
+            Size = upload.Content.Length,
+            Url = MessageWire.CdnHost + path,
+            ProxyUrl = MediaHost + path,
+            ContentType = upload.ContentType,
+        };
+    }
+
+    private static string Id(ulong id) => id.ToString(CultureInfo.InvariantCulture);
+}
