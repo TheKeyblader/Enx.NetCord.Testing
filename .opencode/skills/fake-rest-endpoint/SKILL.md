@@ -281,8 +281,11 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
   - **Opération sans mutation qui publie un fait** (`TriggerTyping` ⇒ `TypingStarted`) : permise sans changement structurel de l'état (`NextChangeNumber()` + `Publish`) ; ne rien stocker si Discord n'expose rien à relire.
   - **Idempotence** : `PUT` d'un fait déjà vrai et `DELETE` d'un fait déjà faux rendent `204` sans fait publié (`StateResult<bool>` `false`) ; la limite (`30003`) se contrôle **après** l'idempotence.
   - Un salon sans chat (catégorie, forum, media) : les routes qui **listent** ou **déclenchent** (`GET …/pins`, `POST …/typing`) rendent `50024` ; celles qui visent **un message** (`PUT`/`DELETE …/pins/{message_id}`) rendent `10008`.
-  - **Nom NetCord** : `RestMessage.IsPinned` (pas `Pinned`) ; `GetChannelPinsAsync` prend `paginationProperties` (`BatchSize`) et, comme les autres lecteurs paginés, `cancellationToken: Ct` doit être nommé (xUnit1051). Pour semer un message déjà épinglé :
-    `discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel, author, "x", Pinned: true))` (aucune API de seed publique, UR-015) ; un DM : `discord.State.GetOrCreateDmChannel(new CreateDmChannelInput(userId))`.
+  - **Nom NetCord** : `RestMessage.IsPinned` (pas `Pinned`) ; `GetChannelPinsAsync` prend `paginationProperties` (`BatchSize`) et, comme les autres lecteurs paginés, `cancellationToken: Ct` doit être nommé (xUnit1051). Pour semer un message déjà épinglé (M1-REST-05C, amendement 05C de l'ADR 0004) :
+    `channel.Message("x", author, options: new() { Pinned = true })` sur `SeededTextChannel`/`SeededVoiceChannel`/`SeededDMChannel` (helper de tests `PinsTestSupport.Pinned`) ; un DM : `discord.Seed.DMChannel(userId)`.
+    Le message naît épinglé : pas de message système type 6, `pinned_at` suit `NextPinTime`, la limite de 250 lève `InvalidOperationException` (`SeedGuard.Describe` pour `MaxPins`), et l'état publie `MessageCreated` **puis** `ChannelPinsUpdated`
+    (tout message créé avec `Pinned: true` change `last_pin_timestamp`, donc publie le fait). Un test d'état qui compte les faits d'un message créé épinglé en attend deux.
+    Un nouveau réglage de message seedé va dans `SeededMessageOptions`, pas dans un paramètre de plus de `Message(...)`.
   - **Un champ de salon alimenté par une autre famille** (`last_pin_timestamp`) : `ChannelEntity` → `ChannelSnapshot` (propriété `init`) → `ChannelWire.ToText/ToVoice` et `UserWire.ToDmChannel` ; NetCord ne l'expose pas sur ses types de salon REST, le lire par `GetRawAsync`.
 - En-têtes rate limit (`X-RateLimit-Limit/Remaining/Reset/Reset-After/Bucket`) via le
   middleware commun ; ne pas les écrire dans le handler.

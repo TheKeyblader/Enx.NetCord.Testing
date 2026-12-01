@@ -38,7 +38,9 @@ internal sealed partial class FakeDiscordState
     /// <see cref="CreateMessageInput.Reference"/> makes it a reply (type <c>19</c>) when the target is in the same channel, and fails with
     /// <see cref="StateFailureKind.UnknownMessageReference"/> when it is not and the reply must fail. With
     /// <see cref="CreateMessageInput.EnforceNonce"/>, a message the same author created with the same nonce in the last five minutes
-    /// is returned and nothing is committed.
+    /// is returned and nothing is committed. A message created with <see cref="CreateMessageInput.Pinned"/> gets a pin time (the rule of
+    /// <c>NextPinTime</c>), sets the channel's <c>last_pin_timestamp</c> and commits a <see cref="MessageCreated"/> then a
+    /// <see cref="ChannelPinsUpdated"/>, with no system message; the 250-pin limit applies (<see cref="StateFailureKind.MaxPins"/>).
     /// </summary>
     internal StateResult<MessageSnapshot> CreateMessage(StateCaller caller, CreateMessageInput input)
     {
@@ -149,6 +151,13 @@ internal sealed partial class FakeDiscordState
 
             var snapshot = Snapshot(message, channel.GuildId);
             Publish(new MessageCreated(NextChangeNumber(), snapshot, author.ToSnapshot(), AuthorMemberOf(channel, author.Id)));
+            if (message.PinnedAt is { } createdPinnedAt)
+            {
+                // A message created pinned changes last_pin_timestamp: the cached channel of a client would be stale without this
+                // (M1-REST-05C). No MessageEdited: the message never existed unpinned.
+                Publish(new ChannelPinsUpdated(NextChangeNumber(), channel.GuildId, channel.Id, createdPinnedAt));
+            }
+
             return snapshot;
         }
     }

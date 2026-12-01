@@ -147,7 +147,7 @@ public sealed class PinMessageTests
         var alice = guild.Member("alice");
         for (var i = 0; i < FakeDiscordState.MaxPinsPerChannel; i++)
         {
-            SeedPinned(discord, general.Id, alice, $"pinned {i}");
+            general.Message($"pinned {i}", alice, options: Pinned);
         }
 
         var extra = general.Message("one too many", alice);
@@ -169,10 +169,10 @@ public sealed class PinMessageTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var first = SeedPinned(discord, general.Id, alice, "first");
+        var first = general.Message("first", alice, options: Pinned);
         for (var i = 1; i < FakeDiscordState.MaxPinsPerChannel; i++)
         {
-            SeedPinned(discord, general.Id, alice, $"pinned {i}");
+            general.Message($"pinned {i}", alice, options: Pinned);
         }
 
         using var rest = discord.CreateRestClient();
@@ -297,8 +297,8 @@ public sealed class PinMessageTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var doomed = SeedPinned(discord, general.Id, alice, "doomed");
-        var kept = SeedPinned(discord, general.Id, alice, "kept");
+        var doomed = general.Message("doomed", alice, options: Pinned);
+        var kept = general.Message("kept", alice, options: Pinned);
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
@@ -315,7 +315,7 @@ public sealed class PinMessageTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
-        var message = SeedPinned(discord, general.Id, guild.Member("alice"), "already pinned");
+        var message = general.Message("already pinned", guild.Member("alice"), options: Pinned);
         using var rest = discord.CreateRestClient();
 
         Assert.True((await rest.GetMessageAsync(general.Id, message, cancellationToken: Ct)).IsPinned);

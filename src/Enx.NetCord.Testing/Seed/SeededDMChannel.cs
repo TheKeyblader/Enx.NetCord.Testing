@@ -25,21 +25,17 @@ public sealed class SeededDMChannel
     /// <param name="content">The message content.</param>
     /// <param name="authorId">The ID of the bot (<see cref="FakeDiscord.ApplicationId"/>) or of a recipient of this channel.</param>
     /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
+    /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
     /// <returns>The message ID.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The channel no longer exists (the bot left the group), the author is unknown or is not a participant of the channel, or the ID was already assigned.
+    /// The channel no longer exists (the bot left the group), the author is unknown or is not a participant of the channel, the ID was already assigned,
+    /// or the channel already has 250 pinned messages.
     /// </exception>
-    public ulong Message(string content, ulong authorId, ulong? id = null)
-    {
-        ArgumentNullException.ThrowIfNull(content);
-        SeedGuard.ValidateId(id);
-        _fake.ThrowIfDisposed();
-
-        return SeedGuard.Unwrap(_fake.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(Id, authorId, content, id))).Id;
-    }
+    public ulong Message(string content, ulong authorId, ulong? id = null, SeededMessageOptions? options = null)
+        => SeedGuard.CreateMessage(_fake, Id, content, authorId, id, options);
 
     /// <summary>
     /// Makes the bot or a recipient react to a message of this channel, as a user other than the bot would (the bot reacts through REST).
