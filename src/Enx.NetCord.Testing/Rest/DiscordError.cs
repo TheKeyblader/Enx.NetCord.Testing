@@ -100,6 +100,13 @@ internal sealed class DiscordError
     /// <returns>The error.</returns>
     public static DiscordError InvalidOAuth2AccessToken() => new(HttpStatusCode.Forbidden, 50025, "Invalid OAuth2 access token provided");
 
+    /// <summary>
+    /// 403 with code 50007: the bot cannot send messages to this user, here the bot opening a DM with itself. The code and message are
+    /// documented; the HTTP status and the case are hypotheses (UR-003, see <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError CannotMessageUser() => new(HttpStatusCode.Forbidden, 50007, "Cannot send messages to this user");
+
     /// <summary>403 with code 50003: the action is not available in a DM channel.</summary>
     /// <returns>The error.</returns>
     public static DiscordError CannotExecuteOnDm() => new(HttpStatusCode.Forbidden, 50003, "Cannot execute action on a DM channel");
@@ -290,6 +297,7 @@ internal sealed class DiscordError
             StateFailureKind.EmptyMessage => EmptyMessage(),
             StateFailureKind.MessageTooOldForBulkDelete => MessageTooOldToBulkDelete(),
             StateFailureKind.CannotExecuteInDm => CannotExecuteOnDm(),
+            StateFailureKind.CannotMessageUser => CannotMessageUser(),
             StateFailureKind.CannotExecuteOnChannelType => CannotExecuteOnChannelType(),
             StateFailureKind.UnknownEmoji => UnknownEmoji(),
             StateFailureKind.MaxReactions => MaxReactionsReached(),
@@ -339,6 +347,7 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 50028) => InvalidRole(),
             (HttpStatusCode.NotFound, 10008) => UnknownMessage(),
             (HttpStatusCode.Forbidden, 50003) => CannotExecuteOnDm(),
+            (HttpStatusCode.Forbidden, 50007) => CannotMessageUser(),
             (HttpStatusCode.Forbidden, 50005) => CannotEditOtherAuthor(),
             (HttpStatusCode.BadRequest, 50006) => EmptyMessage(),
             (HttpStatusCode.BadRequest, 50024) => CannotExecuteOnChannelType(),

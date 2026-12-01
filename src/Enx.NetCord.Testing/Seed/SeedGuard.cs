@@ -64,6 +64,8 @@ internal static class SeedGuard
             StateFailureKind.ChannelParentFull => $"Category {failure.ResourceId} already holds 50 channels.",
             StateFailureKind.MaxGuildChannels => $"Guild {failure.ResourceId} already has 500 channels.",
             StateFailureKind.MissingAccess => $"The bot cannot access resource {failure.ResourceId}.",
+            StateFailureKind.MaxGroupDms => "The bot already belongs to 10 group DMs.",
+            StateFailureKind.NotChannelRecipient => $"The user is not a participant of private channel {failure.ResourceId}: only the bot and the recipients of a DM or group DM write or react in it.",
             _ => failure.ToString(),
         };
         return new InvalidOperationException(message);

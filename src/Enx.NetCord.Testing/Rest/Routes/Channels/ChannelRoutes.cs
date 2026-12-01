@@ -67,7 +67,9 @@ internal static class ChannelRoutes
 
     private static RestResult Render(FakeRestRequest request, ChannelSnapshot channel)
     {
-        if (channel.GuildId is not null)
+        // The closed union of GET, PATCH and DELETE /channels/{channel_id} (ADR 0014, § 6): the variant follows the kind, the type
+        // discriminant of Discord, not "has no guild".
+        if (channel.Traits.Family != ChannelFamily.Private)
         {
             return ChannelWire.RenderGuildChannel(channel);
         }
@@ -76,6 +78,8 @@ internal static class ChannelRoutes
             .Select(request.State.FindUser)
             .OfType<UserSnapshot>()
             .ToList();
-        return RestResult.Ok(UserWire.ToDmChannel(channel, recipients), FakeDiscordJsonContext.Default.PrivateChannelResponse);
+        return channel.Kind == ChannelKind.GroupDm
+            ? RestResult.Ok(UserWire.ToGroupDmChannel(channel, recipients), FakeDiscordJsonContext.Default.PrivateGroupChannelResponse)
+            : RestResult.Ok(UserWire.ToDmChannel(channel, recipients), FakeDiscordJsonContext.Default.PrivateChannelResponse);
     }
 }

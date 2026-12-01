@@ -100,4 +100,18 @@ public sealed class UsersConformanceTests
         Assert.Equal(10013, exception.Error!.Code);
         ContractAssert.Conforms(discord, "POST /users/@me/channels");
     }
+
+    [Fact]
+    [Parity("POST /users/@me/channels")]
+    [Parity("50007")]
+    public async Task GetDMChannelAsync_TheBotItself_Returns50007WithTheDiscordErrorEnvelope()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetDMChannelAsync(discord.ApplicationId, cancellationToken: Ct));
+
+        Assert.Equal((HttpStatusCode.Forbidden, 50007), (exception.StatusCode, exception.Error!.Code));
+        ContractAssert.Conforms(discord, "POST /users/@me/channels");
+    }
 }

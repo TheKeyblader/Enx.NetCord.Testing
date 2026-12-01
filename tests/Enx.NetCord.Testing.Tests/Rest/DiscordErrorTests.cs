@@ -178,6 +178,26 @@ public sealed class DiscordErrorTests
     }
 
     [Fact]
+    [Parity("50007")]
+    public void FromStateFailure_CannotMessageUser_Maps50007()
+    {
+        var error = DiscordError.FromStateFailure(new StateFailure(StateFailureKind.CannotMessageUser, 1));
+
+        Assert.Equal((HttpStatusCode.Forbidden, 50007, "Cannot send messages to this user"), (error.Status, error.Code, error.Message));
+        Assert.True(DiscordError.TryCreateSimple(HttpStatusCode.Forbidden, 50007, out var simple));
+        Assert.Equal(50007, simple.Code);
+    }
+
+    [Theory]
+    [InlineData((int)StateFailureKind.MaxGroupDms)]
+    [InlineData((int)StateFailureKind.NotChannelRecipient)]
+    public void FromStateFailure_SeedOnlyPrivateChannelRefusals_HaveNoCatalogErrorYet(int kind)
+    {
+        // ADR 0014, § 2: unreachable by REST in v1, so no error code is invented for them.
+        Assert.Throws<NotSupportedException>(() => DiscordError.FromStateFailure(new StateFailure((StateFailureKind)kind, 1)));
+    }
+
+    [Fact]
     public void FromStateFailure_KindWithoutACatalogError_IsRejected()
     {
         Assert.Throws<NotSupportedException>(() => DiscordError.FromStateFailure(new StateFailure(StateFailureKind.MemberAlreadyExists, 1)));

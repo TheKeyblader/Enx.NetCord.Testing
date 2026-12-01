@@ -469,7 +469,8 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Returns the DM channel of a recipient, creating it if none exists, under one lock: a recipient can never
     /// end up with two DM channels. When the channel already exists nothing is allocated, committed or published,
-    /// and an explicit <see cref="CreateDmChannelInput.Id"/> is ignored. The other party is implicitly the bot.
+    /// and an explicit <see cref="CreateDmChannelInput.Id"/> is ignored. The other party is implicitly the bot, which is therefore never
+    /// the recipient (<see cref="StateFailureKind.CannotMessageUser"/>, after <see cref="StateFailureKind.UnknownUser"/>; ADR 0014, § 2).
     /// </summary>
     internal StateResult<(ChannelSnapshot Channel, bool Created)> GetOrCreateDmChannel(CreateDmChannelInput input)
     {
@@ -481,6 +482,12 @@ internal sealed partial class FakeDiscordState
             if (!_users.ContainsKey(input.RecipientId))
             {
                 return new StateFailure(StateFailureKind.UnknownUser, input.RecipientId);
+            }
+
+            // The bot is a known user: this refusal excludes UnknownUser (ADR 0014, § 2, invariant 3).
+            if (_botId == input.RecipientId)
+            {
+                return new StateFailure(StateFailureKind.CannotMessageUser, input.RecipientId);
             }
 
             var existing = FindDmChannelUnderLock(input.RecipientId);

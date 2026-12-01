@@ -78,6 +78,29 @@ public sealed class ChannelsConformanceTests
 
     [Fact]
     [Parity("GET /channels/{channel_id}")]
+    public async Task GetChannelAsync_SeededGroupDm_ReturnsItAndConformsToPrivateGroupChannelResponse()
+    {
+        await using var discord = FakeDiscord.Create();
+        var alice = discord.Seed.User("alice");
+        var bob = discord.Seed.User("bob");
+        var named = discord.Seed.GroupDMChannel([alice, bob], "Raid night");
+        var unnamed = discord.Seed.GroupDMChannel([alice]);
+        discord.Seed.DMChannel(alice); // a one-to-one DM next to the groups: each response matches exactly one branch of the oneOf
+        using var rest = discord.CreateRestClient();
+        _ = named.Message("hello", bob);
+
+        var channel = Assert.IsType<GroupDMChannel>(await rest.GetChannelAsync(named.Id, cancellationToken: Ct));
+        Assert.IsType<GroupDMChannel>(await rest.GetChannelAsync(unnamed.Id, cancellationToken: Ct));
+
+        Assert.Equal("Raid night", channel.Name);
+        Assert.Equal(discord.ApplicationId, channel.OwnerId);
+        Assert.True(channel.Managed);
+        Assert.Equal([alice, bob], channel.Users.Keys.Order());
+        ContractAssert.Conforms(discord, "GET /channels/{channel_id}");
+    }
+
+    [Fact]
+    [Parity("GET /channels/{channel_id}")]
     [Parity("10003")]
     public async Task GetChannelAsync_UnknownChannel_Returns10003WithTheDiscordErrorEnvelope()
     {
