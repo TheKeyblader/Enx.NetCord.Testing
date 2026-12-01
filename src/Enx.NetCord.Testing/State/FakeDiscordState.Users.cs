@@ -51,9 +51,7 @@ internal sealed partial class FakeDiscordState
     private CurrentUserGuild CurrentUserGuildOf(GuildEntity guild, ulong botId)
     {
         // The permissions are the base ones, with no ADMINISTRATOR or owner expansion and no overwrite: the calculation is M4-REST-05's.
-        var permissions = _members[(guild.Id, botId)].RoleIds
-            .Append(guild.Id)
-            .Aggregate(0UL, (bits, roleId) => _roles.TryGetValue(roleId, out var role) ? bits | role.Permissions : bits);
+        var permissions = BasePermissionsUnderLock(guild, _members[(guild.Id, botId)]);
         return new CurrentUserGuild(SnapshotOf(guild), guild.OwnerId == botId, permissions, guild.MemberUserIds.Count);
     }
 
