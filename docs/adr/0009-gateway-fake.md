@@ -124,8 +124,16 @@ rend une `FakeWebSocketConnection` neuve, à usage unique, numérotée dans l'or
   après `CloseAsync`, `Abort` ou `Dispose` du client.
 - **Lecture en attente.** Un `ReceiveAsync` en attente se termine par une exception, comme sur
   une socket coupée, dès que le client appelle `CloseAsync`, `Abort` ou `Dispose`, ou que le fake
-  est fermé. Disposer un client sans `CloseAsync` ne laisse donc aucune lecture pendante, et
-  NetCord @ `670c3a8` ne tente alors aucune reconnexion.
+  est fermé. Disposer un client sans `CloseAsync` ne laisse donc aucune lecture pendante.
+- **Pas de reconnexion après `Dispose`, par accident de NetCord.** À `670c3a8`, NetCord ne se
+  reconnecte pas dans ce cas, mais ce n'est pas un comportement voulu :
+  `ConnectionState.Dispose` libère `DisconnectedTokenProvider` **avant** la connexion
+  (`WebSocketClient.cs:55-60`). Quand la lecture se termine, `ReadAsync` appelle
+  `TryIndicateDisconnecting` (l. 548), dont le `Cancel()` sur une source déjà libérée lève
+  `ObjectDisposedException` (l. 45-53). La tâche de lecture, que personne n'observe, s'arrête
+  là : `HandleDisconnected` n'est jamais appelé, donc aucune reconnexion. Un NetCord qui
+  corrigerait cet ordre pourrait se reconnecter après `Dispose` : le test de garde de M3-01
+  (§ 9) le signalerait.
 
 - **Frames** : texte, JSON UTF-8 non compressé, sérialisé par `FakeDiscordJsonContext`
   ([ADR 0006](0006-wire-serialization.md)). Un message binaire, un JSON illisible ou un message
@@ -536,7 +544,9 @@ type d'options propre au fake, et `new() { Intents = … }` suffit au cas couran
   NetCord n'offre que `IDisposable`). Le client dispose son `Rest`. Disposer un client ne ferme
   ni le fake ni les autres clients ; sa session reste reprenable jusqu'à la fin du fake.
   Disposer un client connecté **sans** `CloseAsync` est permis : sa lecture en attente se termine
-  (§ 1), aucune reconnexion n'est due, et `FlushAsync` ne s'y bloque pas. M3-01 le prouve.
+  (§ 1), le fake n'attend aucune reconnexion, et `FlushAsync` ne s'y bloque pas. Que NetCord ne
+  se reconnecte pas tient à un accident de son code (§ 1) : le test de M3-01 est une **garde**,
+  qui échouera si NetCord change ce comportement (tâche `PAR-SEAM-*`).
 - **Fermeture du fake.** `DisposeAsync` arrête la pompe, se désabonne et coupe chaque connexion
   sans close, comme une panne réseau. La tentative de reconnexion de NetCord échoue par
   `ObjectDisposedException` et s'arrête là. Un `FlushAsync` en attente lève
@@ -926,7 +936,8 @@ premier heartbeat, n'utilise pas `resume_gateway_url` et ne lit pas le `d` de l'
 
 - **M3-01.** Un handler de `Ready` enchaîne deux appels REST, et leur effet est affirmé juste
   après `WaitForReadyAsync` (invariant REST, § 7). Disposer un client connecté sans `CloseAsync` :
-  ni reconnexion, ni `FlushAsync` bloquée (§ 9). `v=9` : close 4012, et l'`IDENTIFY` que NetCord
+  ni reconnexion, ni `FlushAsync` bloquée (§ 9) ; c'est une garde contre une évolution de NetCord,
+  pas la preuve d'un contrat (§ 1). `v=9` : close 4012, et l'`IDENTIFY` que NetCord
   envoie aussitôt ne lève pas (§ 1). Un client d'un autre fake passé à `WaitForReadyAsync` :
   `ArgumentException` (§ 7). Deux fakes créés dans un ordre quelconque : mêmes `session_id` (§ 2).
 - **M3-02.** Le bot rejoint une guilde créée sans lui (`guild.Member(discord.ApplicationId)`) :

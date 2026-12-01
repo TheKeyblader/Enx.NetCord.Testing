@@ -47,9 +47,10 @@
   état et alimentent le même journal. `discord.CreateGatewayClient(configuration)` et
   `discord.CreateShardedGatewayClient(configuration)` ([ADR 0009](adr/0009-gateway-fake.md), § 9)
   prennent la configuration NetCord du bot (intents, shard, cache…) et y remplacent le
-  transport ; sans argument, les défauts de NetCord. Le client se démarre, puis
-  `discord.Gateway.WaitForReadyAsync(client)` (section Gateway). Jusqu'à M3-01, le WebSocket du
-  fake refuse encore de se connecter ([ADR 0008](adr/0008-services-harness.md), M2-12).
+  transport ; sans argument, les défauts de NetCord, hors transport et seams de temps. Le client
+  se démarre, puis `discord.Gateway.WaitForReadyAsync(client)` (section Gateway). Jusqu'à M3-01,
+  le WebSocket du fake refuse encore de se connecter
+  ([ADR 0008](adr/0008-services-harness.md), M2-12).
 - `var channel = discord.Seed.Guild("Test").TextChannel("general")` crée les deux ressources
   immédiatement. La guilde et le salon sont des poignées avec `Id` ; les feuilles renvoient
   des IDs (`Member` renvoie celui de l'utilisateur). Pas de `out`, de `Build()` ni de faux POST.
