@@ -23,6 +23,35 @@ public sealed class PinStateTests
     }
 
     [Fact]
+    public void CreateMessage_Pinned_PublishesMessageCreatedThenChannelPinsUpdatedAndSetsTheLastPin()
+    {
+        var state = NewState();
+        var (guild, channel, user) = Seed(state);
+        using var subscription = state.SubscribeGateway();
+
+        var message = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "p", Pinned: true)).Value;
+
+        var changes = Drain(subscription);
+        Assert.Equal(2, changes.Count);
+        Assert.Equal(message.Id, Assert.IsType<MessageCreated>(changes[0]).Message.Id);
+        var pins = Assert.IsType<ChannelPinsUpdated>(changes[1]);
+        Assert.Equal((guild.Id, channel.Id, Start), (pins.GuildId, pins.ChannelId, pins.LastPinTimestamp));
+        Assert.Equal(Start, state.FindChannel(channel.Id)!.LastPinTimestamp);
+    }
+
+    [Fact]
+    public void CreateMessage_NotPinned_PublishesOnlyMessageCreated()
+    {
+        var state = NewState();
+        var (_, channel, user) = Seed(state);
+        using var subscription = state.SubscribeGateway();
+
+        state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "p")).ValueOrThrow();
+
+        Assert.IsType<MessageCreated>(Assert.Single(Drain(subscription)));
+    }
+
+    [Fact]
     public void PinMessage_UnknownPinner_FailsWithUnknownUserAndCommitsNothing()
     {
         var state = NewState();

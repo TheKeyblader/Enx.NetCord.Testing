@@ -16,6 +16,28 @@ internal static class SeedGuard
         }
     }
 
+    /// <summary>Validates the arguments of a seeded message and creates it through the state, as the fixture caller.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="channelId">The channel of the message.</param>
+    /// <param name="content">The message content.</param>
+    /// <param name="authorId">The author.</param>
+    /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
+    /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
+    /// <returns>The message ID.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The channel or the author is unknown, the ID was already assigned, or the channel already has 250 pinned messages.</exception>
+    public static ulong CreateMessage(FakeDiscord fake, ulong channelId, string content, ulong authorId, ulong? id, SeededMessageOptions? options)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ValidateId(id);
+        fake.ThrowIfDisposed();
+
+        var input = new CreateMessageInput(channelId, authorId, content, id, Pinned: options?.Pinned ?? false);
+        return Unwrap(fake.State.CreateMessage(StateCaller.Fixture, input)).Id;
+    }
+
     /// <summary>Validates the arguments of a seeded reaction and adds it through the state, as the fixture caller.</summary>
     /// <param name="fake">The fake.</param>
     /// <param name="channelId">The channel of the message.</param>
@@ -64,6 +86,7 @@ internal static class SeedGuard
             StateFailureKind.ChannelParentFull => $"Category {failure.ResourceId} already holds 50 channels.",
             StateFailureKind.MaxGuildChannels => $"Guild {failure.ResourceId} already has 500 channels.",
             StateFailureKind.MissingAccess => $"The bot cannot access resource {failure.ResourceId}.",
+            StateFailureKind.MaxPins => $"Channel {failure.ResourceId} already has 250 pinned messages.",
             StateFailureKind.MaxGroupDms => "The bot already belongs to 10 group DMs.",
             StateFailureKind.NotChannelRecipient => $"The user is not a participant of private channel {failure.ResourceId}: only the bot and the recipients of a DM or group DM write or react in it.",
             _ => failure.ToString(),

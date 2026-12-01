@@ -59,7 +59,7 @@ public sealed class GetChannelPinsTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var pinned = Enumerable.Range(0, 5).Select(i => SeedPinned(discord, general.Id, alice, $"pin {i}")).ToList();
+        var pinned = Enumerable.Range(0, 5).Select(i => general.Message($"pin {i}", alice, options: Pinned)).ToList();
         using var rest = discord.CreateRestClient();
 
         var pins = await rest.GetChannelPinsAsync(general.Id, new PaginationProperties<DateTimeOffset> { BatchSize = 2 }, cancellationToken: Ct).ToListAsync(Ct);
@@ -76,8 +76,8 @@ public sealed class GetChannelPinsTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        SeedPinned(discord, general.Id, alice, "a");
-        SeedPinned(discord, general.Id, alice, "b");
+        general.Message("a", alice, options: Pinned);
+        general.Message("b", alice, options: Pinned);
         using var rest = discord.CreateRestClient();
 
         using var limited = await GetRawAsync(rest, $"/channels/{general.Id}/messages/pins", "?limit=1");
@@ -93,11 +93,11 @@ public sealed class GetChannelPinsTests
     {
         await using var discord = FakeDiscord.Create();
         var alice = discord.Seed.User("alice");
-        var dm = OpenDm(discord, alice);
-        var message = SeedPinned(discord, dm, alice, "keep");
+        var dm = discord.Seed.DMChannel(alice);
+        var message = dm.Message("keep", alice, options: Pinned);
         using var rest = discord.CreateRestClient();
 
-        Assert.Equal(message, Assert.Single(await rest.GetChannelPinsAsync(dm, cancellationToken: Ct).ToListAsync(Ct)).Message.Id);
+        Assert.Equal(message, Assert.Single(await rest.GetChannelPinsAsync(dm.Id, cancellationToken: Ct).ToListAsync(Ct)).Message.Id);
     }
 
     [Fact]
@@ -182,8 +182,8 @@ public sealed class GetChannelPinsTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        SeedPinned(discord, general.Id, alice, "a");
-        SeedPinned(discord, general.Id, alice, "b");
+        general.Message("a", alice, options: Pinned);
+        general.Message("b", alice, options: Pinned);
         using var rest = discord.CreateRestClient();
 
         using var raw = await GetRawAsync(rest, $"/channels/{general.Id}/messages/pins", $"?before={Uri.EscapeDataString(before)}");

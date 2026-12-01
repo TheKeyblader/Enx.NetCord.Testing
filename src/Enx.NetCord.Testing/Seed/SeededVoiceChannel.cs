@@ -25,19 +25,16 @@ public sealed class SeededVoiceChannel
     /// <param name="content">The message content.</param>
     /// <param name="authorId">The ID of a user of this fake.</param>
     /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
+    /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
     /// <returns>The message ID.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The channel or the author does not exist in this fake, or the ID was already assigned.</exception>
-    public ulong Message(string content, ulong authorId, ulong? id = null)
-    {
-        ArgumentNullException.ThrowIfNull(content);
-        SeedGuard.ValidateId(id);
-        _fake.ThrowIfDisposed();
-
-        return SeedGuard.Unwrap(_fake.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(Id, authorId, content, id))).Id;
-    }
+    /// <exception cref="InvalidOperationException">
+    /// The channel or the author does not exist in this fake, the ID was already assigned, or the channel already has 250 pinned messages.
+    /// </exception>
+    public ulong Message(string content, ulong authorId, ulong? id = null, SeededMessageOptions? options = null)
+        => SeedGuard.CreateMessage(_fake, Id, content, authorId, id, options);
 
     /// <summary>
     /// Makes a user react to a message of the chat of this channel, as a user other than the bot would (the bot reacts through REST). Idempotent

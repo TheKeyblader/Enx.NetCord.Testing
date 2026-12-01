@@ -85,7 +85,7 @@ public sealed class UnpinMessageTests
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         var secret = discord.Seed.Guild("Elsewhere", withBot: false).TextChannel("secret");
-        var hidden = SeedPinned(discord, secret.Id, discord.Seed.User("alice"), "hidden");
+        var hidden = secret.Message("hidden", discord.Seed.User("alice"), options: Pinned);
         using var rest = discord.CreateRestClient();
 
         var unknownChannel = await Assert.ThrowsAsync<RestException>(() => rest.UnpinMessageAsync(123456789, 1, cancellationToken: Ct));
