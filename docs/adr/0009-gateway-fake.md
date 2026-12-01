@@ -4,7 +4,7 @@
 - **Date** : 2026-12-02
 - **Auteur** : agent `architect`
 - **Tâches liées** : M3-ADR-09, M3-01 à M3-10, M2-12, M2-10, M5-01, M6-02, PAR-SEAM-02, PAR-GW-01 ;
-  à créer : M3-11, M3-04B, M3-ADR-08B, M1-ADR-04F, PAR-GW-02
+  à créer : M3-01B, M3-11, M3-04B, M3-ADR-08B, M1-ADR-04F, PAR-GW-02
 
 ## Contexte
 
@@ -112,9 +112,20 @@ rend une `FakeWebSocketConnection` neuve, à usage unique, numérotée dans l'or
 | `OpenAsync(uri)` | Se termine de façon synchrone. Lit la query (ci-dessous), puis met `HELLO` en file. Hôte et chemin sont ignorés : c'est le provider qui relie au fake, pas l'URI. |
 | `SendAsync` | Rassemble les fragments jusqu'à `EndOfMessage`, puis **traite le message avant de rendre la main** : analyse, transition de session, réponses mises en file. Sur une connexion fermée : `WebSocketException`. |
 | `ReceiveAsync(buffer)` | Rend la frame suivante, **fragmentée** à la taille du tampon reçu (`EndOfMessage` faux tant qu'il reste des octets) : un `GUILD_CREATE` dépasse 8 192 octets. File vide : tâche en attente, complétée sans continuation synchrone, pour qu'aucun handler NetCord ne tourne sur un thread du fake. Un seul lecteur à la fois. |
-| Close du serveur | Frame `Close` mise en file **après** les frames déjà en attente ; `CloseStatus` et `CloseStatusDescription` (le libellé Discord du code) sont lisibles quand elle est rendue. Plus rien n'est écrit ensuite sur cette connexion. |
+| Close du serveur | Frame `Close` mise en file **après** les frames déjà en attente ; la session est détachée ou terminée dès cet instant (§ 3). `CloseStatus` et `CloseStatusDescription` (le libellé Discord du code) sont lisibles quand la frame est rendue. Plus rien n'est écrit ensuite sur cette connexion. |
 | `CloseAsync(status)` | Close à l'initiative du client. 1000 ou 1001 : la session est terminée ; autre code : elle reste reprenable (`gateway.mdx:242-244`). |
 | `Abort()`, `Dispose()` | Coupure sans close : la session reste reprenable. Idempotents. |
+
+- **Fermeture en cours.** Entre la mise en file du close et sa remise par `ReceiveAsync`, la
+  connexion n'est pas encore fermée pour le client : un message qu'il envoie est journalisé
+  (§ 10) puis **ignoré, sans exception**. Deux cas y mènent : l'`IDENTIFY` que NetCord envoie
+  aussitôt après une ouverture que le fake a déjà fermée en 4012, et un envoi du bot qui croise
+  un `Disconnect`. La connexion est « fermée » (`SendAsync` lève) une fois le close remis, ou
+  après `CloseAsync`, `Abort` ou `Dispose` du client.
+- **Lecture en attente.** Un `ReceiveAsync` en attente se termine par une exception, comme sur
+  une socket coupée, dès que le client appelle `CloseAsync`, `Abort` ou `Dispose`, ou que le fake
+  est fermé. Disposer un client sans `CloseAsync` ne laisse donc aucune lecture pendante, et
+  NetCord @ `670c3a8` ne tente alors aucune reconnexion.
 
 - **Frames** : texte, JSON UTF-8 non compressé, sérialisé par `FakeDiscordJsonContext`
   ([ADR 0006](0006-wire-serialization.md)). Un message binaire, un JSON illisible ou un message
@@ -166,36 +177,47 @@ la connexion :
 `READY` porte `v: 10`, l'utilisateur bot, `guilds` (amendement 04B de l'ADR 0004, filtré par
 shard), `session_id`, `resume_gateway_url`, `shard` s'il a été envoyé, `application` (`id`,
 `flags`). `properties`, `compress`, `large_threshold` et `presence` sont lus sans effet en M3-01.
+`READY.guilds` ne dépend d'**aucun** intent ; les `GUILD_CREATE` qui suivent, eux, exigent
+`GUILDS`, comme tout `GUILD_CREATE` (`gateway.mdx:313-314`).
 
-- **`session_id`** : 32 caractères hexadécimaux, tirés d'un compteur de fakes du processus et
-  d'un compteur de sessions du fake. Sans hasard ni horloge, **unique dans le processus** ; un
-  test n'en fixe pas la valeur.
+- **`session_id`** : 32 caractères hexadécimaux, le numéro d'ordre de la session **dans ce
+  fake**. Sans hasard, sans horloge et sans état partagé entre fakes : même test, mêmes
+  identifiants, quel que soit l'ordre d'exécution des tests. Deux fakes produisent donc les
+  mêmes `session_id` ; un client se rattache à son fake par un autre moyen (§ 7).
 - **`resume_gateway_url`** : `wss://{Hostname}`, l'hôte sentinelle. NetCord l'ignore ; un client
   qui le suivrait arriverait au même provider.
 - **Séquence** : `s` appartient à la session, part de 1 et croît de 1 par dispatch, `RESUMED`
   compris. Les autres opcodes ont `s` et `t` nuls.
-- **Rétention** : la session garde ses dispatchs sérialisés depuis `READY`, y compris ceux
-  produits pendant qu'elle est détachée. Elle peut oublier ceux qu'un `HEARTBEAT` ou un `RESUME`
-  a acquittés. **Aucune expiration par le temps** (§ 4) : l'historique ne manque donc jamais à
-  une session vivante.
+- **Rétention** : la session garde **tous** ses dispatchs sérialisés depuis `READY`, y compris
+  ceux produits pendant qu'elle est détachée, jusqu'à sa fin. Rien n'est oublié sur
+  acquittement, et **aucune expiration par le temps** (§ 4) : un `RESUME` valide trouve toujours
+  son historique, quel que soit son `seq`.
 
 **RESUME**, sur une connexion ouverte :
 
 | Cas | Réponse |
 | --- | --- |
 | Session inconnue ou terminée, ou jeton différent | op 9, `d: false` ; la connexion reste ouverte et attend un `IDENTIFY` |
+| Session encore liée à une connexion ouverte | op 9, `d: false` ; la session reste où elle est |
 | `seq` supérieur au dernier `s` de la session | close 4007, session terminée |
-| Session encore liée à une autre connexion | l'ancienne connexion est coupée sans close, la session passe à la nouvelle |
 | Sinon | dispatchs de `s > seq` rejoués dans l'ordre, avec leur `s` d'origine, puis `RESUMED` (`s` suivant) ; session prête |
+
+Le deuxième cas ne se produit que si un test reprend, depuis un second client, la session d'un
+client encore connecté : NetCord quitte toujours sa connexion avant de reprendre. Transférer la
+session couperait le premier client, qui la reprendrait à son tour, et les deux se la
+disputeraient sans fin, la reconnexion étant immédiate (§ 4). Ce que fait Discord n'est pas
+documenté (hypothèse, en fin de document).
 
 **Autres messages du client :**
 
-- `HEARTBEAT` (op 1), à tout moment : op 11 aussitôt ; `d` est noté comme acquittement.
-- Op 3, 4 ou 8 avant `IDENTIFY` : 4003. Après : acceptés ; leur effet est celui de M3-07.
+- `HEARTBEAT` (op 1), à tout moment : op 11 aussitôt. Son `d` n'a pas d'effet.
+- Avant `IDENTIFY`, tout opcode d'envoi documenté autre que 1, 2 et 6 ferme en 4003 : 3, 4 et
+  8, mais aussi 31 et 43. Après `IDENTIFY` : 3, 4 et 8 sont acceptés, avec l'effet de M3-07 ;
+  31 et 43, que NetCord n'envoie pas et que le fake n'implémente pas, sont ignorés sans fermeture.
 - Second `IDENTIFY` sur une connexion liée : 4005. Après un op 9, la connexion est de nouveau
   « ouverte » : l'`IDENTIFY` que NetCord y renvoie est accepté.
-- Opcode absent des docs, ou réservé au serveur (0, 7, 9, 10, 11) : 4001. Un opcode documenté
-  que le fake n'implémente pas (31, 43) est ignoré, sans fermeture.
+- Opcode absent des docs, ou réservé au serveur (0, 7, 9, 10, 11) : 4001, avant comme après
+  `IDENTIFY`.
 - **Une session vivante par client et par shard** : un `IDENTIFY` accepté termine la session
   détachée que le même provider avait laissée pour le même shard. Sans cela, chaque
   ré-identification laisserait une session qui met en réserve tous les faits jusqu'à la fin du test.
@@ -207,7 +229,7 @@ shard), `session_id`, `resume_gateway_url`, `shard` s'il a été envoyé, `appli
 | 4000 Unknown error | jamais (commande) | reprenable |
 | 4001 Unknown opcode | opcode inconnu ou réservé au serveur ; `d` d'une forme invalide pour l'opcode | reprenable |
 | 4002 Decode error | message binaire, JSON illisible, plus de 4 096 octets | reprenable |
-| 4003 Not authenticated | op 3, 4 ou 8 avant `IDENTIFY` | aucune |
+| 4003 Not authenticated | op 3, 4, 8, 31 ou 43 avant `IDENTIFY` | aucune |
 | 4004 Authentication failed | jeton d'`IDENTIFY` incorrect | aucune |
 | 4005 Already authenticated | second `IDENTIFY` | reprenable |
 | 4007 Invalid `seq` | `RESUME` avec un `seq` jamais émis | terminée |
@@ -247,11 +269,13 @@ ses seams publics.
 - **Pas de chien de garde serveur.** Le fake ne ferme jamais en 4009 de lui-même. Son horloge
   est virtuelle et le minuteur de NetCord est réel : un test qui avance de 15 minutes pour faire
   expirer un jeton d'interaction couperait toutes ses connexions. Une session qui expire se
-  simule par `Disconnect(GatewayCloseCode.SessionTimedOut)`.
+  simule par `Disconnect(DiscordGatewayCloseCode.SessionTimedOut)`.
 - **Heartbeat réel, sur demande.** Prouver l'échange op 1 / op 11 avec le vrai client demande que
-  NetCord batte : le test règle `GatewayHeartbeatInterval` à quelques millisecondes et attend
-  `client.LatencyUpdate`, sans dormir. C'est la seule entrée du temps réel, et le minuteur est
-  celui de NetCord. Le fake, lui, répond toujours aussitôt.
+  NetCord batte : le test règle `GatewayHeartbeatInterval` à quelques millisecondes et attend un
+  signal, sans dormir. `LatencyUpdate` se déclenche déjà à `READY` et à `RESUMED`
+  (`GatewayClient.cs:1121,1145`) : le test s'y abonne **après** `WaitForReadyAsync`, pour ne
+  compter que l'acquittement d'un heartbeat. C'est la seule entrée du temps réel, et le minuteur
+  est celui de NetCord. Le fake, lui, répond toujours aussitôt.
 - **Connexion zombie : non simulée.** Ne plus acquitter les heartbeats ne changerait rien :
   NetCord @ `670c3a8` ne surveille pas les op 11 et ignore l'op 1 du serveur.
 - **Débit serveur** (120 envois par 60 s ⇒ 4008, concurrence d'`IDENTIFY` ⇒ op 9) : non appliqué
@@ -270,7 +294,11 @@ jusqu'à la fermeture du fake. Sans session, les faits lus sont jetés : rien ne
 par un verrou propre au serveur Gateway. Ordre d'acquisition : verrou Gateway, **puis** verrou
 de l'état (pour une projection) ; jamais l'inverse, et l'état n'appelle pas la Gateway sous son
 verrou (il écrit dans le canal, ADR 0003). Sous le verrou Gateway : ni `await`, ni I/O, ni
-handler ; mettre une frame en file ne bloque pas.
+handler ; mettre une frame en file ne bloque pas. Les files des connexions et le journal des
+frames (§ 10) ont chacun un verrou feuille, pris en dernier et sous lequel rien d'autre n'est
+pris. Toute tâche que le fake complète pour un autre (lecture en attente de NetCord, barrière
+du test) l'est sans continuation synchrone : ni le code de NetCord ni celui du test ne tourne
+sous le verrou Gateway.
 
 « Pomper » veut dire : sous le verrou Gateway, lire les faits disponibles dans l'ordre et les
 traiter un par un. Trois appelants, jamais deux à la fois :
@@ -290,28 +318,43 @@ suivants. Aucun fait n'est perdu ni rendu deux fois.
 
 **Traitement d'un fait**, dans cet ordre :
 
-1. **Adhésion.** La pompe tient elle-même l'ensemble des guildes du bot, mis à jour par les faits
-   qu'elle lit (`GuildCreated` avec le bot, arrivée, départ). Elle ne relit jamais l'état : le
-   filtre vaut à l'instant du fait, pas à celui de la traduction.
+1. **Adhésion.** La pompe tient elle-même l'ensemble des guildes du bot. Pour chaque fait, elle
+   note si le bot était membre de la guilde **avant**, applique le fait à l'ensemble
+   (`GuildCreated` avec le bot, `BotJoinedGuild`, `MemberRemoved` du bot), puis note s'il l'est
+   **après**. Elle ne relit jamais l'état : le filtre vaut à l'instant du fait, pas à celui de
+   la traduction.
 2. **Traduction.** Fonction pure du fait vers zéro, un ou plusieurs dispatchs (nom, guilde ou
    aucune, payload), dans `Gateway/Dispatch/<Domaine>Dispatches.cs`. Un fait sans event Discord
    ne produit rien.
-3. **Par session**, prête ou détachée : adhésion du bot à la guilde, puis shard (§ 6), puis
-   intents (table `EventIntents`, M3-04), puis mise en forme propre à la session (champs vidés
-   sans `MESSAGE_CONTENT`), numérotation `s`, sérialisation, mise en réserve, et écriture sur la
+3. **Par session**, prête ou détachée : adhésion, puis shard (§ 6), puis intents (table
+   `EventIntents`, M3-04), puis mise en forme propre à la session (champs vidés sans
+   `MESSAGE_CONTENT`), numérotation `s`, sérialisation, mise en réserve, et écriture sur la
    connexion si la session est prête.
 
+- **Règle d'adhésion.** Un dispatch de guilde passe si le bot en est membre **avant ou après**
+  le fait. Pour un fait ordinaire les deux instants se valent. Pour une arrivée, le bot n'est
+  membre qu'après : le `GUILD_CREATE` passe. Pour un départ, il ne l'est qu'avant : le
+  `GUILD_DELETE` passe, alors qu'un filtre lu après la mise à jour le jetterait. Ces deux
+  dispatchs restent soumis au shard et à l'intent `GUILDS`. Le fait suivant de la guilde quittée
+  ne passe plus.
+- **L'ensemble des adhésions** est initialisé à l'abonnement, depuis la projection qui
+  l'accompagne (`ChangeSubscription.Initial`), puis tenu à jour par **tous** les faits lus, même
+  sans session et même pour les faits qu'une session ignore parce qu'ils précèdent sa borne. Y
+  appliquer un fait est idempotent : ajouter une guilde déjà présente ou en retirer une absente
+  ne change rien.
 - **Ordre.** Pour une session, l'ordre des `s` est l'ordre des commits ; les dispatchs d'un même
   fait sortent dans l'ordre fixé par son traducteur. Aucun ordre n'est promis entre deux sessions.
 - **Le bot rejoint une guilde.** Nouveau fait `BotJoinedGuild(Number, GuildProjection)`, émis dans
   le commit de l'adhésion, juste après `MemberAdded` : il porte la guilde complète telle qu'elle
   est à cet instant, et se traduit en `GUILD_CREATE`. Le `MemberAdded` du bot ne produit pas de
-  `GUILD_MEMBER_ADD` (hypothèse, UR-002). `GuildCreated` n'a pas besoin de projection : la guilde
-  vient de naître.
+  `GUILD_MEMBER_ADD` (hypothèse, UR-002).
+- **Une guilde naît avec le bot.** `GuildCreated` se traduit lui aussi en `GUILD_CREATE`, sans
+  projection : le fait porte déjà tout ce que la guilde contient à sa naissance, son rôle
+  `@everyone`, l'adhésion du bot et celle du propriétaire (amendement 04D de l'ADR 0004, § 2).
 - **`GuildProjection`** est la forme unique d'une guilde complète : celle des `GUILD_CREATE`
   initiaux, de l'arrivée du bot et de M2-10. Elle porte le propriétaire stocké par l'amendement
-  04D de l'ADR 0004 : `owner_id` est ce propriétaire, et `member_count` compte tous les membres,
-  propriétaire et bot compris.
+  04D : `owner_id` est ce propriétaire, et `member_count` compte tous les membres, propriétaire
+  et bot compris.
 - **`members` de `GUILD_CREATE`** suit les docs (`gateway-events.mdx:188`) : sans l'intent
   `GUILD_PRESENCES`, la liste ne contient que le bot (et les membres en vocal, quand ils
   existeront) ; avec lui, tous les membres jusqu'à `large_threshold`. « Cache rempli » veut donc
@@ -326,10 +369,15 @@ comme si le bot était encore membre, et la pompe continuerait de dispatcher la 
 
 - En M3, le départ par REST suffit : `DELETE /users/@me/guilds/{guild_id}` (M1-REST-10) produit
   le `MemberRemoved` du bot, donc le même `GUILD_DELETE` qu'une expulsion.
-- Deux cas restent hors de portée : le bot propriétaire, qui ne peut pas partir (`50055`), et un
-  retrait sans requête dans le journal. Ils demandent un retrait de membre **par le seed**,
-  valable pour tout membre : tâche `M1-ADR-04F`, amendement de l'ADR 0004. L'amendement 04E
-  refuse de bannir le bot par le seed ; il n'y a rien d'autre à prévoir ici.
+- Un cas reste hors de portée : retirer le bot (ou un autre membre) **sans requête du bot**,
+  comme le ferait un modérateur, donc sans entrée dans `Recorded.Requests`. C'est un retrait de
+  membre **par le seed** : tâche `M1-ADR-04F`, amendement de l'ADR 0004. Les amendements 04D et
+  04E renvoyaient ce retrait à une « commande de test de la Gateway » : il n'y en a pas, la
+  réponse est le seed.
+- Le bot **propriétaire** ne quitte jamais sa guilde : le REST rend `50055`, et le retrait par
+  le seed devra refuser de même, pour tenir l'invariant « le propriétaire est membre » de 04D.
+  Un test de `GUILD_DELETE` prend une guilde dont le bot n'est pas propriétaire, ce qui est le
+  défaut du seed.
 - `Dispatch("GUILD_DELETE", …)` n'est **pas** un substitut, pour la raison ci-dessus.
 
 ### 6. Sharding
@@ -370,12 +418,19 @@ session créée ou rattachée) et lues ensemble sous le verrou Gateway. Aucun so
 Le troisième point tient à deux faits vérifiés au contexte : NetCord appelle les handlers de
 façon synchrone avant de relire, et un appel REST au fake se termine sans suspension. Ce second
 fait devient un **invariant du pipeline REST** : ni `Task.Yield`, ni `Task.Run`, ni continuation
-forcée sur le pool hors du délai d'interception. M3-01 le prouve par un test (un handler qui
-enchaîne deux appels REST, affirmation juste après la barrière).
+forcée sur le pool hors du délai d'interception. M3-01 le prouve par un test : un handler de
+`Ready` (seul event disponible avant M3-03) enchaîne deux appels REST, et le test affirme leur
+effet juste après la barrière.
 
-**Ce que la barrière ne voit pas :** un handler qui se suspend pour de bon (`Task.Delay`,
-`Task.Run`, I/O, délai virtuel d'une interception, file de travail du bot). Il continue après
-elle. Le test attend alors son propre signal (`TaskCompletionSource`), ou
+**Ce que la barrière ne voit pas :** un handler qui se suspend pour de bon. Il continue après
+elle. Sont dans ce cas :
+
+- `Task.Delay`, `Task.Run`, une I/O, la file de travail du bot ;
+- le délai virtuel d'une interception (`RestEffect`) ;
+- un 429 intercepté de portée `shared`, après lequel NetCord attend `retry_after` par un
+  `Task.Delay` **réel** avant de réessayer (`NetCord/Rest/RestClient.cs:224,258`).
+
+Le test attend alors son propre signal (`TaskCompletionSource`), ou
 `discord.Interactions.WaitForAsync` pour une interaction ([ADR 0007](0007-interaction-model.md)).
 
 - **Sans connexion**, `FlushAsync` rend la main dès que les faits sont lus.
@@ -384,6 +439,12 @@ elle. Le test attend alors son propre signal (`TaskCompletionSource`), ou
   non lues », « reconnexion attendue après le close 4000 de la connexion n° 1 »). Et une borne :
   plus de 10 000 faits committés **pendant** un même appel lèvent `InvalidOperationException`
   (un bot qui répond à ses propres messages ne converge pas).
+- **Toujours passer le jeton du test.** Sans jeton, une barrière qui ne se referme pas bloque le
+  test jusqu'au délai du lanceur, sans diagnostic. Recommandation forte, à répéter dans les
+  exemples, les guides (M6-01) et la skill `fake-gateway-event` (PAR-SEAM-02) :
+  `FlushAsync(TestContext.Current.CancellationToken)` avec xUnit v3,
+  `TestContext.CancellationTokenSource.Token` ou `TestContext.CurrentContext.CancellationToken`
+  ailleurs. Les exemples de cette ADR l'omettent pour rester courts.
 - **À ne pas faire :** appeler `FlushAsync` depuis un handler. NetCord attend le handler et la
   barrière attend NetCord.
 - **Limite connue :** si NetCord abandonne de lui-même une connexion (frame qu'il ne sait pas
@@ -397,10 +458,20 @@ elle. Le test attend alors son propre signal (`TaskCompletionSource`), ou
 refusé échoue là, et non trois lignes plus bas sur un event jamais reçu. Pour un
 `ShardedGatewayClient`, tous ses shards doivent être prêts.
 
-**Reconnaître un client sans registre.** Les commandes et `WaitForReadyAsync` retrouvent la
-session d'un client par `client.SessionId`, membre public de NetCord, que `READY` renseigne. Cela
-vaut pour un client de `CreateGatewayClient`, pour le shard `sharded[i]` et pour un client créé
-par le host (M5), sans table d'instances ni réflexion.
+**Reconnaître un client sans registre**, en deux temps, par des membres publics de NetCord :
+
+1. **Le fake.** Un client appartient à ce fake si `client.Token` est **l'instance** de jeton du
+   fake (`ReferenceEquals`). Le fake passe cette instance à chaque client qu'il crée, et un
+   `ShardedGatewayClient` la transmet à ses shards (`ShardedGatewayClient.cs:291-298`). Un client
+   d'un autre fake, ou construit à la main, lève `ArgumentException` : l'erreur du test est
+   signalée, même si les deux fakes ont les mêmes `session_id`.
+2. **La session.** Parmi les sessions de ce fake, celle dont l'identifiant est
+   `client.SessionId`, que `READY` renseigne.
+
+Cela vaut pour un client de `CreateGatewayClient` comme pour le shard `sharded[i]`, sans table
+d'instances ni réflexion. Un client créé par le host reçoit un jeton que NetCord.Hosting
+construit lui-même : M5-ADR-10 décidera comment il se rattache (même instance de jeton si le
+host le permet, sinon un rattachement explicite).
 
 **Rejeté :** un délai de garde réel dans `FlushAsync`, qui lèverait `TimeoutException` (plus
 confortable quand le test n'a pas de jeton d'annulation, mais c'est un minuteur réel dans
@@ -425,8 +496,9 @@ dire : l'état de la liaison, et un event brut.
 - **Synchrones, sans barrière.** Comme le seed : la commande pompe, agit, rend la main. Le test
   enchaîne puis appelle `FlushAsync`, **seule** barrière. Les noms `…Async` de `architecture.md`
   sont abandonnés : ces méthodes n'attendent rien.
-- **Cible.** `client` nul : toutes les sessions prêtes. Sinon la session de ce client (§ 7). Sans
-  session visée, la commande lève `InvalidOperationException` : c'est une erreur du test.
+- **Cible.** `client` nul : toutes les sessions prêtes. Sinon la session de ce client (§ 7) ; un
+  client qui n'appartient pas à ce fake lève `ArgumentException`. Sans session visée, la commande
+  lève `InvalidOperationException` : c'est une erreur du test.
 - **`Dispatch`** sert aux events que l'état ne modélise pas (`PRESENCE_UPDATE`,
   `VOICE_SERVER_UPDATE`…) et aux payloads inattendus. `dataJson` est le champ `d`, validé comme
   JSON, émis tel quel. Le routage suit `guildId` (shard, intents de guilde ou de DM) et la table
@@ -463,6 +535,8 @@ type d'options propre au fake, et `new() { Intents = … }` suffit au cas couran
 - **Propriété.** L'appelant possède le client et le dispose (`using`, pas `await using` :
   NetCord n'offre que `IDisposable`). Le client dispose son `Rest`. Disposer un client ne ferme
   ni le fake ni les autres clients ; sa session reste reprenable jusqu'à la fin du fake.
+  Disposer un client connecté **sans** `CloseAsync` est permis : sa lecture en attente se termine
+  (§ 1), aucune reconnexion n'est due, et `FlushAsync` ne s'y bloque pas. M3-01 le prouve.
 - **Fermeture du fake.** `DisposeAsync` arrête la pompe, se désabonne et coupe chaque connexion
   sans close, comme une panne réseau. La tentative de reconnexion de NetCord échoue par
   `ObjectDisposedException` et s'arrête là. Un `FlushAsync` en attente lève
@@ -482,8 +556,8 @@ transport (il devrait tenir deux configurations) ; un registre des clients cré�
 
 ### 10. Journal des frames
 
-Point d'accroche pour M3-10, sans API publique ici. Un journal interne, dans `Recording/`,
-reçoit une entrée par frame :
+Point d'accroche pour M3-10, sans API publique ici ; livré par M3-01B. Un journal interne, dans
+`Recording/`, reçoit une entrée par frame :
 
 - **client → fake** : à la réception du message complet dans `SendAsync`, avant son traitement ;
 - **fake → client** : à l'écriture dans la file d'une connexion, close compris. Un dispatch mis
@@ -491,9 +565,15 @@ reçoit une entrée par frame :
 
 Chaque entrée porte le numéro de la connexion, le `session_id` s'il existe, le sens, l'opcode,
 `t`, `s`, le payload détaché et, pour un close, le code et son libellé. Le `token` d'`IDENTIFY` et
-de `RESUME` est masqué, comme les jetons de route du journal REST (ADR 0004). L'ordre des entrées
-est celui du verrou Gateway. M3-10 décidera de l'exposition (`discord.Recorded`) et des assertions,
-par amendement de l'[ADR 0012](0012-agnostic-assertions.md).
+de `RESUME` est masqué, comme les jetons de route du journal REST (ADR 0004).
+
+Le journal a son propre verrou, feuille (§ 5). Une entrée y est ajoutée par un appelant qui
+tient le verrou Gateway : l'ordre des entrées est donc celui des transitions du serveur. Une
+lecture du journal ne prend que le verrou feuille et n'attend jamais la Gateway. Les messages
+reçus pendant une fermeture en cours (§ 1) y figurent, bien qu'ignorés.
+
+M3-10 décidera de l'exposition (`discord.Recorded`) et des assertions, par amendement de
+l'[ADR 0012](0012-agnostic-assertions.md).
 
 ### 11. Interactions et harnais Services
 
@@ -508,8 +588,11 @@ par amendement de l'[ADR 0012](0012-agnostic-assertions.md).
   le résultat par ID de message. Le démarrage du client du harnais, ses intents, et l'exécution
   d'une interaction par dispatch sont un amendement de l'ADR 0008 (`M3-ADR-08B`), qui s'appuie sur
   `CreateGatewayClient(configuration)`, `WaitForReadyAsync` et `FlushAsync`.
-- **Hosting (M5-01).** `UseFakeDiscord` applique le tableau du § 9 aux options NetCord. Après
-  `await host.StartAsync()`, `IDENTIFY` est déjà traité : `WaitForReadyAsync(client)` suffit.
+- **Hosting (M5-01).** `UseFakeDiscord` applique le tableau du § 9 aux options NetCord, seams de
+  temps compris (`ReconnectStrategy`, `RateLimiterProvider`, `LatencyTimer`, `MaxConcurrency`).
+  Après `await host.StartAsync()`, `IDENTIFY` est déjà traité : `FlushAsync` suffit à attendre
+  `READY`. Rattacher le client du host à `WaitForReadyAsync(client)` et aux commandes ciblées
+  relève de M5-ADR-10 (§ 7).
 
 ## API publique proposée
 
@@ -553,7 +636,11 @@ public sealed class FakeDiscord : IAsyncDisposable
 public sealed class FakeDiscordOptions
 {
     /// <summary>Gets the privileged intents enabled for the application, as in the Developer Portal. Defaults to all three.</summary>
-    /// <remarks>Identifying with a privileged intent that is not listed closes the connection with 4014.</remarks>
+    /// <remarks>
+    /// Identifying with a privileged intent that is not listed closes the connection with 4014.
+    /// <see cref="FakeDiscord.Create"/> throws <see cref="ArgumentException"/> when the value contains a bit
+    /// that is not a privileged intent.
+    /// </remarks>
     public GatewayIntents PrivilegedIntents { get; init; }
         = GatewayIntents.GuildUsers | GatewayIntents.GuildPresences | GatewayIntents.MessageContent;
 
@@ -561,6 +648,8 @@ public sealed class FakeDiscordOptions
     /// <remarks>
     /// NetCord heartbeats on a real timer: with the default, no heartbeat is sent during a test.
     /// Lower it only to exercise heartbeats; this is the one setting that involves real time.
+    /// <see cref="FakeDiscord.Create"/> throws <see cref="ArgumentOutOfRangeException"/> outside
+    /// 1 ms to 4 294 967 294 ms, the range a .NET periodic timer accepts.
     /// </remarks>
     public TimeSpan GatewayHeartbeatInterval { get; init; } = TimeSpan.FromSeconds(45);
 }
@@ -572,6 +661,8 @@ public sealed class FakeDiscordGateway
     /// <remarks>
     /// NetCord has then updated its cache and invoked the handlers; a handler that only awaits this fake has
     /// completed. A handler that really suspends continues afterwards. Do not call from a gateway handler.
+    /// Always pass the test's cancellation token: without it, a Gateway that never settles blocks the test
+    /// with no diagnostic.
     /// </remarks>
     /// <exception cref="OperationCanceledException">Canceled; the message lists what was not idle.</exception>
     /// <exception cref="InvalidOperationException">The Gateway does not settle: changes keep being committed.</exception>
@@ -579,27 +670,43 @@ public sealed class FakeDiscordGateway
     public Task FlushAsync(CancellationToken cancellationToken = default);
 
     /// <summary>Waits for the Gateway to be idle, then verifies that the client has a ready session on this fake.</summary>
-    /// <exception cref="InvalidOperationException">The client is not ready; the message lists the close codes sent.</exception>
+    /// <exception cref="ArgumentException">The client was not created by this fake.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The client is not ready; the message lists the close codes sent. Also thrown when the Gateway does not settle.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">Canceled; the message lists what was not idle.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     public Task WaitForReadyAsync(GatewayClient client, CancellationToken cancellationToken = default);
 
     /// <summary>Waits for the Gateway to be idle, then verifies that every shard has a ready session on this fake.</summary>
-    /// <exception cref="InvalidOperationException">A shard is not ready, or the client has no shard.</exception>
+    /// <exception cref="ArgumentException">The client was not created by this fake.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// A shard is not ready, or the client has no shard because it was not started. Also thrown when the Gateway does not settle.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">Canceled; the message lists what was not idle.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     public Task WaitForReadyAsync(ShardedGatewayClient client, CancellationToken cancellationToken = default);
 
     /// <summary>Closes connections from the server side with a close code.</summary>
     /// <param name="closeCode">The close code; any integer value is accepted.</param>
     /// <param name="client">The client to disconnect, or <see langword="null"/> for every ready session.</param>
+    /// <exception cref="ArgumentException">The client was not created by this fake.</exception>
     /// <exception cref="InvalidOperationException">No session is targeted.</exception>
-    public void Disconnect(GatewayCloseCode closeCode, GatewayClient? client = null);
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public void Disconnect(DiscordGatewayCloseCode closeCode, GatewayClient? client = null);
 
     /// <summary>Sends Reconnect (opcode 7): the client should reconnect and resume.</summary>
+    /// <exception cref="ArgumentException">The client was not created by this fake.</exception>
     /// <exception cref="InvalidOperationException">No session is targeted.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     public void RequestReconnect(GatewayClient? client = null);
 
     /// <summary>Sends Invalid Session (opcode 9).</summary>
     /// <param name="resumable">The value of <c>d</c>; <see langword="false"/> ends the session.</param>
     /// <param name="client">The client whose session is invalidated, or <see langword="null"/> for every ready session.</param>
+    /// <exception cref="ArgumentException">The client was not created by this fake.</exception>
     /// <exception cref="InvalidOperationException">No session is targeted.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     public void InvalidateSession(bool resumable = false, GatewayClient? client = null);
 
     /// <summary>Dispatches an event that does not come from the fake's state.</summary>
@@ -608,11 +715,12 @@ public sealed class FakeDiscordGateway
     /// <param name="guildId">The guild used for shard and intent routing, or <see langword="null"/> for an event without guild.</param>
     /// <remarks>The state is not changed; the caller answers for the payload's consistency with it.</remarks>
     /// <exception cref="ArgumentException">The name is empty or the payload is not valid JSON.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     public void Dispatch(string eventName, [StringSyntax(StringSyntaxAttribute.Json)] string dataJson, ulong? guildId = null);
 }
 
 /// <summary>Gateway close codes documented by Discord.</summary>
-public enum GatewayCloseCode
+public enum DiscordGatewayCloseCode
 {
     /// <summary>4000: unknown error; the client may resume.</summary>
     UnknownError = 4000,
@@ -648,6 +756,11 @@ public enum GatewayCloseCode
 `CreateGatewayClient(GatewayClientConfiguration? configuration = null)` **remplace**
 `CreateGatewayClient()` : compatible à la source, la rupture binaire est sans effet avant la
 première publication (M6-05), comme pour `Seed.Guild` dans l'amendement 04B.
+
+**Nom de l'énumération.** `DiscordGatewayCloseCode`, et non `GatewayCloseCode` : un test importe
+à la fois `NetCord.Gateway` et `Enx.NetCord.Testing`, et NetCord nomme ses types `GatewayOpcode`,
+`GatewayIntents`. S'il ajoute un jour `GatewayCloseCode`, chaque fichier de test deviendrait
+ambigu (CS0104). Le préfixe suit `DiscordSeed` et `DiscordRecording`.
 
 Squelette **interne** illustratif (noms indicatifs) :
 
@@ -700,7 +813,7 @@ Coupure, reprise automatique, puis rejeu déterministe d'un event manqué :
 async Task Resume_AfterDisconnect_ReplaysMissedEvents()
 {
     // … same setup; `received` collects message contents, `resumed` counts client.Resume …
-    discord.Gateway.Disconnect(GatewayCloseCode.UnknownError);        // 4000: NetCord reconnects and resumes
+    discord.Gateway.Disconnect(DiscordGatewayCloseCode.UnknownError);        // 4000: NetCord reconnects and resumes
     await discord.Gateway.FlushAsync();
     Assert.Equal(1, resumed);
 
@@ -711,7 +824,7 @@ async Task Resume_AfterDisconnect_ReplaysMissedEvents()
     await discord.Gateway.FlushAsync();
     Assert.Equal(["missed"], received);
 
-    discord.Gateway.Disconnect(GatewayCloseCode.SessionTimedOut);     // 4009: session over
+    discord.Gateway.Disconnect(DiscordGatewayCloseCode.SessionTimedOut);     // 4009: session over
     await discord.Gateway.WaitForReadyAsync(client);                  // RESUME refused, new IDENTIFY, new READY
     Assert.NotEqual(sessionId, client.SessionId);
 }
@@ -778,12 +891,17 @@ premier heartbeat, n'utilise pas `resume_gateway_url` et ne lit pas le `d` de l'
 
 | Passage | Ce qui change | Traité par |
 | --- | --- | --- |
-| `architecture.md`, § Gateway | commandes synchrones, pas de timeout piloté par `TimeProvider` | ce commit |
-| ADR 0004 (l. 91-101) et ADR 0008, § 2 : `CreateGatewayClient()` sans paramètre | paramètre facultatif `configuration` ; l'appel sans argument reste valide | note d'amendement, orchestrateur |
+| `architecture.md`, § Gateway | commandes synchrones, pas de timeout piloté par `TimeProvider` | cette tâche |
+| `architecture.md`, § Façade et § Services : `CreateGatewayClient()` « sans paramètre », « non démarrable avant M3 » | `CreateGatewayClient(configuration)`, `CreateShardedGatewayClient(configuration)`, clients démarrables | cette tâche |
+| `architecture.md`, § Hosting : seams injectés par `UseFakeDiscord` | s'y ajoutent `ReconnectStrategy`, `RateLimiterProvider`, `LatencyTimer` et `MaxConcurrency` (§ 9) | cette tâche |
+| `architecture.md`, § Transverse : « les frames Gateway relèvent de M3 », options | journal interne du § 10 ; `PrivilegedIntents`, `GatewayHeartbeatInterval` | cette tâche |
+| ADR 0004, « Identité et clients » et sa note d'amendement, et ADR 0008, § 2 : `CreateGatewayClient()` sans paramètre | paramètre facultatif `configuration` ; l'appel sans argument reste valide | note d'amendement, orchestrateur |
+| ADR 0004, amendement 04B § 3, 04D (« Tâches impactées ») et 04E (« Refusés ») : « commande de test de la Gateway qui retire le bot » | pas de commande Gateway : retrait par le seed, qui refuse le propriétaire (§ 5) | note d'amendement, orchestrateur ; `M1-ADR-04F` |
+| ADR 0004, amendement 05C : pin en direct par un tiers « avec les commandes de test de M3-ADR-09 » | `discord.Gateway` ne modifie pas l'état : c'est une mutation de seed, à instruire avec `M1-ADR-04F` | `M1-ADR-04F` |
 | ADR 0003, « Un lecteur unique redistribue » | le canal est lu sous le verrou Gateway, par la tâche de fond ou par l'appelant qui pompe ; toujours un lecteur à la fois | note d'amendement, orchestrateur |
 | ADR 0007, § 4, point 3 : barrière des voies Gateway et HTTP « à défaut » | voie Gateway : `FlushAsync` dans `DispatchAsync` (§ 11) | note d'amendement, orchestrateur |
 | `vision.md:56` : `discord.Gateway.GuildMemberAddAsync(guild, …)` | `guild.Member("bob")` puis `FlushAsync` | M6-01 |
-| Skill `fake-gateway-event` : `CreateGatewayClient(GatewayIntents…)`, `DispatchAsync(new MessageCreateEvent(…))`, provider indisponible | `new() { Intents = … }`, `Dispatch(name, json)`, § 1 et § 7 | PAR-SEAM-02 |
+| Skill `fake-gateway-event` : `CreateGatewayClient(GatewayIntents…)`, `DispatchAsync(new MessageCreateEvent(…))`, provider indisponible | `new() { Intents = … }`, `Dispatch(name, json)`, § 1 et § 7 ; jeton d'annulation du test passé à `FlushAsync` et `WaitForReadyAsync` | PAR-SEAM-02 |
 | Skill `netcord-seams`, tableau Gateway | ajouter `RateLimiterProvider`, `LatencyTimer`, `MaxConcurrency`, le minuteur réel du heartbeat | PAR-SEAM-02 |
 | `AGENTS.md`, « Gotchas » | heartbeat réel de NetCord, 5 s entre lots de shards, `compress=uncompressed`, handlers appelés avant la relecture | PAR-SEAM-02 |
 | Roadmap, M3-07 : `REQUEST_SOUNDBOARD_SOUNDS` | opcode absent de NetCord, ➖ dans `gateway.md` : à retirer de la tâche | orchestrateur |
@@ -792,9 +910,10 @@ premier heartbeat, n'utilise pas `resume_gateway_url` et ne lit pas le `d` de l'
 
 | Tâche | Périmètre selon cette ADR | Ajustement |
 | --- | --- | --- |
-| M3-01 | § 1 (4012 compris ; le 4002 va avec M3-05) ; `IDENTIFY` (jeton, 4004), `READY`, `HEARTBEAT` et op 11 ; `discord.Gateway`, `FlushAsync` (conditions 1 à 4), `WaitForReadyAsync(GatewayClient)` ; `CreateGatewayClient(configuration)` et seams du § 4 ; `GatewayHeartbeatInterval` ; abonnement et pompe (faits lus, pas encore traduits) ; journal interne du § 10 ; fermeture du fake ; garde de dérive et test de l'invariant REST | absorbe la fabrique ; retire `UnavailableWebSocketConnectionProvider` |
-| M3-02 | `GuildProjection`, `GUILD_CREATE` initiaux, règle de `members`, fait `BotJoinedGuild` et son `GUILD_CREATE` | reprend « `MemberAdded` du bot → `GUILD_CREATE` » de M3-03 ; dépend de l'amendement 04D (propriétaire) |
-| M3-03 | traduction du § 5, filtre d'adhésion, `Gateway/Dispatch/*` | divisible par domaine (un fichier par domaine) si deux agents y travaillent |
+| M3-01 | § 1 (4012 et fermeture en cours compris ; le 4002 va avec M3-05) ; `IDENTIFY` (jeton, 4004), `READY`, `HEARTBEAT` et op 11 ; `discord.Gateway`, `FlushAsync` (conditions 1 à 4), `WaitForReadyAsync(GatewayClient)` ; `CreateGatewayClient(configuration)` et seams du § 4 ; `GatewayHeartbeatInterval` et sa validation ; abonnement et pompe (faits lus, ensemble des adhésions tenu, rien de traduit) ; fermeture du fake ; garde de dérive | absorbe la fabrique ; retire `UnavailableWebSocketConnectionProvider` ; **le journal du § 10 sort en M3-01B** |
+| M3-01B | § 10 : journal interne des frames, ses deux points d'ajout, jetons masqués | nouvelle, après M3-01 ; M3-10 en dépend |
+| M3-02 | `GuildProjection`, `GUILD_CREATE` initiaux (intent `GUILDS`), règle de `members`, `GuildCreated` et `BotJoinedGuild` → `GUILD_CREATE` | reprend « `MemberAdded` du bot → `GUILD_CREATE` » de M3-03 ; dépend de l'amendement 04D (propriétaire) |
+| M3-03 | traduction du § 5, règle d'adhésion, `Gateway/Dispatch/*` | divisible par domaine (un fichier par domaine) si deux agents y travaillent |
 | M3-04 | table `EventIntents`, filtre, 4013, 4014 et `PrivilegedIntents`, `MESSAGE_CONTENT` dans les dispatchs | la partie REST de `MESSAGE_CONTENT` touche `Rest/Routes/Messages` : la confier au rest-implementer (M3-04B) |
 | M3-05 | § 2 (`RESUME`, rejeu, op 7, op 9), § 3 (codes automatiques 4001, 4002, 4003, 4005, 4007 et commande), `Disconnect`, `RequestReconnect`, `InvalidateSession`, condition 5 de la barrière | inchangé |
 | M3-06 | § 6, 4010, 4011, `CreateShardedGatewayClient`, `WaitForReadyAsync(ShardedGatewayClient)`, `GET /gateway`, `GET /gateway/bot` | ajoute les deux routes REST (`Rest/Routes/Gateway/`) |
@@ -803,18 +922,37 @@ premier heartbeat, n'utilise pas `resume_gateway_url` et ne lit pas le `d` de l'
 | M3-09 | § 11 : commandes texte | dépend de `M3-ADR-08B` |
 | M3-10 | § 10 : exposition du journal et assertions | inchangé |
 
+**Tests attendus**, en plus du cas nominal de chaque ligne de parité :
+
+- **M3-01.** Un handler de `Ready` enchaîne deux appels REST, et leur effet est affirmé juste
+  après `WaitForReadyAsync` (invariant REST, § 7). Disposer un client connecté sans `CloseAsync` :
+  ni reconnexion, ni `FlushAsync` bloquée (§ 9). `v=9` : close 4012, et l'`IDENTIFY` que NetCord
+  envoie aussitôt ne lève pas (§ 1). Un client d'un autre fake passé à `WaitForReadyAsync` :
+  `ArgumentException` (§ 7). Deux fakes créés dans un ordre quelconque : mêmes `session_id` (§ 2).
+- **M3-02.** Le bot rejoint une guilde créée sans lui (`guild.Member(discord.ApplicationId)`) :
+  aucun dispatch de cette guilde avant, un `GUILD_CREATE` complet à l'arrivée, puis ses faits
+  suivants. Sans l'intent `GUILDS` : `READY.guilds` liste la guilde, aucun `GUILD_CREATE`.
+- **M3-03.** Le bot quitte une guilde : le `GUILD_DELETE` **est reçu**, bien que le bot ne soit
+  plus membre après le fait ; un message seedé ensuite dans cette guilde ne l'est pas (§ 5).
+- **M3-05.** Un envoi du client entre un `Disconnect` et la remise du close est ignoré sans
+  exception (§ 1). `RESUME` d'une session encore liée, depuis un second client : op 9, le premier
+  client garde sa session (§ 2).
+
 **Tâches à créer** (l'orchestrateur les ajoute à `docs/roadmap.md`) :
 
+- `M3-01B` — journal interne des frames Gateway (§ 10) — gateway-implementer — M3-01 ; M3-10 en
+  dépend.
 - `M3-11` — `discord.Gateway.Dispatch(eventName, dataJson, guildId)` : routage par shard et
-  intents, rétention, journal — gateway-implementer — M3-04.
+  intents, rétention, journal — gateway-implementer — M3-04, M3-01B.
 - `M3-04B` — `MESSAGE_CONTENT` dans les réponses REST de messages, d'après
   `FakeDiscordOptions.PrivilegedIntents` — rest-implementer — M3-04.
 - `M3-ADR-08B` — amendement de l'ADR 0008 : client connecté du harnais (démarrage, intents),
   `AddCommands` et résultat par message, exécution d'une interaction par dispatch — architect —
   M3-ADR-09 ; M3-09 en dépend.
 - `M1-ADR-04F` — retrait d'un membre par le seed (`guild.RemoveMember(userId)` ou équivalent),
-  bot compris : amendement de l'ADR 0004, puis implémentation — architect, puis rest-implementer —
-  M1-ADR-04D, M1-ADR-04E.
+  bot compris, propriétaire refusé (invariant de 04D) ; y instruire aussi le pin en direct par un
+  tiers que 05C renvoyait ici : amendement de l'ADR 0004, puis implémentation — architect, puis
+  rest-implementer — M1-ADR-04D, M1-ADR-04E.
 - `PAR-GW-02` — réaligner `docs/parity/gateway.md` sur cette ADR (lignes ci-dessous) —
   parity-auditor — M3-ADR-09.
 - M6-02 (existante) : y ajouter le débit Gateway opt-in, 120 envois par 60 s ⇒ 4008 et
@@ -847,11 +985,15 @@ tant que le test manuel n'est pas fait (point à consigner dans `docs/user-revie
 
 1. l'ordre des refus d'`IDENTIFY` : jeton (4004), shard (4010), intents inconnus (4013), intent
    privilégié (4014), nombre de guildes (4011) ;
-2. un `RESUME` dont le jeton est faux reçoit op 9 `d: false`, comme dans fauxcord @ `dff2228`
+2. un `IDENTIFY` **sans** champ `intents` ferme en 4013 : les docs disent seulement que les
+   intents sont exigés depuis la v8 (`gateway.mdx:296`), pas par quel code ;
+3. un `RESUME` dont le jeton est faux reçoit op 9 `d: false`, comme dans fauxcord @ `dff2228`
    (`src/gateway/server.ts:370-377`), et non un close 4004 ;
-3. après un close 4005, la session reste reprenable ;
-4. op 3, 4 ou 8 avant `IDENTIFY` ferment en 4003, alors qu'un heartbeat y est admis ;
-5. un `RESUME` dont le `seq` dépasse le dernier `s` émis ferme en 4007 ;
-6. `RESUMED` porte un `s` (fauxcord, `server.ts:386-388`) ;
-7. un `IDENTIFY` est accepté sur la connexion qui vient de recevoir un op 9 : NetCord le fait en
+4. un `RESUME` d'une session encore liée à une connexion ouverte reçoit op 9 `d: false` ;
+   Discord la transfère peut-être à la nouvelle connexion en fermant l'ancienne (§ 2) ;
+5. après un close 4005, la session reste reprenable ;
+6. op 3, 4, 8, 31 ou 43 avant `IDENTIFY` ferment en 4003, alors qu'un heartbeat y est admis ;
+7. un `RESUME` dont le `seq` dépasse le dernier `s` émis ferme en 4007 ;
+8. `RESUMED` porte un `s` (fauxcord, `server.ts:386-388`) ;
+9. un `IDENTIFY` est accepté sur la connexion qui vient de recevoir un op 9 : NetCord le fait en
    production, ce qui le rend très probable.
