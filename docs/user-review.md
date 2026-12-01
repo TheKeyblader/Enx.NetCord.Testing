@@ -358,6 +358,8 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
      `GUILD_UPDATE`.
   3. `owner_id` d'une guilde sans propriétaire dans l'état = ID du bot ; `region` = `"deprecated"` ;
      `approximate_presence_count` = 0 ; limites d'une guilde sans boost.
+     _Suite (2026-12-02)_ : la partie `owner_id` devient caduque avec l'amendement 04D de l'ADR 0004
+     (toute guilde a un propriétaire stocké, cf. UR-029) ; la note de `rest.md` sera corrigée par M1-06.
 - **Procédure** (G1, bot `MANAGE_GUILD`, connecté avec l'intent `GUILDS`) :
   1. `PATCH /guilds/$G1` `{"afk_channel_id":"$CH1"}` (salon texte), puis
      `{"system_channel_id":"<salon vocal>"}`, puis les deux à la fois.
@@ -413,6 +415,7 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
      qui ne reflètent pas l'horloge exacte.
   2. Pas d'API de seed publique pour épingler un message : les tests internes passent par l'état.
      Un `Pinned` sur le seed de message est proposé en M1-REST-05C (à rattacher à UR-015).
+     _Suite (2026-12-02)_ : point 2 levé par l'amendement 05C de l'ADR 0004 (`SeededMessageOptions.Pinned`, cf. UR-032), implémentation M1-REST-05C.
 - **Réponse** : _(à remplir)_
 
 ### UR-019 — Membres de guilde : codes, statuts et ordre (`test-manuel`)
@@ -631,6 +634,8 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
 - **Pistes** : (a) propriétaire synthétique non bot (un utilisateur créé avec la guilde) ;
   (b) option `owner` sur `Seed.Guild` avec un défaut non bot ; (c) statu quo documenté.
   Recommandation : (a) ou (b), par amendement de l'ADR 0004 (tâche `architect` M1-ADR-04D).
+- **Suite (2026-12-02)** : tranché par l'amendement 04D de l'ADR 0004 ((a) et (b) ensemble), à
+  valider dans **UR-029** ; ce point sera clos avec lui.
 - **Réponse** : _(à remplir)_
 
 ### UR-027 — Bans de guilde : events, codes et pagination (`test-manuel`)
@@ -674,6 +679,66 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
 - **Si différent** : corriger `FakeDiscordState.Bans.cs`, `BanValidators.cs`, `DiscordError`,
   `rest.md`, `errors.md` et les tests ; 1 et 3 fixent la traduction de M3-03 (`BanUpdated` retiré
   ou traduit).
+- **Réponse** : _(à remplir)_
+
+### UR-029 — Propriétaire synthétique par défaut et `ownerId` (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-04D, [ADR 0004 amendement 04D](adr/0004-fake-discord-public-api.md#amendement-04d--propriétaire-des-guildes-seedées) (`82a8a0e`, `04d9f9f`, `f08a8bf`) ; répond à UR-026 ; implémentation M1-06
+- **Concerne** : API publique `DiscordSeed.Guild(…, ownerId)`, `SeededGuild.OwnerId` ; `rest.md` `GET /guilds/{guild_id}`, `GET /users/@me/guilds`, `DELETE /users/@me/guilds/{guild_id}` ; `errors.md` `50055`, `50013`
+- **Décision** : chaque guilde seedée a un propriétaire stocké et membre, par défaut un utilisateur
+  `owner` créé dans le même commit (un ID alloué après celui de la guilde et un membre de plus par
+  guilde : les fixtures suivant la première guilde se décalent d'un ID). `ownerId` désigne un
+  utilisateur existant ou le bot (`ownerId: discord.ApplicationId`, seul moyen de tester `50055` ;
+  refusé avec `withBot: false`). `EffectiveOwnerId` et les replis sur le bot disparaissent ; la
+  règle provisoire `50013` devient « le bot lui-même ou le propriétaire » (expulsion, ban, bulk-ban,
+  timeout).
+- **Alternatives écartées** : bot propriétaire par défaut (Discord a fermé la création de guilde
+  aux applications en juillet 2025, et M4-REST-05 donnerait tous les droits au bot) ; un seul
+  propriétaire par fake ; propriétaire non membre ; propriétaire portant l'ID de la guilde.
+- **Conséquence** : UR-026 se clôt avec ce point ; le point 3 d'UR-016 (`owner_id` = bot) est caduc.
+- **Réponse** : _(à remplir)_
+
+### UR-030 — Timeout du bot par lui-même (`test-manuel`, complète UR-019)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-04D, amendement 04D § 3 ; implémentation M1-06
+- **Concerne** : `rest.md` `PATCH /guilds/{guild_id}/members/{user_id}` ; `errors.md` `50013` ; test `ModifyGuildUserAsync_TimeoutOfTheOwnerOrAnAdministrator_Returns50013`
+- **Hypothèse** : le bot ne peut pas se mettre lui-même en timeout (403 `50013`), comme il ne peut
+  ni s'expulser ni se bannir.
+- **Procédure** : G1, bot avec `MODERATE_MEMBERS` : `PATCH /guilds/$G1/members/$APP`
+  `{"communication_disabled_until":"<maintenant + 1 h>"}`.
+- **Résultat attendu** : 403 `50013`.
+- **Si différent** : retirer le bot de la règle provisoire pour le timeout
+  (`FakeDiscordState.Members.cs`), corriger le test et `errors.md`.
+- **Réponse** : _(à remplir)_
+
+### UR-031 — Seed d'un ban : `guild.Ban` (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-04E, [ADR 0004 amendement 04E](adr/0004-fake-discord-public-api.md#amendement-04e--seed-dun-ban) ; implémentation M1-ADR-04E (2ᵉ étape)
+- **Concerne** : API publique `SeededGuild.Ban(userId, reason)`
+- **Décision** : le ban seedé suit la route (membre retiré dans le même commit, raison remplacée sur
+  un second ban, faits `MemberRemoved` puis `BanAdded`), sans purge de messages ni entrée de journal
+  REST. Il rend l'ID de l'utilisateur. Le bot (`ArgumentException`) et le propriétaire
+  (`InvalidOperationException`) sont refusés ; pas d'`Unban` ni de bulk dans le seed.
+- **Alternatives écartées** : exception sur un second ban ; refus de bannir un membre ; surcharge
+  `Ban(string username)` ; paramètre de purge.
+- **Réponse** : _(à remplir)_
+
+### UR-032 — Seed d'un message épinglé : `SeededMessageOptions` (`décision`, complète UR-015 et UR-018)
+
+- **Statut** : Ouvert
+- **Origine** : M1-REST-05C, [ADR 0004 amendement 05C](adr/0004-fake-discord-public-api.md#amendement-05c--seed-dun-message-épinglé) ; implémentation M1-REST-05C (2ᵉ étape)
+- **Concerne** : API publique `SeededMessageOptions.Pinned`, `Message(content, authorId, id, options)` sur `SeededTextChannel`, `SeededVoiceChannel`, `SeededDMChannel` ; `gateway.md` `CHANNEL_PINS_UPDATE`
+- **Décision** : classe d'options plutôt qu'un paramètre `pinned: true` (extensible, même forme que
+  `SeededChannelOptions`). Pas de message système type 6 (le message naît épinglé). `pinned_at` suit
+  la règle d'UR-018, sans date explicite ; un 251ᵉ pin seedé lève `InvalidOperationException`. Un
+  message créé épinglé publie `MessageCreated` puis `ChannelPinsUpdated`, séquence que Discord
+  n'émet jamais telle quelle (mais qui garde le cache Gateway cohérent).
+- **Alternatives écartées** : `pinned: true` en paramètre ; `channel.Pin(messageId, userId)` qui
+  rejouerait la route ; `PinnedAt` explicite.
+- **Conséquence** : le point 2 d'UR-018 est levé.
 - **Réponse** : _(à remplir)_
 
 ## Traités
