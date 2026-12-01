@@ -343,7 +343,13 @@ invitations, permissions) lui répondent comme à un DM. Le tableau ne liste que
      `FormValidation.TryReadJsonObject` pour toute route à corps ; JSON qui n'est pas un objet ⇒
      `50035` `MODEL_TYPE_CONVERT`. `access_token` et `nick` sont chacun une chaîne d'au plus
      152 133 caractères, `null` ou absents (`50035`, `BASE_TYPE_BAD_TYPE` ou
-     `BASE_TYPE_BAD_LENGTH`). Un objet vide `{}` est donc bien formé.
+     `BASE_TYPE_MAX_LENGTH`). Un objet vide `{}` est donc bien formé.
+
+     > **Erratum (M1-REST-02C2, 2026-12-01).** Le code de longueur est `BASE_TYPE_MAX_LENGTH`, et
+     > non `BASE_TYPE_BAD_LENGTH` comme l'écrivait la version initiale : la spec
+     > (`openapi.json:4462-4487`) ne déclare qu'un `maxLength` pour ces deux champs, sans
+     > `minLength`. C'est le code que rend déjà `PUT /guilds/{guild_id}/members/{user_id}` pour
+     > les siens.
   2. Accès au salon par le helper : 404 `10003`, ou 403 `50001` pour un salon d'une guilde sans
      le bot.
   3. Salon qui n'est pas un group DM ⇒ 400 `50024`.
