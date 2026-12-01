@@ -804,6 +804,96 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   `ResolveOptionsUnderLock` ; puis retirer « à confirmer (UR-033) » des notes.
 - **Réponse** : _(à remplir)_
 
+### UR-034 — Commandes Gateway synchrones, une seule barrière (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-ADR-09, [ADR 0009](adr/0009-gateway-fake.md) § 7 et § 8
+- **Concerne** : API publique `FakeDiscordGateway` (`Disconnect`, `RequestReconnect`, `InvalidateSession`, `Dispatch`, `FlushAsync`)
+- **Décision** : les commandes ne sont pas `async` ; `FlushAsync` est la seule barrière, comme pour
+  le seed. Alternative écartée : des commandes `…Async` qui attendent le repos elles-mêmes (plus
+  court, mais deux façons d'attendre).
+- **Réponse** : _(à remplir)_
+
+### UR-035 — Fabriques Gateway : la configuration NetCord du bot (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-ADR-09, ADR 0009 § 7 et § 9 (`ee89ed5`)
+- **Concerne** : `FakeDiscord.CreateGatewayClient(GatewayClientConfiguration?)`, `CreateShardedGatewayClient(ShardedGatewayClientConfiguration?)`, `DiscordGatewayCloseCode`
+- **Décision** : pas de surcharge `(GatewayIntents, Shard?)` ; on écrit
+  `CreateGatewayClient(new() { Intents = … })`, et les seams de transport de l'appelant sont
+  remplacés sans erreur. Un client est reconnu par l'instance de son jeton (`ReferenceEquals` sur
+  `FakeDiscord.Token`), sans registre ; un client d'un autre fake lève `ArgumentException`.
+  L'énumération s'appelle `DiscordGatewayCloseCode` (comme `DiscordSeed`, `DiscordRecording`).
+- **Réponse** : _(à remplir)_
+
+### UR-036 — Pas de délai de garde réel dans `FlushAsync` (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-ADR-09, ADR 0009 § 7
+- **Concerne** : `FakeDiscordGateway.FlushAsync`, `WaitForReadyAsync` ; guides (M6-01), skill `fake-gateway-event` (PAR-SEAM-02)
+- **Décision** : un test bloqué s'arrête par son `CancellationToken`, avec un message qui décrit
+  ce qui n'est pas au repos ; une borne de 10 000 faits par appel arrête un bot qui ne converge
+  pas. Contrepartie : sans jeton, le test attend le délai du lanceur, sans diagnostic ; la doc
+  recommande de toujours passer `TestContext.Current.CancellationToken`. Alternative écartée :
+  une option de délai réel qui lève `TimeoutException`, au prix d'un minuteur réel dans `src/`.
+- **Réponse** : _(à remplir)_
+
+### UR-037 — Temps et Gateway : heartbeat 45 s, pas de 4009 ni 4008 automatiques (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-ADR-09, ADR 0009 § 2 et § 4
+- **Concerne** : `gateway.md` `heartbeat-timeout`, `send-rate-limit`, `op 1`, `op 11`, `4008`, `4009` ; `FakeDiscordOptions.GatewayHeartbeatInterval`, `PrivilegedIntents`
+- **Décision** : l'horloge virtuelle n'agit pas sur la Gateway. Aucun heartbeat dans un test par
+  défaut ; l'échange op 1 / op 11 se prouve avec un intervalle court et quelques millisecondes
+  réelles. La connexion zombie n'est pas simulée. Une session garde tous ses dispatchs jusqu'à
+  sa fin. Les trois intents privilégiés sont activés par défaut. `Create` refuse un intervalle
+  hors de 1 ms à 4 294 967 294 ms et un bit non privilégié dans `PrivilegedIntents`.
+- **Réponse** : _(à remplir)_
+
+### UR-038 — Écarts de NetCord face au protocole Gateway (`info`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-ADR-09, ADR 0009 (Contexte, Conséquences)
+- **Concerne** : `gateway.md` `op 1`, `heartbeat-timeout`
+- **Information** : NetCord @ `670c3a8` ignore l'op 1 du serveur, ne détecte pas l'absence
+  d'op 11, n'applique pas de jitter au premier heartbeat, n'utilise pas `resume_gateway_url` et
+  ne lit pas le `d` de l'op 9. Disposer un client sans `CloseAsync` n'entraîne pas de reconnexion
+  par accident (`ObjectDisposedException` non observée, `WebSocketClient.cs:45-60, 548`). À
+  signaler en amont si tu le souhaites.
+- **Réponse** : _(à remplir)_
+
+### UR-039 — Protocole de session Gateway (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-ADR-09, ADR 0009 § 2, § 3 et « Hypothèses à confirmer »
+- **Concerne** : `gateway.md` `4001` à `4007`, `4010`, `4013`, `4014`, `RESUME`, `RESUMED`, `INVALID_SESSION` ; tests de M3-01, M3-04 et M3-05
+- **Hypothèse** :
+  1. ordre des refus d'`IDENTIFY` : 4004, 4010, 4013, 4014, 4011 ;
+  2. `IDENTIFY` sans champ `intents` ⇒ 4013 ;
+  3. `RESUME` avec un jeton faux ⇒ op 9 `d: false` ;
+  4. `RESUME` d'une session encore liée à une connexion ouverte ⇒ op 9 `d: false` (Discord la transfère peut-être) ;
+  5. session reprenable après 4005 ;
+  6. op 3, 4, 8, 31 ou 43 avant `IDENTIFY` ⇒ 4003 ;
+  7. `seq` trop grand ⇒ 4007 ;
+  8. `RESUMED` porte un `s` ;
+  9. `IDENTIFY` accepté sur la connexion qui vient de recevoir un op 9.
+- **Procédure** : client WebSocket brut sur `wss://gateway.discord.gg/?v=10&encoding=json`, bot de test.
+  1. `IDENTIFY` avec jeton faux, shard `[5, 2]` et intents `1 << 30`, puis retirer une erreur à la fois ; noter le close code à chaque essai.
+  2. `IDENTIFY` valide sans champ `intents`.
+  3. `IDENTIFY` valide, couper la socket, rouvrir, `RESUME` avec un jeton faux.
+  4. `IDENTIFY` valide sur une connexion A ; sans la fermer, ouvrir B et `RESUME` la session de A ; noter ce que reçoivent A et B.
+  5. `IDENTIFY` deux fois ; après le close, `RESUME` de la session.
+  6. Avant `IDENTIFY` : op 1, puis op 3, puis (nouvelle connexion) op 31.
+  7. `RESUME` avec `seq` = dernier `s` + 1000.
+  8. `RESUME` valide : copier la frame `RESUMED`.
+  9. `RESUME` d'une session inconnue, puis `IDENTIFY` sur la même connexion.
+- **Résultat attendu** : 1 ⇒ 4004, puis 4010, puis 4013 ; 2 ⇒ 4013 ; 3 ⇒ op 9 `false` ; 4 ⇒ op 9
+  `false` sur B, A inchangée ; 5 ⇒ 4005 puis `RESUMED` ; 6 ⇒ op 11, puis 4003 deux fois ; 7 ⇒ 4007 ;
+  8 ⇒ `s` non nul ; 9 ⇒ op 9 puis `READY`.
+- **Si différent** : corriger l'ordre des contrôles et les tableaux de l'ADR 0009 § 2 et § 3, les
+  tests de M3-01, M3-04 et M3-05, `gateway.md`.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-013 — Garde « un scénario de conformité par handler », sans exemption (`décision`)
