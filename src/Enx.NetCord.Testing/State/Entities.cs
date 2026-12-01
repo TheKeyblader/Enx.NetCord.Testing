@@ -79,6 +79,9 @@ internal sealed class ChannelEntity(ulong id, ChannelKind kind, long ordinal)
     internal VoiceSettings? Voice { get; set; }
     internal ForumSettings? Forum { get; set; }
 
+    // Set exactly for a group DM (ADR 0014, § 1).
+    internal GroupDmSettings? Group { get; set; }
+
     // Message IDs ordered by ID (Discord's ordering), for list queries.
     internal SortedSet<ulong> MessageIds { get; } = [];
 
@@ -88,6 +91,7 @@ internal sealed class ChannelEntity(ulong id, ChannelKind kind, long ordinal)
             Voice, Forum, Snowflake.CreatedAt(Id), Ordinal)
         {
             LastPinTimestamp = LastPinTimestamp,
+            Group = Group,
         };
 }
 

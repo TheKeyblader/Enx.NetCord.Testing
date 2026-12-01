@@ -12,6 +12,9 @@ internal enum ChannelKind
     GuildText = 0,
     Dm = 1,
     GuildVoice = 2,
+
+    /// <summary>Type 3: a group DM, a private channel of the bot with one to nine other users (ADR 0014, § 1).</summary>
+    GroupDm = 3,
     GuildCategory = 4,
     GuildAnnouncement = 5,
     GuildStageVoice = 13,
@@ -73,7 +76,7 @@ internal readonly record struct ChannelTraits(
     /// <exception cref="ArgumentOutOfRangeException">The kind is not modeled.</exception>
     internal static ChannelTraits Of(ChannelKind kind) => kind switch
     {
-        ChannelKind.Dm => new(ChannelFamily.Private, ChannelSortGroup.None, false, true, 0, false, false, 0, 0),
+        ChannelKind.Dm or ChannelKind.GroupDm => new(ChannelFamily.Private, ChannelSortGroup.None, false, true, 0, false, false, 0, 0),
         ChannelKind.GuildText => new(ChannelFamily.Text, ChannelSortGroup.Textual, true, true, 1024, true, true, 0, 0),
         ChannelKind.GuildAnnouncement => new(ChannelFamily.Text, ChannelSortGroup.Textual, true, true, 1024, true, false, 0, 0),
         ChannelKind.GuildVoice => new(ChannelFamily.Voice, ChannelSortGroup.Voice, true, true, 0, true, true, 96000, 99),
@@ -104,6 +107,13 @@ internal sealed record ForumSettings(int? DefaultSortOrder, int DefaultForumLayo
     /// <summary>Gets the settings of a new forum channel.</summary>
     internal static ForumSettings Default { get; } = new(null, 0);
 }
+
+/// <summary>What only a group DM carries; <see langword="null"/> for every other kind (ADR 0014, § 1).</summary>
+/// <param name="OwnerId">The creator of the group.</param>
+/// <param name="IconHash">The icon hash, or <see langword="null"/> for none.</param>
+/// <param name="ApplicationId">The application that created the group, or <see langword="null"/> for none.</param>
+/// <param name="Managed">Whether the channel is managed by an application via the <c>gdm.join</c> OAuth2 scope.</param>
+internal sealed record GroupDmSettings(ulong OwnerId, string? IconHash, ulong? ApplicationId, bool Managed);
 
 internal sealed record UserSnapshot(
     ulong Id,
@@ -170,6 +180,9 @@ internal sealed record ChannelSnapshot(
 {
     /// <summary>Gets when the most recent message was pinned in the channel, or <see langword="null"/> when none was.</summary>
     internal DateTimeOffset? LastPinTimestamp { get; init; }
+
+    /// <summary>Gets the group DM block, present exactly for a <see cref="ChannelKind.GroupDm"/> (ADR 0014, § 1).</summary>
+    internal GroupDmSettings? Group { get; init; }
 
     /// <summary>Gets what applies to this channel's kind.</summary>
     internal ChannelTraits Traits => ChannelTraits.Of(Kind);

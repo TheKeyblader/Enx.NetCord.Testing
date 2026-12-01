@@ -523,6 +523,61 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   groupes quittés ; si l'intent diffère, ajuster M3-03.
 - **Réponse** : _(à remplir ; le point peut rester ouvert, les lignes restant 🟡)_
 
+### UR-023 — Suppression d'un message système : `50021` (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-REST-05B (`e62a992`)
+- **Concerne** : `rest.md` `DELETE /channels/{channel_id}/messages/{message_id}`, `POST /channels/{channel_id}/messages/bulk-delete` ; `errors.md` `50021`, `50003` ; tests `Rest/Messages/DeleteMessageTests.cs` (`DeleteMessageAsync_NonDeletableSystemMessage_*`, `DeleteMessageAsync_NonDeletableSystemMessageOfTheOtherPartyInADm_*`), `MessagesConformanceTests`
+- **Hypothèse** : les types non supprimables viennent de la colonne *Deletable* de
+  `developers/resources/message.mdx:82-120` (1, 2, 3, 4, 5, 21 refusés ; 6 et 24 acceptés, le 24
+  sans contrôle de `MANAGE_MESSAGES` faute de permissions calculées). Statut 400 (non documenté,
+  repris du pin) ; ordre `10003`/`50001` → `10008` → `50003` (message d'autrui en DM) → `50021` ;
+  `bulk-delete` ne produit pas `50021` (docs muettes).
+- **Procédure** :
+  1. Dans un group DM du bot, ou un fil (message type 21 `THREAD_STARTER_MESSAGE`) d'un salon
+     de G1 : `DELETE /channels/<id>/messages/<message système>`.
+  2. Même appel sur un message système dont l'auteur est l'autre partie, dans un DM.
+  3. `POST /channels/$CH1/messages/bulk-delete` avec un message ordinaire et un message système
+     non supprimable récents.
+  4. `DELETE` du message système type 6 créé par un pin.
+- **Résultat attendu** : 1 ⇒ 400 `50021` ; 2 ⇒ 403 `50003` ; 3 ⇒ noter statut, `code` et
+  messages réellement supprimés ; 4 ⇒ 204.
+- **Si différent** : corriger `IsDeletableMessageType`/l'ordre dans `FakeDiscordState.Messages.cs`,
+  le bulk-delete, `errors.md`, `rest.md` et les tests.
+- **Réponse** : _(à remplir)_
+
+### UR-024 — Rôles de guilde : codes, positions et dispatchs (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-REST-08 (`d7ffba1`)
+- **Concerne** : `rest.md` `/guilds/{guild_id}/roles…` (6 lignes) ; `errors.md` `10011`, `30005`, `50028`, `50035` ; `gateway.md` `GUILD_ROLE_DELETE`, `GUILD_MEMBER_UPDATE` ; tests `tests/Enx.NetCord.Testing.Tests/Rest/Roles/*`, `State/RoleStateTests.cs`, `Conformance/Rest/RolesConformanceTests.cs`
+- **Hypothèse** :
+  1. Supprimer ou déplacer `@everyone` ⇒ 400 `50028` (fauxcord pour la suppression).
+  2. Un rôle créé prend la position `max + 1` (Discord le met probablement en 1, juste au-dessus
+     d'`@everyone`, en décalant les autres).
+  3. 250 rôles au plus, `@everyone` compris ⇒ 400 `30005`.
+  4. ID inconnu dans un lot de positions ⇒ 404 `10011`, lot refusé en entier.
+  5. Supprimer un rôle porté par des membres ⇒ `GUILD_ROLE_DELETE` seul, sans `GUILD_MEMBER_UPDATE`.
+  6. `permissions` illisible ⇒ `50035` `BIGINT_TYPE_COERCE` « Value "x" is not int64. ».
+  7. `GET …/roles` rendu dans l'ordre de création, `@everyone` en premier.
+  8. Sans test manuel (peu risqué) : `@everyone` renommable ; `icon`, `unicode_emoji` et couleurs
+     secondaire/tertiaire acceptés sans les features `ROLE_ICONS`/`ENHANCED_ROLE_COLORS`
+     (M4-REST-10) ; `X-Audit-Log-Reason` ignoré ; `POST` sans `permissions` ⇒ celles d'`@everyone`.
+- **Procédure** (G1, bot `MANAGE_ROLES`, connecté avec `GUILDS` + `GUILD_MEMBERS`, qui journalise les dispatchs) :
+  1. `DELETE /guilds/$G1/roles/$G1` ; `PATCH /guilds/$G1/roles` `[{"id":"$G1","position":3}]`.
+  2. Guilde à 3 rôles : `POST /guilds/$G1/roles` `{}`, puis `GET /guilds/$G1/roles` ; noter toutes les positions.
+  3. Créer des rôles jusqu'au refus ; noter le nombre de rôles, `@everyone` compris.
+  4. `PATCH /guilds/$G1/roles` avec un ID connu déplacé et un ID inconnu ; relire les positions.
+  5. Supprimer un rôle porté par un membre ; noter les dispatchs et les `roles` du membre.
+  6. `POST /guilds/$G1/roles` `{"permissions":"abc"}` ; relever l'arbre `errors`.
+  7. `GET /guilds/$G1/roles` sur une guilde dont les positions ne suivent pas les ID.
+- **Résultat attendu** : 1 ⇒ 400 `50028` ×2 ; 2 ⇒ noter la position (le fake : `max + 1`) ;
+  3 ⇒ 400 `30005` à la 251ᵉ ; 4 ⇒ 404 `10011`, rien d'appliqué ; 5 ⇒ `GUILD_ROLE_DELETE` seul,
+  rôle retiré du membre ; 6 ⇒ `BIGINT_TYPE_COERCE` ; 7 ⇒ noter l'ordre.
+- **Si différent** : corriger `FakeDiscordState.Roles.cs`, `RoleValidators.cs`, `DiscordError`,
+  `errors.md`, `rest.md` et les tests ; le point 5 fixe la traduction de M3-03.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-013 — Garde « un scénario de conformité par handler », sans exemption (`décision`)

@@ -98,6 +98,22 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
     NetCord : `GetGuildUsersAsync` n'a pas de `cancellationToken` (`.WithCancellation(Ct)`), pagine par `after` jusqu'à une page **plus courte** que `BatchSize` (une dernière requête vide quand
     le total est un multiple) ; `TimeOutUntil = default(DateTimeOffset)` écrit `null` (efface le timeout) et `ImageProperties.Empty` écrit `null` (efface l'image) ; `Nickname = ""` efface le pseudo, `null` n'est jamais envoyé
     (tester `{"nick":null}` par `SendRequestAsync`). Le bot est le membre d'ID le plus petit : il ouvre tout listing trié par ID.
+- **Salons privés** (ADR 0014, M1-REST-02C1) : DM (type 1) et group DM (type 3) sont la famille `ChannelFamily.Private` de la table de traits ; tester « salon privé » par
+  `ChannelTraits.Of(kind).Family == ChannelFamily.Private` (ou `channel.Traits.Family`), jamais par `GuildId is null` ni `Kind == Dm` quand la règle vaut pour les deux.
+  - **Rendu `/channels/{id}`** : `ChannelRoutes.Render` choisit le DTO par le **type** (guilde ⇒ `ChannelWire.RenderGuildChannel`, 1 ⇒ `PrivateChannelResponse`, 3 ⇒
+    `PrivateGroupChannelResponse`) ; un nouveau type privé = une branche de plus, sans toucher aux autres.
+  - **`RecipientIds` n'est jamais le bot** : le bot est participant implicite de tout salon privé (le DM avec soi-même est refusé : `CannotMessageUser` ⇒ 403 `50007`,
+    qui vient **après** `UnknownUser`) ; une liste de destinataires qui ne décrit pas un groupe est une `ArgumentException` levée par l'état avant toute écriture,
+    pas un `StateFailure`.
+  - **« Seuls les participants agissent »** : `MayActIn(channel, userId)` (`FakeDiscordState.PrivateChannels.cs`) est appelé par `CreateMessage` et `AddReaction`, **après**
+    `UnknownUser` et avant tout commit, pour tout appelant ; un test d'état qui écrit dans un DM au nom d'un tiers prend un utilisateur qui en est participant.
+    `NotChannelRecipient` et `MaxGroupDms` n'atteignent pas REST (pas de fabrique `DiscordError`, `FromStateFailure` lève `NotSupportedException` ; le seed les rend en
+    `InvalidOperationException` par `SeedGuard.Describe`).
+  - **Seed** : `Seed.DMChannel(userId, id?)` passe par `GetOrCreateDmChannel` (un utilisateur n'a jamais deux DM ; un `id` qui diffère de celui du DM déjà ouvert est une
+    `InvalidOperationException`) ; `Seed.GroupDMChannel(recipients, name?, id?)` par `CreateGroupDmChannel` (sans `StateCaller`, le seed est son seul appelant) ; la poignée
+    est `SeededDMChannel`. Pour un état sans seed, le test d'état crée d'abord le bot : `state.CreateBotIdentity(new CreateBotIdentityInput("bot"))`.
+  - **NetCord** : `GroupDMChannel` (`Users` = les destinataires, `OwnerId`, `ApplicationId`, `Managed`, `IconHash`, `Name` qui vaut `null` sans nom) ; un group DM n'a **pas** de
+    `guild_id`, `position` ni `topic` dans le JSON.
 
 - **Famille Roles** (M1-REST-08) : conventions pour une sous-ressource de guilde indexée par son propre ID, avec une position.
   - **Une seule résolution** : `ResolveRole(caller, guildId, roleId)` (`FakeDiscordState.Roles.cs`) = `GuildAccess` (profil `Denied`) puis le rôle (`10011` s'il n'existe pas **ou** appartient à une autre guilde) ; `CreateRole`
@@ -164,6 +180,9 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
   `crosspost` : `10008` → DM `50003` → type ≠ 5 `50024` → déjà `CROSSPOSTED` `40033` (sans `StateChange`). Un salon media n'est pas seedable :
   `discord.State.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildMedia, "gallery"))` dans les tests.
   Une fabrique `DiscordError` ajoute aussi sa paire `(status, code)` à `TryCreateSimple` et à `DiscordErrorTests`.
+- **Type de message** (M1-REST-05B) : la règle « ce type est-il supprimable » vit dans `FakeDiscordState.IsDeletableMessageType` (colonne *Deletable* de `message.mdx:82-120` : seuls 1-5 et 21 sont refusés ; le type 6 d'un pin
+  **est supprimable**, le type 24 `true*` est accepté faute de permissions) ; `DeleteMessage` rend `50021` après `10003`/`50001`/`10008` et après `50003`, rien committé. Pour tester, semer un message système par
+  `discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel, authorId, "", Type: 1))` (le seed public n'a pas de type). La suppression en masse ne l'applique pas (docs muettes).
 - Ordre des contrôles d'un message : champs invalides (`50035`) puis message vide (`50006`) à l'étape structurelle ; salon
   (`10003`/`50001`) puis message (`10008`) puis règles d'auteur (`50005`) dans l'état. Un `50006` précède donc `10003` : les
   tests de `404`/`403` envoient un corps valide.

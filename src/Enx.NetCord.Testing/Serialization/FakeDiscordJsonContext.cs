@@ -9,6 +9,7 @@ namespace Enx.NetCord.Testing.Serialization;
 [JsonSerializable(typeof(UserResponse))]
 [JsonSerializable(typeof(CurrentUserResponse))]
 [JsonSerializable(typeof(PrivateChannelResponse))]
+[JsonSerializable(typeof(PrivateGroupChannelResponse))]
 [JsonSerializable(typeof(TextChannelResponse))]
 [JsonSerializable(typeof(VoiceChannelResponse))]
 [JsonSerializable(typeof(CategoryChannelResponse))]

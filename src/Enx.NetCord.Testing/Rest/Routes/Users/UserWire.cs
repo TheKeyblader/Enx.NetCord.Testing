@@ -50,4 +50,23 @@ internal static class UserWire
         Flags = 0,
         Recipients = [.. recipients.Select(ToUser)],
     };
+
+    public static PrivateGroupChannelResponse ToGroupDmChannel(ChannelSnapshot channel, IEnumerable<UserSnapshot> recipients)
+    {
+        var group = channel.Group ?? throw new ArgumentException("The channel is not a group DM.", nameof(channel));
+        return new PrivateGroupChannelResponse
+        {
+            Id = Id(channel.Id),
+            Type = (int)channel.Kind,
+            LastMessageId = channel.LastMessageId is { } last ? Id(last) : null,
+            LastPinTimestamp = channel.LastPinTimestamp?.ToString("O", CultureInfo.InvariantCulture),
+            Flags = 0,
+            Recipients = [.. recipients.Select(ToUser)],
+            Name = channel.Name,
+            Icon = group.IconHash,
+            OwnerId = Id(group.OwnerId),
+            Managed = group.Managed,
+            ApplicationId = group.ApplicationId is { } application ? Id(application) : null,
+        };
+    }
 }

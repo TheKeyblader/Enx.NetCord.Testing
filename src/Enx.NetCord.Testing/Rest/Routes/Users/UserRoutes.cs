@@ -53,7 +53,8 @@ internal static class UserRoutes
         var result = request.State.GetOrCreateDmChannel(new CreateDmChannelInput(recipientId));
         if (!result.TryGetValue(out var created))
         {
-            return DiscordError.UnknownUser();
+            // 10013 for an unknown recipient, 50007 for the bot itself (ADR 0014, § 2, invariant 3).
+            return DiscordError.FromStateFailure(result.Failure);
         }
 
         var recipients = created.Channel.RecipientIds
