@@ -12,6 +12,25 @@ internal static class UserWire
 
     public static string Id(ulong id) => id.ToString(CultureInfo.InvariantCulture);
 
+    /// <summary>Projects a guild of the bot to a <c>MyGuildResponse</c>; the approximate counts are present only with <paramref name="withCounts"/>.</summary>
+    /// <param name="entry">The guild, with what the bot is in it.</param>
+    /// <param name="withCounts">Whether the approximate member and presence counts are requested.</param>
+    /// <returns>The DTO.</returns>
+    public static MyGuildResponse ToMyGuild(CurrentUserGuild entry, bool withCounts) => new()
+    {
+        Id = Id(entry.Guild.Id),
+        Name = entry.Guild.Name,
+        Icon = entry.Guild.IconHash,
+        Banner = entry.Guild.Settings.BannerHash,
+        Owner = entry.Owner,
+        Permissions = Id(entry.Permissions),
+        Features = [],
+        ApproximateMemberCount = withCounts ? entry.MemberCount : null,
+
+        // The fake models no presence: nobody is online.
+        ApproximatePresenceCount = withCounts ? 0 : null,
+    };
+
     public static UserResponse ToUser(UserSnapshot user) => new()
     {
         Id = Id(user.Id),

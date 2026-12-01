@@ -119,6 +119,9 @@ internal enum StateFailureKind
     /// <summary>The author of a message or the user of a reaction is not a participant of the private channel (ADR 0014, § 2, invariant 6): only reachable by the seed, so with no catalog error yet.</summary>
     NotChannelRecipient,
 
+    /// <summary>The bot leaves a guild whose stored owner is the bot (M1-REST-10): 400 <c>50055</c> (code and status are hypotheses, see <c>docs/parity/errors.md</c>).</summary>
+    CannotLeaveOwnedGuild,
+
     /// <summary>The <c>icon</c> of a group DM update is not an image data URI (ADR 0014, § 4): 400 <c>50035</c> <c>IMAGE_INVALID</c> on <c>icon</c> (form is a hypothesis, UR-022).</summary>
     InvalidChannelIcon,
 }
