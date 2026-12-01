@@ -14,6 +14,15 @@ internal sealed partial class FakeDiscordState
 
     private const int ReplyMessageType = 19;
 
+    /// <summary>
+    /// Whether a message of this type may be deleted. The types the docs mark <c>Deletable = false</c> in the "Message Types" table
+    /// (<c>discord-api-docs</c>, <c>developers/resources/message.mdx</c> lines 82-120: <c>RECIPIENT_ADD</c> 1, <c>RECIPIENT_REMOVE</c> 2,
+    /// <c>CALL</c> 3, <c>CHANNEL_NAME_CHANGE</c> 4, <c>CHANNEL_ICON_CHANGE</c> 5, <c>THREAD_STARTER_MESSAGE</c> 21) are refused; every other
+    /// type, including <c>CHANNEL_PINNED_MESSAGE</c> 6, is deletable. <c>AUTO_MODERATION_ACTION</c> 24 is <c>true*</c> (line 122: needs
+    /// <c>MANAGE_MESSAGES</c>); permissions are not computed, so it is deletable here.
+    /// </summary>
+    internal static bool IsDeletableMessageType(int type) => type is not (1 or 2 or 3 or 4 or 5 or 21);
+
     private static readonly TimeSpan NonceWindow = TimeSpan.FromMinutes(5);
 
     // enforce_nonce: the message created by an author with a nonce, for the "past few minutes" window.
@@ -344,7 +353,11 @@ internal sealed partial class FakeDiscordState
             ? member.ToSnapshot()
             : null;
 
-    /// <summary>Deletes a message and returns what it was. Its ID is never reused in this fake.</summary>
+    /// <summary>
+    /// Deletes a message and returns what it was. Its ID is never reused in this fake. Refusals, in order: channel (<c>10003</c>/<c>50001</c>),
+    /// message (<c>10008</c>), another party's message in a DM (<c>50003</c>), then a non-deletable system message
+    /// (<see cref="StateFailureKind.CannotExecuteOnSystemMessage"/>, <c>50021</c>; see <see cref="IsDeletableMessageType"/>).
+    /// </summary>
     internal StateResult<MessageSnapshot> DeleteMessage(StateCaller caller, ulong channelId, ulong messageId)
     {
         lock (_gate)
@@ -359,6 +372,13 @@ internal sealed partial class FakeDiscordState
             if (caller == StateCaller.Bot && channel.GuildId is null && message.AuthorId != _botId)
             {
                 return new StateFailure(StateFailureKind.CannotExecuteInDm, message.Id);
+            }
+
+            // A system message the docs mark non-deletable is refused after the caller-based refusal above (hypothesis: the order and the
+            // 400 status are not documented, docs/parity/errors.md); nothing is committed or published.
+            if (!IsDeletableMessageType(message.Type))
+            {
+                return new StateFailure(StateFailureKind.CannotExecuteOnSystemMessage, message.Id);
             }
 
             var snapshot = Snapshot(message, channel.GuildId);
