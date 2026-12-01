@@ -110,9 +110,9 @@ public sealed class SlashCommandExecutionTests
     {
         await using var discord = FakeDiscord.Create();
         var owner = discord.Seed.User("owner");
-        var guildId = discord.State.CreateGuild(new CreateGuildInput("Owned", OwnerId: owner, WithBot: true)).Value.Guild.Id;
-        var general = discord.State.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guildId, ChannelKind.GuildText, "general")).Value;
-        discord.State.AddMember(StateCaller.Fixture, new AddMemberInput(guildId, owner)).ValueOrThrow();
+        var ownedGuild = discord.Seed.Guild("Owned", ownerId: owner);
+        var guildId = ownedGuild.Id;
+        var general = ownedGuild.TextChannel("general");
         var admin = discord.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(guildId, "admin", Permissions: 1UL << 3)).Value.Id;
         var helper = discord.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(guildId, "helper", Permissions: 1UL << 13)).Value.Id;
         var dave = discord.Seed.User("dave");
