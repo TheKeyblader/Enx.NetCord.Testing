@@ -681,6 +681,41 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   ou traduit).
 - **Réponse** : _(à remplir)_
 
+### UR-028 — `POST /guilds/{guild_id}/members-search` : route hors spec (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-REST-07B (`b4a74b2`, `b7ef3a7`)
+- **Concerne** : `rest.md` `POST /guilds/{guild_id}/members-search` (🟡 « à confirmer (UR-028) ») ; `errors.md` `50035`, `50109`, `10004`, `50001` ; tests `Rest/Members/SearchGuildUsersTests`, `Conformance/Rest/MembersConformanceTests` (`SearchGuildUsersAsync_*`)
+- **Hypothèse** : la route n'est ni dans `discord-api-spec`, ni dans `discord-api-docs`, ni dans
+  fauxcord. Le fake suit ce que NetCord écrit (`GuildUsersSearchPaginationProperties`, classes
+  `…GuildUsersSearchQuery`) et lit (`JsonGuildUserInfo`) ; le reste est supposé :
+  1. Tri `(guild_joined_at, user_id)` décroissant ; `after` rend les membres arrivés avant le
+     curseur, `before` les `limit` membres juste au-dessus (ordre décroissant) ; `before` l'emporte
+     si les deux sont envoyés. NetCord inverse `before`/`after` côté client.
+  2. `limit` : 25 par défaut, 1 à 1000, sinon `50035`.
+  3. `usernames` : préfixe du username, du `global_name` ou du pseudo, casse ignorée (diffère de
+     `GET members/search`, qui ignore `global_name`). `and_query` exige tous les termes, `or_query`
+     au moins un, les deux se cumulent ; une plage `gte`/`lte` compte comme un terme.
+     `role_ids` et `guild_joined_at.range` (qu'aucune classe NetCord n'émet) sont supposés.
+  4. `safety_signals` : seul `communication_disabled_until` est comparé à l'état ; les trois autres
+     ne correspondent à personne, sauf `unusual_account_activity: false` (tout le monde).
+  5. Réponse : `guild_id`, `members`, `page_result_count`, `total_result_count` ;
+     `join_source_type` = 0 (absent de l'énum NetCord 3/5/6), `source_invite_code`/`inviter_id` `null`.
+  6. Erreurs : `BIGINT_TYPE_COERCE` (horodatage ou borne non entière), `MODEL_TYPE_CONVERT`
+     (`and_query`/`or_query` non objet), `BASE_TYPE_REQUIRED` (curseur incomplet) ; clés de terme
+     inconnues ignorées.
+- **Procédure** (G1 avec 3 membres ou plus aux dates de jonction différentes, bot `MANAGE_GUILD`) :
+  1. `POST /guilds/$G1/members-search` `{"limit":2}`, puis avec `"after":{"guild_joined_at":<ms>,"user_id":"<id>"}`, puis avec `before`, puis les deux.
+  2. `{}` sans `limit` ; `limit` à 0, 1000, 1001.
+  3. `usernames` avec un nom exact, un préfixe, un pseudo de guilde, un nom d'affichage, en `and_query` puis `or_query` ; essayer `role_ids` et `guild_joined_at.range`.
+  4. `safety_signals.communication_disabled_until.range.gte` sur un membre en timeout ; les trois autres signaux.
+  5. Lire la réponse brute ; noter `join_source_type` du bot et d'un humain.
+  6. Envoyer des corps invalides (horodatage chaîne, `and_query: []`, curseur sans `user_id`).
+- **Résultat attendu** : celui des hypothèses 1 à 6.
+- **Si différent** : corriger `State/MemberSearch.cs`, `FakeDiscordState.Members.cs`,
+  `MemberSearchValidators.cs`, `MemberWire.cs`, `rest.md`, `errors.md` et les tests.
+- **Réponse** : _(à remplir)_
+
 ### UR-029 — Propriétaire synthétique par défaut et `ownerId` (`décision`)
 
 - **Statut** : Ouvert
