@@ -161,7 +161,9 @@ internal sealed partial class FakeDiscordState
     /// For a guild channel every refusal comes before the first write, in this order: the type (only text &lt;-&gt; announcement converts),
     /// the parent (the four invariants of § 2; the current parent, or no parent for a channel without one, changes nothing and is
     /// not checked), the name (not empty), the topic, the bitrate, the user limit. The conversion applies first, so the other fields
-    /// are checked and applied against the new type; a field the type has no use for is ignored.
+    /// are checked and applied against the new type; a field the type has no use for is ignored. A group DM takes only <c>name</c> (empty clears
+    /// it) and <c>icon</c> (<c>null</c> removes it; a value that is no image is <see cref="StateFailureKind.InvalidChannelIcon"/>, for a group DM
+    /// only; ADR 0014, § 4).
     /// </summary>
     /// <param name="caller">The caller; the bot is refused a channel of a guild it is not a member of.</param>
     /// <param name="input">The update.</param>
@@ -171,7 +173,7 @@ internal sealed partial class FakeDiscordState
     /// <see cref="StateFailureKind.ChannelParentNotCategory"/>, <see cref="StateFailureKind.ChannelCannotHaveParent"/>,
     /// <see cref="StateFailureKind.ChannelParentFull"/>, <see cref="StateFailureKind.InvalidChannelName"/>,
     /// <see cref="StateFailureKind.InvalidChannelTopic"/>, <see cref="StateFailureKind.ChannelBitrateTooHigh"/> or
-    /// <see cref="StateFailureKind.InvalidChannelUserLimit"/>.
+    /// <see cref="StateFailureKind.InvalidChannelUserLimit"/> or <see cref="StateFailureKind.InvalidChannelIcon"/> (a group DM).
     /// </returns>
     internal StateResult<ChannelSnapshot> UpdateChannel(StateCaller caller, UpdateChannelInput input)
     {
@@ -327,6 +329,31 @@ internal sealed partial class FakeDiscordState
                     }
                 }
             }
+            else if (channel.Kind == ChannelKind.GroupDm && channel.Group is { } group)
+            {
+                // A group DM only has a name and an icon (ADR 0014, § 4); the guild fields are validated upstream and ignored. An invalid icon is
+                // refused before anything is written. `name: ""` clears the name (the validator keeps the empty string, null means unchanged).
+                if (input.ChangeIcon && input.IconInvalid)
+                {
+                    return new StateFailure(StateFailureKind.InvalidChannelIcon, channel.Id);
+                }
+
+                if (input.Name is { } groupName)
+                {
+                    var newName = groupName.Length == 0 ? null : groupName;
+                    if (!string.Equals(channel.Name, newName, StringComparison.Ordinal))
+                    {
+                        channel.Name = newName;
+                        changed = true;
+                    }
+                }
+
+                if (input.ChangeIcon && !string.Equals(group.IconHash, input.IconHash, StringComparison.Ordinal))
+                {
+                    channel.Group = group with { IconHash = input.IconHash };
+                    changed = true;
+                }
+            }
 
             var snapshot = channel.ToSnapshot();
             if (changed)
@@ -357,7 +384,8 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Deletes a guild channel and its messages, and returns what the channel was. Its ID is never reused in this fake. Like
-    /// Discord, "deleting" a DM channel only closes it: the channel stays, nothing is committed, and it is returned as it is.
+    /// Discord, "deleting" a 1:1 DM channel only closes it: the channel stays, nothing is committed, and it is returned as it is. The bot
+    /// leaving a group DM removes the channel and its messages from the state (one <see cref="ChannelDeleted"/>; ADR 0014, § 4).
     /// Deleting a category does not delete its children (ADR 0013, § 3): in the same commit each of them, by ascending ID, loses
     /// its parent and publishes a <see cref="ChannelUpdated"/> carrying it after the change, then the category publishes its
     /// <see cref="ChannelDeleted"/>.
@@ -378,6 +406,12 @@ internal sealed partial class FakeDiscordState
             var snapshot = channel.ToSnapshot();
             if (channel.GuildId is not { } guildId)
             {
+                // A group DM is left for good (ADR 0014, § 4); a 1:1 DM is only closed.
+                if (channel.Kind == ChannelKind.GroupDm)
+                {
+                    LeaveGroupDmUnderLock(channel, snapshot);
+                }
+
                 return snapshot;
             }
 

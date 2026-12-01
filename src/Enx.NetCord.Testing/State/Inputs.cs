@@ -56,7 +56,9 @@ internal sealed record CreateGroupDmChannelInput(ImmutableArray<ulong> Recipient
 // DefaultSortOrder (null clears it) are applied only when their Change* flag is set. Type and ParentId are requests the state
 // checks under its lock (ADR 0013, § 2 and § 5): the type converts only between text and announcement, the parent must pass the
 // four invariants. Fields the channel's type has no use for are ignored. Name through DefaultForumLayout are validated against
-// the channel's type after the conversion.
+// the channel's type after the conversion. Only a group DM reads the icon (ADR 0014, § 4): ChangeIcon says it was sent (a null IconHash
+// removes it); IconInvalid says the value was neither null nor an image data URI, which the state refuses for a group DM only and ignores
+// for every other channel.
 internal sealed record UpdateChannelInput(
     ulong ChannelId,
     string? Name = null,
@@ -77,7 +79,10 @@ internal sealed record UpdateChannelInput(
     int? DefaultThreadRateLimitPerUser = null,
     bool ChangeDefaultSortOrder = false,
     int? DefaultSortOrder = null,
-    int? DefaultForumLayout = null);
+    int? DefaultForumLayout = null,
+    bool ChangeIcon = false,
+    string? IconHash = null,
+    bool IconInvalid = false);
 
 internal sealed record CreateRoleInput(
     ulong GuildId,

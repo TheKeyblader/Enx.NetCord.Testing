@@ -32,8 +32,16 @@ internal sealed record ChannelCreated(long Number, ChannelSnapshot Channel) : St
 /// <summary>A guild channel changed; the snapshot is the channel after the change (the Gateway turns it into <c>CHANNEL_UPDATE</c>).</summary>
 internal sealed record ChannelUpdated(long Number, ChannelSnapshot Channel) : StateChange(Number);
 
-/// <summary>A guild channel was deleted; the snapshot is the channel as it was (the Gateway turns it into <c>CHANNEL_DELETE</c>).</summary>
+/// <summary>
+/// A guild channel was deleted, or the bot left a group DM; the snapshot is the channel as it was (the Gateway turns it into <c>CHANNEL_DELETE</c>).
+/// </summary>
 internal sealed record ChannelDeleted(long Number, ChannelSnapshot Channel) : StateChange(Number);
+
+/// <summary>
+/// A user other than the bot left or was removed from a group DM (ADR 0014, § 5); the channel is the one after the removal. Discord documents
+/// no event for it: the Gateway sends nothing.
+/// </summary>
+internal sealed record ChannelRecipientRemoved(long Number, ChannelSnapshot Channel, UserSnapshot User) : StateChange(Number);
 
 internal sealed record RoleCreated(long Number, RoleSnapshot Role) : StateChange(Number);
 

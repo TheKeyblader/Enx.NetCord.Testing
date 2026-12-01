@@ -208,6 +208,11 @@ internal sealed class DiscordError
     public static DiscordError ChannelParentFull(int? index = null)
         => InvalidFormBody(new FormErrors().Add(ParentPath(index), "CHANNEL_PARENT_MAX_CHANNELS", "Maximum number of channels in category reached (50)"));
 
+    /// <summary>400 <c>50035</c> on <c>icon</c>: the icon of a group DM is not an image data URI (<c>IMAGE_INVALID</c>, the code of an avatar; a hypothesis for a channel icon, UR-022).</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError InvalidChannelIcon()
+        => InvalidFormBody(new FormErrors().Add("icon", "IMAGE_INVALID", "Invalid image data"));
+
     // `parent_id`, or `N.parent_id` for entry N of a batch body (the path the structural validator uses for `N.id`).
     private static string ParentPath(int? index) => index is { } entry ? $"{entry.ToString(CultureInfo.InvariantCulture)}.parent_id" : "parent_id";
 
@@ -321,6 +326,7 @@ internal sealed class DiscordError
             StateFailureKind.ChannelParentNotCategory => ChannelParentNotCategory(failure.Index),
             StateFailureKind.ChannelCannotHaveParent => ChannelCannotHaveParent(failure.Index),
             StateFailureKind.ChannelParentFull => ChannelParentFull(failure.Index),
+            StateFailureKind.InvalidChannelIcon => InvalidChannelIcon(),
             StateFailureKind.InvalidChannelName => InvalidFormBody(new FormErrors().Add("name", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length.")),
             StateFailureKind.InvalidChannelTopic => InvalidChannelTopic(),
             StateFailureKind.InvalidChannelUserLimit => InvalidChannelUserLimit(failure.Limit),
