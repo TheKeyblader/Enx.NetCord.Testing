@@ -193,6 +193,44 @@ public sealed class FormValidationArrayTests
         Assert.Equal("NUMBER_TYPE_COERCE", CodeAt(Tree(errors), "before"));
     }
 
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("True", true)]
+    [InlineData("TRUE", true)]
+    [InlineData("1", true)]
+    [InlineData("false", false)]
+    [InlineData("False", false)]
+    [InlineData("0", false)]
+    public void ReadQueryBoolean_AcceptedSpellings_ReturnTheValue(string raw, bool expected)
+    {
+        var errors = new FormErrors();
+
+        Assert.Equal(expected, FormValidation.ReadQueryBoolean(Request(("with_counts", raw)), "with_counts", errors));
+        Assert.True(errors.IsEmpty);
+    }
+
+    [Fact]
+    public void ReadQueryBoolean_Absent_ReturnsNullWithoutError()
+    {
+        var errors = new FormErrors();
+
+        Assert.Null(FormValidation.ReadQueryBoolean(Request(), "with_counts", errors));
+        Assert.True(errors.IsEmpty);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("yes")]
+    [InlineData("2")]
+    [InlineData(" true")]
+    public void ReadQueryBoolean_InvalidValue_AddsBooleanTypeCoerceAtTheParameter(string raw)
+    {
+        var errors = new FormErrors();
+
+        Assert.Null(FormValidation.ReadQueryBoolean(Request(("with_counts", raw)), "with_counts", errors));
+        Assert.Equal("BOOLEAN_TYPE_COERCE", CodeAt(Tree(errors), "with_counts"));
+    }
+
     [Fact]
     public void Scope_NestedErrors_LandUnderThePrefixAndOnlyScopedIsEmptyReflectsTheView()
     {

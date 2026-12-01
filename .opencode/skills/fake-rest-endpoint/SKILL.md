@@ -157,7 +157,7 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
   - **Départ du bot = `MemberRemoved` de l'utilisateur du bot**, pas un fait dédié : symétrique de `MemberAdded` pour l'arrivée (`GUILD_CREATE`) ; M3-03 reconnaît le bot à `User.Id` et en tire `GUILD_DELETE`
     (+ `GUILD_MEMBER_REMOVE`, que les docs de `Leave Guild` citent aussi). `LeaveGuild` (`FakeDiscordState.Users.cs`) résout en profil `Hidden` (guilde inconnue **ou** sans le bot ⇒ `10004`), ne retire que
     l'adhésion (la guilde, ses salons et ses autres membres restent) et un second départ rend `10004`. Toute opération qui retire aussi le bot (ban, kick du bot) doit rester sur ce même fait.
-  - **Propriétaire** : `GuildEntity.OwnerId` est le propriétaire **stocké** (null au seed) ; `GuildSnapshot.EffectiveOwnerId` vaut le bot quand rien n'est stocké, mais le départ et `owner` de la liste ne regardent que le
+  - **Propriétaire** (à revoir : UR-026, tâche M1-ADR-04D = amendement de l'ADR 0004 sur le propriétaire par défaut des guildes seedées ; ce qui suit décrit le comportement actuel et peut changer) : `GuildEntity.OwnerId` est le propriétaire **stocké** (null au seed) ; `GuildSnapshot.EffectiveOwnerId` vaut le bot quand rien n'est stocké, mais le départ et `owner` de la liste ne regardent que le
     stocké (`guild.OwnerId == botId`), sinon aucune guilde du seed ne pourrait être quittée. Pour tester le propriétaire : `discord.State.CreateGuild(new CreateGuildInput("Owned", OwnerId: discord.ApplicationId, WithBot: true)).ValueOrThrow().Guild`.
   - **Route listée `OAuth2` seule dans la spec** (`get_my_guild_member`) : **aucun handler** ; le pipeline (`RestCaller.Satisfies`) répond 401 au bot avant tout. Le dire dans la ligne de parité (citation `security` de la spec + non-objectif
     OAuth2 de `vision.md`), la marquer ➖ et la prouver par un test `[Parity]` via NetCord (`GetCurrentUserGuildUserAsync` ⇒ `RestException` 401, code `0`, tentative journalisée) ; pas de scénario de conformité (la garde ne vise que les handlers).
@@ -167,8 +167,8 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
     L'énumération se lit par `.ToListAsync(Ct)` (pas de `CancellationToken` dans la méthode).
   - **`permissions` avant M4-REST-05** : OU des bits **stockés** d'`@everyone` et des rôles du bot (`CurrentUserGuildOf`), sans expansion `ADMINISTRATOR`/propriétaire ni overwrite ; la valeur par défaut d'une guilde du seed est
     `FakeDiscordState.DefaultEveryonePermissions`. M4-REST-05 remplace ce calcul par le vrai (à ne pas dupliquer).
-  - **Query booléenne** : `UserValidators.ValidateListMyGuilds` recopie la lecture de `with_counts` de `GuildValidators.ValidateGetGuild` (`True`/`False`/`1`/`0`) faute de pouvoir toucher `FormValidation` dans cette tâche : à remonter dans
-    `FormValidation` (`ReadQueryBoolean`) au prochain passage.
+  - **Query booléenne** : `FormValidation.ReadQueryBoolean(request, "with_counts", errors)` (M1-DEBT-09) lit `True`/`False` (le texte .NET que NetCord écrit, casse ignorée) et `1`/`0` ; absent ⇒ `null` (le validateur applique son défaut,
+    `?? false`), autre valeur ⇒ `BOOLEAN_TYPE_COERCE` au chemin du paramètre. Utilisé par `GuildValidators.ValidateGetGuild` et `UserValidators.ValidateListMyGuilds` : ne plus recopier cette lecture.
 
 ## 3. Handler (`src/Enx.NetCord.Testing/Rest/Routes/<Domaine>/`)
 
@@ -195,7 +195,7 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
   (absent ou `null` ⇒ `false` sans erreur ; autre type ⇒ `BASE_TYPE_BAD_TYPE` / `MODEL_TYPE_CONVERT`),
   `ReadSnowflakeArray(root, name, minItems, maxItems, unique, errors)` (erreurs par indice `name.N`, `BASE_TYPE_BAD_LENGTH`
   si `minItems > 0`, sinon `BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_ARRAY_UNIQUE`), `CheckMaxLength` / `CheckMaxCount`
-  (`BASE_TYPE_MAX_LENGTH` « Must be N or fewer in length. »), `ReadQueryInteger` / `ReadQuerySnowflake` (la query a les mêmes
+  (`BASE_TYPE_MAX_LENGTH` « Must be N or fewer in length. »), `ReadQueryInteger` / `ReadQuerySnowflake` / `ReadQueryBoolean` (la query a les mêmes
   erreurs que le corps). Pour lire un objet imbriqué avec ses propres noms de propriété, **`errors.Scope("embeds.0")`**
   rend un `FormErrors` qui préfixe ses chemins : y passer les mêmes helpers `Read*` (`Scope` se chaîne ; son `IsEmpty` ne
   reflète que ce qui a été ajouté par la vue). Le validateur d'une route peut rendre en payload **un record d'entrée de

@@ -264,6 +264,37 @@ internal static class FormValidation
         return null;
     }
 
+    /// <summary>
+    /// Reads an optional boolean query parameter. NetCord writes the .NET text of a <see cref="bool"/> (<c>True</c>/<c>False</c>), so the match
+    /// ignores case; <c>1</c> and <c>0</c> are accepted too. Absent gives <see langword="null"/>; anything else is <c>BOOLEAN_TYPE_COERCE</c>.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <param name="name">The query parameter name, also the error path.</param>
+    /// <param name="errors">The collector.</param>
+    /// <returns>The value, or <see langword="null"/> when absent or invalid (an error was then added).</returns>
+    public static bool? ReadQueryBoolean(FakeRestRequest request, string name, FormErrors errors)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(errors);
+        if (request.GetQuery(name) is not { } raw)
+        {
+            return null;
+        }
+
+        if (raw.Equals("true", StringComparison.OrdinalIgnoreCase) || raw == "1")
+        {
+            return true;
+        }
+
+        if (raw.Equals("false", StringComparison.OrdinalIgnoreCase) || raw == "0")
+        {
+            return false;
+        }
+
+        errors.Add(name, "BOOLEAN_TYPE_COERCE", $"Value \"{raw}\" is not boolean.");
+        return null;
+    }
+
     private static int? CoerceInteger(string? raw, string shown, string name, int minimum, int maximum, FormErrors errors)
     {
         if (raw is null || !long.TryParse(raw, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value))

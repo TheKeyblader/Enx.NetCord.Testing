@@ -61,20 +61,12 @@ internal static class GuildValidators
             return route;
         }
 
-        var withCounts = false;
-        if (request.GetQuery("with_counts") is { } raw)
-        {
-            if (raw.Equals("true", StringComparison.OrdinalIgnoreCase) || raw == "1")
-            {
-                withCounts = true;
-            }
-            else if (!raw.Equals("false", StringComparison.OrdinalIgnoreCase) && raw != "0")
-            {
-                return DiscordError.InvalidFormBody(new FormErrors().Add("with_counts", "BOOLEAN_TYPE_COERCE", $"Value \"{raw}\" is not boolean."));
-            }
-        }
+        var errors = new FormErrors();
+        var withCounts = FormValidation.ReadQueryBoolean(request, "with_counts", errors);
 
-        return RestValidation.Valid(new GetGuildRequest((ulong)route.Payload!, withCounts));
+        return errors.IsEmpty
+            ? RestValidation.Valid(new GetGuildRequest((ulong)route.Payload!, withCounts ?? false))
+            : DiscordError.InvalidFormBody(errors);
     }
 
     /// <summary>
