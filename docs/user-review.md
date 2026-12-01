@@ -633,6 +633,49 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   Recommandation : (a) ou (b), par amendement de l'ADR 0004 (tâche `architect` M1-ADR-04D).
 - **Réponse** : _(à remplir)_
 
+### UR-027 — Bans de guilde : events, codes et pagination (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-REST-09 (`4605354`, `525a511`)
+- **Concerne** : `rest.md` `GET /guilds/{guild_id}/bans`, `GET`/`PUT`/`DELETE /guilds/{guild_id}/bans/{user_id}`, `POST /guilds/{guild_id}/bulk-ban`, `PUT /guilds/{guild_id}/members/{user_id}` ; `errors.md` `10013`, `10026`, `40007`, `50013`, `500000` ; `gateway.md` `GUILD_BAN_ADD`, `GUILD_MEMBER_REMOVE`, `MESSAGE_DELETE`, `MESSAGE_DELETE_BULK` ; tests `Rest/Bans/BanUserTests`, `ReadBansTests`, `UnbanAndBulkBanTests`, `Conformance/Rest/BansConformanceTests`
+- **Hypothèse** :
+  1. Un ban publie `GUILD_MEMBER_REMOVE`, puis `GUILD_BAN_ADD`, puis la purge : `MESSAGE_DELETE`
+     pour un salon à un seul message purgé, `MESSAGE_DELETE_BULK` au-delà (faits traduits en M3-03).
+  2. `DELETE` d'un non-banni ⇒ 404 `10026` (fauxcord ; le `GET` est documenté en 404), pas 204.
+  3. Re-ban ⇒ 204, raison remplacée, purge refaite, pas de second `GUILD_BAN_ADD` (fait interne
+     `BanUpdated` sans event).
+  4. Bannir le bot ou le propriétaire ⇒ 403 `50013` (sans calcul de permissions) ; dans
+     `bulk-ban`, ils vont dans `failed_users`.
+  5. `bulk-ban` sans aucun banni, liste vide comprise ⇒ HTTP 500 `500000` « Failed to ban users »
+     (code documenté, statut supposé), rien d'écrit.
+  6. `before` ⇒ les `limit` bans juste sous le curseur, en ordre croissant (pagination arrière de
+     NetCord) ; `before` l'emporte sur `after` (documenté).
+  7. `PUT …/members/{user_id}` d'un banni ⇒ 403 `40007`, avant « déjà membre » et avant `50025`.
+  8. `delete_message_seconds` l'emporte sur `delete_message_days` (86 400 s par jour) ; `null` ignoré.
+  9. Sans test manuel : `X-Audit-Log-Reason` non borné (512 caractères chez Discord) ; pas de
+     seed public de ban (les tests passent par l'état).
+- **Procédure** (serveur de test, bot `BAN_MEMBERS` + `MANAGE_GUILD`, Gateway écoutée avec
+  `GUILD_MODERATION`, `GUILD_MEMBERS`, `GUILD_MESSAGES` ; A, B, C membres, D non membre) :
+  1. A poste 2 messages dans `#general` et 1 dans `#random` ; B 1 dans `#general`. `PUT /guilds/$G1/bans/{A}`
+     `{"delete_message_seconds":3600}` avec `X-Audit-Log-Reason: test` ; noter les events et leur ordre.
+  2. `DELETE /guilds/$G1/bans/{D}`.
+  3. Re-bannir A avec la raison « autre » ; `GET /guilds/$G1/bans/{A}` ; noter un éventuel second `GUILD_BAN_ADD`.
+  4. `PUT …/bans/{bot}`, puis `…/bans/{propriétaire}` (jeton d'un autre administrateur) ; puis les
+     deux dans un `POST /guilds/$G1/bulk-ban`.
+  5. `POST /guilds/$G1/bulk-ban` `{"user_ids":[]}`, puis avec seulement des bannis ou des inconnus.
+  6. Avec 5 bans : `GET /guilds/$G1/bans?before=<5ᵉ>&limit=2`, puis `?before=<id>&after=<id>`.
+  7. `PUT /guilds/$G1/members/{A}` (A banni) avec un `access_token` valide, puis invalide.
+  8. `PUT …/bans/{B}` `{"delete_message_seconds":60,"delete_message_days":7}`, B ayant des messages de 5 h.
+- **Résultat attendu** : 1 ⇒ `GUILD_MEMBER_REMOVE`, `GUILD_BAN_ADD`, `MESSAGE_DELETE_BULK`
+  (`#general`), `MESSAGE_DELETE` (`#random`) ; 2 ⇒ 404 `10026` ; 3 ⇒ 204, raison « autre », pas de
+  second event ; 4 ⇒ 403 `50013`, `failed_users` ; 5 ⇒ 500 `500000` ×2 ; 6 ⇒ 3ᵉ et 4ᵉ bans,
+  croissants, `before` seul compte ; 7 ⇒ 403 `40007` ×2 ; 8 ⇒ seuls les messages des 60 dernières
+  secondes supprimés.
+- **Si différent** : corriger `FakeDiscordState.Bans.cs`, `BanValidators.cs`, `DiscordError`,
+  `rest.md`, `errors.md` et les tests ; 1 et 3 fixent la traduction de M3-03 (`BanUpdated` retiré
+  ou traduit).
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-013 — Garde « un scénario de conformité par handler », sans exemption (`décision`)
