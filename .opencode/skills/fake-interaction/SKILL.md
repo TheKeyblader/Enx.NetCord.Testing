@@ -16,21 +16,54 @@ description: Recette pour ajouter un type d'interaction (slash/user/message comm
   `NetCord/Rest/InteractionCallback*.cs`, `NetCord.Services/**/…Contexts.cs`.
 - shardix : `packages/testing/src/index.ts` (`mockInteraction`, `executeInteraction`).
 
-## 2. Builder (`src/Enx.NetCord.Testing/Interactions/Builders/`)
+## 2. Requête (`src/Enx.NetCord.Testing/Interactions/`, ADR 0007 § 1-2)
 
-- Un builder fluent par famille (`SlashCommand("ping").WithOption("user", user)`,
-  `Button("confirm:42")`, `StringMenu("pick", "a", "b")`, `ModalSubmit("form").WithText("name","Bob")`).
-- Remplit automatiquement depuis l'état : `id` (Snowflake), `application_id`, `token` unique,
-  `guild_id`, `channel` (objet partiel), `member` **ou** `user` (DM), `app_permissions`
-  calculées, `locale`/`guild_locale`, `entitlements`, `authorizing_integration_owners`,
-  `context`, `attachment_size_limit`, `resolved` pour les options user/role/channel/attachment,
-  `message` pour les composants (message existant dans l'état).
-- Valide comme Discord : options requises, types, ≤ 25 choix, `custom_id` ≤ 100.
+- Une requête par famille, sous-classe d'`InteractionRequest` (namespace public
+  `Enx.NetCord.Testing`) : contexte positionnel (action, utilisateur, lieu/cible), facultatif
+  fluent, **une méthode par type d'option** (`WithString`, `WithInteger`, `WithUser`…), jamais
+  de `WithOption(name, object)`. Ex. : `discord.Interactions.SlashCommand("config roles add",
+  alice, general.Id).WithRole("role", mods)`.
+- **Deux niveaux de validation** (M2-01) : l'appel fluent ne vérifie que ses arguments
+  (`ArgumentException` : noms via `InteractionArguments.ValidateName`, locales Discord, bornes
+  ±2^53, ID ≠ 0) ; tout ce qui lit l'état est vérifié à l'exécution, **sous le verrou, avant
+  toute allocation**, et lève `InvalidOperationException` (jamais une erreur Discord) : salon,
+  utilisateur, membre, bot membre de la guilde (04B § 4), entités des options, doublons, > 25
+  options. Un refus ne publie aucun fait et n'écrit rien dans le journal.
+- **Création = une mutation d'état** (`FakeDiscordState.Create…Interaction`, fichier
+  `State/FakeDiscordState.Interactions.cs`) : sans `StateCaller` (seul appelant : le test),
+  alloue tous les IDs (commande *ad hoc*, pièces jointes, interaction) **avant** d'écrire,
+  indexe par ID et par jeton, publie `InteractionCreated(Creation)`. Le fait porte
+  l'`InteractionCreation` complète (photographies + permissions + `resolved`) : M3-08 et M5-02
+  projettent les **mêmes octets** avec `InteractionWire.Serialize(creation, applicationId)`.
+- Payload : DTO internes de `Serialization/InteractionPayloads.cs`, champs facultatifs du
+  contexte **omis** (pas `null`) ; `value` d'option par `InteractionOptionValue` + convertisseur
+  fermé (string, entier, double, booléen ; snowflake en chaîne). Les projections partagées
+  (`UserWire.ToUser`, `RoleWire.ToRole`, `MessageWire.CdnHost`) sont **lues** depuis
+  `Rest/Routes/**`, jamais modifiées par cette famille.
+- Permissions : `PermissionsUnderLock(guild, member)` (propriétaire stocké ou `ADMINISTRATOR`
+  ⇒ `AllPermissions`, sinon OR des rôles) ; DM avec le bot : `BotDmPermissions`. Overwrites :
+  M4-REST-05, au même endroit.
+- Piège : le salon d'une interaction doit être « messageable » (`ChannelTraits.Of(kind)`) ; un
+  group DM exige une installation utilisateur (M2-13) et est refusé localement.
 
 ## 3. Exécution & capture (`Interactions/`)
 
-- `discord.Interactions.ExecuteAsync(builder, handler)` ou via un `GatewayClient` (dispatch
-  `INTERACTION_CREATE`) ou via HTTP (Hosting).
+- Voie directe (M2-01) : `request.ExecuteAsync(handler, options, ct)` →
+  `FakeDiscordInteractions.Materialize` (création + octets) → relecture par
+  `Discord.SerializerOptions` (`JsonTypeInfo<JsonInteraction>`) → `Interaction.CreateFromJson(json,
+  guild: null, delegate, client)`. Le delegate dépend du transport : `Gateway` ⇒
+  `client.SendInteractionResponseAsync` (pipeline REST) ; `Http` ⇒ `callback.Serialize()`,
+  `null` rendu, seconde réponse ⇒ `InvalidOperationException`. **Point d'accroche de M2-02** :
+  le delegate `Http` de `FakeDiscordInteractions.CreateResponder` doit appeler l'entrée inline
+  au lieu de jeter le corps.
+- Le client par défaut est **possédé par le fake** (un seul, créé paresseusement, disposé par
+  `FakeDiscord.DisposeAsync`) : l'objet `Interaction` reste utilisable après `ExecuteAsync`.
+- Tests : la relecture par NetCord prouve l'objet reçu ; la **forme JSON** se teste sur les
+  octets de `discord.Interactions.Materialize(request, InteractionDelivery.Direct)` (interne).
+- Les routes à jeton de M2-02/M2-03 appelleront `FindInteractionByToken` depuis `Rest/` : ce
+  membre sans `StateCaller` doit alors être ajouté explicitement à `AllowedUnguardedMembers`
+  (`tests/…/Architecture/RestIsolationTests.cs`), comme le prévoit son commentaire.
+- Puis via un `GatewayClient` (dispatch `INTERACTION_CREATE`, M3-08) ou via HTTP (Hosting, M5-02).
 - Résultat `InteractionResult` : `Callback` (type + données typées), `Followups`,
   `OriginalResponse` (message dans l'état), `Edits`, `Deleted`, `Modal`, `AutocompleteChoices`,
   `IsDeferred`, `IsEphemeral`.
