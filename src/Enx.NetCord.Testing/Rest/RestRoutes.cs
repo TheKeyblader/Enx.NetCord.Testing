@@ -30,6 +30,7 @@ internal static class RestRoutes
         .. RoleRoutes.Bindings,
         .. PinRoutes.Bindings,
         .. TypingRoutes.Bindings,
+        .. BanRoutes.Bindings,
         .. RecipientRoutes.Bindings,
     ];
 }
