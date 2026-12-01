@@ -61,8 +61,8 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
     (comparer l'état avant/après, premier passage dans l'ordre du tableau), pas un fait par entrée.
   - **Refus d'un lot indexé** : un refus d'état qui vise l'entrée N d'un corps tableau porte l'indice (`StateFailure.Index`, posé par l'état : `failure with { Index = i }`) et la
     fabrique `DiscordError` correspondante prend `int? index` pour écrire `N.parent_id` (même chemin que les erreurs structurelles `N.id`).
-  - **Valeur que tout lecteur doit rendre pareil** (REST, futur `GUILD_CREATE`) : la résoudre **dans l'état**, pas dans le `*Wire` (ex. `GuildSnapshot.EffectiveOwnerId` =
-    propriétaire stocké, sinon le bot) ; toute projection d'une guilde passe par `SnapshotOf(guild)` sous le verrou, jamais `guild.ToSnapshot()` directement.
+  - **Valeur que tout lecteur doit rendre pareil** (REST, futur `GUILD_CREATE`) : la résoudre **dans l'état**, pas dans le `*Wire` (ex. `GuildSnapshot.OwnerId` =
+    propriétaire stocké, jamais de repli `?? _botId`) ; toute projection d'une guilde passe par `SnapshotOf(guild)` sous le verrou.
   - **Corps racine tableau** : `request.Body.TryParseJson` (`50109`), racine non tableau ⇒ `BASE_TYPE_BAD_TYPE` à la racine (`AddBadType(errors, "", "array")`),
     puis une `errors.Scope("<indice>")` par élément pour que les chemins soient `0.id`, `1.position`.
   - **Liste de DTO de familles différentes** : une classe-union (`GuildChannelUnion`, une propriété par variante, exactement une renseignée) avec
@@ -163,8 +163,13 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
   - **Départ du bot = `MemberRemoved` de l'utilisateur du bot**, pas un fait dédié : symétrique de `MemberAdded` pour l'arrivée (`GUILD_CREATE`) ; M3-03 reconnaît le bot à `User.Id` et en tire `GUILD_DELETE`
     (+ `GUILD_MEMBER_REMOVE`, que les docs de `Leave Guild` citent aussi). `LeaveGuild` (`FakeDiscordState.Users.cs`) résout en profil `Hidden` (guilde inconnue **ou** sans le bot ⇒ `10004`), ne retire que
     l'adhésion (la guilde, ses salons et ses autres membres restent) et un second départ rend `10004`. Toute opération qui retire aussi le bot (ban, kick du bot) doit rester sur ce même fait.
-  - **Propriétaire** (à revoir : UR-026, tâche M1-ADR-04D = amendement de l'ADR 0004 sur le propriétaire par défaut des guildes seedées ; ce qui suit décrit le comportement actuel et peut changer) : `GuildEntity.OwnerId` est le propriétaire **stocké** (null au seed) ; `GuildSnapshot.EffectiveOwnerId` vaut le bot quand rien n'est stocké, mais le départ et `owner` de la liste ne regardent que le
-    stocké (`guild.OwnerId == botId`), sinon aucune guilde du seed ne pourrait être quittée. Pour tester le propriétaire : `discord.State.CreateGuild(new CreateGuildInput("Owned", OwnerId: discord.ApplicationId, WithBot: true)).ValueOrThrow().Guild`.
+  - **Propriétaire** (M1-06, amendement 04D de l'ADR 0004, UR-029) : toute guilde a un `OwnerId` **non nullable**, stocké, qui est l'un de ses **membres** ; aucune opération ne le retire (ni transfert).
+    `CreateGuild` sans `OwnerId` crée l'utilisateur `owner` (non bot, ID alloué **après** celui de la guilde) et son adhésion dans le même commit (`UserCreated` puis `GuildCreated`, qui porte `OwnerMember` ; pas de `MemberAdded`) ;
+    avec `OwnerId`, l'utilisateur existant est inscrit et rien n'est alloué ; le bot propriétaire exige `WithBot` (`ArgumentException` sinon). Tout lecteur lit `guild.OwnerId` (`owner_id`, `owner` de `/users/@me/guilds`, `50055` au départ
+    du bot propriétaire) ; la règle provisoire de protection est **unique** : `IsProtectedMember(guild, userId)` (= le bot ou le propriétaire) pour expulsion, ban, `bulk-ban` **et** timeout (`IsProtectedOrAdministrator`), jusqu'à M4-REST-05.
+    Tests : `discord.Seed.Guild("Owned", ownerId: alice)` (jamais `State.CreateGuild` + `AddMember` du propriétaire : déjà membre), `guild.OwnerId`, `discord.Seed.Guild("Mine", ownerId: discord.ApplicationId)` pour le bot propriétaire.
+    **Piège** : chaque guilde par défaut compte **un membre et un utilisateur de plus** (le propriétaire) et un ID de plus alloué juste après la sienne : listes et compteurs de membres = bot + propriétaire + les ajoutés, premier fait d'une guilde = `UserCreated`.
+    À égalité de `joined_at` (même instant virtuel), le propriétaire (ID plus grand) précède le bot dans les tris décroissants (`members-search`).
   - **Route listée `OAuth2` seule dans la spec** (`get_my_guild_member`) : **aucun handler** ; le pipeline (`RestCaller.Satisfies`) répond 401 au bot avant tout. Le dire dans la ligne de parité (citation `security` de la spec + non-objectif
     OAuth2 de `vision.md`), la marquer ➖ et la prouver par un test `[Parity]` via NetCord (`GetCurrentUserGuildUserAsync` ⇒ `RestException` 401, code `0`, tentative journalisée) ; pas de scénario de conformité (la garde ne vise que les handlers).
   - **Liste paginée par curseur d'ID** : défaut de `limit` de la doc (200 ici) ; `after` ⇒ croissant ; **`before` seul ⇒ les `limit` plus proches sous le curseur, rendus en ordre décroissant**, car le paginateur de NetCord (`QueryPaginationAsyncEnumerable`) prend

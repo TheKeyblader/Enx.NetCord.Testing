@@ -4,21 +4,27 @@ namespace Enx.NetCord.Testing;
 
 /// <summary>Identifies a seeded guild and creates its child fixtures.</summary>
 /// <remarks>
-/// The handle keeps the fake and an ID, never mutable state. A numeric reference passed to a method is resolved in
-/// this fake only: a number alone does not prove where it came from.
+/// The handle keeps the fake and an ID, never mutable state. The owner ID is kept too: it never changes, since the fake
+/// has no ownership transfer. A numeric reference passed to a method is resolved in this fake only: a number alone does
+/// not prove where it came from.
 /// </remarks>
 public sealed class SeededGuild
 {
     private readonly FakeDiscord _fake;
 
-    internal SeededGuild(FakeDiscord fake, ulong id)
+    internal SeededGuild(FakeDiscord fake, ulong id, ulong ownerId)
     {
         _fake = fake;
         Id = id;
+        OwnerId = ownerId;
     }
 
     /// <summary>Gets the guild ID.</summary>
     public ulong Id { get; }
+
+    /// <summary>Gets the ID of the user who owns the guild: the one given to the seed, or the one it created.</summary>
+    /// <remarks>The owner is a member of the guild. Remains readable after the fake has been disposed.</remarks>
+    public ulong OwnerId { get; }
 
     /// <summary>Creates a category and returns its handle.</summary>
     /// <remarks>A category holds at most 50 channels and cannot hold another category. Only <see cref="SeededChannelOptions.Position"/> applies to it.</remarks>

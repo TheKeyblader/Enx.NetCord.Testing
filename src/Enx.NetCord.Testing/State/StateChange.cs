@@ -18,10 +18,11 @@ internal sealed record UserCreated(long Number, UserSnapshot User) : StateChange
 internal sealed record UserUpdated(long Number, UserSnapshot User) : StateChange(Number);
 
 /// <summary>
-/// A guild was created with its <c>@everyone</c> role and, when the bot joined in the same commit, the bot's membership
-/// (<see cref="BotMember"/>, <see langword="null"/> for a guild the bot cannot see).
+/// A guild was created with its <c>@everyone</c> role, its owner's membership (<see cref="OwnerMember"/>: the owner joins in the same
+/// commit, without a <see cref="MemberAdded"/>) and, when the bot joined in the same commit, the bot's membership
+/// (<see cref="BotMember"/>, <see langword="null"/> for a guild the bot cannot see; the same membership as the owner's when the bot owns the guild).
 /// </summary>
-internal sealed record GuildCreated(long Number, GuildSnapshot Guild, RoleSnapshot Everyone, MemberSnapshot? BotMember)
+internal sealed record GuildCreated(long Number, GuildSnapshot Guild, RoleSnapshot Everyone, MemberSnapshot OwnerMember, MemberSnapshot? BotMember)
     : StateChange(Number);
 
 /// <summary>A guild changed (name, description, settings…); the snapshot is the guild after the change (the Gateway turns it into <c>GUILD_UPDATE</c>).</summary>

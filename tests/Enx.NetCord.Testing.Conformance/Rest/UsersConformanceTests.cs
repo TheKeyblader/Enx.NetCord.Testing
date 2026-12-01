@@ -85,7 +85,7 @@ public sealed class UsersConformanceTests
 
         var listed = Assert.Single(guilds);
         Assert.Equal(home.Id, listed.Id);
-        Assert.Equal(1, listed.ApproximateUserCount);
+        Assert.Equal(2, listed.ApproximateUserCount); // the bot and the owner
         ContractAssert.Conforms(discord, "GET /users/@me/guilds");
     }
 

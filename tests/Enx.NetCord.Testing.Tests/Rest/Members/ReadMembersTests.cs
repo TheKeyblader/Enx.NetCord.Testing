@@ -132,8 +132,8 @@ public sealed class ReadMembersTests
 
         var members = await CollectAsync(rest.GetGuildUsersAsync(guild.Id));
 
-        Assert.Equal([discord.ApplicationId, alice, bob], members.Select(member => member.Id)); // the bot was created first
-        Assert.Equal(["alice", "bob"], members.Skip(1).Select(member => member.Username));
+        Assert.Equal([discord.ApplicationId, guild.OwnerId, alice, bob], members.Select(member => member.Id)); // the bot was created first, then the owner
+        Assert.Equal(["owner", "alice", "bob"], members.Skip(1).Select(member => member.Username));
     }
 
     [Fact]
@@ -142,13 +142,13 @@ public sealed class ReadMembersTests
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
-        var ids = new[] { discord.ApplicationId, guild.Member("a"), guild.Member("b"), guild.Member("c") };
+        var ids = new[] { discord.ApplicationId, guild.OwnerId, guild.Member("a"), guild.Member("b"), guild.Member("c") };
         using var rest = discord.CreateRestClient();
 
         var members = await CollectAsync(rest.GetGuildUsersAsync(guild.Id, new PaginationProperties<ulong> { BatchSize = 2 }));
 
         Assert.Equal(ids.Order(), members.Select(member => member.Id));
-        Assert.Equal(3, discord.Recorded.Requests.Count(attempt => attempt.Method == "GET")); // 2 + 2 + an empty page
+        Assert.Equal(3, discord.Recorded.Requests.Count(attempt => attempt.Method == "GET")); // 2 + 2 + a short page of one
     }
 
     [Fact]

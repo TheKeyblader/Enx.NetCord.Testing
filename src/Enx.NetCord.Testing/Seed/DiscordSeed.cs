@@ -17,10 +17,12 @@ public sealed class DiscordSeed
         _fake = fake;
     }
 
-    /// <summary>Creates a guild, its everyone role and, by default, the bot's membership; returns the guild handle.</summary>
+    /// <summary>Creates a guild, its everyone role, its owner and, by default, the bot's membership; returns the guild handle.</summary>
     /// <remarks>
-    /// The bot's membership is that of an ordinary member (no roles, joined at the fake's clock) and allocates no ID. It
-    /// is committed with the guild, so no reader or Gateway subscriber ever sees the guild without its bot. The seed
+    /// Every guild has an owner who is one of its members. Without <paramref name="ownerId"/> the owner is a new ordinary user
+    /// named <c>owner</c>, created for this guild in the same commit: it allocates one ID, after the guild's. The owner and the bot
+    /// join as ordinary members (no roles, joined at the fake's clock), and neither membership allocates an ID. Everything is
+    /// committed with the guild, so no reader or Gateway subscriber ever sees the guild without its owner or its bot. The seed
     /// itself is not subject to access control: children of a guild without the bot are created freely.
     /// </remarks>
     /// <param name="name">The guild name.</param>
@@ -30,19 +32,30 @@ public sealed class DiscordSeed
     /// <see langword="false"/> to create a guild the bot cannot see until it is added with
     /// <see cref="SeededGuild.Member(ulong)"/> (<see cref="FakeDiscord.ApplicationId"/>).
     /// </param>
+    /// <param name="ownerId">
+    /// The ID of a user of this fake who owns the guild and joins it in the same commit, or
+    /// <see langword="null"/> to create the owner. <see cref="FakeDiscord.ApplicationId"/> makes the bot the owner.
+    /// </param>
     /// <returns>A handle on the guild.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero.</exception>
+    /// <exception cref="ArgumentException"><paramref name="ownerId"/> is the bot and <paramref name="withBot"/> is <see langword="false"/>.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The ID was already assigned in this fake, or the generator violates its contract.</exception>
-    public SeededGuild Guild(string name, ulong? id = null, bool withBot = true)
+    /// <exception cref="InvalidOperationException">
+    /// The owner does not exist in this fake, the ID was already assigned in this fake, or the generator violates its contract. Nothing is created.
+    /// </exception>
+    public SeededGuild Guild(string name, ulong? id = null, bool withBot = true, ulong? ownerId = null)
     {
         ArgumentNullException.ThrowIfNull(name);
         SeedGuard.ValidateId(id);
         _fake.ThrowIfDisposed();
+        if (ownerId == _fake.ApplicationId && !withBot)
+        {
+            throw new ArgumentException("The bot cannot own a guild it does not join: pass withBot: true or another owner.", nameof(ownerId));
+        }
 
-        var creation = SeedGuard.Unwrap(_fake.State.CreateGuild(new CreateGuildInput(name, id, WithBot: withBot)));
-        return new SeededGuild(_fake, creation.Guild.Id);
+        var creation = SeedGuard.Unwrap(_fake.State.CreateGuild(new CreateGuildInput(name, id, ownerId, WithBot: withBot)));
+        return new SeededGuild(_fake, creation.Guild.Id, creation.Guild.OwnerId);
     }
 
     /// <summary>Creates a user and returns the user ID.</summary>

@@ -157,7 +157,8 @@ public sealed class ModifyGuildTests
 
         Assert.Empty(updated.Features);
         Assert.Empty(read.Features);
-        Assert.Equal(discord.ApplicationId, read.OwnerId); // owner_id is not in the spec's schema: ignored
+        Assert.Equal(guild.OwnerId, read.OwnerId); // owner_id is not in the spec's schema: ignored (no ownership transfer)
+        Assert.Equal(guild.OwnerId, updated.OwnerId);
     }
 
     [Fact]

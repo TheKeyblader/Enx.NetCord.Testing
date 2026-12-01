@@ -42,7 +42,7 @@ public sealed class GuildsConformanceTests
 
         var read = await rest.GetGuildAsync(guild.Id, withCounts: true, cancellationToken: Ct);
 
-        Assert.Equal(2, read.ApproximateUserCount);
+        Assert.Equal(3, read.ApproximateUserCount); // the bot, the owner and alice
         ContractAssert.Conforms(discord, "GET /guilds/{guild_id}");
     }
 
@@ -118,7 +118,7 @@ public sealed class GuildsConformanceTests
 
         var preview = await rest.GetGuildPreviewAsync(guild.Id, cancellationToken: Ct);
 
-        Assert.Equal((guild.Id, 2), (preview.Id, preview.ApproximateUserCount));
+        Assert.Equal((guild.Id, 3), (preview.Id, preview.ApproximateUserCount)); // the bot, the owner and alice
         ContractAssert.Conforms(discord, "GET /guilds/{guild_id}/preview");
     }
 

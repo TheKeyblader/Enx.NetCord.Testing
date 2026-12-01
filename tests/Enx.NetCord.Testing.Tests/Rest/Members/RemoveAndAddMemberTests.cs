@@ -36,7 +36,7 @@ public sealed class RemoveAndAddMemberTests
             remaining.Add(member.Id);
         }
 
-        Assert.Equal([discord.ApplicationId, bob], remaining);
+        Assert.Equal([discord.ApplicationId, guild.OwnerId, bob], remaining);
         var removed = Assert.IsType<MemberRemoved>(Assert.Single(Drain(subscription)));
         Assert.Equal((alice, "alice"), (removed.Member.UserId, removed.User.Username));
         Assert.NotNull(discord.State.FindUser(alice)); // the user stays, only the membership goes
@@ -86,17 +86,19 @@ public sealed class RemoveAndAddMemberTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var alice = discord.Seed.User("alice");
-        var owned = discord.State.CreateGuild(new CreateGuildInput("Owned", OwnerId: alice, WithBot: true)).Value.Guild;
-        discord.State.AddMember(StateCaller.Fixture, new AddMemberInput(owned.Id, alice));
+        var owned = discord.Seed.Guild("Owned", ownerId: alice);
         using var rest = discord.CreateRestClient();
 
         var itself = await Assert.ThrowsAsync<RestException>(() => rest.KickGuildUserAsync(guild.Id, discord.ApplicationId, cancellationToken: Ct));
         var owner = await Assert.ThrowsAsync<RestException>(() => rest.KickGuildUserAsync(owned.Id, alice, cancellationToken: Ct));
+        var defaultOwner = await Assert.ThrowsAsync<RestException>(() => rest.KickGuildUserAsync(guild.Id, guild.OwnerId, cancellationToken: Ct));
 
         AssertError(itself, HttpStatusCode.Forbidden, 50013);
         AssertError(owner, HttpStatusCode.Forbidden, 50013);
+        AssertError(defaultOwner, HttpStatusCode.Forbidden, 50013);
         Assert.NotNull(discord.State.FindMember(guild.Id, discord.ApplicationId));
         Assert.NotNull(discord.State.FindMember(owned.Id, alice));
+        Assert.NotNull(discord.State.FindMember(guild.Id, guild.OwnerId));
     }
 
     [Fact]

@@ -187,7 +187,7 @@ public sealed class ModifyMemberTests
     [Fact]
     [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
     [Parity("50013")]
-    public async Task ModifyGuildUserAsync_TimeoutOfTheOwnerOrAnAdministrator_Returns50013()
+    public async Task ModifyGuildUserAsync_TimeoutOfTheOwnerTheBotItselfOrAnAdministrator_Returns50013()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -198,13 +198,30 @@ public sealed class ModifyMemberTests
         var until = discord.State.Clock.GetUtcNow().AddDays(1);
 
         var owner = await Assert.ThrowsAsync<RestException>(
+            () => rest.ModifyGuildUserAsync(guild.Id, guild.OwnerId, o => o.TimeOutUntil = until, cancellationToken: Ct));
+        var bot = await Assert.ThrowsAsync<RestException>(
             () => rest.ModifyGuildUserAsync(guild.Id, discord.ApplicationId, o => o.TimeOutUntil = until, cancellationToken: Ct));
         var administrator = await Assert.ThrowsAsync<RestException>(
             () => rest.ModifyGuildUserAsync(guild.Id, admin, o => o.TimeOutUntil = until, cancellationToken: Ct));
 
         AssertError(owner, HttpStatusCode.Forbidden, 50013);
+        AssertError(bot, HttpStatusCode.Forbidden, 50013); // provisional rule, a hypothesis (UR-019, UR-030)
         AssertError(administrator, HttpStatusCode.Forbidden, 50013);
         Assert.Equal("Missing Permissions", owner.Error!.Message);
+        Assert.Null(discord.State.FindMember(guild.Id, guild.OwnerId)!.CommunicationDisabledUntil);
+    }
+
+    [Fact]
+    [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
+    public async Task ModifyGuildUserAsync_NicknameOfTheOwner_IsAllowed()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        var updated = await rest.ModifyGuildUserAsync(guild.Id, guild.OwnerId, o => o.Nickname = "Boss", cancellationToken: Ct);
+
+        Assert.Equal("Boss", updated.Nickname);
     }
 
     [Fact]

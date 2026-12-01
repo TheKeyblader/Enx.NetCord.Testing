@@ -209,7 +209,7 @@ internal sealed partial class FakeDiscordState
                     return new StateFailure(StateFailureKind.InvalidMemberTimeout, member.UserId);
                 }
 
-                if (IsOwnerOrAdministrator(guild, member))
+                if (IsProtectedOrAdministrator(guild, member))
                 {
                     return new StateFailure(StateFailureKind.MissingPermissions, member.UserId);
                 }
@@ -363,7 +363,7 @@ internal sealed partial class FakeDiscordState
             }
 
             var guild = _guilds[guildId];
-            if (userId == _botId || userId == (guild.OwnerId ?? _botId))
+            if (IsProtectedMember(guild, userId))
             {
                 return new StateFailure(StateFailureKind.MissingPermissions, userId);
             }
@@ -404,10 +404,16 @@ internal sealed partial class FakeDiscordState
 
     private MemberDetails DetailsOf(ulong guildId, ulong userId) => DetailsOf(_members[(guildId, userId)]);
 
-    /// <summary>Whether the member owns the guild or has the <c>ADMINISTRATOR</c> permission through <c>@everyone</c> or one of their roles. Call only under the lock.</summary>
-    private bool IsOwnerOrAdministrator(GuildEntity guild, MemberEntity member)
+    /// <summary>
+    /// The one provisional protection rule of the moderation routes (kick, ban, bulk-ban, timeout; ADR 0004, amendment 04D § 3): the bot itself
+    /// and the guild owner cannot be acted on. It stands in for the role hierarchy until M4-REST-05, which replaces it.
+    /// </summary>
+    private bool IsProtectedMember(GuildEntity guild, ulong userId) => userId == _botId || userId == guild.OwnerId;
+
+    /// <summary>Whether the member is protected (<see cref="IsProtectedMember"/>) or has the <c>ADMINISTRATOR</c> permission through <c>@everyone</c> or one of their roles. Call only under the lock.</summary>
+    private bool IsProtectedOrAdministrator(GuildEntity guild, MemberEntity member)
     {
-        if (member.UserId == (guild.OwnerId ?? _botId))
+        if (IsProtectedMember(guild, member.UserId))
         {
             return true;
         }

@@ -37,7 +37,7 @@ internal static class GuildWire
             DiscoverySplash = settings.DiscoverySplashHash,
             Features = [],
             Banner = settings.BannerHash,
-            OwnerId = Id(guild.EffectiveOwnerId),
+            OwnerId = Id(guild.OwnerId),
             ApplicationId = null,
             Region = DeprecatedRegion,
             AfkChannelId = OptionalId(settings.AfkChannelId),

@@ -249,7 +249,12 @@ internal sealed partial class FakeDiscordState
     {
         var id = ResolveNewId(input.Id, now);
         _assigned.Add(id);
+        return StoreUserUnderLock(id, input);
+    }
 
+    /// <summary>Stores a user whose ID was resolved and recorded, and publishes <see cref="UserCreated"/>. Call only under the lock.</summary>
+    private UserEntity StoreUserUnderLock(ulong id, CreateUserInput input)
+    {
         var user = new UserEntity(id, input.Username, NextOrdinal())
         {
             GlobalName = input.GlobalName,
@@ -312,10 +317,13 @@ internal sealed partial class FakeDiscordState
     // ----- Guilds, roles, channels, members -------------------------------------------------
 
     /// <summary>
-    /// Creates a guild and its <c>@everyone</c> role (same ID as the guild) in one commit, so no reader or
-    /// subscriber can see one without the other. With <see cref="CreateGuildInput.WithBot"/> the bot's membership
-    /// joins the same commit (and the <see cref="GuildCreated"/> fact); it allocates no ID. Throws
-    /// <see cref="InvalidOperationException"/> before any commit when the bot is requested but has no identity.
+    /// Creates a guild, its <c>@everyone</c> role (same ID as the guild) and its owner's membership in one commit, so no reader or
+    /// subscriber can see one without the others (ADR 0004, amendment 04D: every guild has an owner, who is one of its members).
+    /// Without <see cref="CreateGuildInput.OwnerId"/> the owner is a new ordinary user named <c>owner</c>, whose ID is allocated
+    /// after the guild's and whose <see cref="UserCreated"/> comes first; with it, the existing user joins and nothing more is
+    /// allocated. With <see cref="CreateGuildInput.WithBot"/> the bot's membership joins the same commit (and the
+    /// <see cref="GuildCreated"/> fact); it allocates no ID. Throws <see cref="InvalidOperationException"/> before any commit when
+    /// the bot is requested but has no identity, and <see cref="ArgumentException"/> when the bot owns a guild it does not join.
     /// </summary>
     internal StateResult<GuildCreation> CreateGuild(CreateGuildInput input)
     {
@@ -325,9 +333,9 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            if (input.OwnerId is { } ownerId && !_users.ContainsKey(ownerId))
+            if (input.OwnerId is { } givenOwner && !_users.ContainsKey(givenOwner))
             {
-                return new StateFailure(StateFailureKind.UnknownUser, ownerId);
+                return new StateFailure(StateFailureKind.UnknownUser, givenOwner);
             }
 
             if (input.WithBot && _botId is null)
@@ -335,13 +343,30 @@ internal sealed partial class FakeDiscordState
                 throw new InvalidOperationException("The bot cannot join the guild: the bot identity does not exist yet.");
             }
 
+            if (input.OwnerId is { } botOwner && botOwner == _botId && !input.WithBot)
+            {
+                throw new ArgumentException("The bot owns the guild, so it must join it.", nameof(input));
+            }
+
             var now = ReadClock();
             var id = ResolveNewId(input.Id, now);
-            _assigned.Add(id);
 
-            var guild = new GuildEntity(id, input.Name, NextOrdinal())
+            // The owner's ID comes after the guild's, at the same instant: both are resolved before anything is recorded or written.
+            ulong? syntheticOwnerId = input.OwnerId is null ? ResolveNewId(null, now) : null;
+            if (syntheticOwnerId == id)
             {
-                OwnerId = input.OwnerId,
+                throw new InvalidOperationException($"The snowflake {id} allocated for the owner collides with the guild's explicit ID.");
+            }
+
+            _assigned.Add(id);
+            if (syntheticOwnerId is { } newOwnerId)
+            {
+                _assigned.Add(newOwnerId);
+            }
+
+            var ownerId = input.OwnerId ?? syntheticOwnerId!.Value;
+            var guild = new GuildEntity(id, input.Name, ownerId, NextOrdinal())
+            {
                 IconHash = input.IconHash,
                 Description = input.Description,
             };
@@ -354,20 +379,34 @@ internal sealed partial class FakeDiscordState
             _roles.Add(id, everyone);
             guild.RoleIds.Add(id);
 
-            // The bot joins as an ordinary member (no roles, @everyone implicit), clock-dated, with no ID allocation.
+            // The synthetic owner is an ordinary user, published before the guild that already counts it as a member.
+            if (syntheticOwnerId is { } createdOwnerId)
+            {
+                StoreUserUnderLock(createdOwnerId, new CreateUserInput("owner"));
+            }
+
+            // The bot and the owner join as ordinary members (no roles, @everyone implicit), clock-dated, with no ID allocation.
             MemberSnapshot? botMember = null;
             if (input.WithBot && _botId is { } botId)
             {
-                var membership = new MemberEntity(id, botId, now, NextOrdinal());
-                _members.Add((id, botId), membership);
-                guild.MemberUserIds.Add(botId);
-                botMember = membership.ToSnapshot();
+                botMember = AddFoundingMemberUnderLock(guild, botId, now);
             }
 
-            var creation = new GuildCreation(SnapshotOf(guild), everyone.ToSnapshot(), botMember);
-            Publish(new GuildCreated(NextChangeNumber(), creation.Guild, creation.Everyone, creation.BotMember));
+            var ownerMember = botMember is not null && ownerId == _botId ? botMember : AddFoundingMemberUnderLock(guild, ownerId, now);
+
+            var creation = new GuildCreation(SnapshotOf(guild), everyone.ToSnapshot(), ownerMember, botMember);
+            Publish(new GuildCreated(NextChangeNumber(), creation.Guild, creation.Everyone, creation.OwnerMember, creation.BotMember));
             return creation;
         }
+    }
+
+    /// <summary>Adds the membership of a user of a guild being created: an ordinary member, no ID allocated. Call only under the lock.</summary>
+    private MemberSnapshot AddFoundingMemberUnderLock(GuildEntity guild, ulong userId, DateTimeOffset now)
+    {
+        var membership = new MemberEntity(guild.Id, userId, now, NextOrdinal());
+        _members.Add((guild.Id, userId), membership);
+        guild.MemberUserIds.Add(userId);
+        return membership.ToSnapshot();
     }
 
     /// <summary>Looks a guild up without any access control: for tests, seed and inspection, never for a handler of <c>Rest/</c>.</summary>

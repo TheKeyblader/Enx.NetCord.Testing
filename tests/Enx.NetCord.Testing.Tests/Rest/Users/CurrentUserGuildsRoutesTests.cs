@@ -76,7 +76,7 @@ public sealed class CurrentUserGuildsRoutesTests
 
         var listed = Assert.Single(await rest.GetCurrentUserGuildsAsync(new GuildsPaginationProperties { WithCounts = true }).ToListAsync(Ct));
 
-        Assert.Equal(3, listed.ApproximateUserCount); // the bot is a member too (ADR 0004, amendment 04B)
+        Assert.Equal(4, listed.ApproximateUserCount); // the bot (amendment 04B) and the owner (amendment 04D) are members too
         Assert.Equal(0, listed.ApproximatePresenceCount);
     }
 
@@ -138,14 +138,14 @@ public sealed class CurrentUserGuildsRoutesTests
     public async Task GetCurrentUserGuildsAsync_GuildOwnedByTheBot_ReportsOwner()
     {
         await using var discord = FakeDiscord.Create();
-        var owned = discord.State.CreateGuild(new CreateGuildInput("Owned", OwnerId: discord.ApplicationId, WithBot: true)).ValueOrThrow();
+        var owned = discord.Seed.Guild("Owned", ownerId: discord.ApplicationId);
         discord.Seed.Guild("Plain");
         using var rest = discord.CreateRestClient();
 
         var guilds = await rest.GetCurrentUserGuildsAsync().ToListAsync(Ct);
 
-        Assert.True(Assert.Single(guilds, guild => guild.Id == owned.Guild.Id).IsOwner);
-        Assert.False(Assert.Single(guilds, guild => guild.Id != owned.Guild.Id).IsOwner);
+        Assert.True(Assert.Single(guilds, guild => guild.Id == owned.Id).IsOwner);
+        Assert.False(Assert.Single(guilds, guild => guild.Id != owned.Id).IsOwner);
     }
 
     [Fact]
@@ -290,7 +290,7 @@ public sealed class CurrentUserGuildsRoutesTests
         Assert.False(entry.GetProperty("owner").GetBoolean());
         Assert.Equal(System.Text.Json.JsonValueKind.String, entry.GetProperty("permissions").ValueKind);
         Assert.Equal(0, entry.GetProperty("features").GetArrayLength());
-        Assert.Equal(1, entry.GetProperty("approximate_member_count").GetInt32());
+        Assert.Equal(2, entry.GetProperty("approximate_member_count").GetInt32()); // the bot and the owner
         Assert.Equal(0, entry.GetProperty("approximate_presence_count").GetInt32());
     }
 
@@ -439,7 +439,7 @@ public sealed class CurrentUserGuildsRoutesTests
     public async Task LeaveGuildAsync_GuildOwnedByTheBot_Returns50055AndKeepsTheMembership()
     {
         await using var discord = FakeDiscord.Create();
-        var owned = discord.State.CreateGuild(new CreateGuildInput("Owned", OwnerId: discord.ApplicationId, WithBot: true)).ValueOrThrow().Guild;
+        var owned = discord.Seed.Guild("Owned", ownerId: discord.ApplicationId);
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
@@ -457,12 +457,27 @@ public sealed class CurrentUserGuildsRoutesTests
     {
         await using var discord = FakeDiscord.Create();
         var alice = discord.Seed.User("alice");
-        var guild = discord.State.CreateGuild(new CreateGuildInput("Alice's", OwnerId: alice, WithBot: true)).ValueOrThrow().Guild;
+        var guild = discord.Seed.Guild("Alice's", ownerId: alice);
         using var rest = discord.CreateRestClient();
 
         await rest.LeaveGuildAsync(guild.Id, cancellationToken: Ct);
 
         Assert.Empty(await rest.GetCurrentUserGuildsAsync().ToListAsync(Ct));
+        Assert.NotNull(discord.State.FindMember(guild.Id, alice)); // the owner stays a member
+    }
+
+    [Fact]
+    [Parity("DELETE /users/@me/guilds/{guild_id}")]
+    public async Task LeaveGuildAsync_DefaultSeededGuild_IsAllowedBecauseTheOwnerIsNotTheBot()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        await rest.LeaveGuildAsync(guild.Id, cancellationToken: Ct);
+
+        Assert.Empty(await rest.GetCurrentUserGuildsAsync().ToListAsync(Ct));
+        Assert.NotNull(discord.State.FindMember(guild.Id, guild.OwnerId));
     }
 
     [Fact]

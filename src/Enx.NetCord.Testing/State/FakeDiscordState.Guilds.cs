@@ -22,9 +22,8 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Projects a guild with the owner every reader reports (the stored owner, else the bot). Call only under the lock.</summary>
-    private GuildSnapshot SnapshotOf(GuildEntity guild)
-        => guild.ToSnapshot() with { EffectiveOwnerId = guild.OwnerId ?? _botId ?? 0 };
+    /// <summary>Projects a guild; its <see cref="GuildSnapshot.OwnerId"/> is the stored owner every reader reports. Call only under the lock.</summary>
+    private static GuildSnapshot SnapshotOf(GuildEntity guild) => guild.ToSnapshot();
 
     private GuildDetails DetailsOf(GuildEntity guild)
         => new(

@@ -25,6 +25,7 @@ public sealed class StateChangeFlowTests
         Assert.Collection(
             changes,
             c => Assert.Equal(bot.User, Assert.IsType<BotIdentityCreated>(c).User),
+            c => Assert.Equal(guild.OwnerId, Assert.IsType<UserCreated>(c).User.Id), // the guild's synthetic owner comes first
             c => Assert.Equal(guild.Id, Assert.IsType<GuildCreated>(c).Everyone.Id),
             c => Assert.Equal(channel, Assert.IsType<ChannelCreated>(c).Channel),
             c => Assert.Equal(user, Assert.IsType<UserCreated>(c).User),
@@ -134,11 +135,11 @@ public sealed class StateChangeFlowTests
         var later = state.CreateUser(new CreateUserInput("later"));
 
         var initial = subscription.Initial;
-        Assert.Equal(4, initial.LastChangeNumber);
+        Assert.Equal(5, initial.LastChangeNumber); // owner user, guild, channel, user, membership
         Assert.Equal([guild.Id], initial.Guilds.Select(g => g.Id));
         Assert.Equal([channel.Id], initial.Channels.Select(c => c.Id));
         Assert.Equal([guild.Id], initial.Roles.Select(r => r.Id));
-        Assert.Equal([user.Id], initial.Members.Select(m => m.UserId));
+        Assert.Equal([guild.OwnerId, user.Id], initial.Members.Select(m => m.UserId).Order());
         Assert.DoesNotContain(initial.Users, u => u.Id == later.Id);
         var change = Assert.Single(Drain(subscription));
         Assert.Equal(initial.LastChangeNumber + 1, change.Number);
