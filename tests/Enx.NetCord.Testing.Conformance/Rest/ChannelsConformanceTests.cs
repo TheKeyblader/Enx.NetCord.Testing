@@ -280,6 +280,68 @@ public sealed class ChannelsConformanceTests
     }
 
     [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
+    public async Task ModifyGroupDMChannelAsync_NameAndIcon_ReturnsTheGroupAndConformsToPrivateGroupChannelResponse()
+    {
+        await using var discord = FakeDiscord.Create();
+        var alice = discord.Seed.User("alice");
+        var group = discord.Seed.GroupDMChannel([alice], "Raid");
+        discord.Seed.DMChannel(alice); // a one-to-one DM next to the group: each response matches exactly one branch of the oneOf
+        using var rest = discord.CreateRestClient();
+
+        var renamed = await rest.ModifyGroupDMChannelAsync(
+            group.Id,
+            o =>
+            {
+                o.Name = "Raid night";
+                o.Icon = new ImageProperties(ImageFormat.Png, new byte[] { 1, 2, 3 });
+            },
+            cancellationToken: Ct);
+
+        var read = Assert.IsType<GroupDMChannel>(renamed);
+        Assert.Equal("Raid night", read.Name);
+        Assert.NotNull(read.IconHash);
+        ContractAssert.Conforms(discord, "PATCH /channels/{channel_id}");
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
+    public async Task ModifyGroupDMChannelAsync_InvalidIcon_Returns50035WithTheFieldErrorTree()
+    {
+        await using var discord = FakeDiscord.Create();
+        var group = discord.Seed.GroupDMChannel([discord.Seed.User("alice")]);
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(
+                HttpMethod.Patch,
+                new StringContent("""{"icon":"not an image"}""", System.Text.Encoding.UTF8, "application/json"),
+                $"/channels/{group.Id}",
+                cancellationToken: Ct));
+
+        Assert.Equal(50035, exception.Error!.Code);
+        ContractAssert.Conforms(discord, "PATCH /channels/{channel_id}");
+        var body = discord.Recorded.Requests[^1].ResponseBody!.Value;
+        Assert.Equal("IMAGE_INVALID", body.GetProperty("errors").GetProperty("icon").GetProperty("_errors")[0].GetProperty("code").GetString());
+    }
+
+    [Fact]
+    [Parity("DELETE /channels/{channel_id}")]
+    public async Task DeleteChannelAsync_GroupDm_ReturnsTheGroupTheBotLeftAndConformsToPrivateGroupChannelResponse()
+    {
+        await using var discord = FakeDiscord.Create();
+        var alice = discord.Seed.User("alice");
+        var group = discord.Seed.GroupDMChannel([alice], "Raid");
+        using var rest = discord.CreateRestClient();
+
+        var left = await rest.DeleteChannelAsync(group.Id, cancellationToken: Ct);
+
+        Assert.Equal("Raid", Assert.IsType<GroupDMChannel>(left).Name);
+        ContractAssert.Conforms(discord, "DELETE /channels/{channel_id}");
+    }
+
+    [Fact]
     [Parity("DELETE /channels/{channel_id}")]
     [Parity("10003")]
     public async Task DeleteChannelAsync_UnknownChannel_Returns10003WithTheDiscordErrorEnvelope()

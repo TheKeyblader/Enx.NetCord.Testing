@@ -118,6 +118,9 @@ internal enum StateFailureKind
 
     /// <summary>The author of a message or the user of a reaction is not a participant of the private channel (ADR 0014, § 2, invariant 6): only reachable by the seed, so with no catalog error yet.</summary>
     NotChannelRecipient,
+
+    /// <summary>The <c>icon</c> of a group DM update is not an image data URI (ADR 0014, § 4): 400 <c>50035</c> <c>IMAGE_INVALID</c> on <c>icon</c> (form is a hypothesis, UR-022).</summary>
+    InvalidChannelIcon,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>
