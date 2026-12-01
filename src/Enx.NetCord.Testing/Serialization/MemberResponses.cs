@@ -91,7 +91,7 @@ internal sealed class GuildMemberSearchEntryResponse
     [JsonPropertyName("source_invite_code")]
     public string? SourceInviteCode { get; init; }
 
-    /// <summary>Gets how the member joined; always <c>0</c> (unspecified).</summary>
+    /// <summary>Gets how the member joined; always <c>0</c> (unspecified, not a NetCord <c>GuildUserJoinSourceType</c> value; UR-028).</summary>
     [JsonPropertyName("join_source_type")]
     public required int JoinSourceType { get; init; }
 

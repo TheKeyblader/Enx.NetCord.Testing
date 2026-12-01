@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using Enx.NetCord.Testing.State;
@@ -108,7 +109,7 @@ public sealed class SearchGuildUsersTests
         Assert.Equal(alice, info.User.Id);
         Assert.Equal(1, discord.Recorded.Requests[^1].RequestBody!.Value.GetProperty("limit").GetInt32());
         Assert.Equal(
-            alice.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            alice.ToString(CultureInfo.InvariantCulture),
             discord.Recorded.Requests[^1].RequestBody!.Value.GetProperty("and_query").GetProperty("user_id").GetProperty("or_query")[0].ToString());
     }
 
@@ -213,7 +214,7 @@ public sealed class SearchGuildUsersTests
         Assert.False(requests[0].RequestBody!.Value.TryGetProperty("after", out _));
         var cursor = requests[1].RequestBody!.Value.GetProperty("after");
         Assert.Equal(infos[1].User.JoinedAt!.Value.ToUnixTimeMilliseconds(), cursor.GetProperty("guild_joined_at").GetInt64());
-        Assert.Equal(infos[1].User.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), cursor.GetProperty("user_id").ToString());
+        Assert.Equal(infos[1].User.Id.ToString(CultureInfo.InvariantCulture), cursor.GetProperty("user_id").ToString());
         Assert.All(requests, request => Assert.Equal(2, request.RequestBody!.Value.GetProperty("limit").GetInt32()));
     }
 
@@ -340,8 +341,8 @@ public sealed class SearchGuildUsersTests
         using var rangeAndRole = await SendRawAsync(
             rest,
             guild.Id,
-            """{"and_query":{"role_ids":{"and_query":["ROLE"]},"guild_joined_at":{"range":{"gte":JOINED}}}}""".Replace("ROLE", Raw(moderators)).Replace("JOINED", secondJoin.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-        using var bounded = await SendRawAsync(rest, guild.Id, """{"or_query":{"guild_joined_at":{"range":{"gte":JOINED,"lte":JOINED}}}}""".Replace("JOINED", secondJoin.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            """{"and_query":{"role_ids":{"and_query":["ROLE"]},"guild_joined_at":{"range":{"gte":JOINED}}}}""".Replace("ROLE", Raw(moderators)).Replace("JOINED", secondJoin.ToString(CultureInfo.InvariantCulture)));
+        using var bounded = await SendRawAsync(rest, guild.Id, """{"or_query":{"guild_joined_at":{"range":{"gte":JOINED,"lte":JOINED}}}}""".Replace("JOINED", secondJoin.ToString(CultureInfo.InvariantCulture)));
 
         Assert.Equal([ids[2], ids[0]], withRole.RootElement.GetProperty("members").EnumerateArray().Select(Id));
         Assert.Equal([ids[2]], rangeAndRole.RootElement.GetProperty("members").EnumerateArray().Select(Id));
@@ -457,6 +458,97 @@ public sealed class SearchGuildUsersTests
         Assert.Equal("MODEL_TYPE_CONVERT", discord.Recorded.Requests[^1].ResponseBody!.Value.GetProperty("errors").GetProperty("_errors")[0].GetProperty("code").GetString());
     }
 
+    [Fact]
+    [Parity(Route)]
+    public async Task SearchGuildUsersAsync_UsernamesQuery_AlsoMatchesTheDisplayName()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var zed = discord.State.CreateUser(new CreateUserInput("zed", GlobalName: "Alpha")).Id;
+        discord.State.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, zed, null, []));
+        guild.Member("bob");
+        using var rest = discord.CreateRestClient();
+
+        var infos = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties { OrQuery = [new UsernamesGuildUsersSearchQuery(["alp"])] }));
+
+        Assert.Equal([zed], infos.Select(info => info.User.Id));
+    }
+
+    [Fact]
+    [Parity(Route)]
+    public async Task SearchGuildUsersAsync_UnusualDmActivityAndQuarantinedUsername_MatchNobody()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        guild.Member("alice");
+        using var rest = discord.CreateRestClient();
+        var until = VirtualTimeProvider.DefaultNow.AddDays(-1);
+
+        var dm = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties
+        {
+            AndQuery = [new SafetySignalsGuildUsersSearchQuery { UnusualDMActivityUntil = until }],
+        }));
+        var quarantined = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties
+        {
+            OrQuery = [new SafetySignalsGuildUsersSearchQuery { AutoModerationQuarantinedUsername = true }],
+        }));
+
+        Assert.Empty(dm);
+        Assert.Empty(quarantined);
+    }
+
+    [Fact]
+    [Parity(Route)]
+    public async Task SearchGuildUsersAsync_NoUnusualAccountActivityRequested_MatchesEveryone()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        using var rest = discord.CreateRestClient();
+
+        var infos = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties
+        {
+            AndQuery = [new SafetySignalsGuildUsersSearchQuery { UnusualAccountActivity = false }],
+        }));
+
+        Assert.Equal([alice, discord.ApplicationId], infos.Select(info => info.User.Id));
+    }
+
+    [Fact]
+    [Parity(Route)]
+    public async Task SendRequest_EmptyUserIdListInOrQuery_MatchesNobody()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        guild.Member("alice");
+        using var rest = discord.CreateRestClient();
+
+        using var document = await SendRawAsync(rest, guild.Id, """{"or_query":{"user_id":{"or_query":[]}}}""");
+
+        Assert.Equal(0, document.RootElement.GetProperty("members").GetArrayLength());
+        Assert.Equal(0, document.RootElement.GetProperty("total_result_count").GetInt32());
+    }
+
+    [Fact]
+    [Parity(Route)]
+    public async Task SearchGuildUsersAsync_TwoQueriesOfTheSameType_OnlyOneSetOfTermsCounts()
+    {
+        // NetCord writes one `user_id` property per query, so the body has the key twice; System.Text.Json keeps one of them and the fake
+        // never merges the two lists. Pinned so a change of behavior is noticed (see the parity row).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var bob = guild.Member("bob");
+        using var rest = discord.CreateRestClient();
+
+        var infos = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties
+        {
+            AndQuery = [new UserIdsGuildUsersSearchQuery([alice]), new UserIdsGuildUsersSearchQuery([bob])],
+        }));
+
+        Assert.Equal([bob], infos.Select(info => info.User.Id)); // the last `user_id` wins
+    }
+
     private static ulong Id(JsonElement entry)
-        => ulong.Parse(entry.GetProperty("member").GetProperty("user").GetProperty("id").GetString()!, System.Globalization.CultureInfo.InvariantCulture);
+        => ulong.Parse(entry.GetProperty("member").GetProperty("user").GetProperty("id").GetString()!, CultureInfo.InvariantCulture);
 }

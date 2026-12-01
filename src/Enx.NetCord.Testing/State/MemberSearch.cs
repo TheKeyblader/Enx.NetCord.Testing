@@ -37,7 +37,10 @@ internal sealed record MemberSearchTerms
     /// <summary>Gets the user IDs the member must be one of (<c>user_id.or_query</c>).</summary>
     internal IReadOnlyList<ulong>? UserIds { get; init; }
 
-    /// <summary>Gets the names a member's username or nickname must start with, ignoring case (<c>usernames.or_query</c>).</summary>
+    /// <summary>
+    /// Gets the names a member's username, display name (<c>global_name</c>) or nickname must start with, ignoring case
+    /// (<c>usernames.or_query</c>; the display name is a hypothesis, UR-028).
+    /// </summary>
     internal IReadOnlyList<string>? Usernames { get; init; }
 
     /// <summary>Gets the roles of which the member must have at least one (<c>role_ids.or_query</c>).</summary>
@@ -79,6 +82,7 @@ internal sealed record MemberSearchTerms
         {
             yield return Usernames.Any(name =>
                 user.Username.StartsWith(name, StringComparison.OrdinalIgnoreCase)
+                || user.GlobalName?.StartsWith(name, StringComparison.OrdinalIgnoreCase) == true
                 || member.Nick?.StartsWith(name, StringComparison.OrdinalIgnoreCase) == true);
         }
 
