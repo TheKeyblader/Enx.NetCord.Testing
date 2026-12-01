@@ -185,6 +185,7 @@ public sealed class ReadBansTests
     [Fact]
     [Parity("GET /guilds/{guild_id}/bans")]
     [Parity("GET /guilds/{guild_id}/bans/{user_id}")]
+    [Parity("DELETE /guilds/{guild_id}/bans/{user_id}")]
     [Parity("50035")]
     public async Task SendRequest_BadGuildOrUserId_Returns50035()
     {
@@ -195,8 +196,14 @@ public sealed class ReadBansTests
             () => rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{"abc"}/bans", cancellationToken: Ct));
         var one = await Assert.ThrowsAsync<RestException>(
             () => rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{"1"}/bans/{"xyz"}", cancellationToken: Ct));
+        var unban = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Delete, $"/guilds/{"1"}/bans/{"xyz"}", cancellationToken: Ct));
+        var unbanGuild = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Delete, $"/guilds/{"abc"}/bans/{"1"}", cancellationToken: Ct));
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(list, "guild_id")).Code);
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(one, "user_id")).Code);
+        Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(unban, "user_id")).Code);
+        Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(unbanGuild, "guild_id")).Code);
     }
 }

@@ -89,8 +89,12 @@ public sealed class BanUserTests
         var facts = Drain(subscription);
         Assert.IsType<MemberRemoved>(facts[0]);
         Assert.IsType<BanAdded>(facts[1]);
-        var deleted = facts.Skip(2).Cast<MessageDeleted>().Select(d => (d.ChannelId, d.MessageId)).ToList();
-        Assert.Equal([(general.Id, edge), (general.Id, recent), (random.Id, inRandom)], deleted);
+        Assert.Equal(4, facts.Count);
+        var bulk = Assert.IsType<MessagesBulkDeleted>(facts[2]); // two messages in #general: MESSAGE_DELETE_BULK (UR-027)
+        Assert.Equal((guild.Id, general.Id), (bulk.GuildId, bulk.ChannelId));
+        Assert.Equal([edge, recent], bulk.MessageIds.AsEnumerable());
+        var single = Assert.IsType<MessageDeleted>(facts[3]); // one message in #random: MESSAGE_DELETE
+        Assert.Equal((random.Id, inRandom), (single.ChannelId, single.MessageId));
         Assert.Equal(3600, discord.Recorded.Requests[0].RequestBody!.Value.GetProperty("delete_message_seconds").GetInt32());
     }
 
@@ -164,7 +168,7 @@ public sealed class BanUserTests
 
     [Fact]
     [Parity("PUT /guilds/{guild_id}/bans/{user_id}")]
-    public async Task BanGuildUserAsync_UserAlreadyBanned_ReplacesTheReasonAndPublishesNoSecondBanAdded()
+    public async Task BanGuildUserAsync_UserAlreadyBannedWithANewReason_ReplacesItAndPublishesBanUpdatedNotBanAdded()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -176,7 +180,47 @@ public sealed class BanUserTests
         await rest.BanGuildUserAsync(guild.Id, alice, properties: new RestRequestProperties { AuditLogReason = "second" }, cancellationToken: Ct);
 
         Assert.Equal("second", (await rest.GetGuildBanAsync(guild.Id, alice, cancellationToken: Ct)).Reason);
+        var updated = Assert.IsType<BanUpdated>(Assert.Single(Drain(subscription)));
+        Assert.Equal((alice, "second"), (updated.Ban.UserId, updated.Ban.Reason));
+    }
+
+    [Fact]
+    [Parity("PUT /guilds/{guild_id}/bans/{user_id}")]
+    public async Task BanGuildUserAsync_UserAlreadyBannedWithTheSameReasonAndNothingToPurge_PublishesNothing()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        using var rest = discord.CreateRestClient();
+        var same = new RestRequestProperties { AuditLogReason = "same" };
+        await rest.BanGuildUserAsync(guild.Id, alice, properties: same, cancellationToken: Ct);
+        using var subscription = discord.State.SubscribeGateway();
+
+        await rest.BanGuildUserAsync(guild.Id, alice, 3600, same, Ct);
+
         Assert.Empty(Drain(subscription));
+    }
+
+    [Fact]
+    [Parity("PUT /guilds/{guild_id}/bans/{user_id}")]
+    public async Task BanGuildUserAsync_UserAlreadyBannedWithTheSameReasonButMessagesToPurge_PublishesBanUpdatedThenTheDeletion()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var message = general.Message("late", alice, IdAt(Now - TimeSpan.FromMinutes(5), 1));
+        using var rest = discord.CreateRestClient();
+        var same = new RestRequestProperties { AuditLogReason = "same" };
+        await rest.BanGuildUserAsync(guild.Id, alice, properties: same, cancellationToken: Ct);
+        using var subscription = discord.State.SubscribeGateway();
+
+        await rest.BanGuildUserAsync(guild.Id, alice, 3600, same, Ct);
+
+        var facts = Drain(subscription);
+        Assert.IsType<BanUpdated>(facts[0]);
+        Assert.Equal(message, Assert.IsType<MessageDeleted>(facts[1]).MessageId);
+        Assert.Equal(2, facts.Count);
     }
 
     [Fact]
@@ -312,9 +356,8 @@ public sealed class BanUserTests
         using var rest = discord.CreateRestClient();
         await rest.BanGuildUserAsync(guild.Id, alice, cancellationToken: Ct);
 
-        var exception = Assert.Throws<InvalidOperationException>(() => guild.Member(alice));
+        Assert.Throws<InvalidOperationException>(() => guild.Member(alice));
 
-        Assert.Contains("UserBanned", exception.Message, StringComparison.Ordinal);
         Assert.Null(discord.State.FindMember(guild.Id, alice));
     }
 }

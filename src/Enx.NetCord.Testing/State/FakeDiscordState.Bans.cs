@@ -79,8 +79,10 @@ internal sealed partial class FakeDiscordState
     /// (<see cref="StateFailureKind.UnknownUser"/>), the bot itself and the guild owner (<see cref="StateFailureKind.MissingPermissions"/>,
     /// as for a kick). In one commit the membership is removed (<see cref="MemberRemoved"/>), the ban is recorded (<see cref="BanAdded"/>)
     /// and the messages the user sent in the guild during the last <see cref="BanUserInput.DeleteMessageSeconds"/> of the fake's clock are
-    /// deleted (a <see cref="MessageDeleted"/> each, by channel then message ID). Banning a banned user is accepted: the reason is
-    /// replaced, the messages are deleted again and no <see cref="BanAdded"/> is published.
+    /// deleted, channel by channel in ID order: a <see cref="MessageDeleted"/> for a channel with one such message, a
+    /// <see cref="MessagesBulkDeleted"/> for a channel with several. Banning a banned user is accepted: the reason is replaced and the
+    /// messages are deleted again; no <see cref="BanAdded"/> is published, but a <see cref="BanUpdated"/> is when the reason changed or a
+    /// message was deleted (and nothing at all otherwise). The clock is read once.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="input">The ban.</param>
@@ -107,7 +109,7 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.MissingPermissions, input.UserId);
             }
 
-            return ApplyBan(guild, input.UserId, input.Reason, input.DeleteMessageSeconds);
+            return ApplyBan(guild, input.UserId, input.Reason, input.DeleteMessageSeconds, ReadClock());
         }
     }
 
@@ -182,9 +184,10 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.BanFailed, guild.Id);
             }
 
+            var now = ReadClock(); // one reading for the whole mutation (ADR 0003)
             foreach (var userId in eligible)
             {
-                ApplyBan(guild, userId, input.Reason, input.DeleteMessageSeconds);
+                ApplyBan(guild, userId, input.Reason, input.DeleteMessageSeconds, now);
             }
 
             return new BulkBanResult([.. eligible], failed.ToImmutable());
@@ -198,20 +201,27 @@ internal sealed partial class FakeDiscordState
     /// Records the ban, removes the membership and deletes the recent messages of the user in the guild, publishing the facts in that
     /// order. Call only under the lock, for an existing user. Returns whether the user was not banned before.
     /// </summary>
-    private bool ApplyBan(GuildEntity guild, ulong userId, string? reason, int deleteMessageSeconds)
+    private bool ApplyBan(GuildEntity guild, ulong userId, string? reason, int deleteMessageSeconds, DateTimeOffset now)
     {
         var user = _users[userId].ToSnapshot();
         var key = (guild.Id, userId);
 
+        // What the ban purges is decided before anything is written, so a re-ban that purges nothing and changes nothing publishes nothing.
+        var purge = deleteMessageSeconds > 0
+            ? FindRecentMessagesOf(guild, userId, now - TimeSpan.FromSeconds(deleteMessageSeconds))
+            : [];
+
         var isNew = !_bans.TryGetValue(key, out var ban);
+        var reasonChanged = false;
         if (ban is null)
         {
             ban = new BanEntity(guild.Id, userId, reason, NextOrdinal());
             _bans.Add(key, ban);
         }
-        else
+        else if (!string.Equals(ban.Reason, reason, StringComparison.Ordinal))
         {
             ban.Reason = reason;
+            reasonChanged = true;
         }
 
         if (_members.Remove(key, out var member))
@@ -224,34 +234,48 @@ internal sealed partial class FakeDiscordState
         {
             Publish(new BanAdded(NextChangeNumber(), ban.ToSnapshot(), user));
         }
-
-        if (deleteMessageSeconds > 0)
+        else if (reasonChanged || purge.Count > 0)
         {
-            DeleteRecentMessagesOf(guild, userId, ReadClock() - TimeSpan.FromSeconds(deleteMessageSeconds));
+            Publish(new BanUpdated(NextChangeNumber(), ban.ToSnapshot(), user));
+        }
+
+        foreach (var (channel, messageIds) in purge)
+        {
+            foreach (var messageId in messageIds)
+            {
+                _messages.Remove(messageId);
+                channel.MessageIds.Remove(messageId);
+            }
+
+            // One message is a MESSAGE_DELETE, several are a MESSAGE_DELETE_BULK (hypothesis, docs/user-review.md UR-027).
+            Publish(messageIds.Length == 1
+                ? new MessageDeleted(NextChangeNumber(), guild.Id, channel.Id, messageIds[0])
+                : new MessagesBulkDeleted(NextChangeNumber(), guild.Id, channel.Id, messageIds));
         }
 
         return isNew;
     }
 
     /// <summary>
-    /// Deletes the messages a user sent in the channels of a guild since <paramref name="since"/> (the instant encoded in the message ID,
-    /// inclusive), by channel ID then message ID, publishing a <see cref="MessageDeleted"/> for each. Call only under the lock.
+    /// Finds the messages a user sent in the channels of a guild since <paramref name="since"/> (the instant encoded in the message ID,
+    /// inclusive), by channel ID then ascending message ID, without deleting them. Channels with none are left out. Call only under the lock.
     /// </summary>
-    private void DeleteRecentMessagesOf(GuildEntity guild, ulong userId, DateTimeOffset since)
+    private List<(ChannelEntity Channel, ImmutableArray<ulong> MessageIds)> FindRecentMessagesOf(GuildEntity guild, ulong userId, DateTimeOffset since)
     {
+        var found = new List<(ChannelEntity, ImmutableArray<ulong>)>();
         foreach (var channelId in guild.ChannelIds.Order())
         {
             var channel = _channels[channelId];
-            var doomed = channel.MessageIds
+            var ids = channel.MessageIds
                 .Where(id => _messages[id].AuthorId == userId && Snowflake.CreatedAt(id) >= since)
-                .ToArray();
-            foreach (var messageId in doomed)
+                .ToImmutableArray();
+            if (!ids.IsEmpty)
             {
-                _messages.Remove(messageId);
-                channel.MessageIds.Remove(messageId);
-                Publish(new MessageDeleted(NextChangeNumber(), guild.Id, channel.Id, messageId));
+                found.Add((channel, ids));
             }
         }
+
+        return found;
     }
 
     private BanDetails DetailsOf(BanEntity ban) => new(ban.ToSnapshot(), _users[ban.UserId].ToSnapshot());

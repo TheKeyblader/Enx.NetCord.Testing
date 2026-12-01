@@ -36,13 +36,25 @@ internal sealed record BanDetails(BanSnapshot Ban, UserSnapshot User);
 
 /// <summary>
 /// A user was banned from a guild (the Gateway turns it into <c>GUILD_BAN_ADD</c>). When the user was a member, the
-/// <see cref="MemberRemoved"/> fact comes first in the same commit; the messages the ban deleted follow, one <see cref="MessageDeleted"/> each.
-/// Not committed when the user was already banned.
+/// <see cref="MemberRemoved"/> fact comes first in the same commit; the messages the ban deleted follow, a <see cref="MessageDeleted"/> for a
+/// channel with one and a <see cref="MessagesBulkDeleted"/> for a channel with several. Not committed when the user was already banned
+/// (see <see cref="BanUpdated"/>).
 /// </summary>
 /// <param name="Number">The change number.</param>
 /// <param name="Ban">The ban.</param>
 /// <param name="User">The banned user.</param>
 internal sealed record BanAdded(long Number, BanSnapshot Ban, UserSnapshot User) : StateChange(Number);
+
+/// <summary>
+/// A user who was already banned was banned again, with a different reason or with messages to purge. It is an internal fact: Discord has
+/// no event for it, so the Gateway does not translate it (no second <c>GUILD_BAN_ADD</c>, to be confirmed, UR-027). It exists because an
+/// effective mutation commits at least one fact (ADR 0003); the purged messages follow as their own facts. A re-ban with the same reason and
+/// nothing to purge changes nothing and commits nothing.
+/// </summary>
+/// <param name="Number">The change number.</param>
+/// <param name="Ban">The ban after the update.</param>
+/// <param name="User">The banned user.</param>
+internal sealed record BanUpdated(long Number, BanSnapshot Ban, UserSnapshot User) : StateChange(Number);
 
 /// <summary>A ban was lifted (the Gateway turns it into <c>GUILD_BAN_REMOVE</c>); the ban is as it was.</summary>
 /// <param name="Number">The change number.</param>
