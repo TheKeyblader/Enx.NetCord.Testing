@@ -262,7 +262,7 @@ public sealed class CurrentUserGuildsRoutesTests
 
     [Fact]
     [Parity("GET /users/@me/guilds")]
-    public async Task SendRequest_GetGuildsWithShard_IsAcceptedAndListsEveryGuild()
+    public async Task GetCurrentUserGuildsAsync_Shard_IsAcceptedAndListsEveryGuild()
     {
         await using var discord = FakeDiscord.Create();
         discord.Seed.Guild("Test");

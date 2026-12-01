@@ -114,6 +114,17 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
     est `SeededDMChannel`. Pour un état sans seed, le test d'état crée d'abord le bot : `state.CreateBotIdentity(new CreateBotIdentityInput("bot"))`.
   - **NetCord** : `GroupDMChannel` (`Users` = les destinataires, `OwnerId`, `ApplicationId`, `Managed`, `IconHash`, `Name` qui vaut `null` sans nom) ; un group DM n'a **pas** de
     `guild_id`, `position` ni `topic` dans le JSON.
+  - **Routes du group DM** (M1-REST-02C2) : `PATCH`, `DELETE /channels/{id}` et `…/recipients/{user_id}` (dossier `Rest/Routes/Recipients/`, validateur `RecipientValidators`).
+    - **Champ qui n'existe que dans le schéma d'un type de salon** (`icon`, `UpdateGroupDMRequestPartial`) : l'étape structurelle ne connaît pas le type, elle **lit sans refuser** et lève des drapeaux
+      (`ChangeIcon`, `IconHash`, `IconInvalid`) ; l'état refuse (`InvalidChannelIcon` ⇒ 400 `50035` `IMAGE_INVALID`) pour le seul type concerné, avant toute écriture, et ignore la clé ailleurs.
+    - **`name`** d'un group DM : `""` efface (état : `null`), `null` ou absent = inchangé ; NetCord n'écrit jamais `null` (`WhenWritingNull`) mais écrit `""` et `ImageProperties.Empty` (⇒ `icon: null`).
+    - **Quitter le groupe** = `LeaveGroupDmUnderLock` (messages retirés, salon retiré de `_channels`, ID gardé dans `_assigned`, un `ChannelDeleted`) : appelé par `DeleteChannel` **et** par
+      `RemoveGroupDmRecipient` pour `user_id` = le bot. Un group DM quitté n'existe plus : `10003` partout, poignée de seed périmée (`InvalidOperationException`), un emplacement des dix est libéré.
+    - **Route dont le succès est impossible sans OAuth2** (`PUT …/recipients`) : l'opération d'état (`CheckGroupDmRecipientAdd`) ne fait que les contrôles dans l'ordre (accès, group DM `50024`, utilisateur
+      `10013`) et rend le salon ; le **handler** répond alors `DiscordError.InvalidOAuth2AccessToken()` (`50025`). Une borne seulement maximale (`maxLength`) s'écrit `CheckMaxLength` (`BASE_TYPE_MAX_LENGTH`).
+    - **`DELETE` idempotent** : un utilisateur non destinataire (inconnu compris) rend 204 sans fait ; un retrait réel publie `ChannelRecipientRemoved` (aucun dispatch Gateway). `NotChannelRecipient` : le retiré n'écrit plus.
+    - **Tests** : corps absent d'un `PUT` par `rest.SendRequestAsync(HttpMethod.Put, $"/channels/{id}/recipients/{uid}")` (sans contenu) ; un `Assert.Throws<InvalidOperationException>(() => discord.Seed.GroupDMChannel([a], id: group.Id))`
+      prouve que l'ID n'est pas réutilisé ; `FieldErrors(exception)` sans chemin ne lit pas l'erreur racine (lire `Recorded.Requests[^1].ResponseBody` : `errors._errors[0].code`).
 
 - **Famille Roles** (M1-REST-08) : conventions pour une sous-ressource de guilde indexée par son propre ID, avec une position.
   - **Une seule résolution** : `ResolveRole(caller, guildId, roleId)` (`FakeDiscordState.Roles.cs`) = `GuildAccess` (profil `Denied`) puis le rôle (`10011` s'il n'existe pas **ou** appartient à une autre guilde) ; `CreateRole`
@@ -140,7 +151,7 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
   - **Route listée `OAuth2` seule dans la spec** (`get_my_guild_member`) : **aucun handler** ; le pipeline (`RestCaller.Satisfies`) répond 401 au bot avant tout. Le dire dans la ligne de parité (citation `security` de la spec + non-objectif
     OAuth2 de `vision.md`), la marquer ➖ et la prouver par un test `[Parity]` via NetCord (`GetCurrentUserGuildUserAsync` ⇒ `RestException` 401, code `0`, tentative journalisée) ; pas de scénario de conformité (la garde ne vise que les handlers).
   - **Liste paginée par curseur d'ID** : défaut de `limit` de la doc (200 ici) ; `after` ⇒ croissant ; **`before` seul ⇒ les `limit` plus proches sous le curseur, rendus en ordre décroissant**, car le paginateur de NetCord (`QueryPaginationAsyncEnumerable`) prend
-    le **dernier** élément d'une page comme curseur suivant et s'arrête dès qu'une page est plus courte que `BatchSize` (ordre croissant ⇒ boucle infinie). `PaginationDirection.Before` sans `From` envoie `before=9223372036854775807`
+    le **dernier** élément d'une page comme curseur suivant et s'arrête dès qu'une page est plus courte que `BatchSize` (un ordre croissant avec `before` donnerait des doublons ou des guildes manquantes ; l'ordre décroissant est choisi pour que NetCord fonctionne, Discord ne le documente pas, à confirmer UR-025). `PaginationDirection.Before` sans `From` envoie `before=9223372036854775807`
     (`long.MaxValue`). `GetCurrentUserGuildsAsync(GuildsPaginationProperties)` écrit `?with_counts=True&limit=N[&after=ID]` (+ `shard=` si fixé) ; `WithCounts` ⇒ `RestGuild.ApproximateUserCount`/`ApproximatePresenceCount`, sinon `null`.
     L'énumération se lit par `.ToListAsync(Ct)` (pas de `CancellationToken` dans la méthode).
   - **`permissions` avant M4-REST-05** : OU des bits **stockés** d'`@everyone` et des rôles du bot (`CurrentUserGuildOf`), sans expansion `ADMINISTRATOR`/propriétaire ni overwrite ; la valeur par défaut d'une guilde du seed est

@@ -15,8 +15,10 @@ internal sealed partial class FakeDiscordState
     /// Lists the guilds the bot is a member of (<c>GET /users/@me/guilds</c>). Guilds are ordered by ID: ascending, the first
     /// <paramref name="limit"/> above <paramref name="after"/> (and under <paramref name="before"/> when both are given); with
     /// <paramref name="before"/> alone, the <paramref name="limit"/> closest below it, **descending**, which is the order NetCord's
-    /// paginator needs to walk backwards (it takes the last item of a page as the next cursor). Whether Discord orders a
-    /// <c>before</c> page that way is a hypothesis (docs/parity/rest.md).
+    /// paginator needs to walk backwards (it takes the last item of a page as the next cursor, so an ascending page would yield
+    /// duplicates or miss guilds). The descending order is chosen for NetCord and is not documented by Discord, which might return
+    /// ascending pages of the guilds closest below the cursor; that would make NetCord's <c>PaginationDirection.Before</c> faulty and this
+    /// fake would hide it (hypothesis, docs/parity/rest.md).
     /// </summary>
     /// <param name="caller">The caller; the answer is the bot's whoever asks, the parameter keeps every guild lookup behind <see cref="GuildAccess"/>.</param>
     /// <param name="before">The ID the guilds must be under, or <see langword="null"/>.</param>

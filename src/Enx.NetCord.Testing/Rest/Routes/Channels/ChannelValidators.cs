@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Enx.NetCord.Testing.Rest.Routes.Users;
 using Enx.NetCord.Testing.State;
 
 namespace Enx.NetCord.Testing.Rest.Routes.Channels;
@@ -25,6 +26,9 @@ namespace Enx.NetCord.Testing.Rest.Routes.Channels;
 /// <param name="ChangeDefaultSortOrder">Whether <c>default_sort_order</c> was sent (<see langword="null"/> clears it).</param>
 /// <param name="DefaultSortOrder">The new default sort order.</param>
 /// <param name="DefaultForumLayout">The new default forum layout, or <see langword="null"/> when not sent.</param>
+/// <param name="ChangeIcon">Whether <c>icon</c> was sent (<see langword="null"/> removes it); only a group DM reads it.</param>
+/// <param name="IconHash">The hash of the new icon image when <paramref name="ChangeIcon"/> is set, or <see langword="null"/> to remove it.</param>
+/// <param name="IconInvalid">Whether <c>icon</c> was neither <c>null</c> nor an image data URI; the state refuses it for a group DM and ignores it otherwise.</param>
 internal sealed record ChannelPatch(
     ulong ChannelId,
     string? Name,
@@ -45,7 +49,10 @@ internal sealed record ChannelPatch(
     int? DefaultThreadRateLimitPerUser,
     bool ChangeDefaultSortOrder,
     int? DefaultSortOrder,
-    int? DefaultForumLayout);
+    int? DefaultForumLayout,
+    bool ChangeIcon = false,
+    string? IconHash = null,
+    bool IconInvalid = false);
 
 /// <summary>
 /// Structural validators of the channel routes (ADR 0005, step 3): no state is read. The generic parts live in
@@ -90,6 +97,8 @@ internal static class ChannelValidators
     /// <c>available_tags</c>, <c>default_reaction_emoji</c>, <c>default_tag_setting</c> and <c>flags</c> are validated and ignored for every
     /// type (ADR 0013, § 1); <c>permission_overwrites</c> is neither validated nor applied yet (M4-REST-05). The other fields of a DM, which has only
     /// <c>name</c> (<c>UpdateDMRequestPartial</c>), are validated like a guild channel's: a known gap, since the kind is not known here.
+    /// <c>icon</c>, the other field of a group DM (<c>UpdateGroupDMRequestPartial</c>), is read without being refused; the state judges it
+    /// (ADR 0014, § 4).
     /// </summary>
     /// <param name="request">The request.</param>
     /// <returns>A <see cref="ChannelPatch"/> payload, or <c>50035</c>/<c>50109</c>.</returns>
@@ -162,6 +171,7 @@ internal static class ChannelValidators
             var sortOrder = ReadChoice(root, "default_sort_order", SortOrders, errors);
             var changeSortOrder = sortOrder is not null || (root.TryGetProperty("default_sort_order", out var sortElement) && sortElement.ValueKind == JsonValueKind.Null);
             var forumLayout = ReadChoice(root, "default_forum_layout", ForumLayouts, errors);
+            var (changeIcon, iconHash, iconInvalid) = ReadGroupDmIcon(root);
 
             // Validated, then ignored for every type (ADR 0013, § 1): posts, tags and flags wait for M4-REST-01.
             _ = FormValidation.ReadOptionalInteger(root, "flags", int.MinValue, int.MaxValue, errors);
@@ -190,9 +200,30 @@ internal static class ChannelValidators
                     threadRateLimit,
                     changeSortOrder,
                     sortOrder,
-                    forumLayout))
+                    forumLayout,
+                    changeIcon,
+                    iconHash,
+                    iconInvalid))
                 : DiscordError.InvalidFormBody(errors);
         }
+    }
+
+    // `icon` belongs to the group DM schema only (UpdateGroupDMRequestPartial), and this validator does not know the kind of the channel: it
+    // reads the key without refusing it. Absent leaves it, null removes it, an image data URI sets it (hash derived like an avatar's); any other
+    // value is flagged for the state, which refuses it for a group DM and ignores it for every other channel (ADR 0014, § 4).
+    private static (bool Change, string? Hash, bool Invalid) ReadGroupDmIcon(JsonElement root)
+    {
+        if (!root.TryGetProperty("icon", out var icon))
+        {
+            return (false, null, false);
+        }
+
+        return icon.ValueKind switch
+        {
+            JsonValueKind.Null => (true, null, false),
+            JsonValueKind.String when ImageData.TryGetHash(icon.GetString()!, out var hash) => (true, hash, false),
+            _ => (true, null, true),
+        };
     }
 
     // An integer enumeration of the spec: a value outside it is BASE_TYPE_CHOICES; absent and null give null.
