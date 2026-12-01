@@ -90,7 +90,7 @@ Events documentés : **82** · gérés par NetCord : **71**
 | `CHANNEL_UPDATE` | Channel was updated | GUILDS (1<<0) | ✔ | ⬜ | ⬜ |  |
 | `CHANNEL_DELETE` | Channel was deleted | GUILDS (1<<0) | ✔ | ⬜ | ⬜ |  |
 | `CHANNEL_INFO` | Response to [Request Channel Info](/developers/events/gateway-events#request-channel-info) |  |  | ➖ | ➖ | Non géré par `GatewayClient` NetCord @bb5f4e13 |
-| `CHANNEL_PINS_UPDATE` | Message was pinned or unpinned | GUILDS (1<<0), DIRECT_MESSAGES (1<<12) | ✔ | ⬜ | ⬜ |  |
+| `CHANNEL_PINS_UPDATE` | Message was pinned or unpinned | GUILDS (1<<0), DIRECT_MESSAGES (1<<12) | ✔ | ⬜ | ⬜ | Dispatch à faire (M3-03). L'état publie déjà le fait `ChannelPinsUpdated` pour un pin, un unpin et un message seedé déjà épinglé (après `MessageCreated`, M1-REST-05C) ; ordre à confirmer (UR-017 / UR-032). |
 | `THREAD_CREATE` | Thread created, also sent when being added to a private thread | GUILDS (1<<0) | ✔ | ⬜ | ⬜ |  |
 | `THREAD_UPDATE` | Thread was updated | GUILDS (1<<0) | ✔ | ⬜ | ⬜ |  |
 | `THREAD_DELETE` | Thread was deleted | GUILDS (1<<0) | ✔ | ⬜ | ⬜ |  |
