@@ -81,7 +81,11 @@ internal sealed record CreateRoleInput(
     int Color = 0,
     bool Hoist = false,
     bool Mentionable = false,
-    int? Position = null);
+    int? Position = null,
+    bool InheritEveryonePermissions = false,
+    RoleColorsValue? Colors = null,
+    string? IconHash = null,
+    string? UnicodeEmoji = null);
 
 // JoinedAt is an explicit instant, allowed by ADR 0003 ("instant explicite" for seeded fixtures): a member that
 // joined a year ago is a legitimate fixture. Unlike an ID it is not validated against the clock or the last

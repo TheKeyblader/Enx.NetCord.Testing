@@ -99,6 +99,22 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
     le total est un multiple) ; `TimeOutUntil = default(DateTimeOffset)` écrit `null` (efface le timeout) et `ImageProperties.Empty` écrit `null` (efface l'image) ; `Nickname = ""` efface le pseudo, `null` n'est jamais envoyé
     (tester `{"nick":null}` par `SendRequestAsync`). Le bot est le membre d'ID le plus petit : il ouvre tout listing trié par ID.
 
+- **Famille Roles** (M1-REST-08) : conventions pour une sous-ressource de guilde indexée par son propre ID, avec une position.
+  - **Une seule résolution** : `ResolveRole(caller, guildId, roleId)` (`FakeDiscordState.Roles.cs`) = `GuildAccess` (profil `Denied`) puis le rôle (`10011` s'il n'existe pas **ou** appartient à une autre guilde) ; `CreateRole`
+    et `ListGuildRoles` restent dans `FakeDiscordState.cs` (le seed les utilise). La projection `RoleWire.ToRole` (`Rest/Routes/Roles/`) est partagée avec `GuildWire` (`GuildResponse.roles`) : un seul rendu de rôle.
+  - **Défaut qui dépend de l'état** (création : permissions d'`@everyone`) : le validateur ne lit pas l'état, il pose un drapeau (`CreateRoleInput.InheritEveryonePermissions`) que l'état résout sous le verrou ; le seed garde « aucune permission ».
+  - **Limite avant allocation** : `MaxGuildRoles` (250, `@everyone` compris) est contrôlé après l'accès et **avant** `ResolveNewId` (un refus ne consomme pas le générateur ; test avec `ScriptedGenerator.Calls`).
+  - **Champs nullables d'un `PATCH`** : `null` = inchangé (nom, permissions, couleurs, booléens), sauf `icon`/`unicode_emoji` où `null` efface (`Change<string>` ; `GuildValidators.ReadImage` pour l'image). `colors` (objet) remplace le jeu des trois
+    couleurs et prime sur `color` (déprécié, ne touche que la primaire) ; un `tertiary_color` force le style holographique documenté.
+  - **Entier 64 bits en chaîne** (`permissions`) : chaîne **ou** nombre (la spec dit entier, la doc chaîne, NetCord envoie une chaîne), erreur `BIGINT_TYPE_COERCE` « Value "x" is not int64. » (hypothèse).
+  - **Lot de positions** (`PATCH …/roles`) : même patron que `PATCH …/channels` (valider tout, puis contrôler tout, puis écrire dans l'ordre ; un fait par rôle réellement déplacé) ; la réponse est la liste **de tous** les rôles ; valeurs
+    stockées, jamais de renumérotation. `@everyone` ne se déplace pas (`InvalidRole`), mais garder la position 0 est accepté.
+  - **Suppression** : retirer le rôle de `guild.RoleIds`, de `_roles` **et** de chaque `MemberEntity.RoleIds` de la guilde dans le même commit ; un seul fait `RoleDeleted`, **pas** de `MemberUpdated` (Discord n'envoie que `GUILD_ROLE_DELETE`).
+  - **Pièges NetCord** : `Role.RawPosition` (pas `Position`, qui est un `RolePosition` comparable) ; `Role.Colors.PrimaryColor.RawValue` ; `RoleOptions.Colors`/`RoleProperties.Colors` prennent un `RoleColorsProperties(Color)` (NetCord n'envoie
+    plus `color`) ; `ImageProperties(ImageFormat, ReadOnlyMemory<byte>)` n'accepte pas un littéral de collection : `new byte[] { … }` (dans les tests de conformité) ; `ImageProperties.Empty` écrit `null` (efface l'icône) ; un littéral de chaîne brute
+    interpolé `$$"""…"""` refuse trois accolades fermantes de suite : construire le JSON avec `Replace`.
+  - **Tests** : semer un rôle par `guild.Role("Nom")` (position = suivante, `@everyone` = 0) ; pour 250 rôles, `for (i = 1; i < FakeDiscordState.MaxRolesPerGuild; i++) guild.Role(...)` (`@everyone` est le premier).
+
 ## 3. Handler (`src/Enx.NetCord.Testing/Rest/Routes/<Domaine>/`)
 
 - Un handler par opération, enregistré dans la table de routes avec le template de la spec

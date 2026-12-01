@@ -1,0 +1,229 @@
+using System.Collections.Immutable;
+
+namespace Enx.NetCord.Testing.State;
+
+// The guild role routes of M1-REST-08: read, update, reposition, delete. Creating a role is CreateRole and listing them is
+// ListGuildRoles (FakeDiscordState.cs: the seed uses them too). Positions are stored values, as for channels (ADR 0013, § 4):
+// nothing is renumbered, and roles with the same position sort by ID like on Discord.
+internal sealed partial class FakeDiscordState
+{
+    /// <summary>The most roles a guild can have, <c>@everyone</c> included (<c>30005</c>).</summary>
+    internal const int MaxRolesPerGuild = 250;
+
+    /// <summary>
+    /// Reads one role of a guild (<c>GET /guilds/{guild_id}/roles/{role_id}</c>): the guild first, then the role, which must belong to it.
+    /// </summary>
+    /// <param name="caller">The caller.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="roleId">The role ID.</param>
+    /// <returns>The role, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/> or <see cref="StateFailureKind.UnknownRole"/>.</returns>
+    internal StateResult<RoleSnapshot> GetGuildRole(StateCaller caller, ulong guildId, ulong roleId)
+    {
+        lock (_gate)
+        {
+            var resolved = ResolveRole(caller, guildId, roleId);
+            return resolved.TryGetValue(out var role) ? role.ToSnapshot() : resolved.Failure;
+        }
+    }
+
+    /// <summary>
+    /// Applies a partial update to a role (<c>PATCH /guilds/{guild_id}/roles/{role_id}</c>). A <see cref="RoleUpdated"/> is published only
+    /// when a value actually changes. <c>@everyone</c> can be edited like any role.
+    /// </summary>
+    /// <param name="caller">The caller.</param>
+    /// <param name="input">The update.</param>
+    /// <returns>The role after the update, or the refusal of the guild or the role.</returns>
+    internal StateResult<RoleSnapshot> UpdateGuildRole(StateCaller caller, UpdateRoleInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+
+        lock (_gate)
+        {
+            var resolved = ResolveRole(caller, input.GuildId, input.RoleId);
+            if (!resolved.TryGetValue(out var role))
+            {
+                return resolved.Failure;
+            }
+
+            var changed = false;
+            if (input.Name is { } name && !string.Equals(role.Name, name, StringComparison.Ordinal))
+            {
+                role.Name = name;
+                changed = true;
+            }
+
+            if (input.Permissions is { } permissions && role.Permissions != permissions)
+            {
+                role.Permissions = permissions;
+                changed = true;
+            }
+
+            if (input.Colors is { } colors)
+            {
+                var primary = colors.Primary ?? role.Color;
+                if (role.Color != primary || role.SecondaryColor != colors.Secondary || role.TertiaryColor != colors.Tertiary)
+                {
+                    role.Color = primary;
+                    role.SecondaryColor = colors.Secondary;
+                    role.TertiaryColor = colors.Tertiary;
+                    changed = true;
+                }
+            }
+            else if (input.Color is { } color && role.Color != color)
+            {
+                role.Color = color;
+                changed = true;
+            }
+
+            if (input.Hoist is { } hoist && role.Hoist != hoist)
+            {
+                role.Hoist = hoist;
+                changed = true;
+            }
+
+            if (input.Mentionable is { } mentionable && role.Mentionable != mentionable)
+            {
+                role.Mentionable = mentionable;
+                changed = true;
+            }
+
+            if (input.Icon.IsSet && !string.Equals(role.IconHash, input.Icon.Value, StringComparison.Ordinal))
+            {
+                role.IconHash = input.Icon.Value;
+                changed = true;
+            }
+
+            if (input.UnicodeEmoji.IsSet && !string.Equals(role.UnicodeEmoji, input.UnicodeEmoji.Value, StringComparison.Ordinal))
+            {
+                role.UnicodeEmoji = input.UnicodeEmoji.Value;
+                changed = true;
+            }
+
+            var snapshot = role.ToSnapshot();
+            if (changed)
+            {
+                Publish(new RoleUpdated(NextChangeNumber(), snapshot));
+            }
+
+            return snapshot;
+        }
+    }
+
+    /// <summary>
+    /// Applies the batch of <c>PATCH /guilds/{guild_id}/roles</c>: the whole batch is checked before the first write, then applied in the order
+    /// of the array in one commit. Checks, per entry in order: the role exists in this guild (<see cref="StateFailureKind.UnknownRole"/>), and
+    /// <c>@everyone</c> is not moved (<see cref="StateFailureKind.InvalidRole"/>; an entry that keeps its position 0 changes nothing). One
+    /// <see cref="RoleUpdated"/> is published per role whose position really differs after the batch, by order of first appearance in the
+    /// array; a role named twice gets one, with the last position.
+    /// </summary>
+    /// <param name="caller">The caller.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="placements">The entries, in order.</param>
+    /// <returns>All the roles of the guild, in creation order, or the refusal.</returns>
+    internal StateResult<ImmutableArray<RoleSnapshot>> UpdateRolePositions(StateCaller caller, ulong guildId, IReadOnlyList<RolePlacement> placements)
+    {
+        ArgumentNullException.ThrowIfNull(placements);
+        var entries = placements.ToArray(); // copy: the caller's list may change under us
+
+        lock (_gate)
+        {
+            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            if (!access.TryGetValue(out var guild))
+            {
+                return access.Failure;
+            }
+
+            foreach (var entry in entries)
+            {
+                if (!_roles.TryGetValue(entry.RoleId, out var role) || role.GuildId != guild.Id)
+                {
+                    return new StateFailure(StateFailureKind.UnknownRole, entry.RoleId);
+                }
+
+                if (role.Id == guild.Id && entry.Position is { } position && position != role.Position)
+                {
+                    return new StateFailure(StateFailureKind.InvalidRole, role.Id);
+                }
+            }
+
+            var before = new Dictionary<ulong, int>();
+            var order = new List<ulong>();
+            foreach (var entry in entries)
+            {
+                var role = _roles[entry.RoleId];
+                if (before.TryAdd(role.Id, role.Position))
+                {
+                    order.Add(role.Id);
+                }
+
+                if (entry.Position is { } position)
+                {
+                    role.Position = position;
+                }
+            }
+
+            foreach (var roleId in order)
+            {
+                var role = _roles[roleId];
+                if (before[roleId] != role.Position)
+                {
+                    Publish(new RoleUpdated(NextChangeNumber(), role.ToSnapshot()));
+                }
+            }
+
+            return guild.RoleIds.Select(id => _roles[id].ToSnapshot()).ToImmutableArray();
+        }
+    }
+
+    /// <summary>
+    /// Deletes a role (<c>DELETE /guilds/{guild_id}/roles/{role_id}</c>). The guild's <c>@everyone</c> role cannot be deleted
+    /// (<see cref="StateFailureKind.InvalidRole"/>). The members that had the role lose it in the same commit; a single
+    /// <see cref="RoleDeleted"/> is published, with no <see cref="MemberUpdated"/>.
+    /// </summary>
+    /// <param name="caller">The caller.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="roleId">The role ID.</param>
+    /// <returns>Success, or the refusal.</returns>
+    internal StateResult<bool> DeleteGuildRole(StateCaller caller, ulong guildId, ulong roleId)
+    {
+        lock (_gate)
+        {
+            var resolved = ResolveRole(caller, guildId, roleId);
+            if (!resolved.TryGetValue(out var role))
+            {
+                return resolved.Failure;
+            }
+
+            if (role.Id == guildId)
+            {
+                return new StateFailure(StateFailureKind.InvalidRole, role.Id);
+            }
+
+            var snapshot = role.ToSnapshot();
+            var guild = _guilds[guildId];
+            guild.RoleIds.Remove(role.Id);
+            _roles.Remove(role.Id);
+            foreach (var userId in guild.MemberUserIds)
+            {
+                _members[(guildId, userId)].RoleIds.Remove(role.Id);
+            }
+
+            Publish(new RoleDeleted(NextChangeNumber(), snapshot));
+            return true;
+        }
+    }
+
+    /// <summary>Resolves the guild for a caller (the bot must be in it) then one of its roles. Call only under the lock.</summary>
+    private StateResult<RoleEntity> ResolveRole(StateCaller caller, ulong guildId, ulong roleId)
+    {
+        var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+        if (!access.TryGetValue(out var guild))
+        {
+            return access.Failure;
+        }
+
+        return _roles.TryGetValue(roleId, out var role) && role.GuildId == guild.Id
+            ? role
+            : new StateFailure(StateFailureKind.UnknownRole, roleId);
+    }
+}

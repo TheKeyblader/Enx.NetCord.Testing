@@ -106,6 +106,9 @@ internal enum StateFailureKind
 
     /// <summary>The message was already published by a crosspost: 400 <c>40033</c> (status is a hypothesis).</summary>
     MessageAlreadyCrossposted,
+
+    /// <summary>The guild already has 250 roles, <c>@everyone</c> included (M1-REST-08): 400 <c>30005</c> (status is a hypothesis).</summary>
+    MaxGuildRoles,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>

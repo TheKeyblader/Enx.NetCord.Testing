@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using Enx.NetCord.Testing.Rest.Routes.Channels;
+using Enx.NetCord.Testing.Rest.Routes.Roles;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
 
@@ -46,7 +47,7 @@ internal static class GuildWire
             WidgetEnabled = false,
             WidgetChannelId = null,
             VerificationLevel = settings.VerificationLevel,
-            Roles = [.. details.Roles.Select(ToRole)],
+            Roles = [.. details.Roles.Select(RoleWire.ToRole)],
             DefaultMessageNotifications = settings.DefaultMessageNotifications,
             MfaLevel = 0,
             ExplicitContentFilter = settings.ExplicitContentFilter,
@@ -122,20 +123,6 @@ internal static class GuildWire
         ChannelFamily.Category => RestResult.Json(HttpStatusCode.Created, ChannelWire.ToCategory(channel), FakeDiscordJsonContext.Default.CategoryChannelResponse),
         ChannelFamily.Forum => RestResult.Json(HttpStatusCode.Created, ChannelWire.ToForum(channel), FakeDiscordJsonContext.Default.ForumChannelResponse),
         _ => throw new ArgumentOutOfRangeException(nameof(channel), channel.Kind, "Not a guild channel."),
-    };
-
-    private static GuildRoleResponse ToRole(RoleSnapshot role) => new()
-    {
-        Id = Id(role.Id),
-        Name = role.Name,
-        Permissions = role.Permissions.ToString(CultureInfo.InvariantCulture),
-        Position = role.Position,
-        Color = role.Color,
-        Colors = new GuildRoleColorsResponse { PrimaryColor = role.Color },
-        Hoist = role.Hoist,
-        Managed = role.Managed,
-        Mentionable = role.Mentionable,
-        Flags = 0,
     };
 
     private static string Id(ulong id) => id.ToString(CultureInfo.InvariantCulture);

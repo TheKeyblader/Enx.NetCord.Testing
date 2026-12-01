@@ -190,6 +190,18 @@ internal sealed record RoleSnapshot(
 {
     /// <summary>Gets whether this is the guild's <c>@everyone</c> role (same ID as the guild).</summary>
     internal bool IsEveryone => Id == GuildId;
+
+    /// <summary>Gets the secondary color of a gradient role, or <see langword="null"/> (M1-REST-08).</summary>
+    internal int? SecondaryColor { get; init; }
+
+    /// <summary>Gets the tertiary color of a holographic role, or <see langword="null"/> (M1-REST-08).</summary>
+    internal int? TertiaryColor { get; init; }
+
+    /// <summary>Gets the icon hash derived from the uploaded image, or <see langword="null"/> (M1-REST-08).</summary>
+    internal string? IconHash { get; init; }
+
+    /// <summary>Gets the Unicode emoji of the role, or <see langword="null"/> (M1-REST-08).</summary>
+    internal string? UnicodeEmoji { get; init; }
 }
 
 internal sealed record MemberSnapshot(

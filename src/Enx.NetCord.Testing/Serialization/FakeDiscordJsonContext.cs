@@ -21,5 +21,7 @@ namespace Enx.NetCord.Testing.Serialization;
 [JsonSerializable(typeof(List<UserResponse>))]
 [JsonSerializable(typeof(GuildMemberResponse))]
 [JsonSerializable(typeof(List<GuildMemberResponse>))]
+[JsonSerializable(typeof(GuildRoleResponse))]
+[JsonSerializable(typeof(List<GuildRoleResponse>))]
 [JsonSerializable(typeof(PinnedMessagesResponse))]
 internal sealed partial class FakeDiscordJsonContext : JsonSerializerContext;
