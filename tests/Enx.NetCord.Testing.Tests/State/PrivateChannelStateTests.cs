@@ -88,13 +88,12 @@ public sealed class PrivateChannelStateTests
         Assert.Empty(state.TakeProjection().Channels);
     }
 
-    [Theory]
-    [InlineData("")]
-    public void CreateGroupDmChannel_EmptyName_Throws(string name)
+    [Fact]
+    public void CreateGroupDmChannel_EmptyName_Throws()
     {
         var (state, _) = NewStateWithBot();
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => state.CreateGroupDmChannel(new CreateGroupDmChannelInput(Users(state, 1), name)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => state.CreateGroupDmChannel(new CreateGroupDmChannelInput(Users(state, 1), "")));
     }
 
     [Fact]

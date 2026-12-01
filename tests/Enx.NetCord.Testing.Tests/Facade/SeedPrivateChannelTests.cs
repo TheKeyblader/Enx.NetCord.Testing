@@ -221,6 +221,13 @@ public sealed class SeedPrivateChannelTests
         Assert.Throws<ArgumentOutOfRangeException>(() => discord.Seed.GroupDMChannel([alice], name: ""));
         Assert.Throws<ArgumentOutOfRangeException>(() => discord.Seed.GroupDMChannel([alice], name: new string('a', 101)));
         Assert.Throws<InvalidOperationException>(() => discord.Seed.GroupDMChannel([alice, 424242]));
+
+        // The exceptions carry the public parameter names.
+        Assert.Equal("recipients", Assert.Throws<ArgumentException>(() => discord.Seed.GroupDMChannel([])).ParamName);
+        Assert.Equal("recipients", Assert.Throws<ArgumentException>(() => discord.Seed.GroupDMChannel(many)).ParamName);
+        Assert.Equal("recipients", Assert.Throws<ArgumentException>(() => discord.Seed.GroupDMChannel([alice, alice])).ParamName);
+        Assert.Equal("recipients", Assert.Throws<ArgumentException>(() => discord.Seed.GroupDMChannel([discord.ApplicationId])).ParamName);
+        Assert.Equal("name", Assert.Throws<ArgumentOutOfRangeException>(() => discord.Seed.GroupDMChannel([alice], name: "")).ParamName);
         Assert.DoesNotContain(discord.State.TakeProjection().Channels, c => c.Kind == ChannelKind.GroupDm);
 
         var nine = discord.Seed.GroupDMChannel(many.Take(9)); // the largest group

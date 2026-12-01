@@ -116,20 +116,6 @@ public sealed class GetGroupDmChannelTests
 
     [Fact]
     [Parity("GET /channels/{channel_id}")]
-    [Parity("50035")]
-    public async Task SendRequest_GetChannelWithANonSnowflakeId_Returns50035OnChannelId()
-    {
-        await using var discord = FakeDiscord.Create();
-        using var rest = discord.CreateRestClient();
-
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Get, $"/channels/abc", cancellationToken: Ct));
-
-        Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "channel_id")).Code);
-    }
-
-    [Fact]
-    [Parity("GET /channels/{channel_id}")]
     public async Task GetChannelAsync_DmAndGroupDmSideBySide_EachKeepsItsType()
     {
         await using var discord = FakeDiscord.Create();

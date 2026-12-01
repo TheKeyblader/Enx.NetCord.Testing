@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace Enx.NetCord.Testing.State;
 
 // Inputs of state operations. `Id` is optional everywhere: null allocates through the generator; a
@@ -47,7 +49,7 @@ internal sealed record CreateDmChannelInput(ulong RecipientId, ulong? Id = null)
 
 // A group DM owned by the bot (ADR 0014). RecipientIds are the participants other than the bot: one to nine distinct users,
 // none of them the bot. A list that does not describe a group is an ArgumentException, thrown before any write.
-internal sealed record CreateGroupDmChannelInput(System.Collections.Immutable.ImmutableArray<ulong> RecipientIds, string? Name = null, ulong? Id = null);
+internal sealed record CreateGroupDmChannelInput(ImmutableArray<ulong> RecipientIds, string? Name = null, ulong? Id = null);
 
 // A partial channel update: null means "unchanged", except for the three-state fields, where the wire distinguishes an
 // absent key from a null one: Topic, ParentId (null leaves the category), RtcRegion (null is automatic) and

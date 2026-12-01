@@ -115,8 +115,35 @@ public sealed class DiscordSeed
         SeedGuard.ValidateId(id);
         _fake.ThrowIfDisposed();
 
-        // The state judges a list that does not describe a group, and a name outside 1-100 code points, before it writes anything.
-        var channel = SeedGuard.Unwrap(_fake.State.CreateGroupDmChannel(new CreateGroupDmChannelInput([.. recipients], name, id)));
+        // The public arguments are checked here, under their own names; the state checks the same invariants again for any caller.
+        var list = recipients.ToList();
+        if (list.Count is 0 or > FakeDiscordState.MaxGroupDmRecipients)
+        {
+            throw new ArgumentException(
+                $"A group DM has between 1 and {FakeDiscordState.MaxGroupDmRecipients} recipients besides the bot.", nameof(recipients));
+        }
+
+        if (list.Distinct().Count() != list.Count)
+        {
+            throw new ArgumentException("A group DM cannot list a recipient twice.", nameof(recipients));
+        }
+
+        if (list.Contains(_fake.ApplicationId))
+        {
+            throw new ArgumentException("The bot is a participant of every group DM, not one of its recipients.", nameof(recipients));
+        }
+
+        if (name is not null)
+        {
+            var length = name.EnumerateRunes().Count();
+            if (length is < 1 or > FakeDiscordState.MaxChannelNameLength)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(name), length, $"A group DM name is between 1 and {FakeDiscordState.MaxChannelNameLength} characters long.");
+            }
+        }
+
+        var channel = SeedGuard.Unwrap(_fake.State.CreateGroupDmChannel(new CreateGroupDmChannelInput([.. list], name, id)));
         return new SeededDMChannel(_fake, channel.Id);
     }
 }
