@@ -131,6 +131,23 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
     interpolé `$$"""…"""` refuse trois accolades fermantes de suite : construire le JSON avec `Replace`.
   - **Tests** : semer un rôle par `guild.Role("Nom")` (position = suivante, `@everyone` = 0) ; pour 250 rôles, `for (i = 1; i < FakeDiscordState.MaxRolesPerGuild; i++) guild.Role(...)` (`@everyone` est le premier).
 
+- **Guildes de l'utilisateur courant** (M1-REST-10, `/users/@me/guilds`) : conventions pour les routes « du bot » qui regardent l'adhésion elle-même.
+  - **Départ du bot = `MemberRemoved` de l'utilisateur du bot**, pas un fait dédié : symétrique de `MemberAdded` pour l'arrivée (`GUILD_CREATE`) ; M3-03 reconnaît le bot à `User.Id` et en tire `GUILD_DELETE`
+    (+ `GUILD_MEMBER_REMOVE`, que les docs de `Leave Guild` citent aussi). `LeaveGuild` (`FakeDiscordState.Users.cs`) résout en profil `Hidden` (guilde inconnue **ou** sans le bot ⇒ `10004`), ne retire que
+    l'adhésion (la guilde, ses salons et ses autres membres restent) et un second départ rend `10004`. Toute opération qui retire aussi le bot (ban, kick du bot) doit rester sur ce même fait.
+  - **Propriétaire** : `GuildEntity.OwnerId` est le propriétaire **stocké** (null au seed) ; `GuildSnapshot.EffectiveOwnerId` vaut le bot quand rien n'est stocké, mais le départ et `owner` de la liste ne regardent que le
+    stocké (`guild.OwnerId == botId`), sinon aucune guilde du seed ne pourrait être quittée. Pour tester le propriétaire : `discord.State.CreateGuild(new CreateGuildInput("Owned", OwnerId: discord.ApplicationId, WithBot: true)).ValueOrThrow().Guild`.
+  - **Route listée `OAuth2` seule dans la spec** (`get_my_guild_member`) : **aucun handler** ; le pipeline (`RestCaller.Satisfies`) répond 401 au bot avant tout. Le dire dans la ligne de parité (citation `security` de la spec + non-objectif
+    OAuth2 de `vision.md`), la marquer ➖ et la prouver par un test `[Parity]` via NetCord (`GetCurrentUserGuildUserAsync` ⇒ `RestException` 401, code `0`, tentative journalisée) ; pas de scénario de conformité (la garde ne vise que les handlers).
+  - **Liste paginée par curseur d'ID** : défaut de `limit` de la doc (200 ici) ; `after` ⇒ croissant ; **`before` seul ⇒ les `limit` plus proches sous le curseur, rendus en ordre décroissant**, car le paginateur de NetCord (`QueryPaginationAsyncEnumerable`) prend
+    le **dernier** élément d'une page comme curseur suivant et s'arrête dès qu'une page est plus courte que `BatchSize` (ordre croissant ⇒ boucle infinie). `PaginationDirection.Before` sans `From` envoie `before=9223372036854775807`
+    (`long.MaxValue`). `GetCurrentUserGuildsAsync(GuildsPaginationProperties)` écrit `?with_counts=True&limit=N[&after=ID]` (+ `shard=` si fixé) ; `WithCounts` ⇒ `RestGuild.ApproximateUserCount`/`ApproximatePresenceCount`, sinon `null`.
+    L'énumération se lit par `.ToListAsync(Ct)` (pas de `CancellationToken` dans la méthode).
+  - **`permissions` avant M4-REST-05** : OU des bits **stockés** d'`@everyone` et des rôles du bot (`CurrentUserGuildOf`), sans expansion `ADMINISTRATOR`/propriétaire ni overwrite ; la valeur par défaut d'une guilde du seed est
+    `FakeDiscordState.DefaultEveryonePermissions`. M4-REST-05 remplace ce calcul par le vrai (à ne pas dupliquer).
+  - **Query booléenne** : `UserValidators.ValidateListMyGuilds` recopie la lecture de `with_counts` de `GuildValidators.ValidateGetGuild` (`True`/`False`/`1`/`0`) faute de pouvoir toucher `FormValidation` dans cette tâche : à remonter dans
+    `FormValidation` (`ReadQueryBoolean`) au prochain passage.
+
 ## 3. Handler (`src/Enx.NetCord.Testing/Rest/Routes/<Domaine>/`)
 
 - Un handler par opération, enregistré dans la table de routes avec le template de la spec

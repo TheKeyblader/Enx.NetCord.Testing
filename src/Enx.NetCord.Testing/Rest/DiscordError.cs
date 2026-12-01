@@ -56,6 +56,13 @@ internal sealed class DiscordError
     /// <returns>The error.</returns>
     public static DiscordError MissingAccess() => new(HttpStatusCode.Forbidden, 50001, "Missing Access");
 
+    /// <summary>
+    /// 400 with code 50055: the guild is invalid for the action; the fake answers it when the bot leaves a guild it owns. The code and
+    /// message are documented; the status and the use are hypotheses (see <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError InvalidGuild() => new(HttpStatusCode.BadRequest, 50055, "Invalid Guild");
+
     /// <summary>404 with code 10008.</summary>
     /// <returns>The error.</returns>
     public static DiscordError UnknownMessage() => new(HttpStatusCode.NotFound, 10008, "Unknown Message");
@@ -314,6 +321,7 @@ internal sealed class DiscordError
             StateFailureKind.CannotSendInNonTextChannel => CannotSendInNonTextChannel(),
             StateFailureKind.CannotSendInForumChannel => CannotSendInForumChannel(),
             StateFailureKind.MessageAlreadyCrossposted => MessageAlreadyCrossposted(),
+            StateFailureKind.CannotLeaveOwnedGuild => InvalidGuild(),
 
             // Hypotheses, see docs/parity/errors.md: the codes of these field errors are not documented by Discord.
             StateFailureKind.InvalidChannelType => InvalidChannelType(),
@@ -373,6 +381,7 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 50021) => CannotExecuteOnSystemMessage(),
             (HttpStatusCode.NotFound, 10013) => UnknownUser(),
             (HttpStatusCode.Forbidden, 50025) => InvalidOAuth2AccessToken(),
+            (HttpStatusCode.BadRequest, 50055) => InvalidGuild(),
             (HttpStatusCode.InternalServerError, 0) => InternalServerError(),
             (HttpStatusCode.BadGateway, 0) => BadGateway(),
             _ => null,
