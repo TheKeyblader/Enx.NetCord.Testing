@@ -173,20 +173,58 @@
 
 ### Gateway
 
-- `FakeWebSocketConnectionProvider` → `FakeWebSocketConnection` (paires de `Channel<byte[]>`).
-- `FakeGatewaySession` : machine à états (Hello → Identified → Ready ↔ Resuming → Closed),
-  séquence, intents, shard, file d'envoi, rejouage pour RESUME.
-- Traduction `StateChange` → dispatch(s), filtrée par adhésion du bot, intents et shard.
-  `READY.guilds` ne liste que les guildes dont le bot est membre ; son arrivée ou son départ
-  devient `GUILD_CREATE` ou `GUILD_DELETE` (amendement 04B de l'ADR 0004, **accepté** ; détail
-  à M3-ADR-09).
+- [ADR 0009 — Gateway fake](adr/0009-gateway-fake.md) (**acceptée**) : un serveur passif. Le
+  fake traite chaque message du client dans `SendAsync`, avant de rendre la main ; il n'a aucun
+  minuteur.
+- Connexion : `FakeWebSocketConnectionProvider` (un par client, un par shard) rend une
+  `FakeWebSocketConnection` neuve à chaque tentative de NetCord. Frames texte JSON non
+  compressées, fragmentées à la taille du tampon du client. Dans l'URI, `compress=uncompressed`
+  est accepté ; `zlib-stream`, `zstd-stream` et `encoding=etf` lèvent `NotSupportedException` à
+  l'ouverture ; `v` différent de 10 ferme en 4012.
+- Session : créée par `IDENTIFY` avec `READY` dans la même étape, prête ou détachée
+  (reprenable), puis terminée. `s` par session, à partir de 1. La session garde ses dispatchs,
+  y compris ceux produits pendant qu'elle est détachée ; `RESUME` les rejoue puis envoie
+  `RESUMED`. Pas d'expiration par le temps. Un close 1000 ou 1001 du client termine la session.
+- Close codes : 4001 à 4005, 4007 et 4010 à 4014 sont produits par le protocole ; 4000, 4008 et
+  4009 seulement par commande. Intents privilégiés autorisés par
+  `FakeDiscordOptions.PrivilegedIntents` (tous par défaut), sinon 4014.
+- Temps : les attentes réelles de NetCord sont neutralisées par ses seams. Stratégie de
+  reconnexion à une tentative sans délai, `NullRateLimiterProvider`, `ILatencyTimer` sur le
+  `TimeProvider`, un seul lot de shards. Le heartbeat de NetCord est un `PeriodicTimer` réel :
+  `HELLO` annonce 45 s (`GatewayHeartbeatInterval`), donc aucun battement dans un test. Avancer
+  l'horloge virtuelle n'a aucun effet sur la Gateway.
+- Des faits aux dispatchs : un verrou Gateway, pris avant celui de l'état, jamais l'inverse. Une
+  pompe lit les `StateChange` dans l'ordre ; `IDENTIFY`, `RESUME` et les commandes pompent avant
+  d'agir. Par session : adhésion du bot (suivie par la pompe, jamais relue dans l'état), shard,
+  intents, mise en forme (`MESSAGE_CONTENT`), numérotation. À l'`IDENTIFY`, projection et borne
+  sont prises ensemble : les faits déjà dans la projection ne sont pas rendus deux fois.
+- `READY.guilds` ne liste que les guildes dont le bot est membre, filtrées par shard. L'arrivée
+  du bot est un fait `BotJoinedGuild`, qui porte la guilde complète et devient `GUILD_CREATE` ;
+  son départ devient `GUILD_DELETE` (amendement 04B de l'ADR 0004). Retirer le bot est un
+  changement d'état (départ REST, ou seed : M1-ADR-04F), jamais une commande Gateway.
+- Sharding : `(guild_id >> 22) % num_shards` avec le `num_shards` de chaque session ; un dispatch
+  sans guilde ne va qu'au shard 0.
 - Group DM ([ADR 0014](adr/0014-private-channels-dm-and-group-dm.md), § 5, **acceptée**) :
   `CHANNEL_CREATE`, `CHANNEL_UPDATE` et `CHANNEL_DELETE` sans `guild_id`, shard 0, sous l'intent
   `GUILDS` comme le disent les docs (à confirmer, UR-022). Le `ChannelCreated` d'un DM 1:1 reste
   sans dispatch.
-- Commandes de test : `DispatchAsync(...)`, `DisconnectAsync(closeCode)`, `RequestReconnectAsync()`,
-  `InvalidateSessionAsync(resumable)`, `FlushAsync()`, `WaitForReadyAsync(client)`.
-- Heartbeat & timeouts pilotés par `TimeProvider`.
+- Barrière : `await discord.Gateway.FlushAsync()` attend le repos. Tous les faits sont traduits,
+  les files sont vides, chaque client est revenu attendre dans `ReceiveAsync`, aucune poignée de
+  main ni reconnexion n'est en cours. NetCord a alors mis son cache à jour et appelé les
+  handlers ; un handler qui n'attend que le fake est terminé (les appels REST au fake se
+  terminent sans suspension : invariant du pipeline). Un handler qui se suspend pour de bon
+  continue après la barrière. `WaitForReadyAsync(client)` y ajoute la vérification que le client
+  est prêt, et lève avec le close code sinon.
+- Commandes de test, synchrones et sans barrière : `Disconnect(closeCode, client)`,
+  `RequestReconnect(client)`, `InvalidateSession(resumable, client)` et
+  `Dispatch(eventName, dataJson, guildId)` pour un event que l'état ne modélise pas. Un client
+  est retrouvé par son `SessionId` public, sans registre.
+- Clients : `discord.CreateGatewayClient(configuration)` et
+  `discord.CreateShardedGatewayClient(configuration)` prennent la configuration NetCord du bot et
+  y remplacent le transport (WebSocket, compression, hôte, REST). L'appelant possède le client
+  et le dispose avant le fake.
+- Journal interne des frames dans `Recording/`, une entrée par frame dans les deux sens, jetons
+  masqués ; son exposition et les assertions relèvent de M3-10.
 
 ### Interactions
 
