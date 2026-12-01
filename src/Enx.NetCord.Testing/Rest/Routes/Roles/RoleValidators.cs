@@ -129,25 +129,20 @@ internal static class RoleValidators
     /// <returns>A <see cref="RolePositionsRequest"/> payload, or <c>50109</c>/<c>50035</c>.</returns>
     public static RestValidation ValidateRolePositions(FakeRestRequest request)
     {
-        var route = ValidateGuildId(request);
-        if (route.IsInvalid)
-        {
-            return route;
-        }
-
+        var errors = new FormErrors();
+        var guildId = FormValidation.ReadRouteSnowflake(request, "guild_id", errors);
         if (request.Body is null)
         {
-            return DiscordError.InvalidJson();
+            return errors.IsEmpty ? DiscordError.InvalidJson() : DiscordError.InvalidFormBody(errors);
         }
 
         if (!request.Body.TryParseJson(out var document, out var error))
         {
-            return error;
+            return errors.IsEmpty ? error : DiscordError.InvalidFormBody(errors);
         }
 
         using (document)
         {
-            var errors = new FormErrors();
             if (document.RootElement.ValueKind != JsonValueKind.Array)
             {
                 FormValidation.AddBadType(errors, string.Empty, "array");
@@ -181,7 +176,7 @@ internal static class RoleValidators
             }
 
             return errors.IsEmpty
-                ? RestValidation.Valid(new RolePositionsRequest((ulong)route.Payload!, placements))
+                ? RestValidation.Valid(new RolePositionsRequest(guildId, placements))
                 : DiscordError.InvalidFormBody(errors);
         }
     }

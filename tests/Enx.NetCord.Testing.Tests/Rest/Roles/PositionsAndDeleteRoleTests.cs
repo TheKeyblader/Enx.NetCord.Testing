@@ -175,6 +175,21 @@ public sealed class PositionsAndDeleteRoleTests
     [Fact]
     [Parity("PATCH /guilds/{guild_id}/roles")]
     [Parity("50035")]
+    public async Task SendRequest_GuildIdAndEntryBothInvalid_ReturnsBothErrorsInOneResponse()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Patch, Json("""[{"position":1}]"""), $"/guilds/{"abc"}/roles", cancellationToken: Ct));
+
+        Assert.Single(FieldErrors(exception, "guild_id"));
+        Assert.Single(FieldErrors(exception, "0", "id"));
+    }
+
+    [Fact]
+    [Parity("PATCH /guilds/{guild_id}/roles")]
+    [Parity("50035")]
     public async Task SendRequest_PositionsBodyThatIsNotAnArrayOrNotJson_Returns50035And50109()
     {
         await using var discord = FakeDiscord.Create();
