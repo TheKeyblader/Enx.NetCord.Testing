@@ -27,4 +27,13 @@ internal static class MemberWire
             CommunicationDisabledUntil = member.CommunicationDisabledUntil?.ToString("O", CultureInfo.InvariantCulture),
         };
     }
+
+    public static GuildMembersSearchResponse ToSearchResponse(ulong guildId, MemberSearchPage page)
+        => new()
+        {
+            GuildId = UserWire.Id(guildId),
+            Members = [.. page.Members.Select(details => new GuildMemberSearchEntryResponse { Member = ToMember(details), JoinSourceType = 0 })],
+            PageResultCount = page.Members.Length,
+            TotalResultCount = page.TotalCount,
+        };
 }

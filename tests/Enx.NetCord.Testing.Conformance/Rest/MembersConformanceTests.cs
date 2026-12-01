@@ -100,6 +100,48 @@ public sealed class MembersConformanceTests
         ContractAssert.Conforms(discord, "GET /guilds/{guild_id}/members/search");
     }
 
+    // The route is NetCord-only (not in the pinned specification), so `Conforms` has no schema to check: it still fails the test when
+    // the route was not reached, and the NetCord objects below are the shape check (the guard requires a scenario for every handler).
+    [Fact]
+    [Parity("POST /guilds/{guild_id}/members-search")]
+    public async Task SearchGuildUsersAsync_UserIdQuery_ReturnsTheGuildUserInfoThatNetCordReads()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        guild.Member("bob");
+        using var rest = discord.CreateRestClient();
+
+        var infos = new List<GuildUserInfo>();
+        await foreach (var info in rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties { AndQuery = [new UserIdsGuildUsersSearchQuery([alice])] }).WithCancellation(Ct))
+        {
+            infos.Add(info);
+        }
+
+        var found = Assert.Single(infos);
+        Assert.Equal(("alice", guild.Id), (found.User.Username, found.User.GuildId));
+        ContractAssert.Conforms(discord, "POST /guilds/{guild_id}/members-search");
+    }
+
+    [Fact]
+    [Parity("POST /guilds/{guild_id}/members-search")]
+    [Parity("10004")]
+    public async Task SearchGuildUsersAsync_UnknownGuild_Returns10004WithTheDiscordErrorEnvelope()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(async () =>
+        {
+            await foreach (var _ in rest.SearchGuildUsersAsync(424242).WithCancellation(Ct))
+            {
+            }
+        });
+
+        Assert.Equal((HttpStatusCode.NotFound, 10004), (exception.StatusCode, exception.Error!.Code));
+        ContractAssert.Conforms(discord, "POST /guilds/{guild_id}/members-search");
+    }
+
     [Fact]
     [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
     public async Task ModifyGuildUserAsync_EveryModeledField_ReturnsTheMemberAndConformsToGuildMemberResponse()

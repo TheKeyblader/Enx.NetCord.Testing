@@ -71,6 +71,58 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
+    /// Searches the members of a guild by conditions and pages through them (<c>POST /guilds/{guild_id}/members-search</c>, a route
+    /// NetCord calls that Discord does not document). A member matches when it meets every condition of the <c>and_query</c> and at
+    /// least one of the <c>or_query</c> (an empty side constrains nothing). Matches are ordered by descending
+    /// <c>(joined_at in milliseconds, user_id)</c>; a cursor keeps the keys below it for <see cref="MemberSearchDirection.After"/>, and
+    /// for <see cref="MemberSearchDirection.Before"/> the keys above it, nearest first, then put back in descending order.
+    /// </summary>
+    /// <param name="caller">The caller.</param>
+    /// <param name="input">The search.</param>
+    /// <returns>The page, <see cref="StateFailureKind.UnknownGuild"/> or <see cref="StateFailureKind.MissingAccess"/>.</returns>
+    internal StateResult<MemberSearchPage> SearchGuildMembersPage(StateCaller caller, SearchMembersInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+
+        lock (_gate)
+        {
+            var access = _access.ResolveGuild(caller, input.GuildId, GuildAccessProfile.Denied);
+            if (!access.TryGetValue(out var guild))
+            {
+                return access.Failure;
+            }
+
+            var matches = guild.MemberUserIds
+                .Select(userId => DetailsOf(guild.Id, userId))
+                .Where(details => MatchesSearch(details, input))
+                .Select(details => (Key: (details.Member.JoinedAt.ToUnixTimeMilliseconds(), details.User.Id), Details: details))
+                .ToList();
+
+            IEnumerable<((long, ulong) Key, MemberDetails Details)> page;
+            if (input.Cursor is not { } cursor)
+            {
+                page = matches.OrderByDescending(match => match.Key).Take(input.Limit);
+            }
+            else
+            {
+                var position = (cursor.JoinedAtMilliseconds, cursor.UserId);
+                page = input.Direction == MemberSearchDirection.After
+                    ? matches.Where(match => match.Key.CompareTo(position) < 0).OrderByDescending(match => match.Key).Take(input.Limit)
+                    : matches.Where(match => match.Key.CompareTo(position) > 0).OrderBy(match => match.Key).Take(input.Limit).Reverse();
+            }
+
+            return new MemberSearchPage([.. page.Select(match => match.Details)], matches.Count);
+        }
+    }
+
+    private static bool MatchesSearch(MemberDetails details, SearchMembersInput input)
+    {
+        var all = input.And.Evaluate(details.Member, details.User);
+        var any = input.Or.Evaluate(details.Member, details.User).ToList();
+        return all.All(result => result) && (any.Count == 0 || any.Contains(true));
+    }
+
+    /// <summary>
     /// Checks the guild and whether a user is already in it, for <c>PUT /guilds/{guild_id}/members/{user_id}</c>, which cannot
     /// validate an OAuth2 token yet and so can only answer for a user who is already a member.
     /// </summary>
