@@ -18,6 +18,7 @@ internal static class MemberRoutes
         RouteBinding.Of("GET /guilds/{guild_id}/members", ListMembers, MemberValidators.ValidateListMembers),
         RouteBinding.Of("GET /guilds/{guild_id}/members/search", SearchMembers, MemberValidators.ValidateSearchMembers),
         RouteBinding.Of("PATCH /guilds/{guild_id}/members/@me", ModifyCurrentMember, MemberValidators.ValidateModifyCurrentMember),
+        RouteBinding.Of("POST /guilds/{guild_id}/members-search", SearchMemberInfos, MemberSearchValidators.ValidateSearch),
         RouteBinding.Of("GET /guilds/{guild_id}/members/{user_id}", GetMember, MemberValidators.ValidateMemberRoute),
         RouteBinding.Of("PATCH /guilds/{guild_id}/members/{user_id}", ModifyMember, MemberValidators.ValidateModifyMember),
         RouteBinding.Of("PUT /guilds/{guild_id}/members/{user_id}", AddMember, MemberValidators.ValidateAddMember),
@@ -41,6 +42,15 @@ internal static class MemberRoutes
         var result = request.State.SearchGuildMembers(StateCaller.Bot, query.GuildId, query.Query, query.Limit);
         return result.TryGetValue(out var members)
             ? RestResult.Ok([.. members.Select(MemberWire.ToMember)], FakeDiscordJsonContext.Default.ListGuildMemberResponse)
+            : DiscordError.FromStateFailure(result.Failure);
+    }
+
+    private static RestResult SearchMemberInfos(FakeRestRequest request)
+    {
+        var search = request.GetPayload<SearchMembersInput>();
+        var result = request.State.SearchGuildMembersPage(StateCaller.Bot, search);
+        return result.TryGetValue(out var page)
+            ? RestResult.Ok(MemberWire.ToSearchResponse(search.GuildId, page), FakeDiscordJsonContext.Default.GuildMembersSearchResponse)
             : DiscordError.FromStateFailure(result.Failure);
     }
 

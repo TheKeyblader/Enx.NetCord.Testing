@@ -56,3 +56,46 @@ internal sealed class GuildMemberResponse
     [JsonPropertyName("communication_disabled_until")]
     public string? CommunicationDisabledUntil { get; init; }
 }
+
+/// <summary>
+/// The body answered by <c>POST /guilds/{guild_id}/members-search</c>, a route Discord does not document: NetCord reads only
+/// <c>members</c>; the other properties are what Discord's own client is reported to receive (hypothesis, see the parity row).
+/// </summary>
+internal sealed class GuildMembersSearchResponse
+{
+    /// <summary>Gets the guild ID, a snowflake string.</summary>
+    [JsonPropertyName("guild_id")]
+    public required string GuildId { get; init; }
+
+    /// <summary>Gets the page, by descending <c>(joined_at, user_id)</c>.</summary>
+    [JsonPropertyName("members")]
+    public required List<GuildMemberSearchEntryResponse> Members { get; init; }
+
+    /// <summary>Gets the number of members in the page.</summary>
+    [JsonPropertyName("page_result_count")]
+    public required int PageResultCount { get; init; }
+
+    /// <summary>Gets the number of members that match the search, whatever the page.</summary>
+    [JsonPropertyName("total_result_count")]
+    public required int TotalResultCount { get; init; }
+}
+
+/// <summary>One result of a member search: the member and how they joined (not modeled: always unspecified).</summary>
+internal sealed class GuildMemberSearchEntryResponse
+{
+    /// <summary>Gets the member.</summary>
+    [JsonPropertyName("member")]
+    public required GuildMemberResponse Member { get; init; }
+
+    /// <summary>Gets the code of the invite the member joined with; always <see langword="null"/> (joins are not traced).</summary>
+    [JsonPropertyName("source_invite_code")]
+    public string? SourceInviteCode { get; init; }
+
+    /// <summary>Gets how the member joined; always <c>0</c> (unspecified, not a NetCord <c>GuildUserJoinSourceType</c> value; UR-028).</summary>
+    [JsonPropertyName("join_source_type")]
+    public required int JoinSourceType { get; init; }
+
+    /// <summary>Gets the ID of the member who invited them; always <see langword="null"/>.</summary>
+    [JsonPropertyName("inviter_id")]
+    public string? InviterId { get; init; }
+}
