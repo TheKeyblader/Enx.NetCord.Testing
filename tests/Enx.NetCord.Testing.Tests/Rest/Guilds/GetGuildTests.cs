@@ -28,7 +28,8 @@ public sealed class GetGuildTests
         Assert.Equal((guild.Id, "Test"), (read.Id, read.Name));
         Assert.Null(read.IconHash);
         Assert.Null(read.Description);
-        Assert.Equal(discord.ApplicationId, read.OwnerId); // a guild without owner in the state belongs to the bot that reads it
+        Assert.Equal(guild.OwnerId, read.OwnerId);
+        Assert.NotEqual(discord.ApplicationId, read.OwnerId); // the default owner is a synthetic member, not the bot
         Assert.Equal((300, VerificationLevel.None, "en-US"), (read.AfkTimeout, read.VerificationLevel, read.PreferredLocale));
         Assert.Equal([guild.Id, moderators], read.Roles.Keys.Order());
         Assert.Equal("@everyone", read.EveryoneRole!.Name);
@@ -39,16 +40,45 @@ public sealed class GetGuildTests
 
     [Fact]
     [Parity("GET /guilds/{guild_id}")]
-    public async Task GetGuildAsync_WithOwnerSeededByTheState_ReportsThatOwner()
+    public async Task GetGuildAsync_WithOwnerId_ReportsThatOwnerWhoIsAMember()
     {
         await using var discord = FakeDiscord.Create();
         var alice = discord.Seed.User("alice");
-        var guild = discord.State.CreateGuild(new CreateGuildInput("Owned", OwnerId: alice, WithBot: true)).Value.Guild;
+        var guild = discord.Seed.Guild("Owned", ownerId: alice);
+        using var rest = discord.CreateRestClient();
+
+        var read = await rest.GetGuildAsync(guild.Id, cancellationToken: Ct);
+        var owner = await rest.GetGuildUserAsync(guild.Id, alice, cancellationToken: Ct);
+
+        Assert.Equal(alice, read.OwnerId);
+        Assert.Equal(alice, owner.Id);
+    }
+
+    [Fact]
+    [Parity("GET /guilds/{guild_id}")]
+    public async Task GetGuildAsync_BotIsTheOwner_ReportsTheBot()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Mine", ownerId: discord.ApplicationId);
         using var rest = discord.CreateRestClient();
 
         var read = await rest.GetGuildAsync(guild.Id, cancellationToken: Ct);
 
-        Assert.Equal(alice, read.OwnerId);
+        Assert.Equal(discord.ApplicationId, read.OwnerId);
+    }
+
+    [Fact]
+    [Parity("GET /guilds/{guild_id}")]
+    public async Task GetGuildAsync_DefaultOwner_IsAReadableUserNamedOwner()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        var read = await rest.GetGuildAsync(guild.Id, cancellationToken: Ct);
+        var owner = await rest.GetUserAsync(read.OwnerId, cancellationToken: Ct);
+
+        Assert.Equal(("owner", false), (owner.Username, owner.IsBot));
     }
 
     [Fact]
@@ -64,7 +94,7 @@ public sealed class GetGuildTests
         var read = await rest.GetGuildAsync(guild.Id, withCounts: true, cancellationToken: Ct);
         var without = await rest.GetGuildAsync(guild.Id, withCounts: false, cancellationToken: Ct);
 
-        Assert.Equal((3, 0), (read.ApproximateUserCount, read.ApproximatePresenceCount)); // the bot and two members
+        Assert.Equal((4, 0), (read.ApproximateUserCount, read.ApproximatePresenceCount)); // the bot, the owner and two members
         Assert.Null(without.ApproximateUserCount);
         Assert.Null(without.ApproximatePresenceCount);
     }
@@ -158,7 +188,7 @@ public sealed class GetGuildTests
         var preview = await rest.GetGuildPreviewAsync(guild.Id, cancellationToken: Ct);
 
         Assert.Equal((guild.Id, "Test"), (preview.Id, preview.Name));
-        Assert.Equal((2, 0), (preview.ApproximateUserCount, preview.ApproximatePresenceCount));
+        Assert.Equal((3, 0), (preview.ApproximateUserCount, preview.ApproximatePresenceCount)); // the bot, the owner and alice
         Assert.Empty(preview.Features);
         Assert.Empty(preview.Emojis);
         Assert.Empty(preview.Stickers);
@@ -206,7 +236,7 @@ public sealed class GetGuildTests
         var body = discord.Recorded.Requests[^1].ResponseBody!.Value;
 
         Assert.Equal(Raw(guild.Id), body.GetProperty("id").GetString());
-        Assert.Equal(Raw(discord.ApplicationId), body.GetProperty("owner_id").GetString());
+        Assert.Equal(Raw(guild.OwnerId), body.GetProperty("owner_id").GetString());
         Assert.Equal(JsonValueKind.Null, body.GetProperty("icon").ValueKind);
         Assert.Equal(JsonValueKind.Array, body.GetProperty("features").ValueKind);
         Assert.Equal(JsonValueKind.Null, body.GetProperty("incidents_data").ValueKind);

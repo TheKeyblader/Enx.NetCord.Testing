@@ -248,15 +248,17 @@ public sealed class BanUserTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var alice = discord.Seed.User("alice");
-        var owned = discord.State.CreateGuild(new CreateGuildInput("Owned", OwnerId: alice, WithBot: true)).Value.Guild;
-        discord.State.AddMember(StateCaller.Fixture, new AddMemberInput(owned.Id, alice));
+        var owned = discord.Seed.Guild("Owned", ownerId: alice);
         using var rest = discord.CreateRestClient();
 
         var itself = await Assert.ThrowsAsync<RestException>(() => rest.BanGuildUserAsync(guild.Id, discord.ApplicationId, cancellationToken: Ct));
         var owner = await Assert.ThrowsAsync<RestException>(() => rest.BanGuildUserAsync(owned.Id, alice, cancellationToken: Ct));
+        var defaultOwner = await Assert.ThrowsAsync<RestException>(() => rest.BanGuildUserAsync(guild.Id, guild.OwnerId, cancellationToken: Ct));
 
         AssertError(itself, HttpStatusCode.Forbidden, 50013);
         AssertError(owner, HttpStatusCode.Forbidden, 50013);
+        AssertError(defaultOwner, HttpStatusCode.Forbidden, 50013);
+        Assert.Null(discord.State.FindBan(guild.Id, guild.OwnerId));
         Assert.Null(discord.State.FindBan(guild.Id, discord.ApplicationId));
         Assert.Null(discord.State.FindBan(owned.Id, alice));
         Assert.NotNull(discord.State.FindMember(owned.Id, alice));

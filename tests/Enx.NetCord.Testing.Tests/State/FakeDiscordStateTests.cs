@@ -330,7 +330,7 @@ public sealed class FakeDiscordStateTests
 
         Assert.Throws<InvalidOperationException>(() => state.CreateUser(new CreateUserInput("a", Id: guild.Id)));
 
-        Assert.Empty(state.TakeProjection().Users);
+        Assert.Equal([guild.OwnerId], state.TakeProjection().Users.Select(u => u.Id)); // only the guild's owner: nothing was added
         Assert.Empty(Drain(subscription));
     }
 
@@ -569,7 +569,7 @@ public sealed class FakeDiscordStateTests
 
         Assert.Equal([role.Id], member.RoleIds);
         Assert.Equal("nick", member.Nick);
-        Assert.Equal([user.Id], state.ListGuildMembers(StateCaller.Fixture, guild.Id).Value.Select(m => m.UserId));
+        Assert.Equal([guild.OwnerId, user.Id], state.ListGuildMembers(StateCaller.Fixture, guild.Id).Value.Select(m => m.UserId).Order());
     }
 
     [Fact]

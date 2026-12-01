@@ -62,7 +62,9 @@ public sealed class DiscordSeedTests
 
         var guild = discord.Seed.Guild("Test");
 
-        var created = Assert.IsType<GuildCreated>(Assert.Single(StateTestSupport.Drain(subscription)));
+        var changes = StateTestSupport.Drain(subscription);
+        Assert.IsType<UserCreated>(changes[0]); // the synthetic owner comes first
+        var created = Assert.IsType<GuildCreated>(Assert.Single(changes.Skip(1)));
         Assert.Equal(guild.Id, created.Guild.Id);
         Assert.Empty(discord.Journal.Snapshot());
     }
@@ -75,15 +77,113 @@ public sealed class DiscordSeedTests
 
         var guild = discord.Seed.Guild("Test");
 
-        var created = Assert.IsType<GuildCreated>(Assert.Single(StateTestSupport.Drain(subscription)));
+        var created = Assert.IsType<GuildCreated>(StateTestSupport.Drain(subscription)[1]);
         var membership = discord.State.FindMember(guild.Id, discord.ApplicationId)!;
         Assert.Equal(membership, created.BotMember);
         Assert.Empty(membership.RoleIds);
         Assert.Equal(created.Guild.CreatedAt, membership.JoinedAt); // virtual clock: creation and join share the instant
         Assert.Equal(
-            discord.ApplicationId,
-            Assert.Single(discord.State.ListGuildMembers(StateCaller.Fixture, guild.Id).Value).UserId);
+            [discord.ApplicationId, guild.OwnerId],
+            discord.State.ListGuildMembers(StateCaller.Fixture, guild.Id).Value.Select(m => m.UserId).Order());
         Assert.NotNull(discord.State.GetGuild(StateCaller.Bot, guild.Id).Value);
+    }
+
+    [Fact]
+    public async Task Guild_Default_IsOwnedByANewOrdinaryUserWhoIsAMemberFromTheSameCommitWithoutMemberAdded()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var subscription = discord.State.SubscribeGateway();
+
+        var guild = discord.Seed.Guild("Test");
+
+        var changes = StateTestSupport.Drain(subscription);
+        Assert.Equal(2, changes.Count); // UserCreated then GuildCreated: no MemberAdded
+        var user = Assert.IsType<UserCreated>(changes[0]).User;
+        var created = Assert.IsType<GuildCreated>(changes[1]);
+        Assert.Equal(guild.OwnerId, user.Id);
+        Assert.Equal(("owner", false, null), (user.Username, user.IsBot, user.GlobalName));
+        Assert.NotEqual(discord.ApplicationId, guild.OwnerId);
+        Assert.Equal(guild.OwnerId, created.Guild.OwnerId);
+        var membership = discord.State.FindMember(guild.Id, guild.OwnerId)!;
+        Assert.Equal(membership, created.OwnerMember);
+        Assert.Empty(membership.RoleIds);
+        Assert.Equal(created.Guild.CreatedAt, membership.JoinedAt);
+        Assert.Empty(discord.Journal.Snapshot());
+    }
+
+    [Fact]
+    public async Task Guild_OwnerId_MakesThatUserTheOwnerAndAMemberAndAllocatesNothingMore()
+    {
+        await using var discord = FakeDiscord.Create();
+        var alice = discord.Seed.User("alice");
+        using var subscription = discord.State.SubscribeGateway();
+
+        var guild = discord.Seed.Guild("Alice's", ownerId: alice);
+        var next = discord.Seed.User("bob");
+
+        Assert.Equal(alice, guild.OwnerId);
+        var created = Assert.IsType<GuildCreated>(Assert.Single(StateTestSupport.Drain(subscription).Take(1))); // no UserCreated first
+        Assert.Equal(alice, created.OwnerMember.UserId);
+        Assert.NotNull(discord.State.FindMember(guild.Id, alice));
+        Assert.Throws<InvalidOperationException>(() => guild.Member(alice));
+        Assert.Equal(guild.Id + 1, next); // only the guild's ID was consumed
+    }
+
+    [Fact]
+    public async Task Guild_BotAsOwner_HasASingleMembershipAndWithoutTheBotThrowsArgumentException()
+    {
+        await using var discord = FakeDiscord.Create();
+
+        var mine = discord.Seed.Guild("Mine", ownerId: discord.ApplicationId);
+        var exception = Assert.Throws<ArgumentException>(
+            () => discord.Seed.Guild("Nowhere", withBot: false, ownerId: discord.ApplicationId));
+
+        Assert.Equal(discord.ApplicationId, mine.OwnerId);
+        Assert.Equal([discord.ApplicationId], discord.State.ListGuildMembers(StateCaller.Fixture, mine.Id).Value.Select(m => m.UserId));
+        Assert.Equal("ownerId", exception.ParamName);
+        Assert.Single(discord.State.TakeProjection().Guilds);
+    }
+
+    [Fact]
+    public async Task Guild_UnknownOwner_ThrowsWithoutCreatingAnythingOrConsumingAnId()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var subscription = discord.State.SubscribeGateway();
+
+        var exception = Assert.Throws<InvalidOperationException>(() => discord.Seed.Guild("Test", ownerId: 424242));
+
+        Assert.Contains("424242", exception.Message, StringComparison.Ordinal);
+        Assert.Empty(StateTestSupport.Drain(subscription));
+        Assert.Empty(subscription.Initial.Guilds);
+        await using var control = FakeDiscord.Create();
+        Assert.Equal(control.Seed.Guild("Test").Id, discord.Seed.Guild("Test").Id);
+    }
+
+    [Fact]
+    public async Task Guild_ExplicitId_DoesNotFixTheOwnerIdWhichIsAllocated()
+    {
+        await using var discord = FakeDiscord.Create();
+        var id = StateTestSupport.IdAt(new DateTimeOffset(2019, 5, 6, 7, 8, 9, 10, TimeSpan.Zero), counter: 7);
+
+        var guild = discord.Seed.Guild("Old", id);
+
+        Assert.Equal(id, guild.Id);
+        Assert.NotEqual(id, guild.OwnerId);
+        Assert.Equal(discord.State.FindGuild(guild.Id)!.OwnerId, guild.OwnerId);
+        Assert.Equal(VirtualTimeProvider.DefaultNow, discord.State.FindUser(guild.OwnerId)!.CreatedAt); // the clock, not the explicit ID's 2019 date
+    }
+
+    [Fact]
+    public async Task Guild_TwoGuildsByDefault_HaveDistinctOwners()
+    {
+        await using var discord = FakeDiscord.Create();
+
+        var one = discord.Seed.Guild("One");
+        var two = discord.Seed.Guild("Two");
+
+        Assert.NotEqual(one.OwnerId, two.OwnerId);
+        Assert.Null(discord.State.FindMember(one.Id, two.OwnerId));
+        Assert.Null(discord.State.FindMember(two.Id, one.OwnerId));
     }
 
     [Fact]
@@ -97,11 +197,11 @@ public sealed class DiscordSeedTests
         var carol = elsewhere.Member("carol");
         channel.Message("hi", carol);
 
-        Assert.Null(Assert.IsType<GuildCreated>(StateTestSupport.Drain(subscription)[0]).BotMember);
+        Assert.Null(Assert.IsType<GuildCreated>(StateTestSupport.Drain(subscription)[1]).BotMember);
         Assert.Null(discord.State.FindMember(elsewhere.Id, discord.ApplicationId));
         Assert.Equal(StateFailureKind.UnknownGuild, discord.State.GetGuild(StateCaller.Bot, elsewhere.Id).Failure.Kind);
         Assert.Equal(StateFailureKind.MissingAccess, discord.State.GetChannel(StateCaller.Bot, channel.Id).Failure.Kind);
-        Assert.Equal([carol], discord.State.ListGuildMembers(StateCaller.Fixture, elsewhere.Id).Value.Select(m => m.UserId));
+        Assert.Equal([elsewhere.OwnerId, carol], discord.State.ListGuildMembers(StateCaller.Fixture, elsewhere.Id).Value.Select(m => m.UserId));
     }
 
     [Fact]
@@ -189,7 +289,7 @@ public sealed class DiscordSeedTests
     public async Task TextChannel_UnknownGuild_ThrowsInvalidOperationExceptionWithoutMutationOrNotification()
     {
         await using var discord = FakeDiscord.Create();
-        var orphan = new SeededGuild(discord, 999);
+        var orphan = new SeededGuild(discord, 999, 1);
         using var subscription = discord.State.SubscribeGateway();
 
         var exception = Assert.Throws<InvalidOperationException>(() => orphan.TextChannel("general"));
@@ -218,7 +318,7 @@ public sealed class DiscordSeedTests
     {
         await using var discord = FakeDiscord.Create();
 
-        Assert.Throws<InvalidOperationException>(() => new SeededGuild(discord, 999).Role("reader"));
+        Assert.Throws<InvalidOperationException>(() => new SeededGuild(discord, 999, 1).Role("reader"));
     }
 
     [Fact]
@@ -259,7 +359,7 @@ public sealed class DiscordSeedTests
         await using var discord = FakeDiscord.Create();
         using var subscription = discord.State.SubscribeGateway();
 
-        Assert.Throws<InvalidOperationException>(() => new SeededGuild(discord, 999).Member("alice", id: 77));
+        Assert.Throws<InvalidOperationException>(() => new SeededGuild(discord, 999, 1).Member("alice", id: 77));
 
         Assert.Null(discord.State.FindUser(77));
         Assert.Empty(StateTestSupport.Drain(subscription));
@@ -291,8 +391,8 @@ public sealed class DiscordSeedTests
         Assert.Throws<InvalidOperationException>(() => guild.Member(alice));
 
         Assert.Empty(StateTestSupport.Drain(subscription));
-        // The bot (a member from creation) and alice.
-        Assert.Equal(2, discord.State.ListGuildMembers(StateCaller.Fixture, guild.Id).Value.Length);
+        // The bot and the owner (members from creation) and alice.
+        Assert.Equal(3, discord.State.ListGuildMembers(StateCaller.Fixture, guild.Id).Value.Length);
     }
 
     [Fact]
@@ -304,10 +404,10 @@ public sealed class DiscordSeedTests
         var exception = Assert.Throws<InvalidOperationException>(() => guild.Member(123456));
 
         Assert.Contains("123456", exception.Message, StringComparison.Ordinal);
-        // Only the bot: the failed call added nobody.
+        // Only the bot and the owner: the failed call added nobody.
         Assert.Equal(
-            [discord.ApplicationId],
-            discord.State.ListGuildMembers(StateCaller.Fixture, guild.Id).Value.Select(m => m.UserId));
+            [discord.ApplicationId, guild.OwnerId],
+            discord.State.ListGuildMembers(StateCaller.Fixture, guild.Id).Value.Select(m => m.UserId).Order());
     }
 
     [Fact]
@@ -445,7 +545,7 @@ public sealed class DiscordSeedTests
         Assert.Equal("A", first.State.FindGuild(a.Id)!.Name);
         Assert.Equal("B", second.State.FindGuild(b.Id)!.Name);
         Assert.Single(first.State.TakeProjection().Guilds);
-        Assert.Empty(second.State.TakeProjection().Users.Where(u => !u.IsBot));
+        Assert.Equal(b.OwnerId, Assert.Single(second.State.TakeProjection().Users, u => !u.IsBot).Id); // only the guild's own owner
     }
 
     [Fact]
@@ -457,6 +557,6 @@ public sealed class DiscordSeedTests
         var ids = Enumerable.Range(0, 500).Select(i => guild.Member($"member-{i}")).ToList();
 
         Assert.Equal(500, ids.Distinct().Count());
-        Assert.Equal(501, discord.State.ListGuildMembers(StateCaller.Fixture, guild.Id).Value.Length); // 500 + the bot
+        Assert.Equal(502, discord.State.ListGuildMembers(StateCaller.Fixture, guild.Id).Value.Length); // 500 + the bot + the owner
     }
 }

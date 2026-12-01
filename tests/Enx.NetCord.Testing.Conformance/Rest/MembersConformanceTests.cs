@@ -80,7 +80,7 @@ public sealed class MembersConformanceTests
             ids.Add(member.Id);
         }
 
-        Assert.Equal(3, ids.Count);
+        Assert.Equal(4, ids.Count); // the bot, the owner, alice and bob
         ContractAssert.Conforms(discord, "GET /guilds/{guild_id}/members");
     }
 

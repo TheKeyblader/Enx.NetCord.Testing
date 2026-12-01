@@ -118,14 +118,14 @@ public sealed class GuildStateTests
 
         var details = state.GetGuildDetails(StateCaller.Bot, guild.Id).Value;
 
-        Assert.Equal(2, details.MemberCount);
+        Assert.Equal(3, details.MemberCount); // the bot, the owner and alice
         Assert.Equal([guild.Id, role.Id], details.Roles.Select(r => r.Id));
         Assert.Equal(guild.Id, details.Guild.Id);
         Assert.NotEqual(0UL, bot);
     }
 
     [Fact]
-    public void EffectiveOwnerId_GuildWithoutStoredOwner_IsTheBotEverywhereTheGuildIsProjected()
+    public void OwnerId_EveryProjectionOfAGuild_ReportsTheStoredOwnerWhoIsAMember()
     {
         var (state, guild, bot) = NewGuildWithBot();
         var alice = state.CreateUser(new CreateUserInput("alice"));
@@ -134,14 +134,93 @@ public sealed class GuildStateTests
 
         var update = state.UpdateGuild(StateCaller.Bot, new UpdateGuildInput(guild.Id, Name: "renamed")).Value.Guild;
 
-        Assert.Null(state.FindGuild(guild.Id)!.OwnerId); // what is stored does not change
-        Assert.Equal(bot, guild.EffectiveOwnerId);
-        Assert.Equal(bot, state.FindGuild(guild.Id)!.EffectiveOwnerId);
-        Assert.Equal(bot, state.GetGuild(StateCaller.Bot, guild.Id).Value.EffectiveOwnerId);
-        Assert.Equal(bot, update.EffectiveOwnerId);
-        Assert.Equal(bot, Assert.IsType<GuildUpdated>(Assert.Single(Drain(subscription))).Guild.EffectiveOwnerId);
-        Assert.Equal(bot, state.TakeProjection().Guilds.Single(g => g.Id == guild.Id).EffectiveOwnerId);
-        Assert.Equal(alice.Id, owned.EffectiveOwnerId);
+        Assert.NotEqual(bot, guild.OwnerId); // the default owner is a synthetic user, not the bot
+        Assert.NotEqual(0UL, guild.OwnerId);
+        Assert.Equal(guild.OwnerId, state.FindGuild(guild.Id)!.OwnerId);
+        Assert.Equal(guild.OwnerId, state.GetGuild(StateCaller.Bot, guild.Id).Value.OwnerId);
+        Assert.Equal(guild.OwnerId, update.OwnerId);
+        Assert.Equal(guild.OwnerId, Assert.IsType<GuildUpdated>(Assert.Single(Drain(subscription))).Guild.OwnerId);
+        Assert.Equal(guild.OwnerId, state.TakeProjection().Guilds.Single(g => g.Id == guild.Id).OwnerId);
+        Assert.Equal(alice.Id, owned.OwnerId);
+        Assert.NotNull(state.FindMember(guild.Id, guild.OwnerId));
+        Assert.NotNull(state.FindMember(owned.Id, alice.Id));
+    }
+
+    [Fact]
+    public void CreateGuild_NoOwner_CreatesTheOwnerAfterTheGuildAndPublishesTheUserFirst()
+    {
+        var state = NewState();
+        state.CreateBotIdentity(new CreateBotIdentityInput("bot"));
+        using var subscription = state.SubscribeGateway();
+
+        var creation = state.CreateGuild(new CreateGuildInput("g")).Value;
+
+        var owner = state.FindUser(creation.Guild.OwnerId)!;
+        Assert.Equal("owner", owner.Username);
+        Assert.False(owner.IsBot);
+        Assert.True(creation.Guild.OwnerId > creation.Guild.Id);
+        Assert.Equal(creation.OwnerMember, state.FindMember(creation.Guild.Id, owner.Id));
+        Assert.Null(creation.BotMember);
+        var facts = Drain(subscription);
+        Assert.Equal(owner, Assert.IsType<UserCreated>(facts[0]).User);
+        Assert.Equal(creation.OwnerMember, Assert.IsType<GuildCreated>(facts[1]).OwnerMember);
+        Assert.Equal(2, facts.Count);
+    }
+
+    [Fact]
+    public void CreateGuild_WithOwnerId_AllocatesNothingForTheOwnerAndTheOwnerJoins()
+    {
+        var counter = 0UL;
+        var ids = new ScriptedGenerator(timestamp => IdAt(timestamp, ++counter));
+        var state = NewState(ids: ids);
+        state.CreateBotIdentity(new CreateBotIdentityInput("bot", Id: 1));
+        var alice = state.CreateUser(new CreateUserInput("alice", Id: 2));
+        var calls = ids.Calls;
+
+        var creation = state.CreateGuild(new CreateGuildInput("g", OwnerId: alice.Id)).Value;
+
+        Assert.Equal(calls + 1, ids.Calls);
+        Assert.Equal(alice.Id, creation.Guild.OwnerId);
+        Assert.Equal((creation.Guild.Id, alice.Id), (creation.OwnerMember.GuildId, creation.OwnerMember.UserId));
+    }
+
+    [Fact]
+    public void CreateGuild_UnknownOwner_FailsBeforeAnyAllocation()
+    {
+        var ids = new ScriptedGenerator(timestamp => IdAt(timestamp, 1));
+        var state = NewState(ids: ids);
+        using var subscription = state.SubscribeGateway();
+
+        var result = state.CreateGuild(new CreateGuildInput("g", OwnerId: 999));
+
+        Assert.Equal(new StateFailure(StateFailureKind.UnknownUser, 999), result.Failure);
+        Assert.Equal(0, ids.Calls);
+        Assert.Empty(Drain(subscription));
+        Assert.Empty(state.TakeProjection().Guilds);
+    }
+
+    [Fact]
+    public void CreateGuild_BotOwnerWithBot_HasASingleMembership()
+    {
+        var state = NewState();
+        var bot = state.CreateBotIdentity(new CreateBotIdentityInput("bot")).User.Id;
+
+        var creation = state.CreateGuild(new CreateGuildInput("g", OwnerId: bot, WithBot: true)).Value;
+
+        Assert.Equal(bot, creation.Guild.OwnerId);
+        Assert.Equal(creation.BotMember, creation.OwnerMember);
+        Assert.Equal([bot], state.ListGuildMembers(StateCaller.Fixture, creation.Guild.Id).Value.Select(m => m.UserId));
+    }
+
+    [Fact]
+    public void CreateGuild_BotOwnerWithoutBot_ThrowsBeforeAnyCommit()
+    {
+        var state = NewState();
+        var bot = state.CreateBotIdentity(new CreateBotIdentityInput("bot")).User.Id;
+
+        Assert.Throws<ArgumentException>(() => state.CreateGuild(new CreateGuildInput("g", OwnerId: bot)));
+
+        Assert.Empty(state.TakeProjection().Guilds);
     }
 
     [Fact]

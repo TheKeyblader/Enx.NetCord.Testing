@@ -27,14 +27,18 @@ public sealed class GuildAccessTests
 
         var creation = CreateGuild(state, "g", withBot: true);
 
-        var created = Assert.IsType<GuildCreated>(Assert.Single(Drain(subscription)));
+        var facts = Drain(subscription);
+        Assert.IsType<UserCreated>(facts[0]); // the synthetic owner, before the guild
+        var created = Assert.IsType<GuildCreated>(Assert.Single(facts.Skip(1)));
         Assert.Equal(creation.Guild, created.Guild);
         Assert.Equal(creation.Everyone, created.Everyone);
         var member = Assert.IsType<MemberSnapshot>(created.BotMember);
         Assert.Equal((creation.Guild.Id, botId), (member.GuildId, member.UserId));
         Assert.Equal(member, creation.BotMember);
         Assert.Equal(member, state.FindMember(creation.Guild.Id, botId));
-        Assert.Equal([botId], state.ListGuildMembers(StateCaller.Fixture, creation.Guild.Id).Value.Select(m => m.UserId));
+        Assert.Equal(
+            new[] { botId, creation.Guild.OwnerId }.Order(),
+            state.ListGuildMembers(StateCaller.Fixture, creation.Guild.Id).Value.Select(m => m.UserId));
     }
 
     [Fact]
@@ -47,7 +51,7 @@ public sealed class GuildAccessTests
         Assert.Equal(Start, member.JoinedAt);
         Assert.Empty(member.RoleIds);
         Assert.Null(member.Nick);
-        Assert.Null(state.FindGuild(member.GuildId)!.OwnerId);
+        Assert.NotEqual(member.UserId, state.FindGuild(member.GuildId)!.OwnerId); // the owner is a synthetic user, not the bot
     }
 
     [Fact]
@@ -74,9 +78,9 @@ public sealed class GuildAccessTests
         var creation = CreateGuild(state, "g", withBot: false);
 
         Assert.Null(creation.BotMember);
-        Assert.Null(Assert.IsType<GuildCreated>(Assert.Single(Drain(subscription))).BotMember);
+        Assert.Null(Assert.IsType<GuildCreated>(Drain(subscription)[1]).BotMember);
         Assert.Null(state.FindMember(creation.Guild.Id, botId));
-        Assert.Empty(state.ListGuildMembers(StateCaller.Fixture, creation.Guild.Id).Value);
+        Assert.Equal([creation.Guild.OwnerId], state.ListGuildMembers(StateCaller.Fixture, creation.Guild.Id).Value.Select(m => m.UserId));
     }
 
     [Fact]
@@ -186,7 +190,7 @@ public sealed class GuildAccessTests
 
         Assert.Single(state.ListGuildRoles(StateCaller.Bot, guild.Id).Value);
         Assert.Empty(state.ListGuildChannels(StateCaller.Bot, guild.Id).Value);
-        Assert.Equal([botId], state.ListGuildMembers(StateCaller.Bot, guild.Id).Value.Select(m => m.UserId));
+        Assert.Equal([botId, guild.OwnerId], state.ListGuildMembers(StateCaller.Bot, guild.Id).Value.Select(m => m.UserId).Order());
     }
 
     [Fact]

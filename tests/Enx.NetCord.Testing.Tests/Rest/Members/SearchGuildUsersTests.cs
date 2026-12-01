@@ -65,7 +65,8 @@ public sealed class SearchGuildUsersTests
 
         var infos = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id));
 
-        Assert.Equal([ids[2], ids[1], ids[0], discord.ApplicationId], infos.Select(info => info.User.Id));
+        // The bot and the owner joined together at the start: the owner has the larger ID, so it comes first of the two.
+        Assert.Equal([ids[2], ids[1], ids[0], guild.OwnerId, discord.ApplicationId], infos.Select(info => info.User.Id));
         Assert.Equal(["carol", "bob", "alice"], infos.Take(3).Select(info => info.User.Username));
         Assert.All(infos, info =>
         {
@@ -90,7 +91,7 @@ public sealed class SearchGuildUsersTests
 
         var infos = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id));
 
-        Assert.Equal(new[] { discord.ApplicationId, alice, bob }.OrderDescending(), infos.Select(info => info.User.Id));
+        Assert.Equal(new[] { discord.ApplicationId, guild.OwnerId, alice, bob }.OrderDescending(), infos.Select(info => info.User.Id));
     }
 
     [Fact]
@@ -208,9 +209,9 @@ public sealed class SearchGuildUsersTests
 
         var infos = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties { BatchSize = 2 }));
 
-        Assert.Equal([.. ids.Reverse(), discord.ApplicationId], infos.Select(info => info.User.Id));
+        Assert.Equal([.. ids.Reverse(), guild.OwnerId, discord.ApplicationId], infos.Select(info => info.User.Id));
         var requests = discord.Recorded.Requests;
-        Assert.Equal(4, requests.Count); // 2 + 2 + 2, then an empty page because the total is a multiple of the batch size
+        Assert.Equal(4, requests.Count); // 2 + 2 + 2, then a short page of one (seven members: five joiners, the owner and the bot)
         Assert.False(requests[0].RequestBody!.Value.TryGetProperty("after", out _));
         var cursor = requests[1].RequestBody!.Value.GetProperty("after");
         Assert.Equal(infos[1].User.JoinedAt!.Value.ToUnixTimeMilliseconds(), cursor.GetProperty("guild_joined_at").GetInt64());
@@ -229,7 +230,7 @@ public sealed class SearchGuildUsersTests
 
         var infos = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties { Direction = PaginationDirection.After, BatchSize = 2 }));
 
-        Assert.Equal([discord.ApplicationId, .. ids], infos.Select(info => info.User.Id));
+        Assert.Equal([discord.ApplicationId, guild.OwnerId, .. ids], infos.Select(info => info.User.Id));
         var requests = discord.Recorded.Requests;
         Assert.True(requests[0].RequestBody!.Value.TryGetProperty("before", out _)); // NetCord starts from the smallest possible cursor
         Assert.False(requests[0].RequestBody!.Value.TryGetProperty("after", out _));
@@ -248,7 +249,7 @@ public sealed class SearchGuildUsersTests
         var older = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties { From = new GuildUsersSearchTimestamp(c.JoinedAt, ids[2]) }));
         var newer = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties { From = new GuildUsersSearchTimestamp(c.JoinedAt, ids[2]), Direction = PaginationDirection.After }));
 
-        Assert.Equal([ids[1], ids[0], discord.ApplicationId], older.Select(info => info.User.Id));
+        Assert.Equal([ids[1], ids[0], guild.OwnerId, discord.ApplicationId], older.Select(info => info.User.Id));
         Assert.Equal([ids[3]], newer.Select(info => info.User.Id));
     }
 
@@ -266,7 +267,7 @@ public sealed class SearchGuildUsersTests
 
         var infos = await CollectAsync(rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties { From = new GuildUsersSearchTimestamp(joinedAt, b) }));
 
-        Assert.Equal([a, discord.ApplicationId], infos.Select(info => info.User.Id));
+        Assert.Equal([a, guild.OwnerId, discord.ApplicationId], infos.Select(info => info.User.Id));
         Assert.DoesNotContain(c, infos.Select(info => info.User.Id));
     }
 
@@ -316,7 +317,7 @@ public sealed class SearchGuildUsersTests
         Assert.Equal(Raw(guild.Id), root.GetProperty("guild_id").GetString());
         Assert.Equal(25, root.GetProperty("members").GetArrayLength());
         Assert.Equal(25, root.GetProperty("page_result_count").GetInt32());
-        Assert.Equal(30, root.GetProperty("total_result_count").GetInt32()); // 29 members and the bot
+        Assert.Equal(31, root.GetProperty("total_result_count").GetInt32()); // 29 members, the bot and the owner
         var first = root.GetProperty("members")[0];
         Assert.Equal(0, first.GetProperty("join_source_type").GetInt32());
         Assert.Equal(JsonValueKind.Null, first.GetProperty("source_invite_code").ValueKind);
@@ -366,7 +367,7 @@ public sealed class SearchGuildUsersTests
 
         // The two members just above b, still newest first; not the two newest.
         Assert.Equal([ids[3], ids[2]], before.RootElement.GetProperty("members").EnumerateArray().Select(Id));
-        Assert.Equal(6, before.RootElement.GetProperty("total_result_count").GetInt32()); // the total ignores the page
+        Assert.Equal(7, before.RootElement.GetProperty("total_result_count").GetInt32()); // the total ignores the page
     }
 
     [Fact]
@@ -386,7 +387,7 @@ public sealed class SearchGuildUsersTests
 
         AssertError(unknown, HttpStatusCode.NotFound, 10004);
         AssertError(denied, HttpStatusCode.Forbidden, 50001);
-        Assert.Equal(2, (await CollectAsync(rest.SearchGuildUsersAsync(elsewhere.Id))).Count);
+        Assert.Equal(3, (await CollectAsync(rest.SearchGuildUsersAsync(elsewhere.Id))).Count); // the owner, carol and the bot
     }
 
     [Fact]
@@ -406,7 +407,7 @@ public sealed class SearchGuildUsersTests
         Assert.Equal("NUMBER_TYPE_MIN", Assert.Single(FieldErrors(zero, "limit")).Code);
         Assert.Equal("NUMBER_TYPE_MAX", Assert.Single(FieldErrors(huge, "limit")).Code);
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(text, "limit")).Code);
-        Assert.Equal(1, biggest.RootElement.GetProperty("members").GetArrayLength());
+        Assert.Equal(2, biggest.RootElement.GetProperty("members").GetArrayLength()); // the bot and the owner
     }
 
     [Fact]
@@ -511,7 +512,7 @@ public sealed class SearchGuildUsersTests
             AndQuery = [new SafetySignalsGuildUsersSearchQuery { UnusualAccountActivity = false }],
         }));
 
-        Assert.Equal([alice, discord.ApplicationId], infos.Select(info => info.User.Id));
+        Assert.Equal([alice, guild.OwnerId, discord.ApplicationId], infos.Select(info => info.User.Id));
     }
 
     [Fact]

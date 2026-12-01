@@ -171,13 +171,28 @@ public sealed class UnbanAndBulkBanTests
         await using var discord = FakeDiscord.Create();
         var alice = discord.Seed.User("alice");
         var bob = discord.Seed.User("bob");
-        var owned = discord.State.CreateGuild(new CreateGuildInput("Owned", OwnerId: alice, WithBot: true)).Value.Guild;
+        var owned = discord.Seed.Guild("Owned", ownerId: alice);
         using var rest = discord.CreateRestClient();
 
         var result = await rest.BanGuildUsersAsync(owned.Id, [alice, bob], cancellationToken: Ct);
 
         Assert.Equal([bob], result.BannedUsers);
         Assert.Equal([alice], result.FailedUsers);
+    }
+
+    [Fact]
+    [Parity("POST /guilds/{guild_id}/bulk-ban")]
+    public async Task BanGuildUsersAsync_TheBotAndTheDefaultOwner_AreFailedUsers()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var bob = discord.Seed.User("bob");
+        using var rest = discord.CreateRestClient();
+
+        var result = await rest.BanGuildUsersAsync(guild.Id, [guild.OwnerId, bob, discord.ApplicationId], cancellationToken: Ct);
+
+        Assert.Equal([bob], result.BannedUsers);
+        Assert.Equal([guild.OwnerId, discord.ApplicationId], result.FailedUsers);
     }
 
     [Fact]
