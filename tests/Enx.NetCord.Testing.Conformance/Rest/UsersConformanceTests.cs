@@ -73,6 +73,66 @@ public sealed class UsersConformanceTests
     }
 
     [Fact]
+    [Parity("GET /users/@me/guilds")]
+    public async Task GetCurrentUserGuildsAsync_SeededGuilds_ListsThemAndConformsToMyGuildResponse()
+    {
+        await using var discord = FakeDiscord.Create();
+        var home = discord.Seed.Guild("Home");
+        discord.Seed.Guild("Elsewhere", withBot: false);
+        using var rest = discord.CreateRestClient();
+
+        var guilds = await rest.GetCurrentUserGuildsAsync(new GuildsPaginationProperties { WithCounts = true }).ToListAsync(Ct);
+
+        var listed = Assert.Single(guilds);
+        Assert.Equal(home.Id, listed.Id);
+        Assert.Equal(1, listed.ApproximateUserCount);
+        ContractAssert.Conforms(discord, "GET /users/@me/guilds");
+    }
+
+    [Fact]
+    [Parity("GET /users/@me/guilds")]
+    [Parity("50035")]
+    public async Task GetCurrentUserGuildsAsync_InvalidLimit_Returns50035WithTheDiscordErrorEnvelope()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Get, $"/users/@me/guilds", "?limit=201", cancellationToken: Ct));
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
+        ContractAssert.Conforms(discord, "GET /users/@me/guilds");
+    }
+
+    [Fact]
+    [Parity("DELETE /users/@me/guilds/{guild_id}")]
+    public async Task LeaveGuildAsync_Member_Returns204AndConformsToTheOperation()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        await rest.LeaveGuildAsync(guild.Id, cancellationToken: Ct);
+
+        Assert.Empty(await rest.GetCurrentUserGuildsAsync().ToListAsync(Ct));
+        ContractAssert.Conforms(discord, "DELETE /users/@me/guilds/{guild_id}", "GET /users/@me/guilds");
+    }
+
+    [Fact]
+    [Parity("DELETE /users/@me/guilds/{guild_id}")]
+    [Parity("10004")]
+    public async Task LeaveGuildAsync_UnknownGuild_Returns10004WithTheDiscordErrorEnvelope()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() => rest.LeaveGuildAsync(123456789, cancellationToken: Ct));
+
+        Assert.Equal((HttpStatusCode.NotFound, 10004), (exception.StatusCode, exception.Error!.Code));
+        ContractAssert.Conforms(discord, "DELETE /users/@me/guilds/{guild_id}");
+    }
+
+    [Fact]
     [Parity("POST /users/@me/channels")]
     public async Task GetDMChannelAsync_SeededUser_ReturnsADmChannelAndConformsToPrivateChannelResponse()
     {

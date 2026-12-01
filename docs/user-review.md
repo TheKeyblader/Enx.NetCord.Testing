@@ -488,8 +488,8 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
 
 - **Statut** : Ouvert
 - **Origine** : M1-ADR-04C, [ADR 0014, lot D](adr/0014-private-channels-dm-and-group-dm.md) ; roadmap `PAR-REST-05`
-- **Concerne** : `rest.md` `GET`/`PATCH`/`DELETE /channels/{channel_id}`, `PUT`/`DELETE /channels/{channel_id}/recipients/{user_id}` ; `errors.md` `10003`, `10013`, `50024`, `50025`, `50035`, `50109` ; `gateway.md` `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE`
-- **Hypothèse** :
+- **Concerne** : `rest.md` `GET`/`PATCH`/`DELETE /channels/{channel_id}`, `PUT`/`DELETE /channels/{channel_id}/recipients/{user_id}` ; `errors.md` `10003`, `10013`, `50024`, `50025`, `50035`, `50109` ; `gateway.md` `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE` ; tests (M1-REST-02C2, `9e44a0c`) `Rest/Channels/ModifyGroupDmChannelTests`, `Rest/Channels/DeleteGroupDmChannelTests`, `Rest/Recipients/GroupDmRecipientTests`, `Conformance/Rest/RecipientsConformanceTests`
+- **Hypothèse** (implémentée par M1-REST-02C2 ; `PUT …/recipients` réussi n'existe pas : 403 `50025` même pour un destinataire déjà présent ou le bot ; codes de longueur `BASE_TYPE_MAX_LENGTH`, erratum ADR 0014) :
   - objet : `owner_id` = le bot, `managed: true`, `application_id` = l'application, `recipients` sans le bot ;
   - limites : 10 participants bot compris, 10 groupes actifs ;
   - `PATCH` : `name: ""` efface, `name: null` ne change rien, `icon: null` retire l'icône, icône
@@ -582,6 +582,55 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   rôle retiré du membre ; 6 ⇒ `BIGINT_TYPE_COERCE` ; 7 ⇒ noter l'ordre.
 - **Si différent** : corriger `FakeDiscordState.Roles.cs`, `RoleValidators.cs`, `DiscordError`,
   `errors.md`, `rest.md` et les tests ; le point 5 fixe la traduction de M3-03.
+- **Réponse** : _(à remplir)_
+
+### UR-025 — Guildes de l'utilisateur courant : pagination, départ, propriétaire (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-REST-10 (`09b7ae4`)
+- **Concerne** : `rest.md` `GET /users/@me/guilds`, `DELETE /users/@me/guilds/{guild_id}`, `GET /users/@me/guilds/{guild_id}/member` ; `errors.md` `50055`, `10004`, `50035` ; tests `Rest/Users/CurrentUserGuildsRoutesTests`, `Conformance/Rest/UsersConformanceTests`
+- **Hypothèse** :
+  1. `before` seul ⇒ les `limit` guildes immédiatement sous le curseur, en ordre **décroissant**.
+     Ce choix sert NetCord : `QueryPaginationAsyncEnumerable` prend le dernier élément comme
+     curseur suivant ; des pages croissantes produiraient doublons ou trous. Les docs sont
+     muettes. Alternative : Discord rend des pages croissantes (lecture tierce de discord.py,
+     `data[0]` comme curseur) ; alors `PaginationDirection.Before` de NetCord serait fautif sur
+     cette route et le fake masquerait le bogue.
+  2. `limit` 200 par défaut ; `after` ⇒ croissant ; `before` + `after` ⇒ intersection croissante.
+  3. Départ d'une guilde dont le bot est propriétaire ⇒ 400 `50055 Invalid Guild`.
+  4. Départ d'une guilde inconnue ou sans le bot ⇒ 404 `10004` ; après un départ, `GET /guilds/{id}`
+     ⇒ `10004`, sous-ressources ⇒ 403 `50001` (tableau 04B).
+  5. `GET /users/@me/guilds/{id}/member` avec un jeton Bot ⇒ 401 code `0` (spec : OAuth2 seul) ;
+     fauxcord répond 403 `50001`. La ligne est ➖ (OAuth2 utilisateur hors périmètre).
+  6. Le départ publie `GUILD_DELETE` puis `GUILD_MEMBER_REMOVE` (`user.mdx:325`), traduits en M3-03.
+- **Procédure** (bot de test dans au moins 3 guildes, dont une qu'il possède) :
+  1. `GET /users/@me/guilds?before=<id de la 3ᵉ>&limit=2` ; noter l'ordre.
+  2. `GET /users/@me/guilds` sans `limit` ; noter le nombre maximal.
+  3. `DELETE /users/@me/guilds/<guilde possédée>`.
+  4. `DELETE /users/@me/guilds/$G2`.
+  5. Après un départ réussi de G1 (bot connecté, intents `GUILDS` + `GUILD_MEMBERS`) : noter les
+     dispatchs, puis `GET /guilds/$G1` et `GET /guilds/$G1/channels`.
+  6. `GET /users/@me/guilds/$G1/member` avec le jeton Bot.
+- **Résultat attendu** : 1 ⇒ les 2 guildes juste sous le curseur, ordre décroissant ; 2 ⇒ ≤ 200 ;
+  3 ⇒ 400 `50055` ; 4 ⇒ 404 `10004` ; 5 ⇒ `GUILD_DELETE` puis `GUILD_MEMBER_REMOVE`, puis 404
+  `10004` et 403 `50001` ; 6 ⇒ 401 `0`.
+- **Si différent** : 1 croissant ⇒ aligner le fake sur Discord et remonter le bogue de pagination
+  à NetCord (tâche à créer) ; sinon corriger `FakeDiscordState.Users.cs`, `UserValidators.cs`,
+  `DiscordError`, `rest.md`, `errors.md` et les tests ; 5 fixe la traduction de M3-03.
+- **Réponse** : _(à remplir)_
+
+### UR-026 — Propriétaire par défaut des guildes seedées (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-REST-10 (revue), M1-REST-06 (`GuildSnapshot.EffectiveOwnerId`)
+- **Concerne** : `rest.md` `GET /guilds/{guild_id}`, `GET /users/@me/guilds`, `DELETE /users/@me/guilds/{guild_id}`, `DELETE /guilds/{guild_id}/members/{user_id}` ; `errors.md` `50055`, `50013`
+- **Décision actuelle** : une guilde seedée sans propriétaire stocké rapporte `owner_id` = le bot
+  (`GET /guilds/{id}`), et le kick ou le timeout refusent ce propriétaire effectif ; mais la liste
+  `/users/@me/guilds` rend `owner: false` et le départ est permis, sinon aucune guilde du seed ne
+  serait quittable. Un bot qui compare `RestGuild.OwnerId` à son ID obtient l'inverse de `IsOwner`.
+- **Pistes** : (a) propriétaire synthétique non bot (un utilisateur créé avec la guilde) ;
+  (b) option `owner` sur `Seed.Guild` avec un défaut non bot ; (c) statu quo documenté.
+  Recommandation : (a) ou (b), par amendement de l'ADR 0004 (tâche `architect` M1-ADR-04D).
 - **Réponse** : _(à remplir)_
 
 ## Traités

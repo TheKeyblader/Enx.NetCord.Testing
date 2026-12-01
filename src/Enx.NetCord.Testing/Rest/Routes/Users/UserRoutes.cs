@@ -13,6 +13,11 @@ internal static class UserRoutes
         RouteBinding.Of("PATCH /users/@me", ModifyCurrentUser, UserValidators.ValidateCurrentUserPatch),
         RouteBinding.Of("GET /users/{user_id}", GetUser, UserValidators.ValidateUserId),
         RouteBinding.Of("POST /users/@me/channels", CreateDm, UserValidators.ValidateCreateDm),
+        RouteBinding.Of("GET /users/@me/guilds", ListMyGuilds, UserValidators.ValidateListMyGuilds),
+        RouteBinding.Of("DELETE /users/@me/guilds/{guild_id}", LeaveGuild, UserValidators.ValidateLeaveGuild),
+
+        // GET /users/@me/guilds/{guild_id}/member has no handler: the spec accepts only an OAuth2 token with the `guilds.members.read`
+        // scope, and the fake has no Bearer identity, so the pipeline answers 401 to the bot before any handler (ADR 0005).
     ];
 
     private static RestResult GetCurrentUser(FakeRestRequest request)
@@ -39,6 +44,19 @@ internal static class UserRoutes
         => request.State.FindUser(request.GetPayload<ulong>()) is { } user
             ? RestResult.Ok(UserWire.ToUser(user), FakeDiscordJsonContext.Default.UserResponse)
             : DiscordError.UnknownUser();
+
+    private static RestResult ListMyGuilds(FakeRestRequest request)
+    {
+        var query = request.GetPayload<ListMyGuildsRequest>();
+        var guilds = request.State.ListCurrentUserGuilds(StateCaller.Bot, query.Before, query.After, query.Limit);
+        return RestResult.Ok([.. guilds.Select(guild => UserWire.ToMyGuild(guild, query.WithCounts))], FakeDiscordJsonContext.Default.ListMyGuildResponse);
+    }
+
+    private static RestResult LeaveGuild(FakeRestRequest request)
+    {
+        var result = request.State.LeaveGuild(StateCaller.Bot, request.GetPayload<ulong>());
+        return result.IsSuccess ? RestResult.NoContent() : DiscordError.FromStateFailure(result.Failure);
+    }
 
     private static RestResult CreateDm(FakeRestRequest request)
     {

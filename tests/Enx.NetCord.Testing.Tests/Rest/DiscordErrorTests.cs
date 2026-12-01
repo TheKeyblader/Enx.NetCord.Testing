@@ -192,6 +192,17 @@ public sealed class DiscordErrorTests
         Assert.Equal(50007, simple.Code);
     }
 
+    [Fact]
+    [Parity("50055")]
+    public void FromStateFailure_CannotLeaveOwnedGuild_Maps50055()
+    {
+        var error = DiscordError.FromStateFailure(new StateFailure(StateFailureKind.CannotLeaveOwnedGuild, 1));
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50055, "Invalid Guild"), (error.Status, error.Code, error.Message));
+        Assert.True(DiscordError.TryCreateSimple(HttpStatusCode.BadRequest, 50055, out var simple));
+        Assert.Equal(50055, simple.Code);
+    }
+
     [Theory]
     [InlineData((int)StateFailureKind.MaxGroupDms)]
     [InlineData((int)StateFailureKind.NotChannelRecipient)]

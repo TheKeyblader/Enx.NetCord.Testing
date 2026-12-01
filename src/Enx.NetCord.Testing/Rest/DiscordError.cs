@@ -56,6 +56,13 @@ internal sealed class DiscordError
     /// <returns>The error.</returns>
     public static DiscordError MissingAccess() => new(HttpStatusCode.Forbidden, 50001, "Missing Access");
 
+    /// <summary>
+    /// 400 with code 50055: the guild is invalid for the action; the fake answers it when the bot leaves a guild it owns. The code and
+    /// message are documented; the status and the use are hypotheses (see <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError InvalidGuild() => new(HttpStatusCode.BadRequest, 50055, "Invalid Guild");
+
     /// <summary>404 with code 10008.</summary>
     /// <returns>The error.</returns>
     public static DiscordError UnknownMessage() => new(HttpStatusCode.NotFound, 10008, "Unknown Message");
@@ -208,6 +215,11 @@ internal sealed class DiscordError
     public static DiscordError ChannelParentFull(int? index = null)
         => InvalidFormBody(new FormErrors().Add(ParentPath(index), "CHANNEL_PARENT_MAX_CHANNELS", "Maximum number of channels in category reached (50)"));
 
+    /// <summary>400 <c>50035</c> on <c>icon</c>: the icon of a group DM is not an image data URI (<c>IMAGE_INVALID</c>, the code of an avatar; a hypothesis for a channel icon, UR-022).</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError InvalidChannelIcon()
+        => InvalidFormBody(new FormErrors().Add("icon", "IMAGE_INVALID", "Invalid image data"));
+
     // `parent_id`, or `N.parent_id` for entry N of a batch body (the path the structural validator uses for `N.id`).
     private static string ParentPath(int? index) => index is { } entry ? $"{entry.ToString(CultureInfo.InvariantCulture)}.parent_id" : "parent_id";
 
@@ -335,6 +347,7 @@ internal sealed class DiscordError
             StateFailureKind.CannotSendInNonTextChannel => CannotSendInNonTextChannel(),
             StateFailureKind.CannotSendInForumChannel => CannotSendInForumChannel(),
             StateFailureKind.MessageAlreadyCrossposted => MessageAlreadyCrossposted(),
+            StateFailureKind.CannotLeaveOwnedGuild => InvalidGuild(),
 
             // Hypotheses, see docs/parity/errors.md: the codes of these field errors are not documented by Discord.
             StateFailureKind.InvalidChannelType => InvalidChannelType(),
@@ -342,6 +355,7 @@ internal sealed class DiscordError
             StateFailureKind.ChannelParentNotCategory => ChannelParentNotCategory(failure.Index),
             StateFailureKind.ChannelCannotHaveParent => ChannelCannotHaveParent(failure.Index),
             StateFailureKind.ChannelParentFull => ChannelParentFull(failure.Index),
+            StateFailureKind.InvalidChannelIcon => InvalidChannelIcon(),
             StateFailureKind.InvalidChannelName => InvalidFormBody(new FormErrors().Add("name", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length.")),
             StateFailureKind.InvalidChannelTopic => InvalidChannelTopic(),
             StateFailureKind.InvalidChannelUserLimit => InvalidChannelUserLimit(failure.Limit),
@@ -397,6 +411,7 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 50021) => CannotExecuteOnSystemMessage(),
             (HttpStatusCode.NotFound, 10013) => UnknownUser(),
             (HttpStatusCode.Forbidden, 50025) => InvalidOAuth2AccessToken(),
+            (HttpStatusCode.BadRequest, 50055) => InvalidGuild(),
             (HttpStatusCode.InternalServerError, 0) => InternalServerError(),
             (HttpStatusCode.BadGateway, 0) => BadGateway(),
             _ => null,

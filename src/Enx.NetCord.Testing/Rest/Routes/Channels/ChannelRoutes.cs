@@ -55,7 +55,10 @@ internal static class ChannelRoutes
                 patch.DefaultThreadRateLimitPerUser,
                 patch.ChangeDefaultSortOrder,
                 patch.DefaultSortOrder,
-                patch.DefaultForumLayout));
+                patch.DefaultForumLayout,
+                patch.ChangeIcon,
+                patch.IconHash,
+                patch.IconInvalid));
         return updated.TryGetValue(out var result) ? Render(request, result) : DiscordError.FromStateFailure(updated.Failure);
     }
 
