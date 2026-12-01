@@ -268,13 +268,19 @@ public sealed class SlashCommandExecutionTests
 
         var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(async i =>
         {
-            // The callback route is not implemented before M2-02: the lenient default answers 404 with code 0.
+            // The handler of the callback route is not registered yet (its registration and its 10062/40060 errors are outside the
+            // files of M2-02): the lenient default answers 404 with code 0, which the result reports as a refused REST attempt.
             refused = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct));
         }, cancellationToken: Ct);
 
         Assert.Equal(System.Net.HttpStatusCode.NotFound, refused!.StatusCode);
         var request = discord.Recorded.ShouldHaveRequestedOnce("POST /interactions/{interaction_id}/{interaction_token}/callback");
         Assert.Equal(result.InteractionId.ToString(System.Globalization.CultureInfo.InvariantCulture), request.RouteParameters["interaction_id"]);
+        Assert.Null(result.Callback);
+        var rejected = Assert.Single(result.RejectedCallbacks);
+        Assert.Equal((InteractionCallbackEntry.Rest, System.Net.HttpStatusCode.NotFound, 0), (rejected.Entry, rejected.StatusCode, rejected.ErrorCode));
+        Assert.Null(rejected.Type); // an unimplemented route is answered before the body is read
+        Assert.Equal(TimeSpan.Zero, rejected.Elapsed);
     }
 
     [Fact]
@@ -290,7 +296,7 @@ public sealed class SlashCommandExecutionTests
         InvalidOperationException? second = null;
         global::NetCord.Gateway.Guild? receivedGuild = null;
 
-        await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(async i =>
+        var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(async i =>
         {
             receivedGuild = i.Guild;
             response = await i.SendResponseAsync(InteractionCallback.Message("pong"), withResponse: true, cancellationToken: Ct);
@@ -301,6 +307,9 @@ public sealed class SlashCommandExecutionTests
         Assert.NotNull(second);
         Assert.Null(receivedGuild);
         Assert.Empty(discord.Recorded.Requests);
+        Assert.Equal(InteractionCallbackEntry.Inline, result.Callback!.Entry);
+        Assert.Equal("pong", result.Response!.Content);
+        Assert.Empty(result.RejectedCallbacks);
     }
 
     [Fact]

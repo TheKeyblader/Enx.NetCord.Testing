@@ -18,7 +18,20 @@ internal sealed partial class FakeDiscordState
     /// <summary>The maximum number of options of a command or subcommand (<c>application-commands.mdx</c>).</summary>
     private const int MaxOptions = 25;
 
+    /// <summary>The time a bot has to send the initial response (<c>receiving-and-responding.mdx:351</c>); compared, never waited for.</summary>
+    internal static readonly TimeSpan InitialResponseDeadline = TimeSpan.FromSeconds(3);
+
+    private const int EphemeralFlag = 1 << 6;
+    private const int LoadingFlag = 1 << 7;
+
+    // The flags a callback message may set (receiving-and-responding.mdx:299): SUPPRESS_EMBEDS, EPHEMERAL, SUPPRESS_NOTIFICATIONS,
+    // IS_VOICE_MESSAGE, IS_COMPONENTS_V2. The others are dropped, as for a channel message.
+    private const int CallbackMessageFlags = (1 << 2) | (1 << 6) | (1 << 12) | (1 << 13) | (1 << 15);
+
     private readonly Dictionary<ulong, InteractionEntity> _interactions = [];
+
+    // Ephemeral responses: real messages of the state, but unknown to the channel routes (ADR 0007, § 6), hence kept out of _messages.
+    private readonly Dictionary<ulong, MessageEntity> _ephemeralMessages = [];
     private readonly Dictionary<string, ulong> _interactionIdsByToken = new(StringComparer.Ordinal);
 
     // The data.id of the commands used without a registered command: allocated at first use, then stable per (name, type) (ADR 0007, § 1).
@@ -160,6 +173,292 @@ internal sealed partial class FakeDiscordState
             return _interactionIdsByToken.TryGetValue(token, out var id) ? _interactions[id].Snapshot : null;
         }
     }
+
+    /// <summary>
+    /// Applies the initial response to an interaction in one commit (ADR 0007, § 3, 5 and 6), whichever entry received it: the REST callback
+    /// route or the inline body of an HTTP interaction. The rules are checked in this order, against the instant read once: existence (and,
+    /// for the REST entry, the token), the 3-second deadline, a single initial response, the callback types the interaction type allows,
+    /// then what depends on the state (the channel, the component's message). A refusal commits nothing and is kept with the interaction as an
+    /// observation, with the elapsed time the rule compared; an acceptance commits the acknowledgement and the message it creates or updates.
+    /// </summary>
+    /// <remarks>
+    /// The operation takes no <see cref="StateCaller"/>: the token gives its scope, and the bot's membership is not checked (ADR 0004, amendment 04B).
+    /// A message of a callback 4 or 5 is authored by the bot. An ephemeral one is kept apart from the channel: the channel routes do not know it,
+    /// it does not move <c>last_message_id</c>, and its <see cref="MessageCreated"/> fact carries the <c>EPHEMERAL</c> flag for the Gateway to
+    /// filter (M3-03). Callbacks 1, 6, 8, 9 and 12 acknowledge without a fact: no Discord event matches them.
+    /// </remarks>
+    /// <param name="input">The validated response.</param>
+    /// <returns>The outcome.</returns>
+    internal InteractionCallbackOutcome RespondToInteraction(InteractionCallbackInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+
+        lock (_gate)
+        {
+            var now = ReadClock();
+            if (!_interactions.TryGetValue(input.InteractionId, out var interaction))
+            {
+                return new InteractionCallbackOutcome(null, InteractionCallbackRefusal.UnknownInteraction, TimeSpan.Zero);
+            }
+
+            var snapshot = interaction.Snapshot;
+            var elapsed = now - snapshot.CreatedAt;
+            if (input.Token is { } token && !string.Equals(token, snapshot.Token, StringComparison.Ordinal))
+            {
+                return Refuse(interaction, input, InteractionCallbackRefusal.UnknownInteraction, elapsed);
+            }
+
+            // The bound is exclusive: a response exactly 3 s after the creation is late (ADR 0007, § 5).
+            if (elapsed >= InitialResponseDeadline)
+            {
+                return Refuse(interaction, input, InteractionCallbackRefusal.Expired, elapsed);
+            }
+
+            if (interaction.Callback is not null)
+            {
+                return Refuse(interaction, input, InteractionCallbackRefusal.AlreadyAcknowledged, elapsed);
+            }
+
+            var allowed = AllowedCallbackTypes(snapshot.Type);
+            if (!allowed.Contains(input.Type))
+            {
+                return Refuse(interaction, input, InteractionCallbackRefusal.CallbackTypeNotAllowed, elapsed) with { AllowedTypes = allowed };
+            }
+
+            return input.Type switch
+            {
+                InteractionCallbackKind.ChannelMessageWithSource or InteractionCallbackKind.DeferredChannelMessageWithSource
+                    => CreateResponseUnderLock(interaction, input, now, elapsed),
+                InteractionCallbackKind.DeferredUpdateMessage or InteractionCallbackKind.UpdateMessage
+                    => UpdateSourceMessageUnderLock(interaction, input, now, elapsed),
+                _ => AcknowledgeUnderLock(interaction, input, now, elapsed),
+            };
+        }
+    }
+
+    /// <summary>
+    /// Takes a detached picture of what an interaction produced: its accepted response, the original response in its current state (ephemeral
+    /// included, as the invoking user sees it), the modal, the choices and the refusals the state decided. For the interaction controls and
+    /// tests, never for a handler of <c>Rest/</c>.
+    /// </summary>
+    /// <param name="interactionId">The interaction ID.</param>
+    /// <returns>The picture, or <see langword="null"/> when this fake never created the interaction.</returns>
+    internal InteractionOutcomeSnapshot? GetInteractionOutcome(ulong interactionId)
+    {
+        lock (_gate)
+        {
+            if (!_interactions.TryGetValue(interactionId, out var interaction))
+            {
+                return null;
+            }
+
+            MessageSnapshot? response = null;
+            if (interaction.ResponseMessageId is { } messageId && FindInteractionMessageUnderLock(messageId) is { } message)
+            {
+                response = Snapshot(message, _channels.TryGetValue(message.ChannelId, out var channel) ? channel.GuildId : null);
+            }
+
+            return new InteractionOutcomeSnapshot(
+                interaction.Snapshot,
+                interaction.Callback,
+                response,
+                interaction.Modal,
+                interaction.Choices,
+                [.. interaction.Refusals]);
+        }
+    }
+
+    /// <summary>The callback types an interaction type allows (<c>receiving-and-responding.mdx</c>, "Interaction Callback Type"; ADR 0007, § 5).</summary>
+    /// <remarks>
+    /// 6 and 7 only for a component or a modal submission; 9 never for a modal submission or a ping; an autocompletion takes 8 only, and 8 is
+    /// taken by nothing else (hypothesis); 12 everywhere but an autocompletion (hypothesis); 13 needs an interaction type the fake never creates.
+    /// </remarks>
+    internal static ImmutableArray<int> AllowedCallbackTypes(int interactionType) => interactionType switch
+    {
+        InteractionKind.Ping => [InteractionCallbackKind.Pong],
+        InteractionKind.ApplicationCommand =>
+        [
+            InteractionCallbackKind.ChannelMessageWithSource, InteractionCallbackKind.DeferredChannelMessageWithSource,
+            InteractionCallbackKind.Modal, InteractionCallbackKind.LaunchActivity,
+        ],
+        InteractionKind.MessageComponent =>
+        [
+            InteractionCallbackKind.ChannelMessageWithSource, InteractionCallbackKind.DeferredChannelMessageWithSource,
+            InteractionCallbackKind.DeferredUpdateMessage, InteractionCallbackKind.UpdateMessage,
+            InteractionCallbackKind.Modal, InteractionCallbackKind.LaunchActivity,
+        ],
+        InteractionKind.Autocomplete => [InteractionCallbackKind.AutocompleteResult],
+        InteractionKind.ModalSubmit =>
+        [
+            InteractionCallbackKind.ChannelMessageWithSource, InteractionCallbackKind.DeferredChannelMessageWithSource,
+            InteractionCallbackKind.DeferredUpdateMessage, InteractionCallbackKind.UpdateMessage,
+            InteractionCallbackKind.LaunchActivity,
+        ],
+        _ => [],
+    };
+
+    /// <summary>Builds the deterministic activity instance ID of a callback 12 (ADR 0007, § 5): no Activity runs in the fake.</summary>
+    internal static string ActivityInstanceIdOf(ulong interactionId) => string.Create(CultureInfo.InvariantCulture, $"i-{interactionId}-activity");
+
+    private static InteractionCallbackOutcome Refuse(
+        InteractionEntity interaction, InteractionCallbackInput input, InteractionCallbackRefusal refusal, TimeSpan elapsed)
+    {
+        interaction.Refusals.Add(new InteractionCallbackRefusalRecord(input.AttemptKey, input.Type, refusal, elapsed, input.Entry));
+        return new InteractionCallbackOutcome(interaction.Snapshot, refusal, elapsed);
+    }
+
+    private InteractionCallbackOutcome CreateResponseUnderLock(
+        InteractionEntity interaction, InteractionCallbackInput input, DateTimeOffset now, TimeSpan elapsed)
+    {
+        if (!_channels.TryGetValue(interaction.Snapshot.ChannelId, out var channel))
+        {
+            return Refuse(interaction, input, InteractionCallbackRefusal.UnknownChannel, elapsed);
+        }
+
+        var botId = _botId ?? throw new InvalidOperationException("The fake has no bot identity.");
+        var data = input.Message;
+        var deferred = input.Type == InteractionCallbackKind.DeferredChannelMessageWithSource;
+
+        // A defer only keeps EPHEMERAL and shows the loading state (receiving-and-responding.mdx:304); its content waits for @original.
+        var requested = data?.Flags ?? 0;
+        var flags = deferred ? LoadingFlag | (requested & EphemeralFlag) : requested & CallbackMessageFlags;
+        var ephemeral = (flags & EphemeralFlag) != 0;
+
+        var id = ResolveNewId(null, now);
+        _assigned.Add(id);
+        var attachments = deferred ? [] : AllocateAttachments(data?.Attachments, now);
+        var message = new MessageEntity(id, channel.Id, botId, NextOrdinal())
+        {
+            Content = deferred ? string.Empty : data?.Content ?? string.Empty,
+            Tts = !deferred && (data?.Tts ?? false),
+            Type = ResponseMessageType(interaction.Snapshot),
+            Flags = flags,
+        };
+        if (!deferred && data?.Embeds is { } embeds)
+        {
+            message.Embeds.AddRange(embeds);
+        }
+
+        message.Attachments.AddRange(attachments);
+        ApplyMentions(message, message.Content, channel.GuildId, data?.AllowedMentions, repliedAuthorId: null);
+
+        if (ephemeral)
+        {
+            _ephemeralMessages.Add(id, message);
+        }
+        else
+        {
+            _messages.Add(id, message);
+            channel.MessageIds.Add(id);
+            if (channel.LastMessageId is not { } lastId || id > lastId)
+            {
+                channel.LastMessageId = id;
+            }
+        }
+
+        var callback = new InteractionCallbackValue(input.Type, input.Data, now, deferred, ephemeral, input.Entry);
+        interaction.Callback = callback;
+        interaction.ResponseMessageId = id;
+
+        var snapshot = Snapshot(message, channel.GuildId);
+        Publish(new MessageCreated(NextChangeNumber(), snapshot, _users[botId].ToSnapshot(), AuthorMemberOf(channel, botId)));
+        return new InteractionCallbackOutcome(interaction.Snapshot, null, elapsed)
+        {
+            Callback = callback,
+            Message = snapshot,
+            ResponseMessageId = id,
+        };
+    }
+
+    private InteractionCallbackOutcome UpdateSourceMessageUnderLock(
+        InteractionEntity interaction, InteractionCallbackInput input, DateTimeOffset now, TimeSpan elapsed)
+    {
+        if (interaction.Snapshot.SourceMessageId is not { } sourceId
+            || FindInteractionMessageUnderLock(sourceId) is not { } message
+            || !_channels.TryGetValue(message.ChannelId, out var channel))
+        {
+            // A modal submitted from a command has no message to update (hypothesis: 10008, as for a deleted one).
+            return Refuse(interaction, input, InteractionCallbackRefusal.UnknownMessage, elapsed);
+        }
+
+        var ephemeral = (message.Flags & EphemeralFlag) != 0;
+        var deferred = input.Type == InteractionCallbackKind.DeferredUpdateMessage;
+        var callback = new InteractionCallbackValue(input.Type, input.Data, now, deferred, ephemeral, input.Entry);
+        interaction.Callback = callback;
+        interaction.ResponseMessageId = message.Id;
+        if (deferred || input.Message is not { } data)
+        {
+            return new InteractionCallbackOutcome(interaction.Snapshot, null, elapsed) { Callback = callback, ResponseMessageId = message.Id };
+        }
+
+        if (data.ChangeContent)
+        {
+            message.Content = data.Content ?? string.Empty;
+        }
+
+        if (data.Embeds is { } embeds)
+        {
+            message.Embeds.Clear();
+            message.Embeds.AddRange(embeds);
+        }
+
+        if (data.RetainedAttachmentIds is { } retained)
+        {
+            message.Attachments.RemoveAll(a => !retained.Contains(a.Id));
+        }
+
+        message.Attachments.AddRange(AllocateAttachments(data.Attachments, now));
+        if (data.Flags is { } flags)
+        {
+            message.Flags = (message.Flags & ~SuppressEmbedsFlag) | (flags & SuppressEmbedsFlag);
+        }
+
+        ApplyMentions(message, message.Content, channel.GuildId, data.AllowedMentions, repliedAuthorId: null);
+        message.EditedTimestamp = now;
+        var snapshot = Snapshot(message, channel.GuildId);
+        Publish(new MessageEdited(NextChangeNumber(), snapshot, _users[message.AuthorId].ToSnapshot(), AuthorMemberOf(channel, message.AuthorId)));
+        return new InteractionCallbackOutcome(interaction.Snapshot, null, elapsed)
+        {
+            Callback = callback,
+            Message = snapshot,
+            ResponseMessageId = message.Id,
+        };
+    }
+
+    private static InteractionCallbackOutcome AcknowledgeUnderLock(
+        InteractionEntity interaction, InteractionCallbackInput input, DateTimeOffset now, TimeSpan elapsed)
+    {
+        var callback = new InteractionCallbackValue(input.Type, input.Data, now, IsDeferred: false, IsEphemeral: false, input.Entry);
+        interaction.Callback = callback;
+        switch (input.Type)
+        {
+            case InteractionCallbackKind.AutocompleteResult:
+                interaction.Choices = input.Choices ?? [];
+                break;
+
+            case InteractionCallbackKind.Modal:
+                interaction.Modal = input.Modal;
+                break;
+        }
+
+        return new InteractionCallbackOutcome(interaction.Snapshot, null, elapsed)
+        {
+            Callback = callback,
+            ActivityInstanceId = input.Type == InteractionCallbackKind.LaunchActivity ? ActivityInstanceIdOf(interaction.Id) : null,
+        };
+    }
+
+    /// <summary>A message an interaction answers with or acts on: a channel message, or an ephemeral one. Call only under the lock.</summary>
+    private MessageEntity? FindInteractionMessageUnderLock(ulong messageId)
+        => _messages.TryGetValue(messageId, out var message) ? message : _ephemeralMessages.GetValueOrDefault(messageId);
+
+    // CHAT_INPUT_COMMAND (20) for a slash command, CONTEXT_MENU_COMMAND (23) for a user or message command, DEFAULT otherwise (message.mdx).
+    private static int ResponseMessageType(InteractionSnapshot interaction) => interaction.Type switch
+    {
+        InteractionKind.ApplicationCommand when interaction.CommandType == ChatInputCommandType => 20,
+        InteractionKind.ApplicationCommand => 23,
+        _ => 0,
+    };
 
     private (ChannelEntity Channel, GuildEntity? Guild) ResolveInteractionChannelUnderLock(ulong channelId, ulong botId)
     {

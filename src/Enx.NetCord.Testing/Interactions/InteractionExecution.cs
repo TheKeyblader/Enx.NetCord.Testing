@@ -1,3 +1,5 @@
+using System.Net;
+using System.Text.Json;
 using NetCord.Rest;
 
 namespace Enx.NetCord.Testing;
@@ -26,18 +28,144 @@ public sealed class InteractionExecutionOptions
     public RestClient? Client { get; init; }
 }
 
-/// <summary>Provides a detached snapshot of what an interaction produced.</summary>
+/// <summary>Identifies how an initial response reached the fake.</summary>
+public enum InteractionCallbackEntry
+{
+    /// <summary>Through the REST callback route, <c>POST /interactions/{interaction_id}/{interaction_token}/callback</c>.</summary>
+    Rest = 0,
+
+    /// <summary>Inline, as the body of the HTTP response of an HTTP interaction.</summary>
+    Inline = 1,
+}
+
+/// <summary>Provides a detached snapshot of what an interaction produced, as the invoking user sees it (ephemeral messages included).</summary>
 /// <remarks>
-/// This first version identifies the interaction. The initial response, the original response, the followups and the refused
-/// responses join it with the capture of the interaction callbacks.
+/// <see cref="Callback"/>, <see cref="Response"/>, <see cref="Modal"/> and <see cref="AutocompleteChoices"/> are read in the fake's state when
+/// the snapshot is taken; <see cref="RejectedCallbacks"/> is an observation kept with the REST journal and the inline entry. Nothing changes
+/// once the snapshot is taken.
 /// </remarks>
 public sealed class InteractionResult
 {
-    internal InteractionResult(ulong interactionId)
+    internal InteractionResult(
+        ulong interactionId,
+        InteractionCallbackSnapshot? callback,
+        RestMessage? response,
+        InteractionModal? modal,
+        IReadOnlyList<ApplicationCommandOptionChoice>? autocompleteChoices,
+        IReadOnlyList<RejectedInteractionCallback> rejectedCallbacks)
     {
         InteractionId = interactionId;
+        Callback = callback;
+        Response = response;
+        Modal = modal;
+        AutocompleteChoices = autocompleteChoices;
+        RejectedCallbacks = rejectedCallbacks;
     }
 
     /// <summary>Gets the interaction ID.</summary>
     public ulong InteractionId { get; }
+
+    /// <summary>Gets the accepted initial response, or <see langword="null"/> if the bot has not responded (or every attempt was refused).</summary>
+    public InteractionCallbackSnapshot? Callback { get; }
+
+    /// <summary>Gets the original response in its current state, or <see langword="null"/> if none exists.</summary>
+    /// <remarks>
+    /// The message of a callback 4 or 5 (with the <c>LOADING</c> flag until it is completed), or the message of the component for callbacks
+    /// 6 and 7. <see langword="null"/> for callbacks 1, 8, 9 and 12, which create no message. The message keeps the fake's client: its methods act on the fake.
+    /// </remarks>
+    public RestMessage? Response { get; }
+
+    /// <summary>Gets the modal shown by the initial response, or <see langword="null"/>.</summary>
+    public InteractionModal? Modal { get; }
+
+    /// <summary>Gets the autocomplete choices of the initial response, or <see langword="null"/> when the response is not a callback 8.</summary>
+    public IReadOnlyList<ApplicationCommandOptionChoice>? AutocompleteChoices { get; }
+
+    /// <summary>Gets the refused initial response attempts, in order.</summary>
+    /// <remarks>
+    /// Through REST: every attempt on the callback route for this interaction ID that received an error, refusals of validation and
+    /// <see cref="RestEffect"/> interceptions included. Inline: every refused inline body (an HTTP bot is never told). A second inline
+    /// response, which throws <see cref="InvalidOperationException"/> locally, is not an attempt.
+    /// </remarks>
+    public IReadOnlyList<RejectedInteractionCallback> RejectedCallbacks { get; }
+}
+
+/// <summary>Describes the accepted initial response to an interaction.</summary>
+public sealed class InteractionCallbackSnapshot
+{
+    internal InteractionCallbackSnapshot(InteractionCallbackType type, JsonElement? data, bool isDeferred, bool isEphemeral, InteractionCallbackEntry entry)
+    {
+        Type = type;
+        Data = data;
+        IsDeferred = isDeferred;
+        IsEphemeral = isEphemeral;
+        Entry = entry;
+    }
+
+    /// <summary>Gets the callback type.</summary>
+    public InteractionCallbackType Type { get; }
+
+    /// <summary>Gets the detached <c>data</c> object the bot sent, or <see langword="null"/> if none was sent.</summary>
+    /// <remarks>For a multipart response, the <c>data</c> of its <c>payload_json</c>; the file bytes are not kept.</remarks>
+    public JsonElement? Data { get; }
+
+    /// <summary>Gets whether the response acknowledges now and completes later (<see cref="InteractionCallbackType.DeferredMessage"/> or <see cref="InteractionCallbackType.DeferredModifyMessage"/>).</summary>
+    public bool IsDeferred { get; }
+
+    /// <summary>Gets whether the response message is visible only to the invoking user.</summary>
+    public bool IsEphemeral { get; }
+
+    /// <summary>Gets the entry that received the response.</summary>
+    public InteractionCallbackEntry Entry { get; }
+}
+
+/// <summary>Describes an initial response attempt that was refused.</summary>
+public sealed class RejectedInteractionCallback
+{
+    internal RejectedInteractionCallback(InteractionCallbackType? type, HttpStatusCode statusCode, int errorCode, InteractionCallbackEntry entry, TimeSpan elapsed)
+    {
+        Type = type;
+        StatusCode = statusCode;
+        ErrorCode = errorCode;
+        Entry = entry;
+        Elapsed = elapsed;
+    }
+
+    /// <summary>Gets the attempted callback type, or <see langword="null"/> if it could not be read.</summary>
+    public InteractionCallbackType? Type { get; }
+
+    /// <summary>Gets the HTTP status of the Discord error.</summary>
+    public HttpStatusCode StatusCode { get; }
+
+    /// <summary>Gets the Discord JSON error code, such as 40060, or zero if the error carries none (a 429, for example).</summary>
+    public int ErrorCode { get; }
+
+    /// <summary>Gets the entry that received the attempt.</summary>
+    public InteractionCallbackEntry Entry { get; }
+
+    /// <summary>
+    /// Gets the time elapsed since the interaction was created: the value the refusing rule compared when the refusal depends on the state
+    /// (such as the 3-second deadline), otherwise the value read when the refusal was first observed.
+    /// </summary>
+    public TimeSpan Elapsed { get; }
+}
+
+/// <summary>Describes a modal shown to the user.</summary>
+public sealed class InteractionModal
+{
+    internal InteractionModal(string customId, string title, JsonElement components)
+    {
+        CustomId = customId;
+        Title = title;
+        Components = components;
+    }
+
+    /// <summary>Gets the modal custom ID.</summary>
+    public string CustomId { get; }
+
+    /// <summary>Gets the modal title.</summary>
+    public string Title { get; }
+
+    /// <summary>Gets the detached JSON array of the modal components, as the bot sent it.</summary>
+    public JsonElement Components { get; }
 }

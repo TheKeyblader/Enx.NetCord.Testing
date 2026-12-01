@@ -123,7 +123,11 @@ internal sealed record InteractionSnapshot(
     string Locale,
     InteractionDelivery Delivery,
     DateTimeOffset CreatedAt,
-    long Ordinal);
+    long Ordinal)
+{
+    /// <summary>Gets the message holding the component of a component interaction (callbacks 6 and 7 act on it), or <see langword="null"/>.</summary>
+    internal ulong? SourceMessageId { get; init; }
+}
 
 /// <summary>
 /// Everything the interaction payload is projected from, taken under the lock of the creating commit: the interaction, the invoking
@@ -159,4 +163,194 @@ internal sealed class InteractionEntity(InteractionSnapshot snapshot, ImmutableA
 
     /// <summary>Gets the attached files, kept for the life of the fake (a fake CDN would serve them).</summary>
     internal ImmutableArray<InteractionAttachment> Attachments { get; } = attachments;
+
+    /// <summary>Gets or sets the accepted initial response; <see langword="null"/> until the interaction is acknowledged.</summary>
+    internal InteractionCallbackValue? Callback { get; set; }
+
+    /// <summary>Gets or sets the ID of the original response (the message of a callback 4 or 5, the component's message for 6 and 7).</summary>
+    internal ulong? ResponseMessageId { get; set; }
+
+    /// <summary>Gets or sets the modal shown by a callback 9.</summary>
+    internal InteractionModalValue? Modal { get; set; }
+
+    /// <summary>Gets or sets the choices of a callback 8.</summary>
+    internal ImmutableArray<AutocompleteChoiceValue>? Choices { get; set; }
+
+    /// <summary>
+    /// Gets the refusals of the initial response decided by the state, with the elapsed time the refusing rule compared and the
+    /// opaque key of the attempt (the request body of a REST attempt). An observation, not state: a refusal commits nothing (ADR 0007, § 6).
+    /// </summary>
+    internal List<InteractionCallbackRefusalRecord> Refusals { get; } = [];
 }
+
+// ----- Initial response (ADR 0007, § 3 to 6) ---------------------------------------------------------------------------------
+
+/// <summary>Discord interaction callback types (<c>InteractionCallbackTypes</c> of the spec), as the state stores them.</summary>
+internal static class InteractionCallbackKind
+{
+    internal const int Pong = 1;
+    internal const int ChannelMessageWithSource = 4;
+    internal const int DeferredChannelMessageWithSource = 5;
+    internal const int DeferredUpdateMessage = 6;
+    internal const int UpdateMessage = 7;
+    internal const int AutocompleteResult = 8;
+    internal const int Modal = 9;
+    internal const int LaunchActivity = 12;
+    internal const int SocialLayerSkuPurchaseEligibility = 13;
+}
+
+/// <summary>Discord interaction types (<c>InteractionTypes</c> of the spec).</summary>
+internal static class InteractionKind
+{
+    internal const int Ping = 1;
+    internal const int ApplicationCommand = 2;
+    internal const int MessageComponent = 3;
+    internal const int Autocomplete = 4;
+    internal const int ModalSubmit = 5;
+}
+
+/// <summary>
+/// The message part of a callback 4, 5 or 7 (<c>IncomingWebhookInteractionRequest</c>, <c>IncomingWebhookUpdateForInteractionCallbackRequestPartial</c>),
+/// as validated. For a callback 7 the absent fields stay unchanged (<see cref="ChangeContent"/>, <see cref="Embeds"/> <see langword="null"/>,
+/// <see cref="RetainedAttachmentIds"/> <see langword="null"/>). Components and polls are accepted but not modeled.
+/// </summary>
+/// <param name="Content">The content, or <see langword="null"/>.</param>
+/// <param name="ChangeContent">Whether <c>content</c> was sent (a callback 7 only changes what is sent).</param>
+/// <param name="Tts">Whether the message is text-to-speech.</param>
+/// <param name="Flags">The flags sent, or <see langword="null"/>.</param>
+/// <param name="Embeds">The embeds, or <see langword="null"/> when <c>embeds</c> was not sent.</param>
+/// <param name="AllowedMentions">The allowed mentions, or <see langword="null"/> to allow everything.</param>
+/// <param name="Attachments">The uploaded files, in index order.</param>
+/// <param name="RetainedAttachmentIds">The existing attachments to keep (callback 7), or <see langword="null"/> when <c>attachments</c> was not sent.</param>
+internal sealed record InteractionMessageData(
+    string? Content,
+    bool ChangeContent,
+    bool Tts,
+    int? Flags,
+    IReadOnlyList<EmbedValue>? Embeds,
+    AllowedMentionsValue? AllowedMentions,
+    IReadOnlyList<NewAttachment> Attachments,
+    IReadOnlyList<ulong>? RetainedAttachmentIds);
+
+/// <summary>A choice of a callback 8; <see cref="Value"/> is the detached JSON string or number.</summary>
+/// <param name="Name">The name shown to the user.</param>
+/// <param name="NameLocalizations">The localized names, or <see langword="null"/>.</param>
+/// <param name="Value">The value.</param>
+internal sealed record AutocompleteChoiceValue(string Name, ImmutableDictionary<string, string>? NameLocalizations, System.Text.Json.JsonElement Value);
+
+/// <summary>The modal of a callback 9; <see cref="Components"/> is the detached JSON array, not modeled further.</summary>
+/// <param name="CustomId">The modal custom ID.</param>
+/// <param name="Title">The title.</param>
+/// <param name="Components">The components.</param>
+internal sealed record InteractionModalValue(string CustomId, string Title, System.Text.Json.JsonElement Components);
+
+/// <summary>
+/// An initial response to an interaction, after structural validation. Both entries of ADR 0007, § 3 build it: the REST callback route
+/// (with the route token, checked against the interaction's) and the inline entry of an HTTP interaction (bound to its interaction,
+/// <see cref="Token"/> <see langword="null"/>).
+/// </summary>
+/// <param name="InteractionId">The interaction ID.</param>
+/// <param name="Token">The token of the route, or <see langword="null"/> for the inline entry.</param>
+/// <param name="Type">The callback type, one of <see cref="InteractionCallbackKind"/>.</param>
+/// <param name="Data">The detached <c>data</c> object, or <see langword="null"/> when none (or <c>null</c>) was sent.</param>
+/// <param name="Entry">The entry that received the response.</param>
+/// <param name="AttemptKey">An opaque key of the attempt that the result uses to find the elapsed time of a refusal (the body of a REST attempt), or <see langword="null"/>.</param>
+internal sealed record InteractionCallbackInput(
+    ulong InteractionId,
+    string? Token,
+    int Type,
+    System.Text.Json.JsonElement? Data,
+    InteractionCallbackEntry Entry,
+    object? AttemptKey)
+{
+    /// <summary>Gets the message of a callback 4, 5 or 7.</summary>
+    internal InteractionMessageData? Message { get; init; }
+
+    /// <summary>Gets the choices of a callback 8.</summary>
+    internal ImmutableArray<AutocompleteChoiceValue>? Choices { get; init; }
+
+    /// <summary>Gets the modal of a callback 9.</summary>
+    internal InteractionModalValue? Modal { get; init; }
+}
+
+/// <summary>The accepted initial response, as the interaction keeps it.</summary>
+/// <param name="Type">The callback type.</param>
+/// <param name="Data">The detached <c>data</c>, or <see langword="null"/>.</param>
+/// <param name="At">The instant the mutation read.</param>
+/// <param name="IsDeferred">Whether the response acknowledges now and completes later (5 and 6).</param>
+/// <param name="IsEphemeral">Whether the response message is visible only to the invoking user.</param>
+/// <param name="Entry">The entry that received it.</param>
+internal sealed record InteractionCallbackValue(
+    int Type,
+    System.Text.Json.JsonElement? Data,
+    DateTimeOffset At,
+    bool IsDeferred,
+    bool IsEphemeral,
+    InteractionCallbackEntry Entry);
+
+/// <summary>Why the state refused an initial response (ADR 0007, § 5, checked in this order).</summary>
+internal enum InteractionCallbackRefusal
+{
+    /// <summary>No interaction has this ID, or the token is not its own: <c>10062</c>.</summary>
+    UnknownInteraction,
+
+    /// <summary>The 3-second deadline has passed: <c>10062</c>.</summary>
+    Expired,
+
+    /// <summary>The interaction already has an initial response: <c>40060</c>.</summary>
+    AlreadyAcknowledged,
+
+    /// <summary>The callback type is not allowed for the interaction type: <c>50035</c>.</summary>
+    CallbackTypeNotAllowed,
+
+    /// <summary>The message of the component (callbacks 6 and 7) does not exist (any more): <c>10008</c>.</summary>
+    UnknownMessage,
+
+    /// <summary>The channel of the interaction was deleted before the response (callbacks 4 and 5): <c>10003</c> (hypothesis).</summary>
+    UnknownChannel,
+}
+
+/// <summary>A refusal decided by the state, kept with its interaction for <c>InteractionResult.RejectedCallbacks</c>.</summary>
+/// <param name="AttemptKey">The opaque key of the attempt, or <see langword="null"/>.</param>
+/// <param name="Type">The attempted callback type.</param>
+/// <param name="Refusal">The reason.</param>
+/// <param name="Elapsed">The elapsed time since the creation of the interaction, as read by the mutation.</param>
+/// <param name="Entry">The entry that received the attempt.</param>
+internal sealed record InteractionCallbackRefusalRecord(object? AttemptKey, int Type, InteractionCallbackRefusal Refusal, TimeSpan Elapsed, InteractionCallbackEntry Entry);
+
+/// <summary>
+/// The outcome of an initial response: accepted (<see cref="Refusal"/> <see langword="null"/>), with what the <c>with_response</c> body needs,
+/// or refused, with the reason and the elapsed time the rule compared.
+/// </summary>
+/// <param name="Interaction">The interaction, or <see langword="null"/> when it is unknown.</param>
+/// <param name="Refusal">The reason of a refusal, or <see langword="null"/> when accepted.</param>
+/// <param name="Elapsed">The time elapsed since the interaction was created, as read by the mutation (zero for an unknown interaction).</param>
+internal sealed record InteractionCallbackOutcome(InteractionSnapshot? Interaction, InteractionCallbackRefusal? Refusal, TimeSpan Elapsed)
+{
+    /// <summary>Gets the callback types the interaction type allows, for a <see cref="InteractionCallbackRefusal.CallbackTypeNotAllowed"/> refusal.</summary>
+    internal ImmutableArray<int> AllowedTypes { get; init; } = [];
+
+    /// <summary>Gets the accepted callback.</summary>
+    internal InteractionCallbackValue? Callback { get; init; }
+
+    /// <summary>Gets the message the callback created or updated (4, 5, 7) in its new state, or <see langword="null"/>.</summary>
+    internal MessageSnapshot? Message { get; init; }
+
+    /// <summary>Gets the ID of the original response after the callback, or <see langword="null"/>.</summary>
+    internal ulong? ResponseMessageId { get; init; }
+
+    /// <summary>Gets the activity instance ID of a callback 12, or <see langword="null"/>.</summary>
+    internal string? ActivityInstanceId { get; init; }
+}
+
+/// <summary>
+/// A detached picture of what an interaction produced, read under the lock: the interaction, its accepted response, the original
+/// response in its current state, the modal, the choices and the refusals decided by the state.
+/// </summary>
+internal sealed record InteractionOutcomeSnapshot(
+    InteractionSnapshot Interaction,
+    InteractionCallbackValue? Callback,
+    MessageSnapshot? Response,
+    InteractionModalValue? Modal,
+    ImmutableArray<AutocompleteChoiceValue>? Choices,
+    ImmutableArray<InteractionCallbackRefusalRecord> Refusals);
