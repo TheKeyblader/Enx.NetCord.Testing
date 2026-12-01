@@ -1,0 +1,258 @@
+using System.Collections.Immutable;
+
+namespace Enx.NetCord.Testing.State;
+
+// The guild ban routes of M1-REST-09: list, read, ban, unban, bulk ban. A ban is keyed by guild and user, outlives the membership, and
+// is checked by AddMember (FakeDiscordState.cs) and IsGuildMember (FakeDiscordState.Members.cs). The permissions (BAN_MEMBERS,
+// MANAGE_GUILD) and the role hierarchy are not computed yet (M4-REST-05): only the bot and the guild owner are protected.
+internal sealed partial class FakeDiscordState
+{
+    /// <summary>The most users a single bulk ban may name (the spec's <c>maxItems</c>).</summary>
+    internal const int MaxBulkBanUsers = 200;
+
+    /// <summary>The furthest back a ban may delete messages, in seconds (7 days).</summary>
+    internal const int MaxBanDeleteMessageSeconds = 604800;
+
+    private readonly Dictionary<(ulong GuildId, ulong UserId), BanEntity> _bans = [];
+
+    /// <summary>
+    /// Lists the bans of a guild by ascending user ID (<c>GET /guilds/{guild_id}/bans</c>). With <paramref name="before"/> the page is the
+    /// <paramref name="limit"/> bans closest below that user, still in ascending order, and <paramref name="after"/> is ignored (the docs:
+    /// "If both <c>before</c> and <c>after</c> are provided, only <c>before</c> is respected").
+    /// </summary>
+    /// <param name="caller">The caller.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="limit">The page size.</param>
+    /// <param name="before">Only bans of users below this ID, or <see langword="null"/>.</param>
+    /// <param name="after">Only bans of users above this ID, or <see langword="null"/>.</param>
+    /// <returns>The page, <see cref="StateFailureKind.UnknownGuild"/> or <see cref="StateFailureKind.MissingAccess"/>.</returns>
+    internal StateResult<ImmutableArray<BanDetails>> ListGuildBans(StateCaller caller, ulong guildId, int limit, ulong? before, ulong? after)
+    {
+        lock (_gate)
+        {
+            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            if (!access.TryGetValue(out var guild))
+            {
+                return access.Failure;
+            }
+
+            var bans = _bans.Values.Where(ban => ban.GuildId == guild.Id);
+            IEnumerable<BanEntity> page = before is { } upper
+                ? bans.Where(ban => ban.UserId < upper).OrderByDescending(ban => ban.UserId).Take(limit).OrderBy(ban => ban.UserId)
+                : bans.Where(ban => after is not { } lower || ban.UserId > lower).OrderBy(ban => ban.UserId).Take(limit);
+            return page.Select(DetailsOf).ToImmutableArray();
+        }
+    }
+
+    /// <summary>Reads the ban of one user (<c>GET /guilds/{guild_id}/bans/{user_id}</c>).</summary>
+    /// <param name="caller">The caller.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="userId">The user ID.</param>
+    /// <returns>The ban, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/> or <see cref="StateFailureKind.UnknownBan"/>.</returns>
+    internal StateResult<BanDetails> GetGuildBan(StateCaller caller, ulong guildId, ulong userId)
+    {
+        lock (_gate)
+        {
+            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            if (!access.TryGetValue(out var guild))
+            {
+                return access.Failure;
+            }
+
+            return _bans.TryGetValue((guild.Id, userId), out var ban)
+                ? DetailsOf(ban)
+                : new StateFailure(StateFailureKind.UnknownBan, userId);
+        }
+    }
+
+    /// <summary>Looks a ban up without any access control: for tests, seed and inspection, never for a handler of <c>Rest/</c>.</summary>
+    internal BanSnapshot? FindBan(ulong guildId, ulong userId)
+    {
+        lock (_gate)
+        {
+            return _bans.TryGetValue((guildId, userId), out var ban) ? ban.ToSnapshot() : null;
+        }
+    }
+
+    /// <summary>
+    /// Bans a user (<c>PUT /guilds/{guild_id}/bans/{user_id}</c>), who need not be a member. Refusals, in order: the guild, an unknown user
+    /// (<see cref="StateFailureKind.UnknownUser"/>), the bot itself and the guild owner (<see cref="StateFailureKind.MissingPermissions"/>,
+    /// as for a kick). In one commit the membership is removed (<see cref="MemberRemoved"/>), the ban is recorded (<see cref="BanAdded"/>)
+    /// and the messages the user sent in the guild during the last <see cref="BanUserInput.DeleteMessageSeconds"/> of the fake's clock are
+    /// deleted (a <see cref="MessageDeleted"/> each, by channel then message ID). Banning a banned user is accepted: the reason is
+    /// replaced, the messages are deleted again and no <see cref="BanAdded"/> is published.
+    /// </summary>
+    /// <param name="caller">The caller.</param>
+    /// <param name="input">The ban.</param>
+    /// <returns><see langword="true"/> when the user was not banned before, or the refusal.</returns>
+    internal StateResult<bool> BanGuildUser(StateCaller caller, BanUserInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+
+        lock (_gate)
+        {
+            var access = _access.ResolveGuild(caller, input.GuildId, GuildAccessProfile.Denied);
+            if (!access.TryGetValue(out var guild))
+            {
+                return access.Failure;
+            }
+
+            if (!_users.ContainsKey(input.UserId))
+            {
+                return new StateFailure(StateFailureKind.UnknownUser, input.UserId);
+            }
+
+            if (IsProtectedFromBan(guild, input.UserId))
+            {
+                return new StateFailure(StateFailureKind.MissingPermissions, input.UserId);
+            }
+
+            return ApplyBan(guild, input.UserId, input.Reason, input.DeleteMessageSeconds);
+        }
+    }
+
+    /// <summary>
+    /// Lifts a ban (<c>DELETE /guilds/{guild_id}/bans/{user_id}</c>): the guild, then the ban. The user does not become a member again.
+    /// </summary>
+    /// <param name="caller">The caller.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="userId">The user ID.</param>
+    /// <returns>Success, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/> or <see cref="StateFailureKind.UnknownBan"/>.</returns>
+    internal StateResult<bool> UnbanGuildUser(StateCaller caller, ulong guildId, ulong userId)
+    {
+        lock (_gate)
+        {
+            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            if (!access.TryGetValue(out var guild))
+            {
+                return access.Failure;
+            }
+
+            if (!_bans.Remove((guild.Id, userId), out var ban))
+            {
+                return new StateFailure(StateFailureKind.UnknownBan, userId);
+            }
+
+            Publish(new BanRemoved(NextChangeNumber(), ban.ToSnapshot(), _users[userId].ToSnapshot()));
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Bans several users (<c>POST /guilds/{guild_id}/bulk-ban</c>) in one commit. A user who does not exist, is protected (the bot, the
+    /// owner) or is already banned is a failed user: nothing is done for them and the reason of an existing ban is kept. When no user could
+    /// be banned (an empty list included) the whole call is <see cref="StateFailureKind.BanFailed"/> and nothing is written. The facts are
+    /// those of <see cref="BanGuildUser"/>, user after user in request order.
+    /// </summary>
+    /// <param name="caller">The caller.</param>
+    /// <param name="input">The bulk ban.</param>
+    /// <returns>The banned and failed users, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/> or <see cref="StateFailureKind.BanFailed"/>.</returns>
+    internal StateResult<BulkBanResult> BulkBanGuildUsers(StateCaller caller, BulkBanInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        var requested = input.UserIds.ToArray(); // copy: the caller's list may change under us
+
+        lock (_gate)
+        {
+            var access = _access.ResolveGuild(caller, input.GuildId, GuildAccessProfile.Denied);
+            if (!access.TryGetValue(out var guild))
+            {
+                return access.Failure;
+            }
+
+            var eligible = new List<ulong>();
+            var failed = ImmutableArray.CreateBuilder<ulong>();
+            foreach (var userId in requested)
+            {
+                if (_users.ContainsKey(userId)
+                    && !IsProtectedFromBan(guild, userId)
+                    && !_bans.ContainsKey((guild.Id, userId))
+                    && !eligible.Contains(userId))
+                {
+                    eligible.Add(userId);
+                }
+                else
+                {
+                    failed.Add(userId);
+                }
+            }
+
+            if (eligible.Count == 0)
+            {
+                return new StateFailure(StateFailureKind.BanFailed, guild.Id);
+            }
+
+            foreach (var userId in eligible)
+            {
+                ApplyBan(guild, userId, input.Reason, input.DeleteMessageSeconds);
+            }
+
+            return new BulkBanResult([.. eligible], failed.ToImmutable());
+        }
+    }
+
+    /// <summary>Whether a ban of the user is refused: the bot, and the guild owner (the bot when no owner was given). Call only under the lock.</summary>
+    private bool IsProtectedFromBan(GuildEntity guild, ulong userId) => userId == _botId || userId == (guild.OwnerId ?? _botId);
+
+    /// <summary>
+    /// Records the ban, removes the membership and deletes the recent messages of the user in the guild, publishing the facts in that
+    /// order. Call only under the lock, for an existing user. Returns whether the user was not banned before.
+    /// </summary>
+    private bool ApplyBan(GuildEntity guild, ulong userId, string? reason, int deleteMessageSeconds)
+    {
+        var user = _users[userId].ToSnapshot();
+        var key = (guild.Id, userId);
+
+        var isNew = !_bans.TryGetValue(key, out var ban);
+        if (ban is null)
+        {
+            ban = new BanEntity(guild.Id, userId, reason, NextOrdinal());
+            _bans.Add(key, ban);
+        }
+        else
+        {
+            ban.Reason = reason;
+        }
+
+        if (_members.Remove(key, out var member))
+        {
+            guild.MemberUserIds.Remove(userId);
+            Publish(new MemberRemoved(NextChangeNumber(), member.ToSnapshot(), user));
+        }
+
+        if (isNew)
+        {
+            Publish(new BanAdded(NextChangeNumber(), ban.ToSnapshot(), user));
+        }
+
+        if (deleteMessageSeconds > 0)
+        {
+            DeleteRecentMessagesOf(guild, userId, ReadClock() - TimeSpan.FromSeconds(deleteMessageSeconds));
+        }
+
+        return isNew;
+    }
+
+    /// <summary>
+    /// Deletes the messages a user sent in the channels of a guild since <paramref name="since"/> (the instant encoded in the message ID,
+    /// inclusive), by channel ID then message ID, publishing a <see cref="MessageDeleted"/> for each. Call only under the lock.
+    /// </summary>
+    private void DeleteRecentMessagesOf(GuildEntity guild, ulong userId, DateTimeOffset since)
+    {
+        foreach (var channelId in guild.ChannelIds.Order())
+        {
+            var channel = _channels[channelId];
+            var doomed = channel.MessageIds
+                .Where(id => _messages[id].AuthorId == userId && Snowflake.CreatedAt(id) >= since)
+                .ToArray();
+            foreach (var messageId in doomed)
+            {
+                _messages.Remove(messageId);
+                channel.MessageIds.Remove(messageId);
+                Publish(new MessageDeleted(NextChangeNumber(), guild.Id, channel.Id, messageId));
+            }
+        }
+    }
+
+    private BanDetails DetailsOf(BanEntity ban) => new(ban.ToSnapshot(), _users[ban.UserId].ToSnapshot());
+}

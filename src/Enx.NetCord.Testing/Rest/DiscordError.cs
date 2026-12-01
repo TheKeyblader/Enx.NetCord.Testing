@@ -244,6 +244,24 @@ internal sealed class DiscordError
     /// <returns>The error.</returns>
     public static DiscordError MaxGuildRoles() => new(HttpStatusCode.BadRequest, 30005, "Maximum number of guild roles reached (250)");
 
+    /// <summary>404 with code 10026: the user is not banned from the guild. The code is documented; the use for a user who is not banned is the documented "404 not found if the ban cannot be found".</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError UnknownBan() => new(HttpStatusCode.NotFound, 10026, "Unknown Ban");
+
+    /// <summary>
+    /// 403 with code 40007: the user is banned from the guild and cannot be added to it. The code and message are documented
+    /// (<c>opcodes-and-status-codes.mdx</c>); the HTTP status is not (hypothesis, see <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError UserBanned() => new(HttpStatusCode.Forbidden, 40007, "The user is banned from this guild");
+
+    /// <summary>
+    /// 500 with code 500000: a bulk ban banned nobody. The code and message are documented (<c>guild.mdx</c>: "an error response code
+    /// <c>500000: Failed to ban users</c> is returned instead"); the HTTP status is not (hypothesis, see <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError BanFailed() => new(HttpStatusCode.InternalServerError, 500000, "Failed to ban users");
+
     /// <summary>400 <c>50035</c> on <c>communication_disabled_until</c>: the timeout ends more than 28 days from now. The field code and message are hypotheses.</summary>
     /// <returns>The error.</returns>
     public static DiscordError InvalidMemberTimeout()
@@ -298,6 +316,9 @@ internal sealed class DiscordError
             StateFailureKind.UnknownRole => UnknownRole(),
             StateFailureKind.InvalidRole => InvalidRole(),
             StateFailureKind.MaxGuildRoles => MaxGuildRoles(),
+            StateFailureKind.UnknownBan => UnknownBan(),
+            StateFailureKind.UserBanned => UserBanned(),
+            StateFailureKind.BanFailed => BanFailed(),
             StateFailureKind.MissingPermissions => MissingPermissions(),
             StateFailureKind.InvalidMemberTimeout => InvalidMemberTimeout(),
             StateFailureKind.MissingAccess => MissingAccess(),
@@ -354,6 +375,9 @@ internal sealed class DiscordError
             (HttpStatusCode.NotFound, 10011) => UnknownRole(),
             (HttpStatusCode.BadRequest, 50028) => InvalidRole(),
             (HttpStatusCode.BadRequest, 30005) => MaxGuildRoles(),
+            (HttpStatusCode.NotFound, 10026) => UnknownBan(),
+            (HttpStatusCode.Forbidden, 40007) => UserBanned(),
+            (HttpStatusCode.InternalServerError, 500000) => BanFailed(),
             (HttpStatusCode.NotFound, 10008) => UnknownMessage(),
             (HttpStatusCode.Forbidden, 50003) => CannotExecuteOnDm(),
             (HttpStatusCode.Forbidden, 50007) => CannotMessageUser(),

@@ -12,7 +12,8 @@ internal sealed class FakeRestRequest
         RestRequestBody? body,
         RestCaller caller,
         FakeDiscordState state,
-        object? payload = null)
+        object? payload = null,
+        string? auditLogReason = null)
     {
         Operation = operation;
         RouteParameters = routeParameters;
@@ -21,7 +22,11 @@ internal sealed class FakeRestRequest
         Caller = caller;
         State = state;
         Payload = payload;
+        AuditLogReason = auditLogReason;
     }
+
+    /// <summary>Gets the reason of the <c>X-Audit-Log-Reason</c> header, URL-decoded as Discord does, or <see langword="null"/> when the request had none.</summary>
+    public string? AuditLogReason { get; }
 
     /// <summary>Gets the matched operation.</summary>
     public RouteOperation Operation { get; }
@@ -55,7 +60,7 @@ internal sealed class FakeRestRequest
     /// <param name="payload">The validated payload.</param>
     /// <returns>A new request; this instance is left unchanged.</returns>
     internal FakeRestRequest WithPayload(object? payload)
-        => new(Operation, RouteParameters, Query, Body, Caller, State, payload);
+        => new(Operation, RouteParameters, Query, Body, Caller, State, payload, AuditLogReason);
 
     /// <summary>Returns the payload the validator parsed, so the handler never re-reads the body.</summary>
     /// <typeparam name="T">The payload type the operation's validator returns.</typeparam>

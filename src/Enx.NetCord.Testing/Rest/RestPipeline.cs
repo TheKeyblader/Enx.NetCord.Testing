@@ -109,7 +109,8 @@ internal sealed class RestPipeline(RestPipelineContext context)
             target.Query,
             body,
             caller,
-            context.State);
+            context.State,
+            auditLogReason: ReadAuditLogReason(request));
 
         // Structural validation comes first: an invalid request never consumes an interception rule (ADR 0005).
         if (entry.Validator is { } validator)
@@ -161,6 +162,13 @@ internal sealed class RestPipeline(RestPipelineContext context)
         var response = FakeRestResponse.From(DiscordError.NotFound());
         return entry is null ? response : WithOrdinaryHeaders(response, entry);
     }
+
+    // `X-Audit-Log-Reason` is URL-encoded by the client (NetCord escapes it) and decoded by Discord (reference.mdx); a malformed
+    // escape is kept as sent (UnescapeDataString does not throw).
+    private static string? ReadAuditLogReason(HttpRequestMessage request)
+        => request.Headers.TryGetValues("X-Audit-Log-Reason", out var values) && values.FirstOrDefault() is { } raw
+            ? Uri.UnescapeDataString(raw)
+            : null;
 
     private static async Task<RestRequestBody?> ReadBodyAsync(HttpRequestMessage request, RestAttempt attempt, CancellationToken cancellationToken)
     {

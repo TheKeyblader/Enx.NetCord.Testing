@@ -110,6 +110,15 @@ internal enum StateFailureKind
     /// <summary>The guild already has 250 roles, <c>@everyone</c> included (M1-REST-08): 400 <c>30005</c> (status is a hypothesis).</summary>
     MaxGuildRoles,
 
+    /// <summary>The user is not banned from the guild (M1-REST-09): 404 <c>10026</c>.</summary>
+    UnknownBan,
+
+    /// <summary>The user is banned from the guild and so cannot become a member (M1-REST-09): 403 <c>40007</c> (status is a hypothesis).</summary>
+    UserBanned,
+
+    /// <summary>A bulk ban could not ban any user (M1-REST-09): <c>500000</c> (status is a hypothesis).</summary>
+    BanFailed,
+
     /// <summary>The bot opens a DM with itself (ADR 0014, § 2, invariant 3): 403 <c>50007</c> (the status is a hypothesis, UR-003).</summary>
     CannotMessageUser,
 

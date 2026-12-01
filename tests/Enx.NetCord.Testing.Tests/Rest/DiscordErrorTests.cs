@@ -88,6 +88,9 @@ public sealed class DiscordErrorTests
     [InlineData(HttpStatusCode.BadRequest, 30003)]
     [InlineData(HttpStatusCode.BadRequest, 30005)]
     [InlineData(HttpStatusCode.BadRequest, 50021)]
+    [InlineData(HttpStatusCode.NotFound, 10026)]
+    [InlineData(HttpStatusCode.Forbidden, 40007)]
+    [InlineData(HttpStatusCode.InternalServerError, 500000)]
     [InlineData(HttpStatusCode.InternalServerError, 0)]
     [InlineData(HttpStatusCode.BadGateway, 0)]
     public void TryCreateSimple_CatalogPair_ReturnsMatchingError(HttpStatusCode status, int code)
@@ -214,6 +217,22 @@ public sealed class DiscordErrorTests
     [Parity("50028")]
     [Parity("50013")]
     public void FromStateFailure_MemberAndRoleRefusals_MapToTheirCatalogError(int kind, HttpStatusCode status, int code, string message)
+    {
+        var error = DiscordError.FromStateFailure(new StateFailure((StateFailureKind)kind, 1));
+
+        Assert.Equal((status, code, message), (error.Status, error.Code, error.Message));
+        Assert.True(DiscordError.TryCreateSimple(status, code, out var simple));
+        Assert.Equal(code, simple.Code);
+    }
+
+    [Theory]
+    [InlineData((int)StateFailureKind.UnknownBan, HttpStatusCode.NotFound, 10026, "Unknown Ban")]
+    [InlineData((int)StateFailureKind.UserBanned, HttpStatusCode.Forbidden, 40007, "The user is banned from this guild")]
+    [InlineData((int)StateFailureKind.BanFailed, HttpStatusCode.InternalServerError, 500000, "Failed to ban users")]
+    [Parity("10026")]
+    [Parity("40007")]
+    [Parity("500000")]
+    public void FromStateFailure_BanRefusals_MapToTheirCatalogError(int kind, HttpStatusCode status, int code, string message)
     {
         var error = DiscordError.FromStateFailure(new StateFailure((StateFailureKind)kind, 1));
 

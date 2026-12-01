@@ -578,6 +578,11 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.UnknownUser, input.UserId);
             }
 
+            if (_bans.ContainsKey((guild.Id, user.Id)))
+            {
+                return new StateFailure(StateFailureKind.UserBanned, user.Id);
+            }
+
             if (_members.ContainsKey((guild.Id, user.Id)))
             {
                 return new StateFailure(StateFailureKind.MemberAlreadyExists, user.Id);
