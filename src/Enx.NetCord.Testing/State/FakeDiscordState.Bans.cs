@@ -143,8 +143,10 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Bans several users (<c>POST /guilds/{guild_id}/bulk-ban</c>) in one commit. A user who does not exist, is protected (the bot, the
     /// owner) or is already banned is a failed user: nothing is done for them and the reason of an existing ban is kept. When no user could
-    /// be banned (an empty list included) the whole call is <see cref="StateFailureKind.BanFailed"/> and nothing is written. The facts are
-    /// those of <see cref="BanGuildUser"/>, user after user in request order.
+    /// be banned (an empty list included) the whole call is <see cref="StateFailureKind.BanFailed"/> and nothing is written. The facts of
+    /// each user who is banned are those of a first ban by <see cref="BanGuildUser"/> (<see cref="MemberRemoved"/>, <see cref="BanAdded"/>,
+    /// the purge), user after user in request order. A user who was already banned is a failed user ("were already banned" in Discord's
+    /// documentation), so a bulk ban never publishes <see cref="BanUpdated"/>.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="input">The bulk ban.</param>
