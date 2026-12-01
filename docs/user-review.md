@@ -523,6 +523,29 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   groupes quittés ; si l'intent diffère, ajuster M3-03.
 - **Réponse** : _(à remplir ; le point peut rester ouvert, les lignes restant 🟡)_
 
+### UR-023 — Suppression d'un message système : `50021` (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-REST-05B (`e62a992`)
+- **Concerne** : `rest.md` `DELETE /channels/{channel_id}/messages/{message_id}`, `POST /channels/{channel_id}/messages/bulk-delete` ; `errors.md` `50021`, `50003` ; tests `Rest/Messages/DeleteMessageTests.cs` (`DeleteMessageAsync_NonDeletableSystemMessage_*`, `DeleteMessageAsync_NonDeletableSystemMessageOfTheOtherPartyInADm_*`), `MessagesConformanceTests`
+- **Hypothèse** : les types non supprimables viennent de la colonne *Deletable* de
+  `developers/resources/message.mdx:82-120` (1, 2, 3, 4, 5, 21 refusés ; 6 et 24 acceptés, le 24
+  sans contrôle de `MANAGE_MESSAGES` faute de permissions calculées). Statut 400 (non documenté,
+  repris du pin) ; ordre `10003`/`50001` → `10008` → `50003` (message d'autrui en DM) → `50021` ;
+  `bulk-delete` ne produit pas `50021` (docs muettes).
+- **Procédure** :
+  1. Dans un group DM du bot, ou un fil (message type 21 `THREAD_STARTER_MESSAGE`) d'un salon
+     de G1 : `DELETE /channels/<id>/messages/<message système>`.
+  2. Même appel sur un message système dont l'auteur est l'autre partie, dans un DM.
+  3. `POST /channels/$CH1/messages/bulk-delete` avec un message ordinaire et un message système
+     non supprimable récents.
+  4. `DELETE` du message système type 6 créé par un pin.
+- **Résultat attendu** : 1 ⇒ 400 `50021` ; 2 ⇒ 403 `50003` ; 3 ⇒ noter statut, `code` et
+  messages réellement supprimés ; 4 ⇒ 204.
+- **Si différent** : corriger `IsDeletableMessageType`/l'ordre dans `FakeDiscordState.Messages.cs`,
+  le bulk-delete, `errors.md`, `rest.md` et les tests.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-013 — Garde « un scénario de conformité par handler », sans exemption (`décision`)
