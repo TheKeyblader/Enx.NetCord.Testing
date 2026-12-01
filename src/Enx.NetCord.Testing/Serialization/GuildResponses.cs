@@ -58,11 +58,11 @@ internal sealed class GuildRoleResponse
     [JsonPropertyName("mentionable")]
     public required bool Mentionable { get; init; }
 
-    /// <summary>Gets the icon hash; always <see langword="null"/> (role icons are not modeled).</summary>
+    /// <summary>Gets the icon hash, <see langword="null"/> for none.</summary>
     [JsonPropertyName("icon")]
     public string? Icon { get; init; }
 
-    /// <summary>Gets the Unicode emoji of the role; always <see langword="null"/>.</summary>
+    /// <summary>Gets the Unicode emoji of the role, <see langword="null"/> for none.</summary>
     [JsonPropertyName("unicode_emoji")]
     public string? UnicodeEmoji { get; init; }
 

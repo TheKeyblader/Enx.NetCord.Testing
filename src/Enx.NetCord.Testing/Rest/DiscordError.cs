@@ -231,11 +231,18 @@ internal sealed class DiscordError
     public static DiscordError UnknownRole() => new(HttpStatusCode.NotFound, 10011, "Unknown Role");
 
     /// <summary>
-    /// 400 with code 50028: the role cannot be given to or taken from a member (<c>@everyone</c>). The code and message are documented;
-    /// the status is not (hypothesis, see <c>docs/parity/errors.md</c>).
+    /// 400 with code 50028: the role cannot be given to or taken from a member, deleted or moved (<c>@everyone</c>). The code and message are
+    /// documented; the status is not (hypothesis, see <c>docs/parity/errors.md</c>).
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError InvalidRole() => new(HttpStatusCode.BadRequest, 50028, "Invalid Role");
+
+    /// <summary>
+    /// 400 with code 30005: the guild already has 250 roles. The code and message are documented (<c>opcodes-and-status-codes.mdx</c>); the
+    /// HTTP status is not (hypothesis, see <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError MaxGuildRoles() => new(HttpStatusCode.BadRequest, 30005, "Maximum number of guild roles reached (250)");
 
     /// <summary>400 <c>50035</c> on <c>communication_disabled_until</c>: the timeout ends more than 28 days from now. The field code and message are hypotheses.</summary>
     /// <returns>The error.</returns>
@@ -290,6 +297,7 @@ internal sealed class DiscordError
             StateFailureKind.UnknownMember => UnknownMember(),
             StateFailureKind.UnknownRole => UnknownRole(),
             StateFailureKind.InvalidRole => InvalidRole(),
+            StateFailureKind.MaxGuildRoles => MaxGuildRoles(),
             StateFailureKind.MissingPermissions => MissingPermissions(),
             StateFailureKind.InvalidMemberTimeout => InvalidMemberTimeout(),
             StateFailureKind.MissingAccess => MissingAccess(),
@@ -345,6 +353,7 @@ internal sealed class DiscordError
             (HttpStatusCode.NotFound, 10007) => UnknownMember(),
             (HttpStatusCode.NotFound, 10011) => UnknownRole(),
             (HttpStatusCode.BadRequest, 50028) => InvalidRole(),
+            (HttpStatusCode.BadRequest, 30005) => MaxGuildRoles(),
             (HttpStatusCode.NotFound, 10008) => UnknownMessage(),
             (HttpStatusCode.Forbidden, 50003) => CannotExecuteOnDm(),
             (HttpStatusCode.Forbidden, 50007) => CannotMessageUser(),

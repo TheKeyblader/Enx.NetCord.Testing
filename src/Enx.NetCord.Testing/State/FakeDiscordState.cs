@@ -419,6 +419,12 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
+            // The limit comes before any allocation: a refusal does not consume the generator (M1-REST-08).
+            if (guild.RoleIds.Count >= MaxRolesPerGuild)
+            {
+                return new StateFailure(StateFailureKind.MaxGuildRoles, guild.Id);
+            }
+
             var now = ReadClock();
             var id = ResolveNewId(input.Id, now);
             _assigned.Add(id);
@@ -427,10 +433,15 @@ internal sealed partial class FakeDiscordState
             var position = input.Position ?? guild.RoleIds.Max(roleId => _roles[roleId].Position) + 1;
             var role = new RoleEntity(id, guild.Id, input.Name, NextOrdinal())
             {
-                Permissions = input.Permissions,
-                Color = input.Color,
+                // The REST route defaults to the permissions of @everyone (guild.mdx); the seed defaults to none.
+                Permissions = input.InheritEveryonePermissions ? _roles[guild.Id].Permissions : input.Permissions,
+                Color = input.Colors?.Primary ?? input.Color,
+                SecondaryColor = input.Colors?.Secondary,
+                TertiaryColor = input.Colors?.Tertiary,
                 Hoist = input.Hoist,
                 Mentionable = input.Mentionable,
+                IconHash = input.IconHash,
+                UnicodeEmoji = input.UnicodeEmoji,
                 Position = position,
             };
             _roles.Add(id, role);

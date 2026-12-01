@@ -107,10 +107,20 @@ internal sealed class RoleEntity(ulong id, ulong guildId, string name, long ordi
     internal bool Mentionable { get; set; }
     internal bool Managed { get; set; }
     internal int Position { get; set; }
+    internal int? SecondaryColor { get; set; }
+    internal int? TertiaryColor { get; set; }
+    internal string? IconHash { get; set; }
+    internal string? UnicodeEmoji { get; set; }
 
     internal RoleSnapshot ToSnapshot() =>
         new(Id, GuildId, Name, Permissions, Color, Hoist, Mentionable, Managed, Position,
-            Snowflake.CreatedAt(Id), Ordinal);
+            Snowflake.CreatedAt(Id), Ordinal)
+        {
+            SecondaryColor = SecondaryColor,
+            TertiaryColor = TertiaryColor,
+            IconHash = IconHash,
+            UnicodeEmoji = UnicodeEmoji,
+        };
 }
 
 internal sealed class MemberEntity(ulong guildId, ulong userId, DateTimeOffset joinedAt, long ordinal)

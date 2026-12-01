@@ -107,6 +107,9 @@ internal enum StateFailureKind
     /// <summary>The message was already published by a crosspost: 400 <c>40033</c> (status is a hypothesis).</summary>
     MessageAlreadyCrossposted,
 
+    /// <summary>The guild already has 250 roles, <c>@everyone</c> included (M1-REST-08): 400 <c>30005</c> (status is a hypothesis).</summary>
+    MaxGuildRoles,
+
     /// <summary>The bot opens a DM with itself (ADR 0014, § 2, invariant 3): 403 <c>50007</c> (the status is a hypothesis, UR-003).</summary>
     CannotMessageUser,
 

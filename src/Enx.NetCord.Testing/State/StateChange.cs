@@ -37,6 +37,15 @@ internal sealed record ChannelDeleted(long Number, ChannelSnapshot Channel) : St
 
 internal sealed record RoleCreated(long Number, RoleSnapshot Role) : StateChange(Number);
 
+/// <summary>A role changed (settings or position); the snapshot is the role after the change (the Gateway turns it into <c>GUILD_ROLE_UPDATE</c>).</summary>
+internal sealed record RoleUpdated(long Number, RoleSnapshot Role) : StateChange(Number);
+
+/// <summary>
+/// A role was deleted; the snapshot is the role as it was (the Gateway turns it into <c>GUILD_ROLE_DELETE</c>, which carries only the IDs). The
+/// members that had it lose it in the same commit, with no <see cref="MemberUpdated"/>: Discord sends none.
+/// </summary>
+internal sealed record RoleDeleted(long Number, RoleSnapshot Role) : StateChange(Number);
+
 internal sealed record MemberAdded(long Number, MemberSnapshot Member, UserSnapshot User) : StateChange(Number);
 
 /// <summary>A membership changed (nickname, roles, timeout…); the snapshot is the member after the change (the Gateway turns it into <c>GUILD_MEMBER_UPDATE</c>).</summary>
