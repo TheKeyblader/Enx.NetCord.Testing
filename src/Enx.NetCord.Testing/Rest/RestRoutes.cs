@@ -1,3 +1,4 @@
+using Enx.NetCord.Testing.Rest.Routes.Bans;
 using Enx.NetCord.Testing.Rest.Routes.Channels;
 using Enx.NetCord.Testing.Rest.Routes.Guilds;
 using Enx.NetCord.Testing.Rest.Routes.Members;
@@ -29,6 +30,7 @@ internal static class RestRoutes
         .. RoleRoutes.Bindings,
         .. PinRoutes.Bindings,
         .. TypingRoutes.Bindings,
+        .. BanRoutes.Bindings,
         .. RecipientRoutes.Bindings,
     ];
 }

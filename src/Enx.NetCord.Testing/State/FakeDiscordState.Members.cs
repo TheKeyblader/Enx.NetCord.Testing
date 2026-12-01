@@ -77,13 +77,20 @@ internal sealed partial class FakeDiscordState
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
     /// <param name="userId">The user ID.</param>
-    /// <returns>Whether the user is already a member, <see cref="StateFailureKind.UnknownGuild"/> or <see cref="StateFailureKind.MissingAccess"/>.</returns>
+    /// <returns>Whether the user is already a member, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/> or <see cref="StateFailureKind.UserBanned"/> (a banned user cannot be added, M1-REST-09).</returns>
     internal StateResult<bool> IsGuildMember(StateCaller caller, ulong guildId, ulong userId)
     {
         lock (_gate)
         {
             var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
-            return access.IsSuccess ? _members.ContainsKey((guildId, userId)) : access.Failure;
+            if (!access.IsSuccess)
+            {
+                return access.Failure;
+            }
+
+            return _bans.ContainsKey((guildId, userId))
+                ? new StateFailure(StateFailureKind.UserBanned, userId)
+                : _members.ContainsKey((guildId, userId));
         }
     }
 
