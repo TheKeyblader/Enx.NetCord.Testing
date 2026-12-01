@@ -12,9 +12,9 @@
   - [04B — Adhésion du bot aux guildes seedées](#amendement-04b--adhésion-du-bot-aux-guildes-seedées)
     (**Accepté**, 2026-11-28)
   - [04D — Propriétaire des guildes seedées](#amendement-04d--propriétaire-des-guildes-seedées)
-    (**Proposé**, 2026-12-02)
-  - [04E — Seed d'un ban](#amendement-04e--seed-dun-ban) (**Proposé**, 2026-12-02)
-  - [05C — Seed d'un message épinglé](#amendement-05c--seed-dun-message-épinglé) (**Proposé**, 2026-12-02)
+    (**Accepté**, 2026-12-02)
+  - [04E — Seed d'un ban](#amendement-04e--seed-dun-ban) (**Accepté**, 2026-12-02)
+  - [05C — Seed d'un message épinglé](#amendement-05c--seed-dun-message-épinglé) (**Accepté**, 2026-12-02)
 
 ## Contexte
 
@@ -131,7 +131,7 @@ commit (`InvalidOperationException`), sans modification ni notification.
 > utilisateur, `Seed.GroupDMChannel(recipients, name)` crée un group DM dont le bot est
 > propriétaire. Les deux rendent une poignée `SeededDMChannel` (messages et réactions).
 
-> **Amendements 04D, 04E et 05C (proposés, 2026-12-02).** Toute guilde seedée a un propriétaire,
+> **Amendements 04D, 04E et 05C (acceptés, 2026-12-02).** Toute guilde seedée a un propriétaire,
 > membre de la guilde : par défaut un utilisateur créé avec elle, qui n'est pas le bot, sinon
 > celui que désigne `ownerId` ([04D](#amendement-04d--propriétaire-des-guildes-seedées)).
 > `guild.Ban(userId, reason)` bannit un utilisateur ([04E](#amendement-04e--seed-dun-ban)).
@@ -769,7 +769,7 @@ Aucune ligne promue ni exclue, aucune matrice modifiée par cet amendement.
 
 ## Amendement 04D — Propriétaire des guildes seedées
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-02
 - **Auteur** : agent `architect`
 - **Tâche** : M1-ADR-04D (UR-026)
@@ -859,7 +859,8 @@ guilde sans son propriétaire.
 
 - **Par défaut (`ownerId: null`)**, le propriétaire est un utilisateur ordinaire nommé `owner`,
   créé pour cette guilde : ni bot, ni `global_name`, ni avatar. Un propriétaire **par guilde**,
-  pas un par fake : deux guildes n'ont aucun membre en commun que le test n'ait pas voulu.
+  pas un par fake : hors le bot, deux guildes n'ont aucun membre en commun que le test n'ait
+  pas voulu.
 - **Avec `ownerId`**, le propriétaire est un utilisateur existant du fake, que le commit inscrit
   comme membre. `guild.Member(ownerId)` lève ensuite `InvalidOperationException` (double
   adhésion), comme pour le bot depuis 04B. Un utilisateur inconnu lève
@@ -1108,7 +1109,7 @@ async Task LeaveGuild_BotIsTheOwner_Returns50055()
 
 ## Amendement 04E — Seed d'un ban
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-02
 - **Auteur** : agent `architect`
 - **Tâche** : M1-ADR-04E
@@ -1252,9 +1253,9 @@ async Task SeedBan_Member_IsBannedAndNoLongerAMember()
 - Faits et ordre : `MemberRemoved` puis `BanAdded` pour un membre ; `BanAdded` seul pour un
   non-membre ; raison remplacée ⇒ `BanUpdated` ; même raison ⇒ aucun fait.
 - Les messages du banni restent lisibles.
-- Utilisateur inconnu, guilde disparue : `InvalidOperationException`, rien d'écrit.
-- Guilde `withBot: false` : le ban s'y pose ; `UnbanGuildUserAsync` y rend `50001` et ne lève
-  rien.
+- Utilisateur inconnu : `InvalidOperationException`, rien d'écrit.
+- Guilde `withBot: false` : le ban s'y pose ; `UnbanGuildUserAsync` y rend `50001` et le ban
+  reste en place.
 - Un ban seedé se liste (`GetGuildBansAsync`), se lève (`UnbanGuildUserAsync`, puis
   `guild.Member` réussit) et bloque `PUT …/members/{user_id}` (`40007`).
 
@@ -1278,7 +1279,7 @@ ban restent 🟡 (UR-027).
 
 ## Amendement 05C — Seed d'un message épinglé
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-02
 - **Auteur** : agent `architect`
 - **Tâche** : M1-REST-05C (conception ; complète UR-015 et UR-018)
