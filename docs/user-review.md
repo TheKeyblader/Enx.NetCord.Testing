@@ -740,6 +740,27 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   `DiscordError`, les matrices et les tests ; pour 3, signaler à NetCord.
 - **Réponse** : _(à remplir)_
 
+### UR-042 — Callback d'interaction : `allowed_mentions` exclusif et `title` de pièce jointe (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-DEBT-10 (`3638191`) ; écart hérité de la copie de M2-02
+- **Concerne** : `rest.md` `POST /interactions/{interaction_id}/{interaction_token}/callback` ; `interactions.md` `callback:4`, `callback:7` ; `errors.md` `50035` ; tests `Rest/Validation/MessageFormReadersTests`, `Rest/Interactions/**` ; M2-03 (followups, réponse originale)
+- **Hypothèse** : les routes de messages refusent `parse` combiné à une liste de même type
+  (`MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE`) et un `title` de pièce jointe de plus de 1024
+  caractères ; le callback d'interaction ne fait aucun des deux contrôles
+  (`rejectParseWithList: false`, `checkTitleLength: false`). Probablement un oubli de la copie de
+  M2-02 plutôt qu'une règle Discord : le corps du callback reprend le schéma des messages.
+  Conservé tel quel par M1-DEBT-10 (refactoring sans changement observable).
+- **Procédure** : bot de test avec `/ping` ; répondre par REST brute
+  `{"type":4,"data":{"content":"x","allowed_mentions":{"parse":["users"],"users":["<id>"]}}}`,
+  puis une réponse multipart avec `attachments: [{"id":0,"filename":"a.txt","title":"<1025 caractères>"}]`.
+- **Résultat attendu** : 400 `50035` dans les deux cas, comme pour `POST /channels/{id}/messages`.
+  Arbitrage de l'orchestrateur : l'hypothèse la plus probable (refus, comme les messages) sera
+  appliquée par M2-03 au callback, aux followups et à `@original` (paramètres à `true`).
+- **Si différent** : si Discord accepte, repasser les paramètres à `false` pour les routes à
+  jeton et corriger les tests de M2-03.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 > Lot du 2026-12-02 : toutes les décisions ouvertes ont été validées en session telles que
