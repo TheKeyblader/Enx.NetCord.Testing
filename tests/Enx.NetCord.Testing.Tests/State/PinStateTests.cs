@@ -67,6 +67,41 @@ public sealed class PinStateTests
     }
 
     [Fact]
+    public void PinMessage_NonParticipantOfAPrivateChannel_FailsWithNotChannelRecipientAfterTheUserAndBeforeIdempotence()
+    {
+        var state = NewState();
+        state.CreateBotIdentity(new CreateBotIdentityInput("bot"));
+        var alice = state.CreateUser(new CreateUserInput("alice"));
+        var mallory = state.CreateUser(new CreateUserInput("mallory"));
+        var dm = state.GetOrCreateDmChannel(new CreateDmChannelInput(alice.Id)).Value.Channel;
+        var message = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(dm.Id, alice.Id, "x", Pinned: true)).Value;
+        var plain = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(dm.Id, alice.Id, "y")).Value;
+        using var subscription = state.SubscribeGateway();
+
+        var unknown = state.PinMessage(StateCaller.Fixture, dm.Id, plain.Id, userId: 999);
+        var refusedNew = state.PinMessage(StateCaller.Fixture, dm.Id, plain.Id, mallory.Id);
+        var refusedAlreadyPinned = state.PinMessage(StateCaller.Fixture, dm.Id, message.Id, mallory.Id);
+
+        Assert.Equal(StateFailureKind.UnknownUser, unknown.Failure.Kind);
+        Assert.Equal(StateFailureKind.NotChannelRecipient, refusedNew.Failure.Kind);
+        Assert.Equal(StateFailureKind.NotChannelRecipient, refusedAlreadyPinned.Failure.Kind);
+        Assert.Empty(Drain(subscription));
+        Assert.False(state.FindMessage(dm.Id, plain.Id)!.Pinned);
+    }
+
+    [Fact]
+    public void PinMessage_SystemMessageByAnUnknownUser_FailsWithTheMessageTypeFirst()
+    {
+        var state = NewState();
+        var (_, channel, user) = Seed(state);
+        var system = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "", Type: 1)).Value;
+
+        var refused = state.PinMessage(StateCaller.Fixture, channel.Id, system.Id, userId: 999);
+
+        Assert.Equal(StateFailureKind.CannotExecuteOnSystemMessage, refused.Failure.Kind);
+    }
+
+    [Fact]
     public void ListPins_BeforeTheOldestPin_ReturnsNothing()
     {
         var state = NewState();

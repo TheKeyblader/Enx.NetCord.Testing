@@ -42,8 +42,9 @@ internal sealed partial class FakeDiscordState
     /// against the state first: the channel exists, can hold messages and, in a guild, the bot is a member (ADR 0004, amendment 04B,
     /// § 4); the user exists, is not the bot and is a member of the guild, or a participant of the DM; each option names an entity
     /// of this context once. A group DM is refused: only an application installed by the user receives interactions there (M2-13).
-    /// With no command registry yet (M2-07, M2-11), every command is ad hoc: its <c>data.id</c> is allocated at first use and stays
-    /// the same for the life of the fake.
+    /// A command registered by the command routes (M2-07) with this name and type, in the guild or globally, gives its <c>id</c> to
+    /// <c>data.id</c>; any other command is ad hoc: its <c>data.id</c> is allocated at first use and stays the same for the life of the
+    /// fake. Nothing else is read from the registry yet (M2-11).
     /// </summary>
     /// <param name="input">The invocation.</param>
     /// <returns>Everything the payload is projected from.</returns>
@@ -72,7 +73,12 @@ internal sealed partial class FakeDiscordState
             // Allocate every ID before writing anything: a generator fault leaves no partial interaction.
             var now = ReadClock();
             var commandKey = (input.CommandName, ChatInputCommandType);
-            var knownCommand = _adHocCommandIds.TryGetValue(commandKey, out var commandId);
+
+            // A registered command of this name and type (the guild's own first, then the global one) gives its ID to data.id; without
+            // one the command is ad hoc and keeps the ID allocated at first use (M2-07; the rest of the link is M2-11).
+            var registered = FindRegisteredCommandUnderLock(ChatInputCommandType, input.CommandName, guild?.Id);
+            var commandId = registered?.Id ?? 0;
+            var knownCommand = registered is not null || _adHocCommandIds.TryGetValue(commandKey, out commandId);
             if (!knownCommand)
             {
                 commandId = ResolveNewId(null, now);

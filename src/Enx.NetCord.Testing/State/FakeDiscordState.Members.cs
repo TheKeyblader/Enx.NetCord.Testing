@@ -344,9 +344,11 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Removes a member from a guild (<c>DELETE /guilds/{guild_id}/members/{user_id}</c>, a kick). The user stays. The bot itself and the
-    /// guild owner cannot be removed this way (<see cref="StateFailureKind.MissingPermissions"/>): the bot leaves a guild by
-    /// <c>DELETE /users/@me/guilds/{guild_id}</c>, and the role hierarchy that would also protect other members is M4-REST-05.
+    /// Removes a member from a guild (<c>DELETE /guilds/{guild_id}/members/{user_id}</c>, a kick). The user stays. The guild owner cannot
+    /// be removed by any caller (<see cref="StateFailureKind.MissingPermissions"/>, the invariant of amendment 04D). The bot cannot be
+    /// removed by the <see cref="StateCaller.Bot"/> caller either (same failure): it leaves a guild by <c>DELETE /users/@me/guilds/{guild_id}</c>.
+    /// With <see cref="StateCaller.Fixture"/> the bot's membership goes like any other (amendment 04F). The role hierarchy that would also
+    /// protect other members is M4-REST-05.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
@@ -363,7 +365,10 @@ internal sealed partial class FakeDiscordState
             }
 
             var guild = _guilds[guildId];
-            if (IsProtectedMember(guild, userId))
+
+            // The owner stays for every caller (invariant of ADR 0004, amendment 04D); "a bot does not kick itself" is the rule of the
+            // route, so it holds for the bot caller only: the seed (Fixture) removes the bot's membership like any other (amendment 04F).
+            if (userId == guild.OwnerId || (caller == StateCaller.Bot && userId == _botId))
             {
                 return new StateFailure(StateFailureKind.MissingPermissions, userId);
             }
@@ -405,8 +410,9 @@ internal sealed partial class FakeDiscordState
     private MemberDetails DetailsOf(ulong guildId, ulong userId) => DetailsOf(_members[(guildId, userId)]);
 
     /// <summary>
-    /// The one provisional protection rule of the moderation routes (kick, ban, bulk-ban, timeout; ADR 0004, amendment 04D § 3): the bot itself
-    /// and the guild owner cannot be acted on. It stands in for the role hierarchy until M4-REST-05, which replaces it.
+    /// The one provisional protection rule of the moderation routes (ban, bulk-ban, timeout; ADR 0004, amendment 04D § 3): the bot itself
+    /// and the guild owner cannot be acted on. It stands in for the role hierarchy until M4-REST-05, which replaces it. The kick no longer
+    /// uses it: since amendment 04F, <see cref="RemoveGuildMember"/> separates its two refusals (the owner for every caller, the bot for the bot caller only).
     /// </summary>
     private bool IsProtectedMember(GuildEntity guild, ulong userId) => userId == _botId || userId == guild.OwnerId;
 

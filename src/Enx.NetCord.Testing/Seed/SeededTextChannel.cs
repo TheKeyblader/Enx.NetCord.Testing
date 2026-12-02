@@ -49,4 +49,20 @@ public sealed class SeededTextChannel
     /// <exception cref="InvalidOperationException">The message or the user does not exist in this fake, or the message already has 20 other emojis.</exception>
     public void Reaction(ulong messageId, string emoji, ulong userId, bool burst = false)
         => SeedGuard.AddReaction(_fake, Id, messageId, emoji, userId, burst);
+
+    /// <summary>Makes a user pin a message of this channel, as a user other than the bot would (the bot pins through REST).</summary>
+    /// <remarks>
+    /// The state publishes the same changes as <c>PUT /channels/{channel_id}/messages/pins/{message_id}</c>, with no REST
+    /// request: the message becomes pinned and a "pinned a message" system message authored by <paramref name="userId"/> is
+    /// created in the channel, with an allocated ID. Idempotent like the route: pinning a pinned message changes nothing.
+    /// To create a message that is already pinned, with no system message, use <see cref="SeededMessageOptions.Pinned"/>.
+    /// </remarks>
+    /// <param name="messageId">The ID of a message of this channel.</param>
+    /// <param name="userId">The ID of a user of this fake.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The message or the user does not exist in this fake, the message is a system message that cannot be pinned, or the channel already has 250 pinned messages.
+    /// </exception>
+    public void Pin(ulong messageId, ulong userId)
+        => SeedGuard.PinMessage(_fake, Id, messageId, userId);
 }

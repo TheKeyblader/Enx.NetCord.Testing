@@ -839,6 +839,55 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   écartée : ne rien ajouter et laisser le test épingler par `PinMessageAsync`.
 - **Réponse** : _(à remplir)_
 
+### UR-048 — Commandes d'application : codes, permissions et `PUT` (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-07 (`ea1b347`, `8256210`)
+- **Concerne** : `rest.md` `/applications/{application_id}/commands…` et `/applications/{application_id}/guilds/{guild_id}/commands…` (15 lignes) ; `errors.md` `50001`, `10063`, `10066`, `20001`, `30032`, `50035` ; tests `tests/Enx.NetCord.Testing.Tests/Rest/Commands/*`, `Conformance/Rest/CommandsConformanceTests`
+- **Hypothèse** :
+  1. `application_id` d'une autre application ⇒ 403 `50001` (fauxcord).
+  2. `PUT …/commands/{command_id}/permissions` avec un jeton Bot ⇒ 403 `20001` « Bots cannot use
+     this endpoint » (la doc dit seulement « will result in an error ») ; aucun chemin de succès.
+  3. `GET …/commands/{command_id}/permissions` d'une commande sans overwrite ⇒ 200
+     `permissions: []` (fauxcord), pas 404 `10066`.
+  4. Codes de champ `50035` : `STRING_TYPE_REGEX` (motif du nom) ;
+     `APPLICATION_COMMAND_NAME_ALREADY_EXISTS` (nom pris au `PATCH`, doublon `N.name` au `PUT`) ;
+     `APPLICATION_COMMAND_OPTIONS_REQUIRED_INVALID_ORDER`, `…_OPTIONS_NAME_ALREADY_EXISTS`,
+     `…_OPTIONS_TYPE_INVALID`, `…_OPTIONS_AUTOCOMPLETE_CHOICES` ; chemins `options.N.…`.
+  5. `30032` (statut 400) à la 101ᵉ commande slash, 16ᵉ user ou message.
+  6. `description` et `options` d'une commande user/message validées puis ignorées ; `type` 4 sur
+     une route de guilde ⇒ `50035` `BASE_TYPE_CHOICES`.
+  7. `PUT` : une entrée dont l'`id` désigne une commande d'un autre type n'y est pas associée
+     (rabat sur type+nom, sinon création ; l'ancienne est supprimée si personne ne la revendique).
+  8. Unicité des noms en casse exacte ; `dm_permission`/`contexts`/`integration_types` acceptés
+     sur les routes de guilde ; `null` = inchangé hors localisations, `options` et
+     `default_member_permissions` ; renommer supprime les overwrites.
+- **Procédure** (application de test, jeton Bot) : pour chaque point, l'appel correspondant sur
+  `/applications/$APP/commands` (ou `/guilds/$G1/commands`) : avec un autre `application_id` ;
+  `PUT …/{id}/permissions` `{"permissions":[]}` ; `GET …/{id}/permissions` d'une commande neuve ;
+  chaque corps invalide du point 4 ; créer jusqu'au refus ; `POST` `{"type":2,"name":"x","description":"y","options":[…]}` puis `{"type":4,…}` sur la route de guilde ; `PUT` avec `[{"id":"<id d'une commande USER>","type":1,"name":"z","description":"d"}]` ; les cas du point 8.
+- **Résultat attendu** : celui des hypothèses 1 à 8.
+- **Si différent** : corriger `State/FakeDiscordState.Commands.cs`, `CommandRules.cs`,
+  `Rest/Routes/Commands/CommandValidators.cs`, `DiscordError`, `rest.md`, `errors.md` et les tests.
+- **Réponse** : _(à remplir)_
+
+### UR-049 — `data.id` d'une interaction : commande enregistrée, guilde avant globale (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-07 (`ea1b347`)
+- **Concerne** : `interactions.md` `interaction:2/chat_input`, `harness:application-commands-registration` ; tests `RegisteredCommandInteractionTests`
+- **Hypothèse** : une interaction reprend l'ID de la commande enregistrée de même type et nom,
+  celle de la guilde d'abord, puis la globale, sinon un ID ad hoc stable (M2-01). Discord affiche
+  pourtant les deux commandes quand une guilde et l'application en ont une de même nom :
+  l'utilisateur choisit, et `data.id` désigne celle qu'il a choisie.
+- **Procédure** : enregistrer `/ping` en global et dans G1 ; dans G1, invoquer chacune des deux
+  entrées proposées par le client ; relever `data.id` et `data.guild_id`.
+- **Résultat attendu** : deux entrées visibles ; `data.id` = l'ID de l'entrée choisie, `data.guild_id`
+  présent seulement pour la commande de guilde.
+- **Si différent / si confirmé** : le builder d'interaction devra permettre de choisir la portée
+  (tâche M2-11) ; la priorité « guilde d'abord » reste le défaut.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 > Lot du 2026-12-02 : toutes les décisions ouvertes ont été validées en session telles que
