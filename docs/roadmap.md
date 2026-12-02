@@ -87,7 +87,7 @@ Implémentation :
 - [ ] M2-04 — User/Message commands, Autocomplete — interactions-implementer — M2-01
 - [ ] M2-05 — Composants : bouton, string/user/role/mentionable/channel menus ; modals (text input, Label, FileUpload, Radio/Checkbox) ; renseigner `InteractionSnapshot.SourceMessageId` pour exercer les callbacks 6 et 7 acceptés et `with_response` sur 7 et 12 ; callback 7 : contrôles de contenu de l'ADR 0007 § 5 (message vide après édition, pièce jointe conservée inexistante) — interactions-implementer — M2-02
 - [ ] M2-06 — Components V2 (Section, TextDisplay, Thumbnail, MediaGallery, File, Separator, Container) dans les messages — interactions-implementer — M2-05
-- [ ] M2-07 — Application commands REST (global/guild CRUD + bulk overwrite + permissions) ; `PUT` rend les commandes dans l'ordre reçu, tous types (4 compris) ; `PUT` de guilde selon M1-ADR-04B (`50001`) — rest-implementer — M1-03, M1-05
+- [~] (rest-implementer) M2-07 — Application commands REST (global/guild CRUD + bulk overwrite + permissions) ; `PUT` rend les commandes dans l'ordre reçu, tous types (4 compris) ; `PUT` de guilde selon M1-ADR-04B (`50001`) — rest-implementer — M1-03, M1-05
 - [ ] M2-08 — Harnais Services : `discord.Services()`, builder, `ApplicationCommandServiceManager`/`RegisterCommandsAsync`, `ExecuteAsync` → `ServiceExecutionResult`, scopes (ADR 0008) — interactions-implementer — M2-ADR-08, M2-07, M2-02, M2-04, M2-12
 - [ ] M2-09 — Harnais Services : `ComponentInteractionService` (composants, modals) ; commandes texte → M3-09 — interactions-implementer — M2-05, M2-08
 - [ ] M2-10 — `Interaction.Guild` en voie directe (projection `GUILD_CREATE` minimale partagée avec M3-02) — interactions-implementer — M2-01, M1-REST-06
