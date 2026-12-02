@@ -39,7 +39,10 @@ public sealed class FakeDiscordGateway
     /// <param name="cancellationToken">The test's cancellation token.</param>
     /// <returns>A task that completes when the Gateway is idle.</returns>
     /// <exception cref="OperationCanceledException">Canceled; the message lists what was not idle.</exception>
-    /// <exception cref="InvalidOperationException">The Gateway does not settle: more than 10 000 changes were committed meanwhile.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The Gateway does not settle: more than 10 000 changes were committed meanwhile. Also thrown, with the cause as inner
+    /// exception, once translating a change has failed: the Gateway then stops delivering.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     public Task FlushAsync(CancellationToken cancellationToken = default) => _server.FlushAsync(cancellationToken);
 

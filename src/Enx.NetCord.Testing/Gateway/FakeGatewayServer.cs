@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Threading.Channels;
 using Enx.NetCord.Testing.Gateway.Dispatch;
 using Enx.NetCord.Testing.Rest;
 using Enx.NetCord.Testing.Rest.Routes.Users;
@@ -41,6 +42,7 @@ internal sealed class FakeGatewayServer
     private readonly string _hostname;
     private readonly long _heartbeatInterval;
     private readonly GatewayIntents _enabledPrivilegedIntents;
+    private readonly Func<StateChange, IReadOnlyList<GatewayDispatch>> _translate;
 
     private readonly Dictionary<string, FakeGatewaySession> _sessions = new(StringComparer.Ordinal);
     private readonly List<FakeWebSocketConnection> _connections = [];
@@ -55,6 +57,7 @@ internal sealed class FakeGatewayServer
     private long _factsRead;
     private int _closeMarkAtIdle;
     private bool _disposed;
+    private Exception? _pumpFailure;
 
     /// <summary>Initializes a new instance of the <see cref="FakeGatewayServer"/> class.</summary>
     /// <param name="state">The fake's state.</param>
@@ -63,13 +66,18 @@ internal sealed class FakeGatewayServer
     /// <param name="hostname">The sentinel hostname, for <c>resume_gateway_url</c>.</param>
     /// <param name="heartbeatInterval">The interval announced in Hello.</param>
     /// <param name="enabledPrivilegedIntents">The privileged intents enabled for the application.</param>
+    /// <param name="translate">
+    /// The translation of a fact into dispatches; <see langword="null"/> for <see cref="GatewayDispatches.Translate"/>. An
+    /// internal seam, so that tests can make the pump fail.
+    /// </param>
     public FakeGatewayServer(
         FakeDiscordState state,
         string rawToken,
         ulong botId,
         string hostname,
         TimeSpan heartbeatInterval,
-        GatewayIntents enabledPrivilegedIntents)
+        GatewayIntents enabledPrivilegedIntents,
+        Func<StateChange, IReadOnlyList<GatewayDispatch>>? translate = null)
     {
         _state = state;
         _rawToken = rawToken;
@@ -77,6 +85,7 @@ internal sealed class FakeGatewayServer
         _hostname = hostname;
         _heartbeatInterval = (long)heartbeatInterval.TotalMilliseconds;
         _enabledPrivilegedIntents = enabledPrivilegedIntents;
+        _translate = translate ?? GatewayDispatches.Translate;
     }
 
     /// <summary>Gets the Gateway lock.</summary>
@@ -484,21 +493,37 @@ internal sealed class FakeGatewayServer
                         return;
                     }
 
+                    if (_pumpFailure is not null)
+                    {
+                        return;
+                    }
+
                     PumpUnderLock();
                     SignalUnderLock();
                 }
             }
         }
-        catch (Exception)
+        catch (Exception exception) when (exception is ObjectDisposedException or ChannelClosedException)
         {
-            // The pump never throws on its own; a failure here would only come from a disposed fake.
+            // The fake was disposed while the pump waited: nothing is left to deliver.
+        }
+        catch (Exception exception)
+        {
+            // Nobody observes this task: keep the failure, fail the pending barriers, and rethrow it from the next barrier.
+            lock (Gate)
+            {
+                FailPumpUnderLock(exception);
+            }
         }
     }
 
-    /// <summary>Reads and processes every available fact, in order. Call under the Gateway lock.</summary>
+    /// <summary>
+    /// Reads and processes every available fact, in order. Call under the Gateway lock. A fact whose processing throws stops
+    /// the pump for good (<see cref="FailPumpUnderLock"/>): a skipped fact would make every later dispatch unreliable.
+    /// </summary>
     private void PumpUnderLock()
     {
-        if (_subscription is null)
+        if (_subscription is null || _pumpFailure is not null)
         {
             return;
         }
@@ -506,7 +531,15 @@ internal sealed class FakeGatewayServer
         while (_subscription.Reader.TryRead(out var change))
         {
             _factsRead++;
-            ProcessFactUnderLock(change);
+            try
+            {
+                ProcessFactUnderLock(change);
+            }
+            catch (Exception exception)
+            {
+                FailPumpUnderLock(exception);
+                return;
+            }
         }
 
         foreach (var waiter in _waiters.ToArray())
@@ -530,7 +563,7 @@ internal sealed class FakeGatewayServer
         var isMember = membershipGuild is { } after && _botGuilds.Contains(after);
 
         // 2. Translation (none in M3-01).
-        var dispatches = GatewayDispatches.Translate(change);
+        var dispatches = _translate(change);
         if (dispatches.Count == 0)
         {
             return;
@@ -559,6 +592,33 @@ internal sealed class FakeGatewayServer
             }
         }
     }
+
+    /// <summary>
+    /// Records a failure of the pump, which stops for good, and fails every pending barrier with it. Call under the Gateway
+    /// lock. Later barriers rethrow it (<see cref="ThrowIfPumpFailedUnderLock"/>).
+    /// </summary>
+    private void FailPumpUnderLock(Exception exception)
+    {
+        _pumpFailure ??= exception;
+        foreach (var waiter in _waiters)
+        {
+            waiter.Fail(CreatePumpFailure());
+        }
+
+        _waiters.Clear();
+    }
+
+    private void ThrowIfPumpFailedUnderLock()
+    {
+        if (_pumpFailure is not null)
+        {
+            throw CreatePumpFailure();
+        }
+    }
+
+    private InvalidOperationException CreatePumpFailure() => new(
+        "The fake Gateway stopped: translating a state change threw. This is a bug of the fake; no further dispatch is delivered.",
+        _pumpFailure);
 
     private ulong? MembershipGuildOf(StateChange change) => change switch
     {
@@ -596,19 +656,26 @@ internal sealed class FakeGatewayServer
         {
             ThrowIfDisposedUnderLock();
             PumpUnderLock();
-            if (DescribeBusyUnderLock() is null)
+            ThrowIfPumpFailedUnderLock();
+            if (DescribeBusyUnderLock() is not { } busy)
             {
                 _closeMarkAtIdle = _closes.Count;
                 return Task.CompletedTask;
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(
+                    $"FlushAsync was canceled before the Gateway became idle. Not idle: {busy}.", cancellationToken);
+            }
+
             waiter = new FlushWaiter(_factsRead);
             _waiters.Add(waiter);
         }
 
         if (cancellationToken.CanBeCanceled)
         {
+            // Registered outside the lock: an already canceled token runs the callback inline, and it takes the lock.
             var registration = cancellationToken.UnsafeRegister(
                 static (state, token) =>
                 {
@@ -616,7 +683,10 @@ internal sealed class FakeGatewayServer
                     server.CancelWaiter(w, token);
                 },
                 (this, waiter));
-            waiter.Attach(registration);
+            lock (Gate)
+            {
+                waiter.Attach(registration);
+            }
         }
 
         return waiter.Task;
@@ -673,7 +743,6 @@ internal sealed class FakeGatewayServer
 
     private void CancelWaiter(FlushWaiter waiter, CancellationToken token)
     {
-        string? busy;
         lock (Gate)
         {
             if (!_waiters.Remove(waiter))
@@ -681,12 +750,11 @@ internal sealed class FakeGatewayServer
                 return;
             }
 
-            busy = DescribeBusyUnderLock();
+            var busy = DescribeBusyUnderLock();
+            waiter.Fail(new OperationCanceledException(
+                $"FlushAsync was canceled before the Gateway became idle. Not idle: {busy ?? "nothing (it became idle at the same time)"}.",
+                token));
         }
-
-        waiter.Fail(new OperationCanceledException(
-            $"FlushAsync was canceled before the Gateway became idle. Not idle: {busy ?? "nothing (it became idle at the same time)"}.",
-            token));
     }
 
     /// <summary>Describes what keeps the Gateway busy, or returns <see langword="null"/> when it is idle (conditions 1 to 5).</summary>
@@ -745,7 +813,6 @@ internal sealed class FakeGatewayServer
     public void Close()
     {
         ChangeSubscription? subscription;
-        FlushWaiter[] waiters;
         lock (Gate)
         {
             if (_disposed)
@@ -765,20 +832,25 @@ internal sealed class FakeGatewayServer
                 session.End();
             }
 
-            waiters = [.. _waiters];
+            foreach (var waiter in _waiters)
+            {
+                waiter.Fail(new ObjectDisposedException(RestPipelineContext.DisposedObjectName));
+            }
+
             _waiters.Clear();
             subscription = _subscription;
             _subscription = null;
         }
 
+        // Outside the Gateway lock: unsubscribing takes the state lock.
         subscription?.Dispose();
-        foreach (var waiter in waiters)
-        {
-            waiter.Fail(new ObjectDisposedException(RestPipelineContext.DisposedObjectName));
-        }
     }
 
-    /// <summary>A pending <c>FlushAsync</c>.</summary>
+    /// <summary>
+    /// A pending <c>FlushAsync</c>. Every member is called under the Gateway lock, so the registration attached after the
+    /// waiter was queued is seen by whichever of <see cref="Complete"/> and <see cref="Fail"/> comes first; its completion
+    /// runs continuations asynchronously.
+    /// </summary>
     private sealed class FlushWaiter(long startFacts)
     {
         private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
