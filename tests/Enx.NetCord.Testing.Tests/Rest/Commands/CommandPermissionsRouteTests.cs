@@ -221,7 +221,6 @@ public sealed class CommandPermissionsRouteTests
     }
 
     [Fact]
-    [Parity("gateway:APPLICATION_COMMAND_PERMISSIONS_UPDATE")]
     public async Task SetCommandPermissions_ChangedOverwrites_PublishOneFactAndAnIdenticalSetPublishesNone()
     {
         await using var discord = FakeDiscord.Create();

@@ -204,8 +204,11 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Replaces the whole list of a scope (<c>PUT …/commands</c>). An entry keeps the <c>id</c> of the command it names by <c>id</c>, else of the
-    /// one of the same type and name; the others are new, and a command no entry names is deleted. The list is checked as a whole before the
+    /// Replaces the whole list of a scope (<c>PUT …/commands</c>). Entries are matched in two passes, so the result does not depend on their order:
+    /// first by <c>id</c> (a command never changes type: an <c>id</c> that names a command of another type matches nothing), then by type and name
+    /// among the commands no entry has claimed. A matched entry keeps the <c>id</c>; the others are new, and a command no entry names is deleted.
+    /// A kept command whose definition changes, or whose rank among the kept commands changes (a pure reorder), publishes one
+    /// <see cref="ApplicationCommandUpdated"/>. The list is checked as a whole before the
     /// first write (the most commands per type, nothing written when it is refused) and rendered in the order received, which also becomes the
     /// order of later reads. A kept command gets a new <c>version</c> only when its definition changes.
     /// </summary>
@@ -243,27 +246,58 @@ internal sealed partial class FakeDiscordState
             // Plan first (which command each entry replaces, which IDs to allocate), so a generator fault leaves the registry untouched.
             var scope = CommandsOfScope(guildId);
             var now = ReadClock();
-            var plan = new List<(CommandOverwrite Entry, CommandEntity? Existing, ulong NewId, ulong NewVersion)>(entries.Length);
+            // Matching is done in two passes so it never depends on the order of the entries: first by ID (only a command of the same type, a
+            // command never changes type), then by (type, name) among the commands no entry has claimed.
+            var matched = new CommandEntity?[entries.Length];
             var taken = new HashSet<ulong>();
-            foreach (var entry in entries)
+            for (var i = 0; i < entries.Length; i++)
             {
-                var existing = entry.Id is { } id && scope.FirstOrDefault(c => c.Id == id) is { } byId && !taken.Contains(byId.Id)
-                    ? _commands[byId.Id]
-                    : scope.Where(c => !taken.Contains(c.Id) && c.Definition.Type == entry.Definition.Type
-                        && string.Equals(c.Definition.Name, entry.Definition.Name, StringComparison.Ordinal))
-                        .Select(c => _commands[c.Id]).FirstOrDefault();
-                if (existing is not null)
+                if (entries[i].Id is { } id
+                    && _commands.TryGetValue(id, out var byId)
+                    && byId.GuildId == guildId
+                    && byId.Definition.Type == entries[i].Definition.Type
+                    && taken.Add(id))
                 {
-                    taken.Add(existing.Id);
-                    var changed = existing.Definition != entry.Definition;
-                    plan.Add((entry, existing, 0, changed ? ResolveNewId(null, now) : existing.Version));
+                    matched[i] = byId;
+                }
+            }
+
+            for (var i = 0; i < entries.Length; i++)
+            {
+                if (matched[i] is not null)
+                {
+                    continue;
+                }
+
+                var definition = entries[i].Definition;
+                var byName = scope.FirstOrDefault(c => !taken.Contains(c.Id)
+                    && c.Definition.Type == definition.Type
+                    && string.Equals(c.Definition.Name, definition.Name, StringComparison.Ordinal));
+                if (byName is not null)
+                {
+                    taken.Add(byName.Id);
+                    matched[i] = _commands[byName.Id];
+                }
+            }
+
+            var plan = new List<(CommandOverwrite Entry, CommandEntity? Existing, ulong NewId, ulong NewVersion)>(entries.Length);
+            for (var i = 0; i < entries.Length; i++)
+            {
+                if (matched[i] is { } existing)
+                {
+                    var changed = existing.Definition != entries[i].Definition;
+                    plan.Add((entries[i], existing, 0, changed ? ResolveNewId(null, now) : existing.Version));
                     continue;
                 }
 
                 var newId = ResolveNewId(null, now);
                 var newVersion = ResolveNewId(null, now);
-                plan.Add((entry, null, newId, newVersion));
+                plan.Add((entries[i], null, newId, newVersion));
             }
+
+            // The rank of a kept command among the kept commands, before and after: a pure reorder changes what a read returns, so it is a fact.
+            var rankBefore = scope.Where(c => taken.Contains(c.Id)).Select((c, rank) => (c.Id, rank)).ToDictionary(pair => pair.Id, pair => pair.rank);
+            var rankAfter = plan.Where(p => p.Existing is not null).Select((p, rank) => (p.Existing!.Id, rank)).ToDictionary(pair => pair.Id, pair => pair.rank);
 
             foreach (var gone in scope.Where(c => !taken.Contains(c.Id)))
             {
@@ -285,12 +319,17 @@ internal sealed partial class FakeDiscordState
                 }
 
                 existing.Ordinal = NextOrdinal();
-                if (existing.Definition != entry.Definition)
+                var definitionChanged = existing.Definition != entry.Definition;
+                if (definitionChanged)
                 {
                     _assigned.Add(newVersion);
                     DropPermissionsOfRenamed(existing, entry.Definition.Name);
                     existing.Definition = entry.Definition;
                     existing.Version = newVersion;
+                }
+
+                if (definitionChanged || rankBefore[existing.Id] != rankAfter[existing.Id])
+                {
                     Publish(new ApplicationCommandUpdated(NextChangeNumber(), existing.ToSnapshot()));
                 }
 

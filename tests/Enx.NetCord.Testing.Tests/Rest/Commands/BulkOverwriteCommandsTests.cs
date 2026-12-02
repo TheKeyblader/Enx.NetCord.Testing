@@ -5,6 +5,7 @@ using NetCord.Rest;
 using NetCord.Services.ApplicationCommands;
 using Xunit;
 using static Enx.NetCord.Testing.Tests.Rest.Users.UsersTestSupport;
+using static Enx.NetCord.Testing.Tests.State.StateTestSupport;
 
 namespace Enx.NetCord.Testing.Tests.Rest.Commands;
 
@@ -190,6 +191,92 @@ public sealed class BulkOverwriteCommandsTests
         var listed = await rest.GetGlobalApplicationCommandsAsync(discord.ApplicationId, cancellationToken: Ct);
         var only = Assert.Single(listed);
         Assert.Equal((created.Id, "new-name"), (only.Id, only.Name));
+    }
+
+    private static Task PutJsonAsync(RestClient rest, FakeDiscord discord, string json)
+        => rest.SendRequestAsync(
+            HttpMethod.Put,
+            new StringContent(json, System.Text.Encoding.UTF8, "application/json"),
+            $"/applications/{discord.ApplicationId}/commands",
+            cancellationToken: Ct);
+
+    [Fact]
+    [Parity("PUT /applications/{application_id}/commands")]
+    public async Task BulkOverwriteGlobalApplicationCommandsAsync_IdOfACommandNamedLikeALaterEntry_MatchesByIdFirst()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+        var a = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("a", "d"), cancellationToken: Ct);
+
+        // The first entry is named "a" like X, the second names X by id and renames it: matching does not depend on the order of the entries.
+        await PutJsonAsync(rest, discord, $$"""[{"name":"a","description":"d"},{"id":"{{a.Id}}","name":"c","description":"d"}]""");
+
+        var listed = await rest.GetGlobalApplicationCommandsAsync(discord.ApplicationId, cancellationToken: Ct);
+        Assert.Equal(["a", "c"], listed.Select(c => c.Name));
+        Assert.NotEqual(a.Id, listed[0].Id);
+        Assert.Equal(a.Id, listed[1].Id);
+    }
+
+    [Fact]
+    [Parity("PUT /applications/{application_id}/commands")]
+    public async Task BulkOverwriteGlobalApplicationCommandsAsync_IdOfACommandOfAnotherType_IsNotMatched()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+        var user = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new UserCommandProperties("Inspect"), cancellationToken: Ct);
+
+        await PutJsonAsync(rest, discord, $$"""[{"id":"{{user.Id}}","name":"renamed","description":"d"}]""");
+
+        var only = Assert.Single(await rest.GetGlobalApplicationCommandsAsync(discord.ApplicationId, cancellationToken: Ct));
+        Assert.Equal((ApplicationCommandType.ChatInput, "renamed"), (only.Type, only.Name));
+        Assert.NotEqual(user.Id, only.Id);
+    }
+
+    [Fact]
+    [Parity("PUT /applications/{application_id}/commands")]
+    public async Task BulkOverwriteGlobalApplicationCommandsAsync_OnlyReordered_ReordersKeepsVersionsAndPublishesAFactPerMovedCommand()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+        var first = await rest.BulkOverwriteGlobalApplicationCommandsAsync(
+            discord.ApplicationId,
+            [new SlashCommandProperties("a", "d"), new SlashCommandProperties("b", "d"), new SlashCommandProperties("c", "d")],
+            cancellationToken: Ct);
+        using var subscription = discord.State.SubscribeGateway();
+
+        var same = await rest.BulkOverwriteGlobalApplicationCommandsAsync(
+            discord.ApplicationId,
+            [new SlashCommandProperties("a", "d"), new SlashCommandProperties("b", "d"), new SlashCommandProperties("c", "d")],
+            cancellationToken: Ct);
+        Assert.Empty(Drain(subscription));
+
+        var reordered = await rest.BulkOverwriteGlobalApplicationCommandsAsync(
+            discord.ApplicationId,
+            [new SlashCommandProperties("a", "d"), new SlashCommandProperties("c", "d"), new SlashCommandProperties("b", "d")],
+            cancellationToken: Ct);
+
+        Assert.Equal(first.Select(c => c.Version), same.Select(c => c.Version));
+        Assert.Equal(["a", "c", "b"], reordered.Select(c => c.Name));
+        Assert.Equal(first.Select(c => c.Version).Order(), reordered.Select(c => c.Version).Order());
+        Assert.Equal(["a", "c", "b"], (await rest.GetGlobalApplicationCommandsAsync(discord.ApplicationId, cancellationToken: Ct)).Select(c => c.Name));
+        var facts = Drain(subscription).OfType<ApplicationCommandUpdated>().ToList();
+        Assert.Equal(["b", "c"], facts.Select(f => f.Command.Definition.Name).Order());
+    }
+
+    [Fact]
+    [Parity("PUT /applications/{application_id}/commands")]
+    public async Task BulkOverwriteGlobalApplicationCommandsAsync_LocalizationsInAnotherKeyOrder_AreTheSameDefinition()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+        var first = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("a", "d") { NameLocalizations = new Dictionary<string, string> { ["fr"] = "un", ["de"] = "eins" } },
+            cancellationToken: Ct);
+
+        await PutJsonAsync(rest, discord, """[{"name":"a","description":"d","name_localizations":{"de":"eins","fr":"un"}}]""");
+
+        Assert.Equal(first.Version, Assert.Single(await rest.GetGlobalApplicationCommandsAsync(discord.ApplicationId, cancellationToken: Ct)).Version);
     }
 
     [Fact]

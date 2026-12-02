@@ -37,7 +37,6 @@ internal static class CommandValidators
 {
     internal const int MaxOptions = 25;
     internal const int MaxChoices = 25;
-    internal const int MaxLocalizations = 34;
     internal const int MaxBulkCommands = 130;
     internal const int MaxStringLength = 6000;
     internal const int MaxFileTypes = 10;
@@ -403,10 +402,8 @@ internal static class CommandValidators
         }
 
         var entries = new List<LocalizedText>();
-        var count = 0;
         foreach (var property in element.EnumerateObject())
         {
-            count++;
             var path = $"{name}.{property.Name}";
             if (!Locales.Contains(property.Name))
             {
@@ -427,8 +424,8 @@ internal static class CommandValidators
             }
         }
 
-        FormValidation.CheckMaxCount(count, name, MaxLocalizations, errors);
-        return entries.Count == 0 ? null : EquatableArray<LocalizedText>.From(entries);
+        // Sorted by locale: two dictionaries with the same entries are the same definition, whatever the order the client wrote them in.
+        return entries.Count == 0 ? null : EquatableArray<LocalizedText>.From(entries.OrderBy(entry => entry.Locale, StringComparer.Ordinal));
     }
 
     // `contexts` and `integration_types`: a non-empty set of integers from a fixed list.
