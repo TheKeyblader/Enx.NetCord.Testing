@@ -898,6 +898,24 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   (tâche M2-11) ; la priorité « guilde d'abord » reste le défaut.
 - **Réponse** : _(à remplir)_
 
+### UR-050 — Gateway fake : barrière, envoi après close, panne de pompe (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-01 (`1fdbcf2`, `11df874`, `568b2f4`) ; amendement ADR 0009 à rédiger (M3-01C)
+- **Concerne** : API publique `FakeDiscordGateway.FlushAsync`, `WaitForReadyAsync` ; `gateway.md` `op 0`, `4012` ; skill `fake-gateway-event`
+- **Décision** :
+  1. `FlushAsync` attend aussi que NetCord ait libéré une connexion dont il a lu le close
+     (plus fort que l'ADR 0009 § 7 : ses handlers `Disconnect` synchrones ont tourné). Un NetCord
+     futur qui ne la libérerait plus ferait attendre la barrière jusqu'au jeton du test, avec
+     diagnostic.
+  2. Un envoi du client après lecture d'un close est ignoré (comme `ClientWebSocket` en
+     `CloseReceived`) au lieu de lever ; il ne lève qu'après libération (l'ADR disait « fermée
+     une fois le close remis »).
+  3. Une exception de traduction arrête la pompe pour de bon : chaque `FlushAsync` /
+     `WaitForReadyAsync` suivant lève `InvalidOperationException` qui l'enveloppe.
+  4. Un seul verrou Gateway (connexions comprises) au lieu de verrous feuilles par connexion.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 > Lot du 2026-12-02 : toutes les décisions ouvertes ont été validées en session telles que
