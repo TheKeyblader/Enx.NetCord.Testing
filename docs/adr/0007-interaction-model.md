@@ -3,7 +3,12 @@
 - **Statut** : Acceptée
 - **Date** : 2026-11-27
 - **Auteur** : agent `architect`
-- **Tâches liées** : M2-ADR-07, M2-01 à M2-07, M2-ADR-08, M3-ADR-09, M3-08, M5-ADR-10, M5-02
+- **Tâches liées** : M2-ADR-07, M2-01 à M2-07, M2-ADR-08, M3-ADR-09, M3-08, M5-ADR-10, M5-02 ;
+  amendement 07B : M2-ADR-07B, M2-02, M2-03, M2-05, M3-03, M4-REST-01, M5-02 ; à ajouter à la
+  roadmap : M2-16, M2-17, PAR-ERR-06, PAR-GW-04
+- **Amendements** :
+  - [07B — Éphémères et refus de réponse dans l'état](#amendement-07b--éphémères-et-refus-de-réponse-dans-létat)
+    (**Accepté**, 2026-12-02)
 
 ## Contexte
 
@@ -260,6 +265,11 @@ Elle montre ce que voit l'utilisateur qui a déclenché l'interaction, messages 
 Les cinq premiers membres sont lus dans l'état. `Requests` et `RejectedCallbacks` sont des
 **observations**, tenues avec le journal : un refus n'écrit rien dans l'état (ADR 0003).
 
+> **[Amendement 07B](#amendement-07b--éphémères-et-refus-de-réponse-dans-létat), § 5 et § 6
+> (accepté, 2026-12-02).** `RejectedCallbacks` est lu dans l'état, comme les cinq premiers
+> membres : chaque refus est gardé avec son interaction. Seul `Requests` vient du journal.
+> `Callback` gagne un membre `Entry`.
+
 Les messages sont des `RestMessage` NetCord, construits à partir du JSON que le fake renverrait.
 Le test affirme avec les types qu'il connaît (`Content`, `Embeds`, `Components`, `Flags`), et
 aucun miroir du modèle de message n'est à maintenir. C'est un point d'entrée NetCord au sens
@@ -312,6 +322,11 @@ l'instant lu une fois sur le `TimeProvider`. Les refus passent par `DiscordError
 | Followup | crée un message, `wait` toujours vrai ; `thread_id`, `username`, `avatar_url` **ignorés** | « not supported », l. 477 ; ignorer plutôt que refuser : hypothèse |
 | Éphémère (64) | message stocké, lisible et modifiable par les routes à jeton ; inconnu (`10008`) des routes de salon ; pas de dispatch Gateway au bot | drapeau : `message.mdx:154` ; reste observé |
 | `with_response` | `True`, `true` ou `1` ⇒ 200 et `InteractionCallbackResponse` ; sinon 204 | l. 443-452 ; `reference.mdx:264` |
+
+> **[Amendement 07B](#amendement-07b--éphémères-et-refus-de-réponse-dans-létat), § 2 à § 4
+> (accepté, 2026-12-02).** Ligne « Éphémère (64) » : le message part avec son salon, et la règle
+> « pas de dispatch Gateway au bot » est **corrigée** d'après `gateway-events.mdx:1127`. S'ajoutent
+> les réponses des routes à jeton quand le salon de l'interaction a disparu (`10008`, `10003`).
 
 **Deux hypothèses arbitrées.** Pour un jeton jamais émis, le fake garde `50027` contre le
 `10015` de fauxcord. fauxcord cherche le couple `(id, jeton)` d'un seul tenant et ne peut pas
@@ -374,6 +389,13 @@ Extension de l'ADR 0003, même verrou, même règle d'atomicité, pas de second 
   et l'enregistrement d'un refus réveillent les signaux armés, toujours **après** avoir relâché
   le verrou et sans continuation synchrone. Aucun réveil n'est perdu, et la condition du test
   ne s'exécute jamais sous le verrou.
+
+> **[Amendement 07B](#amendement-07b--éphémères-et-refus-de-réponse-dans-létat) (accepté,
+> 2026-12-02).** Trois points de cette section changent. **Messages** : les éphémères ont leur
+> propre dictionnaire ; les lectures par salon n'ont rien à filtrer (§ 1). **Atomicité** : la trace
+> d'un refus est gardée avec l'interaction, dans l'état, et non dans `Recording/` (§ 5).
+> **Faits** : la Gateway met en forme les faits d'un éphémère au lieu de les écarter (§ 2). S'y
+> ajoute la purge d'un éphémère avec son salon (§ 3).
 
 ### 7. Frontière avec M2-ADR-08
 
@@ -746,3 +768,439 @@ Assert.True(missed.Elapsed >= TimeSpan.FromSeconds(3));
 de callback et `/webhooks/{webhook_id}/{webhook_token}…` de `rest.md`, et `10008`, `10015`,
 `10062`, `40060`, `50027` de `errors.md`. Aucune ligne promue ni exclue, aucune matrice
 modifiée par cette ADR : les notes et lignes à ajuster sont dans `PAR-INT-01` et `PAR-ERR-01`.
+
+---
+
+## Amendement 07B — Éphémères et refus de réponse dans l'état
+
+- **Statut** : Accepté
+- **Date** : 2026-12-02
+- **Auteur** : agent `architect`
+- **Tâche** : M2-ADR-07B (revue de M2-02 ; UR-040, validé le 2026-12-02)
+
+### Contexte
+
+M2-02 a livré la réponse initiale en s'écartant de cette ADR sur trois points. L'utilisateur les a
+validés (UR-040) et a ajouté une règle : **un message éphémère part avec son salon**. Cet
+amendement consigne ces écarts et fixe ce qui restait ouvert.
+
+État du code à `35e6f17` :
+
+- **Éphémères.** Le § 6 de l'ADR les rangeait dans le dictionnaire des messages, à charge pour
+  chaque lecture « par salon » de les ignorer. M2-02 les range dans un second dictionnaire,
+  `_ephemeralMessages` (`State/FakeDiscordState.Interactions.cs:34`). `DeleteChannel` et
+  `LeaveGroupDmUnderLock` ne vident que le premier : un éphémère survit à son salon.
+- **Refus.** Le même § 6 en faisait une observation de `Recording/`. M2-02 a trois sources :
+  `InteractionEntity.Refusals` pour les refus décidés par l'état, le journal REST pour les autres,
+  une liste de `FakeDiscordInteractions` pour les corps inline mal formés. `RejectedCallbacks`
+  les fusionne : un refus d'état est apparié à son entrée de journal par l'identité du tableau
+  d'octets du corps (`AttemptKey`), un refus inline est placé d'après la longueur du journal.
+- **`Entry`.** `InteractionCallbackSnapshot.Entry` est public depuis M2-02 sans figurer dans
+  l'API de cette ADR.
+
+Sources : `discord-api-docs` @ `639452bd`, `netcord` @ `670c3a8b`, `fauxcord` @ `dff22285`.
+
+- `developers/events/gateway-events.mdx:1127` : « ephemeral messages are sent directly to the
+  user and the bot who sent the message rather than through the guild channel. Because of this,
+  ephemeral messages are tied to the `DIRECT_MESSAGES` intent, and the message object won't
+  include `guild_id` or `member`. » Les lignes 1139-1140 le répètent champ par champ. **Le § 5
+  de l'ADR disait l'inverse** (« pas de dispatch Gateway au bot », simple observation).
+- `developers/interactions/receiving-and-responding.mdx` : les routes à jeton « function the same
+  as » Get, Edit et Delete Webhook Message et Execute Webhook (l. 458-489) ; elles visent « a
+  message sent with that `token` » (l. 426) ; « an existing message's ephemeral state cannot be
+  changed » (l. 479).
+- `developers/resources/webhook.mdx:49` : le webhook d'une interaction est de type 3,
+  *Application*. Ce n'est pas un webhook du salon.
+- **Aucune page ne dit** ce que deviennent les messages d'une interaction quand son salon est
+  supprimé, ni ce que répondent alors les routes à jeton.
+- NetCord : sept appels, tous sur `/webhooks/{applicationId}/{interactionToken}…`
+  (`NetCord/Rest/RestClient.Interactions.ReceivingAndResponding.cs:21-59`), aliasés sur
+  `Interaction`.
+- fauxcord : message absent ⇒ 404 `10008` sur les routes de message à jeton
+  (`src/routes/webhooks.ts:445-600`), sans regarder le salon.
+
+### Options
+
+**Où ranger un éphémère.**
+
+- *A — Un seul dictionnaire, filtré à la lecture* (texte initial). Chaque opération par salon
+  doit penser à l'éphémère : liste et pagination, `last_message_id`, pins, suppression en lot,
+  purge d'un ban, réactions, réponse à un message. Un filtre oublié montre au bot, par une route
+  de salon, un message que Discord lui cache, et aucun test ne le voit tant qu'il n'a pas mis un
+  éphémère dans le salon.
+- *B — Deux dictionnaires* (M2-02). L'invisibilité est le cas par défaut ; seules les lectures
+  par jeton cherchent dans les deux.
+
+**Où garder un refus.**
+
+- *A — Dans `Recording/`* (texte initial). L'entrée inline n'a pas d'entrée de journal : il faut
+  une seconde liste, et un ordre entre les deux.
+- *B — Trois sources fusionnées à la lecture* (M2-02). Fonctionne, au prix d'un appariement par
+  identité de tableau et d'un ordre reconstruit.
+- *C — Une liste par interaction, dans l'état.* Un seul ordre, celui des ajouts, lu avec le reste
+  de la photographie.
+
+### Décision
+
+**B pour les éphémères, C pour les refus.** Six points en découlent. Dans la suite, « § N »
+désigne une section de cet amendement, « § N de l'ADR » une section du texte initial.
+
+#### 1. Deux dictionnaires de messages
+
+`_messages` garde les messages de salon ; `_ephemeralMessages` les messages d'interaction qui
+portent le drapeau 64 : réponse d'un callback 4 ou 5, et followup éphémère (M2-03). Même entité,
+même verrou, même espace d'IDs : un ID n'est jamais dans les deux.
+
+- **La place d'un message est fixée à sa création.** Le drapeau 64 ne change pas ensuite
+  (l. 479) : ni `PATCH`, ni le premier followup après un `defer`, qui édite le message en attente
+  là où il est, ne déplacent un message d'un dictionnaire à l'autre.
+- **Un éphémère n'entre pas dans le salon.** Il n'est ni dans l'index des messages du salon, ni
+  dans `last_message_id`, ni dans les pins. Les opérations par salon n'ont donc aucun cas
+  particulier : pour elles, cet ID n'existe pas.
+- **Invariant** : tout message, dans l'un ou l'autre dictionnaire, a son salon dans l'état.
+
+#### 2. Visibilité
+
+| Lecteur | Message éphémère |
+| --- | --- |
+| Routes de salon (`/channels/{channel_id}/messages…`, pins, réactions, lot) | inconnu : 404 `10008` ; absent des listes |
+| Routes à jeton | lu, modifié, supprimé, si c'est un message de l'interaction du jeton |
+| `InteractionResult` | visible : `Response`, `Followups` |
+| Requête de composant (M2-05) | par son destinataire seul (§ 1 de l'ADR) |
+| Gateway | **dispatché au bot**, voir ci-dessous |
+
+Un jeton ne lit que les messages de son interaction : tout autre `message_id` lui est inconnu
+(404 `10008`), qu'il soit éphémère ou non (l. 426 ; code : hypothèse).
+
+**Gateway : la règle du § 5 de l'ADR est corrigée.** Elle disait « pas de dispatch au bot »,
+d'après une observation que rien ne sourçait. Les docs épinglées disent le contraire, et la
+référence est Discord : le bot reçoit ses propres messages éphémères, sous l'intent
+`DIRECT_MESSAGES`, sans `guild_id` ni `member`.
+
+- **L'état ne change pas.** Les faits `MessageCreated`, `MessageEdited` (le `MessageUpdated` du
+  § 6 de l'ADR) et `MessageDeleted` d'un éphémère sont publiés comme avant. La photographie porte
+  déjà le drapeau 64 ; M2-03 ajoute à `MessageDeleted`, qui ne porte que des IDs, de quoi
+  reconnaître un éphémère.
+- **M3-03 met en forme au lieu d'écarter** : intent `DIRECT_MESSAGES` même dans une guilde,
+  `guild_id` et `member` omis.
+- **Hypothèses.** La doc ne parle que du message envoyé : `MESSAGE_UPDATE` et `MESSAGE_DELETE`
+  suivent la même règle par extension. Sans `guild_id`, le dispatch va au shard 0, comme tout
+  dispatch sans guilde ([ADR 0009](0009-gateway-fake.md)).
+
+#### 3. Purge avec le salon
+
+**Retirer un salon de l'état retire ses messages des deux dictionnaires, dans le même commit.**
+
+- **Une seule fonction interne retire un salon** (`RemoveChannelUnderLock`, nom indicatif), et
+  tous les chemins y passent : suppression d'un salon de guilde ([ADR 0013](0013-channel-hierarchy-and-types.md),
+  § 3) ; départ du bot d'un group DM, par `DELETE /channels/{channel_id}` ou par
+  `DELETE …/recipients/{user_id}` ([ADR 0014](0014-private-channels-dm-and-group-dm.md), § 4) ;
+  plus tard un thread (M4-REST-01) et toute suppression de guilde, salon par salon.
+- **Aucun fait pour ces messages.** Le commit publie le `ChannelDeleted` qu'il publiait déjà, rien
+  par message, public ou éphémère : c'est la règle de l'ADR 0013. Aucun dispatch n'en découle.
+- **Ce qui ne purge rien** : fermer un DM 1:1 (le salon reste), le départ ou l'expulsion du bot
+  d'une guilde (la guilde et ses salons restent, amendement 04B), le départ ou le ban de
+  l'utilisateur, l'expiration du jeton, la suppression en lot et la purge d'un ban (elles ne
+  voient pas les éphémères).
+- **L'interaction reste**, comme le veut le § 6 de l'ADR, avec les IDs de ses messages. Ces IDs
+  ne désignent plus rien : `Response` vaut `null` et `Followups` ne liste que les messages
+  existants. `Callback`, `Modal`, `AutocompleteChoices`, `RejectedCallbacks` et `Requests` ne
+  changent pas. Une réponse **publique** partie avec son salon se lit déjà ainsi : après la purge,
+  les deux cas ne se distinguent plus.
+- **Réveil.** Ce commit est un changement observable pour toute interaction dont c'est le salon :
+  leurs attentes `WaitForAsync` sont réveillées.
+- **Requêtes.** Un composant d'un message purgé, ou `ModalSubmit(opened)` quand le salon a
+  disparu, lève `InvalidOperationException` : référence absente (§ 1 de l'ADR).
+
+*Rejeté : garder les éphémères orphelins* (M2-02). Un message dont le salon n'existe plus n'a de
+sens pour aucun lecteur, et l'invariant du § 1 devrait souffrir une exception. *Rejeté : un
+`MessageDeleted` par éphémère purgé.* Les messages publics du salon n'en ont pas.
+
+#### 4. Routes à jeton quand le salon a disparu
+
+Les contrôles du § 5 de l'ADR passent d'abord, dans leur ordre : jeton jamais émis ou expiré
+(`50027`), puis réponse initiale absente (`10015`). Viennent ensuite :
+
+| Route | Salon de l'interaction disparu |
+| --- | --- |
+| `GET`, `PATCH`, `DELETE /webhooks/{webhook_id}/{webhook_token}/messages/@original` | 404 `10008` |
+| `GET`, `PATCH`, `DELETE /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}` | 404 `10008` |
+| `POST /webhooks/{webhook_id}/{webhook_token}` (followup) | 404 `10003`, premier followup après un `defer` compris |
+
+- **`10008` pour une route qui nomme un message.** Le message n'existe plus : c'est la ligne
+  « réponse originale absente » du § 5 de l'ADR, sans cas nouveau. Les handlers de M2-03
+  cherchent le message, ne le trouvent pas, et n'ont pas à savoir pourquoi. Une réponse publique
+  partie avec son salon reçoit la même réponse. C'est aussi ce que fait fauxcord.
+- **`10003` pour un followup.** Ce qui manque est le salon où créer le message. Les callbacks 4
+  et 5 répondent déjà ainsi (M2-02, UR-041 point 5) : une seule règle, « créer un message dans un
+  salon disparu ⇒ `10003` ». Le salon est contrôlé avant le message en attente d'un `defer`.
+
+**Ce sont des hypothèses** : aucune source ne tranche (point utilisateur `test-manuel`). Discord
+pourrait aussi garder l'éphémère après la suppression du salon et répondre 200 ; la purge est
+alors un choix du fake (UR-040), pas un comportement observé.
+
+*Rejeté : `10003` partout,* si Discord résout le salon avant le message. Plausible, mais six
+routes y gagneraient un contrôle pour un code que rien ne documente. *Rejeté : `10015`,* par
+analogie avec un webhook de salon, qui disparaît avec lui : le webhook d'une interaction est
+l'application (`webhook.mdx:49`), et `10015` reste réservé à l'interaction sans réponse initiale.
+
+#### 5. Refus de réponse initiale : une liste dans l'état
+
+Chaque interaction garde, dans l'ordre, **toutes** ses tentatives de réponse initiale refusées.
+
+**Ce qui est gardé.**
+
+| Donnée | Refus décidé par une règle d'état | Refus avant l'état |
+| --- | --- | --- |
+| Type de callback | le type validé | le type lu avec indulgence, `null` s'il est illisible |
+| Erreur | la **raison** (`InteractionCallbackRefusal`) | le statut HTTP et le code de la réponse |
+| Entrée | REST ou inline | REST ou inline |
+| `Elapsed` | le `Δ` que la règle a comparé | instant de l'enregistrement − création |
+
+Pour un refus d'état, statut et code sont tirés de la raison à la lecture, par la table qui
+construit déjà la réponse REST (`InteractionCallbackRefusals`) : le résultat ne peut pas dire
+autre chose que la réponse faite au bot, et l'état continue d'ignorer le catalogue d'erreurs.
+`AttemptKey` disparaît.
+
+**Qui écrit.** Celui qui décide du refus, quand il le décide, toujours sous le verrou de l'état
+et **avant** que la main revienne au bot :
+
+| Refus | Écrit par |
+| --- | --- |
+| Règle du § 5 de l'ADR : `10062`, `40060`, type interdit, `10003`, `10008` | la mutation `RespondToInteraction`, dans la prise de verrou qui a comparé |
+| Entrée REST, avant le handler : validation structurelle, effet `Intercept` (erreur, 429), authentification | le pipeline, à l'étape 6 de l'ADR 0005, **avant** d'ajouter la tentative au journal |
+| Entrée inline, validation structurelle | l'entrée inline |
+
+- Le pipeline n'écrit que si le handler n'a pas été appelé : une tentative n'est jamais comptée
+  deux fois. Son instant est celui qu'il lit une fois pour l'entrée du journal.
+- Rien n'est écrit pour une interaction que ce fake n'a pas créée, ni pour une faute locale ou
+  une annulation : comme avant.
+- Les voies Gateway (M3-08) et HTTP (M5-02) n'ajoutent aucun écrivain : l'une répond par la route
+  REST, l'autre par l'entrée inline.
+
+**Une observation, pas une ressource.** L'ADR 0003 veut qu'un refus ne laisse ni écriture visible
+ni notification. Cela reste vrai de tout ce que Discord détiendrait : ni acquittement, ni
+message, ni fait, ni numéro de changement. La liste est d'une autre nature, une **observation de
+test** rangée à côté de l'interaction :
+
+- aucun handler de `Rest/` ni la Gateway ne la lit ; seule la photographie la rend ;
+- elle ne décide d'aucune règle : un second callback est refusé parce que l'interaction est
+  acquittée, jamais parce qu'un refus est noté ;
+- son ajout ne publie aucun `StateChange`.
+
+**Pas de borne.** Une entrée par tentative refusée, pour la vie du fake, comme l'interaction et
+comme le journal, qui garde déjà le corps de chaque tentative REST. Tronquer ferait mentir un
+test qui compte les refus.
+
+**Lecture.** `RejectedCallbacks` est la copie de cette liste, prise dans la même prise de verrou
+que `Callback`, `Response`, `Followups`, `Modal` et `AutocompleteChoices`. Ni le journal ni
+l'horloge ne sont lus pour elle. L'ordre est celui des ajouts, entrées REST et inline confondues.
+
+**Cohérence d'une photographie.** Elle lit d'abord le journal (`Requests`), puis l'état en une
+fois. Un commit et un refus précèdent toujours l'entrée de journal de leur requête : tout ce que
+`Requests` montre a donc déjà son effet dans le reste. Une requête de callback refusée visible
+dans `Requests` a son refus dans `RejectedCallbacks`. L'inverse n'est pas garanti : un refus peut
+précéder d'un instant sa requête.
+
+**`WaitForAsync`.** Trois sources de réveil, inchangées en nombre : un commit qui touche
+l'interaction ou un de ses messages (dont le retrait de son salon, § 3), un refus ajouté, une
+requête rattachée ajoutée au journal. Les deux premières viennent maintenant de l'état, sous le
+même verrou que la photographie. Le signal est toujours armé avant la photographie et levé après
+le relâchement du verrou.
+
+*Rejeté : faire écrire tous les refus par les entrées,* la mutation n'écrivant plus rien. Chaque
+refus aurait alors statut et code, sans raison à traduire, mais l'entrée REST aurait deux
+écrivains (le handler et le pipeline), et le `Δ` comparé devrait sortir de la mutation pour y
+revenir.
+
+#### 6. `InteractionCallbackSnapshot.Entry`
+
+Le membre est **public**, de type `InteractionCallbackEntry` : l'énumération que
+`RejectedInteractionCallback.Entry` expose déjà. Il dit par où la réponse acceptée est arrivée.
+
+- **Utile au transport `Http`.** Un bot HTTP peut répondre inline ou par la route REST (§ 3 de
+  l'ADR) ; en production, la seconde demande un 202 sans corps. `Callback.Entry` permet d'affirmer
+  laquelle le bot a prise.
+- **Distinct du transport.** `InteractionTransport` dit comment l'interaction a été livrée,
+  `Entry` par où la réponse est revenue : `Http` et `Rest` peuvent aller ensemble.
+
+*Rejeté : `IsInline`,* asymétrique avec `RejectedInteractionCallback`. *Rejeté : le nommer
+`Transport`,* qui confondrait les deux notions.
+
+### API publique proposée
+
+Aucune signature ne change. Un membre est consigné, et deux remarques XML sont réécrites.
+
+```csharp
+// InteractionCallbackSnapshot
+/// <summary>Gets the entry that received the response: the REST callback route, or the inline body of an HTTP interaction.</summary>
+/// <remarks>
+/// Independent of <see cref="InteractionExecutionOptions.Transport"/>: an interaction delivered as to an HTTP bot may
+/// still be answered through the REST callback route, and is then reported as <see cref="InteractionCallbackEntry.Rest"/>.
+/// </remarks>
+public InteractionCallbackEntry Entry { get; }
+
+// InteractionResult
+/// <summary>Provides a detached snapshot of what an interaction produced, as the invoking user sees it (ephemeral messages included).</summary>
+/// <remarks>
+/// <see cref="Requests"/> is read in the REST journal first; every other member is then read in the fake's state in one step.
+/// A request listed in <see cref="Requests"/> therefore already shows its effect in the other members.
+/// A message deleted with its channel is no longer listed. Nothing changes once the snapshot is taken.
+/// </remarks>
+public sealed class InteractionResult
+
+/// <summary>Gets the refused initial response attempts, in the order the fake refused them.</summary>
+/// <remarks>
+/// Kept with the interaction for the life of the fake, whichever entry received the attempt. Through REST: every attempt on the
+/// callback route for this interaction ID that received an error, refusals of validation and <see cref="RestEffect"/> interceptions
+/// included; such an attempt is also in <see cref="Requests"/>. Inline: every refused inline body (an HTTP bot is never told).
+/// A second inline response, which throws <see cref="InvalidOperationException"/> locally, is not an attempt.
+/// </remarks>
+public IReadOnlyList<RejectedInteractionCallback> RejectedCallbacks { get; }
+```
+
+Squelette **interne** indicatif :
+
+```csharp
+/// <summary>A refused initial response, kept with its interaction as a test observation.</summary>
+/// <param name="Type">The attempted callback type, or null when none could be read.</param>
+/// <param name="Reason">The rule of the state that refused, or null when the attempt never reached the state.</param>
+/// <param name="Status">The HTTP status answered before the state was reached; unused when Reason is set.</param>
+/// <param name="Code">The Discord JSON code answered before the state was reached, or zero; unused when Reason is set.</param>
+internal sealed record InteractionCallbackRefusalRecord(
+    int? Type, InteractionCallbackEntry Entry, TimeSpan Elapsed,
+    InteractionCallbackRefusal? Reason, HttpStatusCode Status, int Code);
+
+// FakeDiscordState
+/// <summary>Keeps, with its interaction, an initial response refused before the state was reached. Publishes no change.</summary>
+/// <returns>false when this fake never created the interaction: nothing is kept.</returns>
+internal bool RecordInteractionCallbackRefusal(ulong interactionId, int? type, HttpStatusCode status, int code,
+    InteractionCallbackEntry entry, DateTimeOffset at);
+
+/// <summary>Removes a channel with its messages, ephemeral ones included. Call only under the lock.</summary>
+private void RemoveChannelUnderLock(ChannelEntity channel);
+```
+
+Exemple d'usage dans un test (pseudo-code) :
+
+```csharp
+async Task DeleteChannel_EphemeralResponse_LeavesWithTheChannel()
+{
+    await using var discord = FakeDiscord.Create();
+    var guild = discord.Seed.Guild("Test");
+    var ticket = guild.TextChannel("ticket-42");
+    var alice = guild.Member("alice");
+    using var rest = discord.CreateRestClient();
+
+    Interaction kept = null!;
+    var closing = await discord.Interactions.SlashCommand("close", alice, ticket.Id).ExecuteAsync(i =>
+    {
+        kept = i;
+        return i.SendResponseAsync(InteractionCallback.Message(new() { Content = "Closing…", Flags = MessageFlags.Ephemeral }));
+    });
+    Assert.True(closing.Callback!.IsEphemeral);
+    Assert.Equal(InteractionCallbackEntry.Rest, closing.Callback.Entry);
+    Assert.NotNull(closing.Response);
+
+    await rest.DeleteChannelAsync(ticket.Id);
+
+    var after = discord.Interactions.GetResult(closing.InteractionId);
+    Assert.NotNull(after.Callback);                 // the interaction and its acknowledgement stay
+    Assert.Null(after.Response);                    // the ephemeral message left with its channel
+
+    var read = await Assert.ThrowsAsync<RestException>(() => kept.GetResponseAsync());
+    Assert.Equal((HttpStatusCode.NotFound, 10008), (read.StatusCode, read.Error!.Code));
+    var followup = await Assert.ThrowsAsync<RestException>(() => kept.SendFollowupMessageAsync("done"));
+    Assert.Equal((HttpStatusCode.NotFound, 10003), (followup.StatusCode, followup.Error!.Code));
+}
+```
+
+Refus des deux entrées, dans l'ordre où ils ont eu lieu (même seed, `general` est un salon) :
+
+```csharp
+discord.Rest.Intercept("POST /interactions/{interaction_id}/{interaction_token}/callback",
+    RestEffect.Error(HttpStatusCode.Forbidden, 50001));
+
+var http = new InteractionExecutionOptions { Transport = InteractionTransport.Http };
+var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(async i =>
+{
+    await Assert.ThrowsAsync<RestException>(() => rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message("a")));
+    await i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = "b"));   // inline, not allowed for a command
+    await rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message("c"));
+}, http);
+
+Assert.Equal([InteractionCallbackEntry.Rest, InteractionCallbackEntry.Inline], result.RejectedCallbacks.Select(r => r.Entry));
+Assert.Equal(InteractionCallbackEntry.Rest, result.Callback!.Entry);  // an HTTP bot that answered through REST
+Assert.Equal(2, result.Requests.Count);                               // the inline attempt is not a REST request
+```
+
+### Conséquences
+
+- Une route de salon ne peut plus montrer un éphémère par oubli, et aucun message ne survit à son
+  salon. Le prix : deux dictionnaires à garder cohérents, donc une seule fonction de retrait de
+  salon, imposée à tout chemin futur.
+- `RejectedCallbacks` a une source et un ordre exacts. Le prix : l'état porte une liste que
+  Discord n'a pas, tenue à l'écart par les trois règles du § 5, et le pipeline REST connaît la
+  route de callback à l'étape 6, où il devait déjà rattacher la requête à son interaction (§ 2 de
+  l'ADR).
+- Pour un test, deux effets visibles : l'ordre entre refus REST et inline devient exact, et un
+  message parti avec son salon disparaît du résultat. Aucune signature ne bouge.
+- La correction du § 2 ne coûte rien aujourd'hui : M3-03 n'est pas commencée. Elle évite d'y
+  écrire un filtre que les docs contredisent.
+
+**Tests attendus.**
+
+- Purge : les trois chemins actuels du § 3 (salon de guilde, group DM quitté par l'une ou l'autre
+  route) ; un `ChannelDeleted` et aucun fait de message ; `Response` nulle ensuite, pour une
+  réponse éphémère comme publique ; un DM fermé ne purge rien.
+- Routes à jeton après la purge : le tableau du § 4, pour `@original` et pour un followup (M2-03).
+- Refus : un par étape (validation, interception, 401, chaque règle d'état) et par entrée ;
+  jamais deux pour une tentative ; ordre REST et inline mêlés ; `Elapsed` selon le tableau du
+  § 5 ; rien pour une interaction inconnue.
+- Garde d'architecture : aucun handler de `Rest/` ne lit la liste des refus.
+
+**Tâches à créer.**
+
+- `M2-16` — état et pipeline — rest-implementer — M2-ADR-07B.
+  `State/FakeDiscordState.{Channels,PrivateChannels}.cs` : fonction unique de retrait d'un salon,
+  qui purge aussi `_ephemeralMessages`. `State/{Interactions,FakeDiscordState.Interactions}.cs` :
+  forme du refus gardé, opération `RecordInteractionCallbackRefusal`. `Rest/{RestPipeline,RestAttempt}.cs` :
+  écriture du refus à l'étape 6, avant le journal, quand le handler n'a pas été appelé. Tests
+  `State/`, `Rest/Channels/`, `Rest/Interactions/`. Le changement est **additif** : `AttemptKey`
+  reste jusqu'à M2-17, `RejectedCallbacks` lit encore ses trois sources, et le build reste vert
+  sans toucher à `Interactions/`.
+- `M2-17` — lecture et nettoyage — interactions-implementer — M2-16, M1-DEBT-10 (même fichier
+  `InteractionCallbackValidators.cs`). `Interactions/FakeDiscordInteractions.cs` :
+  `RejectedCallbacks` lu dans l'état seul, refus inline de validation écrit par l'opération d'état,
+  suppression de `_inlineRejections`, de `CollectRejections` et d'`AttemptKey`
+  (`State/Interactions.cs`, `Rest/Routes/Interactions/`). `Interactions/InteractionExecution.cs` :
+  remarques XML ci-dessus. Skill `fake-interaction`, note de `rule:rejected-callbacks`.
+- `PAR-ERR-06` — confirmer contre Discord les réponses du § 4 et le sort d'un éphémère quand son
+  salon est supprimé ; d'ici là, notes « à confirmer » sur `rule:original-response`,
+  `rule:followups`, `rule:ephemeral`, `10003` et `10008` — parity-auditor — M2-03.
+- `PAR-GW-04` — `gateway.md` : `MESSAGE_CREATE`, `MESSAGE_UPDATE` et `MESSAGE_DELETE` d'un
+  éphémère (intent `DIRECT_MESSAGES`, ni `guild_id` ni `member`) ; corriger la note de
+  `rule:ephemeral` et celle de la route de callback dans `rest.md`, qui annoncent un filtre —
+  parity-auditor — M2-ADR-07B.
+
+**Tâches impactées.**
+
+- **M2-03** dépend de **M2-17**. Elle livre les routes à jeton sur les deux dictionnaires, avec le
+  contrôle « message de cette interaction » ; le followup éphémère dans `_ephemeralMessages` ; les
+  réponses du § 4 ; l'indicateur d'éphémère sur `MessageDeleted` ; la photographie qui lit le
+  journal avant l'état ; les réveils de `WaitForAsync`, dont celui du retrait d'un salon.
+- **M2-05** : un composant se cherche dans les deux dictionnaires.
+- **M3-03** : mettre en forme les faits d'un éphémère au lieu de les écarter (§ 2). Sa ligne de
+  roadmap dit encore « ne pas dispatcher ».
+- **M4-REST-01** et toute suppression de guilde : passer par la fonction de retrait du § 3.
+- **M5-02** : l'entrée inline écrit ses refus par la même opération.
+- **M2-14** : `Callback.Entry` est disponible pour les assertions.
+- **PAR-ERR-01** et UR-005 : le dernier point, « absent des dispatchs », est contredit par les
+  docs ; il devient « reçu sous `DIRECT_MESSAGES`, sans `guild_id` ».
+
+**Parité.** Aucune matrice modifiée par cet amendement. Lignes à ajuster par les tâches
+ci-dessus : `rule:ephemeral`, `rule:original-response`, `rule:followups`, `rule:rejected-callbacks`
+dans `interactions.md` ; `DELETE /channels/{channel_id}`, la route de callback et les routes
+`/webhooks/{webhook_id}/{webhook_token}…` dans `rest.md` ; `MESSAGE_CREATE`, `MESSAGE_UPDATE` et
+`MESSAGE_DELETE` dans `gateway.md` ; `10003` et `10008` dans `errors.md`. Elles restent 🟡 tant
+que les hypothèses des § 2 et § 4 ne sont pas confirmées.

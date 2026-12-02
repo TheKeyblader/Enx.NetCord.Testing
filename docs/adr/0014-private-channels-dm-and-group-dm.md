@@ -336,6 +336,8 @@ invitations, permissions) lui répondent comme à un DM. Le tableau ne liste que
 - **`DELETE` du salon.** Le DM 1:1 se « ferme » sans rien changer ; le group DM, lui, est quitté
   pour de bon, et le fake n'offre aucun moyen d'y revenir. Le salon part comme un salon de
   guilde supprimé : ses messages avec lui, sans fait par message, son ID jamais réutilisé.
+  Ses messages éphémères d'interaction aussi
+  ([ADR 0007, amendement 07B](0007-interaction-model.md#amendement-07b--éphémères-et-refus-de-réponse-dans-létat), § 3).
 - **`PUT` d'un destinataire.** Dans l'ordre du pipeline de l'ADR 0005 :
   1. **Étape structurelle**, avant tout accès à l'état. `channel_id` et `user_id` sont des
      Snowflakes (`50035`, `NUMBER_TYPE_COERCE`). Le corps est requis par la spec
