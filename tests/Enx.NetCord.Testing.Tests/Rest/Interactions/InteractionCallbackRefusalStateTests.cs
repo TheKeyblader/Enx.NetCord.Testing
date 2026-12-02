@@ -11,7 +11,8 @@ namespace Enx.NetCord.Testing.Tests.Rest.Interactions;
 /// <summary>
 /// The refusals of an initial response kept with their interaction (M2-16, ADR 0007, amendment 07B, § 5): one entry per refused attempt,
 /// written by whoever decided (a rule of the state, the structural validation, an interception), in order, never twice, with no change
-/// published. The public <c>RejectedCallbacks</c> is still built the old way until M2-17: these tests read the state's own list.
+/// published. These tests read the state's own list; <c>RejectedCallbacks</c>, its public copy (M2-17), is tested by
+/// <c>Interactions/RejectedCallbacksTests</c>.
 /// </summary>
 public sealed class InteractionCallbackRefusalStateTests
 {
@@ -28,7 +29,7 @@ public sealed class InteractionCallbackRefusalStateTests
         return (discord, clock, general.Id, guild.Member("alice"));
     }
 
-    private static IReadOnlyList<RefusedCallbackAttempt> RefusedOf(FakeDiscord discord, ulong interactionId)
+    private static IReadOnlyList<InteractionCallbackRefusalRecord> RefusedOf(FakeDiscord discord, ulong interactionId)
         => discord.State.GetInteractionOutcome(interactionId)!.RefusedAttempts;
 
     [Fact]
@@ -296,7 +297,7 @@ public sealed class InteractionCallbackRefusalStateTests
             Assert.Empty(Drain(subscription));
         }, cancellationToken: Ct);
 
-        // The state keeps both; the result, which still pairs journal and state the old way, lists each attempt once.
+        // The state keeps both; the result, which copies the state's list, lists each attempt once.
         Assert.Equal(2, RefusedOf(discord, result.InteractionId).Count);
         Assert.Equal(2, result.RejectedCallbacks.Count);
     }

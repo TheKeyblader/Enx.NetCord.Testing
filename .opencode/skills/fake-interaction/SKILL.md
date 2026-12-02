@@ -63,32 +63,53 @@ description: Recette pour ajouter un type d'interaction (slash/user/message comm
   de `callback.Serialize()` et appelle `FakeDiscordInteractions.RespondInline(id, mediaType, bytes)`.
 - **Réponse initiale (M2-02), une capture pour deux entrées** :
   - Lecteur unique `Rest/Routes/Interactions/InteractionCallbackValidators.TryRead(body, id, token,
-    entry, attemptKey, …)` (JSON ou multipart, sans état) ; la route REST et l'entrée inline
+    entry, …)` (JSON ou multipart, sans état) ; la route REST et l'entrée inline
     l'appellent, puis `FakeDiscordState.RespondToInteraction(InteractionCallbackInput)` (sans
     `StateCaller`, portée du jeton ; `Token` `null` = entrée inline). Ordre : existence/jeton →
     3 s (`InitialResponseDeadline`, borne exclusive, comparé jamais attendu) → acquittement →
     `AllowedCallbackTypes(interactionType)` → état (salon, message du composant).
-  - Le refus rend `InteractionCallbackOutcome.Refusal` ; `InteractionCallbackRefusals.StatusOf`
-    donne `(status, code)` aux deux entrées. Un refus ne commit rien mais est **gardé avec
-    l'interaction** (`InteractionEntity.Refusals`, observation) avec le `Δ` comparé et la clé de
-    tentative : pour REST, passer le `byte[]` du corps (`MemoryMarshal.TryGetArray` sur
-    `request.Body.Content`), c'est le même tableau que `RestAttempt.RequestBody`, ce qui permet à
-    `RejectedCallbacks` de relier l'entrée du journal au `Δ` de la règle.
-  - `RejectedCallbacks` = tentatives du journal sur `/interactions/{interaction_id}/{interaction_token}/callback`
-    pour cet ID avec statut ≥ 400 (interception, validation, 404 d'une route non implémentée
-    compris : type `null` si le corps n'a pas été lu) + refus inline (placés après les tentatives
-    REST journalisées avant eux).
-  - `Elapsed` : le `Δ` de la règle pour un refus d'état ; sinon (validation, interception)
-    `attempt.RecordedAt − interaction.CreatedAt` (`RestAttempt.RecordedAt`, posé une fois par le
-    pipeline à l'enregistrement), ou l'horloge lue par l'entrée inline au moment du refus. **Une
-    photographie ne lit jamais l'horloge** : deux `TakeResult` donnent les mêmes valeurs.
+  - Corps de message (callback 4/5/7, et en M2-03 followups et `@original`) : lire par les lecteurs
+    partagés de `Rest/MessageFormReaders.cs` (`TryReadBody`, `ReadAllowedMentions`,
+    `ReadAttachmentMetadata`, `ReadFiles`), jamais par une copie. Les deux paramètres
+    `rejectParseWithList` (exclusivité `parse`/listes d'`allowed_mentions`, `50035`) et
+    `checkTitleLength` (borne de `title` des pièces jointes) se choisissent **selon la règle
+    Discord** de la route, pas pour reproduire une ancienne copie : `false` pour le callback
+    aujourd'hui (écart historique), `true` visé pour le callback, les followups et `@original`
+    (hypothèse UR-042, M2-03).
+  - **Refus gardés dans l'état (amendement 07B § 5, M2-16/M2-17)** : une seule liste par
+    interaction, `InteractionEntity.RefusedAttempts` d'`InteractionCallbackRefusalRecord`
+    (`Type` lu ou `null`, `Entry`, `Elapsed`, `Reason` pour une règle d'état **ou**
+    `Status`/`Code` pour un refus avant l'état). Écrite par celui qui refuse, sous le verrou, avant
+    que la main revienne au bot : la mutation (`Refuse`, avec le `Δ` comparé) ; le pipeline REST à
+    l'étape 6 par le crochet `RestRefusalRecorder` de `RouteBinding` (validation, interception,
+    seulement si le handler n'a pas été appelé ; instant = celui de l'entrée du journal) ;
+    l'entrée inline pour sa validation (`RecordInteractionCallbackRefusal`, horloge lue au refus).
+    Le type d'une tentative refusée se lit **toujours** par `InteractionCallbackPeek.PeekType`
+    (indulgent, `payload_json` d'un multipart compris), jamais par un second lecteur.
+    Rien pour une interaction inconnue ; aucun `StateChange` ; ni `Rest/` ni `Gateway/` ne lisent
+    la liste (garde `Architecture/RefusalObservationTests`).
+  - `RejectedCallbacks` = **copie de cette liste seule**, prise dans le même `GetInteractionOutcome`
+    que `Callback`, `Response`, `Modal`, `AutocompleteChoices` ; ni journal, ni horloge. Statut et
+    code d'un refus d'état : `InteractionCallbackRefusals.StatusOf(Reason)` (la table de la
+    réponse REST), donc le résultat dit ce que le bot a reçu. Ne jamais reconstruire les refus
+    depuis le journal (l'ancien appariement `AttemptKey`/`CollectRejections` a disparu en M2-17).
+  - Réveil : `FakeDiscordState.GetInteractionOutcome(id, out Task changed)` arme le signal **sous
+    le même verrou** que la photographie ; `SignalInteractionsObservedUnderLock()` le lève
+    (`RunContinuationsAsynchronously`, aucun waiter ne tourne sous le verrou). À appeler par toute
+    opération d'état qui change ce qu'une photographie d'interaction montre : `RespondToInteraction`
+    (acceptée ou refusée), `RecordInteractionCallbackRefusal`, `RemoveChannelUnderLock` ; M2-03
+    ajoute les routes à jeton et les ajouts au journal rattachés. `FakeDiscordInteractions.WaitForAsync`
+    (interne jusqu'à M2-03) boucle photographie → condition → attente du signal. Tests : garde de 5 s
+    par `WaitAsync(TimeSpan, ct)`, vérifier `IsCompleted == false` avant le geste qui réveille.
+  - **Une photographie ne lit jamais l'horloge** : deux `TakeResult` donnent les mêmes valeurs.
   - Réponse `with_response` : `response_message_loading` se lit dans les drapeaux du message
     stocké (`LOADING` 128), jamais dans le type de callback ; un 6/7 rend toujours le message du
     composant dans `InteractionCallbackOutcome.Message` (`resource.message` est requis pour un 7).
   - Messages : 4/5 créent un message du bot (type 20, 23 pour un menu contextuel) ; **éphémère =
     hors de `_messages`** (`_ephemeralMessages`, inconnu des routes de salon, sans
-    `last_message_id`), mais `MessageCreated` publié avec le drapeau 64 : la Gateway (M3-03) doit
-    le filtrer. 5 = `LOADING` (+ `EPHEMERAL` seul admis). 6/7 agissent sur
+    `last_message_id`), mais `MessageCreated` publié avec le drapeau 64 : la Gateway (M3-03) le
+    **met en forme** (intent `DIRECT_MESSAGES`, sans `guild_id` ni `member`, amendement 07B § 2),
+    sans l'écarter. Il part avec son salon (`RemoveChannelUnderLock`, seule fonction de retrait). 5 = `LOADING` (+ `EPHEMERAL` seul admis). 6/7 agissent sur
     `InteractionSnapshot.SourceMessageId` (à renseigner par les requêtes de composant, M2-05).
     1, 6, 8, 9, 12 acquittent sans fait.
   - `InteractionResult.Response` se construit par `MessageWire.ToResponse` → `FakeDiscordJsonContext`
@@ -115,8 +136,11 @@ description: Recette pour ajouter un type d'interaction (slash/user/message comm
 - Puis via un `GatewayClient` (dispatch `INTERACTION_CREATE`, M3-08) ou via HTTP (Hosting, M5-02).
 - Résultat `InteractionResult` (ADR 0007 § 4), photographie détachée (`FakeDiscordInteractions.TakeResult`) :
   `InteractionId`, `Callback` (`InteractionCallbackSnapshot` : `Type`, `Data`, `IsDeferred`,
-  `IsEphemeral`, `Entry`), `Response`, `Modal`, `AutocompleteChoices`, `RejectedCallbacks` (M2-02) ;
-  `Followups`, `Requests`, `GetResult`, `WaitForAsync` viendront avec M2-03 (ajouts sans casse).
+  `IsEphemeral`, `Entry` — `Rest` ou `Inline`, par où la réponse est arrivée, indépendant du
+  transport : un bot `Http` qui répond par REST donne `Rest`), `Response` (`null` une fois partie
+  avec son salon), `Modal`, `AutocompleteChoices`, `RejectedCallbacks` ;
+  `Followups`, `Requests` (lues dans le journal **avant** l'état), `GetResult`, `WaitForAsync`
+  publics viendront avec M2-03 (ajouts sans casse).
 - Règles : un seul callback initial → sinon `40060`; followup/edit avant callback → `10015 Unknown Webhook`;
   token expiré (15 min via `TimeProvider`) → `50027 Invalid Webhook Token`; modal en réponse
   à un modal/autocomplete → `50035`.

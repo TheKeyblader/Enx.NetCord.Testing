@@ -36,7 +36,6 @@ internal static class InteractionCallbackValidators
     /// <param name="interactionId">The interaction ID (the route parameter, or the interaction of the inline entry).</param>
     /// <param name="token">The route token, or <see langword="null"/> for the inline entry.</param>
     /// <param name="entry">The entry that received the response.</param>
-    /// <param name="attemptKey">The opaque key of the attempt, or <see langword="null"/>.</param>
     /// <param name="input">The input when the body is valid.</param>
     /// <param name="error"><c>50109</c>, <c>50035</c> or <c>50006</c> otherwise.</param>
     /// <returns><see langword="true"/> when the body is valid.</returns>
@@ -45,7 +44,6 @@ internal static class InteractionCallbackValidators
         ulong interactionId,
         string? token,
         InteractionCallbackEntry entry,
-        object? attemptKey,
         [NotNullWhen(true)] out InteractionCallbackInput? input,
         [NotNullWhen(false)] out DiscordError? error)
     {
@@ -109,7 +107,7 @@ internal static class InteractionCallbackValidators
                 return false;
             }
 
-            input = new InteractionCallbackInput(interactionId, token, callbackType, data?.Clone(), entry, attemptKey)
+            input = new InteractionCallbackInput(interactionId, token, callbackType, data?.Clone(), entry)
             {
                 Message = message,
                 Choices = choices,
@@ -119,17 +117,6 @@ internal static class InteractionCallbackValidators
             return true;
         }
     }
-
-    /// <summary>Reads the attempted callback type of a body without validating the rest, for a refused attempt.</summary>
-    /// <param name="request">The JSON body (or <c>payload_json</c>) of the attempt, as the journal keeps it.</param>
-    /// <returns>The type, or <see langword="null"/> when it cannot be read.</returns>
-    public static int? PeekType(JsonElement? request)
-        => request is { ValueKind: JsonValueKind.Object } root
-            && root.TryGetProperty("type", out var type)
-            && type.ValueKind == JsonValueKind.Number
-            && type.TryGetInt32(out var value)
-                ? value
-                : null;
 
     private static int? ReadType(JsonElement root, FormErrors errors)
     {

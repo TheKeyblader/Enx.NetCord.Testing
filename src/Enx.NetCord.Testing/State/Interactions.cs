@@ -178,18 +178,12 @@ internal sealed class InteractionEntity(InteractionSnapshot snapshot, ImmutableA
     internal ImmutableArray<AutocompleteChoiceValue>? Choices { get; set; }
 
     /// <summary>
-    /// Gets the refusals of the initial response decided by the state, with the elapsed time the refusing rule compared and the
-    /// opaque key of the attempt (the request body of a REST attempt). An observation, not state: a refusal commits nothing (ADR 0007, § 6).
+    /// Gets every refused initial response, in the order they were refused, whoever decided it: a rule of the state, the REST pipeline
+    /// before the state was reached, or the inline entry (ADR 0007, amendment 07B, § 5). It is the only source of
+    /// <c>InteractionResult.RejectedCallbacks</c>. An observation of the test, not state: no handler of <c>Rest/</c> and no part of the
+    /// Gateway reads it, it decides no rule, it has no bound, and adding to it publishes no change.
     /// </summary>
-    internal List<InteractionCallbackRefusalRecord> Refusals { get; } = [];
-
-    /// <summary>
-    /// Gets every refused initial response, in the order they were refused, whoever decided it: a rule of the state, or the REST pipeline
-    /// before the state was reached (ADR 0007, amendment 07B, § 5). An observation of the test, not state: no handler of <c>Rest/</c> and no
-    /// part of the Gateway reads it, it decides no rule, it has no bound, and adding to it publishes no change. It coexists with
-    /// <see cref="Refusals"/> until M2-17 reads it alone.
-    /// </summary>
-    internal List<RefusedCallbackAttempt> RefusedAttempts { get; } = [];
+    internal List<InteractionCallbackRefusalRecord> RefusedAttempts { get; } = [];
 }
 
 // ----- Initial response (ADR 0007, § 3 to 6) ---------------------------------------------------------------------------------
@@ -263,14 +257,12 @@ internal sealed record InteractionModalValue(string CustomId, string Title, Syst
 /// <param name="Type">The callback type, one of <see cref="InteractionCallbackKind"/>.</param>
 /// <param name="Data">The detached <c>data</c> object, or <see langword="null"/> when none (or <c>null</c>) was sent.</param>
 /// <param name="Entry">The entry that received the response.</param>
-/// <param name="AttemptKey">An opaque key of the attempt that the result uses to find the elapsed time of a refusal (the body of a REST attempt), or <see langword="null"/>.</param>
 internal sealed record InteractionCallbackInput(
     ulong InteractionId,
     string? Token,
     int Type,
     System.Text.Json.JsonElement? Data,
-    InteractionCallbackEntry Entry,
-    object? AttemptKey)
+    InteractionCallbackEntry Entry)
 {
     /// <summary>Gets the message of a callback 4, 5 or 7.</summary>
     internal InteractionMessageData? Message { get; init; }
@@ -319,18 +311,11 @@ internal enum InteractionCallbackRefusal
     UnknownChannel,
 }
 
-/// <summary>A refusal decided by the state, kept with its interaction for <c>InteractionResult.RejectedCallbacks</c>.</summary>
-/// <param name="AttemptKey">The opaque key of the attempt, or <see langword="null"/>.</param>
-/// <param name="Type">The attempted callback type.</param>
-/// <param name="Refusal">The reason.</param>
-/// <param name="Elapsed">The elapsed time since the creation of the interaction, as read by the mutation.</param>
-/// <param name="Entry">The entry that received the attempt.</param>
-internal sealed record InteractionCallbackRefusalRecord(object? AttemptKey, int Type, InteractionCallbackRefusal Refusal, TimeSpan Elapsed, InteractionCallbackEntry Entry);
-
 /// <summary>
 /// A refused initial response, kept with its interaction as a test observation (ADR 0007, amendment 07B, § 5). The refusal of a rule of the
-/// state carries its <see cref="Reason"/>, from which status and code are drawn when read; one that never reached the state carries the status
-/// and code that were answered. It replaces <see cref="InteractionCallbackRefusalRecord"/> once M2-17 reads the refusals from this list alone.
+/// state carries its <see cref="Reason"/>, from which status and code are drawn when read (by the table that builds the REST answer, so the
+/// result cannot say something else than what the bot was answered); one that never reached the state carries the status and code that were
+/// answered.
 /// </summary>
 /// <param name="Type">The attempted callback type, or <see langword="null"/> when none could be read.</param>
 /// <param name="Entry">The entry that received the attempt.</param>
@@ -338,7 +323,7 @@ internal sealed record InteractionCallbackRefusalRecord(object? AttemptKey, int 
 /// <param name="Reason">The rule of the state that refused, or <see langword="null"/> when the attempt never reached the state.</param>
 /// <param name="Status">The HTTP status answered before the state was reached; unused when <paramref name="Reason"/> is set.</param>
 /// <param name="Code">The Discord JSON code answered before the state was reached, or zero; unused when <paramref name="Reason"/> is set.</param>
-internal sealed record RefusedCallbackAttempt(
+internal sealed record InteractionCallbackRefusalRecord(
     int? Type, InteractionCallbackEntry Entry, TimeSpan Elapsed, InteractionCallbackRefusal? Reason, HttpStatusCode Status, int Code);
 
 /// <summary>
@@ -367,17 +352,20 @@ internal sealed record InteractionCallbackOutcome(InteractionSnapshot? Interacti
 }
 
 /// <summary>
-/// A detached picture of what an interaction produced, read under the lock: the interaction, its accepted response, the original
-/// response in its current state, the modal, the choices and the refusals decided by the state.
+/// A detached picture of what an interaction produced, read under one lock: the interaction, its accepted response, the original
+/// response in its current state, the modal, the choices and every refused initial response, in the order they were refused, whoever
+/// decided it (ADR 0007, amendment 07B, § 5).
 /// </summary>
+/// <param name="Interaction">The interaction.</param>
+/// <param name="Callback">The accepted initial response, or <see langword="null"/>.</param>
+/// <param name="Response">The original response in its current state, or <see langword="null"/> when none exists (any more).</param>
+/// <param name="Modal">The modal of a callback 9, or <see langword="null"/>.</param>
+/// <param name="Choices">The choices of a callback 8, or <see langword="null"/>.</param>
+/// <param name="RefusedAttempts">The refused initial responses, in order.</param>
 internal sealed record InteractionOutcomeSnapshot(
     InteractionSnapshot Interaction,
     InteractionCallbackValue? Callback,
     MessageSnapshot? Response,
     InteractionModalValue? Modal,
     ImmutableArray<AutocompleteChoiceValue>? Choices,
-    ImmutableArray<InteractionCallbackRefusalRecord> Refusals)
-{
-    /// <summary>Gets every refused initial response in the order they were refused, whoever decided it (ADR 0007, amendment 07B, § 5).</summary>
-    internal ImmutableArray<RefusedCallbackAttempt> RefusedAttempts { get; init; } = [];
-}
+    ImmutableArray<InteractionCallbackRefusalRecord> RefusedAttempts);
