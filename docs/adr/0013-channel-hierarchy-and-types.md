@@ -332,6 +332,8 @@ ordre. Les enfants d'abord : c'est le seul ordre où le cache d'un client ne con
 salon dont le `parent_id` désigne une catégorie disparue (lot A).
 
 Rien ne change pour les autres types : le salon part avec ses messages, sans fait par message.
+Les messages éphémères d'interaction du salon partent avec lui, dans le même commit
+([ADR 0007, amendement 07B](0007-interaction-model.md#amendement-07b--éphémères-et-refus-de-réponse-dans-létat), § 3).
 Les threads d'un salon supprimé relèvent de M4-REST-01. Les salons qu'une guilde Community
 interdit de supprimer (`50074`) ne sont pas modélisés.
 
