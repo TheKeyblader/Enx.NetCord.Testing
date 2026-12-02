@@ -181,6 +181,34 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
   - **Query booléenne** : `FormValidation.ReadQueryBoolean(request, "with_counts", errors)` (M1-DEBT-09) lit `True`/`False` (le texte .NET que NetCord écrit, casse ignorée) et `1`/`0` ; absent ⇒ `null` (le validateur applique son défaut,
     `?? false`), autre valeur ⇒ `BOOLEAN_TYPE_COERCE` au chemin du paramètre. Utilisé par `GuildValidators.ValidateGetGuild` et `UserValidators.ValidateListMyGuilds` : ne plus recopier cette lecture.
 
+- **Commandes d'application** (M2-07, `/applications/{application_id}/commands…` et `…/guilds/{guild_id}/commands…`, dossier `Rest/Routes/Commands/`, état `State/ApplicationCommands.cs` + `FakeDiscordState.Commands.cs`) :
+  conventions pour un registre à **portée** (globale ou une guilde) dont les écritures prennent une définition entière.
+  - **Une opération d'état par portée optionnelle** : `ulong? guildId` (`null` = globale) et un seul contrôle `CheckCommandScope(caller, applicationId, guildId)` : l'application de la route doit être celle du bot (`50001` sinon,
+    comme fauxcord), puis, pour une guilde, `GuildAccess` en profil `Denied` (`10004` guilde inconnue, `50001` sans le bot). Les deux familles de routes (global/guilde) partagent les mêmes handlers et validateurs : le
+    validateur lit `guild_id` seulement si `request.RouteParameters` le contient, le handler passe `route.GuildId`. Une commande d'une autre portée est `10063` (la portée de la route compte).
+  - **Valeurs détachées à égalité structurelle** : le validateur lit tout le JSON une fois dans des `record` immuables (`CommandDefinition`, `CommandOptionValue`, `CommandChoiceValue`) ; les collections sont des
+    `EquatableArray<T>` (égalité élément par élément, `default` = vide), jamais des `ImmutableArray` nus, pour que `existing.Definition != incoming` dise « rien n'a changé » : un `POST`/`PUT`/`PATCH` identique ne change
+    ni `version` ni état et ne publie rien (une mutation sans effet ne committe aucun fait). Aucun `JsonElement` ne sort du validateur.
+  - **Une option n'a que les champs de son type** : une option n'a que les champs de son type (`min_length` d'un string, `min_value` d'un integer…) ; le DTO unique `ApplicationCommandOptionResponse` laisse tout
+    le reste `null`/omis (`WhenWritingNull`) parce que le contrat strict rejette une propriété que le schéma de l'option ne déclare pas ; `min_value`/`max_value`/`value` sont des `JsonNode` (`JsonValue.Create(long)` pour
+    INTEGER, `double` pour NUMBER : le contrat distingue entier et nombre). `required` n'est écrit que s'il est vrai.
+  - **Upsert et remplacement en bloc** : `POST` = 201 si créé, 200 si une commande de même (type, nom) existait (même `id`) ; `PUT` planifie d'abord (qui remplace qui, IDs à allouer, limites par type), puis écrit : un refus,
+    ou une faute du générateur, ne laisse rien. Une entrée désigne sa cible par `id` puis par (type, nom) ; les ordinaux sont réaffectés dans l'ordre reçu, et c'est l'ordre des lectures suivantes. Une commande supprimée
+    (ou **renommée**) perd ses overwrites de permissions (doc).
+  - **Ce qui dépend du type est jugé par l'état** : `PATCH` ne connaît pas le type de la commande à l'étape structurelle (motif du nom, description 1-100) : le validateur ne vérifie que les bornes de la spec, l'état rend
+    `InvalidCommandName`/`InvalidCommandDescription`/`DuplicateCommandName` (un seul refus, après `Intercept`). Les champs sans objet pour le type (`options` hors slash, `description` d'un user/message) sont validés puis
+    **ignorés** à la création et au `PATCH`.
+  - **Route sans chemin de succès** (`PUT …/permissions`, Bearer exigé, pas d'OAuth2) : le validateur ne lit que les IDs (`50035`), le handler répond l'erreur du catalogue (`BotsCannotUseThisEndpoint`, 403 `20001`) ; un test arrange l'état
+    par l'opération d'état avec `StateCaller.Fixture` (`SetCommandPermissions`, qui publie `CommandPermissionsUpdated`). À retenir pour toute route « OAuth2 only » que la spec liste aussi pour `BotToken`.
+  - **Lien avec les interactions** : `CreateSlashCommandInteraction` donne le `data.id` de la commande enregistrée (celle de la guilde d'abord, puis la globale) via `FindRegisteredCommandUnderLock`, sinon l'ID ad hoc de M2-01 ;
+    le reste de la définition n'est pas encore lu (M2-11).
+  - **NetCord** : `ApplicationCommandProperties` (`SlashCommandProperties`, `UserCommandProperties`, `MessageCommandProperties`, `EntryPointCommandProperties` avec `EntryPointCommandHandler.ApplicationHandler`/`DiscordLaunchActivity`) ;
+    `ApplicationCommandOptionProperties` n'a qu'un constructeur `(type, name, description)` (`ApplicationCommandOptionType.Double` pour NUMBER) ; `MinValue`/`MaxValue` sont des `double?` ; `default_member_permissions` part en **chaîne** et
+    `new SlashCommandProperties(...) { DefaultGuildPermissions = 0 }` écrit `"0"` ; NetCord n'envoie jamais `null` (tester `name_localizations: null`, `options: null` par `SendRequestAsync` + `StringContent`) ; `ApplicationCommandGuildPermissions.Permissions`
+    est un dictionnaire par ID ; `ApplicationCommandServiceManager.RegisterCommandsAsync(rest, applicationId, guildId?)` fait un seul `PUT` (global ou guilde) et exige des modules `ApplicationCommandModule<ApplicationCommandContext>` à méthodes d'instance.
+  - **Tests** : `discord.ApplicationId` est l'ID de l'application **et** du bot ; `Seed.Guild("Elsewhere", withBot: false)` pour `50001` ; le statut du dernier appel se lit par `discord.Recorded.Requests[^1].StatusCode` (201 contre 200 d'un upsert, NetCord ne le rend pas) ; un `params T[]` de `record struct` ne se remplit pas
+    avec des `new(…)` cible-typés (CS8752) : passer par une fabrique de test ; un message d'erreur d'un champ imbriqué se lit par `FieldErrors(exception, "options", "0", "name")` (chemin = clés de l'arbre `errors`, indices décimaux).
+
 ## 3. Handler (`src/Enx.NetCord.Testing/Rest/Routes/<Domaine>/`)
 
 - Un handler par opération, enregistré dans la table de routes avec le template de la spec
