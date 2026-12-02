@@ -141,6 +141,8 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   (6/7 hors composant, 9 sur modal, 1 hors `PING`, autre que 8 sur autocomplete) ⇒ 400 `50035` ;
   type 12 accepté hors autocomplete ; `thread_id`/`username`/`avatar_url` d'un followup ignorés ;
   message éphémère inconnu (`10008`) des routes de salon et absent des dispatchs.
+  _Suite (2026-12-02)_ : « absent des dispatchs » est contredit par `gateway-events.mdx:1127`
+  (le bot reçoit ses éphémères sous `DIRECT_MESSAGES`) ; corrigé par l'amendement 07B, voir UR-044.
 - **Procédure** : bot NetCord avec une commande slash `/probe` et un bouton ; pour chaque cas,
   une exécution de `/probe` dont le handler fait l'appel indiqué et journalise l'exception
   `RestException` (statut, `code`) : deux réponses de suite ; réponse après `Task.Delay(3500)` ;
@@ -759,6 +761,55 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   appliquée par M2-03 au callback, aux followups et à `@original` (paramètres à `true`).
 - **Si différent** : si Discord accepte, repasser les paramètres à `false` pour les routes à
   jeton et corriger les tests de M2-03.
+- **Réponse** : _(à remplir)_
+
+### UR-043 — Routes à jeton après la suppression du salon (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-ADR-07B, [ADR 0007 amendement 07B](adr/0007-interaction-model.md#amendement-07b--éphémères-et-refus-de-réponse-dans-létat) § 3 et § 4 ; roadmap `PAR-ERR-06`
+- **Concerne** : `interactions.md` `rule:original-response`, `rule:followups`, `rule:ephemeral` ; `errors.md` `10003`, `10008` ; `rest.md` `/webhooks/{webhook_id}/{webhook_token}…` ; tests de M2-03
+- **Hypothèse** : salon supprimé ⇒ `GET`/`PATCH`/`DELETE` sur `@original` et sur
+  `…/messages/{message_id}` répondent 404 `10008`, pour une réponse éphémère comme publique ;
+  `POST` followup ⇒ 404 `10003`. La purge de l'éphémère est un choix du fake (UR-040) : Discord
+  pourrait le garder.
+- **Procédure** : bot avec `/probe` dans un salon temporaire. Répondre en éphémère (type 4,
+  `flags: 64`), envoyer un followup, noter son ID. Supprimer le salon (`DELETE /channels/$CH`).
+  Dans les 15 min : `GET`, `PATCH {"content":"x"}`, `DELETE` sur `@original` et sur le followup,
+  puis `POST` d'un nouveau followup. Refaire avec une réponse publique, puis avec un `defer`
+  suivi d'un premier followup après suppression.
+- **Résultat attendu** : 404 `10008` sur les six routes de message ; 404 `10003` sur le `POST`.
+- **Si différent** : corriger le tableau du § 4, les handlers de M2-03 et `errors.md`. Si Discord
+  répond 200 pour l'éphémère, la purge diverge de Discord : à re-décider.
+- **Réponse** : _(à remplir)_
+
+### UR-044 — Dispatch Gateway des messages éphémères (`test-manuel`, corrige le dernier point d'UR-005)
+
+- **Statut** : Ouvert
+- **Origine** : M2-ADR-07B, ADR 0007 amendement 07B § 2 ; roadmap `PAR-GW-04`, M3-03
+- **Concerne** : `gateway.md` `MESSAGE_CREATE`, `MESSAGE_UPDATE`, `MESSAGE_DELETE` ; `interactions.md` `rule:ephemeral`
+- **Hypothèse** : documenté (`gateway-events.mdx:1127` et `1146`) : le bot reçoit `MESSAGE_CREATE`
+  et `MESSAGE_UPDATE` de ses messages éphémères, sous `DIRECT_MESSAGES`, sans `guild_id` ni
+  `member`. Non documenté : `MESSAGE_DELETE` d'un éphémère supprimé, même intent, sans
+  `guild_id` ; ces dispatchs vont au shard 0.
+- **Procédure** : bot connecté en deux shards, qui journalise les dispatchs bruts. Dans une
+  guilde du shard 1, répondre en éphémère, l'éditer (`PATCH @original`), le supprimer
+  (`DELETE @original`). Trois passes : `DIRECT_MESSAGES` seul, `GUILD_MESSAGES` seul, les deux.
+- **Résultat attendu** : les trois dispatchs avec `DIRECT_MESSAGES` seulement, sans `guild_id`,
+  reçus sur le shard 0.
+- **Si différent** : ajuster le § 2 de l'amendement et la traduction de M3-03 ; si
+  `MESSAGE_DELETE` n'est pas envoyé, M3-03 écarte ce seul fait.
+- **Réponse** : _(à remplir)_
+
+### UR-045 — Amendement 07B : refus dans l'état, `Callback.Entry`, règle Gateway corrigée (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-ADR-07B (`013d7b1`, `8411cc8`)
+- **Concerne** : API publique `InteractionCallbackSnapshot.Entry`, `InteractionResult.RejectedCallbacks` ; `State/`, `Rest/RestPipeline.cs` ; tâches M2-16, M2-17
+- **Décision** : (1) tous les refus de réponse initiale sont gardés avec l'interaction, dans
+  l'état, sans borne ; le pipeline REST y écrit à l'étape 6 ceux que le handler n'a pas vus
+  (validation, interception). (2) `Callback.Entry` (énumération `InteractionCallbackEntry`, REST
+  ou inline) devient public. (3) La règle « pas de dispatch des éphémères » est corrigée d'après
+  les docs (hors du cadrage initial de la tâche, validé par la revue).
 - **Réponse** : _(à remplir)_
 
 ## Traités
