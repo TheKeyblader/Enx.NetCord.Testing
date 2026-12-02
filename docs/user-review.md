@@ -548,6 +548,11 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   5. Après un départ réussi de G1 (bot connecté, intents `GUILDS` + `GUILD_MEMBERS`) : noter les
      dispatchs, puis `GET /guilds/$G1` et `GET /guilds/$G1/channels`.
   6. `GET /users/@me/guilds/$G1/member` avec le jeton Bot.
+  7. (ajout M1-ADR-04F, variante expulsion) Bot reconnecté dans une autre guilde avec `GUILDS` +
+     `GUILD_MEMBERS` : un administrateur humain l'expulse ; relever les dispatchs et leur ordre.
+     Hypothèse (amendement 04F § 2) : mêmes dispatchs que le départ volontaire (`GUILD_DELETE`
+     avec le seul `id`, sans `unavailable`, puis `GUILD_MEMBER_REMOVE` du bot) ; sinon le fait
+     `MemberRemoved` du bot devra porter la cause (M3-03).
 - **Résultat attendu** : 1 ⇒ les 2 guildes juste sous le curseur, ordre décroissant ; 2 ⇒ ≤ 200 ;
   3 ⇒ 400 `50055` ; 4 ⇒ 404 `10004` ; 5 ⇒ `GUILD_DELETE` puis `GUILD_MEMBER_REMOVE`, puis 404
   `10004` et 403 `50001` ; 6 ⇒ 401 `0`.
@@ -810,6 +815,28 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   (validation, interception). (2) `Callback.Entry` (énumération `InteractionCallbackEntry`, REST
   ou inline) devient public. (3) La règle « pas de dispatch des éphémères » est corrigée d'après
   les docs (hors du cadrage initial de la tâche, validé par la revue).
+- **Réponse** : _(à remplir)_
+
+### UR-046 — Seed : retrait d'un membre, `guild.RemoveMember` (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-04F, [ADR 0004 amendement 04F](adr/0004-fake-discord-public-api.md#amendement-04f--retrait-dun-membre-et-pin-par-un-tiers) § 1 à 3 (`f14efac`, `9473638`) ; implémentation M1-06B
+- **Concerne** : API publique `SeededGuild.RemoveMember(userId)` ; `rest.md` `DELETE /guilds/{guild_id}/members/{user_id}` ; `gateway.md` `GUILD_DELETE`, `GUILD_MEMBER_REMOVE`
+- **Décision** : une seule méthode pour départ et expulsion, bot compris, par l'opération d'état
+  de l'expulsion (`StateCaller.Fixture`) et sans journal REST ; tout propriétaire refusé
+  (`InvalidOperationException`), ainsi qu'un non-membre ; la règle « le bot ne s'expulse pas »
+  (`50013`) ne vaut plus que pour l'appelant REST. Le bot revient par `guild.Member(discord.ApplicationId)`.
+- **Réponse** : _(à remplir)_
+
+### UR-047 — Seed : pin par un tiers, `channel.Pin` (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-04F, amendement 04F § 4 (`f14efac`) ; renvoi de 05C ; implémentation M1-06B
+- **Concerne** : API publique `Pin(messageId, userId)` sur `SeededTextChannel`, `SeededVoiceChannel`, `SeededDMChannel` ; `rest.md` `PUT /channels/{channel_id}/messages/pins/{message_id}`
+- **Décision** : ajout plutôt que rejet, parce que par REST l'auteur du message système type 6 ne
+  peut être que le bot. Geste idempotent, sans valeur de retour, par l'opération de la route ;
+  un non-participant d'un salon privé est refusé. Pas d'`Unpin` par un tiers. Alternative
+  écartée : ne rien ajouter et laisser le test épingler par `PinMessageAsync`.
 - **Réponse** : _(à remplir)_
 
 ## Traités
