@@ -2,7 +2,7 @@ using Enx.NetCord.Testing.State;
 
 namespace Enx.NetCord.Testing;
 
-/// <summary>Identifies a seeded guild and creates its child fixtures.</summary>
+/// <summary>Identifies a seeded guild, creates and removes its child fixtures.</summary>
 /// <remarks>
 /// The handle keeps the fake and an ID, never mutable state. The owner ID is kept too: it never changes, since the fake
 /// has no ownership transfer. A numeric reference passed to a method is resolved in this fake only: a number alone does
@@ -176,6 +176,25 @@ public sealed class SeededGuild
     public ulong Ban(ulong userId, string? reason = null)
     {
         SeedGuard.BanUser(_fake, Id, OwnerId, userId, reason);
+        return userId;
+    }
+
+    /// <summary>Removes a member from the guild, as a departure or a kick by a moderator other than the bot, and returns the same user ID.</summary>
+    /// <remarks>
+    /// The membership goes with its roles, nickname and timeout; the user, their messages and reactions stay, and no ban is
+    /// created. The state publishes the same change as <c>DELETE /guilds/{guild_id}/members/{user_id}</c>, with no REST
+    /// request. The fake's bot can be removed too: <c>guild.RemoveMember(discord.ApplicationId)</c> makes the guild
+    /// invisible to it until <see cref="Member(ulong)"/> adds it back. The guild owner cannot be removed.
+    /// </remarks>
+    /// <param name="userId">The ID of a member of the guild, other than its owner.</param>
+    /// <returns><paramref name="userId"/>.</returns>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The guild or the user does not exist in this fake, the user is not a member of the guild, or the user owns the guild. Nothing is removed.
+    /// </exception>
+    public ulong RemoveMember(ulong userId)
+    {
+        SeedGuard.RemoveMember(_fake, Id, OwnerId, userId);
         return userId;
     }
 }
