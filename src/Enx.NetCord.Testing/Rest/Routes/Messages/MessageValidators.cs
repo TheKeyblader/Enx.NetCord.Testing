@@ -31,18 +31,12 @@ internal static class MessageValidators
     internal const int DefaultLimit = 50;
     internal const int MaxLimit = 100;
     internal const int MaxContentLength = 2000;
-    internal const int MaxAttachments = 10;
     internal const int MaxNonceLength = 25;
     internal const int MinBulkDelete = 2;
     internal const int MaxBulkDelete = 100;
-    internal const int MaxAllowedMentionIds = 100;
-
-    private const int MaxAttachmentText = 1024;
 
     // SUPPRESS_EMBEDS, SUPPRESS_NOTIFICATIONS, IS_VOICE_MESSAGE, IS_COMPONENTS_V2: the bits Discord lets a client set on a new message.
     private const int CreatableFlags = (1 << 2) | (1 << 12) | (1 << 13) | (1 << 15);
-
-    private static readonly string[] ParseTypes = ["roles", "users", "everyone"];
 
     /// <summary>Validates the route of <c>GET /channels/{channel_id}/messages</c> and its query.</summary>
     /// <param name="request">The request.</param>
@@ -99,7 +93,7 @@ internal static class MessageValidators
             return channel;
         }
 
-        if (!TryReadBody(request, out var document, out var files, out var error))
+        if (!MessageFormReaders.TryReadBody(request.Body, out var document, out var files, out var error))
         {
             return error;
         }
@@ -119,9 +113,9 @@ internal static class MessageValidators
             var flags = FormValidation.ReadOptionalInteger(root, "flags", int.MinValue, int.MaxValue, errors) ?? 0;
             var (nonce, enforceNonce) = ReadNonce(root, errors);
             var embeds = EmbedValidation.ReadEmbeds(root, errors, out _);
-            var allowedMentions = ReadAllowedMentions(root, errors);
+            var allowedMentions = MessageFormReaders.ReadAllowedMentions(root, errors, rejectParseWithList: true);
             var reference = ReadReference(root, errors);
-            var attachments = ReadNewAttachments(root, files, errors, out _);
+            var attachments = MessageFormReaders.ReadNewAttachments(root, files, errors, out _);
             var stickerIds = FormValidation.ReadSnowflakeArray(root, "sticker_ids", 0, 3, false, errors);
             var hasOtherParts = stickerIds is { Count: > 0 } || HasValue(root, "components") || HasValue(root, "poll");
 
@@ -167,7 +161,7 @@ internal static class MessageValidators
             return route;
         }
 
-        if (!TryReadBody(request, out var document, out var files, out var error))
+        if (!MessageFormReaders.TryReadBody(request.Body, out var document, out var files, out var error))
         {
             return error;
         }
@@ -185,8 +179,8 @@ internal static class MessageValidators
 
             var embeds = EmbedValidation.ReadEmbeds(root, errors, out var embedsPresent);
             var flags = FormValidation.ReadOptionalInteger(root, "flags", int.MinValue, int.MaxValue, errors);
-            var allowedMentions = ReadAllowedMentions(root, errors);
-            var newAttachments = ReadNewAttachments(root, files, errors, out var retained);
+            var allowedMentions = MessageFormReaders.ReadAllowedMentions(root, errors, rejectParseWithList: true);
+            var newAttachments = MessageFormReaders.ReadNewAttachments(root, files, errors, out var retained);
             _ = FormValidation.ReadSnowflakeArray(root, "sticker_ids", 0, 1521, false, errors);
 
             if (!errors.IsEmpty)
@@ -246,154 +240,6 @@ internal static class MessageValidators
     private static bool HasValue(JsonElement root, string name)
         => root.TryGetProperty(name, out var element)
             && (element.ValueKind == JsonValueKind.Array ? element.GetArrayLength() > 0 : element.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined));
-
-    /// <summary>
-    /// Reads the content of a message request: the JSON body itself, or the <c>payload_json</c> part of a multipart body (an
-    /// absent part is an empty object) and its <c>files[n]</c> parts.
-    /// </summary>
-    private static bool TryReadBody(
-        FakeRestRequest request,
-        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out JsonDocument? document,
-        out IReadOnlyDictionary<int, MultipartPart> files,
-        [System.Diagnostics.CodeAnalysis.NotNullWhen(false)] out DiscordError? error)
-    {
-        files = new Dictionary<int, MultipartPart>();
-        if (request.Body is null || !RestMultipart.IsMultipart(request.Body))
-        {
-            return FormValidation.TryReadJsonObject(request, out document, out error);
-        }
-
-        if (!RestMultipart.TryParse(request.Body, out var parts))
-        {
-            document = null;
-            error = DiscordError.InvalidJson();
-            return false;
-        }
-
-        var uploaded = new Dictionary<int, MultipartPart>();
-        MultipartPart? payload = null;
-        foreach (var part in parts)
-        {
-            if (part.Name == RestMultipart.PayloadJsonName)
-            {
-                payload = part;
-            }
-            else if (TryReadFileIndex(part.Name, out var index))
-            {
-                uploaded[index] = part;
-            }
-        }
-
-        files = uploaded;
-        if (payload is null)
-        {
-            document = JsonDocument.Parse("{}");
-            error = null;
-            return true;
-        }
-
-        return FormValidation.TryReadJsonObject(new RestRequestBody(payload.Content, "application/json"), out document, out error);
-    }
-
-    private static bool TryReadFileIndex(string name, out int index)
-    {
-        index = 0;
-        return name.StartsWith("files[", StringComparison.Ordinal)
-            && name.EndsWith(']')
-            && int.TryParse(name.AsSpan(6, name.Length - 7), NumberStyles.None, CultureInfo.InvariantCulture, out index);
-    }
-
-    // Reads `attachments` (metadata of the uploaded files, and on edit the ones to retain) and pairs it with the uploaded files.
-    private static IReadOnlyList<NewAttachment> ReadNewAttachments(
-        JsonElement root,
-        IReadOnlyDictionary<int, MultipartPart> files,
-        FormErrors errors,
-        out IReadOnlyList<ulong>? retained)
-    {
-        retained = null;
-        var metadata = new Dictionary<int, (string? FileName, string? Title, string? Description)>();
-        if (FormValidation.TryReadArray(root, "attachments", errors, out var array))
-        {
-            if (!FormValidation.CheckMaxCount(array.GetArrayLength(), "attachments", MaxAttachments, errors))
-            {
-                return [];
-            }
-
-            var keep = new List<ulong>();
-            var index = 0;
-            foreach (var item in array.EnumerateArray())
-            {
-                var path = $"attachments.{index.ToString(CultureInfo.InvariantCulture)}";
-                index++;
-                if (item.ValueKind != JsonValueKind.Object)
-                {
-                    errors.Add(path, "MODEL_TYPE_CONVERT", FormValidation.OnlyDictionariesMessage);
-                    continue;
-                }
-
-                var scope = errors.Scope(path);
-                if (!item.TryGetProperty("id", out var idElement))
-                {
-                    FormValidation.AddRequired(scope, "id");
-                    continue;
-                }
-
-                if (!FormValidation.TryReadSnowflake(idElement, "id", scope, out var id))
-                {
-                    continue;
-                }
-
-                var fileName = FormValidation.ReadNullableString(item, "filename", scope, out _);
-                if (fileName is not null)
-                {
-                    FormValidation.CheckLength(fileName, "filename", 1, MaxAttachmentText, scope);
-                }
-
-                var title = FormValidation.ReadNullableString(item, "title", scope, out _);
-                var description = FormValidation.ReadNullableString(item, "description", scope, out _);
-                if (title is not null)
-                {
-                    FormValidation.CheckMaxLength(title, "title", MaxAttachmentText, scope);
-                }
-
-                if (description is not null)
-                {
-                    FormValidation.CheckMaxLength(description, "description", MaxAttachmentText, scope);
-                }
-
-                if (id <= int.MaxValue && files.ContainsKey((int)id))
-                {
-                    metadata[(int)id] = (fileName, title, description);
-                }
-                else
-                {
-                    keep.Add(id);
-                }
-            }
-
-            retained = keep;
-        }
-
-        if (files.Count > MaxAttachments)
-        {
-            FormValidation.CheckMaxCount(files.Count, "attachments", MaxAttachments, errors);
-            return [];
-        }
-
-        var result = new List<NewAttachment>();
-        foreach (var (index, part) in files.OrderBy(pair => pair.Key))
-        {
-            metadata.TryGetValue(index, out var meta);
-            result.Add(new NewAttachment(
-                meta.FileName ?? part.FileName ?? "file",
-                part.Length,
-                part.ContentType,
-                meta.Title,
-                meta.Description));
-        }
-
-        return result;
-    }
 
     private static (string? Nonce, bool Enforce) ReadNonce(JsonElement root, FormErrors errors)
     {
@@ -459,61 +305,5 @@ internal static class MessageValidators
         }
 
         return scope.IsEmpty ? new MessageReferenceInput(messageId, channelId, failIfNotExists) : null;
-    }
-
-    private static AllowedMentionsValue? ReadAllowedMentions(JsonElement root, FormErrors errors)
-    {
-        if (!FormValidation.TryReadObject(root, "allowed_mentions", errors, out var allowed))
-        {
-            return null;
-        }
-
-        var scope = errors.Scope("allowed_mentions");
-        bool parseUsers = false, parseRoles = false, parseEveryone = false;
-        if (FormValidation.TryReadArray(allowed, "parse", scope, out var parse))
-        {
-            var index = 0;
-            foreach (var item in parse.EnumerateArray())
-            {
-                var kind = item.ValueKind == JsonValueKind.String ? item.GetString() : null;
-                switch (kind)
-                {
-                    case "users":
-                        parseUsers = true;
-                        break;
-                    case "roles":
-                        parseRoles = true;
-                        break;
-                    case "everyone":
-                        parseEveryone = true;
-                        break;
-                    default:
-                        scope.Add(
-                            $"parse.{index.ToString(CultureInfo.InvariantCulture)}",
-                            "BASE_TYPE_CHOICES",
-                            $"Value must be one of ({string.Join(", ", ParseTypes.Select(t => $"'{t}'"))}).");
-                        break;
-                }
-
-                index++;
-            }
-        }
-
-        var users = FormValidation.ReadSnowflakeArray(allowed, "users", 0, MaxAllowedMentionIds, true, scope) ?? [];
-        var roles = FormValidation.ReadSnowflakeArray(allowed, "roles", 0, MaxAllowedMentionIds, true, scope) ?? [];
-        var repliedUser = FormValidation.ReadOptionalBoolean(allowed, "replied_user", scope) ?? false;
-
-        // Hypothesis (docs/parity/errors.md): `parse` is exclusive with the explicit list of the same kind.
-        if (parseUsers && users.Count > 0)
-        {
-            scope.Add("users", "MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", "Parse users and allowed users cannot both be specified.");
-        }
-
-        if (parseRoles && roles.Count > 0)
-        {
-            scope.Add("roles", "MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", "Parse roles and allowed roles cannot both be specified.");
-        }
-
-        return new AllowedMentionsValue(parseUsers, parseRoles, parseEveryone, [.. users], [.. roles], repliedUser);
     }
 }
