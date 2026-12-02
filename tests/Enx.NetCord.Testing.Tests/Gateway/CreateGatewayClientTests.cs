@@ -10,8 +10,9 @@ using Xunit;
 namespace Enx.NetCord.Testing.Tests.Gateway;
 
 /// <summary>
-/// M2-12: <c>FakeDiscord.CreateGatewayClient()</c> before the in-memory Gateway (ADR 0008, § 2). No row of
-/// <c>docs/parity</c> covers a client factory: these tests carry no <c>[Parity]</c> key.
+/// M2-12 then M3-01: <c>FakeDiscord.CreateGatewayClient()</c> without argument (ADR 0008, § 2; ADR 0009, § 9): its REST
+/// client and its transport target the fake. No row of <c>docs/parity</c> covers a client factory: these tests carry no
+/// <c>[Parity]</c> key.
 /// </summary>
 public sealed class CreateGatewayClientTests
 {
@@ -42,37 +43,6 @@ public sealed class CreateGatewayClientTests
 
         Assert.Equal(general.Id, channel.Id);
         discord.Recorded.ShouldHaveRequestedOnce($"GET /channels/{general.Id}");
-    }
-
-    [Fact]
-    public async Task StartAsync_BeforeTheInMemoryGateway_ThrowsNotSupportedExceptionWithoutConnecting()
-    {
-        await using var discord = FakeDiscord.Create();
-        using var gateway = discord.CreateGatewayClient();
-        var connecting = 0;
-        gateway.Connecting += () =>
-        {
-            Interlocked.Increment(ref connecting);
-            return default;
-        };
-
-        var failure = await Assert.ThrowsAsync<NotSupportedException>(() => gateway.StartAsync(cancellationToken: Ct).AsTask());
-
-        Assert.Equal(UnavailableWebSocketConnectionProvider.NotAvailableMessage, failure.Message);
-        Assert.Equal(WebSocketStatus.Disconnected, gateway.Status);
-        Assert.Equal(0, Volatile.Read(ref connecting));
-        Assert.Empty(discord.Recorded.Requests);
-    }
-
-    [Fact]
-    public async Task StartAsync_CalledAgainAfterTheRefusal_FailsTheSameWayInsteadOfReportingAStartedClient()
-    {
-        await using var discord = FakeDiscord.Create();
-        using var gateway = discord.CreateGatewayClient();
-        await Assert.ThrowsAsync<NotSupportedException>(() => gateway.StartAsync(cancellationToken: Ct).AsTask());
-
-        // NetCord resets its state when the connection fails: no retry loop, no "already started".
-        await Assert.ThrowsAsync<NotSupportedException>(() => gateway.StartAsync(cancellationToken: Ct).AsTask());
     }
 
     [Fact]
@@ -123,22 +93,26 @@ public sealed class CreateGatewayClientTests
     }
 
     [Fact]
-    public void CreateConfiguration_FakeContext_DisablesCompressionAndWiresEveryTransportToTheFake()
+    public void CreateConfiguration_NoCallerConfiguration_WiresEveryTransportAndTimeSeamToTheFake()
     {
         // GatewayClient exposes neither its compression nor its URI: the configuration is checked directly.
         using var harness = new RestTestHarness();
-        var context = harness.Context;
+        var server = GatewayTestSupport.CreateServer(harness);
 
-        var configuration = GatewayClientFactory.CreateConfiguration(context);
-        var other = GatewayClientFactory.CreateConfiguration(context);
+        var configuration = GatewayClientFactory.CreateConfiguration(harness.Context, server);
+        var other = GatewayClientFactory.CreateConfiguration(harness.Context, server);
 
         Assert.IsType<UncompressedGatewayCompression>(configuration.Compression);
         Assert.Equal(RestPipelineContext.DefaultHostname, configuration.Hostname);
-        Assert.IsType<UnavailableWebSocketConnectionProvider>(configuration.WebSocketConnectionProvider);
+        Assert.IsType<FakeWebSocketConnectionProvider>(configuration.WebSocketConnectionProvider);
         var rest = Assert.IsType<RestClientConfiguration>(configuration.RestClientConfiguration);
         Assert.Equal(RestPipelineContext.DefaultHostname, rest.Hostname);
         Assert.IsType<FakeRestRequestHandler>(rest.RequestHandler);
         Assert.IsType<NoWaitRateLimitManager>(rest.RateLimitManager);
+        Assert.IsType<ImmediateReconnectStrategy>(configuration.ReconnectStrategy);
+        Assert.Equal([TimeSpan.Zero], configuration.ReconnectStrategy.GetDelays());
+        Assert.Same(NullRateLimiterProvider.Instance, configuration.RateLimiterProvider);
+        Assert.IsType<TimeProviderLatencyTimer>(configuration.LatencyTimer);
         Assert.Null(configuration.Intents);
         Assert.Null(configuration.Shard);
 

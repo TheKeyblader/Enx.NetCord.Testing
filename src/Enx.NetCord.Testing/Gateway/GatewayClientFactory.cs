@@ -2,41 +2,137 @@ using Enx.NetCord.Testing.Rest;
 using NetCord;
 using NetCord.Gateway;
 using NetCord.Gateway.Compression;
+using NetCord.Rest;
 
 namespace Enx.NetCord.Testing.Gateway;
 
-/// <summary>Creates real NetCord gateway clients wired to the fake (ADR 0008, § 2).</summary>
+/// <summary>
+/// Creates real NetCord gateway clients wired to the fake (ADR 0009, § 9): the caller's configuration is kept, except the
+/// transport, which is always the fake's, and the time seams, replaced when the caller did not set them.
+/// </summary>
 internal static class GatewayClientFactory
 {
     /// <summary>
-    /// Creates a caller-owned gateway client whose <see cref="GatewayClient.Rest"/> has its own handler and no-wait rate
-    /// limit manager, as <see cref="RestClientFactory.Create"/> gives a REST client. Disposing the gateway client disposes
-    /// that REST client too (NetCord owns it, since it builds it from the configuration).
+    /// Creates a caller-owned gateway client. Its <see cref="GatewayClient.Rest"/> has its own handler and no-wait rate limit
+    /// manager, as <see cref="RestClientFactory.Create"/> gives a REST client; disposing the gateway client disposes it too.
     /// </summary>
     /// <param name="context">The shared pipeline configuration.</param>
+    /// <param name="server">The fake's Gateway.</param>
     /// <param name="token">The token the client authenticates with.</param>
-    /// <returns>A new <see cref="GatewayClient"/> that cannot be started yet.</returns>
-    public static GatewayClient Create(RestPipelineContext context, IEntityToken token)
-        => new(token, CreateConfiguration(context));
+    /// <param name="configuration">The bot's configuration, or <see langword="null"/>.</param>
+    /// <returns>A new <see cref="GatewayClient"/>.</returns>
+    public static GatewayClient Create(RestPipelineContext context, FakeGatewayServer server, IEntityToken token, GatewayClientConfiguration? configuration)
+        => new(token, CreateConfiguration(context, server, configuration));
+
+    /// <summary>Creates a caller-owned sharded gateway client; every shard gets its own provider.</summary>
+    /// <param name="context">The shared pipeline configuration.</param>
+    /// <param name="server">The fake's Gateway.</param>
+    /// <param name="token">The token the client and its shards authenticate with.</param>
+    /// <param name="configuration">The bot's configuration, or <see langword="null"/>.</param>
+    /// <returns>A new <see cref="ShardedGatewayClient"/>.</returns>
+    public static ShardedGatewayClient CreateSharded(RestPipelineContext context, FakeGatewayServer server, IEntityToken token, ShardedGatewayClientConfiguration? configuration)
+        => new(token, CreateShardedConfiguration(context, server, configuration));
 
     /// <summary>
-    /// Builds the configuration of one gateway client: REST through <see cref="RestClientFactory.CreateConfiguration"/>,
-    /// the sentinel hostname, no compression (the fake will send plain JSON text frames) and a WebSocket provider that
-    /// refuses to connect until the in-memory Gateway exists. Every call returns new instances, so no object is shared
-    /// between two clients.
+    /// Builds the configuration of one gateway client from the caller's. Always the fake's: WebSocket provider (new per
+    /// client), <see cref="UncompressedGatewayCompression"/>, sentinel hostname, REST handler and rate limit manager. Kept
+    /// when set, replaced otherwise: reconnect strategy (one attempt, no delay), rate limiter
+    /// (<see cref="NullRateLimiterProvider"/>), latency timer (on the fake's clock). Everything else is the caller's. The
+    /// caller's configuration is not modified; every call returns new instances.
     /// </summary>
     /// <param name="context">The shared pipeline configuration.</param>
+    /// <param name="server">The fake's Gateway.</param>
+    /// <param name="configuration">The bot's configuration, or <see langword="null"/> for NetCord's defaults.</param>
     /// <returns>A new configuration.</returns>
-    /// <remarks>Intents, shards and the reconnect strategy keep NetCord's defaults: M3-ADR-09 decides them.</remarks>
-    public static GatewayClientConfiguration CreateConfiguration(RestPipelineContext context)
+    public static GatewayClientConfiguration CreateConfiguration(RestPipelineContext context, FakeGatewayServer server, GatewayClientConfiguration? configuration = null)
     {
         ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(server);
         return new()
         {
-            Hostname = context.Hostname,
+            // Transport: always the fake's.
+            WebSocketConnectionProvider = server.CreateProvider(),
             Compression = new UncompressedGatewayCompression(),
-            WebSocketConnectionProvider = new UnavailableWebSocketConnectionProvider(context),
-            RestClientConfiguration = RestClientFactory.CreateConfiguration(context),
+            Hostname = context.Hostname,
+            RestClientConfiguration = CreateRestConfiguration(context, configuration?.RestClientConfiguration),
+
+            // Time seams: the caller's when set, otherwise ones that never wait (ADR 0009, § 4).
+            ReconnectStrategy = configuration?.ReconnectStrategy ?? new ImmediateReconnectStrategy(),
+            RateLimiterProvider = configuration?.RateLimiterProvider ?? NullRateLimiterProvider.Instance,
+            LatencyTimer = configuration?.LatencyTimer ?? new TimeProviderLatencyTimer(context.TimeProvider),
+
+            // The bot's own settings.
+            DefaultMessageProperties = configuration?.DefaultMessageProperties,
+            Version = configuration?.Version,
+            CacheProvider = configuration?.CacheProvider,
+            Intents = configuration?.Intents,
+            ConnectionProperties = configuration?.ConnectionProperties,
+            LargeThreshold = configuration?.LargeThreshold,
+            Presence = configuration?.Presence,
+            Shard = configuration?.Shard,
+            Logger = configuration?.Logger,
+        };
+    }
+
+    /// <summary>
+    /// Builds the configuration of a sharded client with the rules of <see cref="CreateConfiguration"/>, per shard factory.
+    /// <c>TotalShardCount</c> defaults to one shard when neither it nor <c>ShardRange</c> is set, so that NetCord does not ask
+    /// <c>GET /gateway/bot</c> (M3-06); <c>MaxConcurrency</c> defaults to the shard count, so that every shard starts in one
+    /// bucket without NetCord's five real seconds between buckets.
+    /// </summary>
+    /// <param name="context">The shared pipeline configuration.</param>
+    /// <param name="server">The fake's Gateway.</param>
+    /// <param name="configuration">The bot's configuration, or <see langword="null"/>.</param>
+    /// <returns>A new configuration.</returns>
+    public static ShardedGatewayClientConfiguration CreateShardedConfiguration(RestPipelineContext context, FakeGatewayServer server, ShardedGatewayClientConfiguration? configuration = null)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(server);
+        var clock = context.TimeProvider;
+        var totalShardCount = configuration?.TotalShardCount ?? (configuration?.ShardRange is null ? 1 : null);
+        var reconnect = configuration?.ReconnectStrategyFactory;
+        var rateLimiter = configuration?.RateLimiterProviderFactory;
+        var latency = configuration?.LatencyTimerFactory;
+        return new()
+        {
+            WebSocketConnectionProviderFactory = _ => server.CreateProvider(),
+            CompressionFactory = _ => new UncompressedGatewayCompression(),
+            Hostname = context.Hostname,
+            RestClientConfiguration = CreateRestConfiguration(context, configuration?.RestClientConfiguration),
+
+            ReconnectStrategyFactory = shard => reconnect?.Invoke(shard) ?? new ImmediateReconnectStrategy(),
+            RateLimiterProviderFactory = shard => rateLimiter?.Invoke(shard) ?? NullRateLimiterProvider.Instance,
+            LatencyTimerFactory = shard => latency?.Invoke(shard) ?? new TimeProviderLatencyTimer(clock),
+            MaxConcurrency = configuration?.MaxConcurrency ?? totalShardCount,
+            TotalShardCount = totalShardCount,
+            ShardRange = configuration?.ShardRange,
+
+            DefaultMessagePropertiesFactory = configuration?.DefaultMessagePropertiesFactory,
+            VersionFactory = configuration?.VersionFactory,
+            CacheProviderFactory = configuration?.CacheProviderFactory,
+            IntentsFactory = configuration?.IntentsFactory,
+            ConnectionPropertiesFactory = configuration?.ConnectionPropertiesFactory,
+            LargeThresholdFactory = configuration?.LargeThresholdFactory,
+            PresenceFactory = configuration?.PresenceFactory,
+            LoggerFactory = configuration?.LoggerFactory,
+        };
+    }
+
+    /// <summary>
+    /// Builds the REST configuration of a gateway client: <see cref="RestClientFactory.CreateConfiguration"/> (hostname,
+    /// handler, no-wait rate limit manager, never duplicated), plus the caller's version, default request properties and logger.
+    /// </summary>
+    private static RestClientConfiguration CreateRestConfiguration(RestPipelineContext context, RestClientConfiguration? caller)
+    {
+        var fake = RestClientFactory.CreateConfiguration(context);
+        return new()
+        {
+            Hostname = fake.Hostname,
+            RequestHandler = fake.RequestHandler,
+            RateLimitManager = fake.RateLimitManager,
+            Version = caller?.Version,
+            DefaultRequestProperties = caller?.DefaultRequestProperties,
+            Logger = caller?.Logger,
         };
     }
 }

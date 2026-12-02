@@ -1,0 +1,913 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Threading.Channels;
+using Enx.NetCord.Testing.Gateway.Dispatch;
+using Enx.NetCord.Testing.Rest;
+using Enx.NetCord.Testing.Rest.Routes.Users;
+using Enx.NetCord.Testing.State;
+using NetCord.Gateway;
+using WebSocketMessageType = NetCord.Gateway.WebSockets.WebSocketMessageType;
+
+namespace Enx.NetCord.Testing.Gateway;
+
+/// <summary>
+/// The fake's passive Gateway server (ADR 0009, option B): sessions, connections, the pump of committed facts and the idle
+/// signal of <c>FlushAsync</c>, all guarded by one Gateway lock.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Lock order: the Gateway lock, then the state lock (subscription, projection), never the reverse; the state only writes
+/// into the subscription channel. Under the Gateway lock there is no await, no I/O and no call into NetCord or the test:
+/// every task completed for another party runs its continuation asynchronously. The connection queues share this lock.
+/// </para>
+/// <para>
+/// The pump reads facts under the lock, from the background task woken by the channel, from IDENTIFY and RESUME before
+/// they touch a session, and from <c>FlushAsync</c>. M3-01 translates no fact yet (<see cref="GatewayDispatches"/>); the
+/// bot's guild set is nonetheless kept up to date by every fact read.
+/// </para>
+/// </remarks>
+internal sealed class FakeGatewayServer
+{
+    /// <summary>The largest number of facts one <c>FlushAsync</c> may see committed before it gives up (ADR 0009, § 7).</summary>
+    public const int MaxFactsPerFlush = 10_000;
+
+    /// <summary>The largest number of guilds a session may hold before 4011 (<c>gateway.mdx</c>: 2 500 per shard).</summary>
+    public const int MaxGuildsPerShard = 2_500;
+
+    private const string BotTokenPrefix = "Bot ";
+
+    private readonly FakeDiscordState _state;
+    private readonly string _rawToken;
+    private readonly ulong _botId;
+    private readonly string _hostname;
+    private readonly long _heartbeatInterval;
+    private readonly GatewayIntents _enabledPrivilegedIntents;
+    private readonly Func<StateChange, IReadOnlyList<GatewayDispatch>> _translate;
+
+    private readonly Dictionary<string, FakeGatewaySession> _sessions = new(StringComparer.Ordinal);
+    private readonly List<FakeWebSocketConnection> _connections = [];
+    private readonly List<FakeWebSocketConnectionProvider> _providers = [];
+    private readonly HashSet<ulong> _botGuilds = [];
+    private readonly List<FlushWaiter> _waiters = [];
+    private readonly List<int> _closes = [];
+
+    private ChangeSubscription? _subscription;
+    private long _sessionCount;
+    private int _connectionCount;
+    private long _factsRead;
+    private int _closeMarkAtIdle;
+    private bool _disposed;
+    private Exception? _pumpFailure;
+
+    /// <summary>Initializes a new instance of the <see cref="FakeGatewayServer"/> class.</summary>
+    /// <param name="state">The fake's state.</param>
+    /// <param name="rawToken">The bot token IDENTIFY and RESUME must carry.</param>
+    /// <param name="botId">The bot user ID.</param>
+    /// <param name="hostname">The sentinel hostname, for <c>resume_gateway_url</c>.</param>
+    /// <param name="heartbeatInterval">The interval announced in Hello.</param>
+    /// <param name="enabledPrivilegedIntents">The privileged intents enabled for the application.</param>
+    /// <param name="translate">
+    /// The translation of a fact into dispatches; <see langword="null"/> for <see cref="GatewayDispatches.Translate"/>. An
+    /// internal seam, so that tests can make the pump fail.
+    /// </param>
+    public FakeGatewayServer(
+        FakeDiscordState state,
+        string rawToken,
+        ulong botId,
+        string hostname,
+        TimeSpan heartbeatInterval,
+        GatewayIntents enabledPrivilegedIntents,
+        Func<StateChange, IReadOnlyList<GatewayDispatch>>? translate = null)
+    {
+        _state = state;
+        _rawToken = rawToken;
+        _botId = botId;
+        _hostname = hostname;
+        _heartbeatInterval = (long)heartbeatInterval.TotalMilliseconds;
+        _enabledPrivilegedIntents = enabledPrivilegedIntents;
+        _translate = translate ?? GatewayDispatches.Translate;
+    }
+
+    /// <summary>Gets the Gateway lock.</summary>
+    internal Lock Gate { get; } = new();
+
+    // ----- Providers and connections --------------------------------------------------------
+
+    /// <summary>Creates the provider of one client or one shard.</summary>
+    /// <returns>A new provider.</returns>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public FakeWebSocketConnectionProvider CreateProvider()
+    {
+        lock (Gate)
+        {
+            ThrowIfDisposedUnderLock();
+            var provider = new FakeWebSocketConnectionProvider(this, _providers.Count + 1);
+            _providers.Add(provider);
+            return provider;
+        }
+    }
+
+    /// <summary>Creates a new connection of a provider.</summary>
+    /// <param name="provider">The provider.</param>
+    /// <returns>A new, unopened connection.</returns>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public FakeWebSocketConnection CreateConnection(FakeWebSocketConnectionProvider provider)
+    {
+        lock (Gate)
+        {
+            ThrowIfDisposedUnderLock();
+            return new FakeWebSocketConnection(this, provider, ++_connectionCount);
+        }
+    }
+
+    /// <summary>Throws when the fake has been disposed. Call under the Gateway lock.</summary>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    internal void ThrowIfDisposedUnderLock()
+    {
+        if (_disposed)
+        {
+            throw new ObjectDisposedException(RestPipelineContext.DisposedObjectName);
+        }
+    }
+
+    /// <summary>Registers an opened connection and greets it: Hello, or the 4012 close. Call under the Gateway lock.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="versionSupported">Whether the URI asked for version 10.</param>
+    internal void OnOpenedUnderLock(FakeWebSocketConnection connection, bool versionSupported)
+    {
+        _connections.Add(connection);
+        if (versionSupported)
+        {
+            connection.EnqueueUnderLock(GatewayFrames.WriteHello(_heartbeatInterval));
+        }
+        else
+        {
+            // The fake speaks only v10, while Discord still accepts v9 (ADR 0009, § 1). No Hello; the close is handed out after
+            // the client's first message (NetCord's IDENTIFY), which it ignores: StartAsync then never races the close.
+            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.InvalidApiVersion, holdUntilClientMessage: true);
+        }
+
+        SignalUnderLock();
+    }
+
+    /// <summary>Handles the end of a connection by its client. Call under the Gateway lock.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="closeStatus">The client's close code, or <see langword="null"/> for an abort or a disposal.</param>
+    internal void OnClientEndedUnderLock(FakeWebSocketConnection connection, int? closeStatus)
+    {
+        _connections.Remove(connection);
+        if (connection.Session is { } session)
+        {
+            connection.Session = null;
+            session.Connection = null;
+
+            // A 1000 or 1001 close from the client invalidates the session; any other end leaves it resumable (gateway.mdx:242-244).
+            if (closeStatus is 1000 or 1001)
+            {
+                session.End();
+            }
+        }
+
+        // The client never saw the close the fake had queued: it will not reconnect because of it.
+        var provider = connection.Provider;
+        if (connection.QueuedCloseCode is not null && !connection.CloseDelivered && provider.ReconnectAfterConnection == connection.Number)
+        {
+            provider.ClearReconnect();
+        }
+
+        SignalUnderLock();
+    }
+
+    // ----- Messages from the client ---------------------------------------------------------
+
+    /// <summary>Processes a complete message from the client (ADR 0009, § 2 and § 3). Call under the Gateway lock.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="type">The message type.</param>
+    /// <param name="message">The message bytes.</param>
+    /// <param name="tooLarge">Whether the message exceeded <see cref="FakeWebSocketConnection.MaxClientMessageSize"/>.</param>
+    internal void OnMessageUnderLock(FakeWebSocketConnection connection, WebSocketMessageType type, byte[] message, bool tooLarge)
+    {
+        if (type != WebSocketMessageType.Text || tooLarge)
+        {
+            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.DecodeError);
+            return;
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(message);
+        }
+        catch (JsonException)
+        {
+            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.DecodeError);
+            return;
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("op", out var op)
+                || op.ValueKind != JsonValueKind.Number
+                || !op.TryGetInt32(out var opcode))
+            {
+                CloseUnderLock(connection, (int)DiscordGatewayCloseCode.DecodeError);
+                return;
+            }
+
+            var data = root.TryGetProperty("d", out var d) ? d : default;
+            switch (opcode)
+            {
+                case GatewayFrames.Heartbeat:
+                    // Accepted at any time; its d has no effect.
+                    connection.EnqueueUnderLock(GatewayFrames.WriteHeartbeatAck());
+                    break;
+                case GatewayFrames.Identify when connection.Session is not null:
+                case GatewayFrames.Resume when connection.Session is not null:
+                    CloseUnderLock(connection, (int)DiscordGatewayCloseCode.AlreadyAuthenticated);
+                    break;
+                case GatewayFrames.Identify:
+                    Identify(connection, data);
+                    break;
+                case GatewayFrames.Resume:
+                    Resume(connection, data);
+                    break;
+                case GatewayFrames.PresenceUpdate or GatewayFrames.VoiceStateUpdate or GatewayFrames.RequestGuildMembers
+                    or GatewayFrames.RequestSoundboardSounds or GatewayFrames.RequestChannelInfo:
+                    if (connection.Session is null)
+                    {
+                        CloseUnderLock(connection, (int)DiscordGatewayCloseCode.NotAuthenticated);
+                    }
+
+                    // After IDENTIFY: accepted without effect until M3-07 (presence, voice, members); 31 and 43 stay ignored.
+                    break;
+                default:
+                    // Unknown, or reserved to the server (0, 7, 9, 10, 11).
+                    CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
+                    break;
+            }
+        }
+
+        SignalUnderLock();
+    }
+
+    private void Identify(FakeWebSocketConnection connection, JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Object
+            || !data.TryGetProperty("token", out var token)
+            || token.ValueKind != JsonValueKind.String)
+        {
+            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
+            return;
+        }
+
+        // 1. Token.
+        if (!IsBotToken(token.GetString()))
+        {
+            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.AuthenticationFailed);
+            return;
+        }
+
+        // 2. Shard: [shard_id, num_shards], [0, 1] when absent.
+        var (shardId, shardCount, shardSent) = (0, 1, false);
+        if (data.TryGetProperty("shard", out var shard) && shard.ValueKind != JsonValueKind.Null)
+        {
+            if (shard.ValueKind != JsonValueKind.Array
+                || shard.GetArrayLength() != 2
+                || !shard[0].TryGetInt32Strict(out shardId)
+                || !shard[1].TryGetInt32Strict(out shardCount))
+            {
+                CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
+                return;
+            }
+
+            if (shardCount < 1 || shardId < 0 || shardId >= shardCount)
+            {
+                CloseUnderLock(connection, (int)DiscordGatewayCloseCode.InvalidShard);
+                return;
+            }
+
+            shardSent = true;
+        }
+
+        // 3. Intents: required since v8 (hypothesis: absent ⇒ 4013, UR-039), and only documented bits.
+        if (!data.TryGetProperty("intents", out var intentsElement) || intentsElement.ValueKind == JsonValueKind.Null)
+        {
+            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.InvalidIntents);
+            return;
+        }
+
+        if (intentsElement.ValueKind != JsonValueKind.Number || !intentsElement.TryGetUInt64(out var intentBits))
+        {
+            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
+            return;
+        }
+
+        if ((intentBits & ~GatewayIntentRules.Documented) != 0)
+        {
+            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.InvalidIntents);
+            return;
+        }
+
+        var intents = (GatewayIntents)intentBits;
+
+        // 4. Privileged intents enabled for the application.
+        if ((intents & GatewayIntentRules.Privileged & ~_enabledPrivilegedIntents) != 0)
+        {
+            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.DisallowedIntents);
+            return;
+        }
+
+        // Initialization barrier (ADR 0009, § 5): pump, then take the projection and its bound together.
+        EnsureSubscribedUnderLock();
+        PumpUnderLock();
+        var projection = _state.TakeProjection();
+        var botGuildIds = projection.Members.Where(m => m.UserId == _botId).Select(m => m.GuildId).ToHashSet();
+        var guilds = projection.Guilds
+            .Where(g => botGuildIds.Contains(g.Id) && (int)((g.Id >> 22) % (ulong)shardCount) == shardId)
+            .ToList();
+
+        // 5. Too many guilds on this shard.
+        if (guilds.Count > MaxGuildsPerShard)
+        {
+            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.ShardingRequired);
+            return;
+        }
+
+        // One live session per client and per shard: the detached session this provider left for the shard ends.
+        foreach (var stale in _sessions.Values)
+        {
+            if (!stale.Ended && stale.Connection is null && ReferenceEquals(stale.Provider, connection.Provider)
+                && stale.ShardId == shardId && stale.ShardCount == shardCount)
+            {
+                stale.End();
+            }
+        }
+
+        var session = new FakeGatewaySession(++_sessionCount, connection.Provider, shardId, shardCount, intents, projection.LastChangeNumber);
+        _sessions.Add(session.Id, session);
+        BindUnderLock(connection, session);
+
+        var bot = projection.Bot ?? throw new InvalidOperationException("The bot identity does not exist.");
+        var ready = new ReadyPayload
+        {
+            Version = 10,
+            User = UserWire.ToCurrentUser(bot.User),
+            Guilds = [.. guilds.Select(g => new UnavailableGuildPayload { Id = g.Id.ToString(CultureInfo.InvariantCulture), Unavailable = true })],
+            SessionId = session.Id,
+            ResumeGatewayUrl = $"wss://{_hostname}",
+            Shard = shardSent ? [shardId, shardCount] : null,
+            Application = new ReadyApplicationPayload { Id = bot.Application.Id.ToString(CultureInfo.InvariantCulture), Flags = 0 },
+        };
+        var readyData = GatewayFrames.Serialize(ready, GatewayJsonContext.Default.ReadyPayload);
+        connection.EnqueueUnderLock(GatewayFrames.WriteDispatch("READY", session.NextSequence(), readyData));
+
+        // The initial GUILD_CREATE of each guild (intent GUILDS) follow here with M3-02.
+    }
+
+    private void Resume(FakeWebSocketConnection connection, JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Object
+            || !data.TryGetProperty("seq", out var seqElement)
+            || !seqElement.TryGetInt32Strict(out var seq))
+        {
+            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
+            return;
+        }
+
+        PumpUnderLock();
+        var token = data.TryGetProperty("token", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
+        var sessionId = data.TryGetProperty("session_id", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : null;
+
+        // Unknown or ended session, wrong token (hypothesis, UR-039), or a session still bound elsewhere: Invalid Session, not resumable.
+        if (!IsBotToken(token)
+            || sessionId is null
+            || !_sessions.TryGetValue(sessionId, out var session)
+            || session.Ended
+            || session.Connection is not null)
+        {
+            connection.EnqueueUnderLock(GatewayFrames.WriteInvalidSession(false));
+            return;
+        }
+
+        if (seq > session.Sequence)
+        {
+            session.End();
+            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.InvalidSequence);
+            return;
+        }
+
+        BindUnderLock(connection, session);
+        foreach (var frame in session.RetainedAfter(seq))
+        {
+            connection.EnqueueUnderLock(frame);
+        }
+
+        connection.EnqueueUnderLock(GatewayFrames.WriteDispatch("RESUMED", session.NextSequence(), "{}"u8));
+    }
+
+    private bool IsBotToken(string? token)
+    {
+        if (token is null)
+        {
+            return false;
+        }
+
+        var raw = token.StartsWith(BotTokenPrefix, StringComparison.Ordinal) ? token[BotTokenPrefix.Length..] : token;
+        return string.Equals(raw, _rawToken, StringComparison.Ordinal);
+    }
+
+    private void BindUnderLock(FakeWebSocketConnection connection, FakeGatewaySession session)
+    {
+        connection.Session = session;
+        session.Connection = connection;
+
+        // The handshake that follows a close is done: no reconnection is due any more for this provider.
+        connection.Provider.ClearReconnect();
+    }
+
+    /// <summary>Queues a close from the server and applies its effect on the session (ADR 0009, § 3). Call under the Gateway lock.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="code">The close code.</param>
+    /// <param name="holdUntilClientMessage">Whether the close frame waits for the client's first message.</param>
+    internal void CloseUnderLock(FakeWebSocketConnection connection, int code, bool holdUntilClientMessage = false)
+    {
+        if (connection.QueuedCloseCode is not null || connection.ClientEnded || connection.ServerCut)
+        {
+            return;
+        }
+
+        connection.QueueCloseUnderLock(code, GatewayCloseCodes.Describe(code), holdUntilClientMessage);
+        _closes.Add(code);
+        if (connection.Session is { } session)
+        {
+            connection.Session = null;
+            session.Connection = null;
+            if (GatewayCloseCodes.FateOf(code) == SessionFate.End)
+            {
+                session.End();
+            }
+        }
+
+        if (GatewayCloseCodes.NetCordReconnects(code))
+        {
+            connection.Provider.ExpectReconnect(code, connection.Number);
+        }
+
+        SignalUnderLock();
+    }
+
+    // ----- Facts ----------------------------------------------------------------------------
+
+    private void EnsureSubscribedUnderLock()
+    {
+        if (_subscription is not null)
+        {
+            return;
+        }
+
+        var subscription = _state.SubscribeGateway();
+        _subscription = subscription;
+        foreach (var member in subscription.Initial.Members)
+        {
+            if (member.UserId == _botId)
+            {
+                _botGuilds.Add(member.GuildId);
+            }
+        }
+
+        _ = Task.Run(() => PumpLoopAsync(subscription));
+    }
+
+    /// <summary>
+    /// The background pump. It is also the one place that unsubscribes after a failure of the pump, wherever the failure
+    /// happened (here, or in a barrier or a handshake that pumped): a failed pump leaves facts unread, so the next
+    /// <c>WaitToReadAsync</c> returns at once, or at the next commit, and the loop then leaves and disposes the subscription
+    /// outside the Gateway lock (unsubscribing takes the state lock). The field <c>_subscription</c> stays set, so that no
+    /// later IDENTIFY subscribes again; <c>Close</c> disposing it a second time does nothing.
+    /// </summary>
+    private async Task PumpLoopAsync(ChangeSubscription subscription)
+    {
+        try
+        {
+            while (await subscription.Reader.WaitToReadAsync().ConfigureAwait(false))
+            {
+                lock (Gate)
+                {
+                    if (_disposed)
+                    {
+                        return;
+                    }
+
+                    if (_pumpFailure is not null)
+                    {
+                        break;
+                    }
+
+                    PumpUnderLock();
+                    SignalUnderLock();
+                    if (_pumpFailure is not null)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (exception is ObjectDisposedException or ChannelClosedException)
+        {
+            // The fake was disposed while the pump waited: nothing is left to deliver.
+            return;
+        }
+        catch (Exception exception)
+        {
+            // Nobody observes this task: keep the failure, fail the pending barriers, and rethrow it from the next barrier.
+            lock (Gate)
+            {
+                FailPumpUnderLock(exception);
+            }
+        }
+
+        // The pump failed, or the channel completed: stop the state from filling a channel nobody reads any more.
+        subscription.Dispose();
+    }
+
+    /// <summary>
+    /// Reads and processes every available fact, in order. Call under the Gateway lock. A fact whose processing throws stops
+    /// the pump for good (<see cref="FailPumpUnderLock"/>): a skipped fact would make every later dispatch unreliable.
+    /// </summary>
+    private void PumpUnderLock()
+    {
+        if (_subscription is null || _pumpFailure is not null)
+        {
+            return;
+        }
+
+        while (_subscription.Reader.TryRead(out var change))
+        {
+            _factsRead++;
+            try
+            {
+                ProcessFactUnderLock(change);
+            }
+            catch (Exception exception)
+            {
+                FailPumpUnderLock(exception);
+                return;
+            }
+        }
+
+        foreach (var waiter in _waiters.ToArray())
+        {
+            if (_factsRead - waiter.StartFacts > MaxFactsPerFlush)
+            {
+                _waiters.Remove(waiter);
+                waiter.Fail(new InvalidOperationException(
+                    $"The Gateway does not settle: more than {MaxFactsPerFlush} state changes were committed during one FlushAsync. "
+                    + "A handler may be reacting to its own events."));
+            }
+        }
+    }
+
+    private void ProcessFactUnderLock(StateChange change)
+    {
+        // 1. Membership, before and after the fact; never re-read from the state.
+        var membershipGuild = MembershipGuildOf(change);
+        var wasMember = membershipGuild is { } before && _botGuilds.Contains(before);
+        ApplyMembership(change);
+        var isMember = membershipGuild is { } after && _botGuilds.Contains(after);
+
+        // 2. Translation (none in M3-01).
+        var dispatches = _translate(change);
+        if (dispatches.Count == 0)
+        {
+            return;
+        }
+
+        // 3. Per session: bound, membership, shard; intents and MESSAGE_CONTENT come with M3-04.
+        foreach (var dispatch in dispatches)
+        {
+            var member = dispatch.GuildId is not { } guildId
+                || (guildId == membershipGuild ? wasMember || isMember : _botGuilds.Contains(guildId));
+            if (!member)
+            {
+                continue;
+            }
+
+            foreach (var session in _sessions.Values)
+            {
+                if (session.Ended || change.Number <= session.Bound || !session.OwnsGuild(dispatch.GuildId))
+                {
+                    continue;
+                }
+
+                var frame = GatewayFrames.WriteDispatch(dispatch.EventName, session.NextSequence(), dispatch.Data.Span);
+                session.Retain(session.Sequence, frame);
+                session.Connection?.EnqueueUnderLock(frame);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Records a failure of the pump, which stops for good, and fails every pending barrier with it. Call under the Gateway
+    /// lock. Later barriers rethrow it (<see cref="ThrowIfPumpFailedUnderLock"/>).
+    /// </summary>
+    private void FailPumpUnderLock(Exception exception)
+    {
+        _pumpFailure ??= exception;
+        foreach (var waiter in _waiters)
+        {
+            waiter.Fail(CreatePumpFailure());
+        }
+
+        _waiters.Clear();
+    }
+
+    private void ThrowIfPumpFailedUnderLock()
+    {
+        if (_pumpFailure is not null)
+        {
+            throw CreatePumpFailure();
+        }
+    }
+
+    private InvalidOperationException CreatePumpFailure() => new(
+        "The fake Gateway stopped: translating a state change threw. This is a bug of the fake; no further dispatch is delivered.",
+        _pumpFailure);
+
+    private ulong? MembershipGuildOf(StateChange change) => change switch
+    {
+        GuildCreated created => created.Guild.Id,
+        MemberAdded added when added.Member.UserId == _botId => added.Member.GuildId,
+        MemberRemoved removed when removed.Member.UserId == _botId => removed.Member.GuildId,
+        _ => null,
+    };
+
+    private void ApplyMembership(StateChange change)
+    {
+        switch (change)
+        {
+            case GuildCreated { BotMember: not null } created:
+                _botGuilds.Add(created.Guild.Id);
+                break;
+            case MemberAdded added when added.Member.UserId == _botId:
+                _botGuilds.Add(added.Member.GuildId);
+                break;
+            case MemberRemoved removed when removed.Member.UserId == _botId:
+                _botGuilds.Remove(removed.Member.GuildId);
+                break;
+        }
+    }
+
+    // ----- Barriers -------------------------------------------------------------------------
+
+    /// <summary>Waits until the Gateway is idle (ADR 0009, § 7).</summary>
+    /// <param name="cancellationToken">The test's token; on cancellation the exception lists what was not idle.</param>
+    /// <returns>A task that completes when the Gateway is idle.</returns>
+    public Task FlushAsync(CancellationToken cancellationToken)
+    {
+        FlushWaiter waiter;
+        lock (Gate)
+        {
+            ThrowIfDisposedUnderLock();
+            PumpUnderLock();
+            ThrowIfPumpFailedUnderLock();
+            if (DescribeBusyUnderLock() is not { } busy)
+            {
+                _closeMarkAtIdle = _closes.Count;
+                return Task.CompletedTask;
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(
+                    $"FlushAsync was canceled before the Gateway became idle. Not idle: {busy}.", cancellationToken);
+            }
+
+            waiter = new FlushWaiter(_factsRead);
+            _waiters.Add(waiter);
+        }
+
+        if (cancellationToken.CanBeCanceled)
+        {
+            // Registered outside the lock: an already canceled token runs the callback inline, and it takes the lock.
+            var registration = cancellationToken.UnsafeRegister(
+                static (state, token) =>
+                {
+                    var (server, w) = ((FakeGatewayServer, FlushWaiter))state!;
+                    server.CancelWaiter(w, token);
+                },
+                (this, waiter));
+            lock (Gate)
+            {
+                waiter.Attach(registration);
+            }
+        }
+
+        return waiter.Task;
+    }
+
+    /// <summary>Gets the number of closes the fake has sent; a mark for <see cref="DescribeClosesSince"/>.</summary>
+    /// <returns>The mark of the last idle state.</returns>
+    public int CloseMarkAtIdle()
+    {
+        lock (Gate)
+        {
+            return _closeMarkAtIdle;
+        }
+    }
+
+    /// <summary>Lists the closes sent since a mark, such as <c>4014 Disallowed intent(s)</c>.</summary>
+    /// <param name="mark">The mark.</param>
+    /// <returns>The labels, in order.</returns>
+    public IReadOnlyList<string> DescribeClosesSince(int mark)
+    {
+        lock (Gate)
+        {
+            return [.. _closes.Skip(mark).Select(GatewayCloseCodes.Label)];
+        }
+    }
+
+    /// <summary>Tells whether a session ID designates a live, bound session of this fake.</summary>
+    /// <param name="sessionId">The client's session ID.</param>
+    /// <returns><see langword="true"/> when the session is ready.</returns>
+    public bool IsSessionReady(string? sessionId)
+    {
+        lock (Gate)
+        {
+            return sessionId is not null && _sessions.TryGetValue(sessionId, out var session) && session.IsReady;
+        }
+    }
+
+    /// <summary>Re-evaluates the pending barriers after any change. Call under the Gateway lock.</summary>
+    internal void SignalUnderLock()
+    {
+        if (_waiters.Count == 0 || DescribeBusyUnderLock() is not null)
+        {
+            return;
+        }
+
+        _closeMarkAtIdle = _closes.Count;
+        foreach (var waiter in _waiters)
+        {
+            waiter.Complete();
+        }
+
+        _waiters.Clear();
+    }
+
+    private void CancelWaiter(FlushWaiter waiter, CancellationToken token)
+    {
+        lock (Gate)
+        {
+            if (!_waiters.Remove(waiter))
+            {
+                return;
+            }
+
+            var busy = DescribeBusyUnderLock();
+            waiter.Fail(new OperationCanceledException(
+                $"FlushAsync was canceled before the Gateway became idle. Not idle: {busy ?? "nothing (it became idle at the same time)"}.",
+                token));
+        }
+    }
+
+    /// <summary>Describes what keeps the Gateway busy, or returns <see langword="null"/> when it is idle (conditions 1 to 5).</summary>
+    private string? DescribeBusyUnderLock()
+    {
+        var reasons = new List<string>();
+
+        // 1. Every committed fact is read (translation happens on read).
+        if (_subscription is { } subscription && subscription.Reader.Count > 0)
+        {
+            reasons.Add($"{subscription.Reader.Count} state change(s) not yet translated");
+        }
+
+        foreach (var connection in _connections)
+        {
+            if (connection.CloseDelivered)
+            {
+                // The client read the close and has not dropped the connection yet: NetCord is still handling the disconnection.
+                reasons.Add($"connection #{connection.Number}: close {GatewayCloseCodes.Label(connection.CloseStatus ?? 0)} read, the client has not released the connection");
+            }
+            else if (connection.PendingFrames > 0)
+            {
+                // 2. Empty queue.
+                reasons.Add($"connection #{connection.Number}: {connection.PendingFrames} frame(s) not read");
+            }
+            else if (!connection.ReaderWaiting)
+            {
+                // 3. The client came back to wait in ReceiveAsync: it has processed what it read.
+                reasons.Add($"connection #{connection.Number}: the client has not come back to read");
+            }
+            else if (connection.Session is null)
+            {
+                // 4. No handshake in progress.
+                reasons.Add($"connection #{connection.Number}: handshake in progress (no IDENTIFY or RESUME accepted)");
+            }
+        }
+
+        // 5. No reconnection due.
+        foreach (var provider in _providers)
+        {
+            if (provider.ReconnectAfterCode is { } code)
+            {
+                reasons.Add($"reconnection expected after the close {GatewayCloseCodes.Label(code)} of connection #{provider.ReconnectAfterConnection}");
+            }
+        }
+
+        return reasons.Count == 0 ? null : string.Join("; ", reasons);
+    }
+
+    // ----- Lifetime -------------------------------------------------------------------------
+
+    /// <summary>
+    /// Closes the Gateway (ADR 0009, § 9): stops the pump, unsubscribes and cuts every connection without close, like a
+    /// network failure. A pending <c>FlushAsync</c> throws <see cref="ObjectDisposedException"/>. Idempotent.
+    /// </summary>
+    public void Close()
+    {
+        ChangeSubscription? subscription;
+        lock (Gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            foreach (var connection in _connections)
+            {
+                connection.CutUnderLock();
+            }
+
+            _connections.Clear();
+            foreach (var session in _sessions.Values)
+            {
+                session.End();
+            }
+
+            foreach (var waiter in _waiters)
+            {
+                waiter.Fail(new ObjectDisposedException(RestPipelineContext.DisposedObjectName));
+            }
+
+            _waiters.Clear();
+            subscription = _subscription;
+            _subscription = null;
+        }
+
+        // Outside the Gateway lock: unsubscribing takes the state lock.
+        subscription?.Dispose();
+    }
+
+    /// <summary>
+    /// A pending <c>FlushAsync</c>. Every member is called under the Gateway lock, so the registration attached after the
+    /// waiter was queued is seen by whichever of <see cref="Complete"/> and <see cref="Fail"/> comes first; its completion
+    /// runs continuations asynchronously.
+    /// </summary>
+    private sealed class FlushWaiter(long startFacts)
+    {
+        private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private CancellationTokenRegistration _registration;
+
+        public long StartFacts { get; } = startFacts;
+
+        public Task Task => _completion.Task;
+
+        public void Attach(CancellationTokenRegistration registration)
+        {
+            _registration = registration;
+            if (_completion.Task.IsCompleted)
+            {
+                registration.Unregister();
+            }
+        }
+
+        public void Complete()
+        {
+            _registration.Unregister();
+            _completion.TrySetResult();
+        }
+
+        public void Fail(Exception exception)
+        {
+            _registration.Unregister();
+            _completion.TrySetException(exception);
+        }
+    }
+}
+
+/// <summary>Strict integer reads of Gateway payloads.</summary>
+internal static class GatewayJsonElementExtensions
+{
+    /// <summary>Reads a JSON number as an <see cref="int"/>, refusing any other kind.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="value">The value.</param>
+    /// <returns><see langword="true"/> when the element is an integer in range.</returns>
+    public static bool TryGetInt32Strict(this JsonElement element, out int value)
+    {
+        value = 0;
+        return element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out value);
+    }
+}
