@@ -55,7 +55,7 @@ public sealed class SeededDMChannel
     public void Reaction(ulong messageId, string emoji, ulong userId, bool burst = false)
         => SeedGuard.AddReaction(_fake, Id, messageId, emoji, userId, burst);
 
-    /// <summary>Makes the bot or a recipient pin a message of this channel, as a user other than the bot would (the bot pins through REST).</summary>
+    /// <summary>Makes the bot or a recipient of this channel pin one of its messages, with no REST request.</summary>
     /// <remarks>
     /// The state publishes the same changes as <c>PUT /channels/{channel_id}/messages/pins/{message_id}</c>, with no REST
     /// request: the message becomes pinned and a "pinned a message" system message authored by <paramref name="userId"/> is

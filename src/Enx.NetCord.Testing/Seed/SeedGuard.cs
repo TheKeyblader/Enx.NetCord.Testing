@@ -155,7 +155,7 @@ internal static class SeedGuard
             StateFailureKind.MaxGuildChannels => $"Guild {failure.ResourceId} already has 500 channels.",
             StateFailureKind.MissingAccess => $"The bot cannot access resource {failure.ResourceId}.",
             StateFailureKind.MaxPins => $"Channel {failure.ResourceId} already has 250 pinned messages.",
-            StateFailureKind.CannotExecuteOnSystemMessage => $"Message {failure.ResourceId} is a system message and cannot be pinned: only a default message or a reply can.",
+            StateFailureKind.CannotExecuteOnSystemMessage => $"Message {failure.ResourceId} is a system message: this action does not apply to it.",
             StateFailureKind.MaxGroupDms => "The bot already belongs to 10 group DMs.",
             StateFailureKind.NotChannelRecipient => $"The user is not a participant of private channel {failure.ResourceId}: only the bot and the recipients of a DM or group DM write or react in it.",
             _ => failure.ToString(),

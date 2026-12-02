@@ -157,17 +157,14 @@ public sealed class SeedPinTests
         stage.Pin(stageMessage, alice);
         news.Pin(newsMessage, alice);
 
-        Assert.All([voiceMessage, stageMessage, newsMessage], id => Assert.True(FindPinned(discord, guild.Id, id)));
+        Assert.True(discord.State.FindMessage(voice.Id, voiceMessage)!.Pinned);
+        Assert.True(discord.State.FindMessage(stage.Id, stageMessage)!.Pinned);
+        Assert.True(discord.State.FindMessage(news.Id, newsMessage)!.Pinned);
         foreach (var channel in new[] { voice.Id, stage.Id, news.Id })
         {
             Assert.Equal(2, MessageCount(discord, channel));
         }
     }
-
-    private static bool FindPinned(FakeDiscord discord, ulong guildId, ulong messageId)
-        => discord.State.TakeProjection().Channels.Where(channel => channel.GuildId == guildId)
-            .Select(channel => discord.State.FindMessage(channel.Id, messageId))
-            .Any(message => message?.Pinned == true);
 
     [Fact]
     public async Task Pin_InADmByTheBotOrARecipient_CreatesTheSystemMessage()

@@ -410,8 +410,9 @@ internal sealed partial class FakeDiscordState
     private MemberDetails DetailsOf(ulong guildId, ulong userId) => DetailsOf(_members[(guildId, userId)]);
 
     /// <summary>
-    /// The one provisional protection rule of the moderation routes (kick, ban, bulk-ban, timeout; ADR 0004, amendment 04D § 3): the bot itself
-    /// and the guild owner cannot be acted on. It stands in for the role hierarchy until M4-REST-05, which replaces it.
+    /// The one provisional protection rule of the moderation routes (ban, bulk-ban, timeout; ADR 0004, amendment 04D § 3): the bot itself
+    /// and the guild owner cannot be acted on. It stands in for the role hierarchy until M4-REST-05, which replaces it. The kick no longer
+    /// uses it: since amendment 04F, <see cref="RemoveGuildMember"/> separates its two refusals (the owner for every caller, the bot for the bot caller only).
     /// </summary>
     private bool IsProtectedMember(GuildEntity guild, ulong userId) => userId == _botId || userId == guild.OwnerId;
 
