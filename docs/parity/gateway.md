@@ -4,7 +4,7 @@
 
 Légende — `NetCord` : ✔ géré par `GatewayClient` (opcode envoyé/traité, ou `case "EVENT"`), vide sinon. `Fake` : ⬜ à faire · 🟡 partiel · ✅ fait · ➖ hors périmètre · ⛔ bloqué. `Tests` : ⬜ / ✅ (`[Parity("<clé>")]`).
 
-Progression `Fake` (toutes sections, hors ➖) : ✅ **0** · 🟡 **0** · ⬜ **113** · ⛔ **0** — ➖ **12**
+Progression `Fake` (toutes sections, hors ➖) : ✅ **12** · 🟡 **23** · ⬜ **78** · ⛔ **0** — ➖ **12** (M3-01)
 
 Sémantique transverse à couvrir (lignes de suivi) :
 
@@ -12,28 +12,28 @@ Sémantique transverse à couvrir (lignes de suivi) :
 | --- | --- | --- | --- | --- |
 | `intents-filter` | Events filtrés selon les intents d'IDENTIFY | ⬜ | ⬜ | |
 | `message-content` | `content`/`embeds`/`attachments`/`components`/`poll` vidés sans MESSAGE_CONTENT (sauf DM, mention, auteur = bot) | ⬜ | ⬜ | |
-| `privileged-4014` | Intent privilégié non autorisé ⇒ close 4014 | ⬜ | ⬜ | Autorisations configurables dans `FakeDiscordOptions` |
-| `shard-routing` | `(guild_id >> 22) % num_shards`, DM ⇒ shard 0 | ⬜ | ⬜ | |
-| `resume-replay` | RESUME rejoue les dispatchs manqués depuis `seq` | ⬜ | ⬜ | |
+| `privileged-4014` | Intent privilégié non autorisé ⇒ close 4014 | ✅ | ✅ | M3-01 : `FakeDiscordOptions.PrivilegedIntents` (les trois par défaut ; `Create` refuse un bit non privilégié). Vérifié à l'`IDENTIFY` après le jeton, le shard et les bits inconnus (ordre à confirmer, UR-039). |
+| `shard-routing` | `(guild_id >> 22) % num_shards`, DM ⇒ shard 0 | 🟡 | ✅ | M3-01 : `READY.guilds` filtré par shard (testé avec `ShardedGatewayClient`) ; le routage des dispatchs est en place dans la pompe mais aucun fait n'est encore traduit (M3-03). |
+| `resume-replay` | RESUME rejoue les dispatchs manqués depuis `seq` | 🟡 | ✅ | M3-01 : la session détachée garde ses dispatchs, `RESUME` les rejoue (`s > seq`) puis envoie `RESUMED` ; testé sur la reprise après un close 4001/4002/4005 et après un close client ≠ 1000. Aucun event n'est encore produit par l'état (M3-03) : le rejeu d'un event manqué se teste en M3-05. |
 | `heartbeat-timeout` | Pas d'ACK ⇒ NetCord reconnecte (piloté par `TimeProvider`) | ⬜ | ⬜ | |
 | `send-rate-limit` | 120 envois / 60 s ⇒ close 4008 | ⬜ | ⬜ | |
-| `ready-guild-create` | READY (guildes indisponibles) puis GUILD_CREATE complet par guilde | ⬜ | ⬜ | |
+| `ready-guild-create` | READY (guildes indisponibles) puis GUILD_CREATE complet par guilde | 🟡 | ✅ | M3-01 : `READY.guilds` = guildes dont le bot est membre, indisponibles, filtrées par shard, sans condition d'intent. Les `GUILD_CREATE` initiaux relèvent de M3-02. |
 
 ## Opcodes
 
 | Clé | Nom | Client action | Fake | Tests | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `op 0` | Dispatch | Receive | ⬜ | ⬜ | An event was dispatched. |
-| `op 1` | Heartbeat | Send/Receive | ⬜ | ⬜ | Fired periodically by the client to keep the connection alive. |
-| `op 2` | Identify | Send | ⬜ | ⬜ | Starts a new session during the initial handshake. |
-| `op 3` | Presence Update | Send | ⬜ | ⬜ | Update the client's presence. |
-| `op 4` | Voice State Update | Send | ⬜ | ⬜ | Used to join/leave or move between voice channels. |
-| `op 6` | Resume | Send | ⬜ | ⬜ | Resume a previous session that was disconnected. |
-| `op 7` | Reconnect | Receive | ⬜ | ⬜ | You should attempt to reconnect and resume immediately. |
-| `op 8` | Request Guild Members | Send | ⬜ | ⬜ | Request information about offline guild members in a large guild. |
-| `op 9` | Invalid Session | Receive | ⬜ | ⬜ | The session has been invalidated. You should reconnect and identify/resume accordingly. |
-| `op 10` | Hello | Receive | ⬜ | ⬜ | Sent immediately after connecting, contains the `heartbeat_interval` to use. |
-| `op 11` | Heartbeat ACK | Receive | ⬜ | ⬜ | Sent in response to receiving a heartbeat to acknowledge that it has been received. |
+| `op 0` | Dispatch | Receive | 🟡 | ✅ | An event was dispatched. M3-01 : enveloppe `{t, s, op, d}`, `s` par session à partir de 1 ; seuls `READY` et `RESUMED` sont émis, les events de l'état arrivent avec M3-02/M3-03. |
+| `op 1` | Heartbeat | Send/Receive | 🟡 | ✅ | Fired periodically by the client to keep the connection alive. M3-01 : accepté à tout moment (avant `IDENTIFY` compris), acquitté par op 11, `d` sans effet ; testé aussi avec le minuteur réel de NetCord (intervalle de 5 ms). Le fake n'envoie jamais d'op 1 : NetCord l'ignore (UR-038). |
+| `op 2` | Identify | Send | ✅ | ✅ | Starts a new session during the initial handshake. M3-01 : jeton (préfixe `Bot ` toléré), `shard`, `intents` validés dans l'ordre 4004, 4010, 4013, 4014, 4011 (à confirmer, UR-039) ; `READY` dans la même étape ; `properties`, `compress`, `large_threshold`, `presence` lus sans effet. Une session vivante par client et par shard. |
+| `op 3` | Presence Update | Send | 🟡 | ⬜ | Update the client's presence. M3-01 : 4003 avant `IDENTIFY` ; accepté sans effet après (M3-07). |
+| `op 4` | Voice State Update | Send | 🟡 | ⬜ | Used to join/leave or move between voice channels. M3-01 : 4003 avant `IDENTIFY` ; accepté sans effet après (M3-07). |
+| `op 6` | Resume | Send | 🟡 | ✅ | Resume a previous session that was disconnected. M3-01 : rejeu `s > seq` puis `RESUMED` ; session inconnue, terminée, jeton faux ou encore liée ⇒ op 9 `false` ; `seq` jamais émis ⇒ 4007. Hypothèses à confirmer (UR-039) ; tests dédiés et commandes en M3-05. |
+| `op 7` | Reconnect | Receive | ⬜ | ⬜ | You should attempt to reconnect and resume immediately. Commande `RequestReconnect` : M3-05. |
+| `op 8` | Request Guild Members | Send | 🟡 | ⬜ | Request information about offline guild members in a large guild. M3-01 : 4003 avant `IDENTIFY` ; accepté sans effet après (`GUILD_MEMBERS_CHUNK` en M3-07). |
+| `op 9` | Invalid Session | Receive | 🟡 | ✅ | The session has been invalidated. You should reconnect and identify/resume accordingly. M3-01 : `d: false` en réponse à un `RESUME` refusé ; la connexion reste ouverte et accepte un `IDENTIFY` (à confirmer, UR-039). Commande `InvalidateSession` : M3-05. |
+| `op 10` | Hello | Receive | ✅ | ✅ | Sent immediately after connecting, contains the `heartbeat_interval` to use. M3-01 : `FakeDiscordOptions.GatewayHeartbeatInterval` (45 s par défaut, en millisecondes entières). |
+| `op 11` | Heartbeat ACK | Receive | ✅ | ✅ | Sent in response to receiving a heartbeat to acknowledge that it has been received. M3-01 : aussitôt, sur la même connexion. |
 | `op 31` | Request Soundboard Sounds | Send | ➖ | ➖ | Request information about soundboard sounds in a set of guilds. Absent de `GatewayOpcode` NetCord @bb5f4e13. |
 | `op 43` | Request Channel Info | Send | ➖ | ➖ | Request ephemeral channel data for channels in a guild. Absent de `GatewayOpcode` NetCord @bb5f4e13. |
 
@@ -41,33 +41,33 @@ Sémantique transverse à couvrir (lignes de suivi) :
 
 | Clé | Description | Reconnect | Fake | Tests | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `4000` | Unknown error | true | ⬜ | ⬜ | |
-| `4001` | Unknown opcode | true | ⬜ | ⬜ | |
-| `4002` | Decode error | true | ⬜ | ⬜ | |
-| `4003` | Not authenticated | true | ⬜ | ⬜ | |
-| `4004` | Authentication failed | false | ⬜ | ⬜ | |
-| `4005` | Already authenticated | true | ⬜ | ⬜ | |
-| `4007` | Invalid `seq` | true | ⬜ | ⬜ | |
-| `4008` | Rate limited | true | ⬜ | ⬜ | |
-| `4009` | Session timed out | true | ⬜ | ⬜ | |
-| `4010` | Invalid shard | false | ⬜ | ⬜ | |
-| `4011` | Sharding required | false | ⬜ | ⬜ | |
-| `4012` | Invalid API version | false | ⬜ | ⬜ | |
-| `4013` | Invalid intent(s) | false | ⬜ | ⬜ | |
-| `4014` | Disallowed intent(s) | false | ⬜ | ⬜ | |
+| `4000` | Unknown error | true | ⬜ | ⬜ | Par commande seulement (`Disconnect`, M3-05). |
+| `4001` | Unknown opcode | true | 🟡 | ✅ | M3-01 : opcode inconnu ou réservé au serveur (0, 7, 9, 10, 11), `d` d'une forme invalide ; session reprenable, NetCord reprend. À confirmer (UR-039). |
+| `4002` | Decode error | true | 🟡 | ✅ | M3-01 : message binaire, JSON illisible, objet sans `op` entier, plus de 4 096 octets ; session reprenable. À confirmer (UR-039). |
+| `4003` | Not authenticated | true | 🟡 | ✅ | M3-01 : op 3, 4, 8, 31 ou 43 avant `IDENTIFY` (un heartbeat y est admis). NetCord n'envoie rien avant `READY` : testé sur une connexion brute. À confirmer (UR-039). |
+| `4004` | Authentication failed | false | 🟡 | ✅ | M3-01 : jeton d'`IDENTIFY` différent de celui du bot. Premier contrôle de l'`IDENTIFY` (ordre à confirmer, UR-039). |
+| `4005` | Already authenticated | true | 🟡 | ✅ | M3-01 : second `IDENTIFY` (ou `RESUME`) sur une connexion liée ; la session reste reprenable (à confirmer, UR-039). |
+| `4007` | Invalid `seq` | true | 🟡 | ✅ | M3-01 : `RESUME` dont le `seq` dépasse le dernier `s` ; session terminée. À confirmer (UR-039). |
+| `4008` | Rate limited | true | ⬜ | ⬜ | Par commande en M3-05 ; automatique (opt-in) en M6-02. |
+| `4009` | Session timed out | true | ⬜ | ⬜ | Par commande seulement (M3-05) : pas d'expiration par le temps. |
+| `4010` | Invalid shard | false | ✅ | ✅ | M3-01 : `num_shards < 1` ou `shard_id` hors de `[0, num_shards[` ; `shard` mal formé ⇒ 4001. Ordre des contrôles à confirmer (UR-039). |
+| `4011` | Sharding required | false | ✅ | ✅ | M3-01 : plus de 2 500 guildes du bot sur le shard. |
+| `4012` | Invalid API version | false | ✅ | ✅ | M3-01 : `v` différent de 10 ; le fake ne parle que la v10 (Discord accepte encore la v9). Pas de `HELLO` ; le close est remis après le premier message du client, que le fake ignore. |
+| `4013` | Invalid intent(s) | false | 🟡 | ✅ | M3-01 : bit absent des docs épinglées ⇒ 4013 ; `intents` absent ⇒ 4013 (à confirmer, UR-039). |
+| `4014` | Disallowed intent(s) | false | ✅ | ✅ | M3-01 : intent privilégié absent de `FakeDiscordOptions.PrivilegedIntents`. |
 
 ## Send events (client → Discord)
 
 | Clé | Description | NetCord | Fake | Tests | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `IDENTIFY` | Triggers the initial handshake with the gateway | ✔ | ⬜ | ⬜ |  |
-| `RESUME` | Resumes a dropped gateway connection | ✔ | ⬜ | ⬜ |  |
-| `HEARTBEAT` | Maintains an active gateway connection | ✔ | ⬜ | ⬜ |  |
-| `REQUEST_GUILD_MEMBERS` | Requests members for a guild | ✔ | ⬜ | ⬜ |  |
+| `IDENTIFY` | Triggers the initial handshake with the gateway | ✔ | ✅ | ✅ | M3-01 : voir `op 2`. |
+| `RESUME` | Resumes a dropped gateway connection | ✔ | 🟡 | ✅ | M3-01 : voir `op 6` ; à confirmer (UR-039), tests dédiés en M3-05. |
+| `HEARTBEAT` | Maintains an active gateway connection | ✔ | ✅ | ✅ | M3-01 : op 11 aussitôt, avant comme après `IDENTIFY`. |
+| `REQUEST_GUILD_MEMBERS` | Requests members for a guild | ✔ | 🟡 | ⬜ | M3-01 : 4003 avant `IDENTIFY`, sans effet après (M3-07). |
 | `REQUEST_SOUNDBOARD_SOUNDS` | Requests soundboard sounds in a set of guilds |  | ➖ | ➖ | Opcode absent de `GatewayOpcode` NetCord @bb5f4e13 |
 | `REQUEST_CHANNEL_INFO` | Requests ephemeral channel data for channels in a guild |  | ➖ | ➖ | Opcode absent de `GatewayOpcode` NetCord @bb5f4e13 |
-| `UPDATE_VOICE_STATE` | Joins, moves, or disconnects the app from a voice channel | ✔ | ⬜ | ⬜ |  |
-| `UPDATE_PRESENCE` | Updates an app's presence | ✔ | ⬜ | ⬜ |  |
+| `UPDATE_VOICE_STATE` | Joins, moves, or disconnects the app from a voice channel | ✔ | 🟡 | ⬜ | M3-01 : 4003 avant `IDENTIFY`, sans effet après (M3-07). |
+| `UPDATE_PRESENCE` | Updates an app's presence | ✔ | 🟡 | ⬜ | M3-01 : 4003 avant `IDENTIFY`, sans effet après (M3-07). |
 
 ## Receive events (Discord → client)
 
@@ -75,12 +75,12 @@ Events documentés : **82** · gérés par NetCord : **71**
 
 | Clé | Description | Intent(s) | NetCord | Fake | Tests | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| `HELLO` | Defines the heartbeat interval | — | ✔ | ⬜ | ⬜ |  |
-| `READY` | Contains the initial state information | — | ✔ | ⬜ | ⬜ |  |
-| `RESUMED` | Response to [Resume](/developers/events/gateway-events#resume) | — | ✔ | ⬜ | ⬜ |  |
-| `RECONNECT` | Server is going away, client should reconnect to gateway and resume | — | ✔ | ⬜ | ⬜ |  |
+| `HELLO` | Defines the heartbeat interval | — | ✔ | ✅ | ✅ | M3-01 : voir `op 10`. |
+| `READY` | Contains the initial state information | — | ✔ | ✅ | ✅ | M3-01 : `v`, `user` (le bot), `guilds` (indisponibles, filtrées par shard, sans condition d'intent), `session_id` (numéro d'ordre de la session dans le fake, 32 chiffres hexadécimaux), `resume_gateway_url` (hôte sentinelle), `shard` s'il a été envoyé, `application` (`id`, `flags` = 0 ; `flags_new` non émis, NetCord ne le lit pas). `s` = 1. |
+| `RESUMED` | Response to [Resume](/developers/events/gateway-events#resume) | — | ✔ | 🟡 | ✅ | M3-01 : après le rejeu, `d: {}`, avec le `s` suivant (à confirmer, UR-039). |
+| `RECONNECT` | Server is going away, client should reconnect to gateway and resume | — | ✔ | ⬜ | ⬜ | Commande `RequestReconnect` : M3-05. |
 | `RATE_LIMITED` | Application was rate limited for a gateway opcode | — | ✔ | ⬜ | ⬜ |  |
-| `INVALID_SESSION` | Failure response to [Identify](/developers/events/gateway-events#identify) or [Resume](/developers/events/gateway-events#resume) or invalid active session | — | ✔ | ⬜ | ⬜ |  |
+| `INVALID_SESSION` | Failure response to [Identify](/developers/events/gateway-events#identify) or [Resume](/developers/events/gateway-events#resume) or invalid active session | — | ✔ | 🟡 | ✅ | M3-01 : voir `op 9` ; commande `InvalidateSession` en M3-05. |
 | `APPLICATION_COMMAND_PERMISSIONS_UPDATE` | Application command permission was updated |  | ✔ | ⬜ | ⬜ |  |
 | `AUTO_MODERATION_RULE_CREATE` | Auto Moderation rule was created | AUTO_MODERATION_CONFIGURATION (1<<20) | ✔ | ⬜ | ⬜ |  |
 | `AUTO_MODERATION_RULE_UPDATE` | Auto Moderation rule was updated | AUTO_MODERATION_CONFIGURATION (1<<20) | ✔ | ⬜ | ⬜ |  |
