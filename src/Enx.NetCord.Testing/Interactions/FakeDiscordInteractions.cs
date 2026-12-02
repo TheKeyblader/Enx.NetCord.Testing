@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Enx.NetCord.Testing.Interactions;
@@ -33,9 +32,6 @@ public sealed class FakeDiscordInteractions
 
     // Refused inline bodies (an observation, ADR 0007, § 6), with the journal length when they were refused, to order them among the REST attempts.
     private readonly List<(ulong InteractionId, int Position, long Sequence, RejectedInteractionCallback Value)> _inlineRejections = [];
-
-    // The elapsed time of a refused REST attempt the state did not decide (validation, interception), read when first observed.
-    private readonly ConditionalWeakTable<RestAttempt, StrongBox<TimeSpan>> _observedElapsed = [];
     private RestClient? _client;
     private bool _closed;
 
@@ -134,6 +130,7 @@ public sealed class FakeDiscordInteractions
         if (!InteractionCallbackValidators.TryRead(
             new RestRequestBody(body, contentType), interactionId, token: null, InteractionCallbackEntry.Inline, attemptKey: null, out var input, out var error))
         {
+            // The instant the inline entry records the refusal, as the pipeline does for a REST attempt (RestAttempt.RecordedAt).
             var created = _fake.State.FindInteraction(interactionId)?.CreatedAt;
             var elapsed = created is { } at ? _fake.State.Clock.GetUtcNow() - at : TimeSpan.Zero;
             var type = InteractionCallbackValidators.PeekType(ReadCallbackJson(body, contentType));
@@ -202,10 +199,10 @@ public sealed class FakeDiscordInteractions
                     ? value
                     : 0;
 
-            // A refusal of the state carries the elapsed time its rule compared; any other is timed when first observed.
+            // A refusal of the state carries the elapsed time its rule compared; any other (validation, interception) is timed at the
+            // instant the pipeline recorded the attempt (ADR 0007, § 4). The snapshot reads no clock: taking it twice gives the same value.
             var decided = outcome.Refusals.FirstOrDefault(r => r.AttemptKey is not null && ReferenceEquals(r.AttemptKey, attempt.RequestBody));
-            var elapsed = decided?.Elapsed
-                ?? _observedElapsed.GetValue(attempt, _ => new StrongBox<TimeSpan>(_fake.State.Clock.GetUtcNow() - outcome.Interaction.CreatedAt)).Value;
+            var elapsed = decided?.Elapsed ?? attempt.RecordedAt - outcome.Interaction.CreatedAt;
             ordered.Add((index, 1, 0, new RejectedInteractionCallback((InteractionCallbackType?)type, status, code, InteractionCallbackEntry.Rest, elapsed)));
         }
 

@@ -23,6 +23,9 @@ internal sealed record InteractionCallbackRequest(InteractionCallbackInput Input
 /// </remarks>
 internal static class InteractionRoutes
 {
+    /// <summary>The <c>LOADING</c> message flag (<c>1 &lt;&lt; 7</c>, <c>message.mdx</c>).</summary>
+    private const int LoadingFlag = 1 << 7;
+
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
@@ -69,7 +72,8 @@ internal static class InteractionRoutes
 
         var interaction = outcome.Interaction ?? throw new InvalidOperationException("An accepted callback names its interaction.");
         var callback = outcome.Callback ?? throw new InvalidOperationException("An accepted callback carries its value.");
-        var loading = callback.IsDeferred && payload.Input.Type is InteractionCallbackKind.DeferredChannelMessageWithSource or InteractionCallbackKind.DeferredUpdateMessage;
+        // The loading state is the LOADING flag (128) of the stored message: set by a 5, never by a 6, which leaves the component's message as is.
+        var loading = outcome.Message is { } current && (current.Flags & LoadingFlag) != 0;
         var body = new InteractionCallbackResponseBody
         {
             Interaction = new InteractionCallbackInteractionResponse

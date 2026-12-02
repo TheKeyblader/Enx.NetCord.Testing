@@ -78,6 +78,13 @@ description: Recette pour ajouter un type d'interaction (slash/user/message comm
     pour cet ID avec statut ≥ 400 (interception, validation, 404 d'une route non implémentée
     compris : type `null` si le corps n'a pas été lu) + refus inline (placés après les tentatives
     REST journalisées avant eux).
+  - `Elapsed` : le `Δ` de la règle pour un refus d'état ; sinon (validation, interception)
+    `attempt.RecordedAt − interaction.CreatedAt` (`RestAttempt.RecordedAt`, posé une fois par le
+    pipeline à l'enregistrement), ou l'horloge lue par l'entrée inline au moment du refus. **Une
+    photographie ne lit jamais l'horloge** : deux `TakeResult` donnent les mêmes valeurs.
+  - Réponse `with_response` : `response_message_loading` se lit dans les drapeaux du message
+    stocké (`LOADING` 128), jamais dans le type de callback ; un 6/7 rend toujours le message du
+    composant dans `InteractionCallbackOutcome.Message` (`resource.message` est requis pour un 7).
   - Messages : 4/5 créent un message du bot (type 20, 23 pour un menu contextuel) ; **éphémère =
     hors de `_messages`** (`_ephemeralMessages`, inconnu des routes de salon, sans
     `last_message_id`), mais `MessageCreated` publié avec le drapeau 64 : la Gateway (M3-03) doit

@@ -388,7 +388,15 @@ internal sealed partial class FakeDiscordState
         interaction.ResponseMessageId = message.Id;
         if (deferred || input.Message is not { } data)
         {
-            return new InteractionCallbackOutcome(interaction.Snapshot, null, elapsed) { Callback = callback, ResponseMessageId = message.Id };
+            // Nothing to write (a 6, or a 7 whose data is absent or null), but the message is still returned: the spec requires
+            // resource.message for an UpdateMessageInteractionCallbackResponse (7), and the route reads response_message_loading from
+            // its stored flags (6 and 7). Exercised only once component requests exist (M2-05).
+            return new InteractionCallbackOutcome(interaction.Snapshot, null, elapsed)
+            {
+                Callback = callback,
+                Message = Snapshot(message, channel.GuildId),
+                ResponseMessageId = message.Id,
+            };
         }
 
         if (data.ChangeContent)

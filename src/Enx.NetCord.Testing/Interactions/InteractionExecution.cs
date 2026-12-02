@@ -85,7 +85,8 @@ public sealed class InteractionResult
     /// <remarks>
     /// Through REST: every attempt on the callback route for this interaction ID that received an error, refusals of validation and
     /// <see cref="RestEffect"/> interceptions included. Inline: every refused inline body (an HTTP bot is never told). A second inline
-    /// response, which throws <see cref="InvalidOperationException"/> locally, is not an attempt.
+    /// response, which throws <see cref="InvalidOperationException"/> locally, is not an attempt. Each attempt carries the elapsed time
+    /// described by <see cref="RejectedInteractionCallback.Elapsed"/>, fixed when it was recorded.
     /// </remarks>
     public IReadOnlyList<RejectedInteractionCallback> RejectedCallbacks { get; }
 }
@@ -145,8 +146,10 @@ public sealed class RejectedInteractionCallback
 
     /// <summary>
     /// Gets the time elapsed since the interaction was created: the value the refusing rule compared when the refusal depends on the state
-    /// (such as the 3-second deadline), otherwise the value read when the refusal was first observed.
+    /// (such as the 3-second deadline); otherwise, for a refusal of validation or an interception, the fake's clock when the attempt was
+    /// recorded (in the REST journal, or by the inline entry) minus the creation instant.
     /// </summary>
+    /// <remarks>Fixed once the attempt is recorded: taking another snapshot later, after the clock moved, gives the same value.</remarks>
     public TimeSpan Elapsed { get; }
 }
 
