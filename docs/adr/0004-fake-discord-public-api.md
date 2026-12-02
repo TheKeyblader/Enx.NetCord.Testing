@@ -7,7 +7,9 @@
   amendement 04B : M1-ADR-04B, M1-REST-02 à M1-REST-09, M2-01, M2-07, M2-08, M2-10, M2-11,
   M3-ADR-09, M3-02, M3-03, M3-06 ; ajoutées à la roadmap : M1-05, M1-REST-10, M2-13, PAR-ERR-02, PAR-GW-01 ;
   amendements 04D, 04E et 05C : M1-ADR-04D, M1-ADR-04E, M1-REST-05C, M1-REST-05, M1-REST-07, M1-REST-09,
-  M1-REST-10, M2-10, M3-ADR-09, M3-02, M3-03, M4-REST-05 ; à ajouter à la roadmap : M1-06
+  M1-REST-10, M2-10, M3-ADR-09, M3-02, M3-03, M4-REST-05 ; à ajouter à la roadmap : M1-06 ;
+  amendement 04F : M1-ADR-04F, M3-ADR-NOTES, M3-03, M4-REST-05, M4-REST-08 ; à ajouter à la
+  roadmap : M1-06B, M1-ADR-04G
 - **Amendements** :
   - [04B — Adhésion du bot aux guildes seedées](#amendement-04b--adhésion-du-bot-aux-guildes-seedées)
     (**Accepté**, 2026-11-28)
@@ -15,6 +17,8 @@
     (**Accepté**, 2026-12-02)
   - [04E — Seed d'un ban](#amendement-04e--seed-dun-ban) (**Accepté**, 2026-12-02)
   - [05C — Seed d'un message épinglé](#amendement-05c--seed-dun-message-épinglé) (**Accepté**, 2026-12-02)
+  - [04F — Retrait d'un membre et pin par un tiers](#amendement-04f--retrait-dun-membre-et-pin-par-un-tiers)
+    (**Proposé**, 2026-12-02)
 
 ## Contexte
 
@@ -137,6 +141,10 @@ commit (`InvalidOperationException`), sans modification ni notification.
 > `guild.Ban(userId, reason)` bannit un utilisateur ([04E](#amendement-04e--seed-dun-ban)).
 > `Message(…, options: new() { Pinned = true })` crée un message déjà épinglé
 > ([05C](#amendement-05c--seed-dun-message-épinglé)).
+
+> **Amendement 04F (proposé, 2026-12-02).** `guild.RemoveMember(userId)` retire un membre, bot
+> compris, sauf le propriétaire ; `channel.Pin(messageId, userId)` fait épingler un message par
+> un utilisateur. Voir [la section en fin de document](#amendement-04f--retrait-dun-membre-et-pin-par-un-tiers).
 
 **Fixtures historiques : un ID facultatif, pas deux sources de temps.** Pour toute création
 d'entité, `id: null` suit l'allocation normale. Un `id` explicite doit être non nul
@@ -567,6 +575,10 @@ toucher aux handlers.
   tardif a besoin de la projection complète de la guilde, prise au commit), la barrière de
   livraison, les events annexes, et la commande de test qui retire le bot d'une guilde : le seed
   ne supprime rien aujourd'hui.
+
+> **Amendement 04F (proposé, 2026-12-02).** L'ADR 0009 (§ 5) n'a pas créé cette commande : le
+> bot se retire par le seed, `guild.RemoveMember(discord.ApplicationId)`
+> ([04F, § 2](#amendement-04f--retrait-dun-membre-et-pin-par-un-tiers)).
 
 #### 4. Interactions
 
@@ -1099,7 +1111,9 @@ async Task LeaveGuild_BotIsTheOwner_Returns50055()
 - **M3-ADR-09, commande de test qui retire le bot d'une guilde** (renvoyée par 04B, § 3) : elle
   doit tenir l'invariant « le propriétaire est membre ». Quand le bot est propriétaire, elle
   refuse le retrait, comme `DELETE /users/@me/guilds/{guild_id}` rend `50055` ; elle ne laisse
-  jamais une guilde dont le propriétaire n'est plus membre.
+  jamais une guilde dont le propriétaire n'est plus membre. *Amendement 04F (proposé) :* ce
+  retrait est `guild.RemoveMember`, dans le seed, qui refuse tout propriétaire
+  ([04F, § 3](#amendement-04f--retrait-dun-membre-et-pin-par-un-tiers)).
 - **M4-REST-05** : remplace la règle provisoire du § 3 et lit le propriétaire stocké.
 
 **Tâche à créer** (l'orchestrateur l'ajoute à `docs/roadmap.md`) :
@@ -1182,7 +1196,8 @@ ici un modérateur, par la même mutation que la route.
 - **Refusés** :
   - le bot (`ArgumentException`). Retirer le bot d'une guilde est une commande de test de la
     Gateway, renvoyée à M3-ADR-09 par 04B ; un ban du bot en serait un second chemin, et sans
-    issue, puisque le seed ne lève pas de ban ;
+    issue, puisque le seed ne lève pas de ban. *Amendement 04F (proposé) :* le bot se retire par
+    `guild.RemoveMember` ; son ban reste refusé, pour la seconde raison ;
   - le propriétaire de la guilde (`InvalidOperationException`) : invariant de 04D, il reste
     membre.
 - **Raison** : stockée telle quelle, `null` pour aucune. Pas de borne de longueur, comme
@@ -1390,6 +1405,9 @@ utilisateur que le bot.
   l'accueillera sans casser d'appel.
 - *Pin en direct par un tiers* (option C). Utile avec une Gateway connectée ; à reprendre avec
   les commandes de test de M3-ADR-09 plutôt que d'ajouter au seed un second chemin vers un pin.
+  *Amendement 04F (proposé) :* l'ADR 0009 n'ayant pas de commande qui modifie l'état, ce pin est
+  `channel.Pin(messageId, userId)`, dans le seed
+  ([04F, § 4](#amendement-04f--retrait-dun-membre-et-pin-par-un-tiers)).
 
 **Rejeté :** l'option A (signature à rouvrir à chaque réglage) ; l'option C comme seule voie
 (bruit des messages système) ; l'option D (UR-015) ; un message système facultatif
@@ -1518,3 +1536,430 @@ async Task SeedMessage_Pinned_IsListedNewestPinFirstWithoutSystemMessage()
 
 **Parité.** Aucune ligne modifiée. `gateway.md` `CHANNEL_PINS_UPDATE` gagne une source de plus
 quand M3-03 traduira `ChannelPinsUpdated`.
+
+---
+
+## Amendement 04F — Retrait d'un membre et pin par un tiers
+
+- **Statut** : Proposé
+- **Date** : 2026-12-02
+- **Auteur** : agent `architect`
+- **Tâche** : M1-ADR-04F
+
+### Contexte
+
+Deux renvois attendent une réponse.
+
+- **Retirer un membre sans requête du bot.** Les amendements 04B (§ 3), 04D et 04E renvoyaient
+  le retrait du bot à une « commande de test de la Gateway ». L'[ADR 0009](0009-gateway-fake.md),
+  § 5, n'en a pas créé : retirer le bot change l'état, et la Gateway n'en est que le témoin.
+  Aujourd'hui un test ne retire un membre que par `KickGuildUserAsync`, et le bot que par
+  `LeaveGuildAsync` : deux requêtes du bot, journalisées. Le membre qui part de lui-même, le
+  modérateur qui expulse et le bot expulsé par un tiers n'ont aucune voie, pas plus qu'un
+  retrait dans une guilde sans le bot (`50001`).
+- **Épingler au nom d'un autre que le bot.** L'amendement 05C l'a renvoyé aux mêmes commandes.
+  L'ADR 0009 répond que `discord.Gateway` ne modifie pas l'état : c'est une mutation de seed, à
+  décider ici.
+
+Ce que disent les sources épinglées (`discord-api-docs` @ `639452bd`) :
+
+- `GUILD_MEMBER_REMOVE` est « sent when a user is removed from a guild (leave/kick/ban) » et ne
+  porte que `guild_id` et `user` (`developers/events/gateway-events.mdx:866-880`). `GUILD_DELETE`
+  est envoyé « when the user leaves or is removed from a guild » (l. 775-779). Aucun des deux ne
+  dit qui a agi, ni si le membre est parti ou a été expulsé.
+- `DELETE /guilds/{guild_id}/members/{user_id}` déclenche `GUILD_MEMBER_REMOVE`
+  (`developers/resources/guild.mdx:1155-1158`) ; `DELETE /users/@me/guilds/{guild_id}` déclenche
+  `GUILD_DELETE` et `GUILD_MEMBER_REMOVE` (`developers/resources/user.mdx:322-325`).
+- Aucune page ne décrit le départ ou l'expulsion du propriétaire d'une guilde.
+- `PUT /channels/{channel_id}/messages/pins/{message_id}` déclenche `CHANNEL_PINS_UPDATE`
+  (`developers/resources/message.mdx:1304-1307`), qui porte `guild_id`, `channel_id` et
+  `last_pin_timestamp` (`gateway-events.mdx:685-696`). Le message système type 6 est un
+  « automatic message sent when a message is pinned » qui pointe le message épinglé
+  (`message.mdx:90, 377-378`). Lui seul dit qui a épinglé : c'est son auteur.
+
+NetCord @ `670c3a8b` retire la guilde de son cache sur `GUILD_DELETE` et le membre sur
+`GUILD_MEMBER_REMOVE` (`NetCord/Gateway/GatewayClient.cs:1271-1275, 1321-1325`). Aucun seam
+nouveau.
+
+Ce que l'état sait déjà faire :
+
+- `RemoveGuildMember(caller, guildId, userId)` (l'expulsion) et `LeaveGuild(caller, guildId)` (le
+  départ du bot) retirent une adhésion et publient le même fait `MemberRemoved`. La première
+  refuse le bot et le propriétaire (`IsProtectedMember`, `50013`). La seconde refuse le bot
+  propriétaire (`50055`) et répond `UnknownGuild` quand le bot n'est pas membre, comme la route.
+- `PinMessage(caller, channelId, messageId, userId)` reçoit déjà celui qui épingle. Par REST,
+  c'est toujours le bot.
+
+### Options
+
+Pour le retrait :
+
+**A — Rien dans le seed.** Le bot expulse ou part par REST. La mise en place entre dans
+`Recorded.Requests`, et l'expulsion du bot par un tiers reste hors de portée : c'est le cas que
+l'ADR 0009 a laissé ouvert.
+
+**B — `guild.RemoveMember(userId)`.** Une méthode de la poignée de guilde, bot compris, par
+l'opération d'état de l'expulsion.
+
+**C — Deux méthodes**, `guild.Kick(userId)` et `guild.Leave(userId)`. Elles produiraient le même
+fait et les mêmes events : le nom choisirait une cause que Discord ne transmet pas au bot.
+
+Pour le pin :
+
+**P1 — Rien dans le seed.** Le test épingle par `PinMessageAsync`, au nom du bot.
+
+**P2 — `channel.Pin(messageId, userId)`,** à la manière de `Reaction`, par l'opération d'état de
+la route.
+
+**P3 — Une option de message `PinnedBy`.** Déjà écartée par 05C : une option d'état qui jouerait
+un geste à moitié.
+
+### Décision
+
+**B et P2.** Le seed décrit un état et joue les gestes des autres que le bot, par la mutation de
+la route : c'est la règle de `Reaction` (UR-015) et de `Ban` (04E). Depuis l'ADR 0009 elle n'a
+plus d'alternative, `discord.Gateway` ne modifiant pas l'état.
+
+#### 1. `guild.RemoveMember(userId)`
+
+La méthode retire un membre de la guilde, qu'il parte de lui-même ou qu'un modérateur l'expulse.
+Un seul nom, celui de Discord (« Remove Guild Member », `GUILD_MEMBER_REMOVE`), qui se lit comme
+l'inverse de `Member`.
+
+- **Qui peut être retiré.** Tout membre de la guilde sauf son propriétaire. Le bot en fait
+  partie (§ 2).
+- **Opération d'état : celle de l'expulsion,** `RemoveGuildMember(StateCaller.Fixture, …)`. Elle
+  sépare désormais deux refus que `IsProtectedMember` confondait :
+  - *le propriétaire* : invariant de 04D, refusé à tout appelant ;
+  - *le bot lui-même* : règle de la route (un bot ne s'expulse pas, `50013`, UR-019). Elle ne
+    vaut que pour l'appelant `Bot`. Avec `Fixture`, celui qui agit n'est pas le bot, et
+    l'adhésion du bot sort comme une autre.
+
+  Le REST ne change pas : `KickGuildUserAsync` du bot sur lui-même rend toujours `50013`. Le ban,
+  le `bulk-ban` et le timeout gardent leur règle pour tout appelant.
+- **Refus**, sans rien écrire ni publier :
+
+  | Cas | Exception |
+  | --- | --- |
+  | Le fake est fermé | `ObjectDisposedException` |
+  | La guilde n'existe plus dans ce fake | `InvalidOperationException` |
+  | L'utilisateur est inconnu de ce fake | `InvalidOperationException` |
+  | L'utilisateur n'est pas membre (jamais entré, déjà retiré, banni) | `InvalidOperationException` |
+  | L'utilisateur est le propriétaire, bot ou non (§ 3) | `InvalidOperationException` |
+
+  Un second retrait lève donc, comme une double adhésion avec `Member(ulong)`, et comme la route
+  rend `10007`. Aucun `ArgumentException` : aucun argument n'est invalide en lui-même.
+- **Ce qui part, ce qui reste.** L'adhésion part avec ses rôles, son pseudo et son timeout.
+  L'utilisateur reste, ainsi que ses messages, ses réactions et ses DM ; aucun ban n'est posé.
+  `guild.Member(userId)` le fait revenir avec une adhésion neuve (`joined_at` de l'horloge,
+  aucun rôle).
+- **Après le retrait.** Une interaction de cet utilisateur dans la guilde est refusée
+  (`InvalidOperationException`, ADR 0007 : l'invocateur doit être membre). Le seed, lui, lui
+  attribue encore des messages : il n'exige pas qu'un auteur soit membre, comme avant.
+- **Valeur de retour** : l'ID de l'utilisateur, comme `Member(ulong)` et `Ban`. Un ancien membre
+  s'écrit `var ghost = guild.RemoveMember(guild.Member("ghost"))`.
+- **Faits** : un seul `MemberRemoved`, celui de la route, qui porte l'adhésion telle qu'elle
+  était. Aucun fait nouveau. Rien n'entre dans `Recorded.Requests`.
+- **Guilde sans le bot** : le retrait s'y fait librement, le seed n'étant pas soumis au contrôle
+  d'accès (04B).
+
+#### 2. Retirer le bot
+
+`guild.RemoveMember(discord.ApplicationId)` retire le bot comme le ferait un modérateur.
+
+- **REST** : le tableau de 04B (§ 2) s'applique dès le commit. `GET /guilds/{guild_id}` rend 404
+  `10004`, les sous-ressources, les salons et les commandes de la guilde 403 `50001`,
+  `GET /users/@me/guilds` ne la liste plus, et `LeaveGuildAsync` rend 404 `10004`.
+- **Routes à jeton** : inchangées. Une réponse ou un followup reste accepté tant que le jeton
+  vit (04B, § 2).
+- **Interactions** : une requête dans cette guilde est refusée à l'exécution (04B, § 4).
+- **Gateway** : le fait est le `MemberRemoved` du bot, le même que celui du départ par REST. La
+  traduction est donc celle que M3-03 fixe pour ce départ, `GUILD_DELETE` puis
+  `GUILD_MEMBER_REMOVE` (UR-025, point 6). Le `GUILD_DELETE` passe le filtre d'adhésion « avant
+  ou après le fait » de l'ADR 0009, § 5 ; plus aucun fait de la guilde n'est dispatché ensuite.
+  La pompe reconnaît le bot par son ID : pas de fait `BotLeftGuild`.
+- **Hypothèse** : un bot expulsé reçoit les mêmes events qu'un bot qui part. Les docs emploient
+  la même phrase pour les deux cas (Contexte), sans le garantir : à confirmer avec UR-025.
+- **Retour du bot** : `guild.Member(discord.ApplicationId)` l'inscrit de nouveau, ce qui publie
+  `MemberAdded` puis `BotJoinedGuild`, donc un `GUILD_CREATE` (ADR 0009, § 5).
+- **Le ban du bot reste refusé** par `guild.Ban` (04E) : le seed ne lève pas de ban, et le bot
+  banni ne reviendrait plus.
+
+#### 3. Le propriétaire reste
+
+Retirer le propriétaire lève `InvalidOperationException`, qu'il soit le bot ou non.
+
+- C'est l'invariant de 04D : toute guilde a un propriétaire, qui est l'un de ses membres. Le
+  fake n'a ni transfert de propriété ni suppression de guilde, les deux seules issues qu'aurait
+  un propriétaire.
+- Pour le bot propriétaire, c'est le pendant du `50055` de `LeaveGuildAsync`, comme le demande
+  l'ADR 0009, § 5.
+- Un test de `GUILD_DELETE` prend une guilde dont le bot n'est pas propriétaire : c'est le
+  défaut du seed.
+
+#### 4. `channel.Pin(messageId, userId)`
+
+La méthode fait épingler un message existant par un utilisateur, sur les trois poignées qui
+portent des messages (`SeededTextChannel`, `SeededVoiceChannel`, `SeededDMChannel`).
+
+- **Pourquoi l'ajouter.** Le message système type 6 a pour auteur celui qui épingle. Par REST
+  c'est toujours le bot : un handler qui réagit au pin d'un modérateur, ou qui ignore ses
+  propres messages, ne se teste pas autrement. L'opération d'état reçoit déjà l'acteur ; le seed
+  n'ajoute aucun chemin.
+- **Opération d'état : celle de la route,** `PinMessage(StateCaller.Fixture, …, userId)`. Le
+  message devient épinglé, `pinned_at` suit la règle d'UR-018, `last_pin_timestamp` est mis à
+  jour, et un message type 6 d'auteur `userId` est créé, avec un ID alloué. Il devient le
+  `last_message_id` du salon.
+- **Idempotent comme la route** : épingler un message déjà épinglé ne change rien, ne crée pas
+  de message système et n'alloue rien.
+- **Qui épingle.** Dans un salon de guilde, tout utilisateur du fake, membre ou non, comme pour
+  `Message` et `Reaction`. Dans un salon privé, le bot ou un destinataire : `PinMessage` applique
+  désormais à celui qui épingle la règle des participants de l'[ADR 0014](0014-private-channels-dm-and-group-dm.md)
+  (`MayActIn`), comme `CreateMessage` et `AddReaction`. Le REST ne change pas, le bot étant
+  toujours participant.
+- **Refus** (`InvalidOperationException`, rien d'écrit) : salon ou message inconnu, message d'un
+  autre salon, utilisateur inconnu ou non participant d'un salon privé, message d'un type qui ne
+  s'épingle pas (tout sauf 0 et 19), salon qui a déjà 250 pins.
+- **Valeur de retour** : aucune, comme `Reaction`. Le message système se lit par
+  `GetMessagesAsync`.
+- **Faits** : ceux de la route, dans son ordre. `MessageEdited` (`pinned: true`),
+  `ChannelPinsUpdated`, puis `MessageCreated` du message type 6. M3-03 en fera `MESSAGE_UPDATE`,
+  `CHANNEL_PINS_UPDATE` et `MESSAGE_CREATE` (ordre : hypothèse d'UR-017, inchangée). Rien n'entre
+  dans `Recorded.Requests`.
+- **Deux voies, deux sens.** `Message(…, options: new() { Pinned = true })` décrit un état : le
+  message naît épinglé, sans message système (05C). `Pin` joue un geste sur un message existant.
+
+**Hors du seed en v1 :**
+
+- *Dépingler au nom d'un tiers.* Rien dans le résultat ne porte l'acteur : ni message système,
+  ni auteur dans les events. `UnpinMessageAsync` donne le même état et les mêmes faits.
+- *Une raison d'audit* pour le retrait. L'expulsion ne stocke pas `X-Audit-Log-Reason` ; le
+  paramètre pourra s'ajouter en dernier avec le journal d'audit (M4-REST-08).
+- *Le retrait en lot* (prune), le transfert de propriété, la levée d'un ban (04E), une date de
+  pin explicite (05C).
+- *D'autres gestes de tiers* que le bot ne peut pas jouer lui-même : l'édition d'un message par
+  son auteur, la saisie en cours d'un autre utilisateur. Ils ne sont pas instruits ici (tâche
+  proposée ci-dessous).
+
+**Rejeté :**
+
+- *`Kick` et `Leave`* (option C), et *`guild.RemoveBot()`* : le bot est un utilisateur du fake,
+  comme 04B l'a retenu contre `guild.AddBot()`.
+- *Passer par `LeaveGuild` pour le bot.* Deux opérations pour un même fait, et une réponse
+  `UnknownGuild` pour un bot non membre que le seed ne distinguerait pas d'une guilde absente.
+- *Un retrait silencieux d'un non-membre.* Il cacherait un ID erroné.
+- *Retirer le propriétaire* en désignant un successeur ou en supprimant la guilde : deux gestes
+  que le fake ne modélise pas.
+- *Une commande Gateway* (ADR 0009, § 5).
+- *`Pin` qui rend l'ID du message système.* Il n'y en a pas quand le message est déjà épinglé.
+- *Une poignée de message* (UR-015).
+
+### API publique proposée
+
+```csharp
+// SeededGuild
+/// <summary>Removes a member from the guild, as a departure or a kick by a moderator other than the bot, and returns the same user ID.</summary>
+/// <remarks>
+/// The membership goes with its roles, nickname and timeout; the user, their messages and reactions stay, and no ban is
+/// created. The state publishes the same change as <c>DELETE /guilds/{guild_id}/members/{user_id}</c>, with no REST
+/// request. The fake's bot can be removed too: <c>guild.RemoveMember(discord.ApplicationId)</c> makes the guild
+/// invisible to it until <see cref="Member(ulong)"/> adds it back. The guild owner cannot be removed.
+/// </remarks>
+/// <param name="userId">The ID of a member of the guild, other than its owner.</param>
+/// <returns><paramref name="userId"/>.</returns>
+/// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+/// <exception cref="InvalidOperationException">
+/// The guild or the user does not exist in this fake, the user is not a member of the guild, or the user owns the guild. Nothing is removed.
+/// </exception>
+public ulong RemoveMember(ulong userId);
+
+// SeededTextChannel and SeededVoiceChannel
+/// <summary>Makes a user pin a message of this channel, as a user other than the bot would (the bot pins through REST).</summary>
+/// <remarks>
+/// The state publishes the same changes as <c>PUT /channels/{channel_id}/messages/pins/{message_id}</c>, with no REST
+/// request: the message becomes pinned and a "pinned a message" system message authored by <paramref name="userId"/> is
+/// created in the channel, with an allocated ID. Idempotent like the route: pinning a pinned message changes nothing.
+/// To create a message that is already pinned, with no system message, use <see cref="SeededMessageOptions.Pinned"/>.
+/// </remarks>
+/// <param name="messageId">The ID of a message of this channel.</param>
+/// <param name="userId">The ID of a user of this fake.</param>
+/// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+/// <exception cref="InvalidOperationException">
+/// The message or the user does not exist in this fake, the message is a system message that cannot be pinned, or the channel already has 250 pinned messages.
+/// </exception>
+public void Pin(ulong messageId, ulong userId);
+
+// SeededDMChannel — same method; only the bot or a recipient pins
+/// <param name="userId">The ID of the bot (<see cref="FakeDiscord.ApplicationId"/>) or of a recipient of this channel.</param>
+/// <exception cref="InvalidOperationException">
+/// The channel no longer exists, the message does not exist in it, the user is unknown or is not a participant of the channel,
+/// the message is a system message that cannot be pinned, or the channel already has 250 pinned messages.
+/// </exception>
+public void Pin(ulong messageId, ulong userId);
+```
+
+Le résumé de la classe `SeededGuild` dit qu'elle « creates its child fixtures » : il devient
+« creates and removes ».
+
+Exemples d'usage dans des tests (pseudo-code) :
+
+```csharp
+async Task SeedRemoveMember_Member_LeavesTheGuildWithoutARestRequest()
+{
+    await using var discord = FakeDiscord.Create();
+    var guild = discord.Seed.Guild("Test");
+    var alice = guild.Member("alice");
+    using var rest = discord.CreateRestClient();
+
+    Assert.Equal(alice, guild.RemoveMember(alice));
+
+    Assert.Empty(discord.Recorded.Requests);                 // the seed is not a REST request
+    var gone = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildUserAsync(guild.Id, alice));
+    Assert.Equal(10007, gone.Error!.Code);
+    Assert.Equal("alice", (await rest.GetUserAsync(alice)).Username);       // the user stays
+    Assert.Throws<InvalidOperationException>(() => guild.RemoveMember(alice));        // no longer a member
+    Assert.Throws<InvalidOperationException>(() => guild.RemoveMember(guild.OwnerId)); // the owner stays
+    Assert.Equal(alice, guild.Member(alice));                                // and can come back
+}
+
+async Task SeedRemoveMember_Bot_HidesTheGuildUntilItIsAddedBack()
+{
+    await using var discord = FakeDiscord.Create();
+    var guild = discord.Seed.Guild("Test");
+    var general = guild.TextChannel("general");
+    using var rest = discord.CreateRestClient();
+
+    guild.RemoveMember(discord.ApplicationId);               // kicked by a moderator
+
+    var hidden = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildAsync(guild.Id));
+    Assert.Equal((HttpStatusCode.NotFound, 10004), (hidden.StatusCode, hidden.Error!.Code));
+    var send = await Assert.ThrowsAsync<RestException>(
+        () => rest.SendMessageAsync(general.Id, new MessageProperties { Content = "hello" }));
+    Assert.Equal(50001, send.Error!.Code);
+    Assert.Empty(await rest.GetCurrentUserGuildsAsync().ToListAsync());
+
+    guild.Member(discord.ApplicationId);                     // invited again
+    Assert.Equal("Test", (await rest.GetGuildAsync(guild.Id)).Name);
+
+    var mine = discord.Seed.Guild("Mine", ownerId: discord.ApplicationId);
+    Assert.Throws<InvalidOperationException>(() => mine.RemoveMember(discord.ApplicationId));
+}
+
+async Task GuildDelete_BotKickedByAModerator_IsReceived()   // M3: needs a connected client
+{
+    await using var discord = FakeDiscord.Create();
+    var guild = discord.Seed.Guild("Test");
+    using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds });
+    var left = new List<ulong>();
+    client.GuildDelete += args => { left.Add(args.GuildId); return default; };
+    await client.StartAsync(cancellationToken: ct);
+    await discord.Gateway.WaitForReadyAsync(client, ct);
+
+    guild.RemoveMember(discord.ApplicationId);
+    await discord.Gateway.FlushAsync(ct);
+
+    Assert.Equal([guild.Id], left);
+    Assert.Empty(discord.Recorded.Requests);                 // the bot asked for nothing
+}
+
+async Task SeedPin_ByAnotherUser_CreatesTheSystemMessageAuthoredByThatUser()
+{
+    await using var discord = FakeDiscord.Create();
+    var guild = discord.Seed.Guild("Test");
+    var general = guild.TextChannel("general");
+    var alice = guild.Member("alice");
+    var rules = general.Message("rules", alice);
+    using var rest = discord.CreateRestClient();
+
+    general.Pin(rules, guild.OwnerId);
+    general.Pin(rules, guild.OwnerId);                       // idempotent: nothing more
+
+    Assert.Empty(discord.Recorded.Requests);
+    Assert.True((await rest.GetMessageAsync(general.Id, rules)).IsPinned);
+    var messages = await rest.GetMessagesAsync(general.Id).ToListAsync();
+    var system = Assert.Single(messages, message => message.Type == MessageType.MessagePinned);
+    Assert.Equal(guild.OwnerId, system.Author.Id);
+    Assert.Equal(2, messages.Count);
+}
+```
+
+### Conséquences
+
+- Le retrait du bot par un tiers et le pin par un tiers deviennent testables, sans API Gateway
+  de plus : avec un client connecté, les deux méthodes sont des gestes que le bot observe.
+- Deux méthodes publiques de plus, dont une sur trois poignées. Aucun type nouveau.
+- **Deux changements d'état**, sans effet par REST :
+  - `RemoveGuildMember` ne refuse le bot lui-même que pour l'appelant `Bot` ; le propriétaire
+    reste refusé à tout appelant ;
+  - `PinMessage` refuse un non-participant d'un salon privé (`NotChannelRecipient`).
+- `SeedGuard` gagne le retrait, avec la traduction du refus du propriétaire déjà écrite pour
+  `Ban` (`MissingPermissions` seulement si `userId == OwnerId`), et un message pour
+  `CannotExecuteOnSystemMessage`, que le seed ne rencontrait pas.
+- `Pin` alloue un ID, celui du message système : les fixtures créées ensuite se décalent d'un
+  cran, comme après tout message.
+- Ni dépendance, ni réflexion, ni seam NetCord nouveau.
+
+**Tests attendus** (en plus des exemples) :
+
+- `RemoveMember` : fait unique `MemberRemoved`, qui porte les rôles et le pseudo d'avant ; les
+  messages et réactions du membre restent lisibles ; l'adhésion suivante est neuve (aucun rôle,
+  `joined_at` de l'horloge).
+- Refus sans fait ni écriture : utilisateur inconnu, utilisateur jamais membre, utilisateur
+  banni, propriétaire par défaut, propriétaire désigné, bot propriétaire, fake fermé.
+- Guilde `withBot: false` : le retrait d'un membre s'y fait ; celui du bot lève (non membre).
+- Membre de deux guildes : seule l'adhésion visée part.
+- Bot retiré : tableau de 04B (guilde masquée, sous-ressources et salons refusés, guilde non
+  listée, second départ par REST en `10004`) ; un followup d'une interaction antérieure reste
+  accepté ; une nouvelle interaction dans la guilde est refusée.
+- REST inchangé : `KickGuildUserAsync` du bot sur lui-même et sur le propriétaire rend toujours
+  `50013`.
+- État : `RemoveGuildMember` avec `Fixture` retire le bot et refuse le propriétaire ; avec `Bot`,
+  refuse les deux.
+- `Pin` : faits et ordre (`MessageEdited`, `ChannelPinsUpdated`, `MessageCreated`) ; second
+  appel sans fait ni ID consommé ; `pinned_at` strictement croissant entre un pin seedé, un
+  `Pin` et un `PinMessageAsync` ; le message système est le `last_message_id` du salon.
+- `Pin`, refus : message inconnu ou d'un autre salon, utilisateur inconnu, message type 6,
+  251ᵉ pin ; dans un DM, un utilisateur qui n'en est pas destinataire.
+- `Pin` sur les trois poignées ; par le bot lui-même (même résultat que la route, journal vide) ;
+  par un utilisateur qui n'est pas membre de la guilde.
+- M3 (avec M3-03) : `guild.RemoveMember(alice)` ⇒ `GUILD_MEMBER_REMOVE` ; retrait du bot ⇒
+  `GUILD_DELETE`, puis plus aucun dispatch de la guilde ; `Pin` par un tiers ⇒ les trois
+  dispatchs, le `MESSAGE_CREATE` portant l'auteur.
+
+**Migration des tests existants** (relevé du 2026-12-02) : aucune obligatoire. Les tests de
+`Rest/Users/CurrentUserGuildsRoutesTests.cs` et de `Rest/Members/RemoveAndAddMemberTests.cs`
+vérifient les routes elles-mêmes et ne bougent pas. Aucun test n'appelle `RemoveGuildMember`
+ni `LeaveGuild` directement. `State/PinStateTests.cs:62, 75` appellent `PinMessage` avec
+`Fixture` : à relire contre la règle des participants.
+
+**Tâches impactées.**
+
+- **M3-ADR-NOTES** : les notes demandées par l'ADR 0009 pour 04B (§ 3), 04D, 04E et 05C sont
+  posées par cet amendement. Restent les notes des ADR 0003, 0007, 0008, de la fabrique Gateway
+  et de `vision.md`.
+- **M3-03** : aucune traduction nouvelle, les faits sont ceux des routes. Le test « le bot
+  quitte une guilde » de l'ADR 0009 gagne sa variante par le seed.
+- **M4-REST-05** : remplace la règle provisoire de 04D. L'invariant du propriétaire reste
+  indépendant de l'appelant, et `Fixture` n'est toujours pas soumis aux permissions.
+- **M4-REST-08** : décide si le retrait par le seed écrit une entrée d'audit, et ajoute alors la
+  raison.
+- **M6-01** : le guide du seed explique les deux voies vers un pin.
+
+**Tâches à créer** (l'orchestrateur les ajoute à `docs/roadmap.md`) :
+
+- `M1-06B` — Implémentation de l'amendement 04F : `SeededGuild.RemoveMember`, `Pin` sur
+  `SeededTextChannel`, `SeededVoiceChannel` et `SeededDMChannel`, les deux changements d'état,
+  `SeedGuard`, tests ci-dessus, notes de parité, skill `fake-rest-endpoint` (règle
+  « le bot lui-même » propre à l'appelant `Bot`) — rest-implementer — M1-ADR-04F. Fichiers :
+  `Seed/{SeededGuild,SeededTextChannel,SeededVoiceChannel,SeededDMChannel,SeedGuard}.cs`,
+  `State/FakeDiscordState.{Members,Pins}.cs`, `tests/…/Facade/`, `tests/…/State/`.
+- `M1-ADR-04G` — Autres gestes de tiers par le seed : édition d'un message par son auteur,
+  saisie en cours d'un autre utilisateur (`TriggerTyping` reçoit déjà l'acteur) ; inventaire des
+  gestes que le bot ne peut pas produire lui-même, puis amendement — architect — M1-ADR-04F. À
+  arbitrer : aucun test du dépôt n'en a encore besoin.
+
+**Parité.** Aucune ligne promue ni exclue : un seed réussi n'est pas une preuve de parité.
+`M1-06B` ajoute une note aux lignes `rest.md` de `DELETE /guilds/{guild_id}/members/{user_id}` et
+de `PUT /channels/{channel_id}/messages/pins/{message_id}` (geste jouable par le seed), comme
+M1-ADR-04E l'a fait pour le ban. `gateway.md` `GUILD_DELETE` et `GUILD_MEMBER_REMOVE` gagnent une
+source de plus quand M3-03 les traduira ; ils restent 🟡 tant qu'UR-025 est ouvert.

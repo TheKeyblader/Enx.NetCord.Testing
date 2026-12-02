@@ -388,6 +388,11 @@ comme si le bot était encore membre, et la pompe continuerait de dispatcher la 
   défaut du seed.
 - `Dispatch("GUILD_DELETE", …)` n'est **pas** un substitut, pour la raison ci-dessus.
 
+> **Suite : amendement 04F de l'ADR 0004 (proposé, 2026-12-02).** Le retrait par le seed est
+> `guild.RemoveMember(userId)` : même fait `MemberRemoved` que la route, bot compris, propriétaire
+> refusé. Le pin par un tiers que 05C renvoyait ici est `channel.Pin(messageId, userId)`. Voir
+> [04F](0004-fake-discord-public-api.md#amendement-04f--retrait-dun-membre-et-pin-par-un-tiers).
+
 ### 6. Sharding
 
 - Une session sans `shard` vaut `[0, 1]`. Un dispatch de guilde va aux sessions pour lesquelles
