@@ -67,6 +67,10 @@ inutilisé. Pas d'`await`, de sérialisation, d'I/O, de handler utilisateur ni d
 la section critique. Les seules dépendances injectées consultées sous verrou sont l'horloge
 et le générateur, synchrones, non bloquants et sans réentrée dans le fake.
 
+> **Exception à « ni écriture visible ni notification »** : les refus de réponse initiale gardés
+> comme observation de test, sans fait ni numéro de changement
+> ([ADR 0007, amendement 07B](0007-interaction-model.md#amendement-07b--éphémères-et-refus-de-réponse-dans-létat), § 5).
+
 **Entités M1.** Classes internes mutables dans `State/` ; dictionnaires typés par `ulong`
 pour utilisateurs, applications, guildes, salons, rôles et messages ; membres par
 `(guildId, userId)` (pas d'ID de membre inventé). Les relations sont des IDs, pas des copies :

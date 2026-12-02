@@ -291,7 +291,8 @@
 - Refus de réponse initiale (amendement 07B, § 5) : gardés avec l'interaction, dans l'ordre, par
   celui qui refuse. La mutation écrit ceux des règles d'état, avec le `Δ` comparé ; le pipeline
   REST écrit à l'étape 6, avant le journal, ceux que le handler n'a pas vus (validation,
-  interception, authentification) ; l'entrée inline écrit les siens. Pas de borne.
+  interception) ; l'entrée inline écrit les siens. La route accepte l'anonyme : aucun refus
+  d'authentification. Pas de borne.
 
 ### Services (package dédié)
 

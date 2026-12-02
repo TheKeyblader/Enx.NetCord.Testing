@@ -883,9 +883,13 @@ référence est Discord : le bot reçoit ses propres messages éphémères, sous
   reconnaître un éphémère.
 - **M3-03 met en forme au lieu d'écarter** : intent `DIRECT_MESSAGES` même dans une guilde,
   `guild_id` et `member` omis.
-- **Hypothèses.** La doc ne parle que du message envoyé : `MESSAGE_UPDATE` et `MESSAGE_DELETE`
-  suivent la même règle par extension. Sans `guild_id`, le dispatch va au shard 0, comme tout
-  dispatch sans guilde ([ADR 0009](0009-gateway-fake.md)).
+- **Documenté pour `MESSAGE_CREATE` et `MESSAGE_UPDATE`.** L'avertissement de la l. 1127 ouvre
+  toute la section « Messages », et `MESSAGE_UPDATE` porte « the same extra fields as
+  MESSAGE_CREATE » (l. 1146).
+- **Hypothèses.** Seul `MESSAGE_DELETE` est une extension : la doc ne dit ni qu'il est envoyé pour
+  un éphémère, ni que son `guild_id` est omis ; le fake lui applique la même règle. Sans
+  `guild_id`, le dispatch va au shard 0, comme tout dispatch sans guilde
+  ([ADR 0009](0009-gateway-fake.md)).
 
 #### 3. Purge avec le salon
 
@@ -896,8 +900,11 @@ référence est Discord : le bot reçoit ses propres messages éphémères, sous
   § 3) ; départ du bot d'un group DM, par `DELETE /channels/{channel_id}` ou par
   `DELETE …/recipients/{user_id}` ([ADR 0014](0014-private-channels-dm-and-group-dm.md), § 4) ;
   plus tard un thread (M4-REST-01) et toute suppression de guilde, salon par salon.
-- **Aucun fait pour ces messages.** Le commit publie le `ChannelDeleted` qu'il publiait déjà, rien
-  par message, public ou éphémère : c'est la règle de l'ADR 0013. Aucun dispatch n'en découle.
+- **La fonction de retrait ne publie aucun fait** : elle retire, l'appelant choisit ce qu'il
+  publie. Pour un salon supprimé ou un group DM quitté, c'est le `ChannelDeleted` déjà publié.
+  Pour une guilde supprimée, rien de plus par salon : Discord n'envoie que `GUILD_DELETE`.
+- **Aucun fait par message**, public ou éphémère : c'est la règle de l'ADR 0013. Aucun dispatch
+  n'en découle.
 - **Ce qui ne purge rien** : fermer un DM 1:1 (le salon reste), le départ ou l'expulsion du bot
   d'une guilde (la guilde et ses salons restent, amendement 04B), le départ ou le ban de
   l'utilisateur, l'expiration du jeton, la suppression en lot et la purge d'un ban (elles ne
@@ -968,11 +975,12 @@ et **avant** que la main revienne au bot :
 | Refus | Écrit par |
 | --- | --- |
 | Règle du § 5 de l'ADR : `10062`, `40060`, type interdit, `10003`, `10008` | la mutation `RespondToInteraction`, dans la prise de verrou qui a comparé |
-| Entrée REST, avant le handler : validation structurelle, effet `Intercept` (erreur, 429), authentification | le pipeline, à l'étape 6 de l'ADR 0005, **avant** d'ajouter la tentative au journal |
+| Entrée REST, avant le handler : validation structurelle, effet `Intercept` (erreur, 429) | le pipeline, à l'étape 6 de l'ADR 0005, **avant** d'ajouter la tentative au journal |
 | Entrée inline, validation structurelle | l'entrée inline |
 
 - Le pipeline n'écrit que si le handler n'a pas été appelé : une tentative n'est jamais comptée
   deux fois. Son instant est celui qu'il lit une fois pour l'entrée du journal.
+- La route accepte l'anonyme (ADR 0005, étape 2) : aucun refus d'authentification.
 - Rien n'est écrit pour une interaction que ce fake n'a pas créée, ni pour une faute locale ou
   une annulation : comme avant.
 - Les voies Gateway (M3-08) et HTTP (M5-02) n'ajoutent aucun écrivain : l'une répond par la route
@@ -1154,7 +1162,7 @@ Assert.Equal(2, result.Requests.Count);                               // the inl
   route) ; un `ChannelDeleted` et aucun fait de message ; `Response` nulle ensuite, pour une
   réponse éphémère comme publique ; un DM fermé ne purge rien.
 - Routes à jeton après la purge : le tableau du § 4, pour `@original` et pour un followup (M2-03).
-- Refus : un par étape (validation, interception, 401, chaque règle d'état) et par entrée ;
+- Refus : un par étape (validation, interception, chaque règle d'état) et par entrée ;
   jamais deux pour une tentative ; ordre REST et inline mêlés ; `Elapsed` selon le tableau du
   § 5 ; rien pour une interaction inconnue.
 - Garde d'architecture : aucun handler de `Rest/` ne lit la liste des refus.
@@ -1169,8 +1177,15 @@ Assert.Equal(2, result.Requests.Count);                               // the inl
   `State/`, `Rest/Channels/`, `Rest/Interactions/`. Le changement est **additif** : `AttemptKey`
   reste jusqu'à M2-17, `RejectedCallbacks` lit encore ses trois sources, et le build reste vert
   sans toucher à `Interactions/`.
-- `M2-17` — lecture et nettoyage — interactions-implementer — M2-16, M1-DEBT-10 (même fichier
-  `InteractionCallbackValidators.cs`). `Interactions/FakeDiscordInteractions.cs` :
+  - *Suggestion d'implémentation, pas une règle :* porter l'écriture par un crochet de la liaison
+    de route (`RouteBinding`), que le pipeline appelle à l'étape 6, plutôt que par un template de
+    callback codé en dur dans `RestPipeline`. La lecture indulgente du type reste dans
+    `Rest/Routes/Interactions/`.
+  - Parité : notes de `DELETE /channels/{channel_id}` et de
+    `DELETE /channels/{channel_id}/recipients/{user_id}` dans `rest.md` ; `rule:ephemeral` dans
+    `interactions.md` si besoin.
+- `M2-17` — lecture et nettoyage — interactions-implementer — M2-16.
+  `Interactions/FakeDiscordInteractions.cs` :
   `RejectedCallbacks` lu dans l'état seul, refus inline de validation écrit par l'opération d'état,
   suppression de `_inlineRejections`, de `CollectRejections` et d'`AttemptKey`
   (`State/Interactions.cs`, `Rest/Routes/Interactions/`). `Interactions/InteractionExecution.cs` :
