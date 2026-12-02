@@ -1,3 +1,5 @@
+using NetCord.Gateway;
+
 namespace Enx.NetCord.Testing;
 
 /// <summary>Configures an isolated in-memory Discord instance.</summary>
@@ -21,4 +23,23 @@ public sealed class FakeDiscordOptions
 
     /// <summary>Gets the policy for unimplemented REST routes. Defaults to <see cref="UnimplementedRouteMode.Lenient"/>.</summary>
     public UnimplementedRouteMode UnimplementedRoutes { get; init; }
+
+    /// <summary>Gets the privileged intents enabled for the application, as in the Developer Portal. Defaults to all three.</summary>
+    /// <remarks>
+    /// Identifying with a privileged intent that is not listed closes the connection with 4014.
+    /// <see cref="FakeDiscord.Create(FakeDiscordOptions?)"/> throws <see cref="ArgumentException"/> when the value contains a bit
+    /// that is not a privileged intent (<see cref="GatewayIntents.GuildUsers"/>, <see cref="GatewayIntents.GuildPresences"/>,
+    /// <see cref="GatewayIntents.MessageContent"/>).
+    /// </remarks>
+    public GatewayIntents PrivilegedIntents { get; init; }
+        = GatewayIntents.GuildUsers | GatewayIntents.GuildPresences | GatewayIntents.MessageContent;
+
+    /// <summary>Gets the heartbeat interval announced in Hello. Defaults to 45 seconds.</summary>
+    /// <remarks>
+    /// NetCord heartbeats on a real timer: with the default, no heartbeat is sent during a test. Lower it only to exercise
+    /// heartbeats; this is the one setting that involves real time. The interval is sent in whole milliseconds.
+    /// <see cref="FakeDiscord.Create(FakeDiscordOptions?)"/> throws <see cref="ArgumentOutOfRangeException"/> outside 1 ms to
+    /// 4 294 967 294 ms, the range a .NET periodic timer accepts.
+    /// </remarks>
+    public TimeSpan GatewayHeartbeatInterval { get; init; } = TimeSpan.FromSeconds(45);
 }

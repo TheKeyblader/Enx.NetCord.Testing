@@ -19,20 +19,32 @@ public sealed class FakeDiscord : IAsyncDisposable
     private const string BotUsername = "FakeBot";
     private const string SyntheticTokenSuffix = ".fake.test";
 
+    /// <summary>The largest heartbeat interval a .NET periodic timer accepts, in milliseconds.</summary>
+    private const double MaxHeartbeatIntervalMilliseconds = 4_294_967_294;
+
     private readonly RestPipelineContext _context;
+    private readonly FakeGatewayServer _gateway;
     private int _disposed;
 
-    private FakeDiscord(FakeDiscordState state, RestJournal journal, RestPipelineContext context, BotToken token, ulong applicationId)
+    private FakeDiscord(
+        FakeDiscordState state,
+        RestJournal journal,
+        RestPipelineContext context,
+        FakeGatewayServer gateway,
+        BotToken token,
+        ulong applicationId)
     {
         State = state;
         ApplicationId = applicationId;
         Journal = journal;
         _context = context;
+        _gateway = gateway;
         Token = token;
         Seed = new DiscordSeed(this);
         Rest = new FakeDiscordRest(context.Interceptions);
         Recorded = new DiscordRecording(this, journal, context.Routes);
         Interactions = new FakeDiscordInteractions(this);
+        Gateway = new FakeDiscordGateway(gateway, token);
     }
 
     /// <summary>Gets the ID shared by the bot user and its application.</summary>
@@ -51,11 +63,20 @@ public sealed class FakeDiscord : IAsyncDisposable
     /// <summary>Gets the interaction controls bound to this fake.</summary>
     public FakeDiscordInteractions Interactions { get; }
 
+    /// <summary>Gets the Gateway barriers bound to this fake.</summary>
+    public FakeDiscordGateway Gateway { get; }
+
     /// <summary>Gets the state shared by every transport of this fake.</summary>
     internal FakeDiscordState State { get; }
 
     /// <summary>Gets the journal of terminal REST attempts.</summary>
     internal RestJournal Journal { get; }
+
+    /// <summary>Gets the in-memory Gateway server.</summary>
+    internal FakeGatewayServer GatewayServer => _gateway;
+
+    /// <summary>Gets the configuration shared by the REST clients of this fake.</summary>
+    internal RestPipelineContext RestContext => _context;
 
     /// <summary>Gets the token the fake's clients authenticate with.</summary>
     internal BotToken Token { get; }
@@ -64,9 +85,13 @@ public sealed class FakeDiscord : IAsyncDisposable
     /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
     /// <returns>A new, isolated fake.</returns>
     /// <exception cref="ArgumentException">
-    /// The token is rejected by <c>NetCord.BotToken</c>, encodes a zero ID, or disagrees with <see cref="FakeDiscordOptions.ApplicationId"/>.
+    /// The token is rejected by <c>NetCord.BotToken</c>, encodes a zero ID, or disagrees with <see cref="FakeDiscordOptions.ApplicationId"/>;
+    /// or <see cref="FakeDiscordOptions.PrivilegedIntents"/> contains a bit that is not a privileged intent.
     /// </exception>
-    /// <exception cref="ArgumentOutOfRangeException">The application ID is zero or the unimplemented-route mode is undefined.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The application ID is zero, the unimplemented-route mode is undefined, or <see cref="FakeDiscordOptions.GatewayHeartbeatInterval"/>
+    /// is outside 1 ms to 4 294 967 294 ms.
+    /// </exception>
     /// <exception cref="InvalidOperationException">The snowflake generator violates its contract while allocating the bot ID.</exception>
     public static FakeDiscord Create(FakeDiscordOptions? options = null) => Create(options, RouteTable.Default);
 
@@ -85,6 +110,20 @@ public sealed class FakeDiscord : IAsyncDisposable
                 nameof(options), options.UnimplementedRoutes, "The unimplemented-route mode is not a defined value.");
         }
 
+        if ((options.PrivilegedIntents & ~GatewayIntentRules.Privileged) != 0)
+        {
+            throw new ArgumentException(
+                $"PrivilegedIntents may only contain GuildUsers, GuildPresences and MessageContent; it was {options.PrivilegedIntents}.",
+                nameof(options));
+        }
+
+        var heartbeat = options.GatewayHeartbeatInterval.TotalMilliseconds;
+        if (heartbeat < 1 || heartbeat > MaxHeartbeatIntervalMilliseconds)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options), options.GatewayHeartbeatInterval, "GatewayHeartbeatInterval must be between 1 ms and 4 294 967 294 ms.");
+        }
+
         var token = options.BotToken is { } raw ? new BotToken(raw) : null;
         var explicitId = ResolveExplicitId(options, token);
 
@@ -101,7 +140,14 @@ public sealed class FakeDiscord : IAsyncDisposable
             new BotIdentityResolver(token.RawToken, token.Id),
             options.UnimplementedRoutes,
             journal);
-        return new FakeDiscord(state, journal, context, token, identity.User.Id);
+        var gateway = new FakeGatewayServer(
+            state,
+            token.RawToken,
+            identity.User.Id,
+            context.Hostname,
+            options.GatewayHeartbeatInterval,
+            options.PrivilegedIntents);
+        return new FakeDiscord(state, journal, context, gateway, token, identity.User.Id);
     }
 
     /// <summary>Creates a caller-owned NetCord client authenticated against this fake.</summary>
@@ -127,38 +173,66 @@ public sealed class FakeDiscord : IAsyncDisposable
         return new RestClient(RestClientFactory.CreateConfiguration(_context));
     }
 
-    /// <summary>Creates a caller-owned NetCord gateway client whose REST client targets this fake.</summary>
+    /// <summary>Creates a caller-owned NetCord gateway client connected to this fake's in-memory Gateway.</summary>
+    /// <param name="configuration">
+    /// The bot's configuration, or <see langword="null"/> for NetCord's defaults. Intents, shard, presence, cache, logger and
+    /// the other settings of the bot are kept; the WebSocket provider, compression, hostname and REST transport are replaced
+    /// by the fake's; the reconnect strategy, rate limiter and latency timer are kept when set, otherwise replaced by
+    /// deterministic ones that never wait. The configuration is not modified.
+    /// </param>
     /// <remarks>
     /// <para>
-    /// The client cannot be started until the in-memory Gateway is available: while the fake is alive,
-    /// <see cref="GatewayClient.StartAsync"/> throws <see cref="NotSupportedException"/> before any socket is created,
-    /// and nothing reaches the network. Use it
-    /// where NetCord requires a <see cref="GatewayClient"/>, such as a gateway interaction context, and call this fake
-    /// through <see cref="GatewayClient.Rest"/>.
+    /// Start it with <see cref="GatewayClient.StartAsync"/>, then await
+    /// <see cref="FakeDiscordGateway.WaitForReadyAsync(GatewayClient, CancellationToken)"/>. Nothing reaches the network:
+    /// every connection is in memory, with uncompressed JSON text frames.
     /// </para>
     /// <para>
     /// <see cref="GatewayClient.Rest"/> is wired like a client from <see cref="CreateRestClient"/>: its own in-memory
-    /// handler and rate limit manager, the bot token, this fake's state and journal. Gateway compression is disabled and
-    /// its cache starts empty. Disposing the client also disposes its REST client, without closing the fake; disposing
-    /// the fake makes later requests and <see cref="GatewayClient.StartAsync"/> through it throw
-    /// <see cref="ObjectDisposedException"/>.
+    /// handler and rate limit manager, the bot token, this fake's state and journal. Disposing the client also disposes its
+    /// REST client, without closing the fake nor another client; its session stays resumable until the fake is disposed.
+    /// Dispose the client before the fake: disposing the fake cuts the connection and makes later requests and
+    /// <see cref="GatewayClient.StartAsync"/> through it throw <see cref="ObjectDisposedException"/>.
     /// </para>
     /// </remarks>
     /// <returns>A new <see cref="GatewayClient"/>; the caller disposes it.</returns>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    public GatewayClient CreateGatewayClient()
+    public GatewayClient CreateGatewayClient(GatewayClientConfiguration? configuration = null)
     {
         ThrowIfDisposed();
-        return GatewayClientFactory.Create(_context, Token);
+        return GatewayClientFactory.Create(_context, _gateway, Token, configuration);
+    }
+
+    /// <summary>Creates a caller-owned NetCord sharded gateway client connected to this fake's in-memory Gateway.</summary>
+    /// <param name="configuration">
+    /// The bot's configuration, or <see langword="null"/> for one shard. Rewired like <see cref="CreateGatewayClient"/>, per
+    /// shard. Without <c>TotalShardCount</c> (and without <c>ShardRange</c>) the client has one shard; without
+    /// <c>MaxConcurrency</c>, every shard starts together.
+    /// </param>
+    /// <remarks>
+    /// Start it with <see cref="ShardedGatewayClient.StartAsync"/>, then await
+    /// <see cref="FakeDiscordGateway.WaitForReadyAsync(ShardedGatewayClient, CancellationToken)"/>. An explicit
+    /// <c>MaxConcurrency</c> below the shard count makes NetCord wait five real seconds per bucket. Dispose the client before the fake.
+    /// </remarks>
+    /// <returns>A new <see cref="ShardedGatewayClient"/>; the caller disposes it.</returns>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public ShardedGatewayClient CreateShardedGatewayClient(ShardedGatewayClientConfiguration? configuration = null)
+    {
+        ThrowIfDisposed();
+        return GatewayClientFactory.CreateSharded(_context, _gateway, Token, configuration);
     }
 
     /// <summary>Closes the fake and invalidates its transports and builders.</summary>
-    /// <remarks>Idempotent. Later seeding, client creation, interception or request through an older client throws <see cref="ObjectDisposedException"/>.</remarks>
+    /// <remarks>
+    /// Idempotent. Later seeding, client creation, interception or request through an older client throws
+    /// <see cref="ObjectDisposedException"/>. Gateway connections are cut without close, like a network failure; a pending
+    /// <see cref="FakeDiscordGateway.FlushAsync"/> throws <see cref="ObjectDisposedException"/>.
+    /// </remarks>
     /// <returns>A completed task.</returns>
     public ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 0)
         {
+            _gateway.Close();
             _context.Close();
             Interactions.Close();
         }

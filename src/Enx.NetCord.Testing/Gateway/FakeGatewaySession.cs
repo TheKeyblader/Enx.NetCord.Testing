@@ -1,0 +1,91 @@
+using System.Globalization;
+using NetCord.Gateway;
+
+namespace Enx.NetCord.Testing.Gateway;
+
+/// <summary>
+/// One Gateway session (ADR 0009, § 2): ready while bound to a connection, detached (resumable) otherwise, until it ends.
+/// Every member is read and written under the Gateway lock of <see cref="FakeGatewayServer"/>.
+/// </summary>
+internal sealed class FakeGatewaySession
+{
+    private readonly List<(int Sequence, byte[] Frame)> _retained = [];
+
+    /// <summary>Initializes a new instance of the <see cref="FakeGatewaySession"/> class.</summary>
+    /// <param name="number">The order of the session in the fake, from 1.</param>
+    /// <param name="provider">The provider whose connection identified.</param>
+    /// <param name="shardId">The shard ID.</param>
+    /// <param name="shardCount">The shard count.</param>
+    /// <param name="intents">The intents sent in IDENTIFY.</param>
+    /// <param name="bound">The last change number already reflected in the projection taken at IDENTIFY.</param>
+    public FakeGatewaySession(long number, FakeWebSocketConnectionProvider provider, int shardId, int shardCount, GatewayIntents intents, long bound)
+    {
+        Number = number;
+        Id = number.ToString("x32", CultureInfo.InvariantCulture);
+        Provider = provider;
+        ShardId = shardId;
+        ShardCount = shardCount;
+        Intents = intents;
+        Bound = bound;
+    }
+
+    /// <summary>Gets the order of the session in the fake.</summary>
+    public long Number { get; }
+
+    /// <summary>Gets the <c>session_id</c>: 32 hexadecimal digits of <see cref="Number"/>, deterministic per fake.</summary>
+    public string Id { get; }
+
+    /// <summary>Gets the provider (one per client and per shard) whose connection created the session.</summary>
+    public FakeWebSocketConnectionProvider Provider { get; }
+
+    /// <summary>Gets the shard ID.</summary>
+    public int ShardId { get; }
+
+    /// <summary>Gets the shard count.</summary>
+    public int ShardCount { get; }
+
+    /// <summary>Gets the intents sent in IDENTIFY.</summary>
+    public GatewayIntents Intents { get; }
+
+    /// <summary>Gets the barrier of IDENTIFY: facts numbered at or below it are already in the projection and are ignored for this session.</summary>
+    public long Bound { get; }
+
+    /// <summary>Gets the last sequence number sent, <c>s</c>; 0 before READY.</summary>
+    public int Sequence { get; private set; }
+
+    /// <summary>Gets or sets the connection the session is bound to; <see langword="null"/> while detached or ended.</summary>
+    public FakeWebSocketConnection? Connection { get; set; }
+
+    /// <summary>Gets a value indicating whether the session is over.</summary>
+    public bool Ended { get; private set; }
+
+    /// <summary>Gets a value indicating whether the session is bound to a connection.</summary>
+    public bool IsReady => !Ended && Connection is not null;
+
+    /// <summary>Numbers a dispatch: the next <c>s</c>.</summary>
+    /// <returns>The sequence number.</returns>
+    public int NextSequence() => ++Sequence;
+
+    /// <summary>Retains a serialized dispatch for a later RESUME.</summary>
+    /// <param name="sequence">Its sequence number.</param>
+    /// <param name="frame">The frame.</param>
+    public void Retain(int sequence, byte[] frame) => _retained.Add((sequence, frame));
+
+    /// <summary>Gets the retained dispatches numbered after <paramref name="sequence"/>, in order.</summary>
+    /// <param name="sequence">The last sequence the client received.</param>
+    /// <returns>The frames to replay.</returns>
+    public IEnumerable<byte[]> RetainedAfter(int sequence) => _retained.Where(x => x.Sequence > sequence).Select(x => x.Frame);
+
+    /// <summary>Ends the session: it is detached and can no longer be resumed.</summary>
+    public void End()
+    {
+        Ended = true;
+        Connection = null;
+        _retained.Clear();
+    }
+
+    /// <summary>Tells whether a guild event belongs to this session's shard (ADR 0009, § 6).</summary>
+    /// <param name="guildId">The guild, or <see langword="null"/> for an event without guild (shard 0 only).</param>
+    /// <returns><see langword="true"/> when the session receives it.</returns>
+    public bool OwnsGuild(ulong? guildId) => guildId is { } id ? (int)((id >> 22) % (ulong)ShardCount) == ShardId : ShardId == 0;
+}
