@@ -59,22 +59,64 @@ description: Recette pour ajouter un type d'interaction (slash/user/message comm
   `Discord.SerializerOptions` (`JsonTypeInfo<JsonInteraction>`) → `Interaction.CreateFromJson(json,
   guild: null, delegate, client)`. Le delegate dépend du transport : `Gateway` ⇒
   `client.SendInteractionResponseAsync` (pipeline REST) ; `Http` ⇒ `callback.Serialize()`,
-  `null` rendu, seconde réponse ⇒ `InvalidOperationException`. **Point d'accroche de M2-02** :
-  le delegate `Http` de `FakeDiscordInteractions.CreateResponder` doit appeler l'entrée inline
-  au lieu de jeter le corps.
+  `null` rendu, seconde réponse ⇒ `InvalidOperationException`. Le delegate `Http` lit les octets
+  de `callback.Serialize()` et appelle `FakeDiscordInteractions.RespondInline(id, mediaType, bytes)`.
+- **Réponse initiale (M2-02), une capture pour deux entrées** :
+  - Lecteur unique `Rest/Routes/Interactions/InteractionCallbackValidators.TryRead(body, id, token,
+    entry, attemptKey, …)` (JSON ou multipart, sans état) ; la route REST et l'entrée inline
+    l'appellent, puis `FakeDiscordState.RespondToInteraction(InteractionCallbackInput)` (sans
+    `StateCaller`, portée du jeton ; `Token` `null` = entrée inline). Ordre : existence/jeton →
+    3 s (`InitialResponseDeadline`, borne exclusive, comparé jamais attendu) → acquittement →
+    `AllowedCallbackTypes(interactionType)` → état (salon, message du composant).
+  - Le refus rend `InteractionCallbackOutcome.Refusal` ; `InteractionCallbackRefusals.StatusOf`
+    donne `(status, code)` aux deux entrées. Un refus ne commit rien mais est **gardé avec
+    l'interaction** (`InteractionEntity.Refusals`, observation) avec le `Δ` comparé et la clé de
+    tentative : pour REST, passer le `byte[]` du corps (`MemoryMarshal.TryGetArray` sur
+    `request.Body.Content`), c'est le même tableau que `RestAttempt.RequestBody`, ce qui permet à
+    `RejectedCallbacks` de relier l'entrée du journal au `Δ` de la règle.
+  - `RejectedCallbacks` = tentatives du journal sur `/interactions/{interaction_id}/{interaction_token}/callback`
+    pour cet ID avec statut ≥ 400 (interception, validation, 404 d'une route non implémentée
+    compris : type `null` si le corps n'a pas été lu) + refus inline (placés après les tentatives
+    REST journalisées avant eux).
+  - `Elapsed` : le `Δ` de la règle pour un refus d'état ; sinon (validation, interception)
+    `attempt.RecordedAt − interaction.CreatedAt` (`RestAttempt.RecordedAt`, posé une fois par le
+    pipeline à l'enregistrement), ou l'horloge lue par l'entrée inline au moment du refus. **Une
+    photographie ne lit jamais l'horloge** : deux `TakeResult` donnent les mêmes valeurs.
+  - Réponse `with_response` : `response_message_loading` se lit dans les drapeaux du message
+    stocké (`LOADING` 128), jamais dans le type de callback ; un 6/7 rend toujours le message du
+    composant dans `InteractionCallbackOutcome.Message` (`resource.message` est requis pour un 7).
+  - Messages : 4/5 créent un message du bot (type 20, 23 pour un menu contextuel) ; **éphémère =
+    hors de `_messages`** (`_ephemeralMessages`, inconnu des routes de salon, sans
+    `last_message_id`), mais `MessageCreated` publié avec le drapeau 64 : la Gateway (M3-03) doit
+    le filtrer. 5 = `LOADING` (+ `EPHEMERAL` seul admis). 6/7 agissent sur
+    `InteractionSnapshot.SourceMessageId` (à renseigner par les requêtes de composant, M2-05).
+    1, 6, 8, 9, 12 acquittent sans fait.
+  - `InteractionResult.Response` se construit par `MessageWire.ToResponse` → `FakeDiscordJsonContext`
+    → `JsonMessage` (`Discord.SerializerOptions`) → `new RestMessage(json, client)` ; les choix
+    d'autocomplétion par `new ApplicationCommandOptionChoice(new JsonApplicationCommandOptionChoice { … })`
+    (setters publics, pas de sérialiseur).
+  - Piège NetCord : `InteractionCallbackResponseResource` déréférence `resource` sans garde ;
+    `with_response` sur 1/5/6/8/9 (sans `resource` selon la spec) ferait lever NetCord.
+  - Piège de test : `MessageType.ApplicationCommand` (20) et `ContextMenuCommand` (23) dans NetCord.
 - Le client par défaut est **possédé par le fake** (un seul, créé paresseusement, disposé par
   `FakeDiscord.DisposeAsync`) : l'objet `Interaction` reste utilisable après `ExecuteAsync`.
 - Tests : la relecture par NetCord prouve l'objet reçu ; la **forme JSON** se teste sur les
   octets de `discord.Interactions.Materialize(request, InteractionDelivery.Direct)` (interne).
-- Les routes à jeton de M2-02/M2-03 appelleront `FindInteractionByToken` depuis `Rest/` : ce
-  membre sans `StateCaller` doit alors être ajouté explicitement à `AllowedUnguardedMembers`
-  (`tests/…/Architecture/RestIsolationTests.cs`), comme le prévoit son commentaire.
+- Route de callback (M2-02) : `Rest/Routes/Interactions/InteractionRoutes.cs`, enregistrée dans
+  `RestRoutes.Bindings`. Elle appelle `FakeDiscordState.RespondToInteraction` (portée du jeton,
+  sans `StateCaller`), membre autorisé dans `AllowedUnguardedMembers` de
+  `tests/…/Architecture/RestIsolationTests.cs` ; toute autre opération d'état à jeton appelée
+  depuis `Rest/` (routes `/webhooks/…` de M2-03) doit y être ajoutée de la même façon. Les refus
+  passent par `InteractionCallbackRefusals.ToError` (fabriques `DiscordError.UnknownInteraction()`
+  404 `10062`, `InteractionAlreadyAcknowledged()` 400 `40060`,
+  `InvalidInteractionCallbackType(allowed)` 400 `50035` sur `type`) ; `StatusOf` donne le même
+  couple à l'entrée inline. Tests de route : `tests/Enx.NetCord.Testing.Tests/Rest/Interactions/` ;
+  scénarios de conformité : `tests/Enx.NetCord.Testing.Conformance/Rest/` (transport `Gateway`).
 - Puis via un `GatewayClient` (dispatch `INTERACTION_CREATE`, M3-08) ou via HTTP (Hosting, M5-02).
-- Résultat `InteractionResult` (ADR 0007 § 4), photographie détachée : `InteractionId` (M2-01) ;
-  avec M2-02/M2-03 : `Callback` (`InteractionCallbackSnapshot` : `Type`, `Data`, `IsDeferred`,
-  `IsEphemeral`), `Response` (réponse originale dans son état courant, `RestMessage`),
-  `Followups`, `Modal`, `AutocompleteChoices` (lus dans l'état), `Requests` et
-  `RejectedCallbacks` (observations du journal).
+- Résultat `InteractionResult` (ADR 0007 § 4), photographie détachée (`FakeDiscordInteractions.TakeResult`) :
+  `InteractionId`, `Callback` (`InteractionCallbackSnapshot` : `Type`, `Data`, `IsDeferred`,
+  `IsEphemeral`, `Entry`), `Response`, `Modal`, `AutocompleteChoices`, `RejectedCallbacks` (M2-02) ;
+  `Followups`, `Requests`, `GetResult`, `WaitForAsync` viendront avec M2-03 (ajouts sans casse).
 - Règles : un seul callback initial → sinon `40060`; followup/edit avant callback → `10015 Unknown Webhook`;
   token expiré (15 min via `TimeProvider`) → `50027 Invalid Webhook Token`; modal en réponse
   à un modal/autocomplete → `50035`.
@@ -99,7 +141,8 @@ Tout handler REST enregistré, y compris les routes à jeton
 (`POST /interactions/{interaction_id}/{interaction_token}/callback`,
 `/webhooks/{webhook_id}/{webhook_token}…`), exige **au moins un** test non ignoré
 `[Parity("METHOD /path")]` (clé exacte de la route) dans
-`tests/Enx.NetCord.Testing.Conformance/Interactions/` (le créer s'il n'existe pas).
+`tests/Enx.NetCord.Testing.Conformance/Rest/`, à côté des autres familles (la route de callback :
+`InteractionCallbackConformanceTests.cs`, M2-02).
 
 Le test exécute une interaction **en transport `Gateway`** : la réponse initiale part en REST.
 L'entrée inline du transport `Http` ne passe pas par le journal REST, donc `Conforms(…,

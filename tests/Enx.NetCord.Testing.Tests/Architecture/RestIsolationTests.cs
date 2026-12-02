@@ -33,6 +33,10 @@ public sealed class RestIsolationTests
         nameof(FakeDiscordState.UpdateUser),
         nameof(FakeDiscordState.GetOrCreateDmChannel),
         nameof(FakeDiscordState.Clock),
+        // Token-scoped route (POST /interactions/{id}/{token}/callback): the scope is the interaction resolved by its token,
+        // so there is neither GuildAccess nor StateCaller and the bot's membership is not checked (docs/architecture.md § REST,
+        // ADR 0004 amendment 04B).
+        nameof(FakeDiscordState.RespondToInteraction),
     ];
 
     private const BindingFlags InstanceMembers =

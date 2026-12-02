@@ -2,7 +2,7 @@
 
 <!-- Baseline 2026-11-25 : discord-api-docs@62ab2d50 (developers/interactions/*.mdx, developers/components/reference.mdx) et NetCord@bb5f4e13 (InteractionType.cs, ApplicationCommandType.cs, ApplicationCommandOptionType.cs, Rest/InteractionCallbackType.cs, Components/ComponentType.cs, *Interaction.cs, NetCord.Services). Maintenue par les agents (skill discord-parity). -->
 
-Progression `Fake` (hors ➖) : ✅ **2** · 🟡 **21** · ⬜ **60** · ⛔ **0** — ➖ **2**
+Progression `Fake` (hors ➖) : ✅ **2** · 🟡 **34** · ⬜ **47** · ⛔ **0** — ➖ **2**
 
 Légende — `NetCord` : type/classe NetCord correspondant (vide ⇒ non supporté). `Fake` : ⬜ · 🟡 · ✅ · ➖ · ⛔. `Tests` : ⬜ / ✅ (`[Parity("<clé>")]`).
 
@@ -59,28 +59,28 @@ Légende — `NetCord` : type/classe NetCord correspondant (vide ⇒ non support
 
 | Clé | Discord | NetCord (`InteractionCallbackType`) | Fake | Tests | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `callback:1` | PONG | `Pong` | ⬜ | ⬜ | |
-| `callback:4` | CHANNEL_MESSAGE_WITH_SOURCE | `Message` | ⬜ | ⬜ | crée le message (flags EPHEMERAL, IS_COMPONENTS_V2) |
-| `callback:5` | DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE | `DeferredMessage` | ⬜ | ⬜ | |
-| `callback:6` | DEFERRED_UPDATE_MESSAGE | `DeferredModifyMessage` | ⬜ | ⬜ | composants uniquement |
-| `callback:7` | UPDATE_MESSAGE | `ModifyMessage` | ⬜ | ⬜ | composants uniquement |
-| `callback:8` | APPLICATION_COMMAND_AUTOCOMPLETE_RESULT | `Autocomplete` | ⬜ | ⬜ | ≤ 25 choix |
-| `callback:9` | MODAL | `Modal` | ⬜ | ⬜ | interdit en réponse à modal/autocomplete |
+| `callback:1` | PONG | `Pong` | 🟡 | ✅ | M2-02 : n'est permis que pour `PING` ; une commande qui répond `Pong` est refusée `50035` (code : hypothèse, PAR-ERR-01). Aucune requête `PING` publique (NetCord.Hosting y répond seul, M5-02). Refus prouvé par la route REST (`RestException` `50035` sur `type`) et par l'entrée inline (transport `Http`) |
+| `callback:4` | CHANNEL_MESSAGE_WITH_SOURCE | `Message` | 🟡 | ✅ | M2-02 (ADR 0007 § 6) : vrai message de l'état, auteur le bot, type 20 (23 pour une commande de menu), `content`/`tts`/`embeds`/`allowed_mentions`/pièces jointes multipart lus comme un message, drapeaux limités à SUPPRESS_EMBEDS, EPHEMERAL, SUPPRESS_NOTIFICATIONS, IS_VOICE_MESSAGE, IS_COMPONENTS_V2 ; réponse vide ⇒ `50006` ; fait `MessageCreated`. Manque : composants et sondage acceptés mais non modélisés (`Response.Components` vide, `Callback.Data` les garde), `webhook_id`/`application_id`/`interaction_metadata` absents du message (M2-15). Prouvé par la route REST (204, message relisible par `GET …/messages/{id}`) et par l'entrée inline |
+| `callback:5` | DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE | `DeferredMessage` | 🟡 | ✅ | M2-02 : message vide avec `LOADING` (128), plus `EPHEMERAL` si demandé ; les autres drapeaux et le contenu sont ignorés (`receiving-and-responding.mdx:304` ; ignorer plutôt que refuser : hypothèse). Prouvé par la route REST et par l'entrée inline. L'édition par `@original` relève de M2-03 |
+| `callback:6` | DEFERRED_UPDATE_MESSAGE | `DeferredModifyMessage` | 🟡 | ✅ | M2-02 : refusé `50035` hors composant et modal (prouvé sur une commande) ; le chemin accepté (acquitte, `Response` = message du composant) est codé mais ne peut être exercé qu'avec les requêtes de composant (M2-05) |
+| `callback:7` | UPDATE_MESSAGE | `ModifyMessage` | 🟡 | ✅ | M2-02 : refusé `50035` hors composant et modal (prouvé) ; chemin accepté codé (édite le message du composant, `MessageEdited` ; message absent ⇒ `10008`, hypothèse) mais non exercé avant M2-05 |
+| `callback:8` | APPLICATION_COMMAND_AUTOCOMPLETE_RESULT | `Autocomplete` | 🟡 | ✅ | M2-02 : lecteur prouvé (≤ 25 choix ⇒ sinon `50035`, `name` 1-100, valeur chaîne ≤ 6000 ou nombre, `name_localizations`) ; refusé `50035` hors autocomplétion (prouvé sur une commande) ; `AutocompleteChoices` (`ApplicationCommandOptionChoice` NetCord) rempli quand une autocomplétion existera (M2-04). **Contradiction spec ↔ docs** : la spec (`ApplicationCommandOptionStringChoice.value`, `maxLength` 6000) autorise 6000 caractères par valeur chaîne, les docs 100 (`application-commands.mdx:155`, « up to 100 characters if string ») ; le fake suit la spec, plus permissive, pour ne pas refuser à tort une réponse que Discord accepterait (à confirmer, point utilisateur) |
+| `callback:9` | MODAL | `Modal` | 🟡 | ✅ | M2-02 : `Modal` (`custom_id` 1-100, `title` 1-45, `components` 1-40 selon la spec, JSON détaché non modélisé), sans message ; refusé sur une soumission de modal et une autocomplétion (matrice prouvée au niveau de l'état). Soumission du modal affiché : M2-05. **Contradiction spec ↔ docs** : la spec (`ModalInteractionCallbackRequestData.components`, `maxItems` 40) accepte 40 composants, les docs 1 à 5 (`receiving-and-responding.mdx:322`) ; le fake suit la spec, plus permissive (à confirmer, point utilisateur) |
 | `callback:10` | PREMIUM_REQUIRED (déprécié) | — | ➖ | ➖ | Déprécié côté Discord, absent de NetCord @bb5f4e13 |
-| `callback:12` | LAUNCH_ACTIVITY | `LaunchActivity` | ⬜ | ⬜ | enregistrement seulement |
-| `callback:with_response` | `?with_response=true` → `InteractionCallbackResponse` | `SendResponseAsync(withResponse: true)` | ⬜ | ⬜ | |
+| `callback:12` | LAUNCH_ACTIVITY | `LaunchActivity` | 🟡 | ✅ | M2-02 : acquitte sans message ni fait, accepté hors autocomplétion (portée : hypothèse, PAR-ERR-01) ; ID d'instance déterministe `i-{interaction_id}-activity` prêt pour `with_response` |
+| `callback:with_response` | `?with_response=true` → `InteractionCallbackResponse` | `SendResponseAsync(withResponse: true)` | 🟡 | ✅ | M2-02 : route REST, query booléenne (`True`/`true`/`1`, sinon `50035` `BOOLEAN_TYPE_COERCE`) ⇒ 200 et `InteractionCallbackResponse` (`interaction` avec `response_message_id`, `response_message_loading`, `response_message_ephemeral`), sinon 204. `resource` seulement pour 4 et 7 (message) et 12 (`activity_instance`, ID `i-{interaction_id}-activity`), comme le schéma de la spec : prouvé pour 4 (via NetCord) et 5 (sans `resource`, corps envoyé à la main) ; 7 attend les composants (M2-05), 12 non testé par la route. Piège NetCord : `InteractionCallbackResponseResource` déréférence `resource` sans garde, donc `withResponse: true` sur un callback 1, 5, 6, 8 ou 9 lève `NullReferenceException` si Discord omet `resource` comme le dit la spec (à confirmer, point utilisateur). Transport `Http` : `null`, comme NetCord.Hosting |
 
 ## Règles de cycle de vie
 
 | Clé | Règle | Fake | Tests | Notes |
 | --- | --- | --- | --- | --- |
-| `rule:single-ack` | 2e callback initial ⇒ `40060 Interaction has already been acknowledged` | ⬜ | ⬜ | |
+| `rule:single-ack` | 2e callback initial ⇒ `40060 Interaction has already been acknowledged` | 🟡 | ✅ | M2-02 : règle de la mutation d'état (prouvée par `RespondToInteraction`), ordre existence → délai → acquittement → type ; en transport `Http`, une seconde réponse inline lève `InvalidOperationException` sans tentative (ADR 0007 § 3). Prouvé aussi par la route REST (second `SendResponseAsync` ⇒ `RestException` `40060`, première réponse conservée) et par l'entrée inline après une réponse REST (refus tracé sans exception). Statut 400 : hypothèse (PAR-ERR-01) |
 | `rule:token-15min` | token webhook valable 15 min ⇒ `50027 Invalid Webhook Token` | ⬜ | ⬜ | `TimeProvider` |
-| `rule:3s-deadline` | callback après 3 s ⇒ `10062 Unknown interaction` (opt-in) | ⬜ | ⬜ | désactivé par défaut |
+| `rule:3s-deadline` | callback après 3 s ⇒ `10062 Unknown interaction` | 🟡 | ✅ | M2-02 : toujours actif, **comparé** et jamais attendu (ADR 0007 § 5) : `Δ` = horloge du fake − création, borne exclusive (3 s exactement ⇒ refus) ; avec l'horloge figée par défaut `Δ` vaut 0. Refus lisible dans `RejectedCallbacks` (`Elapsed` = `Δ` comparé). Prouvé par la route REST (`RestException` `10062`, `Elapsed` dans `RejectedCallbacks`) et par l'entrée inline. Statut 404 et code : hypothèse corroborée par fauxcord (PAR-ERR-01) |
 | `rule:original-response` | GET/PATCH/DELETE `@original` | ⬜ | ⬜ | cf. rest.md `/webhooks/{application_id}/{interaction_token}/messages/@original` |
 | `rule:followups` | followups `POST /webhooks/{application_id}/{token}` + edit/delete | ⬜ | ⬜ | |
-| `rule:ephemeral` | flag 64 : invisible pour les autres, non relisible par REST bot | ⬜ | ⬜ | |
-| `rule:modal-origin` | modal seulement depuis commande/composant | ⬜ | ⬜ | |
+| `rule:ephemeral` | flag 64 : invisible pour les autres, non relisible par REST bot | 🟡 | ✅ | M2-02 (ADR 0007 § 6) : la réponse éphémère est un message de l'état gardé **hors du salon** (`10008` par `GET …/messages/{id}`, absente de la liste, `last_message_id` inchangé), lisible dans `InteractionResult.Response` ; son fait `MessageCreated` porte le drapeau 64 et M3-03 devra le filtrer. Lecture par les routes à jeton : M2-03. Absence de dispatch : hypothèse (PAR-ERR-01) |
+| `rule:modal-origin` | modal seulement depuis commande/composant | 🟡 | ✅ | M2-02 : matrice des types permis par type d'interaction (`receiving-and-responding.mdx:266-282`) : 9 refusé pour une soumission de modal, un `PING` et une autocomplétion (`50035`, hypothèse) ; prouvée au niveau de l'état, faute de requêtes de modal et d'autocomplétion (M2-04, M2-05) |
 
 ## Composants (`ComponentType`)
 
@@ -113,8 +113,8 @@ Légende — `NetCord` : type/classe NetCord correspondant (vide ⇒ non support
 
 | Clé | Cible | Fake | Tests | Notes |
 | --- | --- | --- | --- | --- |
-| `harness:direct-gateway-transport` | voie directe, transport `Gateway` : `request.ExecuteAsync(handler)`, réponse initiale par `POST /interactions/{interaction_id}/{interaction_token}/callback` | 🟡 | ✅ | M2-01 : la réponse part bien en REST ; la route de callback n'est pas implémentée avant M2-02 (404 code `0` en mode `Lenient`) |
-| `harness:direct-http-transport` | voie directe, transport `Http` : réponse inline, `null` même avec `withResponse`, seconde réponse ⇒ `InvalidOperationException` | 🟡 | ✅ | M2-01 : contrat du delegate tenu ; l'entrée inline qui capture la réponse relève de M2-02 |
+| `harness:direct-gateway-transport` | voie directe, transport `Gateway` : `request.ExecuteAsync(handler)`, réponse initiale par `POST /interactions/{interaction_id}/{interaction_token}/callback` | 🟡 | ✅ | M2-01 : la réponse part bien en REST. M2-02 : la route de callback est enregistrée ; la réponse est acceptée (204, ou 200 avec `withResponse`) et se lit dans `InteractionResult` (`Callback.Entry` = `Rest`, `Response`) ; un refus lève la `RestException` de Discord (`10062`, `40060`, `50035`, `50006`) et figure dans `RejectedCallbacks`, interceptions comprises. Manque : `Interaction.Guild` (M2-10) |
+| `harness:direct-http-transport` | voie directe, transport `Http` : réponse inline, `null` même avec `withResponse`, seconde réponse ⇒ `InvalidOperationException` | 🟡 | ✅ | M2-02 : l'entrée inline applique le même lecteur (`InteractionCallbackValidators`) et la même mutation d'état que la route REST, sans journal ; un refus n'est jamais signalé au bot et se lit dans `RejectedCallbacks` (entrée `Inline`). Manque : la voie HTTP signée (M5-02) |
 | `services:application-commands` | `ApplicationCommandService<TContext>` (Gateway et Http contexts) | ⬜ | ⬜ | |
 | `services:register-commands` | `CreateCommandsAsync` ⇒ `PUT /applications/{id}/commands` cohérent | ⬜ | ⬜ | |
 | `services:autocomplete` | `IAutocompleteProvider` via `AutocompleteInteraction` | ⬜ | ⬜ | |

@@ -117,6 +117,16 @@ public sealed class FakeDiscord : IAsyncDisposable
         return RestClientFactory.Create(_context, Token);
     }
 
+    /// <summary>Creates a client without token, for the routes that accept anonymous callers (tests only).</summary>
+    /// <remarks>Wired like <see cref="CreateRestClient"/> (own in-memory handler and no-wait rate limit manager, this fake's state and journal), minus the <c>Authorization</c> header.</remarks>
+    /// <returns>A new <see cref="RestClient"/>; the caller disposes it.</returns>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    internal RestClient CreateAnonymousRestClient()
+    {
+        ThrowIfDisposed();
+        return new RestClient(RestClientFactory.CreateConfiguration(_context));
+    }
+
     /// <summary>Creates a caller-owned NetCord gateway client whose REST client targets this fake.</summary>
     /// <remarks>
     /// <para>
