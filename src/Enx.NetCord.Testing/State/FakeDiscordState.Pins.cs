@@ -18,7 +18,9 @@ internal sealed partial class FakeDiscordState
     /// Discord fires <c>MESSAGE_UPDATE</c>), a <see cref="ChannelPinsUpdated"/> and a <see cref="MessageCreated"/> for the
     /// <c>CHANNEL_PINNED_MESSAGE</c> system message (type 6) that points at the pinned one and is authored by <paramref name="userId"/>.
     /// The pin counts in the channel's <c>last_message_id</c> like any message. The permission (<c>PIN_MESSAGES</c>) is not computed
-    /// yet (M4-REST-05).
+    /// yet (M4-REST-05). The checks run in this order, as for <see cref="AddReaction"/>: the message and its type, the user
+    /// (<see cref="StateFailureKind.UnknownUser"/>), the participants of a private channel (<see cref="StateFailureKind.NotChannelRecipient"/>),
+    /// idempotence, then <see cref="StateFailureKind.MaxPins"/>.
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
@@ -43,6 +45,12 @@ internal sealed partial class FakeDiscordState
             if (!_users.TryGetValue(userId, out var pinner))
             {
                 return new StateFailure(StateFailureKind.UnknownUser, userId);
+            }
+
+            if (!MayActIn(channel, userId))
+            {
+                // In a private channel only the bot and its recipients act (ADR 0014); REST is always the bot, so only the seed meets this.
+                return new StateFailure(StateFailureKind.NotChannelRecipient, channel.Id);
             }
 
             if (message.PinnedAt is not null)

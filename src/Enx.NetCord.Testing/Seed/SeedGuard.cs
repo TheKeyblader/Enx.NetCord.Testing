@@ -90,6 +90,44 @@ internal static class SeedGuard
         Unwrap(result);
     }
 
+    /// <summary>Removes a member through the state, as the fixture caller: the operation of <c>DELETE /guilds/{guild_id}/members/{user_id}</c>, with no REST request.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="ownerId">The stored owner of the guild.</param>
+    /// <param name="userId">The member to remove.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild or the user does not exist in this fake, the user is not a member, or the user owns the guild.</exception>
+    public static void RemoveMember(FakeDiscord fake, ulong guildId, ulong ownerId, ulong userId)
+    {
+        fake.ThrowIfDisposed();
+        var result = fake.State.RemoveGuildMember(StateCaller.Fixture, guildId, userId);
+
+        // Only the owner protection yields MissingPermissions for the fixture caller (the bot rule is the route's alone).
+        // The owner check keeps that assumption honest: any other cause falls through to the generic description of Unwrap.
+        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.MissingPermissions && userId == ownerId)
+        {
+            throw new InvalidOperationException($"User {userId} owns guild {guildId} and cannot be removed: the owner stays a member.");
+        }
+
+        Unwrap(result);
+    }
+
+    /// <summary>Makes a user pin a message through the state, as the fixture caller: the operation of <c>PUT /channels/{channel_id}/messages/pins/{message_id}</c>.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="channelId">The channel of the message.</param>
+    /// <param name="messageId">The message to pin.</param>
+    /// <param name="userId">The user who pins.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The channel, the message or the user does not exist in this fake, the user is not a participant of a private channel, the message is a system message
+    /// that cannot be pinned, or the channel already has 250 pinned messages.
+    /// </exception>
+    public static void PinMessage(FakeDiscord fake, ulong channelId, ulong messageId, ulong userId)
+    {
+        fake.ThrowIfDisposed();
+        Unwrap(fake.State.PinMessage(StateCaller.Fixture, channelId, messageId, userId));
+    }
+
     /// <summary>Returns the value of a successful state result, or throws the seed-style error for its failure.</summary>
     /// <typeparam name="T">The value type.</typeparam>
     /// <param name="result">The result.</param>
@@ -117,6 +155,7 @@ internal static class SeedGuard
             StateFailureKind.MaxGuildChannels => $"Guild {failure.ResourceId} already has 500 channels.",
             StateFailureKind.MissingAccess => $"The bot cannot access resource {failure.ResourceId}.",
             StateFailureKind.MaxPins => $"Channel {failure.ResourceId} already has 250 pinned messages.",
+            StateFailureKind.CannotExecuteOnSystemMessage => $"Message {failure.ResourceId} is a system message and cannot be pinned: only a default message or a reply can.",
             StateFailureKind.MaxGroupDms => "The bot already belongs to 10 group DMs.",
             StateFailureKind.NotChannelRecipient => $"The user is not a participant of private channel {failure.ResourceId}: only the bot and the recipients of a DM or group DM write or react in it.",
             _ => failure.ToString(),
