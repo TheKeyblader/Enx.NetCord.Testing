@@ -61,6 +61,33 @@ internal static class SeedGuard
         Unwrap(fake.State.AddReaction(StateCaller.Fixture, channelId, messageId, parsed, userId, burst));
     }
 
+    /// <summary>Bans a user through the state, as the fixture caller: the operation of <c>PUT /guilds/{guild_id}/bans/{user_id}</c>, with no message purge.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="userId">The user to ban.</param>
+    /// <param name="reason">The reason, or <see langword="null"/> for none.</param>
+    /// <exception cref="ArgumentException"><paramref name="userId"/> is the bot.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild or the user does not exist in this fake, or the user owns the guild.</exception>
+    public static void BanUser(FakeDiscord fake, ulong guildId, ulong userId, string? reason)
+    {
+        fake.ThrowIfDisposed();
+        if (userId == fake.ApplicationId)
+        {
+            throw new ArgumentException(
+                "The bot cannot be banned by the seed: removing the bot from a guild is a test command of the Gateway, and the seed lifts no ban.",
+                nameof(userId));
+        }
+
+        var result = fake.State.BanGuildUser(StateCaller.Fixture, new BanUserInput(guildId, userId, reason));
+        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.MissingPermissions)
+        {
+            throw new InvalidOperationException($"User {userId} owns guild {guildId} and cannot be banned: the owner stays a member.");
+        }
+
+        Unwrap(result);
+    }
+
     /// <summary>Returns the value of a successful state result, or throws the seed-style error for its failure.</summary>
     /// <typeparam name="T">The value type.</typeparam>
     /// <param name="result">The result.</param>
@@ -74,6 +101,7 @@ internal static class SeedGuard
         var message = failure.Kind switch
         {
             StateFailureKind.MemberAlreadyExists => $"User {failure.ResourceId} is already a member of the guild.",
+            StateFailureKind.UserBanned => $"User {failure.ResourceId} is banned from the guild and cannot be added until the ban is lifted through REST.",
             StateFailureKind.UnknownUser => $"User {failure.ResourceId} does not exist in this fake.",
             StateFailureKind.UnknownGuild => $"Guild {failure.ResourceId} does not exist in this fake.",
             StateFailureKind.UnknownChannel => $"Channel {failure.ResourceId} does not exist in this fake.",

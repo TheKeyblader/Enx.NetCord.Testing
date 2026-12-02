@@ -37,7 +37,7 @@ public sealed class BansConformanceTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        await rest.BanGuildUserAsync(guild.Id, alice, cancellationToken: Ct);
+        guild.Ban(alice);
 
         var ban = await rest.GetGuildBanAsync(guild.Id, alice, cancellationToken: Ct);
 
@@ -70,8 +70,8 @@ public sealed class BansConformanceTests
         var alice = guild.Member("alice");
         var bob = discord.Seed.User("bob");
         using var rest = discord.CreateRestClient();
-        await rest.BanGuildUserAsync(guild.Id, alice, properties: new RestRequestProperties { AuditLogReason = "r" }, cancellationToken: Ct);
-        await rest.BanGuildUserAsync(guild.Id, bob, cancellationToken: Ct);
+        guild.Ban(alice, "r");
+        guild.Ban(bob);
 
         var bans = await rest.GetGuildBansAsync(guild.Id).ToListAsync(Ct);
 
@@ -87,7 +87,7 @@ public sealed class BansConformanceTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        await rest.BanGuildUserAsync(guild.Id, alice, cancellationToken: Ct);
+        guild.Ban(alice);
 
         await rest.UnbanGuildUserAsync(guild.Id, alice, cancellationToken: Ct);
 

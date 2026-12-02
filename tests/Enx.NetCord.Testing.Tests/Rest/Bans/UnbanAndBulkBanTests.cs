@@ -23,7 +23,7 @@ public sealed class UnbanAndBulkBanTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        await rest.BanGuildUserAsync(guild.Id, alice, properties: new RestRequestProperties { AuditLogReason = "oops" }, cancellationToken: Ct);
+        guild.Ban(alice, "oops");
         using var subscription = discord.State.SubscribeGateway();
 
         await rest.UnbanGuildUserAsync(guild.Id, alice, cancellationToken: Ct);
@@ -45,7 +45,7 @@ public sealed class UnbanAndBulkBanTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        await rest.BanGuildUserAsync(guild.Id, alice, cancellationToken: Ct);
+        guild.Ban(alice);
         await rest.UnbanGuildUserAsync(guild.Id, alice, cancellationToken: Ct);
 
         guild.Member(alice);
@@ -79,7 +79,7 @@ public sealed class UnbanAndBulkBanTests
         await using var discord = FakeDiscord.Create();
         var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
         var carol = elsewhere.Member("carol");
-        discord.State.BanGuildUser(StateCaller.Fixture, new BanUserInput(elsewhere.Id, carol));
+        elsewhere.Ban(carol);
         using var rest = discord.CreateRestClient();
 
         var unknown = await Assert.ThrowsAsync<RestException>(() => rest.UnbanGuildUserAsync(424242, carol, cancellationToken: Ct));
@@ -104,7 +104,7 @@ public sealed class UnbanAndBulkBanTests
         var recent = general.Message("recent", alice, IdAt(Now - TimeSpan.FromMinutes(5), 1));
         var old = general.Message("old", alice, IdAt(Now - TimeSpan.FromHours(5), 2));
         using var rest = discord.CreateRestClient();
-        await rest.BanGuildUserAsync(guild.Id, already, properties: new RestRequestProperties { AuditLogReason = "first" }, cancellationToken: Ct);
+        guild.Ban(already, "first");
         using var subscription = discord.State.SubscribeGateway();
 
         var result = await rest.BanGuildUsersAsync(
@@ -139,7 +139,7 @@ public sealed class UnbanAndBulkBanTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        await rest.BanGuildUserAsync(guild.Id, alice, cancellationToken: Ct);
+        guild.Ban(alice);
         using var subscription = discord.State.SubscribeGateway();
 
         var exception = await Assert.ThrowsAsync<RestException>(
