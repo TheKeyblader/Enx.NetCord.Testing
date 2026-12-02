@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Enx.NetCord.Testing.Tests.Rest.Validation;
 
-/// <summary>The message readers shared by the message routes, the interaction callback and the webhook routes (<see cref="MessageFormReaders"/>).</summary>
+/// <summary>The message readers shared by the message routes, the interaction callback and, later, the webhook and follow-up routes (M2-03, M4-REST-02) (<see cref="MessageFormReaders"/>).</summary>
 public sealed class MessageFormReadersTests
 {
     private static JsonElement Root(string json)
@@ -148,13 +148,13 @@ public sealed class MessageFormReadersTests
     }
 
     [Theory]
-    [InlineData("""{"allowed_mentions":{"parse":["users"],"users":["5"]}}""", true, "users")]
-    [InlineData("""{"allowed_mentions":{"parse":["roles"],"roles":["5"]}}""", true, "roles")]
-    public void ReadAllowedMentions_ParseWithList_IsRefusedWhenAskedTo(string json, bool reject, string path)
+    [InlineData("""{"allowed_mentions":{"parse":["users"],"users":["5"]}}""", "users")]
+    [InlineData("""{"allowed_mentions":{"parse":["roles"],"roles":["5"]}}""", "roles")]
+    public void ReadAllowedMentions_ParseWithList_IsRefusedWhenAskedTo(string json, string path)
     {
         var errors = new FormErrors();
 
-        MessageFormReaders.ReadAllowedMentions(Root(json), errors, reject);
+        MessageFormReaders.ReadAllowedMentions(Root(json), errors, rejectParseWithList: true);
 
         Assert.False(errors.IsEmpty);
         Assert.Contains("MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", Codes(errors));
