@@ -686,7 +686,7 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
 
 - **Statut** : Ouvert
 - **Origine** : M3-ADR-09, ADR 0009 § 2, § 3 et « Hypothèses à confirmer »
-- **Concerne** : `gateway.md` `4001` à `4007`, `4010`, `4013`, `4014`, `RESUME`, `RESUMED`, `INVALID_SESSION` ; tests de M3-01, M3-04 et M3-05
+- **Concerne** : `gateway.md` `4001` à `4007`, `4012`, `4013` (ordre entre fautes, `intents` absent), `RESUME`, `RESUMED`, `INVALID_SESSION` ; tests de M3-01, M3-04 et M3-05. Les cas à faute unique de `4010`, `4014` et `op 2` sont documentés (✅) ; seuls l'ordre entre plusieurs fautes et l'`IDENTIFY` sans `intents` relèvent de ce point.
 - **Hypothèse** :
   1. ordre des refus d'`IDENTIFY` : 4004, 4010, 4013, 4014, 4011 ;
   2. `IDENTIFY` sans champ `intents` ⇒ 4013 ;
@@ -697,6 +697,11 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   7. `seq` trop grand ⇒ 4007 ;
   8. `RESUMED` porte un `s` ;
   9. `IDENTIFY` accepté sur la connexion qui vient de recevoir un op 9.
+  10. (ajout M3-01) `RESUME` sur une connexion déjà liée à une session ⇒ 4005 ;
+  11. (ajout M3-01) objet JSON sans `op` entier ⇒ 4002 ;
+  12. (ajout M3-01) `d` d'`IDENTIFY` ou de `RESUME` mal typé (ex. `token` nombre, `shard` chaîne) ⇒ 4001 ;
+  13. (ajout M3-01) URL `v=9` : le fake ne parle que la v10 (écart assumé, ADR 0009 § 1) et ferme en
+      4012 au premier message, sans `HELLO` ; Discord accepte encore la v9.
 - **Procédure** : client WebSocket brut sur `wss://gateway.discord.gg/?v=10&encoding=json`, bot de test.
   1. `IDENTIFY` avec jeton faux, shard `[5, 2]` et intents `1 << 30`, puis retirer une erreur à la fois ; noter le close code à chaque essai.
   2. `IDENTIFY` valide sans champ `intents`.
@@ -707,9 +712,14 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   7. `RESUME` avec `seq` = dernier `s` + 1000.
   8. `RESUME` valide : copier la frame `RESUMED`.
   9. `RESUME` d'une session inconnue, puis `IDENTIFY` sur la même connexion.
+  10. `IDENTIFY` valide, puis `RESUME` de cette même session sur la même connexion.
+  11. Envoyer `{"d":null}` puis (nouvelle connexion) `{"op":"x"}`.
+  12. `IDENTIFY` avec `"token": 1`, puis avec `"shard": "0"`.
+  13. Ouvrir `?v=9&encoding=json` : noter si `HELLO` arrive, puis envoyer `IDENTIFY`.
 - **Résultat attendu** : 1 ⇒ 4004, puis 4010, puis 4013 ; 2 ⇒ 4013 ; 3 ⇒ op 9 `false` ; 4 ⇒ op 9
   `false` sur B, A inchangée ; 5 ⇒ 4005 puis `RESUMED` ; 6 ⇒ op 11, puis 4003 deux fois ; 7 ⇒ 4007 ;
-  8 ⇒ `s` non nul ; 9 ⇒ op 9 puis `READY`.
+  8 ⇒ `s` non nul ; 9 ⇒ op 9 puis `READY` ; 10 ⇒ 4005 ; 11 ⇒ 4002 ×2 ; 12 ⇒ 4001 ×2 ; 13 ⇒ noter
+  (Discord : `HELLO` puis `READY` en v9 ; le fake : 4012).
 - **Si différent** : corriger l'ordre des contrôles et les tableaux de l'ADR 0009 § 2 et § 3, les
   tests de M3-01, M3-04 et M3-05, `gateway.md`.
 - **Réponse** : _(à remplir)_
