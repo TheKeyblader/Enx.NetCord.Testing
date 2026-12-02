@@ -37,6 +37,10 @@ public sealed class RestIsolationTests
         // so there is neither GuildAccess nor StateCaller and the bot's membership is not checked (docs/architecture.md § REST,
         // ADR 0004 amendment 04B).
         nameof(FakeDiscordState.RespondToInteraction),
+        // The pipeline's note of a callback attempt it refused before the handler (M2-16, ADR 0007 amendment 07B, § 5): same token-scoped
+        // route, keyed by the interaction ID alone, an observation that no handler reads. GetInteractionOutcome, which reads it back,
+        // stays forbidden to Rest/.
+        nameof(FakeDiscordState.RecordInteractionCallbackRefusal),
     ];
 
     private const BindingFlags InstanceMembers =
@@ -104,6 +108,7 @@ public sealed class RestIsolationTests
             nameof(FakeDiscordState.FindRole),
             nameof(FakeDiscordState.CreateGuild),
             nameof(FakeDiscordState.TakeProjection),
+            nameof(FakeDiscordState.GetInteractionOutcome),
         ];
 
         Assert.All(mustBeForbidden, name => Assert.Contains(name, Forbidden));

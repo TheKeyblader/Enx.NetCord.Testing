@@ -429,13 +429,7 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
-            foreach (var messageId in channel.MessageIds)
-            {
-                _messages.Remove(messageId);
-            }
-
-            _channels.Remove(channelId);
-            guild.ChannelIds.Remove(channelId);
+            RemoveChannelUnderLock(channel);
             Publish(new ChannelDeleted(NextChangeNumber(), snapshot));
 
             // A guild setting never points to a channel that is gone (hypothesis, M1-REST-06): the reference is cleared in the same
@@ -447,6 +441,48 @@ internal sealed partial class FakeDiscordState
             }
 
             return snapshot;
+        }
+    }
+
+    /// <summary>
+    /// Removes a channel from the state with all its messages, the ephemeral responses of interactions included, in the same commit
+    /// (ADR 0007, amendment 07B, § 3). It is the only place a channel leaves the state: every path that deletes one (a guild channel, a
+    /// category, a group DM the bot leaves, and later a thread or a deleted guild, channel by channel) goes through it, so that every
+    /// message, in either dictionary, always has its channel in the state. The function publishes no fact, for the channel or for a message:
+    /// the caller publishes what it needs (a <see cref="ChannelDeleted"/> for a deleted channel or a group DM left), and Discord sends no event
+    /// per message. The IDs stay in <see cref="_assigned"/>, so they are never reused. The interactions that answered in the channel
+    /// are kept; their message IDs just designate nothing any more. Call only under the lock.
+    /// </summary>
+    /// <param name="channel">The channel to remove.</param>
+    private void RemoveChannelUnderLock(ChannelEntity channel)
+    {
+        foreach (var messageId in channel.MessageIds)
+        {
+            _messages.Remove(messageId);
+        }
+
+        // An ephemeral response is not in the channel's index (it is kept apart): it is found through the channel it was created in.
+        List<ulong>? ephemeralIds = null;
+        foreach (var (messageId, message) in _ephemeralMessages)
+        {
+            if (message.ChannelId == channel.Id)
+            {
+                (ephemeralIds ??= []).Add(messageId);
+            }
+        }
+
+        if (ephemeralIds is not null)
+        {
+            foreach (var messageId in ephemeralIds)
+            {
+                _ephemeralMessages.Remove(messageId);
+            }
+        }
+
+        _channels.Remove(channel.Id);
+        if (channel.GuildId is { } guildId && _guilds.TryGetValue(guildId, out var guild))
+        {
+            guild.ChannelIds.Remove(channel.Id);
         }
     }
 }

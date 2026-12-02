@@ -29,8 +29,22 @@ internal static class InteractionRoutes
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
-        RouteBinding.Of("POST /interactions/{interaction_id}/{interaction_token}/callback", CreateResponse, ValidateCreateResponse),
+        RouteBinding.Of("POST /interactions/{interaction_id}/{interaction_token}/callback", CreateResponse, ValidateCreateResponse, RecordRefusal),
     ];
+
+    // An attempt the pipeline refused before the handler (structural validation, interception) is kept with its interaction, as the state keeps
+    // the refusals of its own rules (ADR 0007, amendment 07B, § 5). The route accepts the anonymous caller, so authentication never refuses here.
+    // The type is read with indulgence from the body as sent; an interaction this fake never created keeps nothing.
+    private static void RecordRefusal(FakeRestRequest request, HttpStatusCode status, int code, DateTimeOffset at)
+    {
+        if (!ulong.TryParse(request.RouteParameters["interaction_id"], NumberStyles.None, CultureInfo.InvariantCulture, out var interactionId))
+        {
+            return;
+        }
+
+        request.State.RecordInteractionCallbackRefusal(
+            interactionId, InteractionCallbackPeek.PeekType(request.Body), status, code, InteractionCallbackEntry.Rest, at);
+    }
 
     private static RestValidation ValidateCreateResponse(FakeRestRequest request)
     {
