@@ -297,20 +297,6 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   `EmbedValidation.cs`, `FakeDiscordState.Messages.cs`, `errors.md`, `rest.md` et les tests.
 - **Réponse** : _(à remplir)_
 
-### UR-012 — Erratum E-001 du contrat OpenAPI (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M1-T-01 (merge `01e6f35`) ; `tests/Enx.NetCord.Testing.Conformance/Contract/extract-openapi-contract.py` (`apply_errata`) ; roadmap `PAR-SPEC-01`
-- **Concerne** : `errors.md` `50035` ; `ChannelsConformanceTests`, `ContractInfrastructureTests`
-- **Décision** : la spec OpenAPI type `code` des erreurs de champ du `50035` en `integer`
-  (schéma générique `Error`, `openapi.json:43688`) ; les docs officielles
-  (`developers/reference.mdx:44-106`) et le vrai Discord renvoient une chaîne
-  (`BASE_TYPE_REQUIRED`). L'extrait commité substitue un schéma `FieldError` à code chaîne ; le
-  script échoue si la spec change de forme, pour retirer l'erratum le moment venu.
-- **Action possible** : signaler l'écart en amont (issue `discord/discord-api-spec`) — action
-  externe, laissée à ton initiative.
-- **Réponse** : _(à remplir)_
-
 ### UR-014 — Réactions : codes et règles d'emoji (`test-manuel`)
 
 - **Statut** : Ouvert
@@ -336,14 +322,6 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
 - **Si différent** : corriger `State/Reactions.cs` (parseur), `FakeDiscordState.Reactions.cs`, `ReactionValidators.cs`, `errors.md`, `rest.md` et les tests.
 - **Réponse** : _(à remplir)_
 
-### UR-015 — Seed des réactions (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M1-REST-04
-- **Concerne** : API publique `SeededTextChannel.Reaction(messageId, emoji, userId, burst = false)` (et `SeededVoiceChannel.Reaction`)
-- **Décision** : une méthode sur la poignée de salon, à côté de `Message`, pour semer la réaction d'un autre utilisateur (seul moyen de tester `DELETE …/{user_id}` et le listing) ; `burst: true` sème une super réaction, que le `PUT` du bot ne crée jamais (la spec n'a pas de `type` sur le `PUT`). Alternative écartée : une poignée de message (`channel.Message(...)` rendrait un `SeededMessage` portant `Reaction`), qui changerait le type de retour de `Message` (un ID aujourd'hui).
-- **Réponse** : _(à remplir)_
-
 ### UR-016 — Réglages de guilde : salons désignés et champs synthétiques (`test-manuel`)
 
 - **Statut** : Ouvert
@@ -360,6 +338,8 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
      `approximate_presence_count` = 0 ; limites d'une guilde sans boost.
      _Suite (2026-12-02)_ : la partie `owner_id` devient caduque avec l'amendement 04D de l'ADR 0004
      (toute guilde a un propriétaire stocké, cf. UR-029) ; la note de `rest.md` sera corrigée par M1-06.
+     _Suite (2026-12-02)_ : UR-029 validé, point 3 clos pour `owner_id` ; seuls `region`,
+     `approximate_presence_count` et les limites restent à confirmer.
 - **Procédure** (G1, bot `MANAGE_GUILD`, connecté avec l'intent `GUILDS`) :
   1. `PATCH /guilds/$G1` `{"afk_channel_id":"$CH1"}` (salon texte), puis
      `{"system_channel_id":"<salon vocal>"}`, puis les deux à la fois.
@@ -402,22 +382,6 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   `errors.md`, `rest.md` et les tests ; l'ordre des faits fixe la traduction de M3-03.
 - **Réponse** : _(à remplir)_
 
-### UR-018 — `pinned_at` à la seconde, pas de seed public de pin (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M1-REST-05 ; roadmap `M1-REST-05C`
-- **Concerne** : `rest.md` `GET …/messages/pins` ; `State/FakeDiscordState.Pins.cs`
-- **Décision** :
-  1. `pinned_at` est tronqué à la seconde et strictement croissant par salon (un pin prend
-     `max(horloge, dernier pin + 1 s)`) : NetCord écrit le curseur `before` avec `ToString("s")`
-     (`RestClient.Channel.cs:705`), et avec l'horloge virtuelle figée, deux pins de la même seconde
-     seraient perdus à la page suivante. Conséquence : deux pins rapprochés ont des `pinned_at`
-     qui ne reflètent pas l'horloge exacte.
-  2. Pas d'API de seed publique pour épingler un message : les tests internes passent par l'état.
-     Un `Pinned` sur le seed de message est proposé en M1-REST-05C (à rattacher à UR-015).
-     _Suite (2026-12-02)_ : point 2 levé par l'amendement 05C de l'ADR 0004 (`SeededMessageOptions.Pinned`, cf. UR-032), implémentation M1-REST-05C.
-- **Réponse** : _(à remplir)_
-
 ### UR-019 — Membres de guilde : codes, statuts et ordre (`test-manuel`)
 
 - **Statut** : Ouvert
@@ -453,38 +417,6 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   et messages ; 7 ⇒ noter statut et code ; 8 ⇒ noter l'ordre.
 - **Si différent** : corriger `FakeDiscordState.Members.cs`, `MemberValidators.cs`, `DiscordError`,
   `errors.md`, `rest.md` et les tests.
-- **Réponse** : _(à remplir)_
-
-### UR-020 — Seed des salons privés : `DMChannel`, `GroupDMChannel`, `SeededDMChannel` (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M1-ADR-04C, [ADR 0014 § 3](adr/0014-private-channels-dm-and-group-dm.md) (`e2e9334`, `caac255`) ; implémentation M1-REST-02C1
-- **Concerne** : API publique `DiscordSeed.DMChannel(userId, id)`, `DiscordSeed.GroupDMChannel(recipients, name, id)`, `SeededDMChannel` ; complète UR-015 (absorbe M1-REST-04B)
-- **Décision** :
-  1. Noms alignés sur les types NetCord (`DMChannel`, `GroupDMChannel`) plutôt que `Dm`/`GroupDm`.
-  2. Une seule poignée `SeededDMChannel` (`Id`, `Message`, `Reaction`) pour le DM et le group DM,
-     comme `SeededTextChannel` sert aussi aux annonces.
-  3. `Seed.DMChannel` ouvre ou retrouve le DM par la même opération d'état que
-     `POST /users/@me/channels` (refus du bot lui-même : `ArgumentException`).
-  4. `recipients` en premier paramètre (`IEnumerable<ulong>`, donc `[alice, bob]`), `name`
-     facultatif ; le bot est toujours propriétaire : ni `withBot: false`, ni icône, ni ajout de
-     destinataire dans le seed.
-  5. `Message` et `Reaction` d'un salon privé refusent un utilisateur non participant
-     (`InvalidOperationException`), DM 1:1 compris ; l'état applique la même règle à tout appelant.
-- **Réponse** : _(à remplir)_
-
-### UR-021 — Group DM : périmètre sans OAuth2 et départ du bot (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M1-ADR-04C, [ADR 0014 § 4](adr/0014-private-channels-dm-and-group-dm.md)
-- **Concerne** : `rest.md` `POST /users/@me/channels`, `PUT /channels/{channel_id}/recipients/{user_id}`, `DELETE /channels/{channel_id}`
-- **Décision** :
-  1. Aucun grant OAuth2 `gdm.join` simulé : `CreateGroupDMChannelAsync` et
-     `GroupDMChannelAddUserAsync` échouent toujours en 403 `50025` ; la ligne du `PUT` restera 🟡.
-     Des jetons seedés sont écartés comme non-objectif v1 (`vision.md`).
-  2. Quand le bot quitte un group DM (`DELETE /channels/{id}` ou `DELETE …/recipients/{bot}`), le
-     salon sort de l'état avec ses messages : 404 `10003` ensuite, pas de retour possible.
-     Alternative écartée : garder le salon avec un drapeau et rendre 403 `50001`.
 - **Réponse** : _(à remplir)_
 
 ### UR-022 — Group DM : comportement réel de Discord, lot D (`test-manuel`)
@@ -622,22 +554,6 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   `DiscordError`, `rest.md`, `errors.md` et les tests ; 5 fixe la traduction de M3-03.
 - **Réponse** : _(à remplir)_
 
-### UR-026 — Propriétaire par défaut des guildes seedées (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M1-REST-10 (revue), M1-REST-06 (`GuildSnapshot.EffectiveOwnerId`)
-- **Concerne** : `rest.md` `GET /guilds/{guild_id}`, `GET /users/@me/guilds`, `DELETE /users/@me/guilds/{guild_id}`, `DELETE /guilds/{guild_id}/members/{user_id}` ; `errors.md` `50055`, `50013`
-- **Décision actuelle** : une guilde seedée sans propriétaire stocké rapporte `owner_id` = le bot
-  (`GET /guilds/{id}`), et le kick ou le timeout refusent ce propriétaire effectif ; mais la liste
-  `/users/@me/guilds` rend `owner: false` et le départ est permis, sinon aucune guilde du seed ne
-  serait quittable. Un bot qui compare `RestGuild.OwnerId` à son ID obtient l'inverse de `IsOwner`.
-- **Pistes** : (a) propriétaire synthétique non bot (un utilisateur créé avec la guilde) ;
-  (b) option `owner` sur `Seed.Guild` avec un défaut non bot ; (c) statu quo documenté.
-  Recommandation : (a) ou (b), par amendement de l'ADR 0004 (tâche `architect` M1-ADR-04D).
-- **Suite (2026-12-02)** : tranché par l'amendement 04D de l'ADR 0004 ((a) et (b) ensemble), à
-  valider dans **UR-029** ; ce point sera clos avec lui.
-- **Réponse** : _(à remplir)_
-
 ### UR-027 — Bans de guilde : events, codes et pagination (`test-manuel`)
 
 - **Statut** : Ouvert
@@ -716,24 +632,6 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   `MemberSearchValidators.cs`, `MemberWire.cs`, `rest.md`, `errors.md` et les tests.
 - **Réponse** : _(à remplir)_
 
-### UR-029 — Propriétaire synthétique par défaut et `ownerId` (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M1-ADR-04D, [ADR 0004 amendement 04D](adr/0004-fake-discord-public-api.md#amendement-04d--propriétaire-des-guildes-seedées) (`82a8a0e`, `04d9f9f`, `f08a8bf`) ; répond à UR-026 ; implémentation M1-06
-- **Concerne** : API publique `DiscordSeed.Guild(…, ownerId)`, `SeededGuild.OwnerId` ; `rest.md` `GET /guilds/{guild_id}`, `GET /users/@me/guilds`, `DELETE /users/@me/guilds/{guild_id}` ; `errors.md` `50055`, `50013`
-- **Décision** : chaque guilde seedée a un propriétaire stocké et membre, par défaut un utilisateur
-  `owner` créé dans le même commit (un ID alloué après celui de la guilde et un membre de plus par
-  guilde : les fixtures suivant la première guilde se décalent d'un ID). `ownerId` désigne un
-  utilisateur existant ou le bot (`ownerId: discord.ApplicationId`, seul moyen de tester `50055` ;
-  refusé avec `withBot: false`). `EffectiveOwnerId` et les replis sur le bot disparaissent ; la
-  règle provisoire `50013` devient « le bot lui-même ou le propriétaire » (expulsion, ban, bulk-ban,
-  timeout).
-- **Alternatives écartées** : bot propriétaire par défaut (Discord a fermé la création de guilde
-  aux applications en juillet 2025, et M4-REST-05 donnerait tous les droits au bot) ; un seul
-  propriétaire par fake ; propriétaire non membre ; propriétaire portant l'ID de la guilde.
-- **Conséquence** : UR-026 se clôt avec ce point ; le point 3 d'UR-016 (`owner_id` = bot) est caduc.
-- **Réponse** : _(à remplir)_
-
 ### UR-030 — Timeout du bot par lui-même (`test-manuel`, complète UR-019)
 
 - **Statut** : Ouvert
@@ -746,34 +644,6 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
 - **Résultat attendu** : 403 `50013`.
 - **Si différent** : retirer le bot de la règle provisoire pour le timeout
   (`FakeDiscordState.Members.cs`), corriger le test et `errors.md`.
-- **Réponse** : _(à remplir)_
-
-### UR-031 — Seed d'un ban : `guild.Ban` (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M1-ADR-04E, [ADR 0004 amendement 04E](adr/0004-fake-discord-public-api.md#amendement-04e--seed-dun-ban) ; implémentation M1-ADR-04E (2ᵉ étape)
-- **Concerne** : API publique `SeededGuild.Ban(userId, reason)`
-- **Décision** : le ban seedé suit la route (membre retiré dans le même commit, raison remplacée sur
-  un second ban, faits `MemberRemoved` puis `BanAdded`), sans purge de messages ni entrée de journal
-  REST. Il rend l'ID de l'utilisateur. Le bot (`ArgumentException`) et le propriétaire
-  (`InvalidOperationException`) sont refusés ; pas d'`Unban` ni de bulk dans le seed.
-- **Alternatives écartées** : exception sur un second ban ; refus de bannir un membre ; surcharge
-  `Ban(string username)` ; paramètre de purge.
-- **Réponse** : _(à remplir)_
-
-### UR-032 — Seed d'un message épinglé : `SeededMessageOptions` (`décision`, complète UR-015 et UR-018)
-
-- **Statut** : Ouvert
-- **Origine** : M1-REST-05C, [ADR 0004 amendement 05C](adr/0004-fake-discord-public-api.md#amendement-05c--seed-dun-message-épinglé) ; implémentation M1-REST-05C (2ᵉ étape)
-- **Concerne** : API publique `SeededMessageOptions.Pinned`, `Message(content, authorId, id, options)` sur `SeededTextChannel`, `SeededVoiceChannel`, `SeededDMChannel` ; `gateway.md` `CHANNEL_PINS_UPDATE`
-- **Décision** : classe d'options plutôt qu'un paramètre `pinned: true` (extensible, même forme que
-  `SeededChannelOptions`). Pas de message système type 6 (le message naît épinglé). `pinned_at` suit
-  la règle d'UR-018, sans date explicite ; un 251ᵉ pin seedé lève `InvalidOperationException`. Un
-  message créé épinglé publie `MessageCreated` puis `ChannelPinsUpdated`, séquence que Discord
-  n'émet jamais telle quelle (mais qui garde le cache Gateway cohérent).
-- **Alternatives écartées** : `pinned: true` en paramètre ; `channel.Pin(messageId, userId)` qui
-  rejouerait la route ; `PinnedAt` explicite.
-- **Conséquence** : le point 2 d'UR-018 est levé.
 - **Réponse** : _(à remplir)_
 
 ### UR-033 — Forme du payload d'interaction (`test-manuel`)
@@ -802,64 +672,6 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
 - **Si différent** : 1 ⇒ écrire `null` dans `InteractionChannelPayload` ; 2 ⇒ omettre `options` ;
   3 ⇒ changer `BotDmPermissions` (`State/FakeDiscordState.Permissions.cs`) ; 4 ⇒ ajuster
   `ResolveOptionsUnderLock` ; puis retirer « à confirmer (UR-033) » des notes.
-- **Réponse** : _(à remplir)_
-
-### UR-034 — Commandes Gateway synchrones, une seule barrière (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M3-ADR-09, [ADR 0009](adr/0009-gateway-fake.md) § 7 et § 8
-- **Concerne** : API publique `FakeDiscordGateway` (`Disconnect`, `RequestReconnect`, `InvalidateSession`, `Dispatch`, `FlushAsync`)
-- **Décision** : les commandes ne sont pas `async` ; `FlushAsync` est la seule barrière, comme pour
-  le seed. Alternative écartée : des commandes `…Async` qui attendent le repos elles-mêmes (plus
-  court, mais deux façons d'attendre).
-- **Réponse** : _(à remplir)_
-
-### UR-035 — Fabriques Gateway : la configuration NetCord du bot (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M3-ADR-09, ADR 0009 § 7 et § 9 (`ee89ed5`)
-- **Concerne** : `FakeDiscord.CreateGatewayClient(GatewayClientConfiguration?)`, `CreateShardedGatewayClient(ShardedGatewayClientConfiguration?)`, `DiscordGatewayCloseCode`
-- **Décision** : pas de surcharge `(GatewayIntents, Shard?)` ; on écrit
-  `CreateGatewayClient(new() { Intents = … })`, et les seams de transport de l'appelant sont
-  remplacés sans erreur. Un client est reconnu par l'instance de son jeton (`ReferenceEquals` sur
-  `FakeDiscord.Token`), sans registre ; un client d'un autre fake lève `ArgumentException`.
-  L'énumération s'appelle `DiscordGatewayCloseCode` (comme `DiscordSeed`, `DiscordRecording`).
-- **Réponse** : _(à remplir)_
-
-### UR-036 — Pas de délai de garde réel dans `FlushAsync` (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M3-ADR-09, ADR 0009 § 7
-- **Concerne** : `FakeDiscordGateway.FlushAsync`, `WaitForReadyAsync` ; guides (M6-01), skill `fake-gateway-event` (PAR-SEAM-02)
-- **Décision** : un test bloqué s'arrête par son `CancellationToken`, avec un message qui décrit
-  ce qui n'est pas au repos ; une borne de 10 000 faits par appel arrête un bot qui ne converge
-  pas. Contrepartie : sans jeton, le test attend le délai du lanceur, sans diagnostic ; la doc
-  recommande de toujours passer `TestContext.Current.CancellationToken`. Alternative écartée :
-  une option de délai réel qui lève `TimeoutException`, au prix d'un minuteur réel dans `src/`.
-- **Réponse** : _(à remplir)_
-
-### UR-037 — Temps et Gateway : heartbeat 45 s, pas de 4009 ni 4008 automatiques (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M3-ADR-09, ADR 0009 § 2 et § 4
-- **Concerne** : `gateway.md` `heartbeat-timeout`, `send-rate-limit`, `op 1`, `op 11`, `4008`, `4009` ; `FakeDiscordOptions.GatewayHeartbeatInterval`, `PrivilegedIntents`
-- **Décision** : l'horloge virtuelle n'agit pas sur la Gateway. Aucun heartbeat dans un test par
-  défaut ; l'échange op 1 / op 11 se prouve avec un intervalle court et quelques millisecondes
-  réelles. La connexion zombie n'est pas simulée. Une session garde tous ses dispatchs jusqu'à
-  sa fin. Les trois intents privilégiés sont activés par défaut. `Create` refuse un intervalle
-  hors de 1 ms à 4 294 967 294 ms et un bit non privilégié dans `PrivilegedIntents`.
-- **Réponse** : _(à remplir)_
-
-### UR-038 — Écarts de NetCord face au protocole Gateway (`info`)
-
-- **Statut** : Ouvert
-- **Origine** : M3-ADR-09, ADR 0009 (Contexte, Conséquences)
-- **Concerne** : `gateway.md` `op 1`, `heartbeat-timeout`
-- **Information** : NetCord @ `670c3a8` ignore l'op 1 du serveur, ne détecte pas l'absence
-  d'op 11, n'applique pas de jitter au premier heartbeat, n'utilise pas `resume_gateway_url` et
-  ne lit pas le `d` de l'op 9. Disposer un client sans `CloseAsync` n'entraîne pas de reconnexion
-  par accident (`ObjectDisposedException` non observée, `WebSocketClient.cs:45-60, 548`). À
-  signaler en amont si tu le souhaites.
 - **Réponse** : _(à remplir)_
 
 ### UR-039 — Protocole de session Gateway (`test-manuel`)
@@ -892,24 +704,6 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   8 ⇒ `s` non nul ; 9 ⇒ op 9 puis `READY`.
 - **Si différent** : corriger l'ordre des contrôles et les tableaux de l'ADR 0009 § 2 et § 3, les
   tests de M3-01, M3-04 et M3-05, `gateway.md`.
-- **Réponse** : _(à remplir)_
-
-### UR-040 — Réponses éphémères hors du dictionnaire des messages ; heure des requêtes journalisées (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M2-02 (`6206c14`, `c7913ef`) ; amendement à faire : M2-ADR-07B
-- **Concerne** : `interactions.md` `rule:ephemeral` ; `State/FakeDiscordState.Interactions.cs` (`_ephemeralMessages`) ; `RestAttempt.RecordedAt`
-- **Décision** :
-  1. Les messages éphémères d'une réponse d'interaction sont rangés à part, et non dans le
-     dictionnaire des messages de salon comme le dit l'ADR 0007 § 6. Même visibilité (lisibles
-     par les routes à jeton, `10008` par les routes de salon, `last_message_id` inchangé), sans
-     filtre à écrire dans chaque lecture de salon. À trancher dans l'amendement : leur sort quand
-     le salon est supprimé (aujourd'hui gardés, orphelins).
-  2. Les refus de callback sont stockés dans l'état (`InteractionEntity.Refusals`) plutôt
-     qu'observés dans le journal.
-  3. Chaque tentative REST garde l'heure de son enregistrement (`RecordedAt`), en interne
-     seulement. L'exposer sur `RecordedRestRequest` (API publique) serait utile aux tests ; non
-     fait sans ADR.
 - **Réponse** : _(à remplir)_
 
 ### UR-041 — Réponse initiale d'une interaction : codes, limites, `with_response` (`test-manuel`, complète UR-005)
@@ -946,6 +740,147 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
 - **Réponse** : _(à remplir)_
 
 ## Traités
+
+> Lot du 2026-12-02 : toutes les décisions ouvertes ont été validées en session telles que
+> recommandées (outil `question`). Les entrées ci-dessous sont condensées ; le détail reste dans
+> les ADR cités et dans l'historique git du fichier (commit `0e761f9` et précédents).
+
+### UR-040 — Réponses éphémères hors du dictionnaire des messages ; heure des requêtes journalisées (`décision`)
+
+- **Statut** : Traité (2026-12-02)
+- **Origine** : M2-02 (`6206c14`, `c7913ef`) ; amendement M2-ADR-07B
+- **Concerne** : `interactions.md` `rule:ephemeral` ; `State/FakeDiscordState.Interactions.cs` (`_ephemeralMessages`) ; `RestAttempt.RecordedAt`
+- **Décision** : (1) éphémères rangés à part, même visibilité que l'ADR 0007 § 6 ; (2) refus de
+  callback stockés dans l'état (`InteractionEntity.Refusals`) ; (3) `RecordedAt` reste interne.
+- **Réponse** : validé (en session, 2026-12-02), avec l'option « purger avec le salon » : quand un
+  salon est supprimé, ses messages éphémères sortent de l'état dans le même commit (plus
+  d'orphelins). `RecordedAt` reste interne. Conséquence : M2-ADR-07B fixe cette règle (et la
+  réponse des routes à jeton sur un éphémère purgé), puis une tâche d'implémentation la suit.
+
+### UR-038 — Écarts de NetCord face au protocole Gateway (`info`)
+
+- **Statut** : Traité (2026-12-02)
+- **Origine** : M3-ADR-09, ADR 0009 (Contexte, Conséquences)
+- **Concerne** : `gateway.md` `op 1`, `heartbeat-timeout`
+- **Information** : NetCord @ `670c3a8` ignore l'op 1 du serveur, ne détecte pas l'absence d'op 11,
+  pas de jitter au premier heartbeat, n'utilise pas `resume_gateway_url`, ne lit pas le `d` de l'op 9.
+- **Réponse** : noté, rien à signaler en amont (en session, 2026-12-02). Aucune tâche.
+
+### UR-037 — Temps et Gateway : heartbeat 45 s, pas de 4009 ni 4008 automatiques (`décision`)
+
+- **Statut** : Traité (2026-12-02)
+- **Origine** : M3-ADR-09, ADR 0009 § 2 et § 4
+- **Concerne** : `gateway.md` `heartbeat-timeout`, `send-rate-limit`, `op 1`, `op 11`, `4008`, `4009` ; `FakeDiscordOptions.GatewayHeartbeatInterval`, `PrivilegedIntents`
+- **Décision** : horloge virtuelle sans effet sur la Gateway, heartbeat 45 s, pas de connexion
+  zombie simulée, intents privilégiés activés par défaut, bornes de `Create`.
+- **Réponse** : validé (en session, 2026-12-02). ADR 0009 inchangée.
+
+### UR-036 — Pas de délai de garde réel dans `FlushAsync` (`décision`)
+
+- **Statut** : Traité (2026-12-02)
+- **Origine** : M3-ADR-09, ADR 0009 § 7
+- **Concerne** : `FakeDiscordGateway.FlushAsync`, `WaitForReadyAsync` ; guides (M6-01), skill `fake-gateway-event`
+- **Décision** : arrêt par le `CancellationToken` du test, avec diagnostic ; borne de 10 000 faits ;
+  pas de minuteur réel dans `src/`.
+- **Réponse** : validé (en session, 2026-12-02). ADR 0009 inchangée.
+
+### UR-035 — Fabriques Gateway : la configuration NetCord du bot (`décision`)
+
+- **Statut** : Traité (2026-12-02)
+- **Origine** : M3-ADR-09, ADR 0009 § 7 et § 9 (`ee89ed5`)
+- **Concerne** : `FakeDiscord.CreateGatewayClient(GatewayClientConfiguration?)`, `CreateShardedGatewayClient(…)`, `DiscordGatewayCloseCode`
+- **Décision** : pas de surcharge `(intents, shard)` ; seams de transport remplacés sans erreur ;
+  client reconnu par l'instance de son jeton ; énumération `DiscordGatewayCloseCode`.
+- **Réponse** : validé (en session, 2026-12-02). ADR 0009 inchangée.
+
+### UR-034 — Commandes Gateway synchrones, une seule barrière (`décision`)
+
+- **Statut** : Traité (2026-12-02)
+- **Origine** : M3-ADR-09, [ADR 0009](adr/0009-gateway-fake.md) § 7 et § 8
+- **Concerne** : API publique `FakeDiscordGateway` (`Disconnect`, `RequestReconnect`, `InvalidateSession`, `Dispatch`, `FlushAsync`)
+- **Décision** : commandes synchrones ; `FlushAsync` seule barrière.
+- **Réponse** : validé (en session, 2026-12-02). ADR 0009 inchangée.
+
+### UR-032 — Seed d'un message épinglé : `SeededMessageOptions` (`décision`)
+
+- **Statut** : Traité (2026-12-02)
+- **Origine** : M1-REST-05C, [ADR 0004 amendement 05C](adr/0004-fake-discord-public-api.md#amendement-05c--seed-dun-message-épinglé)
+- **Concerne** : API publique `SeededMessageOptions.Pinned`, `Message(content, authorId, id, options)` ; `gateway.md` `CHANNEL_PINS_UPDATE`
+- **Décision** : classe d'options, message né épinglé sans message système type 6,
+  `MessageCreated` puis `ChannelPinsUpdated`, 251ᵉ pin seedé ⇒ `InvalidOperationException`.
+- **Réponse** : validé (en session, 2026-12-02). Déjà implémenté (M1-REST-05C) ; aucune tâche.
+
+### UR-031 — Seed d'un ban : `guild.Ban` (`décision`)
+
+- **Statut** : Traité (2026-12-02)
+- **Origine** : M1-ADR-04E, [ADR 0004 amendement 04E](adr/0004-fake-discord-public-api.md#amendement-04e--seed-dun-ban)
+- **Concerne** : API publique `SeededGuild.Ban(userId, reason)`
+- **Décision** : le ban seedé suit la route (membre retiré, raison remplacée au re-ban), sans purge
+  ni journal REST ; bot et propriétaire refusés ; ni `Unban` ni bulk.
+- **Réponse** : validé (en session, 2026-12-02). L'implémentation reste la tâche M1-ADR-04E, inchangée.
+
+### UR-029 — Propriétaire synthétique par défaut et `ownerId` (`décision`)
+
+- **Statut** : Traité (2026-12-02)
+- **Origine** : M1-ADR-04D, [ADR 0004 amendement 04D](adr/0004-fake-discord-public-api.md#amendement-04d--propriétaire-des-guildes-seedées) ; implémentation M1-06
+- **Concerne** : API publique `DiscordSeed.Guild(…, ownerId)`, `SeededGuild.OwnerId` ; `rest.md` `GET /guilds/{guild_id}`, `GET`/`DELETE /users/@me/guilds…` ; `errors.md` `50055`, `50013`
+- **Décision** : propriétaire stocké et membre, par défaut un utilisateur synthétique `owner` non
+  bot ; `ownerId` désigne un utilisateur existant ou le bot ; règle `50013` « bot ou propriétaire ».
+- **Réponse** : validé (en session, 2026-12-02). Déjà implémenté (M1-06). Clôt UR-026 ; le point 3
+  d'UR-016 est caduc.
+
+### UR-026 — Propriétaire par défaut des guildes seedées (`décision`)
+
+- **Statut** : Traité (2026-12-02)
+- **Origine** : M1-REST-10 (revue), M1-REST-06
+- **Concerne** : `rest.md` `GET /guilds/{guild_id}`, `GET /users/@me/guilds`, `DELETE /users/@me/guilds/{guild_id}`, `DELETE /guilds/{guild_id}/members/{user_id}` ; `errors.md` `50055`, `50013`
+- **Décision** : remplacée par l'amendement 04D (pistes (a) et (b) ensemble).
+- **Réponse** : clos avec UR-029 (en session, 2026-12-02).
+
+### UR-021 — Group DM : périmètre sans OAuth2 et départ du bot (`décision`)
+
+- **Statut** : Traité (2026-12-02)
+- **Origine** : M1-ADR-04C, [ADR 0014 § 4](adr/0014-private-channels-dm-and-group-dm.md)
+- **Concerne** : `rest.md` `POST /users/@me/channels`, `PUT /channels/{channel_id}/recipients/{user_id}`, `DELETE /channels/{channel_id}`
+- **Décision** : aucun grant OAuth2 simulé (403 `50025` toujours, ligne du `PUT` 🟡) ; le group DM
+  quitté par le bot sort de l'état (404 `10003` ensuite).
+- **Réponse** : validé (en session, 2026-12-02). ADR 0014 inchangée.
+
+### UR-020 — Seed des salons privés : `DMChannel`, `GroupDMChannel`, `SeededDMChannel` (`décision`)
+
+- **Statut** : Traité (2026-12-02)
+- **Origine** : M1-ADR-04C, [ADR 0014 § 3](adr/0014-private-channels-dm-and-group-dm.md) ; implémentation M1-REST-02C1
+- **Concerne** : API publique `DiscordSeed.DMChannel`, `DiscordSeed.GroupDMChannel`, `SeededDMChannel`
+- **Décision** : noms alignés sur NetCord, poignée unique, ouverture par l'opération d'état de
+  `POST /users/@me/channels`, bot toujours propriétaire, non-participant refusé.
+- **Réponse** : validé (en session, 2026-12-02). Déjà implémenté ; M6-01 peut documenter ce seed.
+
+### UR-018 — `pinned_at` à la seconde, pas de seed public de pin (`décision`)
+
+- **Statut** : Traité (2026-12-02)
+- **Origine** : M1-REST-05 ; M1-REST-05C
+- **Concerne** : `rest.md` `GET …/messages/pins` ; `State/FakeDiscordState.Pins.cs`
+- **Décision** : (1) `pinned_at` tronqué à la seconde, strictement croissant par salon, pour la
+  pagination `before` de NetCord ; (2) seed de pin levé par UR-032.
+- **Réponse** : validé (en session, 2026-12-02). Aucune tâche.
+
+### UR-015 — Seed des réactions (`décision`)
+
+- **Statut** : Traité (2026-12-02)
+- **Origine** : M1-REST-04
+- **Concerne** : API publique `Reaction(messageId, emoji, userId, burst = false)` sur `SeededTextChannel`, `SeededVoiceChannel`, `SeededDMChannel`
+- **Décision** : méthode sur la poignée de salon plutôt qu'une poignée de message ; `burst: true`
+  sème une super réaction.
+- **Réponse** : validé (en session, 2026-12-02). Aucune tâche.
+
+### UR-012 — Erratum E-001 du contrat OpenAPI (`décision`)
+
+- **Statut** : Traité (2026-12-02)
+- **Origine** : M1-T-01 (merge `01e6f35`) ; `extract-openapi-contract.py` (`apply_errata`) ; roadmap `PAR-SPEC-01`
+- **Concerne** : `errors.md` `50035` ; `ChannelsConformanceTests`, `ContractInfrastructureTests`
+- **Décision** : erratum local (code chaîne des erreurs de champ `50035`) ; le script échoue si la
+  spec change de forme.
+- **Réponse** : garder l'erratum, rien en amont (en session, 2026-12-02). PAR-SPEC-01 inchangée.
 
 ### UR-013 — Garde « un scénario de conformité par handler », sans exemption (`décision`)
 
