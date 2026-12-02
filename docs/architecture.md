@@ -124,6 +124,14 @@
     plus ; dans un salon privé, seuls ses participants écrivent ou réagissent.
   - Quand le bot quitte un group DM, le salon sort de l'état avec ses messages (`ChannelDeleted`).
     Le retrait d'un autre destinataire publie `ChannelRecipientRemoved`, sans event Discord.
+- [Amendement 07B de l'ADR 0007](adr/0007-interaction-model.md#amendement-07b--éphémères-et-refus-de-réponse-dans-létat)
+  (**accepté**) : deux dictionnaires de messages. Un message éphémère d'interaction vit dans le
+  second, hors de l'index de son salon : les opérations par salon l'ignorent sans filtre à écrire.
+  - Une seule fonction retire un salon de l'état, avec ses messages des deux dictionnaires, dans
+    le même commit et sans fait par message. Tout message a son salon dans l'état.
+  - Chaque interaction garde la liste de ses réponses initiales refusées. C'est une observation
+    de test : ni `Rest/` ni la Gateway ne la lisent, elle ne décide d'aucune règle et son ajout ne
+    publie aucun `StateChange`.
 
 ### REST
 
@@ -260,19 +268,30 @@
   et l'entrée inline mènent à la même mutation d'état. Réponse originale et followups passent
   par les routes `/webhooks/{webhook_id}/{webhook_token}…`, partagées avec les webhooks et
   distinguées par `webhook_id` = ID de l'application.
-- Réponse et followups sont de vrais messages de l'état. Un message éphémère est lisible par
-  les routes à jeton, inconnu des routes de salon et absent des dispatchs Gateway.
+- Réponse et followups sont de vrais messages de l'état. Un message éphémère
+  ([amendement 07B](adr/0007-interaction-model.md#amendement-07b--éphémères-et-refus-de-réponse-dans-létat),
+  **accepté**) est rangé hors de son salon : lisible par les routes à jeton de son interaction,
+  inconnu des routes de salon (`10008`). Il part avec son salon.
+  - Salon de l'interaction disparu (hypothèses, à confirmer) : `@original` et
+    `…/messages/{message_id}` répondent 404 `10008`, un followup 404 `10003`. L'interaction
+    reste ; `Response` vaut `null`.
+  - Gateway : le bot reçoit ses messages éphémères sous l'intent `DIRECT_MESSAGES`, sans
+    `guild_id` ni `member` (`gateway-events.mdx:1127`). M3-03 les met en forme, sans les écarter.
 - La validation structurelle reste à l'étape 3 du pipeline REST (`50035`, `50109`), avant
   l'interception. Les règles qui dépendent de l'état sont appliquées ensuite sous le verrou,
   avec le `TimeProvider` et sans attente : réponse initiale unique (`40060`), délai de 3 s
   (`10062`), jeton de 15 min (`50027`), suite avant réponse initiale (`10015`), types de
   callback permis par type d'interaction.
-- `InteractionResult` est une photographie détachée. Lus dans l'état : `Callback`, `Response`
-  et `Followups` (des `RestMessage` NetCord dans leur état courant), `Modal`,
-  `AutocompleteChoices`. Observations tenues avec le journal : les `Requests` rattachées à
-  l'interaction et les `RejectedCallbacks`, tentatives de réponse initiale refusées par l'une
-  ou l'autre entrée. `GetResult` reprend une photographie ; `WaitForAsync(id, condition)`
-  réévalue une condition après chaque commit, ajout au journal rattaché ou refus.
+- `InteractionResult` est une photographie détachée. Lus dans l'état, en une fois : `Callback`
+  (avec `Entry`, REST ou inline), `Response` et `Followups` (des `RestMessage` NetCord dans leur
+  état courant), `Modal`, `AutocompleteChoices` et `RejectedCallbacks`. Lues dans le journal,
+  juste avant : les `Requests` rattachées à l'interaction. `GetResult` reprend une
+  photographie ; `WaitForAsync(id, condition)` réévalue une condition après chaque commit, refus
+  ou ajout au journal rattaché.
+- Refus de réponse initiale (amendement 07B, § 5) : gardés avec l'interaction, dans l'ordre, par
+  celui qui refuse. La mutation écrit ceux des règles d'état, avec le `Δ` comparé ; le pipeline
+  REST écrit à l'étape 6, avant le journal, ceux que le handler n'a pas vus (validation,
+  interception, authentification) ; l'entrée inline écrit les siens. Pas de borne.
 
 ### Services (package dédié)
 
@@ -322,9 +341,9 @@
 - **Enregistrements** : `discord.Recorded.Requests` renvoie un instantané détaché des
   tentatives REST terminées (méthode, chemin, template, paramètres, query, corps JSON,
   statut et réponse JSON). Le seed n'y écrit pas. Les réponses d'interaction se lisent dans
-  `InteractionResult`, qui renvoie aussi aux requêtes du journal et aux réponses refusées
-  (ADR 0007). Les frames Gateway vont dans un journal interne distinct
-  ([ADR 0009](adr/0009-gateway-fake.md), § 10, M3-01B) : une entrée par frame dans les deux sens,
+  `InteractionResult`, qui renvoie aussi aux requêtes du journal ; les réponses refusées y
+  viennent de l'état (ADR 0007, amendement 07B). Les frames Gateway vont dans un journal interne
+  distinct ([ADR 0009](adr/0009-gateway-fake.md), § 10, M3-01B) : une entrée par frame dans les deux sens,
   jetons d'`IDENTIFY` et de `RESUME` masqués ; son exposition publique relève de M3-10.
 - **Assertions** ([ADR 0012 — Assertions agnostiques](adr/0012-agnostic-assertions.md)) :
   méthodes d'extension `Should…` sans dépendance à un framework, vérifiées tout de suite sur
