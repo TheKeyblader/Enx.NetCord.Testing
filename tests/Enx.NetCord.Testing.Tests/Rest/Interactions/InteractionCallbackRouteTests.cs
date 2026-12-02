@@ -1,7 +1,5 @@
 using System.Globalization;
 using System.Net;
-using System.Reflection;
-using Enx.NetCord.Testing.Rest;
 using Enx.NetCord.Testing.State;
 using Microsoft.Extensions.Time.Testing;
 using NetCord;
@@ -488,7 +486,7 @@ public sealed class InteractionCallbackRouteTests
     {
         var (discord, _, channel, alice) = Seed();
         await using var _ = discord;
-        using var anonymous = CreateAnonymousClient(discord);
+        using var anonymous = discord.CreateAnonymousRestClient();
 
         var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
             Assert.Null(await anonymous.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message("anonymous"), cancellationToken: Ct)),
@@ -525,20 +523,6 @@ public sealed class InteractionCallbackRouteTests
         Assert.Null(result.Response);
         var rejected = Assert.Single(result.RejectedCallbacks);
         Assert.Equal(((InteractionCallbackType?)type, HttpStatusCode.NotFound, 10003, InteractionCallbackEntry.Rest), (rejected.Type, rejected.StatusCode, rejected.ErrorCode, rejected.Entry));
-    }
-
-    // The public factory always sets the bot token; the route accepts anonymous callers, so the test builds the client the way the factory does, without one.
-    private static RestClient CreateAnonymousClient(FakeDiscord discord)
-    {
-        var field = typeof(FakeDiscord).GetField("_context", BindingFlags.Instance | BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException("FakeDiscord no longer keeps its REST pipeline context in _context.");
-        var context = (RestPipelineContext)field.GetValue(discord)!;
-        return new RestClient(new RestClientConfiguration
-        {
-            Hostname = context.Hostname,
-            RequestHandler = new FakeRestRequestHandler(context),
-            RateLimitManager = new NoWaitRateLimitManager(),
-        });
     }
 
     [Fact]

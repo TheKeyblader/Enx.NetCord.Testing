@@ -241,6 +241,8 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
     `InteractionAlreadyAcknowledged()` (400 `40060`), `InvalidInteractionCallbackType(allowed)` (400 `50035` sur `type`).
   - **Succès à deux formes** : `204` sans `with_response`, `200` + DTO (`InteractionCallbackResponseBody`) avec `with_response=true` ; NetCord écrit `?with_response=True` (casse ignorée par `ReadQueryBoolean`). La spec ne donne un
     `resource` qu'à 4, 7 et 12 : NetCord déréférence `resource` sans garde, donc un test de `with_response` sur 5/6/8/9 envoie la requête à la main (`SendRequestAsync` + `Json(...)`).
+  - **Client sans jeton** : `discord.CreateAnonymousRestClient()` (interne, tests seulement ; même handler, même journal et même `RateLimitManager` sans attente que `CreateRestClient`, sans en-tête `Authorization`) pour
+    prouver qu'une route à jeton accepte un appelant anonyme (inventaire `Bot | Anonymous`) : à réutiliser pour les routes `/webhooks/{webhook_id}/{webhook_token}…` de M2-03. Ne jamais lire `FakeDiscord._context` par réflexion.
   - **Tests** : par un vrai `Interaction` NetCord en transport `Gateway` (`discord.Interactions.SlashCommand(...).ExecuteAsync(i => i.SendResponseAsync(...))`) ; une erreur REST lève `RestException` chez le handler
     (`Assert.ThrowsAsync` **dans** le handler, puis lire `result.RejectedCallbacks`) ; le délai de 3 s avance un `FakeTimeProvider` (`new FakeDiscordOptions { TimeProvider = clock }`).
 - **Type de message** (M1-REST-05B) : la règle « ce type est-il supprimable » vit dans `FakeDiscordState.IsDeletableMessageType` (colonne *Deletable* de `message.mdx:82-120` : seuls 1-5 et 21 sont refusés ; le type 6 d'un pin
