@@ -262,6 +262,58 @@ internal sealed class DiscordError
     public static DiscordError InvalidChannelUserLimit(int limit)
         => InvalidFormBody(new FormErrors().Add("user_limit", "NUMBER_TYPE_MAX", $"int value should be less than or equal to {limit.ToString(CultureInfo.InvariantCulture)}."));
 
+    /// <summary>
+    /// 404 with code 10063: the scope (global, or the guild) has no application command with this ID. The code and message are documented
+    /// (<c>opcodes-and-status-codes.mdx</c>); the HTTP status is the one of every <c>10xxx</c> code.
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError UnknownApplicationCommand() => new(HttpStatusCode.NotFound, 10063, "Unknown application command");
+
+    /// <summary>
+    /// 400 with code 30032: a scope already holds the most commands of a type (100 slash, 15 user, 15 message commands, 1 entry point).
+    /// The code and message are documented; the HTTP status is not (hypothesis, see <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError MaxApplicationCommands() => new(HttpStatusCode.BadRequest, 30032, "Maximum number of application commands reached");
+
+    /// <summary>
+    /// 403 with code 20001: the route cannot be used with a bot token. Discord documents that editing command permissions needs a Bearer token and
+    /// that "authenticating with a bot token will result in an error"; the code <c>20001</c> and its message are documented, their use here and
+    /// the HTTP status are hypotheses (see <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError BotsCannotUseThisEndpoint() => new(HttpStatusCode.Forbidden, 20001, "Bots cannot use this endpoint");
+
+    /// <summary>
+    /// 400 <c>50035</c> on <c>name</c> of a command: it does not fit the pattern of its type. The field code <c>STRING_TYPE_REGEX</c> is the one
+    /// bot developers report for a rejected command name; its use for this case is a hypothesis (see <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError InvalidCommandName() => InvalidFormBody(AddInvalidCommandName(new FormErrors(), "name"));
+
+    /// <summary>Adds the field error of a command or option name that does not fit its pattern, for a validator that collects several.</summary>
+    /// <param name="errors">The collector.</param>
+    /// <param name="path">The path of the name, such as <c>name</c> or <c>3.options.0.name</c>.</param>
+    /// <returns><paramref name="errors"/>.</returns>
+    public static FormErrors AddInvalidCommandName(FormErrors errors, string path)
+        => errors.Add(path, "STRING_TYPE_REGEX", "String value did not match validation regex.");
+
+    /// <summary>400 <c>50035</c> on <c>name</c> of a command: another command of the scope has this type and name. The field code is a hypothesis (reported by fauxcord).</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError DuplicateCommandName() => InvalidFormBody(AddDuplicateCommandName(new FormErrors(), "name"));
+
+    /// <summary>Adds the field error of a command name another command of the scope already has, for a validator that collects several.</summary>
+    /// <param name="errors">The collector.</param>
+    /// <param name="path">The path of the name, such as <c>name</c> or <c>3.name</c>.</param>
+    /// <returns><paramref name="errors"/>.</returns>
+    public static FormErrors AddDuplicateCommandName(FormErrors errors, string path)
+        => errors.Add(path, "APPLICATION_COMMAND_NAME_ALREADY_EXISTS", "A command with that name already exists.");
+
+    /// <summary>400 <c>50035</c> on <c>description</c> of a command whose type has one: not 1-100 characters.</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError InvalidCommandDescription()
+        => InvalidFormBody(new FormErrors().Add("description", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."));
+
     /// <summary>404 with code 10007: the user exists but is not a member of the guild (an unknown user is 10013).</summary>
     /// <returns>The error.</returns>
     public static DiscordError UnknownMember() => new(HttpStatusCode.NotFound, 10007, "Unknown Member");
@@ -376,6 +428,11 @@ internal sealed class DiscordError
             StateFailureKind.CannotSendInForumChannel => CannotSendInForumChannel(),
             StateFailureKind.MessageAlreadyCrossposted => MessageAlreadyCrossposted(),
             StateFailureKind.CannotLeaveOwnedGuild => InvalidGuild(),
+            StateFailureKind.UnknownApplicationCommand => UnknownApplicationCommand(),
+            StateFailureKind.MaxApplicationCommands => MaxApplicationCommands(),
+            StateFailureKind.InvalidCommandName => InvalidCommandName(),
+            StateFailureKind.DuplicateCommandName => DuplicateCommandName(),
+            StateFailureKind.InvalidCommandDescription => InvalidCommandDescription(),
 
             // Hypotheses, see docs/parity/errors.md: the codes of these field errors are not documented by Discord.
             StateFailureKind.InvalidChannelType => InvalidChannelType(),
@@ -442,6 +499,9 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 40060) => InteractionAlreadyAcknowledged(),
             (HttpStatusCode.Forbidden, 50025) => InvalidOAuth2AccessToken(),
             (HttpStatusCode.BadRequest, 50055) => InvalidGuild(),
+            (HttpStatusCode.NotFound, 10063) => UnknownApplicationCommand(),
+            (HttpStatusCode.BadRequest, 30032) => MaxApplicationCommands(),
+            (HttpStatusCode.Forbidden, 20001) => BotsCannotUseThisEndpoint(),
             (HttpStatusCode.InternalServerError, 0) => InternalServerError(),
             (HttpStatusCode.BadGateway, 0) => BadGateway(),
             _ => null,
