@@ -159,4 +159,23 @@ public sealed class SeededGuild
 
         return SeedGuard.Unwrap(_fake.State.AddMember(StateCaller.Fixture, new AddMemberInput(Id, userId))).UserId;
     }
+
+    /// <summary>Bans a user from the guild, as a moderator other than the bot would, and returns the same user ID.</summary>
+    /// <remarks>
+    /// The user need not be a member; a member is removed from the guild in the same commit. No message is deleted.
+    /// Banning a banned user replaces the reason, as the route does. The state publishes the same changes as
+    /// <c>PUT /guilds/{guild_id}/bans/{user_id}</c>, with no REST request. A banned user cannot be added with
+    /// <see cref="Member(ulong)"/> until the ban is lifted through REST.
+    /// </remarks>
+    /// <param name="userId">The ID of a user of this fake, other than the bot and the guild owner.</param>
+    /// <param name="reason">The reason of the ban, or <see langword="null"/> for none.</param>
+    /// <returns><paramref name="userId"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="userId"/> is the bot.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild or the user does not exist in this fake, or the user owns the guild.</exception>
+    public ulong Ban(ulong userId, string? reason = null)
+    {
+        SeedGuard.BanUser(_fake, Id, OwnerId, userId, reason);
+        return userId;
+    }
 }

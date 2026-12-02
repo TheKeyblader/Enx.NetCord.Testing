@@ -19,7 +19,7 @@ public sealed class ReadBansTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        await rest.BanGuildUserAsync(guild.Id, alice, properties: new RestRequestProperties { AuditLogReason = "rude" }, cancellationToken: Ct);
+        guild.Ban(alice, "rude");
 
         var ban = await rest.GetGuildBanAsync(guild.Id, alice, cancellationToken: Ct);
 
@@ -89,10 +89,10 @@ public sealed class ReadBansTests
         using var rest = discord.CreateRestClient();
         foreach (var user in users.AsEnumerable().Reverse()) // banned in descending order: the listing must not follow the ban order
         {
-            await rest.BanGuildUserAsync(guild.Id, user, properties: new RestRequestProperties { AuditLogReason = $"r{user}" }, cancellationToken: Ct);
+            guild.Ban(user, $"r{user}");
         }
 
-        await rest.BanGuildUserAsync(other.Id, users[0], cancellationToken: Ct);
+        other.Ban(users[0]);
 
         var bans = await rest.GetGuildBansAsync(guild.Id).ToListAsync(Ct);
         Assert.Equal(users, bans.Select(b => b.User.Id));
@@ -110,7 +110,7 @@ public sealed class ReadBansTests
         using var rest = discord.CreateRestClient();
         foreach (var user in users)
         {
-            await rest.BanGuildUserAsync(guild.Id, user, cancellationToken: Ct);
+            guild.Ban(user);
         }
 
         var bans = await rest.GetGuildBansAsync(guild.Id, new PaginationProperties<ulong> { BatchSize = 2 }).ToListAsync(Ct);
@@ -129,7 +129,7 @@ public sealed class ReadBansTests
         using var rest = discord.CreateRestClient();
         foreach (var user in users)
         {
-            await rest.BanGuildUserAsync(guild.Id, user, cancellationToken: Ct);
+            guild.Ban(user);
         }
 
         var bans = await rest.GetGuildBansAsync(
@@ -150,7 +150,7 @@ public sealed class ReadBansTests
         using var rest = discord.CreateRestClient();
         foreach (var user in users)
         {
-            await rest.BanGuildUserAsync(guild.Id, user, cancellationToken: Ct);
+            guild.Ban(user);
         }
 
         using var both = await ReadJsonAsync(rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{guild.Id}/bans", $"?before={users[2]}&after={users[0]}", cancellationToken: Ct), Ct);
