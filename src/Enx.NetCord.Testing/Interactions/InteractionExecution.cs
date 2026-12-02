@@ -40,9 +40,9 @@ public enum InteractionCallbackEntry
 
 /// <summary>Provides a detached snapshot of what an interaction produced, as the invoking user sees it (ephemeral messages included).</summary>
 /// <remarks>
-/// <see cref="Callback"/>, <see cref="Response"/>, <see cref="Modal"/> and <see cref="AutocompleteChoices"/> are read in the fake's state when
-/// the snapshot is taken; <see cref="RejectedCallbacks"/> is an observation kept with the REST journal and the inline entry. Nothing changes
-/// once the snapshot is taken.
+/// <see cref="Callback"/>, <see cref="Response"/>, <see cref="Modal"/>, <see cref="AutocompleteChoices"/> and <see cref="RejectedCallbacks"/>
+/// are read in the fake's state in one step, neither in the REST journal nor on the clock. A response deleted with its channel is no longer
+/// listed. Nothing changes once the snapshot is taken.
 /// </remarks>
 public sealed class InteractionResult
 {
@@ -71,7 +71,8 @@ public sealed class InteractionResult
     /// <summary>Gets the original response in its current state, or <see langword="null"/> if none exists.</summary>
     /// <remarks>
     /// The message of a callback 4 or 5 (with the <c>LOADING</c> flag until it is completed), or the message of the component for callbacks
-    /// 6 and 7. <see langword="null"/> for callbacks 1, 8, 9 and 12, which create no message. The message keeps the fake's client: its methods act on the fake.
+    /// 6 and 7. <see langword="null"/> for callbacks 1, 8, 9 and 12, which create no message, and once the message left with its deleted
+    /// channel, ephemeral or not. The message keeps the fake's client: its methods act on the fake.
     /// </remarks>
     public RestMessage? Response { get; }
 
@@ -81,12 +82,14 @@ public sealed class InteractionResult
     /// <summary>Gets the autocomplete choices of the initial response, or <see langword="null"/> when the response is not a callback 8.</summary>
     public IReadOnlyList<ApplicationCommandOptionChoice>? AutocompleteChoices { get; }
 
-    /// <summary>Gets the refused initial response attempts, in order.</summary>
+    /// <summary>Gets the refused initial response attempts, in the order the fake refused them.</summary>
     /// <remarks>
-    /// Through REST: every attempt on the callback route for this interaction ID that received an error, refusals of validation and
-    /// <see cref="RestEffect"/> interceptions included. Inline: every refused inline body (an HTTP bot is never told). A second inline
-    /// response, which throws <see cref="InvalidOperationException"/> locally, is not an attempt. Each attempt carries the elapsed time
-    /// described by <see cref="RejectedInteractionCallback.Elapsed"/>, fixed when it was recorded.
+    /// Kept with the interaction for the life of the fake, whichever entry received the attempt, each one once. Through REST: every attempt
+    /// on the callback route for this interaction ID that received an error, refusals of validation and <see cref="RestEffect"/>
+    /// interceptions included; such an attempt is also in <see cref="DiscordRecording.Requests"/>, and is kept here before its journal entry
+    /// is added. Inline: every refused inline body (an HTTP bot is never told). A second inline response, which throws
+    /// <see cref="InvalidOperationException"/> locally, is not an attempt. Each attempt carries the elapsed time described by
+    /// <see cref="RejectedInteractionCallback.Elapsed"/>, fixed when it was refused.
     /// </remarks>
     public IReadOnlyList<RejectedInteractionCallback> RejectedCallbacks { get; }
 }
@@ -116,7 +119,11 @@ public sealed class InteractionCallbackSnapshot
     /// <summary>Gets whether the response message is visible only to the invoking user.</summary>
     public bool IsEphemeral { get; }
 
-    /// <summary>Gets the entry that received the response.</summary>
+    /// <summary>Gets the entry that received the response: the REST callback route, or the inline body of an HTTP interaction.</summary>
+    /// <remarks>
+    /// Independent of <see cref="InteractionExecutionOptions.Transport"/>: an interaction delivered as to an HTTP bot may still be answered
+    /// through the REST callback route, and is then reported as <see cref="InteractionCallbackEntry.Rest"/>.
+    /// </remarks>
     public InteractionCallbackEntry Entry { get; }
 }
 
@@ -147,9 +154,9 @@ public sealed class RejectedInteractionCallback
     /// <summary>
     /// Gets the time elapsed since the interaction was created: the value the refusing rule compared when the refusal depends on the state
     /// (such as the 3-second deadline); otherwise, for a refusal of validation or an interception, the fake's clock when the attempt was
-    /// recorded (in the REST journal, or by the inline entry) minus the creation instant.
+    /// refused (the instant of its REST journal entry, or the one the inline entry read) minus the creation instant.
     /// </summary>
-    /// <remarks>Fixed once the attempt is recorded: taking another snapshot later, after the clock moved, gives the same value.</remarks>
+    /// <remarks>Fixed once the attempt is refused: taking another snapshot later, after the clock moved, gives the same value.</remarks>
     public TimeSpan Elapsed { get; }
 }
 

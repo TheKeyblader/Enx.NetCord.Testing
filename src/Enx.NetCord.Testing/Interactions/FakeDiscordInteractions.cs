@@ -1,5 +1,3 @@
-using System.Collections.ObjectModel;
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Enx.NetCord.Testing.Interactions;
@@ -23,15 +21,8 @@ namespace Enx.NetCord.Testing;
 /// </remarks>
 public sealed class FakeDiscordInteractions
 {
-    /// <summary>The template of the REST callback route, as the journal records it.</summary>
-    private const string CallbackTemplate = "/interactions/{interaction_id}/{interaction_token}/callback";
-
     private readonly FakeDiscord _fake;
     private readonly Lock _clientGate = new();
-    private readonly Lock _inlineGate = new();
-
-    // Refused inline bodies (an observation, ADR 0007, § 6), with the journal length when they were refused, to order them among the REST attempts.
-    private readonly List<(ulong InteractionId, int Position, long Sequence, RejectedInteractionCallback Value)> _inlineRejections = [];
     private RestClient? _client;
     private bool _closed;
 
@@ -116,7 +107,9 @@ public sealed class FakeDiscordInteractions
     /// <summary>
     /// The inline entry of ADR 0007, § 3: the body an HTTP bot writes into its HTTP response becomes the initial response of the interaction,
     /// through the same reader and the same state mutation as the REST callback route. It knows neither authentication nor interception and
-    /// writes nothing into <c>Recorded.Requests</c>; a refusal is never reported to the bot, only kept for <see cref="InteractionResult.RejectedCallbacks"/>.
+    /// writes nothing into <c>Recorded.Requests</c>; a refusal is never reported to the bot, only kept with the interaction for
+    /// <see cref="InteractionResult.RejectedCallbacks"/> (ADR 0007, amendment 07B, § 5): by the state mutation for a rule of the state, by this
+    /// entry, through <see cref="FakeDiscordState.RecordInteractionCallbackRefusal"/>, for a body the structural validation rejected.
     /// </summary>
     /// <param name="interactionId">The interaction the HTTP request delivered.</param>
     /// <param name="contentType">The media type of the body, such as <c>application/json</c> or <c>multipart/form-data</c>.</param>
@@ -126,36 +119,36 @@ public sealed class FakeDiscordInteractions
         ArgumentNullException.ThrowIfNull(body);
         _fake.ThrowIfDisposed();
 
-        var position = _fake.Journal.Snapshot().Count;
-        if (!InteractionCallbackValidators.TryRead(
-            new RestRequestBody(body, contentType), interactionId, token: null, InteractionCallbackEntry.Inline, attemptKey: null, out var input, out var error))
+        var request = new RestRequestBody(body, contentType);
+        if (!InteractionCallbackValidators.TryRead(request, interactionId, token: null, InteractionCallbackEntry.Inline, out var input, out var error))
         {
-            // The instant the inline entry records the refusal, as the pipeline does for a REST attempt (RestAttempt.RecordedAt).
-            var created = _fake.State.FindInteraction(interactionId)?.CreatedAt;
-            var elapsed = created is { } at ? _fake.State.Clock.GetUtcNow() - at : TimeSpan.Zero;
-            var type = InteractionCallbackValidators.PeekType(ReadCallbackJson(body, contentType));
-            RecordInline(interactionId, position, new RejectedInteractionCallback(
-                (InteractionCallbackType?)type, error.Status, error.Code, InteractionCallbackEntry.Inline, elapsed));
+            // The status and code the REST route would have answered; the instant this entry refused, as the pipeline reads one for its journal.
+            _fake.State.RecordInteractionCallbackRefusal(
+                interactionId, InteractionCallbackPeek.PeekType(request), error.Status, error.Code, InteractionCallbackEntry.Inline, _fake.State.Clock.GetUtcNow());
             return;
         }
 
-        var outcome = _fake.State.RespondToInteraction(input);
-        if (outcome.Refusal is { } refusal)
-        {
-            var (status, code) = InteractionCallbackRefusals.StatusOf(refusal);
-            RecordInline(interactionId, position, new RejectedInteractionCallback(
-                (InteractionCallbackType)input.Type, status, code, InteractionCallbackEntry.Inline, outcome.Elapsed));
-        }
+        // A refusal of a rule of the state is kept by the mutation itself.
+        _fake.State.RespondToInteraction(input);
     }
 
-    /// <summary>Takes a detached snapshot of an interaction of this fake (ADR 0007, § 4).</summary>
+    /// <summary>Takes a detached snapshot of an interaction of this fake (ADR 0007, § 4, and amendment 07B, § 5).</summary>
     /// <param name="interactionId">The interaction ID.</param>
     /// <param name="client">The client the messages of the snapshot keep.</param>
     /// <returns>The snapshot.</returns>
     /// <exception cref="InvalidOperationException">No interaction of this fake has this ID.</exception>
-    internal InteractionResult TakeResult(ulong interactionId, RestClient client)
+    internal InteractionResult TakeResult(ulong interactionId, RestClient client) => TakeResult(interactionId, client, out _);
+
+    /// <summary>Takes a detached snapshot of an interaction of this fake, with the signal of its next observable change, armed before it.</summary>
+    /// <param name="interactionId">The interaction ID.</param>
+    /// <param name="client">The client the messages of the snapshot keep.</param>
+    /// <param name="changed">Completed by the next observable change of an interaction (see <see cref="FakeDiscordState.GetInteractionOutcome(ulong, out Task)"/>).</param>
+    /// <returns>The snapshot.</returns>
+    /// <exception cref="InvalidOperationException">No interaction of this fake has this ID.</exception>
+    private InteractionResult TakeResult(ulong interactionId, RestClient client, out Task changed)
     {
-        var outcome = _fake.State.GetInteractionOutcome(interactionId)
+        // Every member is read in the state in one step; the refusals too, never in the journal or on the clock (amendment 07B, § 5).
+        var outcome = _fake.State.GetInteractionOutcome(interactionId, out changed)
             ?? throw new InvalidOperationException($"No interaction of this fake has the ID {interactionId}.");
 
         var callback = outcome.Callback is { } accepted
@@ -166,90 +159,45 @@ public sealed class FakeDiscordInteractions
         IReadOnlyList<ApplicationCommandOptionChoice>? choices = outcome.Choices is { } values
             ? Array.AsReadOnly(values.Select(ToChoice).ToArray())
             : null;
-        return new InteractionResult(interactionId, callback, response, modal, choices, CollectRejections(outcome));
+        var rejected = Array.AsReadOnly(outcome.RefusedAttempts.Select(ToRejected).ToArray());
+        return new InteractionResult(interactionId, callback, response, modal, choices, rejected);
     }
 
     /// <summary>
-    /// Merges the refused attempts of both entries in the order they happened: the REST attempts on the callback route for this interaction
-    /// ID that received an error (journal order), and the refused inline bodies, placed after the REST attempts recorded before them.
+    /// Waits until a snapshot of an interaction satisfies a condition (ADR 0007, § 4, and amendment 07B, § 5): the condition is evaluated on a
+    /// first snapshot, then again after every observable change of an interaction (an initial response accepted or refused, a refusal kept, a
+    /// channel removed). The signal is armed under the same lock as the snapshot, so no change is missed. The public method, with the wake-up
+    /// by the requests added to the journal, comes with M2-03.
     /// </summary>
-    private ReadOnlyCollection<RejectedInteractionCallback> CollectRejections(InteractionOutcomeSnapshot outcome)
+    /// <param name="interactionId">The interaction ID.</param>
+    /// <param name="condition">The condition, evaluated outside any lock of the fake.</param>
+    /// <param name="cancellationToken">Abandons the wait; nothing else is interrupted.</param>
+    /// <returns>The first snapshot that satisfies the condition.</returns>
+    /// <exception cref="InvalidOperationException">No interaction of this fake has this ID.</exception>
+    internal async Task<InteractionResult> WaitForAsync(ulong interactionId, Func<InteractionResult, bool> condition, CancellationToken cancellationToken)
     {
-        var id = outcome.Interaction.Id.ToString(CultureInfo.InvariantCulture);
-        var ordered = new List<(int Position, int Kind, long Sequence, RejectedInteractionCallback Value)>();
-        var journal = _fake.Journal.Snapshot();
-        for (var index = 0; index < journal.Count; index++)
+        ArgumentNullException.ThrowIfNull(condition);
+        _fake.ThrowIfDisposed();
+
+        var client = OwnedClient();
+        while (true)
         {
-            var attempt = journal[index];
-            if (attempt.StatusCode is not { } status
-                || (int)status < 400
-                || attempt.Method != "POST"
-                || attempt.RouteTemplate != CallbackTemplate
-                || !attempt.RouteParameters.TryGetValue("interaction_id", out var routeId)
-                || routeId != id)
+            cancellationToken.ThrowIfCancellationRequested();
+            var result = TakeResult(interactionId, client, out var changed);
+            if (condition(result))
             {
-                continue;
+                return result;
             }
 
-            var recorded = RecordedRestRequest.From(attempt);
-            var type = InteractionCallbackValidators.PeekType(recorded.RequestBody);
-            var code = recorded.ResponseBody is { ValueKind: JsonValueKind.Object } error
-                && error.TryGetProperty("code", out var codeElement)
-                && codeElement.TryGetInt32(out var value)
-                    ? value
-                    : 0;
-
-            // A refusal of the state carries the elapsed time its rule compared; any other (validation, interception) is timed at the
-            // instant the pipeline recorded the attempt (ADR 0007, § 4). The snapshot reads no clock: taking it twice gives the same value.
-            var decided = outcome.Refusals.FirstOrDefault(r => r.AttemptKey is not null && ReferenceEquals(r.AttemptKey, attempt.RequestBody));
-            var elapsed = decided?.Elapsed ?? attempt.RecordedAt - outcome.Interaction.CreatedAt;
-            ordered.Add((index, 1, 0, new RejectedInteractionCallback((InteractionCallbackType?)type, status, code, InteractionCallbackEntry.Rest, elapsed)));
-        }
-
-        lock (_inlineGate)
-        {
-            foreach (var (interactionId, position, sequence, rejected) in _inlineRejections)
-            {
-                if (interactionId == outcome.Interaction.Id)
-                {
-                    ordered.Add((position, 0, sequence, rejected));
-                }
-            }
-        }
-
-        return ordered.OrderBy(item => item.Position).ThenBy(item => item.Kind).ThenBy(item => item.Sequence).Select(item => item.Value).ToList().AsReadOnly();
-    }
-
-    private void RecordInline(ulong interactionId, int position, RejectedInteractionCallback rejected)
-    {
-        lock (_inlineGate)
-        {
-            _inlineRejections.Add((interactionId, position, _inlineRejections.Count, rejected));
+            await changed.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
-    // The JSON of a body, or the payload_json of a multipart one, read leniently to name the type of a refused attempt.
-    private static JsonElement? ReadCallbackJson(byte[] body, string? contentType)
+    // A refusal of a rule of the state is read through the table that built the REST answer: the result says what the bot was answered.
+    private static RejectedInteractionCallback ToRejected(InteractionCallbackRefusalRecord refusal)
     {
-        ReadOnlyMemory<byte> json = body;
-        if (string.Equals(contentType, "multipart/form-data", StringComparison.OrdinalIgnoreCase))
-        {
-            json = default;
-            if (RestMultipart.TryParse(body, lenient: true, out var parts))
-            {
-                json = parts.FirstOrDefault(part => part.Name == RestMultipart.PayloadJsonName)?.Content ?? default;
-            }
-        }
-
-        try
-        {
-            using var document = JsonDocument.Parse(json);
-            return document.RootElement.Clone();
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
+        var (status, code) = refusal.Reason is { } reason ? InteractionCallbackRefusals.StatusOf(reason) : (refusal.Status, refusal.Code);
+        return new RejectedInteractionCallback((InteractionCallbackType?)refusal.Type, status, code, refusal.Entry, refusal.Elapsed);
     }
 
     private RestMessage ToRestMessage(State.MessageSnapshot message, RestClient client)

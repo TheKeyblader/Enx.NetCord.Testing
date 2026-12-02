@@ -484,5 +484,8 @@ internal sealed partial class FakeDiscordState
         {
             guild.ChannelIds.Remove(channel.Id);
         }
+
+        // The responses of the interactions of this channel left with it: their waiters re-read them (ADR 0007, amendment 07B, § 3).
+        SignalInteractionsObservedUnderLock();
     }
 }

@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Net;
-using System.Runtime.InteropServices;
 using Enx.NetCord.Testing.Rest.Routes.Messages;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
@@ -56,14 +55,11 @@ internal static class InteractionRoutes
             return DiscordError.InvalidFormBody(errors);
         }
 
-        // The same array as RestAttempt.RequestBody: the state keeps it with a refusal so the result can pair them (skill fake-interaction).
-        object? attemptKey = request.Body is { } body && MemoryMarshal.TryGetArray(body.Content, out var segment) ? segment.Array : null;
         return InteractionCallbackValidators.TryRead(
             request.Body,
             interactionId,
             request.RouteParameters["interaction_token"],
             InteractionCallbackEntry.Rest,
-            attemptKey,
             out var input,
             out var error)
             ? RestValidation.Valid(new InteractionCallbackRequest(input, withResponse))

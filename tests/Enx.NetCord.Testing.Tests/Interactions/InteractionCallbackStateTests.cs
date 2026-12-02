@@ -26,11 +26,11 @@ public sealed class InteractionCallbackStateTests
         return (discord, discord.State.FindInteraction(result.InteractionId)!);
     }
 
-    private static InteractionCallbackInput Read(string json, ulong interactionId, string? token, object? key = null)
+    private static InteractionCallbackInput Read(string json, ulong interactionId, string? token)
     {
         Assert.True(
             InteractionCallbackValidators.TryRead(
-                new RestRequestBody(Encoding.UTF8.GetBytes(json), "application/json"), interactionId, token, InteractionCallbackEntry.Rest, key, out var input, out var error),
+                new RestRequestBody(Encoding.UTF8.GetBytes(json), "application/json"), interactionId, token, InteractionCallbackEntry.Rest, out var input, out var error),
             error?.Message);
         return input;
     }
@@ -38,7 +38,7 @@ public sealed class InteractionCallbackStateTests
     private static DiscordError Refused(string json)
     {
         Assert.False(InteractionCallbackValidators.TryRead(
-            new RestRequestBody(Encoding.UTF8.GetBytes(json), "application/json"), 1, "t", InteractionCallbackEntry.Rest, null, out _, out var error));
+            new RestRequestBody(Encoding.UTF8.GetBytes(json), "application/json"), 1, "t", InteractionCallbackEntry.Rest, out _, out var error));
         return error;
     }
 
@@ -51,17 +51,16 @@ public sealed class InteractionCallbackStateTests
         await using var _ = discord;
 
         var first = discord.State.RespondToInteraction(Read("""{"type":4,"data":{"content":"one"}}""", interaction.Id, interaction.Token));
-        var key = new object();
-        var second = discord.State.RespondToInteraction(Read("""{"type":4,"data":{"content":"two"}}""", interaction.Id, interaction.Token, key));
+        var second = discord.State.RespondToInteraction(Read("""{"type":4,"data":{"content":"two"}}""", interaction.Id, interaction.Token));
 
         Assert.Null(first.Refusal);
         Assert.Equal(InteractionCallbackRefusal.AlreadyAcknowledged, second.Refusal);
         Assert.Equal((System.Net.HttpStatusCode.BadRequest, 40060), InteractionCallbackRefusals.StatusOf(second.Refusal!.Value));
         var outcome = discord.State.GetInteractionOutcome(interaction.Id)!;
         Assert.Equal("one", outcome.Response!.Content);
-        var refusal = Assert.Single(outcome.Refusals);
-        Assert.Same(key, refusal.AttemptKey);
-        Assert.Equal(InteractionCallbackRefusal.AlreadyAcknowledged, refusal.Refusal);
+        var refusal = Assert.Single(outcome.RefusedAttempts);
+        Assert.Equal((4, InteractionCallbackEntry.Rest), (refusal.Type, refusal.Entry));
+        Assert.Equal(InteractionCallbackRefusal.AlreadyAcknowledged, refusal.Reason);
     }
 
     [Fact]

@@ -7,7 +7,8 @@ namespace Enx.NetCord.Testing.Rest.Routes.Interactions;
 /// (ADR 0007, amendment 07B, § 5): nothing is validated, and a body that cannot be read is not an error but a missing type.
 /// </summary>
 /// <remarks>
-/// Shared by the REST pipeline's refusal note and, from M2-17, by the inline entry.
+/// Shared by both writers of a refusal that never reached the state: the REST pipeline's refusal note of the callback route, and the inline
+/// entry of an HTTP interaction.
 /// </remarks>
 internal static class InteractionCallbackPeek
 {
@@ -42,5 +43,13 @@ internal static class InteractionCallbackPeek
     /// <param name="body">The body as sent, or <see langword="null"/> when there is none.</param>
     /// <returns>The type, or <see langword="null"/> when the body cannot be read or has no integer <c>type</c>.</returns>
     public static int? PeekType(RestRequestBody? body)
-        => body is null ? null : InteractionCallbackValidators.PeekType(ReadJson(body.Content, body.ContentType));
+        => body is null ? null : TypeOf(ReadJson(body.Content, body.ContentType));
+
+    private static int? TypeOf(JsonElement? request)
+        => request is { ValueKind: JsonValueKind.Object } root
+            && root.TryGetProperty("type", out var type)
+            && type.ValueKind == JsonValueKind.Number
+            && type.TryGetInt32(out var value)
+                ? value
+                : null;
 }

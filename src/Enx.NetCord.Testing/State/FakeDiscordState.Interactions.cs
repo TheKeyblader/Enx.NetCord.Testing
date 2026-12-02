@@ -38,6 +38,10 @@ internal sealed partial class FakeDiscordState
     // The data.id of the commands used without a registered command: allocated at first use, then stable per (name, type) (ADR 0007, § 1).
     private readonly Dictionary<(string Name, int Type), ulong> _adHocCommandIds = [];
 
+    // Completed, then replaced, by every observable change of an interaction (ADR 0007, amendment 07B, § 5, "WaitForAsync"). Continuations
+    // run asynchronously: completing it under the lock never runs a waiter under the lock.
+    private TaskCompletionSource _interactionsObserved = NewInteractionObservation();
+
     /// <summary>
     /// Creates a slash command interaction in one commit and publishes <see cref="InteractionCreated"/>. The request is checked
     /// against the state first: the channel exists, can hold messages and, in a guild, the bot is a member (ADR 0004, amendment 04B,
@@ -192,7 +196,7 @@ internal sealed partial class FakeDiscordState
     /// The operation takes no <see cref="StateCaller"/>: the token gives its scope, and the bot's membership is not checked (ADR 0004, amendment 04B).
     /// A message of a callback 4 or 5 is authored by the bot. An ephemeral one is kept apart from the channel: the channel routes do not know it,
     /// it does not move <c>last_message_id</c>, and its <see cref="MessageCreated"/> fact carries the <c>EPHEMERAL</c> flag for the Gateway to
-    /// filter (M3-03). Callbacks 1, 6, 8, 9 and 12 acknowledge without a fact: no Discord event matches them.
+    /// shape (M3-03, ADR 0007, amendment 07B, § 2). Callbacks 1, 6, 8, 9 and 12 acknowledge without a fact: no Discord event matches them.
     /// </remarks>
     /// <param name="input">The validated response.</param>
     /// <returns>The outcome.</returns>
@@ -207,6 +211,9 @@ internal sealed partial class FakeDiscordState
             {
                 return new InteractionCallbackOutcome(null, InteractionCallbackRefusal.UnknownInteraction, TimeSpan.Zero);
             }
+
+            // Accepted or refused, the outcome is observable: a commit, or a refusal kept with the interaction.
+            SignalInteractionsObservedUnderLock();
 
             var snapshot = interaction.Snapshot;
             var elapsed = now - snapshot.CreatedAt;
@@ -244,16 +251,29 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Takes a detached picture of what an interaction produced: its accepted response, the original response in its current state (ephemeral
-    /// included, as the invoking user sees it), the modal, the choices and the refusals the state decided. For the interaction controls and
-    /// tests, never for a handler of <c>Rest/</c>.
+    /// Takes a detached picture of what an interaction produced, in one step: its accepted response, the original response in its current
+    /// state (ephemeral included, as the invoking user sees it; <see langword="null"/> once it left with its channel), the modal, the choices
+    /// and every refused initial response. For the interaction controls and tests, never for a handler of <c>Rest/</c>.
     /// </summary>
     /// <param name="interactionId">The interaction ID.</param>
     /// <returns>The picture, or <see langword="null"/> when this fake never created the interaction.</returns>
-    internal InteractionOutcomeSnapshot? GetInteractionOutcome(ulong interactionId)
+    internal InteractionOutcomeSnapshot? GetInteractionOutcome(ulong interactionId) => GetInteractionOutcome(interactionId, out _);
+
+    /// <summary>
+    /// Takes the picture of <see cref="GetInteractionOutcome(ulong)"/> and, under the same lock, the signal of the next observable change of
+    /// an interaction: armed before the picture, so a change committed after it is never missed (ADR 0007, amendment 07B, § 5).
+    /// </summary>
+    /// <param name="interactionId">The interaction ID.</param>
+    /// <param name="changed">
+    /// A task completed by the next acceptance or refusal of an initial response, kept refusal or channel removal of any interaction of this
+    /// fake: a waiter re-evaluates its condition, so a change of another interaction only wakes it once more.
+    /// </param>
+    /// <returns>The picture, or <see langword="null"/> when this fake never created the interaction.</returns>
+    internal InteractionOutcomeSnapshot? GetInteractionOutcome(ulong interactionId, out Task changed)
     {
         lock (_gate)
         {
+            changed = _interactionsObserved.Task;
             if (!_interactions.TryGetValue(interactionId, out var interaction))
             {
                 return null;
@@ -271,25 +291,23 @@ internal sealed partial class FakeDiscordState
                 response,
                 interaction.Modal,
                 interaction.Choices,
-                [.. interaction.Refusals])
-            {
-                RefusedAttempts = [.. interaction.RefusedAttempts],
-            };
+                [.. interaction.RefusedAttempts]);
         }
     }
 
     /// <summary>
-    /// Keeps, with its interaction, an initial response that was refused before the state was reached: a body the structural validation
-    /// rejected, or an attempt a <c>RestEffect</c> interception answered (ADR 0007, amendment 07B, § 5). The REST pipeline calls it, at its
-    /// recording step and before the journal entry, only when the handler was not called; the refusals of the rules of the state are written
-    /// by <see cref="RespondToInteraction"/> itself. The list is an observation: this publishes no change and changes no rule's outcome.
+    /// Keeps, with its interaction, an initial response that was refused before the state was reached (ADR 0007, amendment 07B, § 5): through
+    /// REST, a body the structural validation rejected or an attempt a <c>RestEffect</c> interception answered, written by the pipeline at its
+    /// recording step, before the journal entry, only when the handler was not called; inline, a body the structural validation rejected,
+    /// written by the inline entry. The refusals of the rules of the state are written by <see cref="RespondToInteraction"/> itself. The list
+    /// is an observation: this publishes no change and changes no rule's outcome, but wakes the waiters of the interactions.
     /// </summary>
     /// <param name="interactionId">The interaction ID of the attempt.</param>
     /// <param name="type">The callback type read from the body with indulgence, or <see langword="null"/> when it cannot be read.</param>
-    /// <param name="status">The HTTP status that was answered.</param>
+    /// <param name="status">The HTTP status that was answered (inline: the one the REST route would have answered).</param>
     /// <param name="code">The Discord JSON code that was answered, or zero.</param>
     /// <param name="entry">The entry that received the attempt.</param>
-    /// <param name="at">The instant the pipeline read for the journal entry.</param>
+    /// <param name="at">The instant the refusing entry read: for the journal entry (REST), or when it refused (inline).</param>
     /// <returns><see langword="false"/> when this fake never created the interaction: nothing is kept.</returns>
     internal bool RecordInteractionCallbackRefusal(
         ulong interactionId, int? type, HttpStatusCode status, int code, InteractionCallbackEntry entry, DateTimeOffset at)
@@ -301,10 +319,26 @@ internal sealed partial class FakeDiscordState
                 return false;
             }
 
-            interaction.RefusedAttempts.Add(new RefusedCallbackAttempt(type, entry, at - interaction.Snapshot.CreatedAt, null, status, code));
+            interaction.RefusedAttempts.Add(new InteractionCallbackRefusalRecord(type, entry, at - interaction.Snapshot.CreatedAt, null, status, code));
+            SignalInteractionsObservedUnderLock();
             return true;
         }
     }
+
+    /// <summary>
+    /// Wakes the waiters of the interactions: completes the current signal and arms the next one. Its continuations run asynchronously, so
+    /// no waiter runs under the lock; a woken waiter takes its next picture once the lock is released. Called by
+    /// <see cref="RespondToInteraction"/>, <see cref="RecordInteractionCallbackRefusal"/> and <see cref="RemoveChannelUnderLock"/> (a channel
+    /// that leaves takes the messages of its interactions with it). Call only under the lock.
+    /// </summary>
+    private void SignalInteractionsObservedUnderLock()
+    {
+        var observed = _interactionsObserved;
+        _interactionsObserved = NewInteractionObservation();
+        observed.TrySetResult();
+    }
+
+    private static TaskCompletionSource NewInteractionObservation() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>The callback types an interaction type allows (<c>receiving-and-responding.mdx</c>, "Interaction Callback Type"; ADR 0007, § 5).</summary>
     /// <remarks>
@@ -341,8 +375,7 @@ internal sealed partial class FakeDiscordState
     private static InteractionCallbackOutcome Refuse(
         InteractionEntity interaction, InteractionCallbackInput input, InteractionCallbackRefusal refusal, TimeSpan elapsed)
     {
-        interaction.Refusals.Add(new InteractionCallbackRefusalRecord(input.AttemptKey, input.Type, refusal, elapsed, input.Entry));
-        interaction.RefusedAttempts.Add(new RefusedCallbackAttempt(input.Type, input.Entry, elapsed, refusal, default, 0));
+        interaction.RefusedAttempts.Add(new InteractionCallbackRefusalRecord(input.Type, input.Entry, elapsed, refusal, default, 0));
         return new InteractionCallbackOutcome(interaction.Snapshot, refusal, elapsed);
     }
 
