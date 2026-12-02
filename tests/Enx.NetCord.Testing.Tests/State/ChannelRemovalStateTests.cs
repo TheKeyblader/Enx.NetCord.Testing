@@ -120,6 +120,40 @@ public sealed class ChannelRemovalStateTests
         Assert.Equal(group.Id, Assert.IsType<ChannelDeleted>(Assert.Single(changes)).Channel.Id);
     }
 
+    [Theory]
+    [Parity("DELETE /channels/{channel_id}")]
+    [Parity("DELETE /channels/{channel_id}/recipients/{user_id}")]
+    [Parity("rule:ephemeral")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LeaveGroupDm_ByEitherPath_LeavesTheEphemeralResponsesOfOtherChannelsAlone(bool throughTheRecipientsRoute)
+    {
+        // An interaction cannot be created in a group DM (M2-13), so no ephemeral lives there: the purge of the group takes its public messages
+        // only, and the ephemeral responses of the channels where the bot did answer stay.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var dm = discord.Seed.DMChannel(alice);
+        var group = discord.Seed.GroupDMChannel([alice], "Raid");
+        group.Message("bye", alice);
+        var inGuild = await AnswerAsync(discord, alice, general.Id, ephemeral: true);
+        var inDm = await AnswerAsync(discord, alice, dm.Id, ephemeral: true);
+
+        if (throughTheRecipientsRoute)
+        {
+            discord.State.RemoveGroupDmRecipient(StateCaller.Bot, group.Id, discord.ApplicationId).ValueOrThrow();
+        }
+        else
+        {
+            discord.State.DeleteChannel(StateCaller.Bot, group.Id).ValueOrThrow();
+        }
+
+        Assert.Null(discord.State.FindChannel(group.Id));
+        Assert.NotNull(discord.State.GetInteractionOutcome(inGuild.InteractionId)!.Response);
+        Assert.NotNull(discord.State.GetInteractionOutcome(inDm.InteractionId)!.Response);
+    }
+
     [Fact]
     [Parity("DELETE /channels/{channel_id}")]
     public async Task DeleteChannel_ManyMessages_PublishesNoFactPerMessage()

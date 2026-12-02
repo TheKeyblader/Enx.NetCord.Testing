@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using Enx.NetCord.Testing.State;
 using Microsoft.Extensions.Time.Testing;
 using NetCord.Rest;
@@ -74,6 +75,32 @@ public sealed class InteractionCallbackRefusalStateTests
         var refused = Assert.Single(RefusedOf(discord, result.InteractionId));
         Assert.Null(refused.Type);
         Assert.Equal((HttpStatusCode.BadRequest, 50109), (refused.Status, refused.Code));
+    }
+
+    [Fact]
+    [Parity(CallbackRoute)]
+    [Parity("harness:direct-gateway-transport")]
+    public async Task SendInteractionResponseAsync_MultipartRefusedByAMalformedNeighbourPart_KeepsTheTypeOfThePayload()
+    {
+        var (discord, _, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+
+        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
+        {
+            // payload_json is readable; the second part has no header block, which the strict reader refuses (50109) and the lenient one skips.
+            const string multipart =
+                "--b\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n"
+                + "{\"type\":4,\"data\":{\"content\":\"hi\"}}\r\n--b\r\n\r\njunk\r\n--b--\r\n";
+            using var body = new ByteArrayContent(Encoding.UTF8.GetBytes(multipart));
+            body.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse("multipart/form-data; boundary=b");
+            var refused = await Assert.ThrowsAsync<RestException>(
+                () => rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct));
+            Assert.Equal(50109, refused.Error!.Code);
+        }, cancellationToken: Ct);
+
+        var kept = Assert.Single(RefusedOf(discord, result.InteractionId));
+        Assert.Equal((4, HttpStatusCode.BadRequest, 50109), (kept.Type, kept.Status, kept.Code));
     }
 
     [Fact]

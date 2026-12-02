@@ -131,22 +131,6 @@ internal static class InteractionCallbackValidators
                 ? value
                 : null;
 
-    /// <summary>Reads the attempted callback type of a request body with indulgence: JSON, or the <c>payload_json</c> part of a multipart body.</summary>
-    /// <param name="body">The body as sent, or <see langword="null"/> when there is none.</param>
-    /// <returns>The type, or <see langword="null"/> when the body cannot be read or has no integer <c>type</c>.</returns>
-    public static int? PeekType(RestRequestBody? body)
-    {
-        if (!MessageFormReaders.TryReadBody(body, out var document, out _, out _))
-        {
-            return null;
-        }
-
-        using (document)
-        {
-            return PeekType(document.RootElement);
-        }
-    }
-
     private static int? ReadType(JsonElement root, FormErrors errors)
     {
         if (!root.TryGetProperty("type", out var element) || element.ValueKind == JsonValueKind.Null)

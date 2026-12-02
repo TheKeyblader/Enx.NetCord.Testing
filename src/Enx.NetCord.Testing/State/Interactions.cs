@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Net;
 
 namespace Enx.NetCord.Testing.State;
 
@@ -338,7 +339,7 @@ internal sealed record InteractionCallbackRefusalRecord(object? AttemptKey, int 
 /// <param name="Status">The HTTP status answered before the state was reached; unused when <paramref name="Reason"/> is set.</param>
 /// <param name="Code">The Discord JSON code answered before the state was reached, or zero; unused when <paramref name="Reason"/> is set.</param>
 internal sealed record RefusedCallbackAttempt(
-    int? Type, InteractionCallbackEntry Entry, TimeSpan Elapsed, InteractionCallbackRefusal? Reason, System.Net.HttpStatusCode Status, int Code);
+    int? Type, InteractionCallbackEntry Entry, TimeSpan Elapsed, InteractionCallbackRefusal? Reason, HttpStatusCode Status, int Code);
 
 /// <summary>
 /// The outcome of an initial response: accepted (<see cref="Refusal"/> <see langword="null"/>), with what the <c>with_response</c> body needs,

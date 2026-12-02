@@ -108,6 +108,7 @@ public sealed class RestIsolationTests
             nameof(FakeDiscordState.FindRole),
             nameof(FakeDiscordState.CreateGuild),
             nameof(FakeDiscordState.TakeProjection),
+            nameof(FakeDiscordState.GetInteractionOutcome),
         ];
 
         Assert.All(mustBeForbidden, name => Assert.Contains(name, Forbidden));

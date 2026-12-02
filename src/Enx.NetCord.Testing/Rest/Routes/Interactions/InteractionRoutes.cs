@@ -43,7 +43,7 @@ internal static class InteractionRoutes
         }
 
         request.State.RecordInteractionCallbackRefusal(
-            interactionId, InteractionCallbackValidators.PeekType(request.Body), status, code, InteractionCallbackEntry.Rest, at);
+            interactionId, InteractionCallbackPeek.PeekType(request.Body), status, code, InteractionCallbackEntry.Rest, at);
     }
 
     private static RestValidation ValidateCreateResponse(FakeRestRequest request)

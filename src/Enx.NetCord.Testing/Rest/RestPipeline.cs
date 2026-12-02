@@ -65,6 +65,9 @@ internal sealed class RestPipeline(RestPipelineContext context)
             refusal.Recorder(refusal.Request, refusal.Status, refusal.Code, attempt.RecordedAt);
         }
 
+        // Written once: the journal keeps the attempt, which must not keep the detached request alive.
+        attempt.PendingRefusal = null;
+
         context.Journal.Record(attempt);
     }
 
