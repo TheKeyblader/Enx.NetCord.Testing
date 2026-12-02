@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Net;
+using System.Reflection;
+using Enx.NetCord.Testing.Rest;
 using Enx.NetCord.Testing.State;
 using Microsoft.Extensions.Time.Testing;
 using NetCord;
@@ -420,6 +422,123 @@ public sealed class InteractionCallbackRouteTests
             () => rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/1/token/callback", cancellationToken: Ct));
 
         Assert.Equal("BASE_TYPE_REQUIRED", Assert.Single(FieldErrors(exception, "type")).Code);
+    }
+
+    [Fact]
+    [Parity(CallbackRoute)]
+    [Parity("harness:direct-gateway-transport")]
+    public async Task SendResponseAsync_InterceptedCallbackRoute_IsReportedAsARejectedCallbackTimedAtTheRecording()
+    {
+        var clock = new FakeTimeProvider(VirtualTimeProvider.DefaultNow);
+        var (discord, _, channel, alice) = Seed(new FakeDiscordOptions { TimeProvider = clock });
+        await using var _ = discord;
+        using var interception = discord.Rest.Intercept(CallbackRoute, RestEffect.Error(HttpStatusCode.BadGateway));
+        RestException? refused = null;
+
+        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            refused = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct));
+
+            // The refusal was recorded one second after the creation: the time that passes afterwards does not move it.
+            clock.Advance(TimeSpan.FromSeconds(10));
+        }, cancellationToken: Ct);
+
+        Assert.Equal(HttpStatusCode.BadGateway, refused!.StatusCode);
+        Assert.Null(result.Callback);
+        Assert.Null(result.Response);
+        var rejected = Assert.Single(result.RejectedCallbacks);
+        Assert.Equal(
+            (InteractionCallbackType.Message, HttpStatusCode.BadGateway, InteractionCallbackEntry.Rest),
+            (rejected.Type, rejected.StatusCode, rejected.Entry));
+        Assert.Equal(TimeSpan.FromSeconds(1), rejected.Elapsed);
+    }
+
+    [Fact]
+    [Parity(CallbackRoute)]
+    [Parity("rule:3s-deadline")]
+    [Parity("10062")]
+    public async Task SendResponseAsync_RefusedByTheStateThenTimePasses_KeepsTheElapsedTimeOfTheRule()
+    {
+        var clock = new FakeTimeProvider(VirtualTimeProvider.DefaultNow);
+        var (discord, _, channel, alice) = Seed(new FakeDiscordOptions { TimeProvider = clock });
+        await using var _ = discord;
+
+        var result = await discord.Interactions.SlashCommand("slow", alice, channel).ExecuteAsync(async i =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(3));
+            await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(InteractionCallback.Message("too late"), cancellationToken: Ct));
+            clock.Advance(TimeSpan.FromSeconds(10));
+        }, cancellationToken: Ct);
+
+        // The elapsed time is paired with the attempt by its key, not read again when the picture is taken (here 13 s after the creation).
+        var missed = Assert.Single(result.RejectedCallbacks);
+        Assert.Equal(10062, missed.ErrorCode);
+        Assert.Equal(TimeSpan.FromSeconds(3), missed.Elapsed);
+
+        // A second picture, taken later still, gives the same value.
+        using var rest = discord.CreateRestClient();
+        Assert.Equal(TimeSpan.FromSeconds(3), Assert.Single(discord.Interactions.TakeResult(result.InteractionId, rest).RejectedCallbacks).Elapsed);
+    }
+
+    [Fact]
+    [Parity(CallbackRoute)]
+    [Parity("harness:direct-gateway-transport")]
+    public async Task SendInteractionResponseAsync_ClientWithoutToken_IsAccepted()
+    {
+        var (discord, _, channel, alice) = Seed();
+        await using var _ = discord;
+        using var anonymous = CreateAnonymousClient(discord);
+
+        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
+            Assert.Null(await anonymous.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message("anonymous"), cancellationToken: Ct)),
+            cancellationToken: Ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.ShouldHaveRequestedOnce(CallbackRoute).StatusCode);
+        Assert.Equal("anonymous", result.Response!.Content);
+        Assert.Empty(result.RejectedCallbacks);
+    }
+
+    [Theory]
+    [Parity(CallbackRoute)]
+    [Parity("callback:4")]
+    [Parity("callback:5")]
+    [Parity("10003")]
+    [InlineData(4)]
+    [InlineData(5)]
+    public async Task SendResponseAsync_ChannelDeletedBeforeTheResponse_Throws10003AndCreatesNothing(int type)
+    {
+        var (discord, _, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        var callback = type == 4 ? InteractionCallback.Message("hi") : InteractionCallback.DeferredMessage();
+        RestException? refused = null;
+
+        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
+        {
+            await rest.DeleteChannelAsync(channel, cancellationToken: Ct);
+            refused = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(callback, cancellationToken: Ct));
+        }, cancellationToken: Ct);
+
+        Assert.Equal((HttpStatusCode.NotFound, 10003), (refused!.StatusCode, refused.Error!.Code));
+        Assert.Null(result.Callback);
+        Assert.Null(result.Response);
+        var rejected = Assert.Single(result.RejectedCallbacks);
+        Assert.Equal(((InteractionCallbackType?)type, HttpStatusCode.NotFound, 10003, InteractionCallbackEntry.Rest), (rejected.Type, rejected.StatusCode, rejected.ErrorCode, rejected.Entry));
+    }
+
+    // The public factory always sets the bot token; the route accepts anonymous callers, so the test builds the client the way the factory does, without one.
+    private static RestClient CreateAnonymousClient(FakeDiscord discord)
+    {
+        var field = typeof(FakeDiscord).GetField("_context", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("FakeDiscord no longer keeps its REST pipeline context in _context.");
+        var context = (RestPipelineContext)field.GetValue(discord)!;
+        return new RestClient(new RestClientConfiguration
+        {
+            Hostname = context.Hostname,
+            RequestHandler = new FakeRestRequestHandler(context),
+            RateLimitManager = new NoWaitRateLimitManager(),
+        });
     }
 
     [Fact]

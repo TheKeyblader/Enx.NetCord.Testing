@@ -9,8 +9,8 @@ using Xunit;
 namespace Enx.NetCord.Testing.Tests.Interactions;
 
 /// <summary>
-/// The state mutation of the initial response and its shared reader (ADR 0007, § 3 and 5), tested directly where the REST callback route,
-/// whose handler is not registered yet, would reach them.
+/// The state mutation of the initial response and its shared reader (ADR 0007, § 3 and 5), tested directly, below the REST callback route
+/// (see <c>InteractionCallbackRouteTests</c>) and the inline entry that both reach them.
 /// </summary>
 public sealed class InteractionCallbackStateTests
 {
