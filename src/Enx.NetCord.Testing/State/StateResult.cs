@@ -133,6 +133,21 @@ internal enum StateFailureKind
 
     /// <summary>The <c>icon</c> of a group DM update is not an image data URI (ADR 0014, § 4): 400 <c>50035</c> <c>IMAGE_INVALID</c> on <c>icon</c> (form is a hypothesis, UR-022).</summary>
     InvalidChannelIcon,
+
+    /// <summary>The scope has no application command with this ID (M2-07): 404 <c>10063</c>.</summary>
+    UnknownApplicationCommand,
+
+    /// <summary>The scope already holds the most commands of the type, or cannot hold any (M2-07): 400 <c>30032</c> (status is a hypothesis).</summary>
+    MaxApplicationCommands,
+
+    /// <summary>A patched name does not fit the pattern of the command's type (M2-07): 400 <c>50035</c> on <c>name</c> (form is a hypothesis).</summary>
+    InvalidCommandName,
+
+    /// <summary>Another command of the scope has this type and name (M2-07): 400 <c>50035</c> on <c>name</c> (form is a hypothesis).</summary>
+    DuplicateCommandName,
+
+    /// <summary>A patched description is not 1-100 characters for a command type that has one (M2-07): 400 <c>50035</c> on <c>description</c>.</summary>
+    InvalidCommandDescription,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>

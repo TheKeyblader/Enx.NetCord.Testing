@@ -2,7 +2,7 @@
 
 <!-- Baseline 2026-11-25 : discord-api-docs@62ab2d50 (developers/interactions/*.mdx, developers/components/reference.mdx) et NetCord@bb5f4e13 (InteractionType.cs, ApplicationCommandType.cs, ApplicationCommandOptionType.cs, Rest/InteractionCallbackType.cs, Components/ComponentType.cs, *Interaction.cs, NetCord.Services). Maintenue par les agents (skill discord-parity). -->
 
-Progression `Fake` (hors ➖) : ✅ **2** · 🟡 **34** · ⬜ **47** · ⛔ **0** — ➖ **2**
+Progression `Fake` (hors ➖) : ✅ **2** · 🟡 **35** · ⬜ **47** · ⛔ **0** — ➖ **2**
 
 Légende — `NetCord` : type/classe NetCord correspondant (vide ⇒ non supporté). `Fake` : ⬜ · 🟡 · ✅ · ➖ · ⛔. `Tests` : ⬜ / ✅ (`[Parity("<clé>")]`).
 
@@ -11,7 +11,7 @@ Légende — `NetCord` : type/classe NetCord correspondant (vide ⇒ non support
 | Clé | Discord | NetCord | Fake | Tests | Notes |
 | --- | --- | --- | --- | --- | --- |
 | `interaction:1` | PING | `PingInteraction` | ⬜ | ⬜ | HTTP uniquement (Hosting) |
-| `interaction:2/chat_input` | APPLICATION_COMMAND · CHAT_INPUT (1) | `SlashCommandInteraction` | 🟡 | ✅ | M2-01 : `discord.Interactions.SlashCommand(…)`, voie directe (ADR 0007), payload unique lu par `Interaction.CreateFromJson` ; refus local hors d'une guilde du bot (04B § 4). Manque : capture des callbacks (M2-02), validation contre le registre (M2-11), voies Gateway (M3-08) et HTTP (M5-02) |
+| `interaction:2/chat_input` | APPLICATION_COMMAND · CHAT_INPUT (1) | `SlashCommandInteraction` | 🟡 | ✅ | M2-01 : `discord.Interactions.SlashCommand(…)`, voie directe (ADR 0007), payload unique lu par `Interaction.CreateFromJson` ; refus local hors d'une guilde du bot (04B § 4). M2-07 : `data.id` reprend l'ID de la commande enregistrée de même nom et type (celle de la guilde d'abord, puis la globale), sinon l'ID ad hoc stable de M2-01 ; **à confirmer (UR-049)**. Manque : capture des callbacks (M2-02), validation contre le registre (M2-11 : options, `data.guild_id`, permissions par défaut), voies Gateway (M3-08) et HTTP (M5-02) |
 | `interaction:2/user` | APPLICATION_COMMAND · USER (2) | `UserCommandInteraction` | ⬜ | ⬜ | |
 | `interaction:2/message` | APPLICATION_COMMAND · MESSAGE (3) | `MessageCommandInteraction` | ⬜ | ⬜ | |
 | `interaction:2/primary_entry_point` | APPLICATION_COMMAND · PRIMARY_ENTRY_POINT (4) | `EntryPointCommandInteraction` | ⬜ | ⬜ | Activities hors vision : builder minimal seulement |
@@ -115,6 +115,7 @@ Légende — `NetCord` : type/classe NetCord correspondant (vide ⇒ non support
 | --- | --- | --- | --- | --- |
 | `harness:direct-gateway-transport` | voie directe, transport `Gateway` : `request.ExecuteAsync(handler)`, réponse initiale par `POST /interactions/{interaction_id}/{interaction_token}/callback` | 🟡 | ✅ | M2-01 : la réponse part bien en REST. M2-02 : la route de callback est enregistrée ; la réponse est acceptée (204, ou 200 avec `withResponse`) et se lit dans `InteractionResult` (`Callback.Entry` = `Rest`, `Response`) ; un refus lève la `RestException` de Discord (`10062`, `40060`, `50035`, `50006`) et figure dans `RejectedCallbacks`, interceptions comprises. Manque : `Interaction.Guild` (M2-10) |
 | `harness:direct-http-transport` | voie directe, transport `Http` : réponse inline, `null` même avec `withResponse`, seconde réponse ⇒ `InvalidOperationException` | 🟡 | ✅ | M2-02 : l'entrée inline applique le même lecteur (`InteractionCallbackValidators`) et la même mutation d'état que la route REST, sans journal ; un refus n'est jamais signalé au bot et se lit dans `RejectedCallbacks` (entrée `Inline`). Manque : la voie HTTP signée (M5-02) |
+| `harness:application-commands-registration` | `ApplicationCommandServiceManager.RegisterCommandsAsync(rest, applicationId, guildId?)` contre le fake : un seul `PUT` (global, ou dans une guilde) sur le registre de commandes | 🟡 | ✅ | M2-07 : testé avec le vrai `ApplicationCommandServiceManager` et un module `ApplicationCommandModule` (slash, user, message) : une requête `PUT /applications/{application_id}[/guilds/{guild_id}]/commands`, `id` rendus dans l'ordre des commandes du service, relecture par `GET`. Le harnais `discord.Services()` (M2-12) n'existe pas encore : l'enregistrement est piloté à la main. Hypothèses du `PUT` : voir `rest.md` |
 | `services:application-commands` | `ApplicationCommandService<TContext>` (Gateway et Http contexts) | ⬜ | ⬜ | |
 | `services:register-commands` | `CreateCommandsAsync` ⇒ `PUT /applications/{id}/commands` cohérent | ⬜ | ⬜ | |
 | `services:autocomplete` | `IAutocompleteProvider` via `AutocompleteInteraction` | ⬜ | ⬜ | |
