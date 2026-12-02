@@ -176,12 +176,7 @@ internal sealed partial class FakeDiscordState
     /// </summary>
     private void LeaveGroupDmUnderLock(ChannelEntity channel, ChannelSnapshot asItWas)
     {
-        foreach (var messageId in channel.MessageIds)
-        {
-            _messages.Remove(messageId);
-        }
-
-        _channels.Remove(channel.Id);
+        RemoveChannelUnderLock(channel);
         Publish(new ChannelDeleted(NextChangeNumber(), asItWas));
     }
 
