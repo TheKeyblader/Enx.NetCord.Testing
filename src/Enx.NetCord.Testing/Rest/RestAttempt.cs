@@ -66,6 +66,13 @@ internal sealed class RestAttempt
 
     /// <summary>Gets the message of the local fault, if any.</summary>
     public string? FaultMessage { get; internal set; }
+
+    /// <summary>
+    /// Gets the instant the pipeline recorded the attempt, read once on the fake's <see cref="TimeProvider"/> at the recording step (after the
+    /// handler or the refusal, outside the state lock). A reader of the journal never reads the clock to date an attempt: it uses this value
+    /// (ADR 0007, § 4). Internal information, not part of <c>RecordedRestRequest</c>.
+    /// </summary>
+    public DateTimeOffset RecordedAt { get; internal set; }
 }
 
 /// <summary>Receives one terminal <see cref="RestAttempt"/> per transport call, before the result is returned or thrown.</summary>

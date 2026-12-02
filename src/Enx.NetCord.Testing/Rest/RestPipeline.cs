@@ -40,18 +40,25 @@ internal sealed class RestPipeline(RestPipelineContext context)
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             attempt.Outcome = RestAttemptOutcome.Canceled;
-            context.Journal.Record(attempt);
+            Record(attempt);
             throw;
         }
         catch (Exception exception)
         {
             attempt.FaultMessage = exception.Message;
-            context.Journal.Record(attempt);
+            Record(attempt);
             throw;
         }
 
-        context.Journal.Record(attempt);
+        Record(attempt);
         return Materialize(request, response);
+    }
+
+    // The recording step: the instant is read once here, on the fake's clock and outside any state lock, then the attempt is journaled.
+    private void Record(RestAttempt attempt)
+    {
+        attempt.RecordedAt = context.TimeProvider.GetUtcNow();
+        context.Journal.Record(attempt);
     }
 
     private async Task<FakeRestResponse> ProcessAsync(
