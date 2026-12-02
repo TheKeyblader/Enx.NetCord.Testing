@@ -77,7 +77,7 @@
   horloge tronquée à la seconde, strictement croissant par salon. `SeededMessageOptions` vaut
   pour les trois poignées qui portent des messages.
 - [Amendement 04F](adr/0004-fake-discord-public-api.md#amendement-04f--retrait-dun-membre-et-pin-par-un-tiers)
-  (**proposé**) : `guild.RemoveMember(userId)` retire un membre comme un départ ou une expulsion
+  (**accepté**) : `guild.RemoveMember(userId)` retire un membre comme un départ ou une expulsion
   par un tiers, par l'opération d'état de la route et sans requête REST. Le bot se retire ainsi
   (`guild.RemoveMember(discord.ApplicationId)`), et la guilde lui devient invisible ; le
   propriétaire, bot ou non, ne se retire pas. `channel.Pin(messageId, userId)` fait épingler un
@@ -216,7 +216,7 @@
   soit l'intent ; les `GUILD_CREATE` qui suivent exigent `GUILDS`. L'arrivée du bot est un fait
   `BotJoinedGuild`, qui porte la guilde complète et devient `GUILD_CREATE` ; son départ devient
   `GUILD_DELETE` (amendement 04B de l'ADR 0004). Retirer le bot est un changement d'état (départ
-  REST, ou `guild.RemoveMember(discord.ApplicationId)` par le seed : amendement 04F, proposé),
+  REST, ou `guild.RemoveMember(discord.ApplicationId)` par le seed : amendement 04F, accepté),
   jamais une commande Gateway ; le bot propriétaire ne part pas (amendement 04D).
 - Sharding : `(guild_id >> 22) % num_shards` avec le `num_shards` de chaque session ; un dispatch
   sans guilde ne va qu'au shard 0.

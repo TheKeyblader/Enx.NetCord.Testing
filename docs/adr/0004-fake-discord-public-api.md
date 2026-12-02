@@ -18,7 +18,7 @@
   - [04E — Seed d'un ban](#amendement-04e--seed-dun-ban) (**Accepté**, 2026-12-02)
   - [05C — Seed d'un message épinglé](#amendement-05c--seed-dun-message-épinglé) (**Accepté**, 2026-12-02)
   - [04F — Retrait d'un membre et pin par un tiers](#amendement-04f--retrait-dun-membre-et-pin-par-un-tiers)
-    (**Proposé**, 2026-12-02)
+    (**Accepté**, 2026-12-02)
 
 ## Contexte
 
@@ -142,7 +142,7 @@ commit (`InvalidOperationException`), sans modification ni notification.
 > `Message(…, options: new() { Pinned = true })` crée un message déjà épinglé
 > ([05C](#amendement-05c--seed-dun-message-épinglé)).
 
-> **Amendement 04F (proposé, 2026-12-02).** `guild.RemoveMember(userId)` retire un membre, bot
+> **Amendement 04F (accepté, 2026-12-02).** `guild.RemoveMember(userId)` retire un membre, bot
 > compris, sauf le propriétaire ; `channel.Pin(messageId, userId)` fait épingler un message par
 > un utilisateur. Voir [la section en fin de document](#amendement-04f--retrait-dun-membre-et-pin-par-un-tiers).
 
@@ -505,6 +505,12 @@ de la route et non par le handler :
   - `Bot` : applique le tableau. C'est la seule valeur que passe un handler de `Rest/` ; aucun
     fichier de `Rest/` ne passe `Fixture`, sans exception.
 
+  > **Amendement 04F (accepté, 2026-12-02).** `Fixture` ne sert pas aux commandes de test de la
+  > Gateway : l'ADR 0009 n'en a aucune qui modifie l'état. Depuis 04F, il désigne aussi « celui
+  > qui agit n'est pas le bot » : une règle de route qui porte sur le bot agissant sur lui-même
+  > (il ne s'expulse pas) ne vaut que pour `Bot`
+  > ([04F, § 1](#amendement-04f--retrait-dun-membre-et-pin-par-un-tiers)).
+
   Le paramètre n'a **pas de valeur par défaut** : un handler qui l'oublie ne compile pas, au
   lieu de contourner le contrôle en silence. Une identité `Bearer` (ADR 0005) ajoutera une
   valeur sans changer les signatures.
@@ -576,7 +582,7 @@ toucher aux handlers.
   livraison, les events annexes, et la commande de test qui retire le bot d'une guilde : le seed
   ne supprime rien aujourd'hui.
 
-> **Amendement 04F (proposé, 2026-12-02).** L'ADR 0009 (§ 5) n'a pas créé cette commande : le
+> **Amendement 04F (accepté, 2026-12-02).** L'ADR 0009 (§ 5) n'a pas créé cette commande : le
 > bot se retire par le seed, `guild.RemoveMember(discord.ApplicationId)`
 > ([04F, § 2](#amendement-04f--retrait-dun-membre-et-pin-par-un-tiers)).
 
@@ -1111,7 +1117,7 @@ async Task LeaveGuild_BotIsTheOwner_Returns50055()
 - **M3-ADR-09, commande de test qui retire le bot d'une guilde** (renvoyée par 04B, § 3) : elle
   doit tenir l'invariant « le propriétaire est membre ». Quand le bot est propriétaire, elle
   refuse le retrait, comme `DELETE /users/@me/guilds/{guild_id}` rend `50055` ; elle ne laisse
-  jamais une guilde dont le propriétaire n'est plus membre. *Amendement 04F (proposé) :* ce
+  jamais une guilde dont le propriétaire n'est plus membre. *Amendement 04F (accepté) :* ce
   retrait est `guild.RemoveMember`, dans le seed, qui refuse tout propriétaire
   ([04F, § 3](#amendement-04f--retrait-dun-membre-et-pin-par-un-tiers)).
 - **M4-REST-05** : remplace la règle provisoire du § 3 et lit le propriétaire stocké.
@@ -1196,7 +1202,7 @@ ici un modérateur, par la même mutation que la route.
 - **Refusés** :
   - le bot (`ArgumentException`). Retirer le bot d'une guilde est une commande de test de la
     Gateway, renvoyée à M3-ADR-09 par 04B ; un ban du bot en serait un second chemin, et sans
-    issue, puisque le seed ne lève pas de ban. *Amendement 04F (proposé) :* le bot se retire par
+    issue, puisque le seed ne lève pas de ban. *Amendement 04F (accepté) :* le bot se retire par
     `guild.RemoveMember` ; son ban reste refusé, pour la seconde raison ;
   - le propriétaire de la guilde (`InvalidOperationException`) : invariant de 04D, il reste
     membre.
@@ -1405,7 +1411,7 @@ utilisateur que le bot.
   l'accueillera sans casser d'appel.
 - *Pin en direct par un tiers* (option C). Utile avec une Gateway connectée ; à reprendre avec
   les commandes de test de M3-ADR-09 plutôt que d'ajouter au seed un second chemin vers un pin.
-  *Amendement 04F (proposé) :* l'ADR 0009 n'ayant pas de commande qui modifie l'état, ce pin est
+  *Amendement 04F (accepté) :* l'ADR 0009 n'ayant pas de commande qui modifie l'état, ce pin est
   `channel.Pin(messageId, userId)`, dans le seed
   ([04F, § 4](#amendement-04f--retrait-dun-membre-et-pin-par-un-tiers)).
 
@@ -1541,7 +1547,7 @@ quand M3-03 traduira `ChannelPinsUpdated`.
 
 ## Amendement 04F — Retrait d'un membre et pin par un tiers
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-02
 - **Auteur** : agent `architect`
 - **Tâche** : M1-ADR-04F
@@ -1553,8 +1559,8 @@ Deux renvois attendent une réponse.
 - **Retirer un membre sans requête du bot.** Les amendements 04B (§ 3), 04D et 04E renvoyaient
   le retrait du bot à une « commande de test de la Gateway ». L'[ADR 0009](0009-gateway-fake.md),
   § 5, n'en a pas créé : retirer le bot change l'état, et la Gateway n'en est que le témoin.
-  Aujourd'hui un test ne retire un membre que par `KickGuildUserAsync`, et le bot que par
-  `LeaveGuildAsync` : deux requêtes du bot, journalisées. Le membre qui part de lui-même, le
+  Aujourd'hui un test ne retire un membre sans le bannir que par `KickGuildUserAsync`, et le bot
+  que par `LeaveGuildAsync` : deux requêtes du bot, journalisées. Le membre qui part de lui-même, le
   modérateur qui expulse et le bot expulsé par un tiers n'ont aucune voie, pas plus qu'un
   retrait dans une guilde sans le bot (`50001`).
 - **Épingler au nom d'un autre que le bot.** L'amendement 05C l'a renvoyé aux mêmes commandes.
@@ -1674,14 +1680,19 @@ l'inverse de `Member`.
   vit (04B, § 2).
 - **Interactions** : une requête dans cette guilde est refusée à l'exécution (04B, § 4).
 - **Gateway** : le fait est le `MemberRemoved` du bot, le même que celui du départ par REST. La
-  traduction est donc celle que M3-03 fixe pour ce départ, `GUILD_DELETE` puis
-  `GUILD_MEMBER_REMOVE` (UR-025, point 6). Le `GUILD_DELETE` passe le filtre d'adhésion « avant
-  ou après le fait » de l'ADR 0009, § 5 ; plus aucun fait de la guilde n'est dispatché ensuite.
-  La pompe reconnaît le bot par son ID : pas de fait `BotLeftGuild`.
+  traduction est donc celle de ce départ, sans cas propre au seed. Le `GUILD_DELETE` passe le
+  filtre d'adhésion « avant ou après le fait » de l'ADR 0009, § 5 ; plus aucun fait ultérieur de
+  la guilde n'est dispatché. La pompe reconnaît le bot par son ID : pas de fait `BotLeftGuild`.
+- **Écart à trancher en M3-03.** L'ADR 0009, § 5, ne prévoit que `GUILD_DELETE` pour le
+  `MemberRemoved` du bot. UR-025 (point 6) et la tâche M3-03 de la roadmap annoncent
+  `GUILD_DELETE` puis `GUILD_MEMBER_REMOVE`, d'après `user.mdx:325`, le second sous l'intent
+  `GUILD_MEMBERS`. Cet amendement ne tranche pas : M3-03 fixe la traduction, la même pour le
+  départ par REST et pour le retrait par le seed.
 - **Hypothèse** : un bot expulsé reçoit les mêmes events qu'un bot qui part. Les docs emploient
-  la même phrase pour les deux cas (Contexte), sans le garantir : à confirmer avec UR-025.
+  la même phrase pour les deux cas (Contexte), sans le garantir : à confirmer (UR-025, variante
+  expulsion).
 - **Retour du bot** : `guild.Member(discord.ApplicationId)` l'inscrit de nouveau, ce qui publie
-  `MemberAdded` puis `BotJoinedGuild`, donc un `GUILD_CREATE` (ADR 0009, § 5).
+  `MemberAdded` puis `BotJoinedGuild` (M3-02), donc un `GUILD_CREATE` (ADR 0009, § 5).
 - **Le ban du bot reste refusé** par `guild.Ban` (04E) : le seed ne lève pas de ban, et le bot
   banni ne reviendrait plus.
 
@@ -1923,7 +1934,8 @@ async Task SeedPin_ByAnotherUser_CreatesTheSystemMessageAuthoredByThatUser()
 - `Pin` sur les trois poignées ; par le bot lui-même (même résultat que la route, journal vide) ;
   par un utilisateur qui n'est pas membre de la guilde.
 - M3 (avec M3-03) : `guild.RemoveMember(alice)` ⇒ `GUILD_MEMBER_REMOVE` ; retrait du bot ⇒
-  `GUILD_DELETE`, puis plus aucun dispatch de la guilde ; `Pin` par un tiers ⇒ les trois
+  `GUILD_DELETE` (`GUILD_MEMBER_REMOVE` avec l'intent `GUILD_MEMBERS`, si M3-03 le retient :
+  § 2), puis plus aucun dispatch ultérieur de la guilde ; `Pin` par un tiers ⇒ les trois
   dispatchs, le `MESSAGE_CREATE` portant l'auteur.
 
 **Migration des tests existants** (relevé du 2026-12-02) : aucune obligatoire. Les tests de
@@ -1937,8 +1949,9 @@ ni `LeaveGuild` directement. `State/PinStateTests.cs:62, 75` appellent `PinMessa
 - **M3-ADR-NOTES** : les notes demandées par l'ADR 0009 pour 04B (§ 3), 04D, 04E et 05C sont
   posées par cet amendement. Restent les notes des ADR 0003, 0007, 0008, de la fabrique Gateway
   et de `vision.md`.
-- **M3-03** : aucune traduction nouvelle, les faits sont ceux des routes. Le test « le bot
-  quitte une guilde » de l'ADR 0009 gagne sa variante par le seed.
+- **M3-03** : aucune traduction nouvelle, les faits sont ceux des routes. Elle tranche l'écart du
+  § 2 (`GUILD_MEMBER_REMOVE` du bot après son `GUILD_DELETE`, ou non). Le test « le bot quitte
+  une guilde » de l'ADR 0009 gagne sa variante par le seed.
 - **M4-REST-05** : remplace la règle provisoire de 04D. L'invariant du propriétaire reste
   indépendant de l'appelant, et `Fixture` n'est toujours pas soumis aux permissions.
 - **M4-REST-08** : décide si le retrait par le seed écrit une entrée d'audit, et ajoute alors la
@@ -1953,6 +1966,9 @@ ni `LeaveGuild` directement. `State/PinStateTests.cs:62, 75` appellent `PinMessa
   « le bot lui-même » propre à l'appelant `Bot`) — rest-implementer — M1-ADR-04F. Fichiers :
   `Seed/{SeededGuild,SeededTextChannel,SeededVoiceChannel,SeededDMChannel,SeedGuard}.cs`,
   `State/FakeDiscordState.{Members,Pins}.cs`, `tests/…/Facade/`, `tests/…/State/`.
+  Ordre des refus de `PinMessage`, celui d'`AddReaction` : le message (et son type), puis
+  `UnknownUser`, puis `NotChannelRecipient`, puis l'idempotence (déjà épinglé : rien), puis
+  `MaxPins`.
 - `M1-ADR-04G` — Autres gestes de tiers par le seed : édition d'un message par son auteur,
   saisie en cours d'un autre utilisateur (`TriggerTyping` reçoit déjà l'acteur) ; inventaire des
   gestes que le bot ne peut pas produire lui-même, puis amendement — architect — M1-ADR-04F. À
