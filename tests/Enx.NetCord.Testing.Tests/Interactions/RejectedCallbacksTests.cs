@@ -123,6 +123,7 @@ public sealed class RejectedCallbacksTests
     {
         var (discord, _, channel, alice) = Seed();
         await using var _ = discord;
+        using var file = new MemoryStream(Encoding.UTF8.GetBytes("a"));
 
         // A file makes NetCord send multipart; the embed title over 256 characters is refused by the structural validation (50035).
         var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(i =>
@@ -130,7 +131,7 @@ public sealed class RejectedCallbacksTests
                 InteractionCallback.Message(new InteractionMessageProperties
                 {
                     Embeds = [new EmbedProperties { Title = new string('x', 257) }],
-                    Attachments = [new AttachmentProperties("a.txt", new MemoryStream(Encoding.UTF8.GetBytes("a")))],
+                    Attachments = [new AttachmentProperties("a.txt", file)],
                 }),
                 cancellationToken: Ct),
             Http, Ct);
