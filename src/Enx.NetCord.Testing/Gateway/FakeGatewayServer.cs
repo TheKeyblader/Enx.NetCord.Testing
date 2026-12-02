@@ -480,6 +480,13 @@ internal sealed class FakeGatewayServer
         _ = Task.Run(() => PumpLoopAsync(subscription));
     }
 
+    /// <summary>
+    /// The background pump. It is also the one place that unsubscribes after a failure of the pump, wherever the failure
+    /// happened (here, or in a barrier or a handshake that pumped): a failed pump leaves facts unread, so the next
+    /// <c>WaitToReadAsync</c> returns at once, or at the next commit, and the loop then leaves and disposes the subscription
+    /// outside the Gateway lock (unsubscribing takes the state lock). The field <c>_subscription</c> stays set, so that no
+    /// later IDENTIFY subscribes again; <c>Close</c> disposing it a second time does nothing.
+    /// </summary>
     private async Task PumpLoopAsync(ChangeSubscription subscription)
     {
         try
@@ -495,17 +502,22 @@ internal sealed class FakeGatewayServer
 
                     if (_pumpFailure is not null)
                     {
-                        return;
+                        break;
                     }
 
                     PumpUnderLock();
                     SignalUnderLock();
+                    if (_pumpFailure is not null)
+                    {
+                        break;
+                    }
                 }
             }
         }
         catch (Exception exception) when (exception is ObjectDisposedException or ChannelClosedException)
         {
             // The fake was disposed while the pump waited: nothing is left to deliver.
+            return;
         }
         catch (Exception exception)
         {
@@ -515,6 +527,9 @@ internal sealed class FakeGatewayServer
                 FailPumpUnderLock(exception);
             }
         }
+
+        // The pump failed, or the channel completed: stop the state from filling a channel nobody reads any more.
+        subscription.Dispose();
     }
 
     /// <summary>

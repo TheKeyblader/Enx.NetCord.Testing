@@ -11,6 +11,9 @@ namespace Enx.NetCord.Testing.Tests.Gateway;
 /// </summary>
 public sealed class GatewayPumpFailureTests
 {
+    // Read by the pump's thread, written by the test's: a volatile flag (xUnit creates one instance per test).
+    private volatile bool _failNow;
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -49,7 +52,6 @@ public sealed class GatewayPumpFailureTests
     public async Task FlushAsync_PendingWhenTheBackgroundPumpFails_FailsWithTheCause()
     {
         await using var discord = FakeDiscord.Create();
-        using var failNow = new ManualResetEventSlim();
         var server = new FakeGatewayServer(
             discord.State,
             discord.Token.RawToken,
@@ -57,7 +59,7 @@ public sealed class GatewayPumpFailureTests
             RestPipelineContext.DefaultHostname,
             TimeSpan.FromSeconds(45),
             GatewayIntents.MessageContent,
-            translate: _ => failNow.IsSet ? throw new FormatException("translation bug") : []);
+            translate: _ => _failNow ? throw new FormatException("translation bug") : []);
         try
         {
             using var connection = server.CreateProvider().CreateConnection();
@@ -65,7 +67,7 @@ public sealed class GatewayPumpFailureTests
             await GatewayTestSupport.IdentifyAsync(connection, discord);
             var flush = server.FlushAsync(Ct); // pending: Hello and READY are unread
 
-            failNow.Set();
+            _failNow = true;
             discord.Seed.User("alice"); // read by the background pump (or a later barrier)
 
             var error = await Assert.ThrowsAsync<InvalidOperationException>(() => flush.WaitAsync(Ct));
