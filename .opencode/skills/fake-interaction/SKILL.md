@@ -95,9 +95,16 @@ description: Recette pour ajouter un type d'interaction (slash/user/message comm
   `FakeDiscord.DisposeAsync`) : l'objet `Interaction` reste utilisable après `ExecuteAsync`.
 - Tests : la relecture par NetCord prouve l'objet reçu ; la **forme JSON** se teste sur les
   octets de `discord.Interactions.Materialize(request, InteractionDelivery.Direct)` (interne).
-- Les routes à jeton de M2-02/M2-03 appelleront `FindInteractionByToken` depuis `Rest/` : ce
-  membre sans `StateCaller` doit alors être ajouté explicitement à `AllowedUnguardedMembers`
-  (`tests/…/Architecture/RestIsolationTests.cs`), comme le prévoit son commentaire.
+- Route de callback (M2-02) : `Rest/Routes/Interactions/InteractionRoutes.cs`, enregistrée dans
+  `RestRoutes.Bindings`. Elle appelle `FakeDiscordState.RespondToInteraction` (portée du jeton,
+  sans `StateCaller`), membre autorisé dans `AllowedUnguardedMembers` de
+  `tests/…/Architecture/RestIsolationTests.cs` ; toute autre opération d'état à jeton appelée
+  depuis `Rest/` (routes `/webhooks/…` de M2-03) doit y être ajoutée de la même façon. Les refus
+  passent par `InteractionCallbackRefusals.ToError` (fabriques `DiscordError.UnknownInteraction()`
+  404 `10062`, `InteractionAlreadyAcknowledged()` 400 `40060`,
+  `InvalidInteractionCallbackType(allowed)` 400 `50035` sur `type`) ; `StatusOf` donne le même
+  couple à l'entrée inline. Tests de route : `tests/Enx.NetCord.Testing.Tests/Rest/Interactions/` ;
+  scénarios de conformité : `tests/Enx.NetCord.Testing.Conformance/Rest/` (transport `Gateway`).
 - Puis via un `GatewayClient` (dispatch `INTERACTION_CREATE`, M3-08) ou via HTTP (Hosting, M5-02).
 - Résultat `InteractionResult` (ADR 0007 § 4), photographie détachée (`FakeDiscordInteractions.TakeResult`) :
   `InteractionId`, `Callback` (`InteractionCallbackSnapshot` : `Type`, `Data`, `IsDeferred`,
@@ -127,7 +134,8 @@ Tout handler REST enregistré, y compris les routes à jeton
 (`POST /interactions/{interaction_id}/{interaction_token}/callback`,
 `/webhooks/{webhook_id}/{webhook_token}…`), exige **au moins un** test non ignoré
 `[Parity("METHOD /path")]` (clé exacte de la route) dans
-`tests/Enx.NetCord.Testing.Conformance/Interactions/` (le créer s'il n'existe pas).
+`tests/Enx.NetCord.Testing.Conformance/Rest/`, à côté des autres familles (la route de callback :
+`InteractionCallbackConformanceTests.cs`, M2-02).
 
 Le test exécute une interaction **en transport `Gateway`** : la réponse initiale part en REST.
 L'entrée inline du transport `Http` ne passe pas par le journal REST, donc `Conforms(…,
