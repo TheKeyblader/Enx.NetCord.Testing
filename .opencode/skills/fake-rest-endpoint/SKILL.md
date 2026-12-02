@@ -32,6 +32,12 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
   un échec d'invariant sort **avant** d'allouer un ID (un refus ne consomme pas le générateur). Supprimer une catégorie
   détache ses enfants dans le même commit (`ChannelUpdated` par enfant, puis `ChannelDeleted`). Un champ que le type n'a
   pas est ignoré par l'état (et validé en amont), jamais stocké. Les listes de salons sont rendues par ID croissant.
+- **Retirer un salon de l'état = `RemoveChannelUnderLock(channel)`, et rien d'autre** (M2-16, amendement 07B § 3) : la fonction retire le salon de `_channels` et de `guild.ChannelIds`, ses messages de **`_messages` et de
+  `_ephemeralMessages`** (les éphémères d'interaction ne sont pas dans `channel.MessageIds` : ils se retrouvent par `ChannelId`), dans le même commit, et **ne publie rien** : l'appelant publie son `ChannelDeleted` (suppression
+  d'un salon de guilde, départ d'un group DM par `DELETE /channels/{id}` **ou** `DELETE …/recipients/{bot}`) ; aucun fait par message (`MessageDeleted` n'est jamais émis pour la purge). Tout futur chemin (thread M4-REST-01,
+  suppression de guilde, salon par salon) y passe : jamais de `_channels.Remove` ni de boucle sur `_messages` ailleurs, sinon un message survit à son salon. Ne purgent rien : fermer un DM 1:1, supprimer une catégorie
+  (ses enfants restent), ban/départ de l'utilisateur. Tests : `State/ChannelRemovalStateTests.cs` (créer l'éphémère par `discord.Interactions…ExecuteAsync(i => i.SendResponseAsync(… Flags = MessageFlags.Ephemeral …))`,
+  relire par `discord.State.GetInteractionOutcome(id).Response`).
 - **`PATCH` d'un salon** (M1-REST-02B2) : `UpdateChannel` vérifie **tout avant la première écriture**, dans l'ordre `type`, `parent_id`,
   `name`, `topic`, `bitrate`, `user_limit` (un seul refus rendu), puis écrit ; la conversion texte ↔ annonces (`TryConvertKind`) s'applique
   d'abord et les autres champs sont jugés contre le **nouveau** type (`ChannelTraits.Of(kind)`). Le validateur structurel, qui ignore le type,
@@ -291,6 +297,14 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
     `InteractionAlreadyAcknowledged()` (400 `40060`), `InvalidInteractionCallbackType(allowed)` (400 `50035` sur `type`).
   - **Succès à deux formes** : `204` sans `with_response`, `200` + DTO (`InteractionCallbackResponseBody`) avec `with_response=true` ; NetCord écrit `?with_response=True` (casse ignorée par `ReadQueryBoolean`). La spec ne donne un
     `resource` qu'à 4, 7 et 12 : NetCord déréférence `resource` sans garde, donc un test de `with_response` sur 5/6/8/9 envoie la requête à la main (`SendRequestAsync` + `Json(...)`).
+  - **Refus écrit par le pipeline, à l'étape 6** (M2-16, amendement 07B § 5) : une tentative que le pipeline refuse **lui-même** (validation structurelle, `RestEffect.Error` ou `RateLimited`) n'atteint pas le handler ; la
+    route la fait garder avec son interaction par un **crochet de liaison** : `RouteBinding.Of(key, handler, validator, refusalRecorder)` (`RestRefusalRecorder(request, status, code, at)`, ici `RecordRefusal` d'`InteractionRoutes`,
+    qui lit le type avec indulgence par `InteractionCallbackValidators.PeekType(request.Body)` et appelle `State.RecordInteractionCallbackRefusal`). Le pipeline marque l'attente (`RestAttempt.PendingRefusal`) aux trois points de refus
+    et l'écrit dans `Record(attempt)`, **après** la lecture unique de l'horloge (`RecordedAt` = l'instant du refus) et **avant** l'ajout au journal, et seulement pour une tentative `Responded` : jamais pour une annulation ni une
+    faute, jamais quand le handler a été appelé (l'état écrit alors lui-même ses refus dans `Refuse`) ⇒ jamais deux fois. Un `Delay` n'est pas un refus. Aucun refus pour une interaction inconnue (l'opération rend `false`), aucun
+    `StateChange`, aucune lecture par un handler de `Rest/` (l'opération d'écriture est dans la liste blanche de `RestIsolationTests`, la lecture `GetInteractionOutcome` reste interdite). Toute nouvelle route qui veut garder ses
+    refus d'avant l'état passe par ce crochet, pas par un template codé en dur dans `RestPipeline`. Jusqu'à M2-17 la liste (`RefusedCallbackAttempt`, `InteractionOutcomeSnapshot.RefusedAttempts`) coexiste avec l'ancienne
+    (`Refusals` + `AttemptKey`) que lit encore `InteractionResult.RejectedCallbacks`. Tests : `Rest/Interactions/InteractionCallbackRefusalStateTests.cs`.
   - **Client sans jeton** : `discord.CreateAnonymousRestClient()` (interne, tests seulement ; même handler, même journal et même `RateLimitManager` sans attente que `CreateRestClient`, sans en-tête `Authorization`) pour
     prouver qu'une route à jeton accepte un appelant anonyme (inventaire `Bot | Anonymous`) : à réutiliser pour les routes `/webhooks/{webhook_id}/{webhook_token}…` de M2-03. Ne jamais lire `FakeDiscord._context` par réflexion.
   - **Tests** : par un vrai `Interaction` NetCord en transport `Gateway` (`discord.Interactions.SlashCommand(...).ExecuteAsync(i => i.SendResponseAsync(...))`) ; une erreur REST lève `RestException` chez le handler

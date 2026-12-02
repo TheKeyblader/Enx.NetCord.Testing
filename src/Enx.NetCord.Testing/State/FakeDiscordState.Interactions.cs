@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Net;
 using System.Text;
 
 namespace Enx.NetCord.Testing.State;
@@ -270,7 +271,38 @@ internal sealed partial class FakeDiscordState
                 response,
                 interaction.Modal,
                 interaction.Choices,
-                [.. interaction.Refusals]);
+                [.. interaction.Refusals])
+            {
+                RefusedAttempts = [.. interaction.RefusedAttempts],
+            };
+        }
+    }
+
+    /// <summary>
+    /// Keeps, with its interaction, an initial response that was refused before the state was reached: a body the structural validation
+    /// rejected, or an attempt a <c>RestEffect</c> interception answered (ADR 0007, amendment 07B, § 5). The REST pipeline calls it, at its
+    /// recording step and before the journal entry, only when the handler was not called; the refusals of the rules of the state are written
+    /// by <see cref="RespondToInteraction"/> itself. The list is an observation: this publishes no change and changes no rule's outcome.
+    /// </summary>
+    /// <param name="interactionId">The interaction ID of the attempt.</param>
+    /// <param name="type">The callback type read from the body with indulgence, or <see langword="null"/> when it cannot be read.</param>
+    /// <param name="status">The HTTP status that was answered.</param>
+    /// <param name="code">The Discord JSON code that was answered, or zero.</param>
+    /// <param name="entry">The entry that received the attempt.</param>
+    /// <param name="at">The instant the pipeline read for the journal entry.</param>
+    /// <returns><see langword="false"/> when this fake never created the interaction: nothing is kept.</returns>
+    internal bool RecordInteractionCallbackRefusal(
+        ulong interactionId, int? type, HttpStatusCode status, int code, InteractionCallbackEntry entry, DateTimeOffset at)
+    {
+        lock (_gate)
+        {
+            if (!_interactions.TryGetValue(interactionId, out var interaction))
+            {
+                return false;
+            }
+
+            interaction.RefusedAttempts.Add(new RefusedCallbackAttempt(type, entry, at - interaction.Snapshot.CreatedAt, null, status, code));
+            return true;
         }
     }
 
@@ -310,6 +342,7 @@ internal sealed partial class FakeDiscordState
         InteractionEntity interaction, InteractionCallbackInput input, InteractionCallbackRefusal refusal, TimeSpan elapsed)
     {
         interaction.Refusals.Add(new InteractionCallbackRefusalRecord(input.AttemptKey, input.Type, refusal, elapsed, input.Entry));
+        interaction.RefusedAttempts.Add(new RefusedCallbackAttempt(input.Type, input.Entry, elapsed, refusal, default, 0));
         return new InteractionCallbackOutcome(interaction.Snapshot, refusal, elapsed);
     }
 

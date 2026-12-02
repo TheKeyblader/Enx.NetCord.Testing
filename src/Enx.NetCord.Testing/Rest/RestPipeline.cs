@@ -55,10 +55,26 @@ internal sealed class RestPipeline(RestPipelineContext context)
     }
 
     // The recording step: the instant is read once here, on the fake's clock and outside any state lock, then the attempt is journaled.
+    // A refusal the pipeline answered itself is written to the state here, with the same instant and before the journal entry (ADR 0007,
+    // amendment 07B, § 5): a request the journal shows has already left its refusal. Never for a canceled or faulted attempt.
     private void Record(RestAttempt attempt)
     {
         attempt.RecordedAt = context.TimeProvider.GetUtcNow();
+        if (attempt is { Outcome: RestAttemptOutcome.Responded, PendingRefusal: { } refusal })
+        {
+            refusal.Recorder(refusal.Request, refusal.Status, refusal.Code, attempt.RecordedAt);
+        }
+
         context.Journal.Record(attempt);
+    }
+
+    // Marks the attempt, for the recording step, when the route keeps a note of the attempts the pipeline refuses before the handler.
+    private static void MarkRefused(RestAttempt attempt, RouteEntry entry, FakeRestRequest request, HttpStatusCode status, int code)
+    {
+        if (entry.RefusalRecorder is { } recorder)
+        {
+            attempt.PendingRefusal = new PendingRestRefusal(recorder, request, status, code);
+        }
     }
 
     private async Task<FakeRestResponse> ProcessAsync(
@@ -125,6 +141,7 @@ internal sealed class RestPipeline(RestPipelineContext context)
             var validation = validator(fakeRequest);
             if (validation.IsInvalid)
             {
+                MarkRefused(attempt, entry, fakeRequest, validation.Error.Status, validation.Error.Code);
                 return WithOrdinaryHeaders(FakeRestResponse.From(validation.Error), entry);
             }
 
@@ -139,9 +156,11 @@ internal sealed class RestPipeline(RestPipelineContext context)
             switch (effect.Kind)
             {
                 case RestEffectKind.Error:
+                    MarkRefused(attempt, entry, fakeRequest, effect.ErrorValue!.Status, effect.ErrorValue.Code);
                     return WithOrdinaryHeaders(FakeRestResponse.From(effect.ErrorValue!), entry);
 
                 case RestEffectKind.RateLimited:
+                    MarkRefused(attempt, entry, fakeRequest, HttpStatusCode.TooManyRequests, 0);
                     return CreateRateLimited(entry, effect.RetryAfterSeconds);
 
                 case RestEffectKind.Delay:

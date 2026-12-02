@@ -55,6 +55,12 @@ internal sealed class RestAttempt
     /// <summary>Gets the effect applied to this attempt, if any (internal information, not public API).</summary>
     public RestEffectKind? Effect { get; internal set; }
 
+    /// <summary>
+    /// Gets the refusal the pipeline answered itself (validation, interception) and the route wants noted, to be written at the recording
+    /// step before the journal entry; <see langword="null"/> for every attempt the handler saw (ADR 0007, amendment 07B, § 5).
+    /// </summary>
+    internal PendingRestRefusal? PendingRefusal { get; set; }
+
     /// <summary>Gets the HTTP status, or <see langword="null"/> when no response was produced.</summary>
     public HttpStatusCode? StatusCode { get; internal set; }
 
@@ -74,6 +80,13 @@ internal sealed class RestAttempt
     /// </summary>
     public DateTimeOffset RecordedAt { get; internal set; }
 }
+
+/// <summary>A refusal of the pipeline waiting for the recording step: what the route's note needs to write it.</summary>
+/// <param name="Recorder">The note of the route.</param>
+/// <param name="Request">The detached request.</param>
+/// <param name="Status">The HTTP status that was answered.</param>
+/// <param name="Code">The Discord JSON code that was answered, or zero.</param>
+internal sealed record PendingRestRefusal(RestRefusalRecorder Recorder, FakeRestRequest Request, HttpStatusCode Status, int Code);
 
 /// <summary>Receives one terminal <see cref="RestAttempt"/> per transport call, before the result is returned or thrown.</summary>
 internal interface IRestAttemptSink
