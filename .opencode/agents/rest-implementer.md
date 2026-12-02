@@ -44,7 +44,19 @@ permissions:
     resource: "tests/Enx.NetCord.Testing.Tests/Assertions/*"
     effect: allow
   - action: edit
+    resource: "tests/Enx.NetCord.Testing.Tests/Architecture/*"
+    effect: allow
+  - action: edit
+    resource: "tests/Enx.NetCord.Testing.Tests/Interactions/*"
+    effect: allow
+  - action: edit
     resource: "tests/Enx.NetCord.Testing.Conformance/Rest/*"
+    effect: allow
+  - action: edit
+    resource: "tests/Enx.NetCord.Testing.Conformance/Interactions/*"
+    effect: allow
+  - action: edit
+    resource: "docs/parity/interactions.md"
     effect: allow
   - action: edit
     resource: "tools/*"

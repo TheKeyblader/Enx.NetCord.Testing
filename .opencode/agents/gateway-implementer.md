@@ -20,7 +20,31 @@ permissions:
     resource: "src/Enx.NetCord.Testing/FakeDiscord*.cs"
     effect: allow
   - action: edit
+    resource: "src/Enx.NetCord.Testing/Recording/*"
+    effect: allow
+  - action: edit
+    resource: "src/Enx.NetCord.Testing/Rest/Routes/Gateway/*"
+    effect: allow
+  - action: edit
+    resource: "src/Enx.NetCord.Testing/Rest/RestRoutes.cs"
+    effect: allow
+  - action: edit
+    resource: "src/Enx.NetCord.Testing/Rest/DiscordError.cs"
+    effect: allow
+  - action: edit
     resource: "tests/Enx.NetCord.Testing.Tests/Gateway/*"
+    effect: allow
+  - action: edit
+    resource: "tests/Enx.NetCord.Testing.Tests/Architecture/*"
+    effect: allow
+  - action: edit
+    resource: "tests/Enx.NetCord.Testing.Tests/Rest/Gateway/*"
+    effect: allow
+  - action: edit
+    resource: "tests/Enx.NetCord.Testing.Conformance/Rest/*"
+    effect: allow
+  - action: edit
+    resource: "docs/parity/rest.md"
     effect: allow
   - action: edit
     resource: "tests/Enx.NetCord.Testing.Tests/Facade/*"

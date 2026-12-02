@@ -26,6 +26,15 @@ permissions:
     resource: "src/Enx.NetCord.Testing/Rest/Routes/Webhooks/*"
     effect: allow
   - action: edit
+    resource: "src/Enx.NetCord.Testing/Rest/DiscordError.cs"
+    effect: allow
+  - action: edit
+    resource: "src/Enx.NetCord.Testing/Rest/RestRoutes.cs"
+    effect: allow
+  - action: edit
+    resource: "src/Enx.NetCord.Testing/Recording/*"
+    effect: allow
+  - action: edit
     resource: "src/Enx.NetCord.Testing.Services/*"
     effect: allow
   - action: edit
@@ -44,10 +53,22 @@ permissions:
     resource: "tests/Enx.NetCord.Testing.Tests/Rest/Interactions/*"
     effect: allow
   - action: edit
+    resource: "tests/Enx.NetCord.Testing.Tests/Architecture/*"
+    effect: allow
+  - action: edit
+    resource: "tests/Enx.NetCord.Testing.Tests/Facade/*"
+    effect: allow
+  - action: edit
     resource: "tests/Enx.NetCord.Testing.Conformance/Interactions/*"
     effect: allow
   - action: edit
+    resource: "tests/Enx.NetCord.Testing.Conformance/Rest/*"
+    effect: allow
+  - action: edit
     resource: "docs/parity/interactions.md"
+    effect: allow
+  - action: edit
+    resource: "docs/parity/rest.md"
     effect: allow
   - action: edit
     resource: "docs/parity/errors.md"
