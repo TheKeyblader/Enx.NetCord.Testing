@@ -894,6 +894,57 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   tests de M3-01, M3-04 et M3-05, `gateway.md`.
 - **Réponse** : _(à remplir)_
 
+### UR-040 — Réponses éphémères hors du dictionnaire des messages ; heure des requêtes journalisées (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-02 (`6206c14`, `c7913ef`) ; amendement à faire : M2-ADR-07B
+- **Concerne** : `interactions.md` `rule:ephemeral` ; `State/FakeDiscordState.Interactions.cs` (`_ephemeralMessages`) ; `RestAttempt.RecordedAt`
+- **Décision** :
+  1. Les messages éphémères d'une réponse d'interaction sont rangés à part, et non dans le
+     dictionnaire des messages de salon comme le dit l'ADR 0007 § 6. Même visibilité (lisibles
+     par les routes à jeton, `10008` par les routes de salon, `last_message_id` inchangé), sans
+     filtre à écrire dans chaque lecture de salon. À trancher dans l'amendement : leur sort quand
+     le salon est supprimé (aujourd'hui gardés, orphelins).
+  2. Les refus de callback sont stockés dans l'état (`InteractionEntity.Refusals`) plutôt
+     qu'observés dans le journal.
+  3. Chaque tentative REST garde l'heure de son enregistrement (`RecordedAt`), en interne
+     seulement. L'exposer sur `RecordedRestRequest` (API publique) serait utile aux tests ; non
+     fait sans ADR.
+- **Réponse** : _(à remplir)_
+
+### UR-041 — Réponse initiale d'une interaction : codes, limites, `with_response` (`test-manuel`, complète UR-005)
+
+- **Statut** : Ouvert
+- **Origine** : M2-02 ; PAR-ERR-01
+- **Concerne** : `rest.md` `POST /interactions/{interaction_id}/{interaction_token}/callback` ; `interactions.md` `callback:1`, `5`, `6`, `7`, `8`, `9`, `callback:with_response`, `rule:3s-deadline`, `rule:single-ack`, `rule:modal-origin` ; `errors.md` `10062`, `40060`, `50035`, `10003` ; tests `Rest/Interactions/InteractionCallbackRouteTests`, `Interactions/InteractionCallbackTests`, `Conformance/Rest/InteractionCallbackConformanceTests`
+- **Hypothèse** :
+  1. Interaction inconnue, jeton étranger, ou réponse 3 s ou plus après la création ⇒ 404 `10062` ;
+     seconde réponse ⇒ 400 `40060`.
+  2. Type de callback interdit pour le type d'interaction (ex. 7 ou 1 pour une commande slash) ⇒
+     400 `50035` sur `type`, `BASE_TYPE_CHOICES`, « Value must be one of (4, 5, 9, 12). ».
+  3. `with_response=true` : `resource` seulement pour 4, 7 et 12 (spec). Si Discord l'omet pour
+     un 5 (defer), `SendResponseAsync(withResponse: true)` de NetCord lève
+     `NullReferenceException` (PAR-SEAM-03).
+  4. Callback 5 : contenu et drapeaux autres qu'`EPHEMERAL` (ex. `SUPPRESS_NOTIFICATIONS`)
+     ignorés, pas refusés.
+  5. Salon de l'interaction supprimé avant une réponse 4 ou 5 ⇒ 404 `10003` (Discord pourrait
+     répondre `10062` ou accepter).
+  6. Limites : le fake suit la spec (6000 caractères par valeur de choix d'autocomplétion,
+     40 composants de modal) ; les docs disent 100 (`application-commands.mdx:155`) et 5
+     (`receiving-and-responding.mdx:322`).
+- **Procédure** (bot de test, une commande slash `/ping` enregistrée, réponse par REST brute) :
+  1. Répondre `{"type":4,"data":{"content":"x"}}` à un ID/jeton inconnu, puis après 3 s, puis deux fois.
+  2. Répondre `{"type":7}` puis `{"type":1}` à `/ping` ; relever l'arbre `errors`.
+  3. Répondre `{"type":5}` avec `?with_response=true` ; relever le corps.
+  4. Répondre `{"type":5,"data":{"flags":4096}}` ; noter s'il est accepté.
+  5. Supprimer le salon pendant que l'interaction attend, puis répondre `{"type":4,…}`.
+  6. Autocomplete : renvoyer un choix de 101 caractères ; modal : 6 composants.
+- **Résultat attendu** : celui des hypothèses 1 à 6.
+- **Si différent** : corriger `FakeDiscordState.Interactions.cs` (`RespondToInteraction`,
+  `AllowedCallbackTypes`), `InteractionCallbackValidators.cs`, `InteractionCallbackRefusals.cs`,
+  `DiscordError`, les matrices et les tests ; pour 3, signaler à NetCord.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-013 — Garde « un scénario de conformité par handler », sans exemption (`décision`)
