@@ -175,7 +175,7 @@ public sealed class SeededGuild
     /// <exception cref="InvalidOperationException">The guild or the user does not exist in this fake, or the user owns the guild.</exception>
     public ulong Ban(ulong userId, string? reason = null)
     {
-        SeedGuard.BanUser(_fake, Id, userId, reason);
+        SeedGuard.BanUser(_fake, Id, OwnerId, userId, reason);
         return userId;
     }
 }

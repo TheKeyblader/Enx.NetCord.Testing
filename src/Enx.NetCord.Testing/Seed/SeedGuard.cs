@@ -64,23 +64,25 @@ internal static class SeedGuard
     /// <summary>Bans a user through the state, as the fixture caller: the operation of <c>PUT /guilds/{guild_id}/bans/{user_id}</c>, with no message purge.</summary>
     /// <param name="fake">The fake.</param>
     /// <param name="guildId">The guild ID.</param>
+    /// <param name="ownerId">The stored owner of the guild.</param>
     /// <param name="userId">The user to ban.</param>
     /// <param name="reason">The reason, or <see langword="null"/> for none.</param>
     /// <exception cref="ArgumentException"><paramref name="userId"/> is the bot.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild or the user does not exist in this fake, or the user owns the guild.</exception>
-    public static void BanUser(FakeDiscord fake, ulong guildId, ulong userId, string? reason)
+    public static void BanUser(FakeDiscord fake, ulong guildId, ulong ownerId, ulong userId, string? reason)
     {
         fake.ThrowIfDisposed();
         if (userId == fake.ApplicationId)
         {
-            throw new ArgumentException(
-                "The bot cannot be banned by the seed: removing the bot from a guild is a test command of the Gateway, and the seed lifts no ban.",
-                nameof(userId));
+            throw new ArgumentException("The bot cannot be banned by the seed, which lifts no ban.", nameof(userId));
         }
 
         var result = fake.State.BanGuildUser(StateCaller.Fixture, new BanUserInput(guildId, userId, reason));
-        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.MissingPermissions)
+
+        // Today only IsProtectedMember (the bot or the stored owner) yields MissingPermissions here, and the bot was refused above.
+        // The owner check keeps that assumption honest: any other cause falls through to the generic description of Unwrap.
+        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.MissingPermissions && userId == ownerId)
         {
             throw new InvalidOperationException($"User {userId} owns guild {guildId} and cannot be banned: the owner stays a member.");
         }

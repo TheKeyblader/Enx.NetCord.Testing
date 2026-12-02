@@ -195,7 +195,7 @@ public sealed class SeedBanTests
     }
 
     [Fact]
-    public async Task Ban_UnknownUserOrGuildOrDisposedFake_Throws()
+    public async Task Ban_UnknownUserOrDisposedFake_Throws()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
