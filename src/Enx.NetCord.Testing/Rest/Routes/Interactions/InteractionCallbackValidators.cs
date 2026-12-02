@@ -16,8 +16,9 @@ namespace Enx.NetCord.Testing.Rest.Routes.Interactions;
 /// The body is JSON, or multipart with a <c>payload_json</c> part and <c>files[n]</c> parts, as for a message. <c>type</c> is required and
 /// must be a callback type of the spec. <c>data</c> is read for the types that have one: a message for 4, 5 and 7 (4 must not be empty:
 /// <c>50006</c>), choices for 8 (at most 25), a modal for 9; it is ignored for 1, 6, 12 and 13. Components and polls are accepted but not
-/// modeled. The message readers repeat the rules of the message routes (content, flags, embeds through <see cref="EmbedValidation"/>,
-/// <c>allowed_mentions</c>, <c>attachments</c>): moving the shared part into <see cref="FormValidation"/> is a follow-up task.
+/// modeled. The message readers are the ones of the message routes (<see cref="MessageFormReaders"/>, embeds through
+/// <see cref="EmbedValidation"/>), with two historical differences kept as explicit parameters: no <c>allowed_mentions</c>
+/// <c>parse</c>/list exclusivity check and no <c>title</c> length bound on attachments.
 /// </remarks>
 internal static class InteractionCallbackValidators
 {
@@ -25,9 +26,6 @@ internal static class InteractionCallbackValidators
     internal const int MaxChoices = 25;
 
     private const int MaxContentLength = 2000;
-    private const int MaxAttachments = 10;
-    private const int MaxAllowedMentionIds = 100;
-    private const int MaxAttachmentText = 1024;
     private const int MaxModalComponents = 40;
     private const int MaxChoiceValueLength = 6000;
 
@@ -52,7 +50,7 @@ internal static class InteractionCallbackValidators
         [NotNullWhen(false)] out DiscordError? error)
     {
         input = null;
-        if (!TryReadBody(body, out var document, out var files, out error))
+        if (!MessageFormReaders.TryReadBody(body, out var document, out var files, out error))
         {
             return false;
         }
@@ -161,7 +159,7 @@ internal static class InteractionCallbackValidators
         hasOtherParts = false;
         if (data is not { } root)
         {
-            return new InteractionMessageData(null, false, false, null, null, null, ReadFiles(files, new(), scope), null);
+            return new InteractionMessageData(null, false, false, null, null, null, MessageFormReaders.ReadFiles(files, new Dictionary<int, (string?, string?, string?)>(), scope), null);
         }
 
         var content = FormValidation.ReadNullableString(root, "content", scope, out var changeContent);
@@ -173,8 +171,8 @@ internal static class InteractionCallbackValidators
         var tts = FormValidation.ReadOptionalBoolean(root, "tts", scope) ?? false;
         var flags = FormValidation.ReadOptionalInteger(root, "flags", int.MinValue, int.MaxValue, scope);
         var embeds = EmbedValidation.ReadEmbeds(root, scope, out var embedsPresent);
-        var allowedMentions = ReadAllowedMentions(root, scope);
-        var (metadata, retained) = ReadAttachmentMetadata(root, files, scope);
+        var allowedMentions = MessageFormReaders.ReadAllowedMentions(root, scope, rejectParseWithList: false);
+        var (metadata, retained) = MessageFormReaders.ReadAttachmentMetadata(root, files, scope, checkTitleLength: false, out _);
         if (FormValidation.TryReadArray(root, "components", scope, out var components))
         {
             FormValidation.CheckMaxCount(components.GetArrayLength(), "components", 40, scope);
@@ -189,7 +187,7 @@ internal static class InteractionCallbackValidators
             flags,
             embedsPresent ? embeds : null,
             allowedMentions,
-            ReadFiles(files, metadata, scope),
+            MessageFormReaders.ReadFiles(files, metadata, scope),
             retained);
     }
 
@@ -328,177 +326,4 @@ internal static class InteractionCallbackValidators
         return value is not null && FormValidation.CheckLength(value, name, minLength, maxLength, errors) ? value : null;
     }
 
-    /// <summary>Reads a JSON body, or a multipart one (<c>payload_json</c>, an empty object when absent, and its <c>files[n]</c> parts).</summary>
-    private static bool TryReadBody(
-        RestRequestBody? body,
-        [NotNullWhen(true)] out JsonDocument? document,
-        out IReadOnlyDictionary<int, MultipartPart> files,
-        [NotNullWhen(false)] out DiscordError? error)
-    {
-        files = new Dictionary<int, MultipartPart>();
-        if (body is null || !RestMultipart.IsMultipart(body))
-        {
-            return FormValidation.TryReadJsonObject(body, out document, out error);
-        }
-
-        if (!RestMultipart.TryParse(body, out var parts))
-        {
-            document = null;
-            error = DiscordError.InvalidJson();
-            return false;
-        }
-
-        var uploaded = new Dictionary<int, MultipartPart>();
-        MultipartPart? payload = null;
-        foreach (var part in parts)
-        {
-            if (part.Name == RestMultipart.PayloadJsonName)
-            {
-                payload = part;
-            }
-            else if (TryReadFileIndex(part.Name, out var index))
-            {
-                uploaded[index] = part;
-            }
-        }
-
-        files = uploaded;
-        if (payload is null)
-        {
-            document = JsonDocument.Parse("{}");
-            error = null;
-            return true;
-        }
-
-        return FormValidation.TryReadJsonObject(new RestRequestBody(payload.Content, "application/json"), out document, out error);
-    }
-
-    private static bool TryReadFileIndex(string name, out int index)
-    {
-        index = 0;
-        return name.StartsWith("files[", StringComparison.Ordinal)
-            && name.EndsWith(']')
-            && int.TryParse(name.AsSpan(6, name.Length - 7), NumberStyles.None, CultureInfo.InvariantCulture, out index);
-    }
-
-    private static (Dictionary<int, (string? FileName, string? Title, string? Description)> Metadata, IReadOnlyList<ulong>? Retained) ReadAttachmentMetadata(
-        JsonElement root, IReadOnlyDictionary<int, MultipartPart> files, FormErrors errors)
-    {
-        var metadata = new Dictionary<int, (string? FileName, string? Title, string? Description)>();
-        if (!FormValidation.TryReadArray(root, "attachments", errors, out var array)
-            || !FormValidation.CheckMaxCount(array.GetArrayLength(), "attachments", MaxAttachments, errors))
-        {
-            return (metadata, null);
-        }
-
-        var keep = new List<ulong>();
-        var index = 0;
-        foreach (var item in array.EnumerateArray())
-        {
-            var path = $"attachments.{index.ToString(CultureInfo.InvariantCulture)}";
-            index++;
-            if (item.ValueKind != JsonValueKind.Object)
-            {
-                errors.Add(path, "MODEL_TYPE_CONVERT", FormValidation.OnlyDictionariesMessage);
-                continue;
-            }
-
-            var scope = errors.Scope(path);
-            if (!item.TryGetProperty("id", out var idElement))
-            {
-                FormValidation.AddRequired(scope, "id");
-                continue;
-            }
-
-            if (!FormValidation.TryReadSnowflake(idElement, "id", scope, out var id))
-            {
-                continue;
-            }
-
-            var fileName = FormValidation.ReadNullableString(item, "filename", scope, out _);
-            if (fileName is not null)
-            {
-                FormValidation.CheckLength(fileName, "filename", 1, MaxAttachmentText, scope);
-            }
-
-            var title = FormValidation.ReadNullableString(item, "title", scope, out _);
-            var description = FormValidation.ReadNullableString(item, "description", scope, out _);
-            if (description is not null)
-            {
-                FormValidation.CheckMaxLength(description, "description", MaxAttachmentText, scope);
-            }
-
-            if (id <= int.MaxValue && files.ContainsKey((int)id))
-            {
-                metadata[(int)id] = (fileName, title, description);
-            }
-            else
-            {
-                keep.Add(id);
-            }
-        }
-
-        return (metadata, keep);
-    }
-
-    private static IReadOnlyList<NewAttachment> ReadFiles(
-        IReadOnlyDictionary<int, MultipartPart> files,
-        Dictionary<int, (string? FileName, string? Title, string? Description)> metadata,
-        FormErrors errors)
-    {
-        if (files.Count > MaxAttachments)
-        {
-            FormValidation.CheckMaxCount(files.Count, "attachments", MaxAttachments, errors);
-            return [];
-        }
-
-        var result = new List<NewAttachment>();
-        foreach (var (index, part) in files.OrderBy(pair => pair.Key))
-        {
-            metadata.TryGetValue(index, out var meta);
-            result.Add(new NewAttachment(meta.FileName ?? part.FileName ?? "file", part.Length, part.ContentType, meta.Title, meta.Description));
-        }
-
-        return result;
-    }
-
-    private static AllowedMentionsValue? ReadAllowedMentions(JsonElement root, FormErrors errors)
-    {
-        if (!FormValidation.TryReadObject(root, "allowed_mentions", errors, out var allowed))
-        {
-            return null;
-        }
-
-        var scope = errors.Scope("allowed_mentions");
-        bool parseUsers = false, parseRoles = false, parseEveryone = false;
-        if (FormValidation.TryReadArray(allowed, "parse", scope, out var parse))
-        {
-            var index = 0;
-            foreach (var item in parse.EnumerateArray())
-            {
-                switch (item.ValueKind == JsonValueKind.String ? item.GetString() : null)
-                {
-                    case "users":
-                        parseUsers = true;
-                        break;
-                    case "roles":
-                        parseRoles = true;
-                        break;
-                    case "everyone":
-                        parseEveryone = true;
-                        break;
-                    default:
-                        scope.Add($"parse.{index.ToString(CultureInfo.InvariantCulture)}", "BASE_TYPE_CHOICES", "Value must be one of ('roles', 'users', 'everyone').");
-                        break;
-                }
-
-                index++;
-            }
-        }
-
-        var users = FormValidation.ReadSnowflakeArray(allowed, "users", 0, MaxAllowedMentionIds, true, scope) ?? [];
-        var roles = FormValidation.ReadSnowflakeArray(allowed, "roles", 0, MaxAllowedMentionIds, true, scope) ?? [];
-        var repliedUser = FormValidation.ReadOptionalBoolean(allowed, "replied_user", scope) ?? false;
-        return new AllowedMentionsValue(parseUsers, parseRoles, parseEveryone, [.. users], [.. roles], repliedUser);
-    }
 }

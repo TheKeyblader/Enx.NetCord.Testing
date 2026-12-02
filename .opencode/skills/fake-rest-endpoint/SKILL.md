@@ -201,7 +201,7 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
   `FormErrors` puis `DiscordError.InvalidFormBody(errors)`, ou rendre
   `RestValidation.Valid(recordDétaché)`, lu par `request.GetPayload<T>()`. Ne garder dans
   `Routes/<Domaine>/` que les règles propres au domaine ; une règle qui sert à deux familles
-  remonte dans `FormValidation`.
+  remonte dans `FormValidation` (ou, si elle produit un type d'état, dans `Rest/MessageFormReaders.cs` pour les messages).
 - **Tableaux typés, objets imbriqués, query** (`FormValidation`, M1-REST-03) : `TryReadArray` / `TryReadObject`
   (absent ou `null` ⇒ `false` sans erreur ; autre type ⇒ `BASE_TYPE_BAD_TYPE` / `MODEL_TYPE_CONVERT`),
   `ReadSnowflakeArray(root, name, minItems, maxItems, unique, errors)` (erreurs par indice `name.N`, `BASE_TYPE_BAD_LENGTH`
@@ -223,6 +223,18 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
   `payload_json` absent = objet vide ; `RestMultipart.PayloadJsonName`). Le fake ne conserve que le nom, la taille et le type des fichiers ; l'`url` d'une pièce
   jointe est déterministe (`MessageWire.CdnHost`). NetCord numérote ses fichiers à partir de 0 et ne peut donc que **remplacer**
   les pièces jointes d'un message à l'édition ; tester la conservation par un `SendRequestAsync` JSON brut.
+- **Lecteurs de message partagés** (`Rest/MessageFormReaders.cs`, M1-DEBT-10) : tout validateur qui lit un message (création, édition, réponse
+  d'interaction, **et les futures routes de webhooks / followups M2-03, M4-REST-02**) appelle ces lecteurs, jamais une copie locale :
+  `TryReadBody(request.Body, out document, out files, out error)` (JSON ou multipart : `payload_json` + `files[n]`, `payload_json` absent = `{}`),
+  `ReadAllowedMentions(root, errors, rejectParseWithList)`, `ReadNewAttachments(root, files, errors, out retained)` (flux des routes de messages)
+  ou, pour composer soi-même, `ReadAttachmentMetadata(root, files, errors, checkTitleLength, out exceeded)` puis `ReadFiles(files, metadata, errors)`.
+  Les contenus, `flags`, embeds (`EmbedValidation.ReadEmbeds`), nonce et `message_reference` restent propres à l'appelant. Ils vivent à côté de
+  `FormValidation` et non dedans parce qu'ils produisent des types d'état (`AllowedMentionsValue`, `NewAttachment`). Deux écarts historiques entre
+  routes de messages et callback d'interaction sont des **paramètres explicites** : `rejectParseWithList` (`parse` exclusif de la liste de même
+  type, `MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE`, hypothèse : vrai pour les messages, faux pour le callback) et `checkTitleLength` (`title` ≤ 1024 :
+  vrai pour les messages, faux pour le callback). Une route de webhook choisit sa valeur par la règle de Discord, pas par copie ; un test direct de
+  chaque lecteur est dans `Rest/Validation/MessageFormReadersTests.cs`. Un test qui construit un corps multipart à la main doit déclarer le content type
+  exactement `multipart/form-data` (`IsMultipart` ne lit pas le paramètre `boundary`).
 - **Messages selon le type de salon** (M1-REST-03B) : l'état lit `ChannelTraits.Of(channel.Kind).IsMessageable` (jamais un `switch` sur le
   type dans un handler) après `ResolveChannel` et avant tout commit, pour **tous** les appelants (le seed obtient une `InvalidOperationException`).
   Création : catégorie ⇒ `CannotSendInNonTextChannel` (`50008`), forum/media ⇒ `CannotSendInForumChannel` (`40058`) ; liste et bulk-delete ⇒
