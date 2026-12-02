@@ -72,6 +72,34 @@ internal sealed class DiscordError
     public static DiscordError UnknownUser() => new(HttpStatusCode.NotFound, 10013, "Unknown User");
 
     /// <summary>
+    /// 404 with code 10062: no interaction has this ID and token, or its 3-second deadline for the initial response has passed. The code and
+    /// message are documented (<c>opcodes-and-status-codes.mdx</c>); the HTTP status is a hypothesis corroborated by fauxcord
+    /// (see <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError UnknownInteraction() => new(HttpStatusCode.NotFound, 10062, "Unknown interaction");
+
+    /// <summary>
+    /// 400 with code 40060: the interaction already has an initial response. The code and message are documented
+    /// (<c>opcodes-and-status-codes.mdx</c>); the HTTP status is a hypothesis corroborated by fauxcord (see <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError InteractionAlreadyAcknowledged() => new(HttpStatusCode.BadRequest, 40060, "Interaction has already been acknowledged.");
+
+    /// <summary>
+    /// 400 <c>50035</c> on <c>type</c>: the callback type is not one the interaction type allows. The field code reuses
+    /// <c>BASE_TYPE_CHOICES</c>; the whole error is a hypothesis (see <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <param name="allowed">The callback types the interaction type allows.</param>
+    /// <returns>The error.</returns>
+    public static DiscordError InvalidInteractionCallbackType(IEnumerable<int> allowed)
+    {
+        ArgumentNullException.ThrowIfNull(allowed);
+        var choices = string.Join(", ", allowed.Select(type => type.ToString(CultureInfo.InvariantCulture)));
+        return InvalidFormBody(new FormErrors().Add("type", "BASE_TYPE_CHOICES", $"Value must be one of ({choices})."));
+    }
+
+    /// <summary>
     /// 404 with code 10014: the emoji is unknown. Discord documents it for an emoji that is not URL-encoded; the fake also answers it for a
     /// segment that is no emoji, and for the removal of a reaction nobody made (hypotheses, see <c>docs/parity/errors.md</c>).
     /// </summary>
@@ -410,6 +438,8 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 30003) => MaxPinsReached(),
             (HttpStatusCode.BadRequest, 50021) => CannotExecuteOnSystemMessage(),
             (HttpStatusCode.NotFound, 10013) => UnknownUser(),
+            (HttpStatusCode.NotFound, 10062) => UnknownInteraction(),
+            (HttpStatusCode.BadRequest, 40060) => InteractionAlreadyAcknowledged(),
             (HttpStatusCode.Forbidden, 50025) => InvalidOAuth2AccessToken(),
             (HttpStatusCode.BadRequest, 50055) => InvalidGuild(),
             (HttpStatusCode.InternalServerError, 0) => InternalServerError(),

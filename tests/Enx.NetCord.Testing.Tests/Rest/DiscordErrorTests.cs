@@ -24,6 +24,8 @@ public sealed class DiscordErrorTests
         Assert.Equal("{\"message\":\"Unknown Channel\",\"code\":10003}", Json(DiscordError.UnknownChannel()));
         Assert.Equal("{\"message\":\"Unknown Message\",\"code\":10008}", Json(DiscordError.UnknownMessage()));
         Assert.Equal("{\"message\":\"Unknown User\",\"code\":10013}", Json(DiscordError.UnknownUser()));
+        Assert.Equal("{\"message\":\"Unknown interaction\",\"code\":10062}", Json(DiscordError.UnknownInteraction()));
+        Assert.Equal("{\"message\":\"Interaction has already been acknowledged.\",\"code\":40060}", Json(DiscordError.InteractionAlreadyAcknowledged()));
         Assert.Equal("{\"message\":\"Invalid OAuth2 access token provided\",\"code\":50025}", Json(DiscordError.InvalidOAuth2AccessToken()));
         Assert.Equal("{\"message\":\"Missing Permissions\",\"code\":50013}", Json(DiscordError.MissingPermissions()));
         Assert.Equal("{\"message\":\"The request body contains invalid JSON.\",\"code\":50109}", Json(DiscordError.InvalidJson()));
@@ -93,6 +95,8 @@ public sealed class DiscordErrorTests
     [InlineData(HttpStatusCode.InternalServerError, 500000)]
     [InlineData(HttpStatusCode.InternalServerError, 0)]
     [InlineData(HttpStatusCode.BadGateway, 0)]
+    [InlineData(HttpStatusCode.NotFound, 10062)]
+    [InlineData(HttpStatusCode.BadRequest, 40060)]
     public void TryCreateSimple_CatalogPair_ReturnsMatchingError(HttpStatusCode status, int code)
     {
         Assert.True(DiscordError.TryCreateSimple(status, code, out var error));

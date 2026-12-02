@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Net;
 using Enx.NetCord.Testing.State;
 
@@ -11,16 +12,26 @@ namespace Enx.NetCord.Testing.Rest.Routes.Interactions;
 /// </remarks>
 internal static class InteractionCallbackRefusals
 {
+    /// <summary>Gets the catalog error of a refusal: the body of the REST route's answer.</summary>
+    /// <param name="refusal">The refusal.</param>
+    /// <param name="allowedTypes">The callback types the interaction type allows, for <see cref="InteractionCallbackRefusal.CallbackTypeNotAllowed"/>.</param>
+    /// <returns>The error.</returns>
+    public static DiscordError ToError(InteractionCallbackRefusal refusal, ImmutableArray<int> allowedTypes) => refusal switch
+    {
+        InteractionCallbackRefusal.UnknownInteraction or InteractionCallbackRefusal.Expired => DiscordError.UnknownInteraction(),
+        InteractionCallbackRefusal.AlreadyAcknowledged => DiscordError.InteractionAlreadyAcknowledged(),
+        InteractionCallbackRefusal.CallbackTypeNotAllowed => DiscordError.InvalidInteractionCallbackType(allowedTypes.IsDefault ? [] : allowedTypes),
+        InteractionCallbackRefusal.UnknownMessage => DiscordError.UnknownMessage(),
+        InteractionCallbackRefusal.UnknownChannel => DiscordError.UnknownChannel(),
+        _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, "Unknown refusal."),
+    };
+
     /// <summary>Gets the HTTP status and Discord code of a refusal.</summary>
     /// <param name="refusal">The refusal.</param>
     /// <returns>The status and code.</returns>
-    public static (HttpStatusCode Status, int Code) StatusOf(InteractionCallbackRefusal refusal) => refusal switch
+    public static (HttpStatusCode Status, int Code) StatusOf(InteractionCallbackRefusal refusal)
     {
-        InteractionCallbackRefusal.UnknownInteraction or InteractionCallbackRefusal.Expired => (HttpStatusCode.NotFound, 10062),
-        InteractionCallbackRefusal.AlreadyAcknowledged => (HttpStatusCode.BadRequest, 40060),
-        InteractionCallbackRefusal.CallbackTypeNotAllowed => (HttpStatusCode.BadRequest, 50035),
-        InteractionCallbackRefusal.UnknownMessage => (HttpStatusCode.NotFound, 10008),
-        InteractionCallbackRefusal.UnknownChannel => (HttpStatusCode.NotFound, 10003),
-        _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, "Unknown refusal."),
-    };
+        var error = ToError(refusal, []);
+        return (error.Status, error.Code);
+    }
 }

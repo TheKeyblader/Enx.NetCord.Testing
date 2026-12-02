@@ -230,6 +230,19 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
   `crosspost` : `10008` → DM `50003` → type ≠ 5 `50024` → déjà `CROSSPOSTED` `40033` (sans `StateChange`). Un salon media n'est pas seedable :
   `discord.State.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildMedia, "gallery"))` dans les tests.
   Une fabrique `DiscordError` ajoute aussi sa paire `(status, code)` à `TryCreateSimple` et à `DiscordErrorTests`.
+- **Route à jeton** (M2-02, `POST /interactions/{interaction_id}/{interaction_token}/callback`, dossier `Rest/Routes/Interactions/`) : le validateur rend un record
+  détaché (`InteractionCallbackRequest(Input, WithResponse)`) : ID de route par `ReadRouteSnowflake` + query par `ReadQueryBoolean` dans **un** `FormErrors`, puis le lecteur
+  partagé avec l'entrée inline (`InteractionCallbackValidators.TryRead`, JSON ou multipart). Le jeton reste une chaîne opaque que **l'état** compare (un jeton étranger = `10062`, jamais un `50035`).
+  - **Aucun `StateCaller`, aucun `GuildAccess`** : l'opération d'état de portée jeton (`RespondToInteraction`) n'a pas de `StateCaller` et doit figurer dans `AllowedUnguardedMembers`
+    de `RestIsolationTests` (liste blanche **à relire**, justification : le jeton donne la portée). Une route à jeton ne doit jamais appeler `FindInteraction*` depuis `Rest/` : tout passe par l'opération d'état.
+  - **Clé de tentative** : passer le `byte[]` du corps (`MemoryMarshal.TryGetArray(request.Body.Content, …)` ⇒ `segment.Array`), c'est le tableau de `RestAttempt.RequestBody` ; l'état le range avec un refus, ce qui
+    relie l'entrée du journal à la durée de la règle (`InteractionResult.RejectedCallbacks`).
+  - **Refus d'état ⇒ erreur du catalogue** : `InteractionCallbackRefusals.ToError(refusal, outcome.AllowedTypes)` (une seule table, partagée avec l'entrée inline via `StatusOf`) ; `UnknownInteraction()` (404 `10062`),
+    `InteractionAlreadyAcknowledged()` (400 `40060`), `InvalidInteractionCallbackType(allowed)` (400 `50035` sur `type`).
+  - **Succès à deux formes** : `204` sans `with_response`, `200` + DTO (`InteractionCallbackResponseBody`) avec `with_response=true` ; NetCord écrit `?with_response=True` (casse ignorée par `ReadQueryBoolean`). La spec ne donne un
+    `resource` qu'à 4, 7 et 12 : NetCord déréférence `resource` sans garde, donc un test de `with_response` sur 5/6/8/9 envoie la requête à la main (`SendRequestAsync` + `Json(...)`).
+  - **Tests** : par un vrai `Interaction` NetCord en transport `Gateway` (`discord.Interactions.SlashCommand(...).ExecuteAsync(i => i.SendResponseAsync(...))`) ; une erreur REST lève `RestException` chez le handler
+    (`Assert.ThrowsAsync` **dans** le handler, puis lire `result.RejectedCallbacks`) ; le délai de 3 s avance un `FakeTimeProvider` (`new FakeDiscordOptions { TimeProvider = clock }`).
 - **Type de message** (M1-REST-05B) : la règle « ce type est-il supprimable » vit dans `FakeDiscordState.IsDeletableMessageType` (colonne *Deletable* de `message.mdx:82-120` : seuls 1-5 et 21 sont refusés ; le type 6 d'un pin
   **est supprimable**, le type 24 `true*` est accepté faute de permissions) ; `DeleteMessage` rend `50021` après `10003`/`50001`/`10008` et après `50003`, rien committé. Pour tester, semer un message système par
   `discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel, authorId, "", Type: 1))` (le seed public n'a pas de type). La suppression en masse ne l'applique pas (docs muettes).
