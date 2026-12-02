@@ -574,7 +574,8 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   7. `PUT …/members/{user_id}` d'un banni ⇒ 403 `40007`, avant « déjà membre » et avant `50025`.
   8. `delete_message_seconds` l'emporte sur `delete_message_days` (86 400 s par jour) ; `null` ignoré.
   9. Sans test manuel : `X-Audit-Log-Reason` non borné (512 caractères chez Discord) ; pas de
-     seed public de ban (les tests passent par l'état).
+     seed public de ban (les tests passent par l'état). _Suite (2026-12-02)_ : seed public
+     `guild.Ban(userId, reason)` livré par M1-ADR-04E (UR-031).
 - **Procédure** (serveur de test, bot `BAN_MEMBERS` + `MANAGE_GUILD`, Gateway écoutée avec
   `GUILD_MODERATION`, `GUILD_MEMBERS`, `GUILD_MESSAGES` ; A, B, C membres, D non membre) :
   1. A poste 2 messages dans `#general` et 1 dans `#random` ; B 1 dans `#general`. `PUT /guilds/$G1/bans/{A}`
