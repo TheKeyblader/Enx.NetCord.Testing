@@ -88,14 +88,15 @@ public sealed class FormValidationQueryTests
     [InlineData("yes")]
     [InlineData("2")]
     [InlineData(" true")]
-    public void ReadQueryBoolean_InvalidValue_AddsBooleanTypeCoerceAtTheParameter(string raw)
+    [InlineData("maybe")] // Observed on Discord, 2026-12-03 (UR-004, second run): GET /guilds/{id}?with_counts=maybe.
+    public void ReadQueryBoolean_InvalidValue_AddsBooleanTypeConvertAtTheParameter(string raw)
     {
         var errors = new FormErrors();
 
         Assert.Null(FormValidation.ReadQueryBoolean(Request(("with_counts", raw)), "with_counts", errors));
 
         var error = FirstError(Tree(errors), "with_counts");
-        Assert.Equal("BOOLEAN_TYPE_COERCE", error.GetProperty("code").GetString());
-        Assert.Equal($"Value \"{raw}\" is not boolean.", error.GetProperty("message").GetString());
+        Assert.Equal("BOOLEAN_TYPE_CONVERT", error.GetProperty("code").GetString());
+        Assert.Equal("Must be either true or false.", error.GetProperty("message").GetString());
     }
 }

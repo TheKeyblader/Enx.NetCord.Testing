@@ -279,6 +279,25 @@ public sealed class ModifyChannelTests
         Assert.Equal("Must be either true or false.", error.Message);
     }
 
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
+    public async Task SendRequest_PatchWithTheNumberOneAsABoolean_IsAcceptedAsTrue()
+    {
+        // Observed on Discord, 2026-12-03 (UR-004, second run, § 6.a): {"nsfw":1} answers 200 with nsfw true.
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        await using (await rest.SendRequestAsync(HttpMethod.Patch, Json("""{"nsfw":1}"""), $"/channels/{general.Id}", cancellationToken: Ct))
+        {
+        }
+
+        var read = await rest.GetChannelAsync(general.Id, cancellationToken: Ct);
+        Assert.True(((TextGuildChannel)read).Nsfw);
+        Assert.True(discord.State.FindChannel(general.Id)!.Nsfw);
+    }
+
     [Theory]
     [Parity("PATCH /channels/{channel_id}")]
     [Parity("50035")]
@@ -336,7 +355,7 @@ public sealed class ModifyChannelTests
     [InlineData("""{"topic":5}""", "topic", "BASE_TYPE_BAD_TYPE", "Value must be of type string.")]
     [InlineData("""{"nsfw":"x"}""", "nsfw", "BOOLEAN_TYPE_CONVERT", "Must be either true or false.")] // Observed on Discord, 2026-12-03 (UR-004 § 1).
     [InlineData("""{"nsfw":"yes"}""", "nsfw", "BOOLEAN_TYPE_CONVERT", "Must be either true or false.")]
-    [InlineData("""{"nsfw":1}""", "nsfw", "BOOLEAN_TYPE_CONVERT", "Must be either true or false.")] // Number: hypothesis, to confirm (MP-UR004B).
+    [InlineData("""{"nsfw":2}""", "nsfw", "BOOLEAN_TYPE_CONVERT", "Must be either true or false.")] // Other numbers: hypothesis, to confirm (MP-UR004C).
     [InlineData("""{"rate_limit_per_user":21601}""", "rate_limit_per_user", "NUMBER_TYPE_MAX", "int value should be less than or equal to 21600.")]
     [InlineData("""{"rate_limit_per_user":-1}""", "rate_limit_per_user", "NUMBER_TYPE_MIN", "int value should be greater than or equal to 0.")]
     [InlineData("""{"rate_limit_per_user":1.5}""", "rate_limit_per_user", "NUMBER_TYPE_COERCE", "Value \"1.5\" is not int.")]

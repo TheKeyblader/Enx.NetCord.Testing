@@ -227,7 +227,8 @@ public sealed class ReadAndCreateRoleTests
     [InlineData("""{"color":16777216}""", "color", "NUMBER_TYPE_MAX")]
     [InlineData("""{"color":-1}""", "color", "NUMBER_TYPE_MIN")]
     [InlineData("""{"hoist":"yes"}""", "hoist", "BOOLEAN_TYPE_CONVERT")]
-    [InlineData("""{"mentionable":1}""", "mentionable", "BOOLEAN_TYPE_CONVERT")]
+    [InlineData("""{"mentionable":2}""", "mentionable", "BOOLEAN_TYPE_CONVERT")] // Other numbers than 0 and 1: hypothesis (MP-UR004C).
+    [InlineData("""{"mentionable":1}""", null, null)] // The number 1 is a boolean: observed on Discord, 2026-12-03 (UR-004, second run, § 6.a).
     [InlineData("""{"icon":"not an image"}""", "icon", "IMAGE_INVALID")]
     [InlineData("""{"name":5}""", "name", "BASE_TYPE_BAD_TYPE")]
     public async Task SendRequest_InvalidCreateBody_Returns50035OnTheField(string body, string? field, string? code)

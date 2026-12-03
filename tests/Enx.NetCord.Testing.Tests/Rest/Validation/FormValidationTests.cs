@@ -287,6 +287,8 @@ public sealed class FormValidationTests
     [InlineData("{\"b\":false}", false)]
     [InlineData("{\"b\":null}", null)]
     [InlineData("{}", null)]
+    [InlineData("{\"b\":1}", true)] // Observed on Discord, 2026-12-03 (UR-004, second run, § 6.a): {"nsfw":1} is accepted as true.
+    [InlineData("{\"b\":0}", false)] // Hypothesis, to confirm (MP-UR004C).
     public void ReadOptionalBoolean_ValidOrAbsent_ReturnsTheValue(string body, bool? expected)
     {
         using var document = JsonDocument.Parse(body);
@@ -299,7 +301,12 @@ public sealed class FormValidationTests
     [Theory]
     [InlineData("{\"b\":\"yes\"}")]
     [InlineData("{\"b\":\"x\"}")]
-    [InlineData("{\"b\":1}")] // Number: same code and message by hypothesis (to confirm, MP-UR004B).
+    [InlineData("{\"b\":\"true\"}")] // Text stays refused: hypothesis, to confirm (MP-UR004C).
+    [InlineData("{\"b\":2}")] // Other numbers: hypothesis, to confirm (MP-UR004C).
+    [InlineData("{\"b\":-1}")]
+    [InlineData("{\"b\":1.5}")]
+    [InlineData("{\"b\":{}}")]
+    [InlineData("{\"b\":[]}")]
     public void ReadOptionalBoolean_WrongType_AddsBooleanTypeConvert(string body)
     {
         // UR-004 § 1: observed on Discord on 2026-12-03 for {"nsfw":"x"}; the message never echoes the value.

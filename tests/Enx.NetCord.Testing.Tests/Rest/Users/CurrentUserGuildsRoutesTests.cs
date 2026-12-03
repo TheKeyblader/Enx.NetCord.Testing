@@ -231,7 +231,7 @@ public sealed class CurrentUserGuildsRoutesTests
     [InlineData("?limit=many", "limit", "NUMBER_TYPE_COERCE")]
     [InlineData("?before=abc", "before", "NUMBER_TYPE_COERCE")]
     [InlineData("?after=-5", "after", "NUMBER_TYPE_COERCE")]
-    [InlineData("?with_counts=maybe", "with_counts", "BOOLEAN_TYPE_COERCE")]
+    [InlineData("?with_counts=maybe", "with_counts", "BOOLEAN_TYPE_CONVERT")] // Extrapolated from GET /guilds/{id} (UR-004, second run).
     [InlineData("?shard=-1", "shard", "NUMBER_TYPE_MIN")]
     public async Task SendRequest_GetGuildsWithAnInvalidQuery_Returns50035OnTheParameter(string query, string field, string code)
     {

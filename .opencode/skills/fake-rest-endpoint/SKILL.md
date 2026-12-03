@@ -202,7 +202,7 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
   - **`permissions` avant M4-REST-05** : OU des bits **stockés** d'`@everyone` et des rôles du bot (`CurrentUserGuildOf`), sans expansion `ADMINISTRATOR`/propriétaire ni overwrite ; la valeur par défaut d'une guilde du seed est
     `FakeDiscordState.DefaultEveryonePermissions`. M4-REST-05 remplace ce calcul par le vrai (à ne pas dupliquer).
   - **Query booléenne** : `FormValidation.ReadQueryBoolean(request, "with_counts", errors)` (M1-DEBT-09) lit `True`/`False` (le texte .NET que NetCord écrit, casse ignorée) et `1`/`0` ; absent ⇒ `null` (le validateur applique son défaut,
-    `?? false`), autre valeur ⇒ `BOOLEAN_TYPE_COERCE` au chemin du paramètre (hypothèse non observée, MP-UR004B ; le booléen du **corps** est `BOOLEAN_TYPE_CONVERT`). Utilisé par `GuildValidators.ValidateGetGuild` et `UserValidators.ValidateListMyGuilds` : ne plus recopier cette lecture.
+    `?? false`), autre valeur ⇒ `BOOLEAN_TYPE_CONVERT` « Must be either true or false. » au chemin du paramètre (observé pour `GET /guilds/{id}?with_counts=maybe`, UR-004 2ᵉ exécution, PAR-ERR-03F ; extrapolé aux autres routes : **le même code que le booléen du corps**, `BOOLEAN_TYPE_COERCE` n'existe plus dans le fake). Utilisé par `GuildValidators.ValidateGetGuild` et `UserValidators.ValidateListMyGuilds` : ne plus recopier cette lecture.
 
 - **Commandes d'application** (M2-07, `/applications/{application_id}/commands…` et `…/guilds/{guild_id}/commands…`, dossier `Rest/Routes/Commands/`, état `State/ApplicationCommands.cs` + `FakeDiscordState.Commands.cs`) :
   conventions pour un registre à **portée** (globale ou une guilde) dont les écritures prennent une définition entière.
@@ -256,7 +256,7 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
   `TryReadJsonObject(request, out doc, out error)` (`50109` / `50035` `MODEL_TYPE_CONVERT`),
   `ReadOptionalString`, `ReadNullableString` (distingue « absent » de `null` = effacer, via `out present`),
   `ReadOptionalInteger(root, name, min, max, errors)` (entier ou chaîne numérique ; `NUMBER_TYPE_COERCE`/`MIN`/`MAX` ;
-  absent ou `null` ⇒ `null` = inchangé), `ReadOptionalBoolean` (booléen du **corps** : `BOOLEAN_TYPE_CONVERT` « Must be either true or false. », observé, UR-004 ; ne pas confondre avec `ReadQueryBoolean`), `CheckLength`,
+  absent ou `null` ⇒ `null` = inchangé), `ReadOptionalBoolean` (booléen du **corps** : `true`/`false` et le nombre `1` ⇒ `true` (observé, UR-004 2ᵉ exécution § 6.a) ; `0` ⇒ `false` (hypothèse, MP-UR004C) ; tout le reste, chaîne `"true"` comprise, ⇒ `BOOLEAN_TYPE_CONVERT` « Must be either true or false. », observé pour une chaîne, UR-004 ; ne pas confondre avec `ReadQueryBoolean`, dont l'erreur est la même), `CheckLength`,
   `TryReadSnowflake` (chaîne ou nombre), `AddBadType`, `AddRequired`, `TryParseSnowflake` / `NotSnowflakeMessage`.
   Un validateur de `PATCH` valide aussi le `channel_id`/`…_id` de la route en premier (`ValidateRouteSnowflake`) et
   met l'ID dans son payload ; l'état détermine ensuite ce qui s'applique au type de ressource (ex. DM : renvoyé inchangé). Accumuler les erreurs dans un

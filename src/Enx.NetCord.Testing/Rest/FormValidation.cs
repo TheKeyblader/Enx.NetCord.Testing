@@ -9,7 +9,7 @@ namespace Enx.NetCord.Testing.Rest;
 /// and only produce the errors Discord produces: <c>50109</c> for a body that is not JSON and <c>50035</c> with the
 /// field-level codes of the <c>errors</c> tree (<c>MODEL_TYPE_CONVERT</c>, <c>BASE_TYPE_BAD_TYPE</c>,
 /// <c>BASE_TYPE_REQUIRED</c>, <c>BASE_TYPE_BAD_LENGTH</c>, <c>NUMBER_TYPE_COERCE</c>, <c>NUMBER_TYPE_MIN</c>, <c>NUMBER_TYPE_MAX</c>,
-/// <c>BOOLEAN_TYPE_CONVERT</c> for a body boolean, <c>BOOLEAN_TYPE_COERCE</c> for a query boolean).
+/// <c>BOOLEAN_TYPE_CONVERT</c> for a body or a query boolean).
 /// </summary>
 /// <remarks>
 /// Typical validator: <see cref="TryReadJsonObject(FakeRestRequest, out JsonDocument?, out DiscordError?)"/> (disposing the document), read each field with the
@@ -334,8 +334,10 @@ internal static class FormValidation
 
     /// <summary>
     /// Reads an optional boolean query parameter. NetCord writes the .NET text of a <see cref="bool"/> (<c>True</c>/<c>False</c>), so the match
-    /// ignores case; <c>1</c> and <c>0</c> are accepted too. Absent gives <see langword="null"/>; anything else is <c>BOOLEAN_TYPE_COERCE</c>
-    /// (hypothesis: only the body form was observed on Discord, to confirm, MP-UR004B).
+    /// ignores case; <c>1</c> and <c>0</c> are accepted too. Absent gives <see langword="null"/>; anything else is
+    /// <c>BOOLEAN_TYPE_CONVERT</c> "Must be either true or false." at the parameter, the same code and message as a body boolean.
+    /// Observed on Discord for <c>GET /guilds/{id}?with_counts=maybe</c> (2026-12-03, UR-004, second run); extrapolated to every
+    /// boolean query parameter (<c>with_localizations</c>, <c>with_response</c>, <c>wait</c>, <c>with_components</c>…).
     /// </summary>
     /// <param name="request">The request.</param>
     /// <param name="name">The query parameter name, also the error path.</param>
@@ -360,7 +362,7 @@ internal static class FormValidation
             return false;
         }
 
-        errors.Add(name, "BOOLEAN_TYPE_COERCE", $"Value \"{raw}\" is not boolean.");
+        errors.Add(name, "BOOLEAN_TYPE_CONVERT", "Must be either true or false.");
         return null;
     }
 
@@ -388,9 +390,14 @@ internal static class FormValidation
     }
 
     /// <summary>
-    /// Reads an optional, nullable boolean property (<c>?boolean</c>): a JSON boolean; anything else is <c>BOOLEAN_TYPE_CONVERT</c>
-    /// "Must be either true or false.", whatever the value (observed on Discord for a string, 2026-12-03, UR-004; a number or an
-    /// object is the same code and message by hypothesis, to confirm, MP-UR004B).
+    /// Reads an optional, nullable boolean property (<c>?boolean</c>): a JSON boolean, or the JSON number <c>1</c> (<see langword="true"/>)
+    /// or <c>0</c> (<see langword="false"/>). Anything else is <c>BOOLEAN_TYPE_CONVERT</c> "Must be either true or false.".
+    /// <para>
+    /// Observed on Discord (2026-12-03, UR-004, second run, step 6.a): <c>{"nsfw":1}</c> is accepted as <see langword="true"/>, and the string
+    /// <c>"x"</c> is <c>BOOLEAN_TYPE_CONVERT</c>. Hypotheses, to confirm (MP-UR004C): the number <c>0</c> is <see langword="false"/>, any other
+    /// number (<c>2</c>, <c>-1</c>, <c>1.5</c>) is refused, and the strings <c>"true"</c>/<c>"false"</c> stay refused (Discord's converter
+    /// accepts numbers but, as far as observed, not text); an object or an array is refused too.
+    /// </para>
     /// Absent and <c>null</c> both give <see langword="null"/> (the field is left as it is).
     /// </summary>
     /// <param name="root">The JSON object.</param>
@@ -411,6 +418,8 @@ internal static class FormValidation
                 return true;
             case JsonValueKind.False:
                 return false;
+            case JsonValueKind.Number when element.TryGetInt64(out var number) && number is 0 or 1:
+                return number == 1;
             default:
                 errors.Add(name, "BOOLEAN_TYPE_CONVERT", "Must be either true or false.");
                 return null;
