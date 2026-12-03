@@ -281,7 +281,6 @@ public sealed class ModifyChannelTests
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
-    [Parity("50035")]
     public async Task SendRequest_PatchWithTheNumberOneAsABoolean_IsAcceptedAsTrue()
     {
         // Observed on Discord, 2026-12-03 (UR-004, second run, § 6.a): {"nsfw":1} answers 200 with nsfw true.

@@ -305,6 +305,7 @@ public sealed class FormValidationTests
     [InlineData("{\"b\":2}")] // Other numbers: hypothesis, to confirm (MP-UR004C).
     [InlineData("{\"b\":-1}")]
     [InlineData("{\"b\":1.5}")]
+    [InlineData("{\"b\":1.0}")] // Deliberate refusal: only the integers 0 and 1 pass (hypothesis, MP-UR004C).
     [InlineData("{\"b\":{}}")]
     [InlineData("{\"b\":[]}")]
     public void ReadOptionalBoolean_WrongType_AddsBooleanTypeConvert(string body)

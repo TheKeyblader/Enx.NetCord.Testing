@@ -278,6 +278,32 @@ public sealed class InteractionWebhookRouteTests
         Assert.Equal("MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", Assert.Single(FieldErrors(exception, "allowed_mentions", "users")).Code);
     }
 
+    [Theory]
+    [Parity(ExecuteRoute)]
+    [Parity("50035")]
+    [InlineData("wait")]
+    [InlineData("with_components")]
+    public async Task SendRequest_ExecuteWebhookWithAQueryBooleanThatIsNotABoolean_Returns50035BooleanTypeConvert(string parameter)
+    {
+        // Extrapolated from GET /guilds/{id}?with_counts=maybe, observed on Discord on 2026-12-03 (UR-004, second run).
+        var (discord, _, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        var (_, interaction) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.Message("pong"));
+        using var body = Json("""{"content":"hi"}""");
+
+        var exception = await Assert.ThrowsAsync<RestException>(async () =>
+        {
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Post, body, $"/webhooks/{discord.ApplicationId}/{interaction.Token}", $"?{parameter}=maybe", cancellationToken: Ct);
+        });
+
+        AssertError(exception, HttpStatusCode.BadRequest, 50035);
+        var error = Assert.Single(FieldErrors(exception, parameter));
+        Assert.Equal(("BOOLEAN_TYPE_CONVERT", "Must be either true or false."), (error.Code, error.Message));
+        Assert.Empty(discord.Interactions.GetResult(interaction.Id).Followups);
+    }
+
     [Fact]
     [Parity(ExecuteRoute)]
     [Parity("rule:followups")]

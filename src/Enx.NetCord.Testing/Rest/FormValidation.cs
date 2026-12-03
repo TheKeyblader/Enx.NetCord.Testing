@@ -395,7 +395,7 @@ internal static class FormValidation
     /// <para>
     /// Observed on Discord (2026-12-03, UR-004, second run, step 6.a): <c>{"nsfw":1}</c> is accepted as <see langword="true"/>, and the string
     /// <c>"x"</c> is <c>BOOLEAN_TYPE_CONVERT</c>. Hypotheses, to confirm (MP-UR004C): the number <c>0</c> is <see langword="false"/>, any other
-    /// number (<c>2</c>, <c>-1</c>, <c>1.5</c>) is refused, and the strings <c>"true"</c>/<c>"false"</c> stay refused (Discord's converter
+    /// number (<c>2</c>, <c>-1</c>, <c>1.5</c>) is refused, <c>1.0</c> included (deliberately: only the integers <c>0</c> and <c>1</c> pass), and the strings <c>"true"</c>/<c>"false"</c> stay refused (Discord's converter
     /// accepts numbers but, as far as observed, not text); an object or an array is refused too.
     /// </para>
     /// Absent and <c>null</c> both give <see langword="null"/> (the field is left as it is).
