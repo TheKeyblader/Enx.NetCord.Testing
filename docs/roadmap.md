@@ -169,6 +169,21 @@ Implémentation :
 
 - [ ] M7-ADR-11 — Mode serveur hors processus (Kestrel/WebSocket) réutilisant état + handlers — architect — M4
 
+## MP — Sondes contre le vrai Discord (tests manuels de `docs/user-review.md`)
+
+Outil console qui déroule les procédures `test-manuel` contre le vrai Discord, avec les jetons de
+l'utilisateur, et journalise ce qu'il observe ; l'agent `discord-prober` écrit les scénarios et
+analyse les journaux, mais ne lance jamais l'outil contre Discord (action externe : l'utilisateur
+le fait). Demandé par l'utilisateur le 2026-12-03.
+
+- [~] MP-ADR-15 — Outil de sonde : projet `tools/`, modèle de scénario (un par point UR), journal et verdict par étape, secrets et masquage, garde-fous (liste blanche de guildes, nettoyage, quotas, `--dry-run`), étapes humaines guidées, capture Gateway brute, rôle et permissions de l'agent `discord-prober` (architect) — architect — —
+- [ ] MP-00 — Agent `discord-prober`, skill `discord-probe`, commandes `/probe/write` et `/probe/analyze`, `AGENTS.md`, `docs/models.md`, `.gitignore` des journaux, liste blanche shell — orchestrator — MP-ADR-15
+- [ ] MP-01 — Socle de l'outil (configuration et secrets, transport REST brut journalisé, registre de nettoyage, `--dry-run`, verdicts) + premier lot REST automatique : UR-004, UR-011, UR-014 — discord-prober — MP-00
+- [ ] MP-02 — Lot REST automatique : UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023, UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051 (découpable) — discord-prober — MP-01
+- [ ] MP-03 — Capture Gateway (décorateur de l'`IWebSocketConnectionProvider`, WebSocket brut) + UR-002, UR-008, UR-017, UR-039 — discord-prober — MP-01
+- [ ] MP-04 — Scénarios interactifs (commande `/probe`, gestes guidés) : UR-005, UR-033, UR-041, UR-042, UR-043, UR-044, UR-049, UR-052, UR-053 — discord-prober — MP-03
+- [ ] MP-05 — UR-022 (group DM, flux OAuth2 `gdm.join`) : faisabilité sans jeton utilisateur, à trancher après MP-04 — architect — MP-04
+
 ## Backlog parité
 
 <!-- Ajouté par parity-auditor : - [ ] PAR-<domaine>-NN — écart — agent — dépend de -->
