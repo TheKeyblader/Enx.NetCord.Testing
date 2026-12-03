@@ -1347,7 +1347,8 @@ async Task WaitForAsync_ResponseSentInBackground_SeesTheWholeCommit()
 
     // The signal is raised under the lock, before the mutation writes. The condition still runs outside the lock, on a
     // snapshot taken once the commit is complete: the acknowledgement never shows without its message.
-    var shown = await discord.Interactions.WaitForAsync(report.InteractionId, r => r.Callback is not null, ct);
+    var shown = await discord.Interactions.WaitForAsync(report.InteractionId,
+        r => r.Callback is not null, TestContext.Current.CancellationToken);
     Assert.Equal("done", shown.Response!.Content);
 }
 ```
