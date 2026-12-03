@@ -13,7 +13,8 @@ internal sealed class FakeRestRequest
         RestCaller caller,
         FakeDiscordState state,
         object? payload = null,
-        string? auditLogReason = null)
+        string? auditLogReason = null,
+        string? locale = null)
     {
         Operation = operation;
         RouteParameters = routeParameters;
@@ -23,7 +24,15 @@ internal sealed class FakeRestRequest
         State = state;
         Payload = payload;
         AuditLogReason = auditLogReason;
+        Locale = locale;
     }
+
+    /// <summary>
+    /// Gets the locale the requester asked for: the <c>X-Discord-Locale</c> header, else the most preferred tag of <c>Accept-Language</c>
+    /// (<c>application-commands.mdx</c>, "Retrieving localized commands"), or <see langword="null"/> when neither was sent. The third source
+    /// of the docs, the locale of the user's settings, does not exist for a bot.
+    /// </summary>
+    public string? Locale { get; }
 
     /// <summary>Gets the reason of the <c>X-Audit-Log-Reason</c> header, URL-decoded as Discord does, or <see langword="null"/> when the request had none.</summary>
     public string? AuditLogReason { get; }
@@ -60,7 +69,7 @@ internal sealed class FakeRestRequest
     /// <param name="payload">The validated payload.</param>
     /// <returns>A new request; this instance is left unchanged.</returns>
     internal FakeRestRequest WithPayload(object? payload)
-        => new(Operation, RouteParameters, Query, Body, Caller, State, payload, AuditLogReason);
+        => new(Operation, RouteParameters, Query, Body, Caller, State, payload, AuditLogReason, Locale);
 
     /// <summary>Returns the payload the validator parsed, so the handler never re-reads the body.</summary>
     /// <typeparam name="T">The payload type the operation's validator returns.</typeparam>

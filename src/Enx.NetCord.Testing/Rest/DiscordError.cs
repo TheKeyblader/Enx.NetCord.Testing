@@ -277,6 +277,30 @@ internal sealed class DiscordError
     public static DiscordError MaxApplicationCommands() => new(HttpStatusCode.BadRequest, 30032, "Maximum number of application commands reached");
 
     /// <summary>
+    /// 400 with code 30034: a scope (global, or one guild) already took 200 command creates in the last day. The code and message are documented;
+    /// the HTTP status, and the window, are not (hypotheses, see <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <remarks>
+    /// The docs call it "a global rate limit", so Discord may answer a 429 with <c>retry_after</c> instead. 400 is kept: NetCord retries a 429 by
+    /// default (a real <c>Task.Delay</c>, outside the virtual clock) or throws <c>RestRateLimitedException</c> when retrying is off, whereas a 400 is a
+    /// <c>RestException</c> carrying the <c>30034</c> code, which the code table lists.
+    /// </remarks>
+    /// <returns>The error.</returns>
+    public static DiscordError MaxDailyApplicationCommandCreates()
+        => new(HttpStatusCode.BadRequest, 30034, "Maximum number of daily application command creates has been reached (200)");
+
+    /// <summary>400 <c>50035</c> on the command itself: it exceeds 8000 characters. The field code is the one bot developers report; its use here is a hypothesis.</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError CommandTooLarge() => InvalidFormBody(AddCommandTooLarge(new FormErrors(), string.Empty));
+
+    /// <summary>Adds the field error of a command over 8000 characters, for a validator that collects several (the path is <c>N</c> for entry N of a bulk body, empty for the command itself).</summary>
+    /// <param name="errors">The collector.</param>
+    /// <param name="path">The path of the command; empty for the root.</param>
+    /// <returns><paramref name="errors"/>.</returns>
+    public static FormErrors AddCommandTooLarge(FormErrors errors, string path)
+        => errors.Add(path, "APPLICATION_COMMAND_TOO_LARGE", "Command exceeds maximum size (8000)");
+
+    /// <summary>
     /// 403 with code 20001: the route cannot be used with a bot token. Discord documents that editing command permissions needs a Bearer token and
     /// that "authenticating with a bot token will result in an error"; the code <c>20001</c> and its message are documented, their use here and
     /// the HTTP status are hypotheses (see <c>docs/parity/errors.md</c>).
@@ -433,6 +457,8 @@ internal sealed class DiscordError
             StateFailureKind.InvalidCommandName => InvalidCommandName(),
             StateFailureKind.DuplicateCommandName => DuplicateCommandName(),
             StateFailureKind.InvalidCommandDescription => InvalidCommandDescription(),
+            StateFailureKind.CommandTooLarge => CommandTooLarge(),
+            StateFailureKind.MaxDailyApplicationCommandCreates => MaxDailyApplicationCommandCreates(),
 
             // Hypotheses, see docs/parity/errors.md: the codes of these field errors are not documented by Discord.
             StateFailureKind.InvalidChannelType => InvalidChannelType(),
@@ -501,6 +527,7 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 50055) => InvalidGuild(),
             (HttpStatusCode.NotFound, 10063) => UnknownApplicationCommand(),
             (HttpStatusCode.BadRequest, 30032) => MaxApplicationCommands(),
+            (HttpStatusCode.BadRequest, 30034) => MaxDailyApplicationCommandCreates(),
             (HttpStatusCode.Forbidden, 20001) => BotsCannotUseThisEndpoint(),
             (HttpStatusCode.InternalServerError, 0) => InternalServerError(),
             (HttpStatusCode.BadGateway, 0) => BadGateway(),

@@ -11,6 +11,11 @@ namespace Enx.NetCord.Testing.Rest.Routes.Commands;
 /// <param name="CommandId">The <c>command_id</c> of the route, or <c>0</c> when it has none.</param>
 internal sealed record CommandRoute(ulong ApplicationId, ulong? GuildId, ulong CommandId);
 
+/// <summary>The validated request of <c>GET …/commands</c>.</summary>
+/// <param name="Route">The IDs.</param>
+/// <param name="Localization">What to write of the localizations: the dictionaries (<c>with_localizations</c>), or the text of the requester's locale.</param>
+internal sealed record CommandListRequest(CommandRoute Route, CommandLocalization Localization);
+
 /// <summary>The validated request of <c>POST …/commands</c>.</summary>
 /// <param name="Route">The IDs.</param>
 /// <param name="Definition">The command to create or replace.</param>
@@ -47,6 +52,9 @@ internal static class CommandValidators
 
     private static readonly int[] OptionTypes = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
+    // The channel types of the spec's `ChannelTypes` (0-5, 10-15) and 16, GUILD_MEDIA (channel.mdx), which the spec's enumeration lacks.
+    private static readonly int[] ChannelTypeValues = [0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16];
+
     // The locales of reference.mdx#locales: the keys the localization dictionaries accept.
     private static readonly HashSet<string> Locales = new(StringComparer.Ordinal)
     {
@@ -62,6 +70,23 @@ internal static class CommandValidators
         var errors = new FormErrors();
         var route = ReadRoute(request, errors);
         return errors.IsEmpty ? RestValidation.Valid(route) : DiscordError.InvalidFormBody(errors);
+    }
+
+    /// <summary>
+    /// Validates <c>GET …/commands</c>: the route IDs and the boolean query <c>with_localizations</c> (default <see langword="false"/>). Without it the
+    /// dictionaries are left out and the <c>*_localized</c> fields of the requester's locale
+    /// (<see cref="FakeRestRequest.Locale"/>) are written instead. A <see cref="CommandListRequest"/> payload.
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <returns>The route and the localization, or <c>50035</c>.</returns>
+    public static RestValidation ValidateList(FakeRestRequest request)
+    {
+        var errors = new FormErrors();
+        var route = ReadRoute(request, errors);
+        var withLocalizations = FormValidation.ReadQueryBoolean(request, "with_localizations", errors) ?? false;
+        return errors.IsEmpty
+            ? RestValidation.Valid(new CommandListRequest(route, new CommandLocalization { WithDictionaries = withLocalizations, Locale = request.Locale }))
+            : DiscordError.InvalidFormBody(errors);
     }
 
     /// <summary>
@@ -319,7 +344,7 @@ internal static class CommandValidators
             return null;
         }
 
-        return new CommandDefinition(
+        var definition = new CommandDefinition(
             type,
             name,
             nameLocalizations,
@@ -332,6 +357,14 @@ internal static class CommandValidators
             integrationTypes ?? new EquatableArray<int>([0]),
             nsfw ?? false,
             type == CommandType.PrimaryEntryPoint ? handler ?? 1 : null);
+
+        // The size is of the whole definition, so it is judged once every part has been read (a part that failed reports its own error).
+        if (CommandRules.SizeOf(definition) > CommandRules.MaxSize)
+        {
+            DiscordError.AddCommandTooLarge(errors, string.Empty);
+        }
+
+        return definition;
     }
 
     private static int? ReadHandler(JsonElement root, FormErrors errors)
@@ -635,7 +668,13 @@ internal static class CommandValidators
         var maxValue = isNumeric ? ReadBound(element, "max_value", type, errors) : null;
         var minLength = type == CommandOptionType.String ? FormValidation.ReadOptionalInteger(element, "min_length", 0, MaxStringLength, errors) : null;
         var maxLength = type == CommandOptionType.String ? FormValidation.ReadOptionalInteger(element, "max_length", 1, MaxStringLength, errors) : null;
-        var channelTypes = type == CommandOptionType.Channel ? ReadIntegers(element, "channel_types", errors) : EquatableArray<int>.Empty;
+        CheckBoundsOrder(minValue, maxValue, "max_value", type, errors);
+        if (minLength is { } shortest && maxLength is { } longest && shortest > longest)
+        {
+            errors.Add("max_length", "NUMBER_TYPE_MIN", $"int value should be greater than or equal to {shortest.ToString(CultureInfo.InvariantCulture)}.");
+        }
+
+        var channelTypes = type == CommandOptionType.Channel ? ReadChannelTypes(element, errors) : EquatableArray<int>.Empty;
         var fileTypes = type == CommandOptionType.Attachment ? ReadFileTypes(element, errors) : EquatableArray<string>.Empty;
 
         return valid
@@ -783,26 +822,60 @@ internal static class CommandValidators
         return false;
     }
 
-    private static EquatableArray<int> ReadIntegers(JsonElement option, string name, FormErrors errors)
+    // `min_value` above `max_value` leaves no value to accept. The field error (the code is a hypothesis, docs/parity/errors.md) is on `max_value`: the
+    // bound that is too low, reported like any number below its minimum.
+    private static void CheckBoundsOrder(CommandNumber? minValue, CommandNumber? maxValue, string path, int type, FormErrors errors)
     {
-        if (!FormValidation.TryReadArray(option, name, errors, out var array))
+        if (minValue is not { } min || maxValue is not { } max || min.Value <= max.Value)
+        {
+            return;
+        }
+
+        var kind = type == CommandOptionType.Integer ? "int" : "float";
+        // A whole bound is written in full ("R" would use an exponent from 1E+15); a fractional one as the shortest round-trip text.
+        var text = type == CommandOptionType.Integer || double.IsInteger(min.Value)
+            ? min.Value.ToString("F0", CultureInfo.InvariantCulture)
+            : min.Value.ToString("R", CultureInfo.InvariantCulture);
+        errors.Add(path, "NUMBER_TYPE_MIN", $"{kind} value should be greater than or equal to {text}.");
+    }
+
+    // `channel_types`: channel types Discord knows (the spec's `ChannelTypes` plus 16, the media channel of channel.mdx), each once.
+    private static EquatableArray<int> ReadChannelTypes(JsonElement option, FormErrors errors)
+    {
+        if (!FormValidation.TryReadArray(option, "channel_types", errors, out var array))
         {
             return EquatableArray<int>.Empty;
         }
 
         var values = new List<int>();
+        var valid = true;
         var index = 0;
         foreach (var item in array.EnumerateArray())
         {
-            if (TryReadInteger(item, $"{name}.{index.ToString(CultureInfo.InvariantCulture)}", errors, out var value))
+            var path = $"channel_types.{index.ToString(CultureInfo.InvariantCulture)}";
+            index++;
+            if (!TryReadInteger(item, path, errors, out var value))
+            {
+                valid = false;
+            }
+            else if (!ChannelTypeValues.Contains(value))
+            {
+                AddChoices(errors, path, ChannelTypeValues);
+                valid = false;
+            }
+            else
             {
                 values.Add(value);
             }
-
-            index++;
         }
 
-        return EquatableArray<int>.From(values);
+        if (valid && values.Distinct().Count() != values.Count)
+        {
+            errors.Add("channel_types", "BASE_TYPE_ARRAY_UNIQUE", "Array values must be unique.");
+            valid = false;
+        }
+
+        return valid ? EquatableArray<int>.From(values) : EquatableArray<int>.Empty;
     }
 
     private static EquatableArray<string> ReadFileTypes(JsonElement option, FormErrors errors)
