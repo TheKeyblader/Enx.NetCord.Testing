@@ -227,7 +227,7 @@ public sealed class ReadAndCreateRoleTests
     [InlineData("""{"color":16777216}""", "color", "NUMBER_TYPE_MAX")]
     [InlineData("""{"color":-1}""", "color", "NUMBER_TYPE_MIN")]
     [InlineData("""{"hoist":"yes"}""", "hoist", "BOOLEAN_TYPE_CONVERT")]
-    [InlineData("""{"mentionable":1}""", "mentionable", "BOOLEAN_TYPE_CONVERT")]
+    [InlineData("""{"mentionable":2}""", "mentionable", "BOOLEAN_TYPE_CONVERT")] // Other numbers than 0 and 1: hypothesis (MP-UR004C).
     [InlineData("""{"icon":"not an image"}""", "icon", "IMAGE_INVALID")]
     [InlineData("""{"name":5}""", "name", "BASE_TYPE_BAD_TYPE")]
     public async Task SendRequest_InvalidCreateBody_Returns50035OnTheField(string body, string? field, string? code)
@@ -248,6 +248,24 @@ public sealed class ReadAndCreateRoleTests
         var exception = await Assert.ThrowsAsync<RestException>(() => attempt);
         Assert.Equal(code, Assert.Single(FieldErrors(exception, field)).Code);
         Assert.Single(discord.State.ListGuildRoles(StateCaller.Fixture, guild.Id).Value); // only @everyone: nothing was created
+    }
+
+    [Fact]
+    [Parity("POST /guilds/{guild_id}/roles")]
+    public async Task SendRequest_CreateWithTheNumberOneAsMentionable_CreatesAMentionableRole()
+    {
+        // The number 1 is a boolean: observed on Discord for {"nsfw":1}, 2026-12-03 (UR-004, second run, § 6.a); same reader for every body.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        await using (await rest.SendRequestAsync(HttpMethod.Post, Json("""{"name":"vip","mentionable":1}"""), $"/guilds/{guild.Id}/roles", cancellationToken: Ct))
+        {
+        }
+
+        var roles = await rest.GetGuildRolesAsync(guild.Id, cancellationToken: Ct);
+        var created = Assert.Single(roles, r => r.Name == "vip");
+        Assert.True(created.Mentionable);
     }
 
     [Fact]

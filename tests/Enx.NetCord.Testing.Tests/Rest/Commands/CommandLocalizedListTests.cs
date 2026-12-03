@@ -176,7 +176,8 @@ public sealed class CommandLocalizedListTests
 
         var exception = await Assert.ThrowsAsync<RestException>(() => ListGlobalAsync(rest, discord, "?with_localizations=maybe"));
 
-        Assert.Equal("BOOLEAN_TYPE_COERCE", Assert.Single(FieldErrors(exception, "with_localizations")).Code);
+        // Extrapolated from GET /guilds/{id}?with_counts=maybe, observed on Discord on 2026-12-03 (UR-004, second run).
+        Assert.Equal("BOOLEAN_TYPE_CONVERT", Assert.Single(FieldErrors(exception, "with_localizations")).Code);
     }
 
     [Fact]

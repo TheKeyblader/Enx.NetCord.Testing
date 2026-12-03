@@ -129,7 +129,8 @@ public sealed class GetGuildTests
             () => rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{guild.Id}", "?with_counts=maybe", cancellationToken: Ct));
 
         var error = Assert.Single(FieldErrors(exception, "with_counts"));
-        Assert.Equal(("BOOLEAN_TYPE_COERCE", "Value \"maybe\" is not boolean."), (error.Code, error.Message));
+        // Observed on Discord, 2026-12-03 (UR-004, second run): GET /guilds/{id}?with_counts=maybe.
+        Assert.Equal(("BOOLEAN_TYPE_CONVERT", "Must be either true or false."), (error.Code, error.Message));
     }
 
     [Fact]

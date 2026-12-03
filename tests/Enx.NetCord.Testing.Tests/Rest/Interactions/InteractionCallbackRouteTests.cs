@@ -537,6 +537,7 @@ public sealed class InteractionCallbackRouteTests
         var exception = await Assert.ThrowsAsync<RestException>(
             () => rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/1/token/callback", "?with_response=maybe", cancellationToken: Ct));
 
-        Assert.Equal("BOOLEAN_TYPE_COERCE", Assert.Single(FieldErrors(exception, "with_response")).Code);
+        // Extrapolated from GET /guilds/{id}?with_counts=maybe, observed on Discord on 2026-12-03 (UR-004, second run).
+        Assert.Equal("BOOLEAN_TYPE_CONVERT", Assert.Single(FieldErrors(exception, "with_response")).Code);
     }
 }
