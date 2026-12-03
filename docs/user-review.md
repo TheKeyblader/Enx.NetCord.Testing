@@ -444,7 +444,11 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   - objet : `owner_id` = le bot, `managed: true`, `application_id` = l'application, `recipients` sans le bot ;
   - limites : 10 participants bot compris, 10 groupes actifs ;
   - `PATCH` : `name: ""` efface, `name: null` ne change rien, `icon: null` retire l'icône, icône
-    invalide ⇒ `50035` `IMAGE_INVALID` sur un group DM, ignorée sur tout autre salon ;
+    invalide ⇒ `50035` `IMAGE_INVALID` sur un group DM, ignorée sur tout autre salon ; depuis
+    PAR-ERR-03B (amendement 05C de l'ADR 0005, errata ADR 0014) : jugée en phase 1, valeur non
+    texte ⇒ `BASE_TYPE_BAD_TYPE` « Value must be of type string. » ; nom de plus de 100 points
+    de code ⇒ `BASE_TYPE_BAD_LENGTH` « Must be between 0 and 100 in length. » (déduit de la
+    spec) ; champs de guilde ignorés sans validation (UR-064) ;
   - `DELETE` du salon : le bot quitte, 200 avec le salon, puis 404 `10003` ;
   - destinataires : `PUT` sans corps ⇒ `50109` ; ordre structurel → accès → `50024` (hors group
     DM) → `10013` → `50025` ; `DELETE` d'un non-destinataire ⇒ 204 ; `DELETE` du bot = départ ;
@@ -456,7 +460,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   journalise les dispatchs bruts) :
   1. `POST /users/@me/channels` `{"access_tokens":["<jeton>"],"nicks":{}}` : copier le JSON, noter les dispatchs.
   2. `PATCH /channels/$GDM` avec `{"name":"x"}`, `{"name":""}`, `{"name":null}`, `{"icon":null}`,
-     `{"icon":"data:image/png;base64,xx"}`, `{"topic":"x"}` ; puis `{"icon":"data:image/png;base64,xx"}` sur `$CH1`.
+     `{"icon":"data:image/png;base64,xx"}`, `{"topic":"x"}`, `{"icon":5}`, `{"name":"<101 caractères>"}`,
+     `{"rate_limit_per_user":-1}` ; puis `{"icon":"data:image/png;base64,xx"}` sur `$CH1`.
   3. `PUT /channels/$GDM/recipients/$USER2` avec `{"access_token":"x"}`, puis sans corps, puis
      `{}`, puis avec un `user_id` inexistant ; même `PUT` sur `$CH1` et sur un DM 1:1.
   4. `DELETE /channels/$GDM/recipients/$USER`, deux fois ; noter les dispatchs.
