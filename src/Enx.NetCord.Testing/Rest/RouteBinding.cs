@@ -30,16 +30,30 @@ internal delegate void RestRefusalRecorder(FakeRestRequest request, HttpStatusCo
 /// Notes an attempt the pipeline refused before the handler (see <see cref="RestRefusalRecorder"/>); <see langword="null"/> for the operations
 /// that keep no such observation, which is every operation but the interaction callback (ADR 0007, amendment 07B, § 5).
 /// </param>
+/// <param name="Scope">
+/// The guild or channel the route resolves, access included, at step 2 bis, before the validator runs (ADR 0005, amendment 05C);
+/// <see langword="null"/> for a route that has none (every route that is not under <c>/channels/{channel_id}</c> or <c>/guilds/{guild_id}</c>,
+/// and, until PAR-ERR-03B to 03D, those too).
+/// </param>
 internal sealed record RouteBinding(
-    string Key, RestRouteHandler Handler, RestRequestValidator? Validator = null, RestRefusalRecorder? RefusalRecorder = null)
+    string Key,
+    RestRouteHandler Handler,
+    RestRequestValidator? Validator = null,
+    RestRefusalRecorder? RefusalRecorder = null,
+    RouteScope? Scope = null)
 {
     /// <summary>Creates a binding from a synchronous handler.</summary>
     /// <param name="key">The operation key.</param>
     /// <param name="handler">The handler.</param>
     /// <param name="validator">The optional structural validator whose payload the handler reads with <see cref="FakeRestRequest.GetPayload{T}"/>.</param>
     /// <param name="refusalRecorder">The optional note of an attempt the pipeline refused before the handler.</param>
+    /// <param name="scope">The optional scope the pipeline resolves before it validates; the validator then reads <see cref="FakeRestRequest.Scope"/>.</param>
     /// <returns>The binding.</returns>
     public static RouteBinding Of(
-        string key, Func<FakeRestRequest, RestResult> handler, RestRequestValidator? validator = null, RestRefusalRecorder? refusalRecorder = null)
-        => new(key, (request, _) => ValueTask.FromResult(handler(request)), validator, refusalRecorder);
+        string key,
+        Func<FakeRestRequest, RestResult> handler,
+        RestRequestValidator? validator = null,
+        RestRefusalRecorder? refusalRecorder = null,
+        RouteScope? scope = null)
+        => new(key, (request, _) => ValueTask.FromResult(handler(request)), validator, refusalRecorder, scope);
 }

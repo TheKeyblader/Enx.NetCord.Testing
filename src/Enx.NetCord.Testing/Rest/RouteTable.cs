@@ -36,6 +36,7 @@ internal sealed class RouteTable
 
         var problems = new List<string>();
         var keys = new HashSet<string>(StringComparer.Ordinal);
+        var templates = new Dictionary<string, Segment[]>(StringComparer.Ordinal);
         var shapes = new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (var operation in operations)
@@ -55,6 +56,8 @@ internal sealed class RouteTable
             {
                 problems.Add($"duplicate operation '{operation.Key}'");
             }
+
+            templates[operation.Key] = segments;
 
             var shape = string.Join('/', segments.Select(static s => s.IsParameter ? "{}" : s.Value));
             if (shapes.TryGetValue(shape, out var existing))
@@ -80,6 +83,11 @@ internal sealed class RouteTable
             else if (!bound.Add(binding.Key))
             {
                 problems.Add($"duplicate binding '{binding.Key}'");
+            }
+            else if (binding.Scope is { } scope
+                && !templates[binding.Key].Any(segment => segment.IsParameter && segment.Value == scope.Parameter))
+            {
+                problems.Add($"binding '{binding.Key}' declares the scope parameter '{scope.Parameter}', which its template does not have");
             }
         }
 
@@ -107,7 +115,7 @@ internal sealed class RouteTable
         foreach (var operation in operationList)
         {
             bindingsByKey.TryGetValue(operation.Key, out var binding);
-            var entry = new RouteEntry(operation, binding?.Handler, binding?.Validator, binding?.RefusalRecorder);
+            var entry = new RouteEntry(operation, binding?.Handler, binding?.Validator, binding?.RefusalRecorder, binding?.Scope);
             byKey[operation.Key] = entry;
 
             if (!nodes.TryGetValue(operation.Template, out var node))

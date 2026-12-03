@@ -162,7 +162,12 @@ internal enum StateFailureKind
 /// <param name="Limit">The bound the request exceeded when the message needs it (a user limit), otherwise 0.</param>
 /// <param name="Field">The wire field the refusal concerns when the kind covers several (a guild setting that names a channel), otherwise <see langword="null"/>.</param>
 /// <param name="Index">The index of the entry of a batch body the refusal concerns (<c>PATCH /guilds/{guild_id}/channels</c>), otherwise <see langword="null"/>.</param>
-internal readonly record struct StateFailure(StateFailureKind Kind, ulong ResourceId, int Limit = 0, string? Field = null, int? Index = null)
+/// <param name="Choices">
+/// The values the field may take, ascending, when the message lists them (ADR 0005, amendment 05C, § 5: <c>BASE_TYPE_CHOICES</c> of a channel
+/// <c>type</c>); <c>default</c> (empty) otherwise. No kind reads it before PAR-ERR-03B.
+/// </param>
+internal readonly record struct StateFailure(
+    StateFailureKind Kind, ulong ResourceId, int Limit = 0, string? Field = null, int? Index = null, EquatableArray<int> Choices = default)
 {
     public override string ToString()
         => (Limit, Field, Index) switch

@@ -412,7 +412,11 @@ public sealed class CommandValidationTests
             ],
         });
 
-        Assert.Equal("BASE_TYPE_CHOICES", Assert.Single(FieldErrors(exception, "options", "0", "options", "0", "type")).Code);
+        var error = Assert.Single(FieldErrors(exception, "options", "0", "options", "0", "type"));
+        Assert.Equal("BASE_TYPE_CHOICES", error.Code);
+
+        // One value: printed as a tuple with a trailing comma (FormValidation.FormatChoices; M1-03C, hypothesis for this route).
+        Assert.Equal("Value must be one of (1,).", error.Message);
     }
 
     [Fact]

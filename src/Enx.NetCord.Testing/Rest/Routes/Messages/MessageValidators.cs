@@ -301,7 +301,7 @@ internal static class MessageValidators
         var type = FormValidation.ReadOptionalInteger(reference, "type", int.MinValue, int.MaxValue, scope);
         if (type is { } value and not 0)
         {
-            scope.Add("type", "BASE_TYPE_CHOICES", "Value must be one of (0,).");
+            FormValidation.AddChoices(scope, "type", [0]);
         }
 
         return scope.IsEmpty ? new MessageReferenceInput(messageId, channelId, failIfNotExists) : null;

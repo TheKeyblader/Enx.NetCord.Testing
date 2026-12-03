@@ -14,7 +14,8 @@ internal sealed class FakeRestRequest
         FakeDiscordState state,
         object? payload = null,
         string? auditLogReason = null,
-        string? locale = null)
+        string? locale = null,
+        ResolvedRouteScope? scope = null)
     {
         Operation = operation;
         RouteParameters = routeParameters;
@@ -25,7 +26,19 @@ internal sealed class FakeRestRequest
         Payload = payload;
         AuditLogReason = auditLogReason;
         Locale = locale;
+        _scope = scope;
     }
+
+    private readonly ResolvedRouteScope? _scope;
+
+    /// <summary>
+    /// Gets the guild or channel the pipeline resolved at step 2 bis, before the validation (ADR 0005, amendment 05C): its parsed ID and, for a
+    /// channel, the request schema it takes. A validator reads the ID here and does not read the path parameter again.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The binding of the operation declares no scope (a binding bug).</exception>
+    public ResolvedRouteScope Scope
+        => _scope ?? throw new InvalidOperationException(
+            $"Operation '{Operation.Key}' has no resolved scope; declare one on its binding with RouteScope.Channel() or RouteScope.Guild(profile).");
 
     /// <summary>
     /// Gets the locale the requester asked for: the <c>X-Discord-Locale</c> header, else the most preferred tag of <c>Accept-Language</c>
@@ -69,7 +82,13 @@ internal sealed class FakeRestRequest
     /// <param name="payload">The validated payload.</param>
     /// <returns>A new request; this instance is left unchanged.</returns>
     internal FakeRestRequest WithPayload(object? payload)
-        => new(Operation, RouteParameters, Query, Body, Caller, State, payload, AuditLogReason, Locale);
+        => new(Operation, RouteParameters, Query, Body, Caller, State, payload, AuditLogReason, Locale, _scope);
+
+    /// <summary>Returns a copy of this request that carries the scope step 2 bis resolved.</summary>
+    /// <param name="scope">The resolved scope.</param>
+    /// <returns>A new request; this instance is left unchanged.</returns>
+    internal FakeRestRequest WithScope(ResolvedRouteScope scope)
+        => new(Operation, RouteParameters, Query, Body, Caller, State, Payload, AuditLogReason, Locale, scope);
 
     /// <summary>Returns the payload the validator parsed, so the handler never re-reads the body.</summary>
     /// <typeparam name="T">The payload type the operation's validator returns.</typeparam>

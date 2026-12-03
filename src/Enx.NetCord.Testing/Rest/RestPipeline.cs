@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Enx.NetCord.Testing.Serialization;
+using Enx.NetCord.Testing.State;
 
 namespace Enx.NetCord.Testing.Rest;
 
@@ -139,6 +140,20 @@ internal sealed class RestPipeline(RestPipelineContext context)
             auditLogReason: ReadAuditLogReason(request),
             locale: ReadLocale(request));
 
+        // Step 2 bis (ADR 0005, amendment 05C): a route that declares a scope resolves its guild or channel, access included, before the
+        // validation reads anything else. A request refused here never reaches the validator and so never consumes an interception rule.
+        if (entry.Scope is { } routeScope)
+        {
+            var scopeOutcome = ResolveScope(routeScope, fakeRequest);
+            if (scopeOutcome.Error is { } scopeError)
+            {
+                MarkRefused(attempt, entry, fakeRequest, scopeError.Status, scopeError.Code);
+                return WithOrdinaryHeaders(FakeRestResponse.From(scopeError), entry);
+            }
+
+            fakeRequest = fakeRequest.WithScope(scopeOutcome.Scope);
+        }
+
         // Structural validation comes first: an invalid request never consumes an interception rule (ADR 0005).
         if (entry.Validator is { } validator)
         {
@@ -176,6 +191,37 @@ internal sealed class RestPipeline(RestPipelineContext context)
         cancellationToken.ThrowIfCancellationRequested();
         var result = await handler(fakeRequest, cancellationToken).ConfigureAwait(false);
         return WithOrdinaryHeaders(FakeRestResponse.From(result), entry);
+    }
+
+    // Reads the ID of the scope, then resolves it by a state read that goes through GuildAccess with the caller of every route (StateCaller.Bot).
+    // The lock is released before the validation; the operation of the handler resolves the same guild or channel again under its own lock, so a
+    // channel deleted or a bot removed in between is refused there (ADR 0005, amendment 05C, § 2).
+    private static (ResolvedRouteScope Scope, DiscordError? Error) ResolveScope(RouteScope scope, FakeRestRequest request)
+    {
+        var errors = new FormErrors();
+        var id = FormValidation.ReadRouteSnowflake(request, scope.Parameter, errors);
+        if (!errors.IsEmpty)
+        {
+            return (default, DiscordError.InvalidFormBody(errors));
+        }
+
+        switch (scope.Kind)
+        {
+            case RouteScopeKind.Channel:
+                var channel = request.State.ResolveChannelScope(StateCaller.Bot, id);
+                return channel.TryGetValue(out var channelScope)
+                    ? (new ResolvedRouteScope(channelScope.ChannelId, channelScope.Schema), null)
+                    : (default, DiscordError.FromStateFailure(channel.Failure));
+
+            case RouteScopeKind.Guild:
+                var guild = request.State.ResolveGuildScope(StateCaller.Bot, id, scope.Profile);
+                return guild.TryGetValue(out var guildId)
+                    ? (new ResolvedRouteScope(guildId, null), null)
+                    : (default, DiscordError.FromStateFailure(guild.Failure));
+
+            default:
+                throw new System.Diagnostics.UnreachableException($"Undefined route scope kind {scope.Kind}.");
+        }
     }
 
     private FakeRestResponse HandleUnimplemented(RestAttempt attempt, RouteEntry? entry)

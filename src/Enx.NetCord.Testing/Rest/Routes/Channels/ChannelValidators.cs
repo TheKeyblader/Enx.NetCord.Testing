@@ -142,7 +142,7 @@ internal static class ChannelValidators
             var type = FormValidation.ReadOptionalInteger(root, "type", int.MinValue, int.MaxValue, errors);
             if (type is { } typeValue && typeValue != MediaChannelType && !GuildChannelTypes.Contains(typeValue))
             {
-                AddChoices(errors, "type", GuildChannelTypes);
+                FormValidation.AddChoices(errors, "type", GuildChannelTypes);
                 type = null;
             }
 
@@ -232,25 +232,19 @@ internal static class ChannelValidators
         var value = FormValidation.ReadOptionalInteger(root, name, int.MinValue, int.MaxValue, errors);
         if (value is { } chosen && !choices.Contains(chosen))
         {
-            AddChoices(errors, name, choices);
+            FormValidation.AddChoices(errors, name, choices);
             return null;
         }
 
         return value;
     }
 
-    internal static void AddChoices(FormErrors errors, string path, int[] choices)
-        => errors.Add(
-            path,
-            "BASE_TYPE_CHOICES",
-            $"Value must be one of ({string.Join(", ", choices.Select(choice => choice.ToString(CultureInfo.InvariantCulture)))}).");
-
     internal static void ValidateTagSetting(JsonElement root, FormErrors errors)
     {
         var setting = FormValidation.ReadNullableString(root, "default_tag_setting", errors, out _);
         if (setting is not null && !TagSettings.Contains(setting, StringComparer.Ordinal))
         {
-            errors.Add("default_tag_setting", "BASE_TYPE_CHOICES", $"Value must be one of ({string.Join(", ", TagSettings.Select(s => $"'{s}'"))}).");
+            FormValidation.AddChoices(errors, "default_tag_setting", TagSettings);
         }
     }
 
