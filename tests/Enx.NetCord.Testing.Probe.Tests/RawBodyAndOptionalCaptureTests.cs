@@ -192,6 +192,22 @@ public sealed class RawBodyAndOptionalCaptureTests
         Assert.Equal("guild without NEWS (UR-065)", expectation["alternative"]!.GetValue<string>());
     }
 
+    [Theory]
+    [InlineData("Value must be one of (0,).", "the list of what this channel may be")]
+    [InlineData("Value must be one of (0, 5).", "the list of what this channel may be, with NEWS")]
+    public async Task Ur004_Step7a_TheListOfWhatTheChannelMayBe_IsANamedAlternative(string message, string label)
+    {
+        var (runner, journal, _) = Create(request => request.Step == "7.a"
+            ? Replies.FormError("type", "BASE_TYPE_CHOICES", message)
+            : ScenarioRunnerTests.Conforming(request));
+
+        await runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings(["7.a"]), TestContext.Current.CancellationToken);
+
+        var expectation = journal.Of("expectation").Single();
+        Assert.Equal("mismatch", expectation["verdict"]!.GetValue<string>());
+        Assert.Equal(label, expectation["alternative"]!.GetValue<string>());
+    }
+
     [Fact]
     public async Task Ur004_Step5_ATypeErrorGatheredWithTheForm_IsANamedAlternative_NotAMatch()
     {

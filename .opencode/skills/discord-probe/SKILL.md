@@ -287,6 +287,10 @@ Le scénario complet a 26 étapes (MP-UR004B) : 1.a à 5 (la procédure du point
 13, les questions restées ouvertes ; `plan UR-004` en donne le rendu et le `plan_hash`. **Convention** : depuis
 que le fake suit l'observé, l'attendu d'une étape est ce que **fait le fake** ; ce que Discord a répondu d'autre
 et qui reste plausible est une alternative nommée (`guild without NEWS (UR-065)`, `structure checked first`…).
+**Résultat attendu d'un run complet** : dans une `$G1` sans `NEWS` (le cas observé, UR-065), le run donne
+d'avance **2 `mismatch` connus** (2.a et 13.a, alternative « guild without NEWS (UR-065) » reconnue : le fake
+annonce `(0, 5)` et convertit, Discord a rendu `(0,)`) et **1 `inconclusive`** (12.c) : ce n'est pas une
+régression, c'est l'écart assumé jusqu'à M4-REST-10. Tout autre `mismatch` est à analyser.
 Une étape qui ne peut jamais être automatisée (12.c, `icon` d'un group DM : un bot n'en crée pas sans OAuth2)
 reste dans le plan en `NotAutomated`, donc un run complet compte toujours **un** `inconclusive`. Le DM de 4.a
 est **fermé** au nettoyage (`DELETE /channels/{dm}` : un DM ne se supprime pas, il quitte la liste et ses

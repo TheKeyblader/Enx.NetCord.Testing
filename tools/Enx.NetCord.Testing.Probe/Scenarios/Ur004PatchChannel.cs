@@ -155,7 +155,9 @@ internal sealed class Ur004PatchChannel : IProbeScenario
             .Expect(Expect.Status(400).Code(50035)
                 .FieldError("type", "BASE_TYPE_CHOICES", "Value must be one of (0, 2, 4, 5, 13, 14, 15).")
                 .Or("the list of what this channel may be", Expect.Status(400).Code(50035)
-                    .FieldError("type", "BASE_TYPE_CHOICES", "Value must be one of (0,).")))
+                    .FieldError("type", "BASE_TYPE_CHOICES", "Value must be one of (0,)."))
+                .Or("the list of what this channel may be, with NEWS", Expect.Status(400).Code(50035)
+                    .FieldError("type", "BASE_TYPE_CHOICES", "Value must be one of (0, 5).")))
             .Observe("type error message", "errors.type._errors[0].message");
 
         scenario.Step("7.b", "empty name and type outside the enumeration")
