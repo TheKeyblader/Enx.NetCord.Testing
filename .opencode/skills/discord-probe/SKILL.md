@@ -222,12 +222,20 @@ captures sont connues, déroulée avec les ressources temporaires, à l'envers, 
 peut utiliser le `Ref` capturé par la même étape ; `plan` l'affiche `cleanup … (once 4.a succeeded)`),
 `Capture("id", out var dm)` (nom du `Ref` = nom de la variable), `CaptureSecret("token", "interaction-token", out var t)`,
 `Observe(nom, "chemin.pointé[0]")` (`$` = tout le corps), `Expect(…)`.
+Deux ajouts de MP-UR004B :
+- `RawBody("{")` : corps envoyé **tel quel**, sans JSON (le plan l'affiche `raw "{"`) ; ni `Ref`, ni `<run>`,
+  ni `allowed_mentions` ajouté ; erreur de plan avec `Json(…)`, hors `Rest`, ou avec un ID littéral (15 chiffres).
+- `CaptureIfCreated("id", out var created)` : comme `Capture`, mais un refus (non 2xx), qui est le résultat
+  **attendu** d'une étape de création invalide, n'est ni une capture ratée ni un `inconclusive`. Avec
+  `.Cleanup(HttpMethod.Delete, $"/channels/{created}")`, si Discord crée quand même la ressource, elle est
+  supprimée à la fin (et l'étape est un `mismatch` qui nomme l'alternative « created »). Le plan l'affiche
+  `capture id -> {created} (only if created)`. Pour une étape qui doit réussir, garder `Capture`.
 
 Attendus : `Expect.Status(400).Code(50035).FieldError("rate_limit_per_user", "NUMBER_TYPE_MIN", "message exact")`
 (`FieldErrorPresent(path)` : n'importe quelle erreur sur le champ), `.WithBody("type", Json.Is(1))`
 (`Json.Is(long|string|bool|Ref)`, `Json.Null`, `Json.Present`, `Json.Absent`, `Json.AbsentOrNull`),
-`.Or("access checked first", Expect.Status(403).Code(50001))` (une alternative reconnue reste un
-`mismatch`, citée). Verdict d'étape = le pire de ses attentes : mismatch > inconclusive > match > observed.
+`.Or("structure checked first", Expect.Status(400).Code(50035))` (une alternative reconnue reste un
+`mismatch`, citée ; `WithBody("errors.type", Json.Absent)` attend l'**absence** d'une erreur sur un champ). Verdict d'étape = le pire de ses attentes : mismatch > inconclusive > match > observed.
 
 Exemple complet, REST pur, UR-004 (`Scenarios/Ur004PatchChannel.cs`, extrait des étapes 1.a, 2.b, 3.b, 4) :
 
@@ -259,7 +267,7 @@ internal sealed class Ur004PatchChannel : IProbeScenario
         scenario.Step("3.b", "structural error on a channel of a guild without the bot")
             .Rest(HttpMethod.Patch, $"/channels/{ch2}")                         // $CH2 is not substituted
             .Json($$"""{"rate_limit_per_user": -1}""")
-            .Expect(Expect.Status(400).Code(50035).Or("access checked first", Expect.Status(403).Code(50001)));
+            .Expect(Expect.Status(403).Code(50001).Or("structure checked first", Expect.Status(400).Code(50035)));
 
         scenario.Step("4.a", "open a 1:1 DM with the operator")
             .Rest(HttpMethod.Post, $"/users/@me/channels")
@@ -275,10 +283,17 @@ internal sealed class Ur004PatchChannel : IProbeScenario
 }
 ```
 
-Le scénario complet a 11 étapes (1.a à 1.d, 2.a, 2.b, 3.a, 3.b, 4.a, 4.b, 5) ; `plan UR-004` en donne le
-rendu et le `plan_hash`. Le DM de 4.a est **fermé** au nettoyage (`DELETE /channels/{dm}` : un DM ne se
-supprime pas, il quitte la liste et ses messages restent), avant la suppression du salon temporaire ; si
-la fermeture échoue, le geste manuel est écrit dans le journal et le résumé.
+Le scénario complet a 26 étapes (MP-UR004B) : 1.a à 5 (la procédure du point, tranchée le 2026-12-03) puis 6 à
+13, les questions restées ouvertes ; `plan UR-004` en donne le rendu et le `plan_hash`. **Convention** : depuis
+que le fake suit l'observé, l'attendu d'une étape est ce que **fait le fake** ; ce que Discord a répondu d'autre
+et qui reste plausible est une alternative nommée (`guild without NEWS (UR-065)`, `structure checked first`…).
+Une étape qui ne peut jamais être automatisée (12.c, `icon` d'un group DM : un bot n'en crée pas sans OAuth2)
+reste dans le plan en `NotAutomated`, donc un run complet compte toujours **un** `inconclusive`. Le DM de 4.a
+est **fermé** au nettoyage (`DELETE /channels/{dm}` : un DM ne se supprime pas, il quitte la liste et ses
+messages restent) ; le salon vocal de 11.a et les créations de 12.a/12.b (seulement si Discord les a créées)
+sont supprimés aussi, à l'envers, avant le salon temporaire ; si une fermeture échoue, le geste manuel est écrit
+dans le journal et le résumé. E13 (`X-RateLimit-Remaining` aux étapes 404/403) n'a pas d'étape : les `rest`
+du JSONL portent déjà `response_headers` (`X-RateLimit-*`), l'analyse les relit.
 
 ### Commandes de test et de relecture
 
