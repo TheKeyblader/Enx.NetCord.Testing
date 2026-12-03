@@ -86,8 +86,10 @@ public sealed class ScenarioRunnerTests
         Assert.Equal(plan.Steps.Count, outcome.Counts["match"]);
         Assert.All(Verdicts(harness), v => Assert.Equal("match", v));
         Assert.Empty(outcome.CleanupFailures);
-        var cleanup = Assert.Single(harness.Journal.Of("cleanup"));
-        Assert.Equal("deleted", cleanup["outcome"]!.GetValue<string>());
+        var cleanups = harness.Journal.Of("cleanup");
+        Assert.Equal(["/channels/{dm}", "{channel}"], cleanups.Select(c => c["resource"]!.GetValue<string>()));
+        Assert.All(cleanups, c => Assert.Equal("deleted", c["outcome"]!.GetValue<string>()));
+        Assert.Equal($"/channels/{Ids.Dm}", harness.Transport.Requests[^2].Path);
         Assert.Equal(HttpMethod.Delete, harness.Transport.Requests[^1].Method);
         Assert.Equal($"/channels/{Ids.TempChannel}", harness.Transport.Requests[^1].Path);
         Assert.True(harness.Transport.Requests[^1].IsCleanup);

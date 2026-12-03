@@ -134,6 +134,34 @@ public sealed class RunCommandTests
     }
 
     [Fact]
+    public async Task RunAsync_BotFlagThatIsNotABoolean_IsRefusedNotACrash()
+    {
+        using var directory = new TempDirectory();
+        var (services, console, _, _) = Create(directory.Path, request => Preflight(request, bot: $$"""{"id":"{{Ids.Bot}}","username":"x","bot":"yes"}"""), answers: "y");
+
+        var code = await ProbeApp.RunAsync(["run", "UR-004"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Refused, code);
+        Assert.Contains("not a bot token", console.Text);
+    }
+
+    [Theory]
+    [InlineData("IOException")]
+    [InlineData("InvalidOperationException")]
+    public async Task RunAsync_AnyUnexpectedException_EndsAsAnInterruptionNotACrash(string kind)
+    {
+        var console = new ScriptedConsole("y");
+        var services = TestServices.Create(
+            console,
+            open: (_, _) => throw (kind == "IOException" ? new IOException("disk") : new InvalidOperationException("odd")));
+
+        var code = await ProbeApp.RunAsync(["run", "UR-004"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Interrupted, code);
+        Assert.Contains($"unexpected {kind}", console.Text);
+    }
+
+    [Fact]
     public async Task RunAsync_MissingConfiguration_IsRefusedWithTheKeysToProvide()
     {
         using var directory = new TempDirectory();

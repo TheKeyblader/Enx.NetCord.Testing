@@ -78,7 +78,10 @@ internal sealed class Ur004PatchChannel : IProbeScenario
             .Rest(HttpMethod.Post, $"/users/@me/channels")
             .Json($$"""{"recipient_id": {{operatorUser}} }""")
             .Capture("id", out var dm)
-            .Expect(Expect.Status(200).WithBody("type", Json.Is(1)));
+            // The run opened this DM: closing it at the end is part of the cleanup (messages are kept, the DM only leaves the list).
+            .Cleanup(HttpMethod.Delete, $"/channels/{dm}")
+            .Expect(Expect.Status(200).WithBody("type", Json.Is(1)))
+            .Observe("dm channel on creation", "$");
 
         scenario.Step("4.b", "PATCH the name of the DM")
             .Rest(HttpMethod.Patch, $"/channels/{dm}")

@@ -77,6 +77,12 @@ internal sealed class RestRuntime(Redactor redactor, ProbeCredentials credential
     /// <summary>Pause between two requests.</summary>
     public TimeSpan Pacing { get; init; } = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>
+    /// How long one attempt (sending and reading the response) may take. The waits for a 429, a quota bucket or the pacing are
+    /// outside it, so the HTTP client has no timeout of its own.
+    /// </summary>
+    public TimeSpan AttemptTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>How many times a 429 is replayed.</summary>
     public int MaxRetries { get; init; } = 3;
 }

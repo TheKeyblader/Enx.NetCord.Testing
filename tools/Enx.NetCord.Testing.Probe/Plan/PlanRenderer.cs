@@ -59,6 +59,11 @@ internal static class PlanRenderer
             RenderStep(lines, step);
         }
 
+        foreach (var step in plan.Select(selection).Reverse().Where(s => s.Cleanup is not null))
+        {
+            lines.Add($"cleanup   {RenderRequest(step.Cleanup!)}  (once {step.Number} succeeded)");
+        }
+
         foreach (var setup in Enumerable.Reverse(plan.Setup))
         {
             lines.Add($"cleanup   {RenderRequest(setup.Cleanup)}");

@@ -55,6 +55,10 @@ internal sealed record CaptureSpec(string Path, Ref? Reference, SecretRef? Secre
 internal sealed record ObserveSpec(string Name, string Path);
 
 /// <summary>One numbered step of the procedure.</summary>
+/// <remarks>
+/// <see cref="Cleanup"/> is a request registered for the cleanup once the step has succeeded and defined every reference it
+/// uses (closing the DM the step opened, for instance).
+/// </remarks>
 internal sealed record ProbeStep(
     string Number,
     string Title,
@@ -64,7 +68,8 @@ internal sealed record ProbeStep(
     IReadOnlyList<CaptureSpec> Captures,
     IReadOnlyList<ObserveSpec> Observes,
     TimeSpan WaitDuration,
-    string? Reason);
+    string? Reason,
+    ProbeRequestSpec? Cleanup = null);
 
 /// <summary>A resource the run creates before step 1, and how it is removed.</summary>
 /// <param name="Kind">The kind (<c>channel</c>).</param>

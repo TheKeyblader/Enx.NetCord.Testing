@@ -63,5 +63,11 @@ internal static class ProbeApp
             services.Console.WriteLine("interrupted.");
             return ExitCodes.Interrupted;
         }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Anything else (journal I/O, a malformed response…) ends the launch as an interruption, never as a crash.
+            services.Console.WriteLine($"stopped: unexpected {exception.GetType().Name}: {exception.Message}");
+            return ExitCodes.Interrupted;
+        }
     }
 }

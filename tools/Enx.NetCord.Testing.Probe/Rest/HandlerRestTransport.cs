@@ -43,9 +43,9 @@ internal sealed class HandlerRestTransport(HttpMessageInvoker invoker) : IProbeR
         {
             return ProbeRestResponse.Failed(RestFailure.Network, $"network error: {exception.Message}", outcome.Attempts);
         }
-        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (TimeoutException timeout)
         {
-            return ProbeRestResponse.Failed(RestFailure.Network, "the request timed out", outcome.Attempts);
+            return ProbeRestResponse.Failed(RestFailure.Network, $"timeout: {timeout.Message}", outcome.Attempts);
         }
 
         JsonNode? json = null;

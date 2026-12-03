@@ -35,6 +35,10 @@ public sealed class PlanTests
         Assert.Contains("4.a  POST /users/@me/channels  {\"recipient_id\":\"$Operator\"}", text);
         Assert.Contains("capture id -> {dm}", text);
         Assert.Contains("cleanup   DELETE /channels/{channel}", text);
+        Assert.Contains("cleanup   DELETE /channels/{dm}  (once 4.a succeeded)", text);
+        Assert.Contains("observe dm channel on creation <- $", text);
+        Assert.True(text.IndexOf("cleanup   DELETE /channels/{dm}", StringComparison.Ordinal) < text.IndexOf("cleanup   DELETE /channels/{channel}", StringComparison.Ordinal),
+            "the DM is closed before the channel is deleted (reverse order of creation)");
         Assert.DoesNotContain("$CH1  ", text);
         Assert.DoesNotMatch(@"\d{15,}", text);
     }
@@ -95,10 +99,10 @@ public sealed class PlanTests
     {
         var summary = CostAnalyzer.Analyze(ScenarioPlans.Build(new Ur004PatchChannel()));
 
-        Assert.Equal(13, summary.Requests);
+        Assert.Equal(14, summary.Requests);
         Assert.Equal(0, summary.Identify);
         Assert.False(summary.RequiresTypedConfirmation);
-        Assert.StartsWith("none (13 requests, about 7 s, 0 IDENTIFY)", summary.Describe());
+        Assert.StartsWith("none (14 requests, about 7 s, 0 IDENTIFY)", summary.Describe());
     }
 
     [Fact]
@@ -218,6 +222,59 @@ public sealed class PlanTests
         Assert.DoesNotContain("allowed_mentions", kept);
     }
 
+    [Theory]
+    [InlineData("""{"parent_id": "123456789012345678"}""")]
+    [InlineData("""{"parent_id": 123456789012345678}""")]
+    [InlineData("""{"permission_overwrites": [{"id": "123456789012345", "type": 0}]}""")]
+    [InlineData("""{"a": {"b": {"c": "999999999999999999999"}}}""")]
+    public void Build_LiteralIdInABody_IsAPlanError(string json)
+    {
+        var body = ProbeJson.FromLiteral(json);
+
+        var error = Assert.Throws<ScenarioException>(() => Build(s => s.Step("1", "x").Rest(HttpMethod.Patch, $"/users/@me").Json(body)));
+
+        Assert.Contains("literal ID", error.Message);
+    }
+
+    [Fact]
+    public void Build_BodyWithShortNumbersAndReferences_IsAccepted()
+    {
+        var plan = Build(s => s.Step("1", "x").Rest(HttpMethod.Patch, $"/users/@me")
+            .Json($$"""{"rate_limit_per_user": 21601, "nsfw": true, "name": "12345678901234", "parent_id": {{s.Unknown}} }"""));
+
+        Assert.Single(plan.Steps);
+    }
+
+    [Fact]
+    public void Build_CleanupOnAStepThatIsNotRest_OrBeforeItsCapture_IsAPlanError()
+    {
+        Assert.Throws<ScenarioException>(() => Build(s => s.Step("1", "x").Wait(TimeSpan.FromSeconds(1), "w").Cleanup(HttpMethod.Delete, $"/users/@me")));
+        Assert.Throws<ScenarioException>(() => Build(s =>
+        {
+            var early = s.Step("1", "early").Rest(HttpMethod.Get, $"/users/@me");
+            s.Step("2", "captures").Rest(HttpMethod.Post, $"/users/@me/channels").Capture("id", out var dm);
+            early.Cleanup(HttpMethod.Delete, $"/channels/{dm}");
+        }));
+    }
+
+    [Fact]
+    public void Build_CleanupMayUseTheReferenceItsOwnStepCaptures()
+    {
+        var plan = Build(s => s.Step("1", "open").Rest(HttpMethod.Post, $"/users/@me/channels").Capture("id", out var dm).Cleanup(HttpMethod.Delete, $"/channels/{dm}"));
+
+        Assert.NotNull(plan.Steps.Single().Cleanup);
+        Assert.Contains("cleanup   DELETE /channels/{dm}  (once 1 succeeded)", PlanRenderer.Render(plan));
+    }
+
+    [Fact]
+    public void Render_StepSelection_ShowsTheCleanupOfSelectedStepsOnly()
+    {
+        var plan = ScenarioPlans.Build(new Ur004PatchChannel());
+
+        Assert.DoesNotContain("{dm}  (once", PlanRenderer.Render(plan, ["5"]));
+        Assert.Contains("{dm}  (once 4.a succeeded)", PlanRenderer.Render(plan, ["4"]));
+    }
+
     [Fact]
     public void Catalog_Find_IsCaseSensitive()
     {
@@ -237,7 +294,7 @@ public sealed class PlanTests
         Assert.Equal(0, code);
         Assert.Contains("UR-004", console.Text);
         Assert.Contains("requires  Channels:CH2  Guilds:G1  Users:Operator", console.Text);
-        Assert.Contains("none (13 requests", console.Text);
+        Assert.Contains("none (14 requests", console.Text);
     }
 
     [Fact]

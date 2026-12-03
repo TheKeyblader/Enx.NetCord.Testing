@@ -329,6 +329,69 @@ public sealed class ProbeHttpHandlerTests
         Assert.Equal(4, rig.Runtime.Budget.Count);
     }
 
+    /// <summary>A handler that never answers: it only returns when its token is canceled.</summary>
+    private sealed class HangingHandler : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Calls++;
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }
+    }
+
+    [Fact]
+    public async Task SendAsync_AttemptThatNeverAnswers_TimesOutOnTheVirtualClockAndIsNotRetried()
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 10, 15, 0, TimeSpan.Zero));
+        var journal = new MemoryJournal(time: time);
+        var hanging = new HangingHandler();
+        var runtime = new RestRuntime(journal.Redactor, new ProbeCredentials(journal.Redactor, BotToken), TargetPolicy.From(Ids.Configuration()), "DiscordBot (https://example.com, 1.0.0)")
+        {
+            Journal = journal.Writer,
+            AttemptTimeout = TimeSpan.FromSeconds(30),
+        };
+        var transport = new HandlerRestTransport(new HttpMessageInvoker(new ProbeHttpHandler(hanging, runtime, time)));
+        var started = time.GetUtcNow();
+
+        var response = await time.CompleteAsync(transport.SendAsync(Get($"/channels/{Ids.CH1}"), TestContext.Current.CancellationToken));
+
+        Assert.Equal(RestFailure.Network, response.Failure);
+        Assert.Contains("timeout", response.FailureReason);
+        Assert.Equal(1, hanging.Calls);
+        Assert.True(time.GetUtcNow() - started >= TimeSpan.FromSeconds(30), "the attempt must not time out before its 30 s");
+    }
+
+    [Fact]
+    public async Task SendAsync_AttemptTimeout_DoesNotCoverTheWaitForA429()
+    {
+        var calls = 0;
+        var rig = new Rig(_ => ++calls == 1 ? StubHandler.Reply(HttpStatusCode.TooManyRequests, """{"retry_after":120}""") : Ok());
+
+        var response = await rig.Time.CompleteAsync(rig.SendAsync(Get($"/channels/{Ids.CH1}")));
+
+        Assert.Equal(200, response.Status);
+        Assert.Equal(2, response.Attempts);
+        Assert.Equal(120_000, rig.Journal.Of("rest.wait").Single(e => e["cause"]!.GetValue<string>() == "429")["wait_ms"]!.GetValue<long>());
+    }
+
+    [Fact]
+    public async Task SendAsync_CallerCancellation_IsNotReportedAsATimeout()
+    {
+        var time = new FakeTimeProvider();
+        var journal = new MemoryJournal(time: time);
+        var runtime = new RestRuntime(journal.Redactor, new ProbeCredentials(journal.Redactor, BotToken), TargetPolicy.From(Ids.Configuration()), "ua") { Journal = journal.Writer };
+        var transport = new HandlerRestTransport(new HttpMessageInvoker(new ProbeHttpHandler(new HangingHandler(), runtime, time)));
+        using var cancellation = new CancellationTokenSource();
+
+        var pending = transport.SendAsync(Get($"/channels/{Ids.CH1}"), cancellation.Token);
+        await cancellation.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+    }
+
     [Fact]
     public async Task SendAsync_ServerError_IsReturnedWithoutReplay()
     {

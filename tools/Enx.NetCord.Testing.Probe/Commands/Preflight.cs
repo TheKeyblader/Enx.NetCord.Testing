@@ -29,7 +29,7 @@ internal static class Preflight
     public static async Task<PreflightResult> RunAsync(IProbeSession session, bool requireWhitelist, CancellationToken cancellationToken)
     {
         var me = await GetAsync(session, "/users/@me", cancellationToken).ConfigureAwait(false);
-        if (me is not JsonObject user || user["bot"]?.GetValue<bool>() != true)
+        if (me is not JsonObject user || user["bot"] is not JsonValue isBot || !isBot.TryGetValue<bool>(out var bot) || !bot)
         {
             throw new ProbeRefusalException("the token is not a bot token (GET /users/@me did not return a bot).");
         }

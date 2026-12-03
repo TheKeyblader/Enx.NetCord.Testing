@@ -147,6 +147,50 @@ public sealed class RedactionTests
         Assert.Equal(expected, Redactor.DecodesToDigits(segment));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void Fuse_RealTokenPrefixedByLetters_IsFoundEvenWhenEverySegmentIsLetters(int prefix)
+    {
+        // The base64 of 100000000000000000 is made of letters only, and "x" + token shifts the alignment of the first segment.
+        var first = Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes("100000000000000000")).TrimEnd('=');
+        Assert.All(first, c => Assert.True(char.IsAsciiLetter(c)));
+        var token = $"{new string('x', prefix)}{first}.abcdef.{new string('q', 30)}";
+
+        Assert.True(Redactor.TryFindLeak(token, out var family));
+        Assert.Equal(TokenFamily.Bot, family);
+        Assert.True(Redactor.TryFindLeak($"\"note\":\"seen {token}\"", out _));
+    }
+
+    [Fact]
+    public void AnySuffixDecodesToDigits_ReadsEverySuffixOfAtLeast23Characters()
+    {
+        var first = Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes("1445001122334455667")).TrimEnd('=');
+
+        Assert.True(Redactor.AnySuffixDecodesToDigits("abc" + first));
+        Assert.True(Redactor.AnySuffixDecodesToDigits(first));
+        Assert.False(Redactor.AnySuffixDecodesToDigits("IWebSocketConnectionProviderHelper"));
+        Assert.False(Redactor.AnySuffixDecodesToDigits(first[..22]));
+    }
+
+    [Fact]
+    public void BodySanitizer_SecretCutByTheTruncation_IsSweptBeforeTheCut()
+    {
+        var redactor = new Redactor();
+        var token = FakeTokens.Bot();
+        redactor.Register(token, "bot-token");
+        var body = new string('a', 1000) + token + new string('b', BodySanitizer.MaxBodyBytes);
+
+        var node = BodySanitizer.Body(body, redactor);
+
+        var head = node!["head"]!.GetValue<string>();
+        Assert.True(node["truncated"]!.GetValue<bool>());
+        Assert.DoesNotContain(token[..12], head);
+        Assert.Contains("<redacted:bot-token#1>", head);
+    }
+
     [Fact]
     public void JournalWriter_WritesSweptLines()
     {

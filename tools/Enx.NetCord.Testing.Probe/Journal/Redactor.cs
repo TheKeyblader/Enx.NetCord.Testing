@@ -127,12 +127,29 @@ internal sealed partial class Redactor
         var first = match.Groups["a"].Value;
         var second = match.Groups["b"].Value;
         var third = match.Groups["c"].Value;
-        if (DecodesToDigits(first))
+        if (AnySuffixDecodesToDigits(first))
         {
             return true;
         }
 
         return HasNonLetter(first) || HasNonLetter(second) || HasNonLetter(third);
+    }
+
+    /// <summary>
+    /// The real first segment may be preceded by letters that the pattern swallowed (<c>"x" + token</c>) or by letters that
+    /// shift the base64 alignment, so every suffix of at least 23 characters is read, each from its own start.
+    /// </summary>
+    internal static bool AnySuffixDecodesToDigits(string segment)
+    {
+        for (var start = 0; segment.Length - start >= 23; start++)
+        {
+            if (DecodesToDigits(segment[start..]))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool HasNonLetter(string segment) => segment.Any(c => !char.IsAsciiLetter(c));

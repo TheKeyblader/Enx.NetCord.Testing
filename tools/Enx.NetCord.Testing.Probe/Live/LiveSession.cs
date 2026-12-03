@@ -108,7 +108,8 @@ internal sealed class LiveSession : IProbeSession
         };
         var client = new HttpClient(new ProbeHttpHandler(socketHandler, runtime, TimeProvider.System), disposeHandler: true)
         {
-            Timeout = TimeSpan.FromSeconds(30),
+            // No client timeout: it would also cover the waits for a 429 and the pacing. Each attempt has its own (RestRuntime.AttemptTimeout).
+            Timeout = System.Threading.Timeout.InfiniteTimeSpan,
         };
         return Task.FromResult<IProbeSession>(new LiveSession(configuration, new HandlerRestTransport(client), runtime, client));
     }

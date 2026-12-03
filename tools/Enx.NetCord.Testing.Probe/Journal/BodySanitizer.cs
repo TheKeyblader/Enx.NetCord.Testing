@@ -32,11 +32,17 @@ internal static partial class BodySanitizer
     /// The body as a journal value: parsed JSON when it is JSON, else the text; images in base64 replaced by their type
     /// and size; a body over 256 KiB truncated.
     /// </summary>
-    public static JsonNode? Body(string? text)
+    public static JsonNode? Body(string? text, Redactor? redactor = null)
     {
         if (string.IsNullOrEmpty(text))
         {
             return null;
+        }
+
+        // Sweep before truncating: a registered secret cut in half by the truncation would no longer match the registry.
+        if (redactor is not null)
+        {
+            text = redactor.Sweep(text);
         }
 
         if (text.Length > MaxBodyBytes)

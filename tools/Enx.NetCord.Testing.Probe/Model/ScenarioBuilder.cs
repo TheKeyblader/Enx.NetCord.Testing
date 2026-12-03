@@ -207,6 +207,7 @@ internal sealed partial class StepBuilder
     private TimeSpan _wait;
     private string? _reason;
     private bool _keepAllowedMentions;
+    private ProbeRequestSpec? _cleanup;
 
     internal StepBuilder(ScenarioBuilder scenario, string number, string title, int index)
     {
@@ -304,6 +305,25 @@ internal sealed partial class StepBuilder
         return this;
     }
 
+    /// <summary>
+    /// Registers a request for the cleanup, run (in reverse order, in a <c>finally</c>) once this step has succeeded and its
+    /// captures are known. The route may use a reference this very step captures.
+    /// </summary>
+    public StepBuilder Cleanup(HttpMethod method, ProbeRoute route)
+    {
+        route.Validate();
+        foreach (var reference in route.Parts.OfType<RoutePart.Reference>().Select(r => r.Value))
+        {
+            if (reference.Kind == RefKind.Captured && reference.DefinedAt > _index)
+            {
+                throw new ScenarioException($"Step {Number}: the cleanup uses {reference.Label} before the step that captures it.");
+            }
+        }
+
+        _cleanup = new ProbeRequestSpec(method, route, null, ProbeAuth.Bot, [], [], false);
+        return this;
+    }
+
     /// <summary>Keeps the string at <paramref name="path"/> of the response as an identifier.</summary>
     public StepBuilder Capture(string path, out Ref value, [CallerArgumentExpression(nameof(value))] string? name = null)
     {
@@ -357,7 +377,12 @@ internal sealed partial class StepBuilder
             request = new ProbeRequestSpec(_method!, _route!, _body, _auth, [.. _query], [.. _headers], _keepAllowedMentions);
         }
 
-        return new ProbeStep(Number, Title, _trigger.Value, request, _expectation, [.. _captures], [.. _observes], _wait, _reason);
+        if (_cleanup is not null && _trigger != StepTrigger.Rest)
+        {
+            throw new ScenarioException($"Step {Number}: only a Rest step registers a cleanup.");
+        }
+
+        return new ProbeStep(Number, Title, _trigger.Value, request, _expectation, [.. _captures], [.. _observes], _wait, _reason, _cleanup);
     }
 
     private void SetTrigger(StepTrigger trigger)

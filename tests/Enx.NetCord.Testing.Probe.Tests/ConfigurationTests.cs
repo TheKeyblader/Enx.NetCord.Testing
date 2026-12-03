@@ -39,6 +39,34 @@ public sealed class ConfigurationTests
     }
 
     [Fact]
+    public void FromPairs_ValueWithTheShapeOfABotToken_IsRefusedWhateverItsKey()
+    {
+        var token = FakeTokens.Bot();
+
+        var error = Assert.Throws<ProbeConfigurationException>(() => ProbeConfiguration.FromPairs([new("UserAgentUrl", token)]));
+
+        Assert.Contains("'UserAgentUrl'", error.Message);
+        Assert.Contains("bot token", error.Message);
+        Assert.DoesNotContain(token, error.Message);
+    }
+
+    [Theory]
+    [InlineData("aW50ZXJhY3Rpb246MTQ0NTAwMTEyMjMzNDQ1NTY2Nw")]
+    [InlineData("https://discord.com/api/webhooks/100000000000000001/abcDEF123_-xyz789")]
+    public void FromPairs_ValueWithTheShapeOfAnInteractionOrWebhookToken_IsRefused(string value)
+    {
+        Assert.Throws<ProbeConfigurationException>(() => ProbeConfiguration.FromPairs([new("Custom:Thing", value)]));
+    }
+
+    [Fact]
+    public void FromPairs_UrlAndIdsThatLookNothingLikeATokenValue_AreAccepted()
+    {
+        var configuration = ProbeConfiguration.FromPairs([new("UserAgentUrl", "https://example.org/probe/1.0.0"), new("ApplicationId", Ids.App)]);
+
+        Assert.Equal("https://example.org/probe/1.0.0", configuration.UserAgentUrl);
+    }
+
+    [Fact]
     public void FromPairs_TokenKeyWithAnEmptyValue_IsStillRefused()
     {
         Assert.Throws<ProbeConfigurationException>(() => ProbeConfiguration.FromPairs([new("Token", "")]));

@@ -117,9 +117,23 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
 
             using var message = Clone(original, bodyBytes, authorization);
             var started = time.GetTimestamp();
-            var response = await base.SendAsync(message, cancellationToken).ConfigureAwait(false);
+            HttpResponseMessage response;
+            byte[] bytes;
+            using (var timeout = new CancellationTokenSource(runtime.AttemptTimeout, time))
+            using (var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token))
+            {
+                try
+                {
+                    response = await base.SendAsync(message, linked.Token).ConfigureAwait(false);
+                    bytes = await response.Content.ReadAsByteArrayAsync(linked.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                {
+                    throw new TimeoutException($"the attempt took longer than {runtime.AttemptTimeout.TotalSeconds:0.###} s");
+                }
+            }
+
             var elapsed = time.GetElapsedTime(started);
-            var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
             var text = Encoding.UTF8.GetString(bytes);
             _lastSent = time.GetUtcNow();
 
@@ -354,10 +368,10 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
             ["path"] = info.Path,
             ["query"] = query,
             ["request_headers"] = BodySanitizer.RequestHeaderObject(requestHeaders),
-            ["request_body"] = BodySanitizer.Body(bodyText),
+            ["request_body"] = BodySanitizer.Body(bodyText, runtime.Redactor),
             ["status"] = status,
             ["response_headers"] = BodySanitizer.ResponseHeaderObject(headers),
-            ["response_body"] = BodySanitizer.Body(text),
+            ["response_body"] = BodySanitizer.Body(text, runtime.Redactor),
             ["elapsed_ms"] = elapsedMs,
         };
         return runtime.Journal.Write("rest", info.Step, entry);

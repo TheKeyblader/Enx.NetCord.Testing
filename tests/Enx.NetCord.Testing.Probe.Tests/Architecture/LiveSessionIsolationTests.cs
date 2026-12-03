@@ -18,6 +18,10 @@ public sealed class LiveSessionIsolationTests
     [
         "HttpClient", "HttpClientHandler", "SocketsHttpHandler", "ClientWebSocket", "WebSocketConnectionProvider",
         "GatewayClient", "ShardedGatewayClient", "RestClient",
+        "WebRequest", "HttpWebRequest", "WebClient", "TcpClient", "Socket", "SslStream",
+
+        // Other ways to reach a network, a process or a type by name, which would sidestep the names above.
+        "Type.GetType", "Activator", "Assembly.Load", "Process",
     ];
 
     private static readonly string[] ConfigurationSourceNames = ["ConfigurationBuilder", "AddUserSecrets", "AddEnvironmentVariables"];
@@ -71,6 +75,43 @@ public sealed class LiveSessionIsolationTests
     }
 
     [Fact]
+    public void ProjectFiles_DoNotAliasOrStaticallyImportAnythingNorNameARealTransport()
+    {
+        var offenders = new List<string>();
+        foreach (var (file, text) in ProjectFiles())
+        {
+            // An MSBuild <Using ... Alias="..."> (or Static) would hide a type name from the source scan.
+            if (Regex.IsMatch(text, @"<Using\b[^>]*\b(Alias|Static)\s*="))
+            {
+                offenders.Add($"{file}: a <Using> with Alias or Static");
+            }
+
+            foreach (var name in (string[])[.. RealTransportNames, .. ConfigurationSourceNames, .. FactoryNames])
+            {
+                if (Regex.IsMatch(text, @"\b" + Regex.Escape(name) + @"\b"))
+                {
+                    offenders.Add($"{file}: names {name}");
+                }
+            }
+        }
+
+        Assert.True(offenders.Count == 0, "Project files must not hide or name these:\n" + string.Join('\n', offenders));
+    }
+
+    [Fact]
+    public void LiveSession_EachOfTheThreeEntryPoints_StartsWithTheGuardCall()
+    {
+        var code = Sources("tools/Enx.NetCord.Testing.Probe").Single(s => s.File == LiveFile).Code;
+
+        var entries = Regex.Matches(code, @"\b(?<name>Load|Save|OpenAsync)\s*\([^)]*\)\s*\{\s*SessionGuard\s*\.\s*Require\(")
+            .Select(m => m.Groups["name"].Value)
+            .Order()
+            .ToList();
+
+        Assert.Equal(["Load", "OpenAsync", "Save"], entries);
+    }
+
+    [Fact]
     public void LiveSession_EveryEntryPoint_CallsTheGuardBeforeAnyTransportExists()
     {
         var code = Sources("tools/Enx.NetCord.Testing.Probe").Single(s => s.File == LiveFile).Code;
@@ -120,6 +161,33 @@ public sealed class LiveSessionIsolationTests
         }
 
         Assert.NotEmpty(result);
+        return result;
+    }
+
+    /// <summary>Every MSBuild file that can inject usings, references or sources into the tool or its tests.</summary>
+    private static List<(string File, string Text)> ProjectFiles()
+    {
+        var result = new List<(string, string)>();
+        var roots = new[] { "tools/Enx.NetCord.Testing.Probe", "tests/Enx.NetCord.Testing.Probe.Tests" };
+        var files = roots
+            .SelectMany(root => Directory.EnumerateFiles(Path.Combine(Root, root), "*.*", SearchOption.AllDirectories))
+            .Concat(Directory.EnumerateFiles(Path.Combine(Root, "tests"), "*.props"))
+            .Concat(Directory.EnumerateFiles(Root, "Directory.*"))
+            .Where(path => Path.GetExtension(path) is ".csproj" or ".props" or ".targets")
+            .Distinct()
+            .Order(StringComparer.Ordinal);
+        foreach (var path in files)
+        {
+            var relative = Path.GetRelativePath(Root, path).Replace('\\', '/');
+            if (relative.Split('/').Any(segment => segment is "bin" or "obj"))
+            {
+                continue;
+            }
+
+            result.Add((relative, File.ReadAllText(path, Encoding.UTF8)));
+        }
+
+        Assert.Contains(result, f => f.Item1.EndsWith("Enx.NetCord.Testing.Probe.csproj", StringComparison.Ordinal));
         return result;
     }
 

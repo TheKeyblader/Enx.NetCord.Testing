@@ -51,5 +51,5 @@ internal static class ConfigureCommand
         return ExitCodes.Completed;
     }
 
-    private static bool LooksLikeToken(string text) => text.Count(c => c == '.') >= 2 && text.Length > 40;
+    private static bool LooksLikeToken(string text) => Journal.Redactor.TryFindLeak(text, out _);
 }

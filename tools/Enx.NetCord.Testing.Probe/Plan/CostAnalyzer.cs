@@ -64,6 +64,11 @@ internal static class CostAnalyzer
                 waits += step.WaitDuration;
             }
 
+            if (step.Cleanup is not null)
+            {
+                requests++;
+            }
+
             if (step.Request is { } request)
             {
                 requests++;

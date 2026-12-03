@@ -47,22 +47,24 @@ internal sealed class ScenarioRunner(
     {
         var state = new RunState(configuration, settings.RunId) { BotId = settings.BotId };
         var cleanup = new List<CleanupItem>();
+        var lost = new List<string>();
         var verdicts = new List<Verdict>();
         string? abort = null;
+        IReadOnlyList<string> failures = [];
 
         journal.Write("run.start", null, StartFields(plan, settings));
         settings.Preflight?.ReplayTo(journal);
 
         try
         {
-            await SetupAsync(plan, state, cleanup, cancellationToken).ConfigureAwait(false);
+            await SetupAsync(plan, state, cleanup, lost, cancellationToken).ConfigureAwait(false);
             var selected = plan.Select(settings.Steps);
             var index = 0;
             foreach (var step in selected)
             {
                 index++;
                 progress($"[{plan.Id} · step {index} of {selected.Count}] {step.Number} {step.Title}");
-                verdicts.Add(await RunStepAsync(step, state, cancellationToken).ConfigureAwait(false));
+                verdicts.Add(await RunStepAsync(step, state, cleanup, cancellationToken).ConfigureAwait(false));
             }
         }
         catch (OperationCanceledException)
@@ -77,8 +79,20 @@ internal sealed class ScenarioRunner(
         {
             abort = exception.Message;
         }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Whatever the failure (journal I/O, a malformed value, a bug), the cleanup below still runs and the run is aborted.
+            abort = $"unexpected {exception.GetType().Name}: {exception.Message}";
+        }
+        finally
+        {
+            failures = await UnwindAsync(cleanup, state).ConfigureAwait(false);
+        }
 
-        var failures = await UnwindAsync(cleanup, state).ConfigureAwait(false);
+        if (lost.Count > 0)
+        {
+            failures = [.. failures, .. lost];
+        }
 
         var counts = new Dictionary<string, int>
         {
@@ -101,7 +115,15 @@ internal sealed class ScenarioRunner(
             end["reason"] = abort;
         }
 
-        journal.Write("run.end", null, end);
+        try
+        {
+            journal.Write("run.end", null, end);
+        }
+        catch (Exception journalFailure) when (journalFailure is not OutOfMemoryException)
+        {
+            abort ??= $"the journal could not be completed ({journalFailure.GetType().Name})";
+        }
+
         return new RunOutcome(abort is null, abort, counts, failures);
     }
 
@@ -152,20 +174,33 @@ internal sealed class ScenarioRunner(
         return result;
     }
 
-    private async Task SetupAsync(ProbePlan plan, RunState state, List<CleanupItem> cleanup, CancellationToken cancellationToken)
+    private async Task SetupAsync(ProbePlan plan, RunState state, List<CleanupItem> cleanup, List<string> lost, CancellationToken cancellationToken)
     {
         foreach (var resource in plan.Setup)
         {
-            ProbeRestResponse response;
+            ProbeRestRequest request;
             try
             {
-                var request = RequestFactory.Build(resource.Create, "setup", state, redactor, Expect.Status(201));
-                response = await rest.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                request = RequestFactory.Build(resource.Create, "setup", state, redactor, Expect.Status(201));
             }
             catch (UnresolvedException exception)
             {
                 journal.Write("setup", "setup", SetupFields(resource, "failed", exception.Message));
                 continue;
+            }
+
+            ProbeRestResponse response;
+            try
+            {
+                response = await rest.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                // The request may have reached Discord before the exception (a journal failure after the response, an
+                // interruption): the ID is lost, so say how to find the resource.
+                lost.Add($"the creation of the {resource.Kind} {resource.Reference.Label} (named probe-…-{state.RunId}) was cut short " +
+                    $"({exception.GetType().Name}) and may have succeeded: run `sweep` to remove it");
+                throw;
             }
 
             if (response.Failure != RestFailure.None || response.Status is < 200 or >= 300
@@ -176,18 +211,22 @@ internal sealed class ScenarioRunner(
                 continue;
             }
 
+            // Register the deletion first: a journal failure below must not lose the resource.
             state.Define(resource.Reference, id);
             policy.AllowCreated(id);
+            cleanup.Add(new CleanupItem(
+                resource.Reference.Label,
+                resource.Cleanup,
+                $"delete the {resource.Kind} {resource.Reference.Label} (named probe-…-{state.RunId}) in the server settings, or run `sweep`"));
             journal.Write("resource", "setup", new JsonObject { ["alias"] = resource.Reference.Label, ["id"] = id, ["created"] = true });
             journal.Write("setup", "setup", SetupFields(resource, "created", null));
-            cleanup.Add(new CleanupItem(resource, $"delete the {resource.Kind} {resource.Reference.Label} (named probe-…-{state.RunId}) in the server settings"));
         }
     }
 
     private static JsonObject SetupFields(SetupResource resource, string outcome, string? reason) =>
         new() { ["resource"] = resource.Reference.Label, ["resource_kind"] = resource.Kind, ["outcome"] = outcome, ["reason"] = reason };
 
-    private async Task<Verdict> RunStepAsync(ProbeStep step, RunState state, CancellationToken cancellationToken)
+    private async Task<Verdict> RunStepAsync(ProbeStep step, RunState state, List<CleanupItem> cleanup, CancellationToken cancellationToken)
     {
         journal.Write("step.start", step.Number, new JsonObject { ["title"] = step.Title, ["trigger"] = step.Trigger.ToString().ToLowerInvariant() });
         Verdict verdict;
@@ -211,7 +250,7 @@ internal sealed class ScenarioRunner(
                 reason = "not automated: " + step.Reason;
                 break;
             default:
-                (verdict, reason) = await RunRestStepAsync(step, state, cancellationToken).ConfigureAwait(false);
+                (verdict, reason) = await RunRestStepAsync(step, state, cleanup, cancellationToken).ConfigureAwait(false);
                 break;
         }
 
@@ -220,7 +259,7 @@ internal sealed class ScenarioRunner(
         return verdict;
     }
 
-    private async Task<(Verdict Verdict, string? Reason)> RunRestStepAsync(ProbeStep step, RunState state, CancellationToken cancellationToken)
+    private async Task<(Verdict Verdict, string? Reason)> RunRestStepAsync(ProbeStep step, RunState state, List<CleanupItem> cleanup, CancellationToken cancellationToken)
     {
         ProbeRestRequest request;
         try
@@ -273,14 +312,24 @@ internal sealed class ScenarioRunner(
             }
         }
 
+        var capturesFailed = false;
         foreach (var capture in step.Captures)
         {
             var failure = Capture(capture, response, state, step.Number);
             if (failure is not null)
             {
+                capturesFailed = true;
                 verdicts.Add(Verdict.Inconclusive);
                 reason ??= failure;
             }
+        }
+
+        if (step.Cleanup is { } stepCleanup && !capturesFailed && response.Status is >= 200 and < 300)
+        {
+            cleanup.Add(new CleanupItem(
+                stepCleanup.Route.Render(),
+                stepCleanup,
+                $"undo step {step.Number} by hand: send {stepCleanup.Method.Method} {stepCleanup.Route.Render()} (close the direct message or delete the resource)"));
         }
 
         foreach (var observe in step.Observes)
@@ -356,7 +405,7 @@ internal sealed class ScenarioRunner(
             long evidence = 0;
             try
             {
-                var request = RequestFactory.Build(item.Resource.Cleanup, "cleanup", state, redactor, Expect.Status(200), isCleanup: true);
+                var request = RequestFactory.Build(item.Request, "cleanup", state, redactor, Expect.Status(200), isCleanup: true);
                 var response = await rest.SendAsync(request, CancellationToken.None).ConfigureAwait(false);
                 evidence = response.JournalSeq;
                 outcome = response.Failure == RestFailure.None && (response.Status is >= 200 and < 300 || response.Status == 404)
@@ -377,20 +426,20 @@ internal sealed class ScenarioRunner(
             {
                 journal.Write("cleanup", "cleanup", new JsonObject
                 {
-                    ["resource"] = item.Resource.Reference.Label,
+                    ["resource"] = item.Label,
                     ["outcome"] = outcome,
                     ["manual"] = outcome == "failed" ? item.ManualGesture : null,
                     ["evidence"] = evidence == 0 ? new JsonArray() : new JsonArray(JsonValue.Create(evidence)),
                 });
             }
-            catch (RedactionFailureException)
+            catch (Exception journalFailure) when (journalFailure is not OutOfMemoryException)
             {
-                // The failure entry is already written; the cleanup of the other resources goes on.
+                // A journal that cannot be written (redaction failure, disk): the cleanup of the other resources goes on.
             }
         }
 
         return failures;
     }
 
-    private sealed record CleanupItem(SetupResource Resource, string ManualGesture);
+    private sealed record CleanupItem(string Label, ProbeRequestSpec Request, string ManualGesture);
 }

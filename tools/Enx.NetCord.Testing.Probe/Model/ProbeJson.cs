@@ -62,13 +62,52 @@ internal sealed class ProbeJson
     internal JsonNode? ParseForPlan()
     {
         var text = RenderForPlan();
+        JsonNode? node;
         try
         {
-            return JsonNode.Parse(text);
+            node = JsonNode.Parse(text);
         }
         catch (JsonException exception)
         {
             throw new ScenarioException($"The JSON body '{text}' is not valid JSON: {exception.Message}");
         }
+
+        RejectLiteralIds(node, text);
+        return node;
     }
+
+    /// <summary>
+    /// A hole renders as its label (<c>$Operator</c>, <c>{dm}</c>, <c>1</c>), so a string or a number of 15 digits or more in
+    /// the plan rendering is an ID written by hand in the literal part of the body.
+    /// </summary>
+    private static void RejectLiteralIds(JsonNode? node, string text)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                foreach (var (_, value) in obj)
+                {
+                    RejectLiteralIds(value, text);
+                }
+
+                break;
+            case JsonArray array:
+                foreach (var item in array)
+                {
+                    RejectLiteralIds(item, text);
+                }
+
+                break;
+            case JsonValue value:
+                var raw = value.GetValueKind() == JsonValueKind.String ? value.GetValue<string>() : value.ToJsonString();
+                if (value.GetValueKind() is JsonValueKind.String or JsonValueKind.Number && LiteralId.IsMatch(raw))
+                {
+                    throw new ScenarioException("The JSON body has a literal ID (15 digits or more): use a Ref. Body: " + text.Replace(raw, "<id>", StringComparison.Ordinal));
+                }
+
+                break;
+        }
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex LiteralId = new(@"^\d{15,}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 }

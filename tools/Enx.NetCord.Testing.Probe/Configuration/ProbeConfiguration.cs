@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Enx.NetCord.Testing.Probe.Journal;
 
 namespace Enx.NetCord.Testing.Probe.Configuration;
 
@@ -40,6 +41,13 @@ internal sealed partial class ProbeConfiguration
             if (string.IsNullOrWhiteSpace(value))
             {
                 continue;
+            }
+
+            if (Redactor.TryFindLeak(value, out var family))
+            {
+                throw new ProbeConfigurationException(
+                    $"The value of the configuration key '{key}' has the shape of a {family.ToString().ToLowerInvariant()} token. The tool never reads a token from " +
+                    "a configuration source: remove the key, regenerate the token in the developer portal, and type it when the tool asks.");
             }
 
             if (IsIdKey(key) && !Snowflake().IsMatch(value))

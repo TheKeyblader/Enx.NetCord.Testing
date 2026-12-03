@@ -65,13 +65,17 @@ Résumé des § 1 à § 3 et § 5 à § 7 de l'ADR 0015, qui **prime** en cas de
    s'obtient que par `SecretRef.Altered()`.
    **Parade contre trois identifiants .NET longs** (`IWebSocketConnectionProvider.ConnectAsync.MoveNextHelperAsyncStateMachine`
    a la forme brute d'un jeton de bot) : la forme du jeton de bot ne compte comme une fuite que si
-   (a) le 1ᵉʳ segment, lu par groupes entiers de quatre caractères, se décode en base64url vers
-   des chiffres ASCII seulement, ou (b) l'un des trois segments contient un caractère hors
-   `[A-Za-z]`. Un vrai jeton passe toujours par (a) (son 1ᵉʳ segment est le base64 de l'ID
-   décimal du bot), donc rien n'échappe au fusible ; un nom .NET fait de seules lettres, dont le
-   1ᵉʳ segment ne décode pas en chiffres, est écarté. Un identifiant .NET qui contient un chiffre
-   (`…StateMachine2`) reste un faux positif : le fusible l'arrête, ce qui est le sens sûr
-   (`RedactionTests`).
+   (a) **un suffixe** du 1ᵉʳ segment, d'au moins 23 caractères et lu depuis son propre début par
+   groupes entiers de quatre caractères, se décode en base64url vers des chiffres ASCII seulement
+   (`Redactor.AnySuffixDecodesToDigits` : le motif peut avoir avalé des lettres qui précèdent le
+   vrai jeton, `"x" + jeton`, et décalé l'alignement base64 ; un ID comme `100000000000000000`
+   s'encode en lettres seules), ou (b) l'un des trois segments contient un caractère hors
+   `[A-Za-z]`. Le 1ᵉʳ segment d'un vrai jeton est le base64 de l'ID décimal du bot et est un
+   suffixe de ce qui précède le premier point : (a) l'attrape quel que soit le préfixe de lettres.
+   Un nom .NET fait de seules lettres, dont aucun suffixe ne décode en chiffres, est écarté. Un
+   identifiant .NET qui contient un chiffre (`…StateMachine2`) reste un faux positif : le fusible
+   l'arrête, ce qui est le sens sûr (`RedactionTests`). Le même contrôle (`TryFindLeak`) sert à
+   refuser une **valeur** de configuration qui a la forme d'un jeton, et la saisie de `configure`.
 8. **Nettoyage** inscrit à la création de chaque ressource `probe-…`, déroulé dans un `finally`.
 9. **Confirmation** : `run` affiche bot, guildes et coûts ; pour un scénario destructeur, à
    quota, à effet d'application ou à attente de plus de 2 min, l'accord consiste à taper l'ID
@@ -180,6 +184,9 @@ s'affiche `replaces $CH1 -> {channel}`) ; `Costs(Cost.Quota(…), Cost.Destructi
 Autour de `Rest` : `Json($$"""{…}""")` (un `Ref` y devient une chaîne JSON entre guillemets, jamais de
 `SecretRef`), `Query`, `Header` (seulement `X-Audit-Log-Reason`, `X-Discord-Locale`, `Accept-Language`),
 `KeepAllowedMentions()` (sinon `allowed_mentions: {"parse": []}` est ajouté aux messages),
+`Cleanup(method, $"/route/{ref}")` (requête de nettoyage inscrite quand l'étape a réussi et que ses
+captures sont connues, déroulée avec les ressources temporaires, à l'envers, dans le `finally` ; la route
+peut utiliser le `Ref` capturé par la même étape ; `plan` l'affiche `cleanup … (once 4.a succeeded)`),
 `Capture("id", out var dm)` (nom du `Ref` = nom de la variable), `CaptureSecret("token", "interaction-token", out var t)`,
 `Observe(nom, "chemin.pointé[0]")` (`$` = tout le corps), `Expect(…)`.
 
@@ -236,8 +243,9 @@ internal sealed class Ur004PatchChannel : IProbeScenario
 ```
 
 Le scénario complet a 11 étapes (1.a à 1.d, 2.a, 2.b, 3.a, 3.b, 4.a, 4.b, 5) ; `plan UR-004` en donne le
-rendu et le `plan_hash`. Le DM de 4.a n'est pas supprimé (un DM ne se supprime pas, il se ferme) : il est
-rouvert à chaque exécution.
+rendu et le `plan_hash`. Le DM de 4.a est **fermé** au nettoyage (`DELETE /channels/{dm}` : un DM ne se
+supprime pas, il quitte la liste et ses messages restent), avant la suppression du salon temporaire ; si
+la fermeture échoue, le geste manuel est écrit dans le journal et le résumé.
 
 ### Commandes de test et de relecture
 
@@ -267,6 +275,17 @@ Avec `ScenarioRunner`, un 429 attendu (`Expect.Status(429)` en attente principal
 - **Chaînes brutes interpolées** : `$$"""{"a": {{x}}}"""` ne compile pas (CS9007, une suite de `}` en
   contenu doit être plus courte que le nombre de `$`) : écrire `{{x}} }` avec une espace. Pour un JSON dense
   en tests, construire un `JsonObject`.
+- **Nettoyage toujours déroulé** : `ScenarioRunner.RunAsync` déroule le registre dans un `finally`, quelle
+  que soit l'exception (journal, `Redactor`, JSON, bug) ; l'exception devient `aborted` (code de sortie 1,
+  `ProbeApp` attrape aussi le reste). La suppression est inscrite **avant** toute écriture au journal. Si la
+  création est coupée après le départ de la requête (l'ID est perdu), la ressource apparaît dans `leftovers`
+  avec le geste « run `sweep` ».
+- **Délai par tentative** : `HttpClient.Timeout` est infini ; chaque tentative a son délai
+  (`RestRuntime.AttemptTimeout`, 30 s, sur le `TimeProvider`), hors attentes de 429, de bucket et de pacing.
+  Un dépassement est un échec réseau (`inconclusive`), jamais rejoué.
+- **ID littéral interdit dans un corps** : une chaîne ou un nombre de 15 chiffres ou plus dans les parties
+  littérales d'un `Json(...)` est une erreur de plan (passe par un `Ref`). Un champ numérique légitime de 15
+  chiffres ou plus (masque de permissions) devra être déclaré par un `Ref` ou une exception à créer.
 - **Un `Ref` ne se passe jamais en chaîne** : un trou de route n'accepte que `Ref` et `SecretRef` ; un
   segment littéral fait de chiffres (même `1`) est une erreur de plan, `scenario.Unknown` vaut `1`.
 - **`UserSecretsId`** fixe (`enx-netcord-testing-probe`) : le fichier est
@@ -286,6 +305,6 @@ Avec `ScenarioRunner`, un 429 attendu (`Expect.Status(429)` en attente principal
 ### Laissé à MP-03 et MP-04
 
 Les déclencheurs `Connect`/`Disconnect`, `Raw`, `NetCord` et `Human` (et `GatewayHandle`, `Interaction.…`,
-`ExpectDispatches`, `GuildOnShard`, `TempMessage`, `TempGuildCommand`, `HumanCompletion.On(handle)` qui rend
-le type dérivé) ne sont pas encore posés : ils n'ont pas de forme déclarative ici, le budget d'`IDENTIFY` du
+`ExpectDispatches`, `GuildOnShard`, `TempMessage`, `TempGuildCommand`, et `.On(handle)`, qui devra rendre le
+type dérivé pour le chaînage `.On(bot).Capture(…)`, reporté à MP-03/MP-04 et inscrit à la roadmap) ne sont pas encore posés : ils n'ont pas de forme déclarative ici, le budget d'`IDENTIFY` du
 plan vaut 0. Le multipart (UR-042), `ProbeText` et le décorateur de journal Gateway viennent avec eux.
