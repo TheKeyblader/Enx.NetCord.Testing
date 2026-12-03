@@ -238,7 +238,12 @@ public sealed class FakeDiscordInteractions
             {
                 await WaitForSignalAsync(changed, linked.Token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (_disposal.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // The relay was canceled through the linked token: report the caller's own token, as OperationCanceledException.CancellationToken.
+                throw new OperationCanceledException(cancellationToken);
+            }
+            catch (OperationCanceledException) when (_disposal.IsCancellationRequested)
             {
                 throw new ObjectDisposedException(RestPipelineContext.DisposedObjectName);
             }
@@ -260,10 +265,12 @@ public sealed class FakeDiscordInteractions
         var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using (cancellationToken.UnsafeRegister(static relay => ((TaskCompletionSource)relay!).TrySetResult(), resumed))
         {
+            // The token detaches the continuation from the signal when the wait is abandoned: a signal no change completes for a long time does
+            // not keep one continuation per abandoned wait. Canceling it runs none of this wait's code (the relay resumes on the pool).
             _ = changed.ContinueWith(
                 static (_, relay) => ((TaskCompletionSource)relay!).TrySetResult(),
                 resumed,
-                CancellationToken.None,
+                cancellationToken,
                 TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
             await resumed.Task.ConfigureAwait(false);

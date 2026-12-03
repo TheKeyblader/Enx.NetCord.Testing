@@ -310,7 +310,8 @@ public sealed class InteractionResultApiTests
 
         await observed.WaitAsync(Guard, Ct);
         Assert.False(ranInline);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        var canceled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        Assert.Equal(cancellation.Token, canceled.CancellationToken);
     }
 
     [Fact]
@@ -325,7 +326,9 @@ public sealed class InteractionResultApiTests
 
         await cancellation.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(Guard, Ct));
+        // The exception carries the caller's token, not the one the fake links with its disposal.
+        var canceled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(Guard, Ct));
+        Assert.Equal(cancellation.Token, canceled.CancellationToken);
     }
 
     [Fact]
