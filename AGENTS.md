@@ -163,7 +163,7 @@ Agents (`.opencode/agents/`) :
 | `rest-implementer` | endpoints REST fake + état, seed, journal, assertions | `src/**/{Rest,State,Seed,Recording,Serialization,Assertions}/**`, `FakeDiscord*.cs`, `tools/*.py`, tests associés (dont `Architecture/`, `Interactions/` quand l'état change), skill `fake-rest-endpoint` |
 | `gateway-implementer` | faux WebSocket, handshake, dispatchs | `src/**/Gateway/**`, `State/**`, `Recording/**`, `Rest/Routes/Gateway/**` + `Rest/{RestRoutes,DiscordError}.cs`, `FakeDiscord*.cs`, tests associés, `gateway.md`/`rest.md`, skill `fake-gateway-event` |
 | `interactions-implementer` | builders d'interactions, réponses, harnais Services/Hosting | `src/**/Interactions/**`, `Rest/Routes/{Interactions,Webhooks}/**` + `Rest/{RestRoutes,DiscordError}.cs`, `State/**`, `Recording/**`, `src/Enx.NetCord.Testing.Services/**`, `src/Enx.NetCord.Testing.Hosting/**`, tests associés (dont `Architecture/`, `Conformance/Rest/`), `interactions.md`/`rest.md`, skill `fake-interaction` |
-| `test-engineer` | tests de conformité, samples, couverture | `tests/**`, `samples/**` |
+| `test-engineer` | tests de conformité, samples, couverture | `tests/**` (sauf `Enx.NetCord.Testing.Probe.Tests/`), `samples/**` |
 | `reviewer` | relecture read-only, vérifie parité + conventions ; verdict `APPROVE` / `CHANGES_REQUESTED` / `BLOCKED` | (rien) |
 | `parity-status` | tableau de bord de parité (`/parity/status`), lecture seule | (rien) |
 | `docs-writer` | README, guides, XML docs manquantes | `README.md`, `docs/guides/**` |

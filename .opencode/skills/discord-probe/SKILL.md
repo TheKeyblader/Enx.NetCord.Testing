@@ -21,25 +21,49 @@ Forme canonique (seule permise aux agents) :
 
 ## Règles de sûreté (à vérifier à chaque diff)
 
+Résumé des § 2, 3 et 5 à 7 de l'ADR 0015, qui **prime** en cas de doute.
+
 1. **Jeton** : saisi sans écho par `run`/`sweep`/`doctor`, jamais stocké ; une clé `Token` dans
-   la configuration fait refuser le démarrage. Aucun argument, variable ou fichier pour lui.
+   la configuration fait refuser le démarrage. Aucun argument, variable, entrée redirigée ni
+   fichier pour lui.
 2. **Fabrique unique** (`LiveSession`, nom indicatif, un fichier) : seul endroit qui construit
    `HttpClient` vers Discord, `ClientWebSocket`, `WebSocketConnectionProvider` et les clients
-   NetCord. Elle refuse si l'entrée standard est redirigée ou si `OPENCODE_SESSION_ID` est
-   défini. Le test d'architecture (lecture des sources) le garantit ; ne l'affaiblis jamais.
-3. **Tests hors ligne** : transport injecté ; aucune source de configuration, aucun transport
+   NetCord. Elle refuse (code de sortie 2) si l'entrée standard est redirigée ou si
+   `OPENCODE_SESSION_ID` est défini. Le test d'architecture (lecture des sources) le garantit ;
+   ne l'affaiblis jamais.
+3. **Ligne de commande stricte** : `list`, `plan` et `report` refusent tout argument inconnu ou
+   en trop (une permission `-- plan *` laisse passer n'importe quelle suite).
+4. **Tests hors ligne** : transport injecté ; aucune source de configuration, aucun transport
    réel dans `tests/Enx.NetCord.Testing.Probe.Tests/`.
-4. **Cibles** : routes et corps n'ont que des `Ref` (aucun ID littéral) ; hôte figé
+5. **Cibles** : routes et corps n'ont que des `Ref` (aucun ID littéral) ; hôte figé
    (`https://discord.com/api/v10/`, `gateway.discord.gg` ou `resume_gateway_url` reçu) ; guildes
-   de la liste blanche ; bans et expulsions seulement sur `Users:*`, jamais l'opérateur.
-5. **Masquage** : registre (inscription **avant** l'écriture de l'entrée), balayage littéral,
-   fusible sur la forme des jetons de bot (longueurs précises, pas « trois segments » :
-   `1.0.0` et `errors.x._errors` ne doivent pas le déclencher), d'interaction
-   (`aW50ZXJhY3Rpb246…`) et de webhook. Un jeton altéré ne s'obtient que par
-   `SecretRef.Altered()`.
-6. **Nettoyage** inscrit à la création de chaque ressource `probe-…`, déroulé dans un `finally`.
-7. **Dépendances** : `NetCord` et `Microsoft.Extensions.Configuration{,.UserSecrets,.EnvironmentVariables}`,
-   rien d'autre.
+   de la liste blanche ; refus si le bot est membre d'une guilde hors liste (et arrêt sur un
+   `GUILD_CREATE` hors liste) ; bans et expulsions seulement sur `Users:*`, jamais l'opérateur ;
+   messages privés seulement aux comptes `Users:*`.
+6. **Journal** : en-têtes par liste d'inclusion (§ 5), `Authorization` jamais écrit (`auth` dit
+   `bot`/`second-bot`/`none`) ; frame d'une guilde tierce journalisée sans `d`
+   (`"dropped": "foreign-guild"`) ; fichiers et images base64 remplacés par type et taille.
+7. **Masquage** : registre (inscription **avant** l'écriture de l'entrée), balayage littéral,
+   puis fusible sur la forme des jetons :
+   - bot : `[A-Za-z0-9_-]{23,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{27,}` (bornes **basses** : un
+     segment plus long reste attrapé ; 1ᵉʳ segment = base64 de l'ID, 2ᵉ = horodatage, 3ᵉ =
+     signature) ;
+   - interaction : préfixe `aW50ZXJhY3Rpb246` (base64 de `interaction:`) ;
+   - webhook : `webhooks/<id>/<jeton>` dans une URL ou un chemin, sauf jeton déjà remplacé par
+     `<redacted:…>`.
+   Faux positifs à couvrir par des tests : `1.0.0` (`tool_version`), chemins pointés
+   (`errors.rate_limit_per_user._errors`), placeholders `<redacted:…>`. Précision de la forme
+   « trois segments » de l'ADR § 5, issue de la relecture de MP-ADR-15. Un jeton altéré ne
+   s'obtient que par `SecretRef.Altered()`.
+8. **Nettoyage** inscrit à la création de chaque ressource `probe-…`, déroulé dans un `finally`.
+9. **Confirmation** : `run` affiche bot, guildes et coûts ; pour un scénario destructeur, à
+   quota, à effet d'application ou à attente de plus de 2 min, l'accord consiste à taper l'ID
+   du scénario. Aucune option ne la saute.
+10. **Débit** : séquentiel, 429 respectés (trois reprises), budget de 100 réponses
+    401/403/429, arrêt sur un 401 inattendu, budget d'`IDENTIFY` (plan + 50 restants requis,
+    arrêt à plan + 10).
+11. **Dépendances** : `NetCord` et `Microsoft.Extensions.Configuration{,.UserSecrets,.EnvironmentVariables}`,
+    rien d'autre.
 
 ## Recette : écrire un scénario (`/probe/write UR-NNN`)
 
@@ -75,8 +99,8 @@ Forme canonique (seule permise aux agents) :
 4. Rapproche chaque écart du « Si différent » du point et des lignes de parité notées
    « à confirmer (UR-NNN) ».
 5. **Jamais d'ID brut** dans le rapport : alias seulement. Si le journal contient un jeton en
-   clair (le fusible aurait dû l'arrêter), signale-le en tête : défaut de masquage à corriger
-   et jeton à régénérer.
+   clair (le fusible aurait dû l'arrêter), signale-le en tête **sans le recopier** (fichier,
+   `seq`) : défaut de masquage à corriger et jeton à régénérer.
 
 ### Format du rapport d'analyse
 

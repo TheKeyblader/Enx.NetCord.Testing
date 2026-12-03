@@ -124,6 +124,50 @@ permissions:
   - action: shell
     resource: "wc *"
     effect: allow
+  # Refus en dernier : la dernière règle qui correspond l'emporte.
+  - action: shell
+    resource: "*dotnet *-- run*"
+    effect: deny
+  - action: shell
+    resource: "*dotnet *-- sweep*"
+    effect: deny
+  - action: shell
+    resource: "*dotnet *-- doctor*"
+    effect: deny
+  - action: shell
+    resource: "*dotnet *-- configure*"
+    effect: deny
+  - action: shell
+    resource: "*dotnet *-t:Run*"
+    effect: deny
+  - action: shell
+    resource: "*dotnet *-t:run*"
+    effect: deny
+  - action: shell
+    resource: "*dotnet *-target:Run*"
+    effect: deny
+  - action: shell
+    resource: "*dotnet *-target:run*"
+    effect: deny
+  - action: shell
+    resource: "*dotnet */t:Run*"
+    effect: deny
+  - action: shell
+    resource: "*dotnet */t:run*"
+    effect: deny
+  - action: shell
+    resource: "*usersecrets*"
+    effect: deny
+  - action: grep
+    resource: "~/.microsoft/usersecrets/*"
+    effect: deny
+  - action: glob
+    resource: "~/.microsoft/usersecrets/*"
+    effect: deny
+  # Son rôle ne demande aucun sous-agent ; un sous-agent tournerait sous les seules règles globales.
+  - action: subagent
+    resource: "*"
+    effect: deny
 ---
 
 Tu es la **sonde** d'Enx.NetCord.Testing : tu outilles la confirmation, contre le vrai Discord,

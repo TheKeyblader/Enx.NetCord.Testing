@@ -10,6 +10,10 @@ permissions:
   - action: edit
     resource: "tests/*"
     effect: allow
+  # Tests de l'outil de sonde : périmètre de discord-prober (ADR 0015 § 10).
+  - action: edit
+    resource: "tests/Enx.NetCord.Testing.Probe.Tests/*"
+    effect: deny
   - action: edit
     resource: "samples/*"
     effect: allow

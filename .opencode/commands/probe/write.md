@@ -18,6 +18,9 @@ Points : $ARGUMENTS
 4. Fusionne, relance build/tests/format sur `main`, coche la roadmap, reporte les points
    utilisateur (prérequis nouveaux compris).
 5. Donne à l'utilisateur les commandes à lancer **dans un terminal hors d'OpenCode**, depuis
-   le checkout principal : `dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan <UR>`
-   (facultatif), puis `-- run <UR>…` (jeton saisi), et rappelle de revenir avec
+   le checkout principal : au tout premier lancement, `-- configure` (les IDs) puis
+   `-- doctor` (jeton saisi) ; ensuite
+   `dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan <UR>` (facultatif), puis
+   `-- run <UR>…` (jeton saisi). Signale les prérequis nouveaux du scénario (comptes,
+   guildes, intents à activer). Rappelle de revenir avec
    `/probe/analyze <UR> <chemin absolu du journal>`.

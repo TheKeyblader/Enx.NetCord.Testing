@@ -53,6 +53,40 @@ permissions:
   - action: shell
     resource: "dotnet run --project tools/Enx.NetCord.Testing.Probe -- report *"
     effect: allow
+  # Refus par sous-commande, en dernier (ton `shell *` en allow annule les refus globaux).
+  - action: shell
+    resource: "*dotnet *-- run*"
+    effect: deny
+  - action: shell
+    resource: "*dotnet *-- sweep*"
+    effect: deny
+  - action: shell
+    resource: "*dotnet *-- doctor*"
+    effect: deny
+  - action: shell
+    resource: "*dotnet *-- configure*"
+    effect: deny
+  - action: shell
+    resource: "*dotnet *-t:Run*"
+    effect: deny
+  - action: shell
+    resource: "*dotnet *-t:run*"
+    effect: deny
+  - action: shell
+    resource: "*dotnet *-target:Run*"
+    effect: deny
+  - action: shell
+    resource: "*dotnet *-target:run*"
+    effect: deny
+  - action: shell
+    resource: "*dotnet */t:Run*"
+    effect: deny
+  - action: shell
+    resource: "*dotnet */t:run*"
+    effect: deny
+  - action: shell
+    resource: "*usersecrets*"
+    effect: deny
 ---
 
 Tu es l'**orchestrateur** d'Enx.NetCord.Testing, une bibliothèque de tests pour les bots NetCord
