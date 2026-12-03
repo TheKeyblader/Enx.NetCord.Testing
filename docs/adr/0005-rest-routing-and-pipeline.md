@@ -586,9 +586,9 @@ utilisateur : un refus d'état seul est le comportement actuel.
 >    salon (§ 5) ⇒ un `50035` dont l'arbre ne porte que `type`. Aucun autre champ n'est lu.
 > 3. Sinon, tout le reste, réuni dans un seul `50035` comme avant.
 >
-> La portée (étape 2 bis) reste avant, l'interception après : un `type` hors énumération ne
-> consomme pas de règle `Intercept`. Les schémas `Dm` et `GroupDm` ne lisent pas `type` : la clé
-> y est ignorée comme les autres (E8).
+> La portée (étape 2 bis) reste avant (création : à partir de PAR-ERR-03D), l'interception
+> après : un `type` hors énumération ne consomme pas de règle `Intercept`. Les schémas `Dm` et
+> `GroupDm` ne lisent pas `type` : la clé y est ignorée comme les autres (E8).
 >
 > **Pourquoi `type` seul.** Deux lectures expliquent l'observation, et rien ne les départage :
 >
@@ -770,15 +770,22 @@ réponse. Elle se vérifie sans nouvelle requête (§ 6, E13). Cet amendement n'
 >
 > - **L'énumération** est celle des types de salon des docs (`channel.mdx:66-80`) : 0, 1, 2, 3,
 >   4, 5, 10, 11, 12, 13, 14, 15, 16. Ce n'est plus celle du schéma de la spec, `[0, 2, 4, 5,
->   13, 14, 15]`. Le message parle d'une valeur d'énumération, pas d'un choix permis ; et 14,
->   qu'un bot ne crée ni n'obtient jamais, la passe (son refus vient après, par `50024`). La
->   liste de la spec n'est plus imprimée nulle part, et le cas particulier de 16 disparaît. Les
->   valeurs 1, 3, 10, 11 et 12 passent donc la phase 1 et sont refusées en phase 2 par les lignes
->   du tableau : **hypothèse**, Discord pouvant aussi leur rendre `ENUM_TYPE_COERCE`.
-> - **La valeur citée** s'écrit comme dans `NUMBER_TYPE_COERCE` : le texte de la chaîne, ou le
->   JSON brut. Un `type` qui n'est pas un entier (`"x"`, `true`) reçoit le même code, à la place
->   de `NUMBER_TYPE_COERCE` ; une chaîne numérique (`"0"`) est convertie comme tout entier du
->   fake. Hypothèses.
+>   13, 14, 15]`. Le message parle d'une valeur d'énumération, pas d'un choix permis. C'est 16
+>   qui écarte la liste de la spec : les docs le décrivent, le fake le crée, et elle ne le
+>   contient pas ; 14, lui, y figure, et passe la phase 1 dans les deux lectures (son refus
+>   vient après, par `50024`). La liste de la spec n'est plus imprimée nulle part, et le cas
+>   particulier de 16 disparaît. Deux hypothèses restent (E14) :
+>   - 1, 3, 10, 11 et 12 passent la phase 1 et sont refusés en phase 2 par les lignes du
+>     tableau ; Discord peut aussi leur rendre `ENUM_TYPE_COERCE`.
+>   - 6 et 21 sont hors de l'énumération, faute d'être dans les docs : `ENUM_TYPE_COERCE`. 21
+>     est pourtant exposé par NetCord (`ChannelType.ApplicationGuildChannel`), et l'énumération
+>     de Discord peut contenir l'un ou l'autre.
+> - **Tout ce qui n'est pas l'un de ces treize entiers** reçoit `ENUM_TYPE_COERCE`, et `type` ne
+>   produit plus aucun `NUMBER_TYPE_*` : entier hors énumération ou hors bornes (`99`,
+>   `4294967296`), nombre qui n'est pas écrit comme un entier (`1e3`, `99.0`), chaîne (`"x"`),
+>   booléen, tableau, objet. Seule tolérance, celle des entiers du fake : la chaîne qui est
+>   l'écriture décimale de l'un des treize (`"0"`). **La valeur citée** est le texte de la
+>   chaîne, ou le JSON brut. Hypothèses, hors l'observé (99).
 > - **`CHANNEL_TYPE_CHANGE_INVALID` est un refus d'état**, seul dans sa réponse, comme
 >   `BASE_TYPE_CHOICES` : il lit le type courant du salon. Sa phase n'est pas observée (le corps
 >   sondé ne portait que `type`) ; le fake le range avec l'autre refus de `type`, en phase 2.
@@ -816,7 +823,7 @@ réponse. Elle se vérifie sans nouvelle requête (§ 6, E13). Cet amendement n'
 | E11 | `type` hors énumération : phase 1, liste de la spec | ~~hypothèse existante ; **décision** de PAR-ERR-03B : liste de la spec gardée, avec 14 et sans 16 (§ 5)~~ **démentie le 2026-12-03** : `{"type":99}` ⇒ `ENUM_TYPE_COERCE` « Value "99" is not a valid enum value. » ; `{"name":"","type":99}` ⇒ `type` seul. Phase 1 confirmée, mais avant le reste et sans liste (errata des § 3 et § 5) | UR-004 (2ᵉ exécution, étapes 7.a, 7.b) |
 | E12 | `CHANNEL_NAME_INVALID` à la création d'un salon | ~~extrapolation~~ **observée le 2026-12-03** (création `{"name":""}` ⇒ les deux codes) | UR-004 (2ᵉ exécution, étape 12.a) |
 | E13 | une requête refusée compte dans son bucket | ~~hypothèse (M6-02)~~ **observée le 2026-12-03** : les 404 et 403 de `PATCH /channels/{channel_id}` portent `X-RateLimit-*` et décrémentent le compteur du salon | journal d'UR-004 (2ᵉ exécution) |
-| E14 | `ENUM_TYPE_COERCE` à la création ; pour un `type` non entier ; énumération = types des docs (1, 3, 10, 11, 12 la passent) | extrapolation (M1-ADR-05F) | UR-004 (MP-UR004C) |
+| E14 | `ENUM_TYPE_COERCE` à la création ; pour un `type` non entier ; énumération = types des docs (1, 3, 10, 11, 12 la passent ; 6 et 21, ce dernier exposé par NetCord, n'en sont pas) | extrapolation (M1-ADR-05F) | UR-004 (MP-UR004C) |
 | E15 | `CHANNEL_TYPE_CHANGE_INVALID` pour stage, catégorie, forum, media ; en phase 2, seul ; type courant d'un salon non convertible accepté | extrapolation (M1-ADR-05F) | UR-004 (MP-UR004C), UR-010 |
 | E16 | création : `50024` pour 1, 3, 10, 11, 12 ; `50024` après un `50035` de forme | extrapolation (M1-ADR-05F) ; ordre inconnu | UR-004 (MP-UR004C) |
 | E17 | seul `type` coupe la phase 1 ; les autres erreurs de conversion restent réunies aux contraintes | limite assumée (M1-ADR-05F, erratum du § 3) | UR-004 (MP-UR004C) |
@@ -872,6 +879,7 @@ MP-UR004B crée une ressource temporaire. « Fake » donne la réponse du fake a
 > | (déjà prévue) création `{"name":"x","type":99}` | `type` : `ENUM_TYPE_COERCE` | E14 |
 > | (déjà prévue) création `{"name":"","type":14}` | 400 `50035`, `name` à deux codes | E16 |
 > | `{"type":"x"}`, puis `{"type":1}` et `{"type":11}` sur `$CH1` | `ENUM_TYPE_COERCE` « Value "x" … » ; puis `BASE_TYPE_CHOICES` « (0, 5) » ×2 (Discord, sans `NEWS` : « (0,) » attendu) | E14 |
+> | `{"type":21}` sur `$CH1` | `ENUM_TYPE_COERCE` « Value "21" … » | E14 |
 > | création `{"name":"x","type":1}` | 400 `50024` | E14, E16 |
 > | salon vocal : `{"name":"","type":0}`, puis `{"type":2}`, puis `{"type":13}` | `name` seul ; 200 inchangé ; `CHANNEL_TYPE_CHANGE_INVALID` | E15 |
 > | `{"video_quality_mode":99}` sur le salon vocal | `BASE_TYPE_CHOICES` « (1, 2) » | autres énumérations (§ 5) |
@@ -1170,13 +1178,9 @@ découle. L'amendement reste **proposé**.
 guilde ignorées sur un DM (E8) ; le compte d'une requête refusée dans son bucket (E13) ;
 `BASE_TYPE_CHOICES` en tuple pour un salon convertible.
 
-**Ce qui change.** Trois réponses de `type`, sur deux routes :
-
-| Avant (PAR-ERR-03B) | Après (PAR-ERR-03G) |
-| --- | --- |
-| `type` hors de la liste de la spec : `BASE_TYPE_CHOICES` avec cette liste, réuni au reste | `type` hors des types de salon des docs : `ENUM_TYPE_COERCE`, **seul**, jugé avant tout autre champ |
-| salon non convertible : `BASE_TYPE_CHOICES` « (2,) », « (4,) »… | `CHANNEL_TYPE_CHANGE_INVALID` |
-| création d'un type que le fake ne crée pas : `50035`, `BASE_TYPE_CHOICES` « (0, 2, 4, 5, 13, 15, 16) » | 400 `50024`, sans `errors` |
+**Ce qui change.** Trois réponses de `type`, sur deux routes : hors énumération, salon non
+convertible, création d'un type que le fake ne crée pas. Les deux tableaux de l'erratum du § 5
+les donnent, avant et après.
 
 **Signatures internes proposées** (indicatives ; aucune signature publique ne change) :
 
@@ -1195,8 +1199,8 @@ internal static readonly int[] ChannelTypes = [0, 1, 2, 3, 4, 5, 10, 11, 12, 13,
 /// Reads <c>type</c> before any other field of a guild channel request (phase 1). A value that is not one of
 /// <see cref="ChannelTypes"/> refuses the request with a 50035 whose tree holds <c>type</c> alone: nothing else is validated.
 /// </summary>
-/// <returns><see langword="false"/> when the request is refused; <paramref name="refusal"/> is then the response.</returns>
-internal static bool TryReadChannelType(JsonElement root, out int? type, out RestValidation refusal);
+/// <returns><see langword="false"/> when the request is refused; <paramref name="error"/> is then the response.</returns>
+internal static bool TryReadChannelType(JsonElement root, out int? type, [NotNullWhen(false)] out DiscordError? error);
 
 // DiscordError gains:
 /// <summary>400 with code 50035, <c>type</c>: CHANNEL_TYPE_CHANGE_INVALID, "This channel's type cannot be changed".</summary>
@@ -1267,9 +1271,13 @@ async Task CreateGuildChannelAsync_TypeTheFakeDoesNotCreate_IsCannotExecuteOnCha
    `GuildValidators.ValidateCreateGuildChannel`. Elle est appelée juste après la lecture de
    l'objet JSON, avant `name`. Hors énumération : le validateur rend tout de suite le `50035`
    qui ne porte que `type` ; il n'ajoute **pas** l'erreur au collecteur commun.
-   - Valeur lue avec la conversion d'entier du fake (entier JSON ou chaîne numérique). Non
-     convertible, ou convertie hors de `ChannelTypes` : `ENUM_TYPE_COERCE`. `type` ne produit
-     donc plus ni `NUMBER_TYPE_COERCE` ni `BASE_TYPE_CHOICES` en phase 1.
+   - Tout ce qui n'est pas l'un des treize entiers de `ChannelTypes` ⇒ `ENUM_TYPE_COERCE` :
+     entier hors énumération ou hors bornes (`99`, `4294967296`), `1e3`, `99.0`, chaîne,
+     booléen, tableau, objet. Seule tolérance : la chaîne qui est l'écriture décimale de l'un
+     des treize. `type` ne produit plus aucun `NUMBER_TYPE_*` ni `BASE_TYPE_CHOICES` en phase 1.
+   - Valeur citée : le texte de la chaîne, ou le JSON brut.
+   - `TryReadChannelType` ne réutilise pas `ReadOptionalInteger`, qui rendrait
+     `NUMBER_TYPE_COERCE`, `NUMBER_TYPE_MIN` ou `NUMBER_TYPE_MAX`.
    - `null` et absent : inchangés (pas de changement de type ; `0` par défaut à la création).
    - Branches `Dm` et `GroupDm` : `type` n'est toujours pas lu.
    - Ne pas généraliser la coupure aux autres champs, ni toucher à `FormErrors` (E17).
@@ -1286,10 +1294,9 @@ async Task CreateGuildChannelAsync_TypeTheFakeDoesNotCreate_IsCannotExecuteOnCha
    `MaxGuildChannels`). Un type qui n'est pas un salon de guilde modélisé (1, 3, 10, 11, 12,
    14) ⇒ `CannotExecuteOnChannelType`, la fabrique `50024` existante.
    `ChannelTraits.CreatableTypeChoices` est retiré.
-5. **Messages** : mot pour mot ceux de la Réponse d'UR-004. `CHANNEL_TYPE_CHANGE_INVALID` n'a
-   pas de point final. La Réponse ne recopie ni le statut ni la clé de cette erreur : l'ADR les
-   lit comme ceux d'un code de champ (400 `50035`, clé `type`). À vérifier sur le journal
-   (étape 11.b) ; si le journal dit autre chose, il l'emporte.
+5. **Messages** : mot pour mot ceux de la Réponse d'UR-004. `CHANNEL_TYPE_CHANGE_INVALID` :
+   400 `50035`, clé `type`, message sans point final. Statut, clé et absence de point final :
+   Réponse d'UR-004, 2ᵉ exécution, 11.b (analyse du journal).
 6. **Tests à reprendre**, chacun citant UR-004 (2ᵉ exécution) :
    - `Rest/Channels/ModifyChannelTests` (`{"type":99}`), `ModifyChannelTypeTests` (liste de la
      spec, salons non convertibles), `Rest/Guilds/GuildChannelsTests` (hors énumération, type 14) ;
@@ -1297,8 +1304,9 @@ async Task CreateGuildChannelAsync_TypeTheFakeDoesNotCreate_IsCannotExecuteOnCha
    - `State/ChannelStateTests`, `PrivateChannelStateTests`, `GuildStateTests`,
      `ChannelUpdateStateTests` (refus de création, `CreatableTypeChoices`, salon non convertible) ;
    - à ajouter : `{"name":"","type":99}` ⇒ `type` seul, au `PATCH` et à la création ; un
-     `type` hors énumération ne consomme pas de règle `Intercept` ; `{"type":"x"}` ; un salon
-     de chaque type non convertible ; `{"type":1}` sur un salon texte ⇒ `(0, 5)` ; création
+     `type` hors énumération ne consomme pas de règle `Intercept` ; `{"type":"x"}`, `21`, `6`,
+     `4294967296`, `1e3`, `99.0` ⇒ `ENUM_TYPE_COERCE` avec la valeur citée ; `{"type":"0"}`
+     accepté ; un salon de chaque type non convertible ; `{"type":1}` sur un salon texte ⇒ `(0, 5)` ; création
      de type 1 ⇒ `50024` ; `{"name":"","type":14}` à la création ⇒ `name` seul.
    - `FormatChoicesTests` ne change pas (l'aide rend toujours `(2,)`).
 7. **Matrices** : `rest.md` (`PATCH /channels/{channel_id}`, `POST /guilds/{guild_id}/channels`),

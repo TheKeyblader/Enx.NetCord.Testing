@@ -154,10 +154,12 @@ endroit que l'état, le fil et le seed consultent.
   spec : ignoré.
 
   > **Erratum (M1-ADR-05F, 2026-12-03).** Observé (UR-004, seconde exécution) : créer un type 14
-  > rend 400 `50024`, pas un `50035` de type invalide ; un `type` hors des types des docs rend
-  > `ENUM_TYPE_COERCE`. Le validateur de `type` n'a donc plus « l'énumération de la spec, plus
-  > 16 » : il a les types des docs, dont 14 et 16 (§ 5, erratum). Le type 21 reste hors de
-  > l'énumération : `ENUM_TYPE_COERCE`.
+  > rend 400 `50024`, pas un `50035` de type invalide ; un `type` hors énumération (99) rend
+  > `ENUM_TYPE_COERCE` ; autres valeurs hors des docs : extrapolation (E14 de l'amendement 05C
+  > de l'ADR 0005). Le validateur de `type` n'a donc plus « l'énumération de la spec, plus
+  > 16 » : il a les types des docs, dont 14 et 16 (§ 5, erratum). Les types 6 et 21 restent hors
+  > de l'énumération et reçoivent `ENUM_TYPE_COERCE` : hypothèse, 21 étant exposé par NetCord
+  > (`ChannelType.ApplicationGuildChannel`) et l'énumération de Discord pouvant les contenir.
 - **Les groupes de tri** viennent du comportement des clients (discord.js), pas des docs :
   **hypothèse** (lot B des [hypothèses à confirmer](#hypothèses-à-confirmer)).
 
