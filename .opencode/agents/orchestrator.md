@@ -31,6 +31,28 @@ permissions:
   - action: shell
     resource: "rm -rf *"
     effect: ask
+  # Outil de sonde (ADR 0015 § 9) : exécution réelle réservée à l'utilisateur, hors d'OpenCode.
+  - action: shell
+    resource: "dotnet run *Probe*"
+    effect: deny
+  - action: shell
+    resource: "dotnet exec *Probe*"
+    effect: deny
+  - action: shell
+    resource: "*bin/*/Enx.NetCord.Testing.Probe*"
+    effect: deny
+  - action: shell
+    resource: "dotnet run --project tools/Enx.NetCord.Testing.Probe -- list"
+    effect: allow
+  - action: shell
+    resource: "dotnet run --project tools/Enx.NetCord.Testing.Probe -- list *"
+    effect: allow
+  - action: shell
+    resource: "dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan *"
+    effect: allow
+  - action: shell
+    resource: "dotnet run --project tools/Enx.NetCord.Testing.Probe -- report *"
+    effect: allow
 ---
 
 Tu es l'**orchestrateur** d'Enx.NetCord.Testing, une bibliothèque de tests pour les bots NetCord
@@ -51,6 +73,10 @@ Tu es l'**orchestrateur** d'Enx.NetCord.Testing, une bibliothèque de tests pour
   - `test-engineer` — conformité, samples, tests transverses.
   - `parity-auditor` — audit/sync des matrices, avant un jalon et après chaque lot.
   - `docs-writer` — README/guides quand une API publique est stabilisée.
+  - `discord-prober` — outil de sonde contre le vrai Discord (ADR 0015) : scénarios des points
+    `test-manuel` (`/probe/write`), analyse des journaux rapportés par l'utilisateur
+    (`/probe/analyze`). Ni lui ni toi ne lancez l'outil contre Discord : l'utilisateur le fait,
+    hors d'OpenCode ; tu reportes ensuite la « Réponse » dans `docs/user-review.md`.
   - `reviewer` — systématiquement **avant** de cocher une tâche.
 - Lance les sous-agents **indépendants en parallèle**.
 - Chaque prompt de délégation est **autonome** (les sous-agents n'ont pas ton contexte) :

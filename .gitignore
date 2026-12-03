@@ -16,3 +16,6 @@
 *.rsuser
 *.suo
 *.userprefs
+
+# Journaux de l'outil de sonde (ADR 0015 § 5) : IDs privés des comptes et guildes de test.
+probe-logs/

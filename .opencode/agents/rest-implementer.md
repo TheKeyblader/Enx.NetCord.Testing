@@ -59,7 +59,7 @@ permissions:
     resource: "docs/parity/interactions.md"
     effect: allow
   - action: edit
-    resource: "tools/*"
+    resource: "tools/*.py"
     effect: allow
   - action: edit
     resource: "docs/parity/rest.md"

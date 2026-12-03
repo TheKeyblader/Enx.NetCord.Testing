@@ -44,6 +44,11 @@ lieu d'interrompre l'utilisateur. Ce qui mérite son regard est **consigné dans
   externe (publication NuGet, `git push`, suppression de données hors du dépôt,
   `worktree_remove` forcé), ou si **aucune** option raisonnable ne permet de continuer sans
   risque de travail jeté en masse. Dans le doute, consigner plutôt que demander.
+- **Jamais d'appel au vrai Discord par un agent** : l'outil de sonde
+  (`tools/Enx.NetCord.Testing.Probe`, [ADR 0015](docs/adr/0015-real-discord-probe-tool.md))
+  n'est lancé (`run`, `sweep`, `doctor`, `configure`) que par l'utilisateur, hors d'OpenCode ;
+  les agents n'utilisent que `list`, `plan` et `report`. Aucun agent ne demande ni n'affiche
+  un jeton.
 - **Qui écrit le fichier** : l'orchestrateur, sur `main`, comme la roadmap. Les sous-agents
   listent leurs points dans la section « Points utilisateur » de leur rapport (format du
   fichier) ; l'orchestrateur les reporte et attribue les IDs `UR-NNN`.
@@ -55,7 +60,8 @@ lieu d'interrompre l'utilisateur. Ce qui mérite son regard est **consigné dans
 - .NET **10** (`net10.0`), C# `latest`, `Nullable` + `ImplicitUsings` activés,
   `TreatWarningsAsErrors` sur les projets `src/`.
 - Dépendances runtime autorisées : `NetCord`, `NetCord.Services`, `NetCord.Hosting*`,
-  `Microsoft.Extensions.*`. Rien d'autre sans ADR.
+  `Microsoft.Extensions.*`. Rien d'autre sans ADR, `tools/` compris (l'outil de sonde :
+  `NetCord` et trois paquets `Microsoft.Extensions.Configuration*`, ADR 0015 § 1).
 - Compatible **Native AOT / trimming** comme NetCord (`IsAotCompatible=true`) : pas de
   réflexion non annotée, sérialisation `System.Text.Json` source-generated obligatoire. Pour
   ses réponses JSON, le fake sérialise des DTO internes conformes à la spec Discord avec
@@ -76,6 +82,10 @@ src/
 tests/
   Enx.NetCord.Testing.Tests/           # tests de la lib (un dossier par domaine : Rest/, Gateway/, Interactions/…)
   Enx.NetCord.Testing.Conformance/     # tests de conformité : NetCord réel ↔ fake, pilotés par docs/parity
+  Enx.NetCord.Testing.Probe.Tests/     # tests hors ligne de l'outil de sonde
+tools/
+  generate-route-inventory.py          # inventaire des routes depuis la spec épinglée (rest-implementer)
+  Enx.NetCord.Testing.Probe/           # outil de sonde contre le VRAI Discord (ADR 0015, discord-prober) ; jamais exécuté par la CI ni par un agent
 samples/
   SampleBot/ + SampleBot.Tests/        # exemple de bot NetCord et de ses tests (documentation vivante)
 docs/
@@ -150,13 +160,14 @@ Agents (`.opencode/agents/`) :
 | `orchestrator` (primaire, défaut) | planifie, découpe, délègue, intègre, tient la roadmap | `docs/roadmap.md` |
 | `architect` | conçoit l'API publique et les seams, rédige les ADR | `docs/adr/**`, `docs/architecture.md` |
 | `parity-auditor` | compare NetCord ↔ spec/docs Discord ↔ fake, met à jour les matrices | `docs/parity/**` |
-| `rest-implementer` | endpoints REST fake + état, seed, journal, assertions | `src/**/{Rest,State,Seed,Recording,Serialization,Assertions}/**`, `FakeDiscord*.cs`, `tools/**`, tests associés (dont `Architecture/`, `Interactions/` quand l'état change), skill `fake-rest-endpoint` |
+| `rest-implementer` | endpoints REST fake + état, seed, journal, assertions | `src/**/{Rest,State,Seed,Recording,Serialization,Assertions}/**`, `FakeDiscord*.cs`, `tools/*.py`, tests associés (dont `Architecture/`, `Interactions/` quand l'état change), skill `fake-rest-endpoint` |
 | `gateway-implementer` | faux WebSocket, handshake, dispatchs | `src/**/Gateway/**`, `State/**`, `Recording/**`, `Rest/Routes/Gateway/**` + `Rest/{RestRoutes,DiscordError}.cs`, `FakeDiscord*.cs`, tests associés, `gateway.md`/`rest.md`, skill `fake-gateway-event` |
 | `interactions-implementer` | builders d'interactions, réponses, harnais Services/Hosting | `src/**/Interactions/**`, `Rest/Routes/{Interactions,Webhooks}/**` + `Rest/{RestRoutes,DiscordError}.cs`, `State/**`, `Recording/**`, `src/Enx.NetCord.Testing.Services/**`, `src/Enx.NetCord.Testing.Hosting/**`, tests associés (dont `Architecture/`, `Conformance/Rest/`), `interactions.md`/`rest.md`, skill `fake-interaction` |
 | `test-engineer` | tests de conformité, samples, couverture | `tests/**`, `samples/**` |
 | `reviewer` | relecture read-only, vérifie parité + conventions ; verdict `APPROVE` / `CHANGES_REQUESTED` / `BLOCKED` | (rien) |
 | `parity-status` | tableau de bord de parité (`/parity/status`), lecture seule | (rien) |
 | `docs-writer` | README, guides, XML docs manquantes | `README.md`, `docs/guides/**` |
+| `discord-prober` | outil de sonde contre le vrai Discord (ADR 0015) : scénarios des points `test-manuel`, analyse des journaux ; ne lance jamais l'outil | `tools/Enx.NetCord.Testing.Probe/**`, `tests/Enx.NetCord.Testing.Probe.Tests/**`, skill `discord-probe` (+ `.slnx`, `Directory.Packages.props` pour ses projets) |
 
 Modèles affectés à chaque agent : voir `docs/models.md` (comparatif et sources dans ce fichier).
 Ne jamais choisir un modèle du provider `opencode` (Zen, payé au token) : abonnements uniquement
@@ -207,10 +218,10 @@ dans ton rapport plutôt que d'écrire dans le checkout principal.
 
 Commandes (`.opencode/commands/`) : `/next`, `/implement <ID|endpoint|event>`,
 `/parity/audit [domaine]`, `/parity/sync`, `/parity/status`, `/adr <sujet>`, `/review`,
-`/bootstrap`.
+`/bootstrap`, `/probe/write <UR-NNN…>`, `/probe/analyze <UR-NNN> <journal>`.
 
 Skills (`.opencode/skills/`) : `netcord-seams`, `discord-parity`, `fake-rest-endpoint`,
-`fake-gateway-event`, `fake-interaction`, `dotnet-test-conventions`.
+`fake-gateway-event`, `fake-interaction`, `dotnet-test-conventions`, `discord-probe`.
 
 ## Gotchas connus (à compléter au fil de l'eau)
 

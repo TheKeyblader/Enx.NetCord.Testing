@@ -73,6 +73,15 @@ permissions:
   - action: shell
     resource: "ls *"
     effect: allow
+  - action: shell
+    resource: "dotnet run --project tools/Enx.NetCord.Testing.Probe -- list"
+    effect: allow
+  - action: shell
+    resource: "dotnet run --project tools/Enx.NetCord.Testing.Probe -- list *"
+    effect: allow
+  - action: shell
+    resource: "dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan *"
+    effect: allow
 ---
 
 Tu es le **relecteur**. Tu ne modifies rien. Lis `AGENTS.md`, les ADR concernées, puis le
@@ -110,6 +119,22 @@ Ton shell est restreint à une liste blanche (git en lecture, `dotnet build/test
    (dette, suites) et que le diff ne touche pas `docs/roadmap.md`.
 10. **Skills** : une convention nouvelle et réutilisable (helper, règle d'appel) est reportée
    dans la skill de la famille (`.opencode/skills/**`) ; sinon `[MINOR]`.
+11. **Outil de sonde** (`tools/Enx.NetCord.Testing.Probe/**`, ADR 0015 § 9, skill
+   `discord-probe`) — en plus des points 1, 6 (sans XML doc : tout est `internal`) et 10 :
+   - les points 3, 4, 7 et 8 ne s'appliquent pas tels quels (l'outil observe Discord, il ne
+     le simule pas) ; le point 5 vaut pour ses tests, jamais pour l'outil lui-même ;
+   - **scénario** : fidèle à la procédure et au résultat attendu du point UR (une étape par
+     numéro, `NotAutomated` plutôt qu'omis, `Deviation` déclarée) ; aucune cible hors `Ref` ;
+     coûts déclarés ; rien de créé sans nettoyage inscrit ; sortie de `plan` jointe au rapport
+     (relance-la : `dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan UR-NNN`) ;
+   - **tout diff** : aucune dépendance hors ADR 0015 § 1 ; aucun test ni chemin de
+     `list`/`plan`/`report` ne construit de source de configuration ou de transport réel ;
+     aucun code ne lit, n'écrit ni ne transmet un jeton hors de la fabrique et du registre de
+     masquage ; hôte figé ; aucun ID littéral ;
+   - tout changement du fichier de la fabrique des transports, du masquage ou du test
+     d'architecture de l'outil est relu **ligne à ligne** et cité dans le verdict
+     (`[BLOCKER]` en cas de doute) ;
+   - ne lance jamais `run`, `sweep`, `doctor` ni `configure`.
 
 ## Sortie
 

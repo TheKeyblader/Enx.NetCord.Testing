@@ -73,6 +73,15 @@
     { "action": "shell", "resource": "git show *", "effect": "allow" },
     { "action": "shell", "resource": "git -C *", "effect": "allow" },
     { "action": "shell", "resource": "dotnet run *", "effect": "allow" },
+    // Outil de sonde (ADR 0015 § 9) : seuls `list`, `plan` et `report` (hors ligne) sous la forme
+    // canonique ; `run`, `sweep`, `doctor`, `configure` sont lancés par l'utilisateur hors d'OpenCode.
+    // La dernière règle qui correspond l'emporte : le deny suit l'allow générique ci-dessus.
+    { "action": "shell", "resource": "dotnet run *Probe*", "effect": "deny" },
+    { "action": "shell", "resource": "dotnet exec *Probe*", "effect": "deny" },
+    { "action": "shell", "resource": "dotnet run --project tools/Enx.NetCord.Testing.Probe -- list", "effect": "allow" },
+    { "action": "shell", "resource": "dotnet run --project tools/Enx.NetCord.Testing.Probe -- list *", "effect": "allow" },
+    { "action": "shell", "resource": "dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan *", "effect": "allow" },
+    { "action": "shell", "resource": "dotnet run --project tools/Enx.NetCord.Testing.Probe -- report *", "effect": "allow" },
     { "action": "shell", "resource": "dotnet tool *", "effect": "allow" },
     { "action": "shell", "resource": "git add *", "effect": "allow" },
     { "action": "shell", "resource": "git commit *", "effect": "allow" },

@@ -57,6 +57,8 @@ vérifiés le même jour, le provider `openai` ne liste plus aucun modèle).
 | `parity-auditor` | `claude-agent/sonnet#medium` | lecture/comparaison de corpus, requêtes `jq`/`rg` |
 | `parity-status` (agent de `/parity/status`) | `claude-agent/haiku#low` | simple comptage |
 | `docs-writer` | `claude-agent/sonnet#medium` | rédaction |
+| `discord-prober` | `claude-agent/sonnet#high` | écriture des scénarios : transcription guidée par la skill `discord-probe` ; le socle sensible (masquage, fabrique des transports) est relu ligne à ligne par le `reviewer` (opus) |
+| `/probe/analyze` (agent `discord-prober`) | `claude-agent/opus#high` | l'analyse décide de ce que le fake doit devenir (ADR 0015 § 9) |
 | `/bootstrap` | `claude-agent/sonnet#medium` | scaffolding .NET simple (M0 terminé, rarement relancé) |
 | défaut du projet | `claude-agent/opus` | sessions sans agent explicite |
 
