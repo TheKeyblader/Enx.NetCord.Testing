@@ -916,6 +916,44 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   4. Un seul verrou Gateway (connexions comprises) au lieu de verrous feuilles par connexion.
 - **Réponse** : _(à remplir)_
 
+### UR-051 — Commandes d'application : taille, bornes, limite quotidienne, localisation (`test-manuel`, complète UR-048)
+
+- **Statut** : Ouvert
+- **Origine** : M2-07B (`3e1ee5e`, `d3997c8`)
+- **Concerne** : `rest.md` `POST`/`PUT`/`PATCH` de `/applications/{application_id}/commands…` et `/applications/{application_id}/guilds/{guild_id}/commands…`, `GET` des deux listes ; `errors.md` `30034`, `50035` ; tests `Rest/Commands/{CommandSizeLimitTests,CommandOptionBoundsTests,CommandLocalizedListTests,CommandDailyCreateLimitTests}`, `Conformance/Rest/CommandsConformanceTests`
+- **Hypothèse** :
+  1. Taille > 8000 caractères (`application-commands.mdx:482`) ⇒ 400 `50035`,
+     `errors._errors[0].code = APPLICATION_COMMAND_TOO_LARGE`, « Command exceeds maximum size
+     (8000) », à la racine (`N._errors` dans un `PUT`) ; code de mémoire de rapports de
+     développeurs. Comptent : nom et description de la commande et des options (récursif), nom
+     et valeur des choix **chaîne** (pas les numériques), la plus longue localisation de chaque champ.
+  2. `min_value` > `max_value` et `min_length` > `max_length` ⇒ `50035` `NUMBER_TYPE_MIN` sur
+     `options.N.max_value`/`max_length`. Les docs (`application-commands.mdx:110-113`) ne disent
+     pas que Discord refuse : le **refus lui-même** est une hypothèse.
+  3. 201ᵉ création en 24 h ⇒ **400** `30034` (alternative : 429 avec `retry_after`, la doc parlant de
+     « global rate limit » ; un 429 simulé ferait attendre NetCord pour de vrai). Un compteur pour
+     la portée globale, un par guilde ; fenêtre glissante de 24 h (pas de remise à zéro à heure
+     fixe) ; seules les créations comptent (ni éditions, ni commandes identiques d'un `PUT`, ni
+     suppressions) ; un `PUT` qui dépasserait est refusé en entier.
+  4. Listes : sans `with_localizations`, dictionnaires `*_localizations` absents et
+     `name_localized`/`description_localized` selon `X-Discord-Locale`, sinon `Accept-Language`
+     (documenté, `:1168`, `:1193`) ; pas de repli entre locales proches (`en-GB` ≠ `en-US`) ; sans
+     en-tête, aucun `*_localized`.
+- **Procédure** (application de test, jeton Bot) :
+  1. `POST /applications/$APP/commands` d'une commande de 8001 caractères ; refaire avec des choix
+     numériques et des localisations pour fixer le décompte.
+  2. `POST` avec une option `{"type":4,"min_value":10,"max_value":5}`, puis une option chaîne
+     `{"min_length":10,"max_length":5}`.
+  3. Créer/supprimer 201 commandes dans G1, puis en global ; noter statut, corps, en-têtes ;
+     vérifier l'effet d'une édition, d'une suppression, et l'heure de remise à disposition.
+  4. Commande localisée en `fr` seulement ; `GET …/commands` avec `Accept-Language: fr`, puis
+     `X-Discord-Locale: fr`, puis `?with_localizations=true`, puis `Accept-Language: fr-CA`.
+- **Résultat attendu** : celui des hypothèses 1 à 4.
+- **Si différent** : corriger `State/CommandRules.cs`, `State/FakeDiscordState.Commands.cs`,
+  `Rest/Routes/Commands/CommandValidators.cs`, `RestPipeline.ReadLocale`, `DiscordError`,
+  `rest.md`, `errors.md` et les tests cités.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 > Lot du 2026-12-02 : toutes les décisions ouvertes ont été validées en session telles que
