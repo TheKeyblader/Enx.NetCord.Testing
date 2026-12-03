@@ -832,7 +832,11 @@ internal static class CommandValidators
         }
 
         var kind = type == CommandOptionType.Integer ? "int" : "float";
-        errors.Add(path, "NUMBER_TYPE_MIN", $"{kind} value should be greater than or equal to {min}.");
+        // A whole bound is written in full ("R" would use an exponent from 1E+15); a fractional one as the shortest round-trip text.
+        var text = type == CommandOptionType.Integer || double.IsInteger(min.Value)
+            ? min.Value.ToString("F0", CultureInfo.InvariantCulture)
+            : min.Value.ToString("R", CultureInfo.InvariantCulture);
+        errors.Add(path, "NUMBER_TYPE_MIN", $"{kind} value should be greater than or equal to {text}.");
     }
 
     // `channel_types`: channel types Discord knows (the spec's `ChannelTypes` plus 16, the media channel of channel.mdx), each once.

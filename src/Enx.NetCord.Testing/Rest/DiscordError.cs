@@ -280,6 +280,11 @@ internal sealed class DiscordError
     /// 400 with code 30034: a scope (global, or one guild) already took 200 command creates in the last day. The code and message are documented;
     /// the HTTP status, and the window, are not (hypotheses, see <c>docs/parity/errors.md</c>).
     /// </summary>
+    /// <remarks>
+    /// The docs call it "a global rate limit", so Discord may answer a 429 with <c>retry_after</c> instead. 400 is kept: NetCord retries a 429 by
+    /// default (a real <c>Task.Delay</c>, outside the virtual clock) or throws <c>RestRateLimitedException</c> when retrying is off, whereas a 400 is a
+    /// <c>RestException</c> carrying the <c>30034</c> code, which the code table lists.
+    /// </remarks>
     /// <returns>The error.</returns>
     public static DiscordError MaxDailyApplicationCommandCreates()
         => new(HttpStatusCode.BadRequest, 30034, "Maximum number of daily application command creates has been reached (200)");

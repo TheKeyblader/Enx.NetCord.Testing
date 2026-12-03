@@ -120,7 +120,7 @@ public sealed class CommandDailyCreateLimitTests
     [Fact]
     [Parity(CreateRoute)]
     [Parity("30034")]
-    public async Task CreateGlobalApplicationCommandAsync_DeletingCommandsDoesNotGiveCreatesBack()
+    public async Task CreateGlobalApplicationCommandAsync_DeleteAfterCreates_DoesNotGiveCreatesBack()
     {
         await using var discord = CreateWithClock(out _);
         using var rest = discord.CreateRestClient();

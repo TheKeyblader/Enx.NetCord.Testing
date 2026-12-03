@@ -49,6 +49,21 @@ public sealed class CommandOptionBoundsTests
         Assert.Empty(await rest.GetGlobalApplicationCommandsAsync(discord.ApplicationId, cancellationToken: Ct));
     }
 
+    [Fact]
+    [Parity(CreateRoute)]
+    [Parity("50035")]
+    public async Task CreateGlobalApplicationCommandAsync_LargeIntegerBounds_WritesTheBoundWithoutAnExponent()
+    {
+        await using var discord = FakeDiscord.Create();
+
+        var exception = await SendCreateFailsAsync(
+            discord,
+            """{"type":4,"name":"n","description":"d","min_value":2000000000000000,"max_value":1000000000000000}""");
+
+        var error = Assert.Single(FieldErrors(exception, "options", "0", "max_value"));
+        Assert.Equal("int value should be greater than or equal to 2000000000000000.", error.Message);
+    }
+
     [Theory]
     [Parity(CreateRoute)]
     [InlineData(ApplicationCommandOptionType.Integer, 5, 5)]

@@ -208,7 +208,8 @@ internal sealed class RestPipeline(RestPipelineContext context)
             && explicitValues.FirstOrDefault() is { } explicitLocale
             && !string.IsNullOrWhiteSpace(explicitLocale))
         {
-            return Uri.UnescapeDataString(explicitLocale.Trim());
+            // Sent as is by Discord's own clients (not NetCord, which writes `Accept-Language` only): no unescaping.
+            return explicitLocale.Trim();
         }
 
         if (!request.Headers.TryGetValues("Accept-Language", out var languages))
@@ -219,6 +220,7 @@ internal sealed class RestPipeline(RestPipelineContext context)
         string? best = null;
         var bestQuality = -1.0;
         // NetCord URL-escapes the whole value (`Uri.EscapeDataString`, even the commas of a list), so it is unescaped before it is split.
+        // A tag with `q <= 0` or `q > 1` is ignored.
         foreach (var entry in languages.SelectMany(value => Uri.UnescapeDataString(value).Split(',')))
         {
             var parts = entry.Split(';', 2);
@@ -237,6 +239,12 @@ internal sealed class RestPipeline(RestPipelineContext context)
                 {
                     continue;
                 }
+            }
+
+            // A quality is within 0..1 (RFC 9110): `q=0` means "not acceptable", a value above 1 is malformed; both are ignored.
+            if (quality is <= 0 or > 1 || double.IsNaN(quality))
+            {
+                continue;
             }
 
             if (quality > bestQuality)

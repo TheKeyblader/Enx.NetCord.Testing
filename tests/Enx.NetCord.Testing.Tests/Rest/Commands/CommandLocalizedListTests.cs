@@ -253,6 +253,9 @@ public sealed class CommandLocalizedListTests
     [InlineData("Accept-Language", "zh-TW, fr;q=0.9", null, null, null)]
     [InlineData("Accept-Language", "*", null, null, null)]
     [InlineData("Accept-Language", "fr,zh-CN", null, null, "anniversaire")]
+    [InlineData("Accept-Language", "zh-CN;q=0, fr;q=0.5", null, null, "anniversaire")]
+    [InlineData("Accept-Language", "zh-CN;q=2, fr;q=0.5", null, null, "anniversaire")]
+    [InlineData("Accept-Language", "zh-CN;q=abc, fr;q=0.5", null, null, "anniversaire")]
     public async Task GetGlobalApplicationCommandsAsync_RawLocaleHeaders_ChooseTheLocaleDiscordDescribes(string header, string value, string? otherHeader, string? otherValue, string? expected)
     {
         using var harness = CreateRealRoutesHarness();
