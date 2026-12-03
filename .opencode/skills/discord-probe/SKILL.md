@@ -6,8 +6,8 @@ description: Outil de sonde contre le vrai Discord (ADR 0015, tools/Enx.NetCord.
 # Sonde contre le vrai Discord
 
 Référence normative : [ADR 0015](../../../docs/adr/0015-real-discord-probe-tool.md). Les noms
-de types ci-dessous suivent son « Modèle interne proposé » ; **MP-01A les remplace par les noms
-réels** du socle dès qu'il existe (section « Socle » à compléter).
+de types de ce fichier sont **les noms réels du socle** (MP-01A, section « Socle » en bas) ; ceux
+du « Modèle interne proposé » de l'ADR restent indicatifs.
 
 ## Ce que fait l'outil, et qui le lance
 
@@ -21,18 +21,25 @@ Forme canonique (seule permise aux agents) :
 
 ## Règles de sûreté (à vérifier à chaque diff)
 
-Résumé des § 2, 3 et 5 à 7 de l'ADR 0015, qui **prime** en cas de doute.
+Résumé des § 1 à § 3 et § 5 à § 7 de l'ADR 0015, qui **prime** en cas de doute.
 
 1. **Jeton** : saisi sans écho par `run`/`sweep`/`doctor`, jamais stocké ; une clé `Token` dans
    la configuration fait refuser le démarrage. Aucun argument, variable, entrée redirigée ni
    fichier pour lui.
-2. **Fabrique unique** (`LiveSession`, nom indicatif, un fichier) : seul endroit qui construit
-   `HttpClient` vers Discord, `ClientWebSocket`, `WebSocketConnectionProvider` et les clients
-   NetCord. Elle refuse (code de sortie 2) si l'entrée standard est redirigée ou si
-   `OPENCODE_SESSION_ID` est défini. Le test d'architecture (lecture des sources) le garantit ;
-   ne l'affaiblis jamais.
+2. **Fabrique unique** (`Live/LiveSession.cs`, un fichier) : seul endroit qui construit
+   `HttpClient` vers Discord, `ClientWebSocket`, `WebSocketConnectionProvider`, les clients
+   NetCord, les sources de configuration (`ConfigurationBuilder`, `AddUserSecrets`,
+   `AddEnvironmentVariables`) et lit le jeton (`ReadKey`). Chacune de ses trois entrées
+   (`LiveConfigurationStore.Load`, `.Save`, `LiveSession.OpenAsync`) appelle d'abord
+   `SessionGuard.Require` : refus (code de sortie 2) si l'entrée standard est redirigée ou si
+   `OPENCODE_SESSION_ID` est défini. Le test d'architecture (lecture des sources,
+   `LiveSessionIsolationTests`) le garantit ; ne l'affaiblis jamais. `LiveSession` et
+   `LiveConfigurationStore` ne sont nommés que dans ce fichier et dans `Program.cs`, jamais dans
+   les tests.
 3. **Ligne de commande stricte** : `list`, `plan` et `report` refusent tout argument inconnu ou
-   en trop (une permission `-- plan *` laisse passer n'importe quelle suite).
+   en trop (une permission `-- plan *` laisse passer n'importe quelle suite : `plan UR-004 run
+   UR-005` est refusé par l'outil, test à l'appui). Les noms de commande sont comparés **en
+   tenant compte de la casse** : `Run`, `DOCTOR` sont rejetés.
 4. **Tests hors ligne** : transport injecté ; aucune source de configuration, aucun transport
    réel dans `tests/Enx.NetCord.Testing.Probe.Tests/`.
 5. **Cibles** : routes et corps n'ont que des `Ref` (aucun ID littéral) ; hôte figé
@@ -56,6 +63,15 @@ Résumé des § 2, 3 et 5 à 7 de l'ADR 0015, qui **prime** en cas de doute.
    (`IWebSocketConnectionProvider.ConnectAsync.…`, dans `netcord.log` ou une exception). Précision de la forme
    « trois segments » de l'ADR § 5, issue de la relecture de MP-ADR-15. Un jeton altéré ne
    s'obtient que par `SecretRef.Altered()`.
+   **Parade contre trois identifiants .NET longs** (`IWebSocketConnectionProvider.ConnectAsync.MoveNextHelperAsyncStateMachine`
+   a la forme brute d'un jeton de bot) : la forme du jeton de bot ne compte comme une fuite que si
+   (a) le 1ᵉʳ segment, lu par groupes entiers de quatre caractères, se décode en base64url vers
+   des chiffres ASCII seulement, ou (b) l'un des trois segments contient un caractère hors
+   `[A-Za-z]`. Un vrai jeton passe toujours par (a) (son 1ᵉʳ segment est le base64 de l'ID
+   décimal du bot), donc rien n'échappe au fusible ; un nom .NET fait de seules lettres, dont le
+   1ᵉʳ segment ne décode pas en chiffres, est écarté. Un identifiant .NET qui contient un chiffre
+   (`…StateMachine2`) reste un faux positif : le fusible l'arrête, ce qui est le sens sûr
+   (`RedactionTests`).
 8. **Nettoyage** inscrit à la création de chaque ressource `probe-…`, déroulé dans un `finally`.
 9. **Confirmation** : `run` affiche bot, guildes et coûts ; pour un scénario destructeur, à
    quota, à effet d'application ou à attente de plus de 2 min, l'accord consiste à taper l'ID
@@ -109,8 +125,8 @@ Résumé des § 2, 3 et 5 à 7 de l'ADR 0015, qui **prime** en cas de doute.
 ## UR-NNN — <titre>
 
 - **Exécution** : <date UTC>, outil <version> (<commit>), plan_hash <ok | différent>
-- **Réponse proposée** (à coller dans le point) :
-  > <date> — sonde (<commit>) : 1 ⇒ <observé> (conforme) ; 2 ⇒ <observé> (différent : …) ; …
+- **Réponse proposée** (à coller dans le point, format imposé par `docs/user-review.md`) :
+  > Observé le AAAA-MM-JJ (sonde) : 1 ⇒ <observé> (conforme) ; 2 ⇒ <observé> (différent : …) ; …
 - **Écarts** : <étape> — attendu <…>, observé <…> → à changer : <fichier/règle du fake>, <test>
 - **Parité** : <ligne> : note « à confirmer (UR-NNN) » à retirer | à remplacer par « … »
 - **À relancer** : `run UR-NNN --steps 3,5` — <raison>
@@ -118,7 +134,158 @@ Résumé des § 2, 3 et 5 à 7 de l'ADR 0015, qui **prime** en cas de doute.
 - **Statut proposé du point** : Traité | reste Ouvert (<pourquoi>)
 ```
 
-## Socle (à compléter par MP-01A)
+## Socle (MP-01A)
 
-Noms réels des types, structure des dossiers, API de déclaration d'un scénario avec un exemple
-complet (REST pur, UR-004), commandes de test, pièges rencontrés.
+### Dossiers et noms réels
+
+```text
+tools/Enx.NetCord.Testing.Probe/        tout `internal`, TreatWarningsAsErrors, UserSecretsId fixe
+  Program.cs                            composition ; seul fichier, avec Live/, à nommer LiveSession
+  Cli/         CommandLine (stricte) · ProbeApp (dispatch, codes de sortie) · ProbeServices
+               (IProbeConsole, IProbeSession, IConfigurationStore, ProbeRefusalException)
+  Commands/    OfflineCommands (list, plan, report) · RunCommand · DoctorCommand · SweepCommand ·
+               ConfigureCommand · Preflight (users/@me, applications/@me, users/@me/guilds)
+  Configuration/ ProbeConfiguration (IDs, liste blanche, refus d'une clé *Token*)
+  Execution/   ScenarioRunner · RunState + RequestFactory · ExpectationEvaluator · JsonPath
+  Journal/     Redactor (registre, balayage, fusible) · JournalWriter (+ BufferedJournal, NullJournal) ·
+               BodySanitizer · SummaryWriter · LogLocator
+  Live/        LiveSession.cs (SEUL fichier qui nomme les transports réels et les sources de
+               configuration) · SessionGuard.cs (décision pure, testable)
+  Model/       Ref · SecretRef · ProbeRoute · ProbeJson · ScenarioBuilder + StepBuilder · Expectations
+               (Expect, Json, RestExpectation) · Cost · ProbePlan · Verdict
+  Plan/        PlanRenderer (rendu + plan_hash) · CostAnalyzer
+  Rest/        ProbeHttpHandler (le DelegatingHandler unique) · HandlerRestTransport ·
+               TargetPolicy · RestRuntime (+ ProbeCredentials, InvalidResponseBudget) · RestTypes
+  Scenarios/   IProbeScenario · ScenarioCatalog (à la main) · UrNNN<Sujet>.cs
+tests/Enx.NetCord.Testing.Probe.Tests/ xUnit v3, `using Xunit` global, TestSupport.cs (Ids, FakeTokens,
+               MemoryJournal, ScriptedTransport, StubHandler, VirtualTime, ScriptedConsole, FakeSession)
+```
+
+Le transport REST est derrière `IProbeRestTransport`. Le chemin réel est
+`HandlerRestTransport(HttpMessageInvoker)` → `ProbeHttpHandler` (hôte figé
+`https://discord.com/api/v10/`, `TargetPolicy`, jeton ajouté **ici** seulement, un `rest` entrée par
+tentative, 429 attendu par `TimeProvider`, `X-RateLimit-Remaining: 0` ⇒ attente du `Reset-After`, 250 ms
+entre deux requêtes, un 401 inattendu ou le budget de 100 réponses invalides ⇒ `ProbeAbortException`).
+Les tests passent `HttpMessageInvoker` + `StubHandler` : ils ne nomment jamais `HttpClient`.
+
+### Déclarer un scénario (API réelle)
+
+`IProbeScenario.Describe(ScenarioBuilder)` : `Guild("G1")`, `Channel("CH2")`, `User("Operator")`,
+`Application`, `Bot`, `Unknown` (l'ID `1`) donnent des `Ref` ; `TempTextChannel(guild, "ur004", replaces: "CH1")`
+crée le salon `probe-ur004-<run>` avant l'étape 1 et inscrit sa suppression (la substitution générale
+s'affiche `replaces $CH1 -> {channel}`) ; `Costs(Cost.Quota(…), Cost.Destructive(…))` ; `Deviation("…")` ;
+`Step("1.a", "titre")` rend un `StepBuilder`, un seul déclencheur parmi `Rest(method, $"/route/{ref}", auth)`,
+`Wait(duration, reason)`, `NotAutomated(reason)`.
+
+Autour de `Rest` : `Json($$"""{…}""")` (un `Ref` y devient une chaîne JSON entre guillemets, jamais de
+`SecretRef`), `Query`, `Header` (seulement `X-Audit-Log-Reason`, `X-Discord-Locale`, `Accept-Language`),
+`KeepAllowedMentions()` (sinon `allowed_mentions: {"parse": []}` est ajouté aux messages),
+`Capture("id", out var dm)` (nom du `Ref` = nom de la variable), `CaptureSecret("token", "interaction-token", out var t)`,
+`Observe(nom, "chemin.pointé[0]")` (`$` = tout le corps), `Expect(…)`.
+
+Attendus : `Expect.Status(400).Code(50035).FieldError("rate_limit_per_user", "NUMBER_TYPE_MIN", "message exact")`
+(`FieldErrorPresent(path)` : n'importe quelle erreur sur le champ), `.WithBody("type", Json.Is(1))`
+(`Json.Is(long|string|bool|Ref)`, `Json.Null`, `Json.Present`, `Json.Absent`, `Json.AbsentOrNull`),
+`.Or("access checked first", Expect.Status(403).Code(50001))` (une alternative reconnue reste un
+`mismatch`, citée). Verdict d'étape = le pire de ses attentes : mismatch > inconclusive > match > observed.
+
+Exemple complet, REST pur, UR-004 (`Scenarios/Ur004PatchChannel.cs`, extrait des étapes 1.a, 2.b, 3.b, 4) :
+
+```csharp
+internal sealed class Ur004PatchChannel : IProbeScenario
+{
+    public string Id => "UR-004";
+    public string Title => "PATCH /channels/{channel_id}: messages and order of errors";
+
+    public void Describe(ScenarioBuilder scenario)
+    {
+        var g1 = scenario.Guild("G1");
+        var ch2 = scenario.Channel("CH2");
+        var operatorUser = scenario.User("Operator");
+        var channel = scenario.TempTextChannel(g1, "ur004", replaces: "CH1");   // $CH1 of the procedure
+
+        scenario.Step("1.a", "rate_limit_per_user below the minimum")
+            .Rest(HttpMethod.Patch, $"/channels/{channel}")
+            .Json($$"""{"rate_limit_per_user": -1}""")
+            .Expect(Expect.Status(400).Code(50035)
+                .FieldError("rate_limit_per_user", "NUMBER_TYPE_MIN", "int value should be greater than or equal to 0."));
+
+        scenario.Step("2.b", "unknown parent")
+            .Rest(HttpMethod.Patch, $"/channels/{channel}")
+            .Json($$"""{"parent_id": {{scenario.Unknown}} }""")                 // rendered {"parent_id":"1"}
+            .Expect(Expect.Status(400).Code(50035).FieldError("parent_id", "CHANNEL_PARENT_INVALID"))
+            .Observe("parent error message", "errors.parent_id._errors[0].message");
+
+        scenario.Step("3.b", "structural error on a channel of a guild without the bot")
+            .Rest(HttpMethod.Patch, $"/channels/{ch2}")                         // $CH2 is not substituted
+            .Json($$"""{"rate_limit_per_user": -1}""")
+            .Expect(Expect.Status(400).Code(50035).Or("access checked first", Expect.Status(403).Code(50001)));
+
+        scenario.Step("4.a", "open a 1:1 DM with the operator")
+            .Rest(HttpMethod.Post, $"/users/@me/channels")
+            .Json($$"""{"recipient_id": {{operatorUser}} }""")
+            .Capture("id", out var dm)
+            .Expect(Expect.Status(200).WithBody("type", Json.Is(1)));
+
+        scenario.Step("4.b", "PATCH the name of the DM")
+            .Rest(HttpMethod.Patch, $"/channels/{dm}")
+            .Json($$"""{"name": "x"}""")
+            .Expect(Expect.Status(200).WithBody("id", Json.Is(dm)).WithBody("name", Json.AbsentOrNull));
+    }
+}
+```
+
+Le scénario complet a 11 étapes (1.a à 1.d, 2.a, 2.b, 3.a, 3.b, 4.a, 4.b, 5) ; `plan UR-004` en donne le
+rendu et le `plan_hash`. Le DM de 4.a n'est pas supprimé (un DM ne se supprime pas, il se ferme) : il est
+rouvert à chaque exécution.
+
+### Commandes de test et de relecture
+
+```bash
+dotnet build -c Release                                    # sans warning, toute la solution
+dotnet test tests/Enx.NetCord.Testing.Probe.Tests          # hors ligne, aucun transport réel
+dotnet test --filter "FullyQualifiedName~Architecture"     # le test de la fabrique unique
+dotnet format --verify-no-changes
+dotnet run --project tools/Enx.NetCord.Testing.Probe -- list
+dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan UR-004 [--steps 1,3]
+dotnet run --project tools/Enx.NetCord.Testing.Probe -- report <journal.jsonl>   # régénère le .md à côté
+```
+
+`plan` n'ouvre ni configuration ni jeton ; `--steps` filtre l'affichage mais le `plan_hash` est celui du
+plan entier (celui du journal). Jamais `run`, `sweep`, `doctor`, `configure`.
+
+### Journal : entrées en plus de l'ADR
+
+`resource` (`alias`, `id`, `created`) : une ressource temporaire ou une capture, utilisée par le résumé pour
+remplacer les IDs par des alias ; `setup` (`resource`, `resource_kind`, `outcome`, `reason`) ; `expectation`
+porte aussi `expected_text` / `observed_text` (une ligne, pour le résumé) ; `observation` porte `path`.
+Un champ de `fields` ne peut pas s'appeler `seq`, `at`, `kind` ni `step` (réservés, `ArgumentException`).
+Avec `ScenarioRunner`, un 429 attendu (`Expect.Status(429)` en attente principale) n'est jamais rejoué.
+
+### Pièges
+
+- **Chaînes brutes interpolées** : `$$"""{"a": {{x}}}"""` ne compile pas (CS9007, une suite de `}` en
+  contenu doit être plus courte que le nombre de `$`) : écrire `{{x}} }` avec une espace. Pour un JSON dense
+  en tests, construire un `JsonObject`.
+- **Un `Ref` ne se passe jamais en chaîne** : un trou de route n'accepte que `Ref` et `SecretRef` ; un
+  segment littéral fait de chiffres (même `1`) est une erreur de plan, `scenario.Unknown` vaut `1`.
+- **`UserSecretsId`** fixe (`enx-netcord-testing-probe`) : le fichier est
+  `~/.microsoft/usersecrets/enx-netcord-testing-probe/secrets.json`, jamais lu par un agent.
+- **Version avec commit** : `ProbeSourceRevision` (cible MSBuild de la `.csproj`) exécute `git rev-parse`
+  et ajoute `-dirty` si l'arbre est modifié ; hors dépôt git la version reste `1.0.0`.
+- **Tests** : `FakeTimeProvider` + `VirtualTime.CompleteAsync` pour toute attente (429, pacing, `Wait`) ; les
+  IDs de `Ids` et les jetons de `FakeTokens` sont synthétiques ; `ProbeConfiguration.FromPairs` remplace
+  toute source de configuration ; ne nomme ni `LiveSession`, ni `HttpClient`, ni `ConfigurationBuilder`
+  (le test d'architecture échoue, commentaires et chaînes exceptés).
+- **Un secret de route doit être inscrit avant la requête** : `RequestFactory` inscrit les jetons altérés,
+  `ScenarioRunner` les secrets capturés, le handler les jetons `token`/`url` de webhook vus dans une
+  réponse ; un jeton qui n'entre par aucune de ces trois portes arrête l'exécution par le fusible.
+- **Code de sortie** : 0 allée au bout (écarts compris), 1 interrompue (Ctrl+C, budget, 401 inattendu,
+  fusible), 2 refus d'une garde, de la ligne de commande ou de la configuration.
+
+### Laissé à MP-03 et MP-04
+
+Les déclencheurs `Connect`/`Disconnect`, `Raw`, `NetCord` et `Human` (et `GatewayHandle`, `Interaction.…`,
+`ExpectDispatches`, `GuildOnShard`, `TempMessage`, `TempGuildCommand`, `HumanCompletion.On(handle)` qui rend
+le type dérivé) ne sont pas encore posés : ils n'ont pas de forme déclarative ici, le budget d'`IDENTIFY` du
+plan vaut 0. Le multipart (UR-042), `ProbeText` et le décorateur de journal Gateway viennent avec eux.
