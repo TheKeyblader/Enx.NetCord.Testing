@@ -275,7 +275,7 @@ internal static class CommandValidators
         var type = FormValidation.ReadOptionalInteger(root, "type", int.MinValue, int.MaxValue, errors) ?? CommandType.ChatInput;
         if (!allowedTypes.Contains(type))
         {
-            AddChoices(errors, "type", allowedTypes);
+            FormValidation.AddChoices(errors, "type", allowedTypes);
             return null;
         }
 
@@ -372,7 +372,7 @@ internal static class CommandValidators
         var handler = FormValidation.ReadOptionalInteger(root, "handler", int.MinValue, int.MaxValue, errors);
         if (handler is not null && handler is not (1 or 2))
         {
-            AddChoices(errors, "handler", [1, 2]);
+            FormValidation.AddChoices(errors, "handler", [1, 2]);
             return null;
         }
 
@@ -488,7 +488,7 @@ internal static class CommandValidators
             }
             else if (!allowed.Contains(value))
             {
-                AddChoices(errors, path, allowed);
+                FormValidation.AddChoices(errors, path, allowed);
                 valid = false;
             }
             else
@@ -602,7 +602,7 @@ internal static class CommandValidators
         };
         if (!allowed.Contains(type))
         {
-            AddChoices(errors, "type", allowed);
+            FormValidation.AddChoices(errors, "type", allowed);
             return null;
         }
 
@@ -860,7 +860,7 @@ internal static class CommandValidators
             }
             else if (!ChannelTypeValues.Contains(value))
             {
-                AddChoices(errors, path, ChannelTypeValues);
+                FormValidation.AddChoices(errors, path, ChannelTypeValues);
                 valid = false;
             }
             else
@@ -922,7 +922,4 @@ internal static class CommandValidators
         value = 0;
         return false;
     }
-
-    private static void AddChoices(FormErrors errors, string path, IEnumerable<int> allowed)
-        => errors.Add(path, "BASE_TYPE_CHOICES", $"Value must be one of ({string.Join(", ", allowed.Select(v => v.ToString(CultureInfo.InvariantCulture)))}).");
 }

@@ -184,7 +184,7 @@ internal static class GuildValidators
             var type = FormValidation.ReadOptionalInteger(root, "type", int.MinValue, int.MaxValue, errors);
             if (type is { } typeValue && typeValue != ChannelValidators.MediaChannelType && !ChannelValidators.GuildChannelTypes.Contains(typeValue))
             {
-                ChannelValidators.AddChoices(errors, "type", ChannelValidators.GuildChannelTypes);
+                FormValidation.AddChoices(errors, "type", ChannelValidators.GuildChannelTypes);
                 type = null;
             }
 
@@ -346,7 +346,7 @@ internal static class GuildValidators
         var locale = FormValidation.ReadNullableString(root, "preferred_locale", errors, out _);
         if (locale is not null && !Locales.Contains(locale, StringComparer.Ordinal))
         {
-            errors.Add("preferred_locale", "BASE_TYPE_CHOICES", $"Value must be one of ({string.Join(", ", Locales.Select(l => $"'{l}'"))}).");
+            FormValidation.AddChoices(errors, "preferred_locale", Locales);
             return null;
         }
 

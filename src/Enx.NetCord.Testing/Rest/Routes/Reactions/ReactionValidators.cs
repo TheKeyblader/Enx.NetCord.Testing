@@ -103,10 +103,7 @@ internal static class ReactionValidators
         var type = FormValidation.ReadQueryInteger(request, "type", int.MinValue, int.MaxValue, errors);
         if (type is { } value && !ReactionTypes.Contains(value))
         {
-            errors.Add(
-                "type",
-                "BASE_TYPE_CHOICES",
-                $"Value must be one of ({string.Join(", ", ReactionTypes.Select(choice => choice.ToString(CultureInfo.InvariantCulture)))}).");
+            FormValidation.AddChoices(errors, "type", ReactionTypes);
         }
 
         var after = FormValidation.ReadQuerySnowflake(request, "after", errors);

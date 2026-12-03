@@ -129,8 +129,7 @@ internal static class InteractionCallbackValidators
         var type = FormValidation.ReadOptionalInteger(root, "type", int.MinValue, int.MaxValue, errors);
         if (type is { } value && Array.IndexOf(CallbackTypes, value) < 0)
         {
-            var choices = string.Join(", ", CallbackTypes.Select(t => t.ToString(CultureInfo.InvariantCulture)));
-            errors.Add("type", "BASE_TYPE_CHOICES", $"Value must be one of ({choices}).");
+            FormValidation.AddChoices(errors, "type", CallbackTypes);
             return null;
         }
 

@@ -111,8 +111,9 @@ internal sealed class DiscordError
     public static DiscordError InvalidInteractionCallbackType(IEnumerable<int> allowed)
     {
         ArgumentNullException.ThrowIfNull(allowed);
-        var choices = string.Join(", ", allowed.Select(type => type.ToString(CultureInfo.InvariantCulture)));
-        return InvalidFormBody(new FormErrors().Add("type", "BASE_TYPE_CHOICES", $"Value must be one of ({choices})."));
+        var errors = new FormErrors();
+        FormValidation.AddChoices(errors, "type", allowed.ToArray());
+        return InvalidFormBody(errors);
     }
 
     /// <summary>

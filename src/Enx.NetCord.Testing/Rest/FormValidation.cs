@@ -38,6 +38,74 @@ internal static class FormValidation
     /// <returns>The message, <c>Value "{raw}" is not snowflake.</c>.</returns>
     public static string NotSnowflakeMessage(string raw) => $"Value \"{raw}\" is not snowflake.";
 
+    /// <summary>Formats integer choices as Discord prints a tuple: <c>(0,)</c> for one value, <c>(0, 5)</c> for several, <c>()</c> for none.</summary>
+    /// <param name="choices">The values the field may take, in the order to print.</param>
+    /// <returns>The tuple text, without the sentence around it.</returns>
+    public static string FormatChoices(ReadOnlySpan<int> choices)
+    {
+        var builder = new System.Text.StringBuilder("(");
+        for (var i = 0; i < choices.Length; i++)
+        {
+            if (i > 0)
+            {
+                builder.Append(", ");
+            }
+
+            builder.Append(choices[i].ToString(CultureInfo.InvariantCulture));
+        }
+
+        if (choices.Length == 1)
+        {
+            builder.Append(',');
+        }
+
+        return builder.Append(')').ToString();
+    }
+
+    /// <summary>Formats string choices the same way, each in single quotes: <c>('a',)</c> for one value, <c>('a', 'b')</c> for several.</summary>
+    /// <param name="choices">The values the field may take, in the order to print.</param>
+    /// <returns>The tuple text, without the sentence around it.</returns>
+    public static string FormatChoices(ReadOnlySpan<string> choices)
+    {
+        var builder = new System.Text.StringBuilder("(");
+        for (var i = 0; i < choices.Length; i++)
+        {
+            if (i > 0)
+            {
+                builder.Append(", ");
+            }
+
+            builder.Append('\'').Append(choices[i]).Append('\'');
+        }
+
+        if (choices.Length == 1)
+        {
+            builder.Append(',');
+        }
+
+        return builder.Append(')').ToString();
+    }
+
+    /// <summary>Adds a <c>BASE_TYPE_CHOICES</c> error, <c>Value must be one of (…).</c>, at a path. The only writer of that message for integers.</summary>
+    /// <param name="errors">The collector.</param>
+    /// <param name="path">The path of the field.</param>
+    /// <param name="choices">The values the field may take.</param>
+    public static void AddChoices(FormErrors errors, string path, ReadOnlySpan<int> choices)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        errors.Add(path, "BASE_TYPE_CHOICES", $"Value must be one of {FormatChoices(choices)}.");
+    }
+
+    /// <summary>Adds a <c>BASE_TYPE_CHOICES</c> error at a path for a field that takes strings (single-quoted, a hypothesis of form: only the integer tuple is observed).</summary>
+    /// <param name="errors">The collector.</param>
+    /// <param name="path">The path of the field.</param>
+    /// <param name="choices">The values the field may take.</param>
+    public static void AddChoices(FormErrors errors, string path, ReadOnlySpan<string> choices)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        errors.Add(path, "BASE_TYPE_CHOICES", $"Value must be one of {FormatChoices(choices)}.");
+    }
+
     /// <summary>Validates that a route parameter is a snowflake.</summary>
     /// <param name="request">The request.</param>
     /// <param name="parameterName">The template parameter name, such as <c>user_id</c>; it is the path of the error.</param>

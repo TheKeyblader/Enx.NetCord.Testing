@@ -115,10 +115,7 @@ internal static class MessageFormReaders
                         parseEveryone = true;
                         break;
                     default:
-                        scope.Add(
-                            $"parse.{index.ToString(CultureInfo.InvariantCulture)}",
-                            "BASE_TYPE_CHOICES",
-                            $"Value must be one of ({string.Join(", ", ParseTypes.Select(t => $"'{t}'"))}).");
+                        FormValidation.AddChoices(scope, $"parse.{index.ToString(CultureInfo.InvariantCulture)}", ParseTypes);
                         break;
                 }
 
