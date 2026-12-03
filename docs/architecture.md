@@ -379,6 +379,32 @@
   dans le premier et un intervalle hors de 1 ms à 4 294 967 294 ms pour le second.
 - **AOT** : sérialisation source-generated, sans réflexion ([ADR 0006 — Sérialisation](adr/0006-wire-serialization.md)).
 
+## Outils (hors packages)
+
+`tools/` ne contient rien de publié, et rien de `src/`, `tests/` ou `samples/` ne s'y réfère
+(sauf les tests de l'outil de sonde).
+
+- `tools/generate-route-inventory.py` : dérive `Rest/RouteInventory.g.cs` de la spec épinglée
+  ([ADR 0005](adr/0005-rest-routing-and-pipeline.md), `docs/parity/sources.md`).
+- `tools/Enx.NetCord.Testing.Probe/` ([ADR 0015 — Outil de sonde](adr/0015-real-discord-probe-tool.md),
+  **proposée**) : console `net10.0` qui déroule les points `test-manuel` de
+  `docs/user-review.md` contre le **vrai** Discord. C'est le seul endroit du dépôt qui parle à
+  Discord. Compilé par la CI, jamais exécuté par elle ni par `dotnet test`.
+  - Un scénario par point UR, déclaratif : étapes numérotées comme la procédure, IDs
+    symboliques (`$G1`, ressources temporaires `probe-…`, captures), résultat attendu en données.
+    Un verdict par attente : conforme, différent, non concluant, relevé.
+  - REST brut par `HttpClient` (statut, `code`, arbre `errors`, en-têtes de quota), séquentiel,
+    429 respectés. Gateway : `GatewayClient` NetCord dont l'`IWebSocketConnectionProvider` est
+    décoré pour journaliser chaque frame, ou `ClientWebSocket` nu pour les points de protocole.
+  - Journal JSONL et résumé Markdown dans `probe-logs/` (ignoré par git : IDs privés) ; jetons
+    masqués par registre, balayage et fusible.
+  - Secrets par `dotnet user-secrets` ou variables d'environnement ; jetons de bot seulement.
+  - `list`, `plan` (le dry-run) et `report` sont hors ligne et sans secrets : l'agent
+    `discord-prober` s'en sert. `run`, `sweep`, `doctor` et `configure` exigent un terminal
+    interactif : seul l'utilisateur les lance.
+  - Ne référence pas `Enx.NetCord.Testing`. Le rejeu d'un scénario contre le fake est reporté
+    (MP-06).
+
 ## Arborescence `src/Enx.NetCord.Testing/`
 
 ```
