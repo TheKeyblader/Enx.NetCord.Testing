@@ -17,8 +17,8 @@ namespace Enx.NetCord.Testing.Rest.Routes.Interactions;
 /// must be a callback type of the spec. <c>data</c> is read for the types that have one: a message for 4, 5 and 7 (4 must not be empty:
 /// <c>50006</c>), choices for 8 (at most 25), a modal for 9; it is ignored for 1, 6, 12 and 13. Components and polls are accepted but not
 /// modeled. The message readers are the ones of the message routes (<see cref="MessageFormReaders"/>, embeds through
-/// <see cref="EmbedValidation"/>), with two historical differences kept as explicit parameters: no <c>allowed_mentions</c>
-/// <c>parse</c>/list exclusivity check and no <c>title</c> length bound on attachments.
+/// <see cref="EmbedValidation"/>), with the same rules as the followups and <c>@original</c> since M2-03: <c>allowed_mentions</c>
+/// <c>parse</c> exclusive with its lists, and the <c>title</c> of an attachment bounded (hypothesis UR-042).
 /// </remarks>
 internal static class InteractionCallbackValidators
 {
@@ -158,8 +158,9 @@ internal static class InteractionCallbackValidators
         var tts = FormValidation.ReadOptionalBoolean(root, "tts", scope) ?? false;
         var flags = FormValidation.ReadOptionalInteger(root, "flags", int.MinValue, int.MaxValue, scope);
         var embeds = EmbedValidation.ReadEmbeds(root, scope, out var embedsPresent);
-        var allowedMentions = MessageFormReaders.ReadAllowedMentions(root, scope, rejectParseWithList: false);
-        var (metadata, retained) = MessageFormReaders.ReadAttachmentMetadata(root, files, scope, checkTitleLength: false, out _);
+        // The rules of the message routes, as for the followups and @original (hypothesis UR-042, M2-03).
+        var allowedMentions = MessageFormReaders.ReadAllowedMentions(root, scope, rejectParseWithList: true);
+        var (metadata, retained) = MessageFormReaders.ReadAttachmentMetadata(root, files, scope, checkTitleLength: true, out _);
         if (FormValidation.TryReadArray(root, "components", scope, out var components))
         {
             FormValidation.CheckMaxCount(components.GetArrayLength(), "components", 40, scope);

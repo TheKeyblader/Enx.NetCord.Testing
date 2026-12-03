@@ -41,6 +41,13 @@ public sealed class RestIsolationTests
         // route, keyed by the interaction ID alone, an observation that no handler reads. GetInteractionOutcome, which reads it back,
         // stays forbidden to Rest/.
         nameof(FakeDiscordState.RecordInteractionCallbackRefusal),
+        // Token-scoped routes of an interaction (M2-03: /webhooks/{application_id}/{token}, …/messages/@original, …/messages/{message_id}):
+        // the scope is the interaction resolved by its token, a message is read only if it belongs to that interaction, and the bot's
+        // membership is not checked (ADR 0007, § 3; ADR 0004 amendment 04B; amendment 04F: a bot removed from the guild still answers).
+        nameof(FakeDiscordState.CreateInteractionFollowup),
+        nameof(FakeDiscordState.GetInteractionWebhookMessage),
+        nameof(FakeDiscordState.EditInteractionWebhookMessage),
+        nameof(FakeDiscordState.DeleteInteractionWebhookMessage),
     ];
 
     private const BindingFlags InstanceMembers =
@@ -109,6 +116,7 @@ public sealed class RestIsolationTests
             nameof(FakeDiscordState.CreateGuild),
             nameof(FakeDiscordState.TakeProjection),
             nameof(FakeDiscordState.GetInteractionOutcome),
+            nameof(FakeDiscordState.HasInteraction),
         ];
 
         Assert.All(mustBeForbidden, name => Assert.Contains(name, Forbidden));

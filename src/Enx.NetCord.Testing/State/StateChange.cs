@@ -75,7 +75,17 @@ internal sealed record MessageEdited(
     UserSnapshot Author,
     MemberSnapshot? AuthorMember) : StateChange(Number);
 
-internal sealed record MessageDeleted(long Number, ulong? GuildId, ulong ChannelId, ulong MessageId)
+/// <summary>
+/// A message was deleted (the Gateway turns it into <c>MESSAGE_DELETE</c>). <see cref="IsEphemeral"/> tells an ephemeral interaction message
+/// apart, since the fact carries IDs only: the Gateway shapes its dispatch like the other facts of an ephemeral message (intent
+/// <c>DIRECT_MESSAGES</c>, no <c>guild_id</c>; ADR 0007, amendment 07B, § 2, M3-03).
+/// </summary>
+/// <param name="Number">The change number.</param>
+/// <param name="GuildId">The guild of the channel, or <see langword="null"/> in a DM.</param>
+/// <param name="ChannelId">The channel ID.</param>
+/// <param name="MessageId">The message ID.</param>
+/// <param name="IsEphemeral">Whether the message was an ephemeral interaction message (flag 64), kept apart from its channel.</param>
+internal sealed record MessageDeleted(long Number, ulong? GuildId, ulong ChannelId, ulong MessageId, bool IsEphemeral = false)
     : StateChange(Number);
 
 /// <summary>Several messages of one channel were deleted at once (the Gateway turns it into <c>MESSAGE_DELETE_BULK</c>).</summary>

@@ -1,0 +1,89 @@
+using System.Net;
+using Enx.NetCord.Testing.Rest.Routes.Messages;
+using Enx.NetCord.Testing.Serialization;
+using Enx.NetCord.Testing.State;
+
+namespace Enx.NetCord.Testing.Rest.Routes.Webhooks;
+
+/// <summary>
+/// The handlers of the token-scoped webhook routes, in their interaction part (M2-03; ADR 0007, § 3 and 5; amendment 07B, § 4): the original
+/// response (<c>GET</c>, <c>PATCH</c>, <c>DELETE …/messages/@original</c>), the followups (<c>POST /webhooks/{webhook_id}/{webhook_token}</c>)
+/// and the messages of the interaction (<c>GET</c>, <c>PATCH</c>, <c>DELETE …/messages/{message_id}</c>).
+/// </summary>
+/// <remarks>
+/// One handler per key, shared with the ordinary webhooks of M4-REST-02: when <c>webhook_id</c> is the application ID, the token is an
+/// interaction token; otherwise it names a webhook, and since the fake has none yet, the answer is 404 <c>10015</c>. The routes are
+/// token-scoped (ADR 0004, amendment 04B): the handlers resolve nothing through <c>GuildAccess</c>, pass no <see cref="StateCaller"/>, accept
+/// the anonymous caller and do not check the bot's membership. The rules that depend on the state are applied by the state operations, in
+/// order: webhook, token (<c>50027</c>), initial response (<c>10015</c>), then channel (<c>10003</c>, followup) or message (<c>10008</c>).
+/// </remarks>
+internal static class WebhookRoutes
+{
+    private const string ExecuteKey = "POST /webhooks/{webhook_id}/{webhook_token}";
+    private const string OriginalTemplate = "/webhooks/{webhook_id}/{webhook_token}/messages/@original";
+    private const string MessageTemplate = "/webhooks/{webhook_id}/{webhook_token}/messages/{message_id}";
+
+    /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
+    public static IReadOnlyList<RouteBinding> Bindings { get; } =
+    [
+        RouteBinding.Of(ExecuteKey, Execute, WebhookValidators.ValidateExecute),
+        RouteBinding.Of("GET " + OriginalTemplate, GetMessage, WebhookValidators.ValidateMessageRoute),
+        RouteBinding.Of("PATCH " + OriginalTemplate, EditMessage, WebhookValidators.ValidateEdit),
+        RouteBinding.Of("DELETE " + OriginalTemplate, DeleteMessage, WebhookValidators.ValidateMessageRoute),
+        RouteBinding.Of("GET " + MessageTemplate, GetMessage, WebhookValidators.ValidateMessageRoute),
+        RouteBinding.Of("PATCH " + MessageTemplate, EditMessage, WebhookValidators.ValidateEdit),
+        RouteBinding.Of("DELETE " + MessageTemplate, DeleteMessage, WebhookValidators.ValidateMessageRoute),
+    ];
+
+    // A followup: "wait is always true" (receiving-and-responding.mdx:477), so the message is returned whatever the query says.
+    private static RestResult Execute(FakeRestRequest request)
+    {
+        var payload = request.GetPayload<WebhookMessageRequest>();
+        var outcome = request.State.CreateInteractionFollowup(payload.Route.WebhookId, payload.Route.Token, payload.Message);
+        return ToMessageResult(request, outcome);
+    }
+
+    private static RestResult GetMessage(FakeRestRequest request)
+    {
+        var route = request.GetPayload<WebhookRoute>();
+        return ToMessageResult(request, request.State.GetInteractionWebhookMessage(route.WebhookId, route.Token, route.MessageId));
+    }
+
+    private static RestResult EditMessage(FakeRestRequest request)
+    {
+        var payload = request.GetPayload<WebhookMessageRequest>();
+        var outcome = request.State.EditInteractionWebhookMessage(payload.Route.WebhookId, payload.Route.Token, payload.Route.MessageId, payload.Message);
+        return ToMessageResult(request, outcome);
+    }
+
+    private static RestResult DeleteMessage(FakeRestRequest request)
+    {
+        var route = request.GetPayload<WebhookRoute>();
+        var outcome = request.State.DeleteInteractionWebhookMessage(route.WebhookId, route.Token, route.MessageId);
+        return outcome.Refusal is { } refusal ? ToError(refusal) : RestResult.NoContent();
+    }
+
+    private static RestResult ToMessageResult(FakeRestRequest request, InteractionWebhookOutcome outcome)
+    {
+        if (outcome.Refusal is { } refusal)
+        {
+            return ToError(refusal);
+        }
+
+        var message = outcome.Message ?? throw new InvalidOperationException("An accepted token route carries its message.");
+        return RestResult.Ok(MessageWire.ToResponse(message, request.State.FindUser), FakeDiscordJsonContext.Default.MessageResponse);
+    }
+
+    /// <summary>Gets the catalog error of a refusal of a token-scoped route (statuses and codes: see <c>docs/parity/errors.md</c>).</summary>
+    /// <param name="refusal">The refusal.</param>
+    /// <returns>The error.</returns>
+    internal static DiscordError ToError(InteractionWebhookRefusal refusal) => refusal switch
+    {
+        InteractionWebhookRefusal.UnknownWebhook or InteractionWebhookRefusal.NotAcknowledged => DiscordError.UnknownWebhook(),
+        InteractionWebhookRefusal.InvalidToken => DiscordError.InvalidWebhookToken(),
+        InteractionWebhookRefusal.UnknownChannel => DiscordError.UnknownChannel(),
+        InteractionWebhookRefusal.UnknownMessage => DiscordError.UnknownMessage(),
+        InteractionWebhookRefusal.EmptyMessage => DiscordError.EmptyMessage(),
+        _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, "Unknown refusal."),
+    };
+}

@@ -68,14 +68,16 @@ description: Recette pour ajouter un type d'interaction (slash/user/message comm
     `StateCaller`, portée du jeton ; `Token` `null` = entrée inline). Ordre : existence/jeton →
     3 s (`InitialResponseDeadline`, borne exclusive, comparé jamais attendu) → acquittement →
     `AllowedCallbackTypes(interactionType)` → état (salon, message du composant).
-  - Corps de message (callback 4/5/7, et en M2-03 followups et `@original`) : lire par les lecteurs
-    partagés de `Rest/MessageFormReaders.cs` (`TryReadBody`, `ReadAllowedMentions`,
-    `ReadAttachmentMetadata`, `ReadFiles`), jamais par une copie. Les deux paramètres
-    `rejectParseWithList` (exclusivité `parse`/listes d'`allowed_mentions`, `50035`) et
-    `checkTitleLength` (borne de `title` des pièces jointes) se choisissent **selon la règle
-    Discord** de la route, pas pour reproduire une ancienne copie : `false` pour le callback
-    aujourd'hui (écart historique), `true` visé pour le callback, les followups et `@original`
-    (hypothèse UR-042, M2-03).
+  - Corps de message (callback 4/5/7, followups, `@original`, `…/messages/{message_id}`) : lire par
+    les lecteurs partagés de `Rest/MessageFormReaders.cs` (`TryReadBody`, `ReadAllowedMentions`,
+    `ReadNewAttachments` ou `ReadAttachmentMetadata` + `ReadFiles`), jamais par une copie. Les deux
+    paramètres `rejectParseWithList` (exclusivité `parse`/listes d'`allowed_mentions`, `50035`
+    `MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE`) et `checkTitleLength` (`title` ≤ 1024) valent
+    **`true` partout depuis M2-03** : callback, followups et `@original` suivent les routes de
+    messages (hypothèse **UR-042**). Une future route de message (webhooks M4-REST-02) choisit sa
+    valeur par la règle de Discord, pas par copie. (`Rest/MessageFormReaders.cs` est hors du
+    périmètre de cet agent : son commentaire XML sur le callback « historique » reste à corriger
+    par le rest-implementer.)
   - **Refus gardés dans l'état (amendement 07B § 5, M2-16/M2-17)** : une seule liste par
     interaction, `InteractionEntity.RefusedAttempts` d'`InteractionCallbackRefusalRecord`
     (`Type` lu ou `null`, `Entry`, `Elapsed`, `Reason` pour une règle d'état **ou**
@@ -94,13 +96,22 @@ description: Recette pour ajouter un type d'interaction (slash/user/message comm
     réponse REST), donc le résultat dit ce que le bot a reçu. Ne jamais reconstruire les refus
     depuis le journal (l'ancien appariement `AttemptKey`/`CollectRejections` a disparu en M2-17).
   - Réveil : `FakeDiscordState.GetInteractionOutcome(id, out Task changed)` arme le signal **sous
-    le même verrou** que la photographie ; `SignalInteractionsObservedUnderLock()` le lève
-    (`RunContinuationsAsynchronously`, aucun waiter ne tourne sous le verrou). À appeler par toute
-    opération d'état qui change ce qu'une photographie d'interaction montre : `RespondToInteraction`
-    (acceptée ou refusée), `RecordInteractionCallbackRefusal`, `RemoveChannelUnderLock` ; M2-03
-    ajoute les routes à jeton et les ajouts au journal rattachés. `FakeDiscordInteractions.WaitForAsync`
-    (interne jusqu'à M2-03) boucle photographie → condition → attente du signal. Tests : garde de 5 s
-    par `WaitAsync(TimeSpan, ct)`, vérifier `IsCompleted == false` avant le geste qui réveille.
+    le même verrou** que la photographie ; `SignalInteractionsObservedUnderLock()` le lève **sous le
+    verrou du commit** (`RunContinuationsAsynchronously` : aucun waiter n'est exécuté par le
+    changement, ni sous le verrou ; amendement 07C). Sources : `RespondToInteraction` (acceptée ou
+    refusée), `RecordInteractionCallbackRefusal`, `RemoveChannelUnderLock`, et **`Publish`** pour
+    tout fait sur un message d'interaction (`ConcernsInteractionMessageUnderLock` :
+    `MessageCreated`/`Edited`/`Deleted`, `MessagesBulkDeleted`, faits de réactions). Tout message
+    qu'une interaction crée ou désigne (réponse 4/5, message du composant 6/7, followup) est
+    inscrit dans `_interactionMessageIds` **avant** son `Publish` : une route de salon qui l'édite
+    ou le supprime réveille alors les attentes sans code de plus. Un nouveau fait sur un message
+    s'ajoute au `switch` de `ConcernsInteractionMessageUnderLock`. Toute nouvelle **source hors
+    état** (journal, M2-03B) doit armer son signal **avant** de lire ce qu'il garde (amendement
+    07C). Public depuis M2-03 : `discord.Interactions.GetResult(id)` et
+    `WaitForAsync(id, condition, ct)` (vérifient l'ID par `State.HasInteraction` avant la boucle ;
+    `DisposeAsync` annule `_disposal` ⇒ `ObjectDisposedException` pour les attentes en cours).
+    Tests : garde de 5 s par `WaitAsync(TimeSpan, ct)`, vérifier `IsCompleted == false` avant le
+    geste qui réveille (`Interactions/InteractionResultApiTests.cs`).
   - **Une photographie ne lit jamais l'horloge** : deux `TakeResult` donnent les mêmes valeurs.
   - Réponse `with_response` : `response_message_loading` se lit dans les drapeaux du message
     stocké (`LOADING` 128), jamais dans le type de callback ; un 6/7 rend toujours le message du
@@ -127,20 +138,52 @@ description: Recette pour ajouter un type d'interaction (slash/user/message comm
   `RestRoutes.Bindings`. Elle appelle `FakeDiscordState.RespondToInteraction` (portée du jeton,
   sans `StateCaller`), membre autorisé dans `AllowedUnguardedMembers` de
   `tests/…/Architecture/RestIsolationTests.cs` ; toute autre opération d'état à jeton appelée
-  depuis `Rest/` (routes `/webhooks/…` de M2-03) doit y être ajoutée de la même façon. Les refus
+  depuis `Rest/` doit y être ajoutée de la même façon (fait en M2-03 pour les routes `/webhooks/…`). Les refus
   passent par `InteractionCallbackRefusals.ToError` (fabriques `DiscordError.UnknownInteraction()`
   404 `10062`, `InteractionAlreadyAcknowledged()` 400 `40060`,
   `InvalidInteractionCallbackType(allowed)` 400 `50035` sur `type`) ; `StatusOf` donne le même
   couple à l'entrée inline. Tests de route : `tests/Enx.NetCord.Testing.Tests/Rest/Interactions/` ;
   scénarios de conformité : `tests/Enx.NetCord.Testing.Conformance/Rest/` (transport `Gateway`).
+- **Routes à jeton `/webhooks/{webhook_id}/{webhook_token}…` (M2-03)** : `Rest/Routes/Webhooks/WebhookRoutes.cs`
+  (un handler par clé, sept clés, partagé plus tard avec les webhooks ordinaires de M4-REST-02) et
+  `WebhookValidators.cs` (route `webhook_id` + `message_id` éventuel dans **un** `FormErrors`, query
+  `thread_id`/`wait`/`with_components` bornées puis ignorées, corps par `MessageFormReaders`). L'état :
+  `State/FakeDiscordState.InteractionWebhooks.cs` (`CreateInteractionFollowup`, `Get`/`Edit`/
+  `DeleteInteractionWebhookMessage`, `messageId` `null` = `@original`), sans `StateCaller`, dans
+  `AllowedUnguardedMembers` de `RestIsolationTests`. Ordre unique (`ResolveInteractionTokenUnderLock`) :
+  `webhook_id` ≠ application ⇒ `10015` (aucun webhook ordinaire avant M4-REST-02) → jeton inconnu
+  ou `Δ ≥ InteractionTokenLifetime` (15 min, borne exclusive) ⇒ `50027` (401) → pas de `Callback` ⇒
+  `10015` → followup : salon disparu ⇒ `10003` ; messages : `FindMessageOfInteractionUnderLock`
+  (réponse originale ou un `FollowupIds` **de cette interaction**, présent dans l'un des deux
+  dictionnaires, salon existant) sinon `10008`. Refus ⇒ `WebhookRoutes.ToError`
+  (`InteractionWebhookRefusal`), pas de `StateFailureKind`.
+  - Followup : message du bot, type de la réponse originale, drapeaux `CallbackMessageFlags`,
+    éphémère ⇒ `_ephemeralMessages` (jamais dans l'index du salon) ; `FollowupIds` +
+    `_interactionMessageIds` ; `MessageCreated`. **Premier followup après un 5 encore `LOADING`** :
+    `ApplyInteractionEditUnderLock` sur le message en attente (drapeau éphémère ignoré, rien de créé).
+  - Édition : sur place (l'éphémère ne change jamais de dictionnaire), `SUPPRESS_EMBEDS` seul
+    modifiable, `LOADING` retiré, `edited_timestamp`, `MessageEdited` ; vide ⇒ `50006` sauf si
+    `components`/`poll` envoyés (`HasOtherParts`, non modélisés). Pièces jointes allouées **avant**
+    toute écriture. Suppression : `MessageDeleted(…, IsEphemeral)` (amendement 07B § 2).
+  - Tests de route : `tests/…/Rest/Interactions/InteractionWebhookRouteTests.cs` (le dossier
+    `Rest/Webhooks/` des tests n'est pas dans les permissions de cet agent) avec les alias NetCord
+    de `Interaction` (`SendFollowupMessageAsync`, `GetResponseAsync`, `ModifyResponseAsync`,
+    `DeleteResponseAsync`, `Get`/`Modify`/`DeleteFollowupMessageAsync`) ; un jeton brut par
+    `rest.SendInteractionFollowupMessageAsync(discord.ApplicationId, "no-such-token", …)` ;
+    l'expiration par `FakeTimeProvider.Advance(15 min − 1 ms)` puis `+1 ms`. Conformité :
+    `tests/…/Conformance/Rest/InteractionWebhookConformanceTests.cs` (citer aussi la route de
+    callback dans `Conforms`). Piège : `MessageFlags` n'a pas de `None` (`default`) ; le pin d'un
+    message de type 20 est refusé `50021` (UR-017), réveil prouvé par une réaction.
 - Puis via un `GatewayClient` (dispatch `INTERACTION_CREATE`, M3-08) ou via HTTP (Hosting, M5-02).
 - Résultat `InteractionResult` (ADR 0007 § 4), photographie détachée (`FakeDiscordInteractions.TakeResult`) :
   `InteractionId`, `Callback` (`InteractionCallbackSnapshot` : `Type`, `Data`, `IsDeferred`,
   `IsEphemeral`, `Entry` — `Rest` ou `Inline`, par où la réponse est arrivée, indépendant du
   transport : un bot `Http` qui répond par REST donne `Rest`), `Response` (`null` une fois partie
   avec son salon), `Modal`, `AutocompleteChoices`, `RejectedCallbacks` ;
-  `Followups`, `Requests` (lues dans le journal **avant** l'état), `GetResult`, `WaitForAsync`
-  publics viendront avec M2-03 (ajouts sans casse).
+  `Followups` (M2-03 : followups existants, ordre de création, lus dans la même prise de verrou).
+  `Requests` (lues dans le journal **avant** l'état) viendra avec M2-03B : les jetons étant masqués
+  dans le journal, le rattachement d'une requête `/webhooks/…` à son interaction exige un crochet
+  du pipeline REST à l'étape 6 (`RestPipeline`/`RestAttempt`/`RestJournal`, hors périmètre).
 - Règles : un seul callback initial → sinon `40060`; followup/edit avant callback → `10015 Unknown Webhook`;
   token expiré (15 min via `TimeProvider`) → `50027 Invalid Webhook Token`; modal en réponse
   à un modal/autocomplete → `50035`.

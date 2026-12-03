@@ -40,9 +40,9 @@ public enum InteractionCallbackEntry
 
 /// <summary>Provides a detached snapshot of what an interaction produced, as the invoking user sees it (ephemeral messages included).</summary>
 /// <remarks>
-/// <see cref="Callback"/>, <see cref="Response"/>, <see cref="Modal"/>, <see cref="AutocompleteChoices"/> and <see cref="RejectedCallbacks"/>
-/// are read in the fake's state in one step, neither in the REST journal nor on the clock. A response deleted with its channel is no longer
-/// listed. Nothing changes once the snapshot is taken.
+/// <see cref="Callback"/>, <see cref="Response"/>, <see cref="Followups"/>, <see cref="Modal"/>, <see cref="AutocompleteChoices"/> and
+/// <see cref="RejectedCallbacks"/> are read in the fake's state in one step, neither in the REST journal nor on the clock. A message deleted,
+/// alone or with its channel, is no longer listed. Nothing changes once the snapshot is taken.
 /// </remarks>
 public sealed class InteractionResult
 {
@@ -50,6 +50,7 @@ public sealed class InteractionResult
         ulong interactionId,
         InteractionCallbackSnapshot? callback,
         RestMessage? response,
+        IReadOnlyList<RestMessage> followups,
         InteractionModal? modal,
         IReadOnlyList<ApplicationCommandOptionChoice>? autocompleteChoices,
         IReadOnlyList<RejectedInteractionCallback> rejectedCallbacks)
@@ -57,6 +58,7 @@ public sealed class InteractionResult
         InteractionId = interactionId;
         Callback = callback;
         Response = response;
+        Followups = followups;
         Modal = modal;
         AutocompleteChoices = autocompleteChoices;
         RejectedCallbacks = rejectedCallbacks;
@@ -75,6 +77,14 @@ public sealed class InteractionResult
     /// channel, ephemeral or not. The message keeps the fake's client: its methods act on the fake.
     /// </remarks>
     public RestMessage? Response { get; }
+
+    /// <summary>Gets the followup messages that still exist, in their current state and in creation order.</summary>
+    /// <remarks>
+    /// Messages the bot sent with <c>SendFollowupMessageAsync</c>, ephemeral ones included. The first followup after a deferred message response
+    /// completes <see cref="Response"/> instead of creating a message, as Discord does, so it is not listed here. A followup deleted, alone or
+    /// with its channel, is no longer listed. Each message keeps the fake's client: its methods act on the fake.
+    /// </remarks>
+    public IReadOnlyList<RestMessage> Followups { get; }
 
     /// <summary>Gets the modal shown by the initial response, or <see langword="null"/>.</summary>
     public InteractionModal? Modal { get; }

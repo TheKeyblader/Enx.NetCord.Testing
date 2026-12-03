@@ -11,6 +11,7 @@ using Enx.NetCord.Testing.Rest.Routes.Recipients;
 using Enx.NetCord.Testing.Rest.Routes.Roles;
 using Enx.NetCord.Testing.Rest.Routes.Typing;
 using Enx.NetCord.Testing.Rest.Routes.Users;
+using Enx.NetCord.Testing.Rest.Routes.Webhooks;
 
 namespace Enx.NetCord.Testing.Rest;
 
@@ -36,5 +37,6 @@ internal static class RestRoutes
         .. RecipientRoutes.Bindings,
         .. InteractionRoutes.Bindings,
         .. CommandRoutes.Bindings,
+        .. WebhookRoutes.Bindings,
     ];
 }
