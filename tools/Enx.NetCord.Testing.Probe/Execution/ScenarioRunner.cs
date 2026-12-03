@@ -361,6 +361,12 @@ internal sealed class ScenarioRunner(
     /// <summary>Defines a capture. The journal entries it implies are returned in <paramref name="pending"/>, to be written by the caller.</summary>
     private string? Capture(CaptureSpec capture, ProbeRestResponse response, RunState state, List<(string Kind, JsonObject Fields)> pending)
     {
+        if (capture.OnlyIfCreated && response.Status is < 200 or >= 300)
+        {
+            // The step expects a refusal: nothing was created, so there is nothing to keep and nothing failed.
+            return null;
+        }
+
         string? captured = null;
         if (response.Status is >= 200 and < 300
             && JsonPath.TryGet(response.Json, capture.Path, out var node)

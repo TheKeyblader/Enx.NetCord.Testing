@@ -202,6 +202,7 @@ internal sealed partial class StepBuilder
     private HttpMethod? _method;
     private ProbeRoute? _route;
     private ProbeJson? _body;
+    private string? _rawBody;
     private ProbeAuth _auth = ProbeAuth.Bot;
     private RestExpectation? _expectation;
     private TimeSpan _wait;
@@ -274,6 +275,22 @@ internal sealed partial class StepBuilder
         return this;
     }
 
+    /// <summary>
+    /// A body sent exactly as written, which need not be JSON (<c>{</c>): for the step whose point is a malformed body. It
+    /// takes no reference and no run placeholder, and nothing is added to it (no <c>allowed_mentions</c>).
+    /// </summary>
+    public StepBuilder RawBody(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (LongDigits().IsMatch(text))
+        {
+            throw new ScenarioException($"Step {Number}: a raw body has a literal ID (15 digits or more).");
+        }
+
+        _rawBody = text;
+        return this;
+    }
+
     /// <summary>A query parameter.</summary>
     public StepBuilder Query(string name, string value)
     {
@@ -332,6 +349,18 @@ internal sealed partial class StepBuilder
         return this;
     }
 
+    /// <summary>
+    /// Keeps the string at <paramref name="path"/> of the response as an identifier, <b>only when the request created
+    /// something</b> (a 2xx). A refusal is the expected result of such a step, not a failed capture: the reference exists so
+    /// that <see cref="Cleanup"/> can remove the resource if Discord created it after all.
+    /// </summary>
+    public StepBuilder CaptureIfCreated(string path, out Ref value, [CallerArgumentExpression(nameof(value))] string? name = null)
+    {
+        value = new Ref(RefKind.Captured, "{" + CleanName(name) + "}", definedAt: _index);
+        _captures.Add(new CaptureSpec(path, value, null, OnlyIfCreated: true));
+        return this;
+    }
+
     /// <summary>Keeps the string at <paramref name="path"/> of the response as a secret (registered for redaction before it is journaled).</summary>
     public StepBuilder CaptureSecret(string path, string kind, out SecretRef value, [CallerArgumentExpression(nameof(value))] string? name = null)
     {
@@ -366,15 +395,20 @@ internal sealed partial class StepBuilder
             throw new ScenarioException($"Step {Number} has no trigger (Rest, Wait or NotAutomated).");
         }
 
-        if (_trigger != StepTrigger.Rest && (_expectation is not null || _captures.Count > 0 || _observes.Count > 0 || _body is not null))
+        if (_trigger != StepTrigger.Rest && (_expectation is not null || _captures.Count > 0 || _observes.Count > 0 || _body is not null || _rawBody is not null))
         {
             throw new ScenarioException($"Step {Number}: only a Rest step takes a body, captures, observations or an expectation.");
+        }
+
+        if (_body is not null && _rawBody is not null)
+        {
+            throw new ScenarioException($"Step {Number}: a step has a JSON body or a raw body, not both.");
         }
 
         ProbeRequestSpec? request = null;
         if (_trigger == StepTrigger.Rest)
         {
-            request = new ProbeRequestSpec(_method!, _route!, _body, _auth, [.. _query], [.. _headers], _keepAllowedMentions);
+            request = new ProbeRequestSpec(_method!, _route!, _body, _auth, [.. _query], [.. _headers], _keepAllowedMentions, _rawBody);
         }
 
         if (_cleanup is not null && _trigger != StepTrigger.Rest)
@@ -415,4 +449,7 @@ internal sealed partial class StepBuilder
 
     [GeneratedRegex(@"^\d{15,}$")]
     private static partial Regex LooksLikeSnowflake();
+
+    [GeneratedRegex(@"\d{15,}")]
+    private static partial Regex LongDigits();
 }

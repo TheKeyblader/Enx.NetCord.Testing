@@ -34,6 +34,7 @@ internal enum StepTrigger
 /// <param name="Query">Query parameters, in order.</param>
 /// <param name="Headers">Extra request headers, in order.</param>
 /// <param name="KeepAllowedMentions">When <see langword="true"/>, the default <c>allowed_mentions</c> is not added.</param>
+/// <param name="RawBody">A body sent as is, which may not be JSON (a request whose malformed body is the point); never together with <paramref name="Body"/>.</param>
 internal sealed record ProbeRequestSpec(
     HttpMethod Method,
     ProbeRoute Route,
@@ -41,13 +42,18 @@ internal sealed record ProbeRequestSpec(
     ProbeAuth Auth,
     IReadOnlyList<KeyValuePair<string, string>> Query,
     IReadOnlyList<KeyValuePair<string, string>> Headers,
-    bool KeepAllowedMentions);
+    bool KeepAllowedMentions,
+    string? RawBody = null);
 
 /// <summary>A value kept from a response.</summary>
 /// <param name="Path">Dotted path in the response body.</param>
 /// <param name="Reference">The identifier it defines, or <see langword="null"/>.</param>
 /// <param name="Secret">The secret it defines, or <see langword="null"/>.</param>
-internal sealed record CaptureSpec(string Path, Ref? Reference, SecretRef? Secret);
+/// <param name="OnlyIfCreated">
+/// When <see langword="true"/>, a response that is not a 2xx is not a failed capture: the step expects a refusal, and the
+/// capture only exists to remove what Discord would create if it did not refuse.
+/// </param>
+internal sealed record CaptureSpec(string Path, Ref? Reference, SecretRef? Secret, bool OnlyIfCreated = false);
 
 /// <summary>A value recorded without any expectation.</summary>
 /// <param name="Name">Name shown in the journal.</param>

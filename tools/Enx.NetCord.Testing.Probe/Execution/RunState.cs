@@ -122,7 +122,7 @@ internal static class RequestFactory
             }
         }
 
-        string? body = null;
+        string? body = spec.RawBody;
         if (spec.Body is { } json)
         {
             var text = json.Render(reference => state.Resolve(reference)).Replace("<run>", state.RunId, StringComparison.Ordinal);

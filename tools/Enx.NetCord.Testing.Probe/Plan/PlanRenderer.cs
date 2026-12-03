@@ -91,7 +91,7 @@ internal static class PlanRenderer
         lines.Add($"{Indent}{step.Title}");
         foreach (var capture in step.Captures)
         {
-            lines.Add($"{Indent}capture {capture.Path} -> {(capture.Reference?.Label ?? capture.Secret?.Label)}");
+            lines.Add($"{Indent}capture {capture.Path} -> {(capture.Reference?.Label ?? capture.Secret?.Label)}{(capture.OnlyIfCreated ? " (only if created)" : string.Empty)}");
         }
 
         if (step.Expectation is { } expectation)
@@ -154,6 +154,11 @@ internal static class PlanRenderer
             var node = body.ParseForPlan();
             node = RequestDefaults.WithAllowedMentions(request.Method, request.Route.Template, node, request.KeepAllowedMentions);
             text += "  " + node?.ToJsonString(CompactOptions);
+        }
+
+        if (request.RawBody is { } raw)
+        {
+            text += "  raw " + JsonSerializer.Serialize(raw, CompactOptions);
         }
 
         if (request.Auth != ProbeAuth.Bot)
