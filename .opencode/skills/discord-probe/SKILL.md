@@ -50,6 +50,18 @@ Résumé des § 1 à § 3 et § 5 à § 7 de l'ADR 0015, qui **prime** en cas de
 6. **Journal** : en-têtes par liste d'inclusion (§ 5), `Authorization` jamais écrit (`auth` dit
    `bot`/`second-bot`/`none`) ; frame d'une guilde tierce journalisée sans `d`
    (`"dropped": "foreign-guild"`) ; fichiers et images base64 remplacés par type et taille.
+   **Données personnelles des comptes** : le JSONL reste complet (il ne se copie pas), mais le résumé
+   `.md` (`SummaryWriter`) et la console (`RunCommand.Say`) passent par `Journal/UserScrubber.cs`.
+   Un objet utilisateur, reconnu par sa forme (`id` et `username`, chaînes), où qu'il soit
+   (`recipients[]`, `author`, `member.user`, `owner`, y compris cité dans le texte d'une raison ou
+   d'un « observé »), y est remplacé par son **alias seul** (`$Operator`, `$Second`, `$BOT`) ou,
+   pour un compte que la configuration ne nomme pas, par `{user#n}` dans l'ordre de première
+   apparition. Pas de forme réduite : ni `username`, ni `global_name`, `avatar`, `banner`, `clan`,
+   `primary_guild`, `avatar_decoration_data`, `collectibles`, `display_name_styles` n'est comparé par
+   un point, et une liste de champs à retirer vieillirait avec Discord. L'analyse compare toujours
+   la forme du salon (`type`, `name` absent, `recipients` en alias). Tout nouveau chemin qui écrit
+   un corps dans un fichier ou un terminal à copier passe par ce nettoyage ; un scénario qui
+   observe un utilisateur (`Observe`) n'a rien d'autre à faire.
 7. **Masquage** : registre (inscription **avant** l'écriture de l'entrée), balayage littéral,
    puis fusible sur la forme des jetons :
    - bot : `[A-Za-z0-9_-]{23,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{27,}` (bornes **basses** : un
@@ -152,7 +164,7 @@ tools/Enx.NetCord.Testing.Probe/        tout `internal`, TreatWarningsAsErrors, 
   Configuration/ ProbeConfiguration (IDs, liste blanche, refus d'une clé *Token*)
   Execution/   ScenarioRunner · RunState + RequestFactory · ExpectationEvaluator · JsonPath
   Journal/     Redactor (registre, balayage, fusible) · JournalWriter (+ BufferedJournal, NullJournal) ·
-               BodySanitizer · SummaryWriter · LogLocator
+               BodySanitizer · SummaryWriter · UserScrubber (profils de comptes → alias) · LogLocator
   Live/        LiveSession.cs (SEUL fichier qui nomme les transports réels et les sources de
                configuration) · SessionGuard.cs (décision pure, testable)
   Model/       Ref · SecretRef · ProbeRoute · ProbeJson · ScenarioBuilder + StepBuilder · Expectations

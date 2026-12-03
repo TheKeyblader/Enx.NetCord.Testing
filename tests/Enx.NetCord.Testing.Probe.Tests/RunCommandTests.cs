@@ -67,6 +67,38 @@ public sealed class RunCommandTests
     }
 
     [Fact]
+    public async Task RunAsync_MismatchReasonThatQuotesAProfile_ShowsTheAliasOnTheConsoleAndInTheSummary()
+    {
+        using var directory = new TempDirectory();
+        var scenario = new Inline("UR-902", s =>
+        {
+            var operatorUser = s.User("Operator");
+            s.Step("1", "open a DM")
+                .Rest(HttpMethod.Post, $"/users/@me/channels")
+                .Json($$"""{"recipient_id": {{operatorUser}} }""")
+                .Expect(Expect.Status(200).WithBody("recipients", Json.Absent));
+        });
+        const string profile = """{"id":"300000000000000001","username":"operator_login_zz","global_name":"Operator Display Zz","avatar":"a_0123456789abcdef"}""";
+        var (services, console, _, _) = Create(
+            directory.Path,
+            request => request.Path == "/users/@me/channels" ? Replies.Json(200, $$"""{"id":"{{Ids.Dm}}","type":1,"recipients":[{{profile}}]}""") : Preflight(request),
+            scenarios: [scenario],
+            answers: "y");
+
+        var code = await ProbeApp.RunAsync(["run", "UR-902"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Completed, code);
+        Assert.Contains("-> mismatch: body recipients: [\"$Operator\"] instead of", console.Text);
+        Assert.DoesNotContain("operator_login_zz", console.Text);
+        Assert.DoesNotContain("a_0123456789abcdef", console.Text);
+        var journalPath = Assert.Single(Directory.GetFiles(directory.Path, "*.jsonl"));
+        Assert.Contains("operator_login_zz", File.ReadAllText(journalPath));
+        var summary = File.ReadAllText(Path.ChangeExtension(journalPath, ".md"));
+        Assert.DoesNotContain("operator_login_zz", summary);
+        Assert.Contains("$Operator", summary);
+    }
+
+    [Fact]
     public async Task RunAsync_Declined_IsRefusedBeforeAnyScenarioRequest()
     {
         using var directory = new TempDirectory();

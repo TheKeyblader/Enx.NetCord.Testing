@@ -49,7 +49,10 @@ internal static class RunCommand
         var needsSecondBot = plans.Any(p => p.Steps.Any(s => s.Request?.Auth == ProbeAuth.SecondBot));
         await using var session = await services.OpenSession(new SessionRequest(needsSecondBot), cancellationToken).ConfigureAwait(false);
         services.ActiveRedactor = session.Runtime.Redactor;
-        void Say(string text) => services.Console.WriteLine(session.Runtime.Redactor.Sweep(text));
+
+        // What the console shows can be copied as the summary can: an account's profile in a mismatch reason is reduced to its alias.
+        var scrubber = new UserScrubber(session.Configuration.Aliases.Select(p => KeyValuePair.Create(p.Value, p.Key)));
+        void Say(string text) => services.Console.WriteLine(scrubber.ScrubText(session.Runtime.Redactor.Sweep(text)));
 
         var missing = session.Configuration.Missing(plans.SelectMany(p => p.Requires).Distinct(StringComparer.Ordinal));
         if (missing.Count > 0)
@@ -72,6 +75,7 @@ internal static class RunCommand
             session.Runtime.Journal = NullJournal.Instance;
         }
 
+        scrubber.Know(bot.BotId, "$BOT");
         Say($"bot: {bot.Username} (application matches the configuration)");
         foreach (var (alias, name) in names)
         {

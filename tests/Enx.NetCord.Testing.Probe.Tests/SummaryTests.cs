@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Enx.NetCord.Testing.Probe.Cli;
 using Enx.NetCord.Testing.Probe.Execution;
 using Enx.NetCord.Testing.Probe.Journal;
@@ -73,6 +74,147 @@ public sealed class SummaryTests
         Assert.Contains("{dm}", summary);
         Assert.DoesNotContain(Ids.Dm, summary);
         Assert.Contains("<id>", summary);
+    }
+
+    private const string OperatorName = "operator_login_zz";
+    private const string OperatorGlobalName = "Operator Display Zz";
+    private const string AvatarHash = "a_0123456789abcdef0123456789abcdef";
+    private const string StrangerId = "900000000000000009";
+
+    private static string FullProfile(string id, string username) => new JsonObject
+    {
+        ["id"] = id,
+        ["username"] = username,
+        ["discriminator"] = "0",
+        ["global_name"] = OperatorGlobalName,
+        ["avatar"] = AvatarHash,
+        ["banner"] = "b_ffeeddccbbaa99887766554433221100",
+        ["clan"] = new JsonObject { ["tag"] = "ZZZ", ["identity_guild_id"] = Ids.G1 },
+        ["primary_guild"] = new JsonObject { ["tag"] = "ZZZ" },
+        ["avatar_decoration_data"] = new JsonObject { ["asset"] = "a_dec0" },
+        ["collectibles"] = new JsonObject { ["nameplate"] = new JsonObject { ["label"] = "x" } },
+        ["display_name_styles"] = new JsonObject { ["font_id"] = 3 },
+        ["public_flags"] = 0,
+    }.ToJsonString();
+
+    private static ProbeRestResponse DmWithProfiles(ProbeRestRequest request)
+    {
+        if (request.Method == HttpMethod.Post && request.Path == "/users/@me/channels")
+        {
+            return Replies.Json(200, $$"""{"id":"{{Ids.Dm}}","type":1,"last_message_id":null,"recipients":[{{FullProfile(Ids.Operator, OperatorName)}}]}""");
+        }
+
+        if (request.Path == $"/channels/{Ids.Dm}")
+        {
+            return Replies.Json(200, $$"""{"id":"{{Ids.Dm}}","type":1,"recipients":[{{FullProfile(Ids.Operator, OperatorName)}},{{FullProfile(StrangerId, "stranger_login_yy")}}]}""");
+        }
+
+        return ScenarioRunnerTests.Conforming(request);
+    }
+
+    [Fact]
+    public async Task Build_RecipientsWithAFullProfile_AreReducedToTheirAlias_AndTheJournalKeepsThem()
+    {
+        var journal = await RunAsync(DmWithProfiles, "4");
+        var aliases = JsonNode.Parse(journal.Text.Split('\n').First(l => l.Contains("\"run.start\"", StringComparison.Ordinal)))!["aliases"]!;
+        Assert.Contains(OperatorName, journal.Text);
+
+        var summary = SummaryWriter.Build(journal.Text.Split('\n'));
+
+        foreach (var personal in new[] { OperatorName, "stranger_login_yy", OperatorGlobalName, AvatarHash, "clan", "primary_guild", "avatar_decoration_data", "collectibles", "display_name_styles", "banner", "username", "global_name" })
+        {
+            Assert.DoesNotContain(personal, summary);
+        }
+
+        Assert.DoesNotContain(Ids.Operator, summary);
+        Assert.DoesNotContain(StrangerId, summary);
+        Assert.DoesNotMatch(@"\d{17,}", summary);
+        Assert.Equal(Ids.Operator, aliases["$Operator"]!.GetValue<string>());
+
+        // The two bodies stay comparable: id, type, the recipients as aliases, no name.
+        Assert.Contains("\"type\":1", summary);
+        Assert.Contains("\"recipients\":[\"$Operator\"]", summary);
+        Assert.Contains("\"recipients\":[\"$Operator\",\"{user#1}\"]", summary);
+        Assert.Contains("{dm}", summary);
+        Assert.DoesNotContain("\"name\"", summary);
+    }
+
+    [Fact]
+    public async Task Build_AnAccountOfTheConfiguration_UsesItsAlias_AndAnUnknownOneIsNumberedByFirstAppearance()
+    {
+        var journal = await RunAsync(DmWithProfiles, "4");
+
+        var summary = SummaryWriter.Build(journal.Text.Split('\n'));
+
+        Assert.Contains("$Operator", summary);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(summary, @"\{user#1\}"));
+        Assert.DoesNotContain("{user#2}", summary);
+    }
+
+    [Fact]
+    public async Task Build_AMismatchReasonThatQuotesAProfile_IsScrubbedToo()
+    {
+        var journal = await RunAsync(DmWithProfiles, "4");
+        var profile = FullProfile(Ids.Operator, OperatorName).Replace("\"", "\\\"", StringComparison.Ordinal);
+        var quoted = $$"""{"seq":99,"kind":"expectation","step":"4.b","verdict":"mismatch","reason":"body recipients: [{{profile}}] instead of absent","expected_text":"recipients = absent","observed_text":"recipients = [{{profile}}]","evidence":[7]}""";
+
+        var summary = SummaryWriter.Build([.. journal.Text.Split('\n'), quoted]);
+
+        Assert.Contains("## Differences and inconclusive steps", summary);
+        Assert.Contains("body recipients: [\"$Operator\"] instead of absent", summary);
+        Assert.DoesNotContain(OperatorName, summary);
+        Assert.DoesNotContain(AvatarHash, summary);
+    }
+
+    [Fact]
+    public async Task Build_SameJournalTwice_GivesTheSameSummary()
+    {
+        var journal = await RunAsync(DmWithProfiles, "4");
+
+        var first = SummaryWriter.Build(journal.Text.Split('\n'));
+        var second = SummaryWriter.Build(journal.Text.Split('\n'));
+
+        Assert.Equal(first, second);
+    }
+
+    [Fact]
+    public async Task Report_JournalWithProfiles_WritesTheScrubbedSummary_AndLeavesTheJournalAlone()
+    {
+        using var directory = new TempDirectory();
+        Directory.CreateDirectory(directory.Path);
+        var journal = await RunAsync(DmWithProfiles, "4");
+        var path = Path.Combine(directory.Path, "UR-004-20261203T101500Z.jsonl");
+        await File.WriteAllTextAsync(path, journal.Text, TestContext.Current.CancellationToken);
+
+        var code = await ProbeApp.RunAsync(["report", path], TestServices.Create(new ScriptedConsole()), TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Completed, code);
+        var markdown = await File.ReadAllTextAsync(Path.ChangeExtension(path, ".md"), TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(OperatorName, markdown);
+        Assert.Contains("$Operator", markdown);
+        Assert.Equal(journal.Text, await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+        Assert.Equal(SummaryWriter.Build(journal.Text.Split('\n')), markdown);
+    }
+
+    [Theory]
+    [InlineData("""{"id":"111","username":"u","avatar":"h"}""", true)]
+    [InlineData("""{"id":"111","name":"a channel"}""", false)]
+    [InlineData("""{"id":111,"username":"u"}""", false)]
+    [InlineData("""{"username":"u"}""", false)]
+    public void IsUser_RecognisesTheShape(string json, bool expected)
+    {
+        Assert.Equal(expected, UserScrubber.IsUser((JsonObject)JsonNode.Parse(json)!));
+    }
+
+    [Fact]
+    public void ScrubText_UsersAnywhere_AreReplaced_AndOtherTextIsUntouched()
+    {
+        var scrubber = new UserScrubber([KeyValuePair.Create("111", "$Operator")]);
+
+        var text = scrubber.ScrubText("""author = {"id":"111","username":"u"}, members = [{"user":{"id":"222","username":"v"},"nick":"n"}], owner = {"id":"333","username":"w"}, note [x] {not json}""");
+
+        Assert.Equal("""author = "$Operator", members = [{"user":"{user#1}","nick":"n"}], owner = "{user#2}", note [x] {not json}""", text);
+        Assert.Equal("plain {\"id\":\"1\",\"name\":\"x\"}", scrubber.ScrubText("plain {\"id\":\"1\",\"name\":\"x\"}"));
     }
 
     [Fact]
