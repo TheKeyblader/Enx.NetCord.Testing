@@ -53,9 +53,10 @@ UR-019 § 5) demandent un jeton OAuth2 d'utilisateur.
 - Discord (lu à la tête de la référence `discord-api-docs`, `0a2391b`, en avance sur le SHA
   épinglé) : 50 requêtes par seconde et par bot (`topics/rate-limits.mdx:122`) ; blocage de l'IP
   au-delà de 10 000 réponses 401, 403 ou 429 en 10 minutes (`:132`) ; 200 créations de commandes
-  par jour et par portée (`interactions/application-commands.mdx:208`) ; 1 000 démarrages de
-  session par jour, `max_concurrency` `IDENTIFY` par tranche de 5 s (`events/gateway.mdx:717`,
-  `:783`) ; automatiser un compte d'utilisateur est interdit (`topics/oauth2.mdx:316`) ; un
+  par jour et par portée (`interactions/application-commands.mdx:208`) ; 1 000 `IDENTIFY` par
+  24 h, tous shards confondus et hors `RESUME`, au-delà desquels les sessions sont fermées et
+  **le jeton du bot est réinitialisé** (`events/gateway.mdx:190`) ; `max_concurrency` `IDENTIFY`
+  par tranche de 5 s (`:783`) ; automatiser un compte d'utilisateur est interdit (`topics/oauth2.mdx:316`) ; un
   group DM se crée avec des jetons `gdm.join` d'utilisateurs (`resources/user.mdx:357`) ;
   `User-Agent: DiscordBot ($url, $versionNumber)` attendu (`reference.mdx:245`).
 
@@ -76,8 +77,12 @@ package 1.0.0-beta.30, qui fait foi.
   `…/?v=10&encoding=json&compress=uncompressed` (`Gateway/GatewayClient.cs:874`).
 - `ShardedGatewayClientConfiguration` : `WebSocketConnectionProviderFactory`,
   `CompressionFactory`, `IntentsFactory` (toutes `Func<Shard, …>`), `TotalShardCount`.
-- `RestRequestHandler(HttpMessageHandler handler)` est public (`Rest/RestRequestHandler.cs:12`) :
-  un `RestClient` NetCord peut passer par le même `HttpMessageHandler` que l'outil.
+- `RestRequestHandler(HttpMessageHandler handler, bool disposeHandler)` est public
+  (`Rest/RestRequestHandler.cs:17`) : un `RestClient` NetCord peut passer par le même
+  `HttpMessageHandler` que l'outil, sans le disposer.
+- `GatewayClientConfiguration.RestClientConfiguration` et son équivalent shardé configurent
+  `client.Rest`, que le client shardé utilise pour `GET /gateway/bot`
+  (`Gateway/ShardedGatewayClient.cs:273`).
 - `RestException` porte `StatusCode` et `Error` (`RestError` : `Code`, `Message`, arbre
   `IRestErrorGroup`), mais ni les en-têtes ni le corps brut (`Rest/RestException.cs:44-48`).
 
@@ -116,9 +121,7 @@ vérifier. YAML demanderait en plus une dépendance hors de la liste d'`AGENTS.m
 
 ## Décision
 
-**Option C.** Les dix sections qui suivent reprennent les questions de la tâche.
-
-Sept propriétés sont normatives ; les noms de types de
+**Option C.** Sept propriétés sont normatives ; les noms de types de
 [Modèle interne proposé](#modèle-interne-proposé) restent indicatifs.
 
 1. **Plan déclaratif.** Un scénario se décrit sans réseau ni configuration. `plan` l'affiche en
@@ -159,23 +162,25 @@ Sept propriétés sont normatives ; les noms de types de
 - **Tests de l'outil** : `tests/Enx.NetCord.Testing.Probe.Tests/` (xUnit v3,
   `TestProject.props`, `InternalsVisibleTo`). Ils sont hors ligne : le transport est injecté.
   Ils couvrent ce dont dépend la sûreté : masquage (§ 5), garde des cibles (§ 7), verdicts,
-  rendu de `plan`, attentes sur les 429 avec un `TimeProvider` de test.
+  rendu de `plan`, attentes sur les 429 avec un `TimeProvider` de test. Aucun test ne
+  construit de configuration ni de transport réel (§ 7.6).
 
 Commandes, lancées par `dotnet run --project tools/Enx.NetCord.Testing.Probe -- <commande>` :
 
-| Commande | Réseau | Secrets | Qui |
-| --- | --- | --- | --- |
-| `list` : scénarios, prérequis, coûts | non | non | agent, utilisateur |
-| `plan <UR-NNN> [--steps 1,3]` : le dry-run | non | non | agent, utilisateur |
-| `report <journal.jsonl>` : régénère le résumé | non | non | agent, utilisateur |
-| `configure` : saisie interactive des secrets | non | écrit | utilisateur |
-| `doctor` : contrôles en lecture seule contre Discord | oui | lit | utilisateur |
-| `run <UR-NNN> [--steps 1,3] [--out <dossier>]` | oui | lit | utilisateur |
-| `sweep` : supprime les restes `probe-*` | oui | lit | utilisateur |
+| Commande | Réseau | Configuration (IDs) | Jeton | Qui |
+| --- | --- | --- | --- | --- |
+| `list` : scénarios, prérequis, coûts | non | non | non | agent, utilisateur |
+| `plan <UR-NNN> [--steps 1,3]` : le dry-run | non | non | non | agent, utilisateur |
+| `report <journal.jsonl>` : régénère le résumé | non | non | non | agent, utilisateur |
+| `configure` : saisie interactive des IDs | non | écrit | non | utilisateur |
+| `doctor` : contrôles en lecture seule contre Discord | oui | lit | saisi | utilisateur |
+| `run <UR-NNN>… [--steps 1,3] [--out <dossier>]` | oui | lit | saisi | utilisateur |
+| `sweep` : supprime les restes `probe-*` | oui | lit | saisi | utilisateur |
 
 Le dry-run est une **commande**, pas une option : une règle de permission se rédige sur un
 préfixe (`… -- plan *`), pas sur un drapeau qui peut être n'importe où. `run --dry-run` existe
-comme alias, pour l'utilisateur.
+comme alias, pour l'utilisateur. `run` accepte plusieurs scénarios : le jeton n'est saisi
+qu'une fois par lancement (§ 6), chaque scénario gardant son journal et sa confirmation.
 
 ### 2. Transport REST brut
 
@@ -195,9 +200,10 @@ qu'il voit passer.
 
 **NetCord quand même**, pour les étapes qui testent NetCord lui-même (UR-041 § 3 :
 `SendResponseAsync(withResponse: true)` sur un `defer`). L'étape `NetCord` reçoit un
-`RestClient` construit avec `new RestRequestHandler(probeHttpHandler)` : ses requêtes passent
-par le même handler, donc par les mêmes gardes et le même journal. L'exception levée, ou la
-valeur rendue, est consignée comme observation.
+`RestClient` construit avec `new RestRequestHandler(probeHttpHandler, disposeHandler: false)` :
+ses requêtes passent par le même handler, donc par les mêmes gardes et le même journal, et
+disposer ce client ne dispose pas le handler partagé. L'exception levée, ou la valeur rendue,
+est consignée comme observation.
 
 Règles d'envoi :
 
@@ -237,6 +243,26 @@ Deux voies, un seul format de journal.
 - Deux shards (UR-044) : un `ShardedGatewayClient` avec `TotalShardCount = 2`,
   `WebSocketConnectionProviderFactory = shard => new Capturing…(shard)` et
   `CompressionFactory`. Chaque entrée porte son shard et le numéro de sa connexion.
+- `RestClientConfiguration.RequestHandler = new RestRequestHandler(probeHttpHandler,
+  disposeHandler: false)`, pour le client simple comme pour le client shardé. Sans cela,
+  `client.Rest` (dont le `GET /gateway/bot` du client shardé) sortirait par un `HttpClient` de
+  NetCord, hors des gardes et du journal.
+
+**Cycle de vie d'un handle.** `scenario.Gateway(label, intents, shards)` **déclare** un
+client ; il ne connecte rien. Deux déclencheurs d'étape le font vivre :
+
+- `Connect(handle)` crée le client, le démarre et attend `READY` sur chaque shard (puis le
+  `GUILD_CREATE` des guildes de la liste blanche quand l'intent `GUILDS` est demandé). Sans
+  `READY`, l'étape est `inconclusive`, avec le close code, et les étapes qui utilisent ce
+  handle le deviennent aussi.
+- `Disconnect(handle)` ferme le client (close 1000) et attend la fin de ses connexions. Un
+  handle encore connecté à la fin du scénario est fermé avant le nettoyage.
+
+Un handle se connecte une fois. Trois passes d'intents (UR-044), ou une reconnexion avec
+d'autres intents (UR-002), sont trois handles et trois paires `Connect`/`Disconnect`. La
+construction du plan vérifie la portée, sans réseau : une étape qui observe un handle
+(`ExpectDispatches`, fait attendu d'une étape `Human`) alors qu'il n'est pas connecté à cet
+endroit du plan est une **erreur de plan**, visible dès `plan`.
 
 NetCord sert ici à **tenir la session** (heartbeat, reconnexion, reprise) pendant un scénario
 qui attend un humain plusieurs minutes. L'observation, ce sont les frames brutes, jamais les
@@ -252,17 +278,41 @@ qu'il n'a pas su lire) est journalisé, ce qui signale un écart de seam.
 **Voie brute**, pour les points de protocole (UR-039). NetCord ne sait envoyer ni un
 `IDENTIFY` sans `intents`, ni un `RESUME` sur une connexion déjà identifiée. Un
 `RawGatewayConnection` sur `System.Net.WebSockets.ClientWebSocket` (BCL, aucune dépendance)
-ouvre une URL, envoie une frame, attend une frame ou un close. Le heartbeat y est manuel par
-défaut (le scénario décide quand envoyer l'op 1) et automatique sur demande. Plusieurs
-connexions vivent côte à côte (UR-039 § 4). Les entrées portent `transport: "raw"`.
+ouvre une URL, envoie une frame, attend une frame ou un close. Plusieurs connexions vivent
+côte à côte (UR-039 § 4). Les entrées portent `transport: "raw"`.
+
+Heartbeat de la voie brute : Discord ferme une connexion qui ne bat pas (intervalle annoncé
+par `HELLO`, environ 41 s). Or une connexion A doit rester ouverte pendant que B agit, et les
+`IDENTIFY` sont espacés de 5,5 s.
+
+- **Pendant un échange** (le bloc `Raw` d'une étape), le heartbeat est **manuel** : seul le
+  scénario envoie, pour que l'étape observe exactement ce qu'elle a provoqué.
+- **Entre deux échanges**, il est **automatique** : l'outil envoie l'op 1 à l'intervalle de
+  `HELLO` avec le dernier `s` reçu et répond à un op 1 du serveur. Ces frames sont
+  journalisées avec `auto: true` et ne comptent dans aucune attente.
+- Un scénario peut déclarer une connexion sans heartbeat automatique
+  (`RawGateway("A", heartbeat: RawHeartbeat.Manual)`), pour observer une fermeture faute de
+  battement.
+- Si une connexion est fermée par le serveur alors qu'aucun échange n'est en cours, l'échange
+  suivant sur elle est `inconclusive`, avec le close code et le `seq` de la fermeture.
 
 Règles communes :
 
-- **Budget de sessions** : avant un scénario Gateway, `GET /gateway/bot`. L'outil refuse de
-  commencer si `session_start_limit.remaining` est inférieur au nombre d'`IDENTIFY` du plan
-  plus 50, et espace les `IDENTIFY` d'un même groupe (`shard_id % max_concurrency`) de 5,5 s.
-  Un jeton volontairement faux (UR-039 § 1) est une constante de l'outil, jamais le vrai jeton
-  altéré.
+- **Budget d'`IDENTIFY`.** Au-delà de 1 000 `IDENTIFY` en 24 h, Discord ferme les sessions et
+  **réinitialise le jeton du bot** : l'outil ne s'en approche pas.
+  - Le plan en donne le compte : la somme des shards de chaque `Connect`, plus les frames
+    `IDENTIFY` de la voie brute. `plan` l'affiche parmi les coûts.
+  - Avant un scénario Gateway, `GET /gateway/bot` : l'outil refuse de commencer si
+    `session_start_limit.remaining` est inférieur à ce compte plus 50.
+  - À l'exécution, chaque op 2 sortant est compté, au décorateur comme sur la voie brute. Dix
+    `IDENTIFY` de plus que le plan (reconnexions de NetCord en boucle) arrêtent l'exécution.
+  - Deux `IDENTIFY` d'un même groupe (`shard_id % max_concurrency`) sont espacés de 5,5 s ; un
+    `Connect` attend ce qu'il faut, et l'attente est journalisée.
+  - Un jeton volontairement faux (UR-039 § 1) est une constante de l'outil, inscrite au
+    registre de masquage (§ 5), jamais le vrai jeton altéré.
+- **Hôte.** Une connexion ne s'ouvre que vers `wss://gateway.discord.gg`, ou vers l'hôte d'un
+  `resume_gateway_url` reçu dans un `READY` de la même exécution. Le chemin et la query sont
+  libres (UR-039 § 13 ouvre `?v=9`). Le contrôle est fait à l'ouverture, pour les deux voies.
 - **Intents privilégiés** : `doctor` et `run` lisent les drapeaux de `GET /applications/@me`.
   S'il manque un intent que le scénario demande, `run` refuse avant de se connecter et dit quoi
   activer dans le portail, plutôt que de découvrir un 4014.
@@ -290,21 +340,47 @@ Une étape a **au plus un déclencheur** et autant d'attentes que nécessaire.
 | `Human` | une consigne et une condition de fin observable |
 | `Wait` | une attente réelle annoncée (3,5 s, 15 min) |
 | `Raw` | un échange sur une connexion Gateway brute |
+| `Connect` / `Disconnect` | ouvre ou ferme un handle Gateway NetCord (§ 3) |
 | `NetCord` | un appel par un client NetCord (délégué), pour tester NetCord |
 | `NotAutomated` | étape de la procédure que l'outil ne fait pas, avec la raison |
+
+Une étape `Connect` ou `Disconnect` n'existe pas dans la procédure du point : elle porte le
+numéro de l'étape qu'elle prépare, suffixé (`"2.connect"`), ou celui de la passe (`"A.connect"`).
 
 **Références.** Une route est une chaîne interpolée dont les trous n'acceptent qu'un `Ref` :
 `$"/channels/{channel}/messages/pins/{message}"`. Passer un ID en chaîne ne compile pas, et un
 segment littéral fait de chiffres est refusé à la construction du plan. Un `Ref` vient de la
 configuration (`scenario.Guild("G1")`), d'une ressource temporaire (`TempTextChannel`), d'une
 capture (`Capture("id", out var message)`) ou vaut `scenario.Unknown` (l'ID `1`, pour les
-« inexistant »). Un jeton d'interaction est un `SecretRef` : utilisable dans une route, masqué
-partout ailleurs. Les corps JSON suivent la même règle.
+« inexistant »).
+
+- **Corps JSON.** Même règle, par `ProbeJson`. Un `Ref` y est rendu en **chaîne JSON entre
+  guillemets**, comme Discord sérialise un Snowflake : `{"parent_id": {{parent}}}` devient
+  `{"parent_id": "1445…"}`. L'auteur n'écrit donc jamais les guillemets autour d'un trou.
+- **Jetons.** Un jeton d'interaction ou de webhook est un `SecretRef` : utilisable dans une
+  route, masqué partout ailleurs. Il est **interdit dans un corps** (`ProbeJson` n'a pas de
+  trou pour lui : cela ne compile pas) et dans une consigne. Le code d'un scénario n'a aucun
+  accès à sa valeur.
+- **Jeton altéré.** Plusieurs procédures demandent un jeton faux mais plausible (UR-005 :
+  « followup avec un jeton altéré »). La seule façon d'en obtenir un est `token.Altered()`,
+  qui rend un autre `SecretRef`. À l'exécution, l'outil en dérive la valeur (fin du jeton
+  remplacée, différence garantie) et **l'inscrit au registre** avec son propre alias
+  (`<redacted:interaction-token#2~altered>`) avant toute requête : la quasi-copie est masquée
+  comme l'original (§ 5). Un « jeton d'une autre interaction » (UR-041) est simplement le
+  `SecretRef` de cette autre interaction, déjà inscrit.
 
 **Ressources temporaires.** `TempTextChannel`, `TempCategory`, `TempMessage`,
 `TempGuildCommand`… créent la ressource avant l'étape 1, sous un nom préfixé `probe-`, et
-enregistrent sa suppression au même moment (§ 7). Un scénario ne modifie jamais `$CH1` : il
-travaille dans un salon temporaire de `$G1`.
+enregistrent sa suppression au même moment (§ 7).
+
+**Substitution générale, qui n'est pas un écart.** Dans une procédure, `$CH1` veut dire « un
+salon texte de `$G1` où le bot écrit », et `$M` « un message de ce salon ». Un scénario les
+remplace par un salon et un message temporaires de `$G1` : il ne modifie jamais `$CH1`
+lui-même, sauf si l'étape dépend d'une propriété de ce salon précis, ce qu'elle déclare.
+`plan` et le résumé affichent la correspondance (`$CH1 → {channel}`). `Deviation` reste
+réservé à ce qui change la requête, l'ordre des étapes ou le résultat attendu. `$G2` et `$CH2`
+ne se substituent pas : le bot n'en est pas membre, et il n'y envoie que des requêtes dont un
+refus est attendu.
 
 **Résultat attendu, en données.**
 
@@ -353,6 +429,11 @@ en existe un : l'`INTERACTION_CREATE` de la commande `/probe` venant de l'opéra
   Waiting for INTERACTION_CREATE from @operator … 4:52 left      [s] skip   [q] abort
 ```
 
+- **Un fait Gateway exige un handle.** Une fin d'étape fondée sur une frame (`Interaction`,
+  `GUILD_DELETE`, `MESSAGE_CREATE`) est lue sur un handle connecté à cet endroit du plan : celui
+  que l'étape désigne (`.On(handle)`), ou le seul connecté. Aucun handle connecté, ou
+  plusieurs sans désignation, est une erreur de plan. Un `INTERACTION_CREATE` arrive quels que
+  soient les intents : un handle sans intent suffit à le recevoir.
 - Délai de 5 min par défaut. `s` passe l'étape (`inconclusive`), `q` interrompt (le nettoyage
   tourne).
 - Seuls les gestes du compte `Users:Operator` (ou `Users:Second` quand la consigne le dit)
@@ -390,7 +471,8 @@ communs : `seq` (entier croissant), `at` (UTC, ISO 8601 à la milliseconde), `ki
 | `rest` | `attempt`, `via` (`raw`, `netcord`), `auth`, `method`, `route` (avec alias), `path`, `query`, `request_headers`, `request_body`, `status`, `response_headers`, `response_body`, `elapsed_ms`, `since_interaction_ms` |
 | `rest.wait` | `cause` (`429`, `bucket`, `pacing`), `wait_ms`, `global`, `scope` |
 | `gateway.open` / `gateway.close` | `conn`, `shard`, `transport`, `uri` ; `code`, `description`, `by` (`server`, `client`) |
-| `gateway.frame` | `conn`, `shard`, `transport`, `dir` (`in`, `out`), `op`, `t`, `s`, `payload` ou `dropped` |
+| `gateway.frame` | `conn`, `handle`, `shard`, `transport`, `dir` (`in`, `out`), `op`, `t`, `s`, `payload` ou `dropped`, `auto` (heartbeat automatique de la voie brute) |
+| `gateway.wait` | `handle`, `cause` (`identify-spacing`), `wait_ms` |
 | `human` | `prompt`, `outcome` (`done`, `skipped`, `timeout`, `aborted`), `waited_ms`, `matched` (`seq` du fait observé) |
 | `expectation` | `subject`, `expected`, `observed`, `verdict`, `alternative`, `reason`, `evidence` (liste de `seq`) |
 | `observation` | `name`, `value` |
@@ -410,16 +492,22 @@ multipart et d'une image en base64 est remplacé par son type et sa taille.
 **Masquage**, en trois couches :
 
 1. **Registre.** Toute valeur secrète est inscrite dès qu'elle est connue, **avant** l'écriture
-   de l'entrée qui la contient : jetons des bots au démarrage ; jeton d'une interaction à la
-   lecture de `INTERACTION_CREATE` (`d.token`) ; jetons de webhook (`token` et `url` d'un objet
-   webhook) ; segments de route `{interaction_token}` et `{webhook_token}`. Chacune reçoit un
-   alias stable dans l'exécution, `<redacted:interaction-token#2>` : on peut suivre un jeton
-   d'une entrée à l'autre sans le connaître.
+   de l'entrée qui la contient : jetons des bots à leur saisie (§ 6) ; jeton d'une interaction
+   à la lecture de `INTERACTION_CREATE` (`d.token`) ; jetons de webhook (`token` et `url` d'un
+   objet webhook) ; segments de route `{interaction_token}` et `{webhook_token}` ; toute valeur
+   dérivée par `Altered()` (§ 4), au moment de sa dérivation ; les faux jetons constants de
+   l'outil. Chacune reçoit un alias stable dans l'exécution, `<redacted:interaction-token#2>` :
+   on peut suivre un jeton d'une entrée à l'autre sans le connaître.
 2. **Balayage.** Toute ligne sérialisée (JSONL, résumé, console) passe par le remplacement
    littéral de toutes les valeurs inscrites, où qu'elles soient. `IDENTIFY` et `RESUME` sont
    couverts ainsi, sans règle par opcode.
-3. **Fusible.** Après balayage, la ligne est testée contre la forme d'un jeton de bot. S'il en
-   reste un, la ligne est remplacée par une entrée `redaction.failure` et l'exécution s'arrête.
+3. **Fusible.** Après balayage, la ligne est testée contre la **forme** des trois familles de
+   jetons : jeton de bot (trois segments base64url séparés par des points) ; jeton
+   d'interaction (préfixe `aW50ZXJhY3Rpb246`, le base64 de `interaction:`) ; jeton de webhook
+   (`webhooks/<id>/<jeton>` dans une URL ou un chemin). S'il en reste un, la ligne est
+   remplacée par une entrée `redaction.failure` et l'exécution s'arrête. Le fusible rattrape
+   ainsi un jeton que le registre ne connaît pas : une copie tronquée, ou un jeton reçu par un
+   champ imprévu. `Altered()` garde le préfixe du jeton, pour rester dans sa portée.
 
 `session_id` et `resume_gateway_url` ne sont pas masqués : sans jeton, ils ne donnent aucun
 accès, et UR-039 en a besoin pour relier ses étapes.
@@ -441,16 +529,41 @@ absolu du journal. L'agent lit le résumé, puis interroge le JSONL étape par �
 `rg` (déjà permis), et vérifie `plan_hash`. L'analyse n'écrit rien dans le dépôt : elle n'a pas
 besoin de worktree. Dans son rapport, l'agent n'écrit que des alias, jamais un ID brut.
 
-### 6. Secrets et configuration
+### 6. Jeton et configuration
 
-Deux sources, la seconde l'emportant : **`dotnet user-secrets`** (un `UserSecretsId` fixe dans
-le `.csproj` ; le fichier vit hors du dépôt) et des **variables d'environnement** préfixées
-`ENX_PROBE_` (`ENX_PROBE_Guilds__G1`). Pas de fichier de configuration dans le dépôt, pas
-d'argument de ligne de commande pour un secret (historique du shell, liste des processus).
+Le jeton et les IDs ne se traitent pas de la même façon : le jeton donne le contrôle du bot,
+les IDs sont privés mais ne donnent accès à rien.
+
+**Le jeton du bot n'est jamais stocké.** `run`, `sweep` et `doctor` le demandent sur la
+console, **sans écho, à chaque lancement** ; l'utilisateur le colle depuis son gestionnaire de
+mots de passe. Il ne vit que dans la mémoire du processus qu'il a lancé.
+
+- Pourquoi : `discord-prober` écrit le code de l'outil et de ses tests, et lance
+  `dotnet test` et `dotnet run -- plan`. Tout ce qu'il écrit tourne donc dans un processus qui
+  peut lire les fichiers du compte de l'utilisateur et l'environnement hérité du shell. Un
+  jeton au repos, dans user-secrets ou dans une variable, serait à sa portée, quelles que
+  soient les permissions de l'outil `read`.
+- Alternative écartée : le jeton chiffré dans user-secrets (`AesGcm`, clé dérivée par
+  `Rfc2898DeriveBytes` d'une phrase secrète tapée au lancement). Plus commode, mais il reste
+  un chiffré au repos qu'un processus d'agent peut copier et attaquer hors ligne, sa solidité
+  dépend de la phrase choisie, et c'est du code cryptographique à tenir juste dans un outil
+  que l'agent édite. La saisie à chaque lancement n'a rien à protéger.
+- Pour limiter la gêne, `run` accepte plusieurs scénarios dans un même lancement (§ 1).
+- Le jeton du second bot, facultatif, est demandé de la même façon, seulement quand un
+  scénario choisi utilise `ProbeAuth.SecondBot`.
+- **Aucune source de configuration ne porte de jeton.** Si une clé `Token` apparaît dans
+  user-secrets ou dans `ENX_PROBE_*`, l'outil refuse de démarrer et demande de la retirer, puis
+  de régénérer le jeton.
+- Pas d'argument de ligne de commande pour le jeton (historique du shell, liste des
+  processus), pas d'entrée standard redirigée.
+
+**Les IDs** viennent de deux sources, la seconde l'emportant : `dotnet user-secrets` (un
+`UserSecretsId` fixe dans le `.csproj` ; le fichier vit hors du dépôt) et des variables
+d'environnement préfixées `ENX_PROBE_` (`ENX_PROBE_Guilds__G1`). Pas de fichier de
+configuration dans le dépôt.
 
 | Clé | Requis | Sens |
 | --- | --- | --- |
-| `Token` | oui | jeton du bot de test |
 | `ApplicationId` | oui | ID de l'application (`$APP`) |
 | `Guilds:G1`, `Channels:CH1` | oui | guilde où le bot est membre, et un salon texte de celle-ci |
 | `Guilds:G2`, `Channels:CH2` | selon scénario | guilde dont le bot n'est pas membre, et un de ses salons |
@@ -459,22 +572,22 @@ d'argument de ligne de commande pour un secret (historique du shell, liste des p
 | `Users:Second` | selon scénario | second compte de l'utilisateur (cible des bans et expulsions) |
 | `Users:<alias>` | non | autre compte de test, quand une procédure demande plusieurs membres (UR-027) |
 | `Users:OtherBot` | selon scénario | ID d'un autre bot (UR-003) |
-| `SecondBot:Token`, `SecondBot:ApplicationId` | non | second bot administrateur (UR-027 § 4) |
+| `SecondBot:ApplicationId` | non | second bot administrateur (UR-027 § 4) ; son jeton est saisi au lancement |
 | `UserAgentUrl` | non | URL du `User-Agent` |
 
 Les alias sont ceux des « Prérequis communs » de `docs/user-review.md`. Toutes les entrées
 `Guilds:*` forment la liste blanche (§ 7).
 
-- **`configure`** demande chaque clé sur la console, sans écho pour les jetons, et écrit le
-  fichier user-secrets. Le jeton ne passe ainsi ni par l'historique du shell ni par un fichier
-  du dépôt. `dotnet user-secrets set` reste possible.
-- **`doctor`** vérifie sans rien modifier : le jeton est celui d'un bot (`GET /users/@me`,
-  `bot: true`) et de la bonne application ; les guildes du bot sont toutes dans la liste
-  blanche ; `$CH1` appartient à `$G1` ; le bot n'est pas dans `$G2` ; l'opérateur est membre de
-  `$G1` ; intents privilégiés activés ; sessions restantes ; shard de chaque guilde pour deux
-  shards. Il dit quels scénarios sont lançables avec la configuration présente.
-- **`list`, `plan` et `report` ne construisent aucune source de configuration** : ils ne
-  peuvent pas lire un secret, même par erreur. `plan` affiche `$G1`, `$CH1`.
+- **`configure`** demande chaque ID sur la console et écrit le fichier user-secrets. Il ne
+  demande aucun jeton. `dotnet user-secrets set` reste possible.
+- **`doctor`** vérifie sans rien modifier : le jeton saisi est celui d'un bot
+  (`GET /users/@me`, `bot: true`) et de la bonne application ; les guildes du bot sont toutes
+  dans la liste blanche ; `$CH1` appartient à `$G1` ; le bot n'est pas dans `$G2` ; l'opérateur
+  est membre de `$G1` ; intents privilégiés activés ; `IDENTIFY` restants ; shard de chaque
+  guilde pour deux shards. Il dit quels scénarios sont lançables avec la configuration présente.
+- **`list`, `plan` et `report` ne construisent aucune source de configuration** : `plan`
+  affiche `$G1`, `$CH1`. Un processus d'agent peut tout de même lire le fichier user-secrets
+  par un autre chemin ; il n'y trouve que des IDs (§ 7, modèle de menace).
 - **Jamais dans la conversation.** L'agent ne demande ni n'affiche un jeton. Si l'utilisateur
   en colle un dans une session, la skill demande à l'agent de le lui signaler pour qu'il le
   régénère.
@@ -494,35 +607,70 @@ Les alias sont ceux des « Prérequis communs » de `docs/user-review.md`. Toute
 3. **Cibles par construction.** Les routes ne contiennent que des `Ref` (§ 4). À l'envoi, le
    handler vérifie en plus chaque ID de la route : une guilde est dans la liste blanche ou vaut
    la sentinelle ; un salon, un message, un rôle sont configurés, créés par l'exécution, ou
-   capturés dans une réponse à une requête déjà autorisée. Une requête qui échoue à ce contrôle
-   n'est pas envoyée ; l'étape est `inconclusive` et l'écart signale un défaut du scénario.
+   capturés dans une réponse à une requête déjà autorisée. **L'hôte est figé** : en REST,
+   toute URI commence par `https://discord.com/api/v10/`, y compris pour un client NetCord ; en
+   Gateway, l'hôte est `gateway.discord.gg` ou celui d'un `resume_gateway_url` reçu pendant
+   l'exécution (§ 3). Une requête qui échoue à l'un de ces contrôles n'est pas envoyée ; l'étape
+   est `inconclusive` et l'écart signale un défaut du scénario.
 4. **Ressources temporaires et nettoyage.** Tout ce que l'outil crée s'appelle `probe-…` et
    entre dans un registre au moment de sa création. Le registre est déroulé à l'envers dans un
    `finally`, aussi après `q`, Ctrl+C ou un arrêt par une garde. L'outil ne supprime que ce
    qu'il a créé dans l'exécution. Un nettoyage raté est écrit dans le journal et le résumé,
    avec le geste manuel à faire. `sweep` rattrape un arrêt brutal : il liste les salons, rôles
    et commandes `probe-*` des guildes autorisées et les supprime après confirmation.
-5. **`plan`.** Hors ligne et sans secrets : étapes, requêtes (méthode, route avec alias,
+5. **`plan`.** Hors ligne, sans configuration ni jeton : étapes, requêtes (méthode, route avec alias,
    corps), attentes, coûts, nettoyage prévu. L'agent s'en sert pour relire son scénario, le
    `reviewer` pour le contrôler.
-6. **Exécution réelle réservée à un humain.** `run`, `sweep`, `doctor` et `configure` refusent
-   de démarrer (code 2) si l'entrée standard est redirigée, ou si `OPENCODE_SESSION_ID` est
-   défini (le shell des agents OpenCode le définit ; vérifié le 2026-12-03). Les permissions
-   de l'agent interdisent déjà ces commandes (§ 9) ; ce refus dans l'outil tient encore si
-   une règle de permission est mal écrite.
+6. **Réseau réel : une seule porte.** Un seul type de l'outil (`LiveSession`, nom indicatif,
+   un fichier) construit les transports réels : `HttpClient` et son handler, `ClientWebSocket`,
+   `WebSocketConnectionProvider`, et les clients NetCord. Le reste du code ne reçoit que des
+   interfaces, que les tests remplacent.
+   - Le garde est **dans cette fabrique**, pas dans l'analyse des commandes : quel que soit
+     le chemin d'appel, ouvrir une `LiveSession` refuse (code 2) si l'entrée standard est
+     redirigée ou si `OPENCODE_SESSION_ID` est défini (le shell des agents OpenCode le
+     définit ; vérifié le 2026-12-03), puis demande le jeton (§ 6). Sans jeton saisi, aucun
+     transport n'existe.
+   - Un test d'architecture lit les sources, comme `RestIsolationScanner` le fait pour le
+     cœur : ces types ne sont nommés que dans ce fichier, et le projet de tests ne nomme ni
+     eux ni une source de configuration (`ConfigurationBuilder`, `AddUserSecrets`,
+     `AddEnvironmentVariables`).
+   - Le `reviewer` vérifie la même chose sur chaque diff, et relit ligne à ligne tout
+     changement du fichier de la fabrique ou de ce test (§ 9).
 7. **Confirmation.** `run` affiche le bot, le nom des guildes visées et les coûts, puis attend
    un accord. Pour un scénario destructeur, à quota, à effet d'application ou à attente de
    plus de 2 min, l'accord consiste à **taper l'ID du scénario**. Aucune option ne saute cette
    étape.
-8. **Débit.** Séquentiel, 429 respectés, budget de réponses invalides (§ 2), budget de
-   sessions (§ 3). L'outil ne tient pas de compteur entre deux exécutions : le coût annoncé et
-   la confirmation suffisent.
+8. **Débit.** Séquentiel, 429 respectés, budget de réponses invalides (§ 2), budget
+   d'`IDENTIFY` (§ 3). Hors `IDENTIFY`, dont Discord donne le reste, l'outil ne tient pas de
+   compteur entre deux exécutions : le coût annoncé et la confirmation suffisent.
 9. **Comptes réels.** Un ban ou une expulsion ne vise qu'un compte configuré sous `Users:*`,
    jamais l'opérateur, et le nettoyage lève le ban ; le retour du compte dans la guilde est un
    geste annoncé. L'outil n'écrit en message privé qu'aux comptes configurés.
 10. **Relecture avant exécution.** Un scénario n'arrive sur `main` qu'après un `APPROVE` du
-    `reviewer`, qui contrôle la sortie de `plan`. L'utilisateur lance l'outil depuis `main` ; le
-    journal porte le commit.
+    `reviewer`, qui contrôle la sortie de `plan`. L'utilisateur lance l'outil depuis `main`,
+    dans un terminal hors d'OpenCode ; le journal porte le commit.
+
+**Modèle de menace : ce que ces gardes valent.** `discord-prober` écrit le code de l'outil et
+de ses tests, puis l'exécute (`dotnet test`, `dotnet run -- plan`). Un processus qu'il lance
+peut donc lire les fichiers du compte de l'utilisateur (dont le fichier user-secrets et
+`probe-logs/`), lire l'environnement, ouvrir une connexion, et il édite lui-même le code de
+tous ces gardes. La règle `read deny` sur `~/.microsoft/usersecrets/*` ne couvre que l'outil `read`.
+
+- **Contre une erreur d'agent**, les gardes suffisent : permissions (§ 9), porte unique et
+  test d'architecture (garde 6), cibles et hôte figés (garde 3), relecture (garde 10). Un
+  scénario mal écrit, un test qui toucherait le réseau ou un `run` lancé par mégarde sont
+  arrêtés.
+- **Contre du code malveillant ou un agent détourné**, aucun garde écrit dans du code qu'il
+  édite ne tient. Une seule chose tient : **aucun processus d'agent ne peut obtenir le jeton**,
+  qui n'existe nulle part au repos (§ 6). Sans lui, ce processus ne peut rien faire au nom du
+  bot.
+- **Risque résiduel, accepté.**
+  - Du code qui aurait passé la relecture tourne dans le processus de l'utilisateur, où le
+    jeton est en mémoire : il pourrait le divulguer. La relecture est la seule barrière ;
+    l'application dédiée et ses seules guildes de test bornent le dégât, et le jeton se
+    régénère dans le portail. Le régénérer en fin de campagne est recommandé.
+  - Les IDs et les journaux sont lisibles par un processus d'agent : ce sont des données
+    privées, pas des secrets.
 
 ### 8. Exécution différentielle contre le fake
 
@@ -577,8 +725,10 @@ Il ne modifie ni `docs/user-review.md`, ni `docs/roadmap.md`, ni `docs/parity/**
 l'orchestrateur reporte la réponse, crée les tâches et fait corriger le fake par les
 implementers.
 
-**Interdits.** Lancer `run`, `sweep`, `doctor` ou `configure` ; lire les secrets ; demander
-un jeton ; écrire un ID brut dans un rapport.
+**Interdits.** Lancer `run`, `sweep`, `doctor` ou `configure` ; écrire un test ou un chemin de
+`plan` qui construit une configuration ou un transport réel ; lire le fichier user-secrets ;
+demander un jeton ; écrire un ID brut dans un rapport. Ces interdits sont des consignes : ce
+qu'ils valent face à un agent qui ne les suivrait pas est dit au § 7 (modèle de menace).
 
 **Permissions** (à poser en MP-00 ; syntaxe des fichiers d'agent) :
 
@@ -593,20 +743,26 @@ permissions:
   - { action: shell, resource: "dotnet build *", effect: allow }
   - { action: shell, resource: "dotnet test *", effect: allow }
   - { action: shell, resource: "dotnet format *", effect: allow }
-  - { action: shell, resource: "dotnet run --project tools/Enx.NetCord.Testing.Probe -- list*", effect: allow }
+  - { action: shell, resource: "dotnet run --project tools/Enx.NetCord.Testing.Probe -- list", effect: allow }
+  - { action: shell, resource: "dotnet run --project tools/Enx.NetCord.Testing.Probe -- list *", effect: allow }
   - { action: shell, resource: "dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan *", effect: allow }
   - { action: shell, resource: "dotnet run --project tools/Enx.NetCord.Testing.Probe -- report *", effect: allow }
   # plus git en lecture, git add/commit, pwd, ls, rg, jq, head, tail, wc (comme les implementers)
 ```
 
-Deux précisions pour MP-00 :
+Trois précisions pour MP-00 :
 
 - `opencode.jsonc` permet `dotnet run *` à **tous** les agents. Il faut une règle globale qui
   refuse `dotnet run --project tools/Enx.NetCord.Testing.Probe*` hors `list`, `plan` et
-  `report`. L'ordre d'évaluation des règles d'OpenCode n'a pas été vérifié ici : MP-00 le
-  contrôle par un essai. Tout autre moyen de lancer le binaire tombe déjà sous `ask`, donc
-  devant l'utilisateur.
-- `dotnet test` reste permis : les tests de l'outil n'ouvrent aucune connexion.
+  `report`. Tout autre moyen de lancer le binaire tombe déjà sous `ask`, donc devant
+  l'utilisateur.
+- L'ordre d'évaluation des règles d'OpenCode n'a pas été vérifié ici. **Un essai est un
+  prérequis de l'`APPROVE` de MP-00** : depuis une session de `discord-prober`, `-- plan UR-004`
+  doit passer et `-- run UR-004` être refusé ; depuis un autre agent, `-- run UR-004` doit
+  l'être aussi.
+- `dotnet test` reste permis. La règle `read deny` et ces permissions de shell ne sont pas une
+  frontière de sécurité : le code que l'agent écrit s'exécute sous le compte de l'utilisateur
+  (§ 7, modèle de menace).
 
 **Commandes** : `/probe/write <UR-NNN…>` (worktree, scénario, sortie de `plan` dans le rapport,
 puis `reviewer`) et `/probe/analyze <UR-NNN> <journal>` (lecture seule, sans worktree).
@@ -620,13 +776,18 @@ temporaires, attentes et alternatives, coûts, `NotAutomated`), règles de sûre
 
 **Relecture.** Pour un scénario, le `reviewer` contrôle en plus : fidélité à la procédure et
 au résultat attendu du point ; aucune cible hors `Ref` ; coûts déclarés ; rien de créé sans
-nettoyage ; aucune dépendance nouvelle ; sortie de `plan` jointe au rapport.
+nettoyage ; aucune dépendance nouvelle ; sortie de `plan` jointe au rapport. Pour tout diff de
+l'outil : aucun test ni chemin hors ligne ne construit de configuration ou de transport réel ;
+aucun code ne lit, n'écrit ni ne transmet un jeton hors de la fabrique et du registre de
+masquage ; un changement du fichier de la fabrique, du masquage ou du test d'architecture est
+relu ligne à ligne et cité dans le verdict.
 
 **Parcours complet d'un point.**
 
 1. `/probe/write UR-004` : scénario, tests, `plan`, relecture, fusion sur `main`.
-2. L'utilisateur, une fois : `configure`, puis `doctor`.
-3. L'utilisateur : `plan UR-004` s'il veut relire, puis `run UR-004`.
+2. L'utilisateur, une fois : `configure` (les IDs), puis `doctor` (jeton saisi).
+3. L'utilisateur, dans un terminal hors d'OpenCode : `plan UR-004` s'il veut relire, puis
+   `run UR-004` (jeton saisi).
 4. `/probe/analyze UR-004 <journal>` : réponse proposée, écarts, tâches.
 5. L'orchestrateur remplit « Réponse », passe le point en « Traité », crée les tâches ; le
    test du fake est aligné sur l'observé et cite UR-004.
@@ -676,7 +837,14 @@ internal interface IProbeScenario
 internal sealed class Ref;
 
 /// <summary>A symbolic secret (interaction or webhook token): usable in a route, masked everywhere else.</summary>
-internal sealed class SecretRef;
+internal sealed class SecretRef
+{
+    /// <summary>
+    /// A plausible but wrong copy of this token. Its value is derived at run time, keeps the token prefix
+    /// and is registered for redaction under its own alias before any request uses it.
+    /// </summary>
+    public SecretRef Altered();
+}
 
 /// <summary>A route whose holes only accept <see cref="Ref"/> and <see cref="SecretRef"/>.</summary>
 [InterpolatedStringHandler]
@@ -688,13 +856,19 @@ internal sealed class ProbeRoute
     public void AppendFormatted(SecretRef value);
 }
 
-/// <summary>A JSON body with the same rule: literals and symbolic references only.</summary>
+/// <summary>A JSON body: literal JSON and <see cref="Ref"/> holes, each rendered as a quoted JSON string.</summary>
 [InterpolatedStringHandler]
-internal sealed class ProbeJson { /* same shape as ProbeRoute */ }
+internal sealed class ProbeJson
+{
+    public ProbeJson(int literalLength, int formattedCount);
+    public void AppendLiteral(string value);
+    public void AppendFormatted(Ref value);
+    // No SecretRef overload: a token in a body does not compile.
+}
 
 /// <summary>A console instruction; a reference is shown by its name (<c>#probe-ur005</c>), never by its ID.</summary>
 [InterpolatedStringHandler]
-internal sealed class ProbeText { /* same shape as ProbeRoute */ }
+internal sealed class ProbeText { /* same shape as ProbeJson: Ref holes only */ }
 
 internal sealed class ScenarioBuilder
 {
@@ -720,10 +894,10 @@ internal sealed class ScenarioBuilder
     /// <summary>Registers a guild command named <c>probe…</c> and its deletion.</summary>
     public Ref TempGuildCommand(Ref guild, string name);
 
-    /// <summary>Connects a NetCord client through the capturing provider when the run starts.</summary>
-    public GatewayHandle Gateway(GatewayIntents intents, int shards = 1);
-    /// <summary>Declares a raw WebSocket connection, opened by the step that first uses it.</summary>
-    public RawGatewayHandle RawGateway(string label);
+    /// <summary>Declares a NetCord client behind the capturing provider. Nothing connects until a <c>Connect</c> step.</summary>
+    public GatewayHandle Gateway(string label, GatewayIntents intents, int shards = 1);
+    /// <summary>Declares a raw WebSocket connection, opened by the exchange that calls <c>Open</c>.</summary>
+    public RawGatewayHandle RawGateway(string label, RawHeartbeat heartbeat = RawHeartbeat.AutomaticBetweenExchanges);
 
     /// <summary>Declares what the tool cannot derive from the plan: quotas and destructive effects.</summary>
     public void Costs(params Cost[] costs);
@@ -741,6 +915,10 @@ internal sealed class StepBuilder
     public StepBuilder Human(ProbeText instruction, HumanCompletion until, TimeSpan? timeout = null);
     public StepBuilder Wait(TimeSpan duration, string reason);
     public StepBuilder Raw(RawGatewayHandle connection, Action<RawExchangeBuilder> exchange);
+    /// <summary>Starts the client of a handle and waits for READY on each shard. A handle connects once.</summary>
+    public StepBuilder Connect(GatewayHandle gateway);
+    /// <summary>Closes the client of a handle and waits for its connections to end.</summary>
+    public StepBuilder Disconnect(GatewayHandle gateway);
     public StepBuilder NetCord(string description, Func<NetCordProbeContext, Task> call);
     public StepBuilder NotAutomated(string reason);
 
@@ -757,6 +935,15 @@ internal sealed class StepBuilder
 }
 
 internal enum ProbeAuth { Bot, SecondBot, None }
+
+internal enum RawHeartbeat { AutomaticBetweenExchanges, Manual }
+
+/// <summary>The observable fact that ends a human step.</summary>
+internal abstract record HumanCompletion
+{
+    /// <summary>Reads the fact on this handle. Optional when exactly one handle is connected at that point of the plan.</summary>
+    public HumanCompletion On(GatewayHandle gateway);
+}
 
 /// <summary>The expected REST result, as data.</summary>
 internal sealed record RestExpectation
@@ -782,10 +969,11 @@ internal abstract record Cost
 internal enum Verdict { Match, Mismatch, Inconclusive, Observed }
 ```
 
-Les types auxiliaires des exemples (`GatewayHandle`, `RawGatewayHandle`, `HumanCompletion` et
-sa fabrique `Interaction`, `DispatchWindowBuilder` et `Dispatch`, `RawExchangeBuilder` et
-`Frames`, `JsonExpectation` et `Json`, `NetCordProbeContext`) suivent le même principe : des
-données décrites à la construction du plan, exécutées ensuite.
+Les types auxiliaires des exemples (`GatewayHandle`, `RawGatewayHandle`, la fabrique
+`Interaction` de `HumanCompletion`, `DispatchWindowBuilder` et `Dispatch`, `RawExchangeBuilder`
+et `Frames`, `JsonExpectation` et `Json`, `NetCordProbeContext`) suivent le même principe : des
+données décrites à la construction du plan, exécutées ensuite. Le délégué d'une étape
+`NetCord` reçoit des objets NetCord déjà construits par l'outil ; il ne lit pas leur jeton.
 
 ### Exemples
 
@@ -801,6 +989,7 @@ internal sealed class Ur004PatchChannel : IProbeScenario
     {
         var g1 = scenario.Guild("G1");
         var ch2 = scenario.Channel("CH2");
+        // General substitution: the procedure's $CH1 is a temporary channel of $G1.
         var channel = scenario.TempTextChannel(g1, "ur004");
 
         scenario.Step("1.a", "rate_limit_per_user below the minimum")
@@ -812,6 +1001,7 @@ internal sealed class Ur004PatchChannel : IProbeScenario
 
         scenario.Step("2.b", "unknown parent")
             .Rest(HttpMethod.Patch, $"/channels/{channel}")
+            // A Ref hole is rendered as a quoted JSON string: {"parent_id": "1"}.
             .Json($$"""{"parent_id": {{scenario.Unknown}}}""")
             .Expect(Expect.Status(400).Code(50035)
                 .FieldError("parent_id", "CHANNEL_PARENT_INVALID"));
@@ -828,8 +1018,10 @@ internal sealed class Ur004PatchChannel : IProbeScenario
 REST et dispatchs, UR-017 § 2 :
 
 ```csharp
-var bot = scenario.Gateway(GatewayIntents.Guilds | GatewayIntents.GuildMessages);
-var message = scenario.TempMessage(channel, "to pin");
+var bot = scenario.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildMessages);
+var message = scenario.TempMessage(channel, "to pin");   // the procedure's $M
+
+scenario.Step("2.connect", "connect before the pin").Connect(bot);
 
 scenario.Step("2.a", "pin: order of the dispatches")
     .Rest(HttpMethod.Put, $"/channels/{channel}/messages/pins/{message}")
@@ -843,11 +1035,19 @@ scenario.Step("2.a", "pin: order of the dispatches")
                 .Where("author.id", Json.Is(scenario.Bot))));
 ```
 
-Geste humain, UR-005 (deux réponses de suite, puis réponse après 3 s) :
+Le handle reste connecté pour les étapes suivantes ; le scénario le ferme par un `Disconnect`,
+ou l'outil à la fin.
+
+Geste humain, UR-005 (deux réponses de suite, réponse après 3 s, followup au jeton altéré) :
 
 ```csharp
 var probe = scenario.TempGuildCommand(g1, "probe");
+// INTERACTION_CREATE needs a connection but no intent; GUILDS lets Connect wait for GUILD_CREATE.
+var bot = scenario.Gateway("bot", GatewayIntents.Guilds);
 
+scenario.Step("1.connect", "connect to receive the interactions").Connect(bot);
+
+// One handle is connected: the completions below read it without naming it.
 scenario.Step("1", "ask for /probe")
     .Human($"In #{channel}, run the slash command /probe.",
         Interaction.Command(probe).From(scenario.User("Operator")).In(channel)
@@ -874,6 +1074,13 @@ scenario.Step("2.b", "callback after the deadline")
     .Rest(HttpMethod.Post, $"/interactions/{late.Id}/{late.Token}/callback", ProbeAuth.None)
     .Json($$"""{"type": 4, "data": {"content": "late"}}""")
     .Expect(Expect.Status(404).Code(10062));
+
+// The altered token is another SecretRef, registered for redaction before the request leaves.
+scenario.Step("9", "followup with an altered token")
+    .Rest(HttpMethod.Post, $"/webhooks/{scenario.Application}/{first.Token.Altered()}", ProbeAuth.None)
+    .Json($$"""{"content": "x"}""")
+    .Expect(Expect.Status(401).Code(50027)
+        .Or("unknown webhook, as fauxcord", Expect.Status(404).Code(10015)));
 ```
 
 Protocole brut, UR-039 § 2 et § 6 :
@@ -897,34 +1104,58 @@ scenario.Step("6.b", "presence update before IDENTIFY")
         .ExpectClose(4003));
 ```
 
-Deux shards, UR-044 (une des trois passes) :
+Deux shards et trois passes d'intents, UR-044. Chaque passe a son handle, connecté puis
+fermé : le plan compte 3 × 2 = 6 `IDENTIFY`.
 
 ```csharp
 var guild = scenario.GuildOnShard(shard: 1, of: 2);
 var channel = scenario.TempTextChannel(guild, "ur044");
 var probe = scenario.TempGuildCommand(guild, "probe");
-var bot = scenario.Gateway(GatewayIntents.DirectMessages, shards: 2);
 
-scenario.Step("1.a", "ask for /probe in a guild of shard 1")
-    .Human($"In #{channel}, run the slash command /probe.",
-        Interaction.Command(probe).From(scenario.User("Operator")).In(channel)
-            .Capture(out var interaction));
+Pass("A", GatewayIntents.DirectMessages, received: true);
+Pass("B", GatewayIntents.GuildMessages, received: false);
+Pass("C", GatewayIntents.DirectMessages | GatewayIntents.GuildMessages, received: true);
 
-scenario.Step("1.b", "ephemeral response: dispatch on shard 0, without guild_id")
-    .Rest(HttpMethod.Post, $"/interactions/{interaction.Id}/{interaction.Token}/callback", ProbeAuth.None)
-    .Json($$"""{"type": 4, "data": {"content": "x", "flags": 64}}""")
-    .Expect(Expect.Status(204))
-    .ExpectDispatches(bot, window => window
-        .InOrder(Dispatch.Named("MESSAGE_CREATE").OnShard(0)
-            .Where("guild_id", Json.Absent).Where("member", Json.Absent)));
+void Pass(string pass, GatewayIntents intents, bool received)
+{
+    var bot = scenario.Gateway(pass, intents, shards: 2);
+
+    scenario.Step($"{pass}.connect", "connect two shards").Connect(bot);
+
+    scenario.Step($"{pass}.1", "ask for /probe in a guild of shard 1")
+        .Human($"In #{channel}, run the slash command /probe.",
+            Interaction.Command(probe).From(scenario.User("Operator")).In(channel)
+                .On(bot).Capture(out var interaction));
+
+    scenario.Step($"{pass}.2", "ephemeral response")
+        .Rest(HttpMethod.Post, $"/interactions/{interaction.Id}/{interaction.Token}/callback", ProbeAuth.None)
+        .Json($$"""{"type": 4, "data": {"content": "x", "flags": 64}}""")
+        .Expect(Expect.Status(204))
+        .ExpectDispatches(bot, window =>
+        {
+            if (received)
+            {
+                window.InOrder(Dispatch.Named("MESSAGE_CREATE").OnShard(0)
+                    .Where("guild_id", Json.Absent).Where("member", Json.Absent));
+            }
+            else
+            {
+                window.Never("MESSAGE_CREATE");
+            }
+        });
+
+    scenario.Step($"{pass}.disconnect", "close both shards").Disconnect(bot);
+}
 ```
 
-Ce que l'agent et le relecteur voient avec `plan UR-004`, sans réseau ni secret :
+Ce que l'agent et le relecteur voient avec `plan UR-004`, sans réseau, ni configuration, ni
+jeton :
 
 ```text
 UR-004  PATCH /channels/{channel_id}: messages and order of errors      plan 9f2c41d7
 requires  Guilds:G1  Channels:CH2
-costs     none (11 requests, about 6 s)
+replaces  $CH1 -> {channel}
+costs     none (11 requests, about 6 s, 0 IDENTIFY)
 setup     POST /guilds/$G1/channels  {"name":"probe-ur004-<run>","type":0}  -> {channel}
 1.a  PATCH /channels/{channel}  {"rate_limit_per_user": -1}
      expect 400, code 50035, errors.rate_limit_per_user: NUMBER_TYPE_MIN
@@ -949,8 +1180,10 @@ Et deux entrées du journal produit par `run` :
 - Un point `test-manuel` se tranche par une commande et quelques gestes, avec une preuve
   rejouable et datée.
 - L'attendu devient une donnée relue, au lieu d'une phrase à interpréter au moment du test.
-- Les garde-fous sont dans l'outil et dans les permissions : ni l'un ni l'autre ne repose sur
-  la seule discipline d'un agent.
+- Une erreur d'agent est arrêtée par plusieurs gardes indépendants (permissions, porte unique
+  des transports, cibles et hôte figés, relecture). Contre du code malveillant, une seule
+  protection tient, et elle ne dépend d'aucun code que l'agent édite : le jeton n'est jamais
+  au repos (§ 7, modèle de menace).
 - Le plan déclaratif et les IDs symboliques laissent ouverte la comparaison avec le fake (§ 8).
 
 **Négatives.**
@@ -959,6 +1192,9 @@ Et deux entrées du journal produit par `run` :
 - L'outil dépend du comportement réel de Discord, qui bouge : une réponse est vraie à sa date.
 - Certaines étapes resteront non automatisées (OAuth2 d'utilisateur), et les scénarios à geste
   demandent du temps à l'utilisateur.
+- Le jeton se colle à chaque lancement. C'est le prix de l'absence de secret au repos.
+- Du code malveillant qui passerait la relecture verrait le jeton dans le processus de
+  l'utilisateur : risque résiduel accepté, borné par l'application dédiée.
 - L'analyse fait lire à l'agent, donc au fournisseur du modèle, les IDs des comptes et des
   guildes de test. Le résumé aliasé permet de s'en passer quand il suffit.
 
@@ -972,12 +1208,12 @@ de la Gateway (§ 3), au premier lancement de MP-03.
 
 | ID | Contenu | Agent | Dépend de |
 | --- | --- | --- | --- |
-| MP-00 (précisée) | Agent, skill, commandes ; squelette du projet et de ses tests ; `.slnx` ; versions dans `Directory.Packages.props` ; `.gitignore` (`probe-logs/`) ; permissions (dont la règle globale sur `dotnet run` de l'outil, et `tools/*.py` pour `rest-implementer`) ; `AGENTS.md`, `docs/models.md`, en-tête de `docs/user-review.md` ; checklist du `reviewer` | orchestrator | MP-ADR-15 |
+| MP-00 (précisée) | Agent, skill, commandes ; squelette du projet et de ses tests ; `.slnx` ; versions dans `Directory.Packages.props` ; `.gitignore` (`probe-logs/`) ; permissions (dont la règle globale sur `dotnet run` de l'outil, et `tools/*.py` pour `rest-implementer`), **avec l'essai de l'ordre d'évaluation des règles, prérequis de son `APPROVE`** ; `AGENTS.md`, `docs/models.md`, en-tête de `docs/user-review.md` ; checklist du `reviewer` (§ 9) | orchestrator | MP-ADR-15 |
 | MP-00B | `docs/parity/README.md` : l'observation de la sonde comme troisième source | parity-auditor | MP-ADR-15 |
-| MP-01A (remplace le début de MP-01) | Socle : commandes, configuration, transport REST et handler, journal et masquage, garde des cibles, nettoyage, `plan`/`run`/`report`/`doctor`/`configure`/`sweep`, tests hors ligne ; scénario pilote UR-004 | discord-prober | MP-00 |
-| — | **Lancement pilote par l'utilisateur** : `configure`, `doctor`, `run UR-004` ; il valide le socle avant d'écrire d'autres scénarios | utilisateur | MP-01A |
+| MP-01A (remplace le début de MP-01) | Socle : commandes, configuration des IDs, saisie du jeton, fabrique unique des transports et son test d'architecture, handler REST (cibles, hôte), journal et masquage (registre, `Altered()`, fusible), nettoyage, `plan`/`run`/`report`/`doctor`/`configure`/`sweep`, tests hors ligne ; scénario pilote UR-004 | discord-prober | MP-00 |
+| — | **Lancement pilote par l'utilisateur**, dans un terminal hors d'OpenCode : `configure`, `doctor`, `run UR-004` ; il valide le socle avant d'écrire d'autres scénarios | utilisateur | MP-01A |
 | MP-01B (reste de MP-01) | UR-011, UR-014 | discord-prober | pilote |
-| MP-03 | Capture Gateway, voie brute, fenêtres de dispatchs ; UR-002, UR-008, UR-017, UR-039. À faire **avant** MP-02 : plusieurs points du lot REST observent aussi des dispatchs | discord-prober | pilote |
+| MP-03 | Capture Gateway, handles et étapes `Connect`/`Disconnect`, budget d'`IDENTIFY`, voie brute et son heartbeat, fenêtres de dispatchs ; UR-002, UR-008, UR-017, UR-039. À faire **avant** MP-02 : plusieurs points du lot REST observent aussi des dispatchs | discord-prober | pilote |
 | MP-02 | Lot REST, inchangé. Les étapes à dispatch ou à geste y sont déclarées dès l'écriture, et complétées par MP-04B si MP-03 ou MP-04 manquent encore | discord-prober | MP-01B, MP-03 de préférence |
 | MP-04 | Scénarios interactifs, inchangé | discord-prober | MP-03 |
 | MP-04B | Compléter les étapes humaines et Gateway des scénarios de MP-02 (UR-001 § 7, UR-019, UR-024, UR-025 § 7, UR-027) | discord-prober | MP-02, MP-04 |
@@ -993,9 +1229,17 @@ de la Gateway (§ 3), au premier lancement de MP-03.
 - **Bot dédié obligatoire** (`décision`) : l'outil refuse de tourner si le bot est membre d'une
   guilde hors liste blanche. Plus strict qu'une simple liste de cibles ; à assouplir si le bot
   de test sert aussi ailleurs.
+- **Jeton saisi à chaque lancement, jamais stocké** (`décision`) : `run`, `sweep` et `doctor`
+  demandent le jeton sans écho ; aucune source de configuration n'en porte. Alternative
+  écartée : jeton chiffré dans user-secrets par une phrase secrète tapée au lancement, plus
+  commode mais qui laisse un chiffré à la portée d'un processus d'agent. **Risque résiduel** :
+  le code que `discord-prober` écrit s'exécute sous le compte de l'utilisateur (`dotnet test`,
+  `plan`) ; les gardes de l'outil arrêtent une erreur, pas un code malveillant. Contre
+  celui-ci, seule l'absence du jeton au repos tient, puis la relecture avant fusion pour le
+  code que l'utilisateur lance lui-même. Régénérer le jeton en fin de campagne est recommandé.
 - **Exécution réelle impossible depuis un agent** (`décision`) : terminal interactif exigé et
-  refus quand `OPENCODE_SESSION_ID` est défini. L'utilisateur ne peut donc pas lancer `run`
-  depuis le shell d'une session OpenCode.
+  refus quand `OPENCODE_SESSION_ID` est défini. L'utilisateur lance donc l'outil depuis un
+  terminal hors d'OpenCode, ce qui est son usage prévu.
 - **Journaux avec IDs réels, hors git ; résumé aliasé** (`décision`) : l'analyse du JSONL
   expose ces IDs au fournisseur du modèle. Alternative : ne donner que le résumé à l'agent.
 - **Jetons de bot uniquement** (`décision`) : UR-022, UR-027 § 7 et le cas réussi d'UR-019 § 5

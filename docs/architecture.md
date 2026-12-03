@@ -396,12 +396,18 @@
   - REST brut par `HttpClient` (statut, `code`, arbre `errors`, en-têtes de quota), séquentiel,
     429 respectés. Gateway : `GatewayClient` NetCord dont l'`IWebSocketConnectionProvider` est
     décoré pour journaliser chaque frame, ou `ClientWebSocket` nu pour les points de protocole.
+    Un handle Gateway est déclaré, puis ouvert et fermé par des étapes `Connect`/`Disconnect` ;
+    le plan donne le nombre d'`IDENTIFY`.
   - Journal JSONL et résumé Markdown dans `probe-logs/` (ignoré par git : IDs privés) ; jetons
     masqués par registre, balayage et fusible.
-  - Secrets par `dotnet user-secrets` ou variables d'environnement ; jetons de bot seulement.
-  - `list`, `plan` (le dry-run) et `report` sont hors ligne et sans secrets : l'agent
-    `discord-prober` s'en sert. `run`, `sweep`, `doctor` et `configure` exigent un terminal
-    interactif : seul l'utilisateur les lance.
+  - Jetons de bot seulement. Le jeton n'est **jamais stocké** : saisi sans écho à chaque
+    lancement réel. Les IDs viennent de `dotnet user-secrets` ou de variables d'environnement.
+  - Un seul type construit les transports réels, et il exige un terminal interactif et le jeton
+    saisi. `list`, `plan` (le dry-run) et `report` sont hors ligne, sans configuration ni
+    jeton : l'agent `discord-prober` s'en sert. `run`, `sweep`, `doctor` et `configure` sont
+    lancés par l'utilisateur seul, hors d'OpenCode.
+  - Ces gardes arrêtent une erreur d'agent ; contre du code malveillant, seule l'absence du
+    jeton au repos tient (ADR 0015, § 7).
   - Ne référence pas `Enx.NetCord.Testing`. Le rejeu d'un scénario contre le fake est reporté
     (MP-06).
 
