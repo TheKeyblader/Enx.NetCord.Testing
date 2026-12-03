@@ -13,14 +13,17 @@ NetCord (référence `netcord`)        ──►  colonne NetCord   (ce que le b
 src/ + tests/ de ce dépôt            ──►  colonnes Fake / Tests (ce que l'on simule et prouve)
 ```
 
-### Source de comportement supplémentaire : la sonde
+### Arbitre des points ouverts : l'observation du vrai Discord
 
-Quand spec et docs laissent un point ouvert (ou se contredisent), une **observation datée de
-l'outil de sonde** (`tools/Enx.NetCord.Testing.Probe`, lancé par l'utilisateur contre le vrai
-Discord, [ADR 0015](../adr/0015-real-discord-probe-tool.md), § 10) le tranche. Elle prime sur
-un tiers (fauxcord, souvenirs, rapports de forums). La preuve citée est la « Réponse » du point
-UR dans [`docs/user-review.md`](../user-review.md) (date comprise) : les journaux de sonde ne
-sont pas commités.
+La première ligne du schéma (« ce que Discord fait ») a pour référence la spec et les docs.
+Quand elles laissent un point ouvert, ou qu'elles se contredisent, une **observation datée du
+vrai Discord** le tranche : de préférence celle de l'outil de sonde
+(`tools/Enx.NetCord.Testing.Probe`, lancé par l'utilisateur,
+[ADR 0015](../adr/0015-real-discord-probe-tool.md), § 10), sinon la procédure manuelle du
+point. Elle l'emporte aussi sur un tiers (fauxcord, souvenirs, rapports de forums), et sur les
+docs si elle les contredit (voir « Confirmer… »). La preuve citée est la « Réponse » du point
+UR dans [`docs/user-review.md`](../user-review.md), qui commence par « Observé le AAAA-MM-JJ
+(sonde | manuel) : … » ; les journaux de sonde ne sont pas commités.
 
 ## Matrices
 
@@ -59,7 +62,8 @@ Progression d'une matrice = ✅ / (total − ➖).
 
 ### Confirmer une ligne « à confirmer (UR-NNN) »
 
-Une ligne 🟡 « à confirmer (UR-NNN) » passe ✅ quand la « Réponse » du point est reportée dans
+Une ligne 🟡 « à confirmer (UR-NNN) » peut passer ✅, si rien d'autre ne manque (un champ ou
+une erreur non modélisés la laissent 🟡), quand la « Réponse » du point est reportée dans
 `docs/user-review.md` **et** que le test du fake est aligné sur l'observé : le test porte
 `[Parity("<clé>")]` et cite UR-NNN. Si l'observation contredit les docs officielles, l'observé
 l'emporte : la note de la ligne l'indique avec la date de l'observation, et la divergence est
@@ -74,7 +78,8 @@ est rétrogradée.
 
 ## Règles d'or
 
-- La référence de comportement est **Discord** (spec + docs, puis observation datée de la
-  sonde quand elles sont muettes ou contradictoires), pas ce que NetCord tolère.
+- La référence de comportement est **Discord** (spec + docs ; une observation datée du vrai
+  Discord tranche ce qu'elles laissent ouvert et l'emporte si elle les contredit, la divergence
+  étant notée, voir « Confirmer… »), pas ce que NetCord tolère.
 - On ne supprime pas de ligne ; on barre celles retirées en amont.
 - ➖ et ⛔ ne sont jamais des raccourcis : justification obligatoire.

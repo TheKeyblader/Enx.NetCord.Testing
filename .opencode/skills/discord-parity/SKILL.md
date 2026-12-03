@@ -29,9 +29,12 @@ périmètre · ⛔ bloqué.
 4. ⛔ uniquement avec une raison vérifiable (bug NetCord/spec, lien ou SHA).
 5. Ne jamais supprimer une ligne : si retirée en amont, la barrer `~~…~~` + « removed upstream @sha ».
 6. Les compteurs en tête de matrice sont recalculés à chaque modification.
-7. Une observation datée de la sonde (« Réponse » d'un point UR de `docs/user-review.md`) tranche
-   ce que spec et docs laissent ouvert et prime sur un tiers ; une ligne « à confirmer (UR-NNN) »
-   passe ✅ quand le test du fake cite UR-NNN et s'aligne sur l'observé (voir `docs/parity/README.md`).
+7. Une observation datée du vrai Discord (sonde de préférence, ou procédure manuelle ; « Réponse »
+   « Observé le AAAA-MM-JJ (sonde | manuel) : … » d'un point UR de `docs/user-review.md`) tranche
+   ce que spec et docs laissent ouvert, prime sur un tiers et l'emporte sur les docs si elle les
+   contredit (divergence notée avec la date). Une ligne « à confirmer (UR-NNN) » peut passer ✅,
+   si rien d'autre ne manque, quand le test du fake cite UR-NNN et s'aligne sur l'observé (voir
+   `docs/parity/README.md`).
 
 ## Procédure « Audit »
 
@@ -52,7 +55,10 @@ périmètre · ⛔ bloqué.
 3. **Fake** : handlers enregistrés dans `src/**/Rest/Routes/**`, dispatchs dans
    `src/**/Gateway/Dispatch/**`, builders dans `src/**/Interactions/**`.
 4. **Tests** : `rg -n '\[Parity\("' tests/`.
-5. Mettre à jour les matrices ; lister les tâches `PAR-<domaine>-NN` dans le rapport (« Tâches
+5. **Lignes qui citent un UR** : une ligne ✅ exige un point « Traité » avec sa « Réponse » dans
+   `docs/user-review.md` (sinon la rétrograder) ; une ligne 🟡 « à confirmer (UR-NNN) » dont le
+   point est traité donne une tâche `PAR-*` (aligner fake, test et ligne).
+6. Mettre à jour les matrices ; lister les tâches `PAR-<domaine>-NN` dans le rapport (« Tâches
    à créer ») : l'orchestrateur les reporte dans `docs/roadmap.md`.
 
 ## Procédure « Sync / dérive »
