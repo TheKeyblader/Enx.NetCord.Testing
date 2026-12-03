@@ -1122,6 +1122,10 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   `/users/…` inchangées. Une seule observation ; fauxcord va dans le même sens. Extrapolations
   E1 à E13, à trancher par des étapes REST ajoutées à UR-001, UR-004, UR-010, UR-011, UR-014,
   UR-019, UR-024, UR-048. Alternative : s'en tenir à la route observée jusqu'aux prochaines sondes.
+- **Observé le 2026-12-03** (UR-004 2ᵉ exécution, toujours sur `/channels/{channel_id}` seul) :
+  E4 (salon avant un corps illisible), E8, E9, E12, E13 confirmées ; E10 et E11 démenties (voir
+  UR-065). E1/E2 (les autres routes) restent sans preuve : MP-01B (UR-011, UR-014) et MP-02
+  (UR-001) les trancheront.
 - **Réponse** : _(à remplir)_
 
 ### UR-063 — `Intercept` n'est plus consommé par une portée refusée (`décision`)
@@ -1143,7 +1147,10 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Décision** : un DM ne lit que `name` (ignoré, salon inchangé, observé UR-004 § 4), un group DM
   que `name` et `icon` ; les champs de guilde y sont ignorés **sans être validés** (aujourd'hui :
   `50035` sur `{"rate_limit_per_user":-1}`). Extrapolation E8, confirmée par MP-UR004B.
-- **Réponse** : _(à remplir)_
+- **Réponse** : Observé le 2026-12-03 (sonde, UR-004 2ᵉ exécution § 9) : sur un DM,
+  `{"rate_limit_per_user":-1}` ⇒ 200, salon inchangé. Confirmé pour le DM 1:1 ; group DM non
+  observé (UR-022). Ce n'est plus une décision : le fake suit l'observé. Reste Ouvert seulement
+  pour validation de forme ; tu peux le classer.
 
 ### UR-065 — Liste de `BASE_TYPE_CHOICES` : ce que le fake accepte (`décision`)
 
@@ -1160,6 +1167,14 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   absent mais accepté) ; listes à une valeur au format `(n,)` (ping, autocomplétion, option dans
   un groupe : `(1)` → `(1,)`/`(8,)`) ; `icon` non texte d'un group DM ⇒ `BASE_TYPE_BAD_TYPE`
   (avant `IMAGE_INVALID`). Toutes hypothèses, sondées par MP-UR004B.
+- **Observé le 2026-12-03** (sonde, UR-004 2ᵉ exécution) : `(0,)` sans `NEWS` confirmé (2.a,
+  13.a) ; **démentis** : salon non convertible (vocal) ⇒ `CHANNEL_TYPE_CHANGE_INVALID` « This
+  channel's type cannot be changed » et non `(2,)` ; création de type 14 ⇒ 400 `50024`, pas de
+  liste ; `type` hors énumération ⇒ `ENUM_TYPE_COERCE` seul, pas la liste de la spec. Le fake
+  sera aligné par PAR-ERR-03G. Reste à décider : garder `(0, 5)` tant que `NEWS` n'est pas
+  modélisé (écart assumé), ou rendre `(0,)` par défaut (une guilde sans fonctionnalités, comme
+  la plupart des guildes de test). Restent hypothèses : `icon` d'un group DM (UR-022), format des
+  listes de chaînes et à une valeur hors `type`.
 - **Réponse** : _(à remplir)_
 
 ## Traités
@@ -1195,6 +1210,27 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Suites** : M1-ADR-05C (ordre du pipeline, validation en deux phases), PAR-ERR-03A (booléens
   du corps), PAR-ERR-03B (alignement de la route), MP-UR004B (questions restées ouvertes :
   booléen numérique, `type` 5 sans `NEWS`, phase de `parent_id`, booléen en query).
+- **Réponse, 2ᵉ exécution** : Observé le 2026-12-03 (sonde, outil `ba17e11`, plan `dadee725`, 26
+  étapes, 15 conformes, 10 différentes dont 2 connues, 1 non automatisée, nettoyage complet) :
+  - 1 à 5 rejouées : mêmes réponses ; `{"type":5}` refusé « (0,) » dans une guilde sans `NEWS`.
+  - 6.a `{"nsfw":1}` ⇒ **200, `nsfw: true`** (un nombre est accepté comme booléen).
+  - 6.b `{"name":""}` ⇒ les deux codes (conforme) ; 6.c `{"name":"","parent_id":"1"}` ⇒ `name`
+    seul (conforme : `parent_id` en phase 2).
+  - 7.a `{"type":99}` ⇒ **`ENUM_TYPE_COERCE` « Value "99" is not a valid enum value. »** ; 7.b
+    `{"name":"","type":99}` ⇒ **`type` seul** (un `type` hors énumération coupe le reste de la
+    validation).
+  - 8 `PATCH /channels/1` corps `{` ⇒ 404 `10003` (conforme : salon avant lecture du corps).
+  - 9 `{"rate_limit_per_user":-1}` sur un DM ⇒ 200 inchangé (conforme : clé ignorée).
+  - 10 `GET /guilds/$G1?with_counts=maybe` ⇒ **`BOOLEAN_TYPE_CONVERT` « Must be either true or
+    false. »** (même message que le corps).
+  - 11.b `{"type":0}` sur un salon vocal ⇒ **`CHANNEL_TYPE_CHANGE_INVALID` « This channel's type
+    cannot be changed »**.
+  - 12.a création `{"name":""}` ⇒ les deux codes (conforme) ; 12.b création de type 14 ⇒
+    **400 `50024` « Cannot execute action on this channel type »**, sans arbre `errors`.
+  - 13.b retour en type 0 ⇒ 200.
+  - Quotas : les réponses 404/403 portent `X-RateLimit-*` et décrémentent le compteur du salon.
+  - Suites : PAR-ERR-03F (booléens), PAR-ERR-03G (`type`), M1-ADR-05F (statuts E du tableau),
+    MP-UR004C (scénario réaligné, nouvelles questions).
 
 ### UR-040 — Réponses éphémères hors du dictionnaire des messages ; heure des requêtes journalisées (`décision`)
 
