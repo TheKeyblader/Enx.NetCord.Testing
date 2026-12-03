@@ -72,6 +72,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   4. `GET /applications/$APP/guilds/$G2/commands`, puis la même chose avec une guilde inexistante.
   5. `DELETE /users/@me/guilds/$G2`.
   6. `PATCH /channels/$CH2` avec un corps mal formé `{"rate_limit_per_user": -1}` : `50035` ou `50001` ?
+     **Répondu par UR-004 § 3 (sonde, 2026-12-03) : 403 `50001`** — l'accès passe avant la
+     validation, contrairement à l'hypothèse ci-dessous.
   7. Interaction reçue dans G1, puis retirer le bot de G1 et, dans les 15 min, `POST` un followup.
   8. (ajout M1-REST-06) Si G2 est une guilde **publique** (découverte), `GET /guilds/$G2/preview` :
      Discord rend peut-être la preview à un bot non membre ; le fake rend 404 `10004`.
@@ -114,29 +116,6 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Résultat attendu** : 1 ⇒ 403 `50025` ; 2 ⇒ `10013`, puis `50007` deux fois ; 3 ⇒ 200 ;
   4 ⇒ comparer au JSON du fake (`tests/Enx.NetCord.Testing.Tests/Rest/Users/CurrentUserRoutesTests.cs`).
 - **Si différent** : corriger les handlers `Routes/Users`, `errors.md` et `rest.md`.
-- **Réponse** : _(à remplir)_
-
-### UR-004 — `PATCH /channels/{channel_id}` : messages et ordre des erreurs (`test-manuel`)
-
-- **Statut** : Ouvert
-- **Origine** : M1-REST-02 ; roadmap `PAR-ERR-03`
-- **Concerne** : `rest.md` `PATCH /channels/{channel_id}` ; `errors.md` `50035`
-- **Hypothèse** : messages `NUMBER_TYPE_MIN`/`MAX` « int value should be greater than or equal
-  to N. », `NUMBER_TYPE_COERCE` « Value "x" is not int. », `BOOLEAN_TYPE_COERCE` « Value "x" is
-  not boolean. » ; `type` différent ⇒ `CHANNEL_TYPE_INVALID`, `parent_id` inconnu ⇒
-  `CHANNEL_PARENT_INVALID` ; un `50035` structurel passe avant `10003`/`50001` ; le PATCH d'un
-  DM 1:1 renvoie le salon inchangé ; Discord réunit validation et refus métier dans un seul arbre.
-- **Procédure** (sur `$CH1`, sauf mention) :
-  1. `{"rate_limit_per_user": -1}`, `{"rate_limit_per_user": 21601}`, `{"rate_limit_per_user": "x"}`, `{"nsfw": "x"}`.
-  2. `{"type": 2}` ; `{"parent_id": "1"}`.
-  3. `{"rate_limit_per_user": -1}` sur `/channels/1` (inexistant) puis sur `$CH2`.
-  4. `{"name": "x"}` sur un DM 1:1 du bot (créé par `POST /users/@me/channels`).
-  5. `{"name": "", "rate_limit_per_user": -1, "type": 2}` : un seul `50035` avec tous les champs ?
-- **Résultat attendu** : les messages et codes ci-dessus ; 3 ⇒ 400 `50035` ; 4 ⇒ 200 inchangé ;
-  5 ⇒ un arbre `errors` qui réunit `name`, `rate_limit_per_user` et `type`.
-- **Si différent** : corriger `DiscordError`, le validateur de `Routes/Channels` et la note de
-  `rest.md` ; le point 5, s'il est confirmé, demande de faire remonter les refus d'état dans
-  l'arbre de validation (tâche à créer).
 - **Réponse** : _(à remplir)_
 
 ### UR-005 — Règles des réponses d'interaction (`test-manuel`)
@@ -1098,6 +1077,34 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 > Lot du 2026-12-02 : toutes les décisions ouvertes ont été validées en session telles que
 > recommandées (outil `question`). Les entrées ci-dessous sont condensées ; le détail reste dans
 > les ADR cités et dans l'historique git du fichier (commit `0e761f9` et précédents).
+
+### UR-004 — `PATCH /channels/{channel_id}` : messages et ordre des erreurs (`test-manuel`)
+
+- **Statut** : Traité (2026-12-03), premier point tranché par l'outil de sonde
+- **Origine** : M1-REST-02 ; roadmap `PAR-ERR-03`
+- **Concerne** : `rest.md` `PATCH /channels/{channel_id}` ; `errors.md` `50035`, `10003`, `50001`
+- **Hypothèse** (fake) : `BOOLEAN_TYPE_COERCE` « Value "x" is not boolean. » ; `type` différent ⇒
+  `CHANNEL_TYPE_INVALID` ; un `50035` structurel avant `10003`/`50001` ; un seul arbre pour
+  validation et refus métier.
+- **Réponse** : Observé le 2026-12-03 (sonde, outil `95b3729`, plan `daae31e7`, 11 étapes, 6
+  conformes, 5 différentes, nettoyage complet) :
+  1. `-1` ⇒ 400 `50035` `NUMBER_TYPE_MIN` « int value should be greater than or equal to 0. »
+     (conforme) ; `21601` ⇒ `NUMBER_TYPE_MAX` « int value should be less than or equal to
+     21600. » (conforme) ; `"x"` ⇒ `NUMBER_TYPE_COERCE` « Value "x" is not int. » (conforme) ;
+     `{"nsfw":"x"}` ⇒ **`BOOLEAN_TYPE_CONVERT` « Must be either true or false. »** (différent).
+  2. `{"type":2}` sur un salon texte d'une guilde sans `NEWS` ⇒ 400 `50035`, `type` :
+     **`BASE_TYPE_CHOICES` « Value must be one of (0,). »** (différent) ; `{"parent_id":"1"}` ⇒
+     `CHANNEL_PARENT_INVALID` « Category does not exist » (conforme, message confirmé).
+  3. `/channels/1` ⇒ **404 `10003`** ; `$CH2` ⇒ **403 `50001`** (différent : existence et
+     accès sont vérifiés **avant** la validation du corps ; répond aussi au point 6 d'UR-001).
+  4. PATCH `{"name":"x"}` d'un DM 1:1 ⇒ 200, salon inchangé, sans `name` (conforme).
+  5. Un seul 400 `50035` réunit `name` (`BASE_TYPE_BAD_LENGTH` « Must be between 1 and 100 in
+     length. » **et** `CHANNEL_NAME_INVALID` « Channel name cannot be "" ») et
+     `rate_limit_per_user` (`NUMBER_TYPE_MIN`), **sans** `type` (différent : la forme du corps et
+     la règle du nom sont réunies, le refus de type vient après).
+- **Suites** : M1-ADR-05C (ordre du pipeline, validation en deux phases), PAR-ERR-03A (booléens
+  du corps), PAR-ERR-03B (alignement de la route), MP-UR004B (questions restées ouvertes :
+  booléen numérique, `type` 5 sans `NEWS`, phase de `parent_id`, booléen en query).
 
 ### UR-040 — Réponses éphémères hors du dictionnaire des messages ; heure des requêtes journalisées (`décision`)
 
