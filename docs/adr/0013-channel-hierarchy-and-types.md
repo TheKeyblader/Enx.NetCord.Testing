@@ -275,6 +275,17 @@ la création, la limite de 500 salons passe avant.
 > n'en dépendent. Le refus reste unique ; la réunion de plusieurs refus dans un seul arbre
 > `errors` reste hors de cette ADR (UR-004, point 5).
 
+> **[Amendement 05C de l'ADR 0005](0005-rest-routing-and-pipeline.md#amendement-05c--résolution-avant-validation-validation-en-deux-phases)
+> (proposé, 2026-12-03, d'après UR-004).** Le point 5 d'UR-004 est observé. Le salon est résolu
+> avant la validation, qui connaît donc sa nature (salon de guilde, DM, group DM) et choisit son
+> schéma. Le nom vide d'un salon de guilde quitte l'ordre ci-dessus pour la **phase 1** : il est
+> réuni aux erreurs de forme, avec deux codes (`BASE_TYPE_BAD_LENGTH`, puis `CHANNEL_NAME_INVALID`
+> « Channel name cannot be "" »). L'état garde l'invariant `InvalidChannelName` pour le seed.
+> Les autres refus restent en **phase 2**, sous le verrou, un seul à la fois, dans l'ordre
+> `type`, `parent_id`, `topic`, `bitrate`, `user_limit` : la borne de `topic` à 1024 n'est pas
+> dans le schéma de la spec (extrapolation E9 de l'amendement). `StateFailure` gagne `Choices`
+> (§ 5).
+
 | Refus (`StateFailureKind`) | Réponse | Source |
 | --- | --- | --- |
 | `InvalidChannelTopic` (nouveau) : `topic` > 1024 hors forum | 400 `50035`, `topic` : `BASE_TYPE_BAD_LENGTH` « Must be between 0 and 1024 in length. » | borne documentée, forme hypothèse |
@@ -379,7 +390,24 @@ interdit de supprimer (`50074`) ne sont pas modélisés.
 | --- | --- |
 | absent, `null`, ou le type courant | inchangé |
 | 0 → 5, 5 → 0 | accepté |
-| tout autre couple, et tout type 14 | `InvalidChannelType` : 400 `50035`, `type` : `CHANNEL_TYPE_INVALID` (hypothèse déjà suivie par UR-004) |
+| tout autre couple, et tout type 14 | `InvalidChannelType` : 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of (0, 5). », la liste des types que ce salon peut prendre (code et format observés, UR-004 § 2) |
+
+> **Corrigé par l'[amendement 05C de l'ADR 0005](0005-rest-routing-and-pipeline.md#amendement-05c--résolution-avant-validation-validation-en-deux-phases),
+> § 5 (proposé, 2026-12-03).** La ligne disait `CHANNEL_TYPE_INVALID`, code inventé que
+> l'observation dément : Discord rend `BASE_TYPE_CHOICES` « Value must be one of (0,). » pour un
+> salon texte d'une guilde sans `NEWS`.
+>
+> - **La liste** : le type courant et ses conversions permises, en ordre croissant, calculée par
+>   l'état et portée par `StateFailure.Choices`. Les conversions viennent de `ChannelTraits`
+>   (`ConvertibleTo`, qui remplace `TryConvertKind`). En M1, faute de `features` : `(0, 5)` pour un
+>   salon texte ou d'annonces, `(2,)` pour un salon vocal, `(4,)` pour une catégorie. Avec
+>   M4-REST-10, une guilde sans `NEWS` refusera 0 → 5 et annoncera `(0,)`.
+> - **Le format** est celui d'un tuple Python : une seule valeur est suivie d'une virgule.
+> - **Le moment** : phase 2, après les erreurs de forme, seul (UR-004 § 5).
+> - **À la création**, un type 14 reçoit le même code, avec les types que le fake sait créer :
+>   `(0, 2, 4, 5, 13, 15, 16)` (extrapolation, UR-010).
+> - Un `type` hors de l'énumération de la spec reste refusé en phase 1, avec la liste de la spec
+>   (hypothèse inchangée).
 
 - La conversion garde ID, nom, parent, position, `topic`, `nsfw` et messages. 0 → 5 remet
   `RateLimitPerUser` à `0`, les annonces n'ayant pas de slowmode (`channel.mdx:431`) : hypothèse
@@ -744,7 +772,8 @@ async Task SeedChannel_Options_ApplyOrThrow()
 - `rest.md` : `GET`/`PATCH`/`DELETE /channels/{channel_id}` (les « Manque » sur les types, les
   catégories et le `topic` de 4096), `GET`/`POST`/`PATCH /guilds/{guild_id}/channels`,
   `POST /channels/{channel_id}/messages` et `…/crosspost` (refus par type).
-- `errors.md` : `50035` (codes de champ `CHANNEL_PARENT_*`, `CHANNEL_TYPE_INVALID`), et les
+- `errors.md` : `50035` (codes de champ `CHANNEL_PARENT_*`, `CHANNEL_TYPE_INVALID`, ce dernier
+  remplacé par `BASE_TYPE_CHOICES` : amendement 05C de l'ADR 0005), et les
   lignes `30013`, `30052`, `40009`, `40033`, `40058`, `50008`, à créer pour celles qui manquent.
 - `gateway.md` : `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE`.
 - `sources.md` ne suit pas `developers/resources/**`, que cette ADR cite : à ajouter aux fichiers

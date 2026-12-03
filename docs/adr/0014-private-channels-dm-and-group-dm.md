@@ -333,6 +333,16 @@ invitations, permissions) lui répondent comme à un DM. Le tableau ne liste que
   étranger. Prix du choix retenu : un `StateFailureKind` et un indicateur de plus, et un refus
   qui arrive après `Intercept` sans se réunir avec les erreurs structurelles dans un même arbre
   `errors` (limite déjà connue des refus d'état, UR-004 point 5).
+
+  > **[Amendement 05C de l'ADR 0005](0005-rest-routing-and-pipeline.md#amendement-05c--résolution-avant-validation-validation-en-deux-phases),
+  > § 3 (proposé, 2026-12-03).** Le salon est maintenant résolu **avant** la validation, qui
+  > connaît donc son schéma. `icon` est jugée en phase 1, avec le schéma du group DM : même code
+  > (`IMAGE_INVALID`), mais réunie aux autres erreurs de forme et avant `Intercept`.
+  > `InvalidChannelIcon` et l'indicateur d'icône invalide disparaissent ; l'option rejetée
+  > ci-dessus n'a plus d'objet. Un DM 1:1 ne lit que `name`, un group DM que `name` et `icon` : les
+  > champs de guilde y sont ignorés **sans être validés** (extrapolation de la spec, à confirmer :
+  > UR-004, UR-022). Pour les routes de destinataires, l'ordre devient accès (`10003`), puis forme
+  > (`50109`), puis `50024`, `10013`, `50025`.
 - **`DELETE` du salon.** Le DM 1:1 se « ferme » sans rien changer ; le group DM, lui, est quitté
   pour de bon, et le fake n'offre aucun moyen d'y revenir. Le salon part comme un salon de
   guilde supprimé : ses messages avec lui, sans fait par message, son ID jamais réutilisé.

@@ -549,6 +549,15 @@ de la route et non par le handler :
   structurelle reste avant, à l'étape 3 : un corps mal formé rend `50035` même hors de la guilde.
   Cet ordre est celui du pipeline de l'ADR 0005, pas un comportement confirmé de Discord
   (hypothèse, `PAR-ERR-02`).
+
+  > **[Amendement 05C de l'ADR 0005](0005-rest-routing-and-pipeline.md#amendement-05c--résolution-avant-validation-validation-en-deux-phases)
+  > (proposé, 2026-12-03).** La dernière phrase est démentie par UR-004 (sonde, 2026-12-03) : sur
+  > `PATCH /channels/{channel_id}`, un corps mal formé rend `10003` ou `50001`, pas `50035`. Pour
+  > toute route sous `/channels/{channel_id}` ou `/guilds/{guild_id}`, l'accès à la guilde ou au
+  > salon passe désormais **avant** la validation, à une étape 2 bis du pipeline qui appelle ce
+  > même helper ; l'opération d'état le rappelle sous son verrou. Le reste de l'ordre (ressource
+  > visée, permissions, règles métier) ne change pas, et le tableau non plus. Les commandes de
+  > guilde et les routes à jeton gardent l'ordre ci-dessus.
 - **`50001` et `50013`.** `50001` dit « le bot ne voit pas cette ressource » ; `50013` dit « il la
   voit, mais n'a pas la permission ». M4-REST-05 réutilisera `MissingAccess` pour un salon dont
   `VIEW_CHANNEL` est refusé au bot, par le même helper.
