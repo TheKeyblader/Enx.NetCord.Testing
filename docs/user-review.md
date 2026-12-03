@@ -63,7 +63,10 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Concerne** : `errors.md` `10004`, `50001` ; `rest.md` `/guilds/{guild_id}…`, `/channels/{channel_id}`, `/applications/{application_id}/guilds/{guild_id}/commands`, `DELETE /users/@me/guilds/{guild_id}`
 - **Hypothèse** : guilde elle-même hors du bot ⇒ 404 `10004` (documenté pour `GET` seulement) ;
   sous-ressources, salons et commandes de guilde ⇒ 403 `50001` (observé, non documenté) ;
-  départ d'une guilde non membre ⇒ 404 `10004` ; validation `50035` avant `50001`/`10004` ;
+  départ d'une guilde non membre ⇒ 404 `10004` ; ~~validation `50035` avant `50001`/`10004`~~
+  (démenti sur `PATCH /channels/{channel_id}` par UR-004 § 3 ; l'accès passe avant la forme du
+  corps, étendu par extrapolation à `/channels/{channel_id}…` et `/guilds/{guild_id}…` :
+  amendement 05C de l'ADR 0005, E1/E2) ;
   réponse et followup d'interaction acceptés après le départ du bot tant que le jeton vit.
 - **Procédure** :
   1. `GET`, `PATCH {"name":"x"}` et `GET …/preview` sur `/guilds/$G2`, puis `GET /guilds/1` (inexistante).
@@ -77,8 +80,11 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   7. Interaction reçue dans G1, puis retirer le bot de G1 et, dans les 15 min, `POST` un followup.
   8. (ajout M1-REST-06) Si G2 est une guilde **publique** (découverte), `GET /guilds/$G2/preview` :
      Discord rend peut-être la preview à un bot non membre ; le fake rend 404 `10004`.
+  9. (ajout M1-ADR-05C, E2) `PATCH /guilds/1` `{"name":""}`, puis le même sur `/guilds/$G2` ;
+     `POST /guilds/$G2/channels` `{"name":""}`.
 - **Résultat attendu** : 1 ⇒ 404 `10004` ; 2-4 ⇒ 403 `50001` (guilde inexistante en 4 ⇒ 404
-  `10004`) ; 5 ⇒ 404 `10004` ; 6 ⇒ 400 `50035` ; 7 ⇒ followup accepté ; 8 ⇒ 404 `10004`
+  `10004`) ; 5 ⇒ 404 `10004` ; 6 ⇒ ~~400 `50035`~~ 403 `50001` (observé, UR-004 § 3) ;
+  7 ⇒ followup accepté ; 9 ⇒ 404 `10004` ×2, puis 403 `50001` ; 8 ⇒ 404 `10004`
   (hypothèse du fake ; si 200, la preview d'une guilde découvrable échappe à `GuildAccess`).
 - **Si différent** : changer le profil de la famille dans `GuildAccess` (aucun handler à toucher)
   ou l'ordre du pipeline (ADR 0005) ; corriger `errors.md` et les tests concernés.
@@ -221,6 +227,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
      salon texte `{"type":14}`, `{"default_thread_rate_limit_per_user":null}` ; sur un forum
      `{"type":16}`. Noter statut, JSON (le champ est-il remis à zéro, inchangé, effacé ?), code et
      message de champ, dispatchs.
+  8. (ajout M1-ADR-05C) `PATCH /channels/$CH1` `{"topic":"<1025 caractères>","rate_limit_per_user":-1}` ;
+     `POST /guilds/$G1/channels` `{"name":""}`, puis `{"name":"x","type":14}`.
 - **Résultat attendu** : 1 ⇒ `type: 5`, slowmode 0 ou absent (noter le refus en guilde non
   Community) ; 2 ⇒ `50035` puis 200 ; 3 ⇒ `50035`, 400 `30052`, 64000 ; 4 ⇒ `40058` ; 5 ⇒ présent, 200 ;
   6 ⇒ 200, salon inchangé, aucun `CHANNEL_UPDATE` (tests
@@ -230,8 +238,12 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   `default_thread_rate_limit_per_user` ; `null` efface `rtc_region` (automatique) et
   `default_sort_order` ; `default_tag_setting` invalide ⇒ `50035` `BASE_TYPE_CHOICES` ; tags et
   `flags` acceptés sans effet visible ; `{"type":14}` et `{"type":16}` ⇒ `50035` `type`
-  `CHANNEL_TYPE_INVALID` (tests `Rest/Channels/ModifyChannelTypeTests.cs`,
-  `State/ChannelUpdateStateTests.cs`).
+  ~~`CHANNEL_TYPE_INVALID`~~ `BASE_TYPE_CHOICES` « Value must be one of (<types permis>,). »
+  (observé pour `{"type":2}`, UR-004 § 2 ; fake aligné par PAR-ERR-03B) (tests
+  `Rest/Channels/ModifyChannelTypeTests.cs`, `State/ChannelUpdateStateTests.cs`) ; 8 ⇒ hypothèses
+  de l'amendement 05C de l'ADR 0005 : `rate_limit_per_user` seul (`topic` > 1024 jugé en phase 2,
+  E9) ; `name` à deux codes (`BASE_TYPE_BAD_LENGTH`, `CHANNEL_NAME_INVALID`, E12) ; `type`
+  `BASE_TYPE_CHOICES` (E10).
 - **Si différent** : corriger `ChannelTraits`, les refus d'état, `errors.md` ; le résultat de 1
   en guilde non Community fixe le contenu de M4-REST-10.
 - **Réponse** : _(à remplir)_
@@ -247,7 +259,9 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
     `BASE_TYPE_ARRAY_UNIQUE` (doublons du bulk-delete), `URL_TYPE_INVALID_URL`,
     `BASE_TYPE_CHOICES` (`allowed_mentions.parse.N`, `message_reference.type`) ;
   - statuts : `50003` ⇒ 403, `50005` ⇒ 403, `50024` ⇒ 400 ;
-  - `50006` (message vide) et `50035` passent avant `10003`/`50001` ; `50006` aussi quand une
+  - ~~`50006` (message vide) et `50035` passent avant `10003`/`50001`~~ (inversé par
+    l'amendement 05C de l'ADR 0005, d'après UR-004 § 3 : le salon est résolu avant la forme du
+    corps, extrapolation E1 ; le message est cherché après, E3) ; `50006` aussi quand une
     édition viderait le message ;
   - en DM, supprimer le message de l'autre partie ⇒ 403 `50003` ;
   - `around` : `limit / 2` messages plus anciens, puis la cible et les suivants ; plusieurs
@@ -279,8 +293,11 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
      `{"content":"x"}`, puis sur `$FORUM` et le media ; `GET /channels/$CAT/messages` puis
      `$FORUM` ; `POST /channels/$CAT/messages/bulk-delete` avec deux ID récents ; deux
      `POST …/crosspost` de suite sur un message de `$NEWS` ; `GET /channels/$CAT/messages/1`.
+  10. (ajout M1-ADR-05C) `POST /channels/$CH2/messages` `{}` ; `GET /channels/1/messages?limit=abc` ;
+      `PATCH /channels/$CH1/messages/1` `{"content":123}`.
 - **Résultat attendu** : 1-2 ⇒ les codes ci-dessus, 400 `50034` et 403 `50003` en DM ; 3 ⇒
-  400 `50024` ; 4 ⇒ 403 `50005`, 400 `50006`, pièce conservée ; 5 ⇒ 400 `50006` ; 6 ⇒ 403
+  400 `50024` ; 4 ⇒ 403 `50005`, 400 `50006`, pièce conservée ; 5 ⇒ ~~400 `50006`~~ 404 `10003`
+  (amendement 05C, E1) ; 10 ⇒ 403 `50001`, 404 `10003`, 400 `50035` (E1, E4, E3) ; 6 ⇒ 403
   `50003` ; 7 ⇒ 2 plus anciens + cible + 2 suivants, puis réponse 200 ; 8 ⇒ `"nonce":"123"` ;
   9 ⇒ 400 `50008`, 400 `40058` (×2), 400 `50024` (×2), 400 `50024`, 200 puis 400 `40033`,
   404 `10008`.
@@ -300,7 +317,10 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   4. 21ᵉ emoji distinct ⇒ 400 `30010` ; un emoji déjà présent reste accepté.
   5. `type` hors `{0,1}` ⇒ `50035` `BASE_TYPE_CHOICES`.
   6. « Emoji unicode » = au moins un caractère non ASCII, sans lettre ASCII ni blanc : `é` ou `日本` sont acceptés ; `❤` et `❤️` (sélecteur de variante) comptent comme deux emojis.
-  7. Ordre : `50035` d'ID, puis `10014` (emoji mal formé), puis `10003`/`50001`/`10008`.
+  7. ~~Ordre : `50035` d'ID, puis `10014` (emoji mal formé), puis `10003`/`50001`/`10008`.~~
+     Inversé par l'amendement 05C de l'ADR 0005 (d'après UR-004 § 3) : salon (`10003`/`50001`,
+     E1), puis forme (`10014` d'emoji, E3), puis message (`10008`) ; un ID de message mal formé
+     sous un salon inconnu ⇒ `10003` (E7).
 - **Procédure** (G1, `$CH1`, un message `$M` du bot) :
   1. `DELETE /channels/$CH1/messages/$M/reactions/%F0%9F%91%8D/@me` sans avoir réagi ; idem `…/{user_id}` et `…/reactions/%F0%9F%91%8D` ; puis `DELETE …/reactions`.
   2. `GET …/reactions/%F0%9F%94%A5`.
@@ -309,7 +329,9 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   5. `GET …/reactions/%F0%9F%91%8D?type=2`.
   6. `PUT …/reactions/%C3%A9/@me` (`é`), puis `❤` puis `❤️` ; `GET` du message : une ou deux réactions ?
   7. `PUT /channels/1/messages/$M/reactions/x/@me` (salon inexistant, emoji mal formé).
-- **Résultat attendu** : 1 ⇒ 404 `10014` ×3, puis 204 ; 2 ⇒ `[]` ; 3 ⇒ 204 ; 4 ⇒ 400 `30010`, puis 204 ; 5 ⇒ 400 `50035` ; 6 ⇒ 204, deux réactions ; 7 ⇒ 400 `10014`.
+  8. (ajout M1-ADR-05C) `PUT /channels/$CH1/messages/1/reactions/x/@me` ;
+     `PUT /channels/1/messages/abc/reactions/%F0%9F%91%8D/@me`.
+- **Résultat attendu** : 1 ⇒ 404 `10014` ×3, puis 204 ; 2 ⇒ `[]` ; 3 ⇒ 204 ; 4 ⇒ 400 `30010`, puis 204 ; 5 ⇒ 400 `50035` ; 6 ⇒ 204, deux réactions ; 7 ⇒ ~~400 `10014`~~ 404 `10003` (amendement 05C, E1) ; 8 ⇒ 400 `10014` (E3), 404 `10003` (E7).
 - **Si différent** : corriger `State/Reactions.cs` (parseur), `FakeDiscordState.Reactions.cs`, `ReactionValidators.cs`, `errors.md`, `rest.md` et les tests.
 - **Réponse** : _(à remplir)_
 
@@ -403,6 +425,9 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   6. `PATCH {"communication_disabled_until":"<now+29 j>"}`, puis `"tomorrow"` : relever l'arbre `errors`.
   7. `PATCH {"mute":true}` sur un membre hors vocal.
   8. `GET /guilds/$G1/members/search?query=a&limit=10` avec plusieurs membres en `a…`.
+- **Ajout M1-ADR-05C** (amendement 05C de l'ADR 0005, E3 : ressource secondaire cherchée après la
+  forme du corps) : `PATCH /guilds/$G1/members/1` `{"nick":123}` ⇒ fake 400 `50035` (plutôt que
+  `10007`).
 - **Résultat attendu** : 1 ⇒ `10013` puis `10007` ; 2 ⇒ 404 `10011`, puis 404 `10007` ; 3 ⇒
   400 `50028`, membre inchangé ; 4 ⇒ 403 `50013` ×2 ; 5 ⇒ 204, puis 403 `50025` ; 6 ⇒ noter codes
   et messages ; 7 ⇒ noter statut et code ; 8 ⇒ noter l'ordre.
@@ -438,6 +463,10 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   5. Dans un autre groupe : `DELETE /channels/$GDM/recipients/$APP`.
   6. `DELETE /channels/$GDM`, puis `GET /channels/$GDM` ; noter les dispatchs.
   7. Refaire 1 et 6 avec le seul intent `GUILDS`, puis le seul `DIRECT_MESSAGES`.
+- **Mise à jour M1-ADR-05C** (amendement 05C de l'ADR 0005, note de l'ADR 0014 sous le `PUT`) :
+  ordre des routes de destinataires : `channel_id` mal formé, puis accès (`10003`, ou `50001` pour
+  un salon de guilde sans le bot), puis forme (`50109`, `50035` réuni), puis `50024`, `10013`,
+  `50025` ; un DM ou un group DM ignore les champs de guilde sans les valider (E8).
 - **Résultat attendu** : 1 ⇒ `type: 3`, `owner_id` = `$APP`, `managed: true`, `CHANNEL_CREATE` ;
   2 ⇒ nom posé, effacé, inchangé, icône retirée, 400 `50035` `IMAGE_INVALID`, `topic` ignoré, un
   `CHANNEL_UPDATE` par changement, puis 200 sur `$CH1` sans changement ; 3 ⇒ 403 `50025`, 400
@@ -503,6 +532,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   5. Supprimer un rôle porté par un membre ; noter les dispatchs et les `roles` du membre.
   6. `POST /guilds/$G1/roles` `{"permissions":"abc"}` ; relever l'arbre `errors`.
   7. `GET /guilds/$G1/roles` sur une guilde dont les positions ne suivent pas les ID.
+- **Ajout M1-ADR-05C** (E3) : `PATCH /guilds/$G1/roles/1` `{"permissions":"abc"}` ⇒ fake 400
+  `50035` (plutôt que `10011`).
 - **Résultat attendu** : 1 ⇒ 400 `50028` ×2 ; 2 ⇒ noter la position (le fake : `max + 1`) ;
   3 ⇒ 400 `30005` à la 251ᵉ ; 4 ⇒ 404 `10011`, rien d'appliqué ; 5 ⇒ `GUILD_ROLE_DELETE` seul,
   rôle retiré du membre ; 6 ⇒ `BIGINT_TYPE_COERCE` ; 7 ⇒ noter l'ordre.
@@ -865,6 +896,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   `/applications/$APP/commands` (ou `/guilds/$G1/commands`) : avec un autre `application_id` ;
   `PUT …/{id}/permissions` `{"permissions":[]}` ; `GET …/{id}/permissions` d'une commande neuve ;
   chaque corps invalide du point 4 ; créer jusqu'au refus ; `POST` `{"type":2,"name":"x","description":"y","options":[…]}` puis `{"type":4,…}` sur la route de guilde ; `PUT` avec `[{"id":"<id d'une commande USER>","type":1,"name":"z","description":"d"}]` ; les cas du point 8.
+- **Ajout M1-ADR-05C** (E5 : commandes de guilde inchangées, validation avant l'accès) :
+  `PUT /applications/$APP/guilds/$G2/commands` avec le corps `{}` ⇒ fake 400 `50035`.
 - **Résultat attendu** : celui des hypothèses 1 à 8.
 - **Si différent** : corriger `State/FakeDiscordState.Commands.cs`, `CommandRules.cs`,
   `Rest/Routes/Commands/CommandValidators.cs`, `DiscordError`, `rest.md`, `errors.md` et les tests.
@@ -1070,6 +1103,54 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   contredit des docs claires** : le fake suit l'observé, la ligne de parité note la divergence
   avec la date. L'ADR 0015 ne couvrait que les points ouverts. Alternative : suivre les docs et
   seulement signaler l'écart.
+- **Réponse** : _(à remplir)_
+
+### UR-062 — Résolution avant validation : étendue aux 49 routes des deux préfixes (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-05C ; [amendement 05C de l'ADR 0005](adr/0005-rest-routing-and-pipeline.md), § 1 et § 6
+- **Concerne** : `errors.md` `10003`, `10004`, `50001`, `50035` ; les lignes `/channels/{channel_id}…` et `/guilds/{guild_id}…` de `rest.md` ; tâches M1-03C, PAR-ERR-03B à 03E
+- **Décision** : l'ordre observé sur `PATCH /channels/{channel_id}` (UR-004 § 3 : `10003`/`50001`
+  avant `50035`) est étendu à toutes les routes dont le template commence par
+  `/channels/{channel_id}` (22) ou `/guilds/{guild_id}` (27). Ressources secondaires (message,
+  rôle, membre) cherchées après la forme du corps ; commandes de guilde, routes à jeton et
+  `/users/…` inchangées. Une seule observation ; fauxcord va dans le même sens. Extrapolations
+  E1 à E13, à trancher par des étapes REST ajoutées à UR-001, UR-004, UR-010, UR-011, UR-014,
+  UR-019, UR-024, UR-048. Alternative : s'en tenir à la route observée jusqu'aux prochaines sondes.
+- **Réponse** : _(à remplir)_
+
+### UR-063 — `Intercept` n'est plus consommé par une portée refusée (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-05C ; amendement 05C de l'ADR 0005, § 4
+- **Concerne** : `discord.Rest.Intercept` (API publique, comportement), `RestInterceptionTests`
+- **Décision** : une requête vers un salon ou une guilde inconnus ou hors du bot reçoit `10003`,
+  `10004` ou `50001`, et la règle d'interception reste armée pour la tentative suivante (avant :
+  elle recevait l'effet injecté). Même règle que pour un corps invalide. Aucune signature ne
+  change ; la XML doc définira « eligible » (M1-03C). Alternative : intercepter avant la portée.
+- **Réponse** : _(à remplir)_
+
+### UR-064 — `PATCH` d'un DM ou d'un group DM : seulement son propre schéma (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-05C ; amendement 05C de l'ADR 0005, § 3 ; ADR 0014 § 4
+- **Concerne** : `PATCH /channels/{channel_id}` sur les types 1 et 3
+- **Décision** : un DM ne lit que `name` (ignoré, salon inchangé, observé UR-004 § 4), un group DM
+  que `name` et `icon` ; les champs de guilde y sont ignorés **sans être validés** (aujourd'hui :
+  `50035` sur `{"rate_limit_per_user":-1}`). Extrapolation E8, confirmée par MP-UR004B.
+- **Réponse** : _(à remplir)_
+
+### UR-065 — Liste de `BASE_TYPE_CHOICES` : ce que le fake accepte (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-05C ; amendement 05C de l'ADR 0005, § 5 ; ADR 0013 § 5
+- **Concerne** : `PATCH /channels/{channel_id}`, `POST /guilds/{guild_id}/channels` ; `errors.md` `50035`
+- **Décision** : la liste donne le type courant et ses conversions permises, croissante, au format
+  tuple. Le fake annonce donc `(0, 5)` pour un salon texte, alors que Discord a rendu `(0,)` dans
+  une guilde sans `NEWS` (UR-004 § 2) : écart assumé jusqu'à M4-REST-10 (fonctionnalités de
+  guilde). `CHANNEL_TYPE_INVALID` disparaît, y compris à la création (type 14 ⇒
+  `(0, 2, 4, 5, 13, 15, 16)`, non observé). Listes de chaînes (`('a', 'b')`) et locales des
+  commandes (sans guillemets) : formes inchangées, non observées.
 - **Réponse** : _(à remplir)_
 
 ## Traités
