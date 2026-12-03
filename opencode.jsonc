@@ -72,29 +72,8 @@
     { "action": "shell", "resource": "git log *", "effect": "allow" },
     { "action": "shell", "resource": "git show *", "effect": "allow" },
     { "action": "shell", "resource": "git -C *", "effect": "allow" },
-    { "action": "shell", "resource": "dotnet run *", "effect": "allow" },
-    // Outil de sonde (ADR 0015 § 9) : seuls `list`, `plan` et `report` (hors ligne) sous la forme
-    // canonique ; `run`, `sweep`, `doctor`, `configure` sont lancés par l'utilisateur hors d'OpenCode.
-    // La dernière règle qui correspond l'emporte : le deny suit l'allow générique ci-dessus.
-    { "action": "shell", "resource": "dotnet run *Probe*", "effect": "deny" },
-    { "action": "shell", "resource": "dotnet exec *Probe*", "effect": "deny" },
-    { "action": "shell", "resource": "dotnet run --project tools/Enx.NetCord.Testing.Probe -- list", "effect": "allow" },
-    { "action": "shell", "resource": "dotnet run --project tools/Enx.NetCord.Testing.Probe -- list *", "effect": "allow" },
-    { "action": "shell", "resource": "dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan *", "effect": "allow" },
-    { "action": "shell", "resource": "dotnet run --project tools/Enx.NetCord.Testing.Probe -- report *", "effect": "allow" },
-    // Refus par sous-commande, en dernier : couvre `workdir`, `cd … &&` et les chemins qui évitent
-    // le mot `Probe`. Filet seulement : la vraie barrière est le jeton jamais stocké (ADR 0015 § 7).
-    { "action": "shell", "resource": "*dotnet *-- run*", "effect": "deny" },
-    { "action": "shell", "resource": "*dotnet *-- sweep*", "effect": "deny" },
-    { "action": "shell", "resource": "*dotnet *-- doctor*", "effect": "deny" },
-    { "action": "shell", "resource": "*dotnet *-- configure*", "effect": "deny" },
-    { "action": "shell", "resource": "*dotnet *-t:Run*", "effect": "deny" },
-    { "action": "shell", "resource": "*dotnet *-t:run*", "effect": "deny" },
-    { "action": "shell", "resource": "*dotnet *-target:Run*", "effect": "deny" },
-    { "action": "shell", "resource": "*dotnet *-target:run*", "effect": "deny" },
-    { "action": "shell", "resource": "*dotnet */t:Run*", "effect": "deny" },
-    { "action": "shell", "resource": "*dotnet */t:run*", "effect": "deny" },
-    { "action": "shell", "resource": "*usersecrets*", "effect": "deny" },
+    // `dotnet run` n'est plus permis en général (ADR 0015 § 9, relecture MP-00) : il tombe sous `ask`,
+    // sauf les formes canoniques hors ligne de l'outil de sonde, plus bas.
     { "action": "shell", "resource": "dotnet tool *", "effect": "allow" },
     { "action": "shell", "resource": "git add *", "effect": "allow" },
     { "action": "shell", "resource": "git commit *", "effect": "allow" },
@@ -133,6 +112,29 @@
     { "action": "shell", "resource": "gh release *", "effect": "deny" },
 
     // Les dépôts de référence sont en lecture seule.
-    { "action": "edit", "resource": "~/.local/share/opencode/repos/*", "effect": "deny" }
+    { "action": "edit", "resource": "~/.local/share/opencode/repos/*", "effect": "deny" },
+
+    // Outil de sonde (ADR 0015 § 9) : seuls `list`, `plan` et `report` (hors ligne), sous la forme
+    // canonique ; `run`, `sweep`, `doctor`, `configure` sont lancés par l'utilisateur hors d'OpenCode.
+    { "action": "shell", "resource": "dotnet run --project tools/Enx.NetCord.Testing.Probe -- list", "effect": "allow" },
+    { "action": "shell", "resource": "dotnet run --project tools/Enx.NetCord.Testing.Probe -- list *", "effect": "allow" },
+    { "action": "shell", "resource": "dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan *", "effect": "allow" },
+    { "action": "shell", "resource": "dotnet run --project tools/Enx.NetCord.Testing.Probe -- report *", "effect": "allow" },
+
+    // Refus TOUJOURS EN DERNIER (la dernière règle qui correspond l'emporte) : couvrent `workdir`,
+    // `cd … &&`, les chemins qui évitent le mot `Probe` et les lectures des user-secrets par
+    // `rg`/`grep`/`find`. Filet seulement : la vraie barrière est le jeton jamais stocké (ADR 0015 § 7).
+    { "action": "shell", "resource": "dotnet exec *Probe*", "effect": "deny" },
+    { "action": "shell", "resource": "*dotnet *-- run*", "effect": "deny" },
+    { "action": "shell", "resource": "*dotnet *-- sweep*", "effect": "deny" },
+    { "action": "shell", "resource": "*dotnet *-- doctor*", "effect": "deny" },
+    { "action": "shell", "resource": "*dotnet *-- configure*", "effect": "deny" },
+    { "action": "shell", "resource": "*dotnet *-t:Run*", "effect": "deny" },
+    { "action": "shell", "resource": "*dotnet *-t:run*", "effect": "deny" },
+    { "action": "shell", "resource": "*dotnet *-target:Run*", "effect": "deny" },
+    { "action": "shell", "resource": "*dotnet *-target:run*", "effect": "deny" },
+    { "action": "shell", "resource": "*dotnet */t:Run*", "effect": "deny" },
+    { "action": "shell", "resource": "*dotnet */t:run*", "effect": "deny" },
+    { "action": "shell", "resource": "*usersecrets*", "effect": "deny" }
   ]
 }

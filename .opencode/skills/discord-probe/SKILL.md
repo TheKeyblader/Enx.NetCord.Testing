@@ -52,7 +52,8 @@ Résumé des § 2, 3 et 5 à 7 de l'ADR 0015, qui **prime** en cas de doute.
    - webhook : `webhooks/<id>/<jeton>` dans une URL ou un chemin, sauf jeton déjà remplacé par
      `<redacted:…>`.
    Faux positifs à couvrir par des tests : `1.0.0` (`tool_version`), chemins pointés
-   (`errors.rate_limit_per_user._errors`), placeholders `<redacted:…>`. Précision de la forme
+   (`errors.rate_limit_per_user._errors`), placeholders `<redacted:…>`, noms .NET pointés des traces de pile
+   (`IWebSocketConnectionProvider.ConnectAsync.…`, dans `netcord.log` ou une exception). Précision de la forme
    « trois segments » de l'ADR § 5, issue de la relecture de MP-ADR-15. Un jeton altéré ne
    s'obtient que par `SecretRef.Altered()`.
 8. **Nettoyage** inscrit à la création de chaque ressource `probe-…`, déroulé dans un `finally`.
