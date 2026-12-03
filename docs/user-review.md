@@ -43,6 +43,13 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   https://discord.com/api/v10/...` ; noter le statut HTTP, le `code` et l'arbre `errors`.
 - Interactions et Gateway : un petit bot NetCord (ou `SampleBot`) connecté, qui journalise les
   dispatchs reçus et le résultat brut de ses réponses.
+- **Outil de sonde** ([ADR 0015](adr/0015-real-discord-probe-tool.md), jalon MP) : dès qu'un
+  point a son scénario, le dérouler avec `tools/Enx.NetCord.Testing.Probe` depuis un terminal
+  hors d'OpenCode (`plan UR-NNN` pour relire, `run UR-NNN`, jeton saisi), puis faire analyser
+  le journal (`/probe/analyze`). Pour l'outil : bot **dédié** (membre des seules guildes de la
+  liste blanche), un second compte humain pour les bans et expulsions ; pour UR-044, une guilde
+  sur le shard 1. Une procédure nouvelle doit rester transcriptible en scénario : étapes
+  numérotées, IDs par alias (`$G1`, `$CH1`…), résultat attendu étape par étape.
 
 ## Ouverts
 
@@ -995,6 +1002,80 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   un webhook inconnu. Un bot qui exécute un vrai webhook échoue donc en test jusqu'à M4-REST-02
   (avant M2-03 : 404 code 0, route non implémentée). Autre option : garder le 404 code 0 de route
   non implémentée (ou `NotSupportedException` en mode `Strict`) pour les webhooks ordinaires.
+- **Réponse** : _(à remplir)_
+
+### UR-055 — ADR 0015 : outil de sonde, à accepter (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : MP-ADR-15 ; [ADR 0015](adr/0015-real-discord-probe-tool.md) (statut « Proposée »)
+- **Concerne** : `tools/Enx.NetCord.Testing.Probe/`, roadmap MP-00 à MP-06
+- **Décision** : l'ADR passe « Acceptée » si tu la valides. Points saillants :
+  1. Outil console `net10.0` dans la `.slnx`, compilé par la CI, jamais exécuté par elle ni
+     par `dotnet test` ; dépendances : `NetCord` et trois paquets
+     `Microsoft.Extensions.Configuration*` ; « rien d'autre sans ADR » étendu à `tools/`.
+  2. Rejeu des scénarios contre le fake (diff automatique réel ↔ fake) reporté à MP-06, REST
+     d'abord.
+  3. Consignes de la console en **anglais** (règle de langue d'`AGENTS.md`) ; à inverser si tu
+     préfères le français.
+- **Réponse** : _(à remplir)_
+
+### UR-056 — Sonde : jeton jamais stocké, exécution réelle hors d'OpenCode (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : MP-ADR-15 ; ADR 0015 § 6, § 7 et § 9
+- **Concerne** : commandes `run`, `sweep`, `doctor`, `configure` de l'outil ; agent `discord-prober`
+- **Décision** :
+  1. Le jeton du bot est saisi sans écho à chaque `run`, `sweep` et `doctor`, jamais stocké.
+     L'outil refuse de démarrer s'il trouve une clé `Token` dans sa configuration (user-secrets
+     et variables `ENX_PROBE_*` ne portent que des IDs). Alternative écartée : jeton chiffré
+     par une phrase secrète, plus commode, mais qui laisse un chiffré copiable par un processus
+     d'agent.
+  2. Exécution réelle refusée dans une session OpenCode (`OPENCODE_SESSION_ID` défini) et sans
+     terminal interactif : tu lances l'outil depuis un terminal ordinaire.
+  3. **Risque résiduel** : le code écrit par `discord-prober` s'exécute sous ton compte
+     (`dotnet test`, `plan`). Les gardes arrêtent une erreur d'agent, pas du code
+     malveillant ; contre celui-ci tiennent l'absence du jeton au repos et la relecture avant
+     fusion. Régénérer le jeton en fin de campagne est recommandé.
+- **Réponse** : _(à remplir)_
+
+### UR-057 — Sonde : bot dédié obligatoire (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : MP-ADR-15 ; ADR 0015 § 7
+- **Concerne** : garde de liste blanche de l'outil
+- **Décision** : l'outil refuse de tourner si le bot est membre d'une guilde hors de la liste
+  blanche (plus strict qu'une liste de cibles). À assouplir si ton bot de test sert ailleurs.
+- **Réponse** : _(à remplir)_
+
+### UR-058 — Sonde : journaux avec IDs réels, analysés par l'agent (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : MP-ADR-15 ; ADR 0015 § 5
+- **Concerne** : `probe-logs/` (ignoré par git), commande `/probe/analyze`
+- **Décision** : le JSONL garde les IDs réels (guildes, comptes) ; le résumé Markdown les
+  remplace par des alias. L'agent analyse le JSONL : ces IDs passent donc par le fournisseur
+  du modèle. Alternative : ne lui donner que le résumé aliasé (analyse moins fine).
+- **Réponse** : _(à remplir)_
+
+### UR-059 — Sonde : jetons de bot uniquement, points non automatisés (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : MP-ADR-15 ; ADR 0015 § 7 (conditions de Discord : pas de self-bot)
+- **Concerne** : UR-022, UR-027 § 7, cas réussi d'UR-019 § 5 ; roadmap MP-05
+- **Décision** : aucun jeton utilisateur. Ces points restent sans réponse automatisée ;
+  MP-05 étudiera un flux OAuth2 (`gdm.join`) pour UR-022.
+- **Réponse** : _(à remplir)_
+
+### UR-060 — Gateway réelle : `compress=uncompressed` accepté (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : MP-ADR-15 ; ADR 0015 § 3
+- **Concerne** : capture Gateway de l'outil de sonde (MP-03)
+- **Hypothèse** : la vraie Gateway accepte `compress=uncompressed` (valeur que NetCord met dans
+  l'URL avec `UncompressedGatewayCompression`) et envoie du JSON lisible.
+- **Procédure** : premier lancement d'un scénario de MP-03 (`run UR-017`, par exemple).
+- **Résultat attendu** : `HELLO` puis `READY` reçus en JSON texte, sans close.
+- **Si différent** : repli par décorateur d'`IGatewayCompression` (ADR 0015 § 3).
 - **Réponse** : _(à remplir)_
 
 ## Traités
