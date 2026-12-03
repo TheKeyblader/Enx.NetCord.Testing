@@ -457,6 +457,7 @@ d'argument de ligne de commande pour un secret (historique du shell, liste des p
 | `Guilds:<alias>` | non | autre guilde de test (par exemple une guilde du shard 1 pour UR-044) |
 | `Users:Operator` | scénarios à geste | compte de l'humain qui fait les gestes |
 | `Users:Second` | selon scénario | second compte de l'utilisateur (cible des bans et expulsions) |
+| `Users:<alias>` | non | autre compte de test, quand une procédure demande plusieurs membres (UR-027) |
 | `Users:OtherBot` | selon scénario | ID d'un autre bot (UR-003) |
 | `SecondBot:Token`, `SecondBot:ApplicationId` | non | second bot administrateur (UR-027 § 4) |
 | `UserAgentUrl` | non | URL du `User-Agent` |
@@ -516,9 +517,9 @@ Les alias sont ceux des « Prérequis communs » de `docs/user-review.md`. Toute
 8. **Débit.** Séquentiel, 429 respectés, budget de réponses invalides (§ 2), budget de
    sessions (§ 3). L'outil ne tient pas de compteur entre deux exécutions : le coût annoncé et
    la confirmation suffisent.
-9. **Comptes réels.** Un ban ou une expulsion ne vise que `Users:Second`, et le nettoyage lève
-   le ban ; le retour du compte dans la guilde est un geste annoncé. L'outil n'écrit en message
-   privé qu'à `Users:Operator` et `Users:Second`.
+9. **Comptes réels.** Un ban ou une expulsion ne vise qu'un compte configuré sous `Users:*`,
+   jamais l'opérateur, et le nettoyage lève le ban ; le retour du compte dans la guilde est un
+   geste annoncé. L'outil n'écrit en message privé qu'aux comptes configurés.
 10. **Relecture avant exécution.** Un scénario n'arrive sur `main` qu'après un `APPROVE` du
     `reviewer`, qui contrôle la sortie de `plan`. L'utilisateur lance l'outil depuis `main` ; le
     journal porte le commit.
@@ -598,12 +599,13 @@ permissions:
   # plus git en lecture, git add/commit, pwd, ls, rg, jq, head, tail, wc (comme les implementers)
 ```
 
-Deux points pour MP-00, que cette ADR ne peut pas vérifier :
+Deux précisions pour MP-00 :
 
 - `opencode.jsonc` permet `dotnet run *` à **tous** les agents. Il faut une règle globale qui
   refuse `dotnet run --project tools/Enx.NetCord.Testing.Probe*` hors `list`, `plan` et
-  `report`, et vérifier l'ordre d'évaluation des règles. Tout autre moyen de lancer le binaire
-  tombe déjà sous `ask`, donc devant l'utilisateur.
+  `report`. L'ordre d'évaluation des règles d'OpenCode n'a pas été vérifié ici : MP-00 le
+  contrôle par un essai. Tout autre moyen de lancer le binaire tombe déjà sous `ask`, donc
+  devant l'utilisateur.
 - `dotnet test` reste permis : les tests de l'outil n'ouvrent aucune connexion.
 
 **Commandes** : `/probe/write <UR-NNN…>` (worktree, scénario, sortie de `plan` dans le rapport,
