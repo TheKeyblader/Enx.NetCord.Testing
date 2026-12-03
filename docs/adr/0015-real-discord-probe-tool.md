@@ -3,8 +3,8 @@
 - **Statut** : Proposée
 - **Date** : 2026-12-03
 - **Auteur** : agent `architect` (demande de l'utilisateur du 2026-12-03)
-- **Tâches liées** : MP-ADR-15, MP-ADR-15A, MP-00 à MP-05 ; à créer : MP-01A, MP-01B, MP-00B,
-  MP-04B, MP-06
+- **Tâches liées** : MP-ADR-15, MP-ADR-15A, MP-00 à MP-05 ; créées : MP-01A, MP-01B, MP-00B,
+  MP-04B, MP-06 ; ajoutées par MP-ADR-15A : MP-00C, OPS-01
 - **Précisions** : MP-ADR-15A (2026-12-03), après les relectures de MP-00 et de MP-00B : § 1
   (ligne de commande stricte), § 5 (forme du fusible), § 7 et § 9 (permissions posées), § 10
   (partage de `tests/`, valeur d'une observation). Retouches en place, chacune signalée par une
@@ -54,7 +54,7 @@ UR-019 § 5) demandent un jeton OAuth2 d'utilisateur.
   `rest-implementer` (pour `generate-route-inventory.py`) ; le shell des agents est une liste
   blanche, où **`dotnet run *` et `dotnet test *` sont permis à tous** (`opencode.jsonc`).
   C'était l'état à la rédaction : depuis MP-00, `dotnet run *` n'est plus permis en général
-  (§ 9).
+  (§ 9), et `tools/**` est partagé (§ 10).
 - `docs/vision.md` : « zéro réseau » décrit la bibliothèque et ses tests. L'outil n'est ni
   publié ni référencé par `src/` ; il sert l'objectif 6 (« parité mesurée ») en ajoutant une
   troisième source à la spec et aux docs : le comportement observé.
@@ -826,12 +826,18 @@ permissions:
   - { action: subagent, resource: "*", effect: deny }
 ```
 
-Ce qui est en place depuis MP-00, pour tous les agents :
+Ce qui est en place depuis MP-00 :
 
-- **`dotnet run *` n'est plus permis en général** : il tombe sous `ask`, comme tout ce que la
-  liste blanche d'`opencode.jsonc` ne nomme pas. Seules les formes canoniques hors ligne sont
-  permises : `dotnet run --project tools/Enx.NetCord.Testing.Probe --` suivi de `list`,
-  `list *`, `plan *` ou `report *`.
+- **`dotnet run *` n'est plus permis en général.** L'effet dépend des règles de l'agent :
+  - sous les seules règles globales (`opencode.jsonc`), il tombe sous `ask`, comme tout ce que
+    la liste blanche ne nomme pas ;
+  - `discord-prober` le refuse (`shell *` en `deny`) ;
+  - l'orchestrateur le permet (`shell *` en `allow`), sauf `dotnet run *Probe*` et les
+    sous-commandes refusées ci-dessous.
+
+  Pour l'outil, les formes permises à tous sont les formes canoniques hors ligne :
+  `dotnet run --project tools/Enx.NetCord.Testing.Probe --` suivi de `list`, `list *`,
+  `plan *` ou `report *`.
 - **Refus par sous-commande** : `*dotnet *-- run*`, `*dotnet *-- sweep*`, `*dotnet *-- doctor*`,
   `*dotnet *-- configure*`, la cible MSBuild `Run` (`-t:Run` et les variantes du bloc, que
   `dotnet build *` laisserait passer) et `*usersecrets*`. Écrits sur la sous-commande et non
@@ -845,9 +851,11 @@ Ce qui est en place depuis MP-00, pour tous les agents :
 - **Ordre d'évaluation vérifié** : la dernière règle qui correspond l'emporte, d'où la place
   des refus après tous les `allow`. Essai fait en MP-00 depuis `discord-prober`,
   `test-engineer` et l'orchestrateur : `list` et `plan` sont permis ; `run`, `doctor`,
-  `./tools/…`, `cd … && dotnet run -- run` et `-t:Run` sont refusés. L'outil n'existait pas
-  encore : l'essai porte sur la décision de permission, et MP-00C le refait quand `list` et
-  `plan` existent.
+  `./tools/…`, `cd … && dotnet run -- run` et `-t:Run` sont refusés, ou soumis à `ask` hors de
+  `discord-prober` et de l'orchestrateur (le lancement direct du binaire, `./tools/…`, n'a pas
+  `dotnet` dans sa ligne : aucun refus global ne le nomme). L'outil n'existait pas encore :
+  l'essai porte sur la décision de permission, et MP-00C le refait, forme par forme et agent
+  par agent, quand `list` et `plan` existent.
 - **Périmètres** : `discord-prober` n'a pas de sous-agents ; `test-engineer` n'édite pas
   `tests/Enx.NetCord.Testing.Probe.Tests/` (§ 10).
 
@@ -856,7 +864,7 @@ Ce qui est en place depuis MP-00, pour tous les agents :
 - Restent possibles des formes exotiques : une sous-commande entre guillemets (`-- "run"`) ou
   `dotnet user-secrets` (que le motif `*usersecrets*` ne reconnaît pas, et qui ne lirait que
   des IDs), là où le shell est ouvert, donc chez l'orchestrateur ; `find … -exec`, que
-  `find *` permet à tous (OPS-01).
+  `find *` permet sous les règles globales et chez l'orchestrateur (OPS-01).
 - La ligne de commande stricte (§ 1) en ferme une partie : une autre graphie d'une
   sous-commande, ou une suite ajoutée à `plan`, n'exécute rien.
 - Derrière les permissions, la fabrique des transports refuse sous OpenCode (§ 7, garde 6).
@@ -927,8 +935,9 @@ relu ligne à ligne et cité dans le verdict.
 - **`docs/parity/README.md`** : la règle d'or « la référence est Discord (spec + docs) » gagne
   une troisième source, l'observation datée du vrai Discord.
   - Elle tranche ce que spec et docs laissent ouvert, et **l'emporte si elle les contredit** :
-    la référence d'`AGENTS.md` est le comportement réel de Discord. La divergence est alors
-    notée dans la ligne de parité, avec la date.
+    arbitrage de l'orchestrateur (UR-061, ouvert), repris par `docs/parity/README.md`. La
+    divergence est alors notée dans la ligne de parité, avec la date, et signalée au rapport
+    d'audit et dans un point utilisateur.
   - Elle prime sur un tiers (fauxcord, souvenirs).
   - Une observation obtenue par la procédure manuelle du point (`curl`, petit bot) vaut aussi ;
     la sonde est préférée, pour son relevé complet et rejouable.
@@ -936,9 +945,11 @@ relu ligne à ligne et cité dans le verdict.
     sont pas commités.
 
   > **Précision (MP-ADR-15A, 2026-12-03).** Arbitrages de l'orchestrateur à la relecture de
-  > MP-00B. La version initiale ne donnait à l'observation que les points laissés ouverts par
-  > la spec et les docs, ne reconnaissait que la sonde, et ne fixait pas le début de la
-  > « Réponse ».
+  > MP-00B, soumis à l'utilisateur par UR-061 (ouvert). La version initiale ne donnait à
+  > l'observation que les points laissés ouverts par la spec et les docs, ne reconnaissait que
+  > la sonde, et ne fixait pas le début de la « Réponse ». `docs/parity/README.md` porte la
+  > règle et sa nuance : une divergence se signale au rapport d'audit et dans un point
+  > utilisateur.
 - **Vision.** Rien ne change dans le package : il reste sans réseau et déterministe. L'outil
   est le seul endroit du dépôt qui parle à Discord, et il n'est ni référencé ni publié.
 
