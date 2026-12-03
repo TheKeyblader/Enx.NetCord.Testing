@@ -7,7 +7,8 @@ namespace Enx.NetCord.Testing.Probe.Journal;
 
 /// <summary>
 /// Produces the Markdown summary from a JSONL journal (ADR 0015 section 5). Known IDs are replaced by their alias
-/// (<c>$G1</c>, <c>{channel}</c>) and any other long number by <c>&lt;id&gt;</c>, so the summary can be pasted in a conversation.
+/// (<c>$G1</c>, <c>{channel}</c>) and any other long number by <c>&lt;id&gt;</c>, and a user object (an account's profile) by its
+/// alias alone (<see cref="UserScrubber"/>), so the summary can be pasted in a conversation.
 /// Offline: the <c>report</c> command regenerates it from the file alone.
 /// </summary>
 internal static partial class SummaryWriter
@@ -31,7 +32,18 @@ internal static partial class SummaryWriter
             }
         }
 
+        // Aliases first, from the entries as written; then the accounts' personal data is removed from a copy of each entry
+        // (the JSONL file keeps the full objects). The summary is made to be pasted in a conversation.
         var aliases = Aliases(entries);
+        var scrubber = new UserScrubber(aliases);
+        entries = [.. entries.Select(e => scrubber.Scrub(e.DeepClone()) as JsonObject ?? new JsonObject())];
+
+        // The accounts the configuration does not name keep their {user#n} wherever their ID appears in plain text.
+        foreach (var (id, alias) in scrubber.Anonymous)
+        {
+            aliases[id] = alias;
+        }
+
         var text = Compose(entries);
         return Alias(text, aliases);
     }
