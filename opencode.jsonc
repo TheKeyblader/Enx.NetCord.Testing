@@ -125,6 +125,11 @@
     // `cd … &&`, les chemins qui évitent le mot `Probe` et les lectures des user-secrets par
     // `rg`/`grep`/`find`. Filet seulement : la vraie barrière est le jeton jamais stocké (ADR 0015 § 7).
     { "action": "shell", "resource": "dotnet exec *Probe*", "effect": "deny" },
+    // Lancement direct du binaire ou de la DLL (sans `dotnet run`) : MP-00C.
+    { "action": "shell", "resource": "*bin/*Enx.NetCord.Testing.Probe*", "effect": "deny" },
+    { "action": "shell", "resource": "*obj/*Enx.NetCord.Testing.Probe*", "effect": "deny" },
+    { "action": "shell", "resource": "*Enx.NetCord.Testing.Probe.dll*", "effect": "deny" },
+    { "action": "shell", "resource": "*user-secrets*", "effect": "deny" },
     { "action": "shell", "resource": "*dotnet *-- run*", "effect": "deny" },
     { "action": "shell", "resource": "*dotnet *-- sweep*", "effect": "deny" },
     { "action": "shell", "resource": "*dotnet *-- doctor*", "effect": "deny" },
