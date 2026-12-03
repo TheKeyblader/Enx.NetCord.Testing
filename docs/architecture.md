@@ -155,8 +155,9 @@
   Hors verrou : sérialisation, ajout des en-têtes de quota, puis enregistrement de la tentative.
   Un échec local est journalisé sans réponse HTTP fictive.
 - [Amendement 05C de l'ADR 0005](adr/0005-rest-routing-and-pipeline.md#amendement-05c--résolution-avant-validation-validation-en-deux-phases)
-  (**proposé**, d'après UR-004 ; à implémenter : M1-03C, PAR-ERR-03B à D) : la **portée** est
-  résolue avant la validation.
+  (**proposé**, d'après UR-004 ; livré : socle M1-03C, puis `GET`, `PATCH` et `DELETE
+  /channels/{channel_id}` par PAR-ERR-03B ; à implémenter pour les autres routes : PAR-ERR-03C
+  et D) : la **portée** est résolue avant la validation.
   - Une route sous `/channels/{channel_id}` ou `/guilds/{guild_id}` déclare ce salon ou cette
     guilde dans sa liaison (`RouteScope`). À une étape 2 bis, le pipeline lit l'ID puis résout la
     portée, accès compris, par une lecture d'état qui appelle `GuildAccess` : `10003`, `10004` ou
@@ -170,7 +171,11 @@
     group DM). Phase 2, dans l'opération d'état : tout ce qui lit une donnée modifiable (ressource
     secondaire, `type`, `parent_id`, bornes par type, limites), un refus à la fois.
   - `type` refusé : `BASE_TYPE_CHOICES` avec la liste des types que le salon peut prendre, au
-    format tuple (`(0, 5)`, `(2,)`), portée par `StateFailure.Choices`.
+    format tuple (`(0, 5)`, `(2,)`), portée par `StateFailure.Choices`. Un `type` hors de
+    l'énumération de la spec est refusé plus tôt, en phase 1, avec la liste de la spec,
+    `(0, 2, 4, 5, 13, 14, 15)` (décision de PAR-ERR-03B sur une hypothèse, à sonder).
+  - Les listes de `BASE_TYPE_CHOICES` sont écrites par `FormValidation.FormatChoices` (seule
+    exception : les locales des commandes) ; une valeur seule s'écrit `(n,)`.
 - `X-Audit-Log-Reason` : le pipeline lit l'en-tête, le décode d'URL (NetCord l'encode avec
   `Uri.EscapeDataString`) et l'expose aux validateurs par `FakeRestRequest.AuditLogReason`,
   `null` s'il est absent. Seuls les bans s'en servent, comme raison du ban ; les autres routes
@@ -195,12 +200,16 @@
   guilde ». S'y ajoutent `PATCH /channels/{channel_id}` (`name`, `icon`), `DELETE` (le bot quitte
   le groupe, ensuite 404 `10003`) et `DELETE …/recipients/{user_id}`. Créer un group DM ou y
   ajouter un destinataire reste refusé (403 `50025`) : le fake n'a aucun grant OAuth2.
-  `icon` n'appartient qu'au schéma du group DM : l'étape structurelle la lit sans refuser, et
-  l'état ne rend `50035` (`IMAGE_INVALID`) que pour un group DM, comme pour un `name` vide.
-  Avec l'amendement 05C de l'ADR 0005 (proposé), le validateur connaît le schéma du salon : `icon`
-  et le nom vide sont jugés en phase 1, et un DM ou un group DM ne valide plus les champs de guilde.
-  `/channels/{channel_id}` choisit son DTO par type de salon, `PrivateGroupChannelResponse`
-  pour le type 3.
+  Le validateur connaît le schéma du salon (amendement 05C de l'ADR 0005, livré pour ces routes
+  par PAR-ERR-03B) et juge tout en phase 1 ; l'état ne juge plus l'icône.
+  - `icon` n'appartient qu'au schéma du group DM : une chaîne qui n'est pas une image en *data
+    URI* ⇒ `50035` `IMAGE_INVALID`, une valeur qui n'est pas une chaîne ⇒ `BASE_TYPE_BAD_TYPE`.
+    Sur un salon de guilde ou un DM 1:1, la clé est ignorée sans être lue.
+  - `name` d'un DM ou d'un group DM : 0 à 100 points de code, sinon `BASE_TYPE_BAD_LENGTH`
+    « Must be between 0 and 100 in length. ». Les champs de guilde y sont ignorés sans être
+    validés. Codes d'`icon` et message du nom : hypothèses, à confirmer (UR-022).
+  - `/channels/{channel_id}` choisit son DTO par type de salon, `PrivateGroupChannelResponse`
+    pour le type 3.
 - `discord.Rest.Intercept(route, effect)` applique un `RestEffect` à la prochaine tentative
   éligible, avant toute mutation : erreur du catalogue, délai virtuel via `TimeProvider` avant
   le traitement normal, ou 429 par utilisateur. Est éligible une tentative que le handler aurait

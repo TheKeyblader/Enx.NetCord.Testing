@@ -575,6 +575,21 @@ utilisateur : un refus d'état seul est le comportement actuel.
   La lacune « un DM validé avec le schéma de guilde » disparaît, ainsi que l'indicateur
   `IconInvalid` et le refus d'état `InvalidChannelIcon` : une icône invalide est une erreur de
   phase 1 du schéma `GroupDm`, réunie aux autres.
+
+  > **Erratum (M1-ADR-05D, 2026-12-03), après PAR-ERR-03B (`a78975f`).** Le tableau est imprécis
+  > sur deux points des schémas `Dm` et `GroupDm`. Ce que le fake fait :
+  >
+  > - `icon` d'un group DM est lue comme les autres images du fake (`GuildValidators.ReadImage`).
+  >   Une **chaîne** qui n'est pas une image en *data URI* (`""` comprise) reçoit `IMAGE_INVALID`
+  >   « Invalid image data ». Une valeur **qui n'est pas une chaîne** (`5`) reçoit
+  >   `BASE_TYPE_BAD_TYPE` « Value must be of type string. », et non `IMAGE_INVALID` comme
+  >   l'écrit la ligne `GroupDm`.
+  > - `name` d'un DM ou d'un group DM de plus de 100 points de code reçoit `BASE_TYPE_BAD_LENGTH`
+  >   « Must be between 0 and 100 in length. ». La borne est celle de la spec ; le message en est
+  >   déduit, sur le modèle de l'observé « between 1 and 100 » d'un salon de guilde.
+  >
+  > Les deux codes d'`icon` et le message du nom sont des hypothèses, à confirmer par UR-022 ;
+  > `{"icon":5}` est aussi une étape de MP-UR004B, si un group DM existe.
 - **Nom d'un salon de guilde.** Un nom vide reçoit, dans cet ordre, `BASE_TYPE_BAD_LENGTH` « Must
   be between 1 and 100 in length. » puis `CHANNEL_NAME_INVALID` « Channel name cannot be "" » dans
   le même `_errors` (observé). Un nom de plus de 100 caractères reçoit le premier seul. Le fake ne
@@ -630,7 +645,8 @@ réponse. Elle se vérifie sans nouvelle requête (§ 6, E13). Cet amendement n'
 - **Format** : celui d'un tuple Python. Valeurs séparées par `, ` ; une seule valeur est suivie
   d'une virgule : `(0,)`. Le message se termine par un point après la parenthèse.
 - **Une seule aide écrit ces messages** : `FormValidation.FormatChoices`, en deux surcharges.
-  M1-03C y ramène les neuf constructions d'aujourd'hui, sans changer un seul message produit.
+  M1-03C y ramène les neuf constructions d'aujourd'hui, ~~sans changer un seul message produit~~
+  (faux pour les listes à une valeur : erratum sous le tableau).
 
   | Liste | Rendu | Sites fusionnés |
   | --- | --- | --- |
@@ -640,12 +656,43 @@ réponse. Elle se vérifie sans nouvelle requête (§ 6, E13). Cet amendement n'
   **Reste à part** : `CommandValidators.cs:443`, qui liste les locales **sans guillemets**. C'est
   une autre hypothèse de forme (M2-07) ; l'aligner changerait un message, ce que M1-03C s'interdit.
   La seule forme observée est le tuple d'entiers ; celle des chaînes reste une hypothèse.
+
+  > **Erratum (M1-ADR-05D, 2026-12-03), après M1-03C (`94b8cd6`).** « Sans changer un seul
+  > message produit » était faux pour les listes à **une** valeur. Les sites fusionnés
+  > écrivaient `(1)` ; `FormatChoices` écrit le tuple, `(1,)`. Trois messages ont donc changé :
+  >
+  > - type de callback refusé à un **ping** : `(1)` → `(1,)`
+  >   (`DiscordError.InvalidInteractionCallbackType`) ;
+  > - type de callback refusé à une **autocomplétion** : `(8)` → `(8,)` (la même fabrique) ;
+  > - type d'une option dans un **groupe de sous-commandes** : `(1)` → `(1,)`
+  >   (`CommandValidators`, types permis par niveau).
+  >
+  > Les listes de plusieurs valeurs n'ont pas changé, ni le littéral `(0,)` de
+  > `MessageValidators`, déjà un tuple. Les trois messages restent des **hypothèses** : aucune
+  > de ces routes n'a été observée, et leur forme est extrapolée du seul tuple observé, le
+  > `(0,)` du `type` d'un salon (UR-004 § 2). `errors.md` (`50035`) le note ; UR-065 le consigne.
 - **Quand.** Phase 2 : `type` présent, non nul, différent du type courant et hors de la liste. Le
   type courant est accepté sans changement.
 - **`type` hors de l'énumération de la spec** (`99`) : inchangé, phase 1, avec la liste de la
   spec (E11). Cette liste, `(0, 2, 4, 5, 13, 14, 15)`, contient 14, que le fake refuse, et pas
   16, qu'il accepte : elle ne dit pas ce que le fake accepte, contrairement à celle de la
   phase 2. PAR-ERR-03B tranche (garder la liste de la spec, ou annoncer les types acceptés).
+
+  > **Tranché par PAR-ERR-03B (`a78975f`) ; consigné par M1-ADR-05D, 2026-12-03.** Le fake
+  > **garde la liste de la spec**. Un `type` hors de l'énumération reçoit en phase 1
+  > `BASE_TYPE_CHOICES` « Value must be one of (0, 2, 4, 5, 13, 14, 15). », à la modification
+  > comme à la création : un seul tableau, `ChannelValidators.GuildChannelTypes`. C'est la liste
+  > que le contrôle d'énumération de Discord imprimerait d'après son schéma ; la liste de ce que
+  > le fake accepte reste celle de la phase 2. Deux écarts assumés :
+  >
+  > - **14 y figure.** Il passe la phase 1, puis l'état le refuse en phase 2 avec sa propre
+  >   liste : `(0, 5)` pour un salon texte, `(0, 2, 4, 5, 13, 15, 16)` à la création.
+  > - **16 n'y figure pas, mais la phase 1 l'accepte** (`channel.mdx`, ADR 0013 § 1). À la
+  >   création, il donne un salon media ; à la modification, il est jugé en phase 2 comme tout
+  >   autre type.
+  >
+  > Statut : **décision** du fake sur une **hypothèse** non observée (E11). MP-UR004B la sonde
+  > (`{"type":99}`, puis `{"name":"","type":99}`) ; UR-065 la soumet à l'utilisateur.
 - **À la création** (`POST /guilds/{guild_id}/channels`, type 14) : même code, la liste étant les
   types que le fake sait créer, `(0, 2, 4, 5, 13, 15, 16)` (E10). Un code inventé de moins.
 
@@ -666,7 +713,7 @@ réponse. Elle se vérifie sans nouvelle requête (§ 6, E13). Cet amendement n'
 | E8 | DM et group DM : clés hors schéma ignorées sans validation | extrapolation (spec) | UR-004 (MP-UR004B), UR-022 |
 | E9 | `parent_id` et bornes par type (`topic` > 1024) en phase 2 | extrapolation | UR-004 (MP-UR004B), UR-010 |
 | E10 | liste à deux valeurs croissante ; `(2,)` pour un salon non convertible ; liste à la création | extrapolation | UR-004 (MP-UR004B), UR-010 |
-| E11 | `type` hors énumération : phase 1, liste de la spec | hypothèse existante | UR-004 (MP-UR004B) |
+| E11 | `type` hors énumération : phase 1, liste de la spec | hypothèse existante ; **décision** de PAR-ERR-03B : liste de la spec gardée, avec 14 et sans 16 (§ 5) | UR-004 (MP-UR004B) |
 | E12 | `CHANNEL_NAME_INVALID` à la création d'un salon | extrapolation | UR-010 |
 | E13 | une requête refusée compte dans son bucket | hypothèse (M6-02) | journal d'UR-004 |
 
@@ -915,7 +962,8 @@ l'exige AGENTS.md, ce que des tâches parallèles ne permettraient pas sans conf
     `ResolveChannelScope`, `ResolveGuildScope`, `ChannelSchema`, `StateFailure.Choices`. Aucune
     liaison ne déclare encore de portée.
   - `FormValidation.FormatChoices` (entiers et chaînes) et `AddChoices` : fusion des neuf sites
-    du § 5, `CommandValidators.cs:443` excepté ; un test par site fige le message, inchangé.
+    du § 5, `CommandValidators.cs:443` excepté ; un test par site fige le message, inchangé
+    (erratum du § 5 : trois listes à une valeur sont passées de `(n)` à `(n,)`).
   - `<remarks>` de `FakeDiscordRest.Intercept` qui définit « eligible » (texte ci-dessus).
   - Tests du pipeline avec une route factice : ordre des étapes, ID de portée mal formé, refus de
     portée journalisé avec son corps, règle `Intercept` non consommée, course par `Delay`.
@@ -934,7 +982,7 @@ l'exige AGENTS.md, ce que des tâches parallèles ne permettraient pas sans conf
     et nom vide ⇒ `CHANNEL_NAME_INVALID` par l'aide du nom (`GuildValidators`). La **portée** de
     cette route, elle, vient avec sa famille (PAR-ERR-03D).
   - À trancher dans la tâche : la liste annoncée en phase 1 pour un `type` hors énumération (§ 5 :
-    celle de la spec contient 14 et pas 16).
+    celle de la spec contient 14 et pas 16). **Tranché** : la liste de la spec (note du § 5).
   - Ses lignes de `rest.md` et `errors.md`.
 - `PAR-ERR-03C` — routes sous `/channels/{channel_id}/…` : messages, pins, réactions, typing,
   destinataires (19 routes) — rest-implementer — M1-03C, **PAR-ERR-03B** (matrices). Portée
