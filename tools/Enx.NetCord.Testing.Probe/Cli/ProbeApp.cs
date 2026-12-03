@@ -33,40 +33,41 @@ internal static class ProbeApp
                 _ => ExitCodes.Refused,
             };
         }
+        // Every message below goes through ProbeServices.Report: once a session is open, it is swept by its redactor.
         catch (ProbeRefusalException refusal)
         {
-            services.Console.WriteLine($"refused: {refusal.Message}");
+            services.Report($"refused: {refusal.Message}");
             return ExitCodes.Refused;
         }
         catch (ProbeConfigurationException configuration)
         {
-            services.Console.WriteLine($"refused: {configuration.Message}");
+            services.Report($"refused: {configuration.Message}");
             return ExitCodes.Refused;
         }
         catch (ScenarioException scenario)
         {
-            services.Console.WriteLine($"refused: plan error: {scenario.Message}");
+            services.Report($"refused: plan error: {scenario.Message}");
             return ExitCodes.Refused;
         }
         catch (RedactionFailureException redaction)
         {
-            services.Console.WriteLine($"stopped: {redaction.Message}");
+            services.Report($"stopped: {redaction.Message}");
             return ExitCodes.Interrupted;
         }
         catch (Rest.ProbeAbortException abort)
         {
-            services.Console.WriteLine($"stopped: {abort.Message}");
+            services.Report($"stopped: {abort.Message}");
             return ExitCodes.Interrupted;
         }
         catch (OperationCanceledException)
         {
-            services.Console.WriteLine("interrupted.");
+            services.Report("interrupted.");
             return ExitCodes.Interrupted;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             // Anything else (journal I/O, a malformed response…) ends the launch as an interruption, never as a crash.
-            services.Console.WriteLine($"stopped: unexpected {exception.GetType().Name}: {exception.Message}");
+            services.Report($"stopped: unexpected {exception.GetType().Name}: {exception.Message}");
             return ExitCodes.Interrupted;
         }
     }

@@ -146,6 +146,22 @@ public sealed class RunnerResilienceTests
         Assert.Single(failMemory.Of("cleanup"));
     }
 
+    [Theory]
+    [InlineData("expectation")]
+    [InlineData("resource")]
+    [InlineData("observation")]
+    public async Task RunAsync_JournalThatFailsRightAfterTheDmIsOpened_StillClosesTheDm(string failingKind)
+    {
+        var (runner, _, transport) = Create(
+            ScenarioRunnerTests.Conforming,
+            journalFails: (kind, step) => kind == failingKind && step == "4.a");
+
+        var outcome = await runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings(["4"]), TestContext.Current.CancellationToken);
+
+        Assert.False(outcome.Completed);
+        Assert.Contains(transport.Requests, r => r.Method == HttpMethod.Delete && r.Path == $"/channels/{Ids.Dm}");
+    }
+
     [Fact]
     public async Task RunAsync_DmThatCannotBeClosed_IsReportedWithAManualGesture()
     {

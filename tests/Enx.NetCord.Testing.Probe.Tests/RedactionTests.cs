@@ -164,6 +164,29 @@ public sealed class RedactionTests
         Assert.True(Redactor.TryFindLeak($"\"note\":\"seen {token}\"", out _));
     }
 
+    [Theory]
+    [InlineData("10000000000000000")]
+    [InlineData("100000000000000000")]
+    [InlineData("1445001122334455667")]
+    [InlineData("14450011223344556677")]
+    public void Fuse_RealTokenAfterALongRunOfLetters_IsFoundForEveryIdLength(string id)
+    {
+        var first = Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes(id)).TrimEnd('=');
+        var token = $"{new string('x', 100_000)}{first}.abcdef.{new string('q', 30)}";
+
+        Assert.InRange(first.Length, 23, 27);
+        Assert.True(Redactor.TryFindLeak(token, out _));
+    }
+
+    [Fact]
+    public void AnySuffixDecodesToDigits_LongRunOfLetters_IsAnswered_AndOnlyTheLastSuffixesCount()
+    {
+        var letters = new string('Q', 1_000_000);
+
+        Assert.False(Redactor.AnySuffixDecodesToDigits(letters));
+        Assert.False(Redactor.AnySuffixDecodesToDigits("MTQ0NTAwMTEyMjMzNDQ1NTY2Nw" + new string('Q', 10)));
+    }
+
     [Fact]
     public void AnySuffixDecodesToDigits_ReadsEverySuffixOfAtLeast23Characters()
     {

@@ -162,6 +162,20 @@ public sealed class RunCommandTests
     }
 
     [Fact]
+    public async Task RunAsync_UnexpectedExceptionWhoseTextCarriesTheToken_IsMaskedOnTheConsole()
+    {
+        var token = FakeTokens.Bot();
+        using var directory = new TempDirectory();
+        var (services, console, _, _) = Create(directory.Path, _ => throw new InvalidOperationException($"the server echoed {token}"), answers: "y");
+
+        var code = await ProbeApp.RunAsync(["run", "UR-004"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Interrupted, code);
+        Assert.DoesNotContain(token, console.Text);
+        Assert.Contains("unexpected InvalidOperationException: the server echoed <redacted:bot-token#1>", console.Text);
+    }
+
+    [Fact]
     public async Task RunAsync_MissingConfiguration_IsRefusedWithTheKeysToProvide()
     {
         using var directory = new TempDirectory();

@@ -364,6 +364,46 @@ public sealed class ProbeHttpHandlerTests
         Assert.True(time.GetUtcNow() - started >= TimeSpan.FromSeconds(30), "the attempt must not time out before its 30 s");
     }
 
+    /// <summary>A body that never arrives, and that remembers whether it was disposed.</summary>
+    private sealed class StalledContent : HttpContent
+    {
+        public bool Disposed { get; private set; }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken) =>
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = -1;
+            return false;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            Disposed = true;
+            base.Dispose(disposing);
+        }
+    }
+
+    [Fact]
+    public async Task SendAsync_BodyThatStallsAfterTheHeaders_TimesOutAndDisposesTheResponse()
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 10, 15, 0, TimeSpan.Zero));
+        var journal = new MemoryJournal(time: time);
+        var content = new StalledContent();
+        var runtime = new RestRuntime(journal.Redactor, new ProbeCredentials(journal.Redactor, BotToken), TargetPolicy.From(Ids.Configuration()), "ua") { Journal = journal.Writer };
+        var stub = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        var transport = new HandlerRestTransport(new HttpMessageInvoker(new ProbeHttpHandler(stub, runtime, time)));
+
+        var response = await time.CompleteAsync(transport.SendAsync(Get($"/channels/{Ids.CH1}"), TestContext.Current.CancellationToken));
+
+        Assert.Equal(RestFailure.Network, response.Failure);
+        Assert.True(content.Disposed);
+    }
+
     [Fact]
     public async Task SendAsync_AttemptTimeout_DoesNotCoverTheWaitForA429()
     {

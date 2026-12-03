@@ -283,6 +283,26 @@ internal sealed class ScenarioRunner(
             return (Verdict.Inconclusive, reason);
         }
 
+        // Define the captures and register the step cleanup first: nothing that can fail (the journal) comes between the
+        // response that created the resource and the registration of its removal.
+        var pending = new List<(string Kind, JsonObject Fields)>();
+        var captureFailures = new List<string>();
+        foreach (var capture in step.Captures)
+        {
+            if (Capture(capture, response, state, pending) is { } failure)
+            {
+                captureFailures.Add(failure);
+            }
+        }
+
+        if (step.Cleanup is { } stepCleanup && captureFailures.Count == 0 && response.Status is >= 200 and < 300)
+        {
+            cleanup.Add(new CleanupItem(
+                stepCleanup.Route.Render(),
+                stepCleanup,
+                $"undo step {step.Number} by hand: send {stepCleanup.Method.Method} {stepCleanup.Route.Render()} (close the direct message or delete the resource)"));
+        }
+
         if (step.Expectation is { } expectation)
         {
             if (response.Status >= 500 && !expectation.AllStatuses().Contains(response.Status))
@@ -312,24 +332,15 @@ internal sealed class ScenarioRunner(
             }
         }
 
-        var capturesFailed = false;
-        foreach (var capture in step.Captures)
+        foreach (var failure in captureFailures)
         {
-            var failure = Capture(capture, response, state, step.Number);
-            if (failure is not null)
-            {
-                capturesFailed = true;
-                verdicts.Add(Verdict.Inconclusive);
-                reason ??= failure;
-            }
+            verdicts.Add(Verdict.Inconclusive);
+            reason ??= failure;
         }
 
-        if (step.Cleanup is { } stepCleanup && !capturesFailed && response.Status is >= 200 and < 300)
+        foreach (var (kind, fields) in pending)
         {
-            cleanup.Add(new CleanupItem(
-                stepCleanup.Route.Render(),
-                stepCleanup,
-                $"undo step {step.Number} by hand: send {stepCleanup.Method.Method} {stepCleanup.Route.Render()} (close the direct message or delete the resource)"));
+            journal.Write(kind, step.Number, fields);
         }
 
         foreach (var observe in step.Observes)
@@ -347,7 +358,8 @@ internal sealed class ScenarioRunner(
         return (VerdictExtensions.Worst(verdicts), reason);
     }
 
-    private string? Capture(CaptureSpec capture, ProbeRestResponse response, RunState state, string stepNumber)
+    /// <summary>Defines a capture. The journal entries it implies are returned in <paramref name="pending"/>, to be written by the caller.</summary>
+    private string? Capture(CaptureSpec capture, ProbeRestResponse response, RunState state, List<(string Kind, JsonObject Fields)> pending)
     {
         string? captured = null;
         if (response.Status is >= 200 and < 300
@@ -362,7 +374,7 @@ internal sealed class ScenarioRunner(
         if (captured is null)
         {
             var reason = $"capture '{capture.Path}' failed (status {response.Status}): the steps that use it are inconclusive";
-            journal.Write("observation", stepNumber, new JsonObject { ["name"] = "capture failed", ["value"] = reason });
+            pending.Add(("observation", new JsonObject { ["name"] = "capture failed", ["value"] = reason }));
             return reason;
         }
 
@@ -370,7 +382,7 @@ internal sealed class ScenarioRunner(
         {
             state.Define(reference, captured);
             policy.AllowCaptured(captured);
-            journal.Write("resource", stepNumber, new JsonObject { ["alias"] = reference.Label, ["id"] = captured, ["created"] = false });
+            pending.Add(("resource", new JsonObject { ["alias"] = reference.Label, ["id"] = captured, ["created"] = false }));
         }
         else if (capture.Secret is { } secret)
         {

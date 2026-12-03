@@ -23,6 +23,8 @@ internal enum TokenFamily
 internal sealed partial class Redactor
 {
     private const int MinimumSecretLength = 8;
+    private const int MinFirstSegmentLength = 23;
+    private const int MaxFirstSegmentLength = 27;
 
     private readonly object _lock = new();
     private readonly Dictionary<string, string> _aliases = new(StringComparer.Ordinal);
@@ -141,9 +143,11 @@ internal sealed partial class Redactor
     /// </summary>
     internal static bool AnySuffixDecodesToDigits(string segment)
     {
-        for (var start = 0; segment.Length - start >= 23; start++)
+        // An ID has 17 to 20 digits, so its base64url form has 23 to 27 characters: only those suffix lengths can be a real first
+        // segment, which keeps the cost constant however long the run of letters is.
+        for (var length = Math.Min(segment.Length, MaxFirstSegmentLength); length >= MinFirstSegmentLength; length--)
         {
-            if (DecodesToDigits(segment[start..]))
+            if (DecodesToDigits(segment[^length..]))
             {
                 return true;
             }

@@ -65,6 +65,15 @@ internal sealed class ProbeServices
 
     /// <summary>The IDs store of <c>configure</c>. Absent offline.</summary>
     public IConfigurationStore? ConfigurationStore { get; init; }
+
+    /// <summary>
+    /// The masking registry of the open session, set by the commands that open one, so that a message written after an
+    /// unexpected failure (an exception text can carry anything) is swept like every other line.
+    /// </summary>
+    public Redactor? ActiveRedactor { get; set; }
+
+    /// <summary>Writes a line to the console through <see cref="ActiveRedactor"/> when a session is open.</summary>
+    public void Report(string text) => Console.WriteLine(ActiveRedactor is null ? text : ActiveRedactor.Sweep(text));
 }
 
 /// <summary>A guard refused the launch (exit code 2).</summary>

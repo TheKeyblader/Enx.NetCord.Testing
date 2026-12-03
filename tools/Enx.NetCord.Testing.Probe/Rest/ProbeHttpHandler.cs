@@ -117,21 +117,30 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
 
             using var message = Clone(original, bodyBytes, authorization);
             var started = time.GetTimestamp();
-            HttpResponseMessage response;
+            HttpResponseMessage? received = null;
             byte[] bytes;
             using (var timeout = new CancellationTokenSource(runtime.AttemptTimeout, time))
             using (var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token))
             {
                 try
                 {
-                    response = await base.SendAsync(message, linked.Token).ConfigureAwait(false);
-                    bytes = await response.Content.ReadAsByteArrayAsync(linked.Token).ConfigureAwait(false);
+                    received = await base.SendAsync(message, linked.Token).ConfigureAwait(false);
+                    bytes = await received.Content.ReadAsByteArrayAsync(linked.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
                 {
+                    // The headers may have arrived before the body timed out: do not leak the response.
+                    received?.Dispose();
                     throw new TimeoutException($"the attempt took longer than {runtime.AttemptTimeout.TotalSeconds:0.###} s");
                 }
+                catch
+                {
+                    received?.Dispose();
+                    throw;
+                }
             }
+
+            var response = received;
 
             var elapsed = time.GetElapsedTime(started);
             var text = Encoding.UTF8.GetString(bytes);

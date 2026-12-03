@@ -48,6 +48,7 @@ internal static class RunCommand
 
         var needsSecondBot = plans.Any(p => p.Steps.Any(s => s.Request?.Auth == ProbeAuth.SecondBot));
         await using var session = await services.OpenSession(new SessionRequest(needsSecondBot), cancellationToken).ConfigureAwait(false);
+        services.ActiveRedactor = session.Runtime.Redactor;
         void Say(string text) => services.Console.WriteLine(session.Runtime.Redactor.Sweep(text));
 
         var missing = session.Configuration.Missing(plans.SelectMany(p => p.Requires).Distinct(StringComparer.Ordinal));
