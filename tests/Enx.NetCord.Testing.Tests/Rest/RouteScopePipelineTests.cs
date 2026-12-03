@@ -93,6 +93,33 @@ public sealed class RouteScopePipelineTests
     }
 
     [Fact]
+    public async Task Channel_UnknownWithABodyThatIsNotJson_AnswersUnknownChannelBeforeTheJsonError()
+    {
+        var probe = new ScopeProbe();
+        await using var discord = CreateFake(probe);
+        using var rest = discord.CreateRestClient();
+
+        var exception = await FailAsync(rest, HttpMethod.Patch, "/channels/1", "{");
+
+        Assert.Equal((HttpStatusCode.NotFound, 10003), (exception.StatusCode, exception.Error!.Code));
+        Assert.Equal(0, probe.Validations);
+    }
+
+    [Fact]
+    public async Task Channel_VisibleWithABodyThatIsNotJson_AnswersTheJsonErrorAfterTheScope()
+    {
+        var probe = new ScopeProbe();
+        await using var discord = CreateFake(probe);
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await FailAsync(rest, HttpMethod.Patch, $"/channels/{general.Id}", "{");
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50109), (exception.StatusCode, exception.Error!.Code));
+        Assert.Equal(1, probe.Validations);
+    }
+
+    [Fact]
     public async Task Channel_OfAGuildWithoutTheBotAndInvalidBody_AnswersMissingAccessBeforeValidating()
     {
         var probe = new ScopeProbe();

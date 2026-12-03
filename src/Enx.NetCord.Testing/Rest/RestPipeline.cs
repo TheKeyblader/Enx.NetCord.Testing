@@ -213,11 +213,14 @@ internal sealed class RestPipeline(RestPipelineContext context)
                     ? (new ResolvedRouteScope(channelScope.ChannelId, channelScope.Schema), null)
                     : (default, DiscordError.FromStateFailure(channel.Failure));
 
-            default:
+            case RouteScopeKind.Guild:
                 var guild = request.State.ResolveGuildScope(StateCaller.Bot, id, scope.Profile);
                 return guild.TryGetValue(out var guildId)
                     ? (new ResolvedRouteScope(guildId, null), null)
                     : (default, DiscordError.FromStateFailure(guild.Failure));
+
+            default:
+                throw new System.Diagnostics.UnreachableException($"Undefined route scope kind {scope.Kind}.");
         }
     }
 
