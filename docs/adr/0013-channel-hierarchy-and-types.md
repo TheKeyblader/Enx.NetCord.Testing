@@ -390,12 +390,13 @@ interdit de supprimer (`50074`) ne sont pas modélisés.
 | --- | --- |
 | absent, `null`, ou le type courant | inchangé |
 | 0 → 5, 5 → 0 | accepté |
-| tout autre couple, et tout type 14 | `InvalidChannelType` : 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of (0, 5). », la liste des types que ce salon peut prendre (code et format observés, UR-004 § 2) |
+| tout autre couple, et tout type 14 | `InvalidChannelType` : 400 `50035`, `type` : ~~`CHANNEL_TYPE_INVALID` (hypothèse déjà suivie par UR-004)~~ `BASE_TYPE_CHOICES` « Value must be one of (<liste>). », par exemple `(0, 5)` (amendement 05C de l'ADR 0005, proposé : note ci-dessous) |
 
-> **Corrigé par l'[amendement 05C de l'ADR 0005](0005-rest-routing-and-pipeline.md#amendement-05c--résolution-avant-validation-validation-en-deux-phases),
-> § 5 (proposé, 2026-12-03).** La ligne disait `CHANNEL_TYPE_INVALID`, code inventé que
-> l'observation dément : Discord rend `BASE_TYPE_CHOICES` « Value must be one of (0,). » pour un
-> salon texte d'une guilde sans `NEWS`.
+> **Note du 2026-12-03 : [amendement 05C de l'ADR 0005](0005-rest-routing-and-pipeline.md#amendement-05c--résolution-avant-validation-validation-en-deux-phases),
+> § 5 (proposé).** Le texte barré est celui de cette ADR acceptée ; il vaut jusqu'à l'acceptation
+> de l'amendement. L'observation le dément (UR-004 § 2, sonde, 2026-12-03) : Discord rend
+> `BASE_TYPE_CHOICES` « Value must be one of (0,). » pour un salon texte d'une guilde sans `NEWS`,
+> et `CHANNEL_TYPE_INVALID` était un code inventé.
 >
 > - **La liste** : le type courant et ses conversions permises, en ordre croissant, calculée par
 >   l'état et portée par `StateFailure.Choices`. Les conversions viennent de `ChannelTraits`
@@ -407,7 +408,8 @@ interdit de supprimer (`50074`) ne sont pas modélisés.
 > - **À la création**, un type 14 reçoit le même code, avec les types que le fake sait créer :
 >   `(0, 2, 4, 5, 13, 15, 16)` (extrapolation, UR-010).
 > - Un `type` hors de l'énumération de la spec reste refusé en phase 1, avec la liste de la spec
->   (hypothèse inchangée).
+>   (hypothèse inchangée). Cette liste contient 14, que le fake refuse, et pas 16, qu'il accepte :
+>   PAR-ERR-03B tranche ce qu'elle doit annoncer.
 
 - La conversion garde ID, nom, parent, position, `topic`, `nsfw` et messages. 0 → 5 remet
   `RateLimitPerUser` à `0`, les annonces n'ayant pas de slowmode (`channel.mdx:431`) : hypothèse

@@ -438,8 +438,8 @@ est cherchée avant ou après la forme du corps.
 
 - *A — Cette route seule.* Rien d'extrapolé. Mais l'ordre observé a toutes les chances de venir
   de la couche d'accès de Discord, pas de ce handler : les 48 autres routes de salon et de guilde
-  garderaient un ordre désormais **improbable**, et UR-001 (point 6) le dit déjà faux pour un
-  salon hors du bot.
+  garderaient un ordre désormais **improbable**. Il n'y a qu'une observation : le point 6
+  d'UR-001 est répondu par UR-004 § 3, ce n'est pas une seconde preuve.
 - *B — La famille `/channels/{channel_id}`* (trois routes). Même défaut, à peine réduit.
 - *C — Le conteneur d'accès* : la guilde ou le salon qui ouvre le chemin, celui que `GuildAccess`
   résout déjà pour chaque famille. Les ressources secondaires restent au handler.
@@ -487,6 +487,10 @@ l'amendement 04B de l'ADR 0004 (§ 2), qui ne change pas.
   charge le salon et contrôle l'accès : c'est elle qui est passée avant le corps, et rien ne la
   lie au `PATCH`. La guilde est le même contrôle un cran plus haut. Garder « validation d'abord »
   sur ces routes, ce serait maintenir une hypothèse que la seule observation disponible dément.
+- **Une source tierce, indépendante, va dans le même sens sur une autre route.** fauxcord
+  @ `39a4b3f1` (`src/routes/channel-messages.ts:118-143`) résout le salon de
+  `POST /channels/:channelId/messages` et rend `Unknown Channel` avant de lire le corps. Un tiers
+  ne tranche rien (`docs/parity/README.md`) : E1 et E2 restent des extrapolations.
 - **Pourquoi s'arrêter au conteneur.** Une ressource secondaire (message, rôle, membre,
   utilisateur banni) n'est pas un contrôle d'accès : le handler la cherche, donc après la
   phase 1. Un `PATCH` mal formé d'un message inconnu, dans un salon visible, reste un `50035`.
@@ -624,13 +628,24 @@ réponse. Elle se vérifie sans nouvelle requête (§ 6, E13). Cet amendement n'
 - **La liste dit toujours ce que le fake accepte.** Elle diffère de l'observé (`(0,)`) parce que
   le fake accepte la conversion dans toute guilde ; l'écart est celui, déjà noté, de `NEWS`.
 - **Format** : celui d'un tuple Python. Valeurs séparées par `, ` ; une seule valeur est suivie
-  d'une virgule : `(0,)`. Le message se termine par un point après la parenthèse. Une aide de
-  `FormValidation` l'écrit pour tous les `BASE_TYPE_CHOICES` ; les messages à plusieurs valeurs
-  déjà produits ne changent pas.
+  d'une virgule : `(0,)`. Le message se termine par un point après la parenthèse.
+- **Une seule aide écrit ces messages** : `FormValidation.FormatChoices`, en deux surcharges.
+  M1-03C y ramène les neuf constructions d'aujourd'hui, sans changer un seul message produit.
+
+  | Liste | Rendu | Sites fusionnés |
+  | --- | --- | --- |
+  | entiers | `(1, 2)`, `(0,)` | `ChannelValidators.AddChoices` (`:242`), son doublon `CommandValidators.AddChoices` (`:926`), `ReactionValidators.cs:109`, le littéral « (0,) » de `MessageValidators.cs:304`, `InteractionCallbackValidators.cs:133`, `DiscordError.InvalidInteractionCallbackType` (`:115`) |
+  | chaînes | `('a', 'b')`, `('a',)` : guillemets simples | `ChannelValidators.ValidateTagSetting` (`:253`), `GuildValidators.cs:349` (`preferred_locale`), `MessageFormReaders.cs:121` |
+
+  **Reste à part** : `CommandValidators.cs:443`, qui liste les locales **sans guillemets**. C'est
+  une autre hypothèse de forme (M2-07) ; l'aligner changerait un message, ce que M1-03C s'interdit.
+  La seule forme observée est le tuple d'entiers ; celle des chaînes reste une hypothèse.
 - **Quand.** Phase 2 : `type` présent, non nul, différent du type courant et hors de la liste. Le
   type courant est accepté sans changement.
 - **`type` hors de l'énumération de la spec** (`99`) : inchangé, phase 1, avec la liste de la
-  spec (E11).
+  spec (E11). Cette liste, `(0, 2, 4, 5, 13, 14, 15)`, contient 14, que le fake refuse, et pas
+  16, qu'il accepte : elle ne dit pas ce que le fake accepte, contrairement à celle de la
+  phase 2. PAR-ERR-03B tranche (garder la liste de la spec, ou annoncer les types acceptés).
 - **À la création** (`POST /guilds/{guild_id}/channels`, type 14) : même code, la liste étant les
   types que le fake sait créer, `(0, 2, 4, 5, 13, 15, 16)` (E10). Un code inventé de moins.
 
@@ -687,7 +702,24 @@ retire la portée des liaisons de la famille, sans toucher au pipeline.
 
 ### Signatures internes proposées
 
-Aucune API publique ne change : ni `FakeDiscordRest`, ni `RestEffect`, ni `RecordedRestRequest`.
+Aucune signature publique ne change : ni `FakeDiscordRest`, ni `RestEffect`, ni
+`RecordedRestRequest`. Seule la XML doc de `FakeDiscordRest.Intercept` gagne un `<remarks>`, qui
+définit « eligible » (§ 4) ; M1-03C l'écrit, puisque c'est elle qui livre l'étape 2 bis :
+
+```csharp
+// FakeDiscordRest
+/// <summary>
+/// Arms one effect for the next eligible request to an implemented route.
+/// Dispose the returned registration to disarm it before use.
+/// </summary>
+/// <remarks>
+/// A request is eligible when the fake would otherwise have handled it. A request the fake refuses before that leaves the
+/// effect armed: an unauthenticated request, a request whose path, query or body is invalid, and a request to a guild or a
+/// channel that does not exist or that the bot cannot access.
+/// </remarks>
+public IDisposable Intercept(string route, RestEffect effect);
+```
+
 Squelette **interne** indicatif :
 
 ```csharp
@@ -741,9 +773,15 @@ internal readonly record struct ResolvedRouteScope(ulong Id, ChannelSchema? Chan
 /// <exception cref="InvalidOperationException">The binding of the operation declares no scope (a binding bug).</exception>
 public ResolvedRouteScope Scope { get; }
 
-// FormValidation gains:
-/// <summary>Formats the values of a BASE_TYPE_CHOICES message as Discord prints a tuple: "(0,)" for one value, "(0, 5)" for several.</summary>
+// FormValidation gains, the single writer of BASE_TYPE_CHOICES messages (§ 5):
+/// <summary>Formats integer choices as Discord prints a tuple: "(0,)" for one value, "(0, 5)" for several.</summary>
 internal static string FormatChoices(ReadOnlySpan<int> choices);
+
+/// <summary>Formats string choices the same way, each in single quotes: "('a',)" for one value, "('a', 'b')" for several.</summary>
+internal static string FormatChoices(ReadOnlySpan<string> choices);
+
+/// <summary>Adds a BASE_TYPE_CHOICES error, "Value must be one of (…).", at a path.</summary>
+internal static void AddChoices(FormErrors errors, string path, ReadOnlySpan<int> choices);
 ```
 
 Liaison d'une route, après migration :
@@ -866,34 +904,62 @@ pas de règle). Les tests d'état ne changent pas, hors `InvalidChannelType` (`C
 
 **Tâches à créer.**
 
+Les trois tâches de routes sont **sérialisées** : PAR-ERR-03B, puis PAR-ERR-03C, puis
+PAR-ERR-03D. Elles éditent les mêmes cellules de `errors.md` (`50035`, `10003`, `50001`) et des
+lignes voisines de `rest.md` ; chacune met à jour **ses** lignes dans sa propre tâche, comme
+l'exige AGENTS.md, ce que des tâches parallèles ne permettraient pas sans conflit.
+
 - `M1-03C` — socle, **sans changement de comportement** — rest-implementer — M1-ADR-05C,
-  PAR-ERR-03A (même fichier `FormValidation.cs`). `RouteScope`, `RouteBinding.Scope`, étape 2 bis
-  de `RestPipeline`, `FakeRestRequest.Scope`, `ResolveChannelScope`, `ResolveGuildScope`,
-  `ChannelSchema`, `StateFailure.Choices`, `FormValidation.FormatChoices`. Aucune liaison ne
-  déclare encore de portée. Tests du pipeline avec une route factice : ordre des étapes, ID de
-  portée mal formé, refus de portée journalisé avec son corps, règle `Intercept` non consommée,
-  course par `Delay`. Test d'architecture, d'abord avec la liste des familles à migrer en
-  exemption : toute liaison sous les deux préfixes déclare la portée et le profil du tableau 04B.
-  Skill `fake-rest-endpoint` (étape de portée, deux phases, critère de classement).
-- `PAR-ERR-03B` (existe) — `PATCH`, `GET`, `DELETE /channels/{channel_id}` — rest-implementer —
-  **ajouter la dépendance M1-03C**. Compléter sa description : portée `Channel` sur les trois
-  routes ; validateur par `ChannelSchema` ; retrait de `IconInvalid` et de `InvalidChannelIcon` ;
-  `ChannelTraits.ConvertibleTo`, `Choices` et fabrique `InvalidChannelType` en `BASE_TYPE_CHOICES`,
-  création comprise (`CreateGuildChannel`, type 14) ; retrait de `CHANNEL_TYPE_INVALID` ; aide du
-  nom de salon de guilde.
+  PAR-ERR-03A (même fichier `FormValidation.cs`).
+  - `RouteScope`, `RouteBinding.Scope`, étape 2 bis de `RestPipeline`, `FakeRestRequest.Scope`,
+    `ResolveChannelScope`, `ResolveGuildScope`, `ChannelSchema`, `StateFailure.Choices`. Aucune
+    liaison ne déclare encore de portée.
+  - `FormValidation.FormatChoices` (entiers et chaînes) et `AddChoices` : fusion des neuf sites
+    du § 5, `CommandValidators.cs:443` excepté ; un test par site fige le message, inchangé.
+  - `<remarks>` de `FakeDiscordRest.Intercept` qui définit « eligible » (texte ci-dessus).
+  - Tests du pipeline avec une route factice : ordre des étapes, ID de portée mal formé, refus de
+    portée journalisé avec son corps, règle `Intercept` non consommée, course par `Delay`.
+  - Test d'architecture, d'abord avec la liste des familles à migrer en exemption : toute liaison
+    sous les deux préfixes déclare la portée et le profil du tableau 04B.
+  - Skill `fake-rest-endpoint` (étape de portée, deux phases, critère de classement).
+- `PAR-ERR-03B` (existe) — `/channels/{channel_id}` **et toute la création de salon** —
+  rest-implementer — **ajouter la dépendance M1-03C**. Compléter sa description :
+  - `PATCH`, `GET`, `DELETE /channels/{channel_id}` : portée `Channel` ; validateur par
+    `ChannelSchema` ; retrait de `IconInvalid` et de `InvalidChannelIcon` ; aide du nom de salon
+    de guilde ; `ChannelTraits.ConvertibleTo`, `Choices`.
+  - Fabrique `InvalidChannelType` en `BASE_TYPE_CHOICES` et retrait de `CHANNEL_TYPE_INVALID` du
+    catalogue. La fabrique est partagée avec la création : les deux appelants changent ensemble.
+  - `POST /guilds/{guild_id}/channels` : tout ce qui change dans la création est ici, et nulle
+    part ailleurs. Type 14 ⇒ `BASE_TYPE_CHOICES` avec les types créables (`CreateGuildChannel`),
+    et nom vide ⇒ `CHANNEL_NAME_INVALID` par l'aide du nom (`GuildValidators`). La **portée** de
+    cette route, elle, vient avec sa famille (PAR-ERR-03D).
+  - À trancher dans la tâche : la liste annoncée en phase 1 pour un `type` hors énumération (§ 5 :
+    celle de la spec contient 14 et pas 16).
+  - Ses lignes de `rest.md` et `errors.md`.
 - `PAR-ERR-03C` — routes sous `/channels/{channel_id}/…` : messages, pins, réactions, typing,
-  destinataires (19 routes) — rest-implementer — M1-03C. Portée `Channel`, validateurs qui lisent
-  `request.Scope.Id`, tests repris ; `rest.md` et `errors.md` : ordre « à confirmer (UR-011,
-  UR-014) ».
+  destinataires (19 routes) — rest-implementer — M1-03C, **PAR-ERR-03B** (matrices). Portée
+  `Channel`, validateurs qui lisent `request.Scope.Id`, tests repris ; ses lignes de `rest.md` et
+  `errors.md` : ordre « à confirmer (UR-011, UR-014, UR-022) ».
 - `PAR-ERR-03D` — routes sous `/guilds/{guild_id}` : guildes, membres, rôles, bans (27 routes) —
-  rest-implementer — M1-03C, PAR-ERR-03B (aide du nom, fabrique de `type`). Portée `Guild` et
-  profil, tests repris, `CHANNEL_NAME_INVALID` à la création ; notes « à confirmer (UR-001,
-  UR-010, UR-019, UR-024) » ; retrait de la liste d'exemptions du test d'architecture.
-- `PAR-ERR-03E` — matrices et points ouverts — parity-auditor — PAR-ERR-03C, PAR-ERR-03D.
-  `errors.md` (`10003`, `10004`, `50001`, `50035`, `50109`, `50006`, `10014` : ordre, statut de
-  chaque extrapolation du § 6), `rest.md`, libellé de `PAR-ERR-02`, `PAR-ERR-04` et `PAR-ERR-05`
-  (« ordre `50035`/`50006`/`10014` avant `10003` » devient l'inverse).
+  rest-implementer — M1-03C, **PAR-ERR-03C** (matrices ; PAR-ERR-03B par transitivité). Portée
+  `Guild` et profil seulement, `POST /guilds/{guild_id}/channels` comprise ; tests repris ; ses
+  lignes de `rest.md` et `errors.md` : ordre « à confirmer (UR-001, UR-019, UR-024) » ; retrait
+  de la liste d'exemptions du test d'architecture.
+- `PAR-ERR-03E` — relecture des matrices — parity-auditor — PAR-ERR-03D. `errors.md` (`10003`,
+  `10004`, `50001`, `50035`, `50109`, `50006`, `10014` : une seule formulation de l'ordre, statut
+  de chaque extrapolation du § 6, UR qui la tranche), `rest.md` (les 49 lignes), compteurs. Rien
+  hors de `docs/parity/**`.
 - Sonde — discord-prober : ajouter à `MP-UR004B`, `MP-01B` et `MP-02` les étapes du § 6.
+
+**À l'orchestrateur** (il est seul à écrire `docs/roadmap.md` et `docs/user-review.md`) :
+
+- Roadmap : les libellés de `PAR-ERR-02` (« ordre `50035` avant `50001`/`10004` »), `PAR-ERR-04`
+  (« ordre `50006` avant `10003` ») et `PAR-ERR-05` (« ordre `10014` avant `10003` ») décrivent
+  l'ancienne hypothèse : l'inverser. Dépendances ci-dessus.
+- `docs/user-review.md` : « Résultat attendu » d'UR-011 étape 5 (404 `10003`) et d'UR-014
+  étape 7 (404 `10003`), avec leurs hypothèses d'ordre ; hypothèse d'UR-001 (« validation `50035`
+  avant `50001`/`10004` ») et attendu de son étape 6 (403 `50001`) ; UR-010 étape 7 (`type` 14 et
+  16 : `BASE_TYPE_CHOICES`) ; UR-022 (ordre des destinataires) ; étapes à ajouter du § 6.
 
 **Tâches impactées.**
 

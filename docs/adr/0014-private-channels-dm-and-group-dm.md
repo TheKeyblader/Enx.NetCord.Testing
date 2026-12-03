@@ -341,8 +341,8 @@ invitations, permissions) lui répondent comme à un DM. Le tableau ne liste que
   > `InvalidChannelIcon` et l'indicateur d'icône invalide disparaissent ; l'option rejetée
   > ci-dessus n'a plus d'objet. Un DM 1:1 ne lit que `name`, un group DM que `name` et `icon` : les
   > champs de guilde y sont ignorés **sans être validés** (extrapolation de la spec, à confirmer :
-  > UR-004, UR-022). Pour les routes de destinataires, l'ordre devient accès (`10003`), puis forme
-  > (`50109`), puis `50024`, `10013`, `50025`.
+  > UR-004, UR-022). L'ordre des routes de destinataires change aussi : note sous la procédure du
+  > `PUT`, ci-dessous.
 - **`DELETE` du salon.** Le DM 1:1 se « ferme » sans rien changer ; le group DM, lui, est quitté
   pour de bon, et le fake n'offre aucun moyen d'y revenir. Le salon part comme un salon de
   guilde supprimé : ses messages avec lui, sans fait par message, son ID jamais réutilisé.
@@ -368,6 +368,22 @@ invitations, permissions) lui répondent comme à un DM. Le tableau ne liste que
   4. Utilisateur inconnu ⇒ 404 `10013`.
   5. 403 `50025`, quel que soit `access_token`, `null` ou absent compris : aucun jeton ne peut
      être valide sans grant OAuth2.
+
+  > **[Amendement 05C de l'ADR 0005](0005-rest-routing-and-pipeline.md#amendement-05c--résolution-avant-validation-validation-en-deux-phases),
+  > § 1 et § 2 (proposé, 2026-12-03).** « Avant tout accès à l'état » ne vaut plus : ces deux
+  > routes sont sous `/channels/{channel_id}`, dont le salon est résolu **avant** la forme de la
+  > requête (extrapolation E1 de l'amendement, d'après UR-004). L'ordre du `PUT` devient :
+  >
+  > 1. `channel_id` mal formé ⇒ `50035` `NUMBER_TYPE_COERCE`, lu par le pipeline ;
+  > 2. accès au salon (point 2 ci-dessus) : 404 `10003`, ou 403 `50001` pour un salon d'une guilde
+  >    sans le bot ;
+  > 3. forme (le reste du point 1) : `user_id` mal formé, corps absent ou non JSON ⇒ `50109`,
+  >    corps qui n'est pas un objet, `access_token` ou `nick` invalides ⇒ `50035`, réunis dans un
+  >    seul arbre ;
+  > 4. puis `50024`, `10013` et `50025`, inchangés.
+  >
+  > Un `PUT` sans corps sur un salon inconnu rend donc `10003`, plus `50109`. Le `DELETE` suit la
+  > même règle : `channel_id`, accès, puis `user_id`. À confirmer avec le reste du lot D (UR-022).
 
   La ligne de parité restera 🟡 : le succès n'est pas simulable (UR-021).
 - **`DELETE` d'un destinataire.** Pas de corps : l'étape structurelle ne contrôle que les deux

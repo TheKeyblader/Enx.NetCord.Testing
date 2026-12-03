@@ -204,8 +204,8 @@
 - `discord.Rest.Intercept(route, effect)` applique un `RestEffect` à la prochaine tentative
   éligible, avant toute mutation : erreur du catalogue, délai virtuel via `TimeProvider` avant
   le traitement normal, ou 429 par utilisateur. Est éligible une tentative que le handler aurait
-  reçue : ni un corps invalide ni (amendement 05C, proposé) une portée inconnue ou hors du bot ne
-  consomment la règle.
+  reçue : ni un corps invalide ni (amendement 05C de l'ADR 0005, proposé) une portée inconnue ou
+  hors du bot ne consomment la règle.
 - En M1, NetCord lit les en-têtes de quota, mais les clients du fake utilisent un
   `IRateLimitManager` interne sans attente, car le gestionnaire par défaut peut retarder l'appel
   **avant** le handler, hors de l'horloge virtuelle. La simulation des quotas par bucket et
