@@ -73,7 +73,10 @@ Résumé des § 1 à § 3 et § 5 à § 7 de l'ADR 0015, qui **prime** en cas de
    **Limites à connaître** : (a) la console a son propre nettoyeur : son `{user#n}` n'est pas numéroté
    comme celui du résumé (l'alias nommé est le même) ; (b) une attente qui compare un objet utilisateur
    entier s'affiche `"$Operator" instead of "$Operator"` : **comparer des scalaires** (`recipients[0].id`,
-   `author.id`) ; (c) le JSONL contient tout, profils compris : voir la recette d'analyse (étapes 1 et 5).
+   `author.id`) ; (c) le JSONL contient tout, profils compris : voir la recette d'analyse (étapes 1 et 5) ;
+   (d) `{member#n}` numérote des apparitions, pas des membres : un même membre isolé (sans clé ni voisin
+   qui le relie à un compte) vu deux fois reçoit deux numéros ; (e) une présence est reconnue **avant** un
+   utilisateur : un objet qui porte `user.id` et un `status` en chaîne s'affiche `{presence of …}`.
 7. **Masquage** : registre (inscription **avant** l'écriture de l'entrée), balayage littéral,
    puis fusible sur la forme des jetons :
    - bot : `[A-Za-z0-9_-]{23,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{27,}` (bornes **basses** : un
