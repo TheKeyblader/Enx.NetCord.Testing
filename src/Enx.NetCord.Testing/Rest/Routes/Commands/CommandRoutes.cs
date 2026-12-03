@@ -21,13 +21,13 @@ internal static class CommandRoutes
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
-        RouteBinding.Of("GET /applications/{application_id}/commands", List, CommandValidators.ValidateRoute),
+        RouteBinding.Of("GET /applications/{application_id}/commands", List, CommandValidators.ValidateList),
         RouteBinding.Of("POST /applications/{application_id}/commands", Upsert, CommandValidators.ValidateUpsert),
         RouteBinding.Of("PUT /applications/{application_id}/commands", Overwrite, CommandValidators.ValidateOverwrite),
         RouteBinding.Of("GET /applications/{application_id}/commands/{command_id}", Get, CommandValidators.ValidateRoute),
         RouteBinding.Of("PATCH /applications/{application_id}/commands/{command_id}", Patch, CommandValidators.ValidatePatch),
         RouteBinding.Of("DELETE /applications/{application_id}/commands/{command_id}", Delete, CommandValidators.ValidateRoute),
-        RouteBinding.Of("GET /applications/{application_id}/guilds/{guild_id}/commands", List, CommandValidators.ValidateRoute),
+        RouteBinding.Of("GET /applications/{application_id}/guilds/{guild_id}/commands", List, CommandValidators.ValidateList),
         RouteBinding.Of("POST /applications/{application_id}/guilds/{guild_id}/commands", Upsert, CommandValidators.ValidateUpsert),
         RouteBinding.Of("PUT /applications/{application_id}/guilds/{guild_id}/commands", Overwrite, CommandValidators.ValidateOverwrite),
         RouteBinding.Of("GET /applications/{application_id}/guilds/{guild_id}/commands/permissions", ListPermissions, CommandValidators.ValidateRoute),
@@ -38,12 +38,15 @@ internal static class CommandRoutes
         RouteBinding.Of("PUT /applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions", SetPermissions, CommandValidators.ValidateRoute),
     ];
 
+    // The two list routes are the ones that localize (application-commands.mdx): the full dictionaries with `with_localizations`, else the
+    // `*_localized` text of the requester's locale. The other routes always write the dictionaries.
     private static RestResult List(FakeRestRequest request)
     {
-        var route = request.GetPayload<CommandRoute>();
+        var payload = request.GetPayload<CommandListRequest>();
+        var route = payload.Route;
         var result = request.State.ListApplicationCommands(StateCaller.Bot, route.ApplicationId, route.GuildId);
         return result.TryGetValue(out var commands)
-            ? RestResult.Ok([.. commands.Select(CommandWire.ToResponse)], FakeDiscordJsonContext.Default.ListApplicationCommandResponse)
+            ? RestResult.Ok([.. commands.Select(command => CommandWire.ToResponse(command, payload.Localization))], FakeDiscordJsonContext.Default.ListApplicationCommandResponse)
             : DiscordError.FromStateFailure(result.Failure);
     }
 

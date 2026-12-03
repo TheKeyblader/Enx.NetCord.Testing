@@ -148,6 +148,12 @@ internal enum StateFailureKind
 
     /// <summary>A patched description is not 1-100 characters for a command type that has one (M2-07): 400 <c>50035</c> on <c>description</c>.</summary>
     InvalidCommandDescription,
+
+    /// <summary>A patch makes a command exceed 8000 characters (M2-07B): 400 <c>50035</c> <c>APPLICATION_COMMAND_TOO_LARGE</c> (form is a hypothesis).</summary>
+    CommandTooLarge,
+
+    /// <summary>A scope already took 200 command creates in the last 24 hours (M2-07B): 400 <c>30034</c> (status and window are hypotheses).</summary>
+    MaxDailyApplicationCommandCreates,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>

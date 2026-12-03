@@ -13,6 +13,11 @@ internal sealed class ApplicationCommandChoiceResponse
     [JsonPropertyName("name")]
     public required string Name { get; init; }
 
+    /// <summary>Gets the name in the requester's locale, written by the list routes when that locale has one.</summary>
+    [JsonPropertyName("name_localized")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NameLocalized { get; init; }
+
     /// <summary>Gets the localizations of the name, or <see langword="null"/> for none.</summary>
     [JsonPropertyName("name_localizations")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -37,6 +42,11 @@ internal sealed class ApplicationCommandOptionResponse
     [JsonPropertyName("name")]
     public required string Name { get; init; }
 
+    /// <summary>Gets the name in the requester's locale, written by the list routes when that locale has one.</summary>
+    [JsonPropertyName("name_localized")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NameLocalized { get; init; }
+
     /// <summary>Gets the localizations of the name, or <see langword="null"/> for none.</summary>
     [JsonPropertyName("name_localizations")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -45,6 +55,11 @@ internal sealed class ApplicationCommandOptionResponse
     /// <summary>Gets the description.</summary>
     [JsonPropertyName("description")]
     public required string Description { get; init; }
+
+    /// <summary>Gets the description in the requester's locale, written by the list routes when that locale has one.</summary>
+    [JsonPropertyName("description_localized")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DescriptionLocalized { get; init; }
 
     /// <summary>Gets the localizations of the description, or <see langword="null"/> for none.</summary>
     [JsonPropertyName("description_localizations")]
@@ -102,7 +117,10 @@ internal sealed class ApplicationCommandOptionResponse
     public List<string>? FileTypes { get; init; }
 }
 
-/// <summary>The Discord <c>ApplicationCommandResponse</c>; the <c>*_localized</c> fields, which exist only when a locale is requested, stay absent.</summary>
+/// <summary>
+/// The Discord <c>ApplicationCommandResponse</c>. The <c>*_localized</c> fields exist only on the list routes, for the locale the requester asked
+/// for; every other route, and a list asked with <c>with_localizations</c>, writes the full dictionaries instead.
+/// </summary>
 internal sealed class ApplicationCommandResponse
 {
     /// <summary>Gets the command ID, a snowflake string.</summary>
@@ -129,6 +147,11 @@ internal sealed class ApplicationCommandResponse
     [JsonPropertyName("name")]
     public required string Name { get; init; }
 
+    /// <summary>Gets the name in the requester's locale, written by the list routes when that locale has one.</summary>
+    [JsonPropertyName("name_localized")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NameLocalized { get; init; }
+
     /// <summary>Gets the localizations of the name, or <see langword="null"/> for none.</summary>
     [JsonPropertyName("name_localizations")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -137,6 +160,11 @@ internal sealed class ApplicationCommandResponse
     /// <summary>Gets the description; empty for a user or message command.</summary>
     [JsonPropertyName("description")]
     public required string Description { get; init; }
+
+    /// <summary>Gets the description in the requester's locale, written by the list routes when that locale has one.</summary>
+    [JsonPropertyName("description_localized")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DescriptionLocalized { get; init; }
 
     /// <summary>Gets the localizations of the description, or <see langword="null"/> for none.</summary>
     [JsonPropertyName("description_localizations")]

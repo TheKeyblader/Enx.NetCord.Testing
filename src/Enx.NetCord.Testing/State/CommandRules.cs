@@ -17,6 +17,48 @@ internal static partial class CommandRules
     /// <summary>The longest description of a command or an option.</summary>
     internal const int DescriptionMaxLength = 100;
 
+    /// <summary>The most characters a command may count in all: <c>application-commands.mdx</c>, "Slash Commands".</summary>
+    internal const int MaxSize = 8000;
+
+    /// <summary>The most application command creates one scope (global, or one guild) takes per day: <c>application-commands.mdx</c>, "Registering a Command".</summary>
+    internal const int MaxDailyCreates = 200;
+
+    /// <summary>
+    /// Counts the characters of a command the way <c>application-commands.mdx</c> states the size limit: "the combined name, description, and value
+    /// properties for each command, its options (including subcommands and groups), and choices", where, with localizations, "only the longest
+    /// localization for each field (including the default value) is counted". Characters are Unicode code points. A choice's <c>value</c> counts
+    /// only when it is a string (a number is not characters: hypothesis, docs/parity/rest.md).
+    /// </summary>
+    /// <param name="definition">The command.</param>
+    /// <returns>The size.</returns>
+    internal static int SizeOf(CommandDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        return Longest(definition.Name, definition.NameLocalizations)
+            + Longest(definition.Description, definition.DescriptionLocalizations)
+            + definition.Options.Sum(SizeOf);
+    }
+
+    private static int SizeOf(CommandOptionValue option)
+        => Longest(option.Name, option.NameLocalizations)
+            + Longest(option.Description, option.DescriptionLocalizations)
+            + option.Choices.Sum(choice => Longest(choice.Name, choice.NameLocalizations) + (choice.Text?.EnumerateRunes().Count() ?? 0))
+            + option.Options.Sum(SizeOf);
+
+    private static int Longest(string value, EquatableArray<LocalizedText>? localizations)
+    {
+        var longest = value.EnumerateRunes().Count();
+        if (localizations is { } entries)
+        {
+            foreach (var entry in entries)
+            {
+                longest = Math.Max(longest, entry.Text.EnumerateRunes().Count());
+            }
+        }
+
+        return longest;
+    }
+
     // application-commands.mdx, "Application Command Naming": ^[-_ʼ\p{L}\p{N}\p{sc=Deva}\p{sc=Thai}]{1,32}$ with the Unicode flag. .NET
     // has no script property, so the two scripts are approximated by their blocks (their combining marks are in them).
     [GeneratedRegex(@"^[-_ʼ\p{L}\p{N}\p{IsDevanagari}\p{IsThai}]{1,32}$")]

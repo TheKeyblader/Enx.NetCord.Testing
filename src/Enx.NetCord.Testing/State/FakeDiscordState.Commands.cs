@@ -16,6 +16,13 @@ internal sealed partial class FakeDiscordState
     // The permission overwrites set for a command in a guild; a command with none has no entry.
     private readonly Dictionary<(ulong GuildId, ulong CommandId), CommandPermissionsSnapshot> _commandPermissions = [];
 
+    // The instants of the command creates of the last day, by scope (key 0: the global scope, else the guild ID); older ones are dropped when read.
+    // A delete does not give a create back: the limit counts creates, not commands held.
+    private readonly Dictionary<ulong, Queue<DateTimeOffset>> _commandCreates = [];
+
+    /// <summary>The span the daily limit of command creates looks back over (a sliding window, hypothesis: docs/parity/rest.md).</summary>
+    internal static readonly TimeSpan CommandCreateWindow = TimeSpan.FromDays(1);
+
     /// <summary>Lists the commands of a scope in list order (<c>GET …/commands</c>).</summary>
     /// <param name="caller">The caller.</param>
     /// <param name="applicationId">The application ID of the route; it must be the bot's.</param>
@@ -88,12 +95,18 @@ internal sealed partial class FakeDiscordState
             }
 
             var now = ReadClock();
+            if (RecentCommandCreates(guildId, now) >= CommandRules.MaxDailyCreates)
+            {
+                return new StateFailure(StateFailureKind.MaxDailyApplicationCommandCreates, applicationId);
+            }
+
             var id = ResolveNewId(null, now);
             _assigned.Add(id);
             var newVersion = ResolveNewId(null, now);
             _assigned.Add(newVersion);
             var created = new CommandEntity(id, applicationId, guildId, newVersion, definition, NextOrdinal());
             _commands.Add(id, created);
+            RecordCommandCreate(guildId, now);
             Publish(new ApplicationCommandCreated(NextChangeNumber(), created.ToSnapshot()));
             return new CommandUpsertResult(created.ToSnapshot(), true);
         }
@@ -170,6 +183,12 @@ internal sealed partial class FakeDiscordState
 
             if (updated != current)
             {
+                // The fields a patch leaves are counted too: the command as it would be must fit (a part of it was judged when it was sent).
+                if (CommandRules.SizeOf(updated) > CommandRules.MaxSize)
+                {
+                    return new StateFailure(StateFailureKind.CommandTooLarge, commandId);
+                }
+
                 var version = ResolveNewId(null, ReadClock());
                 _assigned.Add(version);
                 DropPermissionsOfRenamed(command, name);
@@ -280,6 +299,14 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
+            // The entries no existing command matches are creates, and only creates count towards the daily limit (an edit or an unchanged
+            // command does not: application-commands.mdx, "Commands that do not already exist will count"). Refused whole, before any ID is allocated.
+            var creates = matched.Count(entry => entry is null);
+            if (creates > 0 && RecentCommandCreates(guildId, now) + creates > CommandRules.MaxDailyCreates)
+            {
+                return new StateFailure(StateFailureKind.MaxDailyApplicationCommandCreates, applicationId);
+            }
+
             var plan = new List<(CommandOverwrite Entry, CommandEntity? Existing, ulong NewId, ulong NewVersion)>(entries.Length);
             for (var i = 0; i < entries.Length; i++)
             {
@@ -313,6 +340,7 @@ internal sealed partial class FakeDiscordState
                     _assigned.Add(newVersion);
                     var created = new CommandEntity(newId, applicationId, guildId, newVersion, entry.Definition, NextOrdinal());
                     _commands.Add(newId, created);
+                    RecordCommandCreate(guildId, now);
                     Publish(new ApplicationCommandCreated(NextChangeNumber(), created.ToSnapshot()));
                     result.Add(created.ToSnapshot());
                     continue;
@@ -488,6 +516,33 @@ internal sealed partial class FakeDiscordState
         return commandId == applicationId || (_commands.TryGetValue(commandId, out var command) && (command.GuildId == guildId || command.GuildId is null))
             ? null
             : new StateFailure(StateFailureKind.UnknownApplicationCommand, commandId);
+    }
+
+    // How many commands the scope created within the window ending now; drops the older instants.
+    private int RecentCommandCreates(ulong? guildId, DateTimeOffset now)
+    {
+        if (!_commandCreates.TryGetValue(guildId ?? 0, out var instants))
+        {
+            return 0;
+        }
+
+        while (instants.Count > 0 && instants.Peek() <= now - CommandCreateWindow)
+        {
+            instants.Dequeue();
+        }
+
+        return instants.Count;
+    }
+
+    private void RecordCommandCreate(ulong? guildId, DateTimeOffset now)
+    {
+        if (!_commandCreates.TryGetValue(guildId ?? 0, out var instants))
+        {
+            instants = new Queue<DateTimeOffset>();
+            _commandCreates.Add(guildId ?? 0, instants);
+        }
+
+        instants.Enqueue(now);
     }
 
     private ImmutableArray<CommandSnapshot> CommandsOfScope(ulong? guildId)

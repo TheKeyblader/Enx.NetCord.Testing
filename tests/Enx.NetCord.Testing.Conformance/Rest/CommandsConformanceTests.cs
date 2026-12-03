@@ -132,6 +132,84 @@ public sealed class CommandsConformanceTests
     }
 
     [Fact]
+    [Parity("GET /applications/{application_id}/commands")]
+    public async Task GetGlobalApplicationCommandsAsync_LocaleSent_WritesLocalizedFieldsThatConformToTheContract()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+        await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, EveryKindOfOption(), cancellationToken: Ct);
+
+        var commands = await rest.GetGlobalApplicationCommandsAsync(discord.ApplicationId, new RestRequestProperties { Localization = "fr" }, Ct);
+
+        Assert.Single(commands);
+        var written = discord.Recorded.Requests[^1].ResponseBody!.Value[0];
+        Assert.Equal("tout", written.GetProperty("name_localized").GetString());
+        Assert.Equal("Bonjour", written.GetProperty("options")[0].GetProperty("choices")[0].GetProperty("name_localized").GetString());
+        ContractAssert.Conforms(discord, "GET /applications/{application_id}/commands");
+    }
+
+    [Fact]
+    [Parity("GET /applications/{application_id}/guilds/{guild_id}/commands")]
+    public async Task GetGuildApplicationCommandsAsync_LocaleSent_WritesLocalizedFieldsThatConformToTheContract()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+        await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, EveryKindOfOption(), cancellationToken: Ct);
+
+        var commands = await rest.GetGuildApplicationCommandsAsync(discord.ApplicationId, guild.Id, new RestRequestProperties { Localization = "fr" }, Ct);
+
+        Assert.Single(commands);
+        Assert.Equal("Une commande complète", discord.Recorded.Requests[^1].ResponseBody!.Value[0].GetProperty("description_localized").GetString());
+        ContractAssert.Conforms(discord, "GET /applications/{application_id}/guilds/{guild_id}/commands");
+    }
+
+    [Fact]
+    [Parity("POST /applications/{application_id}/commands")]
+    [Parity("50035")]
+    public async Task CreateGlobalApplicationCommandAsync_CommandTooLarge_Returns50035WithTheDiscordErrorEnvelope()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+        var choices = Enumerable.Range(0, 25).Select(i => new ApplicationCommandOptionChoiceProperties($"{i:D3}".PadRight(100, 'x'), new string('v', 100))).ToArray();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() => rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("big", "d")
+            {
+                Options =
+                [
+                    new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "a", "d") { Choices = choices },
+                    new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "b", "d") { Choices = choices },
+                ],
+            },
+            cancellationToken: Ct));
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
+        ContractAssert.Conforms(discord, "POST /applications/{application_id}/commands");
+    }
+
+    [Fact]
+    [Parity("POST /applications/{application_id}/commands")]
+    [Parity("30034")]
+    public async Task CreateGlobalApplicationCommandAsync_TwoHundredAndFirstCreateOfTheDay_Returns30034WithTheDiscordErrorEnvelope()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+        for (var i = 0; i < 200; i++)
+        {
+            var created = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("churn", "d"), cancellationToken: Ct);
+            await rest.DeleteGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, cancellationToken: Ct);
+        }
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("one-more", "d"), cancellationToken: Ct));
+
+        Assert.Equal((HttpStatusCode.BadRequest, 30034), (exception.StatusCode, exception.Error!.Code));
+        ContractAssert.Conforms(discord, "POST /applications/{application_id}/commands");
+    }
+
+    [Fact]
     [Parity("PUT /applications/{application_id}/commands")]
     public async Task BulkOverwriteGlobalApplicationCommandsAsync_SeveralCommands_ReturnsThemAndConformsToTheListOfApplicationCommandResponse()
     {

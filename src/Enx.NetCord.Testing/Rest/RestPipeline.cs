@@ -136,7 +136,8 @@ internal sealed class RestPipeline(RestPipelineContext context)
             body,
             caller,
             context.State,
-            auditLogReason: ReadAuditLogReason(request));
+            auditLogReason: ReadAuditLogReason(request),
+            locale: ReadLocale(request));
 
         // Structural validation comes first: an invalid request never consumes an interception rule (ADR 0005).
         if (entry.Validator is { } validator)
@@ -198,6 +199,55 @@ internal sealed class RestPipeline(RestPipelineContext context)
         => request.Headers.TryGetValues("X-Audit-Log-Reason", out var values) && values.FirstOrDefault() is { } raw
             ? Uri.UnescapeDataString(raw)
             : null;
+
+    // The requester's locale (application-commands.mdx): `X-Discord-Locale`, then `Accept-Language` (NetCord's `RestRequestProperties.Localization`,
+    // URL-escaped). Of an `Accept-Language` list the tag with the highest quality wins, the first one on a tie; `*` and unusable values are none.
+    private static string? ReadLocale(HttpRequestMessage request)
+    {
+        if (request.Headers.TryGetValues("X-Discord-Locale", out var explicitValues)
+            && explicitValues.FirstOrDefault() is { } explicitLocale
+            && !string.IsNullOrWhiteSpace(explicitLocale))
+        {
+            return Uri.UnescapeDataString(explicitLocale.Trim());
+        }
+
+        if (!request.Headers.TryGetValues("Accept-Language", out var languages))
+        {
+            return null;
+        }
+
+        string? best = null;
+        var bestQuality = -1.0;
+        // NetCord URL-escapes the whole value (`Uri.EscapeDataString`, even the commas of a list), so it is unescaped before it is split.
+        foreach (var entry in languages.SelectMany(value => Uri.UnescapeDataString(value).Split(',')))
+        {
+            var parts = entry.Split(';', 2);
+            var tag = parts[0].Trim();
+            if (tag.Length == 0 || tag == "*")
+            {
+                continue;
+            }
+
+            var quality = 1.0;
+            if (parts.Length == 2)
+            {
+                var parameter = parts[1].Trim();
+                if (!parameter.StartsWith("q=", StringComparison.OrdinalIgnoreCase)
+                    || !double.TryParse(parameter.AsSpan(2), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out quality))
+                {
+                    continue;
+                }
+            }
+
+            if (quality > bestQuality)
+            {
+                best = tag;
+                bestQuality = quality;
+            }
+        }
+
+        return best;
+    }
 
     private static async Task<RestRequestBody?> ReadBodyAsync(HttpRequestMessage request, RestAttempt attempt, CancellationToken cancellationToken)
     {
