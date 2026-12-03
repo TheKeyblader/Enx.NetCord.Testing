@@ -257,8 +257,27 @@ public sealed class ModifyGroupDmChannelTests
         var exception = await Assert.ThrowsAsync<RestException>(
             () => rest.ModifyGroupDMChannelAsync(group.Id, o => o.Name = new string('x', 101), cancellationToken: Ct));
 
-        Assert.Single(FieldErrors(exception, "name"));
+        // The bound is the spec's UpdateGroupDMRequestPartial.name (0-100); the message is deduced from it, to confirm (UR-022).
+        var error = Assert.Single(FieldErrors(exception, "name"));
+        Assert.Equal(("BASE_TYPE_BAD_LENGTH", "Must be between 0 and 100 in length."), (error.Code, error.Message));
         Assert.Equal("Raid", discord.State.FindChannel(group.Id)!.Name);
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
+    public async Task SendRequest_PatchOneToOneDmWithANameOf101CodePoints_Returns50035()
+    {
+        // UpdateDMRequestPartial.name is 0-100 too; the message is deduced from the spec's bound, to confirm (UR-022).
+        await using var discord = FakeDiscord.Create();
+        var dm = discord.Seed.DMChannel(discord.Seed.User("alice"));
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Patch, Json($$"""{"name":"{{new string('x', 101)}}"}"""), $"/channels/{dm.Id}", cancellationToken: Ct));
+
+        var error = Assert.Single(FieldErrors(exception, "name"));
+        Assert.Equal(("BASE_TYPE_BAD_LENGTH", "Must be between 0 and 100 in length."), (error.Code, error.Message));
     }
 
     [Fact]

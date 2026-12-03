@@ -242,6 +242,26 @@ public sealed class ModifyChannelTests
     }
 
     [Fact]
+    [Parity("GET /channels/{channel_id}")]
+    [Parity("10003")]
+    public async Task GetChannelAsync_InterceptedRoute_UnknownChannelDoesNotConsumeTheRule()
+    {
+        // ADR 0005, amendment 05C, § 4 (UR-063): a request the scope refuses never reaches the handler, so it is not eligible for the effect.
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        using var rule = discord.Rest.Intercept("GET /channels/{channel_id}", RestEffect.Error(HttpStatusCode.BadGateway));
+
+        var unknown = await Assert.ThrowsAsync<RestException>(() => rest.GetChannelAsync(1, cancellationToken: Ct));
+        var intercepted = await Assert.ThrowsAsync<RestException>(() => rest.GetChannelAsync(general.Id, cancellationToken: Ct));
+        var consumed = await rest.GetChannelAsync(general.Id, cancellationToken: Ct);
+
+        AssertError(unknown, HttpStatusCode.NotFound, 10003); // the rule was not spent on it...
+        Assert.Equal(HttpStatusCode.BadGateway, intercepted.StatusCode); // ...so the next valid request receives it...
+        Assert.Equal(general.Id, consumed.Id); // ...once.
+    }
+
+    [Fact]
     [Parity("PATCH /channels/{channel_id}")]
     [Parity("50035")]
     public async Task SendRequest_PatchWithAnInvalidBooleanOnAKnownChannel_Returns50035BooleanTypeConvert()
