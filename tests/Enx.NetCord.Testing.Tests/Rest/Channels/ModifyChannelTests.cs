@@ -201,7 +201,8 @@ public sealed class ModifyChannelTests
         var exception = await Assert.ThrowsAsync<RestException>(
             () => rest.SendRequestAsync(HttpMethod.Patch, Json("""{"nsfw":"x"}"""), $"/channels/123456789", cancellationToken: Ct));
 
-        // UR-004 § 1: {"nsfw":"x"} observed on Discord on 2026-12-03.
+        // The UR-004 § 1 observation (2026-12-03) covers the code and message only, not the order: validation before
+        // 10003 is contradicted by UR-004 § 3 and to be revised (order to review: UR-004 § 3, PAR-ERR-03B).
         var error = Assert.Single(FieldErrors(exception, "nsfw"));
         Assert.Equal("BOOLEAN_TYPE_CONVERT", error.Code);
         Assert.Equal("Must be either true or false.", error.Message);
