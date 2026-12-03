@@ -164,9 +164,48 @@ public sealed class ChannelUpdateStateTests
 
         var result = state.UpdateChannel(StateCaller.Fixture, new UpdateChannelInput(general.Id, Type: 2, Name: "renamed"));
 
-        Assert.Equal(new StateFailure(StateFailureKind.InvalidChannelType, general.Id), result.Failure);
+        Assert.Equal(
+            new StateFailure(StateFailureKind.InvalidChannelType, general.Id, Choices: EquatableArray<int>.From([0, 5])),
+            result.Failure);
         Assert.Equal("general", state.FindChannel(general.Id)!.Name);
         Assert.Empty(Drain(subscription));
+    }
+
+    [Theory]
+    [InlineData(0, new[] { 0, 5 })]
+    [InlineData(5, new[] { 0, 5 })]
+    [InlineData(2, new[] { 2 })]
+    [InlineData(13, new[] { 13 })]
+    [InlineData(4, new[] { 4 })]
+    [InlineData(15, new[] { 15 })]
+    [InlineData(16, new[] { 16 })]
+    public void UpdateChannel_RefusedType_CarriesTheTypeOfTheChannelAndItsConversionsAscending(int kind, int[] expected)
+    {
+        // ADR 0005, amendment 05C, § 5 (O3, observed UR-004 § 2: the list is what this channel may be); 99 is neither.
+        var (state, guild) = NewGuild();
+        var channel = Create(state, guild.Id, (ChannelKind)kind, "subject");
+
+        var result = state.UpdateChannel(StateCaller.Fixture, new UpdateChannelInput(channel.Id, Type: 99));
+
+        Assert.Equal(StateFailureKind.InvalidChannelType, result.Failure.Kind);
+        Assert.Equal(expected, result.Failure.Choices.Items.AsEnumerable());
+    }
+
+    [Fact]
+    public void ConvertibleTo_EveryKind_IsTextAndAnnouncementOnly()
+    {
+        Assert.Equal([ChannelKind.GuildAnnouncement], ChannelTraits.ConvertibleTo(ChannelKind.GuildText).ToArray());
+        Assert.Equal([ChannelKind.GuildText], ChannelTraits.ConvertibleTo(ChannelKind.GuildAnnouncement).ToArray());
+        foreach (var kind in Enum.GetValues<ChannelKind>().Where(kind => kind is not (ChannelKind.GuildText or ChannelKind.GuildAnnouncement)))
+        {
+            Assert.True(ChannelTraits.ConvertibleTo(kind).IsEmpty, $"{kind} converts to nothing");
+        }
+    }
+
+    [Fact]
+    public void CreatableTypeChoices_IsEveryGuildChannelKindAscending()
+    {
+        Assert.Equal([0, 2, 4, 5, 13, 15, 16], ChannelTraits.CreatableTypeChoices.Items.AsEnumerable());
     }
 
     [Fact]

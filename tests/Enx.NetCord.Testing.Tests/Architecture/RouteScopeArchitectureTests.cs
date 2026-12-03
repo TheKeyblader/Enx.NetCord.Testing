@@ -7,7 +7,7 @@ namespace Enx.NetCord.Testing.Tests.Architecture;
 /// <summary>
 /// ADR 0005, amendment 05C, § 1 and § 2: every route under <c>/channels/{channel_id}</c> or <c>/guilds/{guild_id}</c> declares the scope it
 /// resolves before it validates, with the profile of its family (ADR 0004, amendment 04B, § 2). M1-03C ships the mechanism with no route
-/// migrated, so every such route is on <see cref="NotYetScoped"/>; PAR-ERR-03B (the three <c>/channels/{channel_id}</c> routes), 03C (the
+/// migrated, so every such route is on <see cref="NotYetScoped"/>; PAR-ERR-03B (done: the three <c>/channels/{channel_id}</c> routes), 03C (the
 /// other routes under it) and 03D (the routes under <c>/guilds/{guild_id}</c>) remove their keys as they declare the scope, and 03D leaves the
 /// list empty. Cross-cutting test: it covers no row of <c>docs/parity</c>.
 /// </summary>
@@ -22,11 +22,6 @@ public sealed class RouteScopeArchitectureTests
     /// </summary>
     private static readonly string[] NotYetScoped =
     [
-        // PAR-ERR-03B: the three routes of the channel itself.
-        "DELETE /channels/{channel_id}",
-        "GET /channels/{channel_id}",
-        "PATCH /channels/{channel_id}",
-
         // PAR-ERR-03C: the 19 routes under /channels/{channel_id}/….
         "DELETE /channels/{channel_id}/messages/pins/{message_id}",
         "DELETE /channels/{channel_id}/messages/{message_id}",

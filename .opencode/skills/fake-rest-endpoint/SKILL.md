@@ -53,6 +53,16 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
 - Champ « validé puis ignoré » (tags, `default_reaction_emoji`, `flags`) : le validateur lit et borne la valeur (`Scope`), le payload ne la
   porte pas. Entier d'une énumération de la spec : `BASE_TYPE_CHOICES` « Value must be one of (a, b). » (`ChannelValidators.ReadChoice`).
 - Tests d'état qui comptent les salons d'une guilde : `FakeDiscordState.MaxChannelsPerGuild` / `MaxChannelsPerCategory`.
+- **Salons : portée, schémas et refus de `type`** (PAR-ERR-03B, amendement 05C de l'ADR 0005 ; `Rest/Routes/Channels/`) : recette à suivre pour une route dont le corps dépend de la nature du salon.
+  - **Un validateur, un schéma par `request.Scope.ChannelSchema`** : `Guild` lit tous les champs ; `Dm` et `GroupDm` passent par `ReadPrivatePatch` (`name` 0-100 nullable, plus `icon` pour `GroupDm`) et **ignorent sans valider** le reste (UR-064). `ChannelPatch` a des valeurs par défaut pour
+    tout sauf l'ID : un schéma réduit construit `new ChannelPatch(id, name)`. `ValidateChannelId` (`GET`/`DELETE`) rend simplement `request.Scope.Id`.
+  - **Nom d'un salon de guilde** : une seule règle, `ChannelValidators.CheckGuildChannelName(name, path, errors)` (phase 1, partagée par `PATCH /channels/{id}` **et** `POST /guilds/{id}/channels`) ; un nom vide a **deux** codes dans le même `_errors`
+    (`BASE_TYPE_BAD_LENGTH` puis `CHANNEL_NAME_INVALID`, seul écrivain : `DiscordError.AddEmptyChannelName`) ; l'état garde `InvalidChannelName` pour le seed, sa fabrique rend les mêmes deux codes. Ne pas ré-appeler `CheckLength` à côté.
+  - **`type`, deux phases** : hors de l'énumération de la spec (`ChannelValidators.GuildChannelTypes` = `0,2,4,5,13,14,15`, **plus 16** accepté, liste annoncée = celle de la spec telle quelle) ⇒ `BASE_TYPE_CHOICES` en **phase 1**, réuni avec la forme ; type dans l'énumération mais que le salon ne peut pas prendre
+    (ou que le fake ne crée pas : 14) ⇒ **phase 2**, `StateFailureKind.InvalidChannelType` avec `StateFailure.Choices`. Les listes viennent de `ChannelTraits` : `TypeChoicesOf(kind)` (type courant + `ConvertibleTo(kind)`, croissant, `(0, 5)` ou `(2,)`) pour une mise à jour, `CreatableTypeChoices`
+    (`0,2,4,5,13,15,16`) pour la création. `DiscordError.InvalidChannelType(choices)` est la fabrique commune des deux routes ; ne pas composer le message ailleurs. Une nouvelle conversion de type = une ligne de `ConvertibleTo` (M4-REST-10 y filtrera `NEWS`).
+  - **Tests** : `ChannelsTestSupport.HasFieldError(exception, "type")` pour affirmer qu'une branche de l'arbre `errors` **n'existe pas** (`FieldErrors` lève sur un chemin absent) ; un `[Theory]` public ne prend pas `ChannelKind` (interne) : passer des `int`. Un test de phases envoie, par `rest.ModifyGuildChannelAsync`
+    (ou `SendRequestAsync`), un corps qui mêle erreurs de forme et `type` refusé, puis le même corps sans la forme invalide pour voir `type` seul. Un salon inconnu ou hors du bot (`/channels/1`, salon de `Seed.Guild(…, withBot: false)`) se teste avec un corps **invalide** pour prouver que la portée passe avant la forme.
   Un `[Theory]` public ne peut pas prendre un type `internal` (`ChannelKind`…) en paramètre : passer des `int`/`string`.
 - **Famille Guilds** (M1-REST-06) : conventions qui se réutilisent pour les autres routes de guilde (rôles, membres…).
   - **Réglages d'une ressource en un bloc immuable** : les champs qu'un `PATCH` change et que l'objet porte vivent dans un `record` (`GuildSettings`)
@@ -127,8 +137,8 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
   - **NetCord** : `GroupDMChannel` (`Users` = les destinataires, `OwnerId`, `ApplicationId`, `Managed`, `IconHash`, `Name` qui vaut `null` sans nom) ; un group DM n'a **pas** de
     `guild_id`, `position` ni `topic` dans le JSON.
   - **Routes du group DM** (M1-REST-02C2) : `PATCH`, `DELETE /channels/{id}` et `…/recipients/{user_id}` (dossier `Rest/Routes/Recipients/`, validateur `RecipientValidators`).
-    - **Champ qui n'existe que dans le schéma d'un type de salon** (`icon`, `UpdateGroupDMRequestPartial`) : l'étape structurelle ne connaît pas le type, elle **lit sans refuser** et lève des drapeaux
-      (`ChangeIcon`, `IconHash`, `IconInvalid`) ; l'état refuse (`InvalidChannelIcon` ⇒ 400 `50035` `IMAGE_INVALID`) pour le seul type concerné, avant toute écriture, et ignore la clé ailleurs.
+    - **Champ qui n'existe que dans le schéma d'un type de salon** (`icon`, `UpdateGroupDMRequestPartial`) : depuis PAR-ERR-03B le validateur connaît le schéma (`request.Scope.ChannelSchema`) et juge `icon` **en phase 1** du seul schéma `GroupDm`
+      (`GuildValidators.ReadImage` : `IMAGE_INVALID`, `BASE_TYPE_BAD_TYPE` pour un non-texte), réuni avec les autres erreurs ; la clé est **ignorée sans validation** pour les autres schémas. Il n'y a plus d'`IconInvalid` ni de `InvalidChannelIcon` : l'état ne juge jamais l'icône.
     - **`name`** d'un group DM : `""` efface (état : `null`), `null` ou absent = inchangé ; NetCord n'écrit jamais `null` (`WhenWritingNull`) mais écrit `""` et `ImageProperties.Empty` (⇒ `icon: null`).
     - **Quitter le groupe** = `LeaveGroupDmUnderLock` (messages retirés, salon retiré de `_channels`, ID gardé dans `_assigned`, un `ChannelDeleted`) : appelé par `DeleteChannel` **et** par
       `RemoveGroupDmRecipient` pour `user_id` = le bot. Un group DM quitté n'existe plus : `10003` partout, poignée de seed périmée (`InvalidOperationException`), un emplacement des dix est libéré.
@@ -271,7 +281,7 @@ Prérequis : avoir lu `docs/architecture.md` §REST et l'ADR sur la table de rou
   - **Tests** : `FakeDiscord.Create(options, RouteTable.Create(RouteInventory.All, bindings))` avec des liaisons de substitution (voir `Rest/RouteScopePipelineTests`) pour tout ce qui n'est pas une route réelle ; la course se joue avec `TimerProbe` + `RestEffect.Delay` et
     `guild.RemoveMember(discord.ApplicationId)` ou `discord.State.DeleteChannel(StateCaller.Fixture, id)` entre `await probe.Armed` et `clock.Advance`. NetCord prend une route en `FormattableString` : un chemin déjà construit passe par `FormattableStringFactory.Create(path)`.
 - **Messages `BASE_TYPE_CHOICES`** : un seul écrivain, `FormValidation.AddChoices(errors, path, choices)` (entiers : `(0,)`, `(0, 5)` ; chaînes entre guillemets simples : `('a', 'b')`), via `FormValidation.FormatChoices` ; ne jamais composer le message à la main. Reste à part :
-  les locales de `CommandValidators` (sans guillemets, autre hypothèse, M2-07). `StateFailure.Choices` (`EquatableArray<int>`) porte la liste d'un refus d'état (`type` d'un salon, PAR-ERR-03B).
+  les locales de `CommandValidators` (sans guillemets, autre hypothèse, M2-07). `StateFailure.Choices` (`EquatableArray<int>`) porte la liste d'un refus d'état : seul `InvalidChannelType` la lit (PAR-ERR-03B), via `DiscordError.InvalidChannelType(choices)`.
 - **Tableaux typés, objets imbriqués, query** (`FormValidation`, M1-REST-03) : `TryReadArray` / `TryReadObject`
   (absent ou `null` ⇒ `false` sans erreur ; autre type ⇒ `BASE_TYPE_BAD_TYPE` / `MODEL_TYPE_CONVERT`),
   `ReadSnowflakeArray(root, name, minItems, maxItems, unique, errors)` (erreurs par indice `name.N`, `BASE_TYPE_BAD_LENGTH`

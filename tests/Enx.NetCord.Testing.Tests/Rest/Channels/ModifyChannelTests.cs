@@ -191,42 +191,125 @@ public sealed class ModifyChannelTests
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
-    [Parity("50035")]
-    public async Task SendRequest_PatchWithAnInvalidBodyOnAnUnknownChannel_Returns50035()
+    [Parity("10003")]
+    public async Task SendRequest_PatchWithAnInvalidBodyOnAnUnknownChannel_Returns404UnknownChannelBeforeTheBody()
     {
-        // ADR 0005: structural validation (step 3) comes before the state lookup, so the body is judged before the channel exists.
+        // Observed on Discord, 2026-12-03 (UR-004 § 3): PATCH /channels/1 with {"rate_limit_per_user":-1} is 404 10003, not 50035;
+        // the channel is resolved before the form of the body is read (ADR 0005, amendment 05C, § 1).
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
         var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json("""{"nsfw":"x"}"""), $"/channels/123456789", cancellationToken: Ct));
+            () => rest.SendRequestAsync(HttpMethod.Patch, Json("""{"rate_limit_per_user":-1}"""), $"/channels/1", cancellationToken: Ct));
 
-        // The UR-004 § 1 observation (2026-12-03) covers the code and message only, not the order: validation before
-        // 10003 is contradicted by UR-004 § 3 and to be revised (order to review: UR-004 § 3, PAR-ERR-03B).
-        var error = Assert.Single(FieldErrors(exception, "nsfw"));
-        Assert.Equal("BOOLEAN_TYPE_CONVERT", error.Code);
-        Assert.Equal("Must be either true or false.", error.Message);
+        AssertError(exception, HttpStatusCode.NotFound, 10003);
+        Assert.Equal("Unknown Channel", exception.Error!.Message);
     }
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
-    [Parity("50035")]
-    public async Task SendRequest_PatchWithAnInvalidBodyOnAChannelOfAGuildWithoutTheBot_Returns50035Not50001()
+    [Parity("50001")]
+    public async Task SendRequest_PatchWithAnInvalidBodyOnAChannelOfAGuildWithoutTheBot_Returns403MissingAccessBeforeTheBody()
     {
+        // Observed on Discord, 2026-12-03 (UR-004 § 3): the same body on a channel of a guild without the bot is 403 50001, not 50035.
         await using var discord = FakeDiscord.Create();
         var hidden = discord.Seed.Guild("Elsewhere", withBot: false).TextChannel("secret");
         using var rest = discord.CreateRestClient();
 
         var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json("""{"nsfw":"x"}"""), $"/channels/{hidden.Id}", cancellationToken: Ct));
+            () => rest.SendRequestAsync(HttpMethod.Patch, Json("""{"rate_limit_per_user":-1}"""), $"/channels/{hidden.Id}", cancellationToken: Ct));
 
-        Assert.Equal("BOOLEAN_TYPE_CONVERT", Assert.Single(FieldErrors(exception, "nsfw")).Code);
+        AssertError(exception, HttpStatusCode.Forbidden, 50001);
+        Assert.Equal("secret", discord.State.FindChannel(hidden.Id)!.Name);
+    }
+
+    [Theory]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("10003")]
+    [InlineData("{")]
+    [InlineData("[]")]
+    [InlineData("""{"name":5,"type":99}""")]
+    public async Task SendRequest_PatchWithAnyMalformedBodyOnAnUnknownChannel_Returns404BeforeTheBodyIsRead(string body)
+    {
+        // E4 of the amendment 05C of ADR 0005 (an extrapolation of UR-004 § 3, to confirm with MP-UR004B): 50109 and 50035 come after the scope.
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Patch, Json(body), $"/channels/1", cancellationToken: Ct));
+
+        AssertError(exception, HttpStatusCode.NotFound, 10003);
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
+    public async Task SendRequest_PatchWithAnInvalidBooleanOnAKnownChannel_Returns50035BooleanTypeConvert()
+    {
+        // Observed on Discord, 2026-12-03 (UR-004 § 1): the code and message of an invalid boolean of the body.
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Patch, Json("""{"nsfw":"x"}"""), $"/channels/{general.Id}", cancellationToken: Ct));
+
+        var error = Assert.Single(FieldErrors(exception, "nsfw"));
+        Assert.Equal("BOOLEAN_TYPE_CONVERT", error.Code);
+        Assert.Equal("Must be either true or false.", error.Message);
     }
 
     [Theory]
     [Parity("PATCH /channels/{channel_id}")]
     [Parity("50035")]
-    [InlineData("""{"name":""}""", "name", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length.")]
+    [InlineData("""{"name":""}""")]
+    [InlineData("""{"name":"","type":2}""")]
+    public async Task SendRequest_PatchWithAnEmptyNameOnAGuildChannel_Returns50035WithTwoCodesOnName(string body)
+    {
+        // Observed on Discord, 2026-12-03 (UR-004 § 5): an empty name has BASE_TYPE_BAD_LENGTH and CHANNEL_NAME_INVALID, in this order; the
+        // second row also shows that the refused type of the same request is not reported (it is phase 2).
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        using var subscription = discord.State.SubscribeGateway();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Patch, Json(body), $"/channels/{general.Id}", cancellationToken: Ct));
+
+        var errors = FieldErrors(exception, "name");
+        Assert.Equal(
+            [("BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."), ("CHANNEL_NAME_INVALID", "Channel name cannot be \"\"")],
+            errors.Select(error => (error.Code, error.Message)));
+        Assert.False(HasFieldError(exception, "type"));
+        Assert.Equal("general", discord.State.FindChannel(general.Id)!.Name);
+        Assert.Empty(Drain(subscription));
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
+    public async Task SendRequest_PatchWithAnEmptyNameAndAnInvalidSlowmodeAndAType_ReportsTheFormInOne50035WithoutTheType()
+    {
+        // Observed on Discord, 2026-12-03 (UR-004 § 5), word for word: {"name":"","rate_limit_per_user":-1,"type":2} on a text channel.
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(
+                HttpMethod.Patch, Json("""{"name":"","rate_limit_per_user":-1,"type":2}"""), $"/channels/{general.Id}", cancellationToken: Ct));
+
+        Assert.Equal(
+            ["BASE_TYPE_BAD_LENGTH", "CHANNEL_NAME_INVALID"],
+            FieldErrors(exception, "name").Select(error => error.Code));
+        var slowmode = Assert.Single(FieldErrors(exception, "rate_limit_per_user"));
+        Assert.Equal(("NUMBER_TYPE_MIN", "int value should be greater than or equal to 0."), (slowmode.Code, slowmode.Message));
+        Assert.False(HasFieldError(exception, "type"));
+    }
+
+    [Theory]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
     [InlineData("""{"name":"%NAME101%"}""", "name", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length.")]
     [InlineData("""{"name":5}""", "name", "BASE_TYPE_BAD_TYPE", "Value must be of type string.")]
     [InlineData("""{"topic":"%TOPIC1025%"}""", "topic", "BASE_TYPE_BAD_LENGTH", "Must be between 0 and 1024 in length.")]
@@ -322,7 +405,10 @@ public sealed class ModifyChannelTests
                 },
                 cancellationToken: Ct));
 
-        Assert.Equal("CHANNEL_TYPE_INVALID", Assert.Single(FieldErrors(exception, "type")).Code);
+        // Observed on Discord, 2026-12-03 (UR-004 § 2): BASE_TYPE_CHOICES, alone, with what the channel may be. The fake lists (0, 5):
+        // Discord without NEWS said (0,), a gap the fake keeps until M4-REST-10 (UR-065).
+        var error = Assert.Single(FieldErrors(exception, "type"));
+        Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (0, 5)."), (error.Code, error.Message));
         var stored = discord.State.FindChannel(general.Id)!;
         Assert.Equal(ChannelKind.GuildText, stored.Kind);
         Assert.Equal("general", stored.Name); // the refusal is decided before any field is written
@@ -340,7 +426,9 @@ public sealed class ModifyChannelTests
         var exception = await Assert.ThrowsAsync<RestException>(
             () => rest.ModifyGuildChannelAsync(general.Id, o => o.ParentId = 999, cancellationToken: Ct));
 
-        Assert.Equal("CHANNEL_PARENT_INVALID", Assert.Single(FieldErrors(exception, "parent_id")).Code);
+        // Observed on Discord, 2026-12-03 (UR-004 § 2): {"parent_id":"1"} alone is CHANNEL_PARENT_INVALID "Category does not exist".
+        var error = Assert.Single(FieldErrors(exception, "parent_id"));
+        Assert.Equal(("CHANNEL_PARENT_INVALID", "Category does not exist"), (error.Code, error.Message));
     }
 
     [Theory]

@@ -161,8 +161,11 @@ public sealed class ModifyChannelTypeTests
 
         var exception = await RefusedAsync(rest, channel.Id, $$"""{"type":{{to}},"name":"renamed"}""");
 
+        // UR-004 § 2 (observed 2026-12-03): the refusal is BASE_TYPE_CHOICES with what this channel may be, its own type first among them.
+        // Phase 2 judges it alone: the body is valid, so it is the only error. The list is the fake's own (UR-065: Discord, without NEWS, gave (0,)).
         var error = Assert.Single(FieldErrors(exception, "type"));
-        Assert.Equal(("CHANNEL_TYPE_INVALID", "Invalid channel type."), (error.Code, error.Message));
+        var expected = from is 0 or 5 ? "(0, 5)" : $"({from},)";
+        Assert.Equal(("BASE_TYPE_CHOICES", $"Value must be one of {expected}."), (error.Code, error.Message));
         var stored = discord.State.FindChannel(channel.Id)!;
         Assert.Equal(((ChannelKind)from, "subject"), (stored.Kind, stored.Name));
         Assert.Empty(Drain(subscription));
@@ -171,15 +174,82 @@ public sealed class ModifyChannelTypeTests
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
     [Parity("50035")]
-    public async Task SendRequest_PatchWithATypeOutsideTheEnumeration_StillReturnsBaseTypeChoices()
+    public async Task SendRequest_PatchWithATypeOutsideTheEnumeration_ReturnsBaseTypeChoicesWithTheListOfTheSpec()
     {
+        // E11 of the amendment 05C of ADR 0005 (PAR-ERR-03B): phase 1, with the enumeration of the spec as it is (it holds 14, not 16).
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
         var exception = await RefusedAsync(rest, general.Id, """{"type":1}""");
 
+        var error = Assert.Single(FieldErrors(exception, "type"));
+        Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (0, 2, 4, 5, 13, 14, 15)."), (error.Code, error.Message));
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
+    public async Task ModifyGuildChannelAsync_FormErrorsAndARefusedType_ReportOnlyTheFormInPhaseOne()
+    {
+        // Observed on Discord, 2026-12-03 (UR-004 § 5): {"name":"","rate_limit_per_user":-1,"type":2} on a text channel gives one 50035 with
+        // name (two codes) and rate_limit_per_user, and no type: the type is judged in phase 2, only once the form is valid.
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.ModifyGuildChannelAsync(
+                general.Id,
+                o =>
+                {
+                    o.Name = string.Empty;
+                    o.Slowmode = -1;
+                    o.ChannelType = ChannelType.VoiceGuildChannel;
+                },
+                cancellationToken: Ct));
+
+        Assert.Equal(["BASE_TYPE_BAD_LENGTH", "CHANNEL_NAME_INVALID"], FieldErrors(exception, "name").Select(error => error.Code));
+        Assert.Equal(["NUMBER_TYPE_MIN"], FieldErrors(exception, "rate_limit_per_user").Select(error => error.Code));
+        Assert.False(HasFieldError(exception, "type"));
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
+    public async Task ModifyGuildChannelAsync_ValidFormAfterTheRefusedType_IsAcceptedOnceTheTypeIsRemoved()
+    {
+        // The same request, with a valid form and without the type, goes through: the type was the only reason of the refusal in phase 2.
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.ModifyGuildChannelAsync(general.Id, o => { o.Slowmode = 5; o.ChannelType = ChannelType.VoiceGuildChannel; }, cancellationToken: Ct));
         Assert.Equal("BASE_TYPE_CHOICES", Assert.Single(FieldErrors(exception, "type")).Code);
+        Assert.False(HasFieldError(exception, "rate_limit_per_user"));
+
+        var updated = await rest.ModifyGuildChannelAsync(general.Id, o => o.Slowmode = 5, cancellationToken: Ct);
+
+        Assert.Equal(5, Assert.IsType<TextGuildChannel>(updated).Slowmode);
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
+    public async Task ModifyGuildChannelAsync_TypeAndUnknownParent_ReportsTheTypeAlone()
+    {
+        // UR-004 § 2 and ADR 0005 § 3: one refusal of phase 2, in the order of the operation (type first, then parent_id).
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.ModifyGuildChannelAsync(
+                general.Id, o => { o.ChannelType = ChannelType.VoiceGuildChannel; o.ParentId = 999; }, cancellationToken: Ct));
+
+        Assert.Equal("BASE_TYPE_CHOICES", Assert.Single(FieldErrors(exception, "type")).Code);
+        Assert.False(HasFieldError(exception, "parent_id"));
     }
 
     // ---- topic ----

@@ -21,7 +21,7 @@ internal sealed partial class FakeDiscordState
     /// <returns>
     /// The channel, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/>,
     /// <see cref="StateFailureKind.MaxGuildChannels"/>, <see cref="StateFailureKind.InvalidChannelType"/> (a private channel, or a value that is
-    /// not a channel type), <see cref="StateFailureKind.InvalidChannelParent"/>, <see cref="StateFailureKind.ChannelParentNotCategory"/>,
+    /// not a channel type; <see cref="StateFailure.Choices"/> lists the types the fake creates), <see cref="StateFailureKind.InvalidChannelParent"/>, <see cref="StateFailureKind.ChannelParentNotCategory"/>,
     /// <see cref="StateFailureKind.ChannelCannotHaveParent"/>, <see cref="StateFailureKind.ChannelParentFull"/>,
     /// <see cref="StateFailureKind.InvalidChannelName"/>, <see cref="StateFailureKind.InvalidChannelTopic"/>,
     /// <see cref="StateFailureKind.ChannelBitrateTooHigh"/> or <see cref="StateFailureKind.InvalidChannelUserLimit"/>.
@@ -47,7 +47,8 @@ internal sealed partial class FakeDiscordState
 
             if (!Enum.IsDefined(input.Kind) || ChannelTraits.Of(input.Kind).Family == ChannelFamily.Private)
             {
-                return new StateFailure(StateFailureKind.InvalidChannelType, guild.Id);
+                // BASE_TYPE_CHOICES lists the types the fake creates (E10 of the amendment, a hypothesis).
+                return new StateFailure(StateFailureKind.InvalidChannelType, guild.Id, Choices: ChannelTraits.CreatableTypeChoices);
             }
 
             var traits = ChannelTraits.Of(input.Kind);
@@ -162,8 +163,8 @@ internal sealed partial class FakeDiscordState
     /// the parent (the four invariants of § 2; the current parent, or no parent for a channel without one, changes nothing and is
     /// not checked), the name (not empty), the topic, the bitrate, the user limit. The conversion applies first, so the other fields
     /// are checked and applied against the new type; a field the type has no use for is ignored. A group DM takes only <c>name</c> (empty clears
-    /// it) and <c>icon</c> (<c>null</c> removes it; a value that is no image is <see cref="StateFailureKind.InvalidChannelIcon"/>, for a group DM
-    /// only; ADR 0014, § 4).
+    /// it) and <c>icon</c> (<c>null</c> removes it; ADR 0014, § 4). A refused <c>type</c> carries the values the channel may take in
+    /// <see cref="StateFailure.Choices"/> (its own type and its conversions, ascending).
     /// </summary>
     /// <param name="caller">The caller; the bot is refused a channel of a guild it is not a member of.</param>
     /// <param name="input">The update.</param>
@@ -173,7 +174,7 @@ internal sealed partial class FakeDiscordState
     /// <see cref="StateFailureKind.ChannelParentNotCategory"/>, <see cref="StateFailureKind.ChannelCannotHaveParent"/>,
     /// <see cref="StateFailureKind.ChannelParentFull"/>, <see cref="StateFailureKind.InvalidChannelName"/>,
     /// <see cref="StateFailureKind.InvalidChannelTopic"/>, <see cref="StateFailureKind.ChannelBitrateTooHigh"/> or
-    /// <see cref="StateFailureKind.InvalidChannelUserLimit"/> or <see cref="StateFailureKind.InvalidChannelIcon"/> (a group DM).
+    /// <see cref="StateFailureKind.InvalidChannelUserLimit"/>.
     /// </returns>
     internal StateResult<ChannelSnapshot> UpdateChannel(StateCaller caller, UpdateChannelInput input)
     {
@@ -199,7 +200,8 @@ internal sealed partial class FakeDiscordState
                 {
                     if (!TryConvertKind(kind, type, out kind))
                     {
-                        return new StateFailure(StateFailureKind.InvalidChannelType, channel.Id);
+                        // BASE_TYPE_CHOICES lists what this channel may be: its own type and its conversions, ascending (UR-004 § 2).
+                        return new StateFailure(StateFailureKind.InvalidChannelType, channel.Id, Choices: ChannelTraits.TypeChoicesOf(kind));
                     }
                 }
 
@@ -331,13 +333,8 @@ internal sealed partial class FakeDiscordState
             }
             else if (channel.Kind == ChannelKind.GroupDm && channel.Group is { } group)
             {
-                // A group DM only has a name and an icon (ADR 0014, § 4); the guild fields are validated upstream and ignored. An invalid icon is
-                // refused before anything is written. `name: ""` clears the name (the validator keeps the empty string, null means unchanged).
-                if (input.ChangeIcon && input.IconInvalid)
-                {
-                    return new StateFailure(StateFailureKind.InvalidChannelIcon, channel.Id);
-                }
-
+                // A group DM only has a name and an icon (ADR 0014, § 4); the guild fields are ignored. An icon that is no image was refused by the
+                // validator (phase 1). `name: ""` clears the name (the validator keeps the empty string, null means unchanged).
                 if (input.Name is { } groupName)
                 {
                     var newName = groupName.Length == 0 ? null : groupName;
@@ -365,21 +362,23 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>The only conversion Discord supports: text &lt;-&gt; announcement (ADR 0013, § 5). Any other target, type 14 included, is refused.</summary>
+    /// <summary>
+    /// Converts a channel kind to the requested type when <see cref="ChannelTraits.ConvertibleTo"/> allows it (text &lt;-&gt; announcement, ADR 0013,
+    /// § 5); any other target, type 14 included, is refused and <paramref name="to"/> stays the current kind.
+    /// </summary>
     private static bool TryConvertKind(ChannelKind from, int requested, out ChannelKind to)
     {
-        to = from;
-        switch (from, requested)
+        foreach (var target in ChannelTraits.ConvertibleTo(from))
         {
-            case (ChannelKind.GuildText, (int)ChannelKind.GuildAnnouncement):
-                to = ChannelKind.GuildAnnouncement;
+            if ((int)target == requested)
+            {
+                to = target;
                 return true;
-            case (ChannelKind.GuildAnnouncement, (int)ChannelKind.GuildText):
-                to = ChannelKind.GuildText;
-                return true;
-            default:
-                return false;
+            }
         }
+
+        to = from;
+        return false;
     }
 
     /// <summary>

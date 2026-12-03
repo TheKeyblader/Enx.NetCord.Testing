@@ -166,10 +166,25 @@ public sealed class ModifyGroupDmChannelTests
         Assert.Empty(Drain(subscription));
     }
 
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
+    public async Task SendRequest_PatchGroupDmWithANonStringIcon_Returns50035BaseTypeBadType()
+    {
+        // PAR-ERR-03B: the icon is read like the other images of the fake (GuildValidators.ReadImage), so a number is a bad type, not IMAGE_INVALID (hypothesis).
+        await using var discord = FakeDiscord.Create();
+        var group = discord.Seed.GroupDMChannel([discord.Seed.User("alice")]);
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Patch, Json("""{"icon":5}"""), $"/channels/{group.Id}", cancellationToken: Ct));
+
+        Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(exception, "icon")).Code);
+    }
+
     [Theory]
     [Parity("PATCH /channels/{channel_id}")]
     [Parity("50035")]
-    [InlineData("""{"icon":5}""")]
     [InlineData("""{"icon":"data:image/bmp;base64,AQID"}""")]
     [InlineData("""{"icon":"data:image/png;base64,***"}""")]
     [InlineData("""{"icon":""}""")]
@@ -276,16 +291,77 @@ public sealed class ModifyGroupDmChannelTests
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
-    public async Task UpdateChannel_GroupDmWithAnInvalidIcon_FailsBeforeAnyWrite()
+    [Parity("50035")]
+    public async Task SendRequest_PatchGroupDmWithAnInvalidIconAndAnInvalidName_ReportsBothInOne50035()
     {
+        // ADR 0005, amendment 05C, § 3: the icon is judged with the form (phase 1), not by the state afterwards.
+        await using var discord = FakeDiscord.Create();
+        var group = discord.Seed.GroupDMChannel([discord.Seed.User("alice")], "Raid");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(
+                HttpMethod.Patch, Json("""{"name":5,"icon":"not an image"}"""), $"/channels/{group.Id}", cancellationToken: Ct));
+
+        Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(exception, "name")).Code);
+        Assert.Equal("IMAGE_INVALID", Assert.Single(FieldErrors(exception, "icon")).Code);
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
+    public async Task SendRequest_PatchGroupDmWithInvalidGuildFields_IgnoresThemWithoutValidatingThem()
+    {
+        // UR-064 (E8 of the amendment 05C of ADR 0005): a group DM reads name and icon only; the other keys are not validated.
+        await using var discord = FakeDiscord.Create();
+        var group = discord.Seed.GroupDMChannel([discord.Seed.User("alice")], "Raid");
+        using var rest = discord.CreateRestClient();
+
+        using var json = await ReadJsonAsync(
+            rest.SendRequestAsync(
+                HttpMethod.Patch,
+                Json("""{"name":"Raid night","rate_limit_per_user":-1,"nsfw":"x","type":99,"parent_id":"abc"}"""),
+                $"/channels/{group.Id}",
+                cancellationToken: Ct),
+            Ct);
+
+        Assert.Equal("Raid night", json.RootElement.GetProperty("name").GetString());
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
+    public async Task SendRequest_PatchOneToOneDmWithInvalidGuildFields_ReturnsTheDmUnchanged()
+    {
+        // Observed on Discord, 2026-12-03 (UR-004 § 4): the name of a 1:1 DM is ignored; the other keys are not validated (UR-064).
+        await using var discord = FakeDiscord.Create();
+        var dm = discord.Seed.DMChannel(discord.Seed.User("alice"));
+        using var rest = discord.CreateRestClient();
+        using var subscription = discord.State.SubscribeGateway();
+
+        using var json = await ReadJsonAsync(
+            rest.SendRequestAsync(
+                HttpMethod.Patch,
+                Json("""{"name":"x","rate_limit_per_user":-1,"type":99}"""),
+                $"/channels/{dm.Id}",
+                cancellationToken: Ct),
+            Ct);
+
+        Assert.Equal(1, json.RootElement.GetProperty("type").GetInt32());
+        Assert.False(json.RootElement.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String);
+        Assert.Empty(Drain(subscription));
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
+    public async Task UpdateChannel_GroupDmWithAnIconHash_SetsItWithoutJudgingTheImage()
+    {
+        // The state no longer judges an icon (it is phase 1 of the group DM schema): it stores the hash it is given.
         var state = NewState();
         state.CreateBotIdentity(new CreateBotIdentityInput("bot"));
         var alice = state.CreateUser(new CreateUserInput("alice"));
         var group = state.CreateGroupDmChannel(new CreateGroupDmChannelInput([alice.Id], "Raid")).Value;
 
-        var result = state.UpdateChannel(StateCaller.Bot, new UpdateChannelInput(group.Id, Name: "Renamed", ChangeIcon: true, IconInvalid: true));
+        var result = state.UpdateChannel(StateCaller.Bot, new UpdateChannelInput(group.Id, ChangeIcon: true, IconHash: "abc"));
 
-        Assert.Equal(StateFailureKind.InvalidChannelIcon, result.Failure.Kind);
-        Assert.Equal("Raid", state.FindChannel(group.Id)!.Name);
+        Assert.Equal("abc", result.Value.Group!.IconHash);
     }
 }

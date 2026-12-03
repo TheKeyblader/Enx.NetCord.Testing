@@ -70,6 +70,47 @@ internal readonly record struct ChannelTraits(
     /// <summary>Gets whether the kind has default thread settings (<c>default_auto_archive_duration</c>, <c>default_thread_rate_limit_per_user</c>): text, announcement, forum and media.</summary>
     internal bool HasThreadDefaults => Family is ChannelFamily.Text or ChannelFamily.Forum;
 
+    private static readonly ChannelKind[] TextConversions = [ChannelKind.GuildAnnouncement];
+    private static readonly ChannelKind[] AnnouncementConversions = [ChannelKind.GuildText];
+
+    /// <summary>
+    /// The kinds a guild channel of the kind converts to, the kind itself excluded (ADR 0013, § 5): the only conversion is text &lt;-&gt; announcement.
+    /// M4-REST-10 filters it by the guild's <c>NEWS</c> feature. The source of the <c>type</c> list of <c>BASE_TYPE_CHOICES</c> (ADR 0005, amendment 05C, § 5).
+    /// </summary>
+    /// <param name="kind">The kind of the channel.</param>
+    /// <returns>The kinds it can become; empty for every other kind.</returns>
+    internal static ReadOnlySpan<ChannelKind> ConvertibleTo(ChannelKind kind) => kind switch
+    {
+        ChannelKind.GuildText => TextConversions,
+        ChannelKind.GuildAnnouncement => AnnouncementConversions,
+        _ => [],
+    };
+
+    /// <summary>
+    /// The values <c>type</c> may take in a request about a guild channel of this kind: the kind itself and the kinds it converts to, ascending
+    /// (<c>(0, 5)</c> for a text channel, <c>(2,)</c> for a voice channel).
+    /// </summary>
+    /// <param name="kind">The kind of the channel.</param>
+    /// <returns>The values, ascending.</returns>
+    internal static EquatableArray<int> TypeChoicesOf(ChannelKind kind)
+    {
+        var values = new List<int> { (int)kind };
+        foreach (var target in ConvertibleTo(kind))
+        {
+            values.Add((int)target);
+        }
+
+        values.Sort();
+        return EquatableArray<int>.From(values);
+    }
+
+    /// <summary>The values <c>type</c> may take when a guild channel is created: every kind of a guild channel the fake models, ascending (ADR 0005, amendment 05C, § 5).</summary>
+    internal static EquatableArray<int> CreatableTypeChoices { get; } = EquatableArray<int>.From(
+        Enum.GetValues<ChannelKind>()
+            .Where(kind => Of(kind).Family != ChannelFamily.Private)
+            .Select(kind => (int)kind)
+            .Order());
+
     /// <summary>Gets the traits of a channel kind.</summary>
     /// <param name="kind">The kind.</param>
     /// <returns>The traits.</returns>

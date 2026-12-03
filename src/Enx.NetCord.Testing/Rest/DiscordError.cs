@@ -231,10 +231,34 @@ internal sealed class DiscordError
         return InvalidFormBody(new FormErrors().Add(field, "GUILD_CHANNEL_INVALID", "Invalid channel for this setting."));
     }
 
-    /// <summary>400 <c>50035</c> on <c>type</c>: a guild channel cannot become the requested type (only text and announcement convert). The field code is a hypothesis.</summary>
+    /// <summary>
+    /// 400 <c>50035</c> on <c>type</c>, <c>BASE_TYPE_CHOICES</c> "Value must be one of (0, 5).": the channel cannot become, or be created as, the requested type
+    /// (only text and announcement convert). The form is observed on Discord for a channel update (UR-004 § 2, 2026-12-03); the list is what the
+    /// fake accepts (ADR 0005, amendment 05C, § 5). Shared by <c>PATCH /channels/{channel_id}</c> and <c>POST /guilds/{guild_id}/channels</c>.
+    /// </summary>
+    /// <param name="choices">The values the field may take, ascending.</param>
     /// <returns>The error.</returns>
-    public static DiscordError InvalidChannelType()
-        => InvalidFormBody(new FormErrors().Add("type", "CHANNEL_TYPE_INVALID", "Invalid channel type."));
+    public static DiscordError InvalidChannelType(EquatableArray<int> choices)
+    {
+        var errors = new FormErrors();
+        FormValidation.AddChoices(errors, "type", choices.Items.AsSpan());
+        return InvalidFormBody(errors);
+    }
+
+    /// <summary>
+    /// Adds the errors of an empty guild channel name: <c>BASE_TYPE_BAD_LENGTH</c> "Must be between 1 and 100 in length." then
+    /// <c>CHANNEL_NAME_INVALID</c> "Channel name cannot be \"\"" (observed on Discord for <c>PATCH /channels/{channel_id}</c>, UR-004 § 5; the same
+    /// rule is assumed at creation, E12 of ADR 0005, amendment 05C). The only writer of the second code.
+    /// </summary>
+    /// <param name="errors">The collector.</param>
+    /// <param name="path">The path of the name.</param>
+    /// <returns><paramref name="errors"/>.</returns>
+    public static FormErrors AddEmptyChannelName(FormErrors errors, string path)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        FormValidation.CheckLength(string.Empty, path, 1, 100, errors);
+        return errors.Add(path, "CHANNEL_NAME_INVALID", "Channel name cannot be \"\"");
+    }
 
     /// <summary>400 <c>50035</c> on <c>parent_id</c>: the parent does not exist in the guild. The field code and message are hypotheses (the message is reported by a third party).</summary>
     /// <param name="index">The index of the offending entry of a batch (<c>PATCH /guilds/{guild_id}/channels</c>), or <see langword="null"/> for a single channel.</param>
@@ -259,11 +283,6 @@ internal sealed class DiscordError
     /// <returns>The error.</returns>
     public static DiscordError ChannelParentFull(int? index = null)
         => InvalidFormBody(new FormErrors().Add(ParentPath(index), "CHANNEL_PARENT_MAX_CHANNELS", "Maximum number of channels in category reached (50)"));
-
-    /// <summary>400 <c>50035</c> on <c>icon</c>: the icon of a group DM is not an image data URI (<c>IMAGE_INVALID</c>, the code of an avatar; a hypothesis for a channel icon, UR-022).</summary>
-    /// <returns>The error.</returns>
-    public static DiscordError InvalidChannelIcon()
-        => InvalidFormBody(new FormErrors().Add("icon", "IMAGE_INVALID", "Invalid image data"));
 
     // `parent_id`, or `N.parent_id` for entry N of a batch body (the path the structural validator uses for `N.id`).
     private static string ParentPath(int? index) => index is { } entry ? $"{entry.ToString(CultureInfo.InvariantCulture)}.parent_id" : "parent_id";
@@ -478,13 +497,12 @@ internal sealed class DiscordError
             StateFailureKind.MaxDailyApplicationCommandCreates => MaxDailyApplicationCommandCreates(),
 
             // Hypotheses, see docs/parity/errors.md: the codes of these field errors are not documented by Discord.
-            StateFailureKind.InvalidChannelType => InvalidChannelType(),
+            StateFailureKind.InvalidChannelType => InvalidChannelType(failure.Choices),
             StateFailureKind.InvalidChannelParent => InvalidChannelParent(failure.Index),
             StateFailureKind.ChannelParentNotCategory => ChannelParentNotCategory(failure.Index),
             StateFailureKind.ChannelCannotHaveParent => ChannelCannotHaveParent(failure.Index),
             StateFailureKind.ChannelParentFull => ChannelParentFull(failure.Index),
-            StateFailureKind.InvalidChannelIcon => InvalidChannelIcon(),
-            StateFailureKind.InvalidChannelName => InvalidFormBody(new FormErrors().Add("name", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length.")),
+            StateFailureKind.InvalidChannelName => InvalidFormBody(AddEmptyChannelName(new FormErrors(), "name")),
             StateFailureKind.InvalidChannelTopic => InvalidChannelTopic(),
             StateFailureKind.InvalidChannelUserLimit => InvalidChannelUserLimit(failure.Limit),
             StateFailureKind.ChannelBitrateTooHigh => BitrateTooHigh(),

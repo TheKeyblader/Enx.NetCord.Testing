@@ -340,10 +340,34 @@ public sealed class GuildChannelsTests
         var thread = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("th", ChannelType.PublicGuildThread), cancellationToken: Ct));
         var directory = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("dir", ChannelType.DirectoryGuildChannel), cancellationToken: Ct));
 
-        Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(empty, "name")).Code);
+        // An empty name has the two codes observed for the update of a channel (UR-004 § 5); at creation it is an extrapolation (E12, to confirm: UR-010).
+        Assert.Equal(["BASE_TYPE_BAD_LENGTH", "CHANNEL_NAME_INVALID"], FieldErrors(empty, "name").Select(error => error.Code));
         Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(tooLong, "name")).Code);
-        Assert.Equal("BASE_TYPE_CHOICES", Assert.Single(FieldErrors(thread, "type")).Code);
-        Assert.Equal("CHANNEL_TYPE_INVALID", Assert.Single(FieldErrors(directory, "type")).Code); // type 14 passes the spec's list, the fake does not model it
+
+        // Phase 1: a type outside the spec's enumeration lists that enumeration; type 14 is inside it (the fake does not create it) and
+        // is refused by the state with the types it does create (E10, a hypothesis; CHANNEL_TYPE_INVALID is gone).
+        var outside = Assert.Single(FieldErrors(thread, "type"));
+        Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (0, 2, 4, 5, 13, 14, 15)."), (outside.Code, outside.Message));
+        var notCreated = Assert.Single(FieldErrors(directory, "type"));
+        Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (0, 2, 4, 5, 13, 15, 16)."), (notCreated.Code, notCreated.Message));
+    }
+
+    [Fact]
+    [Parity("POST /guilds/{guild_id}/channels")]
+    [Parity("50035")]
+    public async Task CreateGuildChannelAsync_EmptyNameAndType14_ReportsTheNameAloneBecauseTheTypeIsPhaseTwo()
+    {
+        // The same two phases as the update (UR-004 § 5, extrapolated to creation, E12): the form first, the type only once the form is valid.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Post, Json("""{"name":"","type":14}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct));
+
+        Assert.Equal(["BASE_TYPE_BAD_LENGTH", "CHANNEL_NAME_INVALID"], FieldErrors(exception, "name").Select(error => error.Code));
+        Assert.False(Channels.ChannelsTestSupport.HasFieldError(exception, "type"));
+        Assert.Empty(await rest.GetGuildChannelsAsync(guild.Id, cancellationToken: Ct));
     }
 
     [Fact]
