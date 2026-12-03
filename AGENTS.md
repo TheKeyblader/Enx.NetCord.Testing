@@ -114,7 +114,10 @@ dotnet pack -c Release                       # vérifie le packaging (ne jamais 
    mutations REST produisent les dispatchs Gateway que Discord enverrait.
 3. **Fidélité Discord** : formes JSON, codes HTTP, `code` d'erreur JSON (`10003 Unknown Channel`,
    `50035 Invalid Form Body`…), en-têtes de rate limit, Snowflakes. La référence est
-   `discord-api-spec` + `discord-api-docs`, pas ce que NetCord « accepte ».
+   `discord-api-spec` + `discord-api-docs`, pas ce que NetCord « accepte » ; une observation
+   datée du vrai Discord (outil de sonde ou procédure manuelle, « Réponse » d'un point de
+   `docs/user-review.md`) tranche ce qu'elles laissent ouvert et l'emporte si elle les
+   contredit (`docs/parity/README.md`, UR-061).
 4. **Déterminisme** : horloge (`TimeProvider`) et générateur de Snowflakes injectables,
    aucun `Task.Delay` réel, aucun réseau.
 5. **API de test lisible** : façon shardix — `await using var discord = FakeDiscord.Create(...)`,
