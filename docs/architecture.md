@@ -294,6 +294,11 @@
   juste avant : les `Requests` rattachées à l'interaction. `GetResult` reprend une
   photographie ; `WaitForAsync(id, condition)` réévalue une condition après chaque commit, refus
   ou ajout au journal rattaché.
+  - Réveil ([amendement 07C](adr/0007-interaction-model.md#amendement-07c--moment-du-réveil-des-attentes),
+    **accepté**) : un signal par fake, armé avant la photographie et levé **sous** le verrou de
+    l'état, avec des continuations asynchrones. La condition ne s'exécute jamais sous le verrou et
+    lit toujours un commit entier ; elle peut être réévaluée pour le changement d'une autre
+    interaction.
 - Refus de réponse initiale (amendement 07B, § 5) : gardés avec l'interaction, dans l'ordre, par
   celui qui refuse. La mutation écrit ceux des règles d'état, avec le `Δ` comparé ; le pipeline
   REST écrit à l'étape 6, avant le journal, ceux que le handler n'a pas vus (validation,
