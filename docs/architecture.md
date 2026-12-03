@@ -170,10 +170,18 @@
     portée, réunie dans un seul `50035` (dont le nom vide d'un salon de guilde et l'`icon` d'un
     group DM). Phase 2, dans l'opération d'état : tout ce qui lit une donnée modifiable (ressource
     secondaire, `type`, `parent_id`, bornes par type, limites), un refus à la fois.
-  - `type` refusé : `BASE_TYPE_CHOICES` avec la liste des types que le salon peut prendre, au
-    format tuple (`(0, 5)`, `(2,)`), portée par `StateFailure.Choices`. Un `type` hors de
-    l'énumération de la spec est refusé plus tôt, en phase 1, avec la liste de la spec,
-    `(0, 2, 4, 5, 13, 14, 15)` (décision de PAR-ERR-03B sur une hypothèse, à sonder).
+  - `type` d'un salon de guilde, d'après la seconde exécution d'UR-004 (révision M1-ADR-05F de
+    l'amendement ; à implémenter : PAR-ERR-03G, le code rend encore les réponses de PAR-ERR-03B) :
+    - Phase 1, **avant tout autre champ** : un `type` hors des types de salon des docs (0 à 5,
+      10 à 16) ⇒ `ENUM_TYPE_COERCE` « Value "99" is not a valid enum value. », **seul** dans
+      l'arbre ; le reste du corps n'est pas validé. Au `PATCH` (observé) comme à la création.
+      Seul `type` coupe ainsi la validation.
+    - Phase 2, `PATCH` : un salon texte ou d'annonces qui reçoit un type qu'il ne peut pas
+      prendre ⇒ `BASE_TYPE_CHOICES` avec sa liste au format tuple, `(0, 5)`, portée par
+      `StateFailure.Choices` ; un salon qui ne se convertit jamais (voix, stage, catégorie,
+      forum, media) ⇒ `CHANNEL_TYPE_CHANGE_INVALID` « This channel's type cannot be changed ».
+    - Phase 2, création : un type des docs que le fake ne crée pas (14 observé ; 1, 3, 10 à 12)
+      ⇒ 400 `50024`, sans arbre `errors`, donc après un `50035` de forme (ordre non observé).
   - Les listes de `BASE_TYPE_CHOICES` sont écrites par `FormValidation.FormatChoices` (seule
     exception : les locales des commandes) ; une valeur seule s'écrit `(n,)`.
 - `X-Audit-Log-Reason` : le pipeline lit l'en-tête, le décode d'URL (NetCord l'encode avec

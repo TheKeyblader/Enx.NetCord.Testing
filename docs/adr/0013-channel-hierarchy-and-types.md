@@ -152,6 +152,14 @@ endroit que l'état, le fil et le seed consultent.
   à la création comme par conversion, est refusé comme un type invalide (§ 5). Le type 21 de
   NetCord (`ApplicationGuildChannel`, `ChannelType.cs:76`) n'est ni dans les docs ni dans la
   spec : ignoré.
+
+  > **Erratum (M1-ADR-05F, 2026-12-03).** Observé (UR-004, seconde exécution) : créer un type 14
+  > rend 400 `50024`, pas un `50035` de type invalide ; un `type` hors énumération (99) rend
+  > `ENUM_TYPE_COERCE` ; autres valeurs hors des docs : extrapolation (E14 de l'amendement 05C
+  > de l'ADR 0005). Le validateur de `type` n'a donc plus « l'énumération de la spec, plus
+  > 16 » : il a les types des docs, dont 14 et 16 (§ 5, erratum). Les types 6 et 21 restent hors
+  > de l'énumération et reçoivent `ENUM_TYPE_COERCE` : hypothèse, 21 étant exposé par NetCord
+  > (`ChannelType.ApplicationGuildChannel`) et l'énumération de Discord pouvant les contenir.
 - **Les groupes de tri** viennent du comportement des clients (discord.js), pas des docs :
   **hypothèse** (lot B des [hypothèses à confirmer](#hypothèses-à-confirmer)).
 
@@ -390,7 +398,7 @@ interdit de supprimer (`50074`) ne sont pas modélisés.
 | --- | --- |
 | absent, `null`, ou le type courant | inchangé |
 | 0 → 5, 5 → 0 | accepté |
-| tout autre couple, et tout type 14 | `InvalidChannelType` : 400 `50035`, `type` : ~~`CHANNEL_TYPE_INVALID` (hypothèse déjà suivie par UR-004)~~ `BASE_TYPE_CHOICES` « Value must be one of (<liste>). », par exemple `(0, 5)` (amendement 05C de l'ADR 0005, proposé : note ci-dessous) |
+| tout autre couple, et tout type 14 | `InvalidChannelType` : 400 `50035`, `type` : ~~`CHANNEL_TYPE_INVALID` (hypothèse déjà suivie par UR-004)~~ `BASE_TYPE_CHOICES` « Value must be one of (<liste>). », par exemple `(0, 5)` (amendement 05C de l'ADR 0005, proposé : note ci-dessous). **Démenti en partie le 2026-12-03** : vrai pour un salon texte ou d'annonces seulement (erratum M1-ADR-05F sous la note) |
 
 > **Note du 2026-12-03 : [amendement 05C de l'ADR 0005](0005-rest-routing-and-pipeline.md#amendement-05c--résolution-avant-validation-validation-en-deux-phases),
 > § 5 (proposé).** Le texte barré est celui de cette ADR acceptée ; il vaut jusqu'à l'acceptation
@@ -410,6 +418,35 @@ interdit de supprimer (`50074`) ne sont pas modélisés.
 > - Un `type` hors de l'énumération de la spec reste refusé en phase 1, avec la liste de la spec
 >   (hypothèse inchangée). Cette liste contient 14, que le fake refuse, et pas 16, qu'il accepte :
 >   PAR-ERR-03B tranche ce qu'elle doit annoncer.
+
+> **Erratum (M1-ADR-05F, 2026-12-03), après la seconde exécution d'UR-004.** La ligne
+> `InvalidChannelType` du tableau et trois points de la note ci-dessus sont démentis par
+> l'observation (sonde, guilde sans `NEWS`) : `(2,)` et `(4,)` pour un salon qui ne se convertit
+> pas, la liste à la création, la liste de la spec pour un `type` hors énumération. Le détail est
+> dans l'[amendement 05C de l'ADR 0005](0005-rest-routing-and-pipeline.md#amendement-05c--résolution-avant-validation-validation-en-deux-phases),
+> errata des § 3 et § 5. Le tableau devient :
+>
+> | `type` demandé | Résultat | Statut |
+> | --- | --- | --- |
+> | absent, `null`, ou le type courant | inchangé | observé pour un salon texte (`{"type":0}` ⇒ 200) ; hypothèse pour les autres |
+> | hors des types de salon des docs (`99`, `"x"`) | 400 `50035`, `type` : `ENUM_TYPE_COERCE` « Value "99" is not a valid enum value. », **seul** : jugé avant tout autre champ, en phase 1 | **observé** pour 99 ; valeur non entière : extrapolation |
+> | 0 → 5, 5 → 0 | accepté | écart `NEWS` inchangé (Discord, sans `NEWS` : « (0,) », confirmé) |
+> | salon texte ou d'annonces, tout autre type des docs | `InvalidChannelType` : 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of (0, 5). », phase 2 | **observé** avec `(0,)` ; liste à deux valeurs : extrapolation |
+> | salon vocal, stage, catégorie, forum ou media, tout autre type des docs | `ChannelTypeNotChangeable` (nouveau) : 400 `50035`, `type` : `CHANNEL_TYPE_CHANGE_INVALID` « This channel's type cannot be changed », phase 2 | **observé** pour un salon vocal (`{"type":0}`) ; les quatre autres : extrapolation |
+>
+> - **L'énumération** de `type` est celle des docs (0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15,
+>   16), et non plus celle du schéma de la spec : 16 n'est plus une exception du validateur
+>   (§ 1), et 14 la passe, comme chez Discord. Que 1, 3, 10, 11 et 12 la passent aussi est une
+>   hypothèse.
+> - **Un salon se convertit ou non selon son type** (`ChannelTraits.ConvertibleTo` vide ou non),
+>   pas selon la valeur demandée : un salon vocal reçoit `CHANNEL_TYPE_CHANGE_INVALID` pour 0
+>   comme pour 13.
+> - **À la création**, un type des docs que le fake ne crée pas (14 ; 1, 3, 10, 11, 12) est
+>   refusé par 400 `50024` « Cannot execute action on this channel type », sans arbre `errors` :
+>   `CannotExecuteOnChannelType`, par l'opération d'état, après la forme. **Observé** pour 14 ;
+>   les autres types et l'ordre face aux erreurs de forme : extrapolation (MP-UR004C).
+>   `InvalidChannelType` n'est plus rendu à la création.
+> - Implémentation : PAR-ERR-03G.
 
 - La conversion garde ID, nom, parent, position, `topic`, `nsfw` et messages. 0 → 5 remet
   `RateLimitPerUser` à `0`, les annonces n'ayant pas de slowmode (`channel.mdx:431`) : hypothèse
@@ -505,6 +542,9 @@ tant que le test manuel correspondant de `docs/user-review.md` n'a pas été fai
   refus d'un `topic` de plus de 1024 caractères hors forum, d'un `user_limit` trop grand ; statut
   HTTP de `30052` et de `30013` ; `40058` pour un salon media ; bitrate par défaut ; guilde sans
   `NEWS`.
+  - Observé le 2026-12-03 (UR-004, seconde exécution) : sans `NEWS`, 0 → 5 est refusé par
+    `BASE_TYPE_CHOICES` « (0,) » ; le fake l'accepte jusqu'à M4-REST-10 (écart assumé, UR-065).
+    Les refus de `type` du § 5 sont observés pour trois cas (erratum M1-ADR-05F du § 5).
 
 ## API publique proposée
 
@@ -775,7 +815,9 @@ async Task SeedChannel_Options_ApplyOrThrow()
   catégories et le `topic` de 4096), `GET`/`POST`/`PATCH /guilds/{guild_id}/channels`,
   `POST /channels/{channel_id}/messages` et `…/crosspost` (refus par type).
 - `errors.md` : `50035` (codes de champ `CHANNEL_PARENT_*`, `CHANNEL_TYPE_INVALID`, ce dernier
-  remplacé par `BASE_TYPE_CHOICES` : amendement 05C de l'ADR 0005), et les
+  remplacé par `BASE_TYPE_CHOICES` : amendement 05C de l'ADR 0005 ; puis, observés le
+  2026-12-03, `ENUM_TYPE_COERCE` et `CHANNEL_TYPE_CHANGE_INVALID`, et `50024` à la création :
+  erratum M1-ADR-05F du § 5, PAR-ERR-03G), et les
   lignes `30013`, `30052`, `40009`, `40033`, `40058`, `50008`, à créer pour celles qui manquent.
 - `gateway.md` : `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE`.
 - `sources.md` ne suit pas `developers/resources/**`, que cette ADR cite : à ajouter aux fichiers
