@@ -5,10 +5,13 @@
 - **Auteur** : agent `architect`
 - **Tâches liées** : M2-ADR-07, M2-01 à M2-07, M2-ADR-08, M3-ADR-09, M3-08, M5-ADR-10, M5-02 ;
   amendement 07B : M2-ADR-07B, M2-02, M2-03, M2-05, M3-03, M4-REST-01, M5-02 ; à ajouter à la
-  roadmap : M2-16, M2-17, PAR-ERR-06, PAR-GW-04
+  roadmap : M2-16, M2-17, PAR-ERR-06, PAR-GW-04 ; amendement 07C : M2-ADR-07C, M2-17, M2-03 ; à
+  ajouter à la roadmap : M2-18
 - **Amendements** :
   - [07B — Éphémères et refus de réponse dans l'état](#amendement-07b--éphémères-et-refus-de-réponse-dans-létat)
     (**Accepté**, 2026-12-02)
+  - [07C — Moment du réveil des attentes](#amendement-07c--moment-du-réveil-des-attentes)
+    (**Accepté**, 2026-12-03)
 
 ## Contexte
 
@@ -396,6 +399,12 @@ Extension de l'ADR 0003, même verrou, même règle d'atomicité, pas de second 
 > d'un refus est gardée avec l'interaction, dans l'état, et non dans `Recording/` (§ 5).
 > **Faits** : la Gateway met en forme les faits d'un éphémère au lieu de les écarter (§ 2). S'y
 > ajoute la purge d'un éphémère avec son salon (§ 3).
+
+> **[Amendement 07C](#amendement-07c--moment-du-réveil-des-attentes) (accepté, 2026-12-03).**
+> **Barrières** : le signal est levé **sous** le verrou de l'état, et non après son relâchement.
+> Le reste du point tient : signal armé avant la photographie, aucune continuation synchrone,
+> aucun réveil perdu, condition du test jamais exécutée sous le verrou. Un seul signal sert
+> toutes les attentes du fake.
 
 ### 7. Frontière avec M2-ADR-08
 
@@ -1016,6 +1025,10 @@ requête rattachée ajoutée au journal. Les deux premières viennent maintenant
 même verrou que la photographie. Le signal est toujours armé avant la photographie et levé après
 le relâchement du verrou.
 
+> **[Amendement 07C](#amendement-07c--moment-du-réveil-des-attentes) (accepté, 2026-12-03).** Le
+> signal est levé **sous** le verrou de l'état, avec des continuations asynchrones, et non après
+> son relâchement. Il reste armé avant la photographie.
+
 *Rejeté : faire écrire tous les refus par les entrées,* la mutation n'écrivant plus rien. Chaque
 refus aurait alors statut et code, sans raison à traduire, mais l'entrée REST aurait deux
 écrivains (le handler et le pipeline), et le `Δ` comparé devrait sortir de la mutation pour y
@@ -1219,3 +1232,152 @@ dans `interactions.md` ; `DELETE /channels/{channel_id}`, la route de callback e
 `/webhooks/{webhook_id}/{webhook_token}…` dans `rest.md` ; `MESSAGE_CREATE`, `MESSAGE_UPDATE` et
 `MESSAGE_DELETE` dans `gateway.md` ; `10003` et `10008` dans `errors.md`. Elles restent 🟡 tant
 que les hypothèses des § 2 et § 4 ne sont pas confirmées.
+
+---
+
+## Amendement 07C — Moment du réveil des attentes
+
+- **Statut** : Accepté
+- **Date** : 2026-12-03
+- **Auteur** : agent `architect`
+- **Tâche** : M2-ADR-07C (suite de la revue de M2-17)
+
+### Contexte
+
+Deux passages disent que le signal de réveil d'une attente est levé **après** le relâchement du
+verrou de l'état : le § 6 de l'ADR (« Barrières ») et le § 5 de l'amendement 07B
+(« `WaitForAsync` »). M2-17 l'a livré autrement, et sa revue l'a accepté : le signal est levé
+**sous** le verrou. Cet amendement consigne l'écart et dit pourquoi les garanties sont les mêmes.
+
+État du code à `052d42c` :
+
+- **Un signal par fake.** `FakeDiscordState._interactionsObserved` est un `TaskCompletionSource`
+  créé avec `TaskCreationOptions.RunContinuationsAsynchronously`, par une seule fabrique
+  (`NewInteractionObservation`, `State/FakeDiscordState.Interactions.cs`).
+- **Armement.** `GetInteractionOutcome(id, out Task changed)` rend la tâche du signal courant et
+  la photographie dans la même prise de verrou, la tâche d'abord.
+- **Levée.** `SignalInteractionsObservedUnderLock()` remplace le signal par un neuf, puis complète
+  l'ancien, sous le verrou. Trois mutations l'appellent : `RespondToInteraction`, dès que
+  l'interaction est trouvée, donc avant d'appliquer les règles et d'écrire, que la réponse soit
+  acceptée ou refusée ; `RecordInteractionCallbackRefusal` ; `RemoveChannelUnderLock`
+  (`State/FakeDiscordState.Channels.cs`).
+- **Attente.** `FakeDiscordInteractions.WaitForAsync` boucle : photographie, condition, `await` du
+  signal. La condition est appelée hors de tout verrou du fake.
+- **Verrou.** C'est un `System.Threading.Lock` (`State/FakeDiscordState.cs:17`), réentrant.
+
+Précédent : l'ADR 0003 écrit déjà le flux de la Gateway « par `TryWrite` sous le même verrou, sans
+continuation synchrone ».
+
+### Options
+
+- *A — Lever après le relâchement* (texte initial). Chaque mutation note qu'elle doit réveiller,
+  sort du verrou, puis lève. `RespondToInteraction` a une dizaine de sorties, et
+  `RemoveChannelUnderLock` est appelée au milieu d'autres mutations (suppression d'un salon, départ
+  d'un group DM) : chaque chemin devrait porter cette note jusqu'à la sortie de son verrou. Un
+  chemin oublié est un réveil perdu, donc un test bloqué jusqu'à son annulation, sans diagnostic.
+- *B — Lever sous le verrou, avec des continuations asynchrones* (M2-17). Une fonction privée,
+  appelée là où le changement se décide. La sûreté tient à une option de création du signal.
+
+### Décision
+
+**B.** Le texte initial visait deux garanties : aucun réveil perdu, et aucun code du test sous le
+verrou. Les deux sont tenues.
+
+1. **Levé sous le verrou.** La mutation qui change ce qu'une photographie montre lève le signal
+   dans sa prise de verrou, à n'importe quel moment de celle-ci, y compris avant d'écrire.
+   Remplacement et levée vont ensemble : la photographie suivante arme le signal neuf.
+2. **Aucun code d'un waiter sous le verrou.** Le signal est créé avec
+   `RunContinuationsAsynchronously` : le compléter met les continuations en file et rend la main.
+   Ni la condition du test ni la suite de `WaitForAsync` ne s'exécutent sur le thread qui lève.
+   Sous le verrou, lever coûte une allocation et une mise en file.
+3. **Jamais d'état intermédiaire.** Un waiter réveillé reprend le verrou pour sa photographie : il
+   attend donc la fin de la mutation qui l'a réveillé, et voit son commit entier. C'est ce qui
+   permet de lever avant d'écrire.
+4. **Aucun réveil perdu.** Le signal est armé avant la lecture, et le verrou sépare la
+   photographie des mutations. Un changement est donc soit dans la photographie, soit postérieur à
+   elle ; le premier changement postérieur complète le signal que le waiter tient.
+5. **L'option est l'invariant.** Tout signal de réveil passe par la fabrique unique. Sans
+   l'option, le verrou étant réentrant, la continuation ne se bloquerait pas : elle lirait l'état
+   au milieu de la mutation et exécuterait la condition du test dans l'appel REST du bot.
+
+**Un signal pour tout le fake.** Le § 6 de l'ADR parlait « des signaux armés », un par attente.
+M2-17 n'en tient qu'un, partagé : un waiter est aussi réveillé par le changement d'une autre
+interaction. Il reprend alors une photographie et réévalue sa condition. Le contrat ne change
+pas : la condition est réévaluée **au moins** après chaque changement observable de son
+interaction, et peut l'être plus souvent, ce que le § 4 de l'ADR prévoit déjà pour une requête qui
+réveille deux fois.
+
+*Rejeté : un signal par interaction.* Il faudrait une table de signaux, et le retrait d'un salon
+devrait retrouver les interactions de ce salon. Le gain est une photographie évitée.
+
+**Sources de réveil à venir (M2-03).** Les routes à jeton et les commits des routes de salon sur
+un message d'interaction sont des mutations d'état : elles appellent la même fonction, sous le
+verrou. Le journal n'est pas sous ce verrou, et la photographie le lira **avant** l'état (§ 5 de
+l'amendement 07B). Deux règles valent pour lui, quel que soit le mécanisme retenu :
+
+- le signal est armé avant la lecture de **chaque** source qu'il garde. Armé dans la prise de
+  verrou de l'état, il ne couvre pas un ajout au journal fait entre la lecture du journal et
+  cette prise de verrou ;
+- le compléter n'exécute jamais le code d'un waiter : continuations asynchrones, qu'il soit levé
+  sous un verrou ou hors de tout verrou.
+
+La seconde règle vaut aussi pour l'échec des attentes au `DisposeAsync`. Le moment où le journal
+lève son signal, sous son verrou ou après, n'est pas fixé ici.
+
+### API publique proposée
+
+Aucune signature ne change, ni aucun contrat : `WaitForAsync` et `GetResult` gardent ceux du § 4
+de l'ADR. Rien de public ne dit quand le signal est levé.
+
+Ce que le test voit (pseudo-code) :
+
+```csharp
+async Task WaitForAsync_ResponseSentInBackground_SeesTheWholeCommit()
+{
+    await using var discord = FakeDiscord.Create();
+    var guild = discord.Seed.Guild("Test");
+    var general = guild.TextChannel("general");
+    var alice = guild.Member("alice");
+
+    var report = await discord.Interactions.SlashCommand("report", alice, general.Id).ExecuteAsync(i =>
+    {
+        _ = Task.Run(() => i.SendResponseAsync(InteractionCallback.Message("done")));   // not awaited by the bot
+        return Task.CompletedTask;
+    });
+
+    // The signal is raised under the lock, before the mutation writes. The condition still runs outside the lock, on a
+    // snapshot taken once the commit is complete: the acknowledgement never shows without its message.
+    var shown = await discord.Interactions.WaitForAsync(report.InteractionId, r => r.Callback is not null, ct);
+    Assert.Equal("done", shown.Response!.Content);
+}
+```
+
+### Conséquences
+
+- Une seule ligne à écrire, là où le changement se décide. Une mutation future peut encore
+  l'oublier, mais l'oubli se voit à la lecture de la mutation, et un test de réveil par source le
+  détecte.
+- Le prix : la sûreté dépend d'une option de création que le système de types n'impose pas. Elle
+  est tenue par la fabrique unique et par le test demandé ci-dessous.
+- Comme dans le texte initial, une attente n'est pas terminée au retour de l'appel qui l'a
+  réveillée : sa suite passe par la file. Le test attend la tâche de `WaitForAsync`, il ne lit
+  pas `IsCompleted` juste après le geste.
+
+**Tests.** Les réveils sont prouvés par `RejectedCallbacksTests.WaitForAsync_*` (refus des trois
+sources, retrait d'un salon, condition déjà vraie, annulation). Aucun test ne prouve que la
+condition s'exécute hors de l'appel qui réveille : c'est `M2-18`.
+
+**Tâches à créer.**
+
+- `M2-18` — interactions-implementer — M2-03 (mêmes fichiers). Test de `Interactions/` : une
+  condition qui, à sa réévaluation, ne rend la main qu'une fois revenu l'appel REST du bot ; avec
+  une continuation synchrone, cet appel ne reviendrait pas. Garde d'`Architecture/` : dans `src/`,
+  tout `TaskCompletionSource` est créé avec `RunContinuationsAsynchronously`.
+
+**Tâches impactées.**
+
+- **M2-03** : ses nouvelles sources de réveil suivent les deux règles ci-dessus. La skill
+  `fake-interaction` décrit déjà la levée sous le verrou : rien à y changer.
+
+**Parité.** Aucune ligne concernée, aucune matrice modifiée : le moment du réveil n'est pas un
+comportement de Discord.
