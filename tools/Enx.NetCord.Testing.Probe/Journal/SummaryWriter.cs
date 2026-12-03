@@ -36,7 +36,14 @@ internal static partial class SummaryWriter
         // (the JSONL file keeps the full objects). The summary is made to be pasted in a conversation.
         var aliases = Aliases(entries);
         var scrubber = new UserScrubber(aliases);
-        entries = [.. entries.Select(e => (JsonObject)(scrubber.Scrub(e.DeepClone()) ?? e))];
+        entries = [.. entries.Select(e => scrubber.Scrub(e.DeepClone()) as JsonObject ?? new JsonObject())];
+
+        // The accounts the configuration does not name keep their {user#n} wherever their ID appears in plain text.
+        foreach (var (id, alias) in scrubber.Anonymous)
+        {
+            aliases[id] = alias;
+        }
+
         var text = Compose(entries);
         return Alias(text, aliases);
     }

@@ -62,6 +62,18 @@ Résumé des § 1 à § 3 et § 5 à § 7 de l'ADR 0015, qui **prime** en cas de
    la forme du salon (`type`, `name` absent, `recipients` en alias). Tout nouveau chemin qui écrit
    un corps dans un fichier ou un terminal à copier passe par ce nettoyage ; un scénario qui
    observe un utilisateur (`Observe`) n'a rien d'autre à faire.
+   **Compléments du nettoyage** : un **membre sans son `user`** (`joined_at` + `roles`, ex.
+   `resolved.members`, `MESSAGE_CREATE.member`) devient `{member of $alias}` quand sa clé ou un
+   `author`/`user`/`user_id` voisin dit à qui il est, `{member#n}` sinon ; un membre qui garde son
+   `user` perd `nick`, `avatar`, `banner`, `avatar_decoration_data`. Une **présence** (`user.id` +
+   `status`/`activities`, ex. `presences[]`, `PRESENCE_UPDATE`) devient `{presence of $alias}`. Le
+   même ID d'un compte non nommé, en clair ailleurs (`recipient_id`, `user_id`, clé de `resolved`),
+   lit le même `{user#n}` dans le résumé. Un corps de plus de 256 Kio est tronqué et son `head` coupé
+   avant le premier objet imbriqué laissé ouvert (`BodySanitizer.Head`).
+   **Limites à connaître** : (a) la console a son propre nettoyeur : son `{user#n}` n'est pas numéroté
+   comme celui du résumé (l'alias nommé est le même) ; (b) une attente qui compare un objet utilisateur
+   entier s'affiche `"$Operator" instead of "$Operator"` : **comparer des scalaires** (`recipients[0].id`,
+   `author.id`) ; (c) le JSONL contient tout, profils compris : voir la recette d'analyse (étapes 1 et 5).
 7. **Masquage** : registre (inscription **avant** l'écriture de l'entrée), balayage littéral,
    puis fusible sur la forme des jetons :
    - bot : `[A-Za-z0-9_-]{23,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{27,}` (bornes **basses** : un
@@ -122,8 +134,12 @@ Résumé des § 1 à § 3 et § 5 à § 7 de l'ADR 0015, qui **prime** en cas de
 
 ## Recette : analyser un journal (`/probe/analyze UR-NNN <chemin>`)
 
-1. Lis le résumé `.md`, puis le `.jsonl` avec `jq`/`rg` (chemin absolu fourni ; les journaux
-   sont dans `probe-logs/` du checkout principal, ignorés par git).
+1. Lis d'abord le résumé `.md` (nettoyé des profils de comptes). Le `.jsonl` est **complet, profils
+   compris** : ne l'interroge que par des **chemins précis** comparés ou relevés
+   (`jq 'select(.kind=="rest" and .step=="4.a") | .response_body.type'`, `rg '"step":"4.b"' | jq .status`),
+   jamais un corps ou un objet entier (`.response_body`, `.d`, `.recipients`, `.` seul), jamais `cat`, `head`
+   ou `rg` qui rend une ligne entière de `rest`/`frame` (chemin absolu fourni ; les journaux sont dans
+   `probe-logs/` du checkout principal, ignorés par git).
 2. Vérifie que `plan_hash` de `run.start` égale celui de `plan UR-NNN` au commit courant ;
    sinon, signale que le scénario a changé depuis l'exécution.
 3. Pour chaque étape : attendu, observé, verdict ; pour un `mismatch`, cite l'alternative
@@ -131,7 +147,9 @@ Résumé des § 1 à § 3 et § 5 à § 7 de l'ADR 0015, qui **prime** en cas de
    (`--steps`).
 4. Rapproche chaque écart du « Si différent » du point et des lignes de parité notées
    « à confirmer (UR-NNN) ».
-5. **Jamais d'ID brut** dans le rapport : alias seulement. Si le journal contient un jeton en
+5. **Jamais d'ID brut** dans le rapport : alias seulement. **Jamais de champ de profil d'un compte**
+   (`username`, `global_name`, `avatar`, `banner`, `nick`, `clan`, statut ou activité d'une présence…) :
+   alias seulement, comme pour les IDs (règle 6 de sûreté). Si le journal contient un jeton en
    clair (le fusible aurait dû l'arrêter), signale-le en tête **sans le recopier** (fichier,
    `seq`) : défaut de masquage à corriger et jeton à régénérer.
 

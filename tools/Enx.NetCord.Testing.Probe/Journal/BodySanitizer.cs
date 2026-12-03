@@ -47,7 +47,7 @@ internal static partial class BodySanitizer
 
         if (text.Length > MaxBodyBytes)
         {
-            return new JsonObject { ["truncated"] = true, ["length"] = text.Length, ["head"] = text[..1024] };
+            return new JsonObject { ["truncated"] = true, ["length"] = text.Length, ["head"] = Head(text) };
         }
 
         try
@@ -60,6 +60,59 @@ internal static partial class BodySanitizer
         {
             return JsonValue.Create(text);
         }
+    }
+
+    /// <summary>
+    /// The first 1024 characters of a truncated body, cut before the outermost nested object left open: half of a user object
+    /// (<c>{"id":"…","username":"op</c>) must not survive as a fragment nothing can scrub.
+    /// </summary>
+    internal static string Head(string text)
+    {
+        var head = text[..1024];
+        var open = new List<int>();
+        var inString = false;
+        for (var i = 0; i < head.Length; i++)
+        {
+            var c = head[i];
+            if (inString)
+            {
+                if (c == '\\')
+                {
+                    i++;
+                }
+                else if (c == '"')
+                {
+                    inString = false;
+                }
+
+                continue;
+            }
+
+            switch (c)
+            {
+                case '"':
+                    inString = true;
+                    break;
+                case '{' or '[':
+                    open.Add(i);
+                    break;
+                case '}' or ']' when open.Count > 0:
+                    open.RemoveAt(open.Count - 1);
+                    break;
+            }
+        }
+
+        // The root stays open in any body long enough to be truncated (a root user object is never over 256 KiB); the
+        // outermost object opened below it is cut whole, so none of its fields survives as a fragment. An array is kept.
+        for (var level = 1; level < open.Count; level++)
+        {
+            if (head[open[level]] == '{')
+            {
+                return head[..open[level]];
+            }
+        }
+
+        return head;
     }
 
     private static JsonObject HeaderObject(IEnumerable<KeyValuePair<string, string>> headers, Func<string, bool> included)

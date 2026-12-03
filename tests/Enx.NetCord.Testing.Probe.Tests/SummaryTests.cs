@@ -217,6 +217,84 @@ public sealed class SummaryTests
         Assert.Equal("plain {\"id\":\"1\",\"name\":\"x\"}", scrubber.ScrubText("plain {\"id\":\"1\",\"name\":\"x\"}"));
     }
 
+    private static string ScrubJson(UserScrubber scrubber, string json) => scrubber.Scrub(JsonNode.Parse(json))!.ToJsonString();
+
+    [Fact]
+    public void Scrub_MemberWithoutUser_KeyedByIdOrNextToAnAuthor_IsReducedToAnAliasOfItsAccount()
+    {
+        var scrubber = new UserScrubber([KeyValuePair.Create(Ids.Operator, "$Operator")]);
+
+        var resolved = ScrubJson(scrubber, """{"resolved":{"members":{"OPERATOR":{"nick":"secret nick","avatar":"a_h","banner":"b_h","joined_at":"2026-01-01T00:00:00+00:00","roles":["1"]}}}}""".Replace("OPERATOR", Ids.Operator, StringComparison.Ordinal));
+        var message = ScrubJson(scrubber, """{"content":"hi","author":{"id":"OPERATOR","username":"op"},"member":{"nick":"secret nick","joined_at":"2026-01-01T00:00:00+00:00","roles":[]}}""".Replace("OPERATOR", Ids.Operator, StringComparison.Ordinal));
+
+        Assert.Equal("""{"resolved":{"members":{"OPERATOR":"{member of $Operator}"}}}""".Replace("OPERATOR", Ids.Operator, StringComparison.Ordinal), resolved);
+        Assert.Equal("""{"content":"hi","author":"$Operator","member":"{member of $Operator}"}""", message);
+        Assert.DoesNotContain("secret nick", resolved + message);
+    }
+
+    [Fact]
+    public void Scrub_MemberWithoutAnyLink_IsNumberedApart_AndAMemberWithItsUserLosesItsProfileFields()
+    {
+        var scrubber = new UserScrubber();
+
+        var lone = ScrubJson(scrubber, """{"member":{"nick":"n","joined_at":"2026-01-01T00:00:00+00:00","roles":[]}}""");
+        var other = ScrubJson(scrubber, """[{"nick":"n2","joined_at":"2026-01-01T00:00:00+00:00","roles":[]}]""");
+        var withUser = ScrubJson(scrubber, """{"nick":"n3","avatar":"a_h","banner":"b_h","joined_at":"2026-01-01T00:00:00Z","roles":["1"],"user":{"id":"123","username":"u"}}""");
+
+        Assert.Equal("""{"member":"{member#1}"}""", lone);
+        Assert.Equal("""["{member#2}"]""", other);
+        Assert.Equal("""{"joined_at":"2026-01-01T00:00:00Z","roles":["1"],"user":"{user#1}"}""", withUser);
+    }
+
+    [Fact]
+    public void Scrub_Presence_IsReducedToTheAliasOfItsUser()
+    {
+        var scrubber = new UserScrubber([KeyValuePair.Create(Ids.Operator, "$Operator")]);
+
+        var presences = ScrubJson(
+            scrubber,
+            """{"presences":[{"user":{"id":"OPERATOR"},"status":"online","activities":[{"name":"a private game"}]},{"user":{"id":"STRANGER"},"status":"idle"}]}"""
+                .Replace("OPERATOR", Ids.Operator, StringComparison.Ordinal)
+                .Replace("STRANGER", StrangerId, StringComparison.Ordinal));
+
+        Assert.Equal("""{"presences":["{presence of $Operator}","{presence of {user#1}}"]}""", presences);
+        Assert.DoesNotContain("private game", presences);
+    }
+
+    [Fact]
+    public async Task Build_AnUnnamedAccount_KeepsItsPlaceholderWhereItsIdAppearsInPlainText()
+    {
+        var journal = await RunAsync(DmWithProfiles, "4");
+        var lines = journal.Text.Split('\n');
+        var note = $$"""{"seq":98,"kind":"observation","step":"4.b","name":"requested","value":"user_id {{StrangerId}} asked"}""";
+
+        var summary = SummaryWriter.Build([.. lines, note]);
+
+        Assert.Contains("user_id {user#1} asked", summary);
+        Assert.DoesNotContain(StrangerId, summary);
+        Assert.DoesNotContain("<id>", summary);
+    }
+
+    [Fact]
+    public void Head_OfATruncatedBody_IsCutBeforeTheNestedObjectLeftOpen()
+    {
+        var body = $$"""{"recipients":[{"id":"1","username":"op""" + new string('x', BodySanitizer.MaxBodyBytes);
+
+        var node = BodySanitizer.Body(body);
+
+        var head = node!["head"]!.GetValue<string>();
+        Assert.Equal("""{"recipients":[""", head);
+        Assert.DoesNotContain("username", head);
+    }
+
+    [Fact]
+    public void Head_OfAFlatTruncatedBody_IsKept()
+    {
+        var node = BodySanitizer.Body("""{"content":"a""" + new string('x', BodySanitizer.MaxBodyBytes));
+
+        Assert.Equal(1024, node!["head"]!.GetValue<string>().Length);
+    }
+
     [Fact]
     public async Task Build_FailedCleanup_IsShownWithTheGestureToDoByHand()
     {

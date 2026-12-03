@@ -51,6 +51,7 @@ internal static class RunCommand
         services.ActiveRedactor = session.Runtime.Redactor;
 
         // What the console shows can be copied as the summary can: an account's profile in a mismatch reason is reduced to its alias.
+        // Its own scrubber: the {user#n} of an unnamed account are numbered by the order of the console, not of the summary.
         var scrubber = new UserScrubber(session.Configuration.Aliases.Select(p => KeyValuePair.Create(p.Value, p.Key)));
         void Say(string text) => services.Console.WriteLine(scrubber.ScrubText(session.Runtime.Redactor.Sweep(text)));
 

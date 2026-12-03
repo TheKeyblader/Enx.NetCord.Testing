@@ -78,7 +78,7 @@ public sealed class RunCommandTests
                 .Json($$"""{"recipient_id": {{operatorUser}} }""")
                 .Expect(Expect.Status(200).WithBody("recipients", Json.Absent));
         });
-        const string profile = """{"id":"300000000000000001","username":"operator_login_zz","global_name":"Operator Display Zz","avatar":"a_0123456789abcdef"}""";
+        const string profile = $$"""{"id":"{{Ids.Operator}}","username":"operator_login_zz","global_name":"Operator Display Zz","avatar":"a_0123456789abcdef"}""";
         var (services, console, _, _) = Create(
             directory.Path,
             request => request.Path == "/users/@me/channels" ? Replies.Json(200, $$"""{"id":"{{Ids.Dm}}","type":1,"recipients":[{{profile}}]}""") : Preflight(request),
