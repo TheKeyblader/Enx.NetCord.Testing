@@ -27,12 +27,15 @@
   guilde de test, appel `curl` ou petit bot NetCord), permissions nécessaires.
 - **Résultat attendu** : statut HTTP, `code` JSON, corps, events Gateway et leur ordre.
 - **Si différent** : ce qu'il faudra changer (fake, test, matrice).
-- **Réponse** : _(à remplir)_
+- **Réponse** : _(à remplir)_ — pour un `test-manuel` : « Observé le AAAA-MM-JJ (sonde | manuel) : … »
 ```
 
 Pour un `test-manuel`, la ligne de parité concernée reste 🟡 avec la note « à confirmer
 (UR-NNN) » tant que le point est ouvert, sauf si les sources officielles suffisent déjà. Une
 fois le résultat connu, le test du fake est aligné sur le comportement observé et cite UR-NNN.
+La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'observation
+(« Observé le 2026-12-10 (sonde) : … ») ; l'observé l'emporte sur les docs qu'il contredit
+(`docs/parity/README.md`).
 
 ## Prérequis communs aux tests manuels
 
@@ -1076,6 +1079,18 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
 - **Procédure** : premier lancement d'un scénario de MP-03 (`run UR-017`, par exemple).
 - **Résultat attendu** : `HELLO` puis `READY` reçus en JSON texte, sans close.
 - **Si différent** : repli par décorateur d'`IGatewayCompression` (ADR 0015 § 3).
+- **Réponse** : _(à remplir)_
+
+### UR-061 — Parité : l'observé l'emporte sur les docs qu'il contredit (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : MP-00B (relecture) ; ADR 0015 § 10 (précisé par MP-ADR-15A)
+- **Concerne** : `docs/parity/README.md` (règle d'or), skill `discord-parity`
+- **Décision** : une observation datée du vrai Discord (sonde de préférence, ou procédure
+  manuelle du point) tranche ce que spec et docs laissent ouvert, **et l'emporte quand elle
+  contredit des docs claires** : le fake suit l'observé, la ligne de parité note la divergence
+  avec la date. L'ADR 0015 ne couvrait que les points ouverts. Alternative : suivre les docs et
+  seulement signaler l'écart.
 - **Réponse** : _(à remplir)_
 
 ## Traités
