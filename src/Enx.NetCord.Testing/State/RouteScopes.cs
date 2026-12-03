@@ -1,0 +1,72 @@
+namespace Enx.NetCord.Testing.State;
+
+/// <summary>
+/// Which request schema a channel takes: the member of the spec's union for the operations that have one per channel nature
+/// (<c>PATCH /channels/{channel_id}</c>). Fixed for the life of the channel (ADR 0005, amendment 05C, § 2); a thread joins in M4-REST-01.
+/// </summary>
+internal enum ChannelSchema
+{
+    /// <summary>A channel of a guild, whatever its type.</summary>
+    Guild,
+
+    /// <summary>A direct message channel (type 1).</summary>
+    Dm,
+
+    /// <summary>A group direct message channel (type 3).</summary>
+    GroupDm,
+}
+
+/// <summary>
+/// The facts of a resolved channel that never change while it exists. Nothing mutable leaves a scope resolution: no type, no name, no parent
+/// (those belong to phase 2 of the validation, under the lock of the operation).
+/// </summary>
+/// <param name="ChannelId">The channel ID.</param>
+/// <param name="Schema">The request schema the channel takes.</param>
+internal readonly record struct ChannelScope(ulong ChannelId, ChannelSchema Schema);
+
+// The scope resolutions of ADR 0005, amendment 05C, § 2: reads that run before the validation of a request and write nothing.
+internal sealed partial class FakeDiscordState
+{
+    /// <summary>
+    /// Resolves a channel for a caller, as every channel operation does (<see cref="GuildAccess.ResolveChannel"/>), and returns its immutable
+    /// facts. Writes nothing and publishes nothing; the operation that handles the request resolves the channel again under its own lock.
+    /// </summary>
+    /// <param name="caller">The caller.</param>
+    /// <param name="channelId">The channel ID given by the caller.</param>
+    /// <returns>The scope, <see cref="StateFailureKind.UnknownChannel"/> or <see cref="StateFailureKind.MissingAccess"/>.</returns>
+    internal StateResult<ChannelScope> ResolveChannelScope(StateCaller caller, ulong channelId)
+    {
+        lock (_gate)
+        {
+            var access = _access.ResolveChannel(caller, channelId);
+            return access.TryGetValue(out var channel)
+                ? new ChannelScope(channel.Id, SchemaOf(channel))
+                : access.Failure;
+        }
+    }
+
+    /// <summary>
+    /// Resolves a guild for a caller with the visibility profile of the route family (ADR 0004, amendment 04B, § 2). Writes nothing and
+    /// publishes nothing; the operation that handles the request resolves the guild again under its own lock.
+    /// </summary>
+    /// <param name="caller">The caller.</param>
+    /// <param name="guildId">The guild ID given by the caller.</param>
+    /// <param name="profile">What to answer when the guild exists but the bot is not a member.</param>
+    /// <returns>The guild ID, <see cref="StateFailureKind.UnknownGuild"/> or <see cref="StateFailureKind.MissingAccess"/>.</returns>
+    internal StateResult<ulong> ResolveGuildScope(StateCaller caller, ulong guildId, GuildAccessProfile profile)
+    {
+        lock (_gate)
+        {
+            var access = _access.ResolveGuild(caller, guildId, profile);
+            return access.TryGetValue(out var guild) ? guild.Id : access.Failure;
+        }
+    }
+
+    private static ChannelSchema SchemaOf(ChannelEntity channel)
+        => channel.Kind switch
+        {
+            ChannelKind.Dm => ChannelSchema.Dm,
+            ChannelKind.GroupDm => ChannelSchema.GroupDm,
+            _ => ChannelSchema.Guild,
+        };
+}
