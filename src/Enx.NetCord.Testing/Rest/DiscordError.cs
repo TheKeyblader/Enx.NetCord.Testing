@@ -87,6 +87,22 @@ internal sealed class DiscordError
     public static DiscordError InteractionAlreadyAcknowledged() => new(HttpStatusCode.BadRequest, 40060, "Interaction has already been acknowledged.");
 
     /// <summary>
+    /// 404 with code 10015: no webhook has this ID, or the interaction of the token has no initial response yet (ADR 0007, § 5). The code and
+    /// message are documented (<c>opcodes-and-status-codes.mdx:156</c>); the status and the use for an unacknowledged interaction are
+    /// hypotheses (see <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError UnknownWebhook() => new(HttpStatusCode.NotFound, 10015, "Unknown Webhook");
+
+    /// <summary>
+    /// 401 with code 50027: the interaction token was never issued, or is older than 15 minutes (ADR 0007, § 5). The code and message are
+    /// documented (<c>opcodes-and-status-codes.mdx:286</c>); the status and the use for a token never issued are hypotheses (see
+    /// <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError InvalidWebhookToken() => new(HttpStatusCode.Unauthorized, 50027, "Invalid Webhook Token");
+
+    /// <summary>
     /// 400 <c>50035</c> on <c>type</c>: the callback type is not one the interaction type allows. The field code reuses
     /// <c>BASE_TYPE_CHOICES</c>; the whole error is a hypothesis (see <c>docs/parity/errors.md</c>).
     /// </summary>
@@ -523,6 +539,8 @@ internal sealed class DiscordError
             (HttpStatusCode.NotFound, 10013) => UnknownUser(),
             (HttpStatusCode.NotFound, 10062) => UnknownInteraction(),
             (HttpStatusCode.BadRequest, 40060) => InteractionAlreadyAcknowledged(),
+            (HttpStatusCode.NotFound, 10015) => UnknownWebhook(),
+            (HttpStatusCode.Unauthorized, 50027) => InvalidWebhookToken(),
             (HttpStatusCode.Forbidden, 50025) => InvalidOAuth2AccessToken(),
             (HttpStatusCode.BadRequest, 50055) => InvalidGuild(),
             (HttpStatusCode.NotFound, 10063) => UnknownApplicationCommand(),

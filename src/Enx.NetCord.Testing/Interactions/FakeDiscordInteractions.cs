@@ -23,6 +23,10 @@ public sealed class FakeDiscordInteractions
 {
     private readonly FakeDiscord _fake;
     private readonly Lock _clientGate = new();
+
+    // Canceled once by the fake's disposal: the pending waits then fail with ObjectDisposedException (ADR 0007, § 4), on a pool thread, never
+    // inside DisposeAsync (WaitForSignalAsync resumes through an asynchronous relay, amendment 07C).
+    private readonly CancellationTokenSource _disposal = new();
     private RestClient? _client;
     private bool _closed;
 
@@ -155,42 +159,124 @@ public sealed class FakeDiscordInteractions
             ? new InteractionCallbackSnapshot((InteractionCallbackType)accepted.Type, accepted.Data, accepted.IsDeferred, accepted.IsEphemeral, accepted.Entry)
             : null;
         var response = outcome.Response is { } message ? ToRestMessage(message, client) : null;
+        var followups = Array.AsReadOnly(outcome.Followups.Select(followup => ToRestMessage(followup, client)).ToArray());
         var modal = outcome.Modal is { } shown ? new InteractionModal(shown.CustomId, shown.Title, shown.Components) : null;
         IReadOnlyList<ApplicationCommandOptionChoice>? choices = outcome.Choices is { } values
             ? Array.AsReadOnly(values.Select(ToChoice).ToArray())
             : null;
         var rejected = Array.AsReadOnly(outcome.RefusedAttempts.Select(ToRejected).ToArray());
-        return new InteractionResult(interactionId, callback, response, modal, choices, rejected);
+        return new InteractionResult(interactionId, callback, response, followups, modal, choices, rejected);
     }
 
-    /// <summary>
-    /// Waits until a snapshot of an interaction satisfies a condition (ADR 0007, § 4, and amendment 07B, § 5): the condition is evaluated on a
-    /// first snapshot, then again after every observable change of an interaction (an initial response accepted or refused, a refusal kept, a
-    /// channel removed). The signal is armed under the same lock as the snapshot, so no change is missed. The public method, with the wake-up
-    /// by the requests added to the journal, comes with M2-03.
-    /// </summary>
-    /// <param name="interactionId">The interaction ID.</param>
-    /// <param name="condition">The condition, evaluated outside any lock of the fake.</param>
+    /// <summary>Returns a fresh detached snapshot of an interaction created by this fake.</summary>
+    /// <remarks>
+    /// Read in the fake's state in one step: the accepted initial response, the original response and the followups in their current state,
+    /// the modal, the choices and the refused initial responses. The messages keep a client owned by the fake: their methods act on the fake.
+    /// </remarks>
+    /// <param name="interactionId">The ID of an interaction this fake created, such as <see cref="InteractionResult.InteractionId"/>.</param>
+    /// <returns>The snapshot.</returns>
+    /// <exception cref="InvalidOperationException">No interaction of this fake has this ID.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public InteractionResult GetResult(ulong interactionId)
+    {
+        _fake.ThrowIfDisposed();
+        return TakeResult(interactionId, OwnedClient());
+    }
+
+    /// <summary>Completes when the condition holds; it is reevaluated after each observable change of the interaction.</summary>
+    /// <remarks>
+    /// <para>
+    /// The condition is evaluated on a first snapshot (see <see cref="GetResult"/>), then again after every change that can alter one: an
+    /// initial response accepted or refused, a message of the interaction created, edited, deleted or reacted to (through its token or through
+    /// the channel routes: edit, delete (bulk deletes included), pin), the deletion of its channel. A change of another interaction may wake the
+    /// wait once more for nothing. No change is missed: the wait is armed in the same step as the snapshot it follows. The condition runs
+    /// outside any lock of the fake, never on the thread of the change, of the fake's disposal or of the cancellation.
+    /// </para>
+    /// <para>
+    /// No timer guards the wait: pass the test's token. A bot that never answers keeps the wait pending until the token is canceled or the
+    /// fake disposed.
+    /// </para>
+    /// </remarks>
+    /// <param name="interactionId">The ID of an interaction this fake created.</param>
+    /// <param name="condition">The condition on a snapshot.</param>
     /// <param name="cancellationToken">Abandons the wait; nothing else is interrupted.</param>
     /// <returns>The first snapshot that satisfies the condition.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="condition"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">No interaction of this fake has this ID.</exception>
-    internal async Task<InteractionResult> WaitForAsync(ulong interactionId, Func<InteractionResult, bool> condition, CancellationToken cancellationToken)
+    /// <exception cref="ObjectDisposedException">The fake is disposed, or was disposed while waiting.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    public Task<InteractionResult> WaitForAsync(ulong interactionId, Func<InteractionResult, bool> condition, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(condition);
         _fake.ThrowIfDisposed();
+        if (!_fake.State.HasInteraction(interactionId))
+        {
+            throw new InvalidOperationException($"No interaction of this fake has the ID {interactionId}.");
+        }
 
+        return WaitCoreAsync(interactionId, condition, cancellationToken);
+    }
+
+    // The signal is armed under the lock of the snapshot it follows (GetInteractionOutcome), and completed with RunContinuationsAsynchronously:
+    // a change committed between the snapshot and the wait completes the armed signal, and no waiter ever runs under the lock of the change.
+    // Every resumption is forced onto the thread pool, so neither a change, nor the fake's disposal, nor the test's cancellation runs it.
+    private async Task<InteractionResult> WaitCoreAsync(ulong interactionId, Func<InteractionResult, bool> condition, CancellationToken cancellationToken)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposal.Token);
         var client = OwnedClient();
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            _fake.ThrowIfDisposed();
             var result = TakeResult(interactionId, client, out var changed);
             if (condition(result))
             {
                 return result;
             }
 
-            await changed.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await WaitForSignalAsync(changed, linked.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // The relay was canceled through the linked token: report the caller's own token, as OperationCanceledException.CancellationToken.
+                throw new OperationCanceledException(cancellationToken);
+            }
+            catch (OperationCanceledException) when (_disposal.IsCancellationRequested)
+            {
+                throw new ObjectDisposedException(RestPipelineContext.DisposedObjectName);
+            }
         }
+    }
+
+    /// <summary>
+    /// Waits for the signal or the cancellation, then resumes on the thread pool, never on the thread that completed the signal or canceled the
+    /// token (amendment 07C). <c>CancellationTokenSource.Cancel</c> runs its callbacks synchronously, and neither the task of
+    /// <c>Task.WaitAsync</c> nor <c>ConfigureAwaitOptions.ForceYielding</c> (which only yields on a task already completed) prevents the rest of
+    /// the wait, and the test code awaiting it, from running inside the fake's disposal or the test's <c>Cancel()</c>. A relay with
+    /// <see cref="TaskCreationOptions.RunContinuationsAsynchronously"/> does.
+    /// </summary>
+    /// <param name="changed">The signal armed with the last snapshot.</param>
+    /// <param name="cancellationToken">The test's token linked with the fake's disposal.</param>
+    /// <exception cref="OperationCanceledException">The token was canceled.</exception>
+    private static async Task WaitForSignalAsync(Task changed, CancellationToken cancellationToken)
+    {
+        var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (cancellationToken.UnsafeRegister(static relay => ((TaskCompletionSource)relay!).TrySetResult(), resumed))
+        {
+            // The token detaches the continuation from the signal when the wait is abandoned: a signal no change completes for a long time does
+            // not keep one continuation per abandoned wait. Canceling it runs none of this wait's code (the relay resumes on the pool).
+            _ = changed.ContinueWith(
+                static (_, relay) => ((TaskCompletionSource)relay!).TrySetResult(),
+                resumed,
+                cancellationToken,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            await resumed.Task.ConfigureAwait(false);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
     }
 
     // A refusal of a rule of the state is read through the table that built the REST answer: the result says what the bot was answered.
@@ -218,7 +304,10 @@ public sealed class FakeDiscordInteractions
             Value = choice.Value,
         });
 
-    /// <summary>Disposes the client the fake lent to interactions; called once by <see cref="FakeDiscord.DisposeAsync"/>.</summary>
+    /// <summary>
+    /// Fails the pending waits with <see cref="ObjectDisposedException"/> and disposes the client the fake lent to interactions; called once by
+    /// <see cref="FakeDiscord.DisposeAsync"/>, after the fake is marked disposed.
+    /// </summary>
     internal void Close()
     {
         RestClient? client;
@@ -229,6 +318,8 @@ public sealed class FakeDiscordInteractions
             _client = null;
         }
 
+        // The source is never disposed: a wait still linking to it after the disposal must see it canceled, not throw on a disposed source.
+        _disposal.Cancel();
         client?.Dispose();
     }
 

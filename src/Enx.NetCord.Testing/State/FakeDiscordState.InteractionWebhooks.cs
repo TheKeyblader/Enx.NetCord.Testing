@@ -1,0 +1,305 @@
+namespace Enx.NetCord.Testing.State;
+
+// The token-scoped routes of an interaction (M2-03; ADR 0007, § 3 and 5; amendment 07B, § 1 to 4): the original response
+// (/webhooks/{application_id}/{token}/messages/@original), the followups (POST /webhooks/{application_id}/{token}) and the messages of the
+// interaction (/webhooks/{application_id}/{token}/messages/{message_id}). Like the callback, they take no StateCaller: the token gives the
+// scope, so neither GuildAccess nor the bot's membership is checked (ADR 0004, amendment 04B). Every rule is checked under the lock, against
+// the instant read once, before anything is allocated or written.
+internal sealed partial class FakeDiscordState
+{
+    /// <summary>How long an interaction token is valid (<c>receiving-and-responding.mdx:432</c>); compared, never waited for.</summary>
+    internal static readonly TimeSpan InteractionTokenLifetime = TimeSpan.FromMinutes(15);
+
+    /// <summary>
+    /// Reads a message of an interaction through its token: the original response when <paramref name="messageId"/> is <see langword="null"/>
+    /// (<c>@original</c>), otherwise the message with this ID if it is the original response or a followup of the interaction.
+    /// </summary>
+    /// <param name="webhookId">The <c>webhook_id</c> of the route: the application ID for an interaction.</param>
+    /// <param name="token">The token of the route.</param>
+    /// <param name="messageId">The message ID, or <see langword="null"/> for <c>@original</c>.</param>
+    /// <returns>The message, ephemeral or not, or the refusal (see <see cref="InteractionWebhookRefusal"/>).</returns>
+    internal InteractionWebhookOutcome GetInteractionWebhookMessage(ulong webhookId, string token, ulong? messageId)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+
+        lock (_gate)
+        {
+            if (ResolveInteractionTokenUnderLock(webhookId, token, ReadClock(), out var interaction) is { } refusal)
+            {
+                return InteractionWebhookOutcome.Refused(refusal);
+            }
+
+            return FindMessageOfInteractionUnderLock(interaction, messageId) is { } message
+                ? InteractionWebhookOutcome.Accepted(InteractionMessageSnapshotUnderLock(message))
+                : InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.UnknownMessage);
+        }
+    }
+
+    /// <summary>
+    /// Edits a message of an interaction through its token (<c>Edit Webhook Message</c>): the absent fields stay unchanged, the ephemeral state
+    /// never changes (<c>receiving-and-responding.mdx:479</c>), and a message still loading after a callback 5 is completed (<c>LOADING</c>
+    /// removed). Like any edit, it sets <c>edited_timestamp</c> and commits a <see cref="MessageEdited"/>. An edit that would leave the message
+    /// with nothing to show is refused (<see cref="InteractionWebhookRefusal.EmptyMessage"/>) before anything is written.
+    /// </summary>
+    /// <param name="webhookId">The <c>webhook_id</c> of the route.</param>
+    /// <param name="token">The token of the route.</param>
+    /// <param name="messageId">The message ID, or <see langword="null"/> for <c>@original</c>.</param>
+    /// <param name="input">The validated edit.</param>
+    /// <returns>The message after the edit, or the refusal.</returns>
+    internal InteractionWebhookOutcome EditInteractionWebhookMessage(ulong webhookId, string token, ulong? messageId, InteractionWebhookMessageInput input)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        ArgumentNullException.ThrowIfNull(input);
+
+        lock (_gate)
+        {
+            var now = ReadClock();
+            if (ResolveInteractionTokenUnderLock(webhookId, token, now, out var interaction) is { } refusal)
+            {
+                return InteractionWebhookOutcome.Refused(refusal);
+            }
+
+            if (FindMessageOfInteractionUnderLock(interaction, messageId) is not { } message)
+            {
+                return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.UnknownMessage);
+            }
+
+            if (WouldBeEmpty(message, input))
+            {
+                return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.EmptyMessage);
+            }
+
+            return InteractionWebhookOutcome.Accepted(ApplyInteractionEditUnderLock(message, input, now));
+        }
+    }
+
+    /// <summary>
+    /// Deletes a message of an interaction through its token and commits a <see cref="MessageDeleted"/> that says whether it was ephemeral
+    /// (amendment 07B, § 2). The interaction keeps the ID: its original response or followup then designates nothing.
+    /// </summary>
+    /// <param name="webhookId">The <c>webhook_id</c> of the route.</param>
+    /// <param name="token">The token of the route.</param>
+    /// <param name="messageId">The message ID, or <see langword="null"/> for <c>@original</c>.</param>
+    /// <returns>The message as it was, or the refusal.</returns>
+    internal InteractionWebhookOutcome DeleteInteractionWebhookMessage(ulong webhookId, string token, ulong? messageId)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+
+        lock (_gate)
+        {
+            if (ResolveInteractionTokenUnderLock(webhookId, token, ReadClock(), out var interaction) is { } refusal)
+            {
+                return InteractionWebhookOutcome.Refused(refusal);
+            }
+
+            if (FindMessageOfInteractionUnderLock(interaction, messageId) is not { } message)
+            {
+                return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.UnknownMessage);
+            }
+
+            var channel = _channels[message.ChannelId];
+            var snapshot = Snapshot(message, channel.GuildId);
+            var ephemeral = _ephemeralMessages.Remove(message.Id);
+            if (!ephemeral)
+            {
+                _messages.Remove(message.Id);
+                channel.MessageIds.Remove(message.Id);
+            }
+
+            Publish(new MessageDeleted(NextChangeNumber(), channel.GuildId, channel.Id, message.Id, ephemeral));
+            return InteractionWebhookOutcome.Accepted(snapshot);
+        }
+    }
+
+    /// <summary>
+    /// Sends a followup message (<c>Create Followup Message</c>, <c>receiving-and-responding.mdx:470-481</c>): a message of the bot in the
+    /// interaction's channel, with the type of the original response, ephemeral when the flag 64 is set (kept apart from the channel, like an
+    /// ephemeral response). The first followup after a callback 5, while the response is still loading, edits it instead and creates nothing;
+    /// its ephemeral flag is then ignored. The channel is checked first: gone with its messages, the followup is refused with
+    /// <see cref="InteractionWebhookRefusal.UnknownChannel"/> (amendment 07B, § 4, hypothesis).
+    /// </summary>
+    /// <param name="webhookId">The <c>webhook_id</c> of the route.</param>
+    /// <param name="token">The token of the route.</param>
+    /// <param name="input">The validated message (not empty: the structural validation refuses an empty one).</param>
+    /// <returns>The message created, or the loading response it completed, or the refusal.</returns>
+    internal InteractionWebhookOutcome CreateInteractionFollowup(ulong webhookId, string token, InteractionWebhookMessageInput input)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        ArgumentNullException.ThrowIfNull(input);
+
+        lock (_gate)
+        {
+            var now = ReadClock();
+            if (ResolveInteractionTokenUnderLock(webhookId, token, now, out var interaction) is { } refusal)
+            {
+                return InteractionWebhookOutcome.Refused(refusal);
+            }
+
+            if (!_channels.TryGetValue(interaction.Snapshot.ChannelId, out var channel))
+            {
+                return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.UnknownChannel);
+            }
+
+            if (interaction.Callback is { Type: InteractionCallbackKind.DeferredChannelMessageWithSource }
+                && interaction.ResponseMessageId is { } pendingId
+                && FindInteractionMessageUnderLock(pendingId) is { } pending
+                && (pending.Flags & LoadingFlag) != 0)
+            {
+                // "Functions as Edit Original Interaction Response" (l. 479): the loading message is completed, its ephemeral state kept.
+                return InteractionWebhookOutcome.Accepted(ApplyInteractionEditUnderLock(pending, input with { ChangeContent = true }, now));
+            }
+
+            var botId = _botId ?? throw new InvalidOperationException("The fake has no bot identity.");
+            var flags = (input.Flags ?? 0) & CallbackMessageFlags;
+            var ephemeral = (flags & EphemeralFlag) != 0;
+
+            var id = ResolveNewId(null, now);
+            _assigned.Add(id);
+            var message = new MessageEntity(id, channel.Id, botId, NextOrdinal())
+            {
+                Content = input.Content ?? string.Empty,
+                Tts = input.Tts,
+                Type = ResponseMessageType(interaction.Snapshot),
+                Flags = flags,
+            };
+            if (input.Embeds is { } embeds)
+            {
+                message.Embeds.AddRange(embeds);
+            }
+
+            message.Attachments.AddRange(AllocateAttachments(input.Attachments, now));
+            ApplyMentions(message, message.Content, channel.GuildId, input.AllowedMentions, repliedAuthorId: null);
+
+            if (ephemeral)
+            {
+                _ephemeralMessages.Add(id, message);
+            }
+            else
+            {
+                _messages.Add(id, message);
+                channel.MessageIds.Add(id);
+                if (channel.LastMessageId is not { } lastId || id > lastId)
+                {
+                    channel.LastMessageId = id;
+                }
+            }
+
+            interaction.FollowupIds.Add(id);
+            _interactionMessageIds.Add(id);
+
+            var snapshot = Snapshot(message, channel.GuildId);
+            Publish(new MessageCreated(NextChangeNumber(), snapshot, _users[botId].ToSnapshot(), AuthorMemberOf(channel, botId)));
+            return InteractionWebhookOutcome.Accepted(snapshot);
+        }
+    }
+
+    /// <summary>
+    /// Resolves the interaction of a token route, in this order: the webhook is the application (otherwise an ordinary webhook, none of which
+    /// exists yet: <c>10015</c>), the token was issued by this fake (<c>50027</c>, hypothesis against fauxcord's <c>10015</c>, ADR 0007, § 5),
+    /// it is less than 15 minutes old (exclusive bound: <c>50027</c>), and the interaction has an initial response (<c>10015</c>).
+    /// Call only under the lock.
+    /// </summary>
+    /// <returns>The refusal, or <see langword="null"/> with the interaction.</returns>
+    private InteractionWebhookRefusal? ResolveInteractionTokenUnderLock(ulong webhookId, string token, DateTimeOffset now, out InteractionEntity interaction)
+    {
+        interaction = null!;
+        if (_botId != webhookId)
+        {
+            return InteractionWebhookRefusal.UnknownWebhook;
+        }
+
+        if (!_interactionIdsByToken.TryGetValue(token, out var interactionId))
+        {
+            return InteractionWebhookRefusal.InvalidToken;
+        }
+
+        interaction = _interactions[interactionId];
+        if (now - interaction.Snapshot.CreatedAt >= InteractionTokenLifetime)
+        {
+            return InteractionWebhookRefusal.InvalidToken;
+        }
+
+        return interaction.Callback is null ? InteractionWebhookRefusal.NotAcknowledged : null;
+    }
+
+    /// <summary>
+    /// Finds a message of an interaction: its original response for <c>@original</c>, otherwise the named message only if it is the original
+    /// response or one of its followups (a token reads only the messages of its interaction, amendment 07B, § 2). A message gone, alone or
+    /// with its channel, is not found. Call only under the lock.
+    /// </summary>
+    private MessageEntity? FindMessageOfInteractionUnderLock(InteractionEntity interaction, ulong? messageId)
+    {
+        var id = messageId ?? interaction.ResponseMessageId;
+        if (id is not { } target)
+        {
+            return null;
+        }
+
+        if (messageId is not null && target != interaction.ResponseMessageId && !interaction.FollowupIds.Contains(target))
+        {
+            return null;
+        }
+
+        return FindInteractionMessageUnderLock(target) is { } message && _channels.ContainsKey(message.ChannelId) ? message : null;
+    }
+
+    /// <summary>
+    /// Whether an edit would leave the message with no content, embed or attachment. An edit that sends components or a poll (not modeled), or
+    /// that changes none of the three, is never refused.
+    /// </summary>
+    private static bool WouldBeEmpty(MessageEntity message, InteractionWebhookMessageInput input)
+    {
+        var editsContent = input.ChangeContent || input.Embeds is not null || input.RetainedAttachmentIds is not null || input.Attachments.Count > 0;
+        if (!editsContent || input.HasOtherParts)
+        {
+            return false;
+        }
+
+        var content = input.ChangeContent ? input.Content ?? string.Empty : message.Content;
+        var embedCount = input.Embeds?.Count ?? message.Embeds.Count;
+        var keptCount = input.RetainedAttachmentIds is { } retained
+            ? message.Attachments.Count(attachment => retained.Contains(attachment.Id))
+            : message.Attachments.Count;
+        return content.Length == 0 && embedCount == 0 && keptCount + input.Attachments.Count == 0;
+    }
+
+    /// <summary>
+    /// Applies an edit to a message of an interaction where it is (the ephemeral state never changes), completes a loading response, sets
+    /// <c>edited_timestamp</c> and commits a <see cref="MessageEdited"/>. Call only under the lock, after every check.
+    /// </summary>
+    private MessageSnapshot ApplyInteractionEditUnderLock(MessageEntity message, InteractionWebhookMessageInput input, DateTimeOffset now)
+    {
+        var channel = _channels[message.ChannelId];
+
+        // Allocated first: a fault of the generator leaves the message unchanged.
+        var added = AllocateAttachments(input.Attachments, now);
+        if (input.ChangeContent)
+        {
+            message.Content = input.Content ?? string.Empty;
+            ApplyMentions(message, message.Content, channel.GuildId, input.AllowedMentions, repliedAuthorId: null);
+        }
+
+        if (input.Embeds is { } embeds)
+        {
+            message.Embeds.Clear();
+            message.Embeds.AddRange(embeds);
+        }
+
+        if (input.RetainedAttachmentIds is { } retained)
+        {
+            message.Attachments.RemoveAll(attachment => !retained.Contains(attachment.Id));
+        }
+
+        message.Attachments.AddRange(added);
+        if (input.Flags is { } flags)
+        {
+            message.Flags = (message.Flags & ~SuppressEmbedsFlag) | (flags & SuppressEmbedsFlag);
+        }
+
+        message.Flags &= ~LoadingFlag;
+        message.EditedTimestamp = now;
+        var snapshot = Snapshot(message, channel.GuildId);
+        Publish(new MessageEdited(NextChangeNumber(), snapshot, _users[message.AuthorId].ToSnapshot(), AuthorMemberOf(channel, message.AuthorId)));
+        return snapshot;
+    }
+}

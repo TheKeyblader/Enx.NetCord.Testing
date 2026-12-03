@@ -42,6 +42,10 @@ internal sealed partial class FakeDiscordState
     // run asynchronously: completing it under the lock never runs a waiter under the lock.
     private TaskCompletionSource _interactionsObserved = NewInteractionObservation();
 
+    // Every message an interaction answered with or acts on: original responses (the component's message for 6 and 7) and followups. A fact
+    // about one of them wakes the waiters (Publish). IDs are never reused, so a deleted message may stay here.
+    private readonly HashSet<ulong> _interactionMessageIds = [];
+
     /// <summary>
     /// Creates a slash command interaction in one commit and publishes <see cref="InteractionCreated"/>. The request is checked
     /// against the state first: the channel exists, can hold messages and, in a guild, the bot is a member (ADR 0004, amendment 04B,
@@ -282,7 +286,16 @@ internal sealed partial class FakeDiscordState
             MessageSnapshot? response = null;
             if (interaction.ResponseMessageId is { } messageId && FindInteractionMessageUnderLock(messageId) is { } message)
             {
-                response = Snapshot(message, _channels.TryGetValue(message.ChannelId, out var channel) ? channel.GuildId : null);
+                response = InteractionMessageSnapshotUnderLock(message);
+            }
+
+            var followups = ImmutableArray.CreateBuilder<MessageSnapshot>(interaction.FollowupIds.Count);
+            foreach (var followupId in interaction.FollowupIds)
+            {
+                if (FindInteractionMessageUnderLock(followupId) is { } followup)
+                {
+                    followups.Add(InteractionMessageSnapshotUnderLock(followup));
+                }
             }
 
             return new InteractionOutcomeSnapshot(
@@ -291,9 +304,45 @@ internal sealed partial class FakeDiscordState
                 response,
                 interaction.Modal,
                 interaction.Choices,
-                [.. interaction.RefusedAttempts]);
+                [.. interaction.RefusedAttempts])
+            {
+                Followups = followups.ToImmutable(),
+            };
         }
     }
+
+    /// <summary>Whether this fake created an interaction with this ID: for the interaction controls, never for a handler of <c>Rest/</c>.</summary>
+    /// <param name="interactionId">The interaction ID.</param>
+    /// <returns><see langword="true"/> when the interaction exists.</returns>
+    internal bool HasInteraction(ulong interactionId)
+    {
+        lock (_gate)
+        {
+            return _interactions.ContainsKey(interactionId);
+        }
+    }
+
+    /// <summary>
+    /// Whether a committed change is about a message of an interaction (an original response or a followup): a waiter of the interactions must
+    /// then re-read it. Covers the facts that change what a snapshot shows of a message: created, edited (a pin included), deleted (alone or
+    /// in bulk) and its reactions. Call only under the lock, from <see cref="Publish"/>.
+    /// </summary>
+    private bool ConcernsInteractionMessageUnderLock(StateChange change) => _interactionMessageIds.Count > 0 && change switch
+    {
+        MessageCreated created => _interactionMessageIds.Contains(created.Message.Id),
+        MessageEdited edited => _interactionMessageIds.Contains(edited.Message.Id),
+        MessageDeleted deleted => _interactionMessageIds.Contains(deleted.MessageId),
+        MessagesBulkDeleted bulk => bulk.MessageIds.Any(_interactionMessageIds.Contains),
+        ReactionAdded reaction => _interactionMessageIds.Contains(reaction.MessageId),
+        ReactionRemoved reaction => _interactionMessageIds.Contains(reaction.MessageId),
+        ReactionsCleared cleared => _interactionMessageIds.Contains(cleared.MessageId),
+        ReactionEmojiCleared cleared => _interactionMessageIds.Contains(cleared.MessageId),
+        _ => false,
+    };
+
+    /// <summary>Projects a message of an interaction, ephemeral or not, with the guild of its channel. Call only under the lock.</summary>
+    private MessageSnapshot InteractionMessageSnapshotUnderLock(MessageEntity message)
+        => Snapshot(message, _channels.TryGetValue(message.ChannelId, out var channel) ? channel.GuildId : null);
 
     /// <summary>
     /// Keeps, with its interaction, an initial response that was refused before the state was reached (ADR 0007, amendment 07B, § 5): through
@@ -328,8 +377,9 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Wakes the waiters of the interactions: completes the current signal and arms the next one. Its continuations run asynchronously, so
     /// no waiter runs under the lock; a woken waiter takes its next picture once the lock is released. Called by
-    /// <see cref="RespondToInteraction"/>, <see cref="RecordInteractionCallbackRefusal"/> and <see cref="RemoveChannelUnderLock"/> (a channel
-    /// that leaves takes the messages of its interactions with it). Call only under the lock.
+    /// <see cref="RespondToInteraction"/>, <see cref="RecordInteractionCallbackRefusal"/>, <see cref="RemoveChannelUnderLock"/> (a channel
+    /// that leaves takes the messages of its interactions with it) and <see cref="Publish"/> for every fact about a message of an interaction
+    /// (the token routes, and the channel routes on these messages: edit, delete, bulk delete, pins, reactions). Call only under the lock.
     /// </summary>
     private void SignalInteractionsObservedUnderLock()
     {
@@ -431,6 +481,7 @@ internal sealed partial class FakeDiscordState
         var callback = new InteractionCallbackValue(input.Type, input.Data, now, deferred, ephemeral, input.Entry);
         interaction.Callback = callback;
         interaction.ResponseMessageId = id;
+        _interactionMessageIds.Add(id);
 
         var snapshot = Snapshot(message, channel.GuildId);
         Publish(new MessageCreated(NextChangeNumber(), snapshot, _users[botId].ToSnapshot(), AuthorMemberOf(channel, botId)));
@@ -458,6 +509,7 @@ internal sealed partial class FakeDiscordState
         var callback = new InteractionCallbackValue(input.Type, input.Data, now, deferred, ephemeral, input.Entry);
         interaction.Callback = callback;
         interaction.ResponseMessageId = message.Id;
+        _interactionMessageIds.Add(message.Id);
         if (deferred || input.Message is not { } data)
         {
             // Nothing to write (a 6, or a 7 whose data is absent or null), but the message is still returned: the spec requires

@@ -171,6 +171,13 @@ internal sealed class InteractionEntity(InteractionSnapshot snapshot, ImmutableA
     /// <summary>Gets or sets the ID of the original response (the message of a callback 4 or 5, the component's message for 6 and 7).</summary>
     internal ulong? ResponseMessageId { get; set; }
 
+    /// <summary>
+    /// Gets the IDs of the followup messages, in creation order (M2-03). An ID stays once its message is deleted, with the message or with its
+    /// channel: it then designates nothing, and the snapshot lists only the followups that still exist. The first followup after a callback 5
+    /// edits the loading message instead of creating one, so it is not listed here.
+    /// </summary>
+    internal List<ulong> FollowupIds { get; } = [];
+
     /// <summary>Gets or sets the modal shown by a callback 9.</summary>
     internal InteractionModalValue? Modal { get; set; }
 
@@ -368,4 +375,80 @@ internal sealed record InteractionOutcomeSnapshot(
     MessageSnapshot? Response,
     InteractionModalValue? Modal,
     ImmutableArray<AutocompleteChoiceValue>? Choices,
-    ImmutableArray<InteractionCallbackRefusalRecord> RefusedAttempts);
+    ImmutableArray<InteractionCallbackRefusalRecord> RefusedAttempts)
+{
+    /// <summary>Gets the followup messages that still exist, in their current state and in creation order (M2-03).</summary>
+    internal ImmutableArray<MessageSnapshot> Followups { get; init; } = [];
+}
+
+// ----- Token-scoped routes: original response and followups (ADR 0007, § 3 and 5; amendment 07B, § 1 to 4) ---------------------------
+
+/// <summary>
+/// Why a token-scoped route of an interaction (<c>/webhooks/{webhook_id}/{webhook_token}…</c> with <c>webhook_id</c> = the application) was
+/// refused, checked in this order: the webhook, the token, the initial response, then what the route names.
+/// </summary>
+internal enum InteractionWebhookRefusal
+{
+    /// <summary><c>webhook_id</c> is not the application: an ordinary webhook, none of which exists before M4-REST-02: 404 <c>10015</c>.</summary>
+    UnknownWebhook,
+
+    /// <summary>No interaction of this fake has the token, or its 15 minutes have passed (ADR 0007, § 5): 401 <c>50027</c>.</summary>
+    InvalidToken,
+
+    /// <summary>The interaction has no initial response yet (ADR 0007, § 5): 404 <c>10015</c>.</summary>
+    NotAcknowledged,
+
+    /// <summary>A followup is sent after the interaction's channel left the state (amendment 07B, § 4, hypothesis): 404 <c>10003</c>.</summary>
+    UnknownChannel,
+
+    /// <summary>
+    /// The message is not one of the interaction (its original response or a followup), does not exist (any more, with its channel too), or the
+    /// callback created none (8, 9, 12): 404 <c>10008</c>.
+    /// </summary>
+    UnknownMessage,
+
+    /// <summary>An edit would leave the message with no content, embed, attachment, component or poll: 400 <c>50006</c>.</summary>
+    EmptyMessage,
+}
+
+/// <summary>
+/// The message part of a followup (<c>IncomingWebhookRequestPartial</c>) or of an edit through the token (<c>IncomingWebhookUpdateRequestPartial</c>),
+/// as validated. For an edit the absent fields stay unchanged (<see cref="ChangeContent"/>, <see cref="Embeds"/> and
+/// <see cref="RetainedAttachmentIds"/> <see langword="null"/>). Components and polls are accepted but not modeled: <see cref="HasOtherParts"/>
+/// only keeps an edit that sends them from being refused as empty.
+/// </summary>
+/// <param name="Content">The content, or <see langword="null"/>.</param>
+/// <param name="ChangeContent">Whether <c>content</c> was sent.</param>
+/// <param name="Tts">Whether a followup is text-to-speech (an edit ignores it).</param>
+/// <param name="Flags">The flags sent, or <see langword="null"/>.</param>
+/// <param name="Embeds">The embeds, or <see langword="null"/> when <c>embeds</c> was not sent (or was <c>null</c> for a followup).</param>
+/// <param name="AllowedMentions">The allowed mentions, or <see langword="null"/> to allow everything.</param>
+/// <param name="Attachments">The uploaded files, in index order.</param>
+/// <param name="RetainedAttachmentIds">The existing attachments to keep (an edit), or <see langword="null"/> when <c>attachments</c> was not sent.</param>
+/// <param name="HasOtherParts">Whether non-empty <c>components</c> or a <c>poll</c> were sent.</param>
+internal sealed record InteractionWebhookMessageInput(
+    string? Content,
+    bool ChangeContent,
+    bool Tts,
+    int? Flags,
+    IReadOnlyList<EmbedValue>? Embeds,
+    AllowedMentionsValue? AllowedMentions,
+    IReadOnlyList<NewAttachment> Attachments,
+    IReadOnlyList<ulong>? RetainedAttachmentIds,
+    bool HasOtherParts);
+
+/// <summary>The outcome of a token-scoped route: the message read, created or changed (or deleted, as it was), or the refusal.</summary>
+/// <param name="Refusal">The refusal, or <see langword="null"/> when accepted.</param>
+/// <param name="Message">The message, or <see langword="null"/> when refused.</param>
+internal sealed record InteractionWebhookOutcome(InteractionWebhookRefusal? Refusal, MessageSnapshot? Message)
+{
+    /// <summary>Gets a refused outcome.</summary>
+    /// <param name="refusal">The refusal.</param>
+    /// <returns>The outcome.</returns>
+    internal static InteractionWebhookOutcome Refused(InteractionWebhookRefusal refusal) => new(refusal, null);
+
+    /// <summary>Gets an accepted outcome.</summary>
+    /// <param name="message">The message.</param>
+    /// <returns>The outcome.</returns>
+    internal static InteractionWebhookOutcome Accepted(MessageSnapshot message) => new(null, message);
+}

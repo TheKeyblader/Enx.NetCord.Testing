@@ -114,8 +114,20 @@ internal sealed partial class FakeDiscordState
     /// <summary>Allocates the next change number. Call only under the lock, once the mutation is applied.</summary>
     private long NextChangeNumber() => ++_lastChangeNumber;
 
-    /// <summary>Queues a committed change if the Gateway is subscribed; otherwise nothing is retained.</summary>
-    private void Publish(StateChange change) => _subscriber?.Write(change);
+    /// <summary>
+    /// Queues a committed change if the Gateway is subscribed; otherwise nothing is retained. A change of a message of an interaction (its
+    /// original response or a followup, whoever made it: a token route or a channel route, bulk deletes included) also wakes the waiters of the
+    /// interactions (ADR 0007, § 4), under the lock of the commit and without running them (see <see cref="SignalInteractionsObservedUnderLock"/>).
+    /// </summary>
+    private void Publish(StateChange change)
+    {
+        if (ConcernsInteractionMessageUnderLock(change))
+        {
+            SignalInteractionsObservedUnderLock();
+        }
+
+        _subscriber?.Write(change);
+    }
 
     // ----- IDs, time, ordinals (call only under the lock) -----------------------------------
 
