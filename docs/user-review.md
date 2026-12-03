@@ -239,7 +239,9 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   `default_sort_order` ; `default_tag_setting` invalide ⇒ `50035` `BASE_TYPE_CHOICES` ; tags et
   `flags` acceptés sans effet visible ; `{"type":14}` et `{"type":16}` ⇒ `50035` `type`
   ~~`CHANNEL_TYPE_INVALID`~~ `BASE_TYPE_CHOICES` « Value must be one of (<types permis>,). »
-  (observé pour `{"type":2}`, UR-004 § 2 ; fake aligné par PAR-ERR-03B) (tests
+  (observé pour `{"type":2}`, UR-004 § 2 ; fake aligné par PAR-ERR-03B ; mais un forum, non
+  convertible, recevra `CHANNEL_TYPE_CHANGE_INVALID` après PAR-ERR-03G, observé sur un vocal ;
+  et la création de type 14 ⇒ 400 `50024`, observé UR-004 2ᵉ exécution § 12.b) (tests
   `Rest/Channels/ModifyChannelTypeTests.cs`, `State/ChannelUpdateStateTests.cs`) ; 8 ⇒ hypothèses
   de l'amendement 05C de l'ADR 0005 : `rate_limit_per_user` seul (`topic` > 1024 jugé en phase 2,
   E9) ; `name` à deux codes (`BASE_TYPE_BAD_LENGTH`, `CHANNEL_NAME_INVALID`, E12) ; `type`
@@ -1171,7 +1173,12 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   13.a) ; **démentis** : salon non convertible (vocal) ⇒ `CHANNEL_TYPE_CHANGE_INVALID` « This
   channel's type cannot be changed » et non `(2,)` ; création de type 14 ⇒ 400 `50024`, pas de
   liste ; `type` hors énumération ⇒ `ENUM_TYPE_COERCE` seul, pas la liste de la spec. Le fake
-  sera aligné par PAR-ERR-03G. Reste à décider : garder `(0, 5)` tant que `NEWS` n'est pas
+  sera aligné par PAR-ERR-03G. M1-ADR-05F ajoute deux décisions, sondées par MP-UR004C :
+  (a) l'énumération de `type` devient celle des docs (0-5, 10-16) : les types 1, 3, 10, 11, 12
+  passent la phase 1 et reçoivent ensuite `BASE_TYPE_CHOICES`/`CHANNEL_TYPE_CHANGE_INVALID` au
+  `PATCH`, `50024` à la création (alternative : liste de la spec + 16, qui leur rendrait
+  `ENUM_TYPE_COERCE`) ; (b) seul `type` coupe la phase 1 (alternative : toute erreur de
+  conversion coupe les contraintes, sur toutes les routes). Reste à décider : garder `(0, 5)` tant que `NEWS` n'est pas
   modélisé (écart assumé), ou rendre `(0,)` par défaut (une guilde sans fonctionnalités, comme
   la plupart des guildes de test). Restent hypothèses : `icon` d'un group DM (UR-022), format des
   listes de chaînes et à une valeur hors `type`.
@@ -1223,8 +1230,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   - 9 `{"rate_limit_per_user":-1}` sur un DM ⇒ 200 inchangé (conforme : clé ignorée).
   - 10 `GET /guilds/$G1?with_counts=maybe` ⇒ **`BOOLEAN_TYPE_CONVERT` « Must be either true or
     false. »** (même message que le corps).
-  - 11.b `{"type":0}` sur un salon vocal ⇒ **`CHANNEL_TYPE_CHANGE_INVALID` « This channel's type
-    cannot be changed »**.
+  - 11.b `{"type":0}` sur un salon vocal ⇒ 400 `50035`, `type` : **`CHANNEL_TYPE_CHANGE_INVALID`
+    « This channel's type cannot be changed »** (sans point final).
   - 12.a création `{"name":""}` ⇒ les deux codes (conforme) ; 12.b création de type 14 ⇒
     **400 `50024` « Cannot execute action on this channel type »**, sans arbre `errors`.
   - 13.b retour en type 0 ⇒ 200.
