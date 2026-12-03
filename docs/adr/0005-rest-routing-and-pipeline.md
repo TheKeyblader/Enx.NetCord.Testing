@@ -3,7 +3,8 @@
 - **Statut** : Acceptée
 - **Date** : 2026-11-26
 - **Auteur** : agent `architect`
-- **Tâches liées** : M1-ADR-03, M1-ADR-04, M1-ADR-05, M1-ADR-06, M1-03, M1-04, M1-REST-01 à M1-REST-09, M6-02
+- **Tâches liées** : M1-ADR-03, M1-ADR-04, M1-ADR-05, M1-ADR-06, M1-03, M1-04, M1-REST-01 à M1-REST-09, M6-02 ;
+  amendement 05C : M1-ADR-05C, M1-03C, PAR-ERR-03B à PAR-ERR-03E
 
 ## Contexte
 
@@ -119,6 +120,13 @@ un doublon ou une ambiguïté fait échouer le contrôle de la table, pas le pre
    Pas d'attente, de sérialisation ni de journalisation sous le verrou de l'état. Vérifier
    l'annulation avant commit ; une annulation après commit ne l'annule pas.
 
+> **[Amendement 05C](#amendement-05c--résolution-avant-validation-validation-en-deux-phases)
+> (proposé, 2026-12-03, d'après UR-004).** Une étape **2 bis** s'insère : une route sous
+> `/channels/{channel_id}` ou `/guilds/{guild_id}` résout ce salon ou cette guilde, accès compris
+> (`10003`, `10004`, `50001`), **avant** l'étape 3. L'étape 3 devient la phase 1 de la validation
+> et connaît la nature du salon résolu ; les refus qui lisent l'état forment la phase 2, dans
+> l'opération d'état de l'étape 4, qui résout de nouveau sous son verrou.
+
 **Contrat producteur de `Recorded` (M1-04).** Une entrée terminale détachée **par `SendAsync`**,
 retries compris : méthode, chemin expurgé, template résolu et paramètres si connus, query, corps de requête
 lu, issue (réponse / non implémentée / faute / annulation), indication d'effet appliqué,
@@ -176,6 +184,11 @@ idempotente et sans affecter une règle ultérieure. Une fois prise, elle reste 
 même si la tentative est annulée ; entre appels concurrents, le test doit séquencer si le
 gagnant importe. Erreur ou 429 : court-circuit sans fait métier. Délai : attendre via le
 `TimeProvider` du fake et le `CancellationToken`, puis exécuter le handler normal **une fois**.
+
+> **[Amendement 05C](#amendement-05c--résolution-avant-validation-validation-en-deux-phases),
+> § 4 (proposé).** L'interception garde sa place, juste avant le handler. Une requête vers un
+> salon ou une guilde inconnus ou hors du bot est refusée à l'étape 2 bis et ne consomme donc
+> plus de règle.
 
 **Barrière d'armement du délai.** Pour un délai positif, l'effet consommé crée un timer à
 échéance finie via `TimeProvider.CreateTimer`, déjà armé au retour de cet appel. Il n'arme
@@ -364,3 +377,603 @@ et `Error.Code == 0` ; le statut enregistré est alors `404`, pas `null`.
 - Pas de nouvelle tâche : inventaire et branchement du gestionnaire font partie du noyau
   M1-03 et de la création des clients ; les implémentations M1-04, M1-REST et M6-02 restent
   distinctes. Aucune dépendance réseau, runtime ou à un framework de test ajoutée.
+
+---
+
+## Amendement 05C — Résolution avant validation, validation en deux phases
+
+- **Statut** : Proposé
+- **Date** : 2026-12-03
+- **Auteur** : agent `architect`
+- **Tâche** : M1-ADR-05C (suite d'UR-004, observé le 2026-12-03 par l'outil de sonde)
+
+> Homonyme : l'ADR 0004 a aussi un « amendement 05C » (seed d'un message épinglé, tâche
+> M1-REST-05C). Celui-ci se cite « amendement 05C de l'ADR 0005 ».
+
+### Contexte
+
+UR-004 est le premier point tranché contre le vrai Discord. Sur `PATCH /channels/{channel_id}` :
+
+| Requête | Observé | Ce que faisait le fake |
+| --- | --- | --- |
+| `{"rate_limit_per_user":-1}` sur `/channels/1` | 404 `10003` | 400 `50035` |
+| le même corps sur un salon d'une guilde sans le bot | 403 `50001` | 400 `50035` |
+| `{"name":"","rate_limit_per_user":-1,"type":2}` sur un salon texte | un seul 400 `50035` : `name` (`BASE_TYPE_BAD_LENGTH` **et** `CHANNEL_NAME_INVALID` « Channel name cannot be "" ») et `rate_limit_per_user` (`NUMBER_TYPE_MIN`), **sans** `type` | `rate_limit_per_user` seul |
+| `{"type":2}` seul, guilde sans `NEWS` | `type` : `BASE_TYPE_CHOICES` « Value must be one of (0,). » | `CHANNEL_TYPE_INVALID` |
+| `{"parent_id":"1"}` seul | `parent_id` : `CHANNEL_PARENT_INVALID` « Category does not exist » | conforme |
+
+Trois faits en découlent : Discord **résout le salon et vérifie l'accès avant de lire la forme du
+corps** ; il réunit dans un seul arbre la forme du corps et une règle qui dépend de la nature du
+salon (le nom vide n'est refusé qu'à un salon de guilde) ; les refus qui lisent l'état (`type`,
+`parent_id`) viennent ensuite, seuls.
+
+État du code à `4b47745` :
+
+- `Rest/RestPipeline.cs:142-178` suit le texte initial : validateur (étape 3), interception, puis
+  handler. C'est l'opération d'état du handler qui résout le salon (`GuildAccess`, sous le verrou).
+- Le validateur ne connaît pas le salon. `ChannelValidators.ValidateChannelPatch` valide donc un
+  DM avec le schéma de guilde (« a known gap »), laisse passer le nom vide et lit `icon` « sans
+  refuser » (`IconInvalid`), à charge pour l'état de trancher
+  ([ADR 0013](0013-channel-hierarchy-and-types.md), § 1 ;
+  [ADR 0014](0014-private-channels-dm-and-group-dm.md), § 4).
+- L'état rend un seul `StateFailure`, le premier dans l'ordre `type`, `parent_id`, `name`…
+- `ChannelValidators.AddChoices` écrit `(1, 2)` ; pour une seule valeur il écrirait `(0)`.
+
+Sources : `discord-api-spec` @ `65423001`. Le corps de `PATCH /channels/{channel_id}` est une union
+de quatre schémas (`anyOf`, `x-discord-union: oneOf`) : `UpdateDMRequestPartial` (`name` 0-100,
+nullable), `UpdateGroupDMRequestPartial` (`name`, `icon`), `UpdateGuildChannelRequestPartial`
+(`name` 1-100, `topic` ≤ 4096, `type` dans `[0, 2, 4, 5, 13, 14, 15]`…) et
+`UpdateThreadRequestPartial`. Le membre de l'union ne se choisit qu'une fois le salon connu, ce
+que l'observation confirme : `BASE_TYPE_BAD_LENGTH` « between 1 and 100 » est la borne du schéma de
+guilde. La borne de `topic` y est 4096 pour tout salon : la limite de 1024 d'un salon texte n'est
+pas dans le schéma.
+
+**Ce que rien ne dit** : si la règle vaut hors de cette route ; où tombent un JSON illisible
+(`50109`) et une query mal formée ; si une ressource secondaire du chemin (message, rôle, membre)
+est cherchée avant ou après la forme du corps.
+
+### Options
+
+**Portée de « résolution avant validation ».**
+
+- *A — Cette route seule.* Rien d'extrapolé. Mais l'ordre observé a toutes les chances de venir
+  de la couche d'accès de Discord, pas de ce handler : les 48 autres routes de salon et de guilde
+  garderaient un ordre désormais **improbable**. Il n'y a qu'une observation : le point 6
+  d'UR-001 est répondu par UR-004 § 3, ce n'est pas une seconde preuve.
+- *B — La famille `/channels/{channel_id}`* (trois routes). Même défaut, à peine réduit.
+- *C — Le conteneur d'accès* : la guilde ou le salon qui ouvre le chemin, celui que `GuildAccess`
+  résout déjà pour chaque famille. Les ressources secondaires restent au handler.
+- *D — Toute ressource nommée par le chemin* (message, rôle, membre, emoji…) avant la validation.
+  Rien ne l'appuie, et un `PATCH` de message mal formé sur un message inconnu changerait de
+  réponse sans observation.
+- *E — Tout le pipeline*, routes à jeton comprises. L'[ADR 0007](0007-interaction-model.md) fixe
+  l'ordre de ces routes par d'autres hypothèses (UR-005, UR-041), et elles n'ont pas de conteneur
+  d'accès (amendement 04B de l'ADR 0004, § 2).
+
+**Mécanisme.**
+
+- *M1 — Une étape de portée dans le pipeline.* La liaison de route déclare son conteneur ; le
+  pipeline le résout par une lecture d'état, puis valide hors verrou. L'opération d'état du
+  handler résout de nouveau sous son verrou.
+- *M2 — Valider sous le verrou*, le validateur passé en rappel à l'opération d'état. Une seule
+  résolution, mais l'état appellerait du code de `Rest/` (JSON, `FormErrors`) sous son verrou, et
+  l'interception, qui peut attendre (`Delay`), ne peut pas se placer entre validation et écriture.
+- *M3 — Tout dans le handler* : résoudre, valider, écrire. L'interception passerait alors avant
+  la validation (un `50035` consommerait une règle), et le pipeline ne saurait plus quels refus
+  il a rendus lui-même (ADR 0007, amendement 07B, § 5).
+
+### Décision
+
+**Portée C, mécanisme M1.** Dans la suite, « § N » désigne une section de cet amendement.
+
+#### 1. Portée
+
+**Une route dont le template commence par `/channels/{channel_id}` ou `/guilds/{guild_id}`
+résout ce salon ou cette guilde, accès compris, avant de valider quoi que ce soit d'autre.**
+C'est sa *portée*. La réponse d'un salon ou d'une guilde inconnus ou hors du bot ne dépend donc
+plus du corps ni de la query : 404 `10003`, 404 `10004` ou 403 `50001`, selon le tableau de
+l'amendement 04B de l'ADR 0004 (§ 2), qui ne change pas.
+
+| Routes | Portée | Statut |
+| --- | --- | --- |
+| `PATCH /channels/{channel_id}` | le salon | **observé** (UR-004) |
+| `GET`, `DELETE /channels/{channel_id}` et tout `/channels/{channel_id}/…` (messages, pins, réactions, typing, destinataires) | le salon | extrapolation (§ 6, E1) |
+| `/guilds/{guild_id}` et tout `/guilds/{guild_id}/…` (salons, membres, rôles, bans) | la guilde, avec le profil de sa famille | extrapolation (E2) |
+| `/applications/{application_id}/guilds/{guild_id}/commands…` | aucune : inchangé | hypothèse existante (E5) |
+| Routes à jeton : callback, `/webhooks/{webhook_id}/{webhook_token}…` | aucune : inchangé | hypothèse existante (E6) |
+| `/users/…`, `/applications/{application_id}/commands…` | aucune : pas de conteneur d'accès | — |
+
+- **Pourquoi étendre aux deux préfixes.** `10003` et `50001` sont les réponses de la couche qui
+  charge le salon et contrôle l'accès : c'est elle qui est passée avant le corps, et rien ne la
+  lie au `PATCH`. La guilde est le même contrôle un cran plus haut. Garder « validation d'abord »
+  sur ces routes, ce serait maintenir une hypothèse que la seule observation disponible dément.
+- **Une source tierce, indépendante, va dans le même sens sur une autre route.** fauxcord
+  @ `39a4b3f1` (`src/routes/channel-messages.ts:118-143`) résout le salon de
+  `POST /channels/:channelId/messages` et rend `Unknown Channel` avant de lire le corps. Un tiers
+  ne tranche rien (`docs/parity/README.md`) : E1 et E2 restent des extrapolations.
+- **Pourquoi s'arrêter au conteneur.** Une ressource secondaire (message, rôle, membre,
+  utilisateur banni) n'est pas un contrôle d'accès : le handler la cherche, donc après la
+  phase 1. Un `PATCH` mal formé d'un message inconnu, dans un salon visible, reste un `50035`.
+- **Pourquoi pas les commandes de guilde.** Leur conteneur est l'application, et leur `50001`
+  est une assimilation du scope `applications.commands` (amendement 04B). Trop peu analogue pour
+  extrapoler : elles gardent l'ordre actuel jusqu'à UR-048.
+- **Routes futures** (threads, webhooks de salon, invitations, emojis de guilde…) : même règle
+  dès que le template commence par l'un des deux préfixes. Une route dont le salon ou la guilde
+  est ailleurs dans le chemin (`/stage-instances/{channel_id}`) décide en l'implémentant ; le
+  mécanisme accepte n'importe quel paramètre.
+
+#### 2. Étape 2 bis : la portée
+
+Les numéros du texte initial restent valables : la nouvelle étape s'insère sans en déplacer.
+
+| Étape | Contenu | Refus |
+| --- | --- | --- |
+| 1, 2 | inchangées ; le corps est **lu** (octets) à la fin de l'étape 2, comme aujourd'hui | 404 et 405 code `0`, 401, route non implémentée |
+| **2 bis** | portée : lecture de l'ID, puis résolution et accès, par une lecture d'état | `50035` (ID de portée mal formé), `10003`, `10004`, `50001` |
+| 3 | validation, **phase 1** (§ 3), hors verrou | `50109`, un `50035` qui réunit tout, `50006`, `10014` |
+| 4 | interception, puis handler : **une** opération d'état, qui résout de nouveau puis applique la **phase 2** | effet ; refus d'état |
+| 5, 6 | inchangées | — |
+
+- **Déclarée par la liaison.** `RouteBinding` porte un `RouteScope` facultatif : le nom du
+  paramètre et, pour une guilde, le profil de sa famille (`Hidden` pour `/guilds/{guild_id}` et
+  `…/preview`, `Denied` pour le reste). Une route sans portée saute l'étape.
+- **Le pipeline lit l'ID de portée**, une fois. Mal formé, il rend le `50035` de champ que rend
+  aujourd'hui le validateur (`FormValidation`), avant toute lecture d'état. Les validateurs ne
+  relisent plus ce paramètre : ils lisent `request.Scope.Id`.
+- **Une lecture d'état, pas une seconde règle.** `ResolveChannelScope` et `ResolveGuildScope`
+  prennent le verrou de l'[ADR 0003](0003-state-model-and-concurrency.md), appellent le **même**
+  `GuildAccess` que les opérations, et rendent une valeur détachée ou un `StateFailure`, traduit
+  par `DiscordError.FromStateFailure`. L'appelant est `StateCaller.Bot`, comme partout dans
+  `Rest/`. Le verrou est relâché avant la validation.
+- **Seuls des faits qui ne changent pas sortent.** Pour un salon : son ID et son `ChannelSchema`,
+  le membre de l'union de la spec qu'il prend (`Guild`, `Dm`, `GroupDm`, plus tard `Thread`).
+  Un ID n'est jamais réattribué et aucune conversion ne fait changer un salon de schéma
+  (ADR 0013, § 5 : texte ↔ annonces). Ni type, ni nom, ni parent : ce qui peut changer entre
+  l'étape 2 bis et le commit appartient à la phase 2. Pour une guilde : son ID.
+- **L'opération d'état résout de nouveau**, sous son verrou, avec le même helper. C'est la règle
+  du texte initial (« une validation préliminaire hors verrou ne dispense jamais de ces
+  contrôles ») : entre les deux, le salon peut être supprimé ou le bot quitter la guilde, par un
+  autre client ou pendant un effet `Delay`. Aucun code n'est dupliqué ; une recherche de
+  dictionnaire est faite deux fois.
+- **Journal et refus.** Un refus de portée est une réponse du pipeline : en-têtes de quota
+  ordinaires, entrée de journal avec le corps lu, et le crochet de refus de l'amendement 07B
+  (ADR 0007) comme pour un refus de validation. La seule route qui a ce crochet n'a pas de portée.
+
+*Le profil d'une guilde est écrit deux fois*, dans la liaison et dans l'opération d'état. Après
+cet amendement, celui de l'opération ne se voit par REST que dans une course. Deux gardes : un
+test d'architecture compare le profil de chaque liaison au tableau de l'amendement 04B, par
+template ; un test par famille joue la course avec un effet `Delay` (exemple plus bas) et exige
+la réponse que l'étape 2 bis aurait rendue.
+
+*Rejeté : passer à l'opération un jeton prouvant la résolution,* pour ne chercher qu'une fois. Il
+faudrait un numéro de version par salon et par adhésion pour l'invalider ; le gain est une
+recherche de dictionnaire.
+
+#### 3. Validation en deux phases
+
+| | Phase 1 | Phase 2 |
+| --- | --- | --- |
+| Où | étape 3, validateur de la route, hors verrou, avant l'interception | étape 4, dans l'opération d'état, sous le verrou |
+| Lit | la requête, et les faits immuables de la portée | l'état |
+| Rend | **un** `50035` qui réunit toutes ses erreurs de champ ; ou `50109`, `50006`, `10014` | **un** refus, le premier dans l'ordre documenté de l'opération |
+| Exemples | types, longueurs, bornes et énumérations du schéma ; champ requis ; nom vide d'un salon de guilde ; `icon` d'un group DM | ressource secondaire (`10008`, `10007`, `10011`) ; `type` ; `parent_id` ; bornes par type (`topic` > 1024, `user_limit`, `30052`) ; limites ; permissions |
+
+**Critère de classement.** Une règle va en phase 1 si elle se décide avec la requête et le
+schéma de la portée, **et** si le schéma de la spec l'exprime ou qu'une observation l'y place.
+Tout ce qui lit une donnée modifiable va en phase 2. Dans le doute, phase 2, avec un point
+utilisateur : un refus d'état seul est le comportement actuel.
+
+- **Le validateur choisit son schéma par `request.Scope.ChannelSchema`.** Pour
+  `PATCH /channels/{channel_id}` :
+
+  | Schéma | Champs lus | Le reste |
+  | --- | --- | --- |
+  | `Guild` | ceux de `UpdateGuildChannelRequestPartial`, comme aujourd'hui ; `name` : 1 à 100 | — |
+  | `Dm` | `name` (0 à 100, nullable) | clés ignorées sans être validées (E8) |
+  | `GroupDm` | `name` (0 à 100, nullable), `icon` (`null` ou image, sinon `IMAGE_INVALID`) | clés ignorées sans être validées (E8) |
+
+  La lacune « un DM validé avec le schéma de guilde » disparaît, ainsi que l'indicateur
+  `IconInvalid` et le refus d'état `InvalidChannelIcon` : une icône invalide est une erreur de
+  phase 1 du schéma `GroupDm`, réunie aux autres.
+- **Nom d'un salon de guilde.** Un nom vide reçoit, dans cet ordre, `BASE_TYPE_BAD_LENGTH` « Must
+  be between 1 and 100 in length. » puis `CHANNEL_NAME_INVALID` « Channel name cannot be "" » dans
+  le même `_errors` (observé). Un nom de plus de 100 caractères reçoit le premier seul. Le fake ne
+  normalise pas les noms : seule la chaîne vide produit `CHANNEL_NAME_INVALID`. Une aide unique
+  porte la règle ; `POST /guilds/{guild_id}/channels` s'en sert aussi (E12).
+- **L'état garde ses invariants.** `InvalidChannelName` reste vérifié par l'état pour tout
+  appelant, seed compris (ADR 0013, § 2) ; par REST, la phase 1 l'a déjà refusé.
+- **`StateFailure` ne devient pas une liste.** La phase 2 rend un refus, comme observé : `type`
+  est arrivé seul, `parent_id` aussi. Ordre de `UpdateChannel`, tel que REST le voit : `type`,
+  `parent_id`, `topic`, `bitrate`, `user_limit` (le nom garde sa place dans l'opération, pour le
+  seed). `StateFailure` gagne un champ facultatif, `Choices` (§ 5), sur le modèle
+  de `Limit`. L'arbre `errors` à plusieurs branches est celui de la phase 1, construit par
+  `FormErrors` ; celui de la phase 2 n'a qu'une feuille.
+- **Les refus qui ne sont pas des `50035`** restent où ils sont : `50006` (message vide) et
+  `10014` (emoji mal formé) sont rendus par des validateurs, donc en phase 1, après la portée.
+
+#### 4. Interception et quotas
+
+**`Intercept` ne bouge pas : après la phase 1, juste avant le handler.** Une règle vise toujours
+« la prochaine tentative éligible » ; est éligible une tentative que le handler aurait reçue.
+S'ajoute donc un cas à ceux du texte initial : **une requête vers un salon ou une guilde inconnus
+ou hors du bot ne consomme pas de règle**, comme un corps invalide n'en consomme pas.
+
+- Avant cet amendement, cette requête consommait la règle (le `10003` venait du handler). Un test
+  qui arme `RestEffect.Error` puis vise par erreur un salon absent recevait l'erreur injectée et
+  passait ; il reçoit maintenant `10003`, et la règle reste armée.
+- Un effet `Delay` attend entre la phase 1 et le handler. Ce que le test change pendant le délai
+  est vu par l'opération d'état, qui résout de nouveau.
+
+*Rejeté : intercepter avant la portée,* « comme un vrai 429 ». `Intercept` n'est pas le limiteur
+de Discord : il sert à faire échouer un appel par ailleurs bon, et masquerait une faute de seed.
+
+**Quotas (M6-02).** Le contrôle des buckets ira, lui, **avant** l'étape 2 bis, après
+l'authentification : hypothèse, Discord compte une requête dans son bucket quelle que soit sa
+réponse. Elle se vérifie sans nouvelle requête (§ 6, E13). Cet amendement n'ajoute aucun quota.
+
+#### 5. `BASE_TYPE_CHOICES` pour `type`
+
+`InvalidChannelType` devient : 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of
+(0, 5). ». `CHANNEL_TYPE_INVALID`, code inventé, disparaît du catalogue.
+
+- **La liste est ce que ce salon peut être** : son type courant et les types vers lesquels il se
+  convertit. L'état la calcule sous le verrou et la porte dans `StateFailure.Choices`, en ordre
+  croissant.
+  - Source des conversions : `ChannelTraits` (ADR 0013, § 5), qui remplace le `switch` de
+    `TryConvertKind` : texte ↔ annonces, rien d'autre.
+  - Filtre de guilde : aucun en M1, l'état ne modélisant pas `features`. Un salon texte ou
+    d'annonces annonce donc `(0, 5)`, un salon vocal `(2,)`, une catégorie `(4,)`.
+  - M4-REST-10 ajoutera le filtre `NEWS` : sans elle, 0 → 5 sera refusé et la liste d'un salon
+    texte sera `(0,)`, la valeur observée.
+- **La liste dit toujours ce que le fake accepte.** Elle diffère de l'observé (`(0,)`) parce que
+  le fake accepte la conversion dans toute guilde ; l'écart est celui, déjà noté, de `NEWS`.
+- **Format** : celui d'un tuple Python. Valeurs séparées par `, ` ; une seule valeur est suivie
+  d'une virgule : `(0,)`. Le message se termine par un point après la parenthèse.
+- **Une seule aide écrit ces messages** : `FormValidation.FormatChoices`, en deux surcharges.
+  M1-03C y ramène les neuf constructions d'aujourd'hui, sans changer un seul message produit.
+
+  | Liste | Rendu | Sites fusionnés |
+  | --- | --- | --- |
+  | entiers | `(1, 2)`, `(0,)` | `ChannelValidators.AddChoices` (`:242`), son doublon `CommandValidators.AddChoices` (`:926`), `ReactionValidators.cs:109`, le littéral « (0,) » de `MessageValidators.cs:304`, `InteractionCallbackValidators.cs:133`, `DiscordError.InvalidInteractionCallbackType` (`:115`) |
+  | chaînes | `('a', 'b')`, `('a',)` : guillemets simples | `ChannelValidators.ValidateTagSetting` (`:253`), `GuildValidators.cs:349` (`preferred_locale`), `MessageFormReaders.cs:121` |
+
+  **Reste à part** : `CommandValidators.cs:443`, qui liste les locales **sans guillemets**. C'est
+  une autre hypothèse de forme (M2-07) ; l'aligner changerait un message, ce que M1-03C s'interdit.
+  La seule forme observée est le tuple d'entiers ; celle des chaînes reste une hypothèse.
+- **Quand.** Phase 2 : `type` présent, non nul, différent du type courant et hors de la liste. Le
+  type courant est accepté sans changement.
+- **`type` hors de l'énumération de la spec** (`99`) : inchangé, phase 1, avec la liste de la
+  spec (E11). Cette liste, `(0, 2, 4, 5, 13, 14, 15)`, contient 14, que le fake refuse, et pas
+  16, qu'il accepte : elle ne dit pas ce que le fake accepte, contrairement à celle de la
+  phase 2. PAR-ERR-03B tranche (garder la liste de la spec, ou annoncer les types acceptés).
+- **À la création** (`POST /guilds/{guild_id}/channels`, type 14) : même code, la liste étant les
+  types que le fake sait créer, `(0, 2, 4, 5, 13, 15, 16)` (E10). Un code inventé de moins.
+
+#### 6. Observé, extrapolé, à confirmer
+
+| | Règle | Statut | Confirmé par |
+| --- | --- | --- | --- |
+| O1 | `PATCH /channels/{channel_id}` : `10003`, `50001` avant `50035` | observé | UR-004 § 3 |
+| O2 | forme et nom vide réunis ; `type` et `parent_id` ensuite, seuls | observé | UR-004 § 2, § 5 |
+| O3 | `type` refusé : `BASE_TYPE_CHOICES`, liste en tuple | observé | UR-004 § 2 |
+| E1 | autres routes sous `/channels/{channel_id}` | extrapolation | UR-011 étape 5, UR-014 étape 7 (attendus à inverser) |
+| E2 | routes sous `/guilds/{guild_id}` | extrapolation | UR-001 |
+| E3 | ressource secondaire du chemin cherchée **après** la phase 1 | extrapolation | UR-011, UR-019, UR-024 |
+| E4 | `50109` et query en phase 1, donc après la portée | extrapolation | UR-004 (MP-UR004B), UR-011 |
+| E5 | commandes de guilde : validation avant l'accès | hypothèse existante | UR-048 |
+| E6 | routes à jeton : inchangées | hypothèse existante | UR-005, UR-041 |
+| E7 | ID secondaire mal formé sous un conteneur inconnu ⇒ `10003` (Discord convertit peut-être tout le chemin d'abord : `50035`) | limite assumée | UR-014 |
+| E8 | DM et group DM : clés hors schéma ignorées sans validation | extrapolation (spec) | UR-004 (MP-UR004B), UR-022 |
+| E9 | `parent_id` et bornes par type (`topic` > 1024) en phase 2 | extrapolation | UR-004 (MP-UR004B), UR-010 |
+| E10 | liste à deux valeurs croissante ; `(2,)` pour un salon non convertible ; liste à la création | extrapolation | UR-004 (MP-UR004B), UR-010 |
+| E11 | `type` hors énumération : phase 1, liste de la spec | hypothèse existante | UR-004 (MP-UR004B) |
+| E12 | `CHANNEL_NAME_INVALID` à la création d'un salon | extrapolation | UR-010 |
+| E13 | une requête refusée compte dans son bucket | hypothèse (M6-02) | journal d'UR-004 |
+
+**Confirmer à peu de frais.** Toutes les étapes ci-dessous sont du REST pur, sur les alias
+existants (`$G1`, `$G2`, `$CH1`, `$CH2`), sans dispatch ni geste humain. Seule la dernière de
+MP-UR004B crée une ressource temporaire. « Fake » donne la réponse du fake après cet amendement.
+
+| Scénario | Étape à ajouter | Fake | Tranche |
+| --- | --- | --- | --- |
+| UR-004 (MP-UR004B, déjà prévue) | `PATCH /channels/1` avec le corps `{` | 404 `10003` | E4 |
+| | `PATCH /channels/$CH1` `{"type":99}`, puis `{"name":"","type":99}` | `type` avec la liste de la spec ; puis `name` et `type` réunis | E11 |
+| | `PATCH` du DM de l'étape 4 `{"rate_limit_per_user":-1}` | 200, salon inchangé | E8 |
+| | salon vocal temporaire : `PATCH` `{"type":0}` | `BASE_TYPE_CHOICES` « (2,) » | E10 |
+| | (déjà listées) `{"name":""}` seul ; `{"type":5}` ; `{"name":"","parent_id":"1"}` | `name` à deux codes ; 200 (le fake convertit dans toute guilde ; Discord, sans `NEWS` : « (0,) » attendu) ; `name` seul | O2, E9, E10 |
+| UR-011 (MP-01B) | étape 5 existante, `POST {}` sur `/channels/1/messages` | 404 `10003` (attendu à inverser) | E1 |
+| | `POST /channels/$CH2/messages` `{}` | 403 `50001` | E1 |
+| | `GET /channels/1/messages?limit=abc` | 404 `10003` | E4 |
+| | `PATCH /channels/$CH1/messages/1` `{"content":123}` | 400 `50035` | E3 |
+| UR-014 (MP-01B) | étape 7 existante (salon inexistant, emoji mal formé) | 404 `10003` (attendu à inverser) | E1 |
+| | `PUT /channels/$CH1/messages/1/reactions/x/@me` | 400 `10014` | E3 |
+| | `PUT /channels/1/messages/abc/reactions/%F0%9F%91%8D/@me` | 404 `10003` | E7 |
+| UR-001 (MP-02) | `PATCH /guilds/1` `{"name":""}`, puis sur `$G2` | 404 `10004` ×2 | E2 |
+| | `POST /guilds/$G2/channels` `{"name":""}` | 403 `50001` | E2 |
+| UR-019, UR-024 (MP-02) | `PATCH /guilds/$G1/members/1` `{"nick":123}` ; `PATCH /guilds/$G1/roles/1` `{"permissions":"abc"}` | 400 `50035` ×2 | E3 |
+| UR-010 (MP-02) | `PATCH /channels/$CH1` `{"topic":"<1025 caractères>","rate_limit_per_user":-1}` | `rate_limit_per_user` seul | E9 |
+| | `POST /guilds/$G1/channels` `{"name":""}`, puis `{"name":"x","type":14}` | `name` à deux codes ; `type` `BASE_TYPE_CHOICES` | E12, E10 |
+| UR-048 (MP-02) | `PUT /applications/$APP/guilds/$G2/commands` avec le corps `{}` | 400 `50035` | E5 |
+| — | relire le journal d'UR-004 déjà produit (`/probe/analyze`) : `X-RateLimit-Remaining` baisse-t-il aux étapes en 404 et 403 ? | — | E13 |
+
+Si E3 est démenti (`10008` avant `50035`), la correction est locale : la liaison de la famille
+déclare une portée plus profonde, ou son handler cherche avant de valider. Si E1 ou E2 l'est, on
+retire la portée des liaisons de la famille, sans toucher au pipeline.
+
+### Signatures internes proposées
+
+Aucune signature publique ne change : ni `FakeDiscordRest`, ni `RestEffect`, ni
+`RecordedRestRequest`. Seule la XML doc de `FakeDiscordRest.Intercept` gagne un `<remarks>`, qui
+définit « eligible » (§ 4) ; M1-03C l'écrit, puisque c'est elle qui livre l'étape 2 bis :
+
+```csharp
+// FakeDiscordRest
+/// <summary>
+/// Arms one effect for the next eligible request to an implemented route.
+/// Dispose the returned registration to disarm it before use.
+/// </summary>
+/// <remarks>
+/// A request is eligible when the fake would otherwise have handled it. A request the fake refuses before that leaves the
+/// effect armed: an unauthenticated request, a request whose path, query or body is invalid, and a request to a guild or a
+/// channel that does not exist or that the bot cannot access.
+/// </remarks>
+public IDisposable Intercept(string route, RestEffect effect);
+```
+
+Squelette **interne** indicatif :
+
+```csharp
+namespace Enx.NetCord.Testing.State;
+
+/// <summary>Which request schema a channel takes: the member of the spec's union, fixed for the life of the channel.</summary>
+internal enum ChannelSchema { Guild, Dm, GroupDm /* Thread: M4-REST-01 */ }
+
+/// <summary>The facts of a resolved channel that never change while it exists. Nothing mutable: no type, no name, no parent.</summary>
+internal readonly record struct ChannelScope(ulong ChannelId, ChannelSchema Schema);
+
+internal sealed partial class FakeDiscordState
+{
+    /// <summary>Resolves a channel for a caller, as every channel operation does, and returns its immutable facts. Writes nothing.</summary>
+    /// <returns>The scope, <see cref="StateFailureKind.UnknownChannel"/> or <see cref="StateFailureKind.MissingAccess"/>.</returns>
+    internal StateResult<ChannelScope> ResolveChannelScope(StateCaller caller, ulong channelId);
+
+    /// <summary>Resolves a guild for a caller with the visibility profile of the route family. Writes nothing.</summary>
+    /// <returns>The guild ID, <see cref="StateFailureKind.UnknownGuild"/> or <see cref="StateFailureKind.MissingAccess"/>.</returns>
+    internal StateResult<ulong> ResolveGuildScope(StateCaller caller, ulong guildId, GuildAccessProfile profile);
+}
+
+// StateFailure gains: EquatableArray<int> Choices = default
+//   the values the field may take, ascending, when the message lists them (InvalidChannelType); empty otherwise.
+
+// ChannelTraits gains, replacing FakeDiscordState.TryConvertKind:
+/// <summary>The kinds a channel of this kind converts to (ADR 0013, § 5), the kind itself excluded.</summary>
+internal static ReadOnlySpan<ChannelKind> ConvertibleTo(ChannelKind kind);
+```
+
+```csharp
+namespace Enx.NetCord.Testing.Rest;
+
+/// <summary>The guild or channel a route addresses by a path parameter and resolves, access included, before it validates the request.</summary>
+internal sealed record RouteScope
+{
+    /// <summary>A channel scope: unknown is 10003, a channel of a guild without the bot is 50001.</summary>
+    public static RouteScope Channel(string parameter = "channel_id");
+
+    /// <summary>A guild scope with the profile of the route family (ADR 0004, amendment 04B, § 2).</summary>
+    public static RouteScope Guild(GuildAccessProfile profile, string parameter = "guild_id");
+}
+
+/// <summary>What step 2 bis resolved: the parsed ID and, for a channel, the request schema it takes.</summary>
+internal readonly record struct ResolvedRouteScope(ulong Id, ChannelSchema? ChannelSchema);
+
+// RouteBinding gains: RouteScope? Scope = null (and the matching optional parameter of RouteBinding.Of).
+
+// FakeRestRequest gains:
+/// <summary>Gets the scope the pipeline resolved before validation.</summary>
+/// <exception cref="InvalidOperationException">The binding of the operation declares no scope (a binding bug).</exception>
+public ResolvedRouteScope Scope { get; }
+
+// FormValidation gains, the single writer of BASE_TYPE_CHOICES messages (§ 5):
+/// <summary>Formats integer choices as Discord prints a tuple: "(0,)" for one value, "(0, 5)" for several.</summary>
+internal static string FormatChoices(ReadOnlySpan<int> choices);
+
+/// <summary>Formats string choices the same way, each in single quotes: "('a',)" for one value, "('a', 'b')" for several.</summary>
+internal static string FormatChoices(ReadOnlySpan<string> choices);
+
+/// <summary>Adds a BASE_TYPE_CHOICES error, "Value must be one of (…).", at a path.</summary>
+internal static void AddChoices(FormErrors errors, string path, ReadOnlySpan<int> choices);
+```
+
+Liaison d'une route, après migration :
+
+```csharp
+RouteBinding.Of("PATCH /channels/{channel_id}", ModifyChannel, ChannelValidators.ValidateChannelPatch, scope: RouteScope.Channel()),
+RouteBinding.Of("GET /guilds/{guild_id}", GetGuild, GuildValidators.ValidateGetGuild, scope: RouteScope.Guild(GuildAccessProfile.Hidden)),
+RouteBinding.Of("POST /guilds/{guild_id}/roles", CreateRole, RoleValidators.ValidateCreateRole, scope: RouteScope.Guild(GuildAccessProfile.Denied)),
+```
+
+Ce que le test voit (pseudo-code). `Errors` lit `errors` dans le corps de la dernière réponse
+journalisée ; `Codes` lit les `code` d'une liste `_errors`.
+
+```csharp
+[Parity("PATCH /channels/{channel_id}")]
+async Task ModifyGuildChannelAsync_MalformedBody_ResolvesTheChannelFirst()          // UR-004 § 3
+{
+    await using var discord = FakeDiscord.Create();
+    var general = discord.Seed.Guild("Test").TextChannel("general");
+    var hidden = discord.Seed.Guild("Elsewhere", withBot: false).TextChannel("hidden");
+    using var rest = discord.CreateRestClient();
+
+    var unknown = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildChannelAsync(1, o => o.Slowmode = -1));
+    Assert.Equal((HttpStatusCode.NotFound, 10003), (unknown.StatusCode, unknown.Error!.Code));
+
+    var denied = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildChannelAsync(hidden.Id, o => o.Slowmode = -1));
+    Assert.Equal((HttpStatusCode.Forbidden, 50001), (denied.StatusCode, denied.Error!.Code));
+
+    var invalid = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildChannelAsync(general.Id, o => o.Slowmode = -1));
+    Assert.Equal((HttpStatusCode.BadRequest, 50035), (invalid.StatusCode, invalid.Error!.Code));
+}
+
+[Parity("PATCH /channels/{channel_id}")]
+async Task ModifyGuildChannelAsync_FormThenType_AreTwoPhases()                       // UR-004 § 2, § 5
+{
+    await using var discord = FakeDiscord.Create();
+    var general = discord.Seed.Guild("Test").TextChannel("general");
+    using var rest = discord.CreateRestClient();
+
+    // Phase 1: one tree for the form and the empty name; the type is not judged yet.
+    await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildChannelAsync(general.Id, o =>
+    {
+        o.Name = ""; o.Slowmode = -1; o.ChannelType = ChannelType.VoiceGuildChannel;
+    }));
+    var form = Errors(discord);
+    Assert.Equal(["BASE_TYPE_BAD_LENGTH", "CHANNEL_NAME_INVALID"], Codes(form.GetProperty("name")));
+    Assert.Equal(["NUMBER_TYPE_MIN"], Codes(form.GetProperty("rate_limit_per_user")));
+    Assert.False(form.TryGetProperty("type", out _));
+
+    // Phase 2: the type alone, with what this channel may be.
+    await Assert.ThrowsAsync<RestException>(
+        () => rest.ModifyGuildChannelAsync(general.Id, o => o.ChannelType = ChannelType.VoiceGuildChannel));
+    var type = Errors(discord).GetProperty("type").GetProperty("_errors")[0];
+    Assert.Equal("BASE_TYPE_CHOICES", type.GetProperty("code").GetString());
+    Assert.Equal("Value must be one of (0, 5).", type.GetProperty("message").GetString());
+}
+```
+
+Interception et course, avec le `TimerProbe` de l'ADR (`clock`, `probe`) :
+
+```csharp
+async Task Intercept_ChannelScope_IsEligibleOnlyOnceResolvedAndIsResolvedAgainByTheHandler()
+{
+    await using var discord = FakeDiscord.Create(new FakeDiscordOptions { TimeProvider = probe });
+    var guild = discord.Seed.Guild("Test");
+    var general = guild.TextChannel("general");
+    using var rest = discord.CreateRestClient();
+    const string route = "PATCH /channels/{channel_id}";
+
+    using (discord.Rest.Intercept(route, RestEffect.Error(HttpStatusCode.InternalServerError)))
+    {
+        // An unknown channel is answered at the scope step: the rule stays armed.
+        var unknown = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildChannelAsync(1, o => o.Name = "x"));
+        Assert.Equal(10003, unknown.Error!.Code);
+        var failed = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildChannelAsync(general.Id, o => o.Name = "x"));
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+    }
+
+    using (discord.Rest.Intercept(route, RestEffect.Delay(TimeSpan.FromSeconds(1))))
+    {
+        var pending = rest.ModifyGuildChannelAsync(general.Id, o => o.Name = "renamed");
+        await probe.Armed;                                  // scope resolved, phase 1 passed, the delay is running
+        guild.RemoveMember(discord.ApplicationId);          // the bot leaves the guild meanwhile
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        var gone = await Assert.ThrowsAsync<RestException>(() => pending);
+        Assert.Equal((HttpStatusCode.Forbidden, 50001), (gone.StatusCode, gone.Error!.Code));   // resolved again under the lock
+    }
+}
+```
+
+### Conséquences
+
+- **Positif.** L'ordre des erreurs suit la seule observation disponible, pour les 49 routes de
+  salon et de guilde liées aujourd'hui (22 et 27). Le validateur connaît enfin la nature du salon : trois
+  contournements disparaissent (schéma de guilde appliqué aux DM, nom vide et `icon` jugés par
+  l'état). Changer la portée d'une famille, c'est changer ses liaisons.
+- **Négatif.** Le verrou est pris deux fois par requête à portée, et le profil d'une guilde est
+  écrit à deux endroits, tenus alignés par deux tests (§ 2). L'essentiel de la portée (E1, E2)
+  reste une extrapolation tant que les scénarios du § 6 n'ont pas tourné.
+- **Changement visible d'un contrôle public.** `Intercept` : une requête vers un salon ou une
+  guilde inconnus ou hors du bot ne consomme plus la règle (§ 4). Aucune signature ne change.
+- **Ce qui ne change pas.** Routes à jeton, commandes d'application, `/users/…` ; l'ordre interne
+  de chaque opération d'état ; le tableau de visibilité de l'amendement 04B ; le contrat du journal.
+
+**Textes corrigés par cet amendement** (notes de renvoi ajoutées sur place) :
+
+- ADR 0004, amendement 04B, § 2, « Ordre » : « un corps mal formé rend `50035` même hors de la
+  guilde » ne vaut plus pour les routes à portée.
+- ADR 0013, § 1 (« Bornes qui dépendent du type ») et § 5 (ligne `InvalidChannelType`).
+- ADR 0014, § 4 : `icon` jugée en phase 1 ; ordre des routes de destinataires (accès, puis forme).
+
+**Tests à reprendre.** Par famille, tout test qui attend `50035`, `50109`, `50006` ou `10014`
+d'une requête mal formée visant un salon ou une guilde inconnus ou hors du bot : il attend
+maintenant `10003`, `10004` ou `50001`. S'y ajoutent, pour `PATCH /channels/{channel_id}` : le nom
+vide (deux codes, phase 1), `type` (`BASE_TYPE_CHOICES`), le DM et le group DM (clés de guilde
+ignorées, `icon` en phase 1 : `ModifyGroupDmChannelTests`, dont le test d'état de
+`InvalidChannelIcon`, qui disparaît) ; et `RestInterceptionTests` (une portée refusée ne consomme
+pas de règle). Les tests d'état ne changent pas, hors `InvalidChannelType` (`Choices`).
+
+**Tâches à créer.**
+
+Les trois tâches de routes sont **sérialisées** : PAR-ERR-03B, puis PAR-ERR-03C, puis
+PAR-ERR-03D. Elles éditent les mêmes cellules de `errors.md` (`50035`, `10003`, `50001`) et des
+lignes voisines de `rest.md` ; chacune met à jour **ses** lignes dans sa propre tâche, comme
+l'exige AGENTS.md, ce que des tâches parallèles ne permettraient pas sans conflit.
+
+- `M1-03C` — socle, **sans changement de comportement** — rest-implementer — M1-ADR-05C,
+  PAR-ERR-03A (même fichier `FormValidation.cs`).
+  - `RouteScope`, `RouteBinding.Scope`, étape 2 bis de `RestPipeline`, `FakeRestRequest.Scope`,
+    `ResolveChannelScope`, `ResolveGuildScope`, `ChannelSchema`, `StateFailure.Choices`. Aucune
+    liaison ne déclare encore de portée.
+  - `FormValidation.FormatChoices` (entiers et chaînes) et `AddChoices` : fusion des neuf sites
+    du § 5, `CommandValidators.cs:443` excepté ; un test par site fige le message, inchangé.
+  - `<remarks>` de `FakeDiscordRest.Intercept` qui définit « eligible » (texte ci-dessus).
+  - Tests du pipeline avec une route factice : ordre des étapes, ID de portée mal formé, refus de
+    portée journalisé avec son corps, règle `Intercept` non consommée, course par `Delay`.
+  - Test d'architecture, d'abord avec la liste des familles à migrer en exemption : toute liaison
+    sous les deux préfixes déclare la portée et le profil du tableau 04B.
+  - Skill `fake-rest-endpoint` (étape de portée, deux phases, critère de classement).
+- `PAR-ERR-03B` (existe) — `/channels/{channel_id}` **et toute la création de salon** —
+  rest-implementer — **ajouter la dépendance M1-03C**. Compléter sa description :
+  - `PATCH`, `GET`, `DELETE /channels/{channel_id}` : portée `Channel` ; validateur par
+    `ChannelSchema` ; retrait de `IconInvalid` et de `InvalidChannelIcon` ; aide du nom de salon
+    de guilde ; `ChannelTraits.ConvertibleTo`, `Choices`.
+  - Fabrique `InvalidChannelType` en `BASE_TYPE_CHOICES` et retrait de `CHANNEL_TYPE_INVALID` du
+    catalogue. La fabrique est partagée avec la création : les deux appelants changent ensemble.
+  - `POST /guilds/{guild_id}/channels` : tout ce qui change dans la création est ici, et nulle
+    part ailleurs. Type 14 ⇒ `BASE_TYPE_CHOICES` avec les types créables (`CreateGuildChannel`),
+    et nom vide ⇒ `CHANNEL_NAME_INVALID` par l'aide du nom (`GuildValidators`). La **portée** de
+    cette route, elle, vient avec sa famille (PAR-ERR-03D).
+  - À trancher dans la tâche : la liste annoncée en phase 1 pour un `type` hors énumération (§ 5 :
+    celle de la spec contient 14 et pas 16).
+  - Ses lignes de `rest.md` et `errors.md`.
+- `PAR-ERR-03C` — routes sous `/channels/{channel_id}/…` : messages, pins, réactions, typing,
+  destinataires (19 routes) — rest-implementer — M1-03C, **PAR-ERR-03B** (matrices). Portée
+  `Channel`, validateurs qui lisent `request.Scope.Id`, tests repris ; ses lignes de `rest.md` et
+  `errors.md` : ordre « à confirmer (UR-011, UR-014, UR-022) ».
+- `PAR-ERR-03D` — routes sous `/guilds/{guild_id}` : guildes, membres, rôles, bans (27 routes) —
+  rest-implementer — M1-03C, **PAR-ERR-03C** (matrices ; PAR-ERR-03B par transitivité). Portée
+  `Guild` et profil seulement, `POST /guilds/{guild_id}/channels` comprise ; tests repris ; ses
+  lignes de `rest.md` et `errors.md` : ordre « à confirmer (UR-001, UR-019, UR-024) » ; retrait
+  de la liste d'exemptions du test d'architecture.
+- `PAR-ERR-03E` — relecture des matrices — parity-auditor — PAR-ERR-03D. `errors.md` (`10003`,
+  `10004`, `50001`, `50035`, `50109`, `50006`, `10014` : une seule formulation de l'ordre, statut
+  de chaque extrapolation du § 6, UR qui la tranche), `rest.md` (les 49 lignes), compteurs. Rien
+  hors de `docs/parity/**`.
+- Sonde — discord-prober : ajouter à `MP-UR004B`, `MP-01B` et `MP-02` les étapes du § 6.
+
+**À l'orchestrateur** (il est seul à écrire `docs/roadmap.md` et `docs/user-review.md`) :
+
+- Roadmap : les libellés de `PAR-ERR-02` (« ordre `50035` avant `50001`/`10004` »), `PAR-ERR-04`
+  (« ordre `50006` avant `10003` ») et `PAR-ERR-05` (« ordre `10014` avant `10003` ») décrivent
+  l'ancienne hypothèse : l'inverser. Dépendances ci-dessus.
+- `docs/user-review.md` : « Résultat attendu » d'UR-011 étape 5 (404 `10003`) et d'UR-014
+  étape 7 (404 `10003`), avec leurs hypothèses d'ordre ; hypothèse d'UR-001 (« validation `50035`
+  avant `50001`/`10004` ») et attendu de son étape 6 (403 `50001`) ; UR-010 étape 7 (`type` 14 et
+  16 : `BASE_TYPE_CHOICES`) ; UR-022 (ordre des destinataires) ; étapes à ajouter du § 6.
+
+**Tâches impactées.**
+
+- **M6-02** : contrôle des buckets avant l'étape 2 bis (§ 4, E13).
+- **M4-REST-10** : filtre `NEWS` sur `Choices` et sur la conversion (§ 5).
+- **M4-REST-01** : `ChannelSchema.Thread` (`UpdateThreadRequestPartial`) ; la portée d'une route de
+  thread est le thread.
+- **M4-REST-05** : à trancher alors, si la permission de la route (`50013`) se contrôle à l'étape
+  2 bis, avant la forme du corps. C'est le plus probable ; `RouteScope` peut la porter.
+- **M4-REST-02** (webhooks de salon), **M4-REST-04** (emojis) et les familles à venir : portée
+  déclarée dès la première liaison.
+- **MP-06** (différentiel contre le fake) : les scénarios rejoués attendront le nouvel ordre.
+
+**Parité.** Aucune matrice modifiée par cet amendement, aucune ligne promue. Après PAR-ERR-03B,
+`PATCH /channels/{channel_id}` ne cite plus UR-004 parmi ses « à confirmer » (elle reste 🟡 pour
+UR-008 et UR-010). Les lignes des familles de PAR-ERR-03C et PAR-ERR-03D gardent 🟡 avec la note
+d'ordre « à confirmer » et l'UR du § 6 qui la tranche.

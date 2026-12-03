@@ -154,6 +154,23 @@
   l'interception, puis le handler : contrôles métier et commit sous le verrou de l'ADR 0003.
   Hors verrou : sérialisation, ajout des en-têtes de quota, puis enregistrement de la tentative.
   Un échec local est journalisé sans réponse HTTP fictive.
+- [Amendement 05C de l'ADR 0005](adr/0005-rest-routing-and-pipeline.md#amendement-05c--résolution-avant-validation-validation-en-deux-phases)
+  (**proposé**, d'après UR-004 ; à implémenter : M1-03C, PAR-ERR-03B à D) : la **portée** est
+  résolue avant la validation.
+  - Une route sous `/channels/{channel_id}` ou `/guilds/{guild_id}` déclare ce salon ou cette
+    guilde dans sa liaison (`RouteScope`). À une étape 2 bis, le pipeline lit l'ID puis résout la
+    portée, accès compris, par une lecture d'état qui appelle `GuildAccess` : `10003`, `10004` ou
+    `50001` passent avant `50035`. Observé pour `PATCH /channels/{channel_id}`, extrapolé aux
+    autres routes des deux préfixes ; commandes de guilde et routes à jeton inchangées.
+  - Seuls des faits immuables sortent de cette lecture : l'ID et, pour un salon, son schéma de
+    requête (`ChannelSchema` : guilde, DM, group DM). L'opération d'état du handler résout de
+    nouveau sous son verrou : le salon peut disparaître entre les deux.
+  - Validation en deux phases. Phase 1, hors verrou : forme de la requête selon le schéma de la
+    portée, réunie dans un seul `50035` (dont le nom vide d'un salon de guilde et l'`icon` d'un
+    group DM). Phase 2, dans l'opération d'état : tout ce qui lit une donnée modifiable (ressource
+    secondaire, `type`, `parent_id`, bornes par type, limites), un refus à la fois.
+  - `type` refusé : `BASE_TYPE_CHOICES` avec la liste des types que le salon peut prendre, au
+    format tuple (`(0, 5)`, `(2,)`), portée par `StateFailure.Choices`.
 - `X-Audit-Log-Reason` : le pipeline lit l'en-tête, le décode d'URL (NetCord l'encode avec
   `Uri.EscapeDataString`) et l'expose aux validateurs par `FakeRestRequest.AuditLogReason`,
   `null` s'il est absent. Seuls les bans s'en servent, comme raison du ban ; les autres routes
@@ -171,7 +188,8 @@
   Hors d'une guilde du bot : 404 `10004` pour la guilde elle-même, 403 `50001` pour ses
   sous-ressources, ses salons et ses commandes. Les routes à jeton agissent à portée
   d'interaction ou de webhook, résolue par le jeton : elles ne passent ni par le helper ni par
-  `StateCaller`, et ne contrôlent pas l'adhésion.
+  `StateCaller`, et ne contrôlent pas l'adhésion. Le même helper sert à l'étape 2 bis du pipeline
+  (amendement 05C de l'ADR 0005, proposé), qui passe aussi `Bot`.
 - Salons privés ([ADR 0014](adr/0014-private-channels-dm-and-group-dm.md), § 4 et § 6,
   **acceptée**) : un group DM répond comme un DM 1:1 partout où l'état teste « salon sans
   guilde ». S'y ajoutent `PATCH /channels/{channel_id}` (`name`, `icon`), `DELETE` (le bot quitte
@@ -179,11 +197,15 @@
   ajouter un destinataire reste refusé (403 `50025`) : le fake n'a aucun grant OAuth2.
   `icon` n'appartient qu'au schéma du group DM : l'étape structurelle la lit sans refuser, et
   l'état ne rend `50035` (`IMAGE_INVALID`) que pour un group DM, comme pour un `name` vide.
+  Avec l'amendement 05C de l'ADR 0005 (proposé), le validateur connaît le schéma du salon : `icon`
+  et le nom vide sont jugés en phase 1, et un DM ou un group DM ne valide plus les champs de guilde.
   `/channels/{channel_id}` choisit son DTO par type de salon, `PrivateGroupChannelResponse`
   pour le type 3.
 - `discord.Rest.Intercept(route, effect)` applique un `RestEffect` à la prochaine tentative
   éligible, avant toute mutation : erreur du catalogue, délai virtuel via `TimeProvider` avant
-  le traitement normal, ou 429 par utilisateur.
+  le traitement normal, ou 429 par utilisateur. Est éligible une tentative que le handler aurait
+  reçue : ni un corps invalide ni (amendement 05C de l'ADR 0005, proposé) une portée inconnue ou
+  hors du bot ne consomment la règle.
 - En M1, NetCord lit les en-têtes de quota, mais les clients du fake utilisent un
   `IRateLimitManager` interne sans attente, car le gestionnaire par défaut peut retarder l'appel
   **avant** le handler, hors de l'horloge virtuelle. La simulation des quotas par bucket et
