@@ -1150,7 +1150,11 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   une guilde sans `NEWS` (UR-004 § 2) : écart assumé jusqu'à M4-REST-10 (fonctionnalités de
   guilde). `CHANNEL_TYPE_INVALID` disparaît, y compris à la création (type 14 ⇒
   `(0, 2, 4, 5, 13, 15, 16)`, non observé). Listes de chaînes (`('a', 'b')`) et locales des
-  commandes (sans guillemets) : formes inchangées, non observées.
+  commandes (sans guillemets) : formes inchangées, non observées. Ajouts PAR-ERR-03B : un `type`
+  hors énumération reçoit la liste de la spec `(0, 2, 4, 5, 13, 14, 15)` (14 refusé ensuite, 16
+  absent mais accepté) ; listes à une valeur au format `(n,)` (ping, autocomplétion, option dans
+  un groupe : `(1)` → `(1,)`/`(8,)`) ; `icon` non texte d'un group DM ⇒ `BASE_TYPE_BAD_TYPE`
+  (avant `IMAGE_INVALID`). Toutes hypothèses, sondées par MP-UR004B.
 - **Réponse** : _(à remplir)_
 
 ## Traités
