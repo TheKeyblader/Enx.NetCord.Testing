@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
-using Enx.NetCord.Testing.Rest.Routes.Users;
+using Enx.NetCord.Testing.Rest.Routes.Guilds;
 using Enx.NetCord.Testing.State;
 
 namespace Enx.NetCord.Testing.Rest.Routes.Channels;
@@ -28,31 +28,29 @@ namespace Enx.NetCord.Testing.Rest.Routes.Channels;
 /// <param name="DefaultForumLayout">The new default forum layout, or <see langword="null"/> when not sent.</param>
 /// <param name="ChangeIcon">Whether <c>icon</c> was sent (<see langword="null"/> removes it); only a group DM reads it.</param>
 /// <param name="IconHash">The hash of the new icon image when <paramref name="ChangeIcon"/> is set, or <see langword="null"/> to remove it.</param>
-/// <param name="IconInvalid">Whether <c>icon</c> was neither <c>null</c> nor an image data URI; the state refuses it for a group DM and ignores it otherwise.</param>
 internal sealed record ChannelPatch(
     ulong ChannelId,
-    string? Name,
-    bool ChangeTopic,
-    string? Topic,
-    bool? Nsfw,
-    int? RateLimitPerUser,
-    int? Position,
-    int? Type,
-    bool ChangeParent,
-    ulong? ParentId,
-    int? Bitrate,
-    int? UserLimit,
-    bool ChangeRtcRegion,
-    string? RtcRegion,
-    int? VideoQualityMode,
-    int? DefaultAutoArchiveDuration,
-    int? DefaultThreadRateLimitPerUser,
-    bool ChangeDefaultSortOrder,
-    int? DefaultSortOrder,
-    int? DefaultForumLayout,
+    string? Name = null,
+    bool ChangeTopic = false,
+    string? Topic = null,
+    bool? Nsfw = null,
+    int? RateLimitPerUser = null,
+    int? Position = null,
+    int? Type = null,
+    bool ChangeParent = false,
+    ulong? ParentId = null,
+    int? Bitrate = null,
+    int? UserLimit = null,
+    bool ChangeRtcRegion = false,
+    string? RtcRegion = null,
+    int? VideoQualityMode = null,
+    int? DefaultAutoArchiveDuration = null,
+    int? DefaultThreadRateLimitPerUser = null,
+    bool ChangeDefaultSortOrder = false,
+    int? DefaultSortOrder = null,
+    int? DefaultForumLayout = null,
     bool ChangeIcon = false,
-    string? IconHash = null,
-    bool IconInvalid = false);
+    string? IconHash = null);
 
 /// <summary>
 /// Structural validators of the channel routes (ADR 0005, step 3): no state is read. The generic parts live in
@@ -70,8 +68,11 @@ internal static class ChannelValidators
     internal const int TagNameMaxLength = 50;
     internal const int EmojiNameMaxLength = 100;
 
-    // The spec's `ChannelTypes` accepted for a guild channel update (UpdateGuildChannelRequestPartial.type).
-    // The message of BASE_TYPE_CHOICES lists this enumeration as the spec gives it.
+    // The spec's `ChannelTypes` accepted for a guild channel (UpdateGuildChannelRequestPartial.type, CreateGuildChannelRequest.type). A `type` outside it
+    // is refused in phase 1 with this list, as the spec gives it (E11 of the amendment 05C of ADR 0005; the message of Discord for such a value is not
+    // observed). It is not the list of what the fake accepts: it holds 14, which the state refuses (phase 2, with the list of the types it can take),
+    // and lacks 16, which the docs describe and the fake accepts. Decision of PAR-ERR-03B: keep the spec's list, it is the one Discord's own
+    // enumeration check would print.
     internal static readonly int[] GuildChannelTypes = [0, 2, 4, 5, 13, 14, 15];
 
     // Type 16 (media) is described by the docs and typed by NetCord but absent from the spec's enumeration: accepted too (ADR 0013, § 1).
@@ -83,32 +84,59 @@ internal static class ChannelValidators
     internal static readonly int[] ForumLayouts = [0, 1, 2];
     private static readonly string[] TagSettings = ["match_all", "match_some"];
 
-    /// <summary>Validates <c>GET</c> and <c>DELETE /channels/{channel_id}</c>: the route parameter must be a snowflake.</summary>
+    /// <summary>
+    /// Validates <c>GET</c> and <c>DELETE /channels/{channel_id}</c>: the route declares the channel scope, so the pipeline has already parsed the
+    /// ID and resolved the channel (ADR 0005, amendment 05C, § 2); nothing else is read.
+    /// </summary>
     /// <param name="request">The request.</param>
-    /// <returns>The parsed channel ID as payload, or <c>50035</c>.</returns>
+    /// <returns>The channel ID of the scope as payload.</returns>
     public static RestValidation ValidateChannelId(FakeRestRequest request)
-        => FormValidation.ValidateRouteSnowflake(request, "channel_id");
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return RestValidation.Valid(request.Scope.Id);
+    }
 
     /// <summary>
-    /// Validates <c>PATCH /channels/{channel_id}</c> structurally, with the guild-channel schema of the spec (<c>UpdateGuildChannelRequestPartial</c>)
-    /// except for <c>name</c> (see below); every field is optional. The bounds that depend on the type of the channel (a topic of
-    /// 1024 outside forum and media, a bitrate or user limit above the type's maximum) are not known here and are checked by the
-    /// state. Fields that do not apply to the channel's type are validated like any other and ignored by the state;
-    /// <c>available_tags</c>, <c>default_reaction_emoji</c>, <c>default_tag_setting</c> and <c>flags</c> are validated and ignored for every
-    /// type (ADR 0013, § 1); <c>permission_overwrites</c> is neither validated nor applied yet (M4-REST-05). The other fields of a DM, which has only
-    /// <c>name</c> (<c>UpdateDMRequestPartial</c>), are validated like a guild channel's: a known gap, since the kind is not known here.
-    /// <c>icon</c>, the other field of a group DM (<c>UpdateGroupDMRequestPartial</c>), is read without being refused; the state judges it
-    /// (ADR 0014, § 4).
+    /// Checks the name of a guild channel (phase 1): 1 to 100 code points. An empty name receives, in the same <c>_errors</c> and in this order,
+    /// <c>BASE_TYPE_BAD_LENGTH</c> then <c>CHANNEL_NAME_INVALID</c> (observed for <c>PATCH /channels/{channel_id}</c>, UR-004 § 5; assumed at
+    /// creation, E12 of ADR 0005, amendment 05C); a name of more than 100 code points receives the first only. The fake does not normalize names,
+    /// so only the empty string is <c>CHANNEL_NAME_INVALID</c>. The single rule of the update and of the creation of a guild channel.
+    /// </summary>
+    /// <param name="name">The name sent.</param>
+    /// <param name="path">The path of the field.</param>
+    /// <param name="errors">The collector.</param>
+    internal static void CheckGuildChannelName(string name, string path, FormErrors errors)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (name.Length == 0)
+        {
+            DiscordError.AddEmptyChannelName(errors, path);
+            return;
+        }
+
+        FormValidation.CheckLength(name, path, 1, NameMaxLength, errors);
+    }
+
+    /// <summary>
+    /// Validates <c>PATCH /channels/{channel_id}</c> structurally (phase 1, ADR 0005, amendment 05C, § 3), with the schema of the channel the scope
+    /// resolved (<see cref="ChannelSchema"/>): the form of the body and what the schema of the spec expresses, in one <c>50035</c>; the rules that
+    /// read the channel (<c>type</c> against what it may become, <c>parent_id</c>, the bounds of its type) are judged by the state afterwards.
+    /// <list type="bullet">
+    /// <item><description><c>Guild</c> (<c>UpdateGuildChannelRequestPartial</c>): every field is optional; <c>name</c> is 1-100 (<see cref="CheckGuildChannelName"/>). The bounds that depend on the type
+    /// of the channel (a topic of 1024 outside forum and media, a bitrate or user limit above the type's maximum) are checked by the state. Fields that do not apply
+    /// to the channel's type are validated like any other and ignored by the state; <c>available_tags</c>, <c>default_reaction_emoji</c>, <c>default_tag_setting</c> and <c>flags</c> are validated
+    /// and ignored for every type (ADR 0013, § 1); <c>permission_overwrites</c> is neither validated nor applied yet (M4-REST-05).</description></item>
+    /// <item><description><c>Dm</c> (<c>UpdateDMRequestPartial</c>): only <c>name</c> (a nullable string of 0-100) is read, and the state ignores it; every other key is ignored without being validated (UR-064).</description></item>
+    /// <item><description><c>GroupDm</c> (<c>UpdateGroupDMRequestPartial</c>): <c>name</c> (a nullable string of 0-100; <c>""</c> clears it) and <c>icon</c> (<c>null</c> or an image data URI, otherwise <c>IMAGE_INVALID</c>); every other key is ignored without being validated.</description></item>
+    /// </list>
     /// </summary>
     /// <param name="request">The request.</param>
     /// <returns>A <see cref="ChannelPatch"/> payload, or <c>50035</c>/<c>50109</c>.</returns>
     public static RestValidation ValidateChannelPatch(FakeRestRequest request)
     {
-        var routeValidation = ValidateChannelId(request);
-        if (routeValidation.IsInvalid)
-        {
-            return routeValidation;
-        }
+        ArgumentNullException.ThrowIfNull(request);
+        var scope = request.Scope;
+        var schema = scope.ChannelSchema ?? throw new InvalidOperationException("PATCH /channels/{channel_id} must declare a channel scope.");
 
         if (!FormValidation.TryReadJsonObject(request, out var document, out var error))
         {
@@ -120,13 +148,16 @@ internal static class ChannelValidators
             var root = document.RootElement;
             var errors = new FormErrors();
 
-            // The schema depends on the kind of channel, which only the state knows: a DM accepts an empty or null name
-            // (UpdateDMRequestPartial, 0-100), a guild channel needs 1-100. Here: a string of at most 100 (null = not sent,
-            // the message is the guild one); an empty name on a guild channel is refused by the state operation.
-            var name = FormValidation.ReadNullableString(root, "name", errors, out _);
-            if (!string.IsNullOrEmpty(name))
+            if (schema != ChannelSchema.Guild)
             {
-                FormValidation.CheckLength(name, "name", 1, NameMaxLength, errors);
+                var privatePatch = ReadPrivatePatch(scope.Id, schema, root, errors);
+                return errors.IsEmpty ? RestValidation.Valid(privatePatch) : DiscordError.InvalidFormBody(errors);
+            }
+
+            var name = FormValidation.ReadNullableString(root, "name", errors, out _);
+            if (name is not null)
+            {
+                CheckGuildChannelName(name, "name", errors);
             }
 
             var topic = FormValidation.ReadNullableString(root, "topic", errors, out var changeTopic);
@@ -171,7 +202,6 @@ internal static class ChannelValidators
             var sortOrder = ReadChoice(root, "default_sort_order", SortOrders, errors);
             var changeSortOrder = sortOrder is not null || (root.TryGetProperty("default_sort_order", out var sortElement) && sortElement.ValueKind == JsonValueKind.Null);
             var forumLayout = ReadChoice(root, "default_forum_layout", ForumLayouts, errors);
-            var (changeIcon, iconHash, iconInvalid) = ReadGroupDmIcon(root);
 
             // Validated, then ignored for every type (ADR 0013, § 1): posts, tags and flags wait for M4-REST-01.
             _ = FormValidation.ReadOptionalInteger(root, "flags", int.MinValue, int.MaxValue, errors);
@@ -181,7 +211,7 @@ internal static class ChannelValidators
 
             return errors.IsEmpty
                 ? RestValidation.Valid(new ChannelPatch(
-                    (ulong)routeValidation.Payload!,
+                    scope.Id,
                     name,
                     changeTopic,
                     topic,
@@ -200,30 +230,30 @@ internal static class ChannelValidators
                     threadRateLimit,
                     changeSortOrder,
                     sortOrder,
-                    forumLayout,
-                    changeIcon,
-                    iconHash,
-                    iconInvalid))
+                    forumLayout))
                 : DiscordError.InvalidFormBody(errors);
         }
     }
 
-    // `icon` belongs to the group DM schema only (UpdateGroupDMRequestPartial), and this validator does not know the kind of the channel: it
-    // reads the key without refusing it. Absent leaves it, null removes it, an image data URI sets it (hash derived like an avatar's); any other
-    // value is flagged for the state, which refuses it for a group DM and ignores it for every other channel (ADR 0014, § 4).
-    private static (bool Change, string? Hash, bool Invalid) ReadGroupDmIcon(JsonElement root)
+    // The schemas of a DM (UpdateDMRequestPartial: name) and of a group DM (UpdateGroupDMRequestPartial: name, icon). Every other key is ignored
+    // without being validated (UR-064, E8 of the amendment). `name` is a nullable string of 0-100; `""` clears a group DM name (the state ignores
+    // it for a 1:1 DM). `icon`: absent leaves it, null removes it, an image data URI sets it (hash derived like an avatar's), anything else is
+    // IMAGE_INVALID, in the same 50035 as the other errors of the form.
+    private static ChannelPatch ReadPrivatePatch(ulong channelId, ChannelSchema schema, JsonElement root, FormErrors errors)
     {
-        if (!root.TryGetProperty("icon", out var icon))
+        var name = FormValidation.ReadNullableString(root, "name", errors, out _);
+        if (name is not null)
         {
-            return (false, null, false);
+            FormValidation.CheckLength(name, "name", 0, NameMaxLength, errors);
         }
 
-        return icon.ValueKind switch
+        if (schema != ChannelSchema.GroupDm)
         {
-            JsonValueKind.Null => (true, null, false),
-            JsonValueKind.String when ImageData.TryGetHash(icon.GetString()!, out var hash) => (true, hash, false),
-            _ => (true, null, true),
-        };
+            return new ChannelPatch(channelId, name);
+        }
+
+        var icon = GuildValidators.ReadImage(root, "icon", errors);
+        return new ChannelPatch(channelId, name, ChangeIcon: icon.IsSet, IconHash: icon.Value);
     }
 
     // An integer enumeration of the spec: a value outside it is BASE_TYPE_CHOICES; absent and null give null.

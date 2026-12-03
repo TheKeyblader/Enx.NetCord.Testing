@@ -195,6 +195,7 @@ public sealed class ChannelStateTests
         var result = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, (ChannelKind)kind, "x"));
 
         Assert.Equal(StateFailureKind.InvalidChannelType, result.Failure.Kind);
+        Assert.Equal([0, 2, 4, 5, 13, 15, 16], result.Failure.Choices.Items.AsEnumerable()); // the types the fake creates (E10)
     }
 
     [Fact]

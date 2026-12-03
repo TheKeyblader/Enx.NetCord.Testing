@@ -57,8 +57,8 @@ internal sealed record CreateGroupDmChannelInput(ImmutableArray<ulong> Recipient
 // checks under its lock (ADR 0013, § 2 and § 5): the type converts only between text and announcement, the parent must pass the
 // four invariants. Fields the channel's type has no use for are ignored. Name through DefaultForumLayout are validated against
 // the channel's type after the conversion. Only a group DM reads the icon (ADR 0014, § 4): ChangeIcon says it was sent (a null IconHash
-// removes it); IconInvalid says the value was neither null nor an image data URI, which the state refuses for a group DM only and ignores
-// for every other channel.
+// removes it). The validator of the route has already refused a value that is no image, in phase 1 of the group DM schema (ADR 0005,
+// amendment 05C, § 3), so the state never judges the icon.
 internal sealed record UpdateChannelInput(
     ulong ChannelId,
     string? Name = null,
@@ -81,8 +81,7 @@ internal sealed record UpdateChannelInput(
     int? DefaultSortOrder = null,
     int? DefaultForumLayout = null,
     bool ChangeIcon = false,
-    string? IconHash = null,
-    bool IconInvalid = false);
+    string? IconHash = null);
 
 internal sealed record CreateRoleInput(
     ulong GuildId,

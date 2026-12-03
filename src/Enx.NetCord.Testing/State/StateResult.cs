@@ -28,7 +28,10 @@ internal enum StateFailureKind
     /// <summary>The resource exists but the bot cannot see it: it is not a member of the guild (403 <c>50001</c>).</summary>
     MissingAccess,
 
-    /// <summary>A guild channel cannot become, or be created as, the requested type (ADR 0013, § 5): 400 <c>50035</c> on <c>type</c>.</summary>
+    /// <summary>
+    /// A guild channel cannot become, or be created as, the requested type (ADR 0013, § 5): 400 <c>50035</c> on <c>type</c>, <c>BASE_TYPE_CHOICES</c>
+    /// with the values in <see cref="StateFailure.Choices"/> (observed on Discord, UR-004 § 2; ADR 0005, amendment 05C, § 5).
+    /// </summary>
     InvalidChannelType,
 
     /// <summary>The requested parent does not exist, or belongs to another guild (ADR 0013, § 2): 400 <c>50035</c> on <c>parent_id</c>.</summary>
@@ -46,7 +49,7 @@ internal enum StateFailureKind
     /// <summary>The guild already has 500 channels (ADR 0013, § 1): 400 <c>30013</c> (status is a hypothesis).</summary>
     MaxGuildChannels,
 
-    /// <summary>A guild channel name must not be empty: 400 <c>50035</c> on <c>name</c> (a DM accepts an empty one).</summary>
+    /// <summary>A guild channel name must be 1-100 code points: 400 <c>50035</c> on <c>name</c> (a DM accepts an empty one). Judged by the validator on REST (phase 1); the state keeps it for the seed.</summary>
     InvalidChannelName,
 
     /// <summary>The topic is longer than the channel type allows, 1024 outside forum and media channels (ADR 0013, § 1): 400 <c>50035</c> on <c>topic</c> (form is a hypothesis).</summary>
@@ -131,9 +134,6 @@ internal enum StateFailureKind
     /// <summary>The bot leaves a guild whose stored owner is the bot (M1-REST-10): 400 <c>50055</c> (code and status are hypotheses, see <c>docs/parity/errors.md</c>).</summary>
     CannotLeaveOwnedGuild,
 
-    /// <summary>The <c>icon</c> of a group DM update is not an image data URI (ADR 0014, § 4): 400 <c>50035</c> <c>IMAGE_INVALID</c> on <c>icon</c> (form is a hypothesis, UR-022).</summary>
-    InvalidChannelIcon,
-
     /// <summary>The scope has no application command with this ID (M2-07): 404 <c>10063</c>.</summary>
     UnknownApplicationCommand,
 
@@ -164,7 +164,7 @@ internal enum StateFailureKind
 /// <param name="Index">The index of the entry of a batch body the refusal concerns (<c>PATCH /guilds/{guild_id}/channels</c>), otherwise <see langword="null"/>.</param>
 /// <param name="Choices">
 /// The values the field may take, ascending, when the message lists them (ADR 0005, amendment 05C, § 5: <c>BASE_TYPE_CHOICES</c> of a channel
-/// <c>type</c>); <c>default</c> (empty) otherwise. No kind reads it before PAR-ERR-03B.
+/// <c>type</c>); <c>default</c> (empty) otherwise. Only <see cref="StateFailureKind.InvalidChannelType"/> carries it.
 /// </param>
 internal readonly record struct StateFailure(
     StateFailureKind Kind, ulong ResourceId, int Limit = 0, string? Field = null, int? Index = null, EquatableArray<int> Choices = default)

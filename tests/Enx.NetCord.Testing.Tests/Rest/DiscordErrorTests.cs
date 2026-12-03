@@ -141,7 +141,6 @@ public sealed class DiscordErrorTests
     }
 
     [Theory]
-    [InlineData((int)StateFailureKind.InvalidChannelType, "type", "CHANNEL_TYPE_INVALID")]
     [InlineData((int)StateFailureKind.InvalidChannelParent, "parent_id", "CHANNEL_PARENT_INVALID")]
     [InlineData((int)StateFailureKind.InvalidChannelName, "name", "BASE_TYPE_BAD_LENGTH")]
     [InlineData((int)StateFailureKind.ChannelParentNotCategory, "parent_id", "CHANNEL_PARENT_INVALID_TYPE")]
@@ -157,6 +156,38 @@ public sealed class DiscordErrorTests
         using var json = JsonDocument.Parse(error.ToJson());
         var first = json.RootElement.GetProperty("errors").GetProperty(field).GetProperty("_errors")[0];
         Assert.Equal(fieldCode, first.GetProperty("code").GetString());
+    }
+
+    [Theory]
+    [Parity("50035")]
+    [InlineData(new[] { 0, 5 }, "Value must be one of (0, 5).")]
+    [InlineData(new[] { 2 }, "Value must be one of (2,).")]
+    public void FromStateFailure_InvalidChannelType_IsBaseTypeChoicesWithTheListOfTheFailure(int[] choices, string message)
+    {
+        // UR-004 § 2 (observed 2026-12-03): BASE_TYPE_CHOICES in tuple form; CHANNEL_TYPE_INVALID is no longer in the catalog.
+        var failure = new StateFailure(StateFailureKind.InvalidChannelType, 1, Choices: EquatableArray<int>.From(choices));
+
+        var error = DiscordError.FromStateFailure(failure);
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50035), (error.Status, error.Code));
+        using var json = JsonDocument.Parse(error.ToJson());
+        var field = json.RootElement.GetProperty("errors").GetProperty("type").GetProperty("_errors").EnumerateArray().Single();
+        Assert.Equal(("BASE_TYPE_CHOICES", message), (field.GetProperty("code").GetString(), field.GetProperty("message").GetString()));
+    }
+
+    [Fact]
+    [Parity("50035")]
+    public void FromStateFailure_InvalidChannelName_HasTheTwoCodesOfAnEmptyName()
+    {
+        // UR-004 § 5 (observed 2026-12-03): BASE_TYPE_BAD_LENGTH then CHANNEL_NAME_INVALID.
+        var error = DiscordError.FromStateFailure(new StateFailure(StateFailureKind.InvalidChannelName, 1));
+
+        using var json = JsonDocument.Parse(error.ToJson());
+        var codes = json.RootElement.GetProperty("errors").GetProperty("name").GetProperty("_errors").EnumerateArray()
+            .Select(entry => (entry.GetProperty("code").GetString(), entry.GetProperty("message").GetString()));
+        Assert.Equal(
+            [("BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."), ("CHANNEL_NAME_INVALID", "Channel name cannot be \"\"")],
+            codes);
     }
 
     [Theory]

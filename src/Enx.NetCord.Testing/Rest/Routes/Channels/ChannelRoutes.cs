@@ -15,9 +15,9 @@ internal static class ChannelRoutes
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
-        RouteBinding.Of("GET /channels/{channel_id}", GetChannel, ChannelValidators.ValidateChannelId),
-        RouteBinding.Of("PATCH /channels/{channel_id}", ModifyChannel, ChannelValidators.ValidateChannelPatch),
-        RouteBinding.Of("DELETE /channels/{channel_id}", DeleteChannel, ChannelValidators.ValidateChannelId),
+        RouteBinding.Of("GET /channels/{channel_id}", GetChannel, ChannelValidators.ValidateChannelId, scope: RouteScope.Channel()),
+        RouteBinding.Of("PATCH /channels/{channel_id}", ModifyChannel, ChannelValidators.ValidateChannelPatch, scope: RouteScope.Channel()),
+        RouteBinding.Of("DELETE /channels/{channel_id}", DeleteChannel, ChannelValidators.ValidateChannelId, scope: RouteScope.Channel()),
     ];
 
     private static RestResult GetChannel(FakeRestRequest request)
@@ -30,9 +30,9 @@ internal static class ChannelRoutes
     {
         var patch = request.GetPayload<ChannelPatch>();
 
-        // One state operation checks access and the rules that depend on the channel (type conversion, parent invariants, bounds
-        // of the type) and commits, all under the state lock (ADR 0005, ADR 0013); a field the channel's type has no use for is
-        // ignored there.
+        // The scope step resolved the channel and the validator judged the form (phase 1). One state operation resolves the channel
+        // again and applies phase 2: the rules that depend on the channel (type conversion, parent invariants, bounds of the type), then
+        // commits, all under the state lock (ADR 0005, amendment 05C; ADR 0013); a field the channel's type has no use for is ignored.
         var updated = request.State.UpdateChannel(
             StateCaller.Bot,
             new UpdateChannelInput(
@@ -57,8 +57,7 @@ internal static class ChannelRoutes
                 patch.DefaultSortOrder,
                 patch.DefaultForumLayout,
                 patch.ChangeIcon,
-                patch.IconHash,
-                patch.IconInvalid));
+                patch.IconHash));
         return updated.TryGetValue(out var result) ? Render(request, result) : DiscordError.FromStateFailure(updated.Failure);
     }
 

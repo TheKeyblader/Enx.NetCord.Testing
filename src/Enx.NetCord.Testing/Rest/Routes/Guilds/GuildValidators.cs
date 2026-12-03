@@ -154,10 +154,12 @@ internal static class GuildValidators
     }
 
     /// <summary>
-    /// Validates <c>POST /guilds/{guild_id}/channels</c> with the spec's <c>CreateGuildChannelRequest</c>: <c>name</c> (1-100) is
-    /// required, <c>type</c> defaults to <c>0</c>. The widest bounds of the spec are checked here (topic 4096, bitrate at least 8000,
-    /// user limit at least 0); those of the channel type (topic 1024, voice ceilings), the parent invariants and the 500-channel limit
-    /// belong to the state. A field the type has no use for is validated and ignored; <c>permission_overwrites</c> is checked for its
+    /// Validates <c>POST /guilds/{guild_id}/channels</c> with the spec's <c>CreateGuildChannelRequest</c>: <c>name</c> (1-100, an empty name
+    /// has two codes, <see cref="ChannelValidators.CheckGuildChannelName"/>) is required, <c>type</c> defaults to <c>0</c>. A <c>type</c> outside
+    /// the enumeration of the spec (plus 16, which the docs describe) is <c>BASE_TYPE_CHOICES</c> with the spec's list, here, in phase 1; a
+    /// <c>type</c> inside it that the fake does not create (14) is refused by the state with the list of the types it creates. The widest bounds
+    /// of the spec are checked here (topic 4096, bitrate at least 8000, user limit at least 0); those of the channel type (topic 1024, voice
+    /// ceilings), the parent invariants and the 500-channel limit belong to the state. A field the type has no use for is validated and ignored; <c>permission_overwrites</c> is checked for its
     /// type and size only (M4-REST-05) and <c>available_tags</c>, <c>default_reaction_emoji</c> and <c>default_tag_setting</c> are
     /// validated and ignored (M4-REST-01).
     /// </summary>
@@ -198,7 +200,8 @@ internal static class GuildValidators
             }
             else
             {
-                FormValidation.CheckLength(name, "name", 1, ChannelValidators.NameMaxLength, errors);
+                // The rule of the update of a channel: an empty name has two codes (E12 of the amendment 05C of ADR 0005, a hypothesis).
+                ChannelValidators.CheckGuildChannelName(name, "name", errors);
             }
 
             var position = FormValidation.ReadOptionalInteger(root, "position", 0, int.MaxValue, errors);
