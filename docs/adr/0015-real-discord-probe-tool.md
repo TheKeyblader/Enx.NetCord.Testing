@@ -3,7 +3,13 @@
 - **Statut** : Proposée
 - **Date** : 2026-12-03
 - **Auteur** : agent `architect` (demande de l'utilisateur du 2026-12-03)
-- **Tâches liées** : MP-ADR-15, MP-00 à MP-05 ; à créer : MP-01A, MP-01B, MP-00B, MP-04B, MP-06
+- **Tâches liées** : MP-ADR-15, MP-ADR-15A, MP-00 à MP-05 ; créées : MP-01A, MP-01B, MP-00B,
+  MP-04B, MP-06 ; ajoutées par MP-ADR-15A : MP-00C, OPS-01
+- **Précisions** : MP-ADR-15A (2026-12-03), après les relectures de MP-00 et de MP-00B : § 1
+  (ligne de commande stricte), § 5 (forme du fusible), § 7 et § 9 (permissions posées), § 10
+  (partage de `tests/`, valeur d'une observation). Retouches en place, chacune signalée par une
+  note ; aucune décision de fond ne change. Ce n'est pas l'« amendement 15A » du § 8, qui reste
+  à écrire pour MP-06.
 - **Points utilisateur** (`docs/user-review.md`) : à attribuer par l'orchestrateur, voir
   [Points utilisateur](#points-utilisateur)
 
@@ -47,6 +53,8 @@ UR-019 § 5) demandent un jeton OAuth2 d'utilisateur.
   l'utilisateur avant toute action externe ; `tools/**` appartient aujourd'hui à
   `rest-implementer` (pour `generate-route-inventory.py`) ; le shell des agents est une liste
   blanche, où **`dotnet run *` et `dotnet test *` sont permis à tous** (`opencode.jsonc`).
+  C'était l'état à la rédaction : depuis MP-00, `dotnet run *` n'est plus permis en général
+  (§ 9), et `tools/**` est partagé (§ 10).
 - `docs/vision.md` : « zéro réseau » décrit la bibliothèque et ses tests. L'outil n'est ni
   publié ni référencé par `src/` ; il sert l'objectif 6 (« parité mesurée ») en ajoutant une
   troisième source à la spec et aux docs : le comportement observé.
@@ -181,6 +189,21 @@ Le dry-run est une **commande**, pas une option : une règle de permission se r�
 préfixe (`… -- plan *`), pas sur un drapeau qui peut être n'importe où. `run --dry-run` existe
 comme alias, pour l'utilisateur. `run` accepte plusieurs scénarios : le jeton n'est saisi
 qu'une fois par lancement (§ 6), chaque scénario gardant son journal et sa confirmation.
+
+**Ligne de commande stricte.** Une permission sur un préfixe laisse passer n'importe quelle
+suite : `… -- plan *` permet aussi `… -- plan UR-004 run UR-005`. C'est donc l'outil qui
+garantit qu'une ligne commençant par `plan` ne fait que `plan`.
+
+- `list`, `plan` et `report` refusent tout argument inconnu ou en trop : un message d'usage, un
+  code de sortie non nul, rien d'exécuté. `plan` prend un ID de scénario et, au plus,
+  `--steps` ; `report` prend un chemin de journal ; `list` ne prend rien.
+- Les noms de commande sont comparés **en tenant compte de la casse** : `Run` et `DOCTOR` ne
+  sont pas des commandes, et affichent l'usage. Les refus du § 9 nomment les sous-commandes en
+  minuscules : une autre graphie ne doit pas désigner la même commande en leur échappant.
+
+> **Précision (MP-ADR-15A, 2026-12-03).** Règle arrêtée à la relecture de MP-00 et réalisée
+> par MP-01A, avec ses tests hors ligne. La version initiale ne disait rien des arguments en
+> trop ni de la casse.
 
 ### 2. Transport REST brut
 
@@ -502,12 +525,39 @@ multipart et d'une image en base64 est remplacé par son type et sa taille.
    littéral de toutes les valeurs inscrites, où qu'elles soient. `IDENTIFY` et `RESUME` sont
    couverts ainsi, sans règle par opcode.
 3. **Fusible.** Après balayage, la ligne est testée contre la **forme** des trois familles de
-   jetons : jeton de bot (trois segments base64url séparés par des points) ; jeton
-   d'interaction (préfixe `aW50ZXJhY3Rpb246`, le base64 de `interaction:`) ; jeton de webhook
-   (`webhooks/<id>/<jeton>` dans une URL ou un chemin). S'il en reste un, la ligne est
-   remplacée par une entrée `redaction.failure` et l'exécution s'arrête. Le fusible rattrape
-   ainsi un jeton que le registre ne connaît pas : une copie tronquée, ou un jeton reçu par un
-   champ imprévu. `Altered()` garde le préfixe du jeton, pour rester dans sa portée.
+   jetons :
+   - jeton de bot : `[A-Za-z0-9_-]{23,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{27,}`. Le premier
+     segment est le base64 de l'ID du bot, le deuxième un horodatage, le troisième la
+     signature. Les bornes sont **basses** : un segment plus long reste attrapé ;
+   - jeton d'interaction : préfixe `aW50ZXJhY3Rpb246`, le base64 de `interaction:` ;
+   - jeton de webhook : `webhooks/<id>/<jeton>` dans une URL ou un chemin, sauf quand le jeton
+     y est déjà remplacé par son alias `<redacted:…>`.
+
+   S'il en reste un, la ligne est remplacée par une entrée `redaction.failure` et l'exécution
+   s'arrête. Le fusible rattrape ainsi un jeton que le registre ne connaît pas : une copie
+   tronquée, ou un jeton reçu par un champ imprévu. `Altered()` garde le préfixe du jeton, pour
+   rester dans sa portée.
+
+   Un fusible qui saute à tort ne divulgue rien, mais il arrête une exécution : des gestes
+   humains à refaire, un quota entamé pour rien. Les tests de MP-01A fixent donc quatre
+   familles de lignes qui doivent passer :
+   - une version : `1.0.0` (`tool_version` de `run.start`) ;
+   - un chemin pointé d'une attente : `errors.rate_limit_per_user._errors` ;
+   - un alias de masquage, seul ou dans une route : `webhooks/<id>/<redacted:…>` ;
+   - un nom .NET pointé d'une trace de pile, dans `netcord.log` ou dans la raison d'un verdict :
+     `IWebSocketConnectionProvider.ConnectAsync.…`.
+
+   Les trois premières sortent de la forme par construction. La quatrième non : trois
+   identifiants longs de suite y entrent encore. Si un test le montre, MP-01A choisit la
+   parade (resserrer le premier segment, qui se décode en chiffres décimaux, ou borner ce
+   qu'une trace écrit), à une condition : elle ne laisse passer aucun vrai jeton.
+
+   > **Erratum (MP-ADR-15A, 2026-12-03).** La version initiale décrivait le jeton de bot comme
+   > « trois segments base64url séparés par des points », sans longueur, et le motif de webhook
+   > sans exception. C'était trop large : `1.0.0` et `errors.name._errors` ont cette forme, et
+   > toute route à jeton déjà masqué a celle du webhook. Le fusible aurait sauté dès `run.start`.
+   > La forme à bornes basses est celle de la skill `discord-probe`, arrêtée à la relecture de
+   > MP-ADR-15.
 
 `session_id` et `resume_gateway_url` ne sont pas masqués : sans jeton, ils ne donnent aucun
 accès, et UR-039 en a besoin pour relier ses étapes.
@@ -654,7 +704,9 @@ Les alias sont ceux des « Prérequis communs » de `docs/user-review.md`. Toute
 de ses tests, puis l'exécute (`dotnet test`, `dotnet run -- plan`). Un processus qu'il lance
 peut donc lire les fichiers du compte de l'utilisateur (dont le fichier user-secrets et
 `probe-logs/`), lire l'environnement, ouvrir une connexion, et il édite lui-même le code de
-tous ces gardes. La règle `read deny` sur `~/.microsoft/usersecrets/*` ne couvre que l'outil `read`.
+tous ces gardes. Les refus posés sur les user-secrets (`read`, `grep` et `glob` sur
+`~/.microsoft/usersecrets/*`, `*usersecrets*` au shell : § 9) ne couvrent que les outils de
+l'agent, pas un processus qu'il lance.
 
 - **Contre une erreur d'agent**, les gardes suffisent : permissions (§ 9), porte unique et
   test d'architecture (garde 6), cibles et hôte figés (garde 3), relecture (garde 10). Un
@@ -716,7 +768,8 @@ sera accordé : le jour venu, il passera par l'API publique comme un test d'util
 - **Écrire** : transcrire la procédure et le résultat attendu d'un point UR en scénario ;
   faire évoluer le socle de l'outil et ses tests ; tenir la skill `discord-probe`.
 - **Analyser** : lire un journal et rendre, pour chaque point, la **« Réponse » proposée**
-  (date, commit de l'outil, étape par étape : observé et verdict, en alias), les **écarts** (ce
+  (« Observé le AAAA-MM-JJ (sonde) : … », commit de l'outil, étape par étape : observé et
+  verdict, en alias ; format au § 10), les **écarts** (ce
   que le fake doit changer, en reprenant le « Si différent » du point), les **lignes de parité**
   dont la note « à confirmer (UR-NNN) » peut tomber ou doit changer, les **tâches à créer**, et
   les étapes non concluantes à relancer (`--steps`).
@@ -730,7 +783,8 @@ implementers.
 demander un jeton ; écrire un ID brut dans un rapport. Ces interdits sont des consignes : ce
 qu'ils valent face à un agent qui ne les suivrait pas est dit au § 7 (modèle de menace).
 
-**Permissions** (à poser en MP-00 ; syntaxe des fichiers d'agent) :
+**Permissions** (posées par MP-00 dans `.opencode/agents/discord-prober.md`, qui fait foi ;
+syntaxe des fichiers d'agent) :
 
 ```yaml
 permissions:
@@ -738,31 +792,94 @@ permissions:
   - { action: edit,  resource: "tools/Enx.NetCord.Testing.Probe/*", effect: allow }
   - { action: edit,  resource: "tests/Enx.NetCord.Testing.Probe.Tests/*", effect: allow }
   - { action: edit,  resource: ".opencode/skills/discord-probe/*", effect: allow }
+  # Seulement pour inscrire ses deux projets et les paquets du § 1.
+  - { action: edit,  resource: "Enx.NetCord.Testing.slnx", effect: allow }
+  - { action: edit,  resource: "Directory.Packages.props", effect: allow }
   - { action: read,  resource: "~/.microsoft/usersecrets/*", effect: deny }
   - { action: shell, resource: "*", effect: deny }
   - { action: shell, resource: "dotnet build *", effect: allow }
   - { action: shell, resource: "dotnet test *", effect: allow }
   - { action: shell, resource: "dotnet format *", effect: allow }
+  # Pour créer ses projets : dotnet restore, new, sln, add, list ; mkdir.
+  - { action: shell, resource: "dotnet restore *", effect: allow }
+  - { action: shell, resource: "dotnet new *", effect: allow }
+  - { action: shell, resource: "dotnet sln *", effect: allow }
+  - { action: shell, resource: "dotnet add *", effect: allow }
+  - { action: shell, resource: "dotnet list *", effect: allow }
+  - { action: shell, resource: "mkdir *", effect: allow }
   - { action: shell, resource: "dotnet run --project tools/Enx.NetCord.Testing.Probe -- list", effect: allow }
   - { action: shell, resource: "dotnet run --project tools/Enx.NetCord.Testing.Probe -- list *", effect: allow }
   - { action: shell, resource: "dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan *", effect: allow }
   - { action: shell, resource: "dotnet run --project tools/Enx.NetCord.Testing.Probe -- report *", effect: allow }
-  # plus git en lecture, git add/commit, pwd, ls, rg, jq, head, tail, wc (comme les implementers)
+  # plus git en lecture, git add/commit, pwd, ls, rg, grep, jq, head, tail, wc
+  # Refus en dernier : la dernière règle qui correspond l'emporte.
+  - { action: shell, resource: "*dotnet *-- run*", effect: deny }
+  - { action: shell, resource: "*dotnet *-- sweep*", effect: deny }
+  - { action: shell, resource: "*dotnet *-- doctor*", effect: deny }
+  - { action: shell, resource: "*dotnet *-- configure*", effect: deny }
+  - { action: shell, resource: "*dotnet *-t:Run*", effect: deny }
+  # … et ses variantes : -t:run, -target:Run, -target:run, /t:Run, /t:run
+  - { action: shell, resource: "*usersecrets*", effect: deny }
+  - { action: grep,  resource: "~/.microsoft/usersecrets/*", effect: deny }
+  - { action: glob,  resource: "~/.microsoft/usersecrets/*", effect: deny }
+  # Un sous-agent tournerait sous les seules règles globales.
+  - { action: subagent, resource: "*", effect: deny }
 ```
 
-Trois précisions pour MP-00 :
+Ce qui est en place depuis MP-00 :
 
-- `opencode.jsonc` permet `dotnet run *` à **tous** les agents. Il faut une règle globale qui
-  refuse `dotnet run --project tools/Enx.NetCord.Testing.Probe*` hors `list`, `plan` et
-  `report`. Tout autre moyen de lancer le binaire tombe déjà sous `ask`, donc devant
-  l'utilisateur.
-- L'ordre d'évaluation des règles d'OpenCode n'a pas été vérifié ici. **Un essai est un
-  prérequis de l'`APPROVE` de MP-00** : depuis une session de `discord-prober`, `-- plan UR-004`
-  doit passer et `-- run UR-004` être refusé ; depuis un autre agent, `-- run UR-004` doit
-  l'être aussi.
-- `dotnet test` reste permis. La règle `read deny` et ces permissions de shell ne sont pas une
-  frontière de sécurité : le code que l'agent écrit s'exécute sous le compte de l'utilisateur
-  (§ 7, modèle de menace).
+- **`dotnet run *` n'est plus permis en général.** L'effet dépend des règles de l'agent :
+  - sous les seules règles globales (`opencode.jsonc`), il tombe sous `ask`, comme tout ce que
+    la liste blanche ne nomme pas ;
+  - `discord-prober` le refuse (`shell *` en `deny`) ;
+  - l'orchestrateur le permet (`shell *` en `allow`), sauf `dotnet run *Probe*` et les
+    sous-commandes refusées ci-dessous.
+
+  Pour l'outil, les formes permises à tous sont les formes canoniques hors ligne :
+  `dotnet run --project tools/Enx.NetCord.Testing.Probe --` suivi de `list`, `list *`,
+  `plan *` ou `report *`.
+- **Refus par sous-commande** : `*dotnet *-- run*`, `*dotnet *-- sweep*`, `*dotnet *-- doctor*`,
+  `*dotnet *-- configure*`, la cible MSBuild `Run` (`-t:Run` et les variantes du bloc, que
+  `dotnet build *` laisserait passer) et `*usersecrets*`. Écrits sur la sous-commande et non
+  sur le chemin du projet, ils valent aussi depuis un autre dossier (`workdir`, `cd … &&`) et
+  pour un chemin qui évite le mot `Probe`.
+- **Posés en dernier, dans trois fichiers** : `opencode.jsonc` (avec `dotnet exec *Probe*`),
+  `.opencode/agents/discord-prober.md` et `.opencode/agents/orchestrator.md`. L'orchestrateur a
+  `shell *` en `allow`, ce qui annule les refus globaux : son fichier les répète, et refuse
+  aussi `dotnet run *Probe*`, `dotnet exec *Probe*` et `*bin/*/Enx.NetCord.Testing.Probe*`
+  hors des formes canoniques.
+- **Ordre d'évaluation vérifié** : la dernière règle qui correspond l'emporte, d'où la place
+  des refus après tous les `allow`. Essai fait en MP-00 depuis `discord-prober`,
+  `test-engineer` et l'orchestrateur : `list` et `plan` sont permis ; `run`, `doctor`,
+  `./tools/…`, `cd … && dotnet run -- run` et `-t:Run` sont refusés, ou soumis à `ask` hors de
+  `discord-prober` et de l'orchestrateur (le lancement direct du binaire, `./tools/…`, n'a pas
+  `dotnet` dans sa ligne : aucun refus global ne le nomme). L'outil n'existait pas encore :
+  l'essai porte sur la décision de permission, et MP-00C le refait, forme par forme et agent
+  par agent, quand `list` et `plan` existent.
+- **Périmètres** : `discord-prober` n'a pas de sous-agents ; `test-engineer` n'édite pas
+  `tests/Enx.NetCord.Testing.Probe.Tests/` (§ 10).
+
+**Ce filet a des trous, et ce n'est pas lui qui protège le jeton.**
+
+- Restent possibles des formes exotiques : une sous-commande entre guillemets (`-- "run"`) ou
+  `dotnet user-secrets` (que le motif `*usersecrets*` ne reconnaît pas, et qui ne lirait que
+  des IDs), là où le shell est ouvert, donc chez l'orchestrateur ; `find … -exec`, que
+  `find *` permet sous les règles globales et chez l'orchestrateur (OPS-01).
+- La ligne de commande stricte (§ 1) en ferme une partie : une autre graphie d'une
+  sous-commande, ou une suite ajoutée à `plan`, n'exécute rien.
+- Derrière les permissions, la fabrique des transports refuse sous OpenCode (§ 7, garde 6).
+- La barrière reste le jeton jamais stocké (§ 6) : aucune ligne de commande d'agent, permise
+  ou non, n'en dispose.
+- `dotnet test` reste permis : le code que l'agent écrit s'exécute sous le compte de
+  l'utilisateur (§ 7, modèle de menace).
+
+> **Erratum (MP-ADR-15A, 2026-12-03).** La version initiale demandait une seule règle globale,
+> écrite sur le chemin du projet, et affirmait que « tout autre moyen de lancer le binaire
+> tombe déjà sous `ask` ». C'était faux : `dotnet run *` était permis à tous, donc aussi depuis
+> le dossier du projet ; `dotnet build -t:Run` passait par `dotnet build *` ; et le shell de
+> l'orchestrateur est ouvert. Elle laissait aussi l'ordre d'évaluation des règles à vérifier :
+> c'est fait. Le bloc YAML et les points ci-dessus décrivent ce que MP-00 a posé après sa
+> relecture.
 
 **Commandes** : `/probe/write <UR-NNN…>` (worktree, scénario, sortie de `plan` dans le rapport,
 puis `reviewer`) et `/probe/analyze <UR-NNN> <journal>` (lecture seule, sans worktree).
@@ -772,7 +889,7 @@ mérite un modèle plus fort.
 
 **Skill `discord-probe`** : recette d'un scénario (numérotation, `Ref`, ressources
 temporaires, attentes et alternatives, coûts, `NotAutomated`), règles de sûreté de cette ADR
-(§ 5 à § 7), recette d'analyse et format du rapport.
+(§ 1 à § 3 et § 5 à § 7), recette d'analyse et format du rapport.
 
 **Relecture.** Pour un scénario, le `reviewer` contrôle en plus : fidélité à la procédure et
 au résultat attendu du point ; aucune cible hors `Ref` ; coûts déclarés ; rien de créé sans
@@ -797,17 +914,42 @@ relu ligne à ligne et cité dans le verdict.
 - **Partage de `tools/`.** `rest-implementer` garde les scripts de génération : sa permission
   `tools/*` devient `tools/*.py`. `discord-prober` a `tools/Enx.NetCord.Testing.Probe/*`. La
   règle « pas deux implementers sur les mêmes fichiers » est tenue par les chemins.
+- **Partage de `tests/`.** `test-engineer` garde `tests/*`, sauf
+  `tests/Enx.NetCord.Testing.Probe.Tests/*`, refusé après son `allow` : ce dossier est à
+  `discord-prober`, avec l'outil. Ses tests portent la sûreté de l'outil (masquage, garde des
+  cibles, test d'architecture de la fabrique : § 1 et § 7). Ils ont donc un seul auteur, celui
+  que la skill `discord-probe` et la relecture ligne à ligne (§ 9) encadrent.
+- **Fichiers communs.** `discord-prober` édite `Enx.NetCord.Testing.slnx` et
+  `Directory.Packages.props`, seulement pour inscrire ses deux projets et les paquets du § 1.
+
+  > **Précision (MP-ADR-15A, 2026-12-03).** Ces deux partages ont été posés à la relecture de
+  > MP-00 ; la version initiale ne parlait que de `tools/`.
 - **`AGENTS.md`** (MP-00, par l'orchestrateur) : ligne `discord-prober` dans le tableau des
   agents ; `tools/Enx.NetCord.Testing.Probe/` et ses tests dans l'arborescence ; « rien
   d'autre sans ADR » étendu à `tools/` ; l'exécution de la sonde ajoutée aux actions externes
   qu'un agent ne fait pas ; commandes et skill.
 - **`docs/user-review.md`** : l'en-tête dit qu'un `test-manuel` se déroule avec l'outil. Une
   procédure nouvelle doit rester transcriptible : étapes numérotées, IDs par alias, résultat
-  attendu étape par étape.
+  attendu étape par étape. La « Réponse » d'un `test-manuel` commence par « Observé le
+  AAAA-MM-JJ (sonde | manuel) : … ».
 - **`docs/parity/README.md`** : la règle d'or « la référence est Discord (spec + docs) » gagne
-  une troisième source. Une observation de la sonde, datée, tranche un point que spec et docs
-  laissent ouvert, et prime sur un tiers (fauxcord, souvenirs). La preuve citée est la
-  « Réponse » du point : les journaux ne sont pas commités.
+  une troisième source, l'observation datée du vrai Discord.
+  - Elle tranche ce que spec et docs laissent ouvert, et **l'emporte si elle les contredit** :
+    arbitrage de l'orchestrateur (UR-061, ouvert), repris par `docs/parity/README.md`. La
+    divergence est alors notée dans la ligne de parité, avec la date, et signalée au rapport
+    d'audit et dans un point utilisateur.
+  - Elle prime sur un tiers (fauxcord, souvenirs).
+  - Une observation obtenue par la procédure manuelle du point (`curl`, petit bot) vaut aussi ;
+    la sonde est préférée, pour son relevé complet et rejouable.
+  - La preuve citée est la « Réponse » du point, qui dit la date et le moyen : les journaux ne
+    sont pas commités.
+
+  > **Précision (MP-ADR-15A, 2026-12-03).** Arbitrages de l'orchestrateur à la relecture de
+  > MP-00B, soumis à l'utilisateur par UR-061 (ouvert). La version initiale ne donnait à
+  > l'observation que les points laissés ouverts par la spec et les docs, ne reconnaissait que
+  > la sonde, et ne fixait pas le début de la « Réponse ». `docs/parity/README.md` porte la
+  > règle et sa nuance : une divergence se signale au rapport d'audit et dans un point
+  > utilisateur.
 - **Vision.** Rien ne change dans le package : il reste sans réseau et déterministe. L'outil
   est le seul endroit du dépôt qui parle à Discord, et il n'est ni référencé ni publié.
 
@@ -1219,6 +1361,14 @@ de la Gateway (§ 3), au premier lancement de MP-03.
 | MP-04B | Compléter les étapes humaines et Gateway des scénarios de MP-02 (UR-001 § 7, UR-019, UR-024, UR-025 § 7, UR-027) | discord-prober | MP-02, MP-04 |
 | MP-05 | Inchangé : UR-022 et les étapes OAuth2 isolées | architect | MP-04 |
 | MP-06 | Différentiel REST contre le fake : amendement 15A, puis implémentation ; extension Gateway après M3-10 | architect, puis discord-prober | MP-02 |
+
+> **Précision (MP-ADR-15A, 2026-12-03).** MP-00 est faite, et diffère de sa ligne sur trois
+> points. Les permissions ne sont pas une règle globale par chemin : `dotnet run *` est retiré
+> des permissions générales, avec des refus par sous-commande en dernier (§ 9). L'essai de
+> l'ordre des règles est fait ; **MP-00C** (orchestrator, après MP-01A) le refait quand `list`
+> et `plan` existent. Le squelette des deux projets, le `.slnx` et les versions sont passés à
+> MP-01A, qui réalise aussi la ligne de commande stricte (§ 1) et les tests de faux positifs du
+> fusible (§ 5). **OPS-01** (orchestrator) durcit `find *`, `sed -n *` et `git -C *`.
 
 ## Points utilisateur
 
