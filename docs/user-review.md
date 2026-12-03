@@ -954,6 +954,49 @@ fois le résultat connu, le test du fake est aligné sur le comportement observ�
   `rest.md`, `errors.md` et les tests cités.
 - **Réponse** : _(à remplir)_
 
+### UR-052 — Type d'un message de followup (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-03 (`16ca5ab`)
+- **Concerne** : `rest.md` `POST /webhooks/{webhook_id}/{webhook_token}` ; `interactions.md` `rule:followups` ; `InteractionWebhookRouteTests.SendFollowupMessageAsync_AfterAResponse_CreatesAChannelMessageListedInFollowups`
+- **Hypothèse** : un followup a le type de la réponse originale (20 `CHAT_INPUT_COMMAND` pour une
+  slash command, 23 pour un menu contextuel, 0 pour un composant). Les docs ne le disent pas ;
+  fauxcord crée un message de type 0.
+- **Procédure** : bot NetCord, slash command qui répond `InteractionCallback.Message("a")`, puis
+  `SendFollowupMessageAsync("b")` ; lire `type` (et `message_reference`, `interaction_metadata`)
+  du message rendu, puis par `GET /channels/$CH1/messages/{id}`.
+- **Résultat attendu** : `type` 20, pas de `message_reference`.
+- **Si différent** : changer le type des followups dans `State/FakeDiscordState.InteractionWebhooks.cs`
+  et l'assertion du test.
+- **Réponse** : _(à remplir)_
+
+### UR-053 — Route à jeton sur un message qui n'est pas de l'interaction (`test-manuel`, complète UR-043)
+
+- **Statut** : Ouvert
+- **Origine** : M2-03 ; amendement 07B § 2
+- **Concerne** : `rest.md` `GET`/`PATCH`/`DELETE /webhooks/{webhook_id}/{webhook_token}/messages/{message_id}` ; `errors.md` `10008` ; `InteractionWebhookRouteTests.FollowupMessageRoutes_MessageOfAnotherInteractionOrOfTheChannel_Return10008`
+- **Hypothèse** : un jeton valide ne lit que la réponse originale et les followups de son
+  interaction ; un message d'une autre interaction ou un message ordinaire du salon rend 404
+  `10008` (« a message sent with that token », `receiving-and-responding.mdx:426` ; code non documenté).
+- **Procédure** : deux slash commands A et B dans `$CH1`, chacune avec réponse et followup ; avec
+  le jeton de A, `GET /webhooks/$APP/{tokenA}/messages/{followupB}` puis `…/{id d'un message
+  posté par un utilisateur}` ; idem en `PATCH {"content":"x"}` et `DELETE`.
+- **Résultat attendu** : 404, `code` 10008, rien de modifié.
+- **Si différent** : ajuster `FindMessageOfInteractionUnderLock`, `WebhookRoutes.ToError`, le test et les notes.
+- **Réponse** : _(à remplir)_
+
+### UR-054 — Webhooks ordinaires avant M4-REST-02 : 404 `10015` (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-03 (`16ca5ab`)
+- **Concerne** : `rest.md` les 7 routes `/webhooks/{webhook_id}/{webhook_token}…` ; `errors.md` `10015` ; `InteractionWebhookRouteTests.TokenRoutes_WebhookIdThatIsNotTheApplication_Return10015`
+- **Décision** : tant que les webhooks ordinaires ne sont pas modélisés (M4-REST-02), tout
+  `webhook_id` autre que l'ID de l'application rend 404 `10015 Unknown Webhook`, comme Discord pour
+  un webhook inconnu. Un bot qui exécute un vrai webhook échoue donc en test jusqu'à M4-REST-02
+  (avant M2-03 : 404 code 0, route non implémentée). Autre option : garder le 404 code 0 de route
+  non implémentée (ou `NotSupportedException` en mode `Strict`) pour les webhooks ordinaires.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 > Lot du 2026-12-02 : toutes les décisions ouvertes ont été validées en session telles que
