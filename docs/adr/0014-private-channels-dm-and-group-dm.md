@@ -187,6 +187,10 @@ internal sealed partial class FakeDiscordState
 }
 ```
 
+> **Erratum (M1-ADR-05D, 2026-12-03).** `IconInvalid` n'existe plus depuis PAR-ERR-03B
+> (`a78975f`) : `UpdateChannelInput` ne gagne que `ChangeIcon` et `IconHash`. L'état ne juge plus
+> l'icône ; il range le hash que le validateur lui donne (§ 4, erratum sous le `PATCH`).
+
 ### 2. Invariants
 
 Tenus par l'état pour tout appelant, seed compris, comme ceux de l'ADR 0013 : l'état ne prend pas
@@ -343,6 +347,29 @@ invitations, permissions) lui répondent comme à un DM. Le tableau ne liste que
   > champs de guilde y sont ignorés **sans être validés** (extrapolation de la spec, à confirmer :
   > UR-004, UR-022). L'ordre des routes de destinataires change aussi : note sous la procédure du
   > `PUT`, ci-dessous.
+
+  > **Erratum (M1-ADR-05D, 2026-12-03), après PAR-ERR-03B (`a78975f`).** La note ci-dessus est
+  > livrée pour `/channels/{channel_id}`. L'indicateur `IconInvalid` et le refus d'état
+  > `InvalidChannelIcon` **n'existent plus** : le paragraphe « `icon` est jugée par l'état » et
+  > ses deux puces ne décrivent plus le fake, pas plus que « validés par l'étape structurelle,
+  > puis ignorés » en tête du `PATCH`. Ce que fait le validateur, en phase 1, avant `Intercept`
+  > et sans rien écrire :
+  >
+  > - **`icon` d'un group DM** est lue comme les autres images du fake
+  >   (`GuildValidators.ReadImage`). Une chaîne qui n'est pas une image en *data URI* (`""`
+  >   comprise) ⇒ `IMAGE_INVALID` « Invalid image data ». Une valeur qui n'est pas une chaîne
+  >   (`5`) ⇒ `BASE_TYPE_BAD_TYPE` « Value must be of type string. » : ce n'est plus
+  >   `IMAGE_INVALID`, que rendait l'état pour « toute valeur qui n'est ni `null` ni une image ».
+  > - **`name` d'un DM ou d'un group DM** : une chaîne de 0 à 100 points de code, ou `null`.
+  >   Au-delà de 100 ⇒ `BASE_TYPE_BAD_LENGTH` « Must be between 0 and 100 in length. ». Sur un DM
+  >   1:1, le nom est validé puis ignoré.
+  > - **Toute autre clé** est ignorée sans être lue : `icon` sur un salon de guilde ou un DM 1:1,
+  >   champs de guilde sur un DM ou un group DM (UR-064).
+  >
+  > Hypothèses, à confirmer par UR-022 : les deux codes d'`icon` (`{"icon":5}` est aussi une étape
+  > de MP-UR004B, si un group DM existe) et le message de la borne du nom. Ce message est déduit
+  > de la spec (`UpdateDMRequestPartial`, `UpdateGroupDMRequestPartial` : `name` 0-100), sur le
+  > modèle de l'observé « between 1 and 100 » d'un salon de guilde (UR-004 § 5).
 - **`DELETE` du salon.** Le DM 1:1 se « ferme » sans rien changer ; le group DM, lui, est quitté
   pour de bon, et le fake n'offre aucun moyen d'y revenir. Le salon part comme un salon de
   guilde supprimé : ses messages avec lui, sans fait par message, son ID jamais réutilisé.
@@ -472,6 +499,11 @@ utilisateur : il est coûteux, et l'utilisateur peut choisir de laisser ces lign
 - **`PATCH`** : `name: ""` efface le nom, `name: null` ne change rien, `icon: null` retire
   l'icône ; une icône invalide ⇒ `50035` `IMAGE_INVALID` sur un group DM, ignorée sur un salon
   de guilde ; les champs de guilde sont ignorés.
+
+  > **Erratum (M1-ADR-05D, 2026-12-03).** S'y ajoutent, depuis PAR-ERR-03B : `icon` qui n'est pas
+  > une chaîne ⇒ `BASE_TYPE_BAD_TYPE` (et non `IMAGE_INVALID`) ; `name` de plus de 100 points de
+  > code, sur un DM comme sur un group DM ⇒ `BASE_TYPE_BAD_LENGTH` « Must be between 0 and 100 in
+  > length. », message déduit de la spec (§ 4, erratum sous le `PATCH`).
 - **`DELETE` du salon** : le bot quitte le groupe ; réponse 200 avec le salon ; accès ultérieur
   ⇒ 404 `10003` (et non 403 `50001`).
 - **Destinataires** : corps absent du `PUT` ⇒ `50109` ; `50024` hors d'un group DM (fauxcord),
@@ -640,6 +672,13 @@ async Task DeleteChannel_GroupDM_BotLeavesForGood()
   fabrique `DiscordError`. Le commentaire du fait `ChannelDeleted` (« a guild channel was
   deleted ») s'élargit au group DM quitté. Le contrôle de l'invariant 6 touche `CreateMessage`
   et `AddReaction` : les tests d'état qui écrivent dans un DM au nom d'un tiers sont à ajuster.
+
+  > **Erratum (M1-ADR-05D, 2026-12-03).** PAR-ERR-03B (`a78975f`) a retiré `IconInvalid` de
+  > `UpdateChannelInput` et de `ChannelPatch`, ainsi que `InvalidChannelIcon` et sa fabrique
+  > `DiscordError`. Restent `ChangeIcon` et `IconHash`, et trois `StateFailureKind` de cette
+  > ADR : `CannotMessageUser` (seul à garder une fabrique propre ici), `MaxGroupDms`,
+  > `NotChannelRecipient`. Le « refus `InvalidChannelIcon` » de la tâche `M1-REST-02C2`,
+  > ci-dessous, est devenu une erreur de phase 1 du validateur (§ 4, erratum sous le `PATCH`).
 - **Pas d'effet de bord sur les salons de guilde** : `icon` y reste ignorée, valide ou non
   (§ 4). Aucun point utilisateur n'est donc nécessaire à ce sujet.
 - Ni dépendance, ni réflexion ; le DTO passe par `FakeDiscordJsonContext`.
