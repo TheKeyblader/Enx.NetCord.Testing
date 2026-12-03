@@ -51,16 +51,16 @@ public sealed class SummaryTests
     public async Task Build_MismatchAndInconclusive_AreListedWithTheirReasonAndEvidence()
     {
         var journal = await RunAsync(
-            request => request.Path == $"/channels/{Ids.CH2}" ? Replies.Json(403, """{"message":"Missing Access","code":50001}""", seq: 42) : ScenarioRunnerTests.Conforming(request),
+            request => request.Path == $"/channels/{Ids.CH2}" ? Replies.Json(400, """{"message":"Invalid Form Body","code":50035,"errors":{}}""", seq: 42) : ScenarioRunnerTests.Conforming(request),
             "3", "4.b");
 
         var summary = SummaryWriter.Build(journal.Text.Split('\n'));
 
         Assert.Contains("## Differences and inconclusive steps", summary);
-        Assert.Contains("- **3.b** — mismatch: observed the anticipated alternative \"access checked first\"", summary);
+        Assert.Contains("- **3.b** — mismatch: observed the anticipated alternative \"structure checked first\"", summary);
         Assert.Contains("(evidence: seq 42)", summary);
         Assert.Contains("- **4.b** — inconclusive:", summary);
-        Assert.Contains("(alternative \"access checked first\")", summary);
+        Assert.Contains("(alternative \"structure checked first\")", summary);
         Assert.Contains("403, code 50001", summary);
     }
 

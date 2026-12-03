@@ -31,7 +31,13 @@ public sealed class PlanTests
         Assert.Contains("1.a  PATCH /channels/{channel}  {\"rate_limit_per_user\":-1}", text);
         Assert.Contains("2.b  PATCH /channels/{channel}  {\"parent_id\":\"1\"}", text);
         Assert.Contains("3.b  PATCH /channels/$CH2  {\"rate_limit_per_user\":-1}", text);
-        Assert.Contains("or     \"access checked first\": 403, code 50001", text);
+        Assert.Contains("or     \"structure checked first\": 400, code 50035", text);
+        Assert.Contains("8    PATCH /channels/1  raw \"{\"", text);
+        Assert.Contains("10   GET /guilds/$G1?with_counts=maybe", text);
+        Assert.Contains("11.a POST /guilds/$G1/channels  {\"name\":\"probe-ur004-voice-<run>\",\"type\":2}", text);
+        Assert.Contains("capture id -> {emptyName} (only if created)", text);
+        Assert.Contains("cleanup   DELETE /channels/{voice}  (once 11.a succeeded)", text);
+        Assert.Contains("12.c NOT AUTOMATED:", text);
         Assert.Contains("4.a  POST /users/@me/channels  {\"recipient_id\":\"$Operator\"}", text);
         Assert.Contains("capture id -> {dm}", text);
         Assert.Contains("cleanup   DELETE /channels/{channel}", text);
@@ -48,7 +54,12 @@ public sealed class PlanTests
     {
         var plan = ScenarioPlans.Build(new Ur004PatchChannel());
 
-        Assert.Equal(["1.a", "1.b", "1.c", "1.d", "2.a", "2.b", "3.a", "3.b", "4.a", "4.b", "5"], plan.Steps.Select(s => s.Number));
+        Assert.Equal(
+            [
+                "1.a", "1.b", "1.c", "1.d", "2.a", "2.b", "3.a", "3.b", "4.a", "4.b", "5",
+                "6.a", "6.b", "6.c", "7.a", "7.b", "8", "9", "10", "11.a", "11.b", "12.a", "12.b", "12.c", "13.a", "13.b",
+            ],
+            plan.Steps.Select(s => s.Number));
         Assert.All(plan.Steps.Where(s => s.Request is not null), s => Assert.DoesNotMatch(@"\d{3,}", s.Request!.Route.Render()));
     }
 
@@ -91,7 +102,7 @@ public sealed class PlanTests
 
         Assert.Equal(["4.a", "4.b"], plan.Select(["4"]).Select(s => s.Number));
         Assert.Empty(plan.UnknownSteps(["1", "5"]));
-        Assert.Equal(["9"], plan.UnknownSteps(["1", "9"]));
+        Assert.Equal(["99"], plan.UnknownSteps(["1", "99"]));
     }
 
     [Fact]
@@ -99,10 +110,12 @@ public sealed class PlanTests
     {
         var summary = CostAnalyzer.Analyze(ScenarioPlans.Build(new Ur004PatchChannel()));
 
-        Assert.Equal(14, summary.Requests);
+        // 2 for the temporary channel, 25 requests of steps (12.c sends none), 4 cleanups of steps: the DM, the voice channel and
+        // the two creations of step 12, which only run if Discord created the channel after all (an upper bound).
+        Assert.Equal(31, summary.Requests);
         Assert.Equal(0, summary.Identify);
         Assert.False(summary.RequiresTypedConfirmation);
-        Assert.StartsWith("none (14 requests, about 7 s, 0 IDENTIFY)", summary.Describe());
+        Assert.StartsWith("none (31 requests, about 16 s, 0 IDENTIFY)", summary.Describe());
     }
 
     [Fact]
@@ -294,7 +307,7 @@ public sealed class PlanTests
         Assert.Equal(0, code);
         Assert.Contains("UR-004", console.Text);
         Assert.Contains("requires  Channels:CH2  Guilds:G1  Users:Operator", console.Text);
-        Assert.Contains("none (14 requests", console.Text);
+        Assert.Contains("none (31 requests", console.Text);
     }
 
     [Fact]
@@ -303,6 +316,6 @@ public sealed class PlanTests
         var services = TestServices.Create(new ScriptedConsole());
 
         Assert.Throws<Cli.ProbeRefusalException>(() => Commands.OfflineCommands.RenderPlan("UR-999", null, services));
-        Assert.Throws<Cli.ProbeRefusalException>(() => Commands.OfflineCommands.RenderPlan("UR-004", ["9"], services));
+        Assert.Throws<Cli.ProbeRefusalException>(() => Commands.OfflineCommands.RenderPlan("UR-004", ["99"], services));
     }
 }

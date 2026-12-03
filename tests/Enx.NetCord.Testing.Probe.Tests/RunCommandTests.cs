@@ -241,7 +241,7 @@ public sealed class RunCommandTests
         var services = TestServices.Create(console, open: (_, _) => throw new InvalidOperationException("must not open"));
 
         Assert.Equal(ExitCodes.Refused, await ProbeApp.RunAsync(["run", "UR-999"], services, TestContext.Current.CancellationToken));
-        Assert.Equal(ExitCodes.Refused, await ProbeApp.RunAsync(["run", "UR-004", "--steps", "9"], services, TestContext.Current.CancellationToken));
+        Assert.Equal(ExitCodes.Refused, await ProbeApp.RunAsync(["run", "UR-004", "--steps", "99"], services, TestContext.Current.CancellationToken));
     }
 
     [Fact]

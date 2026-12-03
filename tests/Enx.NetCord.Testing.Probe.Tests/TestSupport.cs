@@ -23,6 +23,7 @@ internal static class Ids
     public const string Bot = "400000000000000002";
     public const string TempChannel = "500000000000000001";
     public const string Dm = "500000000000000002";
+    public const string VoiceChannel = "500000000000000003";
 
     /// <summary>The configuration of the offline tests.</summary>
     public static ProbeConfiguration Configuration() => ProbeConfiguration.FromPairs(
@@ -95,20 +96,25 @@ internal static class Replies
 
     public static ProbeRestResponse Empty(int status) => new(status, new Dictionary<string, string>(), string.Empty, null, 12, 1);
 
-    public static ProbeRestResponse FormError(string field, string code, string message)
+    public static ProbeRestResponse FormError(string field, string code, string message) =>
+        FormErrors((field, [(code, message)]));
+
+    /// <summary>A 400 <c>50035</c> with several fields, each with its list of <c>(code, message)</c> errors, in order.</summary>
+    public static ProbeRestResponse FormErrors(params (string Field, (string Code, string Message)[] Errors)[] fields)
     {
-        var body = new JsonObject
+        var errors = new JsonObject();
+        foreach (var (field, list) in fields)
         {
-            ["message"] = "Invalid Form Body",
-            ["code"] = 50035,
-            ["errors"] = new JsonObject
+            var array = new JsonArray();
+            foreach (var (code, message) in list)
             {
-                [field] = new JsonObject
-                {
-                    ["_errors"] = new JsonArray(new JsonObject { ["code"] = code, ["message"] = message }),
-                },
-            },
-        };
+                array.Add(new JsonObject { ["code"] = code, ["message"] = message });
+            }
+
+            errors[field] = new JsonObject { ["_errors"] = array };
+        }
+
+        var body = new JsonObject { ["message"] = "Invalid Form Body", ["code"] = 50035, ["errors"] = errors };
         return Json(400, body.ToJsonString());
     }
 }

@@ -10,14 +10,31 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 
 public sealed class ScenarioRunnerTests
 {
-    /// <summary>The answers a conforming Discord would give to UR-004, as the point expects them.</summary>
+    private static readonly (string Code, string Message)[] EmptyName =
+    [
+        ("BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."),
+        ("CHANNEL_NAME_INVALID", "Channel name cannot be \"\""),
+    ];
+
+    private const string SpecTypes = "Value must be one of (0, 2, 4, 5, 13, 14, 15).";
+
+    /// <summary>
+    /// The answers the scenario expects of UR-004: the fake's, which follows what was observed (2026-12-03) and guesses the
+    /// rest (MP-UR004B). The step number says which question is asked.
+    /// </summary>
     internal static ProbeRestResponse Conforming(ProbeRestRequest request)
     {
         var body = request.Body ?? string.Empty;
         var path = request.Path;
         if (request.Method == HttpMethod.Post && path == $"/guilds/{Ids.G1}/channels")
         {
-            return Replies.Json(201, $$"""{"id":"{{Ids.TempChannel}}","type":0}""");
+            return request.Step switch
+            {
+                "11.a" => Replies.Json(201, $$"""{"id":"{{Ids.VoiceChannel}}","type":2}"""),
+                "12.a" => Replies.FormErrors(("name", EmptyName)),
+                "12.b" => Replies.FormError("type", "BASE_TYPE_CHOICES", "Value must be one of (0, 2, 4, 5, 13, 15, 16)."),
+                _ => Replies.Json(201, $$"""{"id":"{{Ids.TempChannel}}","type":0}"""),
+            };
         }
 
         if (request.Method == HttpMethod.Delete)
@@ -35,16 +52,32 @@ public sealed class ScenarioRunnerTests
             return Replies.Json(200, $$"""{"id":"{{Ids.Dm}}","type":1}""");
         }
 
-        return body switch
+        if (path == "/channels/1")
         {
-            _ when path == $"/channels/{Ids.CH2}" || path == "/channels/1" => Replies.FormError("rate_limit_per_user", "NUMBER_TYPE_MIN", "int value should be greater than or equal to 0."),
-            _ when body.Contains("\"rate_limit_per_user\":-1") && body.Contains("\"name\"") => Replies.Json(400, """{"code":50035,"message":"Invalid Form Body","errors":{"name":{"_errors":[{"code":"BASE_TYPE_BAD_LENGTH","message":"Must be between 1 and 100 in length."}]},"rate_limit_per_user":{"_errors":[{"code":"NUMBER_TYPE_MIN","message":"m"}]},"type":{"_errors":[{"code":"CHANNEL_TYPE_INVALID","message":"Invalid channel type."}]}}}"""),
+            return Replies.Json(404, """{"code":10003,"message":"Unknown Channel"}""");
+        }
+
+        if (path == $"/channels/{Ids.CH2}")
+        {
+            return Replies.Json(403, """{"code":50001,"message":"Missing Access"}""");
+        }
+
+        return request.Step switch
+        {
+            "1.d" or "6.a" => Replies.FormError("nsfw", "BOOLEAN_TYPE_CONVERT", "Must be either true or false."),
+            "2.a" => Replies.FormError("type", "BASE_TYPE_CHOICES", "Value must be one of (0, 5)."),
+            "2.b" => Replies.FormError("parent_id", "CHANNEL_PARENT_INVALID", "Category does not exist"),
+            "5" => Replies.FormErrors(("name", EmptyName), ("rate_limit_per_user", [("NUMBER_TYPE_MIN", "int value should be greater than or equal to 0.")])),
+            "6.b" or "6.c" => Replies.FormErrors(("name", EmptyName)),
+            "7.a" => Replies.FormError("type", "BASE_TYPE_CHOICES", SpecTypes),
+            "7.b" => Replies.FormErrors(("name", EmptyName), ("type", [("BASE_TYPE_CHOICES", SpecTypes)])),
+            "10" => Replies.FormError("with_counts", "BOOLEAN_TYPE_COERCE", "Value \"maybe\" is not boolean."),
+            "11.b" => Replies.FormError("type", "BASE_TYPE_CHOICES", "Value must be one of (2,)."),
+            "13.a" => Replies.Json(200, $$"""{"id":"{{Ids.TempChannel}}","type":5}"""),
+            "13.b" => Replies.Json(200, $$"""{"id":"{{Ids.TempChannel}}","type":0}"""),
             _ when body.Contains("-1") => Replies.FormError("rate_limit_per_user", "NUMBER_TYPE_MIN", "int value should be greater than or equal to 0."),
             _ when body.Contains("21601") => Replies.FormError("rate_limit_per_user", "NUMBER_TYPE_MAX", "int value should be less than or equal to 21600."),
             _ when body.Contains("\"rate_limit_per_user\":\"x\"") => Replies.FormError("rate_limit_per_user", "NUMBER_TYPE_COERCE", "Value \"x\" is not int."),
-            _ when body.Contains("\"nsfw\"") => Replies.FormError("nsfw", "BOOLEAN_TYPE_COERCE", "Value \"x\" is not boolean."),
-            _ when body.Contains("\"type\":2") => Replies.FormError("type", "CHANNEL_TYPE_INVALID", "Invalid channel type."),
-            _ when body.Contains("\"parent_id\"") => Replies.FormError("parent_id", "CHANNEL_PARENT_INVALID", "Category does not exist"),
             _ => Replies.Json(400, """{"code":0}"""),
         };
     }
@@ -69,7 +102,7 @@ public sealed class ScenarioRunnerTests
     }
 
     private static RunSettings Settings(IReadOnlyList<string>? steps = null) =>
-        new("101500", steps, "1.0.0+test", "none (13 requests, about 7 s, 0 IDENTIFY)", new JsonObject { ["id"] = Ids.Bot, ["username"] = "probe-bot" }, Ids.Bot);
+        new("101500", steps, "1.0.0+test", "none (31 requests, about 16 s, 0 IDENTIFY)", new JsonObject { ["id"] = Ids.Bot, ["username"] = "probe-bot" }, Ids.Bot);
 
     private static IEnumerable<string> Verdicts(Harness harness) =>
         harness.Journal.Of("step.end").Select(e => e["verdict"]!.GetValue<string>());
@@ -83,12 +116,21 @@ public sealed class ScenarioRunnerTests
         var outcome = await harness.Runner.RunAsync(plan, Settings(), TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Completed);
-        Assert.Equal(plan.Steps.Count, outcome.Counts["match"]);
-        Assert.All(Verdicts(harness), v => Assert.Equal("match", v));
+
+        // Every step matches, but 12.c, which the tool cannot perform (a bot has no group DM).
+        Assert.Equal(plan.Steps.Count - 1, outcome.Counts["match"]);
+        Assert.Equal(1, outcome.Counts["inconclusive"]);
+        var verdicts = harness.Journal.Of("step.end").ToDictionary(e => e["step"]!.GetValue<string>(), e => e["verdict"]!.GetValue<string>());
+        Assert.Equal("inconclusive", verdicts["12.c"]);
+        Assert.All(verdicts.Where(v => v.Key != "12.c"), v => Assert.True(v.Value is "match", $"step {v.Key}: {v.Value}"));
         Assert.Empty(outcome.CleanupFailures);
+
+        // Reverse order of creation: the voice channel, the DM, the temporary channel. The two creations that Discord
+        // refused left nothing to delete.
         var cleanups = harness.Journal.Of("cleanup");
-        Assert.Equal(["/channels/{dm}", "{channel}"], cleanups.Select(c => c["resource"]!.GetValue<string>()));
+        Assert.Equal(["/channels/{voice}", "/channels/{dm}", "{channel}"], cleanups.Select(c => c["resource"]!.GetValue<string>()));
         Assert.All(cleanups, c => Assert.Equal("deleted", c["outcome"]!.GetValue<string>()));
+        Assert.Equal($"/channels/{Ids.VoiceChannel}", harness.Transport.Requests[^3].Path);
         Assert.Equal($"/channels/{Ids.Dm}", harness.Transport.Requests[^2].Path);
         Assert.Equal(HttpMethod.Delete, harness.Transport.Requests[^1].Method);
         Assert.Equal($"/channels/{Ids.TempChannel}", harness.Transport.Requests[^1].Path);
@@ -133,14 +175,14 @@ public sealed class ScenarioRunnerTests
     public async Task RunAsync_DifferentAnswer_IsAMismatchThatNamesTheAlternativeAndTheEvidence()
     {
         var harness = Create(request => request.Path == $"/channels/{Ids.CH2}"
-            ? Replies.Json(403, """{"message":"Missing Access","code":50001}""", seq: 42)
+            ? Replies.Json(400, """{"message":"Invalid Form Body","code":50035,"errors":{}}""", seq: 42)
             : Conforming(request));
 
         var outcome = await harness.Runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings(["3"]), TestContext.Current.CancellationToken);
 
         var differing = harness.Journal.Of("expectation").Single(e => e["verdict"]!.GetValue<string>() == "mismatch");
         Assert.Equal("3.b", differing["step"]!.GetValue<string>());
-        Assert.Equal("access checked first", differing["alternative"]!.GetValue<string>());
+        Assert.Equal("structure checked first", differing["alternative"]!.GetValue<string>());
         Assert.Equal(42, differing["evidence"]![0]!.GetValue<int>());
         Assert.Equal(1, outcome.Counts["mismatch"]);
         Assert.Equal(1, outcome.Counts["match"]);
@@ -312,7 +354,7 @@ public sealed class ScenarioRunnerTests
 
         var observation = harness.Journal.Of("observation").First();
         Assert.Equal("type error message", observation["name"]!.GetValue<string>());
-        Assert.Equal("Invalid channel type.", observation["value"]!.GetValue<string>());
+        Assert.Equal("Value must be one of (0, 5).", observation["value"]!.GetValue<string>());
     }
 
     [Fact]
