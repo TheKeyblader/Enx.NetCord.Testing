@@ -9,7 +9,7 @@ namespace Enx.NetCord.Testing.Rest;
 /// and only produce the errors Discord produces: <c>50109</c> for a body that is not JSON and <c>50035</c> with the
 /// field-level codes of the <c>errors</c> tree (<c>MODEL_TYPE_CONVERT</c>, <c>BASE_TYPE_BAD_TYPE</c>,
 /// <c>BASE_TYPE_REQUIRED</c>, <c>BASE_TYPE_BAD_LENGTH</c>, <c>NUMBER_TYPE_COERCE</c>, <c>NUMBER_TYPE_MIN</c>, <c>NUMBER_TYPE_MAX</c>,
-/// <c>BOOLEAN_TYPE_COERCE</c>).
+/// <c>BOOLEAN_TYPE_CONVERT</c> for a body boolean, <c>BOOLEAN_TYPE_COERCE</c> for a query boolean).
 /// </summary>
 /// <remarks>
 /// Typical validator: <see cref="TryReadJsonObject(FakeRestRequest, out JsonDocument?, out DiscordError?)"/> (disposing the document), read each field with the
@@ -266,7 +266,8 @@ internal static class FormValidation
 
     /// <summary>
     /// Reads an optional boolean query parameter. NetCord writes the .NET text of a <see cref="bool"/> (<c>True</c>/<c>False</c>), so the match
-    /// ignores case; <c>1</c> and <c>0</c> are accepted too. Absent gives <see langword="null"/>; anything else is <c>BOOLEAN_TYPE_COERCE</c>.
+    /// ignores case; <c>1</c> and <c>0</c> are accepted too. Absent gives <see langword="null"/>; anything else is <c>BOOLEAN_TYPE_COERCE</c>
+    /// (hypothesis: only the body form was observed on Discord, to confirm, MP-UR004B).
     /// </summary>
     /// <param name="request">The request.</param>
     /// <param name="name">The query parameter name, also the error path.</param>
@@ -319,7 +320,9 @@ internal static class FormValidation
     }
 
     /// <summary>
-    /// Reads an optional, nullable boolean property (<c>?boolean</c>): a JSON boolean; anything else is <c>BOOLEAN_TYPE_COERCE</c>.
+    /// Reads an optional, nullable boolean property (<c>?boolean</c>): a JSON boolean; anything else is <c>BOOLEAN_TYPE_CONVERT</c>
+    /// "Must be either true or false.", whatever the value (observed on Discord for a string, 2026-12-03, UR-004; a number or an
+    /// object is the same code and message by hypothesis, to confirm, MP-UR004B).
     /// Absent and <c>null</c> both give <see langword="null"/> (the field is left as it is).
     /// </summary>
     /// <param name="root">The JSON object.</param>
@@ -341,7 +344,7 @@ internal static class FormValidation
             case JsonValueKind.False:
                 return false;
             default:
-                errors.Add(name, "BOOLEAN_TYPE_COERCE", $"Value \"{(element.ValueKind == JsonValueKind.String ? element.GetString() : element.GetRawText())}\" is not boolean.");
+                errors.Add(name, "BOOLEAN_TYPE_CONVERT", "Must be either true or false.");
                 return null;
         }
     }

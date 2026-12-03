@@ -291,8 +291,8 @@ public sealed class ModifyMemberTests
     }
 
     [Theory]
-    [InlineData("""{"mute":"yes"}""", "mute", "BOOLEAN_TYPE_COERCE")]
-    [InlineData("""{"deaf":3}""", "deaf", "BOOLEAN_TYPE_COERCE")]
+    [InlineData("""{"mute":"yes"}""", "mute", "BOOLEAN_TYPE_CONVERT")]
+    [InlineData("""{"deaf":3}""", "deaf", "BOOLEAN_TYPE_CONVERT")]
     [InlineData("""{"nick":5}""", "nick", "BASE_TYPE_BAD_TYPE")]
     [InlineData("""{"roles":"mods"}""", "roles", "BASE_TYPE_BAD_TYPE")]
     [InlineData("""{"roles":["abc"]}""", "roles.0", "NUMBER_TYPE_COERCE")]

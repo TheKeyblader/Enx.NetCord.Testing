@@ -453,7 +453,7 @@ public sealed class SendMessageTests
     [Parity("POST /channels/{channel_id}/messages")]
     [Parity("50035")]
     [InlineData("""{"content":5}""", "content", "BASE_TYPE_BAD_TYPE")]
-    [InlineData("""{"content":"hi","tts":"yes"}""", "tts", "BOOLEAN_TYPE_COERCE")]
+    [InlineData("""{"content":"hi","tts":"yes"}""", "tts", "BOOLEAN_TYPE_CONVERT")]
     [InlineData("""{"content":"hi","embeds":"x"}""", "embeds", "BASE_TYPE_BAD_TYPE")]
     [InlineData("""{"content":"hi","embeds":[5]}""", "embeds.0", "MODEL_TYPE_CONVERT")]
     [InlineData("""{"content":"hi","flags":"x"}""", "flags", "NUMBER_TYPE_COERCE")]

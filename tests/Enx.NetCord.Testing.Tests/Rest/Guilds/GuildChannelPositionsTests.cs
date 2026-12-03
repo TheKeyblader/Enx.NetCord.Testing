@@ -306,7 +306,7 @@ public sealed class GuildChannelPositionsTests
         Assert.Equal("BASE_TYPE_REQUIRED", Assert.Single(FieldErrors(entries, "1", "id")).Code);
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(entries, "2", "id")).Code);
         Assert.Equal("MODEL_TYPE_CONVERT", Assert.Single(FieldErrors(entries, "3")).Code);
-        Assert.Equal("BOOLEAN_TYPE_COERCE", Assert.Single(FieldErrors(entries, "4", "lock_permissions")).Code);
+        Assert.Equal("BOOLEAN_TYPE_CONVERT", Assert.Single(FieldErrors(entries, "4", "lock_permissions")).Code);
         Assert.Equal(0, (await ReadAsync(discord, general.Id)).Position);
     }
 

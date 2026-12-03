@@ -361,7 +361,7 @@ public sealed class GuildChannelsTests
             () => rest.SendRequestAsync(HttpMethod.Post, Json("""{"name":"x","nsfw":"yes","position":-1,"user_limit":"many"}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct));
 
         Assert.Equal("BASE_TYPE_REQUIRED", Assert.Single(FieldErrors(missing, "name")).Code);
-        Assert.Equal("BOOLEAN_TYPE_COERCE", Assert.Single(FieldErrors(wrongTypes, "nsfw")).Code);
+        Assert.Equal("BOOLEAN_TYPE_CONVERT", Assert.Single(FieldErrors(wrongTypes, "nsfw")).Code);
         Assert.Equal("NUMBER_TYPE_MIN", Assert.Single(FieldErrors(wrongTypes, "position")).Code);
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(wrongTypes, "user_limit")).Code);
         Assert.Empty(await rest.GetGuildChannelsAsync(guild.Id, cancellationToken: Ct));

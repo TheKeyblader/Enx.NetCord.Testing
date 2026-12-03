@@ -198,7 +198,7 @@ public sealed class RemoveAndAddMemberTests
     [InlineData("""{"access_token":5}""", "access_token", "BASE_TYPE_BAD_TYPE")]
     [InlineData("""{"access_token":"t","nick":"%NICK33%"}""", "nick", "BASE_TYPE_MAX_LENGTH")]
     [InlineData("""{"access_token":"t","roles":"x"}""", "roles", "BASE_TYPE_BAD_TYPE")]
-    [InlineData("""{"access_token":"t","mute":"yes"}""", "mute", "BOOLEAN_TYPE_COERCE")]
+    [InlineData("""{"access_token":"t","mute":"yes"}""", "mute", "BOOLEAN_TYPE_CONVERT")]
     [Parity("PUT /guilds/{guild_id}/members/{user_id}")]
     [Parity("50035")]
     public async Task SendRequest_PutWithInvalidBody_Returns50035(string body, string field, string code)
