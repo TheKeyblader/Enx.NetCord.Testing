@@ -110,6 +110,18 @@ description: Recette pour ajouter un type d'interaction (slash/user/message comm
     07C). Public depuis M2-03 : `discord.Interactions.GetResult(id)` et
     `WaitForAsync(id, condition, ct)` (vérifient l'ID par `State.HasInteraction` avant la boucle ;
     `DisposeAsync` annule `_disposal` ⇒ `ObjectDisposedException` pour les attentes en cours).
+    **Piège (revue M2-03)** : `CancellationTokenSource.Cancel()` exécute ses callbacks en synchrone et
+    la tâche de `Task.WaitAsync(token)` n'a pas de continuations asynchrones : avec
+    `ConfigureAwait(false)`, la suite de l'attente (et le code du test qui l'attend) tournerait
+    **dans** `DisposeAsync` ou dans le `Cancel()` du test, ce qu'interdit l'amendement 07C.
+    `ConfigureAwaitOptions.ForceYielding` **ne suffit pas** : il ne cède que si la tâche est déjà
+    terminée ; sur une tâche en attente, la continuation reste inline (prouvé par le test). Toute
+    attente du fake sur un signal ou un jeton passe donc par un relais
+    `TaskCompletionSource(RunContinuationsAsynchronously)` que complètent le signal (`ContinueWith`)
+    et le jeton (`UnsafeRegister`) : `FakeDiscordInteractions.WaitForSignalAsync`. Test de
+    non-régression : continuation `ExecuteSynchronously` qui note
+    `insideDispose && thread == thread du dispose` (`InteractionResultApiTests.…NeverResumesTheWaitInside…`,
+    qui échouent avec `ConfigureAwait(false)` comme avec `ForceYielding`).
     Tests : garde de 5 s par `WaitAsync(TimeSpan, ct)`, vérifier `IsCompleted == false` avant le
     geste qui réveille (`Interactions/InteractionResultApiTests.cs`).
   - **Une photographie ne lit jamais l'horloge** : deux `TakeResult` donnent les mêmes valeurs.
@@ -147,7 +159,10 @@ description: Recette pour ajouter un type d'interaction (slash/user/message comm
 - **Routes à jeton `/webhooks/{webhook_id}/{webhook_token}…` (M2-03)** : `Rest/Routes/Webhooks/WebhookRoutes.cs`
   (un handler par clé, sept clés, partagé plus tard avec les webhooks ordinaires de M4-REST-02) et
   `WebhookValidators.cs` (route `webhook_id` + `message_id` éventuel dans **un** `FormErrors`, query
-  `thread_id`/`wait`/`with_components` bornées puis ignorées, corps par `MessageFormReaders`). L'état :
+  `thread_id`/`wait`/`with_components` lues par leur type puis ignorées ; `username`, `avatar_url`,
+  `thread_name`, `applied_tags` du `POST` lus par leur type **sans leurs bornes** : un champ que Discord
+  ignore pour un followup ne doit pas faire refuser la requête (ADR 0007 § 5) ; corps par
+  `MessageFormReaders`). L'état :
   `State/FakeDiscordState.InteractionWebhooks.cs` (`CreateInteractionFollowup`, `Get`/`Edit`/
   `DeleteInteractionWebhookMessage`, `messageId` `null` = `@original`), sans `StateCaller`, dans
   `AllowedUnguardedMembers` de `RestIsolationTests`. Ordre unique (`ResolveInteractionTokenUnderLock`) :

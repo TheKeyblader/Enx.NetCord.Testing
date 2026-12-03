@@ -24,7 +24,8 @@ public sealed class FakeDiscordInteractions
     private readonly FakeDiscord _fake;
     private readonly Lock _clientGate = new();
 
-    // Canceled once by the fake's disposal: the pending waits then fail with ObjectDisposedException (ADR 0007, § 4).
+    // Canceled once by the fake's disposal: the pending waits then fail with ObjectDisposedException (ADR 0007, § 4), on a pool thread, never
+    // inside DisposeAsync (WaitForSignalAsync resumes through an asynchronous relay, amendment 07C).
     private readonly CancellationTokenSource _disposal = new();
     private RestClient? _client;
     private bool _closed;
@@ -187,9 +188,9 @@ public sealed class FakeDiscordInteractions
     /// <para>
     /// The condition is evaluated on a first snapshot (see <see cref="GetResult"/>), then again after every change that can alter one: an
     /// initial response accepted or refused, a message of the interaction created, edited, deleted or reacted to (through its token or through
-    /// the channel routes: edit, delete, bulk delete, pin, the purge of a ban), the deletion of its channel. A change of another interaction may
-    /// wake the wait once more for nothing. No change is missed: the wait is armed in the same step as the snapshot it follows. The condition
-    /// runs outside any lock of the fake, never on the thread of the change.
+    /// the channel routes: edit, delete (bulk deletes included), pin), the deletion of its channel. A change of another interaction may wake the
+    /// wait once more for nothing. No change is missed: the wait is armed in the same step as the snapshot it follows. The condition runs
+    /// outside any lock of the fake, never on the thread of the change, of the fake's disposal or of the cancellation.
     /// </para>
     /// <para>
     /// No timer guards the wait: pass the test's token. A bot that never answers keeps the wait pending until the token is canceled or the
@@ -218,6 +219,7 @@ public sealed class FakeDiscordInteractions
 
     // The signal is armed under the lock of the snapshot it follows (GetInteractionOutcome), and completed with RunContinuationsAsynchronously:
     // a change committed between the snapshot and the wait completes the armed signal, and no waiter ever runs under the lock of the change.
+    // Every resumption is forced onto the thread pool, so neither a change, nor the fake's disposal, nor the test's cancellation runs it.
     private async Task<InteractionResult> WaitCoreAsync(ulong interactionId, Func<InteractionResult, bool> condition, CancellationToken cancellationToken)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposal.Token);
@@ -234,13 +236,40 @@ public sealed class FakeDiscordInteractions
 
             try
             {
-                await changed.WaitAsync(linked.Token).ConfigureAwait(false);
+                await WaitForSignalAsync(changed, linked.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (_disposal.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
                 throw new ObjectDisposedException(RestPipelineContext.DisposedObjectName);
             }
         }
+    }
+
+    /// <summary>
+    /// Waits for the signal or the cancellation, then resumes on the thread pool, never on the thread that completed the signal or canceled the
+    /// token (amendment 07C). <c>CancellationTokenSource.Cancel</c> runs its callbacks synchronously, and neither the task of
+    /// <c>Task.WaitAsync</c> nor <c>ConfigureAwaitOptions.ForceYielding</c> (which only yields on a task already completed) prevents the rest of
+    /// the wait, and the test code awaiting it, from running inside the fake's disposal or the test's <c>Cancel()</c>. A relay with
+    /// <see cref="TaskCreationOptions.RunContinuationsAsynchronously"/> does.
+    /// </summary>
+    /// <param name="changed">The signal armed with the last snapshot.</param>
+    /// <param name="cancellationToken">The test's token linked with the fake's disposal.</param>
+    /// <exception cref="OperationCanceledException">The token was canceled.</exception>
+    private static async Task WaitForSignalAsync(Task changed, CancellationToken cancellationToken)
+    {
+        var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (cancellationToken.UnsafeRegister(static relay => ((TaskCompletionSource)relay!).TrySetResult(), resumed))
+        {
+            _ = changed.ContinueWith(
+                static (_, relay) => ((TaskCompletionSource)relay!).TrySetResult(),
+                resumed,
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            await resumed.Task.ConfigureAwait(false);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
     }
 
     // A refusal of a rule of the state is read through the table that built the REST answer: the result says what the bot was answered.

@@ -280,6 +280,31 @@ public sealed class InteractionWebhookRouteTests
 
     [Fact]
     [Parity(ExecuteRoute)]
+    [Parity("rule:followups")]
+    public async Task SendFollowupMessage_UnsupportedWebhookFieldsOutOfBounds_AreIgnoredNotRefused()
+    {
+        var (discord, _, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        var (first, interaction) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.Message("pong"));
+        var json = """{"content":"hi","username":"NAME","avatar_url":"","thread_name":"THREAD","applied_tags":["1","2","3","4","5","6"]}"""
+            .Replace("NAME", new string('n', 200), StringComparison.Ordinal)
+            .Replace("THREAD", new string('t', 200), StringComparison.Ordinal);
+        using var body = Json(json);
+
+        // wait=false and thread_id are not supported by followups either: the message is still returned (wait is always true, l. 477).
+        await using (var stream = await rest.SendRequestAsync(
+            HttpMethod.Post, body, $"/webhooks/{discord.ApplicationId}/{interaction.Token}", "?wait=false&thread_id=1", cancellationToken: Ct))
+        {
+        }
+
+        Assert.Equal(HttpStatusCode.OK, discord.Recorded.ShouldHaveRequestedOnce(ExecuteRoute).StatusCode);
+        var followup = Assert.Single(discord.Interactions.GetResult(first.InteractionId).Followups);
+        Assert.Equal(("hi", channel.Id, discord.ApplicationId), (followup.Content, followup.ChannelId, followup.Author.Id));
+    }
+
+    [Fact]
+    [Parity(ExecuteRoute)]
     [Parity("50006")]
     public async Task SendFollowupMessageAsync_NothingToShow_Returns50006()
     {

@@ -324,8 +324,8 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Whether a committed change is about a message of an interaction (an original response or a followup): a waiter of the interactions must
-    /// then re-read it. Covers the facts that change what a snapshot shows of a message: created, edited (a pin included), deleted (alone, in
-    /// bulk or by a ban purge) and its reactions. Call only under the lock, from <see cref="Publish"/>.
+    /// then re-read it. Covers the facts that change what a snapshot shows of a message: created, edited (a pin included), deleted (alone or
+    /// in bulk) and its reactions. Call only under the lock, from <see cref="Publish"/>.
     /// </summary>
     private bool ConcernsInteractionMessageUnderLock(StateChange change) => _interactionMessageIds.Count > 0 && change switch
     {
@@ -379,7 +379,7 @@ internal sealed partial class FakeDiscordState
     /// no waiter runs under the lock; a woken waiter takes its next picture once the lock is released. Called by
     /// <see cref="RespondToInteraction"/>, <see cref="RecordInteractionCallbackRefusal"/>, <see cref="RemoveChannelUnderLock"/> (a channel
     /// that leaves takes the messages of its interactions with it) and <see cref="Publish"/> for every fact about a message of an interaction
-    /// (the token routes, and the channel routes on these messages: edit, delete, bulk delete, ban purge, pins, reactions). Call only under the lock.
+    /// (the token routes, and the channel routes on these messages: edit, delete, bulk delete, pins, reactions). Call only under the lock.
     /// </summary>
     private void SignalInteractionsObservedUnderLock()
     {

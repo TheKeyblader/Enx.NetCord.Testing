@@ -260,6 +260,61 @@ public sealed class InteractionResultApiTests
 
     [Fact]
     [Parity("harness:interaction-result")]
+    public async Task WaitForAsync_FakeDisposedWhileWaiting_NeverResumesTheWaitInsideDisposeAsync()
+    {
+        var (discord, _, channel, alice) = Seed();
+        var (first, _) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.Message("pong"));
+        var waiting = discord.Interactions.WaitForAsync(first.InteractionId, _ => false, Ct);
+        var disposingThread = Environment.CurrentManagedThreadId;
+        var insideDispose = 0;
+        var ranInline = false;
+
+        // A continuation that runs synchronously when the wait completes: inline in DisposeAsync only if the fake resumed the wait itself
+        // (amendment 07C). The thread check rules out a pool thread that runs it while DisposeAsync is still on the test's thread.
+        var observed = waiting.ContinueWith(
+            _ => ranInline = Volatile.Read(ref insideDispose) == 1 && Environment.CurrentManagedThreadId == disposingThread,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
+        Volatile.Write(ref insideDispose, 1);
+        await discord.DisposeAsync();
+        Volatile.Write(ref insideDispose, 0);
+
+        await observed.WaitAsync(Guard, Ct);
+        Assert.False(ranInline);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => waiting);
+    }
+
+    [Fact]
+    [Parity("harness:interaction-result")]
+    public async Task WaitForAsync_TokenCanceledWhileWaiting_NeverResumesTheWaitInsideCancel()
+    {
+        var (discord, _, channel, alice) = Seed();
+        await using var _ = discord;
+        var (first, _) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.Message("pong"));
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var waiting = discord.Interactions.WaitForAsync(first.InteractionId, _ => false, cancellation.Token);
+        var cancelingThread = Environment.CurrentManagedThreadId;
+        var insideCancel = 0;
+        var ranInline = false;
+        var observed = waiting.ContinueWith(
+            _ => ranInline = Volatile.Read(ref insideCancel) == 1 && Environment.CurrentManagedThreadId == cancelingThread,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
+        Volatile.Write(ref insideCancel, 1);
+        cancellation.Cancel();
+        Volatile.Write(ref insideCancel, 0);
+
+        await observed.WaitAsync(Guard, Ct);
+        Assert.False(ranInline);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+    }
+
+    [Fact]
+    [Parity("harness:interaction-result")]
     public async Task WaitForAsync_TokenCanceled_FailsWithOperationCanceledException()
     {
         var (discord, _, channel, alice) = Seed();

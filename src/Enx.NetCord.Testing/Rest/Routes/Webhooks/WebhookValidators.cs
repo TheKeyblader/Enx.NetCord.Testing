@@ -22,18 +22,14 @@ internal sealed record WebhookMessageRequest(WebhookRoute Route, InteractionWebh
 /// its lists, and the <c>title</c> of an attachment bounded (hypothesis UR-042, as for the callback).
 /// </summary>
 /// <remarks>
-/// The query parameters of the spec are read and bounded, then ignored: <c>wait</c> (always true for a followup), <c>thread_id</c> (not
+/// The query parameters of the spec are read by type, then ignored: <c>wait</c> (always true for a followup), <c>thread_id</c> (not
 /// supported by followups), <c>with_components</c>. So are <c>username</c>, <c>avatar_url</c>, <c>thread_name</c> and <c>applied_tags</c>
-/// of the execute route (ADR 0007, § 5: ignored rather than refused, hypothesis).
+/// of the execute route, whose bounds are not checked (ADR 0007, § 5: ignored rather than refused, hypothesis).
 /// </remarks>
 internal static class WebhookValidators
 {
     private const int MaxContentLength = 2000;
     private const int MaxComponents = 40;
-    private const int MaxUsernameLength = 80;
-    private const int MaxAvatarUrlLength = 2048;
-    private const int MaxThreadNameLength = 100;
-    private const int MaxAppliedTags = 5;
 
     /// <summary>Validates the route and query of a <c>GET</c> or <c>DELETE</c> on a webhook message.</summary>
     /// <param name="request">The request.</param>
@@ -75,26 +71,13 @@ internal static class WebhookValidators
             var message = ReadMessage(root, files, errors);
             var tts = FormValidation.ReadOptionalBoolean(root, "tts", errors) ?? false;
 
-            // Read and bounded as the spec says, then ignored for an interaction followup (receiving-and-responding.mdx:477).
-            var username = FormValidation.ReadNullableString(root, "username", errors, out _);
-            if (username is not null)
-            {
-                FormValidation.CheckLength(username, "username", 1, MaxUsernameLength, errors);
-            }
-
-            var avatarUrl = FormValidation.ReadNullableString(root, "avatar_url", errors, out _);
-            if (avatarUrl is not null)
-            {
-                FormValidation.CheckMaxLength(avatarUrl, "avatar_url", MaxAvatarUrlLength, errors);
-            }
-
-            var threadName = FormValidation.ReadNullableString(root, "thread_name", errors, out _);
-            if (threadName is not null)
-            {
-                FormValidation.CheckMaxLength(threadName, "thread_name", MaxThreadNameLength, errors);
-            }
-
-            _ = FormValidation.ReadSnowflakeArray(root, "applied_tags", 0, MaxAppliedTags, false, errors);
+            // Not supported by an interaction followup (receiving-and-responding.mdx:477): only their type is read, never their bounds, so
+            // that a value Discord ignores is not refused (ADR 0007, § 5: ignore rather than refuse). The ordinary webhooks of M4-REST-02 will
+            // bound them.
+            _ = FormValidation.ReadNullableString(root, "username", errors, out _);
+            _ = FormValidation.ReadNullableString(root, "avatar_url", errors, out _);
+            _ = FormValidation.ReadNullableString(root, "thread_name", errors, out _);
+            _ = FormValidation.ReadSnowflakeArray(root, "applied_tags", 0, int.MaxValue, false, errors);
 
             if (!errors.IsEmpty)
             {
