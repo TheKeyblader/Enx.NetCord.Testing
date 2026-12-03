@@ -1,0 +1,84 @@
+using System.Text.Json.Nodes;
+using Enx.NetCord.Testing.Probe.Model;
+
+namespace Enx.NetCord.Testing.Probe.Rest;
+
+/// <summary>A request the tool wants to send; the transport adds the credentials and the host.</summary>
+/// <param name="Method">The HTTP method.</param>
+/// <param name="Path">The path after <c>/api/v10</c>, IDs and tokens resolved, no query.</param>
+/// <param name="RouteTemplate">The path with aliases (<c>/channels/{channel}</c>), for the journal and the quota buckets.</param>
+/// <param name="Query">Query parameters.</param>
+/// <param name="Headers">Extra headers from the inclusion list.</param>
+/// <param name="Body">The JSON body text, or <see langword="null"/>.</param>
+/// <param name="Auth">Who authenticates it.</param>
+/// <param name="Step">The step number, or <c>setup</c>, <c>cleanup</c>, <c>preflight</c>.</param>
+/// <param name="Expect429">True when the step expects a 429: it is then a result, never replayed.</param>
+/// <param name="ExpectedStatuses">Every status the step anticipates; an unexpected 401 stops the run.</param>
+/// <param name="IsCleanup">True for a cleanup request, which still runs after the run was stopped.</param>
+internal sealed record ProbeRestRequest(
+    HttpMethod Method,
+    string Path,
+    string RouteTemplate,
+    IReadOnlyList<KeyValuePair<string, string>> Query,
+    IReadOnlyList<KeyValuePair<string, string>> Headers,
+    string? Body,
+    ProbeAuth Auth,
+    string Step,
+    bool Expect429 = false,
+    IReadOnlySet<int>? ExpectedStatuses = null,
+    bool IsCleanup = false);
+
+/// <summary>Why a request did not produce a response.</summary>
+internal enum RestFailure
+{
+    /// <summary>It did: there is a response.</summary>
+    None,
+
+    /// <summary>A guard refused the request; it was not sent.</summary>
+    Refused,
+
+    /// <summary>The network failed; the request is not replayed.</summary>
+    Network,
+
+    /// <summary>Still a 429 after three replays.</summary>
+    RateLimited,
+}
+
+/// <summary>What came back.</summary>
+/// <param name="Status">The HTTP status (0 when there is none).</param>
+/// <param name="Headers">Every response header, names in lower case.</param>
+/// <param name="BodyText">The raw body.</param>
+/// <param name="Json">The parsed body, or <see langword="null"/> when it is not JSON.</param>
+/// <param name="ElapsedMs">Duration of the last attempt.</param>
+/// <param name="Attempts">How many times the request was sent.</param>
+/// <param name="Failure">Why there is no usable response.</param>
+/// <param name="FailureReason">A sentence for the journal.</param>
+/// <param name="JournalSeq">The <c>seq</c> of the journal entry of the last attempt, the evidence of an expectation.</param>
+internal sealed record ProbeRestResponse(
+    int Status,
+    IReadOnlyDictionary<string, string> Headers,
+    string BodyText,
+    JsonNode? Json,
+    long ElapsedMs,
+    int Attempts,
+    RestFailure Failure = RestFailure.None,
+    string? FailureReason = null,
+    long JournalSeq = 0)
+{
+    /// <summary>A response that is a failure.</summary>
+    public static ProbeRestResponse Failed(RestFailure failure, string reason, int attempts = 0, int status = 0) =>
+        new(status, new Dictionary<string, string>(), string.Empty, null, 0, attempts, failure, reason);
+}
+
+/// <summary>The one way the tool sends REST requests; tests replace it.</summary>
+internal interface IProbeRestTransport
+{
+    /// <summary>Sends a request. Throws <see cref="ProbeAbortException"/> when the run must stop.</summary>
+    Task<ProbeRestResponse> SendAsync(ProbeRestRequest request, CancellationToken cancellationToken);
+}
+
+/// <summary>A guard refused a request before it left.</summary>
+internal sealed class ProbeGuardException(string message) : Exception(message);
+
+/// <summary>The run must stop (invalid-response budget, an unexpected 401, a redaction failure…).</summary>
+internal sealed class ProbeAbortException(string message) : Exception(message);

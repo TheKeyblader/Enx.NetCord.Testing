@@ -1,0 +1,135 @@
+using System.Collections.Immutable;
+
+namespace Enx.NetCord.Testing.Probe.Model;
+
+/// <summary>What a body value must be, at a dotted path.</summary>
+internal abstract record JsonExpectation
+{
+    /// <summary>The value equals this number.</summary>
+    internal sealed record Number(long Value) : JsonExpectation;
+
+    /// <summary>The value equals this string.</summary>
+    internal sealed record Text(string Value) : JsonExpectation;
+
+    /// <summary>The value equals this boolean.</summary>
+    internal sealed record Flag(bool Value) : JsonExpectation;
+
+    /// <summary>The value is JSON <c>null</c>.</summary>
+    internal sealed record Null : JsonExpectation;
+
+    /// <summary>The path exists and is not <c>null</c>.</summary>
+    internal sealed record PresentValue : JsonExpectation;
+
+    /// <summary>The path does not exist.</summary>
+    internal sealed record AbsentValue : JsonExpectation;
+
+    /// <summary>The path does not exist or is <c>null</c>.</summary>
+    internal sealed record AbsentOrNullValue : JsonExpectation;
+
+    /// <summary>The value is the string of this reference.</summary>
+    internal sealed record IsReference(Ref Reference) : JsonExpectation;
+
+    /// <summary>A short text for the plan.</summary>
+    public string Describe() => this switch
+    {
+        Number number => number.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        Text text => $"\"{text.Value}\"",
+        Flag flag => flag.Value ? "true" : "false",
+        Null => "null",
+        PresentValue => "present",
+        AbsentValue => "absent",
+        AbsentOrNullValue => "absent or null",
+        IsReference reference => reference.Reference.Label,
+        _ => "?",
+    };
+}
+
+/// <summary>Builders for <see cref="JsonExpectation"/>.</summary>
+internal static class Json
+{
+    /// <summary>The value equals this number.</summary>
+    public static JsonExpectation Is(long value) => new JsonExpectation.Number(value);
+
+    /// <summary>The value equals this string.</summary>
+    public static JsonExpectation Is(string value) => new JsonExpectation.Text(value);
+
+    /// <summary>The value equals this boolean.</summary>
+    public static JsonExpectation Is(bool value) => new JsonExpectation.Flag(value);
+
+    /// <summary>The value is the ID of a reference.</summary>
+    public static JsonExpectation Is(Ref reference) => new JsonExpectation.IsReference(reference);
+
+    /// <summary>The value is JSON <c>null</c>.</summary>
+    public static JsonExpectation Null { get; } = new JsonExpectation.Null();
+
+    /// <summary>The path exists and is not <c>null</c>.</summary>
+    public static JsonExpectation Present { get; } = new JsonExpectation.PresentValue();
+
+    /// <summary>The path does not exist.</summary>
+    public static JsonExpectation Absent { get; } = new JsonExpectation.AbsentValue();
+
+    /// <summary>The path does not exist or is <c>null</c>.</summary>
+    public static JsonExpectation AbsentOrNull { get; } = new JsonExpectation.AbsentOrNullValue();
+}
+
+/// <summary>An expected error on a field of the <c>errors</c> tree.</summary>
+/// <param name="Path">Dotted path of the field inside <c>errors</c>.</param>
+/// <param name="Code">The error code (<c>NUMBER_TYPE_MIN</c>), or <see langword="null"/> when any error will do.</param>
+/// <param name="Message">The exact message, or <see langword="null"/> when it is not compared.</param>
+internal sealed record FieldExpectation(string Path, string? Code, string? Message);
+
+/// <summary>A value expected in the response body.</summary>
+internal sealed record BodyExpectation(string Path, JsonExpectation Value);
+
+/// <summary>An expected result already anticipated by the point: matching it is still a mismatch.</summary>
+internal sealed record NamedAlternative(string Label, RestExpectation Expectation);
+
+/// <summary>The expected REST result, as data.</summary>
+internal sealed record RestExpectation
+{
+    internal RestExpectation(int status) => Status = status;
+
+    /// <summary>The expected HTTP status.</summary>
+    public int Status { get; }
+
+    /// <summary>The expected JSON error <c>code</c>, if any.</summary>
+    public int? ErrorCode { get; init; }
+
+    /// <summary>The expected field errors.</summary>
+    public ImmutableList<FieldExpectation> Fields { get; init; } = [];
+
+    /// <summary>The expected body values.</summary>
+    public ImmutableList<BodyExpectation> Body { get; init; } = [];
+
+    /// <summary>The results the point already anticipates.</summary>
+    public ImmutableList<NamedAlternative> Alternatives { get; init; } = [];
+
+    /// <summary>Expects the JSON error <c>code</c>.</summary>
+    public RestExpectation Code(int code) => this with { ErrorCode = code };
+
+    /// <summary>Expects an error of this code (and message, when given) on a field of <c>errors</c>.</summary>
+    public RestExpectation FieldError(string path, string code, string? message = null) =>
+        this with { Fields = Fields.Add(new FieldExpectation(path, code, message)) };
+
+    /// <summary>Expects at least one error on a field of <c>errors</c>, whatever its code.</summary>
+    public RestExpectation FieldErrorPresent(string path) =>
+        this with { Fields = Fields.Add(new FieldExpectation(path, null, null)) };
+
+    /// <summary>Expects a value in the body, at a dotted path.</summary>
+    public RestExpectation WithBody(string path, JsonExpectation value) =>
+        this with { Body = Body.Add(new BodyExpectation(path, value)) };
+
+    /// <summary>Names another result that the point already anticipates; matching it is still a mismatch.</summary>
+    public RestExpectation Or(string label, RestExpectation alternative) =>
+        this with { Alternatives = Alternatives.Add(new NamedAlternative(label, alternative with { Alternatives = [] })) };
+
+    /// <summary>Every HTTP status the expectation or one of its alternatives mentions.</summary>
+    public IEnumerable<int> AllStatuses() => Alternatives.Select(a => a.Expectation.Status).Prepend(Status);
+}
+
+/// <summary>Entry point for the expected results.</summary>
+internal static class Expect
+{
+    /// <summary>Expects an HTTP status.</summary>
+    public static RestExpectation Status(int status) => new(status);
+}

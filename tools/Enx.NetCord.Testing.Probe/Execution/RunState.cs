@@ -1,0 +1,147 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Enx.NetCord.Testing.Probe.Configuration;
+using Enx.NetCord.Testing.Probe.Journal;
+using Enx.NetCord.Testing.Probe.Model;
+using Enx.NetCord.Testing.Probe.Plan;
+using Enx.NetCord.Testing.Probe.Rest;
+
+namespace Enx.NetCord.Testing.Probe.Execution;
+
+/// <summary>A reference or secret that has no value at this point of the run (a capture whose step failed, a missing key).</summary>
+internal sealed class UnresolvedException(string message) : Exception(message);
+
+/// <summary>The values a run resolves: configured IDs, created resources, captures and secrets.</summary>
+internal sealed class RunState(ProbeConfiguration configuration, string runId)
+{
+    private const string TokenAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+    private readonly Dictionary<Ref, string> _ids = new();
+    private readonly Dictionary<SecretRef, string> _secrets = new();
+
+    /// <summary>The identifier of this run, put in the names of the temporary resources.</summary>
+    public string RunId { get; } = runId;
+
+    /// <summary>The bot user ID, read by the pre-flight checks, if known.</summary>
+    public string? BotId { get; set; }
+
+    /// <summary>Gives a captured or created reference its value.</summary>
+    public void Define(Ref reference, string id) => _ids[reference] = id;
+
+    /// <summary>Gives a secret its value (already registered for masking by the caller).</summary>
+    public void Define(SecretRef secret, string value) => _secrets[secret] = value;
+
+    /// <summary>The ID of a reference, or <see langword="null"/> when it has none.</summary>
+    public string? TryResolve(Ref reference) => reference.Kind switch
+    {
+        RefKind.Unknown => TargetPolicy.Sentinel,
+        RefKind.Bot => BotId,
+        RefKind.Temporary or RefKind.Captured => _ids.GetValueOrDefault(reference),
+        _ => reference.ConfigurationKey is { } key ? configuration.Get(key) : null,
+    };
+
+    /// <summary>The ID of a reference; throws <see cref="UnresolvedException"/> when it has none.</summary>
+    public string Resolve(Ref reference) =>
+        TryResolve(reference) ?? throw new UnresolvedException(reference.Kind switch
+        {
+            RefKind.Captured or RefKind.Temporary => $"{reference.Label} has no value: the step or setup that defines it failed or was not selected",
+            RefKind.Bot => "the bot user ID is not known",
+            _ => $"{reference.Label} is not configured ({reference.ConfigurationKey})",
+        });
+
+    /// <summary>
+    /// The value of a secret. An altered token is derived here and registered for masking under its own alias before
+    /// any request can carry it.
+    /// </summary>
+    public string Resolve(SecretRef secret, Redactor redactor)
+    {
+        if (_secrets.TryGetValue(secret, out var existing))
+        {
+            return existing;
+        }
+
+        if (secret.AlteredFrom is null)
+        {
+            throw new UnresolvedException($"{secret.Label} has no value: the step that captures it failed or was not selected");
+        }
+
+        var origin = Resolve(secret.AlteredFrom, redactor);
+        var altered = Alter(origin);
+        redactor.RegisterAltered(altered, redactor.Register(origin, secret.Kind));
+        _secrets[secret] = altered;
+        return altered;
+    }
+
+    /// <summary>A copy of the token with its last four characters replaced: plausible, different, same prefix.</summary>
+    internal static string Alter(string token)
+    {
+        var chars = token.ToCharArray();
+        for (var i = Math.Max(0, chars.Length - 4); i < chars.Length; i++)
+        {
+            var index = TokenAlphabet.IndexOf(chars[i], StringComparison.Ordinal);
+            chars[i] = index < 0 ? 'x' : TokenAlphabet[(index + 1) % TokenAlphabet.Length];
+        }
+
+        return new string(chars);
+    }
+}
+
+/// <summary>Turns a declared request into the request the transport sends.</summary>
+internal static class RequestFactory
+{
+    /// <summary>Resolves the references, applies the defaults and returns the request.</summary>
+    /// <param name="spec">The declared request.</param>
+    /// <param name="step">The step number, or <c>setup</c> / <c>cleanup</c>.</param>
+    /// <param name="state">The values of the run.</param>
+    /// <param name="redactor">The masking registry (secrets of the route are registered before the request is built).</param>
+    /// <param name="expectation">The expectation of the step, which decides how a 429 and a 401 are treated.</param>
+    /// <param name="isCleanup">True for a cleanup request.</param>
+    public static ProbeRestRequest Build(
+        ProbeRequestSpec spec,
+        string step,
+        RunState state,
+        Redactor redactor,
+        RestExpectation? expectation,
+        bool isCleanup = false)
+    {
+        var path = new StringBuilder();
+        foreach (var part in spec.Route.Parts)
+        {
+            switch (part)
+            {
+                case RoutePart.Literal literal:
+                    path.Append(literal.Text);
+                    break;
+                case RoutePart.Reference reference:
+                    path.Append(state.Resolve(reference.Value));
+                    break;
+                case RoutePart.Secret secret:
+                    path.Append(state.Resolve(secret.Value, redactor));
+                    break;
+            }
+        }
+
+        string? body = null;
+        if (spec.Body is { } json)
+        {
+            var text = json.Render(reference => state.Resolve(reference)).Replace("<run>", state.RunId, StringComparison.Ordinal);
+            var node = JsonNode.Parse(text);
+            node = RequestDefaults.WithAllowedMentions(spec.Method, spec.Route.Template, node, spec.KeepAllowedMentions);
+            body = node?.ToJsonString(new JsonSerializerOptions { WriteIndented = false, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        }
+
+        return new ProbeRestRequest(
+            spec.Method,
+            path.ToString(),
+            spec.Route.Render(),
+            spec.Query,
+            spec.Headers,
+            body,
+            spec.Auth,
+            step,
+            expectation?.Status == 429,
+            expectation is null ? null : expectation.AllStatuses().ToHashSet(),
+            isCleanup);
+    }
+}

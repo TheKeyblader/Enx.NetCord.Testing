@@ -1,0 +1,100 @@
+using System.Globalization;
+using Enx.NetCord.Testing.Probe.Model;
+
+namespace Enx.NetCord.Testing.Probe.Plan;
+
+/// <summary>What a plan costs: derived from the steps, plus what the scenario declares.</summary>
+/// <param name="Requests">REST requests, setup and cleanup included.</param>
+/// <param name="Waits">Total of the announced waits.</param>
+/// <param name="Identify"><c>IDENTIFY</c> frames the plan sends (none before the Gateway steps exist).</param>
+/// <param name="Gestures">Human gestures the plan asks for.</param>
+/// <param name="ApplicationEffects">Effects at the application scope (global commands, the bot profile).</param>
+/// <param name="Declared">Quotas and destructive effects the scenario declares.</param>
+internal sealed record CostSummary(
+    int Requests,
+    TimeSpan Waits,
+    int Identify,
+    int Gestures,
+    IReadOnlyList<string> ApplicationEffects,
+    IReadOnlyList<Cost> Declared)
+{
+    /// <summary>The estimated duration: half a second per request (pacing and latency), plus the waits.</summary>
+    public TimeSpan EstimatedDuration => TimeSpan.FromSeconds(Requests * 0.5) + Waits;
+
+    /// <summary>True when the confirmation must be the typed scenario identifier (ADR 0015 section 7.7).</summary>
+    public bool RequiresTypedConfirmation =>
+        Declared.Count > 0 || ApplicationEffects.Count > 0 || Waits > TimeSpan.FromMinutes(2);
+
+    /// <summary>The cost line of <c>plan</c>, <c>list</c> and the confirmation.</summary>
+    public string Describe()
+    {
+        var seconds = Math.Ceiling(EstimatedDuration.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+        var counts = $"{Requests} requests, about {seconds} s, {Identify} IDENTIFY";
+        var notable = new List<string>();
+        notable.AddRange(Declared.Select(c => c.Describe()));
+        notable.AddRange(ApplicationEffects.Select(e => "application effect: " + e));
+        if (Gestures > 0)
+        {
+            notable.Add($"{Gestures} human gesture(s)");
+        }
+
+        if (Waits > TimeSpan.Zero)
+        {
+            notable.Add($"waits {Math.Ceiling(Waits.TotalSeconds).ToString(CultureInfo.InvariantCulture)} s");
+        }
+
+        return notable.Count == 0 ? $"none ({counts})" : $"{string.Join("; ", notable)} ({counts})";
+    }
+}
+
+/// <summary>Derives the cost of a plan.</summary>
+internal static class CostAnalyzer
+{
+    /// <summary>Counts what the plan does and collects what the scenario declares.</summary>
+    public static CostSummary Analyze(ProbePlan plan)
+    {
+        var requests = plan.Setup.Count * 2;
+        var waits = TimeSpan.Zero;
+        var effects = new List<string>();
+
+        foreach (var step in plan.Steps)
+        {
+            if (step.Trigger == StepTrigger.Wait)
+            {
+                waits += step.WaitDuration;
+            }
+
+            if (step.Cleanup is not null)
+            {
+                requests++;
+            }
+
+            if (step.Request is { } request)
+            {
+                requests++;
+                if (ApplicationEffect(request) is { } effect)
+                {
+                    effects.Add($"step {step.Number}: {effect}");
+                }
+            }
+        }
+
+        return new CostSummary(requests, waits, 0, 0, effects, plan.DeclaredCosts);
+    }
+
+    private static string? ApplicationEffect(ProbeRequestSpec request)
+    {
+        if (request.Method == HttpMethod.Get)
+        {
+            return null;
+        }
+
+        var template = request.Route.Template;
+        if (template.StartsWith("/applications/", StringComparison.Ordinal) && template.Contains("/commands", StringComparison.Ordinal))
+        {
+            return $"{request.Method} {template}";
+        }
+
+        return template is "/users/@me" or "/applications/@me" ? $"{request.Method} {template}" : null;
+    }
+}

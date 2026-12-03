@@ -1,0 +1,457 @@
+using System.Text.Json.Nodes;
+using Enx.NetCord.Testing.Probe.Configuration;
+using Enx.NetCord.Testing.Probe.Journal;
+using Enx.NetCord.Testing.Probe.Model;
+using Enx.NetCord.Testing.Probe.Plan;
+using Enx.NetCord.Testing.Probe.Rest;
+
+namespace Enx.NetCord.Testing.Probe.Execution;
+
+/// <summary>What a launch decided about one scenario run.</summary>
+/// <param name="RunId">Short identifier put in the names of the temporary resources.</param>
+/// <param name="Steps">The <c>--steps</c> selection, or <see langword="null"/> for all.</param>
+/// <param name="ToolVersion">The version of the tool, with its commit.</param>
+/// <param name="AcceptedCosts">The cost line the user accepted.</param>
+/// <param name="Bot">The bot identity read by the pre-flight checks.</param>
+/// <param name="BotId">The bot user ID.</param>
+/// <param name="Preflight">The pre-flight entries, replayed into the journal after <c>run.start</c>.</param>
+internal sealed record RunSettings(
+    string RunId,
+    IReadOnlyList<string>? Steps,
+    string ToolVersion,
+    string AcceptedCosts,
+    JsonObject? Bot = null,
+    string? BotId = null,
+    BufferedJournal? Preflight = null);
+
+/// <summary>How a run ended.</summary>
+/// <param name="Completed"><see langword="true"/> when the run went to the end, deviations included.</param>
+/// <param name="AbortReason">Why it stopped, otherwise.</param>
+/// <param name="Counts">Step verdicts, by name.</param>
+/// <param name="CleanupFailures">Resources that could not be removed, with the manual gesture.</param>
+internal sealed record RunOutcome(bool Completed, string? AbortReason, IReadOnlyDictionary<string, int> Counts, IReadOnlyList<string> CleanupFailures);
+
+/// <summary>Runs the plan of a scenario: setup, steps, then the cleanup registry in a <c>finally</c>.</summary>
+internal sealed class ScenarioRunner(
+    IProbeRestTransport rest,
+    IJournal journal,
+    ProbeConfiguration configuration,
+    TargetPolicy policy,
+    Redactor redactor,
+    InvalidResponseBudget budget,
+    TimeProvider time,
+    Action<string> progress)
+{
+    /// <summary>Runs the scenario. Cancellation and aborts end the run; the cleanup always runs.</summary>
+    public async Task<RunOutcome> RunAsync(ProbePlan plan, RunSettings settings, CancellationToken cancellationToken)
+    {
+        var state = new RunState(configuration, settings.RunId) { BotId = settings.BotId };
+        var cleanup = new List<CleanupItem>();
+        var lost = new List<string>();
+        var verdicts = new List<Verdict>();
+        string? abort = null;
+        IReadOnlyList<string> failures = [];
+
+        journal.Write("run.start", null, StartFields(plan, settings));
+        settings.Preflight?.ReplayTo(journal);
+
+        try
+        {
+            await SetupAsync(plan, state, cleanup, lost, cancellationToken).ConfigureAwait(false);
+            var selected = plan.Select(settings.Steps);
+            var index = 0;
+            foreach (var step in selected)
+            {
+                index++;
+                progress($"[{plan.Id} · step {index} of {selected.Count}] {step.Number} {step.Title}");
+                verdicts.Add(await RunStepAsync(step, state, cleanup, cancellationToken).ConfigureAwait(false));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            abort = "interrupted by the user";
+        }
+        catch (ProbeAbortException exception)
+        {
+            abort = exception.Message;
+        }
+        catch (RedactionFailureException exception)
+        {
+            abort = exception.Message;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Whatever the failure (journal I/O, a malformed value, a bug), the cleanup below still runs and the run is aborted.
+            abort = $"unexpected {exception.GetType().Name}: {exception.Message}";
+        }
+        finally
+        {
+            failures = await UnwindAsync(cleanup, state).ConfigureAwait(false);
+        }
+
+        if (lost.Count > 0)
+        {
+            failures = [.. failures, .. lost];
+        }
+
+        var counts = new Dictionary<string, int>
+        {
+            ["match"] = verdicts.Count(v => v == Verdict.Match),
+            ["mismatch"] = verdicts.Count(v => v == Verdict.Mismatch),
+            ["inconclusive"] = verdicts.Count(v => v == Verdict.Inconclusive),
+            ["observed"] = verdicts.Count(v => v == Verdict.Observed),
+        };
+        var end = new JsonObject
+        {
+            ["outcome"] = abort is null ? "completed" : "aborted",
+            ["verdicts"] = CountsObject(counts),
+            ["invalid_responses"] = budget.Count,
+            ["identify"] = 0,
+            ["quotas"] = Strings(plan.DeclaredCosts.OfType<QuotaCost>().Select(q => $"{q.Name}: {q.Amount} ({q.Limit})")),
+            ["leftovers"] = Strings(failures),
+        };
+        if (abort is not null)
+        {
+            end["reason"] = abort;
+        }
+
+        try
+        {
+            journal.Write("run.end", null, end);
+        }
+        catch (Exception journalFailure) when (journalFailure is not OutOfMemoryException)
+        {
+            abort ??= $"the journal could not be completed ({journalFailure.GetType().Name})";
+        }
+
+        return new RunOutcome(abort is null, abort, counts, failures);
+    }
+
+    private JsonObject StartFields(ProbePlan plan, RunSettings settings)
+    {
+        var aliases = new JsonObject();
+        foreach (var (alias, id) in configuration.Aliases)
+        {
+            aliases[alias] = id;
+        }
+
+        var fields = new JsonObject
+        {
+            ["scenario"] = plan.Id,
+            ["title"] = plan.Title,
+            ["tool_version"] = settings.ToolVersion,
+            ["plan_hash"] = PlanRenderer.Hash(plan),
+            ["run_id"] = settings.RunId,
+            ["steps"] = Strings(plan.Select(settings.Steps).Select(s => s.Number)),
+            ["aliases"] = aliases,
+            ["bot"] = settings.Bot?.DeepClone(),
+            ["costs"] = settings.AcceptedCosts,
+            ["deviations"] = Strings(plan.Deviations),
+            ["replaces"] = Strings(plan.Replaces.Select(r => $"${r.Placeholder} -> {r.Target.Label}")),
+        };
+        return fields;
+    }
+
+    private static JsonArray Strings(IEnumerable<string> values)
+    {
+        var array = new JsonArray();
+        foreach (var value in values)
+        {
+            array.Add(value);
+        }
+
+        return array;
+    }
+
+    private static JsonObject CountsObject(Dictionary<string, int> counts)
+    {
+        var result = new JsonObject();
+        foreach (var (name, count) in counts)
+        {
+            result[name] = count;
+        }
+
+        return result;
+    }
+
+    private async Task SetupAsync(ProbePlan plan, RunState state, List<CleanupItem> cleanup, List<string> lost, CancellationToken cancellationToken)
+    {
+        foreach (var resource in plan.Setup)
+        {
+            ProbeRestRequest request;
+            try
+            {
+                request = RequestFactory.Build(resource.Create, "setup", state, redactor, Expect.Status(201));
+            }
+            catch (UnresolvedException exception)
+            {
+                journal.Write("setup", "setup", SetupFields(resource, "failed", exception.Message));
+                continue;
+            }
+
+            ProbeRestResponse response;
+            try
+            {
+                response = await rest.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                // The request may have reached Discord before the exception (a journal failure after the response, an
+                // interruption): the ID is lost, so say how to find the resource.
+                lost.Add($"the creation of the {resource.Kind} {resource.Reference.Label} (named probe-…-{state.RunId}) was cut short " +
+                    $"({exception.GetType().Name}) and may have succeeded: run `sweep` to remove it");
+                throw;
+            }
+
+            if (response.Failure != RestFailure.None || response.Status is < 200 or >= 300
+                || !JsonPath.TryGet(response.Json, resource.IdPath, out var node) || node?.ToString() is not { Length: > 0 } id)
+            {
+                var reason = response.FailureReason ?? $"status {response.Status}";
+                journal.Write("setup", "setup", SetupFields(resource, "failed", reason));
+                continue;
+            }
+
+            // Register the deletion first: a journal failure below must not lose the resource.
+            state.Define(resource.Reference, id);
+            policy.AllowCreated(id);
+            cleanup.Add(new CleanupItem(
+                resource.Reference.Label,
+                resource.Cleanup,
+                $"delete the {resource.Kind} {resource.Reference.Label} (named probe-…-{state.RunId}) in the server settings, or run `sweep`"));
+            journal.Write("resource", "setup", new JsonObject { ["alias"] = resource.Reference.Label, ["id"] = id, ["created"] = true });
+            journal.Write("setup", "setup", SetupFields(resource, "created", null));
+        }
+    }
+
+    private static JsonObject SetupFields(SetupResource resource, string outcome, string? reason) =>
+        new() { ["resource"] = resource.Reference.Label, ["resource_kind"] = resource.Kind, ["outcome"] = outcome, ["reason"] = reason };
+
+    private async Task<Verdict> RunStepAsync(ProbeStep step, RunState state, List<CleanupItem> cleanup, CancellationToken cancellationToken)
+    {
+        journal.Write("step.start", step.Number, new JsonObject { ["title"] = step.Title, ["trigger"] = step.Trigger.ToString().ToLowerInvariant() });
+        Verdict verdict;
+        string? reason = null;
+
+        switch (step.Trigger)
+        {
+            case StepTrigger.Wait:
+                journal.Write("rest.wait", step.Number, new JsonObject
+                {
+                    ["cause"] = "scenario",
+                    ["wait_ms"] = (long)step.WaitDuration.TotalMilliseconds,
+                    ["global"] = false,
+                    ["scope"] = step.Reason,
+                });
+                await Task.Delay(step.WaitDuration, time, cancellationToken).ConfigureAwait(false);
+                verdict = Verdict.Observed;
+                break;
+            case StepTrigger.NotAutomated:
+                verdict = Verdict.Inconclusive;
+                reason = "not automated: " + step.Reason;
+                break;
+            default:
+                (verdict, reason) = await RunRestStepAsync(step, state, cleanup, cancellationToken).ConfigureAwait(false);
+                break;
+        }
+
+        journal.Write("step.end", step.Number, new JsonObject { ["verdict"] = verdict.ToJournal(), ["reason"] = reason });
+        progress($"  -> {verdict.ToJournal()}{(reason is null ? string.Empty : ": " + reason)}");
+        return verdict;
+    }
+
+    private async Task<(Verdict Verdict, string? Reason)> RunRestStepAsync(ProbeStep step, RunState state, List<CleanupItem> cleanup, CancellationToken cancellationToken)
+    {
+        ProbeRestRequest request;
+        try
+        {
+            request = RequestFactory.Build(step.Request!, step.Number, state, redactor, step.Expectation);
+        }
+        catch (UnresolvedException exception)
+        {
+            WriteInconclusive(step, exception.Message);
+            return (Verdict.Inconclusive, exception.Message);
+        }
+
+        var response = await rest.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        var verdicts = new List<Verdict>();
+        string? reason = null;
+
+        if (response.Failure != RestFailure.None)
+        {
+            reason = response.FailureReason ?? response.Failure.ToString();
+            WriteInconclusive(step, reason);
+            return (Verdict.Inconclusive, reason);
+        }
+
+        // Define the captures and register the step cleanup first: nothing that can fail (the journal) comes between the
+        // response that created the resource and the registration of its removal.
+        var pending = new List<(string Kind, JsonObject Fields)>();
+        var captureFailures = new List<string>();
+        foreach (var capture in step.Captures)
+        {
+            if (Capture(capture, response, state, pending) is { } failure)
+            {
+                captureFailures.Add(failure);
+            }
+        }
+
+        if (step.Cleanup is { } stepCleanup && captureFailures.Count == 0 && response.Status is >= 200 and < 300)
+        {
+            cleanup.Add(new CleanupItem(
+                stepCleanup.Route.Render(),
+                stepCleanup,
+                $"undo step {step.Number} by hand: send {stepCleanup.Method.Method} {stepCleanup.Route.Render()} (close the direct message or delete the resource)"));
+        }
+
+        if (step.Expectation is { } expectation)
+        {
+            if (response.Status >= 500 && !expectation.AllStatuses().Contains(response.Status))
+            {
+                reason = $"server error {response.Status}, not an anticipated result";
+                WriteInconclusive(step, reason, response.JournalSeq);
+                verdicts.Add(Verdict.Inconclusive);
+            }
+            else
+            {
+                var result = ExpectationEvaluator.Evaluate(expectation, response, reference => state.TryResolve(reference));
+                var entry = new JsonObject
+                {
+                    ["subject"] = "rest",
+                    ["expected"] = result.Expected,
+                    ["observed"] = result.Observed,
+                    ["expected_text"] = result.ExpectedText,
+                    ["observed_text"] = result.ObservedText,
+                    ["verdict"] = result.Verdict.ToJournal(),
+                    ["alternative"] = result.Alternative,
+                    ["reason"] = result.Reason,
+                    ["evidence"] = new JsonArray(JsonValue.Create(response.JournalSeq)),
+                };
+                journal.Write("expectation", step.Number, entry);
+                verdicts.Add(result.Verdict);
+                reason = result.Reason;
+            }
+        }
+
+        foreach (var failure in captureFailures)
+        {
+            verdicts.Add(Verdict.Inconclusive);
+            reason ??= failure;
+        }
+
+        foreach (var (kind, fields) in pending)
+        {
+            journal.Write(kind, step.Number, fields);
+        }
+
+        foreach (var observe in step.Observes)
+        {
+            var found = JsonPath.TryGet(response.Json, observe.Path, out var value);
+            journal.Write("observation", step.Number, new JsonObject
+            {
+                ["name"] = observe.Name,
+                ["path"] = observe.Path,
+                ["value"] = found ? BodySanitizer.Body(value?.ToJsonString()) : "absent",
+            });
+            verdicts.Add(Verdict.Observed);
+        }
+
+        return (VerdictExtensions.Worst(verdicts), reason);
+    }
+
+    /// <summary>Defines a capture. The journal entries it implies are returned in <paramref name="pending"/>, to be written by the caller.</summary>
+    private string? Capture(CaptureSpec capture, ProbeRestResponse response, RunState state, List<(string Kind, JsonObject Fields)> pending)
+    {
+        string? captured = null;
+        if (response.Status is >= 200 and < 300
+            && JsonPath.TryGet(response.Json, capture.Path, out var node)
+            && node is JsonValue value
+            && value.TryGetValue<string>(out var text)
+            && text.Length > 0)
+        {
+            captured = text;
+        }
+
+        if (captured is null)
+        {
+            var reason = $"capture '{capture.Path}' failed (status {response.Status}): the steps that use it are inconclusive";
+            pending.Add(("observation", new JsonObject { ["name"] = "capture failed", ["value"] = reason }));
+            return reason;
+        }
+
+        if (capture.Reference is { } reference)
+        {
+            state.Define(reference, captured);
+            policy.AllowCaptured(captured);
+            pending.Add(("resource", new JsonObject { ["alias"] = reference.Label, ["id"] = captured, ["created"] = false }));
+        }
+        else if (capture.Secret is { } secret)
+        {
+            redactor.Register(captured, secret.Kind);
+            state.Define(secret, captured);
+        }
+
+        return null;
+    }
+
+    private void WriteInconclusive(ProbeStep step, string reason, long evidence = 0)
+    {
+        var entry = new JsonObject
+        {
+            ["subject"] = "rest",
+            ["expected_text"] = step.Expectation is null ? null : ExpectationEvaluator.Text(step.Expectation),
+            ["observed_text"] = null,
+            ["verdict"] = "inconclusive",
+            ["reason"] = reason,
+            ["evidence"] = evidence == 0 ? new JsonArray() : new JsonArray(JsonValue.Create(evidence)),
+        };
+        journal.Write("expectation", step.Number, entry);
+    }
+
+    private async Task<IReadOnlyList<string>> UnwindAsync(List<CleanupItem> cleanup, RunState state)
+    {
+        var failures = new List<string>();
+        for (var i = cleanup.Count - 1; i >= 0; i--)
+        {
+            var item = cleanup[i];
+            string outcome;
+            long evidence = 0;
+            try
+            {
+                var request = RequestFactory.Build(item.Request, "cleanup", state, redactor, Expect.Status(200), isCleanup: true);
+                var response = await rest.SendAsync(request, CancellationToken.None).ConfigureAwait(false);
+                evidence = response.JournalSeq;
+                outcome = response.Failure == RestFailure.None && (response.Status is >= 200 and < 300 || response.Status == 404)
+                    ? (response.Status == 404 ? "already-gone" : "deleted")
+                    : "failed";
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                outcome = "failed";
+            }
+
+            if (outcome == "failed")
+            {
+                failures.Add(item.ManualGesture);
+            }
+
+            try
+            {
+                journal.Write("cleanup", "cleanup", new JsonObject
+                {
+                    ["resource"] = item.Label,
+                    ["outcome"] = outcome,
+                    ["manual"] = outcome == "failed" ? item.ManualGesture : null,
+                    ["evidence"] = evidence == 0 ? new JsonArray() : new JsonArray(JsonValue.Create(evidence)),
+                });
+            }
+            catch (Exception journalFailure) when (journalFailure is not OutOfMemoryException)
+            {
+                // A journal that cannot be written (redaction failure, disk): the cleanup of the other resources goes on.
+            }
+        }
+
+        return failures;
+    }
+
+    private sealed record CleanupItem(string Label, ProbeRequestSpec Request, string ManualGesture);
+}

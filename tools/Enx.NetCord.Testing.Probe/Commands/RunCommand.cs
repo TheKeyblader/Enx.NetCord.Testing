@@ -1,0 +1,202 @@
+using System.Globalization;
+using System.Text;
+using Enx.NetCord.Testing.Probe.Cli;
+using Enx.NetCord.Testing.Probe.Execution;
+using Enx.NetCord.Testing.Probe.Journal;
+using Enx.NetCord.Testing.Probe.Model;
+using Enx.NetCord.Testing.Probe.Plan;
+using Enx.NetCord.Testing.Probe.Rest;
+using Enx.NetCord.Testing.Probe.Scenarios;
+
+namespace Enx.NetCord.Testing.Probe.Commands;
+
+/// <summary><c>run</c>: the real execution. Only the user starts it, outside OpenCode, with the token typed.</summary>
+internal static class RunCommand
+{
+    /// <summary>Runs the chosen scenarios one after the other, each with its journal and its confirmation.</summary>
+    public static async Task<int> RunAsync(RunArgs args, ProbeServices services, CancellationToken cancellationToken)
+    {
+        if (args.DryRun)
+        {
+            foreach (var id in args.ScenarioIds)
+            {
+                _ = OfflineCommands.RenderPlan(id, args.Steps, services);
+            }
+
+            return ExitCodes.Completed;
+        }
+
+        var plans = new List<ProbePlan>();
+        foreach (var id in args.ScenarioIds)
+        {
+            var scenario = services.Catalog.Find(id) ?? throw new ProbeRefusalException($"unknown scenario '{id}'; `list` shows the known ones");
+            var plan = ScenarioPlans.Build(scenario);
+            if (plan.UnknownSteps(args.Steps) is { Count: > 0 } unknown)
+            {
+                throw new ProbeRefusalException($"{id} has no step {string.Join(", ", unknown)}");
+            }
+
+            plans.Add(plan);
+            services.Console.WriteLine($"{plan.Id}  {plan.Title}  (plan {PlanRenderer.Hash(plan)})");
+            services.Console.WriteLine($"  costs: {CostAnalyzer.Analyze(plan).Describe()}");
+        }
+
+        if (services.OpenSession is null)
+        {
+            throw new ProbeRefusalException("a live session is not available in this build of the tool");
+        }
+
+        var needsSecondBot = plans.Any(p => p.Steps.Any(s => s.Request?.Auth == ProbeAuth.SecondBot));
+        await using var session = await services.OpenSession(new SessionRequest(needsSecondBot), cancellationToken).ConfigureAwait(false);
+        services.ActiveRedactor = session.Runtime.Redactor;
+        void Say(string text) => services.Console.WriteLine(session.Runtime.Redactor.Sweep(text));
+
+        var missing = session.Configuration.Missing(plans.SelectMany(p => p.Requires).Distinct(StringComparer.Ordinal));
+        if (missing.Count > 0)
+        {
+            throw new ProbeRefusalException($"the configuration lacks {string.Join(", ", missing)}; `configure` asks for them");
+        }
+
+        var buffered = new BufferedJournal();
+        session.Runtime.Journal = buffered;
+        PreflightResult bot;
+        List<(string Alias, string Name)> names;
+        try
+        {
+            bot = await Preflight.RunAsync(session, requireWhitelist: true, cancellationToken).ConfigureAwait(false);
+            session.Runtime.Policy.AllowCaptured(bot.BotId);
+            names = await GuildNamesAsync(session, plans, bot, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            session.Runtime.Journal = NullJournal.Instance;
+        }
+
+        Say($"bot: {bot.Username} (application matches the configuration)");
+        foreach (var (alias, name) in names)
+        {
+            Say($"guild {alias}: {name}");
+        }
+
+        var directory = args.OutputDirectory ?? services.LogDirectory();
+        foreach (var plan in plans)
+        {
+            var summary = CostAnalyzer.Analyze(plan);
+            if (!Confirm(plan, summary, services, session))
+            {
+                throw new ProbeRefusalException($"{plan.Id} was not confirmed");
+            }
+
+            var outcome = await RunOneAsync(plan, args, summary, bot, buffered, services, session, directory, Say, cancellationToken).ConfigureAwait(false);
+            if (!outcome.Completed)
+            {
+                return ExitCodes.Interrupted;
+            }
+        }
+
+        return ExitCodes.Completed;
+    }
+
+    private static async Task<RunOutcome> RunOneAsync(
+        ProbePlan plan,
+        RunArgs args,
+        CostSummary summary,
+        PreflightResult bot,
+        BufferedJournal preflight,
+        ProbeServices services,
+        IProbeSession session,
+        string directory,
+        Action<string> say,
+        CancellationToken cancellationToken)
+    {
+        var now = services.Time.GetUtcNow();
+        var path = Path.Combine(directory, LogLocator.BaseName(plan.Id, now) + ".jsonl");
+        RunOutcome outcome;
+        try
+        {
+            Directory.CreateDirectory(directory);
+            await using (var file = new StreamWriter(path, append: false, new UTF8Encoding(false)))
+            {
+                var journal = new JournalWriter(file, session.Runtime.Redactor, services.Time);
+                session.Runtime.Journal = journal;
+                var runner = new ScenarioRunner(
+                    session.Rest,
+                    journal,
+                    session.Configuration,
+                    session.Runtime.Policy,
+                    session.Runtime.Redactor,
+                    session.Runtime.Budget,
+                    services.Time,
+                    say);
+                var settings = new RunSettings(
+                    now.UtcDateTime.ToString("HHmmss", CultureInfo.InvariantCulture),
+                    args.Steps,
+                    services.ToolVersion,
+                    summary.Describe(),
+                    bot.ToJson(),
+                    bot.BotId,
+                    preflight);
+                try
+                {
+                    outcome = await runner.RunAsync(plan, settings, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    session.Runtime.Journal = NullJournal.Instance;
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new ProbeRefusalException($"cannot write the journal under '{directory}': {exception.Message}");
+        }
+
+        var markdown = Path.ChangeExtension(path, ".md");
+        File.WriteAllText(markdown, SummaryWriter.Build(File.ReadLines(path)));
+        say($"{plan.Id}: {string.Join(", ", outcome.Counts.Select(c => $"{c.Key} {c.Value}"))}");
+        say($"journal: {path}");
+        say($"summary: {markdown}");
+        foreach (var failure in outcome.CleanupFailures)
+        {
+            say($"CLEANUP FAILED: {failure}");
+        }
+
+        if (outcome.AbortReason is not null)
+        {
+            say($"stopped: {outcome.AbortReason}");
+        }
+
+        return outcome;
+    }
+
+    private static bool Confirm(ProbePlan plan, CostSummary summary, ProbeServices services, IProbeSession session)
+    {
+        services.Console.WriteLine($"{plan.Id}: {summary.Describe()}");
+        var typed = summary.RequiresTypedConfirmation;
+        var prompt = typed ? $"Type \"{plan.Id}\" to confirm: " : $"Run {plan.Id}? [y/N] ";
+        var answer = services.Console.ReadLine(session.Runtime.Redactor.Sweep(prompt))?.Trim();
+        return typed ? string.Equals(answer, plan.Id, StringComparison.Ordinal) : string.Equals(answer, "y", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<List<(string Alias, string Name)>> GuildNamesAsync(
+        IProbeSession session,
+        List<ProbePlan> plans,
+        PreflightResult bot,
+        CancellationToken cancellationToken)
+    {
+        var result = new List<(string, string)>();
+        foreach (var key in plans.SelectMany(p => p.Requires).Where(k => k.StartsWith("Guilds:", StringComparison.Ordinal)).Distinct(StringComparer.Ordinal))
+        {
+            var id = session.Configuration.Get(key);
+            if (id is null || !bot.GuildIds.Contains(id))
+            {
+                continue;
+            }
+
+            var guild = await Preflight.GetAsync(session, $"/guilds/{id}", cancellationToken).ConfigureAwait(false);
+            result.Add(("$" + key["Guilds:".Length..], guild?["name"]?.ToString() ?? "?"));
+        }
+
+        return result;
+    }
+}

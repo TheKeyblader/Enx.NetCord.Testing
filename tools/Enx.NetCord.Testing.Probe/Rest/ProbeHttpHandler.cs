@@ -1,0 +1,450 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Enx.NetCord.Testing.Probe.Journal;
+using Enx.NetCord.Testing.Probe.Model;
+
+namespace Enx.NetCord.Testing.Probe.Rest;
+
+/// <summary>What the handler observed for one request, handed back to the transport that sent it.</summary>
+internal sealed class ProbeRequestOutcome
+{
+    /// <summary>The status of the last attempt.</summary>
+    public int Status { get; set; }
+
+    /// <summary>The headers of the last attempt, names in lower case.</summary>
+    public Dictionary<string, string> Headers { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The body of the last attempt.</summary>
+    public string BodyText { get; set; } = string.Empty;
+
+    /// <summary>Duration of the last attempt, in milliseconds.</summary>
+    public long ElapsedMs { get; set; }
+
+    /// <summary>How many times the request was sent.</summary>
+    public int Attempts { get; set; }
+
+    /// <summary>True when the last response is a 429 that was not replayed any further.</summary>
+    public bool RateLimitExhausted { get; set; }
+
+    /// <summary>The <c>seq</c> of the journal entry of the last attempt.</summary>
+    public long JournalSeq { get; set; }
+}
+
+/// <summary>
+/// The only way a REST request leaves the tool (ADR 0015 section 2): it refuses anything outside
+/// <c>https://discord.com/api/v10/</c> and any target the policy does not allow, adds the credentials and the
+/// <c>User-Agent</c>, journals every attempt, replays a 429 after the wait Discord asks for, spaces the requests, counts the
+/// invalid responses, and sends one request at a time.
+/// </summary>
+internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRuntime runtime, TimeProvider time) : DelegatingHandler(inner)
+{
+    /// <summary>The only base URI a request may have.</summary>
+    internal const string ApiBase = "https://discord.com/api/v10";
+
+    /// <summary>Option key carrying the request description.</summary>
+    internal static readonly HttpRequestOptionsKey<ProbeRestRequest> RequestKey = new("probe.request");
+
+    /// <summary>Option key carrying the outcome object the handler fills.</summary>
+    internal static readonly HttpRequestOptionsKey<ProbeRequestOutcome> OutcomeKey = new("probe.outcome");
+
+    private static readonly TimeSpan MaxPatience = TimeSpan.FromMinutes(5);
+
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Dictionary<string, DateTimeOffset> _bucketUntil = new(StringComparer.Ordinal);
+    private DateTimeOffset _globalUntil;
+    private DateTimeOffset _lastSent;
+
+    /// <inheritdoc />
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (!request.Options.TryGetValue(RequestKey, out var info) || !request.Options.TryGetValue(OutcomeKey, out var outcome))
+        {
+            throw new ProbeGuardException("A request without a probe description was refused: every request goes through the probe transport.");
+        }
+
+        var path = CheckHost(request.RequestUri);
+        var bodyBytes = request.Content is null ? null : await request.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+        var bodyText = bodyBytes is null ? null : Encoding.UTF8.GetString(bodyBytes);
+        runtime.Policy.Check(request.Method, path, bodyText);
+        var authorization = runtime.Credentials.HeaderFor(info.Auth);
+        if (runtime.Budget.Exhausted && !info.IsCleanup)
+        {
+            throw new ProbeAbortException("The budget of invalid responses (401, 403, 429) is spent: the run stops.");
+        }
+
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await SendWithRetriesAsync(request, info, outcome, bodyBytes, bodyText, authorization, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Checks the host and the version prefix, and returns the path after <c>/api/v10</c>.</summary>
+    private static string CheckHost(Uri? uri)
+    {
+        if (uri is null || !uri.IsAbsoluteUri
+            || uri.Scheme != Uri.UriSchemeHttps
+            || !string.Equals(uri.Host, "discord.com", StringComparison.Ordinal)
+            || !uri.IsDefaultPort
+            || !string.IsNullOrEmpty(uri.UserInfo)
+            || !uri.AbsolutePath.StartsWith("/api/v10/", StringComparison.Ordinal))
+        {
+            throw new ProbeGuardException($"The host is frozen to {ApiBase}/: another URI was refused.");
+        }
+
+        return uri.AbsolutePath["/api/v10".Length..];
+    }
+
+    private async Task<HttpResponseMessage> SendWithRetriesAsync(
+        HttpRequestMessage original,
+        ProbeRestRequest info,
+        ProbeRequestOutcome outcome,
+        byte[]? bodyBytes,
+        string? bodyText,
+        string? authorization,
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            await PaceAsync(info, cancellationToken).ConfigureAwait(false);
+
+            using var message = Clone(original, bodyBytes, authorization);
+            var started = time.GetTimestamp();
+            HttpResponseMessage? received = null;
+            byte[] bytes;
+            using (var timeout = new CancellationTokenSource(runtime.AttemptTimeout, time))
+            using (var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token))
+            {
+                try
+                {
+                    received = await base.SendAsync(message, linked.Token).ConfigureAwait(false);
+                    bytes = await received.Content.ReadAsByteArrayAsync(linked.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                {
+                    // The headers may have arrived before the body timed out: do not leak the response.
+                    received?.Dispose();
+                    throw new TimeoutException($"the attempt took longer than {runtime.AttemptTimeout.TotalSeconds:0.###} s");
+                }
+                catch
+                {
+                    received?.Dispose();
+                    throw;
+                }
+            }
+
+            var response = received;
+
+            var elapsed = time.GetElapsedTime(started);
+            var text = Encoding.UTF8.GetString(bytes);
+            _lastSent = time.GetUtcNow();
+
+            var headers = Flatten(response);
+            var status = (int)response.StatusCode;
+            outcome.Status = status;
+            outcome.Headers.Clear();
+            foreach (var (name, value) in headers)
+            {
+                outcome.Headers[name] = value;
+            }
+
+            outcome.BodyText = text;
+            outcome.ElapsedMs = (long)elapsed.TotalMilliseconds;
+            outcome.Attempts = attempt;
+            outcome.RateLimitExhausted = false;
+
+            RegisterSecrets(text);
+            outcome.JournalSeq = WriteRestEntry(info, original, attempt, bodyText, status, headers, text, outcome.ElapsedMs);
+            UpdateBuckets(info, headers);
+
+            if (status is 401 or 403 or 429)
+            {
+                runtime.Budget.Record();
+            }
+
+            if (status == 429 && !info.Expect429)
+            {
+                if (attempt <= runtime.MaxRetries && TryRetryAfter(text, headers, out var wait, out var isGlobal) && wait <= MaxPatience && !runtime.Budget.Exhausted)
+                {
+                    runtime.Journal.Write("rest.wait", info.Step, new JsonObject
+                    {
+                        ["cause"] = "429",
+                        ["wait_ms"] = (long)wait.TotalMilliseconds,
+                        ["global"] = isGlobal,
+                        ["scope"] = info.RouteTemplate,
+                    });
+                    if (isGlobal)
+                    {
+                        _globalUntil = time.GetUtcNow() + wait;
+                    }
+
+                    response.Dispose();
+                    await Task.Delay(wait, time, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                outcome.RateLimitExhausted = true;
+            }
+
+            if (status == 401 && info.Auth != ProbeAuth.None && !info.IsCleanup && info.ExpectedStatuses?.Contains(401) != true)
+            {
+                throw new ProbeAbortException("A 401 on a route authenticated by the bot token: the token is wrong or revoked. The run stops.");
+            }
+
+            if (runtime.Budget.Exhausted && !info.IsCleanup)
+            {
+                throw new ProbeAbortException("The budget of invalid responses (401, 403, 429) is spent: the run stops.");
+            }
+
+            return response;
+        }
+    }
+
+    private async Task PaceAsync(ProbeRestRequest info, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        var key = BucketKey(info);
+        var until = DateTimeOffset.MinValue;
+        var cause = "pacing";
+        if (_lastSent != default && _lastSent + runtime.Pacing > until)
+        {
+            until = _lastSent + runtime.Pacing;
+        }
+
+        if (_bucketUntil.TryGetValue(key, out var bucket) && bucket > until)
+        {
+            until = bucket;
+            cause = "bucket";
+        }
+
+        if (_globalUntil > until)
+        {
+            until = _globalUntil;
+            cause = "429";
+        }
+
+        var wait = until - now;
+        if (wait <= TimeSpan.Zero)
+        {
+            return;
+        }
+
+        runtime.Journal.Write("rest.wait", info.Step, new JsonObject
+        {
+            ["cause"] = cause,
+            ["wait_ms"] = (long)wait.TotalMilliseconds,
+            ["global"] = cause == "429",
+            ["scope"] = info.RouteTemplate,
+        });
+        await Task.Delay(wait, time, cancellationToken).ConfigureAwait(false);
+    }
+
+    private void UpdateBuckets(ProbeRestRequest info, Dictionary<string, string> headers)
+    {
+        if (headers.TryGetValue("x-ratelimit-remaining", out var remaining) && remaining == "0"
+            && headers.TryGetValue("x-ratelimit-reset-after", out var reset)
+            && double.TryParse(reset, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds)
+            && seconds > 0)
+        {
+            _bucketUntil[BucketKey(info)] = time.GetUtcNow() + TimeSpan.FromSeconds(seconds);
+        }
+    }
+
+    private static string BucketKey(ProbeRestRequest info) => info.Method.Method + " " + info.RouteTemplate;
+
+    private static bool TryRetryAfter(string body, Dictionary<string, string> headers, out TimeSpan wait, out bool isGlobal)
+    {
+        isGlobal = false;
+        wait = default;
+        double? seconds = null;
+        try
+        {
+            if (JsonNode.Parse(body) is JsonObject obj)
+            {
+                if (obj["retry_after"] is JsonValue value && value.TryGetValue<double>(out var retry))
+                {
+                    seconds = retry;
+                }
+
+                isGlobal = obj["global"] is JsonValue flag && flag.TryGetValue<bool>(out var global) && global;
+            }
+        }
+        catch (JsonException)
+        {
+            // Fall back to the header.
+        }
+
+        if (seconds is null && headers.TryGetValue("retry-after", out var header)
+            && double.TryParse(header, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
+        {
+            seconds = parsed;
+        }
+
+        if (seconds is null or < 0)
+        {
+            return false;
+        }
+
+        wait = TimeSpan.FromSeconds(seconds.Value);
+        return true;
+    }
+
+    private HttpRequestMessage Clone(HttpRequestMessage original, byte[]? bodyBytes, string? authorization)
+    {
+        var message = new HttpRequestMessage(original.Method, original.RequestUri);
+        foreach (var header in original.Headers)
+        {
+            if (header.Key.Equals("Authorization", StringComparison.OrdinalIgnoreCase) || header.Key.Equals("User-Agent", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            message.Headers.TryAddWithoutValidation(header.Key, header.Value);
+        }
+
+        if (authorization is not null)
+        {
+            message.Headers.TryAddWithoutValidation("Authorization", authorization);
+        }
+
+        message.Headers.TryAddWithoutValidation("User-Agent", runtime.UserAgent);
+        if (bodyBytes is not null)
+        {
+            var content = new ByteArrayContent(bodyBytes);
+            foreach (var header in original.Content!.Headers)
+            {
+                content.Headers.TryAddWithoutValidation(header.Key, header.Value);
+            }
+
+            message.Content = content;
+        }
+
+        return message;
+    }
+
+    private static Dictionary<string, string> Flatten(HttpResponseMessage response)
+    {
+        var headers = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var header in response.Headers)
+        {
+            headers[header.Key.ToLowerInvariant()] = string.Join(", ", header.Value);
+        }
+
+        foreach (var header in response.Content.Headers)
+        {
+            headers[header.Key.ToLowerInvariant()] = string.Join(", ", header.Value);
+        }
+
+        return headers;
+    }
+
+    private long WriteRestEntry(
+        ProbeRestRequest info,
+        HttpRequestMessage request,
+        int attempt,
+        string? bodyText,
+        int status,
+        Dictionary<string, string> headers,
+        string text,
+        long elapsedMs)
+    {
+        var requestHeaders = info.Headers.Select(h => h).ToList();
+        if (request.Content?.Headers.ContentType is { } contentType)
+        {
+            requestHeaders.Add(new("Content-Type", contentType.ToString()));
+        }
+
+        var query = new JsonObject();
+        foreach (var (name, value) in info.Query)
+        {
+            query[name] = value;
+        }
+
+        var entry = new JsonObject
+        {
+            ["attempt"] = attempt,
+            ["via"] = "raw",
+            ["auth"] = info.Auth switch { ProbeAuth.Bot => "bot", ProbeAuth.SecondBot => "second-bot", _ => "none" },
+            ["method"] = info.Method.Method,
+            ["route"] = info.RouteTemplate,
+            ["path"] = info.Path,
+            ["query"] = query,
+            ["request_headers"] = BodySanitizer.RequestHeaderObject(requestHeaders),
+            ["request_body"] = BodySanitizer.Body(bodyText, runtime.Redactor),
+            ["status"] = status,
+            ["response_headers"] = BodySanitizer.ResponseHeaderObject(headers),
+            ["response_body"] = BodySanitizer.Body(text, runtime.Redactor),
+            ["elapsed_ms"] = elapsedMs,
+        };
+        return runtime.Journal.Write("rest", info.Step, entry);
+    }
+
+    /// <summary>Registers webhook tokens found in a response (<c>token</c>, <c>url</c>) before the entry is written.</summary>
+    private void RegisterSecrets(string text)
+    {
+        if (text.Length == 0 || !text.Contains("token", StringComparison.OrdinalIgnoreCase) && !text.Contains("/webhooks/", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        try
+        {
+            Walk(JsonNode.Parse(text));
+        }
+        catch (JsonException)
+        {
+            // Not JSON: the sweep and the fuse still apply to the line.
+        }
+    }
+
+    private void Walk(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                foreach (var (name, value) in obj)
+                {
+                    if (name == "token" && value is JsonValue token && token.TryGetValue<string>(out var secret) && secret.Length >= 8)
+                    {
+                        runtime.Redactor.Register(secret, "webhook-token");
+                    }
+                    else if (value is JsonValue url && url.TryGetValue<string>(out var text))
+                    {
+                        RegisterWebhookUrl(text);
+                    }
+                    else
+                    {
+                        Walk(value);
+                    }
+                }
+
+                break;
+            case JsonArray array:
+                foreach (var item in array)
+                {
+                    Walk(item);
+                }
+
+                break;
+        }
+    }
+
+    private void RegisterWebhookUrl(string text)
+    {
+        var match = WebhookUrl().Match(text);
+        if (match.Success && match.Groups["token"].Length >= 8)
+        {
+            runtime.Redactor.Register(match.Groups["token"].Value, "webhook-token");
+        }
+    }
+
+    [GeneratedRegex(@"/webhooks/\d+/(?<token>[A-Za-z0-9_.-]+)")]
+    private static partial Regex WebhookUrl();
+}
