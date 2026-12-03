@@ -431,7 +431,7 @@ public sealed class SearchGuildUsersTests
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(badId, "or_query", "user_id", "or_query", "1")).Code);
         Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(badName, "or_query", "usernames", "or_query", "1")).Code);
         Assert.Equal("BIGINT_TYPE_COERCE", Assert.Single(FieldErrors(badRange, "and_query", "guild_joined_at", "range", "gte")).Code);
-        Assert.Equal("BOOLEAN_TYPE_COERCE", Assert.Single(FieldErrors(badFlag, "and_query", "safety_signals", "unusual_account_activity")).Code);
+        Assert.Equal("BOOLEAN_TYPE_CONVERT", Assert.Single(FieldErrors(badFlag, "and_query", "safety_signals", "unusual_account_activity")).Code);
         Assert.Equal("BASE_TYPE_REQUIRED", Assert.Single(FieldErrors(halfCursor, "after", "user_id")).Code);
         Assert.Equal("BIGINT_TYPE_COERCE", Assert.Single(FieldErrors(badCursor, "before", "guild_joined_at")).Code);
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(badCursor, "before", "user_id")).Code);

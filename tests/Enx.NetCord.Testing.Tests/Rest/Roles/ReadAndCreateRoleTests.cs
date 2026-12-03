@@ -226,8 +226,8 @@ public sealed class ReadAndCreateRoleTests
     [InlineData("""{"permissions":"-1"}""", "permissions", "BIGINT_TYPE_COERCE")]
     [InlineData("""{"color":16777216}""", "color", "NUMBER_TYPE_MAX")]
     [InlineData("""{"color":-1}""", "color", "NUMBER_TYPE_MIN")]
-    [InlineData("""{"hoist":"yes"}""", "hoist", "BOOLEAN_TYPE_COERCE")]
-    [InlineData("""{"mentionable":1}""", "mentionable", "BOOLEAN_TYPE_COERCE")]
+    [InlineData("""{"hoist":"yes"}""", "hoist", "BOOLEAN_TYPE_CONVERT")]
+    [InlineData("""{"mentionable":1}""", "mentionable", "BOOLEAN_TYPE_CONVERT")]
     [InlineData("""{"icon":"not an image"}""", "icon", "IMAGE_INVALID")]
     [InlineData("""{"name":5}""", "name", "BASE_TYPE_BAD_TYPE")]
     public async Task SendRequest_InvalidCreateBody_Returns50035OnTheField(string body, string? field, string? code)

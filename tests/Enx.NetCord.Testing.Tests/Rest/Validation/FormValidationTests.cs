@@ -297,18 +297,20 @@ public sealed class FormValidationTests
     }
 
     [Theory]
-    [InlineData("{\"b\":\"yes\"}", "Value \"yes\" is not boolean.")]
-    [InlineData("{\"b\":1}", "Value \"1\" is not boolean.")]
-    public void ReadOptionalBoolean_WrongType_AddsBooleanTypeCoerce(string body, string message)
+    [InlineData("{\"b\":\"yes\"}")]
+    [InlineData("{\"b\":\"x\"}")]
+    [InlineData("{\"b\":1}")] // Number: same code and message by hypothesis (to confirm, MP-UR004B).
+    public void ReadOptionalBoolean_WrongType_AddsBooleanTypeConvert(string body)
     {
+        // UR-004 § 1: observed on Discord on 2026-12-03 for {"nsfw":"x"}; the message never echoes the value.
         using var document = JsonDocument.Parse(body);
         var errors = new FormErrors();
 
         Assert.Null(FormValidation.ReadOptionalBoolean(document.RootElement, "b", errors));
 
         var tree = ErrorTree(DiscordError.InvalidFormBody(errors));
-        Assert.Equal("BOOLEAN_TYPE_COERCE", FirstCode(tree, "b"));
-        Assert.Equal(message, tree.GetProperty("b").GetProperty("_errors")[0].GetProperty("message").GetString());
+        Assert.Equal("BOOLEAN_TYPE_CONVERT", FirstCode(tree, "b"));
+        Assert.Equal("Must be either true or false.", tree.GetProperty("b").GetProperty("_errors")[0].GetProperty("message").GetString());
     }
 
     [Fact]

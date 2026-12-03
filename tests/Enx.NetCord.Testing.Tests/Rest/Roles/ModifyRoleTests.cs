@@ -195,7 +195,7 @@ public sealed class ModifyRoleTests
     [InlineData("""{"permissions":"abc"}""", "permissions", "BIGINT_TYPE_COERCE")]
     [InlineData("""{"permissions":true}""", "permissions", "BIGINT_TYPE_COERCE")]
     [InlineData("""{"color":16777216}""", "color", "NUMBER_TYPE_MAX")]
-    [InlineData("""{"hoist":"yes"}""", "hoist", "BOOLEAN_TYPE_COERCE")]
+    [InlineData("""{"hoist":"yes"}""", "hoist", "BOOLEAN_TYPE_CONVERT")]
     [InlineData("""{"icon":5}""", "icon", "BASE_TYPE_BAD_TYPE")]
     [InlineData("""{"unicode_emoji":7}""", "unicode_emoji", "BASE_TYPE_BAD_TYPE")]
     [InlineData("""{"colors":"red"}""", "colors", "MODEL_TYPE_CONVERT")]

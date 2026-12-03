@@ -300,7 +300,7 @@ public sealed class ModifyMessageTests
     [InlineData("""{"flags":"x"}""", "flags", "NUMBER_TYPE_COERCE")]
     [InlineData("""{"allowed_mentions":[]}""", "allowed_mentions", "MODEL_TYPE_CONVERT")]
     [InlineData("""{"attachments":[{}]}""", "attachments.0.id", "BASE_TYPE_REQUIRED")]
-    [InlineData("""{"embeds":[{"title":null,"fields":[{"name":"n","value":"v","inline":"x"}]}]}""", "embeds.0.fields.0.inline", "BOOLEAN_TYPE_COERCE")]
+    [InlineData("""{"embeds":[{"title":null,"fields":[{"name":"n","value":"v","inline":"x"}]}]}""", "embeds.0.fields.0.inline", "BOOLEAN_TYPE_CONVERT")]
     public async Task SendRequest_PatchWithAnInvalidField_Returns50035AtTheFieldPath(string body, string path, string code)
     {
         await using var discord = FakeDiscord.Create();

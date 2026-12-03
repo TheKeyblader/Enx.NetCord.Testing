@@ -201,7 +201,11 @@ public sealed class ModifyChannelTests
         var exception = await Assert.ThrowsAsync<RestException>(
             () => rest.SendRequestAsync(HttpMethod.Patch, Json("""{"nsfw":"x"}"""), $"/channels/123456789", cancellationToken: Ct));
 
-        Assert.Equal("BOOLEAN_TYPE_COERCE", Assert.Single(FieldErrors(exception, "nsfw")).Code);
+        // The UR-004 § 1 observation (2026-12-03) covers the code and message only, not the order: validation before
+        // 10003 is contradicted by UR-004 § 3 and to be revised (order to review: UR-004 § 3, PAR-ERR-03B).
+        var error = Assert.Single(FieldErrors(exception, "nsfw"));
+        Assert.Equal("BOOLEAN_TYPE_CONVERT", error.Code);
+        Assert.Equal("Must be either true or false.", error.Message);
     }
 
     [Fact]
@@ -216,7 +220,7 @@ public sealed class ModifyChannelTests
         var exception = await Assert.ThrowsAsync<RestException>(
             () => rest.SendRequestAsync(HttpMethod.Patch, Json("""{"nsfw":"x"}"""), $"/channels/{hidden.Id}", cancellationToken: Ct));
 
-        Assert.Equal("BOOLEAN_TYPE_COERCE", Assert.Single(FieldErrors(exception, "nsfw")).Code);
+        Assert.Equal("BOOLEAN_TYPE_CONVERT", Assert.Single(FieldErrors(exception, "nsfw")).Code);
     }
 
     [Theory]
@@ -227,8 +231,9 @@ public sealed class ModifyChannelTests
     [InlineData("""{"name":5}""", "name", "BASE_TYPE_BAD_TYPE", "Value must be of type string.")]
     [InlineData("""{"topic":"%TOPIC1025%"}""", "topic", "BASE_TYPE_BAD_LENGTH", "Must be between 0 and 1024 in length.")]
     [InlineData("""{"topic":5}""", "topic", "BASE_TYPE_BAD_TYPE", "Value must be of type string.")]
-    [InlineData("""{"nsfw":"yes"}""", "nsfw", "BOOLEAN_TYPE_COERCE", "Value \"yes\" is not boolean.")]
-    [InlineData("""{"nsfw":1}""", "nsfw", "BOOLEAN_TYPE_COERCE", "Value \"1\" is not boolean.")]
+    [InlineData("""{"nsfw":"x"}""", "nsfw", "BOOLEAN_TYPE_CONVERT", "Must be either true or false.")] // Observed on Discord, 2026-12-03 (UR-004 § 1).
+    [InlineData("""{"nsfw":"yes"}""", "nsfw", "BOOLEAN_TYPE_CONVERT", "Must be either true or false.")]
+    [InlineData("""{"nsfw":1}""", "nsfw", "BOOLEAN_TYPE_CONVERT", "Must be either true or false.")] // Number: hypothesis, to confirm (MP-UR004B).
     [InlineData("""{"rate_limit_per_user":21601}""", "rate_limit_per_user", "NUMBER_TYPE_MAX", "int value should be less than or equal to 21600.")]
     [InlineData("""{"rate_limit_per_user":-1}""", "rate_limit_per_user", "NUMBER_TYPE_MIN", "int value should be greater than or equal to 0.")]
     [InlineData("""{"rate_limit_per_user":1.5}""", "rate_limit_per_user", "NUMBER_TYPE_COERCE", "Value \"1.5\" is not int.")]
@@ -273,7 +278,7 @@ public sealed class ModifyChannelTests
                 cancellationToken: Ct));
 
         Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(exception, "name")).Code);
-        Assert.Equal("BOOLEAN_TYPE_COERCE", Assert.Single(FieldErrors(exception, "nsfw")).Code);
+        Assert.Equal("BOOLEAN_TYPE_CONVERT", Assert.Single(FieldErrors(exception, "nsfw")).Code);
         Assert.Equal("NUMBER_TYPE_MIN", Assert.Single(FieldErrors(exception, "rate_limit_per_user")).Code);
     }
 
