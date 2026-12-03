@@ -13,6 +13,15 @@ NetCord (référence `netcord`)        ──►  colonne NetCord   (ce que le b
 src/ + tests/ de ce dépôt            ──►  colonnes Fake / Tests (ce que l'on simule et prouve)
 ```
 
+### Source de comportement supplémentaire : la sonde
+
+Quand spec et docs laissent un point ouvert (ou se contredisent), une **observation datée de
+l'outil de sonde** (`tools/Enx.NetCord.Testing.Probe`, lancé par l'utilisateur contre le vrai
+Discord, [ADR 0015](../adr/0015-real-discord-probe-tool.md), § 10) le tranche. Elle prime sur
+un tiers (fauxcord, souvenirs, rapports de forums). La preuve citée est la « Réponse » du point
+UR dans [`docs/user-review.md`](../user-review.md) (date comprise) : les journaux de sonde ne
+sont pas commités.
+
 ## Matrices
 
 | Fichier | Périmètre | Clé |
@@ -48,6 +57,15 @@ Progression d'une matrice = ✅ / (total − ➖).
    du SHA épinglé. Le workflow ne filtre pas les changements par fichier : c'est `/parity/sync`
    qui détermine lesquels affectent les matrices.
 
+### Confirmer une ligne « à confirmer (UR-NNN) »
+
+Une ligne 🟡 « à confirmer (UR-NNN) » passe ✅ quand la « Réponse » du point est reportée dans
+`docs/user-review.md` **et** que le test du fake est aligné sur l'observé : le test porte
+`[Parity("<clé>")]` et cite UR-NNN. Si l'observation contredit les docs officielles, l'observé
+l'emporte : la note de la ligne l'indique avec la date de l'observation, et la divergence est
+signalée (rapport d'audit, point utilisateur) pour qu'on la compare à la prochaine synchro des
+docs.
+
 ## Tests et traçabilité
 
 Chaque test qui prouve une ligne porte `[Parity("<clé>")]` (plusieurs autorisés). L'auditeur
@@ -56,6 +74,7 @@ est rétrogradée.
 
 ## Règles d'or
 
-- La référence de comportement est **Discord** (spec + docs), pas ce que NetCord tolère.
+- La référence de comportement est **Discord** (spec + docs, puis observation datée de la
+  sonde quand elles sont muettes ou contradictoires), pas ce que NetCord tolère.
 - On ne supprime pas de ligne ; on barre celles retirées en amont.
 - ➖ et ⛔ ne sont jamais des raccourcis : justification obligatoire.

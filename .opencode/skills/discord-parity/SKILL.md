@@ -29,6 +29,9 @@ périmètre · ⛔ bloqué.
 4. ⛔ uniquement avec une raison vérifiable (bug NetCord/spec, lien ou SHA).
 5. Ne jamais supprimer une ligne : si retirée en amont, la barrer `~~…~~` + « removed upstream @sha ».
 6. Les compteurs en tête de matrice sont recalculés à chaque modification.
+7. Une observation datée de la sonde (« Réponse » d'un point UR de `docs/user-review.md`) tranche
+   ce que spec et docs laissent ouvert et prime sur un tiers ; une ligne « à confirmer (UR-NNN) »
+   passe ✅ quand le test du fake cite UR-NNN et s'aligne sur l'observé (voir `docs/parity/README.md`).
 
 ## Procédure « Audit »
 
