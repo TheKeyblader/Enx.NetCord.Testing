@@ -1,0 +1,110 @@
+namespace Enx.NetCord.Testing.Probe.Model;
+
+/// <summary>Who authenticates a request.</summary>
+internal enum ProbeAuth
+{
+    /// <summary>The bot of the run (default).</summary>
+    Bot,
+
+    /// <summary>The optional second bot.</summary>
+    SecondBot,
+
+    /// <summary>No credentials: routes authenticated by an interaction or webhook token.</summary>
+    None,
+}
+
+/// <summary>What a step does. At most one trigger per step.</summary>
+internal enum StepTrigger
+{
+    /// <summary>A raw REST request.</summary>
+    Rest,
+
+    /// <summary>A real, announced wait.</summary>
+    Wait,
+
+    /// <summary>A step of the procedure the tool does not perform.</summary>
+    NotAutomated,
+}
+
+/// <summary>A request described as data: method, route, query, headers and body.</summary>
+/// <param name="Method">The HTTP method.</param>
+/// <param name="Route">The route, with references for every identifier.</param>
+/// <param name="Body">The JSON body, if any.</param>
+/// <param name="Auth">Who authenticates the request.</param>
+/// <param name="Query">Query parameters, in order.</param>
+/// <param name="Headers">Extra request headers, in order.</param>
+/// <param name="KeepAllowedMentions">When <see langword="true"/>, the default <c>allowed_mentions</c> is not added.</param>
+internal sealed record ProbeRequestSpec(
+    HttpMethod Method,
+    ProbeRoute Route,
+    ProbeJson? Body,
+    ProbeAuth Auth,
+    IReadOnlyList<KeyValuePair<string, string>> Query,
+    IReadOnlyList<KeyValuePair<string, string>> Headers,
+    bool KeepAllowedMentions);
+
+/// <summary>A value kept from a response.</summary>
+/// <param name="Path">Dotted path in the response body.</param>
+/// <param name="Reference">The identifier it defines, or <see langword="null"/>.</param>
+/// <param name="Secret">The secret it defines, or <see langword="null"/>.</param>
+internal sealed record CaptureSpec(string Path, Ref? Reference, SecretRef? Secret);
+
+/// <summary>A value recorded without any expectation.</summary>
+/// <param name="Name">Name shown in the journal.</param>
+/// <param name="Path">Dotted path in the response body (<c>$</c> for the whole body).</param>
+internal sealed record ObserveSpec(string Name, string Path);
+
+/// <summary>One numbered step of the procedure.</summary>
+internal sealed record ProbeStep(
+    string Number,
+    string Title,
+    StepTrigger Trigger,
+    ProbeRequestSpec? Request,
+    RestExpectation? Expectation,
+    IReadOnlyList<CaptureSpec> Captures,
+    IReadOnlyList<ObserveSpec> Observes,
+    TimeSpan WaitDuration,
+    string? Reason);
+
+/// <summary>A resource the run creates before step 1, and how it is removed.</summary>
+/// <param name="Kind">The kind (<c>channel</c>).</param>
+/// <param name="Reference">The identifier of the created resource.</param>
+/// <param name="Create">The creation request.</param>
+/// <param name="IdPath">Path of the new ID in the creation response.</param>
+/// <param name="Cleanup">The deletion request.</param>
+internal sealed record SetupResource(string Kind, Ref Reference, ProbeRequestSpec Create, string IdPath, ProbeRequestSpec Cleanup);
+
+/// <summary>The general substitution of the procedure: what <c>$CH1</c> stands for.</summary>
+/// <param name="Placeholder">The name used in the procedure, without <c>$</c>.</param>
+/// <param name="Target">What replaces it.</param>
+internal sealed record Substitution(string Placeholder, Ref Target);
+
+/// <summary>A scenario as a declarative plan: nothing here touches the configuration or the network.</summary>
+internal sealed record ProbePlan(
+    string Id,
+    string Title,
+    IReadOnlyList<string> Requires,
+    IReadOnlyList<Substitution> Replaces,
+    IReadOnlyList<Cost> DeclaredCosts,
+    IReadOnlyList<string> Deviations,
+    IReadOnlyList<SetupResource> Setup,
+    IReadOnlyList<ProbeStep> Steps)
+{
+    /// <summary>The steps selected by <c>--steps 1,3</c> (a number selects its sub-steps), or all of them.</summary>
+    public IReadOnlyList<ProbeStep> Select(IReadOnlyList<string>? selection)
+    {
+        if (selection is null || selection.Count == 0)
+        {
+            return Steps;
+        }
+
+        return [.. Steps.Where(step => selection.Any(token => Matches(step.Number, token)))];
+    }
+
+    /// <summary>The selection tokens that match no step.</summary>
+    public IReadOnlyList<string> UnknownSteps(IReadOnlyList<string>? selection) =>
+        selection is null ? [] : [.. selection.Where(token => !Steps.Any(step => Matches(step.Number, token)))];
+
+    private static bool Matches(string number, string token) =>
+        string.Equals(number, token, StringComparison.Ordinal) || number.StartsWith(token + ".", StringComparison.Ordinal);
+}

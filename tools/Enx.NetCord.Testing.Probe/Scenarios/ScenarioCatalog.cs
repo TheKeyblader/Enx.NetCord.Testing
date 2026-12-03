@@ -1,0 +1,22 @@
+namespace Enx.NetCord.Testing.Probe.Scenarios;
+
+/// <summary>The scenarios the tool knows. Registered by hand: no discovery by reflection.</summary>
+internal sealed class ScenarioCatalog
+{
+    private readonly IReadOnlyList<IProbeScenario> _scenarios;
+
+    /// <summary>Creates a catalog of the given scenarios (tests pass their own).</summary>
+    public ScenarioCatalog(IEnumerable<IProbeScenario> scenarios) => _scenarios = [.. scenarios.OrderBy(s => s.Id, StringComparer.Ordinal)];
+
+    /// <summary>The scenarios of the repository.</summary>
+    public static ScenarioCatalog Default { get; } = new(
+    [
+        new Ur004PatchChannel(),
+    ]);
+
+    /// <summary>Every scenario, by identifier.</summary>
+    public IReadOnlyList<IProbeScenario> All => _scenarios;
+
+    /// <summary>Finds a scenario by its exact identifier.</summary>
+    public IProbeScenario? Find(string id) => _scenarios.FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.Ordinal));
+}

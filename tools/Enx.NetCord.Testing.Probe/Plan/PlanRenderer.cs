@@ -1,0 +1,228 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Enx.NetCord.Testing.Probe.Model;
+
+namespace Enx.NetCord.Testing.Probe.Plan;
+
+/// <summary>Renders a plan as text, and computes its hash. Offline: no configuration, no token.</summary>
+internal static class PlanRenderer
+{
+    private const string Indent = "     ";
+
+    /// <summary>The first 8 hex digits of the SHA-256 of the full rendered plan (not just the selected steps).</summary>
+    public static string Hash(ProbePlan plan)
+    {
+        var body = string.Join('\n', RenderBody(plan, null));
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"{plan.Id}\n{plan.Title}\n{body}"));
+        return Convert.ToHexStringLower(bytes)[..8];
+    }
+
+    /// <summary>The text printed by <c>plan</c>.</summary>
+    public static string Render(ProbePlan plan, IReadOnlyList<string>? selection = null)
+    {
+        var lines = new List<string> { $"{plan.Id}  {plan.Title}    plan {Hash(plan)}" };
+        lines.AddRange(RenderBody(plan, selection));
+        return string.Join('\n', lines) + "\n";
+    }
+
+    private static List<string> RenderBody(ProbePlan plan, IReadOnlyList<string>? selection)
+    {
+        var lines = new List<string>();
+        lines.Add("requires  " + (plan.Requires.Count == 0 ? "nothing" : string.Join("  ", plan.Requires)));
+        if (plan.Replaces.Count > 0)
+        {
+            lines.Add("replaces  " + string.Join(", ", plan.Replaces.Select(r => $"${r.Placeholder} -> {r.Target.Label}")));
+        }
+
+        lines.Add("costs     " + CostAnalyzer.Analyze(plan).Describe());
+        foreach (var deviation in plan.Deviations)
+        {
+            lines.Add("deviation " + deviation);
+        }
+
+        if (selection is { Count: > 0 })
+        {
+            lines.Add("steps     " + string.Join(" ", plan.Select(selection).Select(s => s.Number)));
+        }
+
+        foreach (var setup in plan.Setup)
+        {
+            lines.Add($"setup     {RenderRequest(setup.Create)}  -> {setup.Reference.Label}");
+        }
+
+        foreach (var step in plan.Select(selection))
+        {
+            RenderStep(lines, step);
+        }
+
+        foreach (var setup in Enumerable.Reverse(plan.Setup))
+        {
+            lines.Add($"cleanup   {RenderRequest(setup.Cleanup)}");
+        }
+
+        return lines;
+    }
+
+    private static void RenderStep(List<string> lines, ProbeStep step)
+    {
+        var head = step.Number.PadRight(4);
+        switch (step.Trigger)
+        {
+            case StepTrigger.Rest:
+                lines.Add($"{head} {RenderRequest(step.Request!)}");
+                break;
+            case StepTrigger.Wait:
+                lines.Add($"{head} wait {step.WaitDuration.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s ({step.Reason})");
+                break;
+            default:
+                lines.Add($"{head} NOT AUTOMATED: {step.Reason}");
+                break;
+        }
+
+        lines.Add($"{Indent}{step.Title}");
+        foreach (var capture in step.Captures)
+        {
+            lines.Add($"{Indent}capture {capture.Path} -> {(capture.Reference?.Label ?? capture.Secret?.Label)}");
+        }
+
+        if (step.Expectation is { } expectation)
+        {
+            RenderExpectation(lines, "expect", expectation);
+            foreach (var alternative in expectation.Alternatives)
+            {
+                RenderExpectation(lines, $"or     \"{alternative.Label}\":", alternative.Expectation);
+            }
+        }
+
+        foreach (var observe in step.Observes)
+        {
+            lines.Add($"{Indent}observe {observe.Name} <- {observe.Path}");
+        }
+    }
+
+    private static void RenderExpectation(List<string> lines, string lead, RestExpectation expectation)
+    {
+        var first = $"{lead} {expectation.Status}";
+        if (expectation.ErrorCode is { } code)
+        {
+            first += $", code {code}";
+        }
+
+        var clauses = new List<string>();
+        foreach (var field in expectation.Fields)
+        {
+            clauses.Add(field.Code is null ? $"errors.{field.Path}: any error" : $"errors.{field.Path}: {field.Code}");
+            if (field.Message is not null)
+            {
+                clauses.Add($"  \"{field.Message.Replace("\"", "\\\"", StringComparison.Ordinal)}\"");
+            }
+        }
+
+        foreach (var body in expectation.Body)
+        {
+            clauses.Add($"body {body.Path} = {body.Value.Describe()}");
+        }
+
+        lines.Add($"{Indent}{first}");
+        var pad = new string(' ', Indent.Length + lead.Split(' ')[0].Length + 1);
+        foreach (var clause in clauses)
+        {
+            lines.Add(pad + clause);
+        }
+    }
+
+    /// <summary>One request as one line: <c>METHOD route?query  {body}</c>, references shown by their label.</summary>
+    internal static string RenderRequest(ProbeRequestSpec request)
+    {
+        var text = $"{request.Method.Method} {request.Route.Render()}";
+        if (request.Query.Count > 0)
+        {
+            text += "?" + string.Join('&', request.Query.Select(q => $"{q.Key}={q.Value}"));
+        }
+
+        if (request.Body is { } body)
+        {
+            var node = body.ParseForPlan();
+            node = RequestDefaults.WithAllowedMentions(request.Method, request.Route.Template, node, request.KeepAllowedMentions);
+            text += "  " + node?.ToJsonString(CompactOptions);
+        }
+
+        if (request.Auth != ProbeAuth.Bot)
+        {
+            text += $"  [auth {request.Auth.ToString().ToLowerInvariant()}]";
+        }
+
+        foreach (var header in request.Headers)
+        {
+            text += $"  [{header.Key}: {header.Value}]";
+        }
+
+        return text;
+    }
+
+    private static readonly JsonSerializerOptions CompactOptions = new() { WriteIndented = false, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+}
+
+/// <summary>Defaults added to every request the tool sends.</summary>
+internal static partial class RequestDefaults
+{
+    /// <summary>
+    /// Adds <c>allowed_mentions: {"parse": []}</c> to the body of a request that creates or edits a message, unless the
+    /// step opts out (ADR 0015 section 2). Returns the body unchanged for any other request.
+    /// </summary>
+    public static JsonNode? WithAllowedMentions(HttpMethod method, string template, JsonNode? body, bool keep)
+    {
+        if (keep || body is not JsonObject root || !CreatesMessage(method, template))
+        {
+            return body;
+        }
+
+        var target = root;
+        if (template.EndsWith("/callback", StringComparison.Ordinal))
+        {
+            if (root["data"] is not JsonObject data)
+            {
+                return body;
+            }
+
+            target = data;
+        }
+
+        if (!target.ContainsKey("allowed_mentions"))
+        {
+            target["allowed_mentions"] = new JsonObject { ["parse"] = new JsonArray() };
+        }
+
+        return root;
+    }
+
+    private static bool CreatesMessage(HttpMethod method, string template)
+    {
+        if (method == HttpMethod.Post && MessageCreate().IsMatch(template))
+        {
+            return true;
+        }
+
+        if (method == HttpMethod.Post && template.StartsWith("/webhooks/", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (method == HttpMethod.Post && InteractionCallback().IsMatch(template))
+        {
+            return true;
+        }
+
+        return method == HttpMethod.Patch && template.StartsWith("/webhooks/", StringComparison.Ordinal) && template.Contains("/messages/", StringComparison.Ordinal);
+    }
+
+    [GeneratedRegex(@"^/channels/\{\}/messages$")]
+    private static partial Regex MessageCreate();
+
+    [GeneratedRegex(@"^/interactions/\{\}/\{\}/callback$")]
+    private static partial Regex InteractionCallback();
+}

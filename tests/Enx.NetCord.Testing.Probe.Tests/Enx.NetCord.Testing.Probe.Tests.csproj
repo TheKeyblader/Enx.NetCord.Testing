@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../TestProject.props" />
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The same comment/string sanitizer as the Rest/ isolation test: the architecture test of the tool reads sources. -->
+    <Compile Include="../Enx.NetCord.Testing.Tests/Architecture/RestIsolationScanner.cs" Link="Architecture/RestIsolationScanner.cs" />
+    <ProjectReference Include="../../tools/Enx.NetCord.Testing.Probe/Enx.NetCord.Testing.Probe.csproj" />
+  </ItemGroup>
+</Project>

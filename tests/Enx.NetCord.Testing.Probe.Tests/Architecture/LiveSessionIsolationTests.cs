@@ -1,0 +1,137 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using Enx.NetCord.Testing.Tests.Architecture;
+
+namespace Enx.NetCord.Testing.Probe.Tests.Architecture;
+
+/// <summary>
+/// ADR 0015 section 7.6: one file builds the real transports and the configuration sources, and nothing offline names them.
+/// The test reads the sources (comments and string contents are blanked first) and never builds a transport itself.
+/// </summary>
+public sealed class LiveSessionIsolationTests
+{
+    private const string LiveFile = "tools/Enx.NetCord.Testing.Probe/Live/LiveSession.cs";
+    private const string ProgramFile = "tools/Enx.NetCord.Testing.Probe/Program.cs";
+
+    // Names of the real transports and of the configuration sources. Spelled in strings: the sanitizer blanks them here.
+    private static readonly string[] RealTransportNames =
+    [
+        "HttpClient", "HttpClientHandler", "SocketsHttpHandler", "ClientWebSocket", "WebSocketConnectionProvider",
+        "GatewayClient", "ShardedGatewayClient", "RestClient",
+    ];
+
+    private static readonly string[] ConfigurationSourceNames = ["ConfigurationBuilder", "AddUserSecrets", "AddEnvironmentVariables"];
+
+    private static readonly string[] FactoryNames = ["LiveSession", "LiveConfigurationStore"];
+
+    [Fact]
+    public void ToolSources_RealTransportsAndConfigurationSources_AreNamedOnlyInTheFactoryFile()
+    {
+        var offenders = new List<string>();
+        foreach (var (file, code) in Sources("tools/Enx.NetCord.Testing.Probe"))
+        {
+            if (file == LiveFile)
+            {
+                continue;
+            }
+
+            offenders.AddRange(Find(file, code, [.. RealTransportNames, .. ConfigurationSourceNames, "ReadKey"]));
+        }
+
+        Assert.True(offenders.Count == 0, "These names may only appear in " + LiveFile + ":\n" + string.Join('\n', offenders));
+    }
+
+    [Fact]
+    public void ToolSources_FactoryTypes_AreNamedOnlyByTheFactoryFileAndTheProgram()
+    {
+        var offenders = new List<string>();
+        foreach (var (file, code) in Sources("tools/Enx.NetCord.Testing.Probe"))
+        {
+            if (file is LiveFile or ProgramFile)
+            {
+                continue;
+            }
+
+            offenders.AddRange(Find(file, code, FactoryNames));
+        }
+
+        Assert.True(offenders.Count == 0, "The factory types may only be named in the factory file and Program.cs:\n" + string.Join('\n', offenders));
+    }
+
+    [Fact]
+    public void TestProject_NamesNeitherARealTransportNorAConfigurationSourceNorTheFactory()
+    {
+        var offenders = new List<string>();
+        foreach (var (file, code) in Sources("tests/Enx.NetCord.Testing.Probe.Tests"))
+        {
+            offenders.AddRange(Find(file, code, [.. RealTransportNames, .. ConfigurationSourceNames, .. FactoryNames]));
+        }
+
+        Assert.True(offenders.Count == 0, "The offline tests must not name these:\n" + string.Join('\n', offenders));
+    }
+
+    [Fact]
+    public void LiveSession_EveryEntryPoint_CallsTheGuardBeforeAnyTransportExists()
+    {
+        var code = Sources("tools/Enx.NetCord.Testing.Probe").Single(s => s.File == LiveFile).Code;
+
+        Assert.Equal(3, Regex.Matches(code, @"SessionGuard\s*\.\s*Require\(").Count);
+        var guard = code.IndexOf("SessionGuard.Require(", StringComparison.Ordinal);
+        Assert.True(guard >= 0);
+        foreach (var transport in new[] { "new SocketsHttpHandler", "new HttpClient", "ReadKey", "new ConfigurationBuilder" })
+        {
+            var at = code.IndexOf(transport, StringComparison.Ordinal);
+            Assert.True(at < 0 || at > guard, $"'{transport}' appears before the first guard call");
+        }
+    }
+
+    [Fact]
+    public void LiveSession_Source_ChecksTheOpenCodeVariableAndTheRedirectedInputThroughTheGuard()
+    {
+        var code = Sources("tools/Enx.NetCord.Testing.Probe").Single(s => s.File == LiveFile).Code;
+
+        Assert.Contains("Console.IsInputRedirected", code);
+        Assert.Contains("Environment.GetEnvironmentVariable", code);
+    }
+
+    [Fact]
+    public void SessionGuard_Source_NamesTheOpenCodeVariable()
+    {
+        var path = Path.Combine(Root, "tools/Enx.NetCord.Testing.Probe/Live/SessionGuard.cs");
+
+        Assert.Contains("OPENCODE_SESSION_ID", File.ReadAllText(path));
+    }
+
+    private static string Root { get; } = RestIsolationScanner.FindRepositoryRoot();
+
+    private static List<(string File, string Code)> Sources(string directory)
+    {
+        var folder = Path.Combine(Root, directory);
+        var result = new List<(string, string)>();
+        foreach (var path in Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        {
+            var relative = Path.GetRelativePath(Root, path).Replace('\\', '/');
+            if (relative.Split('/').Any(segment => segment is "bin" or "obj"))
+            {
+                continue;
+            }
+
+            result.Add((relative, RestIsolationScanner.Sanitize(File.ReadAllText(path, Encoding.UTF8))));
+        }
+
+        Assert.NotEmpty(result);
+        return result;
+    }
+
+    private static IEnumerable<string> Find(string file, string code, IEnumerable<string> names)
+    {
+        foreach (var name in names)
+        {
+            foreach (Match match in Regex.Matches(code, @"\b" + Regex.Escape(name) + @"\b"))
+            {
+                var line = code.AsSpan(0, match.Index).Count('\n') + 1;
+                yield return $"{file}:{line} names {name}";
+            }
+        }
+    }
+}

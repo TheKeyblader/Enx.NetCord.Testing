@@ -1,0 +1,247 @@
+using Enx.NetCord.Testing.Probe.Cli;
+using Enx.NetCord.Testing.Probe.Configuration;
+using Enx.NetCord.Testing.Probe.Model;
+using Enx.NetCord.Testing.Probe.Rest;
+using Enx.NetCord.Testing.Probe.Scenarios;
+
+namespace Enx.NetCord.Testing.Probe.Tests;
+
+public sealed class RunCommandTests
+{
+    private const string BotJson = $$"""{"id":"{{Ids.Bot}}","username":"probe-bot","bot":true}""";
+
+    private static ProbeRestResponse Preflight(ProbeRestRequest request, string guilds = $$"""[{"id":"{{Ids.G1}}"}]""", string bot = BotJson) => request.Path switch
+    {
+        "/users/@me" => Replies.Json(200, bot),
+        "/applications/@me" => Replies.Json(200, $$"""{"id":"{{Ids.App}}","flags":0}"""),
+        "/users/@me/guilds" => Replies.Json(200, guilds),
+        var path when path == $"/guilds/{Ids.G1}" => Replies.Json(200, """{"name":"Probe Guild"}"""),
+        _ => ScenarioRunnerTests.Conforming(request),
+    };
+
+    private sealed class Inline(string id, Action<ScenarioBuilder> describe) : IProbeScenario
+    {
+        public string Id => id;
+
+        public string Title => "inline";
+
+        public void Describe(ScenarioBuilder scenario) => describe(scenario);
+    }
+
+    private static (ProbeServices Services, ScriptedConsole Console, ScriptedTransport Transport, FakeSession Session) Create(
+        string directory,
+        Func<ProbeRestRequest, ProbeRestResponse>? script = null,
+        ProbeConfiguration? configuration = null,
+        IEnumerable<IProbeScenario>? scenarios = null,
+        params string[] answers)
+    {
+        var console = new ScriptedConsole(answers);
+        var transport = new ScriptedTransport(script ?? (request => Preflight(request)));
+        var session = new FakeSession(transport, configuration);
+        var services = TestServices.Create(console, scenarios, (_, _) => Task.FromResult<IProbeSession>(session), directory);
+        return (services, console, transport, session);
+    }
+
+    [Fact]
+    public async Task RunAsync_Confirmed_WritesTheJournalAndTheSummaryAndCleansUp()
+    {
+        using var directory = new TempDirectory();
+        var (services, console, transport, session) = Create(directory.Path, answers: "y");
+
+        var code = await ProbeApp.RunAsync(["run", "UR-004"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Completed, code);
+        Assert.True(session.Disposed);
+        Assert.Contains("bot: probe-bot", console.Text);
+        Assert.Contains("guild $G1: Probe Guild", console.Text);
+        Assert.Equal("Run UR-004? [y/N] ", Assert.Single(console.Prompts));
+        var journalPath = Assert.Single(Directory.GetFiles(directory.Path, "*.jsonl"));
+        Assert.StartsWith("UR-004-20261203T101500Z", Path.GetFileName(journalPath));
+        var summary = File.ReadAllText(Path.ChangeExtension(journalPath, ".md"));
+        Assert.Contains("# UR-004", summary);
+        Assert.Contains("| 1.a |", summary);
+        Assert.Contains("{dm}", summary);
+        Assert.DoesNotMatch(@"\d{17,}", summary);
+        Assert.Equal(HttpMethod.Delete, transport.Requests[^1].Method);
+        Assert.Contains("journal:", console.Text);
+    }
+
+    [Fact]
+    public async Task RunAsync_Declined_IsRefusedBeforeAnyScenarioRequest()
+    {
+        using var directory = new TempDirectory();
+        var (services, console, transport, _) = Create(directory.Path, answers: "n");
+
+        var code = await ProbeApp.RunAsync(["run", "UR-004"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Refused, code);
+        Assert.Contains("was not confirmed", console.Text);
+        Assert.All(transport.Requests, r => Assert.Equal(HttpMethod.Get, r.Method));
+        Assert.False(Directory.Exists(directory.Path) && Directory.GetFiles(directory.Path).Length > 0);
+    }
+
+    [Fact]
+    public async Task RunAsync_ScenarioWithDeclaredCosts_NeedsTheTypedScenarioId()
+    {
+        using var directory = new TempDirectory();
+        var scenario = new Inline("UR-901", s =>
+        {
+            s.Costs(Cost.Destructive("removes the bot from a guild"));
+            s.Step("1", "read").Rest(HttpMethod.Get, $"/channels/{s.Channel("CH1")}");
+        });
+        var (services, console, _, _) = Create(directory.Path, scenarios: [scenario], answers: ["y", "UR-901"]);
+
+        var refused = await ProbeApp.RunAsync(["run", "UR-901"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Refused, refused);
+        Assert.Equal("Type \"UR-901\" to confirm: ", console.Prompts[0]);
+        Assert.Contains("destructive: removes the bot from a guild", console.Text);
+
+        var (second, _, transport, _) = Create(directory.Path, scenarios: [scenario], answers: "UR-901");
+        var accepted = await ProbeApp.RunAsync(["run", "UR-901"], second, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Completed, accepted);
+        Assert.Contains(transport.Requests, r => r.Path == $"/channels/{Ids.CH1}");
+    }
+
+    [Fact]
+    public async Task RunAsync_BotInAGuildOutsideTheWhitelist_IsRefusedAndNoScenarioRequestIsSent()
+    {
+        using var directory = new TempDirectory();
+        var (services, console, transport, _) = Create(
+            directory.Path,
+            request => Preflight(request, guilds: $$"""[{"id":"{{Ids.G1}}"},{"id":"999999999999999999"}]"""),
+            answers: "y");
+
+        var code = await ProbeApp.RunAsync(["run", "UR-004"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Refused, code);
+        Assert.Contains("outside the whitelist", console.Text);
+        Assert.DoesNotContain("999999999999999999", console.Text);
+        Assert.All(transport.Requests, r => Assert.Equal(HttpMethod.Get, r.Method));
+    }
+
+    [Fact]
+    public async Task RunAsync_TokenOfAUser_IsRefused()
+    {
+        using var directory = new TempDirectory();
+        var (services, console, _, _) = Create(directory.Path, request => Preflight(request, bot: $$"""{"id":"{{Ids.Bot}}","username":"human"}"""), answers: "y");
+
+        var code = await ProbeApp.RunAsync(["run", "UR-004"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Refused, code);
+        Assert.Contains("not a bot token", console.Text);
+    }
+
+    [Fact]
+    public async Task RunAsync_MissingConfiguration_IsRefusedWithTheKeysToProvide()
+    {
+        using var directory = new TempDirectory();
+        var thin = ProbeConfiguration.FromPairs([new("ApplicationId", Ids.App), new("Guilds:G1", Ids.G1)]);
+        var (services, console, transport, _) = Create(directory.Path, configuration: thin, answers: "y");
+
+        var code = await ProbeApp.RunAsync(["run", "UR-004"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Refused, code);
+        Assert.Contains("Channels:CH2", console.Text);
+        Assert.Contains("Users:Operator", console.Text);
+        Assert.Empty(transport.Requests);
+    }
+
+    [Fact]
+    public async Task RunAsync_DryRun_PrintsThePlanAndNeverOpensASession()
+    {
+        var console = new ScriptedConsole();
+        var services = TestServices.Create(console, open: (_, _) => throw new InvalidOperationException("a dry run must not open a session"));
+
+        var code = await ProbeApp.RunAsync(["run", "UR-004", "--dry-run"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Completed, code);
+        Assert.Contains("1.a  PATCH /channels/{channel}", console.Text);
+    }
+
+    [Fact]
+    public async Task RunAsync_UnknownScenarioOrStep_IsRefusedBeforeAnySession()
+    {
+        var console = new ScriptedConsole();
+        var services = TestServices.Create(console, open: (_, _) => throw new InvalidOperationException("must not open"));
+
+        Assert.Equal(ExitCodes.Refused, await ProbeApp.RunAsync(["run", "UR-999"], services, TestContext.Current.CancellationToken));
+        Assert.Equal(ExitCodes.Refused, await ProbeApp.RunAsync(["run", "UR-004", "--steps", "9"], services, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task RunAsync_AbortDuringTheRun_ExitsWithCode1AfterTheCleanup()
+    {
+        using var directory = new TempDirectory();
+        var (services, console, transport, _) = Create(
+            directory.Path,
+            request => request.Method == HttpMethod.Patch && request.Path == $"/channels/{Ids.TempChannel}"
+                ? throw new ProbeAbortException("The budget of invalid responses (401, 403, 429) is spent: the run stops.")
+                : Preflight(request),
+            answers: "y");
+
+        var code = await ProbeApp.RunAsync(["run", "UR-004"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Interrupted, code);
+        Assert.Contains("stopped:", console.Text);
+        Assert.Equal(HttpMethod.Delete, transport.Requests[^1].Method);
+        var journal = File.ReadAllText(Assert.Single(Directory.GetFiles(directory.Path, "*.jsonl")));
+        Assert.Contains("\"outcome\":\"aborted\"", journal);
+    }
+
+    [Fact]
+    public async Task RunAsync_StepsSelection_RunsOnlyThoseSteps()
+    {
+        using var directory = new TempDirectory();
+        var (services, _, transport, _) = Create(directory.Path, answers: "y");
+
+        var code = await ProbeApp.RunAsync(["run", "UR-004", "--steps", "5", "--out", directory.Path], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Completed, code);
+        Assert.Equal(["GET", "GET", "GET", "GET", "POST", "PATCH", "DELETE"], transport.Requests.Select(r => r.Method.Method));
+    }
+
+    [Fact]
+    public async Task RunAsync_NoLiveSession_IsRefused()
+    {
+        var console = new ScriptedConsole("y");
+
+        var code = await ProbeApp.RunAsync(["doctor"], TestServices.Create(console), TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Refused, code);
+    }
+
+    [Fact]
+    public async Task SweepAndDoctor_WithAScriptedSession_ListTheLeftoversAndTheChecks()
+    {
+        using var directory = new TempDirectory();
+        ProbeRestResponse Script(ProbeRestRequest request) => request.Path switch
+        {
+            var p when p == $"/guilds/{Ids.G1}/channels" => Replies.Json(200, $$"""[{"id":"{{Ids.TempChannel}}","name":"probe-ur004-1"},{"id":"{{Ids.CH1}}","name":"general"}]"""),
+            var p when p == $"/guilds/{Ids.G1}/roles" => Replies.Json(200, "[]"),
+            var p when p == $"/applications/{Ids.App}/guilds/{Ids.G1}/commands" => Replies.Json(200, "[]"),
+            var p when p == $"/channels/{Ids.TempChannel}" => Replies.Json(200, "{}"),
+            var p when p == $"/channels/{Ids.CH1}" => Replies.Json(200, $$"""{"guild_id":"{{Ids.G1}}"}"""),
+            var p when p == $"/guilds/{Ids.G1}/members/{Ids.Operator}" => Replies.Json(200, "{}"),
+            "/gateway/bot" => Replies.Json(200, """{"session_start_limit":{"total":1000,"remaining":990,"max_concurrency":1}}"""),
+            _ => Preflight(request),
+        };
+
+        var (sweepServices, sweepConsole, sweepTransport, _) = Create(directory.Path, Script, answers: "y");
+        var sweepCode = await ProbeApp.RunAsync(["sweep"], sweepServices, TestContext.Current.CancellationToken);
+        var (doctorServices, doctorConsole, _, _) = Create(directory.Path, Script);
+        var doctorCode = await ProbeApp.RunAsync(["doctor"], doctorServices, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Completed, sweepCode);
+        Assert.Contains("found channel probe-ur004-1", sweepConsole.Text);
+        Assert.DoesNotContain("general", sweepConsole.Text);
+        Assert.Contains(sweepTransport.Requests, r => r.Method == HttpMethod.Delete && r.Path == $"/channels/{Ids.TempChannel}");
+        Assert.Equal(ExitCodes.Completed, doctorCode);
+        Assert.Contains("ok    $CH1 belongs to $G1", doctorConsole.Text);
+        Assert.Contains("ok    the operator is a member of $G1", doctorConsole.Text);
+        Assert.Contains("IDENTIFY remaining: 990 of 1000", doctorConsole.Text);
+        Assert.Contains("ok    UR-004 can run", doctorConsole.Text);
+        Assert.DoesNotMatch(@"\d{17,}", doctorConsole.Text);
+    }
+}

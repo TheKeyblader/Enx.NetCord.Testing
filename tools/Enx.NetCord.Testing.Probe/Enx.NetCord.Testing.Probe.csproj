@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Enx.NetCord.Testing.Probe</RootNamespace>
+    <AssemblyName>Enx.NetCord.Testing.Probe</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+    <Version>1.0.0</Version>
+    <!-- Fixed id: the IDs of the test guilds live in the user-secrets file of this id, never in the repository. -->
+    <UserSecretsId>enx-netcord-testing-probe</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- ADR 0015 section 1: nothing else, tools/ included. -->
+    <PackageReference Include="NetCord" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" />
+    <InternalsVisibleTo Include="Enx.NetCord.Testing.Probe.Tests" />
+  </ItemGroup>
+
+  <!-- Stamps the tool version with the commit (and "-dirty" when the tree is modified): the journal records it. -->
+  <Target Name="ProbeSourceRevision" BeforeTargets="InitializeSourceControlInformation">
+    <Exec Command="git rev-parse --short HEAD" ConsoleToMSBuild="true" StandardOutputImportance="low" StandardErrorImportance="low" IgnoreExitCode="true" ContinueOnError="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="ProbeGitRevision" />
+    </Exec>
+    <Exec Command="git status --porcelain" ConsoleToMSBuild="true" StandardOutputImportance="low" StandardErrorImportance="low" IgnoreExitCode="true" ContinueOnError="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="ProbeGitStatus" />
+    </Exec>
+    <PropertyGroup Condition="'$(ProbeGitRevision)' != ''">
+      <SourceRevisionId>$(ProbeGitRevision)</SourceRevisionId>
+      <SourceRevisionId Condition="'$(ProbeGitStatus)' != ''">$(ProbeGitRevision)-dirty</SourceRevisionId>
+    </PropertyGroup>
+  </Target>
+</Project>

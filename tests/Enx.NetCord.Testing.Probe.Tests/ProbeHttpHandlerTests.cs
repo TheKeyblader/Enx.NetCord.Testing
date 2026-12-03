@@ -1,0 +1,385 @@
+using System.Net;
+using Enx.NetCord.Testing.Probe.Journal;
+using Enx.NetCord.Testing.Probe.Model;
+using Enx.NetCord.Testing.Probe.Rest;
+using Microsoft.Extensions.Time.Testing;
+
+namespace Enx.NetCord.Testing.Probe.Tests;
+
+public sealed class ProbeHttpHandlerTests
+{
+    private static readonly string BotToken = FakeTokens.Bot();
+
+    private sealed class Rig
+    {
+        public Rig(Func<HttpRequestMessage, HttpResponseMessage> respond, int budget = InvalidResponseBudget.DefaultLimit)
+        {
+            Time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 10, 15, 0, TimeSpan.Zero));
+            Journal = new MemoryJournal(time: Time);
+            var configuration = Ids.Configuration();
+            Runtime = new RestRuntime(
+                Journal.Redactor,
+                new ProbeCredentials(Journal.Redactor, BotToken),
+                TargetPolicy.From(configuration),
+                "DiscordBot (https://example.com, 1.0.0)")
+            {
+                Journal = Journal.Writer,
+                Budget = new InvalidResponseBudget(budget),
+            };
+            Stub = new StubHandler(respond);
+            Handler = new ProbeHttpHandler(Stub, Runtime, Time);
+            Transport = new HandlerRestTransport(new HttpMessageInvoker(Handler));
+        }
+
+        public FakeTimeProvider Time { get; }
+
+        public MemoryJournal Journal { get; }
+
+        public RestRuntime Runtime { get; }
+
+        public StubHandler Stub { get; }
+
+        public ProbeHttpHandler Handler { get; }
+
+        public HandlerRestTransport Transport { get; }
+
+        public Task<ProbeRestResponse> SendAsync(ProbeRestRequest request) => Transport.SendAsync(request, TestContext.Current.CancellationToken);
+    }
+
+    private static ProbeRestRequest Get(string path, string step = "1", bool expect429 = false, ProbeAuth auth = ProbeAuth.Bot, int[]? expected = null, bool cleanup = false) =>
+        new(HttpMethod.Get, path, path, [], [], null, auth, step, expect429, expected?.ToHashSet(), cleanup);
+
+    private static HttpResponseMessage Ok() => StubHandler.Reply(HttpStatusCode.OK, "{}");
+
+    [Fact]
+    public async Task SendAsync_Request_CarriesTheBotCredentialsAndTheNeutralUserAgent_ButTheJournalHasNeitherToken()
+    {
+        var rig = new Rig(_ => Ok());
+
+        var response = await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
+
+        Assert.Equal(200, response.Status);
+        var seen = Assert.Single(rig.Stub.Seen);
+        Assert.Equal("Bot " + BotToken, seen.Headers.GetValues("Authorization").Single());
+        Assert.Equal("DiscordBot (https://example.com, 1.0.0)", seen.Headers.UserAgent.ToString());
+        Assert.Equal($"https://discord.com/api/v10/channels/{Ids.CH1}", seen.RequestUri!.ToString());
+        Assert.DoesNotContain(BotToken, rig.Journal.Text);
+        Assert.DoesNotContain("uthorization", rig.Journal.Text);
+        Assert.Equal("bot", rig.Journal.Of("rest").Single()["auth"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task SendAsync_AuthNone_SendsNoAuthorizationHeader()
+    {
+        var rig = new Rig(_ => Ok());
+
+        await rig.SendAsync(Get("/gateway", auth: ProbeAuth.None));
+
+        Assert.False(rig.Stub.Seen.Single().Headers.Contains("Authorization"));
+        Assert.Equal("none", rig.Journal.Of("rest").Single()["auth"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task SendAsync_SecondBotWithoutItsToken_IsRefusedAndNothingIsSent()
+    {
+        var rig = new Rig(_ => Ok());
+
+        var response = await rig.SendAsync(Get("/users/@me", auth: ProbeAuth.SecondBot));
+
+        Assert.Equal(RestFailure.Refused, response.Failure);
+        Assert.Empty(rig.Stub.Seen);
+    }
+
+    [Theory]
+    [InlineData("https://evil.example/api/v10/users/@me")]
+    [InlineData("http://discord.com/api/v10/users/@me")]
+    [InlineData("https://discord.com/api/v9/users/@me")]
+    [InlineData("https://discord.com/other/users/@me")]
+    [InlineData("https://discord.com@evil.example/api/v10/users/@me")]
+    [InlineData("https://discord.com:8443/api/v10/users/@me")]
+    [InlineData("https://cdn.discord.com/api/v10/users/@me")]
+    public async Task SendAsync_UriOutsideTheFrozenHost_IsRefusedBeforeAnythingIsSent(string uri)
+    {
+        var rig = new Rig(_ => Ok());
+        using var message = new HttpRequestMessage(HttpMethod.Get, uri);
+        message.Options.Set(ProbeHttpHandler.RequestKey, Get("/users/@me"));
+        message.Options.Set(ProbeHttpHandler.OutcomeKey, new ProbeRequestOutcome());
+
+        await Assert.ThrowsAsync<ProbeGuardException>(() => new HttpMessageInvoker(rig.Handler).SendAsync(message, TestContext.Current.CancellationToken));
+
+        Assert.Empty(rig.Stub.Seen);
+    }
+
+    [Fact]
+    public async Task SendAsync_RequestNotDescribedByTheProbe_IsRefused()
+    {
+        var rig = new Rig(_ => Ok());
+        using var message = new HttpRequestMessage(HttpMethod.Get, "https://discord.com/api/v10/users/@me");
+
+        await Assert.ThrowsAsync<ProbeGuardException>(() => new HttpMessageInvoker(rig.Handler).SendAsync(message, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task SendAsync_GuildOutsideTheWhitelist_IsRefusedAsAnUnsafeTarget()
+    {
+        var rig = new Rig(_ => Ok());
+
+        var response = await rig.SendAsync(Get("/guilds/999999999999999999/channels"));
+
+        Assert.Equal(RestFailure.Refused, response.Failure);
+        Assert.Contains("whitelist", response.FailureReason);
+        Assert.DoesNotContain("999999999999999999", response.FailureReason);
+        Assert.Empty(rig.Stub.Seen);
+    }
+
+    [Fact]
+    public async Task SendAsync_ChannelThatIsNeitherConfiguredNorCreated_IsRefused_ButTheSentinelIsNot()
+    {
+        var rig = new Rig(_ => StubHandler.Reply(HttpStatusCode.NotFound, """{"code":10003,"message":"Unknown Channel"}"""));
+
+        var stranger = await rig.SendAsync(Get("/channels/999999999999999999"));
+        var sentinel = await rig.SendAsync(Get("/channels/1"));
+
+        Assert.Equal(RestFailure.Refused, stranger.Failure);
+        Assert.Equal(404, sentinel.Status);
+    }
+
+    [Fact]
+    public async Task SendAsync_CreatedAndCapturedIds_AreAllowedOnceTheRunKnowsThem()
+    {
+        var rig = new Rig(_ => Ok());
+        var created = "600000000000000001";
+        Assert.Equal(RestFailure.Refused, (await rig.SendAsync(Get($"/channels/{created}"))).Failure);
+
+        rig.Runtime.Policy.AllowCreated(created);
+
+        Assert.Equal(200, (await rig.SendAsync(Get($"/channels/{created}"))).Status);
+    }
+
+    [Fact]
+    public void Check_BanOrKick_NeverTargetsTheOperatorNorAnAccountOutsideUsers()
+    {
+        var policy = TargetPolicy.From(Ids.Configuration());
+        policy.AllowCaptured("700000000000000001");
+
+        Assert.Throws<ProbeGuardException>(() => policy.Check(HttpMethod.Put, $"/guilds/{Ids.G1}/bans/{Ids.Operator}", null));
+        Assert.Throws<ProbeGuardException>(() => policy.Check(HttpMethod.Delete, $"/guilds/{Ids.G1}/members/{Ids.Operator}", null));
+        Assert.Throws<ProbeGuardException>(() => policy.Check(HttpMethod.Put, $"/guilds/{Ids.G1}/bans/700000000000000001", null));
+        policy.Check(HttpMethod.Put, $"/guilds/{Ids.G1}/bans/{Ids.Second}", null);
+        policy.Check(HttpMethod.Get, $"/guilds/{Ids.G1}/bans/{Ids.Operator}", null);
+    }
+
+    [Fact]
+    public void Check_DirectMessage_IsOnlyOpenedWithAConfiguredAccount()
+    {
+        var policy = TargetPolicy.From(Ids.Configuration());
+
+        policy.Check(HttpMethod.Post, "/users/@me/channels", $$"""{"recipient_id":"{{Ids.Operator}}"}""");
+        policy.Check(HttpMethod.Post, "/users/@me/channels", """{"recipient_id":"1"}""");
+        Assert.Throws<ProbeGuardException>(() => policy.Check(HttpMethod.Post, "/users/@me/channels", """{"recipient_id":"800000000000000001"}"""));
+    }
+
+    [Fact]
+    public async Task SendAsync_429_IsWaitedForThroughTheClockAndReplayed()
+    {
+        var calls = 0;
+        var rig = new Rig(_ => ++calls == 1
+            ? StubHandler.Reply(HttpStatusCode.TooManyRequests, """{"message":"slow down","retry_after":1.5,"global":false}""")
+            : Ok());
+        var started = rig.Time.GetUtcNow();
+
+        var response = await rig.Time.CompleteAsync(rig.SendAsync(Get($"/channels/{Ids.CH1}")));
+
+        Assert.Equal(200, response.Status);
+        Assert.Equal(2, response.Attempts);
+        Assert.True(rig.Time.GetUtcNow() - started >= TimeSpan.FromSeconds(1.5));
+        var wait = rig.Journal.Of("rest.wait").Single(e => e["cause"]!.GetValue<string>() == "429");
+        Assert.Equal(1500, wait["wait_ms"]!.GetValue<long>());
+        Assert.Equal([429, 200], rig.Journal.Of("rest").Select(e => e["status"]!.GetValue<int>()));
+        Assert.Equal([1, 2], rig.Journal.Of("rest").Select(e => e["attempt"]!.GetValue<int>()));
+        Assert.Equal(1, rig.Runtime.Budget.Count);
+    }
+
+    [Fact]
+    public async Task SendAsync_RetryAfterHeader_IsUsedWhenTheBodyHasNone()
+    {
+        var calls = 0;
+        var rig = new Rig(_ => ++calls == 1 ? StubHandler.Reply(HttpStatusCode.TooManyRequests, "not json", ("Retry-After", "2")) : Ok());
+
+        await rig.Time.CompleteAsync(rig.SendAsync(Get($"/channels/{Ids.CH1}")));
+
+        Assert.Equal(2000, rig.Journal.Of("rest.wait").Single(e => e["cause"]!.GetValue<string>() == "429")["wait_ms"]!.GetValue<long>());
+    }
+
+    [Fact]
+    public async Task SendAsync_429ThreeTimesInARow_IsReplayedThreeTimesThenReportedAsRateLimited()
+    {
+        var rig = new Rig(_ => StubHandler.Reply(HttpStatusCode.TooManyRequests, """{"retry_after":0.5}"""));
+
+        var response = await rig.Time.CompleteAsync(rig.SendAsync(Get($"/channels/{Ids.CH1}")));
+
+        Assert.Equal(RestFailure.RateLimited, response.Failure);
+        Assert.Equal(4, response.Attempts);
+        Assert.Equal(4, rig.Stub.Seen.Count);
+        Assert.Equal(3, rig.Journal.Of("rest.wait").Count(e => e["cause"]!.GetValue<string>() == "429"));
+    }
+
+    [Fact]
+    public async Task SendAsync_StepThatExpectsA429_GetsItAsAResultAndNeverReplaysIt()
+    {
+        var rig = new Rig(_ => StubHandler.Reply(HttpStatusCode.TooManyRequests, """{"retry_after":3,"global":false}"""));
+
+        var response = await rig.SendAsync(Get($"/channels/{Ids.CH1}", expect429: true));
+
+        Assert.Equal(429, response.Status);
+        Assert.Equal(RestFailure.None, response.Failure);
+        Assert.Single(rig.Stub.Seen);
+        Assert.Empty(rig.Journal.Of("rest.wait"));
+    }
+
+    [Fact]
+    public async Task SendAsync_RetryAfterBeyondThePatience_IsNotWaitedFor()
+    {
+        var rig = new Rig(_ => StubHandler.Reply(HttpStatusCode.TooManyRequests, """{"retry_after":3600}"""));
+
+        var response = await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
+
+        Assert.Equal(RestFailure.RateLimited, response.Failure);
+        Assert.Single(rig.Stub.Seen);
+    }
+
+    [Fact]
+    public async Task SendAsync_RemainingZero_WaitsTheResetAfterBeforeTheNextRequestOnTheSameRoute()
+    {
+        var calls = 0;
+        var rig = new Rig(_ => ++calls == 1
+            ? StubHandler.Reply(HttpStatusCode.OK, "{}", ("X-RateLimit-Remaining", "0"), ("X-RateLimit-Reset-After", "2.0"))
+            : Ok());
+        await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
+        var afterFirst = rig.Time.GetUtcNow();
+
+        await rig.Time.CompleteAsync(rig.SendAsync(Get($"/channels/{Ids.CH1}")));
+
+        Assert.True(rig.Time.GetUtcNow() - afterFirst >= TimeSpan.FromSeconds(2));
+        Assert.Contains(rig.Journal.Of("rest.wait"), e => e["cause"]!.GetValue<string>() == "bucket");
+    }
+
+    [Fact]
+    public async Task SendAsync_TwoRequests_AreSpacedByThePacing()
+    {
+        var rig = new Rig(_ => Ok());
+        await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
+        var afterFirst = rig.Time.GetUtcNow();
+
+        await rig.Time.CompleteAsync(rig.SendAsync(Get($"/channels/{Ids.CH2}")));
+
+        Assert.True(rig.Time.GetUtcNow() - afterFirst >= TimeSpan.FromMilliseconds(250));
+        Assert.Equal("pacing", rig.Journal.Of("rest.wait").Single()["cause"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task SendAsync_ConcurrentCalls_AreSentOneAtATime()
+    {
+        var rig = new Rig(_ => Ok());
+
+        var first = rig.SendAsync(Get($"/channels/{Ids.CH1}"));
+        var second = rig.SendAsync(Get($"/channels/{Ids.CH2}"));
+        await rig.Time.CompleteAsync(Task.WhenAll(first, second));
+
+        Assert.Equal(1, rig.Stub.MaxInFlight);
+        Assert.Equal(2, rig.Stub.Seen.Count);
+    }
+
+    [Fact]
+    public async Task SendAsync_UnexpectedUnauthorized_StopsTheRun()
+    {
+        var rig = new Rig(_ => StubHandler.Reply(HttpStatusCode.Unauthorized, """{"message":"401: Unauthorized","code":0}"""));
+
+        var error = await Assert.ThrowsAsync<ProbeAbortException>(() => rig.SendAsync(Get($"/users/@me")));
+
+        Assert.Contains("401", error.Message);
+    }
+
+    [Fact]
+    public async Task SendAsync_ExpectedUnauthorized_IsAResult()
+    {
+        var rig = new Rig(_ => StubHandler.Reply(HttpStatusCode.Unauthorized, """{"message":"Invalid Webhook Token","code":50027}"""));
+        // The runner registers the secrets of a route before it builds the request.
+        rig.Journal.Redactor.Register("abcdefgh", "webhook-token");
+
+        var response = await rig.SendAsync(Get("/webhooks/1/abcdefgh", expected: [401, 404], auth: ProbeAuth.None));
+
+        Assert.Equal(401, response.Status);
+    }
+
+    [Fact]
+    public async Task SendAsync_BudgetOfInvalidResponses_StopsTheRunWhenSpent_ButNotTheCleanup()
+    {
+        var rig = new Rig(_ => StubHandler.Reply(HttpStatusCode.Forbidden, """{"message":"Missing Access","code":50001}"""), budget: 3);
+        for (var i = 0; i < 2; i++)
+        {
+            await rig.Time.CompleteAsync(rig.SendAsync(Get($"/channels/{Ids.CH2}")));
+        }
+
+        await Assert.ThrowsAsync<ProbeAbortException>(() => rig.Time.CompleteAsync(rig.SendAsync(Get($"/channels/{Ids.CH2}"))));
+        await Assert.ThrowsAsync<ProbeAbortException>(() => rig.SendAsync(Get($"/channels/{Ids.CH2}")));
+        var cleanup = await rig.Time.CompleteAsync(rig.SendAsync(Get($"/channels/{Ids.CH2}", cleanup: true)));
+
+        Assert.Equal(403, cleanup.Status);
+        Assert.Equal(4, rig.Runtime.Budget.Count);
+    }
+
+    [Fact]
+    public async Task SendAsync_ServerError_IsReturnedWithoutReplay()
+    {
+        var rig = new Rig(_ => StubHandler.Reply(HttpStatusCode.InternalServerError, """{"message":"oops"}"""));
+
+        var response = await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
+
+        Assert.Equal(500, response.Status);
+        Assert.Equal(1, response.Attempts);
+        Assert.Single(rig.Stub.Seen);
+    }
+
+    [Fact]
+    public async Task SendAsync_NetworkError_IsReportedAsInconclusiveMaterial_NotRetried()
+    {
+        var rig = new Rig(_ => throw new HttpRequestException("connection reset"));
+
+        var response = await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
+
+        Assert.Equal(RestFailure.Network, response.Failure);
+        Assert.Single(rig.Stub.Seen);
+    }
+
+    [Fact]
+    public async Task SendAsync_WebhookTokenInAResponse_IsRegisteredBeforeTheEntryIsWritten()
+    {
+        const string Secret = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcdefghijklmnop";
+        var rig = new Rig(_ => StubHandler.Reply(HttpStatusCode.OK, $$"""{"id":"1","token":"{{Secret}}","url":"https://discord.com/api/webhooks/100000000000000001/{{Secret}}"}"""));
+
+        await rig.SendAsync(Get($"/channels/{Ids.CH1}"));
+
+        Assert.DoesNotContain(Secret, rig.Journal.Text);
+        Assert.Contains("<redacted:webhook-token#1>", rig.Journal.Text);
+    }
+
+    [Fact]
+    public async Task SendAsync_JournalEntry_HasTheFieldsOfTheAdr()
+    {
+        var rig = new Rig(_ => StubHandler.Reply(HttpStatusCode.BadRequest, """{"code":50035,"errors":{"x":{"_errors":[]}}}""", ("X-RateLimit-Remaining", "4"), ("Set-Cookie", "a=b")));
+        var request = new ProbeRestRequest(HttpMethod.Patch, $"/channels/{Ids.CH1}", "/channels/{channel}", [], [], """{"rate_limit_per_user":-1}""", ProbeAuth.Bot, "1.a");
+
+        await rig.SendAsync(request);
+
+        var entry = rig.Journal.Of("rest").Single();
+        Assert.Equal("1.a", entry["step"]!.GetValue<string>());
+        Assert.Equal("raw", entry["via"]!.GetValue<string>());
+        Assert.Equal("PATCH", entry["method"]!.GetValue<string>());
+        Assert.Equal("/channels/{channel}", entry["route"]!.GetValue<string>());
+        Assert.Equal(400, entry["status"]!.GetValue<int>());
+        Assert.Equal(-1, entry["request_body"]!["rate_limit_per_user"]!.GetValue<int>());
+        Assert.Equal("4", entry["response_headers"]!["x-ratelimit-remaining"]!.GetValue<string>());
+        Assert.Null(entry["response_headers"]!["set-cookie"]);
+    }
+}
