@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
 using Enx.NetCord.Testing.Rest.Routes.Guilds;
@@ -68,15 +69,12 @@ internal static class ChannelValidators
     internal const int TagNameMaxLength = 50;
     internal const int EmojiNameMaxLength = 100;
 
-    // The spec's `ChannelTypes` accepted for a guild channel (UpdateGuildChannelRequestPartial.type, CreateGuildChannelRequest.type). A `type` outside it
-    // is refused in phase 1 with this list, as the spec gives it (E11 of the amendment 05C of ADR 0005; the message of Discord for such a value is not
-    // observed). It is not the list of what the fake accepts: it holds 14, which the state refuses (phase 2, with the list of the types it can take),
-    // and lacks 16, which the docs describe and the fake accepts. Decision of PAR-ERR-03B: keep the spec's list, it is the one Discord's own
-    // enumeration check would print.
-    internal static readonly int[] GuildChannelTypes = [0, 2, 4, 5, 13, 14, 15];
-
-    // Type 16 (media) is described by the docs and typed by NetCord but absent from the spec's enumeration: accepted too (ADR 0013, § 1).
-    internal const int MediaChannelType = 16;
+    /// <summary>
+    /// The channel types of the docs (<c>channel.mdx</c>, "Channel Types"): the values the <c>type</c> of a guild channel request may take to pass the
+    /// enumeration check. It is neither the spec's list (UR-004, second run: Discord does not print it) nor what the fake creates or converts to:
+    /// a value inside it that the fake cannot honour is refused in phase 2 (<c>CHANNEL_TYPE_CHANGE_INVALID</c>, <c>BASE_TYPE_CHOICES</c> or <c>50024</c>).
+    /// </summary>
+    internal static readonly int[] ChannelTypes = [0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16];
 
     internal static readonly int[] VideoQualityModes = [1, 2];
     internal static readonly int[] AutoArchiveDurations = [60, 1440, 4320, 10080];
@@ -118,16 +116,57 @@ internal static class ChannelValidators
     }
 
     /// <summary>
+    /// Reads the <c>type</c> of a guild channel request (phase 1), before any other field (UR-004, second run, steps 7.a and 7.b; ADR 0005,
+    /// amendment 05C, revision M1-ADR-05F). Anything that is not one of <see cref="ChannelTypes"/> refuses the request with a <c>50035</c> whose
+    /// tree holds <c>type</c> alone, <c>ENUM_TYPE_COERCE</c>: an integer outside the enumeration or out of range, <c>1e3</c>, <c>99.0</c>, a
+    /// string that is not the decimal writing of one of the thirteen, a boolean, an array, an object. Nothing else of the body is validated then.
+    /// The decimal string of one of the thirteen (<c>"0"</c>) is accepted. Absent and <c>null</c> leave the type unchanged (<c>0</c> at creation).
+    /// It does not reuse <see cref="FormValidation.ReadOptionalInteger"/>, whose <c>NUMBER_TYPE_*</c> codes Discord does not produce here.
+    /// The integer is read with digits only: <c>"00"</c> is accepted as <c>0</c> while <c>"+0"</c> and <c>" 0"</c> are refused. Not observed
+    /// (hypothesis, to settle with MP-UR004C).
+    /// </summary>
+    /// <param name="root">The JSON object.</param>
+    /// <param name="type">The type, or <see langword="null"/> when absent or <c>null</c>.</param>
+    /// <param name="error">The <c>50035</c> that refuses the request when the method returns <see langword="false"/>.</param>
+    /// <returns><see langword="false"/> when the request is refused.</returns>
+    internal static bool TryReadChannelType(JsonElement root, out int? type, [NotNullWhen(false)] out DiscordError? error)
+    {
+        type = null;
+        error = null;
+        if (!root.TryGetProperty("type", out var element) || element.ValueKind == JsonValueKind.Null)
+        {
+            return true;
+        }
+
+        var shown = element.ValueKind == JsonValueKind.String ? element.GetString()! : element.GetRawText();
+
+        // Digits only: no sign, exponent or fraction. No type of the docs is negative, so refusing a sign loses nothing.
+        if (element.ValueKind is JsonValueKind.Number or JsonValueKind.String
+            && int.TryParse(shown, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+            && ChannelTypes.Contains(value))
+        {
+            type = value;
+            return true;
+        }
+
+        var errors = new FormErrors();
+        FormValidation.AddEnumCoerce(errors, "type", shown);
+        error = DiscordError.InvalidFormBody(errors);
+        return false;
+    }
+
+    /// <summary>
     /// Validates <c>PATCH /channels/{channel_id}</c> structurally (phase 1, ADR 0005, amendment 05C, § 3), with the schema of the channel the scope
     /// resolved (<see cref="ChannelSchema"/>): the form of the body and what the schema of the spec expresses, in one <c>50035</c>; the rules that
     /// read the channel (<c>type</c> against what it may become, <c>parent_id</c>, the bounds of its type) are judged by the state afterwards.
     /// <list type="bullet">
-    /// <item><description><c>Guild</c> (<c>UpdateGuildChannelRequestPartial</c>): every field is optional; <c>name</c> is 1-100 (<see cref="CheckGuildChannelName"/>). The bounds that depend on the type
+    /// <item><description><c>Guild</c> (<c>UpdateGuildChannelRequestPartial</c>): every field is optional; <c>type</c> is read first and alone (<see cref="TryReadChannelType"/>);
+    /// <c>name</c> is 1-100 (<see cref="CheckGuildChannelName"/>). The bounds that depend on the type
     /// of the channel (a topic of 1024 outside forum and media, a bitrate or user limit above the type's maximum) are checked by the state. Fields that do not apply
     /// to the channel's type are validated like any other and ignored by the state; <c>available_tags</c>, <c>default_reaction_emoji</c>, <c>default_tag_setting</c> and <c>flags</c> are validated
     /// and ignored for every type (ADR 0013, § 1); <c>permission_overwrites</c> is neither validated nor applied yet (M4-REST-05).</description></item>
     /// <item><description><c>Dm</c> (<c>UpdateDMRequestPartial</c>): only <c>name</c> (a nullable string of 0-100) is read, and the state ignores it; every other key is ignored without being validated (UR-064).</description></item>
-    /// <item><description><c>GroupDm</c> (<c>UpdateGroupDMRequestPartial</c>): <c>name</c> (a nullable string of 0-100; <c>""</c> clears it) and <c>icon</c> (<c>null</c> or an image data URI, otherwise <c>IMAGE_INVALID</c>); every other key is ignored without being validated.</description></item>
+    /// <item><description><c>GroupDm</c> (<c>UpdateGroupDMRequestPartial</c>): <c>name</c> (a nullable string of 0-100; <c>""</c> clears it) and <c>icon</c> (<c>null</c> or an image data URI; a string that is no image is <c>IMAGE_INVALID</c>, a value that is not a string <c>BASE_TYPE_BAD_TYPE</c>); every other key is ignored without being validated.</description></item>
     /// </list>
     /// </summary>
     /// <param name="request">The request.</param>
@@ -154,6 +193,12 @@ internal static class ChannelValidators
                 return errors.IsEmpty ? RestValidation.Valid(privatePatch) : DiscordError.InvalidFormBody(errors);
             }
 
+            // `type` first, alone: a value outside the enumeration cuts the rest of phase 1 (UR-004, second run, 7.a and 7.b).
+            if (!TryReadChannelType(root, out var type, out var typeError))
+            {
+                return typeError;
+            }
+
             var name = FormValidation.ReadNullableString(root, "name", errors, out _);
             if (name is not null)
             {
@@ -169,13 +214,6 @@ internal static class ChannelValidators
             var nsfw = FormValidation.ReadOptionalBoolean(root, "nsfw", errors);
             var rateLimit = FormValidation.ReadOptionalInteger(root, "rate_limit_per_user", 0, MaxRateLimitPerUser, errors);
             var position = FormValidation.ReadOptionalInteger(root, "position", 0, int.MaxValue, errors);
-
-            var type = FormValidation.ReadOptionalInteger(root, "type", int.MinValue, int.MaxValue, errors);
-            if (type is { } typeValue && typeValue != MediaChannelType && !GuildChannelTypes.Contains(typeValue))
-            {
-                FormValidation.AddChoices(errors, "type", GuildChannelTypes);
-                type = null;
-            }
 
             // Three states: absent = unchanged, null = leave the category, an ID = move there.
             ulong? parentId = null;
@@ -237,8 +275,9 @@ internal static class ChannelValidators
 
     // The schemas of a DM (UpdateDMRequestPartial: name) and of a group DM (UpdateGroupDMRequestPartial: name, icon). Every other key is ignored
     // without being validated (UR-064, E8 of the amendment). `name` is a nullable string of 0-100; `""` clears a group DM name (the state ignores
-    // it for a 1:1 DM). `icon`: absent leaves it, null removes it, an image data URI sets it (hash derived like an avatar's), anything else is
-    // IMAGE_INVALID, in the same 50035 as the other errors of the form.
+    // it for a 1:1 DM). `icon`: absent leaves it, null removes it, an image data URI sets it (hash derived like an avatar's), a string that is
+    // no image is IMAGE_INVALID and a value that is not a string BASE_TYPE_BAD_TYPE (GuildValidators.ReadImage), in the same 50035 as the other
+    // errors of the form.
     private static ChannelPatch ReadPrivatePatch(ulong channelId, ChannelSchema schema, JsonElement root, FormErrors errors)
     {
         var name = FormValidation.ReadNullableString(root, "name", errors, out _);

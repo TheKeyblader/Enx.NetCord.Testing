@@ -337,19 +337,69 @@ public sealed class GuildChannelsTests
 
         var empty = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("", ChannelType.TextGuildChannel), cancellationToken: Ct));
         var tooLong = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new(new string('n', 101), ChannelType.TextGuildChannel), cancellationToken: Ct));
-        var thread = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("th", ChannelType.PublicGuildThread), cancellationToken: Ct));
-        var directory = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("dir", ChannelType.DirectoryGuildChannel), cancellationToken: Ct));
+        var outside = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("x", (ChannelType)99), cancellationToken: Ct));
 
         // An empty name has the two codes observed for the update of a channel (UR-004 § 5); at creation it is an extrapolation (E12, to confirm: UR-010).
         Assert.Equal(["BASE_TYPE_BAD_LENGTH", "CHANNEL_NAME_INVALID"], FieldErrors(empty, "name").Select(error => error.Code));
         Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(tooLong, "name")).Code);
 
-        // Phase 1: a type outside the spec's enumeration lists that enumeration; type 14 is inside it (the fake does not create it) and
-        // is refused by the state with the types it does create (E10, a hypothesis; CHANNEL_TYPE_INVALID is gone).
-        var outside = Assert.Single(FieldErrors(thread, "type"));
-        Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (0, 2, 4, 5, 13, 14, 15)."), (outside.Code, outside.Message));
-        var notCreated = Assert.Single(FieldErrors(directory, "type"));
-        Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (0, 2, 4, 5, 13, 15, 16)."), (notCreated.Code, notCreated.Message));
+        // Phase 1: a type outside the channel types of the docs is ENUM_TYPE_COERCE, alone (UR-004, second run, 7.a observed for the update,
+        // extrapolated to creation, E15; MP-UR004C).
+        var enumeration = Assert.Single(FieldErrors(outside, "type"));
+        Assert.Equal(("ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value."), (enumeration.Code, enumeration.Message));
+    }
+
+    [Theory]
+    [Parity("POST /guilds/{guild_id}/channels")]
+    [Parity("50024")]
+    [InlineData(ChannelType.DirectoryGuildChannel)] // 14: observed on Discord, 2026-12-03 (UR-004, second run, 12.b).
+    [InlineData(ChannelType.DMChannel)] // 1, 3 and 10 to 12: extrapolated (UR-010).
+    [InlineData(ChannelType.GroupDMChannel)]
+    [InlineData(ChannelType.AnnouncementGuildThread)]
+    [InlineData(ChannelType.PublicGuildThread)]
+    [InlineData(ChannelType.PrivateGuildThread)]
+    public async Task CreateGuildChannelAsync_TypeOfTheDocsTheFakeDoesNotCreate_Returns50024WithoutAnErrorsTree(ChannelType type)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("x", type), cancellationToken: Ct));
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50024), (exception.StatusCode, exception.Error!.Code));
+        Assert.False(discord.Recorded.Requests[^1].ResponseBody!.Value.TryGetProperty("errors", out _));
+        Assert.Empty(await rest.GetGuildChannelsAsync(guild.Id, cancellationToken: Ct));
+    }
+
+    [Fact]
+    [Parity("POST /guilds/{guild_id}/channels")]
+    [Parity("50035")]
+    public async Task CreateGuildChannelAsync_TypeOutsideTheEnumerationWithAnEmptyName_ReportsTheTypeAlone()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Post, Json("""{"name":"","type":99}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct));
+
+        Assert.Equal("ENUM_TYPE_COERCE", Assert.Single(FieldErrors(exception, "type")).Code);
+        Assert.False(Channels.ChannelsTestSupport.HasFieldError(exception, "name"));
+    }
+
+    [Fact]
+    [Parity("POST /guilds/{guild_id}/channels")]
+    public async Task CreateGuildChannelAsync_AnnouncementChannel_IsStillCreatedUntilTheNewsFeatureIsModeled()
+    {
+        // The gap kept by the revision M1-ADR-05G (E19, UR-007; to observe: UR-010): the fake refuses the conversion text -> announcement
+        // like a guild without NEWS (UR-065) but creates a type 5, the response of Discord to which is neither documented nor observed.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        var news = await rest.CreateGuildChannelAsync(guild.Id, new("news", ChannelType.AnnouncementGuildChannel), cancellationToken: Ct);
+
+        Assert.IsType<AnnouncementGuildChannel>(news);
     }
 
     [Fact]

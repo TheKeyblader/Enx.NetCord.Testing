@@ -184,7 +184,7 @@ public sealed class PrivateChannelStateTests
     }
 
     [Fact]
-    public void CreateGuildChannel_PrivateKinds_AreRefusedAsInvalidChannelType()
+    public void CreateGuildChannel_PrivateKinds_AreRefusedAsCannotExecuteOnChannelType()
     {
         var (state, _) = NewStateWithBot();
         var guild = state.CreateGuild(new CreateGuildInput("g", WithBot: true)).Value.Guild;
@@ -192,7 +192,7 @@ public sealed class PrivateChannelStateTests
         foreach (var kind in new[] { ChannelKind.Dm, ChannelKind.GroupDm })
         {
             var result = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, kind, "x"));
-            Assert.Equal(StateFailureKind.InvalidChannelType, result.Failure.Kind);
+            Assert.Equal(StateFailureKind.CannotExecuteOnChannelType, result.Failure.Kind);
         }
 
         Assert.Empty(state.ListGuildChannels(StateCaller.Fixture, guild.Id).Value);

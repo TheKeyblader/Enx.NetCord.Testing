@@ -361,7 +361,7 @@ public sealed class ModifyChannelTests
     [InlineData("""{"rate_limit_per_user":"abc"}""", "rate_limit_per_user", "NUMBER_TYPE_COERCE", "Value \"abc\" is not int.")]
     [InlineData("""{"rate_limit_per_user":true}""", "rate_limit_per_user", "NUMBER_TYPE_COERCE", "Value \"true\" is not int.")]
     [InlineData("""{"position":-1}""", "position", "NUMBER_TYPE_MIN", "int value should be greater than or equal to 0.")]
-    [InlineData("""{"type":99}""", "type", "BASE_TYPE_CHOICES", "Value must be one of (0, 2, 4, 5, 13, 14, 15).")]
+    [InlineData("""{"type":99}""", "type", "ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value.")] // Observed on Discord, 2026-12-03 (UR-004, second run, 7.a).
     [InlineData("""{"parent_id":"abc"}""", "parent_id", "NUMBER_TYPE_COERCE", "Value \"abc\" is not snowflake.")]
     public async Task SendRequest_PatchWithAnInvalidField_Returns50035AndChangesNothing(string body, string field, string code, string message)
     {
@@ -443,10 +443,10 @@ public sealed class ModifyChannelTests
                 },
                 cancellationToken: Ct));
 
-        // Observed on Discord, 2026-12-03 (UR-004 § 2): BASE_TYPE_CHOICES, alone, with what the channel may be. The fake lists (0, 5):
-        // Discord without NEWS said (0,), a gap the fake keeps until M4-REST-10 (UR-065).
+        // Observed on Discord, 2026-12-03 (UR-004 § 2): BASE_TYPE_CHOICES, alone, with what the channel may be, "(0,)" for a text channel of a
+        // guild without NEWS. The fake behaves like such a guild until M4-REST-10 (UR-065, ADR 0005 amendment 05C, revision M1-ADR-05G).
         var error = Assert.Single(FieldErrors(exception, "type"));
-        Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (0, 5)."), (error.Code, error.Message));
+        Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (0,)."), (error.Code, error.Message));
         var stored = discord.State.FindChannel(general.Id)!;
         Assert.Equal(ChannelKind.GuildText, stored.Kind);
         Assert.Equal("general", stored.Name); // the refusal is decided before any field is written

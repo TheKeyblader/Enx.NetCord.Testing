@@ -29,10 +29,16 @@ internal enum StateFailureKind
     MissingAccess,
 
     /// <summary>
-    /// A guild channel cannot become, or be created as, the requested type (ADR 0013, § 5): 400 <c>50035</c> on <c>type</c>, <c>BASE_TYPE_CHOICES</c>
-    /// with the values in <see cref="StateFailure.Choices"/> (observed on Discord, UR-004 § 2; ADR 0005, amendment 05C, § 5).
+    /// A text or announcement channel cannot become the requested type (ADR 0013, § 5): 400 <c>50035</c> on <c>type</c>, <c>BASE_TYPE_CHOICES</c>
+    /// with the values in <see cref="StateFailure.Choices"/> (observed on Discord, UR-004 § 2; ADR 0005, amendment 05C, revision M1-ADR-05G).
     /// </summary>
     InvalidChannelType,
+
+    /// <summary>
+    /// The channel is of a type that never converts and the request asks for another type: 400 <c>50035</c> on <c>type</c>, <c>CHANNEL_TYPE_CHANGE_INVALID</c>
+    /// (observed on Discord for a voice channel, UR-004, second run, 11.b; ADR 0005, amendment 05C, revision M1-ADR-05F).
+    /// </summary>
+    ChannelTypeNotChangeable,
 
     /// <summary>The requested parent does not exist, or belongs to another guild (ADR 0013, § 2): 400 <c>50035</c> on <c>parent_id</c>.</summary>
     InvalidChannelParent,

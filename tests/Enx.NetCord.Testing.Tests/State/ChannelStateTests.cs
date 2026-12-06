@@ -186,16 +186,20 @@ public sealed class ChannelStateTests
 
     [Theory]
     [InlineData(1)]
-    [InlineData(14)]
+    [InlineData(3)]
     [InlineData(10)]
-    public void CreateGuildChannel_KindThatIsNotAGuildChannel_IsInvalidChannelType(int kind)
+    [InlineData(11)]
+    [InlineData(12)]
+    [InlineData(14)]
+    public void CreateGuildChannel_TypeOfTheDocsThatIsNotAGuildChannelTheFakeModels_IsCannotExecuteOnChannelType(int kind)
     {
+        // UR-004, second run, 12.b (14 observed: 400 50024, no errors tree); 1, 3 and 10 to 12 extrapolated (UR-010).
         var (state, guild) = NewGuild();
 
         var result = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, (ChannelKind)kind, "x"));
 
-        Assert.Equal(StateFailureKind.InvalidChannelType, result.Failure.Kind);
-        Assert.Equal([0, 2, 4, 5, 13, 15, 16], result.Failure.Choices.Items.AsEnumerable()); // the types the fake creates (E10)
+        Assert.Equal(new StateFailure(StateFailureKind.CannotExecuteOnChannelType, guild.Id), result.Failure);
+        Assert.Empty(state.ListGuildChannels(StateCaller.Fixture, guild.Id).Value);
     }
 
     [Fact]

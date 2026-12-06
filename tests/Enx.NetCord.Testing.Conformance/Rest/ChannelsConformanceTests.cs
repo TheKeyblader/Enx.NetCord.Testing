@@ -148,15 +148,17 @@ public sealed class ChannelsConformanceTests
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
-    public async Task ModifyGuildChannelAsync_TextToAnnouncement_ReturnsTheConvertedChannelAndConformsToGuildChannelResponse()
+    public async Task ModifyGuildChannelAsync_AnnouncementToText_ReturnsTheConvertedChannelAndConformsToGuildChannelResponse()
     {
+        // The guilds of the fake behave like guilds without NEWS (UR-004, UR-065): the REST conversion that succeeds is announcement -> text, so
+        // the announcement channel comes from the seed, which is not checked.
         await using var discord = FakeDiscord.Create();
-        var general = discord.Seed.Guild("Test").TextChannel("general", options: new SeededChannelOptions { Slowmode = 30 });
+        var news = discord.Seed.Guild("Test").AnnouncementChannel("news");
         using var rest = discord.CreateRestClient();
 
-        var channel = await rest.ModifyGuildChannelAsync(general.Id, o => o.ChannelType = ChannelType.AnnouncementGuildChannel, cancellationToken: Ct);
+        var channel = await rest.ModifyGuildChannelAsync(news.Id, o => o.ChannelType = ChannelType.TextGuildChannel, cancellationToken: Ct);
 
-        Assert.IsType<AnnouncementGuildChannel>(channel);
+        Assert.IsType<TextGuildChannel>(channel);
         ContractAssert.Conforms(discord, "PATCH /channels/{channel_id}");
     }
 

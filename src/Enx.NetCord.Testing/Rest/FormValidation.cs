@@ -96,6 +96,20 @@ internal static class FormValidation
         errors.Add(path, "BASE_TYPE_CHOICES", $"Value must be one of {FormatChoices(choices)}.");
     }
 
+    /// <summary>
+    /// Adds an <c>ENUM_TYPE_COERCE</c> error, <c>Value "{shown}" is not a valid enum value.</c>, at a path: the value is not one of the enumeration
+    /// of the field. Observed on Discord for the <c>type</c> of a channel (UR-004, second run, steps 7.a and 7.b). The only writer of the message.
+    /// </summary>
+    /// <param name="errors">The collector.</param>
+    /// <param name="path">The path of the field.</param>
+    /// <param name="shown">The value as it is quoted: the text of a string, the raw JSON of anything else.</param>
+    public static void AddEnumCoerce(FormErrors errors, string path, string shown)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        ArgumentNullException.ThrowIfNull(shown);
+        errors.Add(path, "ENUM_TYPE_COERCE", $"Value \"{shown}\" is not a valid enum value.");
+    }
+
     /// <summary>Adds a <c>BASE_TYPE_CHOICES</c> error at a path for a field that takes strings (single-quoted, a hypothesis of form: only the integer tuple is observed).</summary>
     /// <param name="errors">The collector.</param>
     /// <param name="path">The path of the field.</param>
