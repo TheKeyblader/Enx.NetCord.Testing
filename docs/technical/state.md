@@ -1,13 +1,174 @@
 # État — conception interne
 
-> Domaine : `src/Enx.NetCord.Testing/State/**` et `Seed/**`. Fichier partagé par les trois
-> implementers ([règles](README.md) : deux tâches parallèles qui le touchent sont sérialisées).
+> Domaine : `src/Enx.NetCord.Testing/State/**`, `Seed/**` et `FakeDiscord*.cs`. Fichier partagé par
+> les trois implementers ([règles](README.md) : deux tâches parallèles qui le touchent sont
+> sérialisées).
 >
-> **Périmètre actuel : les salons de guilde** ([ADR 0013](../adr/0013-channel-hierarchy-and-types.md)).
-> Le reste de l'état (verrou, `StateChange`, `GuildAccess`, `StateCaller`, Snowflakes, horloge,
-> messages, interactions, salons privés) rejoint ce fichier avec DOC-04, depuis les ADR 0003, 0004,
-> 0007 et 0014. Les réponses REST des refus décrits ici (statut, code, message) sont dans
-> [`rest-validation.md`](rest-validation.md).
+> **Périmètre** : le modèle d'état et la concurrence ([ADR 0003](../adr/0003-state-model-and-concurrency.md)),
+> la façade et le seed ([ADR 0004](../adr/0004-fake-discord-public-api.md) et ses amendements), les
+> salons de guilde ([ADR 0013](../adr/0013-channel-hierarchy-and-types.md)) et les salons privés
+> ([ADR 0014](../adr/0014-private-channels-dm-and-group-dm.md)). Les interactions de l'état (jetons,
+> réponses, éphémères : [ADR 0007](../adr/0007-interaction-model.md)) rejoindront `interactions.md` et
+> la traduction des faits en dispatchs `gateway.md` (à créer, DOC-04B). Les réponses REST des refus
+> décrits ici (statut, code, message) sont dans [`rest-validation.md`](rest-validation.md) ; le journal
+> REST et la création des clients, dans [`rest-pipeline.md`](rest-pipeline.md).
+
+## Modèle et concurrence
+
+Une instance de `FakeDiscordState` par `FakeDiscord`, en classe partielle : un fichier
+`FakeDiscordState.<Famille>.cs` par famille de routes (`Channels`, `Guilds`, `Members`, `Bans`,
+`Messages`, `Pins`, `Reactions`, `Roles`, `Users`, `PrivateChannels`, `Typing`, `Permissions`,
+`Commands`, `Interactions`, `InteractionWebhooks`) et `FakeDiscordState.cs` pour l'identité, les
+utilisateurs, la création de guilde, les DM et les lectures communes.
+
+- **Verrou.** Un `Lock` privé (`_gate`) protège toute lecture et toute écriture. Dans la section
+  critique : ni `await`, ni sérialisation, ni E/S, ni handler utilisateur, ni dispatch. Seuls
+  l'horloge et le générateur d'IDs injectés sont lus sous verrou. Les waiters des interactions sont
+  réveillés sous verrou sans y être exécutés (`interactions.md`).
+- **Dictionnaires** (entités mutables de `Entities.cs`, qui ne sortent jamais du verrou) :
+  `_users`, `_applications`, `_guilds`, `_channels`, `_roles`, `_members` (clé
+  `(GuildId, UserId)`), `_messages`, `_bans` (clé `(GuildId, UserId)`), `_ephemeralMessages`
+  (réponses éphémères d'interaction, hors de l'index de leur salon), `_assigned` (tout ID jamais
+  attribué, supprimés compris) et `_nonces` (nonce de message par auteur, fenêtre de 5 minutes) ;
+  les interactions et les commandes d'application ont les leurs.
+- **Relations par ID.** `GuildEntity` garde `ChannelIds`, `RoleIds` et `MemberUserIds` ;
+  `ChannelEntity` garde `MessageIds` (`SortedSet`, donc par ID croissant) et `RecipientIds`. Aucune
+  entité ne porte une référence à une autre. Chaque entité a un `Ordinal` de création, qui ordonne les
+  projections et départage deux créations du même instant ; l'ordre demandé par une route ne vient
+  jamais de l'énumération d'un dictionnaire.
+- **Forme d'une opération.** Prendre le verrou, résoudre l'accès (`GuildAccess`), vérifier
+  **tout** avant la première écriture, écrire, numéroter (`NextChangeNumber`) puis `Publish` le ou
+  les faits. Le résultat est un `StateResult<T>` (`State/StateResult.cs`) : une valeur détachée
+  (`Snapshots.cs`) ou un seul `StateFailure`. Un `default` n'est ni l'un ni l'autre et lève à la
+  lecture. Une faute d'argument qu'un bot ne peut pas commettre (liste de group DM mal formée, ID
+  explicite nul, identité de bot absente) lève avant tout commit au lieu de rendre un refus.
+- **Détachement.** Les lectures rendent des snapshots ou des IDs. Les `Find*` d'une ressource de guilde ou
+  de salon (`FindGuild`, `FindChannel`, `FindDmChannel`, `FindMember`, `FindMessage`, `FindBan`, `FindRole`)
+  lisent sans contrôle d'accès, pour le seed et les tests, jamais pour un handler de `Rest/` ; `FindUser` et
+  `FindApplication` n'ont pas de portée de guilde.
+- **Atomicité.** Une mutation qui crée plusieurs entités est un seul commit : `CreateGuild` pose la
+  guilde, `@everyone`, le propriétaire (et son utilisateur s'il est synthétique) et l'adhésion du bot ;
+  `CreateUserAndMember` pose l'utilisateur et son adhésion. Un lecteur ou un abonné n'en voit jamais
+  une partie.
+- **Un seul abonné.** `SubscribeGateway()` installe, sous le verrou, un `Channel<StateChange>` FIFO non
+  borné (`ChangeSubscription`, écrivain unique, continuations asynchrones) et rend la projection
+  (`StateProjection`) prise sous le même verrou avec son dernier numéro : les faits de numéro
+  inférieur ou égal sont déjà dans la projection. Sans abonné, rien n'est mis en file ni conservé.
+  `TakeProjection()` sert une nouvelle session. Un second abonné lève `InvalidOperationException`.
+  La Gateway lit hors verrou ([`gateway.md`](gateway.md), à créer, DOC-04B).
+
+## Identifiants, horloge et identité du bot
+
+- **Horloge.** `ReadClock()` lit `TimeProvider.GetUtcNow()` une fois par mutation ; cet instant sert
+  aux créations, à `joined_at`, aux éditions et à l'allocation des IDs. Par défaut,
+  `VirtualTimeProvider` : figée au `2020-01-01T00:00:00Z`, `GetTimestamp` nul, minuteurs inertes.
+  `FakeDiscordState.Create` est le seul endroit où les défauts sont choisis ; l'horloge se relit par
+  `FakeDiscordState.Clock`.
+- **Allocation.** `ResolveNewId(explicite, instant)` valide un ID explicite (non nul, sinon
+  `ArgumentOutOfRangeException`) ou alloue (`Allocate`), puis vérifie qu'il n'est pas dans `_assigned`
+  (sinon `InvalidOperationException`, avant tout commit). L'ID n'entre dans `_assigned` qu'au commit :
+  un ID réservé puis refusé peut rester inutilisé. `Allocate` lève si l'instant sort des 42 bits, si
+  le générateur rend zéro, un ID qui ne suit pas strictement le dernier alloué (`_lastAllocated`), ou
+  un ID dont la milliseconde n'est pas celle demandée. Ni attente, ni nouvelle tentative.
+- **Réutilisation structurelle.** L'ID du rôle `@everyone` (celui de la guilde) et celui du bot
+  (partagé avec l'application, une seule entrée de `_assigned`) ne sont pas des allocations.
+- **IDs explicites.** Jamais comparés au dernier ID alloué ni à l'horloge. Leur milliseconde est la date
+  de création de l'entité (`Snowflake.CreatedAt` : `timestamp` d'un message, `created_at` d'un
+  utilisateur). `joined_at` vient de l'horloge, pas de l'ID.
+- **`DefaultSnowflakeGenerator`.** `(ms depuis 2015 << 22) | compteur`. Le compteur de 22 bits repart de
+  0 à chaque nouvelle milliseconde (de 1 à l'epoch, pour exclure l'ID zéro) ; il lève s'il est épuisé
+  ou si l'instant recule. Neuf par fake, donc les mêmes appels donnent les mêmes IDs.
+  `Snowflake` (`State/Snowflake.cs`) porte les constantes.
+- **Identité du bot.** `CreateBotIdentity` crée, en un commit, l'utilisateur bot et l'application, qui
+  partagent un ID (une seule attribution) ; une seconde création lève. `FakeDiscord.Create` valide les
+  options avant : un `BotToken` que `new BotToken(raw)` rejette, qui encode un ID nul ou qui contredit
+  `ApplicationId` ⇒ `ArgumentException` ; un `ApplicationId` nul ⇒ `ArgumentOutOfRangeException`.
+  Sans jeton, le jeton synthétique est le base64 sans padding des chiffres ASCII invariants de l'ID,
+  suivi de `.fake.test`. Le nom d'utilisateur du bot est `FakeBot`.
+- **Vie du fake.** `DisposeAsync` est idempotent. Ensuite, le seed, la création de client, le journal et
+  une requête par un ancien client lèvent `ObjectDisposedException` (`FakeDiscord.ThrowIfDisposed`) ;
+  `ApplicationId`, les IDs des poignées et les valeurs déjà détachées restent lisibles.
+
+## Faits et file vers la Gateway
+
+`StateChange` (`State/StateChange.cs` et les fichiers `Bans.cs`, `Pins.cs`, `Reactions.cs`,
+`Interactions.cs`, `ApplicationCommands.cs`) : un record `sealed` dérivé par type de fait, numéroté
+(`Number`, strictement croissant dans le fake ; ce n'est pas le `s` de la Gateway), aux données
+immuables prises au commit, y compris les données liées que le dispatch exige. Un fait peut ne
+correspondre à aucun event Discord. Une mutation sans effet n'en publie aucun.
+
+| Fait | Publié par |
+| --- | --- |
+| `BotIdentityCreated`, `UserCreated`, `UserUpdated` | `CreateBotIdentity` ; `CreateUser`, synthèse du propriétaire, `CreateUserAndMember` ; `UpdateUser` (si une valeur change) |
+| `GuildCreated` | `CreateGuild` : la guilde, `@everyone`, l'adhésion du propriétaire (`OwnerMember`) et, si le bot rejoint dans le même commit, la sienne (`BotMember`) ; aucun `MemberAdded` |
+| `GuildUpdated` | `UpdateGuild` (si une valeur change) ; `DeleteChannel` qui efface une référence |
+| `ChannelCreated`, `ChannelUpdated`, `ChannelDeleted` | création, modification, suppression de salon (voir « Faits publiés » des salons) ; `ChannelDeleted` porte aussi le group DM quitté |
+| `ChannelRecipientRemoved` | retrait d'un destinataire autre que le bot d'un group DM |
+| `RoleCreated`, `RoleUpdated`, `RoleDeleted` | opérations de rôle ; les membres qui avaient le rôle le perdent dans le commit, sans `MemberUpdated` |
+| `MemberAdded`, `MemberUpdated`, `MemberRemoved` | ajout, modification, retrait ou départ (bot compris) d'un membre ; un ban d'un membre |
+| `BanAdded`, `BanUpdated`, `BanRemoved` | bans (voir « Bans ») |
+| `MessageCreated`, `MessageEdited`, `MessageDeleted`, `MessagesBulkDeleted` | messages ; `MessageDeleted.IsEphemeral` distingue une réponse éphémère, dont le fait ne porte que des IDs |
+| `ChannelPinsUpdated` | pin, unpin, message créé épinglé |
+| `ReactionAdded`, `ReactionRemoved`, `ReactionsCleared`, `ReactionEmojiCleared`, `TypingStarted` | réactions et saisie |
+| `InteractionCreated`, `ApplicationCommand*`, `CommandPermissionsUpdated` | `interactions.md` |
+
+- **L'arrivée et le départ du bot ne sont pas des faits propres.** Le fait est le `MemberAdded` ou le
+  `MemberRemoved` du bot (départ REST, expulsion, retrait par le seed) ; la Gateway reconnaît le bot par son
+  ID pour suivre son adhésion par session ([`gateway.md`](gateway.md), à créer, DOC-04B). À implémenter
+  (M3-02) : le fait `BotJoinedGuild`, qui porte la guilde complète, et la traduction en `GUILD_CREATE` ;
+  la traduction des faits en dispatchs, M3-03.
+- Un salon supprimé, avec ses messages des deux dictionnaires, passe par `RemoveChannelUnderLock`, qui
+  ne publie rien : l'appelant publie le fait du salon, et Discord n'envoie pas d'event par message.
+
+## Appelant et visibilité
+
+`StateCaller` (`State/StateCaller.cs`) est un argument obligatoire, sans valeur par défaut, de toute
+opération qui reçoit de son appelant un ID de guilde ou de salon. La valeur zéro n'est pas définie :
+un appelant par défaut est refusé (`ArgumentOutOfRangeException`).
+
+| Valeur | Sens | Qui la passe |
+| --- | --- | --- |
+| `Bot` | le bot vu par REST ; applique le tableau de visibilité | tout handler de `Rest/`, sans exception |
+| `Fixture` | ce que le test met en scène ; aucun contrôle d'accès, et « celui qui agit n'est pas le bot » | le seed (`SeedGuard`, `SeedChannels`) |
+
+`GuildAccess` (`State/GuildAccess.cs`) est le seul endroit qui décide si un appelant voit une guilde ou
+un salon. Il s'appelle sous le verrou, avec les dictionnaires de l'état, et rend l'entité ou un échec
+`UnknownGuild`, `UnknownChannel` ou `MissingAccess`. Pour `Fixture`, rien n'est contrôlé. Pour `Bot`,
+l'adhésion du bot se lit dans `_members`. Deux profils (`GuildAccessProfile`) :
+
+| Famille de routes | Guilde absente | Guilde existante, bot non membre |
+| --- | --- | --- |
+| La guilde elle-même : `/guilds/{guild_id}`, `…/preview`, départ `DELETE /users/@me/guilds/{guild_id}` (profil `Hidden`) | 404 `10004` | 404 `10004` |
+| Sous-ressources : `/guilds/{guild_id}/…` (salons, membres, rôles, bans…) (profil `Denied`) | 404 `10004` | 403 `50001` |
+| Salon de guilde et ce qui en dépend (messages, réactions, pins, typing) | salon absent : 404 `10003` | 403 `50001` |
+| Commandes de guilde : `/applications/{application_id}/guilds/{guild_id}/commands…` | 404 `10004` | 403 `50001` |
+| `GET /users/@me/guilds` | — | la guilde n'est pas listée |
+| DM et group DM, `GET /users/{user_id}` | salon absent : 404 `10003` | aucun contrôle d'adhésion |
+| Routes à jeton (callback d'interaction, `/webhooks/{webhook_id}/{webhook_token}…`) | — | aucun contrôle d'adhésion ; pas de `StateCaller` |
+
+- **Le DM n'est jamais contrôlé** : un salon sans guilde n'a pas d'adhésion à tester, et tout salon
+  privé de l'état contient le bot (invariant de « Salons privés »).
+- **Routes à jeton.** Leurs opérations retrouvent l'interaction (ou le webhook) par son jeton, puis
+  agissent sur son salon et ses messages, lus dans l'entité. Elles ne passent ni par `GuildAccess` ni
+  par `StateCaller` : une réponse ou un followup reste donc accepté après le départ du bot tant que le
+  jeton vit. La création d'une interaction n'a qu'un appelant, le test : elle vérifie elle-même, sous
+  le verrou, que le bot est membre de la guilde du salon, et l'échec devient une
+  `InvalidOperationException`, jamais un `50001`.
+- **Ordre dans une opération** : accès à la guilde ou au salon, existence de la ressource visée
+  (`10007`, `10011`, `10008`), permissions (M4-REST-05, pas encore calculées), règles métier. L'accès
+  précède même la validation de forme quand la route déclare sa portée (amendement 05C de l'ADR 0005,
+  proposé) : le pipeline le résout à l'étape de portée ([`rest-pipeline.md`](rest-pipeline.md), « Portée »).
+  Livré pour `GET`, `PATCH` et `DELETE /channels/{channel_id}` seulement ; à implémenter pour les autres
+  routes sous `/channels/{channel_id}` et `/guilds/{guild_id}` (PAR-ERR-03C, PAR-ERR-03D ; `NotYetScoped`).
+  Pour les commandes de guilde et les routes à jeton, la forme passe avant l'accès (E5, E6 de
+  [`rest-validation.md`](rest-validation.md)). Un message inconnu dans un salon que le bot ne voit pas rend
+  `50001`, pas `10008`.
+- **`50001` et `50013`.** `50001` : le bot ne voit pas la ressource ; `50013` : il la voit sans la
+  permission. M4-REST-05 réutilisera `MissingAccess` pour un salon dont `VIEW_CHANNEL` est refusé au bot.
+- **Interception.** Les couples 403/`50001` et 404/`10004` sont acceptés par `RestEffect.Error` pour
+  simuler ces refus sans seed particulier.
+- Corriger une ligne du tableau revient à changer le profil qu'une famille passe à `GuildAccess`, sans
+  toucher aux handlers. Statuts du tableau : voir « Hypothèses et observations » plus bas.
 
 ## Salons : types, familles, traits
 
@@ -234,7 +395,7 @@ Aucun type de fait propre aux salons au-delà de `ChannelCreated`, `ChannelUpdat
 - Modifier une catégorie ne change rien chez ses enfants (`channel.mdx` n'annonce un
   `CHANNEL_UPDATE` que pour un enfant qui change) : aucun fait pour eux avant M4-REST-05.
 
-Leur traduction en dispatchs : ADR 0013, § 7, et `gateway.md` (à créer, DOC-04).
+Leur traduction en dispatchs : ADR 0013, § 7, et `gateway.md` (à créer, DOC-04B).
 
 ## Lectures de portée
 
@@ -260,6 +421,333 @@ poignées (`SeededGuild`, `SeededCategory`) :
 
 Les réglages vocaux ne sont pas dans le seed : valeurs par défaut, modifiables par REST.
 
+## Salons privés
+
+Décision : [ADR 0014](../adr/0014-private-channels-dm-and-group-dm.md). Les refus REST de ces routes
+(statut, code, message, ordre) sont dans [`rest-validation.md`](rest-validation.md), « Salons privés » ;
+le DTO du group DM, dans [`rest-pipeline.md`](rest-pipeline.md).
+
+Le group DM (`ChannelKind.GroupDm`, type 3) est une ligne de la table de traits de la famille
+`Private`, comme le DM : aucun groupe de tri, aucun parent, salon à messages. Il ajoute un bloc
+`Group` (`GroupDmSettings(OwnerId, IconHash, ApplicationId, Managed)`), non nul si et seulement si le
+type est 3 ; `ChannelSnapshot` le porte. `nicks` n'est pas modélisé, `flags` vaut `0`.
+
+| Champ | DM (1) | Group DM (3) | Créé par le seed |
+| --- | --- | --- | --- |
+| `RecipientIds` | l'autre partie | les participants **autres que le bot**, dans l'ordre d'arrivée | ceux fournis |
+| `Name` | toujours `null` | `null`, ou 1 à 100 points de code | `null` ou le nom donné |
+| `Group.OwnerId` | — | le créateur | le bot |
+| `Group.IconHash` | — | `null` ou un hash | `null` |
+| `Group.ApplicationId` | — | l'application qui a créé le groupe | celle du fake |
+| `Group.Managed` | — | créé par `gdm.join` | `true` |
+
+`RecipientIds` est ce que `recipients` montre au bot : le bot n'y figure jamais. Propriétaire,
+application et `managed` sont **stockés**, pas déduits de l'identité du bot : la projection JSON n'en
+dépend pas.
+
+### Invariants
+
+Tenus pour tout appelant, seed compris.
+
+1. **Pas de guilde.** Un salon privé n'a ni `GuildId`, ni parent, ni position, ni topic.
+   `CreateGuildChannel` refuse toute la famille `Private`.
+2. **Le bot en fait partie.** Aucun salon privé de l'état n'existe sans lui. Créer un group DM exige
+   une identité de bot (`InvalidOperationException` sinon). Quand le bot quitte un group DM, le salon
+   sort de l'état avec ses messages.
+3. **Destinataires** : des utilisateurs existants, distincts, dont aucun n'est le bot. Un group DM en
+   a de 1 à 9 à la création (`MaxGroupDmRecipients`) ; des retraits peuvent ensuite laisser le bot seul.
+4. **Dix group DM au plus** (`MaxGroupDmChannels`). Un groupe quitté n'est plus dans l'état : il ne compte
+   plus.
+5. **Nom** : `null`, ou 1 à 100 points de code (`IsValidChannelName`) ; c'est l'unité de toute longueur
+   de nom.
+6. **Seuls les participants agissent.** `MayActIn(channel, userId)` : vrai pour tout utilisateur dans un
+   salon de guilde, pour le bot ou un destinataire actuel dans un salon privé. `CreateMessage`,
+   `AddReaction` et `PinMessage` le contrôlent (`NotChannelRecipient`).
+
+| Faute | Dans l'état | Par REST | Au seed |
+| --- | --- | --- | --- |
+| le bot comme destinataire d'un DM | `CannotMessageUser` | 403 `50007` | `ArgumentException`, levée par le seed sans passer par l'état |
+| liste de group DM qui n'en décrit pas un (vide, plus de neuf, doublon, le bot) | `ArgumentException` avant toute écriture | inatteignable | `ArgumentException` |
+| destinataire inconnu | `UnknownUser` | 404 `10013` (DM) | `InvalidOperationException` |
+| onzième group DM | `MaxGroupDms` | inatteignable | `InvalidOperationException` |
+| auteur ou utilisateur hors du salon | `NotChannelRecipient` | inatteignable | `InvalidOperationException` |
+
+`MaxGroupDms` et `NotChannelRecipient` n'ont pas de fabrique `DiscordError` (le fake ne produit ni `30011`
+ni ce refus par REST) ; `30004` et `50033` ne sont pas produits non plus.
+
+### Opérations
+
+- **`GetOrCreateDmChannel(CreateDmChannelInput)`** (`FakeDiscordState.cs`). Ordre : `UnknownUser`, puis
+  `CannotMessageUser` (le bot lui-même : un utilisateur connu, donc exclusif de `UnknownUser` ; un autre
+  bot n'est pas concerné), puis le DM déjà ouvert (le plus ancien : rien n'est alloué ni publié, un ID
+  explicite est ignoré), sinon création et `ChannelCreated`. Rend le salon et `Created`. Un utilisateur
+  n'a jamais deux DM.
+- **`CreateGroupDmChannel(CreateGroupDmChannelInput)`** (`FakeDiscordState.PrivateChannels.cs`), sans
+  `StateCaller` : le seed seul l'appelle, la route étant refusée en `50025`. Ordre : liste (`default`,
+  vide, plus de neuf, doublon) ⇒ `ArgumentException` ; nom invalide ⇒ `ArgumentOutOfRangeException` ;
+  sous verrou, pas d'identité de bot ⇒ `InvalidOperationException`, le bot dans la liste ⇒
+  `ArgumentException`, premier destinataire inconnu ⇒ `UnknownUser`, dix group DM ⇒ `MaxGroupDms` ; puis
+  l'ID, l'entité (bot propriétaire, application du fake, `Managed`) et `ChannelCreated`. Un refus n'alloue
+  aucun ID.
+- **`UpdateChannel`** d'un group DM : `name` (`""` efface, `null` laisse) et `icon` (`ChangeIcon` +
+  `IconHash` : le validateur a déjà jugé l'image en phase 1 ; l'état range le hash). Les champs de guilde
+  sont ignorés. `ChannelUpdated` si une valeur change.
+- **`DeleteChannel`** : DM 1:1, rien n'est écrit ; group DM, `LeaveGroupDmUnderLock` (`RemoveChannelUnderLock`
+  puis `ChannelDeleted` portant le salon tel qu'il était).
+- **`RemoveGroupDmRecipient(caller, channelId, userId)`** : accès, puis `CannotExecuteOnChannelType` si le
+  salon n'est pas un group DM ; `userId` = le bot : il quitte le groupe (comme `DeleteChannel`) ; un
+  utilisateur qui n'est pas destinataire (inconnu compris) : rien d'écrit, le salon est rendu tel quel ;
+  sinon il est retiré et `ChannelRecipientRemoved` est publié, ses messages restent.
+- **`CheckGroupDmRecipientAdd(caller, channelId, userId)`** : ne fait que les contrôles du `PUT …/recipients`
+  qui lisent l'état, sans rien écrire : accès, `CannotExecuteOnChannelType`, `UnknownUser`. La route
+  répond `50025` s'ils passent tous (aucun jeton OAuth2 n'est valide). Il n'existe aucune opération d'ajout.
+
+### Faits et dispatchs attendus
+
+| Mutation | Fait | Dispatch attendu | Intent |
+| --- | --- | --- | --- |
+| `Seed.GroupDMChannel` | `ChannelCreated` | `CHANNEL_CREATE` | `GUILDS` |
+| `PATCH` : `name`, `icon` | `ChannelUpdated` si une valeur change | `CHANNEL_UPDATE` | `GUILDS` |
+| le bot quitte le groupe | `ChannelDeleted`, salon tel qu'il était | `CHANNEL_DELETE` (hypothèse) | `GUILDS` |
+| retrait d'un autre destinataire | `ChannelRecipientRemoved` | **aucun** | — |
+| `Seed.DMChannel`, premier appel | `ChannelCreated` | aucun : Discord n'envoie `CHANNEL_CREATE` que pour un salon de guilde | — |
+| message, réaction | faits existants, `GuildId` nul | ceux d'un DM | `DIRECT_MESSAGES`, `DIRECT_MESSAGE_REACTIONS` |
+
+Shard 0, comme tout salon sans guilde. Le fait de retrait est propre pour que `CHANNEL_UPDATE` ne soit pas
+émis pour un changement de destinataires, que Discord n'annonce pas. L'intent est `GUILDS`, comme le disent
+les docs (`gateway.mdx`) ; `DIRECT_MESSAGES`, par analogie avec `CHANNEL_PINS_UPDATE`, est l'alternative non
+retenue (UR-022). Côté NetCord, ces trois dispatchs arrivent par `GuildChannelCreate`, `GuildChannelUpdate`
+et `GuildChannelDelete` avec un `UnknownGuildChannel` de guilde `0`, sans toucher au cache : le fake n'y
+adapte rien. **À implémenter (M3-03)** : la traduction de ces faits ([`gateway.md`](gateway.md), à créer,
+DOC-04B).
+
+## Guildes, propriétaire et adhésions
+
+### Création
+
+`CreateGuild(CreateGuildInput)` (`FakeDiscordState.cs`), sans `StateCaller` : le seed seul l'appelle.
+`CreateGuildInput(Name, Id, OwnerId, IconHash, Description, EveryonePermissions, WithBot)` ; `WithBot` est
+faux dans l'état et vrai par défaut seulement dans `DiscordSeed.Guild`. Ordre :
+
+1. `OwnerId` donné et utilisateur inconnu : `UnknownUser`, rien d'alloué ;
+2. `WithBot` sans identité de bot : `InvalidOperationException` ; le bot propriétaire sans `WithBot` :
+   `ArgumentException` ;
+3. l'ID de la guilde, puis (sans `OwnerId`) celui du propriétaire synthétique, au même instant, tous deux
+   résolus avant toute écriture ; un ID synthétique égal à l'ID explicite de la guilde lève
+   `InvalidOperationException` ;
+4. la guilde, `@everyone`, le propriétaire synthétique si besoin, les adhésions, un seul `GuildCreated`.
+
+- **`@everyone`** : l'ID de la guilde, position 0, permissions `DefaultEveryonePermissions` sauf
+  `EveryonePermissions`.
+- **Propriétaire.** Toute guilde en a **un**, stocké (`GuildEntity.OwnerId`, jamais nul), qui est l'un de ses
+  membres ; aucun repli sur le bot, aucune opération ne le retire, aucun transfert (pas d'`owner_id` dans le
+  `PATCH`). Par défaut, c'est un utilisateur ordinaire `owner`, créé pour cette guilde : ni bot, ni
+  `global_name`, ni avatar ; son ID est alloué **après** celui de la guilde. Avec `OwnerId`, l'utilisateur
+  existant devient membre et rien de plus n'est alloué ; un `id` explicite ne vaut que pour la guilde.
+- **Adhésions de création** : celle du propriétaire et, avec `WithBot`, celle du bot (la même si le bot est
+  propriétaire). Adhésion ordinaire (clé `(guildId, userId)`, aucun rôle, `@everyone` implicite,
+  `joined_at` lu sur l'horloge), **sans allouer d'ID**. `GuildCreated` les porte
+  (`OwnerMember`, `BotMember`) ; il n'y a aucun `MemberAdded`. Le fait de l'utilisateur synthétique,
+  `UserCreated`, le précède.
+- Allocations : sans `OwnerId`, la guilde puis le propriétaire ; avec `OwnerId`, la guilde seule. `WithBot`
+  ne change aucune allocation.
+
+### Lectures et départs
+
+| Lecture ou règle | Comportement |
+| --- | --- |
+| `owner_id` (`GET`/`PATCH /guilds/{guild_id}`, `GUILD_CREATE`) | le propriétaire stocké |
+| `owner` de `GET /users/@me/guilds` | vrai si le propriétaire est le bot |
+| `LeaveGuild(caller, guildId)` | profil `Hidden`. Bot non membre (même pour `Fixture`) : `UnknownGuild`. Bot propriétaire : `CannotLeaveOwnedGuild` (400 `50055`). Sinon l'adhésion du bot part (`MemberRemoved`) ; la guilde, ses salons, ses rôles et ses autres membres restent |
+| `RemoveGuildMember` (expulsion) | voir ci-dessous |
+| `BanGuildUser`, `BulkBanGuildUsers` | le bot lui-même et le propriétaire sont protégés, pour tout appelant (`IsProtectedMember`) |
+| timeout (`UpdateGuildMember`) | `MissingPermissions` pour le propriétaire, le bot et un membre `ADMINISTRATOR` (`IsProtectedOrAdministrator`) |
+| listes de membres, `member_count` | comptent le propriétaire et le bot |
+
+La règle « le bot lui-même ou le propriétaire » (`IsProtectedMember`) tient lieu de hiérarchie des rôles
+pour le ban, le `bulk-ban` et le timeout. **À implémenter (M4-REST-05)** : elle est remplacée par le calcul
+des permissions et de la hiérarchie ; le propriétaire stocké est alors celui du `is_owner` de Discord, et
+`Fixture` n'est toujours pas soumis aux permissions.
+
+### Adhésion et retrait d'un membre
+
+- **`AddMember(caller, AddMemberInput)`** : accès (profil `Denied`), `UnknownUser`, `UserBanned`,
+  `MemberAlreadyExists`, premier rôle inconnu (`UnknownRole`, `@everyone` ignoré), puis l'adhésion
+  (`JoinedAt` donné, sinon l'horloge) et `MemberAdded`. `guild.Member(botId)` sur une guilde qui a déjà le
+  bot échoue donc comme toute double adhésion.
+- **`RemoveGuildMember(caller, guildId, userId)`** (l'expulsion, et le retrait du seed) : accès, puis le
+  membre (`UnknownUser` si l'utilisateur est inconnu, `UnknownMember` s'il est connu sans être membre) ;
+  puis `MissingPermissions` pour le propriétaire (**tout** appelant) et pour le bot lui-même
+  (**appelant `Bot` seulement** : un bot ne s'expulse pas ; avec `Fixture` celui qui agit n'est pas le bot et
+  son adhésion sort comme une autre). Un seul `MemberRemoved`, qui porte l'adhésion telle qu'elle était
+  (rôles, pseudo, timeout). L'utilisateur, ses messages, ses réactions et ses DM restent ; aucun ban n'est
+  posé ; `guild.Member(userId)` le fait revenir avec une adhésion neuve.
+- **Bot retiré** (`LeaveGuild`, expulsion, `guild.RemoveMember(botId)`) : le tableau de visibilité
+  s'applique dès le commit ; les routes à jeton ne changent pas ; une nouvelle interaction dans la guilde est
+  refusée à l'exécution.
+- Listes : `ListGuildMembersPage` par ID d'utilisateur croissant après `after` ; `SearchGuildMembers` par
+  préfixe (nom ou pseudo, sans casse) par ID croissant ; `SearchGuildMembersPage` (route hors spec que NetCord
+  appelle) par `(joined_at en millisecondes, user_id)` décroissant, curseur `After`/`Before`.
+  `MaxMemberTimeoutDays` = 28.
+
+### Bans
+
+Un ban est une ligne de `_bans` (clé `(guildId, userId)`) qui survit à l'adhésion : un banni n'est jamais
+membre (`AddMember` et `IsGuildMember` refusent avec `UserBanned`), ce que l'état tient pour tout appelant.
+
+- **`BanGuildUser(caller, BanUserInput(GuildId, UserId, Reason, DeleteMessageSeconds))`** : accès, utilisateur
+  inconnu (`UnknownUser`), le bot ou le propriétaire (`MissingPermissions`), puis `ApplyBan`. Tout utilisateur
+  du fake peut être banni, membre ou non. `ApplyBan` décide d'abord de la purge (les messages que l'utilisateur
+  a écrits dans la guilde depuis `maintenant − DeleteMessageSeconds`, salon par salon par ID croissant, au plus
+  `MaxBanDeleteMessageSeconds` = 604 800), puis publie dans cet ordre : `MemberRemoved` si l'utilisateur était
+  membre, `BanAdded` (nouveau ban) ou `BanUpdated` (raison remplacée, ou purge non vide), enfin les purges (un
+  `MessageDeleted` pour un salon à un message, un `MessagesBulkDeleted` pour plusieurs). Un re-ban est accepté :
+  la raison est remplacée ; rien n'est publié si rien ne change. La raison est gardée telle quelle, `null` pour
+  aucune, sans borne de longueur.
+- **`UnbanGuildUser`** : accès, `UnknownBan`, `BanRemoved`. L'utilisateur ne redevient pas membre.
+- **`BulkBanGuildUsers`** : au plus `MaxBulkBanUsers` = 200 ; en un commit. Un utilisateur inconnu, protégé,
+  déjà banni ou cité deux fois est un `failed_users` et rien n'est fait pour lui ; aucun utilisateur
+  bannissable (liste vide comprise) ⇒ `BanFailed`, rien d'écrit ; jamais de `BanUpdated`. Les faits de chaque
+  utilisateur sont ceux d'un premier ban.
+- Le seed bannit par la même opération, avec `DeleteMessageSeconds` nul : aucune purge, les messages du banni
+  restent.
+
+## Messages, pins et réactions
+
+- **`CreateMessage(caller, CreateMessageInput)`** (`FakeDiscordState.Messages.cs`). Ordre : accès au salon ;
+  salon sans discussion ⇒ `CannotSendInNonTextChannel` (catégorie) ou `CannotSendInForumChannel` (forum, media :
+  un post est un fil), **pour tout appelant, seed compris** ; auteur inconnu (`UnknownUser`) ; participant
+  d'un salon privé (`NotChannelRecipient`) ; nonce imposé (`EnforceNonce`) : le message du même auteur créé avec
+  le même nonce depuis moins de 5 minutes est rendu sans rien écrire (le nonce est par auteur, le doublon peut
+  vivre dans un autre salon) ; référence de réponse (type 19 si le message cité est du même salon, sinon
+  `UnknownMessageReference` si la réponse doit échouer) ; salon à 250 pins avec `Pinned` ⇒ `MaxPins` ; puis
+  l'ID, les pièces jointes, l'entité, les mentions (reconstruites du contenu), `last_message_id` (le plus grand
+  ID) et `MessageCreated`, qui porte l'auteur et son adhésion à la guilde du salon à cet instant (`null` en DM).
+  Avec `Pinned` : le `pinned_at` suit la règle ci-dessous, `last_pin_timestamp` suit, et `ChannelPinsUpdated`
+  vient après `MessageCreated`, sans `MessageEdited` ni message système.
+- **Dates.** `timestamp` est la milliseconde encodée dans l'ID ; `edited_timestamp` vaut `null` à la
+  création. Toute édition compte : elle pose `edited_timestamp` et publie `MessageEdited`, même à contenu
+  identique.
+- **Accès avant existence.** `TryGetMessage` résout le salon (`GuildAccess`) avant le message
+  (`UnknownMessage`). Un message éphémère d'interaction vit dans `_ephemeralMessages` et n'est jamais dans l'index
+  de son salon ([`interactions.md`](interactions.md), à créer, DOC-04B).
+- **`EditMessage`** : seul l'auteur change contenu, embeds et pièces jointes (`CannotEditOtherAuthor`) ; un autre
+  ne change que les drapeaux (`MANAGE_MESSAGES` n'est pas calculé, M4-REST-05) ; une édition qui laisserait le
+  message sans contenu, embed ni pièce jointe ⇒ `EmptyMessage`, avant toute écriture.
+- **`DeleteMessage`** : salon, message (`UnknownMessage`), message d'autrui dans un DM
+  (`CannotExecuteInDm`, `50003`), type non supprimable (1 à 5 et 21 : `CannotExecuteOnSystemMessage`,
+  `IsDeletableMessageType`). **`BulkDeleteMessages`** : DM ⇒ `CannotExecuteInDm`, salon sans discussion ⇒
+  `CannotExecuteOnChannelType` ; l'âge de chaque ID est lu dans son Snowflake, existant ou non, et un seul ID
+  de plus de 14 jours (`BulkDeleteMaxAge`) refuse tout (`MessageTooOldForBulkDelete`) ; les IDs inconnus sont
+  ignorés. **`CrosspostMessage`** : salon d'annonces seulement, une fois par message
+  (`MessageAlreadyCrossposted`), publie un `MessageEdited`.
+- **`ListMessages`** : plus récent d'abord (par ID), curseurs `before`/`after` exclusifs, `around` centré ; au
+  plus un curseur ; salon sans discussion ⇒ `CannotExecuteOnChannelType`.
+- **Réactions.** `AddReaction` : message (et salon), `UnknownUser`, `NotChannelRecipient`, puis idempotence
+  (la même réaction du même type ne change rien), puis `MaxReactions` pour un 21ᵉ emoji
+  (`MaxDistinctReactions` = 20) ; `ReactionAdded`. `RemoveReaction` n'est **pas** idempotent
+  (`UnknownEmoji`). Le seed ajoute des réactions normales ou `burst`.
+- **Pins.** `PinMessage(caller, channelId, messageId, userId)` : message (et salon), type (seuls 0 et 19
+  s'épinglent, sinon `CannotExecuteOnSystemMessage`), `UnknownUser`, `NotChannelRecipient`, déjà épinglé
+  (rend `false`, rien d'écrit, aucun message système, aucun ID), `MaxPins` (250, `MaxPinsPerChannel`). Un
+  nouveau pin publie dans l'ordre `MessageEdited` (`pinned`), `ChannelPinsUpdated`, puis `MessageCreated` du
+  message système de type 6, d'auteur `userId`, qui pointe le message épinglé et devient le `last_message_id`.
+  `UnpinMessage` est idempotent ; un dépin publie `MessageEdited` puis `ChannelPinsUpdated`, et le message
+  système reste. `ListPins` rend les pins du plus récent au plus ancien (par `pinned_at`, puis par ID),
+  `before` exclusif.
+- **`pinned_at`** (`NextPinTime`) : l'horloge tronquée à la seconde, et au moins une seconde après le pin le
+  plus récent du salon ; strictement croissant dans un salon, que le pin vienne du seed ou du REST. Il ne dépend
+  pas de l'ID du message : un message ancien peut être épinglé maintenant. NetCord pagine par `before` écrit à
+  la seconde, que Discord compare de façon exclusive : avec l'horloge figée, deux pins de la même seconde se
+  perdraient à la page suivante. Un message supprimé sort des pins.
+
+## Seed
+
+Types publics : `DiscordSeed` (`FakeDiscord.Seed`), `SeededGuild`, `SeededCategory`, `SeededTextChannel`
+(texte et annonces), `SeededVoiceChannel` (voix et stage), `SeededForumChannel`, `SeededDMChannel`,
+`SeededChannelOptions`, `SeededMessageOptions`. Décisions : ADR 0004 et ses amendements, ADR 0013 et 0014.
+
+- Une poignée garde le fake et un ID (et, pour `SeededGuild`, l'ID du propriétaire, fixé à la création : le
+  fake n'a aucun transfert), jamais une ligne d'état. Les IDs des poignées restent lisibles après la fermeture
+  du fake.
+- Chaque méthode : arguments (`ArgumentNullException`, `ValidateId` ⇒ `ArgumentOutOfRangeException` pour un ID
+  nul), puis `FakeDiscord.ThrowIfDisposed`, puis l'opération d'état avec `StateCaller.Fixture`. Un refus d'état
+  devient une `InvalidOperationException` décrite par `SeedGuard.Unwrap` ; les valeurs d'état sans description
+  propre reprennent `StateFailure.ToString()`. Le seed n'écrit pas dans `Recorded.Requests` et n'est pas une
+  preuve de parité d'une route.
+- Un salon, un utilisateur, un message supprimés : la poignée désigne alors une ressource absente et
+  l'opération lève `InvalidOperationException` (« does not exist in this fake »).
+
+| Méthode | Opération d'état | Faits publiés | Refus propres |
+| --- | --- | --- | --- |
+| `DiscordSeed.Guild(name, id, withBot, ownerId)` | `CreateGuild` | `UserCreated` (propriétaire synthétique), `GuildCreated` | `ArgumentException` : le bot propriétaire sans `withBot` ; `InvalidOperationException` : propriétaire inconnu, ID déjà attribué |
+| `DiscordSeed.User(username, id)` | `CreateUser` | `UserCreated` | ID déjà attribué |
+| `DiscordSeed.DMChannel(userId, id)` | `GetOrCreateDmChannel` | `ChannelCreated` au premier appel | `ArgumentException` : le bot ; `InvalidOperationException` : utilisateur inconnu, ID attribué, `id` différent de celui du DM déjà ouvert |
+| `DiscordSeed.GroupDMChannel(recipients, name, id)` | `CreateGroupDmChannel` | `ChannelCreated` | voir « Salons privés » ; le seed contrôle ses arguments sous leur nom avant l'état |
+| `SeededGuild.Category`, `TextChannel`, `AnnouncementChannel`, `VoiceChannel`, `StageChannel`, `ForumChannel` | `CreateGuildChannel` | `ChannelCreated` | voir « Seed des salons » |
+| `SeededGuild.Role(name, id)` | `CreateRole` | `RoleCreated` | guilde disparue, ID attribué |
+| `SeededGuild.Member(username, id)` | `CreateUserAndMember` | `UserCreated`, `MemberAdded` | guilde disparue, ID attribué ; rien n'est créé |
+| `SeededGuild.Member(userId)` | `AddMember` | `MemberAdded` | utilisateur inconnu, déjà membre (le bot d'une guilde créée avec lui, le propriétaire), banni |
+| `SeededGuild.Ban(userId, reason)` | `BanGuildUser`, sans purge | `MemberRemoved` si membre, puis `BanAdded` (`BanUpdated` si la raison change) | `ArgumentException` : le bot (le seed ne lève pas de ban) ; `InvalidOperationException` : guilde ou utilisateur inconnu, propriétaire |
+| `SeededGuild.RemoveMember(userId)` | `RemoveGuildMember` | `MemberRemoved` | guilde ou utilisateur inconnu, non membre (jamais entré, déjà retiré, banni), propriétaire (bot compris) |
+| `Message(content, authorId, id, options)` (trois poignées de messages) | `CreateMessage` | `MessageCreated` (+ `ChannelPinsUpdated` si `Pinned`) | salon ou auteur inconnu, ID attribué, 250 pins, participant d'un salon privé |
+| `Reaction(messageId, emoji, userId, burst)` | `AddReaction` | `ReactionAdded` | `ArgumentException` : emoji ni unicode ni `name:id` ; message ou utilisateur inconnu, 20 emojis |
+| `Pin(messageId, userId)` | `PinMessage` | `MessageEdited`, `ChannelPinsUpdated`, `MessageCreated` (type 6) | message ou utilisateur inconnu, type qui ne s'épingle pas, 250 pins, participant d'un salon privé |
+
+Messages d'exception propres au seed (`SeedGuard`) :
+
+| Cas | Message |
+| --- | --- |
+| bannir le bot | « The bot cannot be banned by the seed, which lifts no ban. » (`ArgumentException`) |
+| bannir le propriétaire | « User {id} owns guild {id} and cannot be banned: the owner stays a member. » |
+| retirer le propriétaire | « User {id} owns guild {id} and cannot be removed: the owner stays a member. » |
+| adhésion d'un banni | « User {id} is banned from the guild and cannot be added until the ban is lifted through REST. » |
+| 251ᵉ pin | « Channel {id} already has 250 pinned messages. » |
+| message système épinglé | « Message {id} is a system message: this action does not apply to it. » |
+| non participant d'un salon privé | « The user is not a participant of private channel {id}: only the bot and the recipients of a DM or group DM write or react in it. » |
+
+Les deux refus du propriétaire ne se distinguent que par `MissingPermissions` ET `userId == OwnerId` : toute
+autre cause tombe dans la description générique de `Unwrap`.
+
+- **IDs explicites.** Non nuls, jamais attribués dans ce fake (suppression comprise) ; leur milliseconde fixe
+  la date de création de l'entité, sans faire reculer l'horloge ni avancer le générateur. Pas de paramètre
+  `createdAt` : pour une date historique, le test compose le Snowflake. Le seed n'impose aucun ordre
+  chronologique de création.
+- **`SeededMessageOptions.Pinned`** : le message naît épinglé, sans message système (un état, pas un geste) ;
+  `Pin` joue le geste sur un message existant, avec message système.
+- **Une adhésion n'est pas exigée d'un auteur** dans un salon de guilde : un membre retiré garde ses messages
+  et le seed peut encore lui en attribuer.
+- **`FakeDiscord.ApplicationId`** : l'ID partagé par le bot et l'application, lisible après la fermeture.
+
+**Hors du seed** : lever un ban, bannir en lot, purger des messages, une date de pin explicite, dépingler au
+nom d'un tiers, le retrait en lot, un transfert de propriété, `nicks`, l'icône d'un group DM, l'ajout ou le
+retrait d'un destinataire, un group DM sans le bot, l'option « DM refusé » d'un utilisateur, l'édition par
+son auteur et la saisie d'un tiers (geste non instruit : M1-ADR-04G).
+
+## Hypothèses et observations
+
+Chaque ligne a son point dans [`user-review.md`](../user-review.md) ; les lignes de parité concernées restent
+🟡 « à confirmer » tant qu'il n'est pas tranché. Corriger une ligne revient à changer le profil d'une famille
+dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| `GET /guilds/{guild_id}` d'une guilde sans le bot ⇒ 404 `10004` ; autres méthodes et `preview` (aucune guilde *discoverable*) | `GET` observé par un tiers (discord-api-docs#5840) ; le reste hypothèse | UR-001 |
+| sous-ressources, salons, commandes de guilde sans le bot ⇒ 403 `50001` ; commandes d'une guilde inexistante ⇒ `10004` | observé, non documenté ; guilde inexistante : hypothèse | UR-001 |
+| `DELETE /users/@me/guilds/{guild_id}` d'une guilde inconnue ou sans le bot ⇒ 404 `10004` | hypothèse | UR-001, UR-025 |
+| une réponse ou un followup reste accepté après le départ du bot, tant que le jeton vit | hypothèse (seul indice : followups sans installation, `receiving-and-responding.mdx`) | UR-001 |
+| ordre accès, ressource visée, permissions, règles métier | hypothèse du pipeline ; l'accès avant la validation de forme est observé pour `PATCH /channels/{channel_id}` | UR-001, UR-004 |
+| `READY.guilds` : les guildes dont le bot est membre, quel que soit l'intent ; pas de `GUILD_MEMBER_ADD` pour l'arrivée du bot ; `GUILD_DELETE` sans `unavailable` | hypothèse | UR-002 |
+| un bot expulsé reçoit les mêmes events qu'un bot qui part | hypothèse | UR-025 |
+| `50055` au départ d'un propriétaire ; `owner` de `GET /users/@me/guilds` | hypothèse | UR-025, UR-026 |
+| `50013` pour l'expulsion et le ban du propriétaire ; timeout du bot par lui-même refusé | hypothèse | UR-019, UR-027, UR-030 |
+| ordre `MemberRemoved` puis `BanAdded` ; purge en `MESSAGE_DELETE` ou `MESSAGE_DELETE_BULK` | hypothèse | UR-027 |
+| `403 50007` pour le DM avec soi-même | hypothèse | UR-003 |
+| pin et dépin idempotents ; ordre `MESSAGE_UPDATE`, `CHANNEL_PINS_UPDATE`, `MESSAGE_CREATE` ; type non épinglable ⇒ `50021` | hypothèse | UR-017 |
+| `pinned_at` tronqué à la seconde et strictement croissant par salon | décision (pagination de NetCord) | UR-018 |
+| group DM : objet, limites, `PATCH`, `DELETE`, routes de destinataires, intent des `CHANNEL_*` | hypothèse | UR-022 |
+| décisions d'API du seed : salons, réactions, salons privés, ban, pin posé, retrait, pin par un tiers, propriétaire | décision | UR-006, UR-015, UR-018, UR-020, UR-021, UR-026, UR-029, UR-031, UR-032, UR-046, UR-047 |
+
 ## Écarts entre le code et l'ADR 0013
 
 Aucun ne change une décision.
@@ -270,8 +758,44 @@ Aucun ne change une décision.
 - `default_auto_archive_duration` et `default_thread_rate_limit_per_user` sont acceptés à la
   création comme à la modification.
 
+## Écarts entre le code et les ADR 0003, 0004 et 0014
+
+Aucun ne change une décision.
+
+- **ADR 0003.** `ChangeSubscription` crée son canal avec `SingleReader = false` : la décision (un seul lecteur
+  logique, qui redistribue hors verrou) tient, mais le canal tolère l'attente de la tâche de fond pendant que
+  `IDENTIFY` ou `FlushAsync` lisent, et expose `Count` ; les lectures restent sérialisées par le verrou
+  Gateway.
+- **ADR 0004, façade.** La façade a grandi au-delà de l'ADR : `Rest`,
+  `Interactions`, `Gateway`, `CreateGatewayClient`, `CreateShardedGatewayClient` et les options
+  `UnimplementedRoutes`, `PrivilegedIntents` et `GatewayHeartbeatInterval`, décidés par les ADR 0005, 0007,
+  0008 et 0009.
+- **ADR 0004, journal.** Le journal a le même contrat (photographie détachée, une entrée par tentative, jetons
+  masqués) ; sa mise en œuvre est dans [`rest-pipeline.md`](rest-pipeline.md), « Journal REST ».
+- **ADR 0014, opérations.** `CheckGroupDmRecipientAdd` n'est pas dans l'ADR : elle porte les contrôles du `PUT`
+  qui lisent l'état.
+
+## À implémenter
+
+| ID | Quoi |
+| --- | --- |
+| M3-02, M3-03 | fait `BotJoinedGuild` et traduction des faits en dispatchs : `GUILD_CREATE`/`GUILD_DELETE` du bot (et l'écart sur `GUILD_MEMBER_REMOVE`, UR-025), `CHANNEL_*` d'un group DM, `GUILD_MEMBER_REMOVE`, `GUILD_BAN_*`, `CHANNEL_PINS_UPDATE`… |
+| M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
+| M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
+| M4-REST-10 (après `M4-ADR-10`) | `features` de la guilde : `HasNewsFeature` ; voir « Conversion de type » |
+| M2-13 | installations d'application (utilisateur, application sans bot) : deux états seulement sont représentables (bot membre ou non) ; `withBot` décrit l'adhésion de l'utilisateur bot, pas l'installation |
+| M1-ADR-04G | autres gestes de tiers par le seed (édition par l'auteur, saisie en cours) |
+
 ## Tests
 
-`tests/Enx.NetCord.Testing.Tests/State/` : `ChannelStateTests`, `ChannelUpdateStateTests`
-(conversion en `Fixture` et en `Bot`, parent, bornes), `GuildStateTests`,
-`PrivateChannelStateTests` ; `Facade/SeedChannelTests` pour le seed.
+`tests/Enx.NetCord.Testing.Tests/State/` : `FakeDiscordStateTests`, `StateChangeFlowTests` (atomicité,
+numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (IDs, horloge), `GuildAccessTests`
+(tableau de visibilité), `GuildStateTests` (propriétaire, départ), `MemberRemovalStateTests`,
+`ChannelStateTests`, `ChannelUpdateStateTests` (conversion en `Fixture` et en `Bot`, parent, bornes),
+`ChannelRemovalStateTests`, `PrivateChannelStateTests`, `MessageStateTests`, `PinStateTests`,
+`ReactionStateTests`, `RoleStateTests`, `UserUpdateTests`, `RouteScopeStateTests`.
+`tests/Enx.NetCord.Testing.Tests/Facade/` : `DiscordSeedTests`, `SeedChannelTests`, `SeedChannelNameTests`,
+`SeedPrivateChannelTests`, `SeedBanTests`, `SeedRemoveMemberTests`, `SeedPinnedMessageTests`, `SeedPinTests`,
+`SeedReactionTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
+`Architecture/RestIsolationTests` vérifie qu'aucun fichier de `Rest/` ne passe `StateCaller.Fixture` ni
+n'appelle une lecture réservée au seed (`FindGuild`, `FindMember`…).

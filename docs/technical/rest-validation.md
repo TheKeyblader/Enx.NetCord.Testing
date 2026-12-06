@@ -285,8 +285,54 @@ Validateur : `GuildValidators.ValidateChannelPositions`. Opération :
 ## Salons privés
 
 `icon` n'appartient qu'au schéma `GroupDm` : sur un salon de guilde ou un DM 1:1, la clé est
-ignorée sans être lue. Routes de destinataires, création d'un group DM : ADR 0014 (détail à
-reporter ici par DOC-04).
+ignorée sans être lue. Les opérations d'état, les invariants et les faits : [`state.md`](state.md),
+« Salons privés » ; décision : [ADR 0014](../adr/0014-private-channels-dm-and-group-dm.md). Un group
+DM répond comme un DM 1:1 partout où l'état teste « salon sans guilde » ; le tableau ne liste que ce
+qui diffère.
+
+| Route | Sur un salon privé |
+| --- | --- |
+| `POST /users/@me/channels` avec `recipient_id` | `GetOrCreateDmChannel` : `10013` (utilisateur inconnu), puis `50007` (le bot lui-même), sinon le DM est créé ou retrouvé. Le corps d'abord : `50109` s'il est absent ou non JSON, `50035` pour `nicks` qui n'est pas un objet, pour `access_tokens` qui n'est pas un tableau de chaînes ou si `recipient_id` manque (sans `access_tokens`) |
+| `POST /users/@me/channels` avec un `access_tokens` non vide | 403 `50025`, quels que soient les jetons ; un tableau vide vaut « absent » |
+| `GET /channels/{channel_id}` | 200 ; `PrivateGroupChannelResponse` pour le type 3 |
+| `PATCH /channels/{channel_id}` | `name` et `icon` seulement (phase 1 : voir ci-dessus) ; `ChannelUpdated` si une valeur change ; `name: ""` efface le nom, `name: null` ne change rien, `icon: null` retire l'icône ; NetCord n'envoie jamais ces `null` : le test de route construit la requête à la main. Le `PATCH` d'un DM 1:1 ne change rien |
+| `DELETE /channels/{channel_id}` | DM 1:1 : 200, le salon tel quel, rien d'écrit. Group DM : 200 avec le salon tel qu'il était, le bot le quitte (salon retiré avec ses messages, `ChannelDeleted`), ensuite 404 `10003` |
+| `PUT /channels/{channel_id}/recipients/{user_id}` | toujours refusé, voir l'ordre ci-dessous |
+| `DELETE /channels/{channel_id}/recipients/{user_id}` | 204 ; hors d'un group DM : 400 `50024` ; `user_id` qui n'est pas destinataire (inconnu compris) : 204 sans rien écrire ; `user_id` = le bot : 204, et le bot quitte le groupe comme par `DELETE` du salon ; les messages d'un destinataire retiré restent |
+| `GET /guilds/{guild_id}/channels` | n'en liste aucun |
+| suppression d'un message d'autrui, `bulk-delete`, `crosspost` | `50003`, comme dans un DM |
+
+Ordre de `PUT /channels/{channel_id}/recipients/{user_id}` (`RecipientValidators`,
+`FakeDiscordState.CheckGroupDmRecipientAdd`, `RecipientRoutes`) :
+
+1. `channel_id` mal formé : `50035` `NUMBER_TYPE_COERCE`, lu par le pipeline ;
+2. accès au salon, par la portée : 404 `10003`, ou 403 `50001` pour un salon d'une guilde sans le bot ;
+3. forme : `user_id` mal formé ; corps absent ou non JSON ⇒ `50109` ; corps qui n'est pas un objet ⇒
+   `MODEL_TYPE_CONVERT` ; `access_token` ou `nick` qui n'est pas une chaîne ⇒ `BASE_TYPE_BAD_TYPE`, de
+   plus de 152 133 caractères ⇒ `BASE_TYPE_MAX_LENGTH` ; `{}` est bien formé ; tout est réuni dans un
+   arbre `50035` ;
+4. salon qui n'est pas un group DM ⇒ 400 `50024` ;
+5. utilisateur inconnu ⇒ 404 `10013` ;
+6. 403 `50025`, quel que soit `access_token` (`null` ou absent compris) : le fake n'a aucun grant OAuth2.
+
+`DELETE …/recipients/{user_id}` suit le même début : `channel_id`, accès, puis `user_id` (aucun corps).
+La ligne de parité du `PUT` reste 🟡 : le succès n'est pas simulable (UR-021).
+
+### Hypothèses des salons privés
+
+Le fake implémente la réponse indiquée ; les lignes de parité restent 🟡 « à confirmer (UR-022) » tant que
+le test manuel n'est pas fait (il demande un parcours OAuth2 `gdm.join`, coûteux) ; `50007` relève d'UR-003.
+
+| Sujet | Réponse du fake | Statut | Point |
+| --- | --- | --- | --- |
+| objet du group DM | `owner_id` = le bot, `managed: true`, `application_id` = l'application, `recipients` sans le bot, `name: null` pour un groupe sans nom | hypothèse | UR-022 |
+| limites | dix participants **bot compris**, dix group DM « actifs » = dix dont le bot fait partie | hypothèse | UR-022 |
+| `icon`, `name` du `PATCH` | codes d'`icon` (`IMAGE_INVALID`, `BASE_TYPE_BAD_TYPE`) et message de la borne du nom, déduit de la spec (0 à 100) | hypothèse | UR-022 |
+| `DELETE` du salon | le bot quitte ; 200 avec le salon ; accès ensuite : 404 `10003`, non 403 `50001` | hypothèse | UR-021, UR-022 |
+| routes de destinataires | corps absent du `PUT` ⇒ `50109` ; `50024` hors d'un group DM ; `10013` ; `50025` ; ordre ci-dessus ; `DELETE` d'un non-destinataire ⇒ 204 ; `DELETE` du bot = départ | hypothèse | UR-022 |
+| `POST /users/@me/channels` avec le bot | 403 `50007` ; statut et code | hypothèse | UR-003 |
+| `50003` à la suppression d'un message d'autrui dans un group DM | comme un DM | hypothèse | UR-011, UR-022 |
+| Gateway du group DM : events et intent | voir [`state.md`](state.md), « Salons privés » | hypothèse | UR-022 |
 
 ## `10014` (emoji)
 
