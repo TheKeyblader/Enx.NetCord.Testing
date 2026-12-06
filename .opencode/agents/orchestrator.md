@@ -192,8 +192,9 @@ bloque pas la suite. N'utilise l'outil `question` qu'avant une action irréversi
 - `/parity/status` : délègue à l'agent `parity-status` (lecture seule, modèle léger), pas à
   `explore`, qui ne reprend pas le modèle de la commande.
 - Vérifie que chaque rapport d'implementer mentionne les lignes de `docs/parity/*.md` mises à
-  jour et le fichier `docs/technical/<domaine>.md` touché (ou, pour le seul `hosting.md`, « fichier
-  technique pas encore créé » avec le contenu à reporter dans « Tâches à créer ») ; sinon renvoie la tâche.
+  jour et le fichier `docs/technical/<domaine>.md` touché (ou, pour le seul `hosting.md`,
+  « fichier technique pas encore créé (`hosting.md`) » avec le contenu à reporter dans
+  « Tâches à créer ») ; sinon renvoie la tâche.
 
 ## ADR et documentation technique (ADR 0016, UR-075)
 

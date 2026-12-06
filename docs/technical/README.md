@@ -43,8 +43,8 @@ Les ADR disent **pourquoi** une décision a été prise, et ne bougent plus une 
    **Transition**, pour le seul fichier **à créer**, `hosting.md` (rien de livré, API à décider
    par M5-ADR-10) : l'implementer ne le crée pas ; l'`architect` en écrit les consignes « à
    implémenter » avec l'ADR de M5-ADR-10, puis l'implementer le tient. D'ici là, son rapport porte
-   « fichier technique pas encore créé » et met ce qu'il faudrait y reporter dans « Tâches à
-   créer ». Le `reviewer` ne compte alors pas de `[MAJOR]`.
+   « fichier technique pas encore créé (`hosting.md`) » et met ce qu'il faudrait y reporter dans
+   « Tâches à créer ». Le `reviewer` ne compte alors pas de `[MAJOR]`.
 3. **On cite des types, des méthodes et des fichiers, jamais des numéros de ligne** : ils
    périment au commit suivant.
 4. **On renvoie à l'ADR pour le « pourquoi »**, sans la recopier ni la résumer longuement.
@@ -63,8 +63,9 @@ Les ADR disent **pourquoi** une décision a été prise, et ne bougent plus une 
 ## Fichiers et responsables
 
 Les fichiers ont été créés par les migrations DOC-02 à DOC-04 (terminées ; roadmap, section
-« DOC »), sauf `hosting.md`, et sont tenus par les agents ci-dessous. Un fichier partagé (`state.md`) suit la règle de coordination
-n° 2 d'`AGENTS.md`, comme `State/` : deux tâches parallèles qui le touchent sont sérialisées.
+« DOC »), sauf `hosting.md`, et sont tenus par les agents ci-dessous. Un fichier partagé
+(`state.md`) suit la règle de coordination n° 2 d'`AGENTS.md`, comme `State/` : deux tâches
+parallèles qui le touchent sont sérialisées.
 Un fichier créé ne couvre pas forcément tout son domaine : la colonne « Contenu » dit ce qu'il
 couvre et ce qui est marqué « à implémenter ». `services.md` décrit un domaine encore sans code :
 il fixe ce que les tâches doivent construire.
@@ -95,7 +96,7 @@ c'est l'implementer du domaine, dans sa tâche de code. Il n'y écrit que pour l
 | Document | Nature | Change quand | Écrit par |
 | --- | --- | --- | --- |
 | ADR (`docs/adr/`) | décision, figée une fois acceptée | jamais, sauf « Statut » et « Remplacée par » ; nouvelle décision = nouvelle ADR ou amendement | `architect` |
-| `docs/technical/` | comment c'est fait et ce qui est prévu | à chaque tâche qui change le domaine, dont l'alignement sur une observation du vrai Discord | implementer du domaine (l'`architect` seulement avec une ADR nouvelle ou une migration) |
+| `docs/technical/` | comment c'est fait et ce qui est prévu | à chaque tâche qui change le domaine, dont l'alignement sur une observation du vrai Discord | implementer du domaine (l'`architect` seulement avec une ADR nouvelle, dont la création de `hosting.md` avec M5-ADR-10) |
 | Skills (`.opencode/skills/`) | recette pour ajouter quelque chose | quand une convention nouvelle apparaît | implementer de la famille |
 | `docs/architecture.md` | vue d'ensemble, renvois | quand une couche apparaît ou change de rôle | `architect` |
 | `docs/parity/` | statuts de parité | à chaque comportement ajouté ou modifié | implementers, `parity-auditor` |
