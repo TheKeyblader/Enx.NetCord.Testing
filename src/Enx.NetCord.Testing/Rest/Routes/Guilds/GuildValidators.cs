@@ -156,8 +156,8 @@ internal static class GuildValidators
     /// <summary>
     /// Validates <c>POST /guilds/{guild_id}/channels</c> with the spec's <c>CreateGuildChannelRequest</c>: <c>name</c> (1-100, an empty name
     /// has two codes, <see cref="ChannelValidators.CheckGuildChannelName"/>) is required, <c>type</c> defaults to <c>0</c>. A <c>type</c> outside
-    /// the enumeration of the spec (plus 16, which the docs describe) is <c>BASE_TYPE_CHOICES</c> with the spec's list, here, in phase 1; a
-    /// <c>type</c> inside it that the fake does not create (14) is refused by the state with the list of the types it creates. The widest bounds
+    /// the channel types of the docs is <c>ENUM_TYPE_COERCE</c>, alone, here, in phase 1 (<see cref="ChannelValidators.TryReadChannelType"/>); a
+    /// <c>type</c> inside it that the fake does not create (1, 3, 10 to 12, 14) is refused by the state with <c>50024</c>. The widest bounds
     /// of the spec are checked here (topic 4096, bitrate at least 8000, user limit at least 0); those of the channel type (topic 1024, voice
     /// ceilings), the parent invariants and the 500-channel limit belong to the state. A field the type has no use for is validated and ignored; <c>permission_overwrites</c> is checked for its
     /// type and size only (M4-REST-05) and <c>available_tags</c>, <c>default_reaction_emoji</c> and <c>default_tag_setting</c> are
@@ -183,11 +183,10 @@ internal static class GuildValidators
             var root = document.RootElement;
             var errors = new FormErrors();
 
-            var type = FormValidation.ReadOptionalInteger(root, "type", int.MinValue, int.MaxValue, errors);
-            if (type is { } typeValue && typeValue != ChannelValidators.MediaChannelType && !ChannelValidators.GuildChannelTypes.Contains(typeValue))
+            // `type` first, alone: a value outside the enumeration cuts the rest of phase 1 (UR-004, second run; E15 of the amendment, extrapolated to creation).
+            if (!ChannelValidators.TryReadChannelType(root, out var type, out var typeError))
             {
-                FormValidation.AddChoices(errors, "type", ChannelValidators.GuildChannelTypes);
-                type = null;
+                return typeError;
             }
 
             var name = FormValidation.ReadOptionalString(root, "name", errors);
@@ -392,7 +391,8 @@ internal static class GuildValidators
         }
     }
 
-    // An image: absent leaves it, null removes it, a base64 data URI sets it, anything else is IMAGE_INVALID (like the user's avatar).
+    // An image: absent leaves it, null removes it, a base64 data URI sets it, a string that is no image is IMAGE_INVALID and a value that is not a
+    // string BASE_TYPE_BAD_TYPE (like the user's avatar).
     // Internal: the member routes (the guild avatar and banner of a member) read images the same way.
     internal static Change<string> ReadImage(JsonElement root, string name, FormErrors errors)
     {

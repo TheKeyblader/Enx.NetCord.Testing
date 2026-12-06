@@ -232,9 +232,11 @@ internal sealed class DiscordError
     }
 
     /// <summary>
-    /// 400 <c>50035</c> on <c>type</c>, <c>BASE_TYPE_CHOICES</c> "Value must be one of (0, 5).": the channel cannot become, or be created as, the requested type
-    /// (only text and announcement convert). The form is observed on Discord for a channel update (UR-004 § 2, 2026-12-03); the list is what the
-    /// fake accepts (ADR 0005, amendment 05C, § 5). Shared by <c>PATCH /channels/{channel_id}</c> and <c>POST /guilds/{guild_id}/channels</c>.
+    /// 400 <c>50035</c> on <c>type</c>, <c>BASE_TYPE_CHOICES</c> "Value must be one of (0,).": a text or announcement channel cannot become the requested type
+    /// (only text and announcement convert, and the bot turns a channel into an announcement channel only in a guild with <c>NEWS</c>, which no guild of
+    /// the fake has). Observed on Discord for a text channel of a guild without <c>NEWS</c> (UR-004 § 2 and second run, 2.a and 13.a, UR-065); the list is
+    /// the type of the channel plus the conversions the caller may make (ADR 0005, amendment 05C, revision M1-ADR-05G): <c>(0,)</c> for a text channel,
+    /// <c>(0, 5)</c> for an announcement channel (a choice of the fake). Used by <c>PATCH /channels/{channel_id}</c> only.
     /// </summary>
     /// <param name="choices">The values the field may take, ascending.</param>
     /// <returns>The error.</returns>
@@ -244,6 +246,15 @@ internal sealed class DiscordError
         FormValidation.AddChoices(errors, "type", choices.Items.AsSpan());
         return InvalidFormBody(errors);
     }
+
+    /// <summary>
+    /// 400 <c>50035</c> on <c>type</c>, <c>CHANNEL_TYPE_CHANGE_INVALID</c> "This channel's type cannot be changed" (no final period): the channel is of a
+    /// type that never converts (voice, observed; stage, category, forum and media, extrapolated) and the request asks for another type. Observed on
+    /// Discord for a voice channel (UR-004, second run, 11.b).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError ChannelTypeChangeInvalid()
+        => InvalidFormBody(new FormErrors().Add("type", "CHANNEL_TYPE_CHANGE_INVALID", "This channel's type cannot be changed"));
 
     /// <summary>
     /// Adds the errors of an empty guild channel name: <c>BASE_TYPE_BAD_LENGTH</c> "Must be between 1 and 100 in length." then
@@ -498,6 +509,7 @@ internal sealed class DiscordError
 
             // Hypotheses, see docs/parity/errors.md: the codes of these field errors are not documented by Discord.
             StateFailureKind.InvalidChannelType => InvalidChannelType(failure.Choices),
+            StateFailureKind.ChannelTypeNotChangeable => ChannelTypeChangeInvalid(),
             StateFailureKind.InvalidChannelParent => InvalidChannelParent(failure.Index),
             StateFailureKind.ChannelParentNotCategory => ChannelParentNotCategory(failure.Index),
             StateFailureKind.ChannelCannotHaveParent => ChannelCannotHaveParent(failure.Index),

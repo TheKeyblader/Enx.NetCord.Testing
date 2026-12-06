@@ -29,8 +29,11 @@ public sealed class ModifyChannelTypeTests
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
-    public async Task ModifyGuildChannelAsync_TextToAnnouncement_KeepsTheChannelAndItsMessages()
+    [Parity("50035")]
+    public async Task ModifyGuildChannelAsync_TextToAnnouncement_IsRefusedAsInAGuildWithoutNewsAndKeepsTheChannelAndItsMessages()
     {
+        // UR-004 § 2 and second run 2.a, 13.a (observed 2026-12-03): a text channel of a guild without NEWS does not become an announcement channel,
+        // BASE_TYPE_CHOICES "(0,)", even for {"type":5}. The fake behaves like such a guild until M4-REST-10 (UR-065).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var lobby = guild.Category("Lobby");
@@ -39,21 +42,22 @@ public sealed class ModifyChannelTypeTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var converted = await rest.ModifyGuildChannelAsync(general.Id, o => o.ChannelType = ChannelType.AnnouncementGuildChannel, cancellationToken: Ct);
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.ModifyGuildChannelAsync(general.Id, o => o.ChannelType = ChannelType.AnnouncementGuildChannel, cancellationToken: Ct));
 
-        var news = Assert.IsType<AnnouncementGuildChannel>(converted);
-        Assert.Equal((general.Id, "general", lobby.Id, 4, "hi", true), (news.Id, news.Name, news.ParentId, news.Position, news.Topic, news.Nsfw));
-        Assert.Equal(0, news.Slowmode); // an announcement channel has no slowmode (hypothesis, ADR 0013 lot C)
-        Assert.IsType<AnnouncementGuildChannel>(await rest.GetChannelAsync(general.Id, cancellationToken: Ct));
+        var error = Assert.Single(FieldErrors(exception, "type"));
+        Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (0,)."), (error.Code, error.Message));
+        var text = Assert.IsType<TextGuildChannel>(await rest.GetChannelAsync(general.Id, cancellationToken: Ct));
+        Assert.Equal((general.Id, "general", lobby.Id, 4, "hi", true, 30), (text.Id, text.Name, text.ParentId, text.Position, text.Topic, text.Nsfw, text.Slowmode));
         Assert.Equal("hello", (await rest.GetMessageAsync(general.Id, message, cancellationToken: Ct)).Content);
-        var change = Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
-        Assert.Equal((ChannelKind.GuildAnnouncement, 0), (change.Channel.Kind, change.Channel.RateLimitPerUser));
+        Assert.Empty(Drain(subscription));
     }
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
     public async Task ModifyGuildChannelAsync_AnnouncementToText_KeepsTheChannel()
     {
+        // The seed is not checked against NEWS: it is the way to get an announcement channel (revision M1-ADR-05G, § 5 of the decision).
         await using var discord = FakeDiscord.Create();
         var news = discord.Seed.Guild("Test").AnnouncementChannel("news", options: new() { Topic = "hi" });
         using var rest = discord.CreateRestClient();
@@ -67,39 +71,67 @@ public sealed class ModifyChannelTypeTests
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
+    public async Task ModifyGuildChannelAsync_AnnouncementToTextThenBack_IsOneWay()
+    {
+        // The fake's choice (E18 of the amendment 05C, to confirm in a Community guild: UR-010): 5 -> 0 is accepted, and the channel that
+        // became a text channel does not come back (a guild without NEWS, UR-065). Before the conversion the list holds both types.
+        await using var discord = FakeDiscord.Create();
+        var news = discord.Seed.Guild("Test").AnnouncementChannel("news");
+        using var rest = discord.CreateRestClient();
+
+        var listed = await Assert.ThrowsAsync<RestException>(
+            () => rest.ModifyGuildChannelAsync(news.Id, o => o.ChannelType = ChannelType.VoiceGuildChannel, cancellationToken: Ct));
+        Assert.Equal("Value must be one of (0, 5).", Assert.Single(FieldErrors(listed, "type")).Message);
+
+        Assert.IsType<TextGuildChannel>(await rest.ModifyGuildChannelAsync(news.Id, o => o.ChannelType = ChannelType.TextGuildChannel, cancellationToken: Ct));
+
+        var back = await Assert.ThrowsAsync<RestException>(
+            () => rest.ModifyGuildChannelAsync(news.Id, o => o.ChannelType = ChannelType.AnnouncementGuildChannel, cancellationToken: Ct));
+        Assert.Equal("Value must be one of (0,).", Assert.Single(FieldErrors(back, "type")).Message);
+        Assert.IsType<TextGuildChannel>(await rest.GetChannelAsync(news.Id, cancellationToken: Ct));
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
     public async Task ModifyGuildChannelAsync_ConversionWithOtherFields_PublishesOneChannelUpdated()
     {
         await using var discord = FakeDiscord.Create();
-        var general = discord.Seed.Guild("Test").TextChannel("general");
+        var news = discord.Seed.Guild("Test").AnnouncementChannel("news");
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
         await rest.ModifyGuildChannelAsync(
-            general.Id,
+            news.Id,
             o =>
             {
-                o.ChannelType = ChannelType.AnnouncementGuildChannel;
-                o.Name = "news";
+                o.ChannelType = ChannelType.TextGuildChannel;
+                o.Name = "general";
                 o.Topic = "headlines";
             },
             cancellationToken: Ct);
 
         var change = Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
-        Assert.Equal((ChannelKind.GuildAnnouncement, "news", "headlines"), (change.Channel.Kind, change.Channel.Name, change.Channel.Topic));
+        Assert.Equal((ChannelKind.GuildText, "general", "headlines"), (change.Channel.Kind, change.Channel.Name, change.Channel.Topic));
     }
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
-    public async Task ModifyGuildChannelAsync_TextToAnnouncementWithSlowmode_AppliesTheNewTypeAndIgnoresTheSlowmode()
+    [Parity("50035")]
+    public async Task ModifyGuildChannelAsync_TextToAnnouncementWithSlowmode_IsRefusedAndTheSlowmodeIsNotApplied()
     {
         await using var discord = FakeDiscord.Create();
-        var general = discord.Seed.Guild("Test").TextChannel("general");
+        var general = discord.Seed.Guild("Test").TextChannel("general", options: new() { Slowmode = 10 });
         using var rest = discord.CreateRestClient();
+        using var subscription = discord.State.SubscribeGateway();
 
-        var converted = await rest.ModifyGuildChannelAsync(
-            general.Id, o => { o.ChannelType = ChannelType.AnnouncementGuildChannel; o.Slowmode = 30; }, cancellationToken: Ct);
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.ModifyGuildChannelAsync(
+                general.Id, o => { o.ChannelType = ChannelType.AnnouncementGuildChannel; o.Slowmode = 30; }, cancellationToken: Ct));
 
-        Assert.Equal(0, Assert.IsType<AnnouncementGuildChannel>(converted).Slowmode);
+        Assert.Equal("BASE_TYPE_CHOICES", Assert.Single(FieldErrors(exception, "type")).Code);
+        Assert.Equal((ChannelKind.GuildText, 10), (discord.State.FindChannel(general.Id)!.Kind, discord.State.FindChannel(general.Id)!.RateLimitPerUser));
+        Assert.Empty(Drain(subscription));
     }
 
     [Fact]
@@ -141,17 +173,14 @@ public sealed class ModifyChannelTypeTests
     [InlineData(0, 14)]
     [InlineData(0, 15)]
     [InlineData(0, 16)]
+    [InlineData(0, 5)]
+    [InlineData(0, 1)]
+    [InlineData(0, 3)]
+    [InlineData(0, 10)]
     [InlineData(5, 2)]
     [InlineData(5, 15)]
-    [InlineData(2, 0)]
-    [InlineData(2, 13)]
-    [InlineData(13, 2)]
-    [InlineData(4, 5)]
-    [InlineData(15, 0)]
-    [InlineData(15, 16)]
-    [InlineData(16, 15)]
-    [InlineData(2, 14)]
-    public async Task SendRequest_PatchWithATypeThatIsNotATextAnnouncementConversion_Returns50035AndChangesNothing(int from, int to)
+    [InlineData(5, 1)]
+    public async Task SendRequest_PatchTypeOfAChannelThatConvertsToAnotherTypeOfTheDocs_Returns50035BaseTypeChoicesAndChangesNothing(int from, int to)
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -161,11 +190,45 @@ public sealed class ModifyChannelTypeTests
 
         var exception = await RefusedAsync(rest, channel.Id, $$"""{"type":{{to}},"name":"renamed"}""");
 
-        // UR-004 § 2 (observed 2026-12-03): the refusal is BASE_TYPE_CHOICES with what this channel may be, its own type first among them.
-        // Phase 2 judges it alone: the body is valid, so it is the only error. The list is the fake's own (UR-065: Discord, without NEWS, gave (0,)).
+        // UR-004 § 2 and second run 2.a, 13.a (observed 2026-12-03): the refusal is BASE_TYPE_CHOICES with what this channel may be, its own type
+        // first among them; a text channel of a guild without NEWS lists (0,), {"type":5} included. The fake behaves like such a guild (UR-065), and
+        // lists (0, 5) for an announcement channel (the fake's choice, E18). Phase 2 judges it alone: the body is valid, so it is the only error.
         var error = Assert.Single(FieldErrors(exception, "type"));
-        var expected = from is 0 or 5 ? "(0, 5)" : $"({from},)";
+        var expected = from == 0 ? "(0,)" : "(0, 5)";
         Assert.Equal(("BASE_TYPE_CHOICES", $"Value must be one of {expected}."), (error.Code, error.Message));
+        var stored = discord.State.FindChannel(channel.Id)!;
+        Assert.Equal(((ChannelKind)from, "subject"), (stored.Kind, stored.Name));
+        Assert.Empty(Drain(subscription));
+    }
+
+    [Theory]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
+    [InlineData(2, 0)]
+    [InlineData(2, 13)]
+    [InlineData(2, 14)]
+    [InlineData(2, 1)]
+    [InlineData(2, 10)]
+    [InlineData(13, 2)]
+    [InlineData(4, 5)]
+    [InlineData(4, 0)]
+    [InlineData(15, 0)]
+    [InlineData(15, 16)]
+    [InlineData(16, 15)]
+    public async Task SendRequest_PatchAnotherTypeOfAChannelThatNeverConverts_Returns50035ChannelTypeChangeInvalidAndChangesNothing(int from, int to)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var channel = discord.State.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, (ChannelKind)from, "subject")).Value;
+        using var rest = discord.CreateRestClient();
+        using var subscription = discord.State.SubscribeGateway();
+
+        var exception = await RefusedAsync(rest, channel.Id, $$"""{"type":{{to}},"name":"renamed"}""");
+
+        // UR-004, second run, 11.b (observed 2026-12-03 for a voice channel; stage, category, forum and media: extrapolation, UR-010): whatever the type
+        // asked for, CHANNEL_TYPE_CHANGE_INVALID without a final period, alone.
+        var error = Assert.Single(FieldErrors(exception, "type"));
+        Assert.Equal(("CHANNEL_TYPE_CHANGE_INVALID", "This channel's type cannot be changed"), (error.Code, error.Message));
         var stored = discord.State.FindChannel(channel.Id)!;
         Assert.Equal(((ChannelKind)from, "subject"), (stored.Kind, stored.Name));
         Assert.Empty(Drain(subscription));
@@ -173,18 +236,126 @@ public sealed class ModifyChannelTypeTests
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
-    [Parity("50035")]
-    public async Task SendRequest_PatchWithATypeOutsideTheEnumeration_ReturnsBaseTypeChoicesWithTheListOfTheSpec()
+    public async Task ModifyGuildChannelAsync_TypeOfAVoiceChannelToTheSameType_IsNotAChange()
     {
-        // E11 of the amendment 05C of ADR 0005 (PAR-ERR-03B): phase 1, with the enumeration of the spec as it is (it holds 14, not 16).
+        await using var discord = FakeDiscord.Create();
+        var voice = discord.Seed.Guild("Test").VoiceChannel("lounge");
+        using var rest = discord.CreateRestClient();
+
+        var updated = await rest.ModifyGuildChannelAsync(voice.Id, o => { o.ChannelType = ChannelType.VoiceGuildChannel; o.Name = "renamed"; }, cancellationToken: Ct);
+
+        Assert.Equal("renamed", Assert.IsType<VoiceGuildChannel>(updated).Name);
+    }
+
+    [Theory]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
+    [InlineData("99", "99")]
+    [InlineData("21", "21")]
+    [InlineData("6", "6")]
+    [InlineData("-1", "-1")]
+    [InlineData("4294967296", "4294967296")]
+    [InlineData("1e3", "1e3")]
+    [InlineData("99.0", "99.0")]
+    [InlineData("0.0", "0.0")]
+    [InlineData("\"x\"", "x")]
+    [InlineData("\"99\"", "99")]
+    [InlineData("\"\"", "")]
+    [InlineData("true", "true")]
+    [InlineData("[1]", "[1]")]
+    [InlineData("{\"a\":1}", "{\"a\":1}")]
+    public async Task SendRequest_PatchWithATypeOutsideTheEnumerationOfTheDocs_Returns50035EnumTypeCoerceAlone(string type, string shown)
+    {
+        // UR-004, second run, 7.a and 7.b (99 and the like observed 2026-12-03; the other malformed values are extrapolated, MP-UR004C): phase 1,
+        // ENUM_TYPE_COERCE with the value quoted, alone in the tree: no NUMBER_TYPE_*, no BASE_TYPE_CHOICES, and the empty name is not judged.
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var exception = await RefusedAsync(rest, general.Id, """{"type":1}""");
+        var exception = await RefusedAsync(rest, general.Id, $$"""{"name":"","type":{{type}}}""");
 
         var error = Assert.Single(FieldErrors(exception, "type"));
-        Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (0, 2, 4, 5, 13, 14, 15)."), (error.Code, error.Message));
+        Assert.Equal(("ENUM_TYPE_COERCE", $"Value \"{shown}\" is not a valid enum value."), (error.Code, error.Message));
+        Assert.False(HasFieldError(exception, "name"));
+        Assert.Equal("general", discord.State.FindChannel(general.Id)!.Name);
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
+    public async Task ModifyGuildChannelAsync_TypeOutsideTheEnumerationWithEveryOtherFieldInvalid_ReportsTheTypeAlone()
+    {
+        // UR-004, second run, 7.a: the other fields are not even validated (only type cuts phase 1).
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.ModifyGuildChannelAsync(
+                general.Id,
+                o =>
+                {
+                    o.Name = string.Empty;
+                    o.Slowmode = -1;
+                    o.ChannelType = (ChannelType)99;
+                },
+                cancellationToken: Ct));
+
+        var type = Assert.Single(FieldErrors(exception, "type"));
+        Assert.Equal(("ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value."), (type.Code, type.Message));
+        Assert.False(HasFieldError(exception, "name"));
+        Assert.False(HasFieldError(exception, "rate_limit_per_user"));
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
+    public async Task SendRequest_PatchWithADecimalStringType_IsAcceptedLikeTheNumber()
+    {
+        // UR-004, second run: the decimal writing of one of the thirteen types is tolerated ("0" is the type of a text channel, a change of nothing).
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        using var json = await PatchAsync(rest, general.Id, """{"type":"0","name":"renamed"}""");
+
+        Assert.Equal(("renamed", 0), (json.RootElement.GetProperty("name").GetString(), json.RootElement.GetProperty("type").GetInt32()));
+    }
+
+    [Theory]
+    [Parity("PATCH /channels/{channel_id}")]
+    [InlineData("null")]
+    [InlineData("0")]
+    public async Task SendRequest_PatchWithANullOrCurrentType_ChangesNothing(string type)
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        using var subscription = discord.State.SubscribeGateway();
+
+        using var json = await PatchAsync(rest, general.Id, $$"""{"type":{{type}}}""");
+
+        Assert.Equal(0, json.RootElement.GetProperty("type").GetInt32());
+        Assert.Empty(Drain(subscription));
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
+    public async Task ModifyGuildChannelAsync_TypeOutsideTheEnumeration_DoesNotConsumeAnInterceptedEffect()
+    {
+        // A request refused in phase 1 is not one the handler would have received: the rule waits for the next eligible attempt.
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        using var rule = discord.Rest.Intercept("PATCH /channels/{channel_id}", RestEffect.Error(HttpStatusCode.BadGateway));
+
+        var refused = await Assert.ThrowsAsync<RestException>(
+            () => rest.ModifyGuildChannelAsync(general.Id, o => o.ChannelType = (ChannelType)99, cancellationToken: Ct));
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+
+        var intercepted = await Assert.ThrowsAsync<RestException>(
+            () => rest.ModifyGuildChannelAsync(general.Id, o => o.Name = "renamed", cancellationToken: Ct));
+        Assert.Equal(HttpStatusCode.BadGateway, intercepted.StatusCode);
     }
 
     [Fact]

@@ -75,7 +75,9 @@ internal readonly record struct ChannelTraits(
 
     /// <summary>
     /// The kinds a guild channel of the kind converts to, the kind itself excluded (ADR 0013, § 5): the only conversion is text &lt;-&gt; announcement.
-    /// M4-REST-10 filters it by the guild's <c>NEWS</c> feature. The source of the <c>type</c> list of <c>BASE_TYPE_CHOICES</c> (ADR 0005, amendment 05C, § 5).
+    /// This is the reading <em>by kind</em>: it tells a channel that converts (<c>BASE_TYPE_CHOICES</c>) from one that never does
+    /// (<c>CHANNEL_TYPE_CHANGE_INVALID</c>). What a guild lets a caller convert to is the other reading, in the state (<c>CanBecome</c>: the bot
+    /// turns a channel into an announcement channel only in a guild with <c>NEWS</c>, ADR 0005, amendment 05C, revision M1-ADR-05G).
     /// </summary>
     /// <param name="kind">The kind of the channel.</param>
     /// <returns>The kinds it can become; empty for every other kind.</returns>
@@ -87,15 +89,17 @@ internal readonly record struct ChannelTraits(
     };
 
     /// <summary>
-    /// The values <c>type</c> may take in a request about a guild channel of this kind: the kind itself and the kinds it converts to, ascending
-    /// (<c>(0, 5)</c> for a text channel, <c>(2,)</c> for a voice channel).
+    /// The values <c>type</c> may take in a request about a guild channel of this kind: the kind itself and the conversions the caller is allowed in the
+    /// guild, ascending (<c>(0,)</c> for a text channel of a guild without <c>NEWS</c>, <c>(0, 5)</c> for an announcement channel). Call it only for a kind
+    /// that converts (<see cref="ConvertibleTo"/> is not empty): a channel that never converts is <c>CHANNEL_TYPE_CHANGE_INVALID</c>, not a list.
     /// </summary>
     /// <param name="kind">The kind of the channel.</param>
+    /// <param name="allowedConversions">The kinds of <see cref="ConvertibleTo"/> the guild lets the caller convert to.</param>
     /// <returns>The values, ascending.</returns>
-    internal static EquatableArray<int> TypeChoicesOf(ChannelKind kind)
+    internal static EquatableArray<int> TypeChoicesOf(ChannelKind kind, ReadOnlySpan<ChannelKind> allowedConversions)
     {
         var values = new List<int> { (int)kind };
-        foreach (var target in ConvertibleTo(kind))
+        foreach (var target in allowedConversions)
         {
             values.Add((int)target);
         }
@@ -103,13 +107,6 @@ internal readonly record struct ChannelTraits(
         values.Sort();
         return EquatableArray<int>.From(values);
     }
-
-    /// <summary>The values <c>type</c> may take when a guild channel is created: every kind of a guild channel the fake models, ascending (ADR 0005, amendment 05C, § 5).</summary>
-    internal static EquatableArray<int> CreatableTypeChoices { get; } = EquatableArray<int>.From(
-        Enum.GetValues<ChannelKind>()
-            .Where(kind => Of(kind).Family != ChannelFamily.Private)
-            .Select(kind => (int)kind)
-            .Order());
 
     /// <summary>Gets the traits of a channel kind.</summary>
     /// <param name="kind">The kind.</param>

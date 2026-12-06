@@ -63,7 +63,7 @@ public sealed class GuildStateTests
             StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildStageVoice, "s", Voice: new VoiceSettings(64000, 10001, null, null)));
 
         Assert.Equal(
-            [StateFailureKind.InvalidChannelType, StateFailureKind.InvalidChannelParent, StateFailureKind.InvalidChannelName, StateFailureKind.InvalidChannelTopic, StateFailureKind.ChannelBitrateTooHigh, StateFailureKind.InvalidChannelUserLimit],
+            [StateFailureKind.CannotExecuteOnChannelType, StateFailureKind.InvalidChannelParent, StateFailureKind.InvalidChannelName, StateFailureKind.InvalidChannelTopic, StateFailureKind.ChannelBitrateTooHigh, StateFailureKind.InvalidChannelUserLimit],
             new[] { type.Failure.Kind, parent.Failure.Kind, name.Failure.Kind, topic.Failure.Kind, bitrate.Failure.Kind, userLimit.Failure.Kind });
         Assert.Equal(10000, userLimit.Failure.Limit);
         Assert.Empty(state.ListGuildChannels(StateCaller.Fixture, guild.Id).Value);

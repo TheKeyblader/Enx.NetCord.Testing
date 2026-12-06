@@ -20,8 +20,8 @@ internal sealed partial class FakeDiscordState
     /// <param name="input">The channel to create.</param>
     /// <returns>
     /// The channel, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/>,
-    /// <see cref="StateFailureKind.MaxGuildChannels"/>, <see cref="StateFailureKind.InvalidChannelType"/> (a private channel, or a value that is
-    /// not a channel type; <see cref="StateFailure.Choices"/> lists the types the fake creates), <see cref="StateFailureKind.InvalidChannelParent"/>, <see cref="StateFailureKind.ChannelParentNotCategory"/>,
+    /// <see cref="StateFailureKind.MaxGuildChannels"/>, <see cref="StateFailureKind.CannotExecuteOnChannelType"/> (a private channel, or a value that is
+    /// no guild channel the fake models: 14, 10 to 12), <see cref="StateFailureKind.InvalidChannelParent"/>, <see cref="StateFailureKind.ChannelParentNotCategory"/>,
     /// <see cref="StateFailureKind.ChannelCannotHaveParent"/>, <see cref="StateFailureKind.ChannelParentFull"/>,
     /// <see cref="StateFailureKind.InvalidChannelName"/>, <see cref="StateFailureKind.InvalidChannelTopic"/>,
     /// <see cref="StateFailureKind.ChannelBitrateTooHigh"/> or <see cref="StateFailureKind.InvalidChannelUserLimit"/>.
@@ -47,8 +47,9 @@ internal sealed partial class FakeDiscordState
 
             if (!Enum.IsDefined(input.Kind) || ChannelTraits.Of(input.Kind).Family == ChannelFamily.Private)
             {
-                // BASE_TYPE_CHOICES lists the types the fake creates (E10 of the amendment, a hypothesis).
-                return new StateFailure(StateFailureKind.InvalidChannelType, guild.Id, Choices: ChannelTraits.CreatableTypeChoices);
+                // A type of the docs that is no guild channel the fake models (14 observed; 1, 3, 10 to 12): 400 50024, without an errors tree
+                // (UR-004, second run, 12.b; ADR 0005, amendment 05C, revision M1-ADR-05F). The structural validator already refused the other values.
+                return new StateFailure(StateFailureKind.CannotExecuteOnChannelType, guild.Id);
             }
 
             var traits = ChannelTraits.Of(input.Kind);
@@ -159,18 +160,20 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Applies a partial update to a guild channel (ADR 0013). A change is committed (and one <see cref="ChannelUpdated"/> published)
     /// only when at least one value actually differs. A DM channel has nothing to update: it is returned as it is, with no change.
-    /// For a guild channel every refusal comes before the first write, in this order: the type (only text &lt;-&gt; announcement converts),
+    /// For a guild channel every refusal comes before the first write, in this order: the type (only text &lt;-&gt; announcement converts, and the
+    /// <paramref name="caller"/> decides too: the bot converts to an announcement channel only in a guild with <c>NEWS</c>, which no guild of the fake
+    /// has, UR-065; a channel that never converts refuses any other type),
     /// the parent (the four invariants of § 2; the current parent, or no parent for a channel without one, changes nothing and is
     /// not checked), the name (not empty), the topic, the bitrate, the user limit. The conversion applies first, so the other fields
     /// are checked and applied against the new type; a field the type has no use for is ignored. A group DM takes only <c>name</c> (empty clears
-    /// it) and <c>icon</c> (<c>null</c> removes it; ADR 0014, § 4). A refused <c>type</c> carries the values the channel may take in
-    /// <see cref="StateFailure.Choices"/> (its own type and its conversions, ascending).
+    /// it) and <c>icon</c> (<c>null</c> removes it; ADR 0014, § 4). A refused <c>type</c> of a channel that converts carries the values the channel may take in
+    /// <see cref="StateFailure.Choices"/> (its own type and the conversions the caller may make, ascending).
     /// </summary>
     /// <param name="caller">The caller; the bot is refused a channel of a guild it is not a member of.</param>
     /// <param name="input">The update.</param>
     /// <returns>
     /// The channel after the update, <see cref="StateFailureKind.UnknownChannel"/>, <see cref="StateFailureKind.MissingAccess"/>,
-    /// <see cref="StateFailureKind.InvalidChannelType"/>, <see cref="StateFailureKind.InvalidChannelParent"/>,
+    /// <see cref="StateFailureKind.InvalidChannelType"/>, <see cref="StateFailureKind.ChannelTypeNotChangeable"/>, <see cref="StateFailureKind.InvalidChannelParent"/>,
     /// <see cref="StateFailureKind.ChannelParentNotCategory"/>, <see cref="StateFailureKind.ChannelCannotHaveParent"/>,
     /// <see cref="StateFailureKind.ChannelParentFull"/>, <see cref="StateFailureKind.InvalidChannelName"/>,
     /// <see cref="StateFailureKind.InvalidChannelTopic"/>, <see cref="StateFailureKind.ChannelBitrateTooHigh"/> or
@@ -198,10 +201,18 @@ internal sealed partial class FakeDiscordState
                 var kind = channel.Kind;
                 if (input.Type is { } type && type != (int)kind)
                 {
-                    if (!TryConvertKind(kind, type, out kind))
+                    // A channel that never converts (voice, stage, category, forum, media) refuses any other type (UR-004, second run, 11.b).
+                    if (ChannelTraits.ConvertibleTo(kind).IsEmpty)
                     {
-                        // BASE_TYPE_CHOICES lists what this channel may be: its own type and its conversions, ascending (UR-004 § 2).
-                        return new StateFailure(StateFailureKind.InvalidChannelType, channel.Id, Choices: ChannelTraits.TypeChoicesOf(kind));
+                        return new StateFailure(StateFailureKind.ChannelTypeNotChangeable, channel.Id);
+                    }
+
+                    // A channel that converts: BASE_TYPE_CHOICES lists what this channel may be, its own type and the conversions the guild
+                    // lets the caller make, ascending (UR-004 § 2, UR-065).
+                    var allowed = AllowedConversions(caller, guild, kind);
+                    if (!TryConvertKind(kind, type, allowed, out kind))
+                    {
+                        return new StateFailure(StateFailureKind.InvalidChannelType, channel.Id, Choices: ChannelTraits.TypeChoicesOf(kind, allowed));
                     }
                 }
 
@@ -363,12 +374,45 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Converts a channel kind to the requested type when <see cref="ChannelTraits.ConvertibleTo"/> allows it (text &lt;-&gt; announcement, ADR 0013,
-    /// § 5); any other target, type 14 included, is refused and <paramref name="to"/> stays the current kind.
+    /// The conversions of <see cref="ChannelTraits.ConvertibleTo"/> (the reading by kind) that <see cref="CanBecome"/> lets the caller make in the
+    /// guild (the reading by guild), in the order of <see cref="ChannelTraits.ConvertibleTo"/>.
     /// </summary>
-    private static bool TryConvertKind(ChannelKind from, int requested, out ChannelKind to)
+    private static ChannelKind[] AllowedConversions(StateCaller caller, GuildEntity guild, ChannelKind kind)
     {
-        foreach (var target in ChannelTraits.ConvertibleTo(from))
+        var allowed = new List<ChannelKind>();
+        foreach (var target in ChannelTraits.ConvertibleTo(kind))
+        {
+            if (CanBecome(caller, guild, target))
+            {
+                allowed.Add(target);
+            }
+        }
+
+        return [.. allowed];
+    }
+
+    /// <summary>
+    /// Whether a caller may turn a channel of the guild into the kind (ADR 0005, amendment 05C, revision M1-ADR-05G; UR-065). The bot turns a channel
+    /// into an announcement channel only in a guild with the <c>NEWS</c> feature; a <see cref="StateCaller.Fixture"/> caller (seed, test commands) is
+    /// not checked, like the visibility of a guild (amendment 04B of ADR 0004): this is a control on what the bot asks, not an invariant of the state.
+    /// The single place where the conversion depends on the guild.
+    /// </summary>
+    private static bool CanBecome(StateCaller caller, GuildEntity guild, ChannelKind target)
+        => caller == StateCaller.Fixture || target != ChannelKind.GuildAnnouncement || HasNewsFeature(guild);
+
+    /// <summary>
+    /// The single place that says no guild has the <c>NEWS</c> feature: guild features are not modeled before M4-REST-10 (UR-065), so the fake
+    /// behaves like a guild without it, the common case of a test guild and the only one observed. M4-REST-10 reads the features of the guild here.
+    /// </summary>
+    private static bool HasNewsFeature(GuildEntity guild) => false;
+
+    /// <summary>
+    /// Converts a channel kind to the requested type when it is one of the allowed conversions (text &lt;-&gt; announcement, ADR 0013, § 5);
+    /// any other target is refused and <paramref name="to"/> stays the current kind.
+    /// </summary>
+    private static bool TryConvertKind(ChannelKind from, int requested, ReadOnlySpan<ChannelKind> allowed, out ChannelKind to)
+    {
+        foreach (var target in allowed)
         {
             if ((int)target == requested)
             {

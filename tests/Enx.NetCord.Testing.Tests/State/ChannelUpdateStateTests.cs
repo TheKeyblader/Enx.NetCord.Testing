@@ -174,14 +174,10 @@ public sealed class ChannelUpdateStateTests
     [Theory]
     [InlineData(0, new[] { 0, 5 })]
     [InlineData(5, new[] { 0, 5 })]
-    [InlineData(2, new[] { 2 })]
-    [InlineData(13, new[] { 13 })]
-    [InlineData(4, new[] { 4 })]
-    [InlineData(15, new[] { 15 })]
-    [InlineData(16, new[] { 16 })]
-    public void UpdateChannel_RefusedType_CarriesTheTypeOfTheChannelAndItsConversionsAscending(int kind, int[] expected)
+    public void UpdateChannel_RefusedTypeOfAFixtureCaller_CarriesTheTypeOfTheChannelAndItsConversionsAscending(int kind, int[] expected)
     {
-        // ADR 0005, amendment 05C, § 5 (O3, observed UR-004 § 2: the list is what this channel may be); 99 is neither.
+        // ADR 0005, amendment 05C, § 5 (observed UR-004 § 2: the list is what this channel may be); a fixture caller is not checked against NEWS
+        // (revision M1-ADR-05G, UR-065), so its list holds every conversion of the kind; 99 is neither.
         var (state, guild) = NewGuild();
         var channel = Create(state, guild.Id, (ChannelKind)kind, "subject");
 
@@ -189,6 +185,87 @@ public sealed class ChannelUpdateStateTests
 
         Assert.Equal(StateFailureKind.InvalidChannelType, result.Failure.Kind);
         Assert.Equal(expected, result.Failure.Choices.Items.AsEnumerable());
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(13)]
+    [InlineData(4)]
+    [InlineData(15)]
+    [InlineData(16)]
+    public void UpdateChannel_AnotherTypeOnAKindThatNeverConverts_IsChannelTypeNotChangeable(int kind)
+    {
+        // UR-004, second run, 11.b (voice observed; stage, category, forum and media extrapolated, UR-010): whatever the type asked for, for any caller.
+        var (state, guild) = NewGuild();
+        var channel = Create(state, guild.Id, (ChannelKind)kind, "subject");
+
+        foreach (var type in new[] { 0, 5, 99 })
+        {
+            Assert.Equal(
+                new StateFailure(StateFailureKind.ChannelTypeNotChangeable, channel.Id),
+                state.UpdateChannel(StateCaller.Fixture, new UpdateChannelInput(channel.Id, Type: type)).Failure);
+        }
+
+        // The current type is not a change.
+        Assert.True(state.UpdateChannel(StateCaller.Fixture, new UpdateChannelInput(channel.Id, Type: kind)).IsSuccess);
+    }
+
+    [Fact]
+    public async Task UpdateChannel_TextToAnnouncementByTheBot_IsInvalidChannelTypeListingOnlyText()
+    {
+        // The bot is not a fixture: the fake behaves like a guild without NEWS (UR-004 § 2 and second run 2.a, 13.a; UR-065).
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var subscription = discord.State.SubscribeGateway();
+
+        foreach (var type in new[] { 5, 2, 1 })
+        {
+            var result = discord.State.UpdateChannel(StateCaller.Bot, new UpdateChannelInput(general.Id, Type: type, Name: "renamed"));
+
+            Assert.Equal(
+                new StateFailure(StateFailureKind.InvalidChannelType, general.Id, Choices: EquatableArray<int>.From([0])),
+                result.Failure);
+        }
+
+        Assert.Equal("general", discord.State.FindChannel(general.Id)!.Name);
+        Assert.Equal(ChannelKind.GuildText, discord.State.FindChannel(general.Id)!.Kind);
+        Assert.Empty(Drain(subscription));
+    }
+
+    [Fact]
+    public async Task UpdateChannel_AnnouncementByTheBot_ListsBothTypesAndConvertsToTextOneWay()
+    {
+        // The fake's choice (E18, to confirm in a Community guild: UR-010): the entry into type 5 is what NEWS gives, 5 -> 0 is accepted.
+        await using var discord = FakeDiscord.Create();
+        var news = discord.Seed.Guild("Test").AnnouncementChannel("news");
+        using var subscription = discord.State.SubscribeGateway();
+
+        var refused = discord.State.UpdateChannel(StateCaller.Bot, new UpdateChannelInput(news.Id, Type: 2));
+        Assert.Equal(
+            new StateFailure(StateFailureKind.InvalidChannelType, news.Id, Choices: EquatableArray<int>.From([0, 5])),
+            refused.Failure);
+        Assert.Empty(Drain(subscription));
+
+        var converted = discord.State.UpdateChannel(StateCaller.Bot, new UpdateChannelInput(news.Id, Type: 0)).Value;
+        Assert.Equal(ChannelKind.GuildText, converted.Kind);
+        Assert.Equal(ChannelKind.GuildText, Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription))).Channel.Kind);
+
+        // Now a text channel: it does not come back.
+        Assert.Equal(
+            new StateFailure(StateFailureKind.InvalidChannelType, news.Id, Choices: EquatableArray<int>.From([0])),
+            discord.State.UpdateChannel(StateCaller.Bot, new UpdateChannelInput(news.Id, Type: 5)).Failure);
+    }
+
+    [Fact]
+    public async Task UpdateChannel_TextToAnnouncementByAFixtureCaller_StillConverts()
+    {
+        // The filter is a check on what the bot asks, not an invariant of the state: the seed and the test commands are not subject to it.
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+
+        var result = discord.State.UpdateChannel(StateCaller.Fixture, new UpdateChannelInput(general.Id, Type: 5)).Value;
+
+        Assert.Equal(ChannelKind.GuildAnnouncement, result.Kind);
     }
 
     [Fact]
@@ -203,9 +280,11 @@ public sealed class ChannelUpdateStateTests
     }
 
     [Fact]
-    public void CreatableTypeChoices_IsEveryGuildChannelKindAscending()
+    public void TypeChoicesOf_TheKindAndItsAllowedConversions_AreAscending()
     {
-        Assert.Equal([0, 2, 4, 5, 13, 15, 16], ChannelTraits.CreatableTypeChoices.Items.AsEnumerable());
+        Assert.Equal([0, 5], ChannelTraits.TypeChoicesOf(ChannelKind.GuildText, [ChannelKind.GuildAnnouncement]).Items.AsEnumerable());
+        Assert.Equal([0], ChannelTraits.TypeChoicesOf(ChannelKind.GuildText, []).Items.AsEnumerable());
+        Assert.Equal([0, 5], ChannelTraits.TypeChoicesOf(ChannelKind.GuildAnnouncement, [ChannelKind.GuildText]).Items.AsEnumerable());
     }
 
     [Fact]

@@ -161,6 +161,7 @@ public sealed class DiscordErrorTests
     [Theory]
     [Parity("50035")]
     [InlineData(new[] { 0, 5 }, "Value must be one of (0, 5).")]
+    [InlineData(new[] { 0 }, "Value must be one of (0,).")]
     [InlineData(new[] { 2 }, "Value must be one of (2,).")]
     public void FromStateFailure_InvalidChannelType_IsBaseTypeChoicesWithTheListOfTheFailure(int[] choices, string message)
     {
@@ -173,6 +174,19 @@ public sealed class DiscordErrorTests
         using var json = JsonDocument.Parse(error.ToJson());
         var field = json.RootElement.GetProperty("errors").GetProperty("type").GetProperty("_errors").EnumerateArray().Single();
         Assert.Equal(("BASE_TYPE_CHOICES", message), (field.GetProperty("code").GetString(), field.GetProperty("message").GetString()));
+    }
+
+    [Fact]
+    [Parity("50035")]
+    public void FromStateFailure_ChannelTypeNotChangeable_IsChannelTypeChangeInvalidWithoutAFinalPeriod()
+    {
+        // UR-004, second run, 11.b (observed 2026-12-03, probe): 400 50035, type, CHANNEL_TYPE_CHANGE_INVALID.
+        var error = DiscordError.FromStateFailure(new StateFailure(StateFailureKind.ChannelTypeNotChangeable, 1));
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50035), (error.Status, error.Code));
+        using var json = JsonDocument.Parse(error.ToJson());
+        var field = json.RootElement.GetProperty("errors").GetProperty("type").GetProperty("_errors").EnumerateArray().Single();
+        Assert.Equal(("CHANNEL_TYPE_CHANGE_INVALID", "This channel's type cannot be changed"), (field.GetProperty("code").GetString(), field.GetProperty("message").GetString()));
     }
 
     [Fact]
