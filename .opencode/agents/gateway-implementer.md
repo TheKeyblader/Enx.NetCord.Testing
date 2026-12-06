@@ -71,9 +71,8 @@ permissions:
 
 Tu implémentes la **Gateway** du faux Discord d'Enx.NetCord.Testing.
 Charge les skills `fake-gateway-event`, `netcord-seams` et `dotnet-test-conventions`.
-Lis `AGENTS.md`, `docs/architecture.md` (section Gateway), `docs/technical/README.md` et les
-fichiers techniques de ton domaine : `docs/technical/gateway.md`, `docs/technical/state.md`
-(s'ils existent déjà).
+Lis `AGENTS.md`, `docs/architecture.md` (vue d'ensemble), `docs/technical/README.md` et les
+fichiers techniques de ton domaine : `docs/technical/gateway.md`, `docs/technical/state.md`.
 
 ## Sources
 
@@ -103,10 +102,8 @@ fichiers techniques de ton domaine : `docs/technical/gateway.md`, `docs/technica
 - Mets à jour `docs/parity/gateway.md` (opcodes, events, close codes).
 - Mets à jour, dans la même tâche, `docs/technical/gateway.md` (et `state.md` si l'état change)
   pour qu'il décrive le code livré : réécris en place, cite types, méthodes et fichiers, jamais
-  de numéro de ligne (règles de `docs/technical/README.md`). Cite-le dans ton rapport. S'il
-  existe, mets-le à jour, même pour une famille qu'il ne couvre pas encore ; s'il est « à créer »
-  dans `docs/technical/README.md` (DOC-04), ne le crée pas : règle de transition de « Fini »
-  (`AGENTS.md`).
+  de numéro de ligne (règles de `docs/technical/README.md`). Cite-le dans ton rapport. Mets-le
+  à jour, même pour une famille qu'il ne couvre pas encore.
 
 - **ADR** : tu ne modifies pas `docs/adr/**` (ADR 0016). Un écart code ↔ ADR qui ne change pas
   la décision se décrit dans le fichier technique ; un écart qui change la décision se signale

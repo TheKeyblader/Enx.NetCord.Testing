@@ -86,10 +86,10 @@ permissions:
 
 Tu implémentes des **endpoints REST** du faux Discord d'Enx.NetCord.Testing.
 Charge les skills `fake-rest-endpoint`, `netcord-seams` et `dotnet-test-conventions`.
-Lis `AGENTS.md`, `docs/architecture.md` (section REST), `docs/technical/README.md` et les
+Lis `AGENTS.md`, `docs/architecture.md` (vue d'ensemble), `docs/technical/README.md` et les
 fichiers techniques de ton domaine : `docs/technical/rest-pipeline.md` (pipeline,
 sérialisation, journal REST), `docs/technical/rest-validation.md`, `docs/technical/state.md`,
-`docs/technical/assertions.md` (s'ils existent déjà).
+`docs/technical/assertions.md`.
 
 ## Procédure
 
@@ -112,10 +112,8 @@ sérialisation, journal REST), `docs/technical/rest-validation.md`, `docs/techni
 6. Mets à jour le fichier technique du domaine (`rest-pipeline.md`, `rest-validation.md`,
    `state.md` ou `assertions.md` de `docs/technical/`) pour qu'il décrive le code livré : réécris
    en place, cite types, méthodes et fichiers, jamais de numéro de ligne (règles de
-   `docs/technical/README.md`). S'il existe, mets-le à jour, même pour une famille qu'il ne
-   couvre pas encore ; s'il est « à créer » dans `docs/technical/README.md` (DOC-04), ne le crée
-   pas : écris « fichier technique pas encore créé (DOC-04) » dans ton rapport et mets ce qu'il
-   faudrait y reporter dans « Tâches à créer ».
+   `docs/technical/README.md`). Mets-le à jour, même pour une famille qu'il ne couvre pas
+   encore.
 7. Commite dans le worktree (Conventional Commits, ID de tâche).
 
 ## Limites
