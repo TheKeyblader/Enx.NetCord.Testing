@@ -1,7 +1,9 @@
 # 0015 — Outil de sonde contre le vrai Discord
 
-- **Statut** : Proposée
+- **Statut** : Acceptée
 - **Date** : 2026-12-03
+- **Acceptation** : 2026-12-06, par l'utilisateur (MP-ADR-15B) : UR-055 à UR-059 et UR-061
+  validés en session, sans changement de fond
 - **Auteur** : agent `architect` (demande de l'utilisateur du 2026-12-03)
 - **Tâches liées** : MP-ADR-15, MP-ADR-15A, MP-00 à MP-05 ; créées : MP-01A, MP-01B, MP-00B,
   MP-04B, MP-06 ; ajoutées par MP-ADR-15A : MP-00C, OPS-01
@@ -10,7 +12,11 @@
   (partage de `tests/`, valeur d'une observation). Retouches en place, chacune signalée par une
   note ; aucune décision de fond ne change. Ce n'est pas l'« amendement 15A » du § 8, qui reste
   à écrire pour MP-06.
-- **Points utilisateur** (`docs/user-review.md`) : à attribuer par l'orchestrateur, voir
+- **Points utilisateur** (`docs/user-review.md`) : UR-055 (l'ADR ; consignes de la console en
+  anglais), UR-056 (jeton jamais stocké, exécution réelle hors d'OpenCode), UR-057 (bot dédié),
+  UR-058 (journaux avec IDs réels), UR-059 (jetons de bot seulement) et UR-061 (l'observé
+  l'emporte sur les docs qu'il contredit), validés le 2026-12-06 ; UR-060
+  (`compress=uncompressed`, test manuel) reste ouvert ; voir
   [Points utilisateur](#points-utilisateur)
 
 > Les numéros 0010 et 0011 restent réservés à `M5-ADR-10` et `M7-ADR-11` : le saut de 0014 à
@@ -935,9 +941,9 @@ relu ligne à ligne et cité dans le verdict.
 - **`docs/parity/README.md`** : la règle d'or « la référence est Discord (spec + docs) » gagne
   une troisième source, l'observation datée du vrai Discord.
   - Elle tranche ce que spec et docs laissent ouvert, et **l'emporte si elle les contredit** :
-    arbitrage de l'orchestrateur (UR-061, ouvert), repris par `docs/parity/README.md`. La
-    divergence est alors notée dans la ligne de parité, avec la date, et signalée au rapport
-    d'audit et dans un point utilisateur.
+    arbitrage de l'orchestrateur (UR-061, validé le 2026-12-06), repris par
+    `docs/parity/README.md`. La divergence est alors notée dans la ligne de parité, avec la
+    date, et signalée au rapport d'audit et dans un point utilisateur.
   - Elle prime sur un tiers (fauxcord, souvenirs).
   - Une observation obtenue par la procédure manuelle du point (`curl`, petit bot) vaut aussi ;
     la sonde est préférée, pour son relevé complet et rejouable.
@@ -945,11 +951,11 @@ relu ligne à ligne et cité dans le verdict.
     sont pas commités.
 
   > **Précision (MP-ADR-15A, 2026-12-03).** Arbitrages de l'orchestrateur à la relecture de
-  > MP-00B, soumis à l'utilisateur par UR-061 (ouvert). La version initiale ne donnait à
-  > l'observation que les points laissés ouverts par la spec et les docs, ne reconnaissait que
-  > la sonde, et ne fixait pas le début de la « Réponse ». `docs/parity/README.md` porte la
-  > règle et sa nuance : une divergence se signale au rapport d'audit et dans un point
-  > utilisateur.
+  > MP-00B, soumis à l'utilisateur par UR-061, qu'il a validé le 2026-12-06 (MP-ADR-15B). La
+  > version initiale ne donnait à l'observation que les points laissés ouverts par la spec et
+  > les docs, ne reconnaissait que la sonde, et ne fixait pas le début de la « Réponse ».
+  > `docs/parity/README.md` porte la règle et sa nuance : une divergence se signale au rapport
+  > d'audit et dans un point utilisateur.
 - **Vision.** Rien ne change dans le package : il reste sans réseau et déterministe. L'outil
   est le seul endroit du dépôt qui parle à Discord, et il n'est ni référencé ni publié.
 
@@ -1373,6 +1379,12 @@ de la Gateway (§ 3), au premier lancement de MP-03.
 ## Points utilisateur
 
 À reporter par l'orchestrateur dans `docs/user-review.md`.
+
+> **Acceptation (MP-ADR-15B, 2026-12-06).** Les points ci-dessous sont reportés sous UR-055 à
+> UR-060, et l'arbitrage du § 10 sous UR-061. L'utilisateur a validé en session, le 2026-12-06,
+> UR-055 à UR-059 et UR-061 : l'ADR passe « Acceptée », sans changement de fond. Les consignes
+> de la console restent en anglais. UR-060 (`compress=uncompressed`) reste ouvert jusqu'au
+> premier lancement de MP-03. La liste est gardée telle qu'elle a été proposée.
 
 - **Outil dans la solution, trois paquets `Microsoft.Extensions.Configuration*`** (`décision`) :
   compilé par la CI, jamais exécuté par elle ; `tools/` soumis à la règle des dépendances.

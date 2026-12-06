@@ -426,7 +426,7 @@
 - `tools/generate-route-inventory.py` : dérive `Rest/RouteInventory.g.cs` de la spec épinglée
   ([ADR 0005](adr/0005-rest-routing-and-pipeline.md), `docs/parity/sources.md`).
 - `tools/Enx.NetCord.Testing.Probe/` ([ADR 0015 — Outil de sonde](adr/0015-real-discord-probe-tool.md),
-  **proposée**) : console `net10.0` qui déroule les points `test-manuel` de
+  **acceptée**) : console `net10.0` qui déroule les points `test-manuel` de
   `docs/user-review.md` contre le **vrai** Discord. C'est le seul endroit du dépôt qui parle à
   Discord. Compilé par la CI, jamais exécuté par elle ni par `dotnet test`.
   - Un scénario par point UR, déclaratif : étapes numérotées comme la procédure, IDs
