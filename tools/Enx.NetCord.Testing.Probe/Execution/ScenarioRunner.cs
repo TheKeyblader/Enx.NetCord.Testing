@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Enx.NetCord.Testing.Probe.Configuration;
+using Enx.NetCord.Testing.Probe.Gateways;
 using Enx.NetCord.Testing.Probe.Journal;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Plan;
@@ -15,6 +16,7 @@ namespace Enx.NetCord.Testing.Probe.Execution;
 /// <param name="Bot">The bot identity read by the pre-flight checks.</param>
 /// <param name="BotId">The bot user ID.</param>
 /// <param name="Preflight">The pre-flight entries, replayed into the journal after <c>run.start</c>.</param>
+/// <param name="BotGuildIds">The guilds the bot is a member of, which <c>GuildOnShard</c> chooses among (all the whitelist when unknown).</param>
 internal sealed record RunSettings(
     string RunId,
     IReadOnlyList<string>? Steps,
@@ -22,7 +24,8 @@ internal sealed record RunSettings(
     string AcceptedCosts,
     JsonObject? Bot = null,
     string? BotId = null,
-    BufferedJournal? Preflight = null);
+    BufferedJournal? Preflight = null,
+    IReadOnlyList<string>? BotGuildIds = null);
 
 /// <summary>How a run ended.</summary>
 /// <param name="Completed"><see langword="true"/> when the run went to the end, deviations included.</param>
@@ -40,12 +43,13 @@ internal sealed class ScenarioRunner(
     Redactor redactor,
     InvalidResponseBudget budget,
     TimeProvider time,
-    Action<string> progress)
+    Action<string> progress,
+    GatewaySession? gateway = null)
 {
     /// <summary>Runs the scenario. Cancellation and aborts end the run; the cleanup always runs.</summary>
     public async Task<RunOutcome> RunAsync(ProbePlan plan, RunSettings settings, CancellationToken cancellationToken)
     {
-        var state = new RunState(configuration, settings.RunId) { BotId = settings.BotId };
+        var state = new RunState(configuration, settings.RunId) { BotId = settings.BotId, MemberGuilds = settings.BotGuildIds };
         var cleanup = new List<CleanupItem>();
         var lost = new List<string>();
         var verdicts = new List<Verdict>();
@@ -65,6 +69,7 @@ internal sealed class ScenarioRunner(
                 index++;
                 progress($"[{plan.Id} · step {index} of {selected.Count}] {step.Number} {step.Title}");
                 verdicts.Add(await RunStepAsync(step, state, cleanup, cancellationToken).ConfigureAwait(false));
+                gateway?.Runtime.ThrowIfFailed();
             }
         }
         catch (OperationCanceledException)
@@ -86,6 +91,12 @@ internal sealed class ScenarioRunner(
         }
         finally
         {
+            if (gateway is not null)
+            {
+                gateway.Runtime.CurrentStep = "cleanup";
+                await gateway.ShutdownAsync().ConfigureAwait(false);
+            }
+
             failures = await UnwindAsync(cleanup, state).ConfigureAwait(false);
         }
 
@@ -106,7 +117,8 @@ internal sealed class ScenarioRunner(
             ["outcome"] = abort is null ? "completed" : "aborted",
             ["verdicts"] = CountsObject(counts),
             ["invalid_responses"] = budget.Count,
-            ["identify"] = 0,
+            ["identify"] = gateway?.Runtime.IdentifyCount ?? 0,
+            ["identify_refused"] = gateway?.Runtime.IdentifyRefused ?? 0,
             ["quotas"] = Strings(plan.DeclaredCosts.OfType<QuotaCost>().Select(q => $"{q.Name}: {q.Amount} ({q.Limit})")),
             ["leftovers"] = Strings(failures),
         };
@@ -231,9 +243,33 @@ internal sealed class ScenarioRunner(
         journal.Write("step.start", step.Number, new JsonObject { ["title"] = step.Title, ["trigger"] = step.Trigger.ToString().ToLowerInvariant() });
         Verdict verdict;
         string? reason = null;
+        var ran = true;
+        if (gateway is not null)
+        {
+            gateway.Runtime.CurrentStep = step.Number;
+        }
+
+        // The window of dispatches opens before the trigger: what the request provokes can arrive before its response.
+        var mark = step.Dispatches is { } spec ? gateway?.MarkOf(spec.Handle) : null;
 
         switch (step.Trigger)
         {
+            case StepTrigger.Connect or StepTrigger.Disconnect or StepTrigger.Raw when gateway is null:
+                verdict = Verdict.Inconclusive;
+                reason = "this run has no Gateway transport";
+                ran = false;
+                break;
+            case StepTrigger.Connect:
+                (verdict, reason) = await gateway!.ConnectAsync(step, cancellationToken).ConfigureAwait(false);
+                ran = verdict != Verdict.Inconclusive;
+                mark = step.Dispatches is { } connecting && connecting.Handle == step.Handle ? new CaptureMark(0, 0) : mark;
+                break;
+            case StepTrigger.Disconnect:
+                (verdict, reason) = await gateway!.DisconnectAsync(step, cancellationToken).ConfigureAwait(false);
+                break;
+            case StepTrigger.Raw:
+                (verdict, reason) = await gateway!.RunExchangeAsync(step, state, cancellationToken).ConfigureAwait(false);
+                break;
             case StepTrigger.Wait:
                 journal.Write("rest.wait", step.Number, new JsonObject
                 {
@@ -249,9 +285,31 @@ internal sealed class ScenarioRunner(
                 verdict = Verdict.Inconclusive;
                 reason = "not automated: " + step.Reason;
                 break;
-            default:
-                (verdict, reason) = await RunRestStepAsync(step, state, cleanup, cancellationToken).ConfigureAwait(false);
+            case StepTrigger.Rest when step.Series is not null:
+                (verdict, reason, ran) = await RunSeriesStepAsync(step, state, cleanup, cancellationToken).ConfigureAwait(false);
                 break;
+            default:
+                (verdict, reason, ran) = await RunRestStepAsync(step, state, cleanup, cancellationToken).ConfigureAwait(false);
+                break;
+        }
+
+        if (step.Dispatches is not null && step.Trigger != StepTrigger.NotAutomated && gateway is not null)
+        {
+            if (ran)
+            {
+                var (dispatchVerdict, dispatchReason) = await gateway.EvaluateDispatchesAsync(step, mark, state, cancellationToken).ConfigureAwait(false);
+                verdict = VerdictExtensions.Worst([verdict, dispatchVerdict]);
+                reason ??= dispatchReason;
+            }
+            else
+            {
+                WriteInconclusive(step, "the trigger of the step did not run, so the window of dispatches was not opened");
+            }
+        }
+
+        if (gateway is not null)
+        {
+            gateway.Runtime.CurrentStep = null;
         }
 
         journal.Write("step.end", step.Number, new JsonObject { ["verdict"] = verdict.ToJournal(), ["reason"] = reason });
@@ -259,7 +317,7 @@ internal sealed class ScenarioRunner(
         return verdict;
     }
 
-    private async Task<(Verdict Verdict, string? Reason)> RunRestStepAsync(ProbeStep step, RunState state, List<CleanupItem> cleanup, CancellationToken cancellationToken)
+    private async Task<(Verdict Verdict, string? Reason, bool Ran)> RunRestStepAsync(ProbeStep step, RunState state, List<CleanupItem> cleanup, CancellationToken cancellationToken)
     {
         ProbeRestRequest request;
         try
@@ -269,7 +327,7 @@ internal sealed class ScenarioRunner(
         catch (UnresolvedException exception)
         {
             WriteInconclusive(step, exception.Message);
-            return (Verdict.Inconclusive, exception.Message);
+            return (Verdict.Inconclusive, exception.Message, false);
         }
 
         var response = await rest.SendAsync(request, cancellationToken).ConfigureAwait(false);
@@ -280,7 +338,7 @@ internal sealed class ScenarioRunner(
         {
             reason = response.FailureReason ?? response.Failure.ToString();
             WriteInconclusive(step, reason);
-            return (Verdict.Inconclusive, reason);
+            return (Verdict.Inconclusive, reason, false);
         }
 
         // Define the captures and register the step cleanup first: nothing that can fail (the journal) comes between the
@@ -355,7 +413,153 @@ internal sealed class ScenarioRunner(
             verdicts.Add(Verdict.Observed);
         }
 
-        return (VerdictExtensions.Worst(verdicts), reason);
+        return (VerdictExtensions.Worst(verdicts), reason, true);
+    }
+
+    /// <summary>
+    /// Runs a series (a request repeated, or sent for each item of a list): every iteration is journaled as a <c>rest</c> entry, and the
+    /// step has one <c>expectation</c> entry, the first iteration that differs (with how many do) or "all as expected".
+    /// </summary>
+    private async Task<(Verdict Verdict, string? Reason, bool Ran)> RunSeriesStepAsync(ProbeStep step, RunState state, List<CleanupItem> cleanup, CancellationToken cancellationToken)
+    {
+        var series = step.Series!;
+        var firstSeq = 0L;
+        var lastSeq = 0L;
+        var sent = 0;
+        var differences = 0;
+        var differenceIndex = 0;
+        var differenceSeq = 0L;
+        EvaluationResult? firstDifference = null;
+        var unresolved = new List<string>();
+        string? failure = null;
+
+        for (var i = 0; i < series.Count; i++)
+        {
+            var spec = series.PerItem is { } perItem ? perItem[i] : step.Request!;
+            var expectation = i == series.Count - 1 && series.LastExpectation is { } last ? last : step.Expectation;
+            ProbeRestRequest request;
+            try
+            {
+                request = RequestFactory.Build(spec, step.Number, state, redactor, expectation);
+            }
+            catch (UnresolvedException exception)
+            {
+                unresolved.Add($"iteration {i + 1}: {exception.Message}");
+                continue;
+            }
+
+            var response = await rest.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            if (response.Failure != RestFailure.None)
+            {
+                failure = $"iteration {i + 1} of {series.Count}: {response.FailureReason ?? response.Failure.ToString()}";
+                break;
+            }
+
+            sent++;
+            firstSeq = firstSeq == 0 ? response.JournalSeq : firstSeq;
+            lastSeq = response.JournalSeq;
+
+            // Define the capture and register the cleanup of this item before anything that can fail (the journal).
+            if (series.Captured is { } list && response.Status is >= 200 and < 300
+                && JsonPath.TryGet(response.Json, series.CapturePath!, out var node) && node is JsonValue value
+                && value.TryGetValue<string>(out var text) && text.Length > 0)
+            {
+                state.Define(list.Items[i], text);
+                policy.AllowCaptured(text);
+                if (i < series.CleanupEach.Count)
+                {
+                    var undo = series.CleanupEach[i];
+                    cleanup.Add(new CleanupItem(undo.Route.Render(), undo, $"undo step {step.Number} by hand: send {undo.Method.Method} {undo.Route.Render()} (delete what the series created)"));
+                }
+
+                journal.Write("resource", step.Number, new JsonObject { ["alias"] = list.Items[i].Label, ["id"] = text, ["created"] = false });
+            }
+
+            if (expectation is not null)
+            {
+                if (response.Status >= 500 && !expectation.AllStatuses().Contains(response.Status))
+                {
+                    unresolved.Add($"iteration {i + 1}: server error {response.Status}, not an anticipated result");
+                    continue;
+                }
+
+                var result = ExpectationEvaluator.Evaluate(expectation, response, reference => state.TryResolve(reference));
+                if (result.Verdict != Verdict.Match)
+                {
+                    differences++;
+                    if (firstDifference is null)
+                    {
+                        firstDifference = result;
+                        differenceIndex = i + 1;
+                        differenceSeq = response.JournalSeq;
+                    }
+                }
+            }
+
+            foreach (var observe in step.Observes)
+            {
+                var found = JsonPath.TryGet(response.Json, observe.Path, out var observed);
+                journal.Write("observation", step.Number, new JsonObject
+                {
+                    ["name"] = $"{observe.Name}[{i + 1}]",
+                    ["path"] = observe.Path,
+                    ["value"] = found ? BodySanitizer.Body(observed?.ToJsonString()) : "absent",
+                });
+            }
+        }
+
+        var verdicts = new List<Verdict>();
+        string? reason = null;
+        if (failure is not null)
+        {
+            WriteInconclusive(step, failure);
+            verdicts.Add(Verdict.Inconclusive);
+            reason = failure;
+        }
+
+        if (unresolved.Count > 0)
+        {
+            reason ??= $"{unresolved.Count} iteration(s) did not run or could not be judged (first: {unresolved[0]})";
+            WriteInconclusive(step, reason);
+            verdicts.Add(Verdict.Inconclusive);
+        }
+
+        if (firstDifference is { } difference)
+        {
+            journal.Write("expectation", step.Number, new JsonObject
+            {
+                ["subject"] = "rest",
+                ["expected"] = difference.Expected,
+                ["observed"] = difference.Observed,
+                ["expected_text"] = difference.ExpectedText,
+                ["observed_text"] = $"{difference.ObservedText} (iteration {differenceIndex} of {series.Count}; {differences} iteration(s) differ)",
+                ["verdict"] = difference.Verdict.ToJournal(),
+                ["alternative"] = difference.Alternative,
+                ["reason"] = difference.Reason,
+                ["evidence"] = new JsonArray(JsonValue.Create(differenceSeq)),
+            });
+            verdicts.Add(difference.Verdict);
+            reason ??= difference.Reason;
+        }
+        else if (step.Expectation is { } expected && failure is null && unresolved.Count == 0 && sent > 0)
+        {
+            var expectedText = ExpectationEvaluator.Text(expected) + (series.LastExpectation is { } lastExpectation ? $"; last: {ExpectationEvaluator.Text(lastExpectation)}" : string.Empty);
+            journal.Write("expectation", step.Number, new JsonObject
+            {
+                ["subject"] = "rest",
+                ["expected_text"] = expectedText,
+                ["observed_text"] = $"all {sent} iterations as expected",
+                ["verdict"] = "match",
+                ["evidence"] = new JsonArray(JsonValue.Create(firstSeq), JsonValue.Create(lastSeq)),
+            });
+            verdicts.Add(Verdict.Match);
+        }
+        else if (step.Expectation is null && sent > 0)
+        {
+            verdicts.Add(Verdict.Observed);
+        }
+
+        return (VerdictExtensions.Worst(verdicts), reason, sent > 0);
     }
 
     /// <summary>Defines a capture. The journal entries it implies are returned in <paramref name="pending"/>, to be written by the caller.</summary>

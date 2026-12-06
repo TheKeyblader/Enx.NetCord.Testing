@@ -1,4 +1,5 @@
 using Enx.NetCord.Testing.Probe.Configuration;
+using Enx.NetCord.Testing.Probe.Gateways;
 using Enx.NetCord.Testing.Probe.Journal;
 using Enx.NetCord.Testing.Probe.Rest;
 using Enx.NetCord.Testing.Probe.Scenarios;
@@ -36,6 +37,9 @@ internal interface IProbeSession : IAsyncDisposable
 
     /// <summary>Credentials, guards, budget and the journal the transport writes to.</summary>
     RestRuntime Runtime { get; }
+
+    /// <summary>The Gateway transports (NetCord clients behind the capturing provider, raw sockets); <see langword="null"/> when the session has none.</summary>
+    IProbeGatewayTransports? Gateway => null;
 }
 
 /// <summary>What a launch asks of the session factory.</summary>

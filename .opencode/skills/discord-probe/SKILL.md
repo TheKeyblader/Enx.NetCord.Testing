@@ -29,7 +29,9 @@ Résumé des § 1 à § 3 et § 5 à § 7 de l'ADR 0015, qui **prime** en cas de
 2. **Fabrique unique** (`Live/LiveSession.cs`, un fichier) : seul endroit qui construit
    `HttpClient` vers Discord, `ClientWebSocket`, `WebSocketConnectionProvider`, les clients
    NetCord, les sources de configuration (`ConfigurationBuilder`, `AddUserSecrets`,
-   `AddEnvironmentVariables`) et lit le jeton (`ReadKey`). Chacune de ses trois entrées
+   `AddEnvironmentVariables`) et lit le jeton (`ReadKey`). Depuis MP-03, il porte aussi `LiveGatewayTransports` (les clients NetCord derrière le
+   décorateur, `IProbeGatewayTransports`) et `RawClientSocket` (le `ClientWebSocket`, `IRawSocket`), construits **après** la garde, une seule fois ;
+   `BotToken`, `RestRequestHandler`, `UncompressedGatewayCompression` et `ZLibGatewayCompression` n'y sont nommés qu'ici (le test d'architecture le lit). Chacune de ses trois entrées
    (`LiveConfigurationStore.Load`, `.Save`, `LiveSession.OpenAsync`) appelle d'abord
    `SessionGuard.Require` : refus (code de sortie 2) si l'entrée standard est redirigée ou si
    `OPENCODE_SESSION_ID` est défini. Le test d'architecture (lecture des sources,
@@ -183,19 +185,29 @@ tools/Enx.NetCord.Testing.Probe/        tout `internal`, TreatWarningsAsErrors, 
   Commands/    OfflineCommands (list, plan, report) · RunCommand · DoctorCommand · SweepCommand ·
                ConfigureCommand · Preflight (users/@me, applications/@me, users/@me/guilds)
   Configuration/ ProbeConfiguration (IDs, liste blanche, refus d'une clé *Token*)
-  Execution/   ScenarioRunner · RunState + RequestFactory · ExpectationEvaluator · JsonPath
+  Execution/   ScenarioRunner · RunState + RequestFactory · ExpectationEvaluator · JsonPath · GatewaySession
+               (les étapes Gateway) · GatewayEvaluators (DispatchEvaluator, FrameEvaluator)
+  Gateways/    (MP-03) GatewayRuntime (journal, gardes, budget et espacement des IDENTIFY, hôtes) ·
+               GatewayTransports (IProbeGatewayTransports, IRawSocket, IGatewayClientHandle) · HandleCapture
+               (ce qu'une poignée a envoyé et reçu) · CapturingWebSocket (le décorateur du provider de NetCord et
+               le décorateur de compression de repli) · RawGatewayConnection (voie brute, heartbeat) ·
+               GatewayFrames (GatewayFrame, vie privée des payloads, entrées `gateway.*`) · NetCordGuards
+               (journal `netcord.log`, REST refusé des clients NetCord)
   Journal/     Redactor (registre, balayage, fusible) · JournalWriter (+ BufferedJournal, NullJournal) ·
                BodySanitizer · SummaryWriter · UserScrubber (profils de comptes → alias) · LogLocator
   Live/        LiveSession.cs (SEUL fichier qui nomme les transports réels et les sources de
                configuration) · SessionGuard.cs (décision pure, testable)
   Model/       Ref · SecretRef · ProbeRoute · ProbeJson · ScenarioBuilder + StepBuilder · Expectations
-               (Expect, Json, RestExpectation) · Cost · ProbePlan · Verdict
+               (Expect, Json, RestExpectation) · Cost · ProbePlan · Verdict · GatewayModel (GatewayHandle,
+               RawGatewayHandle, Dispatch, Frames, Frame, RawExchangeBuilder) · GatewayScope · Series (RefList)
   Plan/        PlanRenderer (rendu + plan_hash) · CostAnalyzer
   Rest/        ProbeHttpHandler (le DelegatingHandler unique) · HandlerRestTransport ·
                TargetPolicy · RestRuntime (+ ProbeCredentials, InvalidResponseBudget) · RestTypes
   Scenarios/   IProbeScenario · ScenarioCatalog (à la main) · UrNNN<Sujet>.cs
 tests/Enx.NetCord.Testing.Probe.Tests/ xUnit v3, `using Xunit` global, TestSupport.cs (Ids, FakeTokens,
-               MemoryJournal, ScriptedTransport, StubHandler, VirtualTime, ScriptedConsole, FakeSession)
+               MemoryJournal, ScriptedTransport, StubHandler, VirtualTime, ScriptedConsole, FakeSession) ;
+               GatewayTestSupport.cs (Wire, ScriptedWebSocketConnection, ScriptedGatewayClient, ScriptedRawSocket,
+               ScriptedGatewayTransports, VirtualTimeTask.CompleteRealAsync) · GatewayFixture.cs
 ```
 
 Le transport REST est derrière `IProbeRestTransport`. Le chemin réel est
@@ -212,7 +224,8 @@ Les tests passent `HttpMessageInvoker` + `StubHandler` : ils ne nomment jamais `
 crée le salon `probe-ur004-<run>` avant l'étape 1 et inscrit sa suppression (la substitution générale
 s'affiche `replaces $CH1 -> {channel}`) ; `Costs(Cost.Quota(…), Cost.Destructive(…))` ; `Deviation("…")` ;
 `Step("1.a", "titre")` rend un `StepBuilder`, un seul déclencheur parmi `Rest(method, $"/route/{ref}", auth)`,
-`Wait(duration, reason)`, `NotAutomated(reason)`.
+`Wait(duration, reason)`, `NotAutomated(reason)`, et depuis MP-03 `Connect(handle)`, `Disconnect(handle)`, `Raw(connexion, e => …)`
+(section « Ajouts de MP-03 », plus bas : un scénario Gateway lit les dispatchs par `ExpectDispatches`).
 
 Autour de `Rest` : `Json($$"""{…}""")` (un `Ref` y devient une chaîne JSON entre guillemets, jamais de
 `SecretRef`), `Query`, `Header` (seulement `X-Audit-Log-Reason`, `X-Discord-Locale`, `Accept-Language`),
@@ -396,6 +409,11 @@ Avec `ScenarioRunner`, un 429 attendu (`Expect.Status(429)` en attente principal
   `~/.microsoft/usersecrets/enx-netcord-testing-probe/secrets.json`, jamais lu par un agent.
 - **Version avec commit** : `ProbeSourceRevision` (cible MSBuild de la `.csproj`) exécute `git rev-parse`
   et ajoute `-dirty` si l'arbre est modifié ; hors dépôt git la version reste `1.0.0`.
+- **Tests Gateway** : un test qui attend une frame venue d'un autre fil (socket scripté) avance le temps avec
+  `VirtualTimeTask.CompleteRealAsync`, qui laisse une vraie milliseconde entre deux avances ; `VirtualTime.CompleteAsync`
+  (`Task.Yield`) dépasserait un délai virtuel avant que le lecteur ait livré la frame. Un test qui joue le serveur le fait par
+  `ScriptedWebSocketConnection` / `ScriptedRawSocket` (`Push`, `PushClose`, `WaitForSentAsync`) ; le client NetCord est
+  `ScriptedGatewayClient`, qui passe **par le vrai décorateur**. Un nom de lambda `_` seul est un paramètre : pas de `_ =` dedans.
 - **Tests** : `FakeTimeProvider` + `VirtualTime.CompleteAsync` pour toute attente (429, pacing, `Wait`) ; les
   IDs de `Ids` et les jetons de `FakeTokens` sont synthétiques ; `ProbeConfiguration.FromPairs` remplace
   toute source de configuration ; ne nomme ni `LiveSession`, ni `HttpClient`, ni `ConfigurationBuilder`
@@ -406,9 +424,89 @@ Avec `ScenarioRunner`, un 429 attendu (`Expect.Status(429)` en attente principal
 - **Code de sortie** : 0 allée au bout (écarts compris), 1 interrompue (Ctrl+C, budget, 401 inattendu,
   fusible), 2 refus d'une garde, de la ligne de commande ou de la configuration.
 
-### Laissé à MP-03 et MP-04
+### Ajouts de MP-03 (Gateway : UR-002, UR-008, UR-017, UR-039)
 
-Les déclencheurs `Connect`/`Disconnect`, `Raw`, `NetCord` et `Human` (et `GatewayHandle`, `Interaction.…`,
-`ExpectDispatches`, `GuildOnShard`, `TempMessage`, `TempGuildCommand`, et `.On(handle)`, qui devra rendre le
-type dérivé pour le chaînage `.On(bot).Capture(…)`, reporté à MP-03/MP-04 et inscrit à la roadmap) ne sont pas encore posés : ils n'ont pas de forme déclarative ici, le budget d'`IDENTIFY` du
-plan vaut 0. Le multipart (UR-042), `ProbeText` et le décorateur de journal Gateway viennent avec eux.
+**Deux voies, un journal** (ADR 0015 § 3). Voie NetCord : `scenario.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildMessages, shards: 1)`
+**déclare** un client ; `Step("0.connect", …).Connect(bot)` le crée (un `GatewayClient`, ou un `ShardedGatewayClient` si `shards > 1`), le
+démarre et attend `READY` sur chaque shard, puis les `GUILD_CREATE` des guildes annoncées si l'intent `GUILDS` est demandé ;
+`Disconnect(bot)` le ferme (1000) ; un handle encore connecté à la fin est fermé **avant** le nettoyage REST. Un handle ne se connecte
+qu'**une fois** : trois passes d'intents = trois handles. Voie brute : `scenario.RawGateway("A", heartbeat)` déclare une connexion ;
+`Step(…).Raw(a, e => e.Open().ExpectOp(10).Send(Frames.Identify(…)).ExpectClose(4004))` fait un échange. Rien de réel ne s'ouvre hors de
+`Live/LiveSession.cs` : le décorateur (`CapturingWebSocketConnectionProvider`) **enveloppe** le provider qu'on lui donne et ne le construit jamais.
+
+**Fenêtres de dispatchs** : `.ExpectDispatches(bot, w => w.Scope(channel).InOrder(Dispatch.Named("MESSAGE_UPDATE").Where("pinned", Json.Is(true)),
+…).Never("MESSAGE_DELETE").Or("CHANNEL_PINS_UPDATE first", other => other.InOrder(…)))` sur n'importe quelle étape (Rest, Wait, Connect,
+`NotAutomated`) :
+- la fenêtre **s'ouvre avant le déclencheur** et se ferme après **2 s sans dispatch de sa portée**, **15 s** au plus (`w.Window(quiet, max)`) ;
+  elle compte 2 s dans les attentes annoncées ;
+- `InOrder` = sous-suite ordonnée (d'autres dispatchs de la portée peuvent s'intercaler) ; `Never` = aucun dispatch qui corresponde ;
+  `Where("chemin.de.d", Json.…)` lit le payload `d` ; `Json.Is(unRef)` compare à l'ID résolu (`scenario.Bot` = l'utilisateur du bot) ;
+  `.Observing("position")` consigne la valeur dans une `observation` `NOM.chemin` ; `OnShard(n)` ;
+- `Scope(ref…)` : un dispatch est de la portée si son `guild_id`, son `channel_id` ou (événements `CHANNEL_*`/`GUILD_*`) son `id` est l'un
+  des refs ; une frame d'une guilde ou d'un compte tiers est écartée du journal et jamais comparée ;
+- une alternative reconnue reste un `mismatch` qui la nomme ; si une connexion se ferme pendant la fenêtre et que l'attendu n'est pas
+  atteint, l'étape est `inconclusive` (ce qui manque a pu être perdu avec elle) ;
+- **erreur de plan** (visible dès `plan`) : une fenêtre sur un handle qui n'est pas connecté **à cet endroit du plan**, un `Connect` répété, un
+  `Disconnect` d'un handle non connecté, un `Open` d'une connexion brute déjà ouverte, un `Send`/`Expect` sur une connexion non ouverte, un
+  `SeqSpec.LastOf` d'une connexion jamais ouverte, une fenêtre sur une étape `Raw`.
+- **Étape humaine (MP-04)** : `NotAutomated(…)` peut porter `ExpectDispatches` : le plan l'affiche `(intended: not evaluated until the step is
+  automated)`, le runner ne l'évalue pas (`inconclusive`). C'est ainsi que UR-002 garde ses attendus pour MP-04.
+- Avec `--steps`, l'étape `0.connect` n'est **pas** lancée si elle n'est pas dans la sélection : `--steps 0,3`, comme pour les étapes `0.x`
+  de MP-01B ; sans elle, les fenêtres sont `inconclusive` (« not connected »).
+
+**Voie brute** (`Frames`, `Frame`) : `Frames.Identify(TokenKind.Bot | Invalid, intents: 1, shard: (index, total))` (`intents: null` omet le champ ;
+`.With("token", "1")` remplace un champ de `d` par du JSON brut), `Frames.Resume(token, session, SeqSpec.Literal(n) | SeqSpec.LastOf(connexion, +1000))`,
+`Frames.Heartbeat(null | SeqSpec)`, `Frames.Op(3, """{…}""")`, `Frames.Text("""{"d":null}""")`. Le jeton du bot n'est **jamais** lu par un scénario : la
+frame le décrit (`TokenKind.Bot`), le runner le met à l'envoi (`ProbeCredentials.BotTokenForGateway`), le journal le masque. `TokenKind.Invalid` est une
+constante de l'outil, plausible (base64 d'un ID + deux segments), **inscrite au registre avant toute frame**. Attentes : `ExpectOp(n)`, `ExpectDispatch("READY")`,
+`ExpectClose(4004)`, `Expect(Frame.Op(9).Where("d", Json.Is(false)).Or("closing 4004", Frame.Close(4004)))`, `Expect(Frame.Quiet(3 s))` (aucune frame,
+aucun closing), `Collect("nom", 2 s)` (relevé, sans attente) ; `Capture("d.session_id", out var session)` garde une chaîne de la dernière frame ; `Abort()` coupe
+sans closing (la session reste reprenable), `CloseClient(1000)` ferme (1000 et 1001 terminent la session). Un `Capture` suivi du `Resume` qui l'utilise dans le même échange est permis.
+**Heartbeat** : pendant un échange, l'outil ne bat pas ; entre deux échanges il bat à 90 % de l'intervalle de `HELLO` (frames `auto: true`) et répond à un op 1 ;
+`RawHeartbeat.Manual` ne bat jamais. Une connexion fermée par le serveur entre deux échanges rend l'échange suivant `inconclusive` (code et `seq` du closing). Un délai
+d'attente d'une frame est **10 s** : rien reçu ⇒ `inconclusive` (jamais `mismatch`).
+**Dispatchs sautés** : un `IDENTIFY` valide demande `GUILDS`, donc un `GUILD_CREATE` par guilde suit le `READY` (et un `RESUME` rejoue des
+événements avant `RESUMED`). Une attente (`Expect`) saute, sans les comparer, les dispatchs op 0 qu'elle ne nomme pas, **sauf `READY` et `RESUMED`**
+(qui disent quelle session la connexion a : un `READY` attendu à la place de `RESUMED` est un `mismatch`) ; une attente « un dispatch quelconque »
+(`Frame.Op(0)`) n'en saute aucun. Ils restent journalisés (`gateway.frame`), sont listés dans le champ `skipped` de l'`expectation` et dans son `observed_text`
+(`(skipped: GUILD_CREATE ×2)`) : à lire à l'analyse, surtout pour `Frame.Quiet`, qui ne regarde ni les dispatchs sautés ni les `op 11` automatiques.
+Un `GUILD_CREATE` hors liste blanche arrête la run sur la voie brute comme sur la voie NetCord. `run.end` porte `identify` (envoyés) et `identify_refused`
+(coupés par le budget avant de partir).
+
+**Budget d'`IDENTIFY`** (ADR 0015 § 3) : le plan compte `Connect` (shards) + frames `IDENTIFY` des échanges bruts ; `plan` l'affiche dans `costs` (`N IDENTIFY`) ; chaque
+`IDENTIFY` annoncé ajoute **5,5 s** d'attente au coût ; `run` lit `GET /gateway/bot` et **refuse** si `session_start_limit.remaining < plan + 50` ; à
+l'exécution, dix `IDENTIFY` de plus que le plan arrêtent la run (l'`IDENTIFY` fautif ne part pas). Deux `IDENTIFY` sont espacés de 5,5 s (`gateway.wait`, cause
+`identify-spacing`). Un scénario qui envoie beaucoup d'`IDENTIFY` déclare `Cost.Quota("identify", n, "1000 per 24 h…")` (confirmation typée). `run` refuse aussi
+(avant toute connexion) un **intent privilégié** que `GET /applications/@me` ne dit pas activé (`GatewayIntents.GuildUsers` ⇒ « Server Members Intent »).
+
+**Gardes** : l'hôte est `wss://gateway.discord.gg` (port par défaut, pas d'utilisateur) ou l'hôte d'un `resume_gateway_url` reçu dans un `READY` de la run, pour les deux
+voies (chemin et query libres : `?v=9` d'UR-039) ; un `GUILD_CREATE` d'une guilde hors liste blanche **arrête** la run ; un client NetCord a un `RestClientConfiguration`
+dont le handler **refuse** tout (rien ne sort par un `HttpClient` de NetCord). Les journaux n'ont aucun jeton (registre + fusible sur chaque entrée `gateway.*`).
+
+**Séries** : `Step(…).Rest(…).Times(251).CaptureEach("id", out var lot)` envoie la même requête 251 fois et garde chaque ID **créé** (un refus de la dernière itération n'est
+pas une capture ratée) ; `.CleanupEach(HttpMethod.Delete, item => ProbeRoute.From("/channels/", item))` inscrit une suppression par élément créé ; `Step(…).ForEach(HttpMethod.Put,
+lot, item => ProbeRoute.From(…, item))` envoie une requête par élément d'une liste capturée plus tôt ; `.Expect(…)` vaut pour chaque itération et `.ExpectLast(…)` pour la dernière
+(`expect each` / `expect last` dans `plan`). Un `rest` par itération est journalisé ; l'`expectation` de l'étape est **une** entrée : « all N iterations as expected », ou la
+première itération qui diffère avec son rang et le nombre de celles qui diffèrent. `Observe` s'applique à chaque itération (`nom[i]`). Pas de `Capture`/`Cleanup` d'une étape de série.
+
+**Ressources** : `TempMessage(channel, "texte")` crée un message du bot (`allowed_mentions` vide ajouté) avant l'étape 1 et inscrit sa suppression (avant celle du salon) ;
+`GuildOnShard(shard, of)` désigne la première guilde de la liste blanche **dont le bot est membre** (`GET /users/@me/guilds`) et dont `(id >> 22) % of == shard`, `inconclusive` si
+aucune. `TempGuildCommand`, `Human`, `Interaction.…` et `.On(handle)` restent à MP-04.
+
+**UR-060** (`compress=uncompressed`) : la **première** `Connect` d'une run écrit une `expectation` de sujet `gateway.compression` (« HELLO then READY in JSON text, no closing ») :
+`match` quand c'est vrai. Si aucune frame ne vient avec l'URL non compressée et que la connexion se ferme, l'outil reconstruit **une fois** le client avec le flux zlib de NetCord
+(`ZLibGatewayCompression` + `CapturingGatewayCompression`, qui journalise ce qu'il décompresse), consigne une `observation` « compress=uncompressed » et la `expectation` devient un
+`mismatch` (« the zlib stream of NetCord was used instead »). À lire à l'analyse de **toute** run qui se connecte, d'abord.
+
+**Résultat attendu des quatre scénarios** (fake actuel, hypothèses des points) : UR-017 a **1 `inconclusive` d'avance** (3.d, message de commande slash, humain) ; en guilde sans
+Community, 4.d est un `mismatch` connu (« guild without the Community feature ») et 4.e, 4.f sont `inconclusive`. UR-008 : aucun `inconclusive` attendu ; le 51ᵉ salon et les trois
+`CHANNEL_UPDATE` de 4.c sont les attentes à lire. UR-002 : 1 et 2 `inconclusive` (humains) ; `0.connect` exige l'intent `GUILD_MEMBERS` activé dans le portail. UR-039 : 15 `IDENTIFY`
+(environ 80 s d'attente), aucun `inconclusive` d'avance ; chaque `mismatch` qui nomme une alternative dit ce que Discord a fait à la place de l'hypothèse du fake.
+
+**Lecture d'un journal Gateway** (chemins précis seulement, jamais `.payload` entier) : `jq -c 'select(.kind=="gateway.frame" and .step=="1.a" and .dir=="in") | {seq,conn,shard,op,t,s}'`
+(ordre des dispatchs : **par `s` d'une même connexion**, jamais entre REST et Gateway), `jq -c 'select(.kind=="gateway.close") | {seq,conn,handle,code,by}'`,
+`jq -c 'select(.kind=="expectation" and .subject=="gateway") | {step,verdict,alternative,observed_text,window_ms,evidence}'`, `jq -c 'select(.kind=="netcord.log")'` (un message
+de niveau `Warning` ou plus signale un écart de seam), `jq 'select(.kind=="run.end") | .identify'`.
+
+**Laissé à MP-04 / MP-03B** : les étapes humaines (`Human`, URL d'invitation d'UR-002, geste de commande slash d'UR-017 3.d), le déclencheur `NetCord` (UR-041), le multipart
+(UR-042), `ProbeText`, `TempGuildCommand`, et `.On(handle)` (rendre le type dérivé pour `.On(bot).Capture(…)`). `doctor` ne lit pas encore `GET /gateway/bot`.

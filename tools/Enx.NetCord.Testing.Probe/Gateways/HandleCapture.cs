@@ -1,0 +1,282 @@
+using System.Text.Json.Nodes;
+
+namespace Enx.NetCord.Testing.Probe.Gateways;
+
+/// <summary>A frame received on a NetCord connection, kept for the windows of dispatches.</summary>
+/// <param name="Connection">The connection of the run (from 1).</param>
+/// <param name="Shard">The shard that received it.</param>
+/// <param name="Frame">The frame.</param>
+/// <param name="JournalSeq">The <c>seq</c> of its <c>gateway.frame</c> entry, the evidence of an expectation.</param>
+/// <param name="Dropped">True when the journal does not carry its payload (a guild or an account of a third party): it is never matched.</param>
+internal sealed record CapturedFrame(int Connection, int Shard, GatewayFrame Frame, long JournalSeq, bool Dropped);
+
+/// <summary>The end of a NetCord connection.</summary>
+/// <param name="Connection">The connection of the run.</param>
+/// <param name="Shard">The shard.</param>
+/// <param name="Code">The close code, if there is one.</param>
+/// <param name="Description">The close reason.</param>
+/// <param name="By"><c>server</c>, <c>client</c> or <c>error</c>.</param>
+/// <param name="JournalSeq">The <c>seq</c> of its <c>gateway.close</c> entry.</param>
+internal sealed record CapturedClose(int Connection, int Shard, int? Code, string? Description, string By, long JournalSeq);
+
+/// <summary>A position in a capture: what arrived before it is not part of a window.</summary>
+/// <param name="Frames">How many frames there were.</param>
+/// <param name="Closes">How many closings there were.</param>
+internal readonly record struct CaptureMark(int Frames, int Closes);
+
+/// <summary>
+/// Everything one NetCord handle sent and received, in the order it happened: the capturing transport writes here and to the
+/// journal, and the steps read it (<c>READY</c> reached, window of dispatches, connections lost).
+/// </summary>
+internal sealed class HandleCapture(string label, GatewayRuntime runtime)
+{
+    private readonly object _lock = new();
+    private readonly List<CapturedFrame> _frames = new();
+    private readonly List<CapturedClose> _closes = new();
+    private readonly HashSet<int> _readyShards = new();
+    private readonly Dictionary<int, int> _connectionOfShard = new();
+    private TaskCompletionSource _signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _version;
+    private int _opens;
+    private int _readyGuilds;
+    private int _guildCreates;
+
+    /// <summary>The handle.</summary>
+    public string Label { get; } = label;
+
+    /// <summary>The runtime of the run.</summary>
+    public GatewayRuntime Runtime { get; } = runtime;
+
+    /// <summary>Counts every change (frame, opening, closing): a reader waits for it to move.</summary>
+    public int Version
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _version;
+            }
+        }
+    }
+
+    /// <summary>The connections opened so far.</summary>
+    public int Opens
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _opens;
+            }
+        }
+    }
+
+    /// <summary>The connections that ended so far.</summary>
+    public int Closes
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _closes.Count;
+            }
+        }
+    }
+
+    /// <summary>The shards that received their <c>READY</c>.</summary>
+    public IReadOnlyCollection<int> ReadyShards
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _readyShards];
+            }
+        }
+    }
+
+    /// <summary>The guilds the <c>READY</c> frames announce (each is followed by a <c>GUILD_CREATE</c> when the intent <c>GUILDS</c> is on).</summary>
+    public int ReadyGuilds
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _readyGuilds;
+            }
+        }
+    }
+
+    /// <summary>The <c>GUILD_CREATE</c> frames received.</summary>
+    public int GuildCreates
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _guildCreates;
+            }
+        }
+    }
+
+    /// <summary>True when a frame came in on any connection.</summary>
+    public bool HasInbound
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _frames.Count > 0;
+            }
+        }
+    }
+
+    /// <summary>The current position, to read what comes after it.</summary>
+    public CaptureMark Mark()
+    {
+        lock (_lock)
+        {
+            return new CaptureMark(_frames.Count, _closes.Count);
+        }
+    }
+
+    /// <summary>The frames received after <paramref name="mark"/>.</summary>
+    public IReadOnlyList<CapturedFrame> FramesSince(CaptureMark mark)
+    {
+        lock (_lock)
+        {
+            return [.. _frames.Skip(mark.Frames)];
+        }
+    }
+
+    /// <summary>The closings after <paramref name="mark"/>.</summary>
+    public IReadOnlyList<CapturedClose> ClosesSince(CaptureMark mark)
+    {
+        lock (_lock)
+        {
+            return [.. _closes.Skip(mark.Closes)];
+        }
+    }
+
+    /// <summary>Every closing so far.</summary>
+    public IReadOnlyList<CapturedClose> AllCloses()
+    {
+        lock (_lock)
+        {
+            return [.. _closes];
+        }
+    }
+
+    /// <summary>The connection a shard has now (the decorator of the compression, which sees no connection, asks).</summary>
+    public int CurrentConnection(int shard)
+    {
+        lock (_lock)
+        {
+            return _connectionOfShard.GetValueOrDefault(shard);
+        }
+    }
+
+    /// <summary>Records and journals the opening of a connection; returns its number.</summary>
+    public int OnOpen(int shard, Uri uri)
+    {
+        var connection = Runtime.NextConnection();
+        lock (_lock)
+        {
+            _opens++;
+            _connectionOfShard[shard] = connection;
+        }
+
+        GatewayJournal.Open(Runtime.Journal, Runtime.CurrentStep, Label, connection, shard, "netcord", uri);
+        Notify();
+        return connection;
+    }
+
+    /// <summary>Records and journals a frame (<c>in</c> or <c>out</c>). An outgoing <c>IDENTIFY</c> is counted.</summary>
+    public void OnFrame(int connection, int shard, string direction, string text)
+    {
+        var frame = GatewayFrame.Parse(text);
+        var refused = direction == "out" && frame.Op == 2 && !Runtime.CountIdentify();
+
+        var dropped = Runtime.Privacy.DropReason(frame) is not null;
+        var seq = GatewayJournal.Frame(Runtime.Journal, Runtime.CurrentStep, Runtime.Privacy, Label, connection, shard, "netcord", direction, frame, refused: refused);
+        if (direction != "in")
+        {
+            return;
+        }
+
+        if (frame is { Op: 0, Type: "READY" } && frame.Data is JsonObject ready)
+        {
+            Runtime.Hosts.AllowResumeUrl(ready["resume_gateway_url"]?.ToString());
+        }
+
+        if (Runtime.Privacy.IsForeignGuildCreate(frame))
+        {
+            Runtime.Fail("A GUILD_CREATE for a guild outside the whitelist arrived: the run stops (the bot must be a member of the guilds of the whitelist only).");
+        }
+
+        lock (_lock)
+        {
+            _frames.Add(new CapturedFrame(connection, shard, frame, seq, dropped));
+            if (frame is { Op: 0, Type: "READY" })
+            {
+                _readyShards.Add(shard);
+                _readyGuilds += (frame.Data as JsonObject)?["guilds"] is JsonArray guilds ? guilds.Count : 0;
+            }
+            else if (frame is { Op: 0, Type: "GUILD_CREATE" })
+            {
+                _guildCreates++;
+            }
+        }
+
+        Notify();
+    }
+
+    /// <summary>Records and journals the end of a connection.</summary>
+    public void OnClose(int connection, int shard, int? code, string? description, string by)
+    {
+        var seq = GatewayJournal.Close(Runtime.Journal, Runtime.CurrentStep, Label, connection, shard, "netcord", code, description, by);
+        lock (_lock)
+        {
+            _closes.Add(new CapturedClose(connection, shard, code, description, by, seq));
+        }
+
+        Notify();
+    }
+
+    /// <summary>Waits until <see cref="Version"/> is not <paramref name="version"/> any more, or until the timeout (which is not an error).</summary>
+    public async Task WaitForChangeAsync(int version, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        Task signal;
+        lock (_lock)
+        {
+            if (_version != version)
+            {
+                return;
+            }
+
+            signal = _signal.Task;
+        }
+
+        try
+        {
+            await signal.WaitAsync(timeout, Runtime.Time, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // The window or the wait is over: the caller reads what there is.
+        }
+    }
+
+    private void Notify()
+    {
+        TaskCompletionSource previous;
+        lock (_lock)
+        {
+            _version++;
+            previous = _signal;
+            _signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        previous.TrySetResult();
+    }
+}

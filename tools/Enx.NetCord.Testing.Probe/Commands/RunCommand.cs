@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Enx.NetCord.Testing.Probe.Cli;
 using Enx.NetCord.Testing.Probe.Execution;
+using Enx.NetCord.Testing.Probe.Gateways;
 using Enx.NetCord.Testing.Probe.Journal;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Plan;
@@ -65,11 +66,16 @@ internal static class RunCommand
         session.Runtime.Journal = buffered;
         PreflightResult bot;
         List<(string Alias, string Name)> names;
+        GatewayLimits? limits = null;
         try
         {
             bot = await Preflight.RunAsync(session, requireWhitelist: true, cancellationToken).ConfigureAwait(false);
             session.Runtime.Policy.AllowCaptured(bot.BotId);
             names = await GuildNamesAsync(session, plans, bot, cancellationToken).ConfigureAwait(false);
+            if (plans.Any(p => p.Gateways.Count + p.RawGateways.Count > 0))
+            {
+                limits = await GatewayPreflight.RunAsync(session, plans, bot.ApplicationFlags, cancellationToken).ConfigureAwait(false);
+            }
         }
         finally
         {
@@ -92,7 +98,7 @@ internal static class RunCommand
                 throw new ProbeRefusalException($"{plan.Id} was not confirmed");
             }
 
-            var outcome = await RunOneAsync(plan, args, summary, bot, buffered, services, session, directory, Say, cancellationToken).ConfigureAwait(false);
+            var outcome = await RunOneAsync(plan, args, summary, bot, limits, buffered, services, session, directory, Say, cancellationToken).ConfigureAwait(false);
             if (!outcome.Completed)
             {
                 return ExitCodes.Interrupted;
@@ -107,6 +113,7 @@ internal static class RunCommand
         RunArgs args,
         CostSummary summary,
         PreflightResult bot,
+        GatewayLimits? limits,
         BufferedJournal preflight,
         ProbeServices services,
         IProbeSession session,
@@ -124,6 +131,20 @@ internal static class RunCommand
             {
                 var journal = new JournalWriter(file, session.Runtime.Redactor, services.Time);
                 session.Runtime.Journal = journal;
+                GatewaySession? gateway = null;
+                if (limits is not null && session.Gateway is { } transports)
+                {
+                    var gatewayRuntime = new GatewayRuntime(
+                        transports,
+                        journal,
+                        session.Configuration,
+                        session.Runtime.Credentials,
+                        services.Time,
+                        new GatewaySettings(summary.Identify, limits.MaxConcurrency));
+                    gatewayRuntime.Privacy.BotId = bot.BotId;
+                    gateway = new GatewaySession(gatewayRuntime, journal, session.Runtime.Redactor);
+                }
+
                 var runner = new ScenarioRunner(
                     session.Rest,
                     journal,
@@ -132,7 +153,8 @@ internal static class RunCommand
                     session.Runtime.Redactor,
                     session.Runtime.Budget,
                     services.Time,
-                    say);
+                    say,
+                    gateway);
                 var settings = new RunSettings(
                     now.UtcDateTime.ToString("HHmmss", CultureInfo.InvariantCulture),
                     args.Steps,
@@ -140,7 +162,8 @@ internal static class RunCommand
                     summary.Describe(),
                     bot.ToJson(),
                     bot.BotId,
-                    preflight);
+                    preflight,
+                    bot.GuildIds);
                 try
                 {
                     outcome = await runner.RunAsync(plan, settings, cancellationToken).ConfigureAwait(false);
