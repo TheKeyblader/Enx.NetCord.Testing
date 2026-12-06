@@ -90,6 +90,9 @@ internal static class RunCommand
         }
 
         var directory = args.OutputDirectory ?? services.LogDirectory();
+
+        // One pacer for the launch: the runtime of the Gateway is created per scenario, the last IDENTIFY of one scenario still counts for the next.
+        var pacer = new IdentifyPacer();
         foreach (var plan in plans)
         {
             var summary = CostAnalyzer.Analyze(plan);
@@ -98,7 +101,7 @@ internal static class RunCommand
                 throw new ProbeRefusalException($"{plan.Id} was not confirmed");
             }
 
-            var outcome = await RunOneAsync(plan, args, summary, bot, limits, buffered, services, session, directory, Say, cancellationToken).ConfigureAwait(false);
+            var outcome = await RunOneAsync(plan, args, summary, bot, limits, buffered, services, session, directory, pacer, Say, cancellationToken).ConfigureAwait(false);
             if (!outcome.Completed)
             {
                 return ExitCodes.Interrupted;
@@ -118,6 +121,7 @@ internal static class RunCommand
         ProbeServices services,
         IProbeSession session,
         string directory,
+        IdentifyPacer pacer,
         Action<string> say,
         CancellationToken cancellationToken)
     {
@@ -140,7 +144,8 @@ internal static class RunCommand
                         session.Configuration,
                         session.Runtime.Credentials,
                         services.Time,
-                        new GatewaySettings(summary.Identify, limits.MaxConcurrency));
+                        new GatewaySettings(summary.Identify, limits.MaxConcurrency),
+                        pacer);
                     gatewayRuntime.Privacy.BotId = bot.BotId;
                     gateway = new GatewaySession(gatewayRuntime, journal, session.Runtime.Redactor);
                 }

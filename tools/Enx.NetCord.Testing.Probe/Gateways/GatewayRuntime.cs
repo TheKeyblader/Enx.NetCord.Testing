@@ -62,27 +62,65 @@ internal sealed class GatewayHostPolicy
 }
 
 /// <summary>
+/// When the next <c>IDENTIFY</c> of a launch may leave. One pacer is created by <c>run</c> and given to the runtime of every scenario it
+/// runs, because a runtime is created per scenario: without it the first <c>IDENTIFY</c> of a scenario would ignore the last one of the
+/// scenario before (MP-03C). Each caller reserves its own slot, so two shards that send at once are still spaced.
+/// </summary>
+internal sealed class IdentifyPacer
+{
+    private readonly object _lock = new();
+    private DateTimeOffset _next = DateTimeOffset.MinValue;
+
+    /// <summary>Reserves the next slot and returns how long to wait for it (zero when it is already free).</summary>
+    public TimeSpan Reserve(DateTimeOffset now, TimeSpan spacing)
+    {
+        lock (_lock)
+        {
+            var at = _next > now ? _next : now;
+            _next = at + spacing;
+            return at - now;
+        }
+    }
+
+    /// <summary>An <c>IDENTIFY</c> is leaving now: the slot after it is one spacing later (never earlier than a slot already reserved).</summary>
+    public void Sent(DateTimeOffset now, TimeSpan spacing)
+    {
+        lock (_lock)
+        {
+            var earliest = now + spacing;
+            if (earliest > _next)
+            {
+                _next = earliest;
+            }
+        }
+    }
+}
+
+/// <summary>
 /// What every Gateway connection of a run shares: the journal, the guards, the budget and the spacing of the
 /// <c>IDENTIFY</c>. An <c>IDENTIFY</c> counts wherever it is sent (the capturing connection, the raw connection).
 /// </summary>
 internal sealed class GatewayRuntime
 {
     private readonly object _lock = new();
+    private readonly IdentifyPacer _pacer;
+    private readonly TaskCompletionSource _failureSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _connections;
     private int _identify;
     private int _refused;
-    private DateTimeOffset? _lastIdentify;
     private string? _failure;
     private readonly List<Action> _wakers = new();
 
     /// <summary>Creates the runtime of one scenario run.</summary>
+    /// <param name="pacer">The spacing shared by the scenarios of a launch; a runtime that runs alone gets its own.</param>
     public GatewayRuntime(
         IProbeGatewayTransports transports,
         IJournal journal,
         ProbeConfiguration configuration,
         ProbeCredentials credentials,
         TimeProvider time,
-        GatewaySettings settings)
+        GatewaySettings settings,
+        IdentifyPacer? pacer = null)
     {
         Transports = transports;
         Journal = journal;
@@ -91,6 +129,7 @@ internal sealed class GatewayRuntime
         Time = time;
         Settings = settings;
         Privacy = new GatewayFramePrivacy(configuration);
+        _pacer = pacer ?? new IdentifyPacer();
     }
 
     /// <summary>The factories of the transports; the real ones exist in <c>LiveSession</c> only.</summary>
@@ -166,6 +205,7 @@ internal sealed class GatewayRuntime
         lock (_lock)
         {
             _failure ??= reason;
+            _failureSignal.TrySetResult();
             wakers = [.. _wakers];
         }
 
@@ -215,24 +255,30 @@ internal sealed class GatewayRuntime
             {
                 _refused++;
                 _failure = $"{_identify + 1} IDENTIFY would have been sent, {Settings.Slack} more than the {Settings.PlannedIdentify} of the plan: the run stops (a client reconnecting in a loop?).";
+                _failureSignal.TrySetResult();
                 return false;
             }
 
             _identify++;
-            _lastIdentify = Time.GetUtcNow();
+            _pacer.Sent(Time.GetUtcNow(), Settings.Spacing);
             return true;
         }
     }
 
-    /// <summary>Waits until 5.5 s have passed since the last <c>IDENTIFY</c> (journaled as <c>gateway.wait</c>).</summary>
+    /// <summary>
+    /// Waits for the slot of an <c>IDENTIFY</c> about to leave: 5.5 s after the last one of the launch, scenarios before this one included
+    /// (journaled as <c>gateway.wait</c>). Every <c>IDENTIFY</c> goes through here before it is counted and sent: the connection of NetCord for
+    /// the shards and the reconnections it makes by itself, the raw connection for its frames. A run that already failed does not wait (the
+    /// <c>IDENTIFY</c> is refused right after), and a failure that comes during the wait ends it.
+    /// </summary>
     public async Task WaitIdentifySpacingAsync(string handle, CancellationToken cancellationToken)
     {
-        TimeSpan wait;
-        lock (_lock)
+        if (Failure is not null)
         {
-            wait = _lastIdentify is { } last ? Settings.Spacing - (Time.GetUtcNow() - last) : TimeSpan.Zero;
+            return;
         }
 
+        var wait = _pacer.Reserve(Time.GetUtcNow(), Settings.Spacing);
         if (wait <= TimeSpan.Zero)
         {
             return;
@@ -244,7 +290,19 @@ internal sealed class GatewayRuntime
             ["cause"] = "identify-spacing",
             ["wait_ms"] = (long)wait.TotalMilliseconds,
         });
-        await Task.Delay(wait, Time, cancellationToken).ConfigureAwait(false);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var delay = Task.Delay(wait, Time, stop.Token);
+        try
+        {
+            if (await Task.WhenAny(delay, _failureSignal.Task).ConfigureAwait(false) == delay)
+            {
+                await delay.ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            await stop.CancelAsync().ConfigureAwait(false);
+        }
     }
 
     /// <summary>The seconds of a duration, for a plan or a message.</summary>

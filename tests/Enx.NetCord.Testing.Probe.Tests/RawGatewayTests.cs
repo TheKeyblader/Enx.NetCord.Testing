@@ -263,6 +263,157 @@ public sealed class RawGatewayTests
         Assert.DoesNotContain("999999999999999999", fixture.Journal.Text, StringComparison.Ordinal);
     }
 
+    private const string ForeignGuild = "999999999999999999";
+    private const string ForeignAccount = "777777777777777777";
+    private const string ForeignChannel = "555555555555555555";
+    private const string Secret = "zzz-secret-of-a-third-party";
+
+    private static string ChannelMessage(string guild, string channel, string author) =>
+        new JsonObject
+        {
+            ["id"] = "400000000000000001",
+            ["channel_id"] = channel,
+            ["guild_id"] = guild,
+            ["content"] = "hi",
+            ["author"] = new JsonObject { ["id"] = author, ["username"] = "u" },
+        }.ToJsonString();
+
+    private static string DirectMessage(string channel, string author) =>
+        new JsonObject
+        {
+            ["id"] = "400000000000000002",
+            ["channel_id"] = channel,
+            ["content"] = Secret,
+            ["author"] = new JsonObject { ["id"] = author, ["username"] = "u" },
+        }.ToJsonString();
+
+    [Fact]
+    public async Task Exchange_AnExpectationOfAnyDispatch_SkipsADispatchOfAGuildOutsideTheWhitelist_AndComparesTheNext()
+    {
+        var fixture = new GatewayFixture();
+        fixture.Transports.OnSocket = Server(socket =>
+        {
+            socket.Push(Wire.Ready("session-9", 1));
+            socket.Push(Wire.Dispatch("GUILD_UPDATE", 2, $$"""{"id":"{{ForeignGuild}}","name":"{{Secret}}"}"""));
+            socket.Push(Wire.Dispatch("MESSAGE_CREATE", 3, ChannelMessage(Ids.G1, "222222222222222222", Ids.Operator)));
+        });
+        var plan = GatewayFixture.Plan(s =>
+        {
+            var a = s.RawGateway("A");
+            s.Step("1", "any dispatch").Raw(a, e => e.Open().ExpectOp(10).Send(Frames.Identify()).ExpectDispatch("READY").Expect(Frame.Op(0)));
+        });
+
+        await fixture.RunAsync(plan);
+
+        var entry = fixture.Expectations("1").Last();
+        Assert.Equal("match", entry["verdict"]!.GetValue<string>());
+        Assert.Equal("op 0 MESSAGE_CREATE (skipped: GUILD_UPDATE)", entry["observed_text"]!.GetValue<string>());
+        Assert.Equal(["GUILD_UPDATE"], entry["skipped"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
+        Assert.DoesNotContain(Secret, fixture.Journal.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(ForeignGuild, fixture.Journal.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Exchange_ANamedDispatchOfAGuildOutsideTheWhitelist_IsNotComparedAndNoValueOfItReachesAReason()
+    {
+        var fixture = new GatewayFixture();
+        fixture.Transports.OnSocket = Server(socket =>
+        {
+            socket.Push(Wire.Ready("session-9", 1));
+            socket.Push(Wire.Dispatch("GUILD_UPDATE", 2, $$"""{"id":"{{ForeignGuild}}","name":"{{Secret}}"}"""));
+            socket.Push("""{"op":9,"d":false}""");
+        });
+        var plan = GatewayFixture.Plan(s =>
+        {
+            var a = s.RawGateway("A");
+            s.Step("1", "a named dispatch").Raw(a, e => e.Open().ExpectOp(10).Send(Frames.Identify()).ExpectDispatch("READY")
+                .Expect(Frame.Dispatch("GUILD_UPDATE").Where("name", Json.Is("expected"))));
+        });
+
+        await fixture.RunAsync(plan);
+
+        // The dispatch of the third party is skipped; the next frame, op 9, is what the expectation meets.
+        var entry = fixture.Expectations("1").Last();
+        Assert.Equal("mismatch", entry["verdict"]!.GetValue<string>());
+        Assert.Contains("op 9", entry["observed_text"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Contains("GUILD_UPDATE", entry["skipped"]!.AsArray().Select(n => n!.GetValue<string>()), StringComparer.Ordinal);
+        Assert.DoesNotContain(Secret, fixture.Journal.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Exchange_ACaptureAfterAnyDispatch_NeverReadsAPrivateMessageOfAThirdParty()
+    {
+        var fixture = new GatewayFixture();
+        fixture.Transports.OnSocket = Server(socket =>
+        {
+            socket.Push(Wire.Ready("session-9", 1));
+            socket.Push(Wire.Dispatch("MESSAGE_CREATE", 2, DirectMessage(ForeignChannel, ForeignAccount)));
+            socket.Push(Wire.Dispatch("MESSAGE_CREATE", 3, ChannelMessage(Ids.G1, "222222222222222222", Ids.Operator)));
+        });
+        var plan = GatewayFixture.Plan(s =>
+        {
+            var a = s.RawGateway("A");
+            s.Step("1", "capture a channel").Raw(a, e => e.Open().ExpectOp(10).Send(Frames.Identify()).ExpectDispatch("READY")
+                .Expect(Frame.Op(0)).Capture("d.channel_id", out _));
+        });
+
+        await fixture.RunAsync(plan);
+
+        var resource = fixture.Journal.Of("resource").Single();
+        Assert.Equal("222222222222222222", resource["id"]!.GetValue<string>());
+        Assert.DoesNotContain(ForeignChannel, fixture.Journal.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(ForeignAccount, fixture.Journal.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(Secret, fixture.Journal.Text, StringComparison.Ordinal);
+        Assert.Equal("match", fixture.Verdicts()["1"]);
+    }
+
+    [Fact]
+    public async Task Exchange_AGuildCreateOutsideTheWhitelist_IsNotComparableAnyMore_AndTheRunStillStops()
+    {
+        var fixture = new GatewayFixture();
+        fixture.Transports.OnSocket = Server(socket =>
+        {
+            socket.Push(Wire.Ready("session-9", 1));
+            socket.Push(Wire.GuildCreate(ForeignGuild, 2));
+            socket.Push(Wire.GuildCreate(Ids.G1, 3));
+        });
+        var plan = GatewayFixture.Plan(s =>
+        {
+            var a = s.RawGateway("A");
+            s.Step("1", "a GUILD_CREATE").Raw(a, e => e.Open().ExpectOp(10).Send(Frames.Identify()).ExpectDispatch("READY").Expect(Frame.Dispatch("GUILD_CREATE")));
+            s.Step("2", "never run").Wait(TimeSpan.FromSeconds(1), "after the stop");
+        });
+
+        var outcome = await fixture.RunAsync(plan);
+
+        Assert.False(outcome.Completed);
+        Assert.DoesNotContain("2", fixture.Verdicts().Keys);
+        var entry = fixture.Expectations("1").Last();
+
+        // The GUILD_CREATE of the whitelist is the one that was compared, the other one only listed.
+        Assert.Equal("match", entry["verdict"]!.GetValue<string>());
+        Assert.Equal("op 0 GUILD_CREATE (skipped: GUILD_CREATE)", entry["observed_text"]!.GetValue<string>());
+        var compared = Assert.Single(entry["evidence"]!.AsArray())!.GetValue<long>();
+        var comparedFrame = fixture.Journal.Of("gateway.frame").Single(f => f["seq"]!.GetValue<long>() == compared);
+        Assert.Equal(Ids.G1, comparedFrame["payload"]!["d"]!["id"]!.GetValue<string>());
+        Assert.DoesNotContain(ForeignGuild, fixture.Journal.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Evaluate_ADroppedFrame_IsNeverCompared_WhateverReachesTheEvaluator()
+    {
+        // The second guard: an exchange skips a dropped frame before the evaluator, and the evaluator refuses to read one all the same.
+        var frame = GatewayFrame.Parse(Wire.Dispatch("GUILD_UPDATE", 2, $$"""{"id":"{{ForeignGuild}}","name":"{{Secret}}"}"""));
+        var received = new RawEvent.Frame(frame, 12, Dropped: true);
+
+        var result = FrameEvaluator.Evaluate(Frame.Dispatch("GUILD_UPDATE").Where("name", Json.Is("expected")), received, _ => null);
+
+        Assert.Equal(Verdict.Mismatch, result.Verdict);
+        Assert.DoesNotContain(Secret, result.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain(ForeignGuild, result.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain(Secret, result.ObservedText, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Identify_RefusedByTheBudget_IsCountedAsRefusedAndNotAsSent()
     {

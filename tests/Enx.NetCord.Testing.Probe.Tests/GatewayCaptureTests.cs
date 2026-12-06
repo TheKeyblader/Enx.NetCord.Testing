@@ -11,9 +11,10 @@ public sealed class GatewayCaptureTests
 {
     private static readonly Uri Gateway = new("wss://gateway.discord.gg/?v=10&encoding=json&compress=uncompressed");
 
-    private static (GatewayFixture Fixture, HandleCapture Capture, IWebSocketConnection Connection, ScriptedWebSocketConnection Server) Open(int planned = 20, int slack = 10, bool logReceived = true)
+    // No spacing by default: these tests send several IDENTIFY without moving the virtual clock (the spacing has its own tests).
+    private static (GatewayFixture Fixture, HandleCapture Capture, IWebSocketConnection Connection, ScriptedWebSocketConnection Server) Open(int planned = 20, int slack = 10, bool logReceived = true, TimeSpan? spacing = null)
     {
-        var fixture = new GatewayFixture(planned, slack: slack);
+        var fixture = new GatewayFixture(planned, spacing ?? TimeSpan.Zero, slack);
         var capture = new HandleCapture("bot", fixture.Runtime);
         var server = new ScriptedWebSocketConnection();
         var provider = new CapturingWebSocketConnectionProvider(new ScriptedWebSocketProvider(() => server), capture, 0, logReceived);

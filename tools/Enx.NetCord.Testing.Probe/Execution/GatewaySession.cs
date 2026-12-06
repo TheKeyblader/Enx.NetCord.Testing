@@ -60,9 +60,8 @@ internal sealed class GatewaySession
             return (Verdict.Inconclusive, $"the gateway '{handle.Label}' is already connected: a handle connects once");
         }
 
+        // The 5.5 s between two IDENTIFY are awaited by the connection of each shard, right before its IDENTIFY leaves (the decorator).
         var maxConcurrency = Math.Max(1, _runtime.Settings.MaxConcurrency);
-        await _runtime.WaitIdentifySpacingAsync(handle.Label, cancellationToken).ConfigureAwait(false);
-
         string? failure = null;
         foreach (var mode in new[] { GatewayCompressionMode.Uncompressed, GatewayCompressionMode.ZLibStream })
         {
@@ -313,7 +312,8 @@ internal sealed class GatewaySession
                         await CollectAsync(collect, connection, step, verdicts, cancellationToken).ConfigureAwait(false);
                         break;
                     case RawAction.CaptureFromLast capture:
-                        if (last is not null && JsonPath.TryGet(last.Root, capture.Path, out var node) && node is JsonValue value && value.TryGetValue<string>(out var text) && text.Length > 0)
+                        // A frame whose payload the journal drops is never `last` (an exchange skips it), and is never captured from either.
+                        if (last is not null && _runtime.Privacy.DropReason(last) is null && JsonPath.TryGet(last.Root, capture.Path, out var node) && node is JsonValue value && value.TryGetValue<string>(out var text) && text.Length > 0)
                         {
                             state.Define(capture.Target, text);
                             _journal.Write("resource", step.Number, new JsonObject { ["alias"] = capture.Target.Label, ["id"] = text, ["created"] = false });
@@ -432,7 +432,7 @@ internal sealed class GatewaySession
                 early = startFailure;
                 return startFailure is not null;
             },
-            ReadyTimeout,
+            ReadyTimeout + (handle.Shards - 1) * _runtime.Settings.Spacing,
             cancellationToken).ConfigureAwait(false);
         if (early is not null)
         {
@@ -441,7 +441,7 @@ internal sealed class GatewaySession
 
         if (!ready)
         {
-            return $"READY was not reached within {GatewayRuntime.Seconds(ReadyTimeout)} s";
+            return $"READY was not reached within {GatewayRuntime.Seconds(ReadyTimeout + (handle.Shards - 1) * _runtime.Settings.Spacing)} s";
         }
 
         if (handle.Intents.HasFlag(GatewayIntents.Guilds))
@@ -540,7 +540,7 @@ internal sealed class GatewaySession
         {
             var left = wait - _runtime.Time.GetElapsedTime(started);
             received = left <= TimeSpan.Zero ? null : await connection.NextAsync(left, cancellationToken).ConfigureAwait(false);
-            if (received is RawEvent.Frame { Value: { Op: 0 } dispatch } && IsSkippable(expectation, dispatch))
+            if (received is RawEvent.Frame { Value: { Op: 0 } dispatch } raw && IsSkippable(expectation, raw))
             {
                 skipped.Add(dispatch.Type ?? "?");
                 continue;
@@ -584,10 +584,19 @@ internal sealed class GatewaySession
 
     /// <summary>
     /// True for a dispatch that is not what the expectation waits for and that does not define the session (READY, RESUMED): the
-    /// <c>GUILD_CREATE</c> that follow a READY, the events a RESUME replays. An expectation of any dispatch (no name) skips none.
+    /// <c>GUILD_CREATE</c> that follow a READY, the events a RESUME replays. An expectation of any dispatch (no name) skips none, <b>except</b>
+    /// a dispatch whose payload the journal does not carry (a guild outside the whitelist, a private message of a third party): that one is
+    /// skipped whatever the expectation says, so that nothing of it is compared, quoted in a <c>reason</c> or captured (MP-03C, ADR 0015
+    /// section 6). It is only listed in <c>skipped</c>, by its event name.
     /// </summary>
-    private static bool IsSkippable(FrameExpectation expectation, GatewayFrame dispatch)
+    private static bool IsSkippable(FrameExpectation expectation, RawEvent.Frame frame)
     {
+        var dispatch = frame.Value;
+        if (frame.Dropped)
+        {
+            return true;
+        }
+
         if (dispatch.Type is null or "READY" or "RESUMED")
         {
             return false;
