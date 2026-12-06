@@ -127,11 +127,14 @@ Les deux transports de la voie directe reproduisent ce que NetCord construit pou
 (guilde du cache, réponse REST) et pour un bot HTTP (pas de guilde, réponse inline). Le transport
 `Http` suit `HttpInteractionParser` : `SendResponseAsync` renvoie `null` et **ne lève jamais de
 `RestException`** (un refus n'apparaît que dans `RejectedCallbacks`) ; un second appel lève
-`InvalidOperationException`. Seule différence voulue : la voie directe **propage** l'exception du handler.
+`InvalidOperationException` (pas une tentative refusée) ; répondre par
+`client.SendInteractionResponseAsync` reste possible, c'est l'entrée REST. Seule différence voulue :
+la voie directe **propage** l'exception du handler.
 
 La capture ne connaît pas la voie : le handler de `POST /interactions/{interaction_id}/{interaction_token}/callback`
 (anonyme admis) et l'entrée inline `(interactionId, contentType, octets)` mènent à **la même mutation
-d'état**, avec le même validateur ; l'entrée inline n'écrit pas dans `Recorded.Requests`. Suites et
+d'état**, avec le même validateur ; l'entrée inline, sans authentification ni interception,
+n'écrit pas dans `Recorded.Requests`. Suites et
 réponse originale passent toujours par REST, un handler par clé `…/webhooks/{webhook_id}/{webhook_token}…`
 (`webhook_id` = application ⇒ jeton d'interaction, sinon webhook, M4-REST-02). Pas de requête
 publique pour `PING` ni `PRIMARY_ENTRY_POINT` (non-objectif de `vision.md`).
@@ -364,7 +367,7 @@ Assert.Equal($"Hello <@{bob}>!", result.Response!.Content);
 - Le fake ne voit pas le travail que le bot lance sans l'attendre : `WaitForAsync` le rend
   observable, mais un bot qui ne répond jamais bloque le test jusqu'à son annulation. Le transport
   `Http` exige de lire `RejectedCallbacks`.
-- Pas de nouvelle dépendance ni de réflexion ; si `Discord.SerializerOptions` ne fournit pas les
+- Un `RestMessage` du résultat garde le client du fake. Pas de nouvelle dépendance ni de réflexion ; si `Discord.SerializerOptions` ne fournit pas les
   métadonnées de `JsonApplicationCommandOptionChoice`, `AutocompleteChoices` devient un petit type propre.
 - **Tâches et parité** : voir l'en-tête, la roadmap et `docs/parity/` ; à créer : `M2-10`
   (`Interaction.Guild`), `M2-11`, `PAR-INT-01`, `PAR-ERR-01` (confirmer les statuts et libellés du
