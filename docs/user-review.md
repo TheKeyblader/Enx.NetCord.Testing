@@ -207,7 +207,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Concerne** : `PATCH /channels/{channel_id}`, `POST /guilds/{guild_id}/channels`, `POST /channels/{channel_id}/messages`, `30013`, `30052`, `40058`, `50035`
 - **Hypothèse** : conversion 0 → 5 remet `rate_limit_per_user` à 0 et s'applique avant les
   autres champs ; sans `NEWS`, Discord refuse ~~(le fake accepte)~~ et le fake refuse aussi,
-  « (0,) » (UR-004, UR-065 ; révision M1-ADR-05G, à implémenter : PAR-ERR-03G) ; création d'un
+  « (0,) » (UR-004, UR-065 ; révision M1-ADR-05G, livré par PAR-ERR-03G) ; création d'un
   type 5 ou 13 sans la fonctionnalité acceptée par le fake (E19, UR-066) ; `topic` > 1024 hors forum ⇒
   `50035` `BASE_TYPE_BAD_LENGTH` ; `user_limit` 100 ⇒ `50035` `NUMBER_TYPE_MAX` ; bitrate trop
   haut ⇒ 400 `30052` ; message dans un salon media ⇒ `40058` ; bitrate par défaut 64000 ;
@@ -249,7 +249,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   `flags` acceptés sans effet visible ; `{"type":14}` et `{"type":16}` ⇒ `50035` `type`
   ~~`CHANNEL_TYPE_INVALID`~~ `BASE_TYPE_CHOICES` « Value must be one of (<types permis>,). »
   (observé pour `{"type":2}`, UR-004 § 2 ; fake aligné par PAR-ERR-03B ; mais un forum, non
-  convertible, recevra `CHANNEL_TYPE_CHANGE_INVALID` après PAR-ERR-03G, observé sur un vocal ;
+  convertible, reçoit `CHANNEL_TYPE_CHANGE_INVALID` depuis PAR-ERR-03G, observé sur un vocal ;
   et la création de type 14 ⇒ 400 `50024`, observé UR-004 2ᵉ exécution § 12.b) (tests
   `Rest/Channels/ModifyChannelTypeTests.cs`, `State/ChannelUpdateStateTests.cs`) ; 8 ⇒ hypothèses
   de l'amendement 05C de l'ADR 0005 : `rate_limit_per_user` seul (`topic` > 1024 jugé en phase 2,
