@@ -520,11 +520,15 @@ l'un de ces noms. Fichiers : `probe-logs/<ID>-<AAAAMMJJ>T<HHMMSS>Z.jsonl` et `.m
    un jeton altéré. Inscrits : jetons des bots (`ProbeCredentials`), jeton invalide constant,
    secrets capturés (`ScenarioRunner`), jetons altérés (`RunState.Resolve`), jetons de webhook
    vus dans une réponse (`ProbeHttpHandler.RegisterSecrets`).
-2. Balayage : `Sweep` remplace toute valeur inscrite, des plus longues aux plus courtes, dans
-   chaque ligne du journal, du résumé et de la console.
+2. Balayage : `Sweep` remplace toute valeur inscrite, des plus longues aux plus courtes. Il est
+   appliqué à chaque ligne du journal (`JournalWriter`), aux corps journalisés
+   (`BodySanitizer.Body`) et à la console (`ProbeServices.Report`, `WriterConsole.WriteLine`,
+   les `Say` des commandes).
 3. Fusible : `TryFindLeak` teste la forme des trois familles (`TokenFamily`) sur la ligne
    balayée. S'il reste une forme, la ligne est remplacée par `redaction.failure` et
-   `RedactionFailureException` arrête la run.
+   `RedactionFailureException` arrête la run. **Il n'est appelé que par `JournalWriter`** :
+   `ProbeServices.Report` et `WriteLine` balaient la console sans fusible, et `SummaryWriter`
+   non plus (le résumé est construit depuis le JSONL, déjà passé au fusible).
 
 Le motif du jeton de bot ne compte que si un suffixe de 23 à 27 caractères du premier segment
 se décode en chiffres ASCII (`AnySuffixDecodesToDigits`), ou si l'un des trois segments
@@ -551,7 +555,8 @@ nettoyage, avec sa propre numérotation. Le JSONL reste complet.
 source de configuration. Appuis : `TestSupport.cs` (`ScriptedTransport`, `StubHandler`,
 `MemoryJournal`, `VirtualTime`, `ScriptedConsole`, `FakeSession`, IDs et jetons synthétiques),
 `GatewayTestSupport.cs` (`ScriptedWebSocketConnection`, `ScriptedGatewayClient`, qui passe par
-le vrai décorateur, `ScriptedRawSocket`, `VirtualTimeTask.CompleteRealAsync`), `GatewayFixture`.
+le vrai décorateur, `ScriptedRawSocket`, `VirtualTimeTask.CompleteRealAsync`), `GatewayFixture`,
+`ScenarioHarness.cs`.
 
 | Sujet | Fichiers |
 | --- | --- |
@@ -588,6 +593,7 @@ Aucun ne change une décision : ce que l'ADR décide et que le code n'a pas enco
 | § 4 : déclencheur `Human`, `.On(handle)`, consignes | absents ; les étapes à geste sont `NotAutomated` | MP-04 |
 | § 4 : `TempCategory`, `TempGuildCommand` | seuls `TempTextChannel` et `TempMessage` existent | MP-04 |
 | § 5 : entrée `human`, `since_interaction_ms`, jeton d'`INTERACTION_CREATE` inscrit au registre | absents | MP-04 |
+| § 5 : fusible sur « toute ligne sérialisée (JSONL, résumé, console) » | fusible sur le JSONL seul (`JournalWriter`) ; la console est balayée sans fusible ; le résumé vient du JSONL déjà passé au fusible | à créer par l'orchestrateur (console au fusible) |
 | § 8 : rejeu contre le fake | aucun ; l'outil ne référence pas `Enx.NetCord.Testing` | MP-06 |
 
 ## À implémenter

@@ -17,7 +17,7 @@
 - **Migration** : DOC-03 (2026-12-06, [ADR 0016](0016-documentation-governance.md)) : le modèle
   interne, les exemples et le détail de mise en œuvre sont dans
   [`docs/technical/probe.md`](../technical/probe.md). Aucune décision ne change ; la
-  numérotation des sections est conservée.
+  numérotation des sections est conservée ; § 6, § 7 et § 9 inchangés, d'où la taille (UR-076).
 - **Points utilisateur** (`docs/user-review.md`) : UR-055 à UR-061 ; amendement 15C : UR-068 et
   UR-069 ; voir [Points utilisateur](#points-utilisateur)
 
@@ -61,13 +61,13 @@ changement d'avatar (UR-003), départ du bot d'une guilde (UR-025), bans de comp
 - `docs/vision.md` : « zéro réseau » décrit la bibliothèque et ses tests. L'outil n'est ni
   publié ni référencé par `src/` ; il sert l'objectif 6 (« parité mesurée ») en ajoutant une
   troisième source à la spec et aux docs : le comportement observé.
-- Discord (référence `discord-api-docs` @ `0a2391b` : `topics/rate-limits.mdx`,
-  `events/gateway.mdx`, `interactions/application-commands.mdx`, `topics/oauth2.mdx`) : 50
-  requêtes par seconde et par bot ; blocage de l'IP au-delà de 10 000 réponses 401, 403 ou 429
-  en 10 minutes ; 200 créations de commandes par jour et par portée ; 1 000 `IDENTIFY` par
-  24 h, au-delà desquels les sessions sont fermées et **le jeton du bot est réinitialisé** ;
-  `max_concurrency` `IDENTIFY` par tranche de 5 s ; automatiser un compte d'utilisateur est
-  interdit.
+- Discord (référence `discord-api-docs` @ `0a2391b`, en avance sur le SHA épinglé :
+  `topics/rate-limits.mdx`, `events/gateway.mdx`, `interactions/application-commands.mdx`,
+  `topics/oauth2.mdx`) : 50 requêtes par seconde et par bot ; blocage de l'IP au-delà de 10 000
+  réponses 401, 403 ou 429 en 10 minutes ; 200 créations de commandes par jour et par portée ;
+  1 000 `IDENTIFY` par 24 h, hors `RESUME`, au-delà desquels les sessions sont fermées et **le
+  jeton du bot est réinitialisé** ; `max_concurrency` `IDENTIFY` par tranche de 5 s ;
+  automatiser un compte d'utilisateur est interdit.
 
 ### Seams NetCord vérifiés
 
@@ -200,8 +200,9 @@ les réponses invalides et enregistre les jetons qu'il voit passer.
 **NetCord quand même**, pour les étapes qui testent NetCord lui-même (UR-041 § 3 :
 `SendResponseAsync(withResponse: true)` sur un `defer`). Les requêtes d'une étape `NetCord`
 passent par les mêmes gardes et le même journal ; l'exception levée, ou la valeur rendue, est
-consignée comme observation. Le moyen est fixé par
-l'[amendement 15C](#amendement-15c--capture-gateway-telle-que-mp-03-la-livrée), § 1.
+consignée comme observation. Les contraintes sont fixées par
+l'[amendement 15C](#amendement-15c--capture-gateway-telle-que-mp-03-la-livrée), § 1 ; MP-04
+choisit le moyen.
 
 Règles d'envoi :
 
@@ -874,6 +875,7 @@ contredit). Le différentiel contre le fake est reporté (MP-06).
 
 - **Statut** : Accepté
 - **Date** : 2026-12-06
+- **Auteur** : agent `architect`
 - **Tâche** : MP-ADR-15C (relecture de MP-03), précisé par MP-ADR-15D après MP-03C
 
 > « § N » désigne un point de cet amendement, « § N de l'ADR » une section du texte initial.
@@ -947,5 +949,5 @@ publics ; `ShardedGatewayClient` n'appelle `GET /gateway/bot` que si `MaxConcurr
 - L'analyse lit `skipped` et les entrées `dropped` : une attente brute ou un « jamais » ne dit
   rien d'une frame sautée ou écartée. Le repli de compression est tenté pour toute absence de
   frame. Un lancement de plusieurs scénarios peut durer un peu plus que la somme des plans.
-- Suites : MP-03C (livrée), MP-03D (extension de la règle des payloads aux autres dispatchs
-  privés d'un tiers), MP-04 (étapes `NetCord` et `Human`). Parité : aucune ligne concernée.
+- Suites : MP-03C (livrée), MP-03D (livrée ; règle : `docs/technical/probe.md`), MP-04 (étapes
+  `NetCord` et `Human`). Parité : aucune ligne concernée.
