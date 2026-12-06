@@ -5,7 +5,7 @@
 - **Auteur** : agent `architect`
 - **Tâches liées** : M1-ADR-13, M1-REST-02, M1-REST-02B, M1-REST-02D, M1-REST-03, M1-REST-06,
   M3-02, M3-03, M4-REST-01, M4-REST-05 ; proposées : M1-REST-02B1, M1-REST-02B2, M1-REST-03B,
-  M4-REST-10, PAR-REST-02
+  M4-REST-10, PAR-REST-02 ; révisions du § 5 : M1-ADR-05F, M1-ADR-05G
 
 ## Contexte
 
@@ -430,7 +430,7 @@ interdit de supprimer (`50074`) ne sont pas modélisés.
 > | --- | --- | --- |
 > | absent, `null`, ou le type courant | inchangé | observé pour un salon texte (`{"type":0}` ⇒ 200) ; hypothèse pour les autres |
 > | hors des types de salon des docs (`99`, `"x"`) | 400 `50035`, `type` : `ENUM_TYPE_COERCE` « Value "99" is not a valid enum value. », **seul** : jugé avant tout autre champ, en phase 1 | **observé** pour 99 ; valeur non entière : extrapolation |
-> | 0 → 5, 5 → 0 | accepté | écart `NEWS` inchangé (Discord, sans `NEWS` : « (0,) », confirmé) |
+> | 0 → 5, 5 → 0 | accepté (**0 → 5 refusé au bot depuis la révision M1-ADR-05G**, plus bas) | ~~écart `NEWS` inchangé~~ (Discord, sans `NEWS` : « (0,) », confirmé ; le fake le rend aussi) |
 > | salon texte ou d'annonces, tout autre type des docs | `InvalidChannelType` : 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of (0, 5). », phase 2 | **observé** avec `(0,)` ; liste à deux valeurs : extrapolation |
 > | salon vocal, stage, catégorie, forum ou media, tout autre type des docs | `ChannelTypeNotChangeable` (nouveau) : 400 `50035`, `type` : `CHANNEL_TYPE_CHANGE_INVALID` « This channel's type cannot be changed », phase 2 | **observé** pour un salon vocal (`{"type":0}`) ; les quatre autres : extrapolation |
 >
@@ -448,13 +448,50 @@ interdit de supprimer (`50074`) ne sont pas modélisés.
 >   `InvalidChannelType` n'est plus rendu à la création.
 > - Implémentation : PAR-ERR-03G.
 
+> **Révision (M1-ADR-05G, 2026-12-06), UR-065 validé avec `(0,)` par défaut.** Le fake se
+> comporte comme une guilde **sans `NEWS`** : le bot n'y convertit plus un salon texte en salon
+> d'annonces. La ligne « 0 → 5, 5 → 0 : accepté » du tableau ci-dessus ne vaut plus que pour
+> 5 → 0, et la liste d'un salon texte devient `(0,)`, la valeur observée. Options, raisons et
+> consignes : [révision M1-ADR-05G de l'amendement 05C de l'ADR 0005](0005-rest-routing-and-pipeline.md#révision-m1-adr-05g-2026-12-06--guilde-sans-news-par-défaut).
+> Les lignes de `type` deviennent, pour une requête REST (appelant `Bot`) :
+>
+> | Salon | `type` demandé | Résultat | Statut |
+> | --- | --- | --- | --- |
+> | texte | 5 (0 → 5) | `InvalidChannelType` : 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of (0,). », phase 2 | **observé** (UR-004 § 2 ; 2ᵉ exécution, 2.a, 13.a) |
+> | texte | tout autre type des docs | le même refus, « (0,) » | **observé** pour 2 ; les autres : extrapolation |
+> | annonces | 0 (5 → 0) | accepté ; le salon devenu texte ne revient pas à 5 | choix du fake (E18 de l'amendement) |
+> | annonces | tout autre type des docs | `InvalidChannelType`, « Value must be one of (0, 5). » | choix du fake (E18) |
+>
+> Les autres lignes de l'erratum M1-ADR-05F (type courant, hors énumération, salon non
+> convertible) ne changent pas.
+>
+> - **La règle** : pour le bot, un salon ne **devient** salon d'annonces que dans une guilde qui
+>   a `NEWS`, et aucune guilde du fake ne l'a avant M4-REST-10. La liste est le type courant et
+>   les conversions que la guilde permet au bot, croissante.
+> - **Deux lectures.** `ChannelTraits.ConvertibleTo` garde ses valeurs (texte ↔ annonces) : par
+>   type, il dit quel salon se convertit (`BASE_TYPE_CHOICES`) et lequel ne se convertit jamais
+>   (`CHANNEL_TYPE_CHANGE_INVALID`). La lecture par guilde est un contrôle de l'état, en un seul
+>   endroit, que M4-REST-10 branchera sur `features`.
+> - **Un contrôle du `Bot`, pas un invariant.** `StateCaller.Fixture` n'y est pas soumis, comme
+>   pour la visibilité (amendement 04B de l'ADR 0004). L'opération d'état convertit donc
+>   toujours 0 → 5 pour une fixture : les deux puces ci-dessous (slowmode remis à `0`,
+>   conversion avant les autres champs) restent vraies et testées dans l'état, mais ne se
+>   voient plus par REST que pour 5 → 0.
+> - **5 → 0 reste permis** : chez Discord, un salon d'annonces n'existe que dans une guilde qui
+>   a `NEWS`, où cette conversion est acceptée. Dans une guilde du fake, elle est à sens unique.
+> - **Création et seed inchangés** : `POST /guilds/{guild_id}/channels` crée toujours un type 5
+>   (réponse de Discord sans `NEWS` ni documentée ni observée : UR-010, puis M4-REST-10), et
+>   `AnnouncementChannel` reste dans le seed (§ 6).
+
 - La conversion garde ID, nom, parent, position, `topic`, `nsfw` et messages. 0 → 5 remet
   `RateLimitPerUser` à `0`, les annonces n'ayant pas de slowmode (`channel.mdx:431`) : hypothèse
   (lot C).
 - Elle s'applique **avant** les autres champs du même `PATCH`, validés contre le nouveau type ;
   l'ensemble produit un seul `ChannelUpdated`. Hypothèse (lot C).
-- **La fonctionnalité `NEWS` n'est pas exigée.** L'état ne modélise pas `features` : en M1 toute
-  guilde accepte un salon d'annonces, à la création comme par conversion ; de même pour un salon
+- **La fonctionnalité `NEWS` n'est pas exigée** ~~: en M1 toute guilde accepte un salon
+  d'annonces, à la création comme par conversion~~ **à la création** (révision M1-ADR-05G : la
+  conversion 0 → 5, elle, est refusée au bot). L'état ne modélise pas `features` : en M1 toute
+  guilde accepte la création d'un salon d'annonces ; de même pour un salon
   stage, que Discord réserve aux guildes Community (`guild.mdx:149`). Le contrôle viendra avec
   `features` (tâche M4-REST-10).
 
@@ -490,6 +527,11 @@ pas de faux POST, `id` explicite facultatif, échec avant commit par `InvalidOpe
 
 - **Hors du seed** : media (type en développement selon la doc, absent de la spec) et annuaire.
   Un salon media se crée par `CreateGuildChannelAsync`, une fois M1-REST-06 livré.
+- **`AnnouncementChannel` ne dépend pas de `NEWS`** (révision M1-ADR-05G du § 5). Le seed est un
+  geste de fixture (`StateCaller.Fixture`), que le contrôle `NEWS` du bot ne concerne pas, et
+  c'est le moyen d'avoir un salon d'annonces sans requête dans le journal : par REST, un salon
+  texte n'en devient plus un. La XML doc des deux méthodes le dit (consigne G4 de la révision).
+  Le sort du seed quand `features` sera modélisé relève de l'ADR de M4-REST-10 (`M4-ADR-10`).
 - **Les invariants valent pour le seed** : un 51ᵉ salon dans une catégorie, un 501ᵉ salon dans
   une guilde, ou un salon demandé à une catégorie supprimée, lèvent `InvalidOperationException`
   sans rien créer.
@@ -543,8 +585,16 @@ tant que le test manuel correspondant de `docs/user-review.md` n'a pas été fai
   HTTP de `30052` et de `30013` ; `40058` pour un salon media ; bitrate par défaut ; guilde sans
   `NEWS`.
   - Observé le 2026-12-03 (UR-004, seconde exécution) : sans `NEWS`, 0 → 5 est refusé par
-    `BASE_TYPE_CHOICES` « (0,) » ; le fake l'accepte jusqu'à M4-REST-10 (écart assumé, UR-065).
-    Les refus de `type` du § 5 sont observés pour trois cas (erratum M1-ADR-05F du § 5).
+    `BASE_TYPE_CHOICES` « (0,) » ; ~~le fake l'accepte jusqu'à M4-REST-10 (écart assumé,
+    UR-065)~~ le fake le refuse de même depuis la révision M1-ADR-05G (UR-065 validé le
+    2026-12-06). Les refus de `type` du § 5 sont observés pour trois cas (erratum M1-ADR-05F
+    du § 5).
+  - Conséquence de la révision M1-ADR-05G : « slowmode remis à `0` par 0 → 5 » et « conversion
+    avant les autres champs » ne se rejouent plus contre le fake par REST que pour 5 → 0. Pour
+    0 → 5 ils restent des hypothèses, à confirmer en guilde Community (UR-010, étape 1) et
+    couvertes par les tests d'état jusqu'à M4-REST-10. S'ajoutent au lot : la liste `(0, 5)` et
+    la conversion 5 → 0 d'un salon d'annonces, et la réponse de Discord à la création d'un
+    type 5 sans `NEWS` (UR-010, étapes à ajouter).
 
 ## API publique proposée
 
@@ -699,19 +749,25 @@ async Task ModifyChannel_Parent_MovesOrIsRefused()
     Assert.Equal(archive.Id, ((TextGuildChannel)await rest.GetChannelAsync(general.Id)).ParentId);
 }
 
-async Task ModifyChannel_TextToAnnouncement_KeepsMessages()
+// Rewritten by revision M1-ADR-05G: the guilds of the fake behave like guilds without NEWS, so the bot no longer converts
+// a text channel into an announcement channel. The original example converted "general" (text) to type 5.
+async Task ModifyChannel_AnnouncementToText_KeepsMessages()
 {
     await using var discord = FakeDiscord.Create();
-    var general = discord.Seed.Guild("Test").TextChannel("general", options: new() { Slowmode = 30 });
-    var message = general.Message("hello", discord.Seed.User("alice"));
+    var guild = discord.Seed.Guild("Test");
+    var news = guild.AnnouncementChannel("news");
+    var general = guild.TextChannel("general");
+    var message = news.Message("hello", discord.Seed.User("alice"));
     using var rest = discord.CreateRestClient();
 
-    var news = await rest.ModifyGuildChannelAsync(
-        general.Id, o => o.ChannelType = ChannelType.AnnouncementGuildChannel);
+    var text = await rest.ModifyGuildChannelAsync(
+        news.Id, o => { o.ChannelType = ChannelType.TextGuildChannel; o.Slowmode = 30; });
 
-    Assert.Equal(0, Assert.IsType<AnnouncementGuildChannel>(news).Slowmode);
-    Assert.Equal("hello", (await rest.GetMessageAsync(general.Id, message)).Content);
-    await Assert.ThrowsAsync<RestException>(                // only text <-> announcement converts
+    Assert.Equal(30, Assert.IsType<TextGuildChannel>(text).Slowmode);       // judged against the new type
+    Assert.Equal("hello", (await rest.GetMessageAsync(news.Id, message)).Content);
+    await Assert.ThrowsAsync<RestException>(                // without NEWS, a text channel stays a text channel: "(0,)"
+        () => rest.ModifyGuildChannelAsync(general.Id, o => o.ChannelType = ChannelType.AnnouncementGuildChannel));
+    await Assert.ThrowsAsync<RestException>(                // only text <-> announcement ever converts
         () => rest.ModifyGuildChannelAsync(general.Id, o => o.ChannelType = ChannelType.VoiceGuildChannel));
 }
 
@@ -787,6 +843,10 @@ async Task SeedChannel_Options_ApplyOrThrow()
 - `M4-REST-10` — Contrôles par `features` de guilde : `NEWS` pour le type 5 et la conversion,
   Community pour le type 13, salons qu'une guilde Community interdit de supprimer (`50074`) —
   rest-implementer — M1-REST-06.
+  - Révision M1-ADR-05G (2026-12-06) : le refus de la conversion 0 → 5 est avancé à
+    PAR-ERR-03G, le fake se comportant d'ici là comme une guilde sans `NEWS`. M4-REST-10 rend ce
+    contrôle conditionnel aux `features` de la guilde (0 → 5 accepté avec `NEWS`) et ajoute
+    celui de la création. L'API de seed des `features` passe d'abord par une ADR (`M4-ADR-10`).
 - `PAR-REST-02` — Confirmer contre Discord les lots A, B et C des hypothèses de cette ADR (tests
   manuels de `docs/user-review.md`), puis aligner fake, tests et matrices — parity-auditor —
   M1-REST-02B2, M1-REST-06.
