@@ -100,6 +100,33 @@ public sealed class GatewayCaptureTests
         Assert.Equal(2, server.Sent.Count);
     }
 
+    [Fact]
+    public async Task Send_AnIdentifyAfterTheRunFailedForAnotherReason_IsRefusedAndNotCountedAsSent()
+    {
+        var (fixture, _, connection, server) = Open();
+        await connection.OpenAsync(Gateway, TestContext.Current.CancellationToken);
+        fixture.Runtime.Fail("a guild outside the whitelist");
+
+        await Assert.ThrowsAsync<ProbeAbortException>(async () => await connection.SendAsync(
+            Encoding.UTF8.GetBytes("""{"op":2,"d":{"token":"x","intents":1}}"""), WebSocketMessageType.Text, WebSocketMessageFlags.EndOfMessage, TestContext.Current.CancellationToken));
+
+        Assert.Equal(0, fixture.Runtime.IdentifyCount);
+        Assert.Equal(1, fixture.Runtime.IdentifyRefused);
+        Assert.Empty(server.Sent);
+        Assert.Equal("a guild outside the whitelist", fixture.Runtime.Failure);
+        Assert.True(Assert.Single(fixture.Journal.Of("gateway.frame"))["refused"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public void TempDirectory_NameHoldsNoRunOfDigits()
+    {
+        for (var i = 0; i < 200; i++)
+        {
+            using var directory = new TempDirectory();
+            Assert.DoesNotMatch(@"\d", System.IO.Path.GetFileName(directory.Path));
+        }
+    }
+
     [Theory]
     [InlineData("wss://evil.example/?v=10")]
     [InlineData("ws://gateway.discord.gg/?v=10")]

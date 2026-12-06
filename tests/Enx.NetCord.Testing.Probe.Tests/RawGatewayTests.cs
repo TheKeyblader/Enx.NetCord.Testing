@@ -286,6 +286,23 @@ public sealed class RawGatewayTests
     }
 
     [Fact]
+    public async Task Identify_OnARawConnectionOfARunThatAlreadyFailed_IsRefusedAndNotSent()
+    {
+        var fixture = new GatewayFixture();
+        var socket = new ScriptedRawSocket();
+        var connection = new RawGatewayConnection(new RawGatewayHandle("A", RawHeartbeat.Manual), fixture.Runtime, socket);
+        await connection.OpenAsync(new Uri("wss://gateway.discord.gg/?v=10&encoding=json"), Ct);
+        fixture.Runtime.Fail("the budget was spent elsewhere");
+
+        await Assert.ThrowsAsync<ProbeAbortException>(async () => await connection.SendAsync("""{"op":2,"d":{}}""", Ct));
+        await connection.DisposeAsync();
+
+        Assert.Empty(socket.Sent);
+        Assert.Equal(0, fixture.Runtime.IdentifyCount);
+        Assert.Equal(1, fixture.Runtime.IdentifyRefused);
+    }
+
+    [Fact]
     public async Task Exchange_AConnectionTheServerClosedBetweenTwoExchanges_IsInconclusiveWithItsCloseCodeAndSeq()
     {
         var fixture = new GatewayFixture();

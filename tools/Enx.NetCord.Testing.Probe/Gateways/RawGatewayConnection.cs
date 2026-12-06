@@ -109,8 +109,11 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
         if (frame.Op == 2)
         {
             await _runtime.WaitIdentifySpacingAsync(_handle.Label, cancellationToken).ConfigureAwait(false);
-            _runtime.CountIdentify();
-            _runtime.ThrowIfFailed();
+            if (!_runtime.CountIdentify())
+            {
+                // Refused (the budget, or a run that already failed): it is counted as refused and does not leave.
+                _runtime.ThrowIfFailed();
+            }
         }
 
         GatewayJournal.Frame(_runtime.Journal, _runtime.CurrentStep, _runtime.Privacy, _handle.Label, _connection, 0, "raw", "out", frame);

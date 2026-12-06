@@ -240,7 +240,13 @@ internal static class TestServices
 /// <summary>A temporary directory deleted at the end of the test.</summary>
 internal sealed class TempDirectory : IDisposable
 {
-    public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "probe-tests-" + Guid.NewGuid().ToString("N"));
+    /// <summary>
+    /// The name is made of letters only: a console line or a summary that shows the path must not hold a run of 17 digits, which the
+    /// tests that look for a leaked ID would take for one (a hexadecimal GUID has such a run about once in 450).
+    /// </summary>
+    public string Path { get; } = System.IO.Path.Combine(
+        System.IO.Path.GetTempPath(),
+        "probe-tests-" + string.Concat(Guid.NewGuid().ToByteArray().Select(b => new string([(char)('a' + (b >> 4)), (char)('a' + (b & 0xF))]))));
 
     public void Dispose()
     {

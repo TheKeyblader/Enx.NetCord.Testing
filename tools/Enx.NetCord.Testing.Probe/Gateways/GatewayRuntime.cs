@@ -184,10 +184,17 @@ internal sealed class GatewayRuntime
     {
         lock (_lock)
         {
+            // A run that already failed (the budget, a guild outside the whitelist) sends nothing more: that IDENTIFY is refused too.
+            if (_failure is not null)
+            {
+                _refused++;
+                return false;
+            }
+
             if (_identify + 1 > Settings.PlannedIdentify + Settings.Slack)
             {
                 _refused++;
-                _failure ??= $"{_identify + 1} IDENTIFY would have been sent, {Settings.Slack} more than the {Settings.PlannedIdentify} of the plan: the run stops (a client reconnecting in a loop?).";
+                _failure = $"{_identify + 1} IDENTIFY would have been sent, {Settings.Slack} more than the {Settings.PlannedIdentify} of the plan: the run stops (a client reconnecting in a loop?).";
                 return false;
             }
 
