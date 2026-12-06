@@ -338,6 +338,9 @@ par `HELLO`, environ 41 s). Or une connexion A doit rester ouverte pendant que B
 - **Entre deux échanges**, il est **automatique** : l'outil envoie l'op 1 à l'intervalle de
   `HELLO` avec le dernier `s` reçu et répond à un op 1 du serveur. Ces frames sont
   journalisées avec `auto: true` et ne comptent dans aucune attente.
+
+  > **[Amendement 15C](#amendement-15c--capture-gateway-telle-que-mp-03-la-livrée), § 3
+  > (accepté, 2026-12-06).** L'outil bat à **90 %** de l'intervalle de `HELLO`.
 - Un scénario peut déclarer une connexion sans heartbeat automatique
   (`RawGateway("A", heartbeat: RawHeartbeat.Manual)`), pour observer une fermeture faute de
   battement.
@@ -1588,13 +1591,15 @@ texte initial. État du code à `25b2cb0` (fusion `b6935b1`).
 - La série est une donnée du plan. `plan` l'affiche (`× 251`, `expect each`, `expect last`,
   `capture each`, le nettoyage par élément) et les coûts comptent chaque itération et chaque
   nettoyage.
-- Journal : un `rest` par itération, et **une** `expectation` pour l'étape. Elle dit « all N
-  iterations as expected », ou donne la première itération qui diffère, son rang et le nombre
-  de celles qui diffèrent. C'est la lecture de la propriété 7 pour une série : l'attente est
-  celle de l'étape.
+- Journal : un `rest` par itération, et une `expectation` pour l'étape, pas une par itération.
+  Elle dit « all N iterations as expected », ou donne la première itération qui diffère, son
+  rang et le nombre de celles qui diffèrent. C'est la lecture de la propriété 7 pour une
+  série : l'attente est celle de l'étape.
 - `Observe` consigne une valeur par itération (`nom[i]`).
 - Une itération dont l'élément n'a pas été capturé, ou qui reçoit un 5xx non attendu, rend
-  l'étape `inconclusive` ; un échec réseau arrête la série.
+  l'étape `inconclusive` ; un échec réseau arrête la série. Chacune de ces deux causes ajoute
+  une `expectation` `inconclusive` : une étape de série en écrit donc une, ou une par cause de
+  non-conclusion, en plus de celle de la première différence s'il y en a une.
 - Erreurs de plan : `Capture` ou `Cleanup` sur une série, `ExpectLast` ou `CaptureEach` hors
   série, `ForEach` sur la liste d'une étape postérieure.
 
@@ -1631,10 +1636,10 @@ plus, réglables par `Window(quiet, max)`. MP-03 précise le reste.
 - Erreurs de plan : une fenêtre sur une étape `Raw`, ou sur le `Disconnect` du handle qu'elle
   lit.
 
-**`Connect`.** `READY` est attendu 30 s sur chaque shard ; sans lui, l'étape est
-`inconclusive`, avec le close code. Avec l'intent `GUILDS`, l'outil attend ensuite 15 s autant
-de `GUILD_CREATE` que les `READY` annoncent de guildes ; s'il en manque, il le consigne
-(`observation` « guilds after READY ») sans faire échouer l'étape.
+**`Connect`.** `READY` est attendu sur chaque shard, 30 s au plus en tout ; sans lui, l'étape
+est `inconclusive`, avec le close code. Avec l'intent `GUILDS`, l'outil attend ensuite, 15 s au
+plus en tout, autant de `GUILD_CREATE` que les `READY` annoncent de guildes ; s'il en manque,
+il le consigne (`observation` « guilds after READY ») sans faire échouer l'étape.
 
 #### 3. Attentes de la voie brute
 
@@ -1706,6 +1711,11 @@ plan + 10.
   (`GatewaySettings.DefaultSpacing`). L'outil l'attend avant de démarrer le client d'un
   `Connect` et avant chaque `IDENTIFY` d'un échange brut ; l'attente est une entrée
   `gateway.wait`.
+- **« Global » vaut par scénario**, comme le seuil d'arrêt : une run est l'exécution d'un
+  scénario, et son `GatewayRuntime` est créé avec elle. Quand `run` enchaîne plusieurs
+  scénarios, le premier `IDENTIFY` du suivant n'attend pas celui du précédent. Seuls les
+  séparent la fermeture des connexions, le nettoyage REST et la confirmation humaine du
+  scénario suivant, dont aucun n'a de durée garantie.
 - **Limite.** Un `IDENTIFY` que NetCord envoie de lui-même n'est pas retardé par l'outil : les
   shards suivants d'un même `Connect` (NetCord laisse 5 s entre deux lots), et une reconnexion
   après une session invalidée. Ils sont comptés. Aucun scénario livré n'a plus d'un shard ;
@@ -1739,7 +1749,20 @@ plan + 10.
   - `foreign-dm` : un `MESSAGE_CREATE` ou `MESSAGE_UPDATE` sans guilde, dont l'auteur n'est ni
     le bot ni un compte `Users:*`.
 
-  Une telle frame n'est jamais comparée : elle est hors de toute portée (§ 2).
+  Sur la **voie NetCord**, une telle frame n'est jamais comparée : elle est hors de toute
+  portée (§ 2).
+- **Limite : la voie brute compare encore une frame écartée.** L'écart ne vaut que pour
+  l'entrée `gateway.frame`. Une attente brute ne sait pas qu'un payload est écarté : ni le saut
+  des dispatchs (§ 3) ni la comparaison ne le regardent.
+  - Une attente qui nomme ce dispatch (`ExpectDispatch("MESSAGE_CREATE")` avec un `Where`) ou
+    qui en accepte un quelconque (`Frame.Op(0)`) le compare. Si une condition échoue, la valeur
+    lue dans le payload est écrite dans le `reason` de l'`expectation`.
+  - Un `Capture` qui suit lit la même frame et écrit la chaîne capturée dans une entrée
+    `resource`.
+
+  Le cas demande, pendant un échange, un dispatch d'une guilde hors liste blanche ou un message
+  privé d'un tiers. Un `GUILD_CREATE` hors liste arrête bien la run, mais au prochain contrôle
+  seulement : l'échange en cours peut encore le comparer. À fermer par du code : MP-03C (4).
 - **Limite.** Les autres dispatchs sans `guild_id` gardent leur payload : une réaction ou une
   frappe d'un tiers en message privé y laisse un `user_id`. MP-04 traite déjà l'interaction
   d'un tiers (§ 4 de l'ADR) : la règle s'étend là.
@@ -1847,10 +1870,11 @@ scenario.Step("3.b", "pin the 251 messages: the 251st is refused")
     .ForEach(HttpMethod.Put, batch, item => ProbeRoute.From("/channels/", channel, "/messages/pins/", item))
     .Expect(Expect.Status(204))
     .ExpectLast(Expect.Status(400).Code(30003)
-        .Or("30003 as a 403", Expect.Status(403).Code(30003)));
+        .Or("30003 as a 403", Expect.Status(403).Code(30003))
+        .Or("accepted: the limit is not 250", Expect.Status(204)));
 ```
 
-Ce que `plan UR-017 --steps 3.a,3.b` en montre :
+Ce que `plan UR-017 --steps 3.a,3.b` montre de ces deux étapes :
 
 ```text
 3.a  POST /channels/{channel}/messages  {"content":"probe pin","allowed_mentions":{"parse":[]}}  × 251
@@ -1863,28 +1887,42 @@ Ce que `plan UR-017 --steps 3.a,3.b` en montre :
      expect each 204
      expect last 400, code 30003
      or     "30003 as a 403": 403, code 30003
+     or     "accepted: the limit is not 250": 204
 ```
 
 Une étape humaine qui garde son attendu, UR-002 § 1 (extrait de `Scenarios/Ur002BotGuild.cs`) :
 
 ```csharp
 scenario.Step("1", "invite the bot to $G2: GUILD_CREATE seen, without GUILD_MEMBER_ADD for the bot")
-    .NotAutomated("the invitation is an OAuth2 authorization by a human (MP-04)")
+    .NotAutomated("the invitation is an OAuth2 authorization by a human with Manage Server on $G2 (MP-04 prints the URL and waits for the GUILD_CREATE); the bot cannot join a guild by itself")
     .ExpectDispatches(bot, window => window
         .Scope(g2)
         .InOrder(Dispatch.Named("GUILD_CREATE").Where("id", Json.Is(g2)))
-        .Never("GUILD_MEMBER_ADD"));
+        .Never("GUILD_MEMBER_ADD")
+        .Or("a GUILD_MEMBER_ADD of the bot follows the GUILD_CREATE", other => other.InOrder(
+            Dispatch.Named("GUILD_CREATE").Where("id", Json.Is(g2)),
+            Dispatch.Named("GUILD_MEMBER_ADD").Where("user.id", Json.Is(scenario.Bot))))
+        .Or("a GUILD_MEMBER_ADD of the bot comes first", other => other.InOrder(
+            Dispatch.Named("GUILD_MEMBER_ADD").Where("user.id", Json.Is(scenario.Bot)),
+            Dispatch.Named("GUILD_CREATE").Where("id", Json.Is(g2)))));
 ```
 
+Ce que `plan UR-002` montre de cette étape :
+
 ```text
-1    NOT AUTOMATED: the invitation is an OAuth2 authorization by a human (MP-04)
+1    NOT AUTOMATED: the invitation is an OAuth2 authorization by a human with Manage Server on $G2 (MP-04 prints the URL and waits for the GUILD_CREATE); the bot cannot join a guild by itself
      invite the bot to $G2: GUILD_CREATE seen, without GUILD_MEMBER_ADD for the bot
      dispatches on bot scope $G2, window 2 s of silence, 15 s at the most (intended: not evaluated until the step is automated)
        in order GUILD_CREATE where id = $G2
        never GUILD_MEMBER_ADD
+       or "a GUILD_MEMBER_ADD of the bot follows the GUILD_CREATE":
+         in order GUILD_CREATE where id = $G2, GUILD_MEMBER_ADD where user.id = $BOT
+       or "a GUILD_MEMBER_ADD of the bot comes first":
+         in order GUILD_MEMBER_ADD where user.id = $BOT, GUILD_CREATE where id = $G2
 ```
 
-Une attente brute qui saute les guildes, puis un silence :
+Une attente brute qui saute les guildes, puis un silence (exemple écrit pour cet amendement,
+pas un extrait d'un scénario livré) :
 
 ```csharp
 var a = scenario.RawGateway("A");
@@ -1920,9 +1958,12 @@ porte (entrée abrégée) :
 
 - `Frame.Quiet` ne dit pas « aucune frame » : l'analyse doit lire `skipped`. La skill
   `discord-probe` le rappelle.
-- L'espacement ne couvre pas les `IDENTIFY` que NetCord envoie de lui-même (§ 5) : MP-03C.
+- L'espacement ne couvre pas les `IDENTIFY` que NetCord envoie de lui-même, et il repart de
+  zéro à chaque scénario d'un même lancement (§ 5) : MP-03C.
 - Le repli de compression est tenté pour toute absence de frame, pas seulement pour un refus
   de `compress=uncompressed` (§ 4).
+- Sur la voie brute, une frame dont le payload est écarté du journal peut encore être comparée,
+  et une valeur de ce payload écrite dans une `expectation` ou une `resource` (§ 6) : MP-03C.
 - Les dispatchs privés d'un tiers autres que `MESSAGE_CREATE` et `MESSAGE_UPDATE` gardent leur
   payload (§ 6).
 - L'étape `NetCord` ne peut pas reprendre le câblage du § 2 de l'ADR tel quel (§ 1).
@@ -1938,7 +1979,7 @@ heartbeat), `GatewayRunCommandTests` (refus sous plan + 50, intents privilégié
 
 | ID | Contenu | Agent | Dépend de |
 | --- | --- | --- | --- |
-| MP-03C | (1) Faire attendre l'espacement de 5,5 s dans le décorateur de connexion, avant de laisser partir un op 2 : il couvre alors les shards suivants d'un `Connect` et les reconnexions de NetCord. (2) Test hors ligne de `RefusingRestRequestHandler`. (3) Skill `discord-probe` : renvoi à cet amendement ; retirer « `doctor` ne lit pas encore `GET /gateway/bot` », qu'il lit depuis MP-01A (`DoctorCommand.CheckGatewayAsync`) | discord-prober | MP-03 ; avant UR-044 (MP-04) |
+| MP-03C | (1) Faire attendre l'espacement de 5,5 s dans le décorateur de connexion, avant de laisser partir un op 2 : il couvre alors les shards suivants d'un `Connect` et les reconnexions de NetCord ; garder l'instant du dernier `IDENTIFY` d'un scénario au suivant dans un même lancement. (2) Test hors ligne de `RefusingRestRequestHandler`. (3) Skill `discord-probe` : renvoi à cet amendement ; retirer « `doctor` ne lit pas encore `GET /gateway/bot` », qu'il lit depuis MP-01A (`DoctorCommand.CheckGatewayAsync`). (4) Voie brute : ne jamais comparer ni capturer une frame dont le payload est écarté ; la sauter et la lister dans `skipped` (§ 6). (5) XML doc de `Frame.Quiet` (`Model/GatewayModel.cs`) : « No frame and no closing » contredit le saut des dispatchs non nommés (§ 3) | discord-prober | MP-03 ; avant UR-044 (MP-04) |
 
 **Tâches impactées.**
 
@@ -1954,8 +1995,9 @@ heartbeat), `GatewayRunCommandTests` (refus sous plan + 50, intents privilégié
 
 ### Points utilisateur
 
-À reporter par l'orchestrateur dans `docs/user-review.md`. Ce sont des décisions déjà livrées
-et relues ; aucune n'affaiblit un garde-fou de l'ADR.
+À reporter par l'orchestrateur dans `docs/user-review.md`. Les décisions sont déjà livrées et
+relues, et aucune n'affaiblit un garde-fou de l'ADR. Le dernier point n'est pas une décision :
+c'est un défaut du code livré, à corriger.
 
 - **Les attentes de la voie brute sautent les dispatchs qu'elles ne nomment pas** (`décision`) :
   `READY`, `RESUMED`, les autres opcodes et les closes ne sont jamais sautés ; les dispatchs
@@ -1965,7 +2007,14 @@ et relues ; aucune n'affaiblit un garde-fou de l'ADR.
   consigné par une `observation` et un `mismatch` de `gateway.compression`. Alternative
   écartée : arrêter et faire relancer.
 - **Espacement global des `IDENTIFY`, 5,5 s** (`décision`) : plus lent que la règle par groupe
-  de Discord quand `max_concurrency` dépasse 1, jamais moins prudent.
+  de Discord quand `max_concurrency` dépasse 1, jamais moins prudent. Il vaut par scénario :
+  entre deux scénarios d'un même `run`, seuls le nettoyage et la confirmation humaine séparent
+  deux `IDENTIFY` (MP-03C le reporte d'un scénario au suivant).
 - **Le `client.Rest` d'un client Gateway de la sonde refuse tout** (`décision`) : à la place du
   handler partagé du texte initial. L'étape `NetCord` de MP-04 aura son propre `RestClient`.
 - **Une URI Gateway refusée arrête la run** (`décision`) : au lieu d'une étape `inconclusive`.
+- **Voie brute : un payload écarté du journal peut encore y entrer par une attente** (`info`) :
+  une attente brute compare une frame d'une guilde hors liste blanche ou un message privé d'un
+  tiers, et écrit la valeur lue dans une `expectation` ou une `resource` (§ 6). Le § 5 de l'ADR
+  veut ces payloads hors du journal. Cas étroit, pas encore corrigé : MP-03C (4), à faire avant
+  de lancer UR-039 si le bot peut recevoir des messages privés de tiers.

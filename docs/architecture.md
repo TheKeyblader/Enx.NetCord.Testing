@@ -455,8 +455,9 @@
     - `IDENTIFY` : `run` refuse si `remaining` est sous plan + 50 ; 5,5 s entre deux, quel que
       soit le groupe ; à plan + 10, l'`IDENTIFY` de trop n'est pas envoyé et la run s'arrête.
     - Hôte limité à `gateway.discord.gg` ou à un `resume_gateway_url` reçu dans la run. Un
-      `GUILD_CREATE` hors liste blanche arrête la run sur les deux voies ; le payload d'une
-      guilde ou d'un compte tiers n'est pas journalisé.
+      `GUILD_CREATE` hors liste blanche arrête la run sur les deux voies ; le payload d'un
+      dispatch d'une guilde hors liste blanche ou d'un message privé d'un tiers n'est pas
+      journalisé.
     - La première `Connect` d'une run vérifie `compress=uncompressed` (UR-060). Sans aucune
       frame, repli automatique sur le flux zlib, journalisé par un décorateur de compression.
     - Séries de requêtes (`Times`, `ForEach`, `CaptureEach`, `CleanupEach`, `ExpectLast`).
