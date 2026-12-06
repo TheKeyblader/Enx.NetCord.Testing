@@ -201,9 +201,11 @@ bloque pas la suite. N'utilise l'outil `question` qu'avant une action irréversi
   livré », ni « réviser l'ADR après une sonde », ni d'errata d'ADR : le code livré se décrit
   dans `docs/technical/` par l'implementer du domaine, dans sa tâche.
 - Une observation du vrai Discord (sonde, test manuel) va dans `docs/user-review.md` (toi), la
-  parité (`parity-auditor` ou implementer) et `docs/technical/` (implementer du domaine ou
-  `architect`). Seule une
-  **décision nouvelle** donne une tâche `architect` : nouvelle ADR ou amendement court.
+  parité (`parity-auditor` ou implementer) et `docs/technical/` (implementer du domaine, dans la
+  tâche d'alignement). Seule une **décision nouvelle** donne une tâche `architect` : nouvelle ADR
+  ou amendement court.
+- Pas d'appel `architect` pour tenir `docs/technical/` : seulement une décision nouvelle (ADR,
+  amendement) ou une migration DOC-0N.
 - Dans chaque prompt de délégation d'implementer, nomme le fichier `docs/technical/` à tenir à
   jour (il fait partie de « Fini »).
 

@@ -38,10 +38,11 @@ Les ADR disent **pourquoi** une décision a été prise, et ne bougent plus une 
    domaine qui le possède ; les autres y renvoient.
 2. **Mis à jour dans la même tâche que le code**, par l'implementer du domaine, comme les
    matrices de parité. Le rapport de la tâche cite le fichier ; le `reviewer` vérifie qu'il est à
-   jour. **Transition** : tant que le fichier du domaine n'existe pas (migrations DOC-02 à
-   DOC-04), l'implementer ne le crée pas ; son rapport porte « fichier technique pas encore créé
-   (DOC-0N) » et met ce qu'il faudrait y reporter dans « Tâches à créer ». Le `reviewer` ne
-   compte alors pas de `[MAJOR]`.
+   jour. Un implementer dont le domaine a un fichier **créé** (colonne « État » ci-dessous) le
+   met à jour, y compris pour une famille ou un sujet que le fichier ne couvre pas encore.
+   **Transition**, pour les seuls fichiers **à créer** (DOC-04) : l'implementer ne le crée pas ;
+   son rapport porte « fichier technique pas encore créé (DOC-04) » et met ce qu'il faudrait y
+   reporter dans « Tâches à créer ». Le `reviewer` ne compte alors pas de `[MAJOR]`.
 3. **On cite des types, des méthodes et des fichiers, jamais des numéros de ligne** : ils
    périment au commit suivant.
 4. **On renvoie à l'ADR pour le « pourquoi »**, sans la recopier ni la résumer longuement.
@@ -52,34 +53,45 @@ Les ADR disent **pourquoi** une décision a été prise, et ne bougent plus une 
    nouvelle ADR ou un amendement court.
 7. Pas de sortie d'outil recopiée en bloc (journal de sonde, sortie de `plan`) : on en retient le
    résultat et on renvoie au point UR.
+8. **Une observation du vrai Discord** (sonde, test manuel) est reportée ici par l'implementer de
+   la tâche qui aligne le fake sur elle, dans cette même tâche : ni l'`architect`, ni le
+   `parity-auditor`.
 
 ## Fichiers et responsables
 
 Les fichiers sont créés par les migrations DOC-02 à DOC-04 (roadmap, section « DOC »), puis
 tenus par les agents ci-dessous. Un fichier partagé (`state.md`) suit la règle de coordination
 n° 2 d'`AGENTS.md`, comme `State/` : deux tâches parallèles qui le touchent sont sérialisées.
+Un fichier créé ne couvre pas encore tout son domaine : la colonne « Contenu » dit ce qu'il
+couvre aujourd'hui et ce qui le rejoindra.
 
-| Fichier | Contenu | Écrit par |
-| --- | --- | --- |
-| `state.md` | `FakeDiscordState`, entités, verrou, `StateChange`, `GuildAccess`, `StateCaller`, Snowflakes, horloge, seed | `rest-implementer`, `gateway-implementer`, `interactions-implementer` (chacun pour ce que sa tâche change ; tâches parallèles qui le touchent sérialisées, comme `State/`) |
-| `rest-pipeline.md` | `FakeRestRequestHandler`, table de routes, étapes du pipeline, portée (`RouteScope`), interception, quotas ; sérialisation (`Serialization/`, [ADR 0006](../adr/0006-wire-serialization.md)) ; journal REST (`Recording/`, côté REST) | `rest-implementer` |
-| `rest-validation.md` | validateurs, ordre de validation par route, arbre `errors`, messages exacts, tableaux d'hypothèses et d'observations | `rest-implementer` |
-| `assertions.md` | assertions `Should…` (`Assertions/`, [ADR 0012](../adr/0012-agnostic-assertions.md)) : motif de route, message d'échec | `rest-implementer` |
-| `gateway.md` | connexion en mémoire, sessions, pompe des faits, filtrage, barrières, commandes de test ; journal des frames (`Recording/`, côté Gateway) | `gateway-implementer` |
-| `interactions.md` | requêtes, payload, voies de livraison, callbacks, règles d'état, `InteractionResult` | `interactions-implementer` |
-| `services.md` | harnais `Enx.NetCord.Testing.Services` | `interactions-implementer` |
-| `hosting.md` | `Enx.NetCord.Testing.Hosting`, signature des interactions HTTP | `interactions-implementer` |
-| `probe.md` | modèle interne de l'outil de sonde, capture Gateway, gardes | `discord-prober` |
+| Fichier | État | Contenu | Écrit par |
+| --- | --- | --- | --- |
+| [`rest-pipeline.md`](rest-pipeline.md) | créé (DOC-02) | table de routes, lecture de l'URI, résolution, étapes d'une tentative, portée (`RouteScope`), interception, en-têtes de quota, structure de `DiscordError` et de `FormErrors`, journal REST (`Recording/`, côté REST) et sa projection publique, sérialisation : pour l'instant les DTO des salons ; règles générales de l'[ADR 0006](../adr/0006-wire-serialization.md) : DOC-04 | `rest-implementer` |
+| [`rest-validation.md`](rest-validation.md) | créé (DOC-02) | ordre des refus, deux phases, lecteurs de `FormValidation` et messages exacts (dont ceux de `DiscordError`), `BASE_TYPE_CHOICES`, `type`, `parent_id`, `10014`, tableaux d'hypothèses et d'observations (dont celles de l'[ADR 0013](../adr/0013-channel-hierarchy-and-types.md) sur l'état et la Gateway des salons, gardées dans un seul tableau). Couvre aujourd'hui les salons et les règles communes ; les autres familles s'y ajoutent au fil des tâches de code | `rest-implementer` |
+| [`state.md`](state.md) | créé (DOC-02) | aujourd'hui les salons de guilde : types, traits, champs, opérations et ordre de refus, invariants, `position`, `StateFailure`, faits, lectures de portée, seed des salons ; verrou, `StateChange`, `GuildAccess`, `StateCaller`, Snowflakes, horloge : DOC-04 | `rest-implementer`, `gateway-implementer`, `interactions-implementer` (chacun pour ce que sa tâche change ; tâches parallèles qui le touchent sérialisées, comme `State/`) |
+| [`probe.md`](probe.md) | créé (DOC-03) | outil de sonde : commandes, fabrique unique, configuration, contrôles avant exécution, transport REST, modèle de scénario et exécution, capture Gateway, gardes, payloads de tiers, journal et masquage, tests, écarts avec l'[ADR 0015](../adr/0015-real-discord-probe-tool.md), à implémenter | `discord-prober` |
+| `assertions.md` | à créer (DOC-04) | assertions `Should…` (`Assertions/`, [ADR 0012](../adr/0012-agnostic-assertions.md)) : motif de route, message d'échec | `rest-implementer` |
+| `gateway.md` | à créer (DOC-04) | connexion en mémoire, sessions, pompe des faits, filtrage, barrières, commandes de test ; journal des frames (`Recording/`, côté Gateway) | `gateway-implementer` |
+| `interactions.md` | à créer (DOC-04) | requêtes, payload, voies de livraison, callbacks, règles d'état, `InteractionResult` | `interactions-implementer` |
+| `services.md` | à créer (DOC-04) | harnais `Enx.NetCord.Testing.Services` | `interactions-implementer` |
+| `hosting.md` | à créer (DOC-04) | `Enx.NetCord.Testing.Hosting`, signature des interactions HTTP | `interactions-implementer` |
 
-L'`architect` peut écrire dans tout `docs/technical/**` : migrations DOC-02 à DOC-04, et
-consignes « à implémenter » quand une ADR nouvelle les rend nécessaires.
+`DiscordError` est partagé entre deux fichiers : sa structure (fabriques, `FromStateFailure`,
+`FormErrors`) est dans [`rest-pipeline.md`](rest-pipeline.md#discorderror), ses messages exacts dans
+[`rest-validation.md`](rest-validation.md).
+
+L'`architect` n'est **jamais** appelé pour tenir ce dossier à jour après du code ou une sonde :
+c'est l'implementer du domaine, dans sa tâche de code. Il n'y écrit que pour les migrations
+DOC-0N et pour les consignes « à implémenter » qu'une **ADR nouvelle** (ou un amendement) rend
+nécessaires.
 
 ## Qui écrit quoi, en résumé
 
 | Document | Nature | Change quand | Écrit par |
 | --- | --- | --- | --- |
 | ADR (`docs/adr/`) | décision, figée une fois acceptée | jamais, sauf « Statut » et « Remplacée par » ; nouvelle décision = nouvelle ADR ou amendement | `architect` |
-| `docs/technical/` | comment c'est fait et ce qui est prévu | à chaque tâche qui change le domaine | implementer du domaine, `architect` |
+| `docs/technical/` | comment c'est fait et ce qui est prévu | à chaque tâche qui change le domaine, dont l'alignement sur une observation du vrai Discord | implementer du domaine (l'`architect` seulement avec une ADR nouvelle ou une migration) |
 | Skills (`.opencode/skills/`) | recette pour ajouter quelque chose | quand une convention nouvelle apparaît | implementer de la famille |
 | `docs/architecture.md` | vue d'ensemble, renvois | quand une couche apparaît ou change de rôle | `architect` |
 | `docs/parity/` | statuts de parité | à chaque comportement ajouté ou modifié | implementers, `parity-auditor` |
