@@ -71,6 +71,15 @@ stocké ou `ADMINISTRATOR` ; overwrites : M4-REST-05), IDs alloués avant toute 
 - **Horloge.** L'instant de création est lu une fois sur le `TimeProvider` ; les règles de 3 s et
   de 15 min le comparent, pas la milliseconde encodée dans l'ID.
 
+### Permissions
+
+`State/FakeDiscordState.Permissions.cs` est le seul fichier qui les calcule.
+`BasePermissionsUnderLock(guild, member)` est l'OR de `@everyone` et des rôles du membre, sans
+permission implicite (ce que rend `/users/@me/guilds`). `PermissionsUnderLock(guild, member)` y
+ajoute le propriétaire stocké et `ADMINISTRATOR` ⇒ `AllPermissions` ; elle sert `member.permissions`,
+`app_permissions` et les `permissions` des salons partiels de `resolved`. En DM avec le bot :
+`BotDmPermissions`. Les overwrites de salon (M4-REST-05) s'ajouteront dans ce fichier.
+
 ## Payload unique
 
 `InteractionWire.ToPayload` projette `InteractionCreation` (valeurs détachées lues sous le
@@ -231,6 +240,19 @@ dans cet ordre :
   portant `IsEphemeral`. L'interaction garde l'ID, qui ne désigne plus rien.
 - Un jeton ne lit que les messages de son interaction.
 
+Lecture et refus (`WebhookValidators`, `WebhookRoutes`) :
+
+- Les erreurs de `webhook_id` et du `message_id` éventuel sont regroupées dans **un seul**
+  `FormErrors`.
+- Followup : les paramètres de query `thread_id`, `wait` et `with_components` et les champs du
+  corps `username`, `avatar_url`, `thread_name` et `applied_tags` sont lus **par leur type, sans
+  leurs bornes**, puis ignorés : un champ que Discord ignore pour un followup ne doit pas faire
+  refuser la requête (ADR 0007, § 5). Le reste du corps passe par `MessageFormReaders`.
+- Édition : `SUPPRESS_EMBEDS` est le seul drapeau modifiable ; les pièces jointes sont allouées
+  **avant** toute écriture.
+- Les refus de l'état sont des `InteractionWebhookRefusal`, traduits par `WebhookRoutes.ToError` ;
+  ils n'utilisent pas `StateFailureKind`.
+
 ## Éphémères, purge, refus gardés
 
 Le modèle d'état (deux dictionnaires, retrait d'un salon sans fait par message, liste des refus)
@@ -341,6 +363,20 @@ Aucun ne change une décision.
   les deux atteignent l'état par `Materialize`, l'entrée inline et la photographie ; le
   rattachement du package Hosting à ces opérations internes est décidé par M5-ADR-10.
 
+## Particularités de NetCord et pièges de test
+
+- `InteractionCallbackResponseResource` déréférence `resource` sans garde : une réponse
+  `with_response` pour un callback 1, 5, 6, 8 ou 9 (sans `resource` selon la spec) ferait lever
+  NetCord ; le fake ne met `resource` que pour 4, 7 et 12. Un 6 ou un 7 rend toujours le message du
+  composant dans `InteractionCallbackOutcome.Message` (`resource.message` est requis pour un 7).
+- `response_message_loading` se lit dans les drapeaux du message stocké (`LOADING`, 128), jamais
+  dans le type de callback.
+- Les messages d'une commande sont de type `MessageType.ApplicationCommand` (20), ceux d'un menu
+  contextuel `MessageType.ContextMenuCommand` (23). `MessageFlags` n'a pas de `None` : utiliser
+  `default`.
+- L'épinglage d'un message de type 20 est refusé `50021` (UR-017) : pour réveiller une attente
+  dans un test, passer par une réaction.
+
 ## Tests
 
 `tests/Enx.NetCord.Testing.Tests/Interactions/` : `SlashCommandExecutionTests`,
@@ -348,4 +384,9 @@ Aucun ne change une décision.
 `InteractionCallbackTests`, `InteractionCallbackStateTests`, `InteractionResultApiTests`,
 `RejectedCallbacksTests` (dont les réveils de `WaitForAsync`). Gardes :
 `Architecture/RefusalObservationTests` (aucun handler de `Rest/` ne lit la liste des refus),
-`Architecture/RestIsolationTests`.
+`Architecture/RestIsolationTests` (`AllowedUnguardedMembers` : membres de l'état permis à `Rest/`
+sans `StateCaller` ; côté interactions, `RespondToInteraction`, `RecordInteractionCallbackRefusal`
+et les opérations des routes à jeton). Routes : `tests/…/Rest/Interactions/` (dont `InteractionWebhookRouteTests`, par les alias
+NetCord de `Interaction` et par un jeton brut ; expiration par `FakeTimeProvider.Advance`
+de 15 min − 1 ms puis + 1 ms). Conformité : `tests/…/Conformance/Rest/`
+(`InteractionCallbackConformanceTests`, `InteractionWebhookConformanceTests`), en transport `Gateway`.
