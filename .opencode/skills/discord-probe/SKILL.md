@@ -296,21 +296,41 @@ internal sealed class Ur004PatchChannel : IProbeScenario
 }
 ```
 
-Le scénario complet a 26 étapes (MP-UR004B) : 1.a à 5 (la procédure du point, tranchée le 2026-12-03) puis 6 à
-13, les questions restées ouvertes ; `plan UR-004` en donne le rendu et le `plan_hash`. **Convention** : depuis
-que le fake suit l'observé, l'attendu d'une étape est ce que **fait le fake** ; ce que Discord a répondu d'autre
-et qui reste plausible est une alternative nommée (`guild without NEWS (UR-065)`, `structure checked first`…).
-**Résultat attendu d'un run complet** : dans une `$G1` sans `NEWS` (le cas observé, UR-065), le run donne
-d'avance **2 `mismatch` connus** (2.a et 13.a, alternative « guild without NEWS (UR-065) » reconnue : le fake
-annonce `(0, 5)` et convertit, Discord a rendu `(0,)`) et **1 `inconclusive`** (12.c) : ce n'est pas une
-régression, c'est l'écart assumé jusqu'à M4-REST-10. Tout autre `mismatch` est à analyser.
+Le scénario complet a **52 étapes** (MP-UR004C) : 1.a à 5 (la procédure du point, tranchée le 2026-12-03) puis 6 à
+13, les questions restées ouvertes ou nées des deux exécutions ; `plan UR-004` en donne le rendu et le `plan_hash`
+(requiert aussi `ApplicationId`, déjà obligatoire pour l'outil : 10.c lit les commandes de l'application).
+**Convention** : depuis que le fake suit l'observé, l'attendu d'une étape est ce que **fait le fake** ; ce que
+Discord a répondu d'autre et qui reste plausible est une alternative nommée (`guild with NEWS`, `structure checked
+first`, `… (the fake before PAR-ERR-03G)` pour l'ancienne réponse du fake…).
+**Résultat attendu d'un run complet** : dans une `$G1` sans `NEWS` (le cas observé, UR-065), le fake aligné
+(PAR-ERR-03F, PAR-ERR-03G) rend `(0,)` et le run donne d'avance **aucun `mismatch` connu** et **1 `inconclusive`**
+(12.c). Tout `mismatch` est donc une information : une alternative nommée dit ce que Discord a fait à la place de
+l'hypothèse du fake, un `mismatch` sans alternative est une réponse que personne n'avait prévue. Dans une guilde
+**avec** `NEWS` (non testée), 2.a, 7.d, 7.e et 13.a donneraient l'alternative « guild with NEWS » (4 `mismatch`
+nommés) et 13.b ramènerait le salon au type 0.
 Une étape qui ne peut jamais être automatisée (12.c, `icon` d'un group DM : un bot n'en crée pas sans OAuth2)
 reste dans le plan en `NotAutomated`, donc un run complet compte toujours **un** `inconclusive`. Le DM de 4.a
 est **fermé** au nettoyage (`DELETE /channels/{dm}` : un DM ne se supprime pas, il quitte la liste et ses
-messages restent) ; le salon vocal de 11.a et les créations de 12.a/12.b (seulement si Discord les a créées)
-sont supprimés aussi, à l'envers, avant le salon temporaire ; si une fermeture échoue, le geste manuel est écrit
-dans le journal et le résumé. E13 (`X-RateLimit-Remaining` aux étapes 404/403) n'a pas d'étape : les `rest`
-du JSONL portent déjà `response_headers` (`X-RateLimit-*`), l'analyse les relit.
+messages restent) ; le salon vocal de 11.a et les créations de 12.a, 12.b et 12.d à 12.g (seulement si Discord
+les a créées) sont supprimés aussi, à l'envers, avant le salon temporaire ; si une fermeture échoue, le geste
+manuel est écrit dans le journal et le résumé. E13 (`X-RateLimit-Remaining` aux étapes 404/403) n'a pas d'étape :
+les `rest` du JSONL portent déjà `response_headers` (`X-RateLimit-*`), l'analyse les relit.
+
+**Ajouts de MP-UR004C** (aucun changement du langage, seulement des étapes ; hypothèses de PAR-ERR-03F et 03G) :
+- 6.a, 6.d à 6.i : les booléens du corps (`1` ⇒ `true` observé, `0` ⇒ `false`, `2`/`-1`/`1.0`/`1.5`/`"true"` refusés
+  `BOOLEAN_TYPE_CONVERT`) ; 6.j : une erreur de conversion hors `type` coupe-t-elle la validation (E17) ?
+- 7.a à 7.k : `type` hors énumération ⇒ `ENUM_TYPE_COERCE` seul (observé pour 99) ; chaîne non numérique, 21 et 6 (hors
+  énumération des docs), 1 et 11 (dans l'énumération : refus de phase 2 `(0,)`), puis les chaînes `"0"`, `"00"`
+  (acceptées), `"+0"`, `" 0"` (refusées) : hypothèses de `TryReadChannelType` (E14). Le corps `1.0` part tel quel
+  (`JsonNode` conserve le texte du nombre, un test le fixe).
+- 10, 10.b, 10.c : la requête booléenne invalide sur trois routes (`GET /guilds/{id}?with_counts`, `GET /users/@me/guilds
+  ?with_counts`, `GET /applications/{app}/commands?with_localizations`) : `BOOLEAN_TYPE_CONVERT` observé pour la première,
+  extrapolé aux deux autres.
+- 11.b à 11.f (salon vocal temporaire) : `CHANNEL_TYPE_CHANGE_INVALID` seul ou réuni au nom vide (11.c, phase du refus),
+  son propre type accepté (11.d), 13 refusé (11.e), `video_quality_mode` hors énumération (11.f : `BASE_TYPE_CHOICES (1, 2)`).
+- 12.b, 12.d à 12.g : création d'un type 14 ⇒ `50024` sans `errors` (observé), 99 ⇒ `ENUM_TYPE_COERCE`, 99 et nom vide
+  ⇒ `type` seul, nom vide et 14 ⇒ forme avant `50024` (E16), type 1 ⇒ `50024` ; chacune est `CaptureIfCreated` avec
+  son nettoyage et un nom `probe-ur004-…-<run>`.
 
 ### Ajouts de MP-01B (UR-011, UR-014)
 
