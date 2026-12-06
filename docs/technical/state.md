@@ -10,8 +10,9 @@
 > ([ADR 0014](../adr/0014-private-channels-dm-and-group-dm.md)) et les interactions dans l'état
 > (entité, éphémères, réponse initiale, signal de réveil : [ADR 0007](../adr/0007-interaction-model.md),
 > amendements 07B et 07C), puis, au fil des familles de routes, les réglages de guilde, les rôles, les
-> membres, les bans, les messages et le registre des commandes d'application. Les règles de ces interactions vues de l'extérieur (requêtes, payload,
-> routes, `InteractionResult`) sont dans [`interactions.md`](interactions.md) ; la traduction des faits
+> membres, les bans, les messages et le registre des commandes d'application. Les règles de ces
+> interactions vues de l'extérieur (requêtes, payload, routes, `InteractionResult`) sont dans
+> [`interactions.md`](interactions.md) ; la traduction des faits
 > en dispatchs, dans [`gateway.md`](gateway.md). Les réponses REST des refus décrits ici (statut, code,
 > message) sont dans [`rest-validation.md`](rest-validation.md) ; le journal REST et la création des
 > clients, dans [`rest-pipeline.md`](rest-pipeline.md).
@@ -888,7 +889,9 @@ membre (`AddMember` et `IsGuildMember` refusent avec `UserBanned`), ce que l'ét
 - **`BanGuildUser(caller, BanUserInput(GuildId, UserId, Reason, DeleteMessageSeconds))`** : accès, utilisateur
   inconnu (`UnknownUser`), le bot ou le propriétaire (`MissingPermissions`), puis `ApplyBan`. Tout utilisateur
   du fake peut être banni, membre ou non. `ApplyBan` décide d'abord de la purge (les messages que l'utilisateur
-  a écrits dans la guilde depuis `maintenant − DeleteMessageSeconds`, salon par salon par ID croissant, au plus
+  a écrits dans la guilde depuis `maintenant − DeleteMessageSeconds` : l'instant d'un message est lu dans son
+  ID (`Snowflake.CreatedAt`), comparé à l'horloge du fake, voir `FindRecentMessagesOf` ; salon par salon par
+  ID croissant, au plus
   `MaxBanDeleteMessageSeconds` = 604 800), puis publie dans cet ordre : `MemberRemoved` si l'utilisateur était
   membre, `BanAdded` (nouveau ban) ou `BanUpdated` (raison remplacée, ou purge non vide), enfin les purges (un
   `MessageDeleted` pour un salon à un message, un `MessagesBulkDeleted` pour plusieurs). Un re-ban est accepté :

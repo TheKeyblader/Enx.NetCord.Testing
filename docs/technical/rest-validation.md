@@ -11,9 +11,10 @@
 >
 > **Périmètre actuel** : les règles communes, les salons (ADR 0005 et 0013), les commandes d'application,
 > les membres, les rôles, les bans et la recherche de membres. Les autres familles (messages, réactions,
-> guildes…) rejoignent ce fichier au fil de leurs tâches. Les refus des routes à jeton (callback d'interaction et `/webhooks/{webhook_id}/{webhook_token}…`
-> d'une interaction) sont décrits dans [`interactions.md`](interactions.md) (« Réponse initiale »,
-> « Routes à jeton ») ; ce fichier n'en garde que la place dans l'ordre d'une tentative.
+> guildes…) rejoignent ce fichier au fil de leurs tâches. Les refus des routes à jeton (callback
+> d'interaction et `/webhooks/{webhook_id}/{webhook_token}…` d'une interaction) sont décrits dans
+> [`interactions.md`](interactions.md) (« Réponse initiale », « Routes à jeton ») ; ce fichier n'en garde
+> que la place dans l'ordre d'une tentative.
 
 ## Ordre des refus d'une tentative
 
@@ -446,8 +447,10 @@ Validateurs : `BanValidators` (`Rest/Routes/Bans/BanValidators.cs`) ; opération
 
 ## Recherche de membres
 
-`GET /guilds/{guild_id}/members/search` et `POST /guilds/{guild_id}/members-search`. La première est la route de la spec (préfixe du pseudo ou du nom, par ID croissant : `MemberValidators.
-ValidateSearchMembers`, `FakeDiscordState.SearchGuildMembers`, voir le tableau des membres plus haut). La
+`GET /guilds/{guild_id}/members/search` et `POST /guilds/{guild_id}/members-search`. La première est la
+route de la spec (préfixe du pseudo ou du nom, par ID croissant :
+`MemberValidators.ValidateSearchMembers`, `FakeDiscordState.SearchGuildMembers`, voir le tableau des membres
+plus haut). La
 seconde est **hors spec** : NetCord l'appelle (`GuildUsersSearchPaginationProperties`), et les règles ci-dessous
 sont des hypothèses (UR-028). `MemberSearchValidators.ValidateSearch` rend un `SearchMembersInput` :
 
@@ -527,8 +530,8 @@ Une option ne garde que les champs de son type ; les autres sont lus puis écart
 locales de `reference.mdx` (`BASE_TYPE_CHOICES` à `name_localizations.<clé>` sinon, la liste **sans guillemets**,
 exception à `FormatChoices`), chaque valeur une chaîne (`BASE_TYPE_BAD_TYPE`) de 1 à 32 (noms) ou 1 à 100
 (descriptions, noms de choix). Un objet vide vaut « aucune » ; les entrées sont triées par locale, ce qui rend deux
-dictionnaires identiques égaux quel que soit leur ordre d'écriture. `description_localizations` n'existe que pour un
-type qui a une description.
+dictionnaires identiques égaux quel que soit leur ordre d'écriture. `description_localizations` est validé puis
+ignoré pour un menu contextuel.
 
 **Lecture des localisations** : `CommandValidators.ValidateList` lit `with_localizations` (`ReadQueryBoolean`) et la
 locale de la requête (`FakeRestRequest.Locale` : `X-Discord-Locale`, sinon `Accept-Language`) dans un

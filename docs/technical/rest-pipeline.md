@@ -382,7 +382,8 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
   `GuildRoleResponse` des routes de rôles, des `roles` de `GuildWire` (guilde) et des rôles résolus de
   `InteractionWire` : aucune famille ne le reconstruit. `tags` n'est pas modélisé (absent) et `flags` vaut `0` ;
   `color` et `colors.primary_color` portent la même valeur. De même, `PATCH …/members/{user_id}` et
-  `PATCH …/members/@me` rendent le même `GuildMemberResponse` (`MemberWire.ToMember`).
+  `PATCH …/members/@me` rendent le même `GuildMemberResponse` (`MemberWire.ToMember`). **Règle** : une réponse
+  commune à deux schémas de la spec est un DTO sans les propriétés facultatives en trop.
 - **Ce que NetCord relit.** Le fake écrit son JSON ; le vrai client le lit avec son propre contexte
   (`Discord.SerializerOptions`). `FakeDiscordInteractions.ToRestMessage` sérialise un
   `MessageResponse` puis le relit en `JsonMessage` pour construire un `RestMessage` qui garde le client

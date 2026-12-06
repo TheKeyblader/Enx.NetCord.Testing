@@ -137,7 +137,8 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   ensemble).
 - **Une même entrée d'état pour deux routes** (`UpdateMemberInput` : `PATCH …/{user_id}` et `PATCH …/@me`, dont
   le validateur met `request.Caller.UserId`). Les routes littérales (`@me`, `search`) sont inventoriées à côté de
-  `{user_id}` : le littéral prime, rien à faire.
+  `{user_id}` : le littéral prime, rien à faire. Une réponse commune à deux schémas de la spec = un DTO sans les
+  propriétés facultatives en trop.
 - **Défaut dépendant de l'état** (permissions d'`@everyone` à la création d'un rôle) : le validateur ne lit pas
   l'état, il pose un drapeau (`CreateRoleInput.InheritEveryonePermissions`) que l'état résout ; le seed garde
   « aucune permission ». Une limite se contrôle après l'accès et **avant** `ResolveNewId` (test avec
@@ -301,8 +302,8 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   `TypingStarted`) : `NextChangeNumber()` + `Publish`, rien de stocké.
 - Un salon sans chat (catégorie, forum, media) : les routes qui **listent** ou **déclenchent** rendent `50024` ;
   celles qui visent **un message** rendent `10008`. Un refus de `crosspost` ne committe **aucun** fait (ordre des
-  refus : [`state.md`](../../../docs/technical/state.md), « Messages, pins et réactions »). La règle de type de message supprimable est
-  `FakeDiscordState.IsDeletableMessageType` ; semer un message système par `discord.State.CreateMessage(
+  refus : [`state.md`](../../../docs/technical/state.md), « Messages, pins et réactions »). La règle de type de
+  message supprimable est `FakeDiscordState.IsDeletableMessageType` ; semer un message système par `discord.State.CreateMessage(
   StateCaller.Fixture, new CreateMessageInput(channel, authorId, "", Type: 1))` (le seed public n'a pas de type).
 - Ordre des contrôles d'un message : champs invalides (`50035`) puis message vide (`50006`) à l'étape
   structurelle, puis salon, message, règles d'auteur (`50005`) dans l'état ; un `50006` précède donc `10003` :
