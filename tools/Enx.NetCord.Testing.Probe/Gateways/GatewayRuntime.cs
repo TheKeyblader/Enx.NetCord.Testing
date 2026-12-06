@@ -66,20 +66,27 @@ internal sealed class GatewayHostPolicy
 /// runs, because a runtime is created per scenario: without it the first <c>IDENTIFY</c> of a scenario would ignore the last one of the
 /// scenario before (MP-03C). Each caller reserves its own slot, so two shards that send at once are still spaced.
 /// </summary>
-internal sealed class IdentifyPacer
+internal sealed class IdentifyPacer(TimeProvider time)
 {
     private readonly object _lock = new();
-    private DateTimeOffset _next = DateTimeOffset.MinValue;
-    private DateTimeOffset? _lastSent;
+    private readonly long _origin = time.GetTimestamp();
+    private TimeSpan _next = TimeSpan.MinValue;
+    private TimeSpan? _lastSent;
+    private (TimeSpan? LastSent, TimeSpan Next)? _undo;
 
-    /// <summary>Reserves the next slot and returns the instant it opens (never before <paramref name="now"/>).</summary>
-    public DateTimeOffset Reserve(DateTimeOffset now, TimeSpan spacing)
+    // Every instant is a monotonic offset from the creation of the pacer (TimeProvider.GetTimestamp), never the wall clock: a clock that
+    // is set back or forward must not shorten or stretch the spacing. The journal keeps its own wall-clock stamps.
+    private TimeSpan Now() => time.GetElapsedTime(_origin);
+
+    /// <summary>Reserves the next slot: the instant it opens (never before now) and how long to wait for it.</summary>
+    public (TimeSpan Slot, TimeSpan Wait) Reserve(TimeSpan spacing)
     {
         lock (_lock)
         {
+            var now = Now();
             var at = _next > now ? _next : now;
             _next = at + spacing;
-            return at;
+            return (at, at - now);
         }
     }
 
@@ -87,7 +94,7 @@ internal sealed class IdentifyPacer
     /// Gives a reserved slot back (the wait was cancelled): it is released only while it is still the last one reserved, so that a slot reserved
     /// after it keeps its place. Without it, each reconnection NetCord cancels would push the next wait back by one spacing.
     /// </summary>
-    public void Release(DateTimeOffset slot, TimeSpan spacing)
+    public void Release(TimeSpan slot, TimeSpan spacing)
     {
         lock (_lock)
         {
@@ -99,27 +106,51 @@ internal sealed class IdentifyPacer
     }
 
     /// <summary>
-    /// How much of the spacing is still missing since the last <c>IDENTIFY</c> that really left. The slot is fixed at the reservation, so an
-    /// <c>IDENTIFY</c> that left late (a timer that fired late) leaves the next one too close: the caller waits this long more, then asks again.
+    /// Checks the gap to the last <c>IDENTIFY</c> and records this one, in one step under the lock. Returns zero when the <c>IDENTIFY</c> is
+    /// claimed (it may leave now), or how long is still missing (nothing is recorded: the caller waits, then claims again). The slot is fixed
+    /// at the reservation, so an <c>IDENTIFY</c> that woke late leaves the next one too close: this is where that is caught.
     /// </summary>
-    public TimeSpan Shortfall(DateTimeOffset now, TimeSpan spacing)
+    public TimeSpan TryClaim(TimeSpan spacing)
     {
         lock (_lock)
         {
-            return _lastSent is { } last ? last + spacing - now : TimeSpan.Zero;
-        }
-    }
+            var now = Now();
+            if (_lastSent is { } last && last + spacing > now)
+            {
+                return last + spacing - now;
+            }
 
-    /// <summary>An <c>IDENTIFY</c> is leaving now: the slot after it is one spacing later (never earlier than a slot already reserved).</summary>
-    public void Sent(DateTimeOffset now, TimeSpan spacing)
-    {
-        lock (_lock)
-        {
+            _undo = (_lastSent, _next);
             _lastSent = now;
             var earliest = now + spacing;
             if (earliest > _next)
             {
                 _next = earliest;
+            }
+
+            return TimeSpan.Zero;
+        }
+    }
+
+    /// <summary>The claimed <c>IDENTIFY</c> is counted and leaves: the claim stands.</summary>
+    public void Confirm()
+    {
+        lock (_lock)
+        {
+            _undo = null;
+        }
+    }
+
+    /// <summary>The claimed <c>IDENTIFY</c> was refused (the budget, a failed run) and does not leave: the claim is given back.</summary>
+    public void Unclaim()
+    {
+        lock (_lock)
+        {
+            if (_undo is { } undo)
+            {
+                _lastSent = undo.LastSent;
+                _next = undo.Next;
+                _undo = null;
             }
         }
     }
@@ -158,7 +189,7 @@ internal sealed class GatewayRuntime
         Time = time;
         Settings = settings;
         Privacy = new GatewayFramePrivacy(configuration);
-        _pacer = pacer ?? new IdentifyPacer();
+        _pacer = pacer ?? new IdentifyPacer(time);
     }
 
     /// <summary>The factories of the transports; the real ones exist in <c>LiveSession</c> only.</summary>
@@ -277,6 +308,7 @@ internal sealed class GatewayRuntime
             if (_failure is not null)
             {
                 _refused++;
+                _pacer.Unclaim();
                 return false;
             }
 
@@ -285,11 +317,13 @@ internal sealed class GatewayRuntime
                 _refused++;
                 _failure = $"{_identify + 1} IDENTIFY would have been sent, {Settings.Slack} more than the {Settings.PlannedIdentify} of the plan: the run stops (a client reconnecting in a loop?).";
                 _failureSignal.TrySetResult();
+                _pacer.Unclaim();
                 return false;
             }
 
+            // The send was recorded by the claim that ended WaitIdentifySpacingAsync.
             _identify++;
-            _pacer.Sent(Time.GetUtcNow(), Settings.Spacing);
+            _pacer.Confirm();
             return true;
         }
     }
@@ -299,8 +333,9 @@ internal sealed class GatewayRuntime
     /// (journaled as <c>gateway.wait</c>). Every <c>IDENTIFY</c> goes through here before it is counted and sent: the connection of NetCord for
     /// the shards and the reconnections it makes by itself, the raw connection for its frames. A run that already failed does not wait (the
     /// <c>IDENTIFY</c> is refused right after), and a failure that comes during the wait ends it. A cancelled wait gives its slot back. On
-    /// waking, the wait looks again at the instant the last <c>IDENTIFY</c> really left and waits what is still missing (entry
-    /// <c>identify-spacing-late</c>): the gap is never under the spacing, whatever the delay of the timers.
+    /// waking, the wait claims its send (<see cref="IdentifyPacer.TryClaim"/>: check of the gap to the last <c>IDENTIFY</c> and record of this one,
+    /// in one step) and waits what is still missing if it is too close (entry <c>identify-spacing-late</c>, journaled from 1 ms): the gap is never
+    /// under the spacing, whatever the delay of the timers. The spacing is measured on the monotonic clock of the run, not the wall clock.
     /// </summary>
     public async Task WaitIdentifySpacingAsync(string handle, CancellationToken cancellationToken)
     {
@@ -309,9 +344,7 @@ internal sealed class GatewayRuntime
             return;
         }
 
-        var now = Time.GetUtcNow();
-        var slot = _pacer.Reserve(now, Settings.Spacing);
-        var wait = slot - now;
+        var (slot, wait) = _pacer.Reserve(Settings.Spacing);
         var cause = "identify-spacing";
         try
         {
@@ -319,19 +352,25 @@ internal sealed class GatewayRuntime
             {
                 if (wait > TimeSpan.Zero)
                 {
-                    Journal.Write("gateway.wait", CurrentStep, new JsonObject
+                    // A complement under a millisecond is waited but not journaled: it says nothing to the analysis.
+                    if (cause == "identify-spacing" || wait >= TimeSpan.FromMilliseconds(1))
                     {
-                        ["handle"] = handle,
-                        ["cause"] = cause,
-                        ["wait_ms"] = (long)wait.TotalMilliseconds,
-                    });
+                        Journal.Write("gateway.wait", CurrentStep, new JsonObject
+                        {
+                            ["handle"] = handle,
+                            ["cause"] = cause,
+                            ["wait_ms"] = (long)wait.TotalMilliseconds,
+                        });
+                    }
+
                     if (!await DelayUnlessFailedAsync(wait, cancellationToken).ConfigureAwait(false))
                     {
                         return;
                     }
                 }
 
-                wait = _pacer.Shortfall(Time.GetUtcNow(), Settings.Spacing);
+                // Checks the gap to the IDENTIFY that really left and records this one, atomically: the claim is the send.
+                wait = _pacer.TryClaim(Settings.Spacing);
                 if (wait <= TimeSpan.Zero)
                 {
                     return;

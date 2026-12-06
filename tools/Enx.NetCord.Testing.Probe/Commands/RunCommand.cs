@@ -92,7 +92,7 @@ internal static class RunCommand
         var directory = args.OutputDirectory ?? services.LogDirectory();
 
         // One pacer for the launch: the runtime of the Gateway is created per scenario, the last IDENTIFY of one scenario still counts for the next.
-        var pacer = new IdentifyPacer();
+        var pacer = new IdentifyPacer(services.Time);
         foreach (var plan in plans)
         {
             var summary = CostAnalyzer.Analyze(plan);

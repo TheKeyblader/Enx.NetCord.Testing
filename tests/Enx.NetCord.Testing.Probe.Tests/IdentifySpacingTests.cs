@@ -109,7 +109,7 @@ public sealed class IdentifySpacingTests
     {
         // `run` creates a Gateway runtime per scenario and gives them one pacer: the last IDENTIFY of the first one still counts.
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero));
-        var pacer = new IdentifyPacer();
+        var pacer = new IdentifyPacer(time);
         var firstScenario = new GatewayFixture(pacer: pacer, time: time);
         var secondScenario = new GatewayFixture(pacer: pacer, time: time);
         var (first, _) = await ConnectionAsync(firstScenario, 0);
@@ -217,28 +217,90 @@ public sealed class IdentifySpacingTests
         var fixture = new GatewayFixture();
         var token = TestContext.Current.CancellationToken;
 
-        // "a" has its slot at once but only sends 3 s later (a timer that fired late). "b" reserved the slot 5.5 s after "a" was granted its own.
-        await fixture.Runtime.WaitIdentifySpacingAsync("a", token);
-        fixture.Time.Advance(TimeSpan.FromSeconds(1));
-        var second = fixture.Runtime.WaitIdentifySpacingAsync("b", token);
-        fixture.Time.Advance(TimeSpan.FromSeconds(2));
+        // t = 0: "x" is claimed at once. "a" reserves the slot at 5.5 s and "b" the one at 11 s.
+        await fixture.Runtime.WaitIdentifySpacingAsync("x", token);
+        Assert.True(fixture.Runtime.CountIdentify());
+        var a = fixture.Runtime.WaitIdentifySpacingAsync("a", token);
+        var b = fixture.Runtime.WaitIdentifySpacingAsync("b", token);
+
+        // The clock jumps to 8 s: the timer of "a" fired 2.5 s late, so "a" is claimed at 8 s. The test waits for it, so that the next advance
+        // cannot overtake the claim.
+        fixture.Time.Advance(TimeSpan.FromSeconds(8));
+        await a.WaitAsync(TimeSpan.FromSeconds(10), token);
         Assert.True(fixture.Runtime.CountIdentify());
 
-        // The slot of "b" opens now, 5.5 s after the grant of "a" but only 2.5 s after the IDENTIFY of "a" really left.
-        fixture.Time.Advance(TimeSpan.FromSeconds(2.5));
-        await SettleAsync();
-        Assert.False(second.IsCompleted, "the gap to the IDENTIFY that really left is 2.5 s");
+        // t = 11 s: the slot of "b" opens, but "a" left 3 s before: 2.5 s are missing. The test waits for "b" to have computed it.
+        fixture.Time.Advance(TimeSpan.FromSeconds(3));
+        await UntilAsync(() => fixture.Journal.Of("gateway.wait").Any(w => w["cause"]!.GetValue<string>() == "identify-spacing-late"));
+        Assert.False(b.IsCompleted, "the gap to the IDENTIFY of a, which left late, is only 3 s");
 
-        fixture.Time.Advance(TimeSpan.FromSeconds(2.9));
+        fixture.Time.Advance(TimeSpan.FromSeconds(2.4));
         await SettleAsync();
-        Assert.False(second.IsCompleted, "5.4 s after the IDENTIFY of a is not enough");
+        Assert.False(b.IsCompleted, "5.4 s after the IDENTIFY of a is not enough");
 
         fixture.Time.Advance(TimeSpan.FromSeconds(0.1));
-        await second.WaitAsync(TimeSpan.FromSeconds(10), token);
+        await b.WaitAsync(TimeSpan.FromSeconds(10), token);
 
         var late = Assert.Single(fixture.Journal.Of("gateway.wait"), w => w["cause"]!.GetValue<string>() == "identify-spacing-late");
-        Assert.Equal(3000, late["wait_ms"]!.GetValue<long>());
+        Assert.Equal(2500, late["wait_ms"]!.GetValue<long>());
         Assert.Equal("b", late["handle"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Pacer_TryClaim_ChecksAndRecordsInOneStep_AndAnUnclaimGivesTheSlotBack()
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero));
+        var pacer = new IdentifyPacer(time);
+
+        Assert.Equal(TimeSpan.Zero, pacer.TryClaim(Spacing));
+        pacer.Confirm();
+
+        // The second claim sees the first one at once and records nothing: it owes the whole spacing.
+        Assert.Equal(Spacing, pacer.TryClaim(Spacing));
+        time.Advance(TimeSpan.FromSeconds(2));
+        Assert.Equal(TimeSpan.FromSeconds(3.5), pacer.TryClaim(Spacing));
+        time.Advance(TimeSpan.FromSeconds(3.5));
+
+        // Claimed, then refused by the budget: given back, the next one is not held up by an IDENTIFY that never left.
+        Assert.Equal(TimeSpan.Zero, pacer.TryClaim(Spacing));
+        pacer.Unclaim();
+        Assert.Equal(TimeSpan.Zero, pacer.TryClaim(Spacing));
+        pacer.Confirm();
+        pacer.Unclaim();
+        Assert.Equal(Spacing, pacer.TryClaim(Spacing));
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task Wait_ASmallComplement_IsWaitedButNotJournaled()
+    {
+        var fixture = new GatewayFixture();
+        var token = TestContext.Current.CancellationToken;
+        await fixture.Runtime.WaitIdentifySpacingAsync("x", token);
+        Assert.True(fixture.Runtime.CountIdentify());
+        var a = fixture.Runtime.WaitIdentifySpacingAsync("a", token);
+        var b = fixture.Runtime.WaitIdentifySpacingAsync("b", token);
+
+        // "a" wakes 0.5 ms late (clock at 5.5005 s), so "b" (slot at 11 s) owes 0.5 ms more than 11 s after "x": it is claimed late by less than 1 ms.
+        fixture.Time.Advance(TimeSpan.FromSeconds(5.5) + TimeSpan.FromMilliseconds(0.5));
+        await a.WaitAsync(TimeSpan.FromSeconds(10), token);
+        Assert.True(fixture.Runtime.CountIdentify());
+        fixture.Time.Advance(TimeSpan.FromSeconds(5.5) - TimeSpan.FromMilliseconds(0.5));
+        await SettleAsync();
+        Assert.False(b.IsCompleted, "the 0.5 ms that are missing are still waited");
+        fixture.Time.Advance(TimeSpan.FromMilliseconds(0.5));
+        await b.WaitAsync(TimeSpan.FromSeconds(10), token);
+
+        Assert.DoesNotContain(fixture.Journal.Of("gateway.wait"), w => w["cause"]!.GetValue<string>() == "identify-spacing-late");
+    }
+
+    private static async Task UntilAsync(Func<bool> condition)
+    {
+        for (var i = 0; i < 400 && !condition(); i++)
+        {
+            await Task.Delay(5, CancellationToken.None);
+        }
+
+        Assert.True(condition(), "the condition did not become true");
     }
 
     [Fact(Timeout = 30_000)]
