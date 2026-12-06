@@ -23,12 +23,10 @@ routeur ni construire un `JsonModel`. Deux exemples du dépôt divergent : dans 
 `TextChannel("general")` renvoie le salon. Il faut aussi distinguer « Ce message existe-t-il ? » (état,
 lisible par REST) de « Le bot a-t-il tenté ce POST ? » (journal, même en cas d'échec).
 
-Seams **publics** vérifiés dans `netcord`, tag `1.0.0-beta.30` @ `bb5f4e13` : `RestClient(IToken, RestClientConfiguration?)`,
-dont la configuration a `RequestHandler` et `Hostname` mais **pas de `Token`** ; `BotToken(string)` parse l'ID du
-premier segment ; `RestClient.Dispose()` dispose son handler ; `GatewayClient(IEntityToken, GatewayClientConfiguration?)`
-crée son propre client REST et expose en `init` `RestClientConfiguration`, `WebSocketConnectionProvider`,
-`Compression` et `Hostname`. Le temps d'un Snowflake se déduit de ses 42 bits hauts (`discord-api-docs` @ `62ab2d50`) :
-c'est observable par `before` et par le refus de suppression multiple au-delà de deux semaines (`50034`).
+Seams **publics** : `RestClient(IToken, RestClientConfiguration?)` (`RequestHandler`, `Hostname`, **pas de `Token`**),
+`BotToken(string)`, `GatewayClient(IEntityToken, GatewayClientConfiguration?)` (`netcord` @ `bb5f4e13`). Le temps d'un
+Snowflake se déduit de ses 42 bits hauts : c'est observable par `before` et par le refus de suppression multiple
+au-delà de deux semaines (`50034`).
 
 ## Options
 
@@ -163,7 +161,8 @@ async Task SeedMessage_ExplicitSnowflake_PreservesHistory()
     await using var discord = FakeDiscord.Create(new FakeDiscordOptions { ApplicationId = 42 });
     var guild = discord.Seed.Guild("Test");
     var channel = guild.TextChannel("general");
-    var oldId = SnowflakeAt(DateTimeOffset.UtcNow.AddDays(-15));    // test helper: (ms since 2015 << 22) | 1
+    // The fake's clock is frozen at 2020-01-01: compose a snowflake 15 days older (test helper: (ms since 2015 << 22) | 1).
+    var oldId = SnowflakeAt(DateTimeOffset.Parse("2020-01-01T00:00:00Z").AddDays(-15));
     channel.Message("archive", guild.Member("alice"), id: oldId);   // the message is 15 days old
 
     using var reader = discord.CreateRestClient();
@@ -247,14 +246,15 @@ forme de la route et non par le handler :
   *Rejeté* : des opérations d'état propres au REST (deux chemins pour un même fait) et un appelant facultatif.
 - **Routes à jeton** (callback, réponse originale, followups, webhook par son jeton) : hors du helper, sans
   appelant ; le jeton fait foi. Une réponse reste acceptée après le départ du bot tant que le jeton vit :
-  **hypothèse** (UR-001). *Rejeté* : une valeur `StateCaller.Token`, qui rendrait légal de contourner le tableau.
+  **hypothèse** (UR-001). Une route de webhook **sans** jeton (`/webhooks/{webhook_id}`,
+  `/channels/{channel_id}/webhooks`) est une route de bot : appelant `Bot`, helper appliqué. *Rejeté* : une valeur `StateCaller.Token`, qui rendrait légal de contourner le tableau.
 - **Création d'une interaction** : hors du helper aussi ; elle vérifie elle-même, sous le verrou, que le bot est
   membre de la guilde du salon, et l'échec est une `InvalidOperationException` (§ 4), jamais un `50001`.
-- **Ordre** : accès, existence de la ressource (`10007`, `10011`, `10008`), permissions (`50013`), règles
-  métier ; sur les routes sous `/channels/{channel_id}` et `/guilds/{guild_id}`, l'accès précède aussi la
-  validation de forme (amendement 05C de l'ADR 0005). `50001` : « le bot ne voit pas la ressource » ; `50013` :
-  « il la voit sans la permission ». `RestEffect.Error` accepte les couples 403/`50001` et 404/`10004`.
-- Corriger une ligne revient à changer le profil d'une famille dans le helper, sans toucher aux handlers.
+- **Ordre** : validation de forme, accès, existence de la ressource (`10007`, `10011`, `10008`), permissions
+  (`50013`), règles métier. L'[amendement 05C de l'ADR 0005](0005-rest-routing-and-pipeline.md#amendement-05c--résolution-avant-validation-validation-en-deux-phases)
+  (proposé) fait précéder la forme par l'accès sur les routes sous `/channels/{channel_id}` et
+  `/guilds/{guild_id}` ; pour les commandes de guilde et les routes à jeton, la forme passe avant l'accès.
+  `50001` : « le bot ne voit pas la ressource » ; `50013` : « il la voit sans la permission ».
 
 #### 3. Gateway
 
@@ -360,10 +360,8 @@ l'adhésion de celui-ci, plus celle du bot si `withBot` (04B).
 - **Le bot propriétaire** : `Seed.Guild("Mine", ownerId: discord.ApplicationId)`, le seul moyen de tester `50055` ;
   il exige `withBot: true` (`ArgumentException` sinon).
 - `SeededGuild.OwnerId` rend l'ID du propriétaire, fixé à la création, lisible après la fermeture du fake.
-- **Allocation.** Le propriétaire synthétique alloue un Snowflake **après** celui de la guilde, au même instant ;
-  avec `ownerId`, la guilde consomme les allocations d'avant l'amendement. Un `id` explicite ne vaut que pour la
-  guilde. **Faits** : `UserCreated` (propriétaire synthétique), puis `GuildCreated`, qui porte l'adhésion du
-  propriétaire comme celle du bot ; aucun `MemberAdded`.
+- **Allocation.** Le propriétaire synthétique alloue un Snowflake **après** celui de la guilde ; avec `ownerId`, la
+  guilde consomme les allocations d'avant l'amendement. Un `id` explicite ne vaut que pour la guilde.
 
 #### 3. Cohérence des lecteurs
 
@@ -411,6 +409,9 @@ async Task SeedGuild_Default_IsOwnedByAMemberWhoIsNotTheBot()
     using var rest = discord.CreateRestClient();
 
     Assert.Equal(guild.OwnerId, (await rest.GetGuildAsync(guild.Id)).OwnerId);
+    var alice = discord.Seed.User("alice");
+    var hers = discord.Seed.Guild("Alice's", ownerId: alice);      // alice owns it and is a member
+    Assert.Equal(alice, hers.OwnerId);
     Assert.Equal(50013, (await Assert.ThrowsAsync<RestException>(() => rest.KickGuildUserAsync(guild.Id, guild.OwnerId))).Error!.Code);
     var mine = discord.Seed.Guild("Mine", ownerId: discord.ApplicationId);
     Assert.Equal(50055, (await Assert.ThrowsAsync<RestException>(() => rest.LeaveGuildAsync(mine.Id))).Error!.Code);
@@ -534,8 +535,7 @@ système non demandés. **D — Une poignée de message** : déjà écartée (UR
 - **Pas de message système type 6** (il aurait un auteur, un ID, une place dans `last_message_id`) ; le geste entier
   se joue par `PinMessageAsync`. **Limite de 250 pins** : un 251ᵉ message seedé épinglé lève
   `InvalidOperationException` sans rien créer ni allouer. `last_pin_timestamp` du salon prend l'instant du pin.
-- **Faits** : `MessageCreated` (déjà épinglé), puis `ChannelPinsUpdated` (nouveau : sans lui un client connecté
-  garderait un salon périmé en cache) ; pas de `MessageEdited`. Ensuite, un pin seedé est un pin.
+- Ensuite, un pin seedé est un pin.
 - **Hors du seed** : une date de pin explicite (elle devrait rester à la seconde et unique dans le salon) et le pin
   d'un message existant par un tiers (04F).
 - *Rejeté* : l'option A ; l'option C comme seule voie ; l'option D ; un message système facultatif (`PinnedBy`) ;
@@ -648,9 +648,8 @@ bot épingle toujours : un handler qui réagit au pin d'un modérateur ne se tes
   épingler un message déjà épinglé ne change rien et n'alloue rien.
 - **Qui épingle** : tout utilisateur du fake en salon de guilde ; le bot ou un destinataire en salon privé (la règle
   des participants de l'ADR 0014 s'applique désormais à celui qui épingle, sans effet par REST).
-- **Refus** (`InvalidOperationException`) : salon, message ou utilisateur inconnu, message d'un autre salon,
-  non-participant, type qui ne s'épingle pas, 250 pins. Aucune valeur de retour. **Faits** : ceux de la route, dans son
-  ordre (hypothèse d'UR-017).
+- Refus : `InvalidOperationException`. Aucune valeur de retour. **Faits** : ceux de la route, dans son ordre
+  (hypothèse d'UR-017).
 - **Deux voies, deux sens** : `Message(…, options: new() { Pinned = true })` décrit un état (05C) ; `Pin` joue un geste.
 - **Hors du seed** : dépingler au nom d'un tiers (rien dans le résultat ne porte l'acteur), une raison d'audit, le
   retrait en lot, le transfert de propriété, d'autres gestes de tiers (tâche `M1-ADR-04G`).
@@ -676,6 +675,24 @@ public void Pin(ulong messageId, ulong userId);
 ```
 
 ```csharp
+async Task SeedPin_ByAnotherUser_CreatesTheSystemMessageAuthoredByThatUser()
+{
+    await using var discord = FakeDiscord.Create();
+    var guild = discord.Seed.Guild("Test");
+    var general = guild.TextChannel("general");
+    var rules = general.Message("rules", guild.Member("alice"));
+    using var rest = discord.CreateRestClient();
+
+    general.Pin(rules, guild.OwnerId);
+    general.Pin(rules, guild.OwnerId);                             // idempotent: nothing more
+
+    Assert.Empty(discord.Recorded.Requests);
+    Assert.True((await rest.GetMessageAsync(general.Id, rules)).IsPinned);
+    var messages = await rest.GetMessagesAsync(general.Id).ToListAsync();
+    var system = Assert.Single(messages, m => m.Type == MessageType.MessagePinned);
+    Assert.Equal(guild.OwnerId, system.Author.Id);
+}
+
 async Task SeedRemoveMember_Bot_HidesTheGuildUntilItIsAddedBack()
 {
     await using var discord = FakeDiscord.Create();

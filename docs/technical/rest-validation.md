@@ -323,7 +323,7 @@ La ligne de parité du `PUT` reste 🟡 : le succès n'est pas simulable (UR-021
 Le fake implémente la réponse indiquée ; les lignes de parité restent 🟡 « à confirmer (UR-022) » tant que
 le test manuel n'est pas fait (il demande un parcours OAuth2 `gdm.join`, coûteux) ; `50007` relève d'UR-003.
 
-| Point | Réponse du fake | Statut | Point |
+| Sujet | Réponse du fake | Statut | Point |
 | --- | --- | --- | --- |
 | objet du group DM | `owner_id` = le bot, `managed: true`, `application_id` = l'application, `recipients` sans le bot, `name: null` pour un groupe sans nom | hypothèse | UR-022 |
 | limites | dix participants **bot compris**, dix group DM « actifs » = dix dont le bot fait partie | hypothèse | UR-022 |

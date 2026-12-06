@@ -155,10 +155,14 @@ l'adhésion du bot se lit dans `_members`. Deux profils (`GuildAccessProfile`) :
   le verrou, que le bot est membre de la guilde du salon, et l'échec devient une
   `InvalidOperationException`, jamais un `50001`.
 - **Ordre dans une opération** : accès à la guilde ou au salon, existence de la ressource visée
-  (`10007`, `10011`, `10008`), permissions (M4-REST-05, pas encore calculées), règles métier. Pour les
-  routes sous `/channels/{channel_id}` et `/guilds/{guild_id}`, l'accès précède même la validation de
-  forme : le pipeline le résout à l'étape de portée ([`rest-pipeline.md`](rest-pipeline.md), « Portée »).
-  Un message inconnu dans un salon que le bot ne voit pas rend donc `50001`, pas `10008`.
+  (`10007`, `10011`, `10008`), permissions (M4-REST-05, pas encore calculées), règles métier. L'accès
+  précède même la validation de forme quand la route déclare sa portée (amendement 05C de l'ADR 0005,
+  proposé) : le pipeline le résout à l'étape de portée ([`rest-pipeline.md`](rest-pipeline.md), « Portée »).
+  Livré pour `GET`, `PATCH` et `DELETE /channels/{channel_id}` seulement ; à implémenter pour les autres
+  routes sous `/channels/{channel_id}` et `/guilds/{guild_id}` (PAR-ERR-03C, PAR-ERR-03D ; `NotYetScoped`).
+  Pour les commandes de guilde et les routes à jeton, la forme passe avant l'accès (E5, E6 de
+  [`rest-validation.md`](rest-validation.md)). Un message inconnu dans un salon que le bot ne voit pas rend
+  `50001`, pas `10008`.
 - **`50001` et `50013`.** `50001` : le bot ne voit pas la ressource ; `50013` : il la voit sans la
   permission. M4-REST-05 réutilisera `MissingAccess` pour un salon dont `VIEW_CHANNEL` est refusé au bot.
 - **Interception.** Les couples 403/`50001` et 404/`10004` sont acceptés par `RestEffect.Error` pour
@@ -762,18 +766,12 @@ Aucun ne change une décision.
   logique, qui redistribue hors verrou) tient, mais le canal tolère l'attente de la tâche de fond pendant que
   `IDENTIFY` ou `FlushAsync` lisent, et expose `Count` ; les lectures restent sérialisées par le verrou
   Gateway.
-- **ADR 0004, amendement 04B.** L'ADR parle d'un fait d'adhésion du bot ; il n'existe pas de fait propre
-  aujourd'hui (voir « Faits et file vers la Gateway »). La façade a grandi au-delà de l'ADR : `Rest`,
+- **ADR 0004, façade.** La façade a grandi au-delà de l'ADR : `Rest`,
   `Interactions`, `Gateway`, `CreateGatewayClient`, `CreateShardedGatewayClient` et les options
   `UnimplementedRoutes`, `PrivilegedIntents` et `GatewayHeartbeatInterval`, décidés par les ADR 0005, 0007,
   0008 et 0009.
 - **ADR 0004, journal.** Le journal a le même contrat (photographie détachée, une entrée par tentative, jetons
   masqués) ; sa mise en œuvre est dans [`rest-pipeline.md`](rest-pipeline.md), « Journal REST ».
-- **ADR 0014, invariant 1.** L'ADR écrit que `CreateGuildChannel` refuse la famille `Private` par
-  `InvalidChannelType` ; le code rend `CannotExecuteOnChannelType` (400 `50024`), comme pour tout type qui
-  n'est pas un salon de guilde modélisé. `InvalidChannelType` est réservé au `BASE_TYPE_CHOICES` d'un `PATCH`.
-- **ADR 0014, § 1.** `IconInvalid` et `InvalidChannelIcon` n'existent pas : l'état ne juge pas l'icône, le
-  validateur le fait en phase 1.
 - **ADR 0014, opérations.** `CheckGroupDmRecipientAdd` n'est pas dans l'ADR : elle porte les contrôles du `PUT`
   qui lisent l'état.
 

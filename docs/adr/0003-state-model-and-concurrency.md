@@ -130,7 +130,10 @@ La façade et le reste des options relèvent de l'ADR 0004.
 namespace Enx.NetCord.Testing;
 
 /// <summary>Allocates Discord snowflakes for one fake, in strictly increasing order.</summary>
-/// <remarks>Called synchronously under the fake's lock, one call at a time: do not block or reenter the fake.</remarks>
+/// <remarks>
+/// Each fake calls Next synchronously under its own lock, one call at a time. Do not block or reenter the fake.
+/// An instance shared by multiple fakes must be thread-safe.
+/// </remarks>
 public interface ISnowflakeGenerator
 {
     /// <summary>Returns a unique, nonzero snowflake encoding the supplied UTC millisecond.</summary>
@@ -148,10 +151,18 @@ public sealed class FakeDiscordOptions
 }
 ```
 
-Exemple d'usage dans un test (pseudo-code ; `WorkerOneIds` est un générateur propre au test, non
-thread-safe, pour un seul instant et moins de 4 096 allocations) :
+Exemple d'usage dans un test (pseudo-code ; `WorkerOneIds` est propre au test : il n'est pas thread-safe et
+suppose un seul instant et moins de 4 096 allocations) :
 
 ```csharp
+sealed class WorkerOneIds : ISnowflakeGenerator
+{
+    private uint _increment;
+    public ulong Next(DateTimeOffset timestamp) =>
+        ((ulong)(timestamp.ToUnixTimeMilliseconds() - 1420070400000L) << 22)
+        | (1UL << 17) | _increment++;
+}
+
 async Task CreateMessage_UsesInjectedClockAndWorker()
 {
     var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-01-01T00:00:00Z"));
@@ -164,6 +175,7 @@ async Task CreateMessage_UsesInjectedClockAndWorker()
     var sent = await rest.SendMessageAsync(channel.Id, new MessageProperties { Content = "hello" });
     var read = await rest.GetMessageAsync(channel.Id, sent.Id);
     Assert.Equal(sent.Id, read.Id);
+    Assert.Equal(1UL, (read.Id >> 17) & 31UL);                   // the injected worker
     Assert.Equal(clock.GetUtcNow().ToUnixTimeMilliseconds(), (long)(read.Id >> 22) + 1420070400000L);
 }
 ```

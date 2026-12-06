@@ -351,7 +351,7 @@ La présence d'un champ dépend de la famille, pas de sa valeur.
 [`rest-validation.md`](rest-validation.md).
 
 Le rendu choisit la variante par `ChannelKind` (le discriminant `type` de Discord), et sérialise avec
-le `JsonTypeInfo` de cette variante ; le test `GuildId is null` ne suffit plus. Aucune route ne rend une
+le `JsonTypeInfo` de cette variante : elle ne se choisit pas sur `GuildId is null`. Aucune route ne rend une
 liste de salons privés : pas de convertisseur fermé de plus. Le dispatch `CHANNEL_*` d'un group DM porte
 le même DTO, sans `guild_id`. `PrivateGroupChannelResponse` (`Serialization/UserResponses.cs`,
 `UserWire.ToGroupDmChannel`, enregistré dans `FakeDiscordJsonContext`) :
