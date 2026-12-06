@@ -1008,6 +1008,38 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   qui refuserait ce que Discord accepte de tout salon d'annonces réel.
 - **Réponse** : _(à remplir)_
 
+### UR-068 — Sonde, capture Gateway : choix de MP-03 consignés par l'amendement 15C (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : MP-03 (merge `5a3f527`), MP-ADR-15C ; [amendement 15C de l'ADR 0015](adr/0015-real-discord-probe-tool.md#amendement-15c--capture-gateway-telle-que-mp-03-la-livrée)
+- **Concerne** : `tools/Enx.NetCord.Testing.Probe` (voies NetCord et brute) ; scénarios UR-002, UR-008, UR-017, UR-039
+- **Décision** (déjà livré, aucun garde-fou de l'ADR affaibli) :
+  1. Les attentes de la voie brute sautent les dispatchs qu'elles ne nomment pas (jamais `READY`,
+     `RESUMED`, un autre opcode ni un close), listés dans `skipped` : `Frame.Quiet` ne veut donc
+     pas dire « aucune frame ». Alternative écartée : comparaison stricte, en énumérant les
+     guildes du bot dans chaque scénario. À revoir si un point doit observer « aucun dispatch ».
+  2. Repli automatique sur zlib si `compress=uncompressed` ne donne aucune frame (consigné par
+     un `mismatch` de `gateway.compression`, UR-060). Alternative écartée : arrêter et relancer.
+  3. Espacement de 5,5 s entre `IDENTIFY`, global (pas par groupe de `max_concurrency`), par
+     scénario (MP-03C le reportera d'un scénario au suivant).
+  4. Le `client.Rest` d'un client Gateway de la sonde refuse toute requête (au lieu du handler
+     REST partagé prévu au § 3).
+  5. Une URI Gateway refusée arrête la run (au lieu d'une étape `inconclusive`).
+- **Réponse** : _(à remplir)_
+
+### UR-069 — Sonde, voie brute : un payload écarté du journal peut y entrer par une attente (`info`)
+
+- **Statut** : Ouvert
+- **Origine** : relecture de MP-ADR-15C ; amendement 15C de l'ADR 0015, § 6 (Limite)
+- **Concerne** : `GatewaySession.ExpectAsync`, `FrameEvaluator.Check`, `Capture` après une attente brute ; tâche MP-03C (4)
+- **Information** : sur la voie brute, une attente qui nomme un dispatch d'une guilde hors liste
+  blanche ou un message privé d'un tiers (ou `Frame.Op(0)`) le compare, et peut écrire la valeur
+  dans `reason` ou la capturer, alors que le payload est écarté du journal. Aucun scénario livré
+  n'y est exposé (UR-039 ne demande pas `DIRECT_MESSAGES` et ne nomme aucun dispatch de guilde) ;
+  MP-03C (4) le corrige avant qu'un scénario brut nomme un tel dispatch. Rien à faire pour
+  MP-RUN-03.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 > Lot du 2026-12-06 : les quinze décisions ouvertes (UR-045 à UR-047, UR-050, UR-054 à UR-059,
