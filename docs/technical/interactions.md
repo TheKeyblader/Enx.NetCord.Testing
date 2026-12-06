@@ -61,6 +61,13 @@ stocké ou `ADMINISTRATOR` ; overwrites : M4-REST-05), IDs alloués avant toute 
 *ad hoc* si besoin, pièces jointes, interaction), jeton, entité indexée par ID et par jeton, fait
 `InteractionCreated`.
 
+**Permissions** (`State/FakeDiscordState.Permissions.cs`, seul fichier qui les calcule).
+`BasePermissionsUnderLock(guild, member)` est l'OR de `@everyone` et des rôles du membre, sans
+permission implicite (ce que rend `/users/@me/guilds`). `PermissionsUnderLock(guild, member)` y
+ajoute le propriétaire stocké et `ADMINISTRATOR` ⇒ `AllPermissions` ; elle sert `member.permissions`,
+`app_permissions` et les `permissions` des salons partiels de `resolved`. En DM avec le bot :
+`BotDmPermissions`. Les overwrites de salon (M4-REST-05) s'ajouteront dans ce fichier.
+
 - **`data.id`.** Une commande enregistrée (`FindRegisteredCommandUnderLock` : guilde du salon
   d'abord, puis globale) donne son ID ; sinon l'ID est alloué au premier usage et stable par
   `(nom, type)` (`_adHocCommandIds`). La validation contre le registre (options, types, choix,
@@ -341,6 +348,20 @@ Aucun ne change une décision.
   les deux atteignent l'état par `Materialize`, l'entrée inline et la photographie ; le
   rattachement du package Hosting à ces opérations internes est décidé par M5-ADR-10.
 
+## Particularités de NetCord
+
+- `InteractionCallbackResponseResource` déréférence `resource` sans garde : une réponse
+  `with_response` pour un callback 1, 5, 6, 8 ou 9 (sans `resource` selon la spec) ferait lever
+  NetCord ; le fake ne met `resource` que pour 4, 7 et 12. Un 6 ou un 7 rend toujours le message du
+  composant dans `InteractionCallbackOutcome.Message` (`resource.message` est requis pour un 7).
+- `response_message_loading` se lit dans les drapeaux du message stocké (`LOADING`, 128), jamais
+  dans le type de callback.
+- Les messages d'une commande sont de type `MessageType.ApplicationCommand` (20), ceux d'un menu
+  contextuel `MessageType.ContextMenuCommand` (23). `MessageFlags` n'a pas de `None` : utiliser
+  `default`.
+- L'épinglage d'un message de type 20 est refusé `50021` (UR-017) : pour réveiller une attente
+  dans un test, passer par une réaction.
+
 ## Tests
 
 `tests/Enx.NetCord.Testing.Tests/Interactions/` : `SlashCommandExecutionTests`,
@@ -348,4 +369,9 @@ Aucun ne change une décision.
 `InteractionCallbackTests`, `InteractionCallbackStateTests`, `InteractionResultApiTests`,
 `RejectedCallbacksTests` (dont les réveils de `WaitForAsync`). Gardes :
 `Architecture/RefusalObservationTests` (aucun handler de `Rest/` ne lit la liste des refus),
-`Architecture/RestIsolationTests`.
+`Architecture/RestIsolationTests` (`AllowedUnguardedMembers` : les opérations d'état à jeton,
+sans `StateCaller`, appelées depuis `Rest/` : `RespondToInteraction` et les opérations des routes à
+jeton). Routes : `tests/…/Rest/Interactions/` (dont `InteractionWebhookRouteTests`, par les alias
+NetCord de `Interaction` et par un jeton brut ; expiration par `FakeTimeProvider.Advance`
+de 15 min − 1 ms puis + 1 ms). Conformité : `tests/…/Conformance/Rest/`
+(`InteractionCallbackConformanceTests`, `InteractionWebhookConformanceTests`), en transport `Gateway`.
