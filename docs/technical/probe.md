@@ -386,8 +386,13 @@ laissée ouverte ne perd rien.
 
 - `RawExchangeBuilder` : `Open(query?)`, `Send(frame)`, `Expect(…)` (`ExpectOp`,
   `ExpectDispatch`, `ExpectClose`), `Collect(nom, durée)`, `Capture(path, out …)`, `Abort()`,
-  `CloseClient(code)`. `Frames` : `Identify(TokenKind, intents, shard)` (`.With(champ, json)`),
-  `Resume`, `Heartbeat`, `Op`, `Text`. `Frame` : `Op`, `Dispatch`, `Close`, `Quiet`.
+  `CloseClient(code)`. `Frames` : `Identify(TokenKind, intents, shard)` (`.With(champ, json)` ;
+  `intents: null` omet le champ), `Resume(token, session, SeqSpec)` (`SeqSpec.Literal(n)` ou
+  `SeqSpec.LastOf(connexion, +1000)`), `Heartbeat`, `Op`, `Text`. `Frame` : `Op`, `Dispatch`,
+  `Close`, `Quiet`.
+- `Abort()` coupe sans closing : la session reste reprenable. `CloseClient(code)` ferme du côté
+  client ; 1000 comme 1001 terminent la session. Un `Capture` suivi du `Resume` qui l'utilise,
+  dans le même échange, est permis (`StepBuilder.Raw` le vérifie au plan).
 - `Open` n'ouvre que `wss://gateway.discord.gg/` suivi de la query du scénario
   (`?v=10&encoding=json` par défaut) : un scénario ne choisit pas l'hôte.
 - **Jeton** : la frame décrit `TokenKind.Bot` ou `TokenKind.Invalid` ; `RenderFrame` lit le
@@ -440,6 +445,8 @@ laissée ouverte ne perd rien.
     échec ; ne pas l'appeler ailleurs, ni ajouter un claim non suivi de `CountIdentify`.
   - `Release` : rend le créneau d'une attente annulée s'il est encore le dernier réservé (le
     jeton que NetCord passe à l'envoi est annulé quand la connexion tombe).
+- `GatewaySession.ConnectAsync` n'attend pas lui-même le créneau : une seconde attente
+  doublerait le délai.
 - Une run en échec n'attend pas ; un échec pendant l'attente la termine.
 - Entrée `gateway.wait` : cause `identify-spacing` (créneau) ou `identify-spacing-late`
   (complément, écrit à partir de 1 ms).
@@ -573,6 +580,50 @@ le vrai décorateur, `ScriptedRawSocket`, `VirtualTimeTask.CompleteRealAsync`), 
 
 Un test qui ne fait pas avancer l'horloge virtuelle porte un délai de garde (`Timeout`, 30 s au
 plus) ; les suites se lancent en Debug et en Release.
+
+## Résultat attendu d'un run complet
+
+Un `inconclusive` du tableau est attendu ; un `mismatch` qui nomme une alternative dit ce que
+Discord a fait à la place de l'hypothèse du fake ; un `mismatch` sans alternative est une
+réponse que personne n'avait prévue. Tout autre écart est une information à analyser.
+
+| Scénario | `inconclusive` d'avance | `mismatch` connus |
+| --- | --- | --- |
+| UR-002 | étapes 1 et 2 (gestes humains) ; `0.connect` exige l'intent `GUILD_MEMBERS` activé dans le portail | aucun |
+| UR-004 | 12.c (`icon` d'un group DM : un bot n'en crée pas sans OAuth2, `NotAutomated`) | aucun dans une `$G1` sans `NEWS` (le cas observé, UR-065). Avec `NEWS` (non testé) : 2.a, 7.d, 7.e et 13.a, alternative « guild with NEWS », et 13.b ramène le salon au type 0 |
+| UR-008 | aucun | aucun connu ; lire le 51ᵉ salon et les trois `CHANNEL_UPDATE` de 4.c |
+| UR-011 | 4.c (pièce jointe : multipart). Dans une guilde sans Community, en plus : 9.f, 9.g, 9.i, 9.k, 9.l, 9.m (leurs salons n'existent pas) | guilde sans Community : 9.b, 9.c, 9.d (alternative « guild without the Community feature ») ; 5, 10.a, 10.b (alternative « current fake », voir « Attendus d'ordre… ») |
+| UR-014 | aucun | 7 et 8.b (alternative « current fake », voir « Attendus d'ordre… ») |
+| UR-017 | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
+| UR-039 | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | aucun connu |
+
+UR-004 : les créations de 12.a, 12.b et 12.d à 12.g, le salon vocal de 11.a et le DM de 4.a
+(fermé, pas supprimé : ses messages restent) sont nettoyés à l'envers avant le salon
+temporaire ; si une fermeture échoue, le geste manuel est écrit dans le journal et le résumé.
+UR-014 : le résultat attendu du point écrit `400 10014` aux étapes 7 et 8, alors que le fake et
+son hypothèse 1 disent `404 10014` ; le scénario attend 404 et nomme 400 en alternative.
+
+### Attendus d'ordre qui ne sont pas encore le fake
+
+Les routes de messages et de réactions n'ont pas de `RouteScope` avant PAR-ERR-03C et
+PAR-ERR-03D : le fake valide le corps (ou le chemin) avant de chercher le salon. Pour cinq
+étapes, l'attendu principal est la cible de l'amendement 05C de l'ADR 0005 et l'alternative
+nommée `<libellé> (current fake, before PAR-ERR-03C)` (`ScenarioLabels.CurrentFake`) est ce que
+le fake répond aujourd'hui.
+
+| Étape | Attendu principal (05C) | Alternative « current fake » |
+| --- | --- | --- |
+| UR-011 5 | 404 `10003` (E1) | 400 `50006` |
+| UR-011 10.a | 403 `50001` (E1) | 400 `50006` |
+| UR-011 10.b | 404 `10003` (E4, query) | 400 `50035` |
+| UR-014 7 | 404 `10003` (E1) | 404 `10014` |
+| UR-014 8.b | 404 `10003` (E7) | 400 `50035` |
+
+Lecture à l'analyse : un `match` sur l'attendu principal confirme l'extrapolation, et
+PAR-ERR-03C/D **doit changer le fake** ; un résultat égal à l'alternative « current fake »
+dit que l'extrapolation E1/E4/E7 est fausse et que le fake actuel est juste (corriger
+l'amendement 05C, pas le fake). Ces étapes sont des `mismatch` nommés tant que le fake n'est pas
+changé : attendu, pas une régression. Une fois PAR-ERR-03C/D livrés, retirer le suffixe.
 
 ## Hypothèses et observations
 
