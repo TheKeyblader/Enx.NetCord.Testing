@@ -5,8 +5,15 @@ description: Recette pour ajouter un opcode ou un event dispatch Gateway au faux
 
 # Ajouter un event Gateway
 
-Référence : [ADR 0009](../../../docs/adr/0009-gateway-fake.md) (acceptée). Le fake est un **serveur passif** :
-il traite chaque message du client dans `SendAsync`, avant de rendre la main, et n'a aucun minuteur.
+La conception de la Gateway (types, sessions, pompe, filtrage, barrières, fabriques, close codes,
+hypothèses, ce qui reste à implémenter) est dans
+[`docs/technical/gateway.md`](../../../docs/technical/gateway.md) ; l'abonnement et les faits de
+l'état, dans [`docs/technical/state.md`](../../../docs/technical/state.md) (« Faits et file vers la
+Gateway », « Abonnement Gateway »). Le « pourquoi » : [ADR 0009](../../../docs/adr/0009-gateway-fake.md).
+Cette skill ne donne que la recette ; **lis d'abord `gateway.md`** et ne recopie pas son contenu ici.
+
+Le fake est un serveur **passif** : il traite chaque message du client avant de rendre la main et
+n'a aucun minuteur.
 
 ## 1. Sources
 
@@ -18,55 +25,49 @@ il traite chaque message du client dans `SendAsync`, avant de rendre la main, et
 
 ## 2. Où brancher un event (`src/Enx.NetCord.Testing/Gateway/`)
 
-- `FakeGatewayServer` : verrou Gateway unique (sessions, connexions **et** files des connexions),
-  pompe des `StateChange`, barrière. Ordre des verrous : Gateway **puis** état, jamais l'inverse.
-  Sous le verrou : ni `await`, ni appel à NetCord ou au test ; toute tâche complétée pour un autre
-  l'est avec `RunContinuationsAsynchronously`.
-- Traduction : `Dispatch/GatewayDispatches.Translate(StateChange)` (fonction pure, fait → zéro, un
-  ou plusieurs `GatewayDispatch(EventName, GuildId, Data)`) ; un fichier
+Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation : `gateway.md`
+(« Pompe et filtrage »). Ce qui te concerne :
+
+- **Traduction** : `Dispatch/GatewayDispatches.Translate(StateChange)`, fonction **pure** (fait →
+  zéro, un ou plusieurs `GatewayDispatch(EventName, GuildId, Data)`) ; un fichier
   `Dispatch/<Domaine>Dispatches.cs` par domaine, appelé depuis `Translate`. Ne relis **jamais**
-  l'état pour traduire : le fait porte ce qu'il faut.
-- La pompe (`ProcessFactUnderLock`) applique déjà : adhésion du bot avant **ou** après le fait,
-  borne d'`IDENTIFY` (`change.Number > session.Bound`), shard (`session.OwnsGuild`), numérotation
-  `s`, rétention pour `RESUME`, écriture si la session est liée. Les intents (`EventIntents`) et
-  `MESSAGE_CONTENT` s'y ajoutent en M3-04, à cet endroit unique.
-- Payloads `d` : DTO internes + `GatewayJsonContext` (source-generated, dans `Gateway/`) ;
-  l'enveloppe `{t, s, op, d}` est écrite par `GatewayFrames` (ne l'écris pas à la main).
-- Close codes : `CloseUnderLock(connection, code)` seulement ; libellés, sort de la session
-  (`GatewayCloseCodes.FateOf`) et règle de reconnexion de NetCord (`NetCordReconnects`) sont dans
-  `GatewayCloseCodes`. Un close d'un code que NetCord suit d'une reconnexion rend la barrière
-  « reconnexion due » jusqu'au prochain `IDENTIFY`/`RESUME` accepté du même provider.
+  l'état pour traduire : le fait porte ce qu'il faut (s'il manque une donnée, enrichis le fait,
+  côté `State/`).
+- **Filtres** : n'en réimplémente aucun dans une traduction ; ils s'appliquent en un seul endroit
+  de la pompe (`ProcessFactUnderLock`) ; les intents (`EventIntents`) et `MESSAGE_CONTENT`
+  s'y ajouteront au même endroit (`gateway.md`, « À implémenter »).
+- **Payloads `d`** : DTO internes + `GatewayJsonContext` (source-generated) ; l'enveloppe
+  `{t, s, op, d}` vient de `GatewayFrames`, ne l'écris pas à la main.
+- **Verrous** : verrou Gateway (`FakeGatewayServer.Gate`) **puis** verrou de l'état, jamais
+  l'inverse. Sous `Gate` : ni `await`, ni appel à NetCord ou au test ; toute tâche complétée pour
+  un tiers l'est avec `RunContinuationsAsynchronously`.
+- **Close codes** : `CloseUnderLock(connection, code)` seulement ; libellés, destin de la session
+  et règle de reconnexion de NetCord sont dans `GatewayCloseCodes`.
 
 ## 3. Clients et barrières côté test
 
-- `discord.CreateGatewayClient(new() { Intents = … })` prend la **configuration NetCord du bot**
-  (`GatewayClientConfiguration`) et y remplace le transport sans erreur (provider WebSocket,
-  `UncompressedGatewayCompression`, hôte sentinelle, REST du fake) ; `ReconnectStrategy`,
-  `RateLimiterProvider`, `LatencyTimer` sont gardés s'ils sont fournis, sinon une tentative sans
-  délai, `NullRateLimiterProvider`, horloge du fake. `CreateShardedGatewayClient(new() { TotalShardCount = 2 })`
-  idem par shard ; sans `TotalShardCount` : un shard, sans `GET /gateway/bot` ; `MaxConcurrency`
-  par défaut = nombre de shards (sinon 5 s **réelles** par lot).
+Configuration des clients (ce que le fake remplace, ce qu'il garde) : `gateway.md` (« Fabriques »).
+Barrières et leurs garanties : `gateway.md` (« Barrières »).
+
+- `discord.CreateGatewayClient(new() { Intents = … })` / `CreateShardedGatewayClient(new() { TotalShardCount = 2 })`.
 - Toute propriété ajoutée par NetCord à `GatewayClientConfiguration`,
   `ShardedGatewayClientConfiguration` ou `RestClientConfiguration` fait échouer
   `GatewayConfigurationTests` : l'ajouter à `GatewayClientFactory` puis à la liste du test.
-- Démarrage : `await client.StartAsync(cancellationToken: ct)` puis
-  `await discord.Gateway.WaitForReadyAsync(client, ct)` (lève `InvalidOperationException` avec le
-  close code si l'`IDENTIFY` est refusé). Puis : action (seed, REST), `await discord.Gateway.FlushAsync(ct)`,
-  assertions. **Toujours** passer `TestContext.Current.CancellationToken` : le fake n'a pas de
-  délai de garde, et l'annulation décrit ce qui n'est pas au repos.
-- Ce que garantit `FlushAsync` : faits traduits, files vides, chaque client revenu attendre dans
-  `ReceiveAsync`, connexions liées, aucune reconnexion due, aucun close lu sans que NetCord ait
-  libéré la connexion. Handlers appelés, et terminés s'ils n'attendent que le fake (le REST du fake
-  se termine sans suspension : invariant testé par
-  `ReadyHandler_ThatCallsTheFakeRest_HasCompletedWhenTheBarrierReturns`). Un handler qui se
-  suspend vraiment continue après : attendre son propre `TaskCompletionSource`.
-- Jamais `FlushAsync` depuis un handler (interblocage). `GatewayClient` est `IDisposable`
-  seulement : `using var client = …`, déclaré **après** `await using var discord`.
-- Pas d'event à part de l'état : un event se provoque par le seed ou le REST. Les commandes
-  `Disconnect`, `RequestReconnect`, `InvalidateSession` arrivent en M3-05, `Dispatch(name, json, guildId)`
-  (events non modélisés) en M3-11.
+- Gabarit : `await client.StartAsync(cancellationToken: ct)` → `await discord.Gateway.WaitForReadyAsync(client, ct)`
+  → action (seed, REST) → `await discord.Gateway.FlushAsync(ct)` → assertions.
+- **Toujours** passer `TestContext.Current.CancellationToken` : le fake n'a pas de délai de garde,
+  et l'annulation décrit ce qui n'est pas au repos.
+- Un handler qui se suspend vraiment continue après `FlushAsync` : attendre son propre
+  `TaskCompletionSource`. Jamais `FlushAsync` depuis un handler (interblocage).
+- `GatewayClient` est `IDisposable` seulement : `using var client = …`, déclaré **après**
+  `await using var discord`.
+- Pas d'event à part de l'état : un event se provoque par le seed ou le REST. Les commandes de
+  test (`Disconnect`, `RequestReconnect`, `InvalidateSession`, `Dispatch`) et ce qui n'est pas
+  livré : `gateway.md` (« À implémenter »).
 
 ## 4. Tests (`tests/Enx.NetCord.Testing.Tests/Gateway/`)
+
+Liste des fichiers de tests : `gateway.md` (« Tests »). Vrai `GatewayClient` NetCord, pas de mock.
 
 ```csharp
 [Fact, Parity("MESSAGE_CREATE")]
@@ -92,7 +93,7 @@ Couvrir aussi : event **non** reçu sans l'intent ; `content` vide sans `Message
 mauvais shard ⇒ non reçu (IDs de guilde explicites : `(ms << 22)`, la milliseconde fixe le shard,
 cf. `ShardedGatewayClientTests`).
 
-Pièges et conventions vérifiés en M3-01 :
+Pièges et conventions de test :
 
 - **`Disconnect` de NetCord n'est pas couvert par la barrière** pour un close sans reconnexion
   (4004, 4010–4014) : il est levé de façon asynchrone. Observer `client.Disconnect` avec un
@@ -103,17 +104,16 @@ Pièges et conventions vérifiés en M3-01 :
   `client.SendMessageAsync("""{"op":1,"d":1}"""u8.ToArray())`.
 - Un payload que NetCord n'envoie pas (opcode inconnu, JSON illisible, second `IDENTIFY`) passe par
   `client.SendMessageAsync(bytes)` **après** `READY` (NetCord attend `READY` avant tout envoi).
-  Avant `IDENTIFY` (4003), ou une URI refusée : connexion brute via `GatewayTestSupport.OpenAsync(discord)`
-  (`discord.GatewayServer.CreateProvider().CreateConnection()`), en complément seulement.
-- `SendAsync` reste permis après la lecture d'un close (comme `ClientWebSocket` en
-  `CloseReceived`) : le message est ignoré ; il ne lève qu'après libération de la connexion.
-  Le close 4012 (version ≠ 10) est retenu jusqu'au premier message du client, sinon le lecteur de
-  NetCord course l'`IDENTIFY` de `StartAsync`, qui lèverait.
+  Avant `IDENTIFY` (4003), ou pour une URI refusée : connexion brute via
+  `GatewayTestSupport.OpenAsync(discord)`, en complément seulement.
+- Comportement après un close (envoi permis, 4012 retenu) : `gateway.md` (« Connexion en
+  mémoire ») ; `MaxConcurrency` explicite < nombre de shards = 5 s réelles par lot (« Fabriques »).
 - Un client d'un autre fake ⇒ `ArgumentException` (reconnu par l'**instance** de son jeton).
-- `session_id` = numéro d'ordre de la session dans le fake (`"000…001"`) : déterministe.
+- `session_id` est déterministe (numéro d'ordre de la session) : on peut l'asserter.
 
 ## 5. Parité
 
 `docs/parity/gateway.md` : ligne de l'event → `Fake`, `Tests`, `Notes` (champs non modélisés),
 puis recalculer la ligne « Progression ». Les hypothèses de protocole d'UR-039 restent 🟡
-« à confirmer (UR-039) ».
+« à confirmer (UR-039) » tant qu'elles ne sont pas alignées (tableau « Hypothèses et
+observations » de `gateway.md`).
