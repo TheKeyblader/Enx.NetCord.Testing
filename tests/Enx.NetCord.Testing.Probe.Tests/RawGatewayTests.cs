@@ -460,7 +460,12 @@ public sealed class RawGatewayTests
         Assert.InRange(wait["wait_ms"]!.GetValue<long>(), 1, 5500);
         var identifies = fixture.Journal.Of("gateway.frame").Where(f => f["op"]!.GetValue<int>() == 2).Select(f => DateTimeOffset.Parse(f["at"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture)).ToList();
         Assert.Equal(2, identifies.Count);
-        Assert.True(identifies[1] - identifies[0] >= TimeSpan.FromSeconds(5.5), "two IDENTIFY are at least 5.5 s apart");
+
+        // The runtime measures the 5.5 s between the two instants it counts the IDENTIFY. The journal stamps each frame a moment later, and the
+        // virtual clock jumps by 250 ms (VirtualTimeTask) on another thread: each stamp can drift by one step, so the gap may read one step
+        // short. Without the wait it would be about one step, far from this bound (MP-TEST-02).
+        var step = TimeSpan.FromMilliseconds(250);
+        Assert.True(identifies[1] - identifies[0] >= TimeSpan.FromSeconds(5.5) - step, "two IDENTIFY are about 5.5 s apart");
         Assert.Equal(2, fixture.Runtime.IdentifyCount);
     }
 
