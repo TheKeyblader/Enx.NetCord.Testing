@@ -186,6 +186,9 @@ Tenus pour tout appelant, seed compris.
   2. le parent est une catégorie : `ChannelParentNotCategory` ;
   3. le salon n'est pas une catégorie (`CanHaveParent`) : `ChannelCannotHaveParent` ;
   4. la catégorie a moins de 50 enfants (`MaxChannelsPerCategory`) : `ChannelParentFull`.
+
+  Un parent d'une guilde dont le bot n'est pas membre est déjà refusé par le premier : aucune
+  règle de visibilité ne s'ajoute.
 - **Nom** d'un salon de guilde : 1 à 100 points de code (`IsValidChannelName`). Par REST, le
   validateur l'a déjà refusé ; l'état le garde pour le seed.
 - **500 salons** par guilde, threads exclus.
@@ -225,6 +228,11 @@ Aucun type de fait propre aux salons au-delà de `ChannelCreated`, `ChannelUpdat
 | suppression d'un salon | `ChannelDeleted` (puis `GuildUpdated` si un réglage le désignait) |
 | suppression d'une catégorie | `ChannelUpdated` par enfant (ID croissant), puis `ChannelDeleted` |
 | message créé dans le salon | `MessageCreated` seul : pas de `ChannelUpdated` pour `LastMessageId` |
+
+- Après une conversion, le `ChannelUpdated` porte le nouveau type : c'est lui que rend le
+  `CHANNEL_UPDATE`.
+- Modifier une catégorie ne change rien chez ses enfants (`channel.mdx` n'annonce un
+  `CHANNEL_UPDATE` que pour un enfant qui change) : aucun fait pour eux avant M4-REST-05.
 
 Leur traduction en dispatchs : ADR 0013, § 7, et `gateway.md` (à créer, DOC-04).
 

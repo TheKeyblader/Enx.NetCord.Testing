@@ -79,7 +79,8 @@ segments que le chemin.
   paramètre reçoit un segment non vide.
 - Entre deux templates qui correspondent, celui qui a un littéral à la première position qui les
   distingue l'emporte (`TemplateNode.IsMoreSpecificThan`). L'ordre d'inscription ne joue pas.
-- La méthode n'est cherchée que sur le template gagnant.
+- La méthode n'est cherchée que sur le template gagnant, sans GET implicite pour HEAD. Le 405 est
+  rendu dans les deux modes, `Lenient` comme `Strict`.
 
 | Issue (`RouteResolutionKind`) | Suite |
 | --- | --- |
@@ -268,7 +269,8 @@ culture invariante) ; `s` est l'entier de `RestEffect.RateLimited`. Corps du 429
 `NoWaitRateLimitManager` (un par client) accorde toute acquisition et n'arme aucun timer : NetCord
 lit les en-têtes mais n'attend jamais de lui-même. Avec `RestRateLimitHandling.NoRetry`, le 429
 injecté lève `RestRateLimitedException` ; avec le réglage `Retry` par défaut, le scope `user`
-donne une nouvelle tentative immédiate, sans règle restante.
+donne une nouvelle tentative immédiate, sans règle restante. Le fake n'émet pas de scope `shared` :
+NetCord attendrait lui-même le `Retry-After`, en temps réel.
 
 À implémenter (M6-02) : quotas par bucket. Le contrôle ira après l'authentification et **avant**
 l'étape 2 bis : une requête refusée compte dans son bucket (observé pour les 404 et 403 de

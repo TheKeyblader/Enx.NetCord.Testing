@@ -15,38 +15,25 @@
 
 ## Contexte
 
-M1-REST-02 a livré `GET`/`PATCH`/`DELETE /channels/{channel_id}` pour deux sortes de salons :
-texte de guilde et DM, avec une entité à plat, une position égale au nombre de salons de la guilde
-et un `PATCH` qui refuse tout parent et tout changement de type. Catégories, salons vocaux,
-annonces, forums, positions (M1-REST-06) et threads (M4-REST-01) ont besoin d'un modèle commun
-avant d'être codés.
+M1-REST-02 a livré `GET`/`PATCH`/`DELETE /channels/{channel_id}` pour deux sortes de salons, texte
+de guilde et DM, avec une entité à plat et un `PATCH` qui refuse tout parent et tout changement de
+type. Catégories, salons vocaux, annonces, forums, positions (M1-REST-06) et threads (M4-REST-01)
+ont besoin d'un modèle commun avant d'être codés.
 
-Sources épinglées : `discord-api-docs` @ `62ab2d50`, `discord-api-spec` @ `65423001`,
-`netcord` @ `bb5f4e13`, `fauxcord` @ `70563d51`.
+Sources épinglées : `discord-api-docs` @ `62ab2d50` (`resources/channel.mdx`, `guild.mdx`),
+`discord-api-spec` @ `65423001`, `netcord` @ `bb5f4e13`, `fauxcord` @ `70563d51`.
 
-**Ce que Discord documente** (`resources/channel.mdx`, `resources/guild.mdx`).
-
-- Types 0 à 5, 10 à 16, et **un seul schéma** pour tous les salons de guilde ; les champs propres
-  à un type sont donnés par les tableaux de `Modify Channel` et de `Create Guild Channel`.
-- `topic` : 1024, ou 4096 pour forum et media. `parent_id` : une catégorie, de 50 salons au plus.
-- Supprimer une catégorie ne supprime pas ses enfants : leur `parent_id` est retiré, avec un
-  `CHANNEL_UPDATE` chacun.
-- `position` : les ex æquo se départagent par ID. Dans `PATCH /guilds/{guild_id}/channels`, au plus
-  une entrée peut changer `parent_id`, sinon 400 `40009`.
-- Changement de type : seulement texte ↔ annonces, dans une guilde qui a `NEWS`.
-- Le listing d'une guilde exclut les threads ; aucun ordre n'est documenté.
-- **Aucun** code JSON documenté ne décrit un parent invalide ni une catégorie pleine : ce sont des
-  `50035`, aux codes de champ non documentés.
-
-**Contradiction spec ↔ docs.** Le type 16 figure dans les docs et dans NetCord, pas dans la spec.
-
-**Ce que NetCord expose.** Un `JsonChannel` unique, tout en nullable ; les salons vocaux et stage
-y sont des salons à messages. **NetCord n'envoie jamais `null`** dans ses options de salon : un bot
-NetCord ne peut ni sortir un salon de sa catégorie, ni envoyer `topic: null`. Le fake accepte
-quand même ces requêtes : la référence est Discord.
-
-**fauxcord n'est pas une référence ici** : `parent_id` y est une colonne sans règle. Les groupes
-de tri et l'absence de renumérotation viennent des bibliothèques clientes (discord.js).
+- **Discord** a un seul schéma pour tous les salons de guilde ; les champs propres à un type sont
+  donnés par les tableaux de `Modify Channel` et de `Create Guild Channel`. Il documente les
+  bornes (`topic`, 50 salons par catégorie), le détachement des enfants d'une catégorie supprimée,
+  le départage des positions par ID, `40009` et la conversion texte ↔ annonces sous `NEWS`. Il ne
+  documente ni l'ordre du listing, ni les codes de champ d'un parent invalide (des `50035`).
+- **Spec ↔ docs** : le type 16 figure dans les docs et dans NetCord, pas dans la spec.
+- **NetCord** a un `JsonChannel` unique, tout en nullable, et **n'envoie jamais `null`** dans ses
+  options de salon : un bot NetCord ne peut ni sortir un salon de sa catégorie, ni envoyer
+  `topic: null`. Le fake accepte quand même ces requêtes : la référence est Discord.
+- **fauxcord n'est pas une référence ici** : `parent_id` y est une colonne sans règle. Les groupes
+  de tri et l'absence de renumérotation viennent des bibliothèques clientes (discord.js).
 
 ## Options
 
@@ -95,9 +82,8 @@ endroit que l'état, le fil et le seed consultent.
   est refusé (§ 5).
 - **Un champ hors de sa famille** (un `bitrate` sur un salon texte) est validé avec le schéma
   commun, puis ignoré par l'état.
-- **Reportés** : tags de forum, `default_reaction_emoji` et `REQUIRE_TAG` (M4-REST-01) ;
-  `permission_overwrites` et `lock_permissions` (M4-REST-05). D'ici là ils sont validés, puis
-  ignorés. Les paliers de boost ne sont pas modélisés.
+- **Reportés**, validés puis ignorés d'ici là : tags de forum, `default_reaction_emoji`,
+  `REQUIRE_TAG` (M4-REST-01) ; permissions (M4-REST-05). Paliers de boost non modélisés.
 - **Bornes qui dépendent du type** (`topic` à 1024, plafonds vocaux) : jugées par l'opération
   d'état, sous le verrou, avant toute écriture ; un seul refus est rendu.
 - **Une seule opération crée un salon de guilde**, appelée par le seed et par `POST` : les
@@ -139,9 +125,8 @@ Aucun lecteur ne voit un enfant pointer vers une catégorie absente. Les enfants
 messages et permissions. Les enfants d'abord : c'est le seul ordre où le cache d'un client ne
 contient jamais un salon dont le `parent_id` désigne une catégorie disparue.
 
-Pour les autres types, le salon part avec ses messages, sans fait par message. Les threads d'un
-salon supprimé relèvent de M4-REST-01 ; les salons qu'une guilde Community interdit de supprimer
-(`50074`) ne sont pas modélisés.
+Pour les autres types, le salon part avec ses messages, sans fait par message. Threads d'un salon
+supprimé : M4-REST-01 ; salons qu'une guilde Community interdit de supprimer (`50074`) : hors modèle.
 
 ### 4. `position`
 
@@ -213,7 +198,8 @@ réglage dans le seed (la mise en place du test entrerait dans le journal et dan
 ### 7. Dispatchs Gateway attendus (M3-03)
 
 Intent `GUILDS` ; aucun dispatch pour une guilde dont le bot n'est pas membre. Chaque payload est
-l'objet salon, **avec** `guild_id`.
+l'objet salon, **avec** `guild_id`. Synchronisation des permissions d'une catégorie vers ses
+enfants et salons masqués par `VIEW_CHANNEL` : M4-REST-05.
 
 | Mutation | Faits, dans l'ordre | Dispatchs |
 | --- | --- | --- |
@@ -224,15 +210,11 @@ l'objet salon, **avec** `guild_id`.
 | Suppression d'une catégorie | `ChannelUpdated` par enfant, puis `ChannelDeleted` | `CHANNEL_UPDATE` × n, puis `CHANNEL_DELETE` |
 | Message créé dans le salon | `MessageCreated` seul | pas de `CHANNEL_UPDATE` pour `last_message_id` |
 
-La synchronisation des permissions d'une catégorie vers ses enfants et les salons masqués par
-`VIEW_CHANNEL` relèvent de M4-REST-05.
-
 ### Hypothèses à confirmer
 
-Les sources officielles ne tranchent pas tout : lot A (hiérarchie, § 2 et § 3), lot B (positions,
-§ 4), lot C (types, § 1 et § 5). Leur liste, leur statut et le point UR qui les tranche sont dans
-[`rest-validation.md`](../technical/rest-validation.md). Corriger l'un de ces points ne change pas
-le modèle du § 1.
+Lot A (hiérarchie, § 2 et § 3), lot B (positions, § 4), lot C (types, § 1 et § 5) : liste, statut
+et point UR dans [`rest-validation.md`](../technical/rest-validation.md). Corriger l'un de ces
+points ne change pas le modèle du § 1.
 
 ## API publique proposée
 
@@ -242,12 +224,9 @@ namespace Enx.NetCord.Testing;
 /// <summary>Optional settings of a seeded guild channel (which type takes which: § 6).</summary>
 public sealed class SeededChannelOptions
 {
-    /// <summary>Gets the topic (text, announcement and forum channels), or null for none.</summary>
-    public string? Topic { get; init; }
-    /// <summary>Gets whether the channel is age-restricted (every type but categories).</summary>
-    public bool Nsfw { get; init; }
-    /// <summary>Gets the slowmode in seconds (text, voice, stage and forum channels).</summary>
-    public int Slowmode { get; init; }
+    public string? Topic { get; init; }     // null for none
+    public bool Nsfw { get; init; }         // age-restricted
+    public int Slowmode { get; init; }      // seconds, Discord's rate_limit_per_user
     /// <summary>Gets the sorting position, or null to place the channel after the others of its sorting group.</summary>
     public int? Position { get; init; }
 }
@@ -266,7 +245,6 @@ public sealed class SeededGuild
 }
 
 /// <summary>Identifies a seeded category and creates channels in it.</summary>
-/// <remarks>A category holds at most 50 channels and cannot hold another category.</remarks>
 public sealed class SeededCategory
 {
     /// <summary>Gets the category ID.</summary>
@@ -297,23 +275,17 @@ catégorie disparue ou pleine, ID déjà attribué).
 Exemple d'usage dans un test (pseudo-code) :
 
 ```csharp
-async Task DeleteChannel_Category_DetachesItsChildren()
-{
-    await using var discord = FakeDiscord.Create();
-    var guild = discord.Seed.Guild("Test");
-    var lobby = guild.Category("Lobby");
-    var general = lobby.TextChannel("general", options: new() { Topic = "welcome" });
-    var message = general.Message("hello", discord.Seed.User("alice"));
-    using var rest = discord.CreateRestClient();
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Test");
+var lobby = guild.Category("Lobby");
+var general = lobby.TextChannel("general", options: new() { Topic = "welcome" });
+using var rest = discord.CreateRestClient();
 
-    Assert.Equal(lobby.Id, (await rest.DeleteChannelAsync(lobby.Id)).Id);
+await rest.DeleteChannelAsync(lobby.Id);                  // the category goes, its children stay
 
-    Assert.Null(((TextGuildChannel)await rest.GetChannelAsync(general.Id)).ParentId);
-    Assert.Equal("hello", (await rest.GetMessageAsync(general.Id, message)).Content);
-    Assert.Throws<InvalidOperationException>(() => lobby.TextChannel("late"));
-    Assert.Throws<ArgumentException>(() => guild.VoiceChannel("Voice", options: new() { Topic = "no topic here" }));
-    // With a connected client (M3): CHANNEL_UPDATE for general, then CHANNEL_DELETE for the category.
-}
+Assert.Null(((TextGuildChannel)await rest.GetChannelAsync(general.Id)).ParentId);
+Assert.Throws<InvalidOperationException>(() => lobby.TextChannel("late"));
+Assert.Throws<ArgumentException>(() => guild.VoiceChannel("Voice", options: new() { Topic = "no topic here" }));
 ```
 
 ## Conséquences

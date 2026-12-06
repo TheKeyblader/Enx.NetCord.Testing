@@ -273,7 +273,7 @@ Le même GET sur un fake `Lenient` lève, côté client NetCord, `RestException`
 ## Amendement 05C — Résolution avant validation, validation en deux phases
 
 - **Statut** : Proposé
-- **Date** : 2026-12-03 ; § 3 et § 5 révisés le 2026-12-03 (M1-ADR-05F) et le 2026-12-06 (M1-ADR-05G)
+- **Date** : 2026-12-03
 - **Auteur** : agent `architect`
 - **Tâche** : M1-ADR-05C
 
@@ -282,19 +282,18 @@ Le même GET sur un fake `Lenient` lève, côté client NetCord, `RestException`
 
 ### Contexte
 
-UR-004, premier point tranché contre le vrai Discord, montre sur `PATCH /channels/{channel_id}`
-que Discord résout le salon et vérifie l'accès **avant** de lire la forme du corps ; qu'il réunit
-dans un seul arbre la forme du corps et une règle qui dépend de la nature du salon ; que les refus
-qui lisent l'état (`type`, `parent_id`) viennent ensuite, seuls. Le texte initial validait avant de
-résoudre, avec un validateur qui ignorait le salon. UR-065 fixe ensuite ce que le fake répond pour
-`type` tant que les fonctionnalités de guilde ne sont pas modélisées.
+UR-004 montre sur `PATCH /channels/{channel_id}` que Discord résout le salon et vérifie l'accès
+**avant** de lire la forme du corps ; qu'il réunit dans un seul arbre la forme du corps et une
+règle qui dépend de la nature du salon ; que les refus qui lisent l'état (`type`, `parent_id`)
+viennent ensuite, seuls. Le texte initial validait avant de résoudre, sans connaître le salon.
+UR-065 fixe ce que le fake répond pour `type` faute de fonctionnalités de guilde.
 
 ### Options
 
 *Portée* : la route observée seule ; la famille `/channels/{channel_id}` ; **le conteneur
-d'accès**, salon ou guilde qui ouvre le chemin ; toute ressource nommée par le chemin ; tout le
-pipeline, routes à jeton comprises. *Mécanisme* : **une étape de portée dans le pipeline** ;
-valider sous le verrou de l'état ; tout faire dans le handler.
+d'accès**, salon ou guilde qui ouvre le chemin ; toute ressource du chemin ; tout le pipeline.
+*Mécanisme* : **une étape de portée dans le pipeline** ; valider sous le verrou de l'état ; tout
+faire dans le handler.
 
 ### Décision
 
@@ -303,76 +302,59 @@ Le conteneur d'accès, par une étape de portée dans le pipeline.
 #### 1. Portée
 
 Une route dont le template commence par `/channels/{channel_id}` ou `/guilds/{guild_id}` résout ce
-salon ou cette guilde, accès compris, avant de valider quoi que ce soit d'autre : 404 `10003`,
-404 `10004` ou 403 `50001` (tableau de l'amendement 04B de l'ADR 0004) ne dépendent plus du corps
-ni de la query. Observé sur une route, étendu aux deux préfixes (UR-062) : ces réponses viennent de
-la couche qui charge le salon et contrôle l'accès, pas d'un handler. Une ressource secondaire du
-chemin (message, rôle, membre) n'est pas une portée. Commandes de guilde et routes à jeton gardent
-leur ordre.
+salon ou cette guilde, accès compris, avant de valider le corps : 404 `10003`, 404 `10004` ou 403
+`50001` (amendement 04B de l'ADR 0004) n'en dépendent plus. Observé sur une route, étendu aux deux
+préfixes (UR-062) : ces réponses viennent de la couche qui charge le salon et contrôle l'accès.
+Une ressource secondaire du chemin n'est pas une portée. Commandes de guilde et routes à jeton
+gardent leur ordre.
 
 #### 2. Étape 2 bis : la portée
 
-La liaison de la route déclare sa portée. Le pipeline la résout entre l'authentification et la
-validation, par une lecture d'état qui passe par le même contrôle d'accès que les opérations. Seuls
-des faits immuables en sortent : l'ID et, pour un salon, son schéma de requête (guilde, DM, group
-DM). L'opération d'état du handler résout de nouveau sous son verrou. *Rejeté* : un jeton prouvant
-la résolution, pour ne chercher qu'une fois.
+La liaison de la route déclare sa portée. Le pipeline la résout par une lecture d'état qui passe
+par le même contrôle d'accès que les opérations. Seuls des faits immuables en sortent : l'ID et,
+pour un salon, son schéma de requête (guilde, DM, group DM). L'opération d'état du handler résout
+de nouveau sous son verrou. *Rejeté* : un jeton prouvant la résolution.
 
 #### 3. Validation en deux phases
 
 Phase 1, dans le validateur, hors verrou : ce qui se décide avec la requête et le schéma de la
-portée, **et** que la spec exprime ou qu'une observation y place ; un seul `50035` réunit ses
-erreurs. Phase 2, dans l'opération d'état : tout ce qui lit une donnée modifiable ; un seul refus à
-la fois. Dans le doute, phase 2 et un point utilisateur. Seule exception observée à la réunion :
-un `type` de salon hors énumération est jugé le premier et refusé seul.
+portée, **et** que la spec exprime ou qu'une observation y place ; un `50035` réunit ses erreurs,
+sauf quand une erreur de conversion écarte les autres (UR-074). Phase 2, dans l'opération d'état :
+tout ce qui lit une donnée modifiable ; un seul refus à la fois. Dans le doute, phase 2.
 
 #### 4. Interception et quotas
 
-`Intercept` garde sa place, après la phase 1, juste avant le handler. Est éligible une tentative
-que le handler aurait reçue : une portée inconnue ou hors du bot ne consomme pas la règle, comme un
-corps invalide (UR-063) ; la XML doc de `FakeDiscordRest.Intercept` le dit. *Rejeté* : intercepter
-avant la portée, ce qui masquerait une faute de seed. Les quotas de M6-02 se contrôleront, eux,
-avant la portée : une requête refusée compte dans son bucket.
+`Intercept` garde sa place, juste avant le handler. Est éligible une tentative que le handler
+aurait reçue : une portée refusée ne consomme pas la règle, comme un corps invalide (UR-063).
+*Rejeté* : intercepter avant la portée, ce qui masquerait une faute de seed. Les quotas de M6-02
+se contrôleront avant la portée : une requête refusée compte dans son bucket.
 
 #### 5. `BASE_TYPE_CHOICES` pour `type`
 
-- `type` hors des types de salon des docs : `ENUM_TYPE_COERCE`, en phase 1.
-- Salon qui ne se convertit jamais (voix, stage, catégorie, forum, media) :
-  `CHANNEL_TYPE_CHANGE_INVALID`. Salon texte ou d'annonces : `BASE_TYPE_CHOICES`, dont la liste dit
-  **ce que ce salon peut être** : son type et les conversions que la guilde permet au bot, en
-  ordre croissant, au format tuple (`(0,)`). `CHANNEL_TYPE_INVALID`, code inventé, disparaît.
-- Création d'un type des docs que le fake ne crée pas : 400 `50024`.
+- Les réponses d'un `type` refusé suivent l'observation ; `CHANNEL_TYPE_INVALID`, code inventé,
+  disparaît. Pour un salon texte ou d'annonces, la liste de `BASE_TYPE_CHOICES` dit **ce que ce
+  salon peut être** : son type et les conversions que la guilde permet au bot.
 - **Guilde sans `NEWS` par défaut** (UR-065) : pour le bot, un salon ne **devient** salon
-  d'annonces que dans une guilde qui a `NEWS`, et aucune guilde du fake ne l'a avant M4-REST-10. Un
-  salon texte annonce `(0,)` ; un salon d'annonces annonce `(0, 5)` et redevient texte, à sens
-  unique (UR-067). C'est un contrôle de l'appelant `Bot`, pas un invariant : le seed et la
-  création d'un type 5 par REST restent permis (UR-066). Pas de réglage public avant l'ADR des
-  `features` (`M4-ADR-10`).
+  d'annonces que dans une guilde qui a `NEWS`, et aucune guilde du fake ne l'a avant M4-REST-10.
+  Un salon d'annonces redevient texte, à sens unique (UR-067). C'est un contrôle de l'appelant
+  `Bot`, pas un invariant : seed et création d'un type 5 par REST restent permis (UR-066). Pas
+  de réglage public avant l'ADR des `features` (`M4-ADR-10`).
 
 #### 6. Observé, extrapolé, à confirmer
 
-Tableau des observations (O) et des extrapolations (E), avec le point UR qui tranche chacune :
+Observations et extrapolations, avec le point UR qui tranche chacune :
 [`rest-validation.md`](../technical/rest-validation.md).
 
 ### Signatures internes proposées
 
-Aucune signature publique ne change. Types et signatures internes :
-[`rest-pipeline.md`](../technical/rest-pipeline.md) (« Portée ») et
-[`state.md`](../technical/state.md).
+Aucune signature publique ne change. Types internes :
+[`rest-pipeline.md`](../technical/rest-pipeline.md) et [`state.md`](../technical/state.md).
 
 ### Conséquences
 
-- L'ordre des erreurs suit l'observation pour les routes de salon et de guilde ; le validateur
-  connaît la nature du salon. Le verrou est pris deux fois par requête à portée.
+- L'ordre des erreurs suit l'observation ; le validateur connaît la nature du salon. Le verrou
+  est pris deux fois par requête à portée.
 - Changement visible d'un contrôle public : l'éligibilité d'`Intercept` (§ 4).
 - Corrige l'ADR 0004 (amendement 04B, ordre), l'ADR 0013 (§ 1 et § 5) et l'ADR 0014 (§ 4).
 - Tâches : M1-03C, PAR-ERR-03B, PAR-ERR-03G (livrées) ; PAR-ERR-03C, PAR-ERR-03D, PAR-ERR-03E ;
   `M4-ADR-10` avant M4-REST-10. Parité : aucune ligne promue.
-
-### Révision M1-ADR-05F (2026-12-03) — `type` après la seconde exécution d'UR-004
-
-Intégrée aux § 3 et § 5 (`ENUM_TYPE_COERCE`, `CHANNEL_TYPE_CHANGE_INVALID`, `50024`).
-
-### Révision M1-ADR-05G (2026-12-06) — guilde sans `NEWS` par défaut
-
-Intégrée au § 5 (UR-065, UR-066, UR-067).

@@ -33,7 +33,10 @@
   avant l'accès (E5, E6).
 - Une ressource secondaire du chemin (message, rôle, membre, utilisateur banni) est cherchée par
   l'opération d'état, donc au rang 6 : un `PATCH` mal formé d'un message inconnu, dans un salon
-  visible, répond `50035` (E3).
+  visible, répond `50035` (E3, démentie pour les réactions).
+- Sur une route sans portée, le validateur juge aussi la forme des ID du chemin et de la query
+  avant tout accès à l'état ; Discord fait de même (E4, E7), et PAR-ERR-03C doit le garder en
+  déclarant la portée.
 
 ## Les deux phases
 
@@ -80,9 +83,10 @@ Statut de ces messages :
 | Message | Statut | Point |
 | --- | --- | --- |
 | `NUMBER_TYPE_MIN`, `NUMBER_TYPE_MAX`, `NUMBER_TYPE_COERCE` « … is not int. » | observé (`rate_limit_per_user`) | UR-004 |
-| `BOOLEAN_TYPE_CONVERT` dans un corps ; `1` accepté comme `true` | observé | UR-004 |
-| `0` accepté comme `false` ; autres nombres, chaînes, objets et tableaux refusés | hypothèse | UR-004 |
-| `BOOLEAN_TYPE_CONVERT` en query | observé pour `with_counts` ; extrapolé aux autres paramètres | UR-004 |
+| `BOOLEAN_TYPE_CONVERT` dans un corps ; `1` accepté comme `true`, `0` comme `false` ; autres nombres refusés | observé | UR-004 |
+| chaîne `"true"` refusée dans un corps | démentie le 2026-12-06 (UR-004, 3ᵉ exécution) ; fake non aligné : PAR-ERR-03H | UR-004 |
+| autres chaînes, objets et tableaux refusés dans un corps | hypothèse | UR-004 |
+| `BOOLEAN_TYPE_CONVERT` en query | observé sur trois routes ; extrapolé aux autres paramètres | UR-004 |
 | `BASE_TYPE_BAD_LENGTH` « between 1 and 100 » | observé (nom d'un salon de guilde) | UR-004 |
 | `IMAGE_INVALID`, `BASE_TYPE_BAD_TYPE` pour `icon` ; `DATE_TYPE_PARSE` ; `BASE_TYPE_ARRAY_UNIQUE` | hypothèses | UR-022 ; [`errors.md`](../parity/errors.md) |
 
@@ -148,7 +152,8 @@ Schéma `Guild`, dans l'ordre de lecture :
 | `permission_overwrites` | ni validé ni appliqué (M4-REST-05) |
 
 - `ReadChoice` lit un entier puis ajoute `BASE_TYPE_CHOICES` avec la liste ; ces erreurs sont
-  réunies au reste. Aucune de ces énumérations n'est observée.
+  réunies au reste. Démenti le 2026-12-06 pour `video_quality_mode` (UR-004, 3ᵉ exécution) ; fake
+  non aligné : PAR-ERR-03H. Les trois autres énumérations ne sont pas observées.
 - Un champ hors de la famille du salon (`bitrate` sur un salon texte) est validé comme les autres,
   puis ignoré par l'état.
 - La borne de `topic` à 1024, les plafonds de `bitrate` et de `user_limit` dépendent du type : ils
@@ -201,7 +206,8 @@ et par `GuildValidators.ValidateCreateGuildChannel`, juste après la lecture de 
 - les schémas `Dm` et `GroupDm` ne lisent pas `type`.
 
 Seul `type` coupe ainsi la phase 1 : `FormErrors` ne classe pas les erreurs, et une autre erreur de
-conversion (`NUMBER_TYPE_COERCE`, `BOOLEAN_TYPE_CONVERT`) reste réunie aux contraintes (E17).
+conversion (`NUMBER_TYPE_COERCE`, `BOOLEAN_TYPE_CONVERT`) reste réunie aux contraintes (E17,
+démentie : PAR-ERR-03H).
 Un `type` hors énumération ne consomme pas de règle `Intercept`.
 
 | Cas | Réponse | Phase | Statut |
@@ -238,14 +244,15 @@ requête à la main. Les invariants, vérifiés dans cet ordre par `CheckParent`
 
 | Refus (`StateFailureKind`) | Réponse (400 `50035`, champ `parent_id`) | Statut |
 | --- | --- | --- |
-| `InvalidChannelParent` : parent inconnu ou d'une autre guilde | `CHANNEL_PARENT_INVALID` « Category does not exist » | observé au `PATCH` (UR-004) |
-| `ChannelParentNotCategory` | `CHANNEL_PARENT_INVALID_TYPE` « Not a category » | hypothèse (lot A) |
-| `ChannelCannotHaveParent` : le salon est une catégorie | `CHANNEL_PARENT_INVALID` « Categories cannot have subcategories » | hypothèse (lot A) |
-| `ChannelParentFull` : 50 enfants | `CHANNEL_PARENT_MAX_CHANNELS` « Maximum number of channels in category reached (50) » | limite documentée ; code et message : hypothèse (lot A) |
+| `InvalidChannelParent` : parent inconnu ou d'une autre guilde | `CHANNEL_PARENT_INVALID` « Category does not exist » | observé (UR-004, UR-008) |
+| `ChannelParentNotCategory` | `CHANNEL_PARENT_INVALID_TYPE` « Not a category » | observé (UR-008) |
+| `ChannelCannotHaveParent` : le salon est une catégorie | `CHANNEL_PARENT_INVALID` « Categories cannot have subcategories » | code de champ démenti le 2026-12-06 (UR-008), message confirmé ; fake non aligné : PAR-REST-02A |
+| `ChannelParentFull` : 50 enfants | `CHANNEL_PARENT_MAX_CHANNELS` « Maximum number of channels in category reached (50) » | observé (UR-008) |
 
 Dans le lot de positions, le chemin de l'erreur est `N.parent_id`, `N` étant l'indice de l'entrée
 (`StateFailure.Index`). `parent_id` est jugé en phase 2 : `{"name":"","parent_id":"1"}` ne rend que
-`name` (observé, UR-004).
+`name` (observé, UR-004). Ces refus à la création sous un parent et dans le lot de positions :
+extrapolation (UR-009, UR-010).
 
 ## `POST /guilds/{guild_id}/channels`
 
@@ -301,38 +308,38 @@ Les identifiants O et E sont ceux que citent le code, les tests et les matrices 
 | O2 | forme et nom vide réunis ; `type` et `parent_id` ensuite, seuls | observé | UR-004 |
 | O3 | `type` refusé : `BASE_TYPE_CHOICES`, liste en tuple | observé | UR-004 |
 | O4 | salon texte d'une guilde sans `NEWS` : « (0,) » pour 2 et 5 ; type courant ⇒ 200 | observé, reproduit par le fake | UR-004, UR-065 |
-| E1 | portée avant la validation sur les autres routes sous `/channels/{channel_id}` | extrapolation | UR-011, UR-014 ; UR-062 |
-| E2 | portée avant la validation sur les routes sous `/guilds/{guild_id}` | extrapolation | UR-001 ; UR-062 |
-| E3 | ressource secondaire du chemin cherchée après la phase 1 | extrapolation | UR-011, UR-019, UR-024 |
-| E4 | `50109` et query en phase 1, donc après la portée | observé pour le corps ; query : extrapolation | UR-004 ; UR-011 |
+| E1 | portée avant la validation sur les autres routes sous `/channels/{channel_id}` | observé le 2026-12-06 pour `POST …/messages` et `PUT …/reactions/{emoji_name}/@me` ; autres routes : extrapolation ; fake non aligné (il valide d'abord) : PAR-ERR-03C | UR-011, UR-014 ; UR-062 |
+| E2 | portée avant la validation sur les routes sous `/guilds/{guild_id}` | extrapolation ; fake non aligné : PAR-ERR-03D | UR-001 ; UR-062 |
+| E3 | ressource secondaire du chemin cherchée après la phase 1 | démentie le 2026-12-06 (UR-014) pour les réactions : le message passe avant la forme de l'emoji ; fake non aligné : PAR-ERR-03C. Messages : non probant ; membres et rôles : extrapolation | UR-014 ; UR-011, UR-019, UR-024 |
+| E4 | `50109` et query en phase 1, donc après la portée | observé pour le corps ; infirmée le 2026-12-06 (UR-011) pour la query, jugée avant la portée ; le fake la juge avant sur les routes sans portée : à garder par PAR-ERR-03C | UR-004 ; UR-011 |
 | E5 | commandes de guilde : validation avant l'accès | hypothèse | UR-048 |
 | E6 | routes à jeton : validation avant les règles du jeton | hypothèse | UR-005, UR-041 |
-| E7 | ID secondaire mal formé sous un conteneur inconnu ⇒ `10003` | limite assumée | UR-014 |
+| E7 | ID secondaire mal formé sous un conteneur inconnu ⇒ `10003` | démentie le 2026-12-06 (UR-014) : la forme des ID du chemin passe avant la portée ; le fake rend ce `50035` sur les routes sans portée : à garder par PAR-ERR-03C | UR-014 |
 | E8 | DM et group DM : clés hors schéma ignorées sans validation | observé pour le DM 1:1 ; group DM : extrapolation | UR-004, UR-064 ; UR-022 |
 | E9 | `parent_id` et bornes par type en phase 2 | observé pour `parent_id` ; bornes par type : extrapolation | UR-004 ; UR-010 |
-| E10 | liste à deux valeurs, croissante | extrapolation (guilde avec `NEWS`) | UR-010 |
-| E11 | `type` hors énumération : phase 1, `ENUM_TYPE_COERCE`, seul, sans liste | observé au `PATCH` | UR-004 |
+| E10 | liste à deux valeurs croissante ; `(2,)` pour un salon non convertible ; liste des types créables à la création | démentie le 2026-12-03 (UR-004, 2ᵉ exécution) pour le salon non convertible et pour la création : tableau de `type`, E15, E16 ; liste à deux valeurs : extrapolation (guilde avec `NEWS`) | UR-004 ; UR-010 |
+| E11 | `type` hors énumération : phase 1, `BASE_TYPE_CHOICES` avec la liste de la spec | démentie le 2026-12-03 (UR-004, 2ᵉ exécution) : phase 1 confirmée, mais `ENUM_TYPE_COERCE`, seul et sans liste : tableau de `type`, E14 | UR-004 |
 | E12 | `CHANNEL_NAME_INVALID` à la création d'un salon | observé | UR-004 |
 | E13 | une requête refusée compte dans son bucket | observé ; non modélisé (M6-02) | UR-004 |
-| E14 | `ENUM_TYPE_COERCE` à la création et pour un `type` non entier ; énumération = types des docs (1, 3, 10, 11, 12 la passent ; 6 et 21 n'en sont pas) ; `"00"` accepté, `"+0"` et `" 0"` refusés | extrapolation | UR-004 |
-| E15 | `CHANNEL_TYPE_CHANGE_INVALID` pour stage, catégorie, forum, media ; en phase 2, seul ; type courant d'un salon non convertible accepté | extrapolation | UR-004, UR-010 |
-| E16 | création : `50024` pour 1, 3, 10, 11, 12 ; `50024` après un `50035` de forme | extrapolation | UR-004 |
-| E17 | seul `type` coupe la phase 1 ; les autres erreurs de conversion restent réunies aux contraintes | limite assumée | UR-004, UR-074 |
+| E14 | `ENUM_TYPE_COERCE` à la création et pour un `type` non entier ; énumération = types des docs (1, 3, 10, 11, 12 la passent ; 6 et 21 n'en sont pas) ; `"00"` accepté, `"+0"` et `" 0"` refusés | observé à la création ; démentie le 2026-12-06 (UR-004, 3ᵉ exécution) pour un `type` non numérique, pour 6 et 21, pour la lecture des chaînes et pour la réponse à 1 et 11 ; fake non aligné : PAR-ERR-03H | UR-004 |
+| E15 | `CHANNEL_TYPE_CHANGE_INVALID` pour stage, catégorie, forum, media ; en phase 2, seul ; type courant d'un salon non convertible accepté | observé pour un salon vocal (phase 2, type courant accepté) ; les quatre autres types : extrapolation | UR-004, UR-010 |
+| E16 | création : `50024` pour 1, 3, 10, 11, 12 ; `50024` après un `50035` de forme | ordre observé ; démentie le 2026-12-06 (UR-004, 3ᵉ exécution) pour le type 1 ; fake non aligné : PAR-ERR-03H | UR-004 |
+| E17 | seul `type` coupe la phase 1 ; les autres erreurs de conversion restent réunies aux contraintes | démentie le 2026-12-06 (UR-004, 3ᵉ exécution) ; règle étendue à toutes les routes (UR-074) ; fake non aligné : PAR-ERR-03H | UR-004, UR-074 |
 | E18 | salon d'annonces : liste `(0, 5)`, 5 → 0 accepté ; le salon devenu texte annonce `(0,)` | choix du fake | UR-067 ; UR-010 |
 | E19 | création d'un type 5 dans une guilde sans `NEWS` : le fake crée le salon | écart assumé | UR-066 ; UR-010 |
 
-Si E3 est démentie, la correction est locale : la liaison de la famille déclare une portée plus
-profonde, ou son handler cherche avant de valider. Si E1 ou E2 l'est, on retire la portée des
-liaisons de la famille, sans toucher au pipeline.
+E3 étant démentie pour les réactions, la correction est locale (PAR-ERR-03C) : la forme de l'emoji
+est jugée dans l'opération d'état, après le message. Si E1 ou E2 l'était pour une famille, on
+retirerait la portée de ses liaisons, sans toucher au pipeline.
 
 ## Hypothèses de l'ADR 0013
 
-Corriger l'un de ces points ne change pas le modèle. Les lignes de parité concernées restent 🟡
-« à confirmer » tant que le point n'est pas tranché (PAR-REST-02).
+Corriger l'un de ces points ne change pas le modèle. Les lignes de parité des lots B et C restent
+🟡 « à confirmer » tant que le point n'est pas tranché (PAR-REST-02).
 
 | Lot | Hypothèses | Point |
 | --- | --- | --- |
-| A — hiérarchie | codes de champ et messages des refus de parent ; à la suppression d'une catégorie, `CHANNEL_UPDATE` des enfants avant le `CHANNEL_DELETE` ; les enfants gardent leur position ; aucun `MESSAGE_DELETE` pour les messages d'un salon supprimé | UR-008 |
+| A — hiérarchie | codes de champ et messages des refus de parent ; à la suppression d'une catégorie, `CHANNEL_UPDATE` des enfants avant le `CHANNEL_DELETE` ; les enfants gardent leur position ; aucun `MESSAGE_DELETE` pour les messages d'un salon supprimé. **Tranché le 2026-12-06** : tout est confirmé, sauf le code de champ d'un parent donné à une catégorie (tableau de `parent_id`) ; fake non aligné : PAR-REST-02A | UR-008 |
 | B — positions | groupes de tri ; position par défaut d'un nouveau salon ; pas de renumérotation des voisins ; position inchangée par un déplacement ; ordre de `GET /guilds/{guild_id}/channels` par ID ; sens de « changes `parent_id` » pour `40009` ; `10003` pour un ID inconnu et ordre des `CHANNEL_UPDATE` du lot de positions | UR-009 |
 | C — types | slowmode remis à `0` par la conversion vers les annonces ; `rate_limit_per_user` (émis à `0`) et `default_thread_rate_limit_per_user` d'un salon d'annonces (les docs se contredisent : `Modify Channel` l'exclut, `Create Guild Channel` l'inclut ; le fake suit la création) ; conversion appliquée avant les autres champs ; forme du refus d'un `topic` > 1024 et d'un `user_limit` trop grand ; statut HTTP de `30052` et de `30013` ; `40058` pour un salon media ; bitrate par défaut de 64000 ; champ hors de sa famille validé puis ignoré ; liste `(0, 5)` et conversion 5 → 0 d'un salon d'annonces ; réponse de Discord à la création d'un type 5 sans `NEWS` | UR-010 |
 
@@ -344,19 +351,19 @@ voient par REST que pour 5 → 0 ; la conversion 0 → 5 est couverte par les te
 
 | Tâche | Ce qu'elle change ici |
 | --- | --- |
-| PAR-ERR-03C | portée des 19 routes sous `/channels/{channel_id}/…` ; ordre de leurs refus |
+| PAR-ERR-03C | portée des 19 routes sous `/channels/{channel_id}/…` ; ordre de leurs refus d'après UR-011 et UR-014 : forme des ID du chemin et de la query, puis salon, puis message, puis forme de l'emoji (E1, E3, E4, E7) |
 | PAR-ERR-03D | portée des 27 routes sous `/guilds/{guild_id}`, dont `POST /guilds/{guild_id}/channels` |
-| PAR-ERR-03H | `type`, booléens et énumérations d'après la troisième exécution d'UR-004 (consignes : M1-ADR-05H) |
-| PAR-REST-02A | refus de parent d'après UR-008 ; statuts du lot A |
+| PAR-ERR-03H | `type`, booléens, énumérations et coupure par une erreur de conversion, d'après la troisième exécution d'UR-004 et UR-074 (E14, E16, E17) |
+| PAR-REST-02A | code de champ d'un parent donné à une catégorie, d'après UR-008 (lot A) |
 | PAR-ERR-05A | statut de `10014` au `PUT` (tableau plus haut) |
 | M4-REST-10 | contrôles par `features` : `NEWS` (conversion et création du type 5), Community (type 13) |
 | M4-REST-01 | schéma `Thread` du `PATCH` ; `type` reçu par un thread ; tags de forum |
 | M4-REST-05 | `permission_overwrites`, `lock_permissions` ; place du contrôle `50013` |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |
 
-## À reporter (M1-ADR-05H)
+## Sondes du 2026-12-06 : fake à aligner
 
-Les tableaux ci-dessus s'arrêtent à la deuxième exécution d'UR-004 et à UR-065. Restent à y
-reporter, par M1-ADR-05H, les sondes du 2026-12-06 : troisième exécution d'UR-004, UR-011, UR-014
-et UR-008. Lignes concernées : E1, E3, E4, E7, E14, E16, E17, les booléens, les énumérations lues
-par `ReadChoice`, et le lot A.
+Les statuts de ce fichier tiennent compte des sondes du 2026-12-06 ; les réponses décrites restent
+celles que le fake rend aujourd'hui. Trois tâches de code l'alignent et réécrivent ici, dans la
+même tâche, les règles, les messages et les statuts qu'elles changent : PAR-ERR-03H (UR-004,
+troisième exécution ; UR-074), PAR-ERR-03C (UR-011, UR-014) et PAR-REST-02A (UR-008).
