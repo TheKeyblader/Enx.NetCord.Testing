@@ -14,7 +14,8 @@ Inspirations (références opencode `fauxcord` et `shardix`) :
   `mockInteraction`, `executeInteraction` → réponse inspectable).
 
 À lire avant toute tâche : `docs/vision.md`, `docs/architecture.md`, `docs/parity/README.md`,
-`docs/roadmap.md`, et les ADR de `docs/adr/`.
+`docs/roadmap.md`, les ADR de `docs/adr/`, `docs/technical/README.md` et le fichier
+`docs/technical/<domaine>.md` du domaine de la tâche.
 
 ## Langue
 
@@ -89,7 +90,10 @@ tools/
 samples/
   SampleBot/ + SampleBot.Tests/        # exemple de bot NetCord et de ses tests (documentation vivante)
 docs/
-  vision.md  architecture.md  roadmap.md  adr/  parity/  guides/
+  vision.md  architecture.md  roadmap.md  user-review.md  models.md
+  adr/          # décisions, figées une fois acceptées (ADR 0016)
+  technical/    # conception interne telle que livrée, un fichier par domaine, vivant (ADR 0016)
+  parity/  guides/
 .opencode/  agents/  commands/  skills/
 ```
 
@@ -154,6 +158,27 @@ La parité est suivie dans `docs/parity/` (méthodo : `docs/parity/README.md`).
 - Ne jamais marquer ✅ sans test ; ne jamais marquer ➖ « par flemme » (même politique que
   `spec/skip.ts` de fauxcord : justification vérifiable obligatoire).
 
+## ADR et documentation technique
+
+Règles d'UR-075, fixées par l'[ADR 0016](docs/adr/0016-documentation-governance.md) ; rôle de
+chaque document dans [`docs/technical/README.md`](docs/technical/README.md).
+
+- **Une ADR porte une décision** (contexte, options, décision, API publique, conséquences),
+  ~300 lignes au plus ; un amendement, ~80 lignes, décision seulement
+  ([modèle](docs/adr/0000-template.md)).
+- **Une ADR acceptée est figée** : seuls « Statut » et « Remplacée par » changent. Une nouvelle
+  décision = une nouvelle ADR (qui remplace) ou un amendement. Jamais de mise à jour pour
+  décrire le code livré ni pour reporter une sonde.
+- **Le « comment » va dans `docs/technical/<domaine>.md`** : modèle et signatures internes,
+  ordre de validation, messages exacts, tableaux d'hypothèses et d'observations (renvoi à
+  UR-NNN), consignes « à implémenter (ID) ». Tenu par l'implementer du domaine **dans la même
+  tâche que le code**, réécrit en place, sans historique ni numéros de ligne.
+- Un écart code ↔ ADR qui ne change pas la décision se note dans `docs/technical/` ; s'il la
+  change, l'implementer le signale dans « Tâches à créer » pour l'`architect`.
+- Observations du vrai Discord : `docs/user-review.md`, matrices de parité et `docs/technical/`.
+- `docs/architecture.md` donne la vue d'ensemble et renvoie aux ADR et à `docs/technical/` ; les
+  skills donnent la recette et renvoient à `docs/technical/` au lieu de recopier.
+
 ## Travail multi-agents
 
 Agents (`.opencode/agents/`) :
@@ -161,16 +186,16 @@ Agents (`.opencode/agents/`) :
 | Agent | Rôle | Écrit dans |
 | --- | --- | --- |
 | `orchestrator` (primaire, défaut) | planifie, découpe, délègue, intègre, tient la roadmap | `docs/roadmap.md` |
-| `architect` | conçoit l'API publique et les seams, rédige les ADR | `docs/adr/**`, `docs/architecture.md` |
+| `architect` | conçoit l'API publique et les seams, rédige les ADR (courtes, décision seulement) | `docs/adr/**`, `docs/architecture.md`, `docs/technical/**` |
 | `parity-auditor` | compare NetCord ↔ spec/docs Discord ↔ fake, met à jour les matrices | `docs/parity/**` |
-| `rest-implementer` | endpoints REST fake + état, seed, journal, assertions | `src/**/{Rest,State,Seed,Recording,Serialization,Assertions}/**`, `FakeDiscord*.cs`, `tools/*.py`, tests associés (dont `Architecture/`, `Interactions/` quand l'état change), skill `fake-rest-endpoint` |
-| `gateway-implementer` | faux WebSocket, handshake, dispatchs | `src/**/Gateway/**`, `State/**`, `Recording/**`, `Rest/Routes/Gateway/**` + `Rest/{RestRoutes,DiscordError}.cs`, `FakeDiscord*.cs`, tests associés, `gateway.md`/`rest.md`, skill `fake-gateway-event` |
-| `interactions-implementer` | builders d'interactions, réponses, harnais Services/Hosting | `src/**/Interactions/**`, `Rest/Routes/{Interactions,Webhooks}/**` + `Rest/{RestRoutes,DiscordError}.cs`, `State/**`, `Recording/**`, `src/Enx.NetCord.Testing.Services/**`, `src/Enx.NetCord.Testing.Hosting/**`, tests associés (dont `Architecture/`, `Conformance/Rest/`), `interactions.md`/`rest.md`, skill `fake-interaction` |
+| `rest-implementer` | endpoints REST fake + état, seed, journal, assertions | `src/**/{Rest,State,Seed,Recording,Serialization,Assertions}/**`, `FakeDiscord*.cs`, `tools/*.py`, tests associés (dont `Architecture/`, `Interactions/` quand l'état change), skill `fake-rest-endpoint`, `docs/technical/{rest-pipeline,rest-validation,state}.md` |
+| `gateway-implementer` | faux WebSocket, handshake, dispatchs | `src/**/Gateway/**`, `State/**`, `Recording/**`, `Rest/Routes/Gateway/**` + `Rest/{RestRoutes,DiscordError}.cs`, `FakeDiscord*.cs`, tests associés, `gateway.md`/`rest.md`, skill `fake-gateway-event`, `docs/technical/{gateway,state}.md` |
+| `interactions-implementer` | builders d'interactions, réponses, harnais Services/Hosting | `src/**/Interactions/**`, `Rest/Routes/{Interactions,Webhooks}/**` + `Rest/{RestRoutes,DiscordError}.cs`, `State/**`, `Recording/**`, `src/Enx.NetCord.Testing.Services/**`, `src/Enx.NetCord.Testing.Hosting/**`, tests associés (dont `Architecture/`, `Conformance/Rest/`), `interactions.md`/`rest.md`, skill `fake-interaction`, `docs/technical/{interactions,services,hosting,state}.md` |
 | `test-engineer` | tests de conformité, samples, couverture | `tests/**` (sauf `Enx.NetCord.Testing.Probe.Tests/`), `samples/**` |
 | `reviewer` | relecture read-only, vérifie parité + conventions ; verdict `APPROVE` / `CHANGES_REQUESTED` / `BLOCKED` | (rien) |
 | `parity-status` | tableau de bord de parité (`/parity/status`), lecture seule | (rien) |
 | `docs-writer` | README, guides, XML docs manquantes | `README.md`, `docs/guides/**` |
-| `discord-prober` | outil de sonde contre le vrai Discord (ADR 0015) : scénarios des points `test-manuel`, analyse des journaux ; ne lance jamais l'outil | `tools/Enx.NetCord.Testing.Probe/**`, `tests/Enx.NetCord.Testing.Probe.Tests/**`, skill `discord-probe` (+ `.slnx`, `Directory.Packages.props` pour ses projets) |
+| `discord-prober` | outil de sonde contre le vrai Discord (ADR 0015) : scénarios des points `test-manuel`, analyse des journaux ; ne lance jamais l'outil | `tools/Enx.NetCord.Testing.Probe/**`, `tests/Enx.NetCord.Testing.Probe.Tests/**`, skill `discord-probe`, `docs/technical/probe.md` (+ `.slnx`, `Directory.Packages.props` pour ses projets) |
 
 Modèles affectés à chaque agent : voir `docs/models.md` (comparatif et sources dans ce fichier).
 Ne jamais choisir un modèle du provider `opencode` (Zen, payé au token) : abonnements uniquement
@@ -189,11 +214,13 @@ Règles de coordination :
    (`tools.opencode.worktree_create`) ; l'orchestrateur reste sur `main`, fusionne et supprime
    le worktree. Voir « Worktrees » ci-dessous.
 4. Chaque sous-agent termine par un **rapport** : fichiers touchés, lignes de parité modifiées,
+   fichier `docs/technical/` mis à jour,
    commandes lancées + résultat (`dotnet build`/`dotnet test`/`dotnet format`), décisions prises,
    skill mise à jour, tâches à créer, **points utilisateur** (décisions à revoir, tests
    manuels à faire ; « aucun » sinon).
-5. « Fini » = build sans warning + tests verts + matrices à jour + XML docs + skill à jour si une
-   convention nouvelle est apparue + `reviewer` `APPROVE` (un `BLOCKED` n'en est pas un).
+5. « Fini » = build sans warning + tests verts + matrices à jour + fichier
+   `docs/technical/<domaine>.md` à jour + XML docs + skill à jour si une convention nouvelle est
+   apparue + `reviewer` `APPROVE` (un `BLOCKED` n'en est pas un).
 6. **Permissions** : chaque agent n'édite que son périmètre (`permissions` de son fichier). On
    écrit avec `edit`/`write` ; un refus signale un fichier hors périmètre : ne jamais le
    contourner par le shell (`cat >`, `python3`, `sed -i`), mais s'arrêter et le signaler dans

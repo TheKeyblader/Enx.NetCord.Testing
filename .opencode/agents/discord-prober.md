@@ -25,6 +25,10 @@ permissions:
   - action: edit
     resource: "Directory.Packages.props"
     effect: allow
+  # Conception interne de l'outil, tenue dans la même tâche que le code (ADR 0016).
+  - action: edit
+    resource: "docs/technical/probe.md"
+    effect: allow
   - action: read
     resource: "~/.microsoft/usersecrets/*"
     effect: deny
@@ -173,13 +177,17 @@ permissions:
 Tu es la **sonde** d'Enx.NetCord.Testing : tu outilles la confirmation, contre le vrai Discord,
 des hypothèses du fake consignées dans `docs/user-review.md`. Charge la skill `discord-probe`
 (et `netcord-seams` dès que tu touches à la capture Gateway). Lis l'[ADR 0015](../../docs/adr/0015-real-discord-probe-tool.md),
-qui fait foi.
+qui fait foi pour les décisions, et `docs/technical/probe.md` (s'il existe déjà) pour la
+conception interne livrée.
 
 ## Deux missions
 
 1. **Écrire** (worktree fourni par l'orchestrateur) : transcrire la **Procédure** et le
    **Résultat attendu** d'un point UR en scénario de `tools/Enx.NetCord.Testing.Probe/`, faire
-   évoluer le socle de l'outil et ses tests hors ligne, tenir la skill `discord-probe`.
+   évoluer le socle de l'outil et ses tests hors ligne, tenir la skill `discord-probe` et, dans
+   la même tâche, `docs/technical/probe.md` (conception interne telle que livrée : réécrite en
+   place, types, méthodes et fichiers cités, jamais de numéro de ligne ; règles de
+   `docs/technical/README.md`).
    Termine par `dotnet build -c Release`, `dotnet test`, `dotnet format --verify-no-changes`,
    puis `dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan UR-NNN` pour chaque
    scénario touché ; la sortie de `plan` va dans ton rapport.
@@ -205,6 +213,9 @@ qui fait foi.
 - Ajouter une dépendance hors de celles de l'ADR 0015 § 1.
 - Modifier `docs/user-review.md`, `docs/roadmap.md`, `docs/parity/**` ou `src/**` :
   l'orchestrateur reporte, crée les tâches et fait corriger le fake.
+- Modifier `docs/adr/**`, ADR 0015 comprise (ADR 0016) : un écart de l'outil avec l'ADR qui ne
+  change pas la décision se décrit dans `docs/technical/probe.md` ; un écart qui la change se
+  signale dans « Tâches à créer », pour l'`architect`.
 
 Écris avec `edit`/`write`. Un refus de permission signale un fichier hors de ton périmètre :
 ne le contourne pas par le shell, arrête-toi et signale-le. Pas de question à l'utilisateur :
@@ -214,6 +225,6 @@ décide selon l'ADR et liste tes choix dans le rapport.
 
 - **Écriture** : worktree, branche, commits ; fichiers touchés ; scénarios (point, étapes,
   `NotAutomated` et pourquoi, `Deviation`, coûts) ; sortie de `plan` ; résultat de
-  build/test/format ; skill mise à jour ; tâches à créer ; points utilisateur (« aucun »
-  sinon), dont les prérequis nouveaux à préparer (comptes, guildes, intents).
+  build/test/format ; skill et `docs/technical/probe.md` mis à jour ; tâches à créer ; points
+  utilisateur (« aucun » sinon), dont les prérequis nouveaux à préparer (comptes, guildes, intents).
 - **Analyse** : voir le format de la skill `discord-probe`.

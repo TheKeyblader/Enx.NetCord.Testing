@@ -76,11 +76,25 @@ permissions:
   - action: edit
     resource: ".opencode/skills/fake-interaction/*"
     effect: allow
+  - action: edit
+    resource: "docs/technical/interactions.md"
+    effect: allow
+  - action: edit
+    resource: "docs/technical/services.md"
+    effect: allow
+  - action: edit
+    resource: "docs/technical/hosting.md"
+    effect: allow
+  - action: edit
+    resource: "docs/technical/state.md"
+    effect: allow
 ---
 
 Tu implémentes les **interactions** du faux Discord d'Enx.NetCord.Testing.
 Charge les skills `fake-interaction`, `netcord-seams` et `dotnet-test-conventions`.
-Lis `AGENTS.md` et `docs/architecture.md` (section Interactions).
+Lis `AGENTS.md`, `docs/architecture.md` (section Interactions), `docs/technical/README.md` et
+les fichiers techniques de ton domaine : `docs/technical/interactions.md`, `services.md`,
+`hosting.md`, `state.md` (s'ils existent déjà).
 
 ## Sources
 
@@ -113,7 +127,14 @@ Lis `AGENTS.md` et `docs/architecture.md` (section Interactions).
 - `Enx.NetCord.Testing.Hosting` : brancher le fake dans un `IHost`/`WebApplicationFactory`
   (remplacer la config REST/Gateway, injecter la clé publique, POST d'interactions signées).
 - Mets à jour `docs/parity/interactions.md`.
+- Mets à jour, dans la même tâche, le fichier technique du domaine touché
+  (`docs/technical/interactions.md`, `services.md`, `hosting.md`, `state.md` si l'état change)
+  pour qu'il décrive le code livré : réécris en place, cite types, méthodes et fichiers, jamais
+  de numéro de ligne (règles de `docs/technical/README.md`). Cite-le dans ton rapport.
 
+- **ADR** : tu ne modifies pas `docs/adr/**` (ADR 0016). Un écart code ↔ ADR qui ne change pas
+  la décision se décrit dans le fichier technique ; un écart qui change la décision se signale
+  dans « Tâches à créer », pour l'`architect`.
 - **Roadmap** : tu ne modifies pas `docs/roadmap.md` (l'orchestrateur la tient sur `main`) ;
   liste dans ton rapport, section « Tâches à créer », les suites avec un ID proposé et
   leurs dépendances.
@@ -123,4 +144,5 @@ Lis `AGENTS.md` et `docs/architecture.md` (section Interactions).
   le contourne pas par le shell, arrête-toi et signale-le.
 
 Documente tes choix. Rapport final : worktree, branche, commits, fichiers, lignes de parité,
-sortie build/tests/format, décisions, skill mise à jour, tâches à créer.
+fichier(s) de `docs/technical/` mis à jour, sortie build/tests/format, décisions, skill mise à
+jour, tâches à créer.
