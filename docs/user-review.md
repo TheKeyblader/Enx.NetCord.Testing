@@ -842,40 +842,6 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   `MESSAGE_DELETE` n'est pas envoyé, M3-03 écarte ce seul fait.
 - **Réponse** : _(à remplir)_
 
-### UR-045 — Amendement 07B : refus dans l'état, `Callback.Entry`, règle Gateway corrigée (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M2-ADR-07B (`013d7b1`, `8411cc8`)
-- **Concerne** : API publique `InteractionCallbackSnapshot.Entry`, `InteractionResult.RejectedCallbacks` ; `State/`, `Rest/RestPipeline.cs` ; tâches M2-16, M2-17
-- **Décision** : (1) tous les refus de réponse initiale sont gardés avec l'interaction, dans
-  l'état, sans borne ; le pipeline REST y écrit à l'étape 6 ceux que le handler n'a pas vus
-  (validation, interception). (2) `Callback.Entry` (énumération `InteractionCallbackEntry`, REST
-  ou inline) devient public. (3) La règle « pas de dispatch des éphémères » est corrigée d'après
-  les docs (hors du cadrage initial de la tâche, validé par la revue).
-- **Réponse** : _(à remplir)_
-
-### UR-046 — Seed : retrait d'un membre, `guild.RemoveMember` (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M1-ADR-04F, [ADR 0004 amendement 04F](adr/0004-fake-discord-public-api.md#amendement-04f--retrait-dun-membre-et-pin-par-un-tiers) § 1 à 3 (`f14efac`, `9473638`) ; implémentation M1-06B
-- **Concerne** : API publique `SeededGuild.RemoveMember(userId)` ; `rest.md` `DELETE /guilds/{guild_id}/members/{user_id}` ; `gateway.md` `GUILD_DELETE`, `GUILD_MEMBER_REMOVE`
-- **Décision** : une seule méthode pour départ et expulsion, bot compris, par l'opération d'état
-  de l'expulsion (`StateCaller.Fixture`) et sans journal REST ; tout propriétaire refusé
-  (`InvalidOperationException`), ainsi qu'un non-membre ; la règle « le bot ne s'expulse pas »
-  (`50013`) ne vaut plus que pour l'appelant REST. Le bot revient par `guild.Member(discord.ApplicationId)`.
-- **Réponse** : _(à remplir)_
-
-### UR-047 — Seed : pin par un tiers, `channel.Pin` (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M1-ADR-04F, amendement 04F § 4 (`f14efac`) ; renvoi de 05C ; implémentation M1-06B
-- **Concerne** : API publique `Pin(messageId, userId)` sur `SeededTextChannel`, `SeededVoiceChannel`, `SeededDMChannel` ; `rest.md` `PUT /channels/{channel_id}/messages/pins/{message_id}`
-- **Décision** : ajout plutôt que rejet, parce que par REST l'auteur du message système type 6 ne
-  peut être que le bot. Geste idempotent, sans valeur de retour, par l'opération de la route ;
-  un non-participant d'un salon privé est refusé. Pas d'`Unpin` par un tiers. Alternative
-  écartée : ne rien ajouter et laisser le test épingler par `PinMessageAsync`.
-- **Réponse** : _(à remplir)_
-
 ### UR-048 — Commandes d'application : codes, permissions et `PUT` (`test-manuel`)
 
 - **Statut** : Ouvert
@@ -925,24 +891,6 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   présent seulement pour la commande de guilde.
 - **Si différent / si confirmé** : le builder d'interaction devra permettre de choisir la portée
   (tâche M2-11) ; la priorité « guilde d'abord » reste le défaut.
-- **Réponse** : _(à remplir)_
-
-### UR-050 — Gateway fake : barrière, envoi après close, panne de pompe (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M3-01 (`1fdbcf2`, `11df874`, `568b2f4`) ; amendement ADR 0009 à rédiger (M3-01C)
-- **Concerne** : API publique `FakeDiscordGateway.FlushAsync`, `WaitForReadyAsync` ; `gateway.md` `op 0`, `4012` ; skill `fake-gateway-event`
-- **Décision** :
-  1. `FlushAsync` attend aussi que NetCord ait libéré une connexion dont il a lu le close
-     (plus fort que l'ADR 0009 § 7 : ses handlers `Disconnect` synchrones ont tourné). Un NetCord
-     futur qui ne la libérerait plus ferait attendre la barrière jusqu'au jeton du test, avec
-     diagnostic.
-  2. Un envoi du client après lecture d'un close est ignoré (comme `ClientWebSocket` en
-     `CloseReceived`) au lieu de lever ; il ne lève qu'après libération (l'ADR disait « fermée
-     une fois le close remis »).
-  3. Une exception de traduction arrête la pompe pour de bon : chaque `FlushAsync` /
-     `WaitForReadyAsync` suivant lève `InvalidOperationException` qui l'enveloppe.
-  4. Un seul verrou Gateway (connexions comprises) au lieu de verrous feuilles par connexion.
 - **Réponse** : _(à remplir)_
 
 ### UR-051 — Commandes d'application : taille, bornes, limite quotidienne, localisation (`test-manuel`, complète UR-048)
@@ -1014,80 +962,6 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : ajuster `FindMessageOfInteractionUnderLock`, `WebhookRoutes.ToError`, le test et les notes.
 - **Réponse** : _(à remplir)_
 
-### UR-054 — Webhooks ordinaires avant M4-REST-02 : 404 `10015` (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M2-03 (`16ca5ab`)
-- **Concerne** : `rest.md` les 7 routes `/webhooks/{webhook_id}/{webhook_token}…` ; `errors.md` `10015` ; `InteractionWebhookRouteTests.TokenRoutes_WebhookIdThatIsNotTheApplication_Return10015`
-- **Décision** : tant que les webhooks ordinaires ne sont pas modélisés (M4-REST-02), tout
-  `webhook_id` autre que l'ID de l'application rend 404 `10015 Unknown Webhook`, comme Discord pour
-  un webhook inconnu. Un bot qui exécute un vrai webhook échoue donc en test jusqu'à M4-REST-02
-  (avant M2-03 : 404 code 0, route non implémentée). Autre option : garder le 404 code 0 de route
-  non implémentée (ou `NotSupportedException` en mode `Strict`) pour les webhooks ordinaires.
-- **Réponse** : _(à remplir)_
-
-### UR-055 — ADR 0015 : outil de sonde, à accepter (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : MP-ADR-15 ; [ADR 0015](adr/0015-real-discord-probe-tool.md) (statut « Proposée »)
-- **Concerne** : `tools/Enx.NetCord.Testing.Probe/`, roadmap MP-00 à MP-06
-- **Décision** : l'ADR passe « Acceptée » si tu la valides. Points saillants :
-  1. Outil console `net10.0` dans la `.slnx`, compilé par la CI, jamais exécuté par elle ni
-     par `dotnet test` ; dépendances : `NetCord` et trois paquets
-     `Microsoft.Extensions.Configuration*` ; « rien d'autre sans ADR » étendu à `tools/`.
-  2. Rejeu des scénarios contre le fake (diff automatique réel ↔ fake) reporté à MP-06, REST
-     d'abord.
-  3. Consignes de la console en **anglais** (règle de langue d'`AGENTS.md`) ; à inverser si tu
-     préfères le français.
-- **Réponse** : _(à remplir)_
-
-### UR-056 — Sonde : jeton jamais stocké, exécution réelle hors d'OpenCode (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : MP-ADR-15 ; ADR 0015 § 6, § 7 et § 9
-- **Concerne** : commandes `run`, `sweep`, `doctor`, `configure` de l'outil ; agent `discord-prober`
-- **Décision** :
-  1. Le jeton du bot est saisi sans écho à chaque `run`, `sweep` et `doctor`, jamais stocké.
-     L'outil refuse de démarrer s'il trouve une clé `Token` dans sa configuration (user-secrets
-     et variables `ENX_PROBE_*` ne portent que des IDs). Alternative écartée : jeton chiffré
-     par une phrase secrète, plus commode, mais qui laisse un chiffré copiable par un processus
-     d'agent.
-  2. Exécution réelle refusée dans une session OpenCode (`OPENCODE_SESSION_ID` défini) et sans
-     terminal interactif : tu lances l'outil depuis un terminal ordinaire.
-  3. **Risque résiduel** : le code écrit par `discord-prober` s'exécute sous ton compte
-     (`dotnet test`, `plan`). Les gardes arrêtent une erreur d'agent, pas du code
-     malveillant ; contre celui-ci tiennent l'absence du jeton au repos et la relecture avant
-     fusion. Régénérer le jeton en fin de campagne est recommandé.
-- **Réponse** : _(à remplir)_
-
-### UR-057 — Sonde : bot dédié obligatoire (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : MP-ADR-15 ; ADR 0015 § 7
-- **Concerne** : garde de liste blanche de l'outil
-- **Décision** : l'outil refuse de tourner si le bot est membre d'une guilde hors de la liste
-  blanche (plus strict qu'une liste de cibles). À assouplir si ton bot de test sert ailleurs.
-- **Réponse** : _(à remplir)_
-
-### UR-058 — Sonde : journaux avec IDs réels, analysés par l'agent (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : MP-ADR-15 ; ADR 0015 § 5
-- **Concerne** : `probe-logs/` (ignoré par git), commande `/probe/analyze`
-- **Décision** : le JSONL garde les IDs réels (guildes, comptes) ; le résumé Markdown les
-  remplace par des alias. L'agent analyse le JSONL : ces IDs passent donc par le fournisseur
-  du modèle. Alternative : ne lui donner que le résumé aliasé (analyse moins fine).
-- **Réponse** : _(à remplir)_
-
-### UR-059 — Sonde : jetons de bot uniquement, points non automatisés (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : MP-ADR-15 ; ADR 0015 § 7 (conditions de Discord : pas de self-bot)
-- **Concerne** : UR-022, UR-027 § 7, cas réussi d'UR-019 § 5 ; roadmap MP-05
-- **Décision** : aucun jeton utilisateur. Ces points restent sans réponse automatisée ;
-  MP-05 étudiera un flux OAuth2 (`gdm.join`) pour UR-022.
-- **Réponse** : _(à remplir)_
-
 ### UR-060 — Gateway réelle : `compress=uncompressed` accepté (`test-manuel`)
 
 - **Statut** : Ouvert
@@ -1100,91 +974,126 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : repli par décorateur d'`IGatewayCompression` (ADR 0015 § 3).
 - **Réponse** : _(à remplir)_
 
-### UR-061 — Parité : l'observé l'emporte sur les docs qu'il contredit (`décision`)
+## Traités
 
-- **Statut** : Ouvert
-- **Origine** : MP-00B (relecture) ; ADR 0015 § 10 (précisé par MP-ADR-15A)
-- **Concerne** : `docs/parity/README.md` (règle d'or), skill `discord-parity`
-- **Décision** : une observation datée du vrai Discord (sonde de préférence, ou procédure
-  manuelle du point) tranche ce que spec et docs laissent ouvert, **et l'emporte quand elle
-  contredit des docs claires** : le fake suit l'observé, la ligne de parité note la divergence
-  avec la date. L'ADR 0015 ne couvrait que les points ouverts. Alternative : suivre les docs et
-  seulement signaler l'écart.
-- **Réponse** : _(à remplir)_
-
-### UR-062 — Résolution avant validation : étendue aux 49 routes des deux préfixes (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M1-ADR-05C ; [amendement 05C de l'ADR 0005](adr/0005-rest-routing-and-pipeline.md), § 1 et § 6
-- **Concerne** : `errors.md` `10003`, `10004`, `50001`, `50035` ; les lignes `/channels/{channel_id}…` et `/guilds/{guild_id}…` de `rest.md` ; tâches M1-03C, PAR-ERR-03B à 03E
-- **Décision** : l'ordre observé sur `PATCH /channels/{channel_id}` (UR-004 § 3 : `10003`/`50001`
-  avant `50035`) est étendu à toutes les routes dont le template commence par
-  `/channels/{channel_id}` (22) ou `/guilds/{guild_id}` (27). Ressources secondaires (message,
-  rôle, membre) cherchées après la forme du corps ; commandes de guilde, routes à jeton et
-  `/users/…` inchangées. Une seule observation ; fauxcord va dans le même sens. Extrapolations
-  E1 à E13, à trancher par des étapes REST ajoutées à UR-001, UR-004, UR-010, UR-011, UR-014,
-  UR-019, UR-024, UR-048. Alternative : s'en tenir à la route observée jusqu'aux prochaines sondes.
-- **Observé le 2026-12-03** (UR-004 2ᵉ exécution, toujours sur `/channels/{channel_id}` seul) :
-  E4 (salon avant un corps illisible), E8, E9, E12, E13 confirmées ; E10 et E11 démenties (voir
-  UR-065). E1/E2 (les autres routes) restent sans preuve : MP-01B (UR-011, UR-014) et MP-02
-  (UR-001) les trancheront.
-- **Réponse** : _(à remplir)_
-
-### UR-063 — `Intercept` n'est plus consommé par une portée refusée (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M1-ADR-05C ; amendement 05C de l'ADR 0005, § 4
-- **Concerne** : `discord.Rest.Intercept` (API publique, comportement), `RestInterceptionTests`
-- **Décision** : une requête vers un salon ou une guilde inconnus ou hors du bot reçoit `10003`,
-  `10004` ou `50001`, et la règle d'interception reste armée pour la tentative suivante (avant :
-  elle recevait l'effet injecté). Même règle que pour un corps invalide. Aucune signature ne
-  change ; la XML doc définira « eligible » (M1-03C). Alternative : intercepter avant la portée.
-- **Réponse** : _(à remplir)_
-
-### UR-064 — `PATCH` d'un DM ou d'un group DM : seulement son propre schéma (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M1-ADR-05C ; amendement 05C de l'ADR 0005, § 3 ; ADR 0014 § 4
-- **Concerne** : `PATCH /channels/{channel_id}` sur les types 1 et 3
-- **Décision** : un DM ne lit que `name` (ignoré, salon inchangé, observé UR-004 § 4), un group DM
-  que `name` et `icon` ; les champs de guilde y sont ignorés **sans être validés** (aujourd'hui :
-  `50035` sur `{"rate_limit_per_user":-1}`). Extrapolation E8, confirmée par MP-UR004B.
-- **Réponse** : Observé le 2026-12-03 (sonde, UR-004 2ᵉ exécution § 9) : sur un DM,
-  `{"rate_limit_per_user":-1}` ⇒ 200, salon inchangé. Confirmé pour le DM 1:1 ; group DM non
-  observé (UR-022). Ce n'est plus une décision : le fake suit l'observé. Reste Ouvert seulement
-  pour validation de forme ; tu peux le classer.
+> Lot du 2026-12-06 : les quinze décisions ouvertes (UR-045 à UR-047, UR-050, UR-054 à UR-059,
+> UR-061 à UR-065) ont été validées en session telles que recommandées (« tout est ok »). Les
+> entrées sont condensées ; le texte complet reste dans l'historique git du fichier (commit
+> `956337e` et précédents) et dans les ADR cités.
 
 ### UR-065 — Liste de `BASE_TYPE_CHOICES` : ce que le fake accepte (`décision`)
 
-- **Statut** : Ouvert
-- **Origine** : M1-ADR-05C ; amendement 05C de l'ADR 0005, § 5 ; ADR 0013 § 5
+- **Statut** : Traité (2026-12-06)
+- **Origine** : M1-ADR-05C, M1-ADR-05F ; amendement 05C de l'ADR 0005, § 5 ; ADR 0013 § 5
 - **Concerne** : `PATCH /channels/{channel_id}`, `POST /guilds/{guild_id}/channels` ; `errors.md` `50035`
-- **Décision** : la liste donne le type courant et ses conversions permises, croissante, au format
-  tuple. Le fake annonce donc `(0, 5)` pour un salon texte, alors que Discord a rendu `(0,)` dans
-  une guilde sans `NEWS` (UR-004 § 2) : écart assumé jusqu'à M4-REST-10 (fonctionnalités de
-  guilde). `CHANNEL_TYPE_INVALID` disparaît, y compris à la création (type 14 ⇒
-  `(0, 2, 4, 5, 13, 15, 16)`, non observé). Listes de chaînes (`('a', 'b')`) et locales des
-  commandes (sans guillemets) : formes inchangées, non observées. Ajouts PAR-ERR-03B : un `type`
-  hors énumération reçoit la liste de la spec `(0, 2, 4, 5, 13, 14, 15)` (14 refusé ensuite, 16
-  absent mais accepté) ; listes à une valeur au format `(n,)` (ping, autocomplétion, option dans
-  un groupe : `(1)` → `(1,)`/`(8,)`) ; `icon` non texte d'un group DM ⇒ `BASE_TYPE_BAD_TYPE`
-  (avant `IMAGE_INVALID`). Toutes hypothèses, sondées par MP-UR004B.
-- **Observé le 2026-12-03** (sonde, UR-004 2ᵉ exécution) : `(0,)` sans `NEWS` confirmé (2.a,
-  13.a) ; **démentis** : salon non convertible (vocal) ⇒ `CHANNEL_TYPE_CHANGE_INVALID` « This
-  channel's type cannot be changed » et non `(2,)` ; création de type 14 ⇒ 400 `50024`, pas de
-  liste ; `type` hors énumération ⇒ `ENUM_TYPE_COERCE` seul, pas la liste de la spec. Le fake
-  sera aligné par PAR-ERR-03G. M1-ADR-05F ajoute deux décisions, sondées par MP-UR004C :
-  (a) l'énumération de `type` devient celle des docs (0-5, 10-16) : les types 1, 3, 10, 11, 12
-  passent la phase 1 et reçoivent ensuite `BASE_TYPE_CHOICES`/`CHANNEL_TYPE_CHANGE_INVALID` au
-  `PATCH`, `50024` à la création (alternative : liste de la spec + 16, qui leur rendrait
-  `ENUM_TYPE_COERCE`) ; (b) seul `type` coupe la phase 1 (alternative : toute erreur de
-  conversion coupe les contraintes, sur toutes les routes). Reste à décider : garder `(0, 5)` tant que `NEWS` n'est pas
-  modélisé (écart assumé), ou rendre `(0,)` par défaut (une guilde sans fonctionnalités, comme
-  la plupart des guildes de test). Restent hypothèses : `icon` d'un group DM (UR-022), format des
-  listes de chaînes et à une valeur hors `type`.
-- **Réponse** : _(à remplir)_
+- **Décision** : liste au format tuple, croissante ; (a) énumération de `type` = docs (0-5,
+  10-16) ; (b) seul `type` coupe la phase 1. Restait à choisir `(0, 5)` (écart assumé) ou `(0,)`.
+- **Réponse** : validé en session le 2026-12-06, avec l'option recommandée : **`(0,)` par
+  défaut**, comme une guilde sans fonctionnalités (observé UR-004 § 2, 2.a, 13.a). Un salon
+  texte ne devient donc plus salon d'annonces tant que `NEWS` n'est pas modélisé (M4-REST-10).
+  Suites : M1-ADR-05G (ADR 0005 révision, ADR 0013 § 5), puis PAR-ERR-03G.
 
-## Traités
+### UR-064 — `PATCH` d'un DM ou d'un group DM : seulement son propre schéma (`décision`)
+
+- **Statut** : Traité (2026-12-06)
+- **Origine** : M1-ADR-05C ; amendement 05C de l'ADR 0005, § 3 ; ADR 0014 § 4
+- **Décision** : un DM ne lit que `name`, un group DM `name` et `icon` ; champs de guilde ignorés
+  sans être validés.
+- **Réponse** : observé le 2026-12-03 (sonde, UR-004 2ᵉ exécution § 9) pour le DM 1:1 ; classé
+  le 2026-12-06. Group DM non observé (UR-022). Aucune tâche.
+
+### UR-063 — `Intercept` n'est plus consommé par une portée refusée (`décision`)
+
+- **Statut** : Traité (2026-12-06)
+- **Origine** : M1-ADR-05C ; amendement 05C de l'ADR 0005, § 4
+- **Décision** : une portée inconnue ou hors du bot (`10003`, `10004`, `50001`) ne consomme pas la
+  règle d'interception, comme un corps invalide.
+- **Réponse** : validé en session le 2026-12-06. Déjà livré (M1-03C) ; aucune tâche.
+
+### UR-062 — Résolution avant validation : étendue aux 49 routes des deux préfixes (`décision`)
+
+- **Statut** : Traité (2026-12-06)
+- **Origine** : M1-ADR-05C ; amendement 05C de l'ADR 0005, § 1 et § 6
+- **Décision** : l'ordre observé sur `PATCH /channels/{channel_id}` (portée avant `50035`) vaut
+  pour les 22 routes `/channels/{channel_id}…` et les 27 routes `/guilds/{guild_id}…`.
+- **Réponse** : validé en session le 2026-12-06. Les extrapolations E1/E2 restent à confirmer
+  par la sonde (MP-01B, MP-02) ; les lignes concernées gardent leur note « à confirmer ».
+  M1-ADR-05E (amendement 05C « accepté ») ne dépend plus que de PAR-ERR-03C et 03D.
+
+### UR-061 — Parité : l'observé l'emporte sur les docs qu'il contredit (`décision`)
+
+- **Statut** : Traité (2026-12-06)
+- **Origine** : MP-00B ; ADR 0015 § 10
+- **Réponse** : validé en session le 2026-12-06. Déjà en place (`docs/parity/README.md`, skill
+  `discord-parity`) ; aucune tâche.
+
+### UR-059 — Sonde : jetons de bot uniquement, points non automatisés (`décision`)
+
+- **Statut** : Traité (2026-12-06)
+- **Origine** : MP-ADR-15 ; ADR 0015 § 7
+- **Réponse** : validé en session le 2026-12-06. UR-022, UR-027 § 7 et UR-019 § 5 (cas réussi)
+  restent manuels ; MP-05 étudie `gdm.join`.
+
+### UR-058 — Sonde : journaux avec IDs réels, analysés par l'agent (`décision`)
+
+- **Statut** : Traité (2026-12-06)
+- **Origine** : MP-ADR-15 ; ADR 0015 § 5
+- **Réponse** : validé en session le 2026-12-06 : l'agent analyse le JSONL (IDs réels) ; le
+  résumé Markdown reste aliasé. Aucune tâche.
+
+### UR-057 — Sonde : bot dédié obligatoire (`décision`)
+
+- **Statut** : Traité (2026-12-06)
+- **Origine** : MP-ADR-15 ; ADR 0015 § 7
+- **Réponse** : validé en session le 2026-12-06 : refus si le bot est membre d'une guilde hors
+  liste blanche. Aucune tâche.
+
+### UR-056 — Sonde : jeton jamais stocké, exécution réelle hors d'OpenCode (`décision`)
+
+- **Statut** : Traité (2026-12-06)
+- **Origine** : MP-ADR-15 ; ADR 0015 § 6, § 7, § 9
+- **Réponse** : validé en session le 2026-12-06, risque résiduel compris (régénérer le jeton en
+  fin de campagne). Aucune tâche.
+
+### UR-055 — ADR 0015 : outil de sonde, à accepter (`décision`)
+
+- **Statut** : Traité (2026-12-06)
+- **Origine** : MP-ADR-15 ; [ADR 0015](adr/0015-real-discord-probe-tool.md)
+- **Réponse** : validé en session le 2026-12-06 : l'ADR passe « Acceptée » ; consignes de la
+  console en **anglais** (inchangé). Suite : MP-ADR-15B.
+
+### UR-054 — Webhooks ordinaires avant M4-REST-02 : 404 `10015` (`décision`)
+
+- **Statut** : Traité (2026-12-06)
+- **Origine** : M2-03
+- **Réponse** : validé en session le 2026-12-06 : `10015` pour tout `webhook_id` autre que
+  l'application jusqu'à M4-REST-02. Aucune tâche.
+
+### UR-050 — Gateway fake : barrière, envoi après close, panne de pompe (`décision`)
+
+- **Statut** : Traité (2026-12-06)
+- **Origine** : M3-01
+- **Réponse** : validé en session le 2026-12-06 (barrière jusqu'à libération de la connexion,
+  envoi ignoré après lecture d'un close, panne de pompe relancée, verrou Gateway unique). Suite :
+  M3-01C les reporte dans l'ADR 0009.
+
+### UR-047 — Seed : pin par un tiers, `channel.Pin` (`décision`)
+
+- **Statut** : Traité (2026-12-06)
+- **Origine** : M1-ADR-04F (amendement 04F § 4) ; M1-06B
+- **Réponse** : validé en session le 2026-12-06. Déjà livré ; aucune tâche.
+
+### UR-046 — Seed : retrait d'un membre, `guild.RemoveMember` (`décision`)
+
+- **Statut** : Traité (2026-12-06)
+- **Origine** : M1-ADR-04F (amendement 04F § 1 à 3) ; M1-06B
+- **Réponse** : validé en session le 2026-12-06. Déjà livré ; aucune tâche.
+
+### UR-045 — Amendement 07B : refus dans l'état, `Callback.Entry`, règle Gateway corrigée (`décision`)
+
+- **Statut** : Traité (2026-12-06)
+- **Origine** : M2-ADR-07B
+- **Réponse** : validé en session le 2026-12-06. Déjà accepté et livré ; aucune tâche.
 
 > Lot du 2026-12-02 : toutes les décisions ouvertes ont été validées en session telles que
 > recommandées (outil `question`). Les entrées ci-dessous sont condensées ; le détail reste dans
