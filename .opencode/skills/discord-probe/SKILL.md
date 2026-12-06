@@ -333,6 +333,24 @@ est `inconclusive`. **UR-014** : aucune étape non automatisée ; tout `mismatch
 le point imaginait). Point d'attention du point UR-014 : son résultat attendu écrit `400 10014` pour les étapes 7 et 8, alors que le
 fake et son hypothèse 1 disent `404 10014` ; le scénario attend 404 et nomme 400 en alternative.
 
+**Attendus d'ordre qui ne sont pas encore le fake.** Les routes de messages et de réactions n'ont pas de `RouteScope` avant
+PAR-ERR-03C/03D : le fake valide le corps (ou le chemin) avant de chercher le salon. Pour cinq étapes, l'attendu principal est la
+cible de l'amendement 05C et l'alternative nommée `<libellé> (current fake, before PAR-ERR-03C)`
+(`ScenarioLabels.CurrentFake`) est ce que le fake répond **aujourd'hui** :
+
+| Étape | Attendu principal (05C) | Alternative « current fake » |
+| --- | --- | --- |
+| UR-011 5 | 404 `10003` (E1) | 400 `50006` |
+| UR-011 10.a | 403 `50001` (E1) | 400 `50006` |
+| UR-011 10.b | 404 `10003` (E4, query) | 400 `50035` |
+| UR-014 7 | 404 `10003` (E1) | 404 `10014` |
+| UR-014 8.b | 404 `10003` (E7) | 400 `50035` |
+
+Lecture à l'analyse : un `match` sur l'attendu principal ⇒ l'extrapolation est confirmée et PAR-ERR-03C/D **doit changer le fake** ;
+un résultat égal à l'alternative « current fake » ⇒ l'extrapolation E1/E4/E7 est fausse et le fake actuel est juste (corriger
+l'amendement 05C, pas le fake). Ces étapes sont donc des `mismatch` nommés tant que le fake n'est pas changé : attendu, pas une
+régression. Une fois PAR-ERR-03C/D livrés, retirer le suffixe (l'alternative redevient un cas ordinaire).
+
 ### Commandes de test et de relecture
 
 ```bash

@@ -194,6 +194,28 @@ public sealed class Ur011ScenarioTests
     }
 
     [Fact]
+    public void Plan_Ur011_TheBulkDeleteOfTheDmNamesTheForeignMessageAndThePartialRerunIsRecalled()
+    {
+        var plan = ScenarioPlans.Build(new Ur011Messages());
+
+        Assert.Contains(plan.Steps.Single(s => s.Number == "2.c").Expectation!.Alternatives, a => a.Label == "foreign message refused" && a.Expectation.Status == 400);
+        Assert.Contains(plan.Deviations, d => d.Contains("2.c", StringComparison.Ordinal) && d.Contains("throwaway", StringComparison.Ordinal));
+        Assert.Contains(plan.Deviations, d => d.Contains("--steps 0,3", StringComparison.Ordinal));
+        Assert.Contains("deviation a partial rerun (--steps) must include 0", PlanRenderer.Render(plan));
+    }
+
+    [Fact]
+    public async Task RunAsync_Ur011_WhenTheFakeAnswersAsToday_Step5IsAMismatchThatNamesTheCurrentFake()
+    {
+        var harness = ScenarioHarness.Create(request => request.Step == "5" ? Error(400, 50006, "Cannot send an empty message") : Conforming(request));
+
+        await harness.Runner.RunAsync(ScenarioPlans.Build(new Ur011Messages()), ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+
+        Assert.Equal("mismatch", harness.Verdicts()["5"]);
+        Assert.Equal("structure checked first (current fake, before PAR-ERR-03C)", harness.AlternativeOf("5"));
+    }
+
+    [Fact]
     public void Plan_Ur011_OrdersTheChecksOfAmendment05C()
     {
         var plan = ScenarioPlans.Build(new Ur011Messages());
@@ -202,10 +224,15 @@ public sealed class Ur011ScenarioTests
 
         // E1: the channel before the form of the body; the old order is the named alternative.
         Assert.Equal((404, 10003), (Of("5").Status, Of("5").ErrorCode));
-        Assert.Equal("structure checked first", Assert.Single(Of("5").Alternatives).Label);
+        // The routes have no route scope yet: the alternative is what the fake answers today (PAR-ERR-03C).
+        var current = Assert.Single(Of("5").Alternatives);
+        Assert.Equal("structure checked first (current fake, before PAR-ERR-03C)", current.Label);
+        Assert.Equal((400, 50006), (current.Expectation.Status, current.Expectation.ErrorCode));
         Assert.Equal((403, 50001), (Of("10.a").Status, Of("10.a").ErrorCode));
+        Assert.Contains(Of("10.a").Alternatives, a => a.Label == "structure checked first (current fake, before PAR-ERR-03C)" && a.Expectation.ErrorCode == 50006);
         // E4: the query after the scope. E3: the message after the form.
         Assert.Equal((404, 10003), (Of("10.b").Status, Of("10.b").ErrorCode));
+        Assert.Contains(Of("10.b").Alternatives, a => a.Label == "query checked first (current fake, before PAR-ERR-03C)" && a.Expectation.Status == 400);
         Assert.Equal((400, 50035), (Of("10.c").Status, Of("10.c").ErrorCode));
         Assert.Contains(Of("10.c").Alternatives, a => a.Label == "message looked up first" && a.Expectation.ErrorCode == 10008);
     }

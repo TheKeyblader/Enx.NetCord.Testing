@@ -1,13 +1,17 @@
 using System.Text.Json.Nodes;
 using Enx.NetCord.Testing.Probe.Model;
+using static Enx.NetCord.Testing.Probe.Scenarios.ScenarioLabels;
 
 namespace Enx.NetCord.Testing.Probe.Scenarios;
 
 /// <summary>
-/// UR-011: messages, the codes, the statuses and the pagination. The expectation of a step is what the fake answers (the point's
-/// hypotheses, M1-REST-03 and M1-REST-03B) with the order of the checks of amendment 05C of ADR 0005 (E1, E3, E4): the channel
-/// before the form of the body, the message after it. What the point or another source says Discord might answer is a named
-/// alternative. Steps 0.x prepare what the procedure assumes (a DM where the operator has written, messages of the bot).
+/// UR-011: messages, the codes, the statuses and the pagination. The expectation of a step is the point's hypotheses (M1-REST-03
+/// and M1-REST-03B), which the fake follows, with the order of the checks of amendment 05C of ADR 0005 (E1, E3, E4): the channel
+/// before the form of the body, the message after it. The routes of messages have no route scope yet (PAR-ERR-03C), so the fake
+/// still validates the body first: for steps 5, 10.a and 10.b the expectation is the target of the amendment and the named
+/// alternative "(current fake, before PAR-ERR-03C)" is what the fake answers today. What the point or another source says
+/// Discord might answer is another named alternative. Steps 0.x prepare what the procedure assumes (a DM where the operator
+/// has written, messages of the bot).
 /// </summary>
 internal sealed class Ur011Messages : IProbeScenario
 {
@@ -33,7 +37,8 @@ internal sealed class Ur011Messages : IProbeScenario
         scenario.Costs(Cost.Destructive("steps 2.c, 4.a and 6 try to bulk delete, edit and delete a message of $Operator in the DM: Discord is expected to refuse, and if it does not the message is lost"));
         scenario.Deviation("steps 0.a to 0.d prepare what the procedure assumes: the DM with $Operator (who must have written to the bot), a message $M and a throwaway message in $CH1");
         scenario.Deviation("2.b: the message of more than 14 days is the snowflake 1 (an ID of 2015 that names no message): the tool cannot create an old message; the fake reads the age from the ID alone");
-        scenario.Deviation("2.c and 6: the message of the other party is the newest message of the DM, which must be written by $Operator (0.b checks it)");
+        scenario.Deviation("2.c and 6: the message of the other party is the newest message of the DM, which must be written by $Operator (0.b checks it); the bulk delete of 2.c also lists the throwaway message of $CH1, which is not a message of the DM (Discord may refuse it as a foreign message: named alternative)");
+        scenario.Deviation("a partial rerun (--steps) must include 0, which prepares the DM and the messages: --steps 0,3 and not --steps 3, or the steps that use them are inconclusive");
         scenario.Deviation("4.a: the message of another user is the message of $Operator in the DM, not a message of $CH1");
         scenario.Deviation("4.c: not automated (an existing attachment needs a multipart upload); 4.d is added: keep an attachment the message does not have");
         scenario.Deviation("9: the category, forum, announcement and media channels are created by the run; the last three need a Community guild, otherwise their creation is refused and the steps that use them are inconclusive");
@@ -127,6 +132,7 @@ internal sealed class Ur011Messages : IProbeScenario
             .Json($$"""{"messages": [{{theirs}}, {{throwaway}}]}""")
             .Expect(Expect.Status(403).Code(50003)
                 .Or("refused as a channel type", Expect.Status(400).Code(50024))
+                .Or("foreign message refused", Expect.Status(400))
                 .Or("accepted", Expect.Status(204)))
             .Observe("error message", "message");
 
@@ -163,7 +169,7 @@ internal sealed class Ur011Messages : IProbeScenario
             .Json($$"""{}""")
             .KeepAllowedMentions()
             .Expect(Expect.Status(404).Code(10003)
-                .Or("structure checked first", Expect.Status(400).Code(50006)));
+                .Or(CurrentFake("structure checked first"), Expect.Status(400).Code(50006)));
 
         // Step 6: delete the message of the other party in the DM.
         scenario.Step("6", "delete the message of the operator in the DM")
@@ -303,13 +309,13 @@ internal sealed class Ur011Messages : IProbeScenario
             .Json($$"""{}""")
             .KeepAllowedMentions()
             .Expect(Expect.Status(403).Code(50001)
-                .Or("structure checked first", Expect.Status(400).Code(50006)));
+                .Or(CurrentFake("structure checked first"), Expect.Status(400).Code(50006)));
 
         scenario.Step("10.b", "list the messages of a channel that does not exist, with a limit that is not a number")
             .Rest(HttpMethod.Get, $"/channels/{unknown}/messages")
             .Query("limit", "abc")
             .Expect(Expect.Status(404).Code(10003)
-                .Or("query checked first", Expect.Status(400).Code(50035)));
+                .Or(CurrentFake("query checked first"), Expect.Status(400).Code(50035)));
 
         scenario.Step("10.c", "edit a message that does not exist with a content that is not a string")
             .Rest(HttpMethod.Patch, $"/channels/{channel}/messages/{unknown}")

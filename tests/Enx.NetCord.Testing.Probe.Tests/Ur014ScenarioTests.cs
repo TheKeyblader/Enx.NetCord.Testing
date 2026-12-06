@@ -127,6 +127,10 @@ public sealed class Ur014ScenarioTests
         Assert.Equal((404, 10003), (Of("7").Status, Of("7").ErrorCode));
         Assert.Equal((404, 10014), (Of("8.a").Status, Of("8.a").ErrorCode));
         Assert.Equal((404, 10003), (Of("8.b").Status, Of("8.b").ErrorCode));
+        // The routes have no route scope yet: the alternative is what the fake answers today (PAR-ERR-03C/D).
+        Assert.Contains(Of("7").Alternatives, a => a.Label == "emoji checked first (current fake, before PAR-ERR-03C)" && a.Expectation is { Status: 404, ErrorCode: 10014 });
+        Assert.Contains(Of("8.b").Alternatives, a => a.Label == "form of the path first (current fake, before PAR-ERR-03C)" && a.Expectation is { Status: 400, ErrorCode: 50035 });
+        Assert.Contains(plan.Deviations, d => d.Contains("--steps 0,3", StringComparison.Ordinal));
         Assert.Contains(Of("8.a").Alternatives, a => a.Expectation.Status == 400 && a.Expectation.ErrorCode == 10014);
         Assert.Contains(Of("8.a").Alternatives, a => a.Expectation.Status == 404 && a.Expectation.ErrorCode == 10008);
     }

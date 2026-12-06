@@ -1,12 +1,15 @@
 using Enx.NetCord.Testing.Probe.Model;
+using static Enx.NetCord.Testing.Probe.Scenarios.ScenarioLabels;
 
 namespace Enx.NetCord.Testing.Probe.Scenarios;
 
 /// <summary>
-/// UR-014: reactions, the codes and the rules of the emoji. The expectation of a step is what the fake answers (the point's
-/// hypotheses, M1-REST-04) with the order of the checks of amendment 05C of ADR 0005: the channel (E1), then the form of the
-/// emoji (E3), then the message, and a malformed message ID under an unknown channel is a <c>10003</c> (E7). What the point
-/// says Discord might answer instead is a named alternative.
+/// UR-014: reactions, the codes and the rules of the emoji. The expectation of a step is the point's hypotheses (M1-REST-04),
+/// which the fake follows, with the order of the checks of amendment 05C of ADR 0005: the channel (E1), then the form of the
+/// emoji (E3), then the message, and a malformed message ID under an unknown channel is a <c>10003</c> (E7). The routes of
+/// reactions have no route scope yet (PAR-ERR-03D), so the fake still validates the path first: for steps 7 and 8.b the
+/// expectation is the target of the amendment and the named alternative "(current fake, before PAR-ERR-03C)" is what the fake
+/// answers today. What the point says Discord might answer instead is another named alternative.
 /// </summary>
 internal sealed class Ur014Reactions : IProbeScenario
 {
@@ -44,6 +47,7 @@ internal sealed class Ur014Reactions : IProbeScenario
         scenario.Deviation("1.b: the user of the reaction is $Operator, who did not react");
         scenario.Deviation("3: the emoji that does not exist is wave:1 (the snowflake 1), not wave:1234");
         scenario.Deviation("4: the 21 emoji are unicode emoji chosen by the scenario (steps 4.a to 4.u), then 4.v puts the first one again");
+        scenario.Deviation("a partial rerun (--steps) must include 0, which sends the messages: --steps 0,3 and not --steps 3, or the steps that use them are inconclusive");
         scenario.Deviation("6: the e acute goes on $M; the heart and the heart with its variation selector go on the third message, which the final GET reads alone");
 
         // Step 0: the messages of the bot.
@@ -156,7 +160,7 @@ internal sealed class Ur014Reactions : IProbeScenario
         scenario.Step("7", "react in a channel that does not exist, with a malformed emoji")
             .Rest(HttpMethod.Put, ProbeRoute.From("/channels/", unknown, "/messages/", message, "/reactions/x/@me"))
             .Expect(Expect.Status(404).Code(10003)
-                .Or("emoji checked first", Expect.Status(404).Code(10014))
+                .Or(CurrentFake("emoji checked first"), Expect.Status(404).Code(10014))
                 .Or("emoji checked first, status 400 (the point words it so)", Expect.Status(400).Code(10014)));
 
         // Step 8 (M1-ADR-05C): the order of the emoji, the message and the channel.
@@ -169,7 +173,7 @@ internal sealed class Ur014Reactions : IProbeScenario
         scenario.Step("8.b", "react in a channel that does not exist, with a message ID that is not a number")
             .Rest(HttpMethod.Put, ProbeRoute.From("/channels/", unknown, "/messages/abc/reactions/", Encode(ThumbsUp), "/@me"))
             .Expect(Expect.Status(404).Code(10003)
-                .Or("form of the path first", Expect.Status(400).Code(50035)));
+                .Or(CurrentFake("form of the path first"), Expect.Status(400).Code(50035)));
     }
 
     // The percent-encoding of the UTF-8 bytes of a unicode emoji, as the route takes it.
