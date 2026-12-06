@@ -1,0 +1,537 @@
+using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
+using NetCord.Gateway;
+
+namespace Enx.NetCord.Testing.Probe.Model;
+
+/// <summary>
+/// A declared Gateway client of the NetCord route (ADR 0015 section 3). Declaring it connects nothing: a <c>Connect</c> step
+/// does, a <c>Disconnect</c> step (or the end of the run) closes it. A handle connects once.
+/// </summary>
+internal sealed class GatewayHandle
+{
+    internal GatewayHandle(string label, GatewayIntents intents, int shards)
+    {
+        Label = label;
+        Intents = intents;
+        Shards = shards;
+    }
+
+    /// <summary>The name shown by the plan and the journal.</summary>
+    public string Label { get; }
+
+    /// <summary>The intents of the <c>IDENTIFY</c>.</summary>
+    public GatewayIntents Intents { get; }
+
+    /// <summary>How many shards (one <c>IDENTIFY</c> each).</summary>
+    public int Shards { get; }
+
+    /// <inheritdoc />
+    public override string ToString() => Label;
+}
+
+/// <summary>Who sends the heartbeats of a raw connection between two exchanges.</summary>
+internal enum RawHeartbeat
+{
+    /// <summary>The tool beats at the interval of <c>HELLO</c> and answers an op 1 of the server (frames marked <c>auto</c>).</summary>
+    AutomaticBetweenExchanges,
+
+    /// <summary>Nothing beats: the point observes a closing for lack of heartbeat.</summary>
+    Manual,
+}
+
+/// <summary>A declared raw WebSocket connection (the protocol points). Opened by the exchange that calls <c>Open</c>.</summary>
+internal sealed class RawGatewayHandle
+{
+    internal RawGatewayHandle(string label, RawHeartbeat heartbeat)
+    {
+        Label = label;
+        Heartbeat = heartbeat;
+    }
+
+    /// <summary>The name shown by the plan and the journal.</summary>
+    public string Label { get; }
+
+    /// <summary>Who beats between two exchanges.</summary>
+    public RawHeartbeat Heartbeat { get; }
+
+    /// <inheritdoc />
+    public override string ToString() => Label;
+}
+
+/// <summary>One dispatch a window expects: an event name, values by path in <c>d</c>, optionally a shard.</summary>
+/// <param name="Name">The event name (<c>MESSAGE_UPDATE</c>).</param>
+internal sealed record DispatchMatcher(string Name)
+{
+    /// <summary>Values the payload (<c>d</c>) must hold, by dotted path.</summary>
+    public ImmutableList<BodyExpectation> Conditions { get; init; } = [];
+
+    /// <summary>The shard that must have delivered it, or <see langword="null"/> for any.</summary>
+    public int? ShardIndex { get; init; }
+
+    /// <summary>Paths of <c>d</c> recorded as observations when the dispatch is matched.</summary>
+    public ImmutableList<string> ObservedPaths { get; init; } = [];
+
+    /// <summary>Requires a value of the payload, by dotted path (<c>pinned</c>, <c>author.id</c>).</summary>
+    public DispatchMatcher Where(string path, JsonExpectation value) => this with { Conditions = Conditions.Add(new BodyExpectation(path, value)) };
+
+    /// <summary>Requires the dispatch to come from this shard.</summary>
+    public DispatchMatcher OnShard(int shard) => this with { ShardIndex = shard };
+
+    /// <summary>Records these paths of the payload when the dispatch is matched (<c>position</c>).</summary>
+    public DispatchMatcher Observing(params string[] paths) => this with { ObservedPaths = ObservedPaths.AddRange(paths) };
+
+    /// <summary>A short text for the plan.</summary>
+    public string Describe()
+    {
+        var text = Name;
+        var clauses = Conditions.Select(c => $"{c.Path} = {c.Value.Describe()}").ToList();
+        if (ShardIndex is { } shard)
+        {
+            clauses.Add($"shard {shard}");
+        }
+
+        return clauses.Count == 0 ? text : $"{text} where {string.Join(", ", clauses)}";
+    }
+}
+
+/// <summary>Entry point of the dispatches a window expects.</summary>
+internal static class Dispatch
+{
+    /// <summary>A dispatch by its event name.</summary>
+    public static DispatchMatcher Named(string name) => new(name);
+}
+
+/// <summary>An expected window of dispatches already anticipated by the point: matching it is still a mismatch.</summary>
+internal sealed record NamedDispatchAlternative(string Label, DispatchExpectation Expectation);
+
+/// <summary>
+/// What a window of dispatches must hold (ADR 0015 section 3): the dispatches that must arrive, in this order (other
+/// dispatches of the scope may come between), and those that must not arrive. The window closes after
+/// <see cref="Quiet"/> without a dispatch of the scope, <see cref="Max"/> at the most.
+/// </summary>
+internal sealed record DispatchExpectation
+{
+    /// <summary>The 2 s of silence that close a window.</summary>
+    public static readonly TimeSpan DefaultQuiet = TimeSpan.FromSeconds(2);
+
+    /// <summary>The 15 s a window lasts at the most.</summary>
+    public static readonly TimeSpan DefaultMax = TimeSpan.FromSeconds(15);
+
+    /// <summary>The guilds and channels the window looks at; a dispatch outside is ignored. Empty: every dispatch.</summary>
+    public ImmutableList<Ref> Scope { get; init; } = [];
+
+    /// <summary>The dispatches that must arrive, in order.</summary>
+    public ImmutableList<DispatchMatcher> Ordered { get; init; } = [];
+
+    /// <summary>The dispatches that must not arrive in the window.</summary>
+    public ImmutableList<DispatchMatcher> Forbidden { get; init; } = [];
+
+    /// <summary>The windows the point already anticipates.</summary>
+    public ImmutableList<NamedDispatchAlternative> Alternatives { get; init; } = [];
+
+    /// <summary>Silence that closes the window.</summary>
+    public TimeSpan Quiet { get; init; } = DefaultQuiet;
+
+    /// <summary>Longest window.</summary>
+    public TimeSpan Max { get; init; } = DefaultMax;
+
+    /// <summary>Every reference the expectation uses.</summary>
+    public IEnumerable<Ref> References() =>
+        Scope
+            .Concat(Ordered.Concat(Forbidden).SelectMany(m => m.Conditions).Select(c => c.Value).OfType<JsonExpectation.IsReference>().Select(r => r.Reference))
+            .Concat(Alternatives.SelectMany(a => a.Expectation.References()));
+}
+
+/// <summary>Builds a <see cref="DispatchExpectation"/>.</summary>
+internal sealed class DispatchWindowBuilder
+{
+    private DispatchExpectation _value = new();
+
+    /// <summary>Looks only at the dispatches of these guilds and channels (<c>guild_id</c>, <c>channel_id</c>, or the <c>id</c> of a guild or channel event).</summary>
+    public DispatchWindowBuilder Scope(params Ref[] references)
+    {
+        _value = _value with { Scope = _value.Scope.AddRange(references) };
+        return this;
+    }
+
+    /// <summary>These dispatches arrive, in this order.</summary>
+    public DispatchWindowBuilder InOrder(params DispatchMatcher[] dispatches)
+    {
+        _value = _value with { Ordered = _value.Ordered.AddRange(dispatches) };
+        return this;
+    }
+
+    /// <summary>These dispatches do not arrive in the window.</summary>
+    public DispatchWindowBuilder Never(params DispatchMatcher[] dispatches)
+    {
+        _value = _value with { Forbidden = _value.Forbidden.AddRange(dispatches) };
+        return this;
+    }
+
+    /// <summary>These event names do not arrive in the window.</summary>
+    public DispatchWindowBuilder Never(params string[] names) => Never(names.Select(Dispatch.Named).ToArray());
+
+    /// <summary>Names another window the point anticipates; matching it is still a mismatch.</summary>
+    public DispatchWindowBuilder Or(string label, Action<DispatchWindowBuilder> alternative)
+    {
+        var inner = new DispatchWindowBuilder();
+        alternative(inner);
+        _value = _value with { Alternatives = _value.Alternatives.Add(new NamedDispatchAlternative(label, inner.Build() with { Alternatives = [], Scope = _value.Scope })) };
+        return this;
+    }
+
+    /// <summary>Sets the silence that closes the window and its longest duration.</summary>
+    public DispatchWindowBuilder Window(TimeSpan quiet, TimeSpan max)
+    {
+        _value = _value with { Quiet = quiet, Max = max };
+        return this;
+    }
+
+    internal DispatchExpectation Build()
+    {
+        if (_value.Ordered.Count == 0 && _value.Forbidden.Count == 0)
+        {
+            throw new ScenarioException("A dispatch window expects something: InOrder(…) or Never(…).");
+        }
+
+        if (_value.Quiet <= TimeSpan.Zero || _value.Max < _value.Quiet)
+        {
+            throw new ScenarioException("A dispatch window needs a positive silence no longer than its maximum.");
+        }
+
+        return _value;
+    }
+}
+
+/// <summary>The dispatch expectation of a step, with the handle that reads the frames.</summary>
+/// <param name="Handle">The connected handle.</param>
+/// <param name="Expectation">What the window must hold.</param>
+internal sealed record DispatchSpec(GatewayHandle Handle, DispatchExpectation Expectation);
+
+/// <summary>Which token a frame carries. The scenario never sees the value.</summary>
+internal enum TokenKind
+{
+    /// <summary>The bot token typed at launch.</summary>
+    Bot,
+
+    /// <summary>A constant of the tool that is not a token of any account (UR-039 step 1).</summary>
+    Invalid,
+}
+
+/// <summary>The <c>seq</c> of a <c>HEARTBEAT</c> or a <c>RESUME</c>.</summary>
+internal abstract record SeqSpec
+{
+    /// <summary>A fixed number.</summary>
+    public static SeqSpec Literal(long value) => new LiteralSeq(value);
+
+    /// <summary>The last <c>s</c> received on a raw connection, plus an offset (<c>seq + 1000</c> for an invalid <c>seq</c>).</summary>
+    public static SeqSpec LastOf(RawGatewayHandle handle, long plus = 0) => new LastSeq(handle, plus);
+
+    /// <summary>A short text for the plan.</summary>
+    public abstract string Describe();
+
+    /// <summary>A fixed <c>seq</c>.</summary>
+    internal sealed record LiteralSeq(long Value) : SeqSpec
+    {
+        /// <inheritdoc />
+        public override string Describe() => Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>The last <c>s</c> of a connection, plus an offset.</summary>
+    internal sealed record LastSeq(RawGatewayHandle Handle, long Plus) : SeqSpec
+    {
+        /// <inheritdoc />
+        public override string Describe() => Plus == 0 ? $"last s of {Handle.Label}" : $"last s of {Handle.Label} {(Plus > 0 ? "+" : "-")} {Math.Abs(Plus)}";
+    }
+}
+
+/// <summary>A frame a raw exchange sends.</summary>
+internal abstract record RawFrame
+{
+    /// <summary>A short text for the plan.</summary>
+    public abstract string Describe();
+
+    /// <summary>True for an <c>IDENTIFY</c>, which the budget counts.</summary>
+    public virtual bool IsIdentify => false;
+}
+
+/// <summary>An <c>IDENTIFY</c> (op 2). A field can be replaced by raw JSON, for the points about a badly typed field.</summary>
+/// <param name="Token">Which token it carries.</param>
+/// <param name="Intents">The intents, or <see langword="null"/> to leave the field out.</param>
+/// <param name="Shard">The shard <c>[index, total]</c>, or <see langword="null"/> to leave the field out.</param>
+internal sealed record IdentifyFrame(TokenKind Token, long? Intents, (int Index, int Total)? Shard) : RawFrame
+{
+    /// <summary>Fields of <c>d</c> replaced by raw JSON text (<c>token</c>, <c>shard</c>).</summary>
+    public ImmutableList<KeyValuePair<string, string>> Overrides { get; init; } = [];
+
+    /// <inheritdoc />
+    public override bool IsIdentify => true;
+
+    /// <summary>Replaces a field of <c>d</c> by this raw JSON (<c>With("token", "1")</c>).</summary>
+    public IdentifyFrame With(string field, string rawJson) => this with { Overrides = Overrides.Add(new(field, rawJson)) };
+
+    /// <inheritdoc />
+    public override string Describe()
+    {
+        var parts = new List<string> { $"token {Token.ToString().ToLowerInvariant()}", Intents is { } i ? $"intents {i}" : "no intents" };
+        parts.Add(Shard is { } s ? $"shard [{s.Index}, {s.Total}]" : "no shard");
+        parts.AddRange(Overrides.Select(o => $"{o.Key} := {o.Value}"));
+        return $"IDENTIFY({string.Join(", ", parts)})";
+    }
+}
+
+/// <summary>A <c>RESUME</c> (op 6).</summary>
+/// <param name="Token">Which token it carries.</param>
+/// <param name="Session">The session to resume (a capture, or <c>scenario.Unknown</c>).</param>
+/// <param name="Seq">The <c>seq</c> to resume from.</param>
+internal sealed record ResumeFrame(TokenKind Token, Ref Session, SeqSpec Seq) : RawFrame
+{
+    /// <inheritdoc />
+    public override string Describe() => $"RESUME(token {Token.ToString().ToLowerInvariant()}, session {Session.Label}, seq {Seq.Describe()})";
+}
+
+/// <summary>A <c>HEARTBEAT</c> (op 1).</summary>
+/// <param name="Seq">The <c>seq</c>, or <see langword="null"/> for <c>"d": null</c>.</param>
+internal sealed record HeartbeatFrame(SeqSpec? Seq) : RawFrame
+{
+    /// <inheritdoc />
+    public override string Describe() => $"HEARTBEAT({Seq?.Describe() ?? "null"})";
+}
+
+/// <summary>A frame of any op with a JSON <c>d</c>.</summary>
+/// <param name="Op">The opcode.</param>
+/// <param name="DataJson">The JSON of <c>d</c>.</param>
+internal sealed record OpFrame(int Op, string DataJson) : RawFrame
+{
+    /// <inheritdoc />
+    public override string Describe() => $"op {Op} {DataJson}";
+}
+
+/// <summary>A text sent as is (<c>{"d":null}</c>, <c>{"op":"x"}</c>): the point is a frame that is not a valid one.</summary>
+/// <param name="Text">The text.</param>
+internal sealed record TextFrame(string Text) : RawFrame
+{
+    /// <inheritdoc />
+    public override string Describe() => $"text {Text}";
+}
+
+/// <summary>Builders for the frames a raw exchange sends.</summary>
+internal static class Frames
+{
+    private const long DefaultIntents = 1;
+
+    /// <summary>An <c>IDENTIFY</c> with the intent <c>GUILDS</c> unless told otherwise; <paramref name="intents"/> <see langword="null"/> leaves the field out.</summary>
+    public static IdentifyFrame Identify(TokenKind token = TokenKind.Bot, long? intents = DefaultIntents, (int Index, int Total)? shard = null) =>
+        new(token, intents, shard);
+
+    /// <summary>A <c>RESUME</c>.</summary>
+    public static ResumeFrame Resume(TokenKind token, Ref session, SeqSpec seq) => new(token, session, seq);
+
+    /// <summary>A <c>HEARTBEAT</c> (<see langword="null"/>: <c>"d": null</c>).</summary>
+    public static HeartbeatFrame Heartbeat(SeqSpec? seq) => new(seq);
+
+    /// <summary>A frame of any opcode with its JSON <c>d</c>.</summary>
+    public static OpFrame Op(int op, string dataJson) => new(op, dataJson);
+
+    /// <summary>A text sent as is.</summary>
+    public static TextFrame Text(string text) => new(text);
+}
+
+/// <summary>The kind of frame an exchange waits for.</summary>
+internal enum FrameKind
+{
+    /// <summary>A frame with this opcode (and event name).</summary>
+    Op,
+
+    /// <summary>The closing of the connection with this code.</summary>
+    Close,
+
+    /// <summary>Nothing at all (no frame, no closing) for a duration.</summary>
+    Quiet,
+}
+
+/// <summary>A result already anticipated by the point: matching it is still a mismatch.</summary>
+internal sealed record NamedFrameAlternative(string Label, FrameExpectation Expectation);
+
+/// <summary>What an exchange expects next on a raw connection: a frame, a closing, or silence.</summary>
+/// <param name="Kind">What is expected.</param>
+/// <param name="Code">The opcode, or the close code.</param>
+internal sealed record FrameExpectation(FrameKind Kind, int Code)
+{
+    /// <summary>The event name, for an op 0.</summary>
+    public string? Type { get; init; }
+
+    /// <summary>The duration of silence, for <see cref="FrameKind.Quiet"/>.</summary>
+    public TimeSpan Duration { get; init; }
+
+    /// <summary>Values of the frame (<c>{"op","d","t","s"}</c>) by dotted path.</summary>
+    public ImmutableList<BodyExpectation> Conditions { get; init; } = [];
+
+    /// <summary>The results the point already anticipates.</summary>
+    public ImmutableList<NamedFrameAlternative> Alternatives { get; init; } = [];
+
+    /// <summary>Requires a value of the frame by dotted path (<c>d</c> is false, <c>s</c> is present).</summary>
+    public FrameExpectation Where(string path, JsonExpectation value) => this with { Conditions = Conditions.Add(new BodyExpectation(path, value)) };
+
+    /// <summary>Names another result that the point anticipates; matching it is still a mismatch.</summary>
+    public FrameExpectation Or(string label, FrameExpectation alternative) =>
+        this with { Alternatives = Alternatives.Add(new NamedFrameAlternative(label, alternative with { Alternatives = [] })) };
+
+    /// <summary>A short text for the plan.</summary>
+    public string Describe()
+    {
+        var text = Kind switch
+        {
+            FrameKind.Close => $"close {Code}",
+            FrameKind.Quiet => $"nothing for {Duration.TotalSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)} s",
+            _ => Type is null ? $"op {Code}" : $"op {Code} {Type}",
+        };
+        var clauses = Conditions.Select(c => $"{c.Path} = {c.Value.Describe()}").ToList();
+        if (clauses.Count > 0)
+        {
+            text += " where " + string.Join(", ", clauses);
+        }
+
+        return text;
+    }
+}
+
+/// <summary>Entry point of the frames an exchange expects.</summary>
+internal static class Frame
+{
+    /// <summary>A frame with this opcode.</summary>
+    public static FrameExpectation Op(int op) => new(FrameKind.Op, op);
+
+    /// <summary>A dispatch (op 0) with this event name.</summary>
+    public static FrameExpectation Dispatch(string name) => new(FrameKind.Op, 0) { Type = name };
+
+    /// <summary>The closing of the connection with this code.</summary>
+    public static FrameExpectation Close(int code) => new(FrameKind.Close, code);
+
+    /// <summary>No frame and no closing for this long.</summary>
+    public static FrameExpectation Quiet(TimeSpan duration) => new(FrameKind.Quiet, 0) { Duration = duration };
+}
+
+/// <summary>One thing an exchange does on its connection.</summary>
+internal abstract record RawAction
+{
+    /// <summary>Opens the connection (host checked); <see cref="Query"/> replaces the default <c>?v=10&amp;encoding=json</c>.</summary>
+    internal sealed record Open(string? Query) : RawAction;
+
+    /// <summary>Sends a frame.</summary>
+    internal sealed record Send(RawFrame Frame) : RawAction;
+
+    /// <summary>Waits for the next event of the connection and compares it.</summary>
+    internal sealed record Expect(FrameExpectation Expectation) : RawAction;
+
+    /// <summary>Records what arrives for a duration, without expecting anything.</summary>
+    internal sealed record Collect(string Name, TimeSpan Duration) : RawAction;
+
+    /// <summary>Keeps a string of the last frame as a reference (<c>d.session_id</c>).</summary>
+    internal sealed record CaptureFromLast(string Path, Ref Target) : RawAction;
+
+    /// <summary>Drops the connection without a closing handshake (a session that stays resumable).</summary>
+    internal sealed record Abort : RawAction;
+
+    /// <summary>Closes the connection from the client side with this code.</summary>
+    internal sealed record CloseClient(int Code) : RawAction;
+}
+
+/// <summary>An exchange on a raw connection: what the tool sends and waits for, in order.</summary>
+/// <param name="Handle">The connection.</param>
+/// <param name="Actions">The actions, in order.</param>
+internal sealed record RawExchange(RawGatewayHandle Handle, IReadOnlyList<RawAction> Actions)
+{
+    /// <summary>The <c>IDENTIFY</c> frames the exchange sends.</summary>
+    public int IdentifyCount => Actions.OfType<RawAction.Send>().Count(a => a.Frame.IsIdentify);
+}
+
+/// <summary>Builds an exchange. During an exchange the heartbeat is manual: only the scenario sends.</summary>
+internal sealed class RawExchangeBuilder
+{
+    private readonly List<RawAction> _actions = new();
+    private readonly int _stepIndex;
+
+    internal RawExchangeBuilder(int stepIndex) => _stepIndex = stepIndex;
+
+    /// <summary>Opens the connection on <c>wss://gateway.discord.gg/?v=10&amp;encoding=json</c>, or with another query (<c>?v=9&amp;encoding=json</c>).</summary>
+    public RawExchangeBuilder Open(string? query = null)
+    {
+        if (query is not null && (!query.StartsWith('?') || query.Any(char.IsWhiteSpace)))
+        {
+            throw new ScenarioException($"The query '{query}' must start with '?' and hold no space.");
+        }
+
+        _actions.Add(new RawAction.Open(query));
+        return this;
+    }
+
+    /// <summary>Sends a frame.</summary>
+    public RawExchangeBuilder Send(RawFrame frame)
+    {
+        _actions.Add(new RawAction.Send(frame));
+        return this;
+    }
+
+    /// <summary>Waits for the next event and compares it.</summary>
+    public RawExchangeBuilder Expect(FrameExpectation expectation)
+    {
+        _actions.Add(new RawAction.Expect(expectation));
+        return this;
+    }
+
+    /// <summary>Waits for a frame with this opcode.</summary>
+    public RawExchangeBuilder ExpectOp(int op) => Expect(Frame.Op(op));
+
+    /// <summary>Waits for this dispatch.</summary>
+    public RawExchangeBuilder ExpectDispatch(string name) => Expect(Frame.Dispatch(name));
+
+    /// <summary>Waits for the closing of the connection with this code.</summary>
+    public RawExchangeBuilder ExpectClose(int code) => Expect(Frame.Close(code));
+
+    /// <summary>Records what arrives for a duration (closing included), without expecting anything.</summary>
+    public RawExchangeBuilder Collect(string name, TimeSpan duration)
+    {
+        if (duration <= TimeSpan.Zero)
+        {
+            throw new ScenarioException("A collection lasts a positive duration.");
+        }
+
+        _actions.Add(new RawAction.Collect(name, duration));
+        return this;
+    }
+
+    /// <summary>Keeps the string at <paramref name="path"/> of the last frame received as a reference.</summary>
+    public RawExchangeBuilder Capture(string path, out Ref value, [CallerArgumentExpression(nameof(value))] string? name = null)
+    {
+        var text = name ?? "value";
+        value = new Ref(RefKind.Captured, "{" + (text.Split([' ', '.'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "value") + "}", definedAt: _stepIndex);
+        _actions.Add(new RawAction.CaptureFromLast(path, value));
+        return this;
+    }
+
+    /// <summary>Drops the connection without a closing handshake: the session stays resumable.</summary>
+    public RawExchangeBuilder Abort()
+    {
+        _actions.Add(new RawAction.Abort());
+        return this;
+    }
+
+    /// <summary>Closes the connection from the client side (a 1000 or 1001 ends the session).</summary>
+    public RawExchangeBuilder CloseClient(int code = 1000)
+    {
+        _actions.Add(new RawAction.CloseClient(code));
+        return this;
+    }
+
+    internal IReadOnlyList<RawAction> Build()
+    {
+        if (_actions.Count == 0)
+        {
+            throw new ScenarioException("An exchange does something.");
+        }
+
+        return [.. _actions];
+    }
+}

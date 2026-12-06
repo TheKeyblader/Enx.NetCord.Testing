@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Enx.NetCord.Testing.Probe.Configuration;
+using Enx.NetCord.Testing.Probe.Gateways;
 using Enx.NetCord.Testing.Probe.Journal;
 using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Plan;
@@ -15,6 +16,7 @@ namespace Enx.NetCord.Testing.Probe.Execution;
 /// <param name="Bot">The bot identity read by the pre-flight checks.</param>
 /// <param name="BotId">The bot user ID.</param>
 /// <param name="Preflight">The pre-flight entries, replayed into the journal after <c>run.start</c>.</param>
+/// <param name="BotGuildIds">The guilds the bot is a member of, which <c>GuildOnShard</c> chooses among (all the whitelist when unknown).</param>
 internal sealed record RunSettings(
     string RunId,
     IReadOnlyList<string>? Steps,
@@ -22,7 +24,8 @@ internal sealed record RunSettings(
     string AcceptedCosts,
     JsonObject? Bot = null,
     string? BotId = null,
-    BufferedJournal? Preflight = null);
+    BufferedJournal? Preflight = null,
+    IReadOnlyList<string>? BotGuildIds = null);
 
 /// <summary>How a run ended.</summary>
 /// <param name="Completed"><see langword="true"/> when the run went to the end, deviations included.</param>
@@ -40,12 +43,13 @@ internal sealed class ScenarioRunner(
     Redactor redactor,
     InvalidResponseBudget budget,
     TimeProvider time,
-    Action<string> progress)
+    Action<string> progress,
+    GatewaySession? gateway = null)
 {
     /// <summary>Runs the scenario. Cancellation and aborts end the run; the cleanup always runs.</summary>
     public async Task<RunOutcome> RunAsync(ProbePlan plan, RunSettings settings, CancellationToken cancellationToken)
     {
-        var state = new RunState(configuration, settings.RunId) { BotId = settings.BotId };
+        var state = new RunState(configuration, settings.RunId) { BotId = settings.BotId, MemberGuilds = settings.BotGuildIds };
         var cleanup = new List<CleanupItem>();
         var lost = new List<string>();
         var verdicts = new List<Verdict>();
@@ -65,6 +69,7 @@ internal sealed class ScenarioRunner(
                 index++;
                 progress($"[{plan.Id} · step {index} of {selected.Count}] {step.Number} {step.Title}");
                 verdicts.Add(await RunStepAsync(step, state, cleanup, cancellationToken).ConfigureAwait(false));
+                gateway?.Runtime.ThrowIfFailed();
             }
         }
         catch (OperationCanceledException)
@@ -86,6 +91,12 @@ internal sealed class ScenarioRunner(
         }
         finally
         {
+            if (gateway is not null)
+            {
+                gateway.Runtime.CurrentStep = "cleanup";
+                await gateway.ShutdownAsync().ConfigureAwait(false);
+            }
+
             failures = await UnwindAsync(cleanup, state).ConfigureAwait(false);
         }
 
@@ -106,7 +117,7 @@ internal sealed class ScenarioRunner(
             ["outcome"] = abort is null ? "completed" : "aborted",
             ["verdicts"] = CountsObject(counts),
             ["invalid_responses"] = budget.Count,
-            ["identify"] = 0,
+            ["identify"] = gateway?.Runtime.IdentifyCount ?? 0,
             ["quotas"] = Strings(plan.DeclaredCosts.OfType<QuotaCost>().Select(q => $"{q.Name}: {q.Amount} ({q.Limit})")),
             ["leftovers"] = Strings(failures),
         };
@@ -231,9 +242,33 @@ internal sealed class ScenarioRunner(
         journal.Write("step.start", step.Number, new JsonObject { ["title"] = step.Title, ["trigger"] = step.Trigger.ToString().ToLowerInvariant() });
         Verdict verdict;
         string? reason = null;
+        var ran = true;
+        if (gateway is not null)
+        {
+            gateway.Runtime.CurrentStep = step.Number;
+        }
+
+        // The window of dispatches opens before the trigger: what the request provokes can arrive before its response.
+        var mark = step.Dispatches is { } spec ? gateway?.MarkOf(spec.Handle) : null;
 
         switch (step.Trigger)
         {
+            case StepTrigger.Connect or StepTrigger.Disconnect or StepTrigger.Raw when gateway is null:
+                verdict = Verdict.Inconclusive;
+                reason = "this run has no Gateway transport";
+                ran = false;
+                break;
+            case StepTrigger.Connect:
+                (verdict, reason) = await gateway!.ConnectAsync(step, cancellationToken).ConfigureAwait(false);
+                ran = verdict != Verdict.Inconclusive;
+                mark = step.Dispatches is { } connecting && connecting.Handle == step.Handle ? new CaptureMark(0, 0) : mark;
+                break;
+            case StepTrigger.Disconnect:
+                (verdict, reason) = await gateway!.DisconnectAsync(step, cancellationToken).ConfigureAwait(false);
+                break;
+            case StepTrigger.Raw:
+                (verdict, reason) = await gateway!.RunExchangeAsync(step, state, cancellationToken).ConfigureAwait(false);
+                break;
             case StepTrigger.Wait:
                 journal.Write("rest.wait", step.Number, new JsonObject
                 {
@@ -250,8 +285,27 @@ internal sealed class ScenarioRunner(
                 reason = "not automated: " + step.Reason;
                 break;
             default:
-                (verdict, reason) = await RunRestStepAsync(step, state, cleanup, cancellationToken).ConfigureAwait(false);
+                (verdict, reason, ran) = await RunRestStepAsync(step, state, cleanup, cancellationToken).ConfigureAwait(false);
                 break;
+        }
+
+        if (step.Dispatches is not null && step.Trigger != StepTrigger.NotAutomated && gateway is not null)
+        {
+            if (ran)
+            {
+                var (dispatchVerdict, dispatchReason) = await gateway.EvaluateDispatchesAsync(step, mark, state, cancellationToken).ConfigureAwait(false);
+                verdict = VerdictExtensions.Worst([verdict, dispatchVerdict]);
+                reason ??= dispatchReason;
+            }
+            else
+            {
+                WriteInconclusive(step, "the trigger of the step did not run, so the window of dispatches was not opened");
+            }
+        }
+
+        if (gateway is not null)
+        {
+            gateway.Runtime.CurrentStep = null;
         }
 
         journal.Write("step.end", step.Number, new JsonObject { ["verdict"] = verdict.ToJournal(), ["reason"] = reason });
@@ -259,7 +313,7 @@ internal sealed class ScenarioRunner(
         return verdict;
     }
 
-    private async Task<(Verdict Verdict, string? Reason)> RunRestStepAsync(ProbeStep step, RunState state, List<CleanupItem> cleanup, CancellationToken cancellationToken)
+    private async Task<(Verdict Verdict, string? Reason, bool Ran)> RunRestStepAsync(ProbeStep step, RunState state, List<CleanupItem> cleanup, CancellationToken cancellationToken)
     {
         ProbeRestRequest request;
         try
@@ -269,7 +323,7 @@ internal sealed class ScenarioRunner(
         catch (UnresolvedException exception)
         {
             WriteInconclusive(step, exception.Message);
-            return (Verdict.Inconclusive, exception.Message);
+            return (Verdict.Inconclusive, exception.Message, false);
         }
 
         var response = await rest.SendAsync(request, cancellationToken).ConfigureAwait(false);
@@ -280,7 +334,7 @@ internal sealed class ScenarioRunner(
         {
             reason = response.FailureReason ?? response.Failure.ToString();
             WriteInconclusive(step, reason);
-            return (Verdict.Inconclusive, reason);
+            return (Verdict.Inconclusive, reason, false);
         }
 
         // Define the captures and register the step cleanup first: nothing that can fail (the journal) comes between the
@@ -355,7 +409,7 @@ internal sealed class ScenarioRunner(
             verdicts.Add(Verdict.Observed);
         }
 
-        return (VerdictExtensions.Worst(verdicts), reason);
+        return (VerdictExtensions.Worst(verdicts), reason, true);
     }
 
     /// <summary>Defines a capture. The journal entries it implies are returned in <paramref name="pending"/>, to be written by the caller.</summary>

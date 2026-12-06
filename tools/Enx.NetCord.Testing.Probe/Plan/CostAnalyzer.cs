@@ -1,4 +1,5 @@
 using System.Globalization;
+using Enx.NetCord.Testing.Probe.Gateways;
 using Enx.NetCord.Testing.Probe.Model;
 
 namespace Enx.NetCord.Testing.Probe.Plan;
@@ -57,12 +58,27 @@ internal static class CostAnalyzer
         var waits = TimeSpan.Zero;
         var effects = new List<string>();
 
+        var identify = 0;
         foreach (var step in plan.Steps)
         {
             if (step.Trigger == StepTrigger.Wait)
             {
                 waits += step.WaitDuration;
             }
+
+            if (step.Trigger == StepTrigger.Connect)
+            {
+                identify += step.Handle!.Shards;
+            }
+
+            identify += step.Exchange?.IdentifyCount ?? 0;
+
+            // A window of dispatches lasts at least its silence; an exchange waits for what it provokes.
+            waits += step.Dispatches?.Expectation.Quiet ?? TimeSpan.Zero;
+            waits += step.Exchange is { } exchange
+                ? exchange.Actions.OfType<RawAction.Collect>().Aggregate(TimeSpan.Zero, (sum, c) => sum + c.Duration)
+                    + exchange.Actions.OfType<RawAction.Expect>().Where(e => e.Expectation.Kind == FrameKind.Quiet).Aggregate(TimeSpan.Zero, (sum, e) => sum + e.Expectation.Duration)
+                : TimeSpan.Zero;
 
             if (step.Cleanup is not null)
             {
@@ -79,7 +95,9 @@ internal static class CostAnalyzer
             }
         }
 
-        return new CostSummary(requests, waits, 0, 0, effects, plan.DeclaredCosts);
+        // Two IDENTIFY are 5.5 s apart: the wait is part of the announced waits.
+        var spacing = identify > 1 ? GatewaySettings.DefaultSpacing * (identify - 1) : TimeSpan.Zero;
+        return new CostSummary(requests, waits + spacing, identify, 0, effects, plan.DeclaredCosts);
     }
 
     private static string? ApplicationEffect(ProbeRequestSpec request)

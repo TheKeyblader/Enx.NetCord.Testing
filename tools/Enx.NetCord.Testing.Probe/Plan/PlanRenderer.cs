@@ -39,6 +39,16 @@ internal static partial class PlanRenderer
         }
 
         lines.Add("costs     " + CostAnalyzer.Analyze(plan).Describe());
+        foreach (var gateway in plan.Gateways)
+        {
+            lines.Add($"gateway   {gateway.Label}: NetCord client, intents {gateway.Intents}, {gateway.Shards} shard(s), {gateway.Shards} IDENTIFY");
+        }
+
+        foreach (var raw in plan.RawGateways)
+        {
+            lines.Add($"raw       {raw.Label}: raw WebSocket, heartbeat {(raw.Heartbeat == RawHeartbeat.Manual ? "manual" : "automatic between exchanges")}");
+        }
+
         foreach (var deviation in plan.Deviations)
         {
             lines.Add("deviation " + deviation);
@@ -57,6 +67,11 @@ internal static partial class PlanRenderer
         foreach (var step in plan.Select(selection))
         {
             RenderStep(lines, step);
+        }
+
+        if (plan.Gateways.Count + plan.RawGateways.Count > 0)
+        {
+            lines.Add("cleanup   close the Gateway connections still open (before the requests below)");
         }
 
         foreach (var step in plan.Select(selection).Reverse().Where(s => s.Cleanup is not null))
@@ -83,12 +98,31 @@ internal static partial class PlanRenderer
             case StepTrigger.Wait:
                 lines.Add($"{head} wait {step.WaitDuration.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s ({step.Reason})");
                 break;
+            case StepTrigger.Connect:
+                lines.Add($"{head} CONNECT {step.Handle!.Label} ({step.Handle.Shards} shard(s), {step.Handle.Shards} IDENTIFY)");
+                break;
+            case StepTrigger.Disconnect:
+                lines.Add($"{head} DISCONNECT {step.Handle!.Label}");
+                break;
+            case StepTrigger.Raw:
+                lines.Add($"{head} RAW {step.Exchange!.Handle.Label}");
+                foreach (var action in step.Exchange.Actions)
+                {
+                    lines.Add($"{Indent}  {RenderAction(action)}");
+                }
+
+                break;
             default:
                 lines.Add($"{head} NOT AUTOMATED: {step.Reason}");
                 break;
         }
 
         lines.Add($"{Indent}{step.Title}");
+        if (step.Dispatches is { } dispatches)
+        {
+            RenderDispatches(lines, step, dispatches);
+        }
+
         foreach (var capture in step.Captures)
         {
             lines.Add($"{Indent}capture {capture.Path} -> {(capture.Reference?.Label ?? capture.Secret?.Label)}{(capture.OnlyIfCreated ? " (only if created)" : string.Empty)}");
@@ -108,6 +142,62 @@ internal static partial class PlanRenderer
             lines.Add($"{Indent}observe {observe.Name} <- {observe.Path}");
         }
     }
+
+    private static string RenderAction(RawAction action) => action switch
+    {
+        RawAction.Open open => "open " + (open.Query ?? "?v=10&encoding=json"),
+        RawAction.Send send => "send " + send.Frame.Describe(),
+        RawAction.Expect expect => "expect " + FrameText(expect.Expectation),
+        RawAction.Collect collect => $"collect {collect.Name} for {collect.Duration.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s",
+        RawAction.CaptureFromLast capture => $"capture {capture.Path} -> {capture.Target.Label}",
+        RawAction.Abort => "abort (no closing handshake)",
+        RawAction.CloseClient close => $"close {close.Code.ToString(CultureInfo.InvariantCulture)} from the client",
+        _ => action.GetType().Name,
+    };
+
+    private static string FrameText(FrameExpectation expectation)
+    {
+        var text = expectation.Describe();
+        foreach (var alternative in expectation.Alternatives)
+        {
+            text += $" or \"{alternative.Label}\": {alternative.Expectation.Describe()}";
+        }
+
+        return text;
+    }
+
+    private static void RenderDispatches(List<string> lines, ProbeStep step, DispatchSpec spec)
+    {
+        var note = step.Trigger == StepTrigger.NotAutomated ? " (intended: not evaluated until the step is automated)" : string.Empty;
+        var scope = spec.Expectation.Scope.Count == 0 ? string.Empty : $" scope {string.Join(", ", spec.Expectation.Scope.Select(r => r.Label))}";
+        lines.Add($"{Indent}dispatches on {spec.Handle.Label}{scope}, window {WindowText(spec.Expectation)}{note}");
+        RenderWindow(lines, spec.Expectation, "  ");
+        foreach (var alternative in spec.Expectation.Alternatives)
+        {
+            lines.Add($"{Indent}  or \"{alternative.Label}\":");
+            RenderWindow(lines, alternative.Expectation, "    ");
+        }
+    }
+
+    private static void RenderWindow(List<string> lines, DispatchExpectation expectation, string pad)
+    {
+        if (expectation.Ordered.Count > 0)
+        {
+            lines.Add($"{Indent}{pad}in order {string.Join(", ", expectation.Ordered.Select(m => m.Describe()))}");
+            foreach (var observed in expectation.Ordered.Where(m => m.ObservedPaths.Count > 0))
+            {
+                lines.Add($"{Indent}{pad}observe {observed.Name}: {string.Join(", ", observed.ObservedPaths)}");
+            }
+        }
+
+        if (expectation.Forbidden.Count > 0)
+        {
+            lines.Add($"{Indent}{pad}never {string.Join(", ", expectation.Forbidden.Select(m => m.Describe()))}");
+        }
+    }
+
+    private static string WindowText(DispatchExpectation expectation) =>
+        $"{expectation.Quiet.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s of silence, {expectation.Max.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s at the most";
 
     private static void RenderExpectation(List<string> lines, string lead, RestExpectation expectation)
     {

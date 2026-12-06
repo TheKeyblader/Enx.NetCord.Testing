@@ -115,7 +115,8 @@ internal static class ExpectationEvaluator
         return failures;
     }
 
-    private static string? CheckBody(BodyExpectation body, JsonNode? json, Func<Ref, string?> resolve)
+    /// <summary>Compares one value of a JSON document with its expectation; <see langword="null"/> when it holds.</summary>
+    internal static string? CheckBody(BodyExpectation body, JsonNode? json, Func<Ref, string?> resolve)
     {
         var exists = JsonPath.TryGet(json, body.Path, out var value);
         var isNull = exists && value is null;

@@ -26,6 +26,9 @@ internal sealed class RunState(ProbeConfiguration configuration, string runId)
     /// <summary>The bot user ID, read by the pre-flight checks, if known.</summary>
     public string? BotId { get; set; }
 
+    /// <summary>The guilds the bot is a member of, read by the pre-flight checks; <see langword="null"/> when unknown (every whitelisted guild then counts).</summary>
+    public IReadOnlyList<string>? MemberGuilds { get; set; }
+
     /// <summary>Gives a captured or created reference its value.</summary>
     public void Define(Ref reference, string id) => _ids[reference] = id;
 
@@ -38,8 +41,15 @@ internal sealed class RunState(ProbeConfiguration configuration, string runId)
         RefKind.Unknown => TargetPolicy.Sentinel,
         RefKind.Bot => BotId,
         RefKind.Temporary or RefKind.Captured => _ids.GetValueOrDefault(reference),
+        RefKind.ShardGuild => GuildOnShard(reference),
         _ => reference.ConfigurationKey is { } key ? configuration.Get(key) : null,
     };
+
+    /// <summary>The first whitelisted guild the bot is in whose shard (<c>(id &gt;&gt; 22) % count</c>) is the one asked for.</summary>
+    private string? GuildOnShard(Ref reference) =>
+        configuration.WhitelistedGuilds
+            .Where(id => MemberGuilds is null || MemberGuilds.Contains(id))
+            .FirstOrDefault(id => ulong.TryParse(id, out var value) && (int)((value >> 22) % (ulong)reference.ShardCount) == reference.Shard);
 
     /// <summary>The ID of a reference; throws <see cref="UnresolvedException"/> when it has none.</summary>
     public string Resolve(Ref reference) =>
@@ -47,6 +57,7 @@ internal sealed class RunState(ProbeConfiguration configuration, string runId)
         {
             RefKind.Captured or RefKind.Temporary => $"{reference.Label} has no value: the step or setup that defines it failed or was not selected",
             RefKind.Bot => "the bot user ID is not known",
+            RefKind.ShardGuild => $"no configured guild the bot is in maps to shard {reference.Shard} of {reference.ShardCount} (add a guild under Guilds:*)",
             _ => $"{reference.Label} is not configured ({reference.ConfigurationKey})",
         });
 

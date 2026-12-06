@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+using NetCord.Gateway;
 
 namespace Enx.NetCord.Testing.Probe.Model;
 
@@ -12,6 +13,8 @@ internal sealed partial class ScenarioBuilder
     private readonly List<string> _deviations = new();
     private readonly List<StepBuilder> _builders = new();
     private readonly Dictionary<string, int> _labelCounts = new(StringComparer.Ordinal);
+    private readonly List<GatewayHandle> _gateways = new();
+    private readonly List<RawGatewayHandle> _rawGateways = new();
 
     /// <summary>Plain references the plan was given (kept to compute the requirements).</summary>
     private readonly Dictionary<string, Ref> _configured = new(StringComparer.Ordinal);
@@ -74,6 +77,95 @@ internal sealed partial class ScenarioBuilder
         return reference;
     }
 
+    /// <summary>
+    /// A configured guild the bot is in and that maps to <paramref name="shard"/> of <paramref name="of"/> shards
+    /// (<c>(guild_id &gt;&gt; 22) % of</c>), chosen among the whitelist at run time. The steps that use it are inconclusive when
+    /// none fits.
+    /// </summary>
+    public Ref GuildOnShard(int shard, int of)
+    {
+        if (of < 1 || shard < 0 || shard >= of)
+        {
+            throw new ScenarioException($"Shard {shard} of {of} does not exist.");
+        }
+
+        return new Ref(RefKind.ShardGuild, $"$G[shard {shard} of {of}]", shard: shard, shardCount: of);
+    }
+
+    /// <summary>
+    /// Creates a message of the bot in <paramref name="channel"/> before step 1 (<c>$M</c> of the procedure) and registers its
+    /// deletion. The channel is a temporary or a configured one.
+    /// </summary>
+    public Ref TempMessage(Ref channel, string content)
+    {
+        if (channel.Kind != RefKind.Temporary && !(channel.Kind == RefKind.Configured && channel.ConfigurationKey?.StartsWith("Channels:", StringComparison.Ordinal) == true))
+        {
+            throw new ScenarioException($"A temporary message needs a temporary or a configured channel, not {channel.Label}.");
+        }
+
+        var reference = new Ref(RefKind.Temporary, NextLabel("message"));
+        var create = new ProbeRequestSpec(
+            HttpMethod.Post,
+            ProbeRoute.From("/channels/", channel, "/messages"),
+            ProbeJson.FromLiteral(new System.Text.Json.Nodes.JsonObject { ["content"] = content }.ToJsonString()),
+            ProbeAuth.Bot,
+            [],
+            [],
+            false);
+        var cleanup = new ProbeRequestSpec(
+            HttpMethod.Delete,
+            ProbeRoute.From("/channels/", channel, "/messages/", reference),
+            null,
+            ProbeAuth.Bot,
+            [],
+            [],
+            false);
+        create.Route.Validate();
+        cleanup.Route.Validate();
+        _setup.Add(new SetupResource("message", reference, create, "id", cleanup));
+        return reference;
+    }
+
+    /// <summary>Declares a NetCord Gateway client behind the capturing transport. Nothing connects until a <c>Connect</c> step.</summary>
+    public GatewayHandle Gateway(string label, GatewayIntents intents, int shards = 1)
+    {
+        CheckLabel(label);
+        if (shards < 1 || shards > 16)
+        {
+            throw new ScenarioException($"Gateway '{label}': {shards} shards is outside 1 to 16.");
+        }
+
+        var handle = new GatewayHandle(label, intents, shards);
+        _gateways.Add(handle);
+        return handle;
+    }
+
+    /// <summary>Declares a raw WebSocket connection (the protocol points), opened by the exchange that calls <c>Open</c>.</summary>
+    public RawGatewayHandle RawGateway(string label, RawHeartbeat heartbeat = RawHeartbeat.AutomaticBetweenExchanges)
+    {
+        CheckLabel(label);
+        var handle = new RawGatewayHandle(label, heartbeat);
+        _rawGateways.Add(handle);
+        return handle;
+    }
+
+    private void CheckLabel(string label)
+    {
+        if (!Alias().IsMatch(label))
+        {
+            throw new ScenarioException($"Gateway label '{label}' must be letters and digits.");
+        }
+
+        if (_gateways.Any(g => g.Label == label) || _rawGateways.Any(g => g.Label == label))
+        {
+            throw new ScenarioException($"Gateway label '{label}' is declared twice.");
+        }
+    }
+
+    internal bool Declares(GatewayHandle handle) => _gateways.Contains(handle);
+
+    internal bool Declares(RawGatewayHandle handle) => _rawGateways.Contains(handle);
+
     /// <summary>Declares what the tool cannot derive from the plan: quotas and destructive effects.</summary>
     public void Costs(params Cost[] costs) => _costs.AddRange(costs);
 
@@ -102,6 +194,7 @@ internal sealed partial class ScenarioBuilder
     internal ProbePlan Build(string id, string title)
     {
         var steps = _builders.Select(b => b.Build()).ToList();
+        GatewayScope.Validate(steps);
         var requires = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var reference in AllReferences(steps))
         {
@@ -122,7 +215,7 @@ internal sealed partial class ScenarioBuilder
             }
         }
 
-        return new ProbePlan(id, title, [.. requires], [.. _replaces], [.. _costs], [.. _deviations], [.. _setup], steps);
+        return new ProbePlan(id, title, [.. requires], [.. _replaces], [.. _costs], [.. _deviations], [.. _setup], steps, [.. _gateways], [.. _rawGateways]);
     }
 
     internal string NextLabel(string kind)
@@ -151,7 +244,8 @@ internal sealed partial class ScenarioBuilder
 
     private static void EnsureGuildAlias(Ref guild)
     {
-        if (guild.Kind != RefKind.Configured || guild.ConfigurationKey?.StartsWith("Guilds:", StringComparison.Ordinal) != true)
+        var configured = guild.Kind == RefKind.Configured && guild.ConfigurationKey?.StartsWith("Guilds:", StringComparison.Ordinal) == true;
+        if (!configured && guild.Kind != RefKind.ShardGuild)
         {
             throw new ScenarioException($"A temporary channel needs a configured guild, not {guild.Label}.");
         }
@@ -161,6 +255,14 @@ internal sealed partial class ScenarioBuilder
     {
         foreach (var step in steps)
         {
+            if (step.Dispatches is { } dispatches)
+            {
+                foreach (var reference in dispatches.Expectation.References())
+                {
+                    yield return reference;
+                }
+            }
+
             if (step.Request is { } request)
             {
                 foreach (var reference in request.Route.Parts.OfType<RoutePart.Reference>().Select(r => r.Value))
@@ -215,6 +317,9 @@ internal sealed partial class StepBuilder
     private string? _reason;
     private bool _keepAllowedMentions;
     private ProbeRequestSpec? _cleanup;
+    private GatewayHandle? _handle;
+    private RawExchange? _exchange;
+    private DispatchSpec? _dispatches;
 
     internal StepBuilder(ScenarioBuilder scenario, string number, string title, int index)
     {
@@ -270,6 +375,73 @@ internal sealed partial class StepBuilder
         SetTrigger(StepTrigger.NotAutomated);
         _reason = reason;
         return this;
+    }
+
+    /// <summary>Starts the NetCord client of a handle and waits for <c>READY</c> on each shard (and the <c>GUILD_CREATE</c> of its guilds). A handle connects once.</summary>
+    public StepBuilder Connect(GatewayHandle gateway)
+    {
+        SetTrigger(StepTrigger.Connect);
+        CheckDeclared(gateway);
+        _handle = gateway;
+        return this;
+    }
+
+    /// <summary>Closes the client of a handle (close 1000) and waits for its connections to end.</summary>
+    public StepBuilder Disconnect(GatewayHandle gateway)
+    {
+        SetTrigger(StepTrigger.Disconnect);
+        CheckDeclared(gateway);
+        _handle = gateway;
+        return this;
+    }
+
+    /// <summary>An exchange on a raw connection: what the tool sends and waits for.</summary>
+    public StepBuilder Raw(RawGatewayHandle connection, Action<RawExchangeBuilder> exchange)
+    {
+        SetTrigger(StepTrigger.Raw);
+        if (!_scenario.Declares(connection))
+        {
+            throw new ScenarioException($"Step {Number}: the raw connection '{connection.Label}' was not declared by this scenario.");
+        }
+
+        var builder = new RawExchangeBuilder(_index);
+        exchange(builder);
+        var actions = builder.Build();
+        foreach (var resume in actions.OfType<RawAction.Send>().Select(s => s.Frame).OfType<ResumeFrame>())
+        {
+            CheckDefined([resume.Session]);
+        }
+
+        _exchange = new RawExchange(connection, actions);
+        return this;
+    }
+
+    /// <summary>
+    /// Expects a window of dispatches on a handle connected at this point of the plan. The window opens before the trigger of the
+    /// step and closes after 2 s without a dispatch of its scope, 15 s at the most.
+    /// </summary>
+    public StepBuilder ExpectDispatches(GatewayHandle gateway, Action<DispatchWindowBuilder> window)
+    {
+        CheckDeclared(gateway);
+        if (_dispatches is not null)
+        {
+            throw new ScenarioException($"Step {Number} expects dispatches twice.");
+        }
+
+        var builder = new DispatchWindowBuilder();
+        window(builder);
+        var expectation = builder.Build();
+        CheckDefined(expectation.References());
+        _dispatches = new DispatchSpec(gateway, expectation);
+        return this;
+    }
+
+    private void CheckDeclared(GatewayHandle gateway)
+    {
+        if (!_scenario.Declares(gateway))
+        {
+            throw new ScenarioException($"Step {Number}: the gateway '{gateway.Label}' was not declared by this scenario.");
+        }
     }
 
     /// <summary>The JSON body of the request.</summary>
@@ -406,7 +578,17 @@ internal sealed partial class StepBuilder
     {
         if (_trigger is null)
         {
-            throw new ScenarioException($"Step {Number} has no trigger (Rest, Wait or NotAutomated).");
+            throw new ScenarioException($"Step {Number} has no trigger (Rest, Wait, Connect, Disconnect, Raw or NotAutomated).");
+        }
+
+        if (_dispatches is not null && _trigger == StepTrigger.Raw)
+        {
+            throw new ScenarioException($"Step {Number}: a raw exchange reads its own frames; dispatches are expected on a NetCord handle.");
+        }
+
+        if (_dispatches is not null && _trigger == StepTrigger.Disconnect && _dispatches.Handle == _handle)
+        {
+            throw new ScenarioException($"Step {Number}: a disconnecting step cannot expect dispatches on the handle it closes.");
         }
 
         if (_trigger != StepTrigger.Rest && (_expectation is not null || _captures.Count > 0 || _observes.Count > 0 || _body is not null || _rawBody is not null))
@@ -430,7 +612,7 @@ internal sealed partial class StepBuilder
             throw new ScenarioException($"Step {Number}: only a Rest step registers a cleanup.");
         }
 
-        return new ProbeStep(Number, Title, _trigger.Value, request, _expectation, [.. _captures], [.. _observes], _wait, _reason, _cleanup);
+        return new ProbeStep(Number, Title, _trigger.Value, request, _expectation, [.. _captures], [.. _observes], _wait, _reason, _cleanup, _handle, _exchange, _dispatches);
     }
 
     private void SetTrigger(StepTrigger trigger)

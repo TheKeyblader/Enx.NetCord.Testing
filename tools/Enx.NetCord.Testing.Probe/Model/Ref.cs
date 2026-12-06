@@ -20,6 +20,9 @@ internal enum RefKind
 
     /// <summary>A value captured from an earlier response.</summary>
     Captured,
+
+    /// <summary>A configured guild the bot is in and that maps to a given shard: chosen at run time among the whitelist.</summary>
+    ShardGuild,
 }
 
 /// <summary>
@@ -28,13 +31,21 @@ internal enum RefKind
 /// </summary>
 internal sealed class Ref
 {
-    internal Ref(RefKind kind, string label, string? configurationKey = null, int definedAt = -1)
+    internal Ref(RefKind kind, string label, string? configurationKey = null, int definedAt = -1, int shard = -1, int shardCount = 0)
     {
         Kind = kind;
         Label = label;
         ConfigurationKey = configurationKey;
         DefinedAt = definedAt;
+        Shard = shard;
+        ShardCount = shardCount;
     }
+
+    /// <summary>The shard a <see cref="RefKind.ShardGuild"/> must map to.</summary>
+    public int Shard { get; }
+
+    /// <summary>The number of shards a <see cref="RefKind.ShardGuild"/> is counted in.</summary>
+    public int ShardCount { get; }
 
     /// <summary>Where the value comes from.</summary>
     public RefKind Kind { get; }

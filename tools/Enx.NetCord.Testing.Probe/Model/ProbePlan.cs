@@ -24,6 +24,15 @@ internal enum StepTrigger
 
     /// <summary>A step of the procedure the tool does not perform.</summary>
     NotAutomated,
+
+    /// <summary>Starts the NetCord client of a Gateway handle and waits for <c>READY</c>.</summary>
+    Connect,
+
+    /// <summary>Closes the NetCord client of a Gateway handle.</summary>
+    Disconnect,
+
+    /// <summary>An exchange on a raw Gateway connection.</summary>
+    Raw,
 }
 
 /// <summary>A request described as data: method, route, query, headers and body.</summary>
@@ -65,7 +74,9 @@ internal sealed record ObserveSpec(string Name, string Path);
 /// <summary>One numbered step of the procedure.</summary>
 /// <remarks>
 /// <see cref="Cleanup"/> is a request registered for the cleanup once the step has succeeded and defined every reference it
-/// uses (closing the DM the step opened, for instance).
+/// uses (closing the DM the step opened, for instance). <see cref="Handle"/> is the client of a <c>Connect</c> or
+/// <c>Disconnect</c> step, <see cref="Exchange"/> the work of a <c>Raw</c> step, and <see cref="Dispatches"/> the window of
+/// dispatches the step expects on a connected handle (a not automated step keeps it as the intended result).
 /// </remarks>
 internal sealed record ProbeStep(
     string Number,
@@ -77,7 +88,10 @@ internal sealed record ProbeStep(
     IReadOnlyList<ObserveSpec> Observes,
     TimeSpan WaitDuration,
     string? Reason,
-    ProbeRequestSpec? Cleanup = null);
+    ProbeRequestSpec? Cleanup = null,
+    GatewayHandle? Handle = null,
+    RawExchange? Exchange = null,
+    DispatchSpec? Dispatches = null);
 
 /// <summary>A resource the run creates before step 1, and how it is removed.</summary>
 /// <param name="Kind">The kind (<c>channel</c>).</param>
@@ -101,8 +115,16 @@ internal sealed record ProbePlan(
     IReadOnlyList<Cost> DeclaredCosts,
     IReadOnlyList<string> Deviations,
     IReadOnlyList<SetupResource> Setup,
-    IReadOnlyList<ProbeStep> Steps)
+    IReadOnlyList<ProbeStep> Steps,
+    IReadOnlyList<GatewayHandle>? DeclaredGateways = null,
+    IReadOnlyList<RawGatewayHandle>? DeclaredRawGateways = null)
 {
+    /// <summary>The NetCord Gateway clients the scenario declares.</summary>
+    public IReadOnlyList<GatewayHandle> Gateways => DeclaredGateways ?? [];
+
+    /// <summary>The raw WebSocket connections the scenario declares.</summary>
+    public IReadOnlyList<RawGatewayHandle> RawGateways => DeclaredRawGateways ?? [];
+
     /// <summary>The steps selected by <c>--steps 1,3</c> (a number selects its sub-steps), or all of them.</summary>
     public IReadOnlyList<ProbeStep> Select(IReadOnlyList<string>? selection)
     {
