@@ -10,8 +10,10 @@
 > sont dans les « Réponse » des points cités de [`user-review.md`](../user-review.md).
 >
 > **Périmètre actuel** : les règles communes et les salons (ADR 0005 et 0013). Les autres familles
-> (messages, réactions, membres, rôles, bans, commandes, interactions) rejoignent ce fichier au fil
-> de leurs tâches.
+> (messages, réactions, membres, rôles, bans, commandes) rejoignent ce fichier au fil de leurs
+> tâches. Les refus des routes à jeton (callback d'interaction et `/webhooks/{webhook_id}/{webhook_token}…`
+> d'une interaction) sont décrits dans [`interactions.md`](interactions.md) (« Réponse initiale »,
+> « Routes à jeton ») ; ce fichier n'en garde que la place dans l'ordre d'une tentative.
 
 ## Ordre des refus d'une tentative
 
