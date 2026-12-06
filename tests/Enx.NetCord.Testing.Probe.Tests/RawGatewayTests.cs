@@ -461,9 +461,14 @@ public sealed class RawGatewayTests
         var identifies = fixture.Journal.Of("gateway.frame").Where(f => f["op"]!.GetValue<int>() == 2).Select(f => DateTimeOffset.Parse(f["at"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture)).ToList();
         Assert.Equal(2, identifies.Count);
 
-        // The runtime measures the 5.5 s between the two instants it counts the IDENTIFY. The journal stamps each frame a moment later, and the
-        // virtual clock jumps by 250 ms (VirtualTimeTask) on another thread: each stamp can drift by one step, so the gap may read one step
-        // short. Without the wait it would be about one step, far from this bound (MP-TEST-02).
+        // Exact bound: the delay starts after the journal wrote gateway.wait and lasts at least wait_ms (truncated), and the second IDENTIFY is
+        // stamped after the delay, so it cannot come before wait.at + wait_ms.
+        var waitStart = DateTimeOffset.Parse(wait["at"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture);
+        Assert.True(identifies[1] >= waitStart + TimeSpan.FromMilliseconds(wait["wait_ms"]!.GetValue<long>()), "the second IDENTIFY waited for the whole spacing");
+
+        // Order of magnitude between the two stamps. The runtime measures the 5.5 s from the instant it counts the first IDENTIFY, but the
+        // journal stamps that frame a moment later and the virtual clock jumps by 250 ms (VirtualTimeTask) on another thread: only the drift
+        // of the first stamp can shorten the gap, by at most one step. Without the wait the gap would be about one step (MP-TEST-02).
         var step = TimeSpan.FromMilliseconds(250);
         Assert.True(identifies[1] - identifies[0] >= TimeSpan.FromSeconds(5.5) - step, "two IDENTIFY are about 5.5 s apart");
         Assert.Equal(2, fixture.Runtime.IdentifyCount);

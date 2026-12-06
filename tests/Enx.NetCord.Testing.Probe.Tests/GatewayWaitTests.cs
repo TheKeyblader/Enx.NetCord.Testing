@@ -1,4 +1,5 @@
 using Enx.NetCord.Testing.Probe.Gateways;
+using Enx.NetCord.Testing.Probe.Rest;
 
 namespace Enx.NetCord.Testing.Probe.Tests;
 
@@ -29,10 +30,74 @@ public sealed class GatewayWaitTests
                 return capture.Closes > 0;
             },
             TimeSpan.FromSeconds(30),
-            TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken);
 
         Assert.True(holds);
         Assert.Equal(2, checks);
+    }
+
+    /// <summary>
+    /// Parks a wait whose condition throws once the run has failed, then runs <paramref name="cause"/>. The clock of the run never moves:
+    /// only a wake-up by the failure can end the wait (before the fix it ended at the timeout, 30 s in a real run).
+    /// </summary>
+    private static async Task AssertTheFailureWakesTheWaitAsync(GatewayFixture fixture, HandleCapture capture, CancellationToken cancellationToken, Func<CancellationToken, Task> cause)
+    {
+        var evaluated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var wait = capture.WaitUntilAsync(
+            () =>
+            {
+                evaluated.TrySetResult();
+                fixture.Runtime.ThrowIfFailed();
+                return false;
+            },
+            TimeSpan.FromSeconds(30),
+            cancellationToken);
+        await evaluated.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+
+        await cause(cancellationToken);
+
+        await Assert.ThrowsAsync<ProbeAbortException>(() => wait.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken));
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task WaitUntilAsync_AFailureOfTheRun_WakesTheWaitAtOnce()
+    {
+        var fixture = new GatewayFixture();
+        var capture = new HandleCapture("bot", fixture.Runtime);
+
+        await AssertTheFailureWakesTheWaitAsync(fixture, capture, TestContext.Current.CancellationToken, _ =>
+        {
+            fixture.Runtime.Fail("a guard stopped the run");
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task WaitUntilAsync_AnIdentifyTheBudgetRefuses_WakesTheWaitAtOnce()
+    {
+        var fixture = new GatewayFixture(plannedIdentify: 0, slack: 0);
+        var capture = new HandleCapture("bot", fixture.Runtime);
+
+        await AssertTheFailureWakesTheWaitAsync(fixture, capture, TestContext.Current.CancellationToken, _ =>
+        {
+            capture.OnFrame(1, 0, "out", """{"op":2,"d":{"token":"placeholder","intents":1,"shard":[0,1]}}""");
+            return Task.CompletedTask;
+        });
+        Assert.Equal(1, fixture.Runtime.IdentifyRefused);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task WaitUntilAsync_AHostThatTheGuardRefusesOnAConnection_WakesTheWaitAtOnce()
+    {
+        var fixture = new GatewayFixture();
+        var capture = new HandleCapture("bot", fixture.Runtime);
+        var provider = new CapturingWebSocketConnectionProvider(new ScriptedWebSocketProvider(() => new ScriptedWebSocketConnection()), capture, 0);
+
+        await AssertTheFailureWakesTheWaitAsync(fixture, capture, TestContext.Current.CancellationToken, async cancellationToken =>
+        {
+            var connection = provider.CreateConnection();
+            await Assert.ThrowsAsync<ProbeGuardException>(async () => await connection.OpenAsync(new Uri("wss://not-discord.example/?v=10"), cancellationToken));
+        });
     }
 
     [Fact(Timeout = 30_000)]

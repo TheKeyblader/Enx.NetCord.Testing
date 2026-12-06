@@ -377,6 +377,12 @@ jusqu'à la durée du délai (30 s) à chaque occurrence. Règles qui en découl
 - **Tout test qui ne fait pas avancer l'horloge virtuelle** (`ProbeApp.RunAsync` avec `TestServices.Create`, sans `CompleteRealAsync`) porte
   `[Fact(Timeout = …)]` : le délai de garde est réel, il fait **échouer** le test au lieu de bloquer l'hôte. Une attente qui ne dépend que
   de la mise à jour de la capture ne doit pas avoir besoin du temps virtuel pour finir.
+- **Le délai de garde reste sous le seuil de blocage de la CI** (`--blame-hang-timeout 60s`) : 30 s au plus (`GatewayWaitTests`,
+  `GatewayRunCommandTests`). À 60 s, le collecteur tuerait l'hôte avant l'échec propre du test.
+- **Un arrêt de la run réveille les attentes** : `GatewayRuntime.Fail` appelle les rappels que chaque `HandleCapture` y a inscrits
+  (`OnFail`), et un `IDENTIFY` refusé par le budget notifie sa capture. Tout nouveau chemin qui pose `_failure` ou qui change ce qu'une condition
+  d'attente lit doit réveiller les captures (`Fail`, ou `Notify`), sinon l'arrêt attend le délai de l'attente (30 s en réel).
+- Le test d'architecture (`LiveSessionIsolationTests`) limite `WaitForChangeAsync(` à `WaitUntilAsync` et `CollectWindowAsync`.
 - Le défaut se teste **de façon déterministe**, pas par la charge : la condition de `WaitUntilAsync` déclenche elle-même le changement
   (`capture.OnClose(…)`) au premier appel et rend `false` (`GatewayWaitTests`). Un test de contrainte avec 16 clients concurrents n'a jamais
   reproduit la course (fenêtre de quelques instructions) : n'en écris pas à la place.

@@ -70,8 +70,9 @@ public sealed class GatewayRunCommandTests
     });
 
     // These runs never move the virtual clock: a wait that missed its wake-up would block for ever (MP-TEST-02), so each carries a guard
-    // delay (a real one, which only fails the test) instead of hanging the host.
-    private const int GuardMilliseconds = 60_000;
+    // delay (a real one, which only fails the test) instead of hanging the host. It stays under the 60 s of --blame-hang-timeout, or the
+    // collector would kill the host before the test fails cleanly.
+    private const int GuardMilliseconds = 30_000;
 
     [Fact(Timeout = GuardMilliseconds)]
     public async Task RunAsync_AGatewayScenario_ReadsTheBudgetConnectsAndWritesTheGatewayEntries()

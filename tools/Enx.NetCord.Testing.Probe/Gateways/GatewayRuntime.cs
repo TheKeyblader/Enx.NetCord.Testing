@@ -73,6 +73,7 @@ internal sealed class GatewayRuntime
     private int _refused;
     private DateTimeOffset? _lastIdentify;
     private string? _failure;
+    private readonly List<Action> _wakers = new();
 
     /// <summary>Creates the runtime of one scenario run.</summary>
     public GatewayRuntime(
@@ -146,12 +147,31 @@ internal sealed class GatewayRuntime
     /// <summary>Numbers a connection of the run, from 1.</summary>
     public int NextConnection() => Interlocked.Increment(ref _connections);
 
-    /// <summary>Stops the run at the next check; the first reason is kept.</summary>
-    public void Fail(string reason)
+    /// <summary>
+    /// Registers what wakes a wait when the run is told to stop (a capture notifies its waiters). Without it, a wait that sleeps on the
+    /// changes of its capture would only see the failure at its timeout.
+    /// </summary>
+    public void OnFail(Action wake)
     {
         lock (_lock)
         {
+            _wakers.Add(wake);
+        }
+    }
+
+    /// <summary>Stops the run at the next check; the first reason is kept. Wakes the waits, which then see it.</summary>
+    public void Fail(string reason)
+    {
+        Action[] wakers;
+        lock (_lock)
+        {
             _failure ??= reason;
+            wakers = [.. _wakers];
+        }
+
+        foreach (var wake in wakers)
+        {
+            wake();
         }
     }
 

@@ -28,7 +28,7 @@ internal readonly record struct CaptureMark(int Frames, int Closes);
 /// Everything one NetCord handle sent and received, in the order it happened: the capturing transport writes here and to the
 /// journal, and the steps read it (<c>READY</c> reached, window of dispatches, connections lost).
 /// </summary>
-internal sealed class HandleCapture(string label, GatewayRuntime runtime)
+internal sealed class HandleCapture
 {
     private readonly object _lock = new();
     private readonly List<CapturedFrame> _frames = new();
@@ -41,11 +41,21 @@ internal sealed class HandleCapture(string label, GatewayRuntime runtime)
     private int _readyGuilds;
     private int _guildCreates;
 
+    /// <summary>Creates the capture of a handle.</summary>
+    /// <param name="label">The handle.</param>
+    /// <param name="runtime">The runtime of the run; a failure of the run (a guard, the budget) wakes the waits on this capture.</param>
+    public HandleCapture(string label, GatewayRuntime runtime)
+    {
+        Label = label;
+        Runtime = runtime;
+        runtime.OnFail(Notify);
+    }
+
     /// <summary>The handle.</summary>
-    public string Label { get; } = label;
+    public string Label { get; }
 
     /// <summary>The runtime of the run.</summary>
-    public GatewayRuntime Runtime { get; } = runtime;
+    public GatewayRuntime Runtime { get; }
 
     /// <summary>Counts every change (frame, opening, closing): a reader waits for it to move.</summary>
     public int Version
@@ -201,6 +211,12 @@ internal sealed class HandleCapture(string label, GatewayRuntime runtime)
         var seq = GatewayJournal.Frame(Runtime.Journal, Runtime.CurrentStep, Runtime.Privacy, Label, connection, shard, "netcord", direction, frame, refused: refused);
         if (direction != "in")
         {
+            if (refused)
+            {
+                // The budget stopped the run (it set the failure under its own lock): wake the waits so that they see it now.
+                Notify();
+            }
+
             return;
         }
 
