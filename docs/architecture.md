@@ -99,7 +99,7 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
 - Détail : [`gateway.md`](technical/gateway.md).
 - Livré : connexion, handshake, `READY`, `RESUME`, pompe, barrières. À implémenter : journal des
   frames (M3-01B), `GUILD_CREATE` initiaux et fait `BotJoinedGuild` (M3-02), traduction des faits en
-  dispatchs (M3-03), intents (M3-04), commandes de test.
+  dispatchs (M3-03), intents (M3-04), commandes de test (M3-05).
 
 ### Interactions
 
@@ -126,9 +126,9 @@ sans second modèle d'interaction : il compose l'API publique du cœur.
 
 ### Hosting (package dédié)
 
-`services.AddFakeDiscord(discord)` / `builder.UseFakeDiscord(discord)` : `PostConfigure` des options
-NetCord (client REST, Gateway, `Hostname`, jeton, clé publique) pour brancher le fake dans un
-`IHost` ; la signature Ed25519 des interactions HTTP est à décider.
+Prévu : `services.AddFakeDiscord(discord)` / `builder.UseFakeDiscord(discord)`, un `PostConfigure` des
+options NetCord (client REST, Gateway, `Hostname`, jeton, clé publique) pour brancher le fake dans un
+`IHost` ; la signature Ed25519 des interactions HTTP est à décider (M5-ADR-10).
 
 - Décision et détail : à venir (M5-ADR-10) ; `docs/technical/hosting.md` sera créé avec elle. Rien
   n'est livré.
@@ -185,4 +185,4 @@ Serialization/ (FakeDiscordJsonContext, DTO internes du protocole Discord)
 ```
 
 Arborescence **cible** : les familles de `Rest/Routes/` et les types non encore livrés
-(`EventIntents`, `Gateway/Dispatch/`) arrivent au fil des tâches de la [roadmap](roadmap.md).
+(`EventIntents`, les `Gateway/Dispatch/<Domaine>Dispatches.cs`) arrivent au fil des tâches de la [roadmap](roadmap.md).

@@ -347,10 +347,13 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
   (la méthode `Id` de chaque `…Wire`) ; y compris dans les listes. Pas de `WriteAsString` global ni de
   convertisseur : `type`, `flags` et les compteurs restent des nombres.
 - **Dates.** Le DTO porte une **chaîne déjà formatée** : `DateTimeOffset.ToString("O",
-  CultureInfo.InvariantCulture)` d'un instant UTC pris dans le snapshot (`timestamp` depuis `CreatedAt`
-  capturé à la création, `edited_timestamp` depuis la dernière édition). La sérialisation ne lit jamais
-  l'horloge et ne recalcule pas la date depuis l'ID. Le `timestamp` d'un embed est la chaîne que le bot a
-  envoyée ; les champs de Discord en temps Unix ne passent pas par là.
+  CultureInfo.InvariantCulture)` d'un instant UTC pris dans le snapshot. `timestamp` du message est
+  `Snowflake.CreatedAt(Id)`, calculé par `MessageEntity.ToSnapshot` (l'entité n'a pas de date de
+  création propre) ; `edited_timestamp` vient de la dernière édition. Pour un ID alloué, c'est la
+  milliseconde de l'horloge lue par la mutation ; pour un ID explicite du seed, la date est fixée par
+  l'ID. La sérialisation ne lit jamais l'horloge (voir [`state.md`](state.md), « Messages › Dates »).
+  Le `timestamp` d'un embed est la chaîne que le bot a envoyée ; les champs de Discord en temps Unix ne
+  passent pas par là.
 - **Requis, facultatif, nullable.** Deux axes indépendants. Requis et nullable : `required string?`,
   écrit `null` (`edited_timestamp` d'un message neuf). Facultatif : `[JsonIgnore(Condition =
   WhenWritingNull)]`, champ par champ, jamais globalement (`webhook_id`, `reactions`, `nonce`,
@@ -409,6 +412,10 @@ Aucun ne change la décision.
 
 - La règle 3 de l'ADR écrit une date comme `DateTimeOffset` UTC ; le DTO garde la chaîne `"O"` déjà
   formatée (même octets : ISO 8601 avec décalage explicite, `+00:00`).
+- La règle 3 dit de ne pas recalculer la date depuis l'ID ; le `timestamp` d'un message est
+  `Snowflake.CreatedAt(Id)` (`MessageEntity.ToSnapshot`). Même valeur que l'horloge au commit pour un
+  ID alloué (il l'encode à la milliseconde), et l'ID explicite du seed est voulu par l'ADR 0004 : la
+  décision tient.
 - La règle 1 dit « un contexte interne » ; il y en a deux, `FakeDiscordJsonContext` (REST,
   interactions, erreurs) et `GatewayJsonContext` (frames Gateway, M3-01).
 - `WhenWritingNull` vaut pour beaucoup de champs facultatifs, pas pour le seul `webhook_id` cité en

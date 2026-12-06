@@ -256,26 +256,21 @@ Décision : amendement 07B, § 1 et § 3.
 - **Ce qui ne purge rien** (le message d'une interaction reste alors lisible par son jeton) :
   - fermer un DM 1:1 : `DeleteChannel` ne retire rien, le salon reste dans l'état ;
   - le départ ou l'expulsion du bot d'une guilde : ni salon ni message ne bougent ;
-  - le départ, l'expulsion ou le ban de l'utilisateur qui a invoqué : ses messages restent, la purge
-    d'un ban lit l'index du salon et n'atteint donc pas ses éphémères ;
+  - le départ, l'expulsion ou le ban de l'utilisateur qui a invoqué : la purge d'un ban ne vise que
+    les messages de l'utilisateur banni ; les réponses d'interaction sont du bot ;
   - l'expiration du jeton (15 min) : elle se compare, elle ne retire rien ;
   - une suppression en lot : elle ne trouve pas un éphémère par son ID.
 
 ### Réponse initiale
 
 `RespondToInteraction(InteractionCallbackInput)` : une mutation pour les deux entrées (la route de
-callback et l'entrée inline). Ordre, sous le verrou, avec l'instant lu une fois :
-
-1. interaction inconnue : `UnknownInteraction`, rien n'est gardé (aucune interaction où écrire) ;
-2. le signal de réveil est levé dès que l'interaction existe, accepté ou refusé ;
-3. jeton de la route (entrée REST seulement) différent de celui de l'interaction :
-   `UnknownInteraction` ; puis `Expired` (`Δ ≥ 3 s`) ; puis `AlreadyAcknowledged` ; puis
-   `CallbackTypeNotAllowed` (`AllowedCallbackTypes`, avec `AllowedTypes` dans l'issue) ; puis ce qui
-   lit l'état : `UnknownChannel` (4, 5), `UnknownMessage` (6, 7).
+callback et l'entrée inline), sous le verrou, avec l'instant lu une fois. L'ordre des contrôles
+(raisons, `Δ` comparé, réponses) est dans [`interactions.md`](interactions.md), « Mutation
+`RespondToInteraction` ».
 
 Un refus ne commit rien. Une acceptation écrit `Callback`, `ResponseMessageId` s'il y a un message, et
 publie les faits du message (§ « Messages d'une interaction »). Les callbacks 1, 6 (sans effet), 8, 9 et 12
-acquittent sans fait. Codes, statuts et table des types : [`interactions.md`](interactions.md).
+acquittent sans fait.
 
 **Refus gardés** (amendement 07B, § 5). `InteractionEntity.RefusedAttempts` est une liste
 d'`InteractionCallbackRefusalRecord(Type, Entry, Elapsed, Reason, Status, Code)` :
@@ -311,9 +306,8 @@ Décision : amendement 07C. Un seul `TaskCompletionSource` par fake (`_interacti
 sous le verrou n'exécute jamais le code d'un waiter.
 
 - **`SignalInteractionsObservedUnderLock()`** remplace le signal courant par un neuf puis complète
-  l'ancien. Appelée sous le verrou par : `RespondToInteraction` (dès que l'interaction existe),
-  `RecordInteractionCallbackRefusal`, `RemoveChannelUnderLock`, et `Publish` pour tout fait que
-  `ConcernsInteractionMessageUnderLock` retient.
+  l'ancien, sous le verrou. Ses appelants sont listés dans [`interactions.md`](interactions.md),
+  « Attentes ».
 - **`GetInteractionOutcome(interactionId, out changed)`** lit `_interactionsObserved.Task` **avant** la
   photographie, sous le même verrou : un commit postérieur n'est jamais manqué, et le waiter qui voit
   `changed` complété reprend le verrou pour sa photographie suivante, qui est un commit entier. La
@@ -986,6 +980,7 @@ Aucun ne change une décision.
   éphémères, à l'utilisateur qui les voit ». Le code ne garde que le lien interaction → message
   (`ResponseMessageId`, `FollowupIds`, `_interactionMessageIds`) ; ni l'interaction d'origine ni le
   destinataire n'est sur `MessageEntity` (M2-15, M2-05).
+
 ## À implémenter
 
 | ID | Quoi |
@@ -993,8 +988,7 @@ Aucun ne change une décision.
 | M2-15 | `webhook_id`, `application_id` et `interaction_metadata` sur le message d'une réponse d'interaction (état, projection REST, Gateway) |
 | M2-05 | destinataire d'un message éphémère ; `SourceMessageId` des composants ; un composant d'un message purgé lève `InvalidOperationException` |
 | M2-03B-REST, M2-03B | clé de tentative d'un refus gardé, pour le rattacher à la ligne du journal REST ; réveil par le journal rattaché |
-| M3-02 | `GuildProjection` et le fait `BotJoinedGuild` (voir « Abonnement Gateway ») |
-| M3-02, M3-03 | fait `BotJoinedGuild` et traduction des faits en dispatchs : `GUILD_CREATE`/`GUILD_DELETE` du bot (et l'écart sur `GUILD_MEMBER_REMOVE`, UR-025), `CHANNEL_*` d'un group DM, `GUILD_MEMBER_REMOVE`, `GUILD_BAN_*`, `CHANNEL_PINS_UPDATE`… |
+| M3-02, M3-03 | `GuildProjection` (forme unique d'une guilde complète), fait `BotJoinedGuild` et traduction des faits en dispatchs : `GUILD_CREATE`/`GUILD_DELETE` du bot (et l'écart sur `GUILD_MEMBER_REMOVE`, UR-025), `CHANNEL_*` d'un group DM, `GUILD_MEMBER_REMOVE`, `GUILD_BAN_*`, `CHANNEL_PINS_UPDATE`… |
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M4-REST-10 (après `M4-ADR-10`) | `features` de la guilde : `HasNewsFeature` ; voir « Conversion de type » |
