@@ -1,0 +1,636 @@
+# Outil de sonde — conception interne
+
+> Décisions et règles de sûreté : [ADR 0015](../adr/0015-real-discord-probe-tool.md) et son
+> [amendement 15C](../adr/0015-real-discord-probe-tool.md#amendement-15c--capture-gateway-telle-que-mp-03-la-livrée).
+> Ce fichier décrit **comment l'outil est fait** (`tools/Enx.NetCord.Testing.Probe/`) et ce qui
+> reste à faire. Recette d'un scénario et d'une analyse : skill `discord-probe`. Règles
+> d'écriture : [`README.md`](README.md). Tenu par `discord-prober` dans la même tâche que le code.
+
+L'outil déroule les points `test-manuel` de `docs/user-review.md` contre le vrai Discord. Tout y
+est `internal`. Un agent n'utilise que `list`, `plan` et `report` ; `run`, `sweep`, `doctor` et
+`configure` sont lancés par l'utilisateur, hors d'OpenCode (ADR 0015, § 6, § 7 et § 9).
+
+## Projet et dossiers
+
+Console `net10.0`, dans la solution (dossier `/tools/`), `TreatWarningsAsErrors`, `IsPackable`
+faux, `UserSecretsId` fixe (`enx-netcord-testing-probe`). Quatre paquets : `NetCord` et
+`Microsoft.Extensions.Configuration{,.UserSecrets,.EnvironmentVariables}` (ADR 0015, § 1). La
+cible MSBuild `ProbeSourceRevision` ajoute le commit à la version (`-dirty` si l'arbre est
+modifié) ; le journal la porte.
+
+| Dossier | Rôle | Types principaux |
+| --- | --- | --- |
+| `Program.cs` | composition : seul fichier, avec `Live/`, qui nomme la fabrique | — |
+| `Cli/` | ligne de commande, dispatch, codes de sortie, services injectés | `CommandLine`, `ProbeApp`, `ProbeServices`, `IProbeConsole`, `IProbeSession`, `IConfigurationStore`, `ProbeRefusalException` |
+| `Commands/` | une classe par commande, contrôles avant exécution | `OfflineCommands`, `RunCommand`, `DoctorCommand`, `SweepCommand`, `ConfigureCommand`, `Preflight`, `GatewayPreflight` |
+| `Configuration/` | IDs et liste blanche, jamais de jeton | `ProbeConfiguration` |
+| `Live/` | **seule** fabrique des transports réels et des sources de configuration | `LiveSession`, `LiveConfigurationStore`, `SessionGuard` |
+| `Model/` | vocabulaire des scénarios : le plan comme données | `ScenarioBuilder`, `StepBuilder`, `Ref`, `SecretRef`, `ProbeRoute`, `ProbeJson`, `RestExpectation`, `ProbePlan`, `GatewayHandle`, `RawGatewayHandle`, `GatewayScope`, `RefList`, `Cost`, `Verdict` |
+| `Plan/` | rendu de `plan`, empreinte, coûts | `PlanRenderer`, `RequestDefaults`, `CostAnalyzer` |
+| `Rest/` | transport REST gardé | `ProbeHttpHandler`, `HandlerRestTransport`, `TargetPolicy`, `RestRuntime`, `ProbeCredentials`, `InvalidResponseBudget` |
+| `Gateways/` | capture Gateway, gardes, budget et espacement des `IDENTIFY` | `GatewayRuntime`, `IdentifyPacer`, `GatewayHostPolicy`, `HandleCapture`, `CapturingWebSocketConnection`, `CapturingGatewayCompression`, `RawGatewayConnection`, `GatewayFramePrivacy`, `GatewayJournal`, `RefusingRestRequestHandler`, `HandleLogger` |
+| `Execution/` | exécution d'un plan | `ScenarioRunner`, `RunState`, `RequestFactory`, `ExpectationEvaluator`, `JsonPath`, `GatewaySession`, `DispatchEvaluator`, `FrameEvaluator` |
+| `Journal/` | JSONL, masquage, résumé | `JournalWriter`, `Redactor`, `BodySanitizer`, `SummaryWriter`, `UserScrubber`, `LogLocator` |
+| `Scenarios/` | un fichier par point UR, catalogue écrit à la main | `IProbeScenario`, `ScenarioCatalog`, `UrNNN<Sujet>` |
+
+Scénarios livrés : UR-002, UR-004, UR-008, UR-011, UR-014, UR-017, UR-039.
+
+## Commandes
+
+`CommandLine.Parse` rend un `ProbeArgs` ou un message d'erreur ; `ProbeApp.RunAsync` appelle la
+commande et traduit les exceptions en code de sortie (`ExitCodes`).
+
+| Commande | Classe | Session réelle |
+| --- | --- | --- |
+| `list` | `OfflineCommands.List` | non |
+| `plan <UR-NNN> [--steps 1,3]` | `OfflineCommands.Plan` | non |
+| `report <journal.jsonl>` | `OfflineCommands.Report` (réécrit le `.md` voisin) | non |
+| `configure` | `ConfigureCommand` (`IConfigurationStore`) | fichier user-secrets, sans réseau ni jeton |
+| `doctor` | `DoctorCommand` | oui |
+| `run <UR-NNN>… [--steps …] [--out <dossier>] [--dry-run]` | `RunCommand` | oui, sauf `--dry-run` (rend les plans) |
+| `sweep` | `SweepCommand` | oui |
+
+- **Ligne de commande stricte** : nom de commande comparé avec la casse ; option inconnue,
+  répétée ou sans valeur, argument en trop ⇒ usage et code 2. `plan` prend exactement un ID
+  `UR-NNN` ; `run` refuse un ID répété, et `--steps` avec plusieurs scénarios.
+- **Codes de sortie** : 0 allée au bout, écarts compris ; 1 interrompue (`ProbeAbortException`,
+  `RedactionFailureException`, annulation, exception imprévue) ; 2 refus
+  (`ProbeRefusalException`, `ProbeConfigurationException`, erreur de plan `ScenarioException`,
+  ligne de commande).
+- Tout message écrit après l'ouverture d'une session passe par `ProbeServices.Report`, donc par
+  le balayage du `Redactor` de la session.
+- `list`, `plan` et `report` ne lisent ni configuration ni jeton : `plan` affiche les alias
+  (`$G1`, `{channel}`).
+
+## Fabrique unique et garde de session
+
+`Live/LiveSession.cs` est le seul fichier qui nomme `HttpClient`, `SocketsHttpHandler`,
+`ClientWebSocket`, `WebSocketConnectionProvider`, `GatewayClient`, `ShardedGatewayClient`,
+`BotToken`, les compressions de NetCord, `ConfigurationBuilder`, `AddUserSecrets`,
+`AddEnvironmentVariables` et `ReadKey` (ADR 0015, § 7, garde 6).
+
+- Trois entrées : `LiveConfigurationStore.Load`, `LiveConfigurationStore.Save` et
+  `LiveSession.OpenAsync`. Chacune commence par `SessionGuard.Require`, qui lève
+  `ProbeRefusalException` si `OPENCODE_SESSION_ID` est défini ou si l'entrée standard est
+  redirigée. `SessionGuard.Evaluate` est la décision pure, testée hors ligne.
+- `OpenAsync` charge la configuration, lit le jeton sans écho (`ReadSecret` ; un texte de moins
+  de 20 caractères ou avec une espace est refusé), puis construit `Redactor`,
+  `ProbeCredentials` (qui inscrit le jeton au registre), `TargetPolicy`, `RestRuntime`, le
+  `HttpClient` au-dessus de `ProbeHttpHandler` (sans redirection automatique, sans cookies, sans
+  délai global) et `LiveGatewayTransports`. Le jeton du second bot n'est demandé que si
+  `SessionRequest.NeedsSecondBot`.
+- `LiveGatewayTransports` (`IProbeGatewayTransports`) construit les clients NetCord et le
+  `RawClientSocket` (`IRawSocket`) ; il est créé une fois, après la garde.
+- Le reste du code ne reçoit que des interfaces : `IProbeSession`, `IProbeRestTransport`,
+  `IProbeGatewayTransports`, `IRawSocket`, `IGatewayClientHandle`, `IConfigurationStore`.
+- `LiveSessionIsolationTests` lit les sources (commentaires et chaînes blanchis) : noms de
+  transports et de sources de configuration présents dans ce seul fichier ; fabrique nommée
+  seulement par ce fichier et `Program.cs` ; les trois entrées commencent par la garde, aucun
+  transport n'est construit avant elle ; le projet de tests et les fichiers MSBuild ne nomment
+  ni transport, ni source, ni fabrique ; le décorateur enveloppe un provider reçu et n'en
+  construit pas.
+
+## Configuration
+
+`ProbeConfiguration.FromPairs` reçoit des paires `Section:Clé` (user-secrets, puis variables
+`ENX_PROBE_*`, qui l'emportent). Clés : tableau de l'ADR 0015, § 6 ; `KnownKeys` liste celles
+que `configure` demande.
+
+- Refus (`ProbeConfigurationException`) : une clé dont le dernier segment contient « token » ;
+  une valeur qui a la forme d'un jeton (`Redactor.TryFindLeak`) ; une clé d'ID
+  (`ApplicationId`, `SecondBot:ApplicationId`, `Guilds:*`, `Channels:*`, `Users:*`) qui n'est
+  pas un Snowflake de 15 à 20 chiffres.
+- Vues : `WhitelistedGuilds` (toutes les `Guilds:*`), `ConfiguredUsers`, `ConfiguredChannels`,
+  `Operator`, `NonGuildIds`, `Aliases` (ID → `$G1`, `$APP`…), `Missing(requires)`.
+- `ConfigureCommand` refuse une saisie qui ressemble à un jeton, valide l'ensemble fusionné
+  avant d'écrire, et n'écrit que les clés changées.
+
+## Contrôles avant exécution
+
+`RunCommand.RunAsync`, dans l'ordre : plans construits et coûts affichés ; session ouverte ;
+clés requises présentes (`Missing`) ; `Preflight.RunAsync` ; `GatewayPreflight.RunAsync` si un
+plan déclare un handle ; puis, par scénario, confirmation et exécution. Les requêtes de ces
+contrôles vont dans un `BufferedJournal`, rejoué après `run.start`.
+
+- `Preflight` : `GET /users/@me` (un bot), `GET /applications/@me` (l'application configurée),
+  `GET /users/@me/guilds?limit=200`. Avec `requireWhitelist` (`run`, `sweep`), une guilde hors
+  liste blanche fait refuser ; `doctor` le signale seulement.
+- `GatewayPreflight` : d'abord les intents privilégiés des handles NetCord (`GUILD_MEMBERS`,
+  `GUILD_PRESENCES`, `MESSAGE_CONTENT` : drapeau de l'intent ou sa variante limitée dans
+  `flags`), puis `GET /gateway/bot` ; refus si `session_start_limit.remaining` est inférieur à
+  la somme des `IDENTIFY` des plans plus `Reserve` (50). Rend `GatewayLimits`
+  (`Remaining`, `MaxConcurrency`). Les `intents` d'un `IDENTIFY` brut ne sont pas contrôlés.
+- Confirmation (`RunCommand.Confirm`) : `y`, ou l'ID du scénario à taper quand
+  `CostSummary.RequiresTypedConfirmation` (coût déclaré, effet d'application, plus de 2 min
+  d'attentes). Aucune option ne la saute.
+- `doctor` écrit son propre journal (`doctor-….jsonl`) et affiche : jeton et application,
+  guildes hors liste, `$G2` sans le bot, `$CH1` dans `$G1`, opérateur membre de `$G1`, intents
+  privilégiés, `remaining` et `max_concurrency`, shard de chaque guilde pour deux shards,
+  scénarios lançables.
+- `sweep` liste salons, rôles et commandes de guilde `probe-…` (`probe…` pour une commande) des
+  guildes du bot, puis les supprime après un `y` ; il écrit aussi son journal (`sweep-….jsonl`).
+
+## Transport REST
+
+`IProbeRestTransport.SendAsync(ProbeRestRequest)` rend un `ProbeRestResponse` (statut, en-têtes,
+corps, `Failure`, `JournalSeq`). Chemin réel : `HandlerRestTransport` (un `HttpMessageInvoker`)
+→ `ProbeHttpHandler`, seul point de sortie. Le transport attache à la requête sa description
+(`ProbeHttpHandler.RequestKey`) et un `ProbeRequestOutcome` ; **une requête sans description
+est refusée** (`ProbeGuardException`).
+
+Ordre dans `ProbeHttpHandler.SendAsync` :
+
+1. Hôte : URI absolue `https://discord.com/api/v10/…`, port par défaut, sans `userinfo`.
+2. Cibles : `TargetPolicy.Check` (ci-dessous).
+3. Jeton : `ProbeCredentials.HeaderFor(auth)`, ajouté ici seulement (`Bot …`, ou rien).
+4. Budget de réponses invalides épuisé ⇒ `ProbeAbortException`, sauf requête de nettoyage.
+5. Une requête à la fois (sémaphore), puis par tentative : attente (`PaceAsync`), envoi avec un
+   délai par tentative (`RestRuntime.AttemptTimeout`, 30 s), inscription des jetons de webhook
+   vus dans la réponse (`token`, URL `/webhooks/<id>/<jeton>`), entrée `rest`, mise à jour des
+   buckets.
+
+Règles d'envoi (`RestRuntime`) :
+
+| Règle | Valeur | Détail |
+| --- | --- | --- |
+| Espacement | `Pacing`, 250 ms | entre deux requêtes ; entrée `rest.wait`, cause `pacing` |
+| Bucket | par `METHOD route-avec-alias` | après `X-RateLimit-Remaining: 0`, attend `X-RateLimit-Reset-After` ; cause `bucket` |
+| 429 | `MaxRetries`, 3 reprises | attend `retry_after` (corps) ou `Retry-After` ; cause `429` ; pas de reprise si l'étape attend 429, si l'attente dépasse 5 min ou si le budget est épuisé ⇒ `RestFailure.RateLimited` |
+| Réponses invalides | `InvalidResponseBudget`, 100 par lancement | 401, 403 et 429 comptés |
+| 401 inattendu | arrêt | route authentifiée, hors nettoyage, statut non prévu par l'étape |
+| Réseau, délai | `RestFailure.Network` | jamais rejoué ; l'étape est `inconclusive` |
+| 5xx non prévu | `inconclusive` | jugé par `ScenarioRunner`, pas par le handler |
+
+`TargetPolicy.Check` lit chaque segment numérique du chemin, hors la sentinelle `1` : après
+`guilds/`, il doit être dans la liste blanche ; ailleurs, configuré, créé par la run
+(`AllowCreated`) ou capturé d'une réponse autorisée (`AllowCaptured`). S'y ajoutent : ban
+(`PUT`/`DELETE …/bans/{u}`) et expulsion (`DELETE …/members/{u}`) seulement sur un `Users:*`,
+jamais l'opérateur ; `POST /users/@me/channels` seulement vers un `Users:*`. Un refus rend
+`RestFailure.Refused` : la requête ne part pas, l'étape est `inconclusive`.
+
+`RequestFactory.Build` transforme un `ProbeRequestSpec` en `ProbeRestRequest` : résout les `Ref`
+et les `SecretRef` (un jeton altéré est dérivé et inscrit au registre à ce moment), remplace
+`<run>` par l'identifiant de la run, ajoute `allowed_mentions: {"parse": []}` aux messages
+(`RequestDefaults.WithAllowedMentions`, sauf `KeepAllowedMentions`), et dit au handler quels
+statuts l'étape prévoit.
+
+`User-Agent` : `DiscordBot (<UserAgentUrl>, <version>)`, l'URL par défaut étant neutre.
+
+## Modèle de scénario
+
+Un scénario implémente `IProbeScenario` (`Id`, `Title`, `Describe(ScenarioBuilder)`) et
+s'inscrit dans `ScenarioCatalog.Default`. `ScenarioPlans.Build` rend un `ProbePlan` immuable,
+sans réseau ni configuration. Une erreur de plan est une `ScenarioException`, visible dès
+`plan`. Exemple écrit pour ce fichier (ce n'est pas un scénario livré) :
+
+```csharp
+internal sealed class Ur900Example : IProbeScenario
+{
+    public string Id => "UR-900";
+    public string Title => "Pin a message: status and dispatches";
+
+    public void Describe(ScenarioBuilder scenario)
+    {
+        var channel = scenario.TempTextChannel(scenario.Guild("G1"), "ur900", replaces: "CH1");
+        var message = scenario.TempMessage(channel, "to pin");
+        var bot = scenario.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildMessages);
+
+        scenario.Step("1.connect", "connect before the pin").Connect(bot);
+
+        scenario.Step("1", "pin the message")
+            .Rest(HttpMethod.Put, $"/channels/{channel}/messages/pins/{message}")
+            .Expect(Expect.Status(204).Or("pin refused", Expect.Status(403).Code(50013)))
+            .ExpectDispatches(bot, window => window
+                .Scope(channel)
+                .InOrder(Dispatch.Named("MESSAGE_UPDATE").Where("pinned", Json.Is(true)))
+                .Never("MESSAGE_DELETE"));
+    }
+}
+```
+
+### Références
+
+- `Ref` : Snowflake symbolique. `RefKind` : `Configured` (`Guild`, `Channel`, `User`),
+  `Application`, `Bot` (lu par `Preflight`), `Unknown` (l'ID `1`), `Temporary`
+  (`TempTextChannel`, `TempMessage`), `Captured` (`Capture`, `CaptureIfCreated`,
+  `CaptureEach`, `Capture` d'un échange brut), `ShardGuild` (`GuildOnShard(shard, of)` : première
+  guilde de la liste blanche dont le bot est membre et qui tombe sur ce shard, résolue à
+  l'exécution).
+- `ProbeRoute` : chaîne interpolée dont les trous n'acceptent que `Ref` et `SecretRef` ;
+  `ProbeRoute.From(…)` pour un segment encodé. `Validate` refuse un segment littéral fait de
+  chiffres.
+- `ProbeJson` : JSON littéral à trous `Ref`, rendus en chaîne JSON entre guillemets ; aucun
+  trou `SecretRef`. `ProbeJson.FromLiteral` pour un corps construit. Une chaîne ou un nombre de
+  15 chiffres ou plus dans la partie littérale est une erreur de plan ; `Query(nom, texte)` et
+  `RawBody` refusent aussi un ID littéral.
+- `SecretRef` : `CaptureSecret(path, kind, out …)` ; `Altered()` rend un autre `SecretRef`, dont
+  la valeur (`RunState.Alter` : quatre derniers caractères changés) est inscrite au registre
+  sous l'alias de l'original suffixé `~altered`.
+- Une référence capturée utilisée avant l'étape qui la définit est une erreur de plan.
+- Ressources temporaires : créées avant l'étape 1 (`SetupResource`), nommées
+  `probe-<objet>-<run>`. `replaces: "CH1"` déclare la substitution générale.
+
+### Déclencheurs d'une étape
+
+`StepBuilder` : un seul déclencheur par étape (`StepTrigger`).
+
+| Déclencheur | Méthode | Notes |
+| --- | --- | --- |
+| `Rest` | `Rest(method, route, auth)` | avec `Json`, `RawBody`, `Query`, `Header` (`X-Audit-Log-Reason`, `X-Discord-Locale`, `Accept-Language`), `KeepAllowedMentions`, `Cleanup`, `Capture…`, `Observe`, `Expect` |
+| `Rest` en série | `Times(n)` (2 à 1 000) ou `ForEach(method, list, item => route)` | avec `CaptureEach`, `CleanupEach`, `ExpectLast` ; ni `Capture` ni `Cleanup` |
+| `Wait` | `Wait(duration, reason)` | attente réelle, entrée `rest.wait` de cause `scenario` |
+| `Connect` / `Disconnect` | `Connect(handle)`, `Disconnect(handle)` | handle déclaré par `scenario.Gateway(label, intents, shards)` (1 à 16 shards) |
+| `Raw` | `Raw(connection, exchange => …)` | connexion déclarée par `scenario.RawGateway(label, heartbeat)` |
+| `NotAutomated` | `NotAutomated(reason)` | toujours `inconclusive` ; peut porter `ExpectDispatches`, affiché « intended » et non évalué |
+
+`ExpectDispatches(handle, window => …)` s'ajoute à toute étape sauf `Raw` et sauf le
+`Disconnect` du handle lu. Seule une étape `Rest` prend corps, captures, relevés et attendu.
+
+### Attendus
+
+- `Expect.Status(n)` puis `Code`, `FieldError(path, code, message?)`, `FieldErrorPresent`,
+  `WithBody(path, Json.…)`, `Or(label, alternative)`. `Json` : `Is(long | string | bool | Ref)`,
+  `Null`, `Present`, `Absent`, `AbsentOrNull`. Chemins pointés simples (`JsonPath`), index de
+  tête compris (`[0].id`).
+- `ExpectationEvaluator` : attendu principal, puis chaque alternative ; une alternative
+  reconnue reste un `mismatch` qui la nomme.
+- `Verdict` : `Match`, `Mismatch`, `Inconclusive`, `Observed`. Verdict d'étape : le pire de ses
+  attentes (`VerdictExtensions.Worst` : mismatch, puis inconclusive, match, observed).
+
+### Portée Gateway dans le plan
+
+`GatewayScope.Validate` parcourt les étapes dans l'ordre. Erreurs de plan : `Connect` répété
+pour un handle ; `Disconnect` ou fenêtre sur un handle non connecté à cet endroit ; `Open`
+d'une connexion brute déjà ouverte ; envoi ou attente sur une connexion non ouverte (un
+`ExpectClose`, un `Abort` ou un `CloseClient` la ferme pour le plan) ; `SeqSpec.LastOf` d'une
+connexion jamais ouverte.
+
+### Coûts et rendu
+
+`CostAnalyzer.Analyze` déduit : requêtes (création et suppression des ressources temporaires,
+itérations et nettoyages de série compris), attentes (`Wait`, silence de chaque fenêtre,
+`Collect` et `Frame.Quiet`, 5,5 s par `IDENTIFY` après le premier), `IDENTIFY` (shards de
+chaque `Connect` plus frames `IDENTIFY` des échanges), effets d'application (écriture sur
+`/applications/…/commands`, `/users/@me`, `/applications/@me`). Le scénario déclare le reste :
+`Cost.Quota`, `Cost.Destructive`. Le compte porte sur le plan entier, même avec `--steps`.
+
+`PlanRenderer.Render` écrit le plan ; `PlanRenderer.Hash` est l'empreinte `plan_hash` : huit
+chiffres hexadécimaux du SHA-256 du plan **entier** rendu, quelle que soit la sélection
+`--steps`. Une suite de 64 caractères identiques ou plus est abrégée (`Abbreviate`).
+
+## Exécution d'un scénario
+
+`ScenarioRunner.RunAsync(plan, settings)`, avec un `RunState` (valeurs des `Ref` et des
+secrets) :
+
+1. `run.start`, puis rejeu des entrées des contrôles.
+2. `SetupAsync` : crée chaque ressource temporaire. La suppression est inscrite **avant** toute
+   écriture au journal ; un salon créé est déclaré à `GatewayFramePrivacy.TrustChannel`. Une
+   création coupée après le départ de la requête apparaît dans `leftovers` avec le geste
+   « run `sweep` ».
+3. Étapes sélectionnées (`ProbePlan.Select` : `--steps 3` choisit `3`, `3.a`, `3.b`). Pour
+   chacune : `step.start`, marque de la capture si l'étape a une fenêtre, déclencheur, fenêtre
+   de dispatchs, `step.end`. Après chaque étape, un arrêt demandé par la Gateway est levé
+   (`GatewayRuntime.ThrowIfFailed`).
+4. `finally` : `GatewaySession.ShutdownAsync` (connexions brutes, puis clients NetCord), puis
+   `UnwindAsync`, qui déroule le registre de nettoyage à l'envers, sans jeton d'annulation. Un
+   404 vaut `already-gone` ; un échec est écrit avec le geste manuel.
+5. `run.end`.
+
+Une étape qui échoue n'arrête pas le scénario : `RunState.Resolve` lève `UnresolvedException`
+pour une référence sans valeur, et l'étape qui en dépend est `inconclusive`. Annulation,
+`ProbeAbortException`, `RedactionFailureException` et toute autre exception donnent une run
+`aborted`, nettoyage fait.
+
+Étape `Rest` : captures définies et nettoyage de l'étape inscrit avant toute écriture au
+journal ; `CaptureIfCreated` ignore un refus. Série (`RunSeriesStepAsync`) : un `rest` par
+itération, **une** `expectation` pour l'étape (« all N iterations as expected », ou la première
+itération qui diffère, son rang et le nombre de celles qui diffèrent), plus une `expectation`
+`inconclusive` par cause (itération non résolue ou 5xx non prévu ; échec réseau, qui arrête la
+série). `Observe` écrit `nom[i]`.
+
+## Capture Gateway
+
+`GatewaySession` exécute les étapes Gateway d'une run sur un `GatewayRuntime`, créé par
+scénario : journal, `GatewayHostPolicy`, `GatewayFramePrivacy`, compte des `IDENTIFY`, étape
+courante, cause d'arrêt (`Fail`, `ThrowIfFailed`). Les deux voies écrivent les mêmes entrées
+(`GatewayJournal`), avec `transport` valant `netcord` ou `raw`.
+
+### Voie NetCord
+
+- `LiveGatewayTransports.CreateClient(GatewayClientSpec, HandleCapture)` construit un
+  `GatewayClient`, ou un `ShardedGatewayClient` si le handle a plusieurs shards, avec :
+  `CapturingWebSocketConnectionProvider` autour du `WebSocketConnectionProvider` de NetCord (un
+  par shard) ; `RestClientConfiguration.RequestHandler = new RefusingRestRequestHandler()` ;
+  `HandleLogger` ; pour le client shardé, `TotalShardCount` et `MaxConcurrency`, donc aucun
+  `GET /gateway/bot` par NetCord.
+- `RefusingRestRequestHandler.SendAsync` lève `ProbeGuardException` ; `AddDefaultHeader` ne
+  garde rien (le type n'a aucun champ).
+- `CapturingWebSocketConnection` délègue tout et journalise : `OpenAsync` (hôte contrôlé
+  d'abord), une entrée par frame (fragments réunis jusqu'à `EndOfMessage`), `CloseAsync`,
+  `Abort`, close du serveur (`by` : `server`, `client`, `error`). Avant de transmettre un op 2,
+  elle attend le créneau d'`IDENTIFY`, puis le compte ; s'il est refusé, elle abandonne la
+  connexion et lève.
+- `HandleCapture` garde, par handle, les frames reçues (`CapturedFrame`, avec `Dropped`) et les
+  closes ; `OnFrame` prend la décision de confidentialité, écrit l'entrée, autorise l'hôte du
+  `resume_gateway_url` d'un `READY`, arrête la run sur un `GUILD_CREATE` hors liste blanche.
+- `HandleLogger` écrit `netcord.log` pour un message de niveau `Warning` ou plus.
+
+`GatewaySession.ConnectAsync` : crée le client, le démarre, attend `READY` sur chaque shard
+pendant `ReadyBudget` (30 s plus 5,5 s par shard), puis, avec l'intent `GUILDS`, autant de
+`GUILD_CREATE` que les `READY` annoncent de guildes (15 s ; s'il en manque, `observation`
+« guilds after READY », sans échec). Sans `READY` : `inconclusive`, avec le close code. Un
+handle ne se connecte qu'une fois. `DisconnectAsync` ferme (1000) et attend la fin des
+connexions (10 s).
+
+**Compression** (UR-060). Chaque `Connect` essaie d'abord `GatewayCompressionMode.Uncompressed`
+(`compress=uncompressed`). Si aucune frame n'est arrivée et qu'une connexion s'est terminée, le
+client est disposé et reconstruit **une fois** en `ZLibStream` : `ZLibGatewayCompression`
+enveloppée par `CapturingGatewayCompression`, qui journalise chaque message décompressé (la
+connexion ne journalise alors plus les frames reçues). Une `observation`
+« compress=uncompressed » le dit. La première `Connect` réussie d'une run écrit l'`expectation`
+de sujet `gateway.compression` (`ReportCompression`) : `match` si `HELLO` puis `READY` sont
+arrivés en JSON texte sans close du serveur, `mismatch` sinon. Le premier essai n'a envoyé
+aucun `IDENTIFY`. L'outil ne distingue pas un refus de la compression d'une panne réseau.
+
+**Attentes sur une capture.** Toute attente passe par `HandleCapture.WaitUntilAsync`, qui lit la
+version avant d'évaluer la condition ; `WaitForChangeAsync` n'est appelée que par elle et par
+`CollectWindowAsync` (vérifié par `LiveSessionIsolationTests`). Un arrêt de la run réveille les
+attentes (`GatewayRuntime.OnFail`).
+
+### Fenêtres de dispatchs
+
+`DispatchWindowBuilder` : `Scope(ref…)`, `InOrder(…)`, `Never(…)`, `Or(label, …)`,
+`Window(quiet, max)` ; `Dispatch.Named(nom)` puis `Where(chemin de d, Json.…)`, `OnShard(n)`,
+`Observing(chemins)`.
+
+- La marque est prise **avant** le déclencheur (`GatewaySession.MarkOf`) ; sur une étape
+  `Connect`, la fenêtre part du début de la connexion.
+- `CollectWindowAsync` ferme la fenêtre après `Quiet` (2 s) sans dispatch **de la portée**,
+  `Max` (15 s) au plus, ou dès qu'une connexion du handle se termine.
+- Portée (`DispatchEvaluator.InScope`) : `guild_id`, `channel_id`, ou `id` d'un event
+  `CHANNEL_*` ou `GUILD_*`, parmi les `Ref` ; sans `Scope`, tout dispatch. Une frame `Dropped`
+  n'est jamais dans la portée.
+- `InOrder` : sous-suite ordonnée ; `Never` : aucun dispatch correspondant ; une alternative
+  reconnue reste un `mismatch`.
+- `mismatch` sans alternative alors qu'une connexion s'est terminée ⇒ `inconclusive`. Handle
+  non connecté ou déclencheur non exécuté ⇒ `inconclusive`.
+- Entrée `expectation` de sujet `gateway`, avec `window_ms` ; `Observing` écrit une
+  `observation` `NOM.chemin`.
+
+### Voie brute
+
+`RawGatewayConnection` au-dessus d'un `IRawSocket` : une tâche de lecture garde chaque
+événement (`RawEvent.Frame`, avec `Dropped`, ou `RawEvent.Close`) dans une file ; une connexion
+laissée ouverte ne perd rien.
+
+- `RawExchangeBuilder` : `Open(query?)`, `Send(frame)`, `Expect(…)` (`ExpectOp`,
+  `ExpectDispatch`, `ExpectClose`), `Collect(nom, durée)`, `Capture(path, out …)`, `Abort()`,
+  `CloseClient(code)`. `Frames` : `Identify(TokenKind, intents, shard)` (`.With(champ, json)`),
+  `Resume`, `Heartbeat`, `Op`, `Text`. `Frame` : `Op`, `Dispatch`, `Close`, `Quiet`.
+- `Open` n'ouvre que `wss://gateway.discord.gg/` suivi de la query du scénario
+  (`?v=10&encoding=json` par défaut) : un scénario ne choisit pas l'hôte.
+- **Jeton** : la frame décrit `TokenKind.Bot` ou `TokenKind.Invalid` ; `RenderFrame` lit le
+  vrai jeton par `ProbeCredentials.BotTokenForGateway`. `GatewayConstants.InvalidToken` a la
+  forme d'un jeton dont le premier segment encode l'ID `1` ; elle est inscrite au registre
+  (alias `invalid-token`) à la création de `GatewaySession`.
+- **Heartbeat** : pendant un échange (`BeginExchange` … `EndExchange`), l'outil ne bat pas.
+  Entre deux échanges, `HeartbeatLoopAsync` bat à 90 % de l'intervalle de `HELLO` et répond à
+  un op 1 ; ces frames et leurs op 11 portent `auto: true` et n'entrent dans aucune attente.
+  `RawHeartbeat.Manual` ne bat jamais.
+- **Attente** (`GatewaySession.ExpectAsync`) : lit l'événement suivant, 10 s au plus (la durée
+  pour `Frame.Quiet`) ; rien reçu ⇒ `inconclusive`. `IsSkippable` saute, sans les comparer : les
+  dispatchs (op 0) que l'attente ne nomme pas, sauf `READY` et `RESUMED` ; et **toute** frame
+  `Dropped`, même pour `Frame.Op(0)`, qui n'en saute aucune autre. Un autre opcode ou un close
+  n'est jamais sauté. Les frames sautées sont dans `skipped` et `observed_text`
+  (`(skipped: GUILD_CREATE ×2)`).
+- `Frame.Quiet(d)` : `match` si rien d'autre que des dispatchs sautés n'arrive pendant `d`.
+- `Collect` relève opcode et nom d'event, jamais un payload.
+- `Capture` lit la dernière frame comparée, jamais une frame `Dropped`
+  (`RawAction.CaptureFromLast`) ; `FrameEvaluator.Check` ne lit pas non plus le payload d'une
+  frame écartée.
+- Connexion fermée par le serveur entre deux échanges ⇒ échange suivant `inconclusive`, avec le
+  code et le `seq` du close.
+
+### Budget et espacement des `IDENTIFY`
+
+`GatewaySettings(PlannedIdentify, MaxConcurrency, IdentifySpacing, Slack)` : espacement de
+5,5 s (`DefaultSpacing`), `Slack` de 10.
+
+- **Ordre, sur les deux voies** : attendre le créneau (`WaitIdentifySpacingAsync`), compter
+  (`CountIdentify`), envoyer. Voie NetCord : dans `CapturingWebSocketConnection.SendAsync`,
+  donc aussi pour les shards suivants d'un `Connect` et les reconnexions de NetCord (NetCord
+  envoie une frame en un seul message : rien n'en est parti quand l'attente commence). Voie
+  brute : dans `RawGatewayConnection.SendAsync`.
+- **Compte** : `CountIdentify` refuse l'`IDENTIFY` qui porterait le total au-delà du plan plus
+  `Slack`, et tout `IDENTIFY` d'une run déjà en échec. Voie NetCord : frame journalisée
+  `refused: true`, connexion abandonnée. Voie brute : frame ni envoyée ni journalisée.
+  `run.end` porte `identify` (partis) et `identify_refused`. Le seuil d'arrêt vaut par
+  scénario.
+- **`IdentifyPacer`** : un par lancement, créé par `RunCommand` et passé au `GatewayRuntime` de
+  chaque scénario (sans pacer, le runtime crée le sien : les tests). Instants en durées
+  monotones depuis sa création (`TimeProvider.GetTimestamp`).
+  - `Reserve` : créneau de l'appelant, le plus tardif de « maintenant » et de la fin du créneau
+    précédent.
+  - `TryClaim` : au réveil, compare au dernier `IDENTIFY` réclamé et enregistre celui-ci, sous
+    un seul verrou ; écart trop court ⇒ rend le complément, que l'appelant attend avant de
+    recommencer.
+  - `Confirm` / `Unclaim` : appelés par `CountIdentify` selon qu'il accepte ou refuse. Un seul
+    emplacement d'annulation (`_undo`) suffit parce qu'`Unclaim` n'est atteint que run en
+    échec ; ne pas l'appeler ailleurs, ni ajouter un claim non suivi de `CountIdentify`.
+  - `Release` : rend le créneau d'une attente annulée s'il est encore le dernier réservé (le
+    jeton que NetCord passe à l'envoi est annulé quand la connexion tombe).
+- Une run en échec n'attend pas ; un échec pendant l'attente la termine.
+- Entrée `gateway.wait` : cause `identify-spacing` (créneau) ou `identify-spacing-late`
+  (complément, écrit à partir de 1 ms).
+- `plan` annonce 5,5 s par `IDENTIFY` après le premier d'un scénario ; l'attente du premier
+  après le scénario précédent n'y est pas comptée.
+
+### Gardes
+
+- **Hôte** (`GatewayHostPolicy.Check`) : URI `wss`, port par défaut, sans `userinfo`, hôte
+  `gateway.discord.gg` ou celui d'un `resume_gateway_url` (`wss`) reçu dans un `READY` de la
+  run, sur l'une ou l'autre voie. Chemin et query libres. Contrôle avant l'ouverture, dans le
+  décorateur et dans `RawGatewayConnection.OpenAsync`. Un refus **arrête la run**.
+- **`GUILD_CREATE` hors liste blanche** (`GatewayFramePrivacy.IsForeignGuildCreate`) : arrête la
+  run sur les deux voies ; la frame est journalisée sans payload.
+- Un arrêt est constaté au prochain contrôle, au plus tard à la fin de l'étape ; les connexions
+  sont fermées, puis le nettoyage REST est déroulé.
+
+### Payloads de tiers
+
+`GatewayFramePrivacy.DropReason(frame, inbound)` rend la raison pour laquelle le payload n'est
+pas écrit, ou `null`. L'entrée garde `op`, `t`, `s` et porte `dropped`.
+
+| Ordre | Cas | `dropped` |
+| --- | --- | --- |
+| 1 | frame reçue illisible (pas un objet JSON, ou plus de 64 niveaux) | `unreadable` |
+| 2 | autre qu'un dispatch avec un objet `d` | gardée |
+| 3 | dispatch de guilde (`guild_id`, ou `id` de `GUILD_CREATE`/`UPDATE`/`DELETE`) | gardé si la guilde est dans la liste blanche, sinon `foreign-guild` |
+| 4 | `READY`, `RESUMED` | gardés |
+| 5 | dispatch sans guilde qui nomme un compte inconnu | `foreign-dm` |
+| 6 | dispatch sans guilde, tous les comptes nommés connus | gardé |
+| 7 | dispatch sans guilde, aucun compte nommé, un salon | gardé si le salon est connu, sinon `unknown-private-channel` |
+
+- **Comptes connus** : le bot (`BotId`) et les `Users:*`. **Compte nommé** : objet utilisateur
+  (`id` et `username`), tout `id` sous une clé d'`AccountKeys` (`user`, `author`, `recipients`,
+  `mentions`, `member`), champ d'`AccountIdFields` ou clé finissant par `user_id` ou `user_ids`
+  (chaîne, nombre ou tableau). Parcours récursif ; au-delà de 32 niveaux, compte inconnu.
+- **Salon** : `channel_id`, ou `id` d'un `CHANNEL_*` autre que `CHANNEL_PINS_UPDATE`.
+  **Salons connus** : `Channels:*`, salons créés par la run (`TrustChannel`), salons **appris**
+  d'un dispatch gardé dont tous les acteurs de premier niveau (`author.id`, `user.id`,
+  `user_id`, `recipients[].id`) sont des comptes configurés. Une mention, un message cité, un
+  objet imbriqué ou le bot seul n'apprennent rien.
+- **Une décision par frame.** `DropReason` apprend, donc n'est pas idempotente : elle est
+  appelée une fois à la réception (`HandleCapture.OnFrame`, `RawGatewayConnection.Handle`) et
+  la réponse voyage (`GatewayJournal.Frame`, `CapturedFrame.Dropped`, `RawEvent.Frame.Dropped`).
+  Un nouveau chemin qui lit une frame reçue prend la décision de l'entrée.
+- Une frame écartée n'est jamais comparée ni capturée, sur aucune des deux voies. Un `Never`
+  ne dit donc rien d'un dispatch écarté : l'analyse lit les entrées qui portent `dropped`.
+- Une frame **envoyée** illisible reste journalisée en texte.
+
+## Journal
+
+`JournalWriter` : JSONL, une entrée par ligne, écrite et vidée aussitôt sous un verrou. Champs
+communs `seq`, `at` (UTC, milliseconde), `kind`, `step` ; un champ propre ne peut pas porter
+l'un de ces noms. Fichiers : `probe-logs/<ID>-<AAAAMMJJ>T<HHMMSS>Z.jsonl` et `.md`
+(`LogLocator` remonte jusqu'à `Enx.NetCord.Testing.slnx`) ; `--out` change le dossier.
+
+| `kind` | Champs propres |
+| --- | --- |
+| `run.start` | `scenario`, `title`, `tool_version`, `plan_hash`, `run_id`, `steps`, `aliases`, `bot`, `costs`, `deviations`, `replaces` |
+| `setup` | `resource`, `resource_kind`, `outcome`, `reason` |
+| `resource` | `alias`, `id`, `created` |
+| `step.start` / `step.end` | `title`, `trigger` ; `verdict`, `reason` |
+| `rest` | `attempt`, `via` (`raw`), `auth`, `method`, `route`, `path`, `query`, `request_headers`, `request_body`, `status`, `response_headers`, `response_body`, `elapsed_ms` |
+| `rest.wait` | `cause` (`429`, `bucket`, `pacing`, `scenario`), `wait_ms`, `global`, `scope` |
+| `gateway.open` / `gateway.close` | `conn`, `handle`, `shard`, `transport`, `uri` ; `code`, `description`, `by` |
+| `gateway.frame` | `conn`, `handle`, `shard`, `transport`, `dir`, `op`, `t`, `s`, `payload` ou `dropped`, `auto`, `refused` |
+| `gateway.wait` | `handle`, `cause`, `wait_ms` |
+| `expectation` | `subject` (`rest`, `gateway`, `gateway.raw`, `gateway.compression`), `expected`, `observed`, `expected_text`, `observed_text`, `verdict`, `alternative`, `reason`, `evidence` ; `handle`, `window_ms`, `skipped` |
+| `observation` | `name`, `path`, `value` |
+| `cleanup` | `resource`, `outcome` (`deleted`, `already-gone`, `failed`), `manual`, `evidence` |
+| `netcord.log` | `handle`, `level`, `message`, `exception` |
+| `redaction.failure` | `family`, `blocked_kind` |
+| `run.end` | `outcome`, `verdicts`, `invalid_responses`, `identify`, `identify_refused`, `quotas`, `leftovers`, `reason` |
+
+**Masquage** (`Redactor`, ADR 0015, § 5) :
+
+1. Registre : `Register(value, kind)` rend l'alias `<redacted:kind#n>` ; `RegisterAltered` pour
+   un jeton altéré. Inscrits : jetons des bots (`ProbeCredentials`), jeton invalide constant,
+   secrets capturés (`ScenarioRunner`), jetons altérés (`RunState.Resolve`), jetons de webhook
+   vus dans une réponse (`ProbeHttpHandler.RegisterSecrets`).
+2. Balayage : `Sweep` remplace toute valeur inscrite, des plus longues aux plus courtes. Il est
+   appliqué à chaque ligne du journal (`JournalWriter`), aux corps journalisés
+   (`BodySanitizer.Body`) et à la console (`ProbeServices.Report`, `WriterConsole.WriteLine`,
+   les `Say` des commandes).
+3. Fusible : `TryFindLeak` teste la forme des trois familles (`TokenFamily`) sur la ligne
+   balayée. S'il reste une forme, la ligne est remplacée par `redaction.failure` et
+   `RedactionFailureException` arrête la run. **Il n'est appelé que par `JournalWriter`** :
+   `ProbeServices.Report` et `WriteLine` balaient la console sans fusible, et `SummaryWriter`
+   non plus (le résumé est construit depuis le JSONL, déjà passé au fusible).
+
+Le motif du jeton de bot ne compte que si un suffixe de 23 à 27 caractères du premier segment
+se décode en chiffres ASCII (`AnySuffixDecodesToDigits`), ou si l'un des trois segments
+contient un caractère qui n'est pas une lettre : un nom .NET pointé fait de seules lettres
+n'est pas pris pour un jeton. Le même contrôle refuse une valeur de configuration et une saisie
+de `configure`.
+
+**Corps et en-têtes** (`BodySanitizer`) : en-têtes par liste d'inclusion (requête :
+`Content-Type`, `X-Audit-Log-Reason`, `X-Discord-Locale`, `Accept-Language` ; réponse :
+`Content-Type`, `Allow`, `Retry-After`, `X-RateLimit-*`), `Authorization` jamais écrit ; image
+en *data URI* remplacée par son type et sa taille ; corps de plus de 256 Kio tronqué, son
+`head` coupé avant le premier objet imbriqué laissé ouvert. Le balayage précède la troncature.
+
+**Résumé** (`SummaryWriter.Build`, relancé par `report`) : en-tête, tableau *étape / attendu /
+observé / verdict*, écarts, relevés, nettoyage. Les IDs connus deviennent leur alias, tout
+autre long nombre `<id>`. `UserScrubber` y remplace un objet utilisateur par son alias seul
+(`$Operator`, `$BOT`, ou `{user#n}` pour un compte non configuré), un membre sans `user` par
+`{member of …}`, une présence par `{presence of …}` ; la console de `run` passe par le même
+nettoyage, avec sa propre numérotation. Le JSONL reste complet.
+
+## Tests
+
+`tests/Enx.NetCord.Testing.Probe.Tests/` (xUnit v3), hors ligne : aucun transport réel, aucune
+source de configuration. Appuis : `TestSupport.cs` (`ScriptedTransport`, `StubHandler`,
+`MemoryJournal`, `VirtualTime`, `ScriptedConsole`, `FakeSession`, IDs et jetons synthétiques),
+`GatewayTestSupport.cs` (`ScriptedWebSocketConnection`, `ScriptedGatewayClient`, qui passe par
+le vrai décorateur, `ScriptedRawSocket`, `VirtualTimeTask.CompleteRealAsync`), `GatewayFixture`,
+`ScenarioHarness.cs`.
+
+| Sujet | Fichiers |
+| --- | --- |
+| Fabrique unique, garde, attentes sur capture | `Architecture/LiveSessionIsolationTests` |
+| Ligne de commande, configuration | `CommandLineTests`, `ConfigurationTests` |
+| Handler REST, cibles | `ProbeHttpHandlerTests` |
+| Masquage, résumé | `RedactionTests`, `SummaryTests` |
+| Plan, primitives, séries | `PlanTests`, `ScenarioPrimitivesTests`, `RawBodyAndOptionalCaptureTests`, `SeriesAndSetupTests` |
+| Exécution, nettoyage | `ScenarioRunnerTests`, `RunnerResilienceTests`, `RunCommandTests`, `ExpectationEvaluatorTests` |
+| Gateway : capture, fenêtres, voie brute | `GatewayCaptureTests`, `GatewayHandleTests`, `RawGatewayTests`, `GatewayScenarioTests`, `GatewayWaitTests` |
+| Budget, espacement, intents | `GatewayRunCommandTests`, `IdentifySpacingTests` |
+| Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests` |
+| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests` |
+
+Un test qui ne fait pas avancer l'horloge virtuelle porte un délai de garde (`Timeout`, 30 s au
+plus) ; les suites se lancent en Debug et en Release.
+
+## Hypothèses et observations
+
+| Point | Sujet | Où dans l'outil | Statut |
+| --- | --- | --- | --- |
+| UR-060 | la Gateway accepte `compress=uncompressed` | `expectation` `gateway.compression`, repli zlib | observé : accepté (réponse d'UR-002) ; « Réponse » d'UR-060 à renseigner |
+| UR-068 | choix de la capture Gateway (amendement 15C) | sections « Capture Gateway » | décision validée |
+| UR-069 | payload écarté jamais comparé ni capturé | « Payloads de tiers », `IsSkippable` | corrigé |
+
+## Écarts avec l'ADR 0015
+
+Aucun ne change une décision : ce que l'ADR décide et que le code n'a pas encore.
+
+| ADR 0015 | Code | Tâche |
+| --- | --- | --- |
+| § 2 : étape `NetCord`, `via: "netcord"` | pas de déclencheur ; `via` vaut toujours `raw` | MP-04 |
+| § 2 : multipart (`payload_json`, `files[n]`) | corps `application/json` seulement | MP-04, MP-04C |
+| § 4 : déclencheur `Human`, `.On(handle)`, consignes | absents ; les étapes à geste sont `NotAutomated` | MP-04 |
+| § 4 : `TempCategory`, `TempGuildCommand` | seuls `TempTextChannel` et `TempMessage` existent | MP-04 |
+| § 5 : entrée `human`, `since_interaction_ms`, jeton d'`INTERACTION_CREATE` inscrit au registre | absents | MP-04 |
+| § 5 : fusible sur « toute ligne sérialisée (JSONL, résumé, console) » | fusible sur le JSONL seul (`JournalWriter`) ; la console est balayée sans fusible ; le résumé vient du JSONL déjà passé au fusible | à créer par l'orchestrateur (console au fusible) |
+| § 8 : rejeu contre le fake | aucun ; l'outil ne référence pas `Enx.NetCord.Testing` | MP-06 |
+
+## À implémenter
+
+- **MP-04 — scénarios interactifs.**
+  - Déclencheur `Human` (règles : ADR 0015, § 4, « Étapes humaines ») : consigne en anglais,
+    fin sur un fait observable lu sur un handle connecté (`.On(handle)` rend le type dérivé,
+    pour chaîner `.Capture(…)`), délai de 5 min, passer ou interrompre ; seuls les gestes de
+    `Users:Operator` (ou `Users:Second`) comptent. Il remplace le déclencheur des étapes
+    « intended » **sans toucher à leur attendu**. Un `INTERACTION_CREATE` arrive quels que
+    soient les intents : un handle sans intent suffit à le recevoir.
+  - Déclencheur `NetCord` : son délégué reçoit un `RestClient` **distinct** du `client.Rest`
+    d'un handle Gateway, qui refuse tout. `ProbeHttpHandler` refuse une requête sans
+    description : le moyen le plus direct est un `IRestRequestHandler` de l'outil qui attache la
+    description de l'étape puis passe par `IProbeRestTransport`. Mêmes gardes, même journal,
+    `via: "netcord"`.
+  - `TempGuildCommand`, texte de consigne à trous `Ref`, multipart, jeton d'interaction inscrit
+    au registre à la lecture d'`INTERACTION_CREATE`, `since_interaction_ms`.
+- **MP-04-DM** : appeler `GatewayFramePrivacy.TrustChannel` sur le résultat d'un
+  `POST /users/@me/channels` vers un `Users:*`, avec le premier scénario qui écoute un DM ; ne
+  pas apprendre de salon d'une frame envoyée (`inbound: false`).
+- **MP-04B, MP-04C** : étapes humaines des scénarios livrés (UR-002 étapes 1 et 2, UR-017 3.d),
+  pièce jointe d'UR-011 4.c.
+- **MP-05** : UR-022 et étapes OAuth2 isolées, faisabilité sans jeton d'utilisateur.
+- **MP-06** : rejeu d'un plan contre le fake, REST d'abord, après un amendement de l'ADR 0015
+  (§ 8), qui tranchera la traduction du seed et la dépendance vers `Enx.NetCord.Testing`.
+  Faisabilité par l'API publique du fake :
+
+  | Composant | Faisable | Moyen, et ce qui manque |
+  | --- | --- | --- |
+  | Requête REST brute | oui | `discord.CreateRestClient()`, puis `RestClient.SendRequestAsync` avec un corps arbitraire |
+  | Réponse brute | oui, sans en-têtes | `discord.Recorded.Requests` : statut et corps JSON de chaque tentative |
+  | IDs | oui | les `Ref` du plan se résolvent contre le seed au lieu de la configuration |
+  | État de départ | en partie | `$G1`, `$CH1`, `$G2` sans le bot, opérateur : `discord.Seed` ; le reste d'une vraie guilde n'est pas reproduit |
+  | Attentes réelles | oui | une étape `Wait` avance le `TimeProvider` du fake |
+  | Gestes humains | au cas par cas | une traduction par type de geste (`discord.Interactions…`, `guild.RemoveMember(…)`) |
+  | Dispatchs | pas avant M3-10 | le journal des frames du fake est interne |
+
+  Coût : un transport REST vers le fake derrière `IProbeRestTransport`, un traducteur des
+  prérequis vers le seed, un normalisateur (horodatages, en-têtes de quota).
