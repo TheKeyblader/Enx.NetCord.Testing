@@ -137,12 +137,17 @@ public sealed class LiveSessionIsolationTests
         foreach (var transport in new[]
         {
             "new SocketsHttpHandler", "new HttpClient", "ReadKey", "new ConfigurationBuilder",
-            "new LiveGatewayTransports", "new GatewayClient(", "new ShardedGatewayClient(", "new WebSocketConnectionProvider(", "new BotToken(", "ClientWebSocket()",
+            "new LiveGatewayTransports", "new GatewayClient(", "new ShardedGatewayClient(", "new WebSocketConnectionProvider(", "new BotToken(",
         })
         {
             var at = code.IndexOf(transport, StringComparison.Ordinal);
             Assert.True(at < 0 || at > guard, $"'{transport}' appears before the first guard call");
         }
+
+        // The raw socket is built by a field initializer (`ClientWebSocket _socket = new();`) or a `new ClientWebSocket(`.
+        var socket = Regex.Match(code, @"ClientWebSocket\s+\w+\s*=\s*new\s*\(|new\s+(System\.Net\.WebSockets\.)?ClientWebSocket\s*\(");
+        Assert.True(socket.Success, "the pattern of the raw socket construction no longer matches: update this test");
+        Assert.True(socket.Index > guard, "the raw socket is built before the first guard call");
     }
 
     [Fact]

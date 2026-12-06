@@ -195,13 +195,10 @@ internal sealed class HandleCapture(string label, GatewayRuntime runtime)
     public void OnFrame(int connection, int shard, string direction, string text)
     {
         var frame = GatewayFrame.Parse(text);
-        if (direction == "out" && frame.Op == 2)
-        {
-            Runtime.CountIdentify();
-        }
+        var refused = direction == "out" && frame.Op == 2 && !Runtime.CountIdentify();
 
         var dropped = Runtime.Privacy.DropReason(frame) is not null;
-        var seq = GatewayJournal.Frame(Runtime.Journal, Runtime.CurrentStep, Runtime.Privacy, Label, connection, shard, "netcord", direction, frame);
+        var seq = GatewayJournal.Frame(Runtime.Journal, Runtime.CurrentStep, Runtime.Privacy, Label, connection, shard, "netcord", direction, frame, refused: refused);
         if (direction != "in")
         {
             return;

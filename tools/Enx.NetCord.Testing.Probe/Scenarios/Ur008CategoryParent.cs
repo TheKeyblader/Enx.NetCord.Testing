@@ -28,13 +28,14 @@ internal sealed class Ur008CategoryParent : IProbeScenario
 
         scenario.Costs(
             Cost.Destructive("creates, then deletes, about 60 channels of $G1: two categories, the 50 children of a third and a 51st attempt, a fourth category and its three children, one channel with messages"),
-            Cost.Quota("channels-create", 63, "no documented limit: Discord may rate-limit the creation of channels in a guild"));
+            Cost.Quota("channels-create", 61, "no documented limit: Discord may rate-limit the creation of channels in a guild"));
         scenario.Deviation("0.connect: the bot connects with GUILDS and GUILD_MESSAGES, not GUILDS alone: step 5 must be able to see a MESSAGE_DELETE for its absence to mean something");
         scenario.Deviation("2: the category that gets a parent and the one that would be its parent are two categories created by the run");
         scenario.Deviation("3: the 50 channels and the 51st are text channels of one category created by the run, sent as one series (3.b); the 51st attempt is the last iteration");
         scenario.Deviation("4: the category of three channels is created by the run; the position of each child is observed when it is created (4.b) and in its CHANNEL_UPDATE (4.c)");
         scenario.Deviation("5: the channel that holds messages is created by the run (5.a) and receives two messages of the bot (5.b)");
 
+        scenario.Deviation("4.c reads the dispatches of the three children and of the category only (the window is scoped to their IDs), whatever the order of the three CHANNEL_UPDATE");
         scenario.Deviation("a partial rerun (--steps) must include 0, which connects the bot: --steps 0,4 and not --steps 4, or the windows of dispatches are inconclusive");
 
         scenario.Step("0.connect", "connect the bot (GUILDS, GUILD_MESSAGES)").Connect(bot);
@@ -115,7 +116,7 @@ internal sealed class Ur008CategoryParent : IProbeScenario
             .Rest(HttpMethod.Delete, $"/channels/{categoryD}")
             .Expect(Expect.Status(200).WithBody("id", Json.Is(categoryD)))
             .ExpectDispatches(bot, window => window
-                .Scope(g1)
+                .Scope(kids.Items[0], kids.Items[1], kids.Items[2], categoryD)
                 .InOrder(Detached(), Detached(), Detached(), Deleted(categoryD))
                 .Or("CHANNEL_DELETE comes first", other2 => other2.InOrder(Deleted(categoryD), Detached(), Detached(), Detached()))
                 .Or("no CHANNEL_UPDATE for the children", other2 => other2.InOrder(Deleted(categoryD)).Never("CHANNEL_UPDATE"))

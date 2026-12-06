@@ -70,6 +70,7 @@ internal sealed class GatewayRuntime
     private readonly object _lock = new();
     private int _connections;
     private int _identify;
+    private int _refused;
     private DateTimeOffset? _lastIdentify;
     private string? _failure;
 
@@ -163,17 +164,36 @@ internal sealed class GatewayRuntime
         }
     }
 
-    /// <summary>Counts an <c>IDENTIFY</c> sent now; ten more than the plan stop the run.</summary>
-    public void CountIdentify()
+    /// <summary>The <c>IDENTIFY</c> the budget stopped before they left (they are not in <see cref="IdentifyCount"/>).</summary>
+    public int IdentifyRefused
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _refused;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Counts an <c>IDENTIFY</c> about to be sent; ten more than the plan stop the run. Returns <see langword="false"/> when the budget
+    /// refuses it: it is then counted as refused, not as sent, and the caller must not send it.
+    /// </summary>
+    public bool CountIdentify()
     {
         lock (_lock)
         {
+            if (_identify + 1 > Settings.PlannedIdentify + Settings.Slack)
+            {
+                _refused++;
+                _failure ??= $"{_identify + 1} IDENTIFY would have been sent, {Settings.Slack} more than the {Settings.PlannedIdentify} of the plan: the run stops (a client reconnecting in a loop?).";
+                return false;
+            }
+
             _identify++;
             _lastIdentify = Time.GetUtcNow();
-            if (_identify > Settings.PlannedIdentify + Settings.Slack)
-            {
-                _failure ??= $"{_identify} IDENTIFY were sent, {Settings.Slack} more than the {Settings.PlannedIdentify} of the plan: the run stops (a client reconnecting in a loop?).";
-            }
+            return true;
         }
     }
 

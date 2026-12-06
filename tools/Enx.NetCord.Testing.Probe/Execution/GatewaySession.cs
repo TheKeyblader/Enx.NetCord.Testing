@@ -12,10 +12,11 @@ namespace Enx.NetCord.Testing.Probe.Execution;
 internal static class GatewayConstants
 {
     /// <summary>
-    /// A token that belongs to no account, for the step that sends a wrong one (UR-039 step 1). It looks like a token (the base64 of an
-    /// ID, a stamp, a signature) so that Discord reads it as one; it is registered for masking before any frame carries it.
+    /// A token that belongs to no account, for the step that sends a wrong one (UR-039 step 1). It has the form of a token (the base64
+    /// of an ID, a stamp, a signature) so that Discord reads it as one and answers 4004; the ID it encodes is <c>1</c>, the snowflake that
+    /// names nobody, never an account. It is registered for masking before any frame carries it.
     /// </summary>
-    public static readonly string InvalidToken = string.Join('.', "MTAwMDAwMDAwMDAwMDAwMDAw", "Gaaaaa", "probe-not-a-token-of-any-account-0000");
+    public static readonly string InvalidToken = string.Join('.', "MQ", "Gaaaaa", "probe-not-a-token-of-any-account-0000");
 }
 
 /// <summary>
@@ -524,11 +525,34 @@ internal sealed class GatewaySession
         Action<string?> setReason)
     {
         var wait = expectation.Kind == FrameKind.Quiet ? expectation.Duration : FrameTimeout;
-        var received = await connection.NextAsync(wait, cancellationToken).ConfigureAwait(false);
+
+        // A valid IDENTIFY asks for GUILDS, so a GUILD_CREATE per guild follows READY (and a replay precedes RESUMED): the dispatches
+        // the expectation does not name are skipped, journaled and reported as skipped, not compared. READY and RESUMED are never
+        // skipped: they say which session the connection has.
+        var skipped = new List<string>();
+        RawEvent? received;
+        var started = _runtime.Time.GetTimestamp();
+        while (true)
+        {
+            var left = wait - _runtime.Time.GetElapsedTime(started);
+            received = left <= TimeSpan.Zero ? null : await connection.NextAsync(left, cancellationToken).ConfigureAwait(false);
+            if (received is RawEvent.Frame { Value: { Op: 0 } dispatch } && IsSkippable(expectation, dispatch))
+            {
+                skipped.Add(dispatch.Type ?? "?");
+                continue;
+            }
+
+            break;
+        }
+
+        var skippedText = skipped.Count == 0
+            ? string.Empty
+            : " (skipped: " + string.Join(", ", skipped.GroupBy(name => name).Select(g => g.Count() == 1 ? g.Key : $"{g.Key} ×{g.Count()}")) + ")";
+
         if (expectation.Kind == FrameKind.Quiet)
         {
             var quiet = received is null;
-            WriteExpectation(step, expectation, quiet ? "nothing" : DescribeEvent(received!), quiet ? Verdict.Match : Verdict.Mismatch, null, quiet ? null : $"{DescribeEvent(received!)} arrived within {GatewayRuntime.Seconds(wait)} s", received is null ? [] : [received.JournalSeq], new JsonObject { ["expected"] = expectation.Describe() }, new JsonObject());
+            WriteExpectation(step, expectation, (quiet ? "nothing" : DescribeEvent(received!)) + skippedText, quiet ? Verdict.Match : Verdict.Mismatch, null, quiet ? null : $"{DescribeEvent(received!)} arrived within {GatewayRuntime.Seconds(wait)} s", received is null ? [] : [received.JournalSeq], new JsonObject { ["expected"] = expectation.Describe() }, new JsonObject(), skipped);
             verdicts.Add(quiet ? Verdict.Match : Verdict.Mismatch);
             if (!quiet)
             {
@@ -540,21 +564,35 @@ internal sealed class GatewaySession
 
         if (received is null)
         {
-            var why = $"nothing arrived within {GatewayRuntime.Seconds(wait)} s";
-            WriteExpectation(step, expectation, null, Verdict.Inconclusive, null, why, [], new JsonObject { ["expected"] = expectation.Describe() }, new JsonObject());
+            var why = $"nothing arrived within {GatewayRuntime.Seconds(wait)} s{skippedText}";
+            WriteExpectation(step, expectation, skippedText.Trim(), Verdict.Inconclusive, null, why, [], new JsonObject { ["expected"] = expectation.Describe() }, new JsonObject(), skipped);
             verdicts.Add(Verdict.Inconclusive);
             setReason(why);
             return last;
         }
 
         var result = FrameEvaluator.Evaluate(expectation, received, reference => state.TryResolve(reference));
-        WriteExpectation(step, expectation, result.ObservedText, result.Verdict, result.Alternative, result.Reason, result.Evidence, result.Expected, result.Observed);
+        WriteExpectation(step, expectation, result.ObservedText + skippedText, result.Verdict, result.Alternative, result.Reason, result.Evidence, result.Expected, result.Observed, skipped);
         verdicts.Add(result.Verdict);
         setReason(result.Reason);
         return received is RawEvent.Frame frame ? frame.Value : last;
     }
 
-    private void WriteExpectation(ProbeStep step, FrameExpectation expectation, string? observedText, Verdict verdict, string? alternative, string? reason, IReadOnlyList<long> evidence, JsonObject expected, JsonObject observed) =>
+    /// <summary>
+    /// True for a dispatch that is not what the expectation waits for and that does not define the session (READY, RESUMED): the
+    /// <c>GUILD_CREATE</c> that follow a READY, the events a RESUME replays. An expectation of any dispatch (no name) skips none.
+    /// </summary>
+    private static bool IsSkippable(FrameExpectation expectation, GatewayFrame dispatch)
+    {
+        if (dispatch.Type is null or "READY" or "RESUMED")
+        {
+            return false;
+        }
+
+        return !(expectation.Kind == FrameKind.Op && expectation.Code == 0 && (expectation.Type is null || expectation.Type == dispatch.Type));
+    }
+
+    private void WriteExpectation(ProbeStep step, FrameExpectation expectation, string? observedText, Verdict verdict, string? alternative, string? reason, IReadOnlyList<long> evidence, JsonObject expected, JsonObject observed, IReadOnlyList<string> skipped) =>
         _journal.Write("expectation", step.Number, new JsonObject
         {
             ["subject"] = "gateway.raw",
@@ -566,6 +604,7 @@ internal sealed class GatewaySession
             ["verdict"] = verdict.ToJournal(),
             ["alternative"] = alternative,
             ["reason"] = reason,
+            ["skipped"] = skipped.Count == 0 ? null : new JsonArray([.. skipped.Select(name => (JsonNode?)JsonValue.Create(name))]),
             ["evidence"] = new JsonArray([.. evidence.Where(seq => seq != 0).Select(seq => (JsonNode?)JsonValue.Create(seq))]),
         });
 

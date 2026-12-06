@@ -122,6 +122,7 @@ internal sealed class Ur017Pins : IProbeScenario
         scenario.Step("3.c", "pin the system message \"pinned a message\" (type 6)")
             .Rest(HttpMethod.Put, $"/channels/{channel}/messages/pins/{system}")
             .Expect(Expect.Status(400).Code(50021)
+                .Or("the limit is checked first", Expect.Status(400).Code(30003))
                 .Or("50021 as a 403", Expect.Status(403).Code(50021))
                 .Or("accepted", Expect.Status(204)));
 

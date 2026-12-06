@@ -251,6 +251,11 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
             _runtime.Hosts.AllowResumeUrl(ready["resume_gateway_url"]?.ToString());
         }
 
+        if (_runtime.Privacy.IsForeignGuildCreate(frame))
+        {
+            _runtime.Fail("A GUILD_CREATE for a guild outside the whitelist arrived: the run stops (the bot must be a member of the guilds of the whitelist only).");
+        }
+
         var automatic = _handle.Heartbeat == RawHeartbeat.AutomaticBetweenExchanges && !_inExchange;
         if (frame.Op == 11 && automatic && Interlocked.CompareExchange(ref _pendingAutoAcks, 0, 0) > 0)
         {

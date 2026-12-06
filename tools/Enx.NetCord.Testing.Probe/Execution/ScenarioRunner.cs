@@ -118,6 +118,7 @@ internal sealed class ScenarioRunner(
             ["verdicts"] = CountsObject(counts),
             ["invalid_responses"] = budget.Count,
             ["identify"] = gateway?.Runtime.IdentifyCount ?? 0,
+            ["identify_refused"] = gateway?.Runtime.IdentifyRefused ?? 0,
             ["quotas"] = Strings(plan.DeclaredCosts.OfType<QuotaCost>().Select(q => $"{q.Name}: {q.Amount} ({q.Limit})")),
             ["leftovers"] = Strings(failures),
         };

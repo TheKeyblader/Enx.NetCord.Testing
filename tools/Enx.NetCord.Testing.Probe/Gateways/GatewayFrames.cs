@@ -94,7 +94,8 @@ internal static class GatewayJournal
         string transport,
         string direction,
         GatewayFrame frame,
-        bool auto = false)
+        bool auto = false,
+        bool refused = false)
     {
         var fields = new JsonObject
         {
@@ -119,6 +120,11 @@ internal static class GatewayJournal
         if (auto)
         {
             fields["auto"] = true;
+        }
+
+        if (refused)
+        {
+            fields["refused"] = true;
         }
 
         return journal.Write("gateway.frame", step, fields);

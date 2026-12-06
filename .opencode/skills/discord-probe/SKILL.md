@@ -465,6 +465,13 @@ sans closing (la session reste reprenable), `CloseClient(1000)` ferme (1000 et 1
 **Heartbeat** : pendant un échange, l'outil ne bat pas ; entre deux échanges il bat à 90 % de l'intervalle de `HELLO` (frames `auto: true`) et répond à un op 1 ;
 `RawHeartbeat.Manual` ne bat jamais. Une connexion fermée par le serveur entre deux échanges rend l'échange suivant `inconclusive` (code et `seq` du closing). Un délai
 d'attente d'une frame est **10 s** : rien reçu ⇒ `inconclusive` (jamais `mismatch`).
+**Dispatchs sautés** : un `IDENTIFY` valide demande `GUILDS`, donc un `GUILD_CREATE` par guilde suit le `READY` (et un `RESUME` rejoue des
+événements avant `RESUMED`). Une attente (`Expect`) saute, sans les comparer, les dispatchs op 0 qu'elle ne nomme pas, **sauf `READY` et `RESUMED`**
+(qui disent quelle session la connexion a : un `READY` attendu à la place de `RESUMED` est un `mismatch`) ; une attente « un dispatch quelconque »
+(`Frame.Op(0)`) n'en saute aucun. Ils restent journalisés (`gateway.frame`), sont listés dans le champ `skipped` de l'`expectation` et dans son `observed_text`
+(`(skipped: GUILD_CREATE ×2)`) : à lire à l'analyse, surtout pour `Frame.Quiet`, qui ne regarde ni les dispatchs sautés ni les `op 11` automatiques.
+Un `GUILD_CREATE` hors liste blanche arrête la run sur la voie brute comme sur la voie NetCord. `run.end` porte `identify` (envoyés) et `identify_refused`
+(coupés par le budget avant de partir).
 
 **Budget d'`IDENTIFY`** (ADR 0015 § 3) : le plan compte `Connect` (shards) + frames `IDENTIFY` des échanges bruts ; `plan` l'affiche dans `costs` (`N IDENTIFY`) ; chaque
 `IDENTIFY` annoncé ajoute **5,5 s** d'attente au coût ; `run` lit `GET /gateway/bot` et **refuse** si `session_start_limit.remaining < plan + 50` ; à

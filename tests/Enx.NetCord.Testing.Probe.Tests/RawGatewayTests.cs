@@ -141,6 +141,151 @@ public sealed class RawGatewayTests
     }
 
     [Fact]
+    public async Task Exchange_TheGuildCreateThatFollowReady_AreSkippedBeforeAClosing_NotComparedWithIt()
+    {
+        var fixture = new GatewayFixture();
+        fixture.Transports.OnSocket = (index, socket) =>
+        {
+            socket.Push(Wire.Hello());
+            _ = Task.Run(async () =>
+            {
+                await socket.WaitForSentAsync(1, CancellationToken.None);
+                socket.Push(Wire.Ready("session-5", 1, Ids.G1));
+                socket.Push(Wire.GuildCreate(Ids.G1, 2));
+                socket.Push(Wire.GuildCreate(Ids.G1, 3));
+                await socket.WaitForSentAsync(2, CancellationToken.None);
+                socket.PushClose(4005);
+            });
+        };
+        var plan = GatewayFixture.Plan(s =>
+        {
+            var g = s.RawGateway("G");
+            s.Step("5.a", "IDENTIFY twice").Raw(g, e => e.Open().ExpectOp(10)
+                .Send(Frames.Identify()).ExpectDispatch("READY")
+                .Send(Frames.Identify()).Expect(Frame.Close(4005)));
+        });
+
+        await fixture.RunAsync(plan);
+
+        Assert.Equal("match", fixture.Verdicts()["5.a"]);
+        var close = fixture.Expectations("5.a").Last();
+        Assert.Contains("skipped: GUILD_CREATE ×2", close["observed_text"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Equal(["GUILD_CREATE", "GUILD_CREATE"], close["skipped"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
+        Assert.Equal(3, fixture.Journal.Of("gateway.frame").Count(f => f["dir"]!.GetValue<string>() == "in" && f["op"]!.GetValue<int>() == 0));
+    }
+
+    [Fact]
+    public async Task Exchange_QuietAfterAnIdentify_IgnoresTheGuildCreate_ButNotAnotherFrame()
+    {
+        var fixture = new GatewayFixture();
+        fixture.Transports.OnSocket = (index, socket) =>
+        {
+            socket.Push(Wire.Hello());
+            _ = Task.Run(async () =>
+            {
+                await socket.WaitForSentAsync(1, CancellationToken.None);
+                socket.Push(Wire.Ready("session-4", 1, Ids.G1));
+                socket.Push(Wire.GuildCreate(Ids.G1, 2));
+                if (index == 1)
+                {
+                    socket.Push("""{"op":9,"d":false}""");
+                }
+            });
+        };
+        var plan = GatewayFixture.Plan(s =>
+        {
+            var quiet = s.RawGateway("E");
+            var noisy = s.RawGateway("F");
+            s.Step("4.a", "identify").Raw(quiet, e => e.Open().ExpectOp(10).Send(Frames.Identify()).ExpectDispatch("READY"));
+            s.Step("4.b", "identify").Raw(noisy, e => e.Open().ExpectOp(10).Send(Frames.Identify()).ExpectDispatch("READY"));
+            s.Step("4.c", "quiet").Raw(quiet, e => e.Expect(Frame.Quiet(TimeSpan.FromSeconds(3))));
+            s.Step("4.d", "quiet").Raw(noisy, e => e.Expect(Frame.Quiet(TimeSpan.FromSeconds(3))));
+        });
+
+        await fixture.RunAsync(plan);
+
+        Assert.Equal("match", fixture.Verdicts()["4.c"]);
+        Assert.Equal("mismatch", fixture.Verdicts()["4.d"]);
+        Assert.Contains("op 9", fixture.Expectations("4.d").Last()["observed_text"]!.GetValue<string>(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Exchange_TheReplayBeforeResumed_IsSkipped_ButAReadyInsteadOfResumedIsAMismatch()
+    {
+        var fixture = new GatewayFixture();
+        fixture.Transports.OnSocket = (index, socket) =>
+        {
+            socket.Push(Wire.Hello());
+            _ = Task.Run(async () =>
+            {
+                await socket.WaitForSentAsync(1, CancellationToken.None);
+                socket.Push(Wire.Dispatch("MESSAGE_CREATE", 2, "{}"));
+                socket.Push(index == 0 ? """{"op":0,"s":3,"t":"RESUMED","d":{}}""" : Wire.Ready("new-session", 1));
+            });
+        };
+        var plan = GatewayFixture.Plan(s =>
+        {
+            var j = s.RawGateway("J");
+            var h = s.RawGateway("H");
+            s.Step("8.b", "resume").Raw(j, e => e.Open().ExpectOp(10).Send(Frames.Resume(TokenKind.Bot, s.Unknown, SeqSpec.Literal(1))).Expect(Frame.Dispatch("RESUMED").Where("s", Json.Present)));
+            s.Step("5.b", "resume").Raw(h, e => e.Open().ExpectOp(10).Send(Frames.Resume(TokenKind.Bot, s.Unknown, SeqSpec.Literal(1))).Expect(Frame.Dispatch("RESUMED")));
+        });
+
+        await fixture.RunAsync(plan);
+
+        Assert.Equal("match", fixture.Verdicts()["8.b"]);
+        Assert.Contains("skipped: MESSAGE_CREATE", fixture.Expectations("8.b").Last()["observed_text"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Equal("mismatch", fixture.Verdicts()["5.b"]);
+    }
+
+    [Fact]
+    public async Task Run_AGuildCreateOutsideTheWhitelistOnARawConnection_StopsTheRun()
+    {
+        var fixture = new GatewayFixture();
+        fixture.Transports.OnSocket = (_, socket) =>
+        {
+            socket.Push(Wire.Hello());
+            socket.Push(Wire.GuildCreate("999999999999999999", 2));
+        };
+        var plan = GatewayFixture.Plan(s =>
+        {
+            var a = s.RawGateway("A");
+            s.Step("1", "open").Raw(a, e => e.Open().ExpectOp(10));
+            s.Step("2", "wait").Wait(TimeSpan.FromSeconds(1), "let it arrive");
+            s.Step("3", "never run").Wait(TimeSpan.FromSeconds(1), "after the stop");
+        });
+
+        var outcome = await fixture.RunAsync(plan);
+
+        Assert.False(outcome.Completed);
+        Assert.Contains("GUILD_CREATE", outcome.AbortReason, StringComparison.Ordinal);
+        Assert.DoesNotContain("3", fixture.Verdicts().Keys);
+        Assert.DoesNotContain("999999999999999999", fixture.Journal.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Identify_RefusedByTheBudget_IsCountedAsRefusedAndNotAsSent()
+    {
+        var fixture = new GatewayFixture(plannedIdentify: 1, slack: 0);
+        fixture.Transports.OnSocket = Server();
+        var plan = GatewayFixture.Plan(s =>
+        {
+            var a = s.RawGateway("A");
+            s.Step("1", "two identify").Raw(a, e => e.Open().ExpectOp(10).Send(Frames.Identify()).Send(Frames.Identify()));
+        });
+
+        var outcome = await fixture.RunAsync(plan);
+
+        Assert.False(outcome.Completed);
+        Assert.Equal(1, fixture.Runtime.IdentifyCount);
+        Assert.Equal(1, fixture.Runtime.IdentifyRefused);
+        Assert.Single(fixture.Transports.Sockets[0].Sent);
+        var end = fixture.Journal.Of("run.end").Single();
+        Assert.Equal(1, end["identify"]!.GetValue<int>());
+        Assert.Equal(1, end["identify_refused"]!.GetValue<int>());
+    }
+
+    [Fact]
     public async Task Exchange_AConnectionTheServerClosedBetweenTwoExchanges_IsInconclusiveWithItsCloseCodeAndSeq()
     {
         var fixture = new GatewayFixture();
@@ -172,7 +317,7 @@ public sealed class RawGatewayTests
             socket.Push(Wire.Hello());
             if (index == 1)
             {
-                socket.Push(Wire.Dispatch("MESSAGE_CREATE", 3, "{}"));
+                socket.Push("""{"op":9,"d":false}""");
             }
         };
         var plan = GatewayFixture.Plan(s =>
@@ -187,7 +332,7 @@ public sealed class RawGatewayTests
 
         Assert.Equal("match", fixture.Verdicts()["4.a"]);
         Assert.Equal("mismatch", fixture.Verdicts()["4.b"]);
-        Assert.Contains("MESSAGE_CREATE", fixture.Expectations("4.b").Last()["observed_text"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Contains("op 9", fixture.Expectations("4.b").Last()["observed_text"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 
     private static async Task UntilAsync(Func<bool> condition)
