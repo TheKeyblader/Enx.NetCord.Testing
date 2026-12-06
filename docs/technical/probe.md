@@ -597,7 +597,8 @@ Aucun ne change une décision : ce que l'ADR décide et que le code n'a pas enco
     fin sur un fait observable lu sur un handle connecté (`.On(handle)` rend le type dérivé,
     pour chaîner `.Capture(…)`), délai de 5 min, passer ou interrompre ; seuls les gestes de
     `Users:Operator` (ou `Users:Second`) comptent. Il remplace le déclencheur des étapes
-    « intended » **sans toucher à leur attendu**.
+    « intended » **sans toucher à leur attendu**. Un `INTERACTION_CREATE` arrive quels que
+    soient les intents : un handle sans intent suffit à le recevoir.
   - Déclencheur `NetCord` : son délégué reçoit un `RestClient` **distinct** du `client.Rest`
     d'un handle Gateway, qui refuse tout. `ProbeHttpHandler` refuse une requête sans
     description : le moyen le plus direct est un `IRestRequestHandler` de l'outil qui attache la
