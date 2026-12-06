@@ -1057,9 +1057,26 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : ajuster `FindMessageOfInteractionUnderLock`, `WebhookRoutes.ToError`, le test et les notes.
 - **Réponse** : _(à remplir)_
 
-### UR-060 — Gateway réelle : `compress=uncompressed` accepté (`test-manuel`)
+### UR-076 — ADR 0015 : longueur gardée à ~950 lignes, texte de sûreté intact (`décision`)
 
 - **Statut** : Ouvert
+- **Origine** : DOC-03 (migration de l'ADR 0015 vers `docs/technical/probe.md`, 2 210 ⇒ 951 lignes)
+- **Concerne** : `docs/adr/0015-real-discord-probe-tool.md` § 6, § 7, § 9
+- **Décision** : la cible de ~600 lignes n'est pas atteinte parce que les § 6, § 7 et § 9 (règles
+  de sûreté) sont gardés mot pour mot. Une tâche DOC-03B pourrait retirer du § 9 la copie YAML
+  des permissions (le fichier d'agent fait foi) et le récit de MP-00, soit ~80 lignes, avec une
+  revue complète. Recommandé et retenu : ne pas le faire, le gain est faible face au risque de
+  retoucher un texte de sûreté.
+- **Réponse** : _(à remplir)_
+
+## Traités
+
+> Lot du 2026-12-06 (2) : les huit décisions en attente (UR-066 à UR-068, UR-070 à UR-074) ont
+> été validées en session telles que recommandées.
+
+### UR-060 — Gateway réelle : `compress=uncompressed` accepté (`test-manuel`)
+
+- **Statut** : Traité (2026-12-06), tranché par la sonde
 - **Origine** : MP-ADR-15 ; ADR 0015 § 3
 - **Concerne** : capture Gateway de l'outil de sonde (MP-03)
 - **Hypothèse** : la vraie Gateway accepte `compress=uncompressed` (valeur que NetCord met dans
@@ -1067,12 +1084,9 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Procédure** : premier lancement d'un scénario de MP-03 (`run UR-017`, par exemple).
 - **Résultat attendu** : `HELLO` puis `READY` reçus en JSON texte, sans close.
 - **Si différent** : repli par décorateur d'`IGatewayCompression` (ADR 0015 § 3).
-- **Réponse** : _(à remplir)_
-
-## Traités
-
-> Lot du 2026-12-06 (2) : les huit décisions en attente (UR-066 à UR-068, UR-070 à UR-074) ont
-> été validées en session telles que recommandées.
+- **Réponse** : Observé le 2026-12-06 (sonde) : `compress=uncompressed` accepté sur les quatre
+  lancements de MP-RUN-03 (UR-017, UR-039, UR-008, UR-002), JSON texte reçu, repli zlib jamais
+  déclenché. Reporté par l'orchestrateur après DOC-03.
 
 ### UR-075 — Documentation : ADR figées, dossier technique pour la conception interne (`décision`)
 
@@ -1232,7 +1246,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 ### UR-069 — Sonde, voie brute : un payload écarté du journal peut y entrer par une attente (`info`)
 
 - **Statut** : Traité (2026-12-06), corrigé par MP-03C
-- **Origine** : relecture de MP-ADR-15C ; amendement 15C de l'ADR 0015, § 6 (Limite)
+- **Origine** : relecture de MP-ADR-15C ; amendement 15C de l'ADR 0015, § 6
 - **Concerne** : `GatewaySession.ExpectAsync`, `FrameEvaluator.Check`, `Capture` après une attente brute
 - **Information** : sur la voie brute, une attente qui nommait un dispatch d'une guilde hors liste
   blanche ou un message privé d'un tiers (ou `Frame.Op(0)`) le comparait, et pouvait écrire la
