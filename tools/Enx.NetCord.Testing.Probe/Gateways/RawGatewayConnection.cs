@@ -12,7 +12,8 @@ internal abstract record RawEvent(long JournalSeq)
     /// <param name="Value">The frame.</param>
     /// <param name="JournalSeq">The <c>seq</c> of its <c>gateway.frame</c> entry.</param>
     /// <param name="Dropped">
-    /// True when the journal does not carry its payload (a guild outside the whitelist, a private message of a third party): an exchange
+    /// True when the journal does not carry its payload (a guild outside the whitelist, a private dispatch of a third party, a frame that cannot be
+    /// read), the decision taken once when the frame was received (<see cref="GatewayFramePrivacy.DropReason"/> learns, never ask it again): an exchange
     /// never compares it and never captures a value of it, or the value would reach an <c>expectation</c> or a <c>resource</c> (ADR 0015 section 6).
     /// </param>
     internal sealed record Frame(GatewayFrame Value, long JournalSeq, bool Dropped) : RawEvent(JournalSeq);
@@ -122,7 +123,7 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
             }
         }
 
-        GatewayJournal.Frame(_runtime.Journal, _runtime.CurrentStep, _runtime.Privacy, _handle.Label, _connection, 0, "raw", "out", frame);
+        GatewayJournal.Frame(_runtime.Journal, _runtime.CurrentStep, _runtime.Privacy.DropReason(frame, inbound: false), _handle.Label, _connection, 0, "raw", "out", frame);
         await _socket.SendTextAsync(text, cancellationToken).ConfigureAwait(false);
     }
 
@@ -265,15 +266,17 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
             _runtime.Fail("A GUILD_CREATE for a guild outside the whitelist arrived: the run stops (the bot must be a member of the guilds of the whitelist only).");
         }
 
+        // The rule is asked ONCE per frame: it learns as the run goes on, and the journal, the event and the capture must agree.
+        var dropReason = _runtime.Privacy.DropReason(frame);
         var automatic = _handle.Heartbeat == RawHeartbeat.AutomaticBetweenExchanges && !_inExchange;
         if (frame.Op == 11 && automatic && Interlocked.CompareExchange(ref _pendingAutoAcks, 0, 0) > 0)
         {
             Interlocked.Decrement(ref _pendingAutoAcks);
-            GatewayJournal.Frame(_runtime.Journal, _runtime.CurrentStep, _runtime.Privacy, _handle.Label, _connection, 0, "raw", "in", frame, auto: true);
+            GatewayJournal.Frame(_runtime.Journal, _runtime.CurrentStep, dropReason, _handle.Label, _connection, 0, "raw", "in", frame, auto: true);
             return;
         }
 
-        var seq = GatewayJournal.Frame(_runtime.Journal, _runtime.CurrentStep, _runtime.Privacy, _handle.Label, _connection, 0, "raw", "in", frame);
+        var seq = GatewayJournal.Frame(_runtime.Journal, _runtime.CurrentStep, dropReason, _handle.Label, _connection, 0, "raw", "in", frame);
         if (frame.Op == 1 && automatic)
         {
             // The server asks for a heartbeat between two exchanges: answer it, the exchange never sees it.
@@ -287,7 +290,7 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
             _heartbeat = Task.Run(() => HeartbeatLoopAsync(TimeSpan.FromMilliseconds(milliseconds * HeartbeatShare), _stop.Token), CancellationToken.None);
         }
 
-        _events.Writer.TryWrite(new RawEvent.Frame(frame, seq, _runtime.Privacy.DropReason(frame) is not null));
+        _events.Writer.TryWrite(new RawEvent.Frame(frame, seq, dropReason is not null));
     }
 
     private async Task HeartbeatLoopAsync(TimeSpan interval, CancellationToken cancellationToken)
@@ -320,7 +323,7 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
         {
             var text = new JsonObject { ["op"] = 1, ["d"] = LastSequence }.ToJsonString();
             Interlocked.Increment(ref _pendingAutoAcks);
-            GatewayJournal.Frame(_runtime.Journal, _runtime.CurrentStep, _runtime.Privacy, _handle.Label, _connection, 0, "raw", "out", GatewayFrame.Parse(text), auto: true);
+            GatewayJournal.Frame(_runtime.Journal, _runtime.CurrentStep, null, _handle.Label, _connection, 0, "raw", "out", GatewayFrame.Parse(text), auto: true);
             await _socket.SendTextAsync(text, _stop.Token).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is OperationCanceledException or System.Net.WebSockets.WebSocketException or ObjectDisposedException or InvalidOperationException)

@@ -132,6 +132,14 @@ internal sealed class IdentifyPacer(TimeProvider time)
         }
     }
 
+    // Invariant of _undo (MP-03D): there is ONE undo slot, shared by every claim of the launch, and that is enough because Unclaim is only
+    // reachable once the run has failed (GatewayRuntime.CountIdentify calls it in its two refusals, both with the failure set), after which
+    // no IDENTIFY is claimed or sent any more. Every other claim ends in Confirm, which empties the slot. A second claim can overwrite the
+    // slot of a first one that was claimed and not yet counted only if the clock moved a whole spacing in between (TryClaim refuses a gap
+    // under the spacing), and CountIdentify follows the claim without an await; and if it ever happened, the first one's Confirm or
+    // Unclaim would act on the second one's slot, which can only give back too much once the run is already stopping. Do not call
+    // Unclaim from anywhere else, and do not add a claim that is not followed by CountIdentify.
+
     /// <summary>The claimed <c>IDENTIFY</c> is counted and leaves: the claim stands.</summary>
     public void Confirm()
     {

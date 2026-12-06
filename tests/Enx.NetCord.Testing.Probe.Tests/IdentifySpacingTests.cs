@@ -231,7 +231,7 @@ public sealed class IdentifySpacingTests
 
         // t = 11 s: the slot of "b" opens, but "a" left 3 s before: 2.5 s are missing. The test waits for "b" to have computed it.
         fixture.Time.Advance(TimeSpan.FromSeconds(3));
-        await UntilAsync(() => fixture.Journal.Of("gateway.wait").Any(w => w["cause"]!.GetValue<string>() == "identify-spacing-late"));
+        await TestWait.UntilAsync(() => fixture.Journal.Of("gateway.wait").Any(w => w["cause"]!.GetValue<string>() == "identify-spacing-late"));
         Assert.False(b.IsCompleted, "the gap to the IDENTIFY of a, which left late, is only 3 s");
 
         fixture.Time.Advance(TimeSpan.FromSeconds(2.4));
@@ -291,16 +291,6 @@ public sealed class IdentifySpacingTests
         await b.WaitAsync(TimeSpan.FromSeconds(10), token);
 
         Assert.DoesNotContain(fixture.Journal.Of("gateway.wait"), w => w["cause"]!.GetValue<string>() == "identify-spacing-late");
-    }
-
-    private static async Task UntilAsync(Func<bool> condition)
-    {
-        for (var i = 0; i < 400 && !condition(); i++)
-        {
-            await Task.Delay(5, CancellationToken.None);
-        }
-
-        Assert.True(condition(), "the condition did not become true");
     }
 
     [Fact(Timeout = 30_000)]

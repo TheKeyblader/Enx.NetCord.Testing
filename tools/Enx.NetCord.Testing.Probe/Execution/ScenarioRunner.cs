@@ -226,6 +226,12 @@ internal sealed class ScenarioRunner(
             // Register the deletion first: a journal failure below must not lose the resource.
             state.Define(resource.Reference, id);
             policy.AllowCreated(id);
+            if (resource.Kind == "channel")
+            {
+                // A channel the run created in a guild of the whitelist is never a third party's private channel.
+                gateway?.Runtime.Privacy.TrustChannel(id);
+            }
+
             cleanup.Add(new CleanupItem(
                 resource.Reference.Label,
                 resource.Cleanup,

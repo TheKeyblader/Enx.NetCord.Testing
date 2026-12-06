@@ -567,8 +567,9 @@ de niveau `Warning` ou plus signale un écart de seam), `jq 'select(.kind=="run.
 - **Espacement des `IDENTIFY`** : 5,5 s attendues **avant tout op 2**, par `GatewayRuntime.WaitIdentifySpacingAsync`, appelée par le décorateur de connexion
   (`CapturingWebSocketConnection.SendAsync`) pour la voie NetCord (donc aussi les shards suivants d'un `Connect` et les reconnexions que NetCord déclenche seul) et par
   `RawGatewayConnection.SendAsync` pour la voie brute. `GatewaySession.ConnectAsync` n'attend plus elle-même : ne rajoute pas une seconde attente (elle doublerait le délai).
-  - **Créneau réservé** : chaque appelant réserve le sien (`IdentifyPacer.Reserve`), deux `IDENTIFY` simultanés sont donc espacés l'un de l'autre ; `CountIdentify`
-    repousse le créneau suivant à `maintenant + 5,5 s` (`IdentifyPacer.Sent`). Un `IDENTIFY` que le budget refuse ne retarde personne : la run s'arrête.
+  - **Créneau réservé** : chaque appelant réserve le sien (`IdentifyPacer.Reserve`), deux `IDENTIFY` simultanés sont donc espacés l'un de l'autre ; le claim de l'envoi
+    (`IdentifyPacer.TryClaim`, confirmé par `CountIdentify` via `Confirm`, rendu par `Unclaim` si le budget refuse) repousse le créneau suivant à `maintenant + 5,5 s`
+    (plus d'`IdentifyPacer.Sent` depuis `2b18c3a`). Un `IDENTIFY` que le budget refuse ne retarde personne : la run s'arrête.
   - **Un seul `IdentifyPacer` par lancement** : `RunCommand.RunAsync` le crée et le passe au `GatewayRuntime` de chaque scénario (le runtime, lui, est recréé par plan).
     Le premier `IDENTIFY` d'un scénario attend donc le dernier du précédent. `new GatewayRuntime(…)` sans pacer en crée un propre (les tests).
   - Une run déjà en échec n'attend pas ; un échec **pendant** l'attente la termine (`Fail` signale `_failureSignal`) : l'`IDENTIFY` est alors refusé, il ne part pas.
@@ -590,7 +591,52 @@ de niveau `Warning` ou plus signale un écart de seam), `jq 'select(.kind=="run.
   **saute toujours** une telle frame, **même `Frame.Op(0)`** (« un dispatch quelconque »), et la liste par son nom dans `skipped` : rien de son contenu n'est comparé, cité dans un
   `reason` ni capturé. Gardes de second rang : `FrameEvaluator.Check` refuse de lire un payload `Dropped` (`mismatch` sans valeur), `CaptureFromLast` ne lit jamais une frame écartée.
   Un `GUILD_CREATE` hors liste blanche reçu pendant un échange est donc sauté (et la run s'arrête quand même, comme avant, au contrôle suivant).
-  Un scénario brut qui demande `DIRECT_MESSAGES` ou nomme un dispatch de guilde peut donc le faire sans exposer de donnée de tiers ; ce qui reste hors de portée :
-  les dispatchs privés d'un tiers autres que `MESSAGE_CREATE`/`MESSAGE_UPDATE` (UR-069, règle à étendre en MP-04).
+  Un scénario brut qui demande `DIRECT_MESSAGES` ou nomme un dispatch de guilde peut donc le faire sans exposer de donnée de tiers ; les autres dispatchs
+  privés d'un tiers sont couverts depuis MP-03D (section suivante).
 - **`RefusingRestRequestHandler`** a ses tests (`NetCordGuardsTests`) : toute requête est refusée (`ProbeGuardException`), `AddDefaultHeader` ne garde rien (le type n'a ni champ ni propriété).
 - **`Frame.Quiet`** : « aucune frame de contrôle, ni `READY`, ni `RESUMED`, ni close » ; les dispatchs non nommés sont sautés et listés dans `skipped`.
+
+### Ajouts de MP-03D (confidentialité des dispatchs privés, UR-069)
+
+`GatewayFramePrivacy.DropReason` (`Gateways/GatewayFrames.cs`) a **une règle générale**, pas une liste de noms d'events : une liste fermée oublierait un event
+(ou celui que Discord ajoute) et ferait fuite ; la règle échoue du côté sûr. Elle ne s'applique qu'à un dispatch **sans `guild_id`** (un dispatch de guilde est jugé
+par la liste blanche, `foreign-guild`, comme avant) et jamais à `READY`/`RESUMED` (ils disent quelle session la connexion a).
+0. **Une frame reçue qui ne se lit pas** (pas un objet JSON, ou plus de 64 niveaux : `JsonNode.Parse` refuse) ⇒ `dropped: "unreadable"`, aucun texte au journal, jamais
+   comparée ; une frame **envoyée** illisible (un échange brut qui l'envoie exprès) reste journalisée en texte.
+1. **Un compte nommé que l'outil ne connaît pas** ⇒ payload écarté, raison `foreign-dm`. Les comptes connus : le bot et les `Users:*` de la configuration. Un compte
+   est **nommé** par un objet utilisateur (`id` et `username` chaînes, où qu'il soit : `author`, `user`, `recipients[]`, `mentions[]`, `referenced_message.author`…), par
+   **tout** `id` sous une clé de `GatewayFramePrivacy.AccountKeys` (`user`, `author`, `recipients`, `mentions`, `member` : un utilisateur partiel ou un membre sans `username`
+   compte), ou par un champ d'ID : `GatewayFramePrivacy.AccountIdFields` (`user_id`, `message_author_id`, `author_id`, `recipient_id`, `owner_id`, `inviter_id`) et toute clé
+   qui finit par `user_id` ou `user_ids` (valeur chaîne, **nombre** ou tableau). Le parcours est récursif ; une charge de plus de 32 niveaux (qui s'analyse encore) compte comme
+   un compte inconnu.
+2. **Aucun compte nommé, mais un salon privé** (`channel_id`, ou l'`id` d'un `CHANNEL_*` : `MESSAGE_DELETE`, `MESSAGE_DELETE_BULK`, `MESSAGE_REACTION_REMOVE_ALL`,
+   `MESSAGE_REACTION_REMOVE_EMOJI`, `CHANNEL_PINS_UPDATE`, un `CHANNEL_DELETE` sans destinataires) ⇒ rien ne dit qui est l'autre partie : écarté, raison
+   `unknown-private-channel`, **sauf** si le salon est connu : les `Channels:*` de la configuration (salons de guilde) et les salons **créés par la run** dans une guilde
+   de la liste blanche (`ScenarioRunner.SetupAsync` appelle `TrustChannel`, car un dispatch réel d'un salon de guilde porte `guild_id`, mais la sonde ne doit pas en dépendre
+   pour lire sa propre preuve : sans cela, un `Never` sur un dispatch sans `guild_id` serait vrai à vide) ; ou un salon privé confirmé par `GatewayFramePrivacy.TrustChannel(id)`
+   (**pas encore branché** pour un DM ouvert par REST : aucun scénario n'écoute un DM, MP-04 le fera) ; ou **appris** d'un dispatch gardé dont les **acteurs** sont tous des comptes
+   **configurés** : `author.id`, `user.id`, `user_id`, `recipients[].id` **au premier niveau** du payload. Une **mention**, un message cité, un objet imbriqué ou le bot ne sont jamais
+   des acteurs : un message du bot qui mentionne l'opérateur dans le DM d'un tiers n'apprend rien ; un message de l'opérateur dans son DM ⇒ les `MESSAGE_DELETE` de ce DM
+   sont ensuite gardés.
+3. **Les comptes nommés sont tous connus** ⇒ gardé. Le bot seul (son propre message, sa propre réaction) est gardé et **n'apprend aucun salon**.
+- **Une seule décision par frame** : `DropReason` **apprend** (règle 2), elle n'est donc **pas idempotente** et ne se rappelle pas pour la même frame. L'appelant la pose
+  une fois à la réception (`HandleCapture.OnFrame`, `RawGatewayConnection.Handle`) et la fait voyager : `GatewayJournal.Frame(…, string? dropReason, …)`, `RawEvent.Frame.Dropped`,
+  `CapturedFrame.Dropped` ; `CaptureFromLast` lit le `Dropped` mémorisé de la dernière frame (`last` est un `RawEvent.Frame`). Sinon une frame journalisée `dropped`
+  pourrait être comparée ou capturée après un apprentissage. Un nouveau chemin qui lit une frame reçue prend la décision de l'entrée, jamais `DropReason`. La décision
+  n'écrit rien d'autre dans le journal : `dropped` porte la raison (`foreign-guild`, `foreign-dm`, `unknown-private-channel`, `unreadable`), l'analyse lit `t`, `s`, `conn`,
+  jamais un payload.
+- **À l'analyse** : un `Never`/une absence ne dit **rien** d'un dispatch écarté (jamais comparé). Lire les `gateway.frame` qui portent `dropped` (`t`, `s`, `conn`) : s'il y en a dans
+  la fenêtre d'une étape, la preuve de cette étape est incomplète et le rapport le dit.
+- **Les deux voies** passent par la même fonction : NetCord (`HandleCapture.OnFrame`, `CapturedFrame.Dropped`, jamais comparée par `DispatchEvaluator`) et brute
+  (`RawEvent.Frame.Dropped` : sautée même par `Frame.Op(0)`, listée par son nom dans `skipped`, jamais capturée ni citée).
+- **Aucun scénario livré ne perd de preuve** : UR-017 (pins, typing) lit des dispatchs de **salons de guilde** (`guild_id` présent : `CHANNEL_PINS_UPDATE`,
+  `MESSAGE_UPDATE`, `MESSAGE_CREATE` de type 6) ; UR-002, UR-008 et UR-039 n'en lisent aucun en privé. Les empreintes des quatre plans sont inchangées.
+- **Écrire un scénario qui lit un DM** (MP-04) : un dispatch de l'opérateur lui-même est gardé ; ceux qui ne nomment que le salon (`CHANNEL_PINS_UPDATE`,
+  `MESSAGE_DELETE`…) ne le sont qu'après un dispatch gardé dont l'opérateur est l'acteur (pas une mention) dans ce salon, ou après `TrustChannel` (à brancher sur la capture d'un `POST /users/@me/channels`
+  vers un `Users:*`). Sinon l'attente est `mismatch`/`inconclusive` sans valeur : c'est le sens sûr, à dire dans le scénario.
+- **Tests** : `GatewayPrivacyTests` (une ligne par famille dans `Families()`, trois voies : la règle seule, la voie NetCord avec le journal, la voie brute avec attente
+  et capture). Les charges de ces tests donnent au tiers un nom d'utilisateur secret et vérifient que ni son ID, ni son salon, ni son message, ni ce nom n'est
+  dans tout le journal. Un event ajouté à la règle ajoute une ligne à `Families()`. `TestWait.UntilAsync` (`GatewayTestSupport.cs`) est le sondage partagé
+  d'une condition rendue vraie par un autre fil.
+- **`IdentifyPacer`** : l'invariant de `_undo` est écrit dans `GatewayRuntime.cs` (un seul emplacement partagé, `Unclaim` n'est atteint que run déjà en échec, tout
+  autre claim finit par `Confirm`) ; ne pas appeler `Unclaim` ailleurs et ne pas ajouter de claim non suivi de `CountIdentify`.
