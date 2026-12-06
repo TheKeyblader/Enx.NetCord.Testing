@@ -2016,5 +2016,8 @@ c'est un défaut du code livré, à corriger.
 - **Voie brute : un payload écarté du journal peut encore y entrer par une attente** (`info`) :
   une attente brute compare une frame d'une guilde hors liste blanche ou un message privé d'un
   tiers, et écrit la valeur lue dans une `expectation` ou une `resource` (§ 6). Le § 5 de l'ADR
-  veut ces payloads hors du journal. Cas étroit, pas encore corrigé : MP-03C (4), à faire avant
-  de lancer UR-039 si le bot peut recevoir des messages privés de tiers.
+  veut ces payloads hors du journal. Aucun scénario livré n'y est exposé : UR-039 ne demande
+  pas `DIRECT_MESSAGES` et ne nomme aucun dispatch de guilde (ses attentes ne nomment que
+  `READY`, `RESUMED`, des opcodes et des closes, et ses `Capture` ne lisent que `READY`). À
+  corriger (MP-03C (4)) avant qu'un scénario brut nomme un tel dispatch ou demande
+  `DIRECT_MESSAGES`.
