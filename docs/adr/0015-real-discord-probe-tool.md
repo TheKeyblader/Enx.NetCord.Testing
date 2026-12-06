@@ -2,11 +2,11 @@
 
 - **Statut** : Acceptée
 - **Date** : 2026-12-03
-- **Acceptation** : 2026-12-06, par l'utilisateur (MP-ADR-15B) : UR-055 à UR-059 et UR-061
-  validés en session, sans changement de fond
 - **Auteur** : agent `architect` (demande de l'utilisateur du 2026-12-03)
-- **Tâches liées** : MP-ADR-15, MP-ADR-15A, MP-00 à MP-05 ; créées : MP-01A, MP-01B, MP-00B,
-  MP-04B, MP-06 ; ajoutées par MP-ADR-15A : MP-00C, OPS-01
+- **Tâches liées** : MP-ADR-15, MP-ADR-15A, MP-ADR-15B, MP-00 à MP-05 ; créées : MP-01A, MP-01B,
+  MP-00B, MP-04B, MP-06 ; ajoutées par MP-ADR-15A : MP-00C, OPS-01
+- **Revue** : acceptée par l'utilisateur le 2026-12-06 (MP-ADR-15B) : UR-055 à UR-059 et UR-061
+  validés en session, sans changement de fond
 - **Précisions** : MP-ADR-15A (2026-12-03), après les relectures de MP-00 et de MP-00B : § 1
   (ligne de commande stricte), § 5 (forme du fusible), § 7 et § 9 (permissions posées), § 10
   (partage de `tests/`, valeur d'une observation). Retouches en place, chacune signalée par une
