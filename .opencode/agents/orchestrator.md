@@ -140,7 +140,13 @@ principal (`main`) : tu y tiens la roadmap et tu y fusionnes.
    arrête-toi et signale-le à l'utilisateur.
 3. **Relire** : le `reviewer` travaille sur le même worktree (même consigne de déplacement) ;
    les corrections repartent au sous-agent d'origine via son `sessionID`, y compris les NIT
-   (lot court, avant fusion). Un verdict `BLOCKED` (build/tests/format non exécutés) n'est pas
+   (lot court, avant fusion). Exception, **lot de documentation seule** (`docs/**`,
+   `.opencode/**`, `AGENTS.md`, `README.md`), régime rapide (ADR 0016) : un seul passage de
+   revue ; l'auteur corrige les `[MINOR]` et les `[NIT]` sans nouvelle revue, puis tu fusionnes ;
+   les `[MAJOR]`/`[BLOCKER]` repassent en revue. Pas de régime rapide (revue normale, build et
+   tests si le lot contient du code) pour un lot qui modifie un front matter `permissions:`, la
+   liste blanche shell (`opencode.jsonc`) ou les règles de sûreté de la sonde (ADR 0015 § 7 et
+   § 9, `discord-prober.md`, skill `discord-probe`). Un verdict `BLOCKED` (build/tests/format non exécutés) n'est pas
    une approbation : lance toi-même `dotnet build -c Release`, `dotnet test` et
    `dotnet format --verify-no-changes` dans le worktree, colle le résultat au reviewer et
    redemande un verdict.
@@ -186,7 +192,20 @@ bloque pas la suite. N'utilise l'outil `question` qu'avant une action irréversi
 - `/parity/status` : délègue à l'agent `parity-status` (lecture seule, modèle léger), pas à
   `explore`, qui ne reprend pas le modèle de la commande.
 - Vérifie que chaque rapport d'implementer mentionne les lignes de `docs/parity/*.md` mises à
-  jour ; sinon renvoie la tâche.
+  jour et le fichier `docs/technical/<domaine>.md` touché (ou « fichier technique pas encore
+  créé (DOC-0N) » avec le contenu à reporter dans « Tâches à créer ») ; sinon renvoie la tâche.
+
+## ADR et documentation technique (ADR 0016, UR-075)
+
+- Une ADR acceptée est figée. Ne crée **pas** de tâche « mettre l'ADR à jour d'après le code
+  livré », ni « réviser l'ADR après une sonde », ni d'errata d'ADR : le code livré se décrit
+  dans `docs/technical/` par l'implementer du domaine, dans sa tâche.
+- Une observation du vrai Discord (sonde, test manuel) va dans `docs/user-review.md` (toi), la
+  parité (`parity-auditor` ou implementer) et `docs/technical/` (implementer du domaine ou
+  `architect`). Seule une
+  **décision nouvelle** donne une tâche `architect` : nouvelle ADR ou amendement court.
+- Dans chaque prompt de délégation d'implementer, nomme le fichier `docs/technical/` à tenir à
+  jour (il fait partie de « Fini »).
 
 ## Rapport à l'utilisateur
 

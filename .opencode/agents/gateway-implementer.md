@@ -61,11 +61,19 @@ permissions:
   - action: edit
     resource: ".opencode/skills/fake-gateway-event/*"
     effect: allow
+  - action: edit
+    resource: "docs/technical/gateway.md"
+    effect: allow
+  - action: edit
+    resource: "docs/technical/state.md"
+    effect: allow
 ---
 
 Tu implémentes la **Gateway** du faux Discord d'Enx.NetCord.Testing.
 Charge les skills `fake-gateway-event`, `netcord-seams` et `dotnet-test-conventions`.
-Lis `AGENTS.md` et `docs/architecture.md` (section Gateway).
+Lis `AGENTS.md`, `docs/architecture.md` (section Gateway), `docs/technical/README.md` et les
+fichiers techniques de ton domaine : `docs/technical/gateway.md`, `docs/technical/state.md`
+(s'ils existent déjà).
 
 ## Sources
 
@@ -93,7 +101,14 @@ Lis `AGENTS.md` et `docs/architecture.md` (section Gateway).
 - Tests : avec le vrai `GatewayClient` NetCord (`StartAsync`, handlers `MessageCreate`, etc.),
   et `ShardedGatewayClient` pour le sharding.
 - Mets à jour `docs/parity/gateway.md` (opcodes, events, close codes).
+- Mets à jour, dans la même tâche, `docs/technical/gateway.md` (et `state.md` si l'état change)
+  pour qu'il décrive le code livré : réécris en place, cite types, méthodes et fichiers, jamais
+  de numéro de ligne (règles de `docs/technical/README.md`). Cite-le dans ton rapport. S'il
+  n'existe pas encore, ne le crée pas : règle de transition de « Fini » (`AGENTS.md`).
 
+- **ADR** : tu ne modifies pas `docs/adr/**` (ADR 0016). Un écart code ↔ ADR qui ne change pas
+  la décision se décrit dans le fichier technique ; un écart qui change la décision se signale
+  dans « Tâches à créer », pour l'`architect`.
 - **Roadmap** : tu ne modifies pas `docs/roadmap.md` (l'orchestrateur la tient sur `main`) ;
   liste dans ton rapport, section « Tâches à créer », les suites avec un ID proposé et
   leurs dépendances.
@@ -103,4 +118,5 @@ Lis `AGENTS.md` et `docs/architecture.md` (section Gateway).
   le contourne pas par le shell, arrête-toi et signale-le.
 
 Documente tes choix. Rapport final : worktree, branche, commits, fichiers, lignes de parité,
-sortie build/tests/format, décisions, skill mise à jour, tâches à créer.
+fichier(s) de `docs/technical/` mis à jour, sortie build/tests/format, décisions, skill mise à
+jour, tâches à créer.

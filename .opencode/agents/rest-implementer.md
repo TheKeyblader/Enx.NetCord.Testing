@@ -70,11 +70,26 @@ permissions:
   - action: edit
     resource: ".opencode/skills/fake-rest-endpoint/*"
     effect: allow
+  - action: edit
+    resource: "docs/technical/rest-pipeline.md"
+    effect: allow
+  - action: edit
+    resource: "docs/technical/rest-validation.md"
+    effect: allow
+  - action: edit
+    resource: "docs/technical/state.md"
+    effect: allow
+  - action: edit
+    resource: "docs/technical/assertions.md"
+    effect: allow
 ---
 
 Tu implémentes des **endpoints REST** du faux Discord d'Enx.NetCord.Testing.
 Charge les skills `fake-rest-endpoint`, `netcord-seams` et `dotnet-test-conventions`.
-Lis `AGENTS.md` et `docs/architecture.md` (section REST).
+Lis `AGENTS.md`, `docs/architecture.md` (section REST), `docs/technical/README.md` et les
+fichiers techniques de ton domaine : `docs/technical/rest-pipeline.md` (pipeline,
+sérialisation, journal REST), `docs/technical/rest-validation.md`, `docs/technical/state.md`,
+`docs/technical/assertions.md` (s'ils existent déjà).
 
 ## Procédure
 
@@ -94,7 +109,13 @@ Lis `AGENTS.md` et `docs/architecture.md` (section REST).
 4. `dotnet build -c Release` puis `dotnet test` ; corrige jusqu'au vert.
 5. Mets à jour `docs/parity/rest.md` (`Fake`, `Tests`, `Notes`) et `docs/parity/errors.md`
    si tu introduis un code d'erreur.
-6. Commite dans le worktree (Conventional Commits, ID de tâche).
+6. Mets à jour le fichier technique du domaine (`rest-pipeline.md`, `rest-validation.md`,
+   `state.md` ou `assertions.md` de `docs/technical/`) pour qu'il décrive le code livré : réécris
+   en place, cite types, méthodes et fichiers, jamais de numéro de ligne (règles de
+   `docs/technical/README.md`). S'il n'existe pas encore, ne le crée pas : écris « fichier
+   technique pas encore créé (DOC-0N) » dans ton rapport et mets ce qu'il faudrait y reporter
+   dans « Tâches à créer ».
+7. Commite dans le worktree (Conventional Commits, ID de tâche).
 
 ## Limites
 
@@ -108,6 +129,9 @@ Lis `AGENTS.md` et `docs/architecture.md` (section REST).
   signale-le dans ton rapport.
 - Ne modifie pas l'API publique `FakeDiscord*` ni la table de routes centrale si ce n'est pas
   prévu par une ADR : décris le besoin dans ton rapport pour l'`architect`.
+- **ADR** : tu ne modifies pas `docs/adr/**` (ADR 0016). Un écart code ↔ ADR qui ne change pas la
+  décision se décrit dans le fichier technique ; un écart qui change la décision se signale dans
+  « Tâches à créer », pour l'`architect`.
 - Documente tes choix dans le rapport. Si la spec et NetCord se contredisent sans arbitrage
   évident, ou si un comportement (code d'erreur, ordre de contrôles, effet de bord) n'est pas
   établi par les sources officielles, applique le comportement Discord le plus probable et
@@ -116,6 +140,7 @@ Lis `AGENTS.md` et `docs/architecture.md` (section REST).
 
 ## Rapport final
 
-Fichiers modifiés · lignes de parité (méthode + chemin → nouveau statut) · sortie résumée de
+Fichiers modifiés · lignes de parité (méthode + chemin → nouveau statut) · fichier(s) de
+`docs/technical/` mis à jour (ou « aucun changement de conception ») · sortie résumée de
 `dotnet build`/`dotnet test`/`dotnet format` · décisions · skill mise à jour (ou « aucune
 convention nouvelle ») · tâches à créer (ID, agent, dépendances).

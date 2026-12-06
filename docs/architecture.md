@@ -3,6 +3,11 @@
 > Document vivant, tenu par l'agent `architect`. Les décisions sont tracées dans `docs/adr/`.
 > Les noms de types ci-dessous sont **indicatifs** tant que l'ADR correspondante n'est pas
 > « Acceptée ».
+>
+> **Vue d'ensemble seulement** ([ADR 0016](adr/0016-documentation-governance.md)) : ce fichier
+> renvoie aux ADR pour les décisions et à [`docs/technical/`](technical/README.md) pour le détail
+> de la conception interne. Un amendement futur s'y résume en une ou deux lignes au plus, avec
+> son renvoi. Le détail encore présent ci-dessous migre vers `docs/technical/` (DOC-02 à DOC-04).
 
 ## Vue d'ensemble
 
@@ -400,6 +405,10 @@
 
 ## Transverse
 
+- **Documentation** ([ADR 0016 — Gouvernance de la documentation](adr/0016-documentation-governance.md)) :
+  les ADR portent les décisions et sont figées une fois acceptées ; la conception interne telle
+  que livrée vit dans [`docs/technical/`](technical/README.md), un fichier par domaine, tenu par
+  l'implementer dans la même tâche que le code.
 - **Enregistrements** : `discord.Recorded.Requests` renvoie un instantané détaché des
   tentatives REST terminées (méthode, chemin, template, paramètres, query, corps JSON,
   statut et réponse JSON). Le seed n'y écrit pas. Les réponses d'interaction se lisent dans
