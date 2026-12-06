@@ -411,47 +411,61 @@ internal sealed class GatewaySession
             startFailure = $"the client did not start ({exception.GetType().Name}: {exception.Message})";
         }
 
-        var started = _runtime.Time.GetTimestamp();
-        while (capture.ReadyShards.Count < handle.Shards)
+        // Every wait goes through WaitUntilAsync, which reads the capture's version before the condition (see there): never write
+        // `while (!condition) await WaitForChangeAsync(capture.Version, …)`, a change between the two is lost (MP-TEST-02).
+        string? early = null;
+        var ready = await capture.WaitUntilAsync(
+            () =>
+            {
+                if (capture.ReadyShards.Count >= handle.Shards)
+                {
+                    return true;
+                }
+
+                _runtime.ThrowIfFailed();
+                if (capture.AllCloses().LastOrDefault() is { } close && close.Code is not null)
+                {
+                    early = $"READY was not reached: the connection was closed with code {close.Code} ({close.Description ?? "no reason"}, seq {close.JournalSeq.ToString(CultureInfo.InvariantCulture)})";
+                    return true;
+                }
+
+                early = startFailure;
+                return startFailure is not null;
+            },
+            ReadyTimeout,
+            cancellationToken).ConfigureAwait(false);
+        if (early is not null)
         {
-            _runtime.ThrowIfFailed();
-            if (capture.AllCloses().LastOrDefault() is { } close && close.Code is not null)
-            {
-                return $"READY was not reached: the connection was closed with code {close.Code} ({close.Description ?? "no reason"}, seq {close.JournalSeq.ToString(CultureInfo.InvariantCulture)})";
-            }
+            return early;
+        }
 
-            if (startFailure is not null)
-            {
-                return startFailure;
-            }
-
-            var left = ReadyTimeout - _runtime.Time.GetElapsedTime(started);
-            if (left <= TimeSpan.Zero)
-            {
-                return $"READY was not reached within {GatewayRuntime.Seconds(ReadyTimeout)} s";
-            }
-
-            await capture.WaitForChangeAsync(capture.Version, left, cancellationToken).ConfigureAwait(false);
+        if (!ready)
+        {
+            return $"READY was not reached within {GatewayRuntime.Seconds(ReadyTimeout)} s";
         }
 
         if (handle.Intents.HasFlag(GatewayIntents.Guilds))
         {
-            var guildStart = _runtime.Time.GetTimestamp();
-            while (capture.GuildCreates < capture.ReadyGuilds)
-            {
-                _runtime.ThrowIfFailed();
-                var left = GuildTimeout - _runtime.Time.GetElapsedTime(guildStart);
-                if (left <= TimeSpan.Zero)
+            var allGuilds = await capture.WaitUntilAsync(
+                () =>
                 {
-                    _journal.Write("observation", _runtime.CurrentStep, new JsonObject
+                    if (capture.GuildCreates >= capture.ReadyGuilds)
                     {
-                        ["name"] = "guilds after READY",
-                        ["value"] = $"{capture.GuildCreates} of {capture.ReadyGuilds} GUILD_CREATE arrived within {GatewayRuntime.Seconds(GuildTimeout)} s",
-                    });
-                    break;
-                }
+                        return true;
+                    }
 
-                await capture.WaitForChangeAsync(capture.Version, left, cancellationToken).ConfigureAwait(false);
+                    _runtime.ThrowIfFailed();
+                    return false;
+                },
+                GuildTimeout,
+                cancellationToken).ConfigureAwait(false);
+            if (!allGuilds)
+            {
+                _journal.Write("observation", _runtime.CurrentStep, new JsonObject
+                {
+                    ["name"] = "guilds after READY",
+                    ["value"] = $"{capture.GuildCreates} of {capture.ReadyGuilds} GUILD_CREATE arrived within {GatewayRuntime.Seconds(GuildTimeout)} s",
+                });
             }
         }
 
@@ -463,17 +477,7 @@ internal sealed class GatewaySession
         try
         {
             await connected.Client.CloseAsync(cancellationToken).ConfigureAwait(false);
-            var started = _runtime.Time.GetTimestamp();
-            while (connected.Capture.Closes < connected.Capture.Opens)
-            {
-                var left = EndTimeout - _runtime.Time.GetElapsedTime(started);
-                if (left <= TimeSpan.Zero)
-                {
-                    break;
-                }
-
-                await connected.Capture.WaitForChangeAsync(connected.Capture.Version, left, cancellationToken).ConfigureAwait(false);
-            }
+            await connected.Capture.WaitUntilAsync(() => connected.Capture.Closes >= connected.Capture.Opens, EndTimeout, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException and not OperationCanceledException)
         {

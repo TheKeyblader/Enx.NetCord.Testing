@@ -69,7 +69,11 @@ public sealed class GatewayRunCommandTests
         s.Step("9.disconnect", "close").Disconnect(bot);
     });
 
-    [Fact]
+    // These runs never move the virtual clock: a wait that missed its wake-up would block for ever (MP-TEST-02), so each carries a guard
+    // delay (a real one, which only fails the test) instead of hanging the host.
+    private const int GuardMilliseconds = 60_000;
+
+    [Fact(Timeout = GuardMilliseconds)]
     public async Task RunAsync_AGatewayScenario_ReadsTheBudgetConnectsAndWritesTheGatewayEntries()
     {
         using var directory = new TempDirectory();
@@ -91,7 +95,7 @@ public sealed class GatewayRunCommandTests
         Assert.DoesNotMatch(@"\d{17,}", summary);
     }
 
-    [Fact]
+    [Fact(Timeout = GuardMilliseconds)]
     public async Task RunAsync_NotEnoughIdentifyLeft_IsRefusedBeforeAnyConnection()
     {
         using var directory = new TempDirectory();
@@ -105,7 +109,7 @@ public sealed class GatewayRunCommandTests
         Assert.Empty(gateway.Specs);
     }
 
-    [Fact]
+    [Fact(Timeout = GuardMilliseconds)]
     public async Task RunAsync_APrivilegedIntentTheApplicationDidNotActivate_IsRefusedWithWhatToTurnOn()
     {
         using var directory = new TempDirectory();
@@ -119,7 +123,7 @@ public sealed class GatewayRunCommandTests
         Assert.Empty(gateway.Specs);
     }
 
-    [Fact]
+    [Fact(Timeout = GuardMilliseconds)]
     public async Task RunAsync_APrivilegedIntentThatIsActivated_Runs()
     {
         using var directory = new TempDirectory();
@@ -132,7 +136,7 @@ public sealed class GatewayRunCommandTests
         Assert.Equal(GatewayIntents.Guilds | GatewayIntents.GuildUsers, gateway.Specs.Single().Intents);
     }
 
-    [Fact]
+    [Fact(Timeout = GuardMilliseconds)]
     public async Task RunAsync_ASessionWithoutGatewayTransport_RefusesAGatewayScenario()
     {
         using var directory = new TempDirectory();

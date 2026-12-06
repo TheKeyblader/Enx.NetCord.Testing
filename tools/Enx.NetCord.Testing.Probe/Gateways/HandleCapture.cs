@@ -243,6 +243,36 @@ internal sealed class HandleCapture(string label, GatewayRuntime runtime)
         Notify();
     }
 
+    /// <summary>
+    /// Waits until <paramref name="condition"/> holds, or until <paramref name="timeout"/> (on the clock of the run) has passed. Returns whether
+    /// it holds. The version is read <b>before</b> the condition is evaluated: a change that lands in between moves it, so the wait returns at
+    /// once instead of sleeping on a signal that was already sent. Reading the version after the condition (or at the call of the wait) loses
+    /// that change, and a run on a virtual clock then waits for ever (MP-TEST-02).
+    /// </summary>
+    /// <param name="condition">Evaluated on the thread of the caller, after every change. May throw to stop the wait.</param>
+    /// <param name="timeout">The longest wait.</param>
+    /// <param name="cancellationToken">Cancels the wait.</param>
+    public async Task<bool> WaitUntilAsync(Func<bool> condition, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        var started = Runtime.Time.GetTimestamp();
+        while (true)
+        {
+            var version = Version;
+            if (condition())
+            {
+                return true;
+            }
+
+            var left = timeout - Runtime.Time.GetElapsedTime(started);
+            if (left <= TimeSpan.Zero)
+            {
+                return false;
+            }
+
+            await WaitForChangeAsync(version, left, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>Waits until <see cref="Version"/> is not <paramref name="version"/> any more, or until the timeout (which is not an error).</summary>
     public async Task WaitForChangeAsync(int version, TimeSpan timeout, CancellationToken cancellationToken)
     {
