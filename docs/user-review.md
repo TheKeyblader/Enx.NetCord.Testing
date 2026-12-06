@@ -1027,20 +1027,20 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   5. Une URI Gateway refusée arrête la run (au lieu d'une étape `inconclusive`).
 - **Réponse** : _(à remplir)_
 
+## Traités
+
 ### UR-069 — Sonde, voie brute : un payload écarté du journal peut y entrer par une attente (`info`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-06), corrigé par MP-03C
 - **Origine** : relecture de MP-ADR-15C ; amendement 15C de l'ADR 0015, § 6 (Limite)
-- **Concerne** : `GatewaySession.ExpectAsync`, `FrameEvaluator.Check`, `Capture` après une attente brute ; tâche MP-03C (4)
-- **Information** : sur la voie brute, une attente qui nomme un dispatch d'une guilde hors liste
-  blanche ou un message privé d'un tiers (ou `Frame.Op(0)`) le compare, et peut écrire la valeur
-  dans `reason` ou la capturer, alors que le payload est écarté du journal. Aucun scénario livré
-  n'y est exposé (UR-039 ne demande pas `DIRECT_MESSAGES` et ne nomme aucun dispatch de guilde) ;
-  MP-03C (4) le corrige avant qu'un scénario brut nomme un tel dispatch. Rien à faire pour
-  MP-RUN-03.
-- **Réponse** : _(à remplir)_
-
-## Traités
+- **Concerne** : `GatewaySession.ExpectAsync`, `FrameEvaluator.Check`, `Capture` après une attente brute
+- **Information** : sur la voie brute, une attente qui nommait un dispatch d'une guilde hors liste
+  blanche ou un message privé d'un tiers (ou `Frame.Op(0)`) le comparait, et pouvait écrire la
+  valeur dans `reason` ou la capturer. Aucun scénario livré n'y était exposé.
+- **Réponse** : corrigé par MP-03C (merge du 2026-12-06) : une frame `Dropped` est toujours
+  sautée (même `Frame.Op(0)`), listée dans `skipped` par son nom, jamais comparée ni capturée.
+  Extension aux autres dispatchs privés d'un tiers (`TYPING_START`, réactions, `MESSAGE_DELETE`
+  en DM) : MP-03D. ADR à mettre à jour : MP-ADR-15D.
 
 > Lot du 2026-12-06 : les quinze décisions ouvertes (UR-045 à UR-047, UR-050, UR-054 à UR-059,
 > UR-061 à UR-065) ont été validées en session telles que recommandées (« tout est ok »). Les
