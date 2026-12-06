@@ -178,34 +178,220 @@ public sealed class RawBodyAndOptionalCaptureTests
         Assert.Equal("inconclusive", verdicts["11.b"]);
     }
 
-    [Fact]
-    public async Task Ur004_Step2a_TheObservedListWithoutNews_IsANamedAlternative()
+    /// <summary>Runs one step of UR-004 against a Discord that answers it with <paramref name="reply"/> and returns its only expectation.</summary>
+    private static async Task<System.Text.Json.Nodes.JsonObject> ExpectationOfAsync(string step, ProbeRestResponse reply)
     {
-        var (runner, journal, _) = Create(request => request.Step == "2.a"
-            ? Replies.FormError("type", "BASE_TYPE_CHOICES", "Value must be one of (0,).")
-            : ScenarioRunnerTests.Conforming(request));
+        var (runner, journal, _) = Create(request => request.Step == step ? reply : ScenarioRunnerTests.Conforming(request));
 
-        await runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings(["2.a"]), TestContext.Current.CancellationToken);
+        // The whole number is selected: 11.c needs the voice channel that 11.a creates.
+        await runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings([Number(step)]), TestContext.Current.CancellationToken);
 
-        var expectation = journal.Of("expectation").Single();
+        return journal.Of("expectation").Single(e => e["step"]!.GetValue<string>() == step);
+    }
+
+    private static string Number(string step) => step.Split('.')[0];
+
+    private static async Task AssertNamedAlternativeAsync(string step, ProbeRestResponse reply, string label)
+    {
+        var expectation = await ExpectationOfAsync(step, reply);
+
         Assert.Equal("mismatch", expectation["verdict"]!.GetValue<string>());
-        Assert.Equal("guild without NEWS (UR-065)", expectation["alternative"]!.GetValue<string>());
+        Assert.Equal(label, expectation["alternative"]!.GetValue<string>());
+    }
+
+    private static async Task AssertMatchAsync(string step, ProbeRestResponse reply)
+    {
+        var expectation = await ExpectationOfAsync(step, reply);
+
+        Assert.Equal("match", expectation["verdict"]!.GetValue<string>());
+    }
+
+    private static ProbeRestResponse Form(string field, string code, string message) => Replies.FormError(field, code, message);
+
+    [Fact]
+    public async Task Ur004_Step2a_TheObservedListWithoutNews_IsTheExpectedAnswer_AndTheListWithNewsIsANamedAlternative()
+    {
+        await AssertMatchAsync("2.a", Form("type", "BASE_TYPE_CHOICES", "Value must be one of (0,)."));
+        await AssertNamedAlternativeAsync("2.a", Form("type", "BASE_TYPE_CHOICES", "Value must be one of (0, 5)."), "guild with NEWS");
+    }
+
+    [Fact]
+    public async Task Ur004_Step13a_TheRefusalOfAGuildWithoutNews_IsTheExpectedAnswer_AndTheConversionIsANamedAlternative()
+    {
+        await AssertMatchAsync("13.a", Form("type", "BASE_TYPE_CHOICES", "Value must be one of (0,)."));
+        await AssertNamedAlternativeAsync("13.a", Replies.Json(200, $$"""{"id":"{{Ids.TempChannel}}","type":5}"""), "guild with NEWS");
+    }
+
+    [Fact]
+    public async Task Ur004_Step7a_TheValueOutsideTheEnumeration_IsEnumTypeCoerce_AndTheFormerAnswersAreNamedAlternatives()
+    {
+        await AssertMatchAsync("7.a", Form("type", "ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value."));
+        await AssertNamedAlternativeAsync("7.a", Form("type", "BASE_TYPE_CHOICES", "Value must be one of (0, 2, 4, 5, 13, 14, 15)."), "the list of the spec (the fake before PAR-ERR-03G)");
+        await AssertNamedAlternativeAsync("7.a", Form("type", "BASE_TYPE_CHOICES", "Value must be one of (0,)."), "the list of what this channel may be");
+        await AssertNamedAlternativeAsync("7.a", Form("type", "BASE_TYPE_CHOICES", "Value must be one of (0, 5)."), "the list of what this channel may be, with NEWS");
+    }
+
+    [Fact]
+    public async Task Ur004_Step7b_TheTypeAloneIsTheExpectedAnswer_TheFormAndTheTypeGatheredIsANamedAlternative()
+    {
+        const string coerce = "Value \"99\" is not a valid enum value.";
+        (string Code, string Message)[] name = [("BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."), ("CHANNEL_NAME_INVALID", "Channel name cannot be \"\"")];
+
+        await AssertMatchAsync("7.b", Form("type", "ENUM_TYPE_COERCE", coerce));
+        await AssertNamedAlternativeAsync("7.b", Replies.FormErrors(("name", name), ("type", [("ENUM_TYPE_COERCE", coerce)])), "name and type gathered");
+        await AssertNamedAlternativeAsync("7.b", Replies.FormErrors(("name", [name[0]])), "type judged after the form");
+    }
+
+    [Fact]
+    public async Task Ur004_Step11b_TheChangeInvalidIsTheExpectedAnswer_TheListOfTheChannelIsANamedAlternative()
+    {
+        await AssertMatchAsync("11.b", Form("type", "CHANNEL_TYPE_CHANGE_INVALID", "This channel's type cannot be changed"));
+        await AssertNamedAlternativeAsync("11.b", Form("type", "BASE_TYPE_CHOICES", "Value must be one of (2,)."), "the list of what this channel may be (the fake before PAR-ERR-03G)");
+    }
+
+    [Fact]
+    public async Task Ur004_Step12b_The50024IsTheExpectedAnswer_AndTheFormerListIsANamedAlternative()
+    {
+        await AssertMatchAsync("12.b", Replies.Json(400, """{"code":50024,"message":"Cannot execute action on this channel type"}"""));
+        await AssertNamedAlternativeAsync(
+            "12.b",
+            Form("type", "BASE_TYPE_CHOICES", "Value must be one of (0, 2, 4, 5, 13, 15, 16)."),
+            "the list of the types the fake creates (the fake before PAR-ERR-03G)");
+    }
+
+    [Fact]
+    public async Task Ur004_Step10_TheConvertCodeIsTheExpectedAnswer_TheCoerceMessageIsANamedAlternative()
+    {
+        await AssertMatchAsync("10", Form("with_counts", "BOOLEAN_TYPE_CONVERT", "Must be either true or false."));
+        await AssertNamedAlternativeAsync(
+            "10",
+            Form("with_counts", "BOOLEAN_TYPE_COERCE", "Value \"maybe\" is not boolean."),
+            "a coercion message (the fake before PAR-ERR-03F)");
     }
 
     [Theory]
-    [InlineData("Value must be one of (0,).", "the list of what this channel may be")]
-    [InlineData("Value must be one of (0, 5).", "the list of what this channel may be, with NEWS")]
-    public async Task Ur004_Step7a_TheListOfWhatTheChannelMayBe_IsANamedAlternative(string message, string label)
+    [InlineData("6.a", "a number is refused (the guess before the 2nd run)")]
+    [InlineData("6.d", "0 is refused")]
+    public async Task Ur004_NsfwNumbersThatAreAccepted_TheRefusalIsANamedAlternative(string step, string label)
     {
-        var (runner, journal, _) = Create(request => request.Step == "7.a"
-            ? Replies.FormError("type", "BASE_TYPE_CHOICES", message)
-            : ScenarioRunnerTests.Conforming(request));
+        await AssertNamedAlternativeAsync(step, Form("nsfw", "BOOLEAN_TYPE_CONVERT", "Must be either true or false."), label);
+    }
 
-        await runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings(["7.a"]), TestContext.Current.CancellationToken);
+    [Theory]
+    [InlineData("6.e", "any non-zero number is true")]
+    [InlineData("6.f", "any non-zero number is true")]
+    [InlineData("6.g", "1.0 is the number 1")]
+    [InlineData("6.h", "any non-zero number is true")]
+    [InlineData("6.i", "the text is a boolean")]
+    public async Task Ur004_NsfwValuesThatAreRefused_AcceptanceIsANamedAlternative(string step, string label)
+    {
+        await AssertMatchAsync(step, Form("nsfw", "BOOLEAN_TYPE_CONVERT", "Must be either true or false."));
+        await AssertNamedAlternativeAsync(step, Replies.Json(200, $$"""{"id":"{{Ids.TempChannel}}","type":0,"nsfw":true}"""), label);
+    }
 
-        var expectation = journal.Of("expectation").Single();
-        Assert.Equal("mismatch", expectation["verdict"]!.GetValue<string>());
-        Assert.Equal(label, expectation["alternative"]!.GetValue<string>());
+    [Theory]
+    [InlineData("6.g", """{"nsfw":1.0}""")]
+    [InlineData("6.h", """{"nsfw":1.5}""")]
+    [InlineData("6.i", """{"nsfw":"true"}""")]
+    [InlineData("6.f", """{"nsfw":-1}""")]
+    [InlineData("7.i", """{"type":"00"}""")]
+    [InlineData("7.j", """{"type":"+0"}""")]
+    [InlineData("7.k", """{"type":" 0"}""")]
+    [InlineData("11.c", """{"name":"","type":0}""")]
+    [InlineData("11.f", """{"video_quality_mode":99}""")]
+    public async Task Ur004_TheNewSteps_SendTheBodyExactlyAsWritten(string step, string body)
+    {
+        var (runner, _, transport) = Create(ScenarioRunnerTests.Conforming);
+
+        await runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings([Number(step)]), TestContext.Current.CancellationToken);
+
+        Assert.Equal(body, Assert.Single(transport.Requests, r => r.Step == step).Body);
+    }
+
+    [Fact]
+    public async Task Ur004_Step6j_AConversionErrorThatCutsTheValidation_IsANamedAlternative()
+    {
+        const string coerce = "Value \"x\" is not int.";
+
+        await AssertNamedAlternativeAsync("6.j", Replies.FormErrors(("rate_limit_per_user", [("NUMBER_TYPE_COERCE", coerce)])), "the conversion error cuts the validation");
+        await AssertNamedAlternativeAsync(
+            "6.j",
+            Replies.FormErrors(("name", [("BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length.")])),
+            "only the constraints are judged");
+    }
+
+    [Theory]
+    [InlineData("7.c", "NUMBER_TYPE_COERCE", "Value \"x\" is not int.", "a number is expected")]
+    [InlineData("7.d", "ENUM_TYPE_COERCE", "Value \"1\" is not a valid enum value.", "type 1 is outside the enumeration")]
+    [InlineData("7.e", "ENUM_TYPE_COERCE", "Value \"11\" is not a valid enum value.", "type 11 is outside the enumeration")]
+    [InlineData("7.f", "BASE_TYPE_CHOICES", "Value must be one of (0,).", "type 21 is in the enumeration")]
+    [InlineData("7.g", "BASE_TYPE_CHOICES", "Value must be one of (0,).", "type 6 is in the enumeration")]
+    public async Task Ur004_TheTypesOfTheErratum_TheOtherReadingOfTheEnumerationIsANamedAlternative(string step, string code, string message, string label)
+    {
+        await AssertNamedAlternativeAsync(step, Form("type", code, message), label);
+    }
+
+    [Theory]
+    [InlineData("7.h", "a string is refused", "0")]
+    [InlineData("7.i", "leading zeros are refused", "00")]
+    public async Task Ur004_TheDigitStringsOfTheType_TheRefusalIsANamedAlternative(string step, string label, string shown)
+    {
+        await AssertMatchAsync(step, Replies.Json(200, $$"""{"id":"{{Ids.TempChannel}}","type":0}"""));
+        await AssertNamedAlternativeAsync(step, Form("type", "ENUM_TYPE_COERCE", $"Value \"{shown}\" is not a valid enum value."), label);
+    }
+
+    [Theory]
+    [InlineData("7.j", "a sign is tolerated")]
+    [InlineData("7.k", "a space is tolerated")]
+    public async Task Ur004_TheSignedOrSpacedStringsOfTheType_AcceptanceIsANamedAlternative(string step, string label)
+    {
+        await AssertNamedAlternativeAsync(step, Replies.Json(200, $$"""{"id":"{{Ids.TempChannel}}","type":0}"""), label);
+    }
+
+    [Fact]
+    public async Task Ur004_Step11_TheQuestionsOnTheVoiceChannel_OtherReadingsAreNamedAlternatives()
+    {
+        (string Code, string Message)[] name = [("BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."), ("CHANNEL_NAME_INVALID", "Channel name cannot be \"\"")];
+        const string changeInvalid = "This channel's type cannot be changed";
+
+        await AssertNamedAlternativeAsync(
+            "11.c",
+            Replies.FormErrors(("name", [name[0]]), ("type", [("CHANNEL_TYPE_CHANGE_INVALID", changeInvalid)])),
+            "type refused with the form");
+        await AssertNamedAlternativeAsync("11.c", Form("type", "CHANNEL_TYPE_CHANGE_INVALID", changeInvalid), "type refused alone");
+        await AssertNamedAlternativeAsync("11.d", Form("type", "CHANNEL_TYPE_CHANGE_INVALID", changeInvalid), "even its own type is refused");
+        await AssertNamedAlternativeAsync("11.e", Form("type", "BASE_TYPE_CHOICES", "Value must be one of (2,)."), "the list of what this channel may be");
+        await AssertNamedAlternativeAsync("11.f", Form("video_quality_mode", "ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value."), "an enumeration like type");
+    }
+
+    [Fact]
+    public async Task Ur004_Step12_TheOrderOfTheCreationErrors_OtherReadingsAreNamedAlternatives()
+    {
+        (string Code, string Message)[] name = [("BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."), ("CHANNEL_NAME_INVALID", "Channel name cannot be \"\"")];
+        const string coerce = "Value \"99\" is not a valid enum value.";
+        var cannotExecute = Replies.Json(400, """{"code":50024,"message":"Cannot execute action on this channel type"}""");
+
+        await AssertNamedAlternativeAsync("12.d", cannotExecute, "the channel cannot be created");
+        await AssertNamedAlternativeAsync("12.e", Replies.FormErrors(("name", name), ("type", [("ENUM_TYPE_COERCE", coerce)])), "name and type gathered");
+        await AssertNamedAlternativeAsync("12.f", cannotExecute, "the type is refused before the form");
+        await AssertNamedAlternativeAsync("12.g", Form("type", "ENUM_TYPE_COERCE", "Value \"1\" is not a valid enum value."), "type 1 is outside the enumeration");
+    }
+
+    [Fact]
+    public async Task Ur004_Step10_TheOtherRoutesWithABooleanQuery_AreAskedWithTheSameValue()
+    {
+        var (runner, _, transport) = Create(ScenarioRunnerTests.Conforming);
+
+        await runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings(["10"]), TestContext.Current.CancellationToken);
+
+        var guilds = Assert.Single(transport.Requests, r => r.Step == "10.b");
+        Assert.Equal(HttpMethod.Get, guilds.Method);
+        Assert.Equal("/users/@me/guilds", guilds.Path);
+        Assert.Equal([new KeyValuePair<string, string>("with_counts", "maybe")], guilds.Query);
+        var commands = Assert.Single(transport.Requests, r => r.Step == "10.c");
+        Assert.Equal(HttpMethod.Get, commands.Method);
+        Assert.Equal($"/applications/{Ids.App}/commands", commands.Path);
+        Assert.Equal([new KeyValuePair<string, string>("with_localizations", "maybe")], commands.Query);
     }
 
     [Fact]
