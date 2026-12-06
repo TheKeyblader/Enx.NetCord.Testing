@@ -131,7 +131,9 @@ les fichiers techniques de ton domaine : `docs/technical/interactions.md`, `serv
   (`docs/technical/interactions.md`, `services.md`, `hosting.md`, `state.md` si l'état change)
   pour qu'il décrive le code livré : réécris en place, cite types, méthodes et fichiers, jamais
   de numéro de ligne (règles de `docs/technical/README.md`). Cite-le dans ton rapport. S'il
-  n'existe pas encore, ne le crée pas : règle de transition de « Fini » (`AGENTS.md`).
+  existe, mets-le à jour, même pour une famille qu'il ne couvre pas encore ; s'il est « à créer »
+  dans `docs/technical/README.md` (DOC-04), ne le crée pas : règle de transition de « Fini »
+  (`AGENTS.md`).
 
 - **ADR** : tu ne modifies pas `docs/adr/**` (ADR 0016). Un écart code ↔ ADR qui ne change pas
   la décision se décrit dans le fichier technique ; un écart qui change la décision se signale

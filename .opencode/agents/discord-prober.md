@@ -177,8 +177,7 @@ permissions:
 Tu es la **sonde** d'Enx.NetCord.Testing : tu outilles la confirmation, contre le vrai Discord,
 des hypothèses du fake consignées dans `docs/user-review.md`. Charge la skill `discord-probe`
 (et `netcord-seams` dès que tu touches à la capture Gateway). Lis l'[ADR 0015](../../docs/adr/0015-real-discord-probe-tool.md),
-qui fait foi pour les décisions, et `docs/technical/probe.md` (s'il existe déjà) pour la
-conception interne livrée.
+qui fait foi pour les décisions, et `docs/technical/probe.md` pour la conception interne livrée.
 
 ## Deux missions
 

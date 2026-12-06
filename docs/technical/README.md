@@ -54,8 +54,9 @@ Les ADR disent **pourquoi** une décision a été prise, et ne bougent plus une 
 7. Pas de sortie d'outil recopiée en bloc (journal de sonde, sortie de `plan`) : on en retient le
    résultat et on renvoie au point UR.
 8. **Une observation du vrai Discord** (sonde, test manuel) est reportée ici par l'implementer de
-   la tâche qui aligne le fake sur elle, dans cette même tâche : ni l'`architect`, ni le
-   `parity-auditor`.
+   la tâche qui aligne le fake ou ses tests sur elle (y compris une confirmation sans changement
+   de code : passage 🟡 → ✅, test qui cite UR-NNN), dans cette même tâche : ni l'`architect`, ni
+   le `parity-auditor`.
 
 ## Fichiers et responsables
 
@@ -67,9 +68,9 @@ couvre aujourd'hui et ce qui le rejoindra.
 
 | Fichier | État | Contenu | Écrit par |
 | --- | --- | --- | --- |
-| [`rest-pipeline.md`](rest-pipeline.md) | créé (DOC-02) | table de routes, lecture de l'URI, résolution, étapes d'une tentative, portée (`RouteScope`), interception, en-têtes de quota, structure de `DiscordError` et de `FormErrors`, journal REST (`Recording/`, côté REST) et sa projection publique, sérialisation : pour l'instant les DTO des salons ; règles générales de l'[ADR 0006](../adr/0006-wire-serialization.md) : DOC-04 | `rest-implementer` |
+| [`rest-pipeline.md`](rest-pipeline.md) | créé (DOC-02) | table de routes, lecture de l'URI, résolution, étapes d'une tentative, portée (`RouteScope`), interception, en-têtes de quota, structure de `DiscordError` et de `FormErrors`, journal REST (`Recording/`, côté REST) et sa projection publique, sérialisation des salons (DTO par famille) ; à venir avec DOC-04 : règles générales de l'[ADR 0006](../adr/0006-wire-serialization.md) | `rest-implementer` |
 | [`rest-validation.md`](rest-validation.md) | créé (DOC-02) | ordre des refus, deux phases, lecteurs de `FormValidation` et messages exacts (dont ceux de `DiscordError`), `BASE_TYPE_CHOICES`, `type`, `parent_id`, `10014`, tableaux d'hypothèses et d'observations (dont celles de l'[ADR 0013](../adr/0013-channel-hierarchy-and-types.md) sur l'état et la Gateway des salons, gardées dans un seul tableau). Couvre aujourd'hui les salons et les règles communes ; les autres familles s'y ajoutent au fil des tâches de code | `rest-implementer` |
-| [`state.md`](state.md) | créé (DOC-02) | aujourd'hui les salons de guilde : types, traits, champs, opérations et ordre de refus, invariants, `position`, `StateFailure`, faits, lectures de portée, seed des salons ; verrou, `StateChange`, `GuildAccess`, `StateCaller`, Snowflakes, horloge : DOC-04 | `rest-implementer`, `gateway-implementer`, `interactions-implementer` (chacun pour ce que sa tâche change ; tâches parallèles qui le touchent sérialisées, comme `State/`) |
+| [`state.md`](state.md) | créé (DOC-02) | aujourd'hui les salons de guilde : types, traits, champs, opérations et ordre de refus, invariants, `position`, `StateFailure`, faits, lectures de portée, seed des salons ; verrou, `StateChange`, `GuildAccess`, `StateCaller`, Snowflakes, horloge, messages, interactions, salons privés : DOC-04 | `rest-implementer`, `gateway-implementer`, `interactions-implementer` (chacun pour ce que sa tâche change ; tâches parallèles qui le touchent sérialisées, comme `State/`) |
 | [`probe.md`](probe.md) | créé (DOC-03) | outil de sonde : commandes, fabrique unique, configuration, contrôles avant exécution, transport REST, modèle de scénario et exécution, capture Gateway, gardes, payloads de tiers, journal et masquage, tests, écarts avec l'[ADR 0015](../adr/0015-real-discord-probe-tool.md), à implémenter | `discord-prober` |
 | `assertions.md` | à créer (DOC-04) | assertions `Should…` (`Assertions/`, [ADR 0012](../adr/0012-agnostic-assertions.md)) : motif de route, message d'échec | `rest-implementer` |
 | `gateway.md` | à créer (DOC-04) | connexion en mémoire, sessions, pompe des faits, filtrage, barrières, commandes de test ; journal des frames (`Recording/`, côté Gateway) | `gateway-implementer` |

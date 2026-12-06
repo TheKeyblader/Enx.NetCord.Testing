@@ -202,7 +202,8 @@ bloque pas la suite. N'utilise l'outil `question` qu'avant une action irréversi
   dans `docs/technical/` par l'implementer du domaine, dans sa tâche.
 - Une observation du vrai Discord (sonde, test manuel) va dans `docs/user-review.md` (toi), la
   parité (`parity-auditor` ou implementer) et `docs/technical/` (implementer du domaine, dans la
-  tâche d'alignement). Seule une **décision nouvelle** donne une tâche `architect` : nouvelle ADR
+  tâche qui aligne le fake ou ses tests sur elle, y compris une confirmation sans changement de
+  code : passage 🟡 → ✅, test qui cite UR-NNN). Seule une **décision nouvelle** donne une tâche `architect` : nouvelle ADR
   ou amendement court.
 - Pas d'appel `architect` pour tenir `docs/technical/` : seulement une décision nouvelle (ADR,
   amendement) ou une migration DOC-0N.
