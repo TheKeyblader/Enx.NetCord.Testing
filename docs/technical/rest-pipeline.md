@@ -1,0 +1,368 @@
+# Pipeline REST — conception interne
+
+> Domaine : `src/Enx.NetCord.Testing/Rest/**`, `Recording/**` (côté REST) et `Serialization/**`.
+> Tenu par le `rest-implementer` ([règles](README.md)). Le « pourquoi » est dans
+> l'[ADR 0005](../adr/0005-rest-routing-and-pipeline.md) (table de routes, pipeline, interception)
+> et son amendement 05C (portée avant la validation), l'[ADR 0004](../adr/0004-fake-discord-public-api.md)
+> (journal public) et l'[ADR 0006](../adr/0006-wire-serialization.md) (sérialisation).
+> Ce que chaque route valide, dans quel ordre et avec quels messages :
+> [`rest-validation.md`](rest-validation.md). Le modèle d'état : [`state.md`](state.md).
+
+## Types et fichiers
+
+| Type | Fichier (`Rest/`) | Rôle |
+| --- | --- | --- |
+| `FakeRestRequestHandler` | `FakeRestRequestHandler.cs` | l'`IRestRequestHandler` d'**un** client NetCord : garde ses en-têtes par défaut, délègue au pipeline |
+| `RestClientFactory` | `RestClientFactory.cs` | construit `RestClient` et `RestClientConfiguration` (hôte sentinelle, handler neuf, `NoWaitRateLimitManager` neuf) |
+| `RestPipelineContext` | `RestPipelineContext.cs` | ce que partagent tous les clients d'un fake : table de routes, état, identités, mode des routes non implémentées, journal, hôte, registre d'interception |
+| `RestPipeline` | `RestPipeline.cs` | une tentative de transport, de l'URI à l'entrée de journal |
+| `RestRequestParser`, `ParsedRequestTarget` | `RestRequestParser.cs` | découpe l'URI absolue de NetCord |
+| `RouteTable`, `RouteEntry`, `RouteResolution` | `RouteTable.cs`, `RouteEntry.cs`, `RouteResolution.cs` | inventaire, liaisons, résolution |
+| `RouteOperation`, `RouteSecurity` | `RouteOperation.cs`, `RouteSecurity.cs` | une opération inventoriée et ses alternatives d'authentification |
+| `RouteInventory` | `RouteInventory.g.cs`, `RouteInventoryAll.cs` | opérations de la spec épinglée (généré) et leur réunion avec `NetCordOnlyRoutes` |
+| `RouteBinding`, `RestRouteHandler`, `RestRefusalRecorder` | `RouteBinding.cs` | liaison d'un handler à une clé `METHOD /template` |
+| `RouteScope`, `ResolvedRouteScope` | `RouteScope.cs` | portée déclarée par une liaison, portée résolue |
+| `RestRoutes` | `RestRoutes.cs` | la liste des liaisons de toutes les familles (`Routes/<Domaine>/<Domaine>Routes.Bindings`) |
+| `RestCaller`, `IRestIdentityResolver`, `BotIdentityResolver` | `RestCaller.cs` | identité de l'appelant |
+| `FakeRestRequest`, `RestRequestBody`, `RestMultipart` | fichiers du même nom | requête détachée remise au validateur et au handler |
+| `RestRequestValidator`, `RestValidation` | `RestValidation.cs` | validateur d'une opération et son résultat |
+| `RestResult`, `FakeRestResponse` | fichiers du même nom | résultat d'un handler, réponse avant matérialisation |
+| `DiscordError` | `DiscordError.cs` | catalogue des erreurs Discord |
+| `FakeDiscordRest`, `RestEffect`, `RestInterceptionRegistry` | fichiers du même nom | interception (API publique et registre) |
+| `RateLimitHeaders`, `NoWaitRateLimitManager` | fichiers du même nom | en-têtes de quota, gestionnaire NetCord sans attente |
+| `RestAttempt`, `RestJournal`, `RestRedaction` | fichiers du même nom | entrée de journal interne, journal, masquage |
+
+## Table de routes
+
+- **Inventaire.** `RouteInventory.Specification` est généré par `tools/generate-route-inventory.py`
+  depuis la spec épinglée (`RouteInventory.SpecificationCommit`) : méthode, template,
+  `operationId`, `RouteSecurity`. `NetCordOnlyRoutes.All` ajoute à la main les routes que NetCord
+  appelle hors spec (source NetCord en commentaire, justification dans
+  [`docs/parity/rest.md`](../parity/rest.md)). `RouteInventory.All` réunit les deux ;
+  `RouteInventory.IsSnowflakeParameter` dit si la spec type un paramètre de chemin en Snowflake.
+- **Liaisons.** Chaque famille expose `Bindings` ; `RestRoutes.Bindings` les concatène, sans
+  découverte par réflexion. `RouteBinding.Of(key, handler, validator, refusalRecorder, scope)`
+  crée une liaison à handler synchrone.
+- **Construction.** `RouteTable.Default` (paresseux) appelle `RouteTable.Create(RouteInventory.All,
+  RestRoutes.Bindings)`, qui lève `RouteTableException` si `RouteTable.Validate` rend un problème :
+  méthode qui n'est pas en majuscules, template invalide (segment vide, littéral et paramètre mêlés,
+  paramètre répété), opération en double, deux templates qui ne diffèrent que par le nom de leurs
+  paramètres, liaison sans entrée d'inventaire, liaison en double, portée dont le paramètre
+  n'est pas dans le template.
+- **Entrée.** `RouteEntry` porte l'opération, le handler (`null` si le fake n'implémente pas
+  l'opération), le validateur, le `RefusalRecorder`, la portée et `Bucket` : SHA-256 en
+  hexadécimal minuscule des octets UTF-8 de la clé `METHOD /template`.
+- **Clé.** `RouteOperation.Key` (`METHOD /template`) sert au routage, aux matrices de parité, à
+  `Intercept` et aux motifs de route des assertions.
+
+## Lecture de l'URI
+
+`RestRequestParser.Parse(uri, hostname)` :
+
+1. URI absente ou relative, hôte différent de l'hôte sentinelle (`RestPipelineContext.DefaultHostname`,
+   `fake.discord.test`, comparé sans casse) ou préfixe autre que `/api/v10` :
+   `InvalidOperationException`. C'est une faute locale, jamais une réponse HTTP ni un appel réseau.
+2. Travaille sur `Uri.OriginalString` : retire le fragment, isole le chemin après l'autorité,
+   sépare la query au premier `?`, retire **un** préfixe `/api/v10`.
+3. Découpe le chemin sur les `/` réels, **puis** décode chaque segment une fois
+   (`Uri.UnescapeDataString`) : `%40me` devient `@me`, `%2F` reste dans son segment, `%2540me`
+   devient `%40me`. Ni normalisation de casse, ni suppression de segment vide.
+4. Query : découpe sur `&` (parties vides ignorées), puis sur le premier `=` ; nom et valeur sont
+   décodés après remplacement de `+` par une espace. L'ordre du fil et les noms répétés sont gardés.
+
+## Résolution
+
+`RouteTable.Resolve(method, segments)` ne compare que les templates qui ont le même nombre de
+segments que le chemin.
+
+- Un template correspond si chaque littéral est égal (comparaison ordinale) et si chaque
+  paramètre reçoit un segment non vide.
+- Entre deux templates qui correspondent, celui qui a un littéral à la première position qui les
+  distingue l'emporte (`TemplateNode.IsMoreSpecificThan`). L'ordre d'inscription ne joue pas.
+- La méthode n'est cherchée que sur le template gagnant.
+
+| Issue (`RouteResolutionKind`) | Suite |
+| --- | --- |
+| `NotFound` : aucun template | route non implémentée, sans entrée |
+| `MethodNotAllowed` : template connu, méthode absente de l'inventaire | 405, code `0`, en-tête `Allow` = méthodes inventoriées du chemin, triées |
+| trouvée | `RouteEntry`, paramètres décodés par nom |
+
+## Étapes d'une tentative
+
+`RestPipeline.SendAsync` crée un `RestAttempt`, appelle `ProcessAsync`, puis écrit **une** entrée
+de journal avant de rendre la réponse ou de propager l'exception. Rien ne se fait sous le verrou de
+l'état, sauf la lecture de portée et l'opération du handler.
+
+| Étape | Contenu | Issues anticipées |
+| --- | --- | --- |
+| 0 | `context.ThrowIfClosed()` ; lecture de l'URI ; résolution ; chemin, query et paramètres masqués copiés dans `RestAttempt` | `ObjectDisposedException`, `InvalidOperationException` (fautes locales) ; route non implémentée ; 405 |
+| 1 | identité : `Authorization` de la requête, sinon celui des en-têtes par défaut **de ce client** ; `IRestIdentityResolver.Resolve` | — |
+| 2 | politique de l'opération : `RestCaller.Satisfies(entry.Operation.Security)` ; puis absence de handler ; puis **lecture du corps** (`ReadBodyAsync`, une fois, en octets) ; `X-Audit-Log-Reason` et locale | 401 code `0` ; route non implémentée |
+| 2 bis | portée, si la liaison en déclare une (`ResolveScope`) | `50035` (ID de portée mal formé), `10003`, `10004`, `50001` |
+| 3 | validateur de l'opération (phase 1) ; la charge utile validée est attachée par `WithPayload` | `50109`, `50035`, `50006`, `10014` |
+| 4 | annulation vérifiée ; `Interceptions.TryTake(key)` ; effet ; annulation vérifiée ; handler | erreur injectée, 429 injecté ; refus d'état (phase 2) |
+| 5 | `FakeRestResponse.From(result)` : statut de l'opération, JSON ou aucun corps | — |
+| 6 | en-têtes de quota (`WithOrdinaryHeaders` ou `CreateRateLimited`), puis `Record` | — |
+
+Précisions :
+
+- **Identité.** `BotIdentityResolver` ne connaît qu'un jeton, celui du fake : `Bot <jeton>`
+  (préfixe sans casse, jeton exact) donne `RestCallerKind.Bot` ; un en-tête absent ou blanc donne
+  `Anonymous` ; tout le reste (`Bearer`, autre jeton) donne `Unrecognized`. `Satisfies` accepte une
+  opération qui a `RouteSecurity.Anonymous`, ou l'appelant `Bot` sur une opération qui a
+  `RouteSecurity.Bot`. `RouteSecurity.OAuth2` ne satisfait personne : aucune identité Bearer
+  n'est modélisée.
+- **Ordre à l'étape 2.** L'authentification passe avant l'absence de handler : une opération
+  inventoriée sans handler répond 401 à un anonyme. Le corps n'est lu qu'ensuite :
+  `RestAttempt.RequestBodyRead` reste faux pour une route inconnue, un 405, un 401 ou une route
+  non implémentée.
+- **Route non implémentée** (`HandleUnimplemented`) : `Lenient` rend `DiscordError.NotFound()`
+  (404, code `0`), avec les en-têtes de quota si l'opération est inventoriée ; `Strict` lève
+  `NotSupportedException` (« The fake does not implement REST operation '…'. »). L'issue du
+  journal est `Unimplemented` dans les deux cas.
+- **Handler.** Il lit sa charge utile par `FakeRestRequest.GetPayload<T>()`, demande **une**
+  opération à `request.State` avec `StateCaller.Bot` et rend un `RestResult` ou un `DiscordError`
+  (`DiscordError.FromStateFailure`). Il ne compose ni JSON d'erreur ni réponse HTTP.
+- **Matérialisation.** `Materialize` pose `application/json` quand la réponse a un corps ;
+  `Allow` va dans les en-têtes de contenu.
+- **En-têtes lus pour les handlers.** `FakeRestRequest.AuditLogReason` : `X-Audit-Log-Reason`
+  décodé d'URL, `null` s'il est absent ; seuls les bans s'en servent. `FakeRestRequest.Locale` :
+  `X-Discord-Locale` tel quel, sinon la balise d'`Accept-Language` de plus grande qualité (valeur
+  décodée d'URL avant découpe ; `*`, `q <= 0` et `q > 1` ignorés).
+
+## Portée (étape 2 bis)
+
+Décision : amendement 05C de l'ADR 0005, § 1 et § 2.
+
+- **Déclaration.** `RouteScope.Channel(parameter = "channel_id")` ou
+  `RouteScope.Guild(profile, parameter = "guild_id")`, passé à `RouteBinding.Of(…, scope: …)`. Le
+  profil d'une guilde est le `GuildAccessProfile` de sa famille : `Hidden` pour
+  `/guilds/{guild_id}` et `…/preview` (guilde hors du bot : 404 `10004`), `Denied` pour le reste
+  (403 `50001`). Une liaison sans portée saute l'étape.
+- **Résolution** (`RestPipeline.ResolveScope`) :
+  1. lit l'ID avec `FormValidation.ReadRouteSnowflake` ; mal formé, rend le `50035` de champ
+     (`NUMBER_TYPE_COERCE` au nom du paramètre) avant toute lecture d'état ;
+  2. appelle `FakeDiscordState.ResolveChannelScope(StateCaller.Bot, id)` ou
+     `ResolveGuildScope(StateCaller.Bot, id, profile)` (`State/RouteScopes.cs`), qui prennent le
+     verrou, passent par `GuildAccess` comme toute opération et n'écrivent rien ;
+  3. traduit un refus par `DiscordError.FromStateFailure`.
+- **Ce qui sort de la lecture.** `ChannelScope(ChannelId, Schema)` pour un salon, l'ID pour une
+  guilde : seulement des faits qui ne changent pas tant que la ressource existe. `ChannelSchema`
+  (`Guild`, `Dm`, `GroupDm`) est le membre de l'union de la spec que le corps d'un `PATCH` prend ;
+  `Thread` s'y ajoutera avec M4-REST-01.
+- **Pour le validateur.** `FakeRestRequest.Scope` (`ResolvedRouteScope(Id, ChannelSchema?)`). Le
+  validateur lit `request.Scope.Id` et ne relit pas le paramètre de chemin. Lire `Scope` sur une
+  opération sans portée lève `InvalidOperationException` avec la clé de l'opération (faute de
+  liaison).
+- **Seconde résolution.** L'opération d'état du handler résout de nouveau le salon ou la guilde
+  sous son verrou, avec le même `GuildAccess`. Entre les deux, le salon peut être supprimé ou le
+  bot quitter la guilde (autre client, effet `Delay`) : c'est l'opération qui répond alors.
+- **Journal et refus.** Un refus de portée est une réponse du pipeline : en-têtes de quota
+  ordinaires, entrée de journal avec le corps lu, et `MarkRefused` comme pour un refus de
+  validation.
+- **Profil écrit deux fois** (liaison, opération d'état). Deux gardes : le test d'architecture
+  compare le profil de chaque liaison au tableau de visibilité de l'amendement 04B de l'ADR 0004 ;
+  un test joue la course avec un effet `Delay`.
+
+État des liaisons :
+
+| Routes | Portée | État |
+| --- | --- | --- |
+| `GET`, `PATCH`, `DELETE /channels/{channel_id}` | `RouteScope.Channel()` | livré |
+| 19 routes sous `/channels/{channel_id}/…` (messages, pins, réactions, typing, destinataires) | `RouteScope.Channel()` | à implémenter (PAR-ERR-03C) |
+| 27 routes sous `/guilds/{guild_id}` (guildes, salons, membres, rôles, bans) | `RouteScope.Guild(profile)` | à implémenter (PAR-ERR-03D) |
+| commandes de guilde, routes à jeton, `/users/…`, commandes globales | aucune | — |
+
+Tant qu'une route n'a pas de portée, son validateur lit lui-même l'ID et c'est l'opération d'état
+du handler qui résout le salon ou la guilde : un corps invalide y répond `50035` avant `10003`,
+`10004` ou `50001`.
+
+Consignes pour PAR-ERR-03C et PAR-ERR-03D :
+
+- déclarer la portée dans la liaison, faire lire `request.Scope.Id` au validateur, et **retirer la
+  clé** de `RouteScopeArchitectureTests.NotYetScoped` dans le même commit (PAR-ERR-03D laisse la
+  liste vide) ;
+- reprendre les tests qui attendent `50035`, `50109`, `50006` ou `10014` d'une requête mal formée
+  visant un salon ou une guilde inconnus ou hors du bot : ils attendent `10003`, `10004` ou
+  `50001` ;
+- une ressource secondaire du chemin (message, rôle, membre, utilisateur banni) n'est jamais une
+  portée : le handler la cherche ;
+- les trois tâches de routes sont sérialisées (mêmes cellules de `errors.md`) ; l'ordre exact à
+  livrer pour les IDs secondaires et la query se lit dans
+  [`rest-validation.md`](rest-validation.md).
+
+Routes à venir (threads, webhooks de salon, invitations, emojis de guilde…) : portée déclarée dès
+la première liaison si le template commence par l'un des deux préfixes. Une route dont le salon ou
+la guilde est ailleurs dans le chemin (`/stage-instances/{channel_id}`) passe le nom du paramètre.
+M4-REST-05 tranchera si la permission de la route (`50013`) se contrôle à cette étape.
+
+## Interception
+
+API publique : `FakeDiscordRest.Intercept(route, effect)` et `RestEffect` (ADR 0005).
+
+- **Registre.** `RestInterceptionRegistry`, un par fake, sous son propre verrou : une règle en
+  attente au plus par clé. `Arm` lève `ObjectDisposedException` si le fake est fermé,
+  `ArgumentException` si la clé n'est pas une opération **implémentée**, `InvalidOperationException`
+  si une règle attend déjà sur la clé. Le `Dispose` de l'inscription ne retire que sa propre règle,
+  et seulement si elle n'a pas été prise.
+- **Prise.** `TryTake(key)` retire la règle de façon atomique, à l'étape 4 : après la portée et le
+  validateur, avant le handler. Une règle prise reste consommée même si la tentative est annulée.
+- **Éligibilité.** Une tentative que le handler aurait reçue. Ne consomment donc pas la règle :
+  un 401, une portée refusée, un corps, une query ou un chemin invalides.
+- **Effets** (`RestEffectKind`) :
+  - `Error` : `DiscordError.TryCreateSimple(status, code)` au moment de `RestEffect.Error` ; un
+    couple inconnu, `50035` ou un 429 lèvent `ArgumentException`. Réponse avec en-têtes ordinaires.
+  - `RateLimited` : 0 à `RestEffect.MaxRetryAfterSeconds` (2 147 483) secondes ; réponse de
+    `CreateRateLimited`.
+  - `Delay` : durée finie, non négative, au plus `uint.MaxValue - 1` millisecondes ; puis le
+    handler s'exécute une fois.
+- **Barrière d'armement du délai** (`RestPipeline.DelayAsync`). Pour une durée positive, le
+  pipeline crée un timer à échéance finie par `TimeProvider.CreateTimer` ; il est armé au retour
+  de cet appel, et rien n'est armé à l'inscription de la règle. Recevoir la tâche NetCord ne prouve
+  pas que le délai a commencé (une lecture de corps peut céder la main avant). Un test observe
+  l'armement par un décorateur de son horloge, sans polling ni API du fake :
+
+  ```csharp
+  sealed class TimerProbe(TimeProvider clock) : TimeProvider
+  {
+      private readonly TaskCompletionSource _armed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+      public Task Armed => _armed.Task;
+      public override DateTimeOffset GetUtcNow() => clock.GetUtcNow();
+      public override long GetTimestamp() => clock.GetTimestamp();
+      public override long TimestampFrequency => clock.TimestampFrequency;
+      public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+      {
+          var timer = clock.CreateTimer(callback, state, dueTime, period);
+          if (dueTime != Timeout.InfiniteTimeSpan) _armed.TrySetResult();
+          return timer;
+      }
+  }
+  ```
+
+  Le test attend `probe.Armed`, puis avance l'horloge. Ce que le test change pendant le délai est
+  vu par l'opération d'état, qui résout de nouveau.
+- **Refus notés.** `MarkRefused` prépare un `PendingRestRefusal` quand la liaison a un
+  `RefusalRecorder` (seul le callback d'interaction en a un) ; `Record` l'écrit dans l'état avec
+  l'instant de l'entrée de journal, avant celle-ci, et jamais pour une tentative annulée ou en
+  faute. Détail : `interactions.md` (à créer, DOC-04).
+
+## En-têtes de quota
+
+Aucun quota n'est simulé : les valeurs sont fixes (`RateLimitHeaders`). Elles sont posées sur toute
+réponse d'une opération résolue, erreurs comprises ; jamais sur un 405 ni sur le 404 d'un chemin
+inconnu (aucune opération, donc aucun bucket).
+
+| En-tête | Réponse ordinaire | 429 injecté |
+| --- | --- | --- |
+| `X-RateLimit-Bucket` | `RouteEntry.Bucket` | identique |
+| `X-RateLimit-Limit` / `X-RateLimit-Remaining` | `5` / `4`, sans décrément | `5` / `0` |
+| `X-RateLimit-Reset-After` | `0` | `s` |
+| `X-RateLimit-Reset` | `t` | `t + s` |
+| `Retry-After` / `X-RateLimit-Scope` | absents | `s` / `user` |
+
+`t` est l'heure virtuelle de la réponse en secondes Unix, à la milliseconde (`1767225600.000`,
+culture invariante) ; `s` est l'entier de `RestEffect.RateLimited`. Corps du 429 :
+`{"message":"You are being rate limited.","retry_after":2,"global":false}` (DTO
+`RateLimitedResponse`), sans `code`. Jamais de `X-RateLimit-Global`.
+
+`NoWaitRateLimitManager` (un par client) accorde toute acquisition et n'arme aucun timer : NetCord
+lit les en-têtes mais n'attend jamais de lui-même. Avec `RestRateLimitHandling.NoRetry`, le 429
+injecté lève `RestRateLimitedException` ; avec le réglage `Retry` par défaut, le scope `user`
+donne une nouvelle tentative immédiate, sans règle restante.
+
+À implémenter (M6-02) : quotas par bucket. Le contrôle ira après l'authentification et **avant**
+l'étape 2 bis : une requête refusée compte dans son bucket (observé pour les 404 et 403 de
+`PATCH /channels/{channel_id}`, UR-004).
+
+## `DiscordError`
+
+- Une instance porte le statut HTTP, le `code` JSON, le message et, pour `50035`, un `FormErrors`.
+  `ToJson()` sérialise `ErrorResponse` avec `FakeDiscordJsonContext` ; `errors` est absent d'une
+  erreur simple.
+- Une fabrique par erreur (`UnknownChannel()`, `MissingAccess()`, `InvalidFormBody(errors)`…),
+  ajoutée avec sa ligne de [`docs/parity/errors.md`](../parity/errors.md) et son test.
+  `InvalidFormBody` lève `ArgumentException` si le collecteur est vide.
+- `FromStateFailure(StateFailure)` traduit un refus d'état, une fois pour toutes les routes ; un
+  `StateFailureKind` sans erreur de catalogue lève `NotSupportedException` (faute de programmation,
+  pas un 500 silencieux). Il lit `StateFailure.Choices`, `Limit`, `Index` et `Field` quand le
+  message en dépend.
+- `TryCreateSimple(status, code)` est la liste des couples que `RestEffect.Error` accepte, dont
+  500/0 et 502/0.
+- `FormErrors` construit l'arbre `errors` : `Add(path, code, message)` avec un chemin à points
+  (noms de propriété et indices décimaux, vide pour la racine) ; `Scope(prefix)` rend une vue qui
+  préfixe ses chemins et dont `IsEmpty` ne reflète que ses propres ajouts. Les feuilles sont des
+  listes `_errors` de couples code texte / message.
+
+Codes de champ, messages exacts et ordre des refus : [`rest-validation.md`](rest-validation.md).
+
+## Journal REST
+
+- **Entrée interne.** `RestAttempt`, une par `SendAsync`, retries compris : méthode, chemin masqué,
+  template et paramètres si résolus, query, `RequestBodyRead`, octets et type de média du corps,
+  issue (`Faulted`, `Responded`, `Unimplemented`, `Canceled`), effet appliqué, statut, en-têtes et
+  octets de la réponse, message d'une faute locale, `RecordedAt`. Ni `HttpContent`, ni
+  `JsonDocument` vivant, ni référence à l'état, ni identifiant secret.
+- **Issue.** Une annulation par le jeton de l'appelant donne `Canceled` ; toute autre exception
+  donne `Faulted` avec son message ; aucune des deux n'a de statut. Le 404 `Lenient` garde
+  `Unimplemented`.
+- **Instant.** `Record` lit l'horloge une fois (`RecordedAt`), hors verrou de l'état. Un lecteur du
+  journal ne lit jamais l'horloge pour dater une tentative.
+- **Masquage** (`RestRedaction`). Un paramètre de chemin ou de query dont le nom finit par `token`
+  est remplacé par `[redacted]`, dans le chemin comme dans les paramètres. Sur un chemin non
+  résolu, tout segment de plus de 32 caractères ou qui contient un point est masqué.
+  `Authorization` n'est jamais enregistré. `FakeRestRequest.RouteParameters`, lui, n'est pas
+  masqué : les handlers ont besoin des jetons de webhook.
+- **Stockage.** `RestJournal` (verrou feuille) : `Record`, `Snapshot`, `SnapshotFrom(start)`.
+- **Projection publique.** `DiscordRecording.Requests` (`Recording/DiscordRecording.cs`) projette
+  chaque tentative une fois par `RecordedRestRequest.From` et rend une liste neuve à chaque
+  lecture. `RequestBody` est le JSON du corps, ou la partie `payload_json` d'un multipart
+  (`RestMultipart.TryParse`, mode indulgent) ; `null` si le corps est absent, non lu, non JSON ou
+  illisible. L'issue, l'effet, les en-têtes de réponse et `RecordedAt` restent internes.
+
+## Sérialisation des salons
+
+Règles générales (DTO internes, `FakeDiscordJsonContext`, convertisseur fermé des unions) :
+ADR 0006 ; leur détail rejoint ce fichier avec DOC-04.
+
+Un salon de guilde a un DTO par **famille**, choisi par `ChannelWire.RenderGuildChannel` d'après
+`ChannelTraits.Of(kind).Family` (`Routes/Channels/ChannelWire.cs`, `Serialization/ChannelResponses.cs`).
+La présence d'un champ dépend de la famille, pas de sa valeur.
+
+| Champ JSON | `TextChannelResponse` (0, 5) | `VoiceChannelResponse` (2, 13) | `CategoryChannelResponse` (4) | `ForumChannelResponse` (15, 16) |
+| --- | --- | --- | --- | --- |
+| `id`, `type`, `guild_id`, `name`, `position`, `flags`, `permission_overwrites` (`[]`), `parent_id`, `nsfw` | présents | présents | présents (`parent_id: null`, `nsfw: false`) | présents |
+| `topic` | nullable | absent | absent | nullable |
+| `last_message_id` | nullable | nullable | absent | nullable |
+| `last_pin_timestamp` | nullable | nullable | absent | absent |
+| `rate_limit_per_user` | présent (`0` pour le type 5) | présent | absent | présent |
+| `bitrate`, `user_limit`, `rtc_region` | absents | présents (`rtc_region` nullable) | absents | absents |
+| `video_quality_mode` | absent | présent si défini | absent | absent |
+| `default_auto_archive_duration` | présent si défini | absent | absent | présent si défini |
+| `default_thread_rate_limit_per_user` | présent (type 5 compris) | absent | absent | présent |
+| `available_tags` (`[]`), `default_reaction_emoji` (`null`), `default_sort_order` (nullable) | absents | absents | absents | présents |
+| `default_forum_layout` | absent | absent | absent | présent pour le type 15 |
+
+`GET`, `PATCH` et `DELETE /channels/{channel_id}` rendent une union fermée
+(`ChannelRoutes.Render`) : la famille de guilde, `PrivateChannelResponse` pour un DM,
+`PrivateGroupChannelResponse` pour un group DM (ADR 0014). Hypothèses de forme du salon d'annonces
+(`rate_limit_per_user` émis à `0`, `default_thread_rate_limit_per_user` présent) : lot C,
+[`rest-validation.md`](rest-validation.md).
+
+## Écarts entre le code et l'ADR 0005
+
+Aucun ne change une décision.
+
+- Seul `Authorization` est fusionné entre les en-têtes par défaut du client et ceux de la requête ;
+  les autres en-têtes par défaut (`User-Agent`) sont mémorisés sans être lus.
+- La version d'API est fixée à 10 dans `RestRequestParser` ; une autre version est une faute
+  locale, pas un 404.
+- Le journal interne garde les en-têtes de réponse et l'effet appliqué ; la projection publique ne
+  les expose pas (voulu, ADR 0005).
+
+## Tests
+
+- `tests/Enx.NetCord.Testing.Tests/Rest/` : table de routes, lecture de l'URI, pipeline,
+  interception (`RestInterceptionTests`), portée (`RouteScopePipelineTests` : ordre des étapes, ID
+  de portée mal formé, règle `Intercept` non consommée, courses par `Delay`).
+- `tests/Enx.NetCord.Testing.Tests/Architecture/RouteScopeArchitectureTests.cs` : toute liaison
+  sous les deux préfixes déclare sa portée et son profil, ou figure dans `NotYetScoped`.
