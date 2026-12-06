@@ -680,9 +680,10 @@ réponse. Elle se vérifie sans nouvelle requête (§ 6, E13). Cet amendement n'
 
 > **Erratum (M1-ADR-05G, 2026-12-06), UR-065 validé.** Le fake se comporte comme une guilde
 > **sans `NEWS`** : un salon texte reçoit « Value must be one of (0,). », la réponse observée, et
-> ne devient plus salon d'annonces par `PATCH`. Les deux points barrés ci-dessous (« aucun filtre
-> en M1 », « elle diffère de l'observé ») ne valent plus. Règle, liste d'un salon d'annonces,
-> création et seed : [révision M1-ADR-05G](#révision-m1-adr-05g-2026-12-06--guilde-sans-news-par-défaut).
+> ne devient plus salon d'annonces par `PATCH`. Les trois points barrés ci-dessous (« aucun filtre
+> en M1 », « M4-REST-10 ajoutera le filtre `NEWS` », « elle diffère de l'observé ») ne valent
+> plus. Règle, liste d'un salon d'annonces, création et seed :
+> [révision M1-ADR-05G](#révision-m1-adr-05g-2026-12-06--guilde-sans-news-par-défaut).
 
 - **La liste est ce que ce salon peut être** : son type courant et les types vers lesquels il se
   convertit. L'état la calcule sous le verrou et la porte dans `StateFailure.Choices`, en ordre
@@ -1455,7 +1456,7 @@ effet, le seul dont la réponse de Discord est observée : le `PATCH` 0 → 5.
 | --- | --- | --- | --- |
 | texte | absent, `null`, 0 | 200, inchangé | **observé** (13.b) |
 | texte | 5 | `BASE_TYPE_CHOICES` « Value must be one of (0,). » | **observé** (2.a, 13.a) |
-| texte | autre type des docs | le même refus, « (0,) » | **observé** pour 2 ; les autres : extrapolation (E14) |
+| texte | autre type des docs | le même refus, « (0,) » | **observé** pour 2 ; les autres : extrapolation (E10, E14) |
 | annonces | absent, `null`, 5 | 200, inchangé | extrapolé de 13.b (salon texte) |
 | annonces | 0 | 200, converti en texte | choix du fake (E18) |
 | annonces | autre type des docs | `BASE_TYPE_CHOICES` « Value must be one of (0, 5). » | choix du fake (E18) |

@@ -125,7 +125,8 @@
     l'ADR 0005, UR-065 ; à implémenter : PAR-ERR-03G) : par REST, seule la conversion annonces →
     texte aboutit, à sens unique. C'est un contrôle de l'appelant `Bot`, tenu en un seul endroit
     de l'état, pas un invariant : le seed (`Fixture`) crée un salon d'annonces dans toute guilde,
-    et la création d'un type 5 par REST reste permise (écart UR-007, jusqu'à M4-REST-10).
+    et la création d'un type 5 par REST reste permise (écart UR-007, E19 ; à observer : UR-010 ;
+    jusqu'à M4-REST-10).
 - [ADR 0014 — Salons privés](adr/0014-private-channels-dm-and-group-dm.md) (**acceptée**) : le
   group DM (type 3) est une ligne de la table de traits, de la même famille que le DM, avec un
   bloc `Group` (propriétaire, icône, application, `managed`).
