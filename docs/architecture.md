@@ -119,7 +119,13 @@
   - `position` est une valeur stockée, jamais renumérotée chez les voisins ; par défaut, la
     suivante du groupe de tri (textuel, vocal, catégorie). Le listing d'une guilde est rendu par
     ID croissant.
-  - Seule conversion de type : texte ↔ annonces.
+  - Seule conversion de type : texte ↔ annonces (`ChannelTraits.ConvertibleTo`, par type). Pour
+    le bot, un salon ne **devient** salon d'annonces que dans une guilde qui a `NEWS`, et aucune
+    guilde du fake ne l'a avant M4-REST-10 (révision M1-ADR-05G de l'amendement 05C de
+    l'ADR 0005, UR-065 ; à implémenter : PAR-ERR-03G) : par REST, seule la conversion annonces →
+    texte aboutit, à sens unique. C'est un contrôle de l'appelant `Bot`, tenu en un seul endroit
+    de l'état, pas un invariant : le seed (`Fixture`) crée un salon d'annonces dans toute guilde,
+    et la création d'un type 5 par REST reste permise (écart UR-007, jusqu'à M4-REST-10).
 - [ADR 0014 — Salons privés](adr/0014-private-channels-dm-and-group-dm.md) (**acceptée**) : le
   group DM (type 3) est une ligne de la table de traits, de la même famille que le DM, avec un
   bloc `Group` (propriétaire, icône, application, `managed`).
@@ -170,16 +176,20 @@
     portée, réunie dans un seul `50035` (dont le nom vide d'un salon de guilde et l'`icon` d'un
     group DM). Phase 2, dans l'opération d'état : tout ce qui lit une donnée modifiable (ressource
     secondaire, `type`, `parent_id`, bornes par type, limites), un refus à la fois.
-  - `type` d'un salon de guilde, d'après la seconde exécution d'UR-004 (révision M1-ADR-05F de
-    l'amendement ; à implémenter : PAR-ERR-03G, le code rend encore les réponses de PAR-ERR-03B) :
+  - `type` d'un salon de guilde, d'après la seconde exécution d'UR-004 (révisions M1-ADR-05F et
+    M1-ADR-05G de l'amendement ; à implémenter : PAR-ERR-03G, le code rend encore les réponses de
+    PAR-ERR-03B) :
     - Phase 1, **avant tout autre champ** : un `type` hors des types de salon des docs (0 à 5,
       10 à 16) ⇒ `ENUM_TYPE_COERCE` « Value "99" is not a valid enum value. », **seul** dans
       l'arbre ; le reste du corps n'est pas validé. Au `PATCH` (observé) comme à la création.
       Seul `type` coupe ainsi la validation.
     - Phase 2, `PATCH` : un salon texte ou d'annonces qui reçoit un type qu'il ne peut pas
-      prendre ⇒ `BASE_TYPE_CHOICES` avec sa liste au format tuple, `(0, 5)`, portée par
-      `StateFailure.Choices` ; un salon qui ne se convertit jamais (voix, stage, catégorie,
-      forum, media) ⇒ `CHANNEL_TYPE_CHANGE_INVALID` « This channel's type cannot be changed ».
+      prendre ⇒ `BASE_TYPE_CHOICES` avec sa liste au format tuple, portée par
+      `StateFailure.Choices` : son type et les conversions que la guilde permet au bot. Le fake
+      se comporte comme une guilde sans `NEWS` (UR-065) : `(0,)` pour un salon texte, `{"type":5}`
+      compris (observé), `(0, 5)` pour un salon d'annonces (choix du fake). Un salon qui ne se
+      convertit jamais (voix, stage, catégorie, forum, media) ⇒ `CHANNEL_TYPE_CHANGE_INVALID`
+      « This channel's type cannot be changed ».
     - Phase 2, création : un type des docs que le fake ne crée pas (14 observé ; 1, 3, 10 à 12)
       ⇒ 400 `50024`, sans arbre `errors`, donc après un `50035` de forme (ordre non observé).
   - Les listes de `BASE_TYPE_CHOICES` sont écrites par `FormValidation.FormatChoices` (seule
