@@ -245,7 +245,7 @@ API publique : `FakeDiscordRest.Intercept(route, effect)` et `RestEffect` (ADR 0
 - **Refus notés.** `MarkRefused` prépare un `PendingRestRefusal` quand la liaison a un
   `RefusalRecorder` (seul le callback d'interaction en a un) ; `Record` l'écrit dans l'état avec
   l'instant de l'entrée de journal, avant celle-ci, et jamais pour une tentative annulée ou en
-  faute. Détail : `interactions.md` (à créer, DOC-04).
+  faute. Détail : [`interactions.md`](interactions.md).
 
 ## En-têtes de quota
 

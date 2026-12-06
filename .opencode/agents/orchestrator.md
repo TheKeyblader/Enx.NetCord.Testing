@@ -192,8 +192,8 @@ bloque pas la suite. N'utilise l'outil `question` qu'avant une action irréversi
 - `/parity/status` : délègue à l'agent `parity-status` (lecture seule, modèle léger), pas à
   `explore`, qui ne reprend pas le modèle de la commande.
 - Vérifie que chaque rapport d'implementer mentionne les lignes de `docs/parity/*.md` mises à
-  jour et le fichier `docs/technical/<domaine>.md` touché (ou « fichier technique pas encore
-  créé (DOC-0N) » avec le contenu à reporter dans « Tâches à créer ») ; sinon renvoie la tâche.
+  jour et le fichier `docs/technical/<domaine>.md` touché (ou, pour le seul `hosting.md`, « fichier
+  technique pas encore créé » avec le contenu à reporter dans « Tâches à créer ») ; sinon renvoie la tâche.
 
 ## ADR et documentation technique (ADR 0016, UR-075)
 
@@ -206,7 +206,7 @@ bloque pas la suite. N'utilise l'outil `question` qu'avant une action irréversi
   code : passage 🟡 → ✅, test qui cite UR-NNN). Seule une **décision nouvelle** donne une tâche `architect` : nouvelle ADR
   ou amendement court.
 - Pas d'appel `architect` pour tenir `docs/technical/` : seulement une décision nouvelle (ADR,
-  amendement) ou une migration DOC-0N.
+  amendement) ou la création de `hosting.md` avec l'ADR de M5-ADR-10.
 - Dans chaque prompt de délégation d'implementer, nomme le fichier `docs/technical/` à tenir à
   jour (il fait partie de « Fini »).
 

@@ -187,7 +187,7 @@ Agents (`.opencode/agents/`) :
 | Agent | Rôle | Écrit dans |
 | --- | --- | --- |
 | `orchestrator` (primaire, défaut) | planifie, découpe, délègue, intègre, tient la roadmap | `docs/roadmap.md` |
-| `architect` | conçoit l'API publique et les seams, rédige les ADR (courtes, décision seulement) | `docs/adr/**`, `docs/architecture.md`, `docs/technical/**` (migrations DOC-0N et consignes « à implémenter » d'une ADR nouvelle seulement) |
+| `architect` | conçoit l'API publique et les seams, rédige les ADR (courtes, décision seulement) | `docs/adr/**`, `docs/architecture.md`, `docs/technical/**` (consignes « à implémenter » d'une ADR nouvelle seulement, et `hosting.md` à sa création) |
 | `parity-auditor` | compare NetCord ↔ spec/docs Discord ↔ fake, met à jour les matrices | `docs/parity/**` |
 | `rest-implementer` | endpoints REST fake + état, seed, journal, assertions | `src/**/{Rest,State,Seed,Recording,Serialization,Assertions}/**`, `FakeDiscord*.cs`, `tools/*.py`, tests associés (dont `Architecture/`, `Interactions/` quand l'état change), skill `fake-rest-endpoint`, `docs/technical/{rest-pipeline,rest-validation,state,assertions}.md` |
 | `gateway-implementer` | faux WebSocket, handshake, dispatchs | `src/**/Gateway/**`, `State/**`, `Recording/**`, `Rest/Routes/Gateway/**` + `Rest/{RestRoutes,DiscordError}.cs`, `FakeDiscord*.cs`, tests associés, `gateway.md`/`rest.md`, skill `fake-gateway-event`, `docs/technical/{gateway,state}.md` |
@@ -222,10 +222,10 @@ Règles de coordination :
 5. « Fini » = build sans warning + tests verts + matrices à jour + fichier
    `docs/technical/<domaine>.md` à jour + XML docs + skill à jour si une convention nouvelle est
    apparue + `reviewer` `APPROVE` (un `BLOCKED` n'en est pas un). Transition : un fichier
-   technique qui existe est mis à jour. Tant que celui du domaine est « à créer »
-   (`docs/technical/README.md`, migration DOC-04), l'implementer ne le crée pas ; son rapport
-   porte « fichier technique pas encore créé (DOC-04) » et met ce qu'il faudrait y reporter dans
-   « Tâches à créer ».
+   technique qui existe est mis à jour ; seul `docs/technical/hosting.md` n'existe pas encore : il
+   est créé par l'`architect` avec l'ADR de M5-ADR-10. D'ici là, un implementer qui toucherait
+   au Hosting ne le crée pas ; son rapport porte « fichier technique pas encore créé
+   (`hosting.md`) » et met ce qu'il faudrait y reporter dans « Tâches à créer ».
 6. **Permissions** : chaque agent n'édite que son périmètre (`permissions` de son fichier). On
    écrit avec `edit`/`write` ; un refus signale un fichier hors périmètre : ne jamais le
    contourner par le shell (`cat >`, `python3`, `sed -i`), mais s'arrêter et le signaler dans

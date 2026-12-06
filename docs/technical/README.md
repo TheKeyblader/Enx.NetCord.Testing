@@ -62,8 +62,8 @@ Les ADR disent **pourquoi** une décision a été prise, et ne bougent plus une 
 
 ## Fichiers et responsables
 
-Les fichiers ont été créés par les migrations DOC-02 à DOC-04 (roadmap, section « DOC »), puis
-sont tenus par les agents ci-dessous. Un fichier partagé (`state.md`) suit la règle de coordination
+Les fichiers ont été créés par les migrations DOC-02 à DOC-04 (terminées ; roadmap, section
+« DOC »), sauf `hosting.md`, et sont tenus par les agents ci-dessous. Un fichier partagé (`state.md`) suit la règle de coordination
 n° 2 d'`AGENTS.md`, comme `State/` : deux tâches parallèles qui le touchent sont sérialisées.
 Un fichier créé ne couvre pas forcément tout son domaine : la colonne « Contenu » dit ce qu'il
 couvre et ce qui est marqué « à implémenter ». `services.md` décrit un domaine encore sans code :
@@ -86,9 +86,9 @@ il fixe ce que les tâches doivent construire.
 [`rest-validation.md`](rest-validation.md).
 
 L'`architect` n'est **jamais** appelé pour tenir ce dossier à jour après du code ou une sonde :
-c'est l'implementer du domaine, dans sa tâche de code. Il n'y écrit que pour les migrations
-DOC-0N et pour les consignes « à implémenter » qu'une **ADR nouvelle** (ou un amendement) rend
-nécessaires.
+c'est l'implementer du domaine, dans sa tâche de code. Il n'y écrit que pour les consignes
+« à implémenter » qu'une **ADR nouvelle** (ou un amendement) rend nécessaires, et pour créer
+`hosting.md` avec l'ADR de M5-ADR-10.
 
 ## Qui écrit quoi, en résumé
 
