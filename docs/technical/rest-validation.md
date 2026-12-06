@@ -9,9 +9,9 @@
 > Le modèle et les opérations d'état : [`state.md`](state.md). Les observations du vrai Discord
 > sont dans les « Réponse » des points cités de [`user-review.md`](../user-review.md).
 >
-> **Périmètre actuel** : les règles communes et les salons (ADR 0005 et 0013). Les autres familles
-> (messages, réactions, membres, rôles, bans, commandes) rejoignent ce fichier au fil de leurs
-> tâches. Les refus des routes à jeton (callback d'interaction et `/webhooks/{webhook_id}/{webhook_token}…`
+> **Périmètre actuel** : les règles communes, les salons (ADR 0005 et 0013), les commandes d'application,
+> les membres, les rôles, les bans et la recherche de membres. Les autres familles (messages, réactions,
+> guildes…) rejoignent ce fichier au fil de leurs tâches. Les refus des routes à jeton (callback d'interaction et `/webhooks/{webhook_id}/{webhook_token}…`
 > d'une interaction) sont décrits dans [`interactions.md`](interactions.md) (« Réponse initiale »,
 > « Routes à jeton ») ; ce fichier n'en garde que la place dans l'ordre d'une tentative.
 
@@ -335,6 +335,221 @@ le test manuel n'est pas fait (il demande un parcours OAuth2 `gdm.join`, coûteu
 | `POST /users/@me/channels` avec le bot | 403 `50007` ; statut et code | hypothèse | UR-003 |
 | `50003` à la suppression d'un message d'autrui dans un group DM | comme un DM | hypothèse | UR-011, UR-022 |
 | Gateway du group DM : events et intent | voir [`state.md`](state.md), « Salons privés » | hypothèse | UR-022 |
+
+## Membres de guilde
+
+Validateurs : `MemberValidators` (`Rest/Routes/Members/MemberValidators.cs`). Opérations d'état :
+`FakeDiscordState.Members.cs` (`ResolveMember`, `UpdateGuildMember`…), décrites dans [`state.md`](state.md),
+« Adhésion et retrait d'un membre ». Pour toute route, les ID du chemin (`guild_id`, `user_id`, `role_id`) sont
+lus d'abord et réunis dans **un** `50035` (`NUMBER_TYPE_COERCE`), puis le corps (`50109` s'il est absent ou
+illisible, `MODEL_TYPE_CONVERT` à la racine s'il n'est pas un objet), puis les champs, **avant** tout accès à
+l'état. Ces routes n'ont pas de portée de pipeline (E2). Les routes littérales `…/members/@me` et
+`…/members/search` sont inventoriées à côté de `…/members/{user_id}` : le littéral l'emporte.
+
+| Route | Phase 1 (un seul `50035`) | Phase 2, dans l'ordre |
+| --- | --- | --- |
+| `GET …/members` | `limit` : entier de 1 à 1000, 1 par défaut (`NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX`) ; `after` : Snowflake | accès à la guilde |
+| `GET …/members/search` | `query` requis (`BASE_TYPE_REQUIRED`), 1 à 100 (`BASE_TYPE_BAD_LENGTH` « Must be between 1 and 100 in length. ») ; `limit` 1 à 1000, 1 par défaut | accès à la guilde |
+| `GET`, `DELETE …/members/{user_id}` | les deux ID | `ResolveMember` ; pour `DELETE`, ensuite `MissingPermissions` (voir plus bas) |
+| `PATCH …/members/{user_id}` | tableau ci-dessous | `ResolveMember`, `UnknownRole` (premier rôle fautif), `InvalidMemberTimeout`, `MissingPermissions` |
+| `PATCH …/members/@me` | `nick` ; `avatar`, `banner` (`GuildValidators.ReadImage`, `null` retire) ; `bio` 300 au plus, validé puis ignoré (un membre n'a pas de `bio`) | comme ci-dessus ; le membre est l'appelant (`request.Caller.UserId`) |
+| `PUT …/members/{user_id}` | `access_token` requis (`BASE_TYPE_REQUIRED`), 10240 au plus ; `nick`, `roles` (250 au plus), `mute`, `deaf`, `flags` vérifiés pour leur type | `IsGuildMember` : accès, `UserBanned`, puis 204 si déjà membre, sinon 403 `50025` (aucun jeton n'est valide) |
+| `PUT`, `DELETE …/members/{user_id}/roles/{role_id}` | les trois ID | `ResolveMember`, `InvalidRole` (`@everyone`), `UnknownRole` |
+
+Champs du `PATCH …/members/{user_id}` (tous facultatifs et nullables) :
+
+| Champ | Règle |
+| --- | --- |
+| `nick` | chaîne (`BASE_TYPE_BAD_TYPE`), 32 au plus (`BASE_TYPE_MAX_LENGTH` « Must be 32 or fewer in length. ») ; `null` et `""` effacent le pseudo, absent ne change rien (NetCord écrit `""`, jamais `null`) |
+| `roles` | tableau d'au plus 350 Snowflakes uniques (`BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_ARRAY_UNIQUE`) ; absent ou `null` = inchangé |
+| `mute`, `deaf` | booléens du corps |
+| `channel_id` | Snowflake, validé puis ignoré (les états vocaux ne sont pas modélisés) |
+| `communication_disabled_until` | date-heure ISO 8601 (`DATE_TYPE_PARSE`), ou `null` pour lever le timeout ; autre type : `BASE_TYPE_BAD_TYPE` |
+| `flags` | entier ≥ 0 |
+
+Refus d'état des membres :
+
+| Refus (`StateFailureKind`) | Réponse |
+| --- | --- |
+| `UnknownUser` | 404 `10013` : l'utilisateur n'existe pas dans le fake |
+| `UnknownMember` | 404 `10007` « Unknown Member » : l'utilisateur existe sans être membre |
+| `UnknownRole` | 404 `10011` « Unknown Role » : rôle inconnu **ou d'une autre guilde**, y compris dans `roles` d'un `PATCH` (hypothèse : un `50035` sur `roles.N` serait l'alternative) |
+| `InvalidRole` | 400 `50028` « Invalid Role » : `@everyone` donné ou retiré ; dans `roles`, `@everyone` est ignoré sans erreur |
+| `InvalidMemberTimeout` | 400 `50035`, `communication_disabled_until` : `GUILD_MEMBER_TIMEOUT_TOO_LONG` « A timeout cannot last more than 28 days. » (limite documentée, forme supposée) |
+| `MissingPermissions` | 403 `50013` « Missing Permissions » : expulser le propriétaire (tout appelant) ou le bot lui-même (appelant `Bot` seulement) ; mettre en timeout le propriétaire, le bot ou un membre `ADMINISTRATOR`, **seulement** pour un timeout futur |
+| `UserBanned` | 403 `40007` « The user is banned from this guild » : `PUT …/members/{user_id}` d'un banni, contrôlé avant « déjà membre » |
+
+L'ordre `10013` puis `10007`, `10011` pour `roles` et `50028` sont des hypothèses (UR-019) ; le timeout du bot par
+lui-même refusé en est une autre (UR-030).
+
+## Rôles de guilde
+
+Validateurs : `RoleValidators` (`Rest/Routes/Roles/RoleValidators.cs`) ; opérations :
+`FakeDiscordState.Roles.cs` et `CreateRole` (`FakeDiscordState.cs`) (voir [`state.md`](state.md), « Rôles »).
+Les ID du chemin d'abord, puis le corps, puis les champs, tous réunis dans **un** `50035`.
+
+Champs de `POST …/roles` et de `PATCH …/roles/{role_id}` (mêmes lecteurs, partagés dans `RoleValidators.ReadFields`) :
+
+| Champ | Règle |
+| --- | --- |
+| `name` | chaîne de 1 à 100 (`BASE_TYPE_BAD_LENGTH` « Must be between 1 and 100 in length. ») ; `new role` par défaut à la création ; `null` = inchangé au `PATCH` |
+| `permissions` | chaîne **ou** entier, 64 bits non signé ; sinon `BIGINT_TYPE_COERCE` « Value "x" is not int64. » (hypothèse : UR-024) ; absent à la création = les permissions d'`@everyone` |
+| `color` | entier de 0 à 16777215 (`NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX`) |
+| `colors` | objet (`MODEL_TYPE_CONVERT` sinon) dont `primary_color`, `secondary_color`, `tertiary_color` valent 0 à 16777215, erreurs à `colors.primary_color`… ; une `tertiary_color` **force le style holographique** documenté (11127295, 16759788, 16761760) ; il remplace `color` |
+| `hoist`, `mentionable` | booléens du corps |
+| `icon` | `GuildValidators.ReadImage` : absent = inchangé, `null` = retiré (`IMAGE_INVALID` « Invalid image data ») |
+| `unicode_emoji` | chaîne de 100 au plus (`BASE_TYPE_MAX_LENGTH`) ; `null` = retiré |
+
+Au `PATCH`, `null` vaut « inchangé » partout **sauf** `icon` et `unicode_emoji`, où il efface (c'est ce
+qu'écrit `ImageProperties.Empty` de NetCord) : ces deux champs sont des `Change<string>`.
+
+`PATCH …/roles` (lot de positions, `ValidateRolePositions`) : racine tableau (`BASE_TYPE_BAD_TYPE` « Value must
+be of type array. » sinon), puis une `errors.Scope("<indice>")` par élément (chemins `0.id`, `1.position`) :
+élément qui n'est pas un objet `MODEL_TYPE_CONVERT` ; `id` requis (`BASE_TYPE_REQUIRED`) et Snowflake ;
+`position` entier ≥ 0, `null` ou absent = inchangé (hypothèse sur la borne : UR-024).
+
+| Route | Phase 2, dans l'ordre |
+| --- | --- |
+| `GET …/roles` | accès à la guilde |
+| `POST …/roles` | accès ; `MaxGuildRoles` (400 `30005` « Maximum number of guild roles reached (250) »), contrôlé **avant** l'allocation d'un ID |
+| `GET`, `PATCH …/roles/{role_id}` | accès ; `UnknownRole` (404 `10011`) |
+| `DELETE …/roles/{role_id}` | accès ; `UnknownRole` ; `InvalidRole` (400 `50028`) pour `@everyone` |
+| `PATCH …/roles` | accès ; **par entrée** : `UnknownRole`, puis `InvalidRole` pour `@everyone` déplacé ; rien n'est écrit en cas de refus |
+
+La réponse de `POST` est 200 (la spec ne liste pas de 201) ; celle de `DELETE`, 204 ; celle du `PATCH …/roles`, la
+liste de tous les rôles. Statut 400 de `30005` et de `50028` : hypothèses (UR-024).
+
+## Bans de guilde
+
+Validateurs : `BanValidators` (`Rest/Routes/Bans/BanValidators.cs`) ; opérations : `FakeDiscordState.Bans.cs`
+(voir [`state.md`](state.md), « Bans »).
+
+| Route | Phase 1 | Phase 2, dans l'ordre |
+| --- | --- | --- |
+| `GET …/bans` | `limit` 1 à 1000, **1000 par défaut** ; `before`, `after` : Snowflakes | accès à la guilde |
+| `GET …/bans/{user_id}` | les deux ID | accès ; `UnknownBan` (404 `10026` « Unknown Ban ») |
+| `PUT …/bans/{user_id}` | corps requis (`50109` s'il est absent) ; `delete_message_seconds` 0 à 604800 ; `delete_message_days` 0 à 7 (déprécié) | accès ; `UnknownUser` ; `MissingPermissions` (le bot, le propriétaire) |
+| `DELETE …/bans/{user_id}` | les deux ID ; le corps (un objet vide dans la spec) **n'est pas lu** : NetCord n'en envoie pas | accès ; `UnknownBan` |
+| `POST …/bulk-ban` | `user_ids` requis (`BASE_TYPE_REQUIRED` si absent ou `null`), 200 au plus et uniques (`BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_ARRAY_UNIQUE`) ; `delete_message_seconds` 0 à 604800 | accès ; `BanFailed` si personne n'a pu être banni |
+
+- Un entier hors bornes donne `NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX` ; si `delete_message_seconds` et
+  `delete_message_days` sont tous deux envoyés, les **secondes l'emportent** (hypothèse : la doc ne dit rien) et
+  les deux sont validés. NetCord n'écrit `delete_message_seconds` que s'il est non nul : `{}` est le corps courant.
+- La raison est l'en-tête `X-Audit-Log-Reason` (`FakeRestRequest.AuditLogReason`), que le validateur recopie dans
+  son payload (`BanUserInput.Reason`, `BulkBanInput.Reason`) ; l'état la stocke, ce n'est pas un journal d'audit.
+- **Un lot où un échec n'en est pas un** : dans `bulk-ban`, un utilisateur inconnu, protégé (le bot, le
+  propriétaire), déjà banni ou cité deux fois va dans `failed_users` **sans erreur HTTP** ; seul « aucun
+  utilisateur banni » (liste vide comprise) est une erreur : 500 `500000` « Failed to ban users » (statut
+  supposé), rien n'est écrit. `banned_users` et `failed_users` suivent l'ordre de la requête.
+- `PUT` d'un utilisateur inconnu : 404 `10013` ; `GET` et `DELETE` d'un utilisateur inconnu : 404 `10026`. Ban du
+  bot ou du propriétaire : 403 `50013`, sans calcul de permissions (UR-027).
+
+## Recherche de membres
+
+`GET /guilds/{guild_id}/members/search` et `POST /guilds/{guild_id}/members-search`. La première est la route de la spec (préfixe du pseudo ou du nom, par ID croissant : `MemberValidators.
+ValidateSearchMembers`, `FakeDiscordState.SearchGuildMembers`, voir le tableau des membres plus haut). La
+seconde est **hors spec** : NetCord l'appelle (`GuildUsersSearchPaginationProperties`), et les règles ci-dessous
+sont des hypothèses (UR-028). `MemberSearchValidators.ValidateSearch` rend un `SearchMembersInput` :
+
+- ID de la guilde, puis le corps (`50109`/`MODEL_TYPE_CONVERT`), puis `and_query` et `or_query` (objets,
+  `MODEL_TYPE_CONVERT` sinon), `limit` (1 à 1000, **25 par défaut**), `before` et `after`.
+- Chaque côté (`and_query`, `or_query`) est un objet de termes, chacun un objet à clé : `user_id.or_query`
+  (tableau de Snowflakes), `usernames.or_query` (tableau de chaînes), `role_ids.or_query` et `role_ids.and_query`
+  (tableaux de Snowflakes), `guild_joined_at.range`, et `safety_signals` (plages `communication_disabled_until`
+  et `unusual_dm_activity_until`, booléens `unusual_account_activity` et `automod_quarantined_username`). Une clé
+  inconnue est **ignorée**. Une plage `{ "range": { "gte", "lte" } }` est **une** condition dont les bornes se combinent en
+  ET ; ses bornes sont des entiers 64 bits (millisecondes Unix), lus avec `BIGINT_TYPE_COERCE` « Value "x" is
+  not int64. », jamais par `ReadOptionalInteger`.
+- Un membre correspond s'il remplit **toutes** les conditions de `and_query` et **au moins une** de `or_query` ;
+  un côté vide ne contraint pas.
+- Un curseur est `{ "guild_joined_at": ms, "user_id": id }`, les deux requis (`BASE_TYPE_REQUIRED`). Si `before` et
+  `after` sont envoyés, `before` l'emporte. Refus d'état : accès à la guilde seulement (`10004`, `50001`).
+
+## Commandes d'application
+
+Validateurs : `CommandValidators` (`Rest/Routes/Commands/CommandValidators.cs`) ; opérations :
+`FakeDiscordState.Commands.cs` et `CommandRules` (voir [`state.md`](state.md), « Commandes d'application »). Les
+routes globales (`/applications/{application_id}/commands…`) et de guilde (`…/guilds/{guild_id}/commands…`)
+partagent leurs validateurs : `guild_id` et `command_id` ne sont lus que si le chemin les contient. Ces routes
+**n'ont pas de portée** : la forme est jugée avant l'accès (E5), donc un `50035` précède `50001` et `10004`.
+
+**Ordre de phase 1** de `POST` et de chaque entrée de `PUT` : ID du chemin (`NUMBER_TYPE_COERCE`, réunis) ; corps
+(`50109`, `MODEL_TYPE_CONVERT` à la racine) ; puis les champs, dans l'ordre :
+
+1. `id` d'une entrée de `PUT` (Snowflake facultatif) ;
+2. **`type`** : `1`, `2` ou `3` en guilde, `1` à `4` en global ; sinon `BASE_TYPE_CHOICES` sur `type`
+   (« Value must be one of (1, 2, 3). ») et **la lecture s'arrête là** (aucun autre champ n'est lu) ;
+3. `name` : requis (`BASE_TYPE_REQUIRED`), chaîne (`BASE_TYPE_BAD_TYPE`), 1 à 32 (`BASE_TYPE_BAD_LENGTH`), puis le
+   motif du type (`STRING_TYPE_REGEX` « String value did not match validation regex. ») ;
+4. `name_localizations`, puis `description` (requise pour un slash et un point d'entrée, 1 à 100 ; ignorée pour
+   un menu contextuel), puis `description_localizations` ;
+5. `options` (slash seulement), `default_member_permissions` (chaîne ou entier : `BIGINT_TYPE_COERCE`, puis
+   `NUMBER_TYPE_MAX` « int value should be less than or equal to 18014398509481983. »), `dm_permission`,
+   `contexts` (`(0, 1, 2)`), `integration_types` (`(0, 1)`), `nsfw`, `handler` (`(1, 2)`) ;
+6. **la taille**, en dernier, une fois toutes les parties lues, et seulement si le type, le nom et la description
+   sont utilisables : `CommandRules.SizeOf` au-delà de 8000 ⇒ `APPLICATION_COMMAND_TOO_LARGE` « Command exceeds
+   maximum size (8000) » à la racine de la commande (`DiscordError.AddCommandTooLarge`, jamais réécrit à la main).
+
+`contexts` et `integration_types` : tableaux non vides (`BASE_TYPE_BAD_LENGTH` « Must be between 1 and 3 in
+length. » / « … 1 and 2 … »), d'entiers de la liste, sans doublon (`BASE_TYPE_ARRAY_UNIQUE`).
+
+**`PUT`** : racine tableau (`null` = liste vide ; autre chose : `BASE_TYPE_BAD_TYPE`), 130 entrées au plus
+(`BASE_TYPE_MAX_LENGTH` « Must be 130 or fewer in length. » à la racine) ; **chaque entrée se lit sous
+`errors.Scope("<indice>")`** : `N.name`, `N.options.0.name`, et la taille en `N._errors` ; une entrée qui n'est
+pas un objet : `MODEL_TYPE_CONVERT` ; deux entrées de même (type, nom) : `N.name`
+`APPLICATION_COMMAND_NAME_ALREADY_EXISTS` « A command with that name already exists. » ; deux `id` identiques :
+`N.id` `BASE_TYPE_ARRAY_UNIQUE`.
+
+**`PATCH`** : tous les champs facultatifs ; le type de la commande n'est pas connu à ce stade, donc seules les
+bornes de la spec sont jugées (`name` 1 à 32, `description` 100 au plus). `null` efface ce qui peut l'être
+(localisations, `options`, `default_member_permissions`).
+
+**Options** (`ReadOptions`, `ReadOption`), erreurs à `options.N.…` (récursivement dans les sous-commandes) :
+
+| Cas | Erreur |
+| --- | --- |
+| type d'option hors liste (1 à 11 ; dans un groupe `(1,)` ; dans une sous-commande, les types de valeur) | `BASE_TYPE_CHOICES` sur `type` |
+| nom : requis, 1 à 32, motif sans majuscule | `BASE_TYPE_REQUIRED`, `BASE_TYPE_BAD_LENGTH`, `STRING_TYPE_REGEX` |
+| description requise, 1 à 100 | `BASE_TYPE_REQUIRED`, `BASE_TYPE_BAD_LENGTH` |
+| plus de 25 options ou 25 choix | `BASE_TYPE_MAX_LENGTH` |
+| nom d'option répété | `name` : `APPLICATION_COMMAND_OPTIONS_NAME_ALREADY_EXISTS` « Option names must be unique within a command. » |
+| option requise après une facultative | `required` : `APPLICATION_COMMAND_OPTIONS_REQUIRED_INVALID_ORDER` « Required options must be listed before optional options. » |
+| sous-commandes mêlées à des options de valeur | `options` : `APPLICATION_COMMAND_OPTIONS_TYPE_INVALID` « Subcommands and subcommand groups cannot be mixed with other options. » |
+| `autocomplete` avec des `choices` | `autocomplete` : `APPLICATION_COMMAND_OPTIONS_AUTOCOMPLETE_CHOICES` « Autocomplete may not be enabled on an option that has choices. » |
+| `min_value`, `max_value`, `value` d'un choix numérique | entier 53 bits pour INTEGER (`NUMBER_TYPE_COERCE` « … is not int. », `NUMBER_TYPE_MAX` « int value should be between -9007199254740991 and 9007199254740991. »), nombre fini pour NUMBER (« … is not float. ») ; `min_value` > `max_value` : `max_value` `NUMBER_TYPE_MIN` |
+| `min_length` 0 à 6000, `max_length` 1 à 6000 | `NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX` ; `min_length` > `max_length` : `max_length` `NUMBER_TYPE_MIN` |
+| `channel_types` | `BASE_TYPE_CHOICES` (types de la spec et 16), `BASE_TYPE_ARRAY_UNIQUE` |
+| `file_types` | 10 au plus (`BASE_TYPE_MAX_LENGTH`) |
+
+Une option ne garde que les champs de son type ; les autres sont lus puis écartés.
+
+**Localisations** (`ReadLocalizations`) : un objet (`MODEL_TYPE_CONVERT` sinon) dont chaque clé est l'une des
+locales de `reference.mdx` (`BASE_TYPE_CHOICES` à `name_localizations.<clé>` sinon, la liste **sans guillemets**,
+exception à `FormatChoices`), chaque valeur une chaîne (`BASE_TYPE_BAD_TYPE`) de 1 à 32 (noms) ou 1 à 100
+(descriptions, noms de choix). Un objet vide vaut « aucune » ; les entrées sont triées par locale, ce qui rend deux
+dictionnaires identiques égaux quel que soit leur ordre d'écriture. `description_localizations` n'existe que pour un
+type qui a une description.
+
+**Lecture des localisations** : `CommandValidators.ValidateList` lit `with_localizations` (`ReadQueryBoolean`) et la
+locale de la requête (`FakeRestRequest.Locale` : `X-Discord-Locale`, sinon `Accept-Language`) dans un
+`CommandListRequest` ; sans `with_localizations`, la liste écrit `name_localized` et `description_localized` dans
+la locale demandée (comparaison sans casse) quand le champ en a une, et **aucun** dictionnaire ; toute autre
+route, et la liste avec `with_localizations=true`, écrit les dictionnaires et aucun `*_localized`
+(`CommandLocalization`).
+
+**Phase 2** : accès (`CheckCommandScope` : `MissingAccess` si l'application n'est pas celle du bot ; pour une
+guilde, `10004` ou `50001`), puis, par opération :
+
+| Opération | Refus, dans l'ordre |
+| --- | --- |
+| lecture, suppression | `UnknownApplicationCommand` (404 `10063` « Unknown application command ») |
+| `POST` | une commande de même (type, nom) existe : 200, remplacée si la définition diffère (sinon aucun fait), **sans** contrôle de limite ; sinon `MaxApplicationCommands` (400 `30032` « Maximum number of application commands reached »), puis `MaxDailyApplicationCommandCreates` (400 `30034` « Maximum number of daily application command creates has been reached (200) ») |
+| `PATCH` | `10063` ; `InvalidCommandName` (`name` `STRING_TYPE_REGEX`) ; `DuplicateCommandName` (`name` `APPLICATION_COMMAND_NAME_ALREADY_EXISTS`) ; `InvalidCommandDescription` (`description` `BASE_TYPE_BAD_LENGTH` « Must be between 1 and 100 in length. ») ; `CommandTooLarge` (`APPLICATION_COMMAND_TOO_LARGE`, racine) |
+| `PUT` | `MaxApplicationCommands` pour un type dont la liste dépasse sa limite ; `MaxDailyApplicationCommandCreates` si les **créations** dépasseraient la limite ; rien n'est écrit en cas de refus |
+| `PUT …/permissions` | 403 `20001` « Bots cannot use this endpoint » (jeton Bearer exigé) après la forme des ID |
+
+Les codes de champ non documentés par Discord (`STRING_TYPE_REGEX`, `APPLICATION_COMMAND_*`), les statuts de
+`30032` et de `30034` et la fenêtre de 24 h sont des hypothèses (UR-048, UR-051).
 
 ## `10014` (emoji)
 

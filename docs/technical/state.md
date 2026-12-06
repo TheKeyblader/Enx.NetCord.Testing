@@ -9,7 +9,8 @@
 > salons de guilde ([ADR 0013](../adr/0013-channel-hierarchy-and-types.md)), les salons privés
 > ([ADR 0014](../adr/0014-private-channels-dm-and-group-dm.md)) et les interactions dans l'état
 > (entité, éphémères, réponse initiale, signal de réveil : [ADR 0007](../adr/0007-interaction-model.md),
-> amendements 07B et 07C). Les règles de ces interactions vues de l'extérieur (requêtes, payload,
+> amendements 07B et 07C), puis, au fil des familles de routes, les réglages de guilde, les rôles, les
+> membres, les bans, les messages et le registre des commandes d'application. Les règles de ces interactions vues de l'extérieur (requêtes, payload,
 > routes, `InteractionResult`) sont dans [`interactions.md`](interactions.md) ; la traduction des faits
 > en dispatchs, dans [`gateway.md`](gateway.md). Les réponses REST des refus décrits ici (statut, code,
 > message) sont dans [`rest-validation.md`](rest-validation.md) ; le journal REST et la création des
@@ -766,12 +767,67 @@ pour le ban, le `bulk-ban` et le timeout. **À implémenter (M4-REST-05)** : ell
 des permissions et de la hiérarchie ; le propriétaire stocké est alors celui du `is_owner` de Discord, et
 `Fixture` n'est toujours pas soumis aux permissions.
 
+### Réglages de la guilde
+
+Fichiers : `State/GuildSettings.cs` (`GuildSettings`, `GuildDetails`, `Change<T>`), `State/GuildInputs.cs`
+(`UpdateGuildInput`), `FakeDiscordState.Guilds.cs`.
+
+- **`GuildSettings`** : un `record` immuable que tient `GuildEntity.Settings`. Il porte tout ce que
+  `PATCH /guilds/{guild_id}` change et que l'objet guilde rend, sauf le nom, la description, l'icône et le
+  propriétaire, qui restent sur l'entité : niveau de vérification, notifications par défaut, filtre de
+  contenu, langue (`en-US` par défaut), délai et salon AFK (300 s par défaut), salons système, des règles, des
+  mises à jour publiques et des alertes de sécurité, indicateurs du salon système, barre de boost, hash de
+  `splash`, `banner`, `discovery_splash` et `home_header`. `features` n'est pas modélisé : une guilde n'en
+  a aucune (M4-REST-10). `GuildSettings.Default` est le bloc d'une guilde neuve.
+- **`UpdateGuild(caller, UpdateGuildInput)`** (profil `Hidden`, comme la lecture). Ordre : accès
+  (`UnknownGuild`), puis chaque référence de salon, dans l'ordre du schéma de la spec (`afk_channel_id`,
+  `system_channel_id`, `rules_channel_id`, `public_updates_channel_id`, `safety_alerts_channel_id`), par
+  `CheckGuildChannelReference` ; **aucune écriture avant les contrôles**. Une référence vise un salon **de cette
+  guilde** du bon type (AFK : voix ; les quatre autres : texte ou annonces) sinon
+  `InvalidGuildChannelReference` avec `StateFailure.Field` ; une référence effacée, inchangée ou non envoyée
+  n'est pas contrôlée.
+- **Écriture** : nom, description et icône sur l'entité ; le reste construit le nouveau bloc par
+  `current with { … }`, le compare à l'ancien (`updated != current`) et ne l'écrit que s'il diffère. Un seul
+  `GuildUpdated` est publié, et seulement si quelque chose a changé ; une valeur égale à l'état courant ne
+  publie rien.
+- **Un réglage qui désigne un autre objet** (un salon) est effacé dans le **même commit** que la suppression
+  de l'objet : `DeleteChannel` appelle `ClearChannelReferences` et publie un `GuildUpdated` après le
+  `ChannelDeleted` (voir « `DeleteChannel` »).
+- **Une valeur que plusieurs lecteurs rendent pareil se résout dans l'état**, jamais par un repli dans un
+  `*Wire` : le propriétaire est `GuildEntity.OwnerId` (voir « Création »). Toute projection d'une guilde passe
+  par `SnapshotOf(guild)`, sous le verrou ; `GuildDetails(Guild, Roles, MemberCount)` réunit la guilde, ses
+  rôles (par ordre de création, `@everyone` d'abord) et le nombre de membres en une prise de verrou.
+- **Champs à trois états (absent / `null` / valeur).** `Change<T>(IsSet, Value)` : `default` = non envoyé,
+  `Change<T>.To(null)` = effacer (pour un `ulong?`, `Change<ulong?>`). Les entrées de guilde, de rôle, de
+  membre et de commande l'utilisent ; les entrées de salon portent plutôt un indicateur `ChangeX` à côté de la
+  valeur (« Champs et blocs »). Un champ où `null` veut dire « inchangé » reste un `int?` ou une chaîne
+  nullable : NetCord n'envoie jamais `null`, et ce cas se teste par une requête brute.
+
 ### Adhésion et retrait d'un membre
 
+- **`ResolveMember(caller, guildId, userId)`** (`FakeDiscordState.Members.cs`) est la **seule** résolution
+  d'une adhésion : toute opération de membre l'appelle sous le verrou, jamais `_members` directement. Ordre :
+  `GuildAccess` (profil `Denied`), puis `UnknownUser` si l'utilisateur n'existe pas dans le fake, sinon
+  `UnknownMember` s'il existe sans être membre. Les routes qui rendent un membre reçoivent un `MemberDetails`
+  (adhésion **et** utilisateur détachés). L'ordre `10013` puis `10007` est une hypothèse (UR-019).
 - **`AddMember(caller, AddMemberInput)`** : accès (profil `Denied`), `UnknownUser`, `UserBanned`,
   `MemberAlreadyExists`, premier rôle inconnu (`UnknownRole`, `@everyone` ignoré), puis l'adhésion
   (`JoinedAt` donné, sinon l'horloge) et `MemberAdded`. `guild.Member(botId)` sur une guilde qui a déjà le
   bot échoue donc comme toute double adhésion.
+- **`UpdateGuildMember(caller, UpdateMemberInput)`** sert `PATCH …/members/{user_id}` **et**
+  `PATCH …/members/@me` : le validateur de `@me` met `request.Caller.UserId` dans l'entrée. Tout est vérifié
+  avant la première écriture, dans cet ordre : `ResolveMember` ; les rôles, dans l'ordre reçu (le **premier**
+  inconnu, ou d'une autre guilde, est `UnknownRole` ; `@everyone` est ignoré et les doublons écartés) ; le
+  timeout, **seulement s'il est dans le futur** : au-delà de `MaxMemberTimeoutDays` (28) `InvalidMemberTimeout`,
+  puis le propriétaire, le bot et un membre `ADMINISTRATOR` (`IsProtectedOrAdministrator`) en
+  `MissingPermissions`. Un timeout à effacer ou déjà passé n'est donc jamais refusé.
+- Les valeurs sont écrites champ par champ (pseudo, `""` ou `null` = effacé ; rôles ; `mute` ; `deaf` ;
+  timeout ; `flags` ; avatar et bannière), et **un seul `MemberUpdated`** est publié si au moins une valeur
+  **change** ; la liste de rôles se compare comme un **ensemble**. Une mise à jour qui ne change rien ne publie
+  rien et rend le membre.
+- **`AddMemberRole` / `RemoveMemberRole`** (`PUT`/`DELETE …/members/{user_id}/roles/{role_id}`) : `ResolveMember`,
+  `@everyone` ⇒ `InvalidRole`, rôle inconnu ou d'une autre guilde ⇒ `UnknownRole` ; idempotents (le membre a déjà
+  le rôle, ou ne l'a pas : `false`, aucun fait) ; sinon un `MemberUpdated`.
 - **`RemoveGuildMember(caller, guildId, userId)`** (l'expulsion, et le retrait du seed) : accès, puis le
   membre (`UnknownUser` si l'utilisateur est inconnu, `UnknownMember` s'il est connu sans être membre) ;
   puis `MissingPermissions` pour le propriétaire (**tout** appelant) et pour le bot lui-même
@@ -786,6 +842,43 @@ des permissions et de la hiérarchie ; le propriétaire stocké est alors celui 
   préfixe (nom ou pseudo, sans casse) par ID croissant ; `SearchGuildMembersPage` (route hors spec que NetCord
   appelle) par `(joined_at en millisecondes, user_id)` décroissant, curseur `After`/`Before`.
   `MaxMemberTimeoutDays` = 28.
+
+### Rôles
+
+Fichiers : `FakeDiscordState.Roles.cs` (lecture, modification, lot de positions, suppression, `ResolveRole`,
+`MaxRolesPerGuild`) ; `CreateRole` et `ListGuildRoles` sont dans `FakeDiscordState.cs`. `CreateRole` sert la route
+et le seed (`SeededGuild.Role`) ; `ListGuildRoles` sert la route de liste. Les rôles d'une guilde sont
+`GuildEntity.RoleIds`, par ordre de création (`@everyone` d'abord) : c'est l'ordre de toute liste de rôles.
+
+- **`ResolveRole(caller, guildId, roleId)`** : `GuildAccess` (profil `Denied`), puis `UnknownRole` si le rôle
+  n'existe pas **ou** appartient à une autre guilde. Toute opération de rôle y passe sous le verrou.
+- **`CreateRole(caller, CreateRoleInput)`** : accès ; **limite avant toute allocation** : `MaxRolesPerGuild` (250,
+  `@everyone` compris) sinon `MaxGuildRoles`, donc un refus ne consomme pas le générateur d'IDs ; puis l'ID, la
+  position (celle donnée, sinon `1 + max` des positions de la guilde), l'entité, et `RoleCreated`.
+- **Permissions par défaut qui dépendent de l'état** : le validateur ne lit pas l'état, il pose
+  `CreateRoleInput.InheritEveryonePermissions` quand le corps n'a pas de `permissions` ; l'état copie alors
+  les permissions du rôle `@everyone` de la guilde (comportement documenté de la route). Le seed garde
+  « aucune permission » (`InheritEveryonePermissions` faux).
+- **Couleurs** : `colors` (`RoleColorsValue(Primary, Secondary, Tertiary)`) remplace les trois couleurs et prime
+  sur `color` (déprécié, qui ne change que la couleur principale) ; une principale `null` garde l'actuelle.
+  L'entité porte `Color`, `SecondaryColor` et `TertiaryColor` ; la projection écrit `color` et
+  `colors.primary_color` de la même valeur.
+- **`UpdateGuildRole(caller, UpdateRoleInput)`** : `ResolveRole`, puis les champs un à un ; `@everyone` se modifie
+  comme un autre rôle. `RoleUpdated` n'est publié que si une valeur change. `UpdateRoleInput` : un champ à
+  `null` est inchangé, sauf `Icon` et `UnicodeEmoji`, des `Change<string>` où `To(null)` efface.
+- **`UpdateRolePositions(caller, guildId, placements)`** — lot de `PATCH …/roles`, validé en entier puis appliqué
+  en un commit, dans l'ordre du tableau, comme `UpdateChannelPositions`. Ordre des refus : accès à la guilde ;
+  **par entrée, dans l'ordre**, rôle inexistant dans la guilde (`UnknownRole`, **le premier** est rendu) puis
+  `@everyone` dont la position **diffère** de la sienne (`InvalidRole`) ; garder la position 0 d'`@everyone`
+  est accepté et ne change rien. Les positions sont des **valeurs stockées** : aucune renumérotation des
+  autres rôles, et un `position` absent ne change pas la valeur. Un `RoleUpdated` par rôle dont la position
+  **diffère réellement** après le lot, dans l'ordre de première apparition (un rôle cité deux fois en reçoit
+  un, avec la dernière valeur), pas un par entrée. La valeur rendue est la liste de **tous** les rôles de la
+  guilde, par ordre de création.
+- **`DeleteGuildRole(caller, guildId, roleId)`** : `ResolveRole`, puis `@everyone` ⇒ `InvalidRole`. Dans le même
+  commit, le rôle sort de `GuildEntity.RoleIds`, de `_roles` **et** de la liste `RoleIds` de chaque membre de la
+  guilde ; **un seul** fait `RoleDeleted`, **aucun** `MemberUpdated` (hypothèse : UR-024).
+- La hiérarchie des rôles et `MANAGE_ROLES` ne sont pas calculés : M4-REST-05.
 
 ### Bans
 
@@ -836,8 +929,12 @@ membre (`AddMember` et `IsGuildMember` refusent avec `UserBanned`), ce que l'ét
   `IsDeletableMessageType`). **`BulkDeleteMessages`** : DM ⇒ `CannotExecuteInDm`, salon sans discussion ⇒
   `CannotExecuteOnChannelType` ; l'âge de chaque ID est lu dans son Snowflake, existant ou non, et un seul ID
   de plus de 14 jours (`BulkDeleteMaxAge`) refuse tout (`MessageTooOldForBulkDelete`) ; les IDs inconnus sont
-  ignorés. **`CrosspostMessage`** : salon d'annonces seulement, une fois par message
-  (`MessageAlreadyCrossposted`), publie un `MessageEdited`.
+  ignorés. **`CrosspostMessage`** : refus dans l'ordre, un seul rendu : salon et message
+  (`TryGetMessage` : accès au salon, puis `UnknownMessage` `10008`) ; salon sans guilde
+  (`CannotExecuteInDm`, `50003`) ; type autre que les annonces (`CannotExecuteOnChannelType`, `50024`) ; message
+  déjà publié, drapeau `CROSSPOSTED` posé (`MessageAlreadyCrossposted`, `40033`). Un refus ne **committe aucun
+  fait** (pas de second `MessageEdited`). Sinon le drapeau est posé et un `MessageEdited` est publié ; le fake n'a
+  aucun salon à suivre.
 - **`ListMessages`** : plus récent d'abord (par ID), curseurs `before`/`after` exclusifs, `around` centré ; au
   plus un curseur ; salon sans discussion ⇒ `CannotExecuteOnChannelType`.
 - **Réactions.** `AddReaction` : message (et salon), `UnknownUser`, `NotChannelRecipient`, puis idempotence
@@ -857,6 +954,77 @@ membre (`AddMember` et `IsGuildMember` refusent avec `UserBanned`), ce que l'ét
   pas de l'ID du message : un message ancien peut être épinglé maintenant. NetCord pagine par `before` écrit à
   la seconde, que Discord compare de façon exclusive : avec l'horloge figée, deux pins de la même seconde se
   perdraient à la page suivante. Un message supprimé sort des pins.
+
+## Commandes d'application
+
+Fichiers : `State/ApplicationCommands.cs` (types, faits), `State/CommandRules.cs`, `State/EquatableArray.cs`,
+`FakeDiscordState.Commands.cs`. Routes et validation : `Rest/Routes/Commands/` ; les liens avec les
+interactions (`data.id`) sont dans [`interactions.md`](interactions.md).
+
+Un registre unique par fake : une portée **globale** et une portée par guilde, pour la seule application du
+fake (celle du bot). Un nom est unique par (type, portée). Discord n'envoie aucun event Gateway pour une
+commande ; les faits `ApplicationCommandCreated`, `ApplicationCommandUpdated`, `ApplicationCommandDeleted` et
+`CommandPermissionsUpdated` existent parce qu'une mutation effective publie au moins un fait.
+
+- **Une opération par portée optionnelle.** Chaque opération prend `ulong? guildId` (`null` = globale) et passe
+  par **un seul** contrôle, `CheckCommandScope(caller, applicationId, guildId)` : l'application de la route
+  doit être celle du bot (`MissingAccess`, `50001`), puis, pour une guilde, `GuildAccess` (profil `Denied`).
+  Les routes globales et de guilde partagent leurs handlers et leurs validateurs. Une commande d'une autre
+  portée est `UnknownApplicationCommand` (`10063`). Ces routes n'ont pas de portée de pipeline : la forme est
+  jugée avant l'accès (E5 de [`rest-validation.md`](rest-validation.md)).
+- **Valeurs détachées à égalité structurelle.** Le validateur lit tout le JSON une fois dans des `record`
+  immuables (`CommandDefinition`, `CommandOptionValue`, `CommandChoiceValue`, `LocalizedText`). Leurs collections
+  sont des `EquatableArray<T>` (égalité élément par élément, dans l'ordre) et **jamais** un `ImmutableArray`
+  nu, dont l'égalité est par référence : c'est ce qui permet à `existing.Definition != incoming` de dire « rien
+  n'a changé ». Un `POST`, un `PUT` ou un `PATCH` identique à l'existant ne change ni `version` ni état et ne
+  publie rien. L'égalité vaut **à ordre égal** (`options` et `choices` ordonnés ; localisations triées par
+  locale à la lecture, donc indépendantes de l'ordre écrit) : un `PUT` qui ne fait que réordonner publie un
+  `ApplicationCommandUpdated` par commande dont le **rang** change, sans nouvelle `version`.
+- **Upsert (`UpsertApplicationCommand`).** Commande de même (type, nom) : elle garde son `id`, reçoit une
+  `version` neuve seulement si la définition change (et publie alors `ApplicationCommandUpdated`), sinon rien ;
+  le résultat dit si elle est neuve (la route répond 201 si créée, 200 sinon). Une commande neuve : limite du
+  type (`CommandType.LimitOf` : 100 slash, 15 utilisateur, 15 message, 1 point d'entrée global, 0 en guilde ;
+  `MaxApplicationCommands`) puis limite quotidienne (`MaxDailyApplicationCommandCreates`), **avant** d'allouer
+  un ID ; `id` et `version` sont deux IDs alloués.
+- **Remplacement en bloc (`OverwriteApplicationCommands`).** Il **planifie** d'abord (quelle commande chaque
+  entrée remplace, quels IDs allouer, limites par type), puis écrit : un refus, ou une faute du générateur,
+  ne laisse rien. Une entrée désigne sa cible par `id`, puis par (type, nom), **en deux passes** : la première
+  associe seulement les entrées dont l'`id` désigne une commande de la même portée et du **même type** (un
+  `id` d'un autre type n'associe rien), la seconde cherche les commandes que personne n'a réclamées par type
+  et nom ; le résultat ne dépend donc pas de l'ordre des entrées. Une commande qu'aucune entrée ne nomme est
+  supprimée ; les ordinaux sont réaffectés dans l'ordre reçu, qui devient l'ordre des lectures suivantes. La
+  liste rendue suit l'ordre reçu.
+- **Permissions.** Supprimer ou renommer une commande supprime ses overwrites de permissions
+  (`DropPermissionsOfRenamed`, `RemoveCommandUnderLock`). `SetCommandPermissions` n'est atteignable que par un
+  test (`StateCaller.Fixture`) : la route `PUT …/permissions` exige un jeton Bearer (voir « Une route sans
+  chemin de succès » ci-dessous).
+- **Ce qui dépend du type est jugé par l'état.** `PATCH` ne connaît pas le type de la commande à l'étape
+  structurelle : le validateur ne vérifie que les bornes de la spec, et `UpdateApplicationCommand` rend
+  `InvalidCommandName` (motif du type, `CommandRules.IsValidCommandName`), `DuplicateCommandName`,
+  `InvalidCommandDescription` (1 à 100 pour un type qui en a une : `CommandRules.HasDescription`) — **un seul
+  refus**, dans cet ordre, après `Intercept`. Les champs sans objet pour le type (description d'un menu
+  contextuel, options hors slash, `handler` hors point d'entrée) sont validés puis **ignorés**.
+- **Taille d'une définition (8000 caractères).** `CommandRules.SizeOf` (`MaxSize` = 8000) est **la seule
+  fonction** qui compte, appelée par deux étages : le validateur pour `POST` et `PUT`
+  (`DiscordError.AddCommandTooLarge(errors, path)`) et l'état pour `PATCH`, sur la définition **résultante**
+  (`CommandTooLarge`, avant d'allouer la `version`). Elle compte, en points de code, le nom, la description,
+  puis chaque option (récursivement, sous-commandes et groupes compris) avec ses choix ; le `value` d'un choix
+  ne compte que s'il est une **chaîne** (hypothèse). Avec des localisations, **seule la plus longue** de chaque
+  champ compte, valeur par défaut comprise : une localisation ne compte donc que si elle dépasse le texte par
+  défaut.
+- **Limite quotidienne par portée.** `CommandRules.MaxDailyCreates` = 200 créations par portée et par fenêtre
+  glissante `CommandCreateWindow` (24 h), mémorisées par `RecordCommandCreate` dans `_commandCreates` (clé `0`
+  pour la portée globale). `RecentCommandCreates(guildId, now)` retire les instants échus (borne **incluse** :
+  un instant vieux d'exactement 24 h ne compte plus). **On ne compte que les créations** : supprimer une
+  commande n'en rend aucune, une modification ou une commande inchangée n'en prend aucune. Le contrôle se fait
+  **avant** d'allouer un ID, et un `PUT` dont les créations dépasseraient la limite est refusé en entier.
+- **Une route sans chemin de succès.** `PUT …/permissions` exige un jeton Bearer, que le fake n'a pas : le handler
+  répond `BotsCannotUseThisEndpoint` (403 `20001`) ; un test arrange l'état par `SetCommandPermissions` avec
+  `StateCaller.Fixture`. De même pour `PUT …/recipients/{user_id}` d'un group DM : l'opération d'état ne fait que
+  les contrôles (`CheckGroupDmRecipientAdd`) et le handler répond `InvalidOAuth2AccessToken` (`50025`).
+
+Hypothèses (codes de champ, statuts de `30032`/`30034`, fenêtre glissante, comptage d'un `value` numérique) :
+UR-048 et UR-051.
 
 ## Seed
 
@@ -943,6 +1111,10 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | pin et dépin idempotents ; ordre `MESSAGE_UPDATE`, `CHANNEL_PINS_UPDATE`, `MESSAGE_CREATE` ; type non épinglable ⇒ `50021` | hypothèse | UR-017 |
 | `pinned_at` tronqué à la seconde et strictement croissant par salon | décision (pagination de NetCord) | UR-018 |
 | group DM : objet, limites, `PATCH`, `DELETE`, routes de destinataires, intent des `CHANNEL_*` | hypothèse | UR-022 |
+| membres : `10013` avant `10007` (`ResolveMember`), `10011` en 404 pour `roles` d'un `PATCH`, `@everyone` ignoré dans `roles`, `50028` | hypothèse | UR-019 |
+| rôles : statut 400 de `30005` et `@everyone` compté dans les 250, `50028` pour `@everyone`, aucun `MemberUpdated` à la suppression d'un rôle, `10011` du lot de positions contrôlé avant toute écriture | hypothèse | UR-024 |
+| commandes : statuts de `30032` et `30034`, fenêtre glissante de 24 h, `value` numérique d'un choix non compté dans les 8000, `PUT` refusé en entier | hypothèse | UR-048, UR-051 |
+| ordre descendant de `GET /users/@me/guilds` avec `before`, taille par défaut de `members-search` | hypothèse | UR-025, UR-028 |
 | décisions d'API du seed : salons, réactions, salons privés, ban, pin posé, retrait, pin par un tiers, propriétaire | décision | UR-006, UR-015, UR-018, UR-020, UR-021, UR-026, UR-029, UR-031, UR-032, UR-046, UR-047 |
 
 ## Écarts entre le code et l'ADR 0013
