@@ -16,11 +16,25 @@ public sealed class ScenarioRunnerTests
         ("CHANNEL_NAME_INVALID", "Channel name cannot be \"\""),
     ];
 
-    private const string SpecTypes = "Value must be one of (0, 2, 4, 5, 13, 14, 15).";
+    private const string MustBeBoolean = "Must be either true or false.";
+
+    private static ProbeRestResponse EnumCoerce(string shown) =>
+        Replies.FormError("type", "ENUM_TYPE_COERCE", $"Value \"{shown}\" is not a valid enum value.");
+
+    private static ProbeRestResponse NotChangeable() =>
+        Replies.FormError("type", "CHANNEL_TYPE_CHANGE_INVALID", "This channel's type cannot be changed");
+
+    private static ProbeRestResponse CannotExecute() =>
+        Replies.Json(400, """{"code":50024,"message":"Cannot execute action on this channel type"}""");
+
+    private static ProbeRestResponse ChannelOfType(string id, int type) => Replies.Json(200, $$"""{"id":"{{id}}","type":{{type}},"nsfw":false}""");
+
+    private static ProbeRestResponse Nsfw(bool value) =>
+        Replies.Json(200, $$"""{"id":"{{Ids.TempChannel}}","type":0,"nsfw":{{(value ? "true" : "false")}}}""");
 
     /// <summary>
     /// The answers the scenario expects of UR-004: the fake's, which follows what was observed (2026-12-03) and guesses the
-    /// rest (MP-UR004B). The step number says which question is asked.
+    /// rest (MP-UR004B, MP-UR004C: PAR-ERR-03F and PAR-ERR-03G). The step number says which question is asked.
     /// </summary>
     internal static ProbeRestResponse Conforming(ProbeRestRequest request)
     {
@@ -31,8 +45,9 @@ public sealed class ScenarioRunnerTests
             return request.Step switch
             {
                 "11.a" => Replies.Json(201, $$"""{"id":"{{Ids.VoiceChannel}}","type":2}"""),
-                "12.a" => Replies.FormErrors(("name", EmptyName)),
-                "12.b" => Replies.FormError("type", "BASE_TYPE_CHOICES", "Value must be one of (0, 2, 4, 5, 13, 15, 16)."),
+                "12.a" or "12.f" => Replies.FormErrors(("name", EmptyName)),
+                "12.b" or "12.g" => CannotExecute(),
+                "12.d" or "12.e" => EnumCoerce("99"),
                 _ => Replies.Json(201, $$"""{"id":"{{Ids.TempChannel}}","type":0}"""),
             };
         }
@@ -64,17 +79,27 @@ public sealed class ScenarioRunnerTests
 
         return request.Step switch
         {
-            "1.d" or "6.a" => Replies.FormError("nsfw", "BOOLEAN_TYPE_CONVERT", "Must be either true or false."),
-            "2.a" => Replies.FormError("type", "BASE_TYPE_CHOICES", "Value must be one of (0, 5)."),
+            "1.d" or "6.e" or "6.f" or "6.g" or "6.h" or "6.i" => Replies.FormError("nsfw", "BOOLEAN_TYPE_CONVERT", MustBeBoolean),
+            "2.a" or "7.d" or "7.e" or "13.a" => Replies.FormError("type", "BASE_TYPE_CHOICES", "Value must be one of (0,)."),
             "2.b" => Replies.FormError("parent_id", "CHANNEL_PARENT_INVALID", "Category does not exist"),
             "5" => Replies.FormErrors(("name", EmptyName), ("rate_limit_per_user", [("NUMBER_TYPE_MIN", "int value should be greater than or equal to 0.")])),
-            "6.b" or "6.c" => Replies.FormErrors(("name", EmptyName)),
-            "7.a" => Replies.FormError("type", "BASE_TYPE_CHOICES", SpecTypes),
-            "7.b" => Replies.FormErrors(("name", EmptyName), ("type", [("BASE_TYPE_CHOICES", SpecTypes)])),
-            "10" => Replies.FormError("with_counts", "BOOLEAN_TYPE_COERCE", "Value \"maybe\" is not boolean."),
-            "11.b" => Replies.FormError("type", "BASE_TYPE_CHOICES", "Value must be one of (2,)."),
-            "13.a" => Replies.Json(200, $$"""{"id":"{{Ids.TempChannel}}","type":5}"""),
-            "13.b" => Replies.Json(200, $$"""{"id":"{{Ids.TempChannel}}","type":0}"""),
+            "6.a" => Nsfw(true),
+            "6.b" or "6.c" or "11.c" => Replies.FormErrors(("name", EmptyName)),
+            "6.d" => Nsfw(false),
+            "6.j" => Replies.FormErrors(("name", EmptyName), ("rate_limit_per_user", [("NUMBER_TYPE_COERCE", "Value \"x\" is not int.")])),
+            "7.a" or "7.b" => EnumCoerce("99"),
+            "7.c" => EnumCoerce("x"),
+            "7.f" => EnumCoerce("21"),
+            "7.g" => EnumCoerce("6"),
+            "7.h" or "7.i" => ChannelOfType(Ids.TempChannel, 0),
+            "7.j" => EnumCoerce("+0"),
+            "7.k" => EnumCoerce(" 0"),
+            "10" or "10.b" => Replies.FormError("with_counts", "BOOLEAN_TYPE_CONVERT", MustBeBoolean),
+            "10.c" => Replies.FormError("with_localizations", "BOOLEAN_TYPE_CONVERT", MustBeBoolean),
+            "11.b" or "11.e" => NotChangeable(),
+            "11.d" => ChannelOfType(Ids.VoiceChannel, 2),
+            "11.f" => Replies.FormError("video_quality_mode", "BASE_TYPE_CHOICES", "Value must be one of (1, 2)."),
+            "13.b" => ChannelOfType(Ids.TempChannel, 0),
             _ when body.Contains("-1") => Replies.FormError("rate_limit_per_user", "NUMBER_TYPE_MIN", "int value should be greater than or equal to 0."),
             _ when body.Contains("21601") => Replies.FormError("rate_limit_per_user", "NUMBER_TYPE_MAX", "int value should be less than or equal to 21600."),
             _ when body.Contains("\"rate_limit_per_user\":\"x\"") => Replies.FormError("rate_limit_per_user", "NUMBER_TYPE_COERCE", "Value \"x\" is not int."),
@@ -102,7 +127,7 @@ public sealed class ScenarioRunnerTests
     }
 
     private static RunSettings Settings(IReadOnlyList<string>? steps = null) =>
-        new("101500", steps, "1.0.0+test", "none (31 requests, about 16 s, 0 IDENTIFY)", new JsonObject { ["id"] = Ids.Bot, ["username"] = "probe-bot" }, Ids.Bot);
+        new("101500", steps, "1.0.0+test", "none (61 requests, about 31 s, 0 IDENTIFY)", new JsonObject { ["id"] = Ids.Bot, ["username"] = "probe-bot" }, Ids.Bot);
 
     private static IEnumerable<string> Verdicts(Harness harness) =>
         harness.Journal.Of("step.end").Select(e => e["verdict"]!.GetValue<string>());
@@ -354,7 +379,7 @@ public sealed class ScenarioRunnerTests
 
         var observation = harness.Journal.Of("observation").First();
         Assert.Equal("type error message", observation["name"]!.GetValue<string>());
-        Assert.Equal("Value must be one of (0, 5).", observation["value"]!.GetValue<string>());
+        Assert.Equal("Value must be one of (0,).", observation["value"]!.GetValue<string>());
     }
 
     [Fact]
