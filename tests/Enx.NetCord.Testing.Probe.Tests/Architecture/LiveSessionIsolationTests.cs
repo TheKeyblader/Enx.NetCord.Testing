@@ -46,6 +46,21 @@ public sealed class LiveSessionIsolationTests
     }
 
     [Fact]
+    public void ToolSources_TheNetCordTokenAndRestHandlerTypes_AreNamedOnlyInTheFactoryFile()
+    {
+        var offenders = new List<string>();
+        foreach (var (file, code) in Sources("tools/Enx.NetCord.Testing.Probe"))
+        {
+            if (file != LiveFile)
+            {
+                offenders.AddRange(Find(file, code, ["BotToken", "RestRequestHandler", "UncompressedGatewayCompression", "ZLibGatewayCompression"]));
+            }
+        }
+
+        Assert.True(offenders.Count == 0, "These names may only appear in " + LiveFile + ":\n" + string.Join('\n', offenders));
+    }
+
+    [Fact]
     public void ToolSources_FactoryTypes_AreNamedOnlyByTheFactoryFileAndTheProgram()
     {
         var offenders = new List<string>();
@@ -119,11 +134,51 @@ public sealed class LiveSessionIsolationTests
         Assert.Equal(3, Regex.Matches(code, @"SessionGuard\s*\.\s*Require\(").Count);
         var guard = code.IndexOf("SessionGuard.Require(", StringComparison.Ordinal);
         Assert.True(guard >= 0);
-        foreach (var transport in new[] { "new SocketsHttpHandler", "new HttpClient", "ReadKey", "new ConfigurationBuilder" })
+        foreach (var transport in new[]
+        {
+            "new SocketsHttpHandler", "new HttpClient", "ReadKey", "new ConfigurationBuilder",
+            "new LiveGatewayTransports", "new GatewayClient(", "new ShardedGatewayClient(", "new WebSocketConnectionProvider(", "new BotToken(", "ClientWebSocket()",
+        })
         {
             var at = code.IndexOf(transport, StringComparison.Ordinal);
             Assert.True(at < 0 || at > guard, $"'{transport}' appears before the first guard call");
         }
+    }
+
+    [Fact]
+    public void ToolSources_TheGatewayTransports_AreImplementedOnlyByTheFactoryFile()
+    {
+        var implementers = new List<string>();
+        foreach (var (file, code) in Sources("tools/Enx.NetCord.Testing.Probe"))
+        {
+            foreach (Match match in Regex.Matches(code, @"\b(class|record|struct)\s+(?<name>\w+)[^{;=]*:[^{;=]*\b(IProbeGatewayTransports|IRawSocket|IGatewayClientHandle)\b"))
+            {
+                implementers.Add($"{file}: {match.Groups["name"].Value}");
+            }
+        }
+
+        Assert.All(implementers, entry => Assert.StartsWith(LiveFile + ":", entry, StringComparison.Ordinal));
+        Assert.Contains(implementers, entry => entry.EndsWith("LiveGatewayTransports", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void LiveSession_TheGatewayTransports_AreBuiltOnceAndOnlyWhereTheSessionIsOpened()
+    {
+        var code = Sources("tools/Enx.NetCord.Testing.Probe").Single(s => s.File == LiveFile).Code;
+
+        Assert.Single(Regex.Matches(code, @"new\s+LiveGatewayTransports\s*\("));
+        Assert.True(code.IndexOf("new LiveGatewayTransports", StringComparison.Ordinal) > code.IndexOf("SessionGuard.Require(", StringComparison.Ordinal));
+        Assert.Single(Regex.Matches(code, @"new\s+RawClientSocket\s*\("));
+    }
+
+    [Fact]
+    public void ToolSources_TheCapturingTransport_WrapsAProviderItIsGiven_AndNeverBuildsOne()
+    {
+        var capturing = Sources("tools/Enx.NetCord.Testing.Probe").Single(s => s.File.EndsWith("Gateways/CapturingWebSocket.cs", StringComparison.Ordinal)).Code;
+
+        Assert.DoesNotContain("new WebSocketConnectionProvider", capturing, StringComparison.Ordinal);
+        Assert.DoesNotContain("new ClientWebSocket", capturing, StringComparison.Ordinal);
+        Assert.Contains("IWebSocketConnectionProvider inner", capturing, StringComparison.Ordinal);
     }
 
     [Fact]

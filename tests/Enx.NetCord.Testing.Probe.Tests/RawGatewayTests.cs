@@ -200,7 +200,7 @@ public sealed class RawGatewayTests
         Assert.True(condition(), "the condition did not become true");
     }
 
-    private static async Task<(GatewayFixture Fixture, RawGatewayConnection Connection, ScriptedRawSocket Socket)> OpenedAsync(int interval, RawHeartbeat heartbeat = RawHeartbeat.AutomaticBetweenExchanges)
+    private static async Task<(GatewayFixture Fixture, RawGatewayConnection Connection, ScriptedRawSocket Server)> OpenedAsync(int interval, RawHeartbeat heartbeat = RawHeartbeat.AutomaticBetweenExchanges)
     {
         var fixture = new GatewayFixture();
         var handle = new RawGatewayHandle("E", heartbeat);
@@ -291,13 +291,14 @@ public sealed class RawGatewayTests
             s.Step("2", "second").Raw(b, e => e.Open().ExpectOp(10).Send(Frames.Identify(intents: null)).ExpectClose(4013));
         });
 
-        var started = fixture.Time.GetUtcNow();
         await fixture.RunAsync(plan);
 
         var wait = Assert.Single(fixture.Journal.Of("gateway.wait"));
         Assert.Equal("identify-spacing", wait["cause"]!.GetValue<string>());
-        Assert.InRange(wait["wait_ms"]!.GetValue<long>(), 5000, 5500);
-        Assert.True(fixture.Time.GetUtcNow() - started >= TimeSpan.FromSeconds(5.5));
+        Assert.InRange(wait["wait_ms"]!.GetValue<long>(), 1, 5500);
+        var identifies = fixture.Journal.Of("gateway.frame").Where(f => f["op"]!.GetValue<int>() == 2).Select(f => DateTimeOffset.Parse(f["at"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture)).ToList();
+        Assert.Equal(2, identifies.Count);
+        Assert.True(identifies[1] - identifies[0] >= TimeSpan.FromSeconds(5.5), "two IDENTIFY are at least 5.5 s apart");
         Assert.Equal(2, fixture.Runtime.IdentifyCount);
     }
 
