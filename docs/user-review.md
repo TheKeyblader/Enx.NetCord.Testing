@@ -206,7 +206,9 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Origine** : M1-ADR-13 ; ADR 0013 § 1, § 5 ; roadmap `PAR-REST-02` (complète UR-004)
 - **Concerne** : `PATCH /channels/{channel_id}`, `POST /guilds/{guild_id}/channels`, `POST /channels/{channel_id}/messages`, `30013`, `30052`, `40058`, `50035`
 - **Hypothèse** : conversion 0 → 5 remet `rate_limit_per_user` à 0 et s'applique avant les
-  autres champs ; sans `NEWS`, Discord refuse (le fake accepte) ; `topic` > 1024 hors forum ⇒
+  autres champs ; sans `NEWS`, Discord refuse ~~(le fake accepte)~~ et le fake refuse aussi,
+  « (0,) » (UR-004, UR-065 ; révision M1-ADR-05G, à implémenter : PAR-ERR-03G) ; création d'un
+  type 5 ou 13 sans la fonctionnalité acceptée par le fake (E19, UR-066) ; `topic` > 1024 hors forum ⇒
   `50035` `BASE_TYPE_BAD_LENGTH` ; `user_limit` 100 ⇒ `50035` `NUMBER_TYPE_MAX` ; bitrate trop
   haut ⇒ 400 `30052` ; message dans un salon media ⇒ `40058` ; bitrate par défaut 64000 ;
   `default_thread_rate_limit_per_user` présent et modifiable sur un salon d'annonces (docs
@@ -229,7 +231,14 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
      message de champ, dispatchs.
   8. (ajout M1-ADR-05C) `PATCH /channels/$CH1` `{"topic":"<1025 caractères>","rate_limit_per_user":-1}` ;
      `POST /guilds/$G1/channels` `{"name":""}`, puis `{"name":"x","type":14}`.
-- **Résultat attendu** : 1 ⇒ `type: 5`, slowmode 0 ou absent (noter le refus en guilde non
+  9. (ajout M1-ADR-05G) Dans `$G1` (sans `NEWS` ni Community) : `POST /guilds/$G1/channels`
+     `{"name":"probe-news","type":5}`, puis `{"name":"probe-stage","type":13}` ; noter statut,
+     `code`, arbre `errors` (supprimer ce qui a été créé). Dans une guilde Community : sur un salon
+     d'annonces `{"type":2}`, puis `{"type":0}`, puis retour `{"type":5}` ; sur un salon texte
+     `{"type":2}`.
+- **Résultat attendu** : 9 ⇒ le fake rend 201 aux deux créations (E19, UR-066 ; le résultat
+  fixe la réponse de M4-REST-10) ; en guilde Community « (0, 5) », 200, 200, puis « (0, 5) »
+  (le fake, sans `NEWS`, refuse le retour en 5 avec « (0,) » : écart assumé, UR-067) ; 1 ⇒ `type: 5`, slowmode 0 ou absent (noter le refus en guilde non
   Community) ; 2 ⇒ `50035` puis 200 ; 3 ⇒ `50035`, 400 `30052`, 64000 ; 4 ⇒ `40058` ; 5 ⇒ présent, 200 ;
   6 ⇒ 200, salon inchangé, aucun `CHANNEL_UPDATE` (tests
   `ModifyGuildChannelAsync_TopicAndNsfwOnACategoryOrAVoiceChannel_AreIgnoredWithoutAChange`,
@@ -974,6 +983,31 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : repli par décorateur d'`IGatewayCompression` (ADR 0015 § 3).
 - **Réponse** : _(à remplir)_
 
+### UR-066 — Création d'un salon d'annonces par REST sans `NEWS` : laissée permise (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-05G (`183354b`, `869d720`) ; révision M1-ADR-05G de l'amendement 05C de l'ADR 0005 (E19) ; ADR 0013 § 5
+- **Concerne** : `rest.md` `POST /guilds/{guild_id}/channels` ; UR-007 (décision 3, toujours valable pour la création des types 5 et 13) ; UR-010 § 9
+- **Décision** : le fake se comporte comme une guilde sans `NEWS` pour la **conversion** (texte →
+  annonces refusé « (0,) »), mais crée encore un salon d'annonces (201) par `POST`, comme le seed.
+  La réponse de Discord n'est ni documentée ni observée ; refuser rendrait intestable un bot qui
+  crée un salon d'annonces, faute de pouvoir donner `NEWS` à une guilde avant M4-REST-10.
+  Alternative écartée : refuser dès maintenant (`50024` ou `50035`), sans observation. UR-010 § 9
+  tranchera la réponse que M4-REST-10 appliquera aux guildes sans `NEWS`.
+- **Réponse** : _(à remplir)_
+
+### UR-067 — Salon d'annonces existant : retour en texte permis, à sens unique, liste `(0, 5)` (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-05G ; révision M1-ADR-05G de l'amendement 05C de l'ADR 0005 (E18)
+- **Concerne** : `PATCH /channels/{channel_id}` ; `errors.md` `50035` ; UR-010 § 9
+- **Décision** : un salon d'annonces (seedé ou créé par REST) annonce `(0, 5)` et peut redevenir
+  salon texte ; devenu texte, il annonce `(0,)` et ne repasse pas en annonces. Choix du fake : chez
+  Discord, un salon d'annonces n'existe que dans une guilde qui a `NEWS`, où 5 → 0 est accepté.
+  Alternative écartée : lecture littérale des docs (aucune conversion sans `NEWS`, liste `(5,)`),
+  qui refuserait ce que Discord accepte de tout salon d'annonces réel.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 > Lot du 2026-12-06 : les quinze décisions ouvertes (UR-045 à UR-047, UR-050, UR-054 à UR-059,
@@ -1320,6 +1354,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   1. Le type 16 (media) est modélisé alors que la spec OpenAPI ne le liste pas (docs et NetCord oui).
   2. Tags de forum reportés à M4-REST-01 ; d'ici là validés puis ignorés.
   3. Aucune guilde n'exige `NEWS` ou Community pour un salon d'annonces ou stage (contrôles en M4-REST-10).
+     _Suite (2026-12-06, M1-ADR-05G, UR-065)_ : ne vaut plus pour la conversion texte → annonces,
+     refusée « (0,) » ; vaut toujours pour la création des types 5 et 13 (UR-066).
   4. Le listing d'une guilde est rendu par ID, pas par position.
   5. Les limites Discord (50 salons par catégorie, 500 par guilde) s'appliquent aussi au seed.
 - **Réponse** : validé (en session, 2026-11-28) : un contrôle absent ou plus permissif que
