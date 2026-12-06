@@ -398,6 +398,12 @@ internal sealed class GatewaySession
         _handles.Clear();
     }
 
+    /// <summary>
+    /// How long the <c>READY</c> of every shard is awaited: 30 s, plus one spacing per shard (each <c>IDENTIFY</c> waits for its slot, the first
+    /// one too when the last <c>IDENTIFY</c> of the launch is recent).
+    /// </summary>
+    private TimeSpan ReadyBudget(GatewayHandle handle) => ReadyTimeout + handle.Shards * _runtime.Settings.Spacing;
+
     private async Task<string?> StartAndWaitAsync(GatewayHandle handle, ConnectedHandle connected, CancellationToken cancellationToken)
     {
         var capture = connected.Capture;
@@ -432,7 +438,7 @@ internal sealed class GatewaySession
                 early = startFailure;
                 return startFailure is not null;
             },
-            ReadyTimeout + (handle.Shards - 1) * _runtime.Settings.Spacing,
+            ReadyBudget(handle),
             cancellationToken).ConfigureAwait(false);
         if (early is not null)
         {
@@ -441,7 +447,7 @@ internal sealed class GatewaySession
 
         if (!ready)
         {
-            return $"READY was not reached within {GatewayRuntime.Seconds(ReadyTimeout + (handle.Shards - 1) * _runtime.Settings.Spacing)} s";
+            return $"READY was not reached within {GatewayRuntime.Seconds(ReadyBudget(handle))} s";
         }
 
         if (handle.Intents.HasFlag(GatewayIntents.Guilds))

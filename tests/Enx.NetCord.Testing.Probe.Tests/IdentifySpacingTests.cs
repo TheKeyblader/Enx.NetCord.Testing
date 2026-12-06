@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json.Nodes;
 using Enx.NetCord.Testing.Probe.Gateways;
 using Enx.NetCord.Testing.Probe.Rest;
 using Microsoft.Extensions.Time.Testing;
@@ -31,6 +32,10 @@ public sealed class IdentifySpacingTests
 
     private static ValueTask Send(IWebSocketConnection connection) =>
         connection.SendAsync(Identify, WebSocketMessageType.Text, WebSocketMessageFlags.EndOfMessage, Ct);
+
+    /// <summary>The waits for a slot (not the extra waits after a late <c>IDENTIFY</c>), in order.</summary>
+    private static IReadOnlyList<JsonObject> Waits(GatewayFixture fixture) =>
+        [.. fixture.Journal.Of("gateway.wait").Where(w => w["cause"]!.GetValue<string>() == "identify-spacing")];
 
     /// <summary>Lets the continuations that are ready run: a send that did not wait would have completed by now.</summary>
     private static async Task SettleAsync()
@@ -68,8 +73,7 @@ public sealed class IdentifySpacingTests
 
         Assert.Single(secondServer.Sent);
         Assert.Equal(2, fixture.Runtime.IdentifyCount);
-        var wait = Assert.Single(fixture.Journal.Of("gateway.wait"));
-        Assert.Equal("identify-spacing", wait["cause"]!.GetValue<string>());
+        var wait = Assert.Single(Waits(fixture));
         Assert.Equal("bot", wait["handle"]!.GetValue<string>());
         Assert.Equal(5500, wait["wait_ms"]!.GetValue<long>());
     }
@@ -123,7 +127,7 @@ public sealed class IdentifySpacingTests
         await pending.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         Assert.Single(secondServer.Sent);
-        var wait = Assert.Single(secondScenario.Journal.Of("gateway.wait"));
+        var wait = Assert.Single(Waits(secondScenario));
         Assert.Equal(3500, wait["wait_ms"]!.GetValue<long>());
         Assert.Empty(firstScenario.Journal.Of("gateway.wait"));
     }
@@ -163,7 +167,81 @@ public sealed class IdentifySpacingTests
         Assert.Equal(1, fixture.Runtime.IdentifyRefused);
     }
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
+    public async Task Send_AnIdentifyOnARunThatAlreadyFailed_IsRefusedAtOnceWithoutWaiting()
+    {
+        var fixture = new GatewayFixture(plannedIdentify: 5);
+        var (first, _) = await ConnectionAsync(fixture, 0);
+        var (second, secondServer) = await ConnectionAsync(fixture, 1);
+        await Send(first);
+        fixture.Runtime.Fail("a guild outside the whitelist");
+
+        // The clock never moves: a wait would never end.
+        await Assert.ThrowsAsync<ProbeAbortException>(async () => await Send(second).AsTask().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+        Assert.Empty(secondServer.Sent);
+        Assert.Empty(fixture.Journal.Of("gateway.wait"));
+        Assert.Equal(1, fixture.Runtime.IdentifyCount);
+        Assert.Equal(1, fixture.Runtime.IdentifyRefused);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task Wait_Cancelled_GivesItsSlotBack_SoTheNextOneDoesNotWaitOneMoreSpacing()
+    {
+        var fixture = new GatewayFixture();
+        var token = TestContext.Current.CancellationToken;
+        await fixture.Runtime.WaitIdentifySpacingAsync("a", token);
+        Assert.True(fixture.Runtime.CountIdentify());
+
+        // NetCord cancels the token of a connection it drops (a reconnection): the slot that wait reserved is released.
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var cancelled = fixture.Runtime.WaitIdentifySpacingAsync("b", cancel.Token);
+        await SettleAsync();
+        Assert.False(cancelled.IsCompleted);
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await cancelled.WaitAsync(TimeSpan.FromSeconds(10), token));
+
+        var next = fixture.Runtime.WaitIdentifySpacingAsync("c", token);
+        await SettleAsync();
+        fixture.Time.Advance(Spacing);
+        await next.WaitAsync(TimeSpan.FromSeconds(10), token);
+
+        // Without the release the slot of "b" would still be reserved and "c" would wait 11 s.
+        var waits = fixture.Journal.Of("gateway.wait").Select(w => (w["handle"]!.GetValue<string>(), w["wait_ms"]!.GetValue<long>())).ToList();
+        Assert.Equal([("b", 5500L), ("c", 5500L)], waits);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task Wait_WhenThePreviousIdentifyLeftLate_WaitsWhatIsStillMissing()
+    {
+        var fixture = new GatewayFixture();
+        var token = TestContext.Current.CancellationToken;
+
+        // "a" has its slot at once but only sends 3 s later (a timer that fired late). "b" reserved the slot 5.5 s after "a" was granted its own.
+        await fixture.Runtime.WaitIdentifySpacingAsync("a", token);
+        fixture.Time.Advance(TimeSpan.FromSeconds(1));
+        var second = fixture.Runtime.WaitIdentifySpacingAsync("b", token);
+        fixture.Time.Advance(TimeSpan.FromSeconds(2));
+        Assert.True(fixture.Runtime.CountIdentify());
+
+        // The slot of "b" opens now, 5.5 s after the grant of "a" but only 2.5 s after the IDENTIFY of "a" really left.
+        fixture.Time.Advance(TimeSpan.FromSeconds(2.5));
+        await SettleAsync();
+        Assert.False(second.IsCompleted, "the gap to the IDENTIFY that really left is 2.5 s");
+
+        fixture.Time.Advance(TimeSpan.FromSeconds(2.9));
+        await SettleAsync();
+        Assert.False(second.IsCompleted, "5.4 s after the IDENTIFY of a is not enough");
+
+        fixture.Time.Advance(TimeSpan.FromSeconds(0.1));
+        await second.WaitAsync(TimeSpan.FromSeconds(10), token);
+
+        var late = Assert.Single(fixture.Journal.Of("gateway.wait"), w => w["cause"]!.GetValue<string>() == "identify-spacing-late");
+        Assert.Equal(3000, late["wait_ms"]!.GetValue<long>());
+        Assert.Equal("b", late["handle"]!.GetValue<string>());
+    }
+
+    [Fact(Timeout = 30_000)]
     public async Task Connect_TwoShards_TheSecondIdentifyLeavesFiveAndAHalfSecondsAfterTheFirst()
     {
         var fixture = new GatewayFixture();
@@ -174,11 +252,14 @@ public sealed class IdentifySpacingTests
             s.Step("A.connect", "two shards").Connect(bot);
         });
 
-        var outcome = await fixture.RunAsync(plan);
+        var outcome = await fixture.RunAsync(plan).WaitAsync(TimeSpan.FromSeconds(25), TestContext.Current.CancellationToken);
 
         Assert.True(outcome.Completed);
-        var wait = Assert.Single(fixture.Journal.Of("gateway.wait"));
-        Assert.Equal(5500, wait["wait_ms"]!.GetValue<long>());
+
+        // The virtual clock of the runner moves by 250 ms on another thread (VirtualTimeTask): the second shard may reserve its slot a step
+        // after the first IDENTIFY, so the wait is anywhere up to 5.5 s. The gap between the two op 2 is what counts, below.
+        var wait = Assert.Single(Waits(fixture));
+        Assert.InRange(wait["wait_ms"]!.GetValue<long>(), 1, 5500);
         var identifies = fixture.Journal.Of("gateway.frame")
             .Where(f => f["op"]!.GetValue<int>() == 2)
             .Select(f => DateTimeOffset.Parse(f["at"]!.GetValue<string>(), CultureInfo.InvariantCulture))

@@ -606,8 +606,7 @@ public sealed class RawGatewayTests
 
         await fixture.RunAsync(plan);
 
-        var wait = Assert.Single(fixture.Journal.Of("gateway.wait"));
-        Assert.Equal("identify-spacing", wait["cause"]!.GetValue<string>());
+        var wait = Assert.Single(fixture.Journal.Of("gateway.wait"), w => w["cause"]!.GetValue<string>() == "identify-spacing");
         Assert.InRange(wait["wait_ms"]!.GetValue<long>(), 1, 5500);
         var identifies = fixture.Journal.Of("gateway.frame").Where(f => f["op"]!.GetValue<int>() == 2).Select(f => DateTimeOffset.Parse(f["at"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture)).ToList();
         Assert.Equal(2, identifies.Count);

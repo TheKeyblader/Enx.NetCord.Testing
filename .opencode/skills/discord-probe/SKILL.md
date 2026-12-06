@@ -572,7 +572,14 @@ de niveau `Warning` ou plus signale un écart de seam), `jq 'select(.kind=="run.
   - **Un seul `IdentifyPacer` par lancement** : `RunCommand.RunAsync` le crée et le passe au `GatewayRuntime` de chaque scénario (le runtime, lui, est recréé par plan).
     Le premier `IDENTIFY` d'un scénario attend donc le dernier du précédent. `new GatewayRuntime(…)` sans pacer en crée un propre (les tests).
   - Une run déjà en échec n'attend pas ; un échec **pendant** l'attente la termine (`Fail` signale `_failureSignal`) : l'`IDENTIFY` est alors refusé, il ne part pas.
-  - Le `READY` d'un `Connect` est attendu `30 s + (shards − 1) × 5,5 s` : chaque shard attend son créneau.
+  - **Attente annulée** (le jeton de NetCord est lié à la connexion) : le créneau est rendu (`IdentifyPacer.Release`) s'il est encore le dernier réservé ; sans cela chaque
+    reconnexion annulée allongerait l'attente suivante d'un espacement.
+  - **Au réveil**, l'attente relit l'instant du dernier `IDENTIFY` réellement parti (`IdentifyPacer.Shortfall`, fixé par `CountIdentify`) et attend ce qu'il manque, puis
+    recommence : l'écart réel n'est jamais sous 5,5 s, même si le minuteur ou l'`IDENTIFY` précédent est en retard. Ce complément s'écrit `gateway.wait` avec
+    `cause: "identify-spacing-late"` (la première attente reste `identify-spacing`) : un test qui compte les attentes filtre sur `identify-spacing`.
+  - Le `READY` d'un `Connect` est attendu `30 s + shards × 5,5 s` (`GatewaySession.ReadyBudget`) : chaque shard attend son créneau, le premier aussi si le dernier `IDENTIFY` du lancement est récent.
+  - Sous le `FakeTimeProvider` des tests, `CompleteRealAsync` avance de 250 ms sur un autre fil : un `wait_ms` journalisé n'est exact qu'à un pas près (`Assert.InRange(wait_ms, 1, 5500)`
+    et l'écart entre les deux op 2), et **les suites se lancent en Debug ET en Release** (les durées diffèrent, un test exact en Release peut échouer en Debug).
   - **Tests** : tout test qui envoie plusieurs `IDENTIFY` par la voie NetCord **sans faire avancer l'horloge virtuelle** crée sa fixture avec `spacing: TimeSpan.Zero`
     (`GatewayCaptureTests.Open` le fait par défaut) ; sinon l'attente ne finit jamais et l'hôte de test se bloque (MP-TEST-02). Les tests de l'espacement lui-même
     (`IdentifySpacingTests`) avancent `fixture.Time` à la main et lisent `gateway.wait` (`wait_ms`).
