@@ -34,7 +34,8 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
   l'état pour traduire : le fait porte ce qu'il faut (s'il manque une donnée, enrichis le fait,
   côté `State/`).
 - **Filtres** : n'en réimplémente aucun dans une traduction ; ils s'appliquent en un seul endroit
-  de la pompe (`ProcessFactUnderLock`), intents compris (`EventIntents`).
+  de la pompe (`ProcessFactUnderLock`) ; les intents (`EventIntents`) et `MESSAGE_CONTENT`
+  s'y ajouteront au même endroit (`gateway.md`, « À implémenter »).
 - **Payloads `d`** : DTO internes + `GatewayJsonContext` (source-generated) ; l'enveloppe
   `{t, s, op, d}` vient de `GatewayFrames`, ne l'écris pas à la main.
 - **Verrous** : verrou Gateway (`FakeGatewayServer.Gate`) **puis** verrou de l'état, jamais
@@ -105,6 +106,8 @@ Pièges et conventions de test :
   `client.SendMessageAsync(bytes)` **après** `READY` (NetCord attend `READY` avant tout envoi).
   Avant `IDENTIFY` (4003), ou pour une URI refusée : connexion brute via
   `GatewayTestSupport.OpenAsync(discord)`, en complément seulement.
+- Comportement après un close (envoi permis, 4012 retenu) : `gateway.md` (« Connexion en
+  mémoire ») ; `MaxConcurrency` explicite < nombre de shards = 5 s réelles par lot (« Fabriques »).
 - Un client d'un autre fake ⇒ `ArgumentException` (reconnu par l'**instance** de son jeton).
 - `session_id` est déterministe (numéro d'ordre de la session) : on peut l'asserter.
 
