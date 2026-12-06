@@ -350,6 +350,21 @@ La présence d'un champ dépend de la famille, pas de sa valeur.
 (`rate_limit_per_user` émis à `0`, `default_thread_rate_limit_per_user` présent) : lot C,
 [`rest-validation.md`](rest-validation.md).
 
+Le rendu choisit la variante par `ChannelKind` (le discriminant `type` de Discord), et sérialise avec
+le `JsonTypeInfo` de cette variante ; le test `GuildId is null` ne suffit plus. Aucune route ne rend une
+liste de salons privés : pas de convertisseur fermé de plus. Le dispatch `CHANNEL_*` d'un group DM porte
+le même DTO, sans `guild_id`. `PrivateGroupChannelResponse` (`Serialization/UserResponses.cs`,
+`UserWire.ToGroupDmChannel`, enregistré dans `FakeDiscordJsonContext`) :
+
+| Champ JSON | Présence | Valeur |
+| --- | --- | --- |
+| `id`, `type`, `flags` | requis | `type` = `3` ; `flags` = `0` |
+| `recipients` | requis | les utilisateurs de `RecipientIds`, dans l'ordre, sans le bot ; `[]` si le bot est seul |
+| `name`, `icon` | requis, nullables | `null` écrit pour un groupe sans nom ou sans icône |
+| `owner_id`, `managed` | requis | `Group.OwnerId`, `Group.Managed` |
+| `last_message_id`, `last_pin_timestamp` | écrits, nullables | comme `PrivateChannelResponse` |
+| `application_id` | écrit s'il est défini | `Group.ApplicationId` ; la spec ne l'admet pas `null` |
+
 ## Écarts entre le code et l'ADR 0005
 
 Aucun ne change une décision.
