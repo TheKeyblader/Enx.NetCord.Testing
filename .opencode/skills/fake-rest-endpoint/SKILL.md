@@ -146,6 +146,11 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   l'état, il pose un drapeau (`CreateRoleInput.InheritEveryonePermissions`) que l'état résout ; le seed garde
   « aucune permission ». Une limite se contrôle après l'accès et **avant** `ResolveNewId` (`MaxGuildRoles` ; test
   avec `ScriptedGenerator.Calls`). `permissions` : chaîne **ou** nombre, erreur `BIGINT_TYPE_COERCE` (hypothèse).
+- **Rendu et seed des rôles** : `RoleWire.ToRole` (`Rest/Routes/Roles/`) est partagé avec `GuildWire`
+  (`GuildResponse.roles`) : un seul rendu de rôle ; `CreateRole`/`ListGuildRoles` restent dans
+  `FakeDiscordState.cs` (le seed les utilise). `PATCH …/roles` suit le patron du lot de positions des salons et
+  rend la liste de **tous** les rôles ; valeurs stockées, jamais de renumérotation ; `@everyone` ne se déplace
+  pas (`InvalidRole`), mais garder la position 0 est accepté.
 - **Champs nullables d'un `PATCH` de rôle** : `null` = inchangé, sauf `icon`/`unicode_emoji` où `null` efface
   (`Change<string>`, `GuildValidators.ReadImage`) ; `colors` (objet) remplace les trois couleurs et prime sur
   `color` (déprécié) ; `tertiary_color` force le style holographique.
@@ -174,7 +179,7 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   curseur suivant et s'arrête dès qu'une page est plus courte que `BatchSize` ; l'ordre rendu doit donc le
   servir : `before` = les `limit` éléments les plus **proches** sous le curseur (pas les plus petits), re-triés
   comme la famille le veut (croissant pour bans et `GET …/members` ; décroissant pour `/users/@me/guilds`, à
-  confirmer UR-025, et pour `members-search`) ; `before` l'emporte sur `after` (bans, documenté). Curseur composite `{guild_joined_at, user_id}` : comparer en
+  confirmer UR-025, et pour `members-search`) ; pour les bans, `before` l'emporte sur `after` (documenté). Curseur composite `{guild_joined_at, user_id}` : comparer en
   `(long ms, ulong id)`, jamais en `DateTimeOffset`. NetCord envoie toujours `limit` : le défaut documenté
   (membres : 1 ; bans : 1000 ; guildes de l'utilisateur : 200) se teste par `SendRequestAsync` brut.
   `PaginationDirection.Before` sans `From` envoie `before=long.MaxValue`.
@@ -206,7 +211,8 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   `FakeTimeProvider(VirtualTimeProvider.DefaultNow)` avancé entre deux `guild.Member(...)` ; un corps JSON
   interpolé avec beaucoup d'accolades ne passe pas même en `$$$"""` : `"""…ROLE…""".Replace("ROLE", …)` ;
   semer un banni par `guild.Ban(userId, "reason")` (même opération d'état que la route, sans purge, sans entrée
-  dans `Recorded.Requests`) et **ne pas** passer par `State.BanGuildUser(StateCaller.Fixture, …)` ; un message
+  dans `Recorded.Requests`, y compris dans une guilde `withBot: false` ; le bot lève `ArgumentException`, le
+  propriétaire `InvalidOperationException`) et **ne pas** passer par `State.BanGuildUser(StateCaller.Fixture, …)` ; un message
   ancien par `channel.Message("x", author, IdAt(Now - …, compteur))` avec un compteur **jamais égal** à celui
   d'une ressource déjà créée à la même milliseconde (`IdAt(Now, 1)` entre en collision avec l'ID de la guilde
   seedée : décaler d'une minute).
@@ -292,11 +298,14 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   locale par `new RestRequestProperties { Localization = "fr" }` (⇒ `Accept-Language`) ; `X-Discord-Locale` et
   les listes à qualités ne s'envoient pas par NetCord : `CreateRealRoutesHarness()` +
   `new FakeRestRequestHandler(harness.Context)` et un `HttpRequestMessage` à la main.
-- Tests : `Seed.Guild("Elsewhere", withBot: false)` pour `50001` ; le statut du dernier appel se lit par
+- Tests : `discord.ApplicationId` est l'ID de l'application **et** du bot ; `Seed.Guild("Elsewhere", withBot: false)`
+  pour `50001` ; le statut du dernier appel se lit par
   `discord.Recorded.Requests[^1].StatusCode` (201 contre 200) ; un `params T[]` de `record struct` ne se remplit
   pas avec des `new(…)` cible-typés (CS8752) : fabrique de test ; un message d'un champ imbriqué se lit par
-  `FieldErrors(exception, "options", "0", "name")` ; limite par jour : horloge `FakeTimeProvider` et un
-  « churn » (créer puis supprimer) × 200 ; taille exacte : `CommandSizeLimitTests.SizedCommand` (8000 pile).
+  `FieldErrors(exception, "options", "0", "name")`, et l'erreur d'une entrée de `PUT` par
+  `FieldErrors(exception, "1")` ; limite par jour : horloge `FakeTimeProvider` et un « churn » (créer puis
+  supprimer) × 200 ; taille exacte : `CommandSizeLimitTests.SizedCommand` (8000 pile ; une localisation ne compte
+  que si elle dépasse la valeur par défaut).
 
 **Messages, pins, réactions**
 
@@ -315,7 +324,8 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   même verrou, sans passer par `CreateMessage`. **Opération sans mutation qui publie un fait** (`TriggerTyping` ⇒
   `TypingStarted`) : `NextChangeNumber()` + `Publish`, rien de stocké.
 - Un salon sans chat (catégorie, forum, media) : les routes qui **listent** ou **déclenchent** rendent `50024` ;
-  celles qui visent **un message** rendent `10008`. La règle de type de message supprimable est
+  celles qui visent **un message** rendent `10008`. `crosspost` : `10008` → DM `50003` → type ≠ 5 `50024` → déjà
+  `CROSSPOSTED` `40033` (sans `StateChange`). La règle de type de message supprimable est
   `FakeDiscordState.IsDeletableMessageType` ; semer un message système par `discord.State.CreateMessage(
   StateCaller.Fixture, new CreateMessageInput(channel, authorId, "", Type: 1))` (le seed public n'a pas de type).
 - Ordre des contrôles d'un message : champs invalides (`50035`) puis message vide (`50006`) à l'étape
@@ -394,12 +404,15 @@ remonte dans `FormValidation` (ou `Rest/MessageFormReaders.cs` si elle produit u
   `GuildValidators.ReadImage` (interne, `Change<string>` avec hash dérivé), pas un second lecteur.
 - **Multipart** : `RestMultipart` est le **seul** parseur (le journal l'utilise aussi, en mode indulgent) ; il
   travaille sur les octets : lire `Length` pour un fichier et `Text` seulement pour `payload_json` ; ne pas écrire
-  un second lecteur ni décoder le corps en `string`. NetCord numérote ses fichiers à partir de 0 et ne peut donc
+  un second lecteur ni décoder le corps en `string`. Hors des routes de messages, lire `payload_json` par
+  `FormValidation.TryReadJsonObject(new RestRequestBody(part.Content, "application/json"), …)`
+  (`RestMultipart.PayloadJsonName`) ; le fake ne garde que le nom, la taille et le type des fichiers, et l'`url`
+  d'une pièce jointe est déterministe (`MessageWire.CdnHost`). NetCord numérote ses fichiers à partir de 0 et ne peut donc
   que **remplacer** les pièces jointes à l'édition : tester la conservation par un `SendRequestAsync` JSON brut.
   Un test qui construit un multipart à la main déclare le content type exactement `multipart/form-data`
   (`IsMultipart` ne lit pas `boundary`).
 - **Lecteurs de message partagés** (`Rest/MessageFormReaders.cs`) : tout validateur qui lit un message (création,
-  édition, réponse d'interaction, futurs webhooks et followups) appelle `TryReadBody`, `ReadAllowedMentions`,
+  édition, réponse d'interaction, webhooks et followups : `WebhookValidators`) appelle `TryReadBody`, `ReadAllowedMentions`,
   `ReadNewAttachments` (ou `ReadAttachmentMetadata` puis `ReadFiles`), jamais une copie locale. Contenus,
   `flags`, embeds, nonce et `message_reference` restent propres à l'appelant. Deux écarts entre routes de
   messages et callback d'interaction sont des **paramètres explicites** (`rejectParseWithList`,
@@ -483,7 +496,7 @@ Détail : [`interactions.md`](../../../docs/technical/interactions.md), « Route
   interaction inconnue, aucun `StateChange`, aucune lecture par un handler de `Rest/`. Test :
   `Rest/Interactions/InteractionCallbackRefusalStateTests.cs`.
 - **Client sans jeton** : `discord.CreateAnonymousRestClient()` (interne, tests seulement) pour prouver qu'une
-  route à jeton accepte un appelant anonyme (inventaire `Bot | Anonymous`) ; réutilisable pour les routes
+  route à jeton accepte un appelant anonyme (inventaire `Bot | Anonymous`) ; utilisé aussi par les routes
   `/webhooks/{webhook_id}/{webhook_token}…`. Ne jamais lire `FakeDiscord._context` par réflexion.
 - **Tests** : par un vrai `Interaction` NetCord en transport `Gateway`
   (`discord.Interactions.SlashCommand(...).ExecuteAsync(i => i.SendResponseAsync(...))`) ; une erreur REST lève
