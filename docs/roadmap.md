@@ -230,6 +230,7 @@ le fait). Demandé par l'utilisateur le 2026-12-03.
 - [ ] DOC-02 — Migrer vers `docs/technical/` le détail d'implémentation de l'ADR 0005 (amendement 05C : tableau E, signatures internes, consignes, révisions 05F/05G) et de l'ADR 0013 ; l'amendement 05C ne garde que ses décisions — architect — DOC-01
 - [ ] DOC-03 — Migrer vers `docs/technical/probe.md` le détail de l'ADR 0015 (modèle interne, exemples de `plan`, amendement 15C tel que livré) — architect — DOC-01
 - [ ] DOC-04 — Migrer le détail des ADR 0003, 0004, 0007, 0008, 0009, 0012 et 0014 vers `docs/technical/` ; `docs/architecture.md` réduit à la vue d'ensemble avec renvois — architect — DOC-01
+- [ ] DOC-05 — Alléger les skills (`fake-rest-endpoint`, `fake-gateway-event`, `fake-interaction`, `discord-probe`…) : retirer le détail et l'historique recopiés (« révisions M1-ADR-05F/05G », « telle que MP-03 l'a livrée »…) au profit de renvois vers `docs/technical/` — implementer de chaque famille, discord-prober — DOC-02, DOC-03, DOC-04
 
 ## Backlog parité
 
