@@ -122,6 +122,8 @@ internal static class ChannelValidators
     /// string that is not the decimal writing of one of the thirteen, a boolean, an array, an object. Nothing else of the body is validated then.
     /// The decimal string of one of the thirteen (<c>"0"</c>) is accepted. Absent and <c>null</c> leave the type unchanged (<c>0</c> at creation).
     /// It does not reuse <see cref="FormValidation.ReadOptionalInteger"/>, whose <c>NUMBER_TYPE_*</c> codes Discord does not produce here.
+    /// The integer is read with digits only: <c>"00"</c> is accepted as <c>0</c> while <c>"+0"</c> and <c>" 0"</c> are refused. Not observed
+    /// (hypothesis, to settle with MP-UR004C).
     /// </summary>
     /// <param name="root">The JSON object.</param>
     /// <param name="type">The type, or <see langword="null"/> when absent or <c>null</c>.</param>

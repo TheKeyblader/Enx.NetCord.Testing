@@ -358,13 +358,16 @@ public sealed class ModifyChannelTypeTests
         Assert.Equal(HttpStatusCode.BadGateway, intercepted.StatusCode);
     }
 
-    [Fact]
+    [Theory]
     [Parity("PATCH /channels/{channel_id}")]
     [Parity("50035")]
-    public async Task ModifyGuildChannelAsync_FormErrorsAndARefusedType_ReportOnlyTheFormInPhaseOne()
+    [InlineData(ChannelType.VoiceGuildChannel)]
+    [InlineData(ChannelType.AnnouncementGuildChannel)]
+    public async Task ModifyGuildChannelAsync_FormErrorsAndARefusedType_ReportOnlyTheFormInPhaseOne(ChannelType refusedType)
     {
         // Observed on Discord, 2026-12-03 (UR-004 § 5): {"name":"","rate_limit_per_user":-1,"type":2} on a text channel gives one 50035 with
         // name (two codes) and rate_limit_per_user, and no type: the type is judged in phase 2, only once the form is valid.
+        // The same for type 5 (UR-004 second run 2.a/13.a, UR-065): the refusal of 0 -> 5 in a guild without NEWS is a phase 2 refusal too.
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
@@ -376,7 +379,7 @@ public sealed class ModifyChannelTypeTests
                 {
                     o.Name = string.Empty;
                     o.Slowmode = -1;
-                    o.ChannelType = ChannelType.VoiceGuildChannel;
+                    o.ChannelType = refusedType;
                 },
                 cancellationToken: Ct));
 
