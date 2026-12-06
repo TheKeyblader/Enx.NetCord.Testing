@@ -1074,6 +1074,27 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 > Lot du 2026-12-06 (2) : les huit décisions en attente (UR-066 à UR-068, UR-070 à UR-074) ont
 > été validées en session telles que recommandées.
 
+### UR-075 — Documentation : ADR figées, dossier technique pour la conception interne (`décision`)
+
+- **Statut** : Traité (2026-12-06)
+- **Origine** : analyse de l'historique des ADR (54 commits en dix jours, 11 800 lignes ; ADR 0015 à
+  2 210 lignes, amendement 05C de l'ADR 0005 à ~1 300 lignes) ; tâches DOC-01 à DOC-04, M1-ADR-05H redéfinie
+- **Concerne** : `docs/adr/**`, `docs/architecture.md`, nouveau `docs/technical/`, prompts et permissions des agents
+- **Décision** : les ADR changeaient sans cesse parce qu'elles servaient de spécification
+  d'implémentation, de journal des sondes et de description du code livré. Désormais :
+  1. une ADR acceptée est figée (seuls statut et « Remplacée par » changent) ; une nouvelle décision
+     passe par une nouvelle ADR ou un amendement court qui ne porte que la décision ; plus de mise à
+     jour « telle que livrée » ;
+  2. un écart code ↔ ADR qui ne change pas la décision se note dans `docs/technical/`, pas dans l'ADR ;
+  3. hypothèses et observations vont dans `user-review.md`, les matrices de parité et `docs/technical/` ;
+  4. signatures internes, ordre de validation, messages exacts, consignes d'implémentation vont dans
+     `docs/technical/<domaine>.md`, tenu par l'implementer du domaine dans la même tâche que le code ;
+  5. ADR de ~300 lignes au plus ; `architecture.md` renvoie aux ADR au lieu de les résumer ;
+  6. une revue en un seul passage pour un lot de documentation seule ; ses NIT sont corrigés sans
+     nouvelle revue.
+- **Réponse** : validé en session le 2026-12-06 ; l'utilisateur a proposé le dossier technique
+  (nommé `docs/technical/`, comme les autres dossiers de `docs/`).
+
 ### UR-066 — Création d'un salon d'annonces par REST sans `NEWS` : laissée permise (`décision`)
 
 - **Statut** : Traité (2026-12-06)
