@@ -1020,8 +1020,10 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
      guildes du bot dans chaque scénario. À revoir si un point doit observer « aucun dispatch ».
   2. Repli automatique sur zlib si `compress=uncompressed` ne donne aucune frame (consigné par
      un `mismatch` de `gateway.compression`, UR-060). Alternative écartée : arrêter et relancer.
-  3. Espacement de 5,5 s entre `IDENTIFY`, global (pas par groupe de `max_concurrency`), par
-     scénario (MP-03C le reportera d'un scénario au suivant).
+  3. Espacement de 5,5 s entre `IDENTIFY`, global (pas par groupe de `max_concurrency`), pour
+     tout le lancement et pour les `IDENTIFY` que NetCord envoie de lui-même (shards suivants,
+     reconnexions) : livré par MP-03C. Conséquence : un `Connect` à N shards attend environ
+     (N−1) × 5,5 s de plus, en temps réel.
   4. Le `client.Rest` d'un client Gateway de la sonde refuse toute requête (au lieu du handler
      REST partagé prévu au § 3).
   5. Une URI Gateway refusée arrête la run (au lieu d'une étape `inconclusive`).
