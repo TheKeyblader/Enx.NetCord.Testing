@@ -427,6 +427,26 @@ public sealed class RawBodyAndOptionalCaptureTests
         Assert.Equal([$"/channels/{Ids.TempChannel}"], refusedTransport.Requests.Where(r => r.Method == HttpMethod.Delete).Select(r => r.Path));
     }
 
+    [Theory]
+    [InlineData("12.d")]
+    [InlineData("12.e")]
+    [InlineData("12.f")]
+    [InlineData("12.g")]
+    public async Task Ur004_Step12_AnUnexpected201OfTheCreationSteps_IsDeletedAtTheEnd(string step)
+    {
+        var (runner, journal, transport) = Create(request => request.Step == step
+            ? Replies.Json(201, $$"""{"id":"{{Ids.Dm}}","type":0}""")
+            : ScenarioRunnerTests.Conforming(request));
+
+        await runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings(["12"]), TestContext.Current.CancellationToken);
+
+        // The created channel is deleted, then the temporary channel; the other creations were refused and leave nothing.
+        Assert.Equal([$"/channels/{Ids.Dm}", $"/channels/{Ids.TempChannel}"], transport.Requests.Where(r => r.Method == HttpMethod.Delete).Select(r => r.Path));
+        var expectation = journal.Of("expectation").Single(e => e["step"]!.GetValue<string>() == step);
+        Assert.Equal("mismatch", expectation["verdict"]!.GetValue<string>());
+        Assert.Equal("deleted", journal.Of("cleanup").First()["outcome"]!.GetValue<string>());
+    }
+
     [Fact]
     public async Task Ur004_Step12c_IsNotAutomated_AndSendsNothing()
     {

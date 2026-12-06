@@ -27,7 +27,7 @@ public sealed class ScenarioRunnerTests
     private static ProbeRestResponse CannotExecute() =>
         Replies.Json(400, """{"code":50024,"message":"Cannot execute action on this channel type"}""");
 
-    private static ProbeRestResponse TextChannel(int type) => Replies.Json(200, $$"""{"id":"{{Ids.TempChannel}}","type":{{type}},"nsfw":false}""");
+    private static ProbeRestResponse ChannelOfType(string id, int type) => Replies.Json(200, $$"""{"id":"{{id}}","type":{{type}},"nsfw":false}""");
 
     private static ProbeRestResponse Nsfw(bool value) =>
         Replies.Json(200, $$"""{"id":"{{Ids.TempChannel}}","type":0,"nsfw":{{(value ? "true" : "false")}}}""");
@@ -91,15 +91,15 @@ public sealed class ScenarioRunnerTests
             "7.c" => EnumCoerce("x"),
             "7.f" => EnumCoerce("21"),
             "7.g" => EnumCoerce("6"),
-            "7.h" or "7.i" => TextChannel(0),
+            "7.h" or "7.i" => ChannelOfType(Ids.TempChannel, 0),
             "7.j" => EnumCoerce("+0"),
             "7.k" => EnumCoerce(" 0"),
             "10" or "10.b" => Replies.FormError("with_counts", "BOOLEAN_TYPE_CONVERT", MustBeBoolean),
             "10.c" => Replies.FormError("with_localizations", "BOOLEAN_TYPE_CONVERT", MustBeBoolean),
             "11.b" or "11.e" => NotChangeable(),
-            "11.d" => TextChannel(2),
+            "11.d" => ChannelOfType(Ids.VoiceChannel, 2),
             "11.f" => Replies.FormError("video_quality_mode", "BASE_TYPE_CHOICES", "Value must be one of (1, 2)."),
-            "13.b" => TextChannel(0),
+            "13.b" => ChannelOfType(Ids.TempChannel, 0),
             _ when body.Contains("-1") => Replies.FormError("rate_limit_per_user", "NUMBER_TYPE_MIN", "int value should be greater than or equal to 0."),
             _ when body.Contains("21601") => Replies.FormError("rate_limit_per_user", "NUMBER_TYPE_MAX", "int value should be less than or equal to 21600."),
             _ when body.Contains("\"rate_limit_per_user\":\"x\"") => Replies.FormError("rate_limit_per_user", "NUMBER_TYPE_COERCE", "Value \"x\" is not int."),
