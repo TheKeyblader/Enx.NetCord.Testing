@@ -85,12 +85,12 @@ qui échoue ferme la connexion :
 3. `intents` : absent ou nul ⇒ 4013 ; non nombre ⇒ 4001 ; un bit absent de
    `GatewayIntentRules.Documented` ⇒ 4013.
 4. intent privilégié absent de `FakeDiscordOptions.PrivilegedIntents` ⇒ 4014.
-5. plus de 2 500 guildes du bot sur ce shard (`MaxGuildsPerShard`) ⇒ 4011.
 
 Puis, sous le verrou Gateway : abonnement si besoin, pompe, `TakeProjection()` (projection et
-borne `B`), liste des guildes du bot filtrées par shard, fin de la session détachée que **le même
-provider** avait laissée pour le même `(shard_id, num_shards)`, création de la session (borne
-`B`, intents, shard), liaison, `READY` avec `s = 1`.
+borne `B`), liste des guildes du bot filtrées par shard, et seulement alors le contrôle 5 : plus de
+2 500 guildes du bot sur ce shard (`MaxGuildsPerShard`) ⇒ 4011. Ensuite : fin de la session
+détachée que **le même provider** avait laissée pour le même `(shard_id, num_shards)`, création de la
+session (borne `B`, intents, shard), liaison, `READY` avec `s = 1`.
 
 `READY` (`ReadyPayload`) : `v` 10, `user` du bot, `guilds` = `[{id, unavailable: true}]` (guildes du
 bot sur le shard, quel que soit l'intent), `session_id`, `resume_gateway_url` = `wss://{Hostname}`,
@@ -265,8 +265,8 @@ en attente échouées en `ObjectDisposedException`, abonnement libéré hors de 
 
 ## Écarts entre le code et l'ADR 0009
 
-Aucun ne change une décision de l'ADR. Les cinq premiers sont validés (UR-050) et à consigner par
-l'amendement M3-01C ; les suivants sont les observations de la sonde UR-039 (voir plus bas).
+Aucun ne change une décision de l'ADR. Les six sont validés (UR-050) et à consigner par
+l'amendement M3-01C ; les observations d'UR-039 sont dans la section suivante.
 
 | Point | Texte de l'ADR | Code |
 | --- | --- | --- |
@@ -290,6 +290,7 @@ l'amendement M3-01C ; les suivants sont les observations de la sonde UR-039 (voi
 | `seq` trop grand ⇒ `RESUMED`, pas de 4007 | observé ; le code ferme en 4007 : à aligner | UR-039 (7) |
 | `RESUME` valide : `GUILD_CREATE` rejoué puis `RESUMED` avec `s` | observé, conforme | UR-039 (8) |
 | `RESUME` sur la connexion liée ⇒ rejeu puis `RESUMED` ; code : 4005 | observé : à aligner | UR-039 (10) |
+| `IDENTIFY` accepté sur la connexion qui vient de recevoir un op 9 | observé, conforme | UR-039 (9) |
 | objet sans `op` entier ⇒ 4002 | observé, conforme | UR-039 (11) |
 | `?v=9` ⇒ `HELLO` puis `READY` avec `v = 9` | observé ; décision : accepter la v9 (UR-073) ; code : 4012 | UR-039 (13), UR-073 |
 | `compress=uncompressed` accepté par Discord | observé | UR-060 |

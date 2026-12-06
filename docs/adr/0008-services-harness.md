@@ -16,21 +16,14 @@ avec un **contexte**. Entre la requête et le module, chaque test devrait constr
 enregistrer les commandes, caster l'interaction, créer le contexte et un scope, puis lire un
 `IExecutionResult` qui a pu avaler une exception. Le harnais écrit ce chemin une fois.
 
-Seams **publics** vérifiés dans `netcord`, tag `1.0.0-beta.30` = `main` @ `bb5f4e13` (le détail
-des types et des fichiers est dans [`docs/technical/services.md`](../technical/services.md)) :
-
-- `ApplicationCommandService<TContext>`, `ComponentInteractionService<TContext>` et
-  `CommandService<TContext>` ont un constructeur public ; `ExecuteAsync(context, serviceProvider?)`
-  **attrape toute exception** en `ExecutionExceptionResult` ; `IExecutionResult`, `IFailResult` et
-  `IExceptionResult` sont publics. `AddModule<T>()` exige des annotations de trimming ;
-  `host.AddSlashCommand` appartient à `NetCord.Hosting.Services`.
-- L'enregistrement s'appelle **`RegisterCommandsAsync`** ; `ApplicationCommandServiceManager`
-  regroupe plusieurs services en **un** `PUT` (global, ou dans **une** guilde).
-- Chaque contexte a un constructeur `(interaction, client)` : `GatewayClient` pour `SlashCommandContext`
-  & co, `RestClient` pour leurs jumeaux `Http…`. `NetCord.Services` ne connaît que `IServiceProvider`.
-- Un `GatewayClient` ne se construit qu'avec `(IEntityToken, GatewayClientConfiguration?)` et crée son
-  propre client REST : **aucun code hors du package cœur ne peut créer un `GatewayClient` dont `Rest`
-  vise le fake**. Un client jamais démarré est utilisable ; NetCord teste ainsi ses services.
+Seams **publics** vérifiés dans `netcord`, tag `1.0.0-beta.30` = `main` @ `bb5f4e13` (détail :
+[`docs/technical/services.md`](../technical/services.md)) : les services (`ApplicationCommandService`,
+`ComponentInteractionService`, `CommandService`) **attrapent toute exception** de leur
+`ExecuteAsync(context, serviceProvider?)` ; l'enregistrement est `RegisterCommandsAsync`, regroupé en
+**un** `PUT` par `ApplicationCommandServiceManager` ; chaque contexte se construit avec
+`(interaction, client)` (`GatewayClient`, ou `RestClient` pour les jumeaux `Http…`) ; un
+`GatewayClient` crée son propre client REST, donc **aucun code hors du package cœur ne peut en
+créer un dont `Rest` vise le fake**.
 
 Ergonomie de référence, `shardix` `packages/testing` : `createTestingApplication({ controllers })`
 puis `app.executeInteraction(payload)`. Une fabrique, une méthode d'exécution.
@@ -106,7 +99,7 @@ client venu du test ou du provider : il ne pourrait pas vérifier qu'il vise ce 
 (`InteractionExecutionOptions.Client` de l'ADR 0007 est, lui, un geste explicite du test). Un client
 enregistré dans le provider n'est **pas** `context.Client` : le test qui réutilise la composition
 du bot y remplace les clients par ceux du fake. Un client **connecté** devra pouvoir rejoindre le
-harnais (M3-ADR-08B).
+harnais (M3-ADR-09).
 
 **Ajout au cœur : `FakeDiscord.CreateGatewayClient()`.** L'ADR 0004 reportait toute fabrique Gateway
 à M3-ADR-09 ; le besoin arrive en M2 (un module lit couramment `Context.Client.Rest`, et seul le
@@ -137,8 +130,8 @@ services de commandes d'application, puis **un seul** `RegisterCommandsAsync` (u
 service effacerait les autres : chaque `PUT` remplace la liste entière).
 
 - **Global par défaut**, comme NetCord.Hosting. `RegisterCommandsInGuild(guildId)` envoie tout dans
-  une guilde, seul autre choix de NetCord ; le bot doit en être membre (amendement 04B de l'ADR
-  0004), sinon le `PUT` est refusé.
+  une guilde, seul autre choix de NetCord ; le bot doit appartenir à cette guilde au sens que fixera
+  M1-ADR-04B, sinon le `PUT` est refusé.
 - Aucun service de commandes : aucun `PUT`, pour ne pas vider un registre que le test a rempli.
 - Le `PUT` est une vraie requête : elle figure dans `Recorded.Requests`.
 - **Pas de mode dégradé** : une route sans handler propage l'erreur de NetCord.
@@ -196,8 +189,8 @@ une interaction. Une voie directe avant M3 est rejetée : le JSON d'un message l
 `guild_id` ni `member`, `Message.Guild` et `Message.Channel` viennent du cache du client (vide tant
 qu'il n'est pas connecté), et l'intent `MESSAGE_CONTENT` ne serait pas appliqué. Direction : le
 test seede un message, la Gateway le dispatche au client connecté du harnais, qui applique le
-préfixe, exécute et range l'`IExecutionResult` par ID de message. Signature et barrière :
-M3-ADR-08B.
+préfixe, exécute et range l'`IExecutionResult` par ID de message. Signature et barrière : à fixer
+par M3-ADR-09.
 
 ### 6. AOT, trimming, dépendances
 
@@ -242,12 +235,23 @@ namespace Enx.NetCord.Testing.Services
         /// <exception cref="NotSupportedException">The context is not provided by NetCord; pass a context factory.</exception>
         public FakeDiscordServicesBuilder AddApplicationCommands<TContext>(ApplicationCommandService<TContext> service)
             where TContext : IApplicationCommandContext;
-        /// <summary>The same with a custom context: run as a Gateway bot (AddApplicationCommands) or as an HTTP bot (AddHttpApplicationCommands).</summary>
+        /// <summary>Adds an application command service with a custom context, run as a Gateway bot.</summary>
         public FakeDiscordServicesBuilder AddApplicationCommands<TInteraction, TContext>(ApplicationCommandService<TContext> service,
             Func<TInteraction, GatewayClient, IServiceProvider?, TContext> createContext)
             where TInteraction : ApplicationCommandInteraction where TContext : IApplicationCommandContext;
-        // AddHttpApplicationCommands<TInteraction, TContext>(service, Func<TInteraction, RestClient, IServiceProvider?, TContext>), and the same
-        // three shapes for ComponentInteractionService<TContext> (AddComponentInteractions, AddHttpComponentInteractions).
+        /// <summary>Adds an application command service with a custom context, run as an HTTP bot.</summary>
+        public FakeDiscordServicesBuilder AddHttpApplicationCommands<TInteraction, TContext>(ApplicationCommandService<TContext> service,
+            Func<TInteraction, RestClient, IServiceProvider?, TContext> createContext)
+            where TInteraction : ApplicationCommandInteraction where TContext : IApplicationCommandContext;
+
+        public FakeDiscordServicesBuilder AddComponentInteractions<TContext>(ComponentInteractionService<TContext> service)
+            where TContext : IComponentInteractionContext;
+        public FakeDiscordServicesBuilder AddComponentInteractions<TInteraction, TContext>(ComponentInteractionService<TContext> service,
+            Func<TInteraction, GatewayClient, IServiceProvider?, TContext> createContext)
+            where TInteraction : ComponentInteraction where TContext : IComponentInteractionContext;
+        public FakeDiscordServicesBuilder AddHttpComponentInteractions<TInteraction, TContext>(ComponentInteractionService<TContext> service,
+            Func<TInteraction, RestClient, IServiceProvider?, TContext> createContext)
+            where TInteraction : ComponentInteraction where TContext : IComponentInteractionContext;
 
         /// <summary>Creates the client, registers the application commands against the fake and returns the harness.</summary>
         /// <exception cref="InvalidOperationException">No service was added, or the builder was already used.</exception>
@@ -273,11 +277,8 @@ namespace Enx.NetCord.Testing.Services
 }
 ```
 
-Contextes reconnus sans fabrique, chacun avec son jumeau `Http…` : les contextes de commande
-(`ApplicationCommandContext`, `SlashCommandContext`, `UserCommandContext`,
-`MessageCommandContext`, `EntryPointCommandContext`) et de composant
-(`ComponentInteractionContext`, `MessageComponentInteractionContext`, les contextes de bouton,
-des cinq menus et de modal). Les `Base…Context`, sans client, passent par une fabrique.
+Les contextes de commande et de composant fournis par NetCord, avec leurs jumeaux `Http…`, sont
+reconnus sans fabrique (liste dans `services.md`) ; les `Base…Context`, sans client, passent par une fabrique.
 
 Exemple (pseudo-code ; `PingModule` est le code du bot) :
 
@@ -322,7 +323,7 @@ Un test avec un service injecté enchaîne de même `UseServices(provider)`, `Ad
   skill `fake-interaction` (`CreateCommandsAsync` devient `RegisterCommandsAsync`).
 - **Tâches.** M2-07 (le registre rend les commandes dans l'ordre reçu), M2-08, M2-09, M2-10, M2-11 ;
   M3-ADR-09 (surcharge de `CreateGatewayClient`) ; M5 n'utilise pas ce harnais ; à créer :
-  `M2-12` (livrée), `M3-09`, `PAR-INT-02`, `PAR-SEAM-01`. Détail :
+  `M2-12`, `M3-09`, `PAR-INT-02`, `PAR-SEAM-01`. Détail :
   [`docs/technical/services.md`](../technical/services.md).
 - **Parité.** Prépare `services:application-commands`, `services:register-commands`,
   `services:autocomplete`, `services:component-interactions` ; reporte `services:text-commands` à M3 et

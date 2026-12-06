@@ -72,7 +72,7 @@ sur les valeurs rendues.
   propriété structurée.
 - Deux constructeurs **publics**, `(string message)` et `(string message, Exception? innerException)` :
   un test ou une bibliothèque bâtie sur NetCord écrit ses propres assertions et échoue de la même
-  façon.
+  façon. Pas de constructeur sans message ni de constructeur de sérialisation (obsolète depuis .NET 8).
 - **Frontière.** Seules les méthodes `Should…` la lèvent, et seulement quand ce qui est observé
   diffère de ce qui est attendu. Un mauvais usage lève autre chose (§ 4). Le fake ne la rattrape
   jamais.
@@ -275,7 +275,7 @@ var sent = discord.Recorded.Requests.Skip(before).ShouldHaveRequested(
   voulu.
 - **Parité** : aucune ligne n'est promue, exclue ni modifiée ; les tests des assertions ne portent
   pas `[Parity]`.
-- **Tâches** : M1-04B (livrée), M2-03 (`InteractionResult.Requests` rend les instances du
+- **Tâches** : M1-04B, M2-03 (`InteractionResult.Requests` rend les instances du
   journal), M2-T-01, M6-01 (recettes avec xUnit, NUnit, MSTest, Shouldly, FluentAssertions) ; à
   créer : `M2-14` (assertions sur `InteractionResult`, architect puis interactions-implementer),
   `M3-10` (assertions Gateway, architect puis gateway-implementer). Le détail de l'implémentation

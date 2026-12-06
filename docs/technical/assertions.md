@@ -46,7 +46,8 @@ Ordre des contrôles (le même que `Rest.Intercept`) :
 `Prepare` prend une photographie du journal par appel, une fois le motif valide. `Examine`
 énumère la suite **une fois**, dans l'ordre : une tentative est retenue si
 `pattern.Matches(request) && (predicate is null || predicate(request))`. Le prédicat n'est appelé
-que sur les tentatives du motif, une fois chacune ; son exception est propagée telle quelle.
+que sur les tentatives du motif, une fois chacune ; son exception est propagée telle quelle (erreur
+du test, pas un échec d'assertion), donc il doit tolérer un `RequestBody` `null`.
 `DisposeAsync` du fake n'invalide pas une liste déjà prise.
 
 ## Motif de route (`RoutePattern.Parse`)
@@ -124,7 +125,7 @@ côté test).
 
 ## Écarts entre le code et l'ADR 0012
 
-Aucun écart de décision. Les XML docs complètes des surcharges abrégées de l'ADR sont écrites.
+Aucun écart de décision.
 
 ## À implémenter
 

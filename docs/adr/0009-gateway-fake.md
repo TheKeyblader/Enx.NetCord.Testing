@@ -18,23 +18,13 @@ par session et les barrières de livraison. L'[ADR 0008](0008-services-harness.m
 Seams **publics** vérifiés dans `netcord`, `main` @ `670c3a8` (paquet `1.0.0-beta.30`, cf.
 `docs/parity/sources.md`), sous `NetCord/Gateway/` :
 
-- **Transport.** `IWebSocketConnectionProvider.CreateConnection()` rend une `IWebSocketConnection`.
-  NetCord crée **une connexion par tentative**, au démarrage et à chaque reconnexion. URI
-  `wss://{Hostname}/?v={N}&encoding=json&compress={compression.Name}` ; `resume_gateway_url` n'est
-  jamais suivie.
-- **Lecture.** Une boucle par connexion ; chaque message part dans un `HandleMessageReceived`
-  `async void` : NetCord **n'attend pas** la fin du traitement avant de relire. Mais les handlers
-  sont appelés un par un, de façon synchrone, avant que la boucle rappelle `ReceiveAsync`.
-- **Démarrage.** `StartAsync` envoie `IDENTIFY` sans attendre `HELLO`. **Heartbeat** : `PeriodicTimer`
-  réel, sans `TimeProvider` ni jitter ; NetCord ignore l'op 1 du serveur et ne détecte pas
-  l'absence d'op 11.
-- **Reconnexion.** Sauf pour 4004 et 4010 à 4014, après un `Task.Delay` par délai de
-  `IReconnectStrategy` (infinie par défaut, jusqu'à 60 s) ; envoie **toujours** `RESUME` ; sur op 9
-  il renvoie `IDENTIFY` sur la même connexion ; sur op 7 il abandonne la connexion et reprend.
-- **Débit et shards.** Limiteur par défaut 120 / 60 s en temps réel (`NullRateLimiterProvider` et
-  `ILatencyTimer` sont publics) ; `ShardedGatewayClient` appelle `GetGatewayBotAsync` si
-  `MaxConcurrency` ou `TotalShardCount` manque, et attend `Task.Delay(5000)` **réel** entre deux
-  lots.
+- NetCord crée **une connexion par tentative** (`IWebSocketConnectionProvider`), n'attend pas la fin
+  d'un `HandleMessageReceived` `async void` avant de relire, mais appelle les handlers de façon
+  synchrone avant de rappeler `ReceiveAsync` ; `StartAsync` envoie `IDENTIFY` sans attendre `HELLO`.
+- Ses attentes sont réelles : heartbeat (`PeriodicTimer`), `Task.Delay` de reconnexion
+  (`IReconnectStrategy`), limiteur 120 / 60 s, 5 s entre deux lots de shards. Il se reconnecte sauf
+  pour 4004 et 4010 à 4014, envoie **toujours** `RESUME`, ignore l'op 1 du serveur et ne détecte pas
+  l'absence d'op 11. Détail : [`docs/technical/gateway.md`](../technical/gateway.md).
 
 Discord (`discord-api-docs` @ `639452b`) : un close 1000 ou 1001 du client invalide la session, tout
 autre la laisse reprenable ; intents privilégiés et 4014 ; payload envoyé de 4 096 octets au plus ;
@@ -69,7 +59,8 @@ pas** attend le délai entier, la suite devient lente ou instable (l'inverse de 
 Un provider par client créé (un par shard pour un client shardé) rend à chaque tentative de NetCord
 une connexion neuve, à usage unique.
 
-- `SendAsync` **traite le message avant de rendre la main**. `ReceiveAsync` rend la frame suivante,
+- `OpenAsync` se termine de façon synchrone, lit la query, puis met `HELLO` en file. `SendAsync`
+  **traite le message avant de rendre la main**. `ReceiveAsync` rend la frame suivante,
   **fragmentée** à la taille du tampon reçu ; file vide : tâche en attente, complétée sans
   continuation synchrone, pour qu'aucun handler NetCord ne tourne sur un thread du fake.
 - **Close du serveur** : mis en file **après** les frames déjà en attente ; la session est détachée
@@ -77,16 +68,18 @@ une connexion neuve, à usage unique.
   autre code la laisse reprenable ; `Abort` et `Dispose` coupent sans close, session reprenable.
 - Entre la mise en file d'un close et sa remise, un message du client est journalisé puis
   **ignoré, sans exception** (l'`IDENTIFY` que NetCord envoie aussitôt après une ouverture fermée en
-  4012, ou un envoi qui croise un `Disconnect`). Une lecture en attente se termine par une
-  exception, comme sur une socket coupée, dès que le client quitte la connexion ou que le fake est
-  fermé.
+  4012, ou un envoi qui croise un `Disconnect`). La connexion est « fermée » (`SendAsync` lève) une
+  fois le close remis, ou après `CloseAsync`, `Abort` ou `Dispose` du client. Une lecture en attente
+  se termine par une exception, comme sur une socket coupée, dès que le client quitte la connexion
+  ou que le fake est fermé.
 - **Frames** : texte, JSON UTF-8 non compressé ([ADR 0006](0006-wire-serialization.md)). Un message
   binaire, un JSON illisible ou de plus de 4 096 octets venant du client ferme en 4002.
 - **Query de l'URI** : `encoding=etf`, `compress=zlib-stream` et `zstd-stream` lèvent
   `NotSupportedException` à l'ouverture (sinon le client échouerait sur chaque frame et se
   reconnecterait en boucle ; l'erreur sort de `StartAsync`, là où elle se corrige) ; `uncompressed`,
-  absent ou vide est accepté ; `v` absent ou `10` est accepté, toute autre valeur ferme en 4012 (le
-  fake ne parle que la v10, alors que Discord accepte encore la v9 : écart assumé).
+  absent ou vide est accepté ; `v` absent ou `10` est accepté, toute autre valeur : la connexion
+  s'ouvre puis est fermée en 4012 (le fake ne parle que la v10, alors que Discord accepte encore la
+  v9 : écart assumé).
 - **Plusieurs connexions** indépendantes ; une session est attachée à une connexion au plus.
 
 **Rejeté :** compresser côté fake (zstd demande une bibliothèque native) ; ignorer
@@ -160,7 +153,8 @@ jusqu'à la fermeture du fake. Sans session, les faits lus sont jetés.
 **Un verrou Gateway, et une pompe.** Sessions, connexions, curseur et adhésions sont protégés par
 un verrou propre au serveur Gateway, pris **avant** celui de l'état, jamais l'inverse (l'état
 n'appelle pas la Gateway sous son verrou, il écrit dans le canal). Sous ce verrou : ni `await`, ni
-I/O, ni handler. « Pomper » veut dire : lire les faits disponibles dans l'ordre et les traiter un
+I/O, ni handler ; les files des connexions et le journal des frames (§ 10) ont chacun un verrou
+feuille, pris en dernier et sous lequel rien d'autre n'est pris. « Pomper » veut dire : lire les faits disponibles dans l'ordre et les traiter un
 par un, par la tâche de fond, par un `IDENTIFY` ou un `RESUME` **avant** d'agir sur la session, ou
 par une commande de test **avant** d'agir : ce que le test a committé avant une commande est
 traduit avant elle.
@@ -276,8 +270,8 @@ d'options propre au fake.
 
 - La configuration reçue n'est pas modifiée ; ses propriétés de transport sont remplacées **sans
   erreur** : l'appelant peut passer la configuration de production telle quelle.
-- **Shardé** : même règle par fabrique ; `MaxConcurrency` de l'appelant, sinon le nombre de shards
-  si connu (un seul lot). Un `MaxConcurrency` explicite plus petit que le nombre de shards coûte 5
+- **Shardé** : même règle par fabrique ; `MaxConcurrency` de l'appelant, sinon `TotalShardCount`
+  s'il est fixé (un seul lot), sinon NetCord interroge `GET /gateway/bot` et obtient un shard. Un `MaxConcurrency` explicite plus petit que le nombre de shards coûte 5
   secondes **réelles** par lot (écrit dans la doc XML).
 - **Propriété.** L'appelant possède le client et le dispose avant le fake. Disposer un client
   connecté **sans** `CloseAsync` est permis : le fake n'attend aucune reconnexion ; que NetCord ne
@@ -406,13 +400,10 @@ await discord.Gateway.FlushAsync();
 - **Écarts de NetCord relevés** : NetCord ignore l'op 1 du serveur, ne détecte pas l'absence d'op
   11, n'applique pas de jitter au premier heartbeat, n'utilise pas `resume_gateway_url` et ne lit
   pas le `d` de l'op 9.
-- **Passages rendus caducs.** Cette ADR fait foi là où ils la contredisent : `architecture.md`, les
-  ADR 0004 et 0008 (`CreateGatewayClient()` sans paramètre), les amendements 04B, 04D, 04E et 05C de
-  l'ADR 0004 (retrait du bot et pin par le seed, `M1-ADR-04F`, jamais par une commande Gateway),
-  l'ADR 0003 (le canal est lu sous le verrou Gateway, un lecteur à la fois), l'ADR 0007, § 4
-  (barrière de la voie Gateway), `vision.md`, les skills `fake-gateway-event` et `netcord-seams`,
-  `AGENTS.md` (`PAR-SEAM-02`) et la roadmap (M3-07 : retirer `REQUEST_SOUNDBOARD_SOUNDS`, absent de
-  NetCord).
+- **Passages rendus caducs.** Cette ADR fait foi sur `architecture.md`, les ADR 0003, 0004 (dont
+  les amendements 04B à 05C : retrait du bot et pin par le seed, `M1-ADR-04F`), 0007 § 4 et 0008
+  (`CreateGatewayClient()` sans paramètre), `vision.md`, les skills et `AGENTS.md`
+  (`PAR-SEAM-02`) ; M3-07 retire `REQUEST_SOUNDBOARD_SOUNDS`, absent de NetCord.
 - **Tâches à créer** : `M3-01B`, `M3-11`, `M3-04B`, `M3-ADR-08B` (amendement de l'ADR 0008), `M1-ADR-04F`,
   `PAR-GW-02` ; M6-02 y ajoute le débit Gateway opt-in. Détail et découpage :
   [`docs/technical/gateway.md`](../technical/gateway.md).
@@ -422,4 +413,4 @@ await discord.Gateway.FlushAsync();
   `4012`, « par commande seulement » sur `4000`, `4008`, `4009`), `heartbeat-timeout` à reformuler
   (versant client ➖) et `send-rate-limit` (M6-02) ; dans `rest.md`, `GET /gateway` et
   `GET /gateway/bot`. `4001` à `4007`, `RESUME`, `RESUMED` et `INVALID_SESSION` restent 🟡 « à
-  confirmer » (UR-039).
+  confirmer » (point à consigner dans `docs/user-review.md`).

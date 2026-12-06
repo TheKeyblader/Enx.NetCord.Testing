@@ -24,16 +24,11 @@ sa propre capture et ses propres règles (`40060`, 15 minutes).
 Seams **publics** vérifiés dans `netcord`, tag `1.0.0-beta.30` = `main` @ `bb5f4e13` (fichiers et
 types : [`docs/technical/interactions.md`](../technical/interactions.md)) :
 
-- `Interaction.CreateFromJson(JsonInteraction, Guild?, InteractionResponseDelegate, RestClient)` ;
-  le delegate n'est **pas** un type public (alias `global using` d'un `Func<…>`). Le constructeur
-  déréférence sans garde `Channel!`, `User!`, `UserLocale!`, `Message!`… : un payload minimal à la
-  shardix fait lever NetCord avant le bot. Réponses : `POST /interactions/{id}/{token}/callback`,
-  puis `/webhooks/{applicationId}/{interactionToken}…` ; `InteractionCallbackProperties.Serialize()`
-  est public ; `HandleMessageReceived` est `async void`.
+- `Interaction.CreateFromJson(JsonInteraction, Guild?, InteractionResponseDelegate, RestClient)` : le
+  delegate n'est **pas** un type public (alias d'un `Func<…>`) et le constructeur déréférence sans
+  garde `Channel!`, `User!`, `Message!`… : un payload minimal à la shardix fait lever NetCord.
 - HTTP (`NetCord.Hosting.AspNetCore`) : le delegate **écrit le callback dans le corps de la réponse
-  HTTP** et renvoie `null`, même avec `withResponse` ; un second appel lève
-  `InvalidOperationException` ; le processeur répond `Pong`, passe `guild: null` et journalise les
-  exceptions des handlers sans les propager.
+  HTTP** et renvoie `null` ; un second appel lève `InvalidOperationException`.
 - Modèles de lecture constructibles : `RestMessage`, `ApplicationCommandOptionChoice`, `Guild`.
 
 Discord, `discord-api-docs` @ `62ab2d50`, `discord-api-spec` @ `65423001` : réponse et followups
@@ -129,21 +124,17 @@ requête REST à son interaction à l'enregistrement, sans dépendre du handler 
 | HTTP signée | POST des octets signés vers l'endpoint du bot | corps de la réponse HTTP ⇒ entrée inline | M5-02 |
 
 Les deux transports de la voie directe reproduisent ce que NetCord construit pour un bot Gateway
-(guilde du cache, réponse REST) et pour un bot HTTP (pas de guilde, réponse inline) : un module
-écrit pour HTTP qui lirait `interaction.Guild` passerait sinon ses tests et échouerait en
-production. Le transport `Http` suit `HttpInteractionParser` : `SendResponseAsync` renvoie `null` et
-**ne lève jamais de `RestException`** (une réponse refusée n'apparaît que dans `RejectedCallbacks`) ;
-un second appel lève `InvalidOperationException` (pas une tentative refusée) ; répondre par
-`client.SendInteractionResponseAsync` reste possible, c'est l'entrée REST. Seule différence voulue :
-la voie directe **propage** l'exception du handler.
+(guilde du cache, réponse REST) et pour un bot HTTP (pas de guilde, réponse inline). Le transport
+`Http` suit `HttpInteractionParser` : `SendResponseAsync` renvoie `null` et **ne lève jamais de
+`RestException`** (un refus n'apparaît que dans `RejectedCallbacks`) ; un second appel lève
+`InvalidOperationException`. Seule différence voulue : la voie directe **propage** l'exception du handler.
 
-La capture ne connaît pas la voie : deux entrées convergent vers **la même mutation d'état**, le
-handler de `POST /interactions/{interaction_id}/{interaction_token}/callback` (anonyme admis) et
-l'entrée inline `(interactionId, contentType, octets)`, qui applique le même validateur et le même
-lecteur, sans authentification, sans interception et sans ligne dans `Recorded.Requests`. Suites et
-réponse originale passent toujours par REST ; les sept clés `…/webhooks/{webhook_id}/{webhook_token}…`
-gardent **un handler par clé** (`webhook_id` = application ⇒ jeton d'interaction, sinon webhook,
-M4-REST-02). Pas de requête publique pour `PING` ni `PRIMARY_ENTRY_POINT` (non-objectif de `vision.md`).
+La capture ne connaît pas la voie : le handler de `POST /interactions/{interaction_id}/{interaction_token}/callback`
+(anonyme admis) et l'entrée inline `(interactionId, contentType, octets)` mènent à **la même mutation
+d'état**, avec le même validateur ; l'entrée inline n'écrit pas dans `Recorded.Requests`. Suites et
+réponse originale passent toujours par REST, un handler par clé `…/webhooks/{webhook_id}/{webhook_token}…`
+(`webhook_id` = application ⇒ jeton d'interaction, sinon webhook, M4-REST-02). Pas de requête
+publique pour `PING` ni `PRIMARY_ENTRY_POINT` (non-objectif de `vision.md`).
 
 ### 4. `InteractionResult` et barrières
 
@@ -152,13 +143,14 @@ l'interaction, éphémères compris : `Callback` (type, `data`, `Entry`), `Respo
 originale **dans son état courant**, `null` si absente ; pour 6 et 7, le message du composant),
 `Followups`, `Modal`, `AutocompleteChoices`, `RejectedCallbacks` (tentatives de réponse initiale
 **refusées**, dans l'ordre : type, statut, code, entrée, `Elapsed`) et `Requests` (entrées de
-`Recorded.Requests` rattachées à l'interaction). Les messages sont des `RestMessage` NetCord
-construits à partir du JSON que le fake renverrait : pas de miroir du modèle de message.
-*Rejeté :* un type `InteractionMessage` propre, et le `JsonElement` seul.
+`Recorded.Requests` rattachées à l'interaction). Les cinq premiers membres sont lus dans l'état.
+`Requests` et `RejectedCallbacks` sont des **observations**, tenues avec le journal : un refus
+n'écrit rien dans l'état (ADR 0003). Les messages sont des `RestMessage` NetCord construits à partir
+du JSON que le fake renverrait : pas de miroir du modèle de message. *Rejeté :* un type
+`InteractionMessage` propre, et le `JsonElement` seul.
 
 > **[Amendement 07B](#amendement-07b--éphémères-et-refus-de-réponse-dans-létat), § 5 et § 6
-> (accepté).** `RejectedCallbacks` est lu dans l'état, comme les autres membres ; seul `Requests`
-> vient du journal. `Callback` gagne `Entry`.
+> (accepté).** `RejectedCallbacks` est lu dans l'état ; `Callback` gagne `Entry`.
 
 **Attendre sans horloge**, par trois barrières, jamais par polling ni délai réel : (1) voie
 directe : `ExecuteAsync` attend la tâche du handler, tout ce que le bot a attendu est committé et
@@ -191,7 +183,7 @@ Chaque règle est un contrôle de la mutation, sous le verrou, à l'instant lu u
 | `defer` (type 5) | crée le message `LOADING` (+ `EPHEMERAL` si demandé, seul drapeau admis) ; `PATCH @original` le remplit | documenté |
 | Premier followup après un type 5 | édite le message en attente, ne crée rien, ignore le drapeau éphémère | documenté |
 | Followup | crée un message, `wait` toujours vrai ; `thread_id`, `username`, `avatar_url` **ignorés** | hypothèse (ignorer plutôt que refuser) |
-| Éphémère (64) | lisible et modifiable par les routes à jeton, inconnu (`10008`) des routes de salon | drapeau documenté ; reste observé |
+| Éphémère (64) | message lisible et modifiable par les routes à jeton ; inconnu (`10008`) des routes de salon ; pas de dispatch Gateway au bot | drapeau documenté ; reste observé |
 | `with_response` | `True`, `true` ou `1` ⇒ 200 et `InteractionCallbackResponse` ; sinon 204 | documenté |
 
 > **[Amendement 07B](#amendement-07b--éphémères-et-refus-de-réponse-dans-létat), § 2 à § 4
@@ -204,15 +196,12 @@ plutôt que le `10015` de fauxcord (seul le jeton est en cause ; `10015` reste r
 valide dont l'interaction n'a pas de réponse). Paramètres non supportés d'un followup : ignorés,
 car un refus à tort ferait échouer en test un bot qui fonctionne en production.
 
-**Ordre des contrôles.** La validation structurelle reste à l'étape 3 de l'ADR 0005, avant
-l'interception et le handler (`50109`, `50035`), et ne lit pas l'état : un callback mal formé vers
-une interaction inconnue reçoit `50035`, pas `10062`. Dans la mutation : existence, expiration,
-acquittement, type de callback permis, puis contenu dépendant de l'état. Les bornes sont exclusives.
-
-**Le délai de 3 s n'est pas simulé, il est comparé.** Aucune attente, aucune option : avec
-l'horloge fixe par défaut `Δ` vaut zéro, et la règle ne joue que si l'horloge avance entre la
-livraison et la réponse (par exemple `RestEffect.Delay`). Le piège est l'avance **incidente** ; le
-diagnostic est dans `RejectedCallbacks` (`10062`, `Elapsed ≥ 3 s`).
+**Ordre des contrôles.** La validation structurelle reste à l'étape 3 de l'ADR 0005 (`50109`,
+`50035`) et ne lit pas l'état : un callback mal formé vers une interaction inconnue reçoit `50035`,
+pas `10062`. Dans la mutation : existence, expiration, acquittement, type de callback permis, puis
+contenu dépendant de l'état ; les bornes sont exclusives. **Le délai de 3 s n'est pas simulé, il est
+comparé** : avec l'horloge fixe par défaut `Δ` vaut zéro, et la règle ne joue que si l'horloge avance
+(par exemple `RestEffect.Delay`) ; le diagnostic est dans `RejectedCallbacks` (`10062`, `Elapsed ≥ 3 s`).
 
 ### 6. État et faits
 
@@ -220,17 +209,23 @@ Extension de l'ADR 0003, même verrou, même atomicité, pas de second modèle.
 
 - **Interaction** : entité interne, indexée par ID et par jeton, jamais purgée (un jeton expiré
   doit rester reconnu).
-- **Messages** : réponse et followups sont de **vrais messages** de l'état (auteur : l'application),
-  liés à leur interaction et, s'ils sont éphémères, à l'utilisateur qui les voit.
+- **Messages** : réponse et followups sont de **vrais messages** du dictionnaire de l'ADR 0003
+  (auteur : l'application), liés à leur interaction et, s'ils sont éphémères, à l'utilisateur qui
+  les voit. La visibilité appartient à la **lecture d'état** : les lectures « par salon » ignorent
+  les éphémères, les lectures « par jeton » les incluent.
 - **Atomicité** : un callback valide commit en une mutation l'acquittement, le message et leurs
-  faits ; un refus ne laisse ni acquittement, ni message, ni fait, et sa trace est enregistrée
-  **avant** que la main revienne au bot.
+  faits. Un refus ne laisse ni acquittement, ni message, ni fait ; sa trace est une observation de
+  `Recording/`, ajoutée hors verrou : par le pipeline à l'enregistrement pour REST, par l'entrée
+  inline sinon, **avant** que la main revienne au bot.
 - **Faits** : `InteractionCreated` porte la photographie et la voie ; M3 n'en tire
   `INTERACTION_CREATE` que pour la voie Gateway (le bot reçoit d'abord les dispatchs des faits
   antérieurs). Les messages réutilisent `MessageCreated`, `MessageUpdated`, `MessageDeleted` ;
   l'acquittement seul ne produit aucun fait.
-- **Barrières** : un waiter arme son signal **avant** sa photographie ; aucun réveil perdu, et la
-  condition du test ne s'exécute jamais sous le verrou.
+- **Barrières** : un waiter arme son signal **avant** de prendre sa photographie. Un commit qui
+  touche l'interaction ou un de ses messages, l'ajout au journal d'une requête rattachée et
+  l'enregistrement d'un refus réveillent les signaux armés, toujours **après** avoir relâché le
+  verrou et sans continuation synchrone. Aucun réveil perdu, et la condition du test ne s'exécute
+  jamais sous le verrou.
 
 > **[Amendement 07B](#amendement-07b--éphémères-et-refus-de-réponse-dans-létat) (accepté).**
 > **Messages** : les éphémères ont leur propre dictionnaire (§ 1) ; **atomicité** : la trace d'un
@@ -260,54 +255,94 @@ Namespace `Enx.NetCord.Testing` ; constructeurs non publics, sauf celui d'`Inter
 public sealed class FakeDiscordInteractions
 {
     public SlashCommandRequest SlashCommand(string name, ulong user, ulong channel);   // "command", "command sub", "command group sub"
-    // UserCommand(name, user, channel, targetUser), MessageCommand(name, user, targetMessage), Button(customId, user, message),
-    // StringMenu / UserMenu / RoleMenu / MentionableMenu / ChannelMenu(customId, user, message, params values), each returning InteractionRequest
+    public InteractionRequest UserCommand(string name, ulong user, ulong channel, ulong targetUser);
+    public InteractionRequest MessageCommand(string name, ulong user, ulong targetMessage);
+    public InteractionRequest Button(string customId, ulong user, ulong message);
+    public InteractionRequest StringMenu(string customId, ulong user, ulong message, params string[] values);
+    public InteractionRequest UserMenu(string customId, ulong user, ulong message, params ulong[] users);
+    public InteractionRequest RoleMenu(string customId, ulong user, ulong message, params ulong[] roles);
+    public InteractionRequest MentionableMenu(string customId, ulong user, ulong message, params ulong[] mentionables);
+    public InteractionRequest ChannelMenu(string customId, ulong user, ulong message, params ulong[] channels);
     public ModalSubmitRequest ModalSubmit(string customId, ulong user, ulong channel);  // a modal not tied to a displayed one
     public ModalSubmitRequest ModalSubmit(InteractionResult opened);                    // the modal shown by a previous interaction
 
-    /// <summary>Returns a fresh detached snapshot of an interaction created by this fake.</summary>
-    public InteractionResult GetResult(ulong interactionId);
-    /// <summary>Completes when the condition holds; reevaluated after each observable change of the interaction.</summary>
+    public InteractionResult GetResult(ulong interactionId);   // a fresh detached snapshot
     public Task<InteractionResult> WaitForAsync(ulong interactionId, Func<InteractionResult, bool> condition, CancellationToken cancellationToken = default);
 }
 
 public abstract class InteractionRequest
 {
     public InteractionRequest WithLocale(string locale);                                // defaults to en-US
-    /// <summary>Creates the interaction, runs the handler with the NetCord object and returns the outcome.</summary>
     public Task<InteractionResult> ExecuteAsync(Func<Interaction, ValueTask> handler, InteractionExecutionOptions? options = null, CancellationToken cancellationToken = default);
     [OverloadResolutionPriority(1)]
     public Task<InteractionResult> ExecuteAsync(Func<Interaction, Task> handler, InteractionExecutionOptions? options = null, CancellationToken cancellationToken = default);
 }
 
-public sealed class SlashCommandRequest : InteractionRequest   // WithString, WithInteger, WithNumber, WithBoolean, WithUser, WithChannel, WithRole, WithMentionable, WithAttachment
+public sealed class SlashCommandRequest : InteractionRequest
 {
+    public new SlashCommandRequest WithLocale(string locale);
+    public SlashCommandRequest WithString(string name, string value);
+    public SlashCommandRequest WithInteger(string name, long value);
+    public SlashCommandRequest WithNumber(string name, double value);
+    public SlashCommandRequest WithBoolean(string name, bool value);
+    public SlashCommandRequest WithUser(string name, ulong userId);
+    public SlashCommandRequest WithChannel(string name, ulong channelId);
+    public SlashCommandRequest WithRole(string name, ulong roleId);
+    public SlashCommandRequest WithMentionable(string name, ulong id);
+    public SlashCommandRequest WithAttachment(string name, string fileName, ReadOnlyMemory<byte> content, string? contentType = null);
     public InteractionRequest Autocomplete(string focusedOption, string input, ApplicationCommandOptionType type = ApplicationCommandOptionType.String);
 }
-public sealed class ModalSubmitRequest : InteractionRequest { /* WithText(customId, value), WithValues(customId, values) and the other field kinds (M2-05) */ }
+
+public sealed class ModalSubmitRequest : InteractionRequest   // the other field kinds follow the same scheme (M2-05)
+{
+    public new ModalSubmitRequest WithLocale(string locale);
+    public ModalSubmitRequest WithText(string customId, string value);
+    public ModalSubmitRequest WithValues(string customId, params string[] values);
+}
 
 public enum InteractionTransport { Gateway = 0, Http = 1 }   // as a Gateway bot, or as an HTTP bot (inline response, no REST error)
-public sealed class InteractionExecutionOptions { public InteractionTransport Transport { get; init; }
-    public RestClient? Client { get; init; } }                // null: a client owned by the fake; otherwise it must target this fake
-
-public sealed class InteractionResult   // InteractionId, Callback, Response, Followups, Modal, AutocompleteChoices, Requests, RejectedCallbacks (§ 4)
+public sealed class InteractionExecutionOptions
 {
+    public InteractionTransport Transport { get; init; }
+    public RestClient? Client { get; init; }                  // null: a client owned by the fake; otherwise it must target this fake
+}
+
+public sealed class InteractionResult
+{
+    public ulong InteractionId { get; }
     public InteractionCallbackSnapshot? Callback { get; }        // accepted initial response, or null
     public RestMessage? Response { get; }                        // original response, current state, or null
     public IReadOnlyList<RestMessage> Followups { get; }         // creation order
+    public InteractionModal? Modal { get; }
+    public IReadOnlyList<ApplicationCommandOptionChoice>? AutocompleteChoices { get; }
     public IReadOnlyList<RecordedRestRequest> Requests { get; }  // attached to this interaction, recording order
     public IReadOnlyList<RejectedInteractionCallback> RejectedCallbacks { get; }
-    // InteractionModal? Modal, IReadOnlyList<ApplicationCommandOptionChoice>? AutocompleteChoices
 }
-// InteractionCallbackSnapshot: Type, Data, IsDeferred, IsEphemeral. RejectedInteractionCallback: Type?, StatusCode, ErrorCode, Entry, Elapsed.
-// InteractionCallbackEntry { Rest, Inline }. InteractionModal: CustomId, Title, Components.
+
+public sealed class InteractionCallbackSnapshot
+{
+    public InteractionCallbackType Type { get; }
+    public JsonElement? Data { get; }
+    public bool IsDeferred { get; }
+    public bool IsEphemeral { get; }
+    public InteractionCallbackEntry Entry { get; }               // amendment 07B, § 6
+}
+public sealed class RejectedInteractionCallback
+{
+    public InteractionCallbackType? Type { get; }
+    public HttpStatusCode StatusCode { get; }
+    public int ErrorCode { get; }
+    public InteractionCallbackEntry Entry { get; }
+    public TimeSpan Elapsed { get; }
+}
+public enum InteractionCallbackEntry { Rest = 0, Inline = 1 }
+public sealed class InteractionModal { public string CustomId { get; } public string Title { get; } public JsonElement Components { get; } }
 ```
 
 **Deux surcharges de handler.** `Func<Interaction, ValueTask>` est la forme des handlers NetCord ;
-`Func<Interaction, Task>` accepte `i => i.SendResponseAsync(…)`. Compilées telles quelles, elles
-rendent ambigu tout lambda `async` (CS0121) ; `OverloadResolutionPriority(1)` sur la surcharge
-`Task` lève l'ambiguïté (C# 13 côté appelant). *Rejeté :* un `Func<Interaction, CancellationToken, ValueTask>`.
-**`cancellationToken`** : vérifié avant la création (annulé, rien n'est créé) ; ensuite il
+`Func<Interaction, Task>` accepte `i => i.SendResponseAsync(…)`. Telles quelles, elles rendent
+ambigu tout lambda `async` (CS0121) ; `OverloadResolutionPriority(1)` sur la surcharge `Task` lève
+l'ambiguïté (C# 13 côté appelant). **`cancellationToken`** : vérifié avant la création ; ensuite il
 n'abandonne que l'**attente**, le handler n'est ni interrompu ni informé.
 
 Exemple (pseudo-code ; `GreetHandler` est le code du bot) :
@@ -319,28 +354,21 @@ var result = await discord.Interactions.SlashCommand("greet", alice, general.Id)
 
 Assert.Equal(InteractionCallbackType.Message, result.Callback!.Type);
 Assert.Equal($"Hello <@{bob}>!", result.Response!.Content);
-// After a defer, a second SendResponseAsync throws RestException 40060 and the refusal is read in RejectedCallbacks;
-// after clock.Advance(15 min), a followup throws 50027. In transport Http nothing throws: read RejectedCallbacks.
 ```
 
 ## Conséquences
 
 - Une règle écrite une fois vaut pour les trois voies, et la voie directe prouve le JSON que la
-  Gateway et HTTP enverront. Le prix : l'exécution directe ne répond qu'une fois la route de
-  callback livrée, l'interaction reste en mémoire jusqu'à la fin du fake, et chaque interaction
-  coûte une sérialisation et deux lectures par NetCord.
+  Gateway et HTTP enverront. Le prix : l'interaction reste en mémoire jusqu'à la fin du fake, et
+  chaque interaction coûte une sérialisation et deux lectures par NetCord.
 - Le fake ne voit pas le travail que le bot lance sans l'attendre : `WaitForAsync` le rend
-  observable, mais un bot qui ne tente jamais de répondre bloque le test jusqu'à son annulation.
-  Un refus est toujours lisible après coup ; le transport `Http` exige de lire `RejectedCallbacks`.
-- Un `RestMessage` du résultat garde le client du fake. Pas de nouvelle dépendance, pas de
-  réflexion : si `Discord.SerializerOptions` ne fournit pas les métadonnées de
-  `JsonApplicationCommandOptionChoice`, `AutocompleteChoices` devient un petit type propre.
-- **Tâches** : M2-01 à M2-07 (requêtes, callback, routes à jeton, composants, registre) ; M2-11
-  (validation contre le registre) ; M3-08, M5-02 ; à créer : `M2-10` (`Interaction.Guild`), `M2-11`,
-  `PAR-INT-01`, `PAR-ERR-01` (confirmer les statuts et libellés du § 5).
-- **Parité.** Prépare les lignes de `docs/parity/interactions.md` hors Hosting, la route de callback
-  et les routes à jeton de `rest.md`, `10008`, `10015`, `10062`, `40060`, `50027` de `errors.md`.
-  Aucune ligne promue ni exclue.
+  observable, mais un bot qui ne répond jamais bloque le test jusqu'à son annulation. Le transport
+  `Http` exige de lire `RejectedCallbacks`.
+- Pas de nouvelle dépendance ni de réflexion ; si `Discord.SerializerOptions` ne fournit pas les
+  métadonnées de `JsonApplicationCommandOptionChoice`, `AutocompleteChoices` devient un petit type propre.
+- **Tâches et parité** : voir l'en-tête, la roadmap et `docs/parity/` ; à créer : `M2-10`
+  (`Interaction.Guild`), `M2-11`, `PAR-INT-01`, `PAR-ERR-01` (confirmer les statuts et libellés du
+  § 5). Détail : [`docs/technical/interactions.md`](../technical/interactions.md).
 
 ---
 
@@ -361,10 +389,9 @@ deviennent les messages d'une interaction quand son salon est supprimé.
 
 ### Options
 
-**Éphémère** : *A — un seul dictionnaire, filtré à la lecture* (un filtre oublié montre au bot un
-message que Discord lui cache) ; *B — deux dictionnaires*. **Refus** : *A — dans `Recording/`*
-(l'entrée inline n'a pas d'entrée de journal) ; *B — trois sources fusionnées à la lecture* ; *C —
-une liste par interaction, dans l'état* (un seul ordre).
+**Éphémère** : *A — un seul dictionnaire, filtré à la lecture* ; *B — deux dictionnaires*.
+**Refus** : *A — dans `Recording/`* ; *B — trois sources fusionnées à la lecture* ; *C — une liste
+par interaction, dans l'état* (un seul ordre).
 
 ### Décision
 
@@ -426,6 +453,13 @@ décide d'aucune règle, son ajout ne publie aucun `StateChange`, et elle n'a pa
 photographie lit d'abord le journal puis l'état en une fois : tout ce que `Requests` montre a déjà
 son effet dans le reste. *Rejeté :* faire écrire tous les refus par les entrées.
 
+**`WaitForAsync`.** Trois sources de réveil : un commit qui touche l'interaction ou un de ses
+messages (dont le retrait de son salon, § 3), un refus ajouté, une requête rattachée ajoutée au
+journal. Le signal est toujours armé avant la photographie et levé après le relâchement du verrou.
+
+> **[Amendement 07C](#amendement-07c--moment-du-réveil-des-attentes) (accepté, 2026-12-03).** Le
+> signal est levé **sous** le verrou, avec des continuations asynchrones.
+
 #### 6. `InteractionCallbackSnapshot.Entry`
 
 Le membre est **public**, de type `InteractionCallbackEntry` : il dit par où la réponse acceptée est
@@ -433,17 +467,16 @@ arrivée, indépendamment du transport. *Rejeté :* `IsInline` ; le nommer `Tran
 
 ### API publique proposée
 
-Aucune signature ne change ; `InteractionCallbackSnapshot.Entry` est consigné.
+Aucune signature ne change ; un membre est consigné :
+`public InteractionCallbackEntry Entry { get; }` sur `InteractionCallbackSnapshot`.
 
 ### Conséquences
 
 - Une route de salon ne peut plus montrer un éphémère par oubli ; le prix : une seule fonction de
   retrait de salon, imposée à tout chemin futur. `RejectedCallbacks` a une source et un ordre
   exacts ; le prix : l'état porte une liste que Discord n'a pas.
-- Tâches : `M2-16`, `M2-17`, `PAR-ERR-06`, `PAR-GW-04` ; M2-03 dépend de M2-17 ; M3-03, M4-REST-01
-  et M5-02 en dépendent. Détail : [`state.md`](../technical/state.md),
-  [`interactions.md`](../technical/interactions.md). Parité : lignes 🟡 tant que les hypothèses des
-  § 2 et § 4 ne sont pas confirmées.
+- Tâches : voir la roadmap (`M2-16`, `M2-17`, `PAR-ERR-06`, `PAR-GW-04`) ; détail dans
+  [`state.md`](../technical/state.md) et [`interactions.md`](../technical/interactions.md).
 
 ---
 

@@ -296,9 +296,8 @@ Aucun ne change une décision.
 | --- | --- | --- |
 | `Requests` de `InteractionResult` | membre public | pas encore livré (M2-03B) |
 | `UserCommand`, `MessageCommand`, `Button`, menus, `ModalSubmit`, `Autocomplete`, `WithLocale` sur les types dérivés | API proposée | seuls `SlashCommand` et ses `With…` existent (M2-04, M2-05) |
-| `Interaction.Guild` | projection `GUILD_CREATE` minimale | `guild: null` dans les deux transports (M2-10) |
+| `Interaction.Guild` | tâche `M2-10` (à créer) : guilde lue dans une projection partagée avec la Gateway | `guild: null` dans les deux transports |
 | Validation contre le registre | M2-11 | une commande enregistrée ne donne que son `data.id` |
-| Ordre des contrôles de la mutation | existence, expiration, acquittement, type, puis contenu dépendant de l'état | identique ; `UnknownMessage` (6, 7) et `UnknownChannel` (4, 5) sont ce « contenu dépendant de l'état » |
 | Test de réveil sans continuation synchrone | demandé par 07C | non livré (M2-18) |
 
 ## Hypothèses et observations
