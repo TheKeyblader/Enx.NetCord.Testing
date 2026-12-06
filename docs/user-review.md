@@ -784,7 +784,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 ### UR-039 — Protocole de session Gateway (`test-manuel`)
 
 - **Statut** : Ouvert
-- **Origine** : M3-ADR-09, ADR 0009 § 2, § 3 et « Hypothèses à confirmer »
+- **Origine** : M3-ADR-09, ADR 0009 § 2 et § 3 ; hypothèses : `docs/technical/gateway.md` (« Hypothèses et observations »)
 - **Concerne** : `gateway.md` `4001` à `4007`, `4012`, `4013` (ordre entre fautes, `intents` absent), `RESUME`, `RESUMED`, `INVALID_SESSION` ; tests de M3-01, M3-04 et M3-05. Les cas à faute unique de `4010`, `4014` et `op 2` sont documentés (✅) ; seuls l'ordre entre plusieurs fautes et l'`IDENTIFY` sans `intents` relèvent de ce point.
 - **Hypothèse** :
   1. ordre des refus d'`IDENTIFY` : 4004, 4010, 4013, 4014, 4011 ;
