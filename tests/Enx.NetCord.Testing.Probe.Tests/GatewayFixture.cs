@@ -1,0 +1,106 @@
+using System.Text.Json.Nodes;
+using Enx.NetCord.Testing.Probe.Execution;
+using Enx.NetCord.Testing.Probe.Gateways;
+using Enx.NetCord.Testing.Probe.Journal;
+using Enx.NetCord.Testing.Probe.Model;
+using Enx.NetCord.Testing.Probe.Rest;
+using Microsoft.Extensions.Time.Testing;
+
+namespace Enx.NetCord.Testing.Probe.Tests;
+
+/// <summary>A Gateway runtime over scripted transports, with its journal, its virtual clock and its session.</summary>
+internal sealed class GatewayFixture
+{
+    public GatewayFixture(int plannedIdentify = 20, TimeSpan? spacing = null, int slack = 10)
+    {
+        Time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero));
+        Journal = new MemoryJournal(time: Time);
+        Credentials = new ProbeCredentials(Journal.Redactor, FakeTokens.Bot());
+        Transports = new ScriptedGatewayTransports();
+        Runtime = new GatewayRuntime(
+            Transports,
+            Journal.Writer,
+            Ids.Configuration(),
+            Credentials,
+            Time,
+            new GatewaySettings(plannedIdentify, 1, spacing ?? TimeSpan.FromSeconds(5.5), slack));
+        Runtime.Privacy.BotId = Ids.Bot;
+        Session = new GatewaySession(Runtime, Journal.Writer, Journal.Redactor);
+    }
+
+    public FakeTimeProvider Time { get; }
+
+    public MemoryJournal Journal { get; }
+
+    public ProbeCredentials Credentials { get; }
+
+    public ScriptedGatewayTransports Transports { get; }
+
+    public GatewayRuntime Runtime { get; }
+
+    public GatewaySession Session { get; }
+
+    /// <summary>A scenario runner over this runtime and a scripted REST transport.</summary>
+    public ScenarioRunner Runner(Func<ProbeRestRequest, ProbeRestResponse>? rest = null, ScriptedTransport? transport = null)
+    {
+        var scripted = transport ?? new ScriptedTransport(rest ?? (_ => Replies.Json(200, "{}")));
+        return new ScenarioRunner(
+            scripted,
+            Journal.Writer,
+            Ids.Configuration(),
+            TargetPolicy.From(Ids.Configuration()),
+            Journal.Redactor,
+            new InvalidResponseBudget(),
+            Time,
+            _ => { },
+            Session);
+    }
+
+    /// <summary>The server of a handle that answers <c>IDENTIFY</c> with <c>READY</c> and a <c>GUILD_CREATE</c> per guild.</summary>
+    public Func<GatewayClientSpec, HandleCapture, IGatewayClientHandle> ScriptedClient(Func<ScriptedWebSocketConnection, int, Task>? afterReady = null, params string[] guilds) =>
+        (spec, capture) => new ScriptedGatewayClient(capture, spec, async (server, shard) =>
+        {
+            server.Push(Wire.Hello());
+            await server.WaitForSentAsync(1, CancellationToken.None);
+            server.Push(Wire.Ready("session-" + (shard + 1), 1, guilds));
+            var sequence = 2;
+            foreach (var guild in guilds)
+            {
+                server.Push(Wire.GuildCreate(guild, sequence++));
+            }
+
+            if (afterReady is not null)
+            {
+                await afterReady(server, shard);
+            }
+        });
+
+    /// <summary>Builds a plan from a declaration.</summary>
+    public static ProbePlan Plan(Action<ScenarioBuilder> describe)
+    {
+        var builder = new ScenarioBuilder();
+        describe(builder);
+        return builder.Build("UR-TEST", "test scenario");
+    }
+
+    /// <summary>Runs a plan, letting the virtual clock go while it waits.</summary>
+    public async Task<RunOutcome> RunAsync(ProbePlan plan, Func<ProbeRestRequest, ProbeRestResponse>? rest = null, IReadOnlyList<string>? steps = null, ScriptedTransport? transport = null)
+    {
+        var task = Runner(rest, transport).RunAsync(plan, Settings(steps), CancellationToken.None);
+        return await Time.CompleteRealAsync(task);
+    }
+
+    /// <summary>The kinds of the journal entries, in order.</summary>
+    public IReadOnlyList<string> Kinds => [.. Journal.Entries.Select(e => e["kind"]!.GetValue<string>())];
+
+    /// <summary>The expectation entries of a step.</summary>
+    public IReadOnlyList<JsonObject> Expectations(string step) =>
+        [.. Journal.Of("expectation").Where(e => e["step"]!.GetValue<string>() == step)];
+
+    /// <summary>The verdict of every step, by number.</summary>
+    public IReadOnlyDictionary<string, string> Verdicts() =>
+        Journal.Of("step.end").ToDictionary(e => e["step"]!.GetValue<string>(), e => e["verdict"]!.GetValue<string>());
+
+    /// <summary>Settings of a run for the scripted runner.</summary>
+    public static RunSettings Settings(IReadOnlyList<string>? steps = null) => ScenarioHarness.Settings(steps);
+}
