@@ -6,12 +6,14 @@
 >
 > **Périmètre** : le modèle d'état et la concurrence ([ADR 0003](../adr/0003-state-model-and-concurrency.md)),
 > la façade et le seed ([ADR 0004](../adr/0004-fake-discord-public-api.md) et ses amendements), les
-> salons de guilde ([ADR 0013](../adr/0013-channel-hierarchy-and-types.md)) et les salons privés
-> ([ADR 0014](../adr/0014-private-channels-dm-and-group-dm.md)). Les interactions de l'état (jetons,
-> réponses, éphémères : [ADR 0007](../adr/0007-interaction-model.md)) rejoindront `interactions.md` et
-> la traduction des faits en dispatchs `gateway.md` (à créer, DOC-04B). Les réponses REST des refus
-> décrits ici (statut, code, message) sont dans [`rest-validation.md`](rest-validation.md) ; le journal
-> REST et la création des clients, dans [`rest-pipeline.md`](rest-pipeline.md).
+> salons de guilde ([ADR 0013](../adr/0013-channel-hierarchy-and-types.md)), les salons privés
+> ([ADR 0014](../adr/0014-private-channels-dm-and-group-dm.md)) et les interactions dans l'état
+> (entité, éphémères, réponse initiale, signal de réveil : [ADR 0007](../adr/0007-interaction-model.md),
+> amendements 07B et 07C). Les règles de ces interactions vues de l'extérieur (requêtes, payload,
+> routes, `InteractionResult`) sont dans [`interactions.md`](interactions.md) ; la traduction des faits
+> en dispatchs, dans [`gateway.md`](gateway.md). Les réponses REST des refus décrits ici (statut, code,
+> message) sont dans [`rest-validation.md`](rest-validation.md) ; le journal REST et la création des
+> clients, dans [`rest-pipeline.md`](rest-pipeline.md).
 
 ## Modèle et concurrence
 
@@ -50,12 +52,8 @@ utilisateurs, la création de guilde, les DM et les lectures communes.
   guilde, `@everyone`, le propriétaire (et son utilisateur s'il est synthétique) et l'adhésion du bot ;
   `CreateUserAndMember` pose l'utilisateur et son adhésion. Un lecteur ou un abonné n'en voit jamais
   une partie.
-- **Un seul abonné.** `SubscribeGateway()` installe, sous le verrou, un `Channel<StateChange>` FIFO non
-  borné (`ChangeSubscription`, écrivain unique, continuations asynchrones) et rend la projection
-  (`StateProjection`) prise sous le même verrou avec son dernier numéro : les faits de numéro
-  inférieur ou égal sont déjà dans la projection. Sans abonné, rien n'est mis en file ni conservé.
-  `TakeProjection()` sert une nouvelle session. Un second abonné lève `InvalidOperationException`.
-  La Gateway lit hors verrou ([`gateway.md`](gateway.md), à créer, DOC-04B).
+- **Un seul abonné.** Voir « Abonnement Gateway » plus bas. Sans abonné, rien n'est mis en file ni
+  conservé ; la Gateway lit hors verrou ([`gateway.md`](gateway.md)).
 
 ## Identifiants, horloge et identité du bot
 
@@ -110,15 +108,215 @@ correspondre à aucun event Discord. Une mutation sans effet n'en publie aucun.
 | `MessageCreated`, `MessageEdited`, `MessageDeleted`, `MessagesBulkDeleted` | messages ; `MessageDeleted.IsEphemeral` distingue une réponse éphémère, dont le fait ne porte que des IDs |
 | `ChannelPinsUpdated` | pin, unpin, message créé épinglé |
 | `ReactionAdded`, `ReactionRemoved`, `ReactionsCleared`, `ReactionEmojiCleared`, `TypingStarted` | réactions et saisie |
-| `InteractionCreated`, `ApplicationCommand*`, `CommandPermissionsUpdated` | `interactions.md` |
+| `InteractionCreated`, `ApplicationCommand*`, `CommandPermissionsUpdated` | [`interactions.md`](interactions.md) ; `InteractionCreated` : « Interactions dans l'état » |
 
 - **L'arrivée et le départ du bot ne sont pas des faits propres.** Le fait est le `MemberAdded` ou le
   `MemberRemoved` du bot (départ REST, expulsion, retrait par le seed) ; la Gateway reconnaît le bot par son
-  ID pour suivre son adhésion par session ([`gateway.md`](gateway.md), à créer, DOC-04B). À implémenter
-  (M3-02) : le fait `BotJoinedGuild`, qui porte la guilde complète, et la traduction en `GUILD_CREATE` ;
-  la traduction des faits en dispatchs, M3-03.
+  ID pour suivre son adhésion par session ([`gateway.md`](gateway.md)). À implémenter (M3-02) : le fait
+  `BotJoinedGuild`, qui porte la guilde complète, et la traduction en `GUILD_CREATE` ; la traduction des
+  faits en dispatchs, M3-03.
 - Un salon supprimé, avec ses messages des deux dictionnaires, passe par `RemoveChannelUnderLock`, qui
   ne publie rien : l'appelant publie le fait du salon, et Discord n'envoie pas d'event par message.
+
+## Abonnement Gateway
+
+Décision : [ADR 0003](../adr/0003-state-model-and-concurrency.md). La lecture des faits et la pompe sont
+dans [`gateway.md`](gateway.md) ; ce qui suit est le côté état.
+
+- **`SubscribeGateway()`** (`FakeDiscordState.cs`) : sous le verrou, refuse un second abonné
+  (`InvalidOperationException`), prend la projection (`ProjectUnderLock`) et installe le
+  `ChangeSubscription`. Projection et abonnement sont pris par le même verrou : aucun fait n'échappe,
+  aucun n'est vu deux fois.
+- **`ChangeSubscription`** (`State/ChangeSubscription.cs`) : un `Channel<StateChange>` non borné,
+  `SingleWriter = true` (toute écriture a lieu sous le verrou de l'état), `SingleReader = false`,
+  `AllowSynchronousContinuations = false`. `Reader` est le lecteur du canal ; `Initial` est la
+  `StateProjection` prise à l'abonnement ; `Write` et `Complete` sont réservés à l'état, qui les
+  appelle sous son verrou. `Dispose()` désabonne (`Unsubscribe` : l'abonné est retiré et le canal
+  complété ; les faits déjà en file restent lisibles).
+- **`Publish`** (privé) écrit dans le canal s'il y a un abonné, sinon ne retient rien ; il lève aussi
+  le signal des interactions pour un fait sur un message d'interaction (voir plus bas).
+- **`TakeProjection()`** : une projection détachée neuve et son dernier numéro, pour une nouvelle
+  session ; elle ne s'abonne pas.
+- **`StateProjection`** (`State/Snapshots.cs`) : `LastChangeNumber`, identité du bot, utilisateurs,
+  guildes, salons, rôles et membres, chacun par `Ordinal` de création. Ni les messages ni les
+  interactions n'y figurent. Un fait de numéro inférieur ou égal à `LastChangeNumber` est déjà reflété.
+- **`GuildCreated`** (`State/StateChange.cs`) porte la guilde, `@everyone`, l'adhésion du propriétaire
+  (`OwnerMember`) et, si le bot rejoint dans le même commit, la sienne (`BotMember`, la même que
+  `OwnerMember` quand le bot est propriétaire). La pompe en tire l'adhésion du bot sans relire l'état.
+  `GuildCreation` (`State/Snapshots.cs`) est la valeur que `CreateGuild` rend et que le fait recopie.
+- **À implémenter (M3-02)** : `GuildProjection` (forme unique d'une guilde complète pour `GUILD_CREATE`)
+  et le fait `BotJoinedGuild` qui la porte ; ni l'un ni l'autre n'existe dans le code. Détail :
+  [`gateway.md`](gateway.md), « À implémenter ».
+
+## Interactions dans l'état
+
+Décision : [ADR 0007](../adr/0007-interaction-model.md), § 6, et amendements 07B et 07C. Requêtes,
+payload, voies, routes et `InteractionResult` : [`interactions.md`](interactions.md), qui décrit aussi
+l'ordre des refus de la réponse initiale et des routes à jeton ; ce fichier ne répète que le modèle.
+Fichiers : `State/Interactions.cs`, `FakeDiscordState.Interactions.cs`,
+`FakeDiscordState.InteractionWebhooks.cs`.
+
+### Entité
+
+- **`InteractionEntity`** : une par interaction, créée par `CreateSlashCommandInteraction`, indexée
+  **par ID** (`_interactions`) **et par jeton** (`_interactionIdsByToken`, comparaison ordinale), **jamais
+  purgée** : un jeton expiré doit rester reconnu pour répondre `50027`, et une interaction dont le salon
+  est parti reste lisible.
+- Champs : `Snapshot` (immuable, voir plus bas), `Options` (les feuilles, IDs de pièces jointes
+  attribués), `Attachments`, `Callback` (la réponse initiale acceptée, `null` tant que l'interaction
+  n'est pas acquittée), `ResponseMessageId`, `FollowupIds`, `Modal` (callback 9), `Choices` (callback
+  8), `RefusedAttempts`.
+  - `ResponseMessageId` : le message d'un callback 4 ou 5 ; le message du composant pour 6 et 7.
+  - `FollowupIds` : dans l'ordre de création. Un ID reste quand son message disparaît (seul ou avec son
+    salon) et ne désigne alors plus rien ; la photographie ne liste que les followups encore présents.
+    Le premier followup après un callback 5 **édite** le message de chargement : il n'est pas listé.
+- **`InteractionSnapshot`** : `Id`, `Token`, `Type`, `CommandType`, `CommandId`, `CommandName`,
+  `GroupName`, `SubcommandName`, `UserId`, `ChannelId`, `GuildId`, `Locale`, `Delivery`, `CreatedAt`,
+  `Ordinal`, et `SourceMessageId` (message d'un composant, pour 6 et 7 ; jamais posé aujourd'hui,
+  M2-05). Le jeton n'est dans aucun type public.
+- **Jeton** : `CreateInteractionToken`, le base64url sans remplissage de `interaction:{id}:{ordinal}`
+  (alphabet `[A-Za-z0-9_-]`). Unique parce qu'il contient l'ID ; trouvé par l'index, jamais décodé.
+- **Instant de création** : `CreatedAt` est l'horloge lue par la mutation, pas la milliseconde de
+  l'ID ; les règles de 3 s et de 15 min comparent à lui.
+- **`_adHocCommandIds`** : `(nom, type)` → `data.id` d'une commande utilisée sans être enregistrée,
+  alloué au premier usage puis stable. Une commande enregistrée (globale ou de la guilde, la guilde
+  d'abord) donne son propre ID (`FindRegisteredCommandUnderLock`).
+- **`CreateSlashCommandInteraction(CreateSlashCommandInput)`** : sans `StateCaller` (seul le test
+  l'appelle). Toute vérification précède toute allocation et lève `InvalidOperationException` (faute du
+  test, jamais un `50001`) ; ordre dans [`interactions.md`](interactions.md), « Contrôles d'état à la
+  création ». Les IDs (commande *ad hoc*, pièces jointes, interaction) sont tous résolus avant la
+  première écriture : une faute du générateur ne laisse aucune interaction partielle. Puis l'entité est
+  indexée et `InteractionCreated(Number, InteractionCreation)` est publié.
+- **`InteractionCreation`** : tout ce dont le payload est projeté, pris sous le verrou du commit :
+  l'interaction, l'utilisateur et son adhésion, les permissions de l'invocateur et de l'application, le
+  salon (et ses destinataires en DM), la guilde, les options et les entités résolues. Les trois voies
+  de livraison projettent les mêmes octets depuis elle.
+- **`InteractionCreated`** porte la `Creation` et, dans `Snapshot.Delivery`, la voie
+  (`Direct`, `Gateway`, `Http`) ; la Gateway ne traduira que celle de sa voie (M3-08).
+
+### Horloge et délais
+
+`InitialResponseDeadline` (3 s) et `InteractionTokenLifetime` (15 min) sont des constantes statiques,
+**comparées et jamais attendues**. Chaque opération lit l'horloge une fois (`ReadClock()`), comme toute
+mutation, et calcule `Δ = maintenant − CreatedAt` ; les deux bornes sont **exclusives** (`Δ ≥ 3 s` : en
+retard ; `Δ ≥ 15 min` : jeton expiré). Avec l'horloge fixe par défaut `Δ` vaut zéro : les règles ne
+jouent que si l'horloge avance, ou par `RestEffect.Delay`.
+
+### Messages d'une interaction
+
+- La réponse originale et les followups sont de **vrais messages** de l'état : `MessageEntity`, auteur
+  le bot, mêmes IDs, mêmes faits (`MessageCreated`, `MessageEdited`, `MessageDeleted`). Type 20 pour une
+  commande slash, 23 pour une commande de menu contextuel, 0 sinon (`ResponseMessageType`).
+- Le lien message → interaction n'est **pas** porté par le message : il vit dans l'interaction
+  (`ResponseMessageId`, `FollowupIds`) et dans `_interactionMessageIds`, l'ensemble de tous les
+  messages dont une interaction est l'origine ou la cible (réponses, followups, message source d'un 6
+  ou d'un 7). Un ID n'en sort jamais (les IDs ne sont pas réutilisés).
+- `_interactionMessageIds` sert à `Publish` : `ConcernsInteractionMessageUnderLock` dit si un fait
+  change ce que montre un message d'interaction (création, édition, pin compris, suppression seule
+  ou en lot, les quatre faits de réaction) ; alors le signal de réveil est levé.
+- **À implémenter (M2-15)** : `webhook_id` et `application_id` (l'application) et
+  `interaction_metadata` sur le message d'une réponse d'interaction, dans `MessageEntity`,
+  `MessageSnapshot` et la projection REST et Gateway. Aujourd'hui aucun des trois n'est écrit.
+  **À implémenter (M2-05)** : le destinataire d'un éphémère (l'invocateur), pour qu'une requête de
+  composant refuse un message éphémère visé par un autre que lui. Ces deux données sont décrites par
+  l'ADR 0007, § 6 (« liés à leur interaction et, s'ils sont éphémères, à l'utilisateur qui les
+  voit ») ; le code en garde aujourd'hui seulement le lien interaction → message.
+
+### Éphémères
+
+Décision : amendement 07B, § 1 et § 3.
+
+- **Deux dictionnaires** : `_messages` (messages de salon) et `_ephemeralMessages` (messages
+  d'interaction qui portent le drapeau 64). Même entité, même verrou, même espace d'IDs ; **un ID n'est
+  jamais dans les deux**, et sa place est fixée à la création (callbacks 4 et 5, followup) : une
+  édition ne change jamais l'état éphémère, donc jamais le dictionnaire.
+- **Hors du salon** : un éphémère n'entre ni dans `ChannelEntity.MessageIds`, ni dans `last_message_id`,
+  ni dans les pins, ni dans une purge de ban (qui lit l'index du salon), ni dans une suppression en lot
+  (qui cherche ses IDs dans `_messages`). Les lectures de salon (`TryGetMessage`, `ListMessages`…)
+  ne le trouvent pas : il est inconnu, `10008`, sans filtre à écrire.
+- **Lectures par jeton** : `FindInteractionMessageUnderLock(id)` cherche dans `_messages` puis dans
+  `_ephemeralMessages`. `FindMessageOfInteractionUnderLock(interaction, id)` y ajoute : l'ID est la
+  réponse originale ou un followup de **cette** interaction, et son salon est dans l'état.
+- **Fait** : `MessageDeleted.IsEphemeral` est vrai pour une suppression par jeton d'un éphémère ; le
+  fait ne porte que des IDs, c'est la seule façon pour la Gateway de savoir qu'il faut mettre le
+  dispatch en forme comme un message d'interaction (M3-03). Les autres faits d'un éphémère
+  (`MessageCreated`, `MessageEdited`) portent le message, donc son drapeau.
+- **`RemoveChannelUnderLock(channel)`** (`FakeDiscordState.Channels.cs`) : seule fonction qui retire un
+  salon de l'état. Elle retire les messages de `channel.MessageIds` de `_messages`, puis les éphémères
+  dont `ChannelId` est celui du salon (cherchés dans `_ephemeralMessages`, puisqu'ils ne sont pas dans
+  l'index), le salon de `_channels` et de `GuildEntity.ChannelIds`, puis lève le signal des
+  interactions. Tout message a donc son salon dans l'état. Elle ne publie rien : ni fait pour le salon
+  (l'appelant publie `ChannelDeleted`), ni fait par message, et les IDs restent dans `_assigned`.
+  Appelants : `DeleteChannel` (salon de guilde, catégorie), `LeaveGroupDmUnderLock`.
+  **À implémenter** : thread (M4-REST-01), suppression de guilde ; une guilde supprimée ne produira rien
+  par salon, elle appellera cette fonction pour chacun.
+- **L'interaction reste** quand son salon part : `Response` vaut `null`, `Followups` ne liste que les
+  messages existants, les attentes sont réveillées. Un composant d'un message purgé lèvera
+  `InvalidOperationException` (M2-05).
+- **Ce qui ne purge rien** (le message d'une interaction reste alors lisible par son jeton) :
+  - fermer un DM 1:1 : `DeleteChannel` ne retire rien, le salon reste dans l'état ;
+  - le départ ou l'expulsion du bot d'une guilde : ni salon ni message ne bougent ;
+  - le départ, l'expulsion ou le ban de l'utilisateur qui a invoqué : la purge d'un ban ne vise que
+    les messages de l'utilisateur banni ; les réponses d'interaction sont du bot ;
+  - l'expiration du jeton (15 min) : elle se compare, elle ne retire rien ;
+  - une suppression en lot : elle ne trouve pas un éphémère par son ID.
+
+### Réponse initiale
+
+`RespondToInteraction(InteractionCallbackInput)` : une mutation pour les deux entrées (la route de
+callback et l'entrée inline), sous le verrou, avec l'instant lu une fois. L'ordre des contrôles
+(raisons, `Δ` comparé, réponses) est dans [`interactions.md`](interactions.md), « Mutation
+`RespondToInteraction` ».
+
+Un refus ne commit rien. Une acceptation écrit `Callback`, `ResponseMessageId` s'il y a un message, et
+publie les faits du message (§ « Messages d'une interaction »). Les callbacks 1, 6 (sans effet), 8, 9 et 12
+acquittent sans fait.
+
+**Refus gardés** (amendement 07B, § 5). `InteractionEntity.RefusedAttempts` est une liste
+d'`InteractionCallbackRefusalRecord(Type, Entry, Elapsed, Reason, Status, Code)` :
+
+| Champ | Contenu |
+| --- | --- |
+| `Type` | type de callback tenté : celui du corps validé, ou lu avec indulgence par le pipeline (`InteractionCallbackPeek`) ; `null` s'il est illisible |
+| `Entry` | l'entrée (`Rest` ou `Inline`) qui a reçu la tentative |
+| `Elapsed` | pour un refus d'état, le `Δ` que la règle a comparé ; sinon l'instant lu par l'entrée qui refuse, moins la création |
+| `Reason` | la raison d'un refus d'état ; `null` si la tentative n'a jamais atteint l'état |
+| `Status`, `Code` | statut HTTP et code JSON déjà répondus quand `Reason` est `null` ; inutilisés sinon (ils se déduisent de la raison par la table de la route) |
+
+Qui écrit : `RespondToInteraction` (`Refuse`) pour les règles d'état ;
+`RecordInteractionCallbackRefusal(interactionId, type, status, code, entry, at)` pour ce que le handler n'a pas vu
+(validation, interception, ou corps refusé par l'entrée inline), appelée par le pipeline à son étape 6,
+avant le journal ; elle rend `false` et n'écrit rien pour une interaction inconnue. Une tentative n'est
+jamais comptée deux fois, et il n'y a pas de borne. Le record ne porte **aucune clé de tentative** (pas
+d'`AttemptKey`) : l'état ne sait pas quelle ligne du journal REST correspond à un refus ; ce rattachement
+est à implémenter avec les requêtes rattachées à une interaction (M2-03B-REST, M2-03B).
+
+C'est une **observation**, pas un état : aucun handler de `Rest/` ni la Gateway ne la lit, elle ne
+décide d'aucune règle, son ajout ne publie aucun `StateChange` et ne prend aucune borne, mais elle réveille
+les attentes. La garde `Architecture/RefusalObservationTests` vérifie qu'aucun handler ne la lit.
+
+**Routes à jeton.** `ResolveInteractionTokenUnderLock(webhookId, token, now, out interaction)` rend
+le refus (`UnknownWebhook`, `InvalidToken` pour un jeton jamais émis ou expiré, `NotAcknowledged`) ou
+l'interaction. Ordre, table et réponses : [`interactions.md`](interactions.md), « Routes à jeton ».
+
+### Signal de réveil
+
+Décision : amendement 07C. Un seul `TaskCompletionSource` par fake (`_interactionsObserved`), créé par
+`NewInteractionObservation()` avec `TaskCreationOptions.RunContinuationsAsynchronously` : le compléter
+sous le verrou n'exécute jamais le code d'un waiter.
+
+- **`SignalInteractionsObservedUnderLock()`** remplace le signal courant par un neuf puis complète
+  l'ancien, sous le verrou. Ses appelants sont listés dans [`interactions.md`](interactions.md),
+  « Attentes ».
+- **`GetInteractionOutcome(interactionId, out changed)`** lit `_interactionsObserved.Task` **avant** la
+  photographie, sous le même verrou : un commit postérieur n'est jamais manqué, et le waiter qui voit
+  `changed` complété reprend le verrou pour sa photographie suivante, qui est un commit entier. La
+  photographie (`InteractionOutcomeSnapshot`) réunit l'interaction, `Callback`, la réponse originale
+  (éphémère comprise), les followups existants, `Modal`, `Choices` et les refus, en une prise de verrou.
+  `GetInteractionOutcome(interactionId)` ne garde pas le signal.
+- Un signal par fake réveille aussi pour une autre interaction ; la condition d'un waiter est
+  réévaluée au moins à chaque changement de la sienne. La source « requête rattachée du journal » reste à
+  brancher (M2-03B), comme la garde sur tout `TaskCompletionSource` de `src/` (M2-18).
 
 ## Appelant et visibilité
 
@@ -395,7 +593,7 @@ Aucun type de fait propre aux salons au-delà de `ChannelCreated`, `ChannelUpdat
 - Modifier une catégorie ne change rien chez ses enfants (`channel.mdx` n'annonce un
   `CHANNEL_UPDATE` que pour un enfant qui change) : aucun fait pour eux avant M4-REST-05.
 
-Leur traduction en dispatchs : ADR 0013, § 7, et `gateway.md` (à créer, DOC-04B).
+Leur traduction en dispatchs : ADR 0013, § 7, et [`gateway.md`](gateway.md).
 
 ## Lectures de portée
 
@@ -518,8 +716,7 @@ Shard 0, comme tout salon sans guilde. Le fait de retrait est propre pour que `C
 les docs (`gateway.mdx`) ; `DIRECT_MESSAGES`, par analogie avec `CHANNEL_PINS_UPDATE`, est l'alternative non
 retenue (UR-022). Côté NetCord, ces trois dispatchs arrivent par `GuildChannelCreate`, `GuildChannelUpdate`
 et `GuildChannelDelete` avec un `UnknownGuildChannel` de guilde `0`, sans toucher au cache : le fake n'y
-adapte rien. **À implémenter (M3-03)** : la traduction de ces faits ([`gateway.md`](gateway.md), à créer,
-DOC-04B).
+adapte rien. **À implémenter (M3-03)** : la traduction de ces faits ([`gateway.md`](gateway.md)).
 
 ## Guildes, propriétaire et adhésions
 
@@ -630,7 +827,7 @@ membre (`AddMember` et `IsGuildMember` refusent avec `UserBanned`), ce que l'ét
   identique.
 - **Accès avant existence.** `TryGetMessage` résout le salon (`GuildAccess`) avant le message
   (`UnknownMessage`). Un message éphémère d'interaction vit dans `_ephemeralMessages` et n'est jamais dans l'index
-  de son salon ([`interactions.md`](interactions.md), à créer, DOC-04B).
+  de son salon (« Interactions dans l'état », plus bas).
 - **`EditMessage`** : seul l'auteur change contenu, embeds et pièces jointes (`CannotEditOtherAuthor`) ; un autre
   ne change que les drapeaux (`MANAGE_MESSAGES` n'est pas calculé, M4-REST-05) ; une édition qui laisserait le
   message sans contenu, embed ni pièce jointe ⇒ `EmptyMessage`, avant toute écriture.
@@ -775,11 +972,23 @@ Aucun ne change une décision.
 - **ADR 0014, opérations.** `CheckGroupDmRecipientAdd` n'est pas dans l'ADR : elle porte les contrôles du `PUT`
   qui lisent l'état.
 
+## Écarts entre le code et l'ADR 0007
+
+Aucun ne change une décision.
+
+- **Lien message ↔ interaction** (§ 6) : l'ADR dit les messages « liés à leur interaction et, s'ils sont
+  éphémères, à l'utilisateur qui les voit ». Le code ne garde que le lien interaction → message
+  (`ResponseMessageId`, `FollowupIds`, `_interactionMessageIds`) ; ni l'interaction d'origine ni le
+  destinataire n'est sur `MessageEntity` (M2-15, M2-05).
+
 ## À implémenter
 
 | ID | Quoi |
 | --- | --- |
-| M3-02, M3-03 | fait `BotJoinedGuild` et traduction des faits en dispatchs : `GUILD_CREATE`/`GUILD_DELETE` du bot (et l'écart sur `GUILD_MEMBER_REMOVE`, UR-025), `CHANNEL_*` d'un group DM, `GUILD_MEMBER_REMOVE`, `GUILD_BAN_*`, `CHANNEL_PINS_UPDATE`… |
+| M2-15 | `webhook_id`, `application_id` et `interaction_metadata` sur le message d'une réponse d'interaction (état, projection REST, Gateway) |
+| M2-05 | destinataire d'un message éphémère ; `SourceMessageId` des composants ; un composant d'un message purgé lève `InvalidOperationException` |
+| M2-03B-REST, M2-03B | clé de tentative d'un refus gardé, pour le rattacher à la ligne du journal REST ; réveil par le journal rattaché |
+| M3-02, M3-03 | `GuildProjection` (forme unique d'une guilde complète), fait `BotJoinedGuild` et traduction des faits en dispatchs : `GUILD_CREATE`/`GUILD_DELETE` du bot (et l'écart sur `GUILD_MEMBER_REMOVE`, UR-025), `CHANNEL_*` d'un group DM, `GUILD_MEMBER_REMOVE`, `GUILD_BAN_*`, `CHANNEL_PINS_UPDATE`… |
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M4-REST-10 (après `M4-ADR-10`) | `features` de la guilde : `HasNewsFeature` ; voir « Conversion de type » |
@@ -793,7 +1002,9 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 (tableau de visibilité), `GuildStateTests` (propriétaire, départ), `MemberRemovalStateTests`,
 `ChannelStateTests`, `ChannelUpdateStateTests` (conversion en `Fixture` et en `Bot`, parent, bornes),
 `ChannelRemovalStateTests`, `PrivateChannelStateTests`, `MessageStateTests`, `PinStateTests`,
-`ReactionStateTests`, `RoleStateTests`, `UserUpdateTests`, `RouteScopeStateTests`.
+`ReactionStateTests`, `RoleStateTests`, `UserUpdateTests`, `RouteScopeStateTests` ;
+`ChannelRemovalStateTests` couvre aussi les éphémères et la purge avec le salon, et
+`Interactions/InteractionCallbackStateTests` la réponse initiale dans l'état.
 `tests/Enx.NetCord.Testing.Tests/Facade/` : `DiscordSeedTests`, `SeedChannelTests`, `SeedChannelNameTests`,
 `SeedPrivateChannelTests`, `SeedBanTests`, `SeedRemoveMemberTests`, `SeedPinnedMessageTests`, `SeedPinTests`,
 `SeedReactionTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.

@@ -1,7 +1,7 @@
 # Pipeline REST — conception interne
 
 > Domaine : `src/Enx.NetCord.Testing/Rest/**`, `Recording/**` (côté REST) et `Serialization/**`.
-> Tenu par le `rest-implementer` ([règles](README.md)). Le « pourquoi » est dans
+> Tenu par le `rest-implementer` ([règles](README.md)). Lecture et écriture JSON : « Sérialisation ». Le « pourquoi » est dans
 > l'[ADR 0005](../adr/0005-rest-routing-and-pipeline.md) (table de routes, pipeline, interception)
 > et son amendement 05C (portée avant la validation), l'[ADR 0004](../adr/0004-fake-discord-public-api.md)
 > (journal public) et l'[ADR 0006](../adr/0006-wire-serialization.md) (sérialisation).
@@ -321,10 +321,107 @@ Codes de champ, messages exacts et ordre des refus : [`rest-validation.md`](rest
   (`RestMultipart.TryParse`, mode indulgent) ; `null` si le corps est absent, non lu, non JSON ou
   illisible. L'issue, l'effet, les en-têtes de réponse et `RecordedAt` restent internes.
 
-## Sérialisation des salons
+## Sérialisation
 
-Règles générales (DTO internes, `FakeDiscordJsonContext`, convertisseur fermé des unions) :
-ADR 0006 ; leur détail rejoint ce fichier avec DOC-04.
+Décision : [ADR 0006](../adr/0006-wire-serialization.md) (DTO propres sur le fil, `NetCord.JsonModels`
+seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**` (DTO et contexte),
+`Rest/Routes/<Domaine>/<Domaine>Wire.cs` (projection d'un snapshot vers un DTO), `Rest/RestResult.cs`.
+
+### Écrire
+
+- **Contexte.** `FakeDiscordJsonContext` (`Serialization/FakeDiscordJsonContext.cs`) est `internal`,
+  `GenerationMode = Metadata`, et déclare une racine par DTO écrit, plus `List<…>` pour une liste
+  rendue comme racine (`List<MessageResponse>`, `List<GuildChannelUnion>`…). Une racine de plus = un
+  `[JsonSerializable]`. Aucun `JsonSerializerOptions` n'est passé par la façade ni par le test.
+- **Appels.** Toujours avec les métadonnées : `JsonSerializer.SerializeToUtf8Bytes(valeur,
+  FakeDiscordJsonContext.Default.<Type>)`. `RestResult.Ok` et `RestResult.Json` prennent un
+  `JsonTypeInfo<T>` ; `DiscordError.ToJson`, `RestPipeline` (429), `InteractionWire.Serialize` et
+  `FakeDiscordInteractions.ToRestMessage` font de même. Pas de `Serialize(value)` sans métadonnées,
+  de resolver réflexif, ni de génériques construits à l'exécution.
+- **DTO.** Classes `internal sealed` (un enregistrement pour `FieldError`), propriétés PascalCase
+  `required … { get; init; }` quand le champ est requis, `[JsonPropertyName("snake_case")]` à
+  l'orthographe de Discord. Une forme Discord = un DTO ; les enveloppes ne se partagent pas
+  (`MessageResponse` est la forme REST : ni `guild_id`, ni `member`). Les noms de propriétés
+  d'un dictionnaire ne sont pas transformés.
+- **Snowflakes.** `ulong` dans l'état, `string` dans le DTO, par `ToString(CultureInfo.InvariantCulture)`
+  (la méthode `Id` de chaque `…Wire`) ; y compris dans les listes. Pas de `WriteAsString` global ni de
+  convertisseur : `type`, `flags` et les compteurs restent des nombres.
+- **Dates.** Le DTO porte une **chaîne déjà formatée** : `DateTimeOffset.ToString("O",
+  CultureInfo.InvariantCulture)` d'un instant UTC pris dans le snapshot. `timestamp` du message est
+  `Snowflake.CreatedAt(Id)`, calculé par `MessageEntity.ToSnapshot` (l'entité n'a pas de date de
+  création propre) ; `edited_timestamp` vient de la dernière édition. Pour un ID alloué, c'est la
+  milliseconde de l'horloge lue par la mutation ; pour un ID explicite du seed, la date est fixée par
+  l'ID. La sérialisation ne lit jamais l'horloge (voir [`state.md`](state.md), « Messages, pins et réactions › Dates »).
+  Le `timestamp` d'un embed est la chaîne que le bot a envoyée ; les champs de Discord en temps Unix ne
+  passent pas par là.
+- **Requis, facultatif, nullable.** Deux axes indépendants. Requis et nullable : `required string?`,
+  écrit `null` (`edited_timestamp` d'un message neuf). Facultatif : `[JsonIgnore(Condition =
+  WhenWritingNull)]`, champ par champ, jamais globalement (`webhook_id`, `reactions`, `nonce`,
+  `message_reference`). Un tableau requis est écrit vide (`attachments: []`, `components: []`).
+- **Trois états** (absent, `null`, valeur). Une propriété nullable ne suffit pas : on enveloppe.
+  `ReferencedMessageResponse(MessageResponse? Message)` : la propriété `referenced_message` est omise
+  si l'enveloppe est `null`, écrite `null` si `Message` l'est (cible supprimée).
+- **Unions fermées.** Quand une liste mélange des formes, un type porte exactement une variante et
+  un `JsonConverter<T>` d'**écriture seule** (`Read` lève `NotSupportedException`) sérialise la
+  variante avec son `JsonTypeInfo` généré : `GuildChannelUnion` (la liste des salons d'une guilde),
+  `InteractionOptionValue` (une valeur d'option de commande : chaîne, entier, nombre ou booléen),
+  `FormErrorNode` (l'arbre `errors`, objets enfants et `_errors`, dans l'ordre d'insertion). Jamais de
+  repli sur `object`, jamais de `$type`. La variante se choisit par le discriminant Discord (`type` du
+  salon), pas par le type CLR.
+- **Ce que NetCord relit.** Le fake écrit son JSON ; le vrai client le lit avec son propre contexte
+  (`Discord.SerializerOptions`). `FakeDiscordInteractions.ToRestMessage` sérialise un
+  `MessageResponse` puis le relit en `JsonMessage` pour construire un `RestMessage` qui garde le client
+  du fake ; l'exécution directe d'une interaction relit les octets du payload en `JsonInteraction`
+  ([`interactions.md`](interactions.md)). Aucune sous-classe de `JsonMessage`, aucun accès à l'interne
+  de NetCord.
+- **Un contexte propre à la Gateway.** `GatewayJsonContext` (`Gateway/GatewayPayloads.cs`) existe à côté
+  de `FakeDiscordJsonContext` pour les payloads des frames (`HELLO`, `READY`…, [`gateway.md`](gateway.md)).
+
+### Lire
+
+- **Corps.** `RestRequestBody` (octets et type de média, lus **une fois** par le pipeline avant
+  l'interception). `TryParseJson` rend un `JsonDocument` (à libérer par l'appelant) ou `DiscordError.InvalidJson()`
+  (`50109`) ; `FormValidation.TryReadJsonObject` y ajoute la racine qui n'est pas un objet
+  (`50035` `MODEL_TYPE_CONVERT`).
+- **Messages.** `MessageFormReaders.TryReadBody` (`Rest/MessageFormReaders.cs`), partagé par les
+  routes de messages, le callback d'interaction et les routes à jeton : un corps JSON, ou un
+  `multipart/form-data` dont `payload_json` est le JSON (partie absente = objet vide) et dont les
+  fichiers sont les parties `files[n]`, indexées par `n` d'après le `name` de `Content-Disposition`, pas
+  par leur ordre. Un multipart que `RestMultipart` ne comprend pas ⇒ `50109`.
+- **`RestMultipart`.** Lecteur unique, partagé avec le journal : les délimiteurs sont reconnus au début
+  d'une ligne, après `--boundary` pris à la première ligne du corps (le paramètre `boundary` du type
+  de média n'est pas lu) ; chaque `MultipartPart` est une **tranche** du corps, sans copie ; le mode
+  indulgent (journal) saute une partie sans en-tête ou sans `name` au lieu de refuser le corps.
+- **Placeholder d'upload.** Dans `attachments[]`, l'`id` d'une pièce à téléverser peut être l'indice `n`
+  du fichier (NetCord numérote à partir de 0) ; ce n'est pas l'ID attribué en réponse. La tolérance
+  numérique ne vaut que pour ce champ : ailleurs, un Snowflake est une chaîne (ou un nombre, `TryReadSnowflake`).
+- **Présent, `null`, absent.** Les lecteurs de `FormValidation` regardent `TryGetProperty` puis
+  `ValueKind` : une clé absente n'est pas une clé à `null` (au `PATCH`, « inchangé » contre « effacer »).
+  Leurs messages et leur ordre : [`rest-validation.md`](rest-validation.md).
+- **Détacher.** Un `JsonElement` ne survit pas à son `JsonDocument` : le validateur remet au handler un
+  input détaché (valeurs C# des records de `State/Inputs.cs`, ou `JsonElement.Clone()` quand la donnée
+  est gardée telle quelle, comme `data` d'un callback ou les composants d'un modal).
+- **Échecs.** JSON mal formé, type incorrect, variante invalide, parties incohérentes : le validateur
+  les range dans `FormErrors` (chemin de champ) et le pipeline en fait l'erreur Discord ; le texte de
+  `JsonException` ne sort jamais. Une annulation se propage ; un défaut de métadonnées à l'écriture
+  est un bug du fake (exception, issue `Faulted`), pas une faute du bot.
+
+### Écarts entre le code et l'ADR 0006
+
+Aucun ne change la décision.
+
+- La règle 3 de l'ADR écrit une date comme `DateTimeOffset` UTC ; le DTO garde la chaîne `"O"` déjà
+  formatée (même octets : ISO 8601 avec décalage explicite, `+00:00`).
+- La règle 3 dit de ne pas recalculer la date depuis l'ID ; le `timestamp` d'un message est
+  `Snowflake.CreatedAt(Id)` (`MessageEntity.ToSnapshot`). Même valeur que l'horloge au commit pour un
+  ID alloué (il l'encode à la milliseconde), et l'ID explicite du seed est voulu par l'ADR 0004 : la
+  décision tient.
+- La règle 1 dit « un contexte interne » ; il y en a deux, `FakeDiscordJsonContext` (REST,
+  interactions, erreurs) et `GatewayJsonContext` (frames Gateway, M3-01).
+- `WhenWritingNull` vaut pour beaucoup de champs facultatifs, pas pour le seul `webhook_id` cité en
+  exemple. `webhook_id` n'existe pas encore sur `MessageResponse` (M2-15).
+
+## Sérialisation des salons
 
 Un salon de guilde a un DTO par **famille**, choisi par `ChannelWire.RenderGuildChannel` d'après
 `ChannelTraits.Of(kind).Family` (`Routes/Channels/ChannelWire.cs`, `Serialization/ChannelResponses.cs`).

@@ -40,9 +40,11 @@ Les ADR disent **pourquoi** une décision a été prise, et ne bougent plus une 
    matrices de parité. Le rapport de la tâche cite le fichier ; le `reviewer` vérifie qu'il est à
    jour. Un implementer dont le domaine a un fichier **créé** (colonne « État » ci-dessous) le
    met à jour, y compris pour une famille ou un sujet que le fichier ne couvre pas encore.
-   **Transition**, pour les seuls fichiers **à créer** (DOC-04) : l'implementer ne le crée pas ;
-   son rapport porte « fichier technique pas encore créé (DOC-04) » et met ce qu'il faudrait y
-   reporter dans « Tâches à créer ». Le `reviewer` ne compte alors pas de `[MAJOR]`.
+   **Transition**, pour le seul fichier **à créer**, `hosting.md` (rien de livré, API à décider
+   par M5-ADR-10) : l'implementer ne le crée pas ; l'`architect` en écrit les consignes « à
+   implémenter » avec l'ADR de M5-ADR-10, puis l'implementer le tient. D'ici là, son rapport porte
+   « fichier technique pas encore créé » et met ce qu'il faudrait y reporter dans « Tâches à
+   créer ». Le `reviewer` ne compte alors pas de `[MAJOR]`.
 3. **On cite des types, des méthodes et des fichiers, jamais des numéros de ligne** : ils
    périment au commit suivant.
 4. **On renvoie à l'ADR pour le « pourquoi »**, sans la recopier ni la résumer longuement.
@@ -60,23 +62,24 @@ Les ADR disent **pourquoi** une décision a été prise, et ne bougent plus une 
 
 ## Fichiers et responsables
 
-Les fichiers sont créés par les migrations DOC-02 à DOC-04 (roadmap, section « DOC »), puis
-tenus par les agents ci-dessous. Un fichier partagé (`state.md`) suit la règle de coordination
+Les fichiers ont été créés par les migrations DOC-02 à DOC-04 (roadmap, section « DOC »), puis
+sont tenus par les agents ci-dessous. Un fichier partagé (`state.md`) suit la règle de coordination
 n° 2 d'`AGENTS.md`, comme `State/` : deux tâches parallèles qui le touchent sont sérialisées.
-Un fichier créé ne couvre pas encore tout son domaine : la colonne « Contenu » dit ce qu'il
-couvre aujourd'hui et ce qui le rejoindra.
+Un fichier créé ne couvre pas forcément tout son domaine : la colonne « Contenu » dit ce qu'il
+couvre et ce qui est marqué « à implémenter ». `services.md` décrit un domaine encore sans code :
+il fixe ce que les tâches doivent construire.
 
 | Fichier | État | Contenu | Écrit par |
 | --- | --- | --- | --- |
-| [`rest-pipeline.md`](rest-pipeline.md) | créé (DOC-02) | table de routes, lecture de l'URI, résolution, étapes d'une tentative, portée (`RouteScope`), interception, en-têtes de quota, structure de `DiscordError` et de `FormErrors`, journal REST (`Recording/`, côté REST) et sa projection publique, sérialisation des salons (DTO par famille) ; à venir avec DOC-04 : règles générales de l'[ADR 0006](../adr/0006-wire-serialization.md) | `rest-implementer` |
-| [`rest-validation.md`](rest-validation.md) | créé (DOC-02) | ordre des refus, deux phases, lecteurs de `FormValidation` et messages exacts (dont ceux de `DiscordError`), `BASE_TYPE_CHOICES`, `type`, `parent_id`, `10014`, tableaux d'hypothèses et d'observations (dont celles de l'[ADR 0013](../adr/0013-channel-hierarchy-and-types.md) sur l'état et la Gateway des salons, gardées dans un seul tableau). Couvre aujourd'hui les salons et les règles communes ; les autres familles s'y ajoutent au fil des tâches de code | `rest-implementer` |
-| [`state.md`](state.md) | créé (DOC-02) | aujourd'hui les salons de guilde : types, traits, champs, opérations et ordre de refus, invariants, `position`, `StateFailure`, faits, lectures de portée, seed des salons ; verrou, `StateChange`, `GuildAccess`, `StateCaller`, Snowflakes, horloge, messages, interactions, salons privés : DOC-04 | `rest-implementer`, `gateway-implementer`, `interactions-implementer` (chacun pour ce que sa tâche change ; tâches parallèles qui le touchent sérialisées, comme `State/`) |
-| [`probe.md`](probe.md) | créé (DOC-03) | outil de sonde : commandes, fabrique unique, configuration, contrôles avant exécution, transport REST, modèle de scénario et exécution, capture Gateway, gardes, payloads de tiers, journal et masquage, tests, écarts avec l'[ADR 0015](../adr/0015-real-discord-probe-tool.md), à implémenter | `discord-prober` |
-| `assertions.md` | à créer (DOC-04) | assertions `Should…` (`Assertions/`, [ADR 0012](../adr/0012-agnostic-assertions.md)) : motif de route, message d'échec | `rest-implementer` |
-| `gateway.md` | à créer (DOC-04) | connexion en mémoire, sessions, pompe des faits, filtrage, barrières, commandes de test ; journal des frames (`Recording/`, côté Gateway) | `gateway-implementer` |
-| `interactions.md` | à créer (DOC-04) | requêtes, payload, voies de livraison, callbacks, règles d'état, `InteractionResult` | `interactions-implementer` |
-| `services.md` | à créer (DOC-04) | harnais `Enx.NetCord.Testing.Services` | `interactions-implementer` |
-| `hosting.md` | à créer (DOC-04) | `Enx.NetCord.Testing.Hosting`, signature des interactions HTTP | `interactions-implementer` |
+| [`rest-pipeline.md`](rest-pipeline.md) | créé | table de routes, lecture de l'URI, résolution, étapes d'une tentative, portée (`RouteScope`), interception, en-têtes de quota, structure de `DiscordError` et de `FormErrors`, journal REST (`Recording/`, côté REST) et sa projection publique, sérialisation (écrire, lire : [ADR 0006](../adr/0006-wire-serialization.md)) et DTO des salons par famille | `rest-implementer` |
+| [`rest-validation.md`](rest-validation.md) | créé | ordre des refus, deux phases, lecteurs de `FormValidation` et messages exacts (dont ceux de `DiscordError`), `BASE_TYPE_CHOICES`, `type`, `parent_id`, `10014`, tableaux d'hypothèses et d'observations (dont celles de l'[ADR 0013](../adr/0013-channel-hierarchy-and-types.md) sur l'état et la Gateway des salons, gardées dans un seul tableau). Couvre les salons et les règles communes ; les autres familles s'y ajoutent au fil des tâches de code ; les refus des routes à jeton d'une interaction sont dans `interactions.md` | `rest-implementer` |
+| [`state.md`](state.md) | créé | modèle et concurrence (verrou, dictionnaires, détachement, atomicité), Snowflakes, horloge, identité du bot, faits (`StateChange`), abonnement Gateway, `StateCaller` et `GuildAccess`, salons (types, traits, champs, opérations, invariants, `position`, `StateFailure`), lectures de portée, salons privés, guildes, propriétaire, membres, bans, messages, pins, réactions, interactions dans l'état (entité, éphémères, réponse initiale, signal de réveil), seed, hypothèses et écarts avec les ADR 0003, 0004, 0007, 0013 et 0014 | `rest-implementer`, `gateway-implementer`, `interactions-implementer` (chacun pour ce que sa tâche change ; tâches parallèles qui le touchent sérialisées, comme `State/`) |
+| [`interactions.md`](interactions.md) | créé | requêtes, payload unique, voies de livraison (directe livrée ; Gateway et HTTP à implémenter), réponse initiale, routes à jeton, `InteractionResult`, attentes et signal, écarts avec l'[ADR 0007](../adr/0007-interaction-model.md), à implémenter | `interactions-implementer` |
+| [`gateway.md`](gateway.md) | créé | connexion en mémoire, sessions, pompe des faits, filtrage, barrières, close codes, temps, clients ; journal des frames, `GUILD_CREATE` initiaux, traduction des faits, intents : à implémenter (M3-01B à M3-04) | `gateway-implementer` |
+| [`assertions.md`](assertions.md) | créé | assertions `Should…` (`Assertions/`, [ADR 0012](../adr/0012-agnostic-assertions.md)) : motif de route, message d'échec ; assertions sur `InteractionResult` et sur la Gateway : à implémenter | `rest-implementer` |
+| [`services.md`](services.md) | créé, **entièrement à implémenter** | harnais `Enx.NetCord.Testing.Services` : modèle interne et consignes pour M2-08, M2-09 et M3-09 (le projet ne contient que son `.csproj`) | `interactions-implementer` |
+| [`probe.md`](probe.md) | créé | outil de sonde : commandes, fabrique unique, configuration, contrôles avant exécution, transport REST, modèle de scénario et exécution, capture Gateway, gardes, payloads de tiers, journal et masquage, tests, écarts avec l'[ADR 0015](../adr/0015-real-discord-probe-tool.md), à implémenter | `discord-prober` |
+| `hosting.md` | **à créer** (rien de livré ; décision d'API en attente : M5-ADR-10) | `Enx.NetCord.Testing.Hosting`, signature des interactions HTTP | `interactions-implementer` |
 
 `DiscordError` est partagé entre deux fichiers : sa structure (fabriques, `FromStateFailure`,
 `FormErrors`) est dans [`rest-pipeline.md`](rest-pipeline.md#discorderror), ses messages exacts dans

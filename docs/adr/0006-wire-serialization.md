@@ -121,20 +121,8 @@ métadonnées en sortie est un bug du fake, pas une faute de requête du bot.
 ## API publique proposée
 
 **Aucune.** Les DTO, le contexte et les convertisseurs sont internes ; ni la façade
-(M1-ADR-04) ni le bot n'ont à fournir des `JsonSerializerOptions`. Squelette interne
-illustratif, sans implémentation ; `MessageResponse` désigne le DTO complet du fake :
-
-```csharp
-namespace Enx.NetCord.Testing.Serialization;
-
-/// <summary>Provides generated metadata for Discord wire payloads emitted by the fake.</summary>
-[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
-[JsonSerializable(typeof(MessageResponse))]
-[JsonSerializable(typeof(MessageResponse[]))]
-internal sealed partial class FakeDiscordJsonContext : JsonSerializerContext;
-```
-
-L'écriture utilise par exemple
+(M1-ADR-04) ni le bot n'ont à fournir des `JsonSerializerOptions`. Le contexte est source-generated
+en mode métadonnées, et l'écriture utilise par exemple
 `JsonSerializer.SerializeToUtf8Bytes(dto, FakeDiscordJsonContext.Default.MessageResponse)`.
 Pas de `Serialize(value)` sans métadonnées, de resolver réflexif, de construction de génériques
 à l'exécution ni d'accès aux membres internes de NetCord. `IsAotCompatible=true` et
