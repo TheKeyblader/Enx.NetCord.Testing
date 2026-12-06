@@ -342,7 +342,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   7. `PUT /channels/1/messages/$M/reactions/x/@me` (salon inexistant, emoji mal formé).
   8. (ajout M1-ADR-05C) `PUT /channels/$CH1/messages/1/reactions/x/@me` ;
      `PUT /channels/1/messages/abc/reactions/%F0%9F%91%8D/@me`.
-- **Résultat attendu** : 1 ⇒ 404 `10014` ×3, puis 204 ; 2 ⇒ `[]` ; 3 ⇒ 204 ; 4 ⇒ 400 `30010`, puis 204 ; 5 ⇒ 400 `50035` ; 6 ⇒ 204, deux réactions ; 7 ⇒ ~~400 `10014`~~ 404 `10003` (amendement 05C, E1) ; 8 ⇒ 400 `10014` (E3), 404 `10003` (E7).
+- **Résultat attendu** : 1 ⇒ 404 `10014` ×3, puis 204 ; 2 ⇒ `[]` ; 3 ⇒ 204 ; 4 ⇒ 400 `30010`, puis 204 ; 5 ⇒ 400 `50035` ; 6 ⇒ 204, deux réactions ; 7 ⇒ ~~400 `10014`~~ 404 `10003` (amendement 05C, E1) ; 8 ⇒ ~~400 `10014`~~ 404 `10014` (E3 ; le fake rend toujours 404 pour `10014`, `DiscordError.UnknownEmoji`, corrigé le 2026-12-06 après la relecture de MP-01B), 404 `10003` (E7).
 - **Si différent** : corriger `State/Reactions.cs` (parseur), `FakeDiscordState.Reactions.cs`, `ReactionValidators.cs`, `errors.md`, `rest.md` et les tests.
 - **Réponse** : _(à remplir)_
 
