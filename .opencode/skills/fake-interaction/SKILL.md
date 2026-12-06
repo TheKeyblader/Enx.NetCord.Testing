@@ -102,8 +102,8 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
     (`Interactions/InteractionResultApiTests.cs`, `…NeverResumesTheWaitInside…`).
 - **Pièges NetCord** :
   - `InteractionCallbackResponseResource` déréférence `resource` sans garde : `with_response`
-    sur 1/5/6/8/9 (sans `resource` selon la spec) ferait lever NetCord ; un 6/7 rend toujours le
-    message du composant, `response_message_loading` se lit dans les drapeaux du message (`LOADING`).
+    sur 1/5/6/8/9 (sans `resource` selon la spec) ferait lever NetCord. Comportement du fake (6/7,
+    `response_message_loading`) : `interactions.md`, « Particularités de NetCord et pièges de test ».
   - `MessageType.ApplicationCommand` (20) et `ContextMenuCommand` (23) ; `MessageFlags` n'a pas de
     `None` (`default`).
 - Messages d'interaction : un éphémère vit **hors de `_messages`** (`_ephemeralMessages`), sa place
