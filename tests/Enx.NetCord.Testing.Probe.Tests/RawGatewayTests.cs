@@ -503,16 +503,6 @@ public sealed class RawGatewayTests
         Assert.Contains("op 9", fixture.Expectations("4.b").Last()["observed_text"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 
-    private static async Task UntilAsync(Func<bool> condition)
-    {
-        for (var i = 0; i < 400 && !condition(); i++)
-        {
-            await Task.Delay(5, CancellationToken.None);
-        }
-
-        Assert.True(condition(), "the condition did not become true");
-    }
-
     private static async Task<(GatewayFixture Fixture, RawGatewayConnection Connection, ScriptedRawSocket Server)> OpenedAsync(int interval, RawHeartbeat heartbeat = RawHeartbeat.AutomaticBetweenExchanges)
     {
         var fixture = new GatewayFixture();
@@ -535,7 +525,7 @@ public sealed class RawGatewayTests
         fixture.Time.Advance(TimeSpan.FromMilliseconds(9_000));
         await socket.WaitForSentAsync(1, Ct);
         socket.Push(Wire.HeartbeatAck());
-        await UntilAsync(() => fixture.Journal.Of("gateway.frame").Count(f => f["dir"]!.GetValue<string>() == "in" && f["auto"] is not null) == 1);
+        await TestWait.UntilAsync(() => fixture.Journal.Of("gateway.frame").Count(f => f["dir"]!.GetValue<string>() == "in" && f["auto"] is not null) == 1);
 
         var beat = Sent(socket, 0);
         Assert.Equal(1, beat["op"]!.GetValue<int>());

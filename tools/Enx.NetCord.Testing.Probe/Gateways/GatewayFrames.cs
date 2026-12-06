@@ -44,17 +44,57 @@ internal sealed record GatewayFrame(string Text, int? Op, string? Type, long? Se
 
 /// <summary>
 /// What a Gateway entry may carry (ADR 0015 section 5): the payload of a frame of a guild outside the whitelist, or of a private
-/// message of an account the configuration does not name, is not written.
+/// dispatch (no <c>guild_id</c>) that concerns an account the configuration does not name, is not written.
 /// </summary>
+/// <remarks>
+/// The rule for a private dispatch is general, not a list of event names (MP-03D, UR-069), so that an event the list forgot (or one Discord
+/// adds) fails closed:
+/// <list type="number">
+/// <item>A dispatch that names an account the probe does not know (the bot and the configured accounts are known) is dropped
+/// (<c>foreign-dm</c>). An account is named by a user object (<c>id</c> and <c>username</c>, wherever it is nested: <c>author</c>,
+/// <c>user</c>, <c>recipients[]</c>, <c>mentions[]</c>, <c>referenced_message.author</c>…) or by one of the ID fields
+/// <see cref="AccountIdFields"/> (<c>user_id</c> of <c>TYPING_START</c> and of the reactions, <c>message_author_id</c>…).</item>
+/// <item>A dispatch that names no account but a private channel (<c>MESSAGE_DELETE</c>, <c>MESSAGE_DELETE_BULK</c>,
+/// <c>MESSAGE_REACTION_REMOVE_ALL</c>, <c>MESSAGE_REACTION_REMOVE_EMOJI</c>, <c>CHANNEL_PINS_UPDATE</c>…) says nothing about who the other
+/// party is: it is dropped (<c>unknown-private-channel</c>) unless that channel is known (<see cref="TrustChannel"/>: a channel of the
+/// configuration, one the run created, or learned from a kept dispatch that names a configured account and the channel). A dispatch of the
+/// bot alone (its own message) is kept and teaches nothing.</item>
+/// <item>A dispatch that names neither (<c>READY</c>, <c>RESUMED</c>…) is kept.</item>
+/// </list>
+/// <c>READY</c> and <c>RESUMED</c> are always kept: they say which session a connection has.
+/// </remarks>
 internal sealed class GatewayFramePrivacy(ProbeConfiguration configuration)
 {
+    /// <summary>The fields whose value is the ID of an account (a user object is recognized by its shape instead).</summary>
+    internal static readonly IReadOnlyList<string> AccountIdFields = ["user_id", "message_author_id", "author_id", "recipient_id", "owner_id", "inviter_id"];
+
+    private const int MaxDepth = 32;
+
     private readonly HashSet<string> _guilds = new(configuration.WhitelistedGuilds, StringComparer.Ordinal);
     private readonly HashSet<string> _accounts = new(configuration.ConfiguredUsers, StringComparer.Ordinal);
+    private readonly HashSet<string> _channels = new(configuration.ConfiguredChannels, StringComparer.Ordinal);
+    private readonly object _lock = new();
 
     /// <summary>The bot user, once known: its own messages are not a third party's.</summary>
     public string? BotId { get; set; }
 
-    /// <summary>The reason the payload is dropped (<c>foreign-guild</c>, <c>foreign-dm</c>), or <see langword="null"/> to keep it.</summary>
+    /// <summary>
+    /// Declares a channel the probe knows is not a third party's: a channel of the configuration (<c>Channels:*</c>), a channel the run created in a
+    /// guild of the whitelist (a Discord dispatch of a guild channel carries <c>guild_id</c>, but the probe does not depend on it to read its own
+    /// evidence), or a private channel it knows to be with its configured accounts only. The dispatches that name only that channel are kept.
+    /// </summary>
+    public void TrustChannel(string channelId)
+    {
+        lock (_lock)
+        {
+            _channels.Add(channelId);
+        }
+    }
+
+    /// <summary>
+    /// The reason the payload is dropped (<c>foreign-guild</c>, <c>foreign-dm</c>, <c>unknown-private-channel</c>), or <see langword="null"/>
+    /// to keep it. Idempotent: a kept dispatch of a configured account teaches its channel, calling it twice changes nothing more.
+    /// </summary>
     public string? DropReason(GatewayFrame frame)
     {
         if (frame.Op != 0 || frame.Data is not JsonObject data)
@@ -67,12 +107,89 @@ internal sealed class GatewayFramePrivacy(ProbeConfiguration configuration)
             return _guilds.Contains(guild) ? null : "foreign-guild";
         }
 
-        if (frame.Type is "MESSAGE_CREATE" or "MESSAGE_UPDATE" && data["author"] is JsonObject author && author["id"]?.ToString() is { } authorId)
+        if (frame.Type is "READY" or "RESUMED")
         {
-            return authorId == BotId || _accounts.Contains(authorId) ? null : "foreign-dm";
+            return null;
         }
 
-        return null;
+        var named = new HashSet<string>(StringComparer.Ordinal);
+        CollectAccounts(data, named, 0);
+        foreach (var account in named)
+        {
+            if (account != BotId && !_accounts.Contains(account))
+            {
+                return "foreign-dm";
+            }
+        }
+
+        var channel = ChannelOf(frame.Type, data);
+        if (named.Count > 0)
+        {
+            // Every named account is known. A configured one (not the bot alone) makes this channel a channel of the configuration.
+            if (channel is not null && named.Any(_accounts.Contains))
+            {
+                TrustChannel(channel);
+            }
+
+            return null;
+        }
+
+        if (channel is null)
+        {
+            return null;
+        }
+
+        // No account is named: nothing says who the other party is, so the channel must be one the probe knows.
+        lock (_lock)
+        {
+            return _channels.Contains(channel) ? null : "unknown-private-channel";
+        }
+    }
+
+    /// <summary>The private channel a dispatch is about: <c>channel_id</c>, or the <c>id</c> of a <c>CHANNEL_*</c> event.</summary>
+    private static string? ChannelOf(string? type, JsonObject data) =>
+        data["channel_id"]?.ToString()
+        ?? (type is not null && type.StartsWith("CHANNEL_", StringComparison.Ordinal) && type != "CHANNEL_PINS_UPDATE" ? data["id"]?.ToString() : null);
+
+    /// <summary>Collects the IDs of the accounts a payload names: user objects (<c>id</c> and <c>username</c> as strings) and the fields of <see cref="AccountIdFields"/>.</summary>
+    private static void CollectAccounts(JsonNode? node, HashSet<string> accounts, int depth)
+    {
+        if (depth > MaxDepth)
+        {
+            // Too deep to be read: treated as naming an unknown account (a dispatch of Discord is never this nested).
+            accounts.Add("<too-deep>");
+            return;
+        }
+
+        switch (node)
+        {
+            case JsonObject obj:
+                if (obj["id"] is JsonValue id && id.TryGetValue<string>(out var userId) && obj["username"] is JsonValue name && name.GetValueKind() == JsonValueKind.String)
+                {
+                    accounts.Add(userId);
+                }
+
+                foreach (var (key, child) in obj)
+                {
+                    if (child is JsonValue value && AccountIdFields.Contains(key) && value.TryGetValue<string>(out var fieldId))
+                    {
+                        accounts.Add(fieldId);
+                    }
+                    else
+                    {
+                        CollectAccounts(child, accounts, depth + 1);
+                    }
+                }
+
+                break;
+            case JsonArray array:
+                foreach (var child in array)
+                {
+                    CollectAccounts(child, accounts, depth + 1);
+                }
+
+                break;
+        }
     }
 
     /// <summary>True when a <c>GUILD_CREATE</c> names a guild outside the whitelist: the run stops.</summary>

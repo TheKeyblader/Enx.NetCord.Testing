@@ -362,6 +362,20 @@ internal sealed class ScriptedGatewayTransports : IProbeGatewayTransports
     }
 }
 
+/// <summary>Real-time polling of a condition another thread makes true (a journal entry written from a task the test does not hold).</summary>
+internal static class TestWait
+{
+    public static async Task UntilAsync(Func<bool> condition)
+    {
+        for (var i = 0; i < 400 && !condition(); i++)
+        {
+            await Task.Delay(5, CancellationToken.None);
+        }
+
+        Assert.True(condition(), "the condition did not become true");
+    }
+}
+
 /// <summary>
 /// Lets virtual time run while a task that waits on a <see cref="FakeTimeProvider"/> completes. Unlike <c>VirtualTime</c>, it gives the
 /// real threads (the readers of the scripted sockets) a real millisecond between two advances, so that a frame that is already on its

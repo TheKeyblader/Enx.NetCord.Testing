@@ -86,6 +86,9 @@ internal sealed partial class ProbeConfiguration
     /// <summary>Every <c>Users:*</c> value: the accounts the tool may message, and nothing else.</summary>
     public IReadOnlyList<string> ConfiguredUsers => [.. Section("Users").Select(p => p.Value)];
 
+    /// <summary>The channels the configuration names (<c>Channels:*</c>): channels of guilds, never private channels.</summary>
+    public IReadOnlyList<string> ConfiguredChannels => [.. Section("Channels").Select(p => p.Value)];
+
     /// <summary>The operator account, which the tool never bans or kicks.</summary>
     public string? Operator => Get("Users:Operator");
 
