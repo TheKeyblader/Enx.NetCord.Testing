@@ -90,8 +90,12 @@ dans le prompt).
 
 **Lot de documentation seule** (aucun fichier hors `docs/**`, `.opencode/**`, `AGENTS.md`,
 `README.md`) : les vérifications de build/tests/format ne sont pas exigées (vérifie plutôt les
-liens Markdown relatifs ajoutés) ; la revue se fait en **un passage**, et tes `[NIT]` sont
-corrigés par l'auteur sans nouvelle revue : un verdict `APPROVE` avec des NIT reste valable.
+liens Markdown relatifs ajoutés). **Régime rapide** : la revue se fait en **un passage** ; tes
+`[MINOR]` et `[NIT]` sont corrigés par l'auteur sans nouvelle revue (un verdict `APPROVE` avec
+des MINOR ou des NIT reste valable) ; un `[MAJOR]` ou un `[BLOCKER]` repasse en revue.
+Exclus du régime rapide (revue normale, en plusieurs passages si besoin) : un lot qui modifie
+un front matter `permissions:`, la liste blanche shell (`opencode.jsonc`) ou les règles de
+sûreté de la sonde (ADR 0015 § 7 et § 9, `discord-prober.md`, skill `discord-probe`).
 
 ## Shell
 
@@ -131,6 +135,10 @@ Ton shell est restreint à une liste blanche (git en lecture, `dotnet build/test
    - le fichier `docs/technical/<domaine>.md` du domaine décrit le code livré (types, ordre de
      validation, messages, hypothèses « à confirmer (UR-NNN) ») ; périmé ou non mis à jour ⇒
      `[MAJOR]` ; numéros de ligne ou historique (« révision », « avant / après ») ⇒ `[MINOR]` ;
+     **transition** : si le fichier du domaine n'existe pas encore (migrations DOC-02 à DOC-04),
+     l'implementer ne le crée pas ; son rapport porte « fichier technique pas encore créé
+     (DOC-0N) » et met ce qu'il faudrait y reporter dans « Tâches à créer » : pas de `[MAJOR]`
+     dans ce cas (un rapport qui omet les deux ⇒ `[MINOR]`) ;
    - une ADR **acceptée** modifiée hors « Statut » et « Remplacée par » ⇒ `[MAJOR]` (sauf
      migrations DOC-02 à DOC-04, qui en retirent le détail) ;
    - un écart code ↔ ADR qui ne change pas la décision ⇒ demander la mise à jour de

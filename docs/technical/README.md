@@ -38,7 +38,10 @@ Les ADR disent **pourquoi** une décision a été prise, et ne bougent plus une 
    domaine qui le possède ; les autres y renvoient.
 2. **Mis à jour dans la même tâche que le code**, par l'implementer du domaine, comme les
    matrices de parité. Le rapport de la tâche cite le fichier ; le `reviewer` vérifie qu'il est à
-   jour.
+   jour. **Transition** : tant que le fichier du domaine n'existe pas (migrations DOC-02 à
+   DOC-04), l'implementer ne le crée pas ; son rapport porte « fichier technique pas encore créé
+   (DOC-0N) » et met ce qu'il faudrait y reporter dans « Tâches à créer ». Le `reviewer` ne
+   compte alors pas de `[MAJOR]`.
 3. **On cite des types, des méthodes et des fichiers, jamais des numéros de ligne** : ils
    périment au commit suivant.
 4. **On renvoie à l'ADR pour le « pourquoi »**, sans la recopier ni la résumer longuement.
@@ -53,14 +56,16 @@ Les ADR disent **pourquoi** une décision a été prise, et ne bougent plus une 
 ## Fichiers et responsables
 
 Les fichiers sont créés par les migrations DOC-02 à DOC-04 (roadmap, section « DOC »), puis
-tenus par les agents ci-dessous.
+tenus par les agents ci-dessous. Un fichier partagé (`state.md`) suit la règle de coordination
+n° 2 d'`AGENTS.md`, comme `State/` : deux tâches parallèles qui le touchent sont sérialisées.
 
 | Fichier | Contenu | Écrit par |
 | --- | --- | --- |
-| `state.md` | `FakeDiscordState`, entités, verrou, `StateChange`, `GuildAccess`, `StateCaller`, Snowflakes, horloge, seed | `rest-implementer`, `gateway-implementer`, `interactions-implementer` (chacun pour ce que sa tâche change) |
-| `rest-pipeline.md` | `FakeRestRequestHandler`, table de routes, étapes du pipeline, portée (`RouteScope`), interception, journal, quotas | `rest-implementer` |
+| `state.md` | `FakeDiscordState`, entités, verrou, `StateChange`, `GuildAccess`, `StateCaller`, Snowflakes, horloge, seed | `rest-implementer`, `gateway-implementer`, `interactions-implementer` (chacun pour ce que sa tâche change ; tâches parallèles qui le touchent sérialisées, comme `State/`) |
+| `rest-pipeline.md` | `FakeRestRequestHandler`, table de routes, étapes du pipeline, portée (`RouteScope`), interception, quotas ; sérialisation (`Serialization/`, [ADR 0006](../adr/0006-wire-serialization.md)) ; journal REST (`Recording/`, côté REST) | `rest-implementer` |
 | `rest-validation.md` | validateurs, ordre de validation par route, arbre `errors`, messages exacts, tableaux d'hypothèses et d'observations | `rest-implementer` |
-| `gateway.md` | connexion en mémoire, sessions, pompe des faits, filtrage, barrières, commandes de test | `gateway-implementer` |
+| `assertions.md` | assertions `Should…` (`Assertions/`, [ADR 0012](../adr/0012-agnostic-assertions.md)) : motif de route, message d'échec | `rest-implementer` |
+| `gateway.md` | connexion en mémoire, sessions, pompe des faits, filtrage, barrières, commandes de test ; journal des frames (`Recording/`, côté Gateway) | `gateway-implementer` |
 | `interactions.md` | requêtes, payload, voies de livraison, callbacks, règles d'état, `InteractionResult` | `interactions-implementer` |
 | `services.md` | harnais `Enx.NetCord.Testing.Services` | `interactions-implementer` |
 | `hosting.md` | `Enx.NetCord.Testing.Hosting`, signature des interactions HTTP | `interactions-implementer` |

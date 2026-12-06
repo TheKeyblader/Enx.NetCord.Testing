@@ -30,10 +30,11 @@ lieu d'interrompre l'utilisateur. Ce qui mérite son regard est **consigné dans
 [`docs/user-review.md`](docs/user-review.md)**, qu'il traite à son rythme.
 
 - **Par défaut, décider** : choisir l'option la plus cohérente avec `docs/vision.md`, les ADR et
-  le comportement réel de Discord, la documenter (ADR ou section « Décisions » du rapport),
-  puis ajouter un point dans `docs/user-review.md` si l'utilisateur pourrait vouloir la
-  revoir (API publique, périmètre, compromis coût/qualité, contradiction spec ↔ NetCord). Une
-  décision révisable ne bloque jamais la tâche.
+  le comportement réel de Discord, la documenter (ADR pour une décision d'architecture,
+  `docs/technical/` ou section « Décisions » du rapport sinon), puis ajouter un point dans
+  `docs/user-review.md` si l'utilisateur pourrait vouloir la revoir (API publique, périmètre,
+  compromis coût/qualité, contradiction spec ↔ NetCord). Une décision révisable ne bloque
+  jamais la tâche.
 - **Tests manuels à faire** : quand un comportement du fake repose sur une hypothèse non
   vérifiable hors ligne (spec ou docs muettes ou contradictoires, comportement seulement
   rapporté par des tiers, ordre d'events, code d'erreur exact), implémenter l'hypothèse la
@@ -188,7 +189,7 @@ Agents (`.opencode/agents/`) :
 | `orchestrator` (primaire, défaut) | planifie, découpe, délègue, intègre, tient la roadmap | `docs/roadmap.md` |
 | `architect` | conçoit l'API publique et les seams, rédige les ADR (courtes, décision seulement) | `docs/adr/**`, `docs/architecture.md`, `docs/technical/**` |
 | `parity-auditor` | compare NetCord ↔ spec/docs Discord ↔ fake, met à jour les matrices | `docs/parity/**` |
-| `rest-implementer` | endpoints REST fake + état, seed, journal, assertions | `src/**/{Rest,State,Seed,Recording,Serialization,Assertions}/**`, `FakeDiscord*.cs`, `tools/*.py`, tests associés (dont `Architecture/`, `Interactions/` quand l'état change), skill `fake-rest-endpoint`, `docs/technical/{rest-pipeline,rest-validation,state}.md` |
+| `rest-implementer` | endpoints REST fake + état, seed, journal, assertions | `src/**/{Rest,State,Seed,Recording,Serialization,Assertions}/**`, `FakeDiscord*.cs`, `tools/*.py`, tests associés (dont `Architecture/`, `Interactions/` quand l'état change), skill `fake-rest-endpoint`, `docs/technical/{rest-pipeline,rest-validation,state,assertions}.md` |
 | `gateway-implementer` | faux WebSocket, handshake, dispatchs | `src/**/Gateway/**`, `State/**`, `Recording/**`, `Rest/Routes/Gateway/**` + `Rest/{RestRoutes,DiscordError}.cs`, `FakeDiscord*.cs`, tests associés, `gateway.md`/`rest.md`, skill `fake-gateway-event`, `docs/technical/{gateway,state}.md` |
 | `interactions-implementer` | builders d'interactions, réponses, harnais Services/Hosting | `src/**/Interactions/**`, `Rest/Routes/{Interactions,Webhooks}/**` + `Rest/{RestRoutes,DiscordError}.cs`, `State/**`, `Recording/**`, `src/Enx.NetCord.Testing.Services/**`, `src/Enx.NetCord.Testing.Hosting/**`, tests associés (dont `Architecture/`, `Conformance/Rest/`), `interactions.md`/`rest.md`, skill `fake-interaction`, `docs/technical/{interactions,services,hosting,state}.md` |
 | `test-engineer` | tests de conformité, samples, couverture | `tests/**` (sauf `Enx.NetCord.Testing.Probe.Tests/`), `samples/**` |
@@ -220,7 +221,10 @@ Règles de coordination :
    manuels à faire ; « aucun » sinon).
 5. « Fini » = build sans warning + tests verts + matrices à jour + fichier
    `docs/technical/<domaine>.md` à jour + XML docs + skill à jour si une convention nouvelle est
-   apparue + `reviewer` `APPROVE` (un `BLOCKED` n'en est pas un).
+   apparue + `reviewer` `APPROVE` (un `BLOCKED` n'en est pas un). Transition : tant que le
+   fichier technique du domaine n'existe pas (migrations DOC-02 à DOC-04), l'implementer ne le
+   crée pas ; son rapport porte « fichier technique pas encore créé (DOC-0N) » et met ce qu'il
+   faudrait y reporter dans « Tâches à créer ».
 6. **Permissions** : chaque agent n'édite que son périmètre (`permissions` de son fichier). On
    écrit avec `edit`/`write` ; un refus signale un fichier hors périmètre : ne jamais le
    contourner par le shell (`cat >`, `python3`, `sed -i`), mais s'arrêter et le signaler dans

@@ -130,7 +130,8 @@ les fichiers techniques de ton domaine : `docs/technical/interactions.md`, `serv
 - Mets à jour, dans la même tâche, le fichier technique du domaine touché
   (`docs/technical/interactions.md`, `services.md`, `hosting.md`, `state.md` si l'état change)
   pour qu'il décrive le code livré : réécris en place, cite types, méthodes et fichiers, jamais
-  de numéro de ligne (règles de `docs/technical/README.md`). Cite-le dans ton rapport.
+  de numéro de ligne (règles de `docs/technical/README.md`). Cite-le dans ton rapport. S'il
+  n'existe pas encore, ne le crée pas : règle de transition de « Fini » (`AGENTS.md`).
 
 - **ADR** : tu ne modifies pas `docs/adr/**` (ADR 0016). Un écart code ↔ ADR qui ne change pas
   la décision se décrit dans le fichier technique ; un écart qui change la décision se signale

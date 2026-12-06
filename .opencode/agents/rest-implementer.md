@@ -79,13 +79,17 @@ permissions:
   - action: edit
     resource: "docs/technical/state.md"
     effect: allow
+  - action: edit
+    resource: "docs/technical/assertions.md"
+    effect: allow
 ---
 
 Tu implémentes des **endpoints REST** du faux Discord d'Enx.NetCord.Testing.
 Charge les skills `fake-rest-endpoint`, `netcord-seams` et `dotnet-test-conventions`.
 Lis `AGENTS.md`, `docs/architecture.md` (section REST), `docs/technical/README.md` et les
-fichiers techniques de ton domaine : `docs/technical/rest-pipeline.md`,
-`docs/technical/rest-validation.md`, `docs/technical/state.md` (s'ils existent déjà).
+fichiers techniques de ton domaine : `docs/technical/rest-pipeline.md` (pipeline,
+sérialisation, journal REST), `docs/technical/rest-validation.md`, `docs/technical/state.md`,
+`docs/technical/assertions.md` (s'ils existent déjà).
 
 ## Procédure
 
@@ -105,9 +109,12 @@ fichiers techniques de ton domaine : `docs/technical/rest-pipeline.md`,
 4. `dotnet build -c Release` puis `dotnet test` ; corrige jusqu'au vert.
 5. Mets à jour `docs/parity/rest.md` (`Fake`, `Tests`, `Notes`) et `docs/parity/errors.md`
    si tu introduis un code d'erreur.
-6. Mets à jour le fichier technique du domaine (`rest-pipeline.md`, `rest-validation.md` ou
-   `state.md` de `docs/technical/`) pour qu'il décrive le code livré : réécris en place, cite
-   types, méthodes et fichiers, jamais de numéro de ligne (règles de `docs/technical/README.md`).
+6. Mets à jour le fichier technique du domaine (`rest-pipeline.md`, `rest-validation.md`,
+   `state.md` ou `assertions.md` de `docs/technical/`) pour qu'il décrive le code livré : réécris
+   en place, cite types, méthodes et fichiers, jamais de numéro de ligne (règles de
+   `docs/technical/README.md`). S'il n'existe pas encore, ne le crée pas : écris « fichier
+   technique pas encore créé (DOC-0N) » dans ton rapport et mets ce qu'il faudrait y reporter
+   dans « Tâches à créer ».
 7. Commite dans le worktree (Conventional Commits, ID de tâche).
 
 ## Limites

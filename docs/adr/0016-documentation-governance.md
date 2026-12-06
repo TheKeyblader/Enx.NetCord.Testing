@@ -54,8 +54,13 @@ y verser la conception interne les alourdit, et mélange « comment ajouter » e
    `docs/technical/`.
 5. `architecture.md` donne la vue d'ensemble et renvoie aux ADR ; un amendement s'y résume en une
    ou deux lignes au plus. Les skills renvoient à `docs/technical/` au lieu de recopier.
-6. Un lot de documentation seule est relu en un passage ; ses NIT sont corrigés par l'auteur sans
-   nouvelle revue.
+6. Un lot de documentation seule est relu en un passage ; ses MINOR et NIT sont corrigés par
+   l'auteur sans nouvelle revue. Ce régime ne vaut pas pour un lot qui touche aux permissions
+   des agents, à la liste blanche shell ou aux règles de sûreté de la sonde.
+
+## API publique proposée
+
+Aucune.
 
 ## Conséquences
 
@@ -69,4 +74,6 @@ y verser la conception interne les alourdit, et mélange « comment ajouter » e
   ADR acceptée ce qui n'est pas une décision.
 - M1-ADR-05H est redéfinie : les sondes du 2026-12-06 vont dans `docs/technical/` ; seule la règle
   générale d'UR-074 donne un amendement court de l'ADR 0005.
+- Suite à créer : DOC-05, alléger les skills en remplaçant le détail recopié par des renvois à
+  `docs/technical/`.
 - Aucun impact sur les matrices de parité.

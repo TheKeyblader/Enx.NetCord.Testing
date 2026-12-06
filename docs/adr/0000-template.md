@@ -1,14 +1,16 @@
 # NNNN — Titre court de la décision
 
-> **Format** ([ADR 0016](0016-documentation-governance.md)) : une ADR porte une **décision**, pas
-> son implémentation. ~300 lignes au plus. Pas de signatures internes, de numéros de ligne, de
-> sorties d'outils, de consignes d'implémentation ni de statuts d'hypothèses : ils vont dans
-> [`docs/technical/`](../technical/README.md), les matrices de parité et `docs/user-review.md`.
->
-> **Une ADR acceptée est figée** : seuls « Statut » et « Remplacée par » changent. Une nouvelle
-> décision donne une nouvelle ADR (qui remplace l'ancienne) ou un amendement (format en bas de ce
-> modèle). Jamais de mise à jour pour décrire le code livré : un écart code ↔ ADR qui ne change
-> pas la décision se note dans `docs/technical/`.
+<!--
+Format (ADR 0016, docs/adr/0016-documentation-governance.md) : une ADR porte une décision, pas
+son implémentation. ~300 lignes au plus. Pas de signatures internes, de numéros de ligne, de
+sorties d'outils, de consignes d'implémentation ni de statuts d'hypothèses : ils vont dans
+docs/technical/ (voir docs/technical/README.md), les matrices de parité et docs/user-review.md.
+
+Une ADR acceptée est figée : seuls « Statut » et « Remplacée par » changent. Une nouvelle
+décision donne une nouvelle ADR (qui remplace l'ancienne) ou un amendement (format en bas de ce
+modèle). Jamais de mise à jour pour décrire le code livré : un écart code ↔ ADR qui ne change
+pas la décision se note dans docs/technical/.
+-->
 
 - **Statut** : Proposée | Acceptée | Remplacée par NNNN | Abandonnée
 - **Date** : AAAA-MM-JJ
