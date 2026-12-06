@@ -1115,9 +1115,14 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   5. Une URI Gateway refusée arrête la run (au lieu d'une étape `inconclusive`).
 - **Réponse** : _(à remplir)_
 
+## Traités
+
+> Lot du 2026-12-06 (2) : les cinq décisions issues des sondes du jour (UR-070 à UR-074) ont été
+> validées en session telles que recommandées.
+
 ### UR-070 — Réactions : un emoji personnalisé doit exister, donc seed d'emojis de guilde (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-06)
 - **Origine** : analyse de la sonde UR-014 (2026-12-06), étape 3 ; tâches M4-ADR-04A, M4-REST-04A
 - **Concerne** : `rest.md` `PUT …/reactions/{emoji_name}/@me` ; `errors.md` `10014` ; seed
   `channel.Reaction(message, "wave:123…")` ; tests `AddReactionTests`, `SeedReactionTests`,
@@ -1127,11 +1132,11 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   (`guild.Emoji(name)`, nom indicatif) : un test de bot qui réagit avec `wave:123…` sans seed
   d'emoji échouera. Recommandé : l'imposer (fidélité), via un ADR de l'architecte (M4-ADR-04A)
   avant M4-REST-04A ; jusque-là, le fake continue d'accepter tout `name:id` bien formé.
-- **Réponse** : _(à remplir)_
+- **Réponse** : validé en session le 2026-12-06, tel que recommandé.
 
 ### UR-071 — Réactions : reconnaître un emoji Unicode sans table d'emojis (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-06)
 - **Origine** : analyse de la sonde UR-014 (2026-12-06), étape 6 ; tâche PAR-ERR-05A
 - **Concerne** : `State/Reactions.cs` (`ReactionEmoji.TryParse`) ; `errors.md` `10014`
 - **Décision** : Discord refuse `é` (400 `10014`) : il a une vraie table d'emojis. Le fake n'en
@@ -1139,31 +1144,31 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   garder le reste (symboles, `FE0F`, ZWJ, keycaps). Heuristique : faux positifs possibles (`€`
   accepté). Alternative : embarquer la table de l'emoji set Unicode (taille, mises à jour).
   `日本` et les ASCII seuls restent à observer (MP-UR014B).
-- **Réponse** : _(à remplir)_
+- **Réponse** : validé en session le 2026-12-06, tel que recommandé.
 
 ### UR-072 — Réactions : statut de `10014` hors `PUT` (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-06)
 - **Origine** : analyse de la sonde UR-014 (2026-12-06) ; tâches PAR-ERR-05A, MP-UR014B
 - **Concerne** : `errors.md` `10014` ; `GET`/`DELETE …/reactions/{emoji_name}…`
 - **Décision** : `10014` est observé en **400** sur le `PUT` seulement. Le fake passera le `PUT` à
   400 et laissera `GET` et les `DELETE` en 404 jusqu'à leur observation (MP-UR014B), plutôt que
   d'étendre le 400 partout par cohérence.
-- **Réponse** : _(à remplir)_
+- **Réponse** : validé en session le 2026-12-06, tel que recommandé.
 
 ### UR-073 — Gateway : accepter la v9 comme Discord (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-06)
 - **Origine** : analyse de la sonde UR-039 (2026-12-06), étape 13 ; ADR 0009 § 1 ; tâche M3-01C
 - **Concerne** : `gateway.md` `4012` ; `FakeGatewayServer` (ouverture) ; test `Open_ApiVersion9_…`
 - **Décision** : Discord accepte `?v=9` (`HELLO`, puis `READY` avec `v` = 9). Recommandé : le fake
   accepte `v=9` comme `v=10` (`READY.v` = 9) et garde 4012 pour les autres valeurs, ce qui retire
   un écart assumé de l'ADR 0009 sans coût. À consigner par l'amendement de M3-01C.
-- **Réponse** : _(à remplir)_
+- **Réponse** : validé en session le 2026-12-06, tel que recommandé.
 
 ### UR-074 — Validation : une erreur de conversion coupe les contraintes, sur toutes les routes (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-06)
 - **Origine** : analyse de la sonde UR-004, 3ᵉ exécution (2026-12-06), étape 6.j ; tâches
   M1-ADR-05H, PAR-ERR-03H, MP-UR004E
 - **Concerne** : `errors.md` `50035` ; `Rest/FormValidation.cs` (`FormErrors`), tous les validateurs de corps
@@ -1173,9 +1178,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   salons, à confirmer (UR-004, MP-UR004E) ». Risque : une route qui réunit aujourd'hui conversion
   et contraintes change de réponse sans observation propre. Restent à observer : deux conversions
   réunies, `BOOLEAN_TYPE_CONVERT` qui coupe ou non.
-- **Réponse** : _(à remplir)_
-
-## Traités
+- **Réponse** : validé en session le 2026-12-06, tel que recommandé.
 
 ### UR-008 — Lot A : parent et suppression de catégorie (`test-manuel`)
 
