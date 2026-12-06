@@ -299,6 +299,40 @@ sont supprimés aussi, à l'envers, avant le salon temporaire ; si une fermeture
 dans le journal et le résumé. E13 (`X-RateLimit-Remaining` aux étapes 404/403) n'a pas d'étape : les `rest`
 du JSONL portent déjà `response_headers` (`X-RateLimit-*`), l'analyse les relit.
 
+### Ajouts de MP-01B (UR-011, UR-014)
+
+Trois ajouts au langage, et la façon de traiter une précondition que le bot ne crée pas seul.
+- **Corps tableau** : `JsonPath` accepte un index de tête (`[0].id`, `[5]`, `[0].author.id`), pour `GET …/messages` et
+  `GET …/reactions/{emoji}` qui répondent un tableau racine ; `Capture("[0].id", out var x)` fonctionne. Un index de tête sur un
+  corps objet est « absent » (jamais une erreur) ; `Json.Absent` sur `[0]` dit « liste vide ».
+- **Identifiant dans la requête** : `Query("around", m4)` prend un `Ref` (jamais un ID littéral, qui reste refusé) ; il est
+  résolu à l'exécution, envoyé **après** les `Query(nom, "texte")`, et affiché `?limit=5&around={m4}` par `plan`. Un `Ref`
+  capturé par une étape suivante est une erreur de plan.
+- **Corps trop long** : `Json(ProbeJson.FromLiteral(unJsonObject.ToJsonString()))` (le gestionnaire interpolé n'accepte pas de
+  chaîne en trou). `plan` abrège toute suite de 64 caractères identiques ou plus en `<'d' x 4096>` (`PlanRenderer.Abbreviate`) :
+  la longueur reste dans le rendu, donc dans l'empreinte.
+- **Route avec un segment encodé** (emoji `%F0%9F%91%8D`) : `ProbeRoute.From("/channels/", ch, "/messages/", m, "/reactions/",
+  Uri.EscapeDataString(emoji), "/@me")`, car un trou d'une route interpolée n'accepte que des `Ref`. Un emoji personnalisé
+  inexistant s'écrit `wave:{scenario.Unknown}` (le trou suit un littéral) : l'ID `1`.
+- **Étapes `0.x`** : ce que la procédure suppose (« un DM où l'opérateur a écrit », « un message `$M` du bot ») s'écrit en
+  étapes `0.a`, `0.b`… avant l'étape 1, avec ses `Capture`/`Cleanup` ; elles ne sont pas un écart. **`--steps 3` ne les lance
+  pas** : un relancement partiel doit les inclure (`--steps 0,3`), sinon les étapes qui en dépendent sont `inconclusive`.
+- **Précondition qu'on ne peut pas créer** (message d'un tiers, salon forum/media/annonces d'une guilde Community) : pas de clé de
+  configuration facultative (une clé de `requires` absente fait refuser tout le run). L'étape qui la lit est une capture
+  (`Capture` ou `CaptureIfCreated`) ; si elle échoue, les étapes qui en dépendent sont `inconclusive` d'elles-mêmes
+  (`UnresolvedException`). Pour une création refusée dans une guilde non Community, l'alternative nommée
+  `guild without the Community feature` (un `mismatch` connu, pas une régression). Une précondition vérifiable
+  (`0.b` : le message du haut du DM est de `$Operator`) est une attente : si elle est fausse, c'est `0.b` qui est en `mismatch`.
+- Un message trop ancien (> 14 jours) ne se crée pas : le scénario envoie le snowflake `1` (un ID de 2015 qui ne nomme aucun
+  message) et le dit dans un `Deviation`.
+
+**Résultat attendu d'un run complet d'UR-011** (guilde `$G1` sans Community, DM où `$Operator` a écrit en dernier) : 4.c est
+`inconclusive` (pièce jointe : multipart, MP-04) ; 9.b, 9.c et 9.d sont 3 `mismatch` connus (alternative « guild without the
+Community feature ») et 9.f, 9.g, 9.i, 9.k, 9.l, 9.m sont `inconclusive` (leurs salons n'existent pas). Dans une guilde Community, seul 4.c
+est `inconclusive`. **UR-014** : aucune étape non automatisée ; tout `mismatch` est à analyser (les alternatives nommées disent ce que
+le point imaginait). Point d'attention du point UR-014 : son résultat attendu écrit `400 10014` pour les étapes 7 et 8, alors que le
+fake et son hypothèse 1 disent `404 10014` ; le scénario attend 404 et nomme 400 en alternative.
+
 ### Commandes de test et de relecture
 
 ```bash
