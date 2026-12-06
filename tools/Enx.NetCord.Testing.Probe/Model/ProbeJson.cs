@@ -28,7 +28,10 @@ internal sealed class ProbeJson
     /// <summary>The references the body uses.</summary>
     public IEnumerable<Ref> References => _parts.Where(p => p.Reference is not null).Select(p => p.Reference!);
 
-    /// <summary>Builds a body from literal JSON, for the tool's own requests.</summary>
+    /// <summary>
+    /// Builds a body from literal JSON, without any <see cref="Ref"/>: for the tool's own requests, and for a scenario whose body is
+    /// built in code (an oversized embed). A literal ID of 15 digits or more is still refused, by <see cref="ParseForPlan"/>.
+    /// </summary>
     internal static ProbeJson FromLiteral(string json)
     {
         var body = new ProbeJson(json.Length, 0);

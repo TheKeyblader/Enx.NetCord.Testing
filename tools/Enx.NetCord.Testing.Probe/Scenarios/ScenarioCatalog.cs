@@ -12,6 +12,8 @@ internal sealed class ScenarioCatalog
     public static ScenarioCatalog Default { get; } = new(
     [
         new Ur004PatchChannel(),
+        new Ur011Messages(),
+        new Ur014Reactions(),
     ]);
 
     /// <summary>Every scenario, by identifier.</summary>

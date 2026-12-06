@@ -9,7 +9,7 @@ using Enx.NetCord.Testing.Probe.Model;
 namespace Enx.NetCord.Testing.Probe.Plan;
 
 /// <summary>Renders a plan as text, and computes its hash. Offline: no configuration, no token.</summary>
-internal static class PlanRenderer
+internal static partial class PlanRenderer
 {
     private const string Indent = "     ";
 
@@ -144,21 +144,22 @@ internal static class PlanRenderer
     internal static string RenderRequest(ProbeRequestSpec request)
     {
         var text = $"{request.Method.Method} {request.Route.Render()}";
-        if (request.Query.Count > 0)
+        var query = request.Query.Select(q => $"{q.Key}={q.Value}").Concat((request.RefQuery ?? []).Select(q => $"{q.Key}={q.Value.Label}")).ToList();
+        if (query.Count > 0)
         {
-            text += "?" + string.Join('&', request.Query.Select(q => $"{q.Key}={q.Value}"));
+            text += "?" + string.Join('&', query);
         }
 
         if (request.Body is { } body)
         {
             var node = body.ParseForPlan();
             node = RequestDefaults.WithAllowedMentions(request.Method, request.Route.Template, node, request.KeepAllowedMentions);
-            text += "  " + node?.ToJsonString(CompactOptions);
+            text += "  " + Abbreviate(node?.ToJsonString(CompactOptions) ?? string.Empty);
         }
 
         if (request.RawBody is { } raw)
         {
-            text += "  raw " + JsonSerializer.Serialize(raw, CompactOptions);
+            text += "  raw " + Abbreviate(JsonSerializer.Serialize(raw, CompactOptions));
         }
 
         if (request.Auth != ProbeAuth.Bot)
@@ -173,6 +174,16 @@ internal static class PlanRenderer
 
         return text;
     }
+
+    /// <summary>
+    /// Shortens the long runs of one character a body is padded with (an embed over the 6000-character budget): a run of 64
+    /// characters or more shows as <c>&lt;'d' x 4096&gt;</c>. The plan keeps the length, so its hash still follows the body.
+    /// </summary>
+    internal static string Abbreviate(string text) =>
+        Run().Replace(text, match => $"<'{match.Groups["c"].Value}' x {match.Length.ToString(CultureInfo.InvariantCulture)}>");
+
+    [GeneratedRegex(@"(?<c>[^\\])\k<c>{63,}", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
+    private static partial Regex Run();
 
     private static readonly JsonSerializerOptions CompactOptions = new() { WriteIndented = false, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 }

@@ -175,6 +175,11 @@ internal sealed partial class ScenarioBuilder
                         yield return reference;
                     }
                 }
+
+                foreach (var (_, reference) in request.RefQuery ?? [])
+                {
+                    yield return reference;
+                }
             }
         }
     }
@@ -197,6 +202,7 @@ internal sealed partial class StepBuilder
     private readonly List<CaptureSpec> _captures = new();
     private readonly List<ObserveSpec> _observes = new();
     private readonly List<KeyValuePair<string, string>> _query = new();
+    private readonly List<KeyValuePair<string, Ref>> _refQuery = new();
     private readonly List<KeyValuePair<string, string>> _headers = new();
     private StepTrigger? _trigger;
     private HttpMethod? _method;
@@ -300,6 +306,14 @@ internal sealed partial class StepBuilder
         }
 
         _query.Add(new(name, value));
+        return this;
+    }
+
+    /// <summary>A query parameter whose value is an identifier (<c>around</c>, <c>before</c>): a reference, never a literal ID.</summary>
+    public StepBuilder Query(string name, Ref value)
+    {
+        CheckDefined([value]);
+        _refQuery.Add(new(name, value));
         return this;
     }
 
@@ -408,7 +422,7 @@ internal sealed partial class StepBuilder
         ProbeRequestSpec? request = null;
         if (_trigger == StepTrigger.Rest)
         {
-            request = new ProbeRequestSpec(_method!, _route!, _body, _auth, [.. _query], [.. _headers], _keepAllowedMentions, _rawBody);
+            request = new ProbeRequestSpec(_method!, _route!, _body, _auth, [.. _query], [.. _headers], _keepAllowedMentions, _rawBody, [.. _refQuery]);
         }
 
         if (_cleanup is not null && _trigger != StepTrigger.Rest)

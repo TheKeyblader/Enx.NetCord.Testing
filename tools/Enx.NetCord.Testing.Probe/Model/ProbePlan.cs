@@ -35,6 +35,7 @@ internal enum StepTrigger
 /// <param name="Headers">Extra request headers, in order.</param>
 /// <param name="KeepAllowedMentions">When <see langword="true"/>, the default <c>allowed_mentions</c> is not added.</param>
 /// <param name="RawBody">A body sent as is, which may not be JSON (a request whose malformed body is the point); never together with <paramref name="Body"/>.</param>
+/// <param name="RefQuery">Query parameters whose value is an identifier (a message to read around), resolved at run time and sent after <paramref name="Query"/>.</param>
 internal sealed record ProbeRequestSpec(
     HttpMethod Method,
     ProbeRoute Route,
@@ -43,7 +44,8 @@ internal sealed record ProbeRequestSpec(
     IReadOnlyList<KeyValuePair<string, string>> Query,
     IReadOnlyList<KeyValuePair<string, string>> Headers,
     bool KeepAllowedMentions,
-    string? RawBody = null);
+    string? RawBody = null,
+    IReadOnlyList<KeyValuePair<string, Ref>>? RefQuery = null);
 
 /// <summary>A value kept from a response.</summary>
 /// <param name="Path">Dotted path in the response body.</param>
