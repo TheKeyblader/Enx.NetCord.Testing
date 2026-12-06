@@ -11,9 +11,13 @@ internal sealed class ScenarioCatalog
     /// <summary>The scenarios of the repository.</summary>
     public static ScenarioCatalog Default { get; } = new(
     [
+        new Ur002BotGuild(),
         new Ur004PatchChannel(),
+        new Ur008CategoryParent(),
         new Ur011Messages(),
         new Ur014Reactions(),
+        new Ur017Pins(),
+        new Ur039GatewaySession(),
     ]);
 
     /// <summary>Every scenario, by identifier.</summary>

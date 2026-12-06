@@ -91,7 +91,8 @@ internal sealed record ProbeStep(
     ProbeRequestSpec? Cleanup = null,
     GatewayHandle? Handle = null,
     RawExchange? Exchange = null,
-    DispatchSpec? Dispatches = null);
+    DispatchSpec? Dispatches = null,
+    SeriesSpec? Series = null);
 
 /// <summary>A resource the run creates before step 1, and how it is removed.</summary>
 /// <param name="Kind">The kind (<c>channel</c>).</param>

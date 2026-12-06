@@ -33,6 +33,7 @@ internal sealed class GatewaySession
     private readonly IJournal _journal;
     private readonly Dictionary<GatewayHandle, ConnectedHandle> _handles = new();
     private readonly Dictionary<RawGatewayHandle, RawGatewayConnection> _raws = new();
+    private bool _compressionReported;
 
     /// <summary>Creates the Gateway part of a run.</summary>
     public GatewaySession(GatewayRuntime runtime, IJournal journal, Redactor redactor)
@@ -72,7 +73,7 @@ internal sealed class GatewaySession
             if (failure is null)
             {
                 connected.Connected = true;
-                return (Verdict.Observed, null);
+                return ReportCompression(step, capture, mode);
             }
 
             // Nothing at all came in: the real Gateway may refuse compress=uncompressed (UR-060). Once, try NetCord's zlib stream.
@@ -92,6 +93,43 @@ internal sealed class GatewaySession
         }
 
         return (Verdict.Inconclusive, failure);
+    }
+
+    /// <summary>
+    /// UR-060, checked by the first connection of the run: the real Gateway accepted <c>compress=uncompressed</c>, so that <c>HELLO</c>
+    /// then <c>READY</c> arrived as JSON text with no closing. The later connections add nothing to it.
+    /// </summary>
+    private (Verdict Verdict, string? Reason) ReportCompression(ProbeStep step, HandleCapture capture, GatewayCompressionMode mode)
+    {
+        if (_compressionReported)
+        {
+            return (Verdict.Observed, null);
+        }
+
+        _compressionReported = true;
+        var frames = capture.FramesSince(new CaptureMark(0, 0)).ToList();
+        var hello = frames.FindIndex(f => f.Frame.Op == 10);
+        var ready = frames.FindIndex(f => f.Frame is { Op: 0, Type: "READY" });
+        var closes = capture.AllCloses().Count(c => c.By == "server");
+        var accepted = mode == GatewayCompressionMode.Uncompressed && hello >= 0 && ready > hello && closes == 0;
+        var observed = mode == GatewayCompressionMode.ZLibStream
+            ? "compress=uncompressed was refused: the zlib stream of NetCord was used instead"
+            : accepted
+                ? "HELLO then READY arrived as JSON text, no closing"
+                : $"HELLO at {(hello >= 0 ? hello.ToString(CultureInfo.InvariantCulture) : "never")}, READY at {(ready >= 0 ? ready.ToString(CultureInfo.InvariantCulture) : "never")}, {closes} closing(s) by the server";
+        var verdict = accepted ? Verdict.Match : Verdict.Mismatch;
+        var reason = accepted ? null : "the real Gateway did not behave as compress=uncompressed (UR-060) assumes";
+        _journal.Write("expectation", step.Number, new JsonObject
+        {
+            ["subject"] = "gateway.compression",
+            ["handle"] = capture.Label,
+            ["expected_text"] = "compress=uncompressed accepted (UR-060): HELLO then READY in JSON text, no closing",
+            ["observed_text"] = observed,
+            ["verdict"] = verdict.ToJournal(),
+            ["reason"] = reason,
+            ["evidence"] = new JsonArray([.. new[] { hello, ready }.Where(i => i >= 0).Select(i => (JsonNode?)JsonValue.Create(frames[i].JournalSeq))]),
+        });
+        return (verdict, reason);
     }
 
     /// <summary>Closes the client of a handle and waits for its connections to end.</summary>

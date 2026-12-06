@@ -74,7 +74,11 @@ internal static class CostAnalyzer
             identify += step.Exchange?.IdentifyCount ?? 0;
 
             // A window of dispatches lasts at least its silence; an exchange waits for what it provokes.
-            waits += step.Dispatches?.Expectation.Quiet ?? TimeSpan.Zero;
+            if (step.Trigger != StepTrigger.NotAutomated)
+            {
+                waits += step.Dispatches?.Expectation.Quiet ?? TimeSpan.Zero;
+            }
+
             waits += step.Exchange is { } exchange
                 ? exchange.Actions.OfType<RawAction.Collect>().Aggregate(TimeSpan.Zero, (sum, c) => sum + c.Duration)
                     + exchange.Actions.OfType<RawAction.Expect>().Where(e => e.Expectation.Kind == FrameKind.Quiet).Aggregate(TimeSpan.Zero, (sum, e) => sum + e.Expectation.Duration)
@@ -83,6 +87,11 @@ internal static class CostAnalyzer
             if (step.Cleanup is not null)
             {
                 requests++;
+            }
+
+            if (step.Series is { } series)
+            {
+                requests += series.Count - 1 + series.CleanupEach.Count;
             }
 
             if (step.Request is { } request)

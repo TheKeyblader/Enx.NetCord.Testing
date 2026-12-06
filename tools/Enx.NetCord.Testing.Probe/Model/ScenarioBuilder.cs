@@ -320,6 +320,12 @@ internal sealed partial class StepBuilder
     private GatewayHandle? _handle;
     private RawExchange? _exchange;
     private DispatchSpec? _dispatches;
+    private int _times;
+    private List<ProbeRequestSpec>? _perItem;
+    private RestExpectation? _last;
+    private RefList? _captureList;
+    private string? _captureEachPath;
+    private List<ProbeRequestSpec>? _cleanupEach;
 
     internal StepBuilder(ScenarioBuilder scenario, string number, string title, int index)
     {
@@ -377,6 +383,99 @@ internal sealed partial class StepBuilder
         return this;
     }
 
+    /// <summary>
+    /// Sends the request of the step <paramref name="count"/> times in a row (251 messages): the same route, the same body. The step has
+    /// one expectation for the iterations (<see cref="Expect"/>) and may have another for the last (<see cref="ExpectLast"/>).
+    /// </summary>
+    public StepBuilder Times(int count)
+    {
+        if (count < 2 || count > 1000)
+        {
+            throw new ScenarioException($"Step {Number}: a series repeats 2 to 1000 times, not {count}.");
+        }
+
+        if (_trigger != StepTrigger.Rest || _times != 0)
+        {
+            throw new ScenarioException($"Step {Number}: Times follows a single Rest.");
+        }
+
+        _times = count;
+        return this;
+    }
+
+    /// <summary>
+    /// Sends a request for each item of a list captured by an earlier step (<c>PUT …/pins/{item}</c> for each message).
+    /// <paramref name="route"/> builds the route of one item.
+    /// </summary>
+    public StepBuilder ForEach(HttpMethod method, RefList items, Func<Ref, ProbeRoute> route, ProbeAuth auth = ProbeAuth.Bot)
+    {
+        SetTrigger(StepTrigger.Rest);
+        _perItem = [];
+        foreach (var item in items.Items)
+        {
+            var itemRoute = route(item);
+            itemRoute.Validate();
+            CheckDefined(itemRoute.Parts.OfType<RoutePart.Reference>().Select(r => r.Value));
+            _perItem.Add(new ProbeRequestSpec(method, itemRoute, null, auth, [], [], false));
+        }
+
+        _method = method;
+        _route = _perItem[0].Route;
+        _auth = auth;
+        _times = items.Count;
+        return this;
+    }
+
+    /// <summary>
+    /// Keeps the string at <paramref name="path"/> of each response that created something (a 2xx) in a list, one item per iteration. A
+    /// refusal (the 51st channel of a category) is the expected result of the last iteration, not a failed capture.
+    /// </summary>
+    public StepBuilder CaptureEach(string path, out RefList list, [CallerArgumentExpression(nameof(list))] string? name = null)
+    {
+        if (_times == 0)
+        {
+            throw new ScenarioException($"Step {Number}: CaptureEach follows Times(n) or ForEach.");
+        }
+
+        var label = CleanName(name);
+        var items = new List<Ref>();
+        for (var i = 1; i <= _times; i++)
+        {
+            items.Add(new Ref(RefKind.Captured, $"{{{label}[{i}]}}", definedAt: _index));
+        }
+
+        list = new RefList(items);
+        _captureList = list;
+        _captureEachPath = path;
+        return this;
+    }
+
+    /// <summary>Registers, for the cleanup, one request per captured item (deleting each channel a series created).</summary>
+    public StepBuilder CleanupEach(HttpMethod method, Func<Ref, ProbeRoute> route)
+    {
+        if (_captureList is null)
+        {
+            throw new ScenarioException($"Step {Number}: CleanupEach follows CaptureEach.");
+        }
+
+        _cleanupEach = [];
+        foreach (var item in _captureList.Items)
+        {
+            var itemRoute = route(item);
+            itemRoute.Validate();
+            _cleanupEach.Add(new ProbeRequestSpec(method, itemRoute, null, ProbeAuth.Bot, [], [], false));
+        }
+
+        return this;
+    }
+
+    /// <summary>The expectation of the last iteration of a series, when it differs from the others (the 251st pin is refused).</summary>
+    public StepBuilder ExpectLast(RestExpectation expectation)
+    {
+        _last = expectation;
+        return this;
+    }
+
     /// <summary>Starts the NetCord client of a handle and waits for <c>READY</c> on each shard (and the <c>GUILD_CREATE</c> of its guilds). A handle connects once.</summary>
     public StepBuilder Connect(GatewayHandle gateway)
     {
@@ -407,9 +506,18 @@ internal sealed partial class StepBuilder
         var builder = new RawExchangeBuilder(_index);
         exchange(builder);
         var actions = builder.Build();
-        foreach (var resume in actions.OfType<RawAction.Send>().Select(s => s.Frame).OfType<ResumeFrame>())
+        var capturedHere = new HashSet<Ref>();
+        foreach (var action in actions)
         {
-            CheckDefined([resume.Session]);
+            switch (action)
+            {
+                case RawAction.CaptureFromLast capture:
+                    capturedHere.Add(capture.Target);
+                    break;
+                case RawAction.Send { Frame: ResumeFrame resume } when !capturedHere.Contains(resume.Session):
+                    CheckDefined([resume.Session]);
+                    break;
+            }
         }
 
         _exchange = new RawExchange(connection, actions);
@@ -602,9 +710,32 @@ internal sealed partial class StepBuilder
         }
 
         ProbeRequestSpec? request = null;
+        SeriesSpec? series = null;
         if (_trigger == StepTrigger.Rest)
         {
             request = new ProbeRequestSpec(_method!, _route!, _body, _auth, [.. _query], [.. _headers], _keepAllowedMentions, _rawBody, [.. _refQuery]);
+            if (_times > 0)
+            {
+                if (_captures.Count > 0 || _cleanup is not null)
+                {
+                    throw new ScenarioException($"Step {Number}: a series keeps its captures with CaptureEach and its cleanup with CleanupEach.");
+                }
+
+                IReadOnlyList<ProbeRequestSpec>? perItem = _perItem?.Select(spec => spec with
+                {
+                    Body = _body,
+                    Query = [.. _query],
+                    Headers = [.. _headers],
+                    KeepAllowedMentions = _keepAllowedMentions,
+                    RawBody = _rawBody,
+                    RefQuery = [.. _refQuery],
+                }).ToList();
+                series = new SeriesSpec(_times, perItem, _last, _captureList, _captureEachPath, [.. _cleanupEach ?? []]);
+            }
+            else if (_last is not null || _captureList is not null)
+            {
+                throw new ScenarioException($"Step {Number}: ExpectLast and CaptureEach belong to a series (Times or ForEach).");
+            }
         }
 
         if (_cleanup is not null && _trigger != StepTrigger.Rest)
@@ -612,7 +743,7 @@ internal sealed partial class StepBuilder
             throw new ScenarioException($"Step {Number}: only a Rest step registers a cleanup.");
         }
 
-        return new ProbeStep(Number, Title, _trigger.Value, request, _expectation, [.. _captures], [.. _observes], _wait, _reason, _cleanup, _handle, _exchange, _dispatches);
+        return new ProbeStep(Number, Title, _trigger.Value, request, _expectation, [.. _captures], [.. _observes], _wait, _reason, _cleanup, _handle, _exchange, _dispatches, series);
     }
 
     private void SetTrigger(StepTrigger trigger)

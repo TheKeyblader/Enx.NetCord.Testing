@@ -284,6 +284,9 @@ internal sealed class ScenarioRunner(
                 verdict = Verdict.Inconclusive;
                 reason = "not automated: " + step.Reason;
                 break;
+            case StepTrigger.Rest when step.Series is not null:
+                (verdict, reason, ran) = await RunSeriesStepAsync(step, state, cleanup, cancellationToken).ConfigureAwait(false);
+                break;
             default:
                 (verdict, reason, ran) = await RunRestStepAsync(step, state, cleanup, cancellationToken).ConfigureAwait(false);
                 break;
@@ -410,6 +413,152 @@ internal sealed class ScenarioRunner(
         }
 
         return (VerdictExtensions.Worst(verdicts), reason, true);
+    }
+
+    /// <summary>
+    /// Runs a series (a request repeated, or sent for each item of a list): every iteration is journaled as a <c>rest</c> entry, and the
+    /// step has one <c>expectation</c> entry, the first iteration that differs (with how many do) or "all as expected".
+    /// </summary>
+    private async Task<(Verdict Verdict, string? Reason, bool Ran)> RunSeriesStepAsync(ProbeStep step, RunState state, List<CleanupItem> cleanup, CancellationToken cancellationToken)
+    {
+        var series = step.Series!;
+        var firstSeq = 0L;
+        var lastSeq = 0L;
+        var sent = 0;
+        var differences = 0;
+        var differenceIndex = 0;
+        var differenceSeq = 0L;
+        EvaluationResult? firstDifference = null;
+        var unresolved = new List<string>();
+        string? failure = null;
+
+        for (var i = 0; i < series.Count; i++)
+        {
+            var spec = series.PerItem is { } perItem ? perItem[i] : step.Request!;
+            var expectation = i == series.Count - 1 && series.LastExpectation is { } last ? last : step.Expectation;
+            ProbeRestRequest request;
+            try
+            {
+                request = RequestFactory.Build(spec, step.Number, state, redactor, expectation);
+            }
+            catch (UnresolvedException exception)
+            {
+                unresolved.Add($"iteration {i + 1}: {exception.Message}");
+                continue;
+            }
+
+            var response = await rest.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            if (response.Failure != RestFailure.None)
+            {
+                failure = $"iteration {i + 1} of {series.Count}: {response.FailureReason ?? response.Failure.ToString()}";
+                break;
+            }
+
+            sent++;
+            firstSeq = firstSeq == 0 ? response.JournalSeq : firstSeq;
+            lastSeq = response.JournalSeq;
+
+            // Define the capture and register the cleanup of this item before anything that can fail (the journal).
+            if (series.Captured is { } list && response.Status is >= 200 and < 300
+                && JsonPath.TryGet(response.Json, series.CapturePath!, out var node) && node is JsonValue value
+                && value.TryGetValue<string>(out var text) && text.Length > 0)
+            {
+                state.Define(list.Items[i], text);
+                policy.AllowCaptured(text);
+                if (i < series.CleanupEach.Count)
+                {
+                    var undo = series.CleanupEach[i];
+                    cleanup.Add(new CleanupItem(undo.Route.Render(), undo, $"undo step {step.Number} by hand: send {undo.Method.Method} {undo.Route.Render()} (delete what the series created)"));
+                }
+
+                journal.Write("resource", step.Number, new JsonObject { ["alias"] = list.Items[i].Label, ["id"] = text, ["created"] = false });
+            }
+
+            if (expectation is not null)
+            {
+                if (response.Status >= 500 && !expectation.AllStatuses().Contains(response.Status))
+                {
+                    unresolved.Add($"iteration {i + 1}: server error {response.Status}, not an anticipated result");
+                    continue;
+                }
+
+                var result = ExpectationEvaluator.Evaluate(expectation, response, reference => state.TryResolve(reference));
+                if (result.Verdict != Verdict.Match)
+                {
+                    differences++;
+                    if (firstDifference is null)
+                    {
+                        firstDifference = result;
+                        differenceIndex = i + 1;
+                        differenceSeq = response.JournalSeq;
+                    }
+                }
+            }
+
+            foreach (var observe in step.Observes)
+            {
+                var found = JsonPath.TryGet(response.Json, observe.Path, out var observed);
+                journal.Write("observation", step.Number, new JsonObject
+                {
+                    ["name"] = $"{observe.Name}[{i + 1}]",
+                    ["path"] = observe.Path,
+                    ["value"] = found ? BodySanitizer.Body(observed?.ToJsonString()) : "absent",
+                });
+            }
+        }
+
+        var verdicts = new List<Verdict>();
+        string? reason = null;
+        if (failure is not null)
+        {
+            WriteInconclusive(step, failure);
+            verdicts.Add(Verdict.Inconclusive);
+            reason = failure;
+        }
+
+        if (unresolved.Count > 0)
+        {
+            reason ??= $"{unresolved.Count} iteration(s) did not run or could not be judged (first: {unresolved[0]})";
+            WriteInconclusive(step, reason);
+            verdicts.Add(Verdict.Inconclusive);
+        }
+
+        if (firstDifference is { } difference)
+        {
+            journal.Write("expectation", step.Number, new JsonObject
+            {
+                ["subject"] = "rest",
+                ["expected"] = difference.Expected,
+                ["observed"] = difference.Observed,
+                ["expected_text"] = difference.ExpectedText,
+                ["observed_text"] = $"{difference.ObservedText} (iteration {differenceIndex} of {series.Count}; {differences} iteration(s) differ)",
+                ["verdict"] = difference.Verdict.ToJournal(),
+                ["alternative"] = difference.Alternative,
+                ["reason"] = difference.Reason,
+                ["evidence"] = new JsonArray(JsonValue.Create(differenceSeq)),
+            });
+            verdicts.Add(difference.Verdict);
+            reason ??= difference.Reason;
+        }
+        else if (step.Expectation is { } expected && failure is null && unresolved.Count == 0 && sent > 0)
+        {
+            var expectedText = ExpectationEvaluator.Text(expected) + (series.LastExpectation is { } lastExpectation ? $"; last: {ExpectationEvaluator.Text(lastExpectation)}" : string.Empty);
+            journal.Write("expectation", step.Number, new JsonObject
+            {
+                ["subject"] = "rest",
+                ["expected_text"] = expectedText,
+                ["observed_text"] = $"all {sent} iterations as expected",
+                ["verdict"] = "match",
+                ["evidence"] = new JsonArray(JsonValue.Create(firstSeq), JsonValue.Create(lastSeq)),
+            });
+            verdicts.Add(Verdict.Match);
+        }
+        else if (step.Expectation is null && sent > 0)
+        {
+            verdicts.Add(Verdict.Observed);
+        }
+
+        return (VerdictExtensions.Worst(verdicts), reason, sent > 0);
     }
 
     /// <summary>Defines a capture. The journal entries it implies are returned in <paramref name="pending"/>, to be written by the caller.</summary>

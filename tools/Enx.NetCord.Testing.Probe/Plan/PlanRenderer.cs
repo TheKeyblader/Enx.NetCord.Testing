@@ -74,9 +74,17 @@ internal static partial class PlanRenderer
             lines.Add("cleanup   close the Gateway connections still open (before the requests below)");
         }
 
-        foreach (var step in plan.Select(selection).Reverse().Where(s => s.Cleanup is not null))
+        foreach (var step in plan.Select(selection).Reverse().Where(s => s.Cleanup is not null || s.Series?.CleanupEach.Count > 0))
         {
-            lines.Add($"cleanup   {RenderRequest(step.Cleanup!)}  (once {step.Number} succeeded)");
+            if (step.Cleanup is { } single)
+            {
+                lines.Add($"cleanup   {RenderRequest(single)}  (once {step.Number} succeeded)");
+            }
+
+            if (step.Series is { CleanupEach.Count: > 0 } series)
+            {
+                lines.Add($"cleanup   {RenderRequest(series.CleanupEach[0])}  … {series.CleanupEach.Count.ToString(CultureInfo.InvariantCulture)} items, each once {step.Number} created it");
+            }
         }
 
         foreach (var setup in Enumerable.Reverse(plan.Setup))
@@ -93,7 +101,7 @@ internal static partial class PlanRenderer
         switch (step.Trigger)
         {
             case StepTrigger.Rest:
-                lines.Add($"{head} {RenderRequest(step.Request!)}");
+                lines.Add($"{head} {RenderRequest(step.Request!)}{SeriesSuffix(step)}");
                 break;
             case StepTrigger.Wait:
                 lines.Add($"{head} wait {step.WaitDuration.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s ({step.Reason})");
@@ -128,10 +136,24 @@ internal static partial class PlanRenderer
             lines.Add($"{Indent}capture {capture.Path} -> {(capture.Reference?.Label ?? capture.Secret?.Label)}{(capture.OnlyIfCreated ? " (only if created)" : string.Empty)}");
         }
 
+        if (step.Series is { Captured: { } list } captured)
+        {
+            lines.Add($"{Indent}capture each {captured.CapturePath} -> {list.Items[0].Label} … {list.Items[^1].Label} (only if created)");
+        }
+
         if (step.Expectation is { } expectation)
         {
-            RenderExpectation(lines, "expect", expectation);
+            RenderExpectation(lines, step.Series is null ? "expect" : "expect each", expectation);
             foreach (var alternative in expectation.Alternatives)
+            {
+                RenderExpectation(lines, $"or     \"{alternative.Label}\":", alternative.Expectation);
+            }
+        }
+
+        if (step.Series?.LastExpectation is { } lastExpectation)
+        {
+            RenderExpectation(lines, "expect last", lastExpectation);
+            foreach (var alternative in lastExpectation.Alternatives)
             {
                 RenderExpectation(lines, $"or     \"{alternative.Label}\":", alternative.Expectation);
             }
@@ -142,6 +164,12 @@ internal static partial class PlanRenderer
             lines.Add($"{Indent}observe {observe.Name} <- {observe.Path}");
         }
     }
+
+    private static string SeriesSuffix(ProbeStep step) => step.Series is { } series
+        ? series.PerItem is { Count: > 0 } per
+            ? $"  × {series.Count.ToString(CultureInfo.InvariantCulture)} (each item: first {per[0].Route.Render()}, last {per[^1].Route.Render()})"
+            : $"  × {series.Count.ToString(CultureInfo.InvariantCulture)}"
+        : string.Empty;
 
     private static string RenderAction(RawAction action) => action switch
     {
