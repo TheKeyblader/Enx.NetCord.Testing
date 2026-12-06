@@ -1069,9 +1069,14 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : repli par décorateur d'`IGatewayCompression` (ADR 0015 § 3).
 - **Réponse** : _(à remplir)_
 
+## Traités
+
+> Lot du 2026-12-06 (2) : les huit décisions en attente (UR-066 à UR-068, UR-070 à UR-074) ont
+> été validées en session telles que recommandées.
+
 ### UR-066 — Création d'un salon d'annonces par REST sans `NEWS` : laissée permise (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-06)
 - **Origine** : M1-ADR-05G (`183354b`, `869d720`) ; révision M1-ADR-05G de l'amendement 05C de l'ADR 0005 (E19) ; ADR 0013 § 5
 - **Concerne** : `rest.md` `POST /guilds/{guild_id}/channels` ; UR-007 (décision 3, toujours valable pour la création des types 5 et 13) ; UR-010 § 9
 - **Décision** : le fake se comporte comme une guilde sans `NEWS` pour la **conversion** (texte →
@@ -1080,11 +1085,11 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   crée un salon d'annonces, faute de pouvoir donner `NEWS` à une guilde avant M4-REST-10.
   Alternative écartée : refuser dès maintenant (`50024` ou `50035`), sans observation. UR-010 § 9
   tranchera la réponse que M4-REST-10 appliquera aux guildes sans `NEWS`.
-- **Réponse** : _(à remplir)_
+- **Réponse** : validé en session le 2026-12-06, tel que recommandé.
 
 ### UR-067 — Salon d'annonces existant : retour en texte permis, à sens unique, liste `(0, 5)` (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-06)
 - **Origine** : M1-ADR-05G ; révision M1-ADR-05G de l'amendement 05C de l'ADR 0005 (E18)
 - **Concerne** : `PATCH /channels/{channel_id}` ; `errors.md` `50035` ; UR-010 § 9
 - **Décision** : un salon d'annonces (seedé ou créé par REST) annonce `(0, 5)` et peut redevenir
@@ -1092,11 +1097,11 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   Discord, un salon d'annonces n'existe que dans une guilde qui a `NEWS`, où 5 → 0 est accepté.
   Alternative écartée : lecture littérale des docs (aucune conversion sans `NEWS`, liste `(5,)`),
   qui refuserait ce que Discord accepte de tout salon d'annonces réel.
-- **Réponse** : _(à remplir)_
+- **Réponse** : validé en session le 2026-12-06, tel que recommandé.
 
 ### UR-068 — Sonde, capture Gateway : choix de MP-03 consignés par l'amendement 15C (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-06)
 - **Origine** : MP-03 (merge `5a3f527`), MP-ADR-15C ; [amendement 15C de l'ADR 0015](adr/0015-real-discord-probe-tool.md#amendement-15c--capture-gateway-telle-que-mp-03-la-livrée)
 - **Concerne** : `tools/Enx.NetCord.Testing.Probe` (voies NetCord et brute) ; scénarios UR-002, UR-008, UR-017, UR-039
 - **Décision** (déjà livré, aucun garde-fou de l'ADR affaibli) :
@@ -1113,12 +1118,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   4. Le `client.Rest` d'un client Gateway de la sonde refuse toute requête (au lieu du handler
      REST partagé prévu au § 3).
   5. Une URI Gateway refusée arrête la run (au lieu d'une étape `inconclusive`).
-- **Réponse** : _(à remplir)_
-
-## Traités
-
-> Lot du 2026-12-06 (2) : les cinq décisions issues des sondes du jour (UR-070 à UR-074) ont été
-> validées en session telles que recommandées.
+- **Réponse** : validé en session le 2026-12-06, tel que recommandé.
 
 ### UR-070 — Réactions : un emoji personnalisé doit exister, donc seed d'emojis de guilde (`décision`)
 
