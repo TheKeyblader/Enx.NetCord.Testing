@@ -351,7 +351,7 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
   `Snowflake.CreatedAt(Id)`, calculé par `MessageEntity.ToSnapshot` (l'entité n'a pas de date de
   création propre) ; `edited_timestamp` vient de la dernière édition. Pour un ID alloué, c'est la
   milliseconde de l'horloge lue par la mutation ; pour un ID explicite du seed, la date est fixée par
-  l'ID. La sérialisation ne lit jamais l'horloge (voir [`state.md`](state.md), « Messages › Dates »).
+  l'ID. La sérialisation ne lit jamais l'horloge (voir [`state.md`](state.md), « Messages, pins et réactions › Dates »).
   Le `timestamp` d'un embed est la chaîne que le bot a envoyée ; les champs de Discord en temps Unix ne
   passent pas par là.
 - **Requis, facultatif, nullable.** Deux axes indépendants. Requis et nullable : `required string?`,
