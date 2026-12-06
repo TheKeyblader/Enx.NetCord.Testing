@@ -1057,9 +1057,11 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : ajuster `FindMessageOfInteractionUnderLock`, `WebhookRoutes.ToError`, le test et les notes.
 - **Réponse** : _(à remplir)_
 
+## Traités
+
 ### UR-076 — ADR 0015 : longueur gardée à ~950 lignes, texte de sûreté intact (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-06)
 - **Origine** : DOC-03 (migration de l'ADR 0015 vers `docs/technical/probe.md`, 2 210 ⇒ 951 lignes)
 - **Concerne** : `docs/adr/0015-real-discord-probe-tool.md` § 6, § 7, § 9
 - **Décision** : la cible de ~600 lignes n'est pas atteinte parce que les § 6, § 7 et § 9 (règles
@@ -1067,9 +1069,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   des permissions (le fichier d'agent fait foi) et le récit de MP-00, soit ~80 lignes, avec une
   revue complète. Recommandé et retenu : ne pas le faire, le gain est faible face au risque de
   retoucher un texte de sûreté.
-- **Réponse** : _(à remplir)_
-
-## Traités
+- **Réponse** : validé en session le 2026-12-06, tel que recommandé : pas de DOC-03B, aucune tâche.
 
 > Lot du 2026-12-06 (2) : les huit décisions en attente (UR-066 à UR-068, UR-070 à UR-074) ont
 > été validées en session telles que recommandées.
