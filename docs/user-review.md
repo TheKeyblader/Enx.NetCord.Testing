@@ -101,7 +101,16 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   dans le portail) ; l'inviter dans une guilde, puis l'en expulser ; noter les dispatchs bruts.
 - **Résultat attendu** : `GUILD_CREATE` seul à l'arrivée ; `GUILD_DELETE` `{ "id": … }` au départ.
 - **Si différent** : ajuster la traduction du fait d'adhésion en M3-02 et l'amendement 04B.
-- **Réponse** : _(à remplir)_
+- **Réponse** (partielle) : Observé le 2026-12-06 (sonde, outil `b2481df`, plan `67bc0642`,
+  1 `IDENTIFY`) : étapes 1 (invitation dans `$G2`) et 2 (expulsion) **non jouées** (gestes
+  humains, MP-04B) : l'hypothèse reste ouverte. Seule la connexion préalable (`GUILDS` +
+  `GUILD_MEMBERS`) a été observée : `compress=uncompressed` accepté (UR-060) ; `READY.guilds` =
+  `[{id, unavailable: true}]` ; puis `GUILD_CREATE` de `$G1` seul, sans `GUILD_MEMBER_ADD` dans la
+  fenêtre de 2 s (trivial pour un bot déjà membre : ce n'est pas la preuve de l'hypothèse) ; ce
+  `GUILD_CREATE` initial porte `unavailable: false`, `joined_at`, `large`, `owner_id`,
+  `member_count` (total réel) et un tableau `members` réduit au **seul bot**.
+  Suites : MP-04B (étapes 1 et 2), M3-02 (forme du `GUILD_CREATE` initial : `members` = le bot),
+  PAR-GW-01 après l'observation des étapes 1 et 2.
 
 ### UR-003 — Utilisateurs et DM (`test-manuel`)
 
@@ -148,28 +157,6 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Résultat attendu** : les statuts et codes de l'hypothèse.
 - **Si différent** : corriger les règles de l'ADR 0007 (amendement), le traitement des
   callbacks et `errors.md`.
-- **Réponse** : _(à remplir)_
-
-### UR-008 — Lot A : parent et suppression de catégorie (`test-manuel`)
-
-- **Statut** : Ouvert
-- **Origine** : M1-ADR-13 ; ADR 0013 § 2, § 3, § 7 ; roadmap `PAR-REST-02`
-- **Concerne** : `PATCH`/`DELETE /channels/{channel_id}`, `50035` ; `gateway.md` `CHANNEL_UPDATE`, `CHANNEL_DELETE`, `MESSAGE_DELETE`
-- **Hypothèse** : parent inconnu ⇒ `CHANNEL_PARENT_INVALID` ; parent non catégorie ⇒
-  `CHANNEL_PARENT_INVALID_TYPE` ; parent donné à une catégorie ⇒ `CHANNEL_PARENT_INVALID` ;
-  51ᵉ enfant ⇒ `CHANNEL_PARENT_MAX_CHANNELS` ; à la suppression d'une catégorie, les
-  `CHANNEL_UPDATE` des enfants (`parent_id: null`, position inchangée) précèdent le
-  `CHANNEL_DELETE` ; supprimer un salon qui contient des messages n'émet aucun `MESSAGE_DELETE`.
-- **Procédure** (G1, bot connecté avec l'intent `GUILDS`, qui journalise les dispatchs) :
-  1. `PATCH /channels/$CH1` `{"parent_id":"1"}`, puis avec l'ID d'un autre salon texte.
-  2. `PATCH` d'une catégorie avec `{"parent_id":"<autre catégorie>"}`.
-  3. Créer 50 salons dans une catégorie, puis un 51ᵉ.
-  4. Supprimer une catégorie de trois salons ; noter l'ordre des dispatchs et les `position`.
-  5. Supprimer un salon contenant des messages ; noter les dispatchs.
-- **Résultat attendu** : 1-3 ⇒ 400 `50035` avec les codes ci-dessus ; 4 ⇒ trois
-  `CHANNEL_UPDATE` puis `CHANNEL_DELETE` ; 5 ⇒ `CHANNEL_DELETE` seul.
-- **Si différent** : corriger `DiscordError.FromStateFailure`, l'ordre des faits de
-  `DeleteChannel`, `errors.md` et le § 7 de l'ADR 0013.
 - **Réponse** : _(à remplir)_
 
 ### UR-009 — Lot B : positions et listing (`test-manuel`)
@@ -314,7 +301,41 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   404 `10008`.
 - **Si différent** : corriger `DiscordError`, `Routes/Messages/MessageValidators.cs`,
   `EmbedValidation.cs`, `FakeDiscordState.Messages.cs`, `errors.md`, `rest.md` et les tests.
-- **Réponse** : _(à remplir)_
+- **Réponse** (partielle) : Observé le 2026-12-06 (sonde, outil `b2481df`, plan `b36bea9b`,
+  45 étapes, nettoyage complet). Précondition manquée : le DM bot ↔ `$Operator` était **vide**
+  (0.b : 200 `[]`), donc 2.c, 4.a et 6 non jouées (aucune requête destructive partie) ; 9.g et
+  9.k à 9.m non jouées (salons media et d'annonces non créés).
+  1. 1.a ⇒ `errors.message_reference` `MESSAGE_REFERENCE_UNKNOWN_MESSAGE` (conforme) ; 1.b ⇒
+     `errors.embeds` `MAX_EMBED_SIZE_EXCEEDED` (conforme) ; 1.c ⇒ **`errors.allowed_mentions`**
+     (pas `.users`) `MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE` « parse:["users"] and users:
+     [ids...] are mutually exclusive. » ; 1.d ⇒ `errors.allowed_mentions.parse.0`
+     **`ENUM_TYPE_COERCE`** « Value "x" is not a valid enum value. » ; 1.e ⇒ `errors.embeds.0.url`
+     porte **deux** erreurs : `URL_TYPE_INVALID_SCHEME` « Scheme "x" is not supported. Scheme must
+     be one of ('http', 'https'). » puis `URL_TYPE_INVALID_URL` « Not a well formed URL. ».
+  2. 2.a doublon ⇒ `errors.messages.1` **`SET_TYPE_ALREADY_CONTAINS_VALUE`** « The set already
+     contains this value » ; 2.b ⇒ 400 `50034` « You can only bulk delete messages that are under
+     14 days old. » (conforme).
+  3. Crosspost d'un message de salon texte ⇒ **403 `50001`** (pas 400 `50024` ; cause, type ou
+     permission, non établie).
+  4. 4.b ⇒ 400 `50006` (conforme) ; 4.c non automatisée ; 4.d `attachments: [{"id": <pièce
+     absente>}]` ⇒ **400 `50035` `errors.attachments.0` `ATTACHMENT_NOT_FOUND`** « Attachment
+     data not found » (le fake rend 200).
+  5. `POST {}` sur un salon inexistant ⇒ 404 `10003` (conforme, E1).
+  7. `around` ⇒ 2 + cible + 2 (conforme) ; `before` et `after` ensemble ⇒ 200, **`after` seul
+     appliqué**.
+  8. `"nonce": 123` ⇒ renvoyé **en nombre**.
+  9. Catégorie et forum créés ; annonces refusées (`BASE_TYPE_CHOICES` « Value must be one of {0,
+     2, 4, 6, 13, 14, 15, 16, 21}. » : `$G1` sans `NEWS`) ; media refusé 400 `50024`. Message dans
+     une catégorie ⇒ 400 `50008` (conforme) ; dans un forum ⇒ **400 `50008`** (pas `40058`) ;
+     `GET …/messages` d'une catégorie ou d'un forum ⇒ **200 `[]`** ; bulk-delete dans une
+     catégorie ⇒ **204** ; message de catégorie ⇒ 404 `10008` (conforme).
+  10. 10.a ⇒ 403 `50001` (conforme, E1) ; 10.b `GET /channels/1/messages?limit=abc` ⇒ **400
+      `50035` `NUMBER_TYPE_COERCE`** : la query est validée **avant** la portée (E4 infirmée pour
+      la query) ; 10.c `{"content":123}` ⇒ 404 `10008`, non probant (`123` est sans doute
+      converti en chaîne).
+  Restent ouverts : 2.c, 4.a, 6 (relance après qu'`$Operator` a écrit au bot en DM), cause du
+  crosspost (3), 4.c, media (9.g) et annonces (9.k à 9.m : guilde avec `NEWS`), 10.c.
+  Suites : M1-ADR-05H, PAR-ERR-04A, PAR-ERR-04B, MP-UR011B, MP-RUN-01C.
 
 ### UR-014 — Réactions : codes et règles d'emoji (`test-manuel`)
 
@@ -344,7 +365,27 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
      `PUT /channels/1/messages/abc/reactions/%F0%9F%91%8D/@me`.
 - **Résultat attendu** : 1 ⇒ 404 `10014` ×3, puis 204 ; 2 ⇒ `[]` ; 3 ⇒ 204 ; 4 ⇒ 400 `30010`, puis 204 ; 5 ⇒ 400 `50035` ; 6 ⇒ 204, deux réactions ; 7 ⇒ ~~400 `10014`~~ 404 `10003` (amendement 05C, E1) ; 8 ⇒ ~~400 `10014`~~ 404 `10014` (E3 ; le fake rend toujours 404 pour `10014`, `DiscordError.UnknownEmoji`, corrigé le 2026-12-06 après la relecture de MP-01B), 404 `10003` (E7).
 - **Si différent** : corriger `State/Reactions.cs` (parseur), `FakeDiscordState.Reactions.cs`, `ReactionValidators.cs`, `errors.md`, `rest.md` et les tests.
-- **Réponse** : _(à remplir)_
+- **Réponse** (partielle) : Observé le 2026-12-06 (sonde, outil `b2481df`, plan `2564f05e`,
+  38 étapes, 29 conformes, 9 différentes, nettoyage complet) :
+  1. `DELETE` d'une réaction absente ⇒ **204** pour `…/@me`, `…/{user_id}` et `…/{emoji_name}`
+     (fauxcord avait raison) ; `DELETE …/reactions` sans réaction ⇒ 204 (conforme).
+  2. `GET …/{emoji}` inutilisé ⇒ 200 `[]` (conforme).
+  3. `PUT …/wave:1/@me` (emoji personnalisé inexistant) ⇒ **400 `10014` « Unknown Emoji »**.
+  4. 20 emojis ⇒ 204 ; le 21ᵉ ⇒ **403** `30010` « Maximum number of reactions reached (20) » ;
+     reposer le 1ᵉʳ ⇒ 204.
+  5. `?type=2` ⇒ 400 `50035`, `errors.type` porte **deux** erreurs : `BASE_TYPE_CHOICES` « Value
+     must be one of (0, 1). » et `NUMBER_TYPE_MAX` « int32 value should be less than or equal to
+     1. ».
+  6. `é` ⇒ **400 `10014`** ; `❤` et `❤️` ⇒ 204, **deux** réactions distinctes (conforme).
+  7. Salon inexistant + emoji mal formé ⇒ 404 `10003` (conforme, E1).
+  8. Message inexistant + emoji mal formé ⇒ **404 `10008`** (le message passe avant la forme de
+     l'emoji : E3 démentie) ; `PUT /channels/1/messages/abc/…` ⇒ **400 `50035`
+     `errors.message_id` `NUMBER_TYPE_COERCE`** « Value "abc" is not snowflake. » (la forme d'un
+     ID du chemin passe avant la portée : E7 démentie, le fake actuel avait raison).
+  Restent à observer (MP-UR014B) : emoji mal formé sur `GET` et les trois `DELETE` (statut,
+  ordre), `日本` et ASCII seuls, emoji personnalisé existant d'une autre guilde, `type=-1`.
+  Décisions associées : UR-070, UR-071, UR-072. Suites : M1-ADR-05H, PAR-ERR-05A, PAR-ERR-03C
+  (ordre), M4-ADR-04A, MP-UR014B.
 
 ### UR-016 — Réglages de guilde : salons désignés et champs synthétiques (`test-manuel`)
 
@@ -404,7 +445,29 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   4 ⇒ 400 `50024` ×4 ; 5 ⇒ `DATE_TYPE_PARSE`.
 - **Si différent** : corriger `FakeDiscordState.Pins.cs`, `PinValidators.cs`, `DiscordError`,
   `errors.md`, `rest.md` et les tests ; l'ordre des faits fixe la traduction de M3-03.
-- **Réponse** : _(à remplir)_
+- **Réponse** (partielle) : Observé le 2026-12-06 (sonde, outil `b2481df`, plan `6e2c7f18`,
+  526 requêtes, 1 `IDENTIFY`, 11 conformes, 8 différentes, 1 non automatisée (3.d), nettoyage
+  complet ; `$G1` est Community) :
+  1. `PUT` pins deux fois ⇒ 204 ×2, le second **sans dispatch** (conforme). `DELETE` d'un message
+     jamais épinglé ⇒ 204 **avec** `MESSAGE_UPDATE` (`pinned: false`) puis `CHANNEL_PINS_UPDATE`
+     (`last_pin_timestamp` du pin restant). Un seul message système type 6 (conforme).
+  2. Pin ⇒ `MESSAGE_UPDATE` (`pinned: true`), `CHANNEL_PINS_UPDATE`, puis `MESSAGE_CREATE` type 6
+     (auteur le bot, `message_reference` vers le message), deux fois sur deux (conforme). Dépin du
+     seul pin ⇒ **`CHANNEL_PINS_UPDATE` (`last_pin_timestamp: null`) puis `MESSAGE_UPDATE`**, sans
+     message système : ordre inverse de celui du 1 (chacun vu une fois : stabilité à confirmer).
+     `last_pin_timestamp` du dispatch : 6 décimales, `+00:00`. `GET /channels/$CH1` après le
+     dernier dépin ⇒ clé **absente** (ni `null`). Supprimer un message épinglé ⇒ `MESSAGE_DELETE`
+     seul (conforme).
+  3. 251ᵉ pin ⇒ 400 `30003` « Maximum number of pins reached (250) » (conforme) ; pin du message
+     type 6 (salon plein) ⇒ 400 `50021` « Cannot execute action on a system message », testé avant
+     `30003` (conforme) ; type 20 non testé (geste humain).
+  4. `GET …/pins` sur catégorie et forum ⇒ **200 `{"items":[],"has_more":false}`** ; `POST
+     …/typing` ⇒ **204** (pas de `50024`).
+  5. `before=yesterday` ⇒ 400 `50035` **`DATE_TIME_TYPE_PARSE`** « Could not parse yesterday.
+     Should be ISO8601. ».
+  Restent à observer : ordre du dépin (relance `--steps 0,1,2`), type 20 (MP-04B). Extrapolations
+  retenues par le fake : media comme forum (pas de `50024`), clé `last_pin_timestamp` omise aussi
+  pour un DM. Suites : PAR-REST-06A, M3-03 (forme de `CHANNEL_PINS_UPDATE`), MP-UR017B.
 
 ### UR-019 — Membres de guilde : codes, statuts et ordre (`test-manuel`)
 
@@ -758,7 +821,30 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   (Discord : `HELLO` puis `READY` en v9 ; le fake : 4012).
 - **Si différent** : corriger l'ordre des contrôles et les tableaux de l'ADR 0009 § 2 et § 3, les
   tests de M3-01, M3-04 et M3-05, `gateway.md`.
-- **Réponse** : _(à remplir)_
+- **Réponse** (partielle) : Observé le 2026-12-06 (sonde, outil `b2481df`, plan `5c66d214`,
+  15 `IDENTIFY`, voie brute) :
+  1. Jeton faux + shard `[5, 2]` + intents `1 << 30` ⇒ **4010** ; bon jeton ⇒ 4010 ; shard valide
+     ⇒ **4013** (pas 4014) : le **shard est contrôlé avant le jeton et avant les intents** ;
+     4004 jamais vu (masqué par le shard), ordre jeton/intents inconnu.
+  2. Sans `intents` ⇒ 4013 (conforme).
+  3. `RESUME` avec jeton faux ⇒ op 9 `d: false`, connexion ouverte (conforme).
+  4. `RESUME` sur B d'une session liée à A ⇒ **`RESUMED` sur B** (`s` = 3) : la session est
+     transférée ; A n'est pas fermée, ne reçoit plus de dispatch (elle reçoit environ 38 s plus tard
+     un op 9 `d: false` non sollicité, cause non établie, à ne pas modéliser).
+  5. Double `IDENTIFY` ⇒ 4005 (conforme), mais le `RESUME` qui suit ⇒ **op 9 `d: false`** : la
+     session n'est **pas** reprenable après 4005.
+  6. op 1 ⇒ op 11 ; op 3 ⇒ 4003 ; op 31 ⇒ 4003 (conforme ; op 4, 8, 43 non testés).
+  7. `seq` = dernier `s` + 1000 ⇒ **`RESUMED`** (`s` = 3) : `seq` non contrôlé, pas de 4007.
+  8. `RESUME` valide ⇒ `GUILD_CREATE` `s` = 2 rejoué puis `RESUMED` `s` = 3 (conforme).
+  9. `RESUME` inconnu ⇒ op 9 `false`, puis `IDENTIFY` ⇒ `READY` (conforme).
+  10. `RESUME` de sa propre session sur la même connexion ⇒ **rejeu puis `RESUMED`**, pas de 4005.
+  11. `{"d":null}` et `{"op":"x"}` ⇒ 4002 (conforme).
+  12. `"token": 1` ⇒ **op 9 `d: false`**, connexion ouverte (pas de close) ; `"shard": "0"` ⇒
+      **4010** (pas 4001).
+  13. `?v=9` ⇒ `HELLO` puis `READY` avec `v` = 9 (Discord accepte la v9).
+  Restent ouverts (MP-UR039B) : 4004 seul, ordre jeton/intents, op 9 pour un jeton non chaîne vs
+  jeton faux, étendue du 4010 sur un `shard` mal formé, op 9 tardif sur A. Décision associée :
+  UR-073 (v9). Suites : M3-01C (amendement ADR 0009), PAR-GW-06, MP-UR039B.
 
 ### UR-041 — Réponse initiale d'une interaction : codes, limites, `with_response` (`test-manuel`, complète UR-005)
 
@@ -1029,7 +1115,95 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   5. Une URI Gateway refusée arrête la run (au lieu d'une étape `inconclusive`).
 - **Réponse** : _(à remplir)_
 
+### UR-070 — Réactions : un emoji personnalisé doit exister, donc seed d'emojis de guilde (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : analyse de la sonde UR-014 (2026-12-06), étape 3 ; tâches M4-ADR-04A, M4-REST-04A
+- **Concerne** : `rest.md` `PUT …/reactions/{emoji_name}/@me` ; `errors.md` `10014` ; seed
+  `channel.Reaction(message, "wave:123…")` ; tests `AddReactionTests`, `SeedReactionTests`,
+  `ReactionsConformanceTests`
+- **Décision** : Discord refuse un emoji personnalisé `name:id` inconnu (400 `10014`). Le fake
+  l'imitera, ce qui impose un état minimal d'emojis de guilde et une API de seed
+  (`guild.Emoji(name)`, nom indicatif) : un test de bot qui réagit avec `wave:123…` sans seed
+  d'emoji échouera. Recommandé : l'imposer (fidélité), via un ADR de l'architecte (M4-ADR-04A)
+  avant M4-REST-04A ; jusque-là, le fake continue d'accepter tout `name:id` bien formé.
+- **Réponse** : _(à remplir)_
+
+### UR-071 — Réactions : reconnaître un emoji Unicode sans table d'emojis (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : analyse de la sonde UR-014 (2026-12-06), étape 6 ; tâche PAR-ERR-05A
+- **Concerne** : `State/Reactions.cs` (`ReactionEmoji.TryParse`) ; `errors.md` `10014`
+- **Décision** : Discord refuse `é` (400 `10014`) : il a une vraie table d'emojis. Le fake n'en
+  embarque pas ; règle retenue : refuser tout caractère de catégorie Unicode « lettre » (L\*),
+  garder le reste (symboles, `FE0F`, ZWJ, keycaps). Heuristique : faux positifs possibles (`€`
+  accepté). Alternative : embarquer la table de l'emoji set Unicode (taille, mises à jour).
+  `日本` et les ASCII seuls restent à observer (MP-UR014B).
+- **Réponse** : _(à remplir)_
+
+### UR-072 — Réactions : statut de `10014` hors `PUT` (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : analyse de la sonde UR-014 (2026-12-06) ; tâches PAR-ERR-05A, MP-UR014B
+- **Concerne** : `errors.md` `10014` ; `GET`/`DELETE …/reactions/{emoji_name}…`
+- **Décision** : `10014` est observé en **400** sur le `PUT` seulement. Le fake passera le `PUT` à
+  400 et laissera `GET` et les `DELETE` en 404 jusqu'à leur observation (MP-UR014B), plutôt que
+  d'étendre le 400 partout par cohérence.
+- **Réponse** : _(à remplir)_
+
+### UR-073 — Gateway : accepter la v9 comme Discord (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : analyse de la sonde UR-039 (2026-12-06), étape 13 ; ADR 0009 § 1 ; tâche M3-01C
+- **Concerne** : `gateway.md` `4012` ; `FakeGatewayServer` (ouverture) ; test `Open_ApiVersion9_…`
+- **Décision** : Discord accepte `?v=9` (`HELLO`, puis `READY` avec `v` = 9). Recommandé : le fake
+  accepte `v=9` comme `v=10` (`READY.v` = 9) et garde 4012 pour les autres valeurs, ce qui retire
+  un écart assumé de l'ADR 0009 sans coût. À consigner par l'amendement de M3-01C.
+- **Réponse** : _(à remplir)_
+
+### UR-074 — Validation : une erreur de conversion coupe les contraintes, sur toutes les routes (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : analyse de la sonde UR-004, 3ᵉ exécution (2026-12-06), étape 6.j ; tâches
+  M1-ADR-05H, PAR-ERR-03H, MP-UR004E
+- **Concerne** : `errors.md` `50035` ; `Rest/FormValidation.cs` (`FormErrors`), tous les validateurs de corps
+- **Décision** : observé sur `PATCH /channels/{channel_id}` : `{"name":"","rate_limit_per_user":"x"}`
+  ne rend que l'erreur de conversion. Recommandé : appliquer la règle « une erreur de conversion
+  écarte les contraintes » dans `FormErrors`, donc à toutes les routes, notée « extrapolé hors
+  salons, à confirmer (UR-004, MP-UR004E) ». Risque : une route qui réunit aujourd'hui conversion
+  et contraintes change de réponse sans observation propre. Restent à observer : deux conversions
+  réunies, `BOOLEAN_TYPE_CONVERT` qui coupe ou non.
+- **Réponse** : _(à remplir)_
+
 ## Traités
+
+### UR-008 — Lot A : parent et suppression de catégorie (`test-manuel`)
+
+- **Statut** : Traité (2026-12-06), tranché par la sonde
+- **Origine** : M1-ADR-13 ; ADR 0013 § 2, § 3, § 7 ; roadmap `PAR-REST-02`
+- **Concerne** : `PATCH`/`DELETE /channels/{channel_id}`, `50035` ; `gateway.md` `CHANNEL_UPDATE`, `CHANNEL_DELETE`, `MESSAGE_DELETE`
+- **Hypothèse** : parent inconnu ⇒ `CHANNEL_PARENT_INVALID` ; parent non catégorie ⇒
+  `CHANNEL_PARENT_INVALID_TYPE` ; parent donné à une catégorie ⇒ `CHANNEL_PARENT_INVALID` ;
+  51ᵉ enfant ⇒ `CHANNEL_PARENT_MAX_CHANNELS` ; à la suppression d'une catégorie, les
+  `CHANNEL_UPDATE` des enfants (`parent_id: null`, position inchangée) précèdent le
+  `CHANNEL_DELETE` ; supprimer un salon qui contient des messages n'émet aucun `MESSAGE_DELETE`.
+- **Procédure** : 1. parent inconnu, puis salon texte comme parent ; 2. parent donné à une
+  catégorie ; 3. 50 salons dans une catégorie puis un 51ᵉ ; 4. supprimer une catégorie de trois
+  salons ; 5. supprimer un salon qui contient des messages.
+- **Réponse** : Observé le 2026-12-06 (sonde, outil `b2481df`, plan `de658ca0`, 1 `IDENTIFY`,
+  ≈ 60 salons créés puis supprimés, nettoyage complet) :
+  1. Parent inconnu ⇒ 400 `50035` `CHANNEL_PARENT_INVALID` « Category does not exist » ; salon
+     texte comme parent ⇒ `CHANNEL_PARENT_INVALID_TYPE` « Not a category » (conformes).
+  2. Parent donné à une catégorie ⇒ 400 `50035` **`CHANNEL_PARENT_INVALID_PARENT`** « Categories
+     cannot have subcategories » (différent : le code, pas le message).
+  3. 50 créations en 201, la 51ᵉ ⇒ 400 `50035` `CHANNEL_PARENT_MAX_CHANNELS` « Maximum number of
+     channels in category reached (50) » (conforme).
+  4. Trois `CHANNEL_UPDATE` (`parent_id: null` présent, `position` inchangée) puis
+     `CHANNEL_DELETE` de la catégorie (conforme).
+  5. `CHANNEL_DELETE` seul, sans `MESSAGE_DELETE` ni `MESSAGE_DELETE_BULK` malgré
+     `GUILD_MESSAGES` (conforme).
+  Extrapolation à confirmer par UR-009/UR-010 : `CHANNEL_PARENT_INVALID_PARENT` à la création
+  sous un parent et au `PATCH` de positions. Suites : PAR-REST-02A, MP-UR008B.
 
 ### UR-069 — Sonde, voie brute : un payload écarté du journal peut y entrer par une attente (`info`)
 
@@ -1215,6 +1389,27 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   - Quotas : les réponses 404/403 portent `X-RateLimit-*` et décrémentent le compteur du salon.
   - Suites : PAR-ERR-03F (booléens), PAR-ERR-03G (`type`), M1-ADR-05F (statuts E du tableau),
     MP-UR004C (scénario réaligné, nouvelles questions).
+- **Réponse, 3ᵉ exécution** : Observé le 2026-12-06 (sonde, outil `b2481df`, plan `af70c1c2`, 52
+  étapes, 40 conformes, 11 différentes, 1 non automatisée, nettoyage complet). Rien de ce qui
+  avait été observé n'est remis en cause ; les 11 écarts portent sur des hypothèses posées après
+  la 2ᵉ exécution (PAR-ERR-03F, 03G) :
+  - Conformes : 1 à 5, 8, 9 ; 6.a à 6.h (`0` ⇒ `false` ; `2`, `-1`, `1.0`, `1.5` ⇒
+    `BOOLEAN_TYPE_CONVERT`) ; 10, 10.b, 10.c (`BOOLEAN_TYPE_CONVERT` en query sur `GET
+    /users/@me/guilds` et sur les commandes de l'application) ; 11.a à 11.e ; 12.a, 12.b, 12.d à
+    12.f (`ENUM_TYPE_COERCE` seul à la création ; `50024` après la forme) ; 13.a, 13.b.
+  - 6.i `{"nsfw":"true"}` ⇒ **200, `nsfw: true`** (la chaîne `"true"` est un booléen).
+  - 6.j `{"name":"","rate_limit_per_user":"x"}` ⇒ **`rate_limit_per_user` `NUMBER_TYPE_COERCE`
+    seul** : une erreur de conversion coupe les contraintes, pas seulement `type` (E17 démentie).
+  - 7.c `{"type":"x"}` ⇒ **`NUMBER_TYPE_COERCE` « Value "x" is not int32. »**.
+  - 7.d, 7.e `{"type":1}`, `{"type":11}` sur un salon texte, et 12.g création `{"name":"x",
+    "type":1}` ⇒ **`BASE_TYPE_CHOICES` « Value must be one of (0, 2, 4, 5, 6, 13, 14, 15, 16,
+    21). »** (même liste aux trois endroits ; pas `50024` à la création).
+  - 7.f, 7.g `{"type":21}`, `{"type":6}` ⇒ **`BASE_TYPE_CHOICES` « (0,) »** : 6 et 21 sont dans
+    l'énumération.
+  - 7.j `"+0"` et 7.k `" 0"` ⇒ **200, type 0** (lecture tolérante de la chaîne).
+  - 11.f `{"video_quality_mode":99}` ⇒ **`ENUM_TYPE_COERCE`** (pas `BASE_TYPE_CHOICES (1, 2)`).
+  - Décision associée : UR-074 (portée de la règle « conversion qui coupe »). Suites :
+    M1-ADR-05H, PAR-ERR-03H, MP-UR004E.
 
 ### UR-040 — Réponses éphémères hors du dictionnaire des messages ; heure des requêtes journalisées (`décision`)
 
