@@ -368,6 +368,22 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
   `FormErrorNode` (l'arbre `errors`, objets enfants et `_errors`, dans l'ordre d'insertion). Jamais de
   repli sur `object`, jamais de `$type`. La variante se choisit par le discriminant Discord (`type` du
   salon), pas par le type CLR.
+- **Un DTO pour plusieurs formes d'une même famille.** `ApplicationCommandOptionResponse`
+  (`Serialization/CommandResponses.cs`) est l'union des schémas d'option de la spec : la projection
+  (`CommandWire.ToOption`) ne renseigne que les propriétés du type de l'option, parce que le contrat strict
+  refuse une propriété que le schéma ne déclare pas. Toutes ses propriétés facultatives sont donc
+  `[JsonIgnore(Condition = WhenWritingNull)]`, champ par champ ; `required` et `autocomplete` sont des `bool?`
+  écrits seulement quand ils sont vrais. `min_value`, `max_value` et le `value` d'un choix sont des `JsonNode`
+  (`CommandWire.ToNode`) : un entier JSON pour INTEGER, un nombre pour NUMBER, une chaîne pour un choix de
+  chaîne.
+  Les localisations sont des `Dictionary<string, string>?` omis quand ils sont `null` (`CommandLocalization`
+  choisit entre les dictionnaires et les champs `*_localized`).
+- **Un seul rendu de rôle.** `RoleWire.ToRole(RoleSnapshot)` (`Rest/Routes/Roles/RoleWire.cs`) produit le
+  `GuildRoleResponse` des routes de rôles, des `roles` de `GuildWire` (guilde) et des rôles résolus de
+  `InteractionWire` : aucune famille ne le reconstruit. `tags` n'est pas modélisé (absent) et `flags` vaut `0` ;
+  `color` et `colors.primary_color` portent la même valeur. De même, `PATCH …/members/{user_id}` et
+  `PATCH …/members/@me` rendent le même `GuildMemberResponse` (`MemberWire.ToMember`). **Règle** : une réponse
+  commune à deux schémas de la spec est un DTO sans les propriétés facultatives en trop.
 - **Ce que NetCord relit.** Le fake écrit son JSON ; le vrai client le lit avec son propre contexte
   (`Discord.SerializerOptions`). `FakeDiscordInteractions.ToRestMessage` sérialise un
   `MessageResponse` puis le relit en `JsonMessage` pour construire un `RestMessage` qui garde le client
@@ -395,6 +411,37 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
 - **Placeholder d'upload.** Dans `attachments[]`, l'`id` d'une pièce à téléverser peut être l'indice `n`
   du fichier (NetCord numérote à partir de 0) ; ce n'est pas l'ID attribué en réponse. La tolérance
   numérique ne vaut que pour ce champ : ailleurs, un Snowflake est une chaîne (ou un nombre, `TryReadSnowflake`).
+- **`payload_json`.** La partie JSON d'un multipart se nomme `RestMultipart.PayloadJsonName` ; son contenu se lit
+  comme un corps JSON, par `FormValidation.TryReadJsonObject(new RestRequestBody(part.Content, "application/json"),
+  …)` (c'est ce que fait `MessageFormReaders.TryReadBody`, et le journal la projette de la même façon). Un
+  validateur qui reçoit un multipart hors des routes de messages reprend cet appel au lieu d'écrire son propre
+  lecteur ou de décoder le corps en `string` : `RestMultipart` travaille sur les octets (`MultipartPart.Length`
+  pour un fichier, `Text` seulement pour `payload_json`).
+- **Fichiers téléversés.** Le fake ne garde **ni octets ni contenu** : un fichier est réduit à un nom, une taille
+  et un type de média (plus le titre et la description des métadonnées), `NewAttachment`, puis `AttachmentValue`
+  avec un ID alloué. La représentation ne dépend d'aucun serveur : `MessageWire.ToAttachment` écrit une `url`
+  déterministe, `MessageWire.CdnHost` + `/attachments/{channel_id}/{attachment_id}/{nom encodé}`, et un
+  `proxy_url` sous `https://media.discordapp.net`, que rien ne sert.
+- **Pagination à curseur.** NetCord pagine par des énumérateurs (`ContentPaginationAsyncEnumerable` pour un corps,
+  `QueryPaginationAsyncEnumerable` pour une query) qui prennent le **dernier** élément d'une page pour curseur
+  suivant et **s'arrêtent dès qu'une page compte moins d'éléments que `BatchSize`** ; ils envoient toujours
+  `limit`. L'ordre rendu doit donc servir ce curseur, ce que fait le fake pour chaque liste :
+  - `before` = les `limit` éléments les plus **proches** sous le curseur (pas les plus petits), puis re-triés
+    dans l'ordre de la famille ;
+  - ordre rendu : croissant pour `GET …/bans` et `GET …/members` ; **décroissant** pour `GET /users/@me/guilds`
+    (avec `before` seul : hypothèse, UR-025) et pour `POST …/members-search` ;
+  - `GET …/bans` : `before` l'emporte sur `after` (documenté) ; `GET …/members` ne lit que `after` ;
+  - défauts, à **tester par une requête brute** (NetCord envoie toujours `limit`) : `GET …/members` 1,
+    `GET …/members/search` 1, `GET …/bans` 1000, `GET /users/@me/guilds` 200 (documentés), `POST …/members-search`
+    25 (hypothèse, UR-028) ;
+  - un curseur composite (`members-search` : `{guild_joined_at, user_id}`) se compare en `(long ms, ulong id)`,
+    jamais en `DateTimeOffset`. NetCord y **inverse** les noms : `PaginationDirection.Before` écrit `after` et
+    inversement (« Reversed for a reason », `GuildUsersSearchPaginationProperties`). Le fake lit le champ
+    envoyé : `after` = les clés **sous** le curseur, en ordre décroissant ; `before` = celles **au-dessus**,
+    les plus proches d'abord, puis re-triées en ordre décroissant ;
+  - quand la direction demandée n'est pas celle par défaut de la route et qu'aucun point de départ n'est donné,
+    `PaginationProperties<T>.Prepare` envoie la valeur maximale de l'endpoint avec `before` (ou la minimale
+    avec `after`) : un test d'une telle pagination ne part pas d'un curseur absent.
 - **Présent, `null`, absent.** Les lecteurs de `FormValidation` regardent `TryGetProperty` puis
   `ValueKind` : une clé absente n'est pas une clé à `null` (au `PATCH`, « inchangé » contre « effacer »).
   Leurs messages et leur ordre : [`rest-validation.md`](rest-validation.md).

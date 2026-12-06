@@ -11,9 +11,9 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
 
 | Besoin | Lire |
 | --- | --- |
-| étapes d'une tentative, table de routes, portée, interception, en-têtes de quota, `DiscordError`, journal, sérialisation | [`rest-pipeline.md`](../../../docs/technical/rest-pipeline.md) |
-| ordre des refus, deux phases, lecteurs de `FormValidation` et messages exacts, `BASE_TYPE_CHOICES`, `type`, `parent_id`, hypothèses | [`rest-validation.md`](../../../docs/technical/rest-validation.md) |
-| modèle d'état, `StateCaller`/`GuildAccess`, opérations et faits par famille (salons, salons privés, guildes, membres, bans, messages, pins, réactions), seed | [`state.md`](../../../docs/technical/state.md) |
+| étapes d'une tentative, table de routes, portée, interception, en-têtes de quota, `DiscordError`, journal, sérialisation (DTO d'option de commande, rendu d'un rôle), multipart, pagination à curseur | [`rest-pipeline.md`](../../../docs/technical/rest-pipeline.md) |
+| ordre des refus, deux phases, lecteurs de `FormValidation` et messages exacts, `BASE_TYPE_CHOICES`, `type`, `parent_id`, commandes d'application, membres, rôles, bans, recherche de membres, hypothèses | [`rest-validation.md`](../../../docs/technical/rest-validation.md) |
+| modèle d'état, `StateCaller`/`GuildAccess`, opérations et faits par famille (salons, salons privés, guildes et réglages, membres, rôles, bans, messages, pins, réactions, commandes d'application), seed | [`state.md`](../../../docs/technical/state.md) |
 | assertions sur le journal | [`assertions.md`](../../../docs/technical/assertions.md) |
 | routes à jeton (callback, followups), `InteractionResult` | [`interactions.md`](../../../docs/technical/interactions.md) |
 
@@ -100,14 +100,12 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
 
 **Guildes et réglages**
 
-- Les champs qu'un `PATCH` change et que l'objet porte vivent dans un `record` immuable (`GuildSettings`) tenu
-  par l'entité ; la mise à jour construit le nouveau bloc par `with`, compare (`!=`) et ne publie que si
-  quelque chose a changé.
-- Un réglage qui désigne un autre objet (salon d'une guilde) : l'état vérifie l'appartenance et le type
-  **avant toute écriture** (`InvalidGuildChannelReference`, `StateFailure.Field`), et la suppression de l'objet
-  visé efface le réglage dans le même commit.
-- Une valeur que tout lecteur doit rendre pareil (REST, `GUILD_CREATE`) se résout **dans l'état** (jamais de repli
-  `?? _botId` dans un `*Wire`) ; toute projection d'une guilde passe par `SnapshotOf(guild)` sous le verrou.
+- Les champs qu'un `PATCH` change et que l'objet porte vivent dans un `record` immuable comparé par `!=`
+  (`GuildSettings`, `Change<T>` pour les trois états) : ne publier que si quelque chose a changé. Un réglage qui
+  désigne un autre objet se vérifie **avant toute écriture** et s'efface dans le même commit que l'objet visé.
+  Description : [`state.md`](../../../docs/technical/state.md), « Réglages de la guilde ».
+- Une valeur que tout lecteur doit rendre pareil se résout **dans l'état**, jamais par un repli (`?? _botId`)
+  dans un `*Wire` ; toute projection d'une guilde passe par `SnapshotOf(guild)` sous le verrou.
 - **Lot validé en entier puis appliqué** (`PATCH …/channels`, `PATCH …/roles`) : contrôler tous les éléments
   (existence), puis la règle de lot (`40009`…), puis les invariants par élément, **puis** écrire dans l'ordre du
   tableau ; publier un fait par objet **réellement** différent après le lot (comparer avant/après), pas un par
@@ -130,62 +128,51 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
 
 **Sous-ressources d'une guilde : membres, rôles, bans**
 
-- **Une seule résolution par famille**, appelée sous le verrou par toutes ses opérations, jamais `_members` ou
-  `_roles` directement : `ResolveMember(caller, guildId, userId)` (`GuildAccess` profil `Denied`, puis
-  `UnknownUser` `10013`, puis `UnknownMember` `10007` ; ordre à confirmer UR-019) ;
-  `ResolveRole(caller, guildId, roleId)` (`GuildAccess`, puis `10011` si le rôle n'existe pas **ou** appartient
-  à une autre guilde). Un handler de membre reçoit des `MemberDetails` (membre **et** utilisateur détachés).
-- Une mise à jour multi-champs vérifie, dans l'ordre : ressource, références (rôles : le premier inconnu,
-  `@everyone` ignoré), règles (timeout), puis écrit ; un refus ne laisse rien. Un `PATCH` ne publie que si une
-  valeur **change** (liste de rôles comparée comme ensemble).
-- **Une même entrée d'état pour deux routes** : `UpdateMemberInput` sert `PATCH …/{user_id}` et `PATCH …/@me`
-  (le validateur de `@me` y met `request.Caller.UserId`). Les routes littérales (`@me`, `search`) sont
-  inventoriées à côté de `{user_id}` : le littéral prime, rien à faire. Une réponse commune à deux schémas de la
-  spec = un DTO sans les propriétés facultatives en trop.
+- **Une seule résolution par famille**, appelée sous le verrou par toutes ses opérations, **jamais** `_members` ou
+  `_roles` directement : `ResolveMember` et `ResolveRole` ([`state.md`](../../../docs/technical/state.md),
+  « Adhésion et retrait d'un membre », « Rôles »). Un handler de membre reçoit des `MemberDetails` (membre **et**
+  utilisateur détachés).
+- Une mise à jour multi-champs vérifie tout (ressource, références, règles) **avant** la première écriture : un
+  refus ne laisse rien ; un `PATCH` ne publie que si une valeur **change** (liste de rôles comparée comme
+  ensemble).
+- **Une même entrée d'état pour deux routes** (`UpdateMemberInput` : `PATCH …/{user_id}` et `PATCH …/@me`, dont
+  le validateur met `request.Caller.UserId`). Les routes littérales (`@me`, `search`) sont inventoriées à côté de
+  `{user_id}` : le littéral prime, rien à faire. Une réponse commune à deux schémas de la spec = un DTO sans les
+  propriétés facultatives en trop.
 - **Défaut dépendant de l'état** (permissions d'`@everyone` à la création d'un rôle) : le validateur ne lit pas
   l'état, il pose un drapeau (`CreateRoleInput.InheritEveryonePermissions`) que l'état résout ; le seed garde
-  « aucune permission ». Une limite se contrôle après l'accès et **avant** `ResolveNewId` (`MaxGuildRoles` ; test
-  avec `ScriptedGenerator.Calls`). `permissions` : chaîne **ou** nombre, erreur `BIGINT_TYPE_COERCE` (hypothèse).
-- **Rendu et seed des rôles** : `RoleWire.ToRole` (`Rest/Routes/Roles/`) est partagé avec `GuildWire`
-  (`GuildResponse.roles`) : un seul rendu de rôle ; `CreateRole`/`ListGuildRoles` restent dans
-  `FakeDiscordState.cs` (le seed les utilise). `PATCH …/roles` suit le patron du lot de positions des salons et
-  rend la liste de **tous** les rôles ; valeurs stockées, jamais de renumérotation ; `@everyone` ne se déplace
-  pas (`InvalidRole`), mais garder la position 0 est accepté.
-- **Champs nullables d'un `PATCH` de rôle** : `null` = inchangé, sauf `icon`/`unicode_emoji` où `null` efface
-  (`Change<string>`, `GuildValidators.ReadImage`) ; `colors` (objet) remplace les trois couleurs et prime sur
-  `color` (déprécié) ; `tertiary_color` force le style holographique.
-- **Suppression d'un rôle** : retirer le rôle de `guild.RoleIds`, de `_roles` **et** de chaque
-  `MemberEntity.RoleIds` de la guilde, dans le même commit ; un seul fait `RoleDeleted`, **pas** de `MemberUpdated`.
+  « aucune permission ». Une limite se contrôle après l'accès et **avant** `ResolveNewId` (test avec
+  `ScriptedGenerator.Calls`).
+- **Un seul rendu de rôle** : `RoleWire.ToRole` ([`rest-pipeline.md`](../../../docs/technical/rest-pipeline.md),
+  « Écrire »), jamais une reconstruction dans une autre famille. `PATCH …/roles` suit le patron du lot de
+  positions des salons ; positions stockées, **jamais** de renumérotation.
+- **Suppression d'un rôle** : retirer le rôle des membres de la guilde dans le même commit, un seul fait
+  `RoleDeleted`, **pas** de `MemberUpdated`. Champs, ordre des refus et messages des rôles et des membres :
+  [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Membres de guilde », « Rôles de guilde ».
 - **Entité qui survit à l'adhésion** (ban) : `State/Bans.cs` (entité, faits, entrées) et
   `FakeDiscordState.Bans.cs`. Une règle qui vaut ailleurs vit en un seul endroit : `AddMember` **et**
   `IsGuildMember` refusent un banni (`40007`) avant « déjà membre » ; toute future entrée dans une guilde
   (invitation, OAuth2) passe par la même vérification. Une opération qui retire une autre ressource publie ses
-  faits dans un ordre fixe, en **un** commit ; la fenêtre de purge se lit dans l'ID du message sur l'horloge du
-  fake, la purge est **cherchée avant** d'écrire.
-- **Re-ban** (mutation effective sans event Discord) : un fait interne (`BanUpdated`, ignoré par la Gateway) si
+  faits dans un ordre fixe, en **un** commit, et **cherche** la purge avant d'écrire ([`state.md`](../../../docs/technical/state.md), « Bans »).
+- **Mutation effective sans event Discord** (re-ban) : un fait interne (`BanUpdated`, ignoré par la Gateway) si
   une valeur change ou qu'une purge a lieu, **rien** sinon.
 - **Lot où un échec n'en est pas un** (`bulk-ban`) : un élément refusé va dans la liste d'échecs **sans erreur
-  HTTP** ; seul « aucun élément n'a réussi » est une erreur (`BanFailed`, `500000`, 500), sans écriture ; les
-  listes rendues suivent l'ordre de la requête.
+  HTTP** ; seul « aucun élément n'a réussi » est une erreur, sans écriture ; les listes suivent l'ordre de la
+  requête ([`rest-validation.md`](../../../docs/technical/rest-validation.md), « Bans de guilde »).
 - **Corps absent** : `PUT …/bans/{user_id}` et `POST …/bulk-ban` ont un corps requis ⇒ `TryReadJsonObject`
   rend `50109` ; `DELETE …/bans/{user_id}` en déclare un mais NetCord n'en envoie pas : son validateur ne le lit
   pas. NetCord n'écrit `delete_message_seconds` que s'il est non nul : `{}` est le corps courant.
 - **En-tête `X-Audit-Log-Reason`** : `FakeRestRequest.AuditLogReason` ; le validateur le recopie dans son
   payload (`BanUserInput.Reason`), l'état le stocke (ce n'est pas un journal d'audit). NetCord :
   `new RestRequestProperties { AuditLogReason = "…" }` passé en `properties:`.
-- **Pagination à curseur que NetCord inverse** (bans, membres, guildes de l'utilisateur) : lire d'abord
-  `PaginationProperties<T>.Prepare`, `ContentPaginationAsyncEnumerable` / `QueryPaginationAsyncEnumerable` et le
-  commentaire « Reversed for a reason » du convertisseur. NetCord prend le **dernier** élément d'une page comme
-  curseur suivant et s'arrête dès qu'une page est plus courte que `BatchSize` ; l'ordre rendu doit donc le
-  servir : `before` = les `limit` éléments les plus **proches** sous le curseur (pas les plus petits), re-triés
-  comme la famille le veut (croissant pour bans et `GET …/members` ; décroissant pour `/users/@me/guilds`, à
-  confirmer UR-025, et pour `members-search`) ; pour les bans, `before` l'emporte sur `after` (documenté). Curseur composite `{guild_joined_at, user_id}` : comparer en
-  `(long ms, ulong id)`, jamais en `DateTimeOffset`. NetCord envoie toujours `limit` : le défaut documenté
-  (membres : 1 ; bans : 1000 ; guildes de l'utilisateur : 200) se teste par `SendRequestAsync` brut.
-  `PaginationDirection.Before` sans `From` envoie `before=long.MaxValue`.
-- **Termes de recherche** (`members-search`) : une plage `{range:{gte,lte}}` est **une** condition (bornes en
-  ET) ; `and_query` = tous les termes, `or_query` = au moins un, un côté vide ne contraint pas. Un entier 64
-  bits (millisecondes) se lit en `long` avec `BIGINT_TYPE_COERCE`, pas par `ReadOptionalInteger`.
+- **Pagination à curseur que NetCord inverse** (bans, membres, guildes de l'utilisateur, `members-search`) : lire
+  d'abord `PaginationProperties<T>.Prepare`, les énumérateurs de pagination et le commentaire « Reversed for a
+  reason » du convertisseur, **avant** de choisir l'ordre rendu ; ce que fait le fake et les défauts de `limit` :
+  [`rest-pipeline.md`](../../../docs/technical/rest-pipeline.md), « Lire ». Tester les défauts par
+  `SendRequestAsync` brut, et un curseur composite en `(long ms, ulong id)`, **jamais** en `DateTimeOffset`.
+- **Termes de recherche** (`members-search`) et plages : un entier 64 bits (millisecondes) se lit en `long` avec
+  `BIGINT_TYPE_COERCE`, **pas** par `ReadOptionalInteger` ; règles des termes :
+  [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Recherche de membres ».
 - **Horodatage que NetCord repagine** (pins) : lire `RestClient.*.cs` (format de `AppendQueryParameter`) avant de
   choisir la précision ; `pinned_at` est coupé à la seconde et strictement croissant (`NextPinTime`).
 - **Protéger le bot et le propriétaire** (expulsion, ban, timeout) : `MissingPermissions` (`50013`) **sans calcul
@@ -246,47 +233,37 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
 **Commandes d'application** (`/applications/{application_id}/commands…`, `…/guilds/{guild_id}/commands…` ;
 `Rest/Routes/Commands/`, `State/ApplicationCommands.cs`, `FakeDiscordState.Commands.cs`)
 
-- Une opération d'état par portée optionnelle (`ulong? guildId`, `null` = globale) et un seul contrôle
-  `CheckCommandScope(caller, applicationId, guildId)` : application = celle du bot (`50001` sinon), puis, pour
-  une guilde, `GuildAccess` profil `Denied`. Les deux familles de routes partagent handlers et validateurs (le
-  validateur lit `guild_id` seulement si `request.RouteParameters` le contient). Une commande d'une autre portée
-  est `10063`. Ces routes n'ont **pas** de portée de pipeline (la forme passe avant l'accès : E5).
-- **Valeurs détachées à égalité structurelle** : le validateur lit tout le JSON une fois dans des `record`
-  immuables (`CommandDefinition`, `CommandOptionValue`, `CommandChoiceValue`) ; collections en
-  `EquatableArray<T>` (jamais un `ImmutableArray` nu) pour que `existing.Definition != incoming` dise « rien n'a
-  changé » : un `POST`/`PUT`/`PATCH` identique ne change ni `version` ni état et ne publie rien. Cette égalité
-  vaut **à ordre égal** : un `PUT` qui ne fait que réordonner publie un `ApplicationCommandUpdated` par
-  commande dont le rang change, sans nouvelle `version`. Les localisations sont triées par locale ; l'ordre des
-  `options` et des `choices` compte.
-- Une option n'a que les champs de son type : le DTO unique laisse le reste `null`/omis (`WhenWritingNull`, le
-  contrat strict rejette une propriété que le schéma ne déclare pas) ; `min_value`/`max_value`/`value` sont des
-  `JsonNode` (`long` pour INTEGER, `double` pour NUMBER) ; `required` n'est écrit que s'il est vrai.
-- **Upsert et remplacement en bloc** : `POST` = 201 si créé, 200 si une commande de même (type, nom) existait
-  (même `id`) ; `PUT` planifie d'abord (qui remplace qui, IDs à allouer, limites par type), puis écrit : un
-  refus ou une faute du générateur ne laisse rien. Une entrée désigne sa cible par `id` puis par (type, nom),
-  **en deux passes** ; un `id` d'un autre type n'associe rien ; les ordinaux sont réaffectés dans l'ordre reçu.
-  Une commande supprimée ou renommée perd ses overwrites de permissions.
-- **Ce qui dépend du type est jugé par l'état** : `PATCH` ne connaît pas le type à l'étape structurelle ; le
-  validateur ne vérifie que les bornes de la spec, l'état rend `InvalidCommandName`/`InvalidCommandDescription`/
-  `DuplicateCommandName` (un seul refus, après `Intercept`). Les champs sans objet pour le type sont validés
-  puis **ignorés**.
-- **Règle sur la définition entière** (8000 caractères, `CommandRules.SizeOf`, `State/CommandRules.cs`) :
-  appelée par le validateur pour `POST`/`PUT` (`DiscordError.AddCommandTooLarge(errors, "")`, dans un `PUT` le
-  `scope` de l'entrée donne `N._errors`) **et** par l'état pour `PATCH` sur la définition **résultante**
-  (`CommandTooLarge`, avant d'allouer la `version`).
-- **Limite par jour, par portée** : `RecentCommandCreates(guildId, now)` / `RecordCommandCreate`
-  (`_commandCreates`, clé `0` = globale), fenêtre glissante `CommandCreateWindow` (24 h, borne incluse ⇒ ne
-  compte plus) ; ne compter que les **créations**, contrôlé **avant** d'allouer un ID, `PUT` refusé en entier.
-- **Projection selon la lecture** : `CommandLocalization` (`WithDictionaries`, `Locale`) choisit entre
-  dictionnaires et `*_localized` ; seules les deux routes de liste (`ValidateList` ⇒ `CommandListRequest`) le
-  fixent. Un champ de spec facultatif que seule une lecture écrit = propriété `WhenWritingNull` du DTO.
+Modèle, règles de l'état et refus : [`state.md`](../../../docs/technical/state.md), « Commandes d'application » ;
+champs, ordre et messages : [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Commandes
+d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../docs/technical/interactions.md).
+
+- Une opération d'état par portée optionnelle (`ulong? guildId`, `null` = globale) et **un seul** contrôle
+  `CheckCommandScope` ; les deux familles de routes partagent handlers et validateurs (le validateur lit
+  `guild_id` seulement si `request.RouteParameters` le contient). Ces routes n'ont **pas** de portée de pipeline.
+- **Valeurs détachées à égalité structurelle** : collections en `EquatableArray<T>`, **jamais** un
+  `ImmutableArray` nu (égalité par référence), pour que `existing.Definition != incoming` dise « rien n'a
+  changé » : un `POST`/`PUT`/`PATCH` identique ne change ni `version` ni état et ne publie rien. L'égalité vaut
+  **à ordre égal** : les localisations sont triées par locale ; l'ordre des `options` et des `choices` compte.
+- Une option n'a que les champs de son type : le DTO unique laisse le reste `null`/omis (`WhenWritingNull`) et
+  `min_value`/`max_value`/`value` sont des `JsonNode` ([`rest-pipeline.md`](../../../docs/technical/rest-pipeline.md),
+  « Écrire »).
+- **Remplacement en bloc** (`PUT`) : planifier d'abord, écrire ensuite ; un refus ou une faute du générateur ne
+  laisse rien ; une entrée désigne sa cible par `id` puis par (type, nom), **en deux passes**.
+- **Ce qui dépend du type est jugé par l'état** (`PATCH` ne connaît pas le type à l'étape structurelle) ; les
+  champs sans objet pour le type sont validés puis **ignorés**.
+- **Une règle jugée par deux étages = une seule fonction** : les 8000 caractères sont `CommandRules.SizeOf`,
+  appelée par le validateur (`POST`/`PUT`, `DiscordError.AddCommandTooLarge`) **et** par l'état (`PATCH`, sur la
+  définition résultante).
+- **Limite par jour** : ne compter que les **créations**, contrôler **avant** d'allouer un ID, refuser un `PUT`
+  en entier.
+- **Projection selon la lecture** : `CommandLocalization` choisit entre dictionnaires et `*_localized` ; seules
+  les deux routes de liste le fixent. Un champ de spec facultatif que seule une lecture écrit = propriété
+  `WhenWritingNull` du DTO.
 - **Route sans chemin de succès** (`PUT …/permissions`, Bearer exigé) : le validateur ne lit que les IDs, le
   handler répond l'erreur du catalogue (`BotsCannotUseThisEndpoint`, 403 `20001`) ; un test arrange l'état par
   l'opération avec `StateCaller.Fixture` (`SetCommandPermissions`). À retenir pour toute route « OAuth2 only »
   que la spec liste aussi pour `BotToken` ; de même `PUT …/recipients` d'un group DM : l'opération d'état ne fait
   que les contrôles, le handler répond `InvalidOAuth2AccessToken()`.
-- Lien avec les interactions : `CreateSlashCommandInteraction` donne le `data.id` de la commande enregistrée
-  (celle de la guilde d'abord, puis la globale) via `FindRegisteredCommandUnderLock`.
 - NetCord : `ApplicationCommandOptionProperties` n'a qu'un constructeur `(type, name, description)`
   (`ApplicationCommandOptionType.Double` pour NUMBER) ; `MinValue`/`MaxValue` sont des `double?` ;
   `default_member_permissions` part en **chaîne** (`DefaultGuildPermissions = 0` écrit `"0"`) ; NetCord
@@ -324,9 +301,9 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   même verrou, sans passer par `CreateMessage`. **Opération sans mutation qui publie un fait** (`TriggerTyping` ⇒
   `TypingStarted`) : `NextChangeNumber()` + `Publish`, rien de stocké.
 - Un salon sans chat (catégorie, forum, media) : les routes qui **listent** ou **déclenchent** rendent `50024` ;
-  celles qui visent **un message** rendent `10008`. `crosspost` : `10008` → DM `50003` → type ≠ 5 `50024` → déjà
-  `CROSSPOSTED` `40033` (sans `StateChange`). La règle de type de message supprimable est
-  `FakeDiscordState.IsDeletableMessageType` ; semer un message système par `discord.State.CreateMessage(
+  celles qui visent **un message** rendent `10008`. Un refus de `crosspost` ne committe **aucun** fait (ordre des
+  refus : [`state.md`](../../../docs/technical/state.md), « Messages, pins et réactions »). La règle de type de
+  message supprimable est `FakeDiscordState.IsDeletableMessageType` ; semer un message système par `discord.State.CreateMessage(
   StateCaller.Fixture, new CreateMessageInput(channel, authorId, "", Type: 1))` (le seed public n'a pas de type).
 - Ordre des contrôles d'un message : champs invalides (`50035`) puis message vide (`50006`) à l'étape
   structurelle, puis salon, message, règles d'auteur (`50005`) dans l'état ; un `50006` précède donc `10003` :
@@ -402,12 +379,10 @@ remonte dans `FormValidation` (ou `Rest/MessageFormReaders.cs` si elle produit u
 - Booléen du **corps** : `ReadOptionalBoolean` ; booléen de **query** : `ReadQueryBoolean` ; date ISO 8601 :
   `FormValidation.TryReadDateTime`, jamais `DateTimeOffset.Parse` ; image de guilde, de rôle ou de membre :
   `GuildValidators.ReadImage` (interne, `Change<string>` avec hash dérivé), pas un second lecteur.
-- **Multipart** : `RestMultipart` est le **seul** parseur (le journal l'utilise aussi, en mode indulgent) ; il
-  travaille sur les octets : lire `Length` pour un fichier et `Text` seulement pour `payload_json` ; ne pas écrire
-  un second lecteur ni décoder le corps en `string`. Hors des routes de messages, lire `payload_json` par
-  `FormValidation.TryReadJsonObject(new RestRequestBody(part.Content, "application/json"), …)`
-  (`RestMultipart.PayloadJsonName`) ; le fake ne garde que le nom, la taille et le type des fichiers, et l'`url`
-  d'une pièce jointe est déterministe (`MessageWire.CdnHost`). NetCord numérote ses fichiers à partir de 0 et ne peut donc
+- **Multipart** : `RestMultipart` est le **seul** parseur (le journal l'utilise aussi, en mode indulgent) ; ne
+  **jamais** écrire un second lecteur ni décoder le corps en `string`. Hors des routes de messages, lire
+  `payload_json` comme le fait `MessageFormReaders.TryReadBody` ([`rest-pipeline.md`](../../../docs/technical/rest-pipeline.md),
+  « Lire » : `payload_json`, fichiers téléversés). NetCord numérote ses fichiers à partir de 0 et ne peut donc
   que **remplacer** les pièces jointes à l'édition : tester la conservation par un `SendRequestAsync` JSON brut.
   Un test qui construit un multipart à la main déclare le content type exactement `multipart/form-data`
   (`IsMultipart` ne lit pas `boundary`).
