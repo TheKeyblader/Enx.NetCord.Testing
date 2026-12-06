@@ -384,6 +384,33 @@ un résultat égal à l'alternative « current fake » ⇒ l'extrapolation E1/E4
 l'amendement 05C, pas le fake). Ces étapes sont donc des `mismatch` nommés tant que le fake n'est pas changé : attendu, pas une
 régression. Une fois PAR-ERR-03C/D livrés, retirer le suffixe (l'alternative redevient un cas ordinaire).
 
+### Attentes et tests qui ne bloquent jamais (MP-TEST-02)
+
+Un blocage intermittent de `dotnet test` (1 lancement sur 8 en Release) venait d'un **réveil perdu** : `GatewaySession` testait sa
+condition (« `READY` reçu ? ») puis lisait `capture.Version` pour s'endormir ; un `READY` arrivé entre les deux était manqué, et sur
+l'horloge virtuelle des tests `run` (qui ne bouge pas) l'attente ne finissait jamais. Dans l'outil réel, la même faille coûtait
+jusqu'à la durée du délai (30 s) à chaque occurrence. Règles qui en découlent :
+
+- **Une attente sur une capture passe par `HandleCapture.WaitUntilAsync(condition, délai, jeton)`**, qui lit la version **avant** d'évaluer
+  la condition. Jamais `while (!condition) await WaitForChangeAsync(capture.Version, …)` : la version se lit avant la condition, pas au
+  moment d'attendre. `WaitForChangeAsync(version, …)` ne s'appelle qu'avec une version lue avant la lecture de l'état (`CollectWindowAsync`).
+- **Tout test qui ne fait pas avancer l'horloge virtuelle** (`ProbeApp.RunAsync` avec `TestServices.Create`, sans `CompleteRealAsync`) porte
+  `[Fact(Timeout = …)]` : le délai de garde est réel, il fait **échouer** le test au lieu de bloquer l'hôte. Une attente qui ne dépend que
+  de la mise à jour de la capture ne doit pas avoir besoin du temps virtuel pour finir.
+- **Le délai de garde reste sous le seuil de blocage de la CI** (`--blame-hang-timeout 60s`) : 30 s au plus (`GatewayWaitTests`,
+  `GatewayRunCommandTests`). À 60 s, le collecteur tuerait l'hôte avant l'échec propre du test.
+- **Un arrêt de la run réveille les attentes** : `GatewayRuntime.Fail` appelle les rappels que chaque `HandleCapture` y a inscrits
+  (`OnFail`), et un `IDENTIFY` refusé par le budget notifie sa capture. Tout nouveau chemin qui pose `_failure` ou qui change ce qu'une condition
+  d'attente lit doit réveiller les captures (`Fail`, ou `Notify`), sinon l'arrêt attend le délai de l'attente (30 s en réel).
+- Le test d'architecture (`LiveSessionIsolationTests`) limite `WaitForChangeAsync(` à `WaitUntilAsync` et `CollectWindowAsync`.
+- Le défaut se teste **de façon déterministe**, pas par la charge : la condition de `WaitUntilAsync` déclenche elle-même le changement
+  (`capture.OnClose(…)`) au premier appel et rend `false` (`GatewayWaitTests`). Un test de contrainte avec 16 clients concurrents n'a jamais
+  reproduit la course (fenêtre de quelques instructions) : n'en écris pas à la place.
+- **Horodatages d'un test à horloge virtuelle** : `VirtualTimeTask.CompleteRealAsync` avance de 250 ms depuis un autre fil. Deux horodatages pris
+  à deux instants d'une même action peuvent dériver d'un pas : une borne mesurée sur des entrées du journal (`at`) admet un pas de tolérance
+  (voir `Identify_TwoOfThem_AreSpacedByFiveAndAHalfSecondsAndTheWaitIsJournaled`, qui échouait par intermittence avec une borne exacte).
+- **Délai de garde, jamais de `Skip`** ; pas de délai réel pour faire passer un test.
+
 ### Commandes de test et de relecture
 
 ```bash

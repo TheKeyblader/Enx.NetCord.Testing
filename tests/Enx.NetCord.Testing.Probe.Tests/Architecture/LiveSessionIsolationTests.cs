@@ -186,6 +186,41 @@ public sealed class LiveSessionIsolationTests
         Assert.Contains("IWebSocketConnectionProvider inner", capturing, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// MP-TEST-02: a wait that reads the version of a capture after testing its condition loses a change that lands in between. Only
+    /// <c>WaitUntilAsync</c> (version, then condition) and <c>CollectWindowAsync</c> (version, then frames) may call the raw wait.
+    /// </summary>
+    [Fact]
+    public void ToolSources_TheRawWaitOnACapture_IsCalledOnlyByWaitUntilAndTheWindowCollector()
+    {
+        var occurrences = new Dictionary<string, int>();
+        foreach (var (file, code) in Sources("tools/Enx.NetCord.Testing.Probe"))
+        {
+            var count = Regex.Matches(code, @"\bWaitForChangeAsync\s*\(").Count;
+            if (count > 0)
+            {
+                occurrences[file] = count;
+            }
+        }
+
+        // HandleCapture: its declaration and the call of WaitUntilAsync. GatewaySession: the call of CollectWindowAsync, nothing else.
+        Assert.Equal(
+            ["tools/Enx.NetCord.Testing.Probe/Execution/GatewaySession.cs:1", "tools/Enx.NetCord.Testing.Probe/Gateways/HandleCapture.cs:2"],
+            occurrences.Select(entry => $"{entry.Key}:{entry.Value}").Order(StringComparer.Ordinal));
+
+        var capture = Sources("tools/Enx.NetCord.Testing.Probe").Single(s => s.File.EndsWith("Gateways/HandleCapture.cs", StringComparison.Ordinal)).Code;
+        var until = capture.IndexOf("Task<bool> WaitUntilAsync(", StringComparison.Ordinal);
+        var declaration = capture.IndexOf("Task WaitForChangeAsync(", StringComparison.Ordinal);
+        var call = capture.IndexOf("WaitForChangeAsync(version", StringComparison.Ordinal);
+        Assert.True(until >= 0 && until < call && call < declaration, "the call of the raw wait must be the one of WaitUntilAsync, reading the version it took first");
+
+        var session = Sources("tools/Enx.NetCord.Testing.Probe").Single(s => s.File.EndsWith("Execution/GatewaySession.cs", StringComparison.Ordinal)).Code;
+        var collector = session.IndexOf("Task<List<CapturedFrame>> CollectWindowAsync(", StringComparison.Ordinal);
+        var rawWait = session.IndexOf("WaitForChangeAsync(version", StringComparison.Ordinal);
+        Assert.True(collector >= 0 && collector < rawWait, "the only other call must be in CollectWindowAsync, with a version read before the frames");
+        Assert.True(session.IndexOf("var version = capture.Version;", collector, StringComparison.Ordinal) is var read && read > collector && read < rawWait);
+    }
+
     [Fact]
     public void LiveSession_Source_ChecksTheOpenCodeVariableAndTheRedirectedInputThroughTheGuard()
     {
