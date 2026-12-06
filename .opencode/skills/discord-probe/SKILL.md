@@ -98,9 +98,8 @@ s'assouplit pour les besoins d'un scénario.
 
    Faux positifs à couvrir par des tests : `1.0.0` (`tool_version`), chemins pointés
    (`errors.rate_limit_per_user._errors`), placeholders `<redacted:…>`, noms .NET pointés des traces de pile
-   (`IWebSocketConnectionProvider.ConnectAsync.…`, dans `netcord.log` ou une exception). Précision de la forme
-   « trois segments » de l'ADR § 5, issue de la relecture de MP-ADR-15. Un jeton altéré ne
-   s'obtient que par `SecretRef.Altered()`.
+   (`IWebSocketConnectionProvider.ConnectAsync.…`, dans `netcord.log` ou une exception). Un jeton
+   altéré ne s'obtient que par `SecretRef.Altered()`.
    **Parade contre trois identifiants .NET longs** (`IWebSocketConnectionProvider.ConnectAsync.MoveNextHelperAsyncStateMachine`
    a la forme brute d'un jeton de bot) : la forme du jeton de bot ne compte comme une fuite que si
    (a) **un suffixe** du 1ᵉʳ segment, d'au moins 23 caractères et lu depuis son propre début par
@@ -123,41 +122,65 @@ s'assouplit pour les besoins d'un scénario.
    du scénario. Aucune option ne la saute.
 10. **Débit** : séquentiel, 429 respectés (trois reprises), budget de 100 réponses
     401/403/429, arrêt sur un 401 inattendu, budget d'`IDENTIFY` (plan + 50 restants requis,
-    arrêt à plan + 10).
+    arrêt à plan + 10). `run` refuse un intent privilégié non activé (`GuildUsers` ⇒ « Server
+    Members Intent »), `GatewayPreflight`.
 11. **Dépendances** : `NetCord` et `Microsoft.Extensions.Configuration{,.UserSecrets,.EnvironmentVariables}`,
     rien d'autre.
-12. **Gardes Gateway** : l'hôte est `wss://gateway.discord.gg` (port par défaut, pas d'utilisateur) ou l'hôte d'un `resume_gateway_url` reçu dans un `READY` de la run, pour les deux
-    voies (chemin et query libres : `?v=9` d'UR-039) ; **une URI refusée arrête la run** (un scénario ne choisit pas l'hôte) ; un `GUILD_CREATE` d'une guilde hors liste blanche **arrête** la run
-    sur les deux voies ; un client NetCord a un `RestClientConfiguration` dont le handler **refuse** tout (rien ne sort par un `HttpClient` de NetCord ; le client shardé reçoit
-    `TotalShardCount` et `MaxConcurrency`, donc aucun `GET /gateway/bot` par NetCord). Les journaux n'ont aucun jeton (registre + fusible sur chaque entrée `gateway.*`).
-    Les `IDENTIFY` sont espacés de 5,5 s avant **tout** op 2, sur les deux voies, par le décorateur de connexion et `RawGatewayConnection` : n'ajoute pas une seconde attente ailleurs
+12. **Gardes Gateway** : l'hôte est `wss://gateway.discord.gg` (port par défaut, pas
+    d'utilisateur) ou l'hôte d'un `resume_gateway_url` reçu dans un `READY` de la run, pour les
+    deux voies (chemin et query libres : `?v=9` d'UR-039) ; **une URI refusée arrête la run** (un
+    scénario ne choisit pas l'hôte) ; un `GUILD_CREATE` d'une guilde hors liste blanche
+    **arrête** la run sur les deux voies ; un client NetCord a un `RestClientConfiguration` dont
+    le handler **refuse** tout (rien ne sort par un `HttpClient` de NetCord ; le client shardé
+    reçoit `TotalShardCount` et `MaxConcurrency`, donc aucun `GET /gateway/bot` par NetCord). Les
+    journaux n'ont aucun jeton (registre + fusible sur chaque entrée `gateway.*`).
+    Les `IDENTIFY` sont espacés de 5,5 s avant **tout** op 2, sur les deux voies, par le
+    décorateur de connexion et `RawGatewayConnection` : n'ajoute pas une seconde attente ailleurs
     (`GatewaySession.ConnectAsync` n'attend plus elle-même), elle doublerait le délai.
-13. **Jeton sur la voie brute** : le jeton du bot n'est **jamais** lu par un scénario : la frame le décrit (`TokenKind.Bot`), le runner le met à l'envoi
-    (`ProbeCredentials.BotTokenForGateway`), le journal le masque. `TokenKind.Invalid` est une constante de l'outil, plausible (base64 d'un ID + deux segments), **inscrite au registre
+13. **Jeton sur la voie brute** : le jeton du bot n'est **jamais** lu par un scénario : la frame
+    le décrit (`TokenKind.Bot`), le runner le met à l'envoi
+    (`ProbeCredentials.BotTokenForGateway`), le journal le masque. `TokenKind.Invalid` est une
+    constante de l'outil, plausible (base64 d'un ID + deux segments), **inscrite au registre
     avant toute frame**. Un scénario n'écrit jamais une valeur de jeton.
-14. **Données de tiers sur la Gateway** (UR-069) : `GatewayFramePrivacy.DropReason` a **une règle générale**, pas une liste de noms d'events (une liste fermée oublierait un
-    event et ferait fuite ; la règle échoue du côté sûr). Elle ne s'applique qu'à un dispatch **sans `guild_id`** (un dispatch de guilde est jugé par la liste blanche,
-    `foreign-guild`) et jamais à `READY`/`RESUMED`. Une frame reçue illisible ⇒ `dropped: "unreadable"` ; un **compte nommé inconnu** ⇒ `foreign-dm` ; sans compte nommé mais
-    un salon que l'outil ne connaît pas (`Channels:*`, salons créés par la run, salons appris d'un dispatch gardé dont les acteurs de premier niveau sont tous des comptes
-    configurés : jamais une mention, un message cité, un objet imbriqué ni le bot seul) ⇒ `unknown-private-channel`. Tables et définitions de « compte nommé » :
-    [`probe.md`](../../../docs/technical/probe.md), « Payloads de tiers ».
-    - Une frame écartée n'est **jamais comparée ni capturée**, sur aucune des deux voies (NetCord : jamais comparée par `DispatchEvaluator` ; brute : sautée même par
-      `Frame.Op(0)`, listée par son nom dans `skipped`, jamais capturée ni citée dans un `reason`). Gardes de second rang : `FrameEvaluator.Check` ne lit pas un payload `Dropped`,
+14. **Données de tiers sur la Gateway** (UR-069) : `GatewayFramePrivacy.DropReason` a **une règle
+    générale**, pas une liste de noms d'events (une liste fermée oublierait un event et ferait
+    fuite ; la règle échoue du côté sûr). Elle ne s'applique qu'à un dispatch **sans
+    `guild_id`** (un dispatch de guilde est jugé par la liste blanche, `foreign-guild`) et jamais
+    à `READY`/`RESUMED`. Une frame reçue illisible ⇒ `dropped: "unreadable"` ; un **compte nommé
+    inconnu** ⇒ `foreign-dm` ; sans compte nommé mais un salon que l'outil ne connaît pas
+    (`Channels:*`, salons créés par la run, salons appris d'un dispatch gardé dont les acteurs de
+    premier niveau sont tous des comptes configurés : jamais une mention, un message cité, un
+    objet imbriqué ni le bot seul) ⇒ `unknown-private-channel`. Tables et définitions de
+    « compte nommé » : [`probe.md`](../../../docs/technical/probe.md), « Payloads de tiers ».
+    - Une frame écartée n'est **jamais comparée ni capturée**, sur aucune des deux voies
+      (NetCord : jamais comparée par `DispatchEvaluator` ; brute : sautée même par
+      `Frame.Op(0)`, listée par son nom dans `skipped`, jamais capturée ni citée dans un
+      `reason`). Gardes de second rang : `FrameEvaluator.Check` ne lit pas un payload `Dropped`,
       `CaptureFromLast` ne lit jamais une frame écartée.
-    - **Une seule décision par frame** : `DropReason` **apprend**, elle n'est donc pas idempotente. L'appelant la pose une fois à la réception (`HandleCapture.OnFrame`,
-      `RawGatewayConnection.Handle`) et la fait voyager (`GatewayJournal.Frame`, `CapturedFrame.Dropped`, `RawEvent.Frame.Dropped`) ; un nouveau chemin qui lit une frame reçue
-      prend la décision de l'entrée, jamais `DropReason`.
-    - Un event ajouté à la règle ajoute une ligne à `Families()` dans `GatewayPrivacyTests` (trois voies : la règle seule, la voie NetCord avec le journal, la voie brute avec
-      attente et capture) ; les charges de ces tests donnent au tiers un nom d'utilisateur secret et vérifient qu'aucune trace n'en reste dans tout le journal.
-    - **À l'analyse** : un `Never` ou une absence ne dit **rien** d'un dispatch écarté. Lire les `gateway.frame` qui portent `dropped` (`t`, `s`, `conn`) : s'il y en a dans la
-      fenêtre d'une étape, la preuve de cette étape est incomplète et le rapport le dit.
-    - Un scénario qui lit un DM (MP-04) : un dispatch de l'opérateur lui-même est gardé ; ceux qui ne nomment que le salon ne le sont qu'après un dispatch gardé dont l'opérateur
-      est l'acteur, ou après `TrustChannel` (pas encore branché sur `POST /users/@me/channels`). Sinon l'attente est `mismatch`/`inconclusive` sans valeur : c'est le sens sûr, à dire
-      dans le scénario.
-15. **Interdits à l'agent** : ne lance jamais l'outil autrement que par `list`, `plan`, `report` ; ne lis jamais le fichier user-secrets
-    (`~/.microsoft/usersecrets/enx-netcord-testing-probe/secrets.json`, `UserSecretsId` fixe) ; ne demande ni n'affiche un jeton ; n'écris aucun ID brut ni champ de profil dans un
-    rapport ou un fichier du dépôt (alias seulement : `$G1`, `$CH1`, `{message}`). Si un jeton apparaît dans la conversation ou un fichier, dis-le dans ton rapport (fichier,
-    `seq`), **sans le recopier**, pour que l'utilisateur le régénère.
+    - **Une seule décision par frame** : `DropReason` **apprend**, elle n'est donc pas
+      idempotente. L'appelant la pose une fois à la réception (`HandleCapture.OnFrame`,
+      `RawGatewayConnection.Handle`) et la fait voyager (`GatewayJournal.Frame`,
+      `CapturedFrame.Dropped`, `RawEvent.Frame.Dropped`) ; un nouveau chemin qui lit une frame
+      reçue prend la décision de l'entrée, jamais `DropReason`.
+    - Un event ajouté à la règle ajoute une ligne à `Families()` dans `GatewayPrivacyTests` (trois
+      voies : la règle seule, la voie NetCord avec le journal, la voie brute avec attente et
+      capture) ; les charges de ces tests donnent au tiers un nom d'utilisateur secret et
+      vérifient qu'aucune trace n'en reste dans tout le journal.
+    - **À l'analyse** : un `Never` ou une absence ne dit **rien** d'un dispatch écarté. Lire les
+      `gateway.frame` qui portent `dropped` (`t`, `s`, `conn`) : s'il y en a dans la fenêtre
+      d'une étape, la preuve de cette étape est incomplète et le rapport le dit.
+    - Un scénario qui lit un DM (MP-04) : un dispatch de l'opérateur lui-même est gardé ; ceux
+      qui ne nomment que le salon ne le sont qu'après un dispatch gardé dont l'opérateur est
+      l'acteur, ou après `TrustChannel` (pas encore branché sur `POST /users/@me/channels`).
+      Sinon l'attente est `mismatch`/`inconclusive` sans valeur : c'est le sens sûr, à dire dans
+      le scénario.
+15. **Interdits à l'agent** : ne lance jamais l'outil autrement que par `list`, `plan`, `report` ;
+    ne lis jamais le fichier user-secrets
+    (`~/.microsoft/usersecrets/enx-netcord-testing-probe/secrets.json`, `UserSecretsId` fixe) ;
+    ne demande ni n'affiche un jeton ; n'écris aucun ID brut ni champ de profil dans un rapport
+    ou un fichier du dépôt (alias seulement : `$G1`, `$CH1`, `{message}`). Si un jeton apparaît
+    dans la conversation ou un fichier, dis-le dans ton rapport (fichier, `seq`), **sans le
+    recopier**, pour que l'utilisateur le régénère.
 
 ## Recette : écrire un scénario (`/probe/write UR-NNN`)
 
@@ -231,6 +254,10 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   w.Scope(channel).InOrder(Dispatch.Named(…).Where("pinned", Json.Is(true))).Never(…).Or(…))` s'ajoute à
   n'importe quelle étape ; `scenario.RawGateway("A", heartbeat)` et `Step(…).Raw(a, e => e.Open()…)` pour
   la voie brute (`Frames.Identify(TokenKind.Bot, …)`, `ExpectOp`, `ExpectClose`, `Frame.Quiet`, `Collect`).
+  Voie brute : `Abort()` coupe sans closing (session reprenable) ; `CloseClient(1000)` ferme, 1000 comme 1001
+  terminent la session ; un `Capture` suivi du `Resume` qui l'utilise dans le même échange est permis ;
+  `Frames.Resume(token, session, SeqSpec.Literal(n) | SeqSpec.LastOf(connexion, +1000))` ; `intents: null`
+  omet le champ de l'`IDENTIFY`.
   La fenêtre s'ouvre **avant** le déclencheur et se ferme après 2 s sans dispatch de sa portée (15 s au
   plus) ; une alternative reconnue reste un `mismatch` qui la nomme. Exemple complet : `probe.md`, « Modèle
   de scénario ».
@@ -250,7 +277,7 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
 
 ### Convention des attendus
 
-Depuis que le fake suit l'observé, l'attendu d'une étape est ce que **fait le fake** ; ce que Discord a
+L'attendu d'une étape est ce que **fait le fake** ; ce que Discord a
 répondu d'autre et qui reste plausible est une alternative nommée (`guild with NEWS`, `structure checked
 first`, `… (the fake before PAR-ERR-03G)` pour l'ancienne réponse du fake…). Un `mismatch` sur une
 alternative nommée est une information, pas une régression. Quand l'attendu est la cible d'une
@@ -389,11 +416,12 @@ jq 'select(.kind=="run.end") | .identify'
   `identify-spacing-late` s'écrit à part) et attendent la tâche ou l'entrée du journal avant chaque avance, jamais un
   `SettleAsync` seul.
 - `new GatewayRuntime(…)` sans `IdentifyPacer` en crée un propre : c'est ce que font les tests.
+- `TestWait.UntilAsync` (`GatewayTestSupport.cs`) : sondage partagé d'une condition rendue vraie par un autre fil.
 
 ### Attentes et tests qui ne bloquent jamais (MP-TEST-02)
 
-Un réveil perdu (tester la condition puis lire la version pour s'endormir) bloquait `dotnet test` une fois sur huit : l'horloge
-virtuelle ne bouge pas, l'attente ne finit jamais ; dans l'outil réel, elle coûtait le délai (30 s). Règles :
+Un réveil perdu (tester la condition puis lire la version pour s'endormir) bloque `dotnet test` (l'horloge virtuelle ne
+bouge pas) et coûte le délai (30 s) dans l'outil réel. Règles :
 
 - **Une attente sur une capture passe par `HandleCapture.WaitUntilAsync(condition, délai, jeton)`**, qui lit la version **avant** d'évaluer
   la condition. Jamais `while (!condition) await WaitForChangeAsync(capture.Version, …)`. `WaitForChangeAsync(version, …)` ne s'appelle
@@ -431,8 +459,9 @@ dotnet run --project tools/Enx.NetCord.Testing.Probe -- report <journal.jsonl>  
   chiffres ou plus (masque de permissions) devra être déclaré par un `Ref` ou une exception à créer.
 - **Un `Ref` ne se passe jamais en chaîne** : un trou de route n'accepte que `Ref` et `SecretRef` ; un segment
   littéral fait de chiffres (même `1`) est une erreur de plan, `scenario.Unknown` vaut `1`.
-- **Nettoyage** : jamais de suppression hors du registre ; la suppression est inscrite **avant** toute écriture au
-  journal (`probe.md`, « Exécution d'un scénario »).
+- **Nettoyage** : il passe toujours par le registre (`Cleanup`, `CleanupEach`, ressources temporaires), jamais par
+  une étape de suppression finale ; la suppression est inscrite **avant** toute écriture au journal (`probe.md`,
+  « Exécution d'un scénario »).
 - **Journal** : un champ de `fields` ne peut pas s'appeler `seq`, `at`, `kind` ni `step` (`ArgumentException`).
 
 ## Où lire le reste

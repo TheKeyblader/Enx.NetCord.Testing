@@ -386,8 +386,13 @@ laissée ouverte ne perd rien.
 
 - `RawExchangeBuilder` : `Open(query?)`, `Send(frame)`, `Expect(…)` (`ExpectOp`,
   `ExpectDispatch`, `ExpectClose`), `Collect(nom, durée)`, `Capture(path, out …)`, `Abort()`,
-  `CloseClient(code)`. `Frames` : `Identify(TokenKind, intents, shard)` (`.With(champ, json)`),
-  `Resume`, `Heartbeat`, `Op`, `Text`. `Frame` : `Op`, `Dispatch`, `Close`, `Quiet`.
+  `CloseClient(code)`. `Frames` : `Identify(TokenKind, intents, shard)` (`.With(champ, json)` ;
+  `intents: null` omet le champ), `Resume(token, session, SeqSpec)` (`SeqSpec.Literal(n)` ou
+  `SeqSpec.LastOf(connexion, +1000)`), `Heartbeat`, `Op`, `Text`. `Frame` : `Op`, `Dispatch`,
+  `Close`, `Quiet`.
+- `Abort()` coupe sans closing : la session reste reprenable. `CloseClient(code)` ferme du côté
+  client ; 1000 comme 1001 terminent la session. Un `Capture` suivi du `Resume` qui l'utilise,
+  dans le même échange, est permis (`StepBuilder.Raw` le vérifie au plan).
 - `Open` n'ouvre que `wss://gateway.discord.gg/` suivi de la query du scénario
   (`?v=10&encoding=json` par défaut) : un scénario ne choisit pas l'hôte.
 - **Jeton** : la frame décrit `TokenKind.Bot` ou `TokenKind.Invalid` ; `RenderFrame` lit le
@@ -587,10 +592,10 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-002 | étapes 1 et 2 (gestes humains) ; `0.connect` exige l'intent `GUILD_MEMBERS` activé dans le portail | aucun |
 | UR-004 | 12.c (`icon` d'un group DM : un bot n'en crée pas sans OAuth2, `NotAutomated`) | aucun dans une `$G1` sans `NEWS` (le cas observé, UR-065). Avec `NEWS` (non testé) : 2.a, 7.d, 7.e et 13.a, alternative « guild with NEWS », et 13.b ramène le salon au type 0 |
 | UR-008 | aucun | aucun connu ; lire le 51ᵉ salon et les trois `CHANNEL_UPDATE` de 4.c |
-| UR-011 | 4.c (pièce jointe : multipart). Dans une guilde sans Community, en plus : 9.f, 9.g, 9.i, 9.k, 9.l, 9.m (leurs salons n'existent pas) | guilde sans Community : 9.b, 9.c, 9.d (alternative « guild without the Community feature ») |
-| UR-014 | aucun | aucun connu |
+| UR-011 | 4.c (pièce jointe : multipart). Dans une guilde sans Community, en plus : 9.f, 9.g, 9.i, 9.k, 9.l, 9.m (leurs salons n'existent pas) | guilde sans Community : 9.b, 9.c, 9.d (alternative « guild without the Community feature ») ; 5, 10.a, 10.b (alternative « current fake », voir « Attendus d'ordre… ») |
+| UR-014 | aucun | 7 et 8.b (alternative « current fake », voir « Attendus d'ordre… ») |
 | UR-017 | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
-| UR-039 | aucun ; 15 `IDENTIFY`, environ 80 s d'attente | aucun connu |
+| UR-039 | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | aucun connu |
 
 UR-004 : les créations de 12.a, 12.b et 12.d à 12.g, le salon vocal de 11.a et le DM de 4.a
 (fermé, pas supprimé : ses messages restent) sont nettoyés à l'envers avant le salon
