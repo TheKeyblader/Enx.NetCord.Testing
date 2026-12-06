@@ -207,8 +207,10 @@ internal sealed class HandleCapture
         var frame = GatewayFrame.Parse(text);
         var refused = direction == "out" && frame.Op == 2 && !Runtime.CountIdentify();
 
-        var dropped = Runtime.Privacy.DropReason(frame) is not null;
-        var seq = GatewayJournal.Frame(Runtime.Journal, Runtime.CurrentStep, Runtime.Privacy, Label, connection, shard, "netcord", direction, frame, refused: refused);
+        // The rule is asked ONCE per frame: it learns as the run goes on, and the journal, the comparison and the capture must agree.
+        var dropReason = Runtime.Privacy.DropReason(frame, inbound: direction == "in");
+        var dropped = dropReason is not null;
+        var seq = GatewayJournal.Frame(Runtime.Journal, Runtime.CurrentStep, dropReason, Label, connection, shard, "netcord", direction, frame, refused: refused);
         if (direction != "in")
         {
             if (refused)

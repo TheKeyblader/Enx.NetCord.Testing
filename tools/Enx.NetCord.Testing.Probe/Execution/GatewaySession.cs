@@ -228,7 +228,7 @@ internal sealed class GatewaySession
         var verdicts = new List<Verdict>();
         string? reason = null;
         var broken = false;
-        GatewayFrame? last = null;
+        RawEvent.Frame? last = null;
 
         if (!exchange.Actions.OfType<RawAction.Open>().Any())
         {
@@ -312,8 +312,9 @@ internal sealed class GatewaySession
                         await CollectAsync(collect, connection, step, verdicts, cancellationToken).ConfigureAwait(false);
                         break;
                     case RawAction.CaptureFromLast capture:
-                        // A frame whose payload the journal drops is never `last` (an exchange skips it), and is never captured from either.
-                        if (last is not null && _runtime.Privacy.DropReason(last) is null && JsonPath.TryGet(last.Root, capture.Path, out var node) && node is JsonValue value && value.TryGetValue<string>(out var text) && text.Length > 0)
+                        // A frame whose payload the journal drops is never captured from: the decision taken once, when the frame was received and
+                        // journaled, is the one that travels with it (`Dropped`); the rule is never asked again, it learns as the run goes on.
+                        if (last is { Dropped: false } && JsonPath.TryGet(last.Value.Root, capture.Path, out var node) && node is JsonValue value && value.TryGetValue<string>(out var text) && text.Length > 0)
                         {
                             state.Define(capture.Target, text);
                             _journal.Write("resource", step.Number, new JsonObject { ["alias"] = capture.Target.Label, ["id"] = text, ["created"] = false });
@@ -524,12 +525,12 @@ internal sealed class GatewaySession
         }
     }
 
-    private async Task<GatewayFrame?> ExpectAsync(
+    private async Task<RawEvent.Frame?> ExpectAsync(
         FrameExpectation expectation,
         RawGatewayConnection connection,
         RunState state,
         ProbeStep step,
-        GatewayFrame? last,
+        RawEvent.Frame? last,
         CancellationToken cancellationToken,
         List<Verdict> verdicts,
         Action<string?> setReason)
@@ -569,7 +570,7 @@ internal sealed class GatewaySession
                 setReason($"{DescribeEvent(received!)} arrived within {GatewayRuntime.Seconds(wait)} s");
             }
 
-            return received is RawEvent.Frame quietFrame ? quietFrame.Value : last;
+            return received is RawEvent.Frame quietFrame ? quietFrame : last;
         }
 
         if (received is null)
@@ -585,7 +586,7 @@ internal sealed class GatewaySession
         WriteExpectation(step, expectation, result.ObservedText + skippedText, result.Verdict, result.Alternative, result.Reason, result.Evidence, result.Expected, result.Observed, skipped);
         verdicts.Add(result.Verdict);
         setReason(result.Reason);
-        return received is RawEvent.Frame frame ? frame.Value : last;
+        return received is RawEvent.Frame frame ? frame : last;
     }
 
     /// <summary>

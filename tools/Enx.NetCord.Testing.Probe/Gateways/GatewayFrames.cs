@@ -61,12 +61,18 @@ internal sealed record GatewayFrame(string Text, int? Op, string? Type, long? Se
 /// bot alone (its own message) is kept and teaches nothing.</item>
 /// <item>A dispatch that names neither (<c>READY</c>, <c>RESUMED</c>…) is kept.</item>
 /// </list>
-/// <c>READY</c> and <c>RESUMED</c> are always kept: they say which session a connection has.
+/// <c>READY</c> and <c>RESUMED</c> are always kept: they say which session a connection has. A frame received that cannot be read (not a JSON
+/// object, or deeper than the 64 levels <c>JsonNode.Parse</c> accepts) is dropped as <c>unreadable</c>: nothing can tell what it names.
+/// The channel is learned only from the actors of a kept dispatch (<c>author</c>, <c>user</c>, <c>user_id</c>, <c>recipients</c> at the first
+/// level of the payload), all of them configured accounts: never from a mention, a cited message or the bot alone.
 /// </remarks>
 internal sealed class GatewayFramePrivacy(ProbeConfiguration configuration)
 {
     /// <summary>The fields whose value is the ID of an account (a user object is recognized by its shape instead).</summary>
     internal static readonly IReadOnlyList<string> AccountIdFields = ["user_id", "message_author_id", "author_id", "recipient_id", "owner_id", "inviter_id"];
+
+    /// <summary>The keys whose object (or array of objects) is an account: any <c>id</c> in it names one, with or without a <c>username</c>.</summary>
+    internal static readonly IReadOnlyList<string> AccountKeys = ["user", "author", "recipients", "mentions", "member"];
 
     private const int MaxDepth = 32;
 
@@ -92,11 +98,22 @@ internal sealed class GatewayFramePrivacy(ProbeConfiguration configuration)
     }
 
     /// <summary>
-    /// The reason the payload is dropped (<c>foreign-guild</c>, <c>foreign-dm</c>, <c>unknown-private-channel</c>), or <see langword="null"/>
-    /// to keep it. Idempotent: a kept dispatch of a configured account teaches its channel, calling it twice changes nothing more.
+    /// The reason the payload is dropped (<c>foreign-guild</c>, <c>foreign-dm</c>, <c>unknown-private-channel</c>, <c>unreadable</c>), or
+    /// <see langword="null"/> to keep it. <b>Not idempotent, and not to be asked twice for a frame</b>: a kept dispatch of a configured account
+    /// teaches its channel, so the answer for the same frame can change as the run goes on. The caller asks once, when the frame is received
+    /// (<c>HandleCapture.OnFrame</c>, <c>RawGatewayConnection.Handle</c>), and passes the answer to the journal (<see cref="GatewayJournal.Frame"/>),
+    /// to <c>RawEvent.Frame</c> and to <c>CapturedFrame</c>: the journal, the comparison and the capture then always agree.
     /// </summary>
-    public string? DropReason(GatewayFrame frame)
+    /// <param name="frame">The frame.</param>
+    /// <param name="inbound">True for a frame received from Discord: one that cannot be read is dropped (<c>unreadable</c>), whatever it holds.</param>
+    public string? DropReason(GatewayFrame frame, bool inbound = true)
     {
+        if (inbound && frame.Root is null)
+        {
+            // JsonNode.Parse refuses a text deeper than 64 levels (and anything that is not a JSON object): nothing can tell what it names.
+            return "unreadable";
+        }
+
         if (frame.Op != 0 || frame.Data is not JsonObject data)
         {
             return null;
@@ -125,8 +142,10 @@ internal sealed class GatewayFramePrivacy(ProbeConfiguration configuration)
         var channel = ChannelOf(frame.Type, data);
         if (named.Count > 0)
         {
-            // Every named account is known. A configured one (not the bot alone) makes this channel a channel of the configuration.
-            if (channel is not null && named.Any(_accounts.Contains))
+            // Every named account is known. The channel is learned only from the ACTORS of the dispatch (author, user, recipients: the first level
+            // of the payload), and only when every one of them is a configured account: a mention of the operator in a message of the bot in
+            // a stranger's DM, or the bot acting alone, teaches nothing.
+            if (channel is not null && Actors(data) is { Count: > 0 } actors && actors.All(_accounts.Contains))
             {
                 TrustChannel(channel);
             }
@@ -151,12 +170,64 @@ internal sealed class GatewayFramePrivacy(ProbeConfiguration configuration)
         data["channel_id"]?.ToString()
         ?? (type is not null && type.StartsWith("CHANNEL_", StringComparison.Ordinal) && type != "CHANNEL_PINS_UPDATE" ? data["id"]?.ToString() : null);
 
-    /// <summary>Collects the IDs of the accounts a payload names: user objects (<c>id</c> and <c>username</c> as strings) and the fields of <see cref="AccountIdFields"/>.</summary>
-    private static void CollectAccounts(JsonNode? node, HashSet<string> accounts, int depth)
+    /// <summary>
+    /// The accounts that ACT in a dispatch, read at the first level of its payload only: <c>author.id</c>, <c>user.id</c>, <c>user_id</c> and the
+    /// <c>id</c> of each of <c>recipients</c>. A mention, a cited message or any nested object is not an actor.
+    /// </summary>
+    private static HashSet<string> Actors(JsonObject data)
+    {
+        var actors = new HashSet<string>(StringComparer.Ordinal);
+        AddId(actors, (data["author"] as JsonObject)?["id"]);
+        AddId(actors, (data["user"] as JsonObject)?["id"]);
+        AddId(actors, data["user_id"]);
+        if (data["recipients"] is JsonArray recipients)
+        {
+            foreach (var recipient in recipients)
+            {
+                AddId(actors, (recipient as JsonObject)?["id"]);
+            }
+        }
+
+        return actors;
+    }
+
+    /// <summary>Adds the text of an ID that is a string or a number; anything else names nobody.</summary>
+    private static void AddId(HashSet<string> accounts, JsonNode? node)
+    {
+        if (node is JsonValue value)
+        {
+            switch (value.GetValueKind())
+            {
+                case JsonValueKind.String:
+                    if (value.GetValue<string>() is { Length: > 0 } text)
+                    {
+                        accounts.Add(text);
+                    }
+
+                    break;
+                case JsonValueKind.Number:
+                    accounts.Add(value.ToString());
+                    break;
+            }
+        }
+    }
+
+    /// <summary>True for a field that holds the ID (or the IDs) of an account: <see cref="AccountIdFields"/> and anything ending in <c>user_id</c> or <c>user_ids</c>.</summary>
+    private static bool IsAccountIdField(string key) =>
+        AccountIdFields.Contains(key)
+        || key.EndsWith("user_id", StringComparison.Ordinal)
+        || key.EndsWith("user_ids", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Collects the IDs of the accounts a payload names: a user object (<c>id</c> and <c>username</c> as strings), <b>every</b> <c>id</c> under
+    /// the keys of <see cref="AccountKeys"/> (even without a <c>username</c>: a partial user, a member), and the fields of <see cref="IsAccountIdField"/>
+    /// (a string, a number, or an array of them).
+    /// </summary>
+    private static void CollectAccounts(JsonNode? node, HashSet<string> accounts, int depth, bool accountObject = false)
     {
         if (depth > MaxDepth)
         {
-            // Too deep to be read: treated as naming an unknown account (a dispatch of Discord is never this nested).
+            // Deeper than the rule reads, though the text still parsed (JsonNode.Parse stops at 64 levels, 33 to 64 reach here): an unknown account.
             accounts.Add("<too-deep>");
             return;
         }
@@ -164,20 +235,27 @@ internal sealed class GatewayFramePrivacy(ProbeConfiguration configuration)
         switch (node)
         {
             case JsonObject obj:
-                if (obj["id"] is JsonValue id && id.TryGetValue<string>(out var userId) && obj["username"] is JsonValue name && name.GetValueKind() == JsonValueKind.String)
+                if (obj["id"] is JsonValue id && (accountObject || (obj["username"] is JsonValue name && name.GetValueKind() == JsonValueKind.String)))
                 {
-                    accounts.Add(userId);
+                    AddId(accounts, id);
                 }
 
                 foreach (var (key, child) in obj)
                 {
-                    if (child is JsonValue value && AccountIdFields.Contains(key) && value.TryGetValue<string>(out var fieldId))
+                    if (IsAccountIdField(key))
                     {
-                        accounts.Add(fieldId);
+                        AddId(accounts, child);
+                        if (child is JsonArray ids)
+                        {
+                            foreach (var item in ids)
+                            {
+                                AddId(accounts, item);
+                            }
+                        }
                     }
                     else
                     {
-                        CollectAccounts(child, accounts, depth + 1);
+                        CollectAccounts(child, accounts, depth + 1, AccountKeys.Contains(key));
                     }
                 }
 
@@ -185,7 +263,7 @@ internal sealed class GatewayFramePrivacy(ProbeConfiguration configuration)
             case JsonArray array:
                 foreach (var child in array)
                 {
-                    CollectAccounts(child, accounts, depth + 1);
+                    CollectAccounts(child, accounts, depth + 1, accountObject);
                 }
 
                 break;
@@ -200,11 +278,15 @@ internal sealed class GatewayFramePrivacy(ProbeConfiguration configuration)
 /// <summary>Writes the <c>gateway.*</c> entries of the journal, the same for the NetCord route and the raw route.</summary>
 internal static class GatewayJournal
 {
-    /// <summary>Writes a <c>gateway.frame</c> entry and returns its <c>seq</c>.</summary>
+    /// <summary>
+    /// Writes a <c>gateway.frame</c> entry and returns its <c>seq</c>. <paramref name="dropReason"/> is the decision of
+    /// <see cref="GatewayFramePrivacy.DropReason"/>, taken once by the caller for this frame: the entry carries <c>dropped</c> and no
+    /// <c>payload</c> when it is not <see langword="null"/>.
+    /// </summary>
     public static long Frame(
         IJournal journal,
         string? step,
-        GatewayFramePrivacy privacy,
+        string? dropReason,
         string handle,
         int connection,
         int shard,
@@ -225,9 +307,9 @@ internal static class GatewayJournal
             ["t"] = frame.Type,
             ["s"] = frame.Sequence,
         };
-        if (privacy.DropReason(frame) is { } reason)
+        if (dropReason is not null)
         {
-            fields["dropped"] = reason;
+            fields["dropped"] = dropReason;
         }
         else
         {
