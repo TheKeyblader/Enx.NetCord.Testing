@@ -131,11 +131,15 @@ internal static class RequestFactory
             body = node?.ToJsonString(new JsonSerializerOptions { WriteIndented = false, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
         }
 
+        IReadOnlyList<KeyValuePair<string, string>> query = spec.RefQuery is { Count: > 0 } refs
+            ? [.. spec.Query, .. refs.Select(pair => KeyValuePair.Create(pair.Key, state.Resolve(pair.Value)))]
+            : spec.Query;
+
         return new ProbeRestRequest(
             spec.Method,
             path.ToString(),
             spec.Route.Render(),
-            spec.Query,
+            query,
             spec.Headers,
             body,
             spec.Auth,

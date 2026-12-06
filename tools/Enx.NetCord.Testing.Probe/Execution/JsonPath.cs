@@ -3,7 +3,10 @@ using System.Text.RegularExpressions;
 
 namespace Enx.NetCord.Testing.Probe.Execution;
 
-/// <summary>Reads a value by a simple dotted path (<c>errors.name._errors[0].code</c>); no JSONPath library.</summary>
+/// <summary>
+/// Reads a value by a simple dotted path (<c>errors.name._errors[0].code</c>, or <c>[0].id</c> for a body that is an array); no
+/// JSONPath library.
+/// </summary>
 internal static partial class JsonPath
 {
     /// <summary>
@@ -20,6 +23,7 @@ internal static partial class JsonPath
         }
 
         var current = root;
+        var first = true;
         foreach (var token in path.Split('.', StringSplitOptions.RemoveEmptyEntries))
         {
             var match = Segment().Match(token);
@@ -29,11 +33,23 @@ internal static partial class JsonPath
                 return false;
             }
 
-            if (current is not JsonObject obj || !obj.TryGetPropertyValue(match.Groups["name"].Value, out current))
+            var name = match.Groups["name"].Value;
+            if (name.Length == 0)
+            {
+                // A leading index (`[0].id`) reads into a root that is an array, as the list routes answer.
+                if (!first)
+                {
+                    value = null;
+                    return false;
+                }
+            }
+            else if (current is not JsonObject obj || !obj.TryGetPropertyValue(name, out current))
             {
                 value = null;
                 return false;
             }
+
+            first = false;
 
             foreach (Capture index in match.Groups["index"].Captures)
             {
@@ -51,6 +67,6 @@ internal static partial class JsonPath
         return true;
     }
 
-    [GeneratedRegex(@"^(?<name>[^\[\]]+)(\[(?<index>\d+)\])*$")]
+    [GeneratedRegex(@"^(?<name>[^\[\]]*)(\[(?<index>\d+)\])*$")]
     private static partial Regex Segment();
 }
