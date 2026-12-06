@@ -113,7 +113,7 @@ internal sealed class CapturingWebSocketConnection : IWebSocketConnection
     }
 
     /// <inheritdoc />
-    public ValueTask SendAsync(ReadOnlyMemory<byte> buffer, WebSocketMessageType messageType, WebSocketMessageFlags messageFlags, CancellationToken cancellationToken = default)
+    public async ValueTask SendAsync(ReadOnlyMemory<byte> buffer, WebSocketMessageType messageType, WebSocketMessageFlags messageFlags, CancellationToken cancellationToken = default)
     {
         if (messageType == WebSocketMessageType.Text)
         {
@@ -122,8 +122,17 @@ internal sealed class CapturingWebSocketConnection : IWebSocketConnection
             {
                 var text = Encoding.UTF8.GetString(_outgoing.GetBuffer(), 0, (int)_outgoing.Length);
                 _outgoing.SetLength(0);
+                var isIdentify = GatewayFrame.Parse(text).Op == 2;
+                if (isIdentify)
+                {
+                    // Every IDENTIFY of NetCord waits here for its slot (5.5 s after the last one of the launch): the next shards of a
+                    // Connect and the reconnections NetCord makes by itself go through this decorator too (MP-03C). NetCord sends a frame
+                    // in one message, so no fragment of it has left yet.
+                    await _capture.Runtime.WaitIdentifySpacingAsync(_capture.Label, cancellationToken).ConfigureAwait(false);
+                }
+
                 _capture.OnFrame(_connection, _shard, "out", text);
-                if (_capture.Runtime.Failure is not null && GatewayFrame.Parse(text).Op == 2)
+                if (isIdentify && _capture.Runtime.Failure is not null)
                 {
                     // The budget is spent: this IDENTIFY does not leave.
                     _inner.Abort();
@@ -132,7 +141,7 @@ internal sealed class CapturingWebSocketConnection : IWebSocketConnection
             }
         }
 
-        return _inner.SendAsync(buffer, messageType, messageFlags, cancellationToken);
+        await _inner.SendAsync(buffer, messageType, messageFlags, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

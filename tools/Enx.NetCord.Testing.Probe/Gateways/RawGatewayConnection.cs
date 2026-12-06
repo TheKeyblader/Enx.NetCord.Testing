@@ -9,7 +9,13 @@ namespace Enx.NetCord.Testing.Probe.Gateways;
 internal abstract record RawEvent(long JournalSeq)
 {
     /// <summary>A frame of the server.</summary>
-    internal sealed record Frame(GatewayFrame Value, long JournalSeq) : RawEvent(JournalSeq);
+    /// <param name="Value">The frame.</param>
+    /// <param name="JournalSeq">The <c>seq</c> of its <c>gateway.frame</c> entry.</param>
+    /// <param name="Dropped">
+    /// True when the journal does not carry its payload (a guild outside the whitelist, a private message of a third party): an exchange
+    /// never compares it and never captures a value of it, or the value would reach an <c>expectation</c> or a <c>resource</c> (ADR 0015 section 6).
+    /// </param>
+    internal sealed record Frame(GatewayFrame Value, long JournalSeq, bool Dropped) : RawEvent(JournalSeq);
 
     /// <summary>The closing of the connection.</summary>
     internal sealed record Close(int? Code, string? Description, long JournalSeq) : RawEvent(JournalSeq);
@@ -281,7 +287,7 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
             _heartbeat = Task.Run(() => HeartbeatLoopAsync(TimeSpan.FromMilliseconds(milliseconds * HeartbeatShare), _stop.Token), CancellationToken.None);
         }
 
-        _events.Writer.TryWrite(new RawEvent.Frame(frame, seq));
+        _events.Writer.TryWrite(new RawEvent.Frame(frame, seq, _runtime.Privacy.DropReason(frame) is not null));
     }
 
     private async Task HeartbeatLoopAsync(TimeSpan interval, CancellationToken cancellationToken)

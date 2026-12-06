@@ -409,7 +409,11 @@ internal static class Frame
     /// <summary>The closing of the connection with this code.</summary>
     public static FrameExpectation Close(int code) => new(FrameKind.Close, code);
 
-    /// <summary>No frame and no closing for this long.</summary>
+    /// <summary>
+    /// No control frame and no closing for this long: no <c>READY</c>, no <c>RESUMED</c>, no other opcode, no closing. A dispatch it does not name
+    /// (the <c>GUILD_CREATE</c> that follow <c>READY</c>, a replayed event) is skipped, not compared: the <c>expectation</c> lists it in <c>skipped</c>,
+    /// which the analysis reads. It is the rule of every expectation of the raw route (ADR 0015, amendment 15C, section 3).
+    /// </summary>
     public static FrameExpectation Quiet(TimeSpan duration) => new(FrameKind.Quiet, 0) { Duration = duration };
 }
 

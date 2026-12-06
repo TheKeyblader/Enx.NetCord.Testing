@@ -11,9 +11,9 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 /// <summary>A Gateway runtime over scripted transports, with its journal, its virtual clock and its session.</summary>
 internal sealed class GatewayFixture
 {
-    public GatewayFixture(int plannedIdentify = 20, TimeSpan? spacing = null, int slack = 10)
+    public GatewayFixture(int plannedIdentify = 20, TimeSpan? spacing = null, int slack = 10, IdentifyPacer? pacer = null, FakeTimeProvider? time = null)
     {
-        Time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero));
+        Time = time ?? new FakeTimeProvider(new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero));
         Journal = new MemoryJournal(time: Time);
         Credentials = new ProbeCredentials(Journal.Redactor, FakeTokens.Bot());
         Transports = new ScriptedGatewayTransports();
@@ -23,7 +23,8 @@ internal sealed class GatewayFixture
             Ids.Configuration(),
             Credentials,
             Time,
-            new GatewaySettings(plannedIdentify, 1, spacing ?? TimeSpan.FromSeconds(5.5), slack));
+            new GatewaySettings(plannedIdentify, 1, spacing ?? TimeSpan.FromSeconds(5.5), slack),
+            pacer);
         Runtime.Privacy.BotId = Ids.Bot;
         Session = new GatewaySession(Runtime, Journal.Writer, Journal.Redactor);
     }
