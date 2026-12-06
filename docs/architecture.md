@@ -449,21 +449,28 @@
     Un handle Gateway est déclaré, puis ouvert et fermé par des étapes `Connect`/`Disconnect` ;
     le plan donne le nombre d'`IDENTIFY`.
   - [Amendement 15C](adr/0015-real-discord-probe-tool.md#amendement-15c--capture-gateway-telle-que-mp-03-la-livrée)
-    (**accepté**) : la capture Gateway telle que MP-03 l'a livrée.
+    (**accepté**) : la capture Gateway telle que MP-03 l'a livrée, puis MP-03C (mise à jour
+    MP-ADR-15D).
     - Le `client.Rest` d'un client NetCord de la sonde refuse toute requête. Le client shardé
       reçoit `TotalShardCount` et `MaxConcurrency`, donc n'appelle pas `GET /gateway/bot`.
-    - `IDENTIFY` : `run` refuse si `remaining` est sous plan + 50 ; 5,5 s entre deux, quel que
-      soit le groupe ; à plan + 10, l'`IDENTIFY` de trop n'est pas envoyé et la run s'arrête.
+    - `IDENTIFY` : `run` refuse si `remaining` est sous plan + 50 ; à plan + 10, l'`IDENTIFY`
+      de trop n'est pas envoyé et la run s'arrête.
+    - Espacement : 5,5 s entre deux `IDENTIFY`, quel que soit le groupe, pour tout le
+      lancement. L'attente se fait dans le décorateur de connexion et dans la connexion brute,
+      avant tout op 2 : elle retient aussi les shards suivants et les reconnexions de NetCord,
+      et le premier `IDENTIFY` d'un scénario après le dernier du précédent (un `IdentifyPacer`
+      par lancement, sur l'horloge monotone). `READY` est attendu 30 s plus 5,5 s par shard.
     - Hôte limité à `gateway.discord.gg` ou à un `resume_gateway_url` reçu dans la run. Un
       `GUILD_CREATE` hors liste blanche arrête la run sur les deux voies ; le payload d'un
       dispatch d'une guilde hors liste blanche ou d'un message privé d'un tiers n'est pas
-      journalisé.
+      journalisé, et une telle frame n'est jamais comparée ni capturée, sur aucune des deux
+      voies (extension aux autres dispatchs privés d'un tiers : MP-03D, en cours).
     - La première `Connect` d'une run vérifie `compress=uncompressed` (UR-060). Sans aucune
       frame, repli automatique sur le flux zlib, journalisé par un décorateur de compression.
     - Séries de requêtes (`Times`, `ForEach`, `CaptureEach`, `CleanupEach`, `ExpectLast`).
       Une fenêtre de dispatchs s'ouvre avant le déclencheur (2 s de silence, 15 s au plus).
-      Une attente de la voie brute saute les dispatchs qu'elle ne nomme pas, jamais `READY`,
-      `RESUMED`, un autre opcode ni un close.
+      Une attente de la voie brute saute les dispatchs qu'elle ne nomme pas et toute frame
+      dont le payload est écarté, jamais `READY`, `RESUMED`, un autre opcode ni un close.
   - Journal JSONL et résumé Markdown dans `probe-logs/` (ignoré par git : IDs privés) ; jetons
     masqués par registre, balayage et fusible.
   - Jetons de bot seulement. Le jeton n'est **jamais stocké** : saisi sans écho à chaque
