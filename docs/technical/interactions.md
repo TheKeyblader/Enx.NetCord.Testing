@@ -1,0 +1,352 @@
+# Interactions — conception interne
+
+> Domaine : `src/Enx.NetCord.Testing/Interactions/**`, `Rest/Routes/{Interactions,Webhooks}/**` et,
+> dans `State/`, les fichiers `Interactions.cs`, `FakeDiscordState.Interactions.cs` et
+> `FakeDiscordState.InteractionWebhooks.cs`. Tenu par l'`interactions-implementer`
+> ([règles](README.md)). Le « pourquoi » est dans l'[ADR 0007](../adr/0007-interaction-model.md)
+> (amendements 07B et 07C). Le harnais NetCord.Services est dans [`services.md`](services.md), la
+> livraison par la Gateway dans [`gateway.md`](gateway.md), le modèle d'état (dictionnaires de
+> messages, retrait d'un salon, verrou) dans [`state.md`](state.md), le pipeline REST dans
+> [`rest-pipeline.md`](rest-pipeline.md).
+>
+> Livré : `SlashCommand`, la voie directe (deux transports), la réponse initiale (route de
+> callback et entrée inline), les sept routes à jeton, `InteractionResult` sans `Requests`,
+> `GetResult`, `WaitForAsync`. Le reste est marqué « à implémenter (ID) » (voir la dernière
+> section).
+
+## Types et fichiers
+
+| Type | Fichier | Rôle |
+| --- | --- | --- |
+| `FakeDiscordInteractions` | `Interactions/FakeDiscordInteractions.cs` | API publique : fabrique de requêtes, exécution directe, entrée inline, photographie, attentes |
+| `InteractionRequest`, `SlashCommandRequest` | `InteractionRequest.cs`, `SlashCommandRequest.cs` | requêtes ; elles ne lisent pas l'état avant l'exécution |
+| `InteractionArguments` | `InteractionArguments.cs` | contrôles d'arguments (`ArgumentException`) : noms, locale, ID non nul, bornes |
+| `InteractionWire` | `InteractionWire.cs` | projection d'une `InteractionCreation` vers `InteractionCreatePayload`, puis octets UTF-8 |
+| `InteractionResult` & co | `InteractionExecution.cs` | résultat public, `InteractionTransport`, `InteractionExecutionOptions`, `InteractionCallbackEntry`, `InteractionModal` |
+| `InteractionEntity`, `InteractionSnapshot`, `InteractionCreation` | `State/Interactions.cs` | l'interaction dans l'état, sa photographie, ce dont le payload est projeté |
+| `InteractionCallbackInput`, `InteractionCallbackOutcome`, `InteractionCallbackRefusal` | `State/Interactions.cs` | entrée, issue et raison de refus d'une réponse initiale |
+| `InteractionWebhookMessageInput`, `InteractionWebhookOutcome`, `InteractionWebhookRefusal` | `State/Interactions.cs` | idem pour les routes à jeton |
+| `InteractionCallbackValidators`, `InteractionCallbackPeek`, `InteractionCallbackRefusals` | `Rest/Routes/Interactions/` | lecteur structurel partagé, lecture indulgente du type, table refus → erreur |
+| `InteractionRoutes`, `WebhookRoutes`, `WebhookValidators` | `Rest/Routes/{Interactions,Webhooks}/` | les huit liaisons de routes |
+
+## Requêtes
+
+- Une requête ne vérifie que ses arguments, au moment de l'appel fluent : `InteractionArguments`
+  lève `ArgumentException` (nom de commande ou d'option : 1 à 32 caractères, lettres minuscules,
+  chiffres, `-`, `_`, devanagari et thaï ; chemin de `SlashCommand` : un à trois segments ;
+  locale : liste de `reference.mdx` ; chaîne : 6 000 caractères au plus ; entier : ±(2^53 − 1) ;
+  nombre : fini, ±2^53) ou `ArgumentOutOfRangeException` (ID nul, valeur hors borne).
+- `SlashCommandRequest` garde les options dans l'ordre d'ajout (`InteractionOptionInput`, un champ
+  utile par type). `WithAttachment` copie les octets. `Create` appelle
+  `FakeDiscordState.CreateSlashCommandInteraction(CreateSlashCommandInput)`.
+- `FakeDiscordInteractions.Materialize` vérifie que la requête vient de ce fake
+  (`ArgumentException` sinon), puis `request.Create` (un commit) et `InteractionWire.Serialize`.
+
+### Contrôles d'état à la création
+
+`CreateSlashCommandInteraction`, sous le verrou et avant toute allocation ; chaque écart est une
+`InvalidOperationException` (faute du test) :
+
+1. le fake a une identité de bot ;
+2. le salon existe ; en guilde, le bot en est membre et le salon accepte des messages
+   (`ChannelTraits.IsMessageable`) ; un group DM est refusé (installation par l'utilisateur :
+   à implémenter, M2-13) ;
+3. l'utilisateur existe, n'est pas le bot, est membre de la guilde (ou participant du DM) ;
+4. au plus 25 options, sans doublon de nom ;
+5. chaque option nomme une entité de ce contexte : utilisateur connu ; rôle de la guilde ; salon
+   de la guilde (en DM, le DM lui-même) ; un `Mentionable` est un utilisateur, sinon un rôle.
+
+Puis : permissions de l'invocateur et de l'application par `PermissionsUnderLock` (propriétaire
+stocké ou `ADMINISTRATOR` ; overwrites : M4-REST-05), IDs alloués avant toute écriture (commande
+*ad hoc* si besoin, pièces jointes, interaction), jeton, entité indexée par ID et par jeton, fait
+`InteractionCreated`.
+
+- **`data.id`.** Une commande enregistrée (`FindRegisteredCommandUnderLock` : guilde du salon
+  d'abord, puis globale) donne son ID ; sinon l'ID est alloué au premier usage et stable par
+  `(nom, type)` (`_adHocCommandIds`). La validation contre le registre (options, types, choix,
+  nom inconnu) est à implémenter (M2-11).
+- **Jeton.** `CreateInteractionToken` : base64url de `interaction:{id}:{ordinal}`, sans
+  remplissage. Le fake le retrouve par index, jamais en le décodant. Il n'est dans aucun type
+  public : le bot le lit sur `interaction.Token`.
+- **Horloge.** L'instant de création est lu une fois sur le `TimeProvider` ; les règles de 3 s et
+  de 15 min le comparent, pas la milliseconde encodée dans l'ID.
+
+## Payload unique
+
+`InteractionWire.ToPayload` projette `InteractionCreation` (valeurs détachées lues sous le
+verrou) hors verrou ; `FakeDiscordJsonContext.Default.InteractionCreatePayload` sérialise. Tous
+les champs viennent de l'état :
+
+| Champ | Valeur |
+| --- | --- |
+| `id`, `application_id`, `type`, `version` | ID alloué ; application du fake ; `2` pour une commande ; `1` |
+| `token` | voir ci-dessus |
+| `data` | `id`, `name`, `type` ; `options` : feuilles, sous `SUB_COMMAND` puis `SUB_COMMAND_GROUP` si le chemin les nomme ; absent sans option ; `resolved` absent s'il est vide |
+| `data.resolved` | utilisateurs, membres (avec permissions), rôles, salons (permissions de l'invocateur et de l'application), pièces jointes, chacun une fois, dans l'ordre de première mention |
+| `guild_id`, `guild`, `guild_locale` | guilde du salon : `id`, `features: []`, `locale` = `preferred_locale` |
+| `channel`, `channel_id` | salon partiel ; en DM sans `name` ni permissions, avec `recipients` ; un salon résolu n'en a pas |
+| `member` ou `user` | membre (avec `permissions`) en guilde ; `user` en DM |
+| `app_permissions` | permissions de l'application ; `BotDmPermissions` en DM |
+| `locale` | celle de la requête, `en-US` par défaut |
+| `entitlements` | `[]`, toujours présent (M4-REST-09) |
+| `authorizing_integration_owners`, `context` | `{"0": guild_id}` et `0` en guilde ; `{"0": "0"}` et `1` en DM |
+| `attachment_size_limit` | 10 Mio (`InteractionWire.AttachmentSizeLimit`) |
+
+Une pièce jointe d'option a des URLs déterministes fictives (`/ephemeral-attachments/{application_id}/{id}/{nom}`) :
+le fake n'en sert aucune (M4-CDN-01). `Interaction.CreateFromJson` reçoit toujours `guild: null`
+(à implémenter : M2-10).
+
+## Voies de livraison
+
+| Voie | État | Détail |
+| --- | --- | --- |
+| Directe, transport `Gateway` | livrée | `ExecuteAsync` : `Materialize`, relecture par `JsonSerializer.Deserialize` avec le `JsonTypeInfo<JsonInteraction>` de `Discord.SerializerOptions`, `Interaction.CreateFromJson(json, null, responder, client)`, handler attendu, `TakeResult` |
+| Directe, transport `Http` | livrée | même chemin, répondeur inline |
+| Gateway | à implémenter (M3-08) | traduction du fait `InteractionCreated` de voie `Gateway` en `INTERACTION_CREATE` ; barrière : `FlushAsync` ([`gateway.md`](gateway.md)) |
+| HTTP signée | à implémenter (M5-02) | POST des mêmes octets, signés ; un corps de réponse vide se lit comme l'absence de réponse inline, quel que soit le statut |
+
+`InteractionDelivery` (`Direct`, `Gateway`, `Http`) est porté par le fait `InteractionCreated` :
+la Gateway ne traduit que ceux de sa voie. Seule `Direct` existe aujourd'hui.
+
+### Exécution directe
+
+1. `options.Transport` doit être défini (`ArgumentOutOfRangeException` sinon) ; le fake ne doit
+   pas être fermé ; le jeton d'annulation est vérifié.
+2. Client : `options.Client`, sinon `OwnedClient()`, un `RestClient` du fake créé à la demande et
+   libéré par `Close()` à la fermeture du fake.
+3. `Materialize`, relecture, `CreateFromJson`, handler. Un handler qui rend `null` lève
+   `InvalidOperationException`. Le handler n'est ni interrompu ni informé du jeton :
+   `running.WaitAsync(cancellationToken)` n'abandonne que l'attente. Une exception du handler est
+   propagée telle quelle.
+4. `TakeResult` rend la photographie ; elle est lisible plus tard par `GetResult`.
+
+### Transport `Gateway`
+
+Le répondeur est `client.SendInteractionResponseAsync(id, token, callback, withResponse,
+properties, cancellationToken)` : la réponse passe par le pipeline REST, la route de callback
+et ses `RestException`.
+
+### Transport `Http`
+
+Le répondeur reproduit `HttpInteractionParser` : `callback.Serialize()` donne le corps, qui va à
+`RespondInline(id, mediaType, octets)` ; il renvoie `null` même avec `withResponse` et ne lève
+jamais de `RestException`. Un second appel lève `InvalidOperationException` (compteur
+`Interlocked`) : rien n'atteint le fake, ce n'est pas une tentative refusée.
+`client.SendInteractionResponseAsync` reste possible sur ce transport : c'est l'entrée REST,
+rapportée `InteractionCallbackEntry.Rest`.
+
+## Réponse initiale
+
+Deux entrées, une mutation (`RespondToInteraction`).
+
+- **Route** `POST /interactions/{interaction_id}/{interaction_token}/callback`
+  (`InteractionRoutes`). Anonyme admis, aucune portée résolue, aucun `StateCaller`. Validateur :
+  `interaction_id` Snowflake, `with_response` booléen (`FormValidation.ReadQueryBoolean` :
+  `true`/`false` sans casse, `1`/`0`, sinon `BOOLEAN_TYPE_CONVERT`), puis
+  `InteractionCallbackValidators.TryRead`. Réponse : 204, ou 200 avec `InteractionCallbackResponseBody`
+  (`interaction.{id, type, activity_instance_id, response_message_id, response_message_loading,
+  response_message_ephemeral}` et `resource` pour 4, 7 et 12 seulement).
+- **Entrée inline** `RespondInline`. Même lecteur et même mutation ; ni authentification, ni
+  interception, aucune ligne dans `Recorded.Requests`. Un corps refusé par le lecteur est
+  gardé par `RecordInteractionCallbackRefusal` avec le statut et le code que la route aurait
+  répondus.
+
+### Lecteur structurel (`TryRead`)
+
+Corps JSON, ou multipart (`payload_json`, `files[n]`) lu par `MessageFormReaders.TryReadBody`
+(JSON illisible : `50109`). Puis, dans un seul `50035` : `type` requis et dans `{1, 4, 5, 6, 7, 8,
+9, 12, 13}` (sinon `BASE_TYPE_CHOICES`) ; `data` non objet hors types 1, 6, 12, 13 :
+`MODEL_TYPE_CONVERT`. Par type :
+
+| Type | Lecture de `data` |
+| --- | --- |
+| 4, 5, 7 | message : `content` (2 000), `tts`, `flags`, `embeds` (`EmbedValidation`), `allowed_mentions` avec `parse` exclusif de ses listes, métadonnées de pièces jointes avec `title` borné (hypothèse UR-042), `components` (40 au plus) et `poll` acceptés sans modèle |
+| 4 | en plus : message vide ⇒ `50006` « Cannot send an empty message » |
+| 8 | `choices` : 25 au plus, `name` 1 à 100, `value` chaîne (6 000) ou nombre, `name_localizations` |
+| 9 | `custom_id` 1 à 100, `title` 1 à 45, `components` 1 à 40 |
+| 1, 6, 12, 13 | ignoré |
+
+Le lecteur ne lit pas l'état : un callback mal formé vers une interaction inconnue reçoit
+`50035`, pas `10062`.
+
+### Mutation `RespondToInteraction`
+
+Sous le verrou, avec l'instant lu une fois. Si l'interaction existe, le signal de réveil est levé
+d'emblée (acceptation comme refus). Contrôles, dans cet ordre ; le premier qui échoue écrit un
+`InteractionCallbackRefusalRecord` (raison, `Δ` comparé) et ne commit rien :
+
+| Ordre | Raison | Condition | Réponse |
+| --- | --- | --- | --- |
+| 0 | `UnknownInteraction` | ID inconnu (aucun enregistrement : rien à garder) | 404 `10062` « Unknown interaction » |
+| 1 | `UnknownInteraction` | jeton de la route différent du sien | 404 `10062` |
+| 2 | `Expired` | `Δ ≥ 3 s` (`InitialResponseDeadline`, borne exclusive) | 404 `10062` |
+| 3 | `AlreadyAcknowledged` | `Callback` déjà posé | 400 `40060` « Interaction has already been acknowledged. » |
+| 4 | `CallbackTypeNotAllowed` | type absent de `AllowedCallbackTypes(type d'interaction)` | 400 `50035` sur `type`, `BASE_TYPE_CHOICES` listant les types permis |
+| 5 | `UnknownChannel` | callback 4 ou 5 : salon de l'interaction absent | 404 `10003` (hypothèse, UR-041) |
+| 5 | `UnknownMessage` | callback 6 ou 7 : message source absent | 404 `10008` (hypothèse) |
+
+`AllowedCallbackTypes` : commande ⇒ 4, 5, 9, 12 ; composant ⇒ 4, 5, 6, 7, 9, 12 ; soumission de
+modal ⇒ 4, 5, 6, 7, 12 ; autocomplétion ⇒ 8 seul ; ping ⇒ 1. Le type 13 n'est permis nulle part.
+Les raisons n'ont pas de statut dans l'état : `InteractionCallbackRefusals.ToError` en tire
+l'erreur de la route, et `ToRejected` le couple lu par `InteractionResult`.
+
+Effets d'une acceptation, en un commit :
+
+- **4 et 5** : message du bot, type 20 (commande slash), 23 (menu contextuel) ou 0 ; `flags`
+  filtrés par `CallbackMessageFlags` ; un 5 ne garde que `EPHEMERAL` et pose `LOADING` ; un
+  éphémère va dans `_ephemeralMessages` (rien dans le salon, ni `last_message_id`), un autre dans
+  `_messages` et l'index du salon ; fait `MessageCreated` (porteur du drapeau 64).
+- **6 et 7** : agissent sur `SourceMessageId` (éphémère ou non) ; un 7 applique contenu, embeds,
+  pièces conservées et ajoutées, `SUPPRESS_EMBEDS`, mentions, `edited_timestamp` et publie
+  `MessageEdited` ; un 6 ne change rien. Exercés à partir de M2-05 (pas de requête de composant
+  aujourd'hui).
+- **8** : `Choices`. **9** : `Modal`. **1, 12** : acquittement seul ; le 12 rend un
+  `activity_instance.id` déterministe `i-{interaction}-activity`. Aucun fait pour 1, 6, 8, 9, 12.
+
+## Routes à jeton
+
+Sept clés `…/webhooks/{webhook_id}/{webhook_token}…` (`WebhookRoutes`), un handler par clé,
+partagées avec les webhooks ordinaires (M4-REST-02). Anonyme admis, pas de portée, pas de
+`StateCaller`. Les opérations d'état (`GetInteractionWebhookMessage`, `Edit…`, `Delete…`,
+`CreateInteractionFollowup`) résolvent d'abord le jeton par `ResolveInteractionTokenUnderLock`,
+dans cet ordre :
+
+| Ordre | Refus | Condition | Réponse |
+| --- | --- | --- | --- |
+| 1 | `UnknownWebhook` | `webhook_id` n'est pas l'application | 404 `10015` « Unknown Webhook » (aucun webhook ordinaire avant M4-REST-02, UR-054) |
+| 2 | `InvalidToken` | jeton jamais émis, ou `Δ ≥ 15 min` (`InteractionTokenLifetime`, borne exclusive) | 401 `50027` « Invalid Webhook Token » |
+| 3 | `NotAcknowledged` | pas de réponse initiale | 404 `10015` |
+| 4 | `UnknownChannel` | followup : salon disparu, **avant** le message en attente d'un `defer` | 404 `10003` |
+| 4 | `UnknownMessage` | message qui n'est ni la réponse originale ni un followup de cette interaction, ou disparu (salon compris), ou callback sans message (8, 9, 12) | 404 `10008` (UR-043, UR-053) |
+| 5 | `EmptyMessage` | édition qui laisserait ni contenu, ni embed, ni pièce, sans composants ni sondage envoyés | 400 `50006` |
+
+- **Followup** : `wait` toujours vrai (le message est rendu quelle que soit la query) ; `thread_id`, `username` et `avatar_url` ignorés
+  (hypothèse, UR-005). Premier followup après un callback 5 dont le message porte encore `LOADING` :
+  il **édite** ce message (contenu forcé, drapeau éphémère ignoré) et ne crée rien. Sinon un message
+  du bot au type de la réponse originale, éphémère (drapeau 64) rangé hors du salon ; son ID entre
+  dans `FollowupIds` ; fait `MessageCreated`.
+- **Édition** (`ApplyInteractionEditUnderLock`) : champs absents inchangés, état éphémère
+  immuable, `LOADING` retiré, `edited_timestamp`, fait `MessageEdited`.
+- **Suppression** : retire le message du dictionnaire où il se trouve ; fait `MessageDeleted`
+  portant `IsEphemeral`. L'interaction garde l'ID, qui ne désigne plus rien.
+- Un jeton ne lit que les messages de son interaction.
+
+## Éphémères, purge, refus gardés
+
+Le modèle d'état (deux dictionnaires, retrait d'un salon sans fait par message, liste des refus)
+est dans [`state.md`](state.md). Côté interactions :
+
+- La place d'un message est fixée à sa création. Les routes de salon ignorent un éphémère : 404
+  `10008`.
+- Retirer un salon réveille les attentes ; la réponse et les followups éphémères ou publics partent
+  avec lui, `Response` vaut `null` et `Followups` ne liste que les messages existants.
+- Écrivains d'un refus de réponse initiale : la mutation (règles d'état, avec le `Δ` comparé) ;
+  le pipeline REST à l'étape 6, **avant** le journal, quand le handler n'a pas été appelé
+  (validation, interception) par le crochet `RestRefusalRecorder` de la liaison
+  (`InteractionRoutes.RecordRefusal` lit le type par `InteractionCallbackPeek`, une lecture
+  indulgente) ; l'entrée inline pour un corps refusé par le lecteur. Rien n'est écrit pour une
+  interaction inconnue, une faute locale ou une annulation. Pas de borne.
+- `Elapsed` d'un refus d'état est le `Δ` comparé ; sinon l'instant lu par le pipeline (celui de
+  l'entrée de journal) ou par l'entrée inline, moins la création.
+
+## `InteractionResult`
+
+`TakeResult` appelle `GetInteractionOutcome(id, out changed)` : en une prise de verrou,
+l'interaction, `Callback`, la réponse originale (éphémère comprise), les followups existants, le
+modal, les choix et les refus. Chaque `MessageSnapshot` est sérialisé comme la réponse REST
+(`MessageWire.ToResponse` puis `FakeDiscordJsonContext`), relu par NetCord avec
+`Discord.SerializerOptions` (`JsonMessage`) et enveloppé dans un `RestMessage` qui garde le
+client du fake. Les choix deviennent des `ApplicationCommandOptionChoice` (`JsonApplicationCommandOptionChoice`).
+
+- `Callback` : type, `data` détaché, `IsDeferred` (5 et 6), `IsEphemeral`, `Entry`.
+- `Response` : `null` si le message est absent ou parti avec son salon ; pour 6 et 7, le message
+  du composant.
+- `Requests` : **à implémenter** (M2-03B, avec M2-03B-REST). Aujourd'hui `InteractionResult` n'a
+  pas ce membre ; il sera lu dans le journal **avant** l'état, pour que tout ce que `Requests`
+  montre ait déjà son effet dans le reste.
+
+### Attentes
+
+- `GetResult(id)` : `InvalidOperationException` pour un ID inconnu, `ObjectDisposedException`
+  après la fermeture.
+- `WaitForAsync(id, condition, ct)` : vérifie l'ID, puis boucle : `TakeResult(…, out changed)`,
+  condition (hors tout verrou du fake), puis attente de `changed` ou de l'annulation.
+  L'attente passe par un relais `TaskCompletionSource(RunContinuationsAsynchronously)`
+  (`WaitForSignalAsync`) : ni un changement, ni la fermeture du fake, ni l'annulation du test
+  n'exécutent la suite de l'attente sur leur fil. `_disposal` (jamais disposé) est annulé par
+  `Close()` : les attentes échouent en `ObjectDisposedException`, sur le pool.
+- **Signal** (amendement 07C). Un `TaskCompletionSource` par fake
+  (`NewInteractionObservation`, `RunContinuationsAsynchronously`, fabrique unique). Il est remplacé
+  puis complété par `SignalInteractionsObservedUnderLock`, sous le verrou ; la photographie
+  suivante arme le neuf. Appelants : `RespondToInteraction` (dès que l'interaction existe),
+  `RecordInteractionCallbackRefusal`, `RemoveChannelUnderLock`, et `Publish` pour un fait sur un
+  message d'interaction (`ConcernsInteractionMessageUnderLock` : création, édition (pin compris),
+  suppression, suppression en lot, réactions). Un waiter réveillé reprend le verrou pour sa
+  photographie : il voit un commit entier. Un signal par fake réveille aussi pour une autre
+  interaction ; la condition est réévaluée au moins à chaque changement de la sienne.
+- **Sources de réveil encore à brancher** (M2-03B) : l'ajout au journal d'une requête rattachée.
+  Deux règles : le signal est armé avant la lecture de **chaque** source qu'il garde, et le
+  compléter n'exécute jamais le code d'un waiter.
+
+## Écarts entre le code et l'ADR 0007
+
+Aucun ne change une décision.
+
+| Point | Texte de l'ADR | Code |
+| --- | --- | --- |
+| `Requests` de `InteractionResult` | membre public | pas encore livré (M2-03B) |
+| `UserCommand`, `MessageCommand`, `Button`, menus, `ModalSubmit`, `Autocomplete`, `WithLocale` sur les types dérivés | API proposée | seuls `SlashCommand` et ses `With…` existent (M2-04, M2-05) |
+| `Interaction.Guild` | projection `GUILD_CREATE` minimale | `guild: null` dans les deux transports (M2-10) |
+| Validation contre le registre | M2-11 | une commande enregistrée ne donne que son `data.id` |
+| Ordre des contrôles de la mutation | existence, expiration, acquittement, type, puis contenu dépendant de l'état | identique ; `UnknownMessage` (6, 7) et `UnknownChannel` (4, 5) sont ce « contenu dépendant de l'état » |
+| Test de réveil sans continuation synchrone | demandé par 07C | non livré (M2-18) |
+
+## Hypothèses et observations
+
+| Point | Statut | Renvoi |
+| --- | --- | --- |
+| statuts et libellés de `10062`, `40060`, `10015`, `50027`, `10008` sur les routes d'interaction | hypothèses (le catalogue donne les codes, pas les statuts) | UR-005, UR-041 |
+| type de callback interdit ⇒ 400 `50035` sur `type` ; autocomplétion : 8 seul | hypothèse | UR-041 |
+| type 12 accepté hors autocomplétion, sans message | hypothèse | UR-005 |
+| jeton jamais émis ⇒ `50027` (fauxcord : `10015`) ; followup avant la réponse initiale ⇒ `10015` | hypothèses arbitrées | UR-005 |
+| paramètres de followup ignorés plutôt que refusés | hypothèse | UR-005 |
+| `allowed_mentions.parse` exclusif et `title` de pièce jointe bornés sur le callback | hypothèse | UR-042 |
+| salon disparu : `10008` (messages), `10003` (followup, callback 4 et 5) ; la purge d'un éphémère avec son salon est un choix du fake | hypothèses | UR-043, UR-040 |
+| type d'un message de followup | à confirmer | UR-052 |
+| token sur un message qui n'est pas de l'interaction ⇒ `10008` | à confirmer | UR-053 |
+| messages éphémères reçus sous `DIRECT_MESSAGES`, sans `guild_id` ni `member` ; `MESSAGE_DELETE` : extension | documenté (`gateway-events.mdx`), extension non vérifiée | UR-044 |
+| forme du payload (`guild.features`, `context`, `authorizing_integration_owners`, champs de `channel`) | à confirmer | UR-033 |
+| `data.id` : guilde avant globale | à confirmer | UR-049 |
+
+## À implémenter
+
+- **M2-03B-REST, M2-03B** : crochet de rattachement des requêtes à une interaction et
+  `InteractionResult.Requests` (lu avant l'état), réveil par le journal rattaché, ligne
+  `harness:interaction-result`.
+- **M2-04** : `UserCommand`, `MessageCommand`, `Autocomplete(focusedOption, input, type)` (une
+  autocomplétion n'exige pas les options requises). **M2-05** : composants (bouton, cinq menus),
+  `ModalSubmit(opened)` et `ModalSubmit(customId, user, channel)` (chaque champ enveloppé dans un
+  `Label`), `WithText`/`WithValues` et les autres champs de modal, `SourceMessageId` ; une
+  requête de composant refuse un message éphémère visé par un autre que son destinataire.
+  **M2-06** : recherche d'un `custom_id` dans les conteneurs V2.
+- **M2-10** : `Interaction.Guild` en transport `Gateway`. **M2-11** : requêtes de commande validées
+  contre les commandes visibles (celles de la guilde du salon et les globales ; en DM, les
+  globales ; à nom et type égaux, la guilde prime) : options inconnues, types incohérents,
+  requises manquantes, choix et bornes ⇒ `InvalidOperationException` ; nom inconnu ⇒
+  `InvalidOperationException` listant les noms visibles. **M2-13** : installation par
+  l'utilisateur.
+- **M2-14** : assertions sur `InteractionResult` (amendement de l'[ADR 0012](../adr/0012-agnostic-assertions.md)).
+  **M2-18** : test de réveil sans continuation synchrone et garde « tout `TaskCompletionSource`
+  de `src/` est créé avec `RunContinuationsAsynchronously` ».
+- **M3-08** : `DispatchAsync` terminal d'`InteractionRequest` ; **M5-02** : voie HTTP signée ;
+  les deux atteignent l'état par `Materialize`, l'entrée inline et la photographie ; le
+  rattachement du package Hosting à ces opérations internes est décidé par M5-ADR-10.
+
+## Tests
+
+`tests/Enx.NetCord.Testing.Tests/Interactions/` : `SlashCommandExecutionTests`,
+`SlashCommandOptionTests`, `SlashCommandValidationTests`, `InteractionPayloadTests`,
+`InteractionCallbackTests`, `InteractionCallbackStateTests`, `InteractionResultApiTests`,
+`RejectedCallbacksTests` (dont les réveils de `WaitForAsync`). Gardes :
+`Architecture/RefusalObservationTests` (aucun handler de `Rest/` ne lit la liste des refus),
+`Architecture/RestIsolationTests`.
