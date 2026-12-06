@@ -38,6 +38,8 @@ internal sealed class Ur017Pins : IProbeScenario
         scenario.Deviation("4: $CAT is a category created by the run; $FORUM a forum channel created by the run, which needs a Community guild (4.d to 4.f are then inconclusive)");
         scenario.Deviation("5: the query is before=yesterday as the procedure says (hier translated), not a date");
 
+        scenario.Deviation("a partial rerun (--steps) must include 0, which connects the bot: --steps 0,2 and not --steps 2, or the windows of dispatches are inconclusive; 3.c also needs 1.a and 1.d (the system message)");
+
         scenario.Step("0.connect", "connect the bot (GUILDS, GUILD_MESSAGES)").Connect(bot);
 
         // Step 1: idempotence.

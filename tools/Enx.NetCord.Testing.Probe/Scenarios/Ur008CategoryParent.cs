@@ -35,6 +35,8 @@ internal sealed class Ur008CategoryParent : IProbeScenario
         scenario.Deviation("4: the category of three channels is created by the run; the position of each child is observed when it is created (4.b) and in its CHANNEL_UPDATE (4.c)");
         scenario.Deviation("5: the channel that holds messages is created by the run (5.a) and receives two messages of the bot (5.b)");
 
+        scenario.Deviation("a partial rerun (--steps) must include 0, which connects the bot: --steps 0,4 and not --steps 4, or the windows of dispatches are inconclusive");
+
         scenario.Step("0.connect", "connect the bot (GUILDS, GUILD_MESSAGES)").Connect(bot);
 
         // Step 1: a parent that does not exist, then one that is not a category.

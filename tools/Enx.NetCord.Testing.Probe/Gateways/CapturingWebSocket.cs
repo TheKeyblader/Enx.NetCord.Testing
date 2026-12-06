@@ -1,8 +1,8 @@
 using System.Text;
+using Enx.NetCord.Testing.Probe.Rest;
 using NetCord.Gateway;
 using NetCord.Gateway.Compression;
 using NetCord.Gateway.WebSockets;
-using Enx.NetCord.Testing.Probe.Rest;
 
 namespace Enx.NetCord.Testing.Probe.Gateways;
 
