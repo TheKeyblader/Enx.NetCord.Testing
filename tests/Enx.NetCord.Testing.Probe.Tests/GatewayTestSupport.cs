@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Enx.NetCord.Testing.Probe.Gateways;
 using Microsoft.Extensions.Time.Testing;
+using NetCord.Gateway.Compression;
 using NetCord.Gateway.WebSockets;
 
 namespace Enx.NetCord.Testing.Probe.Tests;
@@ -203,6 +204,9 @@ internal sealed class ScriptedGatewayClient(HandleCapture capture, GatewayClient
     private async Task PumpAsync(IWebSocketConnection connection, ScriptedWebSocketConnection server, int shard)
     {
         var buffer = new byte[8192];
+
+        // As NetCord does with a compressed stream: the decorator of the compression sees each whole message.
+        using var compression = new CapturingGatewayCompression(new PassThroughCompression(), capture, shard);
         try
         {
             while (!_stop.IsCancellationRequested)
@@ -211,6 +215,11 @@ internal sealed class ScriptedGatewayClient(HandleCapture capture, GatewayClient
                 if (result.MessageType == WebSocketMessageType.Close)
                 {
                     return;
+                }
+
+                if (result.EndOfMessage && spec.Compression == GatewayCompressionMode.ZLibStream)
+                {
+                    _ = compression.Decompress(buffer.AsSpan(0, result.Count)).Length;
                 }
 
                 if (result.EndOfMessage && Encoding.UTF8.GetString(buffer, 0, result.Count).Contains("\"op\":10", StringComparison.Ordinal))
@@ -226,6 +235,22 @@ internal sealed class ScriptedGatewayClient(HandleCapture capture, GatewayClient
         }
 
         _ = server;
+    }
+}
+
+/// <summary>A compression that does nothing: the scripted server sends text.</summary>
+internal sealed class PassThroughCompression : IGatewayCompression
+{
+    public string Name => "zlib-stream";
+
+    public ReadOnlySpan<byte> Decompress(ReadOnlySpan<byte> payload) => payload.ToArray();
+
+    public void Initialize()
+    {
+    }
+
+    public void Dispose()
+    {
     }
 }
 
