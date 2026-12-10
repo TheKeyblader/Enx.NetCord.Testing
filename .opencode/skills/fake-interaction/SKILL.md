@@ -42,6 +42,21 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
   les IDs alloués **avant** d'écrire, interaction indexée par ID et par jeton, fait
   `InteractionCreated(Creation)`. Le fait porte l'`InteractionCreation` complète : les trois voies
   de livraison projettent les **mêmes octets** avec `InteractionWire.Serialize(creation, applicationId)`.
+  Une nouvelle famille écrit **seulement ses contrôles** (bot par `InteractionBotIdUnderLock`, salon
+  par `ResolveInteractionChannelUnderLock`, invocateur par `ResolveInvokerUnderLock`, permissions par
+  `InvocationPermissionsUnderLock`, puis ce qui lui est propre) et remet un `CommandInteractionDraft`
+  à **`CommitCommandInteractionUnderLock`**, seule écriture (allocation, jeton, index, fait) ; ne
+  jamais recopier l'allocation. Un champ propre au type (`TargetId`, `SourceMessageId`) est une
+  propriété `init` d'`InteractionSnapshot`, projetée par `InteractionWire`.
+- Une entité de `resolved` qui demande une projection REST (message de `MessageWire.ToResponse`) est
+  capturée **sous le verrou** avec tout ce que la projection lit (`ResolvedMessage.Users`) : la
+  projection hors verrou ne rappelle jamais `FindUser` ni l'état.
+- API : la méthode publique rend le type annoncé par l'ADR (`InteractionRequest` pour `UserCommand`,
+  `MessageCommand`, `Autocomplete`) ; la classe concrète reste **interne** tant que l'ADR ne lui donne
+  pas de `With…` public. Nom d'une commande de menu contextuel : `InteractionArguments.ValidateContextMenuName`
+  (casse mixte et espaces permis), jamais `ValidateName` (réservé à `CHAT_INPUT` et aux options).
+- Une requête dérivée d'une autre (`Autocomplete` depuis `SlashCommandRequest`) **copie** à l'appel
+  les options et la locale : modifier la requête source ensuite ne la change pas.
 - Payload : DTO internes de `Serialization/InteractionPayloads.cs`, champs facultatifs du
   contexte **omis** (pas `null`) ; `value` d'option par `InteractionOptionValue` + convertisseur
   fermé. Les projections partagées (`UserWire.ToUser`, `RoleWire.ToRole`, `MessageWire.CdnHost`)
@@ -106,6 +121,10 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
     `response_message_loading`) : `interactions.md`, « Particularités de NetCord et pièges de test ».
   - `MessageType.ApplicationCommand` (20) et `ContextMenuCommand` (23) ; `MessageFlags` n'a pas de
     `None` (`default`).
+  - `UserCommandInteractionData` indexe `resolved.members[target_id]` **dès que `members` existe** :
+    ne jamais écrire `members` (même vide) quand la cible n'est pas membre, sinon NetCord lève
+    `KeyNotFoundException`. `MessageCommandInteractionData` lit `resolved.messages[target_id]` sans garde.
+  - `ApplicationCommandOptionChoice` (NetCord) expose `ValueString`/`ValueNumeric`, pas `Value`.
 - Messages d'interaction : un éphémère vit **hors de `_messages`** (`_ephemeralMessages`), sa place
   est fixée à la création ; ne l'exposer à aucune route de salon. Le seul retrait d'un salon est
   `RemoveChannelUnderLock`. Détail : `state.md`, « Éphémères ».

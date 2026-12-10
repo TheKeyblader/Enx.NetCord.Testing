@@ -10,11 +10,14 @@ namespace Enx.NetCord.Testing.State;
 // before anything is allocated or committed.
 internal sealed partial class FakeDiscordState
 {
-    /// <summary>The <c>type</c> of an application command interaction.</summary>
-    private const int ApplicationCommandInteractionType = 2;
-
     /// <summary>The <c>type</c> of a <c>CHAT_INPUT</c> command.</summary>
     private const int ChatInputCommandType = 1;
+
+    /// <summary>The <c>type</c> of a <c>USER</c> command.</summary>
+    private const int UserCommandType = 2;
+
+    /// <summary>The <c>type</c> of a <c>MESSAGE</c> command.</summary>
+    private const int MessageCommandType = 3;
 
     /// <summary>The maximum number of options of a command or subcommand (<c>application-commands.mdx</c>).</summary>
     private const int MaxOptions = 25;
@@ -47,13 +50,14 @@ internal sealed partial class FakeDiscordState
     private readonly HashSet<ulong> _interactionMessageIds = [];
 
     /// <summary>
-    /// Creates a slash command interaction in one commit and publishes <see cref="InteractionCreated"/>. The request is checked
-    /// against the state first: the channel exists, can hold messages and, in a guild, the bot is a member (ADR 0004, amendment 04B,
-    /// § 4); the user exists, is not the bot and is a member of the guild, or a participant of the DM; each option names an entity
-    /// of this context once. A group DM is refused: only an application installed by the user receives interactions there (M2-13).
-    /// A command registered by the command routes (M2-07) with this name and type, in the guild or globally, gives its <c>id</c> to
-    /// <c>data.id</c>; any other command is ad hoc: its <c>data.id</c> is allocated at first use and stays the same for the life of the
-    /// fake. Nothing else is read from the registry yet (M2-11).
+    /// Creates a slash command interaction, or the autocompletion of one (<see cref="CreateSlashCommandInput.IsAutocomplete"/>), in one
+    /// commit and publishes <see cref="InteractionCreated"/>. The request is checked against the state first: the channel exists, can hold
+    /// messages and, in a guild, the bot is a member (ADR 0004, amendment 04B, § 4); the user exists, is not the bot and is a member of the
+    /// guild, or a participant of the DM; each option names an entity of this context once. A group DM is refused: only an application
+    /// installed by the user receives interactions there (M2-13). A command registered by the command routes (M2-07) with this name and
+    /// type, in the guild or globally, gives its <c>id</c> to <c>data.id</c>; any other command is ad hoc: its <c>data.id</c> is allocated
+    /// at first use and stays the same for the life of the fake, an autocompletion sharing the ID of its command. Nothing else is read from
+    /// the registry yet (M2-11).
     /// </summary>
     /// <param name="input">The invocation.</param>
     /// <returns>Everything the payload is projected from.</returns>
@@ -66,104 +70,278 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            if (_botId is not { } botId)
-            {
-                throw new InvalidOperationException("The fake has no bot identity: no interaction can be created.");
-            }
-
+            var botId = InteractionBotIdUnderLock();
             var (channel, guild) = ResolveInteractionChannelUnderLock(input.ChannelId, botId);
             var (user, member) = ResolveInvokerUnderLock(input.UserId, botId, channel, guild);
             ValidateOptionNames(input.Options);
+            if (input.IsAutocomplete && input.Options.Count(option => option.Focused) != 1)
+            {
+                throw new InvalidOperationException("An autocompletion has exactly one focused option.");
+            }
 
-            var userPermissions = member is not null && guild is not null ? PermissionsUnderLock(guild, member) : BotDmPermissions;
-            var appPermissions = guild is null ? BotDmPermissions : PermissionsUnderLock(guild, _members[(guild.Id, botId)]);
+            var (userPermissions, appPermissions) = InvocationPermissionsUnderLock(guild, member, botId);
             var resolved = ResolveOptionsUnderLock(input.Options, channel, guild, userPermissions, appPermissions);
-
-            // Allocate every ID before writing anything: a generator fault leaves no partial interaction.
-            var now = ReadClock();
-            var commandKey = (input.CommandName, ChatInputCommandType);
-
-            // A registered command of this name and type (the guild's own first, then the global one) gives its ID to data.id; without
-            // one the command is ad hoc and keeps the ID allocated at first use (M2-07; the rest of the link is M2-11).
-            var registered = FindRegisteredCommandUnderLock(ChatInputCommandType, input.CommandName, guild?.Id);
-            var commandId = registered?.Id ?? 0;
-            var knownCommand = registered is not null || _adHocCommandIds.TryGetValue(commandKey, out commandId);
-            if (!knownCommand)
-            {
-                commandId = ResolveNewId(null, now);
-            }
-
-            var options = ImmutableArray.CreateBuilder<InteractionOptionInput>(input.Options.Length);
-            var attachments = ImmutableArray.CreateBuilder<InteractionAttachment>();
-            foreach (var option in input.Options)
-            {
-                if (option is { Type: InteractionOptionType.Attachment, Upload: { } upload })
-                {
-                    var attachmentId = ResolveNewId(null, now);
-                    attachments.Add(new InteractionAttachment(attachmentId, upload));
-                    options.Add(option with { Id = attachmentId });
-                }
-                else
-                {
-                    options.Add(option);
-                }
-            }
-
-            var id = ResolveNewId(null, now);
-
-            if (!knownCommand)
-            {
-                _assigned.Add(commandId);
-                _adHocCommandIds.Add(commandKey, commandId);
-            }
-
-            foreach (var attachment in attachments)
-            {
-                _assigned.Add(attachment.Id);
-            }
-
-            _assigned.Add(id);
-            var ordinal = NextOrdinal();
-            var snapshot = new InteractionSnapshot(
-                id,
-                CreateInteractionToken(id, ordinal),
-                ApplicationCommandInteractionType,
+            return CommitCommandInteractionUnderLock(new CommandInteractionDraft(
+                input.IsAutocomplete ? InteractionKind.Autocomplete : InteractionKind.ApplicationCommand,
                 ChatInputCommandType,
-                commandId,
                 input.CommandName,
                 input.GroupName,
                 input.SubcommandName,
-                user.Id,
-                channel.Id,
-                guild?.Id,
-                input.Locale,
-                input.Delivery,
-
-                // The instant read by this mutation, not the millisecond encoded in the ID: the 3 s and 15 min rules compare against it.
-                now,
-                ordinal);
-
-            var leafOptions = options.ToImmutable();
-            var interactionAttachments = attachments.ToImmutable();
-            _interactions.Add(id, new InteractionEntity(snapshot, leafOptions, interactionAttachments));
-            _interactionIdsByToken.Add(snapshot.Token, id);
-
-            var creation = new InteractionCreation(
-                snapshot,
-                user.ToSnapshot(),
-                member?.ToSnapshot(),
+                null,
+                user,
+                member,
                 userPermissions,
-                channel.ToSnapshot(),
-                [.. channel.RecipientIds.Where(_users.ContainsKey).Select(recipient => _users[recipient].ToSnapshot())],
-                guild is null ? null : SnapshotOf(guild),
+                channel,
+                guild,
                 appPermissions,
-                leafOptions,
-                resolved with { Attachments = interactionAttachments });
-
-            Publish(new InteractionCreated(NextChangeNumber(), creation));
-            return creation;
+                input.Options,
+                resolved,
+                input.Locale,
+                input.Delivery));
         }
     }
+
+    /// <summary>
+    /// Creates a user command interaction (<c>USER</c>) in one commit and publishes <see cref="InteractionCreated"/>. The channel and the
+    /// invoking user are checked as for a slash command; the target is any user of the fake (the bot and the invoking user included), resolved
+    /// in <c>resolved.users</c> and, when they are a member of the channel's guild, in <c>resolved.members</c>. <c>data.id</c> as for a slash
+    /// command, keyed by the type <c>USER</c>.
+    /// </summary>
+    /// <param name="input">The invocation.</param>
+    /// <returns>Everything the payload is projected from.</returns>
+    /// <exception cref="InvalidOperationException">The request does not match the state, or the generator violates its contract; nothing is committed.</exception>
+    internal InteractionCreation CreateUserCommandInteraction(CreateUserCommandInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(input.CommandName);
+        ArgumentNullException.ThrowIfNull(input.Locale);
+
+        lock (_gate)
+        {
+            var botId = InteractionBotIdUnderLock();
+            var (channel, guild) = ResolveInteractionChannelUnderLock(input.ChannelId, botId);
+            var (user, member) = ResolveInvokerUnderLock(input.UserId, botId, channel, guild);
+            if (!_users.TryGetValue(input.TargetUserId, out var target))
+            {
+                throw new InvalidOperationException(
+                    $"The target user {input.TargetUserId} of the user command '{input.CommandName}' does not exist in this fake.");
+            }
+
+            var (userPermissions, appPermissions) = InvocationPermissionsUnderLock(guild, member, botId);
+            ImmutableArray<ResolvedMember> members = guild is not null && _members.TryGetValue((guild.Id, target.Id), out var targetMember)
+                ? [new ResolvedMember(targetMember.ToSnapshot(), PermissionsUnderLock(guild, targetMember))]
+                : [];
+            var resolved = new InteractionResolved([target.ToSnapshot()], members, [], [], []);
+            return CommitCommandInteractionUnderLock(new CommandInteractionDraft(
+                InteractionKind.ApplicationCommand,
+                UserCommandType,
+                input.CommandName,
+                null,
+                null,
+                target.Id,
+                user,
+                member,
+                userPermissions,
+                channel,
+                guild,
+                appPermissions,
+                [],
+                resolved,
+                input.Locale,
+                input.Delivery));
+        }
+    }
+
+    /// <summary>
+    /// Creates a message command interaction (<c>MESSAGE</c>) in one commit and publishes <see cref="InteractionCreated"/>. The target is a
+    /// message of a channel (an ephemeral message is refused: the channel routes do not know it); its channel is the interaction's and is
+    /// checked, with the invoking user, as for a slash command. The message is resolved in <c>resolved.messages</c> as the message routes
+    /// return it. <c>data.id</c> as for a slash command, keyed by the type <c>MESSAGE</c>.
+    /// </summary>
+    /// <param name="input">The invocation.</param>
+    /// <returns>Everything the payload is projected from.</returns>
+    /// <exception cref="InvalidOperationException">The request does not match the state, or the generator violates its contract; nothing is committed.</exception>
+    internal InteractionCreation CreateMessageCommandInteraction(CreateMessageCommandInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(input.CommandName);
+        ArgumentNullException.ThrowIfNull(input.Locale);
+
+        lock (_gate)
+        {
+            var botId = InteractionBotIdUnderLock();
+            if (!_messages.TryGetValue(input.TargetMessageId, out var message))
+            {
+                throw new InvalidOperationException(_ephemeralMessages.ContainsKey(input.TargetMessageId)
+                    // Hypothesis, to confirm (UR-086): the Apps menu of an ephemeral message offers no message command.
+                    ? $"The target message {input.TargetMessageId} of the message command '{input.CommandName}' is ephemeral: it belongs to no "
+                      + "channel, and a message command can only target a message of a channel."
+                    : $"The target message {input.TargetMessageId} of the message command '{input.CommandName}' does not exist in this fake.");
+            }
+
+            var (channel, guild) = ResolveInteractionChannelUnderLock(message.ChannelId, botId);
+            var (user, member) = ResolveInvokerUnderLock(input.UserId, botId, channel, guild);
+            var (userPermissions, appPermissions) = InvocationPermissionsUnderLock(guild, member, botId);
+            var resolved = new InteractionResolved([], [], [], [], []) { Messages = [ResolveMessageUnderLock(message, channel.GuildId)] };
+            return CommitCommandInteractionUnderLock(new CommandInteractionDraft(
+                InteractionKind.ApplicationCommand,
+                MessageCommandType,
+                input.CommandName,
+                null,
+                null,
+                message.Id,
+                user,
+                member,
+                userPermissions,
+                channel,
+                guild,
+                appPermissions,
+                [],
+                resolved,
+                input.Locale,
+                input.Delivery));
+        }
+    }
+
+    /// <summary>The bot's ID, which every interaction is for. Call only under the lock.</summary>
+    /// <exception cref="InvalidOperationException">The fake has no bot identity.</exception>
+    private ulong InteractionBotIdUnderLock()
+        => _botId ?? throw new InvalidOperationException("The fake has no bot identity: no interaction can be created.");
+
+    /// <summary>The invoking user's and the application's permissions where the command is invoked. Call only under the lock.</summary>
+    private (ulong User, ulong App) InvocationPermissionsUnderLock(GuildEntity? guild, MemberEntity? member, ulong botId)
+        => guild is null
+            ? (BotDmPermissions, BotDmPermissions)
+            : (member is null ? BotDmPermissions : PermissionsUnderLock(guild, member), PermissionsUnderLock(guild, _members[(guild.Id, botId)]));
+
+    /// <summary>
+    /// Projects the target of a message command as the message routes return it, with the users its projection names (author and mentions,
+    /// of the replied-to message too), so the payload is projected without the state. Call only under the lock.
+    /// </summary>
+    private ResolvedMessage ResolveMessageUnderLock(MessageEntity message, ulong? guildId)
+    {
+        var snapshot = Snapshot(message, guildId);
+        IEnumerable<ulong> named = [snapshot.AuthorId, .. snapshot.MentionUserIds];
+        if (snapshot.ReferencedMessage is { } referenced)
+        {
+            named = [.. named, referenced.AuthorId, .. referenced.MentionUserIds];
+        }
+
+        return new ResolvedMessage(snapshot, [.. named.Distinct().Where(_users.ContainsKey).Select(id => _users[id].ToSnapshot())]);
+    }
+
+    /// <summary>
+    /// The second half of every command creation, once the request matched the state: allocates every ID before writing anything (a generator
+    /// fault leaves no partial interaction), then indexes the interaction by ID and token and publishes <see cref="InteractionCreated"/>.
+    /// A registered command of this name and type (the guild's own first, then the global one) gives its ID to <c>data.id</c>; without one the
+    /// command is ad hoc and keeps the ID allocated at first use, per (name, type) (M2-07; the rest of the link is M2-11). Call only under the lock.
+    /// </summary>
+    private InteractionCreation CommitCommandInteractionUnderLock(CommandInteractionDraft draft)
+    {
+        var now = ReadClock();
+        var commandKey = (draft.CommandName, draft.CommandType);
+        var registered = FindRegisteredCommandUnderLock(draft.CommandType, draft.CommandName, draft.Guild?.Id);
+        var commandId = registered?.Id ?? 0;
+        var knownCommand = registered is not null || _adHocCommandIds.TryGetValue(commandKey, out commandId);
+        if (!knownCommand)
+        {
+            commandId = ResolveNewId(null, now);
+        }
+
+        var options = ImmutableArray.CreateBuilder<InteractionOptionInput>(draft.Options.Length);
+        var attachments = ImmutableArray.CreateBuilder<InteractionAttachment>();
+        foreach (var option in draft.Options)
+        {
+            if (option is { Type: InteractionOptionType.Attachment, Focused: false, Upload: { } upload })
+            {
+                var attachmentId = ResolveNewId(null, now);
+                attachments.Add(new InteractionAttachment(attachmentId, upload));
+                options.Add(option with { Id = attachmentId });
+            }
+            else
+            {
+                options.Add(option);
+            }
+        }
+
+        var id = ResolveNewId(null, now);
+
+        if (!knownCommand)
+        {
+            _assigned.Add(commandId);
+            _adHocCommandIds.Add(commandKey, commandId);
+        }
+
+        foreach (var attachment in attachments)
+        {
+            _assigned.Add(attachment.Id);
+        }
+
+        _assigned.Add(id);
+        var ordinal = NextOrdinal();
+        var channel = draft.Channel;
+        var guild = draft.Guild;
+        var snapshot = new InteractionSnapshot(
+            id,
+            CreateInteractionToken(id, ordinal),
+            draft.InteractionType,
+            draft.CommandType,
+            commandId,
+            draft.CommandName,
+            draft.GroupName,
+            draft.SubcommandName,
+            draft.User.Id,
+            channel.Id,
+            guild?.Id,
+            draft.Locale,
+            draft.Delivery,
+
+            // The instant read by this mutation, not the millisecond encoded in the ID: the 3 s and 15 min rules compare against it.
+            now,
+            ordinal)
+        {
+            TargetId = draft.TargetId,
+        };
+
+        var leafOptions = options.ToImmutable();
+        var interactionAttachments = attachments.ToImmutable();
+        _interactions.Add(id, new InteractionEntity(snapshot, leafOptions, interactionAttachments));
+        _interactionIdsByToken.Add(snapshot.Token, id);
+
+        var creation = new InteractionCreation(
+            snapshot,
+            draft.User.ToSnapshot(),
+            draft.Member?.ToSnapshot(),
+            draft.UserPermissions,
+            channel.ToSnapshot(),
+            [.. channel.RecipientIds.Where(_users.ContainsKey).Select(recipient => _users[recipient].ToSnapshot())],
+            guild is null ? null : SnapshotOf(guild),
+            draft.AppPermissions,
+            leafOptions,
+            draft.Resolved with { Attachments = interactionAttachments });
+
+        Publish(new InteractionCreated(NextChangeNumber(), creation));
+        return creation;
+    }
+
+    /// <summary>A command interaction whose request matched the state, ready to be committed by <see cref="CommitCommandInteractionUnderLock"/>.</summary>
+    private sealed record CommandInteractionDraft(
+        int InteractionType,
+        int CommandType,
+        string CommandName,
+        string? GroupName,
+        string? SubcommandName,
+        ulong? TargetId,
+        UserEntity User,
+        MemberEntity? Member,
+        ulong UserPermissions,
+        ChannelEntity Channel,
+        GuildEntity? Guild,
+        ulong AppPermissions,
+        ImmutableArray<InteractionOptionInput> Options,
+        InteractionResolved Resolved,
+        string Locale,
+        InteractionDelivery Delivery);
 
     /// <summary>Looks an interaction up by ID: for tests and the interaction controls, never for a handler of <c>Rest/</c>.</summary>
     /// <param name="interactionId">The interaction ID.</param>

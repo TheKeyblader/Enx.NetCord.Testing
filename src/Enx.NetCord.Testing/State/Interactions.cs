@@ -43,12 +43,16 @@ internal sealed record InteractionUpload(string FileName, ImmutableArray<byte> C
 /// <summary>
 /// One value option of a slash command, as the request states it. Exactly the field of its <see cref="Type"/> is meaningful:
 /// <see cref="String"/>, <see cref="Integer"/>, <see cref="Number"/>, <see cref="Boolean"/>, <see cref="Id"/> (user, channel, role,
-/// mentionable) or <see cref="Upload"/> (attachment, whose <see cref="Id"/> the creation allocates).
+/// mentionable) or <see cref="Upload"/> (attachment, whose <see cref="Id"/> the creation allocates). The option an autocompletion is
+/// typed in is <see cref="Focused"/>: its partial input is in <see cref="String"/>, whatever its <see cref="Type"/>.
 /// </summary>
 /// <param name="Name">The option name.</param>
 /// <param name="Type">The option type, one of <see cref="InteractionOptionType"/>.</param>
 internal sealed record InteractionOptionInput(string Name, int Type)
 {
+    /// <summary>Gets whether the user is typing in this option (<c>focused</c>, autocompletion only); its partial input is <see cref="String"/>.</summary>
+    internal bool Focused { get; init; }
+
     internal string? String { get; init; }
 
     internal long Integer { get; init; }
@@ -62,7 +66,7 @@ internal sealed record InteractionOptionInput(string Name, int Type)
     internal InteractionUpload? Upload { get; init; }
 }
 
-/// <summary>A slash command invocation to materialize (ADR 0007, § 1).</summary>
+/// <summary>A slash command invocation, or the autocompletion of one, to materialize (ADR 0007, § 1).</summary>
 /// <param name="CommandName">The command name.</param>
 /// <param name="GroupName">The subcommand group, or <see langword="null"/>.</param>
 /// <param name="SubcommandName">The subcommand, or <see langword="null"/>.</param>
@@ -79,7 +83,33 @@ internal sealed record CreateSlashCommandInput(
     ulong ChannelId,
     string Locale,
     ImmutableArray<InteractionOptionInput> Options,
-    InteractionDelivery Delivery);
+    InteractionDelivery Delivery)
+{
+    /// <summary>
+    /// Gets whether the command is being typed (<c>APPLICATION_COMMAND_AUTOCOMPLETE</c>, type 4) rather than sent (type 2); exactly one
+    /// option is then <see cref="InteractionOptionInput.Focused"/>.
+    /// </summary>
+    internal bool IsAutocomplete { get; init; }
+}
+
+/// <summary>A user command invocation to materialize (<c>USER</c>, ADR 0007, § 1).</summary>
+/// <param name="CommandName">The command name.</param>
+/// <param name="UserId">The invoking user.</param>
+/// <param name="ChannelId">The channel the command is invoked in.</param>
+/// <param name="TargetUserId">The user the command targets (<c>target_id</c>).</param>
+/// <param name="Locale">The invoking user's locale.</param>
+/// <param name="Delivery">How the interaction reaches the bot.</param>
+internal sealed record CreateUserCommandInput(
+    string CommandName, ulong UserId, ulong ChannelId, ulong TargetUserId, string Locale, InteractionDelivery Delivery);
+
+/// <summary>A message command invocation to materialize (<c>MESSAGE</c>, ADR 0007, § 1); the channel is the message's.</summary>
+/// <param name="CommandName">The command name.</param>
+/// <param name="UserId">The invoking user.</param>
+/// <param name="TargetMessageId">The message the command targets (<c>target_id</c>).</param>
+/// <param name="Locale">The invoking user's locale.</param>
+/// <param name="Delivery">How the interaction reaches the bot.</param>
+internal sealed record CreateMessageCommandInput(
+    string CommandName, ulong UserId, ulong TargetMessageId, string Locale, InteractionDelivery Delivery);
 
 /// <summary>An attachment of an attachment option, with its allocated ID.</summary>
 /// <param name="Id">The attachment ID.</param>
@@ -97,7 +127,19 @@ internal sealed record ResolvedMember(MemberSnapshot Member, ulong Permissions);
 /// <param name="AppPermissions">The application's permission bits (the bot's; channel overwrites wait for M4-REST-05).</param>
 internal sealed record ResolvedChannel(ChannelSnapshot Channel, ulong Permissions, ulong AppPermissions);
 
-/// <summary>The entities the options name (<c>data.resolved</c>), each listed once, in order of first mention.</summary>
+/// <summary>
+/// The message a message command targets, as the message routes would return it, with the users its projection names (author and mentions,
+/// of the replied-to message too), read in the same lock: the payload is projected without the state.
+/// </summary>
+/// <param name="Message">The message.</param>
+/// <param name="Users">The users the message names.</param>
+internal sealed record ResolvedMessage(MessageSnapshot Message, ImmutableArray<UserSnapshot> Users);
+
+/// <summary>
+/// The entities the options or the target name (<c>data.resolved</c>), each listed once, in order of first mention: the users, members, roles,
+/// channels and attachments of a slash command's options; the target user (and member) of a user command; the target message of a message
+/// command.
+/// </summary>
 internal sealed record InteractionResolved(
     ImmutableArray<UserSnapshot> Users,
     ImmutableArray<ResolvedMember> Members,
@@ -105,7 +147,10 @@ internal sealed record InteractionResolved(
     ImmutableArray<ResolvedChannel> Channels,
     ImmutableArray<InteractionAttachment> Attachments)
 {
-    internal bool IsEmpty => Users.IsEmpty && Members.IsEmpty && Roles.IsEmpty && Channels.IsEmpty && Attachments.IsEmpty;
+    /// <summary>Gets the target message of a message command (<c>resolved.messages</c>).</summary>
+    internal ImmutableArray<ResolvedMessage> Messages { get; init; } = [];
+
+    internal bool IsEmpty => Users.IsEmpty && Members.IsEmpty && Roles.IsEmpty && Channels.IsEmpty && Attachments.IsEmpty && Messages.IsEmpty;
 }
 
 /// <summary>A detached interaction (ADR 0007, § 6). Its token is never shown to the test: the bot reads it on the NetCord object.</summary>
@@ -128,6 +173,9 @@ internal sealed record InteractionSnapshot(
 {
     /// <summary>Gets the message holding the component of a component interaction (callbacks 6 and 7 act on it), or <see langword="null"/>.</summary>
     internal ulong? SourceMessageId { get; init; }
+
+    /// <summary>Gets the user or message a user or message command targets (<c>data.target_id</c>), or <see langword="null"/>.</summary>
+    internal ulong? TargetId { get; init; }
 }
 
 /// <summary>

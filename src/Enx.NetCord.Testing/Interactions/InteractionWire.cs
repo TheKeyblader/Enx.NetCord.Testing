@@ -99,6 +99,7 @@ internal static class InteractionWire
             Type = interaction.CommandType,
             Options = options,
             Resolved = ToResolved(creation, applicationId),
+            TargetId = interaction.TargetId is { } target ? Id(target) : null,
         };
     }
 
@@ -106,14 +107,20 @@ internal static class InteractionWire
     {
         Name = option.Name,
         Type = option.Type,
-        Value = option.Type switch
-        {
-            InteractionOptionType.String => InteractionOptionValue.OfString(option.String ?? string.Empty),
-            InteractionOptionType.Integer => InteractionOptionValue.OfInteger(option.Integer),
-            InteractionOptionType.Number => InteractionOptionValue.OfNumber(option.Number),
-            InteractionOptionType.Boolean => InteractionOptionValue.OfBoolean(option.Boolean),
-            _ => InteractionOptionValue.OfString(Id(option.Id)),
-        },
+
+        // The focused option of an autocompletion carries the partial input as typed, a JSON string whatever the option type (to confirm, UR-085;
+        // the docs' example only shows a string option; discord-api-types types it as a string).
+        Value = option.Focused
+            ? InteractionOptionValue.OfString(option.String ?? string.Empty)
+            : option.Type switch
+            {
+                InteractionOptionType.String => InteractionOptionValue.OfString(option.String ?? string.Empty),
+                InteractionOptionType.Integer => InteractionOptionValue.OfInteger(option.Integer),
+                InteractionOptionType.Number => InteractionOptionValue.OfNumber(option.Number),
+                InteractionOptionType.Boolean => InteractionOptionValue.OfBoolean(option.Boolean),
+                _ => InteractionOptionValue.OfString(Id(option.Id)),
+            },
+        Focused = option.Focused ? true : null,
     };
 
     private static InteractionResolvedPayload? ToResolved(InteractionCreation creation, ulong applicationId)
@@ -142,8 +149,15 @@ internal static class InteractionWire
             Attachments = resolved.Attachments.IsEmpty
                 ? null
                 : resolved.Attachments.ToDictionary(a => Id(a.Id), a => ToAttachment(a, applicationId), StringComparer.Ordinal),
+            Messages = resolved.Messages.IsEmpty
+                ? null
+                : resolved.Messages.ToDictionary(m => Id(m.Message.Id), ToMessage, StringComparer.Ordinal),
         };
     }
+
+    // The message as the message routes return it, its users read from the creation, never from the state.
+    private static MessageResponse ToMessage(ResolvedMessage resolved)
+        => MessageWire.ToResponse(resolved.Message, id => resolved.Users.FirstOrDefault(user => user.Id == id));
 
     /// <summary>
     /// Projects a partial channel. <paramref name="recipients"/> is given for the DM an interaction is invoked in only: a resolved

@@ -1,5 +1,7 @@
+using System.Collections.Immutable;
 using Enx.NetCord.Testing.Interactions;
 using Enx.NetCord.Testing.State;
+using NetCord;
 
 namespace Enx.NetCord.Testing;
 
@@ -151,10 +153,43 @@ public sealed class SlashCommandRequest : InteractionRequest
         return Add(new InteractionOptionInput(Name(name), InteractionOptionType.Attachment) { Upload = upload });
     }
 
+    /// <summary>
+    /// Describes the autocompletion of this command while the user types in an option (<c>APPLICATION_COMMAND_AUTOCOMPLETE</c>): the options
+    /// added so far are sent as filled, then the focused option with the partial input. The bot answers with choices
+    /// (<c>InteractionCallback.Autocomplete</c>), read in <see cref="InteractionResult.AutocompleteChoices"/>.
+    /// </summary>
+    /// <remarks>
+    /// The options are copied now: adding options to this request afterwards does not change the autocompletion. The partial input is sent as
+    /// a JSON string whatever the option type; NetCord reads it in <c>ApplicationCommandInteractionDataOption.Value</c>.
+    /// </remarks>
+    /// <param name="focusedOption">The name of the option the user is typing in.</param>
+    /// <param name="input">The partial input: at most 6000 characters for a string; for an integer or a number, empty or a valid number in invariant notation (the client sends no invalid number).</param>
+    /// <param name="type">The option type: <see cref="ApplicationCommandOptionType.String"/>, <see cref="ApplicationCommandOptionType.Integer"/> or <see cref="ApplicationCommandOptionType.Double"/>, the types that allow autocompletion.</param>
+    /// <returns>A request to execute.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="focusedOption"/> or <paramref name="input"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="focusedOption"/> is not a valid option name, or <paramref name="input"/> does not suit <paramref name="type"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="type"/> is not a type that allows autocompletion.</exception>
+    public InteractionRequest Autocomplete(string focusedOption, string input, ApplicationCommandOptionType type = ApplicationCommandOptionType.String)
+    {
+        var name = Name(focusedOption);
+        var optionType = type switch
+        {
+            ApplicationCommandOptionType.String => InteractionOptionType.String,
+            ApplicationCommandOptionType.Integer => InteractionOptionType.Integer,
+            ApplicationCommandOptionType.Double => InteractionOptionType.Number,
+            _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Only string, integer and number options allow autocompletion."),
+        };
+        var partial = InteractionArguments.ValidateAutocompleteInput(input, optionType, nameof(input));
+        var focused = new InteractionOptionInput(name, optionType) { Focused = true, String = partial };
+        return new AutocompleteRequest(Owner, Locale, ToInput([.. _options, focused], InteractionDelivery.Direct) with { IsAutocomplete = true });
+    }
+
     /// <inheritdoc />
     internal override InteractionCreation Create(FakeDiscordState state, InteractionDelivery delivery)
-        => state.CreateSlashCommandInteraction(new CreateSlashCommandInput(
-            _command, _group, _subcommand, _user, _channel, Locale, [.. _options], delivery));
+        => state.CreateSlashCommandInteraction(ToInput([.. _options], delivery));
+
+    private CreateSlashCommandInput ToInput(ImmutableArray<InteractionOptionInput> options, InteractionDelivery delivery)
+        => new(_command, _group, _subcommand, _user, _channel, Locale, options, delivery);
 
     private static string Name(string name) => InteractionArguments.ValidateName(name, nameof(name));
 

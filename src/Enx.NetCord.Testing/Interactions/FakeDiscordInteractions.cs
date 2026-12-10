@@ -63,6 +63,50 @@ public sealed class FakeDiscordInteractions
         return new SlashCommandRequest(this, name, user, channel);
     }
 
+    /// <summary>Describes a user command (<c>USER</c>, the Apps menu of a user) invoked on a target user.</summary>
+    /// <remarks>
+    /// The channel gives the context, as for <see cref="SlashCommand"/>, and is checked in the same way. The target is any user of the fake:
+    /// <c>data.target_id</c> names it, <c>data.resolved.users</c> holds it and, when it is a member of the channel's guild,
+    /// <c>data.resolved.members</c> holds its membership; NetCord reads it in <c>UserCommandInteraction.Data.TargetUser</c>. A command
+    /// registered with this name and the type <c>USER</c> gives its ID to <c>data.id</c>; otherwise the ID is allocated at first use and stays
+    /// the same for the same name.
+    /// </remarks>
+    /// <param name="name">The command name: 1 to 32 characters, mixed case and spaces allowed.</param>
+    /// <param name="user">The ID of the invoking user.</param>
+    /// <param name="channel">The ID of the channel the command is invoked in.</param>
+    /// <param name="targetUser">The ID of the user the command targets.</param>
+    /// <returns>A request to execute.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The name is not a valid user command name.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An ID is zero.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public InteractionRequest UserCommand(string name, ulong user, ulong channel, ulong targetUser)
+    {
+        _fake.ThrowIfDisposed();
+        return new UserCommandRequest(this, name, user, channel, targetUser);
+    }
+
+    /// <summary>Describes a message command (<c>MESSAGE</c>, the Apps menu of a message) invoked on a target message.</summary>
+    /// <remarks>
+    /// The channel is the target message's, checked as for <see cref="SlashCommand"/>; the message must be one of a channel (an ephemeral
+    /// response is not). <c>data.target_id</c> names it and <c>data.resolved.messages</c> holds it as the message routes return it; NetCord
+    /// reads it in <c>MessageCommandInteraction.Data.TargetMessage</c>. <c>data.id</c> as for <see cref="UserCommand"/>, with the type
+    /// <c>MESSAGE</c>.
+    /// </remarks>
+    /// <param name="name">The command name: 1 to 32 characters, mixed case and spaces allowed.</param>
+    /// <param name="user">The ID of the invoking user.</param>
+    /// <param name="targetMessage">The ID of the message the command targets.</param>
+    /// <returns>A request to execute.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The name is not a valid message command name.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An ID is zero.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public InteractionRequest MessageCommand(string name, ulong user, ulong targetMessage)
+    {
+        _fake.ThrowIfDisposed();
+        return new MessageCommandRequest(this, name, user, targetMessage);
+    }
+
     /// <summary>Creates the interaction of a request in the state and serializes its payload (the bytes of the three delivery paths).</summary>
     /// <param name="request">The request.</param>
     /// <param name="delivery">How the interaction reaches the bot.</param>
