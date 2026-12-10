@@ -1,0 +1,388 @@
+using System.Collections.Concurrent;
+using System.Net.WebSockets;
+using System.Text.Json;
+using NetCord.Gateway;
+using Xunit;
+
+namespace Enx.NetCord.Testing.Tests.Gateway;
+
+/// <summary>
+/// M3-02: the initial <c>GUILD_CREATE</c> of a session and the one of a guild the bot joins, with the real NetCord
+/// <see cref="GatewayClient"/> (ADR 0009, § 5 and § 6). The shape follows the observation of 2026-12-06 (UR-002): <c>READY.guilds</c>
+/// is <c>{id, unavailable: true}</c>; the initial <c>GUILD_CREATE</c> carries <c>unavailable: false</c>, <c>joined_at</c>, <c>large</c>,
+/// the total <c>member_count</c> and <c>members</c> reduced to the bot without <c>GUILD_PRESENCES</c>.
+/// </summary>
+public sealed class GuildCreateTests
+{
+    // Explicit guild IDs whose millisecond decides the shard: (id >> 22) % 2.
+    private const ulong EvenGuildId = 100_000_000_000UL << 22;
+    private const ulong OddGuildId = 100_000_000_001UL << 22;
+
+    private static readonly DateTimeOffset FakeEpoch = new(2020, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact, Parity("GUILD_CREATE"), Parity("ready-guild-create")]
+    public async Task StartAsync_WithGuildsIntent_InitialGuildCreateFillsTheCache()
+    {
+        // UR-002 (observed 2026-12-06): members reduced to the bot, member_count the total.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var lounge = guild.VoiceChannel("lounge");
+        var mods = guild.Role("mods");
+        guild.Member("alice");
+        using var client = discord.CreateGatewayClient();
+        var created = new ConcurrentQueue<GuildCreateEventArgs>();
+        client.GuildCreate += args =>
+        {
+            created.Enqueue(args);
+            return default;
+        };
+
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        var args = Assert.Single(created);
+        Assert.Equal(guild.Id, args.GuildId);
+        var cached = client.Cache.Guilds[guild.Id];
+        Assert.Same(cached, args.Guild);
+        Assert.Equal("Test", cached.Name);
+        Assert.False(cached.IsUnavailable);
+        Assert.False(cached.IsLarge);
+        Assert.Equal(guild.OwnerId, cached.OwnerId);
+        Assert.False(cached.IsOwner);
+        Assert.Equal(3, cached.UserCount); // the owner, the bot and alice
+        Assert.Equal(discord.ApplicationId, Assert.Single(cached.Users).Key);
+        Assert.Equal(FakeEpoch, cached.JoinedAt);
+        Assert.Equal([general.Id, lounge.Id], cached.Channels.Keys.Order());
+        Assert.Equal(guild.Id, cached.Channels[general.Id].GuildId);
+        Assert.Equal(new[] { guild.Id, mods }.Order(), cached.Roles.Keys.Order());
+        Assert.Equal(2, client.SequenceNumber); // READY (1), GUILD_CREATE (2)
+    }
+
+    [Fact, Parity("GUILD_CREATE"), Parity("READY"), Parity("ready-guild-create")]
+    public async Task Identify_InitialGuildCreate_HasTheObservedShape()
+    {
+        // UR-002 (observed 2026-12-06): READY.guilds = {id, unavailable: true}; GUILD_CREATE with the documented extra fields only.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        guild.Member("alice");
+        using var connection = await GatewayTestSupport.OpenAsync(discord);
+        using var hello = await GatewayTestSupport.ReceiveAsync(connection);
+
+        await GatewayTestSupport.IdentifyAsync(connection, discord);
+        using var ready = await GatewayTestSupport.ReceiveAsync(connection);
+        using var guildCreate = await GatewayTestSupport.ReceiveAsync(connection);
+
+        var unavailable = Assert.Single(ready!.RootElement.GetProperty("d").GetProperty("guilds").EnumerateArray());
+        Assert.Equal(["id", "unavailable"], unavailable.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(guild.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), unavailable.GetProperty("id").GetString());
+        Assert.True(unavailable.GetProperty("unavailable").GetBoolean());
+
+        var root = guildCreate!.RootElement;
+        Assert.Equal("GUILD_CREATE", root.GetProperty("t").GetString());
+        Assert.Equal(2, root.GetProperty("s").GetInt32());
+        var d = root.GetProperty("d");
+        Assert.False(d.GetProperty("unavailable").GetBoolean());
+        Assert.False(d.GetProperty("large").GetBoolean());
+        Assert.Equal(3, d.GetProperty("member_count").GetInt32());
+        Assert.Equal(FakeEpoch, d.GetProperty("joined_at").GetDateTimeOffset());
+        Assert.Equal(guild.OwnerId.ToString(System.Globalization.CultureInfo.InvariantCulture), d.GetProperty("owner_id").GetString());
+        var member = Assert.Single(d.GetProperty("members").EnumerateArray());
+        Assert.Equal(discord.ApplicationId.ToString(System.Globalization.CultureInfo.InvariantCulture), member.GetProperty("user").GetProperty("id").GetString());
+        // emojis and stickers: empty until the state models them (ADR 0017, M4-REST-04A).
+        foreach (var empty in new[] { "emojis", "stickers", "voice_states", "threads", "presences", "stage_instances", "guild_scheduled_events", "soundboard_sounds" })
+        {
+            Assert.Equal(0, d.GetProperty(empty).GetArrayLength());
+        }
+
+        Assert.False(d.TryGetProperty("approximate_member_count", out _));
+    }
+
+    [Fact, Parity("READY"), Parity("GUILD_CREATE"), Parity("intents-filter")]
+    public async Task StartAsync_WithoutGuildsIntent_ReadyListsTheGuildAndNoGuildCreateFollows()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.GuildMessages });
+        ReadyEventArgs? ready = null;
+        client.Ready += args =>
+        {
+            ready = args;
+            return default;
+        };
+        var created = 0;
+        client.GuildCreate += _ =>
+        {
+            Interlocked.Increment(ref created);
+            return default;
+        };
+
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        discord.Seed.Guild("Later"); // a guild created with the bot: no GUILD_CREATE either
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal([guild.Id], ready!.GuildIds);
+        Assert.Equal(0, Volatile.Read(ref created));
+        Assert.Equal(1, client.SequenceNumber); // READY only
+    }
+
+    [Fact, Parity("GUILD_CREATE"), Parity("membership-filter")]
+    public async Task SeedMember_BotJoinsAGuildCreatedWithoutIt_DispatchesTheCompleteGuildOnce()
+    {
+        // ADR 0009, § 5: nothing of the guild before the join, then GUILD_CREATE complete; no GUILD_MEMBER_ADD for the bot (UR-002).
+        await using var discord = FakeDiscord.Create();
+        var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
+        using var client = discord.CreateGatewayClient();
+        var created = new ConcurrentQueue<GuildCreateEventArgs>();
+        client.GuildCreate += args =>
+        {
+            created.Enqueue(args);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        var general = elsewhere.TextChannel("general"); // before the join: not dispatched
+        await discord.Gateway.FlushAsync(Ct);
+        Assert.Empty(created);
+        Assert.Equal(1, client.SequenceNumber);
+
+        elsewhere.Member(discord.ApplicationId);
+        await discord.Gateway.FlushAsync(Ct);
+
+        var args = Assert.Single(created);
+        Assert.Equal(elsewhere.Id, args.GuildId);
+        var cached = client.Cache.Guilds[elsewhere.Id];
+        Assert.Equal(2, cached.UserCount); // the owner and the bot
+        Assert.Equal(discord.ApplicationId, Assert.Single(cached.Users).Key);
+        Assert.Equal(general.Id, Assert.Single(cached.Channels).Key);
+        Assert.Equal(elsewhere.OwnerId, cached.OwnerId);
+        Assert.Equal(2, client.SequenceNumber); // GUILD_CREATE only: the bot's MemberAdded produces nothing
+    }
+
+    [Fact, Parity("GUILD_CREATE")]
+    public async Task SeedGuild_CreatedWithTheBotAfterReady_DispatchesGuildCreate()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var client = discord.CreateGatewayClient();
+        var created = new ConcurrentQueue<GuildCreateEventArgs>();
+        client.GuildCreate += args =>
+        {
+            created.Enqueue(args);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        var guild = discord.Seed.Guild("Fresh");
+        var hidden = discord.Seed.Guild("Hidden", withBot: false);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal(guild.Id, Assert.Single(created).GuildId);
+        Assert.False(client.Cache.Guilds.ContainsKey(hidden.Id));
+        Assert.Equal(2, client.Cache.Guilds[guild.Id].UserCount);
+        Assert.Equal(guild.Id, Assert.Single(client.Cache.Guilds[guild.Id].Roles).Key); // @everyone
+    }
+
+    [Fact, Parity("GUILD_CREATE")]
+    public async Task StartAsync_BotOwnsTheGuild_GuildCreateReportsItAsOwner()
+    {
+        await using var discord = FakeDiscord.Create();
+        var mine = discord.Seed.Guild("Mine", ownerId: discord.ApplicationId);
+        using var client = discord.CreateGatewayClient();
+
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        var cached = client.Cache.Guilds[mine.Id];
+        Assert.True(cached.IsOwner);
+        Assert.Equal(1, cached.UserCount);
+    }
+
+    [Fact, Parity("GUILD_CREATE")]
+    public async Task StartAsync_WithGuildPresences_GuildCreateListsEveryMemberUpToTheLargeThreshold()
+    {
+        // gateway-events.mdx, « Guild Create »: members beyond the bot only with GUILD_PRESENCES.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildPresences });
+
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        var cached = client.Cache.Guilds[guild.Id];
+        Assert.False(cached.IsLarge);
+        Assert.Equal(new[] { guild.OwnerId, discord.ApplicationId, alice }.Order(), cached.Users.Keys.Order());
+    }
+
+    [Fact, Parity("GUILD_CREATE")]
+    public async Task StartAsync_MoreMembersThanTheLargeThreshold_GuildIsLargeAndListsOnlyMembersWithARoleOrTheBot()
+    {
+        // gateway-events.mdx, « Request Guild Members »: above large_threshold, only online members, members with a role, a nickname
+        // or in voice; the fake models no presence, so only the bot is online.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Big");
+        var mods = guild.Role("mods");
+        for (var i = 0; i < 49; i++)
+        {
+            guild.Member($"user{i}");
+        }
+
+        var moderator = guild.Member("moderator");
+        using var rest = discord.CreateRestClient();
+        await rest.AddGuildUserRoleAsync(guild.Id, moderator, mods, cancellationToken: Ct);
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildPresences });
+
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        var cached = client.Cache.Guilds[guild.Id];
+        Assert.Equal(52, cached.UserCount); // owner, bot, 49 users, moderator: more than 50
+        Assert.True(cached.IsLarge);
+        Assert.Equal(new[] { discord.ApplicationId, moderator }.Order(), cached.Users.Keys.Order());
+    }
+
+    [Fact, Parity("GUILD_CREATE")]
+    public async Task StartAsync_LargeThresholdAboveTheMemberCount_GuildIsNotLarge()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Big");
+        for (var i = 0; i < 49; i++)
+        {
+            guild.Member($"user{i}");
+        }
+
+        using var client = discord.CreateGatewayClient(new() { LargeThreshold = 250 });
+
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        Assert.False(client.Cache.Guilds[guild.Id].IsLarge);
+        Assert.Equal(51, client.Cache.Guilds[guild.Id].UserCount);
+    }
+
+    [Fact, Parity("GUILD_CREATE"), Parity("resume-replay")]
+    public async Task ResumeAsync_FromBeforeTheInitialGuildCreate_ReplaysIt()
+    {
+        // UR-039 (8), observed: a valid RESUME replays the GUILD_CREATE, then RESUMED.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var client = discord.CreateGatewayClient();
+        var created = 0;
+        client.GuildCreate += _ =>
+        {
+            Interlocked.Increment(ref created);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        var sessionId = client.SessionId!;
+
+        await client.CloseAsync((WebSocketCloseStatus)4000, cancellationToken: Ct);
+        await client.ResumeAsync(sessionId, 1, Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        Assert.Equal(2, Volatile.Read(ref created));
+        Assert.Equal(3, client.SequenceNumber); // READY (1), GUILD_CREATE (2), RESUMED (3)
+        Assert.True(client.Cache.Guilds.ContainsKey(guild.Id));
+    }
+
+    [Fact, Parity("GUILD_CREATE"), Parity("shard-routing")]
+    public async Task ShardedClient_GuildCreate_ReachesOnlyTheShardOfTheGuild()
+    {
+        await using var discord = FakeDiscord.Create();
+        discord.Seed.Guild("Even", id: EvenGuildId);
+        var odd = discord.Seed.Guild("Odd", id: OddGuildId, withBot: false);
+        using var sharded = discord.CreateShardedGatewayClient(new() { TotalShardCount = 2 });
+        var created = new ConcurrentQueue<(int Shard, ulong GuildId)>();
+        sharded.GuildCreate += (shard, args) =>
+        {
+            created.Enqueue((shard.Shard!.Value.Id, args.GuildId));
+            return default;
+        };
+        await sharded.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(sharded, Ct);
+
+        odd.Member(discord.ApplicationId);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal([(0, EvenGuildId), (1, OddGuildId)], created.Order());
+        Assert.Equal([EvenGuildId], sharded[0].Cache.Guilds.Keys);
+        Assert.Equal([OddGuildId], sharded[1].Cache.Guilds.Keys);
+    }
+
+    [Fact, Parity("GUILD_CREATE")]
+    public async Task Identify_SecondSessionAfterTheJoin_ReceivesTheGuildOnlyOnce()
+    {
+        // The initialization barrier (ADR 0009, § 5): a session identified after the join gets the guild in its initial GUILD_CREATE,
+        // not a second time from the BotJoinedGuild fact it already reflects.
+        await using var discord = FakeDiscord.Create();
+        var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
+        using var first = discord.CreateGatewayClient();
+        await first.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(first, Ct);
+        elsewhere.Member(discord.ApplicationId);
+
+        using var second = discord.CreateGatewayClient();
+        var created = 0;
+        second.GuildCreate += _ =>
+        {
+            Interlocked.Increment(ref created);
+            return default;
+        };
+        await second.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(second, Ct);
+
+        Assert.Equal(1, Volatile.Read(ref created));
+        Assert.Equal(2, second.SequenceNumber);
+        Assert.Equal(2, first.SequenceNumber);
+    }
+
+    [Fact]
+    public async Task Identify_LargeThresholdBelow50_IsClampedTo50()
+    {
+        // Hypothesis to confirm (UR-083): an integer below 50 is clamped rather than refused.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var connection = await GatewayTestSupport.OpenAsync(discord);
+        using var hello = await GatewayTestSupport.ReceiveAsync(connection);
+
+        await GatewayTestSupport.SendTextAsync(
+            connection, $$$"""{"op":2,"d":{"token":"{{{discord.Token.RawToken}}}","properties":{},"intents":1,"large_threshold":1}}""");
+        using var ready = await GatewayTestSupport.ReceiveAsync(connection);
+        using var guildCreate = await GatewayTestSupport.ReceiveAsync(connection);
+
+        // Two members: large with a threshold of 1, not with the clamped 50.
+        Assert.Equal(JsonValueKind.False, guildCreate!.RootElement.GetProperty("d").GetProperty("large").ValueKind);
+        Assert.Equal(guild.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), guildCreate.RootElement.GetProperty("d").GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task Identify_LargeThresholdAbove250_IsClampedTo250()
+    {
+        // Hypothesis to confirm (UR-083): an integer above 250 is clamped rather than refused.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Big");
+        for (var i = 0; i < 249; i++)
+        {
+            guild.Member($"user{i}");
+        }
+
+        using var connection = await GatewayTestSupport.OpenAsync(discord);
+        using var hello = await GatewayTestSupport.ReceiveAsync(connection);
+
+        await GatewayTestSupport.SendTextAsync(
+            connection, $$$"""{"op":2,"d":{"token":"{{{discord.Token.RawToken}}}","properties":{},"intents":1,"large_threshold":300}}""");
+        using var ready = await GatewayTestSupport.ReceiveAsync(connection);
+        using var guildCreate = await GatewayTestSupport.ReceiveAsync(connection);
+
+        // 251 members (owner, bot, 249 users): not large with a threshold of 300, large with the clamped 250.
+        var d = guildCreate!.RootElement.GetProperty("d");
+        Assert.Equal(251, d.GetProperty("member_count").GetInt32());
+        Assert.Equal(JsonValueKind.True, d.GetProperty("large").ValueKind);
+    }
+}

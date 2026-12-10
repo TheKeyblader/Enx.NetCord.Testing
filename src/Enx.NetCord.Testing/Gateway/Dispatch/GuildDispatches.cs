@@ -1,0 +1,112 @@
+using System.Buffers;
+using System.Globalization;
+using System.Text.Json;
+using Enx.NetCord.Testing.Rest.Routes.Guilds;
+using Enx.NetCord.Testing.Rest.Routes.Members;
+using Enx.NetCord.Testing.Serialization;
+using Enx.NetCord.Testing.State;
+using NetCord.Gateway;
+
+namespace Enx.NetCord.Testing.Gateway.Dispatch;
+
+/// <summary>
+/// The guild dispatches (ADR 0009, § 5). <c>GUILD_CREATE</c> has one shape, written from a <see cref="GuildProjection"/>, for the
+/// initial guilds of a session and for a guild the bot joins: the guild object of <c>GET /guilds/{guild_id}</c> followed by the
+/// documented extra fields (<c>gateway-events.mdx</c>, « Guild Create Extra Fields »), as observed on 2026-12-06 (UR-002).
+/// </summary>
+internal static class GuildDispatches
+{
+    /// <summary>The event name of a guild that becomes available or that the bot joins.</summary>
+    public const string GuildCreate = "GUILD_CREATE";
+
+    /// <summary>The member count above which even a session with <c>GUILD_PRESENCES</c> receives only the bot (<c>gateway-events.mdx</c>: 75k).</summary>
+    public const int MaxMembersWithPresences = 75_000;
+
+    /// <summary>Creates the <c>GUILD_CREATE</c> of a complete guild, shaped for each session.</summary>
+    /// <param name="guild">The complete guild.</param>
+    /// <returns>The dispatch.</returns>
+    public static GatewayDispatch GuildCreateOf(GuildProjection guild)
+        => GatewayDispatch.Shaped(GuildCreate, guild.Guild.Id, shape => WriteGuildCreate(guild, shape));
+
+    /// <summary>
+    /// Writes the <c>d</c> of a <c>GUILD_CREATE</c> for one session: the guild object, then <c>joined_at</c> (the bot's), <c>large</c>
+    /// (more members than the session's <c>large_threshold</c>), <c>unavailable: false</c>, <c>member_count</c> (every member),
+    /// <c>members</c> (<see cref="MembersFor"/>), <c>channels</c>, and empty <c>voice_states</c>, <c>threads</c>, <c>presences</c>,
+    /// <c>stage_instances</c>, <c>guild_scheduled_events</c> and <c>soundboard_sounds</c> (not modeled).
+    /// </summary>
+    /// <param name="guild">The complete guild.</param>
+    /// <param name="shape">The session's parameters.</param>
+    /// <returns>The UTF-8 JSON.</returns>
+    public static byte[] WriteGuildCreate(GuildProjection guild, GatewaySessionShape shape)
+    {
+        var guildObject = JsonSerializer.SerializeToUtf8Bytes(
+            GuildWire.ToGuild(guild.Details, withCounts: false), FakeDiscordJsonContext.Default.GuildResponse);
+        List<GuildChannelUnion> channels = [.. guild.Channels.Select(GuildWire.ToChannelUnion)];
+
+        var buffer = new ArrayBufferWriter<byte>(guildObject.Length * 2);
+        using (var document = JsonDocument.Parse(guildObject))
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                property.WriteTo(writer);
+            }
+
+            writer.WriteString("joined_at", guild.BotMember.Member.JoinedAt.ToString("O", CultureInfo.InvariantCulture));
+            writer.WriteBoolean("large", guild.MemberCount > shape.LargeThreshold);
+            writer.WriteBoolean("unavailable", false);
+            writer.WriteNumber("member_count", guild.MemberCount);
+            WriteEmptyArray(writer, "voice_states");
+
+            writer.WritePropertyName("members");
+            writer.WriteStartArray();
+            foreach (var member in MembersFor(guild, shape))
+            {
+                JsonSerializer.Serialize(writer, MemberWire.ToMember(member), FakeDiscordJsonContext.Default.GuildMemberResponse);
+            }
+
+            writer.WriteEndArray();
+
+            writer.WritePropertyName("channels");
+            JsonSerializer.Serialize(writer, channels, FakeDiscordJsonContext.Default.ListGuildChannelUnion);
+
+            WriteEmptyArray(writer, "threads");
+            WriteEmptyArray(writer, "presences");
+            WriteEmptyArray(writer, "stage_instances");
+            WriteEmptyArray(writer, "guild_scheduled_events");
+            WriteEmptyArray(writer, "soundboard_sounds");
+            writer.WriteEndObject();
+        }
+
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>
+    /// The members a session receives in <c>GUILD_CREATE</c> (<c>gateway-events.mdx</c>, « Guild Create » and « Request Guild Members »).
+    /// Without <c>GUILD_PRESENCES</c>, or above 75k members: the bot only (observed, UR-002; nobody is in voice in the fake). With it: every
+    /// member up to <c>large_threshold</c>; above it, the members with a role or a nickname, and the bot (the fake models no presence, so
+    /// nobody else is online).
+    /// </summary>
+    /// <param name="guild">The complete guild.</param>
+    /// <param name="shape">The session's parameters.</param>
+    /// <returns>The members, in membership order.</returns>
+    internal static IEnumerable<MemberDetails> MembersFor(GuildProjection guild, GatewaySessionShape shape)
+    {
+        var botId = guild.BotMember.Member.UserId;
+        if ((shape.Intents & GatewayIntents.GuildPresences) == 0 || guild.MemberCount > MaxMembersWithPresences)
+        {
+            return [guild.BotMember];
+        }
+
+        return guild.MemberCount <= shape.LargeThreshold
+            ? guild.Members
+            : guild.Members.Where(m => m.Member.UserId == botId || m.Member.Nick is not null || !m.Member.RoleIds.IsEmpty);
+    }
+
+    private static void WriteEmptyArray(Utf8JsonWriter writer, string name)
+    {
+        writer.WriteStartArray(name);
+        writer.WriteEndArray();
+    }
+}

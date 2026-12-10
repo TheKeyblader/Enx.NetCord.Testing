@@ -23,7 +23,23 @@ internal sealed record UserUpdated(long Number, UserSnapshot User) : StateChange
 /// (<see cref="BotMember"/>, <see langword="null"/> for a guild the bot cannot see; the same membership as the owner's when the bot owns the guild).
 /// </summary>
 internal sealed record GuildCreated(long Number, GuildSnapshot Guild, RoleSnapshot Everyone, MemberSnapshot OwnerMember, MemberSnapshot? BotMember)
-    : StateChange(Number);
+    : StateChange(Number)
+{
+    /// <summary>
+    /// Gets the complete guild as the bot receives it when it joined in the same commit (the Gateway turns it into <c>GUILD_CREATE</c>,
+    /// ADR 0009, § 5); <see langword="null"/> exactly when <see cref="BotMember"/> is.
+    /// </summary>
+    internal GuildProjection? Projection { get; init; }
+}
+
+/// <summary>
+/// The bot joined an existing guild (ADR 0009, § 5): published in the same commit, right after the bot's <see cref="MemberAdded"/>; the
+/// projection is the guild after the join (the Gateway turns it into <c>GUILD_CREATE</c>). A guild created with the bot carries its
+/// projection on <see cref="GuildCreated.Projection"/> instead.
+/// </summary>
+/// <param name="Number">The change number.</param>
+/// <param name="Guild">The complete guild after the join.</param>
+internal sealed record BotJoinedGuild(long Number, GuildProjection Guild) : StateChange(Number);
 
 /// <summary>A guild changed (name, description, settings…); the snapshot is the guild after the change (the Gateway turns it into <c>GUILD_UPDATE</c>).</summary>
 internal sealed record GuildUpdated(long Number, GuildSnapshot Guild) : StateChange(Number);

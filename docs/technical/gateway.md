@@ -6,10 +6,11 @@
 > (`StateChange`, abonnement, projection) dans [`state.md`](state.md) ; la livraison d'une
 > interaction par la Gateway dans [`interactions.md`](interactions.md).
 >
-> Livré (M3-01) : connexion en mémoire, `HELLO`, `IDENTIFY`, `READY` (sans `GUILD_CREATE`),
-> `RESUME`, `HEARTBEAT`, close codes protocolaires, pompe des faits (**aucune traduction**),
-> `FlushAsync`, `WaitForReadyAsync`, fabriques, seams de temps, options. Le reste est marqué
-> « à implémenter (ID) » (dernière section).
+> Livré : connexion en mémoire, `HELLO`, `IDENTIFY`, `READY`, `RESUME`, `HEARTBEAT`, close codes
+> protocolaires, pompe des faits, `FlushAsync`, `WaitForReadyAsync`, fabriques, seams de temps,
+> options (M3-01) ; `GUILD_CREATE` initiaux et à l'arrivée du bot, filtre d'intents par session,
+> mise en forme par session (M3-02). Les autres faits ne sont pas encore traduits. Le reste est
+> marqué « à implémenter (ID) » (dernière section).
 
 ## Types et fichiers
 
@@ -23,9 +24,12 @@
 | `GatewayFrames`, `GatewayPayloads` | fichiers du même nom | enveloppe `{t, s, op, d}`, `HelloPayload`, `ReadyPayload`, `GatewayJsonContext` |
 | `GatewayCloseCodes`, `DiscordGatewayCloseCode` | fichiers du même nom | libellés, destin de la session, reconnexion de NetCord ; énumération publique |
 | `GatewayIntentRules` | `GatewayIntentRules.cs` | bits documentés et privilégiés |
+| `EventIntents` | `EventIntents.cs` | intents requis par event (`RequiredFor`, `Allows`) ; ne liste encore que `GUILD_CREATE` |
 | `GatewayClientFactory` | `GatewayClientFactory.cs` | configurations de client, shardé ou non |
 | `ImmediateReconnectStrategy`, `TimeProviderLatencyTimer` | fichiers du même nom | seams de temps |
-| `GatewayDispatches`, `GatewayDispatch` | `Dispatch/` | traduction fait → dispatchs (vide en M3-01) |
+| `GatewayDispatches` | `Dispatch/GatewayDispatches.cs` | traduction fait → dispatchs (`Translate`, fonction pure) |
+| `GatewayDispatch`, `GatewaySessionShape` | `Dispatch/GatewayDispatch.cs` | un dispatch (nom, guilde, `d` commun ou mis en forme par session) ; paramètres de session qui changent `d` |
+| `GuildDispatches` | `Dispatch/GuildDispatches.cs` | `GUILD_CREATE` d'une `GuildProjection` (`GuildCreateOf`, `WriteGuildCreate`, `MembersFor`) |
 
 ## Connexion en mémoire
 
@@ -86,17 +90,23 @@ qui échoue ferme la connexion :
    `GatewayIntentRules.Documented` ⇒ 4013.
 4. intent privilégié absent de `FakeDiscordOptions.PrivilegedIntents` ⇒ 4014.
 
+`large_threshold` : un entier est ramené dans `[50, 250]` (`DefaultLargeThreshold`,
+`MaxLargeThreshold`, `Math.Clamp` ; hypothèse : à confirmer (UR-083), Discord pourrait refuser) ; absent ou d'un autre type :
+50. Il ne ferme jamais la connexion.
+
 Puis, sous le verrou Gateway : abonnement si besoin, pompe, `TakeProjection()` (projection et
-borne `B`), liste des guildes du bot filtrées par shard, et seulement alors le contrôle 5 : plus de
+borne `B`), `projection.BotGuilds` filtrées par shard, et seulement alors le contrôle 5 : plus de
 2 500 guildes du bot sur ce shard (`MaxGuildsPerShard`) ⇒ 4011. Ensuite : fin de la session
 détachée que **le même provider** avait laissée pour le même `(shard_id, num_shards)`, création de la
-session (borne `B`, intents, shard), liaison, `READY` avec `s = 1`.
+session (borne `B`, intents, shard, `large_threshold`), liaison, `READY` avec `s = 1`, puis, si
+`EventIntents.Allows("GUILD_CREATE", intents)` (intent `GUILDS`), un `GUILD_CREATE` par guilde du
+shard, dans l'ordre de création des guildes, `s` = 2, 3…, mis en forme pour la session
+(`GuildDispatches.WriteGuildCreate(guilde, session.Shape)`, voir « `GUILD_CREATE` »).
 
 `READY` (`ReadyPayload`) : `v` 10, `user` du bot, `guilds` = `[{id, unavailable: true}]` (guildes du
-bot sur le shard, quel que soit l'intent), `session_id`, `resume_gateway_url` = `wss://{Hostname}`,
-`shard` seulement s'il a été envoyé, `application` `{id, flags: 0}`. `properties`, `compress`,
-`large_threshold` et `presence` sont lus sans effet. Les `GUILD_CREATE` initiaux sont à
-implémenter (M3-02).
+bot sur le shard, quel que soit l'intent ; forme observée le 2026-12-06, UR-002), `session_id`,
+`resume_gateway_url` = `wss://{Hostname}`, `shard` seulement s'il a été envoyé, `application`
+`{id, flags: 0}`. `properties`, `compress` et `presence` sont lus sans effet.
 
 ### Session
 
@@ -104,8 +114,14 @@ implémenter (M3-02).
   hasard, sans horloge, sans état partagé entre fakes (deux fakes donnent les mêmes).
 - `s` part de 1 (`NextSequence`) et croît de 1 par dispatch, `RESUMED` compris. Les autres
   opcodes ont `s` et `t` nuls.
-- Conservation : `Retain(sequence, frame)` pour tout dispatch traduit, session détachée comprise,
-  jusqu'à `End()` ; **`READY` n'est pas conservé**. Pas d'expiration par le temps.
+- Conservation : `Retain(sequence, frame)` pour tout dispatch traduit et pour les `GUILD_CREATE`
+  initiaux, session détachée comprise, jusqu'à `End()` ; **`READY` n'est pas conservé**. Un `RESUME`
+  depuis `seq` 1 rejoue donc les `GUILD_CREATE` initiaux (observé, UR-039 point 8). Pas
+  d'expiration par le temps.
+- `Shape` (`GatewaySessionShape.Of(intents, largeThreshold)`) : ce qui change le `d` que la session
+  reçoit, et rien d'autre : les seuls intents gardés sont ceux de `ShapingIntents`
+  (`GUILD_PRESENCES` ; M3-04 ajoutera `MESSAGE_CONTENT`), pour que la pompe calcule un `d` par forme
+  réellement distincte.
 
 ### `RESUME`
 
@@ -181,25 +197,67 @@ des continuations asynchrones. Le journal des frames (à venir) aura son propre 
 
 ### Traitement d'un fait (`ProcessFactUnderLock`)
 
-1. **Adhésion.** `MembershipGuildOf(change)` : `GuildCreated`, `MemberAdded` du bot,
-   `MemberRemoved` du bot ; la pompe note si le bot était membre de cette guilde **avant**,
-   applique le fait à `_botGuilds` (`GuildCreated` avec `BotMember`, `MemberAdded`, `MemberRemoved`
-   du bot : idempotent), puis note s'il l'est **après**. Elle ne relit jamais l'état.
-2. **Traduction** : `GatewayDispatches.Translate` (aujourd'hui vide).
+1. **Adhésion.** `MembershipGuildOf(change)` : `GuildCreated`, `BotJoinedGuild`, `MemberAdded` du
+   bot, `MemberRemoved` du bot ; la pompe note si le bot était membre de cette guilde **avant**,
+   applique le fait à `_botGuilds` (`GuildCreated` avec `BotMember`, `MemberAdded` du bot,
+   `BotJoinedGuild` : ajout idempotent ; `MemberRemoved` du bot : retrait), puis note s'il l'est
+   **après**. Elle ne relit jamais l'état. `_botGuilds` part de `Initial.BotGuilds`.
+2. **Traduction** : `GatewayDispatches.Translate` (fait → dispatchs).
 3. **Par dispatch et par session** : un dispatch sans guilde passe ; un dispatch de guilde passe si
    la guilde est celle du fait (membre avant **ou** après), sinon si `_botGuilds` la contient ;
    puis, par session, sauter une session terminée, un fait de numéro `≤ Bound` (déjà dans la
-   projection) et un autre shard (`OwnsGuild`) ; enfin `NextSequence`, `Retain`, écriture sur la
+   projection), un autre shard (`OwnsGuild`) et une session sans l'intent de l'event
+   (`EventIntents.Allows`) ; enfin le `d` de la session (`DataFor(session.Shape)`, calculé une fois
+   par `GatewaySessionShape` distincte et par dispatch), `NextSequence`, `Retain`, écriture sur la
    connexion si la session est liée.
 
-Pas encore appliqués : les intents (`EventIntents`) et la mise en forme par session
-(`MESSAGE_CONTENT`).
+Pas encore appliqué : `MESSAGE_CONTENT` (M3-04), qui passera par la même mise en forme
+(`GatewayDispatch.Shape`).
+
+### Traduction
+
+`GatewayDispatches.Translate` :
+
+| Fait | Dispatch |
+| --- | --- |
+| `GuildCreated` dont `Projection` est non nulle (le bot rejoint dans le même commit) | `GUILD_CREATE` |
+| `BotJoinedGuild` | `GUILD_CREATE` |
+| tout autre fait, dont `MemberAdded` du bot (pas de `GUILD_MEMBER_ADD`, hypothèse UR-002) | aucun (M3-03) |
+
+`GatewayDispatch.Shaped(nom, guilde, shape)` crée un dispatch dont le `d` dépend de la session : une
+fonction pure du fait et de `GatewaySessionShape`, appelée sous `Gate`. Sans `Shape`, `Data` est
+commun à toutes les sessions.
+
+### `GUILD_CREATE`
+
+Une seule forme, écrite par `GuildDispatches.WriteGuildCreate(GuildProjection, GatewaySessionShape)`
+pour les initiaux comme pour une arrivée du bot (la `GuildProjection` de l'état, voir
+[`state.md`](state.md)) :
+
+1. l'objet guilde de `GET /guilds/{guild_id}` (`GuildWire.ToGuild(details, withCounts: false)`,
+   recopié propriété par propriété depuis le JSON du DTO REST) : `owner_id` du propriétaire stocké,
+   rôles par ordre de création, `emojis` et `stickers` vides (`[]`), pas de compteurs approximatifs.
+   L'ADR 0017 (en revue) fait porter emojis et stickers à la projection complète : M4-REST-04A
+   ajoutera ces entités à `GuildProjection` et les écrira ici, sans changer le reste de la forme ;
+2. `joined_at` (adhésion du bot, format `O`), `large` (`member_count > LargeThreshold`),
+   `unavailable: false`, `member_count` (tous les membres, propriétaire et bot compris),
+   `voice_states` vide ;
+3. `members` (`MembersFor`, DTO `GuildMemberResponse` de `MemberWire`) : sans `GUILD_PRESENCES`, ou
+   au-delà de 75 000 membres (`MaxMembersWithPresences`), le bot seul (observé le 2026-12-06,
+   UR-002 ; personne n'est en vocal dans le fake) ; avec, tous les membres si `member_count ≤
+   LargeThreshold`, sinon le bot et les membres qui ont un rôle ou un pseudo (aucune présence
+   modélisée : personne d'autre n'est en ligne ; à confirmer, UR-084) ; ordre d'adhésion ;
+4. `channels` (DTO REST de la famille, par ID croissant, donc avec `guild_id` : à confirmer, UR-084), puis `threads`, `presences`,
+   `stage_instances`, `guild_scheduled_events`, `soundboard_sounds` vides.
+
+Seuls les champs documentés (`gateway-events.mdx`, « Guild Create Extra Fields ») sont écrits ; les
+champs non documentés vus le 2026-12-06 ne sont pas imités.
 
 ### Sharding
 
 `FakeGatewaySession.OwnsGuild(guildId)` : `(guild_id >> 22) % ShardCount == ShardId` avec le
-`ShardCount` de la session ; sans guilde, seulement `ShardId == 0`. `READY.guilds` est filtré par
-la même formule.
+`ShardCount` de la session ; sans guilde, seulement `ShardId == 0`. `READY.guilds` et les
+`GUILD_CREATE` initiaux sont filtrés par la même formule.
 
 ## Barrières
 
@@ -265,8 +323,10 @@ en attente échouées en `ObjectDisposedException`, abonnement libéré hors de 
 
 ## Écarts entre le code et l'ADR 0009
 
-Aucun ne change une décision de l'ADR. Les six sont validés (UR-050) et à consigner par
-l'amendement M3-01C ; les observations d'UR-039 sont dans la section suivante.
+Aucun ne change une décision de l'ADR. Les six premiers sont validés (UR-050) et à consigner par
+l'amendement M3-01C ; les trois derniers viennent de M3-02 (le dernier porte sur l'amendement 04D
+de l'ADR 0004) ; les observations d'UR-039 sont dans la
+section suivante.
 
 | Point | Texte de l'ADR | Code |
 | --- | --- | --- |
@@ -276,6 +336,9 @@ l'amendement M3-01C ; les observations d'UR-039 sont dans la section suivante.
 | `v` ≠ 10 | `HELLO` puis close 4012 | pas de `HELLO` ; close retenu jusqu'au premier message |
 | Client shardé | NetCord interroge `GET /gateway/bot` sans `TotalShardCount` | `TotalShardCount` vaut 1 par défaut |
 | Panne de pompe | non prévue | gardée, relancée par chaque barrière |
+| `GuildCreated` → `GUILD_CREATE` | « `GuildCreated` aussi » ; la consigne de M3-02 le disait « sans projection » | `GuildCreated` porte une `Projection` (non nulle si et seulement si le bot rejoint dans le même commit), pour que la forme reste unique et que la traduction ne relise pas l'état ; aucun `BotJoinedGuild` n'est publié dans ce cas, le nombre de faits de `CreateGuild` ne change pas |
+| Mise en forme par session | « mise en forme propre à la session (`MESSAGE_CONTENT`) » | introduite dès M3-02 pour `large` et `members` de `GUILD_CREATE` (`GatewayDispatch.Shape`) ; `MESSAGE_CONTENT` l'utilisera |
+| `members` et propriétaire | amendement 04D § 4 de l'ADR 0004 : `GUILD_CREATE` compte le propriétaire dans `member_count` **et** `members` | `member_count` le compte toujours ; `members` ne le liste qu'avec `GUILD_PRESENCES` (sans cet intent, le bot seul : observé, UR-002 ; à confirmer avec l'intent, UR-084) |
 
 ## Hypothèses et observations
 
@@ -294,7 +357,11 @@ l'amendement M3-01C ; les observations d'UR-039 sont dans la section suivante.
 | objet sans `op` entier ⇒ 4002 | observé, conforme | UR-039 (11) |
 | `?v=9` ⇒ `HELLO` puis `READY` avec `v = 9` | observé ; décision : accepter la v9 (UR-073) ; code : 4012 | UR-039 (13), UR-073 |
 | `compress=uncompressed` accepté par Discord | observé | UR-060 |
-| `GUILD_DELETE` du bot : avec ou sans `GUILD_MEMBER_REMOVE` ; `GUILD_MEMBER_ADD` du bot | à confirmer | UR-002, UR-025 |
+| `READY.guilds` = `{id, unavailable: true}` ; `GUILD_CREATE` initial avec `unavailable: false`, `joined_at`, `large`, `owner_id`, `member_count` total, `members` réduit au bot (sans `GUILD_PRESENCES`) | observé le 2026-12-06, conforme | UR-002 (connexion préalable) |
+| `GUILD_DELETE` du bot : avec ou sans `GUILD_MEMBER_REMOVE` ; pas de `GUILD_MEMBER_ADD` à l'arrivée du bot | à confirmer (étapes 1 et 2 non jouées) | UR-002, UR-025 |
+| `members` avec `GUILD_PRESENCES` : tous jusqu'à `large_threshold`, au-delà les membres avec rôle ou pseudo et le bot | documenté (`gateway-events.mdx`, « Request Guild Members »), non observé : à confirmer | UR-084 |
+| `channels` de `GUILD_CREATE` avec `guild_id` (DTO REST réutilisé) | hypothèse : à confirmer | UR-084 |
+| `large` = `member_count > large_threshold` ; `large_threshold` hors de 50–250 ramené dans l'intervalle | hypothèse : à confirmer | UR-083 |
 | `CHANNEL_*` d'un group DM sous `GUILDS` | à confirmer | UR-022 |
 
 ## À implémenter
@@ -308,15 +375,8 @@ l'amendement M3-01C ; les observations d'UR-039 sont dans la section suivante.
   une entrée est ajoutée par un appelant qui tient `Gate` (l'ordre est celui des transitions) ;
   une lecture ne prend que ce verrou. Les messages ignorés pendant une fermeture y figurent.
   L'exposition publique et les assertions : M3-10 (amendement de l'ADR 0012).
-- **M3-02 — `GUILD_CREATE` initiaux.** `GuildProjection` : forme unique d'une guilde complète
-  (initiaux, arrivée du bot, `Interaction.Guild` de M2-10) ; `owner_id` du propriétaire stocké,
-  `member_count` de tous les membres. Fait `BotJoinedGuild(Number, GuildProjection)`, émis juste
-  après `MemberAdded` du bot, traduit en `GUILD_CREATE` ; `GuildCreated` aussi, sans projection.
-  `members` suit les docs : sans `GUILD_PRESENCES`, le bot seul (et les membres en vocal) ; avec,
-  tous jusqu'à `large_threshold`. `READY.guilds` et `GUILD_CREATE` exigent chacun leur filtre
-  (le second, l'intent `GUILDS`). `MemberAdded` du bot ne produit pas `GUILD_MEMBER_ADD`
-  (hypothèse UR-002). Forme observée : `READY.guilds` = `{id, unavailable: true}`, `GUILD_CREATE`
-  initial avec `unavailable: false`, `joined_at`, `large`, `member_count`, `members` réduit au bot.
+- **M2-10 — `Interaction.Guild`** : réutiliser la `GuildProjection` de l'état (forme unique d'une
+  guilde complète, ADR 0009 § 5) plutôt qu'une projection propre aux interactions.
 - **M3-03 — traduction.** Fonction pure fait → zéro, un ou plusieurs dispatchs (nom, guilde ou
   aucune, payload), un fichier `Dispatch/<Domaine>Dispatches.cs` par domaine ; un fait sans
   event Discord ne produit rien. Règle d'adhésion déjà en place. Le bot retiré d'une guilde
@@ -325,9 +385,11 @@ l'amendement M3-01C ; les observations d'UR-039 sont dans la section suivante.
   faits d'un message éphémère sont mis en forme sous l'intent `DIRECT_MESSAGES`, sans `guild_id`
   ni `member` (UR-044), shard 0. Group DM : `CHANNEL_*` sans `guild_id`, shard 0, intent `GUILDS`
   (UR-022). `ChannelCreated` d'un DM 1:1 : aucun dispatch.
-- **M3-04 — intents.** Table `EventIntents` (nom d'event → intents de guilde et de DM), filtre par
-  session, `MESSAGE_CONTENT` (`content`, `embeds`, `attachments`, `components` vidés hors mentions
-  et DM, dans les dispatchs et, par M3-04B, dans les réponses REST).
+- **M3-04 — intents.** Compléter la table `EventIntents` (nom d'event → intents de guilde et de
+  DM : `RequiredFor` devra recevoir la présence d'une guilde) ; le filtre par session est en place
+  dans la pompe. `MESSAGE_CONTENT` (`content`, `embeds`, `attachments`, `components` vidés hors
+  mentions et DM) par `GatewayDispatch.Shape` dans les dispatchs et, par M3-04B, dans les réponses
+  REST.
 - **M3-05 — commandes de test**, synchrones et sans barrière, qui pompent avant d'agir :
   `Disconnect(closeCode, client)` (close du serveur, destin de la session par `FateOf`),
   `RequestReconnect(client)` (op 7, session reprenable), `InvalidateSession(resumable, client)`
@@ -351,16 +413,14 @@ l'amendement M3-01C ; les observations d'UR-039 sont dans la section suivante.
   host à `WaitForReadyAsync` : M5-ADR-10.
 - **M3-01C / PAR-GW-06** : aligner `IDENTIFY`, `RESUME` et 4005 sur le tableau des observations,
   accepter la v9 (`READY.v` = 9).
-- **Tests attendus**, en plus du cas nominal de chaque ligne de parité : M3-02, le bot rejoint une
-  guilde créée sans lui (`guild.Member(discord.ApplicationId)`) : aucun dispatch de cette guilde
-  avant, un `GUILD_CREATE` complet à l'arrivée, puis ses faits suivants ; sans l'intent `GUILDS`,
-  `READY.guilds` liste la guilde et aucun `GUILD_CREATE` ne suit. M3-03, le bot quitte une guilde :
+- **Tests attendus**, en plus du cas nominal de chaque ligne de parité : M3-03, après l'arrivée du
+  bot (`GuildCreateTests`), les faits suivants de la guilde sont reçus ; le bot quitte une guilde :
   le `GUILD_DELETE` **est reçu**, bien que le bot ne soit plus membre après le fait, et un message
   seedé ensuite dans cette guilde ne l'est pas. M3-05, un envoi du client entre un `Disconnect` et la
   remise du close est ignoré sans exception ; un `RESUME` d'une session liée depuis un second client
   suit l'observation d'UR-039 (transfert), non l'hypothèse d'origine (op 9).
 - **Découpage de M3** : M3-01 (livré) absorbe les fabriques et les seams de temps ; M3-01B le
-  journal ; M3-02 `GuildProjection` et `GUILD_CREATE` ; M3-03 la traduction, divisible par domaine
+  journal ; M3-02 (livré) `GuildProjection` et `GUILD_CREATE` ; M3-03 la traduction, divisible par domaine
   (un fichier par domaine) ; M3-04 les intents, la partie REST de `MESSAGE_CONTENT` revenant au
   `rest-implementer` (M3-04B) ; M3-05 la reprise et les commandes ; M3-06 le sharding et les deux
   routes REST ; M3-07 les envois op 3, 4, 8 ; M3-08 `INTERACTION_CREATE` ; M3-09 les commandes texte
@@ -372,4 +432,6 @@ l'amendement M3-01C ; les observations d'UR-039 sont dans la section suivante.
 `GatewayHandshakeTests` (dont la garde « dispose sans `CloseAsync` » et un handler de `Ready`
 qui enchaîne des appels REST), `GatewayCloseCodeTests`, `GatewayPumpTests`, `GatewayPumpFailureTests`,
 `GatewayBarrierTests`, `GatewayConfigurationTests` (garde de dérive), `GatewayOptionsTests`,
-`CreateGatewayClientTests`, `ShardedGatewayClientTests`, support dans `GatewayTestSupport`.
+`CreateGatewayClientTests`, `ShardedGatewayClientTests`, `GuildCreateTests` (initiaux, forme brute
+observée, arrivée du bot, intents, `GUILD_PRESENCES` et `large_threshold`, rejeu, shards), support
+dans `GatewayTestSupport`.

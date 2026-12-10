@@ -109,7 +109,12 @@ internal sealed partial class FakeDiscordState
         [.. _guilds.Values.OrderBy(x => x.Ordinal).Select(SnapshotOf)],
         [.. _channels.Values.OrderBy(x => x.Ordinal).Select(x => x.ToSnapshot())],
         [.. _roles.Values.OrderBy(x => x.Ordinal).Select(x => x.ToSnapshot())],
-        [.. _members.Values.OrderBy(x => x.Ordinal).Select(x => x.ToSnapshot())]);
+        [.. _members.Values.OrderBy(x => x.Ordinal).Select(x => x.ToSnapshot())])
+    {
+        BotGuilds = _botId is { } bot
+            ? [.. _guilds.Values.Where(g => _members.ContainsKey((g.Id, bot))).OrderBy(g => g.Ordinal).Select(g => ProjectGuildUnderLock(g, bot))]
+            : [],
+    };
 
     /// <summary>Allocates the next change number. Call only under the lock, once the mutation is applied.</summary>
     private long NextChangeNumber() => ++_lastChangeNumber;
@@ -407,7 +412,10 @@ internal sealed partial class FakeDiscordState
             var ownerMember = botMember is not null && ownerId == _botId ? botMember : AddFoundingMemberUnderLock(guild, ownerId, now);
 
             var creation = new GuildCreation(SnapshotOf(guild), everyone.ToSnapshot(), ownerMember, botMember);
-            Publish(new GuildCreated(NextChangeNumber(), creation.Guild, creation.Everyone, creation.OwnerMember, creation.BotMember));
+            Publish(new GuildCreated(NextChangeNumber(), creation.Guild, creation.Everyone, creation.OwnerMember, creation.BotMember)
+            {
+                Projection = botMember is not null && _botId is { } joinedBot ? ProjectGuildUnderLock(guild, joinedBot) : null,
+            });
             return creation;
         }
     }
@@ -665,6 +673,13 @@ internal sealed partial class FakeDiscordState
 
             var snapshot = member.ToSnapshot();
             Publish(new MemberAdded(NextChangeNumber(), snapshot, user.ToSnapshot()));
+
+            // The bot joined: the complete guild follows in the same commit (ADR 0009, § 5), for GUILD_CREATE.
+            if (user.Id == _botId)
+            {
+                Publish(new BotJoinedGuild(NextChangeNumber(), ProjectGuildUnderLock(guild, user.Id)));
+            }
+
             return snapshot;
         }
     }

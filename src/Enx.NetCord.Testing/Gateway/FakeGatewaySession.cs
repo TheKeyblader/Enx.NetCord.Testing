@@ -18,7 +18,9 @@ internal sealed class FakeGatewaySession
     /// <param name="shardCount">The shard count.</param>
     /// <param name="intents">The intents sent in IDENTIFY.</param>
     /// <param name="bound">The last change number already reflected in the projection taken at IDENTIFY.</param>
-    public FakeGatewaySession(long number, FakeWebSocketConnectionProvider provider, int shardId, int shardCount, GatewayIntents intents, long bound)
+    /// <param name="largeThreshold">The <c>large_threshold</c> of IDENTIFY, 50 to 250.</param>
+    public FakeGatewaySession(
+        long number, FakeWebSocketConnectionProvider provider, int shardId, int shardCount, GatewayIntents intents, long bound, int largeThreshold)
     {
         Number = number;
         Id = number.ToString("x32", CultureInfo.InvariantCulture);
@@ -27,6 +29,7 @@ internal sealed class FakeGatewaySession
         ShardCount = shardCount;
         Intents = intents;
         Bound = bound;
+        Shape = Dispatch.GatewaySessionShape.Of(intents, largeThreshold);
     }
 
     /// <summary>Gets the order of the session in the fake.</summary>
@@ -46,6 +49,9 @@ internal sealed class FakeGatewaySession
 
     /// <summary>Gets the intents sent in IDENTIFY.</summary>
     public GatewayIntents Intents { get; }
+
+    /// <summary>Gets what changes the payloads this session receives: the intents that shape a payload and its <c>large_threshold</c>.</summary>
+    public Dispatch.GatewaySessionShape Shape { get; }
 
     /// <summary>Gets the barrier of IDENTIFY: facts numbered at or below it are already in the projection and are ignored for this session.</summary>
     public long Bound { get; }

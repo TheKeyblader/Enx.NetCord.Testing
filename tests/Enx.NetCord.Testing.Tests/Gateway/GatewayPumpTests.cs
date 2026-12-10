@@ -23,6 +23,7 @@ public sealed class GatewayPumpTests
         using var client = discord.CreateGatewayClient();
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
+        var afterHandshake = client.SequenceNumber; // READY and the initial GUILD_CREATE (M3-02)
 
         // ApplicationCommandCreated, ApplicationCommandUpdated, CommandPermissionsUpdated, ApplicationCommandDeleted.
         var command = await client.Rest.CreateGlobalApplicationCommandAsync(
@@ -43,6 +44,7 @@ public sealed class GatewayPumpTests
         await discord.Gateway.WaitForReadyAsync(client, Ct);
 
         Assert.Equal(WebSocketStatus.Ready, client.Status);
-        Assert.Equal(1, client.SequenceNumber); // nothing is translated yet: READY only
+        Assert.Equal(2, afterHandshake);
+        Assert.Equal(afterHandshake, client.SequenceNumber); // none of these facts is translated yet (M3-03)
     }
 }

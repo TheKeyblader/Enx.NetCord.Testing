@@ -34,8 +34,17 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
   l'état pour traduire : le fait porte ce qu'il faut (s'il manque une donnée, enrichis le fait,
   côté `State/`).
 - **Filtres** : n'en réimplémente aucun dans une traduction ; ils s'appliquent en un seul endroit
-  de la pompe (`ProcessFactUnderLock`) ; les intents (`EventIntents`) et `MESSAGE_CONTENT`
-  s'y ajouteront au même endroit (`gateway.md`, « À implémenter »).
+  de la pompe (`ProcessFactUnderLock`). Pour l'intent, ajoute l'event à la table `EventIntents`
+  (`RequiredFor`), jamais un test d'intent dans la traduction ; `MESSAGE_CONTENT` s'y ajoutera
+  (`gateway.md`, « À implémenter »).
+- **`d` qui dépend de la session** (intents, `large_threshold`…) : `GatewayDispatch.Shaped(nom,
+  guilde, shape => …)` ; la pompe appelle la fonction une fois par `GatewaySessionShape` distincte.
+  Ajoute à `GatewaySessionShape` tout paramètre d'`IDENTIFY` nouveau qui change un payload, et à
+  `GatewaySessionShape.ShapingIntents` tout intent qui le change (la clé ne garde que ceux-là).
+- **Forme partagée avec l'initial** : un payload que la session reçoit aussi à `IDENTIFY` (comme
+  `GUILD_CREATE`) s'écrit par **une** fonction (`GuildDispatches.WriteGuildCreate`) appelée par la
+  traduction et par `Identify`, depuis une projection de l'état (`GuildProjection`), jamais deux
+  sérialisations.
 - **Payloads `d`** : DTO internes + `GatewayJsonContext` (source-generated) ; l'enveloppe
   `{t, s, op, d}` vient de `GatewayFrames`, ne l'écris pas à la main.
 - **Verrous** : verrou Gateway (`FakeGatewayServer.Gate`) **puis** verrou de l'état, jamais
@@ -110,6 +119,12 @@ Pièges et conventions de test :
   mémoire ») ; `MaxConcurrency` explicite < nombre de shards = 5 s réelles par lot (« Fabriques »).
 - Un client d'un autre fake ⇒ `ArgumentException` (reconnu par l'**instance** de son jeton).
 - `session_id` est déterministe (numéro d'ordre de la session) : on peut l'asserter.
+- **`s` après la poignée de main** : avec `GUILDS` (inclus dans les intents par défaut de NetCord),
+  chaque guilde du bot sur le shard ajoute un `GUILD_CREATE` après `READY` (`s` 2, 3…). Un test qui
+  compte les dispatchs lit `client.SequenceNumber` après `WaitForReadyAsync` comme point de départ,
+  ou se passe de guilde, plutôt que de supposer `s = 1`.
+- **Arrivée du bot** : `guild.Member(discord.ApplicationId)` publie `MemberAdded` **puis**
+  `BotJoinedGuild` ; un test d'état qui draine les faits en voit deux.
 
 ## 5. Parité
 

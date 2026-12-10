@@ -1,0 +1,25 @@
+using System.Collections.Immutable;
+
+namespace Enx.NetCord.Testing.State;
+
+/// <summary>
+/// A complete guild as the bot sees it when it receives the guild (ADR 0009, § 5): the single shape the Gateway turns into
+/// <c>GUILD_CREATE</c>, whether the guild comes with the session (<see cref="StateProjection.BotGuilds"/>) or the bot joins it
+/// (<see cref="BotJoinedGuild"/>, <see cref="GuildCreated.Projection"/>). Taken under the state lock, in one go.
+/// </summary>
+/// <param name="Details">The guild, its roles in creation order (<c>@everyone</c> first) and its member count, the bot and the owner included.</param>
+/// <param name="Channels">The guild channels, by ascending ID (the order of <c>GET /guilds/{guild_id}/channels</c>).</param>
+/// <param name="Members">Every member with its user, in membership order; the Gateway decides which of them a session receives.</param>
+/// <param name="BotMember">The bot's membership with its user; its <c>joined_at</c> is the guild's <c>joined_at</c>.</param>
+internal sealed record GuildProjection(
+    GuildDetails Details,
+    ImmutableArray<ChannelSnapshot> Channels,
+    ImmutableArray<MemberDetails> Members,
+    MemberDetails BotMember)
+{
+    /// <summary>Gets the guild.</summary>
+    internal GuildSnapshot Guild => Details.Guild;
+
+    /// <summary>Gets the total number of members of the guild (<c>member_count</c>).</summary>
+    internal int MemberCount => Details.MemberCount;
+}
