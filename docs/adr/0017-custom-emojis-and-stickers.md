@@ -5,8 +5,7 @@
 - **Auteur** : agent `architect`
 - **Tâches liées** : M4-ADR-04A, M4-REST-04A, M4-REST-04 ; M1-REST-04, PAR-ERR-05A, MP-UR014B, M3-02, M3-03,
   M4-REST-05, M4-ADR-10, M1-REST-03D
-- **Points utilisateur** (`docs/user-review.md`) : UR-014 (§ 3, observé), UR-070 (seed imposé), UR-071, UR-072 ;
-  points nouveaux listés par le rapport de M4-ADR-04A
+- **Points utilisateur** (`docs/user-review.md`) : UR-014 (§ 3, observé), UR-070 (seed imposé), UR-071, UR-072
 
 ## Contexte
 
@@ -67,9 +66,10 @@ pour le seed sans la remplacer.
 
 ### 1. Modèle
 
-- **Emoji personnalisé** : ID, nom (2 à 32 caractères parmi `A-Z a-z 0-9 _`), propriétaire (**une** guilde ou
-  l'application du fake), rôles autorisés (emoji de guilde seulement, IDs de rôles de cette guilde), créateur (un
-  utilisateur du fake), `animated`, `available`. Les IDs sont uniques dans le fake, tous propriétaires confondus.
+- **Emoji personnalisé** : ID, nom (2 à 32 caractères, parmi `A-Z a-z 0-9 _` : motif en hypothèse, la spec ne
+  donne que la longueur), propriétaire (**une** guilde ou l'application du fake), rôles autorisés (emoji de guilde
+  seulement, IDs de rôles de cette guilde), créateur (un utilisateur du fake), `animated`, `available`. Les IDs
+  sont uniques dans le fake, tous propriétaires confondus.
 - **Sticker de guilde** : ID, guilde, nom, description, `tags`, format (1 PNG, 2 APNG, 3 Lottie, 4 GIF),
   `available`, créateur. `type` vaut toujours 2.
 - **Constantes de projection**, non stockées : `require_colons: true`, `managed: false`. Aucune route ni le seed
@@ -96,7 +96,8 @@ pour le seed sans la remplacer.
   commit de sa suppression, sans fait de plus.
 - **Lottie** : refusé par REST (aucune guilde du fake n'est `VERIFIED` ni `PARTNERED`), accepté par le seed.
 - **Permissions** (`CREATE_GUILD_EXPRESSIONS`, `MANAGE_GUILD_EXPRESSIONS`, `user` conditionnel) : M4-REST-05.
-  D'ici là le bot peut tout, et le REST rend toujours `user`.
+  D'ici là le bot peut tout, et les routes d'emojis et de stickers rendent toujours `user` ; les listes
+  imbriquées dans une guilde ne le portent pas (hypothèse).
 - **Une mutation sans changement ne publie rien** (un `PATCH` aux valeurs identiques), comme partout.
 
 ### 3. Faits et Gateway
@@ -120,14 +121,16 @@ pour le seed sans la remplacer.
   - l'emoji doit **exister dans le fake**, pour tout appelant : c'est un invariant, le seed lève
     `InvalidOperationException` ;
   - pour l'appelant `Bot`, il doit en plus être **utilisable** : emoji de son application, ou emoji `available`
-    d'une guilde dont le bot est membre. Sinon `10014`, en **400** sur le `PUT` (UR-014 § 3, UR-072).
+    d'une guilde dont le bot est membre. Sinon `10014`, en **400** sur le `PUT` (UR-014 § 3, UR-072) ;
+  - le seed (`Fixture`) ne juge pas l'utilisabilité : tout utilisateur y réagit avec tout emoji du fake, y
+    compris un emoji d'application, que Discord réserve à l'application. C'est un choix permissif de fixture.
 - **Rejoindre une réaction existante** est accepté sans résoudre l'emoji, même supprimé ou devenu inutilisable
-  (hypothèse : Discord laisse rejoindre une réaction dont on ne possède pas l'emoji).
+  (hypothèse : Discord laisse rejoindre une réaction dont on ne possède pas l'emoji). Ce contrôle passe donc
+  **avant** la résolution de l'emoji.
 - La réaction garde le nom et `animated` **lus à sa création** : renommer ou supprimer l'emoji ne réécrit pas les
   réactions posées (hypothèse).
 - `GET` et `DELETE` de réactions ne contrôlent pas l'existence : un `name:id` inconnu est une réaction absente
-  (`[]`, 204).
-- Ordre dans l'ajout : message, utilisateur, participant, réaction existante, emoji (`10014`), puis `30010`.
+  (`[]`, 204 ; hypothèse).
 - Non contrôlés avant M4-REST-05 : la restriction par `roles` et `USE_EXTERNAL_EMOJIS`. La règle des emojis
   Unicode ne change pas (UR-071).
 

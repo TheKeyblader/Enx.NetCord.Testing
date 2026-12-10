@@ -1027,10 +1027,17 @@ la liste complète après le commit.
 - **Rôle supprimé** (M4-REST-04) : `DeleteGuildRole` retire le rôle de `RoleIds` de chaque emoji de la guilde,
   dans son commit, sans `GuildEmojisUpdated`.
 - **Guilde.** `GuildDetails` (et la future `GuildProjection` de M3-02) portent les emojis et les stickers ;
-  `GuildWire` cesse d'écrire des listes vides. Tant que M4-REST-04A n'est pas livrée, `GuildProjection` rend
-  `emojis: []` et `stickers: []`.
-- **`user` et permissions** : le REST écrit toujours `user` ; `CREATE_GUILD_EXPRESSIONS` et
-  `MANAGE_GUILD_EXPRESSIONS` viennent avec M4-REST-05, qui se servira de `CreatorId`.
+  `GuildWire` cesse d'écrire des listes vides. Dans `Serialization/GuildResponses.cs`, `GuildEmojiPlaceholder`
+  (M4-REST-04A) et `GuildStickerPlaceholder` (M4-REST-04) sont **remplacés** par les vrais DTO d'emoji et de
+  sticker, inscrits dans `FakeDiscordJsonContext` et partagés avec les routes de la famille
+  ([ADR 0006](../adr/0006-wire-serialization.md)) ; `GuildResponse` et `GuildPreviewResponse` changent de type
+  d'élément. Tant que M4-REST-04A n'est pas livrée, `GuildProjection` rend `emojis: []` et `stickers: []`.
+- **`user`.** Les routes d'emojis et de stickers (`/guilds/{guild_id}/emojis…`, `/applications/…/emojis…`,
+  `/guilds/{guild_id}/stickers…`, `/stickers/{sticker_id}`) écrivent toujours `user`. Les listes **imbriquées**
+  ne l'écrivent pas : `emojis` et `stickers` de `GET /guilds/{guild_id}`, de sa preview, du `GUILD_CREATE` et
+  des deux events. Le DTO a donc un `user` facultatif, omis quand il est nul, et c'est le `*Wire` de la route
+  qui le renseigne. `CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRESSIONS` viennent avec M4-REST-05, qui se
+  servira de `CreatorId`.
 
 ### Réactions (M4-REST-04A)
 
@@ -1057,7 +1064,7 @@ la liste complète après le commit.
 
 | Méthode | Opération | Faits | Refus propres |
 | --- | --- | --- | --- |
-| `SeededGuild.Emoji(name, id, options)` | `CreateGuildEmoji` | `GuildEmojisUpdated` | `ArgumentOutOfRangeException` : nom hors 2-32 ; `ArgumentException` : caractère hors `A-Z a-z 0-9 _` ; `InvalidOperationException` : guilde disparue, rôle ou créateur inconnu, ID attribué |
+| `SeededGuild.Emoji(name, id, options)` | `CreateGuildEmoji` | `GuildEmojisUpdated` | `ArgumentOutOfRangeException` : nom hors 2-32 ; `ArgumentException` : caractère hors `A-Z a-z 0-9 _` (motif : hypothèse, lettre B) ; `InvalidOperationException` : guilde disparue, rôle ou créateur inconnu, ID attribué |
 | `DiscordSeed.ApplicationEmoji(name, id, options)` | `CreateApplicationEmoji` | `ApplicationEmojisUpdated` | `ArgumentException` : `Roles` non vide ou `Available` faux ; `InvalidOperationException` : nom déjà pris, 2000 emojis, créateur inconnu, ID attribué |
 | `SeededGuild.Sticker(name, id, options)` | `CreateGuildSticker` | `GuildStickersUpdated` | `ArgumentOutOfRangeException` : nom hors 2-30, description ni vide ni 2-100, `Tags` hors 1-200, format hors de l'énumération ; `InvalidOperationException` : guilde disparue, créateur inconnu, ID attribué |
 
@@ -1076,7 +1083,7 @@ chemin ignoré, `animated` rendu, liste par ordre de création, `GuildEmojisUpda
 
 ### Validation REST (M4-REST-04) : ce que l'état attend du validateur
 
-- **Emoji** : `name` (2-32, motif), `image` en data URI. `Rest/Routes/Users/ImageData` remonte dans `Rest/`,
+- **Emoji** : `name` (2-32 ; motif `A-Z a-z 0-9 _` : hypothèse, lettre B), `image` en data URI. `Rest/Routes/Users/ImageData` remonte dans `Rest/`,
   accepte aussi `avif` pour un emoji, et rend le format déclaré : `Animated` = `gif`. Taille décodée au-delà de
   256 Kio : refus de forme.
 - **Sticker** : corps `multipart/form-data` à champs `name`, `description`, `tags`, `file` (NetCord envoie le
@@ -1088,8 +1095,9 @@ chemin ignoré, `animated` rendu, liste par ordre de création, `GuildEmojisUpda
 
 ### Hypothèses
 
-Aucune n'a de point `UR` : ils sont proposés par le rapport de M4-ADR-04A (lettres A à E) et attribués par
-l'orchestrateur ; remplacer la lettre par l'ID. Les lignes de parité restent 🟡 « à confirmer » d'ici là.
+Hors la première ligne, aucune n'a de point `UR` : ils sont proposés par le rapport de M4-ADR-04A (lettres A à
+F) et attribués par l'orchestrateur ; remplacer la lettre par l'ID. Les lignes de parité restent 🟡 « à
+confirmer » d'ici là.
 
 | Règle | Statut | Point |
 | --- | --- | --- |
@@ -1098,6 +1106,9 @@ l'orchestrateur ; remplacer la lettre par l'ID. Les lignes de parité restent �
 | emoji d'une guilde sans le bot, ou `available: false` ⇒ `10014` ; emoji de l'application accepté | hypothèse | A ; MP-UR014B |
 | réaction existante rejointe sans résoudre l'emoji ; nom et `animated` figés à la création de la réaction | hypothèse | A |
 | `animated` écrit seulement s'il est vrai dans les réactions d'un message | hypothèse | A |
+| `GET …/reactions/{emoji_name}` d'un `name:id` inconnu ⇒ `[]` ; `DELETE` ⇒ 204 (comme une réaction absente) | hypothèse (observé pour un emoji Unicode inutilisé seulement, UR-014 § 1 et § 2) | A ; MP-UR014B |
+| à l'ajout, `10014` (emoji inconnu ou inutilisable) est rendu avant `30010` (21ᵉ emoji) | hypothèse | A |
+| nom d'emoji : 2 à 32 caractères (spec), parmi `A-Z a-z 0-9 _` ; un autre caractère ⇒ 400 `50035` `name` | longueur documentée ; jeu de caractères absent de la spec et des docs épinglées : hypothèse | B |
 | listes d'emojis et de stickers par ordre de création ; doublons de nom permis en guilde | hypothèse | B |
 | `30008`, `30018`, `30039` en 400, messages « Maximum number of emojis reached (50) », « Maximum number of animated emojis reached (50) », « Maximum number of stickers reached (5) » ; 50 et 50 sans boost | hypothèse (codes documentés, statut et nombres non) | B, D |
 | rôle inconnu dans `roles` ⇒ 404 `10011` ; rôle supprimé retiré des emojis sans `GUILD_EMOJIS_UPDATE` | hypothèse | B, E |
@@ -1105,6 +1116,7 @@ l'orchestrateur ; remplacer la lettre par l'ID. Les lignes de parité restent �
 | nom d'emoji d'application déjà pris ⇒ 400 `50035` `name` `APPLICATION_EMOJI_NAME_ALREADY_TAKEN` ; 2001ᵉ ⇒ 400 `30008` ; `user` = le bot ; autre application ⇒ 403 `50001` | hypothèse | C |
 | description de sticker `""` rendue `""` ; Lottie sans `VERIFIED` ni `PARTNERED` ⇒ 400 `50046` ; `GET /stickers/{sticker_id}` rend un sticker de guilde sans adhésion | hypothèse | D |
 | les deux events portent la liste complète, sans `user` dans leurs emojis ; un event par création, modification, suppression | liste complète documentée ; le reste hypothèse | E |
+| `user` absent des `emojis` et `stickers` imbriqués (`GET /guilds/{guild_id}`, preview, `GUILD_CREATE`), présent sur les routes d'emojis et de stickers | hypothèse (les docs ne lient `user` qu'aux permissions, sur les routes dédiées) | E |
 | décisions d'API du seed : IDs plutôt que poignées, limites de palier non appliquées au seed, créateur par défaut | décision | F |
 
 ## Commandes d'application
