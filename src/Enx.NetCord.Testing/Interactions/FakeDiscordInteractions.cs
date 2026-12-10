@@ -77,7 +77,8 @@ public sealed class FakeDiscordInteractions
     /// <param name="targetUser">The ID of the user the command targets.</param>
     /// <returns>A request to execute.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">The name is not a valid user command name, or an ID is zero.</exception>
+    /// <exception cref="ArgumentException">The name is not a valid user command name.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An ID is zero.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     public InteractionRequest UserCommand(string name, ulong user, ulong channel, ulong targetUser)
     {
@@ -97,7 +98,8 @@ public sealed class FakeDiscordInteractions
     /// <param name="targetMessage">The ID of the message the command targets.</param>
     /// <returns>A request to execute.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">The name is not a valid message command name, or an ID is zero.</exception>
+    /// <exception cref="ArgumentException">The name is not a valid message command name.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An ID is zero.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     public InteractionRequest MessageCommand(string name, ulong user, ulong targetMessage)
     {

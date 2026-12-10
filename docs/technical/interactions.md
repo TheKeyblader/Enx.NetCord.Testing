@@ -71,12 +71,12 @@ du test). `CreateSlashCommandInteraction` (commande et autocomplétion) :
    de la guilde (en DM, le DM lui-même) ; un `Mentionable` est un utilisateur, sinon un rôle.
 
 `CreateUserCommandInteraction` : 1, 2, 3, puis la cible est un utilisateur connu du fake, quel qu'il
-soit (le bot et l'invocateur compris, membre de la guilde ou non), comme l'utilisateur d'une option
-`WithUser`.
+soit (le bot et l'invocateur compris, membre de la guilde ou non, même sans lien avec le salon), comme
+l'utilisateur d'une option `WithUser` (décision à revoir, UR-087).
 
 `CreateMessageCommandInteraction` : 1, puis le message existe dans un salon (`_messages`) ; un
 éphémère (`_ephemeralMessages`) est refusé avec un message qui le dit (hypothèse : le menu Apps
-d'un éphémère n'est pas proposé, à confirmer) ; puis 2 sur **le salon du message**, et 3.
+d'un éphémère n'est pas proposé, à confirmer (UR-086)) ; puis 2 sur **le salon du message**, et 3.
 
 Puis, pour les trois : permissions de l'invocateur et de l'application par
 `InvocationPermissionsUnderLock` → `PermissionsUnderLock` (propriétaire stocké ou `ADMINISTRATOR` ;
@@ -353,7 +353,6 @@ Aucun ne change une décision.
 | --- | --- | --- |
 | `Requests` de `InteractionResult` | membre public | pas encore livré (M2-03B) |
 | `Button`, menus, `ModalSubmit`, `WithLocale` sur les types dérivés | API proposée | pas encore livrés (M2-05) |
-| `UserCommand`, `MessageCommand`, `Autocomplete` | rendent `InteractionRequest` | conforme : les classes concrètes sont internes, aucun type public ajouté |
 | `Interaction.Guild` | tâche `M2-10` (à créer) : guilde lue dans une projection partagée avec la Gateway | `guild: null` dans les deux transports |
 | Validation contre le registre | M2-11 | une commande enregistrée ne donne que son `data.id` |
 | Test de réveil sans continuation synchrone | demandé par 07C | non livré (M2-18) |
@@ -374,8 +373,9 @@ Aucun ne change une décision.
 | messages éphémères reçus sous `DIRECT_MESSAGES`, sans `guild_id` ni `member` ; `MESSAGE_DELETE` : extension | documenté (`gateway-events.mdx`), extension non vérifiée | UR-044 |
 | forme du payload (`guild.features`, `context`, `authorizing_integration_owners`, champs de `channel`) | à confirmer | UR-033 |
 | `data.id` : guilde avant globale | à confirmer | UR-049 |
-| `value` de l'option `focused` : chaîne JSON même pour `INTEGER`/`NUMBER` ; option tapée envoyée en dernier | hypothèse (docs : exemple chaîne seul) | à confirmer (point utilisateur M2-04) |
-| commande de message sur un éphémère : refusée localement | hypothèse | à confirmer (point utilisateur M2-04) |
+| `value` de l'option `focused` : chaîne JSON même pour `INTEGER`/`NUMBER` ; option tapée envoyée en dernier ; options numériques remplies en nombres JSON | hypothèse (docs : exemple chaîne seul) | à confirmer (UR-085) |
+| commande de message sur un éphémère : refusée localement | hypothèse | à confirmer (UR-086) |
+| cible d'une commande `USER` : tout utilisateur connu, même sans lien avec le salon | décision du fake | à revoir (UR-087) |
 | `resolved.members` absent quand la cible d'une commande `USER` n'est pas membre ; pas de `users`/`members` pour l'auteur d'une cible `MESSAGE` | d'après les exemples de `application-commands.mdx` | — |
 
 ## À implémenter

@@ -173,6 +173,7 @@ internal sealed partial class FakeDiscordState
             if (!_messages.TryGetValue(input.TargetMessageId, out var message))
             {
                 throw new InvalidOperationException(_ephemeralMessages.ContainsKey(input.TargetMessageId)
+                    // Hypothesis, to confirm (UR-086): the Apps menu of an ephemeral message offers no message command.
                     ? $"The target message {input.TargetMessageId} of the message command '{input.CommandName}' is ephemeral: it belongs to no "
                       + "channel, and a message command can only target a message of a channel."
                     : $"The target message {input.TargetMessageId} of the message command '{input.CommandName}' does not exist in this fake.");

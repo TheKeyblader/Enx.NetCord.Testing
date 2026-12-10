@@ -108,7 +108,7 @@ internal static class InteractionWire
         Name = option.Name,
         Type = option.Type,
 
-        // The focused option of an autocompletion carries the partial input as typed, a JSON string whatever the option type (hypothesis:
+        // The focused option of an autocompletion carries the partial input as typed, a JSON string whatever the option type (to confirm, UR-085;
         // the docs' example only shows a string option; discord-api-types types it as a string).
         Value = option.Focused
             ? InteractionOptionValue.OfString(option.String ?? string.Empty)

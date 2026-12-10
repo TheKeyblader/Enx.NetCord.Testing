@@ -55,6 +55,7 @@ public sealed class AutocompleteTests
             variant => Assert.Equal(("variant", "data a user is typ", true, ApplicationCommandOptionType.String), (variant.Name, variant.Value, variant.Focused, variant.Type)));
     }
 
+    // The focused value as a JSON string and the filled numeric options as JSON numbers: to confirm (UR-085).
     [Fact]
     [Parity("interaction:4")]
     [Parity("option:focused")]
@@ -186,7 +187,28 @@ public sealed class AutocompleteTests
     }
 
     [Fact]
+    [Parity("rule:autocomplete")]
+    [Parity("harness:direct-http-transport")]
+    public async Task ExecuteAsync_MessageCallbackInline_IsKeptInRejectedCallbacksWithoutException()
+    {
+        var (discord, _, general, alice) = Seed();
+        await using var _ = discord;
+
+        var result = await discord.Interactions.SlashCommand("airhorn", alice, general).Autocomplete("variant", "h")
+            .ExecuteAsync(async i => Assert.Null(await i.SendResponseAsync(InteractionCallback.Message("hi"), cancellationToken: Ct)), Http, Ct);
+
+        Assert.Null(result.Callback);
+        Assert.Null(result.Response);
+        Assert.Null(result.AutocompleteChoices);
+        var rejected = Assert.Single(result.RejectedCallbacks);
+        Assert.Equal(
+            (InteractionCallbackType.Message, HttpStatusCode.BadRequest, 50035, InteractionCallbackEntry.Inline),
+            (rejected.Type, rejected.StatusCode, rejected.ErrorCode, rejected.Entry));
+    }
+
+    [Fact]
     [Parity("rule:single-ack")]
+    [Parity("rule:autocomplete")]
     public async Task ExecuteAsync_SecondAutocompleteResult_IsRefusedWith40060()
     {
         var (discord, _, general, alice) = Seed();
@@ -274,6 +296,7 @@ public sealed class AutocompleteTests
         Assert.Throws<ArgumentException>(() => discord.Interactions.SlashCommand("airhorn", alice, general).Autocomplete("n", input, type));
     }
 
+    // The input is sent as typed, a JSON string: to confirm (UR-085).
     [Theory]
     [InlineData(ApplicationCommandOptionType.Integer, "")]
     [InlineData(ApplicationCommandOptionType.Integer, "-12")]

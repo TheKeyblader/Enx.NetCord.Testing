@@ -64,6 +64,7 @@ public sealed class UserCommandTests
         Assert.Equal(general.Id, received.Channel.Id);
     }
 
+    // Any known user may be the target, even one with no tie to the channel: a decision of the fake, to review (UR-087).
     [Fact]
     [Parity("interaction:2/user")]
     [Parity("field:resolved")]

@@ -159,7 +159,9 @@ public sealed class MessageCommandTests
         Assert.Empty(Drain(subscription));
     }
 
+    // Refusing an ephemeral target is a hypothesis: to confirm (UR-086).
     [Fact]
+    [Parity("interaction:2/message")]
     public async Task ExecuteAsync_EphemeralMessage_ThrowsInvalidOperationException()
     {
         await using var discord = FakeDiscord.Create();
