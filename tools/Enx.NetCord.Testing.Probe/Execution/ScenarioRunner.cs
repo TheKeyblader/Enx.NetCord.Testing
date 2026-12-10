@@ -364,7 +364,9 @@ internal sealed class ScenarioRunner(
             cleanup.Add(new CleanupItem(
                 stepCleanup.Route.Render(),
                 stepCleanup,
-                $"undo step {step.Number} by hand: send {stepCleanup.Method.Method} {stepCleanup.Route.Render()} (close the direct message or delete the resource)"));
+                stepCleanup.Method == HttpMethod.Delete
+                    ? $"undo step {step.Number} by hand: send {stepCleanup.Method.Method} {stepCleanup.Route.Render()} (close the direct message or delete the resource)"
+                    : $"undo step {step.Number} by hand: put back what it changed ({stepCleanup.Method.Method} {stepCleanup.Route.Render()} with the value it had before the run: the observations of the journal hold it)"));
         }
 
         if (step.Expectation is { } expectation)
@@ -637,7 +639,7 @@ internal sealed class ScenarioRunner(
                 var response = await rest.SendAsync(request, CancellationToken.None).ConfigureAwait(false);
                 evidence = response.JournalSeq;
                 outcome = response.Failure == RestFailure.None && (response.Status is >= 200 and < 300 || response.Status == 404)
-                    ? (response.Status == 404 ? "already-gone" : "deleted")
+                    ? (response.Status == 404 ? "already-gone" : item.Request.Method == HttpMethod.Delete ? "deleted" : "restored")
                     : "failed";
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)

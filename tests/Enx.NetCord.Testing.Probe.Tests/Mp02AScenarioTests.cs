@@ -1,0 +1,586 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Enx.NetCord.Testing.Probe.Execution;
+using Enx.NetCord.Testing.Probe.Model;
+using Enx.NetCord.Testing.Probe.Plan;
+using Enx.NetCord.Testing.Probe.Rest;
+using Enx.NetCord.Testing.Probe.Scenarios;
+using NetCord.Gateway;
+
+namespace Enx.NetCord.Testing.Probe.Tests;
+
+/// <summary>
+/// The seven scenarios of MP-02A (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023): the plan of each, the run against a
+/// replica of a Discord that behaves like the fake (<see cref="PlanReplica"/>), the named alternatives, and the cleanup that
+/// restores a value instead of deleting a resource.
+/// </summary>
+public sealed partial class Mp02AScenarioTests
+{
+    private sealed class Inline(Action<ScenarioBuilder> describe) : IProbeScenario
+    {
+        public string Id => "UR-903";
+
+        public string Title => "inline";
+
+        public void Describe(ScenarioBuilder scenario) => describe(scenario);
+    }
+
+    public static TheoryData<string> Scenarios => ["UR-001", "UR-003", "UR-009", "UR-010", "UR-016", "UR-019", "UR-023"];
+
+    private static ProbePlan PlanOf(string id) => ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
+
+    private static ScenarioHarness Harness(string id, Action<PlanReplica>? configure = null)
+    {
+        var configuration = Ids.ConfigurationWithOtherBot();
+        var replica = new PlanReplica(PlanOf(id), configuration);
+        configure?.Invoke(replica);
+        return ScenarioHarness.Create(replica.Answer, configuration);
+    }
+
+    private static async Task<(ScenarioHarness Harness, RunOutcome Outcome)> RunAsync(string id, Action<PlanReplica>? configure = null, IReadOnlyList<string>? steps = null)
+    {
+        var harness = Harness(id, configure);
+        var outcome = await harness.Runner.RunAsync(PlanOf(id), ScenarioHarness.Settings(steps), TestContext.Current.CancellationToken);
+        return (harness, outcome);
+    }
+
+    private static ProbeRestResponse Error(int status, int code, string message) =>
+        Replies.Json(status, new JsonObject { ["code"] = code, ["message"] = message }.ToJsonString());
+
+    // --- The plans ---------------------------------------------------------------------------------------------------
+
+    [Theory]
+    [MemberData(nameof(Scenarios))]
+    public void Catalog_HoldsTheScenario_AndItsPlanBuildsWithNoLiteralId(string id)
+    {
+        var plan = PlanOf(id);
+
+        Assert.Equal(id, plan.Id);
+        Assert.False(LongNumber().IsMatch(PlanRenderer.Render(plan)), $"{id} writes a literal ID");
+        Assert.NotEmpty(plan.Steps);
+        Assert.Equal(plan.Steps.Count, plan.Steps.Select(s => s.Number).Distinct().Count());
+        Assert.All(plan.Steps.Where(s => s.Trigger == StepTrigger.Rest), s => Assert.NotNull(s.Expectation));
+    }
+
+    [Fact]
+    public void Plans_RequireTheKeysTheirStepsNeed_AndNothingElse()
+    {
+        Assert.Equal(["ApplicationId", "Channels:CH2", "Guilds:G2"], PlanOf("UR-001").Requires);
+        Assert.Equal(["Users:OtherBot"], PlanOf("UR-003").Requires);
+        Assert.Equal(["Guilds:G1"], PlanOf("UR-009").Requires);
+        Assert.Equal(["Guilds:G1"], PlanOf("UR-010").Requires);
+        Assert.Equal(["Guilds:G1"], PlanOf("UR-016").Requires);
+        Assert.Equal(["Guilds:G1", "Users:OtherBot", "Users:Second"], PlanOf("UR-019").Requires);
+        Assert.Equal(["Guilds:G1"], PlanOf("UR-023").Requires);
+    }
+
+    [Theory]
+    [InlineData("UR-001", "7")]
+    [InlineData("UR-003", "2.b")]
+    [InlineData("UR-019", "4")]
+    [InlineData("UR-023", "2")]
+    public void Plans_TheStepsThatNeedAHumanOrAreRefusedByTheGuard_AreDeclaredNotAutomated(string id, string number)
+    {
+        var step = PlanOf(id).Steps.Single(s => s.Number == number);
+
+        Assert.Equal(StepTrigger.NotAutomated, step.Trigger);
+        Assert.False(string.IsNullOrWhiteSpace(step.Reason));
+    }
+
+    [Theory]
+    [InlineData("UR-001")]
+    [InlineData("UR-003")]
+    [InlineData("UR-009")]
+    [InlineData("UR-010")]
+    [InlineData("UR-016")]
+    [InlineData("UR-019")]
+    public void Plans_TheScenariosThatChangeSomethingOutsideTheirOwnChannels_DeclareADestructiveCost(string id)
+    {
+        var plan = PlanOf(id);
+
+        Assert.Contains(plan.DeclaredCosts, c => c is DestructiveCost);
+        Assert.True(CostAnalyzer.Analyze(plan).RequiresTypedConfirmation);
+    }
+
+    [Fact]
+    public void Plans_TheGatewayScenarios_ConnectOneHandleWithTheGuildsIntent_AndCloseIt()
+    {
+        foreach (var id in new[] { "UR-009", "UR-010", "UR-016" })
+        {
+            var plan = PlanOf(id);
+
+            var bot = Assert.Single(plan.Gateways);
+            Assert.True(bot.Intents.HasFlag(GatewayIntents.Guilds));
+            Assert.Equal(1, CostAnalyzer.Analyze(plan).Identify);
+            Assert.Equal(["0.connect", "9.disconnect"], plan.Steps.Where(s => s.Trigger is StepTrigger.Connect or StepTrigger.Disconnect).Select(s => s.Number));
+        }
+
+        Assert.Empty(PlanOf("UR-001").Gateways);
+        Assert.Empty(PlanOf("UR-003").Gateways);
+        Assert.Empty(PlanOf("UR-019").Gateways);
+        Assert.Empty(PlanOf("UR-023").Gateways);
+    }
+
+    // --- A run against a replica of the fake -------------------------------------------------------------------------
+
+    [Theory]
+    [MemberData(nameof(Scenarios))]
+    public async Task RunAsync_AgainstADiscordThatBehavesLikeTheFake_EveryRestStepMatchesAndEverythingIsCleanedUp(string id)
+    {
+        var plan = PlanOf(id);
+
+        var (harness, outcome) = await RunAsync(id);
+
+        Assert.True(outcome.Completed, outcome.AbortReason);
+        var verdicts = harness.Verdicts();
+        Assert.Equal(plan.Steps.Count, verdicts.Count);
+        foreach (var step in plan.Steps)
+        {
+            var expected = step.Trigger == StepTrigger.Rest ? "match" : "inconclusive";
+            Assert.True(verdicts[step.Number] == expected, $"{id} step {step.Number}: {verdicts[step.Number]} instead of {expected}");
+        }
+
+        Assert.Empty(outcome.CleanupFailures);
+        Assert.DoesNotContain(harness.Journal.Of("cleanup"), c => c["outcome"]!.GetValue<string>() == "failed");
+    }
+
+    [Theory]
+    [MemberData(nameof(Scenarios))]
+    public async Task RunAsync_NothingThePlanDoesNotWrite_LeavesTheTool_NoRequestWithoutAStepASetupOrACleanup(string id)
+    {
+        var plan = PlanOf(id);
+
+        var (harness, _) = await RunAsync(id);
+
+        var known = plan.Steps.Select(s => s.Number).Concat(["setup", "cleanup"]).ToHashSet();
+        Assert.All(harness.Transport.Requests, request => Assert.Contains(request.Step, known));
+    }
+
+    // --- UR-001 -------------------------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("9.a")]
+    [InlineData("9.b")]
+    [InlineData("9.c")]
+    public async Task Ur001_TheFormOfTheBodyBeforeTheGuild_IsTheCurrentFake_AndTheAccessFirstIsTheExpectation(string step)
+    {
+        var (harness, _) = await RunAsync("UR-001", replica => replica.Overrides[step] = Replies.FormError("name", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."));
+
+        Assert.Equal("mismatch", harness.Verdicts()[step]);
+        Assert.Equal("structure checked first (current fake, before PAR-ERR-03D)", harness.AlternativeOf(step));
+    }
+
+    [Fact]
+    public async Task Ur001_ThePreviewOfAPublicGuild_IsANamedAlternative_NotAMatch()
+    {
+        var (harness, _) = await RunAsync("UR-001", replica => replica.Overrides["1.c"] = Replies.Json(200, $$"""{"id":"{{Ids.G2}}"}"""));
+
+        Assert.Equal("mismatch", harness.Verdicts()["1.c"]);
+        Assert.Equal("the preview of a guild that is public (discovery)", harness.AlternativeOf("1.c"));
+    }
+
+    [Fact]
+    public async Task Ur001_TheGuildTheBotIsNotIn_IsNamedOnlyThroughTheConfiguredIds_AndTheSentinelForTheGuildThatDoesNotExist()
+    {
+        var (harness, _) = await RunAsync("UR-001");
+
+        Assert.Equal($"/guilds/{Ids.G2}", harness.Request("1.a").Path);
+        Assert.Equal("/guilds/1", harness.Request("1.d").Path);
+        Assert.Equal($"/applications/{Ids.App}/guilds/1/commands", harness.Request("4.b").Path);
+        Assert.Equal($"/users/@me/guilds/{Ids.G2}", harness.Request("5").Path);
+        Assert.Equal($"/channels/{Ids.CH2}/messages", harness.Request("3.b").Path);
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step == "7");
+    }
+
+    // --- UR-003 -------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Ur003_TheDmOfTheBotItself_IsNeverSent_AndNoDmGoesToAnAccountThatIsNotConfigured()
+    {
+        var (harness, _) = await RunAsync("UR-003");
+
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step == "2.b");
+        var recipients = harness.Transport.Requests
+            .Where(r => r.Path == "/users/@me/channels" && r.Body is not null)
+            .Select(r => JsonNode.Parse(r.Body!)!["recipient_id"]?.GetValue<string>())
+            .Where(recipient => recipient is not null)
+            .ToList();
+        Assert.Equal(["1", Ids.OtherBot], recipients);
+    }
+
+    [Fact]
+    public void Ur003_TheAvatarIsChangedLast_AndTheCurrentUserIsReadBeforeIt()
+    {
+        var plan = PlanOf("UR-003");
+
+        Assert.Equal(["1", "2.a", "2.b", "2.c", "4", "3"], plan.Steps.Select(s => s.Number));
+        Assert.Contains(plan.DeclaredCosts, c => c.Describe().Contains("avatar", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Ur003_TheAvatarIsASmallWebp_SentAsADataUri()
+    {
+        var (harness, _) = await RunAsync("UR-003");
+
+        var body = JsonNode.Parse(harness.Request("3").Body!)!;
+        var avatar = body["avatar"]!.GetValue<string>();
+        Assert.StartsWith("data:image/webp;base64,", avatar, StringComparison.Ordinal);
+        Assert.True(Convert.FromBase64String(avatar["data:image/webp;base64,".Length..]).AsSpan(0, 4).SequenceEqual("RIFF"u8));
+        Assert.Equal("PATCH", harness.Request("3").Method.Method);
+        Assert.Equal("/users/@me", harness.Request("3").Path);
+    }
+
+    [Fact]
+    public async Task Ur003_ADmChannelWithABot_IsANamedAlternative_AndTheRunClosesIt()
+    {
+        var (harness, outcome) = await RunAsync("UR-003", replica => replica.Overrides["2.c"] = Replies.Json(200, $$"""{"id":"{{Ids.Dm}}","type":1}"""));
+
+        Assert.Equal("mismatch", harness.Verdicts()["2.c"]);
+        Assert.Equal("a DM channel with a bot is created (the fake does not refuse it yet)", harness.AlternativeOf("2.c"));
+        Assert.Equal($"/channels/{Ids.Dm}", harness.Transport.Requests[^1].Path);
+        Assert.Equal(HttpMethod.Delete, harness.Transport.Requests[^1].Method);
+        Assert.Empty(outcome.CleanupFailures);
+    }
+
+    // --- UR-009 -------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void Ur009_TheFiveChannelsAreCreatedByTheRun_AndEachOneIsDeleted()
+    {
+        var plan = PlanOf("UR-009");
+
+        Assert.Equal(["1.a", "1.b", "1.c", "1.d", "1.e"], plan.Steps.Where(s => s.Cleanup is not null).Select(s => s.Number));
+        Assert.All(plan.Steps.Where(s => s.Cleanup is not null), s => Assert.Equal(HttpMethod.Delete, s.Cleanup!.Method));
+        Assert.All(plan.Steps.Where(s => s.Number.StartsWith("1.", StringComparison.Ordinal)), s => Assert.DoesNotContain("position", s.Request!.Body!.RenderForPlan(), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Ur009_TheBatchesAreSentAsTheArraysOfThePoint_WithNullForTheCategoryLeft()
+    {
+        var (harness, _) = await RunAsync("UR-009");
+
+        var parentChange = JsonNode.Parse(harness.Request("5.b").Body!)!.AsArray();
+        Assert.Equal(2, parentChange.Count);
+        Assert.Null(parentChange[1]!["parent_id"]);
+        Assert.True(parentChange[1]!.AsObject().ContainsKey("parent_id"));
+        Assert.Equal("[]", harness.Request("6.c").Body);
+        Assert.Null(JsonNode.Parse(harness.Request("6.a").Body!)!.AsArray()[0]!["id"]);
+        var sameChannel = JsonNode.Parse(harness.Request("6.b").Body!)!.AsArray();
+        Assert.Equal(sameChannel[0]!["id"]!.GetValue<string>(), sameChannel[1]!["id"]!.GetValue<string>());
+        Assert.NotEqual(sameChannel[0]!["parent_id"]?.GetValue<string>(), sameChannel[1]!["parent_id"]?.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Ur009_ACitedTwiceChannelWithTwoParents_IsAccepted_AndTheText40009OfThePointIsANamedAlternative()
+    {
+        var (accepted, _) = await RunAsync("UR-009");
+        var (refused, _) = await RunAsync("UR-009", replica => replica.Overrides["6.b"] = Error(400, 40009, "Only one channel can have a parent_id modified at a time"));
+
+        Assert.Equal("match", accepted.Verdicts()["6.b"]);
+        Assert.Equal("mismatch", refused.Verdicts()["6.b"]);
+        Assert.Equal("two parents count as two changes (the text of the point)", refused.AlternativeOf("6.b"));
+    }
+
+    [Fact]
+    public void Ur009_ThePositionsAreObserved_NotCompared_BecauseTheGuildIsNotNew()
+    {
+        var plan = PlanOf("UR-009");
+
+        foreach (var number in new[] { "1.a", "1.b", "1.c", "1.d" })
+        {
+            var step = plan.Steps.Single(s => s.Number == number);
+            Assert.Contains(step.Observes, o => o.Path == "position");
+            Assert.DoesNotContain(step.Expectation!.Body, b => b.Path == "position" && b.Value is JsonExpectation.Number);
+        }
+
+        Assert.Contains(plan.Deviations, d => d.Contains("new guild", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Ur009_TheMoveToPositionZeroReadsOneChannelUpdate_AndNoRenumberingOfTheOthers()
+    {
+        var window = PlanOf("UR-009").Steps.Single(s => s.Number == "3.a").Dispatches!.Expectation;
+
+        Assert.Equal(["CHANNEL_UPDATE"], window.Ordered.Select(m => m.Name));
+        Assert.Equal(4, window.Forbidden.Count);
+        Assert.All(window.Forbidden, m => Assert.Equal("CHANNEL_UPDATE", m.Name));
+        Assert.Equal("the first text channel is renumbered", Assert.Single(window.Alternatives).Label);
+    }
+
+    // --- UR-010 -------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Ur010_AGuildWithoutCommunity_LeavesTheForumAndMediaStepsInconclusive_AndNothingToDeleteForThem()
+    {
+        var (harness, outcome) = await RunAsync("UR-010", replica =>
+        {
+            replica.Overrides["0.d"] = Error(400, 50035, "Invalid Form Body");
+            replica.Overrides["0.e"] = Error(400, 50035, "Invalid Form Body");
+        });
+
+        var verdicts = harness.Verdicts();
+        Assert.Equal("mismatch", verdicts["0.d"]);
+        Assert.Equal("guild without the Community feature", harness.AlternativeOf("0.d"));
+        Assert.All(new[] { "2.b", "4", "7.f", "7.g", "7.h", "7.i", "7.j", "7.m" }, step => Assert.Equal("inconclusive", verdicts[step]));
+        Assert.Equal("match", verdicts["2.a"]);
+        Assert.Equal("match", verdicts["7.a"]);
+        Assert.Empty(outcome.CleanupFailures);
+    }
+
+    [Fact]
+    public async Task Ur010_AGuildWithoutNews_LeavesTheAnnouncementChannelStepsInconclusive()
+    {
+        var (harness, _) = await RunAsync("UR-010", replica => replica.Overrides["0.a"] = Error(400, 50035, "Invalid Form Body"));
+
+        var verdicts = harness.Verdicts();
+        Assert.Equal("guild without the NEWS feature", harness.AlternativeOf("0.a"));
+        Assert.All(new[] { "5.a", "5.b", "6.a", "9.c", "9.d", "9.e" }, step => Assert.Equal("inconclusive", verdicts[step]));
+    }
+
+    [Fact]
+    public async Task Ur010_TheTopicIs1025Characters_AndTheOtherFieldsOfTheBodyAreTheOnesOfThePoint()
+    {
+        var (harness, _) = await RunAsync("UR-010");
+
+        Assert.Equal(1025, JsonNode.Parse(harness.Request("2.a").Body!)!["topic"]!.GetValue<string>().Length);
+        var both = JsonNode.Parse(harness.Request("8.a").Body!)!;
+        Assert.Equal(1025, both["topic"]!.GetValue<string>().Length);
+        Assert.Equal(-1, both["rate_limit_per_user"]!.GetValue<int>());
+        Assert.Equal("""{"user_limit":100}""", harness.Request("3.a").Body);
+        Assert.Equal("""{"bitrate":500000}""", harness.Request("3.b").Body);
+        Assert.Equal("""{"bitrate":null}""", harness.Request("7.a").Body);
+    }
+
+    [Fact]
+    public void Ur010_WhatUr004AlreadySettles_IsNotAskedAgain()
+    {
+        var plan = PlanOf("UR-010");
+        var bodies = plan.Steps.Where(s => s.Request?.Body is not null).Select(s => s.Request!.Body!.RenderForPlan()).ToList();
+
+        Assert.DoesNotContain(bodies, body => body.Contains("\"name\": \"\"", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Steps, s => s.Number is "8.b" or "8.c" or "9.f");
+        Assert.Contains(plan.Deviations, d => d.Contains("UR-004 12.a", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Ur010_AConversionToAnnouncementInAGuildWithNews_IsANamedAlternative_NotAMatch()
+    {
+        var (harness, _) = await RunAsync("UR-010", replica => replica.Overrides["1.b"] = Replies.Json(200, """{"type":5,"rate_limit_per_user":0}"""));
+
+        Assert.Equal("mismatch", harness.Verdicts()["1.b"]);
+        Assert.Equal("guild with NEWS (converted, slowmode dropped)", harness.AlternativeOf("1.b"));
+    }
+
+    // --- UR-016 -------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Ur016_TheTwoSettingsAreRestoredFromTheValuesTheRunRead_AndTheJournalSaysRestored()
+    {
+        var (harness, outcome) = await RunAsync("UR-016");
+
+        var restores = harness.Transport.Requests.Where(r => r.IsCleanup && r.Method == HttpMethod.Patch).ToList();
+        Assert.Equal(2, restores.Count);
+        Assert.All(restores, r => Assert.Equal($"/guilds/{Ids.G1}", r.Path));
+        var system = JsonNode.Parse(restores.Single(r => r.Body!.Contains("system_channel_id", StringComparison.Ordinal)).Body!)!;
+        var afk = JsonNode.Parse(restores.Single(r => r.Body!.Contains("afk_channel_id", StringComparison.Ordinal)).Body!)!;
+        Assert.Matches("^[0-9]{18}$", system["system_channel_id"]!.GetValue<string>());
+        Assert.Matches("^[0-9]{18}$", afk["afk_channel_id"]!.GetValue<string>());
+        Assert.Equal(2, harness.Journal.Of("cleanup").Count(c => c["outcome"]!.GetValue<string>() == "restored"));
+        Assert.Empty(outcome.CleanupFailures);
+    }
+
+    [Fact]
+    public async Task Ur016_ASettingThatWasUnset_CannotBeCaptured_SoItsStepIsInconclusiveAndNothingIsRestoredForIt()
+    {
+        var (harness, _) = await RunAsync("UR-016", replica => replica.Overrides["0.a"] = Replies.Json(200, $$"""{"id":"{{Ids.G1}}","system_channel_id":null}"""));
+
+        Assert.Contains(harness.Journal.Of("observation"), o => o["name"]!.GetValue<string>() == "capture failed");
+        var restores = harness.Transport.Requests.Where(r => r.IsCleanup && r.Method == HttpMethod.Patch).ToList();
+        Assert.Single(restores);
+        Assert.Contains("afk_channel_id", restores[0].Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Ur016_TheRestoreRunsBeforeTheTemporaryChannelIsDeleted_AndAfterTheVoiceChannel()
+    {
+        var (harness, _) = await RunAsync("UR-016");
+
+        var cleanup = harness.Transport.Requests.Where(r => r.IsCleanup).Select(r => r.Method.Method + " " + r.Path).ToList();
+        Assert.Equal(4, cleanup.Count);
+        Assert.StartsWith("DELETE /channels/", cleanup[0], StringComparison.Ordinal);
+        Assert.Equal($"PATCH /guilds/{Ids.G1}", cleanup[1]);
+        Assert.Equal($"PATCH /guilds/{Ids.G1}", cleanup[2]);
+        Assert.StartsWith("DELETE /channels/", cleanup[3], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Ur016_TheOrderOfTheDispatchesOfTheDeletion_IsTheExpectation_AndTheOtherOrdersAreNamed()
+    {
+        var window = PlanOf("UR-016").Steps.Single(s => s.Number == "2.b").Dispatches!.Expectation;
+
+        Assert.Equal(["CHANNEL_DELETE", "GUILD_UPDATE"], window.Ordered.Select(m => m.Name));
+        Assert.Equal(["GUILD_UPDATE comes first", "no GUILD_UPDATE"], window.Alternatives.Select(a => a.Label));
+    }
+
+    // --- UR-019 -------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Ur019_NoKickAndNoBanIsSentButTheCleanupOfAPutThatDiscordAccepted()
+    {
+        var (harness, _) = await RunAsync("UR-019");
+
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Method == HttpMethod.Delete);
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step == "4");
+    }
+
+    [Fact]
+    public async Task Ur019_APutThatDiscordAccepts_IsUndoneByKickingTheConfiguredAccountOnly()
+    {
+        var (harness, outcome) = await RunAsync("UR-019", replica => replica.Overrides["5.b"] = Replies.Json(201, "{}"));
+
+        var kick = Assert.Single(harness.Transport.Requests, r => r.Method == HttpMethod.Delete);
+        Assert.Equal($"/guilds/{Ids.G1}/members/{Ids.OtherBot}", kick.Path);
+        Assert.True(kick.IsCleanup);
+        Assert.NotEqual(Ids.Operator, Ids.OtherBot);
+        Assert.Empty(outcome.CleanupFailures);
+    }
+
+    [Fact]
+    public async Task Ur019_ATimeoutOrAMuteThatDiscordAccepts_IsLifted()
+    {
+        var (harness, _) = await RunAsync("UR-019", replica =>
+        {
+            replica.Overrides["6.a"] = Replies.Json(200, "{}");
+            replica.Overrides["7"] = Replies.Json(200, """{"mute":true}""");
+        });
+
+        var lifts = harness.Transport.Requests.Where(r => r.IsCleanup).Select(r => r.Body).ToList();
+        Assert.Equal(["""{"mute":false}""", """{"communication_disabled_until":null}"""], lifts);
+        Assert.Equal("accepted", harness.AlternativeOf("6.a"));
+    }
+
+    [Fact]
+    public async Task Ur019_TheTimeoutDateIsFixedFarAhead_AndTheOtherDatesAreTheOnesOfTheHypothesis()
+    {
+        var (harness, _) = await RunAsync("UR-019");
+
+        Assert.Equal("""{"communication_disabled_until":"2099-01-01T00:00:00+00:00"}""", harness.Request("6.a").Body);
+        Assert.Equal("""{"communication_disabled_until":"tomorrow"}""", harness.Request("6.b").Body);
+        Assert.Equal("""{"communication_disabled_until":"12/25/2026"}""", harness.Request("6.c").Body);
+        Assert.Equal($$"""{"roles":["{{Ids.G1}}"]}""", harness.Request("3.b").Body);
+        Assert.Equal("""{"roles":["1"]}""", harness.Request("2.a").Body);
+        Assert.Equal("""{"nick":123}""", harness.Request("9").Body);
+    }
+
+    [Fact]
+    public async Task Ur019_TheMemberTheRunActsOn_IsReadFirst_SoAMissingMemberShowsUpAtStep0()
+    {
+        var (harness, _) = await RunAsync("UR-019", replica => replica.Overrides["0.a"] = Error(404, 10007, "Unknown Member"));
+
+        Assert.Equal("mismatch", harness.Verdicts()["0.a"]);
+        Assert.Null(harness.AlternativeOf("0.a"));
+    }
+
+    // --- UR-023 -------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Ur023_TheThreadStarterIsFoundByReadingTheThread_AndTheBulkDeleteNamesTheOrdinaryAndTheStarterMessage()
+    {
+        var (harness, _) = await RunAsync("UR-023");
+
+        var thread = harness.Request("1.a");
+        Assert.EndsWith("/threads", thread.Path, StringComparison.Ordinal);
+        var bulk = JsonNode.Parse(harness.Request("3.b").Body!)!["messages"]!.AsArray();
+        Assert.Equal(2, bulk.Count);
+        Assert.NotEqual(bulk[0]!.GetValue<string>(), bulk[1]!.GetValue<string>());
+        Assert.EndsWith("/messages/bulk-delete", harness.Request("3.b").Path, StringComparison.Ordinal);
+        Assert.Equal(HttpMethod.Delete, harness.Request("1.c").Method);
+        Assert.Contains("/messages/", harness.Request("1.c").Path, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Ur023_AThreadThatListsNoStarterMessage_LeavesTheDeletionInconclusive_AndSendsNoDelete()
+    {
+        var (harness, _) = await RunAsync("UR-023", replica => replica.Overrides["1.b"] = Replies.Json(200, "[]"));
+
+        var verdicts = harness.Verdicts();
+        Assert.Equal("mismatch", verdicts["1.b"]);
+        Assert.Equal("the thread lists no starter message", harness.AlternativeOf("1.b"));
+        Assert.Equal("inconclusive", verdicts["1.c"]);
+        Assert.Equal("inconclusive", verdicts["3.b"]);
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step is "1.c" or "3.b");
+    }
+
+    [Fact]
+    public async Task Ur023_ABulkDeleteThatRefusesTheSystemMessage_IsANamedAlternative()
+    {
+        var (harness, _) = await RunAsync("UR-023", replica => replica.Overrides["3.b"] = Error(400, 50021, "Cannot execute action on a system message"));
+
+        Assert.Equal("mismatch", harness.Verdicts()["3.b"]);
+        Assert.Equal("the system message is refused (50021)", harness.AlternativeOf("3.b"));
+    }
+
+    [Fact]
+    public async Task Ur023_ThePinMessageIsInASecondChannel_SoTheNewestMessageThereIsTheSystemMessage()
+    {
+        var (harness, _) = await RunAsync("UR-023");
+
+        Assert.Equal(harness.Request("4.a").Path.Split('/')[2], harness.Request("4.b").Path.Split('/')[2]);
+        Assert.NotEqual(harness.Request("4.a").Path.Split('/')[2], harness.Request("1.a").Path.Split('/')[2]);
+        Assert.Equal([new KeyValuePair<string, string>("limit", "1")], harness.Request("4.b").Query);
+    }
+
+    // --- The cleanup of a value ---------------------------------------------------------------------------------------
+
+    [Fact]
+    public void Cleanup_WithABody_IsShownByThePlan_AndRefusesAReferenceCapturedByALaterStep()
+    {
+        var plan = ScenarioPlans.Build(new Inline(s =>
+        {
+            s.Step("1", "read").Rest(HttpMethod.Get, $"/guilds/{s.Guild("G1")}").Capture("system_channel_id", out var original)
+                .Cleanup(HttpMethod.Patch, $"/guilds/{s.Guild("G1")}", $$"""{"system_channel_id": {{original}} }""");
+        }));
+
+        Assert.Contains("cleanup   PATCH /guilds/$G1  {\"system_channel_id\":\"{original}\"}  (once 1 succeeded)", PlanRenderer.Render(plan), StringComparison.Ordinal);
+        var late = Assert.Throws<ScenarioException>(() => ScenarioPlans.Build(new Inline(s =>
+        {
+            s.Step("1", "restore")
+                .Rest(HttpMethod.Get, $"/guilds/{s.Guild("G1")}")
+                .Cleanup(HttpMethod.Patch, $"/guilds/{s.Guild("G1")}", $$"""{"system_channel_id": {{LaterCapture(s)}} }""");
+        })));
+        Assert.Contains("before the step that captures it", late.Message, StringComparison.Ordinal);
+    }
+
+    private static Ref LaterCapture(ScenarioBuilder scenario)
+    {
+        scenario.Step("2", "capture").Rest(HttpMethod.Get, $"/guilds/{scenario.Guild("G1")}").Capture("id", out var later);
+        return later;
+    }
+
+    [Fact]
+    public async Task Cleanup_ARestoreThatSucceeds_IsReportedAsRestored_AndOneThatFailsGivesTheManualGesture()
+    {
+        var scenario = new Inline(s =>
+        {
+            s.Step("1", "read")
+                .Rest(HttpMethod.Get, $"/guilds/{s.Guild("G1")}")
+                .Capture("system_channel_id", out var original)
+                .Cleanup(HttpMethod.Patch, $"/guilds/{s.Guild("G1")}", $$"""{"system_channel_id": {{original}} }""")
+                .Expect(Expect.Status(200));
+        });
+        var ok = ScenarioHarness.Create(request => request.IsCleanup ? Replies.Json(200, "{}") : Replies.Json(200, $$"""{"system_channel_id":"{{Ids.CH1}}"}"""));
+        var broken = ScenarioHarness.Create(request => request.IsCleanup ? Error(500, 0, "boom") : Replies.Json(200, $$"""{"system_channel_id":"{{Ids.CH1}}"}"""));
+
+        await ok.Runner.RunAsync(ScenarioPlans.Build(scenario), ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+        var outcome = await broken.Runner.RunAsync(ScenarioPlans.Build(scenario), ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+
+        Assert.Equal("restored", ok.Journal.Of("cleanup").Single()["outcome"]!.GetValue<string>());
+        Assert.Equal("failed", broken.Journal.Of("cleanup").Single()["outcome"]!.GetValue<string>());
+        var gesture = Assert.Single(outcome.CleanupFailures);
+        Assert.Contains("put back what it changed", gesture, StringComparison.Ordinal);
+        Assert.DoesNotContain("delete the resource", gesture, StringComparison.Ordinal);
+    }
+
+    [GeneratedRegex(@"\d{15,}")]
+    private static partial Regex LongNumber();
+}

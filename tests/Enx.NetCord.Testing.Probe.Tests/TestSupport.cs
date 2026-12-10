@@ -19,6 +19,7 @@ internal static class Ids
     public const string CH2 = "200000000000000002";
     public const string Operator = "300000000000000001";
     public const string Second = "300000000000000002";
+    public const string OtherBot = "300000000000000003";
     public const string App = "400000000000000001";
     public const string Bot = "400000000000000002";
     public const string TempChannel = "500000000000000001";
@@ -35,6 +36,13 @@ internal static class Ids
         new("Channels:CH2", CH2),
         new("Users:Operator", Operator),
         new("Users:Second", Second),
+    ]);
+
+    /// <summary>The configuration of the offline tests, plus the other bot some scenarios need.</summary>
+    public static ProbeConfiguration ConfigurationWithOtherBot() => ProbeConfiguration.FromPairs(
+    [
+        .. Configuration().Pairs.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value)),
+        new("Users:OtherBot", OtherBot),
     ]);
 }
 

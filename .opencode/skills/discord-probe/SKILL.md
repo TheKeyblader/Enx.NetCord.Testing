@@ -231,11 +231,17 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
 - **Corps tableau** : un index de tête (`[0].id`, `[5]`) pour `GET …/messages` et
   `GET …/reactions/{emoji}` ; `Capture("[0].id", out var x)` fonctionne ; sur un corps objet, un index de
   tête est « absent » ; `Json.Absent` sur `[0]` dit « liste vide ».
-- **`Cleanup(method, route)`** : requête de nettoyage inscrite quand l'étape a réussi et que ses captures
+- **`Cleanup(method, route[, corps])`** : requête de nettoyage inscrite quand l'étape a réussi et que ses captures
   sont connues, déroulée avec les ressources temporaires, à l'envers, dans le `finally` ; la route peut
   utiliser le `Ref` capturé par la même étape (`plan` : `cleanup … (once 4.a succeeded)`).
   Un DM ne se supprime pas : `DELETE /channels/{dm}` le **ferme** (il quitte la liste, ses messages
-  restent).
+  restent). **Un troisième argument, le corps, fait de la requête une restauration** :
+  `.Cleanup(HttpMethod.Patch, $"/guilds/{g1}", $$"""{"system_channel_id": {{original}} }""")` remet le
+  réglage que l'étape a lu (`Capture("system_channel_id", out var original)`) ; `{"mute": false}` ou
+  `{"communication_disabled_until": null}` lèvent ce qu'un `PATCH` accepté aurait posé. Le journal écrit
+  `restored` (et non `deleted`). Une valeur `null` ne se capture pas : l'étape est `inconclusive` et rien
+  n'est restauré. Un scénario qui change un réglage de guilde ou un membre le **restaure**, et déclare
+  `Cost.Destructive` quand il ne peut pas (les rôles d'un membre).
 - **`CaptureIfCreated("id", out var created)`** : pour une étape de création invalide dont le refus est le
   résultat **attendu** (un refus n'est ni une capture ratée ni un `inconclusive`). Avec
   `.Cleanup(HttpMethod.Delete, $"/channels/{created}")`, si Discord crée quand même la ressource, elle
@@ -267,7 +273,9 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   `0.connect` pour un handle), sinon les étapes qui en dépendent sont `inconclusive`.
 - **Précondition que le bot ne crée pas seul** (message d'un tiers, salon forum/media/annonces d'une guilde
   Community) : pas de clé de configuration facultative (une clé de `requires` absente fait refuser tout le
-  run). L'étape qui la lit est une capture (`Capture` ou `CaptureIfCreated`) ; si elle échoue, celles qui en
+  run), **sauf** quand le scénario ne peut rien faire sans elle (un compte qui existe sans être membre :
+  `Users:OtherBot`, `Users:Second`, UR-003 et UR-019) : elle est alors requise par ce scénario seul et
+  se déclare dans les prérequis du rapport. L'étape qui la lit est une capture (`Capture` ou `CaptureIfCreated`) ; si elle échoue, celles qui en
   dépendent sont `inconclusive` d'elles-mêmes. Pour une création refusée dans une guilde non Community,
   l'alternative nommée `guild without the Community feature` (un `mismatch` connu, pas une régression).
   Une précondition vérifiable (`0.b` : le message du haut du DM est de `$Operator`) est une attente : si
@@ -282,8 +290,15 @@ répondu d'autre et qui reste plausible est une alternative nommée (`guild with
 first`, `… (the fake before PAR-ERR-03G)` pour l'ancienne réponse du fake…). Un `mismatch` sur une
 alternative nommée est une information, pas une régression. Quand l'attendu est la cible d'une
 correction du fake pas encore faite (PAR-ERR-03C/D), l'alternative est `<libellé> (current fake, before
-PAR-ERR-03C)` (`ScenarioLabels.CurrentFake`) : tableau et lecture dans
-[`probe.md`](../../../docs/technical/probe.md), « Résultat attendu d'un run complet ».
+PAR-ERR-03C)` (`ScenarioLabels.CurrentFake`, routes `/channels/{channel_id}…`) ou `… before PAR-ERR-03D)`
+(`ScenarioLabels.CurrentFakeGuild`, routes `/guilds/{guild_id}…`) : tableau et lecture dans
+[`probe.md`](../../../docs/technical/probe.md), « Résultat attendu d'un run complet ». Quand le **point** et le
+**fake** se contredisent (le texte du point dit une chose, le code en fait une autre), l'attendu principal est
+ce que fait le code, lu dans le code et ses tests, et le texte du point est l'alternative nommée ; le rapport
+signale la contradiction à l'orchestrateur (UR-009 6.b). Quand le fake ne fait pas encore ce que le point
+demande (« manque »), l'attendu est le point et l'alternative nomme ce que fait le fake (UR-003 2.c).
+Ce que la garde de l'outil interdit (un DM avec le bot lui-même, expulser le bot ou le propriétaire) est un
+`NotAutomated` qui dit pourquoi : ne jamais assouplir la garde pour un scénario.
 
 ### Exemple REST pur (UR-004, extrait de `Scenarios/Ur004PatchChannel.cs`)
 
@@ -416,6 +431,12 @@ jq 'select(.kind=="run.end") | .identify'
   `identify-spacing-late` s'écrit à part) et attendent la tâche ou l'entrée du journal avant chaque avance, jamais un
   `SettleAsync` seul.
 - `new GatewayRuntime(…)` sans `IdentifyPacer` en crée un propre : c'est ce que font les tests.
+- **Un scénario REST se teste par `PlanReplica`** (`PlanReplica.cs`), le double d'un Discord qui répond à chaque
+  étape par son attendu principal : un run complet doit tout apparier (`Mp02AScenarioTests`, une `Theory` sur
+  les ID), et `Overrides[étape]` essaie une alternative nommée (le `mismatch` porte son libellé). Un scénario
+  qui ajoute une étape l'ajoute à ces tests sans autre écriture ; il y ajoute les cas propres : requête envoyée
+  telle que la procédure la dit (corps exact), étape `NotAutomated`, nettoyage inscrit seulement si Discord a
+  créé ou accepté. Une série (`Times`) n'est pas répondue : écrire la réplique à la main (`Ur011ScenarioTests`).
 - `TestWait.UntilAsync` (`GatewayTestSupport.cs`) : sondage partagé d'une condition rendue vraie par un autre fil.
 
 ### Attentes et tests qui ne bloquent jamais (MP-TEST-02)
