@@ -1058,14 +1058,6 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : ajuster les faits, la traduction en dispatchs et les DTO.
 - **Réponse** : _(à remplir)_
 
-### UR-082 — API de seed des emojis et stickers, image non conservée (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M4-ADR-04A ; [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 1, § 5 (statut « Proposée »)
-- **Concerne** : API publique `SeededGuild.Emoji`, `SeededGuild.Sticker`, `DiscordSeed.ApplicationEmoji`, `SeededEmojiOptions`, `SeededStickerOptions` ; lettre F du tableau « Hypothèses » de [`state.md`](technical/state.md)
-- **Hypothèse / décision** : (1) les trois méthodes rendent un `ulong` et non une poignée (alternative : `SeededEmoji { Id, Name }` et une surcharge de `Reaction`) ; (2) le seed ignore les limites de palier (50, 50, 5 : une guilde peut avoir été boostée) ; (3) créateur par défaut = propriétaire de la guilde ; (4) options `Animated`, `Roles`, `CreatorId`, `Available`, `managed`/`require_colons` hors seed ; `SeededStickerOptions.Format` expose `NetCord.StickerFormat` ; (5) le seed (`Fixture`) permet à tout utilisateur de réagir avec un emoji d'application ; (6) ni octets ni hash d'image conservés : un WebP, AVIF ou APNG animé envoyé comme emoji est tenu pour statique (seul le GIF est reconnu), à revoir avec M4-CDN-01. L'ADR passe à « Acceptée » si ces choix sont validés.
-- **Réponse** : _(à remplir)_
-
 ### UR-083 — `large_threshold` hors de 50–250 dans `IDENTIFY` (`test-manuel`)
 
 - **Statut** : Ouvert
@@ -1110,15 +1102,23 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : accepter la cible éphémère et la projeter dans `resolved.messages` (forme observée).
 - **Réponse** : _(à remplir)_
 
+## Traités
+
 ### UR-087 — Cible d'une commande utilisateur sans lien avec le salon (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-10)
 - **Origine** : M2-04
 - **Concerne** : `discord.Interactions.UserCommand(name, user, channel, targetUser)`, `interaction:2/user`
 - **Hypothèse / décision** : la cible peut être n'importe quel utilisateur connu du fake (bot et invocateur compris), même sans lien avec le salon (par exemple hors d'un DM) ; `resolved.members` n'est écrit que si la cible est membre de la guilde. Choix permissif, comme `WithUser`, pour ne pas refuser un geste valide ; l'alternative serait de refuser une cible qui ne peut pas être vue dans ce salon.
-- **Réponse** : _(à remplir)_
+- **Réponse** : validé par l'utilisateur le 2026-12-10 : la cible reste permissive (tout utilisateur connu du fake), comme `WithUser`.
 
-## Traités
+### UR-082 — API de seed des emojis et stickers, image non conservée (`décision`)
+
+- **Statut** : Traité (2026-12-10)
+- **Origine** : M4-ADR-04A ; [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 1, § 5 (statut « Proposée »)
+- **Concerne** : API publique `SeededGuild.Emoji`, `SeededGuild.Sticker`, `DiscordSeed.ApplicationEmoji`, `SeededEmojiOptions`, `SeededStickerOptions` ; lettre F du tableau « Hypothèses » de [`state.md`](technical/state.md)
+- **Hypothèse / décision** : (1) les trois méthodes rendent un `ulong` et non une poignée (alternative : `SeededEmoji { Id, Name }` et une surcharge de `Reaction`) ; (2) le seed ignore les limites de palier (50, 50, 5 : une guilde peut avoir été boostée) ; (3) créateur par défaut = propriétaire de la guilde ; (4) options `Animated`, `Roles`, `CreatorId`, `Available`, `managed`/`require_colons` hors seed ; `SeededStickerOptions.Format` expose `NetCord.StickerFormat` ; (5) le seed (`Fixture`) permet à tout utilisateur de réagir avec un emoji d'application ; (6) ni octets ni hash d'image conservés : un WebP, AVIF ou APNG animé envoyé comme emoji est tenu pour statique (seul le GIF est reconnu), à revoir avec M4-CDN-01. L'ADR passe à « Acceptée » si ces choix sont validés.
+- **Réponse** : validé par l'utilisateur le 2026-12-10, tel que proposé (les six choix) ; l'ADR 0017 passe à « Acceptée » (M4-ADR-04B).
 
 ### UR-009 — Lot B : positions et listing (`test-manuel`)
 
