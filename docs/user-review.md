@@ -1057,6 +1057,69 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : ajuster `FindMessageOfInteractionUnderLock`, `WebhookRoutes.ToError`, le test et les notes.
 - **Réponse** : _(à remplir)_
 
+### UR-077 — Réactions avec un emoji personnalisé (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-04A ; [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 4 ; complète UR-014, UR-070, UR-072
+- **Concerne** : `PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me`, `GET …/reactions/{emoji_name}`, les `DELETE` de réaction, `10014`, `30010` ; lettre A du tableau « Hypothèses » de [`state.md`](technical/state.md) (« Emojis et stickers ») ; tests à venir (M4-REST-04A)
+- **Hypothèse / décision** : le nom de `name:id` est ignoré, la réaction porte le nom réel ; un emoji d'une guilde sans le bot ou `available: false` ⇒ 400 `10014`, un emoji de l'application est accepté ; on rejoint une réaction existante même si l'emoji a été supprimé ; renommer l'emoji ne réécrit pas les réactions posées ; `animated` n'est écrit que s'il est vrai ; `GET`/`DELETE` d'un `name:id` inconnu ⇒ `[]`/204 ; à l'ajout, `10014` avant `30010`.
+- **Procédure** : dans G1, créer un emoji `$E` et un emoji d'application `$AE`. (1) `PUT …/reactions/x:$E/@me` puis `GET` du message ; (2) `PUT` avec `$AE` ; (3) `PUT` avec un emoji de G2 (guilde sans le bot) ; (4) un humain réagit avec `$E`, supprimer `$E`, puis `PUT …/$E/@me` ; (5) renommer un emoji déjà utilisé puis `GET` du message ; (6) `GET`/`DELETE` d'un `name:id` inconnu ; (7) message à 20 emojis distincts, puis `PUT` d'un emoji inconnu.
+- **Résultat attendu** : 204 et nom réel ; 204 ; 400 `10014` ; 204 ; ancien nom ; `[]`/204 ; 400 `10014` (pas `30010`).
+- **Si différent** : ajuster la règle des réactions (`FakeDiscordState.Reactions.cs`), les tests et les notes de `rest.md`/`errors.md`.
+- **Réponse** : _(à remplir)_
+
+### UR-078 — Emojis de guilde par REST (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-04A ; [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 1, § 2
+- **Concerne** : les cinq routes `/guilds/{guild_id}/emojis…`, `30008`, `30018`, `10011`, `50035` ; lettre B du tableau « Hypothèses » de [`state.md`](technical/state.md) ; tests à venir (M4-REST-04A, M4-REST-04)
+- **Hypothèse / décision** : liste par ordre de création, doublons de nom permis ; nom de 2 à 32 caractères parmi `A-Z a-z 0-9 _` (jeu de caractères non documenté) ; rôle inconnu dans `roles` ⇒ 404 `10011` ; image > 256 Kio ⇒ 400 `50035` `image` `BINARY_TYPE_MAX_SIZE` ; seul le GIF est reconnu animé ; `30008`/`30018` en 400 avec « (50) » ; emoji d'une autre guilde ⇒ 404 `10014` ; `user` toujours rendu sur ces routes.
+- **Procédure** : `POST` deux fois le même nom ; `POST` d'un nom avec `-` ou une lettre accentuée ; `POST` avec `roles: ["1"]` ; `POST` d'une image de 300 Kio ; `POST` d'un WebP animé ; `GET /guilds/$G1/emojis/<id d'un emoji de G2>` ; si possible, un 51ᵉ emoji statique.
+- **Résultat attendu** : comme l'hypothèse.
+- **Si différent** : ajuster la validation (`rest-validation.md`), l'état et les tests.
+- **Réponse** : _(à remplir)_
+
+### UR-079 — Emojis d'application (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-04A ; [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 1, § 2
+- **Concerne** : les cinq routes `/applications/{application_id}/emojis…`, `30008`, `50001`, `50035` ; lettre C du tableau « Hypothèses » de [`state.md`](technical/state.md) ; tests à venir (M4-REST-04)
+- **Hypothèse / décision** : nom déjà pris ⇒ 400 `50035` `name` `APPLICATION_EMOJI_NAME_ALREADY_TAKEN` ; 2001ᵉ ⇒ 400 `30008` ; `user` = le bot ; `application_id` d'une autre application ⇒ 403 `50001`.
+- **Procédure** : `POST` deux fois le même nom ; `GET` de la liste ; `GET /applications/<autre>/emojis`.
+- **Résultat attendu** : comme l'hypothèse.
+- **Si différent** : ajuster l'état, la validation et les tests.
+- **Réponse** : _(à remplir)_
+
+### UR-080 — Stickers de guilde (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-04A ; [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 1, § 2
+- **Concerne** : les cinq routes `/guilds/{guild_id}/stickers…`, `GET /stickers/{sticker_id}`, `30039`, `50046` ; lettre D du tableau « Hypothèses » de [`state.md`](technical/state.md) ; tests à venir (M4-REST-04)
+- **Hypothèse / décision** : description vide rendue `""` ; format déduit du fichier (PNG contre APNG ; NetCord envoie `image/png` pour les deux) ; Lottie sans `VERIFIED`/`PARTNERED` ⇒ 400 `50046` ; 6ᵉ sticker sans boost ⇒ 400 `30039` « Maximum number of stickers reached (5) » ; `GET /stickers/{id}` d'un sticker de G2 (sans le bot) ⇒ 200.
+- **Procédure** : `POST` d'un PNG, d'un APNG, d'un GIF et d'un Lottie, description vide ; six créations ; `GET /stickers/<sticker de G2>`.
+- **Résultat attendu** : comme l'hypothèse.
+- **Si différent** : ajuster l'état, la validation et les tests.
+- **Réponse** : _(à remplir)_
+
+### UR-081 — Events Gateway des emojis et stickers (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-04A ; [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 3
+- **Concerne** : `GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE` (`gateway.md`), objet guilde (`GET /guilds/{guild_id}`, preview, `GUILD_CREATE`) ; lettre E du tableau « Hypothèses » de [`state.md`](technical/state.md) ; tests à venir (M3-03E)
+- **Hypothèse / décision** : un event par création, modification ou suppression, avec la liste complète ; pas de `user` dans les emojis des events ni dans les `emojis`/`stickers` imbriqués de l'objet guilde ; supprimer un rôle cité par un emoji le retire sans `GUILD_EMOJIS_UPDATE`.
+- **Procédure** : bot connecté avec `GUILD_EXPRESSIONS`, dérouler UR-078 et UR-080, puis supprimer un rôle cité par un emoji ; `GET /guilds/$G1` pour l'objet imbriqué.
+- **Résultat attendu** : comme l'hypothèse.
+- **Si différent** : ajuster les faits, la traduction en dispatchs et les DTO.
+- **Réponse** : _(à remplir)_
+
+### UR-082 — API de seed des emojis et stickers, image non conservée (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-ADR-04A ; [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 1, § 5 (statut « Proposée »)
+- **Concerne** : API publique `SeededGuild.Emoji`, `SeededGuild.Sticker`, `DiscordSeed.ApplicationEmoji`, `SeededEmojiOptions`, `SeededStickerOptions` ; lettre F du tableau « Hypothèses » de [`state.md`](technical/state.md)
+- **Hypothèse / décision** : (1) les trois méthodes rendent un `ulong` et non une poignée (alternative : `SeededEmoji { Id, Name }` et une surcharge de `Reaction`) ; (2) le seed ignore les limites de palier (50, 50, 5 : une guilde peut avoir été boostée) ; (3) créateur par défaut = propriétaire de la guilde ; (4) options `Animated`, `Roles`, `CreatorId`, `Available`, `managed`/`require_colons` hors seed ; `SeededStickerOptions.Format` expose `NetCord.StickerFormat` ; (5) le seed (`Fixture`) permet à tout utilisateur de réagir avec un emoji d'application ; (6) ni octets ni hash d'image conservés : un WebP, AVIF ou APNG animé envoyé comme emoji est tenu pour statique (seul le GIF est reconnu), à revoir avec M4-CDN-01. L'ADR passe à « Acceptée » si ces choix sont validés.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-076 — ADR 0015 : longueur gardée à ~950 lignes, texte de sûreté intact (`décision`)
