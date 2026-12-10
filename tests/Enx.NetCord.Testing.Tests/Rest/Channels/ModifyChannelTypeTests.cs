@@ -305,7 +305,8 @@ public sealed class ModifyChannelTypeTests
     [InlineData(12)]
     public async Task SendRequest_PatchWithATypeOfTheEnumerationOutsideTheList_Returns50035BaseTypeChoicesWithTheTenValues(int type)
     {
-        // Whatever the channel: the list is the one of the schema, checked in phase 1, not the "what this channel may be" of phase 2.
+        // The list is the one of the schema, checked in phase 1 whatever the channel, not the "what this channel may be" of phase 2.
+        // Observed on a text channel only (7.d, 7.e); the voice channel (`lounge`) and the other types than 1 and 11: extrapolated (MP-UR004E).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -340,7 +341,7 @@ public sealed class ModifyChannelTypeTests
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
     [Parity("50035")]
-    public async Task ModifyGuildChannelAsync_TypeOutsideTheEnumerationWithEveryOtherFieldInvalid_ReportsTheTypeAlone()
+    public async Task ModifyGuildChannelAsync_TypeOutsideTheEnumerationWithOtherConstraintsBroken_ReportsTheTypeAlone()
     {
         // UR-004, second run, 7.a: the other fields are not reported; a conversion error cuts the constraints (UR-074, observed for 6.j).
         await using var discord = FakeDiscord.Create();

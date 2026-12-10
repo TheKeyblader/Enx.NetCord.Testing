@@ -344,7 +344,7 @@ public sealed class GuildChannelsTests
         Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(tooLong, "name")).Code);
 
         // Phase 1: a type outside the channel types of the docs is ENUM_TYPE_COERCE, alone (UR-004, second run, 7.a observed for the update,
-        // extrapolated to creation, E15; MP-UR004C).
+        // extrapolated to creation, E14; MP-UR004E).
         var enumeration = Assert.Single(FieldErrors(outside, "type"));
         Assert.Equal(("ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value."), (enumeration.Code, enumeration.Message));
     }

@@ -91,7 +91,7 @@ Statut de ces messages :
 | chaîne `"true"` acceptée comme `true` dans un corps | observé le 2026-12-06 (3ᵉ exécution, 6.i) | UR-004 |
 | chaîne `"false"` acceptée comme `false` | extrapolée de `"true"` ; à confirmer (MP-UR004E) | UR-004 |
 | autres chaînes (`"True"`, `"1"`, `"yes"`), objets et tableaux refusés dans un corps | hypothèse ; à confirmer (MP-UR004E) | UR-004 |
-| `NUMBER_TYPE_COERCE` « … is not int32. » et `ENUM_TYPE_COERCE` pour un champ `$ref` d'énumération | observé pour `type` et `video_quality_mode` (voir « `type` d'un salon de guilde ») ; autres champs `$ref` : non appliqué avant MP-UR004E | UR-004 |
+| `NUMBER_TYPE_COERCE` « … is not int32. » et `ENUM_TYPE_COERCE` pour un champ `$ref` d'énumération | `int32` observé pour `type` (7.c) ; `ENUM_TYPE_COERCE` observé pour `type` (7.a) et `video_quality_mode` (11.f) ; `video_quality_mode` non `int32` : extrapolé (MP-UR004E) ; autres champs `$ref` : non appliqué avant MP-UR004E (voir « `type` d'un salon de guilde ») | UR-004 |
 | `BOOLEAN_TYPE_CONVERT` en query | observé sur trois routes ; extrapolé aux autres paramètres | UR-004 |
 | `BASE_TYPE_BAD_LENGTH` « between 1 and 100 » | observé (nom d'un salon de guilde) | UR-004 |
 | `IMAGE_INVALID`, `BASE_TYPE_BAD_TYPE` pour `icon` ; `DATE_TYPE_PARSE` ; `BASE_TYPE_ARRAY_UNIQUE` | hypothèses | UR-022 ; [`errors.md`](../parity/errors.md) |
@@ -259,7 +259,8 @@ absent). `FormValidation.ReadEnumeration` lit le champ comme un `int32` :
   chaîne ou le JSON brut (observé pour `"x"` ; les autres valeurs : extrapolation) ;
 - un `int32` hors de `ChannelTypes` (`99`, `-1`, `7`, `"99"`) : `ENUM_TYPE_COERCE` ;
 - un `int32` de `ChannelTypes` hors de `GuildChannelTypes` (1, 3, 10, 11, 12) : `BASE_TYPE_CHOICES`
-  avec les dix valeurs, **pour tout salon** (le contrôle ne lit pas l'état) ;
+  avec les dix valeurs, **pour tout salon** (le contrôle ne lit pas l'état ; observé sur un salon texte
+  seulement, 7.d et 7.e : salons non texte, extrapolé, MP-UR004E) ;
 - les schémas `Dm` et `GroupDm` ne lisent pas `type`.
 
 Les deux premières familles d'erreurs sont des **conversions** : elles coupent les contraintes du reste
@@ -271,7 +272,7 @@ seul. `BASE_TYPE_CHOICES` est une contrainte : `{"name":"","type":1}` rend `name
 | --- | --- | --- | --- |
 | `type` entier hors énumération, au `PATCH` et à la création | 400 `50035`, `type` : `ENUM_TYPE_COERCE` « Value "99" is not a valid enum value. », seul s'il n'y a pas d'autre conversion | 1 | observé au `PATCH` pour 99 (UR-004, 2ᵉ exécution) ; `-1`, `7`, création : E14 |
 | `type` qui n'est pas un `int32` | 400 `50035`, `type` : `NUMBER_TYPE_COERCE` « Value "x" is not int32. » | 1 | observé pour `"x"` au `PATCH` (UR-004, 3ᵉ exécution, 7.c) ; autres valeurs, création : E14 |
-| `type` de l'énumération hors des dix valeurs (1, 3, 10, 11, 12), au `PATCH` et à la création | 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of (0, 2, 4, 5, 6, 13, 14, 15, 16, 21). » | 1, réuni avec les autres contraintes | observé pour 1 et 11 au `PATCH`, pour 1 à la création (UR-004, 3ᵉ exécution, 7.d, 7.e, 12.g) ; 3, 10, 12, ordre de la réunion : E14 |
+| `type` de l'énumération hors des dix valeurs (1, 3, 10, 11, 12), au `PATCH` et à la création | 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of (0, 2, 4, 5, 6, 13, 14, 15, 16, 21). » | 1, réuni avec les autres contraintes | observé pour 1 et 11 au `PATCH` d'un salon texte, pour 1 à la création (UR-004, 3ᵉ exécution, 7.d, 7.e, 12.g) ; 3, 10, 12, salons non texte, ordre de la réunion : extrapolé (E14, MP-UR004E) |
 | `PATCH`, `type` absent, `null` ou égal au type courant | 200, inchangé | — | observé pour un salon texte (UR-004) ; autres salons : E15 |
 | `PATCH`, salon **texte**, tout autre type des dix valeurs (5, 6, 21 compris) | 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of (0,). » | 2 | observé pour 2, 5, 6 et 21 dans une guilde sans `NEWS` (UR-004, UR-065, 3ᵉ exécution 7.f et 7.g) ; autres valeurs : E14 |
 | `PATCH`, salon d'**annonces**, `type` 0 | 200, converti en texte ; à sens unique | 2 | choix du fake (E18, UR-067) |
@@ -643,10 +644,10 @@ Les identifiants O et E sont ceux que citent le code, les tests et les matrices 
 | E11 | `type` hors énumération : phase 1, `BASE_TYPE_CHOICES` avec la liste de la spec | démentie le 2026-12-03 (UR-004, 2ᵉ exécution) : phase 1 confirmée, mais `ENUM_TYPE_COERCE`, seul et sans liste : tableau de `type`, E14 | UR-004 |
 | E12 | `CHANNEL_NAME_INVALID` à la création d'un salon | observé | UR-004 |
 | E13 | une requête refusée compte dans son bucket | observé ; non modélisé (M6-02) | UR-004 |
-| E14 | `type` : `ENUM_TYPE_COERCE` pour un `int32` hors de l'énumération (quinze types : les treize des docs, 6 et 21) ; `NUMBER_TYPE_COERCE` « … is not int32. » pour ce qui n'est pas un `int32` ; `BASE_TYPE_CHOICES` avec dix valeurs pour 1, 3, 10, 11, 12 ; chaîne lue avec tolérance (`"00"`, `"+0"`, `" 0"`) | observé : 99 (2026-12-03) ; `"x"`, 1, 11, 6, 21, `"+0"`, `" 0"`, `"00"` et la liste de dix valeurs au `PATCH` et pour 1 à la création (2026-12-06, 3ᵉ exécution). E14 de la 2ᵉ exécution démentie pour un `type` non numérique, pour 6 et 21, pour la lecture des chaînes et pour la réponse à 1 et 11, **alignée par PAR-ERR-03H**. Extrapolé (MP-UR004E) : `99.0`, `1e3`, hors `int32`, booléen, tableau, objet ⇒ `NUMBER_TYPE_COERCE` ; 3, 10, 12 ⇒ liste de dix valeurs ; `" 0 "`, `"-0"` | UR-004 |
+| E14 | `type` : `ENUM_TYPE_COERCE` pour un `int32` hors de l'énumération (quinze types : les treize des docs, 6 et 21) ; `NUMBER_TYPE_COERCE` « … is not int32. » pour ce qui n'est pas un `int32` ; `BASE_TYPE_CHOICES` avec dix valeurs pour 1, 3, 10, 11, 12 ; chaîne lue avec tolérance (`"00"`, `"+0"`, `" 0"`) | observé : `99` (2026-12-03) ; `"x"`, 1, 11 (salon texte), 6, 21, `"+0"`, `" 0"`, `"00"` et la liste de dix valeurs au `PATCH`, 1 à la création (2026-12-06, 3ᵉ exécution). Extrapolé (MP-UR004E) : `99.0`, `1e3`, hors `int32`, booléen, tableau, objet ⇒ `NUMBER_TYPE_COERCE` ; 3, 10, 12 et les salons non texte ⇒ liste de dix valeurs ; `" 0 "`, `"-0"` ; création de `type` : mêmes règles que le `PATCH` | UR-004 |
 | E15 | `CHANNEL_TYPE_CHANGE_INVALID` pour stage, catégorie, forum, media ; en phase 2, seul ; type courant d'un salon non convertible accepté | observé pour un salon vocal (phase 2, type courant accepté) ; les quatre autres types : extrapolation | UR-004, UR-010 |
-| E16 | création : `50024` pour 14, et par hypothèse pour 6 et 21 (types des dix valeurs que le fake ne crée pas) ; `50024` après un `50035` de forme | 14 et l'ordre observés ; 1, 3, 10, 11, 12 : `50024` démentie le 2026-12-06 (UR-004, 3ᵉ exécution, 12.g : 1 ⇒ `BASE_TYPE_CHOICES`), alignée par PAR-ERR-03H ; 6 et 21 : hypothèse | UR-004 |
-| E17 | conversion coupe les contraintes de toute la phase 1 (« Coupure par une erreur de conversion ») | observé pour `PATCH /channels/{channel_id}` le 2026-12-06 (UR-004, 3ᵉ exécution, 6.j : E17 « seul `type` coupe » démentie) ; règle étendue à toutes les routes (UR-074), extrapolée hors salons ; alignée par PAR-ERR-03H | UR-004, UR-074 |
+| E16 | création : `50024` pour 14, et par hypothèse pour 6 et 21 (types des dix valeurs que le fake ne crée pas) ; `50024` après un `50035` de forme | observé : `50024` pour 14 et l'ordre ; 1 ⇒ `BASE_TYPE_CHOICES` (2026-12-06, 3ᵉ exécution, 12.g), non `50024` ; extrapolé : 3, 10, 11, 12 ⇒ `BASE_TYPE_CHOICES` ; hypothèse : `50024` pour 6 et 21 | UR-004 |
+| E17 | conversion coupe les contraintes de toute la phase 1 (« Coupure par une erreur de conversion ») | observé pour `PATCH /channels/{channel_id}` le 2026-12-06 (UR-004, 3ᵉ exécution, 6.j : E17 « seul `type` coupe » démentie) ; règle étendue à toutes les routes (UR-074), extrapolée hors salons et à la création | UR-004, UR-074 |
 | E18 | salon d'annonces : liste `(0, 5)`, 5 → 0 accepté ; le salon devenu texte annonce `(0,)` | choix du fake | UR-067 ; UR-010 |
 | E19 | création d'un type 5 dans une guilde sans `NEWS` : le fake crée le salon | écart assumé | UR-066 ; UR-010 |
 
@@ -683,10 +684,9 @@ voient par REST que pour 5 → 0 ; la conversion 0 → 5 est couverte par les te
 | M4-REST-05 | `permission_overwrites`, `lock_permissions` ; place du contrôle `50013` |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |
 
-## Sondes du 2026-12-06 : fake à aligner
+## Sondes du 2026-12-06 : fake à aligner (UR-011, UR-014, UR-008)
 
-Les statuts de ce fichier tiennent compte des sondes du 2026-12-06. Le fake est aligné sur UR-004
-(troisième exécution) et UR-074 (PAR-ERR-03H : `type`, booléens, `video_quality_mode`, coupure par une
-conversion). Deux tâches de code alignent encore le reste et réécrivent ici, dans la même tâche, les
-règles, les messages et les statuts qu'elles changent : PAR-ERR-03C (UR-011, UR-014) et PAR-REST-02A
-(UR-008).
+Les statuts de ce fichier tiennent compte des sondes du 2026-12-06. Les observations d'UR-004
+(troisième exécution) et la règle d'UR-074 sont déjà reflétées dans le fake. Deux tâches de code
+alignent encore le reste et réécrivent ici, dans la même tâche, les règles, les messages et les
+statuts qu'elles changent : PAR-ERR-03C (UR-011, UR-014) et PAR-REST-02A (UR-008).
