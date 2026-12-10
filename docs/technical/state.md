@@ -1116,9 +1116,9 @@ chemin ignoré, `animated` rendu, liste par ordre de création, `GuildEmojisUpda
 
 ### Hypothèses
 
-Hors la première ligne, aucune n'a de point `UR` : ils sont proposés par le rapport de M4-ADR-04A (lettres A à
-F) et attribués par l'orchestrateur ; remplacer la lettre par l'ID. Les lignes de parité restent 🟡 « à
-confirmer » d'ici là.
+Hors la première et la dernière ligne, aucune n'a de point `UR` : ils sont proposés par le rapport de
+M4-ADR-04A (lettres A à E) et attribués par l'orchestrateur ; remplacer la lettre par l'ID. Les lignes de parité
+restent 🟡 « à confirmer » d'ici là.
 
 | Règle | Statut | Point |
 | --- | --- | --- |
@@ -1138,7 +1138,7 @@ confirmer » d'ici là.
 | description de sticker `""` rendue `""` ; Lottie sans `VERIFIED` ni `PARTNERED` ⇒ 400 `50046` ; `GET /stickers/{sticker_id}` rend un sticker de guilde sans adhésion | hypothèse | D |
 | les deux events portent la liste complète, sans `user` dans leurs emojis ; un event par création, modification, suppression | liste complète documentée ; le reste hypothèse | E |
 | `user` absent des `emojis` et `stickers` imbriqués (`GET /guilds/{guild_id}`, preview, `GUILD_CREATE`), présent sur les routes d'emojis et de stickers | hypothèse (les docs ne lient `user` qu'aux permissions, sur les routes dédiées) | E |
-| décisions d'API du seed : IDs plutôt que poignées, limites de palier non appliquées au seed, créateur par défaut | décision | F |
+| décisions d'API du seed : IDs plutôt que poignées, limites de palier non appliquées au seed, créateur par défaut | décision validée (2026-12-10) | UR-082 |
 
 ## Commandes d'application
 

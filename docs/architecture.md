@@ -56,7 +56,7 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
 - Décisions : [ADR 0004](adr/0004-fake-discord-public-api.md) et ses amendements (adhésion du bot,
   propriétaire, ban, pin, retrait d'un membre), [ADR 0013](adr/0013-channel-hierarchy-and-types.md) § 6
   (poignées de salons), [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md) § 3 (DM, group DM),
-  [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 5 (emojis, stickers ; proposée, à implémenter).
+  [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 5 (emojis, stickers ; acceptée, à implémenter).
 - Détail : [`state.md`](technical/state.md) (« Seed »), [`rest-pipeline.md`](technical/rest-pipeline.md)
   (création des clients).
 
@@ -71,7 +71,7 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
   salons privés ([ADR 0014](adr/0014-private-channels-dm-and-group-dm.md)) ; interactions dans l'état
   ([ADR 0007](adr/0007-interaction-model.md), amendements 07B et 07C : éphémères, refus gardés, signal
   de réveil) ; emojis personnalisés et stickers ([ADR 0017](adr/0017-custom-emojis-and-stickers.md),
-  proposée : une entité d'emoji à propriétaire, guilde ou application, que toute nouvelle réaction doit
+  acceptée : une entité d'emoji à propriétaire, guilde ou application, que toute nouvelle réaction doit
   trouver ; à implémenter, M4-REST-04A et M4-REST-04).
 - Détail : [`state.md`](technical/state.md).
 
