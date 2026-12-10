@@ -390,36 +390,6 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   Décisions associées : UR-070, UR-071, UR-072. Suites : M1-ADR-05H, PAR-ERR-05A, PAR-ERR-03C
   (ordre), M4-ADR-04A, MP-UR014B.
 
-### UR-016 — Réglages de guilde : salons désignés et champs synthétiques (`test-manuel`)
-
-- **Statut** : Ouvert
-- **Origine** : M1-REST-06 (`06be6cb`)
-- **Concerne** : `rest.md` `GET`/`PATCH /guilds/{guild_id}`, `DELETE /channels/{channel_id}` ; `errors.md` `50035` ; `gateway.md` `GUILD_UPDATE`, `CHANNEL_DELETE` ; tests `tests/Enx.NetCord.Testing.Tests/Rest/Guilds/*`, `State/GuildStateTests.cs`
-- **Hypothèse** :
-  1. Un réglage qui désigne un salon (`afk_channel_id`, `system_channel_id`, `rules_channel_id`,
-     `public_updates_channel_id`, `safety_alerts_channel_id`) exige un salon de la guilde du bon
-     type, sinon 400 `50035` avec un code de champ **inventé** `GUILD_CHANNEL_INVALID` ; un seul
-     refus est rendu.
-  2. Supprimer le salon désigné efface le réglage dans le même commit : `CHANNEL_DELETE` puis
-     `GUILD_UPDATE`.
-  3. `owner_id` d'une guilde sans propriétaire dans l'état = ID du bot ; `region` = `"deprecated"` ;
-     `approximate_presence_count` = 0 ; limites d'une guilde sans boost.
-     _Suite (2026-12-02)_ : la partie `owner_id` devient caduque avec l'amendement 04D de l'ADR 0004
-     (toute guilde a un propriétaire stocké, cf. UR-029) ; la note de `rest.md` sera corrigée par M1-06.
-     _Suite (2026-12-02)_ : UR-029 validé, point 3 clos pour `owner_id` ; seuls `region`,
-     `approximate_presence_count` et les limites restent à confirmer.
-- **Procédure** (G1, bot `MANAGE_GUILD`, connecté avec l'intent `GUILDS`) :
-  1. `PATCH /guilds/$G1` `{"afk_channel_id":"$CH1"}` (salon texte), puis
-     `{"system_channel_id":"<salon vocal>"}`, puis les deux à la fois.
-  2. `PATCH {"system_channel_id":"$CH1"}`, supprimer `$CH1`, relire la guilde ; noter les dispatchs et leur ordre.
-  3. `GET /guilds/$G1?with_counts=true` : copier `owner_id`, `region`, `approximate_*`.
-- **Résultat attendu** : 1 ⇒ 400 `50035`, noter le code et le message de champ (et si les deux
-  champs sont signalés ensemble) ; 2 ⇒ `system_channel_id: null`, `CHANNEL_DELETE` puis
-  `GUILD_UPDATE` ; 3 ⇒ comparer au JSON du fake.
-- **Si différent** : corriger `GuildValidators.cs`, `FakeDiscordState.Guilds.cs`/`Channels.cs`,
-  `GuildWire.cs`, `errors.md`, `rest.md` et les tests.
-- **Réponse** : _(à remplir)_
-
 ### UR-017 — Pins et typing : idempotence, ordre des faits, codes (`test-manuel`)
 
 - **Statut** : Ouvert
@@ -510,7 +480,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   et messages ; 7 ⇒ noter statut et code ; 8 ⇒ noter l'ordre.
 - **Si différent** : corriger `FakeDiscordState.Members.cs`, `MemberValidators.cs`, `DiscordError`,
   `errors.md`, `rest.md` et les tests.
-- **Réponse** : _(à remplir)_
+- **Réponse** (partielle) : Observé le 2026-12-10 (sonde, outil `1.0.0+1c8126a`, plan `b19419f6` ; `Users:OtherBot` mal configuré : membre de `$G1`, donc 1.b, 2.b, 5.b non concluants) :
+  1.a utilisateur inexistant ⇒ 404 `10013` (conforme). 2.a `PATCH roles:["<rôle inconnu>"]` ⇒ **200**, l'ID inconnu est ignoré (ni `10011` ni `50035`) et les rôles du membre sont remplacés ; 2.b `PUT …/roles/<inconnu>` sur un membre ⇒ 404 `10011`. 3.a `PUT …/roles/@everyone` ⇒ **404 `10011`** (ni `50028` ni 204) ; 3.b `PATCH roles:[@everyone]` ⇒ 200, `@everyone` jamais dans `roles`. 5.a `PUT …/members/{déjà membre}` avec `access_token:"x"` ⇒ **403 `50025`** (jeton lu avant « déjà membre »). 6.a timeout au 2099-01-01 ⇒ 400 `50035` `communication_disabled_until` **`INVALID_COMMUNICATION_DISABLED_TIMESTAMP`** « Invalid communication disabled timestamp » ; 6.b/6.c date non ISO ⇒ `DATE_TIME_TYPE_PARSE` « Could not parse <valeur>. Should be ISO8601. ». 7 `PATCH mute:true` hors vocal ⇒ **400 `40032`** « Target user is not connected to voice. ». 8 recherche `a` ⇒ liste vide (ordre non observé). 9 `PATCH nick:123` sur un utilisateur inexistant ⇒ 404 `10013` : membre résolu **avant** la forme du corps (E3 démentie pour `PATCH …/members/{user_id}`). Restent : 1.b, 2.b, 5.b (non-membre, `Users:OtherBot` hors de `$G1`), 4 (geste humain), 8 (terme qui trouve plusieurs membres). Suites : PAR-REST-07A, MP-UR019B, relance MP-RUN-02B.
 
 ### UR-022 — Group DM : comportement réel de Discord, lot D (`test-manuel`)
 
@@ -581,7 +552,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   messages réellement supprimés ; 4 ⇒ 204.
 - **Si différent** : corriger `IsDeletableMessageType`/l'ordre dans `FakeDiscordState.Messages.cs`,
   le bulk-delete, `errors.md`, `rest.md` et les tests.
-- **Réponse** : _(à remplir)_
+- **Réponse** (partielle) : Observé le 2026-12-10 (sonde, outil `1.0.0+1c8126a`, plan `fce5072f`, nettoyage complet) :
+  1 `DELETE` du message de départ d'un fil (type 21) ⇒ **403** `50021` « Cannot execute action on a system message » (code conforme, statut 403 et non 400). 3 `bulk-delete` d'un message ordinaire et du message de départ ⇒ **204**, seul le message ordinaire est supprimé, le message système reste (le fake supprime les deux). 4 `DELETE` du message système d'un pin (type 6) ⇒ 204 (conforme). Types 1 à 5 : extrapolés. Reste : 2 (`50003` dans un DM, geste humain, MP-04B). Suite : PAR-REST-08A.
 
 ### UR-024 — Rôles de guilde : codes, positions et dispatchs (`test-manuel`)
 
@@ -1176,6 +1148,37 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Réponse** : _(à remplir)_
 
 ## Traités
+
+### UR-016 — Réglages de guilde : salons désignés et champs synthétiques (`test-manuel`)
+
+- **Statut** : Traité (2026-12-10), tranché par la sonde
+- **Origine** : M1-REST-06 (`06be6cb`)
+- **Concerne** : `rest.md` `GET`/`PATCH /guilds/{guild_id}`, `DELETE /channels/{channel_id}` ; `errors.md` `50035` ; `gateway.md` `GUILD_UPDATE`, `CHANNEL_DELETE` ; tests `tests/Enx.NetCord.Testing.Tests/Rest/Guilds/*`, `State/GuildStateTests.cs`
+- **Hypothèse** :
+  1. Un réglage qui désigne un salon (`afk_channel_id`, `system_channel_id`, `rules_channel_id`,
+     `public_updates_channel_id`, `safety_alerts_channel_id`) exige un salon de la guilde du bon
+     type, sinon 400 `50035` avec un code de champ **inventé** `GUILD_CHANNEL_INVALID` ; un seul
+     refus est rendu.
+  2. Supprimer le salon désigné efface le réglage dans le même commit : `CHANNEL_DELETE` puis
+     `GUILD_UPDATE`.
+  3. `owner_id` d'une guilde sans propriétaire dans l'état = ID du bot ; `region` = `"deprecated"` ;
+     `approximate_presence_count` = 0 ; limites d'une guilde sans boost.
+     _Suite (2026-12-02)_ : la partie `owner_id` devient caduque avec l'amendement 04D de l'ADR 0004
+     (toute guilde a un propriétaire stocké, cf. UR-029) ; la note de `rest.md` sera corrigée par M1-06.
+     _Suite (2026-12-02)_ : UR-029 validé, point 3 clos pour `owner_id` ; seuls `region`,
+     `approximate_presence_count` et les limites restent à confirmer.
+- **Procédure** (G1, bot `MANAGE_GUILD`, connecté avec l'intent `GUILDS`) :
+  1. `PATCH /guilds/$G1` `{"afk_channel_id":"$CH1"}` (salon texte), puis
+     `{"system_channel_id":"<salon vocal>"}`, puis les deux à la fois.
+  2. `PATCH {"system_channel_id":"$CH1"}`, supprimer `$CH1`, relire la guilde ; noter les dispatchs et leur ordre.
+  3. `GET /guilds/$G1?with_counts=true` : copier `owner_id`, `region`, `approximate_*`.
+- **Résultat attendu** : 1 ⇒ 400 `50035`, noter le code et le message de champ (et si les deux
+  champs sont signalés ensemble) ; 2 ⇒ `system_channel_id: null`, `CHANNEL_DELETE` puis
+  `GUILD_UPDATE` ; 3 ⇒ comparer au JSON du fake.
+- **Si différent** : corriger `GuildValidators.cs`, `FakeDiscordState.Guilds.cs`/`Channels.cs`,
+  `GuildWire.cs`, `errors.md`, `rest.md` et les tests.
+- **Réponse** : Observé le 2026-12-10 (sonde, outil `1.0.0+1c8126a`, plan `6f8d3399`, 1 `IDENTIFY`, nettoyage complet) :
+  1.a `afk_channel_id` = salon texte ⇒ 400 `50035`, `errors.afk_channel_id` code **`INVALID_CHANNEL`** « Channel is invalid. » (le fake : `GUILD_CHANNEL_INVALID`) ; 1.b `system_channel_id` = salon vocal ⇒ même code et message ; 1.c les deux fautifs ⇒ un **seul** refus, sur `afk_channel_id` (premier refus ou ordre `afk` avant `system` : non tranché). 2 ⇒ `system_channel_id: null` après suppression du salon (conforme) ; dispatchs **`GUILD_UPDATE` puis `CHANNEL_DELETE`** (inverse de l'hypothèse), le `GUILD_UPDATE` porte déjà `system_channel_id: null`. 3 ⇒ `region` = **`"us-east"`** (le fake : `"deprecated"` ; valeur fixe ou propre à la guilde : non tranché), `approximate_presence_count` = 14 (présences non modélisées, le fake : 0), `premium_tier` 0, `max_members` 25000000, `max_video_channel_users` 25, `owner_id` = propriétaire. Les trois autres réglages (`rules`, `public_updates`, `safety_alerts`) restent extrapolés. Suites : PAR-REST-04A (code, `region`), M3-03 (ordre des dispatchs).
 
 ### UR-076 — ADR 0015 : longueur gardée à ~950 lignes, texte de sûreté intact (`décision`)
 
