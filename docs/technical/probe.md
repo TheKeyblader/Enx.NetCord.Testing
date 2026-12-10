@@ -612,7 +612,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | --- | --- | --- |
 | UR-001 | 7 (geste humain) | aucun dans la guilde du fake ; 9.a, 9.b, 9.c (alternative « current fake », voir « Attendus d'ordre… ») |
 | UR-002 | étapes 1 et 2 (gestes humains) ; `0.connect` exige l'intent `GUILD_MEMBERS` activé dans le portail | aucun |
-| UR-003 | 2.b (le bot lui-même : refusé par la garde, `NotAutomated`) ; exige `Users:OtherBot` | 2.c (alternative « a DM channel with a bot is created » : le fake ne refuse pas encore un DM vers un bot) |
+| UR-003 | 2.b (le bot lui-même : refusé par la garde, `NotAutomated`) ; exige `Users:OtherBot` | 2.c (alternative « a DM channel with a bot is created » : le fake ne refuse pas encore un DM vers un bot) ; 4 si le bot a un avatar (toujours après un premier run, 3 en pose un) : l'« observé » du résumé contient alors le hash d'avatar du bot |
 | UR-004 | 12.c (`icon` d'un group DM : un bot n'en crée pas sans OAuth2, `NotAutomated`) | aucun dans une `$G1` sans `NEWS` (le cas observé, UR-065). Avec `NEWS` (non testé) : 2.a, 7.d, 7.e et 13.a, alternative « guild with NEWS », et 13.b ramène le salon au type 0 |
 | UR-008 | aucun | aucun connu ; lire le 51ᵉ salon et les trois `CHANNEL_UPDATE` de 4.c |
 | UR-009 | aucun ; les positions par défaut de 1.a à 1.e sont des relevés (la guilde n'est pas neuve) | 6.b : le fake répond 204, le texte du point dit 40009 (alternative « two parents count as two changes ») |

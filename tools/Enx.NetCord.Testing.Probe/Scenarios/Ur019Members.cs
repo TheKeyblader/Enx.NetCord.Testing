@@ -123,6 +123,7 @@ internal sealed class Ur019Members : IProbeScenario
             .Expect(Expect.Status(403).Code(50025)
                 .Or("a form error", Expect.Status(400).Code(50035))
                 .Or("the token is unauthorized", Expect.Status(401))
+                .Or("the user is already a member", Expect.Status(204))
                 .Or("another refusal", Expect.Status(400)))
             .Observe("error message", "message");
 

@@ -68,6 +68,8 @@ internal sealed class Ur003Users : IProbeScenario
                 .WithBody("verified", Json.Is(true))
                 .WithBody("mfa_enabled", Json.Is(false))
                 .WithBody("global_name", Json.Null)
+                // After a first run the bot has the avatar of step 3: this expectation is then a known mismatch (probe.md), and the
+                // "observed" of the summary holds the avatar hash of the bot.
                 .WithBody("avatar", Json.AbsentOrNull)
                 .WithBody("banner", Json.AbsentOrNull)
                 .WithBody("flags", Json.Is(0))
