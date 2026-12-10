@@ -1120,6 +1120,28 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Hypothèse / décision** : (1) les trois méthodes rendent un `ulong` et non une poignée (alternative : `SeededEmoji { Id, Name }` et une surcharge de `Reaction`) ; (2) le seed ignore les limites de palier (50, 50, 5 : une guilde peut avoir été boostée) ; (3) créateur par défaut = propriétaire de la guilde ; (4) options `Animated`, `Roles`, `CreatorId`, `Available`, `managed`/`require_colons` hors seed ; `SeededStickerOptions.Format` expose `NetCord.StickerFormat` ; (5) le seed (`Fixture`) permet à tout utilisateur de réagir avec un emoji d'application ; (6) ni octets ni hash d'image conservés : un WebP, AVIF ou APNG animé envoyé comme emoji est tenu pour statique (seul le GIF est reconnu), à revoir avec M4-CDN-01. L'ADR passe à « Acceptée » si ces choix sont validés.
 - **Réponse** : _(à remplir)_
 
+### UR-083 — `large_threshold` hors de 50–250 dans `IDENTIFY` (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-02 ; [ADR 0009](adr/0009-gateway-fake.md) § 5 ; [`gateway.md`](technical/gateway.md) « Hypothèses et observations »
+- **Concerne** : `op 2`, `GUILD_CREATE` (`large`) de `docs/parity/gateway.md` ; `GuildCreateTests.Identify_LargeThresholdOutOfRange_IsClampedTo50To250`
+- **Hypothèse / décision** : le fake lit `large_threshold` dans `IDENTIFY` (50 par défaut) et ramène une valeur hors de 50–250 dans cet intervalle, sans fermer la connexion ; `large` = `member_count > large_threshold`. Les docs donnent l'intervalle, pas le sort d'une valeur hors bornes.
+- **Procédure** : connexion brute, `IDENTIFY` avec `large_threshold: 1`, puis une autre avec `300` ; journaliser le close éventuel et `large` du `GUILD_CREATE` d'une guilde de quelques membres.
+- **Résultat attendu** : session acceptée, `large` conforme à une valeur ramenée (50 ou 250).
+- **Si différent** : refus (4001/4002 ?) ou valeur ignorée ⇒ aligner `FakeGatewayServer.Identify`, le test et la note `op 2`.
+- **Réponse** : _(à remplir)_
+
+### UR-084 — `members` et `channels` du `GUILD_CREATE` (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-02 ; complète UR-002
+- **Concerne** : `GUILD_CREATE` de `docs/parity/gateway.md` ; `GuildCreateTests`
+- **Hypothèse / décision** : (1) avec `GUILD_PRESENCES`, `members` contient tous les membres d'une guilde de `large_threshold` membres ou moins, et au-delà le bot et les membres en ligne, avec rôle, pseudo ou en vocal (`gateway-events.mdx`, non observé ; le fake ne modélise aucune présence : bot + membres avec rôle ou pseudo) ; (2) les salons de `GUILD_CREATE.channels` portent `guild_id` (le fake réutilise les DTO REST ; d'après des bibliothèques tierces, Discord ne l'émet pas, NetCord le réinjecte) ; (3) le propriétaire n'apparaît dans `members` qu'avec `GUILD_PRESENCES` (le texte de l'amendement 04D § 4 de l'ADR 0004 le comptait toujours ; l'observé UR-002 prime).
+- **Procédure** : relire le journal de sonde UR-002 du 2026-12-06 pour `channels[].guild_id` ; bot avec `GUILD_PRESENCES` activé, `GUILD_CREATE` d'une guilde de moins de 50 membres puis d'une de plus de 50.
+- **Résultat attendu** : (1) tous les membres / sous-ensemble ; (2) `guild_id` absent ; (3) cohérent avec (1).
+- **Si différent** : ajuster `GuildDispatches`/`GatewayDispatch.Shape`, les tests et la ligne `GUILD_CREATE` ; si `guild_id` est absent chez Discord, l'ôter des salons du `GUILD_CREATE`.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-076 — ADR 0015 : longueur gardée à ~950 lignes, texte de sûreté intact (`décision`)
