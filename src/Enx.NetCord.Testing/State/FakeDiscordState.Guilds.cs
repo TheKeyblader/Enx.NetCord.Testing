@@ -32,6 +32,27 @@ internal sealed partial class FakeDiscordState
             guild.MemberUserIds.Count);
 
     /// <summary>
+    /// Projects a complete guild of which the bot is a member (ADR 0009, § 5): the single shape of <c>GUILD_CREATE</c>. Channels by
+    /// ascending ID, like <see cref="ListGuildChannels"/>; members in membership order. Call only under the lock.
+    /// </summary>
+    /// <param name="guild">The guild.</param>
+    /// <param name="botId">The bot user ID; the bot must be a member.</param>
+    /// <returns>The projection.</returns>
+    private GuildProjection ProjectGuildUnderLock(GuildEntity guild, ulong botId)
+    {
+        var members = guild.MemberUserIds
+            .Select(userId => _members[(guild.Id, userId)])
+            .OrderBy(member => member.Ordinal)
+            .Select(member => new MemberDetails(member.ToSnapshot(), _users[member.UserId].ToSnapshot()))
+            .ToImmutableArray();
+        return new GuildProjection(
+            DetailsOf(guild),
+            [.. guild.ChannelIds.Order().Select(id => _channels[id].ToSnapshot())],
+            members,
+            members.First(member => member.Member.UserId == botId));
+    }
+
+    /// <summary>
     /// Applies a partial update to a guild (<c>PATCH /guilds/{guild_id}</c>). Every refusal comes before the first write: a channel
     /// setting must name a channel of this guild of the right type (AFK: voice; system, rules, public updates and safety alerts: text
     /// or announcement), checked in the order of the spec's schema. A <see cref="GuildUpdated"/> is published only when a value

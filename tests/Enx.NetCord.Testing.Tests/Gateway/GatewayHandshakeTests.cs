@@ -38,7 +38,7 @@ public sealed class GatewayHandshakeTests
         Assert.Null(ready.Shard);
         Assert.Equal("wss://fake.discord.test", ready.ResumeGatewayUrl);
         Assert.Equal(ready.SessionId, client.SessionId);
-        Assert.Equal(1, client.SequenceNumber);
+        Assert.Equal(2, client.SequenceNumber); // READY (1), then the GUILD_CREATE of the one guild (2)
         Assert.Equal(discord.ApplicationId, client.Cache.User?.Id);
     }
 

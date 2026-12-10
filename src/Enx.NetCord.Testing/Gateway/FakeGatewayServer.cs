@@ -22,8 +22,8 @@ namespace Enx.NetCord.Testing.Gateway;
 /// </para>
 /// <para>
 /// The pump reads facts under the lock, from the background task woken by the channel, from IDENTIFY and RESUME before
-/// they touch a session, and from <c>FlushAsync</c>. M3-01 translates no fact yet (<see cref="GatewayDispatches"/>); the
-/// bot's guild set is nonetheless kept up to date by every fact read.
+/// they touch a session, and from <c>FlushAsync</c>. It translates facts with <see cref="GatewayDispatches"/> (M3-02: the
+/// arrival of the bot in a guild) and keeps the bot's guild set up to date with every fact read.
 /// </para>
 /// </remarks>
 internal sealed class FakeGatewayServer
@@ -33,6 +33,12 @@ internal sealed class FakeGatewayServer
 
     /// <summary>The largest number of guilds a session may hold before 4011 (<c>gateway.mdx</c>: 2 500 per shard).</summary>
     public const int MaxGuildsPerShard = 2_500;
+
+    /// <summary>The default and smallest <c>large_threshold</c> (<c>gateway-events.mdx</c>, « Identify Structure »).</summary>
+    public const int DefaultLargeThreshold = 50;
+
+    /// <summary>The largest <c>large_threshold</c>.</summary>
+    public const int MaxLargeThreshold = 250;
 
     private const string BotTokenPrefix = "Bot ";
 
@@ -319,13 +325,19 @@ internal sealed class FakeGatewayServer
             return;
         }
 
+        // large_threshold: 50 to 250, 50 when absent; an integer out of range is clamped, anything else ignored (hypothesis).
+        var largeThreshold = DefaultLargeThreshold;
+        if (data.TryGetProperty("large_threshold", out var threshold) && threshold.TryGetInt32Strict(out var requested))
+        {
+            largeThreshold = Math.Clamp(requested, DefaultLargeThreshold, MaxLargeThreshold);
+        }
+
         // Initialization barrier (ADR 0009, § 5): pump, then take the projection and its bound together.
         EnsureSubscribedUnderLock();
         PumpUnderLock();
         var projection = _state.TakeProjection();
-        var botGuildIds = projection.Members.Where(m => m.UserId == _botId).Select(m => m.GuildId).ToHashSet();
-        var guilds = projection.Guilds
-            .Where(g => botGuildIds.Contains(g.Id) && (int)((g.Id >> 22) % (ulong)shardCount) == shardId)
+        var guilds = projection.BotGuilds
+            .Where(g => (int)((g.Guild.Id >> 22) % (ulong)shardCount) == shardId)
             .ToList();
 
         // 5. Too many guilds on this shard.
@@ -345,7 +357,8 @@ internal sealed class FakeGatewayServer
             }
         }
 
-        var session = new FakeGatewaySession(++_sessionCount, connection.Provider, shardId, shardCount, intents, projection.LastChangeNumber);
+        var session = new FakeGatewaySession(
+            ++_sessionCount, connection.Provider, shardId, shardCount, intents, projection.LastChangeNumber, largeThreshold);
         _sessions.Add(session.Id, session);
         BindUnderLock(connection, session);
 
@@ -354,7 +367,8 @@ internal sealed class FakeGatewayServer
         {
             Version = 10,
             User = UserWire.ToCurrentUser(bot.User),
-            Guilds = [.. guilds.Select(g => new UnavailableGuildPayload { Id = g.Id.ToString(CultureInfo.InvariantCulture), Unavailable = true })],
+            // Every guild of the bot on the shard, whatever the intents (ADR 0009, § 2; observed shape, UR-002).
+            Guilds = [.. guilds.Select(g => new UnavailableGuildPayload { Id = g.Guild.Id.ToString(CultureInfo.InvariantCulture), Unavailable = true })],
             SessionId = session.Id,
             ResumeGatewayUrl = $"wss://{_hostname}",
             Shard = shardSent ? [shardId, shardCount] : null,
@@ -363,7 +377,19 @@ internal sealed class FakeGatewayServer
         var readyData = GatewayFrames.Serialize(ready, GatewayJsonContext.Default.ReadyPayload);
         connection.EnqueueUnderLock(GatewayFrames.WriteDispatch("READY", session.NextSequence(), readyData));
 
-        // The initial GUILD_CREATE of each guild (intent GUILDS) follow here with M3-02.
+        // The initial GUILD_CREATE of each guild, with GUILDS only, numbered and retained like any dispatch: a RESUME replays them
+        // (observed, UR-039). READY is not retained.
+        if (!EventIntents.Allows(GuildDispatches.GuildCreate, intents))
+        {
+            return;
+        }
+
+        foreach (var guild in guilds)
+        {
+            var frame = GatewayFrames.WriteDispatch(GuildDispatches.GuildCreate, session.NextSequence(), GuildDispatches.WriteGuildCreate(guild, session.Shape));
+            session.Retain(session.Sequence, frame);
+            connection.EnqueueUnderLock(frame);
+        }
     }
 
     private void Resume(FakeWebSocketConnection connection, JsonElement data)
@@ -469,12 +495,9 @@ internal sealed class FakeGatewayServer
 
         var subscription = _state.SubscribeGateway();
         _subscription = subscription;
-        foreach (var member in subscription.Initial.Members)
+        foreach (var guild in subscription.Initial.BotGuilds)
         {
-            if (member.UserId == _botId)
-            {
-                _botGuilds.Add(member.GuildId);
-            }
+            _botGuilds.Add(guild.Guild.Id);
         }
 
         _ = Task.Run(() => PumpLoopAsync(subscription));
@@ -577,14 +600,14 @@ internal sealed class FakeGatewayServer
         ApplyMembership(change);
         var isMember = membershipGuild is { } after && _botGuilds.Contains(after);
 
-        // 2. Translation (none in M3-01).
+        // 2. Translation.
         var dispatches = _translate(change);
         if (dispatches.Count == 0)
         {
             return;
         }
 
-        // 3. Per session: bound, membership, shard; intents and MESSAGE_CONTENT come with M3-04.
+        // 3. Per session: bound, membership, shard, intents (EventIntents), then the session's shape of d; MESSAGE_CONTENT comes with M3-04.
         foreach (var dispatch in dispatches)
         {
             var member = dispatch.GuildId is not { } guildId
@@ -594,14 +617,29 @@ internal sealed class FakeGatewayServer
                 continue;
             }
 
+            Dictionary<GatewaySessionShape, ReadOnlyMemory<byte>>? shaped = null;
             foreach (var session in _sessions.Values)
             {
-                if (session.Ended || change.Number <= session.Bound || !session.OwnsGuild(dispatch.GuildId))
+                if (session.Ended
+                    || change.Number <= session.Bound
+                    || !session.OwnsGuild(dispatch.GuildId)
+                    || !EventIntents.Allows(dispatch.EventName, session.Intents))
                 {
                     continue;
                 }
 
-                var frame = GatewayFrames.WriteDispatch(dispatch.EventName, session.NextSequence(), dispatch.Data.Span);
+                var data = dispatch.Data;
+                if (dispatch.Shape is not null)
+                {
+                    shaped ??= [];
+                    if (!shaped.TryGetValue(session.Shape, out data))
+                    {
+                        data = dispatch.DataFor(session.Shape);
+                        shaped.Add(session.Shape, data);
+                    }
+                }
+
+                var frame = GatewayFrames.WriteDispatch(dispatch.EventName, session.NextSequence(), data.Span);
                 session.Retain(session.Sequence, frame);
                 session.Connection?.EnqueueUnderLock(frame);
             }
@@ -638,6 +676,7 @@ internal sealed class FakeGatewayServer
     private ulong? MembershipGuildOf(StateChange change) => change switch
     {
         GuildCreated created => created.Guild.Id,
+        BotJoinedGuild joined => joined.Guild.Guild.Id,
         MemberAdded added when added.Member.UserId == _botId => added.Member.GuildId,
         MemberRemoved removed when removed.Member.UserId == _botId => removed.Member.GuildId,
         _ => null,
@@ -652,6 +691,9 @@ internal sealed class FakeGatewayServer
                 break;
             case MemberAdded added when added.Member.UserId == _botId:
                 _botGuilds.Add(added.Member.GuildId);
+                break;
+            case BotJoinedGuild joined:
+                _botGuilds.Add(joined.Guild.Guild.Id);
                 break;
             case MemberRemoved removed when removed.Member.UserId == _botId:
                 _botGuilds.Remove(removed.Member.GuildId);

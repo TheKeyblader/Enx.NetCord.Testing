@@ -231,9 +231,12 @@ public sealed class DiscordSeedTests
 
         Assert.Equal(discord.ApplicationId, returned);
         Assert.NotNull(discord.State.GetGuild(StateCaller.Bot, elsewhere.Id).Value);
-        var added = Assert.IsType<MemberAdded>(Assert.Single(StateTestSupport.Drain(subscription)));
+        var facts = StateTestSupport.Drain(subscription);
+        Assert.Equal(2, facts.Count); // MemberAdded, then BotJoinedGuild in the same commit (M3-02)
+        var added = Assert.IsType<MemberAdded>(facts[0]);
         Assert.Equal(discord.ApplicationId, added.Member.UserId);
         Assert.True(added.User.IsBot);
+        Assert.Equal(elsewhere.Id, Assert.IsType<BotJoinedGuild>(facts[1]).Guild.Guild.Id);
     }
 
     [Fact]

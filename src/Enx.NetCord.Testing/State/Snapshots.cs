@@ -335,4 +335,11 @@ internal sealed record StateProjection(
     ImmutableArray<GuildSnapshot> Guilds,
     ImmutableArray<ChannelSnapshot> Channels,
     ImmutableArray<RoleSnapshot> Roles,
-    ImmutableArray<MemberSnapshot> Members);
+    ImmutableArray<MemberSnapshot> Members)
+{
+    /// <summary>
+    /// Gets the guilds the bot is a member of, complete, in guild creation order: the source of <c>READY.guilds</c> and of the initial
+    /// <c>GUILD_CREATE</c> of a session (ADR 0009, § 5). Empty without a bot identity.
+    /// </summary>
+    internal ImmutableArray<GuildProjection> BotGuilds { get; init; } = [];
+}

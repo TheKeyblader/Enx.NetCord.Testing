@@ -100,7 +100,8 @@ correspondre à aucun event Discord. Une mutation sans effet n'en publie aucun.
 | Fait | Publié par |
 | --- | --- |
 | `BotIdentityCreated`, `UserCreated`, `UserUpdated` | `CreateBotIdentity` ; `CreateUser`, synthèse du propriétaire, `CreateUserAndMember` ; `UpdateUser` (si une valeur change) |
-| `GuildCreated` | `CreateGuild` : la guilde, `@everyone`, l'adhésion du propriétaire (`OwnerMember`) et, si le bot rejoint dans le même commit, la sienne (`BotMember`) ; aucun `MemberAdded` |
+| `GuildCreated` | `CreateGuild` : la guilde, `@everyone`, l'adhésion du propriétaire (`OwnerMember`) et, si le bot rejoint dans le même commit, la sienne (`BotMember`) et la guilde complète (`Projection`) ; aucun `MemberAdded` |
+| `BotJoinedGuild` | `AddMember` du bot (seed `guild.Member(discord.ApplicationId)`) : la guilde complète après l'arrivée, juste après le `MemberAdded` du bot, dans le même commit |
 | `GuildUpdated` | `UpdateGuild` (si une valeur change) ; `DeleteChannel` qui efface une référence |
 | `ChannelCreated`, `ChannelUpdated`, `ChannelDeleted` | création, modification, suppression de salon (voir « Faits publiés » des salons) ; `ChannelDeleted` porte aussi le group DM quitté |
 | `ChannelRecipientRemoved` | retrait d'un destinataire autre que le bot d'un group DM |
@@ -112,11 +113,12 @@ correspondre à aucun event Discord. Une mutation sans effet n'en publie aucun.
 | `ReactionAdded`, `ReactionRemoved`, `ReactionsCleared`, `ReactionEmojiCleared`, `TypingStarted` | réactions et saisie |
 | `InteractionCreated`, `ApplicationCommand*`, `CommandPermissionsUpdated` | [`interactions.md`](interactions.md) ; `InteractionCreated` : « Interactions dans l'état » |
 
-- **L'arrivée et le départ du bot ne sont pas des faits propres.** Le fait est le `MemberAdded` ou le
-  `MemberRemoved` du bot (départ REST, expulsion, retrait par le seed) ; la Gateway reconnaît le bot par son
-  ID pour suivre son adhésion par session ([`gateway.md`](gateway.md)). À implémenter (M3-02) : le fait
-  `BotJoinedGuild`, qui porte la guilde complète, et la traduction en `GUILD_CREATE` ; la traduction des
-  faits en dispatchs, M3-03.
+- **L'arrivée du bot** publie, après son `MemberAdded`, un `BotJoinedGuild` qui porte la guilde complète
+  (`GuildProjection`, voir « Abonnement Gateway ») ; une guilde créée avec le bot porte la même projection sur
+  `GuildCreated.Projection`, sans `BotJoinedGuild`. **Le départ du bot n'est pas un fait propre** : c'est son
+  `MemberRemoved` (départ REST, expulsion, retrait par le seed). La Gateway reconnaît le bot par son ID pour suivre
+  son adhésion par session et traduit l'arrivée en `GUILD_CREATE` ([`gateway.md`](gateway.md)) ; la traduction
+  des autres faits en dispatchs, M3-03.
 - Un salon supprimé, avec ses messages des deux dictionnaires, passe par `RemoveChannelUnderLock`, qui
   ne publie rien : l'appelant publie le fait du salon, et Discord n'envoie pas d'event par message.
 
@@ -140,15 +142,25 @@ dans [`gateway.md`](gateway.md) ; ce qui suit est le côté état.
 - **`TakeProjection()`** : une projection détachée neuve et son dernier numéro, pour une nouvelle
   session ; elle ne s'abonne pas.
 - **`StateProjection`** (`State/Snapshots.cs`) : `LastChangeNumber`, identité du bot, utilisateurs,
-  guildes, salons, rôles et membres, chacun par `Ordinal` de création. Ni les messages ni les
-  interactions n'y figurent. Un fait de numéro inférieur ou égal à `LastChangeNumber` est déjà reflété.
+  guildes, salons, rôles et membres, chacun par `Ordinal` de création, et `BotGuilds` : la
+  `GuildProjection` de chaque guilde dont le bot est membre, par ordre de création des guildes (vide sans
+  identité de bot). Ni les messages ni les interactions n'y figurent. Un fait de numéro inférieur ou égal à
+  `LastChangeNumber` est déjà reflété.
+- **`GuildProjection`** (`State/GuildProjection.cs`) : forme unique d'une guilde complète pour `GUILD_CREATE`
+  (ADR 0009, § 5) : `Details` (`GuildDetails` : guilde, rôles par ordre de création, `MemberCount` de tous les
+  membres), `Channels` (par ID croissant, l'ordre de `ListGuildChannels`), `Members` (chaque adhésion avec son
+  utilisateur, `MemberDetails`, par ordre d'adhésion) et `BotMember` (celle du bot, dont le `joined_at` est celui
+  de la guilde). La Gateway choisit les membres qu'une session reçoit. Construite sous le verrou par
+  `ProjectGuildUnderLock(guild, botId)` (`FakeDiscordState.Guilds.cs`), pour `BotGuilds`,
+  `GuildCreated.Projection` et `BotJoinedGuild` ; le bot doit être membre.
 - **`GuildCreated`** (`State/StateChange.cs`) porte la guilde, `@everyone`, l'adhésion du propriétaire
   (`OwnerMember`) et, si le bot rejoint dans le même commit, la sienne (`BotMember`, la même que
-  `OwnerMember` quand le bot est propriétaire). La pompe en tire l'adhésion du bot sans relire l'état.
-  `GuildCreation` (`State/Snapshots.cs`) est la valeur que `CreateGuild` rend et que le fait recopie.
-- **À implémenter (M3-02)** : `GuildProjection` (forme unique d'une guilde complète pour `GUILD_CREATE`)
-  et le fait `BotJoinedGuild` qui la porte ; ni l'un ni l'autre n'existe dans le code. Détail :
-  [`gateway.md`](gateway.md), « À implémenter ».
+  `OwnerMember` quand le bot est propriétaire) et `Projection` (propriété `init`, non nulle si et seulement si
+  `BotMember` l'est). La pompe en tire l'adhésion du bot sans relire l'état. `GuildCreation`
+  (`State/Snapshots.cs`) est la valeur que `CreateGuild` rend et que le fait recopie.
+- **`BotJoinedGuild(Number, GuildProjection Guild)`** : publié par `AddMember` quand l'utilisateur ajouté est
+  le bot, dans le même commit, juste après le `MemberAdded`. `CreateUserAndMember` ne crée jamais le bot ; aucune
+  autre opération n'ajoute une adhésion.
 
 ## Interactions dans l'état
 
@@ -1055,7 +1067,7 @@ Types publics : `DiscordSeed` (`FakeDiscord.Seed`), `SeededGuild`, `SeededCatego
 | `SeededGuild.Category`, `TextChannel`, `AnnouncementChannel`, `VoiceChannel`, `StageChannel`, `ForumChannel` | `CreateGuildChannel` | `ChannelCreated` | voir « Seed des salons » |
 | `SeededGuild.Role(name, id)` | `CreateRole` | `RoleCreated` | guilde disparue, ID attribué |
 | `SeededGuild.Member(username, id)` | `CreateUserAndMember` | `UserCreated`, `MemberAdded` | guilde disparue, ID attribué ; rien n'est créé |
-| `SeededGuild.Member(userId)` | `AddMember` | `MemberAdded` | utilisateur inconnu, déjà membre (le bot d'une guilde créée avec lui, le propriétaire), banni |
+| `SeededGuild.Member(userId)` | `AddMember` | `MemberAdded` (+ `BotJoinedGuild` pour le bot) | utilisateur inconnu, déjà membre (le bot d'une guilde créée avec lui, le propriétaire), banni |
 | `SeededGuild.Ban(userId, reason)` | `BanGuildUser`, sans purge | `MemberRemoved` si membre, puis `BanAdded` (`BanUpdated` si la raison change) | `ArgumentException` : le bot (le seed ne lève pas de ban) ; `InvalidOperationException` : guilde ou utilisateur inconnu, propriétaire |
 | `SeededGuild.RemoveMember(userId)` | `RemoveGuildMember` | `MemberRemoved` | guilde ou utilisateur inconnu, non membre (jamais entré, déjà retiré, banni), propriétaire (bot compris) |
 | `Message(content, authorId, id, options)` (trois poignées de messages) | `CreateMessage` | `MessageCreated` (+ `ChannelPinsUpdated` si `Pinned`) | salon ou auteur inconnu, ID attribué, 250 pins, participant d'un salon privé |
@@ -1105,7 +1117,8 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | `DELETE /users/@me/guilds/{guild_id}` d'une guilde inconnue ou sans le bot ⇒ 404 `10004` | hypothèse | UR-001, UR-025 |
 | une réponse ou un followup reste accepté après le départ du bot, tant que le jeton vit | hypothèse (seul indice : followups sans installation, `receiving-and-responding.mdx`) | UR-001 |
 | ordre accès, ressource visée, permissions, règles métier | hypothèse du pipeline ; l'accès avant la validation de forme est observé pour `PATCH /channels/{channel_id}` | UR-001, UR-004 |
-| `READY.guilds` : les guildes dont le bot est membre, quel que soit l'intent ; pas de `GUILD_MEMBER_ADD` pour l'arrivée du bot ; `GUILD_DELETE` sans `unavailable` | hypothèse | UR-002 |
+| `READY.guilds` : les guildes dont le bot est membre, quel que soit l'intent, sous la forme `{id, unavailable: true}` | observé le 2026-12-06 (sonde, connexion avec `GUILDS` et `GUILD_MEMBERS`) | UR-002 |
+| pas de `GUILD_MEMBER_ADD` pour l'arrivée du bot ; `GUILD_DELETE` sans `unavailable` | hypothèse (étapes 1 et 2 non jouées) | UR-002 |
 | un bot expulsé reçoit les mêmes events qu'un bot qui part | hypothèse | UR-025 |
 | `50055` au départ d'un propriétaire ; `owner` de `GET /users/@me/guilds` | hypothèse | UR-025, UR-026 |
 | `50013` pour l'expulsion et le ban du propriétaire ; timeout du bot par lui-même refusé | hypothèse | UR-019, UR-027, UR-030 |
@@ -1163,7 +1176,8 @@ Aucun ne change une décision.
 | M2-15 | `webhook_id`, `application_id` et `interaction_metadata` sur le message d'une réponse d'interaction (état, projection REST, Gateway) |
 | M2-05 | destinataire d'un message éphémère ; `SourceMessageId` des composants ; un composant d'un message purgé lève `InvalidOperationException` |
 | M2-03B-REST, M2-03B | clé de tentative d'un refus gardé, pour le rattacher à la ligne du journal REST ; réveil par le journal rattaché |
-| M3-02, M3-03 | `GuildProjection` (forme unique d'une guilde complète), fait `BotJoinedGuild` et traduction des faits en dispatchs : `GUILD_CREATE`/`GUILD_DELETE` du bot (et l'écart sur `GUILD_MEMBER_REMOVE`, UR-025), `CHANNEL_*` d'un group DM, `GUILD_MEMBER_REMOVE`, `GUILD_BAN_*`, `CHANNEL_PINS_UPDATE`… |
+| M3-03 | traduction des autres faits en dispatchs : `GUILD_DELETE` du bot (et l'écart sur `GUILD_MEMBER_REMOVE`, UR-025), `CHANNEL_*` d'un group DM, `GUILD_MEMBER_REMOVE`, `GUILD_BAN_*`, `CHANNEL_PINS_UPDATE`… |
+| M2-10 | `Interaction.Guild` : réutiliser `GuildProjection` |
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M4-REST-10 (après `M4-ADR-10`) | `features` de la guilde : `HasNewsFeature` ; voir « Conversion de type » |
