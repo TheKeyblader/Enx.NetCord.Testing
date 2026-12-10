@@ -1,6 +1,6 @@
 # 0017 — Emojis personnalisés et stickers : état, seed, réactions
 
-- **Statut** : Proposée
+- **Statut** : Acceptée
 - **Date** : 2026-12-10
 - **Auteur** : agent `architect`
 - **Tâches liées** : M4-ADR-04A, M4-REST-04A, M4-REST-04 ; M1-REST-04, PAR-ERR-05A, MP-UR014B, M3-02, M3-03,
