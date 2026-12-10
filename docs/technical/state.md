@@ -160,7 +160,8 @@ Fichiers : `State/Interactions.cs`, `FakeDiscordState.Interactions.cs`,
 
 ### Entité
 
-- **`InteractionEntity`** : une par interaction, créée par `CreateSlashCommandInteraction`, indexée
+- **`InteractionEntity`** : une par interaction, créée par `CreateSlashCommandInteraction` (commande
+  slash ou autocomplétion), `CreateUserCommandInteraction` ou `CreateMessageCommandInteraction`, indexée
   **par ID** (`_interactions`) **et par jeton** (`_interactionIdsByToken`, comparaison ordinale), **jamais
   purgée** : un jeton expiré doit rester reconnu pour répondre `50027`, et une interaction dont le salon
   est parti reste lisible.
@@ -174,8 +175,10 @@ Fichiers : `State/Interactions.cs`, `FakeDiscordState.Interactions.cs`,
     Le premier followup après un callback 5 **édite** le message de chargement : il n'est pas listé.
 - **`InteractionSnapshot`** : `Id`, `Token`, `Type`, `CommandType`, `CommandId`, `CommandName`,
   `GroupName`, `SubcommandName`, `UserId`, `ChannelId`, `GuildId`, `Locale`, `Delivery`, `CreatedAt`,
-  `Ordinal`, et `SourceMessageId` (message d'un composant, pour 6 et 7 ; jamais posé aujourd'hui,
-  M2-05). Le jeton n'est dans aucun type public.
+  `Ordinal`, `SourceMessageId` (message d'un composant, pour 6 et 7 ; jamais posé aujourd'hui,
+  M2-05) et `TargetId` (utilisateur ou message visé par une commande de menu contextuel, `data.target_id`).
+  `Type` vaut 2 (commande) ou 4 (autocomplétion) ; `CommandType` 1 (slash), 2 (`USER`) ou 3 (`MESSAGE`).
+  Le jeton n'est dans aucun type public.
 - **Jeton** : `CreateInteractionToken`, le base64url sans remplissage de `interaction:{id}:{ordinal}`
   (alphabet `[A-Za-z0-9_-]`). Unique parce qu'il contient l'ID ; trouvé par l'index, jamais décodé.
 - **Instant de création** : `CreatedAt` est l'horloge lue par la mutation, pas la milliseconde de
@@ -183,16 +186,22 @@ Fichiers : `State/Interactions.cs`, `FakeDiscordState.Interactions.cs`,
 - **`_adHocCommandIds`** : `(nom, type)` → `data.id` d'une commande utilisée sans être enregistrée,
   alloué au premier usage puis stable. Une commande enregistrée (globale ou de la guilde, la guilde
   d'abord) donne son propre ID (`FindRegisteredCommandUnderLock`).
-- **`CreateSlashCommandInteraction(CreateSlashCommandInput)`** : sans `StateCaller` (seul le test
-  l'appelle). Toute vérification précède toute allocation et lève `InvalidOperationException` (faute du
-  test, jamais un `50001`) ; ordre dans [`interactions.md`](interactions.md), « Contrôles d'état à la
-  création ». Les IDs (commande *ad hoc*, pièces jointes, interaction) sont tous résolus avant la
-  première écriture : une faute du générateur ne laisse aucune interaction partielle. Puis l'entité est
-  indexée et `InteractionCreated(Number, InteractionCreation)` est publié.
+- **`CreateSlashCommandInteraction(CreateSlashCommandInput)`**, **`CreateUserCommandInteraction(CreateUserCommandInput)`**,
+  **`CreateMessageCommandInteraction(CreateMessageCommandInput)`** : sans `StateCaller` (seul le test
+  les appelle). Toute vérification précède toute allocation et lève `InvalidOperationException` (faute
+  du test, jamais un `50001`) ; ordre dans [`interactions.md`](interactions.md), « Contrôles d'état à la
+  création ». Chacune vérifie sa requête puis passe un `CommandInteractionDraft` (privé) à
+  `CommitCommandInteractionUnderLock`, seule écriture : les IDs (commande *ad hoc*, pièces jointes,
+  interaction) sont tous résolus avant la première écriture, une faute du générateur ne laisse aucune
+  interaction partielle ; puis l'entité est indexée et `InteractionCreated(Number, InteractionCreation)`
+  est publié. `CreateSlashCommandInput.IsAutocomplete` donne le type 4 ; l'option tapée porte
+  `InteractionOptionInput.Focused`.
 - **`InteractionCreation`** : tout ce dont le payload est projeté, pris sous le verrou du commit :
   l'interaction, l'utilisateur et son adhésion, les permissions de l'invocateur et de l'application, le
-  salon (et ses destinataires en DM), la guilde, les options et les entités résolues. Les trois voies
-  de livraison projettent les mêmes octets depuis elle.
+  salon (et ses destinataires en DM), la guilde, les options et les entités résolues
+  (`InteractionResolved`, dont `Messages` : la cible d'une commande de message, `ResolvedMessage` =
+  `MessageSnapshot` et les utilisateurs que sa projection nomme, lus sous le même verrou). Les trois
+  voies de livraison projettent les mêmes octets depuis elle.
 - **`InteractionCreated`** porte la `Creation` et, dans `Snapshot.Delivery`, la voie
   (`Direct`, `Gateway`, `Http`) ; la Gateway ne traduira que celle de sa voie (M3-08).
 

@@ -9,17 +9,18 @@
 > messages, retrait d'un salon, verrou) dans [`state.md`](state.md), le pipeline REST dans
 > [`rest-pipeline.md`](rest-pipeline.md).
 >
-> Livré : `SlashCommand`, la voie directe (deux transports), la réponse initiale (route de
-> callback et entrée inline), les sept routes à jeton, `InteractionResult` sans `Requests`,
-> `GetResult`, `WaitForAsync`. Le reste est marqué « à implémenter (ID) » (voir la dernière
-> section).
+> Livré : `SlashCommand`, `UserCommand`, `MessageCommand`, `SlashCommand(…).Autocomplete(…)`, la voie
+> directe (deux transports), la réponse initiale (route de callback et entrée inline), les sept routes
+> à jeton, `InteractionResult` sans `Requests`, `GetResult`, `WaitForAsync`. Le reste est marqué « à
+> implémenter (ID) » (voir la dernière section).
 
 ## Types et fichiers
 
 | Type | Fichier | Rôle |
 | --- | --- | --- |
 | `FakeDiscordInteractions` | `Interactions/FakeDiscordInteractions.cs` | API publique : fabrique de requêtes, exécution directe, entrée inline, photographie, attentes |
-| `InteractionRequest`, `SlashCommandRequest` | `InteractionRequest.cs`, `SlashCommandRequest.cs` | requêtes ; elles ne lisent pas l'état avant l'exécution |
+| `InteractionRequest`, `SlashCommandRequest` | `InteractionRequest.cs`, `SlashCommandRequest.cs` | requêtes publiques ; elles ne lisent pas l'état avant l'exécution |
+| `UserCommandRequest`, `MessageCommandRequest`, `AutocompleteRequest` | `ContextMenuCommandRequests.cs`, `AutocompleteRequest.cs` | requêtes **internes**, rendues comme `InteractionRequest` (ADR 0007, API) |
 | `InteractionArguments` | `InteractionArguments.cs` | contrôles d'arguments (`ArgumentException`) : noms, locale, ID non nul, bornes |
 | `InteractionWire` | `InteractionWire.cs` | projection d'une `InteractionCreation` vers `InteractionCreatePayload`, puis octets UTF-8 |
 | `InteractionResult` & co | `InteractionExecution.cs` | résultat public, `InteractionTransport`, `InteractionExecutionOptions`, `InteractionCallbackEntry`, `InteractionModal` |
@@ -39,32 +40,64 @@
 - `SlashCommandRequest` garde les options dans l'ordre d'ajout (`InteractionOptionInput`, un champ
   utile par type). `WithAttachment` copie les octets. `Create` appelle
   `FakeDiscordState.CreateSlashCommandInteraction(CreateSlashCommandInput)`.
+- `UserCommand(name, user, channel, targetUser)` et `MessageCommand(name, user, targetMessage)` :
+  nom vérifié par `InteractionArguments.ValidateContextMenuName` (1 à 32 caractères, casse mixte et
+  espaces permis, pas seulement des blancs), IDs non nuls. Ils appellent
+  `CreateUserCommandInteraction` et `CreateMessageCommandInteraction`.
+- `SlashCommandRequest.Autocomplete(focusedOption, input, type)` rend un `AutocompleteRequest` qui
+  **copie** à l'appel les options déjà ajoutées et la locale, puis ajoute l'option tapée en dernier
+  (`Focused = true`, saisie dans `String`) ; les `With…` ultérieurs sur la commande ne la changent
+  pas. `type` : `String`, `Integer` ou `Double` (les seuls types qui admettent l'autocomplétion,
+  `application-commands.mdx`), sinon `ArgumentOutOfRangeException`. La saisie est vérifiée par
+  `ValidateAutocompleteInput` : chaîne ≤ 6 000 caractères ; entier : vide ou entier invariant dans
+  ±(2^53 − 1) ; nombre : vide ou nombre invariant fini dans ±2^53 (le client n'envoie pas de nombre
+  invalide). `Create` appelle `CreateSlashCommandInteraction` avec `IsAutocomplete = true`.
 - `FakeDiscordInteractions.Materialize` vérifie que la requête vient de ce fake
   (`ArgumentException` sinon), puis `request.Create` (un commit) et `InteractionWire.Serialize`.
 
 ### Contrôles d'état à la création
 
-`CreateSlashCommandInteraction`, sous le verrou et avant toute allocation ; chaque écart est une
-`InvalidOperationException` (faute du test) :
+Sous le verrou et avant toute allocation ; chaque écart est une `InvalidOperationException` (faute
+du test). `CreateSlashCommandInteraction` (commande et autocomplétion) :
 
-1. le fake a une identité de bot ;
+1. le fake a une identité de bot (`InteractionBotIdUnderLock`) ;
 2. le salon existe ; en guilde, le bot en est membre et le salon accepte des messages
    (`ChannelTraits.IsMessageable`) ; un group DM est refusé (installation par l'utilisateur :
    à implémenter, M2-13) ;
 3. l'utilisateur existe, n'est pas le bot, est membre de la guilde (ou participant du DM) ;
-4. au plus 25 options, sans doublon de nom ;
+4. au plus 25 options, sans doublon de nom (l'option tapée d'une autocomplétion compte : la remplir
+   aussi par un `With…` est un doublon) ; une autocomplétion a exactement une option `Focused` ;
 5. chaque option nomme une entité de ce contexte : utilisateur connu ; rôle de la guilde ; salon
    de la guilde (en DM, le DM lui-même) ; un `Mentionable` est un utilisateur, sinon un rôle.
 
-Puis : permissions de l'invocateur et de l'application par `PermissionsUnderLock` (propriétaire
-stocké ou `ADMINISTRATOR` ; overwrites : M4-REST-05), IDs alloués avant toute écriture (commande
-*ad hoc* si besoin, pièces jointes, interaction), jeton, entité indexée par ID et par jeton, fait
-`InteractionCreated`.
+`CreateUserCommandInteraction` : 1, 2, 3, puis la cible est un utilisateur connu du fake, quel qu'il
+soit (le bot et l'invocateur compris, membre de la guilde ou non), comme l'utilisateur d'une option
+`WithUser`.
+
+`CreateMessageCommandInteraction` : 1, puis le message existe dans un salon (`_messages`) ; un
+éphémère (`_ephemeralMessages`) est refusé avec un message qui le dit (hypothèse : le menu Apps
+d'un éphémère n'est pas proposé, à confirmer) ; puis 2 sur **le salon du message**, et 3.
+
+Puis, pour les trois : permissions de l'invocateur et de l'application par
+`InvocationPermissionsUnderLock` → `PermissionsUnderLock` (propriétaire stocké ou `ADMINISTRATOR` ;
+overwrites : M4-REST-05) ; `CommitCommandInteractionUnderLock` alloue les IDs avant toute écriture
+(commande *ad hoc* si besoin, pièces jointes, interaction), pose le jeton, indexe l'entité par ID et
+par jeton et publie `InteractionCreated`.
+
+- **`resolved` d'une commande de menu.** `USER` : `users` = la cible ; `members` = son adhésion
+  partielle (avec `permissions`) si elle est membre de la guilde du salon, **absent** sinon (NetCord
+  indexe `members` par `target_id` dès que la clé existe). `MESSAGE` : `messages` = la cible,
+  projetée par `MessageWire.ToResponse` exactement comme `GET /channels/{id}/messages/{id}` ; les
+  utilisateurs que la projection nomme (auteur, mentions, et ceux du message auquel elle répond)
+  sont lus sous le verrou dans `ResolvedMessage.Users`, la projection hors verrou ne lit pas l'état.
+  Ni `users` ni `members` pour l'auteur (exemple de `application-commands.mdx`).
 
 - **`data.id`.** Une commande enregistrée (`FindRegisteredCommandUnderLock` : guilde du salon
-  d'abord, puis globale) donne son ID ; sinon l'ID est alloué au premier usage et stable par
-  `(nom, type)` (`_adHocCommandIds`). La validation contre le registre (options, types, choix,
-  nom inconnu) est à implémenter (M2-11).
+  d'abord, puis globale) de même nom **et même type** (1, 2 ou 3) donne son ID ; sinon l'ID est
+  alloué au premier usage et stable par `(nom, type)` (`_adHocCommandIds`) : une commande `USER`
+  « inspect » et une commande slash « inspect » ont deux IDs, une autocomplétion a l'ID de sa
+  commande slash. La validation contre le registre (options, types, choix, nom inconnu ; une
+  autocomplétion n'exigera pas les options requises) est à implémenter (M2-11).
 - **Jeton.** `CreateInteractionToken` : base64url de `interaction:{id}:{ordinal}`, sans
   remplissage. Le fake le retrouve par index, jamais en le décodant. Il n'est dans aucun type
   public : le bot le lit sur `interaction.Token`.
@@ -88,10 +121,11 @@ les champs viennent de l'état :
 
 | Champ | Valeur |
 | --- | --- |
-| `id`, `application_id`, `type`, `version` | ID alloué ; application du fake ; `2` pour une commande ; `1` |
+| `id`, `application_id`, `type`, `version` | ID alloué ; application du fake ; `2` pour une commande, `4` pour une autocomplétion ; `1` |
 | `token` | voir ci-dessus |
-| `data` | `id`, `name`, `type` ; `options` : feuilles, sous `SUB_COMMAND` puis `SUB_COMMAND_GROUP` si le chemin les nomme ; absent sans option ; `resolved` absent s'il est vide |
-| `data.resolved` | utilisateurs, membres (avec permissions), rôles, salons (permissions de l'invocateur et de l'application), pièces jointes, chacun une fois, dans l'ordre de première mention |
+| `data` | `id`, `name`, `type` (1, 2 ou 3) ; `options` : feuilles, sous `SUB_COMMAND` puis `SUB_COMMAND_GROUP` si le chemin les nomme ; absent sans option (toujours pour `USER` et `MESSAGE`) ; `resolved` absent s'il est vide ; `target_id` pour `USER` et `MESSAGE` seulement |
+| `data.options[].focused` | `true` sur l'option tapée d'une autocomplétion, **omis** ailleurs ; sa `value` est la saisie, **chaîne JSON quel que soit le type** (hypothèse : l'exemple des docs ne montre qu'une chaîne) |
+| `data.resolved` | utilisateurs, membres (avec permissions), rôles, salons (permissions de l'invocateur et de l'application), pièces jointes, chacun une fois, dans l'ordre de première mention ; cible d'une commande `USER` (utilisateur, membre) ou `MESSAGE` (`messages`) |
 | `guild_id`, `guild`, `guild_locale` | guilde du salon : `id`, `features: []`, `locale` = `preferred_locale` |
 | `channel`, `channel_id` | salon partiel ; en DM sans `name` ni permissions, avec `recipients` ; un salon résolu n'en a pas |
 | `member` ou `user` | membre (avec `permissions`) en guilde ; `user` en DM |
@@ -209,7 +243,8 @@ Effets d'une acceptation, en un commit :
   pièces conservées et ajoutées, `SUPPRESS_EMBEDS`, mentions, `edited_timestamp` et publie
   `MessageEdited` ; un 6 ne change rien. Exercés à partir de M2-05 (pas de requête de composant
   aujourd'hui).
-- **8** : `Choices`. **9** : `Modal`. **1, 12** : acquittement seul ; le 12 rend un
+- **8** : `Choices` (réponse d'une autocomplétion, seul type qu'elle accepte ; `Response` reste `null`,
+  une route à jeton rend `10008`). **9** : `Modal`. **1, 12** : acquittement seul ; le 12 rend un
   `activity_instance.id` déterministe `i-{interaction}-activity`. Aucun fait pour 1, 6, 8, 9, 12.
 
 ## Routes à jeton
@@ -317,7 +352,8 @@ Aucun ne change une décision.
 | Point | Texte de l'ADR | Code |
 | --- | --- | --- |
 | `Requests` de `InteractionResult` | membre public | pas encore livré (M2-03B) |
-| `UserCommand`, `MessageCommand`, `Button`, menus, `ModalSubmit`, `Autocomplete`, `WithLocale` sur les types dérivés | API proposée | seuls `SlashCommand` et ses `With…` existent (M2-04, M2-05) |
+| `Button`, menus, `ModalSubmit`, `WithLocale` sur les types dérivés | API proposée | pas encore livrés (M2-05) |
+| `UserCommand`, `MessageCommand`, `Autocomplete` | rendent `InteractionRequest` | conforme : les classes concrètes sont internes, aucun type public ajouté |
 | `Interaction.Guild` | tâche `M2-10` (à créer) : guilde lue dans une projection partagée avec la Gateway | `guild: null` dans les deux transports |
 | Validation contre le registre | M2-11 | une commande enregistrée ne donne que son `data.id` |
 | Test de réveil sans continuation synchrone | demandé par 07C | non livré (M2-18) |
@@ -338,14 +374,16 @@ Aucun ne change une décision.
 | messages éphémères reçus sous `DIRECT_MESSAGES`, sans `guild_id` ni `member` ; `MESSAGE_DELETE` : extension | documenté (`gateway-events.mdx`), extension non vérifiée | UR-044 |
 | forme du payload (`guild.features`, `context`, `authorizing_integration_owners`, champs de `channel`) | à confirmer | UR-033 |
 | `data.id` : guilde avant globale | à confirmer | UR-049 |
+| `value` de l'option `focused` : chaîne JSON même pour `INTEGER`/`NUMBER` ; option tapée envoyée en dernier | hypothèse (docs : exemple chaîne seul) | à confirmer (point utilisateur M2-04) |
+| commande de message sur un éphémère : refusée localement | hypothèse | à confirmer (point utilisateur M2-04) |
+| `resolved.members` absent quand la cible d'une commande `USER` n'est pas membre ; pas de `users`/`members` pour l'auteur d'une cible `MESSAGE` | d'après les exemples de `application-commands.mdx` | — |
 
 ## À implémenter
 
 - **M2-03B-REST, M2-03B** : crochet de rattachement des requêtes à une interaction et
   `InteractionResult.Requests` (lu avant l'état), réveil par le journal rattaché, ligne
   `harness:interaction-result`.
-- **M2-04** : `UserCommand`, `MessageCommand`, `Autocomplete(focusedOption, input, type)` (une
-  autocomplétion n'exige pas les options requises). **M2-05** : composants (bouton, cinq menus),
+- **M2-05** : composants (bouton, cinq menus),
   `ModalSubmit(opened)` et `ModalSubmit(customId, user, channel)` (chaque champ enveloppé dans un
   `Label`), `WithText`/`WithValues` et les autres champs de modal, `SourceMessageId` ; une
   requête de composant refuse un message éphémère visé par un autre que son destinataire.
@@ -380,7 +418,9 @@ Aucun ne change une décision.
 ## Tests
 
 `tests/Enx.NetCord.Testing.Tests/Interactions/` : `SlashCommandExecutionTests`,
-`SlashCommandOptionTests`, `SlashCommandValidationTests`, `InteractionPayloadTests`,
+`SlashCommandOptionTests`, `SlashCommandValidationTests`, `UserCommandTests`, `MessageCommandTests`,
+`AutocompleteTests` (callback 8 par REST et inline, 26 choix ⇒ `50035`, 4/5/9 refusés `50035`,
+`40060`), `InteractionPayloadTests`,
 `InteractionCallbackTests`, `InteractionCallbackStateTests`, `InteractionResultApiTests`,
 `RejectedCallbacksTests` (dont les réveils de `WaitForAsync`). Gardes :
 `Architecture/RefusalObservationTests` (aucun handler de `Rest/` ne lit la liste des refus),

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Enx.NetCord.Testing.State;
 
 namespace Enx.NetCord.Testing.Interactions;
 
@@ -86,6 +87,58 @@ internal static class InteractionArguments
         }
 
         return name;
+    }
+
+    /// <summary>
+    /// Checks a <c>USER</c> or <c>MESSAGE</c> command name: 1 to 32 characters, mixed case and spaces allowed (<c>application-commands.mdx</c>,
+    /// naming), not only white space.
+    /// </summary>
+    /// <param name="name">The name.</param>
+    /// <param name="parameterName">The parameter name for exceptions.</param>
+    /// <returns>The name.</returns>
+    internal static string ValidateContextMenuName(string name, string parameterName)
+    {
+        ArgumentNullException.ThrowIfNull(name, parameterName);
+
+        if (name.Length is < 1 or > 32)
+        {
+            throw new ArgumentException($"A user or message command name has 1 to 32 characters; '{name}' has {name.Length}.", parameterName);
+        }
+
+        return !string.IsNullOrWhiteSpace(name)
+            ? name
+            : throw new ArgumentException("A user or message command name is not only white space.", parameterName);
+    }
+
+    /// <summary>
+    /// Checks the partial input of an autocompletion against its option type (<c>application-commands.mdx</c>, "Autocomplete": partial strings,
+    /// never invalid numbers; the client validates before sending): a string of at most 6000 characters; for an integer, empty or an integer
+    /// in invariant notation; for a number, empty or a finite number in invariant notation.
+    /// </summary>
+    /// <param name="input">The partial input.</param>
+    /// <param name="type">The option type: <see cref="InteractionOptionType.String"/>, <see cref="InteractionOptionType.Integer"/> or <see cref="InteractionOptionType.Number"/>.</param>
+    /// <param name="parameterName">The parameter name for exceptions.</param>
+    /// <returns>The input.</returns>
+    internal static string ValidateAutocompleteInput(string input, int type, string parameterName)
+    {
+        ArgumentNullException.ThrowIfNull(input, parameterName);
+
+        var valid = type switch
+        {
+            InteractionOptionType.String => input.Length <= MaxStringLength,
+            InteractionOptionType.Integer => input.Length == 0
+                || (long.TryParse(input, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var integer)
+                    && integer is <= MaxSafeInteger and >= -MaxSafeInteger),
+            _ => input.Length == 0
+                || (double.TryParse(input, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number)
+                    && Math.Abs(number) <= MaxNumber),
+        };
+
+        return valid
+            ? input
+            : throw new ArgumentException(type == InteractionOptionType.String
+                ? $"The partial input of a string option has at most {MaxStringLength} characters."
+                : $"'{input}' is not a partial input Discord sends for this option type: the client only sends valid numbers.", parameterName);
     }
 
     /// <summary>Checks a locale against the list Discord accepts.</summary>

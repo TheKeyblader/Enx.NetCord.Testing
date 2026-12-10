@@ -327,6 +327,11 @@ internal sealed class InteractionDataPayload
     [JsonPropertyName("guild_id")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? GuildId { get; init; }
+
+    /// <summary>Gets the user or message a user or message command targets, omitted for a slash command.</summary>
+    [JsonPropertyName("target_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TargetId { get; init; }
 }
 
 /// <summary>An option of the command data: a value, or a subcommand or group with nested options (<c>value</c> and <c>options</c> are exclusive).</summary>
@@ -349,6 +354,11 @@ internal sealed class InteractionDataOptionPayload
     [JsonPropertyName("options")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<InteractionDataOptionPayload>? Options { get; init; }
+
+    /// <summary>Gets <see langword="true"/> for the option an autocompletion is typed in; omitted for every other option.</summary>
+    [JsonPropertyName("focused")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Focused { get; init; }
 }
 
 /// <summary>The entities named by the options, keyed by snowflake string; each map is omitted when empty.</summary>
@@ -378,6 +388,11 @@ internal sealed class InteractionResolvedPayload
     [JsonPropertyName("attachments")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, MessageAttachmentResponse>? Attachments { get; init; }
+
+    /// <summary>Gets the messages: the target of a message command, as the message routes return it.</summary>
+    [JsonPropertyName("messages")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, MessageResponse>? Messages { get; init; }
 }
 
 /// <summary>The JSON kind of an option value: Discord's <c>value</c> is a string, an integer, a double or a boolean (ADR 0006, rule 5).</summary>
