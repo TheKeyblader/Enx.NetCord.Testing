@@ -70,11 +70,18 @@ internal static class ChannelValidators
     internal const int EmojiNameMaxLength = 100;
 
     /// <summary>
-    /// The channel types of the docs (<c>channel.mdx</c>, "Channel Types"): the values the <c>type</c> of a guild channel request may take to pass the
-    /// enumeration check. It is neither the spec's list (UR-004, second run: Discord does not print it) nor what the fake creates or converts to:
-    /// a value inside it that the fake cannot honour is refused in phase 2 (<c>CHANNEL_TYPE_CHANGE_INVALID</c>, <c>BASE_TYPE_CHOICES</c> or <c>50024</c>).
+    /// The enumeration of the <c>type</c> of a channel (the <c>ChannelTypes</c> schema Discord checks, UR-004): the thirteen types of the docs
+    /// (<c>channel.mdx</c>, "Channel Types") plus <c>6</c> and <c>21</c>, which the third run showed to be inside it (7.f, 7.g). A value outside it is
+    /// <c>ENUM_TYPE_COERCE</c>. It is neither the list Discord prints (<see cref="GuildChannelTypes"/>) nor what the fake creates or converts to.
     /// </summary>
-    internal static readonly int[] ChannelTypes = [0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16];
+    internal static readonly int[] ChannelTypes = [0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 15, 16, 21];
+
+    /// <summary>
+    /// The types a guild channel request restricts <c>type</c> to, in the order Discord prints them (UR-004, third run, 7.d, 7.e, 12.g):
+    /// <c>BASE_TYPE_CHOICES</c> "Value must be one of (0, 2, 4, 5, 6, 13, 14, 15, 16, 21)." for a type of <see cref="ChannelTypes"/> that is not in it
+    /// (1, 3, 10, 11, 12), at the update and at the creation, in phase 1. A type inside it that the fake cannot honour is refused in phase 2.
+    /// </summary>
+    internal static readonly int[] GuildChannelTypes = [0, 2, 4, 5, 6, 13, 14, 15, 16, 21];
 
     internal static readonly int[] VideoQualityModes = [1, 2];
     internal static readonly int[] AutoArchiveDurations = [60, 1440, 4320, 10080];
@@ -116,43 +123,29 @@ internal static class ChannelValidators
     }
 
     /// <summary>
-    /// Reads the <c>type</c> of a guild channel request (phase 1), before any other field (UR-004, second run, steps 7.a and 7.b; ADR 0005,
-    /// amendment 05C, revision M1-ADR-05F). Anything that is not one of <see cref="ChannelTypes"/> refuses the request with a <c>50035</c> whose
-    /// tree holds <c>type</c> alone, <c>ENUM_TYPE_COERCE</c>: an integer outside the enumeration or out of range, <c>1e3</c>, <c>99.0</c>, a
-    /// string that is not the decimal writing of one of the thirteen, a boolean, an array, an object. Nothing else of the body is validated then.
-    /// The decimal string of one of the thirteen (<c>"0"</c>) is accepted. Absent and <c>null</c> leave the type unchanged (<c>0</c> at creation).
-    /// It does not reuse <see cref="FormValidation.ReadOptionalInteger"/>, whose <c>NUMBER_TYPE_*</c> codes Discord does not produce here.
-    /// The integer is read with digits only: <c>"00"</c> is accepted as <c>0</c> while <c>"+0"</c> and <c>" 0"</c> are refused. Not observed
-    /// (hypothesis, to settle with MP-UR004C).
+    /// Reads the <c>type</c> of a guild channel request (phase 1; UR-004, second and third runs; ADR 0005, amendment 05C), the first field of both
+    /// validators. The value is read as an <c>int32</c> by <see cref="FormValidation.ReadEnumeration"/> against <see cref="ChannelTypes"/>:
+    /// not an <c>int32</c> (<c>"x"</c>, a boolean, an array, <c>99.0</c>) is <c>NUMBER_TYPE_COERCE</c> "… is not int32.", an <c>int32</c> outside the
+    /// enumeration (<c>99</c>, <c>-1</c>, <c>7</c>) is <c>ENUM_TYPE_COERCE</c>, and the text of a string is read tolerantly (<c>"0"</c>,
+    /// <c>"00"</c>, <c>"+0"</c>, <c>" 0"</c> are <c>0</c>). A type of the enumeration that is not in <see cref="GuildChannelTypes"/> (1, 3, 10, 11, 12) is
+    /// <c>BASE_TYPE_CHOICES</c> with that list. These are errors of the collector like any other: the conversion ones cut the constraints of the
+    /// body (<see cref="FormErrors"/>, UR-074), which is how <c>{"name":"","type":99}</c> reports <c>type</c> alone. Absent and <c>null</c> leave the
+    /// type unchanged (<c>0</c> at creation). It does not reuse <see cref="FormValidation.ReadOptionalInteger"/>, whose messages Discord does
+    /// not produce here.
     /// </summary>
     /// <param name="root">The JSON object.</param>
-    /// <param name="type">The type, or <see langword="null"/> when absent or <c>null</c>.</param>
-    /// <param name="error">The <c>50035</c> that refuses the request when the method returns <see langword="false"/>.</param>
-    /// <returns><see langword="false"/> when the request is refused.</returns>
-    internal static bool TryReadChannelType(JsonElement root, out int? type, [NotNullWhen(false)] out DiscordError? error)
+    /// <param name="errors">The collector.</param>
+    /// <returns>The type, or <see langword="null"/> when absent, <c>null</c> or refused (an error was then added).</returns>
+    internal static int? ReadChannelType(JsonElement root, FormErrors errors)
     {
-        type = null;
-        error = null;
-        if (!root.TryGetProperty("type", out var element) || element.ValueKind == JsonValueKind.Null)
+        var type = FormValidation.ReadEnumeration(root, "type", ChannelTypes, errors);
+        if (type is { } value && !GuildChannelTypes.Contains(value))
         {
-            return true;
+            FormValidation.AddChoices(errors, "type", GuildChannelTypes);
+            return null;
         }
 
-        var shown = element.ValueKind == JsonValueKind.String ? element.GetString()! : element.GetRawText();
-
-        // Digits only: no sign, exponent or fraction. No type of the docs is negative, so refusing a sign loses nothing.
-        if (element.ValueKind is JsonValueKind.Number or JsonValueKind.String
-            && int.TryParse(shown, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
-            && ChannelTypes.Contains(value))
-        {
-            type = value;
-            return true;
-        }
-
-        var errors = new FormErrors();
-        FormValidation.AddEnumCoerce(errors, "type", shown);
-        error = DiscordError.InvalidFormBody(errors);
-        return false;
+        return type;
     }
 
     /// <summary>
@@ -160,7 +153,7 @@ internal static class ChannelValidators
     /// resolved (<see cref="ChannelSchema"/>): the form of the body and what the schema of the spec expresses, in one <c>50035</c>; the rules that
     /// read the channel (<c>type</c> against what it may become, <c>parent_id</c>, the bounds of its type) are judged by the state afterwards.
     /// <list type="bullet">
-    /// <item><description><c>Guild</c> (<c>UpdateGuildChannelRequestPartial</c>): every field is optional; <c>type</c> is read first and alone (<see cref="TryReadChannelType"/>);
+    /// <item><description><c>Guild</c> (<c>UpdateGuildChannelRequestPartial</c>): every field is optional; <c>type</c> is read first (<see cref="ReadChannelType"/>);
     /// <c>name</c> is 1-100 (<see cref="CheckGuildChannelName"/>). The bounds that depend on the type
     /// of the channel (a topic of 1024 outside forum and media, a bitrate or user limit above the type's maximum) are checked by the state. Fields that do not apply
     /// to the channel's type are validated like any other and ignored by the state; <c>available_tags</c>, <c>default_reaction_emoji</c>, <c>default_tag_setting</c> and <c>flags</c> are validated
@@ -193,11 +186,8 @@ internal static class ChannelValidators
                 return errors.IsEmpty ? RestValidation.Valid(privatePatch) : DiscordError.InvalidFormBody(errors);
             }
 
-            // `type` first, alone: a value outside the enumeration cuts the rest of phase 1 (UR-004, second run, 7.a and 7.b).
-            if (!TryReadChannelType(root, out var type, out var typeError))
-            {
-                return typeError;
-            }
+            // `type` first; a conversion error (a type outside the enumeration included) cuts the constraints of the rest, FormErrors (UR-074).
+            var type = ReadChannelType(root, errors);
 
             var name = FormValidation.ReadNullableString(root, "name", errors, out _);
             if (name is not null)
@@ -234,7 +224,7 @@ internal static class ChannelValidators
             var bitrate = FormValidation.ReadOptionalInteger(root, "bitrate", MinBitrate, int.MaxValue, errors);
             var userLimit = FormValidation.ReadOptionalInteger(root, "user_limit", 0, int.MaxValue, errors);
             var rtcRegion = FormValidation.ReadNullableString(root, "rtc_region", errors, out var changeRtcRegion);
-            var videoQualityMode = ReadChoice(root, "video_quality_mode", VideoQualityModes, errors);
+            var videoQualityMode = FormValidation.ReadEnumeration(root, "video_quality_mode", VideoQualityModes, errors);
             var autoArchive = ReadChoice(root, "default_auto_archive_duration", AutoArchiveDurations, errors);
             var threadRateLimit = FormValidation.ReadOptionalInteger(root, "default_thread_rate_limit_per_user", 0, MaxRateLimitPerUser, errors);
             var sortOrder = ReadChoice(root, "default_sort_order", SortOrders, errors);
@@ -295,7 +285,9 @@ internal static class ChannelValidators
         return new ChannelPatch(channelId, name, ChangeIcon: icon.IsSet, IconHash: icon.Value);
     }
 
-    // An integer enumeration of the spec: a value outside it is BASE_TYPE_CHOICES; absent and null give null.
+    // An integer enumeration of the spec that is not a `$ref` to a named enumeration (or not observed as one): a value outside it is
+    // BASE_TYPE_CHOICES; absent and null give null. The fields observed as `$ref` enumerations use FormValidation.ReadEnumeration
+    // (`type`, `video_quality_mode`); the others wait for MP-UR004E.
     internal static int? ReadChoice(JsonElement root, string name, int[] choices, FormErrors errors)
     {
         var value = FormValidation.ReadOptionalInteger(root, name, int.MinValue, int.MaxValue, errors);

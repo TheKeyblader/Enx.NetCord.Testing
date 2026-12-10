@@ -21,7 +21,7 @@ internal sealed partial class FakeDiscordState
     /// <returns>
     /// The channel, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/>,
     /// <see cref="StateFailureKind.MaxGuildChannels"/>, <see cref="StateFailureKind.CannotExecuteOnChannelType"/> (a private channel, or a value that is
-    /// no guild channel the fake models: 14, 10 to 12), <see cref="StateFailureKind.InvalidChannelParent"/>, <see cref="StateFailureKind.ChannelParentNotCategory"/>,
+    /// no guild channel the fake models: 14, and 6 and 21 by hypothesis), <see cref="StateFailureKind.InvalidChannelParent"/>, <see cref="StateFailureKind.ChannelParentNotCategory"/>,
     /// <see cref="StateFailureKind.ChannelCannotHaveParent"/>, <see cref="StateFailureKind.ChannelParentFull"/>,
     /// <see cref="StateFailureKind.InvalidChannelName"/>, <see cref="StateFailureKind.InvalidChannelTopic"/>,
     /// <see cref="StateFailureKind.ChannelBitrateTooHigh"/> or <see cref="StateFailureKind.InvalidChannelUserLimit"/>.
@@ -47,8 +47,8 @@ internal sealed partial class FakeDiscordState
 
             if (!Enum.IsDefined(input.Kind) || ChannelTraits.Of(input.Kind).Family == ChannelFamily.Private)
             {
-                // A type of the docs that is no guild channel the fake models (14 observed; 1, 3, 10 to 12): 400 50024, without an errors tree
-                // (UR-004, second run, 12.b; ADR 0005, amendment 05C, revision M1-ADR-05F). The structural validator already refused the other values.
+                // A type of the guild channel list that the fake does not model (14 observed; 6 and 21, hypotheses): 400 50024, without an errors
+                // tree (UR-004, second run, 12.b). The structural validator already refused the other types (1, 3, 10 to 12: BASE_TYPE_CHOICES).
                 return new StateFailure(StateFailureKind.CannotExecuteOnChannelType, guild.Id);
             }
 

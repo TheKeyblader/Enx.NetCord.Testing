@@ -385,8 +385,10 @@ public sealed class ModifyChannelTests
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
     [Parity("50035")]
-    public async Task SendRequest_PatchWithSeveralInvalidFields_ReportsEachOfThem()
+    public async Task SendRequest_PatchWithSeveralInvalidFields_ReportsTheConversionsAndLeavesOutTheConstraints()
     {
+        // UR-074: a conversion error cuts the constraints (observed for {"name":"","rate_limit_per_user":"x"}, UR-004 third run, 6.j); several
+        // conversions are reported together (extrapolation, MP-UR004E), and so is a `BOOLEAN_TYPE_CONVERT` or a `BASE_TYPE_BAD_TYPE` (idem).
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
@@ -400,7 +402,44 @@ public sealed class ModifyChannelTests
 
         Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(exception, "name")).Code);
         Assert.Equal("BOOLEAN_TYPE_CONVERT", Assert.Single(FieldErrors(exception, "nsfw")).Code);
-        Assert.Equal("NUMBER_TYPE_MIN", Assert.Single(FieldErrors(exception, "rate_limit_per_user")).Code);
+        Assert.False(HasFieldError(exception, "rate_limit_per_user"));
+    }
+
+    [Theory]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
+    [InlineData("""{"name":"","rate_limit_per_user":"x"}""")] // Observed on Discord, 2026-12-06 (UR-004, third run, 6.j).
+    [InlineData("""{"name":"","nsfw":"x"}""")] // Whether BOOLEAN_TYPE_CONVERT cuts: extrapolation (MP-UR004E).
+    public async Task SendRequest_PatchWithAnEmptyNameAndAConversionError_ReportsTheConversionAlone(string body)
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Patch, Json(body), $"/channels/{general.Id}", cancellationToken: Ct));
+
+        Assert.False(HasFieldError(exception, "name"));
+        Assert.True(HasFieldError(exception, body.Contains("nsfw", StringComparison.Ordinal) ? "nsfw" : "rate_limit_per_user"));
+        Assert.Equal("general", discord.State.FindChannel(general.Id)!.Name);
+    }
+
+    [Theory]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
+    [InlineData("""{"nsfw":"true"}""", true)] // Observed on Discord, 2026-12-06 (UR-004, third run, 6.i).
+    [InlineData("""{"nsfw":"false"}""", false)] // Extrapolated from "true" (MP-UR004E).
+    public async Task SendRequest_PatchWithATextBoolean_IsAccepted(string body, bool expected)
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general", options: new() { Nsfw = !expected });
+        using var rest = discord.CreateRestClient();
+
+        using var json = await ReadJsonAsync(
+            rest.SendRequestAsync(HttpMethod.Patch, Json(body), $"/channels/{general.Id}", cancellationToken: Ct),
+            Ct);
+
+        Assert.Equal(expected, json.RootElement.GetProperty("nsfw").GetBoolean());
     }
 
     [Theory]

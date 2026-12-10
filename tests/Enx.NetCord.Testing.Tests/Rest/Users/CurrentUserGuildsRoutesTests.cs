@@ -248,16 +248,21 @@ public sealed class CurrentUserGuildsRoutesTests
     [Fact]
     [Parity("GET /users/@me/guilds")]
     [Parity("50035")]
-    public async Task SendRequest_GetGuildsWithSeveralInvalidParameters_ReportsEachOne()
+    public async Task SendRequest_GetGuildsWithSeveralInvalidParameters_ReportsEachOneAndAConversionCutsTheBounds()
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
+        var constraints = await Assert.ThrowsAsync<RestException>(
             () => rest.SendRequestAsync(HttpMethod.Get, $"/users/@me/guilds", "?limit=0&before=x", cancellationToken: Ct));
+        var conversions = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Get, $"/users/@me/guilds", "?limit=x&before=y", cancellationToken: Ct));
 
-        Assert.Equal("NUMBER_TYPE_MIN", Assert.Single(FieldErrors(exception, "limit")).Code);
-        Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "before")).Code);
+        // UR-074 (extrapolated outside channels, MP-UR004E): the conversion of `before` cuts the bound of `limit`.
+        Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(constraints, "before")).Code);
+        Assert.False(Channels.ChannelsTestSupport.HasFieldError(constraints, "limit"));
+        Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(conversions, "limit")).Code);
+        Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(conversions, "before")).Code);
     }
 
     [Fact]

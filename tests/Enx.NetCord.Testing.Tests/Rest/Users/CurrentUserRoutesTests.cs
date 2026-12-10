@@ -236,8 +236,9 @@ public sealed class CurrentUserRoutesTests
     [Fact]
     [Parity("PATCH /users/@me")]
     [Parity("50035")]
-    public async Task SendRequest_PatchWithInvalidImageAndWrongTypes_ReportsEveryFieldInOneResponse()
+    public async Task SendRequest_PatchWithInvalidImageAndWrongTypes_ReportsTheWrongTypesAndLeavesOutTheImage()
     {
+        // UR-074 (extrapolated outside channels, MP-UR004E): the wrong types are conversion errors and cut the image constraint.
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
@@ -249,8 +250,22 @@ public sealed class CurrentUserRoutesTests
                 cancellationToken: Ct));
 
         Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(exception, "username")).Code);
-        Assert.Equal("IMAGE_INVALID", Assert.Single(FieldErrors(exception, "avatar")).Code);
         Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(exception, "banner")).Code);
+        Assert.False(Channels.ChannelsTestSupport.HasFieldError(exception, "avatar"));
+    }
+
+    [Fact]
+    [Parity("PATCH /users/@me")]
+    [Parity("50035")]
+    public async Task SendRequest_PatchWithAnInvalidImageAlone_ReportsIt()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Patch, Json("""{"avatar":"not-an-image"}"""), $"/users/@me", cancellationToken: Ct));
+
+        Assert.Equal("IMAGE_INVALID", Assert.Single(FieldErrors(exception, "avatar")).Code);
     }
 
     [Fact]

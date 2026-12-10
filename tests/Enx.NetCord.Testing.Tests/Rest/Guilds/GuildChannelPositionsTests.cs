@@ -301,9 +301,22 @@ public sealed class GuildChannelPositionsTests
                 $"/guilds/{guild.Id}/channels",
                 cancellationToken: Ct));
 
+        var constraints = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(
+                HttpMethod.Patch,
+                Json($$"""[{"id":"{{general.Id}}","position":-1},{"position":2}]"""),
+                $"/guilds/{guild.Id}/channels",
+                cancellationToken: Ct));
+
         Assert.Equal(HttpStatusCode.BadRequest, notAnArray.StatusCode);
-        Assert.Equal("NUMBER_TYPE_MIN", Assert.Single(FieldErrors(entries, "0", "position")).Code);
-        Assert.Equal("BASE_TYPE_REQUIRED", Assert.Single(FieldErrors(entries, "1", "id")).Code);
+
+        // The constraints of an entry are reported together while the request holds no conversion error...
+        Assert.Equal("NUMBER_TYPE_MIN", Assert.Single(FieldErrors(constraints, "0", "position")).Code);
+        Assert.Equal("BASE_TYPE_REQUIRED", Assert.Single(FieldErrors(constraints, "1", "id")).Code);
+
+        // ...and the conversion errors of the other entries cut them (UR-074, extrapolated to this route: MP-UR004E).
+        Assert.False(Channels.ChannelsTestSupport.HasFieldError(entries, "0"));
+        Assert.False(Channels.ChannelsTestSupport.HasFieldError(entries, "1"));
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(entries, "2", "id")).Code);
         Assert.Equal("MODEL_TYPE_CONVERT", Assert.Single(FieldErrors(entries, "3")).Code);
         Assert.Equal("BOOLEAN_TYPE_CONVERT", Assert.Single(FieldErrors(entries, "4", "lock_permissions")).Code);

@@ -288,7 +288,9 @@ public sealed class FormValidationTests
     [InlineData("{\"b\":null}", null)]
     [InlineData("{}", null)]
     [InlineData("{\"b\":1}", true)] // Observed on Discord, 2026-12-03 (UR-004, second run, § 6.a): {"nsfw":1} is accepted as true.
-    [InlineData("{\"b\":0}", false)] // Hypothesis, to confirm (MP-UR004C).
+    [InlineData("{\"b\":0}", false)] // Observed on Discord, 2026-12-06 (UR-004, third run, 6.a to 6.h).
+    [InlineData("{\"b\":\"true\"}", true)] // Observed on Discord, 2026-12-06 (UR-004, third run, 6.i): {"nsfw":"true"} is accepted.
+    [InlineData("{\"b\":\"false\"}", false)] // Extrapolated from "true" (MP-UR004E).
     public void ReadOptionalBoolean_ValidOrAbsent_ReturnsTheValue(string body, bool? expected)
     {
         using var document = JsonDocument.Parse(body);
@@ -301,11 +303,12 @@ public sealed class FormValidationTests
     [Theory]
     [InlineData("{\"b\":\"yes\"}")]
     [InlineData("{\"b\":\"x\"}")]
-    [InlineData("{\"b\":\"true\"}")] // Text stays refused: hypothesis, to confirm (MP-UR004C).
-    [InlineData("{\"b\":2}")] // Other numbers: hypothesis, to confirm (MP-UR004C).
+    [InlineData("{\"b\":\"True\"}")] // Other spellings of the text stay refused: extrapolation (MP-UR004E).
+    [InlineData("{\"b\":\"1\"}")]
+    [InlineData("{\"b\":2}")] // Observed on Discord, 2026-12-06 (UR-004, third run, 6.c to 6.h): 2, -1, 1.0 and 1.5 are refused.
     [InlineData("{\"b\":-1}")]
     [InlineData("{\"b\":1.5}")]
-    [InlineData("{\"b\":1.0}")] // Deliberate refusal: only the integers 0 and 1 pass (hypothesis, MP-UR004C).
+    [InlineData("{\"b\":1.0}")]
     [InlineData("{\"b\":{}}")]
     [InlineData("{\"b\":[]}")]
     public void ReadOptionalBoolean_WrongType_AddsBooleanTypeConvert(string body)
@@ -320,6 +323,131 @@ public sealed class FormValidationTests
         Assert.Equal("BOOLEAN_TYPE_CONVERT", FirstCode(tree, "b"));
         Assert.Equal("Must be either true or false.", tree.GetProperty("b").GetProperty("_errors")[0].GetProperty("message").GetString());
     }
+
+    [Theory]
+    [Parity("50035")]
+    [InlineData("{\"e\":1}", 1)]
+    [InlineData("{\"e\":\"2\"}", 2)]
+    [InlineData("{\"e\":null}", null)]
+    [InlineData("{}", null)]
+    public void ReadEnumeration_ValueOfTheEnumerationOrAbsent_ReturnsItWithoutAnError(string body, int? expected)
+    {
+        using var document = JsonDocument.Parse(body);
+        var errors = new FormErrors();
+
+        var value = FormValidation.ReadEnumeration(document.RootElement, "e", [1, 2], errors);
+
+        Assert.Equal(expected, value);
+        Assert.True(errors.IsEmpty);
+    }
+
+    [Theory]
+    [Parity("50035")]
+    [InlineData("{\"e\":99}", "ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value.")] // UR-004, second run, 7.a.
+    [InlineData("{\"e\":-1}", "ENUM_TYPE_COERCE", "Value \"-1\" is not a valid enum value.")]
+    [InlineData("{\"e\":\"99\"}", "ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value.")]
+    [InlineData("{\"e\":\"x\"}", "NUMBER_TYPE_COERCE", "Value \"x\" is not int32.")] // UR-004, third run, 7.c.
+    [InlineData("{\"e\":\"\"}", "NUMBER_TYPE_COERCE", "Value \"\" is not int32.")]
+    [InlineData("{\"e\":99.0}", "NUMBER_TYPE_COERCE", "Value \"99.0\" is not int32.")] // Extrapolated (MP-UR004E).
+    [InlineData("{\"e\":1e3}", "NUMBER_TYPE_COERCE", "Value \"1e3\" is not int32.")]
+    [InlineData("{\"e\":4294967296}", "NUMBER_TYPE_COERCE", "Value \"4294967296\" is not int32.")]
+    [InlineData("{\"e\":true}", "NUMBER_TYPE_COERCE", "Value \"true\" is not int32.")]
+    [InlineData("{\"e\":[1]}", "NUMBER_TYPE_COERCE", "Value \"[1]\" is not int32.")]
+    [InlineData("{\"e\":{}}", "NUMBER_TYPE_COERCE", "Value \"{}\" is not int32.")]
+    public void ReadEnumeration_ValueOutsideTheEnumerationOrNotAnInt32_AddsTheObservedError(string body, string code, string message)
+    {
+        using var document = JsonDocument.Parse(body);
+        var errors = new FormErrors();
+
+        Assert.Null(FormValidation.ReadEnumeration(document.RootElement, "e", [1, 2], errors));
+
+        var tree = ErrorTree(DiscordError.InvalidFormBody(errors));
+        Assert.Equal(code, FirstCode(tree, "e"));
+        Assert.Equal(message, tree.GetProperty("e").GetProperty("_errors")[0].GetProperty("message").GetString());
+    }
+
+    [Theory]
+    [Parity("50035")]
+    [InlineData("{\"e\":\"+1\"}")] // UR-004, third run, 7.j and 7.k: the text of a string is read tolerantly.
+    [InlineData("{\"e\":\" 1\"}")]
+    [InlineData("{\"e\":\"01\"}")]
+    [InlineData("{\"e\":\" 1 \"}")] // Extrapolated (MP-UR004E).
+    public void ReadEnumeration_TolerantStringOfAValue_IsAccepted(string body)
+    {
+        using var document = JsonDocument.Parse(body);
+        var errors = new FormErrors();
+
+        Assert.Equal(1, FormValidation.ReadEnumeration(document.RootElement, "e", [1, 2], errors));
+        Assert.True(errors.IsEmpty);
+    }
+
+    [Fact]
+    [Parity("50035")]
+    public void FormErrors_ConversionErrorAnywhere_LeavesOutEveryOtherError()
+    {
+        // UR-074 (observed on PATCH /channels/{channel_id}, UR-004 third run 6.j): the constraints are cut, those added before the conversion
+        // and those added after it, whatever their path.
+        var errors = new FormErrors();
+        errors.Add("name", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length.");
+        errors.Add("name", "CHANNEL_NAME_INVALID", "Channel name cannot be \"\"");
+        errors.Add("rate_limit_per_user", "NUMBER_TYPE_COERCE", "Value \"x\" is not int.");
+        errors.Add("position", "NUMBER_TYPE_MIN", "int value should be greater than or equal to 0.");
+
+        var tree = ErrorTree(DiscordError.InvalidFormBody(errors));
+
+        Assert.Equal("NUMBER_TYPE_COERCE", FirstCode(tree, "rate_limit_per_user"));
+        Assert.False(tree.TryGetProperty("name", out _));
+        Assert.False(tree.TryGetProperty("position", out _));
+    }
+
+    [Fact]
+    [Parity("50035")]
+    public void FormErrors_SeveralConversionErrors_KeepsAllOfThemInTheOrderAdded()
+    {
+        // Two conversions gathered: extrapolation, to confirm with MP-UR004E.
+        var errors = new FormErrors();
+        errors.Add("nsfw", "BOOLEAN_TYPE_CONVERT", "Must be either true or false.");
+        errors.Add("name", "BASE_TYPE_REQUIRED", "This field is required");
+        errors.Add("rate_limit_per_user", "NUMBER_TYPE_COERCE", "Value \"x\" is not int.");
+
+        var tree = ErrorTree(DiscordError.InvalidFormBody(errors));
+
+        Assert.Equal(["nsfw", "rate_limit_per_user"], tree.EnumerateObject().Select(property => property.Name));
+    }
+
+    [Fact]
+    [Parity("50035")]
+    public void FormErrors_OnlyConstraints_KeepsAllOfThem()
+    {
+        var errors = new FormErrors();
+        errors.Add("name", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length.");
+        errors.Add("position", "NUMBER_TYPE_MIN", "int value should be greater than or equal to 0.");
+
+        var tree = ErrorTree(DiscordError.InvalidFormBody(errors));
+
+        Assert.Equal(["name", "position"], tree.EnumerateObject().Select(property => property.Name));
+    }
+
+    [Theory]
+    [Parity("50035")]
+    [InlineData("NUMBER_TYPE_COERCE", true)]
+    [InlineData("BIGINT_TYPE_COERCE", true)]
+    [InlineData("ENUM_TYPE_COERCE", true)]
+    [InlineData("BOOLEAN_TYPE_CONVERT", true)]
+    [InlineData("MODEL_TYPE_CONVERT", true)]
+    [InlineData("BASE_TYPE_BAD_TYPE", true)]
+    [InlineData("DATE_TYPE_PARSE", true)]
+    [InlineData("NUMBER_TYPE_MIN", false)]
+    [InlineData("NUMBER_TYPE_MAX", false)]
+    [InlineData("BASE_TYPE_BAD_LENGTH", false)]
+    [InlineData("BASE_TYPE_MAX_LENGTH", false)]
+    [InlineData("BASE_TYPE_REQUIRED", false)]
+    [InlineData("BASE_TYPE_CHOICES", false)]
+    [InlineData("BASE_TYPE_ARRAY_UNIQUE", false)]
+    [InlineData("IMAGE_INVALID", false)]
+    [InlineData("CHANNEL_NAME_INVALID", false)]
+    public void FormErrors_IsConversion_ClassifiesTheCodesOfTheFormReaders(string code, bool expected)
+        => Assert.Equal(expected, FormErrors.IsConversion(code));
 
     [Fact]
     public void AddBadType_NestedPath_AddsBaseTypeBadType()

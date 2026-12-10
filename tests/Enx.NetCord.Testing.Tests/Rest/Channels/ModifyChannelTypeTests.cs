@@ -174,12 +174,11 @@ public sealed class ModifyChannelTypeTests
     [InlineData(0, 15)]
     [InlineData(0, 16)]
     [InlineData(0, 5)]
-    [InlineData(0, 1)]
-    [InlineData(0, 3)]
-    [InlineData(0, 10)]
+    [InlineData(0, 6)] // 6 and 21: in the enumeration and in the list, observed on Discord, 2026-12-06 (UR-004, third run, 7.f and 7.g).
+    [InlineData(0, 21)]
     [InlineData(5, 2)]
     [InlineData(5, 15)]
-    [InlineData(5, 1)]
+    [InlineData(5, 6)]
     public async Task SendRequest_PatchTypeOfAChannelThatConvertsToAnotherTypeOfTheDocs_Returns50035BaseTypeChoicesAndChangesNothing(int from, int to)
     {
         await using var discord = FakeDiscord.Create();
@@ -207,8 +206,7 @@ public sealed class ModifyChannelTypeTests
     [InlineData(2, 0)]
     [InlineData(2, 13)]
     [InlineData(2, 14)]
-    [InlineData(2, 1)]
-    [InlineData(2, 10)]
+    [InlineData(2, 6)]
     [InlineData(13, 2)]
     [InlineData(4, 5)]
     [InlineData(4, 0)]
@@ -250,24 +248,15 @@ public sealed class ModifyChannelTypeTests
     [Theory]
     [Parity("PATCH /channels/{channel_id}")]
     [Parity("50035")]
-    [InlineData("99", "99")]
-    [InlineData("21", "21")]
-    [InlineData("6", "6")]
-    [InlineData("-1", "-1")]
-    [InlineData("4294967296", "4294967296")]
-    [InlineData("1e3", "1e3")]
-    [InlineData("99.0", "99.0")]
-    [InlineData("0.0", "0.0")]
-    [InlineData("\"x\"", "x")]
+    [InlineData("99", "99")] // Observed on Discord, 2026-12-03 (UR-004, second run, 7.a and 7.b).
+    [InlineData("-1", "-1")] // The values below are extrapolated (MP-UR004E): an int32 outside the enumeration.
+    [InlineData("7", "7")]
+    [InlineData("22", "22")]
     [InlineData("\"99\"", "99")]
-    [InlineData("\"\"", "")]
-    [InlineData("true", "true")]
-    [InlineData("[1]", "[1]")]
-    [InlineData("{\"a\":1}", "{\"a\":1}")]
-    public async Task SendRequest_PatchWithATypeOutsideTheEnumerationOfTheDocs_Returns50035EnumTypeCoerceAlone(string type, string shown)
+    public async Task SendRequest_PatchWithAnInt32OutsideTheEnumeration_Returns50035EnumTypeCoerceAlone(string type, string shown)
     {
-        // UR-004, second run, 7.a and 7.b (99 and the like observed 2026-12-03; the other malformed values are extrapolated, MP-UR004C): phase 1,
-        // ENUM_TYPE_COERCE with the value quoted, alone in the tree: no NUMBER_TYPE_*, no BASE_TYPE_CHOICES, and the empty name is not judged.
+        // Phase 1, ENUM_TYPE_COERCE with the value quoted, alone in the tree: a conversion error cuts the constraints (UR-074), so the empty
+        // name is not judged.
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
@@ -280,12 +269,81 @@ public sealed class ModifyChannelTypeTests
         Assert.Equal("general", discord.State.FindChannel(general.Id)!.Name);
     }
 
+    [Theory]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
+    [InlineData("\"x\"", "x")] // Observed on Discord, 2026-12-06 (UR-004, third run, 7.c).
+    [InlineData("\"\"", "")] // The values below are extrapolated (MP-UR004E): they are not an int32 either.
+    [InlineData("4294967296", "4294967296")]
+    [InlineData("1e3", "1e3")]
+    [InlineData("99.0", "99.0")]
+    [InlineData("0.0", "0.0")]
+    [InlineData("true", "true")]
+    [InlineData("[1]", "[1]")]
+    [InlineData("{\"a\":1}", "{\"a\":1}")]
+    public async Task SendRequest_PatchWithATypeThatIsNotAnInt32_Returns50035NumberTypeCoerceAlone(string type, string shown)
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await RefusedAsync(rest, general.Id, $$"""{"name":"","type":{{type}}}""");
+
+        var error = Assert.Single(FieldErrors(exception, "type"));
+        Assert.Equal(("NUMBER_TYPE_COERCE", $"Value \"{shown}\" is not int32."), (error.Code, error.Message));
+        Assert.False(HasFieldError(exception, "name"));
+        Assert.Equal("general", discord.State.FindChannel(general.Id)!.Name);
+    }
+
+    [Theory]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
+    [InlineData(1)] // Observed on Discord, 2026-12-06 (UR-004, third run, 7.d and 7.e: 1 and 11).
+    [InlineData(11)]
+    [InlineData(3)] // Extrapolated: in the enumeration, not in the list (MP-UR004E).
+    [InlineData(10)]
+    [InlineData(12)]
+    public async Task SendRequest_PatchWithATypeOfTheEnumerationOutsideTheList_Returns50035BaseTypeChoicesWithTheTenValues(int type)
+    {
+        // The list is the one of the schema, checked in phase 1 whatever the channel, not the "what this channel may be" of phase 2.
+        // Observed on a text channel only (7.d, 7.e); the voice channel (`lounge`) and the other types than 1 and 11: extrapolated (MP-UR004E).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var lounge = guild.VoiceChannel("lounge");
+        using var rest = discord.CreateRestClient();
+
+        foreach (var channel in new[] { general.Id, lounge.Id })
+        {
+            var exception = await RefusedAsync(rest, channel, $$"""{"type":{{type}}}""");
+
+            var error = Assert.Single(FieldErrors(exception, "type"));
+            Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (0, 2, 4, 5, 6, 13, 14, 15, 16, 21)."), (error.Code, error.Message));
+        }
+    }
+
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
     [Parity("50035")]
-    public async Task ModifyGuildChannelAsync_TypeOutsideTheEnumerationWithEveryOtherFieldInvalid_ReportsTheTypeAlone()
+    public async Task SendRequest_PatchWithAnEmptyNameAndATypeOutsideTheList_ReportsBothInOneForm()
     {
-        // UR-004, second run, 7.a: the other fields are not even validated (only type cuts phase 1).
+        // The list of ten values is a constraint of the schema, gathered with the other constraints: hypothesis of order, to confirm (MP-UR004E).
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await RefusedAsync(rest, general.Id, """{"name":"","type":1}""");
+
+        Assert.Equal(["BASE_TYPE_BAD_LENGTH", "CHANNEL_NAME_INVALID"], FieldErrors(exception, "name").Select(error => error.Code));
+        Assert.Equal("BASE_TYPE_CHOICES", Assert.Single(FieldErrors(exception, "type")).Code);
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}")]
+    [Parity("50035")]
+    public async Task ModifyGuildChannelAsync_TypeOutsideTheEnumerationWithOtherConstraintsBroken_ReportsTheTypeAlone()
+    {
+        // UR-004, second run, 7.a: the other fields are not reported; a conversion error cuts the constraints (UR-074, observed for 6.j).
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
@@ -307,16 +365,21 @@ public sealed class ModifyChannelTypeTests
         Assert.False(HasFieldError(exception, "rate_limit_per_user"));
     }
 
-    [Fact]
+    [Theory]
     [Parity("PATCH /channels/{channel_id}")]
-    public async Task SendRequest_PatchWithADecimalStringType_IsAcceptedLikeTheNumber()
+    [InlineData("0")]
+    [InlineData("00")] // Observed on Discord, 2026-12-03 (UR-004, second run).
+    [InlineData("+0")] // Observed on Discord, 2026-12-06 (UR-004, third run, 7.j and 7.k): the string is read tolerantly.
+    [InlineData(" 0")]
+    [InlineData(" 0 ")] // Extrapolated (MP-UR004E).
+    public async Task SendRequest_PatchWithAStringTypeOfTheEnumeration_IsAcceptedLikeTheNumber(string text)
     {
-        // UR-004, second run: the decimal writing of one of the thirteen types is tolerated ("0" is the type of a text channel, a change of nothing).
+        // "0" is the type of a text channel: a change of nothing.
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        using var json = await PatchAsync(rest, general.Id, """{"type":"0","name":"renamed"}""");
+        using var json = await PatchAsync(rest, general.Id, $$"""{"type":"{{text}}","name":"renamed"}""");
 
         Assert.Equal(("renamed", 0), (json.RootElement.GetProperty("name").GetString(), json.RootElement.GetProperty("type").GetInt32()));
     }
@@ -601,7 +664,8 @@ public sealed class ModifyChannelTypeTests
     [InlineData("""{"user_limit":-1}""", "user_limit", "NUMBER_TYPE_MIN", "int value should be greater than or equal to 0.")]
     [InlineData("""{"bitrate":"abc"}""", "bitrate", "NUMBER_TYPE_COERCE", "Value \"abc\" is not int.")]
     [InlineData("""{"rtc_region":5}""", "rtc_region", "BASE_TYPE_BAD_TYPE", "Value must be of type string.")]
-    [InlineData("""{"video_quality_mode":3}""", "video_quality_mode", "BASE_TYPE_CHOICES", "Value must be one of (1, 2).")]
+    [InlineData("""{"video_quality_mode":99}""", "video_quality_mode", "ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value.")] // Observed on Discord, 2026-12-06 (UR-004, third run, 11.f).
+    [InlineData("""{"video_quality_mode":"x"}""", "video_quality_mode", "NUMBER_TYPE_COERCE", "Value \"x\" is not int32.")] // Extrapolated from `type` (MP-UR004E).
     [InlineData("""{"default_auto_archive_duration":61}""", "default_auto_archive_duration", "BASE_TYPE_CHOICES", "Value must be one of (60, 1440, 4320, 10080).")]
     [InlineData("""{"default_thread_rate_limit_per_user":21601}""", "default_thread_rate_limit_per_user", "NUMBER_TYPE_MAX", "int value should be less than or equal to 21600.")]
     [InlineData("""{"default_sort_order":2}""", "default_sort_order", "BASE_TYPE_CHOICES", "Value must be one of (0, 1).")]

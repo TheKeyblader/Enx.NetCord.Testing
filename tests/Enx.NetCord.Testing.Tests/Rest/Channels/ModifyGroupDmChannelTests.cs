@@ -318,12 +318,21 @@ public sealed class ModifyGroupDmChannelTests
         var group = discord.Seed.GroupDMChannel([discord.Seed.User("alice")], "Raid");
         using var rest = discord.CreateRestClient();
 
+        var tooLong = new string('n', 101);
+
         var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(
+                HttpMethod.Patch, Json($$"""{"name":"{{tooLong}}","icon":"not an image"}"""), $"/channels/{group.Id}", cancellationToken: Ct));
+        var wrongType = await Assert.ThrowsAsync<RestException>(
             () => rest.SendRequestAsync(
                 HttpMethod.Patch, Json("""{"name":5,"icon":"not an image"}"""), $"/channels/{group.Id}", cancellationToken: Ct));
 
-        Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(exception, "name")).Code);
+        Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(exception, "name")).Code);
         Assert.Equal("IMAGE_INVALID", Assert.Single(FieldErrors(exception, "icon")).Code);
+
+        // UR-074: the wrong type of `name` is a conversion error and cuts the image constraint.
+        Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(wrongType, "name")).Code);
+        Assert.False(ChannelsTestSupport.HasFieldError(wrongType, "icon"));
     }
 
     [Fact]

@@ -162,14 +162,14 @@ public sealed class FormValidationArrayTests
 
         Assert.True(embed.IsEmpty);
         footer.Add("text", "BASE_TYPE_MAX_LENGTH", "Must be 2048 or fewer in length.");
-        embed.Add(string.Empty, "MODEL_TYPE_CONVERT", "Only dictionaries may be used in a ModelType");
+        embed.Add(string.Empty, "BASE_TYPE_REQUIRED", "This field is required");
 
         Assert.False(embed.IsEmpty);
         Assert.False(footer.IsEmpty);
         Assert.False(errors.IsEmpty);
         var tree = Tree(errors);
         Assert.Equal("BASE_TYPE_MAX_LENGTH", CodeAt(tree, "embeds", "0", "footer", "text"));
-        Assert.Equal("MODEL_TYPE_CONVERT", CodeAt(tree, "embeds", "0"));
+        Assert.Equal("BASE_TYPE_REQUIRED", CodeAt(tree, "embeds", "0"));
         Assert.True(errors.Scope("other").IsEmpty);
     }
 }

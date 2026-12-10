@@ -372,11 +372,20 @@ remonte dans `FormValidation` (ou `Rest/MessageFormReaders.cs` si elle produit u
 - Erreur à la racine : `errors.Add(string.Empty, code, message)` ⇒ `errors._errors`. Un nom de salon de guilde :
   une seule règle, `ChannelValidators.CheckGuildChannelName` ; ne pas ré-appeler `CheckLength` à côté.
 - **`BASE_TYPE_CHOICES`** : un seul écrivain, `FormValidation.AddChoices(errors, path, choices)` ; ne jamais
-  composer le message à la main. **`type` d'un salon** : `ChannelValidators.TryReadChannelType` (seul à couper la
-  phase 1, `ENUM_TYPE_COERCE`) ; ne pas passer par `ReadOptionalInteger` ; un `[Theory]` public ne prend pas un
-  type `internal` (`ChannelKind`) : passer des `int`/`string`. Détail : `rest-validation.md`, « `type` d'un
-  salon de guilde ».
-- Booléen du **corps** : `ReadOptionalBoolean` ; booléen de **query** : `ReadQueryBoolean` ; date ISO 8601 :
+  composer le message à la main. **Champ `$ref` d'énumération** (`type`, `video_quality_mode`) :
+  `FormValidation.ReadEnumeration` (lu comme un `int32` : `NUMBER_TYPE_COERCE`, puis `ENUM_TYPE_COERCE`), jamais
+  `ReadOptionalInteger` ni `ReadChoice` (réservé aux énumérations restreintes non observées comme `$ref` :
+  `BASE_TYPE_CHOICES`). **`type` d'un salon** : `ChannelValidators.ReadChannelType`, lu en premier ; un `[Theory]
+  public` ne prend pas un type `internal` (`ChannelKind`) : passer des `int`/`string`. Détail : `rest-validation.md`,
+  « `type` d'un salon de guilde ».
+- **Une erreur de conversion coupe les contraintes** (UR-074) : le validateur ajoute **toutes** les erreurs qu'il
+  trouve, c'est `FormErrors` qui écarte les erreurs qui ne sont pas des conversions (`FormErrors.IsConversion`,
+  par le code) dès qu'une conversion est présente. Ne pas coder de « return » anticipé pour imiter la coupure ; un
+  test qui réunit une conversion et une contrainte attend la conversion seule, un test qui veut voir plusieurs
+  contraintes n'envoie aucune conversion. Un code d'erreur nouveau se classe dans `IsConversion` (suffixes
+  `_TYPE_COERCE`/`_TYPE_CONVERT` y sont déjà). Détail : `rest-validation.md`, « Coupure par une erreur de
+  conversion ».
+- Booléen du **corps** : `ReadOptionalBoolean` (`true`, `false`, `0`, `1`, `"true"`, `"false"`) ; booléen de **query** : `ReadQueryBoolean` ; date ISO 8601 :
   `FormValidation.TryReadDateTime`, jamais `DateTimeOffset.Parse` ; image de guilde, de rôle ou de membre :
   `GuildValidators.ReadImage` (interne, `Change<string>` avec hash dérivé), pas un second lecteur.
 - **Multipart** : `RestMultipart` est le **seul** parseur (le journal l'utilise aussi, en mode indulgent) ; ne

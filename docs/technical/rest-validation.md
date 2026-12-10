@@ -23,7 +23,7 @@
 | 1 | résolution | 404 code `0` (ou `NotSupportedException` en mode `Strict`), 405 code `0` |
 | 2 | authentification | 401 code `0` |
 | 3 | portée (étape 2 bis), routes qui en déclarent une | `50035` sur l'ID de portée mal formé ; 404 `10003` ; 404 `10004` ; 403 `50001` |
-| 4 | validateur (phase 1) | 400 `50109` ; **un** 400 `50035` qui réunit les erreurs de champ ; 400 `50006` ; `10014` |
+| 4 | validateur (phase 1) | 400 `50109` ; **un** 400 `50035` qui réunit les erreurs de champ (les conversions seules s'il y en a : « Coupure par une erreur de conversion ») ; 400 `50006` ; `10014` |
 | 5 | interception | erreur ou 429 injectés |
 | 6 | opération d'état (phase 2) | **un** refus, le premier dans l'ordre de l'opération |
 
@@ -67,7 +67,8 @@ phase 2 n'a qu'une feuille.
 | `TryReadJsonObject` | un objet JSON | corps absent ou illisible : 400 `50109` ; racine qui n'est pas un objet : `MODEL_TYPE_CONVERT` « Only dictionaries may be used in a ModelType » à la racine |
 | `ReadRouteSnowflake`, `ValidateRouteSnowflake`, `ReadQuerySnowflake`, `TryReadSnowflake` | chiffres décimaux seuls, sur 64 bits ; dans un corps, chaîne ou nombre JSON | `NUMBER_TYPE_COERCE` « Value "abc" is not snowflake. » |
 | `ReadOptionalInteger`, `ReadQueryInteger` | entier JSON ou chaîne numérique, signe permis ; absent et `null` = inchangé | `NUMBER_TYPE_COERCE` « Value "x" is not int. » ; `NUMBER_TYPE_MIN` « int value should be greater than or equal to 0. » ; `NUMBER_TYPE_MAX` « int value should be less than or equal to 21600. » |
-| `ReadOptionalBoolean` (corps) | `true`, `false`, les nombres `1` et `0` ; absent et `null` = inchangé | `BOOLEAN_TYPE_CONVERT` « Must be either true or false. » |
+| `ReadOptionalBoolean` (corps) | `true`, `false`, les nombres `1` et `0`, les chaînes `"true"` et `"false"` ; absent et `null` = inchangé | `BOOLEAN_TYPE_CONVERT` « Must be either true or false. » |
+| `ReadEnumeration` | champ `$ref` d'une énumération (`type`, `video_quality_mode`) : un entier `int32` de l'énumération, ou une chaîne qui se lit comme tel (voir « `type` d'un salon de guilde ») ; absent et `null` = inchangé | pas un `int32` : `NUMBER_TYPE_COERCE` « Value "x" is not int32. » ; un `int32` hors énumération : `ENUM_TYPE_COERCE` « Value "99" is not a valid enum value. » |
 | `ReadQueryBoolean` | `true`, `false` sans casse, `1`, `0` | `BOOLEAN_TYPE_CONVERT` « Must be either true or false. » |
 | `ReadOptionalString`, `ReadNullableString` | une chaîne (et `null` pour la seconde, qui distingue absent de `null`) | `BASE_TYPE_BAD_TYPE` « Value must be of type string. » |
 | `CheckLength` | longueur en points de code dans les bornes | `BASE_TYPE_BAD_LENGTH` « Must be between 1 and 100 in length. » |
@@ -86,12 +87,45 @@ Statut de ces messages :
 | Message | Statut | Point |
 | --- | --- | --- |
 | `NUMBER_TYPE_MIN`, `NUMBER_TYPE_MAX`, `NUMBER_TYPE_COERCE` « … is not int. » | observé (`rate_limit_per_user`) | UR-004 |
-| `BOOLEAN_TYPE_CONVERT` dans un corps ; `1` accepté comme `true`, `0` comme `false` ; autres nombres refusés | observé | UR-004 |
-| chaîne `"true"` refusée dans un corps | démentie le 2026-12-06 (UR-004, 3ᵉ exécution) ; fake non aligné : PAR-ERR-03H | UR-004 |
-| autres chaînes, objets et tableaux refusés dans un corps | hypothèse | UR-004 |
+| `BOOLEAN_TYPE_CONVERT` dans un corps ; `1` accepté comme `true`, `0` comme `false` ; `2`, `-1`, `1.0`, `1.5` refusés | observé (le 2026-12-03 pour `1` et `"x"`, le 2026-12-06 pour le reste, 3ᵉ exécution, 6.a à 6.h) | UR-004 |
+| chaîne `"true"` acceptée comme `true` dans un corps | observé le 2026-12-06 (3ᵉ exécution, 6.i) | UR-004 |
+| chaîne `"false"` acceptée comme `false` | extrapolée de `"true"` ; à confirmer (MP-UR004E) | UR-004 |
+| autres chaînes (`"True"`, `"1"`, `"yes"`), objets et tableaux refusés dans un corps | hypothèse ; à confirmer (MP-UR004E) | UR-004 |
+| `NUMBER_TYPE_COERCE` « … is not int32. » et `ENUM_TYPE_COERCE` pour un champ `$ref` d'énumération | `int32` observé pour `type` (7.c) ; `ENUM_TYPE_COERCE` observé pour `type` (7.a) et `video_quality_mode` (11.f) ; `video_quality_mode` non `int32` : extrapolé (MP-UR004E) ; autres champs `$ref` : non appliqué avant MP-UR004E (voir « `type` d'un salon de guilde ») | UR-004 |
 | `BOOLEAN_TYPE_CONVERT` en query | observé sur trois routes ; extrapolé aux autres paramètres | UR-004 |
 | `BASE_TYPE_BAD_LENGTH` « between 1 and 100 » | observé (nom d'un salon de guilde) | UR-004 |
 | `IMAGE_INVALID`, `BASE_TYPE_BAD_TYPE` pour `icon` ; `DATE_TYPE_PARSE` ; `BASE_TYPE_ARRAY_UNIQUE` | hypothèses | UR-022 ; [`errors.md`](../parity/errors.md) |
+
+## Coupure par une erreur de conversion
+
+Règle générale de toutes les routes (UR-074, validée le 2026-12-06), portée par `FormErrors` et non par
+les validateurs : un validateur ajoute **toutes** les erreurs qu'il trouve, `FormErrors.Root` (l'arbre
+`errors` du `50035`) en omet certaines.
+
+- `FormErrors.IsConversion(code)` classe chaque erreur par son code. Conversions : les codes en
+  `*_TYPE_COERCE` (`NUMBER`, `BIGINT`, `ENUM`) et `*_TYPE_CONVERT` (`BOOLEAN`, `MODEL`), `BASE_TYPE_BAD_TYPE`
+  et `DATE_TYPE_PARSE`. Tout le reste est une contrainte : `NUMBER_TYPE_MIN`/`MAX`, `BASE_TYPE_BAD_LENGTH`,
+  `BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_REQUIRED`, `BASE_TYPE_CHOICES`, `BASE_TYPE_ARRAY_UNIQUE`,
+  `IMAGE_INVALID`, `CHANNEL_NAME_INVALID`, les codes de commandes…
+- Dès que le collecteur (vues `Scope` comprises : un seul arbre) contient une conversion, **toutes** les
+  contraintes en sont absentes, celles ajoutées avant comme après, à tout chemin. Toutes les conversions
+  restent, dans l'ordre où elles ont été ajoutées. `IsEmpty` ne dépend pas de la coupure.
+- Les refus qui ne passent pas par `FormErrors` (`50109`, `MODEL_TYPE_CONVERT` à la racine, un
+  refus de phase 2) ne sont pas touchés.
+
+| Cas | Réponse | Statut |
+| --- | --- | --- |
+| `{"name":"","rate_limit_per_user":"x"}` au `PATCH` d'un salon | `rate_limit_per_user` `NUMBER_TYPE_COERCE`, seul | observé le 2026-12-06 (UR-004, 3ᵉ exécution, 6.j) |
+| `{"name":"","type":99}` | `type` `ENUM_TYPE_COERCE`, seul | observé le 2026-12-03 (UR-004, 2ᵉ exécution, 7.b) |
+| deux conversions (`{"nsfw":"x","rate_limit_per_user":"x"}`) | les deux sont rendues | extrapolation (UR-074 ; MP-UR004E) |
+| `BOOLEAN_TYPE_CONVERT` coupe-t-il (`{"name":"","nsfw":"x"}`) | oui, comme les autres conversions | extrapolation (UR-074 ; MP-UR004E) |
+| toute autre route (`POST /guilds/{guild_id}/channels`, `/users/@me`, `PATCH …/roles`, `PUT …/recipients/…`, `GET /users/@me/guilds`…) | même règle | extrapolé hors salons (UR-074 ; MP-UR004E) |
+| `BASE_TYPE_CHOICES` du `type` d'un salon avec une contrainte (`{"name":"","type":1}`) | les deux, réunis | extrapolation de l'ordre (MP-UR004E) |
+
+Conséquence pour les tests et les futurs validateurs : une requête qui veut **plusieurs** contraintes
+n'envoie aucune conversion ; une requête qui mêle les deux attend la conversion seule. Un code d'erreur
+nouveau qui est une conversion se termine par `_TYPE_COERCE` ou `_TYPE_CONVERT`, sinon il s'ajoute à
+`IsConversion`.
 
 ## `BASE_TYPE_CHOICES` et `FormatChoices`
 
@@ -132,9 +166,11 @@ length. » (borne de la spec ; message déduit de l'observé « between 1 and 10
 Schéma `Guild`, dans l'ordre de lecture :
 
 1. corps illisible ou qui n'est pas un objet : `50109`, `50035` ;
-2. **`type`**, par `ChannelValidators.TryReadChannelType` (plus bas) : hors énumération, le
-   validateur rend tout de suite un `50035` qui ne porte que `type` ; aucun autre champ n'est lu ;
-3. tout le reste, réuni dans un seul `50035` :
+2. **`type`**, par `ChannelValidators.ReadChannelType` (plus bas), premier champ lu ; ses erreurs
+   rejoignent le collecteur comme celles des autres champs ;
+3. tout le reste. Toutes les erreurs de champ sont réunies dans **un seul** `50035` par `FormErrors` ;
+   s'il y a une erreur de conversion, seules les conversions sont rendues (« Coupure par une erreur de
+   conversion »). Champs :
 
 | Champ | Règle de phase 1 |
 | --- | --- |
@@ -147,16 +183,20 @@ Schéma `Guild`, dans l'ordre de lecture :
 | `bitrate` | entier ≥ 8000 |
 | `user_limit` | entier ≥ 0 |
 | `rtc_region` | chaîne nullable |
-| `video_quality_mode` | `ReadChoice` parmi `(1, 2)` |
+| `video_quality_mode` | `ReadEnumeration` parmi `(1, 2)` : hors énumération, `ENUM_TYPE_COERCE` |
 | `default_auto_archive_duration` | `ReadChoice` parmi `(60, 1440, 4320, 10080)` |
 | `default_sort_order` | `ReadChoice` parmi `(0, 1)` ; `null` l'efface |
 | `default_forum_layout` | `ReadChoice` parmi `(0, 1, 2)` |
 | `flags`, `default_tag_setting`, `default_reaction_emoji`, `available_tags` | validés, puis ignorés (M4-REST-01) |
 | `permission_overwrites` | ni validé ni appliqué (M4-REST-05) |
 
-- `ReadChoice` lit un entier puis ajoute `BASE_TYPE_CHOICES` avec la liste ; ces erreurs sont
-  réunies au reste. Démenti le 2026-12-06 pour `video_quality_mode` (UR-004, 3ᵉ exécution) ; fake
-  non aligné : PAR-ERR-03H. Les trois autres énumérations ne sont pas observées.
+- Règle de lecture des énumérations : un champ qui est un `$ref` à une énumération se lit par
+  `FormValidation.ReadEnumeration` (`ENUM_TYPE_COERCE`), une énumération restreinte (liste plus
+  courte que l'énumération) par `BASE_TYPE_CHOICES`. `video_quality_mode` est un `$ref` : observé le
+  2026-12-06 (UR-004, 3ᵉ exécution, 11.f : `99` ⇒ `ENUM_TYPE_COERCE`, et non `BASE_TYPE_CHOICES (1, 2)`). Les
+  trois autres (`default_auto_archive_duration`, `default_sort_order`, `default_forum_layout`) et les entiers de
+  `PATCH /guilds/{guild_id}` restent lus par `ChannelValidators.ReadChoice` (un entier puis
+  `BASE_TYPE_CHOICES` avec la liste, erreur réunie au reste) : non observés, à aligner après MP-UR004E.
 - Un champ hors de la famille du salon (`bitrate` sur un salon texte) est validé comme les autres,
   puis ignoré par l'état.
 - La borne de `topic` à 1024, les plafonds de `bitrate` et de `user_limit` dépendent du type : ils
@@ -193,35 +233,52 @@ contre le nouveau type.
 
 ## `type` d'un salon de guilde
 
-`ChannelValidators.ChannelTypes` est l'énumération de la phase 1 : les treize types de salon des
-docs, `0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16`. Ce n'est ni la liste du schéma de la spec, ni
-ce que le fake sait créer ou convertir.
+Deux listes, qu'il ne faut pas confondre :
 
-`TryReadChannelType(root, out type, out error)`, appelé par `ValidateChannelPatch` (schéma `Guild`)
-et par `GuildValidators.ValidateCreateGuildChannel`, juste après la lecture de l'objet JSON :
+- `ChannelValidators.ChannelTypes` est **l'énumération** du schéma `ChannelTypes` que Discord contrôle :
+  `0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 15, 16, 21` (les treize types des docs, plus 6 et 21 que la
+  3ᵉ exécution d'UR-004 a placés dedans, 7.f et 7.g). Un entier `int32` hors de cette liste est
+  `ENUM_TYPE_COERCE` ;
+- `ChannelValidators.GuildChannelTypes` est **la liste restreinte** que Discord imprime pour un type de
+  l'énumération qui n'est pas permis à un salon de guilde : `(0, 2, 4, 5, 6, 13, 14, 15, 16, 21)`, dix
+  valeurs, la même au `PATCH` et à la création (7.d, 7.e, 12.g).
+
+Aucune des deux n'est ce que le fake sait créer (0, 2, 4, 5, 13, 15, 16) ni convertir.
+
+`ChannelValidators.ReadChannelType(root, errors)`, appelé par `ValidateChannelPatch` (schéma `Guild`) et
+par `GuildValidators.ValidateCreateGuildChannel` comme **premier** champ lu, ajoute ses erreurs au
+collecteur et rend le type, ou `null` s'il est absent, `null` ou refusé (`0` à la création quand il est
+absent). `FormValidation.ReadEnumeration` lit le champ comme un `int32` :
 
 - absent ou `null` : pas de changement de type (`0` à la création) ;
-- un nombre ou une chaîne écrits en chiffres décimaux seuls, dont la valeur est l'un des treize :
-  accepté (`"0"` et `"00"` passent ; `"+0"` et `" 0"` sont refusés) ;
-- tout le reste (`99`, `4294967296`, `1e3`, `99.0`, `"x"`, booléen, tableau, objet) :
-  `ENUM_TYPE_COERCE`, **seul** dans l'arbre. La valeur citée est le texte de la chaîne, ou le JSON
-  brut. `type` ne produit aucun `NUMBER_TYPE_*` ;
+- une chaîne ou un nombre dont le texte se lit comme un entier `int32` par `int.TryParse` avec
+  espaces avant et après et signe (`"0"`, `"00"`, `"+0"`, `" 0"`, `" 0 "`) : valeur lue (observés :
+  `"00"`, `"+0"`, `" 0"` ; l'espace après et `"-0"` sont des extrapolations) ;
+- le reste, qui n'est pas un `int32` (`"x"`, `""`, `99.0`, `1e3`, `4294967296`, booléen, tableau,
+  objet) : `NUMBER_TYPE_COERCE` « Value "x" is not int32. », la valeur citée étant le texte de la
+  chaîne ou le JSON brut (observé pour `"x"` ; les autres valeurs : extrapolation) ;
+- un `int32` hors de `ChannelTypes` (`99`, `-1`, `7`, `"99"`) : `ENUM_TYPE_COERCE` ;
+- un `int32` de `ChannelTypes` hors de `GuildChannelTypes` (1, 3, 10, 11, 12) : `BASE_TYPE_CHOICES`
+  avec les dix valeurs, **pour tout salon** (le contrôle ne lit pas l'état ; observé sur un salon texte
+  seulement, 7.d et 7.e : salons non texte, extrapolé, MP-UR004E) ;
 - les schémas `Dm` et `GroupDm` ne lisent pas `type`.
 
-Seul `type` coupe ainsi la phase 1 : `FormErrors` ne classe pas les erreurs, et une autre erreur de
-conversion (`NUMBER_TYPE_COERCE`, `BOOLEAN_TYPE_CONVERT`) reste réunie aux contraintes (E17,
-démentie : PAR-ERR-03H).
-Un `type` hors énumération ne consomme pas de règle `Intercept`.
+Les deux premières familles d'erreurs sont des **conversions** : elles coupent les contraintes du reste
+du corps (« Coupure par une erreur de conversion »), ce qui rend `{"name":"","type":99}` avec `type`
+seul. `BASE_TYPE_CHOICES` est une contrainte : `{"name":"","type":1}` rend `name` **et** `type`
+(extrapolation de l'ordre, MP-UR004E). Une requête refusée ici ne consomme pas de règle `Intercept`.
 
 | Cas | Réponse | Phase | Statut |
 | --- | --- | --- | --- |
-| `type` hors énumération, au `PATCH` et à la création | 400 `50035`, `type` : `ENUM_TYPE_COERCE` « Value "99" is not a valid enum value. », seul | 1, avant tout autre champ | observé au `PATCH` pour 99 (UR-004) ; création, valeur non entière, lecture des chaînes : E14 |
+| `type` entier hors énumération, au `PATCH` et à la création | 400 `50035`, `type` : `ENUM_TYPE_COERCE` « Value "99" is not a valid enum value. », seul s'il n'y a pas d'autre conversion | 1 | observé au `PATCH` pour 99 (UR-004, 2ᵉ exécution) ; `-1`, `7`, création : E14 |
+| `type` qui n'est pas un `int32` | 400 `50035`, `type` : `NUMBER_TYPE_COERCE` « Value "x" is not int32. » | 1 | observé pour `"x"` au `PATCH` (UR-004, 3ᵉ exécution, 7.c) ; autres valeurs, création : E14 |
+| `type` de l'énumération hors des dix valeurs (1, 3, 10, 11, 12), au `PATCH` et à la création | 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of (0, 2, 4, 5, 6, 13, 14, 15, 16, 21). » | 1, réuni avec les autres contraintes | observé pour 1 et 11 au `PATCH` d'un salon texte, pour 1 à la création (UR-004, 3ᵉ exécution, 7.d, 7.e, 12.g) ; 3, 10, 12, salons non texte, ordre de la réunion : extrapolé (E14, MP-UR004E) |
 | `PATCH`, `type` absent, `null` ou égal au type courant | 200, inchangé | — | observé pour un salon texte (UR-004) ; autres salons : E15 |
-| `PATCH`, salon **texte**, tout autre type de l'énumération (5 compris) | 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of (0,). » | 2 | observé pour 2 et 5 dans une guilde sans `NEWS` (UR-004, UR-065) ; autres valeurs : E14 |
+| `PATCH`, salon **texte**, tout autre type des dix valeurs (5, 6, 21 compris) | 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of (0,). » | 2 | observé pour 2, 5, 6 et 21 dans une guilde sans `NEWS` (UR-004, UR-065, 3ᵉ exécution 7.f et 7.g) ; autres valeurs : E14 |
 | `PATCH`, salon d'**annonces**, `type` 0 | 200, converti en texte ; à sens unique | 2 | choix du fake (E18, UR-067) |
-| `PATCH`, salon d'**annonces**, tout autre type de l'énumération | 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of (0, 5). » | 2 | choix du fake (E18, UR-067) |
-| `PATCH`, salon qui ne se convertit jamais (voix, stage, catégorie, forum, media), tout autre type de l'énumération | 400 `50035`, `type` : `CHANNEL_TYPE_CHANGE_INVALID` « This channel's type cannot be changed » (sans point final) | 2 | observé pour un salon vocal (UR-004) ; les quatre autres : E15 |
-| création, type de l'énumération que le fake ne crée pas : 1, 3, 10, 11, 12, 14 | 400 `50024` « Cannot execute action on this channel type », sans arbre `errors` | 2, après la forme | observé pour 14 (UR-004) ; autres valeurs et ordre : E16 |
+| `PATCH`, salon d'**annonces**, tout autre type des dix valeurs | 400 `50035`, `type` : `BASE_TYPE_CHOICES` « Value must be one of (0, 5). » | 2 | choix du fake (E18, UR-067) |
+| `PATCH`, salon qui ne se convertit jamais (voix, stage, catégorie, forum, media), tout autre type des dix valeurs | 400 `50035`, `type` : `CHANNEL_TYPE_CHANGE_INVALID` « This channel's type cannot be changed » (sans point final) | 2 | observé pour un salon vocal (UR-004) ; les quatre autres : E15 |
+| création, type des dix valeurs que le fake ne crée pas : 14, 6, 21 | 400 `50024` « Cannot execute action on this channel type », sans arbre `errors` | 2, après la forme | observé pour 14 (UR-004, 2ᵉ exécution) ; 6 et 21, ordre : E16 |
 | création, type 5 | 201 | — | écart assumé (E19, UR-066) |
 
 - La liste de `BASE_TYPE_CHOICES` est « ce que ce salon peut être » : son type courant et les
@@ -262,7 +319,7 @@ extrapolation (UR-009, UR-010).
 Validateur : `GuildValidators.ValidateCreateGuildChannel` (schéma `CreateGuildChannelRequest`).
 Opération : `FakeDiscordState.CreateGuildChannel`.
 
-- Phase 1 : ID de guilde ; corps ; `type` d'abord (`TryReadChannelType`) ; puis, réunis : `name`
+- Phase 1 : ID de guilde ; corps ; `type` d'abord (`ReadChannelType`) ; puis, réunis : `name`
   requis (`BASE_TYPE_REQUIRED`) et jugé par `CheckGuildChannelName`, et les mêmes champs et bornes
   que le `PATCH` ; `permission_overwrites` n'est jugé que pour son type et sa taille.
 - Phase 2, dans l'ordre : accès à la guilde ; 500 salons ⇒ 400 `30013` « Maximum number of guild
@@ -587,10 +644,10 @@ Les identifiants O et E sont ceux que citent le code, les tests et les matrices 
 | E11 | `type` hors énumération : phase 1, `BASE_TYPE_CHOICES` avec la liste de la spec | démentie le 2026-12-03 (UR-004, 2ᵉ exécution) : phase 1 confirmée, mais `ENUM_TYPE_COERCE`, seul et sans liste : tableau de `type`, E14 | UR-004 |
 | E12 | `CHANNEL_NAME_INVALID` à la création d'un salon | observé | UR-004 |
 | E13 | une requête refusée compte dans son bucket | observé ; non modélisé (M6-02) | UR-004 |
-| E14 | `ENUM_TYPE_COERCE` à la création et pour un `type` non entier ; énumération = types des docs (1, 3, 10, 11, 12 la passent ; 6 et 21 n'en sont pas) ; `"00"` accepté, `"+0"` et `" 0"` refusés | observé à la création ; démentie le 2026-12-06 (UR-004, 3ᵉ exécution) pour un `type` non numérique, pour 6 et 21, pour la lecture des chaînes et pour la réponse à 1 et 11 ; fake non aligné : PAR-ERR-03H | UR-004 |
+| E14 | `type` : `ENUM_TYPE_COERCE` pour un `int32` hors de l'énumération (quinze types : les treize des docs, 6 et 21) ; `NUMBER_TYPE_COERCE` « … is not int32. » pour ce qui n'est pas un `int32` ; `BASE_TYPE_CHOICES` avec dix valeurs pour 1, 3, 10, 11, 12 ; chaîne lue avec tolérance (`"00"`, `"+0"`, `" 0"`) | observé : `99` (2026-12-03) ; `"x"`, 1, 11 (salon texte), 6, 21, `"+0"`, `" 0"`, `"00"` et la liste de dix valeurs au `PATCH`, 1 à la création (2026-12-06, 3ᵉ exécution). Extrapolé (MP-UR004E) : `99.0`, `1e3`, hors `int32`, booléen, tableau, objet ⇒ `NUMBER_TYPE_COERCE` ; 3, 10, 12 et les salons non texte ⇒ liste de dix valeurs ; `" 0 "`, `"-0"` ; création de `type` : mêmes règles que le `PATCH` | UR-004 |
 | E15 | `CHANNEL_TYPE_CHANGE_INVALID` pour stage, catégorie, forum, media ; en phase 2, seul ; type courant d'un salon non convertible accepté | observé pour un salon vocal (phase 2, type courant accepté) ; les quatre autres types : extrapolation | UR-004, UR-010 |
-| E16 | création : `50024` pour 1, 3, 10, 11, 12 ; `50024` après un `50035` de forme | ordre observé ; démentie le 2026-12-06 (UR-004, 3ᵉ exécution) pour le type 1 ; fake non aligné : PAR-ERR-03H | UR-004 |
-| E17 | seul `type` coupe la phase 1 ; les autres erreurs de conversion restent réunies aux contraintes | démentie le 2026-12-06 (UR-004, 3ᵉ exécution) ; règle étendue à toutes les routes (UR-074) ; fake non aligné : PAR-ERR-03H | UR-004, UR-074 |
+| E16 | création : `50024` pour 14, et par hypothèse pour 6 et 21 (types des dix valeurs que le fake ne crée pas) ; `50024` après un `50035` de forme | observé : `50024` pour 14 et l'ordre ; 1 ⇒ `BASE_TYPE_CHOICES` (2026-12-06, 3ᵉ exécution, 12.g), non `50024` ; extrapolé : 3, 10, 11, 12 ⇒ `BASE_TYPE_CHOICES` ; hypothèse : `50024` pour 6 et 21 | UR-004 |
+| E17 | conversion coupe les contraintes de toute la phase 1 (« Coupure par une erreur de conversion ») | observé pour `PATCH /channels/{channel_id}` le 2026-12-06 (UR-004, 3ᵉ exécution, 6.j : E17 « seul `type` coupe » démentie) ; règle étendue à toutes les routes (UR-074), extrapolée hors salons et à la création | UR-004, UR-074 |
 | E18 | salon d'annonces : liste `(0, 5)`, 5 → 0 accepté ; le salon devenu texte annonce `(0,)` | choix du fake | UR-067 ; UR-010 |
 | E19 | création d'un type 5 dans une guilde sans `NEWS` : le fake crée le salon | écart assumé | UR-066 ; UR-010 |
 
@@ -619,7 +676,7 @@ voient par REST que pour 5 → 0 ; la conversion 0 → 5 est couverte par les te
 | --- | --- |
 | PAR-ERR-03C | portée des 19 routes sous `/channels/{channel_id}/…` ; ordre de leurs refus d'après UR-011 et UR-014 : forme des ID du chemin et de la query, puis salon, puis message, puis forme de l'emoji (E1, E3, E4, E7) |
 | PAR-ERR-03D | portée des 27 routes sous `/guilds/{guild_id}`, dont `POST /guilds/{guild_id}/channels` |
-| PAR-ERR-03H | `type`, booléens, énumérations et coupure par une erreur de conversion, d'après la troisième exécution d'UR-004 et UR-074 (E14, E16, E17) |
+| MP-UR004E | scénario de sonde réaligné ; limites des observations de PAR-ERR-03H : deux conversions réunies, `BOOLEAN_TYPE_CONVERT` qui coupe, `"false"`/`"True"`/`"1"`/`"yes"`, liste de dix valeurs réunie avec la forme, bornes de l'énumération, `type` non numérique, chaînes `"-0"`/`" 0 "`/`"0_0"`/`"0.0"`, créations de 3, 6, 11, 21, autres champs `$ref` (`ReadChoice` à passer à `ReadEnumeration` seulement après observation), coupure à la création |
 | PAR-REST-02A | code de champ d'un parent donné à une catégorie, d'après UR-008 (lot A) |
 | PAR-ERR-05A | statut de `10014` au `PUT` (tableau plus haut) |
 | M4-REST-10 | contrôles par `features` : `NEWS` (conversion et création du type 5), Community (type 13) |
@@ -627,9 +684,9 @@ voient par REST que pour 5 → 0 ; la conversion 0 → 5 est couverte par les te
 | M4-REST-05 | `permission_overwrites`, `lock_permissions` ; place du contrôle `50013` |
 | M6-02 | quotas : contrôle des buckets avant la portée (E13) |
 
-## Sondes du 2026-12-06 : fake à aligner
+## Sondes du 2026-12-06 : fake à aligner (UR-011, UR-014, UR-008)
 
-Les statuts de ce fichier tiennent compte des sondes du 2026-12-06 ; les réponses décrites restent
-celles que le fake rend aujourd'hui. Trois tâches de code l'alignent et réécrivent ici, dans la
-même tâche, les règles, les messages et les statuts qu'elles changent : PAR-ERR-03H (UR-004,
-troisième exécution ; UR-074), PAR-ERR-03C (UR-011, UR-014) et PAR-REST-02A (UR-008).
+Les statuts de ce fichier tiennent compte des sondes du 2026-12-06. Les observations d'UR-004
+(troisième exécution) et la règle d'UR-074 sont déjà reflétées dans le fake. Deux tâches de code
+alignent encore le reste et réécrivent ici, dans la même tâche, les règles, les messages et les
+statuts qu'elles changent : PAR-ERR-03C (UR-011, UR-014) et PAR-REST-02A (UR-008).
