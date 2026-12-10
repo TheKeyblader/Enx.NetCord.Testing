@@ -29,7 +29,7 @@ internal sealed class FakeGatewaySession
         ShardCount = shardCount;
         Intents = intents;
         Bound = bound;
-        Shape = new Dispatch.GatewaySessionShape(intents, largeThreshold);
+        Shape = Dispatch.GatewaySessionShape.Of(intents, largeThreshold);
     }
 
     /// <summary>Gets the order of the session in the fake.</summary>
@@ -50,7 +50,7 @@ internal sealed class FakeGatewaySession
     /// <summary>Gets the intents sent in IDENTIFY.</summary>
     public GatewayIntents Intents { get; }
 
-    /// <summary>Gets what changes the payloads this session receives: its intents and its <c>large_threshold</c>.</summary>
+    /// <summary>Gets what changes the payloads this session receives: the intents that shape a payload and its <c>large_threshold</c>.</summary>
     public Dispatch.GatewaySessionShape Shape { get; }
 
     /// <summary>Gets the barrier of IDENTIFY: facts numbered at or below it are already in the projection and are ignored for this session.</summary>

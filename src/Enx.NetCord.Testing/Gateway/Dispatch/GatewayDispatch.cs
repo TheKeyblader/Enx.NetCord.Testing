@@ -31,7 +31,23 @@ internal sealed record GatewayDispatch(string EventName, ulong? GuildId, ReadOnl
     public ReadOnlyMemory<byte> DataFor(GatewaySessionShape shape) => Shape is { } f ? f(shape) : Data;
 }
 
-/// <summary>What a session sent in IDENTIFY that changes the payload it receives.</summary>
-/// <param name="Intents">The session's intents (<c>GUILD_PRESENCES</c> decides the <c>members</c> of <c>GUILD_CREATE</c>).</param>
+/// <summary>
+/// What a session sent in IDENTIFY that changes the payload it receives. The pump computes a shaped <c>d</c> once per distinct value, so
+/// it keeps only what shapes a payload: build it with <see cref="Of"/>.
+/// </summary>
+/// <param name="Intents">The session's intents that shape a payload (<see cref="ShapingIntents"/>).</param>
 /// <param name="LargeThreshold">The session's <c>large_threshold</c>, 50 to 250.</param>
-internal readonly record struct GatewaySessionShape(GatewayIntents Intents, int LargeThreshold);
+internal readonly record struct GatewaySessionShape(GatewayIntents Intents, int LargeThreshold)
+{
+    /// <summary>
+    /// The intents that change a payload: <c>GUILD_PRESENCES</c> decides the <c>members</c> of <c>GUILD_CREATE</c>. M3-04 adds
+    /// <c>MESSAGE_CONTENT</c>.
+    /// </summary>
+    public const GatewayIntents ShapingIntents = GatewayIntents.GuildPresences;
+
+    /// <summary>Creates the shape of a session, keeping only the intents that change a payload.</summary>
+    /// <param name="intents">The intents of IDENTIFY.</param>
+    /// <param name="largeThreshold">The <c>large_threshold</c>, 50 to 250.</param>
+    /// <returns>The shape.</returns>
+    public static GatewaySessionShape Of(GatewayIntents intents, int largeThreshold) => new(intents & ShapingIntents, largeThreshold);
+}

@@ -343,9 +343,9 @@ public sealed class GuildCreateTests
     }
 
     [Fact]
-    public async Task Identify_LargeThresholdOutOfRange_IsClampedTo50To250()
+    public async Task Identify_LargeThresholdBelow50_IsClampedTo50()
     {
-        // Hypothesis: an integer outside 50-250 is clamped rather than refused.
+        // Hypothesis to confirm (UR-083): an integer below 50 is clamped rather than refused.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var connection = await GatewayTestSupport.OpenAsync(discord);
@@ -359,5 +359,30 @@ public sealed class GuildCreateTests
         // Two members: large with a threshold of 1, not with the clamped 50.
         Assert.Equal(JsonValueKind.False, guildCreate!.RootElement.GetProperty("d").GetProperty("large").ValueKind);
         Assert.Equal(guild.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), guildCreate.RootElement.GetProperty("d").GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task Identify_LargeThresholdAbove250_IsClampedTo250()
+    {
+        // Hypothesis to confirm (UR-083): an integer above 250 is clamped rather than refused.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Big");
+        for (var i = 0; i < 249; i++)
+        {
+            guild.Member($"user{i}");
+        }
+
+        using var connection = await GatewayTestSupport.OpenAsync(discord);
+        using var hello = await GatewayTestSupport.ReceiveAsync(connection);
+
+        await GatewayTestSupport.SendTextAsync(
+            connection, $$$"""{"op":2,"d":{"token":"{{{discord.Token.RawToken}}}","properties":{},"intents":1,"large_threshold":300}}""");
+        using var ready = await GatewayTestSupport.ReceiveAsync(connection);
+        using var guildCreate = await GatewayTestSupport.ReceiveAsync(connection);
+
+        // 251 members (owner, bot, 249 users): not large with a threshold of 300, large with the clamped 250.
+        var d = guildCreate!.RootElement.GetProperty("d");
+        Assert.Equal(251, d.GetProperty("member_count").GetInt32());
+        Assert.Equal(JsonValueKind.True, d.GetProperty("large").ValueKind);
     }
 }

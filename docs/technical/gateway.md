@@ -91,7 +91,7 @@ qui échoue ferme la connexion :
 4. intent privilégié absent de `FakeDiscordOptions.PrivilegedIntents` ⇒ 4014.
 
 `large_threshold` : un entier est ramené dans `[50, 250]` (`DefaultLargeThreshold`,
-`MaxLargeThreshold`, `Math.Clamp`, hypothèse : Discord pourrait refuser) ; absent ou d'un autre type :
+`MaxLargeThreshold`, `Math.Clamp` ; hypothèse : à confirmer (UR-083), Discord pourrait refuser) ; absent ou d'un autre type :
 50. Il ne ferme jamais la connexion.
 
 Puis, sous le verrou Gateway : abonnement si besoin, pompe, `TakeProjection()` (projection et
@@ -118,8 +118,10 @@ bot sur le shard, quel que soit l'intent ; forme observée le 2026-12-06, UR-002
   initiaux, session détachée comprise, jusqu'à `End()` ; **`READY` n'est pas conservé**. Un `RESUME`
   depuis `seq` 1 rejoue donc les `GUILD_CREATE` initiaux (observé, UR-039 point 8). Pas
   d'expiration par le temps.
-- `Shape` (`GatewaySessionShape(Intents, LargeThreshold)`) : ce qui change le `d` que la session
-  reçoit.
+- `Shape` (`GatewaySessionShape.Of(intents, largeThreshold)`) : ce qui change le `d` que la session
+  reçoit, et rien d'autre : les seuls intents gardés sont ceux de `ShapingIntents`
+  (`GUILD_PRESENCES` ; M3-04 ajoutera `MESSAGE_CONTENT`), pour que la pompe calcule un `d` par forme
+  réellement distincte.
 
 ### `RESUME`
 
@@ -244,8 +246,8 @@ pour les initiaux comme pour une arrivée du bot (la `GuildProjection` de l'éta
    au-delà de 75 000 membres (`MaxMembersWithPresences`), le bot seul (observé le 2026-12-06,
    UR-002 ; personne n'est en vocal dans le fake) ; avec, tous les membres si `member_count ≤
    LargeThreshold`, sinon le bot et les membres qui ont un rôle ou un pseudo (aucune présence
-   modélisée : personne d'autre n'est en ligne) ; ordre d'adhésion ;
-4. `channels` (DTO REST de la famille, par ID croissant), puis `threads`, `presences`,
+   modélisée : personne d'autre n'est en ligne ; à confirmer, UR-084) ; ordre d'adhésion ;
+4. `channels` (DTO REST de la famille, par ID croissant, donc avec `guild_id` : à confirmer, UR-084), puis `threads`, `presences`,
    `stage_instances`, `guild_scheduled_events`, `soundboard_sounds` vides.
 
 Seuls les champs documentés (`gateway-events.mdx`, « Guild Create Extra Fields ») sont écrits ; les
@@ -322,7 +324,8 @@ en attente échouées en `ObjectDisposedException`, abonnement libéré hors de 
 ## Écarts entre le code et l'ADR 0009
 
 Aucun ne change une décision de l'ADR. Les six premiers sont validés (UR-050) et à consigner par
-l'amendement M3-01C ; les deux derniers viennent de M3-02 ; les observations d'UR-039 sont dans la
+l'amendement M3-01C ; les trois derniers viennent de M3-02 (le dernier porte sur l'amendement 04D
+de l'ADR 0004) ; les observations d'UR-039 sont dans la
 section suivante.
 
 | Point | Texte de l'ADR | Code |
@@ -335,6 +338,7 @@ section suivante.
 | Panne de pompe | non prévue | gardée, relancée par chaque barrière |
 | `GuildCreated` → `GUILD_CREATE` | « `GuildCreated` aussi » ; la consigne de M3-02 le disait « sans projection » | `GuildCreated` porte une `Projection` (non nulle si et seulement si le bot rejoint dans le même commit), pour que la forme reste unique et que la traduction ne relise pas l'état ; aucun `BotJoinedGuild` n'est publié dans ce cas, le nombre de faits de `CreateGuild` ne change pas |
 | Mise en forme par session | « mise en forme propre à la session (`MESSAGE_CONTENT`) » | introduite dès M3-02 pour `large` et `members` de `GUILD_CREATE` (`GatewayDispatch.Shape`) ; `MESSAGE_CONTENT` l'utilisera |
+| `members` et propriétaire | amendement 04D § 4 de l'ADR 0004 : `GUILD_CREATE` compte le propriétaire dans `member_count` **et** `members` | `member_count` le compte toujours ; `members` ne le liste qu'avec `GUILD_PRESENCES` (sans cet intent, le bot seul : observé, UR-002 ; à confirmer avec l'intent, UR-084) |
 
 ## Hypothèses et observations
 
@@ -355,8 +359,9 @@ section suivante.
 | `compress=uncompressed` accepté par Discord | observé | UR-060 |
 | `READY.guilds` = `{id, unavailable: true}` ; `GUILD_CREATE` initial avec `unavailable: false`, `joined_at`, `large`, `owner_id`, `member_count` total, `members` réduit au bot (sans `GUILD_PRESENCES`) | observé le 2026-12-06, conforme | UR-002 (connexion préalable) |
 | `GUILD_DELETE` du bot : avec ou sans `GUILD_MEMBER_REMOVE` ; pas de `GUILD_MEMBER_ADD` à l'arrivée du bot | à confirmer (étapes 1 et 2 non jouées) | UR-002, UR-025 |
-| `members` avec `GUILD_PRESENCES` : tous jusqu'à `large_threshold`, au-delà les membres avec rôle ou pseudo et le bot | documenté (`gateway-events.mdx`, « Request Guild Members »), non observé | — |
-| `large` = `member_count > large_threshold` ; `large_threshold` hors de 50–250 ramené dans l'intervalle | hypothèse | à consigner (M3-02) |
+| `members` avec `GUILD_PRESENCES` : tous jusqu'à `large_threshold`, au-delà les membres avec rôle ou pseudo et le bot | documenté (`gateway-events.mdx`, « Request Guild Members »), non observé : à confirmer | UR-084 |
+| `channels` de `GUILD_CREATE` avec `guild_id` (DTO REST réutilisé) | hypothèse : à confirmer | UR-084 |
+| `large` = `member_count > large_threshold` ; `large_threshold` hors de 50–250 ramené dans l'intervalle | hypothèse : à confirmer | UR-083 |
 | `CHANNEL_*` d'un group DM sous `GUILDS` | à confirmer | UR-022 |
 
 ## À implémenter

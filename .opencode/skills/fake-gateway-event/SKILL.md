@@ -39,7 +39,8 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
   (`gateway.md`, « À implémenter »).
 - **`d` qui dépend de la session** (intents, `large_threshold`…) : `GatewayDispatch.Shaped(nom,
   guilde, shape => …)` ; la pompe appelle la fonction une fois par `GatewaySessionShape` distincte.
-  Ajoute à `GatewaySessionShape` tout paramètre d'`IDENTIFY` nouveau qui change un payload.
+  Ajoute à `GatewaySessionShape` tout paramètre d'`IDENTIFY` nouveau qui change un payload, et à
+  `GatewaySessionShape.ShapingIntents` tout intent qui le change (la clé ne garde que ceux-là).
 - **Forme partagée avec l'initial** : un payload que la session reçoit aussi à `IDENTIFY` (comme
   `GUILD_CREATE`) s'écrit par **une** fonction (`GuildDispatches.WriteGuildCreate`) appelée par la
   traduction et par `Identify`, depuis une projection de l'état (`GuildProjection`), jamais deux
