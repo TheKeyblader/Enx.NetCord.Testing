@@ -88,7 +88,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   (hypothèse du fake ; si 200, la preview d'une guilde découvrable échappe à `GuildAccess`).
 - **Si différent** : changer le profil de la famille dans `GuildAccess` (aucun handler à toucher)
   ou l'ordre du pipeline (ADR 0005) ; corriger `errors.md` et les tests concernés.
-- **Réponse** : _(à remplir)_
+- **Réponse** (partielle) : Observé le 2026-12-10 (sonde, outil `1.0.0+1c8126a`, plan `7db2f0e4`, aucun nettoyage nécessaire) : `$G2` sans le bot. 1 ⇒ `GET`/`PATCH`/`preview` de `$G2` et `GET /guilds/1` ⇒ 404 `10004` (conforme). 2 ⇒ `GET …/channels` ⇒ 403 `50001`, mais `GET …/members/{bot}` et `GET …/roles` ⇒ **404 `10004`** (profil « cachée », pas « refusée »). 3 ⇒ `GET /channels/$CH2` et `…/messages` ⇒ 403 `50001` (conforme). 4 ⇒ commandes de `$G2` ⇒ 403 `50001` ; pour une guilde **inexistante** aussi 403 `50001` (pas 404). 5 ⇒ 404 `10004`. 8 ⇒ preview d'une guilde non découvrable 404 `10004` ; cas découvrable non observé. 9 ⇒ `PATCH /guilds/1` et `PATCH /guilds/$G2` `{"name":""}` ⇒ 404 `10004` (accès avant forme) ; **`POST /guilds/$G2/channels` `{"name":""}` ⇒ 400 `50035`** (forme avant accès : E2 démentie pour cette route ; `BASE_TYPE_BAD_LENGTH` + `CHANNEL_NAME_INVALID` réunis, E12 confirmée à la création). Toutes les 4xx portent les en-têtes `X-RateLimit-*` (E13). Restent : 7 (geste humain, MP-04B), 8 avec une guilde Discovery. Suites : PAR-ERR-02A, PAR-ERR-03D, M1-ADR-05I.
 
 ### UR-002 — Bot qui rejoint ou quitte une guilde, côté Gateway (`test-manuel`)
 
@@ -131,7 +131,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Résultat attendu** : 1 ⇒ 403 `50025` ; 2 ⇒ `10013`, puis `50007` deux fois ; 3 ⇒ 200 ;
   4 ⇒ comparer au JSON du fake (`tests/Enx.NetCord.Testing.Tests/Rest/Users/CurrentUserRoutesTests.cs`).
 - **Si différent** : corriger les handlers `Routes/Users`, `errors.md` et `rest.md`.
-- **Réponse** : _(à remplir)_
+- **Réponse** (partielle) : Observé le 2026-12-10 (sonde, outil `1.0.0+1c8126a`, plan `c00e857c`) : 1 (`access_tokens` invalides) ⇒ **400 `50033`** « Invalid Recipient(s) » (pas 403 `50025`) ; 2.a `recipient_id` inconnu ⇒ **400 `50033`** (pas `10013`) ; 2.c DM vers un autre bot ⇒ **400** `50007` « Cannot send messages to this user », aucun salon créé ; 3 `PATCH /users/@me` avatar WebP ⇒ 200, `avatar` = hash de 32 caractères hexadécimaux ; 4 `GET /users/@me` ⇒ `bot` true, `verified` true, `global_name`/`avatar`/`banner`/`email`/`accent_color` null, `locale` « en-US », `flags`/`public_flags`/`premium_type` 0 ; `discriminator` et `mfa_enabled` propres au compte (le fake garde `"0"`/`false`) ; champs non écrits par le fake : `avatar_decoration_data`, `banner_color`, `bio`, `clan`, `collectibles`, `display_name_styles`. Reste : 2.b (DM vers le bot lui-même, geste humain ; 400 par analogie, non observé). Suite : PAR-REST-01A.
 
 ### UR-005 — Règles des réponses d'interaction (`test-manuel`)
 
@@ -183,12 +183,11 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   fois, mais deux parents), 204 sans `CHANNEL_UPDATE` (hypothèses du fake : lot validé en entier
   puis appliqué en un commit, un `CHANNEL_UPDATE` par salon réellement changé, dans l'ordre du
   tableau).
-  **Correction (MP-02A, 2026-12-10)** : pour le même `id` cité deux fois avec deux parents, le
-  fake rend en réalité **204** (salons comptés par `Distinct()` dans `FakeDiscordState.Guilds.cs`),
-  pas `40009` ; le scénario UR-009 (étape 6.b) attend 204 et garde `40009` en alternative nommée.
+  _Note (2026-12-10)_ : le fake rend 204 pour ce cas (salons comptés par `Distinct()`), contrairement
+  à ce texte ; la sonde a confirmé ce texte (400 `40009`) : c'est le fake qui est à corriger (PAR-REST-02B).
 - **Si différent** : changer la règle de position par défaut ou le tri du listing dans l'état,
   et le § 4 de l'ADR 0013.
-- **Réponse** : _(à remplir)_
+- **Réponse** (partielle) : Observé le 2026-12-10 (sonde, outil `1.0.0+1c8126a`, plan `07bf8ff6`, guilde non neuve, 5 salons nettoyés) : 1 ⇒ position par défaut « 1 + max du groupe » (texte, voix/stage, catégories) observée ; guilde vide non observée. 2 ⇒ listing par ID croissant (non discriminant : anciens salons tous à 0). 3 ⇒ `PATCH {"position":0}` ⇒ un seul `CHANNEL_UPDATE`, aucune renumérotation. 4 ⇒ déplacement sous une catégorie : position inchangée, **deux** `CHANNEL_UPDATE` (le salon et la catégorie parente ; une observation). 5 ⇒ **400 `40009`** dès que deux entrées portent `parent_id`, même si l'une garde son parent courant (le fake compte à tort les seuls changements) ; deux changements réels ⇒ 400 `40009`, rien d'écrit ; `[{"id":"1","position":0}]` ⇒ **204** (ID inconnu ignoré, pas `10003`). 6 ⇒ sans `id` ⇒ **500** code 0 (une tentative, à rejouer) ; même `id` deux fois avec deux parents ⇒ **400 `40009`** (le texte d'origine du point était juste, la correction MP-02A est annulée) ; `[]` ⇒ 204 sans `CHANNEL_UPDATE`. Reste : 6.a rejoué. Suite : PAR-REST-02B.
 
 ### UR-010 — Lot C : conversion et bornes par type de salon (`test-manuel`)
 
@@ -247,7 +246,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   `BASE_TYPE_CHOICES` (E10).
 - **Si différent** : corriger `ChannelTraits`, les refus d'état, `errors.md` ; le résultat de 1
   en guilde non Community fixe le contenu de M4-REST-10.
-- **Réponse** : _(à remplir)_
+- **Réponse** (partielle) : Observé le 2026-12-10 (sonde, outil `1.0.0+1c8126a`, plan `249df1a3`, `$G1` sans `COMMUNITY` ni `NEWS`, sans boost, 4 salons nettoyés) : création type 5 ⇒ 400 `50035` `BASE_TYPE_CHOICES` « Value must be one of {0, 2, 4, 6, 13, 14, 15, 16, 21}. » (accolades) ; types 13 et 16 ⇒ 400 `50024` sans arbre ; forum (15) ⇒ 201 ; voix sans `bitrate` ⇒ 64000, `user_limit` 0. 1 ⇒ `{"type":5}` sur un texte ⇒ « (0,) ». 2 ⇒ `topic` de 1025 sur un texte ⇒ `BASE_TYPE_MAX_LENGTH` « Must be 1024 or fewer in length. » (phase 1 : 8 ⇒ réuni avec `rate_limit_per_user` `NUMBER_TYPE_MIN` dans un seul 400) ; forum ⇒ 200. 3 ⇒ `user_limit` 100 ⇒ `NUMBER_TYPE_MAX` « int value should be less than or equal to 99. » ; `bitrate` 500000 ⇒ **400 `50035`** `bitrate` `NUMBER_TYPE_MAX` « int32 value should be less than or equal to 96000. » (pas `30052`). 6 ⇒ `topic` « x » sur une voix ⇒ 400 `CHANNEL_TOPIC_INVALID` « Field contains at least one word that is not allowed. » (une valeur seulement) ; `nsfw` sur une catégorie ⇒ 200, champ absent, un `CHANNEL_UPDATE`. 7 ⇒ `bitrate`/`user_limit`/`video_quality_mode` null ⇒ 200, inchangés ; `rtc_region` null ⇒ null ; `default_sort_order` null ⇒ null ; `default_forum_layout` null ⇒ 0 ; `default_tag_setting` « x » ⇒ `ENUM_TYPE_COERCE` ; `available_tags` accepté ; `flags` 2 ⇒ reste 0 ; `{"type":14}` sur un texte ⇒ « (0,) » ; `default_thread_rate_limit_per_user` null sur un texte ⇒ champ **absent** ; `{"type":16}` sur un forum ⇒ `CHANNEL_TYPE_CHANGE_INVALID`. **Tout `PATCH` accepté produit un `CHANNEL_UPDATE`**, même sans changement visible (14 sur 14). Restent : 4, 5, 6.a, 9.c-9.e et E18 (guilde Community avec `NEWS`), 6.b avec une autre valeur. Suites : M4-ADR-10 (création 5/13/16 sans fonctionnalité contredit UR-066), PAR-REST-02C.
 
 ### UR-011 — Messages : codes, statuts et pagination (`test-manuel`)
 
