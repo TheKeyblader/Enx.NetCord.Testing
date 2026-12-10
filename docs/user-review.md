@@ -1145,6 +1145,36 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : ajuster `GuildDispatches`/`GatewayDispatch.Shape`, les tests et la ligne `GUILD_CREATE` ; si `guild_id` est absent chez Discord, l'ôter des salons du `GUILD_CREATE`.
 - **Réponse** : _(à remplir)_
 
+### UR-085 — Valeurs des options d'une autocomplétion (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-04 ; [ADR 0007](adr/0007-interaction-model.md)
+- **Concerne** : `option:focused`, `interaction:4` (`docs/parity/interactions.md`) ; `AutocompleteTests.Materialize_Autocomplete_…`, `…ValidNumberInput…`
+- **Hypothèse / décision** : la valeur tapée de l'option `focused` est envoyée en **chaîne JSON** quel que soit son type (`"12"` pour un `INTEGER`), placée après les options déjà remplies ; les docs ne montrent qu'un exemple de chaîne. Forme des options numériques **non** `focused` d'une autocomplétion : nombre JSON (comme une commande exécutée), non observé.
+- **Procédure** : enregistrer une commande avec une option `INTEGER` en `autocomplete: true` et une option `NUMBER` ordinaire ; remplir la seconde (`2.5`), taper `12` dans la première ; journaliser le `data.options` brut reçu (`INTERACTION_CREATE`) ; refaire en tapant d'abord la première.
+- **Résultat attendu** : `{"value":"12","focused":true}` (chaîne) ; `2.5` en nombre ; options dans l'ordre de saisie.
+- **Si différent** : aligner `AutocompleteRequest` et `InteractionWire`, les tests, la ligne `option:focused`.
+- **Réponse** : _(à remplir)_
+
+### UR-086 — Commande de message sur un message éphémère (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-04
+- **Concerne** : `interaction:2/message` ; `MessageCommandTests.ExecuteAsync_EphemeralMessage_ThrowsInvalidOperationException`
+- **Hypothèse / décision** : le menu Apps n'est pas proposé sur un message éphémère : le fake refuse localement (`InvalidOperationException`) une commande de message qui vise un éphémère.
+- **Procédure** : faire répondre au bot un message éphémère, clic droit (ou appui long) sur ce message → Apps : la commande de message apparaît-elle ? Si oui, l'exécuter et journaliser `data.resolved.messages`.
+- **Résultat attendu** : pas de menu Apps.
+- **Si différent** : accepter la cible éphémère et la projeter dans `resolved.messages` (forme observée).
+- **Réponse** : _(à remplir)_
+
+### UR-087 — Cible d'une commande utilisateur sans lien avec le salon (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-04
+- **Concerne** : `discord.Interactions.UserCommand(name, user, channel, targetUser)`, `interaction:2/user`
+- **Hypothèse / décision** : la cible peut être n'importe quel utilisateur connu du fake (bot et invocateur compris), même sans lien avec le salon (par exemple hors d'un DM) ; `resolved.members` n'est écrit que si la cible est membre de la guilde. Choix permissif, comme `WithUser`, pour ne pas refuser un geste valide ; l'alternative serait de refuser une cible qui ne peut pas être vue dans ce salon.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-076 — ADR 0015 : longueur gardée à ~950 lignes, texte de sûreté intact (`décision`)
