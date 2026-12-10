@@ -159,36 +159,6 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   callbacks et `errors.md`.
 - **Réponse** : _(à remplir)_
 
-### UR-009 — Lot B : positions et listing (`test-manuel`)
-
-- **Statut** : Ouvert
-- **Origine** : M1-ADR-13, M1-REST-06 ; ADR 0013 § 4 ; roadmap `PAR-REST-02`
-- **Concerne** : `GET`/`POST`/`PATCH /guilds/{guild_id}/channels`, `PATCH /channels/{channel_id}`, `40009`, `10003` ; tests `tests/Enx.NetCord.Testing.Tests/Rest/Guilds/*`
-- **Hypothèse** : position par défaut = suivante du groupe (texte, annonces et forum ensemble ;
-  voix et stage ; catégories) ; aucun voisin renuméroté ; un déplacement garde la position ;
-  listing rendu par ID ; `40009` ne compte que les `parent_id` différents du parent courant ;
-  ID inconnu ⇒ 404 `10003`.
-- **Procédure** (guilde neuve) :
-  1. Créer texte, voix, catégorie, puis un second texte, sans `position` ; noter chaque `position`.
-  2. `GET /guilds/$G1/channels` : noter l'ordre du tableau.
-  3. `PATCH /channels/<texte 2>` `{"position":0}` ; relire tous les salons et les dispatchs.
-  4. `PATCH /channels/<texte 1>` `{"parent_id":"<catégorie>"}` ; noter sa `position`.
-  5. `PATCH /guilds/$G1/channels` avec deux entrées dont une seule change réellement de parent,
-     puis deux qui changent, puis `[{"id":"1","position":0}]`.
-  6. (ajout M1-REST-06) `PATCH /guilds/$G1/channels` avec `[{"position":1}]` (sans `id`), puis
-     le même `id` deux fois avec deux `parent_id` différents, puis `[]`.
-- **Résultat attendu** : 1 ⇒ 0, 0, 0, 1 ; 2 ⇒ ordre des ID ; 3 ⇒ un seul `CHANNEL_UPDATE`,
-  texte 1 inchangé ; 4 ⇒ position inchangée ; 5 ⇒ 204, puis 400 `40009`, puis 404 `10003` ;
-  6 ⇒ 400 `50035` (`id` `BASE_TYPE_REQUIRED`), 400 `40009` (le salon cité deux fois compte une
-  fois, mais deux parents), 204 sans `CHANNEL_UPDATE` (hypothèses du fake : lot validé en entier
-  puis appliqué en un commit, un `CHANNEL_UPDATE` par salon réellement changé, dans l'ordre du
-  tableau).
-  _Note (2026-12-10)_ : le fake rend 204 pour ce cas (salons comptés par `Distinct()`), contrairement
-  à ce texte ; la sonde a confirmé ce texte (400 `40009`) : c'est le fake qui est à corriger (PAR-REST-02B).
-- **Si différent** : changer la règle de position par défaut ou le tri du listing dans l'état,
-  et le § 4 de l'ADR 0013.
-- **Réponse** (partielle) : Observé le 2026-12-10 (sonde, outil `1.0.0+1c8126a`, plan `07bf8ff6`, guilde non neuve, 5 salons nettoyés) : 1 ⇒ position par défaut « 1 + max du groupe » (texte, voix/stage, catégories) observée ; guilde vide non observée. 2 ⇒ listing par ID croissant (non discriminant : anciens salons tous à 0). 3 ⇒ `PATCH {"position":0}` ⇒ un seul `CHANNEL_UPDATE`, aucune renumérotation. 4 ⇒ déplacement sous une catégorie : position inchangée, **deux** `CHANNEL_UPDATE` (le salon et la catégorie parente ; une observation). 5 ⇒ **400 `40009`** dès que deux entrées portent `parent_id`, même si l'une garde son parent courant (le fake compte à tort les seuls changements) ; deux changements réels ⇒ 400 `40009`, rien d'écrit ; `[{"id":"1","position":0}]` ⇒ **204** (ID inconnu ignoré, pas `10003`). 6 ⇒ sans `id` ⇒ **500** code 0 (une tentative, à rejouer) ; même `id` deux fois avec deux parents ⇒ **400 `40009`** (le texte d'origine du point était juste, la correction MP-02A est annulée) ; `[]` ⇒ 204 sans `CHANNEL_UPDATE`. Reste : 6.a rejoué. Suite : PAR-REST-02B.
-
 ### UR-010 — Lot C : conversion et bornes par type de salon (`test-manuel`)
 
 - **Statut** : Ouvert
@@ -247,6 +217,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : corriger `ChannelTraits`, les refus d'état, `errors.md` ; le résultat de 1
   en guilde non Community fixe le contenu de M4-REST-10.
 - **Réponse** (partielle) : Observé le 2026-12-10 (sonde, outil `1.0.0+1c8126a`, plan `249df1a3`, `$G1` sans `COMMUNITY` ni `NEWS`, sans boost, 4 salons nettoyés) : création type 5 ⇒ 400 `50035` `BASE_TYPE_CHOICES` « Value must be one of {0, 2, 4, 6, 13, 14, 15, 16, 21}. » (accolades) ; types 13 et 16 ⇒ 400 `50024` sans arbre ; forum (15) ⇒ 201 ; voix sans `bitrate` ⇒ 64000, `user_limit` 0. 1 ⇒ `{"type":5}` sur un texte ⇒ « (0,) ». 2 ⇒ `topic` de 1025 sur un texte ⇒ `BASE_TYPE_MAX_LENGTH` « Must be 1024 or fewer in length. » (phase 1 : 8 ⇒ réuni avec `rate_limit_per_user` `NUMBER_TYPE_MIN` dans un seul 400) ; forum ⇒ 200. 3 ⇒ `user_limit` 100 ⇒ `NUMBER_TYPE_MAX` « int value should be less than or equal to 99. » ; `bitrate` 500000 ⇒ **400 `50035`** `bitrate` `NUMBER_TYPE_MAX` « int32 value should be less than or equal to 96000. » (pas `30052`). 6 ⇒ `topic` « x » sur une voix ⇒ 400 `CHANNEL_TOPIC_INVALID` « Field contains at least one word that is not allowed. » (une valeur seulement) ; `nsfw` sur une catégorie ⇒ 200, champ absent, un `CHANNEL_UPDATE`. 7 ⇒ `bitrate`/`user_limit`/`video_quality_mode` null ⇒ 200, inchangés ; `rtc_region` null ⇒ null ; `default_sort_order` null ⇒ null ; `default_forum_layout` null ⇒ 0 ; `default_tag_setting` « x » ⇒ `ENUM_TYPE_COERCE` ; `available_tags` accepté ; `flags` 2 ⇒ reste 0 ; `{"type":14}` sur un texte ⇒ « (0,) » ; `default_thread_rate_limit_per_user` null sur un texte ⇒ champ **absent** ; `{"type":16}` sur un forum ⇒ `CHANNEL_TYPE_CHANGE_INVALID`. **Tout `PATCH` accepté produit un `CHANNEL_UPDATE`**, même sans changement visible (14 sur 14). Restent : 4, 5, 6.a, 9.c-9.e et E18 (guilde Community avec `NEWS`), 6.b avec une autre valeur. Suites : M4-ADR-10 (création 5/13/16 sans fonctionnalité contredit UR-066), PAR-REST-02C.
+  _Complément_ — Observé le 2026-12-10 (sonde, 2ᵉ lancement, outil `1.0.0+b99e056`, plan `249df1a3`, run complet, `$G1` **Community avec `NEWS`** (ajoutées ensemble, effets non séparables), sans boost, 6 salons nettoyés) : refus de forme, `null` de 7, création de voix et `CHANNEL_UPDATE` par `PATCH` accepté (19/19) reproduits. Création : type 5 ⇒ **201** (400 `50035` sans `NEWS`), type 13 ⇒ **201** (400 `50024` sans Community), forum ⇒ 201 dans les deux guildes, **media (16) ⇒ 400 `50024` même avec Community et `NEWS`**. 1 ⇒ `{"type":5}` sur un texte en slowmode 30 ⇒ 200, **`rate_limit_per_user` conservé à 30** (l'hypothèse de remise à 0 est réfutée), retour en texte ⇒ 200, 30. 5 ⇒ `default_thread_rate_limit_per_user` **absent** à la lecture d'un salon d'annonces tant qu'il n'est pas posé ; `PATCH` à 5 ⇒ 200, présent ensuite. 6.a ⇒ `rate_limit_per_user` 5 sur des annonces ⇒ **200, appliqué**, un `CHANNEL_UPDATE`. 6.b ⇒ `CHANNEL_TOPIC_INVALID` reproduit (même valeur « x »). 7.k ⇒ `{"type":14}` sur un texte ⇒ « Value must be one of (0, 5). » avec `NEWS` (« (0,) » sans). 9.c ⇒ `{"type":2}` sur des annonces ⇒ « (0, 5) » ; 9.d annonces → texte ⇒ 200 ; **9.e retour en 5 ⇒ 200** (la conversion à sens unique d'UR-067 ne vaut que sans `NEWS`). Restent : 4 (aucun salon media créable par le bot), 6.b avec une autre valeur de `topic`.
 
 ### UR-011 — Messages : codes, statuts et pagination (`test-manuel`)
 
@@ -1148,6 +1119,37 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Réponse** : _(à remplir)_
 
 ## Traités
+
+### UR-009 — Lot B : positions et listing (`test-manuel`)
+
+- **Statut** : Traité (2026-12-10), tranché par la sonde
+- **Origine** : M1-ADR-13, M1-REST-06 ; ADR 0013 § 4 ; roadmap `PAR-REST-02`
+- **Concerne** : `GET`/`POST`/`PATCH /guilds/{guild_id}/channels`, `PATCH /channels/{channel_id}`, `40009`, `10003` ; tests `tests/Enx.NetCord.Testing.Tests/Rest/Guilds/*`
+- **Hypothèse** : position par défaut = suivante du groupe (texte, annonces et forum ensemble ;
+  voix et stage ; catégories) ; aucun voisin renuméroté ; un déplacement garde la position ;
+  listing rendu par ID ; `40009` ne compte que les `parent_id` différents du parent courant ;
+  ID inconnu ⇒ 404 `10003`.
+- **Procédure** (guilde neuve) :
+  1. Créer texte, voix, catégorie, puis un second texte, sans `position` ; noter chaque `position`.
+  2. `GET /guilds/$G1/channels` : noter l'ordre du tableau.
+  3. `PATCH /channels/<texte 2>` `{"position":0}` ; relire tous les salons et les dispatchs.
+  4. `PATCH /channels/<texte 1>` `{"parent_id":"<catégorie>"}` ; noter sa `position`.
+  5. `PATCH /guilds/$G1/channels` avec deux entrées dont une seule change réellement de parent,
+     puis deux qui changent, puis `[{"id":"1","position":0}]`.
+  6. (ajout M1-REST-06) `PATCH /guilds/$G1/channels` avec `[{"position":1}]` (sans `id`), puis
+     le même `id` deux fois avec deux `parent_id` différents, puis `[]`.
+- **Résultat attendu** : 1 ⇒ 0, 0, 0, 1 ; 2 ⇒ ordre des ID ; 3 ⇒ un seul `CHANNEL_UPDATE`,
+  texte 1 inchangé ; 4 ⇒ position inchangée ; 5 ⇒ 204, puis 400 `40009`, puis 404 `10003` ;
+  6 ⇒ 400 `50035` (`id` `BASE_TYPE_REQUIRED`), 400 `40009` (le salon cité deux fois compte une
+  fois, mais deux parents), 204 sans `CHANNEL_UPDATE` (hypothèses du fake : lot validé en entier
+  puis appliqué en un commit, un `CHANNEL_UPDATE` par salon réellement changé, dans l'ordre du
+  tableau).
+  _Note (2026-12-10)_ : le fake rend 204 pour ce cas (salons comptés par `Distinct()`), contrairement
+  à ce texte ; la sonde a confirmé ce texte (400 `40009`) : c'est le fake qui est à corriger (PAR-REST-02B).
+- **Si différent** : changer la règle de position par défaut ou le tri du listing dans l'état,
+  et le § 4 de l'ADR 0013.
+- **Réponse** (partielle) : Observé le 2026-12-10 (sonde, outil `1.0.0+1c8126a`, plan `07bf8ff6`, guilde non neuve, 5 salons nettoyés) : 1 ⇒ position par défaut « 1 + max du groupe » (texte, voix/stage, catégories) observée ; guilde vide non observée. 2 ⇒ listing par ID croissant (non discriminant : anciens salons tous à 0). 3 ⇒ `PATCH {"position":0}` ⇒ un seul `CHANNEL_UPDATE`, aucune renumérotation. 4 ⇒ déplacement sous une catégorie : position inchangée, **deux** `CHANNEL_UPDATE` (le salon et la catégorie parente ; une observation). 5 ⇒ **400 `40009`** dès que deux entrées portent `parent_id`, même si l'une garde son parent courant (le fake compte à tort les seuls changements) ; deux changements réels ⇒ 400 `40009`, rien d'écrit ; `[{"id":"1","position":0}]` ⇒ **204** (ID inconnu ignoré, pas `10003`). 6 ⇒ sans `id` ⇒ **500** code 0 (une tentative, à rejouer) ; même `id` deux fois avec deux parents ⇒ **400 `40009`** (le texte d'origine du point était juste, la correction MP-02A est annulée) ; `[]` ⇒ 204 sans `CHANNEL_UPDATE`. Suite : PAR-REST-02B.
+  _Complément_ — Observé le 2026-12-10 (sonde, 2ᵉ lancement, outil `1.0.0+b99e056`, plan `07bf8ff6`, run complet, `$G1` devenue Community avec `NEWS`) : **tout se reproduit à l'identique**, avec et sans fonctionnalités : positions « 1 + max du groupe » (un salon d'annonces de plus dans le groupe texte ne change rien) ; 3 un seul `CHANNEL_UPDATE` ; 4 **deux `CHANNEL_UPDATE` reproduits** (le salon déplacé, puis la catégorie parente) ; 5 et 6.b ⇒ 400 `40009` ; ID inconnu ⇒ 204 ; **6.a sans `id` ⇒ 500 reproduit** (`{"message":"500: Internal Server Error","code":0}`, 2 essais sur 2, sans en-têtes de quota) ; `PATCH /guilds/{id}/channels` dans un bucket de 5 requêtes par 10 s, les 400 et le 500 comptent. Non observés : guilde neuve (position du premier salon), tri discriminant du listing (MP-UR001B).
 
 ### UR-016 — Réglages de guilde : salons désignés et champs synthétiques (`test-manuel`)
 
