@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Enx.NetCord.Testing.Probe.Configuration;
 using Enx.NetCord.Testing.Probe.Execution;
 using Enx.NetCord.Testing.Probe.Journal;
 using Enx.NetCord.Testing.Probe.Rest;
@@ -10,15 +11,16 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 internal sealed record ScenarioHarness(ScenarioRunner Runner, MemoryJournal Journal, ScriptedTransport Transport)
 {
     /// <summary>Creates a harness over <paramref name="script"/>, with the offline configuration of <see cref="Ids"/>.</summary>
-    public static ScenarioHarness Create(Func<ProbeRestRequest, ProbeRestResponse> script)
+    public static ScenarioHarness Create(Func<ProbeRestRequest, ProbeRestResponse> script, ProbeConfiguration? configuration = null)
     {
         var journal = new MemoryJournal();
         var transport = new ScriptedTransport(script);
+        configuration ??= Ids.Configuration();
         var runner = new ScenarioRunner(
             transport,
             journal.Writer,
-            Ids.Configuration(),
-            TargetPolicy.From(Ids.Configuration()),
+            configuration,
+            TargetPolicy.From(configuration),
             journal.Redactor,
             new InvalidResponseBudget(),
             new FakeTimeProvider(),

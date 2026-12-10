@@ -618,12 +618,15 @@ internal sealed partial class StepBuilder
 
     /// <summary>
     /// Registers a request for the cleanup, run (in reverse order, in a <c>finally</c>) once this step has succeeded and its
-    /// captures are known. The route may use a reference this very step captures.
+    /// captures are known. The route (and the body, when there is one) may use a reference this very step captures. The body is
+    /// for a cleanup that restores a value instead of deleting a resource (a guild setting, a timeout).
     /// </summary>
-    public StepBuilder Cleanup(HttpMethod method, ProbeRoute route)
+    public StepBuilder Cleanup(HttpMethod method, ProbeRoute route, ProbeJson? body = null)
     {
         route.Validate();
-        foreach (var reference in route.Parts.OfType<RoutePart.Reference>().Select(r => r.Value))
+        body?.ParseForPlan();
+        var references = route.Parts.OfType<RoutePart.Reference>().Select(r => r.Value).Concat(body?.References ?? []);
+        foreach (var reference in references)
         {
             if (reference.Kind == RefKind.Captured && reference.DefinedAt > _index)
             {
@@ -631,7 +634,7 @@ internal sealed partial class StepBuilder
             }
         }
 
-        _cleanup = new ProbeRequestSpec(method, route, null, ProbeAuth.Bot, [], [], false);
+        _cleanup = new ProbeRequestSpec(method, route, body, ProbeAuth.Bot, [], [], false);
         return this;
     }
 

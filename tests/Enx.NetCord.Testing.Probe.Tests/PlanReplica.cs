@@ -1,0 +1,203 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Enx.NetCord.Testing.Probe.Configuration;
+using Enx.NetCord.Testing.Probe.Model;
+using Enx.NetCord.Testing.Probe.Rest;
+
+namespace Enx.NetCord.Testing.Probe.Tests;
+
+/// <summary>
+/// A Discord that answers every REST step of a plan with what the step expects first (its main expectation), and every setup and
+/// cleanup request with a success. It is the replica of a Discord that replies with the main expectation: a run against it must
+/// match every REST step, whatever the scenario. <see cref="Overrides"/> replaces the answer of one step, to try a named alternative.
+/// </summary>
+internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration configuration)
+{
+    private readonly Dictionary<string, string> _ids = new(StringComparer.Ordinal);
+    private int _setupCalls;
+    private long _next = 700000000000000000L;
+
+    /// <summary>The answer to give to a step instead of its main expectation, by step number.</summary>
+    public Dictionary<string, ProbeRestResponse> Overrides { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Answers a request of the run.</summary>
+    public ProbeRestResponse Answer(ProbeRestRequest request)
+    {
+        if (request.Step == "setup")
+        {
+            var resource = plan.Setup[_setupCalls++];
+            var id = NewId();
+            _ids[resource.Reference.Label] = id;
+            return Replies.Json(201, new JsonObject { ["id"] = id }.ToJsonString());
+        }
+
+        if (request.IsCleanup)
+        {
+            return Replies.Json(200, "{}");
+        }
+
+        var step = plan.Steps.Single(s => s.Number == request.Step);
+        if (Overrides.TryGetValue(step.Number, out var overridden))
+        {
+            Define(step);
+            return overridden;
+        }
+
+        if (step.Series is not null)
+        {
+            throw new NotSupportedException($"The replica does not answer the series of step {step.Number}.");
+        }
+
+        Define(step);
+        return Build(step.Expectation!, step);
+    }
+
+    /// <summary>Gives each reference the step captures an ID, remembered for the steps that compare with it.</summary>
+    private void Define(ProbeStep step)
+    {
+        foreach (var capture in step.Captures)
+        {
+            if (capture.Reference is { } reference)
+            {
+                _ids[reference.Label] = NewId();
+            }
+        }
+    }
+
+    private ProbeRestResponse Build(RestExpectation expectation, ProbeStep step)
+    {
+        if (expectation.Status == 204)
+        {
+            return Replies.Empty(204);
+        }
+
+        JsonNode? root = expectation.Body.Any(b => b.Path.StartsWith('[')) ? new JsonArray() : new JsonObject();
+        if (expectation.Status >= 400)
+        {
+            root = new JsonObject { ["message"] = "replica" };
+            if (expectation.ErrorCode is { } code)
+            {
+                root["code"] = code;
+            }
+        }
+
+        foreach (var field in expectation.Fields)
+        {
+            Set(ref root, "errors." + field.Path + "._errors[0]", new JsonObject { ["code"] = field.Code ?? "REPLICA", ["message"] = field.Message ?? "replica" });
+        }
+
+        foreach (var body in expectation.Body)
+        {
+            switch (body.Value)
+            {
+                case JsonExpectation.Number number:
+                    Set(ref root, body.Path, JsonValue.Create(number.Value));
+                    break;
+                case JsonExpectation.Text text:
+                    Set(ref root, body.Path, JsonValue.Create(text.Value));
+                    break;
+                case JsonExpectation.Flag flag:
+                    Set(ref root, body.Path, JsonValue.Create(flag.Value));
+                    break;
+                case JsonExpectation.Null:
+                    Set(ref root, body.Path, null);
+                    break;
+                case JsonExpectation.PresentValue:
+                    Set(ref root, body.Path, JsonValue.Create("replica"));
+                    break;
+                case JsonExpectation.IsReference reference:
+                    Set(ref root, body.Path, JsonValue.Create(Resolve(reference.Reference)));
+                    break;
+            }
+        }
+
+        foreach (var capture in step.Captures)
+        {
+            if (capture.Reference is { } reference && !expectation.Body.Any(b => b.Path == capture.Path))
+            {
+                Set(ref root, capture.Path, JsonValue.Create(_ids[reference.Label]));
+            }
+        }
+
+        return Replies.Json(expectation.Status, root!.ToJsonString());
+    }
+
+    private string Resolve(Ref reference) => reference.Kind switch
+    {
+        RefKind.Configured => configuration.Get(reference.ConfigurationKey!)!,
+        RefKind.Application => Ids.App,
+        RefKind.Bot => Ids.Bot,
+        RefKind.Unknown => "1",
+        _ => _ids[reference.Label],
+    };
+
+    private string NewId() => (_next++).ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Writes a value at a dotted path (<c>errors.name._errors[0]</c>, <c>[0].id</c>), creating the objects and arrays on the way.</summary>
+    private static void Set(ref JsonNode? root, string path, JsonNode? value)
+    {
+        var steps = new List<object>();
+        foreach (var token in path.Split('.', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var match = Segment().Match(token);
+            if (match.Groups["name"].Value is { Length: > 0 } name)
+            {
+                steps.Add(name);
+            }
+
+            foreach (Capture index in match.Groups["index"].Captures)
+            {
+                steps.Add(int.Parse(index.Value, CultureInfo.InvariantCulture));
+            }
+        }
+
+        root = Assign(root, steps, 0, value);
+    }
+
+    private static JsonNode? Assign(JsonNode? node, List<object> steps, int position, JsonNode? value)
+    {
+        if (position == steps.Count)
+        {
+            return value;
+        }
+
+        if (steps[position] is string name)
+        {
+            var obj = node as JsonObject ?? new JsonObject();
+            if (position + 1 == steps.Count)
+            {
+                obj[name] = value; // the last step: a JSON null must be written, not skipped
+                return obj;
+            }
+
+            var existing = obj[name];
+            var updated = Assign(existing, steps, position + 1, value);
+            if (!ReferenceEquals(existing, updated))
+            {
+                obj[name] = updated;
+            }
+
+            return obj;
+        }
+
+        var index = (int)steps[position];
+        var array = node as JsonArray ?? new JsonArray();
+        while (array.Count <= index)
+        {
+            array.Add(null);
+        }
+
+        var current = array[index];
+        var changed = Assign(current, steps, position + 1, value);
+        if (!ReferenceEquals(current, changed))
+        {
+            array[index] = changed;
+        }
+
+        return array;
+    }
+
+    [GeneratedRegex(@"^(?<name>[^\[\]]*)(\[(?<index>\d+)\])*$")]
+    private static partial Regex Segment();
+}

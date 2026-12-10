@@ -33,7 +33,8 @@ modifié) ; le journal la porte.
 | `Journal/` | JSONL, masquage, résumé | `JournalWriter`, `Redactor`, `BodySanitizer`, `SummaryWriter`, `UserScrubber`, `LogLocator` |
 | `Scenarios/` | un fichier par point UR, catalogue écrit à la main | `IProbeScenario`, `ScenarioCatalog`, `UrNNN<Sujet>` |
 
-Scénarios livrés : UR-002, UR-004, UR-008, UR-011, UR-014, UR-017, UR-039.
+Scénarios livrés : UR-001, UR-002, UR-003, UR-004, UR-008, UR-009, UR-010, UR-011, UR-014, UR-016, UR-017, UR-019,
+UR-023, UR-039.
 
 ## Commandes
 
@@ -246,6 +247,13 @@ internal sealed class Ur900Example : IProbeScenario
 `ExpectDispatches(handle, window => …)` s'ajoute à toute étape sauf `Raw` et sauf le
 `Disconnect` du handle lu. Seule une étape `Rest` prend corps, captures, relevés et attendu.
 
+**`Cleanup(method, route, body?)`** inscrit une requête de nettoyage une fois l'étape réussie (2xx) et ses
+captures connues. Sans corps, c'est la suppression d'une ressource ; **avec un corps** (`ProbeJson`, qui
+peut citer une capture de la même étape), c'est la **restauration d'une valeur** : le réglage de guilde
+lu par l'étape (UR-016, `PATCH /guilds/{g}` avec le salon d'origine), un timeout levé ou un mute retiré
+(UR-019). Une valeur `null` ne se capture pas : l'étape qui la lit est `inconclusive` et rien n'est
+restauré, ce qui est juste puisque le réglage était vide.
+
 ### Attendus
 
 - `Expect.Status(n)` puis `Code`, `FieldError(path, code, message?)`, `FieldErrorPresent`,
@@ -294,7 +302,11 @@ secrets) :
    (`GatewayRuntime.ThrowIfFailed`).
 4. `finally` : `GatewaySession.ShutdownAsync` (connexions brutes, puis clients NetCord), puis
    `UnwindAsync`, qui déroule le registre de nettoyage à l'envers, sans jeton d'annulation. Un
-   404 vaut `already-gone` ; un échec est écrit avec le geste manuel.
+   404 vaut `already-gone`, y compris pour une restauration (la ressource visée n'existe plus :
+   rien à remettre), un 2xx `deleted` (`DELETE`) ou `restored` (toute autre méthode : la
+   restauration d'une valeur) ; un échec est écrit avec le geste manuel. Pour une restauration, le
+   geste cite la méthode, la route et le corps de la requête, références résolues (« put back
+   what it changed (PATCH … with {…}) »).
 5. `run.end`.
 
 Une étape qui échoue n'arrête pas le scénario : `RunState.Resolve` lève `UnresolvedException`
@@ -516,7 +528,7 @@ l'un de ces noms. Fichiers : `probe-logs/<ID>-<AAAAMMJJ>T<HHMMSS>Z.jsonl` et `.m
 | `gateway.wait` | `handle`, `cause`, `wait_ms` |
 | `expectation` | `subject` (`rest`, `gateway`, `gateway.raw`, `gateway.compression`), `expected`, `observed`, `expected_text`, `observed_text`, `verdict`, `alternative`, `reason`, `evidence` ; `handle`, `window_ms`, `skipped` |
 | `observation` | `name`, `path`, `value` |
-| `cleanup` | `resource`, `outcome` (`deleted`, `already-gone`, `failed`), `manual`, `evidence` |
+| `cleanup` | `resource`, `outcome` (`deleted`, `restored`, `already-gone`, `failed`), `manual`, `evidence` |
 | `netcord.log` | `handle`, `level`, `message`, `exception` |
 | `redaction.failure` | `family`, `blocked_kind` |
 | `run.end` | `outcome`, `verdicts`, `invalid_responses`, `identify`, `identify_refused`, `quotas`, `leftovers`, `reason` |
@@ -563,7 +575,16 @@ source de configuration. Appuis : `TestSupport.cs` (`ScriptedTransport`, `StubHa
 `MemoryJournal`, `VirtualTime`, `ScriptedConsole`, `FakeSession`, IDs et jetons synthétiques),
 `GatewayTestSupport.cs` (`ScriptedWebSocketConnection`, `ScriptedGatewayClient`, qui passe par
 le vrai décorateur, `ScriptedRawSocket`, `VirtualTimeTask.CompleteRealAsync`), `GatewayFixture`,
-`ScenarioHarness.cs`.
+`ScenarioHarness.cs` (la configuration se passe en paramètre : `Ids.ConfigurationWithOtherBot()` pour
+les scénarios qui exigent `Users:OtherBot`), `PlanReplica.cs`.
+
+`PlanReplica` est le **double d'un Discord qui répond par l'attendu principal** : il répond à chaque étape
+`Rest` d'un plan par son attendu principal (statut, `code`, arbre `errors`, valeurs du corps, captures
+numérotées), aux créations de ressources par un 201 et à tout nettoyage par un 200 ; `Overrides`
+remplace la réponse d'une étape pour essayer une alternative nommée. Un run complet contre ce double
+doit tout apparier (les étapes `NotAutomated`, `Connect` et `Disconnect` restent `inconclusive`, faute
+de transport Gateway), sans reste à nettoyer : c'est la vérification hors ligne qu'un scénario est
+cohérent avec lui-même. Il ne sait pas répondre à une série (`Times`, `ForEach`).
 
 | Sujet | Fichiers |
 | --- | --- |
@@ -576,7 +597,7 @@ le vrai décorateur, `ScriptedRawSocket`, `VirtualTimeTask.CompleteRealAsync`), 
 | Gateway : capture, fenêtres, voie brute | `GatewayCaptureTests`, `GatewayHandleTests`, `RawGatewayTests`, `GatewayScenarioTests`, `GatewayWaitTests` |
 | Budget, espacement, intents | `GatewayRunCommandTests`, `IdentifySpacingTests` |
 | Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests` |
-| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests` |
+| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023) |
 
 Un test qui ne fait pas avancer l'horloge virtuelle porte un délai de garde (`Timeout`, 30 s au
 plus) ; les suites se lancent en Debug et en Release.
@@ -589,12 +610,19 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 
 | Scénario | `inconclusive` d'avance | `mismatch` connus |
 | --- | --- | --- |
+| UR-001 | 7 (geste humain) | aucun dans la guilde du fake ; 9.a, 9.b, 9.c (alternative « current fake », voir « Attendus d'ordre… ») |
 | UR-002 | étapes 1 et 2 (gestes humains) ; `0.connect` exige l'intent `GUILD_MEMBERS` activé dans le portail | aucun |
+| UR-003 | 2.b (le bot lui-même : refusé par la garde, `NotAutomated`) ; exige `Users:OtherBot` | 2.c (alternative « a DM channel with a bot is created » : le fake ne refuse pas encore un DM vers un bot) ; 4 si le bot a un avatar (toujours après un premier run, 3 en pose un) : l'« observé » du résumé contient alors le hash d'avatar du bot |
 | UR-004 | 12.c (`icon` d'un group DM : un bot n'en crée pas sans OAuth2, `NotAutomated`) | aucun dans une `$G1` sans `NEWS` (le cas observé, UR-065). Avec `NEWS` (non testé) : 2.a, 7.d, 7.e et 13.a, alternative « guild with NEWS », et 13.b ramène le salon au type 0 |
 | UR-008 | aucun | aucun connu ; lire le 51ᵉ salon et les trois `CHANNEL_UPDATE` de 4.c |
+| UR-009 | aucun ; les positions par défaut de 1.a à 1.e sont des relevés (la guilde n'est pas neuve) | 6.b : le fake répond 204, le texte du point dit 40009 (alternative « two parents count as two changes ») |
+| UR-010 | dans une guilde sans NEWS : 5.a, 5.b, 6.a, 9.c, 9.d, 9.e (le salon d'annonces n'existe pas) ; sans Community : 2.b, 4, 7.f à 7.j, 7.m (forum et media absents) | 0.a, 0.b, 0.d, 0.e (alternatives « guild without … ») ; 1.b si la guilde a NEWS |
 | UR-011 | 4.c (pièce jointe : multipart). Dans une guilde sans Community, en plus : 9.f, 9.g, 9.i, 9.k, 9.l, 9.m (leurs salons n'existent pas) | guilde sans Community : 9.b, 9.c, 9.d (alternative « guild without the Community feature ») ; 5, 10.a, 10.b (alternative « current fake », voir « Attendus d'ordre… ») |
 | UR-014 | aucun | 7 et 8.b (alternative « current fake », voir « Attendus d'ordre… ») |
+| UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | 3 si la guilde a des membres en ligne (`approximate_presence_count` ≠ 0) |
 | UR-017 | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
+| UR-019 | 4 (kick du bot et du propriétaire : refusé par la garde, `NotAutomated`) ; exige `Users:Second` (membre de `$G1`, sans rôle qui compte) et `Users:OtherBot` (hors de `$G1`) | 9 (alternatives « the member is looked up first ») si l'ordre de l'amendement 05C est faux |
+| UR-023 | 2 (message système de l'autre partie d'un DM : geste humain) ; 1.c et 3 si le fil ne liste pas de message de départ (1.b mismatch nommé « the thread lists no starter message ») | aucun connu |
 | UR-039 | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | aucun connu |
 
 UR-004 : les créations de 12.a, 12.b et 12.d à 12.g, le salon vocal de 11.a et le DM de 4.a
@@ -603,12 +631,27 @@ temporaire ; si une fermeture échoue, le geste manuel est écrit dans le journa
 UR-014 : le résultat attendu du point écrit `400 10014` aux étapes 7 et 8, alors que le fake et
 son hypothèse 1 disent `404 10014` ; le scénario attend 404 et nomme 400 en alternative.
 
+### Effets qui restent après un run (MP-02A)
+
+Ce que l'outil ne remet pas, et que la confirmation typée annonce (`Cost.Destructive`) :
+
+| Scénario | Effet laissé | Où lire de quoi le remettre à la main |
+| --- | --- | --- |
+| UR-001 | si le bot est dans `$G2` (`doctor` le contrôle, `run` non) : 1.b renomme `$G2` en « x », 5 fait quitter le bot | — |
+| UR-003 | l'avatar du bot reste le WebP de 1×1 | — |
+| UR-009 | si Discord renumérote les voisins (alternative de 3.a), les positions des salons que `$G1` avait déjà | observation de 2 (listing) |
+| UR-019 | 3.b retire tous les rôles de `$Second` | observation « roles before the run » de 0.a |
+
+UR-019 5.b n'inscrit l'expulsion de `$OtherBot` que si la réponse porte le membre ajouté
+(`CaptureIfCreated("user.id")`) : un 204 sans corps (déjà membre) n'inscrit rien.
+
 ### Attendus d'ordre qui ne sont pas encore le fake
 
 Les routes de messages et de réactions n'ont pas de `RouteScope` avant PAR-ERR-03C et
-PAR-ERR-03D : le fake valide le corps (ou le chemin) avant de chercher le salon. Pour cinq
+PAR-ERR-03D : le fake valide le corps (ou le chemin) avant de chercher le salon. Pour huit
 étapes, l'attendu principal est la cible de l'amendement 05C de l'ADR 0005 et l'alternative
-nommée `<libellé> (current fake, before PAR-ERR-03C)` (`ScenarioLabels.CurrentFake`) est ce que
+nommée `<libellé> (current fake, before PAR-ERR-03C)` (`ScenarioLabels.CurrentFake`) ou, pour les
+routes `/guilds/{guild_id}`, `… before PAR-ERR-03D)` (`ScenarioLabels.CurrentFakeGuild`) est ce que
 le fake répond aujourd'hui.
 
 | Étape | Attendu principal (05C) | Alternative « current fake » |
@@ -618,12 +661,22 @@ le fake répond aujourd'hui.
 | UR-011 10.b | 404 `10003` (E4, query) | 400 `50035` |
 | UR-014 7 | 404 `10003` (E1) | 404 `10014` |
 | UR-014 8.b | 404 `10003` (E7) | 400 `50035` |
+| UR-001 9.a | 404 `10004` (E2) | 400 `50035` (03D) |
+| UR-001 9.b | 404 `10004` (E2) | 400 `50035` (03D) |
+| UR-001 9.c | 403 `50001` (E2) | 400 `50035` (03D) |
 
 Lecture à l'analyse : un `match` sur l'attendu principal confirme l'extrapolation, et
 PAR-ERR-03C/D **doit changer le fake** ; un résultat égal à l'alternative « current fake »
 dit que l'extrapolation E1/E4/E7 est fausse et que le fake actuel est juste (corriger
 l'amendement 05C, pas le fake). Ces étapes sont des `mismatch` nommés tant que le fake n'est pas
 changé : attendu, pas une régression. Une fois PAR-ERR-03C/D livrés, retirer le suffixe.
+
+Deux écarts du **point lui-même** avec le fake, écrits chacun dans le sens de ce que le point dit du
+fake. UR-009 6.b : le point écrit 400 `40009` pour un salon cité deux fois avec deux parents, mais le
+fake compte les salons, non les entrées, et rend 204 ; l'attendu principal est le fake (204), le texte
+du point est l'alternative nommée. UR-003 2.c : le point écrit 403 `50007` pour un DM vers un autre bot
+et dit que le fake « manque » ; l'attendu principal est le point (403), l'alternative nommée est ce que
+fait le fake aujourd'hui (il crée le DM). Aucune tâche de correction n'existe encore pour 2.c.
 
 ## Hypothèses et observations
 
@@ -666,8 +719,11 @@ Aucun ne change une décision : ce que l'ADR décide et que le code n'a pas enco
 - **MP-04-DM** : appeler `GatewayFramePrivacy.TrustChannel` sur le résultat d'un
   `POST /users/@me/channels` vers un `Users:*`, avec le premier scénario qui écoute un DM ; ne
   pas apprendre de salon d'une frame envoyée (`inbound: false`).
-- **MP-04B, MP-04C** : étapes humaines des scénarios livrés (UR-002 étapes 1 et 2, UR-017 3.d),
-  pièce jointe d'UR-011 4.c.
+- **MP-04B, MP-04C** : étapes humaines des scénarios livrés (UR-002 étapes 1 et 2, UR-017 3.d,
+  UR-001 7, UR-023 2), pièce jointe d'UR-011 4.c. Deux étapes que la **garde** (ADR 0015, § 7) interdit
+  à l'outil et qu'un geste humain seul peut faire : UR-003 2.b (`POST /users/@me/channels` vers le bot
+  lui-même, qui n'est pas un `Users:*`) et UR-019 4 (expulser le bot et le propriétaire). Les
+  autoriser demande un amendement de l'ADR 0015 (l'`architect`), non un changement de code.
 - **MP-05** : UR-022 et étapes OAuth2 isolées, faisabilité sans jeton d'utilisateur.
 - **MP-06** : rejeu d'un plan contre le fake, REST d'abord, après un amendement de l'ADR 0015
   (§ 8), qui tranchera la traduction du seed et la dépendance vers `Enx.NetCord.Testing`.
