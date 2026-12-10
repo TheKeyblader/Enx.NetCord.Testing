@@ -495,7 +495,9 @@ public sealed class CurrentUserGuildsRoutesTests
 
         Assert.Equal("Test", (await rest.GetGuildAsync(guild.Id, cancellationToken: Ct)).Name);
         Assert.Equal(guild.Id, Assert.Single(await rest.GetCurrentUserGuildsAsync().ToListAsync(Ct)).Id);
-        Assert.Equal(discord.ApplicationId, Assert.IsType<MemberAdded>(Assert.Single(Drain(subscription))).User.Id);
+        var facts = Drain(subscription);
+        Assert.Equal(discord.ApplicationId, Assert.IsType<MemberAdded>(facts[0]).User.Id);
+        Assert.Equal(guild.Id, Assert.IsType<BotJoinedGuild>(Assert.Single(facts.Skip(1))).Guild.Guild.Id);
         await rest.LeaveGuildAsync(guild.Id, cancellationToken: Ct); // and it can leave again
     }
 

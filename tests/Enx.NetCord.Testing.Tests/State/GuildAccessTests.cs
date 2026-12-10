@@ -150,9 +150,12 @@ public sealed class GuildAccessTests
         var member = state.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, botId)).Value;
 
         Assert.Equal(guild, state.GetGuild(StateCaller.Bot, guild.Id).Value);
-        var added = Assert.IsType<MemberAdded>(Assert.Single(Drain(subscription)));
+        var facts = Drain(subscription);
+        Assert.Equal(2, facts.Count); // MemberAdded, then BotJoinedGuild (M3-02)
+        var added = Assert.IsType<MemberAdded>(facts[0]);
         Assert.Equal(member, added.Member);
         Assert.True(added.User.IsBot);
+        Assert.Equal(guild.Id, Assert.IsType<BotJoinedGuild>(facts[1]).Guild.Guild.Id);
     }
 
     [Fact]
