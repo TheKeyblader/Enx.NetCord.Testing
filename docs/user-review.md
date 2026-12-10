@@ -1116,7 +1116,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Traité (2026-12-10)
 - **Origine** : M4-ADR-04A ; [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 1, § 5 (statut « Proposée »)
-- **Concerne** : API publique `SeededGuild.Emoji`, `SeededGuild.Sticker`, `DiscordSeed.ApplicationEmoji`, `SeededEmojiOptions`, `SeededStickerOptions` ; lettre F du tableau « Hypothèses » de [`state.md`](technical/state.md)
+- **Concerne** : API publique `SeededGuild.Emoji`, `SeededGuild.Sticker`, `DiscordSeed.ApplicationEmoji`, `SeededEmojiOptions`, `SeededStickerOptions` ; dernière ligne du tableau « Hypothèses » de [`state.md`](technical/state.md) (« Emojis et stickers »)
 - **Hypothèse / décision** : (1) les trois méthodes rendent un `ulong` et non une poignée (alternative : `SeededEmoji { Id, Name }` et une surcharge de `Reaction`) ; (2) le seed ignore les limites de palier (50, 50, 5 : une guilde peut avoir été boostée) ; (3) créateur par défaut = propriétaire de la guilde ; (4) options `Animated`, `Roles`, `CreatorId`, `Available`, `managed`/`require_colons` hors seed ; `SeededStickerOptions.Format` expose `NetCord.StickerFormat` ; (5) le seed (`Fixture`) permet à tout utilisateur de réagir avec un emoji d'application ; (6) ni octets ni hash d'image conservés : un WebP, AVIF ou APNG animé envoyé comme emoji est tenu pour statique (seul le GIF est reconnu), à revoir avec M4-CDN-01. L'ADR passe à « Acceptée » si ces choix sont validés.
 - **Réponse** : validé par l'utilisateur le 2026-12-10, tel que proposé (les six choix) ; l'ADR 0017 passe à « Acceptée » (M4-ADR-04B).
 
