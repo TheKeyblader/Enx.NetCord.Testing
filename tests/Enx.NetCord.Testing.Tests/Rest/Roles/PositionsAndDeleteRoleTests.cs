@@ -181,10 +181,16 @@ public sealed class PositionsAndDeleteRoleTests
         using var rest = discord.CreateRestClient();
 
         var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Patch, Json("""[{"id":"abc"}]"""), $"/guilds/{"abc"}/roles", cancellationToken: Ct));
+        var required = await Assert.ThrowsAsync<RestException>(
             () => rest.SendRequestAsync(HttpMethod.Patch, Json("""[{"position":1}]"""), $"/guilds/{"abc"}/roles", cancellationToken: Ct));
 
         Assert.Single(FieldErrors(exception, "guild_id"));
         Assert.Single(FieldErrors(exception, "0", "id"));
+
+        // UR-074 (extrapolated outside channels, MP-UR004E): the missing `id` is a constraint and the conversion of the guild ID cuts it.
+        Assert.Single(FieldErrors(required, "guild_id"));
+        Assert.False(Channels.ChannelsTestSupport.HasFieldError(required, "0"));
     }
 
     [Fact]

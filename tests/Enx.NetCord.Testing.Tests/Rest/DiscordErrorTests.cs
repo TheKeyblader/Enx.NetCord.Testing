@@ -39,7 +39,7 @@ public sealed class DiscordErrorTests
             .Add("content", "BASE_TYPE_MAX_LENGTH", "Must be 2000 or fewer in length.")
             .Add("embeds.0.title", "BASE_TYPE_REQUIRED", "This field is required")
             .Add("embeds.0.title", "BASE_TYPE_MAX_LENGTH", "Must be 256 or fewer in length.")
-            .Add(string.Empty, "MODEL_TYPE_CONVERT", "Root problem");
+            .Add(string.Empty, "BASE_TYPE_REQUIRED", "Root problem");
 
         using var document = JsonDocument.Parse(DiscordError.InvalidFormBody(errors).ToJson());
         var root = document.RootElement;
@@ -47,7 +47,7 @@ public sealed class DiscordErrorTests
         Assert.Equal(50035, root.GetProperty("code").GetInt32());
         Assert.Equal("Invalid Form Body", root.GetProperty("message").GetString());
         var tree = root.GetProperty("errors");
-        Assert.Equal("MODEL_TYPE_CONVERT", tree.GetProperty("_errors")[0].GetProperty("code").GetString());
+        Assert.Equal("BASE_TYPE_REQUIRED", tree.GetProperty("_errors")[0].GetProperty("code").GetString());
         var content = tree.GetProperty("content").GetProperty("_errors");
         Assert.Equal("BASE_TYPE_MAX_LENGTH", content[0].GetProperty("code").GetString());
         Assert.Equal("Must be 2000 or fewer in length.", content[0].GetProperty("message").GetString());

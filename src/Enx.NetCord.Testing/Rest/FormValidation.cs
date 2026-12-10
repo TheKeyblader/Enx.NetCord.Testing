@@ -110,6 +110,45 @@ internal static class FormValidation
         errors.Add(path, "ENUM_TYPE_COERCE", $"Value \"{shown}\" is not a valid enum value.");
     }
 
+    /// <summary>
+    /// Reads an optional, nullable integer field that is a <c>$ref</c> to an enumeration of the spec: the value is read as an <c>int32</c> and must
+    /// be one of <paramref name="enumeration"/>. Absent and <c>null</c> give <see langword="null"/>. Observed on Discord for the <c>type</c> of a
+    /// channel (UR-004, third run): a value that is not an <c>int32</c> (<c>"x"</c>) is <c>NUMBER_TYPE_COERCE</c> "Value "x" is not int32."
+    /// (7.c); an <c>int32</c> outside the enumeration (<c>99</c>) is <c>ENUM_TYPE_COERCE</c> (second run, 7.a); the text of a string is read
+    /// with a tolerant integer parser: <c>"00"</c>, <c>"+0"</c> and <c>" 0"</c> are <c>0</c> (7.j, 7.k). Extrapolated, to confirm with MP-UR004E:
+    /// whitespace after the digits, <c>"-0"</c>, JSON numbers with a fraction or an exponent (<c>99.0</c>, <c>1e3</c>), a number beyond <c>int32</c>,
+    /// a boolean, an array and an object are not an <c>int32</c> either, and the other enumerations <c>$ref</c> of the spec read the same way.
+    /// </summary>
+    /// <param name="root">The JSON object.</param>
+    /// <param name="name">The property name, also the error path.</param>
+    /// <param name="enumeration">The values of the enumeration.</param>
+    /// <param name="errors">The collector.</param>
+    /// <returns>The value, or <see langword="null"/> when absent, <c>null</c> or invalid (an error was then added).</returns>
+    public static int? ReadEnumeration(JsonElement root, string name, ReadOnlySpan<int> enumeration, FormErrors errors)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        if (!root.TryGetProperty(name, out var element) || element.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        var shown = element.ValueKind == JsonValueKind.String ? element.GetString()! : element.GetRawText();
+        if (element.ValueKind is not (JsonValueKind.Number or JsonValueKind.String)
+            || !int.TryParse(shown, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value))
+        {
+            errors.Add(name, "NUMBER_TYPE_COERCE", $"Value \"{shown}\" is not int32.");
+            return null;
+        }
+
+        if (!enumeration.Contains(value))
+        {
+            AddEnumCoerce(errors, name, shown);
+            return null;
+        }
+
+        return value;
+    }
+
     /// <summary>Adds a <c>BASE_TYPE_CHOICES</c> error at a path for a field that takes strings (single-quoted, a hypothesis of form: only the integer tuple is observed).</summary>
     /// <param name="errors">The collector.</param>
     /// <param name="path">The path of the field.</param>
@@ -404,13 +443,14 @@ internal static class FormValidation
     }
 
     /// <summary>
-    /// Reads an optional, nullable boolean property (<c>?boolean</c>): a JSON boolean, or the JSON number <c>1</c> (<see langword="true"/>)
-    /// or <c>0</c> (<see langword="false"/>). Anything else is <c>BOOLEAN_TYPE_CONVERT</c> "Must be either true or false.".
+    /// Reads an optional, nullable boolean property (<c>?boolean</c>): a JSON boolean, the JSON number <c>1</c> (<see langword="true"/>)
+    /// or <c>0</c> (<see langword="false"/>), or the string <c>"true"</c> (<see langword="true"/>) or <c>"false"</c> (<see langword="false"/>).
+    /// Anything else is <c>BOOLEAN_TYPE_CONVERT</c> "Must be either true or false.".
     /// <para>
-    /// Observed on Discord (2026-12-03, UR-004, second run, step 6.a): <c>{"nsfw":1}</c> is accepted as <see langword="true"/>, and the string
-    /// <c>"x"</c> is <c>BOOLEAN_TYPE_CONVERT</c>. Hypotheses, to confirm (MP-UR004C): the number <c>0</c> is <see langword="false"/>, any other
-    /// number (<c>2</c>, <c>-1</c>, <c>1.5</c>) is refused, <c>1.0</c> included (deliberately: only the integers <c>0</c> and <c>1</c> pass), and the strings <c>"true"</c>/<c>"false"</c> stay refused (Discord's converter
-    /// accepts numbers but, as far as observed, not text); an object or an array is refused too.
+    /// Observed on Discord (UR-004): <c>{"nsfw":1}</c> is accepted as <see langword="true"/> (2026-12-03), <c>0</c> as <see langword="false"/>,
+    /// <c>2</c>, <c>-1</c>, <c>1.0</c> and <c>1.5</c> are refused, and <c>"x"</c> is <c>BOOLEAN_TYPE_CONVERT</c> (2026-12-06, third run, 6.a to 6.h);
+    /// the string <c>"true"</c> is accepted as <see langword="true"/> (6.i). Extrapolated, to confirm with MP-UR004E: <c>"false"</c> is
+    /// <see langword="false"/>, and the other spellings (<c>"True"</c>, <c>"1"</c>, <c>"yes"</c>), an object and an array are refused.
     /// </para>
     /// Absent and <c>null</c> both give <see langword="null"/> (the field is left as it is).
     /// </summary>
@@ -434,6 +474,10 @@ internal static class FormValidation
                 return false;
             case JsonValueKind.Number when element.TryGetInt64(out var number) && number is 0 or 1:
                 return number == 1;
+            case JsonValueKind.String when element.ValueEquals("true"):
+                return true;
+            case JsonValueKind.String when element.ValueEquals("false"):
+                return false;
             default:
                 errors.Add(name, "BOOLEAN_TYPE_CONVERT", "Must be either true or false.");
                 return null;

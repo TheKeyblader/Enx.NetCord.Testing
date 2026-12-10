@@ -254,11 +254,21 @@ public sealed class GroupDmRecipientTests
         using var rest = discord.CreateRestClient();
         var tooLong = new string('n', RecipientLimit + 1);
 
-        var exception = await Assert.ThrowsAsync<RestException>(
+        var types = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Put, Json("""{"access_token":5,"nick":6}"""), $"/channels/{group.Id}/recipients/{carol}", cancellationToken: Ct));
+        var lengths = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Put, Json($$"""{"access_token":"{{tooLong}}","nick":"{{tooLong}}"}"""), $"/channels/{group.Id}/recipients/{carol}", cancellationToken: Ct));
+        var mixed = await Assert.ThrowsAsync<RestException>(
             () => rest.SendRequestAsync(HttpMethod.Put, Json($$"""{"access_token":5,"nick":"{{tooLong}}"}"""), $"/channels/{group.Id}/recipients/{carol}", cancellationToken: Ct));
 
-        Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(exception, "access_token")).Code);
-        Assert.Equal("BASE_TYPE_MAX_LENGTH", Assert.Single(FieldErrors(exception, "nick")).Code);
+        Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(types, "access_token")).Code);
+        Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(types, "nick")).Code);
+        Assert.Equal("BASE_TYPE_MAX_LENGTH", Assert.Single(FieldErrors(lengths, "access_token")).Code);
+        Assert.Equal("BASE_TYPE_MAX_LENGTH", Assert.Single(FieldErrors(lengths, "nick")).Code);
+
+        // UR-074 (extrapolated outside channels, MP-UR004E): the wrong type cuts the length of the other field.
+        Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(mixed, "access_token")).Code);
+        Assert.False(Channels.ChannelsTestSupport.HasFieldError(mixed, "nick"));
     }
 
     [Fact]

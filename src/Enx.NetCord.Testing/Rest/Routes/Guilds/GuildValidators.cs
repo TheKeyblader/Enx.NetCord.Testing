@@ -156,8 +156,9 @@ internal static class GuildValidators
     /// <summary>
     /// Validates <c>POST /guilds/{guild_id}/channels</c> with the spec's <c>CreateGuildChannelRequest</c>: <c>name</c> (1-100, an empty name
     /// has two codes, <see cref="ChannelValidators.CheckGuildChannelName"/>) is required, <c>type</c> defaults to <c>0</c>. A <c>type</c> outside
-    /// the channel types of the docs is <c>ENUM_TYPE_COERCE</c>, alone, here, in phase 1 (<see cref="ChannelValidators.TryReadChannelType"/>); a
-    /// <c>type</c> inside it that the fake does not create (1, 3, 10 to 12, 14) is refused by the state with <c>50024</c>. The widest bounds
+    /// the enumeration of channel types is <c>ENUM_TYPE_COERCE</c> (not an <c>int32</c>: <c>NUMBER_TYPE_COERCE</c>), one of the enumeration that is not in the
+    /// list of guild channel types (1, 3, 10 to 12) is <c>BASE_TYPE_CHOICES</c>, both in phase 1 (<see cref="ChannelValidators.ReadChannelType"/>); a
+    /// <c>type</c> of that list that the fake does not create (6, 14, 21) is refused by the state with <c>50024</c>. The widest bounds
     /// of the spec are checked here (topic 4096, bitrate at least 8000, user limit at least 0); those of the channel type (topic 1024, voice
     /// ceilings), the parent invariants and the 500-channel limit belong to the state. A field the type has no use for is validated and ignored; <c>permission_overwrites</c> is checked for its
     /// type and size only (M4-REST-05) and <c>available_tags</c>, <c>default_reaction_emoji</c> and <c>default_tag_setting</c> are
@@ -183,11 +184,8 @@ internal static class GuildValidators
             var root = document.RootElement;
             var errors = new FormErrors();
 
-            // `type` first, alone: a value outside the enumeration cuts the rest of phase 1 (UR-004, second run; E15 of the amendment, extrapolated to creation).
-            if (!ChannelValidators.TryReadChannelType(root, out var type, out var typeError))
-            {
-                return typeError;
-            }
+            // `type` first; a conversion error (a type outside the enumeration included) cuts the constraints of the rest, FormErrors (UR-074).
+            var type = ChannelValidators.ReadChannelType(root, errors);
 
             var name = FormValidation.ReadOptionalString(root, "name", errors);
             if (name is null)
@@ -229,7 +227,7 @@ internal static class GuildValidators
             }
 
             var rtcRegion = FormValidation.ReadNullableString(root, "rtc_region", errors, out _);
-            var videoQualityMode = ChannelValidators.ReadChoice(root, "video_quality_mode", ChannelValidators.VideoQualityModes, errors);
+            var videoQualityMode = FormValidation.ReadEnumeration(root, "video_quality_mode", ChannelValidators.VideoQualityModes, errors);
             var autoArchive = ChannelValidators.ReadChoice(root, "default_auto_archive_duration", ChannelValidators.AutoArchiveDurations, errors);
             ChannelValidators.ValidateDefaultReactionEmoji(root, errors);
             var threadRateLimit = FormValidation.ReadOptionalInteger(root, "default_thread_rate_limit_per_user", 0, ChannelValidators.MaxRateLimitPerUser, errors);

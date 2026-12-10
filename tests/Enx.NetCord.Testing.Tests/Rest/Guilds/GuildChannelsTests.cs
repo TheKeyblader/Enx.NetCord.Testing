@@ -353,12 +353,9 @@ public sealed class GuildChannelsTests
     [Parity("POST /guilds/{guild_id}/channels")]
     [Parity("50024")]
     [InlineData(ChannelType.DirectoryGuildChannel)] // 14: observed on Discord, 2026-12-03 (UR-004, second run, 12.b).
-    [InlineData(ChannelType.DMChannel)] // 1, 3 and 10 to 12: extrapolated (UR-010).
-    [InlineData(ChannelType.GroupDMChannel)]
-    [InlineData(ChannelType.AnnouncementGuildThread)]
-    [InlineData(ChannelType.PublicGuildThread)]
-    [InlineData(ChannelType.PrivateGuildThread)]
-    public async Task CreateGuildChannelAsync_TypeOfTheDocsTheFakeDoesNotCreate_Returns50024WithoutAnErrorsTree(ChannelType type)
+    [InlineData((ChannelType)6)] // 6 and 21: in the list of guild channel types, so past phase 1; 50024 is a hypothesis (UR-004, third run, 7.f, 7.g).
+    [InlineData((ChannelType)21)]
+    public async Task CreateGuildChannelAsync_TypeOfTheListTheFakeDoesNotCreate_Returns50024WithoutAnErrorsTree(ChannelType type)
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -369,6 +366,98 @@ public sealed class GuildChannelsTests
         Assert.Equal((HttpStatusCode.BadRequest, 50024), (exception.StatusCode, exception.Error!.Code));
         Assert.False(discord.Recorded.Requests[^1].ResponseBody!.Value.TryGetProperty("errors", out _));
         Assert.Empty(await rest.GetGuildChannelsAsync(guild.Id, cancellationToken: Ct));
+    }
+
+    [Theory]
+    [Parity("POST /guilds/{guild_id}/channels")]
+    [Parity("50035")]
+    [InlineData(ChannelType.DMChannel)] // 1: observed on Discord, 2026-12-06 (UR-004, third run, 12.g).
+    [InlineData(ChannelType.GroupDMChannel)] // 3, 10 to 12: in the enumeration but not in the list, extrapolated from 1 and 11 (MP-UR004E).
+    [InlineData(ChannelType.AnnouncementGuildThread)]
+    [InlineData(ChannelType.PublicGuildThread)]
+    [InlineData(ChannelType.PrivateGuildThread)]
+    public async Task CreateGuildChannelAsync_TypeOfTheEnumerationOutsideTheList_Returns50035BaseTypeChoicesWithTheTenValues(ChannelType type)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("x", type), cancellationToken: Ct));
+
+        var error = Assert.Single(FieldErrors(exception, "type"));
+        Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (0, 2, 4, 5, 6, 13, 14, 15, 16, 21)."), (error.Code, error.Message));
+        Assert.Empty(await rest.GetGuildChannelsAsync(guild.Id, cancellationToken: Ct));
+    }
+
+    [Theory]
+    [Parity("POST /guilds/{guild_id}/channels")]
+    [Parity("50035")]
+    [InlineData("""{"name":"x","type":"x"}""", "NUMBER_TYPE_COERCE", "Value \"x\" is not int32.")] // UR-004, third run, 7.c (the update); extrapolated to creation.
+    [InlineData("""{"name":"x","type":true}""", "NUMBER_TYPE_COERCE", "Value \"true\" is not int32.")] // Extrapolated (MP-UR004E).
+    [InlineData("""{"name":"x","type":"99"}""", "ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value.")]
+    public async Task SendRequest_PostWithATypeThatIsNotOfTheEnumeration_Returns50035OnType(string body, string code, string message)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Post, Json(body), $"/guilds/{guild.Id}/channels", cancellationToken: Ct));
+
+        var error = Assert.Single(FieldErrors(exception, "type"));
+        Assert.Equal((code, message), (error.Code, error.Message));
+    }
+
+    [Fact]
+    [Parity("POST /guilds/{guild_id}/channels")]
+    [Parity("50035")]
+    public async Task SendRequest_PostWithAStringTypeOfTheList_IsReadTolerantly()
+    {
+        // UR-004, third run, 7.j and 7.k (observed for the update): "+0" and " 0" are the type 0; extrapolated to creation.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        await rest.SendRequestAsync(HttpMethod.Post, Json("""{"name":"a","type":"+0"}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct);
+        await rest.SendRequestAsync(HttpMethod.Post, Json("""{"name":"b","type":" 2"}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct);
+
+        var channels = (await rest.GetGuildChannelsAsync(guild.Id, cancellationToken: Ct)).OrderBy(channel => channel.Name, StringComparer.Ordinal).ToList();
+        Assert.IsType<TextGuildChannel>(channels[0]);
+        Assert.IsType<VoiceGuildChannel>(channels[1]);
+    }
+
+    [Fact]
+    [Parity("POST /guilds/{guild_id}/channels")]
+    [Parity("50035")]
+    public async Task SendRequest_PostWithAnEmptyNameAndATypeOutsideTheList_ReportsBothInOneForm()
+    {
+        // The list of ten values is a constraint of the schema (a hypothesis of order, MP-UR004E): it is gathered with the other constraints.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Post, Json("""{"name":"","type":1}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct));
+
+        Assert.Equal(["BASE_TYPE_BAD_LENGTH", "CHANNEL_NAME_INVALID"], FieldErrors(exception, "name").Select(error => error.Code));
+        Assert.Equal("BASE_TYPE_CHOICES", Assert.Single(FieldErrors(exception, "type")).Code);
+    }
+
+    [Fact]
+    [Parity("POST /guilds/{guild_id}/channels")]
+    [Parity("50035")]
+    public async Task SendRequest_PostWithAConversionErrorAndAnEmptyName_ReportsTheConversionAlone()
+    {
+        // UR-074, extrapolated from the update of a channel (UR-004, third run, 6.j; MP-UR004E).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Post, Json("""{"name":"","rate_limit_per_user":"x"}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct));
+
+        Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "rate_limit_per_user")).Code);
+        Assert.False(Channels.ChannelsTestSupport.HasFieldError(exception, "name"));
     }
 
     [Fact]
@@ -436,8 +525,10 @@ public sealed class GuildChannelsTests
 
         Assert.Equal("BASE_TYPE_REQUIRED", Assert.Single(FieldErrors(missing, "name")).Code);
         Assert.Equal("BOOLEAN_TYPE_CONVERT", Assert.Single(FieldErrors(wrongTypes, "nsfw")).Code);
-        Assert.Equal("NUMBER_TYPE_MIN", Assert.Single(FieldErrors(wrongTypes, "position")).Code);
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(wrongTypes, "user_limit")).Code);
+
+        // UR-074: the conversions cut the bound of `position` (extrapolated to creation).
+        Assert.False(Channels.ChannelsTestSupport.HasFieldError(wrongTypes, "position"));
         Assert.Empty(await rest.GetGuildChannelsAsync(guild.Id, cancellationToken: Ct));
     }
 
