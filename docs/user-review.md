@@ -183,6 +183,9 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   fois, mais deux parents), 204 sans `CHANNEL_UPDATE` (hypothèses du fake : lot validé en entier
   puis appliqué en un commit, un `CHANNEL_UPDATE` par salon réellement changé, dans l'ordre du
   tableau).
+  **Correction (MP-02A, 2026-12-10)** : pour le même `id` cité deux fois avec deux parents, le
+  fake rend en réalité **204** (salons comptés par `Distinct()` dans `FakeDiscordState.Guilds.cs`),
+  pas `40009` ; le scénario UR-009 (étape 6.b) attend 204 et garde `40009` en alternative nommée.
 - **Si différent** : changer la règle de position par défaut ou le tri du listing dans l'état,
   et le § 4 de l'ADR 0013.
 - **Réponse** : _(à remplir)_
