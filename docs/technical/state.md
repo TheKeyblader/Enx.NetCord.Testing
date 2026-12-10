@@ -1116,9 +1116,8 @@ chemin ignoré, `animated` rendu, liste par ordre de création, `GuildEmojisUpda
 
 ### Hypothèses
 
-Hors la première et la dernière ligne, aucune n'a de point `UR` : ils sont proposés par le rapport de
-M4-ADR-04A (lettres A à E) et attribués par l'orchestrateur ; remplacer la lettre par l'ID. Les lignes de parité
-restent 🟡 « à confirmer » d'ici là.
+Les lettres A à E renvoient à UR-077 à UR-081 (A ⇒ UR-077, B ⇒ UR-078, C ⇒ UR-079, D ⇒ UR-080, E ⇒ UR-081) ;
+M4-REST-04A les remplace par l'ID. Les lignes de parité restent 🟡 « à confirmer » d'ici là.
 
 | Règle | Statut | Point |
 | --- | --- | --- |
