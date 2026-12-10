@@ -29,11 +29,11 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
         var app = scenario.Application;
         var unknown = scenario.Unknown;
 
-        scenario.Costs(Cost.Destructive("step 5 sends DELETE /users/@me/guilds/$G2: the bot leaves $G2 if it was a member of it (it must not be: `doctor` checks it); nothing else is written"));
+        scenario.Costs(Cost.Destructive("if the bot is a member of $G2 (it must not be: `doctor` checks it, `run` does not), 1.b renames $G2 to \"x\" without restoring the name and step 5 makes the bot leave $G2; the other steps write nothing"));
         scenario.Deviation("1 and 8: the preview of step 8 is the request of 1.c (GET /guilds/$G2/preview): one request answers both; the alternative \"preview of a guild that is public\" is the question of 8");
         scenario.Deviation("2.b: $APP is the application ID, which is the ID of the bot user");
         scenario.Deviation("6: answered by UR-004 step 3.b (403 50001, observed 2026-12-03): not repeated here");
-        scenario.Deviation("9: the form is wrong on purpose and nothing is created or changed: the bot is not a member of $G2 (the guild 1 does not exist)");
+        scenario.Deviation("9: the form is wrong on purpose and nothing is created or changed, whatever Discord answers: the name is empty and the guild 1 does not exist");
 
         // Step 1: the guild itself.
         scenario.Step("1.a", "GET the guild the bot is not a member of")

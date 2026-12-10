@@ -302,9 +302,11 @@ secrets) :
    (`GatewayRuntime.ThrowIfFailed`).
 4. `finally` : `GatewaySession.ShutdownAsync` (connexions brutes, puis clients NetCord), puis
    `UnwindAsync`, qui déroule le registre de nettoyage à l'envers, sans jeton d'annulation. Un
-   404 vaut `already-gone`, un 2xx `deleted` (`DELETE`) ou `restored` (toute autre méthode : la
-   restauration d'une valeur) ; un échec est écrit avec le geste manuel (« put back what it
-   changed » pour une restauration).
+   404 vaut `already-gone`, y compris pour une restauration (la ressource visée n'existe plus :
+   rien à remettre), un 2xx `deleted` (`DELETE`) ou `restored` (toute autre méthode : la
+   restauration d'une valeur) ; un échec est écrit avec le geste manuel. Pour une restauration, le
+   geste cite la méthode, la route et le corps de la requête, références résolues (« put back
+   what it changed (PATCH … with {…}) »).
 5. `run.end`.
 
 Une étape qui échoue n'arrête pas le scénario : `RunState.Resolve` lève `UnresolvedException`
@@ -576,7 +578,7 @@ le vrai décorateur, `ScriptedRawSocket`, `VirtualTimeTask.CompleteRealAsync`), 
 `ScenarioHarness.cs` (la configuration se passe en paramètre : `Ids.ConfigurationWithOtherBot()` pour
 les scénarios qui exigent `Users:OtherBot`), `PlanReplica.cs`.
 
-`PlanReplica` est le **double d'un Discord qui se comporte comme le fake** : il répond à chaque étape
+`PlanReplica` est le **double d'un Discord qui répond par l'attendu principal** : il répond à chaque étape
 `Rest` d'un plan par son attendu principal (statut, `code`, arbre `errors`, valeurs du corps, captures
 numérotées), aux créations de ressources par un 201 et à tout nettoyage par un 200 ; `Overrides`
 remplace la réponse d'une étape pour essayer une alternative nommée. Un run complet contre ce double
@@ -614,12 +616,12 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-004 | 12.c (`icon` d'un group DM : un bot n'en crée pas sans OAuth2, `NotAutomated`) | aucun dans une `$G1` sans `NEWS` (le cas observé, UR-065). Avec `NEWS` (non testé) : 2.a, 7.d, 7.e et 13.a, alternative « guild with NEWS », et 13.b ramène le salon au type 0 |
 | UR-008 | aucun | aucun connu ; lire le 51ᵉ salon et les trois `CHANNEL_UPDATE` de 4.c |
 | UR-009 | aucun ; les positions par défaut de 1.a à 1.e sont des relevés (la guilde n'est pas neuve) | 6.b : le fake répond 204, le texte du point dit 40009 (alternative « two parents count as two changes ») |
-| UR-010 | dans une guilde sans NEWS : 0.a, 5.a, 5.b, 6.a, 9.c, 9.d, 9.e (le salon d'annonces n'existe pas) ; sans Community : 0.b, 0.d, 0.e, 2.b, 4, 7.f à 7.j, 7.m | 0.a, 0.b, 0.d, 0.e (alternatives « guild without … ») ; 1.b si la guilde a NEWS |
+| UR-010 | dans une guilde sans NEWS : 5.a, 5.b, 6.a, 9.c, 9.d, 9.e (le salon d'annonces n'existe pas) ; sans Community : 2.b, 4, 7.f à 7.j, 7.m (forum et media absents) | 0.a, 0.b, 0.d, 0.e (alternatives « guild without … ») ; 1.b si la guilde a NEWS |
 | UR-011 | 4.c (pièce jointe : multipart). Dans une guilde sans Community, en plus : 9.f, 9.g, 9.i, 9.k, 9.l, 9.m (leurs salons n'existent pas) | guilde sans Community : 9.b, 9.c, 9.d (alternative « guild without the Community feature ») ; 5, 10.a, 10.b (alternative « current fake », voir « Attendus d'ordre… ») |
 | UR-014 | aucun | 7 et 8.b (alternative « current fake », voir « Attendus d'ordre… ») |
 | UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | 3 si la guilde a des membres en ligne (`approximate_presence_count` ≠ 0) |
 | UR-017 | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
-| UR-019 | 4 (kick du bot et du propriétaire : refusé par la garde, `NotAutomated`) ; exige `Users:Second` (membre de `$G1`, sans rôle qui compte) et `Users:OtherBot` (hors de `$G1`) | 9 (alternatives « the member is looked up first ») si l'ordre de l'amendement 05C est faux ; 3.b détruit les rôles de `$Second` |
+| UR-019 | 4 (kick du bot et du propriétaire : refusé par la garde, `NotAutomated`) ; exige `Users:Second` (membre de `$G1`, sans rôle qui compte) et `Users:OtherBot` (hors de `$G1`) | 9 (alternatives « the member is looked up first ») si l'ordre de l'amendement 05C est faux |
 | UR-023 | 2 (message système de l'autre partie d'un DM : geste humain) ; 1.c et 3 si le fil ne liste pas de message de départ (1.b mismatch nommé « the thread lists no starter message ») | aucun connu |
 | UR-039 | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | aucun connu |
 
@@ -628,6 +630,20 @@ UR-004 : les créations de 12.a, 12.b et 12.d à 12.g, le salon vocal de 11.a et
 temporaire ; si une fermeture échoue, le geste manuel est écrit dans le journal et le résumé.
 UR-014 : le résultat attendu du point écrit `400 10014` aux étapes 7 et 8, alors que le fake et
 son hypothèse 1 disent `404 10014` ; le scénario attend 404 et nomme 400 en alternative.
+
+### Effets qui restent après un run (MP-02A)
+
+Ce que l'outil ne remet pas, et que la confirmation typée annonce (`Cost.Destructive`) :
+
+| Scénario | Effet laissé | Où lire de quoi le remettre à la main |
+| --- | --- | --- |
+| UR-001 | si le bot est dans `$G2` (`doctor` le contrôle, `run` non) : 1.b renomme `$G2` en « x », 5 fait quitter le bot | — |
+| UR-003 | l'avatar du bot reste le WebP de 1×1 | — |
+| UR-009 | si Discord renumérote les voisins (alternative de 3.a), les positions des salons que `$G1` avait déjà | observation de 2 (listing) |
+| UR-019 | 3.b retire tous les rôles de `$Second` | observation « roles before the run » de 0.a |
+
+UR-019 5.b n'inscrit l'expulsion de `$OtherBot` que si la réponse porte le membre ajouté
+(`CaptureIfCreated("user.id")`) : un 204 sans corps (déjà membre) n'inscrit rien.
 
 ### Attendus d'ordre qui ne sont pas encore le fake
 

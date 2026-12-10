@@ -68,12 +68,12 @@ internal sealed class Ur003Users : IProbeScenario
                 .WithBody("verified", Json.Is(true))
                 .WithBody("mfa_enabled", Json.Is(false))
                 .WithBody("global_name", Json.Null)
+                .WithBody("avatar", Json.AbsentOrNull)
+                .WithBody("banner", Json.AbsentOrNull)
                 .WithBody("flags", Json.Is(0))
                 .WithBody("public_flags", Json.Is(0)))
             .Observe("email", "email")
             .Observe("locale", "locale")
-            .Observe("avatar", "avatar")
-            .Observe("banner", "banner")
             .Observe("current user", "$");
 
         scenario.Step("3", "change the avatar to a small WebP")
@@ -81,7 +81,6 @@ internal sealed class Ur003Users : IProbeScenario
             .Json(ProbeJson.FromLiteral(new System.Text.Json.Nodes.JsonObject { ["avatar"] = TinyWebp }.ToJsonString()))
             .Expect(Expect.Status(200).WithBody("avatar", Json.Present)
                 .Or("WebP refused, or the avatar changes too often", Expect.Status(400).Code(50035)))
-            .Observe("avatar", "avatar")
             .Observe("error tree", "errors");
     }
 }

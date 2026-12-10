@@ -366,7 +366,7 @@ internal sealed class ScenarioRunner(
                 stepCleanup,
                 stepCleanup.Method == HttpMethod.Delete
                     ? $"undo step {step.Number} by hand: send {stepCleanup.Method.Method} {stepCleanup.Route.Render()} (close the direct message or delete the resource)"
-                    : $"undo step {step.Number} by hand: put back what it changed ({stepCleanup.Method.Method} {stepCleanup.Route.Render()} with the value it had before the run: the observations of the journal hold it)"));
+                    : $"undo step {step.Number} by hand: put back what it changed ({stepCleanup.Method.Method} {stepCleanup.Route.Render()}{CleanupBody(stepCleanup, state)})"));
         }
 
         if (step.Expectation is { } expectation)
@@ -669,6 +669,27 @@ internal sealed class ScenarioRunner(
         }
 
         return failures;
+    }
+
+    /// <summary>The body of a restoring cleanup for the manual gesture, with its references resolved (they hold IDs only, never a secret).</summary>
+    private static string CleanupBody(ProbeRequestSpec cleanup, RunState state)
+    {
+        if (cleanup.Body is not { } body)
+        {
+            return string.Empty;
+        }
+
+        var text = body.Render(reference => state.TryResolve(reference) ?? reference.Label);
+        try
+        {
+            text = JsonNode.Parse(text)?.ToJsonString() ?? text; // the compact form the request will have
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            // A body that is not JSON cannot come from ProbeJson; keep the rendered text.
+        }
+
+        return " with " + text;
     }
 
     private sealed record CleanupItem(string Label, ProbeRequestSpec Request, string ManualGesture);

@@ -9,8 +9,8 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 
 /// <summary>
 /// A Discord that answers every REST step of a plan with what the step expects first (its main expectation), and every setup and
-/// cleanup request with a success. It is the replica of "a Discord that behaves like the fake": a run against it must match every
-/// REST step, whatever the scenario. <see cref="Overrides"/> replaces the answer of one step, to try a named alternative.
+/// cleanup request with a success. It is the replica of a Discord that replies with the main expectation: a run against it must
+/// match every REST step, whatever the scenario. <see cref="Overrides"/> replaces the answer of one step, to try a named alternative.
 /// </summary>
 internal sealed partial class PlanReplica(ProbePlan plan, ProbeConfiguration configuration)
 {

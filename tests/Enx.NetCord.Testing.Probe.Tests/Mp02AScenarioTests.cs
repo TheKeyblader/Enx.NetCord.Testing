@@ -125,7 +125,7 @@ public sealed partial class Mp02AScenarioTests
 
     [Theory]
     [MemberData(nameof(Scenarios))]
-    public async Task RunAsync_AgainstADiscordThatBehavesLikeTheFake_EveryRestStepMatchesAndEverythingIsCleanedUp(string id)
+    public async Task RunAsync_AgainstADiscordThatRepliesWithTheMainExpectation_EveryRestStepMatchesAndEverythingIsCleanedUp(string id)
     {
         var plan = PlanOf(id);
 
@@ -434,15 +434,52 @@ public sealed partial class Mp02AScenarioTests
     }
 
     [Fact]
-    public async Task Ur019_APutThatDiscordAccepts_IsUndoneByKickingTheConfiguredAccountOnly()
+    public async Task Ur019_APutThatAddsTheMember_IsUndoneByKickingTheAccountDiscordAdded()
     {
-        var (harness, outcome) = await RunAsync("UR-019", replica => replica.Overrides["5.b"] = Replies.Json(201, "{}"));
+        var (harness, outcome) = await RunAsync("UR-019", replica => replica.Overrides["5.b"] = Replies.Json(201, new JsonObject { ["user"] = new JsonObject { ["id"] = Ids.OtherBot } }.ToJsonString()));
 
         var kick = Assert.Single(harness.Transport.Requests, r => r.Method == HttpMethod.Delete);
         Assert.Equal($"/guilds/{Ids.G1}/members/{Ids.OtherBot}", kick.Path);
         Assert.True(kick.IsCleanup);
-        Assert.NotEqual(Ids.Operator, Ids.OtherBot);
         Assert.Empty(outcome.CleanupFailures);
+    }
+
+    [Fact]
+    public async Task Ur019_APutThatAnswers204WithNoBody_MeansTheAccountWasAlreadyAMember_AndIsNeverKicked()
+    {
+        var (harness, _) = await RunAsync("UR-019", replica => replica.Overrides["5.b"] = Replies.Empty(204));
+
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Method == HttpMethod.Delete);
+        Assert.DoesNotContain(harness.Journal.Of("cleanup"), c => c["resource"]!.GetValue<string>().Contains("{added}", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Ur019_TheRolesOfTheMemberAreObservedBeforeStep3bRemovesThem()
+    {
+        var plan = PlanOf("UR-019");
+
+        Assert.Contains(plan.Steps.Single(s => s.Number == "0.a").Observes, o => o.Path == "roles");
+        Assert.True(plan.Steps.ToList().FindIndex(s => s.Number == "0.a") < plan.Steps.ToList().FindIndex(s => s.Number == "3.b"));
+    }
+
+    [Fact]
+    public void Ur003_NoProfileFieldOfTheBotIsObservedByName_TheyAreCheckedForPresence()
+    {
+        var plan = PlanOf("UR-003");
+
+        Assert.DoesNotContain(plan.Steps.SelectMany(s => s.Observes), o => o.Path is "avatar" or "banner");
+        var current = plan.Steps.Single(s => s.Number == "4").Expectation!;
+        Assert.Contains(current.Body, b => b.Path == "avatar" && b.Value is JsonExpectation.AbsentOrNullValue);
+        Assert.Contains(current.Body, b => b.Path == "banner" && b.Value is JsonExpectation.AbsentOrNullValue);
+    }
+
+    [Fact]
+    public void Ur001_TheCostSaysWhatTheRunWritesIfTheBotIsInTheGuild()
+    {
+        var cost = Assert.Single(PlanOf("UR-001").DeclaredCosts).Describe();
+
+        Assert.Contains("renames $G2", cost, StringComparison.Ordinal);
+        Assert.DoesNotContain("nothing else is written", cost, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -578,6 +615,7 @@ public sealed partial class Mp02AScenarioTests
         Assert.Equal("failed", broken.Journal.Of("cleanup").Single()["outcome"]!.GetValue<string>());
         var gesture = Assert.Single(outcome.CleanupFailures);
         Assert.Contains("put back what it changed", gesture, StringComparison.Ordinal);
+        Assert.Contains($$"""with {"system_channel_id":"{{Ids.CH1}}"}""", gesture, StringComparison.Ordinal);
         Assert.DoesNotContain("delete the resource", gesture, StringComparison.Ordinal);
     }
 

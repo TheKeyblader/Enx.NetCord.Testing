@@ -42,7 +42,9 @@ internal sealed class Ur019Members : IProbeScenario
         // Step 0: what the procedure assumes.
         scenario.Step("0.a", "read the member $Second of the guild: the member the run acts on")
             .Rest(HttpMethod.Get, $"/guilds/{g1}/members/{second}")
-            .Expect(Expect.Status(200).WithBody("user.id", Json.Is(second)));
+            .Expect(Expect.Status(200).WithBody("user.id", Json.Is(second)))
+            // 3.b removes every role of the member and the tool cannot put them back: the IDs are kept here for a restoration by hand.
+            .Observe("roles before the run", "roles");
 
         // Step 1: an unknown user, then a user who is not a member.
         scenario.Step("1.a", "GET a user that does not exist")
@@ -114,7 +116,10 @@ internal sealed class Ur019Members : IProbeScenario
         scenario.Step("5.b", "PUT a user that is not a member, with an access token that is not valid")
             .Rest(HttpMethod.Put, $"/guilds/{g1}/members/{otherBot}")
             .Json($$"""{"access_token": "x"}""")
-            .Cleanup(HttpMethod.Delete, $"/guilds/{g1}/members/{otherBot}")
+            // Only a response that carries the member Discord just added (a 201 with its user) registers the kick: a 204 means the account
+            // was already a member, and the run must not remove it.
+            .CaptureIfCreated("user.id", out var added)
+            .Cleanup(HttpMethod.Delete, $"/guilds/{g1}/members/{added}")
             .Expect(Expect.Status(403).Code(50025)
                 .Or("a form error", Expect.Status(400).Code(50035))
                 .Or("the token is unauthorized", Expect.Status(401))
@@ -166,8 +171,7 @@ internal sealed class Ur019Members : IProbeScenario
             .Rest(HttpMethod.Get, $"/guilds/{g1}/members/search")
             .Query("query", "a")
             .Query("limit", "10")
-            .Expect(Expect.Status(200)
-                .Or("no member starts with a", Expect.Status(200).WithBody("[0]", Json.Absent)))
+            .Expect(Expect.Status(200).WithBody("[0].user.id", Json.Present))
             .Observe("ID of the first member", "[0].user.id")
             .Observe("ID of the second member", "[1].user.id")
             .Observe("ID of the third member", "[2].user.id")
