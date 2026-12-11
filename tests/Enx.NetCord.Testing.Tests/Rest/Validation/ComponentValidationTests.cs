@@ -166,6 +166,8 @@ public sealed class ComponentValidationTests
     [InlineData("""{"type":2,"style":5,"url":"https://example.com","custom_id":"a"}""", "components.0.components.0.custom_id=BUTTON_COMPONENT_FIELD_NOT_ALLOWED")]
     [InlineData("""{"type":2,"style":5,"url":"ftp://example.com"}""", "components.0.components.0.url=BUTTON_COMPONENT_INVALID_URL")]
     [InlineData("""{"type":2,"style":5,"url":"not a url"}""", "components.0.components.0.url=URL_TYPE_INVALID_URL")]
+    [InlineData("""{"type":2,"style":5,"url":"/path"}""", "components.0.components.0.url=URL_TYPE_INVALID_URL")]
+    [InlineData("""{"type":2,"style":5,"url":"file:///path"}""", "components.0.components.0.url=BUTTON_COMPONENT_INVALID_URL")]
     [InlineData("""{"type":2,"style":6}""", "components.0.components.0.sku_id=BASE_TYPE_REQUIRED")]
     [InlineData("""{"type":2,"style":6,"sku_id":"1","label":"x"}""", "components.0.components.0.label=BUTTON_COMPONENT_FIELD_NOT_ALLOWED")]
     [InlineData("""{"type":2,"style":6,"sku_id":"1","custom_id":"a"}""", "components.0.components.0.custom_id=BUTTON_COMPONENT_FIELD_NOT_ALLOWED")]
@@ -284,11 +286,38 @@ public sealed class ComponentValidationTests
     [Parity("component:validation")]
     public void ReadMessageComponents_AllFiveEntityMenus_NoError()
     {
+        // "ComponentType" is the stray field NetCord writes on its entity menus: it is ignored, not refused.
         var menus = new[] { 5, 6, 7, 8 }.Select(type => $$"""{"type":{{type.ToString(CultureInfo.InvariantCulture)}},"custom_id":"m{{type.ToString(CultureInfo.InvariantCulture)}}","min_values":0,"max_values":3,"placeholder":"p","disabled":true,"ComponentType":{{type.ToString(CultureInfo.InvariantCulture)}}}""").ToArray();
         var rows = Array([.. menus.Select(menu => RowOf(menu)), RowOf(Select())]);
 
         // Five rows: one per menu kind (the string menu included).
         Assert.Empty(Errors(rows));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void ReadMessageComponents_NegativeIdAndEmojiNameTooLong_AreRefused()
+    {
+        var negativeId = Array($$"""{"type":1,"id":-1,"components":[{{Button("a")}}]}""");
+        var emoji = Array(RowOf($$$"""{"type":2,"style":1,"custom_id":"a","emoji":{"name":"{{{Chars('e', 33)}}}"}}"""));
+        var emojiLongest = Array(RowOf($$$"""{"type":2,"style":1,"custom_id":"a","emoji":{"name":"{{{Chars('e', 32)}}}"}}"""));
+
+        Assert.Equal(["components.0.id=NUMBER_TYPE_MIN"], Errors(negativeId));
+        Assert.Equal(["components.0.components.0.emoji.name=BASE_TYPE_MAX_LENGTH"], Errors(emoji));
+        Assert.Empty(Errors(emojiLongest));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void ReadMessageComponents_AccentColorOutOfBounds_IsRefused()
+    {
+        string Container(string accent) => $$"""{"type":17,"accent_color":{{accent}},"components":[{{Text()}}]}""";
+
+        Assert.Equal(["components.0.accent_color=NUMBER_TYPE_MAX"], Errors(Array(Container("16777216")), ComponentMode.V2));
+        Assert.Equal(["components.0.accent_color=NUMBER_TYPE_MIN"], Errors(Array(Container("-1")), ComponentMode.V2));
+        Assert.Empty(Errors(Array(Container("16777215")), ComponentMode.V2));
     }
 
     [Fact]

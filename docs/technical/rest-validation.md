@@ -176,7 +176,7 @@ vide) et sont toujours transmis (`[]` quand absents) ; à l'édition, absent = i
 
 `Unknown` existe parce que Discord ne permet pas de retirer le drapeau : l'état du message le décide, et la phase 1
 ne le lit pas. Une édition sans `flags` d'un message hérité qui enverrait six rangées est donc acceptée. À
-implémenter : jugement de la limite par l'état (`EditMessage`, avec le drapeau stocké).
+implémenter (M2-05D) : jugement de la limite par l'état (`EditMessage`, avec le drapeau stocké).
 
 ### Règles
 
@@ -191,10 +191,10 @@ chemin.
 | `components`, `V2` | plus de 40 composants au total | `BASE_TYPE_MAX_LENGTH` « Must be 40 or fewer in length. » à `components` |
 | chaque composant | `type` absent ou `null` ; pas un entier ; hors des types permis à cette position | `BASE_TYPE_REQUIRED` ; `NUMBER_TYPE_COERCE` ; `UNION_TYPE_CHOICES` « Value of field "type" must be one of (1,). » à `….type` (la liste est celle de la position) |
 | tout composant lu | `id` : entier ≥ 0 | `NUMBER_TYPE_COERCE`, `NUMBER_TYPE_MIN` |
-| rangée (1) | `components` requis, 1 à 5 éléments ; enfants permis : 2, 3, 5, 6, 7, 8 ; largeur : un bouton vaut 1, une menu 5, total 5 au plus | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` « Must be between 1 and 5 in length. » ; `UNION_TYPE_CHOICES` (rangée, texte et champ de modal dans une rangée) ; `COMPONENT_LAYOUT_WIDTH_EXCEEDED` « The specified component exceeds the maximum width » à `components.N.components.M` sur le premier enfant qui dépasse |
+| rangée (1) | `components` requis, 1 à 5 éléments ; enfants permis : 2, 3, 5, 6, 7, 8 ; largeur : un bouton vaut 1, un menu 5, total 5 au plus | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` « Must be between 1 and 5 in length. » ; `UNION_TYPE_CHOICES` (rangée, texte et champ de modal dans une rangée) ; `COMPONENT_LAYOUT_WIDTH_EXCEEDED` « The specified component exceeds the maximum width » à `components.N.components.M` sur le premier enfant qui dépasse |
 | bouton (2) | `style` requis, 1 à 6 (`ReadEnumeration`) ; `custom_id` 1-100 ; `label` ≤ 80 ; `url` ≤ 512 ; `sku_id` snowflake ; `disabled` booléen ; `emoji` objet (`name` requis ≤ 32, `id` snowflake) | `BASE_TYPE_REQUIRED` ; `NUMBER_TYPE_COERCE`/`ENUM_TYPE_COERCE` ; `BASE_TYPE_BAD_LENGTH` (`custom_id`) ; `BASE_TYPE_MAX_LENGTH` (`label`, `url`, `emoji.name`) ; `BOOLEAN_TYPE_CONVERT` |
 | bouton, par style | 1 à 4 : `custom_id` requis, `url` et `sku_id` interdits ; 5 (lien) : `url` requis, `custom_id` et `sku_id` interdits ; 6 (premium) : `sku_id` requis, `custom_id`, `label`, `url` et `emoji` interdits | `BASE_TYPE_REQUIRED` au champ ; `BUTTON_COMPONENT_FIELD_NOT_ALLOWED` « This field is not allowed for this style of button » au champ |
-| `url` | absolue, schéma `http`, `https` ou `discord` | `URL_TYPE_INVALID_URL` « Not a well formed URL. » ; `BUTTON_COMPONENT_INVALID_URL` « Scheme "ftp" is not supported. Scheme must be one of ('http', 'https', 'discord'). » |
+| `url` | absolue **avec schéma écrit** (`/path` n'est pas une URL, quelle que soit la plateforme), schéma `http`, `https` ou `discord` | `URL_TYPE_INVALID_URL` « Not a well formed URL. » ; `BUTTON_COMPONENT_INVALID_URL` « Scheme "ftp" is not supported. Scheme must be one of ('http', 'https', 'discord'). » |
 | menus (3, 5, 6, 7, 8) | `custom_id` requis 1-100 ; `placeholder` ≤ 150 ; `min_values` 0-25 ; `max_values` 1-25 ; `min_values` ≤ `max_values` (jugé quand les deux sont envoyés) ; `disabled`, `required` booléens | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `BASE_TYPE_MAX_LENGTH` ; `NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX` ; `SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES` « min_values cannot be greater than max_values » à `min_values` |
 | menu de chaînes (3) | `options` requis, 1 à 25 ; option : objet, `label` et `value` requis 1-100, `description` ≤ 100, `default` booléen, `emoji` | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `MODEL_TYPE_CONVERT` à `options.K` ; `BASE_TYPE_MAX_LENGTH` |
 | menus d'entités (5 à 8) | `default_values` tableau d'au plus 25 ; `channel_types` (8) tableau | `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_MAX_LENGTH` |
@@ -206,7 +206,7 @@ chemin.
 Les erreurs de conversion coupent les contraintes comme partout (UR-074, `FormErrors`) : un `custom_id` qui n'est
 pas une chaîne, avec un `label` trop long ailleurs dans le même corps, ne rend que le `BASE_TYPE_BAD_TYPE`.
 
-Hors du contrôle (à faire, M2-06) : les champs des types 11 (miniature), 12, 13, 14 (au-delà de leur `id` et de leur place),
+Hors du contrôle (à faire, M2-06) : l'unicité de l'`id` d'un composant dans le message (`components/reference.mdx`), les champs des types 11 (miniature), 12, 13, 14 (au-delà de leur `id` et de leur place),
 `content` et `embeds` à côté de `IS_COMPONENTS_V2`, `poll` et `sticker_ids` avec lui, `max_values` contre le
 nombre d'options d'un menu de chaînes, doublons de `value` d'option, `default_values` contre `min_values` et
 `max_values`, bornes de `channel_types`.
@@ -229,6 +229,7 @@ chemin, ni leur ordre. Le fake implémente ce qui suit, à confirmer par le test
 | plus de 5 rangées héritées | `BASE_TYPE_MAX_LENGTH` « Must be 5 or fewer in length. » à `components` |
 | plus de 40 composants V2 en tout | `BASE_TYPE_MAX_LENGTH` « Must be 40 or fewer in length. » à `components` |
 | édition sans `flags` | les deux formes de premier niveau passent (`ComponentMode.Unknown`) |
+| composants d'un callback 5 | jugés (`50035` sous `data.components…`) bien que `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE` les ignore ensuite ; Discord les ignore peut-être sans les juger |
 | composants refusés dans un callback | `50035` sous `data.components…` ; l'interaction reste sans réponse et accepte la suivante (le refus d'une interaction connue est gardé comme les autres, voir `interactions.md`) |
 
 ## `PATCH /channels/{channel_id}`

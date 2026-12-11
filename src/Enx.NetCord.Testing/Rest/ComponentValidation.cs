@@ -526,7 +526,8 @@ internal static class ComponentValidation
             return;
         }
 
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        // A path such as "/path" is an absolute file URI on Linux: only a URL that spells its scheme is well formed, on every platform.
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !url.StartsWith(uri.Scheme + ":", StringComparison.OrdinalIgnoreCase))
         {
             scope.Add("url", "URL_TYPE_INVALID_URL", "Not a well formed URL.");
         }
