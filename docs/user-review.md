@@ -1197,6 +1197,19 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Hypothèse / décision** : `Requests` contient les requêtes du bot sur la route de callback (rattachée par `interaction_id` seul, même avec un mauvais jeton, refus `10062` compris) et sur les 7 routes `/webhooks/{application_id}/{token}…` (rattachées par le jeton, même expiré `50027` ou avant la réponse initiale `10015`, si `webhook_id` est l'application) ; refusées comprises. Elle ne contient **pas** les requêtes des routes de salon (`PATCH`/`DELETE /channels/{id}/messages/{id}`) sur un message de l'interaction : ce ne sont pas des requêtes faites « pour » l'interaction, et elles réveillent déjà `WaitForAsync` par l'état. Alternative : rattacher aussi ces requêtes de salon (le crochet de leurs routes devrait alors retrouver l'interaction d'un message).
 - **Réponse** : _(à remplir : valider ou demander l'alternative)_
 
+### UR-097 — API des assertions sur `InteractionResult` (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-14, [amendement 12B de l'ADR 0012](adr/0012-agnostic-assertions.md) « Proposé » (`e874f23`, `b16c735`, merge `01a8520`)
+- **Concerne** : `InteractionResultAssertions` (API publique, à implémenter en M2-14B) ; future ligne `harness:interaction-assertions` ; `docs/technical/assertions.md`
+- **Hypothèse / décision** : dix méthodes d'extension `Should…` sur la photographie `InteractionResult` (sans attente, valeur rendue non nulle, prédicats avec `[CallerArgumentExpression]`). Quatre choix d'ergonomie :
+  1. Contenu vérifié par la valeur rendue ou par un prédicat, **sans surcharge `string content`** (`Assert.Equal("Pong!", result.ShouldHaveRespondedWithMessage().Content)`) ; une surcharge pourrait s'ajouter plus tard sans rupture.
+  2. `ShouldNotHaveResponded()` est **strict** : il échoue aussi quand une tentative a été refusée (`10062`…) ; un bot qui répond trop tard n'est pas silencieux.
+  3. `ShouldHaveSuggestedChoices()` **échoue sur une liste vide** ; « aucune suggestion » s'écrit `ShouldHaveResponded(InteractionCallbackType.Autocomplete)` puis `Assert.Empty`.
+  4. **Aucune assertion sur `ServiceExecutionResult`** : on passe par `result.Interaction.Should…`.
+- **Si différent** : amender 12B avant M2-14B (points 1 et 4 additifs ; 2 et 3 changent un comportement, à trancher avant l'implémentation). Sans réponse, M2-14B suit l'amendement tel quel et l'architect le passe « Accepté ».
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-087 — Cible d'une commande utilisateur sans lien avec le salon (`décision`)
