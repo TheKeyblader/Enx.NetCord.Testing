@@ -76,4 +76,12 @@ internal sealed class ReadyPayload
 [JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
 [JsonSerializable(typeof(HelloPayload))]
 [JsonSerializable(typeof(ReadyPayload))]
+[JsonSerializable(typeof(Dispatch.MessageDeletePayload))]
+[JsonSerializable(typeof(Dispatch.MessageDeleteBulkPayload))]
+[JsonSerializable(typeof(Dispatch.MessageReactionAddPayload))]
+[JsonSerializable(typeof(Dispatch.MessageReactionRemovePayload))]
+[JsonSerializable(typeof(Dispatch.MessageReactionRemoveAllPayload))]
+[JsonSerializable(typeof(Dispatch.MessageReactionRemoveEmojiPayload))]
+[JsonSerializable(typeof(Dispatch.ChannelPinsUpdatePayload))]
+[JsonSerializable(typeof(Dispatch.TypingStartPayload))]
 internal sealed partial class GatewayJsonContext : JsonSerializerContext;
