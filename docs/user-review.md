@@ -1162,6 +1162,33 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : retirer le champ du fake, signaler à NetCord que `GUILD_UPDATE` est perdu (tâche `PAR-SEAM-*`), tests et note citant UR-092.
 - **Réponse** : _(à remplir)_
 
+### UR-093 — Amendements 09C, 06B et 15E posés « Accepté » sans tour de validation (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : lot M3-01C (merge `8c278cb`) ; [ADR 0009](adr/0009-gateway-fake.md) amendement 09C, [ADR 0006](adr/0006-wire-serialization.md) amendement 06B, [ADR 0015](adr/0015-real-discord-probe-tool.md) amendement 15E
+- **Concerne** : statut des trois amendements ; `GatewayJsonContext` (reste dans `Gateway/`, un contexte de sérialisation par transport) ; règle fail-closed des dispatchs sans `guild_id` de la sonde
+- **Hypothèse / décision** : 09C consigne des points validés (UR-050, UR-073), des observations (UR-039, règle UR-061) et des alignements livrés (UR-025, UR-092) ; 06B confirme le code livré (deux contextes ; une ressource qui forme le `d` entier est écrite par `FakeDiscordJsonContext`, imbriquée dans une forme propre à la Gateway par `GatewayJsonContext`) ; 15E décrit la règle livrée par MP-03D. D'où « Accepté » directement. Alternative : les repasser « Proposé » jusqu'à relecture.
+- **Réponse** : _(à remplir)_
+
+### UR-094 — Client shardé : `TotalShardCount` = 1 par défaut, même après M3-06 (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-01C ; amendement 09C de l'ADR 0009, point 15
+- **Concerne** : `CreateShardedGatewayClient`, `GatewayClientFactory.CreateShardedConfiguration` ; `rest.md` `GET /gateway/bot` ; M3-06
+- **Hypothèse / décision** : sans `TotalShardCount` ni `ShardRange`, le fake fixe `TotalShardCount` à 1 ; NetCord n'appelle donc pas `GET /gateway/bot` et `discord.Recorded` ne contient aucune requête que le test n'a pas faite. Le choix vaut aussi une fois la route livrée (M3-06). Un bot réel fait cet appel au démarrage. Alternative : laisser NetCord interroger la route après M3-06, plus fidèle, avec une requête de plus dans le journal de chaque test shardé.
+- **Réponse** : _(à remplir)_
+
+### UR-095 — `IDENTIFY` : `token` absent ou `null` traité comme un `token` non chaîne (`décision`, `test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-01C ; amendement 09C de l'ADR 0009, point 4 ; `docs/technical/gateway.md`, « À implémenter (PAR-GW-06) », consigne 2.3
+- **Concerne** : `gateway.md` `op 2`, `op 9`, `4001`, `4004` ; `FakeGatewayServer.Identify` ; tests de PAR-GW-06
+- **Hypothèse / décision** : la sonde n'a essayé qu'un `token` nombre (UR-039, point 12 : op 9 `d: false`, connexion ouverte). Le fake étend cette réponse à tout `token` qui n'est pas une chaîne, absent ou `null` compris, à la place du 4001 actuel. Alternative : garder 4001 pour un `token` absent ou `null` jusqu'à observation.
+- **Procédure** : MP-UR039B, étape 12.c, complétée par un `IDENTIFY` sans `token` et un avec `"token": null`, sur des connexions isolées.
+- **Résultat attendu** : op 9 `d: false`, connexion ouverte, dans les deux cas.
+- **Si différent** : 4001 (ou le code observé) pour ces cas, tests et note de `gateway.md` citant UR-095.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-087 — Cible d'une commande utilisateur sans lien avec le salon (`décision`)
