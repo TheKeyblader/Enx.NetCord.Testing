@@ -1210,6 +1210,17 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : amender 12B avant M2-14B (points 1 et 4 additifs ; 2 et 3 changent un comportement, à trancher avant l'implémentation). Sans réponse, M2-14B suit l'amendement tel quel et l'architect le passe « Accepté ».
 - **Réponse** : _(à remplir)_
 
+### UR-098 — Codes de champ des refus de structure des composants (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-05B (`86d0de9`, `414c3bf`, merge `5344b3a`)
+- **Concerne** : `component:validation`, `component:1`, `component:2`, `component:3`, `callback:5`, `50035` ; tests `ComponentValidationTests`, `MessageComponentValidationTests`, `InteractionComponentValidationTests` ; `docs/technical/rest-validation.md` « Composants des messages » (tableau des hypothèses)
+- **Hypothèse / décision** : les bornes viennent de la spec épinglée et de `components/reference.mdx`, mais aucune source (docs, spec, fauxcord) ne donne les **codes de champ** des refus de structure. Le fake rend 400 `50035` avec : `BASE_TYPE_MAX_LENGTH` « Must be 5 or fewer in length. » (plus de 5 rangées) et « Must be 40 or fewer in length. » (plus de 40 composants V2) ; `UNION_TYPE_CHOICES` (type non permis à ce niveau) ; `COMPONENT_LAYOUT_WIDTH_EXCEEDED` (sur le premier enfant qui dépasse la rangée) ; `COMPONENT_CUSTOM_ID_DUPLICATED` (sur le second `custom_id`) ; `BUTTON_COMPONENT_FIELD_NOT_ALLOWED` (champ interdit selon le style) ; `BUTTON_COMPONENT_INVALID_URL` (schéma refusé) ; `SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES`. Les composants d'un callback 5 sont jugés bien qu'ignorés ensuite. Une édition sans `flags` accepte les deux formes de premier niveau (mode `Unknown`, jusqu'à M2-05D).
+- **Procédure** : avec le bot de test, `POST /channels/{id}/messages` sur un salon texte pour chacun des corps : 6 rangées héritées ; deux boutons au même `custom_id` ; un bouton et un menu dans la même rangée ; un bouton lien (style 5) avec `custom_id` ; un bouton premium (style 6) avec `label` ; une URL `ftp://…` ; un menu `min_values` 3 / `max_values` 2 ; `flags` 32768 avec un bouton au premier niveau ; `flags` 32768 avec 41 composants au total ; un texte (type 10) au premier niveau sans `flags` ; puis le même corps à 6 rangées sans `flags` en `PATCH` d'un message hérité. Enfin, callback 5 dont `data.components` contient un bouton sans `custom_id` (déclencheur : une commande slash). Relever statut, `code` et `errors.components…` (chemin, `code`, `message`).
+- **Résultat attendu** : les codes et chemins ci-dessus ; callback 5 ⇒ `50035`.
+- **Si différent** : aligner `ComponentValidation` et ses tests sur l'observé (tests citant UR-098), `rest-validation.md`, notes des lignes ; callback 5 ⇒ composants ignorés sans contrôle si Discord répond 204.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-087 — Cible d'une commande utilisateur sans lien avec le salon (`décision`)
