@@ -61,6 +61,20 @@ internal sealed class RestAttempt
     /// </summary>
     internal PendingRestRefusal? PendingRefusal { get; set; }
 
+    /// <summary>
+    /// Gets the note of the interaction the route attaches its attempts to, kept with the latest detached request until the recording step,
+    /// where it is resolved into <see cref="InteractionId"/> and cleared; <see langword="null"/> when the route has none or the attempt ended
+    /// before a detached request existed (unknown route, rejected authentication).
+    /// </summary>
+    internal PendingRestAttachment? PendingAttachment { get; set; }
+
+    /// <summary>
+    /// Gets the ID of the interaction this attempt belongs to, or <see langword="null"/> when it belongs to none. Set at the recording step for
+    /// an attempt that got a response, whether or not the handler was called; never for a canceled or faulted attempt. Internal information,
+    /// not part of <c>RecordedRestRequest</c>: it is how a reader finds, in the journal, the requests of one interaction (ADR 0007, § 4).
+    /// </summary>
+    public ulong? InteractionId { get; internal set; }
+
     /// <summary>Gets the HTTP status, or <see langword="null"/> when no response was produced.</summary>
     public HttpStatusCode? StatusCode { get; internal set; }
 
@@ -87,6 +101,11 @@ internal sealed class RestAttempt
 /// <param name="Status">The HTTP status that was answered.</param>
 /// <param name="Code">The Discord JSON code that was answered, or zero.</param>
 internal sealed record PendingRestRefusal(RestRefusalRecorder Recorder, FakeRestRequest Request, HttpStatusCode Status, int Code);
+
+/// <summary>An attachment of the pipeline waiting for the recording step: the note of the route and the request it will read.</summary>
+/// <param name="Attacher">The note of the route.</param>
+/// <param name="Request">The detached request, replaced each time the pipeline completes it (scope, validated payload).</param>
+internal sealed record PendingRestAttachment(RestInteractionAttacher Attacher, FakeRestRequest Request);
 
 /// <summary>Receives one terminal <see cref="RestAttempt"/> per transport call, before the result is returned or thrown.</summary>
 internal interface IRestAttemptSink

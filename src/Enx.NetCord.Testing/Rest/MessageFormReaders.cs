@@ -7,13 +7,15 @@ namespace Enx.NetCord.Testing.Rest;
 
 /// <summary>
 /// The structural readers of a message payload shared by every route that creates or edits a message: the message routes, the
-/// interaction callback (message data), and, later, the webhook and follow-up routes (M2-03, M4-REST-02). They read no state and produce the
-/// <c>50035</c> codes of <see cref="FormValidation"/>. Kept apart from <see cref="FormValidation"/> because they produce state inputs
-/// (<see cref="AllowedMentionsValue"/>, <see cref="NewAttachment"/>), which the generic helpers do not know.
+/// interaction callback (message data) and the token routes (original response and follow-ups, <c>WebhookValidators</c>). They read no state
+/// and produce the <c>50035</c> codes of <see cref="FormValidation"/>. Kept apart from <see cref="FormValidation"/> because they produce state
+/// inputs (<see cref="AllowedMentionsValue"/>, <see cref="NewAttachment"/>), which the generic helpers do not know.
 /// </summary>
 /// <remarks>
 /// Where two callers historically differed, the difference is an explicit parameter, never a silent behavior:
-/// <c>rejectParseWithList</c> of <see cref="ReadAllowedMentions"/>, <c>checkTitleLength</c> of <see cref="ReadAttachmentMetadata"/>.
+/// <c>rejectParseWithList</c> of <see cref="ReadAllowedMentions"/>, <c>checkTitleLength</c> of <see cref="ReadAttachmentMetadata"/>. Every
+/// current caller passes <see langword="true"/> for both: the message routes, the interaction callback and the token routes apply the same
+/// rules (UR-042, a hypothesis for the callback and the token routes), so the parameters keep the choice of a future caller explicit.
 /// </remarks>
 internal static class MessageFormReaders
 {

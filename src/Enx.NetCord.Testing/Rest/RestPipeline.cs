@@ -58,6 +58,9 @@ internal sealed class RestPipeline(RestPipelineContext context)
     // The recording step: the instant is read once here, on the fake's clock and outside any state lock, then the attempt is journaled.
     // A refusal the pipeline answered itself is written to the state here, with the same instant and before the journal entry (ADR 0007,
     // amendment 07B, § 5): a request the journal shows has already left its refusal. Never for a canceled or faulted attempt.
+    // The interaction an attempt belongs to is named here too, for every attempt that got a response (the handler called or not), from the
+    // detached request: its route parameters still hold the real tokens that the journal entry masks. The journal raises the signal of readers
+    // when it adds an attached attempt, so the name is set before the attempt is added.
     private void Record(RestAttempt attempt)
     {
         attempt.RecordedAt = context.TimeProvider.GetUtcNow();
@@ -66,10 +69,25 @@ internal sealed class RestPipeline(RestPipelineContext context)
             refusal.Recorder(refusal.Request, refusal.Status, refusal.Code, attempt.RecordedAt);
         }
 
+        if (attempt is { Outcome: RestAttemptOutcome.Responded, PendingAttachment: { } attachment })
+        {
+            attempt.InteractionId = attachment.Attacher(attachment.Request);
+        }
+
         // Written once: the journal keeps the attempt, which must not keep the detached request alive.
         attempt.PendingRefusal = null;
+        attempt.PendingAttachment = null;
 
         context.Journal.Record(attempt);
+    }
+
+    // Keeps the latest detached request for the note of the route that attaches its attempts to an interaction.
+    private static void Track(RestAttempt attempt, FakeRestRequest request)
+    {
+        if (attempt.PendingAttachment is { } attachment)
+        {
+            attempt.PendingAttachment = attachment with { Request = request };
+        }
     }
 
     // Marks the attempt, for the recording step, when the route keeps a note of the attempts the pipeline refuses before the handler.
@@ -140,6 +158,12 @@ internal sealed class RestPipeline(RestPipelineContext context)
             auditLogReason: ReadAuditLogReason(request),
             locale: ReadLocale(request));
 
+        // From here on the route may name the interaction of the attempt, whatever the answer is (step 6).
+        if (entry.InteractionAttacher is { } attacher)
+        {
+            attempt.PendingAttachment = new PendingRestAttachment(attacher, fakeRequest);
+        }
+
         // Step 2 bis (ADR 0005, amendment 05C): a route that declares a scope resolves its guild or channel, access included, before the
         // validation reads anything else. A request refused here never reaches the validator and so never consumes an interception rule.
         if (entry.Scope is { } routeScope)
@@ -152,6 +176,7 @@ internal sealed class RestPipeline(RestPipelineContext context)
             }
 
             fakeRequest = fakeRequest.WithScope(scopeOutcome.Scope);
+            Track(attempt, fakeRequest);
         }
 
         // Structural validation comes first: an invalid request never consumes an interception rule (ADR 0005).
@@ -165,6 +190,7 @@ internal sealed class RestPipeline(RestPipelineContext context)
             }
 
             fakeRequest = fakeRequest.WithPayload(validation.Payload);
+            Track(attempt, fakeRequest);
         }
 
         cancellationToken.ThrowIfCancellationRequested();

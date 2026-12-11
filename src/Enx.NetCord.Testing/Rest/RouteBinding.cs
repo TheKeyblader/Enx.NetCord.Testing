@@ -19,6 +19,16 @@ internal delegate ValueTask<RestResult> RestRouteHandler(FakeRestRequest request
 /// <param name="at">The instant read for the journal entry.</param>
 internal delegate void RestRefusalRecorder(FakeRestRequest request, HttpStatusCode status, int code, DateTimeOffset at);
 
+/// <summary>
+/// Names the interaction an attempt belongs to, so that the journal entry can be found from the interaction (ADR 0007, § 4). Called once per
+/// attempt that got an HTTP response, whether or not the handler was called, at the recording step (step 6 of ADR 0005): after the response
+/// is known and before the journal entry is added, outside any state lock. It receives the detached request, whose
+/// <see cref="FakeRestRequest.RouteParameters"/> still hold the real tokens that the journal entry masks, and must not throw.
+/// </summary>
+/// <param name="request">The detached request as the pipeline last saw it: its payload is the validated one when validation ran and passed.</param>
+/// <returns>The ID of the interaction the attempt belongs to, or <see langword="null"/> when it belongs to none (an unknown interaction or token).</returns>
+internal delegate ulong? RestInteractionAttacher(FakeRestRequest request);
+
 /// <summary>Binds a handler, and its optional structural validator, to the exact <c>METHOD /template</c> key of one inventoried operation.</summary>
 /// <param name="Key">The operation key, as in <see cref="RouteOperation.Key"/>.</param>
 /// <param name="Handler">The handler.</param>
@@ -35,12 +45,17 @@ internal delegate void RestRefusalRecorder(FakeRestRequest request, HttpStatusCo
 /// <see langword="null"/> for a route that has none (every route that is not under <c>/channels/{channel_id}</c> or <c>/guilds/{guild_id}</c>,
 /// and, until PAR-ERR-03B to 03D, those too).
 /// </param>
+/// <param name="InteractionAttacher">
+/// Names the interaction an answered attempt belongs to (see <see cref="RestInteractionAttacher"/>); <see langword="null"/> for the operations
+/// that are not attached to an interaction, which is every operation until M2-03B branches the callback and webhook routes.
+/// </param>
 internal sealed record RouteBinding(
     string Key,
     RestRouteHandler Handler,
     RestRequestValidator? Validator = null,
     RestRefusalRecorder? RefusalRecorder = null,
-    RouteScope? Scope = null)
+    RouteScope? Scope = null,
+    RestInteractionAttacher? InteractionAttacher = null)
 {
     /// <summary>Creates a binding from a synchronous handler.</summary>
     /// <param name="key">The operation key.</param>
@@ -48,12 +63,14 @@ internal sealed record RouteBinding(
     /// <param name="validator">The optional structural validator whose payload the handler reads with <see cref="FakeRestRequest.GetPayload{T}"/>.</param>
     /// <param name="refusalRecorder">The optional note of an attempt the pipeline refused before the handler.</param>
     /// <param name="scope">The optional scope the pipeline resolves before it validates; the validator then reads <see cref="FakeRestRequest.Scope"/>.</param>
+    /// <param name="interactionAttacher">The optional note of the interaction an answered attempt belongs to.</param>
     /// <returns>The binding.</returns>
     public static RouteBinding Of(
         string key,
         Func<FakeRestRequest, RestResult> handler,
         RestRequestValidator? validator = null,
         RestRefusalRecorder? refusalRecorder = null,
-        RouteScope? scope = null)
-        => new(key, (request, _) => ValueTask.FromResult(handler(request)), validator, refusalRecorder, scope);
+        RouteScope? scope = null,
+        RestInteractionAttacher? interactionAttacher = null)
+        => new(key, (request, _) => ValueTask.FromResult(handler(request)), validator, refusalRecorder, scope, interactionAttacher);
 }
