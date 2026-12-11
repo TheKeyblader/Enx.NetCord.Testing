@@ -348,7 +348,7 @@ commun à toutes les sessions (tous les dispatchs de M3-03A et M3-03B).
   recopié par `DispatchJson.CopyProperties`), avec les rôles que l'état joint à `GuildUpdated.Roles` (ordre de
   `DetailsOf`), **puis `guild_id`**. Les docs ne listent pas `guild_id` (« The inner payload is a guild
   object ») ; NetCord le lit pourtant (`GatewayClient`, `GetGuildId`) et, sans lui, l'event échoue dans son
-  traitement et n'atteint ni le cache ni `GuildUpdate` : le fake suppose que Discord l'envoie (à confirmer).
+  traitement et n'atteint ni le cache ni `GuildUpdate` : le fake suppose que Discord l'envoie (à confirmer, UR-092).
   NetCord ne lève `GuildUpdate` que pour une guilde déjà en cache (avec `GUILDS`, toujours le cas).
 - Suppression d'un salon désigné par un réglage : l'état efface le réglage dans le même commit et publie
   `ChannelDeleted` puis `GuildUpdated` ; Discord envoie `GUILD_UPDATE` **avant** `CHANNEL_DELETE` (observé le
@@ -496,7 +496,7 @@ section suivante.
 | Mise en forme par session | « mise en forme propre à la session (`MESSAGE_CONTENT`) » | introduite dès M3-02 pour `large` et `members` de `GUILD_CREATE` (`GatewayDispatch.Shape`) ; `MESSAGE_CONTENT` l'utilisera |
 | `members` et propriétaire | amendement 04D § 4 de l'ADR 0004 : `GUILD_CREATE` compte le propriétaire dans `member_count` **et** `members` | `member_count` le compte toujours ; `members` ne le liste qu'avec `GUILD_PRESENCES` (sans cet intent, le bot seul : observé, UR-002 ; à confirmer avec l'intent, UR-084) |
 | Départ du bot | § 5 : « `GUILD_DELETE` avec le seul `id`, puis plus aucun dispatch de cette guilde » ; l'amendement 04F § 2 renvoie l'écart avec UR-025 à la traduction | `GUILD_DELETE` **puis** le `GUILD_MEMBER_REMOVE` du bot (`user.mdx`, « Leave Guild », hypothèse 6 d'UR-025, non observée) ; « plus aucun dispatch » vaut après ces deux-là, tirés du même fait. La règle d'adhésion du § 5 les laisse passer tous deux ; la décision (le bot quitte par un changement d'état, sans commande) est inchangée |
-| `GUILD_UPDATE` | § 5 ne fixe pas la forme | objet guilde de la route REST **plus `guild_id`**, champ non documenté que NetCord exige (sans lui, l'event est perdu) ; à confirmer |
+| `GUILD_UPDATE` | § 5 ne fixe pas la forme | objet guilde de la route REST **plus `guild_id`**, champ non documenté que NetCord exige (sans lui, l'event est perdu) ; à confirmer (UR-092) |
 
 ## Hypothèses et observations
 
@@ -517,10 +517,11 @@ section suivante.
 | `compress=uncompressed` accepté par Discord | observé | UR-060 |
 | `READY.guilds` = `{id, unavailable: true}` ; `GUILD_CREATE` initial avec `unavailable: false`, `joined_at`, `large`, `owner_id`, `member_count` total, `members` réduit au bot (sans `GUILD_PRESENCES`) | observé le 2026-12-06, conforme | UR-002 (connexion préalable) |
 | départ du bot : `GUILD_DELETE` `{id}` sans `unavailable`, **puis** son `GUILD_MEMBER_REMOVE` (docs, `user.mdx`) ; expulsion par un tiers = mêmes dispatchs ; pas de `GUILD_MEMBER_ADD` à l'arrivée du bot | implémenté selon les docs et les hypothèses ; à confirmer (étapes 1 et 2 d'UR-002 non jouées, UR-025 points 5 et 7 sans réponse) | UR-002, UR-025 |
-| `GUILD_UPDATE` porte `guild_id` (non documenté, lu par NetCord) | hypothèse : à confirmer (point utilisateur proposé par M3-03B) | — |
+| `GUILD_UPDATE` porte `guild_id` (non documenté, lu par NetCord) | hypothèse : à confirmer (UR-092) | UR-092 |
 | suppression d'un salon désigné : `GUILD_UPDATE` (réglage effacé) **avant** `CHANNEL_DELETE` | observé le 2026-12-10 ; l'état publie l'inverse, corrigé par PAR-REST-04A ; tests sans ordre figé | UR-016 |
 | ban d'un membre : `GUILD_MEMBER_REMOVE`, `GUILD_BAN_ADD`, purge (`MESSAGE_DELETE_BULK` au-delà d'un message par salon) ; re-ban sans second `GUILD_BAN_ADD` | hypothèse : à confirmer | UR-027 |
 | suppression d'un rôle porté : `GUILD_ROLE_DELETE` seul, sans `GUILD_MEMBER_UPDATE` | hypothèse : à confirmer | UR-024 (5) |
+| rôle créé en position `max + 1` sans renumérotation : `GUILD_ROLE_CREATE` seul, aucun `GUILD_ROLE_UPDATE` des voisins | hypothèse (état, M1-REST-08) : à confirmer | UR-024 (2) |
 | `GUILD_MEMBER_UPDATE` du bot lui-même sans `GUILD_MEMBERS` | documenté (`gateway.mdx`, « Caveats ») | — |
 | `members` avec `GUILD_PRESENCES` : tous jusqu'à `large_threshold`, au-delà les membres avec rôle ou pseudo et le bot | documenté (`gateway-events.mdx`, « Request Guild Members »), non observé : à confirmer | UR-084 |
 | `channels` de `GUILD_CREATE` avec `guild_id` (DTO REST réutilisé) | hypothèse : à confirmer | UR-084 |

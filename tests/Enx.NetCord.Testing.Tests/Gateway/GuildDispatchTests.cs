@@ -56,7 +56,7 @@ public sealed class GuildDispatchTests
         await rest.GetGuildAsync(guild.Id, cancellationToken: Ct);
 
         // The same object as GET /guilds/{guild_id}: same properties in the same order, no GUILD_CREATE extra field, no approximate count; then
-        // guild_id, undocumented but read by NetCord, which drops the event without it (hypothesis, to be confirmed).
+        // guild_id, undocumented but read by NetCord, which drops the event without it (hypothesis, to be confirmed, UR-092).
         var restGuild = discord.Recorded.Requests[^1].ResponseBody!.Value;
         Assert.Equal([.. Names(restGuild), "guild_id"], Names(d));
         Assert.Equal(Id(guild.Id), d.GetProperty("guild_id").GetString());
@@ -257,10 +257,13 @@ public sealed class GuildDispatchTests
         };
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
+        var beforeCommand = client.SequenceNumber;
+
+        // Discord no longer sends APPLICATION_COMMAND_CREATE: creating the command sends nothing.
         var command = await client.Rest.CreateGuildApplicationCommandAsync(
             discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);
-        var beforePermissions = client.SequenceNumber;
+        Assert.Equal(beforeCommand, client.SequenceNumber);
 
         var set = discord.State.SetCommandPermissions(
             StateCaller.Fixture,
@@ -271,8 +274,8 @@ public sealed class GuildDispatchTests
         Assert.True(set.TryGetValue(out _));
         await discord.Gateway.FlushAsync(Ct);
 
-        // The command creation sent nothing (Discord no longer sends APPLICATION_COMMAND_CREATE); the permissions sent one dispatch.
-        Assert.Equal(beforePermissions + 1, client.SequenceNumber);
+        // The permissions sent one dispatch.
+        Assert.Equal(beforeCommand + 1, client.SequenceNumber);
         var update = Assert.Single(updates);
         Assert.Equal((command.Id, discord.ApplicationId, guild.Id), (update.CommandId, update.ApplicationId, update.GuildId));
         Assert.Equal(

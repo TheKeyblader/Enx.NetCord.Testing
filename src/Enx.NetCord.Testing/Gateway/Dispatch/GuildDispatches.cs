@@ -39,7 +39,7 @@ internal static class GuildDispatches
     /// Translates a changed guild: the guild object of <c>GET /guilds/{guild_id}</c> (<c>gateway-events.mdx</c>, « Guild Update »), with the
     /// roles the state attached, without the approximate counts, followed by <c>guild_id</c>. The docs do not list <c>guild_id</c>, but NetCord
     /// reads the guild of the event from it (<c>GatewayClient</c>, <c>GetGuildId</c>) and drops the event without it: Discord is assumed to send
-    /// it (to be confirmed, see <c>docs/technical/gateway.md</c>).
+    /// it (to be confirmed, UR-092).
     /// </summary>
     /// <param name="updated">The fact.</param>
     /// <returns>The dispatch.</returns>
