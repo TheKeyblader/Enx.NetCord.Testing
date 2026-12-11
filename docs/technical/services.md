@@ -12,10 +12,7 @@
 ## Dépendances et préalables
 
 - Package : `Enx.NetCord.Testing`, `NetCord.Services`, `Microsoft.Extensions.DependencyInjection.Abstractions`
-  (seule ; ni le conteneur, ni un framework de test). Sa version est pour l'instant déclarée par un
-  `VersionOverride` dans `Enx.NetCord.Testing.Services.csproj` : `Directory.Packages.props` est hors du
-  périmètre d'écriture de l'implementer ; la ligne `PackageVersion` centrale est à ajouter, et
-  l'override à retirer (tâche proposée par M2-08).
+  (seule ; ni le conteneur, ni un framework de test), version centrale dans `Directory.Packages.props`.
 - Pas d'`InternalsVisibleTo` depuis le cœur : le harnais n'utilise que l'API publique (`FakeDiscord.CreateGatewayClient`,
   `CreateRestClient`, `ApplicationId`, `InteractionRequest.ExecuteAsync`, `InteractionExecutionOptions`).
 - **M2-07** (livré) : les `PUT` de commandes rendent les commandes dans l'ordre reçu (NetCord associe

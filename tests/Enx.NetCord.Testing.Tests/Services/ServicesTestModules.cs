@@ -168,9 +168,7 @@ public sealed class HttpFruitAutocomplete : IAutocompleteProvider<HttpAutocomple
 /// <summary>A service the tests resolve per execution.</summary>
 public sealed class ScopedProbe : IDisposable
 {
-    private static int s_next;
-
-    public int Id { get; } = Interlocked.Increment(ref s_next);
+    public Guid Id { get; } = Guid.NewGuid();
 
     public bool IsDisposed { get; private set; }
 

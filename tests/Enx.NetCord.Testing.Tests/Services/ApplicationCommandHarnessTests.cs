@@ -116,6 +116,30 @@ public sealed class ApplicationCommandHarnessTests
 
     [Fact]
     [Parity("services:application-commands")]
+    [Parity("harness:direct-http-transport")]
+    public async Task ExecuteAsync_HttpUserAndSlashCommandServices_EachRepliesInline()
+    {
+        var (discord, _, general, alice) = Seed();
+        await using var _ = discord;
+        var target = discord.Seed.User("carol");
+        var users = new ApplicationCommandService<HttpUserCommandContext>();
+        users.AddModule<HttpUserModule>();
+        var slash = new ApplicationCommandService<HttpSlashCommandContext>();
+        slash.AddModule<HttpSlashModule>();
+        await using var bot = await discord.Services().AddApplicationCommands(users).AddApplicationCommands(slash).BuildAsync(Ct);
+
+        var inspected = await bot.ExecuteAsync(discord.Interactions.UserCommand("Inspect", alice, general, target), Ct);
+        var ping = await bot.ExecuteAsync(discord.Interactions.SlashCommand("ping", alice, general), Ct);
+
+        Assert.IsNotAssignableFrom<IFailResult>(inspected.Execution);
+        Assert.Equal(InteractionCallbackEntry.Inline, inspected.Interaction.Callback!.Entry);
+        Assert.Equal("target carol", inspected.Interaction.Response!.Content);
+        Assert.Equal("Pong!", ping.Interaction.Response!.Content);
+        discord.Recorded.ShouldNotHaveRequested("POST /interactions/{interaction_id}/{interaction_token}/callback");
+    }
+
+    [Fact]
+    [Parity("services:application-commands")]
     public async Task ExecuteAsync_UserAndMessageCommandServices_EachInteractionGoesToItsService()
     {
         var (discord, _, general, alice) = Seed();
@@ -363,8 +387,13 @@ public sealed class ApplicationCommandHarnessTests
 
         var scope = Assert.Single(services.Scopes);
         Assert.Equal($"probe {scope.Probe.Id}", result.Interaction.Response!.Content);
-        Assert.NotNull(received);
         Assert.Equal(InteractionCallbackEntry.Rest, result.Interaction.Callback!.Entry);
+
+        // The factory received the harness's gateway client: its REST client targets this fake, and its requests are recorded.
+        Assert.NotNull(received);
+        var channel = await received.Rest.GetChannelAsync(general, cancellationToken: Ct);
+        Assert.Equal(general, channel.Id);
+        discord.Recorded.ShouldHaveRequestedOnce("GET /channels/{channel_id}", r => r.Path == $"/channels/{general}");
     }
 
     [Fact]
@@ -447,7 +476,7 @@ public sealed class ApplicationCommandHarnessTests
     }
 
     [Fact]
-    public async Task Builder_NullArguments_ThrowArgumentNullException()
+    public async Task Builder_InvalidArguments_Throw()
     {
         await using var discord = FakeDiscord.Create();
         var builder = discord.Services();
