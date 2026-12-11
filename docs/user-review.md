@@ -1132,6 +1132,36 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : ne pas dispatcher au bot ses propres gestes (filtre par auteur dans la traduction), tests et notes de `gateway.md` citant UR-089.
 - **Réponse** : _(à remplir)_
 
+### UR-090 — API publique des composants et des modals soumis (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-05 (`feat/M2-05`, `bd5a8b2`) ; [ADR 0007](adr/0007-interaction-model.md)
+- **Concerne** : `discord.Interactions.Button/StringMenu/UserMenu/RoleMenu/MentionableMenu/ChannelMenu/ModalSubmit`, `ModalSubmitRequest` ; `interaction:3/*`, `interaction:5`, `rule:modal-origin`
+- **Hypothèse / décision** : signatures de l'ADR 0007 pour les builders ; noms hors ADR choisis pour les champs d'un modal : `WithUsers`, `WithRoles`, `WithMentionables`, `WithChannels`, `WithFile` (appel répété = fichier de plus), `WithRadioGroup(customId, string?)`, `WithCheckboxGroup`, `WithCheckbox`. `ModalSubmit(opened)` exige un callback 9 accepté (reprend utilisateur, salon, locale, message d'origine, contrôle les champs) ; `ModalSubmit(customId, user, channel)` reste libre (chaque champ enveloppé dans un `Label`) ; un même modal peut être soumis plusieurs fois.
+- **Réponse** : _(à remplir : valider ou demander un changement de noms / de règle)_
+
+### UR-091 — Composants : `id` attribués, champs renvoyés, callbacks 4 et 7 (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-05 (`feat/M2-05`)
+- **Concerne** : `component:1`, `component:2`, `callback:4`, `callback:7`, `50006`, `10008` ; tests `Button_IdsChosenByTheBot_AreKeptAndOthersSkipThem`, `SendRequest_PatchWithNullComponents_ClearsThemAndAnAbsentFieldKeepsThem`, `Message_FromAButton_CreatesANewMessageOfTypeDefault`, `ComponentCallbackTests`
+- **Hypothèse / décision** : (1) Discord attribue un `id` à chaque composant sans `id`, dans l'ordre du document (parent avant enfants), en sautant les `id` déjà pris ; un menu sans `min_values`/`max_values` reçoit 1 ; un champ inconnu (`ComponentType` envoyé par NetCord) n'est pas renvoyé. (2) Une réponse 4 à un composant crée un message de type 0 (`DEFAULT`). (3) `UPDATE_MESSAGE` (7) qui viderait le message ⇒ 400 `50006` ; `attachments: [{id: <inconnu>}]` ⇒ ignoré, comme sur les deux autres éditions du fake (`PATCH /channels/{c}/messages/{m}` et `PATCH /webhooks/{app}/{token}/messages/@original`) ; la roadmap demandait un refus, que ni l'ADR 0007 § 5, ni la spec, ni fauxcord ne fixent ; 7 en réponse à un modal ouvert par une commande ⇒ 404 `10008`. (4) `PATCH /channels/{c}/messages/{m}` avec `components: null` ou `[]` vide les composants (analogie avec `embeds`), champ absent ⇒ inchangés ; un clic sur un `custom_id` absent du message est refusé localement par le fake (le client Discord ne peut pas le produire).
+- **Procédure** : bot de test dans `$G1` ; (1) envoyer un message avec une rangée de deux boutons sans `id`, dont l'un a `id: 1`, et un string select sans bornes ; relire le message (`GET`) : `id` de la rangée et du second bouton, `min_values`/`max_values` ; (2) cliquer un bouton, répondre par callback 4, relire le type du message ; (3) sur un message texte + bouton : callback 7 `{"content":"","components":[]}`, puis `{"attachments":[{"id":"1"}]}`, et le même corps sur `PATCH /channels/$CH1/messages/<id>` et sur `PATCH /webhooks/$APP/<token>/messages/@original` ; ouvrir un modal depuis une commande slash, le soumettre, répondre 7. (4) message avec un bouton, `PATCH {"components": null}`, relire ; idem `[]`.
+- **Résultat attendu** : (1) rangée `id` 2, second bouton `id` 3, menus `1`/`1`, pas de `ComponentType` ; (2) type 0 ; (3) 400 `50006`, puis 200 (pièce jointe ignorée), puis 404 `10008`. (4) 200, `components: []`.
+- **Si différent** : ajuster `MessageComponents.Normalize`, `InteractionCallbackValidators`, les tests et les notes (citer UR-091).
+- **Réponse** : _(à remplir)_
+
+### UR-092 — `GUILD_UPDATE` porte-t-il `guild_id` ? (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-03B (`feat/M3-03B`, `7ba75c4`)
+- **Concerne** : `GUILD_UPDATE` (`gateway.md`) ; `GuildDispatchTests.ModifyGuild_RawShape_IsTheGuildObjectOfTheRestRoute`
+- **Hypothèse / décision** : le fake ajoute `guild_id` (égal à `id`) à l'objet guilde de `GUILD_UPDATE` : les docs ne le listent pas, mais NetCord le lit pour retrouver la guilde et, sans lui, avale l'erreur (handler jamais appelé, cache inchangé).
+- **Procédure** : bot connecté avec `GUILDS` ; `PATCH /guilds/$G1` `{"description":"x"}` ; relever le `d` brut du `GUILD_UPDATE`.
+- **Résultat attendu** : `guild_id` présent et égal à `id`.
+- **Si différent** : retirer le champ du fake, signaler à NetCord que `GUILD_UPDATE` est perdu (tâche `PAR-SEAM-*`), tests et note citant UR-092.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-087 — Cible d'une commande utilisateur sans lien avec le salon (`décision`)
