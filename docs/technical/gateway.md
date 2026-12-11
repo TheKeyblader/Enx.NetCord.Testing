@@ -10,9 +10,10 @@
 > protocolaires, pompe des faits, `FlushAsync`, `WaitForReadyAsync`, fabriques, seams de temps,
 > options (M3-01) ; `GUILD_CREATE` initiaux et à l'arrivée du bot, filtre d'intents par session,
 > mise en forme par session (M3-02) ; traduction des faits de salons (group DM compris), messages
-> (éphémères compris), réactions, pins, saisie et `USER_UPDATE`, intents de guilde et de DM (M3-03A).
-> Les faits de guilde, membres, rôles et bans ne sont pas encore traduits (M3-03B). Le reste est
-> marqué « à implémenter (ID) » (dernière section).
+> (éphémères compris), réactions, pins, saisie et `USER_UPDATE`, intents de guilde et de DM (M3-03A) ;
+> guilde (`GUILD_UPDATE`, départ du bot), membres, rôles, bans et permissions de commandes (M3-03B).
+> Les faits d'invitation (M3-03F) et d'emojis et stickers (M3-03E) ne sont pas encore traduits. Le
+> reste est marqué « à implémenter (ID) » (dernière section).
 
 ## Types et fichiers
 
@@ -26,17 +27,21 @@
 | `GatewayFrames`, `GatewayPayloads` | fichiers du même nom | enveloppe `{t, s, op, d}`, `HelloPayload`, `ReadyPayload`, `GatewayJsonContext` |
 | `GatewayCloseCodes`, `DiscordGatewayCloseCode` | fichiers du même nom | libellés, destin de la session, reconnexion de NetCord ; énumération publique |
 | `GatewayIntentRules` | `GatewayIntentRules.cs` | bits documentés et privilégiés |
-| `EventIntents` | `EventIntents.cs` | intents requis par event, selon que le dispatch a une guilde (`RequiredFor(nom, inGuild)`, `Allows`) ; events produits par M3-02 et M3-03A |
+| `EventIntents` | `EventIntents.cs` | intents requis par event, selon que le dispatch a une guilde et qu'il concerne le bot lui-même (`RequiredFor(nom, inGuild, concernsCurrentUser)`, `Allows(dispatch, intents)`) ; events produits par M3-02, M3-03A et M3-03B |
 | `GatewayClientFactory` | `GatewayClientFactory.cs` | configurations de client, shardé ou non |
 | `ImmediateReconnectStrategy`, `TimeProviderLatencyTimer` | fichiers du même nom | seams de temps |
-| `GatewayDispatches` | `Dispatch/GatewayDispatches.cs` | traduction fait → dispatchs (`Translate`, fonction pure) |
-| `GatewayDispatch`, `GatewaySessionShape` | `Dispatch/GatewayDispatch.cs` | un dispatch (nom, guilde, `d` commun ou mis en forme par session) ; paramètres de session qui changent `d` |
-| `GuildDispatches` | `Dispatch/GuildDispatches.cs` | `GUILD_CREATE` d'une `GuildProjection` (`GuildCreateOf`, `WriteGuildCreate`, `MembersFor`) |
+| `GatewayDispatches` | `Dispatch/GatewayDispatches.cs` | traduction fait → dispatchs (`Translate(fait, botId)`, fonction pure du fait et de l'ID du bot) |
+| `GatewayDispatch`, `GatewaySessionShape` | `Dispatch/GatewayDispatch.cs` | un dispatch (nom, guilde, `d` commun ou mis en forme par session, `ConcernsCurrentUser`) ; paramètres de session qui changent `d` |
+| `GuildDispatches` | `Dispatch/GuildDispatches.cs` | `GUILD_CREATE` d'une `GuildProjection` (`GuildCreateOf`, `WriteGuildCreate`, `MembersFor`), `GUILD_UPDATE` (`GuildUpdateOf`), `GUILD_DELETE` (`GuildDeleteOf`) |
+| `MemberDispatches` | `Dispatch/MemberDispatches.cs` | `GUILD_MEMBER_ADD`/`_UPDATE`/`_REMOVE` |
+| `RoleDispatches` | `Dispatch/RoleDispatches.cs` | `GUILD_ROLE_CREATE`/`_UPDATE`/`_DELETE` |
+| `BanDispatches` | `Dispatch/BanDispatches.cs` | `GUILD_BAN_ADD`/`_REMOVE` |
+| `CommandDispatches` | `Dispatch/CommandDispatches.cs` | `APPLICATION_COMMAND_PERMISSIONS_UPDATE` |
 | `ChannelDispatches` | `Dispatch/ChannelDispatches.cs` | `CHANNEL_CREATE`/`_UPDATE`/`_DELETE`, `CHANNEL_PINS_UPDATE`, `TYPING_START` |
 | `MessageDispatches` | `Dispatch/MessageDispatches.cs` | `MESSAGE_CREATE`/`_UPDATE` (`WriteMessage`), `MESSAGE_DELETE`, `MESSAGE_DELETE_BULK` ; éphémères |
 | `ReactionDispatches` | `Dispatch/ReactionDispatches.cs` | `MESSAGE_REACTION_ADD`/`_REMOVE`/`_REMOVE_ALL`/`_REMOVE_EMOJI` |
 | `UserDispatches` | `Dispatch/UserDispatches.cs` | `USER_UPDATE` |
-| DTO des `d` | `Dispatch/DispatchPayloads.cs` | `d` qui ne sont pas une ressource REST (suppression, réactions, pins, saisie), inscrits dans `GatewayJsonContext` |
+| DTO des `d` | `Dispatch/DispatchPayloads.cs` | `d` qui ne sont pas une ressource REST (suppression, réactions, pins, saisie, `GuildDeletePayload`, `GuildUserEventPayload` partagé par `GUILD_MEMBER_REMOVE` et `GUILD_BAN_*`, `GuildRoleEventPayload`, `GuildRoleDeletePayload`), inscrits dans `GatewayJsonContext` |
 | `DispatchJson` | `Dispatch/DispatchJson.cs` | `CopyProperties` (recopie d'un DTO REST sérialisé, sauf des noms), `Id`, `OptionalId`, `FullMember` (membre avec `user` d'une réaction ou d'une saisie) |
 
 ## Connexion en mémoire
@@ -210,12 +215,14 @@ des continuations asynchrones. Le journal des frames (à venir) aura son propre 
    applique le fait à `_botGuilds` (`GuildCreated` avec `BotMember`, `MemberAdded` du bot,
    `BotJoinedGuild` : ajout idempotent ; `MemberRemoved` du bot : retrait), puis note s'il l'est
    **après**. Elle ne relit jamais l'état. `_botGuilds` part de `Initial.BotGuilds`.
-2. **Traduction** : `GatewayDispatches.Translate` (fait → dispatchs).
+2. **Traduction** : `GatewayDispatches.Translate(fait, botId)` (fait → dispatchs), passée au
+   constructeur de `FakeGatewayServer` avec l'ID du bot ; le paramètre `translate` reste le seam des
+   tests de panne.
 3. **Par dispatch et par session** : un dispatch sans guilde passe ; un dispatch de guilde passe si
    la guilde est celle du fait (membre avant **ou** après), sinon si `_botGuilds` la contient ;
    puis, par session, sauter une session terminée, un fait de numéro `≤ Bound` (déjà dans la
    projection), un autre shard (`OwnsGuild`) et une session sans l'intent de l'event
-   (`EventIntents.Allows(nom, dispatch.GuildId is not null, intents)`) ; enfin le `d` de la session
+   (`EventIntents.Allows(dispatch, intents)`) ; enfin le `d` de la session
    (`DataFor(session.Shape)`, calculé une fois par `GatewaySessionShape` distincte et par dispatch),
    `NextSequence`, `Retain`, écriture sur la connexion si la session est liée.
 
@@ -224,28 +231,37 @@ Pas encore appliqué : `MESSAGE_CONTENT` (M3-04), qui passera par la même mise 
 
 ### Intents (`EventIntents`)
 
-`RequiredFor(nom, inGuild)` : `inGuild` est vrai quand le dispatch a une guilde. Un dispatch sans guilde
-(DM, group DM, message éphémère, `USER_UPDATE`) prend l'intent de DM ; une session reçoit l'event si elle
-a **l'un** des intents rendus.
+`RequiredFor(nom, inGuild, concernsCurrentUser)` : `inGuild` est vrai quand le dispatch a une guilde ;
+`concernsCurrentUser` reprend `GatewayDispatch.ConcernsCurrentUser`, que la traduction met à vrai pour un
+dispatch sur le bot lui-même (seul `GUILD_MEMBER_UPDATE` s'en sert). Un dispatch sans guilde (DM, group DM,
+message éphémère, `USER_UPDATE`) prend l'intent de DM ; une session reçoit l'event si elle a **l'un** des
+intents rendus. La pompe appelle `Allows(dispatch, intents)`.
 
 | Event | Avec guilde | Sans guilde |
 | --- | --- | --- |
-| `GUILD_CREATE`, `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE` | `GUILDS` | `GUILDS` (group DM, UR-022) |
+| `GUILD_CREATE`, `GUILD_UPDATE`, `GUILD_DELETE`, `GUILD_ROLE_*` | `GUILDS` | (toujours de guilde) |
+| `GUILD_MEMBER_ADD`, `GUILD_MEMBER_REMOVE` | `GUILD_MEMBERS` (privilégié) | (toujours de guilde) |
+| `GUILD_MEMBER_UPDATE` | `GUILD_MEMBERS` ; **aucun** pour le bot lui-même (`gateway.mdx`, « Caveats ») | (toujours de guilde) |
+| `GUILD_BAN_ADD`, `GUILD_BAN_REMOVE` | `GUILD_MODERATION` | (toujours de guilde) |
+| `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE` | `GUILDS` | `GUILDS` (group DM, UR-022) |
 | `CHANNEL_PINS_UPDATE` | `GUILDS` | `DIRECT_MESSAGES` |
 | `MESSAGE_CREATE`, `MESSAGE_UPDATE`, `MESSAGE_DELETE` | `GUILD_MESSAGES` | `DIRECT_MESSAGES` |
 | `MESSAGE_DELETE_BULK` | `GUILD_MESSAGES` | `GUILD_MESSAGES` (jamais émis : la suppression en lot est refusée en DM) |
 | `MESSAGE_REACTION_ADD`, `_REMOVE`, `_REMOVE_ALL`, `_REMOVE_EMOJI` | `GUILD_MESSAGE_REACTIONS` | `DIRECT_MESSAGE_REACTIONS` |
 | `TYPING_START` | `GUILD_MESSAGE_TYPING` | `DIRECT_MESSAGE_TYPING` |
-| `USER_UPDATE` et tout event absent | aucun | aucun |
+| `USER_UPDATE`, `APPLICATION_COMMAND_PERMISSIONS_UPDATE` et tout event absent | aucun | aucun |
 
-Source : `gateway.mdx`, « List of Intents ». M3-04 complète la table pour les events des tâches suivantes.
+Source : `gateway.mdx`, « List of Intents » et « Caveats ». Un intent privilégié non activé
+(`FakeDiscordOptions.PrivilegedIntents`) ferme l'`IDENTIFY` qui le demande en 4014 : une telle session
+n'existe pas, le filtre n'a rien à en savoir. M3-04 complète la table pour les events des tâches suivantes.
 
 ### Traduction
 
-`GatewayDispatches.Translate`, fonction pure du fait : elle ne relit jamais l'état. Ce que le payload
+`GatewayDispatches.Translate(fait, botId)`, fonction pure du fait et de l'ID du bot (fixe pour la vie du
+fake ; il distingue les faits d'adhésion du bot lui-même) : elle ne relit jamais l'état. Ce que le payload
 nomme sans que le fait le porte (utilisateurs mentionnés, destinataires d'un group DM, utilisateur du
-`member` d'une réaction ou d'une saisie) est joint au fait par l'état quand il le met en file
-(`WithGatewayContextUnderLock`, [`state.md`](state.md), « Contexte Gateway d'un fait »).
+`member` d'une réaction ou d'une saisie, rôles d'une guilde modifiée) est joint au fait par l'état quand il
+le met en file (`WithGatewayContextUnderLock`, [`state.md`](state.md), « Contexte Gateway d'un fait »).
 
 | Fait | Dispatch (guilde du dispatch) |
 | --- | --- |
@@ -262,11 +278,21 @@ nomme sans que le fait le porte (utilisateurs mentionnés, destinataires d'un gr
 | `MessagesBulkDeleted` | `MESSAGE_DELETE_BULK` |
 | `ReactionAdded`, `ReactionRemoved`, `ReactionsCleared`, `ReactionEmojiCleared` | `MESSAGE_REACTION_ADD`, `_REMOVE`, `_REMOVE_ALL`, `_REMOVE_EMOJI` |
 | `UserUpdated` | `USER_UPDATE` (sans guilde) |
-| tout autre fait, dont `MemberAdded` du bot (pas de `GUILD_MEMBER_ADD`, hypothèse UR-002) | aucun (M3-03B pour guilde, membres, rôles, bans, permissions de commandes) |
+| `GuildUpdated` | `GUILD_UPDATE` (la guilde) |
+| `MemberRemoved` du bot | `GUILD_DELETE` **puis** `GUILD_MEMBER_REMOVE` du bot (la guilde ; voir « Départ du bot ») |
+| `MemberAdded` du bot | aucun (`GUILD_CREATE` vient de `BotJoinedGuild` ; pas de `GUILD_MEMBER_ADD`, hypothèse UR-002) |
+| `MemberAdded` d'un tiers, `MemberUpdated`, `MemberRemoved` d'un tiers | `GUILD_MEMBER_ADD`, `_UPDATE` (`ConcernsCurrentUser` pour le bot), `_REMOVE` |
+| `RoleCreated`, `RoleUpdated`, `RoleDeleted` | `GUILD_ROLE_CREATE`, `_UPDATE`, `_DELETE` |
+| `BanAdded`, `BanRemoved` | `GUILD_BAN_ADD`, `GUILD_BAN_REMOVE` |
+| `BanUpdated` (re-ban) | aucun (hypothèse, UR-027) |
+| `CommandPermissionsUpdated` | `APPLICATION_COMMAND_PERMISSIONS_UPDATE` (la guilde des permissions) |
+| `ApplicationCommandCreated`, `_Updated`, `_Deleted` | aucun (Discord n'envoie plus d'`APPLICATION_COMMAND_*`) |
+| `InviteCreated`, `InviteDeleted` | aucun (M3-03F) |
+| tout autre fait (`BotIdentityCreated`, `UserCreated`, `GuildCreated` sans le bot, `InteractionCreated`…) | aucun (`INTERACTION_CREATE` : M3-08 ; emojis et stickers : M3-03E) |
 
 `GatewayDispatch.Shaped(nom, guilde, shape)` crée un dispatch dont le `d` dépend de la session : une
 fonction pure du fait et de `GatewaySessionShape`, appelée sous `Gate`. Sans `Shape`, `Data` est
-commun à toutes les sessions (tous les dispatchs de M3-03A).
+commun à toutes les sessions (tous les dispatchs de M3-03A et M3-03B).
 
 ### Salons (`ChannelDispatches`)
 
@@ -315,6 +341,48 @@ commun à toutes les sessions (tous les dispatchs de M3-03A).
 - `USER_UPDATE` : l'utilisateur courant de `GET /users/@me` (`UserWire.ToCurrentUser`), sans intent. L'état ne
   modifie un profil que par `PATCH /users/@me` (le bot), seul cas où Discord envoie l'event ; un `UserUpdated`
   n'est publié que si une valeur change.
+
+### Guilde (`GuildDispatches`) et départ du bot
+
+- `GUILD_UPDATE` : l'objet guilde de `GET /guilds/{guild_id}` (`GuildWire.ToGuild(…, withCounts: false)`,
+  recopié par `DispatchJson.CopyProperties`), avec les rôles que l'état joint à `GuildUpdated.Roles` (ordre de
+  `DetailsOf`), **puis `guild_id`**. Les docs ne listent pas `guild_id` (« The inner payload is a guild
+  object ») ; NetCord le lit pourtant (`GatewayClient`, `GetGuildId`) et, sans lui, l'event échoue dans son
+  traitement et n'atteint ni le cache ni `GuildUpdate` : le fake suppose que Discord l'envoie (à confirmer, UR-092).
+  NetCord ne lève `GuildUpdate` que pour une guilde déjà en cache (avec `GUILDS`, toujours le cas).
+- Suppression d'un salon désigné par un réglage : l'état efface le réglage dans le même commit et publie
+  `ChannelDeleted` puis `GuildUpdated` ; Discord envoie `GUILD_UPDATE` **avant** `CHANNEL_DELETE` (observé le
+  2026-12-10, UR-016), et le `GUILD_UPDATE` porte déjà le réglage effacé. L'ordre des faits est corrigé par
+  PAR-REST-04A (état) ; la traduction suit l'ordre des faits et les tests ne figent pas l'ordre relatif.
+- **Départ du bot.** `MemberRemoved` dont l'utilisateur est le bot (`DELETE /users/@me/guilds/{guild_id}`,
+  `guild.RemoveMember(discord.ApplicationId)`, sans cause distincte : amendement 04F § 2) produit, dans cet
+  ordre, `GUILD_DELETE` avec le seul `id` (`GuildDeletePayload`, sans `unavailable` : amendement 04B § 3),
+  puis le `GUILD_MEMBER_REMOVE` du bot (`user.mdx`, « Leave Guild » : « Fires a Guild Delete Gateway event
+  and a Guild Member Remove Gateway event »). Les deux passent le filtre d'adhésion (bot membre avant le
+  fait) ; `GUILD_DELETE` sous `GUILDS`, `GUILD_MEMBER_REMOVE` sous `GUILD_MEMBERS`. Après le fait, plus rien
+  de la guilde n'est dispatché. NetCord retire la guilde du cache au `GUILD_DELETE` ; le
+  `GUILD_MEMBER_REMOVE` qui suit est sans effet sur le cache.
+
+### Membres (`MemberDispatches`), rôles (`RoleDispatches`), bans (`BanDispatches`), commandes (`CommandDispatches`)
+
+- `GUILD_MEMBER_ADD` et `GUILD_MEMBER_UPDATE` : `guild_id`, puis l'objet membre des routes REST
+  (`MemberWire.ToMember`, `user` compris) recopié par `CopyProperties`. `GUILD_MEMBER_ADD` vient du seul
+  `MemberAdded` d'un tiers (seed : aucune route ne fait entrer un membre). `GUILD_MEMBER_UPDATE` vient de
+  `MemberUpdated` (pseudo, rôles, timeout… ; l'état ne le publie que si une valeur change) ; pour le bot, le
+  dispatch porte `ConcernsCurrentUser` et passe sans `GUILD_MEMBERS`.
+- `GUILD_MEMBER_REMOVE`, `GUILD_BAN_ADD`, `GUILD_BAN_REMOVE` : `GuildUserEventPayload` (`guild_id`, `user` de
+  `UserWire.ToUser`), les trois tables des docs étant identiques.
+- Ban d'un membre : l'état publie `MemberRemoved`, `BanAdded`, puis la purge (`MessagesBulkDeleted` ou
+  `MessageDeleted` par salon, traduits par `MessageDispatches`) : `GUILD_MEMBER_REMOVE`, `GUILD_BAN_ADD`,
+  `MESSAGE_DELETE_BULK`/`MESSAGE_DELETE` (hypothèse, UR-027). Un re-ban (`BanUpdated`) n'envoie rien ; sa purge
+  suit le même chemin. La condition des docs (`BAN_MEMBERS` ou `VIEW_AUDIT_LOG`) n'est pas appliquée : le
+  fake ne calcule pas de permissions (M4-REST-05).
+- `GUILD_ROLE_CREATE`/`_UPDATE` : `GuildRoleEventPayload` (`guild_id`, `role` de `RoleWire.ToRole`, l'objet des
+  routes REST) ; un `PATCH /guilds/{guild_id}/roles` publie un `RoleUpdated` par rôle déplacé. `GUILD_ROLE_DELETE` :
+  `guild_id`, `role_id`. Les porteurs du rôle le perdent dans l'état sans `MemberUpdated`, donc sans
+  `GUILD_MEMBER_UPDATE` (hypothèse, UR-024, point 5).
+- `APPLICATION_COMMAND_PERMISSIONS_UPDATE` : l'objet de `GET …/commands/{command_id}/permissions`
+  (`CommandWire.ToResponse`), guilde du dispatch = celle des permissions (adhésion et shard), sans intent.
 
 ### `GUILD_CREATE`
 
@@ -412,8 +480,8 @@ en attente échouées en `ObjectDisposedException`, abonnement libéré hors de 
 ## Écarts entre le code et l'ADR 0009
 
 Aucun ne change une décision de l'ADR. Les six premiers sont validés (UR-050) et à consigner par
-l'amendement M3-01C ; les trois derniers viennent de M3-02 (le dernier porte sur l'amendement 04D
-de l'ADR 0004) ; les observations d'UR-039 sont dans la
+l'amendement M3-01C ; les trois suivants viennent de M3-02 (le dernier porte sur l'amendement 04D
+de l'ADR 0004) ; les deux derniers de M3-03B ; les observations d'UR-039 sont dans la
 section suivante.
 
 | Point | Texte de l'ADR | Code |
@@ -427,6 +495,8 @@ section suivante.
 | `GuildCreated` → `GUILD_CREATE` | « `GuildCreated` aussi » ; la consigne de M3-02 le disait « sans projection » | `GuildCreated` porte une `Projection` (non nulle si et seulement si le bot rejoint dans le même commit), pour que la forme reste unique et que la traduction ne relise pas l'état ; aucun `BotJoinedGuild` n'est publié dans ce cas, le nombre de faits de `CreateGuild` ne change pas |
 | Mise en forme par session | « mise en forme propre à la session (`MESSAGE_CONTENT`) » | introduite dès M3-02 pour `large` et `members` de `GUILD_CREATE` (`GatewayDispatch.Shape`) ; `MESSAGE_CONTENT` l'utilisera |
 | `members` et propriétaire | amendement 04D § 4 de l'ADR 0004 : `GUILD_CREATE` compte le propriétaire dans `member_count` **et** `members` | `member_count` le compte toujours ; `members` ne le liste qu'avec `GUILD_PRESENCES` (sans cet intent, le bot seul : observé, UR-002 ; à confirmer avec l'intent, UR-084) |
+| Départ du bot | § 5 : « `GUILD_DELETE` avec le seul `id`, puis plus aucun dispatch de cette guilde » ; l'amendement 04F § 2 renvoie l'écart avec UR-025 à la traduction | `GUILD_DELETE` **puis** le `GUILD_MEMBER_REMOVE` du bot (`user.mdx`, « Leave Guild », hypothèse 6 d'UR-025, non observée) ; « plus aucun dispatch » vaut après ces deux-là, tirés du même fait. La règle d'adhésion du § 5 les laisse passer tous deux ; la décision (le bot quitte par un changement d'état, sans commande) est inchangée |
+| `GUILD_UPDATE` | § 5 ne fixe pas la forme | objet guilde de la route REST **plus `guild_id`**, champ non documenté que NetCord exige (sans lui, l'event est perdu) ; à confirmer (UR-092) |
 
 ## Hypothèses et observations
 
@@ -446,7 +516,13 @@ section suivante.
 | `?v=9` ⇒ `HELLO` puis `READY` avec `v = 9` | observé ; décision : accepter la v9 (UR-073) ; code : 4012 | UR-039 (13), UR-073 |
 | `compress=uncompressed` accepté par Discord | observé | UR-060 |
 | `READY.guilds` = `{id, unavailable: true}` ; `GUILD_CREATE` initial avec `unavailable: false`, `joined_at`, `large`, `owner_id`, `member_count` total, `members` réduit au bot (sans `GUILD_PRESENCES`) | observé le 2026-12-06, conforme | UR-002 (connexion préalable) |
-| `GUILD_DELETE` du bot : avec ou sans `GUILD_MEMBER_REMOVE` ; pas de `GUILD_MEMBER_ADD` à l'arrivée du bot | à confirmer (étapes 1 et 2 non jouées) | UR-002, UR-025 |
+| départ du bot : `GUILD_DELETE` `{id}` sans `unavailable`, **puis** son `GUILD_MEMBER_REMOVE` (docs, `user.mdx`) ; expulsion par un tiers = mêmes dispatchs ; pas de `GUILD_MEMBER_ADD` à l'arrivée du bot | implémenté selon les docs et les hypothèses ; à confirmer (étapes 1 et 2 d'UR-002 non jouées, UR-025 points 5 et 7 sans réponse) | UR-002, UR-025 |
+| `GUILD_UPDATE` porte `guild_id` (non documenté, lu par NetCord) | hypothèse : à confirmer (UR-092) | UR-092 |
+| suppression d'un salon désigné : `GUILD_UPDATE` (réglage effacé) **avant** `CHANNEL_DELETE` | observé le 2026-12-10 ; l'état publie l'inverse, corrigé par PAR-REST-04A ; tests sans ordre figé | UR-016 |
+| ban d'un membre : `GUILD_MEMBER_REMOVE`, `GUILD_BAN_ADD`, purge (`MESSAGE_DELETE_BULK` au-delà d'un message par salon) ; re-ban sans second `GUILD_BAN_ADD` | hypothèse : à confirmer | UR-027 |
+| suppression d'un rôle porté : `GUILD_ROLE_DELETE` seul, sans `GUILD_MEMBER_UPDATE` | hypothèse : à confirmer | UR-024 (5) |
+| rôle créé en position `max + 1` sans renumérotation : `GUILD_ROLE_CREATE` seul, aucun `GUILD_ROLE_UPDATE` des voisins | hypothèse (état, M1-REST-08) : à confirmer | UR-024 (2) |
+| `GUILD_MEMBER_UPDATE` du bot lui-même sans `GUILD_MEMBERS` | documenté (`gateway.mdx`, « Caveats ») | — |
 | `members` avec `GUILD_PRESENCES` : tous jusqu'à `large_threshold`, au-delà les membres avec rôle ou pseudo et le bot | documenté (`gateway-events.mdx`, « Request Guild Members »), non observé : à confirmer | UR-084 |
 | `channels` de `GUILD_CREATE` avec `guild_id` (DTO REST réutilisé) | hypothèse : à confirmer | UR-084 |
 | `large` = `member_count > large_threshold` ; `large_threshold` hors de 50–250 ramené dans l'intervalle | hypothèse : à confirmer | UR-083 |
@@ -471,14 +547,13 @@ section suivante.
   L'exposition publique et les assertions : M3-10 (amendement de l'ADR 0012).
 - **M2-10 — `Interaction.Guild`** : réutiliser la `GuildProjection` de l'état (forme unique d'une
   guilde complète, ADR 0009 § 5) plutôt qu'une projection propre aux interactions.
-- **M3-03B — traduction, seconde moitié.** Même recette (un fichier `Dispatch/<Domaine>Dispatches.cs`
-  par domaine, fait enrichi côté état s'il manque une donnée). Le bot retiré d'une guilde
-  (`MemberRemoved` du bot : route de départ ou `guild.RemoveMember`) produit `GUILD_DELETE` avec
-  le seul `id`, puis plus rien pour cette guilde ; jamais de commande Gateway pour le retirer.
-  `GUILD_UPDATE` (avant `CHANNEL_DELETE` à la suppression d'un salon désigné, UR-016), membres, rôles,
-  bans, `APPLICATION_COMMAND_PERMISSIONS_UPDATE`.
-- **M3-04 — intents.** Compléter la table `EventIntents` pour les events de M3-03B et suivants (la
-  distinction guilde / DM est en place) ; le filtre par session est en place dans la pompe.
+- **M3-03E, M3-03F — traduction, suite.** Même recette (un fichier `Dispatch/<Domaine>Dispatches.cs`
+  par domaine, fait enrichi côté état s'il manque une donnée) : `GUILD_EMOJIS_UPDATE`/`GUILD_STICKERS_UPDATE`
+  (M3-03E), `INVITE_CREATE`/`INVITE_DELETE` (M3-03F), avec leurs lignes d'`EventIntents`.
+- **PAR-REST-04A (état)** : publier `GuildUpdated` avant `ChannelDeleted` à la suppression d'un salon
+  désigné (UR-016) ; la traduction n'a rien à changer.
+- **M3-04 — intents.** Compléter la table `EventIntents` pour les events des tâches suivantes (les
+  distinctions guilde / DM et « le bot lui-même » sont en place) ; le filtre par session est en place dans la pompe.
   `MESSAGE_CONTENT` (`content`, `embeds`, `attachments`, `components` vidés hors mentions, auteur bot et
   DM) par `GatewayDispatch.Shape` dans `MessageDispatches.WriteMessage` (et `ShapingIntents`) et, par
   M3-04B, dans les réponses REST.
@@ -505,15 +580,14 @@ section suivante.
   host à `WaitForReadyAsync` : M5-ADR-10.
 - **M3-01C / PAR-GW-06** : aligner `IDENTIFY`, `RESUME` et 4005 sur le tableau des observations,
   accepter la v9 (`READY.v` = 9).
-- **Tests attendus**, en plus du cas nominal de chaque ligne de parité : M3-03B, après l'arrivée du
-  bot (`GuildCreateTests`), les faits suivants de la guilde sont reçus ; le bot quitte une guilde :
-  le `GUILD_DELETE` **est reçu**, bien que le bot ne soit plus membre après le fait, et un message
-  seedé ensuite dans cette guilde ne l'est pas. M3-05, un envoi du client entre un `Disconnect` et la
+- **Tests attendus**, en plus du cas nominal de chaque ligne de parité : M3-05, un envoi du client entre un `Disconnect` et la
   remise du close est ignoré sans exception ; un `RESUME` d'une session liée depuis un second client
   suit l'observation d'UR-039 (transfert), non l'hypothèse d'origine (op 9).
 - **Découpage de M3** : M3-01 (livré) absorbe les fabriques et les seams de temps ; M3-01B le
   journal ; M3-02 (livré) `GuildProjection` et `GUILD_CREATE` ; M3-03 la traduction, par domaine (M3-03A
-  livré : salons, messages, réactions, pins, saisie, utilisateur ; M3-03B : guilde, membres, rôles, bans) ; M3-04 les intents, la partie REST de `MESSAGE_CONTENT` revenant au
+  livré : salons, messages, réactions, pins, saisie, utilisateur ; M3-03B livré : guilde, départ du bot, membres,
+  rôles, bans, permissions de commandes ; M3-03C : catégorie parente d'un salon déplacé, UR-009 ; M3-03E emojis et
+  stickers ; M3-03F invitations) ; M3-04 les intents, la partie REST de `MESSAGE_CONTENT` revenant au
   `rest-implementer` (M3-04B) ; M3-05 la reprise et les commandes ; M3-06 le sharding et les deux
   routes REST ; M3-07 les envois op 3, 4, 8 ; M3-08 `INTERACTION_CREATE` ; M3-09 les commandes texte
   (après M3-ADR-08B) ; M3-10 l'exposition du journal ; M3-11 `Dispatch`.
@@ -529,5 +603,12 @@ observée, arrivée du bot, intents, `GUILD_PRESENCES` et `large_threshold`, rej
 `ChannelDispatchTests` (salons de guilde et cache NetCord, catégorie supprimée, group DM brut, DM 1:1 et
 retrait d'un destinataire sans dispatch, pins bruts et intents, saisie), `MessageDispatchTests` (forme
 brute avec `member` et mentions partiels, réponse citée, `tts` d'une mise à jour, pin, suppressions, intents
-de guilde et de DM, éphémères, shards), `ReactionDispatchTests`, `UserDispatchTests` ; support dans
-`GatewayTestSupport` et `DispatchTestSupport` (session brute, `ReceiveDispatchAsync`).
+de guilde et de DM, éphémères, shards), `ReactionDispatchTests`, `UserDispatchTests`, `GuildDispatchTests`
+(`GUILD_UPDATE` et cache, forme brute comparée à `GET /guilds/{guild_id}`, salon désigné supprimé sans ordre figé,
+départ du bot par REST et par le seed puis plus rien de la guilde, forme brute de `GUILD_DELETE`, intents,
+`APPLICATION_COMMAND_PERMISSIONS_UPDATE` sans intent), `MemberDispatchTests` (ajout, mise à jour, retrait et cache,
+formes brutes, arrivée du bot sans `GUILD_MEMBER_ADD`, `GUILD_MEMBERS` désactivé : seule la mise à jour du bot
+passe, guilde sans le bot), `RoleDispatchTests` (création, modification, suppression et cache, formes brutes,
+positions, rôle porté sans `GUILD_MEMBER_UPDATE`, intent), `BanDispatchTests` (ban d'un membre avec purge, re-ban,
+levée, forme brute, intent) ; support dans `GatewayTestSupport` et `DispatchTestSupport` (session brute,
+`ReceiveDispatchAsync`).

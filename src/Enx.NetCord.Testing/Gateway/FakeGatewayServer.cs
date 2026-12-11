@@ -73,7 +73,7 @@ internal sealed class FakeGatewayServer
     /// <param name="heartbeatInterval">The interval announced in Hello.</param>
     /// <param name="enabledPrivilegedIntents">The privileged intents enabled for the application.</param>
     /// <param name="translate">
-    /// The translation of a fact into dispatches; <see langword="null"/> for <see cref="GatewayDispatches.Translate"/>. An
+    /// The translation of a fact into dispatches; <see langword="null"/> for <see cref="GatewayDispatches.Translate"/> with this bot. An
     /// internal seam, so that tests can make the pump fail.
     /// </param>
     public FakeGatewayServer(
@@ -91,7 +91,7 @@ internal sealed class FakeGatewayServer
         _hostname = hostname;
         _heartbeatInterval = (long)heartbeatInterval.TotalMilliseconds;
         _enabledPrivilegedIntents = enabledPrivilegedIntents;
-        _translate = translate ?? GatewayDispatches.Translate;
+        _translate = translate ?? (change => GatewayDispatches.Translate(change, botId));
     }
 
     /// <summary>Gets the Gateway lock.</summary>
@@ -623,7 +623,7 @@ internal sealed class FakeGatewayServer
                 if (session.Ended
                     || change.Number <= session.Bound
                     || !session.OwnsGuild(dispatch.GuildId)
-                    || !EventIntents.Allows(dispatch.EventName, dispatch.GuildId is not null, session.Intents))
+                    || !EventIntents.Allows(dispatch, session.Intents))
                 {
                     continue;
                 }

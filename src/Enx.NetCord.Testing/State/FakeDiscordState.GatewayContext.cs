@@ -12,7 +12,8 @@ internal sealed partial class FakeDiscordState
     /// <item><see cref="MessageCreated"/>, <see cref="MessageEdited"/>: <see cref="MessageUsers"/> (mentions, author and mentions of the replied-to
     /// message, and their memberships in the message's guild);</item>
     /// <item><see cref="ChannelCreated"/>, <see cref="ChannelUpdated"/>, <see cref="ChannelDeleted"/> of a group DM: its recipients;</item>
-    /// <item><see cref="ReactionAdded"/>, <see cref="TypingStarted"/> with a membership: the user, for the <c>member.user</c> of the dispatch.</item>
+    /// <item><see cref="ReactionAdded"/>, <see cref="TypingStarted"/> with a membership: the user, for the <c>member.user</c> of the dispatch;</item>
+    /// <item><see cref="GuildUpdated"/>: the guild's roles, for the guild object of <c>GUILD_UPDATE</c>.</item>
     /// </list>
     /// Every other fact is returned as it is. Call only under the lock.
     /// </summary>
@@ -27,8 +28,13 @@ internal sealed partial class FakeDiscordState
         ChannelDeleted { Channel.Kind: ChannelKind.GroupDm } deleted => deleted with { Recipients = RecipientsUnderLock(deleted.Channel) },
         ReactionAdded { Member: not null } added => added with { User = UserOrNullUnderLock(added.UserId) },
         TypingStarted { Member: not null } typing => typing with { User = UserOrNullUnderLock(typing.UserId) },
+        GuildUpdated updated => updated with { Roles = GuildRolesUnderLock(updated.Guild.Id) },
         _ => change,
     };
+
+    // The roles in the order of GET /guilds/{guild_id} (DetailsOf), so GUILD_UPDATE and the REST guild object never differ.
+    private ImmutableArray<RoleSnapshot> GuildRolesUnderLock(ulong guildId)
+        => _guilds.TryGetValue(guildId, out var guild) ? DetailsOf(guild).Roles : [];
 
     private MessageUsers MessageUsersUnderLock(MessageSnapshot message)
     {

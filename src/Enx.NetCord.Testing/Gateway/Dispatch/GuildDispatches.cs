@@ -10,14 +10,21 @@ using NetCord.Gateway;
 namespace Enx.NetCord.Testing.Gateway.Dispatch;
 
 /// <summary>
-/// The guild dispatches (ADR 0009, § 5). <c>GUILD_CREATE</c> has one shape, written from a <see cref="GuildProjection"/>, for the
-/// initial guilds of a session and for a guild the bot joins: the guild object of <c>GET /guilds/{guild_id}</c> followed by the
-/// documented extra fields (<c>gateway-events.mdx</c>, « Guild Create Extra Fields »), as observed on 2026-12-06 (UR-002).
+/// The guild dispatches (ADR 0009, § 5), under <c>GUILDS</c>. <c>GUILD_CREATE</c> has one shape, written from a <see cref="GuildProjection"/>,
+/// for the initial guilds of a session and for a guild the bot joins: the guild object of <c>GET /guilds/{guild_id}</c> followed by the
+/// documented extra fields (<c>gateway-events.mdx</c>, « Guild Create Extra Fields »), as observed on 2026-12-06 (UR-002). <c>GUILD_UPDATE</c>
+/// is the same guild object, alone; <c>GUILD_DELETE</c> of a guild the bot left carries its <c>id</c> only (ADR 0004, amendment 04B, § 3).
 /// </summary>
 internal static class GuildDispatches
 {
     /// <summary>The event name of a guild that becomes available or that the bot joins.</summary>
     public const string GuildCreate = "GUILD_CREATE";
+
+    /// <summary>The event name of a changed guild.</summary>
+    public const string GuildUpdate = "GUILD_UPDATE";
+
+    /// <summary>The event name of a guild the bot left or was removed from.</summary>
+    public const string GuildDelete = "GUILD_DELETE";
 
     /// <summary>The member count above which even a session with <c>GUILD_PRESENCES</c> receives only the bot (<c>gateway-events.mdx</c>: 75k).</summary>
     public const int MaxMembersWithPresences = 75_000;
@@ -27,6 +34,41 @@ internal static class GuildDispatches
     /// <returns>The dispatch.</returns>
     public static GatewayDispatch GuildCreateOf(GuildProjection guild)
         => GatewayDispatch.Shaped(GuildCreate, guild.Guild.Id, shape => WriteGuildCreate(guild, shape));
+
+    /// <summary>
+    /// Translates a changed guild: the guild object of <c>GET /guilds/{guild_id}</c> (<c>gateway-events.mdx</c>, « Guild Update »), with the
+    /// roles the state attached, without the approximate counts, followed by <c>guild_id</c>. The docs do not list <c>guild_id</c>, but NetCord
+    /// reads the guild of the event from it (<c>GatewayClient</c>, <c>GetGuildId</c>) and drops the event without it: Discord is assumed to send
+    /// it (to be confirmed, UR-092).
+    /// </summary>
+    /// <param name="updated">The fact.</param>
+    /// <returns>The dispatch.</returns>
+    public static GatewayDispatch GuildUpdateOf(GuildUpdated updated)
+    {
+        // The member count is only read with the counts, which the guild object of a dispatch never has.
+        var guild = JsonSerializer.SerializeToUtf8Bytes(
+            GuildWire.ToGuild(new GuildDetails(updated.Guild, updated.Roles, MemberCount: 0), withCounts: false),
+            FakeDiscordJsonContext.Default.GuildResponse);
+        var buffer = new ArrayBufferWriter<byte>(guild.Length + 64);
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            DispatchJson.CopyProperties(writer, guild);
+            writer.WriteString("guild_id", DispatchJson.Id(updated.Guild.Id));
+            writer.WriteEndObject();
+        }
+
+        return new(GuildUpdate, updated.Guild.Id, buffer.WrittenSpan.ToArray());
+    }
+
+    /// <summary>
+    /// Translates the bot leaving a guild, or being removed from it: an unavailable guild object with the <c>id</c> only, without
+    /// <c>unavailable</c> (« Guild Delete »: the field is <c>true</c> only for an outage, which the fake does not simulate; hypothesis, UR-002).
+    /// </summary>
+    /// <param name="guildId">The guild.</param>
+    /// <returns>The dispatch.</returns>
+    public static GatewayDispatch GuildDeleteOf(ulong guildId)
+        => new(GuildDelete, guildId, GatewayFrames.Serialize(new GuildDeletePayload { Id = DispatchJson.Id(guildId) }, GatewayJsonContext.Default.GuildDeletePayload));
 
     /// <summary>
     /// Writes the <c>d</c> of a <c>GUILD_CREATE</c> for one session: the guild object, then <c>joined_at</c> (the bot's), <c>large</c>

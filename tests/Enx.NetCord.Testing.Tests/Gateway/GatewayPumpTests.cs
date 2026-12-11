@@ -6,9 +6,9 @@ using Xunit;
 namespace Enx.NetCord.Testing.Tests.Gateway;
 
 /// <summary>
-/// M3-01: the fact pump reads every kind of <see cref="StateChange"/> without throwing, including the facts it does not translate
-/// yet (commands of M2-07, seed removal of M1-06B): their dispatches come with M3-03B. The message and pin facts are translated since
-/// M3-03A. No row of <c>docs/parity</c>.
+/// M3-01: the fact pump reads every kind of <see cref="StateChange"/> without throwing, including the facts that translate to nothing (the
+/// commands of M2-07). The message and pin facts are translated since M3-03A, the command permissions and the seed removal of M1-06B since
+/// M3-03B. No row of <c>docs/parity</c>.
 /// </summary>
 public sealed class GatewayPumpTests
 {
@@ -48,7 +48,9 @@ public sealed class GatewayPumpTests
         Assert.Equal(2, afterHandshake);
 
         // Translated since M3-03A: MESSAGE_CREATE of the message, then the pin's MESSAGE_UPDATE, CHANNEL_PINS_UPDATE and the system message's
-        // MESSAGE_CREATE (their order is not asserted here). The command and member facts are not translated yet (M3-03B).
-        Assert.Equal(afterHandshake + 4, client.SequenceNumber);
+        // MESSAGE_CREATE (their order is not asserted here). Since M3-03B: APPLICATION_COMMAND_PERMISSIONS_UPDATE and the bot's GUILD_DELETE;
+        // the command facts translate to nothing, and the GUILD_MEMBER_REMOVE of alice and of the bot need GUILD_MEMBERS, which NetCord's
+        // default intents leave out.
+        Assert.Equal(afterHandshake + 6, client.SequenceNumber);
     }
 }
