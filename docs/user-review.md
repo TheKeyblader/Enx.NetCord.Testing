@@ -1103,6 +1103,24 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : accepter la cible éphémère et la projeter dans `resolved.messages` (forme observée).
 - **Réponse** : _(à remplir)_
 
+### UR-088 — Invitations : bornes, réutilisation, codes et events (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-REST-03 (`feat/M4-REST-03`, `7fd87a2`)
+- **Concerne** : `GET/POST /channels/{channel_id}/invites`, `GET /guilds/{guild_id}/invites`, `GET/DELETE /invites/{code}` (`rest.md`), `10006`, `10013`, `50001`, `50003`, `50024`, `50035`, `50109` (`errors.md`), `INVITE_CREATE`/`INVITE_DELETE` (`gateway.md`, à venir) ; tests `tests/Enx.NetCord.Testing.Tests/Rest/Invites/*`, `InvitesConformanceTests` ; tableau « Hypothèses » de [`state.md`](technical/state.md) (invitations)
+- **Hypothèse / décision** : `max_age` borné à 5184000 (spec) et non 604800 (`channel.mdx`) ; `POST` sans corps ⇒ 200 avec les défauts (`max_age` 86400) ; `unique` faux ⇒ réutilisation d'une invitation du même salon, même inviteur et mêmes réglages ; `GET /invites/{code}` sans métadonnées (`uses`, `max_uses`, `max_age`, `temporary`, `created_at`), listes avec ; catégorie ⇒ 400 `50024`, DM ⇒ 403 `50003`, `target_type` sur un salon texte ⇒ 400 `50024`, `target_type: 1` sans `target_user_id` ⇒ `BASE_TYPE_REQUIRED`, `target_user_id` inconnu ⇒ 404 `10013` ; `DELETE /invites/{code}` d'une guilde quittée ⇒ 403 `50001` ; invitation expirée ⇒ 404 `10006`, sans `INVITE_DELETE` ; suppression du salon ⇒ invitations retirées sans `INVITE_DELETE` (probablement faux) ; `approximate_presence_count` = 0.
+- **Procédure** : bot de test dans `$G1` avec un salon texte `$CH1`, un salon vocal et une catégorie, connecté à la Gateway avec l'intent `GUILD_INVITES`.
+  1. `POST /channels/$CH1/invites` avec `max_age` 604801, puis 5184000, puis 5184001.
+  2. `POST /channels/$CH1/invites` sans corps ; noter le statut et `max_age`.
+  3. Deux `POST {}` successifs : même `code` ? Idem avec `{"max_uses":3}` deux fois, puis avec `{"unique":true}`.
+  4. `GET /invites/<code>` et `GET /invites/<code>?with_counts=true` : champs de métadonnées présents ? `approximate_presence_count` ? Corps de `DELETE /invites/<code>`.
+  5. `POST` sur la catégorie ; `POST` et `GET` sur un DM ; `{"target_type":1}` sans `target_user_id` ; `{"target_type":1,"target_user_id":"1"}` ; `target_type` sur `$CH1`.
+  6. `DELETE /invites/<code d'une invitation de $G2>` (guilde quittée par le bot).
+  7. Invitation `max_age` 60 : `GET` après 61 s, events reçus ; supprimer un salon qui porte deux invitations : `INVITE_DELETE` reçus ?
+- **Résultat attendu** : comme l'hypothèse (1 : 200, 200, 400 `50035`).
+- **Si différent** : aligner `InviteValidators`, `FakeDiscordState.Invites.cs`, la purge de `RemoveChannelUnderLock`, les tests et les notes de parité (citer UR-088).
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-087 — Cible d'une commande utilisateur sans lien avec le salon (`décision`)
