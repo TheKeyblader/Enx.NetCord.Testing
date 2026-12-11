@@ -385,6 +385,10 @@ internal sealed class DiscordError
     public static DiscordError InvalidCommandDescription()
         => InvalidFormBody(new FormErrors().Add("description", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."));
 
+    /// <summary>404 with code 10006: no live invite has this code, or it expired.</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError UnknownInvite() => new(HttpStatusCode.NotFound, 10006, "Unknown Invite");
+
     /// <summary>404 with code 10007: the user exists but is not a member of the guild (an unknown user is 10013).</summary>
     /// <returns>The error.</returns>
     public static DiscordError UnknownMember() => new(HttpStatusCode.NotFound, 10007, "Unknown Member");
@@ -475,6 +479,7 @@ internal sealed class DiscordError
             StateFailureKind.UnknownChannel => UnknownChannel(),
             StateFailureKind.UnknownMessage => UnknownMessage(),
             StateFailureKind.UnknownUser => UnknownUser(),
+            StateFailureKind.UnknownInvite => UnknownInvite(),
             StateFailureKind.UnknownMember => UnknownMember(),
             StateFailureKind.UnknownRole => UnknownRole(),
             StateFailureKind.InvalidRole => InvalidRole(),
@@ -543,6 +548,7 @@ internal sealed class DiscordError
             (HttpStatusCode.NotFound, 10003) => UnknownChannel(),
             (HttpStatusCode.NotFound, 10004) => UnknownGuild(),
             (HttpStatusCode.Forbidden, 50001) => MissingAccess(),
+            (HttpStatusCode.NotFound, 10006) => UnknownInvite(),
             (HttpStatusCode.NotFound, 10007) => UnknownMember(),
             (HttpStatusCode.NotFound, 10011) => UnknownRole(),
             (HttpStatusCode.BadRequest, 50028) => InvalidRole(),

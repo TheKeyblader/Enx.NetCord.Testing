@@ -170,6 +170,8 @@ Décision : amendement 05C de l'ADR 0005, § 1 et § 2.
 | Routes | Portée | État |
 | --- | --- | --- |
 | `GET`, `PATCH`, `DELETE /channels/{channel_id}` | `RouteScope.Channel()` | livré |
+| `GET`, `POST /channels/{channel_id}/invites` | `RouteScope.Channel()` | livré (M4-REST-03) |
+| `GET /guilds/{guild_id}/invites` | `RouteScope.Guild(GuildAccessProfile.Denied)` | livré (M4-REST-03) |
 | 19 routes sous `/channels/{channel_id}/…` (messages, pins, réactions, typing, destinataires) | `RouteScope.Channel()` | à implémenter (PAR-ERR-03C) |
 | 27 routes sous `/guilds/{guild_id}` (guildes, salons, membres, rôles, bans) | `RouteScope.Guild(profile)` | à implémenter (PAR-ERR-03D) |
 | commandes de guilde, routes à jeton, `/users/…`, commandes globales | aucune | — |
@@ -384,6 +386,13 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
   `color` et `colors.primary_color` portent la même valeur. De même, `PATCH …/members/{user_id}` et
   `PATCH …/members/@me` rendent le même `GuildMemberResponse` (`MemberWire.ToMember`). **Règle** : une réponse
   commune à deux schémas de la spec est un DTO sans les propriétés facultatives en trop.
+- **Un seul rendu d'invitation.** `InviteWire.ToInvite(InviteDetails, withMetadata, withCounts)`
+  (`Rest/Routes/Invites/InviteWire.cs`) produit le `GuildInviteResponse` des cinq routes d'invitations ; les
+  métadonnées (`uses`, `max_uses`, `max_age`, `temporary`, `created_at`) sont écrites par les listes, la création
+  et la suppression, et omises par `GET /invites/{code}` ; les comptes approximatifs seulement avec `with_counts`
+  (présence toujours 0). `expires_at`, requis par la spec, est écrit `null` pour une invitation éternelle. `guild`
+  et `channel` sont les objets partiels `InviteGuildResponse` et `InviteChannelResponse` (propriétés requises de la
+  spec écrites, `features` vide).
 - **Ce que NetCord relit.** Le fake écrit son JSON ; le vrai client le lit avec son propre contexte
   (`Discord.SerializerOptions`). `FakeDiscordInteractions.ToRestMessage` sérialise un
   `MessageResponse` puis le relit en `JsonMessage` pour construire un `RestMessage` qui garde le client

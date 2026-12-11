@@ -27,7 +27,9 @@
 | 5 | interception | erreur ou 429 injectés |
 | 6 | opération d'état (phase 2) | **un** refus, le premier dans l'ordre de l'opération |
 
-- Routes à portée livrées : `GET`, `PATCH`, `DELETE /channels/{channel_id}`. Pour les 46 autres
+- Routes à portée livrées : `GET`, `PATCH`, `DELETE /channels/{channel_id}`, `GET` et `POST
+  /channels/{channel_id}/invites`, `GET /guilds/{guild_id}/invites` (M4-REST-03, premières routes de
+  guilde à portée, profil `Denied`). Pour les autres
   routes des préfixes `/channels/{channel_id}` et `/guilds/{guild_id}`, le rang 3 n'existe pas
   encore : le validateur lit l'ID, et `10003`, `10004` ou `50001` viennent de l'opération d'état,
   **après** un `50035`. À implémenter : PAR-ERR-03C (salons), PAR-ERR-03D (guildes).
@@ -501,6 +503,40 @@ Validateurs : `BanValidators` (`Rest/Routes/Bans/BanValidators.cs`) ; opération
   supposé), rien n'est écrit. `banned_users` et `failed_users` suivent l'ordre de la requête.
 - `PUT` d'un utilisateur inconnu : 404 `10013` ; `GET` et `DELETE` d'un utilisateur inconnu : 404 `10026`. Ban du
   bot ou du propriétaire : 403 `50013`, sans calcul de permissions (UR-027).
+
+## Invitations
+
+Validateurs : `InviteValidators` (`Rest/Routes/Invites/InviteValidators.cs`) ; opérations :
+`FakeDiscordState.Invites.cs` (voir [`state.md`](state.md), « Invitations »). Les trois routes de salon et de
+guilde déclarent une portée : le rang 3 les résout, accès compris, **avant** la forme du corps (`10003`, `10004`,
+`50001` précèdent tout `50035`) ; leur validateur lit `request.Scope.Id`. Les deux routes `/invites/{code}` n'ont
+pas de portée (la guilde se déduit du code).
+
+| Route | Phase 1 | Phase 2, dans l'ordre |
+| --- | --- | --- |
+| `GET …/channels/{channel_id}/invites` | l'ID de portée | accès (portée) ; DM et group DM ⇒ `CannotExecuteInDm` (403 `50003`) ; catégorie ⇒ `CannotExecuteOnChannelType` (400 `50024`) |
+| `POST …/channels/{channel_id}/invites` | corps : voir ci-dessous ; **absent ou vide ⇒ les défauts** | accès ; `50003` ; `50024` (catégorie) ; `target_type` sur un salon non vocal ⇒ `50024` ; `target_user_id` inconnu ⇒ `UnknownUser` (404 `10013`) |
+| `GET …/guilds/{guild_id}/invites` | l'ID de portée | accès (profil `Denied`) |
+| `GET /invites/{code}` | query : `with_counts` (`BOOLEAN_TYPE_CONVERT`), `guild_scheduled_event_id`, `target_channel_id`, `target_message_id` (snowflakes, `NUMBER_TYPE_COERCE`) ; `with_expiration` (NetCord) **ignoré** | `UnknownInvite` (404 `10006`) |
+| `DELETE /invites/{code}` | rien (le code est une chaîne quelconque) | `UnknownInvite` ; accès à la guilde de l'invitation (`MissingAccess`, 403 `50001`) |
+
+Corps du `POST` (`CreateGuildInviteRequest`), chaque champ facultatif et nullable (`null` = défaut) :
+
+| Champ | Lecteur | Règle |
+| --- | --- | --- |
+| `max_age` | `ReadOptionalInteger` | 0 à **5184000** (la spec ; les docs disent 604800 : conflit non tranché), défaut 86400 |
+| `max_uses` | `ReadOptionalInteger` | 0 à 100, défaut 0 |
+| `temporary`, `unique` | `ReadOptionalBoolean` | `BOOLEAN_TYPE_CONVERT` sinon ; défaut faux |
+| `target_type` | `ReadEnumeration` (1, 2) | hors énumération ⇒ `ENUM_TYPE_COERCE` ; 1 sans `target_user_id` ⇒ `BASE_TYPE_REQUIRED` sur `target_user_id` ; 2 sans `target_application_id` ⇒ `BASE_TYPE_REQUIRED` sur `target_application_id` (hypothèse : la forme de l'erreur) |
+| `target_user_id`, `target_application_id` | `TryReadSnowflake` | `NUMBER_TYPE_COERCE` ; l'application n'est ni vérifiée ni rendue |
+| `role_ids` (≤ 250), `target_user_ids` (≤ 1000) | `ReadSnowflakeArray` (uniques) ; une chaîne ou `null` passent (la spec les type `string \| array \| null`) ; autre ⇒ `BASE_TYPE_BAD_TYPE` | **validés puis ignorés** |
+
+- Un corps qui n'est pas un objet : `50035` `MODEL_TYPE_CONVERT` à la racine ; un JSON mal formé : `50109`. Un
+  corps **absent** n'est pas une erreur : NetCord n'en envoie pas quand `InviteProperties` est `null`, alors que
+  les docs exigent `{}` (hypothèse, à confirmer). Un corps `multipart/form-data` (`target_users_file`) n'est pas
+  servi : `50109`.
+- Le `X-Audit-Log-Reason` est accepté, rien n'est stocké (aucun journal d'audit).
+- Le code de l'invitation est **dérivé du générateur de Snowflakes** (voir `state.md`), pas d'un `Random`.
 
 ## Recherche de membres
 

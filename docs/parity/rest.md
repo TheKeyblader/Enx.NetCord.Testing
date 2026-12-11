@@ -4,7 +4,7 @@
 
 Opérations de la spec : **250** · exposées par `RestClient` NetCord : **189** · routes NetCord hors spec : **8**
 
-Progression `Fake` (hors ➖) : ✅ **2** · 🟡 **76** · ⬜ **118** · ⛔ **0** — ➖ **62**
+Progression `Fake` (hors ➖) : ✅ **3** · 🟡 **80** · ⬜ **113** · ⛔ **0** — ➖ **62**
 
 Légende — `NetCord` : méthode(s) de `RestClient` (vide ⇒ non exposé ⇒ ➖ sauf besoin justifié). `Fake` : ⬜ à faire · 🟡 partiel · ✅ fait · ➖ hors périmètre · ⛔ bloqué. `Tests` : ⬜ / ✅ (test `[Parity("METHOD /path")]`). `Notes` : ce qui manque, liens ADR/tâches.
 
@@ -64,8 +64,8 @@ Légende — `NetCord` : méthode(s) de `RestClient` (vide ⇒ non exposé ⇒ �
 
 | Method | Path | operationId | NetCord | Fake | Tests | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| GET | `/channels/{channel_id}/invites` | list_channel_invites | `GetGuildChannelInvitesAsync` | ⬜ | ⬜ | |
-| POST | `/channels/{channel_id}/invites` | create_channel_invite | `CreateGuildChannelInviteAsync` | ⬜ | ⬜ | |
+| GET | `/channels/{channel_id}/invites` | list_channel_invites | `GetGuildChannelInvitesAsync` | 🟡 | ✅ | M4-REST-03 : les invitations **vivantes** du salon (une invitation expirée est oubliée par l'état), en ordre de création, avec leurs métadonnées (`uses`, `max_uses`, `max_age`, `temporary`, `created_at`) ; `[]` sans invitation. **Portée de salon déclarée** (amendement 05C) : `10003`/`50001` avant tout. DM et group DM ⇒ **403 `50003`** (« Only usable for guild channels », hypothèse sur le code, comme `…/messages/bulk-delete`) ; catégorie ⇒ **400 `50024`** (**hypothèse, à confirmer**) ; forum, media, voix et stage acceptés. Manque : permission `MANAGE_CHANNELS` (M4-REST-05), invitations de group DM (`GroupDMInviteResponse`, non modélisées : ADR 0014), seed d'invitation |
+| POST | `/channels/{channel_id}/invites` | create_channel_invite | `CreateGuildChannelInviteAsync` | 🟡 | ✅ | M4-REST-03 : crée l'invitation (`GuildInviteResponse` : `type` 0, `code`, `inviter` = le bot, `guild`/`channel` partiels, `expires_at`, métadonnées, `target_type`/`target_user` si fournis) ; `200`. **Code** : 8 caractères base 62 dérivés d'un ID du générateur de Snowflakes (déterministe : deux fakes identiques donnent les mêmes codes ; **consomme un ID** par invitation créée). `max_age` 0-**5184000** (borne de la **spec**, les docs disent 604800 : conflit non tranché, **à confirmer**), défaut 86400 ; `max_uses` 0-100 ; `temporary`, `unique` ; `expires_at` = `created_at + max_age` d'après l'horloge de l'état (`null` si 0). **Réutilisation** (`unique` faux ou absent) : une invitation vivante du même salon, même inviteur, mêmes réglages (`max_age`, `max_uses`, `temporary`, cible) est rendue telle quelle, sans fait ni nouvelle invitation ; avec `unique: true`, toujours une nouvelle (**hypothèse sur les critères de « similaire », à confirmer**). `target_type` 1 exige `target_user_id` (utilisateur connu, sinon `10013`) et 2 exige `target_application_id` (`BASE_TYPE_REQUIRED`, hypothèse), sur un salon **vocal ou stage** seulement (`50024` sinon, hypothèse) ; `target_application` n'est pas rendu. `role_ids` (≤ 250) et `target_user_ids` (≤ 1000) sont validés puis **ignorés**. **Corps absent** (NetCord n'en envoie pas sans `InviteProperties`) = défauts (hypothèse : les docs exigent `{}`) ; `null` sur un champ = défaut. Portée de salon (amendement 05C) : `10003`/`50001` avant la forme du corps ; `50035` réunit toutes les erreurs de champ (`NUMBER_TYPE_MIN`/`MAX`/`COERCE`, `BOOLEAN_TYPE_CONVERT`, `ENUM_TYPE_COERCE`, `BASE_TYPE_REQUIRED`, `BASE_TYPE_ARRAY_UNIQUE`) ; DM ⇒ `50003`, catégorie ⇒ `50024`. Publie `InviteCreated` (futur `INVITE_CREATE`, M3-03), rien en cas de réutilisation. `X-Audit-Log-Reason` accepté (rien n'est stocké). **Manque** : permission `CREATE_INSTANT_INVITE` et `MANAGE_ROLES` pour `role_ids` (M4-REST-05), corps multipart `target_users_file` (⇒ `50109`), embedded application (type 2) rendue, invitations de group DM, `INVITE_CREATE` Gateway (M3-03) |
 
 ## /channels/{id}/messages
 
@@ -252,7 +252,7 @@ Légende — `NetCord` : méthode(s) de `RestClient` (vide ⇒ non exposé ⇒ �
 
 | Method | Path | operationId | NetCord | Fake | Tests | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| GET | `/guilds/{guild_id}/invites` | list_guild_invites | `GetGuildInvitesAsync` | ⬜ | ⬜ | |
+| GET | `/guilds/{guild_id}/invites` | list_guild_invites | `GetGuildInvitesAsync` | 🟡 | ✅ | M4-REST-03 : les invitations vivantes de tous les salons de la guilde, en ordre de création, avec métadonnées ; `[]` sans invitation. **Portée de guilde déclarée** (profil `Denied`, amendement 04B) : `10004` guilde inconnue, `50001` bot non membre (comme les autres sous-ressources de guilde, hypothèse héritée d'UR-001). Manque : permission `MANAGE_GUILD` (M4-REST-05), invitation vanity |
 
 ## /guilds/{id}/members
 
@@ -441,13 +441,13 @@ Légende — `NetCord` : méthode(s) de `RestClient` (vide ⇒ non exposé ⇒ �
 
 | Method | Path | operationId | NetCord | Fake | Tests | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| DELETE | `/invites/{code}` | invite_revoke | `DeleteInviteAsync` | ⬜ | ⬜ | |
-| GET | `/invites/{code}` | invite_resolve | `GetInviteAsync` | ⬜ | ⬜ | |
-| GET | `/invites/{code}/target-users` | get_invite_target_users | `GetInviteTargetUsersAsync` | ⬜ | ⬜ | |
-| PUT | `/invites/{code}/target-users` | update_invite_target_users | `UpdateInviteTargetUsersAsync` | ⬜ | ⬜ | |
+| DELETE | `/invites/{code}` | invite_revoke | `DeleteInviteAsync` | 🟡 | ✅ | M4-REST-03 : supprime l'invitation et la **rend telle qu'elle était, avec ses métadonnées** (hypothèse : les docs disent « an invite object »). Ordre : code inconnu ou expiré ⇒ **404 `10006`**, puis l'accès à la guilde de l'invitation (bot non membre ⇒ **403 `50001`**, **hypothèse, à confirmer**), puis suppression et `InviteDeleted` (futur `INVITE_DELETE`, M3-03). Une seconde suppression ⇒ `10006`. `X-Audit-Log-Reason` accepté (rien n'est stocké). Pas de portée de pipeline (la guilde se déduit du code). Manque : permissions `MANAGE_CHANNELS`/`MANAGE_GUILD` (M4-REST-05) |
+| GET | `/invites/{code}` | invite_resolve | `GetInviteAsync` | 🟡 | ✅ | M4-REST-03 : route **publique** (appelant anonyme accepté, testé) ; rend l'invitation **sans métadonnées** (`uses`, `max_uses`, `max_age`, `temporary`, `created_at` absents : hypothèse, les docs les réservent aux listes ; `expires_at` toujours écrit, `with_expiration` de NetCord est ignoré car hors spec) ; `with_counts` ⇒ `approximate_member_count` = membres de la guilde et `approximate_presence_count` = **0** (aucune présence modélisée). `guild_scheduled_event_id`, `target_channel_id`, `target_message_id` sont validés (snowflake) puis ignorés (pas d'évènements planifiés : `guild_scheduled_event` jamais rendu). `10006` pour un code inconnu **ou expiré** (`expires_at` ≤ maintenant, d'après l'horloge de l'état) ; `50035` `BOOLEAN_TYPE_CONVERT`/`NUMBER_TYPE_COERCE` sur la query. **À confirmer** : métadonnées absentes de la lecture, comptes. Manque : `guild_scheduled_event`, `target_application`, `roles`, invitations de group DM et d'amis |
+| GET | `/invites/{code}/target-users` | get_invite_target_users | `GetInviteTargetUsersAsync` | ⬜ | ⬜ | Laissé à faire (M4-REST-03B) : réponse `text/csv` (en-tête `user_id`, un ID par ligne) que NetCord lit en flux ; demande de stocker la liste des utilisateurs ciblés sur l'invitation, de poser la liste par `target_users_file` (multipart) ou `target_user_ids` à la création, et de modéliser le contrôle « inviteur, `MANAGE_GUILD` ou `VIEW_AUDIT_LOG` » (M4-REST-05) |
+| PUT | `/invites/{code}/target-users` | update_invite_target_users | `UpdateInviteTargetUsersAsync` | ⬜ | ⬜ | Laissé à faire (M4-REST-03B) : corps `multipart/form-data` avec `target_users_file` (CSV), erreurs de ligne (`{"target_users_file": ["Line 5: invalid user ID …"]}`, forme hors arbre `errors`), traitement asynchrone suivi par `job-status` |
 | POST | `/invites/{code}/target-users/bulk-add` | bulk_add_invite_target_users |  | ➖ | ➖ | Non exposé par NetCord @bb5f4e13 |
 | POST | `/invites/{code}/target-users/bulk-delete` | bulk_remove_invite_target_users |  | ➖ | ➖ | Non exposé par NetCord @bb5f4e13 |
-| GET | `/invites/{code}/target-users/job-status` | get_invite_target_users_job_status | `GetInviteTargetUsersJobStatusAsync` | ⬜ | ⬜ | |
+| GET | `/invites/{code}/target-users/job-status` | get_invite_target_users_job_status | `GetInviteTargetUsersJobStatusAsync` | ⬜ | ⬜ | Laissé à faire avec `PUT …/target-users` (M4-REST-03B) : `TargetUsersJobStatusResponse` (`status`, `total_users`, `processed_users`, `created_at`, `completed_at`, `error_message`) demande un modèle de tâche dont les docs ne décrivent ni les statuts ni la durée |
 | DELETE | `/invites/{code}/target-users/{user_id}` | remove_invite_target_user |  | ➖ | ➖ | Non exposé par NetCord @bb5f4e13 |
 | PUT | `/invites/{code}/target-users/{user_id}` | add_invite_target_user |  | ➖ | ➖ | Non exposé par NetCord @bb5f4e13 |
 
