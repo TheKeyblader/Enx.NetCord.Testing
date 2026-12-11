@@ -309,19 +309,16 @@ après 3,2 s), ni que la réponse est encore différée, ni que le premier follo
 
 ### Décision
 
-Une classe statique `InteractionResultAssertions` (`Assertions/`, namespace racine) : dix méthodes
-d'extension sur `InteractionResult`, aux règles communes du § 6.
+Une classe statique `InteractionResultAssertions` (`Assertions/`, namespace racine), aux règles du § 6.
 
-1. **Photographie seule.** L'assertion lit l'`InteractionResult` reçu : rien n'est relu dans le fake,
-   rien n'attend, et elle vaut après sa fermeture. Pour un travail que le handler n'attend pas, le
-   test prend d'abord une photographie plus tardive (`WaitForAsync`, `GetResult`). *Rejeté :* un
-   récepteur `discord.Interactions` avec l'ID ; une variante qui attend.
+1. **Photographie seule.** L'assertion lit l'`InteractionResult` reçu, sans rien relire dans le fake ni
+   attendre ; pour un travail que le handler n'attend pas, le test prend d'abord une photographie plus
+   tardive (`WaitForAsync`, `GetResult`). *Rejeté :* un récepteur `discord.Interactions` ; une attente.
 2. **Rendre, pas comparer.** Une assertion positive rend la valeur observée, non nulle : l'instance
    de la photographie. Le contenu s'affirme dessus avec la bibliothèque du test, qui montre mieux un
-   écart de texte ; un prédicat facultatif sur `RestMessage`, capté par `[CallerArgumentExpression]`,
-   couvre le reste, éphémère compris. *Rejeté :* une surcharge `string content` (égalité ou
-   inclusion ? puis une par critère, § 3) ; une méthode par type de callback (`ShouldHaveDeferred`…) :
-   `Callback.Type` expose déjà l'énumération de NetCord.
+   écart de texte ; un prédicat facultatif sur `RestMessage` couvre le reste, éphémère compris.
+   *Rejeté :* une surcharge `string content` (égalité ou inclusion ? puis une par critère, § 3) ; une
+   méthode par type de callback (`ShouldHaveDeferred`…) : `Callback.Type` porte déjà l'énumération.
 3. **Ce que chaque assertion affirme.**
    - `ShouldHaveResponded` : une réponse initiale **acceptée** (`Callback`), du type donné s'il y en a un.
      `ShouldNotHaveResponded` : **aucune tentative**, ni acceptée ni refusée (un bot qui répond trop
@@ -344,7 +341,6 @@ d'extension sur `InteractionResult`, aux règles communes du § 6.
 
 ```csharp
 namespace Enx.NetCord.Testing;
-
 /// <summary>Asserts on the snapshot of an interaction; nothing is read again from the fake.</summary>
 public static class InteractionResultAssertions
 {
@@ -369,19 +365,14 @@ public static class InteractionResultAssertions
     public static void ShouldNotHaveRejectedCallback(this InteractionResult result);
 }
 
-// Pseudo-test (Services harness; `late` is the snapshot of an interaction answered after the 3-second deadline).
-var result = await bot.ExecuteAsync(discord.Interactions.SlashCommand("ping", alice, general.Id));
-var reply = result.Interaction.ShouldHaveRespondedWithMessage(m => m.Flags.HasFlag(MessageFlags.Ephemeral));
-Assert.Equal("Pong!", reply.Content);
-result.Interaction.ShouldNotHaveFollowedUp();
-Assert.Equal(TimeSpan.FromSeconds(3.2), late.ShouldHaveRejectedCallback(10062)[0].Elapsed);
+var result = await bot.ExecuteAsync(discord.Interactions.SlashCommand("ping", alice.Id, general.Id)); // pseudo-test
+Assert.Equal("Pong!", result.Interaction.ShouldHaveRespondedWithMessage(m => m.Flags.HasFlag(MessageFlags.Ephemeral)).Content);
 ```
 
 ### Conséquences
 
 - Un test lit une réponse sans `!`, et un échec dit ce que le bot a fait à la place. Le coût : dix méthodes
   publiques, aux types de NetCord que la photographie expose déjà, et un second message d'échec.
-- **Parité** : une ligne `harness:interaction-assertions` dans la section « Harnais »
-  d'`interactions.md`, qui suit déjà l'API de test ; ses tests portent `[Parity]`, à la différence du lot 1.
-- **Tâches** : `M2-14B` (implémentation, `rest-implementer` : `Assertions/`), dont dépend M2-T-01 ;
-  consignes dans [`docs/technical/assertions.md`](../technical/assertions.md).
+- **Parité** : une ligne `harness:interaction-assertions` (section « Harnais » d'`interactions.md`), dont
+  les tests portent `[Parity]`, à la différence du lot 1. **Tâches** : `M2-14B` (`rest-implementer`), dont
+  dépend M2-T-01 ; consignes dans [`docs/technical/assertions.md`](../technical/assertions.md).

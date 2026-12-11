@@ -128,7 +128,8 @@ détachée (réponse, followups, modal, choix, refus), avec `GetResult` et `Wait
 - Décision : [ADR 0007](adr/0007-interaction-model.md) et ses amendements 07B (éphémères, refus gardés)
   et 07C (réveil des attentes).
 - Détail : [`interactions.md`](technical/interactions.md) ; état : [`state.md`](technical/state.md),
-  « Interactions dans l'état » ; assertions sur `InteractionResult` : M2-14.
+  « Interactions dans l'état » ; assertions sur `InteractionResult` : amendement 12B
+  de l'[ADR 0012](adr/0012-agnostic-assertions.md), à implémenter (M2-14B).
 
 ### Services (package dédié)
 
@@ -160,8 +161,8 @@ options NetCord (client REST, Gateway, `Hostname`, jeton, clé publique) pour br
   « Journal REST », et [`gateway.md`](technical/gateway.md).
 - **Assertions** ([ADR 0012](adr/0012-agnostic-assertions.md)) : méthodes d'extension `Should…` sans
   framework de test, vérifiées tout de suite sur une photographie, par motif de route. Amendement 12B
-  (proposé) : les mêmes sur `InteractionResult` (`InteractionResultAssertions`), à implémenter
-  (M2-14B). Détail : [`assertions.md`](technical/assertions.md).
+  (proposé) : des assertions `Should…` sur la photographie `InteractionResult`
+  (`InteractionResultAssertions`), à implémenter (M2-14B). Détail : [`assertions.md`](technical/assertions.md).
 - **Options** : `FakeDiscordOptions` fixe l'identité (jeton, application), l'horloge, le générateur
   d'IDs, le traitement des routes non implémentées (ADR 0005) et, pour la Gateway, les intents
   privilégiés et l'intervalle de heartbeat (ADR 0009).
