@@ -1,0 +1,377 @@
+using System.Globalization;
+using System.Text.Json;
+using Enx.NetCord.Testing.Rest;
+using Enx.NetCord.Testing.Serialization;
+using Xunit;
+
+namespace Enx.NetCord.Testing.Tests.Rest.Validation;
+
+/// <summary>
+/// The structure check of the components of a message, shared by the channel routes, the callback, the followups and <c>@original</c>
+/// (<see cref="ComponentValidation"/>, M2-05B): which rule refuses which shape, at which path and with which code. The routes themselves are
+/// tested through NetCord's <c>RestClient</c> (<c>MessageComponentValidationTests</c>, <c>InteractionComponentValidationTests</c>).
+/// </summary>
+public sealed class ComponentValidationTests
+{
+    private const string Row = """{"type":1,"components":[ROW]}""";
+
+    private static string Button(string customId) => $$"""{"type":2,"style":1,"label":"x","custom_id":"{{customId}}"}""";
+
+    private static string RowOf(params string[] children) => Row.Replace("ROW", string.Join(",", children), StringComparison.Ordinal);
+
+    private static string Array(params string[] items) => "[" + string.Join(",", items) + "]";
+
+    private static string Text(string content = "hello") => $$"""{"type":10,"content":"{{content}}"}""";
+
+    private static string Select(string extra = "") => $$"""{"type":3,"custom_id":"menu","options":[{"label":"A","value":"a"}]{{extra}}}""";
+
+    private static string Chars(char value, int count) => new(value, count);
+
+    /// <summary>Reads <c>components</c> with the rules and flattens the errors to <c>path=CODE</c>, sorted.</summary>
+    private static (string[] Errors, FormErrors Collector) Read(string components, ComponentMode mode = ComponentMode.Legacy)
+    {
+        using var document = JsonDocument.Parse($$"""{"components":{{components}}}""");
+        var errors = new FormErrors();
+        ComponentValidation.ReadMessageComponents(document.RootElement, "components", mode, errors, out _);
+        var flat = new List<string>();
+        Flatten(errors.Root, string.Empty, flat);
+        flat.Sort(StringComparer.Ordinal);
+        return ([.. flat], errors);
+    }
+
+    private static string[] Errors(string components, ComponentMode mode = ComponentMode.Legacy) => Read(components, mode).Errors;
+
+    private static void Flatten(FormErrorNode node, string path, List<string> into)
+    {
+        foreach (var error in node.Errors)
+        {
+            into.Add($"{path}={error.Code}");
+        }
+
+        foreach (var (name, child) in node.Children)
+        {
+            Flatten(child, path.Length == 0 ? name : $"{path}.{name}", into);
+        }
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    public void ReadMessageComponents_ValidRowsAndMenu_NoError()
+    {
+        var components = Array(RowOf(Button("a"), Button("b"), """{"type":2,"style":5,"label":"docs","url":"https://example.com"}"""), RowOf(Select()));
+
+        Assert.Empty(Errors(components));
+    }
+
+    [Theory]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void ReadMessageComponents_MoreThanFortyTopLevelItems_OnlyTheCountIsRefused(int mode)
+    {
+        var components = Array([.. Enumerable.Repeat("""{"type":1,"components":[]}""", 41)]);
+
+        Assert.Equal(["components=BASE_TYPE_MAX_LENGTH"], Errors(components, (ComponentMode)mode));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void ReadMessageComponents_SixActionRows_Legacy_RefusesTheCountButUnknownAndV2DoNot()
+    {
+        var rows = Array([.. Enumerable.Range(0, 6).Select(i => RowOf(Button($"b{i.ToString(CultureInfo.InvariantCulture)}")))]);
+
+        Assert.Equal(["components=BASE_TYPE_MAX_LENGTH"], Errors(rows));
+        Assert.Empty(Errors(rows, ComponentMode.Unknown));
+        Assert.Empty(Errors(rows, ComponentMode.V2));
+    }
+
+    [Theory]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    [InlineData("""[{"type":2,"style":1,"custom_id":"a"}]""", "components.0.type=UNION_TYPE_CHOICES")]
+    [InlineData("""[{"type":10,"content":"x"}]""", "components.0.type=UNION_TYPE_CHOICES")]
+    [InlineData("""[{"type":99}]""", "components.0.type=UNION_TYPE_CHOICES")]
+    [InlineData("""[{"components":[]}]""", "components.0.type=BASE_TYPE_REQUIRED")]
+    [InlineData("""[{"type":"x"}]""", "components.0.type=NUMBER_TYPE_COERCE")]
+    [InlineData("""["x"]""", "components.0=MODEL_TYPE_CONVERT")]
+    public void ReadMessageComponents_LegacyTopLevelThatIsNotAnActionRow_IsRefused(string components, string expected)
+    {
+        Assert.Equal([expected], Errors(components));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    public void ReadMessageComponents_TypeChoicesMessage_ListsTheTypesOfThePosition()
+    {
+        var (_, collector) = Read("""[{"type":2,"style":1,"custom_id":"a"}]""");
+        var legacy = Assert.Single(collector.Root.GetOrAddChild("components").GetOrAddChild("0").GetOrAddChild("type").Errors);
+        var (_, v2) = Read("""[{"type":4}]""", ComponentMode.V2);
+        var top = Assert.Single(v2.Root.GetOrAddChild("components").GetOrAddChild("0").GetOrAddChild("type").Errors);
+
+        Assert.Equal("""Value of field "type" must be one of (1,).""", legacy.Message);
+        Assert.Equal("""Value of field "type" must be one of (1, 9, 10, 12, 13, 14, 17).""", top.Message);
+    }
+
+    [Theory]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    [InlineData("""[{"type":1,"components":[{"type":1,"components":[]}]}]""", "components.0.components.0.type=UNION_TYPE_CHOICES")]
+    [InlineData("""[{"type":1,"components":[{"type":4,"custom_id":"t","style":1}]}]""", "components.0.components.0.type=UNION_TYPE_CHOICES")]
+    [InlineData("""[{"type":1,"components":[{"type":10,"content":"x"}]}]""", "components.0.components.0.type=UNION_TYPE_CHOICES")]
+    [InlineData("""[{"type":1,"components":[]}]""", "components.0.components=BASE_TYPE_BAD_LENGTH")]
+    [InlineData("""[{"type":1}]""", "components.0.components=BASE_TYPE_REQUIRED")]
+    [InlineData("""[{"type":1,"components":"x"}]""", "components.0.components=BASE_TYPE_BAD_TYPE")]
+    public void ReadMessageComponents_ActionRowContent_IsJudged(string components, string expected)
+    {
+        Assert.Equal([expected], Errors(components));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void ReadMessageComponents_SixButtonsInARow_RefusesTheCountWithoutAWidthError()
+    {
+        var buttons = Enumerable.Range(0, 6).Select(i => Button($"b{i.ToString(CultureInfo.InvariantCulture)}")).ToArray();
+
+        Assert.Equal(["components.0.components=BASE_TYPE_BAD_LENGTH"], Errors(Array(RowOf(buttons))));
+        Assert.Empty(Errors(Array(RowOf(buttons[..5]))));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void ReadMessageComponents_SelectMenuMixedInARow_ExceedsTheWidthAtTheSecondComponent()
+    {
+        var button = Button("b");
+        var menu = Select();
+        var other = Select().Replace("\"menu\"", "\"other\"", StringComparison.Ordinal);
+        const string Expected = "components.0.components.1=COMPONENT_LAYOUT_WIDTH_EXCEEDED";
+
+        Assert.Equal([Expected], Errors(Array(RowOf(button, menu))));
+        Assert.Equal([Expected], Errors(Array(RowOf(menu, button))));
+        Assert.Equal([Expected], Errors(Array(RowOf(menu, other))));
+    }
+
+    [Theory]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    [InlineData("""{"type":2,"label":"x","custom_id":"a"}""", "components.0.components.0.style=BASE_TYPE_REQUIRED")]
+    [InlineData("""{"type":2,"style":9,"custom_id":"a"}""", "components.0.components.0.style=ENUM_TYPE_COERCE")]
+    [InlineData("""{"type":2,"style":1}""", "components.0.components.0.custom_id=BASE_TYPE_REQUIRED")]
+    [InlineData("""{"type":2,"style":3,"custom_id":"a","url":"https://example.com"}""", "components.0.components.0.url=BUTTON_COMPONENT_FIELD_NOT_ALLOWED")]
+    [InlineData("""{"type":2,"style":5,"label":"x"}""", "components.0.components.0.url=BASE_TYPE_REQUIRED")]
+    [InlineData("""{"type":2,"style":5,"url":"https://example.com","custom_id":"a"}""", "components.0.components.0.custom_id=BUTTON_COMPONENT_FIELD_NOT_ALLOWED")]
+    [InlineData("""{"type":2,"style":5,"url":"ftp://example.com"}""", "components.0.components.0.url=BUTTON_COMPONENT_INVALID_URL")]
+    [InlineData("""{"type":2,"style":5,"url":"not a url"}""", "components.0.components.0.url=URL_TYPE_INVALID_URL")]
+    [InlineData("""{"type":2,"style":6}""", "components.0.components.0.sku_id=BASE_TYPE_REQUIRED")]
+    [InlineData("""{"type":2,"style":6,"sku_id":"1","label":"x"}""", "components.0.components.0.label=BUTTON_COMPONENT_FIELD_NOT_ALLOWED")]
+    [InlineData("""{"type":2,"style":6,"sku_id":"1","custom_id":"a"}""", "components.0.components.0.custom_id=BUTTON_COMPONENT_FIELD_NOT_ALLOWED")]
+    [InlineData("""{"type":2,"style":6,"sku_id":"1","emoji":{"name":"x"}}""", "components.0.components.0.emoji=BUTTON_COMPONENT_FIELD_NOT_ALLOWED")]
+    [InlineData("""{"type":2,"style":1,"custom_id":"a","sku_id":"1"}""", "components.0.components.0.sku_id=BUTTON_COMPONENT_FIELD_NOT_ALLOWED")]
+    [InlineData("""{"type":2,"style":1,"custom_id":"a","emoji":{"id":"x","name":"y"}}""", "components.0.components.0.emoji.id=NUMBER_TYPE_COERCE")]
+    [InlineData("""{"type":2,"style":1,"custom_id":"a","emoji":{"id":"1"}}""", "components.0.components.0.emoji.name=BASE_TYPE_REQUIRED")]
+    [InlineData("""{"type":2,"style":1,"custom_id":"a","disabled":"x"}""", "components.0.components.0.disabled=BOOLEAN_TYPE_CONVERT")]
+    public void ReadMessageComponents_Button_IsJudgedByItsStyle(string button, string expected)
+    {
+        Assert.Equal([expected], Errors(Array(RowOf(button))));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void ReadMessageComponents_ValidLinkAndPremiumButtons_NoError()
+    {
+        var link = """{"type":2,"style":5,"label":"docs","url":"discord://channels/1/2"}""";
+        var premium = """{"type":2,"style":6,"sku_id":"123"}""";
+
+        Assert.Empty(Errors(Array(RowOf(link, premium))));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void ReadMessageComponents_BoundsOfAButton_AreJudged()
+    {
+        var empty = Errors(Array(RowOf("""{"type":2,"style":1,"custom_id":""}""")));
+        var tooLong = Errors(Array(RowOf($$"""{"type":2,"style":1,"custom_id":"{{Chars('a', 101)}}"}""")));
+        var longest = Errors(Array(RowOf($$"""{"type":2,"style":1,"custom_id":"{{Chars('a', 100)}}","label":"{{Chars('b', 80)}}"}""")));
+        var label = Errors(Array(RowOf($$"""{"type":2,"style":1,"custom_id":"a","label":"{{Chars('b', 81)}}"}""")));
+        var url = Errors(Array(RowOf($$"""{"type":2,"style":5,"url":"https://example.com/{{Chars('u', 500)}}"}""")));
+
+        Assert.Equal(["components.0.components.0.custom_id=BASE_TYPE_BAD_LENGTH"], empty);
+        Assert.Equal(["components.0.components.0.custom_id=BASE_TYPE_BAD_LENGTH"], tooLong);
+        Assert.Empty(longest);
+        Assert.Equal(["components.0.components.0.label=BASE_TYPE_MAX_LENGTH"], label);
+        Assert.Equal(["components.0.components.0.url=BASE_TYPE_MAX_LENGTH"], url);
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void ReadMessageComponents_DuplicateCustomId_IsRefusedAtTheSecondOne()
+    {
+        var sameRow = Array(RowOf(Button("x"), Button("x")));
+        var otherRows = Array(RowOf(Button("x")), RowOf(Select().Replace("menu", "x", StringComparison.Ordinal)));
+
+        Assert.Equal(["components.0.components.1.custom_id=COMPONENT_CUSTOM_ID_DUPLICATED"], Errors(sameRow));
+        Assert.Equal(["components.1.components.0.custom_id=COMPONENT_CUSTOM_ID_DUPLICATED"], Errors(otherRows));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void ReadMessageComponents_ConversionError_CutsTheConstraints()
+    {
+        // UR-074: a value that is not of the type cuts the lengths and the required fields of the whole body.
+        var components = Array(RowOf($$"""{"type":2,"style":1,"custom_id":5,"label":"{{Chars('b', 81)}}"}"""));
+
+        Assert.Equal(["components.0.components.0.custom_id=BASE_TYPE_BAD_TYPE"], Errors(components));
+    }
+
+    [Theory]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    [InlineData("""{"type":3,"options":[{"label":"A","value":"a"}]}""", "components.0.components.0.custom_id=BASE_TYPE_REQUIRED")]
+    [InlineData("""{"type":3,"custom_id":"m"}""", "components.0.components.0.options=BASE_TYPE_REQUIRED")]
+    [InlineData("""{"type":3,"custom_id":"m","options":[]}""", "components.0.components.0.options=BASE_TYPE_BAD_LENGTH")]
+    [InlineData("""{"type":3,"custom_id":"m","options":"x"}""", "components.0.components.0.options=BASE_TYPE_BAD_TYPE")]
+    [InlineData("""{"type":3,"custom_id":"m","options":["x"]}""", "components.0.components.0.options.0=MODEL_TYPE_CONVERT")]
+    [InlineData("""{"type":3,"custom_id":"m","options":[{"value":"a"}]}""", "components.0.components.0.options.0.label=BASE_TYPE_REQUIRED")]
+    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A"}]}""", "components.0.components.0.options.0.value=BASE_TYPE_REQUIRED")]
+    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"","value":"a"}]}""", "components.0.components.0.options.0.label=BASE_TYPE_BAD_LENGTH")]
+    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a","emoji":{"name":"x"},"default":"x"}]}""", "components.0.components.0.options.0.default=BOOLEAN_TYPE_CONVERT")]
+    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"}],"min_values":26}""", "components.0.components.0.min_values=NUMBER_TYPE_MAX")]
+    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"}],"min_values":-1}""", "components.0.components.0.min_values=NUMBER_TYPE_MIN")]
+    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"}],"max_values":0}""", "components.0.components.0.max_values=NUMBER_TYPE_MIN")]
+    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"}],"max_values":26}""", "components.0.components.0.max_values=NUMBER_TYPE_MAX")]
+    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"}],"min_values":3,"max_values":2}""", "components.0.components.0.min_values=SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES")]
+    [InlineData("""{"type":5,"custom_id":"m","default_values":"x"}""", "components.0.components.0.default_values=BASE_TYPE_BAD_TYPE")]
+    [InlineData("""{"type":8,"custom_id":"m","channel_types":"x"}""", "components.0.components.0.channel_types=BASE_TYPE_BAD_TYPE")]
+    public void ReadMessageComponents_SelectMenu_IsJudged(string menu, string expected)
+    {
+        Assert.Equal([expected], Errors(Array(RowOf(menu))));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void ReadMessageComponents_BoundsOfASelectMenu_AreJudged()
+    {
+        var options = string.Join(",", Enumerable.Range(0, 26).Select(i => $$"""{"label":"L{{i.ToString(CultureInfo.InvariantCulture)}}","value":"v{{i.ToString(CultureInfo.InvariantCulture)}}"}"""));
+        var tooMany = Errors(Array(RowOf($$"""{"type":3,"custom_id":"m","options":[{{options}}]}""")));
+        var longest = Errors(Array(RowOf($$"""{"type":3,"custom_id":"m","placeholder":"{{Chars('p', 150)}}","min_values":0,"max_values":25,"options":[{"label":"{{Chars('l', 100)}}","value":"{{Chars('v', 100)}}","description":"{{Chars('d', 100)}}"}]}""")));
+        var placeholder = Errors(Array(RowOf($$"""{"type":3,"custom_id":"m","placeholder":"{{Chars('p', 151)}}","options":[{"label":"A","value":"a"}]}""")));
+        var option = Errors(Array(RowOf($$"""{"type":3,"custom_id":"m","options":[{"label":"{{Chars('l', 101)}}","value":"{{Chars('v', 101)}}","description":"{{Chars('d', 101)}}"}]}""")));
+        var defaults = Errors(Array(RowOf($$"""{"type":6,"custom_id":"m","default_values":[{{string.Join(",", Enumerable.Repeat("""{"id":"1","type":"role"}""", 26))}}]}""")));
+
+        Assert.Equal(["components.0.components.0.options=BASE_TYPE_BAD_LENGTH"], tooMany);
+        Assert.Empty(longest);
+        Assert.Equal(["components.0.components.0.placeholder=BASE_TYPE_MAX_LENGTH"], placeholder);
+        Assert.Equal(
+            [
+                "components.0.components.0.options.0.description=BASE_TYPE_MAX_LENGTH",
+                "components.0.components.0.options.0.label=BASE_TYPE_BAD_LENGTH",
+                "components.0.components.0.options.0.value=BASE_TYPE_BAD_LENGTH",
+            ],
+            option);
+        Assert.Equal(["components.0.components.0.default_values=BASE_TYPE_MAX_LENGTH"], defaults);
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    public void ReadMessageComponents_AllFiveEntityMenus_NoError()
+    {
+        var menus = new[] { 5, 6, 7, 8 }.Select(type => $$"""{"type":{{type.ToString(CultureInfo.InvariantCulture)}},"custom_id":"m{{type.ToString(CultureInfo.InvariantCulture)}}","min_values":0,"max_values":3,"placeholder":"p","disabled":true,"ComponentType":{{type.ToString(CultureInfo.InvariantCulture)}}}""").ToArray();
+        var rows = Array([.. menus.Select(menu => RowOf(menu)), RowOf(Select())]);
+
+        // Five rows: one per menu kind (the string menu included).
+        Assert.Empty(Errors(rows));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    public void ReadMessageComponents_UnknownMode_AcceptsEitherTopLevel()
+    {
+        var components = Array(RowOf(Button("a")), Text());
+
+        Assert.Empty(Errors(components, ComponentMode.Unknown));
+        Assert.Equal(["components.1.type=UNION_TYPE_CHOICES"], Errors(components));
+        Assert.Empty(Errors(components, ComponentMode.V2));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void ReadMessageComponents_V2TopLevel_RefusesInteractiveComponents()
+    {
+        Assert.Equal(["components.0.type=UNION_TYPE_CHOICES"], Errors(Array(Button("a")), ComponentMode.V2));
+        Assert.Equal(["components.0.type=UNION_TYPE_CHOICES"], Errors(Array(Select()), ComponentMode.V2));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void ReadMessageComponents_V2Total_CountsEveryNestedComponent()
+    {
+        var forty = Array([.. Enumerable.Repeat(Text(), 40)]);
+        var inContainer = $$"""{"type":17,"components":[{{string.Join(",", Enumerable.Repeat(Text(), 39))}}]}""";
+        var rowInContainer = $$"""{"type":17,"components":[{{RowOf(Button("a"), Button("b"))}}]}""";
+
+        Assert.Empty(Errors(forty, ComponentMode.V2));
+        Assert.Empty(Errors(Array(inContainer), ComponentMode.V2));
+        Assert.Equal(["components=BASE_TYPE_MAX_LENGTH"], Errors(Array(inContainer, Text(), Text()), ComponentMode.V2));
+        Assert.Empty(Errors(Array(rowInContainer), ComponentMode.V2));
+
+        // The legacy and unknown modes only count the top level.
+        Assert.Empty(Errors(Array(inContainer, Text(), Text()), ComponentMode.Unknown));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void ReadMessageComponents_V2Layouts_AreJudgedByTheirNesting()
+    {
+        var section = $$"""{"type":9,"components":[{{Text()}}],"accessory":{{Button("a")}}}""";
+        var noAccessory = $$"""{"type":9,"components":[{{Text()}}]}""";
+        var fourTexts = $$"""{"type":9,"components":[{{string.Join(",", Enumerable.Repeat(Text(), 4))}}],"accessory":{{Button("b")}}}""";
+        var buttonInSection = $$"""{"type":9,"components":[{{Button("c")}}],"accessory":{{Button("d")}}}""";
+        var containerInContainer = """{"type":17,"components":[{"type":17,"components":[{"type":10,"content":"x"}]}]}""";
+        var emptyContainer = """{"type":17,"components":[]}""";
+
+        Assert.Empty(Errors(Array(section), ComponentMode.V2));
+        Assert.Equal(["components.0.accessory=BASE_TYPE_REQUIRED"], Errors(Array(noAccessory), ComponentMode.V2));
+        Assert.Equal(["components.0.components=BASE_TYPE_BAD_LENGTH"], Errors(Array(fourTexts), ComponentMode.V2));
+        Assert.Equal(["components.0.components.0.type=UNION_TYPE_CHOICES"], Errors(Array(buttonInSection), ComponentMode.V2));
+        Assert.Equal(["components.0.components.0.type=UNION_TYPE_CHOICES"], Errors(Array(containerInContainer), ComponentMode.V2));
+        Assert.Equal(["components.0.components=BASE_TYPE_BAD_LENGTH"], Errors(Array(emptyContainer), ComponentMode.V2));
+        Assert.Equal(["components.0.content=BASE_TYPE_REQUIRED"], Errors(Array("""{"type":10}"""), ComponentMode.V2));
+        Assert.Equal(["components.0.content=BASE_TYPE_BAD_LENGTH"], Errors(Array(Text(string.Empty)), ComponentMode.V2));
+        Assert.Empty(Errors(Array(Text(Chars('t', 4000))), ComponentMode.V2));
+        Assert.Equal(["components.0.content=BASE_TYPE_BAD_LENGTH"], Errors(Array(Text(Chars('t', 4001))), ComponentMode.V2));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    public void ReadMessageComponents_V2FileGalleryAndSeparator_AreAcceptedWithoutDetail()
+    {
+        var components = Array("""{"type":12,"items":[]}""", """{"type":13,"file":{"url":"attachment://a.txt"}}""", """{"type":14}""");
+
+        Assert.Empty(Errors(components, ComponentMode.V2));
+    }
+
+    [Theory]
+    [Parity("component:validation")]
+    [InlineData(null, true, 0)]
+    [InlineData(null, false, 1)]
+    [InlineData(4, true, 0)]
+    [InlineData(4, false, 1)]
+    [InlineData(32768, true, 2)]
+    [InlineData(32768 | 4, false, 2)]
+    public void ModeOf_Flags_ChoosesTheTopLevelRules(int? flags, bool creating, int expected)
+    {
+        Assert.Equal((ComponentMode)expected, ComponentValidation.ModeOf(flags, creating));
+    }
+}
