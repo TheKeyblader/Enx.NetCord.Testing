@@ -128,7 +128,8 @@ détachée (réponse, followups, modal, choix, refus), avec `GetResult` et `Wait
 - Décision : [ADR 0007](adr/0007-interaction-model.md) et ses amendements 07B (éphémères, refus gardés)
   et 07C (réveil des attentes).
 - Détail : [`interactions.md`](technical/interactions.md) ; état : [`state.md`](technical/state.md),
-  « Interactions dans l'état » ; assertions sur `InteractionResult` : M2-14.
+  « Interactions dans l'état » ; assertions sur `InteractionResult` : amendement 12B
+  de l'[ADR 0012](adr/0012-agnostic-assertions.md), à implémenter (M2-14B).
 
 ### Services (package dédié)
 
@@ -137,8 +138,8 @@ détachée (réponse, followups, modal, choix, refus), avec `GetResult` et `Wait
 sans second modèle d'interaction : il compose l'API publique du cœur.
 
 - Décision : [ADR 0008](adr/0008-services-harness.md).
-- Détail : [`services.md`](technical/services.md). Livré : commandes d'application (M2-08). À
-  implémenter : composants et modals (M2-09), commandes texte (M3-09).
+- Détail : [`services.md`](technical/services.md). Livré : commandes d'application (M2-08),
+  composants et modals (M2-09). À implémenter : commandes texte (M3-09).
 
 ### Hosting (package dédié)
 
@@ -159,8 +160,9 @@ options NetCord (client REST, Gateway, `Hostname`, jeton, clé publique) pour br
   distinct (M3-01B), exposé plus tard (M3-10). Détail : [`rest-pipeline.md`](technical/rest-pipeline.md),
   « Journal REST », et [`gateway.md`](technical/gateway.md).
 - **Assertions** ([ADR 0012](adr/0012-agnostic-assertions.md)) : méthodes d'extension `Should…` sans
-  framework de test, vérifiées tout de suite sur une photographie, par motif de route. Détail :
-  [`assertions.md`](technical/assertions.md).
+  framework de test, vérifiées tout de suite sur une photographie, par motif de route. Amendement 12B
+  (proposé) : des assertions `Should…` sur la photographie `InteractionResult`
+  (`InteractionResultAssertions`), à implémenter (M2-14B). Détail : [`assertions.md`](technical/assertions.md).
 - **Options** : `FakeDiscordOptions` fixe l'identité (jeton, application), l'horloge, le générateur
   d'IDs, le traitement des routes non implémentées (ADR 0005) et, pour la Gateway, les intents
   privilégiés et l'intervalle de heartbeat (ADR 0009).

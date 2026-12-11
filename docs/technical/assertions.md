@@ -7,8 +7,9 @@
 > paramètres Snowflake : [`rest-pipeline.md`](rest-pipeline.md#table-de-routes).
 >
 > Livré (M1-04B) : `FakeDiscordAssertionException` et les six méthodes de
-> `RecordedRequestAssertions` (trois par récepteur). Les assertions sur `InteractionResult` et sur
-> la Gateway sont à implémenter (M2-14, M3-10).
+> `RecordedRequestAssertions` (trois par récepteur). À implémenter : les assertions sur
+> `InteractionResult` (M2-14B, amendement 12B de l'ADR 0012 :
+> [consignes](#assertions-sur-interactionresult--à-implémenter-m2-14b)) et sur la Gateway (M3-10).
 
 ## Types et fichiers
 
@@ -127,11 +128,171 @@ côté test).
 
 Aucun écart de décision.
 
+## Assertions sur `InteractionResult` — à implémenter (M2-14B)
+
+Décision et signatures publiques : [amendement 12B](../adr/0012-agnostic-assertions.md#amendement-12b--assertions-sur-interactionresult)
+de l'ADR 0012 (statut « Proposé » : attendre son acceptation ou le feu vert de l'orchestrateur). Le
+modèle lu est celui d'[`interactions.md`](interactions.md), « `InteractionResult` ».
+
+### Types et fichiers
+
+| Type | Fichier (`Assertions/`) | Visibilité | Rôle |
+| --- | --- | --- | --- |
+| `InteractionResultAssertions` | `InteractionResultAssertions.cs` | public, statique, namespace `Enx.NetCord.Testing` | les dix méthodes `Should…` |
+| `InteractionAssertionMessage` | `InteractionAssertionMessage.cs` | `internal`, statique, namespace `Enx.NetCord.Testing.Assertions` | phrase d'attente, bloc d'état, note |
+
+- Rien ne change dans `Interactions/`, `State/` ni `Recording/` : aucun membre public ou interne ne
+  s'ajoute à `InteractionResult`, et les assertions ne lisent que ses membres publics. Aucun accès au
+  fake : ni `ThrowIfDisposed`, ni `GetResult`, ni horloge.
+- `AssertionMessage.AppendRequest`, `AssertionMessage.Shorten` et les deux plafonds
+  (`MaxLinesPerSection`, `MaxBodyLength`) deviennent `internal` et sont **réutilisés**, pas recopiés :
+  une ligne de requête a le même format dans les deux messages.
+- Chaque méthode publique porte sa XML doc complète (`<param>`, `<returns>`, `<exception>` :
+  `ArgumentNullException`, `FakeDiscordAssertionException`) ; la remarque de la classe dit que
+  l'assertion lit la photographie reçue, sans attendre, et renvoie à `WaitForAsync`.
+
+### Déroulement d'un appel
+
+1. `ArgumentNullException.ThrowIfNull(result)`. C'est le seul contrôle d'argument : un `type` hors de
+   l'énumération, un `errorCode` négatif ou un `customId` vide ne peuvent correspondre à rien et font
+   échouer l'assertion avec le bloc d'état, pas une `ArgumentException`.
+2. Examen de la photographie (tableau ci-dessous), chaque membre lu une fois.
+3. Échec : `throw new FakeDiscordAssertionException(InteractionAssertionMessage.Build(…))`. Succès : la
+   valeur rendue est **l'instance** de la photographie (`result.Callback`, `result.Response`, un
+   élément de `result.Followups`, `result.Modal`, `result.AutocompleteChoices`, un élément de
+   `result.RejectedCallbacks`) ; une liste rendue est neuve, ses éléments sont ceux de la photographie.
+
+Prédicat (`Func<RestMessage, bool>`) : jamais appelé sans message lisible ; pour
+`ShouldHaveRespondedWithMessage`, au plus une fois, après les contrôles de présence et de `LOADING` ;
+pour les followups, une fois par élément, dans l'ordre de `Followups`. Son exception est propagée
+telle quelle. Son texte est `predicateExpression`, ou `<predicate>` si le compilateur ne l'a pas
+fourni (même règle que `RecordedRequestAssertions.Fail`) ; sans prédicat, pas de « where ».
+
+### Réussite et phrases d'échec
+
+`<id>` est `result.InteractionId` en culture invariante. `<T>` est un type de callback écrit
+`Nom (n)` (`Message (4)`), ou le nombre seul pour une valeur hors de l'énumération. `<absent>` dépend
+de la photographie : « it has no initial response » si `Callback` est `null` et `RejectedCallbacks`
+vide ; « every attempt was refused (`<n>`) » si `Callback` est `null` et qu'il y a `<n>` refus ;
+« it responded with `<T>` » sinon. `[…]` : présent si l'argument est donné.
+
+| Méthode | Réussit si | Rend | Phrase (« Expected interaction `<id>` to … ») |
+| --- | --- | --- | --- |
+| `ShouldHaveResponded(type)` | `Callback` non `null` et, si `type` est donné, `Callback.Type == type` | `Callback` | « have responded[ with `<T>`], but `<absent>`. » |
+| `ShouldNotHaveResponded()` | `Callback` `null` **et** `RejectedCallbacks` vide | — | « have no initial response, but it responded with `<T>`. » ; sinon « …, but `<n>` attempt(s) were refused. » |
+| `ShouldHaveRespondedWithMessage(predicate)` | `Callback` non `null`, `Response` non `null`, `Response.Flags` sans `MessageFlags.Loading`, prédicat vrai | `Response` | « have responded with a message[ where `<prédicat>`], but … » : `<absent>` (`Callback` `null`) ; « it responded with `<T>`, which creates no message. » (`Response` `null`, type hors 4, 5, 6, 7) ; « the response message no longer exists (deleted, alone or with its channel). » (`Response` `null`, type 4, 5, 6 ou 7) ; « the deferred response is still loading. » ; « the response message does not satisfy the predicate. » |
+| `ShouldHaveFollowedUp(predicate)` | au moins un followup retenu | les retenus, ordre de création, liste non vide | « have at least one followup[ where …], but found none. » |
+| `ShouldHaveFollowedUpOnce(predicate)` | exactement un | ce followup | « have exactly one followup[ where …], but found none. » ou « …, but found `<n>`. » |
+| `ShouldNotHaveFollowedUp(predicate)` | aucun | — | « have no followup[ where …], but found `<n>`. » |
+| `ShouldHaveShownModal(customId)` | `Modal` non `null` et, si `customId` est donné, `string.Equals(Modal.CustomId, customId, StringComparison.Ordinal)` | `Modal` | « have shown a modal[ with custom ID '`<customId>`'], but `<absent>`. » ; « …, but the modal shown has custom ID '`<réel>`'. » |
+| `ShouldHaveSuggestedChoices()` | `AutocompleteChoices` non `null` et non vide | `AutocompleteChoices` | « have suggested autocomplete choices, but `<absent>`. » ; « …, but it responded with an empty list of choices. » |
+| `ShouldHaveRejectedCallback(errorCode)` | au moins un refus et, si `errorCode` est donné, `ErrorCode == errorCode` (`0` : refus sans `code` JSON, un 429 par exemple) | les refus retenus, ordre des refus, liste non vide | « have a rejected callback[ with error code `<code>`], but found none. » |
+| `ShouldNotHaveRejectedCallback()` | `RejectedCallbacks` vide | — | « have no rejected callback, but found `<n>`. » |
+
+`ShouldHaveResponded()` ne regarde pas les refus : une réponse acceptée après un premier refus
+réussit. `ShouldHaveRespondedWithMessage` ne regarde pas le type du callback : après un 6 ou un 7,
+le message rendu est celui du composant (la réponse originale selon Discord) ; un test qui tient au
+type enchaîne `ShouldHaveResponded(type)`.
+
+### Message d'échec (`InteractionAssertionMessage.Build`)
+
+En anglais, lignes séparées par `\n`, nombres en culture invariante. La phrase, une ligne vide, le
+**bloc d'état** (le même pour les dix méthodes, sept rubriques toujours présentes, dans cet ordre),
+puis la note éventuelle. Le texte exact n'est pas un contrat : les tests vérifient la présence des
+éléments.
+
+```
+Expected interaction 1300 to have responded with a message where m.Content == "Pong!", but every attempt was refused (1).
+
+Initial response: none
+Rejected callbacks (1):
+  #1 Message (4) via Rest -> 404 (10062) after 3.2 s
+Response message: none
+Followups: none
+Modal: none
+Autocomplete choices: none
+Requests attached to the interaction (1):
+  #1 POST /interactions/1300/[redacted]/callback -> 404 (10062)  {"type":4,"data":{"content":"Pong!"}}
+
+The assertion reads this snapshot only: for work the handler does not await, take a later one with Interactions.WaitForAsync.
+```
+
+| Rubrique | Contenu |
+| --- | --- |
+| `Initial response:` | `none`, ou `<T>`, puis `, deferred` (`IsDeferred`), `, ephemeral` (`IsEphemeral`), `, via Rest` ou `, via Inline` (`Entry`) |
+| `Rejected callbacks (<n>):` | `none` sur la même ligne si vide ; sinon une ligne par refus : `#rang <T>` (ou `unknown type` si `Type` est `null`) ` via <Entry> -> <statut>`, ` (<code>)` si `ErrorCode != 0`, ` after <secondes> s` (`Elapsed.TotalSeconds`, format `0.###`) ; `*` devant un refus retenu par `ShouldHaveRejectedCallback` |
+| `Response message:` | `none`, ou une ligne de message |
+| `Followups (<n>):` | `none` si vide ; sinon une ligne de message par followup, `#rang` en tête, `*` devant un followup retenu par le prédicat (« ; * = match » dans le titre quand un prédicat est donné) |
+| `Modal:` | `none`, ou `'<custom_id>' "<title>"` |
+| `Autocomplete choices:` | `none` ; `(0)` pour une liste vide ; sinon `(<n>): ` et les `Name` entre guillemets, séparés par `, ` |
+| `Requests attached to the interaction (<n>):` | `none` si vide ; sinon une ligne par requête de `result.Requests` par `AssertionMessage.AppendRequest`, `#rang` dans cette liste, avec le corps de requête pour les seules réponses d'erreur (statut ≥ 400) |
+
+- **Ligne de message** : `<Id>`, puis ` [ephemeral]` et ` [loading]` selon `Flags`, deux espaces, le
+  `Content` passé par `Shorten` (ou `(no content)` s'il est vide), puis `; embeds: <n>`,
+  `; components: <n>`, `; attachments: <n>` pour les seuls compteurs non nuls. Aucun JSON n'est
+  sérialisé.
+- **Plafonds** : 10 lignes par rubrique à lignes (refus, followups, requêtes) et 10 choix, puis
+  « … and `<n>` more ».
+- **Jeton** : le message ne contient jamais le jeton de l'interaction. Il n'est pas dans
+  `InteractionResult`, et les chemins de `Requests` sont ceux du journal, déjà masqués.
+- **Note sur la photographie** (ligne citée dans l'exemple) : ajoutée quand ce qui est attendu
+  manque — `ShouldHaveResponded`, `ShouldHaveRespondedWithMessage` (sans réponse acceptée, ou encore
+  `LOADING`), `ShouldHaveFollowedUp` et `ShouldHaveFollowedUpOnce` (aucun trouvé),
+  `ShouldHaveShownModal` et `ShouldHaveSuggestedChoices` (sans réponse acceptée),
+  `ShouldHaveRejectedCallback` — jamais pour une assertion `ShouldNot…`.
+- **Note sur le `defer`** : pour `ShouldHaveFollowedUp` et `ShouldHaveFollowedUpOnce` sans aucun
+  followup retenu, quand `Callback.Type` est `DeferredMessage` et que `Response` existe sans
+  `LOADING` : « The first followup after a deferred response completes the original response instead
+  of creating a message: read it with ShouldHaveRespondedWithMessage. » (placée avant la note sur la
+  photographie).
+
+### Tests attendus
+
+`tests/Enx.NetCord.Testing.Tests/Assertions/InteractionResultAssertionsTests.cs` (vraies
+interactions par `discord.Interactions…ExecuteAsync`, réponses par le vrai client NetCord) et
+`InteractionAssertionMessageTests.cs`. Chaque test porte `[Parity("harness:interaction-assertions")]`.
+
+- **Réponse** : acceptée (rend l'instance de `result.Callback`) ; type égal, type différent ; aucune
+  réponse ; réponse après l'échéance (`FakeTimeProvider.Advance` de 3 s, puis réponse ⇒ le message
+  cite `10062`, `after 3 s` et la requête rattachée) ; acceptée après un premier refus ; entrée inline
+  (transport `Http`).
+- **`ShouldNotHaveResponded`** : bot silencieux ; réponse acceptée ⇒ échec ; seulement refusée ⇒
+  échec qui cite le refus.
+- **Message** : callback 4 (instance de `result.Response`) ; prédicat d'éphémère ; 5 non complété ⇒
+  « still loading » ; 5 complété par un followup ⇒ réussite, et `ShouldHaveFollowedUp` échoue avec la
+  note sur le `defer` ; 7 ⇒ message du composant ; 9 ⇒ « creates no message » ; réponse supprimée par
+  `DELETE …/messages/@original` ⇒ « no longer exists » ; prédicat faux ⇒ texte du prédicat et contenu
+  dans le message ; prédicat qui lève ⇒ exception propagée ; prédicat non appelé sans message.
+- **Followups** : les trois méthodes, avec et sans prédicat ; ordre de création ; marque `*` ; un
+  followup refusé (`10015` avant la réponse) n'est pas un followup mais figure dans les requêtes
+  rattachées du message.
+- **Modal** : tout modal, bon `custom_id`, mauvais `custom_id` (le message cite le réel), aucun modal.
+- **Choix** : liste non vide ; liste vide ⇒ échec ; pas de callback 8.
+- **Refus** : tout refus ; par code ; mauvais code (le message liste les refus réels) ; code `0` par
+  `discord.Rest.Intercept(…, RestEffect.RateLimited(…))` sur la route de callback ; refus inline en
+  transport `Http` ; `ShouldNotHaveRejectedCallback` dans les deux sens.
+- **Communs** : récepteur `null` ⇒ `ArgumentNullException` pour les dix méthodes ; l'échec est une
+  `FakeDiscordAssertionException` ; une photographie ancienne échoue encore après une réponse
+  ultérieure du bot, la suivante (`GetResult`) réussit ; l'assertion vaut après `DisposeAsync` du fake.
+- **Message** : présence de la phrase, des sept rubriques et des notes ; plafond (11 followups ⇒
+  « … and 1 more ») ; le jeton lu sur `interaction.Token` n'apparaît pas.
+
+### Parité et documentation
+
+- `docs/parity/interactions.md`, section « Harnais NetCord.Services / Hosting », après
+  `harness:interaction-result` : ajouter la ligne `harness:interaction-assertions` (cible :
+  « assertions `Should…` sur `InteractionResult` (ADR 0012, amendement 12B) » ; `Fake` ✅, `Tests` ✅ ;
+  note : observation du fake sans équivalent Discord, les dix méthodes, photographie seule), mettre à
+  jour le compteur d'en-tête (✅ + 1) et, dans la note de `harness:interaction-result`, remplacer
+  « assertions dédiées (M2-14) » par le renvoi à la nouvelle ligne.
+- Ce fichier : réécrire cette section en place, au présent, sans le marqueur « à implémenter », et
+  compléter « Types et fichiers » et « Tests » ; noter tout écart avec l'amendement dans « Écarts ».
+- Hors du périmètre du `rest-implementer`, à signaler dans le rapport : le renvoi « M2-14 » de la
+  section « À implémenter » d'[`interactions.md`](interactions.md) (tenu par
+  l'`interactions-implementer`) et la ligne `assertions.md` du [`README`](README.md) de ce dossier.
+
 ## À implémenter
 
-- **M2-14** — assertions sur `InteractionResult` (« a répondu », modal, réponse refusée) ; un
-  amendement de l'ADR 0012 d'abord. Celles dont l'échec demande le contexte de l'interaction ;
-  l'échec « pas de réponse » cite `RejectedCallbacks` (par exemple `10062` après 3,2 s).
 - **M3-10** — assertions Gateway sur le journal des frames et des dispatchs (dépend de M3-01B, voir
   [`gateway.md`](gateway.md)) ; un amendement d'abord.
 - **Règles communes aux lots futurs** : nom en `Should…` ; une classe statique par type observé dans
