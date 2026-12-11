@@ -23,6 +23,7 @@ internal static class InteractionCallbackRefusals
         InteractionCallbackRefusal.CallbackTypeNotAllowed => DiscordError.InvalidInteractionCallbackType(allowedTypes.IsDefault ? [] : allowedTypes),
         InteractionCallbackRefusal.UnknownMessage => DiscordError.UnknownMessage(),
         InteractionCallbackRefusal.UnknownChannel => DiscordError.UnknownChannel(),
+        InteractionCallbackRefusal.EmptyMessage => DiscordError.EmptyMessage(),
         _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, "Unknown refusal."),
     };
 

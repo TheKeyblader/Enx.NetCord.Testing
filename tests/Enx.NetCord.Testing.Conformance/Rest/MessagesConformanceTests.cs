@@ -180,6 +180,32 @@ public sealed class MessagesConformanceTests
     }
 
     [Fact]
+    [Parity("POST /channels/{channel_id}/messages")]
+    [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}")]
+    public async Task SendMessageAsync_WithComponents_ShowsThemOnSendEditAndReadAndConformsToMessageResponse()
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        ActionRowProperties Row(string customId) => new([new ButtonProperties(customId, "Label", ButtonStyle.Primary)]);
+
+        var sent = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "Panel", Components = [Row("a"), new StringMenuProperties("menu", [new("A", "a")])] },
+            cancellationToken: Ct);
+        var edited = await rest.ModifyMessageAsync(general.Id, sent.Id, o => o.Components = [Row("b")], cancellationToken: Ct);
+        var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
+
+        Assert.Equal(2, sent.Components.Count);
+        Assert.Single(edited.Components);
+        Assert.Single(read.Components);
+        ContractAssert.Conforms(discord, "POST /channels/{channel_id}/messages");
+        ContractAssert.Conforms(discord, "PATCH /channels/{channel_id}/messages/{message_id}");
+        ContractAssert.Conforms(discord, "GET /channels/{channel_id}/messages/{message_id}");
+    }
+
+    [Fact]
     [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
     [Parity("10008")]
     public async Task ModifyMessageAsync_UnknownMessage_Returns10008WithTheDiscordErrorEnvelope()

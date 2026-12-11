@@ -148,6 +148,17 @@ nouveau qui est une conversion se termine par `_TYPE_COERCE` ou `_TYPE_CONVERT`,
   autocomplétion) et du type d'une option dans un groupe de sous-commandes (`(1,)`) sont des
   hypothèses : aucune de ces routes n'est observée.
 
+## Composants des routes de messages
+
+`POST …/messages` et `PATCH …/messages/{message_id}` (`MessageValidators.ReadComponents`) lisent `components`
+comme le callback d'interaction et les routes à jeton : `FormValidation.TryReadArray` (autre chose qu'un
+tableau ⇒ `BASE_TYPE_BAD_TYPE`), au plus 40 éléments (`BASE_TYPE_MAX_LENGTH`, `MessageValidators.MaxComponents`), puis
+`MessageComponents.Normalize`. **Aucun contrôle de structure** (5 rangées, imbrication, bornes des champs,
+Components V2 : M2-05B). À la création, les composants comptent pour le contrôle `50006` (un message qui n'a
+que des composants n'est pas vide) et sont toujours transmis (`[]` quand absents) ; à l'édition, absent =
+inchangés, `[]` ou `null` = vidés (hypothèse, comme `embeds`), et l'emptiness se juge dans l'état avec les
+composants du message (`EditMessage`).
+
 ## `PATCH /channels/{channel_id}`
 
 Portée : `RouteScope.Channel()`. Validateur : `ChannelValidators.ValidateChannelPatch`, qui choisit

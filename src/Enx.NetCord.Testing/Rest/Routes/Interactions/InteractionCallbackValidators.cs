@@ -15,8 +15,8 @@ namespace Enx.NetCord.Testing.Rest.Routes.Interactions;
 /// <remarks>
 /// The body is JSON, or multipart with a <c>payload_json</c> part and <c>files[n]</c> parts, as for a message. <c>type</c> is required and
 /// must be a callback type of the spec. <c>data</c> is read for the types that have one: a message for 4, 5 and 7 (4 must not be empty:
-/// <c>50006</c>), choices for 8 (at most 25), a modal for 9; it is ignored for 1, 6, 12 and 13. Components and polls are accepted but not
-/// modeled. The message readers are the ones of the message routes (<see cref="MessageFormReaders"/>, embeds through
+/// <c>50006</c>), choices for 8 (at most 25), a modal for 9; it is ignored for 1, 6, 12 and 13. Components are kept as normalized JSON
+/// (<see cref="MessageComponents"/>, their structure is not checked); polls are accepted but not modeled. The message readers are the ones of the message routes (<see cref="MessageFormReaders"/>, embeds through
 /// <see cref="EmbedValidation"/>), with the same rules as the followups and <c>@original</c> since M2-03: <c>allowed_mentions</c>
 /// <c>parse</c> exclusive with its lists, and the <c>title</c> of an attachment bounded (hypothesis UR-042).
 /// </remarks>
@@ -160,10 +160,14 @@ internal static class InteractionCallbackValidators
         // The rules of the message routes, as for the followups and @original (hypothesis UR-042, M2-03).
         var allowedMentions = MessageFormReaders.ReadAllowedMentions(root, scope, rejectParseWithList: true);
         var (metadata, retained) = MessageFormReaders.ReadAttachmentMetadata(root, files, scope, checkTitleLength: true, out _);
+        JsonElement? normalized = null;
         if (FormValidation.TryReadArray(root, "components", scope, out var components))
         {
             FormValidation.CheckMaxCount(components.GetArrayLength(), "components", 40, scope);
             hasOtherParts = components.GetArrayLength() > 0;
+
+            // Kept with the message (M2-05): a component interaction is checked against them, and they are shown as Discord answers them.
+            normalized = MessageComponents.Normalize(components);
         }
 
         hasOtherParts |= root.TryGetProperty("poll", out var poll) && poll.ValueKind == JsonValueKind.Object;
@@ -175,7 +179,10 @@ internal static class InteractionCallbackValidators
             embedsPresent ? embeds : null,
             allowedMentions,
             MessageFormReaders.ReadFiles(files, metadata, scope),
-            retained);
+            retained)
+        {
+            Components = normalized,
+        };
     }
 
     private static ImmutableArray<AutocompleteChoiceValue> ReadChoices(JsonElement? data, FormErrors errors, FormErrors scope)

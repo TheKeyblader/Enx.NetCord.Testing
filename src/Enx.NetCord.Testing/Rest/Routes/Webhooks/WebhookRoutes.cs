@@ -1,4 +1,5 @@
 using System.Net;
+using Enx.NetCord.Testing.Rest.Routes.Interactions;
 using Enx.NetCord.Testing.Rest.Routes.Messages;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;

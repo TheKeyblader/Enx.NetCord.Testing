@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using Enx.NetCord.Testing.State;
 
@@ -151,6 +152,78 @@ internal static class InteractionArguments
         return Locales.Contains(locale)
             ? locale
             : throw new ArgumentException($"'{locale}' is not a Discord locale (such as en-US, fr or pt-BR).", parameterName);
+    }
+
+    /// <summary>The most values a select menu, a checkbox group or a file upload sends (<c>max_values</c> is at most 25, <c>components/reference.mdx</c>).</summary>
+    internal const int MaxSelectedValues = 25;
+
+    /// <summary>The longest text a text input sends (<c>max_length</c> is at most 4000, <c>components/reference.mdx</c>).</summary>
+    internal const int MaxTextInputLength = 4000;
+
+    /// <summary>Checks a <c>custom_id</c>: 1 to 100 characters (<c>components/reference.mdx</c>, "Custom ID").</summary>
+    /// <param name="customId">The custom ID.</param>
+    /// <param name="parameterName">The parameter name for exceptions.</param>
+    /// <returns>The custom ID.</returns>
+    internal static string ValidateCustomId(string customId, string parameterName)
+    {
+        ArgumentNullException.ThrowIfNull(customId, parameterName);
+        return customId.Length is >= 1 and <= 100
+            ? customId
+            : throw new ArgumentException($"A custom ID has 1 to 100 characters; '{customId}' has {customId.Length}.", parameterName);
+    }
+
+    /// <summary>Checks the chosen strings of a select menu or a checkbox group: at most 25, none <see langword="null"/>, no duplicate.</summary>
+    /// <param name="values">The values.</param>
+    /// <param name="parameterName">The parameter name for exceptions.</param>
+    /// <returns>A copy of the values.</returns>
+    internal static ImmutableArray<string> ValidateValues(string[] values, string parameterName)
+    {
+        ArgumentNullException.ThrowIfNull(values, parameterName);
+        if (values.Length > MaxSelectedValues)
+        {
+            throw new ArgumentException($"A user chooses at most {MaxSelectedValues} values; the request has {values.Length}.", parameterName);
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var value in values)
+        {
+            if (value is null)
+            {
+                throw new ArgumentException("A chosen value is never null.", parameterName);
+            }
+
+            if (!seen.Add(value))
+            {
+                throw new ArgumentException($"The value '{value}' is chosen more than once.", parameterName);
+            }
+        }
+
+        return [.. values];
+    }
+
+    /// <summary>Checks the chosen entities of a select menu: at most 25, none zero, no duplicate.</summary>
+    /// <param name="ids">The IDs.</param>
+    /// <param name="parameterName">The parameter name for exceptions.</param>
+    /// <returns>A copy of the IDs.</returns>
+    internal static ImmutableArray<ulong> ValidateIds(ulong[] ids, string parameterName)
+    {
+        ArgumentNullException.ThrowIfNull(ids, parameterName);
+        if (ids.Length > MaxSelectedValues)
+        {
+            throw new ArgumentException($"A user chooses at most {MaxSelectedValues} values; the request has {ids.Length}.", parameterName);
+        }
+
+        var seen = new HashSet<ulong>();
+        foreach (var id in ids)
+        {
+            ValidateId(id, parameterName);
+            if (!seen.Add(id))
+            {
+                throw new ArgumentException($"The ID {id} is chosen more than once.", parameterName);
+            }
+        }
+
+        return [.. ids];
     }
 
     /// <summary>Checks that an ID names something: a snowflake is never zero.</summary>

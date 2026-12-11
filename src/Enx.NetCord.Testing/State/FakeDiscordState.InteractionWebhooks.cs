@@ -161,6 +161,7 @@ internal sealed partial class FakeDiscordState
                 Tts = input.Tts,
                 Type = ResponseMessageType(interaction.Snapshot),
                 Flags = flags,
+                Components = input.Components ?? MessageComponents.Empty,
             };
             if (input.Embeds is { } embeds)
             {
@@ -244,13 +245,13 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Whether an edit would leave the message with no content, embed or attachment. An edit that sends components or a poll (not modeled), or
-    /// that changes none of the three, is never refused.
+    /// Whether an edit would leave the message with no content, embed, attachment or component. An edit that sends components or a poll, or
+    /// that changes none of the three, or a message that keeps its components, is never refused.
     /// </summary>
     private static bool WouldBeEmpty(MessageEntity message, InteractionWebhookMessageInput input)
     {
         var editsContent = input.ChangeContent || input.Embeds is not null || input.RetainedAttachmentIds is not null || input.Attachments.Count > 0;
-        if (!editsContent || input.HasOtherParts)
+        if (!editsContent || input.HasOtherParts || (input.Components is null && MessageComponents.HasAny(message.Components)))
         {
             return false;
         }
@@ -291,6 +292,11 @@ internal sealed partial class FakeDiscordState
         }
 
         message.Attachments.AddRange(added);
+        if (input.Components is { } components)
+        {
+            message.Components = components;
+        }
+
         if (input.Flags is { } flags)
         {
             message.Flags = (message.Flags & ~SuppressEmbedsFlag) | (flags & SuppressEmbedsFlag);

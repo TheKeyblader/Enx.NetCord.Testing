@@ -53,6 +53,42 @@ public sealed class InteractionCallbackConformanceTests
         ContractAssert.Conforms(discord, CallbackRoute);
     }
 
+    // M2-05: a component interaction answered with UPDATE_MESSAGE (7) and with_response; resource.message carries the stored components,
+    // normalized as Discord answers them (ids, min_values/max_values of a select menu), checked in strict mode against the spec.
+    [Fact]
+    [Parity(CallbackRoute)]
+    [Parity("callback:7")]
+    public async Task SendResponseAsync_UpdateMessageFromAButtonWithResponse_ConformsWithItsComponents()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var shown = await discord.Interactions.SlashCommand("panel", alice, general.Id).ExecuteAsync(
+            i => i.SendResponseAsync(
+                InteractionCallback.Message(new InteractionMessageProperties
+                {
+                    Content = "Panel",
+                    Components =
+                    [
+                        new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)]),
+                        new StringMenuProperties("color", [new("Red", "red"), new("Blue", "blue")]),
+                    ],
+                }),
+                cancellationToken: Ct),
+            cancellationToken: Ct);
+        InteractionCallbackResponse? received = null;
+
+        await discord.Interactions.Button("confirm", alice, shown.Response!.Id).ExecuteAsync(
+            async i => received = await i.SendResponseAsync(
+                InteractionCallback.ModifyMessage(m => m.Content = "Confirmed"), withResponse: true, cancellationToken: Ct),
+            cancellationToken: Ct);
+
+        Assert.Equal("Confirmed", received!.Resource!.Message!.Content);
+        Assert.Equal(2, received.Resource.Message.Components.Count);
+        ContractAssert.Conforms(discord, CallbackRoute);
+    }
+
     [Fact]
     [Parity(CallbackRoute)]
     [Parity("40060")]

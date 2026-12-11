@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json;
 
 namespace Enx.NetCord.Testing.State;
 
@@ -121,13 +122,15 @@ internal sealed record CreateMessageInput(
     AllowedMentionsValue? AllowedMentions = null,
     MessageReferenceInput? Reference = null,
     string? Nonce = null,
-    bool EnforceNonce = false);
+    bool EnforceNonce = false,
+    JsonElement? Components = null);
 
 // A partial message edit: null means "unchanged", except for the content, where ChangeContent distinguishes an absent
 // content from a null one (which clears it). Embeds is the complete new list when set (empty clears). RetainedAttachmentIds
 // lists the existing attachments to keep (null keeps all); NewAttachments are appended, as Discord appends uploaded files.
 // Flags is the requested bitfield: only the bits a user may change are applied. AllowedMentions drives the rebuild of the
-// mentions when the content changes.
+// mentions when the content changes. Components is the complete new component array, normalized (MessageComponents), when set
+// (an empty array clears them); null leaves them unchanged.
 internal sealed record EditMessageInput(
     ulong ChannelId,
     ulong MessageId,
@@ -137,4 +140,5 @@ internal sealed record EditMessageInput(
     int? Flags = null,
     AllowedMentionsValue? AllowedMentions = null,
     IReadOnlyList<ulong>? RetainedAttachmentIds = null,
-    IReadOnlyList<NewAttachment>? NewAttachments = null);
+    IReadOnlyList<NewAttachment>? NewAttachments = null,
+    JsonElement? Components = null);

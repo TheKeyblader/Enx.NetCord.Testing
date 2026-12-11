@@ -53,6 +53,30 @@ public sealed class InteractionWebhookConformanceTests
         ContractAssert.Conforms(discord, CallbackRoute, ExecuteRoute);
     }
 
+    // M2-05: the followup keeps its components, normalized as Discord answers them, and the edit replaces them; strict schema check.
+    [Fact]
+    [Parity(ExecuteRoute)]
+    [Parity(EditMessageRoute)]
+    public async Task SendFollowupMessageAsync_WithComponents_ConformsWithItsComponents()
+    {
+        var (discord, interaction) = await RespondAsync(InteractionCallback.Message("pong"));
+        await using var _ = discord;
+
+        var followup = await interaction.SendFollowupMessageAsync(
+            new InteractionMessageProperties
+            {
+                Content = "pick",
+                Components = [new ActionRowProperties([new ButtonProperties("a", "A", ButtonStyle.Primary)]), new UserMenuProperties("who")],
+            },
+            cancellationToken: Ct);
+        var edited = await interaction.ModifyFollowupMessageAsync(
+            followup.Id, m => m.Components = [new ActionRowProperties([new ButtonProperties("b", "B", ButtonStyle.Danger) { Disabled = true }])], cancellationToken: Ct);
+
+        Assert.Equal(2, followup.Components.Count);
+        Assert.Single(edited.Components);
+        ContractAssert.Conforms(discord, CallbackRoute, ExecuteRoute, EditMessageRoute);
+    }
+
     [Fact]
     [Parity(ExecuteRoute)]
     [Parity("10015")]

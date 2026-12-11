@@ -1,11 +1,16 @@
 using System.Globalization;
+using System.Text.Json;
 using Enx.NetCord.Testing.Rest.Routes.Users;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
 
 namespace Enx.NetCord.Testing.Rest.Routes.Messages;
 
-/// <summary>Projects detached message snapshots into the wire DTOs of the message routes.</summary>
+/// <summary>
+/// Projects detached message snapshots into the wire DTOs of every path that shows a message: the message routes, the Gateway dispatches, the
+/// interaction payloads and the token routes. The components are the ones the state keeps (normalized, <see cref="MessageSnapshot.Components"/>);
+/// none are written for a message whose components the state does not know (a seeded one).
+/// </summary>
 internal static class MessageWire
 {
     /// <summary>The host the deterministic attachment URLs point at; nothing is ever served there.</summary>
@@ -40,7 +45,9 @@ internal static class MessageWire
             Pinned = message.Pinned,
             Type = message.Type,
             Flags = message.Flags,
-            Components = [],
+            Components = message.Components is { ValueKind: JsonValueKind.Array } components
+                ? [.. components.EnumerateArray().Select(component => new MessageComponentResponse(component))]
+                : [],
             Reactions = Reactions.ReactionWire.ToResponses(message.Reactions),
             Nonce = message.Nonce,
             MessageReference = message.Reference is { } reference

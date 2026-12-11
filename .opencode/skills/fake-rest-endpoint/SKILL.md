@@ -334,6 +334,13 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   refus : [`state.md`](../../../docs/technical/state.md), « Messages, pins et réactions »). La règle de type de
   message supprimable est `FakeDiscordState.IsDeletableMessageType` ; semer un message système par `discord.State.CreateMessage(
   StateCaller.Fixture, new CreateMessageInput(channel, authorId, "", Type: 1))` (le seed public n'a pas de type).
+- **Un message, une projection** : tout chemin qui montre un message (routes de salon, dispatchs Gateway, payloads
+  d'interaction, routes à jeton) passe par `MessageWire.ToResponse`, qui écrit les `components` gardés par l'état
+  (`MessageSnapshot.Components`, `[]` si `null`). Un nouveau champ de message que l'état garde s'ajoute **là**, jamais
+  dans une seconde projection. Les composants se lisent par `MessageValidators.ReadComponents` (tableau, 40 au plus,
+  `MessageComponents.Normalize`) ; une route qui crée passe toujours un tableau (`MessageComponents.Empty` sans
+  composant : `null` = « non enregistrés », réservé au seed), une édition passe `null` pour « inchangés ». Tout
+  contrôle d'emptiness (`50006`) compte les composants (`MessageComponents.HasAny`).
 - Ordre des contrôles d'un message : champs invalides (`50035`) puis message vide (`50006`) à l'étape
   structurelle, puis salon, message, règles d'auteur (`50005`) dans l'état ; un `50006` précède donc `10003` :
   les tests de 404/403 envoient un corps valide.

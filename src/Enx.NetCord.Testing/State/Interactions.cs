@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Net;
+using System.Text.Json;
 
 namespace Enx.NetCord.Testing.State;
 
@@ -171,8 +172,14 @@ internal sealed record InteractionSnapshot(
     DateTimeOffset CreatedAt,
     long Ordinal)
 {
-    /// <summary>Gets the message holding the component of a component interaction (callbacks 6 and 7 act on it), or <see langword="null"/>.</summary>
+    /// <summary>
+    /// Gets the message holding the component of a component interaction, or of the component that opened a submitted modal (callbacks 6 and 7
+    /// act on it), or <see langword="null"/>.
+    /// </summary>
     internal ulong? SourceMessageId { get; init; }
+
+    /// <summary>Gets the <c>custom_id</c> of a component or of a submitted modal, or <see langword="null"/> for a command.</summary>
+    internal string? CustomId { get; init; }
 
     /// <summary>Gets the user or message a user or message command targets (<c>data.target_id</c>), or <see langword="null"/>.</summary>
     internal ulong? TargetId { get; init; }
@@ -193,7 +200,20 @@ internal sealed record InteractionCreation(
     GuildSnapshot? Guild,
     ulong AppPermissions,
     ImmutableArray<InteractionOptionInput> Options,
-    InteractionResolved Resolved);
+    InteractionResolved Resolved)
+{
+    /// <summary>
+    /// Gets the message of a component, or of the component that opened a submitted modal (<c>message</c>), with the users its projection
+    /// names, or <see langword="null"/>.
+    /// </summary>
+    internal ResolvedMessage? SourceMessage { get; init; }
+
+    /// <summary>Gets the <c>data</c> of a message component interaction, or <see langword="null"/>.</summary>
+    internal ComponentInteractionData? Component { get; init; }
+
+    /// <summary>Gets the <c>data</c> of a modal submit interaction, or <see langword="null"/>; its file uploads take their IDs from <see cref="Options"/>.</summary>
+    internal ModalSubmitData? ModalSubmit { get; init; }
+}
 
 /// <summary>
 /// An interaction was created (ADR 0007, § 6). The Gateway turns only those of <see cref="InteractionDelivery.Gateway"/> into
@@ -270,7 +290,8 @@ internal static class InteractionKind
 /// <summary>
 /// The message part of a callback 4, 5 or 7 (<c>IncomingWebhookInteractionRequest</c>, <c>IncomingWebhookUpdateForInteractionCallbackRequestPartial</c>),
 /// as validated. For a callback 7 the absent fields stay unchanged (<see cref="ChangeContent"/>, <see cref="Embeds"/> <see langword="null"/>,
-/// <see cref="RetainedAttachmentIds"/> <see langword="null"/>). Components and polls are accepted but not modeled.
+/// <see cref="RetainedAttachmentIds"/> <see langword="null"/>, <see cref="Components"/> <see langword="null"/>). Components are kept as
+/// normalized JSON (<see cref="MessageComponents"/>); polls are accepted but not modeled.
 /// </summary>
 /// <param name="Content">The content, or <see langword="null"/>.</param>
 /// <param name="ChangeContent">Whether <c>content</c> was sent (a callback 7 only changes what is sent).</param>
@@ -288,19 +309,23 @@ internal sealed record InteractionMessageData(
     IReadOnlyList<EmbedValue>? Embeds,
     AllowedMentionsValue? AllowedMentions,
     IReadOnlyList<NewAttachment> Attachments,
-    IReadOnlyList<ulong>? RetainedAttachmentIds);
+    IReadOnlyList<ulong>? RetainedAttachmentIds)
+{
+    /// <summary>Gets the normalized components, or <see langword="null"/> when <c>components</c> was not sent (or was <c>null</c>).</summary>
+    internal JsonElement? Components { get; init; }
+}
 
 /// <summary>A choice of a callback 8; <see cref="Value"/> is the detached JSON string or number.</summary>
 /// <param name="Name">The name shown to the user.</param>
 /// <param name="NameLocalizations">The localized names, or <see langword="null"/>.</param>
 /// <param name="Value">The value.</param>
-internal sealed record AutocompleteChoiceValue(string Name, ImmutableDictionary<string, string>? NameLocalizations, System.Text.Json.JsonElement Value);
+internal sealed record AutocompleteChoiceValue(string Name, ImmutableDictionary<string, string>? NameLocalizations, JsonElement Value);
 
 /// <summary>The modal of a callback 9; <see cref="Components"/> is the detached JSON array, not modeled further.</summary>
 /// <param name="CustomId">The modal custom ID.</param>
 /// <param name="Title">The title.</param>
 /// <param name="Components">The components.</param>
-internal sealed record InteractionModalValue(string CustomId, string Title, System.Text.Json.JsonElement Components);
+internal sealed record InteractionModalValue(string CustomId, string Title, JsonElement Components);
 
 /// <summary>
 /// An initial response to an interaction, after structural validation. Both entries of ADR 0007, § 3 build it: the REST callback route
@@ -316,7 +341,7 @@ internal sealed record InteractionCallbackInput(
     ulong InteractionId,
     string? Token,
     int Type,
-    System.Text.Json.JsonElement? Data,
+    JsonElement? Data,
     InteractionCallbackEntry Entry)
 {
     /// <summary>Gets the message of a callback 4, 5 or 7.</summary>
@@ -338,7 +363,7 @@ internal sealed record InteractionCallbackInput(
 /// <param name="Entry">The entry that received it.</param>
 internal sealed record InteractionCallbackValue(
     int Type,
-    System.Text.Json.JsonElement? Data,
+    JsonElement? Data,
     DateTimeOffset At,
     bool IsDeferred,
     bool IsEphemeral,
@@ -364,6 +389,9 @@ internal enum InteractionCallbackRefusal
 
     /// <summary>The channel of the interaction was deleted before the response (callbacks 4 and 5): <c>10003</c> (hypothesis).</summary>
     UnknownChannel,
+
+    /// <summary>A callback 7 would leave the message with no content, embed, attachment or component: <c>50006</c>, as an edit.</summary>
+    EmptyMessage,
 }
 
 /// <summary>
@@ -462,8 +490,9 @@ internal enum InteractionWebhookRefusal
 /// <summary>
 /// The message part of a followup (<c>IncomingWebhookRequestPartial</c>) or of an edit through the token (<c>IncomingWebhookUpdateRequestPartial</c>),
 /// as validated. For an edit the absent fields stay unchanged (<see cref="ChangeContent"/>, <see cref="Embeds"/> and
-/// <see cref="RetainedAttachmentIds"/> <see langword="null"/>). Components and polls are accepted but not modeled: <see cref="HasOtherParts"/>
-/// only keeps an edit that sends them from being refused as empty.
+/// <see cref="RetainedAttachmentIds"/> <see langword="null"/>, <see cref="Components"/> <see langword="null"/>). Components are kept as
+/// normalized JSON (<see cref="MessageComponents"/>); polls are accepted but not modeled: <see cref="HasOtherParts"/> only keeps an edit that
+/// sends components or a poll from being refused as empty.
 /// </summary>
 /// <param name="Content">The content, or <see langword="null"/>.</param>
 /// <param name="ChangeContent">Whether <c>content</c> was sent.</param>
@@ -483,7 +512,11 @@ internal sealed record InteractionWebhookMessageInput(
     AllowedMentionsValue? AllowedMentions,
     IReadOnlyList<NewAttachment> Attachments,
     IReadOnlyList<ulong>? RetainedAttachmentIds,
-    bool HasOtherParts);
+    bool HasOtherParts)
+{
+    /// <summary>Gets the normalized components, or <see langword="null"/> when <c>components</c> was not sent (or was <c>null</c>).</summary>
+    internal JsonElement? Components { get; init; }
+}
 
 /// <summary>The outcome of a token-scoped route: the message read, created or changed (or deleted, as it was), or the refusal.</summary>
 /// <param name="Refusal">The refusal, or <see langword="null"/> when accepted.</param>

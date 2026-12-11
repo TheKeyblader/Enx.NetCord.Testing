@@ -41,6 +41,8 @@ internal sealed partial class FakeDiscordState
     /// is returned and nothing is committed. A message created with <see cref="CreateMessageInput.Pinned"/> gets a pin time (the rule of
     /// <c>NextPinTime</c>), sets the channel's <c>last_pin_timestamp</c> and commits a <see cref="MessageCreated"/> then a
     /// <see cref="ChannelPinsUpdated"/>, with no system message; the 250-pin limit applies (<see cref="StateFailureKind.MaxPins"/>).
+    /// <see cref="CreateMessageInput.Components"/> are stored as given (the route sends them normalized, an empty array when none; the seed
+    /// leaves them <see langword="null"/>: not recorded).
     /// </summary>
     internal StateResult<MessageSnapshot> CreateMessage(StateCaller caller, CreateMessageInput input)
     {
@@ -124,6 +126,7 @@ internal sealed partial class FakeDiscordState
                 Flags = input.Flags,
                 Reference = reference,
                 Nonce = input.Nonce,
+                Components = input.Components,
             };
             if (input.Embeds is not null)
             {
@@ -282,7 +285,8 @@ internal sealed partial class FakeDiscordState
     /// Applies a partial edit. Like Discord, any edit counts: <c>edited_timestamp</c> is set and a change is committed even when
     /// nothing differs. Only the author edits the content, embeds and attachments (<see cref="StateFailureKind.CannotEditOtherAuthor"/>);
     /// another user may only change the flags (the <c>MANAGE_MESSAGES</c> permission is not computed yet). An edit that would leave the
-    /// message without content, embed or attachment fails with <see cref="StateFailureKind.EmptyMessage"/>, before anything is written.
+    /// message without content, embed, attachment or component fails with <see cref="StateFailureKind.EmptyMessage"/>, before anything is written.
+    /// <see cref="EditMessageInput.Components"/> replaces the stored components when set (an edit that sends them is an author-only edit).
     /// </summary>
     internal StateResult<MessageSnapshot> EditMessage(StateCaller caller, EditMessageInput input)
     {
@@ -298,7 +302,8 @@ internal sealed partial class FakeDiscordState
             var editsContent = input.ChangeContent
                 || input.Embeds is not null
                 || input.RetainedAttachmentIds is not null
-                || input.NewAttachments is { Count: > 0 };
+                || input.NewAttachments is { Count: > 0 }
+                || input.Components is not null;
             if (editsContent && caller == StateCaller.Bot && message.AuthorId != _botId)
             {
                 return new StateFailure(StateFailureKind.CannotEditOtherAuthor, message.Id);
@@ -311,7 +316,8 @@ internal sealed partial class FakeDiscordState
                 var keptCount = input.RetainedAttachmentIds is null
                     ? message.Attachments.Count
                     : message.Attachments.Count(a => input.RetainedAttachmentIds.Contains(a.Id));
-                if (content.Length == 0 && embedCount == 0 && keptCount + (input.NewAttachments?.Count ?? 0) == 0)
+                var components = input.Components ?? message.Components;
+                if (content.Length == 0 && embedCount == 0 && keptCount + (input.NewAttachments?.Count ?? 0) == 0 && !MessageComponents.HasAny(components))
                 {
                     return new StateFailure(StateFailureKind.EmptyMessage, message.Id);
                 }
@@ -343,6 +349,11 @@ internal sealed partial class FakeDiscordState
             if (input.NewAttachments is { Count: > 0 } added)
             {
                 message.Attachments.AddRange(AllocateAttachments(added, now));
+            }
+
+            if (input.Components is { } newComponents)
+            {
+                message.Components = newComponents;
             }
 
             if (input.Flags is { } flags)

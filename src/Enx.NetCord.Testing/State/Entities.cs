@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json;
 
 namespace Enx.NetCord.Testing.State;
 
@@ -176,6 +177,10 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
     internal MessageReferenceValue? Reference { get; set; }
     internal string? Nonce { get; set; }
 
+    // The components, normalized (MessageComponents), of a message a route or an interaction created or edited (M2-05); null for a seeded
+    // message only, which is not the same as none ([]).
+    internal JsonElement? Components { get; set; }
+
     // In the order of the first reaction with each emoji; an emoji nobody reacted with any more is removed.
     internal List<ReactionEntity> Reactions { get; } = [];
 
@@ -196,5 +201,6 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
             Reference = Reference,
             ReferencedMessage = referenced,
             Nonce = Nonce,
+            Components = Components,
         };
 }

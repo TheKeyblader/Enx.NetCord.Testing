@@ -183,13 +183,15 @@ dans [`gateway.md`](gateway.md) ; ce qui suit est le côté état.
 Décision : [ADR 0007](../adr/0007-interaction-model.md), § 6, et amendements 07B et 07C. Requêtes,
 payload, voies, routes et `InteractionResult` : [`interactions.md`](interactions.md), qui décrit aussi
 l'ordre des refus de la réponse initiale et des routes à jeton ; ce fichier ne répète que le modèle.
-Fichiers : `State/Interactions.cs`, `FakeDiscordState.Interactions.cs`,
+Fichiers : `State/Interactions.cs`, `State/ComponentInteractions.cs`, `State/MessageComponents.cs`,
+`State/ModalSubmissions.cs`, `FakeDiscordState.Interactions.cs`, `FakeDiscordState.ComponentInteractions.cs`,
 `FakeDiscordState.InteractionWebhooks.cs`.
 
 ### Entité
 
 - **`InteractionEntity`** : une par interaction, créée par `CreateSlashCommandInteraction` (commande
-  slash ou autocomplétion), `CreateUserCommandInteraction` ou `CreateMessageCommandInteraction`, indexée
+  slash ou autocomplétion), `CreateUserCommandInteraction`, `CreateMessageCommandInteraction`,
+  `CreateComponentInteraction` ou `CreateModalSubmitInteraction`, indexée
   **par ID** (`_interactions`) **et par jeton** (`_interactionIdsByToken`, comparaison ordinale), **jamais
   purgée** : un jeton expiré doit rester reconnu pour répondre `50027`, et une interaction dont le salon
   est parti reste lisible.
@@ -203,10 +205,12 @@ Fichiers : `State/Interactions.cs`, `FakeDiscordState.Interactions.cs`,
     Le premier followup après un callback 5 **édite** le message de chargement : il n'est pas listé.
 - **`InteractionSnapshot`** : `Id`, `Token`, `Type`, `CommandType`, `CommandId`, `CommandName`,
   `GroupName`, `SubcommandName`, `UserId`, `ChannelId`, `GuildId`, `Locale`, `Delivery`, `CreatedAt`,
-  `Ordinal`, `SourceMessageId` (message d'un composant, pour 6 et 7 ; jamais posé aujourd'hui,
-  M2-05) et `TargetId` (utilisateur ou message visé par une commande de menu contextuel, `data.target_id`).
-  `Type` vaut 2 (commande) ou 4 (autocomplétion) ; `CommandType` 1 (slash), 2 (`USER`) ou 3 (`MESSAGE`).
-  Le jeton n'est dans aucun type public.
+  `Ordinal`, `SourceMessageId` (message d'un composant, ou du composant qui a ouvert un modal soumis,
+  pour 6 et 7), `CustomId` (composant ou modal) et `TargetId` (utilisateur ou message visé par une
+  commande de menu contextuel, `data.target_id`). `Type` vaut 2 (commande), 3 (composant), 4
+  (autocomplétion) ou 5 (soumission de modal) ; `CommandType` 1 (slash), 2 (`USER`), 3 (`MESSAGE`), ou 0
+  avec `CommandId` 0 et `CommandName` vide pour un composant ou un modal. Le jeton n'est dans aucun type
+  public.
 - **Jeton** : `CreateInteractionToken`, le base64url sans remplissage de `interaction:{id}:{ordinal}`
   (alphabet `[A-Za-z0-9_-]`). Unique parce qu'il contient l'ID ; trouvé par l'index, jamais décodé.
 - **Instant de création** : `CreatedAt` est l'horloge lue par la mutation, pas la milliseconde de
@@ -223,13 +227,18 @@ Fichiers : `State/Interactions.cs`, `FakeDiscordState.Interactions.cs`,
   interaction) sont tous résolus avant la première écriture, une faute du générateur ne laisse aucune
   interaction partielle ; puis l'entité est indexée et `InteractionCreated(Number, InteractionCreation)`
   est publié. `CreateSlashCommandInput.IsAutocomplete` donne le type 4 ; l'option tapée porte
-  `InteractionOptionInput.Focused`.
+  `InteractionOptionInput.Focused`. **`CreateComponentInteraction(CreateComponentInput)`** et
+  **`CreateModalSubmitInteraction(CreateModalSubmitInput)`** suivent le même schéma ; le commit n'alloue
+  ni ne cherche de `data.id` de commande pour eux ; les fichiers d'un `FileUpload` sont des options
+  `Attachment` nommées par leur champ, allouées comme celles d'une commande.
 - **`InteractionCreation`** : tout ce dont le payload est projeté, pris sous le verrou du commit :
   l'interaction, l'utilisateur et son adhésion, les permissions de l'invocateur et de l'application, le
   salon (et ses destinataires en DM), la guilde, les options et les entités résolues
   (`InteractionResolved`, dont `Messages` : la cible d'une commande de message, `ResolvedMessage` =
-  `MessageSnapshot` et les utilisateurs que sa projection nomme, lus sous le même verrou). Les trois
-  voies de livraison projettent les mêmes octets depuis elle.
+  `MessageSnapshot` et les utilisateurs que sa projection nomme, lus sous le même verrou) ; pour un
+  composant ou un modal, `SourceMessage` (`ResolvedMessage` du message source), `Component`
+  (`ComponentInteractionData`) ou `ModalSubmit` (`ModalSubmitData`). Les trois voies de livraison
+  projettent les mêmes octets depuis elle.
 - **`InteractionCreated`** porte la `Creation` et, dans `Snapshot.Delivery`, la voie
   (`Direct`, `Gateway`, `Http`) ; la Gateway ne traduira que celle de sa voie (M3-08).
 
@@ -253,13 +262,21 @@ jouent que si l'horloge avance, ou par `RestEffect.Delay`.
 - `_interactionMessageIds` sert à `Publish` : `ConcernsInteractionMessageUnderLock` dit si un fait
   change ce que montre un message d'interaction (création, édition, pin compris, suppression seule
   ou en lot, les quatre faits de réaction) ; alors le signal de réveil est levé.
+- **Destinataire d'un éphémère** : il n'est pas stocké sur le message ; `EphemeralRecipientUnderLock`
+  le retrouve par l'interaction dont l'éphémère est la réponse originale ou un followup (son
+  utilisateur). Une requête de composant sur un éphémère d'un autre utilisateur lève
+  `InvalidOperationException`.
+- **Composants** : `MessageEntity.Components` / `MessageSnapshot.Components` (`JsonElement?` détaché,
+  normalisé par `MessageComponents.Normalize`) ; **écrits par toutes les voies** : les callbacks 4, 5 (`[]`) et
+  7, les followups et les éditions par jeton, et les routes de salon (`CreateMessageInput.Components`,
+  `EditMessageInput.Components`, voir « Messages, pins et réactions »). `null` = « non enregistrés » : seul un
+  message **semé** (`Seed.…Message`, sans composants) reste `null` ; il compte pour aucun composant et un clic
+  sur lui n'est pas contrôlé. Tout message créé par une route ou une interaction a un tableau (`[]` au
+  minimum), que `MessageWire.ToResponse` écrit sur tous les chemins qui montrent un message. Détail :
+  [`interactions.md`](interactions.md), « Composants d'un message ».
 - **À implémenter (M2-15)** : `webhook_id` et `application_id` (l'application) et
   `interaction_metadata` sur le message d'une réponse d'interaction, dans `MessageEntity`,
   `MessageSnapshot` et la projection REST et Gateway. Aujourd'hui aucun des trois n'est écrit.
-  **À implémenter (M2-05)** : le destinataire d'un éphémère (l'invocateur), pour qu'une requête de
-  composant refuse un message éphémère visé par un autre que lui. Ces deux données sont décrites par
-  l'ADR 0007, § 6 (« liés à leur interaction et, s'ils sont éphémères, à l'utilisateur qui les
-  voit ») ; le code en garde aujourd'hui seulement le lien interaction → message.
 
 ### Éphémères
 
@@ -998,16 +1015,20 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   l'ID, les pièces jointes, l'entité, les mentions (reconstruites du contenu), `last_message_id` (le plus grand
   ID) et `MessageCreated`, qui porte l'auteur et son adhésion à la guilde du salon à cet instant (`null` en DM).
   Avec `Pinned` : le `pinned_at` suit la règle ci-dessous, `last_pin_timestamp` suit, et `ChannelPinsUpdated`
-  vient après `MessageCreated`, sans `MessageEdited` ni message système.
+  vient après `MessageCreated`, sans `MessageEdited` ni message système. `CreateMessageInput.Components` est
+  stocké tel quel : la route envoie le tableau normalisé (`[]` sans composant), le seed laisse `null`.
 - **Dates.** `timestamp` est la milliseconde encodée dans l'ID ; `edited_timestamp` vaut `null` à la
   création. Toute édition compte : elle pose `edited_timestamp` et publie `MessageEdited`, même à contenu
   identique.
 - **Accès avant existence.** `TryGetMessage` résout le salon (`GuildAccess`) avant le message
   (`UnknownMessage`). Un message éphémère d'interaction vit dans `_ephemeralMessages` et n'est jamais dans l'index
   de son salon (« Interactions dans l'état », plus bas).
-- **`EditMessage`** : seul l'auteur change contenu, embeds et pièces jointes (`CannotEditOtherAuthor`) ; un autre
-  ne change que les drapeaux (`MANAGE_MESSAGES` n'est pas calculé, M4-REST-05) ; une édition qui laisserait le
-  message sans contenu, embed ni pièce jointe ⇒ `EmptyMessage`, avant toute écriture.
+- **`EditMessage`** : seul l'auteur change contenu, embeds, pièces jointes et composants
+  (`CannotEditOtherAuthor`) ; un autre ne change que les drapeaux (`MANAGE_MESSAGES` n'est pas calculé,
+  M4-REST-05) ; une édition qui laisserait le message sans contenu, embed, pièce jointe ni composant ⇒
+  `EmptyMessage`, avant toute écriture. `EditMessageInput.Components` est le tableau complet normalisé : absent
+  (`null`) = inchangé, `[]` = vidés, sinon il remplace ; le contrôle d'emptiness lit `Components ??` ceux du
+  message (`MessageComponents.HasAny`, `null` compte pour aucun).
 - **`DeleteMessage`** : salon, message (`UnknownMessage`), message d'autrui dans un DM
   (`CannotExecuteInDm`, `50003`), type non supprimable (1 à 5 et 21 : `CannotExecuteOnSystemMessage`,
   `IsDeletableMessageType`). **`BulkDeleteMessages`** : DM ⇒ `CannotExecuteInDm`, salon sans discussion ⇒
@@ -1396,14 +1417,15 @@ Aucun ne change une décision.
 - **Lien message ↔ interaction** (§ 6) : l'ADR dit les messages « liés à leur interaction et, s'ils sont
   éphémères, à l'utilisateur qui les voit ». Le code ne garde que le lien interaction → message
   (`ResponseMessageId`, `FollowupIds`, `_interactionMessageIds`) ; ni l'interaction d'origine ni le
-  destinataire n'est sur `MessageEntity` (M2-15, M2-05).
+  destinataire n'est sur `MessageEntity` (M2-15) : le destinataire d'un éphémère se retrouve par
+  l'interaction (`EphemeralRecipientUnderLock`).
 
 ## À implémenter
 
 | ID | Quoi |
 | --- | --- |
 | M2-15 | `webhook_id`, `application_id` et `interaction_metadata` sur le message d'une réponse d'interaction (état, projection REST, Gateway) |
-| M2-05 | destinataire d'un message éphémère ; `SourceMessageId` des composants ; un composant d'un message purgé lève `InvalidOperationException` |
+| (à créer) | composants des messages **semés** : option de `SeededMessageOptions` (API publique, `architect`) ; aujourd'hui `MessageEntity.Components` reste `null` pour le seed |
 | M2-03B-REST, M2-03B | clé de tentative d'un refus gardé, pour le rattacher à la ligne du journal REST ; réveil par le journal rattaché |
 | PAR-REST-04A | suppression d'un salon désigné par un réglage : publier `GuildUpdated` **avant** `ChannelDeleted` (observé le 2026-12-10, UR-016) ; la traduction de M3-03B suit l'ordre des faits sans autre changement |
 | (à créer) | UR-009 (observé deux fois le 2026-12-10) : `PATCH /channels/{id}` `{"parent_id"}` envoie deux `CHANNEL_UPDATE`, le salon déplacé puis sa nouvelle catégorie parente ; l'état ne publie aujourd'hui que le salon (`UpdateChannel`) : ajouter, dans le même commit, un `ChannelUpdated` de la catégorie après celui du salon (ancienne catégorie et `PATCH /guilds/{id}/channels` non observés) |
