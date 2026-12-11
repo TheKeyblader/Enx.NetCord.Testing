@@ -1151,6 +1151,17 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : ajuster `MessageComponents.Normalize`, `InteractionCallbackValidators`, les tests et les notes (citer UR-091).
 - **Réponse** : _(à remplir)_
 
+### UR-092 — `GUILD_UPDATE` porte-t-il `guild_id` ? (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-03B (`feat/M3-03B`, `7ba75c4`)
+- **Concerne** : `GUILD_UPDATE` (`gateway.md`) ; `GuildDispatchTests.ModifyGuild_RawShape_IsTheGuildObjectOfTheRestRoute`
+- **Hypothèse / décision** : le fake ajoute `guild_id` (égal à `id`) à l'objet guilde de `GUILD_UPDATE` : les docs ne le listent pas, mais NetCord le lit pour retrouver la guilde et, sans lui, avale l'erreur (handler jamais appelé, cache inchangé).
+- **Procédure** : bot connecté avec `GUILDS` ; `PATCH /guilds/$G1` `{"description":"x"}` ; relever le `d` brut du `GUILD_UPDATE`.
+- **Résultat attendu** : `guild_id` présent et égal à `id`.
+- **Si différent** : retirer le champ du fake, signaler à NetCord que `GUILD_UPDATE` est perdu (tâche `PAR-SEAM-*`), tests et note citant UR-092.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-087 — Cible d'une commande utilisateur sans lien avec le salon (`décision`)
