@@ -334,17 +334,26 @@ public sealed class FakeDiscordInteractions
     /// <param name="client">The client the messages of the snapshot keep.</param>
     /// <returns>The snapshot.</returns>
     /// <exception cref="InvalidOperationException">No interaction of this fake has this ID.</exception>
-    internal InteractionResult TakeResult(ulong interactionId, RestClient client) => TakeResult(interactionId, client, out _);
+    internal InteractionResult TakeResult(ulong interactionId, RestClient client) => TakeResult(interactionId, client, out _, out _);
 
-    /// <summary>Takes a detached snapshot of an interaction of this fake, with the signal of its next observable change, armed before it.</summary>
+    /// <summary>
+    /// Takes a detached snapshot of an interaction of this fake, with the signals of its next observable change, each armed before the source
+    /// it guards is read (amendment 07C): the journal's, then the journal, then the state's with the state, under the lock of the snapshot.
+    /// </summary>
     /// <param name="interactionId">The interaction ID.</param>
     /// <param name="client">The client the messages of the snapshot keep.</param>
     /// <param name="changed">Completed by the next observable change of an interaction (see <see cref="FakeDiscordState.GetInteractionOutcome(ulong, out Task)"/>).</param>
+    /// <param name="attached">Completed by the next REST attempt attached to an interaction (see <see cref="RestJournal.ArmAttachedSignal"/>).</param>
     /// <returns>The snapshot.</returns>
     /// <exception cref="InvalidOperationException">No interaction of this fake has this ID.</exception>
-    private InteractionResult TakeResult(ulong interactionId, RestClient client, out Task changed)
+    private InteractionResult TakeResult(ulong interactionId, RestClient client, out Task changed, out Task attached)
     {
-        // Every member is read in the state in one step; the refusals too, never in the journal or on the clock (amendment 07B, § 5).
+        // The journal first (ADR 0007, amendment 07B, § 5): a request it shows has already left its effect in the state read next. Its signal is
+        // armed before it is read, so an attempt added after the read wakes the wait.
+        attached = _fake.Journal.ArmAttachedSignal();
+        var requests = _fake.Recorded.AttachedTo(interactionId);
+
+        // Then every other member in the state in one step; the refusals too, never in the journal or on the clock (amendment 07B, § 5).
         var outcome = _fake.State.GetInteractionOutcome(interactionId, out changed)
             ?? throw new InvalidOperationException($"No interaction of this fake has the ID {interactionId}.");
 
@@ -358,13 +367,14 @@ public sealed class FakeDiscordInteractions
             ? Array.AsReadOnly(values.Select(ToChoice).ToArray())
             : null;
         var rejected = Array.AsReadOnly(outcome.RefusedAttempts.Select(ToRejected).ToArray());
-        return new InteractionResult(interactionId, callback, response, followups, modal, choices, rejected);
+        return new InteractionResult(interactionId, callback, response, followups, modal, choices, rejected, requests);
     }
 
     /// <summary>Returns a fresh detached snapshot of an interaction created by this fake.</summary>
     /// <remarks>
-    /// Read in the fake's state in one step: the accepted initial response, the original response and the followups in their current state,
-    /// the modal, the choices and the refused initial responses. The messages keep a client owned by the fake: their methods act on the fake.
+    /// The REST requests attached to the interaction are read in the journal first; then, in the fake's state in one step: the accepted initial
+    /// response, the original response and the followups in their current state, the modal, the choices and the refused initial responses. The
+    /// messages keep a client owned by the fake: their methods act on the fake.
     /// </remarks>
     /// <param name="interactionId">The ID of an interaction this fake created, such as <see cref="InteractionResult.InteractionId"/>.</param>
     /// <returns>The snapshot.</returns>
@@ -381,8 +391,10 @@ public sealed class FakeDiscordInteractions
     /// <para>
     /// The condition is evaluated on a first snapshot (see <see cref="GetResult"/>), then again after every change that can alter one: an
     /// initial response accepted or refused, a message of the interaction created, edited, deleted or reacted to (through its token or through
-    /// the channel routes: edit, delete (bulk deletes included), pin), the deletion of its channel. A change of another interaction may wake the
-    /// wait once more for nothing. No change is missed: the wait is armed in the same step as the snapshot it follows. The condition runs
+    /// the channel routes: edit, delete (bulk deletes included), pin), the deletion of its channel, and a REST request attached to it (see
+    /// <see cref="InteractionResult.Requests"/>), even one that changes nothing else, such as a refused followup. A change of another interaction
+    /// may wake the wait once more for nothing. No change is missed: each signal is armed before the source it guards is read for the snapshot
+    /// it follows. The condition runs
     /// outside any lock of the fake, never on the thread of the change, of the fake's disposal or of the cancellation.
     /// </para>
     /// <para>
@@ -410,9 +422,11 @@ public sealed class FakeDiscordInteractions
         return WaitCoreAsync(interactionId, condition, cancellationToken);
     }
 
-    // The signal is armed under the lock of the snapshot it follows (GetInteractionOutcome), and completed with RunContinuationsAsynchronously:
-    // a change committed between the snapshot and the wait completes the armed signal, and no waiter ever runs under the lock of the change.
-    // Every resumption is forced onto the thread pool, so neither a change, nor the fake's disposal, nor the test's cancellation runs it.
+    // Two sources, two signals (amendment 07C): the journal's, armed before the journal is read, and the state's, armed under the lock of the
+    // snapshot it follows (GetInteractionOutcome); both completed with RunContinuationsAsynchronously. A change committed, or an attached attempt
+    // recorded, between the snapshot and the wait completes an armed signal, and no waiter ever runs under the lock of the change or of the
+    // journal. Every resumption is forced onto the thread pool, so neither a change, nor the fake's disposal, nor the test's cancellation runs it.
+    // The journal's signal is never completed by the disposal: the linked token _disposal abandons the wait.
     private async Task<InteractionResult> WaitCoreAsync(ulong interactionId, Func<InteractionResult, bool> condition, CancellationToken cancellationToken)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposal.Token);
@@ -421,7 +435,7 @@ public sealed class FakeDiscordInteractions
         {
             cancellationToken.ThrowIfCancellationRequested();
             _fake.ThrowIfDisposed();
-            var result = TakeResult(interactionId, client, out var changed);
+            var result = TakeResult(interactionId, client, out var changed, out var attached);
             if (condition(result))
             {
                 return result;
@@ -429,7 +443,7 @@ public sealed class FakeDiscordInteractions
 
             try
             {
-                await WaitForSignalAsync(changed, linked.Token).ConfigureAwait(false);
+                await WaitForSignalAsync(changed, attached, linked.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -444,32 +458,43 @@ public sealed class FakeDiscordInteractions
     }
 
     /// <summary>
-    /// Waits for the signal or the cancellation, then resumes on the thread pool, never on the thread that completed the signal or canceled the
-    /// token (amendment 07C). <c>CancellationTokenSource.Cancel</c> runs its callbacks synchronously, and neither the task of
+    /// Waits for one of the signals or the cancellation, then resumes on the thread pool, never on the thread that completed a signal or canceled
+    /// the token (amendment 07C). <c>CancellationTokenSource.Cancel</c> runs its callbacks synchronously, and neither the task of
     /// <c>Task.WaitAsync</c> nor <c>ConfigureAwaitOptions.ForceYielding</c> (which only yields on a task already completed) prevents the rest of
     /// the wait, and the test code awaiting it, from running inside the fake's disposal or the test's <c>Cancel()</c>. A relay with
     /// <see cref="TaskCreationOptions.RunContinuationsAsynchronously"/> does.
     /// </summary>
-    /// <param name="changed">The signal armed with the last snapshot.</param>
+    /// <param name="changed">The signal of the state, armed with the last snapshot.</param>
+    /// <param name="attached">The signal of the journal, armed with the last snapshot.</param>
     /// <param name="cancellationToken">The test's token linked with the fake's disposal.</param>
     /// <exception cref="OperationCanceledException">The token was canceled.</exception>
-    private static async Task WaitForSignalAsync(Task changed, CancellationToken cancellationToken)
+    private static async Task WaitForSignalAsync(Task changed, Task attached, CancellationToken cancellationToken)
     {
         var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // Detaches both continuations from their signals, whichever way the wait ends: canceled with the caller's token (the test's
+        // cancellation or the fake's disposal), and canceled here once the wait resumed, so the signal that did not fire keeps no continuation
+        // of this round (a signal can stay silent for long: the journal's while the state wakes the wait, and the other way round). Canceling a
+        // continuation's token removes it from its antecedent and runs none of this wait's code.
+        using var detach = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using (cancellationToken.UnsafeRegister(static relay => ((TaskCompletionSource)relay!).TrySetResult(), resumed))
         {
-            // The token detaches the continuation from the signal when the wait is abandoned: a signal no change completes for a long time does
-            // not keep one continuation per abandoned wait. Canceling it runs none of this wait's code (the relay resumes on the pool).
-            _ = changed.ContinueWith(
+            Relay(changed, resumed, detach.Token);
+            Relay(attached, resumed, detach.Token);
+            await resumed.Task.ConfigureAwait(false);
+        }
+
+        // On the pool, after the relay resumed: the continuation still attached is removed; the one that ran is already done.
+        detach.Cancel();
+        cancellationToken.ThrowIfCancellationRequested();
+
+        static void Relay(Task signal, TaskCompletionSource resumed, CancellationToken cancellationToken)
+            => _ = signal.ContinueWith(
                 static (_, relay) => ((TaskCompletionSource)relay!).TrySetResult(),
                 resumed,
                 cancellationToken,
                 TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
-            await resumed.Task.ConfigureAwait(false);
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
     }
 
     // A refusal of a rule of the state is read through the table that built the REST answer: the result says what the bot was answered.

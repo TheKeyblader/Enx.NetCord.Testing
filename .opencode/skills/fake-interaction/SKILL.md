@@ -114,8 +114,20 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
   - Tout message qu'une interaction crée ou désigne est inscrit dans `_interactionMessageIds`
     **avant** son `Publish` ; un nouveau fait sur un message s'ajoute au `switch` de
     `ConcernsInteractionMessageUnderLock`.
-  - Toute nouvelle **source hors état** (journal, M2-03B) arme son signal **avant** de lire ce
-    qu'il garde.
+  - Toute **source hors état** arme son signal **avant** de lire ce qu'il garde. Le journal REST
+    (M2-03B) en est une : `TakeResult` arme `RestJournal.ArmAttachedSignal()`, lit
+    `DiscordRecording.AttachedTo(id)`, **puis** l'état. Une source de plus = un `out Task` de plus à
+    `TakeResult` et une continuation de plus dans `WaitForSignalAsync`, posée sous le jeton `detach`
+    (lié au jeton de l'attente, annulé par l'attente dès sa reprise) : chaque continuation est retirée
+    de son signal à la reprise **et** à l'abandon, sinon un signal muet en accumule une par tour.
+  - **Rattachement au journal** : toute route qui agit pour une interaction (callback, routes à jeton,
+    et toute route à jeton future) passe `interactionAttacher:` à `RouteBinding.Of` ; le crochet ne lit
+    que `RouteParameters`, ne lève jamais et appelle une opération d'état en lecture seule qui rend un
+    ID (`FindCallbackRouteInteraction`, `FindWebhookRouteInteraction`), inscrite dans
+    `AllowedUnguardedMembers`. Rattacher aussi les refus (validation, `50027`, `10015`) : c'est ce que
+    `InteractionResult.Requests` montre. `Requests` rend les **instances** de `Recorded.Requests`
+    (`DiscordRecording.AttachedTo`), jamais une nouvelle projection. Détail : `interactions.md`,
+    « Rattachement au journal ».
   - **Piège** : `CancellationTokenSource.Cancel()` exécute ses callbacks en synchrone, et
     `Task.WaitAsync(token)` n'a pas de continuations asynchrones ; ni `ConfigureAwait(false)` ni
     `ConfigureAwaitOptions.ForceYielding` (qui ne cède que sur une tâche déjà terminée) n'y

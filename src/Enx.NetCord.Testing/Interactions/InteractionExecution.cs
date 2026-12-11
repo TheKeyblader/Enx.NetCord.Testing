@@ -40,8 +40,9 @@ public enum InteractionCallbackEntry
 
 /// <summary>Provides a detached snapshot of what an interaction produced, as the invoking user sees it (ephemeral messages included).</summary>
 /// <remarks>
-/// <see cref="Callback"/>, <see cref="Response"/>, <see cref="Followups"/>, <see cref="Modal"/>, <see cref="AutocompleteChoices"/> and
-/// <see cref="RejectedCallbacks"/> are read in the fake's state in one step, neither in the REST journal nor on the clock. A message deleted,
+/// <see cref="Requests"/> is read in the REST journal first; then <see cref="Callback"/>, <see cref="Response"/>, <see cref="Followups"/>,
+/// <see cref="Modal"/>, <see cref="AutocompleteChoices"/> and <see cref="RejectedCallbacks"/> are read in the fake's state in one step, neither
+/// in the journal nor on the clock: every request <see cref="Requests"/> lists already has its effect in the other members. A message deleted,
 /// alone or with its channel, is no longer listed. Nothing changes once the snapshot is taken.
 /// </remarks>
 public sealed class InteractionResult
@@ -53,7 +54,8 @@ public sealed class InteractionResult
         IReadOnlyList<RestMessage> followups,
         InteractionModal? modal,
         IReadOnlyList<ApplicationCommandOptionChoice>? autocompleteChoices,
-        IReadOnlyList<RejectedInteractionCallback> rejectedCallbacks)
+        IReadOnlyList<RejectedInteractionCallback> rejectedCallbacks,
+        IReadOnlyList<RecordedRestRequest> requests)
     {
         InteractionId = interactionId;
         Callback = callback;
@@ -62,6 +64,7 @@ public sealed class InteractionResult
         Modal = modal;
         AutocompleteChoices = autocompleteChoices;
         RejectedCallbacks = rejectedCallbacks;
+        Requests = requests;
     }
 
     /// <summary>Gets the interaction ID.</summary>
@@ -96,12 +99,29 @@ public sealed class InteractionResult
     /// <remarks>
     /// Kept with the interaction for the life of the fake, whichever entry received the attempt, each one once. Through REST: every attempt
     /// on the callback route for this interaction ID that received an error, refusals of validation and <see cref="RestEffect"/>
-    /// interceptions included; such an attempt is also in <see cref="DiscordRecording.Requests"/>, and is kept here before its journal entry
-    /// is added. Inline: every refused inline body (an HTTP bot is never told). A second inline response, which throws
+    /// interceptions included; such an attempt is also in <see cref="DiscordRecording.Requests"/> and <see cref="Requests"/>, and is kept here
+    /// before its journal entry is added. Inline: every refused inline body (an HTTP bot is never told). A second inline response, which throws
     /// <see cref="InvalidOperationException"/> locally, is not an attempt. Each attempt carries the elapsed time described by
     /// <see cref="RejectedInteractionCallback.Elapsed"/>, fixed when it was refused.
     /// </remarks>
     public IReadOnlyList<RejectedInteractionCallback> RejectedCallbacks { get; }
+
+    /// <summary>Gets the REST requests attached to the interaction, in recording order, error responses included.</summary>
+    /// <remarks>
+    /// <para>
+    /// The attempts of <see cref="DiscordRecording.Requests"/> that answered on a route of this interaction: the callback route for its ID
+    /// (<c>POST /interactions/{interaction_id}/{interaction_token}/callback</c>, whatever the token), and the token routes of its token
+    /// (<c>/webhooks/{application_id}/{interaction_token}</c>: followups, original response, messages), whatever the refusal (validation,
+    /// interception, <c>50027</c>, <c>10015</c>…). The records are the instances of <see cref="DiscordRecording.Requests"/>: reference equality
+    /// places one in the whole journal, and the assertions on a sequence of records apply.
+    /// </para>
+    /// <para>
+    /// Not listed: an inline response of an HTTP interaction, which is not a REST request (see <see cref="RejectedCallbacks"/> and
+    /// <see cref="InteractionCallbackSnapshot.Entry"/>); the requests of the channel routes on a message of the interaction; an attempt that got
+    /// no response (canceled, local fault, unimplemented route) or that ended before its route was read (authentication).
+    /// </para>
+    /// </remarks>
+    public IReadOnlyList<RecordedRestRequest> Requests { get; }
 }
 
 /// <summary>Describes the accepted initial response to an interaction.</summary>

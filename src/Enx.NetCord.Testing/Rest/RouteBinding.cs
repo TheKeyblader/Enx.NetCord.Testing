@@ -47,7 +47,8 @@ internal delegate ulong? RestInteractionAttacher(FakeRestRequest request);
 /// </param>
 /// <param name="InteractionAttacher">
 /// Names the interaction an answered attempt belongs to (see <see cref="RestInteractionAttacher"/>); <see langword="null"/> for the operations
-/// that are not attached to an interaction, which is every operation until M2-03B branches the callback and webhook routes.
+/// that are not attached to an interaction, which is every operation but the interaction callback and the token routes of an interaction
+/// webhook (M2-03B).
 /// </param>
 internal sealed record RouteBinding(
     string Key,

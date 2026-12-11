@@ -264,10 +264,10 @@ API publique : `FakeDiscordRest.Intercept(route, effect)` et `RestEffect` (ADR 0
   l'ajout au journal et hors de tout verrou de l'état ; `PendingAttachment` est remis à `null` pour
   que le journal ne garde pas la requête. Jamais appelé pour une tentative annulée, en faute, 401,
   405 ou sur une route inconnue ou non implémentée (aucune requête détachée n'existe alors). Le
-  crochet ne doit pas lever. La première liaison qui en porte un sera la route de callback puis les
-  routes `/webhooks/{application_id}/{token}…` (M2-03B), dont le crochet résout le jeton par une
-  opération d'état : l'opération sans `StateCaller` ira dans `AllowedUnguardedMembers`
-  (`RestIsolationTests`) à ce moment, pas ici. Tests : `Rest/RestPipelineAttachmentTests.cs`.
+  crochet ne doit pas lever. Les liaisons qui en portent un sont la route de callback d'interaction
+  (`InteractionRoutes`) et les sept routes `/webhooks/{application_id}/{token}…` (`WebhookRoutes`,
+  M2-03B) ; leur crochet résout le jeton par une opération d'état, sans `StateCaller`
+  (`AllowedUnguardedMembers` de `RestIsolationTests`). Tests : `Rest/RestPipelineAttachmentTests.cs`.
 
 ## En-têtes de quota
 

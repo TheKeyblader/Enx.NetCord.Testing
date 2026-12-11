@@ -344,8 +344,23 @@ Qui écrit : `RespondToInteraction` (`Refuse`) pour les règles d'état ;
 (validation, interception, ou corps refusé par l'entrée inline), appelée par le pipeline à son étape 6,
 avant le journal ; elle rend `false` et n'écrit rien pour une interaction inconnue. Une tentative n'est
 jamais comptée deux fois, et il n'y a pas de borne. Le record ne porte **aucune clé de tentative** (pas
-d'`AttemptKey`) : l'état ne sait pas quelle ligne du journal REST correspond à un refus ; ce rattachement
-est à implémenter avec les requêtes rattachées à une interaction (M2-03B-REST, M2-03B).
+d'`AttemptKey`) : l'état ne sait pas quelle ligne du journal REST correspond à un refus. Le rattachement
+se fait dans l'autre sens, par le journal : chaque tentative de la route de callback pour l'ID d'une
+interaction de l'état est rattachée à cette interaction (`RestAttempt.InteractionId`, lu par
+`InteractionResult.Requests`) ; pour des tentatives séquentielles, les refus REST de
+`RejectedCallbacks` et les requêtes de callback refusées de `Requests` sont dans le même ordre (l'entrée
+inline n'a pas de ligne de journal). Aucune clé n'est prévue tant qu'aucun lecteur n'en a besoin.
+
+**Rattachement des tentatives REST** (M2-03B). Deux lectures seules, sans `StateCaller`, appelées par
+le crochet `RestInteractionAttacher` des routes à l'étape 6 du pipeline, hors de tout autre verrou du
+fake, et inscrites dans `AllowedUnguardedMembers` de `Architecture/RestIsolationTests.cs` :
+
+| Opération | Rend | Pour |
+| --- | --- | --- |
+| `FindCallbackRouteInteraction(interactionId)` | l'ID si l'interaction existe, sinon `null` ; le jeton n'est pas lu (comme `RecordInteractionCallbackRefusal`) | `POST /interactions/{interaction_id}/{interaction_token}/callback` |
+| `FindWebhookRouteInteraction(webhookId, token)` | l'ID de l'interaction du jeton si `webhookId` est l'application, sinon `null` ; ni l'âge du jeton ni la réponse initiale ne comptent (une tentative refusée en `50027` ou `10015` reste rattachée) | les 7 routes `/webhooks/{webhook_id}/{webhook_token}…` |
+
+Elles ne rendent qu'un ID : `HasInteraction` et `GetInteractionOutcome` restent interdites à `Rest/`.
 
 C'est une **observation**, pas un état : aucun handler de `Rest/` ni la Gateway ne la lit, elle ne
 décide d'aucune règle, son ajout ne publie aucun `StateChange` et ne prend aucune borne, mais elle réveille
@@ -371,8 +386,15 @@ sous le verrou n'exécute jamais le code d'un waiter.
   (éphémère comprise), les followups existants, `Modal`, `Choices` et les refus, en une prise de verrou.
   `GetInteractionOutcome(interactionId)` ne garde pas le signal.
 - Un signal par fake réveille aussi pour une autre interaction ; la condition d'un waiter est
-  réévaluée au moins à chaque changement de la sienne. La source « requête rattachée du journal » reste à
-  brancher (M2-03B), comme la garde sur tout `TaskCompletionSource` de `src/` (M2-18).
+  réévaluée au moins à chaque changement de la sienne.
+- **Seconde source, hors état : le journal REST** (M2-03B). `RestJournal.Record` complète son propre
+  signal (`ArmAttachedSignal`, `RunContinuationsAsynchronously`) quand il ajoute une tentative rattachée à
+  une interaction. `FakeDiscordInteractions.TakeResult` arme ce signal, lit le journal
+  (`DiscordRecording.AttachedTo`, qui appelle `RestJournal.SnapshotAttachedTo`), **puis** prend
+  `GetInteractionOutcome(id, out changed)` : chaque signal est armé avant la lecture de la source qu'il
+  garde. L'attente reprend au premier des deux signaux ; aucun n'est complété par la fermeture du fake,
+  que l'attente quitte par le jeton lié `_disposal`. La garde sur tout `TaskCompletionSource` de `src/`
+  reste à faire (M2-18).
 
 ## Appelant et visibilité
 
@@ -1426,7 +1448,6 @@ Aucun ne change une décision.
 | --- | --- |
 | M2-15 | `webhook_id`, `application_id` et `interaction_metadata` sur le message d'une réponse d'interaction (état, projection REST, Gateway) |
 | (à créer) | composants des messages **semés** : option de `SeededMessageOptions` (API publique, `architect`) ; aujourd'hui `MessageEntity.Components` reste `null` pour le seed |
-| M2-03B-REST, M2-03B | clé de tentative d'un refus gardé, pour le rattacher à la ligne du journal REST ; réveil par le journal rattaché |
 | PAR-REST-04A | suppression d'un salon désigné par un réglage : publier `GuildUpdated` **avant** `ChannelDeleted` (observé le 2026-12-10, UR-016) ; la traduction de M3-03B suit l'ordre des faits sans autre changement |
 | (à créer) | UR-009 (observé deux fois le 2026-12-10) : `PATCH /channels/{id}` `{"parent_id"}` envoie deux `CHANNEL_UPDATE`, le salon déplacé puis sa nouvelle catégorie parente ; l'état ne publie aujourd'hui que le salon (`UpdateChannel`) : ajouter, dans le même commit, un `ChannelUpdated` de la catégorie après celui du salon (ancienne catégorie et `PATCH /guilds/{id}/channels` non observés) |
 | M2-10 | `Interaction.Guild` : réutiliser `GuildProjection` |
