@@ -137,7 +137,8 @@ détachée (réponse, followups, modal, choix, refus), avec `GetResult` et `Wait
 sans second modèle d'interaction : il compose l'API publique du cœur.
 
 - Décision : [ADR 0008](adr/0008-services-harness.md).
-- Détail : [`services.md`](technical/services.md). **Rien n'est livré** (M2-08, M2-09, M3-09).
+- Détail : [`services.md`](technical/services.md). Livré : commandes d'application (M2-08). À
+  implémenter : composants et modals (M2-09), commandes texte (M3-09).
 
 ### Hosting (package dédié)
 
