@@ -5,5 +5,7 @@
   <ItemGroup>
     <ProjectReference Include="../Enx.NetCord.Testing/Enx.NetCord.Testing.csproj" />
     <PackageReference Include="NetCord.Services" />
+    <!-- ADR 0008, § 6. The version belongs in Directory.Packages.props (outside this task's write scope): move it there and drop the override. -->
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" VersionOverride="10.0.14" />
   </ItemGroup>
 </Project>
