@@ -282,7 +282,7 @@ internal sealed class MessageResponse
     [JsonPropertyName("flags")]
     public required int Flags { get; init; }
 
-    /// <summary>Gets the components: empty from the message routes (M1-REST-03D), the stored ones from the interaction projections (M2-05).</summary>
+    /// <summary>Gets the components: the stored components, <c>[]</c> when none or not recorded.</summary>
     [JsonPropertyName("components")]
     public required List<MessageComponentResponse> Components { get; init; }
 

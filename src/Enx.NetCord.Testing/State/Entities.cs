@@ -177,8 +177,8 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
     internal MessageReferenceValue? Reference { get; set; }
     internal string? Nonce { get; set; }
 
-    // The components, normalized (MessageComponents), for a message an interaction created or edited (M2-05); null when the path that created
-    // the message does not record them yet (channel routes and seed: M1-REST-03D), which is not the same as none ([]).
+    // The components, normalized (MessageComponents), of a message a route or an interaction created or edited (M2-05); null for a seeded
+    // message only, which is not the same as none ([]).
     internal JsonElement? Components { get; set; }
 
     // In the order of the first reaction with each emoji; an emoji nobody reacted with any more is removed.

@@ -319,8 +319,8 @@ internal sealed record MessageSnapshot(
     internal ImmutableArray<ReactionSnapshot> Reactions { get; init; } = [];
 
     /// <summary>
-    /// Gets the components (a detached, normalized JSON array) of a message an interaction created or edited; <see langword="null"/> when the
-    /// path that created the message does not record them (channel routes and seed, until M1-REST-03D).
+    /// Gets the components (a detached, normalized JSON array) of a message a route or an interaction created or edited;
+    /// <see langword="null"/> for a seeded message only.
     /// </summary>
     internal JsonElement? Components { get; init; }
 }
