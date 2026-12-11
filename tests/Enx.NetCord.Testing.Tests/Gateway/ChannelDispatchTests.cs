@@ -319,6 +319,7 @@ public sealed class ChannelDispatchTests
     [Fact, Parity("TYPING_START")]
     public async Task TriggerTyping_GuildChannel_TypingStartCarriesTheMemberAndTheTime()
     {
+        // The bot receives its own typing: hypothesis, to be confirmed (UR-089).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -345,6 +346,7 @@ public sealed class ChannelDispatchTests
     [Fact, Parity("TYPING_START")]
     public async Task TriggerTyping_RawShape_TimestampInUnixSeconds()
     {
+        // The bot receives its own typing: hypothesis, to be confirmed (UR-089).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -362,6 +364,7 @@ public sealed class ChannelDispatchTests
     [Fact, Parity("TYPING_START"), Parity("intents-filter")]
     public async Task TriggerTyping_InADm_RequiresDirectMessageTyping()
     {
+        // The bot receives its own typing: hypothesis, to be confirmed (UR-089).
         await using var discord = FakeDiscord.Create();
         var dm = discord.Seed.DMChannel(discord.Seed.User("alice"));
         using var guildTyping = discord.CreateGatewayClient(new() { Intents = GatewayIntents.GuildMessageTyping });

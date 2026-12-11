@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
 using Enx.NetCord.Testing.Rest.Routes.Guilds;
-using Enx.NetCord.Testing.Rest.Routes.Members;
 using Enx.NetCord.Testing.Rest.Routes.Users;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
@@ -77,18 +76,10 @@ internal static class ChannelDispatches
             GuildId = DispatchJson.OptionalId(typing.GuildId),
             UserId = DispatchJson.Id(typing.UserId),
             Timestamp = typing.Timestamp.ToUnixTimeSeconds(),
-            Member = FullMember(typing.GuildId, typing.Member, typing.User),
+            Member = DispatchJson.FullMember(typing.GuildId, typing.Member, typing.User),
         };
         return new(TypingStart, typing.GuildId, GatewayFrames.Serialize(payload, GatewayJsonContext.Default.TypingStartPayload));
     }
-
-    /// <summary>The <c>member</c> of a reaction or typing event: the member object with its user, in a guild only.</summary>
-    /// <param name="guildId">The guild, or <see langword="null"/>.</param>
-    /// <param name="member">The membership, or <see langword="null"/>.</param>
-    /// <param name="user">The user the state attached, or <see langword="null"/>.</param>
-    /// <returns>The DTO, or <see langword="null"/>.</returns>
-    internal static GuildMemberResponse? FullMember(ulong? guildId, MemberSnapshot? member, UserSnapshot? user)
-        => guildId is not null && member is not null && user is not null ? MemberWire.ToMember(new MemberDetails(member, user)) : null;
 
     private static IReadOnlyList<GatewayDispatch> Of(string eventName, ChannelSnapshot channel, ImmutableArray<UserSnapshot> recipients)
     {

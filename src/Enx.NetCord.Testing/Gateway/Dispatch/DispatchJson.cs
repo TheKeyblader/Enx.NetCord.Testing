@@ -1,5 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
+using Enx.NetCord.Testing.Rest.Routes.Members;
+using Enx.NetCord.Testing.Serialization;
+using Enx.NetCord.Testing.State;
 
 namespace Enx.NetCord.Testing.Gateway.Dispatch;
 
@@ -34,6 +37,17 @@ internal static class DispatchJson
     /// <param name="id">The snowflake, or <see langword="null"/>.</param>
     /// <returns>The string, or <see langword="null"/>.</returns>
     public static string? OptionalId(ulong? id) => id is { } value ? Id(value) : null;
+
+    /// <summary>
+    /// The <c>member</c> of a reaction or typing event: the member object of the REST routes, with its user, in a guild only (shared by
+    /// <see cref="ChannelDispatches"/> and <see cref="ReactionDispatches"/>).
+    /// </summary>
+    /// <param name="guildId">The guild, or <see langword="null"/>.</param>
+    /// <param name="member">The membership, or <see langword="null"/>.</param>
+    /// <param name="user">The user the state attached, or <see langword="null"/>.</param>
+    /// <returns>The DTO, or <see langword="null"/>.</returns>
+    public static GuildMemberResponse? FullMember(ulong? guildId, MemberSnapshot? member, UserSnapshot? user)
+        => guildId is not null && member is not null && user is not null ? MemberWire.ToMember(new MemberDetails(member, user)) : null;
 
     private static bool IsExcluded(string name, ReadOnlySpan<string> excluded)
     {

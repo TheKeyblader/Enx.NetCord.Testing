@@ -52,6 +52,7 @@ public sealed class ReactionDispatchTests
     [Fact, Parity("MESSAGE_REACTION_ADD")]
     public async Task AddReaction_CustomEmoji_RawShapeHasThePartialEmoji()
     {
+        // The bot receives its own reaction: hypothesis, to be confirmed (UR-089).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -74,6 +75,7 @@ public sealed class ReactionDispatchTests
     [Fact, Parity("MESSAGE_REACTION_REMOVE"), Parity("MESSAGE_REACTION_REMOVE_ALL"), Parity("MESSAGE_REACTION_REMOVE_EMOJI")]
     public async Task RemoveReactions_GuildChannel_RemoveRemoveEmojiAndRemoveAllAreReceived()
     {
+        // The removal of the bot's own reaction reaches its session: hypothesis, to be confirmed (UR-089).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");

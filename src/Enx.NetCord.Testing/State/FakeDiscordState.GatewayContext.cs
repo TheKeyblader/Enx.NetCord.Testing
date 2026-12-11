@@ -32,10 +32,12 @@ internal sealed partial class FakeDiscordState
 
     private MessageUsers MessageUsersUnderLock(MessageSnapshot message)
     {
+        // A list keeps the order of first appearance; the set makes the duplicate check linear.
         var ids = new List<ulong>();
+        var seen = new HashSet<ulong> { message.AuthorId };
         void Add(ulong id)
         {
-            if (id != message.AuthorId && !ids.Contains(id))
+            if (seen.Add(id))
             {
                 ids.Add(id);
             }

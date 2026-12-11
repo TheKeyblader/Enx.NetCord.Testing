@@ -31,7 +31,7 @@ internal static class ReactionDispatches
             ChannelId = DispatchJson.Id(added.ChannelId),
             MessageId = DispatchJson.Id(added.MessageId),
             GuildId = DispatchJson.OptionalId(added.GuildId),
-            Member = ChannelDispatches.FullMember(added.GuildId, added.Member, added.User),
+            Member = DispatchJson.FullMember(added.GuildId, added.Member, added.User),
             Emoji = Emoji(added.Emoji),
             MessageAuthorId = DispatchJson.Id(added.MessageAuthorId),
             Burst = added.Burst,

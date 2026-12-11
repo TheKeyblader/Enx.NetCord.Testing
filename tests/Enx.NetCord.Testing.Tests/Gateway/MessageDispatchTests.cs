@@ -302,6 +302,7 @@ public sealed class MessageDispatchTests
     public async Task EphemeralResponse_CreateEditDelete_ReachTheBotWithoutGuild()
     {
         // ADR 0007, amendment 07B, § 2 (UR-044): an ephemeral message goes to the bot under DIRECT_MESSAGES, without guild_id or member.
+        // Documented for CREATE/UPDATE; MESSAGE_DELETE of an ephemeral and shard 0 are hypotheses, to be confirmed (UR-044).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
