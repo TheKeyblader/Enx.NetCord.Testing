@@ -22,7 +22,11 @@ public sealed class ComponentHarnessTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private sealed record Fixture(FakeDiscord Discord, SeededGuild Guild, ulong General, ulong Alice);
+    // Disposing the fixture disposes its fake.
+    private sealed record Fixture(FakeDiscord Discord, SeededGuild Guild, ulong General, ulong Alice) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => Discord.DisposeAsync();
+    }
 
     private static Fixture Seed()
     {
@@ -67,8 +71,8 @@ public sealed class ComponentHarnessTests
     [Parity("services:routing")]
     public async Task ExecuteAsync_ButtonOfAPanelTheHarnessSent_RunsTheButtonModuleThroughTheRestCallback()
     {
-        var (discord, _, general, alice) = Seed();
-        await using var _ = discord;
+        await using var fixture = Seed();
+        var (discord, general, alice) = (fixture.Discord, fixture.General, fixture.Alice);
         var commands = new ApplicationCommandService<SlashCommandContext>();
         commands.AddModule<PanelCommandModule>();
         await using var bot = await discord.Services().AddApplicationCommands(commands).AddComponentInteractions(Buttons()).BuildAsync(Ct);
@@ -88,8 +92,7 @@ public sealed class ComponentHarnessTests
     [Parity("services:component-interactions")]
     public async Task ExecuteAsync_ButtonOpensAModal_ModalSubmitRunsTheModalModule()
     {
-        var fixture = Seed();
-        await using var _ = fixture.Discord;
+        await using var fixture = Seed();
         var discord = fixture.Discord;
         var panel = await ButtonsAsync(fixture, "feedback");
         await using var bot = await discord.Services().AddComponentInteractions(Buttons()).AddComponentInteractions(Modals()).BuildAsync(Ct);
@@ -107,8 +110,8 @@ public sealed class ComponentHarnessTests
     [Parity("services:modals")]
     public async Task ExecuteAsync_ModalNamedByTheRequest_RunsTheModalModule()
     {
-        var (discord, _, general, alice) = Seed();
-        await using var _ = discord;
+        await using var fixture = Seed();
+        var (discord, general, alice) = (fixture.Discord, fixture.General, fixture.Alice);
         await using var bot = await discord.Services().AddComponentInteractions(Modals()).BuildAsync(Ct);
 
         var result = await bot.ExecuteAsync(discord.Interactions.ModalSubmit("feedback", alice, general).WithText("comment", "ok"), Ct);
@@ -120,8 +123,7 @@ public sealed class ComponentHarnessTests
     [Parity("services:component-interactions")]
     public async Task ExecuteAsync_CustomIdWithAParameter_PassesTheParsedParameterToTheModule()
     {
-        var fixture = Seed();
-        await using var _ = fixture.Discord;
+        await using var fixture = Seed();
         var panel = await ButtonsAsync(fixture, "vote:2");
         await using var bot = await fixture.Discord.Services().AddComponentInteractions(Buttons()).BuildAsync(Ct);
 
@@ -134,8 +136,7 @@ public sealed class ComponentHarnessTests
     [Parity("services:execution-result")]
     public async Task ExecuteAsync_ParameterThatDoesNotParse_ReturnsTheFailResultAndSendsNothing()
     {
-        var fixture = Seed();
-        await using var _ = fixture.Discord;
+        await using var fixture = Seed();
         var panel = await ButtonsAsync(fixture, "vote:abc");
         await using var bot = await fixture.Discord.Services().AddComponentInteractions(Buttons()).BuildAsync(Ct);
 
@@ -150,8 +151,7 @@ public sealed class ComponentHarnessTests
     [Parity("services:component-interactions")]
     public async Task ExecuteAsync_ButtonModuleUpdatesItsMessage_TheMessageIsEdited()
     {
-        var fixture = Seed();
-        await using var _ = fixture.Discord;
+        await using var fixture = Seed();
         var panel = await ButtonsAsync(fixture, "close");
         await using var bot = await fixture.Discord.Services().AddComponentInteractions(Buttons()).BuildAsync(Ct);
 
@@ -166,8 +166,7 @@ public sealed class ComponentHarnessTests
     [Parity("services:component-interactions")]
     public async Task ExecuteAsync_ButtonModuleUsesContextClientRest_ReachesTheFake()
     {
-        var fixture = Seed();
-        await using var _ = fixture.Discord;
+        await using var fixture = Seed();
         var panel = await ButtonsAsync(fixture, "channel");
         await using var bot = await fixture.Discord.Services().AddComponentInteractions(Buttons()).BuildAsync(Ct);
 
@@ -181,8 +180,7 @@ public sealed class ComponentHarnessTests
     [Parity("services:component-interactions")]
     public async Task ExecuteAsync_StringMenu_RunsTheStringMenuModuleWithTheSelectedValues()
     {
-        var fixture = Seed();
-        await using var _ = fixture.Discord;
+        await using var fixture = Seed();
         var discord = fixture.Discord;
         var panel = await ComponentInteractionTests.PanelAsync(
             discord, fixture.Alice, fixture.General, new StringMenuProperties("colors", [new("Red", "red"), new("Blue", "blue")]) { MaxValues = 2 });
@@ -197,8 +195,7 @@ public sealed class ComponentHarnessTests
     [Parity("services:component-interactions")]
     public async Task ExecuteAsync_UserMenu_RunsTheUserMenuModuleWithTheSelectedUsers()
     {
-        var fixture = Seed();
-        await using var _ = fixture.Discord;
+        await using var fixture = Seed();
         var discord = fixture.Discord;
         var bob = fixture.Guild.Member("bob");
         var panel = await ComponentInteractionTests.PanelAsync(discord, fixture.Alice, fixture.General, new UserMenuProperties("who"));
@@ -213,8 +210,7 @@ public sealed class ComponentHarnessTests
     [Parity("services:component-interactions")]
     public async Task ExecuteAsync_RoleMenu_RunsTheRoleMenuModuleWithTheSelectedRoles()
     {
-        var fixture = Seed();
-        await using var _ = fixture.Discord;
+        await using var fixture = Seed();
         var discord = fixture.Discord;
         var mods = fixture.Guild.Role("mods");
         var panel = await ComponentInteractionTests.PanelAsync(discord, fixture.Alice, fixture.General, new RoleMenuProperties("roles"));
@@ -229,8 +225,7 @@ public sealed class ComponentHarnessTests
     [Parity("services:component-interactions")]
     public async Task ExecuteAsync_MentionableMenu_RunsTheMentionableMenuModuleWithUsersAndRoles()
     {
-        var fixture = Seed();
-        await using var _ = fixture.Discord;
+        await using var fixture = Seed();
         var discord = fixture.Discord;
         var guild = fixture.Guild;
         var bob = guild.Member("bob");
@@ -247,8 +242,7 @@ public sealed class ComponentHarnessTests
     [Parity("services:component-interactions")]
     public async Task ExecuteAsync_ChannelMenu_RunsTheChannelMenuModuleWithTheSelectedChannels()
     {
-        var fixture = Seed();
-        await using var _ = fixture.Discord;
+        await using var fixture = Seed();
         var discord = fixture.Discord;
         var news = fixture.Guild.TextChannel("news");
         var panel = await ComponentInteractionTests.PanelAsync(
@@ -264,8 +258,7 @@ public sealed class ComponentHarnessTests
     [Parity("services:routing")]
     public async Task ExecuteAsync_MessageComponentContext_ReceivesButtonsAndMenus()
     {
-        var fixture = Seed();
-        await using var _ = fixture.Discord;
+        await using var fixture = Seed();
         var discord = fixture.Discord;
         var panel = await ComponentInteractionTests.PanelAsync(
             discord, fixture.Alice, fixture.General, Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)), new StringMenuProperties("colors", [new("Red", "red")]));
@@ -282,8 +275,7 @@ public sealed class ComponentHarnessTests
     [Parity("services:execution-result")]
     public async Task ExecuteAsync_ButtonTheServiceDoesNotKnow_ReturnsNotFound()
     {
-        var fixture = Seed();
-        await using var _ = fixture.Discord;
+        await using var fixture = Seed();
         var panel = await ButtonsAsync(fixture, "mystery");
         await using var bot = await fixture.Discord.Services().AddComponentInteractions(Buttons()).BuildAsync(Ct);
 
@@ -298,8 +290,8 @@ public sealed class ComponentHarnessTests
     [Parity("services:modals")]
     public async Task ExecuteAsync_ModalTheServiceDoesNotKnow_ReturnsNotFound()
     {
-        var (discord, _, general, alice) = Seed();
-        await using var _ = discord;
+        await using var fixture = Seed();
+        var (discord, general, alice) = (fixture.Discord, fixture.General, fixture.Alice);
         await using var bot = await discord.Services().AddComponentInteractions(Modals()).BuildAsync(Ct);
 
         var result = await bot.ExecuteAsync(discord.Interactions.ModalSubmit("unknown", alice, general).WithText("comment", "x"), Ct);
@@ -312,8 +304,7 @@ public sealed class ComponentHarnessTests
     [Parity("services:execution-result")]
     public async Task ExecuteAsync_ButtonModuleThrows_RethrowsTheOriginalException()
     {
-        var fixture = Seed();
-        await using var _ = fixture.Discord;
+        await using var fixture = Seed();
         var panel = await ButtonsAsync(fixture, "boom");
         await using var bot = await fixture.Discord.Services().AddComponentInteractions(Buttons()).BuildAsync(Ct);
 
@@ -328,8 +319,7 @@ public sealed class ComponentHarnessTests
     [Parity("services:routing")]
     public async Task ExecuteAsync_NoComponentServiceTakesTheInteraction_ThrowsInvalidOperationException()
     {
-        var fixture = Seed();
-        await using var _ = fixture.Discord;
+        await using var fixture = Seed();
         var panel = await ButtonsAsync(fixture, "confirm");
         await using var bot = await fixture.Discord.Services().AddComponentInteractions(Modals()).BuildAsync(Ct);
 
@@ -344,8 +334,7 @@ public sealed class ComponentHarnessTests
     [Parity("harness:direct-http-transport")]
     public async Task ExecuteAsync_HttpButtonContext_RepliesInlineWithTheRestClientAsContextClient()
     {
-        var fixture = Seed();
-        await using var _ = fixture.Discord;
+        await using var fixture = Seed();
         var discord = fixture.Discord;
         var panel = await ButtonsAsync(fixture, "confirm", "channel");
         await using var bot = await discord.Services().AddComponentInteractions(Service<HttpButtonInteractionContext, HttpButtonModule>()).BuildAsync(Ct);
@@ -365,8 +354,7 @@ public sealed class ComponentHarnessTests
     [Parity("services:scoped-services")]
     public async Task ExecuteAsync_CustomGatewayButtonContext_IsBuiltByTheFactoryWithTheScopeProvider()
     {
-        var fixture = Seed();
-        await using var _ = fixture.Discord;
+        await using var fixture = Seed();
         var discord = fixture.Discord;
         var panel = await ButtonsAsync(fixture, "confirm");
         var services = new ScopingServiceProvider();
@@ -396,11 +384,11 @@ public sealed class ComponentHarnessTests
     [Parity("services:modals")]
     public async Task ExecuteAsync_CustomHttpModalContext_IsBuiltByTheFactoryAndRepliesInline()
     {
-        var (discord, _, general, alice) = Seed();
-        await using var _ = discord;
+        await using var fixture = Seed();
+        var (discord, general, alice) = (fixture.Discord, fixture.General, fixture.Alice);
         await using var bot = await discord.Services()
             .AddHttpComponentInteractions(
-                Service<HttpFormContext, HttpFormModule>(), (ModalInteraction interaction, RestClient client, IServiceProvider? _) => new HttpFormContext(interaction, client))
+                Service<HttpFormContext, HttpFormModule>(), (ModalInteraction interaction, RestClient client, IServiceProvider? provider) => new HttpFormContext(interaction, client))
             .BuildAsync(Ct);
 
         var result = await bot.ExecuteAsync(discord.Interactions.ModalSubmit("feedback", alice, general).WithText("comment", "ok"), Ct);
@@ -413,8 +401,7 @@ public sealed class ComponentHarnessTests
     [Parity("services:scoped-services")]
     public async Task ExecuteAsync_ComponentModuleWithAService_GetsANewScopeForEachExecution()
     {
-        var fixture = Seed();
-        await using var _ = fixture.Discord;
+        await using var fixture = Seed();
         var discord = fixture.Discord;
         var panel = await ButtonsAsync(fixture, "confirm");
         var services = new ScopingServiceProvider();
@@ -466,8 +453,8 @@ public sealed class ComponentHarnessTests
     [Parity("services:routing")]
     public async Task AddComponentInteractions_BesideAnApplicationCommandService_IsAnotherFamily()
     {
-        var (discord, _, general, alice) = Seed();
-        await using var _ = discord;
+        await using var fixture = Seed();
+        var (discord, general, alice) = (fixture.Discord, fixture.General, fixture.Alice);
         var commands = new ApplicationCommandService<ApplicationCommandContext>();
         commands.AddModule<PingModule>();
 
@@ -488,14 +475,20 @@ public sealed class ComponentHarnessTests
     {
         await using var discord = FakeDiscord.Create();
 
-        var exception = Assert.Throws<InvalidOperationException>(() => discord.Services()
+        var sameFamily = Assert.Throws<InvalidOperationException>(() => discord.Services()
             .AddComponentInteractions(new ComponentInteractionService<ButtonInteractionContext>())
             .AddComponentInteractions(new ComponentInteractionService<HttpModalInteractionContext>()));
-        Assert.Throws<InvalidOperationException>(() => discord.Services()
+        var acrossFamilies = Assert.Throws<InvalidOperationException>(() => discord.Services()
             .AddApplicationCommands(new ApplicationCommandService<SlashCommandContext>())
-            .AddHttpComponentInteractions(new ComponentInteractionService<HttpFormContext>(), (ModalInteraction i, RestClient c, IServiceProvider? _) => new HttpFormContext(i, c)));
+            .AddHttpComponentInteractions(
+                new ComponentInteractionService<HttpFormContext>(), (ModalInteraction i, RestClient c, IServiceProvider? provider) => new HttpFormContext(i, c)));
 
-        Assert.Contains("one harness per transport", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("one harness per transport", sameFamily.Message, StringComparison.Ordinal);
+
+        // The refusal is the transport's, not an overlap: the application command service and the component service are two families.
+        Assert.Contains("one harness per transport", acrossFamilies.Message, StringComparison.Ordinal);
+        Assert.Contains("ComponentInteractionService<HttpFormContext>", acrossFamilies.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("would receive the same interactions", acrossFamilies.Message, StringComparison.Ordinal);
     }
 
     [Fact]

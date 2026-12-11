@@ -239,7 +239,8 @@ public sealed class FakeDiscordServicesBuilder
     /// for an HTTP bot. Every application command service is given, in the order they were added, to one NetCord
     /// <see cref="ApplicationCommandServiceManager"/>, then one <c>RegisterCommandsAsync</c> sends them all in one request, globally or in the
     /// guild of <see cref="RegisterCommandsInGuild"/>: a real request of the fake, recorded in <see cref="FakeDiscord.Recorded"/>. Without
-    /// application command service (a harness of component interaction services only), nothing is sent, so a registry the test filled is kept. A refused registration propagates NetCord's exception and disposes the client.
+    /// application command service (a harness of component interaction services only), nothing is sent, so a registry the test filled is
+    /// kept. A refused registration propagates NetCord's exception and disposes the client.
     /// </remarks>
     /// <param name="cancellationToken">Cancels the registration.</param>
     /// <returns>The harness; the caller disposes it before the fake.</returns>
