@@ -89,6 +89,10 @@ et commit sous le verrou), en-têtes de quota, journal. Erreurs Discord par le c
   messages exacts, hypothèses), [`state.md`](technical/state.md) (`GuildAccess`, `StateCaller`).
 - Sérialisation : DTO internes et contexte source-generated, sans réflexion
   ([ADR 0006](adr/0006-wire-serialization.md)).
+- En-têtes lus pour les handlers : `FakeRestRequest.AuditLogReason`, et `FakeRestRequest.Locale`
+  (`X-Discord-Locale`, sinon la balise d'`Accept-Language` de plus forte qualité), qui ne sert qu'aux
+  listes de commandes. Détail : [`rest-pipeline.md`](technical/rest-pipeline.md), « Étapes d'une
+  tentative ».
 - Les quotas par bucket et les 429 qui en découlent sont à implémenter (M6-02).
 
 ### Gateway
@@ -98,15 +102,23 @@ minuteur. Connexion en mémoire, sessions créées par `IDENTIFY` et reprenables
 privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l'ordre ; la barrière
 `discord.Gateway.FlushAsync()` attend le repos.
 
-- Décision : [ADR 0009](adr/0009-gateway-fake.md) ; group DM : [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md), § 5.
+- Décision : [ADR 0009](adr/0009-gateway-fake.md) et son amendement 09C (protocole de session aligné
+  sur le vrai Discord, v9 acceptée, départ du bot) ; group DM :
+  [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md), § 5.
 - Détail : [`gateway.md`](technical/gateway.md).
-- Livré : connexion, handshake, `READY`, `RESUME`, pompe, barrières. À implémenter : journal des
-  frames (M3-01B), `GUILD_CREATE` initiaux et fait `BotJoinedGuild` (M3-02), traduction des faits en
-  dispatchs (M3-03), intents (M3-04), commandes de test (M3-05).
+- Livré : connexion, handshake, `READY`, `RESUME`, pompe, barrières ; `GUILD_CREATE` initiaux et à
+  l'arrivée du bot (projection de l'état) ; filtre d'intents par session (`EventIntents`) ; traduction
+  des faits en dispatchs (`Gateway/Dispatch/`) pour les salons, messages, réactions, pins, saisie,
+  utilisateur, guilde, membres, rôles, bans et permissions de commandes.
+- À implémenter : journal des frames (M3-01B), `MESSAGE_CONTENT` et suite de la table d'intents
+  (M3-04), commandes de test (M3-05), `INTERACTION_CREATE` (M3-08), emojis, stickers et invitations
+  (M3-03E, M3-03F), alignement du protocole sur l'amendement 09C (PAR-GW-06).
 
 ### Interactions
 
-`discord.Interactions.SlashCommand(...)` décrit le geste d'un utilisateur. À l'exécution,
+`discord.Interactions` décrit le geste d'un utilisateur : `SlashCommand(...)` (et son
+`Autocomplete(...)`), `UserCommand`, `MessageCommand`, les composants (`Button`, `StringMenu`,
+`UserMenu`, `RoleMenu`, `MentionableMenu`, `ChannelMenu`) et `ModalSubmit`. À l'exécution,
 l'interaction devient une ressource de l'état (ID, jeton, instant) et le fake sérialise **un**
 payload, identique pour les trois voies de livraison : directe (`request.ExecuteAsync(handler)`,
 livrée), Gateway (M3-08) et HTTP signée (M5-02). Une seule capture côté serveur : la route de
@@ -125,7 +137,8 @@ détachée (réponse, followups, modal, choix, refus), avec `GetResult` et `Wait
 sans second modèle d'interaction : il compose l'API publique du cœur.
 
 - Décision : [ADR 0008](adr/0008-services-harness.md).
-- Détail : [`services.md`](technical/services.md). **Rien n'est livré** (M2-08, M2-09, M3-09).
+- Détail : [`services.md`](technical/services.md). Livré : commandes d'application (M2-08). À
+  implémenter : composants et modals (M2-09), commandes texte (M3-09).
 
 ### Hosting (package dédié)
 
@@ -142,8 +155,8 @@ options NetCord (client REST, Gateway, `Hostname`, jeton, clé publique) pour br
   décisions et sont figées ; la conception interne est dans [`docs/technical/`](technical/README.md),
   un fichier par domaine, tenu avec le code ; la parité Discord dans [`docs/parity/`](parity/README.md).
 - **Enregistrements** : `discord.Recorded.Requests` renvoie un instantané détaché des tentatives REST
-  (méthode, chemin, template, corps, statut, réponse). Les frames Gateway vont dans un journal interne
-  distinct, exposé plus tard (M3-10). Détail : [`rest-pipeline.md`](technical/rest-pipeline.md),
+  (méthode, chemin, template, corps, statut, réponse). Les frames Gateway iront dans un journal interne
+  distinct (M3-01B), exposé plus tard (M3-10). Détail : [`rest-pipeline.md`](technical/rest-pipeline.md),
   « Journal REST », et [`gateway.md`](technical/gateway.md).
 - **Assertions** ([ADR 0012](adr/0012-agnostic-assertions.md)) : méthodes d'extension `Should…` sans
   framework de test, vérifiées tout de suite sur une photographie, par motif de route. Détail :
@@ -151,7 +164,8 @@ options NetCord (client REST, Gateway, `Hostname`, jeton, clé publique) pour br
 - **Options** : `FakeDiscordOptions` fixe l'identité (jeton, application), l'horloge, le générateur
   d'IDs, le traitement des routes non implémentées (ADR 0005) et, pour la Gateway, les intents
   privilégiés et l'intervalle de heartbeat (ADR 0009).
-- **AOT** : sérialisation source-generated, sans réflexion ([ADR 0006](adr/0006-wire-serialization.md)).
+- **AOT** : sérialisation source-generated, sans réflexion ([ADR 0006](adr/0006-wire-serialization.md)) ;
+  un contexte par transport, `FakeDiscordJsonContext` et `GatewayJsonContext` (amendement 06B).
 
 ## Outils (hors packages)
 
@@ -164,7 +178,8 @@ les tests de l'outil de sonde).
   [`docs/user-review.md`](user-review.md) contre le **vrai** Discord. Seul endroit du dépôt qui parle à
   Discord ; compilé par la CI, jamais exécuté par elle ni par un agent (seuls `list`, `plan` et
   `report`, hors ligne). Le jeton n'est jamais stocké. Décisions :
-  [ADR 0015](adr/0015-real-discord-probe-tool.md) et amendement 15C ; détail :
+  [ADR 0015](adr/0015-real-discord-probe-tool.md), amendements 15C (capture Gateway) et 15E (payloads
+  de tiers écartés par défaut) ; détail :
   [`probe.md`](technical/probe.md).
 
 ## Arborescence `src/Enx.NetCord.Testing/`
@@ -177,15 +192,17 @@ Rest/         (FakeDiscordRest, RestEffect, FakeRestRequestHandler, RouteTable, 
 Rest/Routes/<Domaine>/   (Channels, Messages, Reactions, Threads, Guilds, Members, Roles, Bans,
                           Emojis, Stickers, Webhooks, Invites, Users, Applications, Commands,
                           Interactions, AutoModeration, ScheduledEvents, StageInstances, Polls, …)
-Gateway/      (FakeWebSocketConnection*, FakeGatewayServer, FakeGatewaySession, EventIntents)
-Gateway/Dispatch/<Domaine>Dispatches.cs
-Interactions/ (FakeDiscordInteractions, Requests/, exécution directe, traitement des callbacks,
-               InteractionResult)
+Gateway/      (FakeDiscordGateway, FakeWebSocketConnection*, FakeGatewayServer, FakeGatewaySession,
+               EventIntents, GatewayClientFactory, GatewayJsonContext et payloads des frames)
+Gateway/Dispatch/   (GatewayDispatches : fait → dispatchs ; <Domaine>Dispatches.cs ; DTO des `d`)
+Interactions/ (FakeDiscordInteractions, requêtes par type d'interaction, exécution directe,
+               traitement des callbacks, InteractionResult)
 Seed/         (builders d'état fluents)
 Recording/    (journal)
 Assertions/   (FakeDiscordAssertionException, RecordedRequestAssertions, motif de route, message d'échec)
 Serialization/ (FakeDiscordJsonContext, DTO internes du protocole Discord)
 ```
 
-Arborescence **cible** : les familles de `Rest/Routes/` et les types non encore livrés
-(`EventIntents`, les `Gateway/Dispatch/<Domaine>Dispatches.cs`) arrivent au fil des tâches de la [roadmap](roadmap.md).
+Arborescence **cible** : les familles de `Rest/Routes/` et les domaines de `Gateway/Dispatch/` non
+encore livrés, comme le journal des frames de `Recording/`, arrivent au fil des tâches de la
+[roadmap](roadmap.md).

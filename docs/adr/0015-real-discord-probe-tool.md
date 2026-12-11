@@ -8,6 +8,8 @@
 - **Amendements** :
   - [15C — Capture Gateway telle que MP-03 l'a livrée](#amendement-15c--capture-gateway-telle-que-mp-03-la-livrée)
     (**Accepté**, 2026-12-06)
+  - [15E — Payloads de tiers : règle générale, fermée par défaut](#amendement-15e--payloads-de-tiers--règle-générale-fermée-par-défaut)
+    (**Accepté**, 2026-12-11)
 - **Revue** : acceptée par l'utilisateur le 2026-12-06 (MP-ADR-15B) : UR-055 à UR-059 et UR-061
   validés en session, sans changement de fond
 - **Précisions** : MP-ADR-15A (2026-12-03), intégrées au texte : § 1 (ligne de commande
@@ -951,3 +953,43 @@ publics ; `ShardedGatewayClient` n'appelle `GET /gateway/bot` que si `MaxConcurr
   frame. Un lancement de plusieurs scénarios peut durer un peu plus que la somme des plans.
 - Suites : MP-03C (livrée), MP-03D (livrée ; règle : `docs/technical/probe.md`), MP-04 (étapes
   `NetCord` et `Human`). Parité : aucune ligne concernée.
+
+---
+
+## Amendement 15E — Payloads de tiers : règle générale, fermée par défaut
+
+- **Statut** : Accepté
+- **Date** : 2026-12-11
+- **Auteur** : agent `architect`
+- **Tâche** : MP-ADR-15E (règle livrée par MP-03D)
+
+> Il n'y a pas d'amendement 15D : MP-ADR-15D a précisé le 15C.
+
+### Contexte
+
+Le § 6 de l'amendement 15C écarte du journal le payload d'un « message privé d'un tiers ». La
+règle ne reconnaissait que `MESSAGE_CREATE` et `MESSAGE_UPDATE` : une saisie, une réaction ou une
+suppression dans le DM d'un tiers passaient (suite d'UR-069).
+
+### Décision
+
+Complète le § 6 de l'amendement 15C. Les § 7 et § 9 de l'ADR ne changent pas.
+
+1. **Règle générale.** Tout dispatch **sans guilde** est jugé sur ce qu'il nomme, non sur son event
+   (`READY` et `RESUMED` sont toujours gardés). S'il nomme des comptes, son payload est gardé si
+   tous sont connus (le bot, les `Users:*`). S'il ne nomme qu'un salon, il est gardé si ce salon est
+   connu (configuré, créé par la run, ou appris d'un dispatch gardé dont les acteurs sont des
+   comptes configurés). S'il ne nomme ni compte ni salon, il est gardé.
+2. **Fermée par défaut.** Compte inconnu, salon privé inconnu, frame reçue illisible : le payload
+   est écarté. Un salon privé nommé sans que rien ne dise qui est l'autre partie est écarté.
+   Rejeté : une liste d'events privés, qu'un event nouveau de Discord traverserait. La règle
+   retenue a une limite : un event nouveau qui ne nommerait ni compte ni salon passe.
+3. **Une décision par frame**, prise une fois à la réception, par la même fonction pour les deux
+   voies (NetCord et brute), et transportée avec la frame : journal, comparaison et capture lisent
+   la même réponse.
+
+### Conséquences
+
+Le prix : le payload d'un DM légitime dont le salon n'est pas encore connu est écarté (MP-04-DM).
+Détail et ordre des cas : [`probe.md`](../technical/probe.md), « Payloads de tiers ». Parité : aucune
+ligne concernée.
