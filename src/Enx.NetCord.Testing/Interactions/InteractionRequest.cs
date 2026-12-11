@@ -23,6 +23,9 @@ public abstract class InteractionRequest
     /// <summary>Gets the invoking user's locale.</summary>
     internal string Locale { get; private set; } = InteractionArguments.DefaultLocale;
 
+    /// <summary>Gets whether <see cref="WithLocale"/> set the locale (a submitted modal otherwise keeps the locale of the interaction that opened it).</summary>
+    internal bool HasLocale { get; private set; }
+
     /// <summary>Sets the invoking user's locale; defaults to en-US.</summary>
     /// <param name="locale">A Discord locale, such as <c>en-US</c>, <c>fr</c> or <c>pt-BR</c>.</param>
     /// <returns>This request.</returns>
@@ -31,6 +34,7 @@ public abstract class InteractionRequest
     public InteractionRequest WithLocale(string locale)
     {
         Locale = InteractionArguments.ValidateLocale(locale, nameof(locale));
+        HasLocale = true;
         return this;
     }
 

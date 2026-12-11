@@ -316,6 +316,12 @@ internal sealed record MessageSnapshot(
 
     /// <summary>Gets the reactions, in the order of the first reaction with each emoji.</summary>
     internal ImmutableArray<ReactionSnapshot> Reactions { get; init; } = [];
+
+    /// <summary>
+    /// Gets the components (a detached, normalized JSON array) of a message an interaction created or edited; <see langword="null"/> when the
+    /// path that created the message does not record them (channel routes and seed, until M1-REST-03D).
+    /// </summary>
+    internal System.Text.Json.JsonElement? Components { get; init; }
 }
 
 /// <summary>

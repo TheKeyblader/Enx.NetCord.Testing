@@ -191,8 +191,33 @@ internal sealed class MessageReferenceResponse
     public string? GuildId { get; init; }
 }
 
-/// <summary>A message component. The fake models none, so a message always carries an empty list of this type.</summary>
-internal sealed class MessageComponentResponse;
+/// <summary>
+/// A top-level message component, written as the detached JSON the state keeps (normalized by <c>MessageComponents</c>, M2-05). The message
+/// routes write none until M1-REST-03D; the interaction projections (<c>InteractionMessageWire</c>) add the stored ones.
+/// </summary>
+/// <param name="value">The component object.</param>
+[JsonConverter(typeof(MessageComponentResponseConverter))]
+internal sealed class MessageComponentResponse(JsonElement value)
+{
+    /// <summary>Gets the component object.</summary>
+    public JsonElement Value { get; } = value;
+}
+
+/// <summary>Writes a <see cref="MessageComponentResponse"/> as its JSON object, and reads one back as is.</summary>
+internal sealed class MessageComponentResponseConverter : JsonConverter<MessageComponentResponse>
+{
+    /// <inheritdoc />
+    public override MessageComponentResponse Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        => new(JsonElement.ParseValue(ref reader));
+
+    /// <inheritdoc />
+    public override void Write(Utf8JsonWriter writer, MessageComponentResponse value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(value);
+        value.Value.WriteTo(writer);
+    }
+}
 
 /// <summary>The Discord <c>MessageResponse</c> (spec schema of <c>get_message</c>), as sent in REST responses: no <c>guild_id</c> and no <c>member</c>.</summary>
 internal sealed class MessageResponse
@@ -257,7 +282,7 @@ internal sealed class MessageResponse
     [JsonPropertyName("flags")]
     public required int Flags { get; init; }
 
-    /// <summary>Gets the components; always empty.</summary>
+    /// <summary>Gets the components: empty from the message routes (M1-REST-03D), the stored ones from the interaction projections (M2-05).</summary>
     [JsonPropertyName("components")]
     public required List<MessageComponentResponse> Components { get; init; }
 

@@ -1,5 +1,7 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
+using Enx.NetCord.Testing.Rest.Routes.Interactions;
 using Enx.NetCord.Testing.Rest.Routes.Messages;
 using Enx.NetCord.Testing.Rest.Routes.Roles;
 using Enx.NetCord.Testing.Rest.Routes.Users;
@@ -51,6 +53,7 @@ internal static class InteractionWire
             ApplicationId = Id(applicationId),
             Type = interaction.Type,
             Data = ToData(creation, applicationId),
+            Message = creation.SourceMessage is { } source ? ToMessage(source) : null,
             Guild = guild is null
                 ? null
                 : new InteractionGuildPayload { Id = Id(guild.Id), Features = [], Locale = guild.Settings.PreferredLocale },
@@ -76,6 +79,29 @@ internal static class InteractionWire
 
     private static InteractionDataPayload ToData(InteractionCreation creation, ulong applicationId)
     {
+        if (creation.Component is { } component)
+        {
+            // A button sends no values; a select menu always does, empty when nothing is chosen (receiving-and-responding.mdx, note *).
+            return new InteractionDataPayload
+            {
+                CustomId = component.CustomId,
+                ComponentType = component.ComponentType,
+                Id = component.ComponentId is { } componentId ? InteractionOptionValue.OfInteger(componentId) : null,
+                Values = component.ComponentType == MessageComponents.Button ? null : [.. component.Values],
+                Resolved = ToResolved(creation, applicationId),
+            };
+        }
+
+        if (creation.ModalSubmit is { } modal)
+        {
+            return new InteractionDataPayload
+            {
+                CustomId = modal.CustomId,
+                Components = [.. modal.Components.Select(c => ToModalComponent(c, creation.Options))],
+                Resolved = ToResolved(creation, applicationId),
+            };
+        }
+
         var interaction = creation.Interaction;
         var leaf = creation.Options.Select(ToOption).ToList();
 
@@ -94,7 +120,7 @@ internal static class InteractionWire
 
         return new InteractionDataPayload
         {
-            Id = Id(interaction.CommandId),
+            Id = InteractionOptionValue.OfString(Id(interaction.CommandId)),
             Name = interaction.CommandName,
             Type = interaction.CommandType,
             Options = options,
@@ -155,9 +181,38 @@ internal static class InteractionWire
         };
     }
 
-    // The message as the message routes return it, its users read from the creation, never from the state.
+    // The message as the interaction paths show it (the message routes' projection with its stored components), its users read from the
+    // creation, never from the state.
     private static MessageResponse ToMessage(ResolvedMessage resolved)
-        => MessageWire.ToResponse(resolved.Message, id => resolved.Users.FirstOrDefault(user => user.Id == id));
+        => InteractionMessageWire.ToResponse(resolved.Message, id => resolved.Users.FirstOrDefault(user => user.Id == id));
+
+    // A file upload sends the IDs of its files, allocated by the commit as attachment options named by the field.
+    private static InteractionModalComponentPayload ToModalComponent(SubmittedModalComponent component, ImmutableArray<InteractionOptionInput> files) => new()
+    {
+        Type = component.Type,
+        Id = component.Id,
+        CustomId = component.CustomId,
+        Value = component.CustomId is null
+            ? null
+            : component.Type switch
+            {
+                MessageComponents.TextInput => InteractionOptionValue.OfString(component.Value ?? string.Empty),
+                MessageComponents.RadioGroup => component.Value is { } chosen ? InteractionOptionValue.OfString(chosen) : InteractionOptionValue.OfNull(),
+                MessageComponents.Checkbox => InteractionOptionValue.OfBoolean(component.Checked),
+                _ => null,
+            },
+        Values = component.CustomId is null
+            ? null
+            : component.Type switch
+            {
+                MessageComponents.FileUpload =>
+                    [.. files.Where(file => file.Type == InteractionOptionType.Attachment && file.Name == component.CustomId).Select(file => Id(file.Id))],
+                MessageComponents.TextInput or MessageComponents.RadioGroup or MessageComponents.Checkbox => null,
+                _ => [.. component.Values],
+            },
+        Component = component.Child is { } child ? ToModalComponent(child, files) : null,
+        Components = component.Type == MessageComponents.ActionRow ? [.. component.Children.Select(c => ToModalComponent(c, files))] : null,
+    };
 
     /// <summary>
     /// Projects a partial channel. <paramref name="recipients"/> is given for the DM an interaction is invoked in only: a resolved

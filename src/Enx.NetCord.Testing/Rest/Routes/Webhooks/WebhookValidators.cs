@@ -149,10 +149,14 @@ internal static class WebhookValidators
         var attachments = MessageFormReaders.ReadNewAttachments(root, files, errors, out var retained);
 
         var hasOtherParts = false;
+        JsonElement? normalized = null;
         if (FormValidation.TryReadArray(root, "components", errors, out var components))
         {
             FormValidation.CheckMaxCount(components.GetArrayLength(), "components", MaxComponents, errors);
             hasOtherParts = components.GetArrayLength() > 0;
+
+            // Kept with the message (M2-05): a component interaction is checked against them.
+            normalized = MessageComponents.Normalize(components);
         }
 
         if (FormValidation.TryReadObject(root, "poll", errors, out _))
@@ -169,6 +173,9 @@ internal static class WebhookValidators
             allowedMentions,
             attachments,
             retained,
-            hasOtherParts);
+            hasOtherParts)
+        {
+            Components = normalized,
+        };
     }
 }

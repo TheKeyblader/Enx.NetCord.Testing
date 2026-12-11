@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Net;
-using Enx.NetCord.Testing.Rest.Routes.Messages;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
 
@@ -104,7 +103,7 @@ internal static class InteractionRoutes
         => type switch
         {
             InteractionCallbackKind.ChannelMessageWithSource or InteractionCallbackKind.UpdateMessage when outcome.Message is { } message
-                => new InteractionCallbackResourceResponse { Type = type, Message = MessageWire.ToResponse(message, request.State.FindUser) },
+                => new InteractionCallbackResourceResponse { Type = type, Message = InteractionMessageWire.ToResponse(message, request.State.FindUser) },
             InteractionCallbackKind.LaunchActivity when outcome.ActivityInstanceId is { } id
                 => new InteractionCallbackResourceResponse { Type = type, ActivityInstance = new ActivityInstanceResponse { Id = id } },
             _ => null,

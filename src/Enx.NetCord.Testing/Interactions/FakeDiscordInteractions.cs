@@ -3,7 +3,6 @@ using System.Text.Json.Serialization.Metadata;
 using Enx.NetCord.Testing.Interactions;
 using Enx.NetCord.Testing.Rest;
 using Enx.NetCord.Testing.Rest.Routes.Interactions;
-using Enx.NetCord.Testing.Rest.Routes.Messages;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
 using NetCord;
@@ -105,6 +104,154 @@ public sealed class FakeDiscordInteractions
     {
         _fake.ThrowIfDisposed();
         return new MessageCommandRequest(this, name, user, targetMessage);
+    }
+
+    /// <summary>Describes a click on a button of a message.</summary>
+    /// <remarks>
+    /// <para>
+    /// The message must be one the application sent: an interaction response or a followup, or a message the bot sent through REST; an
+    /// ephemeral one only for the user it was shown to. Its channel gives the context, checked as for <see cref="SlashCommand"/>, and the payload
+    /// carries it in <c>message</c>; NetCord reads it in <c>ButtonInteraction.Message</c>, and the bot may update it
+    /// (<c>InteractionCallback.ModifyMessage</c>, <c>InteractionCallback.DeferredModifyMessage</c>).
+    /// </para>
+    /// <para>
+    /// When the fake knows the message's components (a message an interaction created or edited), the button must exist with this custom ID
+    /// and be enabled. The components of a message the bot sent through the channel routes are not recorded yet: such a click is not checked.
+    /// </para>
+    /// </remarks>
+    /// <param name="customId">The custom ID of the button, 1 to 100 characters.</param>
+    /// <param name="user">The ID of the user who clicks.</param>
+    /// <param name="message">The ID of the message that holds the button.</param>
+    /// <returns>A request to execute.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="customId"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The custom ID is invalid.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An ID is zero.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public InteractionRequest Button(string customId, ulong user, ulong message)
+        => Component(customId, MessageComponents.Button, user, message, [], []);
+
+    /// <summary>Describes a choice in a string select of a message.</summary>
+    /// <remarks>
+    /// The message is checked as for <see cref="Button"/>. When the fake knows the message's components, the select menu must exist, be enabled,
+    /// offer each value, and the number of values must be within its <c>min_values</c> and <c>max_values</c>. NetCord reads the values in
+    /// <c>StringMenuInteraction.Data.SelectedValues</c>.
+    /// </remarks>
+    /// <param name="customId">The custom ID of the select menu, 1 to 100 characters.</param>
+    /// <param name="user">The ID of the user who chooses.</param>
+    /// <param name="message">The ID of the message that holds the select menu.</param>
+    /// <param name="values">The values of the chosen options, at most 25, without duplicates.</param>
+    /// <returns>A request to execute.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="customId"/> or <paramref name="values"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The custom ID or the values are invalid.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An ID is zero.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public InteractionRequest StringMenu(string customId, ulong user, ulong message, params string[] values)
+        => Component(customId, MessageComponents.StringSelect, user, message, InteractionArguments.ValidateValues(values, nameof(values)), []);
+
+    /// <summary>Describes a choice of users in a user select of a message.</summary>
+    /// <remarks>
+    /// Checked as <see cref="StringMenu"/>; each user must exist in the fake and is resolved in <c>data.resolved.users</c> (and
+    /// <c>members</c> in a guild). NetCord reads them in <c>UserMenuInteraction.Data.SelectedValues</c>.
+    /// </remarks>
+    /// <param name="customId">The custom ID of the select menu, 1 to 100 characters.</param>
+    /// <param name="user">The ID of the user who chooses.</param>
+    /// <param name="message">The ID of the message that holds the select menu.</param>
+    /// <param name="users">The IDs of the chosen users, at most 25, without duplicates.</param>
+    /// <returns>A request to execute.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="customId"/> or <paramref name="users"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The custom ID or the IDs are invalid.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An ID is zero.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public InteractionRequest UserMenu(string customId, ulong user, ulong message, params ulong[] users)
+        => Component(customId, MessageComponents.UserSelect, user, message, [], InteractionArguments.ValidateIds(users, nameof(users)));
+
+    /// <summary>Describes a choice of roles in a role select of a message.</summary>
+    /// <remarks>Checked as <see cref="StringMenu"/>; each role must be a role of the message's guild, resolved in <c>data.resolved.roles</c>.</remarks>
+    /// <param name="customId">The custom ID of the select menu, 1 to 100 characters.</param>
+    /// <param name="user">The ID of the user who chooses.</param>
+    /// <param name="message">The ID of the message that holds the select menu.</param>
+    /// <param name="roles">The IDs of the chosen roles, at most 25, without duplicates.</param>
+    /// <returns>A request to execute.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="customId"/> or <paramref name="roles"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The custom ID or the IDs are invalid.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An ID is zero.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public InteractionRequest RoleMenu(string customId, ulong user, ulong message, params ulong[] roles)
+        => Component(customId, MessageComponents.RoleSelect, user, message, [], InteractionArguments.ValidateIds(roles, nameof(roles)));
+
+    /// <summary>Describes a choice of users or roles in a mentionable select of a message.</summary>
+    /// <remarks>Checked as <see cref="StringMenu"/>; each ID is resolved as a user of the fake, otherwise as a role of the message's guild.</remarks>
+    /// <param name="customId">The custom ID of the select menu, 1 to 100 characters.</param>
+    /// <param name="user">The ID of the user who chooses.</param>
+    /// <param name="message">The ID of the message that holds the select menu.</param>
+    /// <param name="mentionables">The IDs of the chosen users or roles, at most 25, without duplicates.</param>
+    /// <returns>A request to execute.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="customId"/> or <paramref name="mentionables"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The custom ID or the IDs are invalid.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An ID is zero.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public InteractionRequest MentionableMenu(string customId, ulong user, ulong message, params ulong[] mentionables)
+        => Component(customId, MessageComponents.MentionableSelect, user, message, [], InteractionArguments.ValidateIds(mentionables, nameof(mentionables)));
+
+    /// <summary>Describes a choice of channels in a channel select of a message.</summary>
+    /// <remarks>
+    /// Checked as <see cref="StringMenu"/>; each channel must be a channel of the message's guild (in a DM, the DM itself) and, when the fake
+    /// knows the select menu, of one of its <c>channel_types</c>; resolved in <c>data.resolved.channels</c>.
+    /// </remarks>
+    /// <param name="customId">The custom ID of the select menu, 1 to 100 characters.</param>
+    /// <param name="user">The ID of the user who chooses.</param>
+    /// <param name="message">The ID of the message that holds the select menu.</param>
+    /// <param name="channels">The IDs of the chosen channels, at most 25, without duplicates.</param>
+    /// <returns>A request to execute.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="customId"/> or <paramref name="channels"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The custom ID or the IDs are invalid.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An ID is zero.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public InteractionRequest ChannelMenu(string customId, ulong user, ulong message, params ulong[] channels)
+        => Component(customId, MessageComponents.ChannelSelect, user, message, [], InteractionArguments.ValidateIds(channels, nameof(channels)));
+
+    /// <summary>Describes the submission of a modal not tied to a displayed one, to test a modal handler alone.</summary>
+    /// <remarks>
+    /// The modal is the request's: its fields are those its <c>With…</c> methods fill, in order, each wrapped in a <c>Label</c>. The channel gives
+    /// the context, checked as for <see cref="SlashCommand"/>. No message is sent: the bot cannot update one (callbacks 6 and 7 are refused with
+    /// <c>10008</c>).
+    /// </remarks>
+    /// <param name="customId">The custom ID of the modal, 1 to 100 characters.</param>
+    /// <param name="user">The ID of the user who submits.</param>
+    /// <param name="channel">The ID of the channel the modal was opened in.</param>
+    /// <returns>A request to fill and execute.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="customId"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The custom ID is invalid.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An ID is zero.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public ModalSubmitRequest ModalSubmit(string customId, ulong user, ulong channel)
+    {
+        _fake.ThrowIfDisposed();
+        return new ModalSubmitRequest(this, customId, user, channel);
+    }
+
+    /// <summary>Describes the submission of the modal a previous interaction showed (<c>InteractionCallback.Modal</c>).</summary>
+    /// <remarks>
+    /// The user who opened the modal submits it, in the same channel and with the same locale (unless <see cref="ModalSubmitRequest.WithLocale"/>
+    /// says otherwise); the fields are the modal's, checked against the <c>With…</c> calls at execution. When a component opened the modal, its
+    /// message is sent too, and the bot may update it. The modal may be submitted again, as a user does after a failed submission.
+    /// </remarks>
+    /// <param name="opened">The result of the interaction that answered with the modal.</param>
+    /// <returns>A request to fill and execute.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="opened"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="opened"/> shows no modal.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public ModalSubmitRequest ModalSubmit(InteractionResult opened)
+    {
+        _fake.ThrowIfDisposed();
+        return new ModalSubmitRequest(this, opened);
+    }
+
+    private ComponentRequest Component(
+        string customId, int componentType, ulong user, ulong message, System.Collections.Immutable.ImmutableArray<string> strings, System.Collections.Immutable.ImmutableArray<ulong> entities)
+    {
+        _fake.ThrowIfDisposed();
+        return new ComponentRequest(this, customId, componentType, user, message, strings, entities);
     }
 
     /// <summary>Creates the interaction of a request in the state and serializes its payload (the bytes of the three delivery paths).</summary>
@@ -334,7 +481,7 @@ public sealed class FakeDiscordInteractions
     {
         // The JSON the fake would answer, read back by NetCord: no mirror of NetCord's message model (ADR 0007, § 4).
         var bytes = JsonSerializer.SerializeToUtf8Bytes(
-            MessageWire.ToResponse(message, _fake.State.FindUser), FakeDiscordJsonContext.Default.MessageResponse);
+            InteractionMessageWire.ToResponse(message, _fake.State.FindUser), FakeDiscordJsonContext.Default.MessageResponse);
         var json = JsonSerializer.Deserialize(bytes, JsonMessageInfo)
             ?? throw new InvalidOperationException("NetCord read no message from the fake's payload.");
         return new RestMessage(json, client);

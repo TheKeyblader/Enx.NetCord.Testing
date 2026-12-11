@@ -1,5 +1,5 @@
 using System.Net;
-using Enx.NetCord.Testing.Rest.Routes.Messages;
+using Enx.NetCord.Testing.Rest.Routes.Interactions;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
 
@@ -71,7 +71,7 @@ internal static class WebhookRoutes
         }
 
         var message = outcome.Message ?? throw new InvalidOperationException("An accepted token route carries its message.");
-        return RestResult.Ok(MessageWire.ToResponse(message, request.State.FindUser), FakeDiscordJsonContext.Default.MessageResponse);
+        return RestResult.Ok(InteractionMessageWire.ToResponse(message, request.State.FindUser), FakeDiscordJsonContext.Default.MessageResponse);
     }
 
     /// <summary>Gets the catalog error of a refusal of a token-scoped route (statuses and codes: see <c>docs/parity/errors.md</c>).</summary>

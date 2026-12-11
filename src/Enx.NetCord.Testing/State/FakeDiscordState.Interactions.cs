@@ -240,9 +240,12 @@ internal sealed partial class FakeDiscordState
     {
         var now = ReadClock();
         var commandKey = (draft.CommandName, draft.CommandType);
-        var registered = FindRegisteredCommandUnderLock(draft.CommandType, draft.CommandName, draft.Guild?.Id);
+
+        // A component or a modal submission names no command: no data.id is looked up or allocated.
+        var isCommand = draft.InteractionType is InteractionKind.ApplicationCommand or InteractionKind.Autocomplete;
+        var registered = isCommand ? FindRegisteredCommandUnderLock(draft.CommandType, draft.CommandName, draft.Guild?.Id) : null;
         var commandId = registered?.Id ?? 0;
-        var knownCommand = registered is not null || _adHocCommandIds.TryGetValue(commandKey, out commandId);
+        var knownCommand = !isCommand || registered is not null || _adHocCommandIds.TryGetValue(commandKey, out commandId);
         if (!knownCommand)
         {
             commandId = ResolveNewId(null, now);
@@ -301,6 +304,8 @@ internal sealed partial class FakeDiscordState
             ordinal)
         {
             TargetId = draft.TargetId,
+            SourceMessageId = draft.SourceMessage?.Message.Id,
+            CustomId = draft.CustomId,
         };
 
         var leafOptions = options.ToImmutable();
@@ -318,13 +323,22 @@ internal sealed partial class FakeDiscordState
             guild is null ? null : SnapshotOf(guild),
             draft.AppPermissions,
             leafOptions,
-            draft.Resolved with { Attachments = interactionAttachments });
+            draft.Resolved with { Attachments = interactionAttachments })
+        {
+            SourceMessage = draft.SourceMessage,
+            Component = draft.Component,
+            ModalSubmit = draft.ModalSubmit,
+        };
 
         Publish(new InteractionCreated(NextChangeNumber(), creation));
         return creation;
     }
 
-    /// <summary>A command interaction whose request matched the state, ready to be committed by <see cref="CommitCommandInteractionUnderLock"/>.</summary>
+    /// <summary>
+    /// An interaction whose request matched the state, ready to be committed by <see cref="CommitCommandInteractionUnderLock"/>: a command (with
+    /// its command type and name), or a component or a modal submission (command type 0, no name, <see cref="CustomId"/> and their data). The
+    /// <see cref="Options"/> of a modal submission are its uploaded files, an attachment option per file named by its field.
+    /// </summary>
     private sealed record CommandInteractionDraft(
         int InteractionType,
         int CommandType,
@@ -341,7 +355,16 @@ internal sealed partial class FakeDiscordState
         ImmutableArray<InteractionOptionInput> Options,
         InteractionResolved Resolved,
         string Locale,
-        InteractionDelivery Delivery);
+        InteractionDelivery Delivery)
+    {
+        internal string? CustomId { get; init; }
+
+        internal ResolvedMessage? SourceMessage { get; init; }
+
+        internal ComponentInteractionData? Component { get; init; }
+
+        internal ModalSubmitData? ModalSubmit { get; init; }
+    }
 
     /// <summary>Looks an interaction up by ID: for tests and the interaction controls, never for a handler of <c>Rest/</c>.</summary>
     /// <param name="interactionId">The interaction ID.</param>
@@ -633,6 +656,9 @@ internal sealed partial class FakeDiscordState
             Tts = !deferred && (data?.Tts ?? false),
             Type = ResponseMessageType(interaction.Snapshot),
             Flags = flags,
+
+            // Known, even when none: a component interaction on this message is checked against them (M2-05).
+            Components = deferred ? MessageComponents.Empty : data?.Components ?? MessageComponents.Empty,
         };
         if (!deferred && data?.Embeds is { } embeds)
         {
@@ -684,6 +710,14 @@ internal sealed partial class FakeDiscordState
 
         var ephemeral = (message.Flags & EphemeralFlag) != 0;
         var deferred = input.Type == InteractionCallbackKind.DeferredUpdateMessage;
+        if (!deferred && input.Message is { } update && WouldUpdateBeEmpty(message, update))
+        {
+            // As an edit through the token or the channel routes: the message would show nothing (ADR 0007, § 5, content after the edit).
+            return Refuse(interaction, input, InteractionCallbackRefusal.EmptyMessage, elapsed);
+        }
+
+        // Allocated before anything is written: a fault of the generator leaves the interaction unacknowledged and the message as it was.
+        List<AttachmentValue> added = deferred || input.Message is not { } toUpload ? [] : AllocateAttachments(toUpload.Attachments, now);
         var callback = new InteractionCallbackValue(input.Type, input.Data, now, deferred, ephemeral, input.Entry);
         interaction.Callback = callback;
         interaction.ResponseMessageId = message.Id;
@@ -692,7 +726,7 @@ internal sealed partial class FakeDiscordState
         {
             // Nothing to write (a 6, or a 7 whose data is absent or null), but the message is still returned: the spec requires
             // resource.message for an UpdateMessageInteractionCallbackResponse (7), and the route reads response_message_loading from
-            // its stored flags (6 and 7). Exercised only once component requests exist (M2-05).
+            // its stored flags (6 and 7).
             return new InteractionCallbackOutcome(interaction.Snapshot, null, elapsed)
             {
                 Callback = callback,
@@ -714,10 +748,16 @@ internal sealed partial class FakeDiscordState
 
         if (data.RetainedAttachmentIds is { } retained)
         {
+            // An ID the message does not have keeps nothing, as for the channel and token edits (hypothesis, to confirm).
             message.Attachments.RemoveAll(a => !retained.Contains(a.Id));
         }
 
-        message.Attachments.AddRange(AllocateAttachments(data.Attachments, now));
+        message.Attachments.AddRange(added);
+        if (data.Components is { } components)
+        {
+            message.Components = components;
+        }
+
         if (data.Flags is { } flags)
         {
             message.Flags = (message.Flags & ~SuppressEmbedsFlag) | (flags & SuppressEmbedsFlag);
@@ -733,6 +773,28 @@ internal sealed partial class FakeDiscordState
             Message = snapshot,
             ResponseMessageId = message.Id,
         };
+    }
+
+    /// <summary>
+    /// Whether a callback 7 would leave the message with no content, embed, attachment or component, as the edits through the token and the
+    /// channel routes are refused (<c>50006</c>). An update that changes none of them is never refused.
+    /// </summary>
+    private static bool WouldUpdateBeEmpty(MessageEntity message, InteractionMessageData update)
+    {
+        var touches = update.ChangeContent || update.Embeds is not null || update.RetainedAttachmentIds is not null
+            || update.Attachments.Count > 0 || update.Components is not null;
+        if (!touches)
+        {
+            return false;
+        }
+
+        var content = update.ChangeContent ? update.Content ?? string.Empty : message.Content;
+        var embedCount = update.Embeds?.Count ?? message.Embeds.Count;
+        var keptCount = update.RetainedAttachmentIds is { } retained
+            ? message.Attachments.Count(attachment => retained.Contains(attachment.Id))
+            : message.Attachments.Count;
+        var components = update.Components ?? message.Components;
+        return content.Length == 0 && embedCount == 0 && keptCount + update.Attachments.Count == 0 && !MessageComponents.HasAny(components);
     }
 
     private static InteractionCallbackOutcome AcknowledgeUnderLock(

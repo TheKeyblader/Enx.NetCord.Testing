@@ -26,6 +26,13 @@ internal sealed class InteractionCreatePayload
     [JsonPropertyName("data")]
     public required InteractionDataPayload Data { get; init; }
 
+    /// <summary>
+    /// Gets the message of a component, or of the component that opened a submitted modal, as the interaction paths show it; omitted otherwise.
+    /// </summary>
+    [JsonPropertyName("message")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MessageResponse? Message { get; init; }
+
     /// <summary>Gets the partial guild the interaction was sent from, omitted outside a guild.</summary>
     [JsonPropertyName("guild")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -298,20 +305,47 @@ internal sealed class InteractionResolvedMemberPayload
     public string? CommunicationDisabledUntil { get; init; }
 }
 
-/// <summary>The <c>data</c> of an application command interaction.</summary>
+/// <summary>
+/// The <c>data</c> of an interaction: of an application command (<c>id</c>, <c>name</c>, <c>type</c>, <c>options</c>, <c>target_id</c>), of a
+/// message component (<c>custom_id</c>, <c>component_type</c>, <c>id</c> of the component, <c>values</c>) or of a modal submission
+/// (<c>custom_id</c>, <c>components</c>); <c>resolved</c> for all three. The fields of the other kinds are omitted.
+/// </summary>
 internal sealed class InteractionDataPayload
 {
-    /// <summary>Gets the ID of the invoked command.</summary>
+    /// <summary>Gets the ID of the invoked command (a snowflake string), or of the component in its message (an integer); omitted when unknown.</summary>
     [JsonPropertyName("id")]
-    public required string Id { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InteractionOptionValue? Id { get; init; }
 
-    /// <summary>Gets the name of the invoked command.</summary>
+    /// <summary>Gets the name of the invoked command, omitted for a component or a modal.</summary>
     [JsonPropertyName("name")]
-    public required string Name { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; init; }
 
-    /// <summary>Gets the type of the invoked command.</summary>
+    /// <summary>Gets the type of the invoked command, omitted for a component or a modal.</summary>
     [JsonPropertyName("type")]
-    public required int Type { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Type { get; init; }
+
+    /// <summary>Gets the <c>custom_id</c> of the component or of the modal, omitted for a command.</summary>
+    [JsonPropertyName("custom_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CustomId { get; init; }
+
+    /// <summary>Gets the type of the component, omitted for a command or a modal.</summary>
+    [JsonPropertyName("component_type")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ComponentType { get; init; }
+
+    /// <summary>Gets the chosen values of a select menu (always present for one), omitted for a button, a command or a modal.</summary>
+    [JsonPropertyName("values")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Values { get; init; }
+
+    /// <summary>Gets the submitted components of a modal, omitted otherwise.</summary>
+    [JsonPropertyName("components")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<InteractionModalComponentPayload>? Components { get; init; }
 
     /// <summary>Gets the entities the options name, omitted when they name none.</summary>
     [JsonPropertyName("resolved")]
@@ -332,6 +366,47 @@ internal sealed class InteractionDataPayload
     [JsonPropertyName("target_id")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TargetId { get; init; }
+}
+
+/// <summary>
+/// A submitted component of a modal (<c>components/reference.mdx</c>, "Interaction Response Structure"): a label with its <c>component</c>, a
+/// legacy action row with its <c>components</c>, a text display, or a field with its <c>value</c> (text input: string; radio group: string or
+/// <c>null</c>; checkbox: boolean) or <c>values</c> (select menus, checkbox group, file upload).
+/// </summary>
+internal sealed class InteractionModalComponentPayload
+{
+    /// <summary>Gets the component type.</summary>
+    [JsonPropertyName("type")]
+    public required int Type { get; init; }
+
+    /// <summary>Gets the component ID.</summary>
+    [JsonPropertyName("id")]
+    public required int Id { get; init; }
+
+    /// <summary>Gets the <c>custom_id</c> of a field, omitted otherwise.</summary>
+    [JsonPropertyName("custom_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CustomId { get; init; }
+
+    /// <summary>Gets the value of a text input, radio group or checkbox, omitted otherwise.</summary>
+    [JsonPropertyName("value")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InteractionOptionValue? Value { get; init; }
+
+    /// <summary>Gets the values of a select menu, checkbox group or file upload, omitted otherwise.</summary>
+    [JsonPropertyName("values")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Values { get; init; }
+
+    /// <summary>Gets the child of a label, omitted otherwise.</summary>
+    [JsonPropertyName("component")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InteractionModalComponentPayload? Component { get; init; }
+
+    /// <summary>Gets the children of a legacy action row, omitted otherwise.</summary>
+    [JsonPropertyName("components")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<InteractionModalComponentPayload>? Components { get; init; }
 }
 
 /// <summary>An option of the command data: a value, or a subcommand or group with nested options (<c>value</c> and <c>options</c> are exclusive).</summary>
@@ -402,6 +477,9 @@ internal enum InteractionOptionValueKind
     Integer,
     Number,
     Boolean,
+
+    /// <summary>An explicit JSON <c>null</c> (a radio group without a choice).</summary>
+    Null,
 }
 
 /// <summary>An option value of one JSON kind; snowflakes (users, channels, roles, attachments) are strings.</summary>
@@ -443,6 +521,9 @@ internal sealed class InteractionOptionValue
 
     /// <summary>Creates a boolean value.</summary>
     public static InteractionOptionValue OfBoolean(bool value) => new(InteractionOptionValueKind.Boolean, null, 0, 0, value);
+
+    /// <summary>Creates an explicit JSON <c>null</c>.</summary>
+    public static InteractionOptionValue OfNull() => new(InteractionOptionValueKind.Null, null, 0, 0, false);
 }
 
 /// <summary>Writes an <see cref="InteractionOptionValue"/> as the JSON kind it holds; the fake never reads it.</summary>
@@ -471,6 +552,9 @@ internal sealed class InteractionOptionValueConverter : JsonConverter<Interactio
                 break;
             case InteractionOptionValueKind.Boolean:
                 writer.WriteBooleanValue(value.Boolean);
+                break;
+            case InteractionOptionValueKind.Null:
+                writer.WriteNullValue();
                 break;
             default:
                 throw new InvalidOperationException($"Unknown option value kind {value.Kind}.");
