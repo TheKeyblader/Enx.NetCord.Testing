@@ -379,7 +379,7 @@ internal sealed class FakeGatewayServer
 
         // The initial GUILD_CREATE of each guild, with GUILDS only, numbered and retained like any dispatch: a RESUME replays them
         // (observed, UR-039). READY is not retained.
-        if (!EventIntents.Allows(GuildDispatches.GuildCreate, intents))
+        if (!EventIntents.Allows(GuildDispatches.GuildCreate, inGuild: true, intents))
         {
             return;
         }
@@ -623,7 +623,7 @@ internal sealed class FakeGatewayServer
                 if (session.Ended
                     || change.Number <= session.Bound
                     || !session.OwnsGuild(dispatch.GuildId)
-                    || !EventIntents.Allows(dispatch.EventName, session.Intents))
+                    || !EventIntents.Allows(dispatch.EventName, dispatch.GuildId is not null, session.Intents))
                 {
                     continue;
                 }

@@ -1103,6 +1103,54 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : accepter la cible éphémère et la projeter dans `resolved.messages` (forme observée).
 - **Réponse** : _(à remplir)_
 
+### UR-088 — Invitations : bornes, réutilisation, codes et events (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M4-REST-03 (`feat/M4-REST-03`, `7fd87a2`)
+- **Concerne** : `GET/POST /channels/{channel_id}/invites`, `GET /guilds/{guild_id}/invites`, `GET/DELETE /invites/{code}` (`rest.md`), `10006`, `10013`, `50001`, `50003`, `50024`, `50035`, `50109` (`errors.md`), `INVITE_CREATE`/`INVITE_DELETE` (`gateway.md`, à venir) ; tests `tests/Enx.NetCord.Testing.Tests/Rest/Invites/*`, `InvitesConformanceTests` ; tableau « Hypothèses » de [`state.md`](technical/state.md) (invitations)
+- **Hypothèse / décision** : `max_age` borné à 5184000 (spec) et non 604800 (`channel.mdx`) ; `POST` sans corps ⇒ 200 avec les défauts (`max_age` 86400) ; `unique` faux ⇒ réutilisation d'une invitation du même salon, même inviteur et mêmes réglages ; `GET /invites/{code}` sans métadonnées (`uses`, `max_uses`, `max_age`, `temporary`, `created_at`), listes avec ; catégorie ⇒ 400 `50024`, DM ⇒ 403 `50003`, `target_type` sur un salon texte ⇒ 400 `50024`, `target_type: 1` sans `target_user_id` ⇒ `BASE_TYPE_REQUIRED`, `target_user_id` inconnu ⇒ 404 `10013` ; `DELETE /invites/{code}` d'une guilde quittée ⇒ 403 `50001` ; invitation expirée ⇒ 404 `10006`, sans `INVITE_DELETE` ; suppression du salon ⇒ invitations retirées sans `INVITE_DELETE` (probablement faux) ; `approximate_presence_count` = 0.
+- **Procédure** : bot de test dans `$G1` avec un salon texte `$CH1`, un salon vocal et une catégorie, connecté à la Gateway avec l'intent `GUILD_INVITES`.
+  1. `POST /channels/$CH1/invites` avec `max_age` 604801, puis 5184000, puis 5184001.
+  2. `POST /channels/$CH1/invites` sans corps ; noter le statut et `max_age`.
+  3. Deux `POST {}` successifs : même `code` ? Idem avec `{"max_uses":3}` deux fois, puis avec `{"unique":true}`.
+  4. `GET /invites/<code>` et `GET /invites/<code>?with_counts=true` : champs de métadonnées présents ? `approximate_presence_count` ? Corps de `DELETE /invites/<code>`.
+  5. `POST` sur la catégorie ; `POST` et `GET` sur un DM ; `{"target_type":1}` sans `target_user_id` ; `{"target_type":1,"target_user_id":"1"}` ; `target_type` sur `$CH1`.
+  6. `DELETE /invites/<code d'une invitation de $G2>` (guilde quittée par le bot).
+  7. Invitation `max_age` 60 : `GET` après 61 s, events reçus ; supprimer un salon qui porte deux invitations : `INVITE_DELETE` reçus ?
+- **Résultat attendu** : comme l'hypothèse (1 : 200, 200, 400 `50035`).
+- **Si différent** : aligner `InviteValidators`, `FakeDiscordState.Invites.cs`, la purge de `RemoveChannelUnderLock`, les tests et les notes de parité (citer UR-088).
+- **Réponse** : _(à remplir)_
+
+### UR-089 — Le bot reçoit-il ses propres `TYPING_START` et réactions ? (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-03A (`feat/M3-03A`, `2a12032`)
+- **Concerne** : `TYPING_START`, `MESSAGE_REACTION_ADD`, `MESSAGE_REACTION_REMOVE` (`gateway.md`) ; `tests/Enx.NetCord.Testing.Tests/Gateway/ReactionDispatchTests`, `MessageDispatchTests` (typing)
+- **Hypothèse / décision** : oui, comme pour ses propres messages : le fake dispatche au bot les faits qu'il a lui-même produits par REST (`POST /channels/{id}/typing`, `PUT …/reactions/{emoji}/@me`).
+- **Procédure** : bot connecté avec `GUILD_MESSAGE_TYPING` et `GUILD_MESSAGE_REACTIONS` ; `POST /channels/$CH1/typing`, puis `PUT /channels/$CH1/messages/<id>/reactions/%F0%9F%91%8D/@me`, puis `DELETE` de la même réaction ; noter les dispatchs reçus dans les 10 s.
+- **Résultat attendu** : `TYPING_START` (avec `member`), `MESSAGE_REACTION_ADD`, `MESSAGE_REACTION_REMOVE` reçus par le bot.
+- **Si différent** : ne pas dispatcher au bot ses propres gestes (filtre par auteur dans la traduction), tests et notes de `gateway.md` citant UR-089.
+- **Réponse** : _(à remplir)_
+
+### UR-090 — API publique des composants et des modals soumis (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-05 (`feat/M2-05`, `bd5a8b2`) ; [ADR 0007](adr/0007-interaction-model.md)
+- **Concerne** : `discord.Interactions.Button/StringMenu/UserMenu/RoleMenu/MentionableMenu/ChannelMenu/ModalSubmit`, `ModalSubmitRequest` ; `interaction:3/*`, `interaction:5`, `rule:modal-origin`
+- **Hypothèse / décision** : signatures de l'ADR 0007 pour les builders ; noms hors ADR choisis pour les champs d'un modal : `WithUsers`, `WithRoles`, `WithMentionables`, `WithChannels`, `WithFile` (appel répété = fichier de plus), `WithRadioGroup(customId, string?)`, `WithCheckboxGroup`, `WithCheckbox`. `ModalSubmit(opened)` exige un callback 9 accepté (reprend utilisateur, salon, locale, message d'origine, contrôle les champs) ; `ModalSubmit(customId, user, channel)` reste libre (chaque champ enveloppé dans un `Label`) ; un même modal peut être soumis plusieurs fois.
+- **Réponse** : _(à remplir : valider ou demander un changement de noms / de règle)_
+
+### UR-091 — Composants : `id` attribués, champs renvoyés, callbacks 4 et 7 (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-05 (`feat/M2-05`)
+- **Concerne** : `component:1`, `component:2`, `callback:4`, `callback:7`, `50006`, `10008` ; tests `Button_IdsChosenByTheBot_AreKeptAndOthersSkipThem`, `Message_FromAButton_CreatesANewMessageOfTypeDefault`, `ComponentCallbackTests`
+- **Hypothèse / décision** : (1) Discord attribue un `id` à chaque composant sans `id`, dans l'ordre du document (parent avant enfants), en sautant les `id` déjà pris ; un menu sans `min_values`/`max_values` reçoit 1 ; un champ inconnu (`ComponentType` envoyé par NetCord) n'est pas renvoyé. (2) Une réponse 4 à un composant crée un message de type 0 (`DEFAULT`). (3) `UPDATE_MESSAGE` (7) qui viderait le message ⇒ 400 `50006` ; `attachments: [{id: <inconnu>}]` ⇒ ignoré, comme sur les deux autres éditions du fake (`PATCH /channels/{c}/messages/{m}` et `PATCH /webhooks/{app}/{token}/messages/@original`) ; la roadmap demandait un refus, que ni l'ADR 0007 § 5, ni la spec, ni fauxcord ne fixent ; 7 en réponse à un modal ouvert par une commande ⇒ 404 `10008`.
+- **Procédure** : bot de test dans `$G1` ; (1) envoyer un message avec une rangée de deux boutons sans `id`, dont l'un a `id: 1`, et un string select sans bornes ; relire le message (`GET`) : `id` de la rangée et du second bouton, `min_values`/`max_values` ; (2) cliquer un bouton, répondre par callback 4, relire le type du message ; (3) sur un message texte + bouton : callback 7 `{"content":"","components":[]}`, puis `{"attachments":[{"id":"1"}]}`, et le même corps sur `PATCH /channels/$CH1/messages/<id>` et sur `PATCH /webhooks/$APP/<token>/messages/@original` ; ouvrir un modal depuis une commande slash, le soumettre, répondre 7.
+- **Résultat attendu** : (1) rangée `id` 2, second bouton `id` 3, menus `1`/`1`, pas de `ComponentType` ; (2) type 0 ; (3) 400 `50006`, puis 200 (pièce jointe ignorée), puis 404 `10008`.
+- **Si différent** : ajuster `MessageComponents.Normalize`, `InteractionCallbackValidators`, les tests et les notes (citer UR-091).
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-087 — Cible d'une commande utilisateur sans lien avec le salon (`décision`)

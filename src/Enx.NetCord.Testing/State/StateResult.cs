@@ -160,6 +160,9 @@ internal enum StateFailureKind
 
     /// <summary>A scope already took 200 command creates in the last 24 hours (M2-07B): 400 <c>30034</c> (status and window are hypotheses).</summary>
     MaxDailyApplicationCommandCreates,
+
+    /// <summary>No live invite has this code, or it expired (M4-REST-03): 404 <c>10006</c>.</summary>
+    UnknownInvite,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>

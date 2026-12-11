@@ -1,0 +1,120 @@
+namespace Enx.NetCord.Testing.State;
+
+// The invites of M4-REST-03: the entity, its detached values, the facts and the inputs. The operations are in FakeDiscordState.Invites.cs.
+
+/// <summary>
+/// An invite to a guild channel, keyed by its code. It leaves the state when it is deleted, when it expires (the state forgets it the next
+/// time any invite operation runs) and when its channel is removed. Nothing accepts an invite yet, so <see cref="Uses"/> stays at zero.
+/// </summary>
+/// <param name="code">The invite code.</param>
+/// <param name="guildId">The guild.</param>
+/// <param name="channelId">The channel the invite points to.</param>
+/// <param name="inviterId">The user who created the invite, or <see langword="null"/> for none.</param>
+/// <param name="maxAge">The lifetime in seconds, 0 for never.</param>
+/// <param name="maxUses">The most uses, 0 for unlimited.</param>
+/// <param name="temporary">Whether the invite grants temporary membership.</param>
+/// <param name="createdAt">When the invite was created.</param>
+/// <param name="ordinal">The internal creation order.</param>
+internal sealed class InviteEntity(
+    string code, ulong guildId, ulong channelId, ulong? inviterId, int maxAge, int maxUses, bool temporary, DateTimeOffset createdAt, long ordinal)
+{
+    internal string Code { get; } = code;
+    internal ulong GuildId { get; } = guildId;
+    internal ulong ChannelId { get; } = channelId;
+    internal ulong? InviterId { get; } = inviterId;
+    internal int MaxAge { get; } = maxAge;
+    internal int MaxUses { get; } = maxUses;
+    internal bool Temporary { get; } = temporary;
+    internal DateTimeOffset CreatedAt { get; } = createdAt;
+    internal long Ordinal { get; } = ordinal;
+    internal int Uses { get; set; }
+    internal int? TargetType { get; set; }
+    internal ulong? TargetUserId { get; set; }
+    internal ulong? TargetApplicationId { get; set; }
+
+    /// <summary>Gets the instant the invite stops working, or <see langword="null"/> when it never expires.</summary>
+    internal DateTimeOffset? ExpiresAt => MaxAge == 0 ? null : CreatedAt.AddSeconds(MaxAge);
+
+    internal bool IsExpiredAt(DateTimeOffset now) => ExpiresAt is { } expiresAt && now >= expiresAt;
+
+    internal InviteSnapshot ToSnapshot() =>
+        new(Code, GuildId, ChannelId, InviterId, MaxAge, MaxUses, Temporary, Uses, CreatedAt, ExpiresAt, TargetType, TargetUserId, TargetApplicationId, Ordinal);
+}
+
+/// <summary>A detached invite.</summary>
+/// <param name="Code">The invite code.</param>
+/// <param name="GuildId">The guild.</param>
+/// <param name="ChannelId">The channel the invite points to.</param>
+/// <param name="InviterId">The user who created the invite, or <see langword="null"/> for none.</param>
+/// <param name="MaxAge">The lifetime in seconds, 0 for never.</param>
+/// <param name="MaxUses">The most uses, 0 for unlimited.</param>
+/// <param name="Temporary">Whether the invite grants temporary membership.</param>
+/// <param name="Uses">How many times the invite was used.</param>
+/// <param name="CreatedAt">When the invite was created.</param>
+/// <param name="ExpiresAt">When the invite stops working, or <see langword="null"/> for never.</param>
+/// <param name="TargetType">The type of target (1 stream, 2 embedded application), or <see langword="null"/> for none.</param>
+/// <param name="TargetUserId">The user whose stream the invite shows, or <see langword="null"/>.</param>
+/// <param name="TargetApplicationId">The embedded application the invite opens, or <see langword="null"/>.</param>
+/// <param name="Ordinal">The internal creation order.</param>
+internal sealed record InviteSnapshot(
+    string Code,
+    ulong GuildId,
+    ulong ChannelId,
+    ulong? InviterId,
+    int MaxAge,
+    int MaxUses,
+    bool Temporary,
+    int Uses,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? ExpiresAt,
+    int? TargetType,
+    ulong? TargetUserId,
+    ulong? TargetApplicationId,
+    long Ordinal);
+
+/// <summary>An invite with what the invite routes render of it: its guild, its channel, its inviter, its target user and the member count, taken under one lock.</summary>
+/// <param name="Invite">The invite.</param>
+/// <param name="Guild">The guild.</param>
+/// <param name="Channel">The channel.</param>
+/// <param name="Inviter">The inviter, or <see langword="null"/>.</param>
+/// <param name="TargetUser">The target user, or <see langword="null"/>.</param>
+/// <param name="MemberCount">The number of members of the guild.</param>
+internal sealed record InviteDetails(
+    InviteSnapshot Invite, GuildSnapshot Guild, ChannelSnapshot Channel, UserSnapshot? Inviter, UserSnapshot? TargetUser, int MemberCount);
+
+/// <summary>
+/// An invite was created (the Gateway turns it into <c>INVITE_CREATE</c>, M3-03). Not committed when the request reused an existing invite.
+/// </summary>
+/// <param name="Number">The change number.</param>
+/// <param name="Invite">The invite.</param>
+/// <param name="Inviter">The inviter, or <see langword="null"/>.</param>
+internal sealed record InviteCreated(long Number, InviteSnapshot Invite, UserSnapshot? Inviter) : StateChange(Number);
+
+/// <summary>
+/// An invite was deleted by <c>DELETE /invites/{code}</c> (the Gateway turns it into <c>INVITE_DELETE</c>, M3-03). An invite that expires or
+/// that leaves with its channel is not announced (hypothesis, to confirm: <c>docs/parity/rest.md</c>, <c>DELETE /invites/{code}</c>).
+/// </summary>
+/// <param name="Number">The change number.</param>
+/// <param name="Invite">The invite as it was.</param>
+internal sealed record InviteDeleted(long Number, InviteSnapshot Invite) : StateChange(Number);
+
+/// <summary>A request to create an invite for a guild channel.</summary>
+/// <param name="ChannelId">The channel.</param>
+/// <param name="InviterId">The user who creates the invite (the bot, from REST).</param>
+/// <param name="MaxAge">The lifetime in seconds (0 for never).</param>
+/// <param name="MaxUses">The most uses (0 for unlimited).</param>
+/// <param name="Temporary">Whether the invite grants temporary membership.</param>
+/// <param name="Unique">Whether to create a new invite rather than reuse a similar one.</param>
+/// <param name="TargetType">The type of target (1 or 2), or <see langword="null"/> for none.</param>
+/// <param name="TargetUserId">The user whose stream the invite shows (target type 1).</param>
+/// <param name="TargetApplicationId">The embedded application the invite opens (target type 2).</param>
+internal sealed record CreateInviteInput(
+    ulong ChannelId,
+    ulong InviterId,
+    int MaxAge = FakeDiscordState.DefaultInviteMaxAge,
+    int MaxUses = 0,
+    bool Temporary = false,
+    bool Unique = false,
+    int? TargetType = null,
+    ulong? TargetUserId = null,
+    ulong? TargetApplicationId = null);

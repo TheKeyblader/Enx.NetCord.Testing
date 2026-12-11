@@ -522,6 +522,9 @@ internal sealed partial class FakeDiscordState
             }
         }
 
+        // The invites of the channel leave with it, without a fact (M4-REST-03; INVITE_DELETE on a channel deletion is to confirm).
+        RemoveInvitesOfChannelUnderLock(channel.Id);
+
         _channels.Remove(channel.Id);
         if (channel.GuildId is { } guildId && _guilds.TryGetValue(guildId, out var guild))
         {

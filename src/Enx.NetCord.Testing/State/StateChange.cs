@@ -44,15 +44,30 @@ internal sealed record BotJoinedGuild(long Number, GuildProjection Guild) : Stat
 /// <summary>A guild changed (name, description, settings…); the snapshot is the guild after the change (the Gateway turns it into <c>GUILD_UPDATE</c>).</summary>
 internal sealed record GuildUpdated(long Number, GuildSnapshot Guild) : StateChange(Number);
 
-internal sealed record ChannelCreated(long Number, ChannelSnapshot Channel) : StateChange(Number);
+/// <summary>
+/// A channel was created (the Gateway turns a guild channel or a group DM into <c>CHANNEL_CREATE</c>, and ignores a 1:1 DM).
+/// </summary>
+internal sealed record ChannelCreated(long Number, ChannelSnapshot Channel) : StateChange(Number)
+{
+    /// <summary>Gets the recipients of a group DM, in the channel's order (attached at publication, <c>WithGatewayContextUnderLock</c>); empty otherwise.</summary>
+    internal ImmutableArray<UserSnapshot> Recipients { get; init; } = [];
+}
 
 /// <summary>A guild channel changed; the snapshot is the channel after the change (the Gateway turns it into <c>CHANNEL_UPDATE</c>).</summary>
-internal sealed record ChannelUpdated(long Number, ChannelSnapshot Channel) : StateChange(Number);
+internal sealed record ChannelUpdated(long Number, ChannelSnapshot Channel) : StateChange(Number)
+{
+    /// <summary>Gets the recipients of a group DM, in the channel's order (attached at publication, <c>WithGatewayContextUnderLock</c>); empty otherwise.</summary>
+    internal ImmutableArray<UserSnapshot> Recipients { get; init; } = [];
+}
 
 /// <summary>
 /// A guild channel was deleted, or the bot left a group DM; the snapshot is the channel as it was (the Gateway turns it into <c>CHANNEL_DELETE</c>).
 /// </summary>
-internal sealed record ChannelDeleted(long Number, ChannelSnapshot Channel) : StateChange(Number);
+internal sealed record ChannelDeleted(long Number, ChannelSnapshot Channel) : StateChange(Number)
+{
+    /// <summary>Gets the recipients of a group DM, in the channel's order (attached at publication, <c>WithGatewayContextUnderLock</c>); empty otherwise.</summary>
+    internal ImmutableArray<UserSnapshot> Recipients { get; init; } = [];
+}
 
 /// <summary>
 /// A user other than the bot left or was removed from a group DM (ADR 0014, § 5); the channel is the one after the removal. Discord documents
@@ -79,17 +94,41 @@ internal sealed record MemberUpdated(long Number, MemberSnapshot Member, UserSna
 /// <summary>A member left or was removed; the snapshot is the member as it was (the Gateway turns it into <c>GUILD_MEMBER_REMOVE</c>).</summary>
 internal sealed record MemberRemoved(long Number, MemberSnapshot Member, UserSnapshot User) : StateChange(Number);
 
+/// <summary>A message was created (the Gateway turns it into <c>MESSAGE_CREATE</c>).</summary>
 internal sealed record MessageCreated(
     long Number,
     MessageSnapshot Message,
     UserSnapshot Author,
-    MemberSnapshot? AuthorMember) : StateChange(Number);
+    MemberSnapshot? AuthorMember) : StateChange(Number)
+{
+    /// <summary>Gets the users the message names besides its author, and their memberships (attached at publication, <c>WithGatewayContextUnderLock</c>).</summary>
+    internal MessageUsers Users { get; init; } = MessageUsers.Empty;
+}
 
+/// <summary>A message changed: edit, pin, unpin, crosspost… (the Gateway turns it into <c>MESSAGE_UPDATE</c>).</summary>
 internal sealed record MessageEdited(
     long Number,
     MessageSnapshot Message,
     UserSnapshot Author,
-    MemberSnapshot? AuthorMember) : StateChange(Number);
+    MemberSnapshot? AuthorMember) : StateChange(Number)
+{
+    /// <summary>Gets the users the message names besides its author, and their memberships (attached at publication, <c>WithGatewayContextUnderLock</c>).</summary>
+    internal MessageUsers Users { get; init; } = MessageUsers.Empty;
+}
+
+/// <summary>
+/// The users a message names besides its author (mentions, and the author and mentions of the replied-to message), with their membership in
+/// the message's guild: what a Gateway message payload needs (<c>mentions</c> with a partial <c>member</c>) and the fact alone does not carry.
+/// Attached by the state when it publishes the fact to the Gateway (<c>FakeDiscordState.WithGatewayContextUnderLock</c>), so the translation
+/// never reads the state.
+/// </summary>
+/// <param name="Users">The users, without duplicates.</param>
+/// <param name="Members">The memberships of those users in the message's guild; empty in a DM.</param>
+internal sealed record MessageUsers(ImmutableArray<UserSnapshot> Users, ImmutableArray<MemberSnapshot> Members)
+{
+    /// <summary>Gets the value of a fact nothing was attached to.</summary>
+    internal static MessageUsers Empty { get; } = new([], []);
+}
 
 /// <summary>
 /// A message was deleted (the Gateway turns it into <c>MESSAGE_DELETE</c>). <see cref="IsEphemeral"/> tells an ephemeral interaction message

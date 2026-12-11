@@ -204,6 +204,35 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   d'une ressource déjà créée à la même milliseconde (`IdAt(Now, 1)` entre en collision avec l'ID de la guilde
   seedée : décaler d'une minute).
 
+**Invitations** (`Rest/Routes/Invites/`, `State/Invites.cs`, `FakeDiscordState.Invites.cs`)
+
+Modèle, ordre des refus et messages : [`state.md`](../../../docs/technical/state.md), « Invitations » ;
+champs et ordre : [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Invitations ».
+
+- **Ressource adressée par une clé qui n'est pas un ID** (`/invites/{code}`) : le validateur ne lit pas de
+  snowflake, le code est une chaîne opaque que l'état cherche (`UnknownInvite`). Un code n'est jamais un `50035`.
+- **Lecture publique** (inventaire `Bot | Anonymous`) : l'opération d'état prend quand même un `StateCaller`
+  (règle d'isolation de `RestIsolationTests`) mais ne s'en sert pas pour restreindre ; test avec
+  `discord.CreateAnonymousRestClient()`.
+- **Valeur dérivée du générateur de Snowflakes, jamais `Random`** : un identifiant qui n'est pas un snowflake
+  (code d'invitation) se tire de `ResolveNewId(null, now)` (+ `_assigned.Add`) puis se mélange ; deux fakes
+  identiques donnent la même suite, et un refus n'a rien alloué (les contrôles précèdent l'allocation).
+- **Expiration sans minuteur** : une entité qui expire est oubliée paresseusement par une purge appelée au début de
+  chaque opération de la famille, avec **la même** lecture d'horloge (`PurgeExpiredInvitesUnderLock(now)`), sans fait
+  (hypothèse : Discord n'annonce pas l'expiration). Tests : `FakeTimeProvider` + `clock.Advance` à la seconde
+  près (`InvitesTestSupport.CreateWithClock`).
+- **Entité rattachée à un salon** : la purger dans `RemoveChannelUnderLock` (jamais dans `DeleteChannel`), sans
+  fait, comme les messages ; toute nouvelle entité par salon (webhooks de salon, threads…) en fait autant.
+- **Corps absent = défauts** quand NetCord n'envoie pas de corps sans propriétés (`CreateGuildChannelInviteAsync(id)`),
+  bien que la doc exige `{}` : tester par le vrai appel **et** par un `SendRequestAsync` brut. Un corps multipart
+  non servi répond `50109`.
+- **Réutilisation d'une ressource « similaire »** : décidée sous le verrou **avant** d'allouer, rend la ressource
+  existante sans fait ; `unique: true` la désactive.
+- NetCord : `GetInviteAsync` écrit toujours `?with_counts=…&with_expiration=…` (`with_expiration` n'est pas dans
+  la spec : ignoré) ; `RestInvite.Uses/MaxUses/Temporary/CreatedAt` sont `null` quand la réponse omet les
+  métadonnées ; `GetGuildChannelInvitesAsync` rend une `IReadOnlyList`, `GetGuildInvitesAsync` un `IEnumerable` ;
+  une guilde seedée compte le bot **et** le propriétaire comme membres.
+
 **Gestes de tiers par le seed** (amendement 04F de l'ADR 0004)
 
 - Un geste que le bot ne peut pas faire (retirer un membre, épingler au nom d'un autre) est une méthode de

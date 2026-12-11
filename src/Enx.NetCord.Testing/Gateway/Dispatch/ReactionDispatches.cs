@@ -1,0 +1,94 @@
+using Enx.NetCord.Testing.State;
+
+namespace Enx.NetCord.Testing.Gateway.Dispatch;
+
+/// <summary>
+/// The reaction dispatches (<c>gateway-events.mdx</c>, « Message Reaction Add / Remove / Remove All / Remove Emoji »), under
+/// <c>GUILD_MESSAGE_REACTIONS</c> in a guild and <c>DIRECT_MESSAGE_REACTIONS</c> in a DM (<see cref="EventIntents"/>).
+/// </summary>
+internal static class ReactionDispatches
+{
+    /// <summary>The event of an added reaction.</summary>
+    public const string MessageReactionAdd = "MESSAGE_REACTION_ADD";
+
+    /// <summary>The event of a removed reaction.</summary>
+    public const string MessageReactionRemove = "MESSAGE_REACTION_REMOVE";
+
+    /// <summary>The event of every reaction removed from a message.</summary>
+    public const string MessageReactionRemoveAll = "MESSAGE_REACTION_REMOVE_ALL";
+
+    /// <summary>The event of every reaction of one emoji removed from a message.</summary>
+    public const string MessageReactionRemoveEmoji = "MESSAGE_REACTION_REMOVE_EMOJI";
+
+    /// <summary>Translates an added reaction: <c>member</c> (with its user) in a guild, <c>message_author_id</c>, <c>burst_colors</c> empty.</summary>
+    /// <param name="added">The fact.</param>
+    /// <returns>The dispatch.</returns>
+    public static GatewayDispatch AddOf(ReactionAdded added)
+    {
+        var payload = new MessageReactionAddPayload
+        {
+            UserId = DispatchJson.Id(added.UserId),
+            ChannelId = DispatchJson.Id(added.ChannelId),
+            MessageId = DispatchJson.Id(added.MessageId),
+            GuildId = DispatchJson.OptionalId(added.GuildId),
+            Member = DispatchJson.FullMember(added.GuildId, added.Member, added.User),
+            Emoji = Emoji(added.Emoji),
+            MessageAuthorId = DispatchJson.Id(added.MessageAuthorId),
+            Burst = added.Burst,
+            BurstColors = [],
+            Type = added.Burst ? 1 : 0,
+        };
+        return new(MessageReactionAdd, added.GuildId, GatewayFrames.Serialize(payload, GatewayJsonContext.Default.MessageReactionAddPayload));
+    }
+
+    /// <summary>Translates a removed reaction.</summary>
+    /// <param name="removed">The fact.</param>
+    /// <returns>The dispatch.</returns>
+    public static GatewayDispatch RemoveOf(ReactionRemoved removed)
+    {
+        var payload = new MessageReactionRemovePayload
+        {
+            UserId = DispatchJson.Id(removed.UserId),
+            ChannelId = DispatchJson.Id(removed.ChannelId),
+            MessageId = DispatchJson.Id(removed.MessageId),
+            GuildId = DispatchJson.OptionalId(removed.GuildId),
+            Emoji = Emoji(removed.Emoji),
+            Burst = removed.Burst,
+            Type = removed.Burst ? 1 : 0,
+        };
+        return new(MessageReactionRemove, removed.GuildId, GatewayFrames.Serialize(payload, GatewayJsonContext.Default.MessageReactionRemovePayload));
+    }
+
+    /// <summary>Translates every reaction removed from a message.</summary>
+    /// <param name="cleared">The fact.</param>
+    /// <returns>The dispatch.</returns>
+    public static GatewayDispatch RemoveAllOf(ReactionsCleared cleared)
+    {
+        var payload = new MessageReactionRemoveAllPayload
+        {
+            ChannelId = DispatchJson.Id(cleared.ChannelId),
+            MessageId = DispatchJson.Id(cleared.MessageId),
+            GuildId = DispatchJson.OptionalId(cleared.GuildId),
+        };
+        return new(
+            MessageReactionRemoveAll, cleared.GuildId, GatewayFrames.Serialize(payload, GatewayJsonContext.Default.MessageReactionRemoveAllPayload));
+    }
+
+    /// <summary>Translates every reaction of one emoji removed from a message.</summary>
+    /// <param name="cleared">The fact.</param>
+    /// <returns>The dispatch.</returns>
+    public static GatewayDispatch RemoveEmojiOf(ReactionEmojiCleared cleared)
+    {
+        var payload = new MessageReactionRemoveEmojiPayload
+        {
+            ChannelId = DispatchJson.Id(cleared.ChannelId),
+            GuildId = DispatchJson.OptionalId(cleared.GuildId),
+            MessageId = DispatchJson.Id(cleared.MessageId),
+            Emoji = Emoji(cleared.Emoji),
+        };
+        return new(
+            MessageReactionRemoveEmoji, cleared.GuildId, GatewayFrames.Serialize(payload, GatewayJsonContext.Default.MessageReactionRemoveEmojiPayload));
+    }
+
+    private static PartialEmojiPayload Emoji(ReactionEmoji emoji) => new() { Id = DispatchJson.OptionalId(emoji.Id), Name = emoji.Name };
+}

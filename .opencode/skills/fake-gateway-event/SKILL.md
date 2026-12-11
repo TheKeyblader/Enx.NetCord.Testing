@@ -31,12 +31,18 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
 - **Traduction** : `Dispatch/GatewayDispatches.Translate(StateChange)`, fonction **pure** (fait →
   zéro, un ou plusieurs `GatewayDispatch(EventName, GuildId, Data)`) ; un fichier
   `Dispatch/<Domaine>Dispatches.cs` par domaine, appelé depuis `Translate`. Ne relis **jamais**
-  l'état pour traduire : le fait porte ce qu'il faut (s'il manque une donnée, enrichis le fait,
-  côté `State/`).
+  l'état pour traduire : le fait porte ce qu'il faut. S'il manque une donnée que le payload nomme
+  (utilisateur d'un `member`, mentionnés, destinataires…), ajoute au fait une propriété `init` et
+  remplis-la dans `FakeDiscordState.WithGatewayContextUnderLock` (`State/FakeDiscordState.GatewayContext.cs`),
+  le seul point qui complète un fait mis en file pour la Gateway : ne touche pas aux opérations qui
+  le publient (`state.md`, « Contexte Gateway d'un fait »).
+- **Guilde du dispatch** : `GatewayDispatch.GuildId` décide l'adhésion, le shard **et** l'intent
+  (guilde ou DM). Un dispatch qui part sans guilde (DM, group DM, message éphémère, `USER_UPDATE`) a
+  `GuildId` nul, même si le fait a une guilde (éphémère : `guild_id` absent du `d` aussi).
 - **Filtres** : n'en réimplémente aucun dans une traduction ; ils s'appliquent en un seul endroit
   de la pompe (`ProcessFactUnderLock`). Pour l'intent, ajoute l'event à la table `EventIntents`
-  (`RequiredFor`), jamais un test d'intent dans la traduction ; `MESSAGE_CONTENT` s'y ajoutera
-  (`gateway.md`, « À implémenter »).
+  (`RequiredFor(nom, inGuild)` : intent de guilde ou de DM selon `GuildId`), jamais un test d'intent
+  dans la traduction ; `MESSAGE_CONTENT` s'y ajoutera (`gateway.md`, « À implémenter »).
 - **`d` qui dépend de la session** (intents, `large_threshold`…) : `GatewayDispatch.Shaped(nom,
   guilde, shape => …)` ; la pompe appelle la fonction une fois par `GatewaySessionShape` distincte.
   Ajoute à `GatewaySessionShape` tout paramètre d'`IDENTIFY` nouveau qui change un payload, et à
@@ -45,8 +51,14 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
   `GUILD_CREATE`) s'écrit par **une** fonction (`GuildDispatches.WriteGuildCreate`) appelée par la
   traduction et par `Identify`, depuis une projection de l'état (`GuildProjection`), jamais deux
   sérialisations.
-- **Payloads `d`** : DTO internes + `GatewayJsonContext` (source-generated) ; l'enveloppe
-  `{t, s, op, d}` vient de `GatewayFrames`, ne l'écris pas à la main.
+- **Payloads `d`** : DTO internes + `GatewayJsonContext` (source-generated,
+  `Dispatch/DispatchPayloads.cs`) ; l'enveloppe `{t, s, op, d}` vient de `GatewayFrames`, ne l'écris
+  pas à la main. Un `d` qui est une ressource REST (salon, message, utilisateur) réutilise le DTO et le
+  `*Wire` de la route REST ; s'il faut des champs en plus (`guild_id`, `member` partiel…), sérialise le
+  DTO puis `DispatchJson.CopyProperties(writer, json, exclus…)` et ajoute les champs (exemple :
+  `MessageDispatches.WriteMessage`), jamais une seconde projection. Un champ facultatif (`guild_id?`)
+  est omis (`JsonIgnore WhenWritingNull`) ; un champ nullable documenté (`last_pin_timestamp`) est écrit
+  `null`.
 - **Verrous** : verrou Gateway (`FakeGatewayServer.Gate`) **puis** verrou de l'état, jamais
   l'inverse. Sous `Gate` : ni `await`, ni appel à NetCord ou au test ; toute tâche complétée pour
   un tiers l'est avec `RunContinuationsAsynchronously`.
@@ -58,7 +70,8 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
 Configuration des clients (ce que le fake remplace, ce qu'il garde) : `gateway.md` (« Fabriques »).
 Barrières et leurs garanties : `gateway.md` (« Barrières »).
 
-- `discord.CreateGatewayClient(new() { Intents = … })` / `CreateShardedGatewayClient(new() { TotalShardCount = 2 })`.
+- `discord.CreateGatewayClient(new() { Intents = … })` / `CreateShardedGatewayClient(new() { TotalShardCount = 2 })` ;
+  un client shardé prend ses intents par `IntentsFactory = _ => …` (pas de propriété `Intents`).
 - Toute propriété ajoutée par NetCord à `GatewayClientConfiguration`,
   `ShardedGatewayClientConfiguration` ou `RestClientConfiguration` fait échouer
   `GatewayConfigurationTests` : l'ajouter à `GatewayClientFactory` puis à la liste du test.
@@ -98,9 +111,9 @@ public async Task MessageCreate_AfterRestSend_IsReceivedByGatewayClient()
 }
 ```
 
-Couvrir aussi : event **non** reçu sans l'intent ; `content` vide sans `MessageContent` ;
-mauvais shard ⇒ non reçu (IDs de guilde explicites : `(ms << 22)`, la milliseconde fixe le shard,
-cf. `ShardedGatewayClientTests`).
+Couvrir aussi : event **non** reçu sans l'intent (de guilde **et** de DM quand l'event a les deux) ;
+`content` vide sans `MessageContent` (M3-04) ; mauvais shard ⇒ non reçu (IDs de guilde explicites :
+`(ms << 22)`, la milliseconde fixe le shard, cf. `ShardedGatewayClientTests`) ; DM ⇒ shard 0.
 
 Pièges et conventions de test :
 
@@ -125,6 +138,17 @@ Pièges et conventions de test :
   ou se passe de guilde, plutôt que de supposer `s = 1`.
 - **Arrivée du bot** : `guild.Member(discord.ApplicationId)` publie `MemberAdded` **puis**
   `BotJoinedGuild` ; un test d'état qui draine les faits en voit deux.
+- **Forme brute d'un `d`** (noms de champs, `null` écrit ou omis, format d'horodatage) : session brute
+  `DispatchTestSupport.IdentifyRawAsync(discord, intents)` puis `ReceiveDispatchAsync(connection, "EVENT")`
+  (saute les autres frames), le geste passant par `discord.CreateRestClient()` ou le seed. **Pas de
+  `FlushAsync`** tant qu'une connexion brute a des frames non lues : la barrière la compte comme occupée et
+  attendrait jusqu'à l'annulation. Le comportement côté NetCord (handler, cache) se teste, lui, avec le vrai
+  client.
+- **Seed et compteurs** : depuis M3-03A, les gestes du seed sur les messages (message, pin, réaction)
+  produisent des dispatchs ; un test qui compte `SequenceNumber` en tient compte (cf. `GatewayPumpTests`).
+- **Message éphémère** : le provoquer par `discord.Interactions.SlashCommand(...).ExecuteAsync(i =>
+  i.SendResponseAsync(InteractionCallback.Message(new() { Flags = MessageFlags.Ephemeral, … })))` ; il
+  n'arrive qu'avec `DIRECT_MESSAGES`, sans `guild_id`, sur le shard 0.
 
 ## 5. Parité
 

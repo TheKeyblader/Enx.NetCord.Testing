@@ -7,7 +7,8 @@ namespace Enx.NetCord.Testing.Tests.Gateway;
 
 /// <summary>
 /// M3-01: the fact pump reads every kind of <see cref="StateChange"/> without throwing, including the facts it does not translate
-/// yet (commands of M2-07, seed removal and pin of M1-06B): their dispatches come with M3-03. No row of <c>docs/parity</c>.
+/// yet (commands of M2-07, seed removal of M1-06B): their dispatches come with M3-03B. The message and pin facts are translated since
+/// M3-03A. No row of <c>docs/parity</c>.
 /// </summary>
 public sealed class GatewayPumpTests
 {
@@ -45,6 +46,9 @@ public sealed class GatewayPumpTests
 
         Assert.Equal(WebSocketStatus.Ready, client.Status);
         Assert.Equal(2, afterHandshake);
-        Assert.Equal(afterHandshake, client.SequenceNumber); // none of these facts is translated yet (M3-03)
+
+        // Translated since M3-03A: MESSAGE_CREATE of the message, then the pin's MESSAGE_UPDATE, CHANNEL_PINS_UPDATE and the system message's
+        // MESSAGE_CREATE (their order is not asserted here). The command and member facts are not translated yet (M3-03B).
+        Assert.Equal(afterHandshake + 4, client.SequenceNumber);
     }
 }
