@@ -5,5 +5,6 @@
   <ItemGroup>
     <ProjectReference Include="../Enx.NetCord.Testing/Enx.NetCord.Testing.csproj" />
     <PackageReference Include="NetCord.Services" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
   </ItemGroup>
 </Project>

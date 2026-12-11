@@ -5,202 +5,197 @@
 > cœur qu'il compose (requêtes, `InteractionResult`, règles) dans
 > [`interactions.md`](interactions.md) et l'[ADR 0007](../adr/0007-interaction-model.md).
 >
-> **Rien n'est livré.** Le projet `Enx.NetCord.Testing.Services` ne contient que son `.csproj`.
-> Tout ce qui suit est **à implémenter** : M2-08 (commandes d'application), M2-09 (composants et
-> modals), M3-09 (commandes texte). Ce fichier fixe le modèle interne et les consignes ; l'API
-> publique est celle de l'ADR 0008 (section « API publique proposée »).
+> **Livré : M2-08** (commandes d'application, autocomplétion, DI, enregistrement). **À implémenter** :
+> M2-09 (composants et modals), M3-09 (commandes texte). L'API publique est celle de l'ADR 0008
+> (section « API publique proposée »), sans les surcharges de composants (M2-09).
 
 ## Dépendances et préalables
 
 - Package : `Enx.NetCord.Testing`, `NetCord.Services`, `Microsoft.Extensions.DependencyInjection.Abstractions`
-  (seule, à ajouter à `Directory.Packages.props`). Ni le conteneur, ni un framework de test. Pas
-  d'`InternalsVisibleTo` depuis le cœur : tout passe par l'API publique de l'ADR 0007.
-- **M2-07** (livré) : le `PUT` global et le `PUT` de guilde des commandes rendent les commandes
-  dans l'ordre reçu (NetCord associe la réponse aux commandes par position).
-- **M2-02** (livré), **M2-04** (commandes user et message, autocomplétion), **M2-05** (composants,
-  modals), **M2-12** (livré : `CreateGatewayClient`).
-- **M2-10** conditionne `context.Guild` en transport `Gateway` ; **M2-11** rend utilisable le
-  stockage par `data.id` de NetCord et valide les requêtes contre le registre.
-- `ServiceExecutionResult`, `FakeDiscordServicesBuilder`, `FakeDiscordServices` : constructeurs non
-  publics.
+  (seule ; ni le conteneur, ni un framework de test), version centrale dans `Directory.Packages.props`.
+- Pas d'`InternalsVisibleTo` depuis le cœur : le harnais n'utilise que l'API publique (`FakeDiscord.CreateGatewayClient`,
+  `CreateRestClient`, `ApplicationId`, `InteractionRequest.ExecuteAsync`, `InteractionExecutionOptions`).
+- **M2-07** (livré) : les `PUT` de commandes rendent les commandes dans l'ordre reçu (NetCord associe
+  la réponse par position). **M2-10** conditionne `context.Guild` en transport `Gateway` ; **M2-11**
+  validera les requêtes contre le registre.
 
 ## Seams de NetCord vérifiés
 
-`NetCord.Services` @ `main` `bb5f4e13` (paquet `1.0.0-beta.30`) :
+`NetCord.Services` du paquet `1.0.0-beta.30` = `bb5f4e13` (aucun écart avec `main` @ `92e737c` sous
+`NetCord.Services/`) :
 
 | Seam | Détail utile |
 | --- | --- |
 | `ApplicationCommandService<TContext>`, variante `<TContext, TAutocompleteContext>` | constructeur public à configuration facultative ; `ExecuteAsync(context, serviceProvider?)` rend un `ValueTask<IExecutionResult>` et **attrape toute exception** en `ExecutionExceptionResult` ; `ExecuteAutocompleteAsync` n'existe que sur la variante à deux paramètres |
 | `ComponentInteractionService<TContext>`, `CommandService<TContext>` | idem (`ExecuteAsync` attrape) |
 | `AddModule<T>()` | porte `DynamicallyAccessedMembers` ; `AddModules(Assembly)` porte `RequiresUnreferencedCode` ; **le harnais n'en appelle aucun** |
-| builders de délégués | `AddSlashCommand(SlashCommandBuilder)`, `AddUserCommand`, `AddMessageCommand`, `AddComponentInteraction(ComponentInteractionBuilder)` ; `host.AddSlashCommand` est de `NetCord.Hosting.Services` |
-| `RegisterCommandsAsync` | `(RestClient client, ulong applicationId, ulong? guildId = null, …)` ; `CreateCommandsAsync` n'existe pas à ce SHA |
-| `ApplicationCommandServiceManager` | regroupe plusieurs services en **un** appel : écarte les commandes `Register = false`, puis un seul `BulkOverwriteGlobalApplicationCommandsAsync` ou `BulkOverwriteGuildApplicationCommandsAsync`, soit `PUT /applications/{application_id}/commands` ou `PUT /applications/{application_id}/guilds/{guild_id}/commands` |
-| stockage des commandes | par nom et type (défaut) ; `IdApplicationCommandServiceStorage` par `data.id`, avec **un seul** enregistrement |
-| `IExecutionResult`, `IFailResult`, `IExceptionResult` | publics ; `SuccessResult` interne : un succès est `is not IFailResult` ; un module qui rend `string` répond par `SendResponseAsync(Message(…))` |
-| contextes | chacun a un constructeur `(interaction, client)` : `GatewayClient` pour `ApplicationCommandContext`, `SlashCommandContext`, `ButtonInteractionContext`, `ModalInteractionContext`…, `RestClient` pour leurs jumeaux `Http…` ; `CommandContext(Message, GatewayClient)` n'a pas de jumeau |
+| `ApplicationCommandServiceManager` | `AddService(IApplicationCommandService)` puis `RegisterCommandsAsync(client, applicationId, guildId?, properties?, ct)` : écarte les commandes `Register = false`, un seul `BulkOverwriteGlobalApplicationCommandsAsync` ou `BulkOverwriteGuildApplicationCommandsAsync`. `CreateCommandsAsync` n'existe pas à ce SHA |
+| `IExecutionResult`, `IFailResult`, `IExceptionResult` | publics ; `SuccessResult` interne : un succès est `is not IFailResult`. `PreconditionExceptionResult` et `ExecutionExceptionResult` sont des `IExceptionResult` ; `SlashCommandTypeReaderExceptionResult` porte une `Exception` **sans** l'être |
+| contextes | constructeur `(interaction, client)` : `GatewayClient` pour `ApplicationCommandContext`, `SlashCommandContext`…, `RestClient` pour leurs jumeaux `Http…` ; `AutocompleteInteraction` n'hérite pas d'`ApplicationCommandInteraction` |
 | DI | `NetCord.Services` ne connaît que `IServiceProvider` ; le module est instancié à chaque exécution et résout ses paramètres de constructeur dans le provider reçu |
+
+## Fichiers et types
+
+| Fichier | Rôle |
+| --- | --- |
+| `FakeDiscordServicesExtensions.cs` | `discord.Services()` (namespace `Enx.NetCord.Testing`) : un builder neuf, sans toucher au fake |
+| `FakeDiscordServicesBuilder.cs` | collecte les services (`ServiceRegistration`), `UseServices`, `RegisterCommandsInGuild`, `BuildAsync` |
+| `FakeDiscordServices.cs` | `ExecuteAsync` (routage, scope, relance), `DisposeAsync` |
+| `ServiceExecutionResult.cs` | `Execution` + `Interaction` ; constructeur interne |
+| `Internal/ServiceRegistration.cs` | un service inscrit : `Family` (`ServiceFamily`), `Transport`, `InteractionType`, `Description`, `Execute` et `ExecuteAutocomplete` (délégués `ServiceExecutor`), `CommandService` (à enregistrer) ; `Accepts`, `Overlaps`, fabrique `ForApplicationCommands<TInteraction, TContext>` |
+| `Internal/KnownContexts.cs` | table des contextes NetCord : `typeof(TContext)` → registration, ou `null` |
+| `Internal/HarnessClients.cs` | le client possédé : `Gateway` (non démarré) et/ou `Rest` |
 
 ## Cycle de vie
 
-- `discord.Services()` (méthode d'extension du package, namespace `Enx.NetCord.Testing`) rend un
-  `FakeDiscordServicesBuilder` neuf, sans toucher au fake.
-- Le builder collecte des **instances** de services NetCord et des réglages (`UseServices`,
-  `RegisterCommandsInGuild`) ; il ne sert qu'une fois ; sans service, `BuildAsync` lève
-  `InvalidOperationException`.
-- `BuildAsync` : crée le client, enregistre les commandes (voir ci-dessous), rend
-  `FakeDiscordServices`.
-- `FakeDiscordServices : IAsyncDisposable` libère **son** client, jamais le provider, les services
-  NetCord ni le fake ; `DisposeAsync` idempotent ; ensuite `ExecuteAsync` lève
-  `ObjectDisposedException`. Il se déclare après le fake et se ferme avant.
+- Le builder ne sert qu'une fois : après `BuildAsync`, tout appel (`Add…`, `UseServices`,
+  `RegisterCommandsInGuild`, `BuildAsync`) lève `InvalidOperationException` ; sans service, `BuildAsync`
+  lève `InvalidOperationException` sans rien envoyer (et le builder reste utilisable).
+- `BuildAsync` : crée le client (`HarnessClients.Create`), enregistre les commandes, rend
+  `FakeDiscordServices`. Un échec de l'enregistrement libère le client puis propage l'exception de
+  NetCord. Fake fermé : `ObjectDisposedException` (levée par `CreateGatewayClient`/`CreateRestClient`).
+- `FakeDiscordServices.DisposeAsync` : idempotent (`Interlocked`), libère **son** client seulement
+  (un `GatewayClient` libère son `Rest`) ; ensuite `ExecuteAsync` lève `ObjectDisposedException`. Jamais
+  le provider, les services NetCord ni le fake. Il se déclare après le fake et se ferme avant.
 
 ## Transport et clients
 
-Le type de contexte fixe le transport du harnais, un seul par harnais : contexte à `GatewayClient`
-⇒ `InteractionTransport.Gateway`, contexte `Http…` ⇒ `InteractionTransport.Http`. Le premier
-service ajouté le fixe ; ajouter un service de l'autre transport lève `InvalidOperationException`
-(`request.ExecuteAsync` reçoit le transport **avant** de créer l'interaction, alors que le type de
-celle-ci n'est connu qu'après).
+Le type de contexte du **premier** service fixe le transport du harnais (`ServiceRegistration.Transport`) :
+contexte à `GatewayClient` ⇒ `InteractionTransport.Gateway`, contexte `Http…` (ou surcharge
+`AddHttpApplicationCommands`) ⇒ `InteractionTransport.Http`. Ajouter un service de l'autre transport lève
+`InvalidOperationException` (« Create one harness per transport »).
 
-Le harnais crée et possède un seul client : `discord.CreateGatewayClient()` en transport `Gateway`
-(non démarré), `discord.CreateRestClient()` en transport `Http`. L'interaction reçoit
-`InteractionExecutionOptions.Client` = `gateway.Rest` ou ce `RestClient`. Le harnais n'accepte
-**aucun** client venu du test ou du provider : il ne pourrait pas vérifier qu'il vise ce fake, et un
-`RestClient` réel puisé dans la racine de composition du bot enverrait les réponses sur le réseau.
-Un `GatewayClient` ou un `RestClient` enregistré dans le provider n'est pas `context.Client` ; le
-test qui réutilise la composition du bot y remplace les clients par ceux du fake. Le cache du client
-est vide : `context.Guild` vient de `Interaction.Guild` (M2-10). Un client **connecté** dans le
-harnais est l'objet de M3-ADR-08B.
+`HarnessClients.Create` : `discord.CreateGatewayClient()` (jamais démarré) en Gateway, `Rest` étant
+`gateway.Rest` ; `discord.CreateRestClient()` en Http. `ExecuteAsync` passe
+`InteractionExecutionOptions { Transport, Client = clients.Rest }` à `request.ExecuteAsync`. Aucun client
+venu du test ou du provider n'est accepté. **Vérifié (M2-08)** : un `GatewayClient` non démarré suffit aux
+contextes Gateway — `Context.Client.Rest` atteint le fake (test
+`ExecuteAsync_ModuleUsesContextClientRest_ReachesTheFakeWithoutStartingTheGateway`) ; son cache est vide,
+donc `context.Guild` vaut `Interaction.Guild`, `null` jusqu'à M2-10. Un client **connecté** dans le
+harnais relève de M3-ADR-08B.
 
 ## DI
 
-`UseServices(IServiceProvider)` : le test en reste propriétaire. Sans appel, les services NetCord
-reçoivent `null` (seuls les modules à constructeur sans service fonctionnent). **Un scope par
-exécution** : si le provider résout `IServiceScopeFactory`, le harnais crée un scope asynchrone,
-passe **son** provider au service NetCord et à la fabrique de contexte, puis le libère avant de
-rendre la main ; sinon il passe le provider tel quel, sans erreur (un provider écrit à la main est
-légitime ; écart voulu avec `NetCord.Hosting`, qui lève si `IServiceScopeFactory` manque). Le
-harnais n'enregistre rien dans le provider et n'y lit que la fabrique de scopes.
+`UseServices(IServiceProvider)` : le test en reste propriétaire ; le dernier appel l'emporte. Sans appel,
+les services NetCord reçoivent `null`. `FakeDiscordServices.RunAsync` lit
+`GetService(typeof(IServiceScopeFactory))` : s'il en obtient une, `CreateAsyncScope()`, exécution avec
+`scope.ServiceProvider` (passé au service **et** à la fabrique de contexte), `await using` libère le scope
+avant la relance éventuelle ; sinon le provider passe tel quel (écart voulu avec `NetCord.Hosting`). Le
+harnais n'enregistre rien dans le provider.
 
 ## Enregistrement des commandes
 
-`BuildAsync` : un `ApplicationCommandServiceManager` reçoit tous les services de commandes
-d'application, dans l'ordre d'ajout, puis **un seul** `RegisterCommandsAsync(client, applicationId,
-guildId)` (un appel par service effacerait les autres : chaque `PUT` remplace la liste entière).
-`applicationId` est l'ID du jeton du client. Global par défaut ; `RegisterCommandsInGuild(guildId)`
-envoie tout dans une guilde (le bot doit en être membre, sinon `50001`). Aucun service de
-commandes : aucun `PUT`. Le `PUT` figure dans `Recorded.Requests` avant les requêtes du test ;
-`InteractionResult.Requests` ne le contient pas. Pas de mode dégradé : une route sans handler
-propage l'erreur de NetCord (`RestException` 404 en `Lenient`, `NotSupportedException` en `Strict`).
-Limites assumées : une commande `Register = false` n'entre pas dans le registre (M2-11 refuse la
-requête qui la nomme) ; un service sans commande enregistrable envoie quand même un `PUT []` qui
-vide le registre visé ; un second harnais global sur le même fake remplace les commandes du
-premier ; un service à stockage par ID ne sert qu'à un harnais. Entre M2-08 et M2-11, les requêtes
-de commande restent *ad hoc* (seul le stockage par nom et type, celui par défaut, les retrouve).
+`BuildAsync` donne à **un** `ApplicationCommandServiceManager` les `CommandService` des registrations,
+dans l'ordre d'ajout, puis un seul `RegisterCommandsAsync(clients.Rest, discord.ApplicationId, guildId,
+cancellationToken)` ; aucun service de commandes ⇒ aucun `PUT` (cas atteignable avec M2-09). Global par
+défaut ; `RegisterCommandsInGuild(guildId)` (zéro ⇒ `ArgumentOutOfRangeException`) envoie tout dans une
+guilde ; le bot doit en être membre, sinon la `RestException` `50001` du fake est propagée. Le `PUT`
+figure dans `Recorded.Requests` avant les requêtes du test. Une fois enregistrée, une commande donne son
+ID au `data.id` des interactions (règle du cœur, M2-07, à confirmer UR-049) : le stockage par ID de NetCord
+devient utilisable. Pas de mode dégradé. Limites assumées : `Register = false` hors registre, `PUT []`
+d'un service sans commande enregistrable, un second harnais global remplace le registre du premier, un
+service à stockage par ID ne sert qu'à un harnais. Jusqu'à M2-11 les requêtes ne sont pas validées contre
+le registre.
 
 ## Routage et contextes
 
-`bot.ExecuteAsync(request, ct)` compose `request.ExecuteAsync(handler, options, ct)` :
+`ExecuteAsync(request, ct)` : `ArgumentNullException`, `ObjectDisposedException`, puis
+`request.ExecuteAsync(Handle, options, ct)` ; `Handle` appelle `RunAsync(interaction)` et garde
+l'`IExecutionResult` ; le résultat est `new ServiceExecutionResult(execution, interactionResult)`.
 
-1. le handler reçoit l'`Interaction` et cherche **le** service inscrit dont le type d'interaction
-   l'accepte (une `AutocompleteInteraction` va au service de commandes qui accepte les
-   `SlashCommandInteraction`) ;
-2. crée le scope puis le contexte ;
-3. appelle `service.ExecuteAsync(context, services)` ou `ExecuteAutocompleteAsync` ;
-4. rend un `ServiceExecutionResult` (`Execution`, `Interaction`).
+1. `Route(interaction)` : une `AutocompleteInteraction` va à la registration `ApplicationCommands` dont
+   `InteractionType.IsAssignableFrom(typeof(SlashCommandInteraction))`, par son `ExecuteAutocomplete`
+   (absente ⇒ `InvalidOperationException` qui nomme le contexte attendu ; aucune telle registration ⇒
+   `InvalidOperationException`) ; toute autre interaction à la première registration qui l'`Accepts`
+   (`InteractionType.IsInstanceOfType`), sinon `InvalidOperationException` (« No service of the harness
+   receives a {type} »).
+2. scope (voir DI) ;
+3. le `ServiceExecutor` construit le contexte puis appelle `service.ExecuteAsync(context, services)` (ou
+   `ExecuteAutocompleteAsync`) ;
+4. `IExceptionResult` ⇒ `ExceptionDispatchInfo.Throw(failure.Exception)` ; sinon le résultat est rendu.
 
-- **Inscription** (indicatif) : chaque service est rangé avec un type d'interaction (celui du
-  constructeur du contexte pour un contexte NetCord, `TInteraction` pour un contexte propre) et un
-  délégué `Execute(interaction, scopedProvider)`. Deux services de la même famille dont les types
-  se recouvrent (`ApplicationCommandContext` et `SlashCommandContext`) sont refusés à l'ajout
-  (`InvalidOperationException`) : NetCord.Hosting exécuterait les deux et le perdant répondrait
-  « not found ». Aucun service pour l'interaction reçue : `InvalidOperationException`.
-- **Table des contextes** (statique, sans réflexion) : `typeof(TContext)` → (transport, type
-  d'interaction, constructeur). Contextes reconnus sans fabrique, chacun avec son jumeau `Http…` :
-  `ApplicationCommandContext`, `SlashCommandContext`, `UserCommandContext`,
-  `MessageCommandContext`, `EntryPointCommandContext` ; `ComponentInteractionContext`,
-  `MessageComponentInteractionContext`, `ButtonInteractionContext`, `StringMenuInteractionContext`,
-  `EntityMenuInteractionContext`, `UserMenuInteractionContext`, `RoleMenuInteractionContext`,
-  `MentionableMenuInteractionContext`, `ChannelMenuInteractionContext`, `ModalInteractionContext`.
-  Les contextes `EntryPoint…` servent à l'enregistrement : aucune requête ne les atteint. Les
-  `Base…Context`, sans client, passent par une fabrique. Un autre type passé à la surcharge sans
-  fabrique : `NotSupportedException`, qui nomme la surcharge à utiliser
-  (`AddApplicationCommands(service, createContext)` ou `AddHttp…`). Les paramètres du lambda de
-  fabrique sont typés pour que `TInteraction` soit inféré ; elle reçoit le provider du scope.
-- **Autocomplétion** : détectée sur l'**instance** (`ApplicationCommandService<TContext,
-  AutocompleteInteractionContext>` ou `…<TContext, HttpAutocompleteInteractionContext>`, du même
-  transport que `TContext`). Une requête d'autocomplétion vers un service qui n'est ni l'un ni
-  l'autre : `InvalidOperationException`. Un contexte d'autocomplétion **propre** n'est pas pris en
-  charge (NetCord ne permet pas de le détecter sans réflexion) : le test compose alors à la main
-  avec l'ADR 0007.
+- **Recouvrement** (`Overlaps`) : même `Family` et un `InteractionType` assignable à l'autre ⇒
+  `InvalidOperationException` à l'ajout (« would receive the same interactions as … »). Le même service
+  ajouté deux fois est un recouvrement.
+- **Table des contextes** (`KnownContexts.ApplicationCommands`, égalité exacte de `typeof`, sans
+  réflexion) : `ApplicationCommandContext` (`ApplicationCommandInteraction`), `SlashCommandContext`,
+  `UserCommandContext`, `MessageCommandContext`, `EntryPointCommandContext` et leurs jumeaux `Http…`.
+  Les contextes `EntryPoint…` servent à l'enregistrement : aucune requête ne les atteint. Tout autre type,
+  même dérivé d'un contexte NetCord, ⇒ `NotSupportedException` qui nomme
+  `AddApplicationCommands(service, createContext)` et `AddHttpApplicationCommands(service, createContext)`.
+  Le contexte est construit par un délégué qui rend `object`, puis converti en `TContext` (toujours exact,
+  le type ayant été comparé).
+- **Fabriques** : `AddApplicationCommands<TInteraction, TContext>(service, Func<TInteraction, GatewayClient,
+  IServiceProvider?, TContext>)` et `AddHttpApplicationCommands<…>(…, Func<TInteraction, RestClient, …>)` ;
+  paramètres du lambda typés pour inférer `TInteraction` ; la fabrique reçoit le provider du scope.
+- **Autocomplétion** : `ServiceRegistration.AutocompleteOf` teste l'**instance** contre
+  `ApplicationCommandService<TContext, AutocompleteInteractionContext>` en Gateway et
+  `…<TContext, HttpAutocompleteInteractionContext>` en Http ; tout autre cas (contexte de l'autre
+  transport, contexte propre) n'a pas d'autocomplétion. Vaut aussi pour un service à fabrique.
+- **Requête d'un autre fake** : non détectée. `InteractionRequest.Owner` est interne et aucune API publique
+  ne relie une requête à son fake ; la requête s'exécuterait contre son propre fake avec le client du
+  harnais (réponses refusées par l'autre fake). Tâche proposée par M2-08 (architect).
 
 ## Ce que le test observe
 
 | Situation | `Execution` | `Interaction` | Exception |
 | --- | --- | --- | --- |
 | le module se termine | succès (`is not IFailResult`) | ce que le bot a envoyé | — |
-| précondition refusée, type reader en échec, paramètres, « not found » | `IFailResult` | rien d'ajouté par le harnais | — |
-| un type reader **lève** | `IFailResult` (`…TypeReaderExceptionResult`) | rien d'ajouté | — |
+| précondition refusée, paramètres, « not found » (`NotFoundResult`) | `IFailResult` | rien d'ajouté par le harnais | — |
+| un type reader **lève** | `SlashCommandTypeReaderExceptionResult` (`IFailResult`) | rien d'ajouté | — |
 | le module lève, y compris une `RestException` de réponse (`40060`…) | — | — | l'exception d'origine, pile conservée |
 | une précondition **lève** (`PreconditionExceptionResult`) | — | — | l'exception d'origine |
 | le module ne répond pas | succès | `Callback` vaut `null` | — |
 | transport `Http`, réponse inline refusée | succès | `RejectedCallbacks` | — |
 | aucun service pour ce type d'interaction | — | — | `InvalidOperationException` |
+| requête incohérente avec l'état | — | — | `InvalidOperationException` du cœur, aucun service appelé |
 
-- **L'exception est relancée si et seulement si le résultat de NetCord est un `IExceptionResult`**
-  (relancée telle quelle depuis le handler ; la voie directe la propage). `Execution` n'est donc
-  jamais un `IExceptionResult`. Contrepartie : l'`InteractionResult` d'une exécution qui lève n'est
-  pas rendu ; le test qui veut les deux compose avec `request.ExecuteAsync`.
-- **Le critère est le type, pas l'origine.** NetCord range l'exception d'un module dans
-  `ExecutionExceptionResult` et celle d'une précondition dans `PreconditionExceptionResult` (deux
-  `IExceptionResult`, relancés) ; celle d'un type reader dans
-  `SlashCommandTypeReaderExceptionResult` ou `ComponentInteractionTypeReaderExceptionResult`, qui
-  portent une `Exception` **sans** implémenter `IExceptionResult` : elle reste un `IFailResult`
-  rendu. Le harnais ne corrige pas cette asymétrie ; M2-08 teste les deux cas.
-- **Un `IFailResult` est rendu, pas traité** : le harnais n'envoie aucun message d'échec à
-  l'utilisateur (rôle du *result handler* de `NetCord.Hosting.Services`, testé avec le vrai host en
-  M5).
-- **Pas de réponse, pas d'attente** : pour un travail non attendu, `Interactions.WaitForAsync`.
-  Le `cancellationToken` n'abandonne que l'attente.
+- La relance a lieu **dans** le handler du cœur, qui la propage ; l'`InteractionResult` d'une exécution qui
+  lève n'est donc pas rendu (le test qui veut les deux compose avec `request.ExecuteAsync`).
+- **Un `IFailResult` est rendu, pas traité** : aucun message d'échec n'est envoyé (rôle du *result
+  handler* de `NetCord.Hosting.Services`, M5).
+- **Pas de réponse, pas d'attente** : pour un travail non attendu, `Interactions.WaitForAsync`. Le
+  `cancellationToken` n'abandonne que l'attente (sémantique de `request.ExecuteAsync`).
 
-## Composants, modals, commandes texte
+## Composants, modals, commandes texte (à implémenter)
 
-- **Composants et modals (M2-09)** : même builder, même `ExecuteAsync`. `AddComponentInteractions`
-  inscrit un `ComponentInteractionService<TContext>` ; un bot en a souvent un par type de contexte
-  (`ButtonInteractionContext`, `StringMenuInteractionContext`, `ModalInteractionContext`), le
-  routage les départage. Le découpage du `custom_id` reste celui de NetCord.
-  `Interactions.ModalSubmit(opened)` prend le résultat du clic qui a ouvert le modal.
-- **Commandes texte (M3-09)** : un `MESSAGE_CREATE` de la Gateway, pas une interaction. Une voie
-  directe avant M3 est rejetée : le JSON d'un message lu par REST n'a ni `guild_id` ni `member`,
-  `Message.Guild` et `Message.Channel` viennent du cache du client (vide tant qu'il n'est pas
-  connecté), et l'intent `MESSAGE_CONTENT` ne serait pas appliqué. Direction : le test seede un
-  message ; la Gateway le dispatche au client connecté du harnais ; le harnais, abonné à
-  `MessageCreate`, applique le préfixe, crée le `CommandContext`, exécute et range l'`IExecutionResult`
-  par ID de message. Signatures **indicatives**, à fixer par M3-ADR-08B :
-  `AddCommands(CommandService<CommandContext> service, string prefix)` sur le builder,
-  `WaitForCommandAsync(ulong messageId, CancellationToken)` rendant `IExecutionResult?`. Le
-  démarrage du client du harnais, ses intents et l'exécution d'une interaction par dispatch
-  (M3-08) relèvent de la même ADR, sur `CreateGatewayClient(configuration)`, `WaitForReadyAsync` et
-  `FlushAsync`.
+- **Composants et modals (M2-09)** : même builder, même `ExecuteAsync`. Ajouter
+  `AddComponentInteractions<TContext>`, `AddComponentInteractions<TInteraction, TContext>` et
+  `AddHttpComponentInteractions<…>` (ADR 0008) : une fabrique `ServiceRegistration.ForComponentInteractions`
+  (famille `ComponentInteractions`, `CommandService` `null`) et une table `KnownContexts.ComponentInteractions`
+  (`ComponentInteractionContext`, `MessageComponentInteractionContext`, `ButtonInteractionContext`,
+  `StringMenuInteractionContext`, `EntityMenuInteractionContext`, `UserMenuInteractionContext`,
+  `RoleMenuInteractionContext`, `MentionableMenuInteractionContext`, `ChannelMenuInteractionContext`,
+  `ModalInteractionContext` et leurs jumeaux `Http…`). Le recouvrement et le routage existants les
+  départagent ; le message « no service » de `BuildAsync` mentionnera `AddComponentInteractions`.
+- **Commandes texte (M3-09)** : un `MESSAGE_CREATE` de la Gateway, pas une interaction ; pas de voie
+  directe avant M3 (pas de `guild_id`/`member` dans le JSON REST d'un message, cache vide, intent
+  `MESSAGE_CONTENT`). Direction : le test seede un message ; la Gateway le dispatche au client connecté du
+  harnais ; le harnais, abonné à `MessageCreate`, applique le préfixe, crée le `CommandContext`, exécute et
+  range l'`IExecutionResult` par ID de message. Signatures **indicatives**, à fixer par M3-ADR-08B :
+  `AddCommands(CommandService<CommandContext> service, string prefix)`,
+  `WaitForCommandAsync(ulong messageId, CancellationToken)` rendant `IExecutionResult?`.
 
 ## AOT et trimming
 
-Aucune réflexion ajoutée : pas de `MakeGenericType`, pas de recherche de constructeur, pas de
-parcours d'assembly ; la table des contextes compare des `typeof`. Le harnais n'appelle jamais
-`AddModule` ni `AddModules` : les exigences de trimming de NetCord s'appliquent là où le test écrit
-ces appels. Le package reste `IsAotCompatible` sous `TreatWarningsAsErrors`.
+Aucune réflexion ajoutée : pas de `MakeGenericType`, pas de recherche de constructeur, pas de parcours
+d'assembly ; la table compare des `typeof`, le routage utilise `Type.IsInstanceOfType` et
+`Type.IsAssignableFrom` (sans annotation de trimming). Le harnais n'appelle jamais `AddModule` ni
+`AddModules`. Le package compile sous `IsAotCompatible` et `TreatWarningsAsErrors`.
 
-## Tests à écrire
+## Tests
 
-Précondition qui lève (relancée) ; type reader qui lève (`IFailResult` rendu) ;
-`RegisterCommandsInGuild` sur une guilde seedée, avec et sans le bot (le `50001` de `BuildAsync`) ;
-chevauchement de services refusé ; mélange de transports refusé ; scope libéré à chaque exécution ;
-provider sans fabrique de scopes ; échec rendu sans message à l'utilisateur ; sample de M2-T-01
-(`/ping`, bouton, modal ; il ne lit pas `Context.Guild` avant M2-10).
+`tests/Enx.NetCord.Testing.Tests/Services/` : `ApplicationCommandHarnessTests` (exécution Gateway et Http,
+contextes, routage, résultats et relances, autocomplétion, contextes propres), `ServicesRegistrationTests`
+(un `PUT` global ou de guilde, `50001`, ordre du journal, cycle de vie), `ServicesScopeTests` (scope par
+exécution, provider sans fabrique, provider jamais libéré). Modules et providers de test dans
+`ServicesTestModules.cs` (un provider écrit à la main suffit : aucun conteneur dans les tests). Reste à
+écrire : sample de M2-T-01 (`/ping`, bouton, modal).
 
 ## Hypothèses
 
 | Point | Statut | Renvoi |
 | --- | --- | --- |
-| `CreateGatewayClient()` non démarré suffit aux contextes Gateway (cache vide, REST branché) | prévu ; à vérifier par M2-08 | ADR 0008 § 2 |
-| exception d'un module relancée, `IFailResult` rendu | décision de l'utilisateur (2026-11-28) | ADR 0008 § 4 |
+| `CreateGatewayClient()` non démarré suffit aux contextes Gateway (cache vide, REST branché) | vérifié (M2-08) | ADR 0008 § 2 |
+| exception d'un module relancée, `IFailResult` rendu | décision de l'utilisateur (2026-11-28) ; testé | ADR 0008 § 4 |
+| `data.id` = ID de la commande enregistrée | règle du cœur, à confirmer | UR-049 |
