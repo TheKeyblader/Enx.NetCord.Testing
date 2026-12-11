@@ -52,11 +52,23 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
   capturée **sous le verrou** avec tout ce que la projection lit (`ResolvedMessage.Users`) : la
   projection hors verrou ne rappelle jamais `FindUser` ni l'état.
 - API : la méthode publique rend le type annoncé par l'ADR (`InteractionRequest` pour `UserCommand`,
-  `MessageCommand`, `Autocomplete`) ; la classe concrète reste **interne** tant que l'ADR ne lui donne
+  `MessageCommand`, `Autocomplete`, `Button` et les menus ; `ModalSubmitRequest` pour `ModalSubmit`) ; la classe concrète reste **interne** tant que l'ADR ne lui donne
   pas de `With…` public. Nom d'une commande de menu contextuel : `InteractionArguments.ValidateContextMenuName`
   (casse mixte et espaces permis), jamais `ValidateName` (réservé à `CHAT_INPUT` et aux options).
 - Une requête dérivée d'une autre (`Autocomplete` depuis `SlashCommandRequest`) **copie** à l'appel
   les options et la locale : modifier la requête source ensuite ne la change pas.
+- Composant ou modal : même commit (`CommitCommandInteractionUnderLock`), le brouillon porte en plus
+  `CustomId`, `SourceMessage`, `Component` ou `ModalSubmit` (propriétés `init`) ; le commit n'alloue de
+  `data.id` de commande que pour les types 2 et 4. Des entités choisies (menu, champ de modal) se
+  résolvent par `ResolveSelectedEntitiesUnderLock` (qui passe par `ResolveOptionsUnderLock`), jamais par
+  une copie ; des fichiers (`FileUpload`) sont des options `Attachment` nommées par leur champ.
+- **Composants d'un message** : tout lecteur qui reçoit des `components` de message les passe par
+  `MessageComponents.Normalize` (`id`, défauts, champs du schéma de réponse) avant de les stocker ;
+  `keepAllFields: true` seulement pour lire un modal. **Tout chemin d'interaction qui projette un
+  message** (payload, `resolved.messages`, `resource.message`, routes à jeton, `InteractionResult`)
+  passe par `InteractionMessageWire.ToResponse`, jamais par `MessageWire.ToResponse` seul (qui écrit
+  `components: []` jusqu'à M1-REST-03D). `MessageEntity.Components` `null` = non enregistré (pas de
+  contrôle), `[]` = aucun. Détail : `interactions.md`, « Composants d'un message ».
 - Payload : DTO internes de `Serialization/InteractionPayloads.cs`, champs facultatifs du
   contexte **omis** (pas `null`) ; `value` d'option par `InteractionOptionValue` + convertisseur
   fermé. Les projections partagées (`UserWire.ToUser`, `RoleWire.ToRole`, `MessageWire.CdnHost`)
@@ -125,6 +137,15 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
     ne jamais écrire `members` (même vide) quand la cible n'est pas membre, sinon NetCord lève
     `KeyNotFoundException`. `MessageCommandInteractionData` lit `resolved.messages[target_id]` sans garde.
   - `ApplicationCommandOptionChoice` (NetCord) expose `ValueString`/`ValueNumeric`, pas `Value`.
+  - Propriétés de composants NetCord : un menu est de **premier niveau** (`IMessageComponentProperties`,
+    NetCord l'enveloppe dans une rangée) ; un bouton passe par `ActionRowProperties`. NetCord envoie un
+    `ComponentType` parasite sur ses menus d'entités (retiré par la normalisation).
+  - `UserMenuInteractionData.SelectedValues` (et `Role`/`Mentionable`/`Channel`) **masque** la liste d'ID :
+    c'est la liste typée (`GuildInteractionUser` en guilde). `MessageComponentInteraction` exige
+    `message` ; `ModalInteractionData` ne lit au premier niveau que `Label` et `TextDisplay`.
+  - Tests de composant : créer le message par une réponse d'interaction
+    (`ComponentInteractionTests.PanelAsync`), pas par `SendMessageAsync` ni le seed, dont les composants
+    ne sont pas encore enregistrés (aucun contrôle, M1-REST-03D).
 - Messages d'interaction : un éphémère vit **hors de `_messages`** (`_ephemeralMessages`), sa place
   est fixée à la création ; ne l'exposer à aucune route de salon. Le seul retrait d'un salon est
   `RemoveChannelUnderLock`. Détail : `state.md`, « Éphémères ».
@@ -136,7 +157,8 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
   `WebhookRoutes.ToError`, jamais par du JSON d'erreur écrit à la main. Ordre des refus : `interactions.md`.
 - Règles Discord à respecter par tout nouveau type : un seul callback initial (`40060`), followup
   ou édition avant callback (`10015`), jeton expiré à 15 min via `TimeProvider` (`50027`), type de
-  callback permis par `AllowedCallbackTypes` (`50035`), modal seulement depuis commande/composant.
+  callback permis par `AllowedCallbackTypes` (`50035`), modal seulement depuis commande/composant,
+  édition (callback 7, jeton, salon) qui viderait le message (`50006`, composants comptés).
 - Tests : la relecture par NetCord prouve l'objet reçu ; la **forme JSON** se teste sur les octets
   de `discord.Interactions.Materialize(request, InteractionDelivery.Direct)` (interne). Tests de
   route : `tests/Enx.NetCord.Testing.Tests/Rest/Interactions/` (les routes à jeton y aussi, par les

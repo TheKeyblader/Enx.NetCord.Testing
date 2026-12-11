@@ -9,20 +9,26 @@
 > messages, retrait d'un salon, verrou) dans [`state.md`](state.md), le pipeline REST dans
 > [`rest-pipeline.md`](rest-pipeline.md).
 >
-> Livré : `SlashCommand`, `UserCommand`, `MessageCommand`, `SlashCommand(…).Autocomplete(…)`, la voie
-> directe (deux transports), la réponse initiale (route de callback et entrée inline), les sept routes
-> à jeton, `InteractionResult` sans `Requests`, `GetResult`, `WaitForAsync`. Le reste est marqué « à
-> implémenter (ID) » (voir la dernière section).
+> Livré : `SlashCommand`, `UserCommand`, `MessageCommand`, `SlashCommand(…).Autocomplete(…)`, les
+> composants (`Button` et les cinq menus), les deux `ModalSubmit`, les composants des messages
+> d'interaction gardés dans l'état, la voie directe (deux transports), la réponse initiale (route de
+> callback et entrée inline, 6 et 7 compris), les sept routes à jeton, `InteractionResult` sans
+> `Requests`, `GetResult`, `WaitForAsync`. Le reste est marqué « à implémenter (ID) » (voir « À
+> implémenter »).
 
 ## Types et fichiers
 
 | Type | Fichier | Rôle |
 | --- | --- | --- |
 | `FakeDiscordInteractions` | `Interactions/FakeDiscordInteractions.cs` | API publique : fabrique de requêtes, exécution directe, entrée inline, photographie, attentes |
-| `InteractionRequest`, `SlashCommandRequest` | `InteractionRequest.cs`, `SlashCommandRequest.cs` | requêtes publiques ; elles ne lisent pas l'état avant l'exécution |
-| `UserCommandRequest`, `MessageCommandRequest`, `AutocompleteRequest` | `ContextMenuCommandRequests.cs`, `AutocompleteRequest.cs` | requêtes **internes**, rendues comme `InteractionRequest` (ADR 0007, API) |
-| `InteractionArguments` | `InteractionArguments.cs` | contrôles d'arguments (`ArgumentException`) : noms, locale, ID non nul, bornes |
+| `InteractionRequest`, `SlashCommandRequest`, `ModalSubmitRequest` | `InteractionRequest.cs`, `SlashCommandRequest.cs`, `ModalSubmitRequest.cs` | requêtes publiques ; elles ne lisent pas l'état avant l'exécution |
+| `UserCommandRequest`, `MessageCommandRequest`, `AutocompleteRequest`, `ComponentRequest` | `ContextMenuCommandRequests.cs`, `AutocompleteRequest.cs`, `ComponentRequest.cs` | requêtes **internes**, rendues comme `InteractionRequest` (ADR 0007, API) |
+| `InteractionArguments` | `InteractionArguments.cs` | contrôles d'arguments (`ArgumentException`) : noms, `custom_id`, valeurs choisies, locale, ID non nul, bornes |
 | `InteractionWire` | `InteractionWire.cs` | projection d'une `InteractionCreation` vers `InteractionCreatePayload`, puis octets UTF-8 |
+| `InteractionMessageWire` | `Rest/Routes/Interactions/InteractionMessageWire.cs` | projection d'un message par les chemins d'interaction : `MessageWire.ToResponse` plus les composants gardés |
+| `MessageComponents` | `State/MessageComponents.cs` | composants d'un message tels que l'état les garde : normalisation, recherche par `custom_id`, lectures |
+| `CreateComponentInput`, `ModalFieldInput`, `CreateModalSubmitInput`, `ComponentInteractionData`, `SubmittedModalComponent`, `ModalSubmitData` | `State/ComponentInteractions.cs` | entrées des requêtes de composant et de modal, `data` projetée |
+| `ModalSubmissions` | `State/ModalSubmissions.cs` | composants soumis d'un modal, sans l'état : contre le modal affiché, ou depuis les champs de la requête |
 | `InteractionResult` & co | `InteractionExecution.cs` | résultat public, `InteractionTransport`, `InteractionExecutionOptions`, `InteractionCallbackEntry`, `InteractionModal` |
 | `InteractionEntity`, `InteractionSnapshot`, `InteractionCreation` | `State/Interactions.cs` | l'interaction dans l'état, sa photographie, ce dont le payload est projeté |
 | `InteractionCallbackInput`, `InteractionCallbackOutcome`, `InteractionCallbackRefusal` | `State/Interactions.cs` | entrée, issue et raison de refus d'une réponse initiale |
@@ -52,6 +58,22 @@
   `ValidateAutocompleteInput` : chaîne ≤ 6 000 caractères ; entier : vide ou entier invariant dans
   ±(2^53 − 1) ; nombre : vide ou nombre invariant fini dans ±2^53 (le client n'envoie pas de nombre
   invalide). `Create` appelle `CreateSlashCommandInteraction` avec `IsAutocomplete = true`.
+- `Button(customId, user, message)`, `StringMenu(…, params string[] values)`, `UserMenu`, `RoleMenu`,
+  `MentionableMenu`, `ChannelMenu(…, params ulong[] ids)` (signatures de l'ADR 0007) rendent un
+  `ComponentRequest` interne : `custom_id` de 1 à 100 caractères (`ValidateCustomId`), IDs non nuls ;
+  valeurs ≤ 25, sans doublon ni `null` (`ValidateValues`, `ValidateIds`). `Create` appelle
+  `CreateComponentInteraction`.
+- `ModalSubmit(customId, user, channel)` et `ModalSubmit(InteractionResult opened)` rendent un
+  `ModalSubmitRequest` public. Le second lève `ArgumentException` si `opened.Modal` est `null` ; il garde
+  `opened.InteractionId` et le `custom_id` du modal. Champs (noms hors ADR, qui ne fixe que `WithText`
+  et `WithValues` et renvoie le reste à M2-05) : `WithText` (≤ 4 000), `WithValues` (menu de chaînes),
+  `WithUsers`, `WithRoles`, `WithMentionables`, `WithChannels`, `WithFile` (appel répété sur le même
+  `custom_id` = fichier de plus, 10 au plus), `WithRadioGroup(customId, string? value)`,
+  `WithCheckboxGroup`, `WithCheckbox(customId, bool)`. Un `custom_id` déjà rempli lève
+  `ArgumentException` (sauf `WithFile` sur un `FileUpload`). Chaque champ devient un `ModalFieldInput`
+  (`Type` = type de composant). Locale : celle de `WithLocale` (`InteractionRequest.HasLocale`), sinon,
+  pour un modal affiché, celle de l'interaction d'origine (`null` passé à l'état). `Create` appelle
+  `CreateModalSubmitInteraction`.
 - `FakeDiscordInteractions.Materialize` vérifie que la requête vient de ce fake
   (`ArgumentException` sinon), puis `request.Create` (un commit) et `InteractionWire.Serialize`.
 
@@ -78,11 +100,51 @@ l'utilisateur d'une option `WithUser` (décision à revoir, UR-087).
 éphémère (`_ephemeralMessages`) est refusé avec un message qui le dit (hypothèse : le menu Apps
 d'un éphémère n'est pas proposé, à confirmer (UR-086)) ; puis 2 sur **le salon du message**, et 3.
 
-Puis, pour les trois : permissions de l'invocateur et de l'application par
+`CreateComponentInteraction` (`State/FakeDiscordState.ComponentInteractions.cs`) : 1 ; le message
+existe (`_messages` ou `_ephemeralMessages`) ; son auteur est le bot (seuls les messages de
+l'application portent ses composants) ; un éphémère n'est cliqué que par son destinataire
+(`EphemeralRecipientUnderLock` : l'utilisateur de l'interaction dont il est la réponse ou un followup) ;
+2 et 3 sur **le salon du message** ; puis, si l'état garde les composants du message
+(`MessageEntity.Components` non `null`), `FindMessageComponentUnderLock` : composant trouvé par
+`custom_id` à toute profondeur (sinon le message liste les `custom_id` du message), du type demandé,
+non `disabled` ; pour un menu, nombre de valeurs dans `min_values`..`max_values` (1 par défaut), valeurs
+d'un menu de chaînes parmi ses `options` ; après la résolution, salons d'un menu de salons parmi ses
+`channel_types` (`CheckChannelTypes`). Composants non gardés (message des routes de salon ou du seed) :
+**aucun contrôle de composant**, pas d'`id` de composant (M1-REST-03D). Les entités choisies sont
+résolues par `ResolveSelectedEntitiesUnderLock`, qui passe par `ResolveOptionsUnderLock` avec une
+option fictive par valeur (`User`, `Role`, `Mentionable`, `Channel`) : mêmes règles et mêmes
+messages d'erreur que les options.
+
+`CreateModalSubmitInteraction` : 1 ; modal affiché (`OpenedInteractionId`) : l'interaction existe et a
+un `Modal` (callback 9 accepté), sinon `InvalidOperationException` ; utilisateur, salon et locale par
+défaut sont les siens ; `ModalSubmissions.FromModal` construit la soumission et la contrôle (ci-dessous) ;
+message source = celui de l'interaction d'origine s'il existe encore avec son salon. Modal du test :
+`ModalSubmissions.FromFields`, sans autre contrôle. Puis 2, 3 et la résolution des entités des champs ;
+chaque fichier d'un `FileUpload` devient une option `Attachment` nommée par son champ, allouée par le
+commit.
+
+`ModalSubmissions.FromModal` (pur, sans état) normalise le modal (`MessageComponents.Normalize` avec
+`keepAllFields: true`, pour les `id`) et répond à chaque composant de premier niveau : `Label` (18,
+avec son enfant), rangée héritée (1, avec ses enfants), `TextDisplay` (10) ; tout autre est omis. Un
+champ du modal se remplit par le `ModalFieldInput` de même `custom_id`, qui doit être du même type
+(sinon le message nomme les deux genres et la méthode `With…` attendue) ; un champ omis garde ce que le
+modal montre. Contrôles, `required` vrai par défaut : texte (pré-rempli par `value`, `min_length` 0,
+`max_length` 4 000 ; vide et requis ⇒ refus) ; menus, `FileUpload`, `CheckboxGroup` (nombre dans
+`min_values` (1)..`max_values` (1, ou le nombre d'options d'un `CheckboxGroup`), vide permis si non
+requis ; options pour un menu de chaînes et un `CheckboxGroup` ; défauts : options `default`,
+`default_values`) ; `RadioGroup` (option offerte ; `null` seulement si non requis ; défaut : première
+option `default`) ; `Checkbox` (défaut : `default`). Un `With…` qui ne nomme aucun champ du modal lève
+`InvalidOperationException` listant les `custom_id` du modal. `FromFields` : chaque champ dans un `Label`,
+`id` 1, 2, 3… (le label, puis son champ).
+
+Puis, pour toutes : permissions de l'invocateur et de l'application par
 `InvocationPermissionsUnderLock` → `PermissionsUnderLock` (propriétaire stocké ou `ADMINISTRATOR` ;
 overwrites : M4-REST-05) ; `CommitCommandInteractionUnderLock` alloue les IDs avant toute écriture
-(commande *ad hoc* si besoin, pièces jointes, interaction), pose le jeton, indexe l'entité par ID et
-par jeton et publie `InteractionCreated`.
+(commande *ad hoc* si besoin — jamais pour un composant ni un modal —, pièces jointes, interaction),
+pose le jeton, indexe l'entité par ID et par jeton et publie `InteractionCreated`. Le brouillon
+(`CommandInteractionDraft`) porte en plus, pour un composant ou un modal, `CustomId`, `SourceMessage`
+(→ `InteractionSnapshot.SourceMessageId`), `Component` ou `ModalSubmit`, recopiés dans
+`InteractionCreation`.
 
 - **`resolved` d'une commande de menu.** `USER` : `users` = la cible ; `members` = son adhésion
   partielle (avec `permissions`) si elle est membre de la guilde du salon, **absent** sinon (NetCord
@@ -121,9 +183,12 @@ les champs viennent de l'état :
 
 | Champ | Valeur |
 | --- | --- |
-| `id`, `application_id`, `type`, `version` | ID alloué ; application du fake ; `2` pour une commande, `4` pour une autocomplétion ; `1` |
+| `id`, `application_id`, `type`, `version` | ID alloué ; application du fake ; `2` pour une commande, `3` pour un composant, `4` pour une autocomplétion, `5` pour une soumission de modal ; `1` |
 | `token` | voir ci-dessus |
-| `data` | `id`, `name`, `type` (1, 2 ou 3) ; `options` : feuilles, sous `SUB_COMMAND` puis `SUB_COMMAND_GROUP` si le chemin les nomme ; absent sans option (toujours pour `USER` et `MESSAGE`) ; `resolved` absent s'il est vide ; `target_id` pour `USER` et `MESSAGE` seulement |
+| `data` (commande) | `id` (chaîne), `name`, `type` (1, 2 ou 3) ; `options` : feuilles, sous `SUB_COMMAND` puis `SUB_COMMAND_GROUP` si le chemin les nomme ; absent sans option (toujours pour `USER` et `MESSAGE`) ; `resolved` absent s'il est vide ; `target_id` pour `USER` et `MESSAGE` seulement |
+| `data` (composant) | `custom_id`, `component_type`, `id` = `id` **entier** du composant dans le message (omis si l'état ne garde pas les composants) ; `values` pour un menu (toujours, même vide ; ID en chaînes pour un menu d'entités), absent pour un bouton ; `resolved` des entités choisies |
+| `data` (modal) | `custom_id`, `components` (`InteractionModalComponentPayload` : `type`, `id`, et `component` d'un label, `components` d'une rangée, `custom_id` et `value` — chaîne pour un texte, chaîne ou `null` pour un `RadioGroup`, booléen pour une `Checkbox` — ou `values` — menus, `CheckboxGroup`, `FileUpload` (ID des pièces allouées, lus dans les options `Attachment` nommées par le champ) —) ; `resolved` des entités et des pièces jointes |
+| `message` | composant, ou modal ouvert depuis un composant : le message projeté par `InteractionMessageWire` (comme `GET …/messages/{id}`, plus les composants gardés), utilisateurs lus sous le verrou (`ResolvedMessage`) ; omis sinon |
 | `data.options[].focused` | `true` sur l'option tapée d'une autocomplétion, **omis** ailleurs ; sa `value` est la saisie, **chaîne JSON quel que soit le type** (hypothèse : l'exemple des docs ne montre qu'une chaîne) |
 | `data.resolved` | utilisateurs, membres (avec permissions), rôles, salons (permissions de l'invocateur et de l'application), pièces jointes, chacun une fois, dans l'ordre de première mention ; cible d'une commande `USER` (utilisateur, membre) ou `MESSAGE` (`messages`) |
 | `guild_id`, `guild`, `guild_locale` | guilde du salon : `id`, `features: []`, `locale` = `preferred_locale` |
@@ -135,9 +200,31 @@ les champs viennent de l'état :
 | `authorizing_integration_owners`, `context` | `{"0": guild_id}` et `0` en guilde ; `{"0": "0"}` et `1` en DM |
 | `attachment_size_limit` | 10 Mio (`InteractionWire.AttachmentSizeLimit`) |
 
-Une pièce jointe d'option a des URLs déterministes fictives (`/ephemeral-attachments/{application_id}/{id}/{nom}`) :
-le fake n'en sert aucune (M4-CDN-01). `Interaction.CreateFromJson` reçoit toujours `guild: null`
-(à implémenter : M2-10).
+Une pièce jointe d'option ou de `FileUpload` a des URLs déterministes fictives
+(`/ephemeral-attachments/{application_id}/{id}/{nom}`) : le fake n'en sert aucune (M4-CDN-01).
+`Interaction.CreateFromJson` reçoit toujours `guild: null` (à implémenter : M2-10).
+`data.id` est un `InteractionOptionValue` (chaîne pour une commande, entier pour un composant) ;
+`InteractionOptionValueKind.Null` écrit le `null` explicite d'un `RadioGroup` sans choix.
+
+### Composants d'un message
+
+`MessageEntity.Components` (et `MessageSnapshot.Components`) : `JsonElement?` détaché. `null` = le chemin
+qui a créé le message ne les enregistre pas (routes de salon, seed : M1-REST-03D) ; `[]` = aucun.
+Écrivains : callback 4 (`InteractionMessageData.Components`, sinon `[]`) et 5 (`[]`), callback 7 et
+éditions par jeton (remplacent si `components` est envoyé), followup (sinon `[]`). Les lecteurs
+(`InteractionCallbackValidators.ReadMessage`, `WebhookValidators.ReadMessage`) appellent
+`MessageComponents.Normalize`, qui rend les composants comme Discord les rend : `id` généré dans l'ordre
+du document (parent avant enfants) quand il est absent ou `0`, sans reprendre un `id` déjà présent ;
+`min_values`/`max_values` à 1 pour un menu qui ne les donne pas ; pour les types 1 à 8, seuls les champs
+du schéma `*ComponentResponse` de la spec (`ResponseFields`). Aucun contrôle de structure
+(`component:validation`). `MessageComponents.Enumerate`/`FindByCustomId` descendent par `components`,
+`component` et `accessory` (conteneurs V2 compris, sans test avant M2-06).
+
+Projection : `InteractionMessageWire.ToResponse` = `MessageWire.ToResponse` + `MessageComponentResponse`
+(enveloppe d'un `JsonElement`, écrit tel quel par son convertisseur) pour chaque composant gardé. Elle
+sert le `message` et les `resolved.messages` du payload, `resource.message` du callback, les réponses
+des routes à jeton et les messages d'`InteractionResult`. Les routes de salon (`MessageWire`) écrivent
+encore `components: []` : écart temporaire, à fermer par M1-REST-03D.
 
 ## Voies de livraison
 
@@ -226,7 +313,8 @@ d'emblée (acceptation comme refus). Contrôles, dans cet ordre ; le premier qui
 | 3 | `AlreadyAcknowledged` | `Callback` déjà posé | 400 `40060` « Interaction has already been acknowledged. » |
 | 4 | `CallbackTypeNotAllowed` | type absent de `AllowedCallbackTypes(type d'interaction)` | 400 `50035` sur `type`, `BASE_TYPE_CHOICES` listant les types permis |
 | 5 | `UnknownChannel` | callback 4 ou 5 : salon de l'interaction absent | 404 `10003` (hypothèse, UR-041) |
-| 5 | `UnknownMessage` | callback 6 ou 7 : message source absent | 404 `10008` (hypothèse) |
+| 5 | `UnknownMessage` | callback 6 ou 7 : pas de message source (modal du test ou ouvert par une commande), ou message disparu | 404 `10008` (hypothèse) |
+| 6 | `EmptyMessage` | callback 7 qui touche au contenu, aux embeds, aux pièces ou aux composants et laisserait le message sans aucun d'eux (`WouldUpdateBeEmpty`) | 400 `50006` « Cannot send an empty message » |
 
 `AllowedCallbackTypes` : commande ⇒ 4, 5, 9, 12 ; composant ⇒ 4, 5, 6, 7, 9, 12 ; soumission de
 modal ⇒ 4, 5, 6, 7, 12 ; autocomplétion ⇒ 8 seul ; ping ⇒ 1. Le type 13 n'est permis nulle part.
@@ -239,10 +327,12 @@ Effets d'une acceptation, en un commit :
   filtrés par `CallbackMessageFlags` ; un 5 ne garde que `EPHEMERAL` et pose `LOADING` ; un
   éphémère va dans `_ephemeralMessages` (rien dans le salon, ni `last_message_id`), un autre dans
   `_messages` et l'index du salon ; fait `MessageCreated` (porteur du drapeau 64).
-- **6 et 7** : agissent sur `SourceMessageId` (éphémère ou non) ; un 7 applique contenu, embeds,
-  pièces conservées et ajoutées, `SUPPRESS_EMBEDS`, mentions, `edited_timestamp` et publie
-  `MessageEdited` ; un 6 ne change rien. Exercés à partir de M2-05 (pas de requête de composant
-  aujourd'hui).
+- **6 et 7** : agissent sur `SourceMessageId` (éphémère ou non), qui devient la réponse originale
+  (`ResponseMessageId`, inscrit dans `_interactionMessageIds`) ; les pièces nouvelles sont allouées
+  **avant** toute écriture (l'acquittement compris) ; un 7 applique contenu, embeds, pièces conservées
+  (un ID que le message n'a pas ne garde rien, comme les deux autres éditions : hypothèse) et ajoutées,
+  composants envoyés, `SUPPRESS_EMBEDS`, mentions, `edited_timestamp` et publie `MessageEdited` ; un 6
+  ne change rien.
 - **8** : `Choices` (réponse d'une autocomplétion, seul type qu'elle accepte ; `Response` reste `null`,
   une route à jeton rend `10008`). **9** : `Modal`. **1, 12** : acquittement seul ; le 12 rend un
   `activity_instance.id` déterministe `i-{interaction}-activity`. Aucun fait pour 1, 6, 8, 9, 12.
@@ -262,15 +352,15 @@ dans cet ordre :
 | 3 | `NotAcknowledged` | pas de réponse initiale | 404 `10015` |
 | 4 | `UnknownChannel` | followup : salon disparu, **avant** le message en attente d'un `defer` | 404 `10003` |
 | 4 | `UnknownMessage` | message qui n'est ni la réponse originale ni un followup de cette interaction, ou disparu (salon compris), ou callback sans message (8, 9, 12) | 404 `10008` (UR-043, UR-053) |
-| 5 | `EmptyMessage` | édition qui laisserait ni contenu, ni embed, ni pièce, sans composants ni sondage envoyés | 400 `50006` |
+| 5 | `EmptyMessage` | édition qui laisserait ni contenu, ni embed, ni pièce, sans composants ni sondage envoyés, sur un message qui ne garde pas de composants | 400 `50006` |
 
 - **Followup** : `wait` toujours vrai (le message est rendu quelle que soit la query) ; `thread_id`, `username` et `avatar_url` ignorés
   (hypothèse, UR-005). Premier followup après un callback 5 dont le message porte encore `LOADING` :
   il **édite** ce message (contenu forcé, drapeau éphémère ignoré) et ne crée rien. Sinon un message
   du bot au type de la réponse originale, éphémère (drapeau 64) rangé hors du salon ; son ID entre
   dans `FollowupIds` ; fait `MessageCreated`.
-- **Édition** (`ApplyInteractionEditUnderLock`) : champs absents inchangés, état éphémère
-  immuable, `LOADING` retiré, `edited_timestamp`, fait `MessageEdited`.
+- **Édition** (`ApplyInteractionEditUnderLock`) : champs absents inchangés (composants compris),
+  état éphémère immuable, `LOADING` retiré, `edited_timestamp`, fait `MessageEdited`.
 - **Suppression** : retire le message du dictionnaire où il se trouve ; fait `MessageDeleted`
   portant `IsEphemeral`. L'interaction garde l'ID, qui ne désigne plus rien.
 - Un jeton ne lit que les messages de son interaction.
@@ -310,8 +400,8 @@ est dans [`state.md`](state.md). Côté interactions :
 
 `TakeResult` appelle `GetInteractionOutcome(id, out changed)` : en une prise de verrou,
 l'interaction, `Callback`, la réponse originale (éphémère comprise), les followups existants, le
-modal, les choix et les refus. Chaque `MessageSnapshot` est sérialisé comme la réponse REST
-(`MessageWire.ToResponse` puis `FakeDiscordJsonContext`), relu par NetCord avec
+modal, les choix et les refus. Chaque `MessageSnapshot` est sérialisé comme la réponse des routes à
+jeton (`InteractionMessageWire.ToResponse`, composants gardés compris, puis `FakeDiscordJsonContext`), relu par NetCord avec
 `Discord.SerializerOptions` (`JsonMessage`) et enveloppé dans un `RestMessage` qui garde le
 client du fake. Les choix deviennent des `ApplicationCommandOptionChoice` (`JsonApplicationCommandOptionChoice`).
 
@@ -352,7 +442,9 @@ Aucun ne change une décision.
 | Point | Texte de l'ADR | Code |
 | --- | --- | --- |
 | `Requests` de `InteractionResult` | membre public | pas encore livré (M2-03B) |
-| `Button`, menus, `ModalSubmit`, `WithLocale` sur les types dérivés | API proposée | pas encore livrés (M2-05) |
+| champs de `ModalSubmitRequest` autres que `WithText`/`WithValues` | renvoyés à M2-05 (« même schéma ») | `WithUsers`, `WithRoles`, `WithMentionables`, `WithChannels`, `WithFile`, `WithRadioGroup`, `WithCheckboxGroup`, `WithCheckbox` (point utilisateur) |
+| `WithLocale` sur les types dérivés | `SlashCommandRequest`, `ModalSubmitRequest` | livré pour les deux ; les requêtes de composant rendent `InteractionRequest` (`WithLocale` de base) |
+| contrôle de composant « désactivé ou d'un autre type » (§ 1) | toujours | seulement si l'état garde les composants du message (messages d'interaction) ; aucun contrôle pour un message des routes de salon ou du seed (M1-REST-03D) |
 | `Interaction.Guild` | tâche `M2-10` (à créer) : guilde lue dans une projection partagée avec la Gateway | `guild: null` dans les deux transports |
 | Validation contre le registre | M2-11 | une commande enregistrée ne donne que son `data.id` |
 | Test de réveil sans continuation synchrone | demandé par 07C | non livré (M2-18) |
@@ -377,17 +469,25 @@ Aucun ne change une décision.
 | commande de message sur un éphémère : refusée localement | hypothèse | à confirmer (UR-086) |
 | cible d'une commande `USER` : tout utilisateur connu, même sans lien avec le salon | décision du fake | à revoir (UR-087) |
 | `resolved.members` absent quand la cible d'une commande `USER` n'est pas membre ; pas de `users`/`members` pour l'auteur d'une cible `MESSAGE` | d'après les exemples de `application-commands.mdx` | — |
+| `id` des composants générés dans l'ordre du document (parent avant enfants) | règle documentée (« generated sequentially »), ordre exact : hypothèse | à confirmer (point utilisateur M2-05) |
+| champs d'un composant hors schéma de réponse (ex. `ComponentType` envoyé par NetCord) non renvoyés | hypothèse (Discord reconstruit les composants) | à confirmer (point utilisateur M2-05) |
+| `data.id` (entier) du composant dans une interaction de composant ; `values` toujours présent pour un menu, même vide | `components/reference.mdx` (« Interaction Response Structure ») ; note * de `receiving-and-responding.mdx` | — |
+| callback 7 vidant le message ⇒ `50006` ; pièce « conservée » inconnue ignorée ; callback 6/7 sans message ⇒ `10008` | hypothèses (alignées sur les éditions par jeton et par salon) | à confirmer (point utilisateur M2-05) |
+| réponse 4 à un composant ou à un modal : message de type 0 | hypothèse | à confirmer (point utilisateur M2-05) |
+| un modal affiché peut être soumis plusieurs fois | choix du fake (Discord laisse resoumettre après un échec) | — |
+| `RadioGroup` sans choix : `value: null` écrit ; champ omis d'un modal = ce que le modal montre | docs (« or null ») ; défauts : hypothèse | — |
 
 ## À implémenter
 
 - **M2-03B-REST, M2-03B** : crochet de rattachement des requêtes à une interaction et
   `InteractionResult.Requests` (lu avant l'état), réveil par le journal rattaché, ligne
   `harness:interaction-result`.
-- **M2-05** : composants (bouton, cinq menus),
-  `ModalSubmit(opened)` et `ModalSubmit(customId, user, channel)` (chaque champ enveloppé dans un
-  `Label`), `WithText`/`WithValues` et les autres champs de modal, `SourceMessageId` ; une
-  requête de composant refuse un message éphémère visé par un autre que son destinataire.
-  **M2-06** : recherche d'un `custom_id` dans les conteneurs V2.
+- **M1-REST-03D** (rest-implementer) : les routes de salon et le seed enregistrent les composants
+  (`MessageEntity.Components`, par `MessageComponents.Normalize`) et `MessageWire` les écrit ; les
+  composants ne sont alors plus jamais `null` et une requête de composant est toujours contrôlée.
+  **M2-06** : Components V2 (`IS_COMPONENTS_V2`, recherche d'un `custom_id` dans les conteneurs, déjà
+  codée mais non testée), champs de réponse des types 9 à 17. **`component:validation`** : limites de
+  structure ⇒ `50035`.
 - **M2-10** : `Interaction.Guild` en transport `Gateway`. **M2-11** : requêtes de commande validées
   contre les commandes visibles (celles de la guilde du salon et les globales ; en DM, les
   globales ; à nom et type égaux, la guilde prime) : options inconnues, types incohérents,
@@ -414,13 +514,24 @@ Aucun ne change une décision.
   `default`.
 - L'épinglage d'un message de type 20 est refusé `50021` (UR-017) : pour réveiller une attente
   dans un test, passer par une réaction.
+- Côté propriétés NetCord, un menu est un composant de **premier niveau** (`IMessageComponentProperties`) :
+  NetCord l'enveloppe lui-même dans une rangée ; un bouton passe par `ActionRowProperties`. NetCord
+  écrit un champ `ComponentType` parasite sur ses menus d'entités, retiré par la normalisation.
+- `UserMenuInteractionData.SelectedValues` (et les autres menus d'entités) **masque** la liste d'ID de
+  la base : c'est la liste typée (`User`, `GuildInteractionUser` en guilde, `Role`, `Mentionable`,
+  `Channel`). `MessageComponentInteractionData.Id` est l'`id` entier du composant (0 si absent).
+- `ModalInteractionData` ne lit au premier niveau que `TextDisplay` et `Label` : une rangée héritée
+  devient un composant inconnu pour NetCord (le JSON reste fidèle).
 
 ## Tests
 
 `tests/Enx.NetCord.Testing.Tests/Interactions/` : `SlashCommandExecutionTests`,
 `SlashCommandOptionTests`, `SlashCommandValidationTests`, `UserCommandTests`, `MessageCommandTests`,
 `AutocompleteTests` (callback 8 par REST et inline, 26 choix ⇒ `50035`, 4/5/9 refusés `50035`,
-`40060`), `InteractionPayloadTests`,
+`40060`), `ComponentInteractionTests` (bouton, cinq menus, forme du payload, contrôles locaux),
+`ComponentCallbackTests` (6, 7, `with_response` sur 7 et 12, `50006`, `40060`, inline, modal ouvert
+par un bouton ou une commande), `ModalSubmitTests` (deux requêtes, tous les genres de champ, contrôles),
+`InteractionPayloadTests`,
 `InteractionCallbackTests`, `InteractionCallbackStateTests`, `InteractionResultApiTests`,
 `RejectedCallbacksTests` (dont les réveils de `WaitForAsync`). Gardes :
 `Architecture/RefusalObservationTests` (aucun handler de `Rest/` ne lit la liste des refus),
@@ -429,4 +540,5 @@ sans `StateCaller` ; côté interactions, `RespondToInteraction`, `RecordInterac
 et les opérations des routes à jeton). Routes : `tests/…/Rest/Interactions/` (dont `InteractionWebhookRouteTests`, par les alias
 NetCord de `Interaction` et par un jeton brut ; expiration par `FakeTimeProvider.Advance`
 de 15 min − 1 ms puis + 1 ms). Conformité : `tests/…/Conformance/Rest/`
-(`InteractionCallbackConformanceTests`, `InteractionWebhookConformanceTests`), en transport `Gateway`.
+(`InteractionCallbackConformanceTests`, `InteractionWebhookConformanceTests`, dont les composants
+normalisés de `resource.message`, d'un followup et de son édition), en transport `Gateway`.
