@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
 
@@ -56,7 +57,7 @@ internal static class InviteRoutes
             : DiscordError.FromStateFailure(result.Failure);
     }
 
-    private static RestResult RenderList(StateResult<System.Collections.Immutable.ImmutableArray<InviteDetails>> result)
+    private static RestResult RenderList(StateResult<ImmutableArray<InviteDetails>> result)
         => result.TryGetValue(out var invites)
             ? RestResult.Ok([.. invites.Select(invite => InviteWire.ToInvite(invite, withMetadata: true, withCounts: false))], FakeDiscordJsonContext.Default.ListGuildInviteResponse)
             : DiscordError.FromStateFailure(result.Failure);

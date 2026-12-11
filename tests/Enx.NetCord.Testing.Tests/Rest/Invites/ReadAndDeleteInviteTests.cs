@@ -17,6 +17,7 @@ public sealed class ReadAndDeleteInviteTests
     [Fact]
     [Parity("GET /channels/{channel_id}/invites")]
     [Parity("GET /guilds/{guild_id}/invites")]
+    // The content and order of the lists are hypotheses (UR-088).
     public async Task GetGuildChannelInvitesAsync_AndGetGuildInvitesAsync_ListTheInvitesWithTheirMetadataInCreationOrder()
     {
         await using var discord = CreateWithClock(out _);
@@ -62,6 +63,7 @@ public sealed class ReadAndDeleteInviteTests
     [Parity("50001")]
     [Parity("50003")]
     [Parity("50024")]
+    // The codes for a DM and a category are hypotheses (UR-088).
     public async Task ListInvites_UnknownResourcesAndAccessAndUnsuitableChannels_ReturnTheDiscordErrors()
     {
         await using var discord = CreateWithClock(out _);
@@ -89,6 +91,7 @@ public sealed class ReadAndDeleteInviteTests
 
     [Fact]
     [Parity("GET /invites/{code}")]
+    // A read without metadata is a hypothesis (UR-088).
     public async Task GetInviteAsync_Code_ReturnsTheInviteWithoutMetadataAndWithoutCounts()
     {
         await using var discord = CreateWithClock(out _);
@@ -107,6 +110,7 @@ public sealed class ReadAndDeleteInviteTests
 
     [Fact]
     [Parity("GET /invites/{code}")]
+    // The counts are a hypothesis, presence is not modeled (UR-088).
     public async Task GetInviteAsync_WithCounts_ReturnsTheMemberCountAndNoPresence()
     {
         await using var discord = CreateWithClock(out _);
@@ -159,7 +163,7 @@ public sealed class ReadAndDeleteInviteTests
     [InlineData("?guild_scheduled_event_id=x", "guild_scheduled_event_id", "NUMBER_TYPE_COERCE")]
     [InlineData("?target_channel_id=x", "target_channel_id", "NUMBER_TYPE_COERCE")]
     [InlineData("?target_message_id=x", "target_message_id", "NUMBER_TYPE_COERCE")]
-    public async Task GetInvite_InvalidQuery_Returns50035BeforeTheCodeIsLooked(string query, string field, string code)
+    public async Task GetInviteAsync_InvalidQuery_Returns50035BeforeTheCodeIsLookedUp(string query, string field, string code)
     {
         await using var discord = CreateWithClock(out _);
         using var rest = discord.CreateRestClient();
@@ -176,6 +180,7 @@ public sealed class ReadAndDeleteInviteTests
     [Parity("GET /guilds/{guild_id}/invites")]
     [Parity("DELETE /invites/{code}")]
     [Parity("10006")]
+    // 10006 on expiry and no event for it are hypotheses (UR-088).
     public async Task Invite_AfterItsMaxAgeElapsed_IsUnknownAndLeavesTheLists()
     {
         await using var discord = CreateWithClock(out var clock);
@@ -201,6 +206,7 @@ public sealed class ReadAndDeleteInviteTests
 
     [Fact]
     [Parity("DELETE /invites/{code}")]
+    // The metadata of the deleted invite are a hypothesis (UR-088).
     public async Task DeleteInviteAsync_Code_ReturnsTheInviteRemovesItAndPublishesInviteDeleted()
     {
         await using var discord = CreateWithClock(out _);
@@ -245,6 +251,7 @@ public sealed class ReadAndDeleteInviteTests
     [Parity("DELETE /invites/{code}")]
     [Parity("GET /invites/{code}")]
     [Parity("50001")]
+    // 50001 for a bot that left the guild is a hypothesis (UR-088).
     public async Task DeleteInviteAsync_InviteOfAGuildTheBotLeft_Returns50001ButTheInviteStaysReadable()
     {
         await using var discord = CreateWithClock(out _);
@@ -266,6 +273,7 @@ public sealed class ReadAndDeleteInviteTests
     [Parity("DELETE /channels/{channel_id}")]
     [Parity("GET /invites/{code}")]
     [Parity("10006")]
+    // No INVITE_DELETE on a channel deletion is a hypothesis (UR-088).
     public async Task DeleteChannelAsync_ChannelWithInvites_RemovesTheirInvitesWithoutAFactForThem()
     {
         await using var discord = CreateWithClock(out _);

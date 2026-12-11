@@ -76,6 +76,7 @@ public sealed class CreateChannelInviteTests
 
     [Fact]
     [Parity("POST /channels/{channel_id}/invites")]
+    // The reuse criteria of a "similar" invite are a hypothesis (UR-088).
     public async Task CreateGuildChannelInviteAsync_SimilarSettingsWithoutUnique_ReusesTheInviteAndPublishesNothing()
     {
         await using var discord = CreateWithClock(out _);
@@ -151,6 +152,7 @@ public sealed class CreateChannelInviteTests
 
     [Fact]
     [Parity("POST /channels/{channel_id}/invites")]
+    // An absent body meaning the defaults is a hypothesis (UR-088).
     public async Task CreateGuildChannelInviteAsync_EmptyObjectAndNullFields_UseTheDefaults()
     {
         await using var discord = CreateWithClock(out _);
@@ -171,6 +173,7 @@ public sealed class CreateChannelInviteTests
 
     [Fact]
     [Parity("POST /channels/{channel_id}/invites")]
+    // Max_age up to 5184000 (spec) rather than 604800 (docs) is a hypothesis (UR-088).
     public async Task CreateGuildChannelInviteAsync_BoundsOfMaxAgeAndMaxUses_AreAccepted()
     {
         await using var discord = CreateWithClock(out _);
@@ -219,7 +222,7 @@ public sealed class CreateChannelInviteTests
     [Parity("POST /channels/{channel_id}/invites")]
     [Parity("50035")]
     [Parity("50109")]
-    public async Task CreateGuildChannelInviteAsync_BodyThatIsNotAnObject_Returns50035OrAn50109()
+    public async Task CreateGuildChannelInviteAsync_BodyThatIsNotAnObject_Returns50035Or50109()
     {
         await using var discord = CreateWithClock(out _);
         var general = discord.Seed.Guild("Test").TextChannel("general");
@@ -238,6 +241,7 @@ public sealed class CreateChannelInviteTests
     [Fact]
     [Parity("POST /channels/{channel_id}/invites")]
     [Parity("50109")]
+    // Multipart bodies are not served yet (M4-REST-03B); the error is a hypothesis (UR-088).
     public async Task CreateGuildChannelInviteAsync_MultipartBodyWithATargetUsersFile_IsNotServedYet()
     {
         await using var discord = CreateWithClock(out _);
@@ -283,6 +287,7 @@ public sealed class CreateChannelInviteTests
     [Parity("POST /channels/{channel_id}/invites")]
     [Parity("50003")]
     [Parity("50024")]
+    // The codes for a DM and a category are hypotheses (UR-088).
     public async Task CreateGuildChannelInviteAsync_DmAndCategory_Return50003And50024()
     {
         await using var discord = CreateWithClock(out _);
@@ -302,6 +307,7 @@ public sealed class CreateChannelInviteTests
     [Parity("POST /channels/{channel_id}/invites")]
     [Parity("10013")]
     [Parity("50024")]
+    // The refusals of a target are hypotheses (UR-088).
     public async Task CreateGuildChannelInviteAsync_StreamTarget_NeedsAVoiceChannelAndAKnownUser()
     {
         await using var discord = CreateWithClock(out _);

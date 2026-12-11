@@ -942,7 +942,7 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   inviteur, utilisateur cible, nombre de membres), pris sous un seul verrou.
 - **Expiration paresseuse** : chaque opération d'invitation commence par `PurgeExpiredInvitesUnderLock(now)`
   (une seule lecture d'horloge par opération) qui oublie les invitations expirées **sans fait** : Discord n'annonce
-  pas une expiration (hypothèse, voir plus bas). Aucun minuteur.
+  pas une expiration (hypothèse, UR-088). Aucun minuteur.
 - **`ListChannelInvites` / `ListGuildInvites`** : ordre de création. Le salon se résout par
   `ResolveInvitableChannel` : accès (`UnknownChannel`, `MissingAccess`), puis `ChannelFamily.Private` ⇒
   `CannotExecuteInDm` (50003), `ChannelFamily.Category` ⇒ `CannotExecuteOnChannelType` (50024) ; texte, annonces,
@@ -1336,7 +1336,7 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | `50013` pour l'expulsion et le ban du propriétaire ; timeout du bot par lui-même refusé | hypothèse | UR-019, UR-027, UR-030 |
 | ordre `MemberRemoved` puis `BanAdded` ; purge en `MESSAGE_DELETE` ou `MESSAGE_DELETE_BULK` | hypothèse | UR-027 |
 | `403 50007` pour le DM avec soi-même | hypothèse | UR-003 |
-| invitations (M4-REST-03) : `max_age` jusqu'à 5184000 (spec) ou 604800 (docs), réutilisation d'une invitation « similaire », corps absent = défauts, `10006` pour un code expiré, pas de fait à l'expiration ni au retrait du salon, `50003` (DM) et `50024` (catégorie, cible sans salon vocal), `50001` à la suppression pour un bot qui a quitté la guilde, lecture sans métadonnées | hypothèse | à attribuer (voir le rapport de M4-REST-03) |
+| invitations (M4-REST-03) : `max_age` jusqu'à 5184000 (spec) ou 604800 (docs), réutilisation d'une invitation « similaire », corps absent = défauts, `10006` pour un code expiré, pas de fait à l'expiration ni au retrait du salon, `50003` (DM) et `50024` (catégorie, cible sans salon vocal), `50001` à la suppression pour un bot qui a quitté la guilde, lecture sans métadonnées | hypothèse | UR-088 |
 | pin et dépin idempotents ; ordre `MESSAGE_UPDATE`, `CHANNEL_PINS_UPDATE`, `MESSAGE_CREATE` ; type non épinglable ⇒ `50021` | hypothèse | UR-017 |
 | `pinned_at` tronqué à la seconde et strictement croissant par salon | décision (pagination de NetCord) | UR-018 |
 | group DM : objet, limites, `PATCH`, `DELETE`, routes de destinataires, intent des `CHANNEL_*` | hypothèse | UR-022 |

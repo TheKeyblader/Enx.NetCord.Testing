@@ -524,16 +524,16 @@ Corps du `POST` (`CreateGuildInviteRequest`), chaque champ facultatif et nullabl
 
 | Champ | Lecteur | Règle |
 | --- | --- | --- |
-| `max_age` | `ReadOptionalInteger` | 0 à **5184000** (la spec ; les docs disent 604800 : conflit non tranché), défaut 86400 |
+| `max_age` | `ReadOptionalInteger` | 0 à **5184000** (la spec ; les docs disent 604800 : conflit non tranché, UR-088), défaut 86400 |
 | `max_uses` | `ReadOptionalInteger` | 0 à 100, défaut 0 |
 | `temporary`, `unique` | `ReadOptionalBoolean` | `BOOLEAN_TYPE_CONVERT` sinon ; défaut faux |
-| `target_type` | `ReadEnumeration` (1, 2) | hors énumération ⇒ `ENUM_TYPE_COERCE` ; 1 sans `target_user_id` ⇒ `BASE_TYPE_REQUIRED` sur `target_user_id` ; 2 sans `target_application_id` ⇒ `BASE_TYPE_REQUIRED` sur `target_application_id` (hypothèse : la forme de l'erreur) |
+| `target_type` | `ReadEnumeration` (1, 2) | hors énumération ⇒ `ENUM_TYPE_COERCE` ; 1 sans `target_user_id` ⇒ `BASE_TYPE_REQUIRED` sur `target_user_id` ; 2 sans `target_application_id` ⇒ `BASE_TYPE_REQUIRED` sur `target_application_id` (hypothèse : la forme de l'erreur, UR-088) |
 | `target_user_id`, `target_application_id` | `TryReadSnowflake` | `NUMBER_TYPE_COERCE` ; l'application n'est ni vérifiée ni rendue |
 | `role_ids` (≤ 250), `target_user_ids` (≤ 1000) | `ReadSnowflakeArray` (uniques) ; une chaîne ou `null` passent (la spec les type `string \| array \| null`) ; autre ⇒ `BASE_TYPE_BAD_TYPE` | **validés puis ignorés** |
 
 - Un corps qui n'est pas un objet : `50035` `MODEL_TYPE_CONVERT` à la racine ; un JSON mal formé : `50109`. Un
   corps **absent** n'est pas une erreur : NetCord n'en envoie pas quand `InviteProperties` est `null`, alors que
-  les docs exigent `{}` (hypothèse, à confirmer). Un corps `multipart/form-data` (`target_users_file`) n'est pas
+  les docs exigent `{}` (hypothèse, à confirmer (UR-088)). Un corps `multipart/form-data` (`target_users_file`) n'est pas
   servi : `50109`.
 - Le `X-Audit-Log-Reason` est accepté, rien n'est stocké (aucun journal d'audit).
 - Le code de l'invitation est **dérivé du générateur de Snowflakes** (voir `state.md`), pas d'un `Random`.
