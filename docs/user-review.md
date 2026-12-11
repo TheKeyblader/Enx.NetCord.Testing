@@ -1189,6 +1189,14 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : 4001 (ou le code observé) pour ces cas, tests et note de `gateway.md` citant UR-095.
 - **Réponse** : _(à remplir)_
 
+### UR-096 — `InteractionResult.Requests` : quelles requêtes sont rattachées à une interaction (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-03B (`feat/M2-03B`)
+- **Concerne** : `InteractionResult.Requests` (API publique), `harness:interaction-result` ; `InteractionRoutes.AttachToInteraction`, `WebhookRoutes.AttachToInteraction` ; tests `InteractionRequestsTests` ; `docs/technical/interactions.md` « Rattachement au journal »
+- **Hypothèse / décision** : `Requests` contient les requêtes du bot sur la route de callback (rattachée par `interaction_id` seul, même avec un mauvais jeton, refus `10062` compris) et sur les 7 routes `/webhooks/{application_id}/{token}…` (rattachées par le jeton, même expiré `50027` ou avant la réponse initiale `10015`, si `webhook_id` est l'application) ; refusées comprises. Elle ne contient **pas** les requêtes des routes de salon (`PATCH`/`DELETE /channels/{id}/messages/{id}`) sur un message de l'interaction : ce ne sont pas des requêtes faites « pour » l'interaction, et elles réveillent déjà `WaitForAsync` par l'état. Alternative : rattacher aussi ces requêtes de salon (le crochet de leurs routes devrait alors retrouver l'interaction d'un message).
+- **Réponse** : _(à remplir : valider ou demander l'alternative)_
+
 ## Traités
 
 ### UR-087 — Cible d'une commande utilisateur sans lien avec le salon (`décision`)
