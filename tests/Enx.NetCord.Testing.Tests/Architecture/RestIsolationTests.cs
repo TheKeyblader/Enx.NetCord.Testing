@@ -48,6 +48,11 @@ public sealed class RestIsolationTests
         nameof(FakeDiscordState.GetInteractionWebhookMessage),
         nameof(FakeDiscordState.EditInteractionWebhookMessage),
         nameof(FakeDiscordState.DeleteInteractionWebhookMessage),
+        // The notes that attach an attempt of these token-scoped routes to its interaction (M2-03B, ADR 0007 § 4): read-only, keyed by the
+        // interaction ID of the callback route or by the token of the webhook routes, called by the pipeline at its recording step. They
+        // return an ID and nothing of the interaction; HasInteraction and GetInteractionOutcome stay forbidden to Rest/.
+        nameof(FakeDiscordState.FindCallbackRouteInteraction),
+        nameof(FakeDiscordState.FindWebhookRouteInteraction),
     ];
 
     private const BindingFlags InstanceMembers =

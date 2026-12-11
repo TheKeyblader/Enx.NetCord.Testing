@@ -195,6 +195,25 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
+    /// Names the interaction a REST attempt on a token route of <c>/webhooks/{webhook_id}/{webhook_token}…</c> belongs to, for its journal entry
+    /// (M2-03B; ADR 0007, § 4): the interaction this fake issued the token to, when the webhook is the application. Neither the token's age nor the
+    /// initial response is checked: an attempt refused with <c>50027</c> or <c>10015</c> for these reasons still belongs to the interaction it
+    /// names. Reads only; called by the pipeline at its recording step, outside any other lock of the fake.
+    /// </summary>
+    /// <param name="webhookId">The <c>webhook_id</c> of the route.</param>
+    /// <param name="token">The token of the route.</param>
+    /// <returns>The interaction ID, or <see langword="null"/> for another webhook or a token this fake never issued.</returns>
+    internal ulong? FindWebhookRouteInteraction(ulong webhookId, string token)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+
+        lock (_gate)
+        {
+            return _botId == webhookId && _interactionIdsByToken.TryGetValue(token, out var interactionId) ? interactionId : null;
+        }
+    }
+
+    /// <summary>
     /// Resolves the interaction of a token route, in this order: the webhook is the application (otherwise an ordinary webhook, none of which
     /// exists yet: <c>10015</c>), the token was issued by this fake (<c>50027</c>, hypothesis against fauxcord's <c>10015</c>, ADR 0007, § 5),
     /// it is less than 15 minutes old (exclusive bound: <c>50027</c>), and the interaction has an initial response (<c>10015</c>).

@@ -576,6 +576,22 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
+    /// Names the interaction a REST attempt on the callback route belongs to, for its journal entry (M2-03B; ADR 0007, § 4): the interaction
+    /// with this ID, whatever the token says, as <see cref="RecordInteractionCallbackRefusal"/> keys its refusals, so that every refused callback
+    /// attempt of <c>InteractionResult.RejectedCallbacks</c> is also in <c>InteractionResult.Requests</c>. Reads only; called by the pipeline at
+    /// its recording step, outside any other lock of the fake.
+    /// </summary>
+    /// <param name="interactionId">The <c>interaction_id</c> of the route.</param>
+    /// <returns>The ID, or <see langword="null"/> when this fake never created the interaction.</returns>
+    internal ulong? FindCallbackRouteInteraction(ulong interactionId)
+    {
+        lock (_gate)
+        {
+            return _interactions.ContainsKey(interactionId) ? interactionId : null;
+        }
+    }
+
+    /// <summary>
     /// Wakes the waiters of the interactions: completes the current signal and arms the next one. Its continuations run asynchronously, so
     /// no waiter runs under the lock; a woken waiter takes its next picture once the lock is released. Called by
     /// <see cref="RespondToInteraction"/>, <see cref="RecordInteractionCallbackRefusal"/>, <see cref="RemoveChannelUnderLock"/> (a channel

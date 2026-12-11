@@ -28,8 +28,20 @@ internal static class InteractionRoutes
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
-        RouteBinding.Of("POST /interactions/{interaction_id}/{interaction_token}/callback", CreateResponse, ValidateCreateResponse, RecordRefusal),
+        RouteBinding.Of(
+            "POST /interactions/{interaction_id}/{interaction_token}/callback",
+            CreateResponse,
+            ValidateCreateResponse,
+            RecordRefusal,
+            interactionAttacher: AttachToInteraction),
     ];
+
+    // Every answered attempt on the route for an interaction of this fake belongs to it (M2-03B; ADR 0007, § 4), keyed by the ID alone as the
+    // refusals are: a callback with a wrong token is refused with 10062 and kept in RejectedCallbacks, so it is in Requests too.
+    private static ulong? AttachToInteraction(FakeRestRequest request)
+        => ulong.TryParse(request.RouteParameters["interaction_id"], NumberStyles.None, CultureInfo.InvariantCulture, out var interactionId)
+            ? request.State.FindCallbackRouteInteraction(interactionId)
+            : null;
 
     // An attempt the pipeline refused before the handler (structural validation, interception) is kept with its interaction, as the state keeps
     // the refusals of its own rules (ADR 0007, amendment 07B, § 5). The route accepts the anonymous caller, so authentication never refuses here.
