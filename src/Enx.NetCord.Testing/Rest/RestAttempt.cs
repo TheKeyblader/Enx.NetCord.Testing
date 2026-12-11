@@ -56,13 +56,13 @@ internal sealed class RestAttempt
     public RestEffectKind? Effect { get; internal set; }
 
     /// <summary>
-    /// Gets the refusal the pipeline answered itself (validation, interception) and the route wants noted, to be written at the recording
+    /// Gets or sets the refusal the pipeline answered itself (validation, interception) and the route wants noted, to be written at the recording
     /// step before the journal entry; <see langword="null"/> for every attempt the handler saw (ADR 0007, amendment 07B, § 5).
     /// </summary>
     internal PendingRestRefusal? PendingRefusal { get; set; }
 
     /// <summary>
-    /// Gets the note of the interaction the route attaches its attempts to, kept with the latest detached request until the recording step,
+    /// Gets or sets the note of the interaction the route attaches its attempts to, kept with the latest detached request until the recording step,
     /// where it is resolved into <see cref="InteractionId"/> and cleared; <see langword="null"/> when the route has none or the attempt ended
     /// before a detached request existed (unknown route, rejected authentication).
     /// </summary>

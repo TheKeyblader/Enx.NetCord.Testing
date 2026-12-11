@@ -252,10 +252,12 @@ API publique : `FakeDiscordRest.Intercept(route, effect)` et `RestEffect` (ADR 0
   07C). Une liaison peut donner `ulong? (FakeRestRequest)` : l'ID de l'interaction à laquelle ses
   tentatives appartiennent. Le pipeline le prépare dès que la requête détachée existe (après
   l'authentification et la lecture du corps) : `RestAttempt.PendingAttachment` garde le crochet et la
-  **dernière** requête vue (`Track` la remplace après la portée, puis après la validation), si bien
-  que le crochet lit `Scope` et `Payload` quand ces étapes ont réussi et n'en trouve aucun sinon (il
-  ne lit `Scope` que sur une liaison qui en déclare une, et `Payload` est `null` après un refus de
-  validation). `Record` l'appelle **une fois**, pour toute tentative d'issue `Responded`, handler
+  **dernière** requête vue (`Track` la remplace après la portée, puis après la validation). **Le
+  crochet ne lit que `RouteParameters`** (et `Payload`, `null` après un refus de validation ou de
+  portée). `FakeRestRequest.Scope` **lève** `InvalidOperationException` après un refus de portée
+  (404 `10003`, `10004`, 403 `50001`) et sur une liaison sans portée : une exception dans `Record`
+  perdrait l'entrée de journal. S'il a besoin de la portée, il passe par `TryGetScope(out scope)`,
+  qui ne lève jamais. `Record` l'appelle **une fois**, pour toute tentative d'issue `Responded`, handler
   appelé ou non (refus de portée, de validation, erreur ou 429 injectés, refus du handler compris),
   sur `FakeRestRequest.RouteParameters` qui porte les vrais jetons : le journal, lui, les masque.
   Le résultat va dans `RestAttempt.InteractionId` (interne, absent de `RecordedRestRequest`), avant
@@ -342,7 +344,9 @@ Codes de champ, messages exacts et ordre des refus : [`rest-validation.md`](rest
   `InteractionId` n'est pas `null`, remplace le signal par un neuf et complète l'ancien, le tout sous
   le verrou du journal : un seul signal pour tout le fake (une tentative réveille aussi les attentes
   d'une autre interaction ; la condition d'une attente est réévaluée au moins à chaque changement de
-  la sienne). Le signal naît d'une fabrique unique (`NewAttachedSignal`) avec
+  la sienne). **Lecture de l'amendement 07C** : un signal **par source** (l'état, le journal), chacun
+  global au fake ; une attente arme les deux, celui du journal d'abord, puis lit le journal, puis
+  l'état ; cela ne change pas la décision. Le signal naît d'une fabrique unique (`NewAttachedSignal`) avec
   `TaskCreationOptions.RunContinuationsAsynchronously` : le compléter n'exécute jamais le code d'un
   waiter. **Règle du lecteur** : appeler `ArmAttachedSignal()` **avant** de lire le journal
   (`SnapshotAttachedTo`) ; une tentative ajoutée entre les deux a complété le signal tenu et se

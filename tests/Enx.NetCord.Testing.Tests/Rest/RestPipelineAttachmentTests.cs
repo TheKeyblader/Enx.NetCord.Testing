@@ -32,16 +32,7 @@ public sealed class RestPipelineAttachmentTests
             : RestValidation.Valid("ok");
 
     private static ulong? ScopeOf(FakeRestRequest request)
-    {
-        try
-        {
-            return request.Scope.Id;
-        }
-        catch (InvalidOperationException)
-        {
-            return null;
-        }
-    }
+        => request.TryGetScope(out var scope) ? scope.Id : null;
 
     /// <summary>What the hook saw of the request it was handed.</summary>
     private sealed record Seen(IReadOnlyDictionary<string, string> Parameters, object? Payload, ulong? ScopeId);

@@ -41,30 +41,30 @@ public sealed class RestJournalSignalTests
     }
 
     [Fact]
-    public void Record_AttachedAttempt_IsAlreadyInTheJournalWhenTheSignalIsCompleted()
+    public async Task Record_AttachedAttempt_IsAlreadyInTheJournalWhenTheSignalIsCompleted()
     {
         var journal = new RestJournal();
         var armed = journal.ArmAttachedSignal();
 
+        // The reader of the signal reads the journal as soon as it is woken: the attempt that completed the signal must already be there.
+        var read = armed.ContinueWith(_ => journal.SnapshotAttachedTo(5), TaskScheduler.Default);
         journal.Record(Attempt(5));
 
-        // The reader arms first and reads second: the attempt that completed the signal is in what it reads, so no wake-up is lost.
-        Assert.True(armed.IsCompleted);
-        Assert.Equal(5UL, Assert.Single(journal.SnapshotAttachedTo(5)).InteractionId);
+        var seen = await read.WaitAsync(Guard, TestContext.Current.CancellationToken);
+        Assert.Equal(5UL, Assert.Single(seen).InteractionId);
     }
 
     [Fact]
-    public void Record_AttachedAttemptBeforeTheRead_IsStillSeenByTheReaderThatArmedFirst()
+    public void Record_AttachedAttemptBetweenTheArmingAndTheRead_IsSeenByTheReaderThatArmedFirst()
     {
         var journal = new RestJournal();
 
-        // Arm, then an attached attempt arrives between the arming and the read: the read sees it and the armed signal is completed.
+        // Arm, then an attached attempt arrives before the read: the read sees it and the signal the reader holds is completed (no lost wake-up).
         var armed = journal.ArmAttachedSignal();
         journal.Record(Attempt(5));
-        var read = journal.SnapshotAttachedTo(5);
 
-        Assert.Single(read);
         Assert.True(armed.IsCompleted);
+        Assert.Single(journal.SnapshotAttachedTo(5));
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public sealed class RestJournalSignalTests
     {
         var journal = new RestJournal();
         var armed = journal.ArmAttachedSignal();
-        var continued = new ManualResetEventSlim();
+        using var continued = new ManualResetEventSlim();
         var continuationThread = 0;
         _ = armed.ContinueWith(
             _ =>

@@ -519,9 +519,10 @@ Détail : [`interactions.md`](../../../docs/technical/interactions.md), « Route
   répondue (handler appelé ou non) par un second crochet de liaison, `RouteBinding.Of(…, interactionAttacher:
   request => ulong?)` (`RestInteractionAttacher`, `null` si le jeton ou l'ID ne désigne aucune interaction).
   Le pipeline l'appelle une fois à l'étape 6, sur `request.RouteParameters` **non masqués** (le journal masque
-  les jetons), avec la requête telle qu'il l'a vue (`Scope` et `Payload` seulement si ces étapes ont réussi :
-  ne lire `Scope` que sur une liaison qui en déclare une), puis range le résultat dans `RestAttempt.InteractionId`.
-  Le crochet ne lève pas, ne lit que l'état par une opération sans effet (une opération sans `StateCaller` va dans
+  les jetons), avec la requête telle qu'il l'a vue, puis range le résultat dans `RestAttempt.InteractionId`.
+  Le crochet **ne lit que `RouteParameters`** (et `Payload`, qui peut être `null`) : `Scope` lève
+  `InvalidOperationException` après un refus de portée (404 `10003`) et sans portée déclarée, ce qui perdrait
+  l'entrée de journal ; au besoin `request.TryGetScope(out var scope)`. Le crochet ne lève pas, ne lit que l'état par une opération sans effet (une opération sans `StateCaller` va dans
   `AllowedUnguardedMembers`, avec justification) et n'est jamais appelé pour une tentative annulée, en faute, 401 ou
   sur une route inconnue. Un lecteur du journal arme `RestJournal.ArmAttachedSignal()` **avant** de lire
   `SnapshotAttachedTo(id)` (puis lit le journal avant l'état). Tests de mécanisme : `RestPipelineAttachmentTests`,
