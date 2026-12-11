@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using Enx.NetCord.Testing.State;
 
@@ -175,7 +176,7 @@ internal static class InteractionArguments
     /// <param name="values">The values.</param>
     /// <param name="parameterName">The parameter name for exceptions.</param>
     /// <returns>A copy of the values.</returns>
-    internal static System.Collections.Immutable.ImmutableArray<string> ValidateValues(string[] values, string parameterName)
+    internal static ImmutableArray<string> ValidateValues(string[] values, string parameterName)
     {
         ArgumentNullException.ThrowIfNull(values, parameterName);
         if (values.Length > MaxSelectedValues)
@@ -204,7 +205,7 @@ internal static class InteractionArguments
     /// <param name="ids">The IDs.</param>
     /// <param name="parameterName">The parameter name for exceptions.</param>
     /// <returns>A copy of the IDs.</returns>
-    internal static System.Collections.Immutable.ImmutableArray<ulong> ValidateIds(ulong[] ids, string parameterName)
+    internal static ImmutableArray<ulong> ValidateIds(ulong[] ids, string parameterName)
     {
         ArgumentNullException.ThrowIfNull(ids, parameterName);
         if (ids.Length > MaxSelectedValues)

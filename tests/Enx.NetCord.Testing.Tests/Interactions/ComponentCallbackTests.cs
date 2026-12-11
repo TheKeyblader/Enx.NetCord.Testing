@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using NetCord;
+using NetCord.Gateway;
 using NetCord.Rest;
 using Xunit;
 using static Enx.NetCord.Testing.Tests.Interactions.ComponentInteractionTests;
@@ -72,6 +74,44 @@ public sealed class ComponentCallbackTests
         // A message the interaction created keeps its components: a PATCH that empties the content is not 50006.
         Assert.Equal(string.Empty, edited.Content);
         Assert.Single(edited.Components);
+    }
+
+    [Fact]
+    [Parity("callback:7")]
+    [Parity("MESSAGE_UPDATE")]
+    public async Task UpdateMessage_FromAButton_MessageUpdateDispatchCarriesTheNewComponents()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages });
+        var updated = new ConcurrentQueue<Message>();
+        client.MessageUpdate += message =>
+        {
+            updated.Enqueue(message);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        var panel = await client.Rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "Panel", Components = [Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success))] },
+            cancellationToken: Ct);
+
+        await discord.Interactions.Button("confirm", alice, panel.Id).ExecuteAsync(
+            i => i.SendResponseAsync(
+                InteractionCallback.ModifyMessage(m => m.Components = [Row(new ButtonProperties("confirm", "Confirmed", ButtonStyle.Success) { Disabled = true })]),
+                cancellationToken: Ct),
+            cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        var message = Assert.Single(updated);
+        Assert.Equal(panel.Id, message.Id);
+        var row = Assert.IsType<ActionRow>(Assert.Single(message.Components));
+        var button = Assert.IsType<Button>(Assert.Single(row.Components));
+        Assert.True(button.Disabled);
+        Assert.Equal("Confirmed", button.Label);
     }
 
     [Fact]

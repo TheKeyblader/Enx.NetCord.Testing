@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
-using Enx.NetCord.Testing.Rest.Routes.Interactions;
 using Enx.NetCord.Testing.Rest.Routes.Messages;
 using Enx.NetCord.Testing.Rest.Routes.Roles;
 using Enx.NetCord.Testing.Rest.Routes.Users;
@@ -181,10 +180,9 @@ internal static class InteractionWire
         };
     }
 
-    // The message as the interaction paths show it (the message routes' projection with its stored components), its users read from the
-    // creation, never from the state.
+    // The message as the message routes return it (stored components included), its users read from the creation, never from the state.
     private static MessageResponse ToMessage(ResolvedMessage resolved)
-        => InteractionMessageWire.ToResponse(resolved.Message, id => resolved.Users.FirstOrDefault(user => user.Id == id));
+        => MessageWire.ToResponse(resolved.Message, id => resolved.Users.FirstOrDefault(user => user.Id == id));
 
     // A file upload sends the IDs of its files, allocated by the commit as attachment options named by the field.
     private static InteractionModalComponentPayload ToModalComponent(SubmittedModalComponent component, ImmutableArray<InteractionOptionInput> files) => new()

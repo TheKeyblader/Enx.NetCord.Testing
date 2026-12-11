@@ -64,11 +64,12 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
   une copie ; des fichiers (`FileUpload`) sont des options `Attachment` nommées par leur champ.
 - **Composants d'un message** : tout lecteur qui reçoit des `components` de message les passe par
   `MessageComponents.Normalize` (`id`, défauts, champs du schéma de réponse) avant de les stocker ;
-  `keepAllFields: true` seulement pour lire un modal. **Tout chemin d'interaction qui projette un
-  message** (payload, `resolved.messages`, `resource.message`, routes à jeton, `InteractionResult`)
-  passe par `InteractionMessageWire.ToResponse`, jamais par `MessageWire.ToResponse` seul (qui écrit
-  `components: []` jusqu'à M1-REST-03D). `MessageEntity.Components` `null` = non enregistré (pas de
-  contrôle), `[]` = aucun. Détail : `interactions.md`, « Composants d'un message ».
+  `keepAllFields: true` seulement pour lire un modal. **Une seule projection de message** :
+  `MessageWire.ToResponse` (composants gardés compris) pour tout chemin (`GET`, dispatchs, payload,
+  `resolved.messages`, `resource.message`, routes à jeton, `InteractionResult`) ; ne jamais ajouter
+  une seconde projection ni de post-traitement. `MessageEntity.Components` `null` = non enregistré
+  (seul un message seedé : pas de contrôle), `[]` = aucun. Détail : `interactions.md`, « Composants
+  d'un message ».
 - Payload : DTO internes de `Serialization/InteractionPayloads.cs`, champs facultatifs du
   contexte **omis** (pas `null`) ; `value` d'option par `InteractionOptionValue` + convertisseur
   fermé. Les projections partagées (`UserWire.ToUser`, `RoleWire.ToRole`, `MessageWire.CdnHost`)
@@ -144,8 +145,8 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
     c'est la liste typée (`GuildInteractionUser` en guilde). `MessageComponentInteraction` exige
     `message` ; `ModalInteractionData` ne lit au premier niveau que `Label` et `TextDisplay`.
   - Tests de composant : créer le message par une réponse d'interaction
-    (`ComponentInteractionTests.PanelAsync`), pas par `SendMessageAsync` ni le seed, dont les composants
-    ne sont pas encore enregistrés (aucun contrôle, M1-REST-03D).
+    (`ComponentInteractionTests.PanelAsync`) ou par `SendMessageAsync`, pas par le seed, dont les
+    composants ne sont pas enregistrés (aucun contrôle).
 - Messages d'interaction : un éphémère vit **hors de `_messages`** (`_ephemeralMessages`), sa place
   est fixée à la création ; ne l'exposer à aucune route de salon. Le seul retrait d'un salon est
   `RemoveChannelUnderLock`. Détail : `state.md`, « Éphémères ».

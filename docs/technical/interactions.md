@@ -25,7 +25,6 @@
 | `UserCommandRequest`, `MessageCommandRequest`, `AutocompleteRequest`, `ComponentRequest` | `ContextMenuCommandRequests.cs`, `AutocompleteRequest.cs`, `ComponentRequest.cs` | requêtes **internes**, rendues comme `InteractionRequest` (ADR 0007, API) |
 | `InteractionArguments` | `InteractionArguments.cs` | contrôles d'arguments (`ArgumentException`) : noms, `custom_id`, valeurs choisies, locale, ID non nul, bornes |
 | `InteractionWire` | `InteractionWire.cs` | projection d'une `InteractionCreation` vers `InteractionCreatePayload`, puis octets UTF-8 |
-| `InteractionMessageWire` | `Rest/Routes/Interactions/InteractionMessageWire.cs` | projection d'un message par les chemins d'interaction : `MessageWire.ToResponse` plus les composants gardés |
 | `MessageComponents` | `State/MessageComponents.cs` | composants d'un message tels que l'état les garde : normalisation, recherche par `custom_id`, lectures |
 | `CreateComponentInput`, `ModalFieldInput`, `CreateModalSubmitInput`, `ComponentInteractionData`, `SubmittedModalComponent`, `ModalSubmitData` | `State/ComponentInteractions.cs` | entrées des requêtes de composant et de modal, `data` projetée |
 | `ModalSubmissions` | `State/ModalSubmissions.cs` | composants soumis d'un modal, sans l'état : contre le modal affiché, ou depuis les champs de la requête |
@@ -109,8 +108,8 @@ l'application portent ses composants) ; un éphémère n'est cliqué que par son
 `custom_id` à toute profondeur (sinon le message liste les `custom_id` du message), du type demandé,
 non `disabled` ; pour un menu, nombre de valeurs dans `min_values`..`max_values` (1 par défaut), valeurs
 d'un menu de chaînes parmi ses `options` ; après la résolution, salons d'un menu de salons parmi ses
-`channel_types` (`CheckChannelTypes`). Composants non gardés (message des routes de salon ou du seed) :
-**aucun contrôle de composant**, pas d'`id` de composant (M1-REST-03D). Les entités choisies sont
+`channel_types` (`CheckChannelTypes`). Seul un message **seedé** n'a pas de composants gardés
+(`Components` `null`) : aucun contrôle de composant, pas d'`id` de composant. Les entités choisies sont
 résolues par `ResolveSelectedEntitiesUnderLock`, qui passe par `ResolveOptionsUnderLock` avec une
 option fictive par valeur (`User`, `Role`, `Mentionable`, `Channel`) : mêmes règles et mêmes
 messages d'erreur que les options.
@@ -188,7 +187,7 @@ les champs viennent de l'état :
 | `data` (commande) | `id` (chaîne), `name`, `type` (1, 2 ou 3) ; `options` : feuilles, sous `SUB_COMMAND` puis `SUB_COMMAND_GROUP` si le chemin les nomme ; absent sans option (toujours pour `USER` et `MESSAGE`) ; `resolved` absent s'il est vide ; `target_id` pour `USER` et `MESSAGE` seulement |
 | `data` (composant) | `custom_id`, `component_type`, `id` = `id` **entier** du composant dans le message (omis si l'état ne garde pas les composants) ; `values` pour un menu (toujours, même vide ; ID en chaînes pour un menu d'entités), absent pour un bouton ; `resolved` des entités choisies |
 | `data` (modal) | `custom_id`, `components` (`InteractionModalComponentPayload` : `type`, `id`, et `component` d'un label, `components` d'une rangée, `custom_id` et `value` — chaîne pour un texte, chaîne ou `null` pour un `RadioGroup`, booléen pour une `Checkbox` — ou `values` — menus, `CheckboxGroup`, `FileUpload` (ID des pièces allouées, lus dans les options `Attachment` nommées par le champ) —) ; `resolved` des entités et des pièces jointes |
-| `message` | composant, ou modal ouvert depuis un composant : le message projeté par `InteractionMessageWire` (comme `GET …/messages/{id}`, plus les composants gardés), utilisateurs lus sous le verrou (`ResolvedMessage`) ; omis sinon |
+| `message` | composant, ou modal ouvert depuis un composant : le message projeté par `MessageWire.ToResponse` (le JSON de `GET …/messages/{id}`, composants gardés compris), utilisateurs lus sous le verrou (`ResolvedMessage`) ; omis sinon |
 | `data.options[].focused` | `true` sur l'option tapée d'une autocomplétion, **omis** ailleurs ; sa `value` est la saisie, **chaîne JSON quel que soit le type** (hypothèse : l'exemple des docs ne montre qu'une chaîne) |
 | `data.resolved` | utilisateurs, membres (avec permissions), rôles, salons (permissions de l'invocateur et de l'application), pièces jointes, chacun une fois, dans l'ordre de première mention ; cible d'une commande `USER` (utilisateur, membre) ou `MESSAGE` (`messages`) |
 | `guild_id`, `guild`, `guild_locale` | guilde du salon : `id`, `features: []`, `locale` = `preferred_locale` |
@@ -208,23 +207,26 @@ Une pièce jointe d'option ou de `FileUpload` a des URLs déterministes fictives
 
 ### Composants d'un message
 
-`MessageEntity.Components` (et `MessageSnapshot.Components`) : `JsonElement?` détaché. `null` = le chemin
-qui a créé le message ne les enregistre pas (routes de salon, seed : M1-REST-03D) ; `[]` = aucun.
-Écrivains : callback 4 (`InteractionMessageData.Components`, sinon `[]`) et 5 (`[]`), callback 7 et
-éditions par jeton (remplacent si `components` est envoyé), followup (sinon `[]`). Les lecteurs
-(`InteractionCallbackValidators.ReadMessage`, `WebhookValidators.ReadMessage`) appellent
-`MessageComponents.Normalize`, qui rend les composants comme Discord les rend : `id` généré dans l'ordre
-du document (parent avant enfants) quand il est absent ou `0`, sans reprendre un `id` déjà présent ;
-`min_values`/`max_values` à 1 pour un menu qui ne les donne pas ; pour les types 1 à 8, seuls les champs
-du schéma `*ComponentResponse` de la spec (`ResponseFields`). Aucun contrôle de structure
-(`component:validation`). `MessageComponents.Enumerate`/`FindByCustomId` descendent par `components`,
-`component` et `accessory` (conteneurs V2 compris, sans test avant M2-06).
+`MessageEntity.Components` (et `MessageSnapshot.Components`) : `JsonElement?` détaché, `[]` quand il n'y
+en a aucun. **Toutes les voies qui créent ou éditent un message les stockent** : routes de salon
+(`POST`/`PATCH /channels/{channel_id}/messages…`, lues par `MessageValidators`, voir
+[`rest-validation.md`](rest-validation.md)), callback 4 (`InteractionMessageData.Components`, sinon `[]`)
+et 5 (`[]`), callback 7 et éditions par jeton (remplacent si `components` est envoyé), followup (sinon
+`[]`). **Seul un message seedé** garde `null` (composants non enregistrés : aucun contrôle de composant,
+ni `id`). Tous les lecteurs (`MessageValidators`, `InteractionCallbackValidators.ReadMessage`,
+`WebhookValidators.ReadMessage`) appellent `MessageComponents.Normalize`, qui rend les composants comme
+Discord les rend : `id` généré dans l'ordre du document (parent avant enfants) quand il est absent ou
+`0`, sans reprendre un `id` déjà présent ; `min_values`/`max_values` à 1 pour un menu qui ne les donne
+pas ; pour les types 1 à 8, seuls les champs du schéma `*ComponentResponse` de la spec
+(`ResponseFields`). Ordre des `id` et champs non renvoyés : à confirmer (UR-091). Aucun contrôle de
+structure (`component:validation`). `MessageComponents.Enumerate`/`FindByCustomId` descendent par
+`components`, `component` et `accessory` (conteneurs V2 compris, sans test avant M2-06).
 
-Projection : `InteractionMessageWire.ToResponse` = `MessageWire.ToResponse` + `MessageComponentResponse`
-(enveloppe d'un `JsonElement`, écrit tel quel par son convertisseur) pour chaque composant gardé. Elle
-sert le `message` et les `resolved.messages` du payload, `resource.message` du callback, les réponses
-des routes à jeton et les messages d'`InteractionResult`. Les routes de salon (`MessageWire`) écrivent
-encore `components: []` : écart temporaire, à fermer par M1-REST-03D.
+Projection : **une seule**, `MessageWire.ToResponse`, qui écrit les composants gardés
+(`MessageComponentResponse`, enveloppe d'un `JsonElement` écrite telle quelle par son convertisseur). Elle
+sert `GET …/messages/{id}`, les dispatchs `MESSAGE_CREATE`/`MESSAGE_UPDATE`, le `message` et les
+`resolved.messages` du payload, `resource.message` du callback, les réponses des routes à jeton et les
+messages d'`InteractionResult` : un même message a le même JSON partout.
 
 ## Voies de livraison
 
@@ -352,7 +354,7 @@ dans cet ordre :
 | 3 | `NotAcknowledged` | pas de réponse initiale | 404 `10015` |
 | 4 | `UnknownChannel` | followup : salon disparu, **avant** le message en attente d'un `defer` | 404 `10003` |
 | 4 | `UnknownMessage` | message qui n'est ni la réponse originale ni un followup de cette interaction, ou disparu (salon compris), ou callback sans message (8, 9, 12) | 404 `10008` (UR-043, UR-053) |
-| 5 | `EmptyMessage` | édition qui laisserait ni contenu, ni embed, ni pièce, sans composants ni sondage envoyés, sur un message qui ne garde pas de composants | 400 `50006` |
+| 5 | `EmptyMessage` | édition qui touche au contenu, aux embeds ou aux pièces et laisserait le message sans contenu, embed, pièce ni composant (`WouldBeEmpty`) : les composants comptés sont ceux envoyés (`components` non vide, ou un sondage, ne refuse jamais ; `components: []` les retire), sinon ceux que le message garde | 400 `50006` (à confirmer, UR-091) |
 
 - **Followup** : `wait` toujours vrai (le message est rendu quelle que soit la query) ; `thread_id`, `username` et `avatar_url` ignorés
   (hypothèse, UR-005). Premier followup après un callback 5 dont le message porte encore `LOADING` :
@@ -401,7 +403,7 @@ est dans [`state.md`](state.md). Côté interactions :
 `TakeResult` appelle `GetInteractionOutcome(id, out changed)` : en une prise de verrou,
 l'interaction, `Callback`, la réponse originale (éphémère comprise), les followups existants, le
 modal, les choix et les refus. Chaque `MessageSnapshot` est sérialisé comme la réponse des routes à
-jeton (`InteractionMessageWire.ToResponse`, composants gardés compris, puis `FakeDiscordJsonContext`), relu par NetCord avec
+jeton et de `GET …/messages/{id}` (`MessageWire.ToResponse`, composants gardés compris, puis `FakeDiscordJsonContext`), relu par NetCord avec
 `Discord.SerializerOptions` (`JsonMessage`) et enveloppé dans un `RestMessage` qui garde le
 client du fake. Les choix deviennent des `ApplicationCommandOptionChoice` (`JsonApplicationCommandOptionChoice`).
 
@@ -442,9 +444,10 @@ Aucun ne change une décision.
 | Point | Texte de l'ADR | Code |
 | --- | --- | --- |
 | `Requests` de `InteractionResult` | membre public | pas encore livré (M2-03B) |
-| champs de `ModalSubmitRequest` autres que `WithText`/`WithValues` | renvoyés à M2-05 (« même schéma ») | `WithUsers`, `WithRoles`, `WithMentionables`, `WithChannels`, `WithFile`, `WithRadioGroup`, `WithCheckboxGroup`, `WithCheckbox` (point utilisateur) |
+| champs de `ModalSubmitRequest` autres que `WithText`/`WithValues` | renvoyés à M2-05 (« même schéma ») | `WithUsers`, `WithRoles`, `WithMentionables`, `WithChannels`, `WithFile`, `WithRadioGroup`, `WithCheckboxGroup`, `WithCheckbox` ; `ModalSubmit(opened)` exige un callback 9 accepté : à revoir (UR-090) |
 | `WithLocale` sur les types dérivés | `SlashCommandRequest`, `ModalSubmitRequest` | livré pour les deux ; les requêtes de composant rendent `InteractionRequest` (`WithLocale` de base) |
-| contrôle de composant « désactivé ou d'un autre type » (§ 1) | toujours | seulement si l'état garde les composants du message (messages d'interaction) ; aucun contrôle pour un message des routes de salon ou du seed (M1-REST-03D) |
+| contrôle de composant « désactivé ou d'un autre type » (§ 1) | toujours | sur tout message dont l'état garde les composants (routes de salon et interactions) ; **pas pour un message seedé** (`Components` `null`) |
+| contenu du callback 7 (§ 5, « contenu dépendant de l'état ») | l'ADR ne liste aucun refus pour une pièce jointe « conservée » que le message n'a pas | **non livré** : la roadmap (M2-05) demandait ce refus ; le fake **ignore** l'ID inconnu, comme les éditions par salon et par jeton (une seule règle pour les trois éditions) ; seul le message vidé est refusé (`50006`). À confirmer (UR-091) |
 | `Interaction.Guild` | tâche `M2-10` (à créer) : guilde lue dans une projection partagée avec la Gateway | `guild: null` dans les deux transports |
 | Validation contre le registre | M2-11 | une commande enregistrée ne donne que son `data.id` |
 | Test de réveil sans continuation synchrone | demandé par 07C | non livré (M2-18) |
@@ -469,11 +472,12 @@ Aucun ne change une décision.
 | commande de message sur un éphémère : refusée localement | hypothèse | à confirmer (UR-086) |
 | cible d'une commande `USER` : tout utilisateur connu, même sans lien avec le salon | décision du fake | à revoir (UR-087) |
 | `resolved.members` absent quand la cible d'une commande `USER` n'est pas membre ; pas de `users`/`members` pour l'auteur d'une cible `MESSAGE` | d'après les exemples de `application-commands.mdx` | — |
-| `id` des composants générés dans l'ordre du document (parent avant enfants) | règle documentée (« generated sequentially »), ordre exact : hypothèse | à confirmer (point utilisateur M2-05) |
-| champs d'un composant hors schéma de réponse (ex. `ComponentType` envoyé par NetCord) non renvoyés | hypothèse (Discord reconstruit les composants) | à confirmer (point utilisateur M2-05) |
+| `id` des composants générés dans l'ordre du document (parent avant enfants) | règle documentée (« generated sequentially »), ordre exact : hypothèse | à confirmer (UR-091) |
+| champs d'un composant hors schéma de réponse (ex. `ComponentType` envoyé par NetCord) non renvoyés | hypothèse (Discord reconstruit les composants) | à confirmer (UR-091) |
 | `data.id` (entier) du composant dans une interaction de composant ; `values` toujours présent pour un menu, même vide | `components/reference.mdx` (« Interaction Response Structure ») ; note * de `receiving-and-responding.mdx` | — |
-| callback 7 vidant le message ⇒ `50006` ; pièce « conservée » inconnue ignorée ; callback 6/7 sans message ⇒ `10008` | hypothèses (alignées sur les éditions par jeton et par salon) | à confirmer (point utilisateur M2-05) |
-| réponse 4 à un composant ou à un modal : message de type 0 | hypothèse | à confirmer (point utilisateur M2-05) |
+| édition (callback 7, jeton, salon) vidant le message ⇒ `50006` ; pièce « conservée » inconnue ignorée par les trois ; callback 6/7 sans message ⇒ `10008` ; `PATCH` avec `components: null` | hypothèses (une règle pour les trois éditions) | à confirmer (UR-091) |
+| réponse 4 à un composant ou à un modal : message de type 0 | hypothèse | à confirmer (UR-091) |
+| noms des champs `With…` de `ModalSubmitRequest` ; `ModalSubmit(opened)` exige un callback 9 | décision du fake (API publique) | à revoir (UR-090) |
 | un modal affiché peut être soumis plusieurs fois | choix du fake (Discord laisse resoumettre après un échec) | — |
 | `RadioGroup` sans choix : `value: null` écrit ; champ omis d'un modal = ce que le modal montre | docs (« or null ») ; défauts : hypothèse | — |
 
@@ -482,9 +486,8 @@ Aucun ne change une décision.
 - **M2-03B-REST, M2-03B** : crochet de rattachement des requêtes à une interaction et
   `InteractionResult.Requests` (lu avant l'état), réveil par le journal rattaché, ligne
   `harness:interaction-result`.
-- **M1-REST-03D** (rest-implementer) : les routes de salon et le seed enregistrent les composants
-  (`MessageEntity.Components`, par `MessageComponents.Normalize`) et `MessageWire` les écrit ; les
-  composants ne sont alors plus jamais `null` et une requête de composant est toujours contrôlée.
+- **Seed** : une option de composants pour un message seedé (`Components` ne serait plus jamais `null`,
+  et toute requête de composant serait contrôlée) ; à rattacher à M1-REST-03D ou au seed.
   **M2-06** : Components V2 (`IS_COMPONENTS_V2`, recherche d'un `custom_id` dans les conteneurs, déjà
   codée mais non testée), champs de réponse des types 9 à 17. **`component:validation`** : limites de
   structure ⇒ `50035`.

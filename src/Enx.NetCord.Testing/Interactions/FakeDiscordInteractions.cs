@@ -1,8 +1,10 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Enx.NetCord.Testing.Interactions;
 using Enx.NetCord.Testing.Rest;
 using Enx.NetCord.Testing.Rest.Routes.Interactions;
+using Enx.NetCord.Testing.Rest.Routes.Messages;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
 using NetCord;
@@ -248,7 +250,7 @@ public sealed class FakeDiscordInteractions
     }
 
     private ComponentRequest Component(
-        string customId, int componentType, ulong user, ulong message, System.Collections.Immutable.ImmutableArray<string> strings, System.Collections.Immutable.ImmutableArray<ulong> entities)
+        string customId, int componentType, ulong user, ulong message, ImmutableArray<string> strings, ImmutableArray<ulong> entities)
     {
         _fake.ThrowIfDisposed();
         return new ComponentRequest(this, customId, componentType, user, message, strings, entities);
@@ -481,7 +483,7 @@ public sealed class FakeDiscordInteractions
     {
         // The JSON the fake would answer, read back by NetCord: no mirror of NetCord's message model (ADR 0007, § 4).
         var bytes = JsonSerializer.SerializeToUtf8Bytes(
-            InteractionMessageWire.ToResponse(message, _fake.State.FindUser), FakeDiscordJsonContext.Default.MessageResponse);
+            MessageWire.ToResponse(message, _fake.State.FindUser), FakeDiscordJsonContext.Default.MessageResponse);
         var json = JsonSerializer.Deserialize(bytes, JsonMessageInfo)
             ?? throw new InvalidOperationException("NetCord read no message from the fake's payload.");
         return new RestMessage(json, client);
