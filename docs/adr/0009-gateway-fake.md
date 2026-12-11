@@ -5,6 +5,9 @@
 - **Auteur** : agent `architect`
 - **Tâches liées** : M3-ADR-09, M3-01 à M3-10, M2-12, M2-10, M5-01, M6-02, PAR-SEAM-02, PAR-GW-01 ;
   à créer : M3-01B, M3-11, M3-04B, M3-ADR-08B, M1-ADR-04F, PAR-GW-02
+- **Amendements** :
+  - [09C — Protocole de session observé, écarts de M3-01, départ du bot](#amendement-09c--protocole-de-session-observé-écarts-de-m3-01-départ-du-bot)
+    (**Accepté**, 2026-12-11) : remplace des passages des § 1, 2, 3, 5, 7 et 9
 
 ## Contexte
 
@@ -414,3 +417,87 @@ await discord.Gateway.FlushAsync();
   (versant client ➖) et `send-rate-limit` (M6-02) ; dans `rest.md`, `GET /gateway` et
   `GET /gateway/bot`. `4001` à `4007`, `RESUME`, `RESUMED` et `INVALID_SESSION` restent 🟡 « à
   confirmer » (point à consigner dans `docs/user-review.md`).
+
+---
+
+## Amendement 09C — Protocole de session observé, écarts de M3-01, départ du bot
+
+- **Statut** : Accepté
+- **Date** : 2026-12-11
+- **Auteur** : agent `architect`
+- **Tâche** : M3-01C, M3-ADR-09C (suites : PAR-GW-06, MP-UR039B)
+
+> « § N » désigne une section de l'ADR. La lettre suit la tâche : il n'y a pas d'amendement 09B.
+
+### Contexte
+
+M3-01 s'est écarté du texte sur six points, que l'utilisateur a validés (UR-050). La sonde du
+2026-12-06 a démenti plusieurs hypothèses des § 1 à § 3 (UR-039), et l'utilisateur a décidé
+d'accepter la v9 (UR-073). M3-03B a suivi les docs et NetCord là où le § 5 disait autre chose ou
+se taisait (UR-025, UR-092). L'observé tranche ce que les docs laissent ouvert (UR-061). Constats,
+statuts et consignes : [`docs/technical/gateway.md`](../technical/gateway.md).
+
+### Décision
+
+Ce qui suit **remplace** les passages correspondants de la section citée ; le reste de l'ADR est
+inchangé, et aucune signature publique ne change.
+
+1. **§ 1, version.** `v` absent, `9` ou `10` est accepté ; `READY.v` rend la version demandée (10
+   par défaut), les payloads restant ceux de la v10. Toute autre valeur : **pas de `HELLO`**, et le
+   close 4012 est **retenu jusqu'au premier message du client**, que le fake ignore (NetCord envoie
+   `IDENTIFY` dès l'ouverture : un close remis plus tôt ferait échouer `StartAsync`). L'« écart
+   assumé » sur la v9 disparaît.
+2. **§ 1, envoi après un close.** Un message du client est ignoré sans exception tant que le client
+   n'a pas libéré la connexion (`CloseAsync`, `Abort`, `Dispose`), **même une fois le close remis**,
+   comme un `ClientWebSocket` qui a reçu un close. `SendAsync` ne lève qu'ensuite.
+3. **§ 2, ordre des refus d'`IDENTIFY`** : `shard` (4010), jeton (4004), `intents` (4013), intent
+   privilégié (4014), 2 500 guildes (4011). Le shard passe **avant** le jeton ; un `shard` présent
+   et mal formé ferme en **4010**, non en 4001.
+4. **§ 2, `token` qui n'est pas une chaîne** : op 9 `d: false`, la connexion reste ouverte.
+5. **§ 2, `RESUME` d'une session liée à une autre connexion** : la session est **transférée** à la
+   connexion qui la demande, qui reçoit le rejeu puis `RESUMED`. L'ancienne reste ouverte, sans
+   session ni dispatch, et ne retient pas la barrière. Le motif du refus initial tombe : Discord ne
+   ferme pas l'ancienne connexion, personne ne se dispute donc la session.
+6. **§ 2, `seq` n'est pas contrôlé** : un `seq` supérieur au dernier `s` ne rejoue rien, puis
+   `RESUMED`.
+7. **§ 2, `RESUME` de sa propre session sur la connexion liée** : rejeu puis `RESUMED`. 4005 reste
+   la réponse à un second `IDENTIFY`.
+8. **§ 3. 4005 termine la session**, par le protocole comme par `Disconnect`.
+9. **§ 3. 4007 n'est plus produit par le protocole** : par commande seulement, comme 4000, 4008 et
+   4009.
+10. **§ 5, un seul verrou Gateway**, files sortantes des connexions comprises ; seul le journal des
+    frames (§ 10) garde un verrou feuille. Écarté : un verrou par file, qui ne protégeait rien que
+    le verrou Gateway ne tienne déjà.
+11. **§ 7, barrière.** Une condition de plus : une connexion dont le close est remis, mais que le
+    client n'a pas libérée, est occupée. Sans elle, `FlushAsync` rendrait la main entre le close et
+    la reconnexion de NetCord.
+12. **§ 5, panne de pompe.** Une exception pendant le traitement d'un fait arrête la pompe pour de
+    bon : les barrières en attente échouent et chaque barrière suivante relance
+    `InvalidOperationException` avec la cause. Écarté : sauter le fait (les suivants seraient
+    traduits sur une adhésion fausse, et le test passerait à tort).
+13. **§ 5, départ du bot** (départ REST ou retrait par le seed) : `GUILD_DELETE` avec le seul `id`,
+    **puis le `GUILD_MEMBER_REMOVE` du bot**, comme l'écrivent les docs de « Leave Guild », chacun
+    sous son intent. « Plus aucun dispatch de cette guilde » vaut après ces deux-là.
+14. **§ 5, `GUILD_UPDATE`** : l'objet guilde de la route REST, **plus `guild_id`**. Les docs ne
+    listent pas ce champ, mais NetCord le lit pour retrouver la guilde et perd l'event sans lui :
+    l'omettre rendrait `GuildUpdate` intestable. Écarté : s'en tenir aux docs, tant qu'aucune
+    observation ne dit que Discord omet le champ.
+15. **§ 9, client shardé.** Sans `TotalShardCount` ni `ShardRange`, le fake fixe
+    **`TotalShardCount` à 1** : NetCord n'appelle pas `GET /gateway/bot`. Même résultat que par la
+    route (un shard), sans requête que le test n'a pas faite dans `discord.Recorded` ; vaut aussi
+    une fois la route livrée (M3-06).
+
+### Conséquences
+
+- **Limite du transfert (5).** Après lui, les deux clients nomment la même session :
+  `WaitForReadyAsync` et une commande ciblée suivent la session, donc la connexion qui l'a reprise.
+- **Hypothèses restantes** (ordre jeton / intents, étendue du 4010 et de l'op 9 du point 4,
+  points 13 et 14) : suivies dans `gateway.md` et les points UR-039, UR-025 et UR-092. Une
+  observation qui en dément une donne un nouvel amendement.
+- **Passage caduc** : l'amendement 04D § 4 de l'[ADR 0004](0004-fake-discord-public-api.md) sur
+  `members` ; le § 5 fait foi (le bot seul sans `GUILD_PRESENCES`). Les autres écarts de M3-02
+  (projection portée par `GuildCreated`, mise en forme par session) ne changent aucune décision.
+- **Parité** : aucun statut ne change ici. PAR-GW-06 aligne le code et les lignes `op 2`, `op 6`,
+  `op 9`, `RESUMED`, `4001`, `4004`, `4005`, `4007` (« par commande seulement »), `4010`, `4012`
+  (plus d'écart assumé) et `4013`, selon les consignes de `gateway.md` ; les points 13 et 14 sont
+  livrés (M3-03B). `RESUME` livré dès M3-01 est un choix de découpage, sans décision.
