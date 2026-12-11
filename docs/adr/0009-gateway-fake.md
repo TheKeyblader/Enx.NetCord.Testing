@@ -431,11 +431,13 @@ await discord.Gateway.FlushAsync();
 
 ### Contexte
 
-M3-01 s'est écarté du texte sur six points, que l'utilisateur a validés (UR-050). La sonde du
-2026-12-06 a démenti plusieurs hypothèses des § 1 à § 3 (UR-039), et l'utilisateur a décidé
-d'accepter la v9 (UR-073). M3-03B a suivi les docs et NetCord là où le § 5 disait autre chose ou
-se taisait (UR-025, UR-092). L'observé tranche ce que les docs laissent ouvert (UR-061). Constats,
-statuts et consignes : [`docs/technical/gateway.md`](../technical/gateway.md).
+M3-01 s'est écarté du texte sur six points, validés par l'utilisateur le 2026-12-06 : quatre par
+UR-050 (barrière, envoi après close, panne de pompe, verrou unique), deux en session avec eux (4012
+retenu, `TotalShardCount` à 1 ; roadmap, M3-01C). La sonde du même jour a démenti plusieurs
+hypothèses des § 1 à § 3 (UR-039), et l'utilisateur a décidé d'accepter la v9 (UR-073). M3-03B a
+suivi les docs et NetCord là où le § 5 disait autre chose ou se taisait (UR-025, UR-092). L'observé
+tranche ce que les docs laissent ouvert (UR-061). Constats, statuts et consignes :
+[`docs/technical/gateway.md`](../technical/gateway.md).
 
 ### Décision
 

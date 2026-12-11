@@ -194,9 +194,12 @@ transport.*
 (`Serialization/`) garde les ressources Discord et tout ce que le REST et les interactions écrivent ;
 `GatewayJsonContext` (`Gateway/`) n'a pour racines que les formes propres à la Gateway.
 
-1. **Une ressource n'a qu'un contexte.** Une forme que le REST rend aussi (message, salon, membre,
-   guilde, utilisateur) est écrite avec `FakeDiscordJsonContext`, y compris dans un dispatch. Le
-   payload d'une interaction reste dans `FakeDiscordJsonContext` : il est le même pour les trois voies
+1. **Une ressource n'est racine que d'un contexte.** Une ressource qui forme le `d` entier (message,
+   salon, membre, guilde, utilisateur) est écrite avec `FakeDiscordJsonContext`. Imbriquée dans une
+   forme propre à la Gateway (`READY.user`, `user` de `GUILD_MEMBER_REMOVE` et de `GUILD_BAN_*`,
+   `role` de `GUILD_ROLE_CREATE` et `_UPDATE`, `member` d'une réaction ou d'une saisie), elle est
+   générée par `GatewayJsonContext`, avec sa forme englobante : d'où le point 2. Le payload d'une
+   interaction reste dans `FakeDiscordJsonContext` : il est le même pour les trois voies
    ([ADR 0007](0007-interaction-model.md)).
 2. **Mêmes options de génération** pour les deux contextes, sans politique de nommage ni convertisseur
    global : un DTO REST imbriqué dans un payload Gateway s'écrit avec les mêmes octets des deux côtés.

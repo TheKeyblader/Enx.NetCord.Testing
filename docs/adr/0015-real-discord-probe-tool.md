@@ -981,8 +981,9 @@ Complète le § 6 de l'amendement 15C. Les § 7 et § 9 de l'ADR ne changent pas
    connu (configuré, créé par la run, ou appris d'un dispatch gardé dont les acteurs sont des
    comptes configurés). S'il ne nomme ni compte ni salon, il est gardé.
 2. **Fermée par défaut.** Compte inconnu, salon privé inconnu, frame reçue illisible : le payload
-   est écarté. Quand rien ne dit qui est l'autre partie, on écarte. Rejeté : une liste d'events
-   privés, qu'un event nouveau de Discord traverserait.
+   est écarté. Un salon privé nommé sans que rien ne dise qui est l'autre partie est écarté.
+   Rejeté : une liste d'events privés, qu'un event nouveau de Discord traverserait. La règle
+   retenue a une limite : un event nouveau qui ne nommerait ni compte ni salon passe.
 3. **Une décision par frame**, prise une fois à la réception, par la même fonction pour les deux
    voies (NetCord et brute), et transportée avec la frame : journal, comparaison et capture lisent
    la même réponse.
