@@ -1121,6 +1121,17 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : aligner `InviteValidators`, `FakeDiscordState.Invites.cs`, la purge de `RemoveChannelUnderLock`, les tests et les notes de parité (citer UR-088).
 - **Réponse** : _(à remplir)_
 
+### UR-089 — Le bot reçoit-il ses propres `TYPING_START` et réactions ? (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-03A (`feat/M3-03A`, `2a12032`)
+- **Concerne** : `TYPING_START`, `MESSAGE_REACTION_ADD`, `MESSAGE_REACTION_REMOVE` (`gateway.md`) ; `tests/Enx.NetCord.Testing.Tests/Gateway/ReactionDispatchTests`, `MessageDispatchTests` (typing)
+- **Hypothèse / décision** : oui, comme pour ses propres messages : le fake dispatche au bot les faits qu'il a lui-même produits par REST (`POST /channels/{id}/typing`, `PUT …/reactions/{emoji}/@me`).
+- **Procédure** : bot connecté avec `GUILD_MESSAGE_TYPING` et `GUILD_MESSAGE_REACTIONS` ; `POST /channels/$CH1/typing`, puis `PUT /channels/$CH1/messages/<id>/reactions/%F0%9F%91%8D/@me`, puis `DELETE` de la même réaction ; noter les dispatchs reçus dans les 10 s.
+- **Résultat attendu** : `TYPING_START` (avec `member`), `MESSAGE_REACTION_ADD`, `MESSAGE_REACTION_REMOVE` reçus par le bot.
+- **Si différent** : ne pas dispatcher au bot ses propres gestes (filtre par auteur dans la traduction), tests et notes de `gateway.md` citant UR-089.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-087 — Cible d'une commande utilisateur sans lien avec le salon (`décision`)
