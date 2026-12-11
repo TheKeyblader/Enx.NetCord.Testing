@@ -5,9 +5,9 @@
 > cœur qu'il compose (requêtes, `InteractionResult`, règles) dans
 > [`interactions.md`](interactions.md) et l'[ADR 0007](../adr/0007-interaction-model.md).
 >
-> **Livré : M2-08** (commandes d'application, autocomplétion, DI, enregistrement). **À implémenter** :
-> M2-09 (composants et modals), M3-09 (commandes texte). L'API publique est celle de l'ADR 0008
-> (section « API publique proposée »), sans les surcharges de composants (M2-09).
+> **Livré : M2-08** (commandes d'application, autocomplétion, DI, enregistrement) **et M2-09**
+> (composants et modals). **À implémenter** : M3-09 (commandes texte). L'API publique est celle de
+> l'ADR 0008 (section « API publique proposée »), au complet.
 
 ## Dépendances et préalables
 
@@ -27,11 +27,13 @@
 | Seam | Détail utile |
 | --- | --- |
 | `ApplicationCommandService<TContext>`, variante `<TContext, TAutocompleteContext>` | constructeur public à configuration facultative ; `ExecuteAsync(context, serviceProvider?)` rend un `ValueTask<IExecutionResult>` et **attrape toute exception** en `ExecutionExceptionResult` ; `ExecuteAutocompleteAsync` n'existe que sur la variante à deux paramètres |
-| `ComponentInteractionService<TContext>`, `CommandService<TContext>` | idem (`ExecuteAsync` attrape) |
+| `ComponentInteractionService<TContext>` | constructeur public à configuration facultative ; `ExecuteAsync(context, serviceProvider?)` attrape toute exception ; trouve le handler par `Interaction.Data.CustomId` jusqu'au `ParameterSeparator` (`:` par défaut), lit le reste en paramètres ; `custom_id` inconnu ⇒ `NotFoundResult.ComponentInteraction` ; rien à enregistrer auprès de Discord |
+| `CommandService<TContext>` | idem (`ExecuteAsync` attrape) |
 | `AddModule<T>()` | porte `DynamicallyAccessedMembers` ; `AddModules(Assembly)` porte `RequiresUnreferencedCode` ; **le harnais n'en appelle aucun** |
 | `ApplicationCommandServiceManager` | `AddService(IApplicationCommandService)` puis `RegisterCommandsAsync(client, applicationId, guildId?, properties?, ct)` : écarte les commandes `Register = false`, un seul `BulkOverwriteGlobalApplicationCommandsAsync` ou `BulkOverwriteGuildApplicationCommandsAsync`. `CreateCommandsAsync` n'existe pas à ce SHA |
 | `IExecutionResult`, `IFailResult`, `IExceptionResult` | publics ; `SuccessResult` interne : un succès est `is not IFailResult`. `PreconditionExceptionResult` et `ExecutionExceptionResult` sont des `IExceptionResult` ; `SlashCommandTypeReaderExceptionResult` porte une `Exception` **sans** l'être |
-| contextes | constructeur `(interaction, client)` : `GatewayClient` pour `ApplicationCommandContext`, `SlashCommandContext`…, `RestClient` pour leurs jumeaux `Http…` ; `AutocompleteInteraction` n'hérite pas d'`ApplicationCommandInteraction` |
+| contextes | constructeur `(interaction, client)` : `GatewayClient` pour `ApplicationCommandContext`, `SlashCommandContext`, `ButtonInteractionContext`…, `RestClient` pour leurs jumeaux `Http…` ; `AutocompleteInteraction` n'hérite pas d'`ApplicationCommandInteraction` ; les `Base…Context` de composants n'ont pas de client |
+| interactions de composants | `ComponentInteraction` ⊃ `MessageComponentInteraction` (⊃ `ButtonInteraction`, `StringMenuInteraction`, `EntityMenuInteraction` ⊃ `UserMenu…`, `RoleMenu…`, `MentionableMenu…`, `ChannelMenu…`) et `ModalInteraction` ; disjointes des `ApplicationCommandInteraction` et de l'`AutocompleteInteraction` |
 | DI | `NetCord.Services` ne connaît que `IServiceProvider` ; le module est instancié à chaque exécution et résout ses paramètres de constructeur dans le provider reçu |
 
 ## Fichiers et types
@@ -39,18 +41,19 @@
 | Fichier | Rôle |
 | --- | --- |
 | `FakeDiscordServicesExtensions.cs` | `discord.Services()` (namespace `Enx.NetCord.Testing`) : un builder neuf, sans toucher au fake |
-| `FakeDiscordServicesBuilder.cs` | collecte les services (`ServiceRegistration`), `UseServices`, `RegisterCommandsInGuild`, `BuildAsync` |
+| `FakeDiscordServicesBuilder.cs` | collecte les services (`ServiceRegistration`) : `AddApplicationCommands`, `AddHttpApplicationCommands`, `AddComponentInteractions`, `AddHttpComponentInteractions` ; `UseServices`, `RegisterCommandsInGuild`, `BuildAsync` |
 | `FakeDiscordServices.cs` | `ExecuteAsync` (routage, scope, relance), `DisposeAsync` |
 | `ServiceExecutionResult.cs` | `Execution` + `Interaction` ; constructeur interne |
-| `Internal/ServiceRegistration.cs` | un service inscrit : `Family` (`ServiceFamily`), `Transport`, `InteractionType`, `Description`, `Execute` et `ExecuteAutocomplete` (délégués `ServiceExecutor`), `CommandService` (à enregistrer) ; `Accepts`, `Overlaps`, fabrique `ForApplicationCommands<TInteraction, TContext>` |
-| `Internal/KnownContexts.cs` | table des contextes NetCord : `typeof(TContext)` → registration, ou `null` |
+| `Internal/ServiceRegistration.cs` | un service inscrit : `Family` (`ServiceFamily`), `Transport`, `InteractionType`, `Description`, `Execute` et `ExecuteAutocomplete` (délégués `ServiceExecutor`), `CommandService` (à enregistrer, `null` pour les composants) ; `Accepts`, `Overlaps`, fabriques `ForApplicationCommands<TInteraction, TContext>` et `ForComponentInteractions<TInteraction, TContext>` |
+| `Internal/KnownContexts.cs` | tables des contextes NetCord, `ApplicationCommands(service)` et `ComponentInteractions(service)` : `typeof(TContext)` → registration, ou `null` |
 | `Internal/HarnessClients.cs` | le client possédé : `Gateway` (non démarré) et/ou `Rest` |
 
 ## Cycle de vie
 
 - Le builder ne sert qu'une fois : après `BuildAsync`, tout appel (`Add…`, `UseServices`,
   `RegisterCommandsInGuild`, `BuildAsync`) lève `InvalidOperationException` ; sans service, `BuildAsync`
-  lève `InvalidOperationException` sans rien envoyer (et le builder reste utilisable).
+  lève `InvalidOperationException` (« No service was added to the harness; add one with
+  AddApplicationCommands or AddComponentInteractions. ») sans rien envoyer (et le builder reste utilisable).
 - `BuildAsync` : crée le client (`HarnessClients.Create`), enregistre les commandes, rend
   `FakeDiscordServices`. Un échec de l'enregistrement libère le client puis propage l'exception de
   NetCord. Fake fermé : `ObjectDisposedException` (levée par `CreateGatewayClient`/`CreateRestClient`).
@@ -62,7 +65,7 @@
 
 Le type de contexte du **premier** service fixe le transport du harnais (`ServiceRegistration.Transport`) :
 contexte à `GatewayClient` ⇒ `InteractionTransport.Gateway`, contexte `Http…` (ou surcharge
-`AddHttpApplicationCommands`) ⇒ `InteractionTransport.Http`. Ajouter un service de l'autre transport lève
+`AddHttpApplicationCommands`/`AddHttpComponentInteractions`) ⇒ `InteractionTransport.Http`. Ajouter un service de l'autre transport lève
 `InvalidOperationException` (« Create one harness per transport »).
 
 `HarnessClients.Create` : `discord.CreateGatewayClient()` (jamais démarré) en Gateway, `Rest` étant
@@ -87,7 +90,8 @@ harnais n'enregistre rien dans le provider.
 
 `BuildAsync` donne à **un** `ApplicationCommandServiceManager` les `CommandService` des registrations,
 dans l'ordre d'ajout, puis un seul `RegisterCommandsAsync(clients.Rest, discord.ApplicationId, guildId,
-cancellationToken)` ; aucun service de commandes ⇒ aucun `PUT` (cas atteignable avec M2-09). Global par
+cancellationToken)` ; aucun service de commandes (harnais de composants seuls) ⇒ aucun `PUT`, le registre
+que le test a rempli est conservé (test `BuildAsync_ComponentServicesOnly_SendsNoRequestAndKeepsTheRegistry`). Global par
 défaut ; `RegisterCommandsInGuild(guildId)` (zéro ⇒ `ArgumentOutOfRangeException`) envoie tout dans une
 guilde ; le bot doit en être membre, sinon la `RestException` `50001` du fake est propagée. Le `PUT`
 figure dans `Recorded.Requests` avant les requêtes du test. Une fois enregistrée, une commande donne son
@@ -106,9 +110,11 @@ l'`IExecutionResult` ; le résultat est `new ServiceExecutionResult(execution, i
 1. `Route(interaction)` : une `AutocompleteInteraction` va à la registration `ApplicationCommands` dont
    `InteractionType.IsAssignableFrom(typeof(SlashCommandInteraction))`, par son `ExecuteAutocomplete`
    (absente ⇒ `InvalidOperationException` qui nomme le contexte attendu ; aucune telle registration ⇒
-   `InvalidOperationException`) ; toute autre interaction à la première registration qui l'`Accepts`
-   (`InteractionType.IsInstanceOfType`), sinon `InvalidOperationException` (« No service of the harness
-   receives a {type} »).
+   `InvalidOperationException`) ; toute autre interaction (commande, composant, modal) à la première
+   registration qui l'`Accepts` (`InteractionType.IsInstanceOfType`), sinon `InvalidOperationException`
+   (« No service of the harness receives a {type} »). Le harnais ne lit jamais le `custom_id` : le
+   `ComponentInteractionService` choisit lui-même son handler, et un `custom_id` qu'il ne connaît pas est son
+   `NotFoundResult`, rendu dans `Execution`.
 2. scope (voir DI) ;
 3. le `ServiceExecutor` construit le contexte puis appelle `service.ExecuteAsync(context, services)` (ou
    `ExecuteAutocompleteAsync`) ;
@@ -116,18 +122,33 @@ l'`IExecutionResult` ; le résultat est `new ServiceExecutionResult(execution, i
 
 - **Recouvrement** (`Overlaps`) : même `Family` et un `InteractionType` assignable à l'autre ⇒
   `InvalidOperationException` à l'ajout (« would receive the same interactions as … »). Le même service
-  ajouté deux fois est un recouvrement.
-- **Table des contextes** (`KnownContexts.ApplicationCommands`, égalité exacte de `typeof`, sans
-  réflexion) : `ApplicationCommandContext` (`ApplicationCommandInteraction`), `SlashCommandContext`,
-  `UserCommandContext`, `MessageCommandContext`, `EntryPointCommandContext` et leurs jumeaux `Http…`.
-  Les contextes `EntryPoint…` servent à l'enregistrement : aucune requête ne les atteint. Tout autre type,
-  même dérivé d'un contexte NetCord, ⇒ `NotSupportedException` qui nomme
-  `AddApplicationCommands(service, createContext)` et `AddHttpApplicationCommands(service, createContext)`.
-  Le contexte est construit par un délégué qui rend `object`, puis converti en `TContext` (toujours exact,
-  le type ayant été comparé).
+  ajouté deux fois est un recouvrement. Les deux familles ne se recouvrent jamais : un
+  `ApplicationCommandContext` et un `ComponentInteractionContext` coexistent ; dans la famille des
+  composants, `ComponentInteractionContext` recouvre tout (`ModalInteractionContext` compris),
+  `MessageComponentInteractionContext` tous les composants de message, `EntityMenuInteractionContext` les
+  quatre menus d'entités. Un service par type (bouton, chaque menu, modal) dans un même harnais est le cas
+  courant d'un bot.
+- **Tables des contextes** (égalité exacte de `typeof`, sans réflexion) :
+  - `KnownContexts.ApplicationCommands` : `ApplicationCommandContext` (`ApplicationCommandInteraction`),
+    `SlashCommandContext`, `UserCommandContext`, `MessageCommandContext`, `EntryPointCommandContext` et leurs
+    jumeaux `Http…`. Les contextes `EntryPoint…` servent à l'enregistrement : aucune requête ne les atteint.
+  - `KnownContexts.ComponentInteractions` : `ComponentInteractionContext` (`ComponentInteraction`),
+    `MessageComponentInteractionContext` (`MessageComponentInteraction`), `ButtonInteractionContext`,
+    `StringMenuInteractionContext`, `EntityMenuInteractionContext` (`EntityMenuInteraction`),
+    `UserMenuInteractionContext`, `RoleMenuInteractionContext`, `MentionableMenuInteractionContext`,
+    `ChannelMenuInteractionContext`, `ModalInteractionContext` et leurs jumeaux `Http…` (vingt entrées).
+  - Tout autre type, même dérivé d'un contexte NetCord (les `Base…Context`, sans client, compris), ⇒
+    `NotSupportedException` qui nomme les deux surcharges à fabrique de la famille :
+    `AddApplicationCommands(service, createContext)` / `AddHttpApplicationCommands(service, createContext)`,
+    ou `AddComponentInteractions(service, createContext)` / `AddHttpComponentInteractions(service, createContext)`.
+  - Le contexte est construit par un délégué qui rend `object`, puis converti en `TContext` (toujours exact,
+    le type ayant été comparé).
 - **Fabriques** : `AddApplicationCommands<TInteraction, TContext>(service, Func<TInteraction, GatewayClient,
   IServiceProvider?, TContext>)` et `AddHttpApplicationCommands<…>(…, Func<TInteraction, RestClient, …>)` ;
-  paramètres du lambda typés pour inférer `TInteraction` ; la fabrique reçoit le provider du scope.
+  de même `AddComponentInteractions<TInteraction, TContext>` et `AddHttpComponentInteractions<…>`, avec
+  `TInteraction : ComponentInteraction` ; paramètres du lambda typés pour inférer `TInteraction` ; la
+  fabrique reçoit le provider du scope. Les deux familles passent par la même `ServiceRegistration` (délégué
+  `ServiceExecutor`) : routage, recouvrement, transport, scope et relance sont communs.
 - **Autocomplétion** : `ServiceRegistration.AutocompleteOf` teste l'**instance** contre
   `ApplicationCommandService<TContext, AutocompleteInteractionContext>` en Gateway et
   `…<TContext, HttpAutocompleteInteractionContext>` en Http ; tout autre cas (contexte de l'autre
@@ -141,7 +162,7 @@ l'`IExecutionResult` ; le résultat est `new ServiceExecutionResult(execution, i
 | Situation | `Execution` | `Interaction` | Exception |
 | --- | --- | --- | --- |
 | le module se termine | succès (`is not IFailResult`) | ce que le bot a envoyé | — |
-| précondition refusée, paramètres, « not found » (`NotFoundResult`) | `IFailResult` | rien d'ajouté par le harnais | — |
+| précondition refusée, paramètres (dont un paramètre de `custom_id` illisible), « not found » (`NotFoundResult` : commande ou `custom_id` inconnus) | `IFailResult` | rien d'ajouté par le harnais | — |
 | un type reader **lève** | `SlashCommandTypeReaderExceptionResult` (`IFailResult`) | rien d'ajouté | — |
 | le module lève, y compris une `RestException` de réponse (`40060`…) | — | — | l'exception d'origine, pile conservée |
 | une précondition **lève** (`PreconditionExceptionResult`) | — | — | l'exception d'origine |
@@ -157,17 +178,27 @@ l'`IExecutionResult` ; le résultat est `new ServiceExecutionResult(execution, i
 - **Pas de réponse, pas d'attente** : pour un travail non attendu, `Interactions.WaitForAsync`. Le
   `cancellationToken` n'abandonne que l'attente (sémantique de `request.ExecuteAsync`).
 
-## Composants, modals, commandes texte (à implémenter)
+## Composants et modals
 
-- **Composants et modals (M2-09)** : même builder, même `ExecuteAsync`. Ajouter
-  `AddComponentInteractions<TContext>`, `AddComponentInteractions<TInteraction, TContext>` et
-  `AddHttpComponentInteractions<…>` (ADR 0008) : une fabrique `ServiceRegistration.ForComponentInteractions`
-  (famille `ComponentInteractions`, `CommandService` `null`) et une table `KnownContexts.ComponentInteractions`
-  (`ComponentInteractionContext`, `MessageComponentInteractionContext`, `ButtonInteractionContext`,
-  `StringMenuInteractionContext`, `EntityMenuInteractionContext`, `UserMenuInteractionContext`,
-  `RoleMenuInteractionContext`, `MentionableMenuInteractionContext`, `ChannelMenuInteractionContext`,
-  `ModalInteractionContext` et leurs jumeaux `Http…`). Le recouvrement et le routage existants les
-  départagent ; le message « no service » de `BuildAsync` mentionnera `AddComponentInteractions`.
+Même builder, même `ExecuteAsync` que les commandes (ADR 0008 § 5) : `AddComponentInteractions(service)`
+inscrit un `ComponentInteractionService<TContext>` par `KnownContexts.ComponentInteractions`, les surcharges à
+fabrique par `ServiceRegistration.ForComponentInteractions` (famille `ComponentInteractions`, `CommandService`
+`null`, donc rien pour `BuildAsync`). Les requêtes sont celles du cœur (`discord.Interactions.Button`,
+`StringMenu`, `UserMenu`, `RoleMenu`, `MentionableMenu`, `ChannelMenu`, `ModalSubmit`) : le harnais n'ajoute
+aucun modèle d'interaction ni aucun contrôle, ceux du cœur (composant présent et actif sur le message, valeurs
+offertes, champs du modal) s'appliquent avant tout service.
+
+- **Flux d'un modal** : le clic exécuté par le harnais rend un `ServiceExecutionResult` dont
+  `Interaction` est l'`InteractionResult` du clic ; `discord.Interactions.ModalSubmit(result.Interaction)`
+  soumet le modal ouvert, puis `bot.ExecuteAsync` le route au service de `ModalInteractionContext`. Un modal
+  nommé par la requête seule (`ModalSubmit(customId, user, channel)`) teste un handler sans le clic.
+- **Message des composants** : un panneau créé par une commande du harnais (réponse d'un module) ou par une
+  réponse d'interaction directe a ses composants enregistrés, donc contrôlés ; le seed n'en enregistre pas.
+- **Transport** : un contexte `Http…` (ou `AddHttpComponentInteractions`) fixe le transport Http, réponse
+  inline ; le mélange avec un service Gateway, de n'importe quelle famille, est refusé à l'ajout.
+
+## Commandes texte (à implémenter)
+
 - **Commandes texte (M3-09)** : un `MESSAGE_CREATE` de la Gateway, pas une interaction ; pas de voie
   directe avant M3 (pas de `guild_id`/`member` dans le JSON REST d'un message, cache vide, intent
   `MESSAGE_CONTENT`). Direction : le test seede un message ; la Gateway le dispatche au client connecté du
@@ -186,7 +217,11 @@ d'assembly ; la table compare des `typeof`, le routage utilise `Type.IsInstanceO
 ## Tests
 
 `tests/Enx.NetCord.Testing.Tests/Services/` : `ApplicationCommandHarnessTests` (exécution Gateway et Http,
-contextes, routage, résultats et relances, autocomplétion, contextes propres), `ServicesRegistrationTests`
+contextes, routage, résultats et relances, autocomplétion, contextes propres), `ComponentHarnessTests`
+(bouton, chaque menu, modal ouvert par un bouton ou nommé par la requête, paramètre de `custom_id`,
+`custom_id` inconnu, relance, Http inline, contextes propres Gateway et Http, scope, recouvrements, harnais de
+composants sans `PUT` ; panneaux créés par `ComponentInteractionTests.PanelAsync` ou par une commande du
+harnais), `ServicesRegistrationTests`
 (un `PUT` global ou de guilde, `50001`, ordre du journal, cycle de vie), `ServicesScopeTests` (scope par
 exécution, provider sans fabrique, provider jamais libéré). Modules et providers de test dans
 `ServicesTestModules.cs` (un provider écrit à la main suffit : aucun conteneur dans les tests). Reste à

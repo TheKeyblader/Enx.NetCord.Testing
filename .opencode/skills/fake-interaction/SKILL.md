@@ -171,15 +171,16 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
 
 ## 4. Harnais Services (`src/Enx.NetCord.Testing.Services/`)
 
-Modèle, cycle de vie et consignes : `services.md` (livré : M2-08 ; à implémenter : M2-09, M3-09).
+Modèle, cycle de vie et consignes : `services.md` (livré : M2-08, M2-09 ; à implémenter : M3-09).
 
 - Le harnais **compose l'API publique du cœur** (`CreateGatewayClient`, `CreateRestClient`,
   `request.ExecuteAsync(handler, options)`) : jamais d'`InternalsVisibleTo` ni de second chemin
   d'exécution. Un besoin d'API interne du cœur = tâche pour l'`architect`.
 - Un service inscrit = une `ServiceRegistration` (famille, transport, type d'interaction, délégué
-  `ServiceExecutor`) ; une nouvelle famille (composants, M2-09) ajoute sa fabrique
+  `ServiceExecutor`) ; une famille (commandes, composants ; texte en M3-09) a sa fabrique
   `ServiceRegistration.For…` et sa table dans `KnownContexts` ; routage, recouvrement, scope et
-  relance existent déjà, ne pas les dupliquer.
+  relance sont communs, ne pas les dupliquer. Le harnais ne lit jamais le `custom_id` : le service
+  NetCord choisit son handler (inconnu ⇒ `NotFoundResult` rendu).
 - Table des contextes : égalité **exacte** de `typeof(TContext)` (un contexte dérivé passe par une
   fabrique), construction par un délégué, jamais `Activator`/`MakeGenericType`.
 - Relance : `ExceptionDispatchInfo.Throw` **seulement** sur `IExceptionResult` ; tout autre
@@ -187,6 +188,10 @@ Modèle, cycle de vie et consignes : `services.md` (livré : M2-08 ; à impléme
 - Tests (`tests/…/Services/`) : modules **publics** (exigence d'`AddModule<T>`) dans
   `ServicesTestModules.cs` ; DI testée avec un provider écrit à la main (`ScopingServiceProvider`,
   `FlatServiceProvider`), sans conteneur ; transport Http vérifié par `Callback.Entry == Inline`.
+  Composants : panneau créé par `ComponentInteractionTests.PanelAsync` (internal, réponse directe en
+  Gateway : compte pour **un** `POST …/callback` dans le journal) ou par une commande du harnais, jamais
+  par le seed ; flux de modal par `discord.Interactions.ModalSubmit(clic.Interaction)` sur le résultat du
+  clic exécuté par le harnais.
 
 ## 5. Tests et parité
 

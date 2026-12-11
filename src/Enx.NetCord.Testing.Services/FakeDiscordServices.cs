@@ -32,11 +32,12 @@ public sealed class FakeDiscordServices : IAsyncDisposable
     /// <para>
     /// The request is executed as <see cref="InteractionRequest.ExecuteAsync(Func{Interaction, Task}, InteractionExecutionOptions?, CancellationToken)"/>
     /// does, with the harness's transport and client. The interaction NetCord reads goes to the one service whose context takes it (an
-    /// autocompletion to the service that takes slash commands), with a context built on the harness's client; the service runs with the
+    /// autocompletion to the service that takes slash commands; a click, a choice or a modal submission to the component interaction service
+    /// whose context takes it, which finds its handler by the custom ID), with a context built on the harness's client; the service runs with the
     /// provider of a new scope (see <see cref="FakeDiscordServicesBuilder.UseServices"/>).
     /// </para>
     /// <para>
-    /// A failure NetCord reports (precondition refused, parameter or type reader failure, command not found) is returned in
+    /// A failure NetCord reports (precondition refused, parameter or type reader failure, command or custom ID not found) is returned in
     /// <see cref="ServiceExecutionResult.Execution"/>, without any message sent to the user. An exception of the module or of a precondition, which
     /// NetCord catches into an <c>IExceptionResult</c>, is rethrown unchanged instead: the snapshot of the interaction is then not returned.
     /// Nothing waits for work the module did not await: use <see cref="FakeDiscordInteractions.WaitForAsync"/>.
