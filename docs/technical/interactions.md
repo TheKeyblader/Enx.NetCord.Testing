@@ -423,10 +423,13 @@ est dans [`state.md`](state.md). Côté interactions :
 (`RestJournal.SnapshotAttachedTo`, puis projection partagée), **puis** appelle
 `GetInteractionOutcome(id, out changed)` : en une prise de verrou, l'interaction, `Callback`, la
 réponse originale (éphémère comprise), les followups existants, le modal, les choix et les refus. Tout
-ce que `Requests` montre a donc déjà son effet dans le reste. Chaque `MessageSnapshot` est sérialisé comme la réponse des routes à
-jeton et de `GET …/messages/{id}` (`MessageWire.ToResponse`, composants gardés compris, puis `FakeDiscordJsonContext`), relu par NetCord avec
-`Discord.SerializerOptions` (`JsonMessage`) et enveloppé dans un `RestMessage` qui garde le
-client du fake. Les choix deviennent des `ApplicationCommandOptionChoice` (`JsonApplicationCommandOptionChoice`).
+ce que `Requests` montre a donc déjà son effet dans le reste.
+
+Chaque `MessageSnapshot` est sérialisé comme la réponse des routes à jeton et de
+`GET …/messages/{id}` (`MessageWire.ToResponse`, composants gardés compris, puis
+`FakeDiscordJsonContext`), relu par NetCord avec `Discord.SerializerOptions` (`JsonMessage`) et
+enveloppé dans un `RestMessage` qui garde le client du fake. Les choix deviennent des
+`ApplicationCommandOptionChoice` (`JsonApplicationCommandOptionChoice`).
 
 - `Callback` : type, `data` détaché, `IsDeferred` (5 et 6), `IsEphemeral`, `Entry`.
 - `Response` : `null` si le message est absent ou parti avec son salon ; pour 6 et 7, le message
@@ -461,9 +464,12 @@ client du fake. Les choix deviennent des `ApplicationCommandOptionChoice` (`Json
   sous son verrou, quand il ajoute une tentative rattachée (`RunContinuationsAsynchronously`) : une
   requête qui ne change rien dans l'état (lecture `GET …/@original`, followup refusé en `10015`)
   réveille l'attente. Il n'est jamais complété à la fermeture : l'attente en sort par `_disposal`.
-  `WaitForSignalAsync(changed, attached, token)` pose une continuation par signal, chacune détachée
-  par le jeton (pas de `Task.WhenAny`, qui laisserait une continuation par attente abandonnée sur un
-  signal longtemps muet). Règles pour toute source future : le signal est armé avant la lecture de
+  `WaitForSignalAsync(changed, attached, token)` pose une continuation par signal, sous un jeton
+  `detach` lié au jeton de l'attente : annulé par le test ou la fermeture (abandon), et annulé par
+  l'attente elle-même dès qu'elle reprend, sur le pool. Les deux continuations sont donc retirées de
+  leur signal à la reprise **et** à l'abandon : un signal longtemps muet (celui du journal quand
+  l'état réveille, ou l'inverse) n'en accumule pas une par tour. Annuler ce jeton n'exécute aucun code
+  du waiter. Règles pour toute source future : le signal est armé avant la lecture de
   **chaque** source qu'il garde, et le compléter n'exécute jamais le code d'un waiter.
 
 ## Écarts entre le code et l'ADR 0007

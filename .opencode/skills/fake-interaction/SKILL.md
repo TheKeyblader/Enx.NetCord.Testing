@@ -117,8 +117,9 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
   - Toute **source hors état** arme son signal **avant** de lire ce qu'il garde. Le journal REST
     (M2-03B) en est une : `TakeResult` arme `RestJournal.ArmAttachedSignal()`, lit
     `DiscordRecording.AttachedTo(id)`, **puis** l'état. Une source de plus = un `out Task` de plus à
-    `TakeResult` et une continuation de plus dans `WaitForSignalAsync`, détachée par le jeton (jamais
-    `Task.WhenAny`, qui laisse une continuation par attente abandonnée).
+    `TakeResult` et une continuation de plus dans `WaitForSignalAsync`, posée sous le jeton `detach`
+    (lié au jeton de l'attente, annulé par l'attente dès sa reprise) : chaque continuation est retirée
+    de son signal à la reprise **et** à l'abandon, sinon un signal muet en accumule une par tour.
   - **Rattachement au journal** : toute route qui agit pour une interaction (callback, routes à jeton,
     et toute route à jeton future) passe `interactionAttacher:` à `RouteBinding.Of` ; le crochet ne lit
     que `RouteParameters`, ne lève jamais et appelle une opération d'état en lecture seule qui rend un

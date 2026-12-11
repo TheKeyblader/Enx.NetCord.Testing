@@ -72,6 +72,8 @@ public sealed class InteractionRequestsTests
 
         // The token stays masked in the record, as in the whole journal.
         Assert.DoesNotContain(interaction.Token, result.Requests[1].Path, StringComparison.Ordinal);
+        Assert.DoesNotContain(interaction.Token, result.Requests[1].RouteParameters["webhook_token"], StringComparison.Ordinal);
+        Assert.DoesNotContain(interaction.Token, result.Requests[0].RouteParameters["interaction_token"], StringComparison.Ordinal);
 
         // A snapshot never changes: the one taken by ExecuteAsync holds the callback alone.
         Assert.Same(result.Requests[0], Assert.Single(first.Requests));

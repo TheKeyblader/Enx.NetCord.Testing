@@ -471,16 +471,21 @@ public sealed class FakeDiscordInteractions
     private static async Task WaitForSignalAsync(Task changed, Task attached, CancellationToken cancellationToken)
     {
         var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // Detaches both continuations from their signals, whichever way the wait ends: canceled with the caller's token (the test's
+        // cancellation or the fake's disposal), and canceled here once the wait resumed, so the signal that did not fire keeps no continuation
+        // of this round (a signal can stay silent for long: the journal's while the state wakes the wait, and the other way round). Canceling a
+        // continuation's token removes it from its antecedent and runs none of this wait's code.
+        using var detach = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using (cancellationToken.UnsafeRegister(static relay => ((TaskCompletionSource)relay!).TrySetResult(), resumed))
         {
-            // The token detaches the continuations from the signals when the wait is abandoned: a signal nothing completes for a long time does
-            // not keep one continuation per abandoned wait (which Task.WhenAny would). Canceling it runs none of this wait's code (the relay
-            // resumes on the pool).
-            Relay(changed, resumed, cancellationToken);
-            Relay(attached, resumed, cancellationToken);
+            Relay(changed, resumed, detach.Token);
+            Relay(attached, resumed, detach.Token);
             await resumed.Task.ConfigureAwait(false);
         }
 
+        // On the pool, after the relay resumed: the continuation still attached is removed; the one that ran is already done.
+        detach.Cancel();
         cancellationToken.ThrowIfCancellationRequested();
 
         static void Relay(Task signal, TaskCompletionSource resumed, CancellationToken cancellationToken)
