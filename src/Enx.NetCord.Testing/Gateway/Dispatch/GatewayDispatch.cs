@@ -17,6 +17,12 @@ internal sealed record GatewayDispatch(string EventName, ulong? GuildId, ReadOnl
     /// </summary>
     public Func<GatewaySessionShape, ReadOnlyMemory<byte>>? Shape { get; init; }
 
+    /// <summary>
+    /// Gets whether the dispatch is about the bot's own user, which some events do not filter by intent (<c>GUILD_MEMBER_UPDATE</c>,
+    /// <c>gateway.mdx</c>, « Caveats »). Set by the translation, read only by <see cref="EventIntents"/>.
+    /// </summary>
+    public bool ConcernsCurrentUser { get; init; }
+
     /// <summary>Creates a dispatch whose <c>d</c> depends on the receiving session.</summary>
     /// <param name="eventName">The event name.</param>
     /// <param name="guildId">The guild of the event, or <see langword="null"/>.</param>

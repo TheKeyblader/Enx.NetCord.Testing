@@ -189,6 +189,53 @@ internal sealed class ChannelPinsUpdatePayload
     public required string? LastPinTimestamp { get; init; }
 }
 
+/// <summary>The <c>d</c> of <c>GUILD_DELETE</c> for a guild the bot left (an unavailable guild object, « Guild Delete »): the ID only.</summary>
+internal sealed class GuildDeletePayload
+{
+    /// <summary>Gets the guild ID.</summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+}
+
+/// <summary>
+/// The <c>d</c> of the events that name a guild and a user: <c>GUILD_MEMBER_REMOVE</c> (« Guild Member Remove Event Fields »),
+/// <c>GUILD_BAN_ADD</c> and <c>GUILD_BAN_REMOVE</c> (« Guild Ban Add / Remove Event Fields »), three identical tables.
+/// </summary>
+internal sealed class GuildUserEventPayload
+{
+    /// <summary>Gets the guild ID.</summary>
+    [JsonPropertyName("guild_id")]
+    public required string GuildId { get; init; }
+
+    /// <summary>Gets the user (the user object of the REST routes).</summary>
+    [JsonPropertyName("user")]
+    public required UserResponse User { get; init; }
+}
+
+/// <summary>The <c>d</c> of <c>GUILD_ROLE_CREATE</c> and <c>GUILD_ROLE_UPDATE</c> (« Guild Role Create / Update Event Fields »).</summary>
+internal sealed class GuildRoleEventPayload
+{
+    /// <summary>Gets the guild ID.</summary>
+    [JsonPropertyName("guild_id")]
+    public required string GuildId { get; init; }
+
+    /// <summary>Gets the role (the role object of the REST routes).</summary>
+    [JsonPropertyName("role")]
+    public required GuildRoleResponse Role { get; init; }
+}
+
+/// <summary>The <c>d</c> of <c>GUILD_ROLE_DELETE</c> (« Guild Role Delete Event Fields »).</summary>
+internal sealed class GuildRoleDeletePayload
+{
+    /// <summary>Gets the guild ID.</summary>
+    [JsonPropertyName("guild_id")]
+    public required string GuildId { get; init; }
+
+    /// <summary>Gets the ID of the deleted role.</summary>
+    [JsonPropertyName("role_id")]
+    public required string RoleId { get; init; }
+}
+
 /// <summary>The <c>d</c> of <c>TYPING_START</c> (« Typing Start Event Fields »).</summary>
 internal sealed class TypingStartPayload
 {
