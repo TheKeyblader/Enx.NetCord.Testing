@@ -110,14 +110,16 @@ public sealed class DiscordErrorTests
     // Names of simple factories that TryCreateSimple deliberately or knowingly does not rebuild. Keep empty unless justified.
     private static readonly HashSet<string> FactoriesAbsentFromTryCreateSimple =
     [
-        // TODO M2-T-05: 405 / code 0 is missing from TryCreateSimple, so RestEffect.Error(MethodNotAllowed) is rejected. To confirm with the rest-implementer.
+        // Permanent: a Discord 405 carries an `Allow` header (docs/technical/rest-pipeline.md, resolution table) that RestEffect.Error cannot
+        // produce, so injecting it as a simple error would be unfaithful.
         nameof(DiscordError.MethodNotAllowed),
 
-        // TODO M2-T-05: 400 / 50109 is missing from TryCreateSimple, so RestEffect.Error(BadRequest, 50109) is rejected. To confirm with the rest-implementer.
+        // Gap, follow-up M2-T-05B: the rest-implementer adds (400, 50109) to TryCreateSimple and removes this exception.
         nameof(DiscordError.InvalidJson),
     ];
 
-    // Simple (detail-free) factories: public static, parameterless, returning DiscordError, and not an Invalid Form Body (50035), which carries field details.
+    // Simple (detail-free) factories: public static, parameterless, returning DiscordError, and not an Invalid Form Body (50035), which carries
+    // field details. Excluding 50035 deliberately mirrors the refusal of RestEffect.Error (RestEffect.cs): such an error cannot be injected as a simple one.
     private static IEnumerable<MethodInfo> SimpleFactories()
         => typeof(DiscordError).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
             .Where(method => method.ReturnType == typeof(DiscordError) && method.GetParameters().Length == 0)
@@ -132,7 +134,9 @@ public sealed class DiscordErrorTests
         Assert.Contains(nameof(DiscordError.UnknownChannel), names);
         Assert.Contains(nameof(DiscordError.Unauthorized), names);
         Assert.DoesNotContain(nameof(DiscordError.CommandTooLarge), names);
-        Assert.True(names.Length >= 40, $"Only {names.Length} simple factories found.");
+
+        // Exact on purpose: a factory made internal (or a new one) changes the count and forces this number to be revisited.
+        Assert.Equal(46, names.Length);
     }
 
     [Fact]
