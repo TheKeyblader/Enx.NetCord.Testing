@@ -28,9 +28,11 @@ n'a aucun minuteur.
 Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation : `gateway.md`
 (« Pompe et filtrage »). Ce qui te concerne :
 
-- **Traduction** : `Dispatch/GatewayDispatches.Translate(StateChange)`, fonction **pure** (fait →
-  zéro, un ou plusieurs `GatewayDispatch(EventName, GuildId, Data)`) ; un fichier
-  `Dispatch/<Domaine>Dispatches.cs` par domaine, appelé depuis `Translate`. Ne relis **jamais**
+- **Traduction** : `Dispatch/GatewayDispatches.Translate(StateChange, botId)`, fonction **pure** du fait
+  et de l'ID du bot (fait → zéro, un ou plusieurs `GatewayDispatch(EventName, GuildId, Data)`) ; un fichier
+  `Dispatch/<Domaine>Dispatches.cs` par domaine, appelé depuis `Translate`. Un fait sur l'adhésion du bot
+  lui-même se reconnaît par `botId` dans un garde de `switch` (`MemberRemoved removed when … == botId`),
+  placé **avant** le cas général du même type. Ne relis **jamais**
   l'état pour traduire : le fait porte ce qu'il faut. S'il manque une donnée que le payload nomme
   (utilisateur d'un `member`, mentionnés, destinataires…), ajoute au fait une propriété `init` et
   remplis-la dans `FakeDiscordState.WithGatewayContextUnderLock` (`State/FakeDiscordState.GatewayContext.cs`),
@@ -41,8 +43,15 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
   `GuildId` nul, même si le fait a une guilde (éphémère : `guild_id` absent du `d` aussi).
 - **Filtres** : n'en réimplémente aucun dans une traduction ; ils s'appliquent en un seul endroit
   de la pompe (`ProcessFactUnderLock`). Pour l'intent, ajoute l'event à la table `EventIntents`
-  (`RequiredFor(nom, inGuild)` : intent de guilde ou de DM selon `GuildId`), jamais un test d'intent
-  dans la traduction ; `MESSAGE_CONTENT` s'y ajoutera (`gateway.md`, « À implémenter »).
+  (`RequiredFor(nom, inGuild, concernsCurrentUser)` : intent de guilde ou de DM selon `GuildId`), jamais un
+  test d'intent dans la traduction ; `MESSAGE_CONTENT` s'y ajoutera (`gateway.md`, « À implémenter »). Un
+  event dont l'intent dépend de **qui** il concerne (`GUILD_MEMBER_UPDATE` du bot, sans `GUILD_MEMBERS`) : la
+  traduction pose `ConcernsCurrentUser = true` sur le dispatch, `EventIntents` en tire la règle.
+- **Lis le `case "EVENT"` de NetCord avant de figer un `d`** : NetCord peut exiger un champ que les docs
+  ne listent pas (`GetGuildId(data)` lit `guild_id`, dans `GUILD_UPDATE` par exemple). Un champ manquant
+  lève dans le traitement de NetCord, qui l'avale : le handler n'est pas appelé et le cache ne bouge pas,
+  sans autre symptôme côté test. Ajoute le champ, note l'hypothèse dans `gateway.md` et propose un point
+  utilisateur.
 - **`d` qui dépend de la session** (intents, `large_threshold`…) : `GatewayDispatch.Shaped(nom,
   guilde, shape => …)` ; la pompe appelle la fonction une fois par `GatewaySessionShape` distincte.
   Ajoute à `GatewaySessionShape` tout paramètre d'`IDENTIFY` nouveau qui change un payload, et à
@@ -145,7 +154,15 @@ Pièges et conventions de test :
   attendrait jusqu'à l'annulation. Le comportement côté NetCord (handler, cache) se teste, lui, avec le vrai
   client.
 - **Seed et compteurs** : depuis M3-03A, les gestes du seed sur les messages (message, pin, réaction)
-  produisent des dispatchs ; un test qui compte `SequenceNumber` en tient compte (cf. `GatewayPumpTests`).
+  produisent des dispatchs ; depuis M3-03B, ceux sur les membres, rôles et bans aussi (`guild.Member`,
+  `guild.Role`, `guild.Ban`, `guild.RemoveMember`) ; un test qui compte `SequenceNumber` en tient compte (cf.
+  `GatewayPumpTests`). Les intents par défaut de NetCord (`AllNonPrivileged`) excluent `GuildUsers` : sans
+  intent explicite, aucun `GUILD_MEMBER_*` d'un tiers n'arrive.
+- **Intents vides** : `GatewayIntents` n'a pas de `None` et `Intents = default` vaut `null`, donc les intents
+  par défaut de NetCord ; une session sans aucun intent s'écrit `Intents = (GatewayIntents)0`.
+- **Départ du bot** : `LeaveGuildAsync` ou `guild.RemoveMember(discord.ApplicationId)` ⇒ `GUILD_DELETE` puis le
+  `GUILD_MEMBER_REMOVE` du bot, puis plus rien de la guilde ; une guilde dont le bot est propriétaire est refusée
+  (prendre le défaut du seed).
 - **Message éphémère** : le provoquer par `discord.Interactions.SlashCommand(...).ExecuteAsync(i =>
   i.SendResponseAsync(InteractionCallback.Message(new() { Flags = MessageFlags.Ephemeral, … })))` ; il
   n'arrive qu'avec `DIRECT_MESSAGES`, sans `guild_id`, sur le shard 0.

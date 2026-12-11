@@ -42,7 +42,14 @@ internal sealed record GuildCreated(long Number, GuildSnapshot Guild, RoleSnapsh
 internal sealed record BotJoinedGuild(long Number, GuildProjection Guild) : StateChange(Number);
 
 /// <summary>A guild changed (name, description, settings…); the snapshot is the guild after the change (the Gateway turns it into <c>GUILD_UPDATE</c>).</summary>
-internal sealed record GuildUpdated(long Number, GuildSnapshot Guild) : StateChange(Number);
+internal sealed record GuildUpdated(long Number, GuildSnapshot Guild) : StateChange(Number)
+{
+    /// <summary>
+    /// Gets the guild's roles in the order of <c>GET /guilds/{guild_id}</c>, for the guild object of <c>GUILD_UPDATE</c> (attached at publication,
+    /// <c>WithGatewayContextUnderLock</c>); empty until then.
+    /// </summary>
+    internal ImmutableArray<RoleSnapshot> Roles { get; init; } = [];
+}
 
 /// <summary>
 /// A channel was created (the Gateway turns a guild channel or a group DM into <c>CHANNEL_CREATE</c>, and ignores a 1:1 DM).

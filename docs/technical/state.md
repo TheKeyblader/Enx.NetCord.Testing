@@ -118,16 +118,18 @@ correspondre à aucun event Discord. Une mutation sans effet n'en publie aucun.
   (`GuildProjection`, voir « Abonnement Gateway ») ; une guilde créée avec le bot porte la même projection sur
   `GuildCreated.Projection`, sans `BotJoinedGuild`. **Le départ du bot n'est pas un fait propre** : c'est son
   `MemberRemoved` (départ REST, expulsion, retrait par le seed). La Gateway reconnaît le bot par son ID pour suivre
-  son adhésion par session et traduit l'arrivée en `GUILD_CREATE` ([`gateway.md`](gateway.md)) ; les faits de
-  salons, messages, réactions, pins, saisie et `UserUpdated` sont traduits depuis M3-03A, les autres (guilde,
-  membres, rôles, bans) en M3-03B.
+  son adhésion par session, traduit l'arrivée en `GUILD_CREATE` et le départ en `GUILD_DELETE` puis
+  `GUILD_MEMBER_REMOVE` du bot ([`gateway.md`](gateway.md)) ; les faits de salons, messages, réactions, pins,
+  saisie et `UserUpdated` sont traduits depuis M3-03A, ceux de guilde, membres, rôles, bans et permissions de
+  commandes depuis M3-03B ; invitations (M3-03F), emojis et stickers (M3-03E) restent sans dispatch.
 - **Contexte Gateway d'un fait.** Certains faits portent, en plus de leurs paramètres positionnels, une propriété
   `init` que l'état ne remplit qu'au moment de les mettre en file pour la Gateway (`WithGatewayContextUnderLock`,
   voir « Abonnement Gateway ») : `MessageCreated.Users` et `MessageEdited.Users` (`MessageUsers` : utilisateurs
   nommés par le message hors auteur, c'est-à-dire mentions, auteur et mentions du message cité, et leurs adhésions
   à la guilde du message), `Recipients` de `ChannelCreated`, `ChannelUpdated` et `ChannelDeleted` d'un group DM,
   `ReactionAdded.User` et `TypingStarted.User` (l'utilisateur du `member` du dispatch, seulement quand `Member`
-  est non nul). Hors file Gateway, ces propriétés gardent leur défaut (vide ou `null`).
+  est non nul), `GuildUpdated.Roles` (les rôles de la guilde dans l'ordre de `GET /guilds/{guild_id}`, `DetailsOf`,
+  pour l'objet guilde de `GUILD_UPDATE`). Hors file Gateway, ces propriétés gardent leur défaut (vide ou `null`).
 - Un salon supprimé, avec ses messages des deux dictionnaires, passe par `RemoveChannelUnderLock`, qui
   ne publie rien : l'appelant publie le fait du salon, et Discord n'envoie pas d'event par message.
 
@@ -1425,7 +1427,7 @@ Aucun ne change une décision.
 | M2-15 | `webhook_id`, `application_id` et `interaction_metadata` sur le message d'une réponse d'interaction (état, projection REST, Gateway) |
 | (à créer) | composants des messages **semés** : option de `SeededMessageOptions` (API publique, `architect`) ; aujourd'hui `MessageEntity.Components` reste `null` pour le seed |
 | M2-03B-REST, M2-03B | clé de tentative d'un refus gardé, pour le rattacher à la ligne du journal REST ; réveil par le journal rattaché |
-| M3-03B | traduction des autres faits en dispatchs : `GUILD_DELETE` du bot (et l'écart sur `GUILD_MEMBER_REMOVE`, UR-025), `GUILD_UPDATE`, `GUILD_MEMBER_UPDATE`/`_REMOVE`, `GUILD_ROLE_*`, `GUILD_BAN_*`, `APPLICATION_COMMAND_PERMISSIONS_UPDATE` (M3-03A a livré salons, group DM, messages, réactions, pins, saisie, `USER_UPDATE`) |
+| PAR-REST-04A | suppression d'un salon désigné par un réglage : publier `GuildUpdated` **avant** `ChannelDeleted` (observé le 2026-12-10, UR-016) ; la traduction de M3-03B suit l'ordre des faits sans autre changement |
 | (à créer) | UR-009 (observé deux fois le 2026-12-10) : `PATCH /channels/{id}` `{"parent_id"}` envoie deux `CHANNEL_UPDATE`, le salon déplacé puis sa nouvelle catégorie parente ; l'état ne publie aujourd'hui que le salon (`UpdateChannel`) : ajouter, dans le même commit, un `ChannelUpdated` de la catégorie après celui du salon (ancienne catégorie et `PATCH /guilds/{id}/channels` non observés) |
 | M2-10 | `Interaction.Guild` : réutiliser `GuildProjection` |
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |

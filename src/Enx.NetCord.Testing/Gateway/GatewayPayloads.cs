@@ -84,4 +84,8 @@ internal sealed class ReadyPayload
 [JsonSerializable(typeof(Dispatch.MessageReactionRemoveEmojiPayload))]
 [JsonSerializable(typeof(Dispatch.ChannelPinsUpdatePayload))]
 [JsonSerializable(typeof(Dispatch.TypingStartPayload))]
+[JsonSerializable(typeof(Dispatch.GuildDeletePayload))]
+[JsonSerializable(typeof(Dispatch.GuildUserEventPayload))]
+[JsonSerializable(typeof(Dispatch.GuildRoleEventPayload))]
+[JsonSerializable(typeof(Dispatch.GuildRoleDeletePayload))]
 internal sealed partial class GatewayJsonContext : JsonSerializerContext;

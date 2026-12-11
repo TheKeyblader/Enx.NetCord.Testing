@@ -3,17 +3,19 @@ using Enx.NetCord.Testing.State;
 namespace Enx.NetCord.Testing.Gateway.Dispatch;
 
 /// <summary>
-/// Translates a committed fact into zero, one or more dispatches (ADR 0009, § 5, step 2): a pure function, which reads
-/// only the fact. One <c>&lt;Domain&gt;Dispatches.cs</c> file per domain: guilds (<see cref="GuildDispatches"/>, M3-02), channels, pins and
-/// typing (<see cref="ChannelDispatches"/>), messages (<see cref="MessageDispatches"/>), reactions (<see cref="ReactionDispatches"/>) and the
-/// current user (<see cref="UserDispatches"/>, M3-03A). The other facts wait for M3-03B.
+/// Translates a committed fact into zero, one or more dispatches (ADR 0009, § 5, step 2): a pure function, which reads only the fact and the
+/// bot's ID (fixed for the fake's lifetime). One <c>&lt;Domain&gt;Dispatches.cs</c> file per domain: guilds (<see cref="GuildDispatches"/>),
+/// channels, pins and typing (<see cref="ChannelDispatches"/>), messages (<see cref="MessageDispatches"/>), reactions
+/// (<see cref="ReactionDispatches"/>), the current user (<see cref="UserDispatches"/>), members (<see cref="MemberDispatches"/>), roles
+/// (<see cref="RoleDispatches"/>), bans (<see cref="BanDispatches"/>) and command permissions (<see cref="CommandDispatches"/>).
 /// </summary>
 internal static class GatewayDispatches
 {
     /// <summary>Translates a fact.</summary>
     /// <param name="change">The committed fact.</param>
+    /// <param name="botId">The bot's user ID: a fact about the bot's own membership translates differently.</param>
     /// <returns>The dispatches, in the order they are sent; empty for a fact without Discord event.</returns>
-    public static IReadOnlyList<GatewayDispatch> Translate(StateChange change)
+    public static IReadOnlyList<GatewayDispatch> Translate(StateChange change, ulong botId)
     {
         ArgumentNullException.ThrowIfNull(change);
         return change switch
@@ -21,6 +23,27 @@ internal static class GatewayDispatches
             // The bot joins a guild: created with it, or added later. Its MemberAdded produces nothing (hypothesis, UR-002).
             GuildCreated { Projection: { } guild } => [GuildDispatches.GuildCreateOf(guild)],
             BotJoinedGuild joined => [GuildDispatches.GuildCreateOf(joined.Guild)],
+            GuildUpdated updated => [GuildDispatches.GuildUpdateOf(updated)],
+
+            // The bot leaves or is removed: GUILD_DELETE, then its own GUILD_MEMBER_REMOVE (user.mdx, « Leave Guild »; UR-025). Both pass the
+            // membership filter, since the bot was a member before the fact; nothing of the guild passes afterwards.
+            MemberRemoved removed when removed.Member.UserId == botId
+                => [GuildDispatches.GuildDeleteOf(removed.Member.GuildId), MemberDispatches.RemoveOf(removed)],
+            MemberAdded added when added.Member.UserId == botId => [],
+            MemberAdded added => [MemberDispatches.AddOf(added)],
+            MemberUpdated updated => [MemberDispatches.UpdateOf(updated, concernsCurrentUser: updated.Member.UserId == botId)],
+            MemberRemoved removed => [MemberDispatches.RemoveOf(removed)],
+
+            RoleCreated created => [RoleDispatches.CreateOf(created)],
+            RoleUpdated updated => [RoleDispatches.UpdateOf(updated)],
+            RoleDeleted deleted => [RoleDispatches.DeleteOf(deleted)],
+
+            // A re-ban (BanUpdated) is internal: no second GUILD_BAN_ADD (hypothesis, UR-027).
+            BanAdded added => [BanDispatches.AddOf(added)],
+            BanRemoved removed => [BanDispatches.RemoveOf(removed)],
+
+            // Discord no longer sends APPLICATION_COMMAND_CREATE/UPDATE/DELETE: the command facts are internal.
+            CommandPermissionsUpdated permissions => [CommandDispatches.PermissionsUpdateOf(permissions)],
 
             // Channels: guild channels and group DMs; a 1:1 DM produces nothing, nor does a recipient leaving a group DM (ADR 0014, § 5).
             ChannelCreated created => ChannelDispatches.CreateOf(created),
@@ -41,6 +64,8 @@ internal static class GatewayDispatches
             ReactionEmojiCleared cleared => [ReactionDispatches.RemoveEmojiOf(cleared)],
 
             UserUpdated updated => [UserDispatches.UpdateOf(updated)],
+
+            // Invites (M3-03F), emojis and stickers (M3-03E), interactions (M3-08) and the internal facts produce nothing yet.
             _ => [],
         };
     }
