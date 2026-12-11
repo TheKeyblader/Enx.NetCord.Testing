@@ -118,8 +118,16 @@ correspondre à aucun event Discord. Une mutation sans effet n'en publie aucun.
   (`GuildProjection`, voir « Abonnement Gateway ») ; une guilde créée avec le bot porte la même projection sur
   `GuildCreated.Projection`, sans `BotJoinedGuild`. **Le départ du bot n'est pas un fait propre** : c'est son
   `MemberRemoved` (départ REST, expulsion, retrait par le seed). La Gateway reconnaît le bot par son ID pour suivre
-  son adhésion par session et traduit l'arrivée en `GUILD_CREATE` ([`gateway.md`](gateway.md)) ; la traduction
-  des autres faits en dispatchs, M3-03.
+  son adhésion par session et traduit l'arrivée en `GUILD_CREATE` ([`gateway.md`](gateway.md)) ; les faits de
+  salons, messages, réactions, pins, saisie et `UserUpdated` sont traduits depuis M3-03A, les autres (guilde,
+  membres, rôles, bans) en M3-03B.
+- **Contexte Gateway d'un fait.** Certains faits portent, en plus de leurs paramètres positionnels, une propriété
+  `init` que l'état ne remplit qu'au moment de les mettre en file pour la Gateway (`WithGatewayContextUnderLock`,
+  voir « Abonnement Gateway ») : `MessageCreated.Users` et `MessageEdited.Users` (`MessageUsers` : utilisateurs
+  nommés par le message hors auteur, c'est-à-dire mentions, auteur et mentions du message cité, et leurs adhésions
+  à la guilde du message), `Recipients` de `ChannelCreated`, `ChannelUpdated` et `ChannelDeleted` d'un group DM,
+  `ReactionAdded.User` et `TypingStarted.User` (l'utilisateur du `member` du dispatch, seulement quand `Member`
+  est non nul). Hors file Gateway, ces propriétés gardent leur défaut (vide ou `null`).
 - Un salon supprimé, avec ses messages des deux dictionnaires, passe par `RemoveChannelUnderLock`, qui
   ne publie rien : l'appelant publie le fait du salon, et Discord n'envoie pas d'event par message.
 
@@ -139,7 +147,12 @@ dans [`gateway.md`](gateway.md) ; ce qui suit est le côté état.
   appelle sous son verrou. `Dispose()` désabonne (`Unsubscribe` : l'abonné est retiré et le canal
   complété ; les faits déjà en file restent lisibles).
 - **`Publish`** (privé) écrit dans le canal s'il y a un abonné, sinon ne retient rien ; il lève aussi
-  le signal des interactions pour un fait sur un message d'interaction (voir plus bas).
+  le signal des interactions pour un fait sur un message d'interaction (voir plus bas). Le fait écrit passe
+  d'abord par `WithGatewayContextUnderLock` (`FakeDiscordState.GatewayContext.cs`), qui le complète, sous le
+  même verrou, de ce que son dispatch nomme sans que le fait le porte (« Contexte Gateway d'un fait »,
+  ci-dessus) : la traduction reste une fonction pure du fait (ADR 0009, § 5), et les opérations qui publient
+  ne changent pas. Un utilisateur introuvable est omis (les utilisateurs ne sont jamais supprimés : cas
+  théorique) ; sans abonné, rien n'est calculé.
 - **`TakeProjection()`** : une projection détachée neuve et son dernier numéro, pour une nouvelle
   session ; elle ne s'abonne pas.
 - **`StateProjection`** (`State/Snapshots.cs`) : `LastChangeNumber`, identité du bot, utilisateurs,
@@ -263,8 +276,8 @@ Décision : amendement 07B, § 1 et § 3.
   réponse originale ou un followup de **cette** interaction, et son salon est dans l'état.
 - **Fait** : `MessageDeleted.IsEphemeral` est vrai pour une suppression par jeton d'un éphémère ; le
   fait ne porte que des IDs, c'est la seule façon pour la Gateway de savoir qu'il faut mettre le
-  dispatch en forme comme un message d'interaction (M3-03). Les autres faits d'un éphémère
-  (`MessageCreated`, `MessageEdited`) portent le message, donc son drapeau.
+  dispatch en forme d'éphémère (sans guilde, `DIRECT_MESSAGES`, shard 0 ; M3-03A). Les autres faits d'un
+  éphémère (`MessageCreated`, `MessageEdited`) portent le message, donc son drapeau (64).
 - **`RemoveChannelUnderLock(channel)`** (`FakeDiscordState.Channels.cs`) : seule fonction qui retire un
   salon de l'état. Elle retire les messages de `channel.MessageIds` de `_messages`, puis les éphémères
   dont `ChannelId` est celui du salon (cherchés dans `_ephemeralMessages`, puisqu'ils ne sont pas dans
@@ -730,7 +743,7 @@ ni ce refus par REST) ; `30004` et `50033` ne sont pas produits non plus.
 | --- | --- | --- | --- |
 | `Seed.GroupDMChannel` | `ChannelCreated` | `CHANNEL_CREATE` | `GUILDS` |
 | `PATCH` : `name`, `icon` | `ChannelUpdated` si une valeur change | `CHANNEL_UPDATE` | `GUILDS` |
-| le bot quitte le groupe | `ChannelDeleted`, salon tel qu'il était | `CHANNEL_DELETE` (hypothèse) | `GUILDS` |
+| le bot quitte le groupe | `ChannelDeleted`, salon tel qu'il était | `CHANNEL_DELETE` (hypothèse, UR-022) | `GUILDS` |
 | retrait d'un autre destinataire | `ChannelRecipientRemoved` | **aucun** | — |
 | `Seed.DMChannel`, premier appel | `ChannelCreated` | aucun : Discord n'envoie `CHANNEL_CREATE` que pour un salon de guilde | — |
 | message, réaction | faits existants, `GuildId` nul | ceux d'un DM | `DIRECT_MESSAGES`, `DIRECT_MESSAGE_REACTIONS` |
@@ -740,7 +753,8 @@ Shard 0, comme tout salon sans guilde. Le fait de retrait est propre pour que `C
 les docs (`gateway.mdx`) ; `DIRECT_MESSAGES`, par analogie avec `CHANNEL_PINS_UPDATE`, est l'alternative non
 retenue (UR-022). Côté NetCord, ces trois dispatchs arrivent par `GuildChannelCreate`, `GuildChannelUpdate`
 et `GuildChannelDelete` avec un `UnknownGuildChannel` de guilde `0`, sans toucher au cache : le fake n'y
-adapte rien. **À implémenter (M3-03)** : la traduction de ces faits ([`gateway.md`](gateway.md)).
+adapte rien. Traduits depuis M3-03A (`ChannelDispatches`, [`gateway.md`](gateway.md)) : le `d` est l'objet de
+`GET /channels/{channel_id}` d'un group DM, avec ses `recipients` que l'état joint au fait.
 
 ## Guildes, propriétaire et adhésions
 
@@ -1345,7 +1359,8 @@ Aucun ne change une décision.
 | M2-15 | `webhook_id`, `application_id` et `interaction_metadata` sur le message d'une réponse d'interaction (état, projection REST, Gateway) |
 | M2-05 | destinataire d'un message éphémère ; `SourceMessageId` des composants ; un composant d'un message purgé lève `InvalidOperationException` |
 | M2-03B-REST, M2-03B | clé de tentative d'un refus gardé, pour le rattacher à la ligne du journal REST ; réveil par le journal rattaché |
-| M3-03 | traduction des autres faits en dispatchs : `GUILD_DELETE` du bot (et l'écart sur `GUILD_MEMBER_REMOVE`, UR-025), `CHANNEL_*` d'un group DM, `GUILD_MEMBER_REMOVE`, `GUILD_BAN_*`, `CHANNEL_PINS_UPDATE`… |
+| M3-03B | traduction des autres faits en dispatchs : `GUILD_DELETE` du bot (et l'écart sur `GUILD_MEMBER_REMOVE`, UR-025), `GUILD_UPDATE`, `GUILD_MEMBER_UPDATE`/`_REMOVE`, `GUILD_ROLE_*`, `GUILD_BAN_*`, `APPLICATION_COMMAND_PERMISSIONS_UPDATE` (M3-03A a livré salons, group DM, messages, réactions, pins, saisie, `USER_UPDATE`) |
+| (à créer) | UR-009 (observé deux fois le 2026-12-10) : `PATCH /channels/{id}` `{"parent_id"}` envoie deux `CHANNEL_UPDATE`, le salon déplacé puis sa nouvelle catégorie parente ; l'état ne publie aujourd'hui que le salon (`UpdateChannel`) : ajouter, dans le même commit, un `ChannelUpdated` de la catégorie après celui du salon (ancienne catégorie et `PATCH /guilds/{id}/channels` non observés) |
 | M2-10 | `Interaction.Guild` : réutiliser `GuildProjection` |
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
