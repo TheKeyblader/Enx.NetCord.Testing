@@ -97,11 +97,30 @@ public sealed class DiscordErrorTests
     [InlineData(HttpStatusCode.BadGateway, 0)]
     [InlineData(HttpStatusCode.NotFound, 10062)]
     [InlineData(HttpStatusCode.BadRequest, 40060)]
+    [InlineData(HttpStatusCode.NotFound, 10015)]
+    [InlineData(HttpStatusCode.Unauthorized, 50027)]
     public void TryCreateSimple_CatalogPair_ReturnsMatchingError(HttpStatusCode status, int code)
     {
         Assert.True(DiscordError.TryCreateSimple(status, code, out var error));
         Assert.Equal(status, error.Status);
         Assert.Equal(code, error.Code);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, 10015, "Unknown Webhook")]
+    [InlineData(HttpStatusCode.Unauthorized, 50027, "Invalid Webhook Token")]
+    [Parity("10015")]
+    [Parity("50027")]
+    public void WebhookErrors_Factories_ProduceTheCatalogStatusCodeAndMessage(HttpStatusCode status, int code, string message)
+    {
+        var error = code == 10015 ? DiscordError.UnknownWebhook() : DiscordError.InvalidWebhookToken();
+
+        Assert.Equal((status, code, message), (error.Status, error.Code, error.Message));
+        Assert.True(DiscordError.TryCreateSimple(status, code, out var simple));
+        Assert.Equal((status, code, message), (simple.Status, simple.Code, simple.Message));
+        using var json = JsonDocument.Parse(error.ToJson());
+        Assert.Equal(code, json.RootElement.GetProperty("code").GetInt32());
+        Assert.Equal(message, json.RootElement.GetProperty("message").GetString());
     }
 
     [Theory]
