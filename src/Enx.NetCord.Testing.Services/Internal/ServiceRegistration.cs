@@ -1,6 +1,7 @@
 using NetCord;
 using NetCord.Services;
 using NetCord.Services.ApplicationCommands;
+using NetCord.Services.ComponentInteractions;
 
 namespace Enx.NetCord.Testing.Services.Internal;
 
@@ -10,7 +11,7 @@ internal enum ServiceFamily
     /// <summary>An <see cref="ApplicationCommandService{TContext}"/>.</summary>
     ApplicationCommands,
 
-    /// <summary>A <c>ComponentInteractionService&lt;TContext&gt;</c> (M2-09).</summary>
+    /// <summary>A <see cref="ComponentInteractionService{TContext}"/>: message components and modal submissions.</summary>
     ComponentInteractions,
 }
 
@@ -90,6 +91,27 @@ internal sealed class ServiceRegistration
             CommandService = service,
             ExecuteAutocomplete = AutocompleteOf(service, transport),
         };
+
+    /// <summary>Registers a component interaction service whose context the harness builds with <paramref name="createContext"/>.</summary>
+    /// <remarks>Nothing to register with Discord: <see cref="CommandService"/> stays <see langword="null"/> and <c>BuildAsync</c> sends nothing for it.</remarks>
+    /// <typeparam name="TInteraction">The interaction type the context takes (a message component or a modal submission).</typeparam>
+    /// <typeparam name="TContext">The context of the service.</typeparam>
+    /// <param name="service">The service.</param>
+    /// <param name="transport">The transport the context implies.</param>
+    /// <param name="createContext">Builds the context from the interaction, the harness's client and the scope's provider.</param>
+    /// <returns>The registration.</returns>
+    public static ServiceRegistration ForComponentInteractions<TInteraction, TContext>(
+        ComponentInteractionService<TContext> service,
+        InteractionTransport transport,
+        Func<TInteraction, HarnessClients, IServiceProvider?, TContext> createContext)
+        where TInteraction : ComponentInteraction
+        where TContext : IComponentInteractionContext
+        => new(
+            ServiceFamily.ComponentInteractions,
+            transport,
+            typeof(TInteraction),
+            $"ComponentInteractionService<{typeof(TContext).Name}>",
+            (interaction, clients, services) => service.ExecuteAsync(createContext((TInteraction)interaction, clients, services), services));
 
     // The autocomplete context is read on the instance, without reflection: NetCord provides one per transport (services.md, « Autocomplétion »).
     // A service with an autocomplete context of the other transport, or a custom one, has none here.

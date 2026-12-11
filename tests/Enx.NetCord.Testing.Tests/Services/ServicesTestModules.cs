@@ -4,6 +4,7 @@ using NetCord.Gateway;
 using NetCord.Rest;
 using NetCord.Services;
 using NetCord.Services.ApplicationCommands;
+using NetCord.Services.ComponentInteractions;
 
 namespace Enx.NetCord.Testing.Tests.Services;
 
@@ -204,6 +205,156 @@ public sealed class HttpBotContextModule : ApplicationCommandModule<HttpBotConte
 {
     [SlashCommand("ping", "Replies pong")]
     public string Ping() => "Pong!";
+}
+
+/// <summary>A slash command that sends a panel of buttons, to start a component flow through the harness.</summary>
+public sealed class PanelCommandModule : ApplicationCommandModule<SlashCommandContext>
+{
+    [SlashCommand("panel", "Sends a panel")]
+    public InteractionMessageProperties Panel() => new()
+    {
+        Content = "Panel",
+        Components = [new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success), new ButtonProperties("feedback", "Feedback", ButtonStyle.Primary)])],
+    };
+}
+
+/// <summary>Buttons of a Gateway bot, one per behaviour the harness must report.</summary>
+public sealed class ButtonModule : ComponentInteractionModule<ButtonInteractionContext>
+{
+    public const string ModuleFailure = "boom from the button";
+
+    [ComponentInteraction("confirm")]
+    public string Confirm() => $"confirmed by {Context.User.Username} on {Context.Message.Id}";
+
+    // custom_id "vote:<n>": NetCord parses what follows its separator into the parameter.
+    [ComponentInteraction("vote")]
+    public string Vote(int choice) => $"vote {choice}";
+
+    [ComponentInteraction("close")]
+    public InteractionCallbackProperties Close() => InteractionCallback.ModifyMessage(m => m.Content = "Closed");
+
+    [ComponentInteraction("feedback")]
+    public ModalProperties Feedback() => new("feedback", "Feedback", [new LabelProperties("Comment", new TextInputProperties("comment", TextInputStyle.Short))]);
+
+    [ComponentInteraction("channel")]
+    public async Task<string> Channel()
+    {
+        var channel = await Context.Client.Rest.GetChannelAsync(Context.Channel.Id);
+        return $"#{((TextGuildChannel)channel).Name}";
+    }
+
+    [ComponentInteraction("boom")]
+    public string Boom() => throw new InvalidOperationException(ModuleFailure);
+}
+
+/// <summary>The modal <see cref="ButtonModule.Feedback"/> opens.</summary>
+public sealed class ModalModule : ComponentInteractionModule<ModalInteractionContext>
+{
+    [ComponentInteraction("feedback")]
+    public string Feedback() => $"thanks {Context.User.Username}: {((TextInput)((Label)Context.Components[0]).Component).Value}";
+}
+
+/// <summary>A string select of a Gateway bot.</summary>
+public sealed class StringMenuModule : ComponentInteractionModule<StringMenuInteractionContext>
+{
+    [ComponentInteraction("colors")]
+    public string Colors() => $"colors {string.Join(',', Context.SelectedValues)}";
+}
+
+/// <summary>A user select of a Gateway bot.</summary>
+public sealed class UserMenuModule : ComponentInteractionModule<UserMenuInteractionContext>
+{
+    [ComponentInteraction("who")]
+    public string Who() => $"users {string.Join(',', Context.SelectedValues.Select(u => u.Username))}";
+}
+
+/// <summary>A role select of a Gateway bot.</summary>
+public sealed class RoleMenuModule : ComponentInteractionModule<RoleMenuInteractionContext>
+{
+    [ComponentInteraction("roles")]
+    public string Roles() => $"roles {string.Join(',', Context.SelectedValues.Select(r => r.Name))}";
+}
+
+/// <summary>A mentionable select of a Gateway bot.</summary>
+public sealed class MentionableMenuModule : ComponentInteractionModule<MentionableMenuInteractionContext>
+{
+    [ComponentInteraction("ping")]
+    public string Ping() => $"mentions {string.Join(',', Context.SelectedValues.Select(m => m switch
+    {
+        Mentionable.User user => $"@{user.Value.Username}",
+        Mentionable.Role role => $"&{role.Value.Name}",
+        _ => "?",
+    }))}";
+}
+
+/// <summary>A channel select of a Gateway bot.</summary>
+public sealed class ChannelMenuModule : ComponentInteractionModule<ChannelMenuInteractionContext>
+{
+    [ComponentInteraction("where")]
+    public string Where() => $"channels {string.Join(',', Context.SelectedValues.Select(c => c.Id))}";
+}
+
+/// <summary>Every message component of a Gateway bot, in one service.</summary>
+public sealed class AnyComponentModule : ComponentInteractionModule<MessageComponentInteractionContext>
+{
+    [ComponentInteraction("confirm")]
+    public string Confirm() => $"{Context.Interaction.GetType().Name} confirm";
+
+    [ComponentInteraction("colors")]
+    public string Colors() => $"{Context.Interaction.GetType().Name} colors";
+}
+
+/// <summary>Every component and modal of a Gateway bot, in one service.</summary>
+public sealed class ComponentEverythingModule : ComponentInteractionModule<ComponentInteractionContext>
+{
+    [ComponentInteraction("feedback")]
+    public string Feedback() => $"{Context.Interaction.GetType().Name} feedback";
+}
+
+/// <summary>Buttons of an HTTP bot.</summary>
+public sealed class HttpButtonModule : ComponentInteractionModule<HttpButtonInteractionContext>
+{
+    [ComponentInteraction("confirm")]
+    public string Confirm() => $"confirmed by {Context.User.Username}";
+
+    // The HTTP bot's client is the harness's REST client.
+    [ComponentInteraction("channel")]
+    public async Task<string> Channel()
+    {
+        var channel = await Context.Client.GetChannelAsync(Context.Channel.Id);
+        return $"#{((TextGuildChannel)channel).Name}";
+    }
+}
+
+/// <summary>A button whose module takes a service of the provider.</summary>
+public sealed class ProbeButtonModule(ScopedProbe probe) : ComponentInteractionModule<ButtonInteractionContext>
+{
+    [ComponentInteraction("confirm")]
+    public string Confirm() => $"probe {probe.Id}";
+}
+
+/// <summary>A custom button context of a Gateway bot, built by a factory with the scope's provider.</summary>
+public sealed class PanelContext(ButtonInteraction interaction, GatewayClient client, IServiceProvider? services)
+    : ButtonInteractionContext(interaction, client)
+{
+    public IServiceProvider? Services => services;
+}
+
+/// <summary>A module of the custom button context.</summary>
+public sealed class PanelContextModule : ComponentInteractionModule<PanelContext>
+{
+    [ComponentInteraction("confirm")]
+    public string Confirm() => $"probe {((ScopedProbe)Context.Services!.GetService(typeof(ScopedProbe))!).Id}";
+}
+
+/// <summary>A custom modal context of an HTTP bot.</summary>
+public sealed class HttpFormContext(ModalInteraction interaction, RestClient client) : HttpModalInteractionContext(interaction, client);
+
+/// <summary>A module of the custom HTTP modal context.</summary>
+public sealed class HttpFormModule : ComponentInteractionModule<HttpFormContext>
+{
+    [ComponentInteraction("feedback")]
+    public string Feedback() => $"thanks {Context.User.Username}";
 }
 
 /// <summary>

@@ -3,6 +3,7 @@ using NetCord;
 using NetCord.Gateway;
 using NetCord.Rest;
 using NetCord.Services.ApplicationCommands;
+using NetCord.Services.ComponentInteractions;
 
 namespace Enx.NetCord.Testing.Services;
 
@@ -142,13 +143,104 @@ public sealed class FakeDiscordServicesBuilder
             service, InteractionTransport.Http, (interaction, clients, services) => createContext(interaction, clients.Rest, services)));
     }
 
+    /// <summary>Adds a component interaction service (buttons, select menus, modals) whose context is a NetCord context.</summary>
+    /// <remarks>
+    /// <para>
+    /// Recognized contexts: <c>ComponentInteractionContext</c> (every component and modal), <c>MessageComponentInteractionContext</c> (every
+    /// message component), <c>ButtonInteractionContext</c>, <c>StringMenuInteractionContext</c>, <c>EntityMenuInteractionContext</c> (user, role,
+    /// mentionable and channel menus), <c>UserMenuInteractionContext</c>, <c>RoleMenuInteractionContext</c>,
+    /// <c>MentionableMenuInteractionContext</c>, <c>ChannelMenuInteractionContext</c>, <c>ModalInteractionContext</c> and their <c>Http…</c> twins.
+    /// </para>
+    /// <para>
+    /// The service receives every interaction its context takes and finds the handler by the custom ID itself: an unknown custom ID is NetCord's
+    /// <c>NotFoundResult</c>, returned in <see cref="ServiceExecutionResult.Execution"/>. A component interaction service registers nothing with
+    /// Discord: <see cref="BuildAsync"/> sends no request for it.
+    /// </para>
+    /// </remarks>
+    /// <typeparam name="TContext">The context of the service.</typeparam>
+    /// <param name="service">The service, with its modules already added.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="service"/> is <see langword="null"/>.</exception>
+    /// <exception cref="NotSupportedException">The context is not provided by NetCord; pass a context factory.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The builder was already used, the context's transport differs from the harness's, or another component interaction service already
+    /// receives the same interactions.
+    /// </exception>
+    public FakeDiscordServicesBuilder AddComponentInteractions<TContext>(ComponentInteractionService<TContext> service)
+        where TContext : IComponentInteractionContext
+    {
+        ArgumentNullException.ThrowIfNull(service);
+        ThrowIfBuilt();
+        var registration = KnownContexts.ComponentInteractions(service)
+            ?? throw new NotSupportedException(
+                $"'{typeof(TContext).FullName}' is not a context NetCord provides; pass a context factory to "
+                + "AddComponentInteractions(service, createContext) for a Gateway bot, or to AddHttpComponentInteractions(service, createContext) for an HTTP bot.");
+        return Add(registration);
+    }
+
+    /// <summary>Adds a component interaction service with a custom context, run as a Gateway bot.</summary>
+    /// <remarks>
+    /// The service receives every interaction of <typeparamref name="TInteraction"/> (for example <c>ButtonInteraction</c>, or
+    /// <c>ModalInteraction</c>); the factory receives it with the harness's gateway client (never started, its REST client targets the fake) and
+    /// the provider of the execution's scope.
+    /// </remarks>
+    /// <typeparam name="TInteraction">The interaction type the context takes.</typeparam>
+    /// <typeparam name="TContext">The context of the service.</typeparam>
+    /// <param name="service">The service, with its modules already added.</param>
+    /// <param name="createContext">Builds the context.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="service"/> or <paramref name="createContext"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The builder was already used, the harness runs as an HTTP bot, or another component interaction service already receives the same
+    /// interactions.
+    /// </exception>
+    public FakeDiscordServicesBuilder AddComponentInteractions<TInteraction, TContext>(
+        ComponentInteractionService<TContext> service, Func<TInteraction, GatewayClient, IServiceProvider?, TContext> createContext)
+        where TInteraction : ComponentInteraction
+        where TContext : IComponentInteractionContext
+    {
+        ArgumentNullException.ThrowIfNull(service);
+        ArgumentNullException.ThrowIfNull(createContext);
+        ThrowIfBuilt();
+        return Add(ServiceRegistration.ForComponentInteractions<TInteraction, TContext>(
+            service, InteractionTransport.Gateway, (interaction, clients, services) => createContext(interaction, clients.Gateway, services)));
+    }
+
+    /// <summary>Adds a component interaction service with a custom context, run as an HTTP bot.</summary>
+    /// <remarks>
+    /// The service receives every interaction of <typeparamref name="TInteraction"/>; the factory receives it with the harness's REST client and
+    /// the provider of the execution's scope.
+    /// </remarks>
+    /// <typeparam name="TInteraction">The interaction type the context takes.</typeparam>
+    /// <typeparam name="TContext">The context of the service.</typeparam>
+    /// <param name="service">The service, with its modules already added.</param>
+    /// <param name="createContext">Builds the context.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="service"/> or <paramref name="createContext"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The builder was already used, the harness runs as a Gateway bot, or another component interaction service already receives the same
+    /// interactions.
+    /// </exception>
+    public FakeDiscordServicesBuilder AddHttpComponentInteractions<TInteraction, TContext>(
+        ComponentInteractionService<TContext> service, Func<TInteraction, RestClient, IServiceProvider?, TContext> createContext)
+        where TInteraction : ComponentInteraction
+        where TContext : IComponentInteractionContext
+    {
+        ArgumentNullException.ThrowIfNull(service);
+        ArgumentNullException.ThrowIfNull(createContext);
+        ThrowIfBuilt();
+        return Add(ServiceRegistration.ForComponentInteractions<TInteraction, TContext>(
+            service, InteractionTransport.Http, (interaction, clients, services) => createContext(interaction, clients.Rest, services)));
+    }
+
     /// <summary>Creates the client, registers the application commands against the fake and returns the harness.</summary>
     /// <remarks>
     /// The client is <see cref="FakeDiscord.CreateGatewayClient"/> (never started) for a Gateway bot, <see cref="FakeDiscord.CreateRestClient"/>
     /// for an HTTP bot. Every application command service is given, in the order they were added, to one NetCord
     /// <see cref="ApplicationCommandServiceManager"/>, then one <c>RegisterCommandsAsync</c> sends them all in one request, globally or in the
     /// guild of <see cref="RegisterCommandsInGuild"/>: a real request of the fake, recorded in <see cref="FakeDiscord.Recorded"/>. Without
-    /// application command service, nothing is sent. A refused registration propagates NetCord's exception and disposes the client.
+    /// application command service (a harness of component interaction services only), nothing is sent, so a registry the test filled is
+    /// kept. A refused registration propagates NetCord's exception and disposes the client.
     /// </remarks>
     /// <param name="cancellationToken">Cancels the registration.</param>
     /// <returns>The harness; the caller disposes it before the fake.</returns>
@@ -160,7 +252,7 @@ public sealed class FakeDiscordServicesBuilder
         ThrowIfBuilt();
         if (_registrations.Count == 0)
         {
-            throw new InvalidOperationException("No service was added to the harness; add one with AddApplicationCommands.");
+            throw new InvalidOperationException("No service was added to the harness; add one with AddApplicationCommands or AddComponentInteractions.");
         }
 
         _built = true;
