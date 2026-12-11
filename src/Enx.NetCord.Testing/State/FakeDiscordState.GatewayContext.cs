@@ -1,0 +1,76 @@
+using System.Collections.Immutable;
+
+namespace Enx.NetCord.Testing.State;
+
+internal sealed partial class FakeDiscordState
+{
+    /// <summary>
+    /// Completes a fact with the users its Gateway dispatch names and the fact alone does not carry, read under the lock of the commit (ADR 0009,
+    /// § 5: the translation is a pure function of the fact, it never reads the state). Only the facts queued for the Gateway are completed, in this
+    /// single place, so the operations that commit them stay unchanged:
+    /// <list type="bullet">
+    /// <item><see cref="MessageCreated"/>, <see cref="MessageEdited"/>: <see cref="MessageUsers"/> (mentions, author and mentions of the replied-to
+    /// message, and their memberships in the message's guild);</item>
+    /// <item><see cref="ChannelCreated"/>, <see cref="ChannelUpdated"/>, <see cref="ChannelDeleted"/> of a group DM: its recipients;</item>
+    /// <item><see cref="ReactionAdded"/>, <see cref="TypingStarted"/> with a membership: the user, for the <c>member.user</c> of the dispatch.</item>
+    /// </list>
+    /// Every other fact is returned as it is. Call only under the lock.
+    /// </summary>
+    /// <param name="change">The committed fact.</param>
+    /// <returns>The fact to queue.</returns>
+    private StateChange WithGatewayContextUnderLock(StateChange change) => change switch
+    {
+        MessageCreated created => created with { Users = MessageUsersUnderLock(created.Message) },
+        MessageEdited edited => edited with { Users = MessageUsersUnderLock(edited.Message) },
+        ChannelCreated { Channel.Kind: ChannelKind.GroupDm } created => created with { Recipients = RecipientsUnderLock(created.Channel) },
+        ChannelUpdated { Channel.Kind: ChannelKind.GroupDm } updated => updated with { Recipients = RecipientsUnderLock(updated.Channel) },
+        ChannelDeleted { Channel.Kind: ChannelKind.GroupDm } deleted => deleted with { Recipients = RecipientsUnderLock(deleted.Channel) },
+        ReactionAdded { Member: not null } added => added with { User = UserOrNullUnderLock(added.UserId) },
+        TypingStarted { Member: not null } typing => typing with { User = UserOrNullUnderLock(typing.UserId) },
+        _ => change,
+    };
+
+    private MessageUsers MessageUsersUnderLock(MessageSnapshot message)
+    {
+        var ids = new List<ulong>();
+        void Add(ulong id)
+        {
+            if (id != message.AuthorId && !ids.Contains(id))
+            {
+                ids.Add(id);
+            }
+        }
+
+        foreach (var id in message.MentionUserIds)
+        {
+            Add(id);
+        }
+
+        if (message.ReferencedMessage is { } referenced)
+        {
+            // The replied-to author may be the message's author, which the fact already carries: Add skips it.
+            Add(referenced.AuthorId);
+
+            foreach (var id in referenced.MentionUserIds)
+            {
+                Add(id);
+            }
+        }
+
+        if (ids.Count == 0)
+        {
+            return MessageUsers.Empty;
+        }
+
+        var users = ids.Where(_users.ContainsKey).Select(id => _users[id].ToSnapshot()).ToImmutableArray();
+        var members = message.GuildId is { } guildId
+            ? ids.Where(id => _members.ContainsKey((guildId, id))).Select(id => _members[(guildId, id)].ToSnapshot()).ToImmutableArray()
+            : [];
+        return new MessageUsers(users, members);
+    }
+
+    private ImmutableArray<UserSnapshot> RecipientsUnderLock(ChannelSnapshot channel)
+        => [.. channel.RecipientIds.Where(_users.ContainsKey).Select(id => _users[id].ToSnapshot())];
+
+    private UserSnapshot? UserOrNullUnderLock(ulong id) => _users.TryGetValue(id, out var user) ? user.ToSnapshot() : null;
+}

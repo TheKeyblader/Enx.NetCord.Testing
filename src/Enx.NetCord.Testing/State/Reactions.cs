@@ -133,7 +133,14 @@ internal sealed record ReactionAdded(
     ulong UserId,
     MemberSnapshot? Member,
     ReactionEmoji Emoji,
-    bool Burst) : StateChange(Number);
+    bool Burst) : StateChange(Number)
+{
+    /// <summary>
+    /// Gets the user who reacted, for the <c>member</c> of the dispatch (attached when the state publishes the fact to the Gateway,
+    /// <c>FakeDiscordState.WithGatewayContextUnderLock</c>); <see langword="null"/> until then.
+    /// </summary>
+    internal UserSnapshot? User { get; init; }
+}
 
 /// <summary>A user's reaction was removed (the Gateway turns it into <c>MESSAGE_REACTION_REMOVE</c>).</summary>
 /// <param name="Number">The change number.</param>

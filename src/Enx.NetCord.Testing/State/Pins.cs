@@ -38,4 +38,11 @@ internal sealed record TypingStarted(
     ulong ChannelId,
     ulong UserId,
     DateTimeOffset Timestamp,
-    MemberSnapshot? Member) : StateChange(Number);
+    MemberSnapshot? Member) : StateChange(Number)
+{
+    /// <summary>
+    /// Gets the user who started typing, for the <c>member</c> of the dispatch (attached when the state publishes the fact to the Gateway,
+    /// <c>FakeDiscordState.WithGatewayContextUnderLock</c>); <see langword="null"/> until then.
+    /// </summary>
+    internal UserSnapshot? User { get; init; }
+}
