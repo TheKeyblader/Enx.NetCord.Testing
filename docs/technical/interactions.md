@@ -12,9 +12,9 @@
 > Livré : `SlashCommand`, `UserCommand`, `MessageCommand`, `SlashCommand(…).Autocomplete(…)`, les
 > composants (`Button` et les cinq menus), les deux `ModalSubmit`, les composants des messages
 > d'interaction gardés dans l'état, la voie directe (deux transports), la réponse initiale (route de
-> callback et entrée inline, 6 et 7 compris), les sept routes à jeton, `InteractionResult` sans
-> `Requests`, `GetResult`, `WaitForAsync`. Le reste est marqué « à implémenter (ID) » (voir « À
-> implémenter »).
+> callback et entrée inline, 6 et 7 compris), les sept routes à jeton, `InteractionResult` (dont
+> `Requests`, les requêtes REST rattachées), `GetResult`, `WaitForAsync` (réveillé par l'état et par le
+> journal). Le reste est marqué « à implémenter (ID) » (voir « À implémenter »).
 
 ## Types et fichiers
 
@@ -33,7 +33,8 @@
 | `InteractionCallbackInput`, `InteractionCallbackOutcome`, `InteractionCallbackRefusal` | `State/Interactions.cs` | entrée, issue et raison de refus d'une réponse initiale |
 | `InteractionWebhookMessageInput`, `InteractionWebhookOutcome`, `InteractionWebhookRefusal` | `State/Interactions.cs` | idem pour les routes à jeton |
 | `InteractionCallbackValidators`, `InteractionCallbackPeek`, `InteractionCallbackRefusals` | `Rest/Routes/Interactions/` | lecteur structurel partagé, lecture indulgente du type, table refus → erreur |
-| `InteractionRoutes`, `WebhookRoutes`, `WebhookValidators` | `Rest/Routes/{Interactions,Webhooks}/` | les huit liaisons de routes |
+| `InteractionRoutes`, `WebhookRoutes`, `WebhookValidators` | `Rest/Routes/{Interactions,Webhooks}/` | les huit liaisons de routes, chacune avec son crochet de rattachement `AttachToInteraction` |
+| `DiscordRecording.AttachedTo` | `Recording/DiscordRecording.cs` | requêtes du journal rattachées à une interaction, mêmes instances que `Recorded.Requests` |
 
 ## Requêtes
 
@@ -380,6 +381,23 @@ Lecture et refus (`WebhookValidators`, `WebhookRoutes`) :
 - Les refus de l'état sont des `InteractionWebhookRefusal`, traduits par `WebhookRoutes.ToError` ;
   ils n'utilisent pas `StateFailureKind`.
 
+### Rattachement au journal
+
+Les huit liaisons (callback et sept routes à jeton) passent un `RestInteractionAttacher` à
+`RouteBinding.Of(…, interactionAttacher: AttachToInteraction)`. Le pipeline l'appelle à l'étape 6 pour
+toute tentative **répondue**, handler appelé ou non (validation, interception comprises), avant de
+masquer les jetons, hors de tout verrou d'état ([`rest-pipeline.md`](rest-pipeline.md)). Le crochet ne lit
+que `RouteParameters` et ne lève jamais :
+
+| Route | Lecture | Opération d'état | Rattachée si |
+| --- | --- | --- | --- |
+| callback | `interaction_id` (entier décimal) | `FindCallbackRouteInteraction` | l'interaction existe, quel que soit le jeton (comme `RecordInteractionCallbackRefusal` : tout refus de `RejectedCallbacks` venu de REST a sa requête) |
+| `/webhooks/…` | `webhook_id`, `webhook_token` | `FindWebhookRouteInteraction` | `webhook_id` est l'application et le jeton a été émis par ce fake, **même expiré** (`50027`) ou avant la réponse initiale (`10015`) |
+
+Non rattachées : une tentative sans réponse (annulée, en faute, route non implémentée), un 401
+d'authentification (le crochet n'est posé qu'après), un jeton jamais émis ou un autre `webhook_id`, les
+routes de salon sur un message de l'interaction, et l'entrée inline (pas de requête REST).
+
 ## Éphémères, purge, refus gardés
 
 Le modèle d'état (deux dictionnaires, retrait d'un salon sans fait par message, liste des refus)
@@ -400,9 +418,12 @@ est dans [`state.md`](state.md). Côté interactions :
 
 ## `InteractionResult`
 
-`TakeResult` appelle `GetInteractionOutcome(id, out changed)` : en une prise de verrou,
-l'interaction, `Callback`, la réponse originale (éphémère comprise), les followups existants, le
-modal, les choix et les refus. Chaque `MessageSnapshot` est sérialisé comme la réponse des routes à
+`TakeResult(id, client, out changed, out attached)` lit deux sources, dans cet ordre : il arme
+`RestJournal.ArmAttachedSignal()` (`attached`), lit le journal par `DiscordRecording.AttachedTo(id)`
+(`RestJournal.SnapshotAttachedTo`, puis projection partagée), **puis** appelle
+`GetInteractionOutcome(id, out changed)` : en une prise de verrou, l'interaction, `Callback`, la
+réponse originale (éphémère comprise), les followups existants, le modal, les choix et les refus. Tout
+ce que `Requests` montre a donc déjà son effet dans le reste. Chaque `MessageSnapshot` est sérialisé comme la réponse des routes à
 jeton et de `GET …/messages/{id}` (`MessageWire.ToResponse`, composants gardés compris, puis `FakeDiscordJsonContext`), relu par NetCord avec
 `Discord.SerializerOptions` (`JsonMessage`) et enveloppé dans un `RestMessage` qui garde le
 client du fake. Les choix deviennent des `ApplicationCommandOptionChoice` (`JsonApplicationCommandOptionChoice`).
@@ -410,16 +431,19 @@ client du fake. Les choix deviennent des `ApplicationCommandOptionChoice` (`Json
 - `Callback` : type, `data` détaché, `IsDeferred` (5 et 6), `IsEphemeral`, `Entry`.
 - `Response` : `null` si le message est absent ou parti avec son salon ; pour 6 et 7, le message
   du composant.
-- `Requests` : **à implémenter** (M2-03B, avec M2-03B-REST). Aujourd'hui `InteractionResult` n'a
-  pas ce membre ; il sera lu dans le journal **avant** l'état, pour que tout ce que `Requests`
-  montre ait déjà son effet dans le reste.
+- `Requests` : les tentatives rattachées (voir « Rattachement au journal »), dans l'ordre du journal,
+  erreurs comprises. Ce sont **les instances** de `Recorded.Requests` (ADR 0012, « Identité ») :
+  `DiscordRecording` garde, à côté de sa projection, un dictionnaire tentative → enregistrement (égalité
+  de référence) pour les seules tentatives rattachées, rempli par la même mise à jour
+  (`CatchUpUnderLock`) que `Requests`. Une liste vide n'alloue rien.
 
 ### Attentes
 
 - `GetResult(id)` : `InvalidOperationException` pour un ID inconnu, `ObjectDisposedException`
   après la fermeture.
-- `WaitForAsync(id, condition, ct)` : vérifie l'ID, puis boucle : `TakeResult(…, out changed)`,
-  condition (hors tout verrou du fake), puis attente de `changed` ou de l'annulation.
+- `WaitForAsync(id, condition, ct)` : vérifie l'ID, puis boucle : `TakeResult(…, out changed, out
+  attached)`, condition (hors tout verrou du fake), puis attente du premier de `changed`, `attached`
+  ou de l'annulation.
   L'attente passe par un relais `TaskCompletionSource(RunContinuationsAsynchronously)`
   (`WaitForSignalAsync`) : ni un changement, ni la fermeture du fake, ni l'annulation du test
   n'exécutent la suite de l'attente sur leur fil. `_disposal` (jamais disposé) est annulé par
@@ -433,9 +457,14 @@ client du fake. Les choix deviennent des `ApplicationCommandOptionChoice` (`Json
   suppression, suppression en lot, réactions). Un waiter réveillé reprend le verrou pour sa
   photographie : il voit un commit entier. Un signal par fake réveille aussi pour une autre
   interaction ; la condition est réévaluée au moins à chaque changement de la sienne.
-- **Sources de réveil encore à brancher** (M2-03B) : l'ajout au journal d'une requête rattachée.
-  Deux règles : le signal est armé avant la lecture de **chaque** source qu'il garde, et le
-  compléter n'exécute jamais le code d'un waiter.
+- **Signal du journal** (seconde source). `RestJournal.Record` remplace puis complète son signal,
+  sous son verrou, quand il ajoute une tentative rattachée (`RunContinuationsAsynchronously`) : une
+  requête qui ne change rien dans l'état (lecture `GET …/@original`, followup refusé en `10015`)
+  réveille l'attente. Il n'est jamais complété à la fermeture : l'attente en sort par `_disposal`.
+  `WaitForSignalAsync(changed, attached, token)` pose une continuation par signal, chacune détachée
+  par le jeton (pas de `Task.WhenAny`, qui laisserait une continuation par attente abandonnée sur un
+  signal longtemps muet). Règles pour toute source future : le signal est armé avant la lecture de
+  **chaque** source qu'il garde, et le compléter n'exécute jamais le code d'un waiter.
 
 ## Écarts entre le code et l'ADR 0007
 
@@ -443,7 +472,7 @@ Aucun ne change une décision.
 
 | Point | Texte de l'ADR | Code |
 | --- | --- | --- |
-| `Requests` de `InteractionResult` | membre public | pas encore livré (M2-03B) |
+| `Requests` de `InteractionResult` | « entrées de `Recorded.Requests` rattachées à l'interaction » | livré (M2-03B) ; le rattachement est précisé : callback par l'ID seul, routes à jeton par le jeton même expiré ; les routes de salon sur un message de l'interaction ne sont pas rattachées |
 | champs de `ModalSubmitRequest` autres que `WithText`/`WithValues` | renvoyés à M2-05 (« même schéma ») | `WithUsers`, `WithRoles`, `WithMentionables`, `WithChannels`, `WithFile`, `WithRadioGroup`, `WithCheckboxGroup`, `WithCheckbox` ; `ModalSubmit(opened)` exige un callback 9 accepté : à revoir (UR-090) |
 | `WithLocale` sur les types dérivés | `SlashCommandRequest`, `ModalSubmitRequest` | livré pour les deux ; les requêtes de composant rendent `InteractionRequest` (`WithLocale` de base) |
 | contrôle de composant « désactivé ou d'un autre type » (§ 1) | toujours | sur tout message dont l'état garde les composants (routes de salon et interactions) ; **pas pour un message seedé** (`Components` `null`) |
@@ -483,9 +512,6 @@ Aucun ne change une décision.
 
 ## À implémenter
 
-- **M2-03B-REST, M2-03B** : crochet de rattachement des requêtes à une interaction et
-  `InteractionResult.Requests` (lu avant l'état), réveil par le journal rattaché, ligne
-  `harness:interaction-result`.
 - **Seed** : une option de composants pour un message seedé (`Components` ne serait plus jamais `null`,
   et toute requête de composant serait contrôlée) ; à rattacher à M1-REST-03D ou au seed.
   **M2-06** : Components V2 (`IS_COMPONENTS_V2`, recherche d'un `custom_id` dans les conteneurs, déjà
