@@ -7,8 +7,9 @@ namespace Enx.NetCord.Testing.State;
 /// The components of a message, as the state keeps them (M2-05): a detached JSON array, the one the bot sent, normalized as Discord answers
 /// it (<c>components/reference.mdx</c>, "Anatomy of a Component"): every component gets an <c>id</c>, generated in document order (a parent
 /// before its children) when it is absent or <c>0</c>, never reusing an <c>id</c> the message already has; a select menu without
-/// <c>min_values</c> or <c>max_values</c> gets their default, 1. Nothing else is modeled or checked (<c>component:validation</c>, M2-06): the
-/// fake reads a component by its <c>custom_id</c> to check a component interaction against the message.
+/// <c>min_values</c> or <c>max_values</c> gets their default, 1; an action row, a button, a text input or a select menu keeps only the fields
+/// of its response schema. Nothing else is modeled or checked (<c>component:validation</c>, M2-06): the fake reads a component by its
+/// <c>custom_id</c> to check a component interaction against the message.
 /// </summary>
 internal static class MessageComponents
 {
@@ -30,6 +31,21 @@ internal static class MessageComponents
     // The properties under which a component nests others: action rows and containers (components), labels (component), sections (accessory).
     private static readonly string[] ChildProperties = ["components", "component", "accessory"];
 
+    // The fields Discord answers for the components of a message (the *ComponentResponse schemas of the spec): it rebuilds the components it
+    // receives, so a field it does not know is not echoed (NetCord sends, for instance, a stray "ComponentType" on its entity menus). The other
+    // types (Components V2) are kept as sent until M2-06.
+    private static readonly Dictionary<int, string[]> ResponseFields = new()
+    {
+        [ActionRow] = ["type", "id", "components"],
+        [Button] = ["type", "id", "custom_id", "style", "label", "disabled", "emoji", "url", "sku_id"],
+        [StringSelect] = ["type", "id", "custom_id", "placeholder", "min_values", "max_values", "disabled", "options"],
+        [TextInput] = ["type", "id", "custom_id", "style", "label", "value", "placeholder", "required", "min_length", "max_length"],
+        [UserSelect] = ["type", "id", "custom_id", "placeholder", "min_values", "max_values", "disabled", "default_values"],
+        [RoleSelect] = ["type", "id", "custom_id", "placeholder", "min_values", "max_values", "disabled", "default_values"],
+        [MentionableSelect] = ["type", "id", "custom_id", "placeholder", "min_values", "max_values", "disabled", "default_values"],
+        [ChannelSelect] = ["type", "id", "custom_id", "placeholder", "min_values", "max_values", "disabled", "channel_types", "default_values"],
+    };
+
     /// <summary>Gets the empty array: a message whose components are known to be none.</summary>
     internal static JsonElement Empty { get; } = Parse("[]"u8);
 
@@ -48,8 +64,12 @@ internal static class MessageComponents
     /// and the default <c>min_values</c> and <c>max_values</c> of a select menu. Every other property is kept as sent.
     /// </summary>
     /// <param name="components">The array the bot sent.</param>
+    /// <param name="keepAllFields">
+    /// Whether every field is kept (the components of a modal, read for their <c>required</c>, <c>value</c>, options…), rather than only the
+    /// fields of the response schema (the components of a message, as Discord answers them).
+    /// </param>
     /// <returns>A detached normalized copy.</returns>
-    internal static JsonElement Normalize(JsonElement components)
+    internal static JsonElement Normalize(JsonElement components, bool keepAllFields = false)
     {
         var used = new HashSet<int>();
         CollectIds(components, used);
@@ -57,7 +77,7 @@ internal static class MessageComponents
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer))
         {
-            Write(writer, components, used, ref next);
+            Write(writer, components, used, keepAllFields, ref next);
         }
 
         return Parse(buffer.WrittenSpan);
@@ -198,14 +218,14 @@ internal static class MessageComponents
         }
     }
 
-    private static void Write(Utf8JsonWriter writer, JsonElement element, HashSet<int> used, ref int next)
+    private static void Write(Utf8JsonWriter writer, JsonElement element, HashSet<int> used, bool keepAllFields, ref int next)
     {
         if (element.ValueKind == JsonValueKind.Array)
         {
             writer.WriteStartArray();
             foreach (var item in element.EnumerateArray())
             {
-                Write(writer, item, used, ref next);
+                Write(writer, item, used, keepAllFields, ref next);
             }
 
             writer.WriteEndArray();
@@ -233,9 +253,10 @@ internal static class MessageComponents
             writer.WriteNumber("id", next);
         }
 
+        var fields = keepAllFields ? null : ResponseFields.GetValueOrDefault(type);
         foreach (var property in element.EnumerateObject())
         {
-            if (property.NameEquals("id") && IdOf(element) is null)
+            if ((property.NameEquals("id") && IdOf(element) is null) || (fields is not null && Array.IndexOf(fields, property.Name) < 0))
             {
                 continue;
             }
@@ -243,7 +264,7 @@ internal static class MessageComponents
             if (Array.IndexOf(ChildProperties, property.Name) >= 0)
             {
                 writer.WritePropertyName(property.Name);
-                Write(writer, property.Value, used, ref next);
+                Write(writer, property.Value, used, keepAllFields, ref next);
                 continue;
             }
 

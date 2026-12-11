@@ -53,7 +53,7 @@ internal static class ModalSubmissions
         var entities = ImmutableArray.CreateBuilder<ModalEntity>();
         var files = ImmutableArray.CreateBuilder<ModalFile>();
         var submitted = ImmutableArray.CreateBuilder<SubmittedModalComponent>();
-        var normalized = MessageComponents.Normalize(modalComponents);
+        var normalized = MessageComponents.Normalize(modalComponents, keepAllFields: true);
         // The reader of the callback 9 only keeps an array.
         foreach (var component in normalized.EnumerateArray())
         {
