@@ -291,3 +291,97 @@ Trois choix d'ergonomie, tranchés par l'utilisateur le 2026-11-28 :
 
 Décidé par l'architecte à la revue : les paramètres Snowflake exigent un `ulong` canonique,
 d'après une liste générée depuis la spec plutôt que d'après le suffixe `_id` (§ 3).
+
+---
+
+## Amendement 12B — Assertions sur `InteractionResult`
+
+- **Statut** : Proposé
+- **Date** : 2026-12-11
+- **Tâche** : M2-14 (lot M2 du § 6)
+
+### Contexte
+
+Le § 6 réserve au lot M2 les assertions sur `InteractionResult` ([ADR 0007](0007-interaction-model.md),
+amendements 07B et 07C), livré depuis. Les tests écrivent `result.Response!.Content` : sans réponse,
+ils échouent par une `NullReferenceException` qui ne dit ni qu'une tentative a été refusée (`10062`
+après 3,2 s), ni que la réponse est encore différée, ni que le premier followup l'a complétée.
+
+### Décision
+
+Une classe statique `InteractionResultAssertions` (`Assertions/`, namespace racine) : dix méthodes
+d'extension sur `InteractionResult`, aux règles communes du § 6.
+
+1. **Photographie seule.** L'assertion lit l'`InteractionResult` reçu : rien n'est relu dans le fake,
+   rien n'attend, et elle vaut après sa fermeture. Pour un travail que le handler n'attend pas, le
+   test prend d'abord une photographie plus tardive (`WaitForAsync`, `GetResult`). *Rejeté :* un
+   récepteur `discord.Interactions` avec l'ID ; une variante qui attend.
+2. **Rendre, pas comparer.** Une assertion positive rend la valeur observée, non nulle : l'instance
+   de la photographie. Le contenu s'affirme dessus avec la bibliothèque du test, qui montre mieux un
+   écart de texte ; un prédicat facultatif sur `RestMessage`, capté par `[CallerArgumentExpression]`,
+   couvre le reste, éphémère compris. *Rejeté :* une surcharge `string content` (égalité ou
+   inclusion ? puis une par critère, § 3) ; une méthode par type de callback (`ShouldHaveDeferred`…) :
+   `Callback.Type` expose déjà l'énumération de NetCord.
+3. **Ce que chaque assertion affirme.**
+   - `ShouldHaveResponded` : une réponse initiale **acceptée** (`Callback`), du type donné s'il y en a un.
+     `ShouldNotHaveResponded` : **aucune tentative**, ni acceptée ni refusée (un bot qui répond trop
+     tard n'est pas un bot silencieux).
+   - `ShouldHaveRespondedWithMessage` : la réponse originale (`Response`) existe et n'est plus en
+     attente (`LOADING`) : message d'un callback 4, d'un 5 complété, ou message du composant (6, 7).
+   - Followups : le trio du § 2 (au moins un, exactement un, aucun) sur `Followups`. Le premier
+     followup après un `defer` complète la réponse et n'en fait pas partie : l'échec le rappelle.
+   - `ShouldHaveShownModal` : `Modal` présent, de ce `custom_id` s'il est donné (égalité ordinale).
+     `ShouldHaveSuggestedChoices` : callback 8 accepté, avec **au moins un** choix.
+   - `ShouldHaveRejectedCallback` : au moins un refus, de ce `code` JSON s'il est donné (`0` : sans
+     code). `ShouldNotHaveRejectedCallback` : aucun ; en transport `Http`, le bot n'en est jamais informé.
+4. **Erreurs.** `FakeDiscordAssertionException` pour l'écart, `ArgumentNullException` pour un récepteur
+   nul ; le prédicat, appelé une fois par message lisible, propage son exception.
+5. **Message d'échec** (§ 5). La phrase d'attente (ID de l'interaction, texte du prédicat), puis l'état
+   de la photographie : réponse acceptée, refus, messages, modal, choix, requêtes rattachées.
+6. **`ServiceExecutionResult`** ([ADR 0008](0008-services-harness.md)) : aucune assertion propre ; le
+   test écrit `result.Interaction.Should…`, et affirme `Execution`, type de NetCord, avec sa bibliothèque.
+   **Hors périmètre** : contenu d'un message ou d'un modal, ordre des messages, messages supprimés.
+
+```csharp
+namespace Enx.NetCord.Testing;
+
+/// <summary>Asserts on the snapshot of an interaction; nothing is read again from the fake.</summary>
+public static class InteractionResultAssertions
+{
+    /// <summary>Asserts that an initial response was accepted, of the given callback type if any.</summary>
+    public static InteractionCallbackSnapshot ShouldHaveResponded(this InteractionResult result, InteractionCallbackType? type = null);
+    /// <summary>Asserts that no initial response was attempted: none accepted, none refused.</summary>
+    public static void ShouldNotHaveResponded(this InteractionResult result);
+    /// <summary>Asserts that the original response exists, is no longer loading and satisfies the predicate.</summary>
+    public static RestMessage ShouldHaveRespondedWithMessage(this InteractionResult result, Func<RestMessage, bool>? predicate = null,
+        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null);
+    /// <summary>Asserts that at least one followup satisfies the predicate; returns the matches in creation order.</summary>
+    public static IReadOnlyList<RestMessage> ShouldHaveFollowedUp(this InteractionResult result, Func<RestMessage, bool>? predicate = null,
+        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null);
+    // With the same parameters: RestMessage ShouldHaveFollowedUpOnce(…) (exactly one) and void ShouldNotHaveFollowedUp(…) (none).
+    /// <summary>Asserts that the initial response showed a modal, with the given custom ID if any.</summary>
+    public static InteractionModal ShouldHaveShownModal(this InteractionResult result, string? customId = null);
+    /// <summary>Asserts that the initial response suggested at least one autocomplete choice.</summary>
+    public static IReadOnlyList<ApplicationCommandOptionChoice> ShouldHaveSuggestedChoices(this InteractionResult result);
+    /// <summary>Asserts that at least one initial response attempt was refused, with the given Discord JSON error code if any.</summary>
+    public static IReadOnlyList<RejectedInteractionCallback> ShouldHaveRejectedCallback(this InteractionResult result, int? errorCode = null);
+    /// <summary>Asserts that no initial response attempt was refused.</summary>
+    public static void ShouldNotHaveRejectedCallback(this InteractionResult result);
+}
+
+// Pseudo-test (Services harness; `late` is the snapshot of an interaction answered after the 3-second deadline).
+var result = await bot.ExecuteAsync(discord.Interactions.SlashCommand("ping", alice, general.Id));
+var reply = result.Interaction.ShouldHaveRespondedWithMessage(m => m.Flags.HasFlag(MessageFlags.Ephemeral));
+Assert.Equal("Pong!", reply.Content);
+result.Interaction.ShouldNotHaveFollowedUp();
+Assert.Equal(TimeSpan.FromSeconds(3.2), late.ShouldHaveRejectedCallback(10062)[0].Elapsed);
+```
+
+### Conséquences
+
+- Un test lit une réponse sans `!`, et un échec dit ce que le bot a fait à la place. Le coût : dix méthodes
+  publiques, aux types de NetCord que la photographie expose déjà, et un second message d'échec.
+- **Parité** : une ligne `harness:interaction-assertions` dans la section « Harnais »
+  d'`interactions.md`, qui suit déjà l'API de test ; ses tests portent `[Parity]`, à la différence du lot 1.
+- **Tâches** : `M2-14B` (implémentation, `rest-implementer` : `Assertions/`), dont dépend M2-T-01 ;
+  consignes dans [`docs/technical/assertions.md`](../technical/assertions.md).
