@@ -4,6 +4,9 @@
 - **Date** : 2026-11-26
 - **Auteur** : agent `architect`
 - **Tâches liées** : M1-ADR-06, M1-ADR-03, M1-01, M1-03, M1-ADR-05, M1-REST-03, M1-T-01, M2-ADR-07
+- **Amendements** :
+  - [06B — Un contexte de sérialisation propre à la Gateway](#amendement-06b--un-contexte-de-sérialisation-propre-à-la-gateway)
+    (**Accepté**, 2026-12-11) : précise la règle d'écriture 1
 
 ## Contexte
 
@@ -160,3 +163,48 @@ Assert.Equal("hello", read.Content);
   `GET /channels/{channel_id}/messages/{message_id}`, `50035` puis `MESSAGE_CREATE` et
   `INTERACTION_CREATE`. Aucune ligne promue ni exclue par cette ADR ; seules une implémentation
   et ses preuves `[Parity]` justifient de changer les matrices. Aucune nouvelle tâche de roadmap.
+
+---
+
+## Amendement 06B — Un contexte de sérialisation propre à la Gateway
+
+- **Statut** : Accepté
+- **Date** : 2026-12-11
+- **Auteur** : agent `architect`
+- **Tâche** : M3-01C
+
+### Contexte
+
+La règle d'écriture 1 parle d'« un contexte interne dans `Serialization/` ». M3-01 en a livré un
+second, `GatewayJsonContext`, dans `Gateway/`, pour les payloads que seule la Gateway écrit (`HELLO`,
+`READY`, les `d` qui ne sont pas une ressource REST). Il reste à trancher : l'autoriser, ou le
+déplacer.
+
+### Options
+
+*A — tout dans `FakeDiscordJsonContext`* : un seul fichier, mais que trois domaines modifient
+(REST, interactions, Gateway), et hors du périmètre du `gateway-implementer`, qui ajoute une racine à
+chaque event. *B — déplacer `GatewayJsonContext` dans `Serialization/`* : la règle est respectée à la
+lettre, le problème de périmètre reste. *C — un contexte par transport, dans le dossier du
+transport.*
+
+### Décision
+
+**C.** La règle 1 devient : un contexte interne **par transport**. `FakeDiscordJsonContext`
+(`Serialization/`) garde les ressources Discord et tout ce que le REST et les interactions écrivent ;
+`GatewayJsonContext` (`Gateway/`) n'a pour racines que les formes propres à la Gateway.
+
+1. **Une ressource n'a qu'un contexte.** Une forme que le REST rend aussi (message, salon, membre,
+   guilde, utilisateur) est écrite avec `FakeDiscordJsonContext`, y compris dans un dispatch. Le
+   payload d'une interaction reste dans `FakeDiscordJsonContext` : il est le même pour les trois voies
+   ([ADR 0007](0007-interaction-model.md)).
+2. **Mêmes options de génération** pour les deux contextes, sans politique de nommage ni convertisseur
+   global : un DTO REST imbriqué dans un payload Gateway s'écrit avec les mêmes octets des deux côtés.
+3. Les règles 2 à 5 valent pour les deux. Pas de troisième contexte sans amendement.
+
+### Conséquences
+
+- Aucun code à déplacer ; l'écart noté dans `docs/technical/rest-pipeline.md` (« Écarts entre le code
+  et l'ADR 0006 ») n'en est plus un.
+- Le point 2 n'est tenu par aucun test : garde d'architecture à créer (rapport de M3-01C).
+- Aucune ligne de parité concernée.
