@@ -337,8 +337,14 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
 - **Un message, une projection** : tout chemin qui montre un message (routes de salon, dispatchs Gateway, payloads
   d'interaction, routes à jeton) passe par `MessageWire.ToResponse`, qui écrit les `components` gardés par l'état
   (`MessageSnapshot.Components`, `[]` si `null`). Un nouveau champ de message que l'état garde s'ajoute **là**, jamais
-  dans une seconde projection. Les composants se lisent par `MessageValidators.ReadComponents` (tableau, 40 au plus,
-  `MessageComponents.Normalize`) ; une route qui crée passe toujours un tableau (`MessageComponents.Empty` sans
+  dans une seconde projection. Les composants se lisent **toujours** par `ComponentValidation.ReadMessageComponents(root, "components",
+  ComponentValidation.ModeOf(flags, creating), errors, out array)` (`Rest/ComponentValidation.cs` : tableau, 40 au plus,
+  structure, puis `MessageComponents.Normalize`), jamais par un lecteur local : `flags` est lu **avant**, `creating` est
+  vrai pour un message qui naît (création, callbacks 4 et 5, followup) et faux pour une édition (callback 7, `PATCH`) ;
+  une nouvelle route de message appelle ce lecteur et teste ses refus par un `50035` à `components.N…` (`data.components`
+  pour un callback). Règles et hypothèses de codes : `rest-validation.md`, « Composants des messages ». Un type de
+  composant de plus (V2, M2-06) = une branche de `ComponentValidation.Read`, pas un contrôle dans la route. Un test de
+  théorie sur `ComponentMode` (type `internal`) prend un `int`. Une route qui crée passe toujours un tableau (`MessageComponents.Empty` sans
   composant : `null` = « non enregistrés », réservé au seed), une édition passe `null` pour « inchangés ». Tout
   contrôle d'emptiness (`50006`) compte les composants (`MessageComponents.HasAny`).
 - Ordre des contrôles d'un message : champs invalides (`50035`) puis message vide (`50006`) à l'étape

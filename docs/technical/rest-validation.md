@@ -10,8 +10,9 @@
 > sont dans les « Réponse » des points cités de [`user-review.md`](../user-review.md).
 >
 > **Périmètre actuel** : les règles communes, les salons (ADR 0005 et 0013), les commandes d'application,
-> les membres, les rôles, les bans et la recherche de membres. Les autres familles (messages, réactions,
-> guildes…) rejoignent ce fichier au fil de leurs tâches. Les refus des routes à jeton (callback
+> les membres, les rôles, les bans, la recherche de membres et la structure des composants d'un message
+> (toutes les routes qui en envoient). Les autres familles (messages, réactions, guildes…) rejoignent ce
+> fichier au fil de leurs tâches. Les refus des routes à jeton (callback
 > d'interaction et `/webhooks/{webhook_id}/{webhook_token}…` d'une interaction) sont décrits dans
 > [`interactions.md`](interactions.md) (« Réponse initiale », « Routes à jeton ») ; ce fichier n'en garde
 > que la place dans l'ordre d'une tentative.
@@ -148,16 +149,88 @@ nouveau qui est une conversion se termine par `_TYPE_COERCE` ou `_TYPE_CONVERT`,
   autocomplétion) et du type d'une option dans un groupe de sous-commandes (`(1,)`) sont des
   hypothèses : aucune de ces routes n'est observée.
 
-## Composants des routes de messages
+## Composants des messages
 
-`POST …/messages` et `PATCH …/messages/{message_id}` (`MessageValidators.ReadComponents`) lisent `components`
-comme le callback d'interaction et les routes à jeton : `FormValidation.TryReadArray` (autre chose qu'un
-tableau ⇒ `BASE_TYPE_BAD_TYPE`), au plus 40 éléments (`BASE_TYPE_MAX_LENGTH`, `MessageValidators.MaxComponents`), puis
-`MessageComponents.Normalize`. **Aucun contrôle de structure** (5 rangées, imbrication, bornes des champs,
-Components V2 : M2-05B). À la création, les composants comptent pour le contrôle `50006` (un message qui n'a
-que des composants n'est pas vide) et sont toujours transmis (`[]` quand absents) ; à l'édition, absent =
-inchangés, `[]` ou `null` = vidés (hypothèse, comme `embeds`), et l'emptiness se juge dans l'état avec les
-composants du message (`EditMessage`).
+**Un seul lecteur** pour toute route qui envoie ou édite un message : `ComponentValidation.ReadMessageComponents`
+(`Rest/ComponentValidation.cs`), appelé par `MessageValidators.ValidateCreate`/`ValidateEdit` (`POST`/`PATCH
+…/messages`), `InteractionCallbackValidators.ReadMessage` (callbacks 4, 5 et 7, erreurs sous `data.components`) et
+`WebhookValidators.ReadMessage` (followup `POST /webhooks/{webhook_id}/{webhook_token}`, `PATCH …/messages/@original`
+et `…/{message_id}`). C'est de la phase 1 : aucune lecture d'état, un refus est un `50035` qui s'ajoute aux autres
+erreurs de champ du corps ; rien n'est créé ni édité. Le lecteur rend les composants **normalisés**
+(`MessageComponents.Normalize`, `state.md`) ou `null` quand `components` est absent, `null` ou refusé.
+
+À la création, les composants comptent pour le contrôle `50006` (un message qui n'a que des composants n'est pas
+vide) et sont toujours transmis (`[]` quand absents) ; à l'édition, absent = inchangés, `[]` ou `null` = vidés
+(hypothèse, comme `embeds`), et l'emptiness se juge dans l'état avec les composants du message (`EditMessage`).
+
+### Mode : quel premier niveau
+
+`ComponentValidation.ModeOf(flags, creating)` choisit `ComponentMode` d'après le `flags` **du corps** (callback :
+`data.flags`) :
+
+| Mode | Quand | Premier niveau |
+| --- | --- | --- |
+| `V2` | `flags` porte `IS_COMPONENTS_V2` (`1 << 15`) | types 1, 9, 10, 12, 13, 14, 17 (la liste de la spec) ; 40 composants **au total**, enfants compris |
+| `Legacy` | création (`POST …/messages`, callbacks 4 et 5, followup) sans le drapeau | rangées (type 1) seulement, **5 au plus** |
+| `Unknown` | édition (`PATCH …/messages`, callback 7, `PATCH` d'un message de webhook) sans le drapeau | les types de `V2` ; ni la limite de 5 rangées ni « rangées seulement » ne sont jugées |
+
+`Unknown` existe parce que Discord ne permet pas de retirer le drapeau : l'état du message le décide, et la phase 1
+ne le lit pas. Une édition sans `flags` d'un message hérité qui enverrait six rangées est donc acceptée. À
+implémenter (M2-05D) : jugement de la limite par l'état (`EditMessage`, avec le drapeau stocké).
+
+### Règles
+
+Chemin d'une erreur : `components.N` pour le premier niveau, puis `.components.M` (rangée, conteneur, section),
+`.accessory`, `.options.K`, `.emoji`, suivi du champ. Un composant qui n'est pas un objet : `MODEL_TYPE_CONVERT` au
+chemin.
+
+| Où | Règle | Refus |
+| --- | --- | --- |
+| `components` | tableau (`TryReadArray`) ; plus de 40 éléments | `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_MAX_LENGTH` « Must be 40 or fewer in length. », **seul** (la structure n'est alors pas lue) |
+| `components`, `Legacy` | plus de 5 éléments | `BASE_TYPE_MAX_LENGTH` « Must be 5 or fewer in length. » (la structure est lue quand même) |
+| `components`, `V2` | plus de 40 composants au total | `BASE_TYPE_MAX_LENGTH` « Must be 40 or fewer in length. » à `components` |
+| chaque composant | `type` absent ou `null` ; pas un entier ; hors des types permis à cette position | `BASE_TYPE_REQUIRED` ; `NUMBER_TYPE_COERCE` ; `UNION_TYPE_CHOICES` « Value of field "type" must be one of (1,). » à `….type` (la liste est celle de la position) |
+| tout composant lu | `id` : entier ≥ 0 | `NUMBER_TYPE_COERCE`, `NUMBER_TYPE_MIN` |
+| rangée (1) | `components` requis, 1 à 5 éléments ; enfants permis : 2, 3, 5, 6, 7, 8 ; largeur : un bouton vaut 1, un menu 5, total 5 au plus | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` « Must be between 1 and 5 in length. » ; `UNION_TYPE_CHOICES` (rangée, texte et champ de modal dans une rangée) ; `COMPONENT_LAYOUT_WIDTH_EXCEEDED` « The specified component exceeds the maximum width » à `components.N.components.M` sur le premier enfant qui dépasse |
+| bouton (2) | `style` requis, 1 à 6 (`ReadEnumeration`) ; `custom_id` 1-100 ; `label` ≤ 80 ; `url` ≤ 512 ; `sku_id` snowflake ; `disabled` booléen ; `emoji` objet (`name` requis ≤ 32, `id` snowflake) | `BASE_TYPE_REQUIRED` ; `NUMBER_TYPE_COERCE`/`ENUM_TYPE_COERCE` ; `BASE_TYPE_BAD_LENGTH` (`custom_id`) ; `BASE_TYPE_MAX_LENGTH` (`label`, `url`, `emoji.name`) ; `BOOLEAN_TYPE_CONVERT` |
+| bouton, par style | 1 à 4 : `custom_id` requis, `url` et `sku_id` interdits ; 5 (lien) : `url` requis, `custom_id` et `sku_id` interdits ; 6 (premium) : `sku_id` requis, `custom_id`, `label`, `url` et `emoji` interdits | `BASE_TYPE_REQUIRED` au champ ; `BUTTON_COMPONENT_FIELD_NOT_ALLOWED` « This field is not allowed for this style of button » au champ |
+| `url` | absolue **avec schéma écrit** (`/path` n'est pas une URL, quelle que soit la plateforme), schéma `http`, `https` ou `discord` | `URL_TYPE_INVALID_URL` « Not a well formed URL. » ; `BUTTON_COMPONENT_INVALID_URL` « Scheme "ftp" is not supported. Scheme must be one of ('http', 'https', 'discord'). » |
+| menus (3, 5, 6, 7, 8) | `custom_id` requis 1-100 ; `placeholder` ≤ 150 ; `min_values` 0-25 ; `max_values` 1-25 ; `min_values` ≤ `max_values` (jugé quand les deux sont envoyés) ; `disabled`, `required` booléens | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `BASE_TYPE_MAX_LENGTH` ; `NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX` ; `SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES` « min_values cannot be greater than max_values » à `min_values` |
+| menu de chaînes (3) | `options` requis, 1 à 25 ; option : objet, `label` et `value` requis 1-100, `description` ≤ 100, `default` booléen, `emoji` | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `MODEL_TYPE_CONVERT` à `options.K` ; `BASE_TYPE_MAX_LENGTH` |
+| menus d'entités (5 à 8) | `default_values` tableau d'au plus 25 ; `channel_types` (8) tableau | `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_MAX_LENGTH` |
+| message | `custom_id` unique dans tout le message (tous niveaux, un `custom_id` par composant interactif) | `COMPONENT_CUSTOM_ID_DUPLICATED` « Component custom id cannot be duplicated » au **second** composant |
+| section (9) | `components` 1 à 3 textes (type 10) ; `accessory` requis : bouton (2) ou miniature (11) | `BASE_TYPE_BAD_LENGTH` ; `UNION_TYPE_CHOICES` ; `BASE_TYPE_REQUIRED` |
+| texte (10) | `content` requis, 1 à 4000 | `BASE_TYPE_REQUIRED`, `BASE_TYPE_BAD_LENGTH` |
+| conteneur (17) | `components` 1 à 40 ; enfants permis : 1, 9, 10, 12, 13, 14 (pas de conteneur dans un conteneur) ; `accent_color` 0 à 16777215 ; `spoiler` booléen | `BASE_TYPE_BAD_LENGTH` ; `UNION_TYPE_CHOICES` ; `NUMBER_TYPE_MIN`/`MAX` ; `BOOLEAN_TYPE_CONVERT` |
+
+Les erreurs de conversion coupent les contraintes comme partout (UR-074, `FormErrors`) : un `custom_id` qui n'est
+pas une chaîne, avec un `label` trop long ailleurs dans le même corps, ne rend que le `BASE_TYPE_BAD_TYPE`.
+
+Hors du contrôle (à faire, M2-06) : l'unicité de l'`id` d'un composant dans le message (`components/reference.mdx`), les champs des types 11 (miniature), 12, 13, 14 (au-delà de leur `id` et de leur place),
+`content` et `embeds` à côté de `IS_COMPONENTS_V2`, `poll` et `sticker_ids` avec lui, `max_values` contre le
+nombre d'options d'un menu de chaînes, doublons de `value` d'option, `default_values` contre `min_values` et
+`max_values`, bornes de `channel_types`.
+
+### Hypothèses de la structure des composants
+
+Les sources officielles donnent les bornes (spec : `maxLength`, `minItems`, `maxItems`, `oneOf`) et les règles par style
+de bouton (`components/reference.mdx`) ; elles ne donnent ni le code de champ des refus de structure, ni leur
+chemin, ni leur ordre. Le fake implémente ce qui suit, à confirmer par le test manuel du point utilisateur M2-05B
+(UR à attribuer par l'orchestrateur ; tout est `à confirmer`, rien n'est observé).
+
+| Sujet | Réponse du fake |
+| --- | --- |
+| type hors de la liste d'une position | `UNION_TYPE_CHOICES` à `….type` ; message « Value of field "type" must be one of (…). » |
+| largeur d'une rangée | `COMPONENT_LAYOUT_WIDTH_EXCEEDED` sur l'enfant qui fait dépasser, non sur la rangée |
+| `custom_id` dupliqué | `COMPONENT_CUSTOM_ID_DUPLICATED` sur le second `custom_id` |
+| champ interdit selon le style | `BUTTON_COMPONENT_FIELD_NOT_ALLOWED` au champ ; champ requis absent : `BASE_TYPE_REQUIRED` |
+| schéma d'un lien | `http`, `https`, `discord` ; `BUTTON_COMPONENT_INVALID_URL` |
+| `min_values` > `max_values` | `SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES` à `min_values` |
+| plus de 5 rangées héritées | `BASE_TYPE_MAX_LENGTH` « Must be 5 or fewer in length. » à `components` |
+| plus de 40 composants V2 en tout | `BASE_TYPE_MAX_LENGTH` « Must be 40 or fewer in length. » à `components` |
+| édition sans `flags` | les deux formes de premier niveau passent (`ComponentMode.Unknown`) |
+| composants d'un callback 5 | jugés (`50035` sous `data.components…`) bien que `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE` les ignore ensuite ; Discord les ignore peut-être sans les juger |
+| composants refusés dans un callback | `50035` sous `data.components…` ; l'interaction reste sans réponse et accepte la suivante (le refus d'une interaction connue est gardé comme les autres, voir `interactions.md`) |
 
 ## `PATCH /channels/{channel_id}`
 

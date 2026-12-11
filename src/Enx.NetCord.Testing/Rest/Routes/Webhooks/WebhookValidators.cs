@@ -29,7 +29,6 @@ internal sealed record WebhookMessageRequest(WebhookRoute Route, InteractionWebh
 internal static class WebhookValidators
 {
     private const int MaxContentLength = 2000;
-    private const int MaxComponents = 40;
 
     /// <summary>Validates the route and query of a <c>GET</c> or <c>DELETE</c> on a webhook message.</summary>
     /// <param name="request">The request.</param>
@@ -68,7 +67,7 @@ internal static class WebhookValidators
         using (document)
         {
             var root = document.RootElement;
-            var message = ReadMessage(root, files, errors);
+            var message = ReadMessage(root, files, creating: true, errors);
             var tts = FormValidation.ReadOptionalBoolean(root, "tts", errors) ?? false;
 
             // Not supported by an interaction followup (receiving-and-responding.mdx:477): only their type is read, never their bounds, so
@@ -118,7 +117,7 @@ internal static class WebhookValidators
 
         using (document)
         {
-            var message = ReadMessage(document.RootElement, files, errors);
+            var message = ReadMessage(document.RootElement, files, creating: false, errors);
             return errors.IsEmpty
                 ? RestValidation.Valid(new WebhookMessageRequest(route, message))
                 : DiscordError.InvalidFormBody(errors);
@@ -135,7 +134,7 @@ internal static class WebhookValidators
     }
 
     // The fields both schemas share: content, embeds, allowed_mentions, components, attachments, poll, flags.
-    private static InteractionWebhookMessageInput ReadMessage(JsonElement root, IReadOnlyDictionary<int, MultipartPart> files, FormErrors errors)
+    private static InteractionWebhookMessageInput ReadMessage(JsonElement root, IReadOnlyDictionary<int, MultipartPart> files, bool creating, FormErrors errors)
     {
         var content = FormValidation.ReadNullableString(root, "content", errors, out var changeContent);
         if (content is not null)
@@ -149,14 +148,13 @@ internal static class WebhookValidators
         var attachments = MessageFormReaders.ReadNewAttachments(root, files, errors, out var retained);
 
         var hasOtherParts = false;
-        JsonElement? normalized = null;
-        if (FormValidation.TryReadArray(root, "components", errors, out var components))
-        {
-            FormValidation.CheckMaxCount(components.GetArrayLength(), "components", MaxComponents, errors);
-            hasOtherParts = components.GetArrayLength() > 0;
 
-            // Kept with the message (M2-05): a component interaction is checked against them.
-            normalized = MessageComponents.Normalize(components);
+        // Judged by the structure rules shared with the message routes and the callback (M2-05B), then kept with the message (M2-05): a component
+        // interaction is checked against them.
+        var normalized = ComponentValidation.ReadMessageComponents(root, "components", ComponentValidation.ModeOf(flags, creating), errors, out var components);
+        if (normalized is not null)
+        {
+            hasOtherParts = components.GetArrayLength() > 0;
         }
 
         if (FormValidation.TryReadObject(root, "poll", errors, out _))
