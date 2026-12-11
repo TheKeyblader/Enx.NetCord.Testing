@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Enx.NetCord.Testing.Rest;
@@ -104,6 +105,99 @@ public sealed class DiscordErrorTests
         Assert.True(DiscordError.TryCreateSimple(status, code, out var error));
         Assert.Equal(status, error.Status);
         Assert.Equal(code, error.Code);
+    }
+
+    // Names of simple factories that TryCreateSimple deliberately or knowingly does not rebuild. Keep empty unless justified.
+    private static readonly HashSet<string> FactoriesAbsentFromTryCreateSimple =
+    [
+        // Permanent: a Discord 405 carries an `Allow` header (docs/technical/rest-pipeline.md, resolution table) that RestEffect.Error cannot
+        // produce, so injecting it as a simple error would be unfaithful.
+        nameof(DiscordError.MethodNotAllowed),
+
+        // Gap, follow-up M2-T-05B: the rest-implementer adds (400, 50109) to TryCreateSimple and removes this exception.
+        nameof(DiscordError.InvalidJson),
+    ];
+
+    // Simple (detail-free) factories: public static, parameterless, returning DiscordError, and not an Invalid Form Body (50035), which carries
+    // field details. Excluding 50035 deliberately mirrors the refusal of RestEffect.Error (RestEffect.cs): such an error cannot be injected as a simple one.
+    private static IEnumerable<MethodInfo> SimpleFactories()
+        => typeof(DiscordError).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Where(method => method.ReturnType == typeof(DiscordError) && method.GetParameters().Length == 0)
+            .Where(method => ((DiscordError)method.Invoke(null, null)!).Code != 50035);
+
+    [Fact]
+    public void SimpleFactories_Discovery_FindsTheCatalog()
+    {
+        // Guards the reflection itself: a rename or a visibility change must not make the catalog guards vacuous.
+        var names = SimpleFactories().Select(method => method.Name).ToArray();
+
+        Assert.Contains(nameof(DiscordError.UnknownChannel), names);
+        Assert.Contains(nameof(DiscordError.Unauthorized), names);
+        Assert.DoesNotContain(nameof(DiscordError.CommandTooLarge), names);
+
+        // Exact on purpose: a factory made internal (or a new one) changes the count and forces this number to be revisited.
+        Assert.Equal(46, names.Length);
+    }
+
+    [Fact]
+    public void TryCreateSimple_EverySimpleFactory_RebuildsTheSameError()
+    {
+        var problems = new List<string>();
+        foreach (var factory in SimpleFactories().Where(method => !FactoriesAbsentFromTryCreateSimple.Contains(method.Name)))
+        {
+            var expected = (DiscordError)factory.Invoke(null, null)!;
+            if (!DiscordError.TryCreateSimple(expected.Status, expected.Code, out var actual))
+            {
+                problems.Add($"{factory.Name}: ({(int)expected.Status}, {expected.Code}) is not accepted by TryCreateSimple.");
+            }
+            else if ((actual.Status, actual.Code, actual.Message) != (expected.Status, expected.Code, expected.Message)
+                || !actual.ToJson().AsSpan().SequenceEqual(expected.ToJson()))
+            {
+                problems.Add($"{factory.Name}: TryCreateSimple({(int)expected.Status}, {expected.Code}) rebuilds '{actual.Message}' ({Json(actual)}), expected '{expected.Message}' ({Json(expected)}).");
+            }
+        }
+
+        Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+    }
+
+    [Fact]
+    public void TryCreateSimple_ExceptionList_OnlyNamesFactoriesThatStillFail()
+    {
+        // A listed exception that now works (or no longer exists) must leave the list.
+        var factories = SimpleFactories().ToDictionary(method => method.Name);
+        foreach (var name in FactoriesAbsentFromTryCreateSimple)
+        {
+            Assert.True(factories.TryGetValue(name, out var factory), $"{name} is no longer a simple factory: remove it from the exception list.");
+            var error = (DiscordError)factory.Invoke(null, null)!;
+            Assert.False(
+                DiscordError.TryCreateSimple(error.Status, error.Code, out _),
+                $"{name} is now accepted by TryCreateSimple: remove it from the exception list.");
+        }
+    }
+
+    [Fact]
+    public void TryCreateSimple_EveryAcceptedPair_HasASimpleFactory()
+    {
+        // Discord error codes are below 100000, except 500000 (Failed to ban users); the scan covers both.
+        var statuses = Enum.GetValues<HttpStatusCode>().Where(status => (int)status >= 400).Distinct().ToArray();
+        var factoryPairs = SimpleFactories()
+            .Select(method => (DiscordError)method.Invoke(null, null)!)
+            .Select(error => (error.Status, error.Code))
+            .ToHashSet();
+
+        var deadPairs = new List<string>();
+        foreach (var status in statuses)
+        {
+            foreach (var code in Enumerable.Range(0, 100_000).Append(500_000))
+            {
+                if (DiscordError.TryCreateSimple(status, code, out _) && !factoryPairs.Contains((status, code)))
+                {
+                    deadPairs.Add($"({(int)status}, {code})");
+                }
+            }
+        }
+
+        Assert.True(deadPairs.Count == 0, "TryCreateSimple accepts pairs no simple factory produces: " + string.Join(", ", deadPairs));
     }
 
     [Fact]
