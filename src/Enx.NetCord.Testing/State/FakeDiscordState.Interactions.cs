@@ -778,6 +778,8 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Whether a callback 7 would leave the message with no content, embed, attachment or component, as the edits through the token and the
     /// channel routes are refused (<c>50006</c>). An update that changes none of them is never refused.
+    /// A message whose components are not recorded (<c>Components</c> null: a seeded one, which never has any) counts none, as
+    /// <see cref="MessageComponents.HasAny"/> reads it; every message a route or an interaction creates records its own.
     /// </summary>
     private static bool WouldUpdateBeEmpty(MessageEntity message, InteractionMessageData update)
     {

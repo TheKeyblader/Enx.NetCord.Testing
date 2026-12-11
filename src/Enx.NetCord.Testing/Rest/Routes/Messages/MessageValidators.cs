@@ -34,6 +34,7 @@ internal static class MessageValidators
     internal const int MaxNonceLength = 25;
     internal const int MinBulkDelete = 2;
     internal const int MaxBulkDelete = 100;
+    internal const int MaxComponents = 40;
 
     // SUPPRESS_EMBEDS, SUPPRESS_NOTIFICATIONS, IS_VOICE_MESSAGE, IS_COMPONENTS_V2: the bits Discord lets a client set on a new message.
     private const int CreatableFlags = (1 << 2) | (1 << 12) | (1 << 13) | (1 << 15);
@@ -117,14 +118,16 @@ internal static class MessageValidators
             var reference = ReadReference(root, errors);
             var attachments = MessageFormReaders.ReadNewAttachments(root, files, errors, out _);
             var stickerIds = FormValidation.ReadSnowflakeArray(root, "sticker_ids", 0, 3, false, errors);
-            var hasOtherParts = stickerIds is { Count: > 0 } || HasValue(root, "components") || HasValue(root, "poll");
+            var components = ReadComponents(root, errors);
+            var hasOtherParts = stickerIds is { Count: > 0 } || MessageComponents.HasAny(components) || HasValue(root, "poll");
 
             if (!errors.IsEmpty)
             {
                 return DiscordError.InvalidFormBody(errors);
             }
 
-            // Stickers, components, polls and shared themes are accepted but not modeled; they only keep a message from being empty.
+            // Stickers, polls and shared themes are accepted but not modeled; they only keep a message from being empty. The components are
+            // kept (normalized), a message the route creates always knows its own: none when absent.
             var isEmpty = string.IsNullOrEmpty(content) && embeds.Count == 0 && attachments.Count == 0 && !hasOtherParts;
             if (isEmpty)
             {
@@ -142,7 +145,8 @@ internal static class MessageValidators
                 AllowedMentions: allowedMentions,
                 Reference: reference,
                 Nonce: nonce,
-                EnforceNonce: enforceNonce));
+                EnforceNonce: enforceNonce,
+                Components: components ?? MessageComponents.Empty));
         }
     }
 
@@ -183,6 +187,13 @@ internal static class MessageValidators
             var newAttachments = MessageFormReaders.ReadNewAttachments(root, files, errors, out var retained);
             _ = FormValidation.ReadSnowflakeArray(root, "sticker_ids", 0, 1521, false, errors);
 
+            // Absent leaves the components unchanged; null or an empty array clears them (hypothesis, as for the embeds).
+            var components = ReadComponents(root, errors);
+            if (components is null && root.TryGetProperty("components", out var sent) && sent.ValueKind == JsonValueKind.Null)
+            {
+                components = MessageComponents.Empty;
+            }
+
             if (!errors.IsEmpty)
             {
                 return DiscordError.InvalidFormBody(errors);
@@ -198,7 +209,8 @@ internal static class MessageValidators
                 Flags: flags,
                 AllowedMentions: allowedMentions,
                 RetainedAttachmentIds: retained,
-                NewAttachments: newAttachments));
+                NewAttachments: newAttachments,
+                Components: components));
         }
     }
 
@@ -235,6 +247,19 @@ internal static class MessageValidators
                 ? RestValidation.Valid(new BulkDeleteRequest((ulong)channel.Payload!, ids))
                 : DiscordError.InvalidFormBody(errors);
         }
+    }
+
+    // The components array of a message body, normalized as Discord answers it (MessageComponents), or null when absent or null. Their
+    // structure is not checked (rows, nesting, limits: M2-05B), only that the field is an array of at most 40 items.
+    private static JsonElement? ReadComponents(JsonElement root, FormErrors errors)
+    {
+        if (!FormValidation.TryReadArray(root, "components", errors, out var components))
+        {
+            return null;
+        }
+
+        FormValidation.CheckMaxCount(components.GetArrayLength(), "components", MaxComponents, errors);
+        return MessageComponents.Normalize(components);
     }
 
     private static bool HasValue(JsonElement root, string name)

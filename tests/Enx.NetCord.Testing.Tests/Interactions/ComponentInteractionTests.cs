@@ -392,7 +392,7 @@ public sealed class ComponentInteractionTests
     [Fact]
     [Parity("interaction:3/button")]
     [Parity("field:message")]
-    public async Task Button_MessageSentThroughTheChannelRoutes_IsDeliveredWithoutCheckingItsComponents()
+    public async Task Button_MessageSentThroughTheChannelRoutes_IsCheckedAgainstItsComponents()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -404,10 +404,31 @@ public sealed class ComponentInteractionTests
             new MessageProperties { Content = "Panel", Components = [Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success))] },
             cancellationToken: Ct);
 
-        var (_, payload) = discord.Interactions.Materialize(discord.Interactions.Button("anything", alice, sent.Id), InteractionDelivery.Direct);
+        var refused = Assert.Throws<InvalidOperationException>(() => discord.Interactions.Materialize(discord.Interactions.Button("anything", alice, sent.Id), InteractionDelivery.Direct));
+        var (_, payload) = discord.Interactions.Materialize(discord.Interactions.Button("confirm", alice, sent.Id), InteractionDelivery.Direct);
         using var document = JsonDocument.Parse(payload);
 
-        // The channel routes do not record components yet (M1-REST-03D): no component ID, no check, an empty list in the message.
+        // The channel routes record the components as an interaction does: checked, and shown in the message with their generated IDs.
+        Assert.Contains("'anything'", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(2, document.RootElement.GetProperty("data").GetProperty("id").GetInt32());
+        Assert.Equal(1, document.RootElement.GetProperty("message").GetProperty("components").GetArrayLength());
+    }
+
+    [Fact]
+    [Parity("interaction:3/button")]
+    [Parity("field:message")]
+    public async Task Button_SeededMessage_IsDeliveredWithoutCheckingItsComponents()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var seeded = general.Message("Panel", discord.ApplicationId);
+
+        var (_, payload) = discord.Interactions.Materialize(discord.Interactions.Button("anything", alice, seeded), InteractionDelivery.Direct);
+        using var document = JsonDocument.Parse(payload);
+
+        // A seeded message has no recorded components: no component ID, no check, an empty list in the message.
         Assert.False(document.RootElement.GetProperty("data").TryGetProperty("id", out _));
         Assert.Equal(0, document.RootElement.GetProperty("message").GetProperty("components").GetArrayLength());
     }

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Net;
+using System.Text.Json;
 
 namespace Enx.NetCord.Testing.State;
 
@@ -311,20 +312,20 @@ internal sealed record InteractionMessageData(
     IReadOnlyList<ulong>? RetainedAttachmentIds)
 {
     /// <summary>Gets the normalized components, or <see langword="null"/> when <c>components</c> was not sent (or was <c>null</c>).</summary>
-    internal System.Text.Json.JsonElement? Components { get; init; }
+    internal JsonElement? Components { get; init; }
 }
 
 /// <summary>A choice of a callback 8; <see cref="Value"/> is the detached JSON string or number.</summary>
 /// <param name="Name">The name shown to the user.</param>
 /// <param name="NameLocalizations">The localized names, or <see langword="null"/>.</param>
 /// <param name="Value">The value.</param>
-internal sealed record AutocompleteChoiceValue(string Name, ImmutableDictionary<string, string>? NameLocalizations, System.Text.Json.JsonElement Value);
+internal sealed record AutocompleteChoiceValue(string Name, ImmutableDictionary<string, string>? NameLocalizations, JsonElement Value);
 
 /// <summary>The modal of a callback 9; <see cref="Components"/> is the detached JSON array, not modeled further.</summary>
 /// <param name="CustomId">The modal custom ID.</param>
 /// <param name="Title">The title.</param>
 /// <param name="Components">The components.</param>
-internal sealed record InteractionModalValue(string CustomId, string Title, System.Text.Json.JsonElement Components);
+internal sealed record InteractionModalValue(string CustomId, string Title, JsonElement Components);
 
 /// <summary>
 /// An initial response to an interaction, after structural validation. Both entries of ADR 0007, § 3 build it: the REST callback route
@@ -340,7 +341,7 @@ internal sealed record InteractionCallbackInput(
     ulong InteractionId,
     string? Token,
     int Type,
-    System.Text.Json.JsonElement? Data,
+    JsonElement? Data,
     InteractionCallbackEntry Entry)
 {
     /// <summary>Gets the message of a callback 4, 5 or 7.</summary>
@@ -362,7 +363,7 @@ internal sealed record InteractionCallbackInput(
 /// <param name="Entry">The entry that received it.</param>
 internal sealed record InteractionCallbackValue(
     int Type,
-    System.Text.Json.JsonElement? Data,
+    JsonElement? Data,
     DateTimeOffset At,
     bool IsDeferred,
     bool IsEphemeral,
@@ -514,7 +515,7 @@ internal sealed record InteractionWebhookMessageInput(
     bool HasOtherParts)
 {
     /// <summary>Gets the normalized components, or <see langword="null"/> when <c>components</c> was not sent (or was <c>null</c>).</summary>
-    internal System.Text.Json.JsonElement? Components { get; init; }
+    internal JsonElement? Components { get; init; }
 }
 
 /// <summary>The outcome of a token-scoped route: the message read, created or changed (or deleted, as it was), or the refusal.</summary>

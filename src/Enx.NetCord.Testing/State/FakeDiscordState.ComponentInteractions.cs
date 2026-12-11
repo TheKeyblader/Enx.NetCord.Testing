@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Text.Json;
 
 namespace Enx.NetCord.Testing.State;
 
@@ -11,10 +12,10 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Creates a message component interaction (a button click or a select menu choice) in one commit and publishes <see cref="InteractionCreated"/>.
     /// The message must exist and be the application's (only its messages carry its components); an ephemeral one only for the user it was shown
-    /// to. Its channel is the interaction's, checked with the user as for a command. When the state records the message's components (a message
-    /// an interaction created or edited), the component is looked up by <c>custom_id</c>: it must exist, be of the requested type and not be
-    /// disabled, and a select menu's choice must fit <c>min_values</c>, <c>max_values</c>, its options (string) and <c>channel_types</c>
-    /// (channel). A message whose components are not recorded (channel routes, seed: M1-REST-03D) is not checked. The chosen entities are resolved
+    /// to. Its channel is the interaction's, checked with the user as for a command. When the state records the message's components (every
+    /// message a route or an interaction created or edited), the component is looked up by <c>custom_id</c>: it must exist, be of the requested
+    /// type and not be disabled, and a select menu's choice must fit <c>min_values</c>, <c>max_values</c>, its options (string) and
+    /// <c>channel_types</c> (channel). A message whose components are not recorded (a seeded one) is not checked. The chosen entities are resolved
     /// in <c>data.resolved</c> as the options of a command; the message is sent in <c>message</c>.
     /// </summary>
     /// <param name="input">The click or choice.</param>
@@ -174,7 +175,7 @@ internal sealed partial class FakeDiscordState
     /// Looks up, in the recorded components of the message, the component a request names, and checks it. Returns <see langword="null"/> when
     /// the message's components are not recorded (nothing to check). Call only under the lock.
     /// </summary>
-    private static System.Text.Json.JsonElement? FindMessageComponentUnderLock(MessageEntity message, CreateComponentInput input)
+    private static JsonElement? FindMessageComponentUnderLock(MessageEntity message, CreateComponentInput input)
     {
         if (message.Components is not { } components)
         {
@@ -229,9 +230,9 @@ internal sealed partial class FakeDiscordState
         return component;
     }
 
-    private static void CheckChannelTypes(System.Text.Json.JsonElement component, string customId, ImmutableArray<ResolvedChannel> channels)
+    private static void CheckChannelTypes(JsonElement component, string customId, ImmutableArray<ResolvedChannel> channels)
     {
-        if (!component.TryGetProperty("channel_types", out var types) || types.ValueKind != System.Text.Json.JsonValueKind.Array || types.GetArrayLength() == 0)
+        if (!component.TryGetProperty("channel_types", out var types) || types.ValueKind != JsonValueKind.Array || types.GetArrayLength() == 0)
         {
             return;
         }

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json;
 
 namespace Enx.NetCord.Testing.State;
 
@@ -321,7 +322,7 @@ internal sealed record MessageSnapshot(
     /// Gets the components (a detached, normalized JSON array) of a message an interaction created or edited; <see langword="null"/> when the
     /// path that created the message does not record them (channel routes and seed, until M1-REST-03D).
     /// </summary>
-    internal System.Text.Json.JsonElement? Components { get; init; }
+    internal JsonElement? Components { get; init; }
 }
 
 /// <summary>

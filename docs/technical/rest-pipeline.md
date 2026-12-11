@@ -359,7 +359,11 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
 - **Requis, facultatif, nullable.** Deux axes indépendants. Requis et nullable : `required string?`,
   écrit `null` (`edited_timestamp` d'un message neuf). Facultatif : `[JsonIgnore(Condition =
   WhenWritingNull)]`, champ par champ, jamais globalement (`webhook_id`, `reactions`, `nonce`,
-  `message_reference`). Un tableau requis est écrit vide (`attachments: []`, `components: []`).
+  `message_reference`). Un tableau requis est écrit vide (`attachments: []`, `components: []`). Les `components` d'un message
+  sont le JSON détaché que l'état garde (`MessageComponents.Normalize`), enveloppé par
+  `MessageComponentResponse` (un `JsonElement` écrit tel quel par son `JsonConverter`, sans réflexion) ;
+  `MessageWire.ToResponse` est la **seule** projection d'un message (routes de salon, dispatchs Gateway,
+  payloads d'interaction, routes à jeton) : `[]` quand l'état ne les garde pas (message semé).
 - **Trois états** (absent, `null`, valeur). Une propriété nullable ne suffit pas : on enveloppe.
   `ReferencedMessageResponse(MessageResponse? Message)` : la propriété `referenced_message` est omise
   si l'enveloppe est `null`, écrite `null` si `Message` l'est (cible supprimée).

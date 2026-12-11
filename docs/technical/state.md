@@ -265,8 +265,12 @@ jouent que si l'horloge avance, ou par `RestEffect.Delay`.
   utilisateur). Une requête de composant sur un éphémère d'un autre utilisateur lève
   `InvalidOperationException`.
 - **Composants** : `MessageEntity.Components` / `MessageSnapshot.Components` (`JsonElement?` détaché,
-  normalisé par `MessageComponents.Normalize`) ; écrits par les callbacks 4, 5 (`[]`) et 7, les followups
-  et les éditions par jeton ; `null` pour un message des routes de salon ou du seed (M1-REST-03D). Détail :
+  normalisé par `MessageComponents.Normalize`) ; **écrits par toutes les voies** : les callbacks 4, 5 (`[]`) et
+  7, les followups et les éditions par jeton, et les routes de salon (`CreateMessageInput.Components`,
+  `EditMessageInput.Components`, voir « Messages, pins et réactions »). `null` = « non enregistrés » : seul un
+  message **semé** (`Seed.…Message`, sans composants) reste `null` ; il compte pour aucun composant et un clic
+  sur lui n'est pas contrôlé. Tout message créé par une route ou une interaction a un tableau (`[]` au
+  minimum), que `MessageWire.ToResponse` écrit sur tous les chemins qui montrent un message. Détail :
   [`interactions.md`](interactions.md), « Composants d'un message ».
 - **À implémenter (M2-15)** : `webhook_id` et `application_id` (l'application) et
   `interaction_metadata` sur le message d'une réponse d'interaction, dans `MessageEntity`,
@@ -1009,16 +1013,20 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   l'ID, les pièces jointes, l'entité, les mentions (reconstruites du contenu), `last_message_id` (le plus grand
   ID) et `MessageCreated`, qui porte l'auteur et son adhésion à la guilde du salon à cet instant (`null` en DM).
   Avec `Pinned` : le `pinned_at` suit la règle ci-dessous, `last_pin_timestamp` suit, et `ChannelPinsUpdated`
-  vient après `MessageCreated`, sans `MessageEdited` ni message système.
+  vient après `MessageCreated`, sans `MessageEdited` ni message système. `CreateMessageInput.Components` est
+  stocké tel quel : la route envoie le tableau normalisé (`[]` sans composant), le seed laisse `null`.
 - **Dates.** `timestamp` est la milliseconde encodée dans l'ID ; `edited_timestamp` vaut `null` à la
   création. Toute édition compte : elle pose `edited_timestamp` et publie `MessageEdited`, même à contenu
   identique.
 - **Accès avant existence.** `TryGetMessage` résout le salon (`GuildAccess`) avant le message
   (`UnknownMessage`). Un message éphémère d'interaction vit dans `_ephemeralMessages` et n'est jamais dans l'index
   de son salon (« Interactions dans l'état », plus bas).
-- **`EditMessage`** : seul l'auteur change contenu, embeds et pièces jointes (`CannotEditOtherAuthor`) ; un autre
-  ne change que les drapeaux (`MANAGE_MESSAGES` n'est pas calculé, M4-REST-05) ; une édition qui laisserait le
-  message sans contenu, embed ni pièce jointe ⇒ `EmptyMessage`, avant toute écriture.
+- **`EditMessage`** : seul l'auteur change contenu, embeds, pièces jointes et composants
+  (`CannotEditOtherAuthor`) ; un autre ne change que les drapeaux (`MANAGE_MESSAGES` n'est pas calculé,
+  M4-REST-05) ; une édition qui laisserait le message sans contenu, embed, pièce jointe ni composant ⇒
+  `EmptyMessage`, avant toute écriture. `EditMessageInput.Components` est le tableau complet normalisé : absent
+  (`null`) = inchangé, `[]` = vidés, sinon il remplace ; le contrôle d'emptiness lit `Components ??` ceux du
+  message (`MessageComponents.HasAny`, `null` compte pour aucun).
 - **`DeleteMessage`** : salon, message (`UnknownMessage`), message d'autrui dans un DM
   (`CannotExecuteInDm`, `50003`), type non supprimable (1 à 5 et 21 : `CannotExecuteOnSystemMessage`,
   `IsDeletableMessageType`). **`BulkDeleteMessages`** : DM ⇒ `CannotExecuteInDm`, salon sans discussion ⇒
@@ -1415,7 +1423,7 @@ Aucun ne change une décision.
 | ID | Quoi |
 | --- | --- |
 | M2-15 | `webhook_id`, `application_id` et `interaction_metadata` sur le message d'une réponse d'interaction (état, projection REST, Gateway) |
-| M1-REST-03D | composants des messages des routes de salon et du seed (`MessageEntity.Components` jamais `null`), écrits par `MessageWire` |
+| (à créer) | composants des messages **semés** : option de `SeededMessageOptions` (API publique, `architect`) ; aujourd'hui `MessageEntity.Components` reste `null` pour le seed |
 | M2-03B-REST, M2-03B | clé de tentative d'un refus gardé, pour le rattacher à la ligne du journal REST ; réveil par le journal rattaché |
 | M3-03B | traduction des autres faits en dispatchs : `GUILD_DELETE` du bot (et l'écart sur `GUILD_MEMBER_REMOVE`, UR-025), `GUILD_UPDATE`, `GUILD_MEMBER_UPDATE`/`_REMOVE`, `GUILD_ROLE_*`, `GUILD_BAN_*`, `APPLICATION_COMMAND_PERMISSIONS_UPDATE` (M3-03A a livré salons, group DM, messages, réactions, pins, saisie, `USER_UPDATE`) |
 | (à créer) | UR-009 (observé deux fois le 2026-12-10) : `PATCH /channels/{id}` `{"parent_id"}` envoie deux `CHANNEL_UPDATE`, le salon déplacé puis sa nouvelle catégorie parente ; l'état ne publie aujourd'hui que le salon (`UpdateChannel`) : ajouter, dans le même commit, un `ChannelUpdated` de la catégorie après celui du salon (ancienne catégorie et `PATCH /guilds/{id}/channels` non observés) |

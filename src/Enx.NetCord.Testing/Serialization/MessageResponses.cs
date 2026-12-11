@@ -192,8 +192,8 @@ internal sealed class MessageReferenceResponse
 }
 
 /// <summary>
-/// A top-level message component, written as the detached JSON the state keeps (normalized by <c>MessageComponents</c>, M2-05). The message
-/// routes write none until M1-REST-03D; the interaction projections (<c>InteractionMessageWire</c>) add the stored ones.
+/// A top-level message component, written as the detached JSON the state keeps (normalized by <c>MessageComponents</c>, M2-05). The one
+/// projection, <c>MessageWire.ToResponse</c>, writes the stored ones on every path that shows a message.
 /// </summary>
 /// <param name="value">The component object.</param>
 [JsonConverter(typeof(MessageComponentResponseConverter))]

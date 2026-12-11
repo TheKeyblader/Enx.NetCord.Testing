@@ -53,6 +53,25 @@ public sealed class ComponentCallbackTests
         Assert.True(Assert.IsType<Button>(Assert.Single(row.Components)).Disabled);
         var read = await rest.GetMessageAsync(channel, panel, cancellationToken: Ct);
         Assert.Equal("Confirmed", read.Content);
+
+        // The channel route shows the same components as the callback response (one state, one projection).
+        var readRow = Assert.IsType<ActionRow>(Assert.Single(read.Components));
+        Assert.True(Assert.IsType<Button>(Assert.Single(readRow.Components)).Disabled);
+    }
+
+    [Fact]
+    [Parity("callback:7")]
+    public async Task ModifyMessage_EmptyContentOnAnInteractionMessageWithComponents_IsNotAnEmptyMessage()
+    {
+        var (discord, channel, _, panel) = await SetUpAsync();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+
+        var edited = await rest.ModifyMessageAsync(channel, panel, o => o.Content = string.Empty, cancellationToken: Ct);
+
+        // A message the interaction created keeps its components: a PATCH that empties the content is not 50006.
+        Assert.Equal(string.Empty, edited.Content);
+        Assert.Single(edited.Components);
     }
 
     [Fact]
@@ -165,6 +184,33 @@ public sealed class ComponentCallbackTests
         var read = await rest.GetMessageAsync(channel, panel, cancellationToken: Ct);
         Assert.Equal("Panel", read.Content);
         Assert.Null(read.EditedAt);
+    }
+
+    [Fact]
+    [Parity("callback:7")]
+    [Parity("50006")]
+    public async Task UpdateMessage_SeededMessageWithoutRecordedComponents_JudgesEmptinessWithoutThem()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var seeded = general.Message("Seeded", discord.ApplicationId);
+
+        var result = await discord.Interactions.Button("anything", alice, seeded).ExecuteAsync(
+            async i =>
+            {
+                // Components never sent: unknown components count for nothing, an update that empties the content leaves nothing to show.
+                var refused = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(
+                    InteractionCallback.ModifyMessage(m => m.Content = string.Empty),
+                    cancellationToken: Ct));
+                Assert.Equal(50006, refused.Error!.Code);
+                await i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = "Changed"), cancellationToken: Ct);
+            },
+            cancellationToken: Ct);
+
+        Assert.Equal(50006, Assert.Single(result.RejectedCallbacks).ErrorCode);
+        Assert.Equal("Changed", result.Response!.Content);
     }
 
     [Fact]
