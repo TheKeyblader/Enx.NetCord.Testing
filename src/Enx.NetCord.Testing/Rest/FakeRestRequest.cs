@@ -41,6 +41,18 @@ internal sealed class FakeRestRequest
             $"Operation '{Operation.Key}' has no resolved scope; declare one on its binding with RouteScope.Channel() or RouteScope.Guild(profile).");
 
     /// <summary>
+    /// Reads the scope without throwing: for a hook that runs whatever the answer was (<see cref="RestInteractionAttacher"/>), where the scope is
+    /// missing after a refused scope or on a binding that declares none.
+    /// </summary>
+    /// <param name="scope">The resolved scope when there is one.</param>
+    /// <returns><see langword="true"/> when the pipeline resolved a scope for this request.</returns>
+    public bool TryGetScope(out ResolvedRouteScope scope)
+    {
+        scope = _scope.GetValueOrDefault();
+        return _scope is not null;
+    }
+
+    /// <summary>
     /// Gets the locale the requester asked for: the <c>X-Discord-Locale</c> header, else the most preferred tag of <c>Accept-Language</c>
     /// (<c>application-commands.mdx</c>, "Retrieving localized commands"), or <see langword="null"/> when neither was sent. The third source
     /// of the docs, the locale of the user's settings, does not exist for a bot.

@@ -515,6 +515,19 @@ Détail : [`interactions.md`](../../../docs/technical/interactions.md), « Route
   d'avant l'état passe par ce crochet, pas par un template codé en dur dans `RestPipeline`. Aucun refus pour une
   interaction inconnue, aucun `StateChange`, aucune lecture par un handler de `Rest/`. Test :
   `Rest/Interactions/InteractionCallbackRefusalStateTests.cs`.
+- **Rattachement du journal à l'interaction** : une route à jeton nomme l'interaction de **chaque** tentative
+  répondue (handler appelé ou non) par un second crochet de liaison, `RouteBinding.Of(…, interactionAttacher:
+  request => ulong?)` (`RestInteractionAttacher`, `null` si le jeton ou l'ID ne désigne aucune interaction).
+  Le pipeline l'appelle une fois à l'étape 6, sur `request.RouteParameters` **non masqués** (le journal masque
+  les jetons), avec la requête telle qu'il l'a vue, puis range le résultat dans `RestAttempt.InteractionId`.
+  Le crochet **ne lit que `RouteParameters`** (et `Payload`, qui peut être `null`) : `Scope` lève
+  `InvalidOperationException` après un refus de portée (404 `10003`) et sans portée déclarée, ce qui perdrait
+  l'entrée de journal ; au besoin `request.TryGetScope(out var scope)`. Le crochet ne lève pas, ne lit que l'état par une opération sans effet (une opération sans `StateCaller` va dans
+  `AllowedUnguardedMembers`, avec justification) et n'est jamais appelé pour une tentative annulée, en faute, 401 ou
+  sur une route inconnue. Un lecteur du journal arme `RestJournal.ArmAttachedSignal()` **avant** de lire
+  `SnapshotAttachedTo(id)` (puis lit le journal avant l'état). Tests de mécanisme : `RestPipelineAttachmentTests`,
+  `RestJournalSignalTests` ; description : [`rest-pipeline.md`](../../../docs/technical/rest-pipeline.md),
+  « Interception » et « Journal REST ».
 - **Client sans jeton** : `discord.CreateAnonymousRestClient()` (interne, tests seulement) pour prouver qu'une
   route à jeton accepte un appelant anonyme (inventaire `Bot | Anonymous`) ; utilisé aussi par les routes
   `/webhooks/{webhook_id}/{webhook_token}…`. Ne jamais lire `FakeDiscord._context` par réflexion.

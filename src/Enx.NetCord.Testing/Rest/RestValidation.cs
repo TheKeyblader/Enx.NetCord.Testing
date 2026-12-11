@@ -7,7 +7,7 @@ namespace Enx.NetCord.Testing.Rest;
 /// the handler, without reading or changing any state (ADR 0005, step 3).
 /// </summary>
 /// <remarks>
-/// A M1-REST family writes one validator per operation and binds it with <see cref="RouteBinding.Of(string, Func{FakeRestRequest, RestResult}, RestRequestValidator?, RestRefusalRecorder?, RouteScope?)"/>:
+/// A M1-REST family writes one validator per operation and binds it with <see cref="RouteBinding.Of(string, Func{FakeRestRequest, RestResult}, RestRequestValidator?, RestRefusalRecorder?, RouteScope?, RestInteractionAttacher?)"/>:
 /// parse <see cref="FakeRestRequest.Body"/> once (<see cref="RestRequestBody.TryParseJson"/> gives <c>50109</c>),
 /// check types, lengths and required fields, collect field errors in a <see cref="FormErrors"/> (<c>50035</c>),
 /// then return <see cref="RestValidation.Valid(object?)"/> with a <b>detached</b> input record. The handler reads it

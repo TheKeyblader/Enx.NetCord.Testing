@@ -115,7 +115,7 @@ internal sealed class RouteTable
         foreach (var operation in operationList)
         {
             bindingsByKey.TryGetValue(operation.Key, out var binding);
-            var entry = new RouteEntry(operation, binding?.Handler, binding?.Validator, binding?.RefusalRecorder, binding?.Scope);
+            var entry = new RouteEntry(operation, binding?.Handler, binding?.Validator, binding?.RefusalRecorder, binding?.Scope, binding?.InteractionAttacher);
             byKey[operation.Key] = entry;
 
             if (!nodes.TryGetValue(operation.Template, out var node))

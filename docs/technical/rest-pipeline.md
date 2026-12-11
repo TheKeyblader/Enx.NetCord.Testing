@@ -20,7 +20,7 @@
 | `RouteTable`, `RouteEntry`, `RouteResolution` | `RouteTable.cs`, `RouteEntry.cs`, `RouteResolution.cs` | inventaire, liaisons, résolution |
 | `RouteOperation`, `RouteSecurity` | `RouteOperation.cs`, `RouteSecurity.cs` | une opération inventoriée et ses alternatives d'authentification |
 | `RouteInventory` | `RouteInventory.g.cs`, `RouteInventoryAll.cs` | opérations de la spec épinglée (généré) et leur réunion avec `NetCordOnlyRoutes` |
-| `RouteBinding`, `RestRouteHandler`, `RestRefusalRecorder` | `RouteBinding.cs` | liaison d'un handler à une clé `METHOD /template` |
+| `RouteBinding`, `RestRouteHandler`, `RestRefusalRecorder`, `RestInteractionAttacher` | `RouteBinding.cs` | liaison d'un handler à une clé `METHOD /template`, avec ses crochets facultatifs |
 | `RouteScope`, `ResolvedRouteScope` | `RouteScope.cs` | portée déclarée par une liaison, portée résolue |
 | `RestRoutes` | `RestRoutes.cs` | la liste des liaisons de toutes les familles (`Routes/<Domaine>/<Domaine>Routes.Bindings`) |
 | `RestCaller`, `IRestIdentityResolver`, `BotIdentityResolver` | `RestCaller.cs` | identité de l'appelant |
@@ -41,8 +41,8 @@
   [`docs/parity/rest.md`](../parity/rest.md)). `RouteInventory.All` réunit les deux ;
   `RouteInventory.IsSnowflakeParameter` dit si la spec type un paramètre de chemin en Snowflake.
 - **Liaisons.** Chaque famille expose `Bindings` ; `RestRoutes.Bindings` les concatène, sans
-  découverte par réflexion. `RouteBinding.Of(key, handler, validator, refusalRecorder, scope)`
-  crée une liaison à handler synchrone.
+  découverte par réflexion. `RouteBinding.Of(key, handler, validator, refusalRecorder, scope,
+  interactionAttacher)` crée une liaison à handler synchrone ; tout ce qui suit le handler est facultatif.
 - **Construction.** `RouteTable.Default` (paresseux) appelle `RouteTable.Create(RouteInventory.All,
   RestRoutes.Bindings)`, qui lève `RouteTableException` si `RouteTable.Validate` rend un problème :
   méthode qui n'est pas en majuscules, template invalide (segment vide, littéral et paramètre mêlés,
@@ -50,8 +50,8 @@
   paramètres, liaison sans entrée d'inventaire, liaison en double, portée dont le paramètre
   n'est pas dans le template.
 - **Entrée.** `RouteEntry` porte l'opération, le handler (`null` si le fake n'implémente pas
-  l'opération), le validateur, le `RefusalRecorder`, la portée et `Bucket` : SHA-256 en
-  hexadécimal minuscule des octets UTF-8 de la clé `METHOD /template`.
+  l'opération), le validateur, le `RefusalRecorder`, la portée, l'`InteractionAttacher` et `Bucket` :
+  SHA-256 en hexadécimal minuscule des octets UTF-8 de la clé `METHOD /template`.
 - **Clé.** `RouteOperation.Key` (`METHOD /template`) sert au routage, aux matrices de parité, à
   `Intercept` et aux motifs de route des assertions.
 
@@ -103,7 +103,7 @@ l'état, sauf la lecture de portée et l'opération du handler.
 | 3 | validateur de l'opération (phase 1) ; la charge utile validée est attachée par `WithPayload` | `50109`, `50035`, `50006`, `10014` |
 | 4 | annulation vérifiée ; `Interceptions.TryTake(key)` ; effet ; annulation vérifiée ; handler | erreur injectée, 429 injecté ; refus d'état (phase 2) |
 | 5 | `FakeRestResponse.From(result)` : statut de l'opération, JSON ou aucun corps | — |
-| 6 | en-têtes de quota (`WithOrdinaryHeaders` ou `CreateRateLimited`), puis `Record` | — |
+| 6 | en-têtes de quota (`WithOrdinaryHeaders` ou `CreateRateLimited`), puis `Record` : instant, refus noté (`RefusalRecorder`), interaction nommée (`InteractionAttacher`), puis ajout au journal | — |
 
 Précisions :
 
@@ -248,6 +248,26 @@ API publique : `FakeDiscordRest.Intercept(route, effect)` et `RestEffect` (ADR 0
   `RefusalRecorder` (seul le callback d'interaction en a un) ; `Record` l'écrit dans l'état avec
   l'instant de l'entrée de journal, avant celle-ci, et jamais pour une tentative annulée ou en
   faute. Détail : [`interactions.md`](interactions.md).
+- **Rattachement à une interaction** (`RestInteractionAttacher`, décision : ADR 0007 § 4, amendement
+  07C). Une liaison peut donner `ulong? (FakeRestRequest)` : l'ID de l'interaction à laquelle ses
+  tentatives appartiennent. Le pipeline le prépare dès que la requête détachée existe (après
+  l'authentification et la lecture du corps) : `RestAttempt.PendingAttachment` garde le crochet et la
+  **dernière** requête vue (`Track` la remplace après la portée, puis après la validation). **Le
+  crochet ne lit que `RouteParameters`** (et `Payload`, `null` après un refus de validation ou de
+  portée). `FakeRestRequest.Scope` **lève** `InvalidOperationException` après un refus de portée
+  (404 `10003`, `10004`, 403 `50001`) et sur une liaison sans portée : une exception dans `Record`
+  perdrait l'entrée de journal. S'il a besoin de la portée, il passe par `TryGetScope(out scope)`,
+  qui ne lève jamais. `Record` l'appelle **une fois**, pour toute tentative d'issue `Responded`, handler
+  appelé ou non (refus de portée, de validation, erreur ou 429 injectés, refus du handler compris),
+  sur `FakeRestRequest.RouteParameters` qui porte les vrais jetons : le journal, lui, les masque.
+  Le résultat va dans `RestAttempt.InteractionId` (interne, absent de `RecordedRestRequest`), avant
+  l'ajout au journal et hors de tout verrou de l'état ; `PendingAttachment` est remis à `null` pour
+  que le journal ne garde pas la requête. Jamais appelé pour une tentative annulée, en faute, 401,
+  405 ou sur une route inconnue ou non implémentée (aucune requête détachée n'existe alors). Le
+  crochet ne doit pas lever. La première liaison qui en porte un sera la route de callback puis les
+  routes `/webhooks/{application_id}/{token}…` (M2-03B), dont le crochet résout le jeton par une
+  opération d'état : l'opération sans `StateCaller` ira dans `AllowedUnguardedMembers`
+  (`RestIsolationTests`) à ce moment, pas ici. Tests : `Rest/RestPipelineAttachmentTests.cs`.
 
 ## En-têtes de quota
 
@@ -304,7 +324,8 @@ Codes de champ, messages exacts et ordre des refus : [`rest-validation.md`](rest
 - **Entrée interne.** `RestAttempt`, une par `SendAsync`, retries compris : méthode, chemin masqué,
   template et paramètres si résolus, query, `RequestBodyRead`, octets et type de média du corps,
   issue (`Faulted`, `Responded`, `Unimplemented`, `Canceled`), effet appliqué, statut, en-têtes et
-  octets de la réponse, message d'une faute locale, `RecordedAt`. Ni `HttpContent`, ni
+  octets de la réponse, message d'une faute locale, `RecordedAt`, `InteractionId` (interaction
+  nommée par la liaison, voir « Rattachement à une interaction »). Ni `HttpContent`, ni
   `JsonDocument` vivant, ni référence à l'état, ni identifiant secret.
 - **Issue.** Une annulation par le jeton de l'appelant donne `Canceled` ; toute autre exception
   donne `Faulted` avec son message ; aucune des deux n'a de statut. Le 404 `Lenient` garde
@@ -316,7 +337,23 @@ Codes de champ, messages exacts et ordre des refus : [`rest-validation.md`](rest
   résolu, tout segment de plus de 32 caractères ou qui contient un point est masqué.
   `Authorization` n'est jamais enregistré. `FakeRestRequest.RouteParameters`, lui, n'est pas
   masqué : les handlers ont besoin des jetons de webhook.
-- **Stockage.** `RestJournal` (verrou feuille) : `Record`, `Snapshot`, `SnapshotFrom(start)`.
+- **Stockage.** `RestJournal` (verrou feuille) : `Record`, `Snapshot`, `SnapshotFrom(start)`,
+  `SnapshotAttachedTo(interactionId)` (les tentatives rattachées à une interaction, dans l'ordre
+  d'enregistrement) et `ArmAttachedSignal()`.
+- **Signal des tentatives rattachées** (amendement 07C). `Record` ajoute la tentative puis, **si**
+  `InteractionId` n'est pas `null`, remplace le signal par un neuf et complète l'ancien, le tout sous
+  le verrou du journal : un seul signal pour tout le fake (une tentative réveille aussi les attentes
+  d'une autre interaction ; la condition d'une attente est réévaluée au moins à chaque changement de
+  la sienne). **Lecture de l'amendement 07C** : un signal **par source** (l'état, le journal), chacun
+  global au fake ; une attente arme les deux, celui du journal d'abord, puis lit le journal, puis
+  l'état ; cela ne change pas la décision. Le signal naît d'une fabrique unique (`NewAttachedSignal`) avec
+  `TaskCreationOptions.RunContinuationsAsynchronously` : le compléter n'exécute jamais le code d'un
+  waiter. **Règle du lecteur** : appeler `ArmAttachedSignal()` **avant** de lire le journal
+  (`SnapshotAttachedTo`) ; une tentative ajoutée entre les deux a complété le signal tenu et se
+  trouve déjà dans la lecture, donc aucun réveil n'est perdu (et une tentative sans interaction ne
+  réveille personne). Le signal du journal s'ajoute à celui de l'état dans une attente : il est armé
+  avant la lecture du journal, et le journal est lu **avant** l'état (ADR 0007, § 4). Tests :
+  `Rest/RestJournalSignalTests.cs`, `Rest/RestPipelineAttachmentTests.cs`.
 - **Projection publique.** `DiscordRecording.Requests` (`Recording/DiscordRecording.cs`) projette
   chaque tentative une fois par `RecordedRestRequest.From` et rend une liste neuve à chaque
   lecture. `RequestBody` est le JSON du corps, ou la partie `payload_json` d'un multipart

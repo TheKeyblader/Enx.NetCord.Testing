@@ -11,13 +11,15 @@ internal sealed class RouteEntry
         RestRouteHandler? handler,
         RestRequestValidator? validator = null,
         RestRefusalRecorder? refusalRecorder = null,
-        RouteScope? scope = null)
+        RouteScope? scope = null,
+        RestInteractionAttacher? interactionAttacher = null)
     {
         Operation = operation;
         Handler = handler;
         Validator = validator;
         RefusalRecorder = refusalRecorder;
         Scope = scope;
+        InteractionAttacher = interactionAttacher;
         Bucket = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(operation.Key)));
     }
 
@@ -35,6 +37,9 @@ internal sealed class RouteEntry
 
     /// <summary>Gets the scope resolved before the validation (step 2 bis), or <see langword="null"/> when the operation has none.</summary>
     public RouteScope? Scope { get; }
+
+    /// <summary>Gets the note of the interaction an answered attempt belongs to, or <see langword="null"/> when the operation is attached to none.</summary>
+    public RestInteractionAttacher? InteractionAttacher { get; }
 
     /// <summary>Gets the <c>X-RateLimit-Bucket</c> value: lower-case hexadecimal SHA-256 of the UTF-8 operation key.</summary>
     public string Bucket { get; }
