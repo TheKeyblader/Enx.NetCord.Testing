@@ -302,6 +302,17 @@ public sealed class DiscordErrorTests
     }
 
     [Fact]
+    [Parity("10006")]
+    public void FromStateFailure_UnknownInvite_MapsTo10006()
+    {
+        var error = DiscordError.FromStateFailure(new StateFailure(StateFailureKind.UnknownInvite, 0));
+
+        Assert.Equal((HttpStatusCode.NotFound, 10006, "Unknown Invite"), (error.Status, error.Code, error.Message));
+        Assert.True(DiscordError.TryCreateSimple(HttpStatusCode.NotFound, 10006, out var simple));
+        Assert.Equal(10006, simple.Code);
+    }
+
+    [Fact]
     [Parity("50035")]
     public void FromStateFailure_InvalidMemberTimeout_Maps50035OnCommunicationDisabledUntil()
     {

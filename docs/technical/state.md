@@ -538,6 +538,8 @@ de test de `NEWS` ailleurs, ni de champ `Features` à `GuildEntity`, avant cette
 - Catégorie : dans le même commit, chaque enfant, par ID croissant, perd son parent et publie un
   `ChannelUpdated` qui le porte après la mutation ; puis le `ChannelDeleted` de la catégorie. Les
   enfants gardent position et messages.
+- Les invitations du salon partent avec lui (`RemoveInvitesOfChannelUnderLock`, appelée par
+  `RemoveChannelUnderLock`), sans fait (voir « Invitations »).
 - Si un réglage de la guilde désignait le salon (`AfkChannelId`, `SystemChannelId`…), la référence
   est effacée dans le même commit et un `GuildUpdated` suit le `ChannelDeleted` (hypothèse).
 - DM 1:1 : rien n'est écrit, le salon est rendu tel quel. Group DM : ADR 0014.
@@ -927,6 +929,47 @@ membre (`AddMember` et `IsGuildMember` refusent avec `UserBanned`), ce que l'ét
 - Le seed bannit par la même opération, avec `DeleteMessageSeconds` nul : aucune purge, les messages du banni
   restent.
 
+### Invitations
+
+Une invitation est une ligne de `_invites` (clé : le **code**, comparé en `StringComparer.Ordinal`,
+donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `State/Invites.cs`
+(`InviteEntity`, `InviteSnapshot`, `InviteDetails`, faits, `CreateInviteInput`) et `FakeDiscordState.Invites.cs`.
+
+- **`InviteEntity`** : `Code`, `GuildId`, `ChannelId`, `InviterId`, `MaxAge`, `MaxUses`, `Temporary`, `CreatedAt`
+  (ces champs sont fixés à la création), `Uses` (toujours 0 : rien n'accepte encore une invitation), `TargetType`,
+  `TargetUserId`, `TargetApplicationId`. `ExpiresAt` = `CreatedAt + MaxAge` s, `null` quand `MaxAge` est 0 ;
+  `IsExpiredAt(now)` est vrai à `now >= ExpiresAt`. `InviteDetails` joint ce que les routes rendent (guilde, salon,
+  inviteur, utilisateur cible, nombre de membres), pris sous un seul verrou.
+- **Expiration paresseuse** : chaque opération d'invitation commence par `PurgeExpiredInvitesUnderLock(now)`
+  (une seule lecture d'horloge par opération) qui oublie les invitations expirées **sans fait** : Discord n'annonce
+  pas une expiration (hypothèse, UR-088). Aucun minuteur.
+- **`ListChannelInvites` / `ListGuildInvites`** : ordre de création. Le salon se résout par
+  `ResolveInvitableChannel` : accès (`UnknownChannel`, `MissingAccess`), puis `ChannelFamily.Private` ⇒
+  `CannotExecuteInDm` (50003), `ChannelFamily.Category` ⇒ `CannotExecuteOnChannelType` (50024) ; texte, annonces,
+  voix, stage, forum et media sont invitables. La guilde se résout avec le profil `Denied`.
+- **`CreateChannelInvite(caller, CreateInviteInput)`** : refus dans l'ordre, salon invitable, cible
+  (`TargetType` sur un salon qui n'est pas de la famille voix ⇒ `CannotExecuteOnChannelType` ; `TargetUserId`
+  inconnu ⇒ `UnknownUser`), puis, **sans** `Unique`, la réutilisation : la plus ancienne invitation **vivante** de
+  même salon, inviteur, `MaxAge`, `MaxUses`, `Temporary` et cible, dont `Uses < MaxUses` (ou `MaxUses` 0), est
+  rendue telle quelle, **sans fait**. Sinon `NextInviteCode` alloue un ID du générateur de Snowflakes
+  (`ResolveNewId`, ajouté à `_assigned`) et en dérive le code : un mélange SplitMix64 de l'ID, puis huit
+  caractères base 62. Même générateur, même suite de codes ; une collision avec un code vivant retire un ID de
+  plus. Publie `InviteCreated(Invite, Inviter)`. Un refus n'alloue rien (les contrôles précèdent l'allocation).
+- **`GetInvite(caller, code)`** : lecture **publique** : le code seul décide (`UnknownInvite`), jamais un accès
+  à la guilde. `caller` est contrôlé (`Fixture` ou `Bot`) mais ne restreint rien ; il existe pour que la route
+  reste dans la règle d'isolation de `RestIsolationTests` (toute opération appelée depuis `Rest/` prend un
+  `StateCaller`).
+- **`DeleteInvite(caller, code)`** : `UnknownInvite`, puis l'accès à la guilde de l'invitation (profil `Denied` :
+  `MissingAccess` si le bot n'en est plus membre), puis suppression et `InviteDeleted(Invite)`. Rend l'invitation
+  telle qu'elle était.
+- **Retrait d'un salon** : `RemoveChannelUnderLock` appelle `RemoveInvitesOfChannelUnderLock` : les invitations
+  du salon disparaissent avec lui, **sans fait** (la fonction ne publie jamais). Suppression d'une catégorie :
+  elle n'a pas d'invitation, ses enfants gardent les leurs.
+- `FindInvite(code)` : lecture sans contrôle, pour les tests (jamais depuis `Rest/`). Pas de seed d'invitation
+  (API publique à décider par l'`architect`).
+- Faits : `InviteCreated` (futur `INVITE_CREATE`) et `InviteDeleted` (futur `INVITE_DELETE`), non traduits avant
+  M3-03. Permissions (`CREATE_INSTANT_INVITE`, `MANAGE_CHANNELS`, `MANAGE_GUILD`) : M4-REST-05.
+
 ## Messages, pins et réactions
 
 - **`CreateMessage(caller, CreateMessageInput)`** (`FakeDiscordState.Messages.cs`). Ordre : accès au salon ;
@@ -1293,6 +1336,7 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | `50013` pour l'expulsion et le ban du propriétaire ; timeout du bot par lui-même refusé | hypothèse | UR-019, UR-027, UR-030 |
 | ordre `MemberRemoved` puis `BanAdded` ; purge en `MESSAGE_DELETE` ou `MESSAGE_DELETE_BULK` | hypothèse | UR-027 |
 | `403 50007` pour le DM avec soi-même | hypothèse | UR-003 |
+| invitations (M4-REST-03) : `max_age` jusqu'à 5184000 (spec) ou 604800 (docs), réutilisation d'une invitation « similaire », corps absent = défauts, `10006` pour un code expiré, pas de fait à l'expiration ni au retrait du salon, `50003` (DM) et `50024` (catégorie, cible sans salon vocal), `50001` à la suppression pour un bot qui a quitté la guilde, lecture sans métadonnées | hypothèse | UR-088 |
 | pin et dépin idempotents ; ordre `MESSAGE_UPDATE`, `CHANNEL_PINS_UPDATE`, `MESSAGE_CREATE` ; type non épinglable ⇒ `50021` | hypothèse | UR-017 |
 | `pinned_at` tronqué à la seconde et strictement croissant par salon | décision (pagination de NetCord) | UR-018 |
 | group DM : objet, limites, `PATCH`, `DELETE`, routes de destinataires, intent des `CHANNEL_*` | hypothèse | UR-022 |
