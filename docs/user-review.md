@@ -1176,6 +1176,14 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : aligner `ComponentValidation` et ses tests sur l'observé (tests citant UR-098), `rest-validation.md`, notes des lignes ; callback 5 ⇒ composants ignorés sans contrôle si Discord répond 204.
 - **Réponse** : _(à remplir)_
 
+### UR-099 — `Interaction.Guild` en voie directe : forme fixe, intents par défaut de NetCord (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-10 (branche `feat/M2-10`, relecture APPROVE)
+- **Concerne** : `field:guild-context`, `harness:direct-gateway-transport`, `services:*` (`Context.Guild`) ; `Interactions/InteractionGuildCache.cs` ; tests `InteractionGuildTests`, `HarnessGuildTests` ; `docs/technical/interactions.md`, section « `Interaction.Guild` »
+- **Hypothèse / décision** : en transport `Gateway`, la guilde passée à NetCord est la `GuildProjection` de l'état écrite comme un `GUILD_CREATE` d'une session aux intents **par défaut de NetCord** (`AllNonPrivileged`, sans `GUILD_PRESENCES`, `large_threshold` 50) : `Guild.Users` ne contient que le bot, quels que soient les intents du `GatewayClient` que le test aurait configuré. En transport `Http` et en DM : `null` (comme le vrai NetCord, sans cache). Alternative : lire les intents dans les options du fake ou du harnais (API publique, donc amendement d'ADR par l'architect) pour qu'un bot avec `GuildPresences` voie tous les membres.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-097 — API des assertions sur `InteractionResult` (`décision`)
