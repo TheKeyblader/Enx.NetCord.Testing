@@ -55,6 +55,7 @@ public sealed class InteractionResultAssertionsTests
         var exception = Assert.Throws<FakeDiscordAssertionException>(() => result.ShouldHaveResponded(InteractionCallbackType.Modal));
 
         Assert.Contains($"Expected interaction {result.InteractionId} to have responded with Modal (9), but it responded with Message (4).", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Interactions.WaitForAsync", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -261,6 +262,30 @@ public sealed class InteractionResultAssertionsTests
         var message = result.ShouldHaveRespondedWithMessage(m => m.Content == "Confirmed");
         Assert.Equal(panelId, message.Id);
         result.ShouldHaveResponded(InteractionCallbackType.ModifyMessage);
+    }
+
+    [Fact]
+    [Parity(Parity)]
+    public async Task ShouldHaveRespondedWithMessage_DeferredUpdateOfAComponent_ReturnsTheComponentMessage()
+    {
+        await using var f = Create();
+        var panel = await f.RunAsync(i => i.SendResponseAsync(
+            InteractionCallback.Message(new InteractionMessageProperties
+            {
+                Content = "Panel",
+                Components = [new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)])],
+            }),
+            cancellationToken: Ct));
+        var panelId = panel.ShouldHaveRespondedWithMessage().Id;
+
+        var result = await f.Discord.Interactions.Button("confirm", f.Alice, panelId).ExecuteAsync(
+            i => i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct),
+            cancellationToken: Ct);
+
+        var message = result.ShouldHaveRespondedWithMessage(m => m.Content == "Panel");
+        Assert.Equal(panelId, message.Id);
+        Assert.Same(result.Response, message);
+        result.ShouldHaveResponded(InteractionCallbackType.DeferredModifyMessage);
     }
 
     [Fact]

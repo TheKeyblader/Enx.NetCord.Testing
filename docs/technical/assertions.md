@@ -173,7 +173,7 @@ vide ; « every attempt was refused (`<n>`) » si `Callback` est `null` et qu'il
 | Méthode | Réussit si | Rend | Phrase (« Expected interaction `<id>` to … ») |
 | --- | --- | --- | --- |
 | `ShouldHaveResponded(type)` | `Callback` non `null` et, si `type` est donné, `Callback.Type == type` | `Callback` | « have responded[ with `<T>`], but `<absent>`. » |
-| `ShouldNotHaveResponded()` | `Callback` `null` **et** `RejectedCallbacks` vide | — | « have no initial response, but it responded with `<T>`. » ; sinon « …, but `<n>` attempt(s) were refused. » |
+| `ShouldNotHaveResponded()` | `Callback` `null` **et** `RejectedCallbacks` vide | — | « have no initial response, but it responded with `<T>`. » ; sinon « …, but 1 attempt was refused. » ou « …, but `<n>` attempts were refused. » |
 | `ShouldHaveRespondedWithMessage(predicate)` | `Callback` non `null`, `Response` non `null`, `Response.Flags` sans `MessageFlags.Loading`, prédicat vrai | `Response` | « have responded with a message[ where `<prédicat>`], but … » : `<absent>` (`Callback` `null`) ; « it responded with `<T>`, which creates no message. » (`Response` `null`, type hors 4, 5, 6, 7) ; « the response message no longer exists (deleted, alone or with its channel). » (`Response` `null`, type 4, 5, 6 ou 7) ; « the deferred response is still loading. » ; « the response message does not satisfy the predicate. » |
 | `ShouldHaveFollowedUp(predicate)` | au moins un followup retenu | les retenus, ordre de création, liste non vide | « have at least one followup[ where …], but found none. » |
 | `ShouldHaveFollowedUpOnce(predicate)` | exactement un | ce followup | « have exactly one followup[ where …], but found none. » ou « …, but found `<n>`. » |
@@ -230,7 +230,8 @@ The assertion reads this snapshot only: for work the handler does not await, tak
 - **Jeton** : le message ne contient jamais le jeton de l'interaction. Il n'est pas dans
   `InteractionResult`, et les chemins de `Requests` sont ceux du journal, déjà masqués.
 - **Note sur la photographie** (ligne citée dans l'exemple) : ajoutée quand ce qui est attendu
-  manque — `ShouldHaveResponded`, `ShouldHaveRespondedWithMessage` (sans réponse acceptée, ou encore
+  manque — `ShouldHaveResponded` (sans réponse acceptée seulement : un type différent n'est pas
+  une affaire de photographie ancienne, donc pas de note), `ShouldHaveRespondedWithMessage` (sans réponse acceptée, ou encore
   `LOADING`), `ShouldHaveFollowedUp` et `ShouldHaveFollowedUpOnce` (aucun trouvé),
   `ShouldHaveShownModal` et `ShouldHaveSuggestedChoices` (sans réponse acceptée),
   `ShouldHaveRejectedCallback` — jamais pour une assertion `ShouldNot…`.
@@ -276,9 +277,7 @@ interactions par `discord.Interactions…ExecuteAsync`, réponses par le vrai cl
 
 ### Écarts avec l'amendement 12B
 
-Aucun ne change une décision. Un seul détail : la rubrique `Rejected callbacks` n'a jamais de `*`
-(l'amendement le prévoyait pour un refus « retenu » ; un refus retenu rend l'assertion vraie, donc il
-n'y a pas de message où le marquer).
+Aucun écart avec l'amendement.
 
 ## À implémenter
 

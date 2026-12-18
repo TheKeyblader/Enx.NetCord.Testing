@@ -33,7 +33,7 @@ public static class InteractionResultAssertions
         }
 
         var wanted = type is { } t ? $" with {InteractionAssertionMessage.TypeName(t)}" : string.Empty;
-        throw Fail(result, $"have responded{wanted}, but {InteractionAssertionMessage.Absent(result)}.", InteractionNotes.Snapshot);
+        throw Fail(result, $"have responded{wanted}, but {InteractionAssertionMessage.Absent(result)}.", NotesWhenNoResponse(result));
     }
 
     /// <summary>Asserts that no initial response was attempted: none accepted, none refused.</summary>
