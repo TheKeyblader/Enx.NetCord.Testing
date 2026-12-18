@@ -213,18 +213,25 @@ ne vient pas du payload (voir « `Interaction.Guild` »).
 
 `MessageEntity.Components` (et `MessageSnapshot.Components`) : `JsonElement?` détaché, `[]` quand il n'y
 en a aucun. **Toutes les voies qui créent ou éditent un message les stockent** : routes de salon
-(`POST`/`PATCH /channels/{channel_id}/messages…`, lues par `MessageValidators`, voir
-[`rest-validation.md`](rest-validation.md)), callback 4 (`InteractionMessageData.Components`, sinon `[]`)
-et 5 (`[]`), callback 7 et éditions par jeton (remplacent si `components` est envoyé), followup (sinon
-`[]`). **Seul un message seedé** garde `null` (composants non enregistrés : aucun contrôle de composant,
-ni `id`). Tous les lecteurs (`MessageValidators`, `InteractionCallbackValidators.ReadMessage`,
-`WebhookValidators.ReadMessage`) appellent `MessageComponents.Normalize`, qui rend les composants comme
-Discord les rend : `id` généré dans l'ordre du document (parent avant enfants) quand il est absent ou
-`0`, sans reprendre un `id` déjà présent ; `min_values`/`max_values` à 1 pour un menu qui ne les donne
-pas ; pour les types 1 à 8, seuls les champs du schéma `*ComponentResponse` de la spec
-(`ResponseFields`). Ordre des `id` et champs non renvoyés : à confirmer (UR-091). Aucun contrôle de
-structure (`component:validation`). `MessageComponents.Enumerate`/`FindByCustomId` descendent par
-`components`, `component` et `accessory` (conteneurs V2 compris, sans test avant M2-06).
+(`POST`/`PATCH /channels/{channel_id}/messages…`, lues par `MessageValidators.ValidateCreate`/`ValidateEdit`),
+callback 4 (`InteractionMessageData.Components`, sinon `[]`) et 5 (`[]`), callback 7 et éditions par jeton
+(remplacent si `components` est envoyé), followup (sinon `[]`). **Seul un message seedé** garde `null`
+(composants non enregistrés : aucun contrôle de composant, ni `id`).
+
+Un seul lecteur, `ComponentValidation.ReadMessageComponents` (`Rest/ComponentValidation.cs`), appelé par
+`MessageValidators`, `InteractionCallbackValidators.ReadMessage` (erreurs sous `data.components…`) et
+`WebhookValidators.ReadMessage` : il **juge la structure** (`50035` en phase 1, sans lire l'état : limites,
+types permis par position, largeur d'une rangée, styles de bouton, `custom_id` uniques…) puis rend les
+composants par `MessageComponents.Normalize`. Règles, mode `Legacy`/`V2`/`Unknown` choisi par le `flags` du
+corps, chemins et messages d'erreur : [`rest-validation.md`](rest-validation.md), « Composants des messages ».
+Un callback dont les composants sont refusés reste sans réponse et accepte la suivante.
+
+`MessageComponents.Normalize` rend les composants comme Discord les rend : `id` généré dans l'ordre du
+document (parent avant enfants) quand il est absent ou `0`, sans reprendre un `id` déjà présent ;
+`min_values`/`max_values` à 1 pour un menu qui ne les donne pas ; pour les types 1 à 8, seuls les champs
+du schéma `*ComponentResponse` de la spec (`ResponseFields`). Ordre des `id` et champs non renvoyés : à
+confirmer (UR-091). `MessageComponents.Enumerate`/`FindByCustomId` descendent par `components`,
+`component` et `accessory` (conteneurs V2 compris, sans test avant M2-06).
 
 Projection : **une seule**, `MessageWire.ToResponse`, qui écrit les composants gardés
 (`MessageComponentResponse`, enveloppe d'un `JsonElement` écrite telle quelle par son convertisseur). Elle
@@ -323,7 +330,7 @@ Corps JSON, ou multipart (`payload_json`, `files[n]`) lu par `MessageFormReaders
 
 | Type | Lecture de `data` |
 | --- | --- |
-| 4, 5, 7 | message : `content` (2 000), `tts`, `flags`, `embeds` (`EmbedValidation`), `allowed_mentions` avec `parse` exclusif de ses listes, métadonnées de pièces jointes avec `title` borné (hypothèse UR-042), `components` (40 au plus) et `poll` acceptés sans modèle |
+| 4, 5, 7 | message : `content` (2 000), `tts`, `flags`, `embeds` (`EmbedValidation`), `allowed_mentions` avec `parse` exclusif de ses listes, métadonnées de pièces jointes avec `title` borné (hypothèse UR-042) ; `components` jugés par `ComponentValidation.ReadMessageComponents` (mode `Legacy` pour 4 et 5, `Unknown` pour 7, `V2` avec `IS_COMPONENTS_V2` dans `data.flags`) puis normalisés (« Composants d'un message ») ; `poll` accepté sans modèle |
 | 4 | en plus : message vide ⇒ `50006` « Cannot send an empty message » |
 | 8 | `choices` : 25 au plus, `name` 1 à 100, `value` chaîne (6 000) ou nombre, `name_localizations` |
 | 9 | `custom_id` 1 à 100, `title` 1 à 45, `components` 1 à 40 |
@@ -455,6 +462,9 @@ est dans [`state.md`](state.md). Côté interactions :
 réponse originale (éphémère comprise), les followups existants, le modal, les choix et les refus. Tout
 ce que `Requests` montre a donc déjà son effet dans le reste.
 
+Assertions sur la photographie : `InteractionResultAssertions` (amendement 12B de
+l'[ADR 0012](../adr/0012-agnostic-assertions.md)), détail dans [`assertions.md`](assertions.md).
+
 Chaque `MessageSnapshot` est sérialisé comme la réponse des routes à jeton et de
 `GET …/messages/{id}` (`MessageWire.ToResponse`, composants gardés compris, puis
 `FakeDiscordJsonContext`), relu par NetCord avec `Discord.SerializerOptions` (`JsonMessage`) et
@@ -552,16 +562,15 @@ Aucun ne change une décision.
 - **Seed** : une option de composants pour un message seedé (`Components` ne serait plus jamais `null`,
   et toute requête de composant serait contrôlée) ; à rattacher à M1-REST-03D ou au seed.
   **M2-06** : Components V2 (`IS_COMPONENTS_V2`, recherche d'un `custom_id` dans les conteneurs, déjà
-  codée mais non testée), champs de réponse des types 9 à 17. **`component:validation`** : limites de
-  structure ⇒ `50035`.
+  codée mais non testée), champs de réponse des types 9 à 17, et la suite du contrôle de structure listée
+  dans [`rest-validation.md`](rest-validation.md) (« Composants des messages »).
 - **M2-11** : requêtes de commande validées
   contre les commandes visibles (celles de la guilde du salon et les globales ; en DM, les
   globales ; à nom et type égaux, la guilde prime) : options inconnues, types incohérents,
   requises manquantes, choix et bornes ⇒ `InvalidOperationException` ; nom inconnu ⇒
   `InvalidOperationException` listant les noms visibles. **M2-13** : installation par
   l'utilisateur.
-- **M2-14** : assertions sur `InteractionResult` (amendement de l'[ADR 0012](../adr/0012-agnostic-assertions.md)).
-  **M2-18** : test de réveil sans continuation synchrone et garde « tout `TaskCompletionSource`
+- **M2-18** : test de réveil sans continuation synchrone et garde « tout `TaskCompletionSource`
   de `src/` est créé avec `RunContinuationsAsynchronously` ».
 - **M3-08** : `DispatchAsync` terminal d'`InteractionRequest` ; **M5-02** : voie HTTP signée ;
   les deux atteignent l'état par `Materialize`, l'entrée inline et la photographie ; le
