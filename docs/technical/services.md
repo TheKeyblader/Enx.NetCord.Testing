@@ -16,7 +16,7 @@
 - Pas d'`InternalsVisibleTo` depuis le cœur : le harnais n'utilise que l'API publique (`FakeDiscord.CreateGatewayClient`,
   `CreateRestClient`, `ApplicationId`, `InteractionRequest.ExecuteAsync`, `InteractionExecutionOptions`).
 - **M2-07** (livré) : les `PUT` de commandes rendent les commandes dans l'ordre reçu (NetCord associe
-  la réponse par position). **M2-10** conditionne `context.Guild` en transport `Gateway` ; **M2-11**
+  la réponse par position). **M2-10** (livré) : `context.Guild` en transport `Gateway` ; **M2-11**
   validera les requêtes contre le registre.
 
 ## Seams de NetCord vérifiés
@@ -74,8 +74,12 @@ contexte à `GatewayClient` ⇒ `InteractionTransport.Gateway`, contexte `Http�
 venu du test ou du provider n'est accepté. **Vérifié (M2-08)** : un `GatewayClient` non démarré suffit aux
 contextes Gateway — `Context.Client.Rest` atteint le fake (test
 `ExecuteAsync_ModuleUsesContextClientRest_ReachesTheFakeWithoutStartingTheGateway`) ; son cache est vide,
-donc `context.Guild` vaut `Interaction.Guild`, `null` jusqu'à M2-10. Un client **connecté** dans le
-harnais relève de M3-ADR-08B.
+mais les contextes Gateway de NetCord lisent `Guild` dans l'interaction (`Context.Guild` =
+`Interaction.Guild`), que le cœur remplit en transport `Gateway` avec la guilde d'un cache après son
+`GUILD_CREATE` (M2-10, [`interactions.md`](interactions.md), « `Interaction.Guild` ») : le harnais n'a rien
+à faire. Les contextes `Http…` n'ont pas de `Guild` ; leur `Interaction.Guild` vaut `null`, comme pour un bot
+HTTP réel. Tests : `HarnessGuildTests` (commandes slash, `USER`, `MESSAGE`, bouton, modal, DM, Http). Un client
+**connecté** dans le harnais relève de M3-ADR-08B.
 
 ## DI
 

@@ -50,7 +50,7 @@ public sealed class SlashCommandExecutionTests
         Assert.Equal(guild.Id, slash.GuildId);
         Assert.Equal(guild.Id, slash.GuildReference!.Id);
         Assert.Equal("en-US", slash.GuildReference.Locale);
-        Assert.Null(slash.Guild); // the guild object of a Gateway cache arrives with M2-10
+        Assert.Equal(guild.Id, slash.Guild!.Id); // the guild of a Gateway cache (M2-10, InteractionGuildTests)
         var channel = Assert.IsType<TextGuildChannel>(slash.Channel);
         Assert.Equal(general.Id, channel.Id);
         Assert.Equal("general", channel.Name);
