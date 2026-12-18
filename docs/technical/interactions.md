@@ -222,8 +222,8 @@ Un seul lecteur, `ComponentValidation.ReadMessageComponents` (`Rest/ComponentVal
 `MessageValidators`, `InteractionCallbackValidators.ReadMessage` (erreurs sous `data.components…`) et
 `WebhookValidators.ReadMessage` : il **juge la structure** (`50035` en phase 1, sans lire l'état : limites,
 types permis par position, largeur d'une rangée, styles de bouton, `custom_id` uniques…) puis rend les
-composants par `MessageComponents.Normalize`. Règles, mode `Legacy`/`V2`/`Unknown` choisi par le `flags` du
-corps, chemins et messages d'erreur : [`rest-validation.md`](rest-validation.md), « Composants des messages ».
+composants par `MessageComponents.Normalize`. Structure des composants, y compris le jugement à l'édition,
+chemins et messages d'erreur : voir [`rest-validation.md`](rest-validation.md), « Composants des messages ».
 Un callback dont les composants sont refusés reste sans réponse et accepte la suivante.
 
 `MessageComponents.Normalize` rend les composants comme Discord les rend : `id` généré dans l'ordre du
@@ -330,7 +330,7 @@ Corps JSON, ou multipart (`payload_json`, `files[n]`) lu par `MessageFormReaders
 
 | Type | Lecture de `data` |
 | --- | --- |
-| 4, 5, 7 | message : `content` (2 000), `tts`, `flags`, `embeds` (`EmbedValidation`), `allowed_mentions` avec `parse` exclusif de ses listes, métadonnées de pièces jointes avec `title` borné (hypothèse UR-042) ; `components` jugés par `ComponentValidation.ReadMessageComponents` (mode `Legacy` pour 4 et 5, `Unknown` pour 7, `V2` avec `IS_COMPONENTS_V2` dans `data.flags`) puis normalisés (« Composants d'un message ») ; `poll` accepté sans modèle |
+| 4, 5, 7 | message : `content` (2 000), `tts`, `flags`, `embeds` (`EmbedValidation`), `allowed_mentions` avec `parse` exclusif de ses listes, métadonnées de pièces jointes avec `title` borné (hypothèse UR-042) ; `components` jugés par `ComponentValidation.ReadMessageComponents` puis normalisés (« Composants d'un message » ; structure des composants, y compris le jugement à l'édition : voir [`rest-validation.md`](rest-validation.md), « Composants des messages ») ; `poll` accepté sans modèle |
 | 4 | en plus : message vide ⇒ `50006` « Cannot send an empty message » |
 | 8 | `choices` : 25 au plus, `name` 1 à 100, `value` chaîne (6 000) ou nombre, `name_localizations` |
 | 9 | `custom_id` 1 à 100, `title` 1 à 45, `components` 1 à 40 |
