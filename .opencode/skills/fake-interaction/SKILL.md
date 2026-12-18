@@ -88,9 +88,14 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
 « `InteractionResult` »).
 
 - Voie directe : `request.ExecuteAsync(handler, options, ct)` → `Materialize` → relecture par
-  `Discord.SerializerOptions` → `Interaction.CreateFromJson(json, guild: null, delegate, client)`.
+  `Discord.SerializerOptions` → `Interaction.CreateFromJson(json, guild, delegate, client)`.
   Le delegate dépend du transport (`Gateway` : pipeline REST ; `Http` : `callback.Serialize()` +
-  `RespondInline`). Le client par défaut est **possédé par le fake** (créé paresseusement, disposé
+  `RespondInline`). `guild` aussi (`FakeDiscordInteractions.CachedGuild`) : `Gateway` ⇒ la guilde du cache
+  NetCord, `Http` et DM ⇒ `null` (comme NetCord). **Jamais de seconde projection d'une guilde** : la
+  `GuildProjection` de l'état (`ProjectInteractionGuild`), écrite par `GuildDispatches.WriteGuildCreate`, relue
+  en `JsonGuild` et construite par `ImmutableGatewayClientCacheProvider.FromJson` (`InteractionGuildCache`) ;
+  un champ ajouté au `GUILD_CREATE` arrive tout seul dans `Interaction.Guild`. Détail : `interactions.md`,
+  « `Interaction.Guild` ». Le client par défaut est **possédé par le fake** (créé paresseusement, disposé
   par `FakeDiscord.DisposeAsync`) : l'objet `Interaction` reste utilisable après `ExecuteAsync`.
 - **Une capture, deux entrées** : la route de callback et l'entrée inline appellent le même
   lecteur sans état (`InteractionCallbackValidators.TryRead`) puis la même mutation
@@ -156,6 +161,8 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
   - `UserMenuInteractionData.SelectedValues` (et `Role`/`Mentionable`/`Channel`) **masque** la liste d'ID :
     c'est la liste typée (`GuildInteractionUser` en guilde). `MessageComponentInteraction` exige
     `message` ; `ModalInteractionData` ne lit au premier niveau que `Label` et `TextDisplay`.
+  - Une guilde seedée a un propriétaire créé par le seed (membre) : `Guild.UserCount` d'une guilde seedée avec
+    deux membres vaut 4 (propriétaire, bot, deux membres) ; `Guild.Users` n'a que le bot (sans `GUILD_PRESENCES`).
   - Tests de composant : créer le message par une réponse d'interaction
     (`ComponentInteractionTests.PanelAsync`) ou par `SendMessageAsync`, pas par le seed, dont les
     composants ne sont pas enregistrés (aucun contrôle).
@@ -200,6 +207,8 @@ Modèle, cycle de vie et consignes : `services.md` (livré : M2-08, M2-09 ; à i
 - Tests (`tests/…/Services/`) : modules **publics** (exigence d'`AddModule<T>`) dans
   `ServicesTestModules.cs` ; DI testée avec un provider écrit à la main (`ScopingServiceProvider`,
   `FlatServiceProvider`), sans conteneur ; transport Http vérifié par `Callback.Entry == Inline`.
+  `Context.Guild` n'existe que sur les contextes Gateway ; un module `Http…` lit `Context.Interaction.Guild`
+  (`null`).
   Composants : panneau créé par `ComponentInteractionTests.PanelAsync` (internal, réponse directe en
   Gateway : compte pour **un** `POST …/callback` dans le journal) ou par une commande du harnais, jamais
   par le seed ; flux de modal par `discord.Interactions.ModalSubmit(clic.Interaction)` sur le résultat du

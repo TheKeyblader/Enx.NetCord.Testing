@@ -11,6 +11,7 @@ using NetCord;
 using NetCord.JsonModels;
 using NetCord.Rest;
 using NetCord.Rest.JsonModels;
+using Guild = NetCord.Gateway.Guild;
 
 namespace Enx.NetCord.Testing;
 
@@ -292,7 +293,7 @@ public sealed class FakeDiscordInteractions
         var json = JsonSerializer.Deserialize(payload, JsonInteractionInfo)
             ?? throw new InvalidOperationException("NetCord read no interaction from the fake's payload.");
 
-        var interaction = Interaction.CreateFromJson(json, guild: null, CreateResponder(transport, client), client);
+        var interaction = Interaction.CreateFromJson(json, CachedGuild(transport, creation, client), CreateResponder(transport, client), client);
 
         // The handler is neither interrupted nor informed by the token: only the wait is abandoned (ADR 0007, § 4).
         var running = handler(interaction)
@@ -540,6 +541,18 @@ public sealed class FakeDiscordInteractions
         _disposal.Cancel();
         client?.Dispose();
     }
+
+    /// <summary>
+    /// The guild NetCord exposes in <c>Interaction.Guild</c> (M2-10). Gateway: the guild of the interaction as the bot's cache holds it after its
+    /// <c>GUILD_CREATE</c>, read in the state at execution (<see cref="InteractionGuildCache"/>). HTTP: <see langword="null"/>, as NetCord.Rest's
+    /// <c>HttpInteractionFactory</c> (<c>IInteraction.CreateFromJson</c>, without a cache). A DM has no guild.
+    /// </summary>
+    private Guild? CachedGuild(InteractionTransport transport, InteractionCreation creation, RestClient client)
+        => transport == InteractionTransport.Gateway
+            && creation.Interaction.GuildId is { } guildId
+            && _fake.State.ProjectInteractionGuild(guildId) is { } projection
+            ? InteractionGuildCache.Create(projection, client)
+            : null;
 
     /// <summary>
     /// Builds the response delegate of a transport. Gateway: <c>RestClient.SendInteractionResponseAsync</c>, as NetCord's Gateway

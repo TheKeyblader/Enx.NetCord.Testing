@@ -1009,6 +1009,23 @@ internal sealed partial class FakeDiscordState
         => guild is not null && _roles.TryGetValue(option.Id, out var role) && role.GuildId == guild.Id ? role : null;
 
     /// <summary>
+    /// Projects the guild of an interaction as the bot's Gateway cache knows it (M2-10): the <see cref="GuildProjection"/> a
+    /// <c>GUILD_CREATE</c> of this guild is written from (ADR 0009, § 5), taken in one go under the lock. Read-only; the direct path calls
+    /// it at execution, once the interaction is created, never under the lock of that commit (NetCord's cache is not tied to the payload).
+    /// </summary>
+    /// <param name="guildId">The guild of the interaction.</param>
+    /// <returns>The complete guild, or <see langword="null"/> when the guild is gone or the bot is no longer one of its members.</returns>
+    internal GuildProjection? ProjectInteractionGuild(ulong guildId)
+    {
+        lock (_gate)
+        {
+            return _botId is { } botId && _guilds.TryGetValue(guildId, out var guild) && _members.ContainsKey((guildId, botId))
+                ? ProjectGuildUnderLock(guild, botId)
+                : null;
+        }
+    }
+
+    /// <summary>
     /// Builds a deterministic token, unique in this fake (it embeds the interaction ID) and limited to <c>[A-Za-z0-9_-]</c>: the base64url
     /// form of <c>interaction:{id}:{ordinal}</c>, like the shape of Discord's tokens. The fake finds it through an index, never by decoding it.
     /// </summary>

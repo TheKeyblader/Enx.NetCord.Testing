@@ -166,6 +166,68 @@ public sealed class HttpFruitAutocomplete : IAutocompleteProvider<HttpAutocomple
         => new([new ApplicationCommandOptionChoiceProperties("cherry", "cherry")]);
 }
 
+/// <summary>Describes a cached guild, or its absence, for the <c>Context.Guild</c> tests (M2-10).</summary>
+public static class GuildDescription
+{
+    public const string None = "no guild";
+
+    public static string Of(Guild? guild) => guild is null
+        ? None
+        : $"{guild.Name}: {guild.Channels.Count} channels, {guild.Roles.Count} roles, {guild.Users.Count} cached users";
+}
+
+/// <summary>Application commands of a Gateway bot that read <c>Context.Guild</c>.</summary>
+public sealed class GuildSlashModule : ApplicationCommandModule<SlashCommandContext>
+{
+    [SlashCommand("where", "Describes the guild")]
+    public string Where() => GuildDescription.Of(Context.Guild);
+}
+
+/// <summary>A user command of a Gateway bot that reads <c>Context.Guild</c>.</summary>
+public sealed class GuildUserModule : ApplicationCommandModule<UserCommandContext>
+{
+    [UserCommand("Where")]
+    public string Where() => GuildDescription.Of(Context.Guild);
+}
+
+/// <summary>A message command of a Gateway bot that reads <c>Context.Guild</c>.</summary>
+public sealed class GuildMessageModule : ApplicationCommandModule<MessageCommandContext>
+{
+    [MessageCommand("Where")]
+    public string Where() => GuildDescription.Of(Context.Guild);
+}
+
+/// <summary>A slash command of an HTTP bot that reads <c>Interaction.Guild</c> (the HTTP contexts have no <c>Guild</c>).</summary>
+public sealed class HttpGuildSlashModule : ApplicationCommandModule<HttpSlashCommandContext>
+{
+    [SlashCommand("where", "Describes the guild")]
+    public string Where() => GuildDescription.Of(Context.Interaction.Guild);
+}
+
+/// <summary>A button of a Gateway bot that reads <c>Context.Guild</c>, and opens a modal.</summary>
+public sealed class GuildButtonModule : ComponentInteractionModule<ButtonInteractionContext>
+{
+    [ComponentInteraction("where")]
+    public string Where() => GuildDescription.Of(Context.Guild);
+
+    [ComponentInteraction("form")]
+    public ModalProperties Form() => new("where", "Where", [new LabelProperties("Comment", new TextInputProperties("comment", TextInputStyle.Short))]);
+}
+
+/// <summary>A modal of a Gateway bot that reads <c>Context.Guild</c>.</summary>
+public sealed class GuildModalModule : ComponentInteractionModule<ModalInteractionContext>
+{
+    [ComponentInteraction("where")]
+    public string Where() => GuildDescription.Of(Context.Guild);
+}
+
+/// <summary>A button of an HTTP bot that reads <c>Interaction.Guild</c>.</summary>
+public sealed class HttpGuildButtonModule : ComponentInteractionModule<HttpButtonInteractionContext>
+{
+    [ComponentInteraction("where")]
+    public string Where() => GuildDescription.Of(Context.Interaction.Guild);
+}
+
 /// <summary>A service the tests resolve per execution.</summary>
 public sealed class ScopedProbe : IDisposable
 {

@@ -168,7 +168,10 @@ dans [`gateway.md`](gateway.md) ; ce qui suit est le côté état.
   utilisateur, `MemberDetails`, par ordre d'adhésion) et `BotMember` (celle du bot, dont le `joined_at` est celui
   de la guilde). La Gateway choisit les membres qu'une session reçoit. Construite sous le verrou par
   `ProjectGuildUnderLock(guild, botId)` (`FakeDiscordState.Guilds.cs`), pour `BotGuilds`,
-  `GuildCreated.Projection` et `BotJoinedGuild` ; le bot doit être membre.
+  `GuildCreated.Projection`, `BotJoinedGuild` et `ProjectInteractionGuild(guildId)`
+  (`FakeDiscordState.Interactions.cs`, lecture seule, `null` si la guilde n'existe plus ou si le bot n'en est
+  pas membre), qui sert `Interaction.Guild` en voie directe (M2-10, [`interactions.md`](interactions.md)) ; le
+  bot doit être membre.
 - **`GuildCreated`** (`State/StateChange.cs`) porte la guilde, `@everyone`, l'adhésion du propriétaire
   (`OwnerMember`) et, si le bot rejoint dans le même commit, la sienne (`BotMember`, la même que
   `OwnerMember` quand le bot est propriétaire) et `Projection` (propriété `init`, non nulle si et seulement si
@@ -1450,7 +1453,6 @@ Aucun ne change une décision.
 | (à créer) | composants des messages **semés** : option de `SeededMessageOptions` (API publique, `architect`) ; aujourd'hui `MessageEntity.Components` reste `null` pour le seed |
 | PAR-REST-04A | suppression d'un salon désigné par un réglage : publier `GuildUpdated` **avant** `ChannelDeleted` (observé le 2026-12-10, UR-016) ; la traduction de M3-03B suit l'ordre des faits sans autre changement |
 | (à créer) | UR-009 (observé deux fois le 2026-12-10) : `PATCH /channels/{id}` `{"parent_id"}` envoie deux `CHANNEL_UPDATE`, le salon déplacé puis sa nouvelle catégorie parente ; l'état ne publie aujourd'hui que le salon (`UpdateChannel`) : ajouter, dans le même commit, un `ChannelUpdated` de la catégorie après celui du salon (ancienne catégorie et `PATCH /guilds/{id}/channels` non observés) |
-| M2-10 | `Interaction.Guild` : réutiliser `GuildProjection` |
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M4-REST-10 (après `M4-ADR-10`) | `features` de la guilde : `HasNewsFeature` ; voir « Conversion de type » |

@@ -11,7 +11,8 @@
 >
 > Livré : `SlashCommand`, `UserCommand`, `MessageCommand`, `SlashCommand(…).Autocomplete(…)`, les
 > composants (`Button` et les cinq menus), les deux `ModalSubmit`, les composants des messages
-> d'interaction gardés dans l'état, la voie directe (deux transports), la réponse initiale (route de
+> d'interaction gardés dans l'état, la voie directe (deux transports, `Interaction.Guild` en transport
+> `Gateway` compris), la réponse initiale (route de
 > callback et entrée inline, 6 et 7 compris), les sept routes à jeton, `InteractionResult` (dont
 > `Requests`, les requêtes REST rattachées), `GetResult`, `WaitForAsync` (réveillé par l'état et par le
 > journal). Le reste est marqué « à implémenter (ID) » (voir « À implémenter »).
@@ -25,6 +26,7 @@
 | `UserCommandRequest`, `MessageCommandRequest`, `AutocompleteRequest`, `ComponentRequest` | `ContextMenuCommandRequests.cs`, `AutocompleteRequest.cs`, `ComponentRequest.cs` | requêtes **internes**, rendues comme `InteractionRequest` (ADR 0007, API) |
 | `InteractionArguments` | `InteractionArguments.cs` | contrôles d'arguments (`ArgumentException`) : noms, `custom_id`, valeurs choisies, locale, ID non nul, bornes |
 | `InteractionWire` | `InteractionWire.cs` | projection d'une `InteractionCreation` vers `InteractionCreatePayload`, puis octets UTF-8 |
+| `InteractionGuildCache` | `InteractionGuildCache.cs` | la `Guild` de NetCord passée à `Interaction.CreateFromJson` en transport `Gateway`, construite depuis la `GuildProjection` de l'état (voir « `Interaction.Guild` ») |
 | `MessageComponents` | `State/MessageComponents.cs` | composants d'un message tels que l'état les garde : normalisation, recherche par `custom_id`, lectures |
 | `CreateComponentInput`, `ModalFieldInput`, `CreateModalSubmitInput`, `ComponentInteractionData`, `SubmittedModalComponent`, `ModalSubmitData` | `State/ComponentInteractions.cs` | entrées des requêtes de composant et de modal, `data` projetée |
 | `ModalSubmissions` | `State/ModalSubmissions.cs` | composants soumis d'un modal, sans l'état : contre le modal affiché, ou depuis les champs de la requête |
@@ -202,7 +204,8 @@ les champs viennent de l'état :
 
 Une pièce jointe d'option ou de `FileUpload` a des URLs déterministes fictives
 (`/ephemeral-attachments/{application_id}/{id}/{nom}`) : le fake n'en sert aucune (M4-CDN-01).
-`Interaction.CreateFromJson` reçoit toujours `guild: null` (à implémenter : M2-10).
+L'objet `guild` du payload reste partiel ; la guilde complète que NetCord expose dans `Interaction.Guild`
+ne vient pas du payload (voir « `Interaction.Guild` »).
 `data.id` est un `InteractionOptionValue` (chaîne pour une commande, entier pour un composant) ;
 `InteractionOptionValueKind.Null` écrit le `null` explicite d'un `RadioGroup` sans choix.
 
@@ -233,8 +236,8 @@ messages d'`InteractionResult` : un même message a le même JSON partout.
 
 | Voie | État | Détail |
 | --- | --- | --- |
-| Directe, transport `Gateway` | livrée | `ExecuteAsync` : `Materialize`, relecture par `JsonSerializer.Deserialize` avec le `JsonTypeInfo<JsonInteraction>` de `Discord.SerializerOptions`, `Interaction.CreateFromJson(json, null, responder, client)`, handler attendu, `TakeResult` |
-| Directe, transport `Http` | livrée | même chemin, répondeur inline |
+| Directe, transport `Gateway` | livrée | `ExecuteAsync` : `Materialize`, relecture par `JsonSerializer.Deserialize` avec le `JsonTypeInfo<JsonInteraction>` de `Discord.SerializerOptions`, `Interaction.CreateFromJson(json, guild, responder, client)` (`guild` : celle du cache, voir « `Interaction.Guild` »), handler attendu, `TakeResult` |
+| Directe, transport `Http` | livrée | même chemin, `guild` `null`, répondeur inline |
 | Gateway | à implémenter (M3-08) | traduction du fait `InteractionCreated` de voie `Gateway` en `INTERACTION_CREATE` ; barrière : `FlushAsync` ([`gateway.md`](gateway.md)) |
 | HTTP signée | à implémenter (M5-02) | POST des mêmes octets, signés ; un corps de réponse vide se lit comme l'absence de réponse inline, quel que soit le statut |
 
@@ -247,7 +250,7 @@ la Gateway ne traduit que ceux de sa voie. Seule `Direct` existe aujourd'hui.
    pas être fermé ; le jeton d'annulation est vérifié.
 2. Client : `options.Client`, sinon `OwnedClient()`, un `RestClient` du fake créé à la demande et
    libéré par `Close()` à la fermeture du fake.
-3. `Materialize`, relecture, `CreateFromJson`, handler. Un handler qui rend `null` lève
+3. `Materialize`, relecture, guilde du cache (`CachedGuild`), `CreateFromJson`, handler. Un handler qui rend `null` lève
    `InvalidOperationException`. Le handler n'est ni interrompu ni informé du jeton :
    `running.WaitAsync(cancellationToken)` n'abandonne que l'attente. Une exception du handler est
    propagée telle quelle.
@@ -258,6 +261,33 @@ la Gateway ne traduit que ceux de sa voie. Seule `Direct` existe aujourd'hui.
 Le répondeur est `client.SendInteractionResponseAsync(id, token, callback, withResponse,
 properties, cancellationToken)` : la réponse passe par le pipeline REST, la route de callback
 et ses `RestException`.
+
+### `Interaction.Guild`
+
+NetCord ne lit pas la guilde dans le payload : sa surcharge Gateway de `Interaction.CreateFromJson` la prend
+dans le cache du client (`cache.Guilds[guild_id]`), rempli par `GUILD_CREATE` ; son parseur HTTP
+(`HttpInteractionFactory` → `IInteraction.CreateFromJson`) passe `null`. `FakeDiscordInteractions.CachedGuild`
+reproduit les deux :
+
+- **Transport `Gateway`, interaction de guilde** : après le commit de l'interaction,
+  `FakeDiscordState.ProjectInteractionGuild(guildId)` prend sous le verrou, en une fois, la `GuildProjection`
+  de la guilde (`ProjectGuildUnderLock`, la forme unique de l'ADR 0009, § 5, celle des `GUILD_CREATE`
+  initiaux et de l'arrivée du bot). `InteractionGuildCache.Create` l'écrit par
+  `GuildDispatches.WriteGuildCreate` — les octets du `d` d'un `GUILD_CREATE` — pour la session
+  `InteractionGuildCache.DefaultSession` (intents par défaut de NetCord, `AllNonPrivileged`, sans
+  `GUILD_PRESENCES` ; `large_threshold` 50), les relit en `JsonGuild` (`Discord.SerializerOptions`) et les
+  donne à `ImmutableGatewayClientCacheProvider.FromJson(...).Create(botId, client)` : la `Guild` est celle que
+  construit le cache immuable de NetCord, ses entités gardent le client de l'exécution. Elle contient donc
+  l'état **au moment de l'exécution** : nom, réglages, rôles, salons, `member_count` (tous les membres),
+  `joined_at` du bot, `members` = **le bot seul** (comme un bot réel sans `GUILD_PRESENCES`), `voice_states`,
+  `presences`, `threads`… vides. Aucune projection propre aux interactions : un champ ajouté au
+  `GUILD_CREATE` arrive aussi dans `Interaction.Guild`.
+- **Transport `Http`** : `null`.
+- **DM**, ou guilde disparue ou quittée par le bot entre le commit et la projection : `null`.
+
+La voie directe ne connaît pas de session : la forme suit les défauts de NetCord, pas les intents d'un
+`GatewayClient` éventuel du test (celui du harnais Services n'est jamais démarré). La projection n'est pas
+prise sous le verrou du commit de l'interaction : le cache d'un vrai client n'est pas lié au payload.
 
 ### Transport `Http`
 
@@ -483,7 +513,6 @@ Aucun ne change une décision.
 | `WithLocale` sur les types dérivés | `SlashCommandRequest`, `ModalSubmitRequest` | livré pour les deux ; les requêtes de composant rendent `InteractionRequest` (`WithLocale` de base) |
 | contrôle de composant « désactivé ou d'un autre type » (§ 1) | toujours | sur tout message dont l'état garde les composants (routes de salon et interactions) ; **pas pour un message seedé** (`Components` `null`) |
 | contenu du callback 7 (§ 5, « contenu dépendant de l'état ») | l'ADR ne liste aucun refus pour une pièce jointe « conservée » que le message n'a pas | **non livré** : la roadmap (M2-05) demandait ce refus ; le fake **ignore** l'ID inconnu, comme les éditions par salon et par jeton (une seule règle pour les trois éditions) ; seul le message vidé est refusé (`50006`). À confirmer (UR-091) |
-| `Interaction.Guild` | tâche `M2-10` (à créer) : guilde lue dans une projection partagée avec la Gateway | `guild: null` dans les deux transports |
 | Validation contre le registre | M2-11 | une commande enregistrée ne donne que son `data.id` |
 | Test de réveil sans continuation synchrone | demandé par 07C | non livré (M2-18) |
 
@@ -514,6 +543,8 @@ Aucun ne change une décision.
 | réponse 4 à un composant ou à un modal : message de type 0 | hypothèse | à confirmer (UR-091) |
 | noms des champs `With…` de `ModalSubmitRequest` ; `ModalSubmit(opened)` exige un callback 9 | décision du fake (API publique) | à revoir (UR-090) |
 | un modal affiché peut être soumis plusieurs fois | choix du fake (Discord laisse resoumettre après un échec) | — |
+| `Interaction.Guild` : guilde du cache en transport `Gateway`, `null` en `Http` | source NetCord (`Interaction.CreateFromJson` avec cache, `HttpInteractionFactory`) | — |
+| guilde du cache = `GUILD_CREATE` d'une session aux intents par défaut de NetCord (`members` : le bot seul), projetée à l'exécution | décision du fake (la voie directe n'a pas de session) ; forme du `GUILD_CREATE` observée | UR-002 |
 | `RadioGroup` sans choix : `value: null` écrit ; champ omis d'un modal = ce que le modal montre | docs (« or null ») ; défauts : hypothèse | — |
 
 ## À implémenter
@@ -523,7 +554,7 @@ Aucun ne change une décision.
   **M2-06** : Components V2 (`IS_COMPONENTS_V2`, recherche d'un `custom_id` dans les conteneurs, déjà
   codée mais non testée), champs de réponse des types 9 à 17. **`component:validation`** : limites de
   structure ⇒ `50035`.
-- **M2-10** : `Interaction.Guild` en transport `Gateway`. **M2-11** : requêtes de commande validées
+- **M2-11** : requêtes de commande validées
   contre les commandes visibles (celles de la guilde du salon et les globales ; en DM, les
   globales ; à nom et type égaux, la guilde prime) : options inconnues, types incohérents,
   requises manquantes, choix et bornes ⇒ `InvalidOperationException` ; nom inconnu ⇒
@@ -566,6 +597,8 @@ Aucun ne change une décision.
 `40060`), `ComponentInteractionTests` (bouton, cinq menus, forme du payload, contrôles locaux),
 `ComponentCallbackTests` (6, 7, `with_response` sur 7 et 12, `50006`, `40060`, inline, modal ouvert
 par un bouton ou une commande), `ModalSubmitTests` (deux requêtes, tous les genres de champ, contrôles),
+`InteractionGuildTests` (`Interaction.Guild` : contenu, lecture à l'exécution, égalité avec le cache d'un
+`GatewayClient` prêt, chaque famille, transport `Http` et DM `null`, méthodes qui atteignent le fake),
 `InteractionPayloadTests`,
 `InteractionCallbackTests`, `InteractionCallbackStateTests`, `InteractionResultApiTests`,
 `RejectedCallbacksTests` (dont les réveils de `WaitForAsync`). Gardes :
