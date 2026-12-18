@@ -3,6 +3,8 @@ using System.Text.Json;
 using Enx.NetCord.Testing.Rest;
 using Enx.NetCord.Testing.Serialization;
 using Xunit;
+using ComponentsRefusal = Enx.NetCord.Testing.State.ComponentsRefusal;
+using StateComponents = Enx.NetCord.Testing.State.MessageComponents;
 
 namespace Enx.NetCord.Testing.Tests.Rest.Validation;
 
@@ -28,7 +30,7 @@ public sealed class ComponentValidationTests
     private static string Chars(char value, int count) => new(value, count);
 
     /// <summary>Reads <c>components</c> with the rules and flattens the errors to <c>path=CODE</c>, sorted.</summary>
-    private static (string[] Errors, FormErrors Collector) Read(string components, ComponentMode mode = ComponentMode.Legacy)
+    private static (string[] Errors, FormErrors Collector) Read(string components, ComponentMode? mode = ComponentMode.Legacy)
     {
         using var document = JsonDocument.Parse($$"""{"components":{{components}}}""");
         var errors = new FormErrors();
@@ -39,7 +41,7 @@ public sealed class ComponentValidationTests
         return ([.. flat], errors);
     }
 
-    private static string[] Errors(string components, ComponentMode mode = ComponentMode.Legacy) => Read(components, mode).Errors;
+    private static string[] Errors(string components, ComponentMode? mode = ComponentMode.Legacy) => Read(components, mode).Errors;
 
     private static void Flatten(FormErrorNode node, string path, List<string> into)
     {
@@ -66,25 +68,25 @@ public sealed class ComponentValidationTests
     [Theory]
     [Parity("component:validation")]
     [Parity("50035")]
+    [InlineData(-1)]
     [InlineData(0)]
     [InlineData(1)]
-    [InlineData(2)]
     public void ReadMessageComponents_MoreThanFortyTopLevelItems_OnlyTheCountIsRefused(int mode)
     {
         var components = Array([.. Enumerable.Repeat("""{"type":1,"components":[]}""", 41)]);
 
-        Assert.Equal(["components=BASE_TYPE_MAX_LENGTH"], Errors(components, (ComponentMode)mode));
+        Assert.Equal(["components=BASE_TYPE_MAX_LENGTH"], Errors(components, mode < 0 ? null : (ComponentMode)mode));
     }
 
     [Fact]
     [Parity("component:validation")]
     [Parity("50035")]
-    public void ReadMessageComponents_SixActionRows_Legacy_RefusesTheCountButUnknownAndV2DoNot()
+    public void ReadMessageComponents_SixActionRows_Legacy_RefusesTheCountButNoModeAndV2DoNot()
     {
         var rows = Array([.. Enumerable.Range(0, 6).Select(i => RowOf(Button($"b{i.ToString(CultureInfo.InvariantCulture)}")))]);
 
         Assert.Equal(["components=BASE_TYPE_MAX_LENGTH"], Errors(rows));
-        Assert.Empty(Errors(rows, ComponentMode.Unknown));
+        Assert.Empty(Errors(rows, mode: null));
         Assert.Empty(Errors(rows, ComponentMode.V2));
     }
 
@@ -322,11 +324,11 @@ public sealed class ComponentValidationTests
 
     [Fact]
     [Parity("component:validation")]
-    public void ReadMessageComponents_UnknownMode_AcceptsEitherTopLevel()
+    public void ReadMessageComponents_NoMode_AcceptsEitherTopLevel()
     {
         var components = Array(RowOf(Button("a")), Text());
 
-        Assert.Empty(Errors(components, ComponentMode.Unknown));
+        Assert.Empty(Errors(components, mode: null));
         Assert.Equal(["components.1.type=UNION_TYPE_CHOICES"], Errors(components));
         Assert.Empty(Errors(components, ComponentMode.V2));
     }
@@ -354,8 +356,10 @@ public sealed class ComponentValidationTests
         Assert.Equal(["components=BASE_TYPE_MAX_LENGTH"], Errors(Array(inContainer, Text(), Text()), ComponentMode.V2));
         Assert.Empty(Errors(Array(rowInContainer), ComponentMode.V2));
 
-        // The legacy and unknown modes only count the top level.
-        Assert.Empty(Errors(Array(inContainer, Text(), Text()), ComponentMode.Unknown));
+        // An edit without flags leaves the size to the state, which counts the nested components of a stored Components V2 message.
+        Assert.Empty(Errors(Array(inContainer, Text(), Text()), mode: null));
+        using var tooMany = JsonDocument.Parse(Array(inContainer, Text(), Text()));
+        Assert.NotNull(StateComponents.CheckTopLevel(StateComponents.ComponentsV2Flag, tooMany.RootElement));
     }
 
     [Fact]
@@ -394,13 +398,76 @@ public sealed class ComponentValidationTests
     [Theory]
     [Parity("component:validation")]
     [InlineData(null, true, 0)]
-    [InlineData(null, false, 1)]
+    [InlineData(null, false, -1)]
     [InlineData(4, true, 0)]
-    [InlineData(4, false, 1)]
-    [InlineData(32768, true, 2)]
-    [InlineData(32768 | 4, false, 2)]
-    public void ModeOf_Flags_ChoosesTheTopLevelRules(int? flags, bool creating, int expected)
+    [InlineData(4, false, -1)]
+    [InlineData(32768, true, 1)]
+    [InlineData(32768 | 4, false, 1)]
+    public void ModeOf_Flags_ChoosesTheTopLevelRulesOrLeavesThemToTheState(int? flags, bool creating, int expected)
     {
-        Assert.Equal((ComponentMode)expected, ComponentValidation.ModeOf(flags, creating));
+        // -1: an edit without the flag, which the stored message decides (M2-05D).
+        ComponentMode? expectedMode = expected < 0 ? null : (ComponentMode)expected;
+
+        Assert.Equal(expectedMode, ComponentValidation.ModeOf(flags, creating));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void AddTopLevelRefusal_RowsAndTypes_AddsTheErrorsOfPhaseOneAtTheSamePaths()
+    {
+        var sevenItems = Array([.. Enumerable.Range(0, 6).Select(i => RowOf(Button($"b{i.ToString(CultureInfo.InvariantCulture)}"))), Text()]);
+        using var document = JsonDocument.Parse(sevenItems);
+        var refusal = StateComponents.CheckTopLevel(0, document.RootElement);
+        var errors = new FormErrors();
+
+        ComponentValidation.AddTopLevelRefusal(errors.Scope("data"), "components", Assert.NotNull(refusal));
+
+        var flat = new List<string>();
+        Flatten(errors.Root, string.Empty, flat);
+        flat.Sort(StringComparer.Ordinal);
+        Assert.Equal(["data.components.6.type=UNION_TYPE_CHOICES", "data.components=BASE_TYPE_MAX_LENGTH"], flat);
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    public void CheckTopLevel_LegacyAndV2_FollowTheStoredFlag()
+    {
+        using var document = JsonDocument.Parse(Array(RowOf(Button("a")), Text(), $$"""{"type":17,"components":[{{Text()}}]}"""));
+        var components = document.RootElement;
+
+        Assert.Equal(new[] { 1, 2 }, StateComponents.CheckTopLevel(0, components)!.Value.NotAllowedIndexes);
+        Assert.False(StateComponents.CheckTopLevel(0, components)!.Value.IsV2);
+        Assert.Null(StateComponents.CheckTopLevel(StateComponents.ComponentsV2Flag, components));
+        Assert.Null(StateComponents.CheckTopLevel(0, JsonDocument.Parse("[]").RootElement));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void ReadMessageComponents_NoModeAndATypeNoModeAllowsAtTheTopLevel_IsLeftToTheState()
+    {
+        // A button or an unknown type at the top level: neither mode takes it, so the list of the error depends on the stored message (M2-05D).
+        var components = Array(Button("a"), """{"type":99}""", RowOf(Button("b")));
+
+        Assert.Empty(Errors(components, mode: null));
+        Assert.Equal(["components.0.type=UNION_TYPE_CHOICES", "components.1.type=UNION_TYPE_CHOICES"], Errors(components));
+
+        using var document = JsonDocument.Parse(components);
+        var legacy = Assert.NotNull(StateComponents.CheckTopLevel(0, document.RootElement));
+        var v2 = Assert.NotNull(StateComponents.CheckTopLevel(StateComponents.ComponentsV2Flag, document.RootElement));
+        Assert.Equal(new[] { 0, 1 }, legacy.NotAllowedIndexes);
+        Assert.Equal(new[] { 0, 1 }, v2.NotAllowedIndexes);
+        Assert.True(v2.IsV2);
+
+        string Message(ComponentsRefusal refusal)
+        {
+            var errors = new FormErrors();
+            ComponentValidation.AddTopLevelRefusal(errors, "components", refusal);
+            return errors.Root.GetOrAddChild("components").GetOrAddChild("0").GetOrAddChild("type").Errors[0].Message;
+        }
+
+        Assert.Equal("""Value of field "type" must be one of (1,).""", Message(legacy));
+        Assert.Equal("""Value of field "type" must be one of (1, 9, 10, 12, 13, 14, 17).""", Message(v2));
     }
 }

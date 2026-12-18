@@ -294,6 +294,26 @@ public sealed class DiscordErrorTests
 
     [Fact]
     [Parity("50035")]
+    [Parity("component:validation")]
+    public void FromStateFailure_InvalidMessageComponents_CarriesTheRefusalOfTheTopLevel()
+    {
+        // M2-05D: the codes and messages are those of phase 1 (hypotheses, UR-098).
+        var refusal = new ComponentsRefusal(6, 5, EquatableArray<int>.From([2]), IsV2: false);
+
+        var error = DiscordError.FromStateFailure(new StateFailure(StateFailureKind.InvalidMessageComponents, 1, Components: refusal));
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50035), (error.Status, error.Code));
+        using var json = JsonDocument.Parse(error.ToJson());
+        var components = json.RootElement.GetProperty("errors").GetProperty("components");
+        var count = components.GetProperty("_errors")[0];
+        var type = components.GetProperty("2").GetProperty("type").GetProperty("_errors")[0];
+        Assert.Equal(("BASE_TYPE_MAX_LENGTH", "Must be 5 or fewer in length."), (count.GetProperty("code").GetString(), count.GetProperty("message").GetString()));
+        Assert.Equal(("UNION_TYPE_CHOICES", "Value of field \"type\" must be one of (1,)."), (type.GetProperty("code").GetString(), type.GetProperty("message").GetString()));
+        Assert.Throws<InvalidOperationException>(() => DiscordError.FromStateFailure(new StateFailure(StateFailureKind.InvalidMessageComponents, 1)));
+    }
+
+    [Fact]
+    [Parity("50035")]
     public void FromStateFailure_ChannelTypeNotChangeable_IsChannelTypeChangeInvalidWithoutAFinalPeriod()
     {
         // UR-004, second run, 11.b (observed 2026-12-03, probe): 400 50035, type, CHANNEL_TYPE_CHANGE_INVALID.

@@ -1,5 +1,7 @@
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Json;
 using NetCord;
 using NetCord.Rest;
 using Xunit;
@@ -304,5 +306,153 @@ public sealed class InteractionComponentValidationTests
             () => rest.SendRequestAsync(HttpMethod.Post, body, $"/webhooks/{discord.ApplicationId}/{interaction.Token}", cancellationToken: Ct));
 
         AssertRefused(exception, "UNION_TYPE_CHOICES", "components", "0", "type");
+    }
+
+    // ----- The top level an edit without flags is judged on, by the state with the stored flag (M2-05D) -----------------------------
+
+    private static async Task<RestException> RawFailingAsync(RestClient rest, HttpMethod method, string route, string json)
+    {
+        using var body = Json(json);
+        return await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(method, body, FormattableStringFactory.Create(route), cancellationToken: Ct));
+    }
+
+    private static async Task<JsonDocument> RawAsync(RestClient rest, HttpMethod method, string route, string json)
+    {
+        using var body = Json(json);
+        var bytes = await rest.SendRequestAsync(method, body, FormattableStringFactory.Create(route), cancellationToken: Ct);
+        return JsonDocument.Parse(bytes);
+    }
+
+    [Fact]
+    [Parity(CallbackRoute)]
+    [Parity("callback:7")]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public async Task SendResponseAsync_UpdateMessageOfALegacyMessageWithSixRowsOrATextDisplay_Is50035AndTheMessageIsUnchanged()
+    {
+        var (discord, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        var panel = await Tests.Interactions.ComponentInteractionTests.PanelAsync(discord, alice, channel, Row(Confirm()));
+        RestException? sixRows = null;
+        RestException? text = null;
+
+        var result = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
+            async i =>
+            {
+                sixRows = await Assert.ThrowsAsync<RestException>(
+                    () => i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Components = SixRows()), cancellationToken: Ct));
+                text = await RawFailingAsync(
+                    rest, HttpMethod.Post, $"/interactions/{i.Id}/{i.Token}/callback", """{"type":7,"data":{"components":[{"type":10,"content":"hello"}]}}""");
+                await i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct);
+            },
+            cancellationToken: Ct);
+
+        AssertRefused(sixRows!, "BASE_TYPE_MAX_LENGTH", "data", "components");
+        AssertRefused(text!, "UNION_TYPE_CHOICES", "data", "components", "0", "type");
+
+        // Both refusals were decided by the state: status and code come from the catalog (InteractionCallbackRefusals.StatusOf).
+        Assert.Equal([(400, 50035), (400, 50035)], result.RejectedCallbacks.Select(r => ((int)r.StatusCode, r.ErrorCode)));
+        var read = await rest.GetMessageAsync(channel, panel, cancellationToken: Ct);
+        Assert.Equal("confirm", Assert.IsType<Button>(Assert.Single(Assert.IsType<ActionRow>(Assert.Single(read.Components)).Components)).CustomId);
+        Assert.Null(read.EditedAt);
+    }
+
+    [Fact]
+    [Parity(CallbackRoute)]
+    [Parity("callback:7")]
+    [Parity("component:validation")]
+    public async Task SendResponseAsync_UpdateMessageOfAComponentsV2Message_JudgesTheV2RulesAndKeepsTheFlag()
+    {
+        var (discord, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        var created = await discord.Interactions.SlashCommand("panel", alice, channel).ExecuteAsync(
+            i => i.SendResponseAsync(
+                InteractionCallback.Message(new InteractionMessageProperties
+                {
+                    Flags = MessageFlags.IsComponentsV2,
+                    Components = [new ComponentContainerProperties([new TextDisplayProperties("inside"), Row(Confirm())])],
+                }),
+                cancellationToken: Ct),
+            cancellationToken: Ct);
+        var panel = created.Response!.Id;
+
+        // No flags in data: a text display is allowed at the top level of a stored Components V2 message, and the flag stays.
+        var updated = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
+            async i =>
+            {
+                using var body = Json("""{"type":7,"data":{"components":[{"type":10,"content":"updated"}]}}""");
+                await rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct);
+            },
+            cancellationToken: Ct);
+
+        var read = await rest.GetMessageAsync(channel, panel, cancellationToken: Ct);
+        Assert.True(read.Flags.HasFlag(MessageFlags.IsComponentsV2));
+        Assert.Equal("updated", Assert.IsType<TextDisplay>(Assert.Single(read.Components)).Content);
+        Assert.Empty(updated.RejectedCallbacks);
+    }
+
+    [Fact]
+    [Parity(EditOriginalRoute)]
+    [Parity(EditMessageRoute)]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public async Task SendRequest_PatchWithoutFlagsOfALegacyMessage_JudgesTheLegacyTopLevelOnBothEditRoutes()
+    {
+        var (discord, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        var (first, interaction) = await RespondAsync(discord, alice, channel);
+        var followup = await interaction.SendFollowupMessageAsync(new InteractionMessageProperties { Content = "more" }, cancellationToken: Ct);
+        var sixRows = string.Join(",", Enumerable.Range(0, 6).Select(i => $$"""{"type":1,"components":[{"type":2,"style":1,"custom_id":"b{{i}}"}]}"""));
+        var original = $"/webhooks/{discord.ApplicationId}/{interaction.Token}/messages/@original";
+        var message = $"/webhooks/{discord.ApplicationId}/{interaction.Token}/messages/{followup.Id}";
+
+        var originalRows = await RawFailingAsync(rest, HttpMethod.Patch, original, $$"""{"components":[{{sixRows}}]}""");
+        var originalText = await RawFailingAsync(rest, HttpMethod.Patch, original, """{"components":[{"type":10,"content":"hello"}]}""");
+        var messageRows = await RawFailingAsync(rest, HttpMethod.Patch, message, $$"""{"components":[{{sixRows}}]}""");
+        var messageText = await RawFailingAsync(rest, HttpMethod.Patch, message, """{"components":[{"type":10,"content":"hello"}]}""");
+
+        AssertRefused(originalRows, "BASE_TYPE_MAX_LENGTH", "components");
+        AssertRefused(originalText, "UNION_TYPE_CHOICES", "components", "0", "type");
+        AssertRefused(messageRows, "BASE_TYPE_MAX_LENGTH", "components");
+        AssertRefused(messageText, "UNION_TYPE_CHOICES", "components", "0", "type");
+        var result = discord.Interactions.GetResult(first.InteractionId);
+        Assert.Equal("pong", result.Response!.Content);
+        Assert.Empty(result.Response.Components);
+    }
+
+    [Fact]
+    [Parity(EditOriginalRoute)]
+    [Parity(EditMessageRoute)]
+    [Parity("component:validation")]
+    [Parity("callback:5")]
+    public async Task SendRequest_PatchThatSetsTheComponentsV2Flag_MakesTheMessageV2ForTheNextEdits()
+    {
+        var (discord, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        Interaction kept = null!;
+        var first = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(
+            i =>
+            {
+                kept = i;
+                return i.SendResponseAsync(InteractionCallback.DeferredMessage(), cancellationToken: Ct);
+            },
+            cancellationToken: Ct);
+        var original = $"/webhooks/{discord.ApplicationId}/{kept.Token}/messages/@original";
+
+        // "You must do that with the edit original response endpoint" (receiving-and-responding.mdx): the flag is set by the edit, then kept.
+        using var set = await RawAsync(rest, HttpMethod.Patch, original, """{"flags":32768,"components":[{"type":10,"content":"v2"}]}""");
+        using var next = await RawAsync(rest, HttpMethod.Patch, original, """{"components":[{"type":10,"content":"still v2"},{"type":10,"content":"two"}]}""");
+        var button = await RawFailingAsync(rest, HttpMethod.Patch, original, """{"components":[{"type":2,"style":1,"custom_id":"a"}]}""");
+
+        Assert.Equal(32768, set.RootElement.GetProperty("flags").GetInt32() & 32768);
+        Assert.Equal(2, next.RootElement.GetProperty("components").GetArrayLength());
+        Assert.Equal(32768, next.RootElement.GetProperty("flags").GetInt32() & 32768);
+        AssertRefused(button, "UNION_TYPE_CHOICES", "components", "0", "type");
+        Assert.True(discord.Interactions.GetResult(first.InteractionId).Response!.Flags.HasFlag(MessageFlags.IsComponentsV2));
     }
 }

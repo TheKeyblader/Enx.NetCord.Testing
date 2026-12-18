@@ -392,6 +392,13 @@ internal enum InteractionCallbackRefusal
 
     /// <summary>A callback 7 would leave the message with no content, embed, attachment or component: <c>50006</c>, as an edit.</summary>
     EmptyMessage,
+
+    /// <summary>
+    /// The components of a callback 7 do not fit the top level of the message it updates (a sixth action row, a component that is not an action row,
+    /// on a message that is not Components V2; M2-05D): <c>50035</c> on <c>data.components</c>, the detail in
+    /// <see cref="InteractionCallbackOutcome.ComponentsRefusal"/>.
+    /// </summary>
+    InvalidComponents,
 }
 
 /// <summary>
@@ -420,6 +427,9 @@ internal sealed record InteractionCallbackOutcome(InteractionSnapshot? Interacti
 {
     /// <summary>Gets the callback types the interaction type allows, for a <see cref="InteractionCallbackRefusal.CallbackTypeNotAllowed"/> refusal.</summary>
     internal ImmutableArray<int> AllowedTypes { get; init; } = [];
+
+    /// <summary>Gets what the state refused of the components, for an <see cref="InteractionCallbackRefusal.InvalidComponents"/> refusal.</summary>
+    internal ComponentsRefusal? ComponentsRefusal { get; init; }
 
     /// <summary>Gets the accepted callback.</summary>
     internal InteractionCallbackValue? Callback { get; init; }
@@ -485,6 +495,12 @@ internal enum InteractionWebhookRefusal
 
     /// <summary>An edit would leave the message with no content, embed, attachment, component or poll: 400 <c>50006</c>.</summary>
     EmptyMessage,
+
+    /// <summary>
+    /// The components of an edit do not fit the top level of the message (a sixth action row, a component that is not an action row, on a message
+    /// that is not Components V2; M2-05D): 400 <c>50035</c> on <c>components</c>, the detail in <see cref="InteractionWebhookOutcome.ComponentsRefusal"/>.
+    /// </summary>
+    InvalidComponents,
 }
 
 /// <summary>
@@ -523,6 +539,9 @@ internal sealed record InteractionWebhookMessageInput(
 /// <param name="Message">The message, or <see langword="null"/> when refused.</param>
 internal sealed record InteractionWebhookOutcome(InteractionWebhookRefusal? Refusal, MessageSnapshot? Message)
 {
+    /// <summary>Gets what the state refused of the components, for an <see cref="InteractionWebhookRefusal.InvalidComponents"/> refusal.</summary>
+    internal ComponentsRefusal? ComponentsRefusal { get; init; }
+
     /// <summary>Gets a refused outcome.</summary>
     /// <param name="refusal">The refusal.</param>
     /// <returns>The outcome.</returns>

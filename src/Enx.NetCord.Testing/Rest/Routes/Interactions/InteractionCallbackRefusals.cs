@@ -12,11 +12,15 @@ namespace Enx.NetCord.Testing.Rest.Routes.Interactions;
 /// </remarks>
 internal static class InteractionCallbackRefusals
 {
+    // A refusal of the top level, to read the status and code of an InvalidComponents refusal from the catalog.
+    private static readonly ComponentsRefusal StatusProbe = new(MessageComponents.MaxActionRows + 1, MessageComponents.MaxActionRows, default, false);
+
     /// <summary>Gets the catalog error of a refusal: the body of the REST route's answer.</summary>
     /// <param name="refusal">The refusal.</param>
     /// <param name="allowedTypes">The callback types the interaction type allows, for <see cref="InteractionCallbackRefusal.CallbackTypeNotAllowed"/>.</param>
+    /// <param name="components">What the state refused of the components, for <see cref="InteractionCallbackRefusal.InvalidComponents"/>.</param>
     /// <returns>The error.</returns>
-    public static DiscordError ToError(InteractionCallbackRefusal refusal, ImmutableArray<int> allowedTypes) => refusal switch
+    public static DiscordError ToError(InteractionCallbackRefusal refusal, ImmutableArray<int> allowedTypes, ComponentsRefusal? components = null) => refusal switch
     {
         InteractionCallbackRefusal.UnknownInteraction or InteractionCallbackRefusal.Expired => DiscordError.UnknownInteraction(),
         InteractionCallbackRefusal.AlreadyAcknowledged => DiscordError.InteractionAlreadyAcknowledged(),
@@ -24,6 +28,9 @@ internal static class InteractionCallbackRefusals
         InteractionCallbackRefusal.UnknownMessage => DiscordError.UnknownMessage(),
         InteractionCallbackRefusal.UnknownChannel => DiscordError.UnknownChannel(),
         InteractionCallbackRefusal.EmptyMessage => DiscordError.EmptyMessage(),
+        InteractionCallbackRefusal.InvalidComponents => DiscordError.InvalidMessageComponents(
+            components ?? throw new ArgumentNullException(nameof(components), "An InvalidComponents refusal carries its detail."),
+            inData: true),
         _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, "Unknown refusal."),
     };
 
@@ -32,7 +39,8 @@ internal static class InteractionCallbackRefusals
     /// <returns>The status and code.</returns>
     public static (HttpStatusCode Status, int Code) StatusOf(InteractionCallbackRefusal refusal)
     {
-        var error = ToError(refusal, []);
+        // The detail of the components is not kept with the refusal: status and code do not depend on it, any refusal of the catalog's error will do.
+        var error = ToError(refusal, [], StatusProbe);
         return (error.Status, error.Code);
     }
 }

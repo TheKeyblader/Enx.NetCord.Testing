@@ -12,12 +12,6 @@ internal enum ComponentMode
     /// <summary>A message without the flag: only action rows at the top level, five at most.</summary>
     Legacy,
 
-    /// <summary>
-    /// An edit that does not send <c>flags</c>: the stored flag decides on Discord, and phase 1 does not read the state, so both kinds of top level
-    /// are accepted (the 5-row limit and the "action rows only" rule are not judged).
-    /// </summary>
-    Unknown,
-
     /// <summary>A message with <c>IS_COMPONENTS_V2</c>: the top-level types of V2, and 40 components in total.</summary>
     V2,
 }
@@ -44,13 +38,13 @@ internal enum ComponentMode
 internal static class ComponentValidation
 {
     /// <summary>The <c>IS_COMPONENTS_V2</c> message flag, <c>1 &lt;&lt; 15</c>.</summary>
-    internal const int ComponentsV2Flag = 1 << 15;
+    internal const int ComponentsV2Flag = MessageComponents.ComponentsV2Flag;
 
     /// <summary>The maximum number of top-level components, and of components in all for a V2 message.</summary>
-    internal const int MaxComponents = 40;
+    internal const int MaxComponents = MessageComponents.MaxComponents;
 
     /// <summary>The maximum number of action rows of a legacy message.</summary>
-    internal const int MaxActionRows = 5;
+    internal const int MaxActionRows = MessageComponents.MaxActionRows;
 
     private const int MaxChildrenOfRow = 5;
     private const int MaxIdLength = 100;
@@ -71,8 +65,8 @@ internal static class ComponentValidation
     private const int Thumbnail = 11;
     private const int Container = 17;
 
-    private static readonly int[] LegacyTopLevel = [ActionRow];
-    private static readonly int[] V2TopLevel = [1, 9, 10, 12, 13, 14, 17];
+    private static readonly int[] LegacyTopLevel = MessageComponents.LegacyTopLevel;
+    private static readonly int[] V2TopLevel = MessageComponents.V2TopLevel;
     private static readonly int[] RowChildren = [2, 3, 5, 6, 7, 8];
     private static readonly int[] ContainerChildren = [1, 9, 10, 12, 13, 14];
     private static readonly int[] SectionChildren = [TextDisplay];
@@ -82,12 +76,37 @@ internal static class ComponentValidation
     /// <summary>Gets the mode of a message from the <c>flags</c> a request sent.</summary>
     /// <param name="flags">The <c>flags</c> of the request, or <see langword="null"/> when absent.</param>
     /// <param name="creating">Whether the request creates the message (create, callback 4 and 5, followup) rather than edits it.</param>
-    /// <returns><see cref="ComponentMode.V2"/> with the flag; otherwise <see cref="ComponentMode.Legacy"/> for a new message and
-    /// <see cref="ComponentMode.Unknown"/> for an edit (the stored flag, which cannot be removed, is not known in phase 1).</returns>
-    internal static ComponentMode ModeOf(int? flags, bool creating)
+    /// <returns><see cref="ComponentMode.V2"/> with the flag; otherwise <see cref="ComponentMode.Legacy"/> for a new message, and
+    /// <see langword="null"/> for an edit: the stored flag, which cannot be removed, decides, phase 1 does not read the state, and the state
+    /// judges the top level (<see cref="MessageComponents.CheckTopLevel"/>, <see cref="AddTopLevelRefusal"/>).</returns>
+    internal static ComponentMode? ModeOf(int? flags, bool creating)
         => flags is { } value && (value & ComponentsV2Flag) != 0
             ? ComponentMode.V2
-            : creating ? ComponentMode.Legacy : ComponentMode.Unknown;
+            : creating ? ComponentMode.Legacy : null;
+
+    /// <summary>
+    /// Adds the errors of a top level the state refused (<see cref="MessageComponents.CheckTopLevel"/>): the same ones, at the same paths, as phase 1
+    /// adds for the mode the message turned out to have.
+    /// </summary>
+    /// <param name="errors">The collector, already scoped to the object that holds <paramref name="name"/> (<c>data</c> for a callback).</param>
+    /// <param name="name">The property name, also the error path.</param>
+    /// <param name="refusal">The refusal.</param>
+    internal static void AddTopLevelRefusal(FormErrors errors, string name, ComponentsRefusal refusal)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        if (refusal.Count > 0)
+        {
+            FormValidation.CheckMaxCount(refusal.Count, name, refusal.Max, errors);
+        }
+
+        foreach (var index in refusal.NotAllowedIndexes)
+        {
+            AddNotAllowedType(errors.Scope($"{name}.{index.ToString(CultureInfo.InvariantCulture)}"), refusal.IsV2 ? V2TopLevel : LegacyTopLevel);
+        }
+    }
+
+    private static void AddNotAllowedType(FormErrors scope, int[] allowed)
+        => scope.Add("type", "UNION_TYPE_CHOICES", $"Value of field \"type\" must be one of {FormValidation.FormatChoices(allowed)}.");
 
     /// <summary>
     /// Reads the <c>components</c> property of a message body: it must be an array of at most 40 items (<c>BASE_TYPE_BAD_TYPE</c>,
@@ -96,11 +115,15 @@ internal static class ComponentValidation
     /// </summary>
     /// <param name="root">The message object (the body, or <c>data</c> of a callback).</param>
     /// <param name="name">The property name, also the error path.</param>
-    /// <param name="mode">How the top level is judged.</param>
+    /// <param name="mode">
+    /// How the top level is judged; <see langword="null"/> for an edit that does not send <c>flags</c>: the structure of every component is read,
+    /// but neither the size nor the type of the top level is judged (a top-level component of a type the V2 list does not name is not read);
+    /// the state does, with the stored flag and the list of the real mode.
+    /// </param>
     /// <param name="errors">The collector.</param>
     /// <param name="array">The array as sent when it is one; it belongs to the caller's document.</param>
     /// <returns>The normalized components, or <see langword="null"/> when the property is absent, <c>null</c> or not an array (an error was then added).</returns>
-    internal static JsonElement? ReadMessageComponents(JsonElement root, string name, ComponentMode mode, FormErrors errors, out JsonElement array)
+    internal static JsonElement? ReadMessageComponents(JsonElement root, string name, ComponentMode? mode, FormErrors errors, out JsonElement array)
     {
         ArgumentNullException.ThrowIfNull(errors);
         if (!FormValidation.TryReadArray(root, name, errors, out array))
@@ -123,7 +146,9 @@ internal static class ComponentValidation
         var index = 0;
         foreach (var item in array.EnumerateArray())
         {
-            Read(item, errors.Scope($"{name}.{index.ToString(CultureInfo.InvariantCulture)}"), state.TopLevel, state);
+            // Without a mode the type of a top-level component is the state's to judge, with the list of the message's real mode: a type
+            // that no mode allows there is left unread here rather than refused with the list of the wrong one.
+            Read(item, errors.Scope($"{name}.{index.ToString(CultureInfo.InvariantCulture)}"), state.TopLevel, state, reportDisallowedType: mode is not null);
             index++;
         }
 
@@ -146,7 +171,7 @@ internal static class ComponentValidation
     }
 
     // Reads one component of a position that accepts the types in allowed. Returns its type, or null when it could not be read or is not allowed there.
-    private static int? Read(JsonElement item, FormErrors scope, int[] allowed, Walk walk)
+    private static int? Read(JsonElement item, FormErrors scope, int[] allowed, Walk walk, bool reportDisallowedType = true)
     {
         if (item.ValueKind != JsonValueKind.Object)
         {
@@ -154,7 +179,7 @@ internal static class ComponentValidation
             return null;
         }
 
-        var type = ReadType(item, scope, allowed);
+        var type = ReadType(item, scope, allowed, reportDisallowedType);
         if (type is not { } known)
         {
             return null;
@@ -187,7 +212,7 @@ internal static class ComponentValidation
         return known;
     }
 
-    private static int? ReadType(JsonElement item, FormErrors scope, int[] allowed)
+    private static int? ReadType(JsonElement item, FormErrors scope, int[] allowed, bool reportDisallowedType)
     {
         if (!item.TryGetProperty("type", out var element) || element.ValueKind == JsonValueKind.Null)
         {
@@ -203,7 +228,11 @@ internal static class ComponentValidation
 
         if (Array.IndexOf(allowed, value) < 0)
         {
-            scope.Add("type", "UNION_TYPE_CHOICES", $"Value of field \"type\" must be one of {FormValidation.FormatChoices(allowed)}.");
+            if (reportDisallowedType)
+            {
+                AddNotAllowedType(scope, allowed);
+            }
+
             return null;
         }
 

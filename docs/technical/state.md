@@ -275,7 +275,9 @@ jouent que si l'horloge avance, ou par `RestEffect.Delay`.
   `EditMessageInput.Components`, voir « Messages, pins et réactions »). `null` = « non enregistrés » : seul un
   message **semé** (`Seed.…Message`, sans composants) reste `null` ; il compte pour aucun composant et un clic
   sur lui n'est pas contrôlé. Tout message créé par une route ou une interaction a un tableau (`[]` au
-  minimum), que `MessageWire.ToResponse` écrit sur tous les chemins qui montrent un message. Détail :
+  minimum), que `MessageWire.ToResponse` écrit sur tous les chemins qui montrent un message. Le callback 7 et
+  les éditions par jeton jugent le premier niveau avec le drapeau stocké (`MessageComponents.CheckTopLevel`,
+  avant l'emptiness : refus `InvalidComponents`, voir « Messages, pins et réactions »). Détail :
   [`interactions.md`](interactions.md), « Composants d'un message ».
 - **À implémenter (M2-15)** : `webhook_id` et `application_id` (l'application) et
   `interaction_metadata` sur le message d'une réponse d'interaction, dans `MessageEntity`,
@@ -1050,10 +1052,30 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   de son salon (« Interactions dans l'état », plus bas).
 - **`EditMessage`** : seul l'auteur change contenu, embeds, pièces jointes et composants
   (`CannotEditOtherAuthor`) ; un autre ne change que les drapeaux (`MANAGE_MESSAGES` n'est pas calculé,
-  M4-REST-05) ; une édition qui laisserait le message sans contenu, embed, pièce jointe ni composant ⇒
-  `EmptyMessage`, avant toute écriture. `EditMessageInput.Components` est le tableau complet normalisé : absent
-  (`null`) = inchangé, `[]` = vidés, sinon il remplace ; le contrôle d'emptiness lit `Components ??` ceux du
-  message (`MessageComponents.HasAny`, `null` compte pour aucun).
+  M4-REST-05) ; des composants dont le premier niveau ne convient pas au drapeau du message ⇒
+  `InvalidMessageComponents` (`50035`, voir ci-dessous) ; une édition qui laisserait le message sans contenu,
+  embed, pièce jointe ni composant ⇒ `EmptyMessage`, avant toute écriture. `EditMessageInput.Components` est le
+  tableau complet normalisé : absent (`null`) = inchangé, `[]` = vidés, sinon il remplace ; le contrôle
+  d'emptiness lit `Components ??` ceux du message (`MessageComponents.HasAny`, `null` compte pour aucun).
+- **Drapeaux d'une édition** (`EditedFlags`, une seule fonction pour `EditMessage`, le callback 7 et les
+  éditions par jeton) : une édition qui envoie `flags` change `SUPPRESS_EMBEDS` (posé ou retiré) et peut **poser**
+  `IS_COMPONENTS_V2` (`1 << 15`), jamais le retirer (`message.mdx`, Edit Message : « the `IS_COMPONENTS_V2` flag
+  can only be set » ; `components/reference.mdx` : une fois posé, il ne s'enlève pas) ; les autres bits sont
+  ignorés, sans erreur. Le bit est stocké dans `MessageEntity.Flags` avec les autres, à la création (réponse 4,
+  followup, `POST …/messages`, qui l'acceptent) comme à l'édition. L'édition qui pose le drapeau n'est pas
+  jugée sur son `content`, ses `embeds`, ses `sticker_ids` ni son `poll`, ni sur l'auteur du message quand
+  elle ne change que `flags` (hypothèses de `rest-validation.md`, « Hypothèses de la structure des composants » ;
+  M2-06).
+- **Premier niveau des composants d'une édition** (M2-05D) : la phase 1 ne sait pas, pour une édition sans
+  `flags`, si le message est en Components V2 ; l'état juge avec **les drapeaux après l'édition** (stockés plus le
+  bit que l'édition pose) par `MessageComponents.CheckTopLevel(flags, composants)`, avant l'emptiness et avant
+  toute écriture : message classique ⇒ rangées seulement (type 1) et 5 au plus ; V2 ⇒ types de la liste V2 et 40
+  composants **en tout** (nichés compris, comme `ComponentValidation`). La règle rend un
+  `ComponentsRefusal(Count, Max, NotAllowedIndexes, IsV2)` (`IsV2` choisit la liste de types que le message d'erreur nomme) ;
+  `StateFailure.Components` le porte (`StateFailureKind.InvalidMessageComponents`), `InteractionCallbackOutcome`
+  et `InteractionWebhookOutcome` aussi (`ComponentsRefusal`, refus `InvalidComponents`). Les bornes
+  (`MaxActionRows`, `MaxComponents`, `ComponentsV2Flag`) vivent dans `MessageComponents` et sont lues par
+  `ComponentValidation` : une seule fonction, jamais deux comptes.
 - **`DeleteMessage`** : salon, message (`UnknownMessage`), message d'autrui dans un DM
   (`CannotExecuteInDm`, `50003`), type non supprimable (1 à 5 et 21 : `CannotExecuteOnSystemMessage`,
   `IsDeletableMessageType`). **`BulkDeleteMessages`** : DM ⇒ `CannotExecuteInDm`, salon sans discussion ⇒

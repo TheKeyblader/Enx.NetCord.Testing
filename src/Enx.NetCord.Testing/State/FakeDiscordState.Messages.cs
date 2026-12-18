@@ -309,6 +309,12 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.CannotEditOtherAuthor, message.Id);
             }
 
+            if (input.Components is { } sentComponents
+                && MessageComponents.CheckTopLevel(EditedFlags(message, input.Flags), sentComponents) is { } refusal)
+            {
+                return new StateFailure(StateFailureKind.InvalidMessageComponents, message.Id, Components: refusal);
+            }
+
             if (editsContent)
             {
                 var content = input.ChangeContent ? input.Content ?? string.Empty : message.Content;
@@ -356,11 +362,7 @@ internal sealed partial class FakeDiscordState
                 message.Components = newComponents;
             }
 
-            if (input.Flags is { } flags)
-            {
-                message.Flags = (message.Flags & ~SuppressEmbedsFlag) | (flags & SuppressEmbedsFlag);
-            }
-
+            message.Flags = EditedFlags(message, input.Flags);
             message.EditedTimestamp = now;
             var snapshot = Snapshot(message, channel.GuildId);
             Publish(new MessageEdited(
@@ -371,6 +373,17 @@ internal sealed partial class FakeDiscordState
             return snapshot;
         }
     }
+
+    /// <summary>
+    /// The flags a message has after an edit that sent <paramref name="requested"/> (<see langword="null"/> when it sent none). An edit changes only
+    /// <c>SUPPRESS_EMBEDS</c>, which it can set and clear, and <c>IS_COMPONENTS_V2</c>, which it can only set: a message that has the flag keeps it
+    /// whatever the edit sends (<c>developers/resources/message.mdx</c>, Edit Message, <c>flags</c>; <c>components/reference.mdx</c>). Shared by the
+    /// edit of a message, the callback 7 and the edits through a token.
+    /// </summary>
+    private static int EditedFlags(MessageEntity message, int? requested)
+        => requested is { } flags
+            ? (message.Flags & ~SuppressEmbedsFlag) | (flags & (SuppressEmbedsFlag | MessageComponents.ComponentsV2Flag))
+            : message.Flags;
 
     /// <summary>The author's membership in the channel's guild as of now, or null (DM, or not a member).</summary>
     private MemberSnapshot? AuthorMemberOf(ChannelEntity channel, ulong authorId) =>

@@ -84,7 +84,7 @@ internal static class InteractionRoutes
         var outcome = request.State.RespondToInteraction(payload.Input);
         if (outcome.Refusal is { } refusal)
         {
-            return InteractionCallbackRefusals.ToError(refusal, outcome.AllowedTypes);
+            return InteractionCallbackRefusals.ToError(refusal, outcome.AllowedTypes, outcome.ComponentsRefusal);
         }
 
         if (!payload.WithResponse)
