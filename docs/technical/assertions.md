@@ -6,10 +6,10 @@
 > [`rest-pipeline.md`](rest-pipeline.md#journal-rest) ; la table de routes et la liste des
 > paramètres Snowflake : [`rest-pipeline.md`](rest-pipeline.md#table-de-routes).
 >
-> Livré (M1-04B) : `FakeDiscordAssertionException` et les six méthodes de
-> `RecordedRequestAssertions` (trois par récepteur). À implémenter : les assertions sur
-> `InteractionResult` (M2-14B, amendement 12B de l'ADR 0012 :
-> [consignes](#assertions-sur-interactionresult--à-implémenter-m2-14b)) et sur la Gateway (M3-10).
+> Livré : `FakeDiscordAssertionException` et les six méthodes de `RecordedRequestAssertions` (trois
+> par récepteur, M1-04B) ; les dix méthodes de `InteractionResultAssertions` (M2-14B, amendement 12B
+> de l'ADR 0012 : [section](#assertions-sur-interactionresult)). À implémenter : les assertions sur la
+> Gateway (M3-10).
 
 ## Types et fichiers
 
@@ -19,7 +19,9 @@
 | `IAssertionException` | `IAssertionException.cs` | `internal`, vide | indice reconnu par son **nom** par xUnit v3 ; le nom ne doit pas changer |
 | `RecordedRequestAssertions` | `RecordedRequestAssertions.cs` | public, statique | les six méthodes `Should…` |
 | `RoutePattern` | `RoutePattern.cs` | `internal` | motif analysé, résolu par la table, ses valeurs concrètes |
-| `AssertionMessage`, `RequestExpectation` | `AssertionMessage.cs` | `internal` | message d'échec |
+| `AssertionMessage`, `RequestExpectation` | `AssertionMessage.cs` | `internal` | message d'échec des assertions sur le journal ; `AppendRequest`, `Shorten` et les plafonds sont `internal` et réutilisés par `InteractionAssertionMessage` |
+| `InteractionResultAssertions` | `InteractionResultAssertions.cs` | public, statique | les dix méthodes `Should…` sur `InteractionResult` (voir plus bas) |
+| `InteractionAssertionMessage`, `InteractionNotes`, `FollowupMarks` | `InteractionAssertionMessage.cs` | `internal` | message d'échec des assertions sur `InteractionResult` |
 
 `DiscordRecording` expose en interne `Routes` (la `RouteTable` du fake, celle du pipeline et de
 `Rest.Intercept`) et `ThrowIfDisposed()` ; aucun membre public ne s'ajoute et
@@ -128,28 +130,20 @@ côté test).
 
 Aucun écart de décision.
 
-## Assertions sur `InteractionResult` — à implémenter (M2-14B)
+## Assertions sur `InteractionResult`
 
 Décision et signatures publiques : [amendement 12B](../adr/0012-agnostic-assertions.md#amendement-12b--assertions-sur-interactionresult)
-de l'ADR 0012 (statut « Proposé » : attendre son acceptation ou le feu vert de l'orchestrateur). Le
-modèle lu est celui d'[`interactions.md`](interactions.md), « `InteractionResult` ».
+de l'ADR 0012 (validé : UR-097). Le modèle lu est celui d'[`interactions.md`](interactions.md),
+« `InteractionResult` ». Types et fichiers : tableau « Types et fichiers » plus haut.
 
-### Types et fichiers
-
-| Type | Fichier (`Assertions/`) | Visibilité | Rôle |
-| --- | --- | --- | --- |
-| `InteractionResultAssertions` | `InteractionResultAssertions.cs` | public, statique, namespace `Enx.NetCord.Testing` | les dix méthodes `Should…` |
-| `InteractionAssertionMessage` | `InteractionAssertionMessage.cs` | `internal`, statique, namespace `Enx.NetCord.Testing.Assertions` | phrase d'attente, bloc d'état, note |
-
-- Rien ne change dans `Interactions/`, `State/` ni `Recording/` : aucun membre public ou interne ne
-  s'ajoute à `InteractionResult`, et les assertions ne lisent que ses membres publics. Aucun accès au
-  fake : ni `ThrowIfDisposed`, ni `GetResult`, ni horloge.
+- Rien n'a changé dans `Interactions/`, `State/` ni `Recording/` : aucun membre ne s'ajoute à
+  `InteractionResult`, et les assertions ne lisent que ses membres publics. Aucun accès au fake :
+  ni `ThrowIfDisposed`, ni `GetResult`, ni horloge ; elles valent donc après `DisposeAsync`.
 - `AssertionMessage.AppendRequest`, `AssertionMessage.Shorten` et les deux plafonds
-  (`MaxLinesPerSection`, `MaxBodyLength`) deviennent `internal` et sont **réutilisés**, pas recopiés :
-  une ligne de requête a le même format dans les deux messages.
-- Chaque méthode publique porte sa XML doc complète (`<param>`, `<returns>`, `<exception>` :
-  `ArgumentNullException`, `FakeDiscordAssertionException`) ; la remarque de la classe dit que
-  l'assertion lit la photographie reçue, sans attendre, et renvoie à `WaitForAsync`.
+  (`MaxLinesPerSection`, `MaxBodyLength`) sont `internal` et **réutilisés**, pas recopiés : une ligne
+  de requête a le même format dans les deux messages.
+- Chaque méthode publique porte sa XML doc complète ; la remarque de la classe dit que l'assertion
+  lit la photographie reçue, sans attendre, et renvoie à `WaitForAsync`.
 
 ### Déroulement d'un appel
 
@@ -220,12 +214,12 @@ The assertion reads this snapshot only: for work the handler does not await, tak
 | Rubrique | Contenu |
 | --- | --- |
 | `Initial response:` | `none`, ou `<T>`, puis `, deferred` (`IsDeferred`), `, ephemeral` (`IsEphemeral`), `, via Rest` ou `, via Inline` (`Entry`) |
-| `Rejected callbacks (<n>):` | `none` sur la même ligne si vide ; sinon une ligne par refus : `#rang <T>` (ou `unknown type` si `Type` est `null`) ` via <Entry> -> <statut>`, ` (<code>)` si `ErrorCode != 0`, ` after <secondes> s` (`Elapsed.TotalSeconds`, format `0.###`) ; `*` devant un refus retenu par `ShouldHaveRejectedCallback` |
+| `Rejected callbacks (<n>):` | vide : `Rejected callbacks: none` (sans compte) ; sinon une ligne par refus : `#rang <T>` (ou `unknown type` si `Type` est `null`) ` via <Entry> -> <statut>`, ` (<code>)` si `ErrorCode != 0`, ` after <secondes> s` (`Elapsed.TotalSeconds`, format `0.###`) ; jamais de `*` : un refus retenu rendrait l'assertion vraie, donc sans message |
 | `Response message:` | `none`, ou une ligne de message |
-| `Followups (<n>):` | `none` si vide ; sinon une ligne de message par followup, `#rang` en tête, `*` devant un followup retenu par le prédicat (« ; * = match » dans le titre quand un prédicat est donné) |
+| `Followups (<n>):` | vide : `Followups: none` ; sinon une ligne de message par followup, `#rang` en tête, `*` devant un followup retenu par le prédicat (« ; * = match » dans le titre quand un prédicat est donné) |
 | `Modal:` | `none`, ou `'<custom_id>' "<title>"` |
-| `Autocomplete choices:` | `none` ; `(0)` pour une liste vide ; sinon `(<n>): ` et les `Name` entre guillemets, séparés par `, ` |
-| `Requests attached to the interaction (<n>):` | `none` si vide ; sinon une ligne par requête de `result.Requests` par `AssertionMessage.AppendRequest`, `#rang` dans cette liste, avec le corps de requête pour les seules réponses d'erreur (statut ≥ 400) |
+| `Autocomplete choices:` | `none` ; `(0)` pour une liste vide ; sinon `(<n>): ` et les `Name` entre guillemets, séparés par `, ` (dix au plus, puis `, … and <n> more`) |
+| `Requests attached to the interaction (<n>):` | vide : `Requests attached to the interaction: none` ; sinon une ligne par requête de `result.Requests` par `AssertionMessage.AppendRequest`, `#rang` dans cette liste, avec le corps de requête pour les seules réponses d'erreur (statut ≥ 400) |
 
 - **Ligne de message** : `<Id>`, puis ` [ephemeral]` et ` [loading]` selon `Flags`, deux espaces, le
   `Content` passé par `Shorten` (ou `(no content)` s'il est vide), puis `; embeds: <n>`,
@@ -246,15 +240,17 @@ The assertion reads this snapshot only: for work the handler does not await, tak
   of creating a message: read it with ShouldHaveRespondedWithMessage. » (placée avant la note sur la
   photographie).
 
-### Tests attendus
+### Tests
 
 `tests/Enx.NetCord.Testing.Tests/Assertions/InteractionResultAssertionsTests.cs` (vraies
-interactions par `discord.Interactions…ExecuteAsync`, réponses par le vrai client NetCord) et
-`InteractionAssertionMessageTests.cs`. Chaque test porte `[Parity("harness:interaction-assertions")]`.
+interactions par `discord.Interactions…ExecuteAsync`, réponses par le vrai client NetCord),
+`InteractionAssertionMessageTests.cs` et le support `InteractionAssertionTestSupport.cs`
+(`InteractionAssertionFixture` : fake, `FakeTimeProvider`, guilde, salon, membre, `RunAsync`,
+`RunWithMessageAsync`). Chaque test porte `[Parity("harness:interaction-assertions")]`. Couverture :
 
 - **Réponse** : acceptée (rend l'instance de `result.Callback`) ; type égal, type différent ; aucune
-  réponse ; réponse après l'échéance (`FakeTimeProvider.Advance` de 3 s, puis réponse ⇒ le message
-  cite `10062`, `after 3 s` et la requête rattachée) ; acceptée après un premier refus ; entrée inline
+  réponse ; réponse après l'échéance (`FakeTimeProvider.Advance` de 3,2 s, puis réponse ⇒ le message
+  cite `10062`, `after 3.2 s` et la requête rattachée) ; acceptée après un premier refus ; entrée inline
   (transport `Http`).
 - **`ShouldNotHaveResponded`** : bot silencieux ; réponse acceptée ⇒ échec ; seulement refusée ⇒
   échec qui cite le refus.
@@ -274,22 +270,15 @@ interactions par `discord.Interactions…ExecuteAsync`, réponses par le vrai cl
 - **Communs** : récepteur `null` ⇒ `ArgumentNullException` pour les dix méthodes ; l'échec est une
   `FakeDiscordAssertionException` ; une photographie ancienne échoue encore après une réponse
   ultérieure du bot, la suivante (`GetResult`) réussit ; l'assertion vaut après `DisposeAsync` du fake.
-- **Message** : présence de la phrase, des sept rubriques et des notes ; plafond (11 followups ⇒
-  « … and 1 more ») ; le jeton lu sur `interaction.Token` n'apparaît pas.
+- **Message** : présence de la phrase, des sept rubriques dans l'ordre, des notes ; plafond (11
+  followups ⇒ « … and 1 more » ; 12 requêtes ⇒ « … and 2 more ») ; le jeton lu sur
+  `interaction.Token` n'apparaît pas, le chemin de callback est masqué (`[redacted]`).
 
-### Parité et documentation
+### Écarts avec l'amendement 12B
 
-- `docs/parity/interactions.md`, section « Harnais NetCord.Services / Hosting », après
-  `harness:interaction-result` : ajouter la ligne `harness:interaction-assertions` (cible :
-  « assertions `Should…` sur `InteractionResult` (ADR 0012, amendement 12B) » ; `Fake` ✅, `Tests` ✅ ;
-  note : observation du fake sans équivalent Discord, les dix méthodes, photographie seule), mettre à
-  jour le compteur d'en-tête (✅ + 1) et, dans la note de `harness:interaction-result`, remplacer
-  « assertions dédiées (M2-14) » par le renvoi à la nouvelle ligne.
-- Ce fichier : réécrire cette section en place, au présent, sans le marqueur « à implémenter », et
-  compléter « Types et fichiers » et « Tests » ; noter tout écart avec l'amendement dans « Écarts ».
-- Hors du périmètre du `rest-implementer`, à signaler dans le rapport : le renvoi « M2-14 » de la
-  section « À implémenter » d'[`interactions.md`](interactions.md) (tenu par
-  l'`interactions-implementer`) et la ligne `assertions.md` du [`README`](README.md) de ce dossier.
+Aucun ne change une décision. Un seul détail : la rubrique `Rejected callbacks` n'a jamais de `*`
+(l'amendement le prévoyait pour un refus « retenu » ; un refus retenu rend l'assertion vraie, donc il
+n'y a pas de message où le marquer).
 
 ## À implémenter
 
@@ -311,4 +300,5 @@ liste détachée, suite paresseuse non énumérée quand le motif est refusé, �
 429), `RoutePatternTests` (une ligne par cas du tableau des motifs, `instance_id` libre),
 `AssertionMessageTests` (éléments et plafonds), `FakeDiscordAssertionExceptionTests` (interface
 nommée `IAssertionException`), support dans `AssertionTestSupport`. Ces tests ne portent pas
-`[Parity]` : ils ne prouvent aucun comportement de Discord.
+`[Parity]` : ils ne prouvent aucun comportement de Discord. Les tests de `InteractionResult` sont
+décrits dans la sous-section « Tests » des assertions sur `InteractionResult` et portent `[Parity("harness:interaction-assertions")]`.

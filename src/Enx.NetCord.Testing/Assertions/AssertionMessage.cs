@@ -21,8 +21,8 @@ internal enum RequestExpectation
 /// <remarks>The text is not a compatibility contract: it is written for the person reading a failing test.</remarks>
 internal static class AssertionMessage
 {
-    private const int MaxLinesPerSection = 10;
-    private const int MaxBodyLength = 200;
+    internal const int MaxLinesPerSection = 10;
+    internal const int MaxBodyLength = 200;
 
     /// <summary>Builds the message of a failed assertion.</summary>
     /// <param name="pattern">The resolved pattern.</param>
@@ -103,7 +103,12 @@ internal static class AssertionMessage
         }
     }
 
-    private static void AppendRequest(StringBuilder builder, int rank, RecordedRestRequest request, bool withBody)
+    /// <summary>Appends one request line: <c>#rank METHOD path[?query] -> status</c>, then the request body when asked.</summary>
+    /// <param name="builder">The message under construction.</param>
+    /// <param name="rank">The one-based rank shown.</param>
+    /// <param name="request">The recorded attempt.</param>
+    /// <param name="withBody">Whether to append the shortened request body.</param>
+    internal static void AppendRequest(StringBuilder builder, int rank, RecordedRestRequest request, bool withBody)
     {
         builder.Append(CultureInfo.InvariantCulture, $"#{rank} {request.Method} {request.Path}");
         if (request.Query.Count > 0)
@@ -140,7 +145,10 @@ internal static class AssertionMessage
                 ? value
                 : null;
 
-    private static string Shorten(string text)
+    /// <summary>Puts a text on one line and cuts it to <see cref="MaxBodyLength"/> characters, followed by an ellipsis.</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>The shortened text.</returns>
+    internal static string Shorten(string text)
     {
         var singleLine = text.Replace('\r', ' ').Replace('\n', ' ');
         return singleLine.Length <= MaxBodyLength ? singleLine : singleLine[..MaxBodyLength] + "…";
