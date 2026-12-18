@@ -64,6 +64,13 @@ internal sealed partial class FakeDiscordState
                 return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.UnknownMessage);
             }
 
+            if (input.Components is { } sentComponents
+                && MessageComponents.CheckTopLevel(EditedFlags(message, input.Flags), sentComponents) is { } componentsRefusal)
+            {
+                // The top level the stored flag allows (M2-05D): judged before the emptiness, as the field errors of phase 1 are.
+                return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.InvalidComponents) with { ComponentsRefusal = componentsRefusal };
+            }
+
             if (WouldBeEmpty(message, input))
             {
                 return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.EmptyMessage);
@@ -316,11 +323,7 @@ internal sealed partial class FakeDiscordState
             message.Components = components;
         }
 
-        if (input.Flags is { } flags)
-        {
-            message.Flags = (message.Flags & ~SuppressEmbedsFlag) | (flags & SuppressEmbedsFlag);
-        }
-
+        message.Flags = EditedFlags(message, input.Flags);
         message.Flags &= ~LoadingFlag;
         message.EditedTimestamp = now;
         var snapshot = Snapshot(message, channel.GuildId);

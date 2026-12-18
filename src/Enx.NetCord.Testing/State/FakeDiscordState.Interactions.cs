@@ -726,6 +726,14 @@ internal sealed partial class FakeDiscordState
 
         var ephemeral = (message.Flags & EphemeralFlag) != 0;
         var deferred = input.Type == InteractionCallbackKind.DeferredUpdateMessage;
+        if (!deferred
+            && input.Message is { Components: { } sentComponents } sent
+            && MessageComponents.CheckTopLevel(EditedFlags(message, sent.Flags), sentComponents) is { } componentsRefusal)
+        {
+            // The top level the stored flag allows (M2-05D): judged before the emptiness, as the field errors of phase 1 are.
+            return Refuse(interaction, input, InteractionCallbackRefusal.InvalidComponents, elapsed) with { ComponentsRefusal = componentsRefusal };
+        }
+
         if (!deferred && input.Message is { } update && WouldUpdateBeEmpty(message, update))
         {
             // As an edit through the token or the channel routes: the message would show nothing (ADR 0007, § 5, content after the edit).
@@ -774,11 +782,7 @@ internal sealed partial class FakeDiscordState
             message.Components = components;
         }
 
-        if (data.Flags is { } flags)
-        {
-            message.Flags = (message.Flags & ~SuppressEmbedsFlag) | (flags & SuppressEmbedsFlag);
-        }
-
+        message.Flags = EditedFlags(message, data.Flags);
         ApplyMentions(message, message.Content, channel.GuildId, data.AllowedMentions, repliedAuthorId: null);
         message.EditedTimestamp = now;
         var snapshot = Snapshot(message, channel.GuildId);

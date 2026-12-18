@@ -163,6 +163,12 @@ internal enum StateFailureKind
 
     /// <summary>No live invite has this code, or it expired (M4-REST-03): 404 <c>10006</c>.</summary>
     UnknownInvite,
+
+    /// <summary>
+    /// An edit sends components whose top level the stored message does not allow (M2-05D): 400 <c>50035</c> on <c>components</c> and
+    /// <c>components.N.type</c>, carried by <see cref="StateFailure.Components"/> (codes and messages are the hypotheses of phase 1, UR-098).
+    /// </summary>
+    InvalidMessageComponents,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>
@@ -175,8 +181,15 @@ internal enum StateFailureKind
 /// The values the field may take, ascending, when the message lists them (ADR 0005, amendment 05C, § 5: <c>BASE_TYPE_CHOICES</c> of a channel
 /// <c>type</c>); <c>default</c> (empty) otherwise. Only <see cref="StateFailureKind.InvalidChannelType"/> carries it.
 /// </param>
+/// <param name="Components">The refused top level of a component array, for <see cref="StateFailureKind.InvalidMessageComponents"/> only; <see langword="null"/> otherwise.</param>
 internal readonly record struct StateFailure(
-    StateFailureKind Kind, ulong ResourceId, int Limit = 0, string? Field = null, int? Index = null, EquatableArray<int> Choices = default)
+    StateFailureKind Kind,
+    ulong ResourceId,
+    int Limit = 0,
+    string? Field = null,
+    int? Index = null,
+    EquatableArray<int> Choices = default,
+    ComponentsRefusal? Components = null)
 {
     public override string ToString()
         => (Limit, Field, Index) switch

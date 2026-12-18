@@ -158,6 +158,7 @@ nouveau qui est une conversion se termine par `_TYPE_COERCE` ou `_TYPE_CONVERT`,
 et `…/{message_id}`). C'est de la phase 1 : aucune lecture d'état, un refus est un `50035` qui s'ajoute aux autres
 erreurs de champ du corps ; rien n'est créé ni édité. Le lecteur rend les composants **normalisés**
 (`MessageComponents.Normalize`, `state.md`) ou `null` quand `components` est absent, `null` ou refusé.
+Ce que le drapeau **stocké** du message décide est jugé par l'état (phase 2, « Mode »).
 
 À la création, les composants comptent pour le contrôle `50006` (un message qui n'a que des composants n'est pas
 vide) et sont toujours transmis (`[]` quand absents) ; à l'édition, absent = inchangés, `[]` ou `null` = vidés
@@ -165,18 +166,37 @@ vide) et sont toujours transmis (`[]` quand absents) ; à l'édition, absent = i
 
 ### Mode : quel premier niveau
 
-`ComponentValidation.ModeOf(flags, creating)` choisit `ComponentMode` d'après le `flags` **du corps** (callback :
+`ComponentValidation.ModeOf(flags, creating)` rend un `ComponentMode?` d'après le `flags` **du corps** (callback :
 `data.flags`) :
 
 | Mode | Quand | Premier niveau |
 | --- | --- | --- |
 | `V2` | `flags` porte `IS_COMPONENTS_V2` (`1 << 15`) | types 1, 9, 10, 12, 13, 14, 17 (la liste de la spec) ; 40 composants **au total**, enfants compris |
 | `Legacy` | création (`POST …/messages`, callbacks 4 et 5, followup) sans le drapeau | rangées (type 1) seulement, **5 au plus** |
-| `Unknown` | édition (`PATCH …/messages`, callback 7, `PATCH` d'un message de webhook) sans le drapeau | les types de `V2` ; ni la limite de 5 rangées ni « rangées seulement » ne sont jugées |
+| `null` | édition (`PATCH …/messages`, callback 7, `PATCH` d'un message de webhook) sans le drapeau | le drapeau **stocké** décide : la phase 1 lit la structure de chaque composant, accepte les types de premier niveau de l'un ou l'autre mode et ne juge aucune taille ; l'état juge le premier niveau |
 
-`Unknown` existe parce que Discord ne permet pas de retirer le drapeau : l'état du message le décide, et la phase 1
-ne le lit pas. Une édition sans `flags` d'un message hérité qui enverrait six rangées est donc acceptée. À
-implémenter (M2-05D) : jugement de la limite par l'état (`EditMessage`, avec le drapeau stocké).
+**Phase 2 (M2-05D).** Discord ne permet pas de retirer `IS_COMPONENTS_V2` (`components/reference.mdx`, « Once a message
+has been sent with this flag, it can't be removed ») : un message en V2 le reste, et une édition peut le **poser**
+(`message.mdx`, Edit Message). Le drapeau est stocké (`state.md`, « Drapeaux d'une édition ») ; l'opération d'état
+d'une édition juge les composants envoyés avec les drapeaux **après** l'édition par
+`MessageComponents.CheckTopLevel`, avant l'emptiness (`50006`) et avant toute écriture :
+
+| Drapeau du message après l'édition | Refus |
+| --- | --- |
+| absent (classique) | plus de 5 composants au premier niveau ; un composant qui n'est pas une rangée (type ≠ 1) |
+| `IS_COMPONENTS_V2` | plus de 40 composants en tout, nichés compris |
+
+Les routes concernées : `PATCH …/messages/{message_id}` (`EditMessage`, `StateFailureKind.InvalidMessageComponents`,
+`DiscordError.FromStateFailure`), le callback 7 (`InteractionCallbackRefusal.InvalidComponents`, `UpdateSourceMessage`) et
+`PATCH …/messages/@original` ou `{message_id}` d'un jeton (`InteractionWebhookRefusal.InvalidComponents`). Les erreurs sont
+**les mêmes** que celles de la phase 1 pour le mode que le message a en fait, par une seule fonction
+(`ComponentValidation.AddTopLevelRefusal`, `DiscordError.InvalidMessageComponents`) : `components` `BASE_TYPE_MAX_LENGTH`
+« Must be 5 or fewer in length. » (ou 40), `components.N.type` `UNION_TYPE_CHOICES` « Value of field "type" must be one of
+(1,). » pour **chaque** composant de premier niveau qui n'est pas une rangée ; sous `data` pour le callback. Le refus d'un
+callback 7 ne commit rien, est gardé avec l'interaction (`RejectedCallbacks`) et laisse l'interaction répondable. Quand la
+requête envoie `IS_COMPONENTS_V2` elle-même (mode `V2` en phase 1) ou crée le message, le premier niveau est déjà jugé en phase 1 ; la
+phase 2 ne rejuge que ce que la phase 1 ne pouvait pas savoir. Les bornes (`MaxActionRows`, `MaxComponents`) vivent dans
+`MessageComponents` (`State/`) pour ne pas être comptées deux fois.
 
 ### Règles
 
@@ -228,7 +248,8 @@ chemin, ni leur ordre. Le fake implémente ce qui suit, à confirmer par le test
 | `min_values` > `max_values` | `SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES` à `min_values` |
 | plus de 5 rangées héritées | `BASE_TYPE_MAX_LENGTH` « Must be 5 or fewer in length. » à `components` |
 | plus de 40 composants V2 en tout | `BASE_TYPE_MAX_LENGTH` « Must be 40 or fewer in length. » à `components` |
-| édition sans `flags` | les deux formes de premier niveau passent (`ComponentMode.Unknown`) |
+| édition sans `flags` | phase 1 : le premier niveau n'est pas jugé (mode `null`) ; phase 2 : jugé par l'état avec le drapeau stocké, mêmes codes que la phase 1 (hypothèse : Discord rend les mêmes erreurs de champ quelle que soit l'étape qui les décide) |
+| `IS_COMPONENTS_V2` posé par une édition | accepté (documenté), non retirable ; l'édition qui le pose n'est pas jugée sur `content`/`embeds`/`poll` (M2-06) |
 | composants d'un callback 5 | jugés (`50035` sous `data.components…`) bien que `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE` les ignore ensuite ; Discord les ignore peut-être sans les juger |
 | composants refusés dans un callback | `50035` sous `data.components…` ; l'interaction reste sans réponse et accepte la suivante (le refus d'une interaction connue est gardé comme les autres, voir `interactions.md`) |
 

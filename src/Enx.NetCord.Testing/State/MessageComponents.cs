@@ -4,6 +4,18 @@ using System.Text.Json;
 namespace Enx.NetCord.Testing.State;
 
 /// <summary>
+/// The refusal of the top level of the components of a message the structure check of phase 1 could not judge because it depends on the stored
+/// message (M2-05D): an edit that does not send <c>flags</c> reaches a message whose <c>IS_COMPONENTS_V2</c> flag only the state knows.
+/// </summary>
+/// <param name="Count">
+/// The number of top-level components of a message that is not Components V2 (action rows), or of all the components of one that is, when it is above
+/// <paramref name="Max"/>; otherwise zero.
+/// </param>
+/// <param name="Max">The bound <paramref name="Count"/> exceeds: <see cref="MessageComponents.MaxActionRows"/> or <see cref="MessageComponents.MaxComponents"/>.</param>
+/// <param name="NotRowIndexes">The indexes of the top-level components of a message that is not Components V2 which are not action rows, ascending.</param>
+internal readonly record struct ComponentsRefusal(int Count, int Max, EquatableArray<int> NotRowIndexes);
+
+/// <summary>
 /// The components of a message, as the state keeps them (M2-05): a detached JSON array, the one the bot sent, normalized as Discord answers
 /// it (<c>components/reference.mdx</c>, "Anatomy of a Component"): every component gets an <c>id</c>, generated in document order (a parent
 /// before its children) when it is absent or <c>0</c>, never reusing an <c>id</c> the message already has; a select menu without
@@ -13,6 +25,15 @@ namespace Enx.NetCord.Testing.State;
 /// </summary>
 internal static class MessageComponents
 {
+    /// <summary>The <c>IS_COMPONENTS_V2</c> message flag, <c>1 &lt;&lt; 15</c>: once a message has it, no edit removes it.</summary>
+    internal const int ComponentsV2Flag = 1 << 15;
+
+    /// <summary>The maximum number of action rows of a message that is not Components V2.</summary>
+    internal const int MaxActionRows = 5;
+
+    /// <summary>The maximum number of components of a Components V2 message, nested ones included.</summary>
+    internal const int MaxComponents = 40;
+
     internal const int ActionRow = 1;
     internal const int Button = 2;
     internal const int StringSelect = 3;
@@ -58,6 +79,44 @@ internal static class MessageComponents
     /// <param name="components">The array, or <see langword="null"/>.</param>
     /// <returns><see langword="true"/> when it is a non-empty array.</returns>
     internal static bool HasAny(JsonElement? components) => components is { ValueKind: JsonValueKind.Array } array && array.GetArrayLength() > 0;
+
+    /// <summary>
+    /// Judges the top level of the components an edit sends against the flags the message will have (M2-05D): a message that is not Components V2
+    /// takes action rows only, five at most; a Components V2 message takes 40 components in all. The same rule, with the same bounds, as the
+    /// structure check of phase 1 (<c>ComponentValidation</c>) applies when the request itself sends <c>IS_COMPONENTS_V2</c>.
+    /// </summary>
+    /// <param name="flags">The flags of the message after the edit: the stored ones plus the <c>IS_COMPONENTS_V2</c> bit the edit sets.</param>
+    /// <param name="components">The normalized components the edit sends.</param>
+    /// <returns>The refusal, or <see langword="null"/> when the top level is allowed.</returns>
+    internal static ComponentsRefusal? CheckTopLevel(int flags, JsonElement components)
+    {
+        if (components.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        if ((flags & ComponentsV2Flag) != 0)
+        {
+            var total = Enumerate(components).Count();
+            return total > MaxComponents ? new ComponentsRefusal(total, MaxComponents, default) : null;
+        }
+
+        var notRows = new List<int>();
+        var index = 0;
+        foreach (var component in components.EnumerateArray())
+        {
+            if (TypeOf(component) != ActionRow)
+            {
+                notRows.Add(index);
+            }
+
+            index++;
+        }
+
+        var rows = components.GetArrayLength();
+        var count = rows > MaxActionRows ? rows : 0;
+        return count == 0 && notRows.Count == 0 ? null : new ComponentsRefusal(count, MaxActionRows, EquatableArray<int>.From(notRows));
+    }
 
     /// <summary>
     /// Normalizes a component array as Discord answers it: an <c>id</c> for every component (document order, skipping the IDs already used),

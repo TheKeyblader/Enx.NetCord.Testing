@@ -271,6 +271,21 @@ internal sealed class DiscordError
         return errors.Add(path, "CHANNEL_NAME_INVALID", "Channel name cannot be \"\"");
     }
 
+    /// <summary>
+    /// 400 <c>50035</c> on <c>components</c> (<c>data.components</c> for a callback): an edit sends a top level the stored message does not allow, a sixth
+    /// action row or a component that is not an action row on a message that is not Components V2, more than 40 components on one that is. The
+    /// codes and messages are those of phase 1 (<see cref="ComponentValidation"/>, hypotheses: UR-098).
+    /// </summary>
+    /// <param name="refusal">The refusal, <see cref="MessageComponents.CheckTopLevel"/>.</param>
+    /// <param name="inData">Whether the components are the <c>data</c> of a callback rather than the body.</param>
+    /// <returns>The error.</returns>
+    public static DiscordError InvalidMessageComponents(ComponentsRefusal refusal, bool inData = false)
+    {
+        var errors = new FormErrors();
+        ComponentValidation.AddTopLevelRefusal(inData ? errors.Scope("data") : errors, "components", refusal);
+        return InvalidFormBody(errors);
+    }
+
     /// <summary>400 <c>50035</c> on <c>parent_id</c>: the parent does not exist in the guild. The field code and message are hypotheses (the message is reported by a third party).</summary>
     /// <param name="index">The index of the offending entry of a batch (<c>PATCH /guilds/{guild_id}/channels</c>), or <see langword="null"/> for a single channel.</param>
     /// <returns>The error.</returns>
@@ -511,6 +526,8 @@ internal sealed class DiscordError
             StateFailureKind.InvalidCommandDescription => InvalidCommandDescription(),
             StateFailureKind.CommandTooLarge => CommandTooLarge(),
             StateFailureKind.MaxDailyApplicationCommandCreates => MaxDailyApplicationCommandCreates(),
+            StateFailureKind.InvalidMessageComponents => InvalidMessageComponents(
+                failure.Components ?? throw new InvalidOperationException("An InvalidMessageComponents failure carries its refusal.")),
 
             // Hypotheses, see docs/parity/errors.md: the codes of these field errors are not documented by Discord.
             StateFailureKind.InvalidChannelType => InvalidChannelType(failure.Choices),

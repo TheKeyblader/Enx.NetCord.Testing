@@ -15,8 +15,9 @@ internal static class InteractionCallbackRefusals
     /// <summary>Gets the catalog error of a refusal: the body of the REST route's answer.</summary>
     /// <param name="refusal">The refusal.</param>
     /// <param name="allowedTypes">The callback types the interaction type allows, for <see cref="InteractionCallbackRefusal.CallbackTypeNotAllowed"/>.</param>
+    /// <param name="components">What the state refused of the components, for <see cref="InteractionCallbackRefusal.InvalidComponents"/>.</param>
     /// <returns>The error.</returns>
-    public static DiscordError ToError(InteractionCallbackRefusal refusal, ImmutableArray<int> allowedTypes) => refusal switch
+    public static DiscordError ToError(InteractionCallbackRefusal refusal, ImmutableArray<int> allowedTypes, ComponentsRefusal? components = null) => refusal switch
     {
         InteractionCallbackRefusal.UnknownInteraction or InteractionCallbackRefusal.Expired => DiscordError.UnknownInteraction(),
         InteractionCallbackRefusal.AlreadyAcknowledged => DiscordError.InteractionAlreadyAcknowledged(),
@@ -24,6 +25,9 @@ internal static class InteractionCallbackRefusals
         InteractionCallbackRefusal.UnknownMessage => DiscordError.UnknownMessage(),
         InteractionCallbackRefusal.UnknownChannel => DiscordError.UnknownChannel(),
         InteractionCallbackRefusal.EmptyMessage => DiscordError.EmptyMessage(),
+        InteractionCallbackRefusal.InvalidComponents => DiscordError.InvalidMessageComponents(
+            components ?? throw new ArgumentNullException(nameof(components), "An InvalidComponents refusal carries its detail."),
+            inData: true),
         _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, "Unknown refusal."),
     };
 
@@ -32,6 +36,12 @@ internal static class InteractionCallbackRefusals
     /// <returns>The status and code.</returns>
     public static (HttpStatusCode Status, int Code) StatusOf(InteractionCallbackRefusal refusal)
     {
+        // The detail of the components is not kept with the refusal: status and code do not depend on it.
+        if (refusal == InteractionCallbackRefusal.InvalidComponents)
+        {
+            return (HttpStatusCode.BadRequest, 50035);
+        }
+
         var error = ToError(refusal, []);
         return (error.Status, error.Code);
     }
