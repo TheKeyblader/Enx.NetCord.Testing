@@ -3,6 +3,7 @@ using System.Text.Json;
 using Enx.NetCord.Testing.Rest;
 using Enx.NetCord.Testing.Serialization;
 using Xunit;
+using ComponentsRefusal = Enx.NetCord.Testing.State.ComponentsRefusal;
 using StateComponents = Enx.NetCord.Testing.State.MessageComponents;
 
 namespace Enx.NetCord.Testing.Tests.Rest.Validation;
@@ -435,8 +436,38 @@ public sealed class ComponentValidationTests
         using var document = JsonDocument.Parse(Array(RowOf(Button("a")), Text(), $$"""{"type":17,"components":[{{Text()}}]}"""));
         var components = document.RootElement;
 
-        Assert.Equal(new[] { 1, 2 }, StateComponents.CheckTopLevel(0, components)!.Value.NotRowIndexes);
+        Assert.Equal(new[] { 1, 2 }, StateComponents.CheckTopLevel(0, components)!.Value.NotAllowedIndexes);
+        Assert.False(StateComponents.CheckTopLevel(0, components)!.Value.IsV2);
         Assert.Null(StateComponents.CheckTopLevel(StateComponents.ComponentsV2Flag, components));
         Assert.Null(StateComponents.CheckTopLevel(0, JsonDocument.Parse("[]").RootElement));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void ReadMessageComponents_NoModeAndATypeNoModeAllowsAtTheTopLevel_IsLeftToTheState()
+    {
+        // A button or an unknown type at the top level: neither mode takes it, so the list of the error depends on the stored message (M2-05D).
+        var components = Array(Button("a"), """{"type":99}""", RowOf(Button("b")));
+
+        Assert.Empty(Errors(components, mode: null));
+        Assert.Equal(["components.0.type=UNION_TYPE_CHOICES", "components.1.type=UNION_TYPE_CHOICES"], Errors(components));
+
+        using var document = JsonDocument.Parse(components);
+        var legacy = Assert.NotNull(StateComponents.CheckTopLevel(0, document.RootElement));
+        var v2 = Assert.NotNull(StateComponents.CheckTopLevel(StateComponents.ComponentsV2Flag, document.RootElement));
+        Assert.Equal(new[] { 0, 1 }, legacy.NotAllowedIndexes);
+        Assert.Equal(new[] { 0, 1 }, v2.NotAllowedIndexes);
+        Assert.True(v2.IsV2);
+
+        string Message(ComponentsRefusal refusal)
+        {
+            var errors = new FormErrors();
+            ComponentValidation.AddTopLevelRefusal(errors, "components", refusal);
+            return errors.Root.GetOrAddChild("components").GetOrAddChild("0").GetOrAddChild("type").Errors[0].Message;
+        }
+
+        Assert.Equal("""Value of field "type" must be one of (1,).""", Message(legacy));
+        Assert.Equal("""Value of field "type" must be one of (1, 9, 10, 12, 13, 14, 17).""", Message(v2));
     }
 }

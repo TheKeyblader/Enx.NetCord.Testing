@@ -173,7 +173,7 @@ vide) et sont toujours transmis (`[]` quand absents) ; à l'édition, absent = i
 | --- | --- | --- |
 | `V2` | `flags` porte `IS_COMPONENTS_V2` (`1 << 15`) | types 1, 9, 10, 12, 13, 14, 17 (la liste de la spec) ; 40 composants **au total**, enfants compris |
 | `Legacy` | création (`POST …/messages`, callbacks 4 et 5, followup) sans le drapeau | rangées (type 1) seulement, **5 au plus** |
-| `null` | édition (`PATCH …/messages`, callback 7, `PATCH` d'un message de webhook) sans le drapeau | le drapeau **stocké** décide : la phase 1 lit la structure de chaque composant, accepte les types de premier niveau de l'un ou l'autre mode et ne juge aucune taille ; l'état juge le premier niveau |
+| `null` | édition (`PATCH …/messages`, callback 7, `PATCH` d'un message de webhook) sans le drapeau | le drapeau **stocké** décide : la phase 1 lit la structure de chaque composant de premier niveau dont le type est dans la liste V2, **ne juge ni la taille ni le type** du premier niveau (un type que la liste V2 ne nomme pas n'est pas lu) ; l'état juge le premier niveau |
 
 **Phase 2 (M2-05D).** Discord ne permet pas de retirer `IS_COMPONENTS_V2` (`components/reference.mdx`, « Once a message
 has been sent with this flag, it can't be removed ») : un message en V2 le reste, et une édition peut le **poser**
@@ -183,8 +183,12 @@ d'une édition juge les composants envoyés avec les drapeaux **après** l'édit
 
 | Drapeau du message après l'édition | Refus |
 | --- | --- |
-| absent (classique) | plus de 5 composants au premier niveau ; un composant qui n'est pas une rangée (type ≠ 1) |
-| `IS_COMPONENTS_V2` | plus de 40 composants en tout, nichés compris |
+| absent (classique) | plus de 5 composants au premier niveau ; un composant qui n'est pas une rangée (type ≠ 1) : `UNION_TYPE_CHOICES` avec la liste `(1,)` |
+| `IS_COMPONENTS_V2` | plus de 40 composants en tout, nichés compris ; un composant de premier niveau dont le type n'est pas dans la liste V2 (un bouton, un type inconnu) : `UNION_TYPE_CHOICES` avec `(1, 9, 10, 12, 13, 14, 17)` |
+
+La liste que nomme le message d'erreur est donc celle du mode **réel** du message (`ComponentsRefusal.IsV2`), que la phase 1 ne
+connaît pas ; les listes de types (`MessageComponents.LegacyTopLevel`, `V2TopLevel`) vivent dans `State/` et sont lues par
+`ComponentValidation`.
 
 Les routes concernées : `PATCH …/messages/{message_id}` (`EditMessage`, `StateFailureKind.InvalidMessageComponents`,
 `DiscordError.FromStateFailure`), le callback 7 (`InteractionCallbackRefusal.InvalidComponents`, `UpdateSourceMessage`) et
@@ -249,7 +253,9 @@ chemin, ni leur ordre. Le fake implémente ce qui suit, à confirmer par le test
 | plus de 5 rangées héritées | `BASE_TYPE_MAX_LENGTH` « Must be 5 or fewer in length. » à `components` |
 | plus de 40 composants V2 en tout | `BASE_TYPE_MAX_LENGTH` « Must be 40 or fewer in length. » à `components` |
 | édition sans `flags` | phase 1 : le premier niveau n'est pas jugé (mode `null`) ; phase 2 : jugé par l'état avec le drapeau stocké, mêmes codes que la phase 1 (hypothèse : Discord rend les mêmes erreurs de champ quelle que soit l'étape qui les décide) |
-| `IS_COMPONENTS_V2` posé par une édition | accepté (documenté), non retirable ; l'édition qui le pose n'est pas jugée sur `content`/`embeds`/`poll` (M2-06) |
+| `IS_COMPONENTS_V2` posé par une édition | accepté (documenté), non retirable |
+| `PATCH {"flags":32768}` seul sur un message qui a encore `content`, `embeds`, `sticker_ids` ou `poll` | **accepté et stocké** (`EditedFlags`) ; Discord le refuse (`message.mdx` : ces champs « must have their values reset to empty », sinon `400`) ; code d'erreur inconnu, **renvoyé à M2-06** |
+| `PATCH {"flags":32768}` seul par le bot sur le message **d'un autre auteur** | accepté : ne changer que `flags` échappe à `50005` (`CannotEditOtherAuthor`) et à l'emptiness, comme `SUPPRESS_EMBEDS` ; Discord le refuserait vraisemblablement (même règle de contenu non vidé, et `MANAGE_MESSAGES` non calculé) ; **renvoyé à M2-06** |
 | composants d'un callback 5 | jugés (`50035` sous `data.components…`) bien que `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE` les ignore ensuite ; Discord les ignore peut-être sans les juger |
 | composants refusés dans un callback | `50035` sous `data.components…` ; l'interaction reste sans réponse et accepte la suivante (le refus d'une interaction connue est gardé comme les autres, voir `interactions.md`) |
 

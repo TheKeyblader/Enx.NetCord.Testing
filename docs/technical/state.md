@@ -1060,12 +1060,15 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   can only be set » ; `components/reference.mdx` : une fois posé, il ne s'enlève pas) ; les autres bits sont
   ignorés, sans erreur. Le bit est stocké dans `MessageEntity.Flags` avec les autres, à la création (réponse 4,
   followup, `POST …/messages`, qui l'acceptent) comme à l'édition. L'édition qui pose le drapeau n'est pas
-  jugée sur son `content`, ses `embeds` ni son `poll` (M2-06).
+  jugée sur son `content`, ses `embeds`, ses `sticker_ids` ni son `poll`, ni sur l'auteur du message quand
+  elle ne change que `flags` (hypothèses de `rest-validation.md`, « Hypothèses de la structure des composants » ;
+  M2-06).
 - **Premier niveau des composants d'une édition** (M2-05D) : la phase 1 ne sait pas, pour une édition sans
   `flags`, si le message est en Components V2 ; l'état juge avec **les drapeaux après l'édition** (stockés plus le
   bit que l'édition pose) par `MessageComponents.CheckTopLevel(flags, composants)`, avant l'emptiness et avant
-  toute écriture : message classique ⇒ rangées seulement (type 1) et 5 au plus ; V2 ⇒ 40 composants **en tout**
-  (nichés compris, comme `ComponentValidation`). La règle rend un `ComponentsRefusal(Count, Max, NotRowIndexes)` ;
+  toute écriture : message classique ⇒ rangées seulement (type 1) et 5 au plus ; V2 ⇒ types de la liste V2 et 40
+  composants **en tout** (nichés compris, comme `ComponentValidation`). La règle rend un
+  `ComponentsRefusal(Count, Max, NotAllowedIndexes, IsV2)` (`IsV2` choisit la liste de types que le message d'erreur nomme) ;
   `StateFailure.Components` le porte (`StateFailureKind.InvalidMessageComponents`), `InteractionCallbackOutcome`
   et `InteractionWebhookOutcome` aussi (`ComponentsRefusal`, refus `InvalidComponents`). Les bornes
   (`MaxActionRows`, `MaxComponents`, `ComponentsV2Flag`) vivent dans `MessageComponents` et sont lues par

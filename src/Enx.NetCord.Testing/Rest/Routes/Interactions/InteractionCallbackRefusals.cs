@@ -12,6 +12,9 @@ namespace Enx.NetCord.Testing.Rest.Routes.Interactions;
 /// </remarks>
 internal static class InteractionCallbackRefusals
 {
+    // A refusal of the top level, to read the status and code of an InvalidComponents refusal from the catalog.
+    private static readonly ComponentsRefusal StatusProbe = new(MessageComponents.MaxActionRows + 1, MessageComponents.MaxActionRows, default, false);
+
     /// <summary>Gets the catalog error of a refusal: the body of the REST route's answer.</summary>
     /// <param name="refusal">The refusal.</param>
     /// <param name="allowedTypes">The callback types the interaction type allows, for <see cref="InteractionCallbackRefusal.CallbackTypeNotAllowed"/>.</param>
@@ -36,13 +39,8 @@ internal static class InteractionCallbackRefusals
     /// <returns>The status and code.</returns>
     public static (HttpStatusCode Status, int Code) StatusOf(InteractionCallbackRefusal refusal)
     {
-        // The detail of the components is not kept with the refusal: status and code do not depend on it.
-        if (refusal == InteractionCallbackRefusal.InvalidComponents)
-        {
-            return (HttpStatusCode.BadRequest, 50035);
-        }
-
-        var error = ToError(refusal, []);
+        // The detail of the components is not kept with the refusal: status and code do not depend on it, any refusal of the catalog's error will do.
+        var error = ToError(refusal, [], StatusProbe);
         return (error.Status, error.Code);
     }
 }

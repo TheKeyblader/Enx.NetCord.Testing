@@ -12,8 +12,12 @@ namespace Enx.NetCord.Testing.State;
 /// <paramref name="Max"/>; otherwise zero.
 /// </param>
 /// <param name="Max">The bound <paramref name="Count"/> exceeds: <see cref="MessageComponents.MaxActionRows"/> or <see cref="MessageComponents.MaxComponents"/>.</param>
-/// <param name="NotRowIndexes">The indexes of the top-level components of a message that is not Components V2 which are not action rows, ascending.</param>
-internal readonly record struct ComponentsRefusal(int Count, int Max, EquatableArray<int> NotRowIndexes);
+/// <param name="NotAllowedIndexes">
+/// The indexes of the top-level components whose type the message does not take, ascending: not an action row for a message that is not Components V2,
+/// not one of <see cref="MessageComponents.V2TopLevel"/> for one that is.
+/// </param>
+/// <param name="IsV2">Whether the message is Components V2: it chooses the list of types the error names.</param>
+internal readonly record struct ComponentsRefusal(int Count, int Max, EquatableArray<int> NotAllowedIndexes, bool IsV2);
 
 /// <summary>
 /// The components of a message, as the state keeps them (M2-05): a detached JSON array, the one the bot sent, normalized as Discord answers
@@ -33,6 +37,12 @@ internal static class MessageComponents
 
     /// <summary>The maximum number of components of a Components V2 message, nested ones included.</summary>
     internal const int MaxComponents = 40;
+
+    /// <summary>The top-level types of a message that is not Components V2: action rows.</summary>
+    internal static readonly int[] LegacyTopLevel = [1];
+
+    /// <summary>The top-level types of a Components V2 message (the list of the spec).</summary>
+    internal static readonly int[] V2TopLevel = [1, 9, 10, 12, 13, 14, 17];
 
     internal const int ActionRow = 1;
     internal const int Button = 2;
@@ -95,27 +105,25 @@ internal static class MessageComponents
             return null;
         }
 
-        if ((flags & ComponentsV2Flag) != 0)
-        {
-            var total = Enumerate(components).Count();
-            return total > MaxComponents ? new ComponentsRefusal(total, MaxComponents, default) : null;
-        }
-
-        var notRows = new List<int>();
+        var isV2 = (flags & ComponentsV2Flag) != 0;
+        var allowed = isV2 ? V2TopLevel : LegacyTopLevel;
+        var notAllowed = new List<int>();
         var index = 0;
         foreach (var component in components.EnumerateArray())
         {
-            if (TypeOf(component) != ActionRow)
+            if (TypeOf(component) is not { } type || Array.IndexOf(allowed, type) < 0)
             {
-                notRows.Add(index);
+                notAllowed.Add(index);
             }
 
             index++;
         }
 
-        var rows = components.GetArrayLength();
-        var count = rows > MaxActionRows ? rows : 0;
-        return count == 0 && notRows.Count == 0 ? null : new ComponentsRefusal(count, MaxActionRows, EquatableArray<int>.From(notRows));
+        // Legacy: the action rows are the top level; V2: every component counts, nested ones included.
+        var size = isV2 ? Enumerate(components).Count() : components.GetArrayLength();
+        var max = isV2 ? MaxComponents : MaxActionRows;
+        var count = size > max ? size : 0;
+        return count == 0 && notAllowed.Count == 0 ? null : new ComponentsRefusal(count, max, EquatableArray<int>.From(notAllowed), isV2);
     }
 
     /// <summary>

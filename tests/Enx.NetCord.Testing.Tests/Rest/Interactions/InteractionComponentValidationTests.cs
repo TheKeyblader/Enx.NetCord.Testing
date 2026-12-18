@@ -338,7 +338,7 @@ public sealed class InteractionComponentValidationTests
         RestException? sixRows = null;
         RestException? text = null;
 
-        await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
+        var result = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
             async i =>
             {
                 sixRows = await Assert.ThrowsAsync<RestException>(
@@ -351,6 +351,9 @@ public sealed class InteractionComponentValidationTests
 
         AssertRefused(sixRows!, "BASE_TYPE_MAX_LENGTH", "data", "components");
         AssertRefused(text!, "UNION_TYPE_CHOICES", "data", "components", "0", "type");
+
+        // Both refusals were decided by the state: status and code come from the catalog (InteractionCallbackRefusals.StatusOf).
+        Assert.Equal([(400, 50035), (400, 50035)], result.RejectedCallbacks.Select(r => ((int)r.StatusCode, r.ErrorCode)));
         var read = await rest.GetMessageAsync(channel, panel, cancellationToken: Ct);
         Assert.Equal("confirm", Assert.IsType<Button>(Assert.Single(Assert.IsType<ActionRow>(Assert.Single(read.Components)).Components)).CustomId);
         Assert.Null(read.EditedAt);

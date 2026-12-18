@@ -288,10 +288,16 @@ public sealed class MessageComponentValidationTests
         var text = await SendRawFailingAsync(
             rest, HttpMethod.Patch, FormattableStringFactory.Create(route), """{"components":[{"type":10,"content":"hello"}]}""");
         var rows = await SendRawFailingAsync(rest, HttpMethod.Patch, FormattableStringFactory.Create(route), $$"""{"components":[{{sixRows}}]}""");
+        var topButton = await SendRawFailingAsync(
+            rest, HttpMethod.Patch, FormattableStringFactory.Create(route), """{"components":[{"type":2,"style":1,"custom_id":"a"}]}""");
 
         AssertRefused(button, "BASE_TYPE_REQUIRED", "components", "0", "components", "0", "custom_id");
         AssertRefused(text, "UNION_TYPE_CHOICES", "components", "0", "type");
         AssertRefused(rows, "BASE_TYPE_MAX_LENGTH", "components");
+
+        // A type that no mode takes at the top level is named with the list of the message's real mode: action rows for this classic message.
+        AssertRefused(topButton, "UNION_TYPE_CHOICES", "components", "0", "type");
+        Assert.Equal("""Value of field "type" must be one of (1,).""", Assert.Single(FieldErrors(topButton, "components", "0", "type")).Message);
         var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
         Assert.Equal("confirm", Assert.IsType<Button>(Assert.Single(Assert.IsType<ActionRow>(Assert.Single(read.Components)).Components)).CustomId);
         Assert.Null(read.EditedAt);
@@ -349,6 +355,9 @@ public sealed class MessageComponentValidationTests
         Assert.Equal(6, rows.RootElement.GetProperty("components").GetArrayLength());
         AssertRefused(tooMany, "BASE_TYPE_MAX_LENGTH", "components");
         AssertRefused(button, "UNION_TYPE_CHOICES", "components", "0", "type");
+        Assert.Equal(
+            """Value of field "type" must be one of (1, 9, 10, 12, 13, 14, 17).""",
+            Assert.Single(FieldErrors(button, "components", "0", "type")).Message);
         Assert.Equal(32768, cleared.RootElement.GetProperty("flags").GetInt32() & 32768);
         var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
         Assert.True(read.Flags.HasFlag(MessageFlags.IsComponentsV2));

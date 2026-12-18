@@ -298,7 +298,7 @@ public sealed class DiscordErrorTests
     public void FromStateFailure_InvalidMessageComponents_CarriesTheRefusalOfTheTopLevel()
     {
         // M2-05D: the codes and messages are those of phase 1 (hypotheses, UR-098).
-        var refusal = new ComponentsRefusal(6, 5, EquatableArray<int>.From([2]));
+        var refusal = new ComponentsRefusal(6, 5, EquatableArray<int>.From([2]), IsV2: false);
 
         var error = DiscordError.FromStateFailure(new StateFailure(StateFailureKind.InvalidMessageComponents, 1, Components: refusal));
 
