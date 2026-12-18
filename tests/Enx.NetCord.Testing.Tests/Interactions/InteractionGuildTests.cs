@@ -209,6 +209,22 @@ public sealed class InteractionGuildTests
 
     [Fact]
     [Parity("field:guild-context")]
+    public async Task ProjectInteractionGuild_UnknownGuildOrGuildWithoutTheBot_ReturnsNull()
+    {
+        await using var discord = FakeDiscord.Create();
+        var joined = discord.Seed.Guild("Joined");
+        var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
+        var left = discord.Seed.Guild("Left");
+        left.RemoveMember(discord.ApplicationId);
+
+        Assert.Equal(joined.Id, discord.State.ProjectInteractionGuild(joined.Id)!.Guild.Id);
+        Assert.Null(discord.State.ProjectInteractionGuild(elsewhere.Id));
+        Assert.Null(discord.State.ProjectInteractionGuild(left.Id));
+        Assert.Null(discord.State.ProjectInteractionGuild(ulong.MaxValue));
+    }
+
+    [Fact]
+    [Parity("field:guild-context")]
     public async Task ExecuteAsync_GuildOfTheCache_ActsOnTheFakeThroughTheInteractionClient()
     {
         await using var discord = FakeDiscord.Create();

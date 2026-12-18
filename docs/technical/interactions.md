@@ -554,7 +554,7 @@ Aucun ne change une décision.
 | noms des champs `With…` de `ModalSubmitRequest` ; `ModalSubmit(opened)` exige un callback 9 | décision du fake (API publique) | à revoir (UR-090) |
 | un modal affiché peut être soumis plusieurs fois | choix du fake (Discord laisse resoumettre après un échec) | — |
 | `Interaction.Guild` : guilde du cache en transport `Gateway`, `null` en `Http` | source NetCord (`Interaction.CreateFromJson` avec cache, `HttpInteractionFactory`) | — |
-| guilde du cache = `GUILD_CREATE` d'une session aux intents par défaut de NetCord (`members` : le bot seul), projetée à l'exécution | décision du fake (la voie directe n'a pas de session) ; forme du `GUILD_CREATE` observée | UR-002 |
+| guilde du cache = `GUILD_CREATE` d'une session aux intents par défaut de NetCord (`members` : le bot seul), projetée à l'exécution | décision du fake (la voie directe n'a pas de session), forme fixe à revoir (UR-099) ; seul `members` sans `GUILD_PRESENCES` (le bot seul) est observé (UR-002), pas le choix de ces intents | UR-099, UR-002 |
 | `RadioGroup` sans choix : `value: null` écrit ; champ omis d'un modal = ce que le modal montre | docs (« or null ») ; défauts : hypothèse | — |
 
 ## À implémenter
