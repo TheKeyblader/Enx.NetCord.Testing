@@ -1132,14 +1132,6 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : ne pas dispatcher au bot ses propres gestes (filtre par auteur dans la traduction), tests et notes de `gateway.md` citant UR-089.
 - **Réponse** : _(à remplir)_
 
-### UR-090 — API publique des composants et des modals soumis (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M2-05 (`feat/M2-05`, `bd5a8b2`) ; [ADR 0007](adr/0007-interaction-model.md)
-- **Concerne** : `discord.Interactions.Button/StringMenu/UserMenu/RoleMenu/MentionableMenu/ChannelMenu/ModalSubmit`, `ModalSubmitRequest` ; `interaction:3/*`, `interaction:5`, `rule:modal-origin`
-- **Hypothèse / décision** : signatures de l'ADR 0007 pour les builders ; noms hors ADR choisis pour les champs d'un modal : `WithUsers`, `WithRoles`, `WithMentionables`, `WithChannels`, `WithFile` (appel répété = fichier de plus), `WithRadioGroup(customId, string?)`, `WithCheckboxGroup`, `WithCheckbox`. `ModalSubmit(opened)` exige un callback 9 accepté (reprend utilisateur, salon, locale, message d'origine, contrôle les champs) ; `ModalSubmit(customId, user, channel)` reste libre (chaque champ enveloppé dans un `Label`) ; un même modal peut être soumis plusieurs fois.
-- **Réponse** : _(à remplir : valider ou demander un changement de noms / de règle)_
-
 ### UR-091 — Composants : `id` attribués, champs renvoyés, callbacks 4 et 7 (`test-manuel`)
 
 - **Statut** : Ouvert
@@ -1162,22 +1154,6 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : retirer le champ du fake, signaler à NetCord que `GUILD_UPDATE` est perdu (tâche `PAR-SEAM-*`), tests et note citant UR-092.
 - **Réponse** : _(à remplir)_
 
-### UR-093 — Amendements 09C, 06B et 15E posés « Accepté » sans tour de validation (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : lot M3-01C (merge `8c278cb`) ; [ADR 0009](adr/0009-gateway-fake.md) amendement 09C, [ADR 0006](adr/0006-wire-serialization.md) amendement 06B, [ADR 0015](adr/0015-real-discord-probe-tool.md) amendement 15E
-- **Concerne** : statut des trois amendements ; `GatewayJsonContext` (reste dans `Gateway/`, un contexte de sérialisation par transport) ; règle fail-closed des dispatchs sans `guild_id` de la sonde
-- **Hypothèse / décision** : 09C consigne des points validés (UR-050, UR-073), des observations (UR-039, règle UR-061) et des alignements livrés (UR-025, UR-092) ; 06B confirme le code livré (deux contextes ; une ressource qui forme le `d` entier est écrite par `FakeDiscordJsonContext`, imbriquée dans une forme propre à la Gateway par `GatewayJsonContext`) ; 15E décrit la règle livrée par MP-03D. D'où « Accepté » directement. Alternative : les repasser « Proposé » jusqu'à relecture.
-- **Réponse** : _(à remplir)_
-
-### UR-094 — Client shardé : `TotalShardCount` = 1 par défaut, même après M3-06 (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M3-01C ; amendement 09C de l'ADR 0009, point 15
-- **Concerne** : `CreateShardedGatewayClient`, `GatewayClientFactory.CreateShardedConfiguration` ; `rest.md` `GET /gateway/bot` ; M3-06
-- **Hypothèse / décision** : sans `TotalShardCount` ni `ShardRange`, le fake fixe `TotalShardCount` à 1 ; NetCord n'appelle donc pas `GET /gateway/bot` et `discord.Recorded` ne contient aucune requête que le test n'a pas faite. Le choix vaut aussi une fois la route livrée (M3-06). Un bot réel fait cet appel au démarrage. Alternative : laisser NetCord interroger la route après M3-06, plus fidèle, avec une requête de plus dans le journal de chaque test shardé.
-- **Réponse** : _(à remplir)_
-
 ### UR-095 — `IDENTIFY` : `token` absent ou `null` traité comme un `token` non chaîne (`décision`, `test-manuel`)
 
 - **Statut** : Ouvert
@@ -1187,28 +1163,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Procédure** : MP-UR039B, étape 12.c, complétée par un `IDENTIFY` sans `token` et un avec `"token": null`, sur des connexions isolées.
 - **Résultat attendu** : op 9 `d: false`, connexion ouverte, dans les deux cas.
 - **Si différent** : 4001 (ou le code observé) pour ces cas, tests et note de `gateway.md` citant UR-095.
-- **Réponse** : _(à remplir)_
-
-### UR-096 — `InteractionResult.Requests` : quelles requêtes sont rattachées à une interaction (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M2-03B (`feat/M2-03B`)
-- **Concerne** : `InteractionResult.Requests` (API publique), `harness:interaction-result` ; `InteractionRoutes.AttachToInteraction`, `WebhookRoutes.AttachToInteraction` ; tests `InteractionRequestsTests` ; `docs/technical/interactions.md` « Rattachement au journal »
-- **Hypothèse / décision** : `Requests` contient les requêtes du bot sur la route de callback (rattachée par `interaction_id` seul, même avec un mauvais jeton, refus `10062` compris) et sur les 7 routes `/webhooks/{application_id}/{token}…` (rattachées par le jeton, même expiré `50027` ou avant la réponse initiale `10015`, si `webhook_id` est l'application) ; refusées comprises. Elle ne contient **pas** les requêtes des routes de salon (`PATCH`/`DELETE /channels/{id}/messages/{id}`) sur un message de l'interaction : ce ne sont pas des requêtes faites « pour » l'interaction, et elles réveillent déjà `WaitForAsync` par l'état. Alternative : rattacher aussi ces requêtes de salon (le crochet de leurs routes devrait alors retrouver l'interaction d'un message).
-- **Réponse** : _(à remplir : valider ou demander l'alternative)_
-
-### UR-097 — API des assertions sur `InteractionResult` (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M2-14, [amendement 12B de l'ADR 0012](adr/0012-agnostic-assertions.md) « Proposé » (`e874f23`, `b16c735`, merge `01a8520`)
-- **Concerne** : `InteractionResultAssertions` (API publique, à implémenter en M2-14B) ; future ligne `harness:interaction-assertions` ; `docs/technical/assertions.md`
-- **Hypothèse / décision** : dix méthodes d'extension `Should…` sur la photographie `InteractionResult` (sans attente, valeur rendue non nulle, prédicats avec `[CallerArgumentExpression]`). Quatre choix d'ergonomie :
-  1. Contenu vérifié par la valeur rendue ou par un prédicat, **sans surcharge `string content`** (`Assert.Equal("Pong!", result.ShouldHaveRespondedWithMessage().Content)`) ; une surcharge pourrait s'ajouter plus tard sans rupture.
-  2. `ShouldNotHaveResponded()` est **strict** : il échoue aussi quand une tentative a été refusée (`10062`…) ; un bot qui répond trop tard n'est pas silencieux.
-  3. `ShouldHaveSuggestedChoices()` **échoue sur une liste vide** ; « aucune suggestion » s'écrit `ShouldHaveResponded(InteractionCallbackType.Autocomplete)` puis `Assert.Empty`.
-  4. **Aucune assertion sur `ServiceExecutionResult`** : on passe par `result.Interaction.Should…`.
-- **Si différent** : amender 12B avant M2-14B (points 1 et 4 additifs ; 2 et 3 changent un comportement, à trancher avant l'implémentation). Sans réponse, M2-14B suit l'amendement tel quel et l'architect le passe « Accepté ».
-- **Réponse** : _(à remplir)_
+- **Réponse** (partielle) : décision validée par l'utilisateur le 2026-12-18 : op 9 `d: false` pour un `token` absent ou `null`, dès PAR-GW-06. Reste l'observation (MP-UR039B, puis MP-RUN-04) ; le point se ferme avec elle.
 
 ### UR-098 — Codes de champ des refus de structure des composants (`test-manuel`)
 
@@ -1222,6 +1177,50 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Réponse** : _(à remplir)_
 
 ## Traités
+
+### UR-097 — API des assertions sur `InteractionResult` (`décision`)
+
+- **Statut** : Traité (2026-12-18)
+- **Origine** : M2-14, [amendement 12B de l'ADR 0012](adr/0012-agnostic-assertions.md) « Proposé » (`e874f23`, `b16c735`, merge `01a8520`)
+- **Concerne** : `InteractionResultAssertions` (API publique, à implémenter en M2-14B) ; future ligne `harness:interaction-assertions` ; `docs/technical/assertions.md`
+- **Hypothèse / décision** : dix méthodes d'extension `Should…` sur la photographie `InteractionResult` (sans attente, valeur rendue non nulle, prédicats avec `[CallerArgumentExpression]`). Quatre choix d'ergonomie :
+  1. Contenu vérifié par la valeur rendue ou par un prédicat, **sans surcharge `string content`** (`Assert.Equal("Pong!", result.ShouldHaveRespondedWithMessage().Content)`) ; une surcharge pourrait s'ajouter plus tard sans rupture.
+  2. `ShouldNotHaveResponded()` est **strict** : il échoue aussi quand une tentative a été refusée (`10062`…) ; un bot qui répond trop tard n'est pas silencieux.
+  3. `ShouldHaveSuggestedChoices()` **échoue sur une liste vide** ; « aucune suggestion » s'écrit `ShouldHaveResponded(InteractionCallbackType.Autocomplete)` puis `Assert.Empty`.
+  4. **Aucune assertion sur `ServiceExecutionResult`** : on passe par `result.Interaction.Should…`.
+- **Réponse** : validé par l'utilisateur le 2026-12-18, les quatre choix tels que proposés ; l'amendement 12B passe « Accepté » (M2-14C) ; M2-14B l'implémente tel quel.
+
+### UR-096 — `InteractionResult.Requests` : quelles requêtes sont rattachées à une interaction (`décision`)
+
+- **Statut** : Traité (2026-12-18)
+- **Origine** : M2-03B (`feat/M2-03B`)
+- **Concerne** : `InteractionResult.Requests` (API publique), `harness:interaction-result` ; `InteractionRoutes.AttachToInteraction`, `WebhookRoutes.AttachToInteraction` ; tests `InteractionRequestsTests` ; `docs/technical/interactions.md` « Rattachement au journal »
+- **Hypothèse / décision** : `Requests` contient les requêtes du bot sur la route de callback (rattachée par `interaction_id` seul, même avec un mauvais jeton, refus `10062` compris) et sur les 7 routes `/webhooks/{application_id}/{token}…` (rattachées par le jeton, même expiré `50027` ou avant la réponse initiale `10015`, si `webhook_id` est l'application) ; refusées comprises. Elle ne contient **pas** les requêtes des routes de salon (`PATCH`/`DELETE /channels/{id}/messages/{id}`) sur un message de l'interaction. Alternative écartée : rattacher aussi ces requêtes de salon.
+- **Réponse** : validé par l'utilisateur le 2026-12-18, tel que livré. Aucune tâche.
+
+### UR-094 — Client shardé : `TotalShardCount` = 1 par défaut, même après M3-06 (`décision`)
+
+- **Statut** : Traité (2026-12-18)
+- **Origine** : M3-01C ; amendement 09C de l'ADR 0009, point 15
+- **Concerne** : `CreateShardedGatewayClient`, `GatewayClientFactory.CreateShardedConfiguration` ; `rest.md` `GET /gateway/bot` ; M3-06
+- **Hypothèse / décision** : sans `TotalShardCount` ni `ShardRange`, le fake fixe `TotalShardCount` à 1 ; NetCord n'appelle donc pas `GET /gateway/bot` et `discord.Recorded` ne contient aucune requête que le test n'a pas faite, y compris après M3-06. Alternative écartée : laisser NetCord interroger la route.
+- **Réponse** : validé par l'utilisateur le 2026-12-18, tel que livré. Aucune tâche (M3-06 garde ce défaut).
+
+### UR-093 — Amendements 09C, 06B et 15E posés « Accepté » sans tour de validation (`décision`)
+
+- **Statut** : Traité (2026-12-18)
+- **Origine** : lot M3-01C (merge `8c278cb`) ; [ADR 0009](adr/0009-gateway-fake.md) amendement 09C, [ADR 0006](adr/0006-wire-serialization.md) amendement 06B, [ADR 0015](adr/0015-real-discord-probe-tool.md) amendement 15E
+- **Concerne** : statut des trois amendements ; `GatewayJsonContext` (reste dans `Gateway/`) ; règle fail-closed des dispatchs sans `guild_id` de la sonde
+- **Hypothèse / décision** : les trois amendements consignent des points validés, des observations et du code livré, d'où « Accepté » directement. Alternative écartée : les repasser « Proposé ».
+- **Réponse** : validé par l'utilisateur le 2026-12-18 : les trois amendements restent « Accepté ». Aucune tâche.
+
+### UR-090 — API publique des composants et des modals soumis (`décision`)
+
+- **Statut** : Traité (2026-12-18)
+- **Origine** : M2-05 (`feat/M2-05`, `bd5a8b2`) ; [ADR 0007](adr/0007-interaction-model.md)
+- **Concerne** : `discord.Interactions.Button/StringMenu/UserMenu/RoleMenu/MentionableMenu/ChannelMenu/ModalSubmit`, `ModalSubmitRequest` ; `interaction:3/*`, `interaction:5`, `rule:modal-origin`
+- **Hypothèse / décision** : signatures de l'ADR 0007 pour les builders ; noms hors ADR choisis pour les champs d'un modal : `WithUsers`, `WithRoles`, `WithMentionables`, `WithChannels`, `WithFile` (appel répété = fichier de plus), `WithRadioGroup(customId, string?)`, `WithCheckboxGroup`, `WithCheckbox`. `ModalSubmit(opened)` exige un callback 9 accepté ; `ModalSubmit(customId, user, channel)` reste libre ; un même modal peut être soumis plusieurs fois.
+- **Réponse** : validé par l'utilisateur le 2026-12-18, noms et règles tels que livrés. Aucune tâche.
 
 ### UR-087 — Cible d'une commande utilisateur sans lien avec le salon (`décision`)
 
