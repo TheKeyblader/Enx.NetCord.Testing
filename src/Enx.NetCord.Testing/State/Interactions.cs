@@ -183,6 +183,12 @@ internal sealed record InteractionSnapshot(
 
     /// <summary>Gets the user or message a user or message command targets (<c>data.target_id</c>), or <see langword="null"/>.</summary>
     internal ulong? TargetId { get; init; }
+
+    /// <summary>
+    /// Gets the guild of the registered guild command the interaction invokes (<c>data.guild_id</c>), or <see langword="null"/> for a global
+    /// or ad hoc command, a component or a modal submission.
+    /// </summary>
+    internal ulong? CommandGuildId { get; init; }
 }
 
 /// <summary>
