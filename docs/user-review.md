@@ -1227,6 +1227,69 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : accepter les options remplies hors bornes dans l'autocomplétion et adapter les tests.
 - **Réponse** : _(à remplir)_
 
+### UR-104 — Sondages d'un message : bornes, codes de champ, `poll` à l'édition (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-REST-03D (branche `feat/M1-REST-03D`)
+- **Concerne** : `POST /channels/{channel_id}/messages`, `PATCH /channels/{channel_id}/messages/{message_id}`, `50035` ; tests `PollMessageTests`
+- **Hypothèse / décision** :
+  - **Bornes** : le texte d'une réponse est limité à 55 caractères, comme le dit `poll.mdx` ; la spec dit 300.
+  - **Champs manquants** : une question sans texte, ou une réponse sans texte ni emoji, donne `50035` `BASE_TYPE_REQUIRED`.
+  - **Emoji vide** : `{"emoji":{}}`, sans `id` ni `name`, est accepté comme emoji (hypothèse ; à refuser peut-être).
+  - **Édition** : un `poll` envoyé à l'édition est ignoré sans erreur, car il est absent de `MessageEditRequestPartial`.
+  - **Résultats** : `answer_id` vaut 1, 2, … ; `expiry` = création + `duration` heures (24 par défaut) ; `results` = `{answer_counts: [], is_finalized: false}`.
+- **Procédure** : dans `$CH1`, envoyer des sondages avec une réponse de 56 caractères, puis de 300 ; une question vide ; une réponse vide ; une réponse `{"poll_media":{"emoji":{}}}`. Puis un `PATCH` d'un message à sondage avec un autre `poll`. Relever statut, `code` et arbre `errors`, ainsi que `answer_id`, `expiry` et `results` de la réponse.
+- **Résultat attendu** : 400 `50035` au-delà de 55 caractères ; `BASE_TYPE_REQUIRED` pour les vides ; le `PATCH` est accepté et le sondage reste inchangé.
+- **Réponse** : _(à remplir)_
+
+### UR-105 — Transfert d'un message (`message_reference.type` 1) : refus et forme (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-REST-03D (branche `feat/M1-REST-03D`)
+- **Concerne** : `POST /channels/{channel_id}/messages`, `50021`, `50035`, `10003`, `50001` ; tests `ForwardMessageTests`
+- **Hypothèse / décision** :
+  - **Refus** :
+    - un type non transférable (autre que 0, 19, 20 ou 23) ou un message à sondage ⇒ `50021` ;
+    - un salon source inconnu ou inaccessible ⇒ `10003`/`50001` ;
+    - un message absent du salon source ⇒ `50035` `MESSAGE_REFERENCE_UNKNOWN_MESSAGE`, **même avec `fail_if_not_exists: false`**.
+  - **Contenu propre** : le contenu propre du transfert est conservé à côté du snapshot.
+  - **Profondeur** : transférer un transfert ne copie que les champs propres de celui-ci, sans imbriquer son snapshot.
+  - **Message créé** : type 0, drapeau `HAS_SNAPSHOT`, un seul snapshot sans `author`, pas de `referenced_message`.
+- **Procédure** : transférer depuis `$CH1` vers `$CH1` :
+  1. un message système (pin, type 6) ;
+  2. un message à sondage ;
+  3. un message de `$CH2` (guilde sans le bot) ;
+  4. un ID inexistant, avec puis sans `fail_if_not_exists: false` ;
+  5. un message ordinaire avec un `content` propre ;
+  6. un transfert.
+  Relever statut, `code`, chemin d'erreur et forme du message créé.
+- **Résultat attendu** : celui de l'hypothèse.
+- **Réponse** : _(à remplir)_
+
+### UR-106 — Limite de taille des fichiers : 413 `40005` et ordre des refus (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-REST-03D (branche `feat/M1-REST-03D`)
+- **Concerne** : `40005`, `POST /channels/{channel_id}/messages`, routes d'interaction (callback, followups, `@original`) ; tests `UploadLimitTests`
+- **Hypothèse / décision** :
+  - **Seuils** : un fichier de plus de 20 Mio, ou un corps de plus de 25 Mio, donne **413** `40005` (`reference.mdx`, `message.mdx`).
+  - **Ordre** : ce refus passe **avant** toute lecture du JSON, donc avant un `50035`. Le statut et l'ordre ne sont pas documentés.
+  - **Autres routes** : le même lecteur s'applique au callback d'interaction et aux routes à jeton.
+- **Procédure** :
+  1. envoyer un fichier de 20 Mio + 1 octet avec un `content` de plus de 2 000 caractères ;
+  2. envoyer plusieurs fichiers dont la somme dépasse 25 Mio ;
+  3. relever le statut, le `code` et le texte.
+- **Résultat attendu** : 413, `40005` « Request entity too large », sans arbre `errors`.
+- **Réponse** : _(à remplir)_
+
+### UR-107 — `attachment://nom` sans pièce jointe de ce nom : laissé tel quel (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-REST-03D (branche `feat/M1-REST-03D`)
+- **Concerne** : `POST`/`PATCH …/messages` (embeds) ; tests `AttachmentUrlRewriteTests` ; `State/AttachmentLinks.cs`
+- **Hypothèse / décision** : les URL `attachment://nom` d'un embed (image, miniature, icônes du pied et de l'auteur) sont réécrites en URL CDN de la pièce de ce nom. Sans pièce de ce nom, l'URL reste telle quelle, car les docs sont muettes. Autre choix possible : refuser en `50035`.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-097 — API des assertions sur `InteractionResult` (`décision`)
