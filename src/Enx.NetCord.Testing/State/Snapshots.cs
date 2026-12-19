@@ -323,6 +323,12 @@ internal sealed record MessageSnapshot(
     /// <see langword="null"/> for a seeded message only.
     /// </summary>
     internal JsonElement? Components { get; init; }
+
+    /// <summary>Gets the poll the message was created with, or <see langword="null"/> for a message without one.</summary>
+    internal PollValue? Poll { get; init; }
+
+    /// <summary>Gets the message a forward copied, or <see langword="null"/> for a message that is not a forward.</summary>
+    internal ForwardedMessageValue? Forwarded { get; init; }
 }
 
 /// <summary>

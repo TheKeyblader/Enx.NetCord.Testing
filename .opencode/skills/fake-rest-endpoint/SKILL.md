@@ -350,6 +350,16 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
 - Ordre des contrôles d'un message : champs invalides (`50035`) puis message vide (`50006`) à l'étape
   structurelle, puis salon, message, règles d'auteur (`50005`) dans l'état ; un `50006` précède donc `10003` :
   les tests de 404/403 envoient un corps valide.
+- **Sondage, forward, `attachment://`, taille d'envoi** (détail : `rest-validation.md`, « Messages : sondage, forward, limites
+  d'envoi » ; `state.md`, « Messages, pins et réactions »). Un champ de création fixé une fois (`poll`, snapshot de forward) est une
+  valeur détachée de `State/MessageValues.cs` posée sur `MessageEntity` et copiée dans `MessageSnapshot` ; la route n'écrit rien
+  d'autre qu'un `*Input` validé, l'état attribue les IDs et l'`expiry` (jamais le validateur). Une URL qui dépend des pièces du
+  message se réécrit **dans l'état** à l'écriture (`AttachmentLinks`), pas dans `MessageWire`. Une limite de taille se juge dans
+  `MessageFormReaders.TryReadBody` (une seule fois pour toutes les routes qui lisent un message), avant le JSON ; un test de seuil
+  envoie un fichier d'un octet de plus que `MessageFormReaders.MaxFileSize` par NetCord (multipart en mémoire). Un champ du schéma
+  d'une énumération que la spec n'a pas encore (`MessageReferenceType` 1) se prouve par un test de route, **sans** scénario
+  `ContractAssert.Conforms` (le contrat refuse la valeur) : le dire dans la ligne de parité. Un corps JSON de test qui mêle
+  accolades et interpolation s'écrit en `$$$"""…{{{x}}}…"""` (un `}}` littéral est une erreur en `$$"""`) ou par concaténation.
 - Une projection qui nomme d'autres entités (auteur, mentions, message cité) reçoit `request.State.FindUser`
   (membre autorisé de la liste blanche de `RestIsolationTests`).
 - NetCord : `RestMessage.IsPinned` (pas `Pinned`) ; `GetChannelPinsAsync` prend `paginationProperties`

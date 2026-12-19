@@ -10,9 +10,9 @@
 > sont dans les « Réponse » des points cités de [`user-review.md`](../user-review.md).
 >
 > **Périmètre actuel** : les règles communes, les salons (ADR 0005 et 0013), les commandes d'application,
-> les membres, les rôles, les bans, la recherche de membres et la structure des composants d'un message
-> (toutes les routes qui en envoient). Les autres familles (messages, réactions, guildes…) rejoignent ce
-> fichier au fil de leurs tâches. Les refus des routes à jeton (callback
+> les membres, les rôles, les bans, la recherche de membres, la structure des composants d'un message
+> (toutes les routes qui en envoient) et, des messages, le sondage, le forward et les limites d'envoi. Les
+> autres familles (réactions, guildes…) rejoignent ce fichier au fil de leurs tâches. Les refus des routes à jeton (callback
 > d'interaction et `/webhooks/{webhook_id}/{webhook_token}…` d'une interaction) sont décrits dans
 > [`interactions.md`](interactions.md) (« Réponse initiale », « Routes à jeton ») ; ce fichier n'en garde
 > que la place dans l'ordre d'une tentative.
@@ -757,6 +757,85 @@ guilde, `10004` ou `50001`), puis, par opération :
 
 Les codes de champ non documentés par Discord (`STRING_TYPE_REGEX`, `APPLICATION_COMMAND_*`), les statuts de
 `30032` et de `30034` et la fenêtre de 24 h sont des hypothèses (UR-048, UR-051).
+
+## Messages : sondage, forward, limites d'envoi
+
+`POST /channels/{channel_id}/messages` (`MessageValidators.ValidateCreate`) lit, dans cet ordre, `content`, `tts`,
+`flags`, `nonce`/`enforce_nonce`, `embeds`, `allowed_mentions`, `message_reference`, `attachments`, `sticker_ids`,
+`components`, puis `poll` ; toutes les erreurs de champ vont dans **un** `50035` (coupure par une conversion
+comprise), puis `50006` si rien n'est à envoyer. Le corps passe d'abord par `MessageFormReaders.TryReadBody`
+(limites de taille, ci-dessous). `PATCH …/messages/{message_id}` ne lit pas `poll` ni `message_reference` : un champ
+que le schéma `MessageEditRequestPartial` n'a pas est ignoré, comme toute clé inconnue.
+
+### `poll` (`PollValidation.ReadPoll`)
+
+Le schéma est `PollCreateRequest`. Chemins d'erreur sous `poll` ; les valeurs par défaut sont celles de la spec.
+
+| Champ | Règle | Erreur |
+| --- | --- | --- |
+| `poll` | objet ; `null` = absent | `MODEL_TYPE_CONVERT` à `poll` |
+| `question` | requis, objet | `BASE_TYPE_REQUIRED` (absent, `null`) ; `MODEL_TYPE_CONVERT` |
+| `question.text` | requis, 1 à 300 caractères ; `emoji` lu et ignoré (« only `text` is supported ») | `BASE_TYPE_REQUIRED`, `BASE_TYPE_BAD_TYPE`, `BASE_TYPE_BAD_LENGTH` « Must be between 1 and 300 in length. » |
+| `answers` | requis, tableau de 1 à 10 | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_BAD_LENGTH` « Must be between 1 and 10 in length. » |
+| `answers.N` | objet | `MODEL_TYPE_CONVERT` |
+| `answers.N.poll_media` | requis, objet | `BASE_TYPE_REQUIRED` ; `MODEL_TYPE_CONVERT` |
+| `answers.N.poll_media.text` | 1 à **55** caractères ; au moins un de `text` et `emoji` | `BASE_TYPE_BAD_LENGTH` « Must be between 1 and 55 in length. » ; `BASE_TYPE_REQUIRED` sur `text` quand ni l'un ni l'autre |
+| `answers.N.poll_media.emoji` | objet `{id, name, animated}` : `id` snowflake ou `null`, `name` au plus 32, `animated` booléen ; **non cherché** dans une table d'emojis | `NUMBER_TYPE_COERCE`, `BASE_TYPE_MAX_LENGTH`, `BOOLEAN_TYPE_CONVERT` |
+| `duration` | entier 1 à 768 (heures), 24 par défaut | `NUMBER_TYPE_COERCE`, `NUMBER_TYPE_MIN`, `NUMBER_TYPE_MAX` (`ReadOptionalInteger`) |
+| `allow_multiselect` | booléen, `false` par défaut | `BOOLEAN_TYPE_CONVERT` |
+| `layout_type` | énumération `PollLayoutTypes` : `1` seulement, `1` par défaut (`ReadEnumeration`) | `NUMBER_TYPE_COERCE`, `ENUM_TYPE_COERCE` |
+
+Un message qui n'a qu'un `poll` n'est pas vide (`50006`) ; un `poll` invalide n'est pas compté. Le validateur rend un
+`PollInput` détaché ; l'état lui donne les `answer_id` (1, 2, … dans l'ordre) et l'`expiry` (instant de la création
++ `duration` heures, sur l'horloge du fake) : [`state.md`](state.md), « Messages, pins et réactions ».
+
+### Forward (`message_reference.type` 1, `ReadReference`)
+
+`type` vaut `0` (réponse, défaut) ou `1` (forward) ; toute autre valeur est `BASE_TYPE_CHOICES` « Value must be
+one of (0, 1). » (forme **hypothèse**, comme `allowed_mentions.parse`). La spec n'énumère que `DEFAULT`
+(`MessageReferenceType`) : `message.mdx` fait foi pour `FORWARD`. Un forward exige `channel_id`
+(`message.mdx` : « Required fields: `type`, `message_id`, `channel_id` ») : absent ou `null` ⇒ `BASE_TYPE_REQUIRED` à
+`message_reference.channel_id`. `fail_if_not_exists` et `guild_id` sont lus et ignorés. Un forward n'est jamais
+vide (`50006`) : « when forwarding a message, only `message_reference` is required ».
+
+Refus de l'**état** (`FakeDiscordState.ResolveForward`, dans cet ordre, rien n'est écrit) :
+
+| Cas | Refus |
+| --- | --- |
+| salon source inconnu, ou d'une guilde dont le bot n'est pas membre | 404 `10003`, 403 `50001` (accès au salon, comme partout) |
+| message absent du salon nommé | 400 `50035` `message_reference` `MESSAGE_REFERENCE_UNKNOWN_MESSAGE`, **même avec `fail_if_not_exists: false`** (un forward sans message serait vide) |
+| type du message hors 0, 19, 20, 23, ou message à `poll` (`message.mdx`, « Message Reference Types ») | 400 `50021` (**hypothèse**) |
+
+`160014` (« You cannot forward a message whose content you cannot read ») n'est pas produit : l'intent
+`MESSAGE_CONTENT` n'est pas modélisé côté REST (M3-04, M4-REST-05).
+
+### Limites d'envoi (`MessageFormReaders.TryReadBody`)
+
+Avant toute lecture du JSON, donc avant tout `50035`, `50109` et `50006` de la requête : un corps de plus de
+`MaxRequestSize` (25 Mio, `message.mdx`, « Limitations ») ou un fichier `files[n]` de plus de `MaxFileSize` (20 Mio,
+`reference.mdx`, « Uploading Files » : limite par fichier du défaut de **tous** les utilisateurs ; Nitro et paliers de
+boost ne sont pas modélisés) ⇒ 413 `40005` « Request entity too large. Try sending something smaller in size » (`DiscordError.RequestEntityTooLarge`).
+Le code et son texte sont ceux de la table `opcodes-and-status-codes.mdx` ; le statut 413 et un message réel plus
+court sont des **hypothèses** (UR-106). Le lecteur est
+partagé : le callback d'interaction et les routes à jeton appliquent les mêmes bornes. Sur `POST …/messages`, la
+portée n'est pas encore résolue avant la validation (PAR-ERR-03C) : un salon inconnu avec un corps trop gros rend
+`413`, pas `10003`.
+
+`Content-Type: application/x-www-form-urlencoded` (accepté par la spec pour ces routes) n'est **pas** lu : NetCord
+n'envoie jamais ce type (`IMessageProperties.Serialize` écrit du JSON ou du `multipart/form-data`) ; un tel corps est
+refusé `50109` comme tout corps qui n'est pas du JSON (Discord : `50035` « invalid Content-Type »).
+
+### Hypothèses de ce lot
+
+| Règle | Source | Point |
+| --- | --- | --- |
+| 55 caractères au plus par réponse de sondage (la spec dit 300 pour `PollMedia`) | `poll.mdx` contre `openapi.json` | UR-104 |
+| `BASE_TYPE_REQUIRED` pour `question.text` et pour une réponse sans texte ni emoji ; un emoji `{}` (ni `id` ni `name`) n'est pas un emoji | spec muette (`text` nullable) | UR-104 |
+| un `poll` envoyé à l'édition est ignoré ; l'édition d'un autre champ d'un message à sondage passe (« After creation, the poll message cannot be edited ») | `poll.mdx` | UR-104 |
+| forward : `50021` pour un message non transférable ; `10003`/`50001` pour le salon source ; `50035` pour un message absent même si `fail_if_not_exists` est faux ; contenu propre conservé à côté du snapshot | docs muettes | UR-105 |
+| forward d'un forward : le snapshot copie les champs propres du forward (contenu, pièces…), sans snapshot imbriqué (profondeur 1) | `message.mdx` (« limit the depth of nesting to 1 ») | UR-105 |
+| `attachment://x` sans pièce `x` laissé tel quel | docs muettes | UR-107 |
+| `413` pour `40005`, 20 Mio par fichier, 25 Mio par requête ; contrôle avant tout `50035` ; message du fake = texte de la table des codes | statut et message réel non documentés | UR-106 |
 
 ## `10014` (emoji)
 

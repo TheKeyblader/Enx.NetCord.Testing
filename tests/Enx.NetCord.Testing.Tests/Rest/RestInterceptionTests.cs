@@ -22,6 +22,8 @@ public sealed class RestInterceptionTests
     [InlineData(HttpStatusCode.NotFound, 10004)]
     [InlineData(HttpStatusCode.InternalServerError, 0)]
     [InlineData(HttpStatusCode.BadGateway, 0)]
+    [InlineData(HttpStatusCode.BadRequest, 50109)]
+    [InlineData(HttpStatusCode.RequestEntityTooLarge, 40005)]
     public void Error_SupportedPair_IsCreated(HttpStatusCode status, int code)
     {
         var effect = RestEffect.Error(status, code);

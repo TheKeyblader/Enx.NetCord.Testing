@@ -14,9 +14,9 @@ namespace Enx.NetCord.Testing.Rest.Routes.Messages;
 internal static class MessageWire
 {
     /// <summary>The host the deterministic attachment URLs point at; nothing is ever served there.</summary>
-    internal const string CdnHost = "https://cdn.discordapp.com";
+    internal const string CdnHost = AttachmentLinks.CdnHost;
 
-    private const string MediaHost = "https://media.discordapp.net";
+    private const string MediaHost = AttachmentLinks.MediaHost;
 
     /// <summary>Projects a message and the users it names (author, mentions, replied-to author) with <paramref name="findUser"/>.</summary>
     /// <param name="message">The message.</param>
@@ -53,7 +53,7 @@ internal static class MessageWire
             MessageReference = message.Reference is { } reference
                 ? new MessageReferenceResponse
                 {
-                    Type = 0,
+                    Type = reference.Type,
                     ChannelId = Id(reference.ChannelId),
                     MessageId = Id(reference.MessageId),
                     GuildId = reference.GuildId is { } guildId ? Id(guildId) : null,
@@ -62,11 +62,57 @@ internal static class MessageWire
 
             // A reference whose target is gone is written as an explicit null (Discord: absent = unknown, null = deleted). A
             // replied-to message is a BasicMessageResponse: it never carries its own referenced_message, whatever it replies to.
-            ReferencedMessage = nested || message.Reference is null
+            // A forward has no referenced_message: its coupled field is message_snapshots (message.mdx, « Message Reference Types »).
+            ReferencedMessage = nested || message.Reference is not { Type: 0 }
                 ? null
                 : new ReferencedMessageResponse(message.ReferencedMessage is { } referenced ? ToResponse(referenced, findUser, nested: true) : null),
+            Poll = message.Poll is { } poll ? ToPoll(poll) : null,
+            MessageSnapshots = message.Forwarded is { } forwarded ? [new MessageSnapshotResponse { Message = ToSnapshot(forwarded) }] : null,
         };
     }
+
+    private static PollResponse ToPoll(PollValue poll) => new()
+    {
+        Question = new PollMediaResponse { Text = poll.Question },
+        Answers =
+        [
+            .. poll.Answers.Select(answer => new PollAnswerResponse
+            {
+                AnswerId = answer.AnswerId,
+                PollMedia = new PollMediaResponse
+                {
+                    Text = answer.Text,
+                    Emoji = answer.Emoji is { } emoji
+                        ? new PollEmojiResponse { Id = emoji.Id is { } emojiId ? Id(emojiId) : null, Name = emoji.Name, Animated = emoji.Animated }
+                        : null,
+                },
+            }),
+        ],
+        Expiry = poll.Expiry.ToString("O", CultureInfo.InvariantCulture),
+        AllowMultiselect = poll.AllowMultiselect,
+        LayoutType = poll.LayoutType,
+
+        // No vote is modeled yet (M4-REST-06): the counts stay empty and the tally is never final.
+        Results = new PollResultsResponse { AnswerCounts = [], IsFinalized = false },
+    };
+
+    // The users a snapshot mentions are frozen in it (ForwardedMessageValue.MentionedUsers): nothing is looked up, so no path that shows a
+    // forward needs to collect them (Gateway context, interaction payloads).
+    private static MinimalContentMessageResponse ToSnapshot(ForwardedMessageValue copy) => new()
+    {
+        Type = copy.Type,
+        Content = copy.Content,
+        Mentions = [.. copy.MentionedUsers.Select(UserWire.ToUser)],
+        MentionRoles = [.. copy.MentionRoleIds.Select(Id)],
+        Attachments = [.. copy.Attachments.Select(a => ToAttachment(copy.SourceChannelId, a))],
+        Embeds = [.. copy.Embeds.Select(ToEmbed)],
+        Timestamp = copy.Timestamp.ToString("O", CultureInfo.InvariantCulture),
+        EditedTimestamp = copy.EditedTimestamp?.ToString("O", CultureInfo.InvariantCulture),
+        Flags = copy.Flags,
+        Components = copy.Components is { ValueKind: JsonValueKind.Array } components
+            ? [.. components.EnumerateArray().Select(component => new MessageComponentResponse(component))]
+            : [],
+    };
 
     private static UserResponse User(ulong id, Func<ulong, UserSnapshot?> findUser)
         => findUser(id) is { } user
@@ -75,7 +121,7 @@ internal static class MessageWire
 
     private static MessageAttachmentResponse ToAttachment(ulong channelId, AttachmentValue attachment)
     {
-        var path = $"/attachments/{Id(channelId)}/{Id(attachment.Id)}/{Uri.EscapeDataString(attachment.FileName)}";
+        var path = AttachmentLinks.PathOf(channelId, attachment);
         return new MessageAttachmentResponse
         {
             Id = Id(attachment.Id),

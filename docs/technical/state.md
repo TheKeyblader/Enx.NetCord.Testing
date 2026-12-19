@@ -1048,6 +1048,33 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   Avec `Pinned` : le `pinned_at` suit la règle ci-dessous, `last_pin_timestamp` suit, et `ChannelPinsUpdated`
   vient après `MessageCreated`, sans `MessageEdited` ni message système. `CreateMessageInput.Components` est
   stocké tel quel : la route envoie le tableau normalisé (`[]` sans composant), le seed laisse `null`.
+- **Forward** (`message_reference.type` 1, `FakeDiscordState.ForwardReferenceType`). À la place de la
+  référence de réponse, `ResolveForward` (sous le verrou) résout le salon source par `GuildAccess` (`10003`,
+  `50001`), le message dans ce salon (`UnknownMessageReference`, même si `fail_if_not_exists` est faux), puis son type
+  (0, 19, 20, 23, sans sondage : sinon `CannotExecuteOnSystemMessage`). Le message créé a le type 0 (pas 19), le drapeau
+  `HAS_SNAPSHOT` (`1 << 14`, posé par l'état seul), `MessageEntity.Reference` de type 1 (IDs du message source et de
+  son salon, `guild_id` du salon source) et `MessageEntity.Forwarded`, un `ForwardedMessageValue` : copie **immuable**
+  des champs minimaux d'un snapshot (type, contenu, embeds, pièces, instants, drapeaux, mentions, composants) prise à la
+  création, plus `SourceChannelId` pour que les URL des pièces restent celles du message d'origine. Les utilisateurs
+  mentionnés y sont **figés** en `UserSnapshot` (`MentionedUsers`) : aucune projection d'un forward n'a d'utilisateur à
+  chercher, donc `MessageUsersUnderLock` (contexte Gateway) et la résolution d'un message d'interaction n'ont rien à
+  collecter pour le snapshot (seuls les mentions et l'auteur du message lui-même, comme avant). Un forward d'un
+  forward copie les champs propres du forward (pas de snapshot imbriqué : profondeur 1). `Snapshot()` ne résout
+  `ReferencedMessage` que pour une référence de type 0, et l'édition d'un forward ne recalcule aucun ping de réponse.
+  Un forward porte un contenu propre s'il en a un (hypothèse) et n'est jamais « vide » (`50006`).
+- **Sondage** (`CreateMessageInput.Poll`, un `PollInput` validé). `CreatePoll` donne les `answer_id` (1, 2, … dans
+  l'ordre) et l'`expiry` (`now` de la mutation + `DurationHours`, sur le `TimeProvider`) : `MessageEntity.Poll` est un
+  `PollValue`, fixé à la création, jamais édité. Aucun vote : `MessageWire` écrit `results` à
+  `{answer_counts: [], is_finalized: false}` (votes, fin anticipée et `MESSAGE_POLL_VOTE_*` : M4-REST-06). Un message
+  à sondage n'est jamais vide à l'édition (`50006`) ; seuls ses autres champs s'éditent.
+- **`attachment://`** (`AttachmentLinks`, `State/AttachmentLinks.cs`). À l'écriture des embeds (création, édition),
+  `AttachmentLinks.Rewrite` remplace l'URL `attachment://nom` de l'image, de la miniature, de l'icône du pied et de
+  l'icône de l'auteur par `CdnHost` + `PathOf(channel, pièce)` quand une pièce que le message a **après** la requête
+  porte ce nom (comparaison exacte, puis après décodage de l'URL) ; sinon l'URL reste telle qu'envoyée (hypothèse, UR-107). L'édition règle
+  d'abord les pièces (conservées, ajoutées), puis réécrit les embeds. Les URL se lisent donc partout pareil
+  (routes, dispatchs, payloads) ; `MessageWire` n'a plus que la forme des pièces. Les embeds des réponses d'interaction
+  et des routes à jeton ne sont **pas** réécrits (opérations de `FakeDiscordState.Interactions` /
+  `InteractionWebhooks`).
 - **Dates.** `timestamp` est la milliseconde encodée dans l'ID ; `edited_timestamp` vaut `null` à la
   création. Toute édition compte : elle pose `edited_timestamp` et publie `MessageEdited`, même à contenu
   identique.
@@ -1058,7 +1085,8 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   (`CannotEditOtherAuthor`) ; un autre ne change que les drapeaux (`MANAGE_MESSAGES` n'est pas calculé,
   M4-REST-05) ; des composants dont le premier niveau ne convient pas au drapeau du message ⇒
   `InvalidMessageComponents` (`50035`, voir ci-dessous) ; une édition qui laisserait le message sans contenu,
-  embed, pièce jointe ni composant ⇒ `EmptyMessage`, avant toute écriture. `EditMessageInput.Components` est le
+  embed, pièce jointe, composant, sondage ni snapshot de forward ⇒ `EmptyMessage`, avant toute écriture.
+  `EditMessageInput.Components` est le
   tableau complet normalisé : absent (`null`) = inchangé, `[]` = vidés, sinon il remplace ; le contrôle
   d'emptiness lit `Components ??` ceux du message (`MessageComponents.HasAny`, `null` compte pour aucun).
 - **Drapeaux d'une édition** (`EditedFlags`, une seule fonction pour `EditMessage`, le callback 7 et les

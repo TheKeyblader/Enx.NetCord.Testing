@@ -457,6 +457,14 @@ internal sealed class DiscordError
     /// <returns>The error.</returns>
     public static DiscordError InvalidJson() => new(HttpStatusCode.BadRequest, 50109, "The request body contains invalid JSON.");
 
+    /// <summary>
+    /// 413 with code 40005: an uploaded file is larger than 20 MiB, or the whole request larger than 25 MiB. The code and its text are documented
+    /// (<c>opcodes-and-status-codes.mdx</c>, 40005: « Request entity too large. Try sending something smaller in size »), the HTTP status
+    /// is not (hypothesis, <c>docs/parity/errors.md</c>, UR-106).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError RequestEntityTooLarge() => new(HttpStatusCode.RequestEntityTooLarge, 40005, "Request entity too large. Try sending something smaller in size");
+
     /// <summary>500 with code 0.</summary>
     /// <returns>The error.</returns>
     public static DiscordError InternalServerError() => new(HttpStatusCode.InternalServerError, 0, "500: Internal Server Error");
@@ -601,6 +609,8 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 30032) => MaxApplicationCommands(),
             (HttpStatusCode.BadRequest, 30034) => MaxDailyApplicationCommandCreates(),
             (HttpStatusCode.Forbidden, 20001) => BotsCannotUseThisEndpoint(),
+            (HttpStatusCode.BadRequest, 50109) => InvalidJson(),
+            (HttpStatusCode.RequestEntityTooLarge, 40005) => RequestEntityTooLarge(),
             (HttpStatusCode.InternalServerError, 0) => InternalServerError(),
             (HttpStatusCode.BadGateway, 0) => BadGateway(),
             _ => null,

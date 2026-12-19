@@ -463,7 +463,8 @@ public sealed class SendMessageTests
     [InlineData("""{"content":"hi","allowed_mentions":{"users":["abc"]}}""", "allowed_mentions.users.0", "NUMBER_TYPE_COERCE")]
     [InlineData("""{"content":"hi","message_reference":{}}""", "message_reference.message_id", "BASE_TYPE_REQUIRED")]
     [InlineData("""{"content":"hi","message_reference":{"message_id":"abc"}}""", "message_reference.message_id", "NUMBER_TYPE_COERCE")]
-    [InlineData("""{"content":"hi","message_reference":{"message_id":"1","type":1}}""", "message_reference.type", "BASE_TYPE_CHOICES")]
+    [InlineData("""{"content":"hi","message_reference":{"message_id":"1","type":2}}""", "message_reference.type", "BASE_TYPE_CHOICES")]
+    [InlineData("""{"content":"hi","message_reference":{"message_id":"1","type":1}}""", "message_reference.channel_id", "BASE_TYPE_REQUIRED")]
     [InlineData("""{"content":"hi","nonce":true}""", "nonce", "NUMBER_TYPE_COERCE")]
     [InlineData("""{"content":"hi","sticker_ids":["1","2","3","4"]}""", "sticker_ids", "BASE_TYPE_MAX_LENGTH")]
     public async Task SendRequest_InvalidField_Returns50035AtTheFieldPath(string body, string path, string code)

@@ -123,7 +123,8 @@ internal sealed record CreateMessageInput(
     MessageReferenceInput? Reference = null,
     string? Nonce = null,
     bool EnforceNonce = false,
-    JsonElement? Components = null);
+    JsonElement? Components = null,
+    PollInput? Poll = null);
 
 // A partial message edit: null means "unchanged", except for the content, where ChangeContent distinguishes an absent
 // content from a null one (which clears it). Embeds is the complete new list when set (empty clears). RetainedAttachmentIds
