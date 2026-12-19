@@ -1184,6 +1184,14 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Hypothèse / décision** : en transport `Gateway`, la guilde passée à NetCord est la `GuildProjection` de l'état écrite comme un `GUILD_CREATE` d'une session aux intents **par défaut de NetCord** (`AllNonPrivileged`, sans `GUILD_PRESENCES`, `large_threshold` 50) : `Guild.Users` ne contient que le bot, quels que soient les intents du `GatewayClient` que le test aurait configuré. En transport `Http` et en DM : `null` (comme le vrai NetCord, sans cache). Alternative : lire les intents dans les options du fake ou du harnais (API publique, donc amendement d'ADR par l'architect) pour qu'un bot avec `GuildPresences` voie tous les membres.
 - **Réponse** : _(à remplir)_
 
+### UR-100 — Sample : succès d'une exécution vérifié avec la bibliothèque de test, faute d'assertion sur `ServiceExecutionResult` (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-T-01 (merge `c87a8d5`, relecture APPROVE)
+- **Concerne** : `samples/SampleBot.Tests` (`CommandTests`, `ResetButtonTests`, `FeedbackModalTests`) ; [ADR 0008](adr/0008-services-harness.md) ; amendement 12B de l'[ADR 0012](adr/0012-agnostic-assertions.md) ; `docs/technical/services.md`
+- **Hypothèse / décision** : le sample vérifie qu'une exécution a réussi avec `Assert.IsNotAssignableFrom<IFailResult>(result.Execution)` (xUnit). C'est l'idiome de l'ADR 0008, et l'amendement 12B laisse `Execution`, un type NetCord, à la bibliothèque de test de l'utilisateur. Le test-engineer trouve cette ligne lourde à répéter dans un sample qui sert de vitrine. Proposition (non retenue sans ton accord, car elle change une décision acceptée) : des assertions `ShouldHaveSucceeded()` / `ShouldHaveFailed<TFailResult>()` sur `ServiceExecutionResult`, ce qui demande un nouvel amendement de l'ADR 0012 (architect), puis l'implémentation.
+- **Réponse** : _(à remplir)_ — « garder » (aucune tâche) ou « ajouter » (tâche architect puis implémentation)
+
 ## Traités
 
 ### UR-097 — API des assertions sur `InteractionResult` (`décision`)
