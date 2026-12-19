@@ -9,22 +9,22 @@ public sealed class FeedbackModalTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Feedback_OpensTheFeedbackModal()
+    public async Task Feedback_Executed_OpensTheFeedbackModal()
     {
-        await using var fixture = await BotFixture.CreateAsync();
-        var (discord, bot) = (fixture.Discord, fixture.Bot);
+        await using var harness = await SampleBotHarness.CreateAsync();
+        var (discord, bot) = (harness.Discord, harness.Bot);
 
-        var result = await bot.ExecuteAsync(discord.Interactions.SlashCommand("feedback", fixture.Alice, fixture.General), Ct);
+        var result = await bot.ExecuteAsync(discord.Interactions.SlashCommand("feedback", harness.Alice, harness.General), Ct);
 
         result.Interaction.ShouldHaveShownModal(CommandModule.FeedbackModalId);
     }
 
     [Fact]
-    public async Task Submit_RepliesWithTheTextThatWasTyped()
+    public async Task ModalSubmit_TextTyped_RepliesWithTheText()
     {
-        await using var fixture = await BotFixture.CreateAsync();
-        var (discord, bot) = (fixture.Discord, fixture.Bot);
-        var opened = await bot.ExecuteAsync(discord.Interactions.SlashCommand("feedback", fixture.Alice, fixture.General), Ct);
+        await using var harness = await SampleBotHarness.CreateAsync();
+        var (discord, bot) = (harness.Discord, harness.Bot);
+        var opened = await bot.ExecuteAsync(discord.Interactions.SlashCommand("feedback", harness.Alice, harness.General), Ct);
 
         var submission = discord.Interactions.ModalSubmit(opened.Interaction).WithText(CommandModule.FeedbackInputId, "great bot");
         var result = await bot.ExecuteAsync(submission, Ct);

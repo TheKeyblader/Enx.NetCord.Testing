@@ -1,4 +1,3 @@
-using NetCord;
 using NetCord.Rest;
 using NetCord.Services.ComponentInteractions;
 
@@ -13,15 +12,4 @@ public sealed class ButtonModule : ComponentInteractionModule<ButtonInteractionC
         message.Content = $"Counters reset by {Context.User.Username}.";
         message.Components = [];
     });
-}
-
-/// <summary>The modal of <c>/feedback</c>: the submission answers with the text that was typed.</summary>
-public sealed class ModalModule : ComponentInteractionModule<ModalInteractionContext>
-{
-    [ComponentInteraction(CommandModule.FeedbackModalId)]
-    public string Submit()
-    {
-        var input = (TextInput)((Label)Context.Components[0]).Component;
-        return $"Thanks {Context.User.Username}, you said: {input.Value}";
-    }
 }

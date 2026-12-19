@@ -10,9 +10,9 @@ namespace SampleBot.Tests;
 /// A fake Discord with one guild, two members, a channel, and the sample bot registered against it:
 /// the setup every test of this project shares, written once so each test reads as a single scenario.
 /// </summary>
-public sealed class BotFixture : IAsyncDisposable
+public sealed class SampleBotHarness : IAsyncDisposable
 {
-    private BotFixture(FakeDiscord discord, FakeDiscordServices bot, ulong alice, ulong bob, ulong general)
+    private SampleBotHarness(FakeDiscord discord, FakeDiscordServices bot, ulong alice, ulong bob, ulong general)
     {
         Discord = discord;
         Bot = bot;
@@ -37,7 +37,7 @@ public sealed class BotFixture : IAsyncDisposable
     public ulong General { get; }
 
     /// <summary>Seeds the guild and builds the harness: the commands are registered through the REST API of the fake, like a real bot does at startup.</summary>
-    public static async Task<BotFixture> CreateAsync()
+    public static async Task<SampleBotHarness> CreateAsync()
     {
         var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -55,7 +55,7 @@ public sealed class BotFixture : IAsyncDisposable
             .AddComponentInteractions(buttons)
             .AddComponentInteractions(modals)
             .BuildAsync(TestContext.Current.CancellationToken);
-        return new BotFixture(discord, bot, alice, bob, general);
+        return new SampleBotHarness(discord, bot, alice, bob, general);
     }
 
     /// <inheritdoc />
