@@ -177,6 +177,10 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
     internal MessageReferenceValue? Reference { get; set; }
     internal string? Nonce { get; set; }
 
+    // The poll of a message created with one (never edited afterwards), and the message a forward copied: both fixed at creation.
+    internal PollValue? Poll { get; set; }
+    internal ForwardedMessageValue? Forwarded { get; set; }
+
     // The components, normalized (MessageComponents), of a message a route or an interaction created or edited (M2-05); null for a seeded
     // message only, which is not the same as none ([]).
     internal JsonElement? Components { get; set; }
@@ -202,5 +206,7 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
             ReferencedMessage = referenced,
             Nonce = Nonce,
             Components = Components,
+            Poll = Poll,
+            Forwarded = Forwarded,
         };
 }

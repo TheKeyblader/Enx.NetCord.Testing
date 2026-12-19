@@ -25,6 +25,15 @@ internal static class MessageFormReaders
     /// <summary>The maximum number of IDs in each of <c>allowed_mentions.users</c> and <c>allowed_mentions.roles</c>.</summary>
     internal const int MaxAllowedMentionIds = 100;
 
+    /// <summary>
+    /// The size, in bytes, an uploaded file may not exceed: the default upload limit of <c>developers/reference.mdx</c> (« Uploading Files »),
+    /// <c>20 MiB</c> for every user. Discord raises it for Nitro and boosted guilds; the fake does not model either.
+    /// </summary>
+    internal const int MaxFileSize = 20 * 1024 * 1024;
+
+    /// <summary>The size, in bytes, a request that creates a message may not exceed: <c>25 MiB</c> (<c>message.mdx</c>, « Create Message », Limitations).</summary>
+    internal const int MaxRequestSize = 25 * 1024 * 1024;
+
     private const int MaxAttachmentText = 1024;
 
     private static readonly string[] ParseTypes = ["roles", "users", "everyone"];
@@ -36,7 +45,10 @@ internal static class MessageFormReaders
     /// <param name="body">The body, or <see langword="null"/> when there is none.</param>
     /// <param name="document">The payload when valid; the caller disposes it.</param>
     /// <param name="files">The uploaded parts by <c>files[n]</c> index (empty for a JSON body).</param>
-    /// <param name="error"><c>50109</c> or <c>50035</c> (<c>MODEL_TYPE_CONVERT</c> at the root) otherwise.</param>
+    /// <param name="error">
+    /// <c>40005</c> when the body is larger than <see cref="MaxRequestSize"/> or a file is larger than <see cref="MaxFileSize"/> (checked before
+    /// anything is read, so before every <c>50035</c>); <c>50109</c> or <c>50035</c> (<c>MODEL_TYPE_CONVERT</c> at the root) otherwise.
+    /// </param>
     /// <returns><see langword="true"/> when the payload is a JSON object.</returns>
     public static bool TryReadBody(
         RestRequestBody? body,
@@ -45,6 +57,13 @@ internal static class MessageFormReaders
         [NotNullWhen(false)] out DiscordError? error)
     {
         files = new Dictionary<int, MultipartPart>();
+        if (body is { Content.Length: > MaxRequestSize })
+        {
+            document = null;
+            error = DiscordError.RequestEntityTooLarge();
+            return false;
+        }
+
         if (body is null || !RestMultipart.IsMultipart(body))
         {
             return FormValidation.TryReadJsonObject(body, out document, out error);
@@ -67,6 +86,13 @@ internal static class MessageFormReaders
             }
             else if (TryReadFileIndex(part.Name, out var index))
             {
+                if (part.Length > MaxFileSize)
+                {
+                    document = null;
+                    error = DiscordError.RequestEntityTooLarge();
+                    return false;
+                }
+
                 uploaded[index] = part;
             }
         }

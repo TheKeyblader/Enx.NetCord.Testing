@@ -55,6 +55,82 @@ public sealed class MessagesConformanceTests
 
     [Fact]
     [Parity("POST /channels/{channel_id}/messages")]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}")]
+    public async Task SendMessageAsync_Poll_ShowsItOnSendAndReadAndConformsToPollResponse()
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        var sent = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties
+            {
+                Poll = new MessagePollProperties(
+                    new MessagePollMediaProperties { Text = "Favorite?" },
+                    [
+                        new MessagePollAnswerProperties(new MessagePollMediaProperties { Text = "Tea", Emoji = EmojiProperties.Standard("🍵") }),
+                        new MessagePollAnswerProperties(new MessagePollMediaProperties { Text = "Coffee" }),
+                    ])
+                {
+                    AllowMultiselect = true,
+                    DurationInHours = 2,
+                },
+            },
+            cancellationToken: Ct);
+        var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
+
+        Assert.Equal([1, 2], sent.Poll!.Answers.Select(answer => answer.AnswerId));
+        Assert.Equal("Favorite?", read.Poll!.Question.Text);
+        Assert.True(read.Poll.AllowMultiselect);
+        ContractAssert.Conforms(discord, "POST /channels/{channel_id}/messages");
+        ContractAssert.Conforms(discord, "GET /channels/{channel_id}/messages/{message_id}");
+    }
+
+    // No conformance scenario for a forward: the spec's MessageReferenceType lists only DEFAULT (0), so the contract refuses the type 1 that
+    // message.mdx documents (FORWARD). The forward is proven by tests/Enx.NetCord.Testing.Tests/Rest/Messages/ForwardMessageTests.cs.
+
+    [Fact]
+    [Parity("POST /channels/{channel_id}/messages")]
+    public async Task SendMessageAsync_EmbedOfAnUploadedFile_RewritesTheUrlAndConformsToMessageResponse()
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        var sent = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties
+            {
+                Embeds = [new EmbedProperties { Image = new EmbedImageProperties("attachment://pic.png") }],
+                Attachments = [new AttachmentProperties("pic.png", new MemoryStream([1, 2, 3]))],
+            },
+            cancellationToken: Ct);
+
+        Assert.Equal(sent.Attachments[0].Url, Assert.Single(sent.Embeds).Image!.Url);
+        ContractAssert.Conforms(discord, "POST /channels/{channel_id}/messages");
+    }
+
+    [Fact]
+    [Parity("POST /channels/{channel_id}/messages")]
+    [Parity("40005")]
+    public async Task SendMessageAsync_FileOverTheLimit_Returns40005WithTheDiscordErrorEnvelope()
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        var big = new AttachmentProperties("big.bin", new MemoryStream(new byte[(20 * 1024 * 1024) + 1]));
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendMessageAsync(general.Id, new MessageProperties { Attachments = [big] }, cancellationToken: Ct));
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, exception.StatusCode);
+        Assert.Equal(40005, exception.Error!.Code);
+        ContractAssert.Conforms(discord, "POST /channels/{channel_id}/messages");
+    }
+
+    [Fact]
+    [Parity("POST /channels/{channel_id}/messages")]
     [Parity("10003")]
     public async Task SendMessageAsync_UnknownChannel_Returns10003WithTheDiscordErrorEnvelope()
     {

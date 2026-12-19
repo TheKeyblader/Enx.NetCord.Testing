@@ -400,7 +400,11 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
   sont le JSON détaché que l'état garde (`MessageComponents.Normalize`), enveloppé par
   `MessageComponentResponse` (un `JsonElement` écrit tel quel par son `JsonConverter`, sans réflexion) ;
   `MessageWire.ToResponse` est la **seule** projection d'un message (routes de salon, dispatchs Gateway,
-  payloads d'interaction, routes à jeton) : `[]` quand l'état ne les garde pas (message semé).
+  payloads d'interaction, routes à jeton) : `[]` quand l'état ne les garde pas (message semé). Elle écrit aussi
+  `poll` (`PollResponse` : `question`, `answers` à `answer_id`, `expiry`, `allow_multiselect`, `layout_type`,
+  `results` vide et non finalisé) et `message_snapshots` (`MessageSnapshotResponse` →
+  `MinimalContentMessageResponse`, sans `author`), tous deux **omis** quand le message n'en a pas ; le
+  `message_reference` d'un forward porte `type: 1` et son message n'a **pas** de `referenced_message`.
 - **Trois états** (absent, `null`, valeur). Une propriété nullable ne suffit pas : on enveloppe.
   `ReferencedMessageResponse(MessageResponse? Message)` : la propriété `referenced_message` est omise
   si l'enveloppe est `null`, écrite `null` si `Message` l'est (cible supprimée).
@@ -453,7 +457,12 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
   routes de messages, le callback d'interaction et les routes à jeton : un corps JSON, ou un
   `multipart/form-data` dont `payload_json` est le JSON (partie absente = objet vide) et dont les
   fichiers sont les parties `files[n]`, indexées par `n` d'après le `name` de `Content-Disposition`, pas
-  par leur ordre. Un multipart que `RestMultipart` ne comprend pas ⇒ `50109`.
+  par leur ordre. Un multipart que `RestMultipart` ne comprend pas ⇒ `50109`. **Avant** de lire le JSON,
+  `TryReadBody` refuse un corps de plus de `MaxRequestSize` (25 Mio) ou un fichier de plus de `MaxFileSize`
+  (20 Mio) par `DiscordError.RequestEntityTooLarge()` (413, `40005`) : le seuil se teste avec un fichier d'un
+  octet de plus, sans réseau (NetCord construit le multipart en mémoire). Seul `application/json` et
+  `multipart/form-data` sont lus ; `application/x-www-form-urlencoded` n'est jamais envoyé par NetCord et reste
+  non pris en charge (voir [`rest-validation.md`](rest-validation.md), « Limites d'envoi »).
 - **`RestMultipart`.** Lecteur unique, partagé avec le journal : les délimiteurs sont reconnus au début
   d'une ligne, après `--boundary` pris à la première ligne du corps (le paramètre `boundary` du type
   de média n'est pas lu) ; chaque `MultipartPart` est une **tranche** du corps, sans copie ; le mode
@@ -470,8 +479,9 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
 - **Fichiers téléversés.** Le fake ne garde **ni octets ni contenu** : un fichier est réduit à un nom, une taille
   et un type de média (plus le titre et la description des métadonnées), `NewAttachment`, puis `AttachmentValue`
   avec un ID alloué. La représentation ne dépend d'aucun serveur : `MessageWire.ToAttachment` écrit une `url`
-  déterministe, `MessageWire.CdnHost` + `/attachments/{channel_id}/{attachment_id}/{nom encodé}`, et un
-  `proxy_url` sous `https://media.discordapp.net`, que rien ne sert.
+  déterministe, `AttachmentLinks.CdnHost` (= `MessageWire.CdnHost`) + `AttachmentLinks.PathOf` (`/attachments/{channel_id}/{attachment_id}/{nom encodé}`),
+  et un `proxy_url` sous `https://media.discordapp.net`, que rien ne sert. La même fonction sert à réécrire les
+  URL `attachment://nom` des embeds, dans l'état (`state.md`, « Messages, pins et réactions »).
 - **Pagination à curseur.** NetCord pagine par des énumérateurs (`ContentPaginationAsyncEnumerable` pour un corps,
   `QueryPaginationAsyncEnumerable` pour une query) qui prennent le **dernier** élément d'une page pour curseur
   suivant et **s'arrêtent dès qu'une page compte moins d'éléments que `BatchSize`** ; ils envoient toujours

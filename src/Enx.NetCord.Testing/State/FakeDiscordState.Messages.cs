@@ -14,6 +14,12 @@ internal sealed partial class FakeDiscordState
 
     private const int ReplyMessageType = 19;
 
+    /// <summary>The <c>message_reference.type</c> of a forward (<c>FORWARD</c>); <c>0</c> is a reply.</summary>
+    internal const int ForwardReferenceType = 1;
+
+    // HAS_SNAPSHOT: the message is a forward and carries a message snapshot. Only the state sets it.
+    private const int HasSnapshotFlag = 1 << 14;
+
     /// <summary>
     /// Whether a message of this type may be deleted. The types the docs mark <c>Deletable = false</c> in the "Message Types" table
     /// (<c>discord-api-docs</c>, <c>developers/resources/message.mdx</c> lines 82-120: <c>RECIPIENT_ADD</c> 1, <c>RECIPIENT_REMOVE</c> 2,
@@ -90,7 +96,18 @@ internal sealed partial class FakeDiscordState
 
             MessageEntity? referenced = null;
             MessageReferenceValue? reference = null;
-            if (input.Reference is { } requested)
+            ForwardedMessageValue? forwarded = null;
+            if (input.Reference is { Type: ForwardReferenceType } forward)
+            {
+                var forwardResult = ResolveForward(caller, forward);
+                if (!forwardResult.TryGetValue(out var copy))
+                {
+                    return forwardResult.Failure;
+                }
+
+                (reference, forwarded) = copy;
+            }
+            else if (input.Reference is { } requested)
             {
                 var sameChannel = requested.ChannelId is null || requested.ChannelId == channel.Id;
                 if (sameChannel && _messages.TryGetValue(requested.MessageId, out referenced) && referenced.ChannelId == channel.Id)
@@ -122,15 +139,17 @@ internal sealed partial class FakeDiscordState
                 Content = input.Content,
                 Tts = input.Tts,
                 PinnedAt = input.Pinned ? NextPinTime(channel, now) : null,
-                Type = reference is not null && input.Type == 0 ? ReplyMessageType : input.Type,
-                Flags = input.Flags,
+                Type = reference is { Type: 0 } && input.Type == 0 ? ReplyMessageType : input.Type,
+                Flags = forwarded is null ? input.Flags : input.Flags | HasSnapshotFlag,
                 Reference = reference,
+                Forwarded = forwarded,
                 Nonce = input.Nonce,
                 Components = input.Components,
+                Poll = input.Poll is { } poll ? CreatePoll(poll, now) : null,
             };
             if (input.Embeds is not null)
             {
-                message.Embeds.AddRange(input.Embeds);
+                message.Embeds.AddRange(AttachmentLinks.Rewrite(input.Embeds, channel.Id, attachments));
             }
 
             message.Attachments.AddRange(attachments);
@@ -164,6 +183,56 @@ internal sealed partial class FakeDiscordState
             return snapshot;
         }
     }
+
+    /// <summary>
+    /// Resolves the source of a forward, under the lock: the source channel (<see cref="StateFailureKind.UnknownChannel"/> or
+    /// <see cref="StateFailureKind.MissingAccess"/> as for any channel), then the message in it (<see cref="StateFailureKind.UnknownMessageReference"/>,
+    /// whatever <c>fail_if_not_exists</c>: a forward without a message would be empty), then its type. Only a basic message is forwarded
+    /// (<c>message.mdx</c>: types <c>0</c>, <c>19</c>, <c>20</c> and <c>23</c>, no poll); another is refused with
+    /// <see cref="StateFailureKind.CannotExecuteOnSystemMessage"/> (hypothesis). The copy is the minimal subset of fields of a snapshot; a
+    /// forward that is itself forwarded copies its own fields only (the nesting depth is 1).
+    /// </summary>
+    private StateResult<(MessageReferenceValue Reference, ForwardedMessageValue Snapshot)> ResolveForward(StateCaller caller, MessageReferenceInput request)
+    {
+        var access = _access.ResolveChannel(caller, request.ChannelId ?? 0);
+        if (!access.TryGetValue(out var source))
+        {
+            return access.Failure;
+        }
+
+        if (!_messages.TryGetValue(request.MessageId, out var original) || original.ChannelId != source.Id)
+        {
+            return new StateFailure(StateFailureKind.UnknownMessageReference, request.MessageId);
+        }
+
+        if (original.Type is not (0 or ReplyMessageType or 20 or 23) || original.Poll is not null)
+        {
+            return new StateFailure(StateFailureKind.CannotExecuteOnSystemMessage, original.Id);
+        }
+
+        return (
+            new MessageReferenceValue(original.Id, source.Id, source.GuildId, ForwardReferenceType),
+            new ForwardedMessageValue(
+                original.Type,
+                original.Content,
+                [.. original.Embeds],
+                [.. original.Attachments],
+                Snowflake.CreatedAt(original.Id),
+                original.EditedTimestamp,
+                original.Flags & ~HasSnapshotFlag,
+                [.. original.MentionUserIds],
+                [.. original.MentionRoleIds],
+                original.Components,
+                source.Id));
+    }
+
+    // The poll a message is created with: the answer IDs start at 1 and go up (poll.mdx), the expiry is the creation instant plus the duration.
+    private static PollValue CreatePoll(PollInput poll, DateTimeOffset now) => new(
+        poll.Question,
+        [.. poll.Answers.Select((answer, index) => new PollAnswerValue(index + 1, answer.Text, answer.Emoji))],
+        now.AddHours(poll.DurationHours),
+        poll.AllowMultiselect,
+        poll.LayoutType);
 
     /// <summary>Looks a message up without any access control: for tests, seed and inspection, never for a handler of <c>Rest/</c>.</summary>
     internal MessageSnapshot? FindMessage(ulong channelId, ulong messageId)
@@ -323,7 +392,10 @@ internal sealed partial class FakeDiscordState
                     ? message.Attachments.Count
                     : message.Attachments.Count(a => input.RetainedAttachmentIds.Contains(a.Id));
                 var components = input.Components ?? message.Components;
-                if (content.Length == 0 && embedCount == 0 && keptCount + (input.NewAttachments?.Count ?? 0) == 0 && !MessageComponents.HasAny(components))
+
+                // A poll or a forwarded message is content of its own (poll.mdx, message.mdx): neither is ever removed by an edit.
+                if (content.Length == 0 && embedCount == 0 && keptCount + (input.NewAttachments?.Count ?? 0) == 0 && !MessageComponents.HasAny(components)
+                    && message.Poll is null && message.Forwarded is null)
                 {
                     return new StateFailure(StateFailureKind.EmptyMessage, message.Id);
                 }
@@ -335,16 +407,10 @@ internal sealed partial class FakeDiscordState
                 message.Content = input.Content ?? string.Empty;
 
                 // A reply keeps pinging the author it replies to (unless replied_user is false), as when it was sent.
-                var repliedAuthorId = message.Reference is { } reference && _messages.TryGetValue(reference.MessageId, out var referenced)
+                var repliedAuthorId = message.Reference is { Type: 0 } reference && _messages.TryGetValue(reference.MessageId, out var referenced)
                     ? referenced.AuthorId
                     : (ulong?)null;
                 ApplyMentions(message, message.Content, channel.GuildId, input.AllowedMentions, repliedAuthorId);
-            }
-
-            if (input.Embeds is not null)
-            {
-                message.Embeds.Clear();
-                message.Embeds.AddRange(input.Embeds);
             }
 
             if (input.RetainedAttachmentIds is { } retained)
@@ -355,6 +421,13 @@ internal sealed partial class FakeDiscordState
             if (input.NewAttachments is { Count: > 0 } added)
             {
                 message.Attachments.AddRange(AllocateAttachments(added, now));
+            }
+
+            if (input.Embeds is not null)
+            {
+                // The attachments are settled first: an embed refers to a file the message has once the edit is applied.
+                message.Embeds.Clear();
+                message.Embeds.AddRange(AttachmentLinks.Rewrite(input.Embeds, channel.Id, message.Attachments));
             }
 
             if (input.Components is { } newComponents)
@@ -528,7 +601,7 @@ internal sealed partial class FakeDiscordState
     private MessageSnapshot Snapshot(MessageEntity message, ulong? guildId) =>
         message.ToSnapshot(
             guildId,
-            message.Reference is { } reference && _messages.TryGetValue(reference.MessageId, out var referenced)
+            message.Reference is { Type: 0 } reference && _messages.TryGetValue(reference.MessageId, out var referenced)
                 ? referenced.ToSnapshot(guildId, viewerId: _botId)
                 : null,
             _botId);

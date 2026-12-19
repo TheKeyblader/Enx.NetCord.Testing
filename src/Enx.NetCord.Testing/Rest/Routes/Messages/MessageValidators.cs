@@ -118,16 +118,19 @@ internal static class MessageValidators
             var attachments = MessageFormReaders.ReadNewAttachments(root, files, errors, out _);
             var stickerIds = FormValidation.ReadSnowflakeArray(root, "sticker_ids", 0, 3, false, errors);
             var components = ComponentValidation.ReadMessageComponents(root, "components", ComponentValidation.ModeOf(flags, creating: true), errors, out _);
-            var hasOtherParts = stickerIds is { Count: > 0 } || MessageComponents.HasAny(components) || HasValue(root, "poll");
+            var poll = PollValidation.ReadPoll(root, errors);
+            var hasOtherParts = stickerIds is { Count: > 0 } || MessageComponents.HasAny(components) || poll is not null;
 
             if (!errors.IsEmpty)
             {
                 return DiscordError.InvalidFormBody(errors);
             }
 
-            // Stickers, polls and shared themes are accepted but not modeled; they only keep a message from being empty. The components are
-            // kept (normalized), a message the route creates always knows its own: none when absent.
-            var isEmpty = string.IsNullOrEmpty(content) && embeds.Count == 0 && attachments.Count == 0 && !hasOtherParts;
+            // Stickers and shared themes are accepted but not modeled; they only keep a message from being empty. The components and the poll
+            // are kept (the components normalized: a message the route creates always knows its own, none when absent). A forward is never
+            // empty: its snapshot is its content ("When forwarding a message, only message_reference is required").
+            var isEmpty = string.IsNullOrEmpty(content) && embeds.Count == 0 && attachments.Count == 0 && !hasOtherParts
+                && reference is not { Type: FakeDiscordState.ForwardReferenceType };
             if (isEmpty)
             {
                 return DiscordError.EmptyMessage();
@@ -145,7 +148,8 @@ internal static class MessageValidators
                 Reference: reference,
                 Nonce: nonce,
                 EnforceNonce: enforceNonce,
-                Components: components ?? MessageComponents.Empty));
+                Components: components ?? MessageComponents.Empty,
+                Poll: poll));
         }
     }
 
@@ -248,10 +252,6 @@ internal static class MessageValidators
         }
     }
 
-    private static bool HasValue(JsonElement root, string name)
-        => root.TryGetProperty(name, out var element)
-            && (element.ValueKind == JsonValueKind.Array ? element.GetArrayLength() > 0 : element.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined));
-
     private static (string? Nonce, bool Enforce) ReadNonce(JsonElement root, FormErrors errors)
     {
         var enforce = FormValidation.ReadOptionalBoolean(root, "enforce_nonce", errors) ?? false;
@@ -308,13 +308,20 @@ internal static class MessageValidators
 
         var failIfNotExists = FormValidation.ReadOptionalBoolean(reference, "fail_if_not_exists", scope) ?? true;
 
-        // Only the default reference (a reply) is modeled; a forward needs message snapshots.
+        // 0 is a reply (DEFAULT), 1 a forward (FORWARD, message.mdx: the spec's MessageReferenceType lists only DEFAULT). An unset type is a reply.
         var type = FormValidation.ReadOptionalInteger(reference, "type", int.MinValue, int.MaxValue, scope);
-        if (type is { } value and not 0)
+        if (type is { } value and not (0 or FakeDiscordState.ForwardReferenceType))
         {
-            FormValidation.AddChoices(scope, "type", [0]);
+            FormValidation.AddChoices(scope, "type", [0, FakeDiscordState.ForwardReferenceType]);
         }
 
-        return scope.IsEmpty ? new MessageReferenceInput(messageId, channelId, failIfNotExists) : null;
+        // A forward names its source channel: "Required fields: type, message_id, channel_id".
+        if (type == FakeDiscordState.ForwardReferenceType
+            && (!reference.TryGetProperty("channel_id", out var sentChannel) || sentChannel.ValueKind == JsonValueKind.Null))
+        {
+            FormValidation.AddRequired(scope, "channel_id");
+        }
+
+        return scope.IsEmpty ? new MessageReferenceInput(messageId, channelId, failIfNotExists, type ?? 0) : null;
     }
 }

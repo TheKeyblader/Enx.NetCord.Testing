@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json;
 
 namespace Enx.NetCord.Testing.State;
 
@@ -56,8 +57,60 @@ internal sealed record AllowedMentionsValue(
     ImmutableArray<ulong> Roles,
     bool RepliedUser);
 
-/// <summary>The <c>message_reference</c> of a reply, as sent.</summary>
-internal sealed record MessageReferenceInput(ulong MessageId, ulong? ChannelId, bool FailIfNotExists);
+/// <summary>
+/// The <c>message_reference</c> of a reply (<see cref="Type"/> <c>0</c>) or of a forward (<c>1</c>, <see cref="FakeDiscordState.ForwardReferenceType"/>), as sent.
+/// A forward names its source channel in <see cref="ChannelId"/> (the validator requires it); a reply may leave it out.
+/// </summary>
+internal sealed record MessageReferenceInput(ulong MessageId, ulong? ChannelId, bool FailIfNotExists, int Type = 0);
 
-/// <summary>The resolved reply target stored on a message.</summary>
-internal sealed record MessageReferenceValue(ulong MessageId, ulong ChannelId, ulong? GuildId);
+/// <summary>The resolved reply or forward target stored on a message; for a forward the IDs are those of the source message.</summary>
+internal sealed record MessageReferenceValue(ulong MessageId, ulong ChannelId, ulong? GuildId, int Type = 0);
+
+/// <summary>
+/// The message a forward copied (the Discord <c>message_snapshots[0].message</c>, <c>MinimalContentMessageResponse</c>): taken when the forward
+/// is created and immutable afterwards. <see cref="SourceChannelId"/> keeps the channel of the original message so that the attachment URLs,
+/// which name it, stay those of the original.
+/// </summary>
+internal sealed record ForwardedMessageValue(
+    int Type,
+    string Content,
+    ImmutableArray<EmbedValue> Embeds,
+    ImmutableArray<AttachmentValue> Attachments,
+    DateTimeOffset Timestamp,
+    DateTimeOffset? EditedTimestamp,
+    int Flags,
+    ImmutableArray<ulong> MentionUserIds,
+    ImmutableArray<ulong> MentionRoleIds,
+    JsonElement? Components,
+    ulong SourceChannelId);
+
+/// <summary>The emoji of a poll answer, as sent: a custom emoji by <see cref="Id"/> or a default one by <see cref="Name"/>. Neither is checked against an emoji table.</summary>
+internal sealed record PollEmojiValue(ulong? Id, string? Name, bool Animated);
+
+/// <summary>An answer of a poll being created: a text, an emoji, or both.</summary>
+internal sealed record PollAnswerInput(string? Text, PollEmojiValue? Emoji);
+
+/// <summary>
+/// The <c>poll</c> of a message being created (the Discord <c>PollCreateRequest</c>), validated: the answers are 1 to 10, the duration is 1 to 768
+/// hours, the layout is <c>1</c>. The state gives it the answer IDs and the expiry.
+/// </summary>
+internal sealed record PollInput(
+    string Question,
+    IReadOnlyList<PollAnswerInput> Answers,
+    int DurationHours,
+    bool AllowMultiselect,
+    int LayoutType);
+
+/// <summary>An answer of a stored poll; <see cref="AnswerId"/> starts at 1 and goes up sequentially.</summary>
+internal sealed record PollAnswerValue(int AnswerId, string? Text, PollEmojiValue? Emoji);
+
+/// <summary>
+/// The poll of a message (the Discord <c>PollResponse</c>), stored when the message is created. Votes are not modeled: the results are
+/// always empty and not finalized (M4-REST-06).
+/// </summary>
+internal sealed record PollValue(
+    string Question,
+    ImmutableArray<PollAnswerValue> Answers,
+    DateTimeOffset Expiry,
+    bool AllowMultiselect,
+    int LayoutType);

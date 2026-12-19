@@ -100,6 +100,8 @@ public sealed class DiscordErrorTests
     [InlineData(HttpStatusCode.BadRequest, 40060)]
     [InlineData(HttpStatusCode.NotFound, 10015)]
     [InlineData(HttpStatusCode.Unauthorized, 50027)]
+    [InlineData(HttpStatusCode.BadRequest, 50109)]
+    [InlineData(HttpStatusCode.RequestEntityTooLarge, 40005)]
     public void TryCreateSimple_CatalogPair_ReturnsMatchingError(HttpStatusCode status, int code)
     {
         Assert.True(DiscordError.TryCreateSimple(status, code, out var error));
@@ -113,9 +115,6 @@ public sealed class DiscordErrorTests
         // Permanent: a Discord 405 carries an `Allow` header (docs/technical/rest-pipeline.md, resolution table) that RestEffect.Error cannot
         // produce, so injecting it as a simple error would be unfaithful.
         nameof(DiscordError.MethodNotAllowed),
-
-        // Gap, follow-up M2-T-05B: the rest-implementer adds (400, 50109) to TryCreateSimple and removes this exception.
-        nameof(DiscordError.InvalidJson),
     ];
 
     // Simple (detail-free) factories: public static, parameterless, returning DiscordError, and not an Invalid Form Body (50035), which carries
@@ -136,7 +135,7 @@ public sealed class DiscordErrorTests
         Assert.DoesNotContain(nameof(DiscordError.CommandTooLarge), names);
 
         // Exact on purpose: a factory made internal (or a new one) changes the count and forces this number to be revisited.
-        Assert.Equal(46, names.Length);
+        Assert.Equal(47, names.Length);
     }
 
     [Fact]

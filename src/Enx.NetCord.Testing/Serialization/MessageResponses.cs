@@ -308,6 +308,166 @@ internal sealed class MessageResponse
     [JsonPropertyName("referenced_message")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ReferencedMessageResponse? ReferencedMessage { get; init; }
+
+    /// <summary>Gets the poll the message was created with; omitted for a message without one.</summary>
+    [JsonPropertyName("poll")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PollResponse? Poll { get; init; }
+
+    /// <summary>Gets the message a forward copied (one snapshot); omitted for a message that is not a forward.</summary>
+    [JsonPropertyName("message_snapshots")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<MessageSnapshotResponse>? MessageSnapshots { get; init; }
+}
+
+/// <summary>The Discord <c>MessageReactionEmojiResponse</c> of a poll answer: both <c>id</c> and <c>name</c> are written, <c>null</c> when absent.</summary>
+internal sealed class PollEmojiResponse
+{
+    /// <summary>Gets the custom emoji ID, <see langword="null"/> for a default emoji.</summary>
+    [JsonPropertyName("id")]
+    public required string? Id { get; init; }
+
+    /// <summary>Gets the emoji name or the unicode character.</summary>
+    [JsonPropertyName("name")]
+    public required string? Name { get; init; }
+
+    /// <summary>Gets whether the emoji is animated.</summary>
+    [JsonPropertyName("animated")]
+    public required bool Animated { get; init; }
+}
+
+/// <summary>The Discord <c>PollMediaResponse</c>: the text and, for an answer, the optional emoji.</summary>
+internal sealed class PollMediaResponse
+{
+    /// <summary>Gets the text; omitted for an answer that has only an emoji.</summary>
+    [JsonPropertyName("text")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Text { get; init; }
+
+    /// <summary>Gets the emoji; omitted when there is none.</summary>
+    [JsonPropertyName("emoji")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PollEmojiResponse? Emoji { get; init; }
+}
+
+/// <summary>The Discord <c>PollAnswerResponse</c>.</summary>
+internal sealed class PollAnswerResponse
+{
+    /// <summary>Gets the answer ID, 1 for the first answer.</summary>
+    [JsonPropertyName("answer_id")]
+    public required int AnswerId { get; init; }
+
+    /// <summary>Gets the data of the answer.</summary>
+    [JsonPropertyName("poll_media")]
+    public required PollMediaResponse PollMedia { get; init; }
+}
+
+/// <summary>The Discord <c>PollResultsResponse</c>; votes are not modeled, so the counts are empty and the votes are not finalized.</summary>
+internal sealed class PollResultsResponse
+{
+    /// <summary>Gets the votes of each answer that has some (<c>PollResultsEntryResponse</c>); always empty here.</summary>
+    [JsonPropertyName("answer_counts")]
+    public required List<PollResultsEntryResponse> AnswerCounts { get; init; }
+
+    /// <summary>Gets whether the votes have been precisely counted.</summary>
+    [JsonPropertyName("is_finalized")]
+    public required bool IsFinalized { get; init; }
+}
+
+/// <summary>The Discord <c>PollResultsEntryResponse</c>: the votes of one answer.</summary>
+internal sealed class PollResultsEntryResponse
+{
+    /// <summary>Gets the answer ID.</summary>
+    [JsonPropertyName("id")]
+    public required int Id { get; init; }
+
+    /// <summary>Gets the number of votes.</summary>
+    [JsonPropertyName("count")]
+    public required int Count { get; init; }
+
+    /// <summary>Gets whether the current user voted for this answer.</summary>
+    [JsonPropertyName("me_voted")]
+    public required bool MeVoted { get; init; }
+}
+
+/// <summary>The Discord <c>PollResponse</c>.</summary>
+internal sealed class PollResponse
+{
+    /// <summary>Gets the question; only its text is supported.</summary>
+    [JsonPropertyName("question")]
+    public required PollMediaResponse Question { get; init; }
+
+    /// <summary>Gets the answers.</summary>
+    [JsonPropertyName("answers")]
+    public required List<PollAnswerResponse> Answers { get; init; }
+
+    /// <summary>Gets the instant the poll ends, ISO 8601.</summary>
+    [JsonPropertyName("expiry")]
+    public required string Expiry { get; init; }
+
+    /// <summary>Gets whether a user can select several answers.</summary>
+    [JsonPropertyName("allow_multiselect")]
+    public required bool AllowMultiselect { get; init; }
+
+    /// <summary>Gets the layout type, <c>1</c>.</summary>
+    [JsonPropertyName("layout_type")]
+    public required int LayoutType { get; init; }
+
+    /// <summary>Gets the results.</summary>
+    [JsonPropertyName("results")]
+    public required PollResultsResponse Results { get; init; }
+}
+
+/// <summary>The Discord <c>MessageSnapshotResponse</c>: the copy a forward holds.</summary>
+internal sealed class MessageSnapshotResponse
+{
+    /// <summary>Gets the copied message: the minimal subset of fields, without <c>author</c>.</summary>
+    [JsonPropertyName("message")]
+    public required MinimalContentMessageResponse Message { get; init; }
+}
+
+/// <summary>The Discord <c>MinimalContentMessageResponse</c>: the fields of a message a snapshot keeps (no ID, channel, author or pin state).</summary>
+internal sealed class MinimalContentMessageResponse
+{
+    /// <summary>Gets the type of the copied message.</summary>
+    [JsonPropertyName("type")]
+    public required int Type { get; init; }
+
+    /// <summary>Gets the content.</summary>
+    [JsonPropertyName("content")]
+    public required string Content { get; init; }
+
+    /// <summary>Gets the mentioned users.</summary>
+    [JsonPropertyName("mentions")]
+    public required List<UserResponse> Mentions { get; init; }
+
+    /// <summary>Gets the mentioned role IDs.</summary>
+    [JsonPropertyName("mention_roles")]
+    public required List<string> MentionRoles { get; init; }
+
+    /// <summary>Gets the attachments, with the URLs of the original message.</summary>
+    [JsonPropertyName("attachments")]
+    public required List<MessageAttachmentResponse> Attachments { get; init; }
+
+    /// <summary>Gets the embeds.</summary>
+    [JsonPropertyName("embeds")]
+    public required List<MessageEmbedResponse> Embeds { get; init; }
+
+    /// <summary>Gets the creation instant of the original message, ISO 8601.</summary>
+    [JsonPropertyName("timestamp")]
+    public required string Timestamp { get; init; }
+
+    /// <summary>Gets the instant of the last edit of the original message, <see langword="null"/> if never edited.</summary>
+    [JsonPropertyName("edited_timestamp")]
+    public required string? EditedTimestamp { get; init; }
+
+    /// <summary>Gets the flags of the original message.</summary>
+    [JsonPropertyName("flags")]
+    public required int Flags { get; init; }
+
+    /// <summary>Gets the components, <c>[]</c> when none.</summary>
+    [JsonPropertyName("components")]
+    public required List<MessageComponentResponse> Components { get; init; }
 }
 
 /// <summary>
