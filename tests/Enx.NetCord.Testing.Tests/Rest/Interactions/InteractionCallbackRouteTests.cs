@@ -334,6 +334,51 @@ public sealed class InteractionCallbackRouteTests
         Assert.Equal(((InteractionCallbackType?)type, 50035), (rejected.Type, rejected.ErrorCode));
     }
 
+    // M2-T-04: a list of one value is printed as a tuple with a trailing comma (FormValidation.FormatChoices, M1-03C; hypothesis, UR-041).
+    [Theory]
+    [Parity(CallbackRoute)]
+    [Parity("50035")]
+    [Parity("rule:autocomplete")]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(9)]
+    public async Task SendResponseAsync_CallbackOtherThan8ToAnAutocompletion_Throws50035ListingTheSingleType8(int type)
+    {
+        var (discord, _, channel, alice) = Seed();
+        await using var _ = discord;
+        InteractionCallbackProperties callback = type switch
+        {
+            4 => InteractionCallback.Message("hi"),
+            5 => InteractionCallback.DeferredMessage(),
+            _ => InteractionCallback.Modal(
+                new ModalProperties("form", "Form", [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))])),
+        };
+        RestException? refused = null;
+
+        await discord.Interactions.SlashCommand("airhorn", alice, channel).Autocomplete("variant", "h").ExecuteAsync(
+            async i => refused = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(callback, cancellationToken: Ct)),
+            cancellationToken: Ct);
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50035), (refused!.StatusCode, refused.Error!.Code));
+        var error = Assert.Single(FieldErrors(refused, "type"));
+        Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (8,)."), (error.Code, error.Message));
+    }
+
+    // M2-T-04: the fake never creates a ping (PING is the HTTP endpoint's check, M5-02), so no request reaches the route for one; the error the
+    // route would answer is fixed through the refusal table it uses, with the callback types the state allows a ping.
+    [Fact]
+    [Parity("50035")]
+    public void ToError_CallbackTypeNotAllowedForAPing_ListsTheSingleType1()
+    {
+        var error = Enx.NetCord.Testing.Rest.Routes.Interactions.InteractionCallbackRefusals.ToError(
+            InteractionCallbackRefusal.CallbackTypeNotAllowed, FakeDiscordState.AllowedCallbackTypes(InteractionKind.Ping));
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50035), (error.Status, error.Code));
+        using var json = System.Text.Json.JsonDocument.Parse(error.ToJson());
+        var type = json.RootElement.GetProperty("errors").GetProperty("type").GetProperty("_errors")[0];
+        Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (1,)."), (type.GetProperty("code").GetString(), type.GetProperty("message").GetString()));
+    }
+
     [Fact]
     [Parity(CallbackRoute)]
     [Parity("50035")]
