@@ -4,7 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Host.CreateApplicationBuilder lives here; NetCord.Hosting only references the abstractions. -->
-    <PackageReference Include="Microsoft.Extensions.Hosting" VersionOverride="10.0.14" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="NetCord.Hosting.Services" />
   </ItemGroup>
 </Project>
