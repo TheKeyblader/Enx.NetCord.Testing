@@ -2,5 +2,7 @@
   <Import Project="../../tests/TestProject.props" />
   <ItemGroup>
     <ProjectReference Include="../SampleBot/SampleBot.csproj" />
+    <ProjectReference Include="../../src/Enx.NetCord.Testing/Enx.NetCord.Testing.csproj" />
+    <ProjectReference Include="../../src/Enx.NetCord.Testing.Services/Enx.NetCord.Testing.Services.csproj" />
   </ItemGroup>
 </Project>
