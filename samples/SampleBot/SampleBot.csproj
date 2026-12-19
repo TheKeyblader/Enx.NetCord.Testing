@@ -3,7 +3,8 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="SampleBot.Tests" />
+    <!-- Host.CreateApplicationBuilder lives here; NetCord.Hosting only references the abstractions. -->
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="NetCord.Hosting.Services" />
   </ItemGroup>
 </Project>
