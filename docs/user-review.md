@@ -310,6 +310,29 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   crosspost (3), 4.c, media (9.g) et annonces (9.k à 9.m : guilde avec `NEWS`), 10.c.
   Suites : M1-ADR-05H, PAR-ERR-04A, PAR-ERR-04B, MP-UR011B, MP-RUN-01C.
 
+  _Complément_ — Observé le 2026-12-19 (sonde, 2ᵉ lancement, outil `1.0.0+061a9b7`, plan
+  `b36bea9b`, run complet, 46 étapes : 30 conformes, 14 différentes, 2 non conclues (4.c, 9.g) ;
+  `$G1` Community avec `NEWS` ; 0 `IDENTIFY`, nettoyage complet, message de `$Operator` intact).
+  Tout ce qui avait été joué le 2026-12-06 est **reproduit à l'identique** (1, 2.a, 2.b, 3, 4.b,
+  4.d, 5, 7, 8, 9.a-9.j, 9.n, 10). Précondition 0.b remplie.
+  - **2.c** bulk-delete dans le DM (un message du DM et un message de `$CH1`) ⇒ **403 `50003`**
+    « Cannot execute action on a DM channel » : le type du salon est jugé avant les messages.
+  - **4.a** édition du message de `$Operator` dans le DM ⇒ **403 `50005`** « Cannot edit a message
+    authored by another user ».
+  - **6** suppression du message de `$Operator` dans le DM ⇒ **403 `50003`** (le message reste).
+  - **3** (cause) : crosspost dans un salon texte ⇒ 403 `50001` « Missing Access », reproduit ;
+    le même bot, dans la même guilde, crosspost dans un salon d'annonces créé par la run (9.l ⇒ 200) :
+    la cause est **le type de salon**, pas une permission.
+  - **9** : annonces ⇒ 201 ; media ⇒ 400 `50024` même avec Community et `NEWS` (comme UR-010), donc
+    9.g non jouable ; **9.k** ⇒ 200, `flags` 0 ; **9.l** crosspost ⇒ 200, `flags` 1
+    (`CROSSPOSTED`) ; **9.m** second crosspost ⇒ 400 `40033` « This message has already been
+    crossposted. » (**avec point final**, le fake l'omet).
+  - **7.i** `after` seul appliqué, reproduit mais non discriminant (5 messages seulement après le
+    curseur) ; **10.c** ⇒ 404 `10008`, toujours non probant.
+  Restent : 4.c (multipart, MP-04C), 7.i en variante discriminante et 10.c en corps non
+  convertible (MP-UR011B) ; 9.g clos comme non observable (UR-108). Suites : PAR-ERR-04A
+  (point final de `40033`), PAR-ERR-04B, MP-UR011B, MP-RUN-01C.
+
 ### UR-014 — Réactions : codes et règles d'emoji (`test-manuel`)
 
 - **Statut** : Ouvert
@@ -1254,6 +1277,14 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   3. relever le statut, le `code` et le texte.
 - **Résultat attendu** : 413, `40005` « Request entity too large », sans arbre `errors`.
 - **Réponse** : _(à remplir)_
+
+### UR-108 — Message dans un salon media : non observable, le fake garde `50008` comme le forum (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : analyse de la sonde UR-011 du 2026-12-19 (étape 9.g) ; tâches PAR-ERR-04A, MP-UR011B
+- **Concerne** : `errors.md` `40058`, `50008` ; `POST /channels/{channel_id}/messages` sur un salon media (type 16) ; tests `MessageChannelTypeTests`
+- **Hypothèse / décision** : le bot ne peut pas créer de salon media (400 `50024`, observé deux fois, même dans une guilde Community avec `NEWS`). L'étape 9.g d'UR-011 est donc **close comme non observable**. Le fake traite le salon media comme le forum, dont le comportement est observé : 400 `50008`. `40058` n'a ainsi aucun producteur observé. Autre choix : ajouter à l'outil une clé `Channels:Media`, avec un salon media créé à la main. Ce serait coûteux pour une seule étape.
+- **Réponse** : _(à remplir)_ — à rouvrir si tu veux créer un salon media à la main pour la sonde.
 
 ## Traités
 
