@@ -347,6 +347,7 @@ public sealed class ApplicationCommandHarnessTests
         Assert.Contains("/echo", exception.Message, StringComparison.Ordinal);
     }
 
+    // A command of guild A invoked in guild B, where nothing is visible, is ad hoc (decision to review, UR-101).
     [Fact]
     [Parity("services:application-commands")]
     public async Task ExecuteAsync_CommandsRegisteredInAGuild_AreAdHocInAnotherGuild()

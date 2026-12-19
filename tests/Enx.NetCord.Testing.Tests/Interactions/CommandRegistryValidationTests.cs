@@ -206,6 +206,7 @@ public sealed class CommandRegistryValidationTests
         Assert.Contains("user command 'inspect'", user.Message, StringComparison.Ordinal);
     }
 
+    // "Without a visible command" is read strictly: any visible command, of any type, makes an unknown name a fault (decision to review, UR-101).
     [Fact]
     [Parity("interaction:2/chat_input")]
     public async Task ExecuteAsync_SameNameOfAnotherType_IsNotTheVisibleCommand()
@@ -218,6 +219,7 @@ public sealed class CommandRegistryValidationTests
         Assert.Contains("user command 'inspect'", exception.Message, StringComparison.Ordinal);
     }
 
+    // A command of guild A invoked in guild B, where nothing is visible, is ad hoc (decision to review, UR-101).
     [Fact]
     [Parity("interaction:2/chat_input")]
     public async Task ExecuteAsync_OnlyAnotherGuildHasCommands_IsAdHocHere()
@@ -246,6 +248,7 @@ public sealed class CommandRegistryValidationTests
         Assert.Equal("anything", received.Data.Name);
     }
 
+    // contexts and dm_permission are applied together; an unusable global command is refused explicitly (hypothesis, to confirm, UR-102).
     [Fact]
     [Parity("interaction:2/chat_input")]
     public async Task ExecuteAsync_GlobalCommandWhoseContextsExcludeTheGuild_ThrowsNamingItsContexts()
@@ -257,6 +260,23 @@ public sealed class CommandRegistryValidationTests
         var exception = await RefusedAsync(f.Discord.Interactions.SlashCommand("dmonly", f.Alice, f.General));
 
         Assert.Contains("GUILD (0)", exception.Message, StringComparison.Ordinal);
+    }
+
+    // The guild's command hides the global one of the same type and name (UR-049), even when the global one is unusable here (UR-102).
+    [Fact]
+    [Parity("interaction:2/chat_input")]
+    public async Task ExecuteAsync_GuildCommandHidesAGlobalOneUnusableInTheGuild_UsesTheGuildCommandWithoutRefusal()
+    {
+        await using var f = Seed();
+        await f.Rest.CreateGlobalApplicationCommandAsync(
+            f.Discord.ApplicationId, new SlashCommandProperties("ping", "DM only") { Contexts = [InteractionContextType.BotDMChannel] }, cancellationToken: Ct);
+        var local = await f.Rest.CreateGuildApplicationCommandAsync(f.Discord.ApplicationId, f.Guild, new SlashCommandProperties("ping", "Local"), cancellationToken: Ct);
+
+        var received = (SlashCommandInteraction)await ReceiveAsync(f.Discord.Interactions.SlashCommand("ping", f.Alice, f.General));
+        var data = Materialize(f.Discord, f.Discord.Interactions.SlashCommand("ping", f.Alice, f.General)).GetProperty("data");
+
+        Assert.Equal(local.Id, received.Data.Id);
+        Assert.Equal(Id(f.Guild), data.GetProperty("guild_id").GetString());
     }
 
     [Fact]
@@ -276,7 +296,8 @@ public sealed class CommandRegistryValidationTests
         Assert.Equal(both.Id, received.Data.Id);
     }
 
-    // NetCord no longer sends the deprecated dm_permission: the command is created through a raw request, as an older client would.
+    // NetCord no longer sends the deprecated dm_permission: the command is created through a raw request, as an older client would. The
+    // combination with contexts is a hypothesis (UR-102).
     [Fact]
     [Parity("interaction:2/chat_input")]
     public async Task ExecuteAsync_GlobalCommandWithDmPermissionFalse_IsNotUsableInTheDM()
@@ -572,6 +593,8 @@ public sealed class CommandRegistryValidationTests
         Assert.Contains("is a STRING, but the request gives an INTEGER", exception.Message, StringComparison.Ordinal);
     }
 
+    // The filled options of an autocompletion are judged as when sent: the client only sends input that passes its validation (hypothesis,
+    // to confirm, UR-103).
     [Fact]
     [Parity("interaction:4")]
     public async Task ExecuteAsync_AutocompleteFilledOptionOutsideItsChoices_Throws()

@@ -240,8 +240,12 @@ composants sans `PUT` ; panneaux créés par `ComponentInteractionTests.PanelAsy
 harnais), `ServicesRegistrationTests`
 (un `PUT` global ou de guilde, `50001`, ordre du journal, cycle de vie), `ServicesScopeTests` (scope par
 exécution, provider sans fabrique, provider jamais libéré). Modules et providers de test dans
-`ServicesTestModules.cs` (un provider écrit à la main suffit : aucun conteneur dans les tests). Reste à
-écrire : sample de M2-T-01 (`/ping`, bouton, modal).
+`ServicesTestModules.cs` (un provider écrit à la main suffit : aucun conteneur dans les tests).
+
+Sample (M2-T-01, livré sur `main`) : `samples/SampleBot.Tests`. `SampleBotHarness` compose `discord.Services()`,
+`AddApplicationCommands`, `AddComponentInteractions` (bouton, modal) et `BuildAsync`, qui fait le `PUT` des
+commandes. Tests : `CommandTests` (`/ping`, `/greet user:`), `ResetButtonTests` (chaîne `/reset` → bouton →
+`ModifyMessage`), `FeedbackModalTests` (chaîne `/feedback` → `ModalSubmit(opened)` → réponse).
 
 ## Hypothèses
 

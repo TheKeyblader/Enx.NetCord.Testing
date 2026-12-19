@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Net;
+using System.Text.Json;
+using Enx.NetCord.Testing.Rest.Routes.Interactions;
 using Enx.NetCord.Testing.State;
 using Microsoft.Extensions.Time.Testing;
 using NetCord;
@@ -365,16 +367,17 @@ public sealed class InteractionCallbackRouteTests
     }
 
     // M2-T-04: the fake never creates a ping (PING is the HTTP endpoint's check, M5-02), so no request reaches the route for one; the error the
-    // route would answer is fixed through the refusal table it uses, with the callback types the state allows a ping.
+    // route would answer is fixed through the refusal table it uses, with the callback types the state allows a ping. This test does not go
+    // through NetCord: its Parity tag justifies no status; redo it through the HTTP path (M5-02).
     [Fact]
     [Parity("50035")]
     public void ToError_CallbackTypeNotAllowedForAPing_ListsTheSingleType1()
     {
-        var error = Enx.NetCord.Testing.Rest.Routes.Interactions.InteractionCallbackRefusals.ToError(
+        var error = InteractionCallbackRefusals.ToError(
             InteractionCallbackRefusal.CallbackTypeNotAllowed, FakeDiscordState.AllowedCallbackTypes(InteractionKind.Ping));
 
         Assert.Equal((HttpStatusCode.BadRequest, 50035), (error.Status, error.Code));
-        using var json = System.Text.Json.JsonDocument.Parse(error.ToJson());
+        using var json = JsonDocument.Parse(error.ToJson());
         var type = json.RootElement.GetProperty("errors").GetProperty("type").GetProperty("_errors")[0];
         Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (1,)."), (type.GetProperty("code").GetString(), type.GetProperty("message").GetString()));
     }
