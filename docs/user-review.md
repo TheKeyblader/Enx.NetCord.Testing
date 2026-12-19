@@ -1192,6 +1192,41 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Hypothèse / décision** : le sample vérifie qu'une exécution a réussi avec `Assert.IsNotAssignableFrom<IFailResult>(result.Execution)` (xUnit). C'est l'idiome de l'ADR 0008, et l'amendement 12B laisse `Execution`, un type NetCord, à la bibliothèque de test de l'utilisateur. Le test-engineer trouve cette ligne lourde à répéter dans un sample qui sert de vitrine. Proposition (non retenue sans ton accord, car elle change une décision acceptée) : des assertions `ShouldHaveSucceeded()` / `ShouldHaveFailed<TFailResult>()` sur `ServiceExecutionResult`, ce qui demande un nouvel amendement de l'ADR 0012 (architect), puis l'implémentation.
 - **Réponse** : _(à remplir)_ — « garder » (aucune tâche) ou « ajouter » (tâche architect puis implémentation)
 
+### UR-101 — Commande *ad hoc* seulement si aucune commande n'est visible, tous types confondus (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-11 (branche `feat/M2-11`, relecture APPROVE) ; [ADR 0007](adr/0007-interaction-model.md) § 1
+- **Concerne** : `interaction:2/chat_input`, `interaction:2/user`, `interaction:2/message`, `interaction:4` ; tests `CommandRegistryValidationTests`, `ApplicationCommandHarnessTests`, `RegisteredCommandInteractionTests.ExecuteAsync_UnregisteredCommandWhereNoCommandIsVisible_KeepsItsStableAdHocId` ; `docs/technical/interactions.md`, « Validation contre le registre »
+- **Hypothèse / décision** : une requête de commande n'est *ad hoc* (validation structurelle seule, `data.id` stable par nom et type) que si **aucune** commande n'est visible dans le salon (guilde du salon et globales utilisables), quel que soit son type. Si une seule commande est visible, même d'un autre type, un nom inconnu lève `InvalidOperationException` en listant les noms visibles. C'est la lecture littérale de l'ADR, et elle attrape une faute de type dans le test. Conséquences :
+  - une commande enregistrée dans la guilde A et invoquée dans la guilde B, où rien n'est visible, devient *ad hoc* au lieu d'être refusée ;
+  - un test qui enregistre une commande et en invoque une autre, non enregistrée, dans la même guilde échoue désormais.
+  Autre lecture possible : « aucune commande visible **du même type** ».
+- **Réponse** : _(à remplir)_
+
+### UR-102 — Visibilité des commandes : `contexts` et `dm_permission` appliqués, permissions reportées (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-11 (branche `feat/M2-11`, relecture APPROVE)
+- **Concerne** : `interaction:2/*`, `interaction:4`, `services:application-commands` ; tests `CommandRegistryValidationTests` (contexts, `dm_permission`) ; roadmap M2-11B, M2-13
+- **Hypothèse / décision** :
+  - **Globale inutilisable** : une commande globale enregistrée mais inutilisable dans le salon (ses `contexts` n'admettent pas `GUILD` (0) en guilde ou `BOT_DM` (1) en DM, ou `dm_permission: false` en DM) est **refusée** avec un message explicite (`InvalidOperationException`), au lieu d'être traitée comme absente.
+  - **`contexts` absent** vaut `[0, 1, 2]`. Les deux champs sont appliqués ensemble ; c'est une hypothèse, car les docs donnent `contexts` comme remplaçant de `dm_permission` sans dire comment ils se combinent.
+  - **Pas encore appliqués** : `default_member_permissions`, les permissions de commandes et `nsfw` (M2-11B : il faut tout l'algorithme d'overwrites, une version partielle serait fausse dès qu'un overwrite existe), `integration_types` (M2-13), `file_types` (filtre côté client).
+- **Procédure** (`test-manuel`, partie hypothèse) : enregistrer en global une commande avec `dm_permission: false` et `contexts: [0, 1]`, puis l'invoquer en DM avec le bot ; relever si le client la propose et si l'interaction arrive.
+- **Résultat attendu** : non proposée en DM (`dm_permission` l'emporte).
+- **Réponse** : _(à remplir)_
+
+### UR-103 — Autocomplétion : options déjà remplies jugées sur leurs choix et leurs bornes (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-11 (branche `feat/M2-11`, relecture APPROVE)
+- **Concerne** : `interaction:4`, `rule:autocomplete` ; test `CommandRegistryValidationTests.ExecuteAsync_AutocompleteFilledOptionOutsideItsChoices_Throws` et ses voisins (bornes, longueurs)
+- **Hypothèse / décision** : dans une requête d'autocomplétion, les options déjà remplies doivent respecter leurs `choices`, `min_value`/`max_value` et `min_length`/`max_length` ; sinon le fake lève `InvalidOperationException`, car il suppose que Discord n'envoie rien. L'option tapée (`focused`) n'est jugée que sur son type, et les options requises peuvent manquer. Source : les docs, « as long as that input passes client-side validation ».
+- **Procédure** : commande `/search` avec `limit` (INTEGER, `min_value` 1, `max_value` 10) et `query` (STRING, `autocomplete: true`) ; dans le client, remplir `limit` avec 50, puis taper dans `query` ; relever si une interaction de type 4 arrive au bot. Recommencer avec une chaîne trop courte pour un `min_length`.
+- **Résultat attendu** : aucune autocomplétion envoyée tant que `limit` est hors bornes.
+- **Si différent** : accepter les options remplies hors bornes dans l'autocomplétion et adapter les tests.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-097 — API des assertions sur `InteractionResult` (`décision`)
