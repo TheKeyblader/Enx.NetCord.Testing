@@ -9,7 +9,10 @@ using static Enx.NetCord.Testing.Tests.State.StateTestSupport;
 
 namespace Enx.NetCord.Testing.Tests.Rest.Messages;
 
-/// <summary>A forward (<c>message_reference.type</c> 1, M1-REST-03D): a message that holds an immutable snapshot of another one.</summary>
+/// <summary>
+/// A forward (<c>message_reference.type</c> 1, M1-REST-03D): a message that holds an immutable snapshot of another one. The refusals,
+/// <c>fail_if_not_exists</c>, the own content and the nesting depth are hypotheses, to confirm with UR-105.
+/// </summary>
 public sealed class ForwardMessageTests
 {
     [Fact]

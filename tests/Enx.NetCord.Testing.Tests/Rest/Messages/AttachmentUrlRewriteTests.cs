@@ -4,7 +4,7 @@ using static Enx.NetCord.Testing.Tests.Rest.Messages.MessagesTestSupport;
 
 namespace Enx.NetCord.Testing.Tests.Rest.Messages;
 
-/// <summary>The <c>attachment://filename</c> URLs of an embed become the CDN URL of the attachment of that name (M1-REST-03D).</summary>
+/// <summary>The <c>attachment://filename</c> URLs of an embed become the CDN URL of the attachment of that name (M1-REST-03D; an unknown file name is left as sent, UR-107).</summary>
 public sealed class AttachmentUrlRewriteTests
 {
     private static string CdnUrl(ulong channelId, ulong attachmentId, string fileName)

@@ -145,10 +145,9 @@ internal static class PollValidation
 
         var mediaScope = scope.Scope("poll_media");
         var text = FormValidation.ReadNullableString(media, "text", mediaScope, out _);
-        var valid = mediaScope.IsEmpty;
         if (text is not null)
         {
-            valid &= FormValidation.CheckLength(text, "text", 1, MaxAnswerLength, mediaScope);
+            FormValidation.CheckLength(text, "text", 1, MaxAnswerLength, mediaScope);
         }
 
         var emoji = ReadEmoji(media, mediaScope);
@@ -159,15 +158,16 @@ internal static class PollValidation
 
         if (text is null && emoji is null)
         {
-            // An answer shows a text, an emoji or both; one with neither shows nothing (hypothesis, as for the question).
+            // An answer shows a text, an emoji or both; one with neither (an empty emoji object included) shows nothing (hypothesis, UR-104).
             FormValidation.AddRequired(mediaScope, "text");
             return null;
         }
 
-        return valid ? new PollAnswerInput(text, emoji) : null;
+        return new PollAnswerInput(text, emoji);
     }
 
     // `id` for a custom emoji, `name` for a default one; neither is looked up (emojis of a guild are not modeled before M4-REST-04).
+    // An object with neither (`{}`, or both null) is no emoji: the caller then judges the answer as one without an emoji.
     private static PollEmojiValue? ReadEmoji(JsonElement media, FormErrors errors)
     {
         if (!FormValidation.TryReadObject(media, "emoji", errors, out var emoji))
@@ -190,6 +190,6 @@ internal static class PollValidation
         }
 
         var animated = FormValidation.ReadOptionalBoolean(emoji, "animated", scope) ?? false;
-        return scope.IsEmpty ? new PollEmojiValue(id, name, animated) : null;
+        return scope.IsEmpty && (id is not null || name is not null) ? new PollEmojiValue(id, name, animated) : null;
     }
 }

@@ -814,8 +814,9 @@ Refus de l'**état** (`FakeDiscordState.ResolveForward`, dans cet ordre, rien n'
 Avant toute lecture du JSON, donc avant tout `50035`, `50109` et `50006` de la requête : un corps de plus de
 `MaxRequestSize` (25 Mio, `message.mdx`, « Limitations ») ou un fichier `files[n]` de plus de `MaxFileSize` (20 Mio,
 `reference.mdx`, « Uploading Files » : limite par fichier du défaut de **tous** les utilisateurs ; Nitro et paliers de
-boost ne sont pas modélisés) ⇒ 413 `40005` « Request entity too large » (`DiscordError.RequestEntityTooLarge`). Le code
-et son texte sont documentés (`opcodes-and-status-codes.mdx`), pas le statut 413 (**hypothèse**). Le lecteur est
+boost ne sont pas modélisés) ⇒ 413 `40005` « Request entity too large. Try sending something smaller in size » (`DiscordError.RequestEntityTooLarge`).
+Le code et son texte sont ceux de la table `opcodes-and-status-codes.mdx` ; le statut 413 et un message réel plus
+court sont des **hypothèses** (UR-106). Le lecteur est
 partagé : le callback d'interaction et les routes à jeton appliquent les mêmes bornes. Sur `POST …/messages`, la
 portée n'est pas encore résolue avant la validation (PAR-ERR-03C) : un salon inconnu avec un corps trop gros rend
 `413`, pas `10003`.
@@ -824,16 +825,17 @@ portée n'est pas encore résolue avant la validation (PAR-ERR-03C) : un salon i
 n'envoie jamais ce type (`IMessageProperties.Serialize` écrit du JSON ou du `multipart/form-data`) ; un tel corps est
 refusé `50109` comme tout corps qui n'est pas du JSON (Discord : `50035` « invalid Content-Type »).
 
-### Hypothèses de ce lot (point utilisateur de M1-REST-03D)
+### Hypothèses de ce lot
 
-| Règle | Source |
-| --- | --- |
-| 55 caractères au plus par réponse de sondage (la spec dit 300 pour `PollMedia`) | `poll.mdx` contre `openapi.json` |
-| `BASE_TYPE_REQUIRED` pour `question.text` et pour une réponse sans texte ni emoji | spec muette (`text` nullable) |
-| un `poll` envoyé à l'édition est ignoré ; l'édition d'un autre champ d'un message à sondage passe (« After creation, the poll message cannot be edited ») | `poll.mdx` |
-| forward : `50021` pour un message non transférable ; `10003`/`50001` pour le salon source ; `50035` pour un message absent même si `fail_if_not_exists` est faux ; contenu propre conservé à côté du snapshot | docs muettes |
-| `attachment://x` sans pièce `x` laissé tel quel | docs muettes |
-| `413` pour `40005`, 20 Mio par fichier, 25 Mio par requête ; contrôle avant tout `50035` | statut non documenté |
+| Règle | Source | Point |
+| --- | --- | --- |
+| 55 caractères au plus par réponse de sondage (la spec dit 300 pour `PollMedia`) | `poll.mdx` contre `openapi.json` | UR-104 |
+| `BASE_TYPE_REQUIRED` pour `question.text` et pour une réponse sans texte ni emoji ; un emoji `{}` (ni `id` ni `name`) n'est pas un emoji | spec muette (`text` nullable) | UR-104 |
+| un `poll` envoyé à l'édition est ignoré ; l'édition d'un autre champ d'un message à sondage passe (« After creation, the poll message cannot be edited ») | `poll.mdx` | UR-104 |
+| forward : `50021` pour un message non transférable ; `10003`/`50001` pour le salon source ; `50035` pour un message absent même si `fail_if_not_exists` est faux ; contenu propre conservé à côté du snapshot | docs muettes | UR-105 |
+| forward d'un forward : le snapshot copie les champs propres du forward (contenu, pièces…), sans snapshot imbriqué (profondeur 1) | `message.mdx` (« limit the depth of nesting to 1 ») | UR-105 |
+| `attachment://x` sans pièce `x` laissé tel quel | docs muettes | UR-107 |
+| `413` pour `40005`, 20 Mio par fichier, 25 Mio par requête ; contrôle avant tout `50035` ; message du fake = texte de la table des codes | statut et message réel non documentés | UR-106 |
 
 ## `10014` (emoji)
 

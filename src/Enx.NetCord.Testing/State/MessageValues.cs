@@ -68,7 +68,8 @@ internal sealed record MessageReferenceValue(ulong MessageId, ulong ChannelId, u
 
 /// <summary>
 /// The message a forward copied (the Discord <c>message_snapshots[0].message</c>, <c>MinimalContentMessageResponse</c>): taken when the forward
-/// is created and immutable afterwards. <see cref="SourceChannelId"/> keeps the channel of the original message so that the attachment URLs,
+/// is created and immutable afterwards: the mentioned users are frozen as <see cref="UserSnapshot"/> values too, so that no projection of the
+/// forward (REST, Gateway, interaction payload) has a user to look up. <see cref="SourceChannelId"/> keeps the channel of the original message so that the attachment URLs,
 /// which name it, stay those of the original.
 /// </summary>
 internal sealed record ForwardedMessageValue(
@@ -79,7 +80,7 @@ internal sealed record ForwardedMessageValue(
     DateTimeOffset Timestamp,
     DateTimeOffset? EditedTimestamp,
     int Flags,
-    ImmutableArray<ulong> MentionUserIds,
+    ImmutableArray<UserSnapshot> MentionedUsers,
     ImmutableArray<ulong> MentionRoleIds,
     JsonElement? Components,
     ulong SourceChannelId);

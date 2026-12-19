@@ -1051,7 +1051,10 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   `HAS_SNAPSHOT` (`1 << 14`, posé par l'état seul), `MessageEntity.Reference` de type 1 (IDs du message source et de
   son salon, `guild_id` du salon source) et `MessageEntity.Forwarded`, un `ForwardedMessageValue` : copie **immuable**
   des champs minimaux d'un snapshot (type, contenu, embeds, pièces, instants, drapeaux, mentions, composants) prise à la
-  création, plus `SourceChannelId` pour que les URL des pièces restent celles du message d'origine. Un forward d'un
+  création, plus `SourceChannelId` pour que les URL des pièces restent celles du message d'origine. Les utilisateurs
+  mentionnés y sont **figés** en `UserSnapshot` (`MentionedUsers`) : aucune projection d'un forward n'a d'utilisateur à
+  chercher, donc `MessageUsersUnderLock` (contexte Gateway) et la résolution d'un message d'interaction n'ont rien à
+  collecter pour le snapshot (seuls les mentions et l'auteur du message lui-même, comme avant). Un forward d'un
   forward copie les champs propres du forward (pas de snapshot imbriqué : profondeur 1). `Snapshot()` ne résout
   `ReferencedMessage` que pour une référence de type 0, et l'édition d'un forward ne recalcule aucun ping de réponse.
   Un forward porte un contenu propre s'il en a un (hypothèse) et n'est jamais « vide » (`50006`).
@@ -1063,7 +1066,7 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
 - **`attachment://`** (`AttachmentLinks`, `State/AttachmentLinks.cs`). À l'écriture des embeds (création, édition),
   `AttachmentLinks.Rewrite` remplace l'URL `attachment://nom` de l'image, de la miniature, de l'icône du pied et de
   l'icône de l'auteur par `CdnHost` + `PathOf(channel, pièce)` quand une pièce que le message a **après** la requête
-  porte ce nom (comparaison exacte, puis après décodage de l'URL) ; sinon l'URL reste telle qu'envoyée. L'édition règle
+  porte ce nom (comparaison exacte, puis après décodage de l'URL) ; sinon l'URL reste telle qu'envoyée (hypothèse, UR-107). L'édition règle
   d'abord les pièces (conservées, ajoutées), puis réécrit les embeds. Les URL se lisent donc partout pareil
   (routes, dispatchs, payloads) ; `MessageWire` n'a plus que la forme des pièces. Les embeds des réponses d'interaction
   et des routes à jeton ne sont **pas** réécrits (opérations de `FakeDiscordState.Interactions` /

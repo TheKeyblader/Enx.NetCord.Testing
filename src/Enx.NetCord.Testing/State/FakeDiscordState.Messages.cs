@@ -220,7 +220,7 @@ internal sealed partial class FakeDiscordState
                 Snowflake.CreatedAt(original.Id),
                 original.EditedTimestamp,
                 original.Flags & ~HasSnapshotFlag,
-                [.. original.MentionUserIds],
+                [.. original.MentionUserIds.Where(_users.ContainsKey).Select(id => _users[id].ToSnapshot())],
                 [.. original.MentionRoleIds],
                 original.Components,
                 source.Id));

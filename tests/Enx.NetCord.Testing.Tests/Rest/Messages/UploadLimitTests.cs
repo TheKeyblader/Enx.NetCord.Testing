@@ -7,7 +7,7 @@ using static Enx.NetCord.Testing.Tests.Rest.Messages.MessagesTestSupport;
 
 namespace Enx.NetCord.Testing.Tests.Rest.Messages;
 
-/// <summary>The size limits of an upload (M1-REST-03D): 20 MiB per file and 25 MiB per request, refused with <c>413</c> <c>40005</c>.</summary>
+/// <summary>The size limits of an upload (M1-REST-03D): 20 MiB per file and 25 MiB per request, refused with <c>413</c> <c>40005</c> (status, message and order are hypotheses, UR-106).</summary>
 public sealed class UploadLimitTests
 {
     private static MessageProperties Upload(params int[] sizes)
@@ -44,7 +44,7 @@ public sealed class UploadLimitTests
             () => rest.SendMessageAsync(general.Id, Upload(MessageFormReaders.MaxFileSize + 1), cancellationToken: Ct));
 
         AssertError(exception, HttpStatusCode.RequestEntityTooLarge, 40005);
-        Assert.Equal("Request entity too large", exception.Error!.Message);
+        Assert.Equal("Request entity too large. Try sending something smaller in size", exception.Error!.Message);
         Assert.Empty(discord.State.ListMessages(StateCaller.Fixture, general.Id, 10).Value);
         Assert.Empty(Tests.State.StateTestSupport.Drain(subscription));
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, discord.Recorded.Requests[^1].StatusCode);

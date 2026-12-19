@@ -459,10 +459,11 @@ internal sealed class DiscordError
 
     /// <summary>
     /// 413 with code 40005: an uploaded file is larger than 20 MiB, or the whole request larger than 25 MiB. The code and its text are documented
-    /// (<c>opcodes-and-status-codes.mdx</c>, 40005), the HTTP status is not (hypothesis, <c>docs/parity/errors.md</c>).
+    /// (<c>opcodes-and-status-codes.mdx</c>, 40005: « Request entity too large. Try sending something smaller in size »), the HTTP status
+    /// is not (hypothesis, <c>docs/parity/errors.md</c>, UR-106).
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError RequestEntityTooLarge() => new(HttpStatusCode.RequestEntityTooLarge, 40005, "Request entity too large");
+    public static DiscordError RequestEntityTooLarge() => new(HttpStatusCode.RequestEntityTooLarge, 40005, "Request entity too large. Try sending something smaller in size");
 
     /// <summary>500 with code 0.</summary>
     /// <returns>The error.</returns>

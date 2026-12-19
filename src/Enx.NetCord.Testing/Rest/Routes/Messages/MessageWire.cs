@@ -67,7 +67,7 @@ internal static class MessageWire
                 ? null
                 : new ReferencedMessageResponse(message.ReferencedMessage is { } referenced ? ToResponse(referenced, findUser, nested: true) : null),
             Poll = message.Poll is { } poll ? ToPoll(poll) : null,
-            MessageSnapshots = message.Forwarded is { } forwarded ? [new MessageSnapshotResponse { Message = ToSnapshot(forwarded, findUser) }] : null,
+            MessageSnapshots = message.Forwarded is { } forwarded ? [new MessageSnapshotResponse { Message = ToSnapshot(forwarded) }] : null,
         };
     }
 
@@ -96,11 +96,13 @@ internal static class MessageWire
         Results = new PollResultsResponse { AnswerCounts = [], IsFinalized = false },
     };
 
-    private static MinimalContentMessageResponse ToSnapshot(ForwardedMessageValue copy, Func<ulong, UserSnapshot?> findUser) => new()
+    // The users a snapshot mentions are frozen in it (ForwardedMessageValue.MentionedUsers): nothing is looked up, so no path that shows a
+    // forward needs to collect them (Gateway context, interaction payloads).
+    private static MinimalContentMessageResponse ToSnapshot(ForwardedMessageValue copy) => new()
     {
         Type = copy.Type,
         Content = copy.Content,
-        Mentions = [.. copy.MentionUserIds.Select(id => User(id, findUser))],
+        Mentions = [.. copy.MentionedUsers.Select(UserWire.ToUser)],
         MentionRoles = [.. copy.MentionRoleIds.Select(Id)],
         Attachments = [.. copy.Attachments.Select(a => ToAttachment(copy.SourceChannelId, a))],
         Embeds = [.. copy.Embeds.Select(ToEmbed)],

@@ -9,7 +9,10 @@ using static Enx.NetCord.Testing.Tests.State.StateTestSupport;
 
 namespace Enx.NetCord.Testing.Tests.Rest.Messages;
 
-/// <summary>The <c>poll</c> of a new message (M1-REST-03D): validated, stored and written by every path that shows the message.</summary>
+/// <summary>
+/// The <c>poll</c> of a new message (M1-REST-03D): validated, stored and written by every path that shows the message. The 55-character bound,
+/// the required fields, the empty emoji and the ignored <c>poll</c> of an edit are hypotheses, to confirm with UR-104.
+/// </summary>
 public sealed class PollMessageTests
 {
     private static MessagePollMediaProperties Text(string text) => new() { Text = text };
@@ -48,6 +51,25 @@ public sealed class PollMessageTests
         }
 
         Assert.Equal(string.Empty, sent.Content);
+    }
+
+    [Fact]
+    [Parity("POST /channels/{channel_id}/messages")]
+    public async Task SendMessageAsync_PollAnswerWithATextAndAnEmptyEmoji_IsATextAnswer()
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        using var sent = await SendRawAsync(
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            """{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A","emoji":{}}}]}}""");
+
+        var media = sent.RootElement.GetProperty("poll").GetProperty("answers")[0].GetProperty("poll_media");
+        Assert.Equal("A", media.GetProperty("text").GetString());
+        Assert.False(media.TryGetProperty("emoji", out _));
     }
 
     [Fact]
@@ -178,6 +200,8 @@ public sealed class PollMessageTests
     [InlineData("""{"poll":{"question":{"text":"Q"},"answers":[{}]}}""", "poll.answers.0.poll_media", "BASE_TYPE_REQUIRED")]
     [InlineData("""{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{}}]}}""", "poll.answers.0.poll_media.text", "BASE_TYPE_REQUIRED")]
     [InlineData("""{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A"}},{"poll_media":{"text":""}}]}}""", "poll.answers.1.poll_media.text", "BASE_TYPE_BAD_LENGTH")]
+    [InlineData("""{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"emoji":{}}}]}}""", "poll.answers.0.poll_media.text", "BASE_TYPE_REQUIRED")]
+    [InlineData("""{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"emoji":{"id":null,"name":null}}}]}}""", "poll.answers.0.poll_media.text", "BASE_TYPE_REQUIRED")]
     [InlineData("""{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A","emoji":{"id":"x"}}}]}}""", "poll.answers.0.poll_media.emoji.id", "NUMBER_TYPE_COERCE")]
     [InlineData("""{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A"}}],"duration":0}}""", "poll.duration", "NUMBER_TYPE_MIN")]
     [InlineData("""{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A"}}],"duration":769}}""", "poll.duration", "NUMBER_TYPE_MAX")]
