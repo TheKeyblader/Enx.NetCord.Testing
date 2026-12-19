@@ -1176,33 +1176,6 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : aligner `ComponentValidation` et ses tests sur l'observé (tests citant UR-098), `rest-validation.md`, notes des lignes ; callback 5 ⇒ composants ignorés sans contrôle si Discord répond 204.
 - **Réponse** : _(à remplir)_
 
-### UR-099 — `Interaction.Guild` en voie directe : forme fixe, intents par défaut de NetCord (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M2-10 (branche `feat/M2-10`, relecture APPROVE)
-- **Concerne** : `field:guild-context`, `harness:direct-gateway-transport`, `services:*` (`Context.Guild`) ; `Interactions/InteractionGuildCache.cs` ; tests `InteractionGuildTests`, `HarnessGuildTests` ; `docs/technical/interactions.md`, section « `Interaction.Guild` »
-- **Hypothèse / décision** : en transport `Gateway`, la guilde passée à NetCord est la `GuildProjection` de l'état écrite comme un `GUILD_CREATE` d'une session aux intents **par défaut de NetCord** (`AllNonPrivileged`, sans `GUILD_PRESENCES`, `large_threshold` 50) : `Guild.Users` ne contient que le bot, quels que soient les intents du `GatewayClient` que le test aurait configuré. En transport `Http` et en DM : `null` (comme le vrai NetCord, sans cache). Alternative : lire les intents dans les options du fake ou du harnais (API publique, donc amendement d'ADR par l'architect) pour qu'un bot avec `GuildPresences` voie tous les membres.
-- **Réponse** : _(à remplir)_
-
-### UR-100 — Sample : succès d'une exécution vérifié avec la bibliothèque de test, faute d'assertion sur `ServiceExecutionResult` (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M2-T-01 (merge `c87a8d5`, relecture APPROVE)
-- **Concerne** : `samples/SampleBot.Tests` (`CommandTests`, `ResetButtonTests`, `FeedbackModalTests`) ; [ADR 0008](adr/0008-services-harness.md) ; amendement 12B de l'[ADR 0012](adr/0012-agnostic-assertions.md) ; `docs/technical/services.md`
-- **Hypothèse / décision** : le sample vérifie qu'une exécution a réussi avec `Assert.IsNotAssignableFrom<IFailResult>(result.Execution)` (xUnit). C'est l'idiome de l'ADR 0008, et l'amendement 12B laisse `Execution`, un type NetCord, à la bibliothèque de test de l'utilisateur. Le test-engineer trouve cette ligne lourde à répéter dans un sample qui sert de vitrine. Proposition (non retenue sans ton accord, car elle change une décision acceptée) : des assertions `ShouldHaveSucceeded()` / `ShouldHaveFailed<TFailResult>()` sur `ServiceExecutionResult`, ce qui demande un nouvel amendement de l'ADR 0012 (architect), puis l'implémentation.
-- **Réponse** : _(à remplir)_ — « garder » (aucune tâche) ou « ajouter » (tâche architect puis implémentation)
-
-### UR-101 — Commande *ad hoc* seulement si aucune commande n'est visible, tous types confondus (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M2-11 (branche `feat/M2-11`, relecture APPROVE) ; [ADR 0007](adr/0007-interaction-model.md) § 1
-- **Concerne** : `interaction:2/chat_input`, `interaction:2/user`, `interaction:2/message`, `interaction:4` ; tests `CommandRegistryValidationTests`, `ApplicationCommandHarnessTests`, `RegisteredCommandInteractionTests.ExecuteAsync_UnregisteredCommandWhereNoCommandIsVisible_KeepsItsStableAdHocId` ; `docs/technical/interactions.md`, « Validation contre le registre »
-- **Hypothèse / décision** : une requête de commande n'est *ad hoc* (validation structurelle seule, `data.id` stable par nom et type) que si **aucune** commande n'est visible dans le salon (guilde du salon et globales utilisables), quel que soit son type. Si une seule commande est visible, même d'un autre type, un nom inconnu lève `InvalidOperationException` en listant les noms visibles. C'est la lecture littérale de l'ADR, et elle attrape une faute de type dans le test. Conséquences :
-  - une commande enregistrée dans la guilde A et invoquée dans la guilde B, où rien n'est visible, devient *ad hoc* au lieu d'être refusée ;
-  - un test qui enregistre une commande et en invoque une autre, non enregistrée, dans la même guilde échoue désormais.
-  Autre lecture possible : « aucune commande visible **du même type** ».
-- **Réponse** : _(à remplir)_
-
 ### UR-102 — Visibilité des commandes : `contexts` et `dm_permission` appliqués, permissions reportées (`décision`)
 
 - **Statut** : Ouvert
@@ -1214,7 +1187,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   - **Pas encore appliqués** : `default_member_permissions`, les permissions de commandes et `nsfw` (M2-11B : il faut tout l'algorithme d'overwrites, une version partielle serait fausse dès qu'un overwrite existe), `integration_types` (M2-13), `file_types` (filtre côté client).
 - **Procédure** (`test-manuel`, partie hypothèse) : enregistrer en global une commande avec `dm_permission: false` et `contexts: [0, 1]`, puis l'invoquer en DM avec le bot ; relever si le client la propose et si l'interaction arrive.
 - **Résultat attendu** : non proposée en DM (`dm_permission` l'emporte).
-- **Réponse** : _(à remplir)_
+- **Réponse** (partielle) : décision validée par l'utilisateur le 2026-12-19, telle que livrée (globale inutilisable refusée, `contexts` absent = `[0, 1, 2]`, les deux champs appliqués ensemble, le reste reporté à M2-11B et M2-13). Reste l'observation ; le point se ferme avec elle.
 
 ### UR-103 — Autocomplétion : options déjà remplies jugées sur leurs choix et leurs bornes (`test-manuel`)
 
@@ -1282,15 +1255,42 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Résultat attendu** : 413, `40005` « Request entity too large », sans arbre `errors`.
 - **Réponse** : _(à remplir)_
 
+## Traités
+
 ### UR-107 — `attachment://nom` sans pièce jointe de ce nom : laissé tel quel (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-19)
 - **Origine** : M1-REST-03D (branche `feat/M1-REST-03D`)
 - **Concerne** : `POST`/`PATCH …/messages` (embeds) ; tests `AttachmentUrlRewriteTests` ; `State/AttachmentLinks.cs`
 - **Hypothèse / décision** : les URL `attachment://nom` d'un embed (image, miniature, icônes du pied et de l'auteur) sont réécrites en URL CDN de la pièce de ce nom. Sans pièce de ce nom, l'URL reste telle quelle, car les docs sont muettes. Autre choix possible : refuser en `50035`.
-- **Réponse** : _(à remplir)_
+- **Réponse** : validé par l'utilisateur le 2026-12-19 : laissé tel quel. Aucune tâche nouvelle (M2-19 étend la réécriture aux routes d'interaction).
 
-## Traités
+### UR-101 — Commande *ad hoc* seulement si aucune commande n'est visible, tous types confondus (`décision`)
+
+- **Statut** : Traité (2026-12-19)
+- **Origine** : M2-11 (branche `feat/M2-11`, relecture APPROVE) ; [ADR 0007](adr/0007-interaction-model.md) § 1
+- **Concerne** : `interaction:2/chat_input`, `interaction:2/user`, `interaction:2/message`, `interaction:4` ; tests `CommandRegistryValidationTests`, `ApplicationCommandHarnessTests`, `RegisteredCommandInteractionTests.ExecuteAsync_UnregisteredCommandWhereNoCommandIsVisible_KeepsItsStableAdHocId` ; `docs/technical/interactions.md`, « Validation contre le registre »
+- **Hypothèse / décision** : une requête de commande n'est *ad hoc* (validation structurelle seule, `data.id` stable par nom et type) que si **aucune** commande n'est visible dans le salon (guilde du salon et globales utilisables), quel que soit son type. Si une seule commande est visible, même d'un autre type, un nom inconnu lève `InvalidOperationException` en listant les noms visibles. C'est la lecture littérale de l'ADR, et elle attrape une faute de type dans le test. Conséquences :
+  - une commande enregistrée dans la guilde A et invoquée dans la guilde B, où rien n'est visible, devient *ad hoc* au lieu d'être refusée ;
+  - un test qui enregistre une commande et en invoque une autre, non enregistrée, dans la même guilde échoue désormais.
+  Autre lecture possible : « aucune commande visible **du même type** ».
+- **Réponse** : validé par l'utilisateur le 2026-12-19 : lecture littérale de l'ADR (tous types confondus), telle que livrée. Aucune tâche.
+
+### UR-100 — Sample : succès d'une exécution vérifié avec la bibliothèque de test, faute d'assertion sur `ServiceExecutionResult` (`décision`)
+
+- **Statut** : Traité (2026-12-19)
+- **Origine** : M2-T-01 (merge `c87a8d5`, relecture APPROVE)
+- **Concerne** : `samples/SampleBot.Tests` (`CommandTests`, `ResetButtonTests`, `FeedbackModalTests`) ; [ADR 0008](adr/0008-services-harness.md) ; amendement 12B de l'[ADR 0012](adr/0012-agnostic-assertions.md) ; `docs/technical/services.md`
+- **Hypothèse / décision** : le sample vérifie qu'une exécution a réussi avec `Assert.IsNotAssignableFrom<IFailResult>(result.Execution)` (xUnit). C'est l'idiome de l'ADR 0008, et l'amendement 12B laisse `Execution`, un type NetCord, à la bibliothèque de test de l'utilisateur. Le test-engineer trouve cette ligne lourde à répéter dans un sample qui sert de vitrine. Proposition : des assertions `ShouldHaveSucceeded()` / `ShouldHaveFailed<TFailResult>()` sur `ServiceExecutionResult`, ce qui demande un nouvel amendement de l'ADR 0012 (architect), puis l'implémentation.
+- **Réponse** : « ajouter », validé par l'utilisateur le 2026-12-19. Tâches : M2-14D (amendement de l'ADR 0012, architect), M2-14E (implémentation), M2-T-01C (sample).
+
+### UR-099 — `Interaction.Guild` en voie directe : forme fixe, intents par défaut de NetCord (`décision`)
+
+- **Statut** : Traité (2026-12-19)
+- **Origine** : M2-10 (branche `feat/M2-10`, relecture APPROVE)
+- **Concerne** : `field:guild-context`, `harness:direct-gateway-transport`, `services:*` (`Context.Guild`) ; `Interactions/InteractionGuildCache.cs` ; tests `InteractionGuildTests`, `HarnessGuildTests` ; `docs/technical/interactions.md`, section « `Interaction.Guild` »
+- **Hypothèse / décision** : en transport `Gateway`, la guilde passée à NetCord est la `GuildProjection` de l'état écrite comme un `GUILD_CREATE` d'une session aux intents **par défaut de NetCord** (`AllNonPrivileged`, sans `GUILD_PRESENCES`, `large_threshold` 50) : `Guild.Users` ne contient que le bot, quels que soient les intents du `GatewayClient` que le test aurait configuré. En transport `Http` et en DM : `null` (comme le vrai NetCord, sans cache). Alternative : lire les intents dans les options du fake ou du harnais (API publique, donc amendement d'ADR par l'architect) pour qu'un bot avec `GuildPresences` voie tous les membres.
+- **Réponse** : validé par l'utilisateur le 2026-12-19, tel que livré (intents par défaut de NetCord). Aucune tâche ; à rouvrir si un besoin réel apparaît.
 
 ### UR-097 — API des assertions sur `InteractionResult` (`décision`)
 
