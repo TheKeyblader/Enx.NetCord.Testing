@@ -48,6 +48,18 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
   à **`CommitCommandInteractionUnderLock`**, seule écriture (allocation, jeton, index, fait) ; ne
   jamais recopier l'allocation. Un champ propre au type (`TargetId`, `SourceMessageId`) est une
   propriété `init` d'`InteractionSnapshot`, projetée par `InteractionWire`.
+- **Commandes : une seule résolution** (M2-11). Toute création d'une interaction de commande (slash,
+  autocomplétion, `USER`, `MESSAGE`, et un futur entry point) appelle `ResolveInvokedCommandUnderLock`
+  (`State/FakeDiscordState.CommandInvocations.cs`) **après** le salon et l'invocateur, **avant** la
+  résolution des entités, et passe le résultat au brouillon (`Command = registered`) ; le commit n'en
+  cherche jamais une autre (`data.id`, `data.guild_id`). Une règle de visibilité nouvelle (permissions de
+  commandes M2-11B, installation M2-13) s'ajoute à `VisibleCommandsUnderLock`/`IsGlobalCommandUsable`,
+  jamais dans une création. Règles et messages : `interactions.md`, « Validation contre le registre ».
+- **Piège de test (M2-11)** : dès qu'une commande est visible (guilde du salon ou globale), un nom non
+  enregistré lève `InvalidOperationException`. Un test qui veut une commande *ad hoc* l'invoque là où rien
+  n'est visible (autre guilde, DM sans globale) ; un test qui a enregistré des commandes (REST ou harnais)
+  et veut un nom inconnu du **service** l'enregistre aussi par REST (le service rend `NotFoundResult`) ;
+  une autocomplétion vise une option `autocomplete: true` de la définition.
 - Une entité de `resolved` qui demande une projection REST (message de `MessageWire.ToResponse`) est
   capturée **sous le verrou** avec tout ce que la projection lit (`ResolvedMessage.Users`) : la
   projection hors verrou ne rappelle jamais `FindUser` ni l'état.

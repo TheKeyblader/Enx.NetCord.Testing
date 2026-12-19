@@ -17,7 +17,7 @@
   `CreateRestClient`, `ApplicationId`, `InteractionRequest.ExecuteAsync`, `InteractionExecutionOptions`).
 - **M2-07** (livré) : les `PUT` de commandes rendent les commandes dans l'ordre reçu (NetCord associe
   la réponse par position). **M2-10** (livré) : `context.Guild` en transport `Gateway` ; **M2-11**
-  validera les requêtes contre le registre.
+  (livré) : les requêtes sont validées contre les commandes enregistrées (« Enregistrement des commandes »).
 
 ## Seams de NetCord vérifiés
 
@@ -102,8 +102,19 @@ figure dans `Recorded.Requests` avant les requêtes du test. Une fois enregistr�
 ID au `data.id` des interactions (règle du cœur, M2-07, à confirmer UR-049) : le stockage par ID de NetCord
 devient utilisable. Pas de mode dégradé. Limites assumées : `Register = false` hors registre, `PUT []`
 d'un service sans commande enregistrable, un second harnais global remplace le registre du premier, un
-service à stockage par ID ne sert qu'à un harnais. Jusqu'à M2-11 les requêtes ne sont pas validées contre
-le registre.
+service à stockage par ID ne sert qu'à un harnais.
+
+**Validation (M2-11, règle du cœur).** Les commandes enregistrées par `BuildAsync` sont les commandes
+**visibles** pour le cœur : une requête (`SlashCommand`, `UserCommand`, `MessageCommand`, `Autocomplete`)
+est jugée contre leur définition avant qu'aucun service ne tourne (nom, chemin de sous-commande, options,
+types, requises, choix, bornes, `channel_types`, `autocomplete` de l'option tapée ;
+[`interactions.md`](interactions.md), « Validation contre le registre ») ; un écart lève
+l'`InvalidOperationException` du cœur (ligne « requête incohérente avec l'état » ci-dessous). Conséquences
+pour un test du harnais : un nom que le service n'a pas enregistré est refusé, sauf s'il est enregistré
+autrement (route REST : le service rend alors `NotFoundResult`) ; une commande enregistrée dans une guilde
+(`RegisterCommandsInGuild`) est *ad hoc* dans une autre guilde sans commande, où le stockage par défaut de
+NetCord (nom et type) la trouve encore ; une autocomplétion exige une option `autocomplete: true` (NetCord
+la pose pour un paramètre à `AutocompleteProviderType`).
 
 ## Routage et contextes
 
@@ -221,15 +232,20 @@ d'assembly ; la table compare des `typeof`, le routage utilise `Type.IsInstanceO
 ## Tests
 
 `tests/Enx.NetCord.Testing.Tests/Services/` : `ApplicationCommandHarnessTests` (exécution Gateway et Http,
-contextes, routage, résultats et relances, autocomplétion, contextes propres), `ComponentHarnessTests`
+contextes, routage, résultats et relances, autocomplétion, contextes propres, validation M2-11 contre les
+commandes enregistrées : option inconnue, requise, de mauvais type, nom non enregistré, guilde sans commande), `ComponentHarnessTests`
 (bouton, chaque menu, modal ouvert par un bouton ou nommé par la requête, paramètre de `custom_id`,
 `custom_id` inconnu, relance, Http inline, contextes propres Gateway et Http, scope, recouvrements, harnais de
 composants sans `PUT` ; panneaux créés par `ComponentInteractionTests.PanelAsync` ou par une commande du
 harnais), `ServicesRegistrationTests`
 (un `PUT` global ou de guilde, `50001`, ordre du journal, cycle de vie), `ServicesScopeTests` (scope par
 exécution, provider sans fabrique, provider jamais libéré). Modules et providers de test dans
-`ServicesTestModules.cs` (un provider écrit à la main suffit : aucun conteneur dans les tests). Reste à
-écrire : sample de M2-T-01 (`/ping`, bouton, modal).
+`ServicesTestModules.cs` (un provider écrit à la main suffit : aucun conteneur dans les tests).
+
+Sample (M2-T-01, livré sur `main`) : `samples/SampleBot.Tests`. `SampleBotHarness` compose `discord.Services()`,
+`AddApplicationCommands`, `AddComponentInteractions` (bouton, modal) et `BuildAsync`, qui fait le `PUT` des
+commandes. Tests : `CommandTests` (`/ping`, `/greet user:`), `ResetButtonTests` (chaîne `/reset` → bouton →
+`ModifyMessage`), `FeedbackModalTests` (chaîne `/feedback` → `ModalSubmit(opened)` → réponse).
 
 ## Hypothèses
 

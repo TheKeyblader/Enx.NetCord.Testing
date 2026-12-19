@@ -124,6 +124,7 @@ internal static class InteractionWire
             Type = interaction.CommandType,
             Options = options,
             Resolved = ToResolved(creation, applicationId),
+            GuildId = interaction.CommandGuildId is { } commandGuild ? Id(commandGuild) : null,
             TargetId = interaction.TargetId is { } target ? Id(target) : null,
         };
     }

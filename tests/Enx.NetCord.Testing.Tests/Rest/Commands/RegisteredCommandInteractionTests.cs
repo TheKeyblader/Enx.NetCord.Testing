@@ -6,7 +6,8 @@ namespace Enx.NetCord.Testing.Tests.Rest.Commands;
 
 /// <summary>
 /// A registered command gives its ID to <c>data.id</c> of the interactions that invoke it (M2-07); a command that was never registered keeps the
-/// ad hoc ID of M2-01. The rest of the link, validating an invocation against the registered definition, is M2-11.
+/// ad hoc ID of M2-01 where no command is visible. Validating an invocation against the registered definition is covered by
+/// <c>Interactions/CommandRegistryValidationTests</c>.
 /// </summary>
 public sealed class RegisteredCommandInteractionTests
 {
@@ -81,14 +82,15 @@ public sealed class RegisteredCommandInteractionTests
 
     [Fact]
     [Parity("interaction:2/chat_input")]
-    public async Task ExecuteAsync_UnregisteredCommand_KeepsItsStableAdHocId()
+    public async Task ExecuteAsync_UnregisteredCommandWhereNoCommandIsVisible_KeepsItsStableAdHocId()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
+        var other = discord.Seed.Guild("Other");
         using var rest = discord.CreateRestClient();
-        var registered = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("other", "Other"), cancellationToken: Ct);
+        var registered = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, other.Id, new SlashCommandProperties("other", "Other"), cancellationToken: Ct);
 
         var first = await InvokeAsync(discord, "ping", alice, general.Id);
         var second = await InvokeAsync(discord, "ping", alice, general.Id);

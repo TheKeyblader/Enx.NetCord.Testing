@@ -264,9 +264,13 @@ public sealed class ApplicationCommandHarnessTests
     [Parity("services:execution-result")]
     public async Task ExecuteAsync_CommandTheServiceDoesNotKnow_ReturnsNotFound()
     {
-        var (discord, _, general, alice) = Seed();
+        var (discord, guild, general, alice) = Seed();
         await using var _ = discord;
         await using var bot = await discord.Services().AddApplicationCommands(Slash()).BuildAsync(Ct);
+
+        // Registered on Discord (M2-11: an invocation names a visible command), but not by the service: a stale registry.
+        using var rest = discord.CreateRestClient();
+        await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild, new SlashCommandProperties("unknown", "Unknown"), cancellationToken: Ct);
 
         var result = await bot.ExecuteAsync(discord.Interactions.SlashCommand("unknown", alice, general), Ct);
 
@@ -278,10 +282,12 @@ public sealed class ApplicationCommandHarnessTests
     [Parity("services:routing")]
     public async Task ExecuteAsync_NoServiceTakesTheInteraction_ThrowsInvalidOperationException()
     {
-        var (discord, _, general, alice) = Seed();
+        var (discord, guild, general, alice) = Seed();
         await using var _ = discord;
         await using var bot = await discord.Services().AddApplicationCommands(Slash()).BuildAsync(Ct);
         var target = discord.Seed.User("carol");
+        using var rest = discord.CreateRestClient();
+        await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild, new UserCommandProperties("Inspect"), cancellationToken: Ct);
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => bot.ExecuteAsync(discord.Interactions.UserCommand("Inspect", alice, general, target), Ct));
@@ -301,6 +307,68 @@ public sealed class ApplicationCommandHarnessTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => bot.ExecuteAsync(discord.Interactions.SlashCommand("ping", stranger, general), Ct));
 
         discord.Recorded.ShouldNotHaveRequested("POST /interactions/{interaction_id}/{interaction_token}/callback");
+    }
+
+    // M2-11: the commands RegisterCommandsAsync sent are the visible ones; a request is checked against them before any service runs.
+    [Fact]
+    [Parity("services:application-commands")]
+    public async Task ExecuteAsync_OptionTheRegisteredCommandDoesNotDefine_ThrowsBeforeTheService()
+    {
+        var (discord, _, general, alice) = Seed();
+        await using var _ = discord;
+        await using var bot = await discord.Services().AddApplicationCommands(Slash()).BuildAsync(Ct);
+
+        var unknown = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("echo", alice, general).WithString("txt", "hello"), Ct));
+        var missing = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("echo", alice, general), Ct));
+        var wrongType = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("echo", alice, general).WithInteger("text", 1), Ct));
+
+        Assert.Contains("no option 'txt'", unknown.Message, StringComparison.Ordinal);
+        Assert.Contains("requires 'text' (a STRING, required)", missing.Message, StringComparison.Ordinal);
+        Assert.Contains("fill it with WithString", wrongType.Message, StringComparison.Ordinal);
+        discord.Recorded.ShouldNotHaveRequested("POST /interactions/{interaction_id}/{interaction_token}/callback");
+    }
+
+    [Fact]
+    [Parity("services:application-commands")]
+    public async Task ExecuteAsync_NameTheServiceDidNotRegister_ThrowsListingTheRegisteredCommands()
+    {
+        var (discord, _, general, alice) = Seed();
+        await using var _ = discord;
+        await using var bot = await discord.Services().AddApplicationCommands(Slash()).BuildAsync(Ct);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("pong", alice, general), Ct));
+
+        Assert.Contains("slash command '/pong'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("/ping", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("/echo", exception.Message, StringComparison.Ordinal);
+    }
+
+    // A command of guild A invoked in guild B, where nothing is visible, is ad hoc (decision to review, UR-101).
+    [Fact]
+    [Parity("services:application-commands")]
+    public async Task ExecuteAsync_CommandsRegisteredInAGuild_AreAdHocInAnotherGuild()
+    {
+        var (discord, guild, general, alice) = Seed();
+        await using var _ = discord;
+        var other = discord.Seed.Guild("Other");
+        var otherGeneral = other.TextChannel("general");
+        var bob = other.Member("bob");
+        await using var bot = await discord.Services().AddApplicationCommands(Slash()).RegisterCommandsInGuild(guild).BuildAsync(Ct);
+        using var rest = discord.CreateRestClient();
+        var registered = (await rest.GetGuildApplicationCommandsAsync(discord.ApplicationId, guild, cancellationToken: Ct)).Single(c => c.Name == "whoami");
+
+        var here = await bot.ExecuteAsync(discord.Interactions.SlashCommand("whoami", alice, general), Ct);
+
+        // Nothing is visible in the other guild: the command is ad hoc there (another data.id); NetCord's default storage finds it by name and type.
+        var elsewhere = await bot.ExecuteAsync(discord.Interactions.SlashCommand("whoami", bob, otherGeneral.Id), Ct);
+
+        Assert.Equal($"alice in {general}, command {registered.Id}", here.Interaction.Response!.Content);
+        Assert.StartsWith($"bob in {otherGeneral.Id}, command ", elsewhere.Interaction.Response!.Content, StringComparison.Ordinal);
+        Assert.NotEqual($"bob in {otherGeneral.Id}, command {registered.Id}", elsewhere.Interaction.Response.Content);
     }
 
     [Fact]
@@ -340,12 +408,23 @@ public sealed class ApplicationCommandHarnessTests
     [Parity("services:autocomplete")]
     public async Task ExecuteAsync_AutocompleteForAServiceWithoutAutocompleteContext_ThrowsInvalidOperationException()
     {
-        var (discord, _, general, alice) = Seed();
+        var (discord, guild, general, alice) = Seed();
         await using var _ = discord;
         await using var bot = await discord.Services().AddApplicationCommands(Slash()).BuildAsync(Ct);
 
+        // M2-11: only an option that enables autocomplete is autocompleted; this one is registered outside the service.
+        using var rest = discord.CreateRestClient();
+        await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guild,
+            new SlashCommandProperties("lookup", "Looks up")
+            {
+                Options = [new ApplicationCommandOptionProperties(ApplicationCommandOptionType.String, "query", "Query") { Autocomplete = true }],
+            },
+            cancellationToken: Ct);
+
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("echo", alice, general).Autocomplete("text", "h"), Ct));
+            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("lookup", alice, general).Autocomplete("query", "h"), Ct));
 
         Assert.Contains(nameof(AutocompleteInteractionContext), exception.Message, StringComparison.Ordinal);
     }

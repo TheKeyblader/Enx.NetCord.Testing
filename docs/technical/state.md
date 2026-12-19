@@ -209,8 +209,9 @@ Fichiers : `State/Interactions.cs`, `State/ComponentInteractions.cs`, `State/Mes
 - **`InteractionSnapshot`** : `Id`, `Token`, `Type`, `CommandType`, `CommandId`, `CommandName`,
   `GroupName`, `SubcommandName`, `UserId`, `ChannelId`, `GuildId`, `Locale`, `Delivery`, `CreatedAt`,
   `Ordinal`, `SourceMessageId` (message d'un composant, ou du composant qui a ouvert un modal soumis,
-  pour 6 et 7), `CustomId` (composant ou modal) et `TargetId` (utilisateur ou message visé par une
-  commande de menu contextuel, `data.target_id`). `Type` vaut 2 (commande), 3 (composant), 4
+  pour 6 et 7), `CustomId` (composant ou modal), `TargetId` (utilisateur ou message visé par une
+  commande de menu contextuel, `data.target_id`) et `CommandGuildId` (guilde de la commande de guilde
+  invoquée, `data.guild_id` ; `null` pour une commande globale ou *ad hoc*). `Type` vaut 2 (commande), 3 (composant), 4
   (autocomplétion) ou 5 (soumission de modal) ; `CommandType` 1 (slash), 2 (`USER`), 3 (`MESSAGE`), ou 0
   avec `CommandId` 0 et `CommandName` vide pour un composant ou un modal. Le jeton n'est dans aucun type
   public.
@@ -218,9 +219,12 @@ Fichiers : `State/Interactions.cs`, `State/ComponentInteractions.cs`, `State/Mes
   (alphabet `[A-Za-z0-9_-]`). Unique parce qu'il contient l'ID ; trouvé par l'index, jamais décodé.
 - **Instant de création** : `CreatedAt` est l'horloge lue par la mutation, pas la milliseconde de
   l'ID ; les règles de 3 s et de 15 min comparent à lui.
-- **`_adHocCommandIds`** : `(nom, type)` → `data.id` d'une commande utilisée sans être enregistrée,
-  alloué au premier usage puis stable. Une commande enregistrée (globale ou de la guilde, la guilde
-  d'abord) donne son propre ID (`FindRegisteredCommandUnderLock`).
+- **`_adHocCommandIds`** : `(nom, type)` → `data.id` d'une commande invoquée là où **aucune** commande
+  n'est visible, alloué au premier usage puis stable. Une commande visible (de la guilde, sinon globale
+  utilisable dans ce contexte) est résolue par `ResolveInvokedCommandUnderLock`
+  (`State/FakeDiscordState.CommandInvocations.cs`, M2-11, qui s'appuie sur `FindRegisteredCommandUnderLock`)
+  et donne son ID, ainsi que sa guilde (`InteractionSnapshot.CommandGuildId`, `data.guild_id`) ; règles
+  et messages dans [`interactions.md`](interactions.md), « Validation contre le registre ».
 - **`CreateSlashCommandInteraction(CreateSlashCommandInput)`**, **`CreateUserCommandInteraction(CreateUserCommandInput)`**,
   **`CreateMessageCommandInteraction(CreateMessageCommandInput)`** : sans `StateCaller` (seul le test
   les appelle). Toute vérification précède toute allocation et lève `InvalidOperationException` (faute

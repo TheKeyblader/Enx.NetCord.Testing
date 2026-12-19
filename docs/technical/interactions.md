@@ -1,15 +1,16 @@
 # Interactions — conception interne
 
 > Domaine : `src/Enx.NetCord.Testing/Interactions/**`, `Rest/Routes/{Interactions,Webhooks}/**` et,
-> dans `State/`, les fichiers `Interactions.cs`, `FakeDiscordState.Interactions.cs` et
-> `FakeDiscordState.InteractionWebhooks.cs`. Tenu par l'`interactions-implementer`
+> dans `State/`, les fichiers `Interactions.cs`, `FakeDiscordState.Interactions.cs`,
+> `FakeDiscordState.CommandInvocations.cs` et `FakeDiscordState.InteractionWebhooks.cs`. Tenu par l'`interactions-implementer`
 > ([règles](README.md)). Le « pourquoi » est dans l'[ADR 0007](../adr/0007-interaction-model.md)
 > (amendements 07B et 07C). Le harnais NetCord.Services est dans [`services.md`](services.md), la
 > livraison par la Gateway dans [`gateway.md`](gateway.md), le modèle d'état (dictionnaires de
 > messages, retrait d'un salon, verrou) dans [`state.md`](state.md), le pipeline REST dans
 > [`rest-pipeline.md`](rest-pipeline.md).
 >
-> Livré : `SlashCommand`, `UserCommand`, `MessageCommand`, `SlashCommand(…).Autocomplete(…)`, les
+> Livré : `SlashCommand`, `UserCommand`, `MessageCommand`, `SlashCommand(…).Autocomplete(…)`, leur
+> validation contre les commandes visibles (M2-11), les
 > composants (`Button` et les cinq menus), les deux `ModalSubmit`, les composants des messages
 > d'interaction gardés dans l'état, la voie directe (deux transports, `Interaction.Guild` en transport
 > `Gateway` compris), la réponse initiale (route de
@@ -32,6 +33,7 @@
 | `ModalSubmissions` | `State/ModalSubmissions.cs` | composants soumis d'un modal, sans l'état : contre le modal affiché, ou depuis les champs de la requête |
 | `InteractionResult` & co | `InteractionExecution.cs` | résultat public, `InteractionTransport`, `InteractionExecutionOptions`, `InteractionCallbackEntry`, `InteractionModal` |
 | `InteractionEntity`, `InteractionSnapshot`, `InteractionCreation` | `State/Interactions.cs` | l'interaction dans l'état, sa photographie, ce dont le payload est projeté |
+| `FakeDiscordState.ResolveInvokedCommandUnderLock` & co | `State/FakeDiscordState.CommandInvocations.cs` | commandes visibles, résolution du nom, du chemin de sous-commande et contrôle des options contre la définition (M2-11) |
 | `InteractionCallbackInput`, `InteractionCallbackOutcome`, `InteractionCallbackRefusal` | `State/Interactions.cs` | entrée, issue et raison de refus d'une réponse initiale |
 | `InteractionWebhookMessageInput`, `InteractionWebhookOutcome`, `InteractionWebhookRefusal` | `State/Interactions.cs` | idem pour les routes à jeton |
 | `InteractionCallbackValidators`, `InteractionCallbackPeek`, `InteractionCallbackRefusals` | `Rest/Routes/Interactions/` | lecteur structurel partagé, lecture indulgente du type, table refus → erreur |
@@ -91,16 +93,19 @@ du test). `CreateSlashCommandInteraction` (commande et autocomplétion) :
 3. l'utilisateur existe, n'est pas le bot, est membre de la guilde (ou participant du DM) ;
 4. au plus 25 options, sans doublon de nom (l'option tapée d'une autocomplétion compte : la remplir
    aussi par un `With…` est un doublon) ; une autocomplétion a exactement une option `Focused` ;
-5. chaque option nomme une entité de ce contexte : utilisateur connu ; rôle de la guilde ; salon
+5. la commande contre les commandes visibles (`ResolveInvokedCommandUnderLock`, voir « Validation contre
+   le registre ») : nom, chemin de sous-commande, options ;
+6. chaque option nomme une entité de ce contexte : utilisateur connu ; rôle de la guilde ; salon
    de la guilde (en DM, le DM lui-même) ; un `Mentionable` est un utilisateur, sinon un rôle.
 
-`CreateUserCommandInteraction` : 1, 2, 3, puis la cible est un utilisateur connu du fake, quel qu'il
-soit (le bot et l'invocateur compris, membre de la guilde ou non, même sans lien avec le salon), comme
-l'utilisateur d'une option `WithUser` (décision à revoir, UR-087).
+`CreateUserCommandInteraction` : 1, 2, 3, le nom contre les commandes visibles (5), puis la cible est un
+utilisateur connu du fake, quel qu'il soit (le bot et l'invocateur compris, membre de la guilde ou non,
+même sans lien avec le salon), comme l'utilisateur d'une option `WithUser` (décision à revoir, UR-087).
 
 `CreateMessageCommandInteraction` : 1, puis le message existe dans un salon (`_messages`) ; un
 éphémère (`_ephemeralMessages`) est refusé avec un message qui le dit (hypothèse : le menu Apps
-d'un éphémère n'est pas proposé, à confirmer (UR-086)) ; puis 2 sur **le salon du message**, et 3.
+d'un éphémère n'est pas proposé, à confirmer (UR-086)) ; puis 2 sur **le salon du message**, 3, et le
+nom contre les commandes visibles (5).
 
 `CreateComponentInteraction` (`State/FakeDiscordState.ComponentInteractions.cs`) : 1 ; le message
 existe (`_messages` ou `_ephemeralMessages`) ; son auteur est le bot (seuls les messages de
@@ -156,17 +161,55 @@ pose le jeton, indexe l'entité par ID et par jeton et publie `InteractionCreate
   sont lus sous le verrou dans `ResolvedMessage.Users`, la projection hors verrou ne lit pas l'état.
   Ni `users` ni `members` pour l'auteur (exemple de `application-commands.mdx`).
 
-- **`data.id`.** Une commande enregistrée (`FindRegisteredCommandUnderLock` : guilde du salon
-  d'abord, puis globale) de même nom **et même type** (1, 2 ou 3) donne son ID ; sinon l'ID est
-  alloué au premier usage et stable par `(nom, type)` (`_adHocCommandIds`) : une commande `USER`
-  « inspect » et une commande slash « inspect » ont deux IDs, une autocomplétion a l'ID de sa
-  commande slash. La validation contre le registre (options, types, choix, nom inconnu ; une
-  autocomplétion n'exigera pas les options requises) est à implémenter (M2-11).
+- **`data.id`, `data.guild_id`.** La commande résolue par `ResolveInvokedCommandUnderLock` (remise au
+  commit dans `CommandInteractionDraft.Command`) donne son ID et, si c'est une commande de guilde, sa
+  guilde (`InteractionSnapshot.CommandGuildId` → `data.guild_id`, omis pour une commande globale ou *ad
+  hoc* : « the id of the guild the command is registered to », `receiving-and-responding.mdx`). Sans
+  commande visible, l'ID est alloué au premier usage et stable par `(nom, type)` (`_adHocCommandIds`) :
+  une commande `USER` « inspect » et une commande slash « inspect » ont deux IDs, une autocomplétion a
+  l'ID de sa commande slash.
 - **Jeton.** `CreateInteractionToken` : base64url de `interaction:{id}:{ordinal}`, sans
   remplissage. Le fake le retrouve par index, jamais en le décodant. Il n'est dans aucun type
   public : le bot le lit sur `interaction.Token`.
 - **Horloge.** L'instant de création est lu une fois sur le `TimeProvider` ; les règles de 3 s et
   de 15 min le comparent, pas la milliseconde encodée dans l'ID.
+
+### Validation contre le registre
+
+`ResolveInvokedCommandUnderLock(type, nom, groupe, sous-commande, options, autocomplétion, salon, guilde)`
+(`State/FakeDiscordState.CommandInvocations.cs`, M2-11, ADR 0007 § 1), appelée par les trois créations de
+commande sous le verrou, après le salon et l'invocateur et **avant** la résolution des entités : un nom
+mal écrit est signalé avant une entité absente. Elle rend la `CommandEntity` résolue, ou `null` (*ad hoc*).
+Chaque écart lève `InvalidOperationException`, rien n'est alloué ni publié.
+
+**Commandes visibles** (`VisibleCommandsUnderLock`) : celles de la guilde du salon (aucune en DM), puis les
+globales que ce contexte peut utiliser (`IsGlobalCommandUsable`) et qu'aucune commande de la guilde de même
+type et nom ne masque (la guilde prime, UR-049). Une globale est utilisable en guilde si ses `contexts`
+contiennent `GUILD` (0), en DM avec le bot si elles contiennent `BOT_DM` (1) **et** que `dm_permission`
+n'est pas `false` (déprécié mais documenté). `contexts` absent à la création vaut `[0, 1, 2]`
+(`CommandValidators`). Toutes les commandes comptent, quel que soit leur type (entry point compris).
+
+Ordre des contrôles et messages (extraits) :
+
+| Ordre | Écart | Message |
+| --- | --- | --- |
+| 1 | commande globale de ce nom et type, non utilisable ici | « The global slash command '/x' cannot be used in the guild G: its contexts [1] do not include GUILD (0). » ; en DM : « … do not include BOT_DM (1), or its dm_permission is false. » |
+| 2 | aucune commande de ce nom et type, alors qu'**au moins une** commande est visible | « The slash command '/x' is not one of the commands visible in the channel C: slash command '/ping', user command 'Inspect'. Register it (…) » |
+| 2 bis | aucune commande visible | *ad hoc* : `null`, seuls les contrôles structurels s'appliquent |
+| 3 | chemin (slash) : commande à sous-commandes invoquée seule ; sous-commande ou groupe inconnu ; groupe nommé comme sous-commande ; sous-commande d'une commande qui n'en a pas | « The slash command '/config' has subcommands: it cannot be invoked alone. Name one of 'config show', 'config roles add'. », « … has no subcommand 'hide'. Name one of … », « 'roles' is a subcommand group of … », « … has no subcommand: invoke it as 'ping'. » |
+| 4 | option que la feuille ne définit pas | « The slash command '/x' has no option 'y'. Its options are 'a' (a STRING, required), … » (« has no option, but the request gives 'y'. » sans option) |
+| 5 | type de l'option différent de la définition (option tapée comprise) | « The option 'y' of the slash command '/x' is an INTEGER, but the request gives a USER: fill it with WithInteger. » |
+| 6 | option requise absente (**pas** pour une autocomplétion, `application-commands.mdx` : « options that are otherwise required might not be present ») | « The slash command '/x' (roles add) requires 'role' (a ROLE, required), which the request does not give. » |
+| 7 | option tapée (`focused`) dont la définition n'a pas `autocomplete: true` | « The option 'y' of … does not enable autocomplete: Discord sends no autocompletion for it. » |
+| 8 | valeur hors des `choices` (chaîne : égalité ordinale ; entier et nombre : égalité numérique) | « The value "medium" of the option 'mode' of … is not one of its choices: "fast" (Fast), "slow" (Slow). » |
+| 9 | `min_value`/`max_value` (entier, nombre) ; `min_length`/`max_length` (chaîne, longueur UTF-16 comme `InteractionArguments`) | « … is below its min_value 1. », « … has 6 characters, more than its max_length 5. » |
+| 10 | salon hors des `channel_types` (salon existant ; un salon inconnu est signalé par la résolution des entités) | « The channel C of the option 'where' of … is of type 2 (GuildVoice), not one of its channel_types [0]. » |
+
+Les contrôles 8 à 10 s'appliquent aux options remplies, autocomplétion comprise (hypothèse : le client
+n'envoie que des saisies qui passent sa validation, `application-commands.mdx`) ; la saisie partielle de
+l'option tapée n'est jugée que par son type. Une commande `USER` ou `MESSAGE` n'a que les contrôles 1 et 2.
+Non contrôlés : `file_types` d'une option `ATTACHMENT` (filtre du client par extension),
+`default_member_permissions` et permissions de commandes, `integration_types`, `nsfw` (voir « À implémenter »).
 
 ### Permissions
 
@@ -187,7 +230,7 @@ les champs viennent de l'état :
 | --- | --- |
 | `id`, `application_id`, `type`, `version` | ID alloué ; application du fake ; `2` pour une commande, `3` pour un composant, `4` pour une autocomplétion, `5` pour une soumission de modal ; `1` |
 | `token` | voir ci-dessus |
-| `data` (commande) | `id` (chaîne), `name`, `type` (1, 2 ou 3) ; `options` : feuilles, sous `SUB_COMMAND` puis `SUB_COMMAND_GROUP` si le chemin les nomme ; absent sans option (toujours pour `USER` et `MESSAGE`) ; `resolved` absent s'il est vide ; `target_id` pour `USER` et `MESSAGE` seulement |
+| `data` (commande) | `id` (chaîne), `name`, `type` (1, 2 ou 3) ; `guild_id` pour une commande de guilde enregistrée, omis sinon ; `options` : feuilles, sous `SUB_COMMAND` puis `SUB_COMMAND_GROUP` si le chemin les nomme ; absent sans option (toujours pour `USER` et `MESSAGE`) ; `resolved` absent s'il est vide ; `target_id` pour `USER` et `MESSAGE` seulement |
 | `data` (composant) | `custom_id`, `component_type`, `id` = `id` **entier** du composant dans le message (omis si l'état ne garde pas les composants) ; `values` pour un menu (toujours, même vide ; ID en chaînes pour un menu d'entités), absent pour un bouton ; `resolved` des entités choisies |
 | `data` (modal) | `custom_id`, `components` (`InteractionModalComponentPayload` : `type`, `id`, et `component` d'un label, `components` d'une rangée, `custom_id` et `value` — chaîne pour un texte, chaîne ou `null` pour un `RadioGroup`, booléen pour une `Checkbox` — ou `values` — menus, `CheckboxGroup`, `FileUpload` (ID des pièces allouées, lus dans les options `Attachment` nommées par le champ) —) ; `resolved` des entités et des pièces jointes |
 | `message` | composant, ou modal ouvert depuis un composant : le message projeté par `MessageWire.ToResponse` (le JSON de `GET …/messages/{id}`, composants gardés compris), utilisateurs lus sous le verrou (`ResolvedMessage`) ; omis sinon |
@@ -523,7 +566,7 @@ Aucun ne change une décision.
 | `WithLocale` sur les types dérivés | `SlashCommandRequest`, `ModalSubmitRequest` | livré pour les deux ; les requêtes de composant rendent `InteractionRequest` (`WithLocale` de base) |
 | contrôle de composant « désactivé ou d'un autre type » (§ 1) | toujours | sur tout message dont l'état garde les composants (routes de salon et interactions) ; **pas pour un message seedé** (`Components` `null`) |
 | contenu du callback 7 (§ 5, « contenu dépendant de l'état ») | l'ADR ne liste aucun refus pour une pièce jointe « conservée » que le message n'a pas | **non livré** : la roadmap (M2-05) demandait ce refus ; le fake **ignore** l'ID inconnu, comme les éditions par salon et par jeton (une seule règle pour les trois éditions) ; seul le message vidé est refusé (`50006`). À confirmer (UR-091) |
-| Validation contre le registre | M2-11 | une commande enregistrée ne donne que son `data.id` |
+| Validation contre le registre (§ 1) | « sans commande visible, la commande est *ad hoc* » ; options, types, requises, choix, bornes | livrée (M2-11). « Sans commande visible » est lu au sens strict : **aucune** commande visible, tous types confondus (une commande d'un autre type rend le nom inconnu ; une commande de la guilde A invoquée dans la guilde B sans commande est *ad hoc*) : à revoir (UR-101) ; une globale enregistrée mais inutilisable dans ce contexte (`contexts`, `dm_permission`) est refusée avec un message propre plutôt que comptée comme absente (UR-102) ; ajouts hors de la liste de l'ADR : chemin de sous-commande, `channel_types`, `autocomplete` de l'option tapée, `data.guild_id` ; non appliqués : `default_member_permissions`, permissions de commandes, `nsfw` (M2-11B), `integration_types` (M2-13) : à revoir (UR-102) |
 | Test de réveil sans continuation synchrone | demandé par 07C | non livré (M2-18) |
 
 ## Hypothèses et observations
@@ -542,6 +585,10 @@ Aucun ne change une décision.
 | messages éphémères reçus sous `DIRECT_MESSAGES`, sans `guild_id` ni `member` ; `MESSAGE_DELETE` : extension | documenté (`gateway-events.mdx`), extension non vérifiée | UR-044 |
 | forme du payload (`guild.features`, `context`, `authorizing_integration_owners`, champs de `channel`) | à confirmer | UR-033 |
 | `data.id` : guilde avant globale | à confirmer | UR-049 |
+| `data.guild_id` présent pour une commande de guilde, omis pour une globale | documenté (`receiving-and-responding.mdx`, « Application Command Data Structure ») ; NetCord ne l'expose pas | — |
+| visibilité d'une globale par `contexts` (0 en guilde, 1 en DM avec le bot) et `dm_permission: false` en DM | documenté (`application-commands.mdx`, « Contexts », `dm_permission`) ; combinaison des deux champs : hypothèse | à confirmer (UR-102) |
+| options remplies d'une autocomplétion jugées comme à l'envoi (choix, bornes) ; option tapée seulement par son type et `autocomplete` | docs (« as long as that input passes client-side validation ») ; bornes : hypothèse | à confirmer (UR-103) |
+| « sans commande visible » : aucune, tous types confondus ; commande d'une autre guilde ⇒ *ad hoc* | décision du fake (lecture stricte de l'ADR 0007 § 1) | à revoir (UR-101) |
 | `value` de l'option `focused` : chaîne JSON même pour `INTEGER`/`NUMBER` ; option tapée envoyée en dernier ; options numériques remplies en nombres JSON | hypothèse (docs : exemple chaîne seul) | à confirmer (UR-085) |
 | commande de message sur un éphémère : refusée localement | hypothèse | à confirmer (UR-086) |
 | cible d'une commande `USER` : tout utilisateur connu, même sans lien avec le salon | décision du fake | à revoir (UR-087) |
@@ -564,12 +611,12 @@ Aucun ne change une décision.
   **M2-06** : Components V2 (`IS_COMPONENTS_V2`, recherche d'un `custom_id` dans les conteneurs, déjà
   codée mais non testée), champs de réponse des types 9 à 17, et la suite du contrôle de structure listée
   dans [`rest-validation.md`](rest-validation.md) (« Composants des messages »).
-- **M2-11** : requêtes de commande validées
-  contre les commandes visibles (celles de la guilde du salon et les globales ; en DM, les
-  globales ; à nom et type égaux, la guilde prime) : options inconnues, types incohérents,
-  requises manquantes, choix et bornes ⇒ `InvalidOperationException` ; nom inconnu ⇒
-  `InvalidOperationException` listant les noms visibles. **M2-13** : installation par
-  l'utilisateur.
+- **Visibilité par permissions (tâche proposée M2-11B)** : `default_member_permissions` et
+  permissions de commandes (`SetCommandPermissions` : utilisateur, rôle, `@everyone`, salon, « tous les
+  salons » = guilde − 1, ID de l'application pour les défauts ; administrateur toujours admis) masquant
+  une commande à l'invocateur ⇒ `InvalidOperationException` dans `ResolveInvokedCommandUnderLock` ; `nsfw`
+  (salon age-restricted). **M2-13** : installation par l'utilisateur (`integration_types`, contexte
+  `PRIVATE_CHANNEL`, à brancher sur `IsGlobalCommandUsable`).
 - **M2-18** : test de réveil sans continuation synchrone et garde « tout `TaskCompletionSource`
   de `src/` est créé avec `RunContinuationsAsynchronously` ».
 - **M3-08** : `DispatchAsync` terminal d'`InteractionRequest` ; **M5-02** : voie HTTP signée ;
@@ -601,7 +648,9 @@ Aucun ne change une décision.
 ## Tests
 
 `tests/Enx.NetCord.Testing.Tests/Interactions/` : `SlashCommandExecutionTests`,
-`SlashCommandOptionTests`, `SlashCommandValidationTests`, `UserCommandTests`, `MessageCommandTests`,
+`SlashCommandOptionTests`, `SlashCommandValidationTests`, `CommandRegistryValidationTests` (M2-11 : noms
+visibles, `contexts`/`dm_permission`, *ad hoc*, `data.guild_id`, chemins, chaque contrôle d'option,
+autocomplétion, rien de publié sur refus), `UserCommandTests`, `MessageCommandTests`,
 `AutocompleteTests` (callback 8 par REST et inline, 26 choix ⇒ `50035`, 4/5/9 refusés `50035`,
 `40060`), `ComponentInteractionTests` (bouton, cinq menus, forme du payload, contrôles locaux),
 `ComponentCallbackTests` (6, 7, `with_response` sur 7 et 12, `50006`, `40060`, inline, modal ouvert
@@ -614,7 +663,9 @@ par un bouton ou une commande), `ModalSubmitTests` (deux requêtes, tous les gen
 `Architecture/RefusalObservationTests` (aucun handler de `Rest/` ne lit la liste des refus),
 `Architecture/RestIsolationTests` (`AllowedUnguardedMembers` : membres de l'état permis à `Rest/`
 sans `StateCaller` ; côté interactions, `RespondToInteraction`, `RecordInteractionCallbackRefusal`
-et les opérations des routes à jeton). Routes : `tests/…/Rest/Interactions/` (dont `InteractionWebhookRouteTests`, par les alias
+et les opérations des routes à jeton). Routes : `tests/…/Rest/Interactions/` (dont `InteractionCallbackRouteTests`, qui fige
+aussi les listes à une valeur de `type` — « (8,) » par la route pour une autocomplétion, « (1,) » par
+`InteractionCallbackRefusals.ToError` pour un ping, que le fake ne crée pas —, et `InteractionWebhookRouteTests`, par les alias
 NetCord de `Interaction` et par un jeton brut ; expiration par `FakeTimeProvider.Advance`
 de 15 min − 1 ms puis + 1 ms). Conformité : `tests/…/Conformance/Rest/`
 (`InteractionCallbackConformanceTests`, `InteractionWebhookConformanceTests`, dont les composants

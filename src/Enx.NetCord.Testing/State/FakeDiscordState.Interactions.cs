@@ -54,10 +54,11 @@ internal sealed partial class FakeDiscordState
     /// commit and publishes <see cref="InteractionCreated"/>. The request is checked against the state first: the channel exists, can hold
     /// messages and, in a guild, the bot is a member (ADR 0004, amendment 04B, § 4); the user exists, is not the bot and is a member of the
     /// guild, or a participant of the DM; each option names an entity of this context once. A group DM is refused: only an application
-    /// installed by the user receives interactions there (M2-13). A command registered by the command routes (M2-07) with this name and
-    /// type, in the guild or globally, gives its <c>id</c> to <c>data.id</c>; any other command is ad hoc: its <c>data.id</c> is allocated
-    /// at first use and stays the same for the life of the fake, an autocompletion sharing the ID of its command. Nothing else is read from
-    /// the registry yet (M2-11).
+    /// installed by the user receives interactions there (M2-13). The invocation is then checked against the commands visible in the channel
+    /// (M2-11, <see cref="ResolveInvokedCommandUnderLock"/>): a known name gives its <c>id</c> to <c>data.id</c> and its definition checks the
+    /// subcommand path and the options; an unknown name is refused while any command is visible. Without a visible command the command is ad
+    /// hoc: its <c>data.id</c> is allocated at first use and stays the same for the life of the fake, an autocompletion sharing the ID of its
+    /// command.
     /// </summary>
     /// <param name="input">The invocation.</param>
     /// <returns>Everything the payload is projected from.</returns>
@@ -79,6 +80,8 @@ internal sealed partial class FakeDiscordState
                 throw new InvalidOperationException("An autocompletion has exactly one focused option.");
             }
 
+            var registered = ResolveInvokedCommandUnderLock(
+                ChatInputCommandType, input.CommandName, input.GroupName, input.SubcommandName, input.Options, input.IsAutocomplete, channel, guild);
             var (userPermissions, appPermissions) = InvocationPermissionsUnderLock(guild, member, botId);
             var resolved = ResolveOptionsUnderLock(input.Options, channel, guild, userPermissions, appPermissions);
             return CommitCommandInteractionUnderLock(new CommandInteractionDraft(
@@ -97,15 +100,18 @@ internal sealed partial class FakeDiscordState
                 input.Options,
                 resolved,
                 input.Locale,
-                input.Delivery));
+                input.Delivery)
+            {
+                Command = registered,
+            });
         }
     }
 
     /// <summary>
     /// Creates a user command interaction (<c>USER</c>) in one commit and publishes <see cref="InteractionCreated"/>. The channel and the
     /// invoking user are checked as for a slash command; the target is any user of the fake (the bot and the invoking user included), resolved
-    /// in <c>resolved.users</c> and, when they are a member of the channel's guild, in <c>resolved.members</c>. <c>data.id</c> as for a slash
-    /// command, keyed by the type <c>USER</c>.
+    /// in <c>resolved.users</c> and, when they are a member of the channel's guild, in <c>resolved.members</c>. The name is checked against
+    /// the visible commands and <c>data.id</c> given as for a slash command, keyed by the type <c>USER</c>.
     /// </summary>
     /// <param name="input">The invocation.</param>
     /// <returns>Everything the payload is projected from.</returns>
@@ -121,6 +127,7 @@ internal sealed partial class FakeDiscordState
             var botId = InteractionBotIdUnderLock();
             var (channel, guild) = ResolveInteractionChannelUnderLock(input.ChannelId, botId);
             var (user, member) = ResolveInvokerUnderLock(input.UserId, botId, channel, guild);
+            var registered = ResolveInvokedCommandUnderLock(UserCommandType, input.CommandName, null, null, [], false, channel, guild);
             if (!_users.TryGetValue(input.TargetUserId, out var target))
             {
                 throw new InvalidOperationException(
@@ -148,7 +155,10 @@ internal sealed partial class FakeDiscordState
                 [],
                 resolved,
                 input.Locale,
-                input.Delivery));
+                input.Delivery)
+            {
+                Command = registered,
+            });
         }
     }
 
@@ -156,7 +166,8 @@ internal sealed partial class FakeDiscordState
     /// Creates a message command interaction (<c>MESSAGE</c>) in one commit and publishes <see cref="InteractionCreated"/>. The target is a
     /// message of a channel (an ephemeral message is refused: the channel routes do not know it); its channel is the interaction's and is
     /// checked, with the invoking user, as for a slash command. The message is resolved in <c>resolved.messages</c> as the message routes
-    /// return it. <c>data.id</c> as for a slash command, keyed by the type <c>MESSAGE</c>.
+    /// return it. The name is checked against the visible commands and <c>data.id</c> given as for a slash command, keyed by the type
+    /// <c>MESSAGE</c>.
     /// </summary>
     /// <param name="input">The invocation.</param>
     /// <returns>Everything the payload is projected from.</returns>
@@ -181,6 +192,7 @@ internal sealed partial class FakeDiscordState
 
             var (channel, guild) = ResolveInteractionChannelUnderLock(message.ChannelId, botId);
             var (user, member) = ResolveInvokerUnderLock(input.UserId, botId, channel, guild);
+            var registered = ResolveInvokedCommandUnderLock(MessageCommandType, input.CommandName, null, null, [], false, channel, guild);
             var (userPermissions, appPermissions) = InvocationPermissionsUnderLock(guild, member, botId);
             var resolved = new InteractionResolved([], [], [], [], []) { Messages = [ResolveMessageUnderLock(message, channel.GuildId)] };
             return CommitCommandInteractionUnderLock(new CommandInteractionDraft(
@@ -199,7 +211,10 @@ internal sealed partial class FakeDiscordState
                 [],
                 resolved,
                 input.Locale,
-                input.Delivery));
+                input.Delivery)
+            {
+                Command = registered,
+            });
         }
     }
 
@@ -233,17 +248,19 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// The second half of every command creation, once the request matched the state: allocates every ID before writing anything (a generator
     /// fault leaves no partial interaction), then indexes the interaction by ID and token and publishes <see cref="InteractionCreated"/>.
-    /// A registered command of this name and type (the guild's own first, then the global one) gives its ID to <c>data.id</c>; without one the
-    /// command is ad hoc and keeps the ID allocated at first use, per (name, type) (M2-07; the rest of the link is M2-11). Call only under the lock.
+    /// The registered command the creation resolved (<see cref="CommandInteractionDraft.Command"/>, M2-11) gives its ID to <c>data.id</c> and
+    /// its guild to <c>data.guild_id</c>; without one the command is ad hoc and keeps the ID allocated at first use, per (name, type). Call
+    /// only under the lock.
     /// </summary>
     private InteractionCreation CommitCommandInteractionUnderLock(CommandInteractionDraft draft)
     {
         var now = ReadClock();
         var commandKey = (draft.CommandName, draft.CommandType);
 
-        // A component or a modal submission names no command: no data.id is looked up or allocated.
+        // A component or a modal submission names no command: no data.id is looked up or allocated. A command was resolved against the visible
+        // commands by its creation (ResolveInvokedCommandUnderLock): registered, or ad hoc (null).
         var isCommand = draft.InteractionType is InteractionKind.ApplicationCommand or InteractionKind.Autocomplete;
-        var registered = isCommand ? FindRegisteredCommandUnderLock(draft.CommandType, draft.CommandName, draft.Guild?.Id) : null;
+        var registered = isCommand ? draft.Command : null;
         var commandId = registered?.Id ?? 0;
         var knownCommand = !isCommand || registered is not null || _adHocCommandIds.TryGetValue(commandKey, out commandId);
         if (!knownCommand)
@@ -306,6 +323,7 @@ internal sealed partial class FakeDiscordState
             TargetId = draft.TargetId,
             SourceMessageId = draft.SourceMessage?.Message.Id,
             CustomId = draft.CustomId,
+            CommandGuildId = registered?.GuildId,
         };
 
         var leafOptions = options.ToImmutable();
@@ -357,6 +375,12 @@ internal sealed partial class FakeDiscordState
         string Locale,
         InteractionDelivery Delivery)
     {
+        /// <summary>
+        /// Gets the registered command a command invocation resolved to among the visible commands (M2-11), or <see langword="null"/> for an
+        /// ad hoc command, a component or a modal submission.
+        /// </summary>
+        internal CommandEntity? Command { get; init; }
+
         internal string? CustomId { get; init; }
 
         internal ResolvedMessage? SourceMessage { get; init; }
