@@ -478,9 +478,10 @@ internal static class MessageComponents
                 continue;
             }
 
-            if (type == Separator && property.NameEquals("spacing") && TryCoerceInteger(property.Value, out var spacing))
+            if (((type == Separator && property.NameEquals("spacing")) || (type == Container && property.NameEquals("accent_color")))
+                && TryCoerceInteger(property.Value, out var number))
             {
-                writer.WriteNumber("spacing", spacing);
+                writer.WriteNumber(property.Name, number);
                 continue;
             }
 

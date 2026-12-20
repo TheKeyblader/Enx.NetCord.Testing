@@ -136,11 +136,13 @@ public sealed class ComponentsV2Tests
             rest,
             HttpMethod.Post,
             $"/channels/{general.Id}/messages",
-            """{"flags":32768,"components":[{"type":17,"spoiler":1,"components":[{"type":14,"divider":"false","spacing":"2"},{"type":12,"items":[{"media":{"url":"https://example.com/a.png"},"spoiler":"true"}]},{"type":9,"components":[{"type":10,"content":"x"}],"accessory":{"type":11,"spoiler":1,"media":{"url":"https://example.com/a.png"}}}]}]}""");
+            """{"flags":32768,"components":[{"type":17,"spoiler":1,"accent_color":"123","components":[{"type":14,"divider":"false","spacing":"2"},{"type":12,"items":[{"media":{"url":"https://example.com/a.png"},"spoiler":"true"}]},{"type":9,"components":[{"type":10,"content":"x"}],"accessory":{"type":11,"spoiler":1,"media":{"url":"https://example.com/a.png"}}}]}]}""");
 
         var container = created.RootElement.GetProperty("components")[0];
         var children = container.GetProperty("components");
         Assert.Equal(JsonValueKind.True, container.GetProperty("spoiler").ValueKind);
+        Assert.Equal(JsonValueKind.Number, container.GetProperty("accent_color").ValueKind);
+        Assert.Equal(123, container.GetProperty("accent_color").GetInt32());
         Assert.Equal(JsonValueKind.False, children[0].GetProperty("divider").ValueKind);
         Assert.Equal(JsonValueKind.Number, children[0].GetProperty("spacing").ValueKind);
         Assert.Equal(2, children[0].GetProperty("spacing").GetInt32());
