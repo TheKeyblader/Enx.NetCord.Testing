@@ -296,7 +296,7 @@ d'après une liste générée depuis la spec plutôt que d'après le suffixe `_i
 
 ## Amendement 12B — Assertions sur `InteractionResult`
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-11
 - **Tâche** : M2-14 (lot M2 du § 6)
 
