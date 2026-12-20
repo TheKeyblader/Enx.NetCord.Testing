@@ -274,7 +274,7 @@ document (parent avant enfants) quand il est absent ou `0`, sans reprendre un `i
 `min_values`/`max_values` à 1 pour un menu qui ne les donne pas ; pour les types 1 à 8, seuls les champs
 du schéma `*ComponentResponse` de la spec (`ResponseFields`). Ordre des `id` et champs non renvoyés : à
 confirmer (UR-091). `MessageComponents.Enumerate`/`FindByCustomId` descendent par `components`,
-`component` et `accessory` (conteneurs V2 compris, sans test d'interaction (tâche proposée M2-06C, voir « À implémenter »)).
+`component` et `accessory` (conteneurs V2 compris ; aucun test d'interaction : tâche proposée M2-06C, voir « À implémenter »).
 
 Projection : **une seule**, `MessageWire.ToResponse`, qui écrit les composants gardés
 (`MessageComponentResponse`, enveloppe d'un `JsonElement` écrite telle quelle par son convertisseur). Elle

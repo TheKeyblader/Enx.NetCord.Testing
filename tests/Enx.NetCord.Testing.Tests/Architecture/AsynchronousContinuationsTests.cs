@@ -165,7 +165,8 @@ public sealed partial class AsynchronousContinuationsTests
     }
 
     // The innermost type declared around each position of a sanitized source (empty outside any type): a type's name applies to the next
-    // brace, unless a semicolon comes first (a record without body).
+    // brace, unless a semicolon comes first (a record without body). A type is known by its simple name: two nested types with the same name
+    // under two different types would share their declarations, an error on the cautious side (more creations checked, never fewer).
     private static string[] Owners(string code)
     {
         var starts = TypeDeclarations().Matches(code).ToDictionary(m => m.Index, m => m.Groups["name"].Value);
