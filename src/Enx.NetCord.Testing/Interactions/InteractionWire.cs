@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
+using Enx.NetCord.Testing.Rest;
 using Enx.NetCord.Testing.Rest.Routes.Messages;
 using Enx.NetCord.Testing.Rest.Routes.Roles;
 using Enx.NetCord.Testing.Rest.Routes.Users;
@@ -15,8 +16,12 @@ namespace Enx.NetCord.Testing.Interactions;
 /// </summary>
 internal static class InteractionWire
 {
-    /// <summary>The attachment size limit of every interaction, in bytes (Discord's limit for a server without boosts).</summary>
-    internal const long AttachmentSizeLimit = 10 * 1024 * 1024;
+    /// <summary>
+    /// The <c>attachment_size_limit</c> of every interaction, in bytes: the per-file limit the fake enforces on every upload,
+    /// <see cref="MessageFormReaders.MaxFileSize"/> (20 MiB). <c>reference.mdx</c> (« Uploading Files ») computes it as the maximum of the
+    /// default limit and the Nitro and boost limits, neither of which the fake models.
+    /// </summary>
+    internal const long AttachmentSizeLimit = MessageFormReaders.MaxFileSize;
 
     /// <summary>The interaction context of a guild (<c>GUILD</c>).</summary>
     private const int GuildContext = 0;

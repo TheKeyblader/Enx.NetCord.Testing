@@ -65,7 +65,7 @@ public sealed class SlashCommandExecutionTests
         Assert.Empty(slash.Entitlements);
         Assert.Equal(guild.Id, Assert.Single(slash.AuthorizingIntegrationOwners, o => o.Key == ApplicationIntegrationType.GuildInstall).Value);
         Assert.Equal(InteractionContextType.Guild, slash.Context);
-        Assert.Equal(10 * 1024 * 1024, slash.AttachmentSizeLimit);
+        Assert.Equal(20 * 1024 * 1024, slash.AttachmentSizeLimit); // the per-file limit the fake enforces (reference.mdx, M2-19)
         Assert.Empty(discord.Recorded.Requests);
     }
 

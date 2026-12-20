@@ -116,7 +116,12 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
   partagés de `Rest/MessageFormReaders.cs` (`TryReadBody`, `ReadAllowedMentions`,
   `ReadNewAttachments` ou `ReadAttachmentMetadata` + `ReadFiles`), jamais par une copie. Les
   paramètres `rejectParseWithList` et `checkTitleLength` valent `true` partout (UR-042) ; une
-  nouvelle route de message choisit sa valeur par la règle de Discord, pas par copie.
+  nouvelle route de message choisit sa valeur par la règle de Discord, pas par copie. Ces lecteurs
+  portent aussi les limites d'envoi (`40005`, avant le JSON) : ne jamais lire un corps de message
+  autrement. Toute écriture d'embeds dans l'état (création, mise à jour, édition) règle **d'abord** les
+  pièces, puis passe les embeds par `AttachmentLinks.Rewrite(embeds, channelId, pièces du message)` ;
+  jamais `message.Embeds.AddRange(embeds)` brut. Détail : `interactions.md`, « Limites d'envoi » et
+  « Réécriture `attachment://` ».
 - **Refus gardés** : une liste par interaction (`InteractionEntity.RefusedAttempts`), écrite par
   celui qui refuse, **sous le verrou, avant** que la main revienne au bot. Le type d'une tentative
   refusée se lit **toujours** par `InteractionCallbackPeek.PeekType`, jamais par un second lecteur.

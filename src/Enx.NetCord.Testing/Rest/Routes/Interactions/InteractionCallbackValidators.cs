@@ -13,7 +13,8 @@ namespace Enx.NetCord.Testing.Rest.Routes.Interactions;
 /// interaction is refused with <c>50035</c> or <c>50109</c>, not <c>10062</c>.
 /// </summary>
 /// <remarks>
-/// The body is JSON, or multipart with a <c>payload_json</c> part and <c>files[n]</c> parts, as for a message. <c>type</c> is required and
+/// The body is JSON, or multipart with a <c>payload_json</c> part and <c>files[n]</c> parts, as for a message, under the same size limits
+/// (<c>40005</c>, before anything else is read). <c>type</c> is required and
 /// must be a callback type of the spec. <c>data</c> is read for the types that have one: a message for 4, 5 and 7 (4 must not be empty:
 /// <c>50006</c>), choices for 8 (at most 25), a modal for 9; it is ignored for 1, 6, 12 and 13. Components are judged by
 /// <see cref="ComponentValidation"/> (the structure rules of every route that sends a message) and kept as normalized JSON
@@ -38,7 +39,12 @@ internal static class InteractionCallbackValidators
     /// <param name="token">The route token, or <see langword="null"/> for the inline entry.</param>
     /// <param name="entry">The entry that received the response.</param>
     /// <param name="input">The input when the body is valid.</param>
-    /// <param name="error"><c>50109</c>, <c>50035</c> or <c>50006</c> otherwise.</param>
+    /// <param name="error">
+    /// Otherwise: <c>40005</c> (413) when the body is larger than 25 MiB or a <c>files[n]</c> part larger than 20 MiB, judged by
+    /// <see cref="MessageFormReaders.TryReadBody"/> before the JSON is read (so before every other refusal of this reader and of the state,
+    /// <c>10062</c> and <c>40060</c> included; after the route's <c>interaction_id</c> and <c>with_response</c>: hypothesis, UR-106); then
+    /// <c>50109</c>, <c>50035</c> or <c>50006</c>.
+    /// </param>
     /// <returns><see langword="true"/> when the body is valid.</returns>
     public static bool TryRead(
         RestRequestBody? body,
