@@ -6,6 +6,7 @@
 **Statut : fondations.** La solution .NET 10 compile et les projets de test sont en place.
 Le faux Discord n'est pas encore implémenté.
 
+- Démarrage (tester un bot avec `samples/SampleBot`) : [`docs/guides/01-getting-started.md`](docs/guides/01-getting-started.md)
 - Vision : [`docs/vision.md`](docs/vision.md)
 - Architecture : [`docs/architecture.md`](docs/architecture.md) · ADR : [`docs/adr/`](docs/adr/)
 - Roadmap / tableau de bord : [`docs/roadmap.md`](docs/roadmap.md)
