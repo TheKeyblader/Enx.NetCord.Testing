@@ -75,8 +75,8 @@ internal static class GuildDispatches
     /// (more members than the session's <c>large_threshold</c>), <c>unavailable: false</c>, <c>member_count</c> (every member),
     /// <c>members</c> (<see cref="MembersFor"/>), <c>channels</c>, and empty <c>voice_states</c>, <c>threads</c>, <c>presences</c>,
     /// <c>stage_instances</c>, <c>guild_scheduled_events</c> and <c>soundboard_sounds</c> (not modeled).
-    /// Called for the initial <c>GUILD_CREATE</c> of a session (<see cref="FakeGatewayServer"/>), for the bot joining a guild
-    /// (<see cref="GuildCreateOf"/>), and outside any session by <see cref="Interactions.InteractionGuildCache"/>, which writes it for
+    /// Called for the initial <c>GUILD_CREATE</c> of a session (<see cref="FakeGatewayServer"/>), for a guild created with the bot
+    /// or the bot joining a guild (<see cref="GuildCreateOf"/>), and outside any session by <see cref="Interactions.InteractionGuildCache"/>, which writes it for
     /// NetCord's default intents and reads it back through NetCord's cache to build <c>Interaction.Guild</c> on the direct path: the
     /// one shape of a complete guild (ADR 0009, § 5).
     /// </summary>

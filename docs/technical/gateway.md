@@ -390,13 +390,14 @@ Une seule forme, écrite par `GuildDispatches.WriteGuildCreate(GuildProjection, 
 (la `GuildProjection` de l'état, voir [`state.md`](state.md)). Appelants :
 
 - `FakeGatewayServer`, pour les `GUILD_CREATE` initiaux d'une session (`session.Shape`) ;
-- `GuildDispatches.GuildCreateOf`, pour une arrivée du bot (mise en forme par session) ;
+- `GuildDispatches.GuildCreateOf`, pour une guilde créée avec le bot ou une arrivée du bot (mise en
+  forme par session) ;
 - `Interactions/InteractionGuildCache.Create`, hors de toute session : la voie directe, en transport
   `Gateway`, écrit ce `d` pour `InteractionGuildCache.DefaultSession` (intents par défaut de NetCord,
   `AllNonPrivileged`, `large_threshold` par défaut : `members` réduit au bot ; forme fixe, UR-099), le
   relit en `JsonGuild` et le fait passer par le cache de NetCord
   (`ImmutableGatewayClientCacheProvider.FromJson`) pour obtenir la `Guild` d'`Interaction.Guild`. Aucune
-  seconde projection d'une guilde (ADR 0009 § 5) ; détail dans [`interactions.md`](interactions.md),
+  seconde projection d'une guilde (ADR 0009, § 5) ; détail dans [`interactions.md`](interactions.md),
   « `Interaction.Guild` ». Tout changement de la forme ci-dessous change donc aussi cette guilde.
 
 Forme :
