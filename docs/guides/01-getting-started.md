@@ -187,6 +187,10 @@ seedé. Pour un bouton sur un message seedé, l'auteur doit être le bot et les 
 `SeededMessageOptions` :
 
 ```csharp
+// Outside the sample's harness, which only exposes the ID of the channel: keep the seeded handle.
+var guild = discord.Seed.Guild("Test");
+var alice = guild.Member("alice");
+var general = guild.TextChannel("general");
 var messageId = general.Message(
     "Reset every counter?",
     discord.ApplicationId,
@@ -197,7 +201,7 @@ var messageId = general.Message(
 var clicked = await bot.ExecuteAsync(discord.Interactions.Button(CommandModule.ConfirmButtonId, alice, messageId), Ct);
 ```
 
-(`general` est ici le `SeededTextChannel` rendu par `guild.TextChannel("general")`, pas son `.Id`.)
+(`bot` est le harnais construit plus haut sur ce même `discord`.)
 
 ## Un modal
 

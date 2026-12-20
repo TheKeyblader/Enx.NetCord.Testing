@@ -3,8 +3,8 @@
 > Kit de tests pour bots [NetCord](https://github.com/NetCordDev/NetCord) : un faux Discord en
 > mémoire, stateful et déterministe, branché sur les seams publics de NetCord.
 
-**Statut : en construction.** Livrés : le REST du faux Discord, les interactions et le harnais
-`NetCord.Services`. Gateway partielle ; Hosting à venir. Aucun paquet NuGet publié.
+**Statut : en construction.** Livrés : une partie du REST (voir [`docs/parity/rest.md`](docs/parity/rest.md)),
+les interactions et le harnais `NetCord.Services`. Gateway partielle ; Hosting à venir. Aucun paquet NuGet publié.
 
 - Démarrage (tester un bot avec `samples/SampleBot`) : [`docs/guides/01-getting-started.md`](docs/guides/01-getting-started.md)
 - Vision : [`docs/vision.md`](docs/vision.md)
