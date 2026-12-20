@@ -1490,6 +1490,126 @@ nom d'un tiers, le retrait en lot, un transfert de propriété, `nicks`, l'icôn
 retrait d'un destinataire, un group DM sans le bot, l'option « DM refusé » d'un utilisateur, l'édition par
 son auteur et la saisie d'un tiers (geste non instruit : M1-ADR-04G).
 
+### À implémenter (M2-05C) : composants d'un message seedé
+
+Décision : [amendement 04I de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04i--composants-dun-message-seedé)
+(à implémenter une fois l'amendement accepté). Rien n'est livré : `SeededMessageOptions` n'a que `Pinned`, et
+`MessageEntity.Components` vaut `null` pour un message seedé et pour le message système d'un pin. **Après M2-06**,
+qui détient `Rest/ComponentValidation.cs` : la tâche appelle le lecteur tel que M2-06 le laisse, sans le modifier.
+
+**Surface publique** (`Seed/SeededMessageOptions.cs`) : `IEnumerable<IMessageComponentProperties>? Components { get; init; }`
+et `bool ComponentsV2 { get; init; }`, avec leur XML doc ; `ArgumentException` ajoutée à la XML doc de `Message` sur
+`SeededTextChannel`, `SeededVoiceChannel` et `SeededDMChannel`. Aucune signature ne change.
+
+**Lecture des options** : un type nouveau, `Seed/SeedComponents.cs`.
+
+```csharp
+internal static class SeedComponents
+{
+    // The normalized components ([] when none) and the flags of a seeded message; every refusal is an ArgumentException named "options".
+    internal static (JsonElement Components, int Flags) Read(FakeDiscord fake, string content, ulong authorId, SeededMessageOptions? options);
+}
+```
+
+Ordre, un seul refus rendu, rien lu de l'état (`fake.ApplicationId` se lit sans verrou) :
+
+1. `options` nul, ou `Components` nul et `ComponentsV2` faux ⇒ `(MessageComponents.Empty, 0)`.
+2. L'énumérable est parcouru **une fois** et copié ; un élément `null` ⇒ refus.
+3. `ComponentsV2` sans composant ⇒ refus ; `ComponentsV2` avec `content.Length > 0` ⇒ refus (règle documentée,
+   indépendante de ce que les routes jugent de `content` à côté du drapeau).
+4. Aucun composant ⇒ `(MessageComponents.Empty, 0)`.
+5. `authorId != fake.ApplicationId` ⇒ refus.
+6. Écriture : un `Utf8JsonWriter` sur un `ArrayBufferWriter<byte>` écrit `{"components":[…]}`, chaque élément par
+   `component.WriteTo(writer)` (le `WriteTo` public de `IJsonSerializable<IMessageComponentProperties>` : NetCord
+   écrit avec son propre contexte, le fake n'ajoute ni `JsonSerializable` ni DTO) ; lecture par
+   `JsonElement.ParseValue` (valeur détachée, aucun `JsonDocument` à disposer). Une exception de NetCord pendant
+   l'écriture (une implémentation de `IMessageComponentProperties` propre au test dont le `WriteTo` lève ou laisse
+   un JSON incomplet, par exemple ; un `CustomId` nul, lui, s'écrit `"custom_id": null` et tombe à l'étape 7) devient
+   un refus qui la garde en `InnerException`.
+7. Contrôle : `ComponentValidation.ReadMessageComponents(root, "components", ComponentValidation.ModeOf(flags, creating: true), errors, out _)`,
+   avec `flags` = `MessageComponents.ComponentsV2Flag` ou `0`. Le mode n'est donc jamais `null` : le premier niveau
+   est jugé ici, comme pour un `POST`, et `MessageComponents.CheckTopLevel` (éditions) n'a rien à rejuger.
+   `errors` non vide ⇒ refus. Le résultat du lecteur est la liste **normalisée** (`MessageComponents.Normalize`).
+
+C'est la première dépendance de `Seed/` vers `Rest/` : elle est voulue (un seul lecteur de composants). Pour citer les
+erreurs, `FormErrors` reçoit une lecture à plat, `internal IReadOnlyList<(string Path, string Code, string Message)> Flatten()`,
+qui applique la même coupure par les erreurs de conversion que `Root`.
+
+| Refus (`ArgumentException`, `paramName` `options`) | Message |
+| --- | --- |
+| élément `null` | « The components of a seeded message cannot contain null. » |
+| `ComponentsV2` sans composant | « A Components V2 message shows only its components: ComponentsV2 needs at least one component. » |
+| `ComponentsV2` avec un contenu | « A Components V2 message has no content: pass an empty content and use a text display component. » |
+| auteur autre que le bot | « Only the bot ({botId}) sends components: user {authorId} cannot author a seeded message that has some. » |
+| NetCord lève à l'écriture | « The components could not be written by NetCord: {message}. » |
+| structure refusée | « The components are not a structure Discord accepts: {path}: {code} ({message}); … » (toutes les erreurs, dans l'ordre du lecteur) |
+
+**`SeedGuard.CreateMessage`** : `content` nul, `ValidateId(id)`, `SeedComponents.Read` (arguments), puis
+`ThrowIfDisposed`, puis `CreateMessageInput(…, Pinned, Flags: flags, Components: components)` et
+`CreateMessage(StateCaller.Fixture, …)`. Les refus de l'état (salon ou auteur inconnu, ID attribué, 250 pins, non
+participant) restent des `InvalidOperationException` et viennent **après** : des composants refusés dans un salon
+inconnu lèvent `ArgumentException`.
+
+**État** (aucun fait, aucun `StateFailureKind` de plus ; `CreateMessage` ne rejuge pas les composants, la route et le
+seed les ont lus avant) :
+
+- `MessageEntity.Components`, `MessageSnapshot.Components` et `ForwardedMessageValue.Components` deviennent des
+  `JsonElement` **non nuls**, `MessageComponents.Empty` par défaut : un message seedé sans option et le message
+  système d'un pin ont `[]`. `CreateMessage` stocke `input.Components ?? MessageComponents.Empty` ;
+  `CreateMessageInput.Flags` porte déjà le drapeau. Les entrées d'**édition** (`EditMessageInput`,
+  `InteractionMessageData`, entrée des routes à jeton) gardent leur `null`, qui veut dire « inchangés ».
+- `FindMessageComponentUnderLock` perd sa branche « composants non enregistrés » et rend toujours le composant ;
+  `ComponentInteractionData.ComponentId` **reste un `int?`**, désormais toujours renseigné (`data.id` est toujours
+  écrit) : le rendre non nul toucherait `Interactions/InteractionWire.cs`, hors du périmètre de la tâche (M2-05E).
+- `MessageComponents.HasAny` **garde son paramètre `JsonElement?`** : `MessageValidators` et les entrées d'édition lui
+  passent encore une liste absente (`null` = « non envoyée »). Seuls les appels sur un message stocké reçoivent
+  désormais une valeur non nulle. `MessageWire.ToResponse` écrit la liste stockée sans repli.
+- Commentaires et XML docs qui disent « `null` pour un message seedé » à réécrire : `Entities.cs`, `Snapshots.cs`,
+  `FakeDiscordState.Messages.cs`, `FakeDiscordState.Interactions.cs`, `FakeDiscordState.ComponentInteractions.cs`,
+  `State/ComponentInteractions.cs`, `MessageWire.cs`, `MessageResponses.cs` ; puis, dans ce fichier, « Messages, pins
+  et réactions » (`CreateMessage`, `EditMessage`), la ligne `Message` du tableau du seed et la table de `SeedGuard`.
+
+**Tests attendus** (`Facade/SeedMessageComponentsTests`, sauf mention) :
+
+- bouton seedé relu par `GetMessageAsync` (`ActionRow`, `Button`) et en JSON brut : `id` 1 et 2, `flags` 0,
+  `Recorded.Requests` vide ; `id` choisis par le test gardés, les autres les évitent ; menu posé au premier niveau
+  rendu dans sa rangée ; `min_values`/`max_values` par défaut ;
+- clic : `Button` livré avec `data.id` ; `custom_id` inconnu, composant `disabled`, mauvais type, valeurs d'un menu
+  hors de ses options ⇒ `InvalidOperationException` ; callback 7 et `PATCH` du bot sur le message seedé ;
+- V2 : `ComponentsV2` avec un texte et un conteneur ⇒ `flags` 32768, relu par NetCord ; une édition sans `flags` est
+  jugée en V2 ;
+- chaque refus du tableau, plus un texte sans `ComponentsV2`, six rangées, `custom_id` en double, rangée vide : rien
+  n'est créé (liste des messages et `last_message_id` inchangés, aucun fait, l'ID suivant du générateur est celui
+  attendu), et le message cite le chemin et le code ;
+- sans option, `Components` nul ou `[]` ⇒ `components: []` par REST ; les trois poignées (dont un DM, bot auteur ; un
+  destinataire auteur refusé) ; `Pinned` et `Components` ensemble (`MessageCreated` puis `ChannelPinsUpdated`) ;
+- détachement : modifier le `ButtonProperties` après le seed ne change pas le message ; les mêmes options servent à
+  deux messages ;
+- `Gateway/MessageDispatchTests` : le `MESSAGE_CREATE` d'un message seedé porte `components` et `flags` ;
+  `State/MessageStateTests` et `State/PinStateTests` : `[]` pour un message sans composant et pour le message système.
+
+**Migration des tests** qui comptaient sur `Components = null` :
+
+- `Interactions/ComponentInteractionTests.Button_SeededMessage_IsDeliveredWithoutCheckingItsComponents` : le clic sur
+  un message seedé sans composant est désormais refusé (« it has no component ») ; le cas livré se prouve avec un
+  bouton seedé.
+- `Interactions/ComponentCallbackTests.UpdateMessage_SeededMessageWithoutRecordedComponents_JudgesEmptinessWithoutThem` :
+  seeder un bouton ; le `50006` s'obtient en vidant le contenu **et** les composants (`Components = []`).
+- Tout autre test qui clique un message créé par `Message(…)` avec un `custom_id` libre (chercher les appels de
+  `discord.Interactions.Button`, `…Menu` sur un ID venu du seed, `tests/` et `samples/`).
+
+**Parité** : aucun statut ne change (un seed n'est pas la preuve d'une route). Notes à réécrire dans
+`interactions.md` : `interaction:3/button` (« Seul un message seedé… »), `interaction:2/message` (« un message seedé
+n'en a pas »), `component:1` (« Manque : composants d'un message seedé ») ; dans `rest.md`,
+`GET /channels/{channel_id}/messages/{message_id}` (« message seedé compris »). Skill `fake-rest-endpoint` : la phrase
+« `null` = non enregistrés, réservé au seed ».
+
+**Hors de la tâche** (périmètre de l'`interactions-implementer`, à lister dans « Tâches à créer ») : la XML doc de
+`FakeDiscordInteractions.Button` et des menus (« not recorded yet »), les passages d'`interactions.md` sur le
+message seedé (création d'une interaction de composant, « Composants d'un message », tableau des écarts, « À
+implémenter »), la skill `fake-interaction`, et `ComponentInteractionData.ComponentId` rendu non nul avec sa lecture
+dans `Interactions/InteractionWire.cs` (M2-05E).
+
 ## Hypothèses et observations
 
 Chaque ligne a son point dans [`user-review.md`](../user-review.md) ; les lignes de parité concernées restent
@@ -1561,7 +1681,7 @@ Aucun ne change une décision.
 
 | ID | Quoi |
 | --- | --- |
-| (à créer) | composants des messages **semés** : option de `SeededMessageOptions` (API publique, `architect`) ; aujourd'hui `MessageEntity.Components` reste `null` pour le seed |
+| M2-05C | composants des messages **seedés** : `Components` et `ComponentsV2` de `SeededMessageOptions` (amendement 04I de l'ADR 0004) ; aujourd'hui `MessageEntity.Components` reste `null` pour le seed ; consignes : « Seed », « À implémenter (M2-05C) » |
 | PAR-REST-04A | suppression d'un salon désigné par un réglage : publier `GuildUpdated` **avant** `ChannelDeleted` (observé le 2026-12-10, UR-016) ; la traduction de M3-03B suit l'ordre des faits sans autre changement |
 | (à créer) | UR-009 (observé deux fois le 2026-12-10) : `PATCH /channels/{id}` `{"parent_id"}` envoie deux `CHANNEL_UPDATE`, le salon déplacé puis sa nouvelle catégorie parente ; l'état ne publie aujourd'hui que le salon (`UpdateChannel`) : ajouter, dans le même commit, un `ChannelUpdated` de la catégorie après celui du salon (ancienne catégorie et `PATCH /guilds/{id}/channels` non observés) |
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |

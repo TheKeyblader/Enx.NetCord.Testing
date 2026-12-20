@@ -18,7 +18,7 @@ public sealed class ResetButtonTests
 
         var result = await bot.ExecuteAsync(discord.Interactions.SlashCommand("reset", harness.Alice, harness.General), Ct);
 
-        var message = result.Interaction.ShouldHaveRespondedWithMessage(m => m.Content == "Reset every counter?");
+        var message = result.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(m => m.Content == "Reset every counter?");
         var row = Assert.IsType<ActionRow>(Assert.Single(message.Components));
         var button = Assert.IsType<Button>(Assert.Single(row.Components));
         Assert.Equal(CommandModule.ConfirmButtonId, button.CustomId);
@@ -30,12 +30,13 @@ public sealed class ResetButtonTests
         await using var harness = await SampleBotHarness.CreateAsync();
         var (discord, bot) = (harness.Discord, harness.Bot);
         var asked = await bot.ExecuteAsync(discord.Interactions.SlashCommand("reset", harness.Alice, harness.General), Ct);
-        var question = asked.Interaction.ShouldHaveRespondedWithMessage();
+        var question = asked.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage();
 
         var clicked = await bot.ExecuteAsync(discord.Interactions.Button(CommandModule.ConfirmButtonId, harness.Bob, question.Id), Ct);
 
-        clicked.Interaction.ShouldHaveResponded(InteractionCallbackType.ModifyMessage);
-        var edited = clicked.Interaction.ShouldHaveRespondedWithMessage(m => m.Content == "Counters reset by bob.");
+        var interaction = clicked.ShouldHaveSucceeded();
+        interaction.ShouldHaveResponded(InteractionCallbackType.ModifyMessage);
+        var edited = interaction.ShouldHaveRespondedWithMessage(m => m.Content == "Counters reset by bob.");
         Assert.Equal(question.Id, edited.Id);
         Assert.Empty(edited.Components);
     }
