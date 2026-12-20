@@ -1,4 +1,6 @@
 using Enx.NetCord.Testing.State;
+using NetCord;
+using NetCord.Rest;
 
 namespace Enx.NetCord.Testing;
 
@@ -201,4 +203,21 @@ public sealed class SeededGuild
         SeedGuard.RemoveMember(_fake, Id, OwnerId, userId);
         return userId;
     }
+
+    /// <summary>Sets the permission overwrites of a command in this guild, as an administrator would, replacing the previous ones.</summary>
+    /// <remarks>
+    /// An empty list removes them. A role overwrite whose ID is <see cref="Id"/> targets <c>@everyone</c>; a channel
+    /// overwrite whose ID is <c>Id - 1</c> targets all channels. The bot cannot do this through REST (403 <c>20001</c>).
+    /// The list is copied at the call and reads return it in the given order. No REST request is recorded and no ID is allocated;
+    /// a change publishes the fact the Gateway sends as <c>APPLICATION_COMMAND_PERMISSIONS_UPDATE</c>, an identical list publishes nothing.
+    /// A guild created without the bot accepts the call: the bot cannot read these permissions (<c>50001</c>) until it is a member.
+    /// </remarks>
+    /// <param name="commandId">A command of this guild, a global command, or the application ID (default of every command).</param>
+    /// <param name="permissions">The overwrites, at most 100: a role of the guild, a user of the fake or a channel of the guild each; a type and an ID appear once.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="permissions"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">More than 100 overwrites, a null or duplicate one, or an undefined type.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild, the command, or the role, user or channel of an overwrite does not exist. Nothing is written.</exception>
+    public void SetCommandPermissions(ulong commandId, IEnumerable<ApplicationCommandGuildPermissionProperties> permissions)
+        => SeedGuard.SetCommandPermissions(_fake, Id, commandId, permissions);
 }

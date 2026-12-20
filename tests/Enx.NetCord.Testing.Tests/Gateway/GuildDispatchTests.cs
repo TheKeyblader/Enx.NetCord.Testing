@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using Enx.NetCord.Testing.State;
 using NetCord;
 using NetCord.Gateway;
 using NetCord.Rest;
@@ -265,13 +264,12 @@ public sealed class GuildDispatchTests
         await discord.Gateway.FlushAsync(Ct);
         Assert.Equal(beforeCommand, client.SequenceNumber);
 
-        var set = discord.State.SetCommandPermissions(
-            StateCaller.Fixture,
-            discord.ApplicationId,
-            guild.Id,
+        guild.SetCommandPermissions(
             command.Id,
-            [new CommandPermissionEntry(alice, 2, true), new CommandPermissionEntry(moderators, 1, false)]);
-        Assert.True(set.TryGetValue(out _));
+            [
+                new ApplicationCommandGuildPermissionProperties(alice, ApplicationCommandGuildPermissionType.User, true),
+                new ApplicationCommandGuildPermissionProperties(moderators, ApplicationCommandGuildPermissionType.Role, false),
+            ]);
         await discord.Gateway.FlushAsync(Ct);
 
         // The permissions sent one dispatch.

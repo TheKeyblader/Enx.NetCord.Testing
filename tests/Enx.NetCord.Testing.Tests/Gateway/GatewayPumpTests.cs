@@ -1,4 +1,5 @@
 using Enx.NetCord.Testing.State;
+using NetCord;
 using NetCord.Gateway;
 using NetCord.Rest;
 using Xunit;
@@ -30,9 +31,7 @@ public sealed class GatewayPumpTests
         var command = await client.Rest.CreateGlobalApplicationCommandAsync(
             discord.ApplicationId, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct);
         await client.Rest.ModifyGlobalApplicationCommandAsync(discord.ApplicationId, command.Id, o => o.Description = "Say hi", cancellationToken: Ct);
-        var permissions = discord.State.SetCommandPermissions(
-            StateCaller.Fixture, discord.ApplicationId, guild.Id, command.Id, [new CommandPermissionEntry(alice, 2, true)]);
-        Assert.True(permissions.TryGetValue(out _));
+        guild.SetCommandPermissions(command.Id, [new ApplicationCommandGuildPermissionProperties(alice, ApplicationCommandGuildPermissionType.User, true)]);
         await client.Rest.DeleteGlobalApplicationCommandAsync(discord.ApplicationId, command.Id, cancellationToken: Ct);
 
         // MessageCreated, ChannelPinsUpdated and the pin system message, MemberRemoved (seed gestures of M1-06B).

@@ -13,7 +13,7 @@ namespace Enx.NetCord.Testing.Rest.Routes.Commands;
 /// <para>
 /// <c>PUT …/commands/{command_id}/permissions</c> has no success path: Discord needs a Bearer token there and "authenticating with a bot token will
 /// result in an error" (<c>application-commands.mdx</c>), while the fake has no OAuth2. It answers <c>403</c> <c>20001</c> after the route IDs are
-/// validated (a hypothesis, see <c>docs/parity/rest.md</c>). Permissions are arranged by a test with the state operation.
+/// validated (a hypothesis, see <c>docs/parity/rest.md</c>). Permissions are arranged by a test with <c>SeededGuild.SetCommandPermissions</c>.
 /// </para>
 /// </remarks>
 internal static class CommandRoutes

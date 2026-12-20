@@ -529,7 +529,7 @@ public sealed class CommandsConformanceTests
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
         var command = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
-        discord.State.SetCommandPermissions(StateCaller.Fixture, discord.ApplicationId, guild.Id, command.Id, [new CommandPermissionEntry(alice, 2, true)]).ValueOrThrow();
+        guild.SetCommandPermissions(command.Id, [new ApplicationCommandGuildPermissionProperties(alice, ApplicationCommandGuildPermissionType.User, true)]);
 
         var all = await rest.GetApplicationCommandsGuildPermissionsAsync(discord.ApplicationId, guild.Id, cancellationToken: Ct);
 
@@ -560,12 +560,12 @@ public sealed class CommandsConformanceTests
         var general = guild.TextChannel("general");
         using var rest = discord.CreateRestClient();
         var command = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
-        discord.State.SetCommandPermissions(
-            StateCaller.Fixture,
-            discord.ApplicationId,
-            guild.Id,
+        guild.SetCommandPermissions(
             command.Id,
-            ImmutableArray.Create(new CommandPermissionEntry(general.Id, 3, false), new CommandPermissionEntry(guild.Id, 1, true))).ValueOrThrow();
+            [
+                new ApplicationCommandGuildPermissionProperties(general.Id, ApplicationCommandGuildPermissionType.Channel, false),
+                new ApplicationCommandGuildPermissionProperties(guild.Id, ApplicationCommandGuildPermissionType.Role, true),
+            ]);
 
         var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct);
 

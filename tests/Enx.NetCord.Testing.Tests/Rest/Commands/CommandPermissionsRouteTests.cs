@@ -11,7 +11,8 @@ namespace Enx.NetCord.Testing.Tests.Rest.Commands;
 
 /// <summary>
 /// The command permission routes (M2-07). Reading is real; <c>PUT</c> cannot succeed (Discord needs a Bearer token, the fake has no OAuth2), so a test
-/// arranges permissions with the state operation, which also publishes the fact that becomes <c>APPLICATION_COMMAND_PERMISSIONS_UPDATE</c> in M3-03.
+/// arranges permissions with <c>guild.SetCommandPermissions</c> (M2-07D), which also publishes the fact that becomes <c>APPLICATION_COMMAND_PERMISSIONS_UPDATE</c>.
+/// The tests of the state operation itself (facts, the guard of 100) call it directly.
 /// </summary>
 public sealed class CommandPermissionsRouteTests
 {
@@ -23,7 +24,13 @@ public sealed class CommandPermissionsRouteTests
 
     private static CommandPermissionEntry Entry(ulong id, int type, bool permission) => new(id, type, permission);
 
-    private static void Arrange(FakeDiscord discord, ulong guild, ulong command, params CommandPermissionEntry[] entries)
+    private static ApplicationCommandGuildPermissionProperties Overwrite(ulong id, int type, bool permission)
+        => new(id, (ApplicationCommandGuildPermissionType)type, permission);
+
+    private static void Arrange(SeededGuild guild, ulong command, params ApplicationCommandGuildPermissionProperties[] overwrites)
+        => guild.SetCommandPermissions(command, overwrites);
+
+    private static void ArrangeState(FakeDiscord discord, ulong guild, ulong command, params CommandPermissionEntry[] entries)
         => discord.State.SetCommandPermissions(StateCaller.Fixture, discord.ApplicationId, guild, command, [.. entries]).ValueOrThrow();
 
     [Fact]
@@ -51,7 +58,7 @@ public sealed class CommandPermissionsRouteTests
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
         var command = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
-        Arrange(discord, guild.Id, command.Id, Entry(alice, 2, true), Entry(general.Id, 3, false), Entry(guild.Id, 1, false));
+        Arrange(guild, command.Id, Overwrite(alice, 2, true), Overwrite(general.Id, 3, false), Overwrite(guild.Id, 1, false));
 
         var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct);
 
@@ -69,8 +76,8 @@ public sealed class CommandPermissionsRouteTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
         var global = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
-        Arrange(discord, guild.Id, global.Id, Entry(guild.Id - 1, 3, false));
-        Arrange(discord, guild.Id, discord.ApplicationId, Entry(guild.Id, 1, false));
+        Arrange(guild, global.Id, Overwrite(guild.Id - 1, 3, false));
+        Arrange(guild, discord.ApplicationId, Overwrite(guild.Id, 1, false));
 
         var forCommand = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, global.Id, cancellationToken: Ct);
         var forApplication = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, discord.ApplicationId, cancellationToken: Ct);
@@ -134,8 +141,8 @@ public sealed class CommandPermissionsRouteTests
         var first = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("one", "d"), cancellationToken: Ct);
         await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("two", "d"), cancellationToken: Ct);
         var third = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("three", "d"), cancellationToken: Ct);
-        Arrange(discord, guild.Id, third.Id, Entry(alice, 2, false));
-        Arrange(discord, guild.Id, first.Id, Entry(alice, 2, true));
+        Arrange(guild, third.Id, Overwrite(alice, 2, false));
+        Arrange(guild, first.Id, Overwrite(alice, 2, true));
 
         var all = await rest.GetApplicationCommandsGuildPermissionsAsync(discord.ApplicationId, guild.Id, cancellationToken: Ct);
 
@@ -230,9 +237,9 @@ public sealed class CommandPermissionsRouteTests
         var command = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
         using var subscription = discord.State.SubscribeGateway();
 
-        Arrange(discord, guild.Id, command.Id, Entry(alice, 2, true));
-        Arrange(discord, guild.Id, command.Id, Entry(alice, 2, true));
-        Arrange(discord, guild.Id, command.Id, Entry(alice, 2, false));
+        ArrangeState(discord, guild.Id, command.Id, Entry(alice, 2, true));
+        ArrangeState(discord, guild.Id, command.Id, Entry(alice, 2, true));
+        ArrangeState(discord, guild.Id, command.Id, Entry(alice, 2, false));
 
         var facts = new List<StateChange>();
         while (subscription.Reader.TryRead(out var change))
@@ -254,7 +261,7 @@ public sealed class CommandPermissionsRouteTests
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
         var command = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
-        Arrange(discord, guild.Id, command.Id, Entry(alice, 2, true));
+        Arrange(guild, command.Id, Overwrite(alice, 2, true));
 
         await rest.DeleteGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct);
 
@@ -273,7 +280,7 @@ public sealed class CommandPermissionsRouteTests
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
         var command = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
-        Arrange(discord, guild.Id, command.Id, Entry(alice, 2, true));
+        Arrange(guild, command.Id, Overwrite(alice, 2, true));
 
         await rest.ModifyGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, command.Id, o => o.Description = "new description", cancellationToken: Ct);
         Assert.Single((await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct)).Permissions);
