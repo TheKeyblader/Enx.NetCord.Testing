@@ -189,6 +189,12 @@ internal sealed record InteractionSnapshot(
     /// or ad hoc command, a component or a modal submission.
     /// </summary>
     internal ulong? CommandGuildId { get; init; }
+
+    /// <summary>
+    /// Gets the interaction that opened the modal a modal submission submits (the one that answered with a callback 9), or
+    /// <see langword="null"/> for any other interaction and for a modal named by the request alone (M2-15).
+    /// </summary>
+    internal ulong? OpenedInteractionId { get; init; }
 }
 
 /// <summary>

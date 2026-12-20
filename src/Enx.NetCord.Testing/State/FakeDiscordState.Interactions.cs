@@ -236,10 +236,10 @@ internal sealed partial class FakeDiscordState
     private ResolvedMessage ResolveMessageUnderLock(MessageEntity message, ulong? guildId)
     {
         var snapshot = Snapshot(message, guildId);
-        IEnumerable<ulong> named = [snapshot.AuthorId, .. snapshot.MentionUserIds];
+        IEnumerable<ulong> named = [snapshot.AuthorId, .. snapshot.MentionUserIds, .. snapshot.Interaction?.NamedUserIds() ?? []];
         if (snapshot.ReferencedMessage is { } referenced)
         {
-            named = [.. named, referenced.AuthorId, .. referenced.MentionUserIds];
+            named = [.. named, referenced.AuthorId, .. referenced.MentionUserIds, .. referenced.Interaction?.NamedUserIds() ?? []];
         }
 
         return new ResolvedMessage(snapshot, [.. named.Distinct().Where(_users.ContainsKey).Select(id => _users[id].ToSnapshot())]);
@@ -324,6 +324,7 @@ internal sealed partial class FakeDiscordState
             SourceMessageId = draft.SourceMessage?.Message.Id,
             CustomId = draft.CustomId,
             CommandGuildId = registered?.GuildId,
+            OpenedInteractionId = draft.OpenedInteractionId,
         };
 
         var leafOptions = options.ToImmutable();
@@ -388,6 +389,8 @@ internal sealed partial class FakeDiscordState
         internal ComponentInteractionData? Component { get; init; }
 
         internal ModalSubmitData? ModalSubmit { get; init; }
+
+        internal ulong? OpenedInteractionId { get; init; }
     }
 
     /// <summary>Looks an interaction up by ID: for tests and the interaction controls, never for a handler of <c>Rest/</c>.</summary>
@@ -699,6 +702,7 @@ internal sealed partial class FakeDiscordState
 
             // Known, even when none: a component interaction on this message is checked against them (M2-05).
             Components = deferred ? MessageComponents.Empty : data?.Components ?? MessageComponents.Empty,
+            Interaction = MessageInteractionUnderLock(interaction.Snapshot, botId, originalResponseMessageId: null),
         };
         if (!deferred && data?.Embeds is { } embeds)
         {
@@ -871,6 +875,36 @@ internal sealed partial class FakeDiscordState
     /// <summary>A message an interaction answers with or acts on: a channel message, or an ephemeral one. Call only under the lock.</summary>
     private MessageEntity? FindInteractionMessageUnderLock(ulong messageId)
         => _messages.TryGetValue(messageId, out var message) ? message : _ephemeralMessages.GetValueOrDefault(messageId);
+
+    /// <summary>
+    /// What a message created as a response of the interaction remembers (M2-15): the application, the interaction's metadata and, for a followup,
+    /// the original response it follows. A modal submission also carries the metadata of the interaction that opened the modal when this fake
+    /// created it (not for a modal named by the request alone: its opener does not exist). Call only under the lock.
+    /// </summary>
+    private MessageInteractionValue MessageInteractionUnderLock(InteractionSnapshot interaction, ulong botId, ulong? originalResponseMessageId)
+    {
+        var metadata = InteractionMetadataUnderLock(interaction) with { OriginalResponseMessageId = originalResponseMessageId };
+        if (interaction.OpenedInteractionId is { } openedId && _interactions.TryGetValue(openedId, out var opened))
+        {
+            metadata = metadata with { Triggering = InteractionMetadataUnderLock(opened.Snapshot) };
+        }
+
+        return new MessageInteractionValue(botId, metadata)
+        {
+            // The command with its group and subcommand, as the deprecated object names it (message.mdx: not sent for a component).
+            DeprecatedName = interaction.Type == InteractionKind.ApplicationCommand
+                ? string.Join(' ', new[] { interaction.CommandName, interaction.GroupName, interaction.SubcommandName }.OfType<string>())
+                : null,
+        };
+    }
+
+    private static InteractionMetadataValue InteractionMetadataUnderLock(InteractionSnapshot interaction)
+        => new(interaction.Id, interaction.Type, interaction.UserId, interaction.GuildId)
+        {
+            TargetUserId = interaction is { Type: InteractionKind.ApplicationCommand, CommandType: UserCommandType } ? interaction.TargetId : null,
+            TargetMessageId = interaction is { Type: InteractionKind.ApplicationCommand, CommandType: MessageCommandType } ? interaction.TargetId : null,
+            InteractedMessageId = interaction.Type == InteractionKind.MessageComponent ? interaction.SourceMessageId : null,
+        };
 
     // CHAT_INPUT_COMMAND (20) for a slash command, CONTEXT_MENU_COMMAND (23) for a user or message command, DEFAULT otherwise (message.mdx).
     private static int ResponseMessageType(InteractionSnapshot interaction) => interaction.Type switch

@@ -169,6 +169,7 @@ internal sealed partial class FakeDiscordState
                 Type = ResponseMessageType(interaction.Snapshot),
                 Flags = flags,
                 Components = input.Components ?? MessageComponents.Empty,
+                Interaction = MessageInteractionUnderLock(interaction.Snapshot, botId, interaction.ResponseMessageId),
             };
             var attachments = AllocateAttachments(input.Attachments, now);
             if (input.Embeds is { } embeds)

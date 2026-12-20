@@ -347,6 +347,12 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   théorie sur `ComponentMode` (type `internal`) prend un `int`. Une route qui crée passe toujours un tableau (`MessageComponents.Empty` sans
   composant : `null` = « non enregistrés », réservé au seed), une édition passe `null` pour « inchangés ». Tout
   contrôle d'emptiness (`50006`) compte les composants (`MessageComponents.HasAny`).
+- **Message créé par une interaction** (M2-15) : `webhook_id`, `application_id`, `interaction_metadata` et l'`interaction`
+  dépréciée viennent de `MessageEntity.Interaction` (`MessageInteractionValue`, `State/MessageInteractions.cs`), posé **à la
+  création** par `MessageInteractionUnderLock` et jamais écrit après (omis, jamais `null`, pour un autre message). Une nouvelle
+  opération d'état qui crée un message au nom d'une interaction l'écrit ; une entité que la projection nomme (utilisateur de
+  l'interaction, cible) s'ajoute à `NamedUserIds()`, sinon `MessageWire` lève `InvalidOperationException` sur les chemins qui
+  ne lisent pas l'état (Gateway, `resolved.messages`). Détail : [`state.md`](../../../docs/technical/state.md), « Messages d'une interaction ».
 - Ordre des contrôles d'un message : champs invalides (`50035`) puis message vide (`50006`) à l'étape
   structurelle, puis salon, message, règles d'auteur (`50005`) dans l'état ; un `50006` précède donc `10003` :
   les tests de 404/403 envoient un corps valide.

@@ -318,6 +318,95 @@ internal sealed class MessageResponse
     [JsonPropertyName("message_snapshots")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<MessageSnapshotResponse>? MessageSnapshots { get; init; }
+
+    /// <summary>Gets the ID of the application, written as the webhook of a message an interaction created; omitted for any other message.</summary>
+    [JsonPropertyName("webhook_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WebhookId { get; init; }
+
+    /// <summary>Gets the ID of the application of a message an interaction created; omitted for any other message.</summary>
+    [JsonPropertyName("application_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ApplicationId { get; init; }
+
+    /// <summary>Gets the metadata of the interaction that created the message; omitted for any other message.</summary>
+    [JsonPropertyName("interaction_metadata")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MessageInteractionMetadataResponse? InteractionMetadata { get; init; }
+
+    /// <summary>Gets the deprecated interaction object, sent for the response to an application command only.</summary>
+    [JsonPropertyName("interaction")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MessageInteractionResponse? Interaction { get; init; }
+}
+
+/// <summary>
+/// The Discord <c>interaction_metadata</c> of a message: one class for the three shapes of the spec
+/// (<c>ApplicationCommandInteractionMetadataResponse</c>, <c>MessageComponentInteractionMetadataResponse</c>,
+/// <c>ModalSubmitInteractionMetadataResponse</c>), whose optional fields are told apart by <see cref="Type"/> and written only when the shape has them.
+/// </summary>
+internal sealed class MessageInteractionMetadataResponse
+{
+    /// <summary>Gets the ID of the interaction.</summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+
+    /// <summary>Gets the interaction type: 2 (application command), 3 (message component) or 5 (modal submit).</summary>
+    [JsonPropertyName("type")]
+    public required int Type { get; init; }
+
+    /// <summary>Gets the user who triggered the interaction.</summary>
+    [JsonPropertyName("user")]
+    public required UserResponse User { get; init; }
+
+    /// <summary>Gets the installation owners by integration type (<c>0</c>, guild install).</summary>
+    [JsonPropertyName("authorizing_integration_owners")]
+    public required Dictionary<string, string> AuthorizingIntegrationOwners { get; init; }
+
+    /// <summary>Gets the ID of the original response, present only on a followup.</summary>
+    [JsonPropertyName("original_response_message_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OriginalResponseMessageId { get; init; }
+
+    /// <summary>Gets the user a user command ran on.</summary>
+    [JsonPropertyName("target_user")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public UserResponse? TargetUser { get; init; }
+
+    /// <summary>Gets the ID of the message a message command ran on.</summary>
+    [JsonPropertyName("target_message_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TargetMessageId { get; init; }
+
+    /// <summary>Gets the ID of the message that held the component of a message component interaction.</summary>
+    [JsonPropertyName("interacted_message_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InteractedMessageId { get; init; }
+
+    /// <summary>Gets the metadata of the interaction that opened the modal of a modal submit interaction.</summary>
+    [JsonPropertyName("triggering_interaction_metadata")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MessageInteractionMetadataResponse? TriggeringInteractionMetadata { get; init; }
+}
+
+/// <summary>The Discord <c>MessageInteractionResponse</c> (deprecated <c>interaction</c> of a message).</summary>
+internal sealed class MessageInteractionResponse
+{
+    /// <summary>Gets the ID of the interaction.</summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+
+    /// <summary>Gets the interaction type.</summary>
+    [JsonPropertyName("type")]
+    public required int Type { get; init; }
+
+    /// <summary>Gets the name of the command, with its subcommand group and subcommand.</summary>
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    /// <summary>Gets the user who invoked the interaction.</summary>
+    [JsonPropertyName("user")]
+    public required UserResponse User { get; init; }
 }
 
 /// <summary>The Discord <c>MessageReactionEmojiResponse</c> of a poll answer: both <c>id</c> and <c>name</c> are written, <c>null</c> when absent.</summary>

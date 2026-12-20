@@ -405,6 +405,11 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
   `results` vide et non finalisé) et `message_snapshots` (`MessageSnapshotResponse` →
   `MinimalContentMessageResponse`, sans `author`), tous deux **omis** quand le message n'en a pas ; le
   `message_reference` d'un forward porte `type: 1` et son message n'a **pas** de `referenced_message`.
+  Pour le message qu'une interaction a créé (`MessageSnapshot.Interaction`), elle écrit `webhook_id` et
+  `application_id` (l'application), `interaction_metadata` (`MessageInteractionMetadataResponse`, **un**
+  DTO pour les trois formes de la spec : les champs propres à une forme sont omis quand elle ne les a pas ;
+  `triggering_interaction_metadata` est récursif) et, pour une commande, l'`interaction` dépréciée
+  (`MessageInteractionResponse`) ; rien de tout cela pour un autre message (champs omis, jamais `null`).
 - **Trois états** (absent, `null`, valeur). Une propriété nullable ne suffit pas : on enveloppe.
   `ReferencedMessageResponse(MessageResponse? Message)` : la propriété `referenced_message` est omise
   si l'enveloppe est `null`, écrite `null` si `Message` l'est (cible supprimée).
@@ -526,7 +531,9 @@ Aucun ne change la décision.
 - La règle 1 dit « un contexte interne » ; il y en a deux, `FakeDiscordJsonContext` (REST,
   interactions, erreurs) et `GatewayJsonContext` (frames Gateway, M3-01).
 - `WhenWritingNull` vaut pour beaucoup de champs facultatifs, pas pour le seul `webhook_id` cité en
-  exemple. `webhook_id` n'existe pas encore sur `MessageResponse` (M2-15).
+  exemple. `webhook_id` est écrit par `MessageWire.ToResponse` (avec `application_id`,
+  `interaction_metadata` et l'`interaction` dépréciée) pour le message qu'une interaction a créé, et
+  omis pour tout autre : voir « Messages d'une interaction » dans [`state.md`](state.md).
 
 ## Sérialisation des salons
 

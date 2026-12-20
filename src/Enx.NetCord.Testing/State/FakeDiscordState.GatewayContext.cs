@@ -54,12 +54,18 @@ internal sealed partial class FakeDiscordState
             Add(id);
         }
 
+        // The users an interaction message names besides its author (M2-15): who invoked it, the target of a user command, the opener's invoker.
+        foreach (var id in message.Interaction?.NamedUserIds() ?? [])
+        {
+            Add(id);
+        }
+
         if (message.ReferencedMessage is { } referenced)
         {
             // The replied-to author may be the message's author, which the fact already carries: Add skips it.
             Add(referenced.AuthorId);
 
-            foreach (var id in referenced.MentionUserIds)
+            foreach (var id in referenced.MentionUserIds.Concat(referenced.Interaction?.NamedUserIds() ?? []))
             {
                 Add(id);
             }
