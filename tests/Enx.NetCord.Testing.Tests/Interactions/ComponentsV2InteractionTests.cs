@@ -10,7 +10,7 @@ namespace Enx.NetCord.Testing.Tests.Interactions;
 /// Component interactions on a Components V2 message (M2-06C; ADR 0007, § 1; <c>components/reference.mdx</c>): a button that is the accessory of a
 /// section, or a select menu in an action row of a container, is found by its <c>custom_id</c> at any depth, checked as in a classic message, and
 /// delivered with the <c>id</c> the message gives the nested component. The messages are seeded (amendment 04I of ADR 0004), and every click
-/// runs through the public API and a real NetCord interaction.
+/// runs through the public API and a real NetCord interaction, except the payload test, which reads the materialized JSON.
 /// </summary>
 public sealed class ComponentsV2InteractionTests
 {
@@ -118,6 +118,7 @@ public sealed class ComponentsV2InteractionTests
 
         // The IDs are generated in document order, a parent before its children: text 1, section 2 (its text 3, its accessory 4), container 5
         // (text 6, row 7 and its menu 8, row 9 and its button 10). The data.id of each interaction is the one the message shows for the component.
+        // The exact values (4, 7, 8) rest on that generation order, a hypothesis to confirm against Discord (UR-091); the equalities do not.
         var buttonData = buttonDocument.RootElement.GetProperty("data");
         var shownSection = buttonDocument.RootElement.GetProperty("message").GetProperty("components")[1];
         Assert.Equal(JsonValueKind.Number, buttonData.GetProperty("id").ValueKind);

@@ -1680,8 +1680,9 @@ seed les ont lus avant) :
   (entrée d'une création) et `JsonElement` (liste déjà connue, écrite par une édition).
 - `FindMessageComponentUnderLock` rend toujours le composant ou lève : un clic sur un composant que le message n'a pas
   est refusé pour **tout** message, seedé compris (`InvalidOperationException`, « it has no component » quand la liste est
-  vide). `ComponentInteractionData.ComponentId` reste un `int?` : il est désormais toujours renseigné, mais le rendre non
-  nul touche `Interactions/InteractionWire.cs` (M2-05F).
+  vide). `ComponentInteractionData.ComponentId` est un `int` non nul : `MessageComponents.IdOf` d'un composant trouvé est
+  toujours renseigné, sinon `UnreachableException` (voir [`interactions.md`](interactions.md), « Contrôles d'état à la
+  création »).
 - `MessageComponents.HasAny` garde son paramètre `JsonElement?` : `MessageValidators` et les entrées d'édition lui
   passent une liste absente (`null` = « non envoyée »).
 
@@ -1691,11 +1692,6 @@ poignées, `Pinned` avec composants, détachement), `Facade/SeedMessageComponent
 `State/MessageStateTests` et `State/PinStateTests` (`[]`), `Rest/Validation/FormValidationTests` (`Flatten`) ;
 `Interactions/ComponentInteractionTests` et `ComponentCallbackTests` prennent désormais un bouton seedé là où
 un message sans composant était cliqué.
-
-**Reste à faire** (hors de ce domaine, M2-05F, `interactions-implementer`) : la XML doc de `FakeDiscordInteractions.Button` et
-des menus (« not recorded yet »), les passages d'`interactions.md` sur le message seedé, la skill `fake-interaction`,
-`FakeDiscordState.Interactions.cs` (commentaire de l'emptiness d'un message « seedé qui n'a jamais de composants »), et
-`ComponentInteractionData.ComponentId` rendu non nul avec sa lecture dans `Interactions/InteractionWire.cs`.
 
 ## Hypothèses et observations
 
