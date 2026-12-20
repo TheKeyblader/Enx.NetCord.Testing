@@ -84,7 +84,7 @@ buttons.AddModule<ButtonModule>();
 var modals = new ComponentInteractionService<ModalInteractionContext>();
 modals.AddModule<ModalModule>();
 
-var bot = await discord.Services()
+await using var bot = await discord.Services()
     .AddApplicationCommands(commands)
     .AddComponentInteractions(buttons)
     .AddComponentInteractions(modals)
@@ -92,9 +92,16 @@ var bot = await discord.Services()
 ```
 
 `BuildAsync` envoie le `PUT /applications/{application_id}/commands` au fake, comme un vrai bot au
-démarrage. `bot` est un `FakeDiscordServices` : il faut le libérer (`DisposeAsync`) avant le fake, ce
-que fait le harnais du sample. Chaque test commence par `await using var harness = await
-SampleBotHarness.CreateAsync();` : un état neuf par test, aucune fuite entre tests.
+démarrage. `bot` est un `FakeDiscordServices` : il se libère (`DisposeAsync`) avant le fake. Le sample
+n'écrit pas `await using` ici : `SampleBotHarness.DisposeAsync` libère `Bot` puis `Discord`. Chaque test
+commence par :
+
+```csharp
+await using var harness = await SampleBotHarness.CreateAsync();
+var (discord, bot) = (harness.Discord, harness.Bot);
+```
+
+Un état neuf par test, aucune fuite entre tests. La suite du guide utilise ces deux variables.
 
 ## Exécuter une slash command
 
@@ -127,14 +134,16 @@ Deux niveaux s'enchaînent, tous dans l'espace de noms `Enx.NetCord.Testing` :
 
 1. **Sur `ServiceExecutionResult`** : `ShouldHaveSucceeded()` vérifie le verdict de NetCord (`is not
    IFailResult`) et rend l'`InteractionResult` ; `ShouldHaveFailed()` et `ShouldHaveFailed<TFailResult>()`
-   vérifient un échec (précondition refusée, commande ou `custom_id` inconnus, paramètres illisibles).
-   Une exception levée par un module n'est pas un échec : elle ressort telle quelle d'`ExecuteAsync`.
+   vérifient un échec (précondition refusée, paramètres illisibles, `NotFoundResult` pour un `custom_id`
+   inconnu ou pour une commande *ad hoc* que le service ne connaît pas). Une exception levée par un module
+   n'est pas un échec : elle ressort telle quelle d'`ExecuteAsync`, tout comme l'`InvalidOperationException`
+   d'une commande enregistrée mais mal formée (voir « Cas d'erreur » plus bas).
 2. **Sur `InteractionResult`** (la photographie de ce que le bot a envoyé) :
    `ShouldHaveRespondedWithMessage(predicate)`, `ShouldHaveResponded(type)`, `ShouldHaveShownModal(customId)`,
    `ShouldHaveFollowedUp` / `ShouldHaveFollowedUpOnce` / `ShouldNotHaveFollowedUp`,
    `ShouldHaveSuggestedChoices()`, `ShouldHaveRejectedCallback` / `ShouldNotHaveRejectedCallback`,
-   `ShouldNotHaveResponded()`. Ces méthodes **rendent** la valeur observée (le `RestMessage`, le modal…)
-   pour enchaîner d'autres vérifications.
+   `ShouldNotHaveResponded()`. Les méthodes `ShouldHave…` **rendent** la valeur observée (le
+   `RestMessage`, le modal…) pour enchaîner d'autres vérifications ; les `ShouldNot…` rendent `void`.
 
 Elles lisent la photographie sans attendre : pour un travail que le bot n'attend pas, voir
 `discord.Interactions.WaitForAsync` ([`interactions.md`](../technical/interactions.md)).
@@ -150,7 +159,7 @@ discord.Recorded.ShouldNotHaveRequested("POST /interactions/{interaction_id}/{in
 Un test peut aussi vérifier que le bot s'est enregistré (corps de la requête lu en `JsonElement`) :
 
 ```csharp
-harness.Discord.Recorded.ShouldHaveRequestedOnce(
+discord.Recorded.ShouldHaveRequestedOnce(
     "PUT /applications/{application_id}/commands",
     request => request.RequestBody?.EnumerateArray().Any(c => c.GetProperty("name").GetString() == "greet") == true);
 ```
@@ -172,9 +181,23 @@ var edited = interaction.ShouldHaveRespondedWithMessage(m => m.Content == "Count
 ```
 
 `Button(customId, user, message)` vise **le message qui porte le bouton** : le fake vérifie que le
-composant existe et est actif sur ce message avant tout module. Un message créé par une commande du
-harnais a ses composants enregistrés ; un message seedé n'en a pas encore (amendement 04I de l'ADR 0004,
-à implémenter).
+composant existe et est actif sur ce message avant tout module. Le fake connaît les composants de
+**tout** message : réponse ou followup d'interaction, message envoyé par une route REST de salon, message
+seedé. Pour un bouton sur un message seedé, l'auteur doit être le bot et les composants se donnent par
+`SeededMessageOptions` :
+
+```csharp
+var messageId = general.Message(
+    "Reset every counter?",
+    discord.ApplicationId,
+    options: new SeededMessageOptions
+    {
+        Components = [new ActionRowProperties([new ButtonProperties(CommandModule.ConfirmButtonId, "Confirm", ButtonStyle.Danger)])],
+    });
+var clicked = await bot.ExecuteAsync(discord.Interactions.Button(CommandModule.ConfirmButtonId, alice, messageId), Ct);
+```
+
+(`general` est ici le `SeededTextChannel` rendu par `guild.TextChannel("general")`, pas son `.Id`.)
 
 ## Un modal
 
