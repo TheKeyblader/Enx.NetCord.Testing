@@ -1756,7 +1756,6 @@ Aucun ne change une décision.
 | M2-13 | installations d'application (utilisateur, application sans bot) : deux états seulement sont représentables (bot membre ou non) ; `withBot` décrit l'adhésion de l'utilisateur bot, pas l'installation |
 | M1-ADR-04G | autres gestes de tiers par le seed (édition par l'auteur, saisie en cours, renommer ou supprimer un emoji ou un sticker) |
 | M4-REST-04A, M4-REST-04 | emojis personnalisés (guilde, application), stickers de guilde, existence de l'emoji d'une réaction : voir « Emojis et stickers » |
-| M2-07D | permissions de commande posées par le seed : `SeededGuild.SetCommandPermissions` (amendement 04J de l'ADR 0004) ; aujourd'hui seule l'opération interne `SetCommandPermissions` les pose, sans contrôler les cibles des overwrites ; consignes : « Commandes d'application », « À implémenter (M2-07D) » |
 
 ## Tests
 
@@ -1772,6 +1771,6 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 `resolved.messages`), et `Conformance/Rest/InteractionWebhookConformanceTests` leur forme contre le contrat strict.
 `tests/Enx.NetCord.Testing.Tests/Facade/` : `DiscordSeedTests`, `SeedChannelTests`, `SeedChannelNameTests`,
 `SeedPrivateChannelTests`, `SeedBanTests`, `SeedRemoveMemberTests`, `SeedPinnedMessageTests`, `SeedPinTests`,
-`SeedReactionTests`, `SeedMessageComponentsTests`, `SeedMessageComponentsGatewayTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
+`SeedReactionTests`, `SeedMessageComponentsTests`, `SeedMessageComponentsGatewayTests`, `SeedCommandPermissionsTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
 `Architecture/RestIsolationTests` vérifie qu'aucun fichier de `Rest/` ne passe `StateCaller.Fixture` ni
 n'appelle une lecture réservée au seed (`FindGuild`, `FindMember`…).

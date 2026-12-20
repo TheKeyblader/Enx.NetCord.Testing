@@ -208,7 +208,7 @@ public sealed class SeededGuild
     /// <remarks>
     /// An empty list removes them. A role overwrite whose ID is <see cref="Id"/> targets <c>@everyone</c>; a channel
     /// overwrite whose ID is <c>Id - 1</c> targets all channels. The bot cannot do this through REST (403 <c>20001</c>).
-    /// The list is copied at the call and its order is the one of the reads. No REST request is recorded and no ID is allocated;
+    /// The list is copied at the call and reads return it in the given order. No REST request is recorded and no ID is allocated;
     /// a change publishes the fact the Gateway sends as <c>APPLICATION_COMMAND_PERMISSIONS_UPDATE</c>, an identical list publishes nothing.
     /// A guild created without the bot accepts the call: the bot cannot read these permissions (<c>50001</c>) until it is a member.
     /// </remarks>
