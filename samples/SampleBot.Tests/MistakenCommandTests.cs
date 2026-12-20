@@ -7,7 +7,9 @@ namespace SampleBot.Tests;
 /// What happens when a test describes a command invocation Discord would never send: a typo in the
 /// command name, or an option that is missing or of the wrong type. The fake checks the request against
 /// the commands the bot registered, so the mistake fails the test with a message that says what to fix,
-/// instead of reaching the bot with an invocation that cannot exist.
+/// instead of reaching the bot with an invocation that cannot exist. The check only applies when at least
+/// one command is registered where the command is invoked; otherwise the command is ad hoc and only its
+/// structure is checked.
 /// </summary>
 public sealed class MistakenCommandTests
 {
@@ -25,6 +27,9 @@ public sealed class MistakenCommandTests
 
         Assert.Contains("slash command '/pign'", exception.Message, StringComparison.Ordinal);
         Assert.Contains("slash command '/ping'", exception.Message, StringComparison.Ordinal);
+
+        // The request never reached the bot: it answered nothing.
+        discord.Recorded.ShouldNotHaveRequested("POST /interactions/{interaction_id}/{interaction_token}/callback");
     }
 
     [Fact]
@@ -50,6 +55,7 @@ public sealed class MistakenCommandTests
         var request = discord.Interactions.SlashCommand("greet", harness.Alice, harness.General).WithString("user", "bob");
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => bot.ExecuteAsync(request, Ct));
 
-        Assert.Contains("is a USER, but the request gives a STRING: fill it with WithUser", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("option 'user'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("fill it with WithUser", exception.Message, StringComparison.Ordinal);
     }
 }
