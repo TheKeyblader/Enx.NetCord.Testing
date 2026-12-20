@@ -230,7 +230,8 @@ et retire M2-14E de l'en-tête.
 | `ServiceExecutionResultAssertions` | `Assertions/ServiceExecutionResultAssertions.cs` | public, statique, namespace `Enx.NetCord.Testing` (comme `FakeDiscordServicesExtensions`) | les trois méthodes `Should…` |
 | `ServiceExecutionAssertionMessage` | `Internal/ServiceExecutionAssertionMessage.cs` | `internal`, statique | message d'échec, exception portée par un échec |
 
-Rien d'autre ne change : ni `ServiceExecutionResult` (aucun membre ajouté), ni `FakeDiscordServices`, ni le
+Rien d'autre ne change : ni `ServiceExecutionResult` (aucun membre ajouté ; seule la remarque XML
+d'`Execution` change), ni `FakeDiscordServices`, ni le
 cœur (pas d'`InternalsVisibleTo`, `InteractionAssertionMessage` et `AssertionMessage` restent internes), ni le
 `.csproj` (aucune dépendance). Les assertions ne lisent que `result.Execution` et les membres publics de
 `result.Interaction` (`InteractionId`, `Callback`, `RejectedCallbacks`).

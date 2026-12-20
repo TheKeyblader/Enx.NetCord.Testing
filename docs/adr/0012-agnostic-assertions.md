@@ -296,7 +296,7 @@ d'après une liste générée depuis la spec plutôt que d'après le suffixe `_i
 
 ## Amendement 12B — Assertions sur `InteractionResult`
 
-- **Statut** : Accepté ; point 6 remplacé par l'amendement 12C
+- **Statut** : Accepté ; point 6 (`ServiceExecutionResult`) remplacé par l'amendement 12C
 - **Date** : 2026-12-11
 - **Tâche** : M2-14 (lot M2 du § 6)
 
@@ -395,9 +395,10 @@ a refusé. UR-100 demande les assertions. Vérifié dans le harnais livré ([ADR
 
 ### Décision
 
-Cet amendement **remplace le point 6 de l'amendement 12B** ; le reste de 12B est inchangé. Une classe
-statique `ServiceExecutionResultAssertions`, dans le package `Enx.NetCord.Testing.Services` (dossier
-`Assertions/`), au namespace racine comme `discord.Services()` : le `using` du fake suffit. Règles du § 6.
+Cet amendement **remplace la première phrase du point 6 de l'amendement 12B** (`ServiceExecutionResult`) ;
+sa phrase « Hors périmètre » et le reste de 12B sont inchangés. Une classe statique
+`ServiceExecutionResultAssertions`, dans le package `Enx.NetCord.Testing.Services` (dossier `Assertions/`),
+au namespace racine comme `discord.Services()` : le `using` du fake suffit. Règles du § 6.
 
 1. **Succès : le verdict de NetCord.** `ShouldHaveSucceeded` réussit si `Execution` n'est pas un
    `IFailResult`, seul critère public. Elle ne dit rien de la réponse : un module qui se termine sans
