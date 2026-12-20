@@ -1,0 +1,271 @@
+# Démarrage : tester un bot NetCord
+
+Ce guide montre comment tester un bot [NetCord](https://github.com/NetCordDev/NetCord) avec
+Enx.NetCord.Testing, **sans contacter Discord** : un faux Discord vit en mémoire dans le processus de
+test, et le vrai code de NetCord (`NetCord.Services`) s'exécute contre lui. Tous les extraits viennent
+du projet d'exemple, qui est compilé et exécuté par la CI :
+
+- le bot : [`samples/SampleBot/`](../../samples/SampleBot/) ;
+- ses tests : [`samples/SampleBot.Tests/`](../../samples/SampleBot.Tests/).
+
+> **Ce guide est le premier d'une série** (REST, Gateway, interactions, Services, Hosting, recettes,
+> parité et limites) qui sera complétée plus tard. Les liens vers des sujets non encore rédigés
+> pointent vers la documentation technique existante.
+
+## Installation
+
+**Aucun paquet NuGet n'est publié pour l'instant.** On référence les projets du dépôt. Les tests du
+sample le font ainsi
+([`samples/SampleBot.Tests/SampleBot.Tests.csproj`](../../samples/SampleBot.Tests/SampleBot.Tests.csproj)) :
+
+```xml
+<ItemGroup>
+  <ProjectReference Include="../SampleBot/SampleBot.csproj" />
+  <ProjectReference Include="../../src/Enx.NetCord.Testing/Enx.NetCord.Testing.csproj" />
+  <ProjectReference Include="../../src/Enx.NetCord.Testing.Services/Enx.NetCord.Testing.Services.csproj" />
+</ItemGroup>
+```
+
+| Projet | Rôle |
+| --- | --- |
+| `Enx.NetCord.Testing` | le faux Discord (`FakeDiscord`), le seed, les requêtes d'interaction, le journal, les assertions |
+| `Enx.NetCord.Testing.Services` | le harnais pour `NetCord.Services` (commandes, boutons, modals) |
+| `Enx.NetCord.Testing.Hosting` | **non livré** : l'intégration Generic Host / ASP.NET Core arrive avec le jalon M5 |
+
+La bibliothèque est agnostique du framework de test : les assertions lèvent une
+`FakeDiscordAssertionException` (xUnit v3 la reconnaît comme un échec d'assertion). Le sample utilise
+xUnit v3, .NET 10.
+
+## Le bot testé
+
+Le sample a trois modules NetCord.Services ordinaires, sans aucune dépendance au framework de test.
+Extrait de [`CommandModule.cs`](../../samples/SampleBot/CommandModule.cs) :
+
+```csharp
+public sealed class CommandModule : ApplicationCommandModule<ApplicationCommandContext>
+{
+    [SlashCommand("ping", "Checks that the bot is alive")]
+    public string Ping() => "Pong!";
+
+    [SlashCommand("greet", "Greets a user")]
+    public string Greet([SlashCommandParameter(Description = "Who to greet")] User user)
+        => $"Hello {user}! — {Context.User.Username}";
+}
+```
+
+`/reset` répond par un bouton (`ButtonModule`), `/feedback` ouvre un modal (`ModalModule`).
+
+## Créer le faux Discord et seeder l'état
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Test");
+var alice = guild.Member("alice");              // ulong : l'ID de l'utilisateur
+var general = guild.TextChannel("general").Id;  // ulong : l'ID du salon
+```
+
+- `FakeDiscord.Create(FakeDiscordOptions? options = null)` crée un fake isolé ; `await using` le ferme.
+- `discord.Seed.Guild(name)` crée une guilde dont le bot est membre ; `guild.Member(username)` ajoute
+  un membre et rend son ID ; `guild.TextChannel(name)` crée un salon.
+- Les IDs sont des Snowflakes (`ulong`) déterministes.
+
+## Le harnais `NetCord.Services`
+
+`discord.Services()` (package `Enx.NetCord.Testing.Services`) enregistre les commandes **avec le vrai
+NetCord**, puis exécute les interactions contre vos modules. Le sample range ce montage dans une classe
+unique,
+[`SampleBotHarness`](../../samples/SampleBot.Tests/SampleBotHarness.cs) :
+
+```csharp
+var commands = new ApplicationCommandService<ApplicationCommandContext>();
+commands.AddModule<CommandModule>();
+var buttons = new ComponentInteractionService<ButtonInteractionContext>();
+buttons.AddModule<ButtonModule>();
+var modals = new ComponentInteractionService<ModalInteractionContext>();
+modals.AddModule<ModalModule>();
+
+await using var bot = await discord.Services()
+    .AddApplicationCommands(commands)
+    .AddComponentInteractions(buttons)
+    .AddComponentInteractions(modals)
+    .BuildAsync(TestContext.Current.CancellationToken);
+```
+
+`BuildAsync` envoie le `PUT /applications/{application_id}/commands` au fake, comme un vrai bot au
+démarrage. `bot` est un `FakeDiscordServices` : il se libère (`DisposeAsync`) avant le fake. Le sample
+n'écrit pas `await using` ici : `SampleBotHarness.DisposeAsync` libère `Bot` puis `Discord`. Chaque test
+commence par :
+
+```csharp
+await using var harness = await SampleBotHarness.CreateAsync();
+var (discord, bot) = (harness.Discord, harness.Bot);
+```
+
+Un état neuf par test, aucune fuite entre tests. La suite du guide utilise ces deux variables.
+
+## Exécuter une slash command
+
+On **décrit le geste de l'utilisateur** avec `discord.Interactions`, puis `bot.ExecuteAsync` l'exécute et
+rend un `ServiceExecutionResult`
+([`CommandTests.cs`](../../samples/SampleBot.Tests/CommandTests.cs)) :
+
+```csharp
+var result = await bot.ExecuteAsync(
+    discord.Interactions.SlashCommand("ping", harness.Alice, harness.General), Ct);
+
+result.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(m => m.Content == "Pong!");
+```
+
+Avec une option (`WithUser`, `WithString`, … sur la requête) :
+
+```csharp
+var request = discord.Interactions.SlashCommand("greet", harness.Alice, harness.General)
+    .WithUser("user", harness.Bob);
+var result = await bot.ExecuteAsync(request, Ct);
+
+result.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(m => m.Content == $"Hello <@{harness.Bob}>! — alice");
+```
+
+`Ct` est `TestContext.Current.CancellationToken` (xUnit v3).
+
+## Assertions
+
+Deux niveaux s'enchaînent, tous dans l'espace de noms `Enx.NetCord.Testing` :
+
+1. **Sur `ServiceExecutionResult`** : `ShouldHaveSucceeded()` vérifie le verdict de NetCord (`is not
+   IFailResult`) et rend l'`InteractionResult` ; `ShouldHaveFailed()` et `ShouldHaveFailed<TFailResult>()`
+   vérifient un échec (précondition refusée, paramètres illisibles, `NotFoundResult` pour un `custom_id`
+   inconnu ou pour une commande *ad hoc* que le service ne connaît pas). Une exception levée par un module
+   n'est pas un échec : elle ressort telle quelle d'`ExecuteAsync`, tout comme l'`InvalidOperationException`
+   d'une commande enregistrée mais mal formée (voir « Cas d'erreur » plus bas).
+2. **Sur `InteractionResult`** (la photographie de ce que le bot a envoyé) :
+   `ShouldHaveRespondedWithMessage(predicate)`, `ShouldHaveResponded(type)`, `ShouldHaveShownModal(customId)`,
+   `ShouldHaveFollowedUp` / `ShouldHaveFollowedUpOnce` / `ShouldNotHaveFollowedUp`,
+   `ShouldHaveSuggestedChoices()`, `ShouldHaveRejectedCallback` / `ShouldNotHaveRejectedCallback`,
+   `ShouldNotHaveResponded()`. Les méthodes `ShouldHave…` **rendent** la valeur observée (le
+   `RestMessage`, le modal…) pour enchaîner d'autres vérifications ; les `ShouldNot…` rendent `void`.
+
+Elles lisent la photographie sans attendre : pour un travail que le bot n'attend pas, voir
+`discord.Interactions.WaitForAsync` ([`interactions.md`](../technical/interactions.md)).
+
+Le journal des requêtes REST se vérifie par motif de route
+([`assertions.md`](../technical/assertions.md)) :
+
+```csharp
+discord.Recorded.ShouldHaveRequestedOnce("POST /interactions/{interaction_id}/{interaction_token}/callback");
+discord.Recorded.ShouldNotHaveRequested("POST /interactions/{interaction_id}/{interaction_token}/callback");
+```
+
+Un test peut aussi vérifier que le bot s'est enregistré (corps de la requête lu en `JsonElement`) :
+
+```csharp
+discord.Recorded.ShouldHaveRequestedOnce(
+    "PUT /applications/{application_id}/commands",
+    request => request.RequestBody?.EnumerateArray().Any(c => c.GetProperty("name").GetString() == "greet") == true);
+```
+
+## Un bouton
+
+`/reset` répond par un message avec un bouton ; le clic modifie ce message
+([`ResetButtonTests.cs`](../../samples/SampleBot.Tests/ResetButtonTests.cs)) :
+
+```csharp
+var asked = await bot.ExecuteAsync(discord.Interactions.SlashCommand("reset", harness.Alice, harness.General), Ct);
+var question = asked.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage();
+
+var clicked = await bot.ExecuteAsync(discord.Interactions.Button(CommandModule.ConfirmButtonId, harness.Bob, question.Id), Ct);
+
+var interaction = clicked.ShouldHaveSucceeded();
+interaction.ShouldHaveResponded(InteractionCallbackType.ModifyMessage);
+var edited = interaction.ShouldHaveRespondedWithMessage(m => m.Content == "Counters reset by bob.");
+```
+
+`Button(customId, user, message)` vise **le message qui porte le bouton** : le fake vérifie que le
+composant existe et est actif sur ce message avant tout module. Le fake connaît les composants de
+**tout** message : réponse ou followup d'interaction, message envoyé par une route REST de salon, message
+seedé. Pour un bouton sur un message seedé, l'auteur doit être le bot et les composants se donnent par
+`SeededMessageOptions` :
+
+```csharp
+// Outside the sample's harness, which only exposes the ID of the channel: keep the seeded handle.
+var guild = discord.Seed.Guild("Test");
+var alice = guild.Member("alice");
+var general = guild.TextChannel("general");
+var messageId = general.Message(
+    "Reset every counter?",
+    discord.ApplicationId,
+    options: new SeededMessageOptions
+    {
+        Components = [new ActionRowProperties([new ButtonProperties(CommandModule.ConfirmButtonId, "Confirm", ButtonStyle.Danger)])],
+    });
+var clicked = await bot.ExecuteAsync(discord.Interactions.Button(CommandModule.ConfirmButtonId, alice, messageId), Ct);
+```
+
+(`bot` est le harnais construit plus haut sur ce même `discord`.)
+
+## Un modal
+
+`/feedback` ouvre un modal ; sa soumission est routée vers `ModalModule`
+([`FeedbackModalTests.cs`](../../samples/SampleBot.Tests/FeedbackModalTests.cs)) :
+
+```csharp
+var opened = await bot.ExecuteAsync(discord.Interactions.SlashCommand("feedback", harness.Alice, harness.General), Ct);
+opened.ShouldHaveSucceeded().ShouldHaveShownModal(CommandModule.FeedbackModalId);
+
+var submission = discord.Interactions.ModalSubmit(opened.ShouldHaveSucceeded())
+    .WithText(CommandModule.FeedbackInputId, "great bot");
+var result = await bot.ExecuteAsync(submission, Ct);
+
+result.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(m => m.Content == "Thanks alice, you said: great bot");
+```
+
+`ModalSubmit(InteractionResult opened)` soumet le modal que l'exécution précédente a ouvert, avec le
+même utilisateur. `ModalSubmit(customId, user, channel)` teste un handler sans passer par le clic.
+
+## Cas d'erreur : une commande mal formée
+
+Le fake contrôle chaque requête contre les commandes que le bot a **réellement enregistrées**. Une
+invocation que Discord n'enverrait jamais (faute de frappe, option manquante ou du mauvais type) lève
+une `InvalidOperationException` au lieu d'atteindre le bot
+([`MistakenCommandTests.cs`](../../samples/SampleBot.Tests/MistakenCommandTests.cs)) :
+
+```csharp
+// "pign" is a typo for "ping": the exception lists the registered commands.
+var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+    () => bot.ExecuteAsync(discord.Interactions.SlashCommand("pign", harness.Alice, harness.General), Ct));
+Assert.Contains("slash command '/ping'", exception.Message, StringComparison.Ordinal);
+
+// A required option missing, or filled with the wrong type, is refused too.
+var wrongType = discord.Interactions.SlashCommand("greet", harness.Alice, harness.General).WithString("user", "bob");
+// message: "option 'user'" … "fill it with WithUser"
+```
+
+Le contrôle n'a lieu que si au moins une commande est enregistrée à l'endroit où elle est invoquée ; sinon
+la commande est *ad hoc* et seule sa structure est vérifiée. Le détail est dans
+[`interactions.md`](../technical/interactions.md) (« Validation contre le registre »).
+
+## Limites actuelles
+
+- **Pas de paquet NuGet** : références de projets uniquement.
+- **Hosting non livré** (jalon M5) : le sample enregistre ses modules **deux fois** : dans
+  [`Program.cs`](../../samples/SampleBot/Program.cs) (`NetCord.Hosting`, pour le vrai bot) et dans
+  `SampleBotHarness` (pour les tests). Quand `Enx.NetCord.Testing.Hosting` existera (M5-03), les tests
+  pourront réutiliser la configuration du `Program.cs` et cette duplication disparaîtra.
+- **Commandes texte non supportées** par le harnais (prévues, M3-09) ; la **Gateway** ne livre pas encore
+  `INTERACTION_CREATE` au bot (M3-08) : les interactions sont exécutées directement, ce qui suffit aux
+  modules `NetCord.Services`.
+- Les quotas par bucket et 429 sont à venir (M6-02).
+
+La liste à jour est dans [`docs/parity/`](../parity/README.md) et [`docs/roadmap.md`](../roadmap.md).
+
+## Pour aller plus loin
+
+| Sujet | Où lire (guide à venir en M6-01) |
+| --- | --- |
+| REST, seed, journal, interception d'erreurs | [`docs/technical/rest-pipeline.md`](../technical/rest-pipeline.md), [`state.md`](../technical/state.md) |
+| Gateway | [`docs/technical/gateway.md`](../technical/gateway.md) |
+| Interactions (autocomplete, menus, éphémères, followups) | [`docs/technical/interactions.md`](../technical/interactions.md) |
+| Harnais Services | [`docs/technical/services.md`](../technical/services.md), [ADR 0008](../adr/0008-services-harness.md) |
+| Assertions | [`docs/technical/assertions.md`](../technical/assertions.md), [ADR 0012](../adr/0012-agnostic-assertions.md) |
+| Hosting | pas encore livré (M5) |
+| Parité et limites | [`docs/parity/`](../parity/README.md) |
