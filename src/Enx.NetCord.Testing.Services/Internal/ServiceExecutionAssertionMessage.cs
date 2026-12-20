@@ -18,7 +18,7 @@ internal static class ServiceExecutionAssertionMessage
     /// <summary>Finds the exception a fail result carries without being an <see cref="IExceptionResult"/>: the one of a type reader.</summary>
     /// <param name="execution">The execution result.</param>
     /// <returns>The carried exception, or <see langword="null"/>.</returns>
-    public static Exception? CarriedException(IExecutionResult execution) => execution switch
+    internal static Exception? CarriedException(IExecutionResult execution) => execution switch
     {
         SlashCommandTypeReaderExceptionResult slash => slash.Exception,
         ComponentInteractionTypeReaderExceptionResult component => component.Exception,
@@ -31,7 +31,7 @@ internal static class ServiceExecutionAssertionMessage
     /// <param name="carried">The exception carried by the execution, or <see langword="null"/>.</param>
     /// <param name="exceptionResultNote">Whether to add the note on <see cref="IExceptionResult"/>.</param>
     /// <returns>The message, with lines separated by <c>\n</c>.</returns>
-    public static string Build(ServiceExecutionResult result, string expectation, Exception? carried, bool exceptionResultNote)
+    internal static string Build(ServiceExecutionResult result, string expectation, Exception? carried, bool exceptionResultNote)
     {
         var builder = new StringBuilder();
         builder.Append(CultureInfo.InvariantCulture, $"Expected the execution of interaction {result.Interaction.InteractionId} to {expectation}\n");
@@ -64,7 +64,7 @@ internal static class ServiceExecutionAssertionMessage
     /// <summary>Writes the full name of the type of an execution result.</summary>
     /// <param name="execution">The execution result.</param>
     /// <returns>The name, as <see cref="Type.ToString"/> writes it.</returns>
-    public static string TypeName(IExecutionResult execution) => execution.GetType().ToString();
+    internal static string TypeName(IExecutionResult execution) => execution.GetType().ToString();
 
     /// <summary>Puts a text on one line and cuts it to <see cref="MaxTextLength"/> characters, followed by an ellipsis.</summary>
     /// <param name="text">The text.</param>

@@ -232,11 +232,11 @@ d'[`assertions.md`](assertions.md). Aucun écart avec l'amendement.
 | `ServiceExecutionResultAssertions` | `Assertions/ServiceExecutionResultAssertions.cs` | public, statique, namespace `Enx.NetCord.Testing` (comme `FakeDiscordServicesExtensions`) | les trois méthodes `Should…` |
 | `ServiceExecutionAssertionMessage` | `Internal/ServiceExecutionAssertionMessage.cs` | `internal`, statique | `Build` (message d'échec), `CarriedException` (exception portée par un échec), `TypeName`, `Shorten`, constantes `MaxTextLength` (200) et `ExceptionResultNote` |
 
-Rien d'autre n'a changé : ni `ServiceExecutionResult` (aucun membre ajouté ; seule la remarque XML
-d'`Execution`, qui renvoie à `ShouldHaveSucceeded` et `ShouldHaveFailed<TFailResult>`), ni
-`FakeDiscordServices`, ni le cœur (pas d'`InternalsVisibleTo` : l'échec passe par le constructeur public
+Les assertions n'ajoutent rien ailleurs : ni à `ServiceExecutionResult` (aucun membre ; seule la remarque XML
+d'`Execution` y renvoie, vers `ShouldHaveSucceeded` et `ShouldHaveFailed<TFailResult>`), ni à
+`FakeDiscordServices`, ni au cœur (pas d'`InternalsVisibleTo` : l'échec passe par le constructeur public
 `FakeDiscordAssertionException(string, Exception?)` ; `InteractionAssertionMessage` et `AssertionMessage`
-restent internes), ni le `.csproj` (aucune dépendance). Les assertions ne lisent que `result.Execution` et
+restent internes), ni au `.csproj` (aucune dépendance). Les assertions ne lisent que `result.Execution` et
 les membres publics de `result.Interaction` (`InteractionId`, `Callback`, `RejectedCallbacks`).
 
 ### Signatures et déroulement
