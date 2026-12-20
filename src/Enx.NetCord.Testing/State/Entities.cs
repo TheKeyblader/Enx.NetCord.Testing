@@ -185,6 +185,9 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
     // message only, which is not the same as none ([]).
     internal JsonElement? Components { get; set; }
 
+    // What the interaction that created the message remembers of it (M2-15): fixed at creation, null for any other message.
+    internal MessageInteractionValue? Interaction { get; init; }
+
     // In the order of the first reaction with each emoji; an emoji nobody reacted with any more is removed.
     internal List<ReactionEntity> Reactions { get; } = [];
 
@@ -208,5 +211,6 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
             Components = Components,
             Poll = Poll,
             Forwarded = Forwarded,
+            Interaction = Interaction,
         };
 }

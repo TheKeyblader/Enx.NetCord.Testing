@@ -283,9 +283,43 @@ jouent que si l'horloge avance, ou par `RestEffect.Delay`.
   les éditions par jeton jugent le premier niveau avec le drapeau stocké (`MessageComponents.CheckTopLevel`,
   avant l'emptiness : refus `InvalidComponents`, voir « Messages, pins et réactions »). Détail :
   [`interactions.md`](interactions.md), « Composants d'un message ».
-- **À implémenter (M2-15)** : `webhook_id` et `application_id` (l'application) et
-  `interaction_metadata` sur le message d'une réponse d'interaction, dans `MessageEntity`,
-  `MessageSnapshot` et la projection REST et Gateway. Aujourd'hui aucun des trois n'est écrit.
+- **Champs d'interaction du message** (M2-15) : `MessageEntity.Interaction` /
+  `MessageSnapshot.Interaction` (`MessageInteractionValue`, `State/MessageInteractions.cs`), `null` pour
+  tout message qu'aucune interaction n'a créé. Valeur **figée à la création** (`init`) : une édition, un
+  callback 7, la suppression du salon ou de l'interaction ne la changent pas. Elle ne contient que des ID et des
+  scalaires (les utilisateurs se lisent à la projection) :
+  - `ApplicationId` (l'ID du bot, qui est celui de l'application) : `webhook_id` **et** `application_id` ;
+  - `Metadata` (`InteractionMetadataValue`) : `InteractionId`, `Type` (2, 3 ou 5), `UserId`, `GuildId`
+    (`authorizing_integration_owners` : `{"0": guilde}`, ou `"0"` en DM, comme `InteractionWire`) et, selon la
+    forme, `OriginalResponseMessageId` (followup seulement : `interaction.ResponseMessageId`, donc le message du
+    composant pour un followup d'un 6 ou d'un 7), `TargetUserId` (commande utilisateur), `TargetMessageId`
+    (commande de message), `InteractedMessageId` (composant : `SourceMessageId`), `Triggering` (soumission de
+    modal : la métadonnée de l'interaction qui l'a ouvert, **sans** son `original_response_message_id`) ;
+  - `DeprecatedName` : le nom de la commande avec son groupe et sa sous-commande (séparés par un espace) ; il
+    n'est renseigné que pour une commande, et c'est lui qui décide si l'objet `interaction` est écrit (les
+    réponses à un composant ou à un modal n'en ont pas, `receiving-and-responding.mdx`, « Message Interaction
+    Object »).
+
+  Écrite par `MessageInteractionUnderLock` (`FakeDiscordState.Interactions.cs`), aux **seuls** endroits où
+  une interaction crée un message : la réponse initiale 4 ou 5 (`CreateResponseUnderLock`, sans
+  `OriginalResponseMessageId`) et le followup (`CreateInteractionFollowup`). Le premier followup d'un 5 en
+  chargement édite le message en attente, qui garde sa valeur. **Un callback 7 ne touche pas la valeur** du
+  message du composant (les docs ne prévoient rien : il reste ce que sa première interaction en a fait, ou
+  sans champ s'il vient d'une route de salon). Pour retrouver l'ouverture d'un modal, `InteractionSnapshot`
+  porte `OpenedInteractionId` (écrit par `CreateModalSubmitInteraction` ; `null` pour un modal que la requête
+  nomme seule : aucune interaction ne l'a ouvert, la soumission écrit alors `webhook_id`, `application_id` et
+  une métadonnée sans `triggering_interaction_metadata`, que la spec exige : écart assumé).
+  Les utilisateurs que ces champs nomment (l'invocateur, la cible, l'invocateur de l'ouverture) sont ajoutés
+  par `MessageInteractionValue.NamedUserIds()` partout où l'état prépare les utilisateurs d'un message sans que
+  la projection puisse les lire : `MessageUsersUnderLock` (contexte Gateway, y compris pour le message
+  auquel on répond) et `ResolveMessageUnderLock` (`resolved.messages`, message source d'un composant).
+  Projection : `MessageWire.ToResponse` (« Sérialisation », [`rest-pipeline.md`](rest-pipeline.md)) ; le
+  dispatch Gateway recopie les propriétés du JSON REST, il les porte donc sans code propre.
+  **Non fait** (suite M2-15B) : `message_reference` / `referenced_message` pointant vers la cible de la réponse
+  à une commande de message (`message.mdx`, `target_message_id`), et `message_reference` de la réponse à un
+  composant, qui remplace l'`interaction` dépréciée (`receiving-and-responding.mdx`, encadré Info de
+  « Message Interaction Object ») ; `member` partiel de l'`interaction` dépréciée en guilde (docs : `member?`),
+  que `MessageWire` ne peut pas lire (il ne reçoit que `findUser`).
 
 ### Éphémères
 
@@ -1495,16 +1529,15 @@ Aucun ne change une décision.
 Aucun ne change une décision.
 
 - **Lien message ↔ interaction** (§ 6) : l'ADR dit les messages « liés à leur interaction et, s'ils sont
-  éphémères, à l'utilisateur qui les voit ». Le code ne garde que le lien interaction → message
-  (`ResponseMessageId`, `FollowupIds`, `_interactionMessageIds`) ; ni l'interaction d'origine ni le
-  destinataire n'est sur `MessageEntity` (M2-15) : le destinataire d'un éphémère se retrouve par
-  l'interaction (`EphemeralRecipientUnderLock`).
+  éphémères, à l'utilisateur qui les voit ». Le lien interaction → message est gardé par l'interaction
+  (`ResponseMessageId`, `FollowupIds`, `_interactionMessageIds`). Le message ne porte que ce que Discord en
+  montre (`MessageEntity.Interaction`, M2-15 : les **ID** de l'interaction d'origine, pas l'entité) ; le
+  destinataire d'un éphémère n'y est pas : il se retrouve par l'interaction (`EphemeralRecipientUnderLock`).
 
 ## À implémenter
 
 | ID | Quoi |
 | --- | --- |
-| M2-15 | `webhook_id`, `application_id` et `interaction_metadata` sur le message d'une réponse d'interaction (état, projection REST, Gateway) |
 | (à créer) | composants des messages **semés** : option de `SeededMessageOptions` (API publique, `architect`) ; aujourd'hui `MessageEntity.Components` reste `null` pour le seed |
 | PAR-REST-04A | suppression d'un salon désigné par un réglage : publier `GuildUpdated` **avant** `ChannelDeleted` (observé le 2026-12-10, UR-016) ; la traduction de M3-03B suit l'ordre des faits sans autre changement |
 | (à créer) | UR-009 (observé deux fois le 2026-12-10) : `PATCH /channels/{id}` `{"parent_id"}` envoie deux `CHANNEL_UPDATE`, le salon déplacé puis sa nouvelle catégorie parente ; l'état ne publie aujourd'hui que le salon (`UpdateChannel`) : ajouter, dans le même commit, un `ChannelUpdated` de la catégorie après celui du salon (ancienne catégorie et `PATCH /guilds/{id}/channels` non observés) |
@@ -1524,7 +1557,9 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 `ChannelRemovalStateTests`, `PrivateChannelStateTests`, `MessageStateTests`, `PinStateTests`,
 `ReactionStateTests`, `RoleStateTests`, `UserUpdateTests`, `RouteScopeStateTests` ;
 `ChannelRemovalStateTests` couvre aussi les éphémères et la purge avec le salon, et
-`Interactions/InteractionCallbackStateTests` la réponse initiale dans l'état.
+`Interactions/InteractionCallbackStateTests` la réponse initiale dans l'état ;
+`Interactions/InteractionMessageFieldsTests` les champs d'interaction des messages de réponse (REST, Gateway,
+`resolved.messages`), et `Conformance/Rest/InteractionWebhookConformanceTests` leur forme contre le contrat strict.
 `tests/Enx.NetCord.Testing.Tests/Facade/` : `DiscordSeedTests`, `SeedChannelTests`, `SeedChannelNameTests`,
 `SeedPrivateChannelTests`, `SeedBanTests`, `SeedRemoveMemberTests`, `SeedPinnedMessageTests`, `SeedPinTests`,
 `SeedReactionTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.

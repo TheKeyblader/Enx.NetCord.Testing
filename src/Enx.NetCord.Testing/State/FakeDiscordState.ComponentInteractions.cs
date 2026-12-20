@@ -161,6 +161,7 @@ internal sealed partial class FakeDiscordState
                 CustomId = submission.Data.CustomId,
                 SourceMessage = source is null || !_channels.ContainsKey(source.ChannelId) ? null : ResolveMessageUnderLock(source, channel.GuildId),
                 ModalSubmit = submission.Data,
+                OpenedInteractionId = input.OpenedInteractionId,
             });
         }
     }

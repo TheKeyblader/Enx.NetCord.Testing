@@ -68,8 +68,44 @@ internal static class MessageWire
                 : new ReferencedMessageResponse(message.ReferencedMessage is { } referenced ? ToResponse(referenced, findUser, nested: true) : null),
             Poll = message.Poll is { } poll ? ToPoll(poll) : null,
             MessageSnapshots = message.Forwarded is { } forwarded ? [new MessageSnapshotResponse { Message = ToSnapshot(forwarded) }] : null,
+
+            // The message an interaction created: its webhook is the application (message.mdx, webhook_id / application_id), and the
+            // interaction it answers is described by its metadata, plus the deprecated object for a command (M2-15).
+            WebhookId = message.Interaction is { } interaction ? Id(interaction.ApplicationId) : null,
+            ApplicationId = message.Interaction is { } owner ? Id(owner.ApplicationId) : null,
+            InteractionMetadata = message.Interaction is { } source ? ToMetadata(source.Metadata, findUser) : null,
+            Interaction = message.Interaction is { DeprecatedName: { } name } named
+                ? new MessageInteractionResponse
+                {
+                    Id = Id(named.Metadata.InteractionId),
+                    Type = named.Metadata.Type,
+                    Name = name,
+                    User = User(named.Metadata.UserId, findUser),
+                }
+                : null,
         };
     }
+
+    /// <summary>The key of a guild installation in <c>authorizing_integration_owners</c> (<c>GUILD_INSTALL</c>), as the interaction payload writes it.</summary>
+    private const string GuildInstallKey = "0";
+
+    private static MessageInteractionMetadataResponse ToMetadata(InteractionMetadataValue metadata, Func<ulong, UserSnapshot?> findUser) => new()
+    {
+        Id = Id(metadata.InteractionId),
+        Type = metadata.Type,
+        User = User(metadata.UserId, findUser),
+
+        // The same owner as the interaction payload shows (InteractionWire): the guild, or "0" in a DM with the bot.
+        AuthorizingIntegrationOwners = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [GuildInstallKey] = metadata.GuildId is { } guildId ? Id(guildId) : "0",
+        },
+        OriginalResponseMessageId = metadata.OriginalResponseMessageId is { } original ? Id(original) : null,
+        TargetUser = metadata.TargetUserId is { } target ? User(target, findUser) : null,
+        TargetMessageId = metadata.TargetMessageId is { } targetMessage ? Id(targetMessage) : null,
+        InteractedMessageId = metadata.InteractedMessageId is { } interacted ? Id(interacted) : null,
+        TriggeringInteractionMetadata = metadata.Triggering is { } triggering ? ToMetadata(triggering, findUser) : null,
+    };
 
     private static PollResponse ToPoll(PollValue poll) => new()
     {

@@ -329,6 +329,12 @@ internal sealed record MessageSnapshot(
 
     /// <summary>Gets the message a forward copied, or <see langword="null"/> for a message that is not a forward.</summary>
     internal ForwardedMessageValue? Forwarded { get; init; }
+
+    /// <summary>
+    /// Gets what the interaction that created the message remembers of it (<c>webhook_id</c>, <c>application_id</c>, <c>interaction_metadata</c>,
+    /// M2-15), or <see langword="null"/> for a message no interaction created.
+    /// </summary>
+    internal MessageInteractionValue? Interaction { get; init; }
 }
 
 /// <summary>

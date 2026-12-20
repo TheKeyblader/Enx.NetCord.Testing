@@ -169,4 +169,60 @@ public sealed class InteractionWebhookConformanceTests
 
         ContractAssert.Conforms(discord, CallbackRoute, ExecuteRoute, GetMessageRoute, EditMessageRoute, DeleteMessageRoute);
     }
+
+    // M2-15: the three shapes of `interaction_metadata` (application command with its target user, message component, modal submit with its
+    // triggering metadata) and the deprecated `interaction`, checked against the strict schema of every message route they appear on.
+    [Fact]
+    [Parity(ExecuteRoute)]
+    [Parity(GetOriginalRoute)]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}")]
+    public async Task MessageOfAnInteraction_AllThreeMetadataShapes_ConformToTheContract()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var bob = guild.Member("bob");
+        using var rest = discord.CreateRestClient();
+
+        // Application command: a user command writes target_user, a command's response also writes the deprecated object.
+        var command = await discord.Interactions.UserCommand("High Five", alice, general.Id, bob).ExecuteAsync(
+            async i =>
+            {
+                await i.SendResponseAsync(InteractionCallback.Message("hi"), cancellationToken: Ct);
+                await i.SendFollowupMessageAsync("again", cancellationToken: Ct);
+            },
+            cancellationToken: Ct);
+        Assert.Equal(command.InteractionId, (await rest.GetMessageAsync(general.Id, command.Response!.Id, cancellationToken: Ct)).InteractionMetadata!.Id);
+
+        // Message component, then the modal it opens (triggering_interaction_metadata).
+        var panel = await discord.Interactions.SlashCommand("panel", alice, general.Id).ExecuteAsync(
+            i => i.SendResponseAsync(
+                InteractionCallback.Message(new InteractionMessageProperties
+                {
+                    Content = "Panel",
+                    Components = [new ActionRowProperties([new ButtonProperties("go", "Go", ButtonStyle.Primary)])],
+                }),
+                cancellationToken: Ct),
+            cancellationToken: Ct);
+        var opened = await discord.Interactions.Button("go", alice, panel.Response!.Id).ExecuteAsync(
+            i => i.SendResponseAsync(
+                InteractionCallback.Modal(new ModalProperties("why", "Why?", [new LabelProperties("Reason", new TextInputProperties("reason", TextInputStyle.Short))])),
+                cancellationToken: Ct),
+            cancellationToken: Ct);
+        var clicked = await discord.Interactions.Button("go", alice, panel.Response.Id).ExecuteAsync(
+            i => i.SendResponseAsync(InteractionCallback.Message("clicked"), cancellationToken: Ct), cancellationToken: Ct);
+        var submitted = await discord.Interactions.ModalSubmit(opened).WithText("reason", "x").ExecuteAsync(
+            async i =>
+            {
+                await i.SendResponseAsync(InteractionCallback.Message("thanks"), cancellationToken: Ct);
+                await i.SendFollowupMessageAsync("really", cancellationToken: Ct);
+                await i.GetResponseAsync(cancellationToken: Ct);
+            },
+            cancellationToken: Ct);
+
+        Assert.Equal(InteractionType.MessageComponent, clicked.Response!.InteractionMetadata!.Type);
+        Assert.Equal(opened.InteractionId, submitted.Response!.InteractionMetadata!.TriggeringInteractionMetadata!.Id);
+        ContractAssert.Conforms(discord, CallbackRoute, ExecuteRoute, GetOriginalRoute, "GET /channels/{channel_id}/messages/{message_id}");
+    }
 }
