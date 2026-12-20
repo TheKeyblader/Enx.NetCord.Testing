@@ -69,7 +69,7 @@ internal sealed record CreateModalSubmitInput(
 /// <summary>The <c>data</c> of a message component interaction.</summary>
 /// <param name="CustomId">The <c>custom_id</c> of the component.</param>
 /// <param name="ComponentType">The component type.</param>
-/// <param name="ComponentId">The <c>id</c> of the component in the message, or <see langword="null"/> when the message's components are not recorded.</param>
+/// <param name="ComponentId">The <c>id</c> of the component in the message (always set: the state refuses a component the message does not carry; the type stays nullable until M2-05F).</param>
 /// <param name="Values">The chosen values of a select menu (snowflake strings for an entity select), empty for a button.</param>
 internal sealed record ComponentInteractionData(string CustomId, int ComponentType, int? ComponentId, ImmutableArray<string> Values);
 

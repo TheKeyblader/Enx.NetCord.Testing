@@ -400,7 +400,7 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
   sont le JSON détaché que l'état garde (`MessageComponents.Normalize`), enveloppé par
   `MessageComponentResponse` (un `JsonElement` écrit tel quel par son `JsonConverter`, sans réflexion) ;
   `MessageWire.ToResponse` est la **seule** projection d'un message (routes de salon, dispatchs Gateway,
-  payloads d'interaction, routes à jeton) : `[]` quand l'état ne les garde pas (message semé). Elle écrit aussi
+  payloads d'interaction, routes à jeton) : la liste stockée, `[]` pour un message sans composant (le seed compris). Elle écrit aussi
   `poll` (`PollResponse` : `question`, `answers` à `answer_id`, `expiry`, `allow_multiselect`, `layout_type`,
   `results` vide et non finalisé) et `message_snapshots` (`MessageSnapshotResponse` →
   `MinimalContentMessageResponse`, sans `author`), tous deux **omis** quand le message n'en a pas ; le

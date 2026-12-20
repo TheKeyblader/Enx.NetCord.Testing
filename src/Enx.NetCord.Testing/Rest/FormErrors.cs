@@ -96,6 +96,24 @@ internal sealed class FormErrors
         return this;
     }
 
+    /// <summary>
+    /// Reads the errors as a flat list, in the order they were added, applying the same rule as <see cref="Root"/>: when the collector holds a
+    /// conversion error, only the conversion errors are listed. For a message that cites every error (the seed), not for a response body.
+    /// </summary>
+    /// <returns>The path (empty for the root), the code and the message of each error.</returns>
+    internal IReadOnlyList<(string Path, string Code, string Message)> Flatten()
+    {
+        if (_parent is not null)
+        {
+            return _parent.Flatten();
+        }
+
+        var hasConversion = _entries!.Any(entry => entry.Conversion);
+        return [.. _entries!
+            .Where(entry => !hasConversion || entry.Conversion)
+            .Select(entry => (entry.Path, entry.Error.Code, entry.Error.Message))];
+    }
+
     private FormErrorNode BuildRoot()
     {
         if (_parent is not null)

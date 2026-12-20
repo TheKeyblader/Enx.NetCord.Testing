@@ -26,15 +26,17 @@ internal static class SeedGuard
     /// <returns>The message ID.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero.</exception>
+    /// <exception cref="ArgumentException">The components are not a structure Discord accepts, contain <see langword="null"/> or cannot be written by NetCord, the author is not the bot, or <see cref="SeededMessageOptions.ComponentsV2"/> is set with a content or without components.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The channel or the author is unknown, the ID was already assigned, or the channel already has 250 pinned messages.</exception>
     public static ulong CreateMessage(FakeDiscord fake, ulong channelId, string content, ulong authorId, ulong? id, SeededMessageOptions? options)
     {
         ArgumentNullException.ThrowIfNull(content);
         ValidateId(id);
+        var (components, flags) = SeedComponents.Read(fake, content, authorId, options);
         fake.ThrowIfDisposed();
 
-        var input = new CreateMessageInput(channelId, authorId, content, id, Pinned: options?.Pinned ?? false);
+        var input = new CreateMessageInput(channelId, authorId, content, id, Pinned: options?.Pinned ?? false, Flags: flags, Components: components);
         return Unwrap(fake.State.CreateMessage(StateCaller.Fixture, input)).Id;
     }
 

@@ -450,6 +450,23 @@ public sealed class FormValidationTests
         => Assert.Equal(expected, FormErrors.IsConversion(code));
 
     [Fact]
+    public void FormErrors_Flatten_ListsTheErrorsInOrderAndAppliesTheConversionCutOfTheTree()
+    {
+        var errors = new FormErrors();
+        errors.Scope("components").Add("0.custom_id", "BASE_TYPE_REQUIRED", "required");
+        errors.Add(string.Empty, "BASE_TYPE_BAD_LENGTH", "bad length");
+
+        Assert.Equal(
+            [("components.0.custom_id", "BASE_TYPE_REQUIRED", "required"), (string.Empty, "BASE_TYPE_BAD_LENGTH", "bad length")],
+            errors.Flatten());
+
+        errors.Scope("data").Add("flags", "NUMBER_TYPE_COERCE", "not a number");
+
+        Assert.Equal([("data.flags", "NUMBER_TYPE_COERCE", "not a number")], errors.Scope("data").Flatten());
+        Assert.Empty(new FormErrors().Flatten());
+    }
+
+    [Fact]
     public void AddBadType_NestedPath_AddsBaseTypeBadType()
     {
         var errors = new FormErrors();

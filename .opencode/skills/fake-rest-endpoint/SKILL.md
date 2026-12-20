@@ -345,8 +345,14 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   pour un callback). Règles et hypothèses de codes : `rest-validation.md`, « Composants des messages ». Un type de
   composant de plus (V2, M2-06) = une branche de `ComponentValidation.Read`, pas un contrôle dans la route. Un test de
   théorie sur `ComponentMode` (type `internal`) prend un `int`. Une route qui crée passe toujours un tableau (`MessageComponents.Empty` sans
-  composant : `null` = « non enregistrés », réservé au seed), une édition passe `null` pour « inchangés ». Tout
-  contrôle d'emptiness (`50006`) compte les composants (`MessageComponents.HasAny`).
+  composant) ; la liste d'un message **stocké** n'est jamais `null` (`MessageEntity.Components` est un `JsonElement`,
+  `[]` au minimum, y compris pour le seed et le message système d'un pin), une entrée d'**édition** passe `null` pour
+  « inchangés ». Tout contrôle d'emptiness (`50006`) compte les composants (`MessageComponents.HasAny`, paramètre
+  `JsonElement?` à cause des entrées d'édition). Une nouvelle écriture de composants dans l'état passe par
+  `ResolveComponentMedia` (surcharge `JsonElement` quand la liste est connue). Le **seed** de composants
+  (`SeededMessageOptions.Components`, `Seed/SeedComponents.cs`) écrit les types de NetCord par `WriteTo`, puis juge par
+  **le même lecteur** en mode création ; un test de refus du seed compare `Calls` d'un `ScriptedGenerator` et le
+  nombre de messages avant/après ([`state.md`](../../../docs/technical/state.md), « Composants d'un message seedé »).
 - **Message créé par une interaction** (M2-15) : `webhook_id`, `application_id`, `interaction_metadata` et l'`interaction`
   dépréciée viennent de `MessageEntity.Interaction` (`MessageInteractionValue`, `State/MessageInteractions.cs`), posé **à la
   création** par `MessageInteractionUnderLock` et jamais écrit après (omis, jamais `null`, pour un autre message). Une nouvelle

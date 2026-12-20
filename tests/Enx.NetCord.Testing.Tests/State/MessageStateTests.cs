@@ -28,6 +28,19 @@ public sealed class MessageStateTests
     }
 
     [Fact]
+    public void CreateMessage_WithoutComponents_StoresAnEmptyListNeverNull()
+    {
+        var state = NewState();
+        var (_, channel, user) = Seed(state);
+
+        var message = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "plain")).Value;
+
+        Assert.Equal(System.Text.Json.JsonValueKind.Array, message.Components.ValueKind);
+        Assert.Equal(0, message.Components.GetArrayLength());
+        Assert.Equal(0, state.FindMessage(channel.Id, message.Id)!.Components.GetArrayLength());
+    }
+
+    [Fact]
     public void CreateMessage_SameNonceFromAnotherAuthor_IsNotADuplicate()
     {
         var state = NewState();

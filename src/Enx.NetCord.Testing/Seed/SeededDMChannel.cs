@@ -29,6 +29,10 @@ public sealed class SeededDMChannel
     /// <returns>The message ID.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero.</exception>
+    /// <exception cref="ArgumentException">
+    /// The components of <paramref name="options"/> are not a structure Discord accepts, contain <see langword="null"/> or cannot be written by NetCord,
+    /// the author is not the bot, or <see cref="SeededMessageOptions.ComponentsV2"/> is set with a content or without components.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
     /// The channel no longer exists (the bot left the group), the author is unknown or is not a participant of the channel, the ID was already assigned,

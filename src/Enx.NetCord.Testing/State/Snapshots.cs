@@ -319,10 +319,9 @@ internal sealed record MessageSnapshot(
     internal ImmutableArray<ReactionSnapshot> Reactions { get; init; } = [];
 
     /// <summary>
-    /// Gets the components (a detached, normalized JSON array) of a message a route or an interaction created or edited;
-    /// <see langword="null"/> for a seeded message only.
+    /// Gets the components of the message (a detached, normalized JSON array): <c>[]</c> for a message without any, never <see langword="null"/>.
     /// </summary>
-    internal JsonElement? Components { get; init; }
+    internal JsonElement Components { get; init; } = MessageComponents.Empty;
 
     /// <summary>Gets the poll the message was created with, or <see langword="null"/> for a message without one.</summary>
     internal PollValue? Poll { get; init; }

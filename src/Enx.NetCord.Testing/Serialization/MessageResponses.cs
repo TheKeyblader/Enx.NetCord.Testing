@@ -282,7 +282,7 @@ internal sealed class MessageResponse
     [JsonPropertyName("flags")]
     public required int Flags { get; init; }
 
-    /// <summary>Gets the components: the stored components, <c>[]</c> when none or not recorded.</summary>
+    /// <summary>Gets the components: the stored components, <c>[]</c> when none.</summary>
     [JsonPropertyName("components")]
     public required List<MessageComponentResponse> Components { get; init; }
 
