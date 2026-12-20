@@ -181,9 +181,9 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
     internal PollValue? Poll { get; set; }
     internal ForwardedMessageValue? Forwarded { get; set; }
 
-    // The components, normalized (MessageComponents), of a message a route or an interaction created or edited (M2-05); null for a seeded
-    // message only, which is not the same as none ([]).
-    internal JsonElement? Components { get; set; }
+    // The components of every message, normalized (MessageComponents): [] for a message without any (a seeded one without the option, the system
+    // message of a pin included), never null.
+    internal JsonElement Components { get; set; } = MessageComponents.Empty;
 
     // What the interaction that created the message remembers of it (M2-15): fixed at creation, null for any other message.
     internal MessageInteractionValue? Interaction { get; init; }

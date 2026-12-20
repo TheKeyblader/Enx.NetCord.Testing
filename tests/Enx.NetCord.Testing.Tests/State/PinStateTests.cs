@@ -52,6 +52,20 @@ public sealed class PinStateTests
     }
 
     [Fact]
+    public void PinMessage_SystemMessageOfThePin_HasAnEmptyListOfComponentsNeverNull()
+    {
+        var state = NewState();
+        var (_, channel, user) = Seed(state);
+        var message = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "x")).Value;
+
+        state.PinMessage(StateCaller.Fixture, channel.Id, message.Id, user.Id).ValueOrThrow();
+
+        var system = Assert.Single(state.ListMessages(StateCaller.Fixture, channel.Id, limit: 100).Value, listed => listed.Type == 6);
+        Assert.Equal(System.Text.Json.JsonValueKind.Array, system.Components.ValueKind);
+        Assert.Equal(0, system.Components.GetArrayLength());
+    }
+
+    [Fact]
     public void PinMessage_UnknownPinner_FailsWithUnknownUserAndCommitsNothing()
     {
         var state = NewState();

@@ -48,8 +48,8 @@ internal sealed partial class FakeDiscordState
     /// is returned and nothing is committed. A message created with <see cref="CreateMessageInput.Pinned"/> gets a pin time (the rule of
     /// <c>NextPinTime</c>), sets the channel's <c>last_pin_timestamp</c> and commits a <see cref="MessageCreated"/> then a
     /// <see cref="ChannelPinsUpdated"/>, with no system message; the 250-pin limit applies (<see cref="StateFailureKind.MaxPins"/>).
-    /// <see cref="CreateMessageInput.Components"/> are stored as given (the route sends them normalized, an empty array when none; the seed
-    /// leaves them <see langword="null"/>: not recorded).
+    /// <see cref="CreateMessageInput.Components"/> are stored as given, their media completed (the route and the seed send them normalized);
+    /// a message created without any (the input's <see langword="null"/>) stores <c>[]</c>: no message has unknown components.
     /// </summary>
     internal StateResult<MessageSnapshot> CreateMessage(StateCaller caller, CreateMessageInput input)
     {
@@ -145,7 +145,7 @@ internal sealed partial class FakeDiscordState
                 Reference = reference,
                 Forwarded = forwarded,
                 Nonce = input.Nonce,
-                Components = ResolveComponentMedia(input.Components, channel.Id, attachments, now),
+                Components = ResolveComponentMedia(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
                 Poll = input.Poll is { } poll ? CreatePoll(poll, now) : null,
             };
             if (input.Embeds is not null)
@@ -619,13 +619,16 @@ internal sealed partial class FakeDiscordState
     // The components to store: the media items of Components V2 get their IDs and resolved attachments (MessageComponents.ResolveMedia). Components
     // without media, or none, are stored as given and consume no ID.
     private JsonElement? ResolveComponentMedia(JsonElement? components, ulong channelId, IReadOnlyList<AttachmentValue> attachments, DateTimeOffset now)
+        => components is { } value ? ResolveComponentMedia(value, channelId, attachments, now) : null;
+
+    private JsonElement ResolveComponentMedia(JsonElement components, ulong channelId, IReadOnlyList<AttachmentValue> attachments, DateTimeOffset now)
     {
-        if (components is not { } value || !MessageComponents.HasMedia(value))
+        if (!MessageComponents.HasMedia(components))
         {
             return components;
         }
 
-        return MessageComponents.ResolveMedia(value, channelId, attachments, () =>
+        return MessageComponents.ResolveMedia(components, channelId, attachments, () =>
         {
             var id = ResolveNewId(null, now);
             _assigned.Add(id);

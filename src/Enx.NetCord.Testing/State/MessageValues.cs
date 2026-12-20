@@ -82,7 +82,7 @@ internal sealed record ForwardedMessageValue(
     int Flags,
     ImmutableArray<UserSnapshot> MentionedUsers,
     ImmutableArray<ulong> MentionRoleIds,
-    JsonElement? Components,
+    JsonElement Components,
     ulong SourceChannelId);
 
 /// <summary>The emoji of a poll answer, as sent: a custom emoji by <see cref="Id"/> or a default one by <see cref="Name"/>. Neither is checked against an emoji table.</summary>

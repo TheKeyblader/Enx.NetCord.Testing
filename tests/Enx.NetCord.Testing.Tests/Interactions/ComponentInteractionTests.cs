@@ -417,7 +417,31 @@ public sealed class ComponentInteractionTests
     [Fact]
     [Parity("interaction:3/button")]
     [Parity("field:message")]
-    public async Task Button_SeededMessage_IsDeliveredWithoutCheckingItsComponents()
+    public async Task Button_SeededMessageWithTheButton_IsCheckedAndDeliveredWithItsComponentId()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var seeded = general.Message("Panel", discord.ApplicationId, options: new SeededMessageOptions
+        {
+            Components = [Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success))],
+        });
+
+        var refused = Assert.Throws<InvalidOperationException>(() => discord.Interactions.Materialize(discord.Interactions.Button("anything", alice, seeded), InteractionDelivery.Direct));
+        var (_, payload) = discord.Interactions.Materialize(discord.Interactions.Button("confirm", alice, seeded), InteractionDelivery.Direct);
+        using var document = JsonDocument.Parse(payload);
+
+        // A seeded message records its components like a sent one: checked, with their generated IDs, shown in the message.
+        Assert.Contains("'anything'", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(2, document.RootElement.GetProperty("data").GetProperty("id").GetInt32());
+        Assert.Equal(1, document.RootElement.GetProperty("message").GetProperty("components").GetArrayLength());
+    }
+
+    [Fact]
+    [Parity("interaction:3/button")]
+    [Parity("field:message")]
+    public async Task Button_SeededMessageWithoutComponents_IsRefusedAsNoComponentExists()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -425,12 +449,10 @@ public sealed class ComponentInteractionTests
         var alice = guild.Member("alice");
         var seeded = general.Message("Panel", discord.ApplicationId);
 
-        var (_, payload) = discord.Interactions.Materialize(discord.Interactions.Button("anything", alice, seeded), InteractionDelivery.Direct);
-        using var document = JsonDocument.Parse(payload);
+        var refused = Assert.Throws<InvalidOperationException>(() => discord.Interactions.Materialize(discord.Interactions.Button("anything", alice, seeded), InteractionDelivery.Direct));
 
-        // A seeded message has no recorded components: no component ID, no check, an empty list in the message.
-        Assert.False(document.RootElement.GetProperty("data").TryGetProperty("id", out _));
-        Assert.Equal(0, document.RootElement.GetProperty("message").GetProperty("components").GetArrayLength());
+        // Every message has a list of components, empty for a message that has none: a click on one it does not carry is refused.
+        Assert.Contains("it has no component", refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -9,7 +9,7 @@ namespace Enx.NetCord.Testing.Rest.Routes.Messages;
 /// <summary>
 /// Projects detached message snapshots into the wire DTOs of every path that shows a message: the message routes, the Gateway dispatches, the
 /// interaction payloads and the token routes. The components are the ones the state keeps (normalized, <see cref="MessageSnapshot.Components"/>);
-/// none are written for a message whose components the state does not know (a seeded one).
+/// a message without any has <c>[]</c>.
 /// </summary>
 internal static class MessageWire
 {
@@ -45,9 +45,7 @@ internal static class MessageWire
             Pinned = message.Pinned,
             Type = message.Type,
             Flags = message.Flags,
-            Components = message.Components is { ValueKind: JsonValueKind.Array } components
-                ? [.. components.EnumerateArray().Select(component => new MessageComponentResponse(component))]
-                : [],
+            Components = [.. message.Components.EnumerateArray().Select(component => new MessageComponentResponse(component))],
             Reactions = Reactions.ReactionWire.ToResponses(message.Reactions),
             Nonce = message.Nonce,
             MessageReference = message.Reference is { } reference
@@ -145,9 +143,7 @@ internal static class MessageWire
         Timestamp = copy.Timestamp.ToString("O", CultureInfo.InvariantCulture),
         EditedTimestamp = copy.EditedTimestamp?.ToString("O", CultureInfo.InvariantCulture),
         Flags = copy.Flags,
-        Components = copy.Components is { ValueKind: JsonValueKind.Array } components
-            ? [.. components.EnumerateArray().Select(component => new MessageComponentResponse(component))]
-            : [],
+        Components = [.. copy.Components.EnumerateArray().Select(component => new MessageComponentResponse(component))],
     };
 
     private static UserResponse User(ulong id, Func<ulong, UserSnapshot?> findUser)

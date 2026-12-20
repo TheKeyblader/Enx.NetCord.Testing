@@ -15,7 +15,7 @@ internal sealed partial class FakeDiscordState
     /// to. Its channel is the interaction's, checked with the user as for a command. When the state records the message's components (every
     /// message a route or an interaction created or edited), the component is looked up by <c>custom_id</c>: it must exist, be of the requested
     /// type and not be disabled, and a select menu's choice must fit <c>min_values</c>, <c>max_values</c>, its options (string) and
-    /// <c>channel_types</c> (channel). A message whose components are not recorded (a seeded one) is not checked. The chosen entities are resolved
+    /// <c>channel_types</c> (channel). Every message has a list of components (empty for one that has none), so a component the message does not carry is refused. The chosen entities are resolved
     /// in <c>data.resolved</c> as the options of a command; the message is sent in <c>message</c>.
     /// </summary>
     /// <param name="input">The click or choice.</param>
@@ -50,9 +50,9 @@ internal sealed partial class FakeDiscordState
             var (userPermissions, appPermissions) = InvocationPermissionsUnderLock(guild, member, botId);
             var entities = input.EntityValues.Select(id => new ModalEntity(input.CustomId, input.ComponentType, id));
             var resolved = ResolveSelectedEntitiesUnderLock(entities, channel, guild, userPermissions, appPermissions);
-            if (component is { } known && input.ComponentType == MessageComponents.ChannelSelect)
+            if (input.ComponentType == MessageComponents.ChannelSelect)
             {
-                CheckChannelTypes(known, input.CustomId, resolved.Channels);
+                CheckChannelTypes(component, input.CustomId, resolved.Channels);
             }
 
             ImmutableArray<string> values = input.ComponentType == MessageComponents.StringSelect
@@ -81,7 +81,7 @@ internal sealed partial class FakeDiscordState
                 Component = new ComponentInteractionData(
                     input.CustomId,
                     input.ComponentType,
-                    component is { } found ? MessageComponents.IdOf(found) : null,
+                    MessageComponents.IdOf(component),
                     input.ComponentType == MessageComponents.Button ? [] : values),
             });
         }
@@ -173,16 +173,12 @@ internal sealed partial class FakeDiscordState
             ?.Snapshot.UserId;
 
     /// <summary>
-    /// Looks up, in the recorded components of the message, the component a request names, and checks it. Returns <see langword="null"/> when
-    /// the message's components are not recorded (nothing to check). Call only under the lock.
+    /// Looks up, in the components of the message, the component a request names, and checks it: every message has a list of components (empty
+    /// for one that has none), so a <c>custom_id</c> the message does not carry is always refused. Call only under the lock.
     /// </summary>
-    private static JsonElement? FindMessageComponentUnderLock(MessageEntity message, CreateComponentInput input)
+    private static JsonElement FindMessageComponentUnderLock(MessageEntity message, CreateComponentInput input)
     {
-        if (message.Components is not { } components)
-        {
-            return null;
-        }
-
+        var components = message.Components;
         if (MessageComponents.FindByCustomId(components, input.CustomId) is not { } component)
         {
             var known = MessageComponents.Enumerate(components).Select(c => MessageComponents.ReadString(c, "custom_id")).OfType<string>().ToList();

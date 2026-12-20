@@ -229,20 +229,27 @@ public sealed class ComponentCallbackTests
     [Fact]
     [Parity("callback:7")]
     [Parity("50006")]
-    public async Task UpdateMessage_SeededMessageWithoutRecordedComponents_JudgesEmptinessWithoutThem()
+    public async Task UpdateMessage_SeededMessageWithAButton_JudgesEmptinessWithItsComponents()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var seeded = general.Message("Seeded", discord.ApplicationId);
+        var seeded = general.Message("Seeded", discord.ApplicationId, options: new SeededMessageOptions
+        {
+            Components = [new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)])],
+        });
 
-        var result = await discord.Interactions.Button("anything", alice, seeded).ExecuteAsync(
+        var result = await discord.Interactions.Button("confirm", alice, seeded).ExecuteAsync(
             async i =>
             {
-                // Components never sent: unknown components count for nothing, an update that empties the content leaves nothing to show.
+                // The seeded button counts: emptying the content alone is accepted, and an update that empties the components too leaves nothing to show.
                 var refused = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(
-                    InteractionCallback.ModifyMessage(m => m.Content = string.Empty),
+                    InteractionCallback.ModifyMessage(m =>
+                    {
+                        m.Content = string.Empty;
+                        m.Components = [];
+                    }),
                     cancellationToken: Ct));
                 Assert.Equal(50006, refused.Error!.Code);
                 await i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = "Changed"), cancellationToken: Ct);

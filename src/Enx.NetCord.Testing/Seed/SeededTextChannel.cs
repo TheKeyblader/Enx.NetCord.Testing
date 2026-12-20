@@ -28,6 +28,10 @@ public sealed class SeededTextChannel
     /// <returns>The message ID.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero.</exception>
+    /// <exception cref="ArgumentException">
+    /// The components of <paramref name="options"/> are not a structure Discord accepts, contain <see langword="null"/> or cannot be written by NetCord,
+    /// the author is not the bot, or <see cref="SeededMessageOptions.ComponentsV2"/> is set with a content or without components.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
     /// The channel or the author does not exist in this fake, the ID was already assigned, or the channel already has 250 pinned messages.
