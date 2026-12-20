@@ -98,6 +98,66 @@ public sealed class ThrowingTypeReader : SlashCommandTypeReader<SlashCommandCont
         => throw new FormatException(Failure);
 }
 
+/// <summary>A precondition that refuses every invocation with the given reason.</summary>
+public sealed class ReasonPreconditionAttribute(string reason) : PreconditionAttribute<SlashCommandContext>
+{
+    public override ValueTask<PreconditionResult> EnsureCanExecuteAsync(SlashCommandContext context, IServiceProvider? serviceProvider)
+        => new(PreconditionResult.Fail(reason));
+}
+
+/// <summary>Slash commands whose outcome the assertions on <c>ServiceExecutionResult</c> describe (M2-14E).</summary>
+public sealed class AssertionModule : ApplicationCommandModule<SlashCommandContext>
+{
+    private const string Fifty = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwx";
+
+    /// <summary>A reason on two lines, longer than the 200 characters a failure message keeps.</summary>
+    public const string LongReason = "first line\n" + Fifty + Fifty + Fifty + Fifty + Fifty;
+
+    [ReasonPrecondition(LongReason)]
+    [SlashCommand("verbose", "Refused with a long reason")]
+    public string Verbose() => "never";
+
+    [ReasonPrecondition("")]
+    [SlashCommand("mute", "Refused without a reason")]
+    public string Mute() => "never";
+
+    // Answers, then tries again: each refusal (40060) is swallowed, so the module succeeds with refused attempts.
+    [SlashCommand("retry", "Answers, then answers again")]
+    public async Task Retry(int again)
+    {
+        await Context.Interaction.SendResponseAsync(InteractionCallback.Message("first"));
+        for (var i = 0; i < again; i++)
+        {
+            try
+            {
+                await Context.Interaction.SendResponseAsync(InteractionCallback.Message("again"));
+            }
+            catch (RestException)
+            {
+            }
+        }
+    }
+}
+
+/// <summary>A component type reader that throws (NetCord keeps it in a fail result that is not an exception result).</summary>
+public sealed class ThrowingComponentTypeReader : ComponentInteractionTypeReader<ButtonInteractionContext>
+{
+    public const string Failure = "boom from the component type reader";
+
+    public override ValueTask<ComponentInteractionTypeReaderResult> ReadAsync(
+        ReadOnlyMemory<char> input, ButtonInteractionContext context, ComponentInteractionParameter<ButtonInteractionContext> parameter,
+        ComponentInteractionServiceConfiguration<ButtonInteractionContext> configuration, IServiceProvider? serviceProvider)
+        => throw new FormatException(Failure);
+}
+
+/// <summary>A button whose <c>custom_id</c> parameter is read by <see cref="ThrowingComponentTypeReader"/>.</summary>
+public sealed class TallyButtonModule : ComponentInteractionModule<ButtonInteractionContext>
+{
+    // custom_id "tally:<value>".
+    [ComponentInteraction("tally")]
+    public string Tally([ComponentInteractionParameter(TypeReaderType = typeof(ThrowingComponentTypeReader))] string value) => value;
+}
+
 /// <summary>A user command of a Gateway bot.</summary>
 public sealed class UserModule : ApplicationCommandModule<UserCommandContext>
 {
