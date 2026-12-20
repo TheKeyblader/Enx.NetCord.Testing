@@ -274,7 +274,7 @@ document (parent avant enfants) quand il est absent ou `0`, sans reprendre un `i
 `min_values`/`max_values` à 1 pour un menu qui ne les donne pas ; pour les types 1 à 8, seuls les champs
 du schéma `*ComponentResponse` de la spec (`ResponseFields`). Ordre des `id` et champs non renvoyés : à
 confirmer (UR-091). `MessageComponents.Enumerate`/`FindByCustomId` descendent par `components`,
-`component` et `accessory` (conteneurs V2 compris, sans test avant M2-06).
+`component` et `accessory` (conteneurs V2 compris, sans test d'interaction (tâche proposée M2-06C, voir « À implémenter »)).
 
 Projection : **une seule**, `MessageWire.ToResponse`, qui écrit les composants gardés
 (`MessageComponentResponse`, enveloppe d'un `JsonElement` écrite telle quelle par son convertisseur). Elle
@@ -605,10 +605,13 @@ enveloppé dans un `RestMessage` qui garde le client du fake. Les choix devienne
   accepté en `Http`, qui ne publie aucun message, n'est jamais vu. Chaque création est tenue par la garde
   textuelle `Architecture/AsynchronousContinuationsTests` : sur tout `src/` (commentaires et chaînes
   blanchis par `RestIsolationScanner.Sanitize`), `new TaskCompletionSource(…)` (générique ou non), et
-  `new(…)` à type cible affecté à, initialisant ou rendu par le corps d'expression d'un membre que le
-  fichier déclare `TaskCompletionSource` (champ, local, propriété, méthode), doivent porter
-  `RunContinuationsAsynchronously` dans leurs arguments. Un `new(…)` à type cible après `return` ou passé
-  en argument n'est pas vu : écrire ces créations explicitement. Sites couverts : `NewInteractionObservation`
+  `new(…)` à type cible affecté à, initialisant ou rendu par le corps d'expression d'un membre déclaré
+  `TaskCompletionSource` (champ, local, propriété, méthode) par le **même type**, dans n'importe quel
+  fichier de `src/` (les déclarations sont réunies d'abord, par type englobant le plus proche : une classe
+  `partial` comme `FakeDiscordState` déclare un champ dans un fichier et le crée dans un autre, et le
+  `_attached` de `DiscordRecording`, un dictionnaire, n'est pas confondu avec celui de `RestJournal`), doivent porter `RunContinuationsAsynchronously` dans leurs arguments.
+  Un `new(…)` à type cible après `return`, passé en argument ou dans une branche d'une expression
+  conditionnelle (`_t = prêt ? new() : null`) n'est pas vu : écrire ces créations explicitement. Sites couverts : `NewInteractionObservation`
   (état), `RestJournal.NewAttachedSignal`, `WaitForSignalAsync`, le délai virtuel de `RestPipeline.DelayAsync`, la
   réception en attente de `FakeWebSocketConnection` et `FlushWaiter` de `FakeGatewayServer` ; aucun n'a dû
   être corrigé.

@@ -12,9 +12,11 @@ namespace Enx.NetCord.Testing.Tests.Architecture;
 /// </summary>
 /// <remarks>
 /// A text scan, comments and strings blanked, as <see cref="RestIsolationTests"/>. A creation is <c>new TaskCompletionSource(…)</c> (generic or
-/// not), or a target-typed <c>new(…)</c> assigned to, initializing or returned by the expression body of a member the same file declares as a
-/// <c>TaskCompletionSource</c> (field, local, property, method). A target-typed <c>new(…)</c> after <c>return</c> or passed as an argument is
-/// not seen: write those creations explicitly.
+/// not), or a target-typed <c>new(…)</c> assigned to, initializing or returned by the expression body of a member declared as a
+/// <c>TaskCompletionSource</c> (field, local, property, method) by the same type in any file of <c>src/</c> (the declarations are gathered
+/// first, keyed by their innermost enclosing type: a partial class may declare a field in one file and create it in another, and a member of
+/// another type with the same name is not confused with it). A target-typed <c>new(…)</c> after <c>return</c>, passed as an argument
+/// or in a branch of a conditional expression (<c>_t = ready ? new() : null</c>) is not seen: write those creations explicitly.
 /// </remarks>
 public sealed partial class AsynchronousContinuationsTests
 {
@@ -33,16 +35,25 @@ public sealed partial class AsynchronousContinuationsTests
             .ToList();
         Assert.NotEmpty(files);
 
-        var creations = new List<Creation>();
-        foreach (var path in files)
-        {
-            var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
-            creations.AddRange(Scan(relative, File.ReadAllText(path, Encoding.UTF8)));
-        }
+        var sources = files.Select(path => (File: Path.GetRelativePath(root, path).Replace('\\', '/'), Code: RestIsolationScanner.Sanitize(
+            File.ReadAllText(path, Encoding.UTF8)))).ToList();
+        var declared = DeclaredNames(sources.Select(s => s.Code));
+        var creations = sources.SelectMany(s => Scan(s.File, s.Code, declared)).ToList();
 
-        // The scan sees the creations amendment 07C is about: the state's signal and the relay of a wait.
-        Assert.Contains(creations, c => c.File.EndsWith("State/FakeDiscordState.Interactions.cs", StringComparison.Ordinal));
-        Assert.Contains(creations, c => c.File.EndsWith("Interactions/FakeDiscordInteractions.cs", StringComparison.Ordinal));
+        // The scan sees the known creations: the state's signal and the relay of a wait (amendment 07C), the journal's signal, the virtual
+        // delay of the pipeline, the pending receive of the fake WebSocket and the waiter of a Gateway flush.
+        foreach (var expected in new[]
+        {
+            "State/FakeDiscordState.Interactions.cs",
+            "Interactions/FakeDiscordInteractions.cs",
+            "Rest/RestJournal.cs",
+            "Rest/RestPipeline.cs",
+            "Gateway/FakeWebSocketConnection.cs",
+            "Gateway/FakeGatewayServer.cs",
+        })
+        {
+            Assert.Contains(creations, c => c.File.EndsWith(expected, StringComparison.Ordinal));
+        }
 
         var violations = creations.Where(c => !c.HasOption).Select(c => $"{c.File}:{c.Line}: {c.Text}").ToList();
         Assert.True(
@@ -89,25 +100,106 @@ public sealed partial class AsynchronousContinuationsTests
     public void Scan_NoCreationOfATaskCompletionSource_ReportsNothing(string source)
         => Assert.Empty(Scan("Sample.cs", source));
 
+    [Fact]
+    public void Scan_FieldDeclaredInAnotherFileOfAPartialClass_IsReported()
+    {
+        var declaring = RestIsolationScanner.Sanitize("partial class State { private TaskCompletionSource _signal = Make(); }");
+        var creating = RestIsolationScanner.Sanitize("partial class State { void Reset() { _signal = new(); } }");
+
+        var creation = Assert.Single(Scan("Creating.cs", creating, DeclaredNames([declaring, creating])));
+
+        Assert.False(creation.HasOption);
+    }
+
+    [Fact]
+    public void Scan_SameNameDeclaredAsTaskCompletionSourceInAnotherType_ReportsNothing()
+    {
+        var journal = RestIsolationScanner.Sanitize("sealed class Journal { private TaskCompletionSource _attached = Make(); }");
+        var recording = RestIsolationScanner.Sanitize("sealed class Recording { private readonly Dictionary<int, int> _attached = new(comparer); }");
+
+        Assert.Empty(Scan("Recording.cs", recording, DeclaredNames([journal, recording])));
+    }
+
+    // One file alone: its own declarations.
     private static List<Creation> Scan(string file, string source)
     {
         var code = RestIsolationScanner.Sanitize(source);
-        var declared = Declarations().Matches(code).Select(m => m.Groups["name"].Value).ToHashSet(StringComparer.Ordinal);
+        return Scan(file, code, DeclaredNames([code]));
+    }
+
+    // "Type.name" for the members, locals and parameters declared as TaskCompletionSource in these sanitized sources, keyed by the innermost
+    // enclosing type: the parts of a partial type share their declarations, two types never do.
+    private static HashSet<string> DeclaredNames(IEnumerable<string> codes)
+    {
+        var declared = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var code in codes)
+        {
+            var owners = Owners(code);
+            foreach (Match match in Declarations().Matches(code))
+            {
+                declared.Add($"{owners[match.Index]}.{match.Groups["name"].Value}");
+            }
+        }
+
+        return declared;
+    }
+
+    private static List<Creation> Scan(string file, string code, IReadOnlySet<string> declared)
+    {
         var creations = new List<Creation>();
         foreach (Match match in Explicit().Matches(code))
         {
             creations.Add(Read(file, code, match.Index, match.Index + match.Length - 1));
         }
 
+        var owners = Owners(code);
         foreach (Match match in TargetTyped().Matches(code))
         {
-            if (declared.Contains(match.Groups["name"].Value))
+            if (declared.Contains($"{owners[match.Index]}.{match.Groups["name"].Value}"))
             {
                 creations.Add(Read(file, code, match.Groups["new"].Index, match.Index + match.Length - 1));
             }
         }
 
         return creations;
+    }
+
+    // The innermost type declared around each position of a sanitized source (empty outside any type): a type's name applies to the next
+    // brace, unless a semicolon comes first (a record without body).
+    private static string[] Owners(string code)
+    {
+        var starts = TypeDeclarations().Matches(code).ToDictionary(m => m.Index, m => m.Groups["name"].Value);
+        var owners = new string[code.Length + 1];
+        var scopes = new Stack<string>();
+        string? pending = null;
+        for (var i = 0; i < code.Length; i++)
+        {
+            if (starts.TryGetValue(i, out var name))
+            {
+                pending = name;
+            }
+
+            switch (code[i])
+            {
+                case '{':
+                    scopes.Push(pending ?? (scopes.Count > 0 ? scopes.Peek() : string.Empty));
+                    pending = null;
+                    break;
+
+                case '}' when scopes.Count > 0:
+                    scopes.Pop();
+                    break;
+
+                case ';':
+                    pending = null;
+                    break;
+            }
+
+            owners[i] = scopes.Count > 0 ? scopes.Peek() : string.Empty;
+        }
+
+        owners[code.Length] = scopes.Count > 0 ? scopes.Peek() : string.Empty;
+        return owners;
     }
 
     // From the start of the creation to the parenthesis that closes its arguments (strings and comments are already blank).
@@ -135,6 +227,10 @@ public sealed partial class AsynchronousContinuationsTests
     // A member, local or parameter typed TaskCompletionSource (generic or not, nullable or not).
     [GeneratedRegex(@"\bTaskCompletionSource\b(?:<[^;{}()=]*>)?\??\s+(?<name>@?\w+)")]
     private static partial Regex Declarations();
+
+    // class X, struct X, record X, record struct X, interface X; not the constraint "where T : class".
+    [GeneratedRegex(@"\b(?:class|struct|record|interface)\s+(?!(?:class|struct|where)\b)(?<name>\w+)")]
+    private static partial Regex TypeDeclarations();
 
     [GeneratedRegex(@"\bnew\s+(?:global::)?(?:System\.Threading\.Tasks\.)?TaskCompletionSource\b(?:<[^;{}()=]*>)?\s*\(")]
     private static partial Regex Explicit();

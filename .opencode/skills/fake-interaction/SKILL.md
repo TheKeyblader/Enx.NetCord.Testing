@@ -161,8 +161,9 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
   - **Tout `TaskCompletionSource` de `src/`** (signal, relais, attente de la Gateway ou du pipeline) est
     créé avec `RunContinuationsAsynchronously` : garde `Architecture/AsynchronousContinuationsTests`
     (analyse textuelle). Elle voit `new TaskCompletionSource(…)` et un `new(…)` à type cible affecté,
-    initialisé ou rendu par `=>` d'un membre déclaré `TaskCompletionSource` dans le même fichier ; écrire
-    explicitement une création après `return` ou passée en argument.
+    initialisé ou rendu par `=>` d'un membre que le même type (parties `partial` comprises) déclare `TaskCompletionSource` ;
+    écrire explicitement une création après `return`, passée en argument ou dans une branche d'un
+    ternaire (`_t = prêt ? new() : null`).
   - Tests de réveil : garde de 5 s par `WaitAsync(TimeSpan, ct)`, `IsCompleted == false` avant le
     geste qui réveille ; non-régression : continuation `ExecuteSynchronously` qui note
     `insideDispose && thread == thread du dispose`

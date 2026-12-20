@@ -333,10 +333,10 @@ La remarque de `ServiceExecutionResult.Execution` renvoie à `ShouldHaveSucceede
 
 - [`docs/parity/interactions.md`](../parity/interactions.md), ligne `services:execution-result` : statut
   inchangé (✅ / ✅), note complétée (M2-14E) ; aucune ligne nouvelle.
-- **Sample** (M2-T-01C, livré) : les tests de `samples/SampleBot.Tests` qui exécutent un module jugent le
-  succès par `result.ShouldHaveSucceeded()` et enchaînent les assertions de l'amendement 12B sur
+- **Sample** (M2-T-01C, livré) : chaque test de `samples/SampleBot.Tests` qui inspecte la réponse se juge
+  d'abord par `result.ShouldHaveSucceeded()` et enchaîne les assertions de l'amendement 12B sur
   l'`InteractionResult` rendu ; aucun ne lit `result.Execution` ni `IFailResult` (seul `SampleBotHarness`
-  importe `NetCord.Services`, pour construire les services).
+  importe un espace de noms `NetCord.Services.*`, pour construire les services).
   Détail dans « Tests », paragraphe « Sample ».
 
 ## Commandes texte (à implémenter)
@@ -380,7 +380,7 @@ assertions : `AssertionModule` — `verbose`, `mute`, `retry` —, `ReasonPrecon
 
 Sample (M2-T-01, M2-T-01C) : `samples/SampleBot.Tests`. `SampleBotHarness` compose `discord.Services()`,
 `AddApplicationCommands`, `AddComponentInteractions` (bouton, modal) et `BuildAsync`, qui fait le `PUT` des
-commandes. Chaque exécution d'un module se juge d'abord par `result.ShouldHaveSucceeded()` (amendement 12C),
+commandes. Chaque test qui inspecte la réponse se juge d'abord par `result.ShouldHaveSucceeded()` (amendement 12C),
 qui rend l'`InteractionResult` sur lequel s'enchaînent les assertions de l'amendement 12B
 (`ShouldHaveRespondedWithMessage`, `ShouldHaveResponded`, `ShouldHaveShownModal`) ; le journal se vérifie
 par `Recorded.ShouldHaveRequestedOnce` / `ShouldNotHaveRequested`. Tests : `CommandTests` (`/ping`,

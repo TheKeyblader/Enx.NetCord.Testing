@@ -439,7 +439,7 @@ sous le verrou n'exécute jamais le code d'un waiter.
   `GetInteractionOutcome(id, out changed)` : chaque signal est armé avant la lecture de la source qu'il
   garde. L'attente reprend au premier des deux signaux ; aucun n'est complété par la fermeture du fake,
   que l'attente quitte par le jeton lié `_disposal`. La garde sur tout `TaskCompletionSource` de `src/`
-  reste à faire (M2-18).
+  est `Architecture/AsynchronousContinuationsTests` (voir [`interactions.md`](interactions.md), « Attentes »).
 
 ## Appelant et visibilité
 
