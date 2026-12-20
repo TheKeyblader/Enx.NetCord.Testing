@@ -1072,9 +1072,10 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   l'icône de l'auteur par `CdnHost` + `PathOf(channel, pièce)` quand une pièce que le message a **après** la requête
   porte ce nom (comparaison exacte, puis après décodage de l'URL) ; sinon l'URL reste telle qu'envoyée (hypothèse, UR-107). L'édition règle
   d'abord les pièces (conservées, ajoutées), puis réécrit les embeds. Les URL se lisent donc partout pareil
-  (routes, dispatchs, payloads) ; `MessageWire` n'a plus que la forme des pièces. Les embeds des réponses d'interaction
-  et des routes à jeton ne sont **pas** réécrits (opérations de `FakeDiscordState.Interactions` /
-  `InteractionWebhooks`).
+  (routes, dispatchs, payloads) ; `MessageWire` n'a plus que la forme des pièces. Les messages d'interaction suivent
+  la même règle (M2-19) : callback 4 (`CreateResponseUnderLock`), callback 7 (`UpdateSourceMessageUnderLock`),
+  followup (`CreateInteractionFollowup`) et éditions par jeton (`ApplyInteractionEditUnderLock`) appellent
+  `AttachmentLinks.Rewrite` après avoir réglé les pièces ([`interactions.md`](interactions.md), « Réécriture `attachment://` »).
 - **Dates.** `timestamp` est la milliseconde encodée dans l'ID ; `edited_timestamp` vaut `null` à la
   création. Toute édition compte : elle pose `edited_timestamp` et publie `MessageEdited`, même à contenu
   identique.

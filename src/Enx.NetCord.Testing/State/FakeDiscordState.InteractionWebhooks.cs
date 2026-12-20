@@ -170,12 +170,14 @@ internal sealed partial class FakeDiscordState
                 Flags = flags,
                 Components = input.Components ?? MessageComponents.Empty,
             };
+            var attachments = AllocateAttachments(input.Attachments, now);
             if (input.Embeds is { } embeds)
             {
-                message.Embeds.AddRange(embeds);
+                // An attachment:// URL names a file of this followup (reference.mdx, « Uploading Files »; unknown name kept, UR-107).
+                message.Embeds.AddRange(AttachmentLinks.Rewrite(embeds, channel.Id, attachments));
             }
 
-            message.Attachments.AddRange(AllocateAttachments(input.Attachments, now));
+            message.Attachments.AddRange(attachments);
             ApplyMentions(message, message.Content, channel.GuildId, input.AllowedMentions, repliedAuthorId: null);
 
             if (ephemeral)
@@ -306,18 +308,19 @@ internal sealed partial class FakeDiscordState
             ApplyMentions(message, message.Content, channel.GuildId, input.AllowedMentions, repliedAuthorId: null);
         }
 
-        if (input.Embeds is { } embeds)
-        {
-            message.Embeds.Clear();
-            message.Embeds.AddRange(embeds);
-        }
-
         if (input.RetainedAttachmentIds is { } retained)
         {
             message.Attachments.RemoveAll(attachment => !retained.Contains(attachment.Id));
         }
 
         message.Attachments.AddRange(added);
+        if (input.Embeds is { } embeds)
+        {
+            // The attachments are settled first: an embed refers to a file the message has once the edit is applied (UR-107).
+            message.Embeds.Clear();
+            message.Embeds.AddRange(AttachmentLinks.Rewrite(embeds, channel.Id, message.Attachments));
+        }
+
         if (input.Components is { } components)
         {
             message.Components = components;

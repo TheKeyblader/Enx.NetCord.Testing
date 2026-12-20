@@ -243,7 +243,7 @@ les champs viennent de l'état :
 | `locale` | celle de la requête, `en-US` par défaut |
 | `entitlements` | `[]`, toujours présent (M4-REST-09) |
 | `authorizing_integration_owners`, `context` | `{"0": guild_id}` et `0` en guilde ; `{"0": "0"}` et `1` en DM |
-| `attachment_size_limit` | 10 Mio (`InteractionWire.AttachmentSizeLimit`) |
+| `attachment_size_limit` | 20 Mio : `InteractionWire.AttachmentSizeLimit` = `MessageFormReaders.MaxFileSize`, la limite par fichier que le fake applique à tout téléversement (« Limites d'envoi ») ; `reference.mdx` (« Uploading Files ») la calcule comme le maximum de la limite par défaut et des limites Nitro et de boost, non modélisées |
 
 Une pièce jointe d'option ou de `FileUpload` a des URLs déterministes fictives
 (`/ephemeral-attachments/{application_id}/{id}/{nom}`) : le fake n'en sert aucune (M4-CDN-01).
@@ -366,8 +366,9 @@ Deux entrées, une mutation (`RespondToInteraction`).
 
 ### Lecteur structurel (`TryRead`)
 
-Corps JSON, ou multipart (`payload_json`, `files[n]`) lu par `MessageFormReaders.TryReadBody`
-(JSON illisible : `50109`). Puis, dans un seul `50035` : `type` requis et dans `{1, 4, 5, 6, 7, 8,
+Corps JSON, ou multipart (`payload_json`, `files[n]`) lu par `MessageFormReaders.TryReadBody`, qui
+juge d'abord les limites d'envoi : corps de plus de 25 Mio ou fichier `files[n]` de plus de 20 Mio ⇒
+413 `40005` (voir « Limites d'envoi ») ; puis JSON illisible : `50109`. Puis, dans un seul `50035` : `type` requis et dans `{1, 4, 5, 6, 7, 8,
 9, 12, 13}` (sinon `BASE_TYPE_CHOICES`) ; `data` non objet hors types 1, 6, 12, 13 :
 `MODEL_TYPE_CONVERT`. Par type :
 
@@ -381,6 +382,24 @@ Corps JSON, ou multipart (`payload_json`, `files[n]`) lu par `MessageFormReaders
 
 Le lecteur ne lit pas l'état : un callback mal formé vers une interaction inconnue reçoit
 `50035`, pas `10062`.
+
+### Limites d'envoi (`40005`)
+
+Les quatre routes d'interaction qui portent un corps de message (callback, followup, deux éditions par jeton) et l'entrée
+inline lisent leur corps par `MessageFormReaders.TryReadBody`, et en héritent les bornes (détail et sources :
+[`rest-validation.md`](rest-validation.md), « Limites d'envoi ») : `MaxRequestSize` (25 Mio) pour le corps,
+`MaxFileSize` (20 Mio) par fichier, ⇒ 413 `40005` « Request entity too large. Try sending something smaller in
+size » (`DiscordError.RequestEntityTooLarge`). Place dans l'ordre des refus :
+
+| Route | Avant `40005` | Après `40005` |
+| --- | --- | --- |
+| callback (route) | `50035` sur `interaction_id` et `with_response` (`InteractionRoutes.ValidateCreateResponse`) | `50109`, `50035` du corps, `50006`, puis tous les refus de l'état (`10062`, `40060`…) |
+| callback (inline) | — | idem ; le refus est gardé par `RecordInteractionCallbackRefusal` (413, `40005`, `Inline`) |
+| followup, `PATCH …/@original`, `PATCH …/messages/{id}` | `50035` sur `webhook_id`, `message_id` et la query (`WebhookValidators`) | `50109`, `50035` du corps, `50006`, puis l'état (`10015`, `50027`, `10003`, `10008`) |
+
+Un callback refusé en `40005` laisse l'interaction sans réponse : il entre dans `RejectedCallbacks` (type lu par
+`InteractionCallbackPeek` dans `payload_json`) et une réponse suivante dans les bornes est acceptée. Statut 413,
+texte et ordre sont des hypothèses (UR-106). `attachment_size_limit` du payload annonce la même borne par fichier.
 
 ### Mutation `RespondToInteraction`
 
@@ -409,16 +428,37 @@ Effets d'une acceptation, en un commit :
 - **4 et 5** : message du bot, type 20 (commande slash), 23 (menu contextuel) ou 0 ; `flags`
   filtrés par `CallbackMessageFlags` ; un 5 ne garde que `EPHEMERAL` et pose `LOADING` ; un
   éphémère va dans `_ephemeralMessages` (rien dans le salon, ni `last_message_id`), un autre dans
-  `_messages` et l'index du salon ; fait `MessageCreated` (porteur du drapeau 64).
+  `_messages` et l'index du salon ; fait `MessageCreated` (porteur du drapeau 64). Les pièces sont
+  allouées avant les embeds, dont les URL `attachment://nom` sont réécrites par `AttachmentLinks.Rewrite`
+  (voir « Réécriture `attachment://` »).
 - **6 et 7** : agissent sur `SourceMessageId` (éphémère ou non), qui devient la réponse originale
   (`ResponseMessageId`, inscrit dans `_interactionMessageIds`) ; les pièces nouvelles sont allouées
-  **avant** toute écriture (l'acquittement compris) ; un 7 applique contenu, embeds, pièces conservées
+  **avant** toute écriture (l'acquittement compris) ; un 7 applique contenu, pièces conservées
   (un ID que le message n'a pas ne garde rien, comme les deux autres éditions : hypothèse) et ajoutées,
+  **puis** les embeds envoyés, réécrits contre les pièces que le message a après la mise à jour,
   composants envoyés, `SUPPRESS_EMBEDS`, mentions, `edited_timestamp` et publie `MessageEdited` ; un 6
   ne change rien.
 - **8** : `Choices` (réponse d'une autocomplétion, seul type qu'elle accepte ; `Response` reste `null`,
   une route à jeton rend `10008`). **9** : `Modal`. **1, 12** : acquittement seul ; le 12 rend un
   `activity_instance.id` déterministe `i-{interaction}-activity`. Aucun fait pour 1, 6, 8, 9, 12.
+
+### Réécriture `attachment://`
+
+Comme les routes de salon (`FakeDiscordState.Messages.cs`), toute écriture d'embeds d'un message
+d'interaction passe par `AttachmentLinks.Rewrite(embeds, channelId, attachments)` (`State/AttachmentLinks.cs`) :
+l'URL `attachment://nom` de l'image, de la miniature et des icônes de pied et d'auteur devient
+`https://cdn.discordapp.com/attachments/{channel_id}/{attachment_id}/{nom}` de la pièce de ce nom ; un nom
+qu'aucune pièce ne porte reste tel quel (décision UR-107). L'état réécrit à l'écriture : toutes les lectures
+(`InteractionResult`, routes à jeton, `GET` de salon, dispatchs, `resource.message`) voient l'URL CDN.
+
+| Écriture | Méthode | Pièces comparées |
+| --- | --- | --- |
+| callback 4 | `CreateResponseUnderLock` | celles de la réponse (un 5 n'a ni embed ni pièce) |
+| callback 7 | `UpdateSourceMessageUnderLock` | celles du message après la mise à jour (conservées + ajoutées) |
+| followup | `CreateInteractionFollowup` | celles du followup |
+| édition par jeton, et premier followup après un 5 | `ApplyInteractionEditUnderLock` | celles du message après l'édition |
+
+Un embed non renvoyé par une édition garde l'URL déjà réécrite.
 
 ## Routes à jeton
 
@@ -443,7 +483,8 @@ dans cet ordre :
   du bot au type de la réponse originale, éphémère (drapeau 64) rangé hors du salon ; son ID entre
   dans `FollowupIds` ; fait `MessageCreated`.
 - **Édition** (`ApplyInteractionEditUnderLock`) : champs absents inchangés (composants compris),
-  état éphémère immuable, `LOADING` retiré, `edited_timestamp`, fait `MessageEdited`.
+  pièces réglées avant les embeds (réécriture `attachment://`, voir plus haut), état éphémère immuable,
+  `LOADING` retiré, `edited_timestamp`, fait `MessageEdited`.
 - **Suppression** : retire le message du dictionnaire où il se trouve ; fait `MessageDeleted`
   portant `IsEphemeral`. L'interaction garde l'ID, qui ne désigne plus rien.
 - Un jeton ne lit que les messages de son interaction.
@@ -603,6 +644,9 @@ Aucun ne change une décision.
 | `Interaction.Guild` : guilde du cache en transport `Gateway`, `null` en `Http` | source NetCord (`Interaction.CreateFromJson` avec cache, `HttpInteractionFactory`) | — |
 | guilde du cache = `GUILD_CREATE` d'une session aux intents par défaut de NetCord (`members` : le bot seul), projetée à l'exécution | décision du fake (la voie directe n'a pas de session), forme fixe à revoir (UR-099) ; seul `members` sans `GUILD_PRESENCES` (le bot seul) est observé (UR-002), pas le choix de ces intents | UR-099, UR-002 |
 | `RadioGroup` sans choix : `value: null` écrit ; champ omis d'un modal = ce que le modal montre | docs (« or null ») ; défauts : hypothèse | — |
+| `40005` (413) sur le callback et les routes à jeton : statut, texte et place (après les paramètres de route, avant le corps et l'état) | code et bornes documentés ; statut et ordre : hypothèses | à confirmer (UR-106) |
+| `attachment://nom` sans pièce de ce nom laissé tel quel dans une réponse, un followup ou une édition | décision du fake | UR-107 |
+| `attachment_size_limit` = 20 Mio | `reference.mdx` (maximum des limites ; Nitro et boost non modélisés) | — |
 
 ## À implémenter
 
@@ -667,6 +711,11 @@ et les opérations des routes à jeton). Routes : `tests/…/Rest/Interactions/`
 aussi les listes à une valeur de `type` — « (8,) » par la route pour une autocomplétion, « (1,) » par
 `InteractionCallbackRefusals.ToError` pour un ping, que le fake ne crée pas —, et `InteractionWebhookRouteTests`, par les alias
 NetCord de `Interaction` et par un jeton brut ; expiration par `FakeTimeProvider.Advance`
-de 15 min − 1 ms puis + 1 ms). Conformité : `tests/…/Conformance/Rest/`
+de 15 min − 1 ms puis + 1 ms), `InteractionUploadLimitTests` (`40005` : fichier à la limite accepté, un
+octet de trop ou corps de plus de 25 Mio refusés sur le callback, l'entrée inline, le followup et les deux
+éditions ; `40005` avant le `50035` du corps, le `10062` d'un mauvais jeton et le `50027` d'un jeton jamais
+émis) et `InteractionAttachmentUrlRewriteTests` (`attachment://` réécrit sur les callbacks 4 et 7, le
+followup, la complétion d'un 5, les deux éditions, pièce conservée comprise ; nom inconnu laissé tel quel).
+Conformité : `tests/…/Conformance/Rest/`
 (`InteractionCallbackConformanceTests`, `InteractionWebhookConformanceTests`, dont les composants
 normalisés de `resource.message`, d'un followup et de son édition), en transport `Gateway`.

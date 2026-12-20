@@ -19,7 +19,8 @@ internal sealed record WebhookMessageRequest(WebhookRoute Route, InteractionWebh
 /// Structural validators of the token-scoped webhook routes (ADR 0005, step 3): no state is read, so a malformed body sent with an unknown or
 /// expired token is refused with <c>50035</c>, <c>50109</c> or <c>50006</c>, not with <c>50027</c>. The message is read by the shared readers
 /// of <see cref="MessageFormReaders"/> (JSON or multipart), with the rules of the message routes: <c>allowed_mentions.parse</c> exclusive with
-/// its lists, and the <c>title</c> of an attachment bounded (hypothesis UR-042, as for the callback).
+/// its lists, and the <c>title</c> of an attachment bounded (hypothesis UR-042, as for the callback); and their size limits, <c>40005</c>
+/// judged after the route and query parameters but before the body (hypothesis, UR-106).
 /// </summary>
 /// <remarks>
 /// The query parameters of the spec are read by type, then ignored: <c>wait</c> (always true for a followup), <c>thread_id</c> (not
@@ -46,7 +47,7 @@ internal static class WebhookValidators
     /// <c>payload_json</c> and <c>files[n]</c>. A message with nothing to show is refused with <c>50006</c>.
     /// </summary>
     /// <param name="request">The request.</param>
-    /// <returns>A <see cref="WebhookMessageRequest"/> payload, <c>50035</c>, <c>50109</c> or <c>50006</c>.</returns>
+    /// <returns>A <see cref="WebhookMessageRequest"/> payload, <c>40005</c>, <c>50035</c>, <c>50109</c> or <c>50006</c>.</returns>
     public static RestValidation ValidateExecute(FakeRestRequest request)
     {
         var errors = new FormErrors();
@@ -98,7 +99,7 @@ internal static class WebhookValidators
     /// are appended.
     /// </summary>
     /// <param name="request">The request.</param>
-    /// <returns>A <see cref="WebhookMessageRequest"/> payload, <c>50035</c> or <c>50109</c>.</returns>
+    /// <returns>A <see cref="WebhookMessageRequest"/> payload, <c>40005</c>, <c>50035</c> or <c>50109</c>.</returns>
     public static RestValidation ValidateEdit(FakeRestRequest request)
     {
         var errors = new FormErrors();

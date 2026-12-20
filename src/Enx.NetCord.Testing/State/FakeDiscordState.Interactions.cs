@@ -702,7 +702,8 @@ internal sealed partial class FakeDiscordState
         };
         if (!deferred && data?.Embeds is { } embeds)
         {
-            message.Embeds.AddRange(embeds);
+            // An attachment:// URL names a file of this response (reference.mdx, « Uploading Files »; unknown name kept, UR-107).
+            message.Embeds.AddRange(AttachmentLinks.Rewrite(embeds, channel.Id, attachments));
         }
 
         message.Attachments.AddRange(attachments);
@@ -788,12 +789,6 @@ internal sealed partial class FakeDiscordState
             message.Content = data.Content ?? string.Empty;
         }
 
-        if (data.Embeds is { } embeds)
-        {
-            message.Embeds.Clear();
-            message.Embeds.AddRange(embeds);
-        }
-
         if (data.RetainedAttachmentIds is { } retained)
         {
             // An ID the message does not have keeps nothing, as for the channel and token edits (hypothesis, to confirm).
@@ -801,6 +796,13 @@ internal sealed partial class FakeDiscordState
         }
 
         message.Attachments.AddRange(added);
+        if (data.Embeds is { } embeds)
+        {
+            // The attachments are settled first: an embed refers to a file the message has once the update is applied (UR-107).
+            message.Embeds.Clear();
+            message.Embeds.AddRange(AttachmentLinks.Rewrite(embeds, channel.Id, message.Attachments));
+        }
+
         if (data.Components is { } components)
         {
             message.Components = components;
