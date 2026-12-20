@@ -1342,6 +1342,17 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : aligner les codes (ou retirer une règle que Discord n'applique pas), `component:13` passe ✅ si le rendu est confirmé.
 - **Réponse** : _(à remplir)_
 
+### UR-115 — Miniature : champ `size` accepté, rendu ou non dans la réponse (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : `/parity/sync` du 2026-12-20 (PAR-SYNC-2026-12-20 ; spec observée à `1d9e9cc`, docs `f97af66`)
+- **Concerne** : `component:11`, `component:validation` ; `ComponentValidationTests`, `ComponentsV2Tests` ; PAR-INT-03
+- **Hypothèse / décision** : la spec ajoute `size` (`ThumbnailComponentSizes`, 0 à 4) à la **requête** d'une miniature, mais pas au schéma de **réponse**. Le fake lit `size`, refuse une valeur hors de 0 à 4 (`50035`) et ne le rend pas. NetCord @92e737c n'a pas de propriété `Size`.
+- **Procédure** : `POST /channels/$CH1/messages` avec `flags` 32768 et une section dont l'accessoire est `{"type":11,"media":{"url":"https://example.com/a.png"},"size":4}`, puis un second envoi avec `"size":5`. Relever le corps de chaque réponse.
+- **Résultat attendu (fake)** : premier envoi 200, sans `size` dans l'accessoire rendu ; second envoi 400 `50035` au chemin `components.0.accessory.size`.
+- **Si différent** : si Discord rend `size`, l'ajouter au DTO de miniature (PAR-INT-03) ; aligner le code de champ du refus.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
