@@ -729,21 +729,18 @@ async Task SeedRemoveMember_Bot_HidesTheGuildUntilItIsAddedBack()
 
 ### Contexte
 
-Depuis M2-05, l'état garde les composants de tout message créé ou édité par une route ou une interaction, et une
-seule projection les rend. Seul un message seedé reste à « composants inconnus » : un clic sur lui n'est contrôlé
-par rien, et un test ne pose un bouton à cliquer qu'en passant par le REST du bot, qui entre dans
-`Recorded.Requests`. NetCord sait écrire ses composants : `IMessageComponentProperties` hérite du
-`IJsonSerializable<IMessageComponentProperties>` **public**, dont `WriteTo(Utf8JsonWriter)` passe par le contexte
-source-generated de NetCord (`NetCord/IJsonSerializable.cs`, `NetCord/Rest/ComponentProperties/IComponentProperties.cs`
-@ `92e737cb` ; présent dans le paquet 1.0.0-beta.30).
+Depuis M2-05, l'état garde les composants de tout message créé par une route ou une interaction ; seul un message
+seedé reste à « composants inconnus » : un clic sur lui n'est contrôlé par rien, et un bouton à cliquer ne se pose que
+par le REST du bot, journalisé. NetCord sait écrire ses composants sans réflexion : `IMessageComponentProperties`
+hérite du `IJsonSerializable<IMessageComponentProperties>` **public**, dont `WriteTo(Utf8JsonWriter)` passe par son
+contexte source-generated (`NetCord/Rest/ComponentProperties/IComponentProperties.cs` @ `92e737cb`, paquet 1.0.0-beta.30).
 
 ### Options
 
 Forme : **A** les types de NetCord (`IEnumerable<IMessageComponentProperties>`, ceux de `MessageProperties.Components`) ;
-**B** un modèle propre (`SeededButton`…), une vingtaine de types à tenir face à NetCord et à Discord ; **C** du JSON
-brut, illisible et sans garde ; **D** un seed par `MessageProperties`, qui ouvrirait d'un coup embeds, pièces jointes
-et mentions. Drapeau `IS_COMPONENTS_V2` : **F1** déduit des types du premier niveau ; **F2** une option booléenne ;
-**F3** une option `MessageFlags`.
+**B** un modèle propre, une vingtaine de types à tenir face à NetCord ; **C** du JSON brut, sans garde ; **D** un seed
+par `MessageProperties`, qui ouvrirait d'un coup embeds, pièces jointes et mentions. Drapeau `IS_COMPONENTS_V2` :
+**F1** déduit du premier niveau ; **F2** une option booléenne ; **F3** une option `MessageFlags`.
 
 ### Décision
 
@@ -751,79 +748,62 @@ et mentions. Drapeau `IS_COMPONENTS_V2` : **F1** déduit des types du premier ni
 trois poignées qui portent des messages (texte, vocal, DM).
 
 - **Sérialisation** : à l'appel, chaque composant s'écrit par son `WriteTo` public et l'état garde ce JSON, détaché,
-  comme pour un message envoyé : ni réflexion, ni contexte, ni DTO de plus (ADR 0006). Modifier ensuite les objets du
-  test ne change rien. Un menu posé au premier niveau est enveloppé dans sa rangée par NetCord, comme à l'envoi.
-- **Même contrôle que le REST** : le lecteur unique des routes juge la structure, en création, classique ou V2 ; ce
-  que M2-06 lui ajoute vaut pour le seed sans autre décision. Un seed plus permissif garderait des composants que le
-  bot n'a pas pu envoyer, et que NetCord relit. Le refus est une `ArgumentException` qui cite chaque erreur de champ
-  (chemin, code, message), avant toute écriture : les arguments seuls le décident (comme l'emoji de `Reaction`).
-- **`ComponentsV2`** pose `IS_COMPONENTS_V2`. Le drapeau est un état du message (lu dans `flags`, jamais retirable,
-  il fixe la règle des éditions suivantes) et ne se déduit pas : un message V2 peut n'avoir que des rangées. Sans
-  lui, un texte au premier niveau est refusé, comme la requête du bot. Avec lui : au moins un composant et un
-  `content` vide (`components/reference.mdx` : `content` n'a plus cours), sinon `ArgumentException`.
+  comme pour un message envoyé : ni réflexion, ni contexte, ni DTO de plus (ADR 0006). Un menu posé au premier niveau
+  est enveloppé dans sa rangée par NetCord, comme à l'envoi.
+- **Même contrôle que le REST** : le lecteur unique des routes juge la structure, en création ; ce que M2-06 lui
+  ajoute vaut pour le seed. Plus permissif, le seed garderait des composants que le bot n'a pas pu envoyer. Le refus
+  est une `ArgumentException` qui cite chaque erreur de champ, avant toute écriture : les arguments seuls le décident.
+- **`ComponentsV2`** pose `IS_COMPONENTS_V2` : un état du message (jamais retirable, il règle les éditions suivantes),
+  qui ne se déduit pas, un message V2 pouvant n'avoir que des rangées. Sans lui, un texte au premier niveau est
+  refusé. Avec lui : au moins un composant et un `content` vide (`resources/message.mdx`, Create Message :
+  « Providing `content` … will fail with a 400 BAD REQUEST »), sinon `ArgumentException`.
 - **Auteur : le bot seulement**, sinon `ArgumentException`. Chez Discord des composants viennent d'une application
-  ou d'un webhook (`resources/webhook.mdx` : « Application-owned webhooks can always send components… ») ; un compte
-  utilisateur n'en envoie pas, le seed ne crée pas d'autre bot, et un clic n'est accepté que sur un message de
-  l'application (ADR 0007). Webhooks : avec M4-REST-02.
-- **`id`** : ceux de M2-05, donnés dans l'ordre du document, parent avant enfants, sans reprendre un `id` que le test
-  a choisi (`Id` des types NetCord) ; champs et défauts rendus comme pour un message envoyé.
-- **Plus de « composants inconnus »** : tout message de l'état a une liste de composants. Sans l'option (ou vide),
-  comme pour un message système, elle est vide et rendue `components: []`. Cliquer un composant qu'un message n'a pas
-  est donc **refusé** pour tout message, seedé compris (`InvalidOperationException`) : la voie non contrôlée disparaît.
-- **Faits** : `MessageCreated`, qui porte composants et drapeau (puis `ChannelPinsUpdated` avec `Pinned`) ; la
-  Gateway les rend par la projection commune, sans cas propre au seed ; rien dans `Recorded.Requests`.
-- **Hors du seed** : composants d'un tiers ou d'un webhook, embeds, pièces jointes, autres drapeaux, édition des
-  composants d'un message seedé (le bot l'édite par REST).
-- *Rejeté* : B, C, D ; F1 (un texte oublié hors V2 passerait en silence) ; F3 (les autres bits ont des invariants que
-  le seed ne tient pas : éphémère hors du salon, `HAS_SNAPSHOT`, `LOADING`) ; un contrôle allégé.
+  ou d'un webhook (`resources/webhook.mdx` : « Application-owned webhooks can always send components… ») ; le seed ne
+  crée pas d'autre bot, et le fake n'accepte un clic que sur un message de l'application
+  (`CreateComponentInteraction`, [`interactions.md`](../technical/interactions.md)). Webhooks : M4-REST-02.
+- **`id`** : ceux de M2-05, dans l'ordre du document, parent avant enfants, sans reprendre un `id` choisi par le test.
+- **Plus de « composants inconnus »** : tout message de l'état a une liste de composants, vide sans l'option comme
+  pour un message système, et rendue `components: []`. Cliquer un composant qu'un message n'a pas est donc **refusé**
+  pour tout message, seedé compris (`InvalidOperationException`).
+- **Faits** : `MessageCreated`, rendu par la Gateway avec la projection commune ; rien dans `Recorded.Requests`.
+- **Hors du seed et rejeté** : composants d'un tiers ou d'un webhook, embeds, pièces jointes, autres drapeaux, édition
+  des composants d'un message seedé (le bot l'édite par REST) ; B, C, D ; F1 (un texte oublié hors V2 passerait en
+  silence) ; F3 (les autres bits ont des invariants que le seed ne tient pas : éphémère, `HAS_SNAPSHOT`, `LOADING`).
 
 ### API publique proposée
 
 ```csharp
 // SeededMessageOptions
 /// <summary>Gets the components of the message, as the bot would send them; <see langword="null"/> or empty for none.</summary>
-/// <remarks>Only a message authored by the fake's bot takes components. They are checked like the components of a REST
-/// request and stored as Discord returns them (generated <c>id</c>s, defaults).</remarks>
+/// <remarks>Only the fake's bot authors components; they are checked like a REST request's and stored as Discord returns them.</remarks>
 public IEnumerable<IMessageComponentProperties>? Components { get; init; }
-
 /// <summary>Gets whether the message has the <c>IS_COMPONENTS_V2</c> flag: it then needs components and an empty content.</summary>
 public bool ComponentsV2 { get; init; }
 
 // Message(content, authorId, id, options): unchanged signature, on the three handles
-/// <exception cref="ArgumentException">The components are not a structure Discord accepts, the author is not the bot,
-/// or <see cref="SeededMessageOptions.ComponentsV2"/> is set with a content or without components.</exception>
+/// <exception cref="ArgumentException">The components are not a structure Discord accepts, contain <see langword="null"/>
+/// or cannot be written by NetCord, the author is not the bot, or <see cref="SeededMessageOptions.ComponentsV2"/> is set
+/// with a content or without components.</exception>
 ```
 
 ```csharp
-async Task SeedMessage_WithAButton_IsClickedWithoutAnyRequestOfTheBot()
+async Task SeedMessage_WithAButton_OnlyThatButtonIsClickable()
 {
     await using var discord = FakeDiscord.Create();
     var guild = discord.Seed.Guild("Test");
-    var general = guild.TextChannel("general");
     var alice = guild.Member("alice");
-    var panel = general.Message("Ready?", discord.ApplicationId, options: new()
+    var panel = guild.TextChannel("general").Message("Ready?", discord.ApplicationId, options: new()
     {
         Components = [new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)])],
     });
-    Assert.Empty(discord.Recorded.Requests);                       // the seed is not a REST request
-
-    ButtonInteraction? click = null;
-    await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(i => { click = (ButtonInteraction)i; return Task.CompletedTask; });
-    Assert.Equal(2, click!.Data.Id);                               // the row took 1, its button 2
-    await Assert.ThrowsAsync<InvalidOperationException>(           // no such button on this message
+    await Assert.ThrowsAsync<InvalidOperationException>(           // "confirm" is clickable, "cancel" is not on this message
         () => discord.Interactions.Button("cancel", alice, panel).ExecuteAsync(_ => Task.CompletedTask));
-    Assert.Throws<ArgumentException>(                              // an empty row: refused like the bot's request
-        () => general.Message("x", discord.ApplicationId, options: new() { Components = [new ActionRowProperties()] }));
 }
 ```
 
 ### Conséquences
 
-- La surface publique du seed cite un type de NetCord de plus (`IMessageComponentProperties`, et par lui les
-  `…Properties` des composants) : ceux que le bot utilise déjà. Changement de comportement : un clic sur un message
-  seedé sans composant, toléré jusqu'ici, est refusé.
-- Parité : aucune ligne promue ni exclue ; les notes qui décrivent l'exception du message seedé (`interaction:3/button`,
-  `interaction:2/message`, `component:1`, `GET …/messages/{message_id}`) sont à réécrire par l'implémentation. Détail
-  et consignes : [`docs/technical/state.md`](../technical/state.md), « Seed », « À implémenter (M2-05C) ». Tâches :
-  implémentation (rest-implementer, après M2-06), puis XML docs de `discord.Interactions` et `interactions.md`
-  (interactions-implementer).
+- Changement de comportement : un clic sur un message seedé sans composant, toléré jusqu'ici, est refusé.
+- Parité : aucune ligne promue ni exclue ; les notes sur l'exception du message seedé sont à réécrire. Consignes :
+  [`docs/technical/state.md`](../technical/state.md), « À implémenter (M2-05C) ». Tâches : implémentation
+  (rest-implementer, après M2-06), puis `discord.Interactions` et `interactions.md` (interactions-implementer, M2-05E).

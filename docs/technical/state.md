@@ -1500,7 +1500,9 @@ Ordre, un seul refus rendu, rien lu de l'état (`fake.ApplicationId` se lit sans
    `component.WriteTo(writer)` (le `WriteTo` public de `IJsonSerializable<IMessageComponentProperties>` : NetCord
    écrit avec son propre contexte, le fake n'ajoute ni `JsonSerializable` ni DTO) ; lecture par
    `JsonElement.ParseValue` (valeur détachée, aucun `JsonDocument` à disposer). Une exception de NetCord pendant
-   l'écriture (un `CustomId` nul, par exemple) devient un refus qui la garde en `InnerException`.
+   l'écriture (une implémentation de `IMessageComponentProperties` propre au test dont le `WriteTo` lève ou laisse
+   un JSON incomplet, par exemple ; un `CustomId` nul, lui, s'écrit `"custom_id": null` et tombe à l'étape 7) devient
+   un refus qui la garde en `InnerException`.
 7. Contrôle : `ComponentValidation.ReadMessageComponents(root, "components", ComponentValidation.ModeOf(flags, creating: true), errors, out _)`,
    avec `flags` = `MessageComponents.ComponentsV2Flag` ou `0`. Le mode n'est donc jamais `null` : le premier niveau
    est jugé ici, comme pour un `POST`, et `MessageComponents.CheckTopLevel` (éditions) n'a rien à rejuger.
@@ -1534,8 +1536,11 @@ seed les ont lus avant) :
   `CreateMessageInput.Flags` porte déjà le drapeau. Les entrées d'**édition** (`EditMessageInput`,
   `InteractionMessageData`, entrée des routes à jeton) gardent leur `null`, qui veut dire « inchangés ».
 - `FindMessageComponentUnderLock` perd sa branche « composants non enregistrés » et rend toujours le composant ;
-  `ComponentInteractionData.ComponentId` devient un `int`, et `data.id` est toujours écrit.
-- `MessageComponents.HasAny` prend un `JsonElement` ; `MessageWire.ToResponse` écrit la liste stockée sans repli.
+  `ComponentInteractionData.ComponentId` **reste un `int?`**, désormais toujours renseigné (`data.id` est toujours
+  écrit) : le rendre non nul toucherait `Interactions/InteractionWire.cs`, hors du périmètre de la tâche (M2-05E).
+- `MessageComponents.HasAny` **garde son paramètre `JsonElement?`** : `MessageValidators` et les entrées d'édition lui
+  passent encore une liste absente (`null` = « non envoyée »). Seuls les appels sur un message stocké reçoivent
+  désormais une valeur non nulle. `MessageWire.ToResponse` écrit la liste stockée sans repli.
 - Commentaires et XML docs qui disent « `null` pour un message seedé » à réécrire : `Entities.cs`, `Snapshots.cs`,
   `FakeDiscordState.Messages.cs`, `FakeDiscordState.Interactions.cs`, `FakeDiscordState.ComponentInteractions.cs`,
   `State/ComponentInteractions.cs`, `MessageWire.cs`, `MessageResponses.cs` ; puis, dans ce fichier, « Messages, pins
@@ -1579,7 +1584,8 @@ n'en a pas »), `component:1` (« Manque : composants d'un message seedé ») ; 
 **Hors de la tâche** (périmètre de l'`interactions-implementer`, à lister dans « Tâches à créer ») : la XML doc de
 `FakeDiscordInteractions.Button` et des menus (« not recorded yet »), les passages d'`interactions.md` sur le
 message seedé (création d'une interaction de composant, « Composants d'un message », tableau des écarts, « À
-implémenter ») et la skill `fake-interaction`.
+implémenter »), la skill `fake-interaction`, et `ComponentInteractionData.ComponentId` rendu non nul avec sa lecture
+dans `Interactions/InteractionWire.cs` (M2-05E).
 
 ## Hypothèses et observations
 
