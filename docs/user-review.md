@@ -1299,6 +1299,22 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   4. Le message d'échec ne reprend pas le bloc d'état complet de l'interaction, car son formateur est interne au cœur et l'ADR 0008 exclut l'`InternalsVisibleTo`. Alternative : exposer publiquement ce formateur, ce qui demanderait un amendement.
 - **Réponse** : _(à remplir)_
 
+### UR-110 — Champs d'interaction des messages de réponse : `interaction` déprécié, modal, followups (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-15 (branche `feat/M2-15`, relecture APPROVE)
+- **Concerne** : `callback:4`, `interaction:5`, `rule:followups`, `field:message` ; `GET /channels/{channel_id}/messages/{message_id}`, `MESSAGE_CREATE` ; tests `InteractionMessageFieldsTests` ; `docs/technical/state.md` (messages d'une réponse d'interaction)
+- **Hypothèse / décision** : le message d'une réponse d'interaction (callbacks 4 et 5, followups) porte `webhook_id`, `application_id` et `interaction_metadata`, fixés à sa création. Trois points restent à confirmer :
+  1. L'objet déprécié `interaction` est écrit sur la réponse **et sur les followups** d'une commande, mais **pas** sur la réponse à un modal soumis depuis une commande. Les docs l'excluent pour les composants ; pour le modal, c'est une hypothèse.
+  2. Un modal soumis sans modal ouvert par une interaction du fake (`ModalSubmit(customId, user, channel)`) n'a pas de `triggering_interaction_metadata`. La spec exige pourtant ce champ : c'est un écart assumé, faute d'interaction d'ouverture.
+  3. Le `original_response_message_id` d'un followup qui suit un callback 6 ou 7 est l'ID du message du composant.
+- **Procédure** :
+  1. exécuter une commande slash qui répond (callback 4) puis envoie un followup, et lire les deux messages par `GET /channels/{id}/messages/{id}` ;
+  2. exécuter une commande qui ouvre un modal, le soumettre, répondre par un callback 4 et lire ce message (présence d'`interaction` et de `interaction_metadata.triggering_interaction_metadata`) ;
+  3. cliquer un bouton, répondre par un callback 6 puis un followup, et relever `interaction_metadata.original_response_message_id` du followup.
+- **Résultat attendu (fake)** : `interaction` présent aux étapes 1 (réponse et followup), absent à l'étape 2 ; `triggering_interaction_metadata` présent à l'étape 2 (modal ouvert par une interaction) ; à l'étape 3, l'ID du message du bouton.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-107 — `attachment://nom` sans pièce jointe de ce nom : laissé tel quel (`décision`)
