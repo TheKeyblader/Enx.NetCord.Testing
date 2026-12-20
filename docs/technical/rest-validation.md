@@ -158,8 +158,8 @@ nouveau qui est une conversion se termine par `_TYPE_COERCE` ou `_TYPE_CONVERT`,
 (`Rest/ComponentValidation.cs`), appelé par `MessageValidators.ValidateCreate`/`ValidateEdit` (`POST`/`PATCH
 …/messages`), `InteractionCallbackValidators.ReadMessage` (callbacks 4, 5 et 7, erreurs sous `data.components`) et
 `WebhookValidators.ReadMessage` (followup `POST /webhooks/{webhook_id}/{webhook_token}`, `PATCH …/messages/@original`
-et `…/{message_id}`), et, hors REST, par `SeedComponents.Read` (composants d'un message seedé, mode de création :
-`ModeOf(flags, creating: true)`, jamais `null`). C'est de la phase 1 : aucune lecture d'état, un refus est un `50035` qui s'ajoute aux autres
+et `…/{message_id}`), et, hors REST, par `SeedComponents.Read` (composants d'un message seedé, mode de
+création : `ModeOf(flags, creating: true)`, jamais `null`). C'est de la phase 1 : aucune lecture d'état, un refus est un `50035` qui s'ajoute aux autres
 erreurs de champ du corps ; rien n'est créé ni édité. Le lecteur rend les composants **normalisés**
 (`MessageComponents.Normalize`, `state.md`) ou `null` quand `components` est absent, `null` ou refusé.
 Ce que le drapeau **stocké** du message décide est jugé par l'état (phase 2, « Mode »).

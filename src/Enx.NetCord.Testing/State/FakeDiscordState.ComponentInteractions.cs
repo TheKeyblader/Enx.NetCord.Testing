@@ -12,11 +12,10 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Creates a message component interaction (a button click or a select menu choice) in one commit and publishes <see cref="InteractionCreated"/>.
     /// The message must exist and be the application's (only its messages carry its components); an ephemeral one only for the user it was shown
-    /// to. Its channel is the interaction's, checked with the user as for a command. When the state records the message's components (every
-    /// message a route or an interaction created or edited), the component is looked up by <c>custom_id</c>: it must exist, be of the requested
-    /// type and not be disabled, and a select menu's choice must fit <c>min_values</c>, <c>max_values</c>, its options (string) and
-    /// <c>channel_types</c> (channel). Every message has a list of components (empty for one that has none), so a component the message does not carry is refused. The chosen entities are resolved
-    /// in <c>data.resolved</c> as the options of a command; the message is sent in <c>message</c>.
+    /// to. Its channel is the interaction's, checked with the user as for a command. The component is looked up by <c>custom_id</c> in the
+    /// message's components (<c>[]</c> for a message without any, seeded or not): it must exist, be of the requested type and not be disabled,
+    /// and a select menu's choice must fit <c>min_values</c>, <c>max_values</c>, its options (string) and <c>channel_types</c> (channel).
+    /// The chosen entities are resolved in <c>data.resolved</c> as the options of a command; the message is sent in <c>message</c>.
     /// </summary>
     /// <param name="input">The click or choice.</param>
     /// <returns>Everything the payload is projected from.</returns>

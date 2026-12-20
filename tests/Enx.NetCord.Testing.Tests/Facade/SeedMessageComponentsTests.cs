@@ -109,6 +109,9 @@ public sealed class SeedMessageComponentsTests
 
         Assert.NotNull(result);
         Assert.Equal("confirm", received!.Data.CustomId);
+        var (_, payload) = discord.Interactions.Materialize(discord.Interactions.Button("confirm", alice, panel), InteractionDelivery.Direct);
+        using var document = JsonDocument.Parse(payload);
+        Assert.Equal(2, document.RootElement.GetProperty("data").GetProperty("id").GetInt32());
         Assert.Equal(panel, received.Message.Id);
         Assert.Contains("'cancel'", refused.Message, StringComparison.Ordinal);
         Assert.Contains("'confirm'", refused.Message, StringComparison.Ordinal);

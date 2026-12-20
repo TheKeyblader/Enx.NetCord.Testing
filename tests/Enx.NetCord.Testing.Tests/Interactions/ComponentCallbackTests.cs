@@ -252,12 +252,13 @@ public sealed class ComponentCallbackTests
                     }),
                     cancellationToken: Ct));
                 Assert.Equal(50006, refused.Error!.Code);
-                await i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = "Changed"), cancellationToken: Ct);
+                await i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = string.Empty), cancellationToken: Ct);
             },
             cancellationToken: Ct);
 
         Assert.Equal(50006, Assert.Single(result.RejectedCallbacks).ErrorCode);
-        Assert.Equal("Changed", result.Response!.Content);
+        Assert.Equal(string.Empty, result.Response!.Content);
+        Assert.Single(result.Response.Components);
     }
 
     [Fact]
