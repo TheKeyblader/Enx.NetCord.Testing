@@ -1519,9 +1519,8 @@ réordonnée (un fait), chaque refus du tableau (rien n'est écrit, aucun fait),
 `APPLICATION_COMMAND_PERMISSIONS_UPDATE` reçu par un vrai `GatewayClient` (aucun dans une guilde sans le bot).
 `Rest/Commands/CommandPermissionsRouteTests` : suppression et renommage de la commande effacent des permissions posées par
 le seed ; ses tests des faits et de la garde des 100 gardent l'appel d'état. `Conformance/Rest/CommandsConformanceTests`
-prépare ses lectures par le seed. `Gateway/GuildDispatchTests` et `Gateway/GatewayPumpTests` appellent encore
-l'opération d'état (cibles existantes) : leur migration vers le seed reste à faire (la couverture du dispatch par le seed
-public est dans `SeedCommandPermissionsTests`).
+prépare ses lectures par le seed. `Gateway/GuildDispatchTests` (dispatch sans intent) et `Gateway/GatewayPumpTests`
+(numérotation de la pompe) posent aussi leurs permissions par `guild.SetCommandPermissions`.
 
 ## Seed
 

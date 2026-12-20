@@ -688,7 +688,8 @@ brute avec `member` et mentions partiels, réponse citée, `tts` d'une mise à j
 de guilde et de DM, éphémères, shards), `ReactionDispatchTests`, `UserDispatchTests`, `GuildDispatchTests`
 (`GUILD_UPDATE` et cache, forme brute comparée à `GET /guilds/{guild_id}`, salon désigné supprimé sans ordre figé,
 départ du bot par REST et par le seed puis plus rien de la guilde, forme brute de `GUILD_DELETE`, intents,
-`APPLICATION_COMMAND_PERMISSIONS_UPDATE` sans intent), `MemberDispatchTests` (ajout, mise à jour, retrait et cache,
+`APPLICATION_COMMAND_PERMISSIONS_UPDATE` sans intent, permissions posées par `guild.SetCommandPermissions`),
+`MemberDispatchTests` (ajout, mise à jour, retrait et cache,
 formes brutes, arrivée du bot sans `GUILD_MEMBER_ADD`, `GUILD_MEMBERS` désactivé : seule la mise à jour du bot
 passe, guilde sans le bot), `RoleDispatchTests` (création, modification, suppression et cache, formes brutes,
 positions, rôle porté sans `GUILD_MEMBER_UPDATE`, intent), `BanDispatchTests` (ban d'un membre avec purge, re-ban,
