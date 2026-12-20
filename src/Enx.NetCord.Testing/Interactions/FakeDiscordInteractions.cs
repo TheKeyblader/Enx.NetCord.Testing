@@ -112,14 +112,16 @@ public sealed class FakeDiscordInteractions
     /// <summary>Describes a click on a button of a message.</summary>
     /// <remarks>
     /// <para>
-    /// The message must be one the application sent: an interaction response or a followup, or a message the bot sent through REST; an
-    /// ephemeral one only for the user it was shown to. Its channel gives the context, checked as for <see cref="SlashCommand"/>, and the payload
-    /// carries it in <c>message</c>; NetCord reads it in <c>ButtonInteraction.Message</c>, and the bot may update it
-    /// (<c>InteractionCallback.ModifyMessage</c>, <c>InteractionCallback.DeferredModifyMessage</c>).
+    /// The message must be one the application sent: an interaction response or a followup, a message the bot sent through the channel routes,
+    /// or a message seeded with the bot as its author; an ephemeral one only for the user it was shown to. Its channel gives the context, checked
+    /// as for <see cref="SlashCommand"/>, and the payload carries it in <c>message</c>; NetCord reads it in <c>ButtonInteraction.Message</c>, and
+    /// the bot may update it (<c>InteractionCallback.ModifyMessage</c>, <c>InteractionCallback.DeferredModifyMessage</c>).
     /// </para>
     /// <para>
-    /// When the fake knows the message's components (a message an interaction created or edited), the button must exist with this custom ID
-    /// and be enabled. The components of a message the bot sent through the channel routes are not recorded yet: such a click is not checked.
+    /// The fake keeps the components of every message, whichever way it was written (a seeded message gets them from
+    /// <see cref="SeededMessageOptions.Components"/>; without them it has none). The button is looked up by its custom ID at any depth (in an action row,
+    /// or in a container or as the accessory of a section of a Components V2 message): it must exist, be a button and not be disabled. The
+    /// payload's <c>data.id</c> is the <c>id</c> the message gives the button.
     /// </para>
     /// </remarks>
     /// <param name="customId">The custom ID of the button, 1 to 100 characters.</param>
@@ -135,9 +137,9 @@ public sealed class FakeDiscordInteractions
 
     /// <summary>Describes a choice in a string select of a message.</summary>
     /// <remarks>
-    /// The message is checked as for <see cref="Button"/>. When the fake knows the message's components, the select menu must exist, be enabled,
-    /// offer each value, and the number of values must be within its <c>min_values</c> and <c>max_values</c>. NetCord reads the values in
-    /// <c>StringMenuInteraction.Data.SelectedValues</c>.
+    /// The message and the component are checked as for <see cref="Button"/>: the select menu must exist with this custom ID, be a string select
+    /// and not be disabled; it must also offer each value, and the number of values must be within its <c>min_values</c> and <c>max_values</c>.
+    /// NetCord reads the values in <c>StringMenuInteraction.Data.SelectedValues</c>.
     /// </remarks>
     /// <param name="customId">The custom ID of the select menu, 1 to 100 characters.</param>
     /// <param name="user">The ID of the user who chooses.</param>
@@ -198,8 +200,8 @@ public sealed class FakeDiscordInteractions
 
     /// <summary>Describes a choice of channels in a channel select of a message.</summary>
     /// <remarks>
-    /// Checked as <see cref="StringMenu"/>; each channel must be a channel of the message's guild (in a DM, the DM itself) and, when the fake
-    /// knows the select menu, of one of its <c>channel_types</c>; resolved in <c>data.resolved.channels</c>.
+    /// Checked as <see cref="StringMenu"/> (without options); each channel must be a channel of the message's guild (in a DM, the DM itself) and,
+    /// when the select menu has <c>channel_types</c>, of one of them; resolved in <c>data.resolved.channels</c>.
     /// </remarks>
     /// <param name="customId">The custom ID of the select menu, 1 to 100 characters.</param>
     /// <param name="user">The ID of the user who chooses.</param>

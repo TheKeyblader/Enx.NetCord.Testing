@@ -111,13 +111,16 @@ nom contre les commandes visibles (5).
 existe (`_messages` ou `_ephemeralMessages`) ; son auteur est le bot (seuls les messages de
 l'application portent ses composants) ; un éphémère n'est cliqué que par son destinataire
 (`EphemeralRecipientUnderLock` : l'utilisateur de l'interaction dont il est la réponse ou un followup) ;
-2 et 3 sur **le salon du message** ; puis, si l'état garde les composants du message
-(`MessageEntity.Components` non `null`), `FindMessageComponentUnderLock` : composant trouvé par
-`custom_id` à toute profondeur (sinon le message liste les `custom_id` du message), du type demandé,
-non `disabled` ; pour un menu, nombre de valeurs dans `min_values`..`max_values` (1 par défaut), valeurs
-d'un menu de chaînes parmi ses `options` ; après la résolution, salons d'un menu de salons parmi ses
-`channel_types` (`CheckChannelTypes`). Seul un message **seedé** n'a pas de composants gardés
-(`Components` `null`) : aucun contrôle de composant, pas d'`id` de composant. Les entités choisies sont
+2 et 3 sur **le salon du message** ; puis `FindMessageComponentUnderLock`, pour **tout** message (l'état
+garde les composants de chacun, `[]` s'il n'en a aucun, seedé compris) : composant trouvé par
+`custom_id` à toute profondeur — rangées, conteneurs, sections (accessoire compris), labels — (sinon le
+message liste les `custom_id` du message, ou dit « it has no component » pour une liste vide), du type
+demandé, non `disabled` ; pour un menu, nombre de valeurs dans `min_values`..`max_values` (1 par défaut),
+valeurs d'un menu de chaînes parmi ses `options` ; après la résolution, salons d'un menu de salons parmi
+ses `channel_types` (`CheckChannelTypes`). L'`id` du composant trouvé devient
+`ComponentInteractionData.ComponentId` (`int`, jamais nul : toute liste stockée est normalisée, voir
+« Composants d'un message » ; un composant sans `id` serait un bug de l'état, `UnreachableException`).
+Les entités choisies sont
 résolues par `ResolveSelectedEntitiesUnderLock`, qui passe par `ResolveOptionsUnderLock` avec une
 option fictive par valeur (`User`, `Role`, `Mentionable`, `Channel`) : mêmes règles et mêmes
 messages d'erreur que les options.
@@ -231,7 +234,7 @@ les champs viennent de l'état :
 | `id`, `application_id`, `type`, `version` | ID alloué ; application du fake ; `2` pour une commande, `3` pour un composant, `4` pour une autocomplétion, `5` pour une soumission de modal ; `1` |
 | `token` | voir ci-dessus |
 | `data` (commande) | `id` (chaîne), `name`, `type` (1, 2 ou 3) ; `guild_id` pour une commande de guilde enregistrée, omis sinon ; `options` : feuilles, sous `SUB_COMMAND` puis `SUB_COMMAND_GROUP` si le chemin les nomme ; absent sans option (toujours pour `USER` et `MESSAGE`) ; `resolved` absent s'il est vide ; `target_id` pour `USER` et `MESSAGE` seulement |
-| `data` (composant) | `custom_id`, `component_type`, `id` = `id` **entier** du composant dans le message (omis si l'état ne garde pas les composants) ; `values` pour un menu (toujours, même vide ; ID en chaînes pour un menu d'entités), absent pour un bouton ; `resolved` des entités choisies |
+| `data` (composant) | `custom_id`, `component_type`, `id` = `id` **entier** du composant dans le message, toujours écrit (composant imbriqué dans un conteneur ou une section compris) ; `values` pour un menu (toujours, même vide ; ID en chaînes pour un menu d'entités), absent pour un bouton ; `resolved` des entités choisies |
 | `data` (modal) | `custom_id`, `components` (`InteractionModalComponentPayload` : `type`, `id`, et `component` d'un label, `components` d'une rangée, `custom_id` et `value` — chaîne pour un texte, chaîne ou `null` pour un `RadioGroup`, booléen pour une `Checkbox` — ou `values` — menus, `CheckboxGroup`, `FileUpload` (ID des pièces allouées, lus dans les options `Attachment` nommées par le champ) —) ; `resolved` des entités et des pièces jointes |
 | `message` | composant, ou modal ouvert depuis un composant : le message projeté par `MessageWire.ToResponse` (le JSON de `GET …/messages/{id}`, composants gardés compris), utilisateurs lus sous le verrou (`ResolvedMessage`) ; omis sinon |
 | `data.options[].focused` | `true` sur l'option tapée d'une autocomplétion, **omis** ailleurs ; sa `value` est la saisie, **chaîne JSON quel que soit le type** (hypothèse : l'exemple des docs ne montre qu'une chaîne) |
@@ -254,12 +257,15 @@ ne vient pas du payload (voir « `Interaction.Guild` »).
 
 ### Composants d'un message
 
-`MessageEntity.Components` (et `MessageSnapshot.Components`) : `JsonElement?` détaché, `[]` quand il n'y
-en a aucun. **Toutes les voies qui créent ou éditent un message les stockent** : routes de salon
+`MessageEntity.Components` (et `MessageSnapshot.Components`) : `JsonElement` détaché, jamais `null`, `[]`
+quand il n'y en a aucun. **Toutes les voies qui créent ou éditent un message les stockent** : routes de salon
 (`POST`/`PATCH /channels/{channel_id}/messages…`, lues par `MessageValidators.ValidateCreate`/`ValidateEdit`),
 callback 4 (`InteractionMessageData.Components`, sinon `[]`) et 5 (`[]`), callback 7 et éditions par jeton
-(remplacent si `components` est envoyé), followup (sinon `[]`). **Seul un message seedé** garde `null`
-(composants non enregistrés : aucun contrôle de composant, ni `id`).
+(remplacent si `components` est envoyé), followup (sinon `[]`), et le seed
+(`SeededMessageOptions.Components`/`ComponentsV2`, lus par le même lecteur ; sans option, `[]`) :
+[`state.md`](state.md), « Composants d'un message seedé ». Toute liste stockée est passée par
+`MessageComponents.Normalize` : chaque composant a un `id` non nul, que rend `data.id` d'une interaction de
+composant.
 
 Un seul lecteur, `ComponentValidation.ReadMessageComponents` (`Rest/ComponentValidation.cs`), appelé par
 `MessageValidators`, `InteractionCallbackValidators.ReadMessage` (erreurs sous `data.components…`) et
@@ -274,7 +280,11 @@ document (parent avant enfants) quand il est absent ou `0`, sans reprendre un `i
 `min_values`/`max_values` à 1 pour un menu qui ne les donne pas ; pour les types 1 à 8, seuls les champs
 du schéma `*ComponentResponse` de la spec (`ResponseFields`). Ordre des `id` et champs non renvoyés : à
 confirmer (UR-091). `MessageComponents.Enumerate`/`FindByCustomId` descendent par `components`,
-`component` et `accessory` (conteneurs V2 compris ; aucun test d'interaction : tâche proposée M2-06C, voir « À implémenter »).
+`component` et `accessory`, dans cet ordre (conteneurs V2 compris) : un bouton accessoire d'une section ou un
+menu dans une rangée d'un conteneur se clique comme dans un message classique, mêmes refus, et `data.id` est
+l'`id` du composant imbriqué (`Interactions/ComponentsV2InteractionTests`). Côté NetCord, un `ComponentContainer`
+expose la rangée d'un menu comme le menu lui-même (`StringMenu` dans `Components`) ; la rangée n'est visible que
+dans le JSON.
 
 Projection : **une seule**, `MessageWire.ToResponse`, qui écrit les composants gardés
 (`MessageComponentResponse`, enveloppe d'un `JsonElement` écrite telle quelle par son convertisseur). Elle
@@ -625,7 +635,7 @@ Aucun ne change une décision.
 | `Requests` de `InteractionResult` | « entrées de `Recorded.Requests` rattachées à l'interaction » | livré (M2-03B) ; le rattachement est précisé : callback par l'ID seul, routes à jeton par le jeton même expiré ; les routes de salon sur un message de l'interaction ne sont pas rattachées |
 | champs de `ModalSubmitRequest` autres que `WithText`/`WithValues` | renvoyés à M2-05 (« même schéma ») | `WithUsers`, `WithRoles`, `WithMentionables`, `WithChannels`, `WithFile`, `WithRadioGroup`, `WithCheckboxGroup`, `WithCheckbox` ; `ModalSubmit(opened)` exige un callback 9 accepté : à revoir (UR-090) |
 | `WithLocale` sur les types dérivés | `SlashCommandRequest`, `ModalSubmitRequest` | livré pour les deux ; les requêtes de composant rendent `InteractionRequest` (`WithLocale` de base) |
-| contrôle de composant « désactivé ou d'un autre type » (§ 1) | toujours | sur tout message dont l'état garde les composants (routes de salon et interactions) ; **pas pour un message seedé** (`Components` `null`) |
+| contrôle de composant « désactivé ou d'un autre type » (§ 1) | toujours | conforme : sur tout message (routes de salon, interactions, seed), à toute profondeur d'un message V2 |
 | contenu du callback 7 (§ 5, « contenu dépendant de l'état ») | l'ADR ne liste aucun refus pour une pièce jointe « conservée » que le message n'a pas | **non livré** : la roadmap (M2-05) demandait ce refus ; le fake **ignore** l'ID inconnu, comme les éditions par salon et par jeton (une seule règle pour les trois éditions) ; seul le message vidé est refusé (`50006`). À confirmer (UR-091) |
 | Validation contre le registre (§ 1) | « sans commande visible, la commande est *ad hoc* » ; options, types, requises, choix, bornes | livrée (M2-11). « Sans commande visible » est lu au sens strict : **aucune** commande visible, tous types confondus (une commande d'un autre type rend le nom inconnu ; une commande de la guilde A invoquée dans la guilde B sans commande est *ad hoc*) : à revoir (UR-101) ; une globale enregistrée mais inutilisable dans ce contexte (`contexts`, `dm_permission`) est refusée avec un message propre plutôt que comptée comme absente (UR-102) ; ajouts hors de la liste de l'ADR : chemin de sous-commande, `channel_types`, `autocomplete` de l'option tapée, `data.guild_id` ; non appliqués : `default_member_permissions`, permissions de commandes, `nsfw` (M2-11B), `integration_types` (M2-13) : à revoir (UR-102) |
 
@@ -669,17 +679,13 @@ Aucun ne change une décision.
 
 ## À implémenter
 
-- **Seed** : une option de composants pour un message seedé (`Components` ne serait plus jamais `null`,
-  et toute requête de composant serait contrôlée) ; à rattacher à M1-REST-03D ou au seed. Les contrôles
-  et le rendu des Components V2 (M2-06, livré) sont décrits dans [`rest-validation.md`](rest-validation.md),
-  « Composants des messages ».
-- **Interaction de composant sur un message V2 (tâche proposée M2-06C)** : la recherche du `custom_id` à
-  toute profondeur (`MessageComponents.FindByCustomId` : rangées, conteneurs, sections, labels, appelée par
-  `FakeDiscordState.ComponentInteractions.cs`) est codée, mais aucun test d'interaction ne vise un bouton ou
-  un menu rangé dans un conteneur ou une section d'un message `IS_COMPONENTS_V2`.
 - **Visibilité par permissions (tâche proposée M2-11B)** : `default_member_permissions` et
-  permissions de commandes (`SetCommandPermissions` : utilisateur, rôle, `@everyone`, salon, « tous les
-  salons » = guilde − 1, ID de l'application pour les défauts ; administrateur toujours admis) masquant
+  permissions de commandes, posées par REST ou par le seed public `guild.SetCommandPermissions`
+  (`SetCommandPermissions(commandId, permissions)` d'une guilde seedée,
+  [amendement 04J de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04j--permissions-de-commande-posées-par-le-seed),
+  M2-07D) : utilisateur, rôle,
+  `@everyone`, salon, « tous les salons » = guilde − 1, ID de l'application pour les défauts ;
+  administrateur toujours admis ; masquant
   une commande à l'invocateur ⇒ `InvalidOperationException` dans `ResolveInvokedCommandUnderLock` ; `nsfw`
   (salon age-restricted). **M2-13** : installation par l'utilisateur (`integration_types`, contexte
   `PRIVATE_CHANNEL`, à brancher sur `IsGlobalCommandUsable`).

@@ -69,9 +69,12 @@ internal sealed record CreateModalSubmitInput(
 /// <summary>The <c>data</c> of a message component interaction.</summary>
 /// <param name="CustomId">The <c>custom_id</c> of the component.</param>
 /// <param name="ComponentType">The component type.</param>
-/// <param name="ComponentId">The <c>id</c> of the component in the message (always set: the state refuses a component the message does not carry; the type stays nullable until M2-05F).</param>
+/// <param name="ComponentId">
+/// The <c>id</c> of the component in the message, never zero: the state refuses a component the message does not carry, and every component list
+/// it stores is normalized (<see cref="MessageComponents.Normalize"/> gives each component an <c>id</c>), whichever way the message was written.
+/// </param>
 /// <param name="Values">The chosen values of a select menu (snowflake strings for an entity select), empty for a button.</param>
-internal sealed record ComponentInteractionData(string CustomId, int ComponentType, int? ComponentId, ImmutableArray<string> Values);
+internal sealed record ComponentInteractionData(string CustomId, int ComponentType, int ComponentId, ImmutableArray<string> Values);
 
 /// <summary>
 /// A component of a submitted modal (<c>components/reference.mdx</c>, "Interaction Response Structure" of each component): a label and its

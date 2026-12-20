@@ -79,9 +79,10 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
   `keepAllFields: true` seulement pour lire un modal. **Une seule projection de message** :
   `MessageWire.ToResponse` (composants gardés compris) pour tout chemin (`GET`, dispatchs, payload,
   `resolved.messages`, `resource.message`, routes à jeton, `InteractionResult`) ; ne jamais ajouter
-  une seconde projection ni de post-traitement. `MessageEntity.Components` `null` = non enregistré
-  (seul un message seedé : pas de contrôle), `[]` = aucun. Détail : `interactions.md`, « Composants
-  d'un message ».
+  une seconde projection ni de post-traitement. `MessageEntity.Components` n'est **jamais** `null`
+  (`[]` = aucun, seed compris) et toute liste stockée est normalisée : un composant trouvé a toujours un
+  `id`, d'où `ComponentInteractionData.ComponentId` en `int` (ne jamais réintroduire un `id` facultatif ni
+  un message « non contrôlé »). Détail : `interactions.md`, « Composants d'un message ».
 - Payload : DTO internes de `Serialization/InteractionPayloads.cs`, champs facultatifs du
   contexte **omis** (pas `null`) ; `value` d'option par `InteractionOptionValue` + convertisseur
   fermé. Les projections partagées (`UserWire.ToUser`, `RoleWire.ToRole`, `MessageWire.CdnHost`)
@@ -190,8 +191,13 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
   - Une guilde seedée a un propriétaire créé par le seed (membre) : `Guild.UserCount` d'une guilde seedée avec
     deux membres vaut 4 (propriétaire, bot, deux membres) ; `Guild.Users` n'a que le bot (sans `GUILD_PRESENCES`).
   - Tests de composant : créer le message par une réponse d'interaction
-    (`ComponentInteractionTests.PanelAsync`) ou par `SendMessageAsync`, pas par le seed, dont les
-    composants ne sont pas enregistrés (aucun contrôle).
+    (`ComponentInteractionTests.PanelAsync`, un `POST …/callback` au journal), par `SendMessageAsync`, ou par
+    le seed (`channel.Message(content, discord.ApplicationId, options: new SeededMessageOptions { Components = … })`,
+    rien au journal ; `ComponentsV2 = true` et contenu vide pour un message V2) : les trois sont contrôlés pareil.
+  - Message V2 côté NetCord : `ComponentContainer.Components` expose la rangée d'un menu comme le **menu**
+    lui-même (`StringMenu`, pas `ActionRow`) ; pour prouver la rangée et son `id`, lire le JSON
+    (`Materialize`). `ComponentSection.Accessory` est le bouton (`Button`). Exemples :
+    `Interactions/ComponentsV2InteractionTests`.
 - Messages d'interaction : un éphémère vit **hors de `_messages`** (`_ephemeralMessages`), sa place
   est fixée à la création ; ne l'exposer à aucune route de salon. Le seul retrait d'un salon est
   `RemoveChannelUnderLock`. Détail : `state.md`, « Éphémères ».
@@ -236,8 +242,8 @@ Modèle, cycle de vie et consignes : `services.md` (livré : M2-08, M2-09, M2-14
   `Context.Guild` n'existe que sur les contextes Gateway ; un module `Http…` lit `Context.Interaction.Guild`
   (`null`).
   Composants : panneau créé par `ComponentInteractionTests.PanelAsync` (internal, réponse directe en
-  Gateway : compte pour **un** `POST …/callback` dans le journal) ou par une commande du harnais, jamais
-  par le seed ; flux de modal par `discord.Interactions.ModalSubmit(clic.Interaction)` sur le résultat du
+  Gateway : compte pour **un** `POST …/callback` dans le journal), par une commande du harnais, ou par le
+  seed (`SeededMessageOptions.Components`, rien au journal) ; flux de modal par `discord.Interactions.ModalSubmit(clic.Interaction)` sur le résultat du
   clic exécuté par le harnais.
 - Assertions du package (`Assertions/`, namespace racine) : elles n'utilisent que l'API publique du
   cœur (échec = `new FakeDiscordAssertionException(message, inner)` ; les formateurs du cœur restent

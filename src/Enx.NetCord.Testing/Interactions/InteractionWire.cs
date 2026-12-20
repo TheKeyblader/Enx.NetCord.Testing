@@ -90,7 +90,7 @@ internal static class InteractionWire
             {
                 CustomId = component.CustomId,
                 ComponentType = component.ComponentType,
-                Id = component.ComponentId is { } componentId ? InteractionOptionValue.OfInteger(componentId) : null,
+                Id = InteractionOptionValue.OfInteger(component.ComponentId),
                 Values = component.ComponentType == MessageComponents.Button ? null : [.. component.Values],
                 Resolved = ToResolved(creation, applicationId),
             };
