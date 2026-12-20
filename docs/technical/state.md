@@ -315,8 +315,11 @@ jouent que si l'horloge avance, ou par `RestEffect.Delay`.
   auquel on répond) et `ResolveMessageUnderLock` (`resolved.messages`, message source d'un composant).
   Projection : `MessageWire.ToResponse` (« Sérialisation », [`rest-pipeline.md`](rest-pipeline.md)) ; le
   dispatch Gateway recopie les propriétés du JSON REST, il les porte donc sans code propre.
-  **Non fait** : `message_reference` / `referenced_message` pointant vers la cible de la réponse à une
-  commande de message (`message.mdx`, `target_message_id`), hors du périmètre de M2-15.
+  **Non fait** (suite M2-15B) : `message_reference` / `referenced_message` pointant vers la cible de la réponse
+  à une commande de message (`message.mdx`, `target_message_id`), et `message_reference` de la réponse à un
+  composant, qui remplace l'`interaction` dépréciée (`receiving-and-responding.mdx`, encadré Info de
+  « Message Interaction Object ») ; `member` partiel de l'`interaction` dépréciée en guilde (docs : `member?`),
+  que `MessageWire` ne peut pas lire (il ne reçoit que `findUser`).
 
 ### Éphémères
 

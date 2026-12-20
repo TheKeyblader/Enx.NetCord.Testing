@@ -79,6 +79,26 @@ public sealed class InteractionMessageFieldsTests
 
     [Fact]
     [Parity("callback:4")]
+    public async Task SendResponse_MessageInADm_WritesTheNoGuildInstallOwnerAndTheDeprecatedUser()
+    {
+        await using var discord = FakeDiscord.Create();
+        var alice = discord.Seed.User("alice");
+        var dm = discord.Seed.DMChannel(alice);
+        using var rest = discord.CreateRestClient();
+
+        var result = await discord.Interactions.SlashCommand("ping", alice, dm.Id).ExecuteAsync(
+            i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct), cancellationToken: Ct);
+
+        // No guild: the owner of the install is "0", as the interaction payload writes it.
+        var read = await rest.GetMessageAsync(dm.Id, result.Response!.Id, cancellationToken: Ct);
+        Assert.Equal(0UL, read.InteractionMetadata!.AuthorizingIntegrationOwners[ApplicationIntegrationType.GuildInstall]);
+        var raw = Assert.Single(discord.Recorded.Requests, r => r.Method == "GET").ResponseBody!.Value;
+        Assert.Equal("0", raw.GetProperty("interaction_metadata").GetProperty("authorizing_integration_owners").GetProperty("0").GetString());
+        Assert.Equal(Id(alice), raw.GetProperty("interaction").GetProperty("user").GetProperty("id").GetString());
+    }
+
+    [Fact]
+    [Parity("callback:4")]
     [Parity("rule:ephemeral")]
     public async Task SendResponse_EphemeralMessage_CarriesTheSameFieldsOutOfTheChannel()
     {
@@ -159,6 +179,7 @@ public sealed class InteractionMessageFieldsTests
 
     [Fact]
     [Parity("callback:4")]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}")]
     public async Task GetMessage_OrdinaryBotMessage_HasNoInteractionFields()
     {
         await using var discord = FakeDiscord.Create();

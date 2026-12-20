@@ -883,10 +883,10 @@ internal sealed partial class FakeDiscordState
     /// </summary>
     private MessageInteractionValue MessageInteractionUnderLock(InteractionSnapshot interaction, ulong botId, ulong? originalResponseMessageId)
     {
-        var metadata = InteractionMetadataUnderLock(interaction) with { OriginalResponseMessageId = originalResponseMessageId };
+        var metadata = InteractionMetadataOf(interaction) with { OriginalResponseMessageId = originalResponseMessageId };
         if (interaction.OpenedInteractionId is { } openedId && _interactions.TryGetValue(openedId, out var opened))
         {
-            metadata = metadata with { Triggering = InteractionMetadataUnderLock(opened.Snapshot) };
+            metadata = metadata with { Triggering = InteractionMetadataOf(opened.Snapshot) };
         }
 
         return new MessageInteractionValue(botId, metadata)
@@ -898,7 +898,7 @@ internal sealed partial class FakeDiscordState
         };
     }
 
-    private static InteractionMetadataValue InteractionMetadataUnderLock(InteractionSnapshot interaction)
+    private static InteractionMetadataValue InteractionMetadataOf(InteractionSnapshot interaction)
         => new(interaction.Id, interaction.Type, interaction.UserId, interaction.GuildId)
         {
             TargetUserId = interaction is { Type: InteractionKind.ApplicationCommand, CommandType: UserCommandType } ? interaction.TargetId : null,
