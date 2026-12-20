@@ -1427,6 +1427,118 @@ commande ; les faits `ApplicationCommandCreated`, `ApplicationCommandUpdated`, `
 Hypothèses (codes de champ, statuts de `30032`/`30034`, fenêtre glissante, comptage d'un `value` numérique) :
 UR-048 et UR-051.
 
+### À implémenter (M2-07D) : permissions de commande par le seed
+
+Décision : [amendement 04J de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04j--permissions-de-commande-posées-par-le-seed)
+(à implémenter une fois l'amendement accepté). Rien n'est livré : `SetCommandPermissions` n'est appelée que par des
+tests, par `InternalsVisibleTo`, et ne contrôle pas les cibles des overwrites.
+
+**Surface publique** (`Seed/SeededGuild.cs`) :
+`public void SetCommandPermissions(ulong commandId, IEnumerable<ApplicationCommandGuildPermissionProperties> permissions)`,
+avec la XML doc de l'amendement, complétée (`permissions`, `ArgumentNullException`, `ObjectDisposedException`, « Nothing
+is written » sur un refus). Les deux types viennent de
+NetCord (`NetCord.Rest.ApplicationCommandGuildPermissionProperties`, `NetCord.ApplicationCommandGuildPermissionType`) :
+le seed ne lit que leurs propriétés `Id`, `Type` et `Permission`, sans sérialisation ni DTO de plus.
+
+**`SeedGuard.SetCommandPermissions(fake, guildId, commandId, permissions)`**, un seul refus rendu, dans cet ordre :
+
+1. `ArgumentNullException.ThrowIfNull(permissions)`.
+2. L'énumérable est parcouru **une fois** et converti en `ImmutableArray<CommandPermissionEntry>`
+   (`new(p.Id, (int)p.Type, p.Permission)`), sans rien lire de l'état. Refus, dès l'élément fautif : élément `null` ;
+   `Type` autre que `Role`, `User`, `Channel` (comparaison aux trois valeurs, sans `Enum.IsDefined`) ; couple
+   (`Type`, `Id`) déjà vu ; 101ᵉ élément (`FakeDiscordState.MaxCommandPermissions`), sans énumérer la suite.
+3. `fake.ThrowIfDisposed()`.
+4. `fake.State.SetCommandPermissions(StateCaller.Fixture, fake.ApplicationId, guildId, commandId, entries)` ; un refus
+   devient une `InvalidOperationException` (tableau ci-dessous), par un `switch` sur `Failure.Kind` avant `Unwrap`,
+   comme `BanUser`.
+
+L'unicité porte sur le **couple** (type, ID), pas sur l'ID : avec l'horloge figée les IDs se suivent, et l'utilisateur
+créé juste avant une guilde a l'ID `guildId - 1`, qui est aussi la constante « tous les salons ». Les deux overwrites
+sont alors légitimes dans une même liste (`ApplicationCommandGuildPermissions.Permissions` de NetCord, un dictionnaire
+par ID, lèverait à la lecture : limite de NetCord, pas du fake).
+
+| Refus | Exception | Message |
+| --- | --- | --- |
+| élément `null` | `ArgumentException` (`permissions`) | « The permission overwrites of a command cannot contain null. » |
+| type hors des trois valeurs | `ArgumentException` (`permissions`) | « Permission overwrite {id} has the undefined type {type}: use Role, User or Channel. » |
+| couple (type, ID) en double | `ArgumentException` (`permissions`) | « Permission overwrite {type} {id} is given twice: a command has one overwrite per role, user or channel. » |
+| plus de 100 | `ArgumentException` (`permissions`) | « A command has at most 100 permission overwrites. » (le texte de l'état) |
+| guilde disparue (`UnknownGuild`) | `InvalidOperationException` | description générique de `Unwrap` |
+| commande (`UnknownApplicationCommand`) | `InvalidOperationException` | « Command {commandId} is neither a command of guild {guildId}, nor a global command, nor the application ID ({applicationId}). » |
+| rôle (`UnknownRole`) | `InvalidOperationException` | « Role {id} is not a role of guild {guildId}: a role overwrite names one of its roles, or {guildId} for @everyone. » |
+| utilisateur (`UnknownUser`) | `InvalidOperationException` | description générique de `Unwrap` (« User {id} does not exist in this fake. ») |
+| salon (`UnknownChannel`) | `InvalidOperationException` | « Channel {id} is not a channel of guild {guildId}: a channel overwrite names one of its channels, or {guildId - 1} for all channels. » |
+
+**État** (`FakeDiscordState.Commands.cs`, `SetCommandPermissions`) : après `ResolvePermissionTarget`, sous le verrou et
+avant toute écriture, un contrôle nouveau des cibles, pour tout appelant, qui rend le **premier** refus dans l'ordre de
+la liste. Aucun `StateFailureKind`, aucun fait de plus ; `ResourceId` est l'ID de la cible.
+
+```csharp
+// Null when every overwrite names something of the guild; else UnknownRole, UnknownUser or UnknownChannel, with the ID of the first one that does not.
+private StateFailure? CheckPermissionEntriesUnderLock(ulong guildId, ImmutableArray<CommandPermissionEntry> permissions);
+```
+
+| `Type` | Accepté | Sinon |
+| --- | --- | --- |
+| 1, rôle | un rôle de `_roles` dont `GuildId` est la guilde ; `guildId` est donc `@everyone`, sans cas particulier | `UnknownRole` |
+| 2, utilisateur | un utilisateur de `_users`, membre ou non, bot compris | `UnknownUser` |
+| 3, salon | `guildId - 1` (« tous les salons », **avant** toute recherche : la constante l'emporte sur un salon qui aurait cet ID) ; sinon un salon de `_channels` dont `GuildId` est la guilde, de tout type, catégorie comprise | `UnknownChannel` |
+
+Le reste de l'opération ne change pas : la commande visée est une commande de la guilde, une commande globale ou
+l'ID de l'application (`ResolvePermissionTarget`) ; avec `Fixture`, `CheckCommandScope` accepte une guilde sans le bot ;
+une liste égale à l'existante, **dans le même ordre**, ne publie rien, toute autre publie un
+`CommandPermissionsUpdated` (une liste vidée aussi, avec `Permissions` vide) ; aucun ID n'est alloué. La garde des
+100 overwrites de l'état reste, pour ses appelants internes.
+
+**Rien à changer** dans `Rest/Routes/Commands/` (les deux `GET` lisent déjà ces valeurs, le `PUT` reste 403 `20001`) ni
+dans `Gateway/Dispatch/CommandDispatches.cs` (le fait est déjà rendu, sans intent, filtré par l'adhésion et le shard :
+dans une guilde sans le bot, rien n'est dispatché).
+
+**Ce que l'état ne fait pas** : retirer un overwrite quand son rôle ou son salon est supprimé, ou quand son utilisateur
+quitte la guilde (non documenté ; l'overwrite reste et se relit par `GET`) ; retirer les permissions au départ du bot
+(l'installation n'est pas modélisée : M2-13) ; masquer une commande à un invocateur (M2-11B, qui lira ces overwrites
+et ignorera celui dont la cible n'existe plus).
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| forme de l'API (`SetCommandPermissions` sur `SeededGuild`, type de NetCord, cibles contrôlées, guilde sans le bot acceptée) | décision à valider | UR à attribuer (M2-07C) |
+| un overwrite survit à la suppression de sa cible ; `APPLICATION_COMMAND_PERMISSIONS_UPDATE` porte la liste entière, vide quand tout est retiré | hypothèse | UR à attribuer (M2-07C) |
+
+**Tests attendus** (`Facade/SeedCommandPermissionsTests`, sauf mention) :
+
+- overwrites de rôle, d'utilisateur et de salon relus par `GetApplicationCommandGuildPermissionsAsync`, dans l'ordre
+  donné en JSON brut ; `Recorded.Requests` sans entrée de plus ; l'ID suivant du générateur inchangé ;
+- les deux constantes (`guild.Id` en rôle, `guild.Id - 1` en salon) ; commande globale ; `discord.ApplicationId` comme
+  commande ; `GetApplicationCommandsGuildPermissionsAsync` liste les commandes qui ont des overwrites ;
+- remplacement (une seconde liste efface la première), liste vide (la commande quitte la liste de la guilde), liste
+  identique (aucun fait), même liste réordonnée (un fait) ;
+- chaque refus du tableau : rien n'est écrit, aucun fait ; commande d'une **autre guilde** ; rôle et salon d'une autre
+  guilde ; ID de rôle passé en `User` ; `guild.Id` en `Channel` et `guild.Id - 1` en `Role` refusés ; 100 acceptés,
+  101 refusés ; même ID sous deux types accepté (guilde et utilisateur d'ID explicites, l'utilisateur ayant
+  `guild.Id - 1`) ;
+- détachement : modifier un `ApplicationCommandGuildPermissionProperties` après l'appel ne change pas l'état ; un
+  énumérable paresseux n'est parcouru qu'une fois ; fake fermé ⇒ `ObjectDisposedException` ;
+- guilde `withBot: false` : accepté, `GET` ⇒ `50001`, puis lisible après `guild.Member(discord.ApplicationId)` ;
+- `Gateway/GuildDispatchTests` : le dispatch est reçu après l'appel **public**, et aucun dans une guilde sans le bot ;
+- `Rest/Commands/CommandPermissionsRouteTests` : renommer ou supprimer la commande efface des permissions posées par
+  le seed.
+
+**Migration des tests** : `CommandPermissionsRouteTests.Arrange`, `GuildDispatchTests`, `GatewayPumpTests` et
+`Conformance/Rest/CommandsConformanceTests` passent par `guild.SetCommandPermissions` quand ils préparent une lecture ou
+un dispatch ; les tests de l'opération elle-même (faits, garde des 100) gardent l'appel interne. Tous doivent viser des
+cibles qui existent.
+
+**À réécrire à la livraison** : dans cette section, les puces « Permissions » et « Une route sans chemin de succès »
+(« atteignable par `SeededGuild.SetCommandPermissions` ») et ce bloc, remplacé par la description de ce qui est livré ;
+une ligne `SeededGuild.SetCommandPermissions` au tableau de « Seed » et ses messages à celui de `SeedGuard` ; les XML
+docs de `SetCommandPermissions` et de `CommandRoutes` ; la skill `fake-rest-endpoint` (« route OAuth2 only »).
+**Parité** : aucun statut ne change ; notes à réécrire dans `rest.md` (les deux `GET` et le `PUT` de permissions :
+« par l'opération d'état `SetCommandPermissions` (test) ») et dans `gateway.md`
+(`APPLICATION_COMMAND_PERMISSIONS_UPDATE` : « seul un test les change »).
+
+**Hors de la tâche** (périmètre de l'`interactions-implementer`, à lister dans « Tâches à créer ») : le renvoi de
+[`interactions.md`](interactions.md), « À implémenter », qui nomme l'opération interne pour M2-11B.
+
 ## Seed
 
 Types publics : `DiscordSeed` (`FakeDiscord.Seed`), `SeededGuild`, `SeededCategory`, `SeededTextChannel`
@@ -1698,6 +1810,7 @@ Aucun ne change une décision.
 | M2-13 | installations d'application (utilisateur, application sans bot) : deux états seulement sont représentables (bot membre ou non) ; `withBot` décrit l'adhésion de l'utilisateur bot, pas l'installation |
 | M1-ADR-04G | autres gestes de tiers par le seed (édition par l'auteur, saisie en cours, renommer ou supprimer un emoji ou un sticker) |
 | M4-REST-04A, M4-REST-04 | emojis personnalisés (guilde, application), stickers de guilde, existence de l'emoji d'une réaction : voir « Emojis et stickers » |
+| M2-07D | permissions de commande posées par le seed : `SeededGuild.SetCommandPermissions` (amendement 04J de l'ADR 0004) ; aujourd'hui seule l'opération interne `SetCommandPermissions` les pose, sans contrôler les cibles des overwrites ; consignes : « Commandes d'application », « À implémenter (M2-07D) » |
 
 ## Tests
 

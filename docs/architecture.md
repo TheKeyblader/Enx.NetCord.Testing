@@ -55,7 +55,8 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
 
 - Décisions : [ADR 0004](adr/0004-fake-discord-public-api.md) et ses amendements (adhésion du bot,
   propriétaire, ban, pin, retrait d'un membre ; 04I, accepté : composants d'un message seedé, écrits avec
-  les types de NetCord et contrôlés comme ceux d'une requête, à implémenter, M2-05C),
+  les types de NetCord et contrôlés comme ceux d'une requête, à implémenter, M2-05C ; 04J, proposé :
+  permissions d'une commande dans une guilde posées par `guild.SetCommandPermissions`, à implémenter, M2-07D),
   [ADR 0013](adr/0013-channel-hierarchy-and-types.md) § 6 (poignées de salons),
   [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md) § 3 (DM, group DM),
   [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 5 (emojis, stickers ; acceptée, à implémenter).
