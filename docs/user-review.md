@@ -1291,7 +1291,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert
 - **Origine** : M2-14D, [amendement 12C de l'ADR 0012](adr/0012-agnostic-assertions.md) « Accepté » (branche `feat/M2-14C`) ; suite d'UR-100
-- **Concerne** : `ServiceExecutionResultAssertions` (API publique, à implémenter en M2-14E) ; `services:execution-result` ; `docs/technical/services.md` ; sample M2-T-01C
+- **Concerne** : `ServiceExecutionResultAssertions` (API publique, livrée par M2-14E, merge `ace20b1` ; tests `ServiceExecutionResultAssertionsTests`) ; `services:execution-result` ; `docs/technical/services.md` ; sample M2-T-01C
 - **Hypothèse / décision** : trois méthodes, `ShouldHaveSucceeded()`, `ShouldHaveFailed()` et `ShouldHaveFailed<TFailResult>()`, acceptées sans tour de validation, car elles restent dans le cadre d'UR-100. Quatre choix d'ergonomie sont révisables :
   1. `ShouldHaveSucceeded()` rend `result.Interaction`, ce qui permet d'enchaîner les assertions de 12B (`result.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(…)`). Alternatives : rendre le `ServiceExecutionResult`, ou ne rien rendre.
   2. Une surcharge non générique `ShouldHaveFailed()` (tout `IFailResult`) s'ajoute aux deux méthodes nommées par UR-100. Alternative : n'avoir que `ShouldHaveFailed<IFailResult>()`.
