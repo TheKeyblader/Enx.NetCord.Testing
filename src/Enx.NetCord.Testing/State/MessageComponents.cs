@@ -28,8 +28,9 @@ internal readonly record struct ComponentsRefusal(int Count, int Max, EquatableA
 /// it (<c>components/reference.mdx</c>, "Anatomy of a Component"): every component gets an <c>id</c>, generated in document order (a parent
 /// before its children) when it is absent or <c>0</c>, never reusing an <c>id</c> the message already has; a select menu without
 /// <c>min_values</c> or <c>max_values</c> gets their default, 1; an action row, a button, a text input or a select menu keeps only the fields
-/// of its response schema. Nothing else is modeled or checked (<c>component:validation</c>, M2-06): the fake reads a component by its
-/// <c>custom_id</c> to check a component interaction against the message.
+/// of its response schema; the Components V2 types get the fields and defaults of theirs, and their media items are completed by
+/// <see cref="ResolveMedia"/> when the state writes them (M2-06). The structure rules live in <c>ComponentValidation</c>; the fake reads a
+/// component by its <c>custom_id</c> to check a component interaction against the message.
 /// </summary>
 internal static class MessageComponents
 {

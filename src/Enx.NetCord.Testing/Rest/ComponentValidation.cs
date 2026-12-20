@@ -31,8 +31,10 @@ internal enum ComponentMode
 /// (<c>UNION_TYPE_CHOICES</c>, <c>COMPONENT_LAYOUT_WIDTH_EXCEEDED</c>…) are hypotheses listed in <c>docs/technical/rest-validation.md</c>.
 /// </para>
 /// <para>
-/// Not judged (M2-06): the fields of the V2 types 11 to 14 and 17 beyond their <c>id</c> and nesting, <c>content</c> and <c>embeds</c> next to
-/// <c>IS_COMPONENTS_V2</c>, the options of a string select against <c>min_values</c> and <c>max_values</c>, duplicate option values.
+/// Also judged (M2-06): the fields of the V2 types 11 to 14 and 17 (media items, gallery size, separator spacing, file references), the
+/// uniqueness of the component <c>id</c>, the options of a string select against <c>max_values</c> and duplicate option values, the
+/// <c>default_values</c> of an entity select against <c>min_values</c>/<c>max_values</c>, and, when a message is created as Components V2, the legacy
+/// fields next to it (<see cref="CheckLegacyFields"/>). Not judged: the <c>channel_types</c> values, the 4000-character total of the text displays.
 /// </para>
 /// </remarks>
 internal static class ComponentValidation
