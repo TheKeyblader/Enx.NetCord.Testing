@@ -410,7 +410,10 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Sets the permission overwrites of a command in a guild, replacing the previous ones, and publishes <see cref="CommandPermissionsUpdated"/> when they
-    /// change. Not reachable from the REST route (Discord needs a Bearer token there, which the fake has none of): this is the way a test arranges them.
+    /// change. Not reachable from the REST route (Discord needs a Bearer token there, which the fake has none of): the seed
+    /// (<c>SeededGuild.SetCommandPermissions</c>) is the way a test arranges them. Every overwrite must name something of the guild: a role of the guild
+    /// (the guild ID is <c>@everyone</c>), a user of the fake, or a channel of the guild (the guild ID minus one stands for all channels); the first
+    /// that does not is refused with <see cref="StateFailureKind.UnknownRole"/>, <see cref="StateFailureKind.UnknownUser"/> or <see cref="StateFailureKind.UnknownChannel"/>.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="applicationId">The application ID.</param>
@@ -436,6 +439,11 @@ internal sealed partial class FakeDiscordState
             if (ResolvePermissionTarget(caller, applicationId, guildId, commandId) is { } failure)
             {
                 return failure;
+            }
+
+            if (CheckPermissionEntriesUnderLock(guildId, permissions) is { } missing)
+            {
+                return missing;
             }
 
             var value = new CommandPermissionsSnapshot(commandId, applicationId, guildId, new EquatableArray<CommandPermissionEntry>(permissions));
@@ -516,6 +524,26 @@ internal sealed partial class FakeDiscordState
         return commandId == applicationId || (_commands.TryGetValue(commandId, out var command) && (command.GuildId == guildId || command.GuildId is null))
             ? null
             : new StateFailure(StateFailureKind.UnknownApplicationCommand, commandId);
+    }
+
+    // Null when every overwrite names something of the guild; else UnknownRole, UnknownUser or UnknownChannel, with the ID of the first one that does not.
+    // Type 1 is a role of the guild (the guild ID is @everyone), type 2 any user of the fake, type 3 a channel of the guild or guildId - 1 (all channels).
+    private StateFailure? CheckPermissionEntriesUnderLock(ulong guildId, ImmutableArray<CommandPermissionEntry> permissions)
+    {
+        foreach (var entry in permissions)
+        {
+            switch (entry.Type)
+            {
+                case 1 when !(_roles.TryGetValue(entry.Id, out var role) && role.GuildId == guildId):
+                    return new StateFailure(StateFailureKind.UnknownRole, entry.Id);
+                case 2 when !_users.ContainsKey(entry.Id):
+                    return new StateFailure(StateFailureKind.UnknownUser, entry.Id);
+                case 3 when entry.Id != guildId - 1 && !(_channels.TryGetValue(entry.Id, out var channel) && channel.GuildId == guildId):
+                    return new StateFailure(StateFailureKind.UnknownChannel, entry.Id);
+            }
+        }
+
+        return null;
     }
 
     // How many commands the scope created within the window ending now; drops the older instants.

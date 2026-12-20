@@ -1,4 +1,7 @@
+using System.Collections.Immutable;
 using Enx.NetCord.Testing.State;
+using NetCord;
+using NetCord.Rest;
 
 namespace Enx.NetCord.Testing;
 
@@ -128,6 +131,67 @@ internal static class SeedGuard
     {
         fake.ThrowIfDisposed();
         Unwrap(fake.State.PinMessage(StateCaller.Fixture, channelId, messageId, userId));
+    }
+
+    /// <summary>
+    /// Sets the permission overwrites of a command in a guild through the state, as the fixture caller, replacing the previous ones: the operation behind
+    /// <c>PUT …/commands/{command_id}/permissions</c>, which a bot cannot call, with no REST request.
+    /// </summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="commandId">A command of the guild, a global command, or the application ID.</param>
+    /// <param name="permissions">The overwrites; the sequence is read once and copied.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="permissions"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">There are more than 100 overwrites, one is <see langword="null"/>, has an undefined type, or repeats the type and ID of another.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild, the command, or the role, user or channel of an overwrite does not exist. Nothing is written.</exception>
+    public static void SetCommandPermissions(FakeDiscord fake, ulong guildId, ulong commandId, IEnumerable<ApplicationCommandGuildPermissionProperties> permissions)
+    {
+        ArgumentNullException.ThrowIfNull(permissions);
+
+        var entries = ImmutableArray.CreateBuilder<CommandPermissionEntry>();
+        var seen = new HashSet<(ApplicationCommandGuildPermissionType Type, ulong Id)>();
+        foreach (var permission in permissions)
+        {
+            if (permission is null)
+            {
+                throw new ArgumentException("The permission overwrites of a command cannot contain null.", nameof(permissions));
+            }
+
+            if (permission.Type is not (ApplicationCommandGuildPermissionType.Role or ApplicationCommandGuildPermissionType.User or ApplicationCommandGuildPermissionType.Channel))
+            {
+                throw new ArgumentException($"Permission overwrite {permission.Id} has the undefined type {(int)permission.Type}: use Role, User or Channel.", nameof(permissions));
+            }
+
+            if (!seen.Add((permission.Type, permission.Id)))
+            {
+                throw new ArgumentException($"Permission overwrite {permission.Type} {permission.Id} is given twice: a command has one overwrite per role, user or channel.", nameof(permissions));
+            }
+
+            if (entries.Count == FakeDiscordState.MaxCommandPermissions)
+            {
+                throw new ArgumentException($"A command has at most {FakeDiscordState.MaxCommandPermissions} permission overwrites.", nameof(permissions));
+            }
+
+            entries.Add(new CommandPermissionEntry(permission.Id, (int)permission.Type, permission.Permission));
+        }
+
+        fake.ThrowIfDisposed();
+        var result = fake.State.SetCommandPermissions(StateCaller.Fixture, fake.ApplicationId, guildId, commandId, entries.ToImmutable());
+        if (!result.TryGetValue(out _))
+        {
+            var failure = result.Failure;
+            throw failure.Kind switch
+            {
+                StateFailureKind.UnknownApplicationCommand => new InvalidOperationException(
+                    $"Command {commandId} is neither a command of guild {guildId}, nor a global command, nor the application ID ({fake.ApplicationId})."),
+                StateFailureKind.UnknownRole => new InvalidOperationException(
+                    $"Role {failure.ResourceId} is not a role of guild {guildId}: a role overwrite names one of its roles, or {guildId} for @everyone."),
+                StateFailureKind.UnknownChannel => new InvalidOperationException(
+                    $"Channel {failure.ResourceId} is not a channel of guild {guildId}: a channel overwrite names one of its channels, or {guildId - 1} for all channels."),
+                _ => Describe(failure),
+            };
+        }
     }
 
     /// <summary>Returns the value of a successful state result, or throws the seed-style error for its failure.</summary>

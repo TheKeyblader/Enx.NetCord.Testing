@@ -290,8 +290,11 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   `WhenWritingNull` du DTO.
 - **Route sans chemin de succès** (`PUT …/permissions`, Bearer exigé) : le validateur ne lit que les IDs, le
   handler répond l'erreur du catalogue (`BotsCannotUseThisEndpoint`, 403 `20001`) ; un test arrange l'état par
-  l'opération avec `StateCaller.Fixture` (`SetCommandPermissions`). À retenir pour toute route « OAuth2 only »
-  que la spec liste aussi pour `BotToken` ; de même `PUT …/recipients` d'un group DM : l'opération d'état ne fait
+  le **seed** (`guild.SetCommandPermissions(commandId, [new ApplicationCommandGuildPermissionProperties(...)])`,
+  amendement 04J de l'ADR 0004 : types de NetCord, cibles contrôlées dans l'état, appelant `Fixture`), pas par
+  l'opération d'état, que seuls les tests de l'opération elle-même appellent. À retenir pour toute route
+  « OAuth2 only » que la spec liste aussi pour `BotToken` : le geste que Discord réserve à un administrateur ou à
+  un jeton Bearer devient une méthode du seed (comme `Ban`, `RemoveMember`) ; de même `PUT …/recipients` d'un group DM : l'opération d'état ne fait
   que les contrôles, le handler répond `InvalidOAuth2AccessToken()`.
 - NetCord : `ApplicationCommandOptionProperties` n'a qu'un constructeur `(type, name, description)`
   (`ApplicationCommandOptionType.Double` pour NUMBER) ; `MinValue`/`MaxValue` sont des `double?` ;
