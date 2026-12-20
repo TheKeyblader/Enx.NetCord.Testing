@@ -158,10 +158,19 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
     `TaskCompletionSource(RunContinuationsAsynchronously)` (`FakeDiscordInteractions.WaitForSignalAsync`,
     signal par `ContinueWith`, jeton par `UnsafeRegister`). Sans ce relais, un `Cancel()` du
     fake (ex. `_disposal` dans `Close()`) exécuterait du code de waiter dans `DisposeAsync`.
+  - **Tout `TaskCompletionSource` de `src/`** (signal, relais, attente de la Gateway ou du pipeline) est
+    créé avec `RunContinuationsAsynchronously` : garde `Architecture/AsynchronousContinuationsTests`
+    (analyse textuelle). Elle voit `new TaskCompletionSource(…)` et un `new(…)` à type cible affecté,
+    initialisé ou rendu par `=>` d'un membre que le même type (parties `partial` comprises) déclare `TaskCompletionSource` ;
+    écrire explicitement une création après `return`, passée en argument ou dans une branche d'un
+    ternaire (`_t = prêt ? new() : null`).
   - Tests de réveil : garde de 5 s par `WaitAsync(TimeSpan, ct)`, `IsCompleted == false` avant le
     geste qui réveille ; non-régression : continuation `ExecuteSynchronously` qui note
     `insideDispose && thread == thread du dispose`
-    (`Interactions/InteractionResultApiTests.cs`, `…NeverResumesTheWaitInside…`).
+    (`Interactions/InteractionResultApiTests.cs`, `…NeverResumesTheWaitInside…`). Pour prouver qu'un
+    waiter ne tourne pas **dans** l'appel du bot : condition qui, une fois le changement visible, bloque
+    sur un `ManualResetEventSlim` levé après le retour de l'appel (`Wait(Guard)` noté puis vérifié)
+    (`Interactions/WaitForAsyncWakeTests.cs`).
 - **Pièges NetCord** :
   - `InteractionCallbackResponseResource` déréférence `resource` sans garde : `with_response`
     sur 1/5/6/8/9 (sans `resource` selon la spec) ferait lever NetCord. Comportement du fake (6/7,

@@ -41,8 +41,9 @@ internal sealed partial class FakeDiscordState
     // The data.id of the commands used without a registered command: allocated at first use, then stable per (name, type) (ADR 0007, § 1).
     private readonly Dictionary<(string Name, int Type), ulong> _adHocCommandIds = [];
 
-    // Completed, then replaced, by every observable change of an interaction (ADR 0007, amendment 07B, § 5, "WaitForAsync"). Continuations
-    // run asynchronously: completing it under the lock never runs a waiter under the lock.
+    // Replaced, then completed, by every observable change of an interaction (ADR 0007, amendment 07B, § 5, "WaitForAsync"), under the lock
+    // of the change (amendment 07C). Continuations run asynchronously: completing it under the lock never runs a waiter under the lock.
+    // Created only by NewInteractionObservation; Architecture/AsynchronousContinuationsTests checks the option on every TaskCompletionSource.
     private TaskCompletionSource _interactionsObserved = NewInteractionObservation();
 
     // Every message an interaction answered with or acts on: original responses (the component's message for 6 and 7) and followups. A fact
@@ -444,7 +445,8 @@ internal sealed partial class FakeDiscordState
                 return new InteractionCallbackOutcome(null, InteractionCallbackRefusal.UnknownInteraction, TimeSpan.Zero);
             }
 
-            // Accepted or refused, the outcome is observable: a commit, or a refusal kept with the interaction.
+            // Accepted or refused, the outcome is observable: a commit, or a refusal kept with the interaction. Raised before writing (amendment
+            // 07C, § 1): a woken waiter waits for this lock, so its next picture shows the whole commit.
             SignalInteractionsObservedUnderLock();
 
             var snapshot = interaction.Snapshot;
@@ -493,7 +495,8 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Takes the picture of <see cref="GetInteractionOutcome(ulong)"/> and, under the same lock, the signal of the next observable change of
-    /// an interaction: armed before the picture, so a change committed after it is never missed (ADR 0007, amendment 07B, § 5).
+    /// an interaction: armed before the picture, so a change committed after it is never missed (ADR 0007, amendment 07B, § 5, and
+    /// amendment 07C).
     /// </summary>
     /// <param name="interactionId">The interaction ID.</param>
     /// <param name="changed">
@@ -619,8 +622,9 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Wakes the waiters of the interactions: completes the current signal and arms the next one. Its continuations run asynchronously, so
-    /// no waiter runs under the lock; a woken waiter takes its next picture once the lock is released. Called by
+    /// Wakes the waiters of the interactions (ADR 0007, amendment 07C): arms the next signal and completes the current one, under the lock. Its
+    /// continuations run asynchronously, so no waiter runs under the lock; a woken waiter takes its next picture once the lock is released and
+    /// sees the whole commit. Called by
     /// <see cref="RespondToInteraction"/>, <see cref="RecordInteractionCallbackRefusal"/>, <see cref="RemoveChannelUnderLock"/> (a channel
     /// that leaves takes the messages of its interactions with it) and <see cref="Publish"/> for every fact about a message of an interaction
     /// (the token routes, and the channel routes on these messages: edit, delete, bulk delete, pins, reactions). Call only under the lock.
@@ -632,6 +636,8 @@ internal sealed partial class FakeDiscordState
         observed.TrySetResult();
     }
 
+    // The only factory of the signal (amendment 07C): without the option, the lock being reentrant, a waiter resumed by the change would read
+    // the state in the middle of the mutation.
     private static TaskCompletionSource NewInteractionObservation() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>The callback types an interaction type allows (<c>receiving-and-responding.mdx</c>, "Interaction Callback Type"; ADR 0007, § 5).</summary>

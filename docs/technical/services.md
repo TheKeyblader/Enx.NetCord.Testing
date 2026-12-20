@@ -333,12 +333,11 @@ La remarque de `ServiceExecutionResult.Execution` renvoie à `ShouldHaveSucceede
 
 - [`docs/parity/interactions.md`](../parity/interactions.md), ligne `services:execution-result` : statut
   inchangé (✅ / ✅), note complétée (M2-14E) ; aucune ligne nouvelle.
-- **Sample (M2-T-01C, `test-engineer`)** : dans `samples/SampleBot.Tests`, `CommandTests`
-  (`Ping_AnyMember_RepliesPong`), `Assert.IsNotAssignableFrom<IFailResult>(result.Execution);` et la ligne
-  `result.Interaction.ShouldHaveRespondedWithMessage(…)` deviennent
-  `result.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(m => m.Content == "Pong!");` ; le
-  `using NetCord.Services;` devenu inutile est retiré. Les autres tests du sample peuvent prendre le même
-  enchaînement là où le succès compte. Le paragraphe « Sample » de « Tests » est alors mis à jour.
+- **Sample** (M2-T-01C, livré) : chaque test de `samples/SampleBot.Tests` qui inspecte la réponse se juge
+  d'abord par `result.ShouldHaveSucceeded()` et enchaîne les assertions de l'amendement 12B sur
+  l'`InteractionResult` rendu ; aucun ne lit `result.Execution` ni `IFailResult` (seul `SampleBotHarness`
+  importe un espace de noms `NetCord.Services.*`, pour construire les services).
+  Détail dans « Tests », paragraphe « Sample ».
 
 ## Commandes texte (à implémenter)
 
@@ -379,10 +378,20 @@ gardent leurs `Assert.Is…` : ils prouvent le contrat du harnais lui-même. Mod
 assertions : `AssertionModule` — `verbose`, `mute`, `retry` —, `ReasonPreconditionAttribute`,
 `ThrowingComponentTypeReader` et `TallyButtonModule`).
 
-Sample (M2-T-01, livré sur `main`) : `samples/SampleBot.Tests`. `SampleBotHarness` compose `discord.Services()`,
+Sample (M2-T-01, M2-T-01C) : `samples/SampleBot.Tests`. `SampleBotHarness` compose `discord.Services()`,
 `AddApplicationCommands`, `AddComponentInteractions` (bouton, modal) et `BuildAsync`, qui fait le `PUT` des
-commandes. Tests : `CommandTests` (`/ping`, `/greet user:`), `ResetButtonTests` (chaîne `/reset` → bouton →
-`ModifyMessage`), `FeedbackModalTests` (chaîne `/feedback` → `ModalSubmit(opened)` → réponse).
+commandes. Chaque test qui inspecte la réponse se juge d'abord par `result.ShouldHaveSucceeded()` (amendement 12C),
+qui rend l'`InteractionResult` sur lequel s'enchaînent les assertions de l'amendement 12B
+(`ShouldHaveRespondedWithMessage`, `ShouldHaveResponded`, `ShouldHaveShownModal`) ; le journal se vérifie
+par `Recorded.ShouldHaveRequestedOnce` / `ShouldNotHaveRequested`. Tests : `CommandTests` (`/ping`,
+`/greet user:`, le `PUT` des commandes au démarrage, la réponse par la route de callback),
+`ResetButtonTests` (chaîne `/reset` → bouton → `ModifyMessage`, même message, composants retirés),
+`FeedbackModalTests` (chaîne `/feedback` → `ModalSubmit(opened.ShouldHaveSucceeded())` → réponse) et
+`MistakenCommandTests`, qui vérifie les **exceptions** d'une invocation que Discord n'enverrait jamais
+(validation contre le registre, M2-11) : `Assert.ThrowsAsync<InvalidOperationException>` sur
+`bot.ExecuteAsync` pour un nom mal tapé (le message liste les commandes enregistrées), une option requise
+absente et une option du mauvais type (le message nomme la méthode `With…` à utiliser), et
+`ShouldNotHaveRequested` de la route de callback : la requête n'a jamais atteint le bot.
 
 ## Hypothèses
 
