@@ -1357,7 +1357,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert
 - **Origine** : M2-07C, [amendement 04J de l'ADR 0004](adr/0004-fake-discord-public-api.md) (« Proposé ») ; implémentation : M2-07D ; acceptation : M2-07E
-- **Concerne** : `SeededGuild.SetCommandPermissions` (API publique) ; `rest.md` `GET …/commands/permissions`, `GET`/`PUT …/{command_id}/permissions` ; `gateway.md` `APPLICATION_COMMAND_PERMISSIONS_UPDATE` ; `docs/technical/state.md` « À implémenter (M2-07D) »
+- **Concerne** : `SeededGuild.SetCommandPermissions` (API publique) ; `rest.md` `GET …/commands/permissions`, `GET`/`PUT …/{command_id}/permissions` ; `gateway.md` `APPLICATION_COMMAND_PERMISSIONS_UPDATE` ; `docs/technical/state.md` « Permissions de commande posées par le seed » (livré par M2-07D, tests `Facade/SeedCommandPermissionsTests`)
 - **Hypothèse / décision** : un test pose les overwrites d'une commande dans une guilde (geste d'un administrateur, impossible au bot par REST : `PUT` ⇒ 403 `20001`). Six choix :
   1. méthode `SetCommandPermissions(ulong commandId, IEnumerable<ApplicationCommandGuildPermissionProperties>)` sur `SeededGuild`, sans retour (alternatives : entrée `discord.Commands`, nom sans verbe) ;
   2. overwrites écrits avec le type de NetCord (alternative : modèle propre avec `Everyone`/`AllChannels`) ;
@@ -1371,7 +1371,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert
 - **Origine** : M2-07C (comportement de l'état livré par M2-07, rendu atteignable publiquement par 04J)
-- **Concerne** : `GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions`, `APPLICATION_COMMAND_PERMISSIONS_UPDATE` ; futurs `SeedCommandPermissionsTests` (M2-07D)
+- **Concerne** : `GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions`, `APPLICATION_COMMAND_PERMISSIONS_UPDATE` ; `Facade/SeedCommandPermissionsTests` (M2-07D)
 - **Hypothèse / décision** : le fake garde un overwrite après la suppression de son rôle ou de son salon, ou le départ de son utilisateur ; quand tout est retiré, il dispatche l'event avec `permissions: []`. Les docs sont muettes.
 - **Procédure** (manuelle seulement : la sonde ne peut pas poser de permissions avec un jeton de bot) : (1) dans G1, un administrateur humain (Paramètres du serveur > Intégrations > l'application) refuse une commande au rôle `$R`, le bot connecté journalise l'event ; (2) le bot lit le `GET` de permissions de la commande ; (3) l'administrateur supprime `$R`, le bot relit le `GET` et note tout event ; (4) l'administrateur retire tous les overwrites de la commande : noter l'event, puis le `GET`.
 - **Résultat attendu (fake)** : (1) event avec la liste entière ; (2) la liste ; (3) overwrite de `$R` toujours présent, sans event ; (4) event avec `permissions: []`, puis `GET` 200 `permissions: []` (ou 404 `10066`, suivi par `errors.md`).
