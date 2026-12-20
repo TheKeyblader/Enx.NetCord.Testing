@@ -1,5 +1,4 @@
 using Enx.NetCord.Testing;
-using NetCord.Services;
 using Xunit;
 
 namespace SampleBot.Tests;
@@ -17,8 +16,8 @@ public sealed class CommandTests
 
         var result = await bot.ExecuteAsync(discord.Interactions.SlashCommand("ping", harness.Alice, harness.General), Ct);
 
-        Assert.IsNotAssignableFrom<IFailResult>(result.Execution);
-        result.Interaction.ShouldHaveRespondedWithMessage(m => m.Content == "Pong!");
+        // ShouldHaveSucceeded checks NetCord's verdict and hands back the interaction, on which the bot's answer is asserted.
+        result.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(m => m.Content == "Pong!");
     }
 
     [Fact]
@@ -30,7 +29,7 @@ public sealed class CommandTests
         var request = discord.Interactions.SlashCommand("greet", harness.Alice, harness.General).WithUser("user", harness.Bob);
         var result = await bot.ExecuteAsync(request, Ct);
 
-        result.Interaction.ShouldHaveRespondedWithMessage(m => m.Content == $"Hello <@{harness.Bob}>! — alice");
+        result.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(m => m.Content == $"Hello <@{harness.Bob}>! — alice");
     }
 
     [Fact]
