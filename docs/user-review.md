@@ -1303,20 +1303,6 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Résultat attendu (fake)** : `interaction` présent aux étapes 1 (réponse et followup), absent à l'étape 2 ; `triggering_interaction_metadata` présent à l'étape 2 (modal ouvert par une interaction) ; à l'étape 3, l'ID du message du bouton.
 - **Réponse** : _(à remplir)_
 
-### UR-111 — API des composants d'un message seedé (`décision`)
-
-- **Statut** : Ouvert
-- **Origine** : M2-05C, [amendement 04I de l'ADR 0004](adr/0004-fake-discord-public-api.md#amendement-04i--composants-dun-message-seedé) « Proposé » (merge M2-05C) ; implémentation : M2-05E, puis M2-05F
-- **Concerne** : `SeededMessageOptions.Components`, `SeededMessageOptions.ComponentsV2` (API publique) ; `Message(…, options)` des trois poignées ; `interaction:3/button`, `interaction:2/message`, `component:1`, `GET /channels/{channel_id}/messages/{message_id}` (notes) ; `docs/technical/state.md` « À implémenter (M2-05C) »
-- **Hypothèse / décision** : un test peut seeder un message du bot porteur de composants, puis simuler un clic dessus. Six choix sont révisables :
-  1. `Components` prend les types de NetCord (`IEnumerable<IMessageComponentProperties>?`, ceux qu'un bot passe à `MessageProperties.Components`), sérialisés sans réflexion par leur `WriteTo` public. Alternative : un modèle propre au fake, indépendant de NetCord mais à maintenir.
-  2. `IS_COMPONENTS_V2` se pose par un booléen explicite `ComponentsV2` (au moins un composant, `content` vide). Alternatives : le déduire des types du premier niveau (un texte oublié passerait en silence), ou une option `MessageFlags Flags` (ouvre des bits dont le seed ne tient pas les invariants).
-  3. Contrôle strict : le seed refuse ce que le REST refuserait (`ArgumentException` citant chemin, code et message, codes d'UR-098 encore hypothétiques). On ne peut donc pas seeder un message « invalide » pour éprouver la robustesse du bot.
-  4. Auteur limité au bot (`resources/webhook.mdx` : seules les applications envoient des composants) ; un message d'une autre application porteur de composants ne se seede pas.
-  5. Changement de comportement : tout message de l'état a une liste de composants (vide par défaut, rendue `components: []`) ; un clic sur un composant absent d'un message seedé, toléré jusqu'ici, lèvera `InvalidOperationException`.
-  6. `ComponentsV2` avec un `content` non vide est refusé par le seed (`resources/message.mdx`, Create Message) ; le REST du fake le refuse aussi après M2-06.
-- **Réponse** : _(à remplir)_ — M2-05E (implémentation) attend de préférence ta réponse ; l'amendement passe « Accepté » (M2-05G) une fois validé.
-
 ### UR-112 — Message V2 : champs hérités refusés et pièces jointes (`test-manuel`, complète UR-098)
 
 - **Statut** : Ouvert
@@ -1357,6 +1343,20 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Réponse** : _(à remplir)_
 
 ## Traités
+
+### UR-111 — API des composants d'un message seedé (`décision`)
+
+- **Statut** : Traité (2026-12-20)
+- **Origine** : M2-05C, [amendement 04I de l'ADR 0004](adr/0004-fake-discord-public-api.md#amendement-04i--composants-dun-message-seedé) (merge `5b433b0`) ; implémentation : M2-05E, puis M2-05F
+- **Concerne** : `SeededMessageOptions.Components`, `SeededMessageOptions.ComponentsV2` (API publique) ; `Message(…, options)` des trois poignées ; `interaction:3/button`, `interaction:2/message`, `component:1`, `GET /channels/{channel_id}/messages/{message_id}` (notes) ; `docs/technical/state.md` « À implémenter (M2-05C) »
+- **Hypothèse / décision** : un test peut seeder un message du bot porteur de composants, puis simuler un clic dessus. Six choix :
+  1. `Components` prend les types de NetCord (`IEnumerable<IMessageComponentProperties>?`, ceux qu'un bot passe à `MessageProperties.Components`), sérialisés sans réflexion par leur `WriteTo` public. Alternative : un modèle propre au fake, indépendant de NetCord mais à maintenir.
+  2. `IS_COMPONENTS_V2` se pose par un booléen explicite `ComponentsV2` (au moins un composant, `content` vide). Alternatives : le déduire des types du premier niveau, ou une option `MessageFlags Flags`.
+  3. Contrôle strict : le seed refuse ce que le REST refuserait (`ArgumentException` citant chemin, code et message).
+  4. Auteur limité au bot (`resources/webhook.mdx`).
+  5. Changement de comportement : tout message de l'état a une liste de composants (vide par défaut, rendue `components: []`) ; un clic sur un composant absent d'un message seedé lèvera `InvalidOperationException`.
+  6. `ComponentsV2` avec un `content` non vide est refusé par le seed (`resources/message.mdx`) ; le REST du fake le refuse aussi depuis M2-06.
+- **Réponse** : validé par l'utilisateur le 2026-12-20 : les six choix tels quels. Tâches : M2-05G (amendement 04I « Accepté »), M2-05E (implémentation, débloquée).
 
 ### UR-109 — API des assertions sur `ServiceExecutionResult` (`décision`)
 
