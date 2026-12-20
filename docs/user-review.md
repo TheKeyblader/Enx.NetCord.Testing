@@ -1286,6 +1286,18 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Hypothèse / décision** : le bot ne peut pas créer de salon media (400 `50024`, observé deux fois, même dans une guilde Community avec `NEWS`). L'étape 9.g d'UR-011 est donc **close comme non observable**. Le fake traite le salon media comme le forum, dont le comportement est observé : 400 `50008`. `40058` n'a ainsi aucun producteur observé. Autre choix : ajouter à l'outil une clé `Channels:Media`, avec un salon media créé à la main. Ce serait coûteux pour une seule étape.
 - **Réponse** : _(à remplir)_ — à rouvrir si tu veux créer un salon media à la main pour la sonde.
 
+### UR-109 — API des assertions sur `ServiceExecutionResult` (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-14D, [amendement 12C de l'ADR 0012](adr/0012-agnostic-assertions.md) « Accepté » (branche `feat/M2-14C`) ; suite d'UR-100
+- **Concerne** : `ServiceExecutionResultAssertions` (API publique, à implémenter en M2-14E) ; `services:execution-result` ; `docs/technical/services.md` ; sample M2-T-01C
+- **Hypothèse / décision** : trois méthodes, `ShouldHaveSucceeded()`, `ShouldHaveFailed()` et `ShouldHaveFailed<TFailResult>()`, acceptées sans tour de validation, car elles restent dans le cadre d'UR-100. Quatre choix d'ergonomie sont révisables :
+  1. `ShouldHaveSucceeded()` rend `result.Interaction`, ce qui permet d'enchaîner les assertions de 12B (`result.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(…)`). Alternatives : rendre le `ServiceExecutionResult`, ou ne rien rendre.
+  2. Une surcharge non générique `ShouldHaveFailed()` (tout `IFailResult`) s'ajoute aux deux méthodes nommées par UR-100. Alternative : n'avoir que `ShouldHaveFailed<IFailResult>()`.
+  3. Pas de prédicat ni de surcharge `string message` : le `Message` se vérifie sur la valeur rendue. Ils pourraient s'ajouter plus tard sans rupture.
+  4. Le message d'échec ne reprend pas le bloc d'état complet de l'interaction, car son formateur est interne au cœur et l'ADR 0008 exclut l'`InternalsVisibleTo`. Alternative : exposer publiquement ce formateur, ce qui demanderait un amendement.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-107 — `attachment://nom` sans pièce jointe de ce nom : laissé tel quel (`décision`)
