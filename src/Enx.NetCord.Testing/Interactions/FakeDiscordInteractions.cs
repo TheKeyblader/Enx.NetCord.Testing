@@ -350,7 +350,7 @@ public sealed class FakeDiscordInteractions
     private InteractionResult TakeResult(ulong interactionId, RestClient client, out Task changed, out Task attached)
     {
         // The journal first (ADR 0007, amendment 07B, § 5): a request it shows has already left its effect in the state read next. Its signal is
-        // armed before it is read, so an attempt added after the read wakes the wait.
+        // armed before it is read (amendment 07C), so an attempt added after the read wakes the wait.
         attached = _fake.Journal.ArmAttachedSignal();
         var requests = _fake.Recorded.AttachedTo(interactionId);
 

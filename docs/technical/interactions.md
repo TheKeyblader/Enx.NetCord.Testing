@@ -595,6 +595,23 @@ enveloppé dans un `RestMessage` qui garde le client du fake. Les choix devienne
   l'état réveille, ou l'inverse) n'en accumule pas une par tour. Annuler ce jeton n'exécute aucun code
   du waiter. Règles pour toute source future : le signal est armé avant la lecture de
   **chaque** source qu'il garde, et le compléter n'exécute jamais le code d'un waiter.
+- **Ce qui tient l'invariant** (M2-18). Deux relais séparent un changement du waiter : le signal (de l'état
+  ou du journal) et le relais `resumed` de `WaitForSignalAsync`, chacun avec
+  `RunContinuationsAsynchronously` ; l'un ou l'autre suffit à faire reprendre le waiter sur le pool.
+  `WaitForAsyncWakeTests` le prouve par le comportement (une condition qui bloque jusqu'au retour de l'appel
+  REST ou inline du bot ne rend la main qu'après ce retour) : il échoue quand **les deux** options manquent,
+  et montre alors aussi le réveil perdu de l'amendement 07C (§ 4) — le waiter lit l'état au milieu de la
+  mutation (le signal est levé avant l'écriture), arme le signal neuf et manque le changement ; un modal
+  accepté en `Http`, qui ne publie aucun message, n'est jamais vu. Chaque création est tenue par la garde
+  textuelle `Architecture/AsynchronousContinuationsTests` : sur tout `src/` (commentaires et chaînes
+  blanchis par `RestIsolationScanner.Sanitize`), `new TaskCompletionSource(…)` (générique ou non), et
+  `new(…)` à type cible affecté à, initialisant ou rendu par le corps d'expression d'un membre que le
+  fichier déclare `TaskCompletionSource` (champ, local, propriété, méthode), doivent porter
+  `RunContinuationsAsynchronously` dans leurs arguments. Un `new(…)` à type cible après `return` ou passé
+  en argument n'est pas vu : écrire ces créations explicitement. Sites couverts : `NewInteractionObservation`
+  (état), `RestJournal.NewAttachedSignal`, `WaitForSignalAsync`, le délai virtuel de `RestPipeline.DelayAsync`, la
+  réception en attente de `FakeWebSocketConnection` et `FlushWaiter` de `FakeGatewayServer` ; aucun n'a dû
+  être corrigé.
 
 ## Écarts entre le code et l'ADR 0007
 
@@ -608,7 +625,6 @@ Aucun ne change une décision.
 | contrôle de composant « désactivé ou d'un autre type » (§ 1) | toujours | sur tout message dont l'état garde les composants (routes de salon et interactions) ; **pas pour un message seedé** (`Components` `null`) |
 | contenu du callback 7 (§ 5, « contenu dépendant de l'état ») | l'ADR ne liste aucun refus pour une pièce jointe « conservée » que le message n'a pas | **non livré** : la roadmap (M2-05) demandait ce refus ; le fake **ignore** l'ID inconnu, comme les éditions par salon et par jeton (une seule règle pour les trois éditions) ; seul le message vidé est refusé (`50006`). À confirmer (UR-091) |
 | Validation contre le registre (§ 1) | « sans commande visible, la commande est *ad hoc* » ; options, types, requises, choix, bornes | livrée (M2-11). « Sans commande visible » est lu au sens strict : **aucune** commande visible, tous types confondus (une commande d'un autre type rend le nom inconnu ; une commande de la guilde A invoquée dans la guilde B sans commande est *ad hoc*) : à revoir (UR-101) ; une globale enregistrée mais inutilisable dans ce contexte (`contexts`, `dm_permission`) est refusée avec un message propre plutôt que comptée comme absente (UR-102) ; ajouts hors de la liste de l'ADR : chemin de sous-commande, `channel_types`, `autocomplete` de l'option tapée, `data.guild_id` ; non appliqués : `default_member_permissions`, permissions de commandes, `nsfw` (M2-11B), `integration_types` (M2-13) : à revoir (UR-102) |
-| Test de réveil sans continuation synchrone | demandé par 07C | non livré (M2-18) |
 
 ## Hypothèses et observations
 
@@ -651,18 +667,19 @@ Aucun ne change une décision.
 ## À implémenter
 
 - **Seed** : une option de composants pour un message seedé (`Components` ne serait plus jamais `null`,
-  et toute requête de composant serait contrôlée) ; à rattacher à M1-REST-03D ou au seed.
-  **M2-06** : Components V2 (`IS_COMPONENTS_V2`, recherche d'un `custom_id` dans les conteneurs, déjà
-  codée mais non testée), champs de réponse des types 9 à 17, et la suite du contrôle de structure listée
-  dans [`rest-validation.md`](rest-validation.md) (« Composants des messages »).
+  et toute requête de composant serait contrôlée) ; à rattacher à M1-REST-03D ou au seed. Les contrôles
+  et le rendu des Components V2 (M2-06, livré) sont décrits dans [`rest-validation.md`](rest-validation.md),
+  « Composants des messages ».
+- **Interaction de composant sur un message V2 (tâche proposée M2-06C)** : la recherche du `custom_id` à
+  toute profondeur (`MessageComponents.FindByCustomId` : rangées, conteneurs, sections, labels, appelée par
+  `FakeDiscordState.ComponentInteractions.cs`) est codée, mais aucun test d'interaction ne vise un bouton ou
+  un menu rangé dans un conteneur ou une section d'un message `IS_COMPONENTS_V2`.
 - **Visibilité par permissions (tâche proposée M2-11B)** : `default_member_permissions` et
   permissions de commandes (`SetCommandPermissions` : utilisateur, rôle, `@everyone`, salon, « tous les
   salons » = guilde − 1, ID de l'application pour les défauts ; administrateur toujours admis) masquant
   une commande à l'invocateur ⇒ `InvalidOperationException` dans `ResolveInvokedCommandUnderLock` ; `nsfw`
   (salon age-restricted). **M2-13** : installation par l'utilisateur (`integration_types`, contexte
   `PRIVATE_CHANNEL`, à brancher sur `IsGlobalCommandUsable`).
-- **M2-18** : test de réveil sans continuation synchrone et garde « tout `TaskCompletionSource`
-  de `src/` est créé avec `RunContinuationsAsynchronously` ».
 - **M3-08** : `DispatchAsync` terminal d'`InteractionRequest` ; **M5-02** : voie HTTP signée ;
   les deux atteignent l'état par `Materialize`, l'entrée inline et la photographie ; le
   rattachement du package Hosting à ces opérations internes est décidé par M5-ADR-10.
@@ -703,7 +720,12 @@ par un bouton ou une commande), `ModalSubmitTests` (deux requêtes, tous les gen
 `GatewayClient` prêt, chaque famille, transport `Http` et DM `null`, méthodes qui atteignent le fake),
 `InteractionPayloadTests`,
 `InteractionCallbackTests`, `InteractionCallbackStateTests`, `InteractionResultApiTests`,
-`RejectedCallbacksTests` (dont les réveils de `WaitForAsync`). Gardes :
+`RejectedCallbacksTests` (dont les réveils de `WaitForAsync`), `WaitForAsyncWakeTests` (M2-18 : condition
+qui bloque jusqu'au retour de l'appel du bot — réponse acceptée par REST, refusée par REST, acceptée par
+l'entrée inline — évaluée seulement après ce retour ; réveil par une réponse initiale acceptée plus tard,
+4, 5 et 9, transports `Gateway` et `Http`). Gardes :
+`Architecture/AsynchronousContinuationsTests` (tout `TaskCompletionSource` de `src/` est créé avec
+`RunContinuationsAsynchronously` ; voir « Attentes »),
 `Architecture/RefusalObservationTests` (aucun handler de `Rest/` ne lit la liste des refus),
 `Architecture/RestIsolationTests` (`AllowedUnguardedMembers` : membres de l'état permis à `Rest/`
 sans `StateCaller` ; côté interactions, `RespondToInteraction`, `RecordInteractionCallbackRefusal`
