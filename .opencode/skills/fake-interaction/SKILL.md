@@ -207,7 +207,7 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
 
 ## 4. Harnais Services (`src/Enx.NetCord.Testing.Services/`)
 
-Modèle, cycle de vie et consignes : `services.md` (livré : M2-08, M2-09 ; à implémenter : M3-09).
+Modèle, cycle de vie et consignes : `services.md` (livré : M2-08, M2-09, M2-14E ; à implémenter : M3-09).
 
 - Le harnais **compose l'API publique du cœur** (`CreateGatewayClient`, `CreateRestClient`,
   `request.ExecuteAsync(handler, options)`) : jamais d'`InternalsVisibleTo` ni de second chemin
@@ -230,6 +230,13 @@ Modèle, cycle de vie et consignes : `services.md` (livré : M2-08, M2-09 ; à i
   Gateway : compte pour **un** `POST …/callback` dans le journal) ou par une commande du harnais, jamais
   par le seed ; flux de modal par `discord.Interactions.ModalSubmit(clic.Interaction)` sur le résultat du
   clic exécuté par le harnais.
+- Assertions du package (`Assertions/`, namespace racine) : elles n'utilisent que l'API publique du
+  cœur (échec = `new FakeDiscordAssertionException(message, inner)` ; les formateurs du cœur restent
+  internes, un formateur propre vit dans `Internal/`). Un test qui juge le **succès ou l'échec** d'une
+  exécution, hors contrat du harnais lui-même, écrit `result.ShouldHaveSucceeded().ShouldHave…` /
+  `result.ShouldHaveFailed<T>()` plutôt que `Assert.IsNotAssignableFrom<IFailResult>` ; une exception de
+  type reader se provoque avec un type reader qui lève (`ThrowingTypeReader`,
+  `ThrowingComponentTypeReader`) et se lit en `InnerException`.
 
 ## 5. Tests et parité
 

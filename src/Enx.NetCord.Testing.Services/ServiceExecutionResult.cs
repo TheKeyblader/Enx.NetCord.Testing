@@ -12,7 +12,11 @@ public sealed class ServiceExecutionResult
     }
 
     /// <summary>Gets the NetCord execution result; a failure implements <see cref="IFailResult"/>, never <see cref="IExceptionResult"/>.</summary>
-    /// <remarks>A success is any result that is not an <see cref="IFailResult"/> (NetCord's success type is internal).</remarks>
+    /// <remarks>
+    /// A success is any result that is not an <see cref="IFailResult"/> (NetCord's success type is internal). Assert it with
+    /// <see cref="ServiceExecutionResultAssertions.ShouldHaveSucceeded"/>, a failure with
+    /// <see cref="ServiceExecutionResultAssertions.ShouldHaveFailed{TFailResult}(ServiceExecutionResult)"/>.
+    /// </remarks>
     public IExecutionResult Execution { get; }
 
     /// <summary>Gets the snapshot of the interaction taken when the service returned.</summary>

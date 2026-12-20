@@ -8,8 +8,9 @@
 >
 > Livré : `FakeDiscordAssertionException` et les six méthodes de `RecordedRequestAssertions` (trois
 > par récepteur, M1-04B) ; les dix méthodes de `InteractionResultAssertions` (M2-14B, amendement 12B
-> de l'ADR 0012 : [section](#assertions-sur-interactionresult)). À implémenter : les assertions sur la
-> Gateway (M3-10).
+> de l'ADR 0012 : [section](#assertions-sur-interactionresult)) ; les assertions sur
+> `ServiceExecutionResult` (M2-14E, package Services : [section](#assertions-sur-serviceexecutionresult)).
+> À implémenter : les assertions sur la Gateway (M3-10).
 
 ## Types et fichiers
 
@@ -279,12 +280,15 @@ interactions par `discord.Interactions…ExecuteAsync`, réponses par le vrai cl
 
 Aucun écart avec l'amendement.
 
+## Assertions sur `ServiceExecutionResult`
+
+Assertions sur `ServiceExecutionResult` ([amendement 12C](../adr/0012-agnostic-assertions.md#amendement-12c--assertions-sur-serviceexecutionresult)) :
+livrées dans le package Services (M2-14E), détail dans
+[`services.md`](services.md#assertions-sur-serviceexecutionresult) ; elles n'utilisent que l'API
+publique du cœur, `AssertionMessage` et `InteractionAssertionMessage` restent internes.
+
 ## À implémenter
 
-- **M2-14E** — assertions sur `ServiceExecutionResult` ([amendement 12C](../adr/0012-agnostic-assertions.md#amendement-12c--assertions-sur-serviceexecutionresult)
-  de l'ADR 0012) : elles vivent dans le package Services, consignes dans
-  [`services.md`](services.md#assertions-sur-serviceexecutionresult-à-implémenter-m2-14e). Rien ne change
-  dans `Assertions/` du cœur : `AssertionMessage` et `InteractionAssertionMessage` restent internes.
 - **M3-10** — assertions Gateway sur le journal des frames et des dispatchs (dépend de M3-01B, voir
   [`gateway.md`](gateway.md)) ; un amendement d'abord.
 - **Règles communes aux lots futurs** : nom en `Should…` ; une classe statique par type observé dans
