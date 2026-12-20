@@ -142,7 +142,8 @@ sans second modèle d'interaction : il compose l'API publique du cœur.
 
 - Décision : [ADR 0008](adr/0008-services-harness.md).
 - Détail : [`services.md`](technical/services.md). Livré : commandes d'application (M2-08),
-  composants et modals (M2-09). À implémenter : commandes texte (M3-09).
+  composants et modals (M2-09). À implémenter : assertions sur `ServiceExecutionResult`
+  (amendement 12C de l'[ADR 0012](adr/0012-agnostic-assertions.md), M2-14E), commandes texte (M3-09).
 
 ### Hosting (package dédié)
 
@@ -165,7 +166,9 @@ options NetCord (client REST, Gateway, `Hostname`, jeton, clé publique) pour br
 - **Assertions** ([ADR 0012](adr/0012-agnostic-assertions.md)) : méthodes d'extension `Should…` sans
   framework de test, vérifiées tout de suite sur une photographie, par motif de route. Amendement 12B
   (accepté, livré) : des assertions `Should…` sur la photographie `InteractionResult`
-  (`InteractionResultAssertions`). Détail : [`assertions.md`](technical/assertions.md).
+  (`InteractionResultAssertions`). Amendement 12C (accepté) : `ShouldHaveSucceeded` / `ShouldHaveFailed`
+  sur `ServiceExecutionResult`, dans le package Services, à implémenter (M2-14E). Détail :
+  [`assertions.md`](technical/assertions.md), [`services.md`](technical/services.md).
 - **Options** : `FakeDiscordOptions` fixe l'identité (jeton, application), l'horloge, le générateur
   d'IDs, le traitement des routes non implémentées (ADR 0005) et, pour la Gateway, les intents
   privilégiés et l'intervalle de heartbeat (ADR 0009).

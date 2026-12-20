@@ -6,8 +6,10 @@
 > [`interactions.md`](interactions.md) et l'[ADR 0007](../adr/0007-interaction-model.md).
 >
 > **Livré : M2-08** (commandes d'application, autocomplétion, DI, enregistrement) **et M2-09**
-> (composants et modals). **À implémenter** : M3-09 (commandes texte). L'API publique est celle de
-> l'ADR 0008 (section « API publique proposée »), au complet.
+> (composants et modals). **À implémenter** : M2-14E (assertions sur `ServiceExecutionResult`,
+> [amendement 12C de l'ADR 0012](../adr/0012-agnostic-assertions.md#amendement-12c--assertions-sur-serviceexecutionresult)),
+> M3-09 (commandes texte). L'API publique livrée est celle de l'ADR 0008 (section « API publique
+> proposée »), au complet.
 
 ## Dépendances et préalables
 
@@ -211,6 +213,156 @@ offertes, champs du modal) s'appliquent avant tout service.
   réponse d'interaction directe a ses composants enregistrés, donc contrôlés ; le seed n'en enregistre pas.
 - **Transport** : un contexte `Http…` (ou `AddHttpComponentInteractions`) fixe le transport Http, réponse
   inline ; le mélange avec un service Gateway, de n'importe quelle famille, est refusé à l'ajout.
+
+## Assertions sur `ServiceExecutionResult` (à implémenter, M2-14E)
+
+Décision et signatures publiques :
+[amendement 12C](../adr/0012-agnostic-assertions.md#amendement-12c--assertions-sur-serviceexecutionresult)
+de l'ADR 0012 (UR-100). Les règles communes des assertions (nom `Should…`, vérification immédiate, valeur
+rendue, `FakeDiscordAssertionException`) sont celles d'[`assertions.md`](assertions.md). Une fois le code
+livré, l'implementer réécrit cette section en place (« livré »), complète « Fichiers et types » et « Tests »,
+et retire M2-14E de l'en-tête.
+
+### Fichiers et types
+
+| Type | Fichier | Visibilité | Rôle |
+| --- | --- | --- | --- |
+| `ServiceExecutionResultAssertions` | `Assertions/ServiceExecutionResultAssertions.cs` | public, statique, namespace `Enx.NetCord.Testing` (comme `FakeDiscordServicesExtensions`) | les trois méthodes `Should…` |
+| `ServiceExecutionAssertionMessage` | `Internal/ServiceExecutionAssertionMessage.cs` | `internal`, statique | message d'échec, exception portée par un échec |
+
+Rien d'autre ne change : ni `ServiceExecutionResult` (aucun membre ajouté), ni `FakeDiscordServices`, ni le
+cœur (pas d'`InternalsVisibleTo`, `InteractionAssertionMessage` et `AssertionMessage` restent internes), ni le
+`.csproj` (aucune dépendance). Les assertions ne lisent que `result.Execution` et les membres publics de
+`result.Interaction` (`InteractionId`, `Callback`, `RejectedCallbacks`).
+
+### Signatures et déroulement
+
+```csharp
+public static InteractionResult ShouldHaveSucceeded(this ServiceExecutionResult result);
+public static IFailResult ShouldHaveFailed(this ServiceExecutionResult result);
+public static TFailResult ShouldHaveFailed<TFailResult>(this ServiceExecutionResult result) where TFailResult : IFailResult;
+```
+
+1. `ArgumentNullException.ThrowIfNull(result)` : seul contrôle d'argument.
+2. `result.Execution` est lu une fois et jugé selon le tableau. Aucun accès au fake ni au harnais : ni
+   `ThrowIfDisposed`, ni `GetResult`, ni horloge ; l'assertion vaut donc après leur `DisposeAsync`.
+3. Succès : la valeur rendue est **l'instance** tenue par le résultat (`result.Interaction`, ou
+   `result.Execution` converti). Échec : `throw new FakeDiscordAssertionException(message, carried)`, où
+   `carried` est l'exception portée par `Execution` (`null` sinon, voir plus bas).
+
+`<id>` est `result.Interaction.InteractionId` en culture invariante ; `<T>` est `typeof(TFailResult).ToString()`,
+`<F>` est `result.Execution.GetType().ToString()` (nom complet, sans réflexion sur les membres).
+
+| Méthode | Réussit si | Rend | Phrase (« Expected the execution of interaction `<id>` to … ») |
+| --- | --- | --- | --- |
+| `ShouldHaveSucceeded()` | `Execution is not IFailResult` | `result.Interaction` | « have succeeded, but it failed with `<F>`. » |
+| `ShouldHaveFailed()` | `Execution is IFailResult` | `Execution`, en `IFailResult` | « have failed, but it succeeded. » |
+| `ShouldHaveFailed<TFailResult>()` | `Execution is TFailResult` (assignable : un type de base ou une interface conviennent) | `Execution`, en `TFailResult` | « have failed with `<T>`, but it succeeded. » ; « have failed with `<T>`, but it failed with `<F>`. » |
+
+- `ShouldHaveFailed<IFailResult>()` équivaut à `ShouldHaveFailed()` et a la même phrase (sans « with ») : l'une
+  peut déléguer à l'autre.
+- `ShouldHaveSucceeded` ne regarde ni `Callback` ni `RejectedCallbacks` : module sans réponse et réponse
+  inline refusée (transport `Http`) réussissent, comme dans « Ce que le test observe ».
+- Un `TFailResult` qui est un `IExceptionResult` (`typeof(IExceptionResult).IsAssignableFrom(typeof(TFailResult))`,
+  par exemple `ExecutionExceptionResult`) ne lève pas d'`ArgumentException` : l'assertion échoue comme les
+  autres (elle ne peut pas réussir, donc jamais en silence), avec la note ci-dessous.
+
+### Exception portée par un échec
+
+NetCord range l'exception d'un type reader dans un `IFailResult` qui n'est pas un `IExceptionResult` : elle
+n'est pas relancée par le harnais et sa pile se perdrait. `ServiceExecutionAssertionMessage.CarriedException`
+la retrouve par filtrage de type, sans réflexion :
+
+| Type de NetCord | Namespace | Membre lu |
+| --- | --- | --- |
+| `SlashCommandTypeReaderExceptionResult` | `NetCord.Services.ApplicationCommands` | `Exception` |
+| `ComponentInteractionTypeReaderExceptionResult` | `NetCord.Services.ComponentInteractions` | `Exception` |
+
+Tout autre résultat : `null`. Elle devient l'`InnerException` de toute assertion qui échoue sur ce résultat
+(`ShouldHaveSucceeded`, `ShouldHaveFailed<TFailResult>` d'un autre type). M3-09 ajoutera
+`CommandTypeReaderExceptionResult` et `CommandTypeParserExceptionResult` (`NetCord.Services.Commands`) avec
+les commandes texte.
+
+### Message d'échec (`ServiceExecutionAssertionMessage.Build`)
+
+En anglais, lignes séparées par `\n`, nombres en culture invariante. La phrase, une ligne vide, le bloc, puis
+la note éventuelle. Le texte exact n'est pas un contrat : les tests vérifient la présence des éléments.
+
+```
+Expected the execution of interaction 1300 to have succeeded, but it failed with NetCord.Services.ApplicationCommands.SlashCommandTypeReaderExceptionResult.
+
+Execution: NetCord.Services.ApplicationCommands.SlashCommandTypeReaderExceptionResult
+  Message: The value is not a number.
+  Exception: System.FormatException: The value is not a number.
+Interaction: no initial response
+```
+
+| Rubrique | Contenu |
+| --- | --- |
+| `Execution:` | `success` si `Execution` n'est pas un `IFailResult` ; sinon `<F>` |
+| `  Message:` | pour un échec seulement : `IFailResult.Message` abrégé, ou `(empty)` s'il est vide |
+| `  Exception:` | seulement si une exception est portée : son `GetType().ToString()`, `: `, son `Message` abrégé |
+| `Interaction:` | `no initial response`, ou `initial response <Nom> (<n>)` (`Callback.Type` : nom de l'énumération et valeur, le nombre seul hors de l'énumération) ; puis `, 1 rejected callback` ou `, <n> rejected callbacks` si `RejectedCallbacks` n'est pas vide |
+
+- **Abrégé** : retours à la ligne remplacés par des espaces, coupé à 200 caractères suivis de `…` (la règle
+  d'`AssertionMessage.Shorten` du cœur, récrite ici puisqu'il est interne).
+- **Note** (après une ligne vide), pour `ShouldHaveFailed<TFailResult>` quand `TFailResult` est un
+  `IExceptionResult` : « The harness rethrows the exception of an IExceptionResult from ExecuteAsync, so
+  Execution never holds one: assert that exception with the test library. »
+- Pas de bloc d'état de l'interaction (réponse, followups, requêtes) : le test qui le veut enchaîne une
+  assertion de `InteractionResultAssertions` sur `result.Interaction`.
+
+### XML docs
+
+Complètes sur la classe et les trois méthodes (`<param>`, `<returns>`, `<typeparam>`, `<exception>` pour
+`ArgumentNullException` et `FakeDiscordAssertionException`). La remarque de la classe dit : un succès est le
+verdict de NetCord (`is not IFailResult`), pas une réponse du bot ; l'exception d'un module sort
+d'`ExecuteAsync` et n'arrive jamais ici ; celle d'un type reader est un échec ; la suite se lit avec
+`InteractionResultAssertions`. La remarque de `ServiceExecutionResult.Execution` renvoie à `ShouldHaveSucceeded`.
+
+### Tests attendus
+
+`tests/Enx.NetCord.Testing.Tests/Services/ServiceExecutionResultAssertionsTests.cs`, par le vrai harnais et
+les modules de `ServicesTestModules.cs` (`ping`, `silent`, `guarded`, `parse`, bouton `vote` au paramètre
+illisible, commande ou `custom_id` inconnus) ; chaque test porte `[Parity("services:execution-result")]`.
+
+- **Succès** : module qui répond (`Assert.Same(result.Interaction, …)`, puis enchaînement
+  `ShouldHaveRespondedWithMessage`) ; module qui ne répond pas ; transport `Http` ; composant et modal ;
+  `ShouldHaveFailed()` et `ShouldHaveFailed<NotFoundResult>()` échouent alors, et le message cite `success`
+  et la réponse initiale (`Message (4)`).
+- **Échec** : précondition refusée (`ShouldHaveFailed()` rend l'instance d'`Execution`, `Message` lisible ;
+  `ShouldHaveFailed<PreconditionFailResult>()`) ; `NotFoundResult` (commande, `custom_id`) ; type de base
+  (`ShouldHaveFailed<SlashCommandTypeReaderFailResult>()` sur un `SlashCommandTypeReaderExceptionResult`) et
+  interface (`ShouldHaveFailed<IFailResult>()`) ; mauvais type ⇒ échec qui cite `<T>` et `<F>`.
+- **`ShouldHaveSucceeded` en échec** : le message cite l'ID de l'interaction, le type et le `Message` de
+  l'échec, `no initial response` ; type reader qui lève ⇒ `InnerException` est l'instance de
+  `SlashCommandTypeReaderExceptionResult.Exception` et le message a la ligne `Exception:` ; un échec sans
+  exception portée ⇒ `InnerException` `null`.
+- **`IExceptionResult`** : `ShouldHaveFailed<ExecutionExceptionResult>()` échoue avec la note, sur un succès
+  comme sur un autre échec.
+- **Communs** : récepteur `null` ⇒ `ArgumentNullException` pour les trois ; l'échec est une
+  `FakeDiscordAssertionException` ; l'assertion vaut après `DisposeAsync` du harnais et du fake ; un
+  `Message` de plus de 200 caractères est abrégé.
+
+Les tests existants de `Services/` gardent leurs `Assert.Is…` (ils prouvent le contrat du harnais lui-même) ;
+les y remplacer n'est pas demandé.
+
+### Parité, sample, skill
+
+- [`docs/parity/interactions.md`](../parity/interactions.md), ligne `services:execution-result` : statut et
+  compteurs inchangés (✅ / ✅) ; ajouter à la note « M2-14E (ADR 0012, amendement 12C) :
+  `result.ShouldHaveSucceeded()` (rend `Interaction`), `ShouldHaveFailed()` et `ShouldHaveFailed<TFailResult>()`
+  (rendent l'échec, typé) ; échec = `FakeDiscordAssertionException`, exception d'un type reader en
+  `InnerException` ». Aucune ligne nouvelle.
+- **Sample (M2-T-01C, `test-engineer`, après M2-14E)** : dans `samples/SampleBot.Tests`, `CommandTests`
+  (`Ping_AnyMember_RepliesPong`), `Assert.IsNotAssignableFrom<IFailResult>(result.Execution);` et la ligne
+  `result.Interaction.ShouldHaveRespondedWithMessage(…)` deviennent
+  `result.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(m => m.Content == "Pong!");` ; le
+  `using NetCord.Services;` devenu inutile est retiré. Les autres tests du sample peuvent prendre le même
+  enchaînement là où le succès compte. Le paragraphe « Sample » de « Tests » est alors mis à jour.
+- **Skill `fake-interaction`** : une ligne sous « Tests » du harnais (succès et échec d'une exécution par
+  `ShouldHaveSucceeded` / `ShouldHaveFailed`, pas par la bibliothèque du test) si l'implementer juge la
+  convention nouvelle.
 
 ## Commandes texte (à implémenter)
 
