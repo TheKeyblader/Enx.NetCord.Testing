@@ -15,7 +15,7 @@
   - [04F — Retrait d'un membre et pin par un tiers](#amendement-04f--retrait-dun-membre-et-pin-par-un-tiers)
     (**Accepté**, 2026-12-02)
   - [04I — Composants d'un message seedé](#amendement-04i--composants-dun-message-seedé)
-    (**Proposé**, 2026-12-20)
+    (**Accepté**, 2026-12-20)
 
 ## Contexte
 
@@ -722,7 +722,7 @@ async Task SeedRemoveMember_Bot_HidesTheGuildUntilItIsAddedBack()
 
 ## Amendement 04I — Composants d'un message seedé
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-20
 - **Auteur** : agent `architect`
 - **Tâche** : M2-05C (lettres 04G et 04H réservées par les tâches M1-ADR-04G et M4-ADR-04H)

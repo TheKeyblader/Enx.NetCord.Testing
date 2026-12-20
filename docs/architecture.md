@@ -54,7 +54,7 @@ tirent de vrais clients NetCord dont l'appelant est propriétaire. `discord.Seed
 ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poignées à `Id`.
 
 - Décisions : [ADR 0004](adr/0004-fake-discord-public-api.md) et ses amendements (adhésion du bot,
-  propriétaire, ban, pin, retrait d'un membre ; 04I, proposé : composants d'un message seedé, écrits avec
+  propriétaire, ban, pin, retrait d'un membre ; 04I, accepté : composants d'un message seedé, écrits avec
   les types de NetCord et contrôlés comme ceux d'une requête, à implémenter, M2-05C),
   [ADR 0013](adr/0013-channel-hierarchy-and-types.md) § 6 (poignées de salons),
   [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md) § 3 (DM, group DM),
