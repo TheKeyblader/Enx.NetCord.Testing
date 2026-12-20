@@ -4,7 +4,7 @@
 - **Date** : 2026-11-26
 - **Auteur** : agent `architect`
 - **Tâches liées** : M1-ADR-04, M1-02, M1-04, M2-ADR-07, M3-ADR-09, M5-ADR-10 ; amendements : M1-ADR-04B,
-  M1-ADR-04D, M1-ADR-04E, M1-REST-05C, M1-ADR-04F, M2-05C
+  M1-ADR-04D, M1-ADR-04E, M1-REST-05C, M1-ADR-04F, M2-05C, M2-07C
 - **Amendements** :
   - [04B — Adhésion du bot aux guildes seedées](#amendement-04b--adhésion-du-bot-aux-guildes-seedées)
     (**Accepté**, 2026-11-28)
@@ -15,6 +15,8 @@
   - [04F — Retrait d'un membre et pin par un tiers](#amendement-04f--retrait-dun-membre-et-pin-par-un-tiers)
     (**Accepté**, 2026-12-02)
   - [04I — Composants d'un message seedé](#amendement-04i--composants-dun-message-seedé)
+    (**Accepté**, 2026-12-20)
+  - [04J — Permissions de commande posées par le seed](#amendement-04j--permissions-de-commande-posées-par-le-seed)
     (**Proposé**, 2026-12-20)
 
 ## Contexte
@@ -722,7 +724,7 @@ async Task SeedRemoveMember_Bot_HidesTheGuildUntilItIsAddedBack()
 
 ## Amendement 04I — Composants d'un message seedé
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-20
 - **Auteur** : agent `architect`
 - **Tâche** : M2-05C (lettres 04G et 04H réservées par les tâches M1-ADR-04G et M4-ADR-04H)
@@ -807,3 +809,88 @@ async Task SeedMessage_WithAButton_OnlyThatButtonIsClickable()
 - Parité : aucune ligne promue ni exclue ; les notes sur l'exception du message seedé sont à réécrire. Consignes :
   [`docs/technical/state.md`](../technical/state.md), « À implémenter (M2-05C) ». Tâches : implémentation
   (rest-implementer, après M2-06), puis `discord.Interactions` et `interactions.md` (interactions-implementer, M2-05E).
+
+---
+
+## Amendement 04J — Permissions de commande posées par le seed
+
+- **Statut** : Proposé
+- **Date** : 2026-12-20
+- **Auteur** : agent `architect`
+- **Tâche** : M2-07C (lettres 04G et 04H réservées par les tâches M1-ADR-04G et M4-ADR-04H)
+
+### Contexte
+
+Chez Discord, les permissions d'une commande dans une guilde se règlent par un administrateur, dans le client ou avec un
+jeton Bearer : « Authenticating with a bot token will result in an error » (`interactions/application-commands.mdx`,
+« Permissions »). Le fake répond donc 403 `20001` au `PUT` du bot, et seule une opération interne de l'état les pose :
+un test ne peut ni les faire relire par le `GET`, ni faire recevoir `APPLICATION_COMMAND_PERMISSIONS_UPDATE`, ni préparer
+la visibilité des commandes (M2-11B, UR-102). NetCord a, public, le type du corps de ce `PUT` :
+`ApplicationCommandGuildPermissionProperties(id, type, permission)` (`NetCord/Rest/` @ `92e737cb`, paquet 1.0.0-beta.30).
+
+### Options
+
+**A — Rien de public.** **B — `guild.SetCommandPermissions(commandId, permissions)`**, avec le type de NetCord, par
+l'opération d'état et l'appelant `Fixture`. **C — Un modèle propre** (`Everyone`, `AllChannels`, `Role(id)`…) : plus
+lisible, mais des types à tenir pour un objet à trois champs. **D — Un `PUT` qui réussit sur option** : le bot verrait
+un succès que Discord lui refuse. **E — Une entrée de façade** (`discord.Commands`) : une surface pour une méthode.
+
+### Décision
+
+**Option B.** Le seed joue le geste d'un administrateur de la guilde, comme `Ban`, `RemoveMember` et `Pin` jouent ceux
+d'autres que le bot (04E, 04F) ; sur `SeededGuild`, ces permissions n'existant que par guilde.
+
+- **Remplacement** : la liste remplace celle de la commande dans cette guilde, comme le `PUT` (« will overwrite existing
+  permissions ») ; vide, elle les retire. Son ordre est celui des lectures. Elle est copiée à l'appel.
+- **Commande visée** : une commande de cette guilde, une commande **globale**, ou l'ID de l'application
+  (`discord.ApplicationId`), dont les overwrites valent pour toute commande qui n'en a pas. Le fake n'a qu'une
+  application : pas de paramètre d'application. Commande inconnue ou d'une autre guilde : `InvalidOperationException`.
+- **Cible d'un overwrite** : `Role`, un rôle de la guilde, `guild.Id` étant `@everyone` ; `User`, un utilisateur du fake,
+  membre ou non ; `Channel`, un salon de la guilde, ou `guild.Id - 1` pour « tous les salons ». Une cible absente lève
+  `InvalidOperationException` : presque toujours un ID sous le mauvais type, que la visibilité rendrait silencieux.
+- **Arguments** (`ArgumentException`, avant toute lecture de l'état) : plus de 100 overwrites (borne documentée), un
+  élément `null`, un type hors des trois valeurs, deux overwrites de mêmes type et ID.
+- **Guilde sans le bot** : acceptée, le seed y reste libre (04B) ; rien n'y est dispatché et le `GET` y répond `50001`.
+- **Effets** : ceux de l'opération d'état, sans requête REST, entrée de `Recorded.Requests` ni ID alloué. Un changement
+  effectif publie le fait que la Gateway rend en `APPLICATION_COMMAND_PERMISSIONS_UPDATE` (sans intent) ; une liste
+  identique ne publie rien. Les `GET` relisent la liste, le `PUT` du bot reste 403 `20001` ; masquer une commande : M2-11B.
+- **Hors du seed et rejeté** : C (les constantes tiennent dans la XML doc, le test écrit ce que le bot relira) ; la commande
+  désignée par son nom ; une lecture publique (`GET`) ; un geste par overwrite ; retirer l'overwrite d'une cible disparue.
+
+### API publique proposée
+
+```csharp
+// SeededGuild
+/// <summary>Sets the permission overwrites of a command in this guild, as an administrator would, replacing the previous ones.</summary>
+/// <remarks>An empty list removes them. A role overwrite whose ID is <see cref="Id"/> targets <c>@everyone</c>; a channel
+/// overwrite whose ID is <c>Id - 1</c> targets all channels. The bot cannot do this through REST (403 <c>20001</c>).</remarks>
+/// <param name="commandId">A command of this guild, a global command, or the application ID (default of every command).</param>
+/// <exception cref="ArgumentException">More than 100 overwrites, a null or duplicate one, or an undefined type.</exception>
+/// <exception cref="InvalidOperationException">The guild, the command, or the role, user or channel of an overwrite does not exist.</exception>
+public void SetCommandPermissions(ulong commandId, IEnumerable<ApplicationCommandGuildPermissionProperties> permissions);
+```
+
+```csharp
+async Task SeedCommandPermissions_ModeratorsOnly_AreReadBackByTheBot()
+{
+    await using var discord = FakeDiscord.Create();
+    var guild = discord.Seed.Guild("Test");
+    var mods = guild.Role("mods");
+    using var rest = discord.CreateRestClient();
+    var ban = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("ban", "Bans"));
+    guild.SetCommandPermissions(ban.Id,
+    [
+        new(guild.Id, ApplicationCommandGuildPermissionType.Role, false),          // @everyone
+        new(mods, ApplicationCommandGuildPermissionType.Role, true),
+        new(guild.Id - 1, ApplicationCommandGuildPermissionType.Channel, true),    // all channels
+    ]);
+    Assert.True((await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, ban.Id)).Permissions[mods].Permission);
+}
+```
+
+### Conséquences
+
+- Une méthode publique, aucun type. État : l'opération existante contrôle les cibles ; aucun fait ni dispatch nouveau.
+- Parité : aucune ligne promue ni exclue ; les notes qui disent ces permissions posées par un test seulement sont à
+  réécrire. Consignes : [`docs/technical/state.md`](../technical/state.md), « À implémenter (M2-07D) ». Tâche : M2-07D
+  (rest-implementer) ; M2-11B s'appuie sur elle.
