@@ -1353,6 +1353,31 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : si Discord rend `size`, l'ajouter au DTO de miniature (PAR-INT-03) ; aligner le code de champ du refus.
 - **Réponse** : _(à remplir)_
 
+### UR-116 — API des permissions de commande posées par le seed (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-07C, [amendement 04J de l'ADR 0004](adr/0004-fake-discord-public-api.md) (« Proposé ») ; implémentation : M2-07D ; acceptation : M2-07E
+- **Concerne** : `SeededGuild.SetCommandPermissions` (API publique) ; `rest.md` `GET …/commands/permissions`, `GET`/`PUT …/{command_id}/permissions` ; `gateway.md` `APPLICATION_COMMAND_PERMISSIONS_UPDATE` ; `docs/technical/state.md` « À implémenter (M2-07D) »
+- **Hypothèse / décision** : un test pose les overwrites d'une commande dans une guilde (geste d'un administrateur, impossible au bot par REST : `PUT` ⇒ 403 `20001`). Six choix :
+  1. méthode `SetCommandPermissions(ulong commandId, IEnumerable<ApplicationCommandGuildPermissionProperties>)` sur `SeededGuild`, sans retour (alternatives : entrée `discord.Commands`, nom sans verbe) ;
+  2. overwrites écrits avec le type de NetCord (alternative : modèle propre avec `Everyone`/`AllChannels`) ;
+  3. aucune aide pour les constantes : `guild.Id` (`@everyone`) et `guild.Id - 1` (tous les salons), expliquées en XML doc (alternative : propriétés sur `SeededGuild`) ;
+  4. cibles contrôlées : rôle ou salon hors de la guilde, utilisateur inconnu du fake ⇒ `InvalidOperationException` ; utilisateur non membre accepté (alternative : tout accepter) ;
+  5. la liste remplace l'existante (comme le `PUT`), doublon (type, ID) refusé, pas de geste unitaire ; 100 overwrites au plus ;
+  6. guilde sans le bot acceptée (comme les autres gestes du seed) ; rien n'y est dispatché.
+- **Réponse** : _(à remplir)_ — si validé tel quel : M2-07E passe 04J à « Accepté ».
+
+### UR-117 — Permissions de commande : overwrite dont la cible disparaît, dispatch d'une liste vidée (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-07C (comportement de l'état livré par M2-07, rendu atteignable publiquement par 04J)
+- **Concerne** : `GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions`, `APPLICATION_COMMAND_PERMISSIONS_UPDATE` ; futurs `SeedCommandPermissionsTests` (M2-07D)
+- **Hypothèse / décision** : le fake garde un overwrite après la suppression de son rôle ou de son salon, ou le départ de son utilisateur ; quand tout est retiré, il dispatche l'event avec `permissions: []`. Les docs sont muettes.
+- **Procédure** (manuelle seulement : la sonde ne peut pas poser de permissions avec un jeton de bot) : (1) dans G1, un administrateur humain (Paramètres du serveur > Intégrations > l'application) refuse une commande au rôle `$R`, le bot connecté journalise l'event ; (2) le bot lit le `GET` de permissions de la commande ; (3) l'administrateur supprime `$R`, le bot relit le `GET` et note tout event ; (4) l'administrateur retire tous les overwrites de la commande : noter l'event, puis le `GET`.
+- **Résultat attendu (fake)** : (1) event avec la liste entière ; (2) la liste ; (3) overwrite de `$R` toujours présent, sans event ; (4) event avec `permissions: []`, puis `GET` 200 `permissions: []` (ou 404 `10066`, suivi par `errors.md`).
+- **Si différent** : retirer les overwrites à la suppression d'une cible (opérations de rôles, salons, membres, avec le fait) ; ajuster le dispatch d'une liste vidée.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
