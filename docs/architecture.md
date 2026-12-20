@@ -124,12 +124,15 @@ payload, identique pour les trois voies de livraison : directe (`request.Execute
 livrée), Gateway (M3-08) et HTTP signée (M5-02). Une seule capture côté serveur : la route de
 callback et l'entrée inline mènent à la même mutation. `InteractionResult` est une photographie
 détachée (réponse, followups, modal, choix, refus), avec `GetResult` et `WaitForAsync`.
+`Interaction.Guild` est livré : en transport `Gateway`, la guilde que le cache de NetCord relit de la
+`GuildProjection` de l'état ; `null` en transport `Http` et en DM.
 
 - Décision : [ADR 0007](adr/0007-interaction-model.md) et ses amendements 07B (éphémères, refus gardés)
   et 07C (réveil des attentes).
-- Détail : [`interactions.md`](technical/interactions.md) ; état : [`state.md`](technical/state.md),
-  « Interactions dans l'état » ; assertions sur `InteractionResult` : amendement 12B
-  de l'[ADR 0012](adr/0012-agnostic-assertions.md), à implémenter (M2-14B).
+- Détail : [`interactions.md`](technical/interactions.md) (dont « `Interaction.Guild` ») ; état :
+  [`state.md`](technical/state.md), « Interactions dans l'état » ; assertions sur `InteractionResult` :
+  amendement 12B de l'[ADR 0012](adr/0012-agnostic-assertions.md), accepté et livré
+  ([`assertions.md`](technical/assertions.md)).
 
 ### Services (package dédié)
 
@@ -139,7 +142,8 @@ sans second modèle d'interaction : il compose l'API publique du cœur.
 
 - Décision : [ADR 0008](adr/0008-services-harness.md).
 - Détail : [`services.md`](technical/services.md). Livré : commandes d'application (M2-08),
-  composants et modals (M2-09). À implémenter : commandes texte (M3-09).
+  composants et modals (M2-09). À implémenter : assertions sur `ServiceExecutionResult`
+  (amendement 12C de l'[ADR 0012](adr/0012-agnostic-assertions.md), M2-14E), commandes texte (M3-09).
 
 ### Hosting (package dédié)
 
@@ -161,8 +165,10 @@ options NetCord (client REST, Gateway, `Hostname`, jeton, clé publique) pour br
   « Journal REST », et [`gateway.md`](technical/gateway.md).
 - **Assertions** ([ADR 0012](adr/0012-agnostic-assertions.md)) : méthodes d'extension `Should…` sans
   framework de test, vérifiées tout de suite sur une photographie, par motif de route. Amendement 12B
-  (proposé) : des assertions `Should…` sur la photographie `InteractionResult`
-  (`InteractionResultAssertions`), à implémenter (M2-14B). Détail : [`assertions.md`](technical/assertions.md).
+  (accepté, livré) : des assertions `Should…` sur la photographie `InteractionResult`
+  (`InteractionResultAssertions`). Amendement 12C (accepté) : `ShouldHaveSucceeded` / `ShouldHaveFailed`
+  sur `ServiceExecutionResult`, dans le package Services, à implémenter (M2-14E). Détail :
+  [`assertions.md`](technical/assertions.md), [`services.md`](technical/services.md).
 - **Options** : `FakeDiscordOptions` fixe l'identité (jeton, application), l'horloge, le générateur
   d'IDs, le traitement des routes non implémentées (ADR 0005) et, pour la Gateway, les intents
   privilégiés et l'intervalle de heartbeat (ADR 0009).

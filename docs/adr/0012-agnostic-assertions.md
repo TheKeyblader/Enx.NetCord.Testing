@@ -296,7 +296,7 @@ d'après une liste générée depuis la spec plutôt que d'après le suffixe `_i
 
 ## Amendement 12B — Assertions sur `InteractionResult`
 
-- **Statut** : Proposé
+- **Statut** : Accepté ; point 6 (`ServiceExecutionResult`) remplacé par l'amendement 12C
 - **Date** : 2026-12-11
 - **Tâche** : M2-14 (lot M2 du § 6)
 
@@ -376,3 +376,85 @@ Assert.Equal("Pong!", result.Interaction.ShouldHaveRespondedWithMessage(m => m.F
 - **Parité** : une ligne `harness:interaction-assertions` (section « Harnais » d'`interactions.md`), dont
   les tests portent `[Parity]`, à la différence du lot 1. **Tâches** : `M2-14B` (`rest-implementer`), dont
   dépend M2-T-01 ; consignes dans [`docs/technical/assertions.md`](../technical/assertions.md).
+
+---
+
+## Amendement 12C — Assertions sur `ServiceExecutionResult`
+
+- **Statut** : Accepté
+- **Date** : 2026-12-20
+- **Tâche** : M2-14D (UR-100, « ajouter », validé le 2026-12-19)
+
+### Contexte
+
+L'amendement 12B (point 6) laissait `ServiceExecutionResult.Execution` à la bibliothèque du test. Le sample
+répète donc `Assert.IsNotAssignableFrom<IFailResult>(result.Execution)` : une ligne liée à xUnit, qui
+suppose de savoir que le succès de NetCord est un type interne, et dont l'échec ne dit pas pourquoi NetCord
+a refusé. UR-100 demande les assertions. Vérifié dans le harnais livré ([ADR 0008](0008-services-harness.md),
+§ 4) : `Execution` n'est jamais un `IExceptionResult`, `ExecuteAsync` relance son exception.
+
+### Décision
+
+Cet amendement **remplace la première phrase du point 6 de l'amendement 12B** (`ServiceExecutionResult`) ;
+sa phrase « Hors périmètre » et le reste de 12B sont inchangés. Une classe statique
+`ServiceExecutionResultAssertions`, dans le package `Enx.NetCord.Testing.Services` (dossier `Assertions/`),
+au namespace racine comme `discord.Services()` : le `using` du fake suffit. Règles du § 6.
+
+1. **Succès : le verdict de NetCord.** `ShouldHaveSucceeded` réussit si `Execution` n'est pas un
+   `IFailResult`, seul critère public. Elle ne dit rien de la réponse : un module qui se termine sans
+   répondre a réussi, une réponse inline refusée en transport `Http` aussi. Elle **rend
+   `result.Interaction`**, pour enchaîner sur les assertions de 12B. *Rejeté :* exiger aussi une réponse
+   acceptée (deux questions en une : `ShouldHaveResponded` existe) ; rendre `Execution` (un succès opaque) ou
+   le récepteur (`.Interaction` à récrire à chaque ligne).
+2. **Échec : l'`IFailResult` rendu.** `ShouldHaveFailed()` réussit sur tout `IFailResult` ;
+   `ShouldHaveFailed<TFailResult>()` si `Execution` est assignable à `TFailResult` (`NotFoundResult`,
+   `PreconditionFailResult`, l'échec d'un type reader…). Les deux rendent l'instance d'`Execution`, typée :
+   `Message` et les membres propres s'affirment dessus. *Rejeté :* un prédicat (une seule valeur, déjà
+   rendue : rien à filtrer, à la différence des followups de 12B) ; une surcharge `string message` (12B,
+   point 2).
+3. **Pas d'assertion d'exception.** L'exception d'un module ou d'une précondition sort d'`ExecuteAsync` et
+   s'affirme avec la bibliothèque du test (`Assert.ThrowsAsync`) ; `ShouldHaveFailed<TFailResult>` sur un
+   `IExceptionResult` ne peut donc pas réussir, et son échec le rappelle. L'exception d'un type reader, que
+   NetCord range dans un `IFailResult`, est un échec rendu ; quand une assertion échoue sur un tel résultat,
+   elle en devient l'`InnerException`.
+4. **Erreurs.** `FakeDiscordAssertionException` (constructeurs publics du § 1) pour l'écart,
+   `ArgumentNullException` pour un récepteur nul. Rien n'est relu dans le fake ni dans le harnais, rien
+   n'attend.
+5. **Message d'échec** (§ 5). La phrase d'attente avec l'ID de l'interaction, puis le résultat de NetCord
+   (type, `Message`, exception portée) et une ligne sur l'interaction (réponse initiale, refus). L'état
+   complet reste celui des assertions de 12B : son formateur est interne au cœur, et le harnais n'en utilise
+   que l'API publique (ADR 0008, § 1). *Rejeté :* un `InternalsVisibleTo` ; recopier le bloc d'état.
+
+```csharp
+namespace Enx.NetCord.Testing;
+/// <summary>Asserts on NetCord's verdict for an interaction run by the services harness.</summary>
+public static class ServiceExecutionResultAssertions
+{
+    /// <summary>Asserts that NetCord reported no failure; says nothing about what the bot sent.</summary>
+    /// <returns>The snapshot of the interaction, to go on with its assertions.</returns>
+    public static InteractionResult ShouldHaveSucceeded(this ServiceExecutionResult result);
+    /// <summary>Asserts that NetCord reported a failure, of any type.</summary>
+    /// <returns>The failure held by the result.</returns>
+    public static IFailResult ShouldHaveFailed(this ServiceExecutionResult result);
+    /// <summary>Asserts that NetCord reported a failure assignable to <typeparamref name="TFailResult"/>.</summary>
+    /// <returns>The failure held by the result, typed.</returns>
+    public static TFailResult ShouldHaveFailed<TFailResult>(this ServiceExecutionResult result) where TFailResult : IFailResult;
+}
+
+var result = await bot.ExecuteAsync(discord.Interactions.SlashCommand("ping", alice.Id, general.Id)); // pseudo-test
+Assert.Equal("Pong!", result.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage().Content);
+
+var refused = await bot.ExecuteAsync(discord.Interactions.SlashCommand("purge", alice.Id, general.Id));
+Assert.Equal("Admins only.", refused.ShouldHaveFailed<PreconditionFailResult>().Message);
+refused.Interaction.ShouldNotHaveResponded();
+```
+
+### Conséquences
+
+- Un test du harnais affirme le succès sans bibliothèque de test ni connaissance du type interne de NetCord,
+  et un échec cite la raison de NetCord. Le coût : trois méthodes publiques, aux types de NetCord que
+  `Execution` expose déjà, et un troisième message d'échec. Aucune dépendance ajoutée au package Services.
+- **Parité** : aucune ligne nouvelle ; une note sur `services:execution-result` (`interactions.md`), dont
+  les tests portent `[Parity]`.
+- **Tâches** : `M2-14E` (`interactions-implementer`, qui détient le package Services), puis `M2-T-01C`
+  (sample) ; consignes dans [`docs/technical/services.md`](../technical/services.md).
