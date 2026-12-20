@@ -830,37 +830,32 @@ la visibilité des commandes (M2-11B, UR-102). NetCord a, public, le type du cor
 
 ### Options
 
-**A — Rien de public** : la mise en place reste hors de portée d'un test. **B — `guild.SetCommandPermissions(commandId,
-permissions)`**, avec le type de NetCord, par l'opération d'état et l'appelant `Fixture`. **C — Un modèle propre**
-(`Everyone`, `AllChannels`, `Role(id)`…) : plus lisible, mais des types à tenir pour un objet à trois champs. **D — Un
-`PUT` qui réussit sur option** : le bot verrait un succès que Discord lui refuse. **E — Une entrée de façade**
-(`discord.Commands`) : une surface de plus pour une seule méthode.
+**A — Rien de public.** **B — `guild.SetCommandPermissions(commandId, permissions)`**, avec le type de NetCord, par
+l'opération d'état et l'appelant `Fixture`. **C — Un modèle propre** (`Everyone`, `AllChannels`, `Role(id)`…) : plus
+lisible, mais des types à tenir pour un objet à trois champs. **D — Un `PUT` qui réussit sur option** : le bot verrait
+un succès que Discord lui refuse. **E — Une entrée de façade** (`discord.Commands`) : une surface pour une méthode.
 
 ### Décision
 
 **Option B.** Le seed joue le geste d'un administrateur de la guilde, comme `Ban`, `RemoveMember` et `Pin` jouent ceux
 d'autres que le bot (04E, 04F) ; sur `SeededGuild`, ces permissions n'existant que par guilde.
 
-- **Remplacement** : la liste donnée remplace celle de la commande dans cette guilde, comme le `PUT` (« will overwrite
-  existing permissions ») ; une liste vide les retire. L'ordre donné est celui des lectures. La liste est parcourue une
-  fois et copiée : modifier ensuite les objets passés ne change rien.
+- **Remplacement** : la liste remplace celle de la commande dans cette guilde, comme le `PUT` (« will overwrite existing
+  permissions ») ; vide, elle les retire. Son ordre est celui des lectures. Elle est copiée à l'appel.
 - **Commande visée** : une commande de cette guilde, une commande **globale**, ou l'ID de l'application
   (`discord.ApplicationId`), dont les overwrites valent pour toute commande qui n'en a pas. Le fake n'a qu'une
   application : pas de paramètre d'application. Commande inconnue ou d'une autre guilde : `InvalidOperationException`.
 - **Cible d'un overwrite** : `Role`, un rôle de la guilde, `guild.Id` étant `@everyone` ; `User`, un utilisateur du fake,
-  membre ou non ; `Channel`, un salon de la guilde, ou `guild.Id - 1` pour « tous les salons » (les deux constantes
-  documentées). Une cible absente est refusée (`InvalidOperationException`) : c'est presque toujours un ID donné sous le
-  mauvais type, que le calcul de visibilité rendrait silencieux.
+  membre ou non ; `Channel`, un salon de la guilde, ou `guild.Id - 1` pour « tous les salons ». Une cible absente lève
+  `InvalidOperationException` : presque toujours un ID sous le mauvais type, que la visibilité rendrait silencieux.
 - **Arguments** (`ArgumentException`, avant toute lecture de l'état) : plus de 100 overwrites (borne documentée), un
   élément `null`, un type hors des trois valeurs, deux overwrites de mêmes type et ID.
 - **Guilde sans le bot** : acceptée, le seed y reste libre (04B) ; rien n'y est dispatché et le `GET` y répond `50001`.
 - **Effets** : ceux de l'opération d'état, sans requête REST, entrée de `Recorded.Requests` ni ID alloué. Un changement
-  effectif publie le fait de permissions, que la Gateway rend en `APPLICATION_COMMAND_PERMISSIONS_UPDATE` (sans intent) ;
-  une liste identique ne publie rien. Les deux `GET` de permissions relisent la liste ; le `PUT` du bot reste 403
-  `20001`. Que ces permissions masquent une commande à un invocateur est l'objet de M2-11B.
-- **Hors du seed et rejeté** : A, D, E ; C (les deux constantes tiennent dans la XML doc, et le test écrit ce que le bot
-  relira) ; désigner la commande par son nom (unique par type et portée seulement) ; une lecture publique des
-  permissions (le `GET` existe) ; un geste par overwrite ; retirer un overwrite quand sa cible disparaît (non documenté).
+  effectif publie le fait que la Gateway rend en `APPLICATION_COMMAND_PERMISSIONS_UPDATE` (sans intent) ; une liste
+  identique ne publie rien. Les `GET` relisent la liste, le `PUT` du bot reste 403 `20001` ; masquer une commande : M2-11B.
+- **Hors du seed et rejeté** : C (les constantes tiennent dans la XML doc, le test écrit ce que le bot relira) ; la commande
+  désignée par son nom ; une lecture publique (`GET`) ; un geste par overwrite ; retirer l'overwrite d'une cible disparue.
 
 ### API publique proposée
 
@@ -889,17 +884,13 @@ async Task SeedCommandPermissions_ModeratorsOnly_AreReadBackByTheBot()
         new(mods, ApplicationCommandGuildPermissionType.Role, true),
         new(guild.Id - 1, ApplicationCommandGuildPermissionType.Channel, true),    // all channels
     ]);
-    var read = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, ban.Id);
-    Assert.True(read.Permissions[mods].Permission);
-    Assert.Throws<InvalidOperationException>(                                      // mods is a role, not a user
-        () => guild.SetCommandPermissions(ban.Id, [new(mods, ApplicationCommandGuildPermissionType.User, true)]));
+    Assert.True((await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, ban.Id)).Permissions[mods].Permission);
 }
 ```
 
 ### Conséquences
 
-- Une méthode publique de plus, aucun type. État : l'opération existante contrôle désormais les cibles des overwrites ;
-  aucun fait ni dispatch nouveau.
-- Parité : aucune ligne promue ni exclue ; les notes « seul un test les pose » des deux `GET`, du `PUT` et de
-  `APPLICATION_COMMAND_PERMISSIONS_UPDATE` sont à réécrire. Consignes : [`docs/technical/state.md`](../technical/state.md),
-  « À implémenter (M2-07D) ». Tâche : M2-07D (rest-implementer) ; M2-11B s'appuie sur elle.
+- Une méthode publique, aucun type. État : l'opération existante contrôle les cibles ; aucun fait ni dispatch nouveau.
+- Parité : aucune ligne promue ni exclue ; les notes qui disent ces permissions posées par un test seulement sont à
+  réécrire. Consignes : [`docs/technical/state.md`](../technical/state.md), « À implémenter (M2-07D) ». Tâche : M2-07D
+  (rest-implementer) ; M2-11B s'appuie sur elle.

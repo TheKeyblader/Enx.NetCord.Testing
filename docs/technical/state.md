@@ -1501,8 +1501,8 @@ et ignorera celui dont la cible n'existe plus).
 
 | Règle | Statut | Point |
 | --- | --- | --- |
-| forme de l'API (`SetCommandPermissions` sur `SeededGuild`, type de NetCord, cibles contrôlées, guilde sans le bot acceptée) | décision à valider | UR à attribuer (M2-07C) |
-| un overwrite survit à la suppression de sa cible ; `APPLICATION_COMMAND_PERMISSIONS_UPDATE` porte la liste entière, vide quand tout est retiré | hypothèse | UR à attribuer (M2-07C) |
+| forme de l'API (`SetCommandPermissions` sur `SeededGuild`, type de NetCord, cibles contrôlées, guilde sans le bot acceptée) | décision à valider | UR-116 |
+| un overwrite survit à la suppression de sa cible ; `APPLICATION_COMMAND_PERMISSIONS_UPDATE` porte la liste entière, vide quand tout est retiré | hypothèse | UR-117 |
 
 **Tests attendus** (`Facade/SeedCommandPermissionsTests`, sauf mention) :
 
@@ -1532,8 +1532,9 @@ cibles qui existent.
 (« atteignable par `SeededGuild.SetCommandPermissions` ») et ce bloc, remplacé par la description de ce qui est livré ;
 une ligne `SeededGuild.SetCommandPermissions` au tableau de « Seed » et ses messages à celui de `SeedGuard` ; les XML
 docs de `SetCommandPermissions` et de `CommandRoutes` ; la skill `fake-rest-endpoint` (« route OAuth2 only »).
-**Parité** : aucun statut ne change ; notes à réécrire dans `rest.md` (les deux `GET` et le `PUT` de permissions :
-« par l'opération d'état `SetCommandPermissions` (test) ») et dans `gateway.md`
+**Parité** : aucun statut ne change ; notes à réécrire dans `rest.md` (la liste par guilde,
+`GET …/commands/permissions`, et le `PUT …/permissions`, qui citent l'opération d'état `SetCommandPermissions` ; une
+mention du seed est à ajouter au `GET` unitaire, qui ne dit pas comment les overwrites se posent) et dans `gateway.md`
 (`APPLICATION_COMMAND_PERMISSIONS_UPDATE` : « seul un test les change »).
 
 **Hors de la tâche** (périmètre de l'`interactions-implementer`, à lister dans « Tâches à créer ») : le renvoi de
