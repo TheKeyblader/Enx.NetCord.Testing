@@ -387,8 +387,20 @@ commun à toutes les sessions (tous les dispatchs de M3-03A et M3-03B).
 ### `GUILD_CREATE`
 
 Une seule forme, écrite par `GuildDispatches.WriteGuildCreate(GuildProjection, GatewaySessionShape)`
-pour les initiaux comme pour une arrivée du bot (la `GuildProjection` de l'état, voir
-[`state.md`](state.md)) :
+(la `GuildProjection` de l'état, voir [`state.md`](state.md)). Appelants :
+
+- `FakeGatewayServer`, pour les `GUILD_CREATE` initiaux d'une session (`session.Shape`) ;
+- `GuildDispatches.GuildCreateOf`, pour une guilde créée avec le bot ou une arrivée du bot (mise en
+  forme par session) ;
+- `Interactions/InteractionGuildCache.Create`, hors de toute session : la voie directe, en transport
+  `Gateway`, écrit ce `d` pour `InteractionGuildCache.DefaultSession` (intents par défaut de NetCord,
+  `AllNonPrivileged`, `large_threshold` par défaut : `members` réduit au bot ; forme fixe, UR-099), le
+  relit en `JsonGuild` et le fait passer par le cache de NetCord
+  (`ImmutableGatewayClientCacheProvider.FromJson`) pour obtenir la `Guild` d'`Interaction.Guild`. Aucune
+  seconde projection d'une guilde (ADR 0009, § 5) ; détail dans [`interactions.md`](interactions.md),
+  « `Interaction.Guild` ». Tout changement de la forme ci-dessous change donc aussi cette guilde.
+
+Forme :
 
 1. l'objet guilde de `GET /guilds/{guild_id}` (`GuildWire.ToGuild(details, withCounts: false)`,
    recopié propriété par propriété depuis le JSON du DTO REST) : `owner_id` du propriétaire stocké,
@@ -545,8 +557,6 @@ section suivante.
   une entrée est ajoutée par un appelant qui tient `Gate` (l'ordre est celui des transitions) ;
   une lecture ne prend que ce verrou. Les messages ignorés pendant une fermeture y figurent.
   L'exposition publique et les assertions : M3-10 (amendement de l'ADR 0012).
-- **M2-10 — `Interaction.Guild`** : réutiliser la `GuildProjection` de l'état (forme unique d'une
-  guilde complète, ADR 0009 § 5) plutôt qu'une projection propre aux interactions.
 - **M3-03E, M3-03F — traduction, suite.** Même recette (un fichier `Dispatch/<Domaine>Dispatches.cs`
   par domaine, fait enrichi côté état s'il manque une donnée) : `GUILD_EMOJIS_UPDATE`/`GUILD_STICKERS_UPDATE`
   (M3-03E), `INVITE_CREATE`/`INVITE_DELETE` (M3-03F), avec leurs lignes d'`EventIntents`.
