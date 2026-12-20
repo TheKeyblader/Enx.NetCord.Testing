@@ -16,7 +16,7 @@ public sealed class CommandTests
 
         var result = await bot.ExecuteAsync(discord.Interactions.SlashCommand("ping", harness.Alice, harness.General), Ct);
 
-        // The command ran to its end (NetCord's verdict), then what the bot answered is asserted on the interaction it hands back.
+        // ShouldHaveSucceeded checks NetCord's verdict and hands back the interaction, on which the bot's answer is asserted.
         result.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(m => m.Content == "Pong!");
     }
 
