@@ -309,6 +309,44 @@ internal static class MessageComponents
             ? value.GetBoolean()
             : defaultValue;
 
+    // The spellings of a boolean that the form validation accepts: true, false, 1, 0, "true", "false".
+    private static bool TryCoerceBoolean(JsonElement value, out bool result)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.True or JsonValueKind.False:
+                result = value.GetBoolean();
+                return true;
+            case JsonValueKind.Number when value.TryGetInt64(out var number) && number is 0 or 1:
+                result = number == 1;
+                return true;
+            case JsonValueKind.String when value.ValueEquals("true"):
+                result = true;
+                return true;
+            case JsonValueKind.String when value.ValueEquals("false"):
+                result = false;
+                return true;
+            default:
+                result = false;
+                return false;
+        }
+    }
+
+    // An integer sent as a number or as a string (the spelling of an enumeration the form validation accepts).
+    private static bool TryCoerceInteger(JsonElement value, out int result)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Number when value.TryGetInt32(out result):
+                return true;
+            case JsonValueKind.String when int.TryParse(value.GetString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out result):
+                return true;
+            default:
+                result = 0;
+                return false;
+        }
+    }
+
     /// <summary>Reads a string property, or <see langword="null"/> when absent or not a string.</summary>
     internal static string? ReadString(JsonElement component, string name)
         => component.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
@@ -430,6 +468,19 @@ internal static class MessageComponents
                 }
 
                 writer.WriteEndArray();
+                continue;
+            }
+
+            // The spellings phase 1 accepts for a boolean (1, "true") or an enumeration ("2") are written as the real value, as Discord answers them.
+            if (type is Thumbnail or File or Separator or Container && property.Name is "spoiler" or "divider" && TryCoerceBoolean(property.Value, out var flag))
+            {
+                writer.WriteBoolean(property.Name, flag);
+                continue;
+            }
+
+            if (type == Separator && property.NameEquals("spacing") && TryCoerceInteger(property.Value, out var spacing))
+            {
+                writer.WriteNumber("spacing", spacing);
                 continue;
             }
 
@@ -643,7 +694,7 @@ internal static class MessageComponents
             writer.WriteNullValue();
         }
 
-        writer.WriteBoolean("spoiler", ReadBool(item, "spoiler", false));
+        writer.WriteBoolean("spoiler", item.TryGetProperty("spoiler", out var spoiler) && TryCoerceBoolean(spoiler, out var flag) && flag);
         writer.WriteEndObject();
     }
 

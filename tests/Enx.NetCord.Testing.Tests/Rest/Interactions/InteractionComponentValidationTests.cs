@@ -555,6 +555,55 @@ public sealed class InteractionComponentValidationTests
     [Parity(CallbackRoute)]
     [Parity("callback:7")]
     [Parity("component:validation")]
+    [Parity("40060")]
+    public async Task SendResponseAsync_UpdateMessageAsV2WithContentOnAnAcknowledgedInteraction_Is40060BeforeTheLegacyFields()
+    {
+        var (discord, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        var panel = await Tests.Interactions.ComponentInteractionTests.PanelAsync(discord, alice, channel, Row(Confirm()));
+        RestException? late = null;
+
+        await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
+            async i =>
+            {
+                await i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct);
+                late = await RawFailingAsync(
+                    rest, HttpMethod.Post, $"/interactions/{i.Id}/{i.Token}/callback", """{"type":7,"data":{"flags":32768,"content":"legacy","components":[{"type":10,"content":"v2"}]}}""");
+            },
+            cancellationToken: Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, late!.StatusCode);
+        Assert.Equal(40060, late.Error!.Code);
+    }
+
+    [Fact]
+    [Parity(EditOriginalRoute)]
+    [Parity(EditMessageRoute)]
+    [Parity("component:validation")]
+    [Parity("10008")]
+    [Parity("50027")]
+    public async Task SendRequest_PatchAsV2WithContentOnAnUnknownTokenOrMessage_IsTheRouteErrorBeforeTheLegacyFields()
+    {
+        var (discord, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        var (_, interaction) = await RespondAsync(discord, alice, channel);
+        const string Body = """{"flags":32768,"content":"legacy","components":[{"type":10,"content":"v2"}]}""";
+
+        var badToken = await RawFailingAsync(rest, HttpMethod.Patch, $"/webhooks/{discord.ApplicationId}/not-a-token/messages/@original", Body);
+        var unknownMessage = await RawFailingAsync(rest, HttpMethod.Patch, $"/webhooks/{discord.ApplicationId}/{interaction.Token}/messages/{ulong.MaxValue / 2}", Body);
+
+        Assert.Equal(401, (int)badToken.StatusCode);
+        Assert.Equal(50027, badToken.Error!.Code);
+        Assert.Equal(HttpStatusCode.NotFound, unknownMessage.StatusCode);
+        Assert.Equal(10008, unknownMessage.Error!.Code);
+    }
+
+    [Fact]
+    [Parity(CallbackRoute)]
+    [Parity("callback:7")]
+    [Parity("component:validation")]
     [Parity("50035")]
     public async Task SendResponseAsync_UpdateMessageThatSetsTheFlagOnAMessageWithContent_Is50035AndTheMessageIsUnchanged()
     {

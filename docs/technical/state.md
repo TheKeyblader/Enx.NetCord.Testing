@@ -1494,8 +1494,10 @@ son auteur et la saisie d'un tiers (geste non instruit : M1-ADR-04G).
 
 Décision : [amendement 04I de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04i--composants-dun-message-seedé)
 (à implémenter une fois l'amendement accepté). Rien n'est livré : `SeededMessageOptions` n'a que `Pinned`, et
-`MessageEntity.Components` vaut `null` pour un message seedé et pour le message système d'un pin. **Après M2-06**,
-qui détient `Rest/ComponentValidation.cs` : la tâche appelle le lecteur tel que M2-06 le laisse, sans le modifier.
+`MessageEntity.Components` vaut `null` pour un message seedé et pour le message système d'un pin. **Après M2-06**
+(livré), qui détient `Rest/ComponentValidation.cs` : la tâche appelle le lecteur tel que M2-06 le laisse, sans le
+modifier ; il juge aussi les types V2 11 à 14 et 17, l'unicité des `id` et les champs hérités d'un message V2
+(`CheckLegacyFields`, à la création), et `CreateMessage` complète les médias des composants (voir plus bas).
 
 **Surface publique** (`Seed/SeededMessageOptions.cs`) : `IEnumerable<IMessageComponentProperties>? Components { get; init; }`
 et `bool ComponentsV2 { get; init; }`, avec leur XML doc ; `ArgumentException` ajoutée à la XML doc de `Message` sur
@@ -1528,7 +1530,8 @@ Ordre, un seul refus rendu, rien lu de l'état (`fake.ApplicationId` se lit sans
    un refus qui la garde en `InnerException`.
 7. Contrôle : `ComponentValidation.ReadMessageComponents(root, "components", ComponentValidation.ModeOf(flags, creating: true), errors, out _)`,
    avec `flags` = `MessageComponents.ComponentsV2Flag` ou `0`. Le mode n'est donc jamais `null` : le premier niveau
-   est jugé ici, comme pour un `POST`, et `MessageComponents.CheckTopLevel` (éditions) n'a rien à rejuger.
+   est jugé ici, comme pour un `POST`, et `MessageComponents.CheckEdited` (éditions : premier niveau et champs hérités
+   d'un message V2) n'a rien à rejuger. Le `content` d'un message V2 est refusé à l'étape 3 : l'étape 7 ne le voit pas.
    `errors` non vide ⇒ refus. Le résultat du lecteur est la liste **normalisée** (`MessageComponents.Normalize`).
 
 C'est la première dépendance de `Seed/` vers `Rest/` : elle est voulue (un seul lecteur de composants). Pour citer les
@@ -1555,8 +1558,11 @@ seed les ont lus avant) :
 
 - `MessageEntity.Components`, `MessageSnapshot.Components` et `ForwardedMessageValue.Components` deviennent des
   `JsonElement` **non nuls**, `MessageComponents.Empty` par défaut : un message seedé sans option et le message
-  système d'un pin ont `[]`. `CreateMessage` stocke `input.Components ?? MessageComponents.Empty` ;
-  `CreateMessageInput.Flags` porte déjà le drapeau. Les entrées d'**édition** (`EditMessageInput`,
+  système d'un pin ont `[]`. `CreateMessage` stocke
+  `ResolveComponentMedia(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty` (M2-06 : la
+  résolution des médias, voir « Médias des composants V2 », vaut pour le seed comme pour une route) ;
+  `CreateMessageInput.Flags` porte déjà le drapeau. Un message seedé V2 qui a une miniature, une galerie ou un
+  fichier **consomme donc des IDs du générateur** (un par média, après l'ID du message) ; sans média, aucun. Les entrées d'**édition** (`EditMessageInput`,
   `InteractionMessageData`, entrée des routes à jeton) gardent leur `null`, qui veut dire « inchangés ».
 - `FindMessageComponentUnderLock` perd sa branche « composants non enregistrés » et rend toujours le composant ;
   `ComponentInteractionData.ComponentId` **reste un `int?`**, désormais toujours renseigné (`data.id` est toujours
@@ -1577,10 +1583,12 @@ seed les ont lus avant) :
 - clic : `Button` livré avec `data.id` ; `custom_id` inconnu, composant `disabled`, mauvais type, valeurs d'un menu
   hors de ses options ⇒ `InvalidOperationException` ; callback 7 et `PATCH` du bot sur le message seedé ;
 - V2 : `ComponentsV2` avec un texte et un conteneur ⇒ `flags` 32768, relu par NetCord ; une édition sans `flags` est
-  jugée en V2 ;
+  jugée en V2 ; avec une miniature ou une galerie, chaque média a un `id` du générateur (message, puis médias dans
+  l'ordre du document) ;
 - chaque refus du tableau, plus un texte sans `ComponentsV2`, six rangées, `custom_id` en double, rangée vide : rien
   n'est créé (liste des messages et `last_message_id` inchangés, aucun fait, l'ID suivant du générateur est celui
-  attendu), et le message cite le chemin et le code ;
+  attendu : un refus ne consomme aucun ID, médias compris, puisque la résolution suit le contrôle), et le message
+  cite le chemin et le code ;
 - sans option, `Components` nul ou `[]` ⇒ `components: []` par REST ; les trois poignées (dont un DM, bot auteur ; un
   destinataire auteur refusé) ; `Pinned` et `Components` ensemble (`MessageCreated` puis `ChannelPinsUpdated`) ;
 - détachement : modifier le `ButtonProperties` après le seed ne change pas le message ; les mêmes options servent à

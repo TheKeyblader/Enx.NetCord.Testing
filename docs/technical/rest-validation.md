@@ -259,7 +259,8 @@ Hors du contrôle : les valeurs de `channel_types` d'un menu de salons (types de
 caractères de **tous** les textes d'un message (`components/reference.mdx`, « Text Display » : la spec ne borne que chaque texte) ;
 les composants du type 24 (Collapsible) et le menu de débordement (accessoire de section), que la spec courante nomme et que la liste
 du premier niveau (épinglée à la dernière synchro) ne contient pas ; le nombre d'options marquées `default` d'un menu de chaînes
-contre `max_values`. Tout cela est à reprendre avec la prochaine synchro de la spec.
+contre `max_values` ; `shared_client_theme` (couleurs partagées du client, cité par `message.mdx` parmi les champs refusés avec V2 : le
+fake ne lit pas ce champ de la requête, qui est donc ignoré et non refusé). Tout cela est à reprendre avec la prochaine synchro de la spec.
 
 ### Hypothèses de la structure des composants
 

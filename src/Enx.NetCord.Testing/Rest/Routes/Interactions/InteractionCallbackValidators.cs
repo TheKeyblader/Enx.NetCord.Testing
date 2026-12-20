@@ -180,8 +180,13 @@ internal static class InteractionCallbackValidators
         var hasPoll = root.TryGetProperty("poll", out var poll) && poll.ValueKind == JsonValueKind.Object;
         hasOtherParts |= hasPoll;
 
-        // A response created as Components V2 shows its components only (an update, type 7, is judged by the state with the stored message).
-        ComponentValidation.CheckLegacyFields(scope, mode, !string.IsNullOrEmpty(content), embedsPresent && embeds.Count > 0, hasStickers: false, hasPoll);
+        // A response created as Components V2 shows its components only. An update (type 7) is judged by the state with the stored message
+        // (MessageComponents.CheckEdited, phase 2), after the interaction itself has been resolved: nothing is judged here for it.
+        if (creating)
+        {
+            ComponentValidation.CheckLegacyFields(scope, mode, !string.IsNullOrEmpty(content), embedsPresent && embeds.Count > 0, hasStickers: false, hasPoll);
+        }
+
         return new InteractionMessageData(
             content,
             changeContent,

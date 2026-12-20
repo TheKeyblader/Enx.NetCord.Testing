@@ -165,8 +165,12 @@ internal static class WebhookValidators
             hasOtherParts = true;
         }
 
-        // A followup created as Components V2 shows its components only; an edit is judged by the state with the stored message.
-        ComponentValidation.CheckLegacyFields(errors, mode, !string.IsNullOrEmpty(content), embedsPresent && embeds.Count > 0, hasStickers: false, hasPoll);
+        // A followup created as Components V2 shows its components only; an edit is judged by the state with the stored message
+        // (MessageComponents.CheckEdited, phase 2), after the token and the message have been resolved: nothing is judged here for it.
+        if (creating)
+        {
+            ComponentValidation.CheckLegacyFields(errors, mode, !string.IsNullOrEmpty(content), embedsPresent && embeds.Count > 0, hasStickers: false, hasPoll);
+        }
 
         return new InteractionWebhookMessageInput(
             content,

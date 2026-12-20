@@ -271,12 +271,15 @@ public sealed class ComponentValidationTests
         var options = string.Join(",", Enumerable.Range(0, 26).Select(i => $$"""{"label":"L{{i.ToString(CultureInfo.InvariantCulture)}}","value":"v{{i.ToString(CultureInfo.InvariantCulture)}}"}"""));
         var tooMany = Errors(Array(RowOf($$"""{"type":3,"custom_id":"m","options":[{{options}}]}""")));
         var longest = Errors(Array(RowOf($$"""{"type":3,"custom_id":"m","placeholder":"{{Chars('p', 150)}}","min_values":0,"max_values":1,"options":[{"label":"{{Chars('l', 100)}}","value":"{{Chars('v', 100)}}","description":"{{Chars('d', 100)}}"}]}""")));
+        var maxOptions = string.Join(",", Enumerable.Range(0, 25).Select(i => $$"""{"label":"L{{i.ToString(CultureInfo.InvariantCulture)}}","value":"v{{i.ToString(CultureInfo.InvariantCulture)}}"}"""));
+        var maxValuesAtTheOptionCount = Errors(Array(RowOf($$"""{"type":3,"custom_id":"m","min_values":0,"max_values":25,"options":[{{maxOptions}}]}""")));
         var placeholder = Errors(Array(RowOf($$"""{"type":3,"custom_id":"m","placeholder":"{{Chars('p', 151)}}","options":[{"label":"A","value":"a"}]}""")));
         var option = Errors(Array(RowOf($$"""{"type":3,"custom_id":"m","options":[{"label":"{{Chars('l', 101)}}","value":"{{Chars('v', 101)}}","description":"{{Chars('d', 101)}}"}]}""")));
         var defaults = Errors(Array(RowOf($$"""{"type":6,"custom_id":"m","default_values":[{{string.Join(",", Enumerable.Repeat("""{"id":"1","type":"role"}""", 26))}}]}""")));
 
         Assert.Equal(["components.0.components.0.options=BASE_TYPE_BAD_LENGTH"], tooMany);
         Assert.Empty(longest);
+        Assert.Empty(maxValuesAtTheOptionCount);
         Assert.Equal(["components.0.components.0.placeholder=BASE_TYPE_MAX_LENGTH"], placeholder);
         Assert.Equal(
             [

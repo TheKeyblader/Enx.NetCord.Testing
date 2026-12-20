@@ -123,6 +123,34 @@ public sealed class ComponentsV2Tests
     [Fact]
     [Parity(CreateRoute)]
     [Parity("component:11")]
+    [Parity("component:12")]
+    [Parity("component:14")]
+    [Parity("component:17")]
+    public async Task SendMessageAsync_BooleansAndSpacingSentAsOtherSpellings_AreRenderedAsRealBooleansAndIntegers()
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        using var created = await SendRawAsync(
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            """{"flags":32768,"components":[{"type":17,"spoiler":1,"components":[{"type":14,"divider":"false","spacing":"2"},{"type":12,"items":[{"media":{"url":"https://example.com/a.png"},"spoiler":"true"}]},{"type":9,"components":[{"type":10,"content":"x"}],"accessory":{"type":11,"spoiler":1,"media":{"url":"https://example.com/a.png"}}}]}]}""");
+
+        var container = created.RootElement.GetProperty("components")[0];
+        var children = container.GetProperty("components");
+        Assert.Equal(JsonValueKind.True, container.GetProperty("spoiler").ValueKind);
+        Assert.Equal(JsonValueKind.False, children[0].GetProperty("divider").ValueKind);
+        Assert.Equal(JsonValueKind.Number, children[0].GetProperty("spacing").ValueKind);
+        Assert.Equal(2, children[0].GetProperty("spacing").GetInt32());
+        Assert.Equal(JsonValueKind.True, children[1].GetProperty("items")[0].GetProperty("spoiler").ValueKind);
+        Assert.Equal(JsonValueKind.True, children[2].GetProperty("accessory").GetProperty("spoiler").ValueKind);
+    }
+
+    [Fact]
+    [Parity(CreateRoute)]
+    [Parity("component:11")]
     [Parity("component:13")]
     public async Task SendMessageAsync_ThumbnailWithoutOptionalFieldsAndUnknownAttachment_GetsTheDefaults()
     {
