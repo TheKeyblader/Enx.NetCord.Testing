@@ -1266,7 +1266,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert
 - **Origine** : M1-REST-03D (branche `feat/M1-REST-03D`)
-- **Concerne** : `40005`, `POST /channels/{channel_id}/messages`, routes d'interaction (callback, followups, `@original`) ; tests `UploadLimitTests`
+- **Concerne** : `40005`, `POST /channels/{channel_id}/messages`, routes d'interaction (callback, followups, `@original`, `PATCH …/messages/{message_id}` à jeton : testées depuis M2-19, `40005` après les paramètres de route et de query, avant le corps et l'état) ; tests `UploadLimitTests`, `InteractionUploadLimitTests` ; `docs/technical/interactions.md` « Limites d'envoi (`40005`) »
 - **Hypothèse / décision** :
   - **Seuils** : un fichier de plus de 20 Mio, ou un corps de plus de 25 Mio, donne **413** `40005` (`reference.mdx`, `message.mdx`).
   - **Ordre** : ce refus passe **avant** toute lecture du JSON, donc avant un `50035`. Le statut et l'ordre ne sont pas documentés.
@@ -1274,7 +1274,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Procédure** :
   1. envoyer un fichier de 20 Mio + 1 octet avec un `content` de plus de 2 000 caractères ;
   2. envoyer plusieurs fichiers dont la somme dépasse 25 Mio ;
-  3. relever le statut, le `code` et le texte.
+  3. relever le statut, le `code` et le texte ;
+  4. (M2-19) répondre à une interaction (callback 4) avec un fichier de 20 Mio + 1 octet, puis envoyer un followup avec le même fichier.
 - **Résultat attendu** : 413, `40005` « Request entity too large », sans arbre `errors`.
 - **Réponse** : _(à remplir)_
 
@@ -1304,7 +1305,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Traité (2026-12-19)
 - **Origine** : M1-REST-03D (branche `feat/M1-REST-03D`)
-- **Concerne** : `POST`/`PATCH …/messages` (embeds) ; tests `AttachmentUrlRewriteTests` ; `State/AttachmentLinks.cs`
+- **Concerne** : `POST`/`PATCH …/messages` (embeds), et depuis M2-19 les messages d'interaction (callbacks 4 et 7, followups, éditions à jeton) ; tests `AttachmentUrlRewriteTests`, `InteractionAttachmentUrlRewriteTests` ; `State/AttachmentLinks.cs`
 - **Hypothèse / décision** : les URL `attachment://nom` d'un embed (image, miniature, icônes du pied et de l'auteur) sont réécrites en URL CDN de la pièce de ce nom. Sans pièce de ce nom, l'URL reste telle quelle, car les docs sont muettes. Autre choix possible : refuser en `50035`.
 - **Réponse** : validé par l'utilisateur le 2026-12-19 : laissé tel quel. Aucune tâche nouvelle (M2-19 étend la réécriture aux routes d'interaction).
 
