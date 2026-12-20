@@ -1317,6 +1317,45 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   6. `ComponentsV2` avec un `content` non vide est refusé par le seed (`resources/message.mdx`, Create Message) ; le REST du fake le refuse aussi après M2-06.
 - **Réponse** : _(à remplir)_ — M2-05E (implémentation) attend de préférence ta réponse ; l'amendement passe « Accepté » (M2-05G) une fois validé.
 
+### UR-112 — Message V2 : champs hérités refusés et pièces jointes (`test-manuel`, complète UR-098)
+
+- **Statut** : Ouvert
+- **Origine** : M2-06 (merge M2-06, relecture APPROVE)
+- **Concerne** : `component:validation`, `component:13` ; `POST /channels/{channel_id}/messages`, `PATCH /channels/{channel_id}/messages/{message_id}`, callbacks 4/5/7, followups ; `50035` ; tests `ComponentsV2Tests`, `InteractionComponentValidationTests` ; `docs/technical/rest-validation.md` (« Champs hérités d'un message V2 »)
+- **Hypothèse / décision** :
+  1. Avec `IS_COMPONENTS_V2` (`1 << 15`), `content`, `embeds`, `sticker_ids` et `poll` sont refusés (`resources/message.mdx`) : 400 `50035` au champ fautif, code `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2`, message « The field "content" cannot be used in a message with the IS_COMPONENTS_V2 flag. » (code et message supposés). À la création : phase 1 ; à l'édition (`PATCH`, callback 7, `PATCH` à jeton) : jugé sur le message après édition, après la résolution du message et de l'interaction. `shared_client_theme` n'est pas refusé (ignoré).
+  2. Pièces jointes (`files[n]`) acceptées avec V2, parce que le composant fichier (type 13) en exige une (`attachment://`) ; `resources/webhook.mdx` cite pourtant `files[n]` parmi les champs refusés.
+  3. Un message porteur d'un `poll` ne devient jamais V2.
+- **Procédure** :
+  1. `POST /channels/$CH1/messages` `{"flags":32768,"content":"x","components":[{"type":10,"content":"y"}]}` ; relever statut, `code`, chemin et code de champ de l'arbre `errors`. Refaire avec `embeds`, puis `poll`.
+  2. Envoyer `{"content":"x"}`, puis `PATCH` de ce message `{"flags":32768}` ; puis `{"flags":32768,"content":"","components":[{"type":10,"content":"y"}]}`.
+  3. `POST` multipart d'un message V2 avec `files[0]` (`a.png`) et un composant fichier `{"type":13,"file":{"url":"attachment://a.png"}}` ; puis un followup d'interaction du même type.
+- **Résultat attendu (fake)** : 1 et 2 (premier `PATCH`) ⇒ 400 `50035` au champ `content` (`embeds`, `poll`) ; second `PATCH` ⇒ 200 ; 3 ⇒ 200, composant fichier rendu avec `name`/`size` de la pièce.
+- **Si différent** : aligner `ComponentValidation.AddLegacyField`, `MessageComponents.CheckEdited`, les tests et `rest-validation.md` ; refuser `files[n]` si Discord le refuse.
+- **Réponse** : _(à remplir)_
+
+### UR-113 — Poser `IS_COMPONENTS_V2` sur le message d'un autre auteur (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-06 (suite de M2-05D)
+- **Concerne** : `PATCH /channels/{channel_id}/messages/{message_id}`, `50005` ; `ComponentsV2Tests` ; `docs/technical/rest-validation.md`
+- **Hypothèse / décision** : un `PATCH` qui pose `IS_COMPONENTS_V2` sur le message d'un autre auteur est refusé 403 `50005` (« Cannot edit a message authored by another user »), comme toute édition de contenu ; `SUPPRESS_EMBEDS` seul reste accepté. Discord pourrait demander `MANAGE_MESSAGES` ou rendre un autre code.
+- **Procédure** : un message d'un utilisateur dans `$CH1` ; le bot envoie `PATCH /channels/$CH1/messages/{id}` `{"flags":32768,"content":null}`, une fois sans `MANAGE_MESSAGES`, une fois avec.
+- **Résultat attendu (fake)** : 403 `50005` dans les deux cas.
+- **Si différent** : aligner `FakeDiscordState.EditMessage` et le test.
+- **Réponse** : _(à remplir)_
+
+### UR-114 — Composants : codes de champ de M2-06 et rendu des médias (`test-manuel`, complète UR-098)
+
+- **Statut** : Ouvert
+- **Origine** : M2-06
+- **Concerne** : `component:validation`, `component:11`, `component:12`, `component:13` ; `50035` ; `ComponentValidationTests`, `ComponentsV2Tests`
+- **Hypothèse / décision** : codes de champ supposés (règles documentées par `components/reference.mdx`, codes non observés) : `COMPONENT_ID_DUPLICATED` (deux composants au même `id`), `FILE_COMPONENT_ATTACHMENT_REFERENCE_REQUIRED` (composant fichier dont l'URL n'est pas `attachment://`), `SELECT_COMPONENT_MAX_VALUES_EXCEEDS_OPTIONS`, `SELECT_COMPONENT_OPTION_VALUE_DUPLICATED`, `SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE`. Rendu : un média externe a `proxy_url` = `url` (pas de proxy réel) ; un composant fichier dont l'`attachment://` ne désigne aucune pièce garde l'URL et rend `name`/`size` `null` (comme UR-107 pour les embeds).
+- **Procédure** : un `POST /channels/$CH1/messages` raté par règle : deux boutons au même `id` ; un fichier `{"type":13,"file":{"url":"https://example.com/a.png"}}` ; un menu de chaînes à 2 options et `max_values` 3 ; deux options de même `value` ; un menu d'utilisateurs avec trois `default_values` sans `max_values`. Puis un `POST` V2 réussi avec une miniature externe, et un composant fichier `attachment://absent.png` sans pièce (s'il est accepté).
+- **Résultat attendu (fake)** : 400 `50035` avec le code de champ ci-dessus au chemin du composant ; rendu comme décrit.
+- **Si différent** : aligner les codes (ou retirer une règle que Discord n'applique pas), `component:13` passe ✅ si le rendu est confirmé.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-109 — API des assertions sur `ServiceExecutionResult` (`décision`)
