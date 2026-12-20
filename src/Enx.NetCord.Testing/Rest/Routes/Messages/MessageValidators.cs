@@ -117,9 +117,13 @@ internal static class MessageValidators
             var reference = ReadReference(root, errors);
             var attachments = MessageFormReaders.ReadNewAttachments(root, files, errors, out _);
             var stickerIds = FormValidation.ReadSnowflakeArray(root, "sticker_ids", 0, 3, false, errors);
-            var components = ComponentValidation.ReadMessageComponents(root, "components", ComponentValidation.ModeOf(flags, creating: true), errors, out _);
+            var mode = ComponentValidation.ModeOf(flags, creating: true);
+            var components = ComponentValidation.ReadMessageComponents(root, "components", mode, errors, out _);
             var poll = PollValidation.ReadPoll(root, errors);
             var hasOtherParts = stickerIds is { Count: > 0 } || MessageComponents.HasAny(components) || poll is not null;
+
+            // A Components V2 message shows its components only: content, embeds, stickers and a poll are refused (message.mdx, Create Message).
+            ComponentValidation.CheckLegacyFields(errors, mode, !string.IsNullOrEmpty(content), embeds.Count > 0, stickerIds is { Count: > 0 }, poll is not null);
 
             if (!errors.IsEmpty)
             {
@@ -188,10 +192,15 @@ internal static class MessageValidators
             var flags = FormValidation.ReadOptionalInteger(root, "flags", int.MinValue, int.MaxValue, errors);
             var allowedMentions = MessageFormReaders.ReadAllowedMentions(root, errors, rejectParseWithList: true);
             var newAttachments = MessageFormReaders.ReadNewAttachments(root, files, errors, out var retained);
-            _ = FormValidation.ReadSnowflakeArray(root, "sticker_ids", 0, 1521, false, errors);
+            var stickerIds = FormValidation.ReadSnowflakeArray(root, "sticker_ids", 0, 1521, false, errors);
 
             // Absent leaves the components unchanged; null or an empty array clears them (hypothesis, as for the embeds).
-            var components = ComponentValidation.ReadMessageComponents(root, "components", ComponentValidation.ModeOf(flags, creating: false), errors, out _);
+            var mode = ComponentValidation.ModeOf(flags, creating: false);
+            var components = ComponentValidation.ReadMessageComponents(root, "components", mode, errors, out _);
+
+            // Content, embeds and the poll the message already has are judged by the state with the stored message (MessageComponents.CheckEdited);
+            // the stickers are not stored, so a request that sets the flag and sends some is refused here.
+            ComponentValidation.CheckLegacyFields(errors, mode, hasContent: false, hasEmbeds: false, hasStickers: stickerIds is { Count: > 0 }, hasPoll: false);
             if (components is null && root.TryGetProperty("components", out var sent) && sent.ValueKind == JsonValueKind.Null)
             {
                 components = MessageComponents.Empty;

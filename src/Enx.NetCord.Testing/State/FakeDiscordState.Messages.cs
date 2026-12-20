@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Enx.NetCord.Testing.State;
@@ -144,7 +145,7 @@ internal sealed partial class FakeDiscordState
                 Reference = reference,
                 Forwarded = forwarded,
                 Nonce = input.Nonce,
-                Components = input.Components,
+                Components = ResolveComponentMedia(input.Components, channel.Id, attachments, now),
                 Poll = input.Poll is { } poll ? CreatePoll(poll, now) : null,
             };
             if (input.Embeds is not null)
@@ -373,13 +374,21 @@ internal sealed partial class FakeDiscordState
                 || input.RetainedAttachmentIds is not null
                 || input.NewAttachments is { Count: > 0 }
                 || input.Components is not null;
-            if (editsContent && caller == StateCaller.Bot && message.AuthorId != _botId)
+            // Turning a message into a Components V2 one rewrites what it shows (its legacy fields must be reset to empty): that is the author's
+            // edit, whatever else the request changes (hypothesis: 50005, the M2-06 user point; MANAGE_MESSAGES is not computed).
+            var setsComponentsV2 = input.Flags is { } requestedFlags
+                && (requestedFlags & MessageComponents.ComponentsV2Flag) != 0
+                && (message.Flags & MessageComponents.ComponentsV2Flag) == 0;
+            if ((editsContent || setsComponentsV2) && caller == StateCaller.Bot && message.AuthorId != _botId)
             {
                 return new StateFailure(StateFailureKind.CannotEditOtherAuthor, message.Id);
             }
 
-            if (input.Components is { } sentComponents
-                && MessageComponents.CheckTopLevel(EditedFlags(message, input.Flags), sentComponents) is { } refusal)
+            // The message after the edit: the top level of the components it sends, and, for a Components V2 message, no legacy field left.
+            var contentAfterEdit = input.ChangeContent ? input.Content ?? string.Empty : message.Content;
+            var embedsAfterEdit = input.Embeds?.Count ?? message.Embeds.Count;
+            if (MessageComponents.CheckEdited(EditedFlags(message, input.Flags), input.Components, contentAfterEdit, embedsAfterEdit, message.Poll is not null)
+                is { } refusal)
             {
                 return new StateFailure(StateFailureKind.InvalidMessageComponents, message.Id, Components: refusal);
             }
@@ -432,7 +441,8 @@ internal sealed partial class FakeDiscordState
 
             if (input.Components is { } newComponents)
             {
-                message.Components = newComponents;
+                // The attachments are settled first: a file component names one the message has once the edit is applied.
+                message.Components = ResolveComponentMedia(newComponents, channel.Id, message.Attachments, now);
             }
 
             message.Flags = EditedFlags(message, input.Flags);
@@ -605,6 +615,23 @@ internal sealed partial class FakeDiscordState
                 ? referenced.ToSnapshot(guildId, viewerId: _botId)
                 : null,
             _botId);
+
+    // The components to store: the media items of Components V2 get their IDs and resolved attachments (MessageComponents.ResolveMedia). Components
+    // without media, or none, are stored as given and consume no ID.
+    private JsonElement? ResolveComponentMedia(JsonElement? components, ulong channelId, IReadOnlyList<AttachmentValue> attachments, DateTimeOffset now)
+    {
+        if (components is not { } value || !MessageComponents.HasMedia(value))
+        {
+            return components;
+        }
+
+        return MessageComponents.ResolveMedia(value, channelId, attachments, () =>
+        {
+            var id = ResolveNewId(null, now);
+            _assigned.Add(id);
+            return id;
+        });
+    }
 
     private List<AttachmentValue> AllocateAttachments(IReadOnlyList<NewAttachment>? files, DateTimeOffset now)
     {

@@ -17,7 +17,11 @@ namespace Enx.NetCord.Testing.State;
 /// not one of <see cref="MessageComponents.V2TopLevel"/> for one that is.
 /// </param>
 /// <param name="IsV2">Whether the message is Components V2: it chooses the list of types the error names.</param>
-internal readonly record struct ComponentsRefusal(int Count, int Max, EquatableArray<int> NotAllowedIndexes, bool IsV2);
+/// <param name="LegacyFields">
+/// The names (<c>content</c>, <c>embeds</c>, <c>poll</c>) of the legacy fields a Components V2 message still has after the edit
+/// (<c>message.mdx</c>, Edit Message: "must have their values reset to empty"), in that order; empty when none (M2-06).
+/// </param>
+internal readonly record struct ComponentsRefusal(int Count, int Max, EquatableArray<int> NotAllowedIndexes, bool IsV2, EquatableArray<string> LegacyFields = default);
 
 /// <summary>
 /// The components of a message, as the state keeps them (M2-05): a detached JSON array, the one the bot sent, normalized as Discord answers
@@ -52,7 +56,13 @@ internal static class MessageComponents
     internal const int RoleSelect = 6;
     internal const int MentionableSelect = 7;
     internal const int ChannelSelect = 8;
+    internal const int Section = 9;
     internal const int TextDisplay = 10;
+    internal const int Thumbnail = 11;
+    internal const int MediaGallery = 12;
+    internal const int File = 13;
+    internal const int Separator = 14;
+    internal const int Container = 17;
     internal const int Label = 18;
     internal const int FileUpload = 19;
     internal const int RadioGroup = 21;
@@ -63,10 +73,17 @@ internal static class MessageComponents
     private static readonly string[] ChildProperties = ["components", "component", "accessory"];
 
     // The fields Discord answers for the components of a message (the *ComponentResponse schemas of the spec): it rebuilds the components it
-    // receives, so a field it does not know is not echoed (NetCord sends, for instance, a stray "ComponentType" on its entity menus). The other
-    // types (Components V2) are kept as sent until M2-06.
+    // receives, so a field it does not know is not echoed (NetCord sends, for instance, a stray "ComponentType" on its entity menus). The
+    // thumbnail "size" is a request field the response schema does not have, and a file's "name" and "size" are given by the API (reference.mdx).
     private static readonly Dictionary<int, string[]> ResponseFields = new()
     {
+        [Section] = ["type", "id", "components", "accessory"],
+        [TextDisplay] = ["type", "id", "content"],
+        [Thumbnail] = ["type", "id", "media", "description", "spoiler"],
+        [MediaGallery] = ["type", "id", "items"],
+        [File] = ["type", "id", "file", "spoiler"],
+        [Separator] = ["type", "id", "spacing", "divider"],
+        [Container] = ["type", "id", "components", "accent_color", "spoiler"],
         [ActionRow] = ["type", "id", "components"],
         [Button] = ["type", "id", "custom_id", "style", "label", "disabled", "emoji", "url", "sku_id"],
         [StringSelect] = ["type", "id", "custom_id", "placeholder", "min_values", "max_values", "disabled", "options"],
@@ -75,6 +92,17 @@ internal static class MessageComponents
         [RoleSelect] = ["type", "id", "custom_id", "placeholder", "min_values", "max_values", "disabled", "default_values"],
         [MentionableSelect] = ["type", "id", "custom_id", "placeholder", "min_values", "max_values", "disabled", "default_values"],
         [ChannelSelect] = ["type", "id", "custom_id", "placeholder", "min_values", "max_values", "disabled", "channel_types", "default_values"],
+    };
+
+    // The fields the response schemas require that a request may omit, with the value Discord gives them (reference.mdx: a separator's divider
+    // and spacing, "spoiler" false, an absent accent color or description null). A file's name and size are given by the API: null until the
+    // state finds its attachment.
+    private static readonly Dictionary<int, (string Name, string Raw)[]> Defaults = new()
+    {
+        [Thumbnail] = [("description", "null"), ("spoiler", "false")],
+        [File] = [("spoiler", "false"), ("name", "null"), ("size", "null")],
+        [Separator] = [("spacing", "1"), ("divider", "true")],
+        [Container] = [("accent_color", "null"), ("spoiler", "false")],
     };
 
     /// <summary>Gets the empty array: a message whose components are known to be none.</summary>
@@ -124,6 +152,48 @@ internal static class MessageComponents
         var max = isV2 ? MaxComponents : MaxActionRows;
         var count = size > max ? size : 0;
         return count == 0 && notAllowed.Count == 0 ? null : new ComponentsRefusal(count, max, EquatableArray<int>.From(notAllowed), isV2);
+    }
+
+    /// <summary>
+    /// Judges what an edit leaves a message (M2-05D, M2-06): the top level of the components it sends against the flags the message will have
+    /// (<see cref="CheckTopLevel"/>), and, for a message that is Components V2 once edited, the legacy fields it still has: Discord answers
+    /// <c>400</c> unless <c>content</c>, <c>embeds</c> and <c>poll</c> are reset to empty (<c>message.mdx</c>, Edit Message, <c>flags</c>).
+    /// </summary>
+    /// <param name="flagsAfter">The flags of the message after the edit (<c>EditedFlags</c>).</param>
+    /// <param name="sentComponents">The normalized components the edit sends, or <see langword="null"/> when it sends none.</param>
+    /// <param name="contentAfter">The content of the message after the edit.</param>
+    /// <param name="embedCountAfter">The number of embeds of the message after the edit.</param>
+    /// <param name="hasPoll">Whether the message has a poll (an edit cannot remove it).</param>
+    /// <returns>The refusal, or <see langword="null"/> when the edit is allowed.</returns>
+    internal static ComponentsRefusal? CheckEdited(int flagsAfter, JsonElement? sentComponents, string contentAfter, int embedCountAfter, bool hasPoll)
+    {
+        var topLevel = sentComponents is { } components ? CheckTopLevel(flagsAfter, components) : null;
+        var isV2 = (flagsAfter & ComponentsV2Flag) != 0;
+        var legacy = new List<string>(3);
+        if (isV2)
+        {
+            if (contentAfter.Length > 0)
+            {
+                legacy.Add("content");
+            }
+
+            if (embedCountAfter > 0)
+            {
+                legacy.Add("embeds");
+            }
+
+            if (hasPoll)
+            {
+                legacy.Add("poll");
+            }
+        }
+
+        if (topLevel is null && legacy.Count == 0)
+        {
+            return null;
+        }
+
+        return (topLevel ?? new ComponentsRefusal(0, 0, default, isV2)) with { LegacyFields = EquatableArray<string>.From(legacy) };
     }
 
     /// <summary>
@@ -321,9 +391,16 @@ internal static class MessageComponents
         }
 
         var fields = keepAllFields ? null : ResponseFields.GetValueOrDefault(type);
+        var defaults = Defaults.GetValueOrDefault(type);
         foreach (var property in element.EnumerateObject())
         {
             if ((property.NameEquals("id") && IdOf(element) is null) || (fields is not null && Array.IndexOf(fields, property.Name) < 0))
+            {
+                continue;
+            }
+
+            // A null the response schema does not allow (a separator's spacing) is the field left out: its default is written below.
+            if (property.Value.ValueKind == JsonValueKind.Null && defaults is not null && defaults.Any(d => property.NameEquals(d.Name) && d.Raw != "null"))
             {
                 continue;
             }
@@ -335,7 +412,39 @@ internal static class MessageComponents
                 continue;
             }
 
+            if ((type == Thumbnail && property.NameEquals("media")) || (type == File && property.NameEquals("file")))
+            {
+                writer.WritePropertyName(property.Name);
+                WriteMediaRequest(writer, property.Value);
+                continue;
+            }
+
+            if (type == MediaGallery && property.NameEquals("items") && property.Value.ValueKind == JsonValueKind.Array)
+            {
+                writer.WritePropertyName("items");
+                writer.WriteStartArray();
+                foreach (var item in property.Value.EnumerateArray())
+                {
+                    WriteGalleryItem(writer, item);
+                }
+
+                writer.WriteEndArray();
+                continue;
+            }
+
             property.WriteTo(writer);
+        }
+
+        foreach (var (name, raw) in defaults ?? [])
+        {
+            var written = element.TryGetProperty(name, out var sent)
+                && (fields is null || Array.IndexOf(fields, name) >= 0)
+                && !(sent.ValueKind == JsonValueKind.Null && raw != "null");
+            if (!written)
+            {
+                writer.WritePropertyName(name);
+                writer.WriteRawValue(raw);
+            }
         }
 
         if (IsSelect(type))
@@ -351,6 +460,189 @@ internal static class MessageComponents
             }
         }
 
+        writer.WriteEndObject();
+    }
+
+    /// <summary>Whether a component array holds a component that carries an unfurled media item (thumbnail, media gallery, file).</summary>
+    /// <param name="components">The normalized array.</param>
+    /// <returns><see langword="true"/> when <see cref="ResolveMedia"/> has something to give an ID to.</returns>
+    internal static bool HasMedia(JsonElement components)
+        => Enumerate(components).Any(component => TypeOf(component) is Thumbnail or MediaGallery or File);
+
+    /// <summary>
+    /// Completes the unfurled media items of normalized components as Discord answers them (<c>reference.mdx</c>, "Unfurled Media Item": only
+    /// <c>url</c> is settable, the rest is given by the API): an <c>id</c> from the state's generator, <c>proxy_url</c>, <c>width</c>, <c>height</c> and
+    /// <c>flags</c>; an <c>attachment://filename</c> that names an attachment of the message resolves to its CDN URL, <c>attachment_id</c> and
+    /// content type, and a file component gets that attachment's <c>name</c> and <c>size</c>. A name that matches no attachment stays as sent
+    /// (hypothesis, as for the embeds: UR-107).
+    /// </summary>
+    /// <param name="components">The normalized components (<see cref="Normalize"/>), whose media items hold only a <c>url</c>.</param>
+    /// <param name="channelId">The channel of the message, which the CDN URL names.</param>
+    /// <param name="attachments">The attachments the message has once the request is applied.</param>
+    /// <param name="nextId">Gives the next ID of the state's generator; called once per media item.</param>
+    /// <returns>A detached copy with the media items completed.</returns>
+    internal static JsonElement ResolveMedia(JsonElement components, ulong channelId, IReadOnlyList<AttachmentValue> attachments, Func<ulong> nextId)
+    {
+        ArgumentNullException.ThrowIfNull(attachments);
+        ArgumentNullException.ThrowIfNull(nextId);
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            WriteResolved(writer, components, channelId, attachments, nextId);
+        }
+
+        return Parse(buffer.WrittenSpan);
+    }
+
+    private static void WriteResolved(Utf8JsonWriter writer, JsonElement element, ulong channelId, IReadOnlyList<AttachmentValue> attachments, Func<ulong> nextId)
+    {
+        if (element.ValueKind == JsonValueKind.Array)
+        {
+            writer.WriteStartArray();
+            foreach (var item in element.EnumerateArray())
+            {
+                WriteResolved(writer, item, channelId, attachments, nextId);
+            }
+
+            writer.WriteEndArray();
+            return;
+        }
+
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            element.WriteTo(writer);
+            return;
+        }
+
+        var type = TypeOf(element);
+        var isGalleryItem = type is null && element.TryGetProperty("media", out var itemMedia) && itemMedia.ValueKind == JsonValueKind.Object;
+        AttachmentValue? file = type == File && element.TryGetProperty("file", out var fileMedia) ? AttachmentLinks.Find(ReadString(fileMedia, "url"), attachments) : null;
+
+        writer.WriteStartObject();
+        foreach (var property in element.EnumerateObject())
+        {
+            if (type == File && (property.NameEquals("name") || property.NameEquals("size")))
+            {
+                continue;
+            }
+
+            writer.WritePropertyName(property.Name);
+            if (((type == Thumbnail || isGalleryItem) && property.NameEquals("media") || type == File && property.NameEquals("file"))
+                && property.Value.ValueKind == JsonValueKind.Object)
+            {
+                WriteMedia(writer, property.Value, channelId, attachments, nextId);
+            }
+            else
+            {
+                WriteResolved(writer, property.Value, channelId, attachments, nextId);
+            }
+        }
+
+        if (type == File)
+        {
+            if (file is { } matched)
+            {
+                writer.WriteString("name", matched.FileName);
+                writer.WriteNumber("size", matched.Size);
+            }
+            else
+            {
+                writer.WriteNull("name");
+                writer.WriteNull("size");
+            }
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static void WriteMedia(Utf8JsonWriter writer, JsonElement media, ulong channelId, IReadOnlyList<AttachmentValue> attachments, Func<ulong> nextId)
+    {
+        var url = ReadString(media, "url") ?? string.Empty;
+        var attachment = AttachmentLinks.Find(url, attachments);
+        writer.WriteStartObject();
+        writer.WriteString("id", nextId().ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (attachment is null)
+        {
+            // An external link: Discord proxies it (images-ext-N.discordapp.net, not reproduced: the fake serves nothing), so the proxy URL is the link.
+            writer.WriteString("url", url);
+            writer.WriteString("proxy_url", url);
+        }
+        else
+        {
+            writer.WriteString("url", AttachmentLinks.CdnHost + AttachmentLinks.PathOf(channelId, attachment));
+            writer.WriteString("proxy_url", AttachmentLinks.MediaHost + AttachmentLinks.PathOf(channelId, attachment));
+        }
+
+        writer.WriteNull("width");
+        writer.WriteNull("height");
+        if (attachment?.ContentType is { } contentType)
+        {
+            writer.WriteString("content_type", contentType);
+        }
+        else
+        {
+            writer.WriteNull("content_type");
+        }
+
+        writer.WriteNumber("flags", 0);
+        if (attachment is not null)
+        {
+            writer.WriteString("attachment_id", attachment.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        writer.WriteEndObject();
+    }
+
+    // The unfurled media item of a request: only the url is settable (reference.mdx), whatever else the bot sent is not echoed.
+    private static void WriteMediaRequest(Utf8JsonWriter writer, JsonElement media)
+    {
+        if (media.ValueKind != JsonValueKind.Object)
+        {
+            media.WriteTo(writer);
+            return;
+        }
+
+        writer.WriteStartObject();
+        if (media.TryGetProperty("url", out var url))
+        {
+            writer.WritePropertyName("url");
+            url.WriteTo(writer);
+        }
+
+        writer.WriteEndObject();
+    }
+
+    // An item of a media gallery, as Discord answers it: media, description (null when absent) and spoiler (false when absent).
+    private static void WriteGalleryItem(Utf8JsonWriter writer, JsonElement item)
+    {
+        if (item.ValueKind != JsonValueKind.Object)
+        {
+            item.WriteTo(writer);
+            return;
+        }
+
+        writer.WriteStartObject();
+        writer.WritePropertyName("media");
+        if (item.TryGetProperty("media", out var media))
+        {
+            WriteMediaRequest(writer, media);
+        }
+        else
+        {
+            writer.WriteNullValue();
+        }
+
+        writer.WritePropertyName("description");
+        if (item.TryGetProperty("description", out var description) && description.ValueKind == JsonValueKind.String)
+        {
+            description.WriteTo(writer);
+        }
+        else
+        {
+            writer.WriteNullValue();
+        }
+
+        writer.WriteBoolean("spoiler", ReadBool(item, "spoiler", false));
         writer.WriteEndObject();
     }
 
