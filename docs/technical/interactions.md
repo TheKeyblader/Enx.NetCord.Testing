@@ -433,11 +433,14 @@ Effets d'une acceptation, en un commit :
   (voir « Réécriture `attachment://` »).
 - **6 et 7** : agissent sur `SourceMessageId` (éphémère ou non), qui devient la réponse originale
   (`ResponseMessageId`, inscrit dans `_interactionMessageIds`) ; les pièces nouvelles sont allouées
-  **avant** toute écriture (l'acquittement compris) ; un 7 applique contenu, embeds, pièces conservées
+  **avant** toute écriture (l'acquittement compris) ; un 7 applique contenu, pièces conservées
   (un ID que le message n'a pas ne garde rien, comme les deux autres éditions : hypothèse) et ajoutées,
   **puis** les embeds envoyés, réécrits contre les pièces que le message a après la mise à jour,
   composants envoyés, `SUPPRESS_EMBEDS`, mentions, `edited_timestamp` et publie `MessageEdited` ; un 6
   ne change rien.
+- **8** : `Choices` (réponse d'une autocomplétion, seul type qu'elle accepte ; `Response` reste `null`,
+  une route à jeton rend `10008`). **9** : `Modal`. **1, 12** : acquittement seul ; le 12 rend un
+  `activity_instance.id` déterministe `i-{interaction}-activity`. Aucun fait pour 1, 6, 8, 9, 12.
 
 ### Réécriture `attachment://`
 
@@ -456,9 +459,6 @@ qu'aucune pièce ne porte reste tel quel (décision UR-107). L'état réécrit �
 | édition par jeton, et premier followup après un 5 | `ApplyInteractionEditUnderLock` | celles du message après l'édition |
 
 Un embed non renvoyé par une édition garde l'URL déjà réécrite.
-- **8** : `Choices` (réponse d'une autocomplétion, seul type qu'elle accepte ; `Response` reste `null`,
-  une route à jeton rend `10008`). **9** : `Modal`. **1, 12** : acquittement seul ; le 12 rend un
-  `activity_instance.id` déterministe `i-{interaction}-activity`. Aucun fait pour 1, 6, 8, 9, 12.
 
 ## Routes à jeton
 

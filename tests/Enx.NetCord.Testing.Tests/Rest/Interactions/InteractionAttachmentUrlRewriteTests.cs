@@ -137,6 +137,38 @@ public sealed class InteractionAttachmentUrlRewriteTests
         Assert.Equal(response.Embeds.Select(e => e.Image!.Url), read.Embeds.Select(e => e.Image!.Url));
     }
 
+    [Fact]
+    [Parity(CallbackRoute)]
+    [Parity("callback:7")]
+    public async Task ModifyMessage_EmbedThatNamesARetainedAttachment_IsRewrittenToItsCdnUrl()
+    {
+        // UR-107 applies to the attachments the message keeps, not only to the uploads of the update.
+        var (discord, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        var panel = await RespondAsync(discord, alice, channel, new InteractionMessageProperties
+        {
+            Content = "Panel",
+            Components = [new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)])],
+            Attachments = [File("keep.png")],
+        });
+        var kept = Assert.Single(panel.Result.Response!.Attachments);
+
+        // NetCord can only replace the attachments of a message: keeping one takes a raw body (the retained ID is not the index of an upload).
+        var result = await discord.Interactions.Button("confirm", alice, panel.Result.Response.Id).ExecuteAsync(
+            async i =>
+            {
+                using var body = Json(
+                    "{\"type\":7,\"data\":{\"embeds\":[{\"image\":{\"url\":\"attachment://keep.png\"}}],\"attachments\":[{\"id\":\"" + kept.Id + "\"}]}}");
+                await using var stream = await rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct);
+            },
+            cancellationToken: Ct);
+
+        var response = result.Response!;
+        Assert.Equal(kept.Id, Assert.Single(response.Attachments).Id);
+        Assert.Equal(CdnUrl(channel, kept.Id, "keep.png"), Assert.Single(response.Embeds).Image!.Url);
+    }
+
     // ----- Followups --------------------------------------------------------------------------------------------------------------
 
     [Fact]
