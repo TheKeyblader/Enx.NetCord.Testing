@@ -212,8 +212,14 @@ offertes, champs du modal) s'appliquent avant tout service.
   `Interaction` est l'`InteractionResult` du clic ; `discord.Interactions.ModalSubmit(result.Interaction)`
   soumet le modal ouvert, puis `bot.ExecuteAsync` le route au service de `ModalInteractionContext`. Un modal
   nommé par la requête seule (`ModalSubmit(customId, user, channel)`) teste un handler sans le clic.
-- **Message des composants** : un panneau créé par une commande du harnais (réponse d'un module) ou par une
-  réponse d'interaction directe a ses composants enregistrés, donc contrôlés ; le seed n'en enregistre pas.
+- **Message des composants** : l'état garde les composants de tout message, quelle que soit la voie qui l'a
+  écrit : un panneau créé par une commande du harnais (réponse d'un module), par une réponse d'interaction
+  directe, par une route de salon ou par le seed (`SeededMessageOptions.Components`, avec `ComponentsV2` pour un
+  message V2 ; sans option, aucun composant). Tous sont contrôlés de la même façon par le cœur, à toute
+  profondeur (rangées, conteneurs, sections), et `data.id` est l'`id` du composant dans le message
+  ([`interactions.md`](interactions.md), « Composants d'un message »). Seule différence pour un test du
+  harnais : un panneau seedé n'ajoute aucune requête à `Recorded.Requests`, une réponse d'interaction en
+  transport Gateway y ajoute un `POST …/callback`.
 - **Transport** : un contexte `Http…` (ou `AddHttpComponentInteractions`) fixe le transport Http, réponse
   inline ; le mélange avec un service Gateway, de n'importe quelle famille, est refusé à l'ajout.
 
