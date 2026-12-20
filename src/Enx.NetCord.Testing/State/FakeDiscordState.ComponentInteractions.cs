@@ -80,7 +80,9 @@ internal sealed partial class FakeDiscordState
                 Component = new ComponentInteractionData(
                     input.CustomId,
                     input.ComponentType,
-                    MessageComponents.IdOf(component),
+                    MessageComponents.IdOf(component)
+                        ?? throw new System.Diagnostics.UnreachableException(
+                            $"The component '{input.CustomId}' of the message {message.Id} has no id: every stored component list is normalized."),
                     input.ComponentType == MessageComponents.Button ? [] : values),
             });
         }
