@@ -1302,7 +1302,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 ### UR-110 — Champs d'interaction des messages de réponse : `interaction` déprécié, modal, followups (`test-manuel`)
 
 - **Statut** : Ouvert
-- **Origine** : M2-15 (branche `feat/M2-15`, relecture APPROVE)
+- **Origine** : M2-15 (merge `0d73a4a`, relecture APPROVE) ; suites non faites : M2-15B
 - **Concerne** : `callback:4`, `interaction:5`, `rule:followups`, `field:message` ; `GET /channels/{channel_id}/messages/{message_id}`, `MESSAGE_CREATE` ; tests `InteractionMessageFieldsTests` ; `docs/technical/state.md` (messages d'une réponse d'interaction)
 - **Hypothèse / décision** : le message d'une réponse d'interaction (callbacks 4 et 5, followups) porte `webhook_id`, `application_id` et `interaction_metadata`, fixés à sa création. Trois points restent à confirmer :
   1. L'objet déprécié `interaction` est écrit sur la réponse **et sur les followups** d'une commande, mais **pas** sur la réponse à un modal soumis depuis une commande. Les docs l'excluent pour les composants ; pour le modal, c'est une hypothèse.
