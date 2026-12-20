@@ -455,4 +455,177 @@ public sealed class InteractionComponentValidationTests
         AssertRefused(button, "UNION_TYPE_CHOICES", "components", "0", "type");
         Assert.True(discord.Interactions.GetResult(first.InteractionId).Response!.Flags.HasFlag(MessageFlags.IsComponentsV2));
     }
+
+    // ----- Components V2: the legacy fields (M2-06) -------------------------------------------------------------------------------
+
+    private const string LegacyCode = "MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2";
+
+    [Fact]
+    [Parity(CallbackRoute)]
+    [Parity("callback:4")]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public async Task SendResponseAsync_ComponentsV2WithContentOrEmbeds_Is50035UnderDataAndAnotherResponseIsAccepted()
+    {
+        var (discord, channel, alice) = Seed();
+        await using var _ = discord;
+        RestException? content = null;
+        RestException? embeds = null;
+
+        var result = await discord.Interactions.SlashCommand("panel", alice, channel).ExecuteAsync(
+            async i =>
+            {
+                content = await Assert.ThrowsAsync<RestException>(
+                    () => i.SendResponseAsync(
+                        InteractionCallback.Message(new InteractionMessageProperties { Flags = MessageFlags.IsComponentsV2, Content = "legacy", Components = [new TextDisplayProperties("v2")] }),
+                        cancellationToken: Ct));
+                embeds = await Assert.ThrowsAsync<RestException>(
+                    () => i.SendResponseAsync(
+                        InteractionCallback.Message(new InteractionMessageProperties { Flags = MessageFlags.IsComponentsV2, Embeds = [new EmbedProperties { Title = "legacy" }], Components = [new TextDisplayProperties("v2")] }),
+                        cancellationToken: Ct));
+                await i.SendResponseAsync(
+                    InteractionCallback.Message(new InteractionMessageProperties
+                    {
+                        Flags = MessageFlags.IsComponentsV2,
+                        Components = [new ComponentSectionProperties(new ComponentSectionThumbnailProperties("https://example.com/a.png")) { new TextDisplayProperties("v2") }],
+                    }),
+                    cancellationToken: Ct);
+            },
+            cancellationToken: Ct);
+
+        AssertRefused(content!, LegacyCode, "data", "content");
+        AssertRefused(embeds!, LegacyCode, "data", "embeds");
+        Assert.Equal(2, result.RejectedCallbacks.Count);
+        var section = Assert.IsType<ComponentSection>(Assert.Single(result.Response!.Components));
+        Assert.Equal("https://example.com/a.png", Assert.IsType<Thumbnail>(section.Accessory).Media.Url);
+    }
+
+    [Fact]
+    [Parity(ExecuteRoute)]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public async Task SendFollowupMessageAsync_ComponentsV2WithContent_Is50035AndNothingIsCreated()
+    {
+        var (discord, channel, alice) = Seed();
+        await using var _ = discord;
+        var (first, interaction) = await RespondAsync(discord, alice, channel);
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => interaction.SendFollowupMessageAsync(
+                new InteractionMessageProperties { Flags = MessageFlags.IsComponentsV2, Content = "legacy", Components = [new TextDisplayProperties("v2")] },
+                cancellationToken: Ct));
+
+        AssertRefused(exception, LegacyCode, "content");
+        Assert.Empty(discord.Interactions.GetResult(first.InteractionId).Followups);
+    }
+
+    [Fact]
+    [Parity(EditOriginalRoute)]
+    [Parity(EditMessageRoute)]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public async Task SendRequest_PatchThatSetsTheFlagOnAMessageWithContent_Is50035UntilTheContentIsReset()
+    {
+        var (discord, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        var (first, interaction) = await RespondAsync(discord, alice, channel);
+        var followup = await interaction.SendFollowupMessageAsync(new InteractionMessageProperties { Content = "more" }, cancellationToken: Ct);
+        var original = $"/webhooks/{discord.ApplicationId}/{interaction.Token}/messages/@original";
+        var message = $"/webhooks/{discord.ApplicationId}/{interaction.Token}/messages/{followup.Id}";
+        const string Components = "\"components\":[{\"type\":10,\"content\":\"v2\"}]";
+
+        var originalRefused = await RawFailingAsync(rest, HttpMethod.Patch, original, "{\"flags\":32768," + Components + "}");
+        var messageRefused = await RawFailingAsync(rest, HttpMethod.Patch, message, "{\"flags\":32768,\"content\":\"still\"," + Components + "}");
+        var flagOnly = await RawFailingAsync(rest, HttpMethod.Patch, original, """{"flags":32768}""");
+
+        AssertRefused(originalRefused, LegacyCode, "content");
+        AssertRefused(messageRefused, LegacyCode, "content");
+        AssertRefused(flagOnly, LegacyCode, "content");
+        var result = discord.Interactions.GetResult(first.InteractionId);
+        Assert.Equal("pong", result.Response!.Content);
+        Assert.False(result.Response.Flags.HasFlag(MessageFlags.IsComponentsV2));
+
+        using var reset = await RawAsync(rest, HttpMethod.Patch, original, "{\"flags\":32768,\"content\":null," + Components + "}");
+        Assert.Equal(32768, reset.RootElement.GetProperty("flags").GetInt32() & 32768);
+        Assert.Equal(string.Empty, reset.RootElement.GetProperty("content").GetString());
+    }
+
+    [Fact]
+    [Parity(CallbackRoute)]
+    [Parity("callback:7")]
+    [Parity("component:validation")]
+    [Parity("40060")]
+    public async Task SendResponseAsync_UpdateMessageAsV2WithContentOnAnAcknowledgedInteraction_Is40060BeforeTheLegacyFields()
+    {
+        var (discord, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        var panel = await Tests.Interactions.ComponentInteractionTests.PanelAsync(discord, alice, channel, Row(Confirm()));
+        RestException? late = null;
+
+        await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
+            async i =>
+            {
+                await i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct);
+                late = await RawFailingAsync(
+                    rest, HttpMethod.Post, $"/interactions/{i.Id}/{i.Token}/callback", """{"type":7,"data":{"flags":32768,"content":"legacy","components":[{"type":10,"content":"v2"}]}}""");
+            },
+            cancellationToken: Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, late!.StatusCode);
+        Assert.Equal(40060, late.Error!.Code);
+    }
+
+    [Fact]
+    [Parity(EditOriginalRoute)]
+    [Parity(EditMessageRoute)]
+    [Parity("component:validation")]
+    [Parity("10008")]
+    [Parity("50027")]
+    public async Task SendRequest_PatchAsV2WithContentOnAnUnknownTokenOrMessage_IsTheRouteErrorBeforeTheLegacyFields()
+    {
+        var (discord, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        var (_, interaction) = await RespondAsync(discord, alice, channel);
+        const string Body = """{"flags":32768,"content":"legacy","components":[{"type":10,"content":"v2"}]}""";
+
+        var badToken = await RawFailingAsync(rest, HttpMethod.Patch, $"/webhooks/{discord.ApplicationId}/not-a-token/messages/@original", Body);
+        var unknownMessage = await RawFailingAsync(rest, HttpMethod.Patch, $"/webhooks/{discord.ApplicationId}/{interaction.Token}/messages/{ulong.MaxValue / 2}", Body);
+
+        Assert.Equal(401, (int)badToken.StatusCode);
+        Assert.Equal(50027, badToken.Error!.Code);
+        Assert.Equal(HttpStatusCode.NotFound, unknownMessage.StatusCode);
+        Assert.Equal(10008, unknownMessage.Error!.Code);
+    }
+
+    [Fact]
+    [Parity(CallbackRoute)]
+    [Parity("callback:7")]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public async Task SendResponseAsync_UpdateMessageThatSetsTheFlagOnAMessageWithContent_Is50035AndTheMessageIsUnchanged()
+    {
+        var (discord, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        var panel = await Tests.Interactions.ComponentInteractionTests.PanelAsync(discord, alice, channel, Row(Confirm()));
+        RestException? refused = null;
+
+        var result = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
+            async i =>
+            {
+                refused = await RawFailingAsync(
+                    rest, HttpMethod.Post, $"/interactions/{i.Id}/{i.Token}/callback", """{"type":7,"data":{"flags":32768,"components":[{"type":10,"content":"v2"}]}}""");
+                await i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct);
+            },
+            cancellationToken: Ct);
+
+        AssertRefused(refused!, LegacyCode, "data", "content");
+        Assert.Single(result.RejectedCallbacks);
+        var read = await rest.GetMessageAsync(channel, panel, cancellationToken: Ct);
+        Assert.False(read.Flags.HasFlag(MessageFlags.IsComponentsV2));
+        Assert.Null(read.EditedAt);
+    }
 }

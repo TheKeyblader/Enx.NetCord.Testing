@@ -280,8 +280,10 @@ jouent que si l'horloge avance, ou par `RestEffect.Delay`.
   message **semé** (`Seed.…Message`, sans composants) reste `null` ; il compte pour aucun composant et un clic
   sur lui n'est pas contrôlé. Tout message créé par une route ou une interaction a un tableau (`[]` au
   minimum), que `MessageWire.ToResponse` écrit sur tous les chemins qui montrent un message. Le callback 7 et
-  les éditions par jeton jugent le premier niveau avec le drapeau stocké (`MessageComponents.CheckTopLevel`,
-  avant l'emptiness : refus `InvalidComponents`, voir « Messages, pins et réactions »). Détail :
+  les éditions par jeton jugent le premier niveau avec le drapeau stocké et les champs hérités d'un message V2
+  (`MessageComponents.CheckEdited`, avant l'emptiness : refus `InvalidComponents`, voir « Messages, pins et
+  réactions »). Les éléments médias des composants V2 (miniature, galerie, fichier) sont complétés **à l'écriture**
+  par `FakeDiscordState.ResolveComponentMedia` (voir « Médias des composants V2 »). Détail :
   [`interactions.md`](interactions.md), « Composants d'un message ».
 - **Champs d'interaction du message** (M2-15) : `MessageEntity.Interaction` /
   `MessageSnapshot.Interaction` (`MessageInteractionValue`, `State/MessageInteractions.cs`), `null` pour
@@ -1116,10 +1118,11 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
 - **Accès avant existence.** `TryGetMessage` résout le salon (`GuildAccess`) avant le message
   (`UnknownMessage`). Un message éphémère d'interaction vit dans `_ephemeralMessages` et n'est jamais dans l'index
   de son salon (« Interactions dans l'état », plus bas).
-- **`EditMessage`** : seul l'auteur change contenu, embeds, pièces jointes et composants
-  (`CannotEditOtherAuthor`) ; un autre ne change que les drapeaux (`MANAGE_MESSAGES` n'est pas calculé,
-  M4-REST-05) ; des composants dont le premier niveau ne convient pas au drapeau du message ⇒
-  `InvalidMessageComponents` (`50035`, voir ci-dessous) ; une édition qui laisserait le message sans contenu,
+- **`EditMessage`** : seul l'auteur change contenu, embeds, pièces jointes et composants, **et pose
+  `IS_COMPONENTS_V2`** (`CannotEditOtherAuthor`, `50005`, hypothèse de M2-06) ; un autre ne change que
+  `SUPPRESS_EMBEDS` (`MANAGE_MESSAGES` n'est pas calculé, M4-REST-05) ; des composants dont le premier niveau ne
+  convient pas au drapeau du message, ou un message V2 qui garde un `content`, des `embeds` ou un `poll` après
+  l'édition ⇒ `InvalidMessageComponents` (`50035`, voir ci-dessous) ; une édition qui laisserait le message sans contenu,
   embed, pièce jointe, composant, sondage ni snapshot de forward ⇒ `EmptyMessage`, avant toute écriture.
   `EditMessageInput.Components` est le
   tableau complet normalisé : absent (`null`) = inchangé, `[]` = vidés, sinon il remplace ; le contrôle
@@ -1129,20 +1132,40 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   `IS_COMPONENTS_V2` (`1 << 15`), jamais le retirer (`message.mdx`, Edit Message : « the `IS_COMPONENTS_V2` flag
   can only be set » ; `components/reference.mdx` : une fois posé, il ne s'enlève pas) ; les autres bits sont
   ignorés, sans erreur. Le bit est stocké dans `MessageEntity.Flags` avec les autres, à la création (réponse 4,
-  followup, `POST …/messages`, qui l'acceptent) comme à l'édition. L'édition qui pose le drapeau n'est pas
-  jugée sur son `content`, ses `embeds`, ses `sticker_ids` ni son `poll`, ni sur l'auteur du message quand
-  elle ne change que `flags` (hypothèses de `rest-validation.md`, « Hypothèses de la structure des composants » ;
-  M2-06).
-- **Premier niveau des composants d'une édition** (M2-05D) : la phase 1 ne sait pas, pour une édition sans
-  `flags`, si le message est en Components V2 ; l'état juge avec **les drapeaux après l'édition** (stockés plus le
-  bit que l'édition pose) par `MessageComponents.CheckTopLevel(flags, composants)`, avant l'emptiness et avant
-  toute écriture : message classique ⇒ rangées seulement (type 1) et 5 au plus ; V2 ⇒ types de la liste V2 et 40
-  composants **en tout** (nichés compris, comme `ComponentValidation`). La règle rend un
-  `ComponentsRefusal(Count, Max, NotAllowedIndexes, IsV2)` (`IsV2` choisit la liste de types que le message d'erreur nomme) ;
+  followup, `POST …/messages`, qui l'acceptent) comme à l'édition. L'édition qui pose le drapeau est jugée sur ce
+  que le message a **après** elle (voir ci-dessous) et réservée à l'auteur (`CannotEditOtherAuthor`) ; ses
+  `sticker_ids`, que l'état ne garde pas, sont jugés par la phase 1 (hypothèses de `rest-validation.md`,
+  « Hypothèses de la structure des composants »).
+- **Premier niveau et champs hérités d'une édition** (M2-05D, M2-06) : la phase 1 ne sait pas, pour une édition
+  sans `flags`, si le message est en Components V2 ; l'état juge avec **les drapeaux après l'édition** (stockés
+  plus le bit que l'édition pose) par `MessageComponents.CheckEdited(flags, composants, contenu, nombre d'embeds,
+  sondage)`, avant l'emptiness et avant toute écriture. D'une part le premier niveau (`CheckTopLevel`) : message
+  classique ⇒ rangées seulement (type 1) et 5 au plus ; V2 ⇒ types de la liste V2 et 40 composants **en tout**
+  (nichés compris, comme `ComponentValidation`). D'autre part, pour un message V2 après l'édition, les champs
+  hérités qu'il garde : un `content` non vide, des `embeds`, un `poll` (« must have their values reset to empty »,
+  `message.mdx`). La règle rend un
+  `ComponentsRefusal(Count, Max, NotAllowedIndexes, IsV2, LegacyFields)` (`IsV2` choisit la liste de types que le
+  message d'erreur nomme, `LegacyFields` les champs à nommer) ;
   `StateFailure.Components` le porte (`StateFailureKind.InvalidMessageComponents`), `InteractionCallbackOutcome`
   et `InteractionWebhookOutcome` aussi (`ComponentsRefusal`, refus `InvalidComponents`). Les bornes
   (`MaxActionRows`, `MaxComponents`, `ComponentsV2Flag`) vivent dans `MessageComponents` et sont lues par
   `ComponentValidation` : une seule fonction, jamais deux comptes.
+- **Médias des composants V2** (M2-06, « Unfurled Media Item », `components/reference.mdx` : seul `url` est
+  réglable, le reste est donné par l'API) : `MessageComponents.Normalize` ne garde de chaque média (miniature,
+  élément de galerie, fichier) que son `url` et pose les défauts que les schémas de réponse exigent (séparateur :
+  `divider` vrai et `spacing` 1 ; conteneur : `accent_color` `null`, `spoiler` faux ; miniature, galerie :
+  `description` `null`, `spoiler` faux ; fichier : `name` et `size` `null`). Une miniature n'écrit pas `size` (le
+  schéma de réponse ne l'a pas). `FakeDiscordState.ResolveComponentMedia` — appelée par les **six** sites qui
+  écrivent des composants (`CreateMessage`, `EditMessage`, `CreateResponseUnderLock`, `UpdateSourceMessageUnderLock`,
+  le followup, `ApplyInteractionEditUnderLock`), **après** le règlement des pièces jointes — appelle
+  `MessageComponents.ResolveMedia`, qui donne à chaque média un `id` du générateur (`ResolveNewId` + `_assigned`,
+  un seul appel par média, aucun pour des composants sans média : la suite d'IDs d'un test sans V2 ne change pas),
+  `proxy_url`, `width`/`height` `null`, `flags` 0 ; une URL `attachment://nom` qui désigne une pièce du message
+  (`AttachmentLinks.Find`) devient l'URL CDN de la pièce (`proxy_url` sur le média), avec `attachment_id` et le
+  type de contenu de la pièce, et un composant fichier reçoit le `name` et le `size` de la pièce. Un nom qui ne
+  désigne aucune pièce reste tel qu'envoyé (hypothèse, comme les embeds, UR-107) ; pour un lien externe,
+  `proxy_url` vaut l'URL (hypothèse : Discord passe par `images-ext-N.discordapp.net`). Les composants sont
+  rendus tels que stockés (`MessageWire` n'a rien de propre aux types V2).
 - **`DeleteMessage`** : salon, message (`UnknownMessage`), message d'autrui dans un DM
   (`CannotExecuteInDm`, `50003`), type non supprimable (1 à 5 et 21 : `CannotExecuteOnSystemMessage`,
   `IsDeletableMessageType`). **`BulkDeleteMessages`** : DM ⇒ `CannotExecuteInDm`, salon sans discussion ⇒
@@ -1471,8 +1494,10 @@ son auteur et la saisie d'un tiers (geste non instruit : M1-ADR-04G).
 
 Décision : [amendement 04I de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04i--composants-dun-message-seedé)
 (à implémenter une fois l'amendement accepté). Rien n'est livré : `SeededMessageOptions` n'a que `Pinned`, et
-`MessageEntity.Components` vaut `null` pour un message seedé et pour le message système d'un pin. **Après M2-06**,
-qui détient `Rest/ComponentValidation.cs` : la tâche appelle le lecteur tel que M2-06 le laisse, sans le modifier.
+`MessageEntity.Components` vaut `null` pour un message seedé et pour le message système d'un pin. **Après M2-06**
+(livré), qui détient `Rest/ComponentValidation.cs` : la tâche appelle le lecteur tel que M2-06 le laisse, sans le
+modifier ; il juge aussi les types V2 11 à 14 et 17, l'unicité des `id` et les champs hérités d'un message V2
+(`CheckLegacyFields`, à la création), et `CreateMessage` complète les médias des composants (voir plus bas).
 
 **Surface publique** (`Seed/SeededMessageOptions.cs`) : `IEnumerable<IMessageComponentProperties>? Components { get; init; }`
 et `bool ComponentsV2 { get; init; }`, avec leur XML doc ; `ArgumentException` ajoutée à la XML doc de `Message` sur
@@ -1505,7 +1530,8 @@ Ordre, un seul refus rendu, rien lu de l'état (`fake.ApplicationId` se lit sans
    un refus qui la garde en `InnerException`.
 7. Contrôle : `ComponentValidation.ReadMessageComponents(root, "components", ComponentValidation.ModeOf(flags, creating: true), errors, out _)`,
    avec `flags` = `MessageComponents.ComponentsV2Flag` ou `0`. Le mode n'est donc jamais `null` : le premier niveau
-   est jugé ici, comme pour un `POST`, et `MessageComponents.CheckTopLevel` (éditions) n'a rien à rejuger.
+   est jugé ici, comme pour un `POST`, et `MessageComponents.CheckEdited` (éditions : premier niveau et champs hérités
+   d'un message V2) n'a rien à rejuger. Le `content` d'un message V2 est refusé à l'étape 3 : l'étape 7 ne le voit pas.
    `errors` non vide ⇒ refus. Le résultat du lecteur est la liste **normalisée** (`MessageComponents.Normalize`).
 
 C'est la première dépendance de `Seed/` vers `Rest/` : elle est voulue (un seul lecteur de composants). Pour citer les
@@ -1532,8 +1558,11 @@ seed les ont lus avant) :
 
 - `MessageEntity.Components`, `MessageSnapshot.Components` et `ForwardedMessageValue.Components` deviennent des
   `JsonElement` **non nuls**, `MessageComponents.Empty` par défaut : un message seedé sans option et le message
-  système d'un pin ont `[]`. `CreateMessage` stocke `input.Components ?? MessageComponents.Empty` ;
-  `CreateMessageInput.Flags` porte déjà le drapeau. Les entrées d'**édition** (`EditMessageInput`,
+  système d'un pin ont `[]`. `CreateMessage` stocke
+  `ResolveComponentMedia(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty` (M2-06 : la
+  résolution des médias, voir « Médias des composants V2 », vaut pour le seed comme pour une route) ;
+  `CreateMessageInput.Flags` porte déjà le drapeau. Un message seedé V2 qui a une miniature, une galerie ou un
+  fichier **consomme donc des IDs du générateur** (un par média, après l'ID du message) ; sans média, aucun. Les entrées d'**édition** (`EditMessageInput`,
   `InteractionMessageData`, entrée des routes à jeton) gardent leur `null`, qui veut dire « inchangés ».
 - `FindMessageComponentUnderLock` perd sa branche « composants non enregistrés » et rend toujours le composant ;
   `ComponentInteractionData.ComponentId` **reste un `int?`**, désormais toujours renseigné (`data.id` est toujours
@@ -1554,10 +1583,12 @@ seed les ont lus avant) :
 - clic : `Button` livré avec `data.id` ; `custom_id` inconnu, composant `disabled`, mauvais type, valeurs d'un menu
   hors de ses options ⇒ `InvalidOperationException` ; callback 7 et `PATCH` du bot sur le message seedé ;
 - V2 : `ComponentsV2` avec un texte et un conteneur ⇒ `flags` 32768, relu par NetCord ; une édition sans `flags` est
-  jugée en V2 ;
+  jugée en V2 ; avec une miniature ou une galerie, chaque média a un `id` du générateur (message, puis médias dans
+  l'ordre du document) ;
 - chaque refus du tableau, plus un texte sans `ComponentsV2`, six rangées, `custom_id` en double, rangée vide : rien
   n'est créé (liste des messages et `last_message_id` inchangés, aucun fait, l'ID suivant du générateur est celui
-  attendu), et le message cite le chemin et le code ;
+  attendu : un refus ne consomme aucun ID, médias compris, puisque la résolution suit le contrôle), et le message
+  cite le chemin et le code ;
 - sans option, `Components` nul ou `[]` ⇒ `components: []` par REST ; les trois poignées (dont un DM, bot auteur ; un
   destinataire auteur refusé) ; `Pinned` et `Components` ensemble (`MessageCreated` puis `ChannelPinsUpdated`) ;
 - détachement : modifier le `ButtonProperties` après le seed ne change pas le message ; les mêmes options servent à

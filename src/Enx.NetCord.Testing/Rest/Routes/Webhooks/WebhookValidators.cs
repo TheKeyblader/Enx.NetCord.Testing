@@ -152,15 +152,24 @@ internal static class WebhookValidators
 
         // Judged by the structure rules shared with the message routes and the callback (M2-05B), then kept with the message (M2-05): a component
         // interaction is checked against them.
-        var normalized = ComponentValidation.ReadMessageComponents(root, "components", ComponentValidation.ModeOf(flags, creating), errors, out var components);
+        var mode = ComponentValidation.ModeOf(flags, creating);
+        var normalized = ComponentValidation.ReadMessageComponents(root, "components", mode, errors, out var components);
         if (normalized is not null)
         {
             hasOtherParts = components.GetArrayLength() > 0;
         }
 
-        if (FormValidation.TryReadObject(root, "poll", errors, out _))
+        var hasPoll = FormValidation.TryReadObject(root, "poll", errors, out _);
+        if (hasPoll)
         {
             hasOtherParts = true;
+        }
+
+        // A followup created as Components V2 shows its components only; an edit is judged by the state with the stored message
+        // (MessageComponents.CheckEdited, phase 2), after the token and the message have been resolved: nothing is judged here for it.
+        if (creating)
+        {
+            ComponentValidation.CheckLegacyFields(errors, mode, !string.IsNullOrEmpty(content), embedsPresent && embeds.Count > 0, hasStickers: false, hasPoll);
         }
 
         return new InteractionWebhookMessageInput(

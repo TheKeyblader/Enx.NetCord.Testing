@@ -184,11 +184,12 @@ d'une édition juge les composants envoyés avec les drapeaux **après** l'édit
 | Drapeau du message après l'édition | Refus |
 | --- | --- |
 | absent (classique) | plus de 5 composants au premier niveau ; un composant qui n'est pas une rangée (type ≠ 1) : `UNION_TYPE_CHOICES` avec la liste `(1,)` |
-| `IS_COMPONENTS_V2` | plus de 40 composants en tout, nichés compris ; un composant de premier niveau dont le type n'est pas dans la liste V2 (un bouton, un type inconnu) : `UNION_TYPE_CHOICES` avec `(1, 9, 10, 12, 13, 14, 17)` |
+| `IS_COMPONENTS_V2` | plus de 40 composants en tout, nichés compris ; un composant de premier niveau dont le type n'est pas dans la liste V2 (un bouton, un type inconnu) : `UNION_TYPE_CHOICES` avec `(1, 9, 10, 12, 13, 14, 17)` ; un `content` non vide, des `embeds` ou un `poll` que le message garde après l'édition : `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` au champ (« Champs hérités », plus bas) |
 
 La liste que nomme le message d'erreur est donc celle du mode **réel** du message (`ComponentsRefusal.IsV2`), que la phase 1 ne
 connaît pas ; les listes de types (`MessageComponents.LegacyTopLevel`, `V2TopLevel`) vivent dans `State/` et sont lues par
-`ComponentValidation`.
+`ComponentValidation`. Le contrôle des champs hérités s'ajoute au même appel (`MessageComponents.CheckEdited`) : ce que le message
+**a après** l'édition (contenu, nombre d'embeds, sondage stocké) est lu dans l'état, jamais dans la requête seule.
 
 Les routes concernées : `PATCH …/messages/{message_id}` (`EditMessage`, `StateFailureKind.InvalidMessageComponents`,
 `DiscordError.FromStateFailure`), le callback 7 (`InteractionCallbackRefusal.InvalidComponents`, `UpdateSourceMessage`) et
@@ -220,20 +221,46 @@ chemin.
 | bouton, par style | 1 à 4 : `custom_id` requis, `url` et `sku_id` interdits ; 5 (lien) : `url` requis, `custom_id` et `sku_id` interdits ; 6 (premium) : `sku_id` requis, `custom_id`, `label`, `url` et `emoji` interdits | `BASE_TYPE_REQUIRED` au champ ; `BUTTON_COMPONENT_FIELD_NOT_ALLOWED` « This field is not allowed for this style of button » au champ |
 | `url` | absolue **avec schéma écrit** (`/path` n'est pas une URL, quelle que soit la plateforme), schéma `http`, `https` ou `discord` | `URL_TYPE_INVALID_URL` « Not a well formed URL. » ; `BUTTON_COMPONENT_INVALID_URL` « Scheme "ftp" is not supported. Scheme must be one of ('http', 'https', 'discord'). » |
 | menus (3, 5, 6, 7, 8) | `custom_id` requis 1-100 ; `placeholder` ≤ 150 ; `min_values` 0-25 ; `max_values` 1-25 ; `min_values` ≤ `max_values` (jugé quand les deux sont envoyés) ; `disabled`, `required` booléens | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `BASE_TYPE_MAX_LENGTH` ; `NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX` ; `SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES` « min_values cannot be greater than max_values » à `min_values` |
-| menu de chaînes (3) | `options` requis, 1 à 25 ; option : objet, `label` et `value` requis 1-100, `description` ≤ 100, `default` booléen, `emoji` | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `MODEL_TYPE_CONVERT` à `options.K` ; `BASE_TYPE_MAX_LENGTH` |
-| menus d'entités (5 à 8) | `default_values` tableau d'au plus 25 ; `channel_types` (8) tableau | `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_MAX_LENGTH` |
-| message | `custom_id` unique dans tout le message (tous niveaux, un `custom_id` par composant interactif) | `COMPONENT_CUSTOM_ID_DUPLICATED` « Component custom id cannot be duplicated » au **second** composant |
+| menu de chaînes (3) | `options` requis, 1 à 25 ; option : objet, `label` et `value` requis 1-100, `description` ≤ 100, `default` booléen, `emoji` ; `max_values` ≤ nombre d'options ; `value` unique | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `MODEL_TYPE_CONVERT` à `options.K` ; `BASE_TYPE_MAX_LENGTH` ; `SELECT_COMPONENT_MAX_VALUES_EXCEEDS_OPTIONS` « max_values cannot be greater than the number of options » à `max_values` ; `SELECT_COMPONENT_OPTION_VALUE_DUPLICATED` « Select option values must be unique » à `options.K.value` du **second** |
+| menus d'entités (5 à 8) | `default_values` tableau d'au plus 25 ; leur nombre dans `[min_values, max_values]` (1 et 1 par défaut ; non jugé s'il est vide ou si une borne est refusée) ; `channel_types` (8) tableau | `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_MAX_LENGTH` ; `SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE` « Number of default values must be in the range defined by min_values and max_values » à `default_values` |
+| message | `custom_id` unique dans tout le message (tous niveaux, un `custom_id` par composant interactif) ; `id` non nul unique dans tout le message (`0` = « aucun », Discord le génère) | `COMPONENT_CUSTOM_ID_DUPLICATED` « Component custom id cannot be duplicated » au **second** composant ; `COMPONENT_ID_DUPLICATED` « Component id cannot be duplicated » à `id` du **second** |
 | section (9) | `components` 1 à 3 textes (type 10) ; `accessory` requis : bouton (2) ou miniature (11) | `BASE_TYPE_BAD_LENGTH` ; `UNION_TYPE_CHOICES` ; `BASE_TYPE_REQUIRED` |
 | texte (10) | `content` requis, 1 à 4000 | `BASE_TYPE_REQUIRED`, `BASE_TYPE_BAD_LENGTH` |
+| miniature (11) | `media` requis (« média », plus bas) ; `description` 1 à 1024 ou `null` ; `spoiler` booléen ; `size` 0 à 4 (lu, jugé, non rendu) | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `BOOLEAN_TYPE_CONVERT` ; `ENUM_TYPE_COERCE` |
+| galerie (12) | `items` requis, 1 à 10 ; élément : objet (`MODEL_TYPE_CONVERT` à `items.K`), `media` requis, `description` 1 à 1024 ou `null`, `spoiler` booléen | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; comme la miniature |
+| fichier (13) | `file` requis, URL `attachment://nom` seulement ; `spoiler` booléen ; `name` et `size` ignorés | `BASE_TYPE_REQUIRED` ; `FILE_COMPONENT_ATTACHMENT_REFERENCE_REQUIRED` « The file component only supports attachment://<filename> references » à `file.url` |
+| séparateur (14) | `divider` booléen ; `spacing` 1 ou 2 | `BOOLEAN_TYPE_CONVERT` ; `ENUM_TYPE_COERCE` |
 | conteneur (17) | `components` 1 à 40 ; enfants permis : 1, 9, 10, 12, 13, 14 (pas de conteneur dans un conteneur) ; `accent_color` 0 à 16777215 ; `spoiler` booléen | `BASE_TYPE_BAD_LENGTH` ; `UNION_TYPE_CHOICES` ; `NUMBER_TYPE_MIN`/`MAX` ; `BOOLEAN_TYPE_CONVERT` |
+| média (`media`, `file`) | objet ; `url` requis, ≤ 2048, URL absolue **avec schéma écrit** (celle du bouton lien) | `MODEL_TYPE_CONVERT` ; `BASE_TYPE_REQUIRED` ; `BASE_TYPE_MAX_LENGTH` ; `URL_TYPE_INVALID_URL` « Not a well formed URL. » à `….media.url` |
+
+### Champs hérités d'un message V2
+
+« When the flag `IS_COMPONENTS_V2` is set, the message can only contain `components`. Providing `content`, `embeds`,
+`sticker_ids`, `poll` […] will fail with a 400 » (`message.mdx`, Create Message ; `webhook.mdx`, `receiving-and-responding.mdx`
+pour les followups et les réponses). Une erreur `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` « The field "content" cannot
+be used in a message with the IS_COMPONENTS_V2 flag. » (le nom du champ change) s'ajoute à **chaque** champ fautif, dans le `50035` des
+autres erreurs de champ :
+
+| Route | Où | Champs jugés |
+| --- | --- | --- |
+| `POST …/messages`, callbacks 4 et 5 (sous `data`), followup | phase 1 (`ComponentValidation.CheckLegacyFields`, mode `V2` du `flags` du corps) | `content` non vide, `embeds` non vide, `sticker_ids` non vide (route de salon), `poll` objet |
+| `PATCH …/messages/{id}`, callback 7, `PATCH …/@original` et `…/{message_id}` d'un jeton | phase 2 (`MessageComponents.CheckEdited`) avec le message **après** l'édition | `content` non vide, `embeds` non vide, `poll` du message |
+| `PATCH …/messages/{id}` | phase 1 | `sticker_ids` non vide (l'état ne les garde pas) quand le corps pose le drapeau |
+
+Un `content` `null` ou `""`, des `embeds` `[]`, un `poll` `null` et des `sticker_ids` `[]` sont vides : l'édition qui pose le drapeau et
+les remet à zéro est acceptée. Un message sondage ne peut jamais devenir V2 (le sondage ne s'efface pas par une édition). Les pièces
+jointes ne sont **pas** refusées (un composant fichier les expose ; `webhook.mdx` dit « `files[n]` ») : divergence de la doc, à confirmer.
+Le callback 5 « ne garde que `EPHEMERAL` » : ses champs hérités sont tout de même jugés (hypothèse, comme ses composants).
 
 Les erreurs de conversion coupent les contraintes comme partout (UR-074, `FormErrors`) : un `custom_id` qui n'est
 pas une chaîne, avec un `label` trop long ailleurs dans le même corps, ne rend que le `BASE_TYPE_BAD_TYPE`.
 
-Hors du contrôle (à faire, M2-06) : l'unicité de l'`id` d'un composant dans le message (`components/reference.mdx`), les champs des types 11 (miniature), 12, 13, 14 (au-delà de leur `id` et de leur place),
-`content` et `embeds` à côté de `IS_COMPONENTS_V2`, `poll` et `sticker_ids` avec lui, `max_values` contre le
-nombre d'options d'un menu de chaînes, doublons de `value` d'option, `default_values` contre `min_values` et
-`max_values`, bornes de `channel_types`.
+Hors du contrôle : les valeurs de `channel_types` d'un menu de salons (types de salon, unicité : `uniqueItems`) ; le total de 4000
+caractères de **tous** les textes d'un message (`components/reference.mdx`, « Text Display » : la spec ne borne que chaque texte) ;
+les composants du type 24 (Collapsible) et le menu de débordement (accessoire de section), que la spec courante nomme et que la liste
+du premier niveau (épinglée à la dernière synchro) ne contient pas ; le nombre d'options marquées `default` d'un menu de chaînes
+contre `max_values` ; `shared_client_theme` (couleurs partagées du client, cité par `message.mdx` parmi les champs refusés avec V2 : le
+fake ne lit pas ce champ de la requête, qui est donc ignoré et non refusé). Tout cela est à reprendre avec la prochaine synchro de la spec.
 
 ### Hypothèses de la structure des composants
 
@@ -254,8 +281,12 @@ chemin, ni leur ordre. Le fake implémente ce qui suit, à confirmer par le test
 | plus de 40 composants V2 en tout | `BASE_TYPE_MAX_LENGTH` « Must be 40 or fewer in length. » à `components` |
 | édition sans `flags` | phase 1 : le premier niveau n'est pas jugé (mode `null`) ; phase 2 : jugé par l'état avec le drapeau stocké, mêmes codes que la phase 1 (hypothèse : Discord rend les mêmes erreurs de champ quelle que soit l'étape qui les décide) |
 | `IS_COMPONENTS_V2` posé par une édition | accepté (documenté), non retirable |
-| `PATCH {"flags":32768}` seul sur un message qui a encore `content`, `embeds`, `sticker_ids` ou `poll` | **accepté et stocké** (`EditedFlags`) ; Discord le refuse (`message.mdx` : ces champs « must have their values reset to empty », sinon `400`) ; code d'erreur inconnu, **renvoyé à M2-06** |
-| `PATCH {"flags":32768}` seul par le bot sur le message **d'un autre auteur** | accepté : ne changer que `flags` échappe à `50005` (`CannotEditOtherAuthor`) et à l'emptiness, comme `SUPPRESS_EMBEDS` ; Discord le refuserait vraisemblablement (même règle de contenu non vidé, et `MANAGE_MESSAGES` non calculé) ; **renvoyé à M2-06** |
+| `content`, `embeds`, `sticker_ids` ou `poll` à côté de `IS_COMPONENTS_V2` | `400` `50035` (documenté), au **champ** : `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2`, « The field "content" cannot be used in a message with the IS_COMPONENTS_V2 flag. ». **Le code, le chemin et le message sont des hypothèses** (le code a été vu cité par des tiers, jamais observé ; UR-098 pour les codes des refus de structure, point utilisateur de M2-06) |
+| `PATCH {"flags":32768}` seul sur un message qui a encore `content`, `embeds` ou `poll` | refusé par l'état, mêmes erreurs, un champ par erreur ; le message n'est pas modifié (`edited_timestamp` inchangé) ; le même contrôle vaut pour une édition qui ne pose pas le drapeau d'un message déjà V2 qui envoie un `content` |
+| `PATCH {"flags":32768}` seul par le bot sur le message **d'un autre auteur** | **refusé `50005`** (`CannotEditOtherAuthor`) : poser le drapeau est une édition de l'auteur (la règle de contenu non vidé s'y applique de toute façon) ; `SUPPRESS_EMBEDS` reste le seul drapeau qu'un autre change ; hypothèse (`MANAGE_MESSAGES` n'est pas calculé), point utilisateur de M2-06 |
+| composant fichier : `attachment://nom` qui ne désigne aucune pièce du message | accepté ; l'URL reste telle qu'envoyée, `name` et `size` du composant restent `null` (hypothèse, comme les embeds, UR-107) ; une URL qui n'est pas `attachment://` : `FILE_COMPONENT_ATTACHMENT_REFERENCE_REQUIRED` (hypothèse, UR-098) |
+| `id` de composant dupliqué | `COMPONENT_ID_DUPLICATED` à `id` du second (hypothèse, UR-098) |
+| `max_values` > nombre d'options ; `value` d'option dupliquée ; `default_values` hors de `[min_values, max_values]` | `SELECT_COMPONENT_MAX_VALUES_EXCEEDS_OPTIONS` ; `SELECT_COMPONENT_OPTION_VALUE_DUPLICATED` ; `SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE` (règles documentées, codes hypothétiques, UR-098) |
 | composants d'un callback 5 | jugés (`50035` sous `data.components…`) bien que `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE` les ignore ensuite ; Discord les ignore peut-être sans les juger |
 | composants refusés dans un callback | `50035` sous `data.components…` ; l'interaction reste sans réponse et accepte la suivante (le refus d'une interaction connue est gardé comme les autres, voir `interactions.md`) |
 

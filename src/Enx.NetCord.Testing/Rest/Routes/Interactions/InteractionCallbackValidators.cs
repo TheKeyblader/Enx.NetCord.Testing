@@ -170,13 +170,23 @@ internal static class InteractionCallbackValidators
 
         // Judged by the structure rules shared with the message routes and the webhooks (M2-05B; type 7 edits a message, 4 and 5 create one), then kept
         // with the message (M2-05): a component interaction is checked against them, and they are shown as Discord answers them.
-        var normalized = ComponentValidation.ReadMessageComponents(root, "components", ComponentValidation.ModeOf(flags, creating), scope, out var components);
+        var mode = ComponentValidation.ModeOf(flags, creating);
+        var normalized = ComponentValidation.ReadMessageComponents(root, "components", mode, scope, out var components);
         if (normalized is not null)
         {
             hasOtherParts = components.GetArrayLength() > 0;
         }
 
-        hasOtherParts |= root.TryGetProperty("poll", out var poll) && poll.ValueKind == JsonValueKind.Object;
+        var hasPoll = root.TryGetProperty("poll", out var poll) && poll.ValueKind == JsonValueKind.Object;
+        hasOtherParts |= hasPoll;
+
+        // A response created as Components V2 shows its components only. An update (type 7) is judged by the state with the stored message
+        // (MessageComponents.CheckEdited, phase 2), after the interaction itself has been resolved: nothing is judged here for it.
+        if (creating)
+        {
+            ComponentValidation.CheckLegacyFields(scope, mode, !string.IsNullOrEmpty(content), embedsPresent && embeds.Count > 0, hasStickers: false, hasPoll);
+        }
+
         return new InteractionMessageData(
             content,
             changeContent,

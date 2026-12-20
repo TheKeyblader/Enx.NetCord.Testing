@@ -701,7 +701,7 @@ internal sealed partial class FakeDiscordState
             Flags = flags,
 
             // Known, even when none: a component interaction on this message is checked against them (M2-05).
-            Components = deferred ? MessageComponents.Empty : data?.Components ?? MessageComponents.Empty,
+            Components = deferred ? MessageComponents.Empty : ResolveComponentMedia(data?.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
             Interaction = MessageInteractionUnderLock(interaction.Snapshot, botId, originalResponseMessageId: null),
         };
         if (!deferred && data?.Embeds is { } embeds)
@@ -756,10 +756,16 @@ internal sealed partial class FakeDiscordState
         var ephemeral = (message.Flags & EphemeralFlag) != 0;
         var deferred = input.Type == InteractionCallbackKind.DeferredUpdateMessage;
         if (!deferred
-            && input.Message is { Components: { } sentComponents } sent
-            && MessageComponents.CheckTopLevel(EditedFlags(message, sent.Flags), sentComponents) is { } componentsRefusal)
+            && input.Message is { } sent
+            && MessageComponents.CheckEdited(
+                EditedFlags(message, sent.Flags),
+                sent.Components,
+                sent.ChangeContent ? sent.Content ?? string.Empty : message.Content,
+                sent.Embeds?.Count ?? message.Embeds.Count,
+                message.Poll is not null) is { } componentsRefusal)
         {
-            // The top level the stored flag allows (M2-05D): judged before the emptiness, as the field errors of phase 1 are.
+            // The top level the stored flag allows (M2-05D) and the legacy fields a V2 message no longer has (M2-06): judged before the
+            // emptiness, as the field errors of phase 1 are.
             return Refuse(interaction, input, InteractionCallbackRefusal.InvalidComponents, elapsed) with { ComponentsRefusal = componentsRefusal };
         }
 
@@ -809,7 +815,7 @@ internal sealed partial class FakeDiscordState
 
         if (data.Components is { } components)
         {
-            message.Components = components;
+            message.Components = ResolveComponentMedia(components, channel.Id, message.Attachments, now);
         }
 
         message.Flags = EditedFlags(message, data.Flags);

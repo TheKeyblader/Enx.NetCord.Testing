@@ -53,23 +53,23 @@ internal static class AttachmentLinks
         Author = embed.Author is { } author ? author with { IconUrl = Resolve(author.IconUrl, channelId, attachments) } : null,
     };
 
-    private static string? Resolve(string? url, ulong channelId, IReadOnlyList<AttachmentValue> attachments)
+    /// <summary>Finds the attachment an <c>attachment://filename</c> URL names.</summary>
+    /// <param name="url">The URL as sent.</param>
+    /// <param name="attachments">The attachments of the message.</param>
+    /// <returns>The attachment, or <see langword="null"/> when the URL is not an <c>attachment://</c> one or names no attachment.</returns>
+    internal static AttachmentValue? Find(string? url, IReadOnlyList<AttachmentValue> attachments)
     {
+        ArgumentNullException.ThrowIfNull(attachments);
         if (url is null || !url.StartsWith(Scheme, StringComparison.Ordinal))
         {
-            return url;
+            return null;
         }
 
         var name = url[Scheme.Length..];
         var unescaped = Uri.UnescapeDataString(name);
-        foreach (var attachment in attachments)
-        {
-            if (attachment.FileName == name || attachment.FileName == unescaped)
-            {
-                return CdnHost + PathOf(channelId, attachment);
-            }
-        }
-
-        return url;
+        return attachments.FirstOrDefault(attachment => attachment.FileName == name || attachment.FileName == unescaped);
     }
+
+    private static string? Resolve(string? url, ulong channelId, IReadOnlyList<AttachmentValue> attachments)
+        => Find(url, attachments) is { } attachment ? CdnHost + PathOf(channelId, attachment) : url;
 }

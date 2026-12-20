@@ -366,6 +366,17 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   d'une énumération que la spec n'a pas encore (`MessageReferenceType` 1) se prouve par un test de route, **sans** scénario
   `ContractAssert.Conforms` (le contrat refuse la valeur) : le dire dans la ligne de parité. Un corps JSON de test qui mêle
   accolades et interpolation s'écrit en `$$$"""…{{{x}}}…"""` (un `}}` littéral est une erreur en `$$"""`) ou par concaténation.
+- **Composants d'un message** (détail : `rest-validation.md`, « Composants des messages » ; `state.md`, « Médias des
+  composants V2 »). Une règle de structure se code **une fois** dans `ComponentValidation` (lecteur partagé par toutes les
+  routes de messages) ; un champ que la réponse exige et que la requête omet se pose par défaut dans
+  `MessageComponents.Normalize` (table `Defaults`), jamais dans `MessageWire`. Ce qui exige un ID ou une pièce du message
+  (média `id`, `attachment://`) se complète **dans l'état**, par `ResolveComponentMedia`, **à chaque site qui écrit des
+  composants** (six aujourd'hui : un nouveau site l'appelle aussi) et après le règlement des pièces jointes. Une règle qui
+  dépend de ce que le message **a après** une édition (champs hérités d'un message V2) se juge dans
+  `MessageComponents.CheckEdited`, jamais dans le validateur ; la création la juge en phase 1
+  (`ComponentValidation.CheckLegacyFields`). Un test de route qui pose un champ à `null` pour NetCord passe par
+  `SendRawAsync` (NetCord n'écrit jamais `null` : `Content = ""` réinitialise) ; `Channels.ChannelsTestSupport.HasFieldError`
+  affirme qu'une branche de `errors` n'existe pas (`FieldErrors` lève sinon).
 - Une projection qui nomme d'autres entités (auteur, mentions, message cité) reçoit `request.State.FindUser`
   (membre autorisé de la liste blanche de `RestIsolationTests`).
 - NetCord : `RestMessage.IsPinned` (pas `Pinned`) ; `GetChannelPinsAsync` prend `paginationProperties`

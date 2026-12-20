@@ -113,6 +113,90 @@ public sealed class MessagesConformanceTests
 
     [Fact]
     [Parity("POST /channels/{channel_id}/messages")]
+    [Parity("component:validation")]
+    public async Task SendMessageAsync_ComponentsV2Layout_ConformsToMessageResponse()
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        var section = new ComponentSectionProperties(new ComponentSectionThumbnailProperties("https://example.com/a.png") { Description = "alt", Spoiler = true })
+        {
+            new TextDisplayProperties("# Title"),
+        };
+        var container = new ComponentContainerProperties(
+            [
+                section,
+                new MediaGalleryProperties([new("attachment://pic.png") { Description = "inside", Spoiler = true }, new("https://example.com/b.png")]),
+                new FileDisplayProperties("attachment://pic.png"),
+                new ComponentSeparatorProperties { Divider = false, Spacing = ComponentSeparatorSpacingSize.Large },
+            ])
+        {
+            AccentColor = new Color(0x123456),
+        };
+
+        var message = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties
+            {
+                Flags = MessageFlags.IsComponentsV2,
+                Attachments = [new AttachmentProperties("pic.png", new MemoryStream([1, 2, 3]))],
+                Components = [container, new ComponentSeparatorProperties(), new TextDisplayProperties("footer")],
+            },
+            cancellationToken: Ct);
+
+        Assert.Equal(3, message.Components.Count);
+        Assert.True(message.Flags.HasFlag(MessageFlags.IsComponentsV2));
+        ContractAssert.Conforms(discord, "POST /channels/{channel_id}/messages");
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}")]
+    [Parity("component:validation")]
+    public async Task ModifyMessageAsync_SettingComponentsV2ThenReadingBack_ConformsToMessageResponse()
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        var sent = await rest.SendMessageAsync(general.Id, "legacy", cancellationToken: Ct);
+
+        var edited = await rest.ModifyMessageAsync(
+            general.Id,
+            sent.Id,
+            options =>
+            {
+                options.Content = string.Empty; // NetCord never sends null: an empty content resets it
+                options.Flags = MessageFlags.IsComponentsV2;
+                options.Components = [new ComponentContainerProperties([new TextDisplayProperties("v2"), new MediaGalleryProperties([new("https://example.com/c.png")])]) { Spoiler = true }];
+            },
+            cancellationToken: Ct);
+        var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
+
+        Assert.True(edited.Flags.HasFlag(MessageFlags.IsComponentsV2));
+        Assert.Equal(string.Empty, read.Content);
+        ContractAssert.Conforms(discord, "PATCH /channels/{channel_id}/messages/{message_id}");
+        ContractAssert.Conforms(discord, "GET /channels/{channel_id}/messages/{message_id}");
+    }
+
+    [Fact]
+    [Parity("POST /channels/{channel_id}/messages")]
+    [Parity("50035")]
+    public async Task SendMessageAsync_ComponentsV2WithContent_Returns50035WithTheDiscordErrorEnvelope()
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendMessageAsync(general.Id, new MessageProperties { Flags = MessageFlags.IsComponentsV2, Content = "legacy", Components = [new TextDisplayProperties("v2")] }, cancellationToken: Ct));
+
+        Assert.Equal(HttpStatusCode.BadRequest, exception.StatusCode);
+        Assert.Equal(50035, exception.Error!.Code);
+        ContractAssert.Conforms(discord, "POST /channels/{channel_id}/messages");
+    }
+
+    [Fact]
+    [Parity("POST /channels/{channel_id}/messages")]
     [Parity("40005")]
     public async Task SendMessageAsync_FileOverTheLimit_Returns40005WithTheDiscordErrorEnvelope()
     {

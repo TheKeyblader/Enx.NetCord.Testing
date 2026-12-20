@@ -31,8 +31,10 @@ internal enum ComponentMode
 /// (<c>UNION_TYPE_CHOICES</c>, <c>COMPONENT_LAYOUT_WIDTH_EXCEEDED</c>…) are hypotheses listed in <c>docs/technical/rest-validation.md</c>.
 /// </para>
 /// <para>
-/// Not judged (M2-06): the fields of the V2 types 11 to 14 and 17 beyond their <c>id</c> and nesting, <c>content</c> and <c>embeds</c> next to
-/// <c>IS_COMPONENTS_V2</c>, the options of a string select against <c>min_values</c> and <c>max_values</c>, duplicate option values.
+/// Also judged (M2-06): the fields of the V2 types 11 to 14 and 17 (media items, gallery size, separator spacing, file references), the
+/// uniqueness of the component <c>id</c>, the options of a string select against <c>max_values</c> and duplicate option values, the
+/// <c>default_values</c> of an entity select against <c>min_values</c>/<c>max_values</c>, and, when a message is created as Components V2, the legacy
+/// fields next to it (<see cref="CheckLegacyFields"/>). Not judged: the <c>channel_types</c> values, the 4000-character total of the text displays.
 /// </para>
 /// </remarks>
 internal static class ComponentValidation
@@ -56,6 +58,9 @@ internal static class ComponentValidation
     private const int MaxEmojiNameLength = 32;
     private const int MaxTextDisplayLength = 4000;
     private const int MaxSectionTexts = 3;
+    private const int MaxMediaUrlLength = 2048;
+    private const int MaxMediaDescriptionLength = 1024;
+    private const int MaxGalleryItems = 10;
 
     private const int ActionRow = 1;
     private const int Button = 2;
@@ -63,6 +68,9 @@ internal static class ComponentValidation
     private const int Section = 9;
     private const int TextDisplay = 10;
     private const int Thumbnail = 11;
+    private const int MediaGallery = 12;
+    private const int File = 13;
+    private const int Separator = 14;
     private const int Container = 17;
 
     private static readonly int[] LegacyTopLevel = MessageComponents.LegacyTopLevel;
@@ -72,6 +80,8 @@ internal static class ComponentValidation
     private static readonly int[] SectionChildren = [TextDisplay];
     private static readonly int[] SectionAccessories = [Button, Thumbnail];
     private static readonly int[] ButtonStyles = [1, 2, 3, 4, 5, 6];
+    private static readonly int[] ThumbnailSizes = [0, 1, 2, 3, 4];
+    private static readonly int[] SeparatorSpacings = [1, 2];
 
     /// <summary>Gets the mode of a message from the <c>flags</c> a request sent.</summary>
     /// <param name="flags">The <c>flags</c> of the request, or <see langword="null"/> when absent.</param>
@@ -103,7 +113,55 @@ internal static class ComponentValidation
         {
             AddNotAllowedType(errors.Scope($"{name}.{index.ToString(CultureInfo.InvariantCulture)}"), refusal.IsV2 ? V2TopLevel : LegacyTopLevel);
         }
+
+        foreach (var field in refusal.LegacyFields)
+        {
+            AddLegacyField(errors, field);
+        }
     }
+
+    /// <summary>
+    /// Checks that a message created as Components V2 carries none of the legacy fields: <c>content</c>, <c>embeds</c>, <c>sticker_ids</c> and <c>poll</c>
+    /// "will fail with a 400 BAD REQUEST response" (<c>message.mdx</c>, Create Message, <c>flags</c>). An edit is judged by the state with the stored
+    /// message (<see cref="MessageComponents.CheckEdited"/>), so only <c>sticker_ids</c>, which the state does not keep, is read for it.
+    /// </summary>
+    /// <param name="errors">The collector, scoped to the object that holds the fields (<c>data</c> for a callback).</param>
+    /// <param name="mode">The mode <see cref="ModeOf"/> gave; nothing is checked unless it is <see cref="ComponentMode.V2"/>.</param>
+    /// <param name="hasContent">Whether <c>content</c> is a non-empty string.</param>
+    /// <param name="hasEmbeds">Whether <c>embeds</c> holds at least one embed.</param>
+    /// <param name="hasStickers">Whether <c>sticker_ids</c> holds at least one ID.</param>
+    /// <param name="hasPoll">Whether <c>poll</c> is an object.</param>
+    internal static void CheckLegacyFields(FormErrors errors, ComponentMode? mode, bool hasContent, bool hasEmbeds, bool hasStickers, bool hasPoll)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        if (mode != ComponentMode.V2)
+        {
+            return;
+        }
+
+        if (hasContent)
+        {
+            AddLegacyField(errors, "content");
+        }
+
+        if (hasEmbeds)
+        {
+            AddLegacyField(errors, "embeds");
+        }
+
+        if (hasStickers)
+        {
+            AddLegacyField(errors, "sticker_ids");
+        }
+
+        if (hasPoll)
+        {
+            AddLegacyField(errors, "poll");
+        }
+    }
+
+    private static void AddLegacyField(FormErrors errors, string field)
+        => errors.Add(field, "MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2", $"The field \"{field}\" cannot be used in a message with the IS_COMPONENTS_V2 flag.");
 
     private static void AddNotAllowedType(FormErrors scope, int[] allowed)
         => scope.Add("type", "UNION_TYPE_CHOICES", $"Value of field \"type\" must be one of {FormValidation.FormatChoices(allowed)}.");
@@ -168,6 +226,8 @@ internal static class ComponentValidation
         public int Total { get; set; }
 
         public HashSet<string> CustomIds { get; } = new(StringComparer.Ordinal);
+
+        public HashSet<int> Ids { get; } = [];
     }
 
     // Reads one component of a position that accepts the types in allowed. Returns its type, or null when it could not be read or is not allowed there.
@@ -186,9 +246,27 @@ internal static class ComponentValidation
         }
 
         walk.Total++;
-        _ = FormValidation.ReadOptionalInteger(item, "id", 0, int.MaxValue, scope);
+
+        // The id is unique within the message (reference.mdx); 0 is "none", which Discord generates (the hypothesis code: UR-098).
+        if (FormValidation.ReadOptionalInteger(item, "id", 0, int.MaxValue, scope) is { } id and > 0 && !walk.Ids.Add(id))
+        {
+            scope.Add("id", "COMPONENT_ID_DUPLICATED", "Component id cannot be duplicated");
+        }
+
         switch (known)
         {
+            case Thumbnail:
+                ReadThumbnail(item, scope);
+                break;
+            case MediaGallery:
+                ReadMediaGallery(item, scope);
+                break;
+            case File:
+                ReadFile(item, scope);
+                break;
+            case Separator:
+                ReadSeparator(item, scope);
+                break;
             case ActionRow:
                 ReadRow(item, scope, walk);
                 break;
@@ -374,13 +452,28 @@ internal static class ComponentValidation
 
         if (type == StringSelect)
         {
-            ReadOptions(select, scope);
+            var optionCount = ReadOptions(select, scope);
+            if (max is { } most && optionCount is { } available && most > available)
+            {
+                scope.Add("max_values", "SELECT_COMPONENT_MAX_VALUES_EXCEEDS_OPTIONS", "max_values cannot be greater than the number of options");
+            }
+
             return;
         }
 
-        if (FormValidation.TryReadArray(select, "default_values", scope, out var defaults))
+        if (FormValidation.TryReadArray(select, "default_values", scope, out var defaults)
+            && FormValidation.CheckMaxCount(defaults.GetArrayLength(), "default_values", MaxSelectValues, scope)
+            && defaults.GetArrayLength() > 0)
         {
-            FormValidation.CheckMaxCount(defaults.GetArrayLength(), "default_values", MaxSelectValues, scope);
+            // "Number of default values must be in the range defined by min_values and max_values" (reference.mdx); both default to 1. A bound
+            // that was refused above is not judged again.
+            var count = defaults.GetArrayLength();
+            var lowest = min ?? (Has(select, "min_values") ? null : 1);
+            var highest = max ?? (Has(select, "max_values") ? null : 1);
+            if ((lowest is { } floor && count < floor) || (highest is { } ceiling && count > ceiling))
+            {
+                scope.Add("default_values", "SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE", "Number of default values must be in the range defined by min_values and max_values");
+            }
         }
 
         if (type == 8)
@@ -389,19 +482,21 @@ internal static class ComponentValidation
         }
     }
 
-    private static void ReadOptions(JsonElement select, FormErrors scope)
+    // Reads the options of a string select; returns their number when the array is valid, otherwise null.
+    private static int? ReadOptions(JsonElement select, FormErrors scope)
     {
         if (!Has(select, "options"))
         {
             FormValidation.AddRequired(scope, "options");
-            return;
+            return null;
         }
 
         if (!TryReadChildren(select, "options", 1, MaxSelectValues, scope, out var options))
         {
-            return;
+            return null;
         }
 
+        var values = new HashSet<string>(StringComparer.Ordinal);
         var index = 0;
         foreach (var option in options.EnumerateArray())
         {
@@ -416,6 +511,13 @@ internal static class ComponentValidation
             var optionScope = scope.Scope(path);
             ReadRequiredText(option, "label", MaxOptionTextLength, optionScope);
             ReadRequiredText(option, "value", MaxOptionTextLength, optionScope);
+
+            // Two options with the same value cannot be told apart in the interaction (hypothesis code, UR-098): the second one is refused.
+            if (option.TryGetProperty("value", out var value) && value.ValueKind == JsonValueKind.String && !values.Add(value.GetString()!))
+            {
+                optionScope.Add("value", "SELECT_COMPONENT_OPTION_VALUE_DUPLICATED", "Select option values must be unique");
+            }
+
             var description = FormValidation.ReadNullableString(option, "description", optionScope, out _);
             if (description is not null)
             {
@@ -425,6 +527,8 @@ internal static class ComponentValidation
             _ = FormValidation.ReadOptionalBoolean(option, "default", optionScope);
             ReadEmoji(option, optionScope);
         }
+
+        return options.GetArrayLength();
     }
 
     private static void ReadSection(JsonElement section, FormErrors scope, Walk walk)
@@ -467,6 +571,100 @@ internal static class ComponentValidation
         if (content is not null)
         {
             FormValidation.CheckLength(content, "content", 1, MaxTextDisplayLength, scope);
+        }
+    }
+
+    // Thumbnail (11): media required, description 1-1024 (or null), spoiler, size 0-4 (a request field of the docs; not echoed, the response schema lacks it).
+    private static void ReadThumbnail(JsonElement thumbnail, FormErrors scope)
+    {
+        ReadMedia(thumbnail, "media", scope, attachmentOnly: false);
+        ReadMediaDescription(thumbnail, scope);
+        _ = FormValidation.ReadOptionalBoolean(thumbnail, "spoiler", scope);
+        _ = FormValidation.ReadEnumeration(thumbnail, "size", ThumbnailSizes, scope);
+    }
+
+    // Media gallery (12): 1 to 10 items, each a media (required), a description (1-1024 or null) and a spoiler.
+    private static void ReadMediaGallery(JsonElement gallery, FormErrors scope)
+    {
+        if (!TryReadChildren(gallery, "items", 1, MaxGalleryItems, scope, out var items))
+        {
+            return;
+        }
+
+        var index = 0;
+        foreach (var item in items.EnumerateArray())
+        {
+            var path = $"items.{index.ToString(CultureInfo.InvariantCulture)}";
+            index++;
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                scope.Add(path, "MODEL_TYPE_CONVERT", FormValidation.OnlyDictionariesMessage);
+                continue;
+            }
+
+            var itemScope = scope.Scope(path);
+            ReadMedia(item, "media", itemScope, attachmentOnly: false);
+            ReadMediaDescription(item, itemScope);
+            _ = FormValidation.ReadOptionalBoolean(item, "spoiler", itemScope);
+        }
+    }
+
+    // File (13): file required and only an attachment:// reference ("only supports"), spoiler. name and size are given by the API and ignored.
+    private static void ReadFile(JsonElement file, FormErrors scope)
+    {
+        ReadMedia(file, "file", scope, attachmentOnly: true);
+        _ = FormValidation.ReadOptionalBoolean(file, "spoiler", scope);
+    }
+
+    // Separator (14): divider (boolean) and spacing (1 small, 2 large).
+    private static void ReadSeparator(JsonElement separator, FormErrors scope)
+    {
+        _ = FormValidation.ReadOptionalBoolean(separator, "divider", scope);
+        _ = FormValidation.ReadEnumeration(separator, "spacing", SeparatorSpacings, scope);
+    }
+
+    // An unfurled media item (UnfurledMediaRequest): an object with a required url of at most 2048 characters, a well-formed URL with a written scheme.
+    private static void ReadMedia(JsonElement parent, string name, FormErrors scope, bool attachmentOnly)
+    {
+        if (!Has(parent, name))
+        {
+            FormValidation.AddRequired(scope, name);
+            return;
+        }
+
+        if (!FormValidation.TryReadObject(parent, name, scope, out var media))
+        {
+            return;
+        }
+
+        var mediaScope = scope.Scope(name);
+        if (!Has(media, "url"))
+        {
+            FormValidation.AddRequired(mediaScope, "url");
+            return;
+        }
+
+        if (FormValidation.ReadOptionalString(media, "url", mediaScope) is not { } url || !FormValidation.CheckMaxLength(url, "url", MaxMediaUrlLength, mediaScope))
+        {
+            return;
+        }
+
+        if (attachmentOnly && !url.StartsWith("attachment://", StringComparison.Ordinal))
+        {
+            // reference.mdx: the file component "only supports attachment references using the attachment://<filename> syntax" (hypothesis code, UR-098).
+            mediaScope.Add("url", "FILE_COMPONENT_ATTACHMENT_REFERENCE_REQUIRED", "The file component only supports attachment://<filename> references");
+        }
+        else if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !url.StartsWith(uri.Scheme + ":", StringComparison.OrdinalIgnoreCase))
+        {
+            mediaScope.Add("url", "URL_TYPE_INVALID_URL", "Not a well formed URL.");
+        }
+    }
+
+    private static void ReadMediaDescription(JsonElement parent, FormErrors scope)
+    {
+        if (FormValidation.ReadNullableString(parent, "description", scope, out _) is { } description)
+        {
+            FormValidation.CheckLength(description, "description", 1, MaxMediaDescriptionLength, scope);
         }
     }
 

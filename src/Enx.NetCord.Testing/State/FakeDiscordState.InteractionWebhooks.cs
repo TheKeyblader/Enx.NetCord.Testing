@@ -64,10 +64,15 @@ internal sealed partial class FakeDiscordState
                 return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.UnknownMessage);
             }
 
-            if (input.Components is { } sentComponents
-                && MessageComponents.CheckTopLevel(EditedFlags(message, input.Flags), sentComponents) is { } componentsRefusal)
+            if (MessageComponents.CheckEdited(
+                EditedFlags(message, input.Flags),
+                input.Components,
+                input.ChangeContent ? input.Content ?? string.Empty : message.Content,
+                input.Embeds?.Count ?? message.Embeds.Count,
+                message.Poll is not null) is { } componentsRefusal)
             {
-                // The top level the stored flag allows (M2-05D): judged before the emptiness, as the field errors of phase 1 are.
+                // The top level the stored flag allows (M2-05D) and the legacy fields a V2 message no longer has (M2-06): judged before the
+                // emptiness, as the field errors of phase 1 are.
                 return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.InvalidComponents) with { ComponentsRefusal = componentsRefusal };
             }
 
@@ -162,16 +167,16 @@ internal sealed partial class FakeDiscordState
 
             var id = ResolveNewId(null, now);
             _assigned.Add(id);
+            var attachments = AllocateAttachments(input.Attachments, now);
             var message = new MessageEntity(id, channel.Id, botId, NextOrdinal())
             {
                 Content = input.Content ?? string.Empty,
                 Tts = input.Tts,
                 Type = ResponseMessageType(interaction.Snapshot),
                 Flags = flags,
-                Components = input.Components ?? MessageComponents.Empty,
+                Components = ResolveComponentMedia(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
                 Interaction = MessageInteractionUnderLock(interaction.Snapshot, botId, interaction.ResponseMessageId),
             };
-            var attachments = AllocateAttachments(input.Attachments, now);
             if (input.Embeds is { } embeds)
             {
                 // An attachment:// URL names a file of this followup (reference.mdx, « Uploading Files »; unknown name kept, UR-107).
@@ -324,7 +329,7 @@ internal sealed partial class FakeDiscordState
 
         if (input.Components is { } components)
         {
-            message.Components = components;
+            message.Components = ResolveComponentMedia(components, channel.Id, message.Attachments, now);
         }
 
         message.Flags = EditedFlags(message, input.Flags);

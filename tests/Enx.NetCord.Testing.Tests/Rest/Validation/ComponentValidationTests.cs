@@ -251,7 +251,11 @@ public sealed class ComponentValidationTests
     [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"}],"min_values":-1}""", "components.0.components.0.min_values=NUMBER_TYPE_MIN")]
     [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"}],"max_values":0}""", "components.0.components.0.max_values=NUMBER_TYPE_MIN")]
     [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"}],"max_values":26}""", "components.0.components.0.max_values=NUMBER_TYPE_MAX")]
-    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"}],"min_values":3,"max_values":2}""", "components.0.components.0.min_values=SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES")]
+    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"},{"label":"B","value":"b"},{"label":"C","value":"c"}],"min_values":3,"max_values":2}""", "components.0.components.0.min_values=SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES")]
+    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"},{"label":"B","value":"b"}],"max_values":3}""", "components.0.components.0.max_values=SELECT_COMPONENT_MAX_VALUES_EXCEEDS_OPTIONS")]
+    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"},{"label":"B","value":"a"}]}""", "components.0.components.0.options.1.value=SELECT_COMPONENT_OPTION_VALUE_DUPLICATED")]
+    [InlineData("""{"type":5,"custom_id":"m","default_values":[{"id":"1","type":"user"},{"id":"2","type":"user"}]}""", "components.0.components.0.default_values=SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE")]
+    [InlineData("""{"type":5,"custom_id":"m","min_values":2,"max_values":3,"default_values":[{"id":"1","type":"user"}]}""", "components.0.components.0.default_values=SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE")]
     [InlineData("""{"type":5,"custom_id":"m","default_values":"x"}""", "components.0.components.0.default_values=BASE_TYPE_BAD_TYPE")]
     [InlineData("""{"type":8,"custom_id":"m","channel_types":"x"}""", "components.0.components.0.channel_types=BASE_TYPE_BAD_TYPE")]
     public void ReadMessageComponents_SelectMenu_IsJudged(string menu, string expected)
@@ -266,13 +270,16 @@ public sealed class ComponentValidationTests
     {
         var options = string.Join(",", Enumerable.Range(0, 26).Select(i => $$"""{"label":"L{{i.ToString(CultureInfo.InvariantCulture)}}","value":"v{{i.ToString(CultureInfo.InvariantCulture)}}"}"""));
         var tooMany = Errors(Array(RowOf($$"""{"type":3,"custom_id":"m","options":[{{options}}]}""")));
-        var longest = Errors(Array(RowOf($$"""{"type":3,"custom_id":"m","placeholder":"{{Chars('p', 150)}}","min_values":0,"max_values":25,"options":[{"label":"{{Chars('l', 100)}}","value":"{{Chars('v', 100)}}","description":"{{Chars('d', 100)}}"}]}""")));
+        var longest = Errors(Array(RowOf($$"""{"type":3,"custom_id":"m","placeholder":"{{Chars('p', 150)}}","min_values":0,"max_values":1,"options":[{"label":"{{Chars('l', 100)}}","value":"{{Chars('v', 100)}}","description":"{{Chars('d', 100)}}"}]}""")));
+        var maxOptions = string.Join(",", Enumerable.Range(0, 25).Select(i => $$"""{"label":"L{{i.ToString(CultureInfo.InvariantCulture)}}","value":"v{{i.ToString(CultureInfo.InvariantCulture)}}"}"""));
+        var maxValuesAtTheOptionCount = Errors(Array(RowOf($$"""{"type":3,"custom_id":"m","min_values":0,"max_values":25,"options":[{{maxOptions}}]}""")));
         var placeholder = Errors(Array(RowOf($$"""{"type":3,"custom_id":"m","placeholder":"{{Chars('p', 151)}}","options":[{"label":"A","value":"a"}]}""")));
         var option = Errors(Array(RowOf($$"""{"type":3,"custom_id":"m","options":[{"label":"{{Chars('l', 101)}}","value":"{{Chars('v', 101)}}","description":"{{Chars('d', 101)}}"}]}""")));
         var defaults = Errors(Array(RowOf($$"""{"type":6,"custom_id":"m","default_values":[{{string.Join(",", Enumerable.Repeat("""{"id":"1","type":"role"}""", 26))}}]}""")));
 
         Assert.Equal(["components.0.components.0.options=BASE_TYPE_BAD_LENGTH"], tooMany);
         Assert.Empty(longest);
+        Assert.Empty(maxValuesAtTheOptionCount);
         Assert.Equal(["components.0.components.0.placeholder=BASE_TYPE_MAX_LENGTH"], placeholder);
         Assert.Equal(
             [
@@ -388,11 +395,95 @@ public sealed class ComponentValidationTests
 
     [Fact]
     [Parity("component:validation")]
-    public void ReadMessageComponents_V2FileGalleryAndSeparator_AreAcceptedWithoutDetail()
+    public void ReadMessageComponents_V2ContentComponents_AreAcceptedWithTheirOptionalFields()
     {
-        var components = Array("""{"type":12,"items":[]}""", """{"type":13,"file":{"url":"attachment://a.txt"}}""", """{"type":14}""");
+        var section = $$$"""{"type":9,"components":[{{{Text()}}}],"accessory":{"type":11,"media":{"url":"https://example.com/a.png"},"description":"alt","spoiler":true,"size":4}}""";
+        var gallery = """{"type":12,"items":[{"media":{"url":"attachment://a.png"},"description":"alt","spoiler":false},{"media":{"url":"https://example.com/b.gif"}}]}""";
+        var file = """{"type":13,"file":{"url":"attachment://a.txt"},"spoiler":true,"name":"ignored","size":3}""";
+        var separator = """{"type":14,"divider":false,"spacing":2}""";
+        var container = $$"""{"type":17,"accent_color":0,"spoiler":true,"components":[{{gallery}},{{file}},{{separator}}]}""";
 
-        Assert.Empty(Errors(components, ComponentMode.V2));
+        Assert.Empty(Errors(Array(section, gallery, file, separator, """{"type":14}""", container), ComponentMode.V2));
+    }
+
+    [Theory]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    [InlineData("""{"type":12}""", "components.0.items=BASE_TYPE_REQUIRED")]
+    [InlineData("""{"type":12,"items":[]}""", "components.0.items=BASE_TYPE_BAD_LENGTH")]
+    [InlineData("""{"type":12,"items":[{"media":{"url":"https://a.b/c"},"spoiler":"x"}]}""", "components.0.items.0.spoiler=BOOLEAN_TYPE_CONVERT")]
+    [InlineData("""{"type":12,"items":["x"]}""", "components.0.items.0=MODEL_TYPE_CONVERT")]
+    [InlineData("""{"type":12,"items":[{"description":"d"}]}""", "components.0.items.0.media=BASE_TYPE_REQUIRED")]
+    [InlineData("""{"type":12,"items":[{"media":{}}]}""", "components.0.items.0.media.url=BASE_TYPE_REQUIRED")]
+    [InlineData("""{"type":12,"items":[{"media":"x"}]}""", "components.0.items.0.media=MODEL_TYPE_CONVERT")]
+    [InlineData("""{"type":12,"items":[{"media":{"url":"not a url"}}]}""", "components.0.items.0.media.url=URL_TYPE_INVALID_URL")]
+    [InlineData("""{"type":12,"items":[{"media":{"url":"https://a.b/c"},"description":""}]}""", "components.0.items.0.description=BASE_TYPE_BAD_LENGTH")]
+    [InlineData("""{"type":13}""", "components.0.file=BASE_TYPE_REQUIRED")]
+    [InlineData("""{"type":13,"file":{"url":"https://a.b/c.zip"}}""", "components.0.file.url=FILE_COMPONENT_ATTACHMENT_REFERENCE_REQUIRED")]
+    [InlineData("""{"type":14,"spacing":3}""", "components.0.spacing=ENUM_TYPE_COERCE")]
+    [InlineData("""{"type":14,"spacing":0}""", "components.0.spacing=ENUM_TYPE_COERCE")]
+    [InlineData("""{"type":14,"divider":"x"}""", "components.0.divider=BOOLEAN_TYPE_CONVERT")]
+    [InlineData("""{"type":17,"components":[{"type":10,"content":"x"}],"spoiler":"x"}""", "components.0.spoiler=BOOLEAN_TYPE_CONVERT")]
+    public void ReadMessageComponents_V2ContentComponents_AreJudged(string component, string expected)
+    {
+        Assert.Equal([expected], Errors(Array(component), ComponentMode.V2));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void ReadMessageComponents_ThumbnailInASection_IsJudged()
+    {
+        string Section(string accessory) => $$"""{"type":9,"components":[{{Text()}}],"accessory":{{accessory}}}""";
+
+        Assert.Equal(["components.0.accessory.media=BASE_TYPE_REQUIRED"], Errors(Array(Section("""{"type":11}""")), ComponentMode.V2));
+        Assert.Equal(["components.0.accessory.description=BASE_TYPE_BAD_LENGTH"], Errors(Array(Section("""{"type":11,"media":{"url":"https://a.b/c"},"description":"%s"}""".Replace("%s", Chars('d', 1025), StringComparison.Ordinal))), ComponentMode.V2));
+        Assert.Equal(["components.0.accessory.size=ENUM_TYPE_COERCE"], Errors(Array(Section("""{"type":11,"media":{"url":"https://a.b/c"},"size":5}""")), ComponentMode.V2));
+        Assert.Equal(
+            ["components.0.accessory.media.url=BASE_TYPE_MAX_LENGTH"],
+            Errors(Array(Section($$$"""{"type":11,"media":{"url":"https://a.b/{{{Chars('x', 2040)}}}"}}""")), ComponentMode.V2));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void ReadMessageComponents_ComponentIds_AreUniqueInTheMessageExceptZero()
+    {
+        var duplicated = Array(
+            """{"type":10,"id":7,"content":"a"}""",
+            $$"""{"type":9,"id":8,"components":[{"type":10,"id":7,"content":"b"}],"accessory":{{Button("a")}}}""");
+        var zeros = Array("""{"type":10,"id":0,"content":"a"}""", """{"type":10,"id":0,"content":"b"}""", """{"type":10,"content":"c"}""");
+
+        Assert.Equal(["components.1.components.0.id=COMPONENT_ID_DUPLICATED"], Errors(duplicated, ComponentMode.V2));
+        Assert.Empty(Errors(zeros, ComponentMode.V2));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void CheckLegacyFields_OnlyAComponentsV2Message_RefusesContentEmbedsStickersAndPoll()
+    {
+        var errors = new FormErrors();
+        ComponentValidation.CheckLegacyFields(errors, ComponentMode.V2, hasContent: true, hasEmbeds: true, hasStickers: true, hasPoll: true);
+        var legacy = new FormErrors();
+        ComponentValidation.CheckLegacyFields(legacy, ComponentMode.Legacy, true, true, true, true);
+        ComponentValidation.CheckLegacyFields(legacy, mode: null, true, true, true, true);
+        var none = new FormErrors();
+        ComponentValidation.CheckLegacyFields(none, ComponentMode.V2, false, false, false, false);
+
+        var flat = new List<string>();
+        Flatten(errors.Root, string.Empty, flat);
+        flat.Sort(StringComparer.Ordinal);
+        Assert.Equal(
+            [
+                "content=MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2",
+                "embeds=MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2",
+                "poll=MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2",
+                "sticker_ids=MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2",
+            ],
+            flat);
+        Assert.True(legacy.IsEmpty);
+        Assert.True(none.IsEmpty);
     }
 
     [Theory]
