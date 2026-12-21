@@ -54,12 +54,12 @@ public sealed class ComponentLimitsTests
             general.Id,
             new MessageProperties { Content = "x", Components = [new ChannelMenuProperties("typed") { ChannelTypes = [ChannelType.TextGuildChannel, ChannelType.VoiceGuildChannel] }] },
             cancellationToken: Ct);
-        using var spelled = await SendRawAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"content":"x","components":{{ChannelMenu("""["0","5",16]""")}}}""");
+        using var spelled = await SendRawAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"content":"x","components":{{ChannelMenu("""["0","5",16,6,"21"]""")}}}""");
 
         var menu = Assert.IsType<ChannelMenu>(Assert.Single(sent.Components));
         Assert.Equal([ChannelType.TextGuildChannel, ChannelType.VoiceGuildChannel], menu.ChannelTypes);
         var stored = spelled.RootElement.GetProperty("components")[0].GetProperty("components")[0].GetProperty("channel_types");
-        Assert.Equal([0, 5, 16], stored.EnumerateArray().Select(type => type.GetInt32()));
+        Assert.Equal([0, 5, 16, 6, 21], stored.EnumerateArray().Select(type => type.GetInt32()));
     }
 
     [Fact]
@@ -77,6 +77,7 @@ public sealed class ComponentLimitsTests
             => await SendRawFailingAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"content":"x","components":{{ChannelMenu(channelTypes)}}}""");
 
         var unknown = await SendAsync("[0,99]");
+        var unknownNearTheEnumeration = await SendAsync("[0,7]");
         var notAnInteger = await SendAsync("""["text"]""");
         var notAnArray = await SendAsync("2");
         var repeated = await SendAsync("[0,2,0]");
@@ -84,6 +85,7 @@ public sealed class ComponentLimitsTests
 
         string[] path = ["components", "0", "components", "0"];
         Assert.Equal("ENUM_TYPE_COERCE", Assert.Single(FieldErrors(unknown, [.. path, "channel_types", "1"])).Code);
+        Assert.Equal("ENUM_TYPE_COERCE", Assert.Single(FieldErrors(unknownNearTheEnumeration, [.. path, "channel_types", "1"])).Code);
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(notAnInteger, [.. path, "channel_types", "0"])).Code);
         Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(notAnArray, [.. path, "channel_types"])).Code);
         Assert.Equal("BASE_TYPE_ARRAY_UNIQUE", Assert.Single(FieldErrors(repeated, [.. path, "channel_types"])).Code);

@@ -23,8 +23,18 @@ internal static class FormValidation
     /// <summary>The Discord message of a root that is not a JSON object.</summary>
     internal const string OnlyDictionariesMessage = "Only dictionaries may be used in a ModelType";
 
-    /// <summary>The channel types Discord knows: the spec's <c>ChannelTypes</c> plus 16, the media channel of <c>channel.mdx</c>. The one list of the <c>channel_types</c> of a command option and of a channel select.</summary>
-    internal static readonly int[] KnownChannelTypes = [0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16];
+    /// <summary>
+    /// The enumeration of the <c>ChannelTypes</c> schema Discord checks (UR-004): the thirteen types of the docs (<c>channel.mdx</c>, "Channel Types") plus
+    /// <c>6</c> and <c>21</c>, which the third run showed to be inside it (7.f, 7.g). Observed for the <c>type</c> of a channel
+    /// (<c>ChannelValidators</c>); the same <c>$ref</c> types the <c>channel_types</c> of a channel select (M2-06B), so the same list, extrapolated.
+    /// </summary>
+    internal static ReadOnlySpan<int> ChannelTypeEnumeration => [0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 15, 16, 21];
+
+    /// <summary>
+    /// The channel types the <c>channel_types</c> of a command option accepts: the spec's <c>ChannelTypes</c> (0-5, 10-15) plus 16 (<c>channel.mdx</c>), refused
+    /// otherwise with <c>BASE_TYPE_CHOICES</c> (an older hypothesis, kept as is: it is not <see cref="ChannelTypeEnumeration"/>, which also holds 6 and 21).
+    /// </summary>
+    internal static ReadOnlySpan<int> CommandChannelTypes => [0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16];
 
     /// <summary>Parses a snowflake: decimal digits only, no sign, no whitespace, within 64 bits.</summary>
     /// <param name="raw">The raw text.</param>

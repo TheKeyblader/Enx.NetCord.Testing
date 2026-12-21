@@ -70,15 +70,8 @@ internal static class ChannelValidators
     internal const int EmojiNameMaxLength = 100;
 
     /// <summary>
-    /// The enumeration of the <c>type</c> of a channel (the <c>ChannelTypes</c> schema Discord checks, UR-004): the thirteen types of the docs
-    /// (<c>channel.mdx</c>, "Channel Types") plus <c>6</c> and <c>21</c>, which the third run showed to be inside it (7.f, 7.g). A value outside it is
-    /// <c>ENUM_TYPE_COERCE</c>. It is neither the list Discord prints (<see cref="GuildChannelTypes"/>) nor what the fake creates or converts to.
-    /// </summary>
-    internal static readonly int[] ChannelTypes = [0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 15, 16, 21];
-
-    /// <summary>
     /// The types a guild channel request restricts <c>type</c> to, in the order Discord prints them (UR-004, third run, 7.d, 7.e, 12.g):
-    /// <c>BASE_TYPE_CHOICES</c> "Value must be one of (0, 2, 4, 5, 6, 13, 14, 15, 16, 21)." for a type of <see cref="ChannelTypes"/> that is not in it
+    /// <c>BASE_TYPE_CHOICES</c> "Value must be one of (0, 2, 4, 5, 6, 13, 14, 15, 16, 21)." for a type of <see cref="FormValidation.ChannelTypeEnumeration"/> that is not in it
     /// (1, 3, 10, 11, 12), at the update and at the creation, in phase 1. A type inside it that the fake cannot honour is refused in phase 2.
     /// </summary>
     internal static readonly int[] GuildChannelTypes = [0, 2, 4, 5, 6, 13, 14, 15, 16, 21];
@@ -124,7 +117,7 @@ internal static class ChannelValidators
 
     /// <summary>
     /// Reads the <c>type</c> of a guild channel request (phase 1; UR-004, second and third runs; ADR 0005, amendment 05C), the first field of both
-    /// validators. The value is read as an <c>int32</c> by <see cref="FormValidation.ReadEnumeration"/> against <see cref="ChannelTypes"/>:
+    /// validators. The value is read as an <c>int32</c> by <see cref="FormValidation.ReadEnumeration"/> against <see cref="FormValidation.ChannelTypeEnumeration"/>:
     /// not an <c>int32</c> (<c>"x"</c>, a boolean, an array, <c>99.0</c>) is <c>NUMBER_TYPE_COERCE</c> "… is not int32.", an <c>int32</c> outside the
     /// enumeration (<c>99</c>, <c>-1</c>, <c>7</c>) is <c>ENUM_TYPE_COERCE</c>, and the text of a string is read tolerantly (<c>"0"</c>,
     /// <c>"00"</c>, <c>"+0"</c>, <c>" 0"</c> are <c>0</c>). A type of the enumeration that is not in <see cref="GuildChannelTypes"/> (1, 3, 10, 11, 12) is
@@ -138,7 +131,7 @@ internal static class ChannelValidators
     /// <returns>The type, or <see langword="null"/> when absent, <c>null</c> or refused (an error was then added).</returns>
     internal static int? ReadChannelType(JsonElement root, FormErrors errors)
     {
-        var type = FormValidation.ReadEnumeration(root, "type", ChannelTypes, errors);
+        var type = FormValidation.ReadEnumeration(root, "type", FormValidation.ChannelTypeEnumeration, errors);
         if (type is { } value && !GuildChannelTypes.Contains(value))
         {
             FormValidation.AddChoices(errors, "type", GuildChannelTypes);

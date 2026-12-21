@@ -516,8 +516,9 @@ internal static class ComponentValidation
         }
     }
 
-    // channel_types of a channel select: an array of the channel types Discord knows (ChannelTypes, a $ref enumeration: read as int32, then
-    // ENUM_TYPE_COERCE), each once (uniqueItems). A repeated value is judged only when every item is valid.
+    // channel_types of a channel select: an array of the ChannelTypes enumeration (a $ref, the one a channel's `type` is checked against, 6 and 21
+    // included: FormValidation.ChannelTypeEnumeration; read as int32, then ENUM_TYPE_COERCE), each once (uniqueItems). A repeated value is judged
+    // only when every item is valid.
     private static void ReadChannelTypes(JsonElement select, FormErrors scope)
     {
         if (!FormValidation.TryReadArray(select, "channel_types", scope, out var array))
@@ -531,7 +532,7 @@ internal static class ComponentValidation
         var index = 0;
         foreach (var item in array.EnumerateArray())
         {
-            var value = FormValidation.ReadEnumerationValue(item, $"channel_types.{index.ToString(CultureInfo.InvariantCulture)}", FormValidation.KnownChannelTypes, scope);
+            var value = FormValidation.ReadEnumerationValue(item, $"channel_types.{index.ToString(CultureInfo.InvariantCulture)}", FormValidation.ChannelTypeEnumeration, scope);
             index++;
             if (value is not { } known)
             {

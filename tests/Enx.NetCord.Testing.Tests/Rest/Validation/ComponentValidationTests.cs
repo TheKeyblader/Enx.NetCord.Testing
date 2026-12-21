@@ -555,7 +555,10 @@ public sealed class ComponentValidationTests
             => $$"""{"type":3,"custom_id":"m"{{max}},"options":[{{string.Join(",", defaults.Select((d, i) => $$"""{"label":"L{{i.ToString(CultureInfo.InvariantCulture)}}","value":"v{{i.ToString(CultureInfo.InvariantCulture)}}","default":{{(d ? "true" : "false")}}}"""))}}]}""";
 
         Assert.Empty(Errors(Array(RowOf(ChannelSelect("[0,2,16]")))));
-        Assert.Equal(["components.0.components.0.channel_types.1=ENUM_TYPE_COERCE"], Errors(Array(RowOf(ChannelSelect("[0,6]")))));
+
+        // 6 and 21 are inside the ChannelTypes enumeration (observed for a channel's type, UR-004 third run 7.f, 7.g); 7 is not.
+        Assert.Empty(Errors(Array(RowOf(ChannelSelect("[6,21]")))));
+        Assert.Equal(["components.0.components.0.channel_types.1=ENUM_TYPE_COERCE"], Errors(Array(RowOf(ChannelSelect("[0,7]")))));
         Assert.Equal(["components.0.components.0.channel_types.0=NUMBER_TYPE_COERCE"], Errors(Array(RowOf(ChannelSelect("[null]")))));
         Assert.Equal(["components.0.components.0.channel_types=BASE_TYPE_ARRAY_UNIQUE"], Errors(Array(RowOf(ChannelSelect("[4,4]")))));
         Assert.Empty(Errors(Array(RowOf(ChannelSelect("[]")))));

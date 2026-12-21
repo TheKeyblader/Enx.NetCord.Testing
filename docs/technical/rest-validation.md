@@ -228,7 +228,7 @@ chemin.
 | menus (3, 5, 6, 7, 8) | `custom_id` requis 1-100 ; `placeholder` ≤ 150 ; `min_values` 0-25 ; `max_values` 1-25 ; `min_values` ≤ `max_values` (jugé quand les deux sont envoyés) ; `disabled`, `required` booléens | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `BASE_TYPE_MAX_LENGTH` ; `NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX` ; `SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES` « min_values cannot be greater than max_values » à `min_values` |
 | menu de chaînes (3) | `options` requis, 1 à 25 ; option : objet, `label` et `value` requis 1-100, `description` ≤ 100, `default` booléen, `emoji` ; `max_values` ≤ nombre d'options ; `value` unique ; nombre d'options `default: true` ≤ `max_values` (1 si absent ou `null` ; non jugé si `max_values` est refusé) | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `MODEL_TYPE_CONVERT` à `options.K` ; `BASE_TYPE_MAX_LENGTH` ; `SELECT_COMPONENT_MAX_VALUES_EXCEEDS_OPTIONS` « max_values cannot be greater than the number of options » à `max_values` ; `SELECT_COMPONENT_OPTION_VALUE_DUPLICATED` « Select option values must be unique » à `options.K.value` du **second** ; `SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE` « Number of default options cannot be greater than max_values » à `options` |
 | menus d'entités (5 à 8) | `default_values` tableau d'au plus 25 ; leur nombre dans `[min_values, max_values]` (1 et 1 par défaut ; non jugé s'il est vide ou si une borne est refusée) | `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_MAX_LENGTH` ; `SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE` « Number of default values must be in the range defined by min_values and max_values » à `default_values` |
-| menu de salons (8) | `channel_types` : tableau (`TryReadArray`) de types de salon **connus** (`FormValidation.KnownChannelTypes` : 0-5, 10-16, les types de la spec et le 16 de `channel.mdx`, la liste des options de commande), lus comme un `int32` d'un `$ref` d'énumération (`ReadEnumerationValue` : `"2"` accepté, rendu `2`), sans doublon (`uniqueItems`, jugé quand chaque valeur est valide) | `BASE_TYPE_BAD_TYPE` à `channel_types` ; `NUMBER_TYPE_COERCE` « Value "x" is not int32. » puis `ENUM_TYPE_COERCE` « Value "99" is not a valid enum value. » à `channel_types.I` ; `BASE_TYPE_ARRAY_UNIQUE` « Array values must be unique. » à `channel_types` |
+| menu de salons (8) | `channel_types` : tableau (`TryReadArray`) de types de l'énumération `ChannelTypes` (`FormValidation.ChannelTypeEnumeration` : 0-6, 10-16 et 21, **l'énumération observée pour le `type` d'un salon**, 6 et 21 compris, UR-004 3ᵉ exécution 7.f et 7.g ; le même `$ref`, donc la même liste, extrapolation), lus comme un `int32` d'un `$ref` d'énumération (`ReadEnumerationValue` : `"2"` accepté, rendu `2`), sans doublon (`uniqueItems`, jugé quand chaque valeur est valide) | `BASE_TYPE_BAD_TYPE` à `channel_types` ; `NUMBER_TYPE_COERCE` « Value "x" is not int32. » puis `ENUM_TYPE_COERCE` « Value "99" is not a valid enum value. » à `channel_types.I` ; `BASE_TYPE_ARRAY_UNIQUE` « Array values must be unique. » à `channel_types` |
 | message | `custom_id` unique dans tout le message (tous niveaux, un `custom_id` par composant interactif) ; `id` non nul unique dans tout le message (`0` = « aucun », Discord le génère) | `COMPONENT_CUSTOM_ID_DUPLICATED` « Component custom id cannot be duplicated » au **second** composant ; `COMPONENT_ID_DUPLICATED` « Component id cannot be duplicated » à `id` du **second** |
 | section (9) | `components` 1 à 3 textes (type 10) ; `accessory` requis : bouton (2) ou miniature (11) | `BASE_TYPE_BAD_LENGTH` ; `UNION_TYPE_CHOICES` ; `BASE_TYPE_REQUIRED` |
 | texte (10) | `content` requis, 1 à 4000 ; le total des `content` de **tous** les textes du message, imbriqués compris, en points de code, ≤ 4000 (message V2 seulement, voir « Total des textes ») | `BASE_TYPE_REQUIRED`, `BASE_TYPE_BAD_LENGTH` ; `BASE_TYPE_MAX_LENGTH` « Must be 4000 or fewer in length. » à `components` |
@@ -261,10 +261,11 @@ corps ; que le total d'un modal (« in a message or modal ») soit jugé de mêm
 « When the flag `IS_COMPONENTS_V2` is set, the message can only contain `components`. Providing `content`, `embeds`,
 `sticker_ids`, `poll` […] will fail with a 400 » (`message.mdx`, Create Message ; `webhook.mdx`, `receiving-and-responding.mdx`
 pour les followups et les réponses). Create Message ajoute `shared_client_theme` à la liste (`message.mdx`, `** When the flag … or
-shared_client_theme will fail with a 400`) ; la spec ne porte ce champ que dans `MessageCreateRequest` (`POST …/messages`) : il n'existe ni
-dans `MessageEditRequestPartial` ni dans les corps de callback et de webhook, qui n'ont donc pas ce contrôle. Une erreur `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` « The field "content" cannot
-be used in a message with the IS_COMPONENTS_V2 flag. » (le nom du champ change) s'ajoute à **chaque** champ fautif, dans le `50035` des
-autres erreurs de champ :
+shared_client_theme will fail with a 400`) ; la spec ne porte ce champ que dans `MessageCreateRequest` (`POST …/messages`) : il n'existe
+ni dans `MessageEditRequestPartial` ni dans les corps de callback et de webhook, qui n'ont donc pas ce contrôle.
+
+Une erreur `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` « The field "content" cannot be used in a message with the
+IS_COMPONENTS_V2 flag. » (le nom du champ change) s'ajoute à **chaque** champ fautif, dans le `50035` des autres erreurs de champ :
 
 | Route | Où | Champs jugés |
 | --- | --- | --- |
@@ -312,7 +313,7 @@ chemin, ni leur ordre. Le fake implémente ce qui suit, à confirmer par le test
 | `id` de composant dupliqué | `COMPONENT_ID_DUPLICATED` à `id` du second (hypothèse, UR-098) |
 | `max_values` > nombre d'options ; `value` d'option dupliquée ; `default_values` hors de `[min_values, max_values]` | `SELECT_COMPONENT_MAX_VALUES_EXCEEDS_OPTIONS` ; `SELECT_COMPONENT_OPTION_VALUE_DUPLICATED` ; `SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE` (règles documentées, codes hypothétiques, UR-098) |
 | options `default: true` d'un menu de chaînes plus nombreuses que `max_values` (1 par défaut) | `SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE` (réutilisé pour les options, comme pour les `default_values` des menus d'entités) à `options` (chemin de l'ensemble des options, non d'une option) ; message « Number of default options cannot be greater than max_values ». La règle n'est que déduite de `max_values` (les docs ne disent pas que le client refuse des options par défaut en trop) : code, chemin et message sont des hypothèses (UR-098) ; seul le plafond est jugé (pas de plancher par `min_values`) |
-| `channel_types` d'un menu de salons | tableau de types connus, sans doublon ; valeur hors énumération : `ENUM_TYPE_COERCE` (extrapolé de l'observé pour `type` d'un salon, UR-004), doublon : `BASE_TYPE_ARRAY_UNIQUE` (déduit de `uniqueItems`, comme les options de commande, hypothèse) ; **diffère** des options de commande, qui rendent `BASE_TYPE_CHOICES` pour un type inconnu (hypothèse plus ancienne, `Commands`) |
+| `channel_types` d'un menu de salons | tableau de l'énumération `ChannelTypes` (6 et 21 acceptés comme pour le `type` d'un salon, observé ; la liste est extrapolée au menu, même `$ref`), sans doublon ; valeur hors énumération (`7`, `99`) : `ENUM_TYPE_COERCE` (extrapolé de l'observé pour `type` d'un salon, UR-004), doublon : `BASE_TYPE_ARRAY_UNIQUE` (déduit de `uniqueItems`, comme les options de commande, hypothèse) ; **diffère** des options de commande, qui gardent la liste de 13 valeurs (sans 6 ni 21) et rendent `BASE_TYPE_CHOICES` pour un type inconnu (`FormValidation.CommandChannelTypes`, hypothèse plus ancienne, `Commands`, non alignée tant qu'aucune observation ne la tranche) |
 | total des textes d'un message V2 | voir « Total des textes d'un message V2 » (code et chemin : hypothèses, UR-098) |
 | `shared_client_theme` avec `IS_COMPONENTS_V2` (`POST …/messages`) | `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` au champ, comme `content` (règle documentée par `message.mdx`, code hypothétique) |
 | composants d'un callback 5 | jugés (`50035` sous `data.components…`) bien que `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE` les ignore ensuite ; Discord les ignore peut-être sans les juger |
@@ -407,7 +408,8 @@ contre le nouveau type.
 
 Deux listes, qu'il ne faut pas confondre :
 
-- `ChannelValidators.ChannelTypes` est **l'énumération** du schéma `ChannelTypes` que Discord contrôle :
+- `FormValidation.ChannelTypeEnumeration` est **l'énumération** du schéma `ChannelTypes` que Discord contrôle
+  (partagée avec les `channel_types` d'un menu de salons, voir « Composants des messages ») :
   `0, 1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 15, 16, 21` (les treize types des docs, plus 6 et 21 que la
   3ᵉ exécution d'UR-004 a placés dedans, 7.f et 7.g). Un entier `int32` hors de cette liste est
   `ENUM_TYPE_COERCE` ;
@@ -784,7 +786,7 @@ bornes de la spec sont jugées (`name` 1 à 32, `description` 100 au plus). `nul
 | `autocomplete` avec des `choices` | `autocomplete` : `APPLICATION_COMMAND_OPTIONS_AUTOCOMPLETE_CHOICES` « Autocomplete may not be enabled on an option that has choices. » |
 | `min_value`, `max_value`, `value` d'un choix numérique | entier 53 bits pour INTEGER (`NUMBER_TYPE_COERCE` « … is not int. », `NUMBER_TYPE_MAX` « int value should be between -9007199254740991 and 9007199254740991. »), nombre fini pour NUMBER (« … is not float. ») ; `min_value` > `max_value` : `max_value` `NUMBER_TYPE_MIN` |
 | `min_length` 0 à 6000, `max_length` 1 à 6000 | `NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX` ; `min_length` > `max_length` : `max_length` `NUMBER_TYPE_MIN` |
-| `channel_types` | `BASE_TYPE_CHOICES` (types de la spec et 16), `BASE_TYPE_ARRAY_UNIQUE` |
+| `channel_types` | `BASE_TYPE_CHOICES` (types de la spec et 16 : `FormValidation.CommandChannelTypes`, **sans** 6 ni 21 de l'énumération observée du `type` d'un salon, hypothèse non alignée), `BASE_TYPE_ARRAY_UNIQUE` |
 | `file_types` | 10 au plus (`BASE_TYPE_MAX_LENGTH`) |
 
 Une option ne garde que les champs de son type ; les autres sont lus puis écartés.
