@@ -1584,8 +1584,9 @@ autre cause tombe dans la description générique de `Unwrap`.
 
 **Hors du seed** : lever un ban, bannir en lot, purger des messages, une date de pin explicite, dépingler au
 nom d'un tiers, le retrait en lot, un transfert de propriété, `nicks`, l'icône d'un group DM, l'ajout ou le
-retrait d'un destinataire, un group DM sans le bot, l'option « DM refusé » d'un utilisateur, l'édition par
-son auteur et la saisie d'un tiers (geste non instruit : M1-ADR-04G).
+retrait d'un destinataire, un group DM sans le bot, l'option « DM refusé » d'un utilisateur ; l'édition par
+son auteur, la suppression d'un message, la saisie et le retrait d'une réaction d'un tiers tant que M1-06C n'est pas
+livrée (« À implémenter (M1-06C) », plus bas).
 
 ### Composants d'un message seedé
 
@@ -1673,6 +1674,125 @@ poignées, `Pinned` avec composants, détachement), `Facade/SeedMessageComponent
 `Interactions/ComponentInteractionTests` et `ComponentCallbackTests` prennent désormais un bouton seedé là où
 un message sans composant était cliqué.
 
+### À implémenter (M1-06C) : gestes d'un tiers dans un salon
+
+Décision : [amendement 04G de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04g--gestes-dun-tiers-dans-un-salon)
+(statut « Proposé », forme de l'API à valider par le point utilisateur de M1-ADR-04G). Rien n'est livré. Quatre gestes,
+sur les trois poignées qui portent des messages (`SeededTextChannel`, `SeededVoiceChannel`, `SeededDMChannel`), chacun
+une ligne qui délègue à `SeedGuard`, comme `Reaction` et `Pin`.
+
+**Surface publique** (signatures et XML doc résumée dans l'amendement ; la XML doc livrée ajoute `ArgumentNullException`,
+`ObjectDisposedException` et « Nothing is written » sur un refus ; celle de `SeededDMChannel` dit « the bot or a
+recipient » pour `userId`, comme ses voisines) :
+
+```csharp
+public void Typing(ulong userId);
+public void EditMessage(ulong messageId, string content);
+public void DeleteMessage(ulong messageId);
+public void RemoveReaction(ulong messageId, string emoji, ulong userId, bool burst = false);
+```
+
+**`SeedGuard`** : quatre méthodes, dans l'ordre de toutes les autres (arguments, `fake.ThrowIfDisposed()`, opération
+d'état avec `StateCaller.Fixture`, refus traduit), sans retour.
+
+| Méthode | Arguments, avant l'état | Opération d'état |
+| --- | --- | --- |
+| `TriggerTyping(fake, channelId, userId)` | aucun | `TriggerTyping(Fixture, channelId, userId)` |
+| `EditMessage(fake, channelId, messageId, content)` | `ArgumentNullException.ThrowIfNull(content)` | `EditMessage(Fixture, new EditMessageInput(channelId, messageId, ChangeContent: true, Content: content))` : rien d'autre n'est renseigné, donc ni embeds, ni pièces, ni composants, ni drapeaux, et `AllowedMentions` nul (mentions reconstruites avec les permissions par défaut, comme le dit `message.mdx` pour une édition sans `allowed_mentions`) |
+| `DeleteMessage(fake, channelId, messageId)` | aucun | `DeleteMessage(Fixture, channelId, messageId)` (le snapshot rendu est ignoré) |
+| `RemoveReaction(fake, channelId, messageId, emoji, userId, burst)` | `ArgumentNullException.ThrowIfNull(emoji)`, puis `ReactionEmoji.TryParse` : même `ArgumentException` et même texte que `AddReaction` | `RemoveReaction(Fixture, channelId, messageId, parsed, userId, burst)` |
+
+Comme `Message`, `EditMessage` ne borne pas la longueur du contenu : c'est la validation de la route qui la juge.
+
+**Changements d'état** (deux, sans effet par REST ; aucun fait, aucun `StateFailureKind` de plus) :
+
+- `TriggerTyping` (`FakeDiscordState.Typing.cs`) : après `UnknownUser`, `!MayActIn(channel, userId)` ⇒
+  `NotChannelRecipient` (ID du salon), comme `AddReaction` et `PinMessage`. La route ne passe que le bot, que `MayActIn`
+  accepte toujours. Ordre : accès au salon, garde `IsMessageable` tant qu'elle existe (PAR-REST-06A la retire ; aucune
+  des trois poignées ne désigne un salon sans discussion), `UnknownUser`, `NotChannelRecipient`, puis le fait.
+- `RemoveReaction` (`FakeDiscordState.Reactions.cs`) : un paramètre `bool burst = false` en dernier, comme `AddReaction`.
+  Il choisit `BurstUserIds` ou `NormalUserIds` et se reporte dans `ReactionRemoved.Burst` ; les deux routes ne le passent
+  pas. `ReactionDispatches.RemoveOf` rend déjà `burst` et `type` depuis le fait : rien à changer dans `Gateway/`.
+
+`EditMessage` et `DeleteMessage` ne changent pas : avec `Fixture`, l'opération ne compare pas l'auteur au bot
+(`CannotEditOtherAuthor`) et ne refuse pas le message d'autrui en DM (`CannotExecuteInDm`). C'est ce qui fait du geste
+celui de l'auteur, ou d'un modérateur pour la suppression.
+
+**Refus** (`InvalidOperationException`, rien d'écrit, aucun fait ; un seul refus rendu, dans l'ordre de l'opération) :
+
+| Geste | Refus de l'état | Message |
+| --- | --- | --- |
+| tous | `UnknownChannel` (salon supprimé, group DM quitté) | description générique de `Unwrap` |
+| `Typing` | `UnknownUser` | description générique |
+| `Typing` | `NotChannelRecipient` | description générique (« … write or react in it. ») |
+| `EditMessage`, `DeleteMessage`, `RemoveReaction` | `UnknownMessage` (absent, déjà supprimé, d'un autre salon, éphémère) | description générique |
+| `EditMessage` | `EmptyMessage` : contenu vide et rien d'autre à montrer (un message seedé par un tiers n'a que son contenu) | « Message {id} would be left empty: a message keeps a content, an embed, an attachment or a component. », à ajouter à `Describe` |
+| `EditMessage` | `InvalidMessageComponents` : contenu non vide sur un message `IS_COMPONENTS_V2` (seul cas atteignable, l'entrée n'ayant ni composants ni drapeaux) | « Message {id} is a Components V2 message: it shows only its components and cannot be given a content. », par un `switch` sur `Failure.Kind` avant `Unwrap`, comme `SetCommandPermissions` |
+| `DeleteMessage` | `CannotExecuteOnSystemMessage` (types 1 à 5 et 21, `IsDeletableMessageType`) | description générique |
+| `RemoveReaction` | l'utilisateur n'a pas cette réaction de ce type sur le message (jamais posée, déjà retirée, autre type, utilisateur inconnu du fake) | « User {userId} has no reaction {emoji} on message {messageId}. », « no super reaction » quand `burst` ; `{emoji}` est l'argument tel que reçu |
+
+Le refus de `RemoveReaction` ne dépend pas de la forme sous laquelle l'opération le signale : aujourd'hui un échec
+`UnknownEmoji`, après PAR-ERR-05A un succès sans fait (`false`). `SeedGuard.RemoveReaction` lève dans les deux cas, et son
+test ne cite ni l'un ni l'autre. Le seed ne résout pas l'emoji personnalisé (pas de refus « emoji inconnu du fake ») :
+l'opération cherche la réaction posée, par nom et ID aujourd'hui, par ID seul après M4-REST-04A (« Réactions »).
+
+**Ce que les gestes font, par l'opération existante** (à couvrir par les tests, sans rien ajouter à l'état) :
+
+- `Typing` : rien n'est stocké, un `TypingStarted` par appel (deux appels, deux faits), `Timestamp` = l'horloge,
+  `Member` = l'adhésion de l'utilisateur à cet instant (`null` en salon privé ou pour un non-membre, qu'un salon de
+  guilde accepte comme il accepte un auteur non membre). Le bot peut être passé : même fait que sa route.
+- `EditMessage` : `edited_timestamp` = l'horloge ; un `MessageEdited` à chaque appel, même à contenu identique ;
+  mentions reconstruites ; embeds, pièces, composants, pins et réactions intacts. Aucun contrôle de type : l'opération
+  n'en a pas, pour la route non plus, et un test n'obtient l'ID d'un message système que par une lecture REST. Un message
+  du bot s'édite aussi (le fait est celui de son `PATCH`), y compris un message d'interaction non éphémère, avec le
+  réveil des attentes que l'opération fait déjà.
+- `DeleteMessage` : l'ID n'est jamais réattribué ; un message épinglé sort des pins sans `ChannelPinsUpdated` ;
+  `last_message_id` du salon ne recule pas ; un `MessageDeleted`. Un second appel lève (`UnknownMessage`). Supprimer la
+  réponse non éphémère d'une interaction est permis : la route à jeton `@original` rend ensuite `10008`.
+- `RemoveReaction` : la réaction disparaît du message quand son dernier utilisateur part (`IsEmpty`) ; un
+  `ReactionRemoved`. Un utilisateur retiré de la guilde garde ses réactions, donc peut encore les perdre par le seed.
+- Guilde sans le bot : les quatre gestes passent (`Fixture`), et rien n'est dispatché au bot (filtre d'adhésion).
+
+**Tableau de « Seed » à compléter à la livraison** (quatre lignes, à la suite de `Pin`) : `Typing(userId)` /
+`TriggerTyping` / `TypingStarted` ; `EditMessage(messageId, content)` / `EditMessage` / `MessageEdited` ;
+`DeleteMessage(messageId)` / `DeleteMessage` / `MessageDeleted` ; `RemoveReaction(messageId, emoji, userId, burst)` /
+`RemoveReaction` / `ReactionRemoved`. Les trois messages nouveaux vont dans la table des messages de `SeedGuard`, et le
+paragraphe « Hors du seed » perd l'édition par l'auteur et la saisie d'un tiers. Cette section est alors réécrite en
+place (« Gestes d'un tiers dans un salon »), sans le titre « À implémenter ».
+
+**Tests attendus.** `Facade/SeedGesturesTests` (ou un fichier par geste), par les vrais clients NetCord :
+
+- chaque geste sur les trois poignées ; relecture par `GetMessageAsync` (contenu, `EditedAt`, réactions) et `10008`
+  après suppression ; `Recorded.Requests` vide avant toute lecture ; générateur d'IDs inchangé (l'ID suivant est celui
+  qu'on aurait eu sans le geste) ;
+- chaque refus du tableau : rien d'écrit, aucun fait (numéro de changement inchangé) ; fake fermé
+  (`ObjectDisposedException`) ; `content` et `emoji` nuls ; emoji mal formé ;
+- `EditMessage` : même contenu deux fois (deux faits, `edited_timestamp` avancé avec l'horloge), mention ajoutée par
+  l'édition, message du bot, message V2 seedé (contenu non vide refusé, contenu vide accepté) ;
+- `DeleteMessage` : message épinglé (sort de `GetChannelPinsAsync`), message système de pin (type 6, supprimable),
+  réponse d'interaction puis `@original` ⇒ `10008`, second appel ;
+- `RemoveReaction` : normale et `burst` séparément (retirer l'une laisse l'autre), dernier utilisateur (l'emoji
+  quitte le message), second appel, utilisateur retiré de la guilde ;
+- `Typing` : non-participant d'un DM refusé, destinataire et bot acceptés, non-membre accepté en guilde ;
+- guilde `withBot: false` : gestes acceptés, lecture REST ⇒ `50001`.
+
+`Facade/SeedGesturesGatewayTests` (dans `Facade/`, comme `SeedMessageComponentsGatewayTests`) : un vrai `GatewayClient`
+reçoit `TYPING_START`, `MESSAGE_UPDATE`, `MESSAGE_DELETE` et `MESSAGE_REACTION_REMOVE` (`burst` compris) d'un geste
+seedé, en guilde et en DM ; rien dans une guilde sans le bot. `State/ReactionStateTests` : retrait d'une super-réaction
+(fait `Burst`), la normale du même utilisateur intacte. Un test d'état de la saisie (aucun n'existe : un
+`State/TypingStateTests`) : `NotChannelRecipient` pour un non-participant, le bot toujours accepté.
+
+**Parité et suites.** Aucun statut ne change : ajouter aux notes de `PATCH` et `DELETE /channels/{channel_id}/messages/{message_id}`,
+`POST /channels/{channel_id}/typing` et `DELETE …/reactions/{emoji_name}/{user_id}` (`rest.md`) que le seed rejoue
+l'opération pour un tiers ; les lignes `gateway.md` des quatre events sont tenues par le `gateway-implementer` (signaler
+dans le rapport la note à poser : « geste d'un tiers par le seed, 04G »). Skill `fake-rest-endpoint`, « Gestes de tiers
+par le seed » : ajouter les quatre gestes. L'hypothèse d'UR-089 (le bot reçoit ses propres `TYPING_START`) ne concerne
+pas un tiers : la saisie d'un autre utilisateur est toujours dispatchée.
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| forme de l'API (quatre gestes, noms, pas d'acteur pour `EditMessage` ni `DeleteMessage`, `RemoveReaction` qui lève sur une réaction absente, `Typing` sans expiration) | décision à valider | point utilisateur de M1-ADR-04G |
+
 ## Hypothèses et observations
 
 Chaque ligne a son point dans [`user-review.md`](../user-review.md) ; les lignes de parité concernées restent
@@ -1750,7 +1870,7 @@ Aucun ne change une décision.
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M4-REST-10 (après `M4-ADR-10`) | `features` de la guilde : `HasNewsFeature` ; voir « Conversion de type » |
 | M2-13 | installations d'application (utilisateur, application sans bot) : deux états seulement sont représentables (bot membre ou non) ; `withBot` décrit l'adhésion de l'utilisateur bot, pas l'installation |
-| M1-ADR-04G | autres gestes de tiers par le seed (édition par l'auteur, saisie en cours, renommer ou supprimer un emoji ou un sticker) |
+| M1-06C | gestes d'un tiers dans un salon par le seed (`Typing`, `EditMessage`, `DeleteMessage`, `RemoveReaction`, amendement 04G) : voir « À implémenter (M1-06C) » dans « Seed » ; renommer ou supprimer un emoji ou un sticker est écarté par 04G |
 | M4-REST-04A, M4-REST-04 | emojis personnalisés (guilde, application), stickers de guilde, existence de l'emoji d'une réaction : voir « Emojis et stickers » |
 
 ## Tests
