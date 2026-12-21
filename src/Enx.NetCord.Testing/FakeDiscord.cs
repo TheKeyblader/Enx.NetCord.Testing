@@ -193,6 +193,11 @@ public sealed class FakeDiscord : IAsyncDisposable
     /// Dispose the client before the fake: disposing the fake cuts the connection and makes later requests and
     /// <see cref="GatewayClient.StartAsync"/> through it throw <see cref="ObjectDisposedException"/>.
     /// </para>
+    /// <para>
+    /// Without explicit intents, NetCord requests <see cref="GatewayIntents.AllNonPrivileged"/>: as on Discord, the <c>Content</c> of a guild
+    /// message from someone else is then empty, unless it mentions the bot. A bot that reads it requests
+    /// <see cref="GatewayIntents.MessageContent"/> in <see cref="GatewayClientConfiguration.Intents"/>.
+    /// </para>
     /// </remarks>
     /// <returns>A new <see cref="GatewayClient"/>; the caller disposes it.</returns>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
@@ -209,9 +214,16 @@ public sealed class FakeDiscord : IAsyncDisposable
     /// <c>MaxConcurrency</c>, every shard starts together.
     /// </param>
     /// <remarks>
+    /// <para>
     /// Start it with <see cref="ShardedGatewayClient.StartAsync"/>, then await
     /// <see cref="FakeDiscordGateway.WaitForReadyAsync(ShardedGatewayClient, CancellationToken)"/>. An explicit
     /// <c>MaxConcurrency</c> below the shard count makes NetCord wait five real seconds per bucket. Dispose the client before the fake.
+    /// </para>
+    /// <para>
+    /// Without explicit intents, NetCord requests <see cref="GatewayIntents.AllNonPrivileged"/> on every shard: as on Discord, the
+    /// <c>Content</c> of a guild message from someone else is then empty, unless it mentions the bot. A bot that reads it requests
+    /// <see cref="GatewayIntents.MessageContent"/> in <see cref="ShardedGatewayClientConfiguration.IntentsFactory"/>.
+    /// </para>
     /// </remarks>
     /// <returns>A new <see cref="ShardedGatewayClient"/>; the caller disposes it.</returns>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>

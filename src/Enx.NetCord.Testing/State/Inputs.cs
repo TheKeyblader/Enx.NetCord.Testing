@@ -101,12 +101,14 @@ internal sealed record CreateRoleInput(
 // JoinedAt is an explicit instant, allowed by ADR 0003 ("instant explicite" for seeded fixtures): a member that
 // joined a year ago is a legitimate fixture. Unlike an ID it is not validated against the clock or the last
 // allocation, and it never feeds the allocator; null means "the clock's instant of this mutation".
+// TimedOutFor is a duration, not an instant: the state adds it to the instant of the mutation (amendment 04K of ADR 0004).
 internal sealed record AddMemberInput(
     ulong GuildId,
     ulong UserId,
     string? Nick = null,
     IReadOnlyList<ulong>? RoleIds = null,
-    DateTimeOffset? JoinedAt = null);
+    DateTimeOffset? JoinedAt = null,
+    TimeSpan? TimedOutFor = null);
 
 internal sealed record CreateMessageInput(
     ulong ChannelId,

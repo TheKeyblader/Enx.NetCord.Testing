@@ -13,7 +13,7 @@ internal static class GatewayDispatches
 {
     /// <summary>Translates a fact.</summary>
     /// <param name="change">The committed fact.</param>
-    /// <param name="botId">The bot's user ID: a fact about the bot's own membership translates differently.</param>
+    /// <param name="botId">The bot's user ID: a fact about the bot's own membership translates differently, and the bot reads its own messages and those that mention it without <c>MESSAGE_CONTENT</c>.</param>
     /// <returns>The dispatches, in the order they are sent; empty for a fact without Discord event.</returns>
     public static IReadOnlyList<GatewayDispatch> Translate(StateChange change, ulong botId)
     {
@@ -53,8 +53,8 @@ internal static class GatewayDispatches
             TypingStarted typing => [ChannelDispatches.TypingStartOf(typing)],
 
             // Messages, ephemeral ones included (to the bot, without guild).
-            MessageCreated created => [MessageDispatches.CreateOf(created)],
-            MessageEdited edited => [MessageDispatches.UpdateOf(edited)],
+            MessageCreated created => [MessageDispatches.CreateOf(created, botId)],
+            MessageEdited edited => [MessageDispatches.UpdateOf(edited, botId)],
             MessageDeleted deleted => [MessageDispatches.DeleteOf(deleted)],
             MessagesBulkDeleted deleted => [MessageDispatches.DeleteBulkOf(deleted)],
 

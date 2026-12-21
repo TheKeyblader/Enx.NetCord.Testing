@@ -117,6 +117,182 @@ internal static class SeedGuard
         Unwrap(result);
     }
 
+    /// <summary>Validates the arguments of a seeded member, then creates the user and the membership through the state, as the fixture caller.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="username">The username.</param>
+    /// <param name="id">An explicit nonzero user ID, or <see langword="null"/> to allocate one.</param>
+    /// <param name="options">The settings of the member, or <see langword="null"/> for none.</param>
+    /// <returns>The user ID.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="username"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">A role of the options is <c>@everyone</c>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero, or the nickname or the timeout of the options is out of bounds.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild or a role does not exist, the member would be a timed out administrator, or the ID was already assigned.</exception>
+    public static ulong CreateUserAndMember(FakeDiscord fake, ulong guildId, string username, ulong? id, SeededMemberOptions? options)
+    {
+        ArgumentNullException.ThrowIfNull(username);
+        ValidateId(id);
+        var fixture = ReadMemberOptions(guildId, options);
+        fake.ThrowIfDisposed();
+
+        var result = fake.State.CreateUserAndMember(StateCaller.Fixture, guildId, new CreateUserInput(username, id), fixture);
+        return UnwrapNewMember(result).UserId;
+    }
+
+    /// <summary>Validates the settings of a seeded member, then adds an existing user to the guild through the state, as the fixture caller.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="userId">The user.</param>
+    /// <param name="options">The settings of the member, or <see langword="null"/> for none.</param>
+    /// <returns><paramref name="userId"/>.</returns>
+    /// <exception cref="ArgumentException">A role of the options is <c>@everyone</c>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The nickname or the timeout of the options is out of bounds.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild, the user or a role does not exist, the user is already a member or banned, or the member would be a timed out administrator.</exception>
+    public static ulong AddMember(FakeDiscord fake, ulong guildId, ulong userId, SeededMemberOptions? options)
+    {
+        var fixture = ReadMemberOptions(guildId, options);
+        fake.ThrowIfDisposed();
+
+        var input = new AddMemberInput(guildId, userId, fixture.Nick, fixture.RoleIds, fixture.JoinedAt, fixture.TimedOutFor);
+        return UnwrapNewMember(fake.State.AddMember(StateCaller.Fixture, input)).UserId;
+    }
+
+    /// <summary>Replaces the roles of a member through the state, as the fixture caller: the operation of <c>PATCH /guilds/{guild_id}/members/{user_id}</c>, with no REST request.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="userId">The member.</param>
+    /// <param name="roleIds">The complete list of roles; read once and copied.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="roleIds"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">A role is <c>@everyone</c>.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild, the user or a role does not exist, or the user is not a member.</exception>
+    public static void SetMemberRoles(FakeDiscord fake, ulong guildId, ulong userId, IEnumerable<ulong> roleIds)
+    {
+        ArgumentNullException.ThrowIfNull(roleIds);
+        var roles = ReadMemberRoles(guildId, roleIds, nameof(roleIds));
+        fake.ThrowIfDisposed();
+
+        Unwrap(fake.State.UpdateGuildMember(StateCaller.Fixture, new UpdateMemberInput(guildId, userId, RoleIds: roles)));
+    }
+
+    /// <summary>Sets or removes the nickname of a member through the state, as the fixture caller.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="userId">The member.</param>
+    /// <param name="nickname">The nickname; <see langword="null"/> or empty removes it.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="nickname"/> is too long.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild or the user does not exist, or the user is not a member.</exception>
+    public static void SetMemberNickname(FakeDiscord fake, ulong guildId, ulong userId, string? nickname)
+    {
+        var nick = ReadMemberNickname(nickname, nameof(nickname));
+        fake.ThrowIfDisposed();
+
+        Unwrap(fake.State.UpdateGuildMember(StateCaller.Fixture, new UpdateMemberInput(guildId, userId, Nick: Change<string>.To(nick))));
+    }
+
+    /// <summary>Times a member out, or lifts the timeout, through the state, as the fixture caller.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="ownerId">The stored owner of the guild.</param>
+    /// <param name="userId">The member.</param>
+    /// <param name="duration">The duration from the clock's instant; <see langword="null"/> lifts the timeout.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="duration"/> is out of bounds.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild or the user does not exist, the user is not a member, or the member cannot be timed out.</exception>
+    public static void SetMemberTimeout(FakeDiscord fake, ulong guildId, ulong ownerId, ulong userId, TimeSpan? duration)
+    {
+        var timeout = ReadMemberTimeout(duration, nameof(duration));
+        fake.ThrowIfDisposed();
+
+        var input = timeout is null
+            ? new UpdateMemberInput(guildId, userId, CommunicationDisabledUntil: Change<DateTimeOffset?>.To(null))
+            : new UpdateMemberInput(guildId, userId, TimeoutDuration: timeout);
+        var result = fake.State.UpdateGuildMember(StateCaller.Fixture, input);
+
+        // For the fixture caller, only the owner and the administrators yield MissingPermissions here (the bot rule is the route's alone).
+        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.MissingPermissions)
+        {
+            throw new InvalidOperationException(userId == ownerId
+                ? $"User {userId} owns guild {guildId} and cannot be timed out."
+                : $"User {userId} has the ADMINISTRATOR permission in guild {guildId} and cannot be timed out.");
+        }
+
+        Unwrap(result);
+    }
+
+    /// <summary>Returns the new membership, or the seed-style error: the one refusal of a timeout at creation has its own message.</summary>
+    private static MemberSnapshot UnwrapNewMember(StateResult<MemberSnapshot> result)
+    {
+        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.MissingPermissions)
+        {
+            throw new InvalidOperationException("A member who has the ADMINISTRATOR permission cannot be timed out: drop TimedOutFor or the administrator role.");
+        }
+
+        return Unwrap(result);
+    }
+
+    // The one reading of the values a seeded member or a gesture takes, before anything reads the state; the parameter name is
+    // "options" for an option and the argument's name for a gesture.
+    private static MemberFixture ReadMemberOptions(ulong guildId, SeededMemberOptions? options)
+    {
+        if (options is null)
+        {
+            return new MemberFixture();
+        }
+
+        var roles = options.RoleIds is null ? null : ReadMemberRoles(guildId, options.RoleIds, nameof(options));
+        var nick = ReadMemberNickname(options.Nickname, nameof(options));
+        var timeout = ReadMemberTimeout(options.TimedOutFor, nameof(options));
+        return new MemberFixture(roles, nick, timeout, options.JoinedAt);
+    }
+
+    private static List<ulong> ReadMemberRoles(ulong guildId, IEnumerable<ulong> roleIds, string paramName)
+    {
+        var roles = new List<ulong>();
+        var seen = new HashSet<ulong>();
+        foreach (var roleId in roleIds)
+        {
+            if (roleId == guildId)
+            {
+                throw new ArgumentException($"Role {roleId} is @everyone, which every member has: it is never listed among a member's roles.", paramName);
+            }
+
+            if (seen.Add(roleId))
+            {
+                roles.Add(roleId);
+            }
+        }
+
+        return roles;
+    }
+
+    private static string? ReadMemberNickname(string? nickname, string paramName)
+    {
+        if (string.IsNullOrEmpty(nickname))
+        {
+            return null;
+        }
+
+        return nickname.EnumerateRunes().Count() <= FakeDiscordState.MaxMemberNickLength
+            ? nickname
+            : throw new ArgumentOutOfRangeException(paramName, nickname, $"A nickname is at most {FakeDiscordState.MaxMemberNickLength} characters long.");
+    }
+
+    private static TimeSpan? ReadMemberTimeout(TimeSpan? duration, string paramName)
+    {
+        if (duration is not { } value)
+        {
+            return null;
+        }
+
+        return value > TimeSpan.Zero && value <= TimeSpan.FromDays(FakeDiscordState.MaxMemberTimeoutDays)
+            ? value
+            : throw new ArgumentOutOfRangeException(paramName, value, $"A timeout lasts more than zero and at most {FakeDiscordState.MaxMemberTimeoutDays} days.");
+    }
+
     /// <summary>Makes a user pin a message through the state, as the fixture caller: the operation of <c>PUT /channels/{channel_id}/messages/pins/{message_id}</c>.</summary>
     /// <param name="fake">The fake.</param>
     /// <param name="channelId">The channel of the message.</param>

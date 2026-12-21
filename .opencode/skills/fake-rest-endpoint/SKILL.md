@@ -175,9 +175,11 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Recherche de membres ».
 - **Horodatage que NetCord repagine** (pins) : lire `RestClient.*.cs` (format de `AppendQueryParameter`) avant de
   choisir la précision ; `pinned_at` est coupé à la seconde et strictement croissant (`NextPinTime`).
-- **Protéger le bot et le propriétaire** (expulsion, ban, timeout) : `MissingPermissions` (`50013`) **sans calcul
-  de permissions** (`IsProtectedMember`, remplacé par M4-REST-05) ; ne pas réutiliser `IsProtectedMember` pour
-  une opération que le seed rejoue (voir « Gestes de tiers »).
+- **Protéger le bot et le propriétaire** : `MissingPermissions` (`50013`) **sans calcul de permissions**
+  (remplacé par M4-REST-05). `IsProtectedMember` (le bot ou le propriétaire, pour tout appelant) est réservé au
+  ban et au `bulk-ban` ; l'expulsion et le timeout suivent la règle par appelant de « Gestes de tiers par le
+  seed » (propriétaire refusé à tous, bot refusé à l'appelant `Bot` seulement ; le timeout refuse aussi les
+  administrateurs à tous). Ne pas réutiliser `IsProtectedMember` pour une opération que le seed rejoue.
 - Pièges NetCord : `Role.RawPosition` (pas `Position`) ; `Role.Colors.PrimaryColor.RawValue` ; `RoleOptions.Colors`
   prend un `RoleColorsProperties(Color)` ; `ImageProperties(ImageFormat, ReadOnlyMemory<byte>)` n'accepte pas un
   littéral de collection (`new byte[] { … }`) ; `ImageProperties.Empty` écrit `null` (efface l'image) ;
@@ -189,9 +191,8 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   d'`ulong`.
 - Tests : le bot est le membre d'ID le plus petit (il ouvre tout listing trié par ID) ; chaque guilde par défaut
   compte **un membre et un utilisateur de plus** (le propriétaire) et un ID alloué juste après la sienne
-  (premier fait d'une guilde = `UserCreated`) ; semer un membre avec pseudo/rôles par
-  `discord.State.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, user, "Nick", [role]))` après
-  `discord.Seed.User(...)` ; un rôle administrateur par `discord.State.CreateRole(StateCaller.Fixture, new
+  (premier fait d'une guilde = `UserCreated`) ; semer un membre avec pseudo/rôles/timeout/date d'adhésion par
+  `guild.Member("alice", options: new() { RoleIds = [role], Nickname = "Nick" })` ; un rôle administrateur par `discord.State.CreateRole(StateCaller.Fixture, new
   CreateRoleInput(guild.Id, "Admins", Permissions: 1UL << 3))` ; un rôle par `guild.Role("Nom")` (250 rôles :
   `for (i = 1; i < FakeDiscordState.MaxRolesPerGuild; i++)`) ; des membres qui rejoignent à des instants
   différents = `FakeDiscord.Create(new FakeDiscordOptions { TimeProvider = clock })` avec un
@@ -240,8 +241,17 @@ champs et ordre : [`rest-validation.md`](../../../docs/technical/rest-validation
   `SeedGuard` (`RemoveMember`, `PinMessage`) : pas de requête REST, rien dans `Recorded.Requests`, les mêmes
   faits que la route. Un refus d'état devient une `InvalidOperationException` décrite par `SeedGuard.Describe` ;
   un `StateFailureKind` que le seed rencontre pour la première fois reçoit son message dans `Describe`.
-- Une règle qui ne vaut que pour la route se garde sur l'appelant (« un bot ne s'expulse pas » : `StateCaller.Bot`
-  seulement) ; tester les deux appelants dans `State/MemberRemovalStateTests.cs`.
+- Une règle qui ne vaut que pour la route se garde sur l'appelant (« un bot ne s'expulse pas », « un bot ne se met
+  pas en timeout » : `StateCaller.Bot` seulement) ; tester les deux appelants dans `State/`
+  (`MemberRemovalStateTests.cs`, `MemberUpdateStateTests.cs`).
+- Deux voies pour un réglage : des **options** pour l'état à la création (`SeededMemberOptions`, `SeededMessageOptions` :
+  un seul fait de création, porteur des valeurs) et des **gestes** pour le changer ensuite (`SetMemberRoles`,
+  `SetMemberNickname`, `SetMemberTimeout` : fait seulement si une valeur change). Les deux partagent une lecture des
+  arguments dans `SeedGuard`, avant l'état.
+- Quand la valeur dépend de l'horloge, le seed passe **une durée, jamais un instant** (`TimedOutFor`) : l'état la
+  compte sur sa lecture d'horloge (`UpdateMemberInput.TimeoutDuration`), aucun `TimeProvider` dans `Seed/`.
+- Un instant donné par le test (`JoinedAt`) est ramené en UTC dans l'état : les `*Wire` écrivent `ToString("O")`
+  sans conversion.
 - Tests : `Facade/SeedRemoveMemberTests.cs`, `Facade/SeedPinTests.cs` ; compter les messages d'un salon par
   `discord.State.ListMessages(StateCaller.Fixture, id, limit: 100).Value.Length` ; prouver « aucun ID consommé »
   par un `ScriptedGenerator` en `FakeDiscordOptions.SnowflakeGenerator`. Retirer le bot dans le handler

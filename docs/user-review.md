@@ -1433,7 +1433,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert
 - **Origine** : M1-ADR-04K, [amendement 04K de l'ADR 0004](adr/0004-fake-discord-public-api.md#amendement-04k--rôles-pseudo-et-timeout-dun-membre-par-le-seed) (« Proposé », `fb02ee0`, `5a73f85`, `e2b0a52`) ; implémentation : M1-06D ; acceptation : M1-ADR-04K-ACC
-- **Concerne** : `SeededMemberOptions`, `SeededGuild.Member` (deux surcharges), `SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout` (API publique) ; note `rest.md` `PATCH /guilds/{guild_id}/members/{user_id}` ; `gateway.md` `GUILD_MEMBER_ADD`, `GUILD_MEMBER_UPDATE` ; `docs/technical/state.md` « À implémenter (M1-06D) »
+- **Concerne** : `SeededMemberOptions`, `SeededGuild.Member` (deux surcharges), `SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout` (API publique) ; note `rest.md` `PATCH /guilds/{guild_id}/members/{user_id}` ; `gateway.md` `GUILD_MEMBER_ADD`, `GUILD_MEMBER_UPDATE` ; `docs/technical/state.md` « Rôles, pseudo et timeout d'un membre » (livré, M1-06D)
 - **Hypothèse / décision** : un test décrit un membre à sa création et fait jouer à un modérateur trois gestes que le bot connecté observe, sans requête REST. Sept choix :
   1. deux voies : options à la création (`GUILD_MEMBER_ADD` seul) et gestes ensuite (`GUILD_MEMBER_UPDATE`) ; alternative : options seules, mais ni le bot ni le propriétaire ne seraient atteints ;
   2. pas de poignée `SeededMember`, `Member` rend toujours un `ulong` ;
@@ -1448,7 +1448,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert
 - **Origine** : M1-ADR-04K, amendement 04K ; implémentation : M1-06D
-- **Concerne** : `gateway.md` `GUILD_MEMBER_UPDATE` ; `rest.md` `PATCH /guilds/{guild_id}/members/{user_id}` ; seed `SetMemberTimeout(discord.ApplicationId, …)` ; tests à venir de M1-06D (`Facade/`)
+- **Concerne** : `gateway.md` `GUILD_MEMBER_UPDATE` ; `rest.md` `PATCH /guilds/{guild_id}/members/{user_id}` ; seed `SetMemberTimeout(discord.ApplicationId, …)` ; tests `SetMemberTimeout_TheBot_IsAcceptedByTheSeedWhileTheBotStillGets50013` et `SeedGestures_WithoutTheGuildUsersIntent_OnlyTheBotsUpdateArrives` (`Facade/`)
 - **Hypothèse / décision** : les docs n'excluent du timeout que le propriétaire et les membres `ADMINISTRATOR` (`resources/guild.mdx`). Le fake accepte donc qu'un modérateur (le seed) mette le bot en timeout, et le bot reçoit le `GUILD_MEMBER_UPDATE` de lui-même sans l'intent `GUILD_MEMBERS`. Le refus du bot par lui-même reste l'hypothèse d'UR-030.
 - **Procédure** (G1, bot **sans** `ADMINISTRATOR`, connecté sans `GUILD_MEMBERS` ; second compte humain avec `MODERATE_MEMBERS`) : (1) avec le compte humain, mettre le bot en timeout 5 minutes (client Discord) ; (2) relever les dispatchs reçus par le bot, puis `GET /guilds/$G1/members/$APP` ; (3) lever le timeout depuis le client et relever à nouveau les dispatchs.
 - **Résultat attendu (fake)** : (1) accepté ; (2) un `GUILD_MEMBER_UPDATE` du bot avec `communication_disabled_until` dans le futur, relu identique par le `GET` ; (3) un second `GUILD_MEMBER_UPDATE` avec `communication_disabled_until: null`.

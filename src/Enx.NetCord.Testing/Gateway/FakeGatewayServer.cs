@@ -631,7 +631,7 @@ internal sealed class FakeGatewayServer
             return;
         }
 
-        // 3. Per session: bound, membership, shard, intents (EventIntents), then the session's shape of d; MESSAGE_CONTENT comes with M3-04.
+        // 3. Per session: bound, membership, shard, intents (EventIntents), then the session's shape of d (GUILD_PRESENCES, MESSAGE_CONTENT).
         foreach (var dispatch in dispatches)
         {
             var member = dispatch.GuildId is not { } guildId
