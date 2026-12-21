@@ -318,11 +318,39 @@ jouent que si l'horloge avance, ou par `RestEffect.Delay`.
   auquel on répond) et `ResolveMessageUnderLock` (`resolved.messages`, message source d'un composant).
   Projection : `MessageWire.ToResponse` (« Sérialisation », [`rest-pipeline.md`](rest-pipeline.md)) ; le
   dispatch Gateway recopie les propriétés du JSON REST, il les porte donc sans code propre.
-  **Non fait** (suite M2-15B) : `message_reference` / `referenced_message` pointant vers la cible de la réponse
-  à une commande de message (`message.mdx`, `target_message_id`), et `message_reference` de la réponse à un
-  composant, qui remplace l'`interaction` dépréciée (`receiving-and-responding.mdx`, encadré Info de
-  « Message Interaction Object ») ; `member` partiel de l'`interaction` dépréciée en guilde (docs : `member?`),
-  que `MessageWire` ne peut pas lire (il ne reçoit que `findUser`).
+  **Référence de la réponse** (M2-15B) : la réponse initiale (4 ou 5, `CreateResponseUnderLock`) porte aussi un
+  `MessageEntity.Reference` (`MessageReferenceValue` de type 0, **pas** dans `MessageInteractionValue`), posé par
+  `ResponseReference` :
+  - commande de **message** : la cible (`InteractionSnapshot.TargetId`), dans le salon de la réponse
+    (`guild_id` seulement en guilde, `message.mdx`, « Context Menu Command messages ») ; le message est de type 23
+    et `referenced_message` est la cible **telle que la rend `GET …/messages/{id}`** (une seule projection :
+    `Snapshot()` la résout dans `_messages`, `MessageWire.ToResponse` l'écrit sans `referenced_message` propre),
+    ou `null` explicite si elle a été supprimée (la référence reste) ;
+  - **composant** (callback 4 ou 5 sur un clic ; `SourceMessageId`) : le message du composant, qui remplace
+    l'`interaction` dépréciée (`receiving-and-responding.mdx`, encadré Info). Le message est de type 0 : il a
+    `message_reference` **sans** `referenced_message` (`message.mdx`, note 4 : le champ n'est renvoyé que pour les
+    types 19, 21 et 23). Cette règle est `MessageReferenceValue.IsResolvedFor(messageType)` (`Type == 0` et message
+    de type 19, 21 ou 23 : le message système d'un pin, de type 6, a donc `message_reference` sans `referenced_message`), partagée par `Snapshot()` et `MessageWire` : le rendu d'une réponse de composant ne résout
+    donc jamais un message, et les utilisateurs du message source n'entrent pas dans le contexte Gateway ;
+  - **rien** pour une commande slash ou utilisateur, un modal soumis (hypothèse), un followup (hypothèse : un
+    followup est un message à part, comme les docs ne parlent que de « the original response message »), un
+    callback 6 ou 7 (aucun message créé : le message du composant garde ce qu'il avait) ni le premier followup d'un 5
+    (il édite le message en attente, qui garde sa référence).
+  Une édition par la route de salon ne rejoue le ping de réponse d'une référence de type 0 que si le message est
+  une **réponse** (type 19, `ReplyMessageType`) : un message d'interaction n'en est pas une.
+
+  **`member` de l'`interaction` dépréciée** (M2-15B ; docs `member?`, `receiving-and-responding.mdx`,
+  « Message Interaction Structure ») : `MessageInteractionValue.InvokerMember` (`MemberSnapshot?`), posé par
+  `MessageInteractionUnderLock` pour une **commande en guilde** dont l'invocateur est membre (`null` en DM, pour un
+  composant ou un modal, qui n'ont pas l'objet, ou si l'invocateur n'est plus membre au moment de la création). La
+  valeur est **figée à la création** : un pseudo ou des rôles changés ensuite ne se voient pas, alors que l'`user`
+  de l'objet est lu à la projection ; ce choix évite d'élargir la signature de `MessageWire` (qui ne reçoit que
+  `findUser`) et la liste blanche de `RestIsolationTests`. Projection : `MemberWire.ToPartialMember` →
+  `PartialMemberResponse` (le membre des routes de guilde **sans** `user`, `premium_since` toujours `null`,
+  `pending` toujours faux), écrit sur `MessageInteractionResponse.Member` (omis sinon). La spec ne déclare pas
+  `member` sur `MessageInteractionResponse` : l'écart est couvert par **une** entrée de `ContractExceptions.Default`
+  (référence `receiving-and-responding.mdx:219`, opération `GET /channels/{channel_id}/messages/{message_id}`) ;
+  le dispatch Gateway le porte sans code propre (il recopie les propriétés du JSON REST).
 
 ### Éphémères
 
@@ -1099,7 +1127,9 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   chercher, donc `MessageUsersUnderLock` (contexte Gateway) et la résolution d'un message d'interaction n'ont rien à
   collecter pour le snapshot (seuls les mentions et l'auteur du message lui-même, comme avant). Un forward d'un
   forward copie les champs propres du forward (pas de snapshot imbriqué : profondeur 1). `Snapshot()` ne résout
-  `ReferencedMessage` que pour une référence de type 0, et l'édition d'un forward ne recalcule aucun ping de réponse.
+  `ReferencedMessage` que pour une référence de type 0 d'un message de type 19, 21 ou 23
+  (`MessageReferenceValue.IsResolvedFor` ; le message d'interaction : voir « Champs d'interaction du message »), et
+  l'édition d'un forward ne recalcule aucun ping de réponse.
   Un forward porte un contenu propre s'il en a un (hypothèse) et n'est jamais « vide » (`50006`).
 - **Sondage** (`CreateMessageInput.Poll`, un `PollInput` validé). `CreatePoll` donne les `answer_id` (1, 2, … dans
   l'ordre) et l'`expiry` (`now` de la mutation + `DurationHours`, sur le `TimeProvider`) : `MessageEntity.Poll` est un

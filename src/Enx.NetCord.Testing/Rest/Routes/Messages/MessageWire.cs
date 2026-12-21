@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Enx.NetCord.Testing.Rest.Routes.Members;
 using Enx.NetCord.Testing.Rest.Routes.Users;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
@@ -61,7 +62,8 @@ internal static class MessageWire
             // A reference whose target is gone is written as an explicit null (Discord: absent = unknown, null = deleted). A
             // replied-to message is a BasicMessageResponse: it never carries its own referenced_message, whatever it replies to.
             // A forward has no referenced_message: its coupled field is message_snapshots (message.mdx, « Message Reference Types »).
-            ReferencedMessage = nested || message.Reference is not { Type: 0 }
+            // The response to a component has a message_reference to the message of the component, and no referenced_message (type 0: message.mdx, footnote 4).
+            ReferencedMessage = nested || message.Reference is not { } resolving || !resolving.IsResolvedFor(message.Type)
                 ? null
                 : new ReferencedMessageResponse(message.ReferencedMessage is { } referenced ? ToResponse(referenced, findUser, nested: true) : null),
             Poll = message.Poll is { } poll ? ToPoll(poll) : null,
@@ -79,6 +81,7 @@ internal static class MessageWire
                     Type = named.Metadata.Type,
                     Name = name,
                     User = User(named.Metadata.UserId, findUser),
+                    Member = named.InvokerMember is { } member ? MemberWire.ToPartialMember(member) : null,
                 }
                 : null,
         };

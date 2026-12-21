@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Enx.NetCord.Testing.Conformance.Contract;
 using NetCord;
 using NetCord.Rest;
@@ -224,5 +225,68 @@ public sealed class InteractionWebhookConformanceTests
         Assert.Equal(InteractionType.MessageComponent, clicked.Response!.InteractionMetadata!.Type);
         Assert.Equal(opened.InteractionId, submitted.Response!.InteractionMetadata!.TriggeringInteractionMetadata!.Id);
         ContractAssert.Conforms(discord, CallbackRoute, ExecuteRoute, GetOriginalRoute, "GET /channels/{channel_id}/messages/{message_id}");
+    }
+
+    // M2-15B: the deprecated `interaction` object of a slash command response in a guild carries the partial member of the invoker, which the spec
+    // does not declare (ContractExceptions: MessageInteractionResponse.member); the route read is the operation that exercises the exception.
+    [Fact]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}")]
+    public async Task GetMessageAsync_SlashCommandResponseInAGuild_ConformsWithThePartialMemberOfTheInvoker()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        using var rest = discord.CreateRestClient();
+        var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
+            i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct), cancellationToken: Ct);
+
+        var read = await rest.GetMessageAsync(general.Id, result.Response!.Id, cancellationToken: Ct);
+
+#pragma warning disable CS0618 // The deprecated `interaction` object is the point of the assertion.
+        Assert.Equal(alice, read.Interaction!.User.Id);
+#pragma warning restore CS0618
+        var attempt = Assert.Single(discord.Recorded.Requests, r => r.Method == "GET");
+        Assert.Equal(JsonValueKind.Object, attempt.ResponseBody!.Value.GetProperty("interaction").GetProperty("member").ValueKind);
+        ContractAssert.Conforms(discord, "GET /channels/{channel_id}/messages/{message_id}");
+    }
+
+    // M2-15B: the response to a message command (type 23) has a message_reference and a referenced_message (the target, then deleted: an explicit
+    // null), the response to a component a message_reference only, both checked against the strict schema of the message routes.
+    [Fact]
+    [Parity(GetOriginalRoute)]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}")]
+    public async Task MessageOfAnInteraction_ReferenceToTheTargetOrTheComponentMessage_ConformsToTheContract()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var target = general.Message("some message", alice);
+        using var rest = discord.CreateRestClient();
+
+        var command = await discord.Interactions.MessageCommand("Bookmark", alice, target).ExecuteAsync(
+            async i =>
+            {
+                await i.SendResponseAsync(
+                    InteractionCallback.Message(new InteractionMessageProperties
+                    {
+                        Content = "Pick",
+                        Components = [new ActionRowProperties([new ButtonProperties("pick", "Pick", ButtonStyle.Primary)])],
+                    }),
+                    cancellationToken: Ct);
+                await i.GetResponseAsync(cancellationToken: Ct);
+            },
+            cancellationToken: Ct);
+        var clicked = await discord.Interactions.Button("pick", alice, command.Response!.Id).ExecuteAsync(
+            i => i.SendResponseAsync(InteractionCallback.Message("picked"), cancellationToken: Ct), cancellationToken: Ct);
+        Assert.Equal(target, (await rest.GetMessageAsync(general.Id, command.Response.Id, cancellationToken: Ct)).ReferencedMessage!.Id);
+        Assert.Equal(command.Response.Id, (await rest.GetMessageAsync(general.Id, clicked.Response!.Id, cancellationToken: Ct)).MessageReference!.MessageId);
+
+        // The target is gone: the reference stays and referenced_message is null.
+        await rest.DeleteMessageAsync(general.Id, target, cancellationToken: Ct);
+        Assert.Null((await rest.GetMessageAsync(general.Id, command.Response.Id, cancellationToken: Ct)).ReferencedMessage);
+
+        ContractAssert.Conforms(discord, CallbackRoute, GetOriginalRoute, "GET /channels/{channel_id}/messages/{message_id}");
     }
 }

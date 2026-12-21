@@ -708,6 +708,7 @@ internal sealed partial class FakeDiscordState
 
             // Known, even when none: a component interaction on this message is checked against them (M2-05).
             Components = deferred ? MessageComponents.Empty : ResolveComponentMedia(data?.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
+            Reference = ResponseReference(interaction.Snapshot, channel),
             Interaction = MessageInteractionUnderLock(interaction.Snapshot, botId, originalResponseMessageId: null),
         };
         if (!deferred && data?.Embeds is { } embeds)
@@ -901,13 +902,38 @@ internal sealed partial class FakeDiscordState
             metadata = metadata with { Triggering = InteractionMetadataOf(opened.Snapshot) };
         }
 
+        var isCommand = interaction.Type == InteractionKind.ApplicationCommand;
         return new MessageInteractionValue(botId, metadata)
         {
             // The command with its group and subcommand, as the deprecated object names it (message.mdx: not sent for a component).
-            DeprecatedName = interaction.Type == InteractionKind.ApplicationCommand
+            DeprecatedName = isCommand
                 ? string.Join(' ', new[] { interaction.CommandName, interaction.GroupName, interaction.SubcommandName }.OfType<string>())
                 : null,
+
+            // The partial member of that object (receiving-and-responding.mdx, « Message Interaction Structure »): the invoker's membership as it
+            // is when the message is created, frozen like the rest of the value. Nothing in a DM, or for an invoker who left in the meantime.
+            InvokerMember = isCommand && interaction.GuildId is { } guildId && _members.TryGetValue((guildId, interaction.UserId), out var member)
+                ? member.ToSnapshot()
+                : null,
         };
+    }
+
+    /// <summary>
+    /// The <c>message_reference</c> of the message an interaction answers with (M2-15B, <c>message.mdx</c> « Context Menu Command messages »
+    /// and <c>receiving-and-responding.mdx</c>, « Message Interaction Object »): the message a message command ran on, or the message that
+    /// holds the component a message component interaction came from, in the channel of the response (so the same <c>guild_id</c>). The deprecated
+    /// <c>interaction</c> object takes its place for no other interaction: nothing for a slash or user command, nor for a modal submission
+    /// (hypothesis, UR to confirm). Call only under the lock.
+    /// </summary>
+    private static MessageReferenceValue? ResponseReference(InteractionSnapshot interaction, ChannelEntity channel)
+    {
+        var targetId = interaction switch
+        {
+            { Type: InteractionKind.ApplicationCommand, CommandType: MessageCommandType } => interaction.TargetId,
+            { Type: InteractionKind.MessageComponent } => interaction.SourceMessageId,
+            _ => null,
+        };
+        return targetId is { } id ? new MessageReferenceValue(id, channel.Id, channel.GuildId) : null;
     }
 
     private static InteractionMetadataValue InteractionMetadataOf(InteractionSnapshot interaction)
