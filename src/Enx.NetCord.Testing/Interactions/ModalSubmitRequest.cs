@@ -56,6 +56,19 @@ public sealed class ModalSubmitRequest : InteractionRequest
         return this;
     }
 
+    /// <summary>
+    /// States that the submitting user installed the application to their account: that user installation authorizes the interaction, with the guild
+    /// installation where the bot is present. Only for a modal named by the request alone
+    /// (<see cref="FakeDiscordInteractions.ModalSubmit(string, ulong, ulong)"/>).
+    /// </summary>
+    /// <returns>This request.</returns>
+    /// <exception cref="InvalidOperationException">The modal was opened by a previous interaction: its submission is authorized like that interaction.</exception>
+    public new ModalSubmitRequest WithUserInstall()
+    {
+        base.WithUserInstall();
+        return this;
+    }
+
     /// <summary>Fills a text input.</summary>
     /// <param name="customId">The custom ID of the text input.</param>
     /// <param name="value">The text, at most 4000 characters.</param>
@@ -191,7 +204,16 @@ public sealed class ModalSubmitRequest : InteractionRequest
             _opened,
             [.. _fields],
             _opened is null || HasLocale ? Locale : null,
-            delivery));
+            delivery)
+        {
+            UserInstall = UserInstall,
+        });
+
+    /// <inheritdoc />
+    private protected override string? UserInstallRefusal
+        => _opened is null
+            ? null
+            : "The submission of a displayed modal is authorized like the interaction that opened it: WithUserInstall() does not apply.";
 
     private string Field(string customId)
     {

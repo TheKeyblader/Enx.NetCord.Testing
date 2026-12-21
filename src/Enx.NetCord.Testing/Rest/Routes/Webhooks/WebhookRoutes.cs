@@ -93,6 +93,7 @@ internal static class WebhookRoutes
         InteractionWebhookRefusal.UnknownWebhook or InteractionWebhookRefusal.NotAcknowledged => DiscordError.UnknownWebhook(),
         InteractionWebhookRefusal.InvalidToken => DiscordError.InvalidWebhookToken(),
         InteractionWebhookRefusal.UnknownChannel => DiscordError.UnknownChannel(),
+        InteractionWebhookRefusal.FollowupLimitReached => DiscordError.FollowupLimitReached(),
         InteractionWebhookRefusal.UnknownMessage => DiscordError.UnknownMessage(),
         InteractionWebhookRefusal.EmptyMessage => DiscordError.EmptyMessage(),
         InteractionWebhookRefusal.InvalidComponents => DiscordError.InvalidMessageComponents(

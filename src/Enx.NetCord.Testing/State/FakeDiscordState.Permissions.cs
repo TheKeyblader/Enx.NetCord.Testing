@@ -14,6 +14,37 @@ internal sealed partial class FakeDiscordState
     internal const ulong BotDmPermissions = (1UL << 14) | (1UL << 15) | (1UL << 17) | (1UL << 18);
 
     /// <summary>
+    /// The permissions of an interaction in a private channel other than the DM with the bot (a group DM): <c>EMBED_LINKS | ATTACH_FILES |
+    /// MENTION_EVERYONE</c> (<c>receiving-and-responding.mdx</c>, interaction structure, note ***).
+    /// </summary>
+    internal const ulong PrivateChannelPermissions = (1UL << 14) | (1UL << 15) | (1UL << 17);
+
+    /// <summary>
+    /// What a response uses of the invoking user's permissions in a guild when only their installation authorizes the interaction:
+    /// <c>EMBED_LINKS | ATTACH_FILES | MENTION_EVERYONE | USE_EXTERNAL_EMOJIS</c> (ADR 0007, amendment 07D, § 2; hypothesis, UR-125).
+    /// </summary>
+    internal const ulong ResponsePermissions = (1UL << 14) | (1UL << 15) | (1UL << 17) | (1UL << 18);
+
+    /// <summary>
+    /// Computes the invoking user's and the application's permissions of an interaction, from the installations written in it (ADR 0007, amendment
+    /// 07D, § 2). In a guild, the application has the bot's permissions with a guild installation (the bot is then a member: the owners were
+    /// narrowed at creation), otherwise the invoking user's, limited to <see cref="ResponsePermissions"/>. Outside a guild both are fixed by the
+    /// kind of private channel. Call only under the lock.
+    /// </summary>
+    private (ulong User, ulong App) InvocationPermissionsUnderLock(
+        ChannelEntity channel, GuildEntity? guild, MemberEntity? member, InteractionOwners owners, ulong botId)
+    {
+        if (guild is null || member is null)
+        {
+            var bits = channel.Kind == ChannelKind.GroupDm ? PrivateChannelPermissions : BotDmPermissions;
+            return (bits, bits);
+        }
+
+        var user = PermissionsUnderLock(guild, member);
+        return (user, owners.GuildInstall is null ? user & ResponsePermissions : PermissionsUnderLock(guild, _members[(guild.Id, botId)]));
+    }
+
+    /// <summary>
     /// Computes the base permission bits of a member: the OR of <c>@everyone</c> and of their roles, with no implicit permission
     /// (owner, <c>ADMINISTRATOR</c>) and no channel overwrite. Call only under the lock.
     /// </summary>

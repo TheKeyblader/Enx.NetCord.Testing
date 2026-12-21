@@ -53,9 +53,9 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Creates a slash command interaction, or the autocompletion of one (<see cref="CreateSlashCommandInput.IsAutocomplete"/>), in one
     /// commit and publishes <see cref="InteractionCreated"/>. The request is checked against the state first: the channel exists, can hold
-    /// messages and, in a guild, the bot is a member (ADR 0004, amendment 04B, § 4); the user exists, is not the bot and is a member of the
-    /// guild, or a participant of the DM; each option names an entity of this context once. A group DM is refused: only an application
-    /// installed by the user receives interactions there (M2-13). The invocation is then checked against the commands visible in the channel
+    /// messages and is a place where an installation of the application receives interactions (a guild of the bot or its DM; with
+    /// <see cref="CreateSlashCommandInput.UserInstall"/>, any guild and a group DM too: ADR 0007, amendment 07D); the user exists, is not the bot
+    /// and is a member of the guild, or a participant of the DM; each option names an entity of this context once. The invocation is then checked against the commands visible in the channel
     /// (M2-11, <see cref="ResolveInvokedCommandUnderLock"/>): a known name gives its <c>id</c> to <c>data.id</c> and its definition checks the
     /// subcommand path and the options; an unknown name is refused while any command is visible. Without a visible command the command is ad
     /// hoc: its <c>data.id</c> is allocated at first use and stays the same for the life of the fake, an autocompletion sharing the ID of its
@@ -73,7 +73,7 @@ internal sealed partial class FakeDiscordState
         lock (_gate)
         {
             var botId = InteractionBotIdUnderLock();
-            var (channel, guild) = ResolveInteractionChannelUnderLock(input.ChannelId, botId);
+            var (channel, guild, place) = ResolveInteractionChannelUnderLock(input.ChannelId, botId, input.UserInstall ? input.UserId : null);
             var (user, member) = ResolveInvokerUnderLock(input.UserId, botId, channel, guild);
             ValidateOptionNames(input.Options);
             if (input.IsAutocomplete && input.Options.Count(option => option.Focused) != 1)
@@ -82,8 +82,9 @@ internal sealed partial class FakeDiscordState
             }
 
             var registered = ResolveInvokedCommandUnderLock(
-                ChatInputCommandType, input.CommandName, input.GroupName, input.SubcommandName, input.Options, input.IsAutocomplete, channel, guild);
-            var (userPermissions, appPermissions) = InvocationPermissionsUnderLock(guild, member, botId);
+                ChatInputCommandType, input.CommandName, input.GroupName, input.SubcommandName, input.Options, input.IsAutocomplete, channel, guild, place);
+            var owners = WrittenOwners(place.Owners, registered);
+            var (userPermissions, appPermissions) = InvocationPermissionsUnderLock(channel, guild, member, owners, botId);
             var resolved = ResolveOptionsUnderLock(input.Options, channel, guild, userPermissions, appPermissions);
             return CommitCommandInteractionUnderLock(new CommandInteractionDraft(
                 input.IsAutocomplete ? InteractionKind.Autocomplete : InteractionKind.ApplicationCommand,
@@ -101,7 +102,8 @@ internal sealed partial class FakeDiscordState
                 input.Options,
                 resolved,
                 input.Locale,
-                input.Delivery)
+                input.Delivery,
+                place with { Owners = owners })
             {
                 Command = registered,
             });
@@ -126,16 +128,17 @@ internal sealed partial class FakeDiscordState
         lock (_gate)
         {
             var botId = InteractionBotIdUnderLock();
-            var (channel, guild) = ResolveInteractionChannelUnderLock(input.ChannelId, botId);
+            var (channel, guild, place) = ResolveInteractionChannelUnderLock(input.ChannelId, botId, input.UserInstall ? input.UserId : null);
             var (user, member) = ResolveInvokerUnderLock(input.UserId, botId, channel, guild);
-            var registered = ResolveInvokedCommandUnderLock(UserCommandType, input.CommandName, null, null, [], false, channel, guild);
+            var registered = ResolveInvokedCommandUnderLock(UserCommandType, input.CommandName, null, null, [], false, channel, guild, place);
+            var owners = WrittenOwners(place.Owners, registered);
             if (!_users.TryGetValue(input.TargetUserId, out var target))
             {
                 throw new InvalidOperationException(
                     $"The target user {input.TargetUserId} of the user command '{input.CommandName}' does not exist in this fake.");
             }
 
-            var (userPermissions, appPermissions) = InvocationPermissionsUnderLock(guild, member, botId);
+            var (userPermissions, appPermissions) = InvocationPermissionsUnderLock(channel, guild, member, owners, botId);
             ImmutableArray<ResolvedMember> members = guild is not null && _members.TryGetValue((guild.Id, target.Id), out var targetMember)
                 ? [new ResolvedMember(targetMember.ToSnapshot(), PermissionsUnderLock(guild, targetMember))]
                 : [];
@@ -156,7 +159,8 @@ internal sealed partial class FakeDiscordState
                 [],
                 resolved,
                 input.Locale,
-                input.Delivery)
+                input.Delivery,
+                place with { Owners = owners })
             {
                 Command = registered,
             });
@@ -191,10 +195,11 @@ internal sealed partial class FakeDiscordState
                     : $"The target message {input.TargetMessageId} of the message command '{input.CommandName}' does not exist in this fake.");
             }
 
-            var (channel, guild) = ResolveInteractionChannelUnderLock(message.ChannelId, botId);
+            var (channel, guild, place) = ResolveInteractionChannelUnderLock(message.ChannelId, botId, input.UserInstall ? input.UserId : null);
             var (user, member) = ResolveInvokerUnderLock(input.UserId, botId, channel, guild);
-            var registered = ResolveInvokedCommandUnderLock(MessageCommandType, input.CommandName, null, null, [], false, channel, guild);
-            var (userPermissions, appPermissions) = InvocationPermissionsUnderLock(guild, member, botId);
+            var registered = ResolveInvokedCommandUnderLock(MessageCommandType, input.CommandName, null, null, [], false, channel, guild, place);
+            var owners = WrittenOwners(place.Owners, registered);
+            var (userPermissions, appPermissions) = InvocationPermissionsUnderLock(channel, guild, member, owners, botId);
             var resolved = new InteractionResolved([], [], [], [], []) { Messages = [ResolveMessageUnderLock(message, channel.GuildId)] };
             return CommitCommandInteractionUnderLock(new CommandInteractionDraft(
                 InteractionKind.ApplicationCommand,
@@ -212,7 +217,8 @@ internal sealed partial class FakeDiscordState
                 [],
                 resolved,
                 input.Locale,
-                input.Delivery)
+                input.Delivery,
+                place with { Owners = owners })
             {
                 Command = registered,
             });
@@ -223,12 +229,6 @@ internal sealed partial class FakeDiscordState
     /// <exception cref="InvalidOperationException">The fake has no bot identity.</exception>
     private ulong InteractionBotIdUnderLock()
         => _botId ?? throw new InvalidOperationException("The fake has no bot identity: no interaction can be created.");
-
-    /// <summary>The invoking user's and the application's permissions where the command is invoked. Call only under the lock.</summary>
-    private (ulong User, ulong App) InvocationPermissionsUnderLock(GuildEntity? guild, MemberEntity? member, ulong botId)
-        => guild is null
-            ? (BotDmPermissions, BotDmPermissions)
-            : (member is null ? BotDmPermissions : PermissionsUnderLock(guild, member), PermissionsUnderLock(guild, _members[(guild.Id, botId)]));
 
     /// <summary>
     /// Projects the target of a message command as the message routes return it, with the users its projection names (author and mentions,
@@ -321,6 +321,8 @@ internal sealed partial class FakeDiscordState
             now,
             ordinal)
         {
+            Context = draft.Place.Context,
+            Owners = draft.Place.Owners,
             TargetId = draft.TargetId,
             SourceMessageId = draft.SourceMessage?.Message.Id,
             CustomId = draft.CustomId,
@@ -357,7 +359,8 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// An interaction whose request matched the state, ready to be committed by <see cref="CommitCommandInteractionUnderLock"/>: a command (with
     /// its command type and name), or a component or a modal submission (command type 0, no name, <see cref="CustomId"/> and their data). The
-    /// <see cref="Options"/> of a modal submission are its uploaded files, an attachment option per file named by its field.
+    /// <see cref="Options"/> of a modal submission are its uploaded files, an attachment option per file named by its field. The owners of its
+    /// <see cref="Place"/> are the ones to write: narrowed by the command, or inherited.
     /// </summary>
     private sealed record CommandInteractionDraft(
         int InteractionType,
@@ -375,7 +378,8 @@ internal sealed partial class FakeDiscordState
         ImmutableArray<InteractionOptionInput> Options,
         InteractionResolved Resolved,
         string Locale,
-        InteractionDelivery Delivery)
+        InteractionDelivery Delivery,
+        InteractionPlace Place)
     {
         /// <summary>
         /// Gets the registered command a command invocation resolved to among the visible commands (M2-11), or <see langword="null"/> for an
@@ -937,7 +941,7 @@ internal sealed partial class FakeDiscordState
     }
 
     private static InteractionMetadataValue InteractionMetadataOf(InteractionSnapshot interaction)
-        => new(interaction.Id, interaction.Type, interaction.UserId, interaction.GuildId)
+        => new(interaction.Id, interaction.Type, interaction.UserId, interaction.Owners)
         {
             TargetUserId = interaction is { Type: InteractionKind.ApplicationCommand, CommandType: UserCommandType } ? interaction.TargetId : null,
             TargetMessageId = interaction is { Type: InteractionKind.ApplicationCommand, CommandType: MessageCommandType } ? interaction.TargetId : null,
@@ -952,38 +956,58 @@ internal sealed partial class FakeDiscordState
         _ => 0,
     };
 
-    private (ChannelEntity Channel, GuildEntity? Guild) ResolveInteractionChannelUnderLock(ulong channelId, ulong botId)
+    /// <summary>
+    /// Finds the channel a command (or a modal named by the request alone) is invoked in, with its guild and the place it is (ADR 0007, amendment
+    /// 07D, § 1): the guild installation is read in the state (the bot is a member of the guild, or it is the DM with the bot), the user one is what
+    /// the request says. A place without any installation is refused, and so is a guild channel that holds no messages. Call only under the lock.
+    /// </summary>
+    /// <param name="channelId">The channel.</param>
+    /// <param name="botId">The bot's ID.</param>
+    /// <param name="installer">The invoking user when they installed the application (<c>WithUserInstall()</c>), otherwise <see langword="null"/>.</param>
+    /// <exception cref="InvalidOperationException">The channel does not exist, or Discord would deliver no such interaction there.</exception>
+    private (ChannelEntity Channel, GuildEntity? Guild, InteractionPlace Place) ResolveInteractionChannelUnderLock(ulong channelId, ulong botId, ulong? installer)
     {
-        if (!_channels.TryGetValue(channelId, out var channel))
+        var (channel, guild) = FindInteractionChannelUnderLock(channelId);
+        var owners = new InteractionOwners(GuildInstallationUnderLock(channel, botId), installer);
+        if (owners.IsEmpty)
         {
-            throw new InvalidOperationException($"The channel {channelId} does not exist in this fake.");
+            throw new InvalidOperationException(guild is null
+                ? $"The channel {channelId} is a group DM: only an application the user installed receives interactions there. Call WithUserInstall() on the request."
+                : $"The channel {channelId} belongs to the guild {guild.Id}, which the bot is not a member of: Discord only delivers this interaction to "
+                  + "an application the user installed. Seed the guild with the bot, add it with guild.Member(discord.ApplicationId), or call "
+                  + "WithUserInstall() on the request.");
         }
 
-        if (channel.GuildId is { } guildId)
-        {
-            if (!_members.ContainsKey((guildId, botId)))
-            {
-                throw new InvalidOperationException(
-                    $"The channel {channelId} belongs to the guild {guildId}, which the bot is not a member of: Discord would not deliver this "
-                    + "interaction to a guild installation. Seed the guild with the bot, or add it with guild.Member(discord.ApplicationId).");
-            }
+        CheckMessageable(channel);
+        return (channel, guild, new InteractionPlace(InteractionContextOf(channel), owners));
+    }
 
-            if (!ChannelTraits.Of(channel.Kind).IsMessageable)
-            {
-                throw new InvalidOperationException(
-                    $"The channel {channelId} is a {channel.Kind} channel: a command can only be invoked where messages can be sent.");
-            }
+    private (ChannelEntity Channel, GuildEntity? Guild) FindInteractionChannelUnderLock(ulong channelId)
+        => _channels.TryGetValue(channelId, out var channel)
+            ? (channel, channel.GuildId is { } guildId ? _guilds[guildId] : null)
+            : throw new InvalidOperationException($"The channel {channelId} does not exist in this fake.");
 
-            return (channel, _guilds[guildId]);
-        }
+    /// <summary>
+    /// The guild installation a channel has now: its guild while the bot is a member, zero for a DM with the bot, <see langword="null"/> for a guild
+    /// without the bot and for a group DM. Call only under the lock.
+    /// </summary>
+    private ulong? GuildInstallationUnderLock(ChannelEntity channel, ulong botId)
+        => channel.GuildId is { } guildId
+            ? _members.ContainsKey((guildId, botId)) ? guildId : null
+            : channel.Kind == ChannelKind.GroupDm ? null : 0;
 
-        if (channel.Kind == ChannelKind.GroupDm)
+    private static int InteractionContextOf(ChannelEntity channel)
+        => channel.GuildId is not null
+            ? GuildInteractionContext
+            : channel.Kind == ChannelKind.GroupDm ? PrivateChannelInteractionContext : BotDmInteractionContext;
+
+    private static void CheckMessageable(ChannelEntity channel)
+    {
+        if (channel.GuildId is not null && !ChannelTraits.Of(channel.Kind).IsMessageable)
         {
             throw new InvalidOperationException(
-                $"The channel {channelId} is a group DM: only an application installed by the user receives interactions there, which this fake does not model yet.");
+                $"The channel {channel.Id} is a {channel.Kind} channel: a command can only be invoked where messages can be sent.");
         }
-
-        return (channel, null);
     }
 
     private (UserEntity User, MemberEntity? Member) ResolveInvokerUnderLock(ulong userId, ulong botId, ChannelEntity channel, GuildEntity? guild)

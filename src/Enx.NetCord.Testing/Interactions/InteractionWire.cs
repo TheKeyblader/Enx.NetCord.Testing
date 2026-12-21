@@ -23,14 +23,11 @@ internal static class InteractionWire
     /// </summary>
     internal const long AttachmentSizeLimit = MessageFormReaders.MaxFileSize;
 
-    /// <summary>The interaction context of a guild (<c>GUILD</c>).</summary>
-    private const int GuildContext = 0;
-
-    /// <summary>The interaction context of a DM with the bot (<c>BOT_DM</c>).</summary>
-    private const int BotDmContext = 1;
-
     /// <summary>The key of a guild installation in <c>authorizing_integration_owners</c> (<c>GUILD_INSTALL</c>).</summary>
     private const string GuildInstallKey = "0";
+
+    /// <summary>The key of a user installation in <c>authorizing_integration_owners</c> (<c>USER_INSTALL</c>).</summary>
+    private const string UserInstallKey = "1";
 
     private const string MediaHost = "https://media.discordapp.net";
 
@@ -72,13 +69,32 @@ internal static class InteractionWire
             Locale = interaction.Locale,
             GuildLocale = guild?.Settings.PreferredLocale,
             Entitlements = [],
-            AuthorizingIntegrationOwners = new Dictionary<string, string>(StringComparer.Ordinal)
-            {
-                [GuildInstallKey] = guild is null ? "0" : Id(guild.Id),
-            },
-            Context = guild is null ? BotDmContext : GuildContext,
+            AuthorizingIntegrationOwners = ToOwners(interaction.Owners),
+            Context = interaction.Context,
             AttachmentSizeLimit = AttachmentSizeLimit,
         };
+    }
+
+    /// <summary>
+    /// Projects the installations that authorize an interaction (<c>receiving-and-responding.mdx</c>, « Authorizing Integration Owners Object »):
+    /// <c>"0"</c> is the guild, or <c>"0"</c> in a DM with the bot; <c>"1"</c> is the user. An absent installation has no key.
+    /// </summary>
+    /// <param name="owners">The installations.</param>
+    /// <returns>The keys to write.</returns>
+    internal static Dictionary<string, string> ToOwners(InteractionOwners owners)
+    {
+        var keys = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (owners.GuildInstall is { } guildId)
+        {
+            keys[GuildInstallKey] = Id(guildId);
+        }
+
+        if (owners.UserInstall is { } userId)
+        {
+            keys[UserInstallKey] = Id(userId);
+        }
+
+        return keys;
     }
 
     private static InteractionDataPayload ToData(InteractionCreation creation, ulong applicationId)
@@ -220,7 +236,8 @@ internal static class InteractionWire
 
     /// <summary>
     /// Projects a partial channel. <paramref name="recipients"/> is given for the DM an interaction is invoked in only: a resolved
-    /// channel has no <c>recipients</c> in the docs' list of partial fields, so it is omitted rather than written empty or guessed.
+    /// channel has no <c>recipients</c> in the docs' list of partial fields, so it is omitted rather than written empty or guessed. A private
+    /// channel, DM or group DM, has neither <c>permissions</c> nor <c>app_permissions</c>.
     /// </summary>
     private static InteractionChannelPayload ToChannel(
         ChannelSnapshot channel, ulong permissions, ulong appPermissions, IEnumerable<UserSnapshot>? recipients)
@@ -235,6 +252,13 @@ internal static class InteractionWire
                 LastMessageId = channel.LastMessageId is { } last ? Id(last) : null,
                 LastPinTimestamp = channel.LastPinTimestamp?.ToString("O", CultureInfo.InvariantCulture),
                 Recipients = recipients is null ? null : [.. recipients.Select(UserWire.ToUser)],
+
+                // Only a group DM has them, as GET /channels/{channel_id} returns them (hypothesis, UR-125); a DM has neither name nor group.
+                Name = channel.Name,
+                Icon = channel.Group?.IconHash,
+                OwnerId = channel.Group is { } owned ? Id(owned.OwnerId) : null,
+                ApplicationId = channel.Group?.ApplicationId is { } application ? Id(application) : null,
+                Managed = channel.Group?.Managed,
             };
         }
 

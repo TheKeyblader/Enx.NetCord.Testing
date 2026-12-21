@@ -19,6 +19,23 @@ internal enum InteractionDelivery
     Http = 2,
 }
 
+/// <summary>
+/// The installations that authorize an interaction, or a message it created (<c>authorizing_integration_owners</c>; ADR 0007, amendment 07D). At
+/// least one of the two is set. The <c>"0"</c> key of a guild is only kept while the bot is one of its members when the interaction is created.
+/// </summary>
+/// <param name="GuildInstall">The owner of the guild installation (key <c>"0"</c>): the guild, or zero in a DM with the bot; <see langword="null"/> when the key is absent.</param>
+/// <param name="UserInstall">The user whose installation authorizes (key <c>"1"</c>), or <see langword="null"/> when the key is absent.</param>
+internal readonly record struct InteractionOwners(ulong? GuildInstall, ulong? UserInstall)
+{
+    /// <summary>Gets whether no installation is left: nothing would authorize the interaction.</summary>
+    internal bool IsEmpty => GuildInstall is null && UserInstall is null;
+}
+
+/// <summary>Where an interaction happens, before its command narrows the installations (ADR 0007, amendment 07D, § 1).</summary>
+/// <param name="Context">The interaction context: <c>0</c> (<c>GUILD</c>), <c>1</c> (<c>BOT_DM</c>) or <c>2</c> (<c>PRIVATE_CHANNEL</c>).</param>
+/// <param name="Owners">The installations this place and the request allow.</param>
+internal readonly record struct InteractionPlace(int Context, InteractionOwners Owners);
+
 /// <summary>Discord application command option types (<c>ApplicationCommandOptionType</c>), as the state stores them.</summary>
 internal static class InteractionOptionType
 {
@@ -91,6 +108,9 @@ internal sealed record CreateSlashCommandInput(
     /// option is then <see cref="InteractionOptionInput.Focused"/>.
     /// </summary>
     internal bool IsAutocomplete { get; init; }
+
+    /// <summary>Gets whether the invoking user installed the application (<c>WithUserInstall()</c>, ADR 0007, amendment 07D).</summary>
+    internal bool UserInstall { get; init; }
 }
 
 /// <summary>A user command invocation to materialize (<c>USER</c>, ADR 0007, § 1).</summary>
@@ -101,7 +121,11 @@ internal sealed record CreateSlashCommandInput(
 /// <param name="Locale">The invoking user's locale.</param>
 /// <param name="Delivery">How the interaction reaches the bot.</param>
 internal sealed record CreateUserCommandInput(
-    string CommandName, ulong UserId, ulong ChannelId, ulong TargetUserId, string Locale, InteractionDelivery Delivery);
+    string CommandName, ulong UserId, ulong ChannelId, ulong TargetUserId, string Locale, InteractionDelivery Delivery)
+{
+    /// <summary>Gets whether the invoking user installed the application (<c>WithUserInstall()</c>, ADR 0007, amendment 07D).</summary>
+    internal bool UserInstall { get; init; }
+}
 
 /// <summary>A message command invocation to materialize (<c>MESSAGE</c>, ADR 0007, § 1); the channel is the message's.</summary>
 /// <param name="CommandName">The command name.</param>
@@ -110,7 +134,11 @@ internal sealed record CreateUserCommandInput(
 /// <param name="Locale">The invoking user's locale.</param>
 /// <param name="Delivery">How the interaction reaches the bot.</param>
 internal sealed record CreateMessageCommandInput(
-    string CommandName, ulong UserId, ulong TargetMessageId, string Locale, InteractionDelivery Delivery);
+    string CommandName, ulong UserId, ulong TargetMessageId, string Locale, InteractionDelivery Delivery)
+{
+    /// <summary>Gets whether the invoking user installed the application (<c>WithUserInstall()</c>, ADR 0007, amendment 07D).</summary>
+    internal bool UserInstall { get; init; }
+}
 
 /// <summary>An attachment of an attachment option, with its allocated ID.</summary>
 /// <param name="Id">The attachment ID.</param>
@@ -172,6 +200,15 @@ internal sealed record InteractionSnapshot(
     DateTimeOffset CreatedAt,
     long Ordinal)
 {
+    /// <summary>Gets the interaction context (<c>context</c>): <c>0</c> in a guild, <c>1</c> in a DM with the bot, <c>2</c> in a group DM.</summary>
+    internal required int Context { get; init; }
+
+    /// <summary>
+    /// Gets the installations that authorize the interaction, as written in <c>authorizing_integration_owners</c>: those of its place that its
+    /// command allows, or those of its message or opener that still hold. Fixed at creation, whatever the bot does afterwards.
+    /// </summary>
+    internal required InteractionOwners Owners { get; init; }
+
     /// <summary>
     /// Gets the message holding the component of a component interaction, or of the component that opened a submitted modal (callbacks 6 and 7
     /// act on it), or <see langword="null"/>.
@@ -498,6 +535,11 @@ internal enum InteractionWebhookRefusal
 
     /// <summary>A followup is sent after the interaction's channel left the state (amendment 07B, § 4, hypothesis): 404 <c>10003</c>.</summary>
     UnknownChannel,
+
+    /// <summary>
+    /// A sixth followup is created for an interaction only a user installation authorizes (ADR 0007, amendment 07D, § 4): 400 <c>40094</c>.
+    /// </summary>
+    FollowupLimitReached,
 
     /// <summary>
     /// The message is not one of the interaction (its original response or a followup), does not exist (any more, with its channel too), or the

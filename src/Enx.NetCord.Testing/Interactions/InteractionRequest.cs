@@ -38,6 +38,36 @@ public abstract class InteractionRequest
         return this;
     }
 
+    /// <summary>Gets whether the invoking user installed the application (<see cref="WithUserInstall"/>).</summary>
+    internal bool UserInstall { get; private set; }
+
+    /// <summary>
+    /// States that the invoking user installed the application to their account: that user installation authorizes the interaction, with the guild
+    /// installation where the bot is present. Required in a guild without the bot and in a group DM.
+    /// </summary>
+    /// <remarks>
+    /// A registered global command must allow the user installation in its <c>integration_types</c>. With the user installation alone, the
+    /// application's permissions derive from the invoking user's and at most five followup messages can be created.
+    /// </remarks>
+    /// <returns>This request.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The request is a component, authorized by the installation of its message, or the submission of a displayed modal, authorized like the
+    /// interaction that opened it.
+    /// </exception>
+    public InteractionRequest WithUserInstall()
+    {
+        if (UserInstallRefusal is { } refusal)
+        {
+            throw new InvalidOperationException(refusal);
+        }
+
+        UserInstall = true;
+        return this;
+    }
+
+    /// <summary>Gets why this request cannot state a user installation (its installations are inherited), or <see langword="null"/> when it can.</summary>
+    private protected virtual string? UserInstallRefusal => null;
+
     /// <summary>Creates the interaction, runs the handler with the NetCord object and returns the outcome.</summary>
     /// <remarks>
     /// The fake serializes the interaction as Discord sends it, NetCord reads it back with <c>Interaction.CreateFromJson</c>, then the

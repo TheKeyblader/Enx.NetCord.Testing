@@ -4,7 +4,7 @@
 > dans `State/`, les fichiers `Interactions.cs`, `FakeDiscordState.Interactions.cs`,
 > `FakeDiscordState.CommandInvocations.cs` et `FakeDiscordState.InteractionWebhooks.cs`. Tenu par l'`interactions-implementer`
 > ([règles](README.md)). Le « pourquoi » est dans l'[ADR 0007](../adr/0007-interaction-model.md)
-> (amendements 07B et 07C). Le harnais NetCord.Services est dans [`services.md`](services.md), la
+> (amendements 07B, 07C et 07D). Le harnais NetCord.Services est dans [`services.md`](services.md), la
 > livraison par la Gateway dans [`gateway.md`](gateway.md), le modèle d'état (dictionnaires de
 > messages, retrait d'un salon, verrou) dans [`state.md`](state.md), le pipeline REST dans
 > [`rest-pipeline.md`](rest-pipeline.md).
@@ -16,7 +16,7 @@
 > `Gateway` compris), la réponse initiale (route de
 > callback et entrée inline, 6 et 7 compris), les sept routes à jeton, `InteractionResult` (dont
 > `Requests`, les requêtes REST rattachées), `GetResult`, `WaitForAsync` (réveillé par l'état et par le
-> journal). Le reste est marqué « à implémenter (ID) » (voir « À implémenter »).
+> journal), et l'installation par l'utilisateur (`WithUserInstall()`, M2-13B). Le reste est marqué « à implémenter (ID) » (voir « À implémenter »).
 
 ## Types et fichiers
 
@@ -87,16 +87,17 @@ Sous le verrou et avant toute allocation ; chaque écart est une `InvalidOperati
 du test). `CreateSlashCommandInteraction` (commande et autocomplétion) :
 
 1. le fake a une identité de bot (`InteractionBotIdUnderLock`) ;
-2. le salon existe ; en guilde, le bot en est membre et le salon accepte des messages
-   (`ChannelTraits.IsMessageable`) ; un group DM est refusé (installation par l'utilisateur :
-   à implémenter, M2-13B) ;
+2. le salon existe ; une installation y autorise l'interaction (`ResolveInteractionChannelUnderLock` :
+   guilde dont le bot est membre, DM du bot, ou `WithUserInstall()` ; voir « Installation par
+   l'utilisateur », « Lieu de l'interaction ») ; en guilde, le salon accepte des messages
+   (`CheckMessageable`, `ChannelTraits.IsMessageable`) ;
 3. l'utilisateur existe, n'est pas le bot, est membre de la guilde (ou participant du DM) ;
 4. au plus 25 options, sans doublon de nom (l'option tapée d'une autocomplétion compte : la remplir
    aussi par un `With…` est un doublon) ; une autocomplétion a exactement une option `Focused` ;
 5. la commande contre les commandes visibles (`ResolveInvokedCommandUnderLock`, voir « Validation contre
    le registre ») : nom, chemin de sous-commande, options ;
 6. chaque option nomme une entité de ce contexte : utilisateur connu ; rôle de la guilde ; salon
-   de la guilde (en DM, le DM lui-même) ; un `Mentionable` est un utilisateur, sinon un rôle.
+   de la guilde (en DM ou group DM, ce salon lui-même) ; un `Mentionable` est un utilisateur, sinon un rôle.
 
 `CreateUserCommandInteraction` : 1, 2, 3, le nom contre les commandes visibles (5), puis la cible est un
 utilisateur connu du fake, quel qu'il soit (le bot et l'invocateur compris, membre de la guilde ou non,
@@ -111,7 +112,8 @@ nom contre les commandes visibles (5).
 existe (`_messages` ou `_ephemeralMessages`) ; son auteur est le bot (seuls les messages de
 l'application portent ses composants) ; un éphémère n'est cliqué que par son destinataire
 (`EphemeralRecipientUnderLock` : l'utilisateur de l'interaction dont il est la réponse ou un followup) ;
-2 et 3 sur **le salon du message** ; puis `FindMessageComponentUnderLock`, pour **tout** message (l'état
+le salon du message, avec les installations **héritées du message** à la place de celles du lieu
+(« Composants et modals »), et 3 ; puis `FindMessageComponentUnderLock`, pour **tout** message (l'état
 garde les composants de chacun, `[]` s'il n'en a aucun, seedé compris) : composant trouvé par
 `custom_id` à toute profondeur — rangées, conteneurs, sections (accessoire compris), labels — (sinon le
 message liste les `custom_id` du message, ou dit « it has no component » pour une liste vide), du type
@@ -129,7 +131,8 @@ messages d'erreur que les options.
 un `Modal` (callback 9 accepté), sinon `InvalidOperationException` ; utilisateur, salon et locale par
 défaut sont les siens ; `ModalSubmissions.FromModal` construit la soumission et la contrôle (ci-dessous) ;
 message source = celui de l'interaction d'origine s'il existe encore avec son salon. Modal du test :
-`ModalSubmissions.FromFields`, sans autre contrôle. Puis 2, 3 et la résolution des entités des champs ;
+`ModalSubmissions.FromFields`, sans autre contrôle. Puis 2 (modal affiché : installations héritées de
+l'interaction d'origine, `ResolveModalPlaceUnderLock`), 3 et la résolution des entités des champs ;
 chaque fichier d'un `FileUpload` devient une option `Attachment` nommée par son champ, allouée par le
 commit.
 
@@ -179,24 +182,31 @@ pose le jeton, indexe l'entité par ID et par jeton et publie `InteractionCreate
 
 ### Validation contre le registre
 
-`ResolveInvokedCommandUnderLock(type, nom, groupe, sous-commande, options, autocomplétion, salon, guilde)`
+`ResolveInvokedCommandUnderLock(type, nom, groupe, sous-commande, options, autocomplétion, salon, guilde, lieu)`
 (`State/FakeDiscordState.CommandInvocations.cs`, M2-11, ADR 0007 § 1), appelée par les trois créations de
 commande sous le verrou, après le salon et l'invocateur et **avant** la résolution des entités : un nom
 mal écrit est signalé avant une entité absente. Elle rend la `CommandEntity` résolue, ou `null` (*ad hoc*).
 Chaque écart lève `InvalidOperationException`, rien n'est alloué ni publié.
 
-**Commandes visibles** (`VisibleCommandsUnderLock`) : celles de la guilde du salon (aucune en DM), puis les
-globales que ce contexte peut utiliser (`IsGlobalCommandUsable`) et qu'aucune commande de la guilde de même
-type et nom ne masque (la guilde prime, UR-049). Une globale est utilisable en guilde si ses `contexts`
-contiennent `GUILD` (0), en DM avec le bot si elles contiennent `BOT_DM` (1) **et** que `dm_permission`
-n'est pas `false` (déprécié mais documenté). `contexts` absent à la création vaut `[0, 1, 2]`
-(`CommandValidators`). Toutes les commandes comptent, quel que soit leur type (entry point compris).
+**Commandes visibles** (`VisibleCommandsUnderLock`) : celles de la guilde du salon si le bot en est membre
+(`CommandGuildOf` ; aucune en DM ni en group DM, ni pour une guilde quittée, dont les commandes restent au
+registre), puis les globales que ce lieu peut utiliser (`IsGlobalCommandUsable`) et qu'aucune commande de la
+guilde de même type et nom ne masque (la guilde prime, UR-049). Une globale est utilisable si :
+
+- ses `contexts` contiennent celui du lieu (`IsContextAllowed`) : `GUILD` (0), `BOT_DM` (1) — **et**
+  `dm_permission` n'est pas `false` (déprécié mais documenté) —, `PRIVATE_CHANNEL` (2) dans un group DM ;
+- ses `integration_types` contiennent une installation du lieu : `GUILD_INSTALL` (0) ou `USER_INSTALL` (1)
+  (« Installation par l'utilisateur »).
+
+`contexts` absent à la création vaut `[0, 1, 2]`, `integration_types` absent `[0]` (`CommandValidators`) : une
+commande enregistrée sans `integration_types` n'est pas utilisable par une installation utilisateur. Toutes les commandes comptent, quel que soit leur type (entry point compris).
 
 Ordre des contrôles et messages (extraits) :
 
 | Ordre | Écart | Message |
 | --- | --- | --- |
-| 1 | commande globale de ce nom et type, non utilisable ici | « The global slash command '/x' cannot be used in the guild G: its contexts [1] do not include GUILD (0). » ; en DM : « … do not include BOT_DM (1), or its dm_permission is false. » |
+| 1 | commande globale de ce nom et type, `contexts` sans celui du lieu (`UnusableGlobalCommandMessage`) | « The global slash command '/x' cannot be used in the guild G: its contexts [1] do not include GUILD (0). » ; en DM : « … in the DM channel C: its contexts [0] do not include BOT_DM (1), or its dm_permission is false. » ; group DM : « … in the group DM C: its contexts [0, 1] do not include PRIVATE_CHANNEL (2). » |
+| 1 bis | puis `integration_types` sans installation du lieu | guilde sans le bot : « … cannot be used in the guild G, which the bot is not a member of: its integration_types [0] do not include USER_INSTALL (1). » ; group DM : « … in the group DM C: its integration_types [0] do not include USER_INSTALL (1). » ; guilde ou DM du bot, sans `WithUserInstall()` : « … cannot be used without a user installation: its integration_types [1] do not include GUILD_INSTALL (0). Call WithUserInstall() on the request. » |
 | 2 | aucune commande de ce nom et type, alors qu'**au moins une** commande est visible | « The slash command '/x' is not one of the commands visible in the channel C: slash command '/ping', user command 'Inspect'. Register it (…) » |
 | 2 bis | aucune commande visible | *ad hoc* : `null`, seuls les contrôles structurels s'appliquent |
 | 3 | chemin (slash) : commande à sous-commandes invoquée seule ; sous-commande ou groupe inconnu ; groupe nommé comme sous-commande ; sous-commande d'une commande qui n'en a pas | « The slash command '/config' has subcommands: it cannot be invoked alone. Name one of 'config show', 'config roles add'. », « … has no subcommand 'hide'. Name one of … », « 'roles' is a subcommand group of … », « … has no subcommand: invoke it as 'ping'. » |
@@ -212,7 +222,7 @@ Les contrôles 8 à 10 s'appliquent aux options remplies, autocomplétion compri
 n'envoie que des saisies qui passent sa validation, `application-commands.mdx`) ; la saisie partielle de
 l'option tapée n'est jugée que par son type. Une commande `USER` ou `MESSAGE` n'a que les contrôles 1 et 2.
 Non contrôlés : `file_types` d'une option `ATTACHMENT` (filtre du client par extension),
-`default_member_permissions` et permissions de commandes, `integration_types`, `nsfw` (voir « À implémenter »).
+`default_member_permissions` et permissions de commandes, `nsfw` (voir « À implémenter »).
 
 ### Permissions
 
@@ -220,8 +230,25 @@ Non contrôlés : `file_types` d'une option `ATTACHMENT` (filtre du client par e
 `BasePermissionsUnderLock(guild, member)` est l'OR de `@everyone` et des rôles du membre, sans
 permission implicite (ce que rend `/users/@me/guilds`). `PermissionsUnderLock(guild, member)` y
 ajoute le propriétaire stocké et `ADMINISTRATOR` ⇒ `AllPermissions` ; elle sert `member.permissions`,
-`app_permissions` et les `permissions` des salons partiels de `resolved`. En DM avec le bot :
-`BotDmPermissions`. Les overwrites de salon (M4-REST-05) s'ajouteront dans ce fichier.
+`app_permissions` et les `permissions` des salons partiels de `resolved`. Les overwrites de salon
+(M4-REST-05) s'ajouteront dans ce fichier.
+
+`InvocationPermissionsUnderLock(channel, guild, member, owners, botId)` rend le couple (invocateur,
+application) d'une interaction. La règle suit les **clés écrites** (`InteractionSnapshot.Owners`, après
+réduction par la commande ou par l'héritage), pas l'adhésion du bot :
+
+| Clés | Invocateur (`member.permissions`, `permissions` des salons) | `app_permissions` (racine et salons) |
+| --- | --- | --- |
+| `"0"` présente, en guilde | `PermissionsUnderLock(guild, member)` | celles du bot, toujours membre (invariant de « Composants et modals ») |
+| `"1"` seule, en guilde (guilde sans le bot, ou commande `integration_types: [1]` dans une guilde du bot) | idem | celles de l'invocateur `& ResponsePermissions` (UR-125) |
+| DM du bot, quelles que soient les clés | `BotDmPermissions` | `BotDmPermissions` |
+| group DM | `PrivateChannelPermissions` | `PrivateChannelPermissions` |
+
+« L'invocateur » est l'utilisateur de **cette** interaction : pour un composant, celui qui clique, pas celui dont
+l'installation autorise. `BotDmPermissions` et `ResponsePermissions` valent `ATTACH_FILES | EMBED_LINKS |
+MENTION_EVERYONE | USE_EXTERNAL_EMOJIS` (442368, la valeur de l'exemple du tutoriel
+`developing-a-user-installable-app.mdx`) ; `PrivateChannelPermissions` vaut `ATTACH_FILES | EMBED_LINKS |
+MENTION_EVERYONE` (180224).
 
 ## Payload unique
 
@@ -240,12 +267,13 @@ les champs viennent de l'état :
 | `data.options[].focused` | `true` sur l'option tapée d'une autocomplétion, **omis** ailleurs ; sa `value` est la saisie, **chaîne JSON quel que soit le type** (hypothèse : l'exemple des docs ne montre qu'une chaîne) |
 | `data.resolved` | utilisateurs, membres (avec permissions), rôles, salons (permissions de l'invocateur et de l'application), pièces jointes, chacun une fois, dans l'ordre de première mention ; cible d'une commande `USER` (utilisateur, membre) ou `MESSAGE` (`messages`) |
 | `guild_id`, `guild`, `guild_locale` | guilde du salon : `id`, `features: []`, `locale` = `preferred_locale` |
-| `channel`, `channel_id` | salon partiel ; en DM sans `name` ni permissions, avec `recipients` ; un salon résolu n'en a pas |
-| `member` ou `user` | membre (avec `permissions`) en guilde ; `user` en DM |
-| `app_permissions` | permissions de l'application ; `BotDmPermissions` en DM |
+| `channel`, `channel_id` | salon partiel ; en DM sans `name` ni permissions, avec `recipients` ; group DM (type 3) : idem, plus `name`, `icon`, `owner_id`, `application_id` et `managed`, chacun **omis** s'il est nul (`GET /channels/{channel_id}` écrit `null`), `recipients` sans le bot ; un salon résolu n'a pas de `recipients` |
+| `member` ou `user` | membre (avec `permissions`) en guilde, bot membre ou non (NetCord déréférence `member` dès que `guild_id` est présent) ; `user` en DM et group DM |
+| `app_permissions` | permissions de l'application (« Permissions ») |
 | `locale` | celle de la requête, `en-US` par défaut |
 | `entitlements` | `[]`, toujours présent (M4-REST-09) |
-| `authorizing_integration_owners`, `context` | `{"0": guild_id}` et `0` en guilde ; `{"0": "0"}` et `1` en DM |
+| `authorizing_integration_owners` | `InteractionWire.ToOwners(InteractionSnapshot.Owners)` : `"0"` = `GuildInstall` (la guilde, ou `"0"` en DM du bot), `"1"` = `UserInstall`, chacune écrite si elle est non nulle |
+| `context` | `InteractionSnapshot.Context` : `0` en guilde, `1` en DM du bot, `2` en group DM |
 | `attachment_size_limit` | 20 Mio : `InteractionWire.AttachmentSizeLimit` = `MessageFormReaders.MaxFileSize`, la limite par fichier que le fake applique à tout téléversement (« Limites d'envoi ») ; `reference.mdx` (« Uploading Files ») la calcule comme le maximum de la limite par défaut et des limites Nitro et de boost, non modélisées |
 
 Une pièce jointe d'option ou de `FileUpload` a des URLs déterministes fictives
@@ -343,7 +371,8 @@ reproduit les deux :
   `presences`, `threads`… vides. Aucune projection propre aux interactions : un champ ajouté au
   `GUILD_CREATE` arrive aussi dans `Interaction.Guild`.
 - **Transport `Http`** : `null`.
-- **DM**, ou guilde disparue ou quittée par le bot entre le commit et la projection : `null`.
+- **DM, group DM, guilde dont le bot n'est pas membre** (installation par l'utilisateur, ou bot parti entre le
+  commit et la projection), guilde disparue : `null`.
 
 La voie directe ne connaît pas de session : la forme suit les défauts de NetCord, pas les intents d'un
 `GatewayClient` éventuel du test (celui du harnais Services n'est jamais démarré). La projection n'est pas
@@ -485,6 +514,7 @@ dans cet ordre :
 | 3 | `NotAcknowledged` | pas de réponse initiale | 404 `10015` |
 | 4 | `UnknownChannel` | followup : salon disparu, **avant** le message en attente d'un `defer` | 404 `10003` |
 | 4 | `UnknownMessage` | message qui n'est ni la réponse originale ni un followup de cette interaction, ou disparu (salon compris), ou callback sans message (8, 9, 12) | 404 `10008` (UR-043, UR-053) |
+| 5 | `FollowupLimitReached` | followup d'une interaction à clé `"1"` seule (`Owners.GuildInstall` nul) qui en a déjà créé `MaxUserInstallFollowups` (5) ; après la branche qui complète un `defer`, avant toute allocation | 400 `40094` « This interaction has hit the maximum number of follow up messages » (UR-126) |
 | 5 | `EmptyMessage` | édition qui touche au contenu, aux embeds ou aux pièces et laisserait le message sans contenu, embed, pièce ni composant (`WouldBeEmpty`) : les composants comptés sont ceux envoyés (`components` non vide, ou un sondage, ne refuse jamais ; `components: []` les retire), sinon ceux que le message garde | 400 `50006` (à confirmer, UR-091) |
 
 - **Followup** : `wait` toujours vrai (le message est rendu quelle que soit la query) ; `thread_id`, `username` et `avatar_url` ignorés
@@ -492,6 +522,10 @@ dans cet ordre :
   il **édite** ce message (contenu forcé, drapeau éphémère ignoré) et ne crée rien. Sinon un message
   du bot au type de la réponse originale, éphémère (drapeau 64) rangé hors du salon ; son ID entre
   dans `FollowupIds` ; fait `MessageCreated`.
+- **Limite de cinq** : `FollowupIds.Count` suffit. Il garde l'ID d'un followup supprimé (qui compte donc
+  encore) et n'a pas le premier followup d'un `defer` (il édite). Elle se juge sur les clés écrites à la création
+  de l'interaction, que le départ du bot ne révise pas. Un refus se lit dans `InteractionResult.Requests`, pas
+  dans `RejectedCallbacks` ; éditions, suppressions et `@original` ne sont pas limitées.
 - **Édition** (`ApplyInteractionEditUnderLock`) : champs absents inchangés (composants compris),
   pièces réglées avant les embeds (réécriture `attachment://`, voir plus haut), état éphémère immuable,
   `LOADING` retiré, `edited_timestamp`, fait `MessageEdited`.
@@ -637,7 +671,8 @@ Aucun ne change une décision.
 | `WithLocale` sur les types dérivés | `SlashCommandRequest`, `ModalSubmitRequest` | livré pour les deux ; les requêtes de composant rendent `InteractionRequest` (`WithLocale` de base) |
 | contrôle de composant « désactivé ou d'un autre type » (§ 1) | toujours | conforme : sur tout message (routes de salon, interactions, seed), à toute profondeur d'un message V2 |
 | contenu du callback 7 (§ 5, « contenu dépendant de l'état ») | l'ADR ne liste aucun refus pour une pièce jointe « conservée » que le message n'a pas | **non livré** : la roadmap (M2-05) demandait ce refus ; le fake **ignore** l'ID inconnu, comme les éditions par salon et par jeton (une seule règle pour les trois éditions) ; seul le message vidé est refusé (`50006`). À confirmer (UR-091) |
-| Validation contre le registre (§ 1) | « sans commande visible, la commande est *ad hoc* » ; options, types, requises, choix, bornes | livrée (M2-11). « Sans commande visible » est lu au sens strict : **aucune** commande visible, tous types confondus (une commande d'un autre type rend le nom inconnu ; une commande de la guilde A invoquée dans la guilde B sans commande est *ad hoc*) : à revoir (UR-101) ; une globale enregistrée mais inutilisable dans ce contexte (`contexts`, `dm_permission`) est refusée avec un message propre plutôt que comptée comme absente (UR-102) ; ajouts hors de la liste de l'ADR : chemin de sous-commande, `channel_types`, `autocomplete` de l'option tapée, `data.guild_id` ; non appliqués : `default_member_permissions`, permissions de commandes, `nsfw` (M2-11B), `integration_types` (M2-13B, amendement 07D) : à revoir (UR-102) |
+| Validation contre le registre (§ 1) | « sans commande visible, la commande est *ad hoc* » ; options, types, requises, choix, bornes | livrée (M2-11). « Sans commande visible » est lu au sens strict : **aucune** commande visible, tous types confondus (une commande d'un autre type rend le nom inconnu ; une commande de la guilde A invoquée dans la guilde B sans commande est *ad hoc*) : à revoir (UR-101) ; une globale enregistrée mais inutilisable dans ce contexte (`contexts`, `dm_permission`) est refusée avec un message propre plutôt que comptée comme absente (UR-102) ; ajouts hors de la liste de l'ADR : chemin de sous-commande, `channel_types`, `autocomplete` de l'option tapée, `data.guild_id` ; non appliqués : `default_member_permissions`, permissions de commandes, `nsfw` (M2-11B) : à revoir (UR-102) |
+| `interaction_metadata.authorizing_integration_owners` d'un message (amendement 07D) | les clés de l'interaction | l'état les garde (`InteractionMetadataValue.Owners`), mais `MessageWire.ToMetadata` n'écrit encore que la clé `"0"`, par la propriété de transition `InteractionMetadataValue.GuildId` : `{"0": "0"}` pour un message à clé `"1"` seule. **À implémenter (M2-13B2)** : `InteractionWire.ToOwners(metadata.Owners)`, puis supprimer `GuildId` |
 
 ## Hypothèses et observations
 
@@ -688,19 +723,21 @@ Aucun ne change une décision.
   administrateur toujours admis ; masquant
   une commande à l'invocateur ⇒ `InvalidOperationException` dans `ResolveInvokedCommandUnderLock` ; `nsfw`
   (salon age-restricted).
-- **M2-13B** : installation par l'utilisateur (`WithUserInstall()`, `integration_types`, contexte
-  `PRIVATE_CHANNEL`, limite de cinq followups) : voir « À implémenter (M2-13B) » ci-dessous.
+- **M2-13B2** : clés d'installation dans `interaction_metadata` des messages (`MessageWire.ToMetadata`) : voir
+  « Écarts entre le code et l'ADR 0007 ».
+- **M2-13C, M2-13D, M2-13E** : ce que l'installation par l'utilisateur ne modélise pas (fin de la section
+  suivante).
 - **M3-08** : `DispatchAsync` terminal d'`InteractionRequest` ; **M5-02** : voie HTTP signée ;
   les deux atteignent l'état par `Materialize`, l'entrée inline et la photographie ; le
   rattachement du package Hosting à ces opérations internes est décidé par M5-ADR-10.
 
-### À implémenter (M2-13B) : installation par l'utilisateur
+## Installation par l'utilisateur
 
-Décision : [amendement 07D de l'ADR 0007](../adr/0007-interaction-model.md#amendement-07d--installation-par-lutilisateur-et-contexte-private_channel).
-Modèle d'état : [`state.md`](state.md), « À implémenter (M2-13B) : installations d'une interaction ». Rien
-n'est livré : jusqu'à cette tâche, les refus et le payload décrits plus haut restent ceux du code.
+Décision : [amendement 07D de l'ADR 0007](../adr/0007-interaction-model.md#amendement-07d--installation-par-lutilisateur-et-contexte-private_channel)
+(M2-13B). Modèle d'état : [`state.md`](state.md), « Installations d'une interaction ». Les effets sur les
+commandes visibles, les permissions, le payload et les followups sont décrits dans leurs sections.
 
-#### Requête (`Interactions/`)
+### Requête
 
 - `InteractionRequest.WithUserInstall()` pose un drapeau interne `UserInstall` (`bool`) et rend la requête ;
   elle n'a pas d'argument, donc pas d'`ArgumentException`. `SlashCommandRequest` et `ModalSubmitRequest` la
@@ -708,7 +745,7 @@ n'est livré : jusqu'à cette tâche, les refus et le payload décrits plus haut
   **copie** le drapeau avec les options et la locale ; l'appeler ensuite sur l'`AutocompleteRequest` rendu est
   permis aussi. Un second appel est sans effet.
 - Deux requêtes la refusent **à l'appel**, par `InvalidOperationException` (la requête sait ce qu'elle est, sans
-  lire l'état) ; le contrôle passe par un membre `private protected virtual` de la base :
+  lire l'état) ; le message est celui de `UserInstallRefusal`, `private protected virtual`, nul par défaut :
 
   | Requête | Message |
   | --- | --- |
@@ -719,12 +756,13 @@ n'est livré : jusqu'à cette tâche, les refus et le payload décrits plus haut
   `CreateMessageCommandInput.UserInstall` et `CreateModalSubmitInput.UserInstall` (lu pour un modal du test
   seulement). `CreateComponentInput` n'en a pas.
 
-#### Lieu de l'interaction
+### Lieu de l'interaction
 
-`ResolveInteractionChannelUnderLock(channelId, botId, userInstall)` rend, avec le salon et la guilde, le
-**lieu** (`InteractionPlace` : `Context` et `InteractionOwners`, types dans `state.md`) :
+`ResolveInteractionChannelUnderLock(channelId, botId, installer)` (`State/FakeDiscordState.Interactions.cs`)
+rend, avec le salon et la guilde, le **lieu** (`InteractionPlace` : `Context` et `InteractionOwners`, types dans
+`state.md`). `installer` est l'invocateur si la requête a `WithUserInstall()`, sinon `null` :
 
-| Salon | Bot | `userInstall` | `Context` | `Owners.GuildInstall` | `Owners.UserInstall` |
+| Salon | Bot | `WithUserInstall()` | `Context` | `Owners.GuildInstall` | `Owners.UserInstall` |
 | --- | --- | --- | --- | --- | --- |
 | de guilde | membre | non | 0 | ID de la guilde | — |
 | de guilde | membre | oui | 0 | ID de la guilde | invocateur |
@@ -738,7 +776,7 @@ n'est livré : jusqu'à cette tâche, les refus et le payload décrits plus haut
 `Context` porte les valeurs de Discord ; NetCord les nomme `InteractionContextType.Guild` (0),
 `BotDMChannel` (1, `BOT_DM`) et `DMChannel` (2, `PRIVATE_CHANNEL`).
 
-Les deux refus gardent leur place (avant l'invocateur) et changent de message :
+Les deux refus passent avant le contrôle de l'invocateur :
 
 - guilde sans le bot : « The channel {id} belongs to the guild {guild}, which the bot is not a member of: Discord
   only delivers this interaction to an application the user installed. Seed the guild with the bot, add it with
@@ -746,39 +784,23 @@ Les deux refus gardent leur place (avant l'invocateur) et changent de message :
 - group DM : « The channel {id} is a group DM: only an application the user installed receives interactions
   there. Call WithUserInstall() on the request. ».
 
-`IsMessageable` reste contrôlé dans toute guilde ; `ResolveInvokerUnderLock` ne change pas (membre de la guilde,
-ou participant du salon privé). Le lieu dit les installations **possibles** ; les clés écrites sont réduites par
-la commande (ci-dessous).
+`IsMessageable` est contrôlé dans toute guilde ; l'invocateur est membre de la guilde, ou participant du salon
+privé, bot présent ou non. Le lieu dit les installations **possibles** ; la commande réduit les clés écrites.
 
-#### Commandes visibles (`State/FakeDiscordState.CommandInvocations.cs`)
+### Clés écrites d'une commande
 
-- `IsGlobalCommandUsable(definition, place)` : `place.Context` figure dans `definition.Contexts` (avec
-  `DmPermission` pour le contexte 1, comme aujourd'hui) **et** `definition.IntegrationTypes` contient une
-  installation du lieu (0 si `GuildInstall` est non nul, 1 si `UserInstall` l'est). Constante à ajouter :
-  `PrivateChannelInteractionContext = 2`.
-- `VisibleCommandsUnderLock(guild, place)` et `FindRegisteredCommandUnderLock` : les commandes de la guilde ne
-  comptent que si le bot en est membre (une commande de guilde restée au registre après son départ n'est ni
-  visible ni résolue) ; puis les globales utilisables. Dans un group DM, comme en DM : aucune commande de guilde.
-- Contrôle 1 de « Ordre des contrôles et messages » : `contexts` d'abord (messages actuels), puis
-  `integration_types`. Messages nouveaux (« slash command '/x' » = `CommandLabel`) :
+`WrittenOwners(place.Owners, command)` (`State/FakeDiscordState.CommandInvocations.cs`) donne
+`InteractionSnapshot.Owners` : globale résolue ⇒ installations du lieu ∩ `IntegrationTypes` ; commande de
+guilde ⇒ `GuildInstall` seul, même avec `WithUserInstall()` (UR-125) ; *ad hoc* ⇒ le lieu tel quel. Jamais
+vide : `ResolveInvokedCommandUnderLock` a refusé la commande (contrôle 1 bis).
 
-  | Écart | Message |
-  | --- | --- |
-  | group DM, `contexts` sans 2 | « The global slash command '/x' cannot be used in the group DM C: its contexts [0, 1] do not include PRIVATE_CHANNEL (2). » |
-  | lieu sans installation de guilde, `integration_types` sans 1 | « The global slash command '/x' cannot be used in the guild G, which the bot is not a member of: its integration_types [0] do not include USER_INSTALL (1). » ; group DM : « … in the group DM C: its integration_types [0] do not include USER_INSTALL (1). » |
-  | requête sans `WithUserInstall()`, `integration_types` sans 0 | « The global slash command '/x' cannot be used without a user installation: its integration_types [1] do not include GUILD_INSTALL (0). Call WithUserInstall() on the request. » |
+Avec NetCord.Services, une commande s'ouvre à l'installation utilisateur par
+`[SlashCommand(…, IntegrationTypes = [ApplicationIntegrationType.UserInstall], Contexts = […])]`, ou
+`ApplicationCommandServiceConfiguration.DefaultIntegrationTypes`.
 
-- Clés écrites (`InteractionSnapshot.Owners`) : globale résolue ⇒ installations du lieu ∩ `IntegrationTypes` ;
-  commande de guilde ⇒ `GuildInstall` seul ; *ad hoc* ⇒ le lieu tel quel. Jamais vide (sinon le contrôle 1 a
-  refusé).
-- Le défaut `integration_types: [0]` de `CommandValidators` ne change pas : une commande que le bot enregistre sans
-  le champ n'est pas utilisable par une installation utilisateur. Avec NetCord.Services :
-  `[SlashCommand(…, IntegrationTypes = [ApplicationIntegrationType.UserInstall], Contexts = […])]`, ou
-  `ApplicationCommandServiceConfiguration.DefaultIntegrationTypes`.
+### Composants et modals
 
-#### Composants et modals (`State/FakeDiscordState.ComponentInteractions.cs`)
-
-Un composant et un modal affiché **héritent** leurs clés, puis les **réduisent** à ce qui vaut encore à la
+(`State/FakeDiscordState.ComponentInteractions.cs`.) Un composant et un modal affiché **héritent** leurs clés, puis les **réduisent** à ce qui vaut encore à la
 création de la nouvelle interaction. Les deux passent par la même fonction (`InheritedOwnersUnderLock(inherited,
 guild, botId)`), dans cet ordre :
 
@@ -790,8 +812,7 @@ guild, botId)`), dans cet ordre :
    `null` (`guild.RemoveMember(discord.ApplicationId)` est public : le bot peut être parti depuis). La clé `"0"`
    du DM du bot et `UserInstall` ne sont jamais retirés ; aucune clé n'est ajoutée (un bot arrivé depuis ne
    donne pas `"0"` à un message qui ne l'avait pas) ;
-3. refus local, à la place du refus « guilde sans le bot » ou « group DM » d'aujourd'hui (avant l'invocateur),
-   s'il ne reste **aucune** clé :
+3. refus local, avant le contrôle de l'invocateur, s'il ne reste **aucune** clé :
 
    | Requête | Lieu | Message |
    | --- | --- | --- |
@@ -801,7 +822,7 @@ guild, botId)`), dans cet ordre :
 
 `Context` vient du salon dans les deux cas (0, 1 ou 2), pas de l'interaction d'origine. `Owners` de la nouvelle
 interaction sont les clés réduites : l'invariant « la clé `"0"` d'une guilde n'est écrite que si le bot en est
-membre à la création de l'interaction » vaut donc pour toute interaction, et « Permissions » ci-dessous ne lit
+membre à la création de l'interaction » vaut donc pour toute interaction, et « Permissions » ne lit
 jamais l'adhésion d'un bot absent. Les clés du **message** et de l'interaction d'origine ne sont pas réécrites
 (`interaction_metadata` reste figé).
 
@@ -810,70 +831,21 @@ jamais l'adhésion d'un bot absent. Les clés du **message** et de l'interaction
 - `CreateModalSubmitInteraction` : modal affiché ⇒ ci-dessus ; modal du test ⇒ le lieu tel quel
   (`ResolveInteractionChannelUnderLock`), avec `CreateModalSubmitInput.UserInstall`.
 
-#### Permissions (`State/FakeDiscordState.Permissions.cs`, `InvocationPermissionsUnderLock`)
+### Voies et harnais
 
-La règle suit les **clés écrites** (`InteractionSnapshot.Owners`, après réduction par la commande ou par
-l'héritage), pas l'adhésion du bot :
-
-| Clés | Invocateur (`member.permissions`, `permissions` des salons résolus) | `app_permissions` (racine et salons résolus) |
-| --- | --- | --- |
-| `"0"` présente, en guilde | inchangé | celles du bot (inchangé ; le bot est membre, invariant de « Composants et modals ») |
-| `"1"` seule, en guilde (guilde sans le bot, ou commande `integration_types: [1]` dans une guilde du bot) | `PermissionsUnderLock(guild, member)` | celles de l'invocateur `& ResponsePermissions` |
-| DM du bot, quelles que soient les clés | `BotDmPermissions` (inchangé) | `BotDmPermissions` (inchangé) |
-| group DM | `PrivateChannelPermissions` | `PrivateChannelPermissions` |
-
-« L'invocateur » est l'utilisateur de **cette** interaction : pour un composant, celui qui clique, pas celui dont
-l'installation autorise (la clé `"1"`). C'est une hypothèse (tableau ci-dessous) : les docs ne disent pas de qui
-`app_permissions` dérive quand les deux diffèrent.
-
-`ResponsePermissions` = `ATTACH_FILES | EMBED_LINKS | MENTION_EVERYONE | USE_EXTERNAL_EMOJIS` (442368, la valeur
-de `BotDmPermissions` ; c'est celle de l'exemple du tutoriel `developing-a-user-installable-app.mdx`, « Sample
-interaction payload » : `{"1": …}`, `context: 1`, `"app_permissions": "442368"`) ; `PrivateChannelPermissions` =
-`ATTACH_FILES | EMBED_LINKS | MENTION_EVERYONE` (180224).
-
-#### Payload (`InteractionWire`) et `Interaction.Guild`
-
-- `authorizing_integration_owners` : `"0"` = `Owners.GuildInstall` (l'ID, ou `"0"` en DM du bot) et `"1"` =
-  `Owners.UserInstall`, chacune écrite si elle est non nulle ; `context` = `InteractionSnapshot.Context`. Plus
-  aucun des deux ne se déduit de `guild`.
-- Guilde sans le bot : `guild_id`, `guild`, `guild_locale`, `member` comme aujourd'hui (NetCord déréférence
-  `member` dès que `guild_id` est présent).
-- Group DM : `user` ; `channel` partiel de type 3 avec `recipients` (sans le bot, comme l'état les garde) et les
-  champs que `GET /channels/{channel_id}` rend pour ce salon (`name`, `icon`, `owner_id`, `application_id`,
-  `managed`, `flags`, `last_message_id`, `last_pin_timestamp`) ; ni `permissions` ni `app_permissions`. Une
-  option `CHANNEL` n'y vise que ce salon, comme en DM.
-- `FakeDiscordInteractions.CachedGuild` ne change pas : `ProjectInteractionGuild` rend déjà `null` quand le bot
-  n'est pas membre, donc `Interaction.Guild` vaut `null` dans les deux transports pour une guilde sans le bot.
-
-#### Followups (`State/FakeDiscordState.InteractionWebhooks.cs`)
-
-`CreateInteractionFollowup` gagne un refus `InteractionWebhookRefusal.FollowupLimitReached`, traduit par
-`WebhookRoutes.ToError` en `DiscordError.FollowupLimitReached()` : **400 `40094`** « This interaction has hit the
-maximum number of follow up messages » (`opcodes-and-status-codes.mdx`).
-
-- Condition : `Owners.GuildInstall` est nul (clé `"1"` seule) et `FollowupIds.Count` vaut déjà
-  `MaxUserInstallFollowups` (5). `FollowupIds` garde l'ID d'un followup supprimé et n'a pas le premier followup
-  d'un `defer` (il édite) : les deux règles de l'amendement en découlent sans compteur de plus. Les clés d'une
-  interaction existante ne sont pas révisées quand le bot quitte la guilde : la limite se juge sur les clés
-  écrites à sa création.
-- Place dans « Routes à jeton » : après `UnknownChannel` (ordre 4) et après la branche qui édite le message en
-  chargement, avant toute allocation ; `50035`, `50006` et `40005` du corps restent avant l'état.
-- Un followup refusé n'entre pas dans `RejectedCallbacks` (ce n'est pas une réponse initiale) : il se lit dans
-  `InteractionResult.Requests`. Éditions, suppressions et `@original` ne sont pas limitées.
-
-#### Voies et harnais
-
-- **M3-08** : le fait `InteractionCreated` de voie `Gateway` devient `INTERACTION_CREATE` même si le bot n'est
+- **À implémenter (M3-08)** : le fait `InteractionCreated` de voie `Gateway` devient `INTERACTION_CREATE` même si le bot n'est
   pas membre de la guilde (le filtre d'adhésion de [`gateway.md`](gateway.md) ne s'y applique pas) ; shard de
   `guild_id` s'il est présent, sinon 0. **M5-02** : rien de propre.
-- **Messages d'une guilde sans le bot** : rien à écrire dans `Gateway/`. Un message public y est un fait de
+- **Messages d'une guilde sans le bot** : rien de propre dans `Gateway/`. Un message public y est un fait de
   guilde, que le filtre d'adhésion écarte ; un éphémère est traduit sans guilde (amendement 07B, § 2) et passe
   donc au bot sous `DIRECT_MESSAGES`, comme tout éphémère ([`gateway.md`](gateway.md), « Messages »).
-- Harnais Services : aucun changement, `bot.ExecuteAsync(request)` reçoit la requête avec son drapeau
-  ([`services.md`](services.md)). Un test du harnais suffit (commande à `IntegrationTypes = [UserInstall]`,
-  guilde sans le bot, `context.Guild` `null`).
+- Harnais Services : `bot.ExecuteAsync(request)` reçoit la requête avec son drapeau
+  ([`services.md`](services.md)) ; dans une guilde sans le bot, `Context.Guild` vaut `null`.
 
-#### Hypothèses à consigner (points utilisateur du rapport de M2-13, UR à attribuer)
+### Hypothèses de l'installation par l'utilisateur
+
+À confirmer (UR-125) pour le payload, les clés et les permissions ; UR-126 pour `40094` ; UR-127 pour ce que le
+bot voit hors de ses guildes.
 
 | Point | Statut |
 | --- | --- |
@@ -896,37 +868,20 @@ Non modélisé (amendement 07D, « Conséquences ») : guilde où l'application 
 privé sans le bot (M2-13D), éphémère forcé sans `USE_EXTERNAL_APPS` (M2-13E ; `DefaultEveryonePermissions` n'a pas
 ce bit aujourd'hui).
 
-#### Tests et parité
+### Tests
 
-- `tests/…/Interactions/UserInstallInteractionTests` : chaque ligne du tableau « Lieu » pour une commande slash
-  (payload brut et `Interaction` de NetCord : `AuthorizingIntegrationOwners`, `Context`, `AppPermissions`,
-  `Guild`, `User` de type `GuildInteractionUser` en guilde) ; commandes `USER` et `MESSAGE`, autocomplétion
-  (drapeau copié) ; les deux refus locaux et leurs messages ; refus de `WithUserInstall()` sur un composant et un
-  modal affiché ; bouton cliqué par un tiers sur la réponse d'une commande à clé `"1"` (`app_permissions` de celui
-  qui clique) ; modal affiché puis soumis ; `interaction_metadata.authorizing_integration_owners` des messages
-  (routes à jeton, `GET` de salon dans une guilde du bot).
-- **Départ du bot** (`guild.RemoveMember(discord.ApplicationId)` entre les deux gestes), dans la même classe :
-  1. composant : un message à `{"0": guilde, "1": alice}` ⇒ le clic est livré avec `{"1": alice}` seule,
-     `app_permissions` réduit de celui qui clique, `Interaction.Guild` `null`, sans exception ; un message à
-     `{"0": guilde}` seule ⇒ refus local (message du tableau) ;
-  2. modal affiché : ouvert par une interaction à `{"0": guilde, "1": alice}` ⇒ `ModalSubmit(opened)` livré avec
-     `{"1": alice}` seule ; ouvert par une interaction à `{"0": guilde}` seule ⇒ refus local.
-- `CommandRegistryValidationTests` : `integration_types` `[0]`, `[1]`, `[0, 1]` par lieu, `contexts` sans 2 en
-  group DM, clés réduites par la commande (dont une globale `[1]` dans une guilde du bot : `{"1"}` seule et
-  `app_permissions` de l'invocateur réduit), commande de guilde invisible sans le bot ; test à créer : une
-  globale `integration_types: [1]` invoquée sans `WithUserInstall()` ⇒ refus local (troisième message du tableau).
-- `tests/…/Rest/Interactions/` : sixième followup ⇒ `40094` (clé `"1"` seule), accepté avec la clé `"0"` ;
-  followup supprimé compté ; premier followup d'un `defer` non compté ; routes de salon du bot ⇒ `50001` sur la
-  réponse d'une guilde sans le bot, `@original` ⇒ 200.
-- `tests/…/Gateway/` : dans une guilde sans le bot, la réponse publique d'une interaction à clé `"1"` seule
-  n'est pas dispatchée, sa réponse éphémère l'est sans `guild_id` (session avec `DIRECT_MESSAGES`).
-- Parité (`[Parity("<clé>")]`) : `field:authorizing_integration_owners`, `field:dm-context`,
-  `field:app_permissions`, `rule:followups`, `interaction:2/*` et `interaction:4` (note `integration_types`),
-  `POST /webhooks/{webhook_id}/{webhook_token}` de `rest.md` ; `40094` d'`errors.md` et la valeur
-  `app_permissions` du DM du bot (442368, la matrice et UR-033 écrivent 360448) relèvent du `parity-auditor`.
-- `MessageWire.ToMetadata` (`Rest/Routes/Messages/`) écrit `authorizing_integration_owners` des messages : il
-  passe à `InteractionMetadataValue.Owners` dans cette même tâche (périmètre de M2-13B étendu à ce fichier par
-  l'orchestrateur), et `InteractionMetadataValue.GuildId`, qu'il était seul à lire, est supprimé.
+- `Interactions/UserInstallInteractionTests` : chaque lieu du tableau (payload brut et `Interaction` de NetCord),
+  les autres requêtes, les refus et leurs messages, clic d'un tiers, modal affiché puis soumis, départ du bot
+  entre les deux gestes (composant et modal), éphémère d'un group DM que le bot quitte, clés gardées dans l'état
+  avec le message. Dans ses guildes, `@everyone` n'a que trois bits et bob est propriétaire : par défaut
+  `@everyone` a déjà les quatre bits de `ResponsePermissions`, et rien ne distinguerait celui qui autorise de
+  celui qui clique.
+- `Interactions/CommandRegistryValidationTests` : `integration_types` par lieu, clés réduites, contexte 2,
+  commande de guilde après le départ du bot.
+- `Rest/Interactions/UserInstallWebhookRouteTests` : `40094`, followup supprimé, premier après un `defer`, aucune
+  limite avec la clé `"0"`, `50001` par le salon et 200 par `@original`.
+- `Interactions/UserInstallDispatchTests` : ce qu'un `GatewayClient` reçoit d'une guilde sans le bot.
+- `Services/HarnessGuildTests` : une commande `IntegrationTypes = [UserInstall]` par le harnais.
 
 ## Particularités de NetCord et pièges de test
 

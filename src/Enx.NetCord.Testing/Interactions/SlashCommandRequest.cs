@@ -39,6 +39,22 @@ public sealed class SlashCommandRequest : InteractionRequest
         return this;
     }
 
+    /// <summary>
+    /// States that the invoking user installed the application to their account: that user installation authorizes the interaction, with the guild
+    /// installation where the bot is present. Required in a guild without the bot and in a group DM.
+    /// </summary>
+    /// <remarks>
+    /// A registered global command must allow the user installation in its <c>integration_types</c>. With the user installation alone, the
+    /// application's permissions derive from the invoking user's and at most five followup messages can be created. An autocompletion described
+    /// afterwards by <see cref="Autocomplete"/> keeps it.
+    /// </remarks>
+    /// <returns>This request.</returns>
+    public new SlashCommandRequest WithUserInstall()
+    {
+        base.WithUserInstall();
+        return this;
+    }
+
     /// <summary>Adds a string option.</summary>
     /// <param name="name">The option name.</param>
     /// <param name="value">The value, at most 6000 characters.</param>
@@ -189,7 +205,7 @@ public sealed class SlashCommandRequest : InteractionRequest
         => state.CreateSlashCommandInteraction(ToInput([.. _options], delivery));
 
     private CreateSlashCommandInput ToInput(ImmutableArray<InteractionOptionInput> options, InteractionDelivery delivery)
-        => new(_command, _group, _subcommand, _user, _channel, Locale, options, delivery);
+        => new(_command, _group, _subcommand, _user, _channel, Locale, options, delivery) { UserInstall = UserInstall };
 
     private static string Name(string name) => InteractionArguments.ValidateName(name, nameof(name));
 

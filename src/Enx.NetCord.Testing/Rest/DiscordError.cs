@@ -87,6 +87,14 @@ internal sealed class DiscordError
     public static DiscordError InteractionAlreadyAcknowledged() => new(HttpStatusCode.BadRequest, 40060, "Interaction has already been acknowledged.");
 
     /// <summary>
+    /// 400 with code 40094: a sixth followup for an interaction only a user installation authorizes (ADR 0007, amendment 07D, § 4). The code and
+    /// message are documented (<c>opcodes-and-status-codes.mdx</c>); the HTTP status is a hypothesis (UR-126, see <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError FollowupLimitReached()
+        => new(HttpStatusCode.BadRequest, 40094, "This interaction has hit the maximum number of follow up messages");
+
+    /// <summary>
     /// 404 with code 10015: no webhook has this ID, or the interaction of the token has no initial response yet (ADR 0007, § 5). The code and
     /// message are documented (<c>opcodes-and-status-codes.mdx:156</c>); the status and the use for an unacknowledged interaction are
     /// hypotheses (see <c>docs/parity/errors.md</c>).
@@ -603,6 +611,7 @@ internal sealed class DiscordError
             (HttpStatusCode.NotFound, 10013) => UnknownUser(),
             (HttpStatusCode.NotFound, 10062) => UnknownInteraction(),
             (HttpStatusCode.BadRequest, 40060) => InteractionAlreadyAcknowledged(),
+            (HttpStatusCode.BadRequest, 40094) => FollowupLimitReached(),
             (HttpStatusCode.NotFound, 10015) => UnknownWebhook(),
             (HttpStatusCode.Unauthorized, 50027) => InvalidWebhookToken(),
             (HttpStatusCode.Forbidden, 50025) => InvalidOAuth2AccessToken(),

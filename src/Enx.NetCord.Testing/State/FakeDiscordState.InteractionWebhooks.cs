@@ -11,6 +11,12 @@ internal sealed partial class FakeDiscordState
     internal static readonly TimeSpan InteractionTokenLifetime = TimeSpan.FromMinutes(15);
 
     /// <summary>
+    /// The followups an application may create for an interaction only a user installation authorizes (<c>receiving-and-responding.mdx</c>,
+    /// « Create Followup Message »; ADR 0007, amendment 07D, § 4). With a guild installation there is no limit.
+    /// </summary>
+    internal const int MaxUserInstallFollowups = 5;
+
+    /// <summary>
     /// Reads a message of an interaction through its token: the original response when <paramref name="messageId"/> is <see langword="null"/>
     /// (<c>@original</c>), otherwise the message with this ID if it is the original response or a followup of the interaction.
     /// </summary>
@@ -128,7 +134,8 @@ internal sealed partial class FakeDiscordState
     /// interaction's channel, with the type of the original response, ephemeral when the flag 64 is set (kept apart from the channel, like an
     /// ephemeral response). The first followup after a callback 5, while the response is still loading, edits it instead and creates nothing;
     /// its ephemeral flag is then ignored. The channel is checked first: gone with its messages, the followup is refused with
-    /// <see cref="InteractionWebhookRefusal.UnknownChannel"/> (amendment 07B, § 4, hypothesis).
+    /// <see cref="InteractionWebhookRefusal.UnknownChannel"/> (amendment 07B, § 4, hypothesis). An interaction only a user installation authorizes
+    /// takes <see cref="MaxUserInstallFollowups"/> created followups, deleted ones included, then <see cref="InteractionWebhookRefusal.FollowupLimitReached"/>.
     /// </summary>
     /// <param name="webhookId">The <c>webhook_id</c> of the route.</param>
     /// <param name="token">The token of the route.</param>
@@ -159,6 +166,12 @@ internal sealed partial class FakeDiscordState
             {
                 // "Functions as Edit Original Interaction Response" (l. 479): the loading message is completed, its ephemeral state kept.
                 return InteractionWebhookOutcome.Accepted(ApplyInteractionEditUnderLock(pending, input with { ChangeContent = true }, now));
+            }
+
+            // A deleted followup keeps its ID in FollowupIds, so it still counts; the one that completed a defer never entered it (UR-126).
+            if (interaction.Snapshot.Owners.GuildInstall is null && interaction.FollowupIds.Count >= MaxUserInstallFollowups)
+            {
+                return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.FollowupLimitReached);
             }
 
             var botId = _botId ?? throw new InvalidOperationException("The fake has no bot identity.");

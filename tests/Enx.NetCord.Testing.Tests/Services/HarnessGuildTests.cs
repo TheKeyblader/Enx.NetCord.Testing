@@ -80,6 +80,23 @@ public sealed class HarnessGuildTests
 
     [Fact]
     [Parity("services:application-commands")]
+    [Parity("field:authorizing_integration_owners")]
+    public async Task ExecuteAsync_UserInstallableCommandInAGuildWithoutTheBot_ContextGuildIsNull()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Elsewhere", withBot: false);
+        var lobby = guild.TextChannel("lobby");
+        var alice = guild.Member("alice");
+        await using var bot = await discord.Services().AddApplicationCommands(Commands<SlashCommandContext, UserInstallSlashModule>()).BuildAsync(Ct);
+
+        Succeeded(await bot.ExecuteAsync(discord.Interactions.SlashCommand("whereami", alice, lobby.Id).WithUserInstall(), Ct), GuildDescription.None);
+
+        // The module's IntegrationTypes reach the registry: without a user installation the command does not exist for alice.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => bot.ExecuteAsync(discord.Interactions.SlashCommand("whereami", alice, lobby.Id), Ct));
+    }
+
+    [Fact]
+    [Parity("services:application-commands")]
     [Parity("harness:direct-http-transport")]
     public async Task ExecuteAsync_HttpSlashCommand_InteractionGuildIsNull()
     {

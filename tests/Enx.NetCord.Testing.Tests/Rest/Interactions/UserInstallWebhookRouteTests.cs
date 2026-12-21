@@ -1,0 +1,144 @@
+using System.Net;
+using NetCord;
+using NetCord.Rest;
+using Xunit;
+
+namespace Enx.NetCord.Testing.Tests.Rest.Interactions;
+
+/// <summary>
+/// The token routes of an interaction only a user installation authorizes (M2-13B; ADR 0007, amendment 07D, § 4): five created followups, then
+/// <c>40094</c> (UR-126), and a response the bot only reaches through the token (UR-127).
+/// </summary>
+public sealed class UserInstallWebhookRouteTests
+{
+    private const string ExecuteRoute = "POST /webhooks/{webhook_id}/{webhook_token}";
+    private const string GetOriginalRoute = "GET /webhooks/{webhook_id}/{webhook_token}/messages/@original";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static (FakeDiscord Discord, ulong Channel, ulong Alice) Seed(bool withBot)
+    {
+        var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test", withBot: withBot);
+        return (discord, guild.TextChannel("general").Id, guild.Member("alice"));
+    }
+
+    private static async Task<(ulong Id, Interaction Interaction)> RespondAsync(FakeDiscord discord, ulong user, ulong channel, InteractionCallbackProperties callback)
+    {
+        Interaction kept = null!;
+        var result = await discord.Interactions.SlashCommand("ping", user, channel).WithUserInstall().ExecuteAsync(
+            i =>
+            {
+                kept = i;
+                return i.SendResponseAsync(callback, cancellationToken: Ct);
+            },
+            cancellationToken: Ct);
+        return (result.InteractionId, kept);
+    }
+
+    private static async Task AssertLimitReachedAsync(Interaction interaction)
+    {
+        var refused = await Assert.ThrowsAsync<RestException>(() => interaction.SendFollowupMessageAsync("one too many", cancellationToken: Ct));
+        Assert.Equal((HttpStatusCode.BadRequest, 40094), (refused.StatusCode, refused.Error!.Code));
+        Assert.Equal("This interaction has hit the maximum number of follow up messages", refused.Error.Message);
+    }
+
+    [Fact]
+    [Parity(ExecuteRoute)]
+    [Parity("rule:followups")]
+    [Parity("40094")]
+    public async Task SendFollowupMessageAsync_SixthWithAUserInstallationAlone_Returns40094()
+    {
+        var (discord, channel, alice) = Seed(withBot: false);
+        await using var _ = discord;
+        var (id, interaction) = await RespondAsync(discord, alice, channel, InteractionCallback.Message("pong"));
+        for (var n = 1; n <= 5; n++)
+        {
+            await interaction.SendFollowupMessageAsync($"followup {n}", cancellationToken: Ct);
+        }
+
+        await AssertLimitReachedAsync(interaction);
+
+        // The refusal is not one of the initial response; the other routes of the token stay open.
+        await interaction.ModifyResponseAsync(m => m.Content = "edited", cancellationToken: Ct);
+        var result = discord.Interactions.GetResult(id);
+        Assert.Equal(5, result.Followups.Count);
+        Assert.Equal("edited", result.Response!.Content);
+        Assert.Empty(result.RejectedCallbacks);
+        Assert.Single(result.Requests, r => r.StatusCode == HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    [Parity(ExecuteRoute)]
+    [Parity("rule:followups")]
+    [Parity("40094")]
+    public async Task SendFollowupMessageAsync_DeletedFollowup_StillCounts()
+    {
+        var (discord, channel, alice) = Seed(withBot: false);
+        await using var _ = discord;
+        var (_, interaction) = await RespondAsync(discord, alice, channel, InteractionCallback.Message("pong"));
+        for (var n = 1; n <= 5; n++)
+        {
+            var followup = await interaction.SendFollowupMessageAsync($"followup {n}", cancellationToken: Ct);
+            await interaction.DeleteFollowupMessageAsync(followup.Id, cancellationToken: Ct);
+        }
+
+        await AssertLimitReachedAsync(interaction);
+    }
+
+    [Fact]
+    [Parity(ExecuteRoute)]
+    [Parity("rule:followup-after-defer")]
+    [Parity("40094")]
+    public async Task SendFollowupMessageAsync_FirstAfterADefer_DoesNotCount()
+    {
+        var (discord, channel, alice) = Seed(withBot: false);
+        await using var _ = discord;
+        var (id, interaction) = await RespondAsync(discord, alice, channel, InteractionCallback.DeferredMessage());
+        await interaction.SendFollowupMessageAsync("completes the response", cancellationToken: Ct);
+        for (var n = 1; n <= 5; n++)
+        {
+            await interaction.SendFollowupMessageAsync($"followup {n}", cancellationToken: Ct);
+        }
+
+        await AssertLimitReachedAsync(interaction);
+
+        Assert.Equal("completes the response", discord.Interactions.GetResult(id).Response!.Content);
+    }
+
+    [Fact]
+    [Parity(ExecuteRoute)]
+    [Parity("rule:followups")]
+    public async Task SendFollowupMessageAsync_WithTheGuildInstallation_HasNoLimit()
+    {
+        var (discord, channel, alice) = Seed(withBot: true);
+        await using var _ = discord;
+        var (id, interaction) = await RespondAsync(discord, alice, channel, InteractionCallback.Message("pong"));
+
+        for (var n = 1; n <= 7; n++)
+        {
+            await interaction.SendFollowupMessageAsync($"followup {n}", cancellationToken: Ct);
+        }
+
+        Assert.Equal(7, discord.Interactions.GetResult(id).Followups.Count);
+    }
+
+    [Fact]
+    [Parity(GetOriginalRoute)]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}")]
+    [Parity("50001")]
+    public async Task GetMessageAsync_ResponseInAGuildWithoutTheBot_IsOnlyReachedThroughTheToken()
+    {
+        var (discord, channel, alice) = Seed(withBot: false);
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        var (id, interaction) = await RespondAsync(discord, alice, channel, InteractionCallback.Message("pong"));
+        var response = discord.Interactions.GetResult(id).Response!;
+
+        var refused = await Assert.ThrowsAsync<RestException>(() => rest.GetMessageAsync(channel, response.Id, cancellationToken: Ct));
+        var original = await interaction.GetResponseAsync(cancellationToken: Ct);
+
+        Assert.Equal((HttpStatusCode.Forbidden, 50001), (refused.StatusCode, refused.Error!.Code));
+        Assert.Equal((response.Id, "pong"), (original.Id, original.Content));
+    }
+}
