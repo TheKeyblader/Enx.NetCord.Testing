@@ -713,7 +713,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert
 - **Origine** : M1-ADR-04D, amendement 04D § 3 ; implémentation M1-06
-- **Concerne** : `rest.md` `PATCH /guilds/{guild_id}/members/{user_id}` ; `errors.md` `50013` ; test `ModifyGuildUserAsync_TimeoutOfTheOwnerOrAnAdministrator_Returns50013`
+- **Concerne** : `rest.md` `PATCH /guilds/{guild_id}/members/{user_id}` ; `errors.md` `50013` ; test `ModifyGuildUserAsync_TimeoutOfTheOwnerTheBotItselfOrAnAdministrator_Returns50013`
 - **Hypothèse** : le bot ne peut pas se mettre lui-même en timeout (403 `50013`), comme il ne peut
   ni s'expulser ni se bannir.
 - **Procédure** : G1, bot avec `MODERATE_MEMBERS` : `PATCH /guilds/$G1/members/$APP`
@@ -733,8 +733,10 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   1. Les champs facultatifs absents d'un salon partiel (`parent_id`, `topic`, `last_message_id`)
      sont **omis**, pas écrits `null`.
   2. Une sous-commande sans option envoie `"options": []`.
-  3. `app_permissions` en DM avec le bot = `"360448"` (les quatre bits de la note *** des docs,
-     l. 49) ; reste à voir si Discord en envoie davantage.
+  3. `app_permissions` en DM avec le bot = `"442368"` (les quatre bits de la note *** des docs,
+     l. 49 ; valeur du code `BotDmPermissions` et de l'exemple du tutoriel « user-installable
+     app » ; l'ancienne mention `"360448"` était une erreur de calcul, relevée par la revue de
+     M2-13 le 2026-12-22) ; reste à voir si Discord en envoie davantage.
   4. Une option `CHANNEL` invoquée en DM ne peut viser que ce DM, résolu sans `recipients`
      (`id`, `type`, `flags`).
 - **Procédure** : un bot de test qui journalise le JSON brut de chaque `INTERACTION_CREATE`.
@@ -745,7 +747,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   4. Commande globale avec option `CHANNEL`, ouverte dans le DM avec le bot : noter les salons
      proposés par le client, valider avec le DM, relever `data.resolved.channels`.
 - **Résultat attendu** : 1 ⇒ champs absents ; 2 ⇒ `{"name":"list","type":1,"options":[]}` ;
-  3 ⇒ `"360448"` ; 4 ⇒ seul le DM proposé, résolu sans `recipients`.
+  3 ⇒ `"442368"` ; 4 ⇒ seul le DM proposé, résolu sans `recipients`.
 - **Si différent** : 1 ⇒ écrire `null` dans `InteractionChannelPayload` ; 2 ⇒ omettre `options` ;
   3 ⇒ changer `BotDmPermissions` (`State/FakeDiscordState.Permissions.cs`) ; 4 ⇒ ajuster
   `ResolveOptionsUnderLock` ; puis retirer « à confirmer (UR-033) » des notes.
@@ -1425,6 +1427,32 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Procédure** : avec le bot, `PUT /channels/$CH1/messages/pins/{id}` d'un message, relever l'ID du message système type 6 créé (auteur : le bot), puis `PATCH /channels/$CH1/messages/{id6}` `{"content":"x"}`.
 - **Résultat attendu (fake)** : 200, contenu changé.
 - **Si différent** : refus dans l'état pour tout appelant (le seed en hérite), test citant UR-121, `rest.md`, `errors.md` `50021` (tâche PAR-REST-08B).
+- **Réponse** : _(à remplir)_
+
+### UR-122 — API des rôles, du pseudo et du timeout d'un membre par le seed (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-04K, [amendement 04K de l'ADR 0004](adr/0004-fake-discord-public-api.md#amendement-04k--rôles-pseudo-et-timeout-dun-membre-par-le-seed) (« Proposé », `fb02ee0`, `5a73f85`, `e2b0a52`) ; implémentation : M1-06D ; acceptation : M1-ADR-04K-ACC
+- **Concerne** : `SeededMemberOptions`, `SeededGuild.Member` (deux surcharges), `SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout` (API publique) ; note `rest.md` `PATCH /guilds/{guild_id}/members/{user_id}` ; `gateway.md` `GUILD_MEMBER_ADD`, `GUILD_MEMBER_UPDATE` ; `docs/technical/state.md` « À implémenter (M1-06D) »
+- **Hypothèse / décision** : un test décrit un membre à sa création et fait jouer à un modérateur trois gestes que le bot connecté observe, sans requête REST. Sept choix :
+  1. deux voies : options à la création (`GUILD_MEMBER_ADD` seul) et gestes ensuite (`GUILD_MEMBER_UPDATE`) ; alternative : options seules, mais ni le bot ni le propriétaire ne seraient atteints ;
+  2. pas de poignée `SeededMember`, `Member` rend toujours un `ulong` ;
+  3. `SetMemberRoles(userId, roleIds)` remplace la liste entière (alternative : `AddMemberRole` / `RemoveMemberRole`) ;
+  4. timeout en **durée** comptée sur l'horloge du fake (`TimedOutFor`, `SetMemberTimeout(userId, TimeSpan?)`, `null` le lève) ; alternative : un instant `DateTimeOffset`, comme le champ Discord ;
+  5. `JoinedAt` explicite en option, non comparé à l'horloge, rendu en UTC (alternative : le retirer, `joined_at` restant l'horloge) ;
+  6. un geste qui ne change rien ne publie rien et ne lève pas (alternative : lever, comme `RemoveReaction` de 04G) ; un rôle inconnu et `@everyone` dans la liste lèvent, même si la route les ignore ;
+  7. hors périmètre : `mute`/`deaf`, avatar et bannière de guilde, `flags`, `pending`, `premium_since`, raison d'audit, hiérarchie des rôles (le seed joue un modérateur qui a le droit).
+- **Réponse** : _(à remplir)_ — si validé tel quel : M1-ADR-04K-ACC passe 04K à « Accepté ».
+
+### UR-123 — Timeout d'un bot par un modérateur (`test-manuel`, complète UR-030)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-04K, amendement 04K ; implémentation : M1-06D
+- **Concerne** : `gateway.md` `GUILD_MEMBER_UPDATE` ; `rest.md` `PATCH /guilds/{guild_id}/members/{user_id}` ; seed `SetMemberTimeout(discord.ApplicationId, …)` ; tests à venir de M1-06D (`Facade/`)
+- **Hypothèse / décision** : les docs n'excluent du timeout que le propriétaire et les membres `ADMINISTRATOR` (`resources/guild.mdx`). Le fake accepte donc qu'un modérateur (le seed) mette le bot en timeout, et le bot reçoit le `GUILD_MEMBER_UPDATE` de lui-même sans l'intent `GUILD_MEMBERS`. Le refus du bot par lui-même reste l'hypothèse d'UR-030.
+- **Procédure** (G1, bot **sans** `ADMINISTRATOR`, connecté sans `GUILD_MEMBERS` ; second compte humain avec `MODERATE_MEMBERS`) : (1) avec le compte humain, mettre le bot en timeout 5 minutes (client Discord) ; (2) relever les dispatchs reçus par le bot, puis `GET /guilds/$G1/members/$APP` ; (3) lever le timeout depuis le client et relever à nouveau les dispatchs.
+- **Résultat attendu (fake)** : (1) accepté ; (2) un `GUILD_MEMBER_UPDATE` du bot avec `communication_disabled_until` dans le futur, relu identique par le `GET` ; (3) un second `GUILD_MEMBER_UPDATE` avec `communication_disabled_until: null`.
+- **Si différent** : si Discord refuse le timeout d'un bot, refus pour tout appelant (`FakeDiscordState.Members.cs`, `SeedGuard`, tests citant UR-123) ; si le dispatch diffère, corriger `MemberDispatches`, `gateway.md` et les tests.
 - **Réponse** : _(à remplir)_
 
 ## Traités
