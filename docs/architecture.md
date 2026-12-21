@@ -134,8 +134,10 @@ détachée (réponse, followups, modal, choix, refus), avec `GetResult` et `Wait
 `Interaction.Guild` est livré : en transport `Gateway`, la guilde que le cache de NetCord relit de la
 `GuildProjection` de l'état ; `null` en transport `Http` et en DM.
 
-- Décision : [ADR 0007](adr/0007-interaction-model.md) et ses amendements 07B (éphémères, refus gardés)
-  et 07C (réveil des attentes).
+- Décision : [ADR 0007](adr/0007-interaction-model.md) et ses amendements 07B (éphémères, refus gardés),
+  07C (réveil des attentes) et 07D (proposé, à implémenter, M2-13B : `request.WithUserInstall()` pour une
+  application installée par l'utilisateur, guilde sans le bot et group DM compris, `integration_types`
+  appliqué, cinq followups au plus hors installation de guilde).
 - Détail : [`interactions.md`](technical/interactions.md) (dont « `Interaction.Guild` ») ; état :
   [`state.md`](technical/state.md), « Interactions dans l'état » ; assertions sur `InteractionResult` :
   amendement 12B de l'[ADR 0012](adr/0012-agnostic-assertions.md), accepté et livré
