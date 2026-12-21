@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Threading.Channels;
 using Enx.NetCord.Testing.Gateway.Dispatch;
+using Enx.NetCord.Testing.Recording;
 using Enx.NetCord.Testing.Rest;
 using Enx.NetCord.Testing.Rest.Routes.Users;
 using Enx.NetCord.Testing.State;
@@ -18,7 +19,8 @@ namespace Enx.NetCord.Testing.Gateway;
 /// <para>
 /// Lock order: the Gateway lock, then the state lock (subscription, projection), never the reverse; the state only writes
 /// into the subscription channel. Under the Gateway lock there is no await, no I/O and no call into NetCord or the test:
-/// every task completed for another party runs its continuation asynchronously. The connection queues share this lock.
+/// every task completed for another party runs its continuation asynchronously. The connection queues share this lock; the
+/// journal of the frames has its own leaf lock, taken last.
 /// </para>
 /// <para>
 /// The pump reads facts under the lock, from the background task woken by the channel, from IDENTIFY and RESUME before
@@ -96,6 +98,9 @@ internal sealed class FakeGatewayServer
 
     /// <summary>Gets the Gateway lock.</summary>
     internal Lock Gate { get; } = new();
+
+    /// <summary>Gets the journal of the frames, both directions (ADR 0009, § 10). Written under the Gateway lock, read without it.</summary>
+    internal GatewayFrameJournal Frames { get; } = new();
 
     // ----- Providers and connections --------------------------------------------------------
 
@@ -186,43 +191,44 @@ internal sealed class FakeGatewayServer
 
     // ----- Messages from the client ---------------------------------------------------------
 
-    /// <summary>Processes a complete message from the client (ADR 0009, § 2 and § 3). Call under the Gateway lock.</summary>
+    /// <summary>
+    /// Records a complete message from the client, then processes it (ADR 0009, § 2 and § 3), or ignores it when a close is already queued: the
+    /// client has not seen it yet (§ 1). Call under the Gateway lock.
+    /// </summary>
     /// <param name="connection">The connection.</param>
     /// <param name="type">The message type.</param>
     /// <param name="message">The message bytes.</param>
     /// <param name="tooLarge">Whether the message exceeded <see cref="FakeWebSocketConnection.MaxClientMessageSize"/>.</param>
     internal void OnMessageUnderLock(FakeWebSocketConnection connection, WebSocketMessageType type, byte[] message, bool tooLarge)
     {
-        if (type != WebSocketMessageType.Text || tooLarge)
+        using (var document = Decode(type, message, tooLarge))
         {
-            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.DecodeError);
-            return;
-        }
+            var root = document?.RootElement ?? default;
+            int? opcode = root.ValueKind == JsonValueKind.Object && root.TryGetMember("op", out var op) && op.TryGetInt32Strict(out var value)
+                ? value
+                : null;
+            Frames.Record(new GatewayFrameEntry
+            {
+                ConnectionNumber = connection.Number,
+                SessionId = connection.Session?.Id,
+                Direction = GatewayFrameDirection.FromClient,
+                Opcode = opcode,
+                Json = document is null ? null : GatewayFrameRedaction.MaskTokens(message),
+            });
 
-        JsonDocument document;
-        try
-        {
-            document = JsonDocument.Parse(message);
-        }
-        catch (JsonException)
-        {
-            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.DecodeError);
-            return;
-        }
+            if (connection.QueuedCloseCode is not null)
+            {
+                connection.ReleaseHeldCloseUnderLock();
+                return;
+            }
 
-        using (document)
-        {
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty("op", out var op)
-                || op.ValueKind != JsonValueKind.Number
-                || !op.TryGetInt32(out var opcode))
+            if (opcode is null)
             {
                 CloseUnderLock(connection, (int)DiscordGatewayCloseCode.DecodeError);
                 return;
             }
 
-            var data = root.TryGetProperty("d", out var d) ? d : default;
+            var data = root.TryGetMember("d", out var d) ? d : default;
             switch (opcode)
             {
                 case GatewayFrames.Heartbeat:
@@ -258,10 +264,28 @@ internal sealed class FakeGatewayServer
         SignalUnderLock();
     }
 
+    /// <summary>Parses a client message, or returns <see langword="null"/> for one the fake cannot decode: binary, too large or invalid JSON.</summary>
+    private static JsonDocument? Decode(WebSocketMessageType type, byte[] message, bool tooLarge)
+    {
+        if (type != WebSocketMessageType.Text || tooLarge)
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonDocument.Parse(message);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     private void Identify(FakeWebSocketConnection connection, JsonElement data)
     {
         if (data.ValueKind != JsonValueKind.Object
-            || !data.TryGetProperty("token", out var token)
+            || !data.TryGetMember("token", out var token)
             || token.ValueKind != JsonValueKind.String)
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
@@ -269,7 +293,7 @@ internal sealed class FakeGatewayServer
         }
 
         // 1. Token.
-        if (!IsBotToken(token.GetString()))
+        if (!IsBotToken(token.GetStringOrNull()))
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.AuthenticationFailed);
             return;
@@ -277,7 +301,7 @@ internal sealed class FakeGatewayServer
 
         // 2. Shard: [shard_id, num_shards], [0, 1] when absent.
         var (shardId, shardCount, shardSent) = (0, 1, false);
-        if (data.TryGetProperty("shard", out var shard) && shard.ValueKind != JsonValueKind.Null)
+        if (data.TryGetMember("shard", out var shard) && shard.ValueKind != JsonValueKind.Null)
         {
             if (shard.ValueKind != JsonValueKind.Array
                 || shard.GetArrayLength() != 2
@@ -298,7 +322,7 @@ internal sealed class FakeGatewayServer
         }
 
         // 3. Intents: required since v8 (hypothesis: absent ⇒ 4013, UR-039), and only documented bits.
-        if (!data.TryGetProperty("intents", out var intentsElement) || intentsElement.ValueKind == JsonValueKind.Null)
+        if (!data.TryGetMember("intents", out var intentsElement) || intentsElement.ValueKind == JsonValueKind.Null)
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.InvalidIntents);
             return;
@@ -327,7 +351,7 @@ internal sealed class FakeGatewayServer
 
         // large_threshold: 50 to 250, 50 when absent; an integer out of range is clamped, anything else ignored (hypothesis).
         var largeThreshold = DefaultLargeThreshold;
-        if (data.TryGetProperty("large_threshold", out var threshold) && threshold.TryGetInt32Strict(out var requested))
+        if (data.TryGetMember("large_threshold", out var threshold) && threshold.TryGetInt32Strict(out var requested))
         {
             largeThreshold = Math.Clamp(requested, DefaultLargeThreshold, MaxLargeThreshold);
         }
@@ -387,7 +411,7 @@ internal sealed class FakeGatewayServer
         foreach (var guild in guilds)
         {
             var frame = GatewayFrames.WriteDispatch(GuildDispatches.GuildCreate, session.NextSequence(), GuildDispatches.WriteGuildCreate(guild, session.Shape));
-            session.Retain(session.Sequence, frame);
+            session.Retain(frame);
             connection.EnqueueUnderLock(frame);
         }
     }
@@ -395,7 +419,7 @@ internal sealed class FakeGatewayServer
     private void Resume(FakeWebSocketConnection connection, JsonElement data)
     {
         if (data.ValueKind != JsonValueKind.Object
-            || !data.TryGetProperty("seq", out var seqElement)
+            || !data.TryGetMember("seq", out var seqElement)
             || !seqElement.TryGetInt32Strict(out var seq))
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
@@ -403,8 +427,8 @@ internal sealed class FakeGatewayServer
         }
 
         PumpUnderLock();
-        var token = data.TryGetProperty("token", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
-        var sessionId = data.TryGetProperty("session_id", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : null;
+        var token = data.TryGetMember("token", out var t) ? t.GetStringOrNull() : null;
+        var sessionId = data.TryGetMember("session_id", out var s) ? s.GetStringOrNull() : null;
 
         // Unknown or ended session, wrong token (hypothesis, UR-039), or a session still bound elsewhere: Invalid Session, not resumable.
         if (!IsBotToken(token)
@@ -427,7 +451,7 @@ internal sealed class FakeGatewayServer
         BindUnderLock(connection, session);
         foreach (var frame in session.RetainedAfter(seq))
         {
-            connection.EnqueueUnderLock(frame);
+            connection.EnqueueUnderLock(frame, replay: true);
         }
 
         connection.EnqueueUnderLock(GatewayFrames.WriteDispatch("RESUMED", session.NextSequence(), "{}"u8));
@@ -640,7 +664,7 @@ internal sealed class FakeGatewayServer
                 }
 
                 var frame = GatewayFrames.WriteDispatch(dispatch.EventName, session.NextSequence(), data.Span);
-                session.Retain(session.Sequence, frame);
+                session.Retain(frame);
                 session.Connection?.EnqueueUnderLock(frame);
             }
         }
@@ -940,9 +964,62 @@ internal sealed class FakeGatewayServer
     }
 }
 
-/// <summary>Strict integer reads of Gateway payloads.</summary>
+/// <summary>Reads of client messages that never throw, whatever the JSON: an exception would leave through NetCord's send, which retries it.</summary>
 internal static class GatewayJsonElementExtensions
 {
+    /// <summary>
+    /// Finds a property like <see cref="JsonElement.TryGetProperty(string, out JsonElement)"/> (the last one wins), skipping the names that
+    /// cannot be read: the parser accepts a lone surrogate, but comparing the name throws.
+    /// </summary>
+    /// <param name="element">The object.</param>
+    /// <param name="name">The property name.</param>
+    /// <param name="value">The value.</param>
+    /// <returns><see langword="true"/> when the property exists.</returns>
+    public static bool TryGetMember(this JsonElement element, string name, out JsonElement value)
+    {
+        try
+        {
+            return element.TryGetProperty(name, out value);
+        }
+        catch (InvalidOperationException) when (element.ValueKind == JsonValueKind.Object)
+        {
+            value = default;
+            var found = false;
+            foreach (var property in element.EnumerateObject())
+            {
+                try
+                {
+                    if (property.NameEquals(name))
+                    {
+                        value = property.Value;
+                        found = true;
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                    // An unreadable name is not the one looked for.
+                }
+            }
+
+            return found;
+        }
+    }
+
+    /// <summary>Reads a string, or <see langword="null"/> for any other kind and for a string that is not valid Unicode text.</summary>
+    /// <param name="element">The element.</param>
+    /// <returns>The string, or <see langword="null"/>.</returns>
+    public static string? GetStringOrNull(this JsonElement element)
+    {
+        try
+        {
+            return element.ValueKind == JsonValueKind.String ? element.GetString() : null;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Reads a JSON number as an <see cref="int"/>, refusing any other kind.</summary>
     /// <param name="element">The element.</param>
     /// <param name="value">The value.</param>

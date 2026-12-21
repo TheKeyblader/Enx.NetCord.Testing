@@ -1,7 +1,7 @@
 # Gateway — conception interne
 
-> Domaine : `src/Enx.NetCord.Testing/Gateway/**` et le journal des frames (`Recording/`, côté
-> Gateway, à venir). Tenu par le `gateway-implementer` ([règles](README.md)). Le « pourquoi » est
+> Domaine : `src/Enx.NetCord.Testing/Gateway/**` et le journal des frames (`Recording/GatewayFrame*.cs`).
+> Tenu par le `gateway-implementer` ([règles](README.md)). Le « pourquoi » est
 > dans l'[ADR 0009](../adr/0009-gateway-fake.md) ; le modèle d'état que la Gateway lit
 > (`StateChange`, abonnement, projection) dans [`state.md`](state.md) ; la livraison d'une
 > interaction par la Gateway dans [`interactions.md`](interactions.md).
@@ -11,7 +11,8 @@
 > options (M3-01) ; `GUILD_CREATE` initiaux et à l'arrivée du bot, filtre d'intents par session,
 > mise en forme par session (M3-02) ; traduction des faits de salons (group DM compris), messages
 > (éphémères compris), réactions, pins, saisie et `USER_UPDATE`, intents de guilde et de DM (M3-03A) ;
-> guilde (`GUILD_UPDATE`, départ du bot), membres, rôles, bans et permissions de commandes (M3-03B).
+> guilde (`GUILD_UPDATE`, départ du bot), membres, rôles, bans et permissions de commandes (M3-03B) ;
+> journal interne des frames (M3-01B).
 > Les faits d'invitation (M3-03F) et d'emojis et stickers (M3-03E) ne sont pas encore traduits. Le
 > reste est marqué « à implémenter (ID) » (dernière section).
 
@@ -24,7 +25,8 @@
 | `FakeWebSocketConnectionProvider` | `FakeWebSocketConnectionProvider.cs` | un par client (un par shard) ; attente de reconnexion due |
 | `FakeWebSocketConnection` | `FakeWebSocketConnection.cs` | une tentative de NetCord : file sortante, lecture en attente, close |
 | `FakeGatewaySession` | `FakeGatewaySession.cs` | identifiant, shard, intents, borne, séquence, dispatchs conservés, connexion liée |
-| `GatewayFrames`, `GatewayPayloads` | fichiers du même nom | enveloppe `{t, s, op, d}`, `HelloPayload`, `ReadyPayload`, `GatewayJsonContext` |
+| `GatewayFrames`, `GatewayFrame`, `GatewayPayloads` | `GatewayFrames.cs`, `GatewayPayloads.cs` | enveloppe `{t, s, op, d}` sérialisée une fois (`GatewayFrame` : octets, `Opcode`, `EventName`, `Sequence`), `HelloPayload`, `ReadyPayload`, `GatewayJsonContext` |
+| `GatewayFrameJournal`, `GatewayFrameEntry`, `GatewayFrameRedaction` | `../Recording/`, fichiers du même nom | journal interne des frames, son entrée, masquage du jeton (« Journal des frames ») |
 | `GatewayCloseCodes`, `DiscordGatewayCloseCode` | fichiers du même nom | libellés, destin de la session, reconnexion de NetCord ; énumération publique |
 | `GatewayIntentRules` | `GatewayIntentRules.cs` | bits documentés et privilégiés |
 | `EventIntents` | `EventIntents.cs` | intents requis par event, selon que le dispatch a une guilde et qu'il concerne le bot lui-même (`RequiredFor(nom, inGuild, concernsCurrentUser)`, `Allows(dispatch, intents)`) ; events produits par M3-02, M3-03A et M3-03B |
@@ -66,9 +68,12 @@ usage unique.
   jusqu'au premier message du client, que le fake ignore : NetCord envoie `IDENTIFY` aussitôt après
   l'ouverture, et le close remis plus tôt ferait échouer `StartAsync`. Hôte et chemin sont ignorés.
 - **Message du client.** Au-delà de 4 096 octets (`MaxClientMessageSize`), binaire, JSON illisible,
-  ou objet sans `op` entier : close 4002.
-- **Close en cours.** Tant que le fake a mis un close en file, un message du client est ignoré sans
-  exception (le close retenu est libéré par le premier). Une fois le close **remis**, l'envoi reste
+  ou objet sans `op` entier : close 4002. Un surrogate isolé (`"\ud800"`, JSON valide pour l'analyseur) ne
+  lève jamais hors de `SendAsync`, que NetCord relancerait sans fin : `TryGetMember` saute un nom illisible,
+  `GetStringOrNull` tient un `token` ou un `session_id` illisible pour faux (hypothèse, non observé).
+- **Close en cours.** Tant que le fake a mis un close en file, un message du client est journalisé puis
+  ignoré sans exception par `OnMessageUnderLock` (le premier libère le close retenu,
+  `ReleaseHeldCloseUnderLock`). Une fois le close **remis**, l'envoi reste
   permis jusqu'à ce que le client libère la connexion (`Abort`, `Dispose`, `CloseAsync`) ou que le
   fake soit fermé, comme `ClientWebSocket` en `CloseReceived`.
 - **Aucune écriture après un close** : `EnqueueUnderLock` ignore toute frame qui suit.
@@ -127,7 +132,7 @@ bot sur le shard, quel que soit l'intent ; forme observée le 2026-12-06, UR-002
   hasard, sans horloge, sans état partagé entre fakes (deux fakes donnent les mêmes).
 - `s` part de 1 (`NextSequence`) et croît de 1 par dispatch, `RESUMED` compris. Les autres
   opcodes ont `s` et `t` nuls.
-- Conservation : `Retain(sequence, frame)` pour tout dispatch traduit et pour les `GUILD_CREATE`
+- Conservation : `Retain(frame)` pour tout dispatch traduit et pour les `GUILD_CREATE`
   initiaux, session détachée comprise, jusqu'à `End()` ; **`READY` n'est pas conservé**. Un `RESUME`
   depuis `seq` 1 rejoue donc les `GUILD_CREATE` initiaux (observé, UR-039 point 8). Pas
   d'expiration par le temps.
@@ -190,7 +195,7 @@ adhésions, files sortantes de toutes les connexions et attentes de barrière. I
 **avant** celui de l'état (abonnement, projection), jamais l'inverse : l'état n'appelle pas la
 Gateway sous son verrou, il écrit dans le canal. Sous `Gate` : ni `await`, ni I/O, ni appel dans
 NetCord ou le test ; toute tâche complétée pour un tiers (lecture en attente, barrière) l'est avec
-des continuations asynchrones. Le journal des frames (à venir) aura son propre verrou feuille.
+des continuations asynchrones. Le journal des frames a son propre verrou feuille, pris en dernier.
 
 ### Abonnement et pompe
 
@@ -465,6 +470,47 @@ Un handler qui se suspend pour de bon (`Task.Delay`, `Task.Run`, I/O, délai d'u
 `shared` intercepté, après lequel NetCord attend en temps réel) continue après la barrière.
 `FlushAsync` ne doit pas être appelée depuis un handler.
 
+## Journal des frames
+
+`FakeGatewayServer.Frames` (`GatewayFrameJournal`, un par fake, jamais remis à zéro) garde une
+`GatewayFrameEntry` par frame, dans les deux sens, close compris (ADR 0009, § 10). Il est **interne** :
+les tests du dépôt le lisent par `discord.GatewayServer.Frames.Snapshot()` ; l'exposition publique et
+les assertions relèvent de M3-10. Il est distinct du journal REST (`RestJournal`, `Recorded.Requests`) et
+n'est ni une source d'état ni une barrière.
+
+| Sens (`GatewayFrameDirection`) | Moment de l'ajout | Où |
+| --- | --- | --- |
+| `FromClient`, message | message complet (`EndOfMessage`), avant son traitement ; aussi quand un close est en cours et que le message est ignoré | `FakeGatewayServer.OnMessageUnderLock` |
+| `FromClient`, close | `CloseAsync` du client, avant la fin de la connexion ; `Abort` et `Dispose` n'envoient pas de frame, donc pas d'entrée | `FakeWebSocketConnection.CloseAsync` |
+| `ToClient` | écriture dans la file sortante, lue ou non par le client ; rien pour une frame écartée après un close | `FakeWebSocketConnection.EnqueueUnderLock` |
+
+- **Champs** : `ConnectionNumber`, `SessionId` (session liée au moment de l'ajout : nul pour `HELLO`, pour
+  l'`IDENTIFY` ou le `RESUME` qui lie la session, et pour tout ce que le client envoie après un close du
+  fake ; un second `IDENTIFY`, refusé en 4005, porte la session ; un close du fake porte celle qu'il
+  détache ou termine), `Direction`, `Opcode`, `EventName` (`t`) et `Sequence` (`s`) d'un dispatch,
+  `Json` (le message entier, enveloppe comprise), `IsReplay`, `CloseCode`, `CloseDescription`.
+- **Ordre.** Une écriture se fait sous `Gate` : l'ordre des entrées est celui des transitions. Le close
+  4012 retenu entre au moment où il est mis en file, donc **après** l'`IDENTIFY` ignoré qui le libère.
+- **Session détachée.** Un dispatch qu'elle conserve n'est écrit sur aucune connexion : il n'entre qu'au
+  rejeu, avec `IsReplay`. Un dispatch déjà reçu puis rejoué a deux entrées, la seconde marquée.
+  `RESUMED` n'est pas un rejeu.
+- **Message que le fake ne décode pas** (binaire, plus de 4 096 octets, JSON illisible) : `Opcode` et
+  `Json` nuls, car rien n'y serait masqué à coup sûr. Un JSON valide sans `op` entier garde son `Json`. Un
+  nom que le masquage ne peut pas comparer à `token` (surrogate isolé, que l'analyseur accepte) rend `Json`
+  nul pour la même raison, mais le message garde son `Opcode` et est traité ; un nom écarté avant
+  déséchappement, comme `"x\ud800"`, garde son `Json`.
+- **Masquage** (`GatewayFrameRedaction.MaskTokens`) : dans un message du client, la valeur de **toute**
+  propriété `token`, quels que soient l'opcode, la profondeur et le type, devient `"[redacted]"`
+  (`RestRedaction.Mask`) : un `IDENTIFY` mal formé ne révèle pas le jeton non plus. Un `token` nul est
+  gardé, il explique le refus. Les autres octets restent tels qu'envoyés. Les frames du fake ne sont pas
+  masquées : aucune ne porte le jeton du bot (le jeton d'interaction d'un futur `INTERACTION_CREATE`,
+  M3-08, est à trancher avec l'exposition, M3-10).
+- **Détachement.** L'entrée est immuable ; `Json` est le tableau écrit une fois par `GatewayFrames`
+  (partagé avec la file et la session, jamais modifié) ou la copie du message reçu. `ReadPayload()`
+  l'analyse à la demande et rend un `JsonElement` neuf : la pompe ne paie aucune analyse.
+- **Verrou feuille** propre au journal, pris en dernier, sous lequel rien d'autre n'est pris ni appelé.
+  `Snapshot()` ne prend que lui et rend une copie de la liste : une lecture n'attend jamais `Gate`.
+
 ## Fabriques
 
 `GatewayClientFactory` (appelée par `FakeDiscord.CreateGatewayClient` et
@@ -548,15 +594,8 @@ section suivante.
 
 ## À implémenter
 
-- **M3-01B — journal des frames** (`Recording/`). Une entrée par frame dans les deux sens : client
-  → fake à la réception du message complet dans `SendAsync`, avant son traitement ; fake → client
-  à l'écriture dans la file d'une connexion, close compris ; un dispatch conservé par une session
-  détachée n'y entre qu'au rejeu, marqué comme tel. Chaque entrée : numéro de connexion,
-  `session_id` s'il existe, sens, opcode, `t`, `s`, payload détaché, code et libellé pour un
-  close. `token` d'`IDENTIFY` et de `RESUME` masqué. Verrou feuille propre, pris en dernier ;
-  une entrée est ajoutée par un appelant qui tient `Gate` (l'ordre est celui des transitions) ;
-  une lecture ne prend que ce verrou. Les messages ignorés pendant une fermeture y figurent.
-  L'exposition publique et les assertions : M3-10 (amendement de l'ADR 0012).
+- **M3-10 — exposition du journal des frames** et assertions Gateway (amendement de l'ADR 0012) ; le
+  journal interne est livré (« Journal des frames »).
 - **M3-03E, M3-03F — traduction, suite.** Même recette (un fichier `Dispatch/<Domaine>Dispatches.cs`
   par domaine, fait enrichi côté état s'il manque une donnée) : `GUILD_EMOJIS_UPDATE`/`GUILD_STICKERS_UPDATE`
   (M3-03E), `INVITE_CREATE`/`INVITE_DELETE` (M3-03F), avec leurs lignes d'`EventIntents`.
@@ -593,8 +632,8 @@ section suivante.
 - **Tests attendus**, en plus du cas nominal de chaque ligne de parité : M3-05, un envoi du client entre un `Disconnect` et la
   remise du close est ignoré sans exception ; un `RESUME` d'une session liée depuis un second client
   suit l'observation d'UR-039 (transfert), non l'hypothèse d'origine (op 9).
-- **Découpage de M3** : M3-01 (livré) absorbe les fabriques et les seams de temps ; M3-01B le
-  journal ; M3-02 (livré) `GuildProjection` et `GUILD_CREATE` ; M3-03 la traduction, par domaine (M3-03A
+- **Découpage de M3** : M3-01 (livré) absorbe les fabriques et les seams de temps ; M3-01B
+  (livré) le journal ; M3-02 (livré) `GuildProjection` et `GUILD_CREATE` ; M3-03 la traduction, par domaine (M3-03A
   livré : salons, messages, réactions, pins, saisie, utilisateur ; M3-03B livré : guilde, départ du bot, membres,
   rôles, bans, permissions de commandes ; M3-03C : catégorie parente d'un salon déplacé, UR-009 ; M3-03E emojis et
   stickers ; M3-03F invitations) ; M3-04 les intents, la partie REST de `MESSAGE_CONTENT` revenant au
@@ -620,7 +659,9 @@ points 1 et 3 à 9. Les points 2 et 10 à 15 sont livrés. Tout se passe dans `F
    2. `shard` présent et non nul : s'il n'est pas un tableau de deux entiers (`TryGetInt32Strict`), ou
       si `num_shards < 1`, ou si `shard_id` est hors de `[0, num_shards[` ⇒ **4010** dans les trois cas ;
    3. `token` absent, nul ou d'un autre type que chaîne ⇒ **op 9 `d: false`**, sans close : la
-      connexion reste sans session et accepte un nouvel `IDENTIFY` ;
+      connexion reste sans session et accepte un nouvel `IDENTIFY`. Décider d'après `ValueKind`, pas
+      d'après `GetStringOrNull` : une chaîne illisible (surrogate isolé) reste un jeton faux, en 4004
+      (test `Snapshot_CredentialWithALoneSurrogate_IsRefusedLikeAWrongOne`) ;
    4. `token` chaîne différent du jeton du bot ⇒ 4004 ;
    5. `intents`, intents privilégiés, `large_threshold`, 4011 : inchangés.
 3. **`RESUME` sur une connexion sans session** (points 5 et 6). `seq` non entier ⇒ 4001 (inchangé).
@@ -693,5 +734,7 @@ départ du bot par REST et par le seed puis plus rien de la guilde, forme brute 
 formes brutes, arrivée du bot sans `GUILD_MEMBER_ADD`, `GUILD_MEMBERS` désactivé : seule la mise à jour du bot
 passe, guilde sans le bot), `RoleDispatchTests` (création, modification, suppression et cache, formes brutes,
 positions, rôle porté sans `GUILD_MEMBER_UPDATE`, intent), `BanDispatchTests` (ban d'un membre avec purge, re-ban,
-levée, forme brute, intent) ; support dans `GatewayTestSupport` et `DispatchTestSupport` (session brute,
+levée, forme brute, intent), `GatewayFrameJournalTests` (ordre des deux sens, dispatch d'une mutation REST,
+jeton masqué même mal formé, surrogates isolés, closes des deux côtés, `Abort` et `Dispose` sans entrée, rejeu
+marqué, messages ignorés ou non décodés, payload détaché, lecture pendant que `Gate` est tenu et pendant des écritures) ; support dans `GatewayTestSupport` et `DispatchTestSupport` (session brute,
 `ReceiveDispatchAsync`).

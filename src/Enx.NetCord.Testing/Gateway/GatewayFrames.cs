@@ -54,24 +54,24 @@ internal static class GatewayFrames
     /// <summary>Writes a Hello.</summary>
     /// <param name="heartbeatInterval">The interval, in whole milliseconds.</param>
     /// <returns>The frame.</returns>
-    public static byte[] WriteHello(long heartbeatInterval)
+    public static GatewayFrame WriteHello(long heartbeatInterval)
         => Write(Hello, Serialize(new HelloPayload { HeartbeatInterval = heartbeatInterval }, GatewayJsonContext.Default.HelloPayload), null, null);
 
     /// <summary>Writes a Heartbeat ACK.</summary>
     /// <returns>The frame.</returns>
-    public static byte[] WriteHeartbeatAck() => Write(HeartbeatAck, JsonNull, null, null);
+    public static GatewayFrame WriteHeartbeatAck() => Write(HeartbeatAck, JsonNull, null, null);
 
     /// <summary>Writes an Invalid Session.</summary>
     /// <param name="resumable">The value of <c>d</c>.</param>
     /// <returns>The frame.</returns>
-    public static byte[] WriteInvalidSession(bool resumable) => Write(InvalidSession, resumable ? "true"u8 : "false"u8, null, null);
+    public static GatewayFrame WriteInvalidSession(bool resumable) => Write(InvalidSession, resumable ? "true"u8 : "false"u8, null, null);
 
     /// <summary>Writes a dispatch.</summary>
     /// <param name="eventName">The event name, <c>t</c>.</param>
     /// <param name="sequence">The sequence number, <c>s</c>.</param>
     /// <param name="data">The serialized <c>d</c>.</param>
     /// <returns>The frame.</returns>
-    public static byte[] WriteDispatch(string eventName, int sequence, ReadOnlySpan<byte> data) => Write(Dispatch, data, sequence, eventName);
+    public static GatewayFrame WriteDispatch(string eventName, int sequence, ReadOnlySpan<byte> data) => Write(Dispatch, data, sequence, eventName);
 
     /// <summary>Serializes a payload with generated metadata.</summary>
     /// <typeparam name="T">The payload type.</typeparam>
@@ -80,7 +80,7 @@ internal static class GatewayFrames
     /// <returns>The UTF-8 JSON.</returns>
     public static byte[] Serialize<T>(T value, JsonTypeInfo<T> typeInfo) => JsonSerializer.SerializeToUtf8Bytes(value, typeInfo);
 
-    private static byte[] Write(int opcode, ReadOnlySpan<byte> data, int? sequence, string? eventName)
+    private static GatewayFrame Write(int opcode, ReadOnlySpan<byte> data, int? sequence, string? eventName)
     {
         var buffer = new ArrayBufferWriter<byte>(data.Length + 64);
         using (var writer = new Utf8JsonWriter(buffer))
@@ -110,6 +110,13 @@ internal static class GatewayFrames
             writer.WriteEndObject();
         }
 
-        return buffer.WrittenSpan.ToArray();
+        return new GatewayFrame(buffer.WrittenSpan.ToArray(), opcode, eventName, sequence);
     }
 }
+
+/// <summary>A frame of the fake, serialized once, with the envelope fields the session and the journal need without parsing it again.</summary>
+/// <param name="Json">The UTF-8 JSON text, shared by the queue, the session and the journal: never written to again.</param>
+/// <param name="Opcode">The opcode, <c>op</c>.</param>
+/// <param name="EventName">The event name, <c>t</c>; <see langword="null"/> except for a dispatch.</param>
+/// <param name="Sequence">The sequence number, <c>s</c>; <see langword="null"/> except for a dispatch.</param>
+internal sealed record GatewayFrame(byte[] Json, int Opcode, string? EventName, int? Sequence);
