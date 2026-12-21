@@ -247,6 +247,104 @@ public sealed class GatewayFrameJournalTests
         Assert.Equal(4002, frames[2].CloseCode);
     }
 
+    [Theory]
+    [InlineData("""{"op":1,"d":{"\ud800":1}}""")]
+    [InlineData("""{"op":1,"\ud800":1}""")]
+    public async Task Snapshot_PropertyNameWithALoneSurrogate_IsRecordedWithoutPayloadAndAnswered(string message)
+    {
+        // Valid JSON for the parser, but the name cannot be unescaped to be compared with "token". A raw connection: NetCord retries a send that
+        // throws, without end, so a regression would hang the test instead of failing it.
+        await using var discord = FakeDiscord.Create();
+        using var connection = await GatewayTestSupport.OpenAsync(discord);
+        await GatewayTestSupport.IdentifyAsync(connection, discord);
+
+        await GatewayTestSupport.SendTextAsync(connection, message);
+
+        var frames = Frames(discord);
+        Assert.Equal([10, 2, 0, 1, 11], frames.Select(f => f.Opcode));
+        Assert.Null(frames[3].ReadPayload());
+    }
+
+    [Fact]
+    public async Task Snapshot_LoneSurrogateDuringAClose_IsRecordedAndIgnored()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var connection = await GatewayTestSupport.OpenAsync(discord);
+        await GatewayTestSupport.SendTextAsync(connection, """{"op":42,"d":null}""");
+
+        await GatewayTestSupport.SendTextAsync(connection, """{"\ud800":1,"op":1,"d":{"\ud800":1}}""");
+
+        Assert.Equal([10, 42, null, 1], Frames(discord).Select(f => f.Opcode));
+    }
+
+    [Theory]
+    [InlineData("""{"op":2,"d":{"token":"\ud800","intents":1}}""", null, 4004)]
+    [InlineData("""{"op":6,"d":{"token":"\ud800","session_id":"\ud800","seq":1,"\ud800":1}}""", 9, null)]
+    public async Task Snapshot_CredentialWithALoneSurrogate_IsRefusedLikeAWrongOne(string message, int? opcode, int? closeCode)
+    {
+        await using var discord = FakeDiscord.Create();
+        using var connection = await GatewayTestSupport.OpenAsync(discord);
+
+        await GatewayTestSupport.SendTextAsync(connection, message);
+
+        var answer = Frames(discord)[^1];
+        Assert.Equal((GatewayFrameDirection.ToClient, opcode, closeCode), (answer.Direction, answer.Opcode, answer.CloseCode));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Snapshot_ClientAbortsOrDisposes_AddsNoEntry(bool dispose)
+    {
+        await using var discord = FakeDiscord.Create();
+        using var client = await StartAsync(discord);
+        var before = Frames(discord);
+
+        if (dispose)
+        {
+            client.Dispose();
+        }
+        else
+        {
+            client.Abort();
+        }
+
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal(before, Frames(discord));
+    }
+
+    [Fact]
+    public async Task Snapshot_ClientClosesAfterReadingTheCloseOfTheFake_AddsItsCloseWithoutSession()
+    {
+        // NetCord drops the connection instead of answering the close: a raw connection answers it.
+        await using var discord = FakeDiscord.Create();
+        using var connection = await GatewayTestSupport.OpenAsync(discord);
+        await GatewayTestSupport.IdentifyAsync(connection, discord);
+        await GatewayTestSupport.SendTextAsync(connection, """{"op":42,"d":null}""");
+        Assert.Equal(4001, await GatewayTestSupport.ReceiveCloseAsync(connection));
+
+        await connection.CloseAsync(1000, "bye", Ct);
+
+        var closes = Frames(discord).Where(f => f.CloseCode is not null).Select(f => (f.Direction, f.CloseCode, f.CloseDescription, f.SessionId));
+        Assert.Equal(
+            [(GatewayFrameDirection.ToClient, 4001, "Unknown opcode", FirstSession), (GatewayFrameDirection.FromClient, 1000, "bye", null)],
+            closes);
+    }
+
+    [Fact]
+    public async Task Snapshot_IdentifyOnABoundConnection_CarriesTheSession()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var connection = await GatewayTestSupport.OpenAsync(discord);
+        await GatewayTestSupport.IdentifyAsync(connection, discord);
+
+        await GatewayTestSupport.IdentifyAsync(connection, discord);
+
+        Assert.Equal([null, FirstSession], Frames(discord).Where(f => f.Opcode == 2).Select(f => f.SessionId));
+        Assert.Equal(4005, Frames(discord)[^1].CloseCode);
+    }
+
     [Fact]
     public async Task Snapshot_StateChangedLater_KeepsThePayloadAndTheList()
     {

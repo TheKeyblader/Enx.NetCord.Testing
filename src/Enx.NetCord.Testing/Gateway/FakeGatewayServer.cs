@@ -204,7 +204,7 @@ internal sealed class FakeGatewayServer
         using (var document = Decode(type, message, tooLarge))
         {
             var root = document?.RootElement ?? default;
-            int? opcode = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("op", out var op) && op.TryGetInt32Strict(out var value)
+            int? opcode = root.ValueKind == JsonValueKind.Object && root.TryGetMember("op", out var op) && op.TryGetInt32Strict(out var value)
                 ? value
                 : null;
             Frames.Record(new GatewayFrameEntry
@@ -228,7 +228,7 @@ internal sealed class FakeGatewayServer
                 return;
             }
 
-            var data = root.TryGetProperty("d", out var d) ? d : default;
+            var data = root.TryGetMember("d", out var d) ? d : default;
             switch (opcode)
             {
                 case GatewayFrames.Heartbeat:
@@ -285,7 +285,7 @@ internal sealed class FakeGatewayServer
     private void Identify(FakeWebSocketConnection connection, JsonElement data)
     {
         if (data.ValueKind != JsonValueKind.Object
-            || !data.TryGetProperty("token", out var token)
+            || !data.TryGetMember("token", out var token)
             || token.ValueKind != JsonValueKind.String)
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
@@ -293,7 +293,7 @@ internal sealed class FakeGatewayServer
         }
 
         // 1. Token.
-        if (!IsBotToken(token.GetString()))
+        if (!IsBotToken(token.GetStringOrNull()))
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.AuthenticationFailed);
             return;
@@ -301,7 +301,7 @@ internal sealed class FakeGatewayServer
 
         // 2. Shard: [shard_id, num_shards], [0, 1] when absent.
         var (shardId, shardCount, shardSent) = (0, 1, false);
-        if (data.TryGetProperty("shard", out var shard) && shard.ValueKind != JsonValueKind.Null)
+        if (data.TryGetMember("shard", out var shard) && shard.ValueKind != JsonValueKind.Null)
         {
             if (shard.ValueKind != JsonValueKind.Array
                 || shard.GetArrayLength() != 2
@@ -322,7 +322,7 @@ internal sealed class FakeGatewayServer
         }
 
         // 3. Intents: required since v8 (hypothesis: absent ⇒ 4013, UR-039), and only documented bits.
-        if (!data.TryGetProperty("intents", out var intentsElement) || intentsElement.ValueKind == JsonValueKind.Null)
+        if (!data.TryGetMember("intents", out var intentsElement) || intentsElement.ValueKind == JsonValueKind.Null)
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.InvalidIntents);
             return;
@@ -351,7 +351,7 @@ internal sealed class FakeGatewayServer
 
         // large_threshold: 50 to 250, 50 when absent; an integer out of range is clamped, anything else ignored (hypothesis).
         var largeThreshold = DefaultLargeThreshold;
-        if (data.TryGetProperty("large_threshold", out var threshold) && threshold.TryGetInt32Strict(out var requested))
+        if (data.TryGetMember("large_threshold", out var threshold) && threshold.TryGetInt32Strict(out var requested))
         {
             largeThreshold = Math.Clamp(requested, DefaultLargeThreshold, MaxLargeThreshold);
         }
@@ -419,7 +419,7 @@ internal sealed class FakeGatewayServer
     private void Resume(FakeWebSocketConnection connection, JsonElement data)
     {
         if (data.ValueKind != JsonValueKind.Object
-            || !data.TryGetProperty("seq", out var seqElement)
+            || !data.TryGetMember("seq", out var seqElement)
             || !seqElement.TryGetInt32Strict(out var seq))
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
@@ -427,8 +427,8 @@ internal sealed class FakeGatewayServer
         }
 
         PumpUnderLock();
-        var token = data.TryGetProperty("token", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
-        var sessionId = data.TryGetProperty("session_id", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : null;
+        var token = data.TryGetMember("token", out var t) ? t.GetStringOrNull() : null;
+        var sessionId = data.TryGetMember("session_id", out var s) ? s.GetStringOrNull() : null;
 
         // Unknown or ended session, wrong token (hypothesis, UR-039), or a session still bound elsewhere: Invalid Session, not resumable.
         if (!IsBotToken(token)
@@ -964,9 +964,62 @@ internal sealed class FakeGatewayServer
     }
 }
 
-/// <summary>Strict integer reads of Gateway payloads.</summary>
+/// <summary>Reads of client messages that never throw, whatever the JSON: an exception would leave through NetCord's send, which retries it.</summary>
 internal static class GatewayJsonElementExtensions
 {
+    /// <summary>
+    /// Finds a property like <see cref="JsonElement.TryGetProperty(string, out JsonElement)"/> (the last one wins), skipping the names that
+    /// cannot be read: the parser accepts a lone surrogate, but comparing the name throws.
+    /// </summary>
+    /// <param name="element">The object.</param>
+    /// <param name="name">The property name.</param>
+    /// <param name="value">The value.</param>
+    /// <returns><see langword="true"/> when the property exists.</returns>
+    public static bool TryGetMember(this JsonElement element, string name, out JsonElement value)
+    {
+        try
+        {
+            return element.TryGetProperty(name, out value);
+        }
+        catch (InvalidOperationException) when (element.ValueKind == JsonValueKind.Object)
+        {
+            value = default;
+            var found = false;
+            foreach (var property in element.EnumerateObject())
+            {
+                try
+                {
+                    if (property.NameEquals(name))
+                    {
+                        value = property.Value;
+                        found = true;
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                    // An unreadable name is not the one looked for.
+                }
+            }
+
+            return found;
+        }
+    }
+
+    /// <summary>Reads a string, or <see langword="null"/> for any other kind and for a string that is not valid Unicode text.</summary>
+    /// <param name="element">The element.</param>
+    /// <returns>The string, or <see langword="null"/>.</returns>
+    public static string? GetStringOrNull(this JsonElement element)
+    {
+        try
+        {
+            return element.ValueKind == JsonValueKind.String ? element.GetString() : null;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Reads a JSON number as an <see cref="int"/>, refusing any other kind.</summary>
     /// <param name="element">The element.</param>
     /// <param name="value">The value.</param>

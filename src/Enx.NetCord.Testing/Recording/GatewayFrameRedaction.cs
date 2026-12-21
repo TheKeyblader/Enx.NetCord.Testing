@@ -15,8 +15,23 @@ internal static class GatewayFrameRedaction
     /// bytes are kept as sent.
     /// </summary>
     /// <param name="json">A valid JSON message, not modified.</param>
-    /// <returns>The masked message, or <paramref name="json"/> itself when there is nothing to mask.</returns>
-    public static byte[] MaskTokens(byte[] json)
+    /// <returns>
+    /// The masked message, <paramref name="json"/> itself when there is nothing to mask, or <see langword="null"/> when a property name cannot be
+    /// read (a lone surrogate, which the JSON parser accepts): the message then cannot be masked reliably.
+    /// </returns>
+    public static byte[]? MaskTokens(byte[] json)
+    {
+        try
+        {
+            return MaskTokensCore(json);
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private static byte[] MaskTokensCore(byte[] json)
     {
         ArrayBufferWriter<byte>? masked = null;
         var copied = 0;

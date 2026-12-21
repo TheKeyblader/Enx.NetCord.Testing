@@ -68,7 +68,9 @@ usage unique.
   jusqu'au premier message du client, que le fake ignore : NetCord envoie `IDENTIFY` aussitôt après
   l'ouverture, et le close remis plus tôt ferait échouer `StartAsync`. Hôte et chemin sont ignorés.
 - **Message du client.** Au-delà de 4 096 octets (`MaxClientMessageSize`), binaire, JSON illisible,
-  ou objet sans `op` entier : close 4002.
+  ou objet sans `op` entier : close 4002. Un surrogate isolé (`"\ud800"`, JSON valide pour l'analyseur) ne
+  lève jamais hors de `SendAsync`, que NetCord relancerait sans fin : `TryGetMember` saute un nom illisible,
+  `GetStringOrNull` tient un `token` ou un `session_id` illisible pour faux (hypothèse, non observé).
 - **Close en cours.** Tant que le fake a mis un close en file, un message du client est journalisé puis
   ignoré sans exception par `OnMessageUnderLock` (le premier libère le close retenu,
   `ReleaseHeldCloseUnderLock`). Une fois le close **remis**, l'envoi reste
@@ -482,8 +484,9 @@ n'est ni une source d'état ni une barrière.
 | `FromClient`, close | `CloseAsync` du client, avant la fin de la connexion ; `Abort` et `Dispose` n'envoient pas de frame, donc pas d'entrée | `FakeWebSocketConnection.CloseAsync` |
 | `ToClient` | écriture dans la file sortante, lue ou non par le client ; rien pour une frame écartée après un close | `FakeWebSocketConnection.EnqueueUnderLock` |
 
-- **Champs** : `ConnectionNumber`, `SessionId` (session liée au moment de l'ajout : nul pour `HELLO`,
-  `IDENTIFY`, `RESUME` et un message ignoré après un close du fake ; un close porte la session qu'il
+- **Champs** : `ConnectionNumber`, `SessionId` (session liée au moment de l'ajout : nul pour `HELLO`, pour
+  l'`IDENTIFY` ou le `RESUME` qui lie la session, et pour tout ce que le client envoie après un close du
+  fake ; un second `IDENTIFY`, refusé en 4005, porte la session ; un close du fake porte celle qu'il
   détache ou termine), `Direction`, `Opcode`, `EventName` (`t`) et `Sequence` (`s`) d'un dispatch,
   `Json` (le message entier, enveloppe comprise), `IsReplay`, `CloseCode`, `CloseDescription`.
 - **Ordre.** Une écriture se fait sous `Gate` : l'ordre des entrées est celui des transitions. Le close
@@ -492,7 +495,9 @@ n'est ni une source d'état ni une barrière.
   rejeu, avec `IsReplay`. Un dispatch déjà reçu puis rejoué a deux entrées, la seconde marquée.
   `RESUMED` n'est pas un rejeu.
 - **Message que le fake ne décode pas** (binaire, plus de 4 096 octets, JSON illisible) : `Opcode` et
-  `Json` nuls, car rien n'y serait masqué à coup sûr. Un JSON valide sans `op` entier garde son `Json`.
+  `Json` nuls, car rien n'y serait masqué à coup sûr. Un JSON valide sans `op` entier garde son `Json`. Un
+  nom de propriété illisible (surrogate isolé, que l'analyseur accepte) rend `Json` nul pour la même raison,
+  mais le message garde son `Opcode` et est traité.
 - **Masquage** (`GatewayFrameRedaction.MaskTokens`) : dans un message du client, la valeur de **toute**
   propriété `token`, quels que soient l'opcode, la profondeur et le type, devient `"[redacted]"`
   (`RestRedaction.Mask`) : un `IDENTIFY` mal formé ne révèle pas le jeton non plus. Un `token` nul est
@@ -727,6 +732,6 @@ formes brutes, arrivée du bot sans `GUILD_MEMBER_ADD`, `GUILD_MEMBERS` désacti
 passe, guilde sans le bot), `RoleDispatchTests` (création, modification, suppression et cache, formes brutes,
 positions, rôle porté sans `GUILD_MEMBER_UPDATE`, intent), `BanDispatchTests` (ban d'un membre avec purge, re-ban,
 levée, forme brute, intent), `GatewayFrameJournalTests` (ordre des deux sens, dispatch d'une mutation REST,
-jeton masqué même mal formé, closes des deux côtés, rejeu marqué, messages ignorés ou non décodés, payload
-détaché, lecture pendant que `Gate` est tenu et pendant des écritures) ; support dans `GatewayTestSupport` et `DispatchTestSupport` (session brute,
+jeton masqué même mal formé, surrogates isolés, closes des deux côtés, `Abort` et `Dispose` sans entrée, rejeu
+marqué, messages ignorés ou non décodés, payload détaché, lecture pendant que `Gate` est tenu et pendant des écritures) ; support dans `GatewayTestSupport` et `DispatchTestSupport` (session brute,
 `ReceiveDispatchAsync`).

@@ -41,8 +41,8 @@ internal sealed class GatewayFrameEntry
 
     /// <summary>
     /// Gets the whole message as UTF-8 JSON, envelope included, with the tokens of a client message masked (<see cref="GatewayFrameRedaction"/>).
-    /// <see langword="null"/> for a close, and for a client message the fake does not decode (binary, too large, invalid JSON): nothing in it
-    /// could be masked reliably. The array is never written to again.
+    /// <see langword="null"/> for a close, and for a client message that cannot be masked reliably: one the fake does not decode (binary, too
+    /// large, invalid JSON), or with a property name that cannot be read (a lone surrogate). The array is never written to again.
     /// </summary>
     public byte[]? Json { get; init; }
 
