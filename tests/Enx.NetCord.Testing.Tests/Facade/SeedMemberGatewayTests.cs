@@ -67,9 +67,12 @@ public sealed class SeedMemberGatewayTests
         var alice = guild.Member("alice", options: new() { RoleIds = [mods] });
         guild.SetMemberNickname(alice, "Ally");
         guild.SetMemberRoles(discord.ApplicationId, [mods]);
+        // A moderator times the bot out: hypothesis, the docs exclude only the owner and administrators (UR-123).
+        guild.SetMemberTimeout(discord.ApplicationId, TimeSpan.FromHours(1));
         await discord.Gateway.FlushAsync(Ct);
 
-        Assert.Equal([$"update {discord.ApplicationId} [{mods}]  "], events);
+        var until = $"{Enx.NetCord.Testing.State.VirtualTimeProvider.DefaultNow.AddHours(1):O}";
+        Assert.Equal([$"update {discord.ApplicationId} [{mods}]  ", $"update {discord.ApplicationId} [{mods}]  {until}"], events);
     }
 
     [Fact, Parity("GUILD_MEMBER_ADD"), Parity("GUILD_MEMBER_UPDATE"), Parity("membership-filter")]
