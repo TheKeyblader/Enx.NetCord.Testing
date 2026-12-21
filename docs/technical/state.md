@@ -489,9 +489,15 @@ Requêtes, lieu, commandes visibles, permissions, payload, followups et tests :
   `Interaction` : `InteractionWire` n'a rien d'autre à lire.
 - **`InteractionMetadataValue`** (`State/MessageInteractions.cs`) gagne `Owners`, copié de l'interaction par
   `MessageInteractionUnderLock` quand un message est créé (callbacks 4 et 5, followup) et figé avec la valeur ;
-  `Triggering` porte ceux de l'interaction qui a ouvert le modal. Il remplace la lecture de `GuildId` pour
-  `authorizing_integration_owners` du message (`MessageWire.ToMetadata`) ; `GuildId` peut rester pour ses autres
-  lecteurs. C'est la source des clés d'une interaction de composant.
+  `Triggering` porte ceux de l'interaction qui a ouvert le modal. Il remplace `GuildId`, que seul
+  `MessageWire.ToMetadata` lisait pour `authorizing_integration_owners` du message : `GuildId` est **supprimé**
+  dans la même tâche. C'est la source des clés héritées par une interaction de composant.
+- **Clés héritées, réduites à la création** : un composant et un modal affiché reprennent des clés figées (celles
+  du message, celles de l'interaction d'origine), mais `GuildInstall` d'une guilde n'est gardé que si le bot en
+  est membre **à cet instant** (`_members` lu sous le même verrou) ; sans clé restante, refus local. Invariant :
+  aucune `InteractionSnapshot` n'a `GuildInstall` = une guilde dont le bot n'était pas membre à sa création, donc
+  le calcul de `app_permissions` ne lit jamais l'adhésion d'un bot absent. Les valeurs figées ne sont pas
+  réécrites au départ du bot. Détail et messages : [`interactions.md`](interactions.md), « Composants et modals ».
 - **Entrées** : `UserInstall` (`bool`) sur `CreateSlashCommandInput`, `CreateUserCommandInput`,
   `CreateMessageCommandInput` et `CreateModalSubmitInput`.
 - **Limite de followups** : aucune donnée de plus ; `CreateInteractionFollowup` compare `FollowupIds.Count` à
@@ -499,8 +505,9 @@ Requêtes, lieu, commandes visibles, permissions, payload, followups et tests :
 - **Messages hors d'une guilde du bot** : la réponse et les followups d'une interaction à clé `"1"` seule sont
   des `MessageEntity` ordinaires du salon (`_messages` et son index, ou `_ephemeralMessages`), auteur le bot. Le
   bot ne les atteint pas par les routes de salon (`GuildAccess` : 403 `50001`), les routes à jeton ne changent
-  pas, et la Gateway écarte déjà les faits d'une guilde sans le bot. Rien à écrire pour cela, seulement à
-  prouver par test.
+  pas, et la Gateway écarte déjà les faits d'une guilde sans le bot, sauf un éphémère, traduit sans guilde et
+  donc dispatché au bot comme tout éphémère (amendement 07B, § 2). Rien à écrire pour cela, seulement à prouver
+  par test.
 - **Permissions** : `PrivateChannelPermissions` et `ResponsePermissions` s'ajoutent à
   `FakeDiscordState.Permissions.cs`, seul fichier qui calcule des permissions.
 - **Ce qui reste refusé à la création** : un salon privé sans le bot n'existe pas dans l'état (invariant 2 de
@@ -1570,7 +1577,7 @@ guilde sans le bot, rien n'est dispatché).
 
 **Ce que l'état ne fait pas** : retirer un overwrite quand son rôle ou son salon est supprimé, ou quand son utilisateur
 quitte la guilde (non documenté ; l'overwrite reste et se relit par `GET`) ; retirer les permissions au départ du bot
-(l'installation n'est pas modélisée : M2-13) ; masquer une commande à un invocateur (M2-11B, qui lira ces overwrites
+(l'installation de l'application dans une guilde n'est pas modélisée : M2-13C) ; masquer une commande à un invocateur (M2-11B, qui lira ces overwrites
 et ignorera celui dont la cible n'existe plus).
 
 | Règle | Statut | Point |
@@ -1946,7 +1953,8 @@ Aucun ne change une décision.
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M4-REST-10 (après `M4-ADR-10`) | `features` de la guilde : `HasNewsFeature` ; voir « Conversion de type » |
-| M2-13 | installations d'application (utilisateur, application sans bot) : deux états seulement sont représentables (bot membre ou non) ; `withBot` décrit l'adhésion de l'utilisateur bot, pas l'installation |
+| M2-13B | installation par l'utilisateur (amendement 07D de l'ADR 0007) : une donnée de l'interaction, sans entité ; voir « À implémenter (M2-13B) : installations d'une interaction » |
+| M2-13C | application installée dans une guilde sans utilisateur bot : deux états seulement sont représentables (bot membre ou non) ; `withBot` décrit l'adhésion de l'utilisateur bot, pas l'installation |
 | M1-06C | gestes d'un tiers dans un salon par le seed (`Typing`, `EditMessage`, `DeleteMessage`, `RemoveReaction`, amendement 04G) : voir « À implémenter (M1-06C) » dans « Seed » ; renommer ou supprimer un emoji ou un sticker est écarté par 04G |
 | M4-REST-04A, M4-REST-04 | emojis personnalisés (guilde, application), stickers de guilde, existence de l'emoji d'une réaction : voir « Emojis et stickers » |
 
