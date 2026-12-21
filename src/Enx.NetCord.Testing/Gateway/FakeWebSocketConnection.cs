@@ -1,4 +1,5 @@
 using System.Buffers;
+using Enx.NetCord.Testing.Recording;
 using NetCord.Gateway.WebSockets;
 using WebSocketError = System.Net.WebSockets.WebSocketError;
 using WebSocketException = System.Net.WebSockets.WebSocketException;
@@ -167,17 +168,7 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
             _incomingType = null;
             _incomingTooLarge = false;
 
-            // A close is on its way: the client has not seen it yet, so its message is ignored without exception (ADR 0009, § 1).
-            if (QueuedCloseCode is null)
-            {
-                _server.OnMessageUnderLock(this, type, message, tooLarge);
-            }
-            else if (_heldClose is { } held)
-            {
-                _heldClose = null;
-                EnqueueUnderLock(held);
-                _server.SignalUnderLock();
-            }
+            _server.OnMessageUnderLock(this, type, message, tooLarge);
         }
 
         return ValueTask.CompletedTask;
@@ -245,7 +236,7 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
 
     /// <summary>Closes the connection from the client side: 1000 or 1001 end the session, another code leaves it resumable.</summary>
     /// <param name="closeStatus">The close code.</param>
-    /// <param name="closeStatusDescription">The reason, ignored.</param>
+    /// <param name="closeStatusDescription">The reason, only recorded.</param>
     /// <param name="cancellationToken">Unused: the operation completes synchronously.</param>
     /// <returns>A completed task.</returns>
     public ValueTask CloseAsync(int closeStatus, string? closeStatusDescription, CancellationToken cancellationToken = default)
@@ -256,6 +247,18 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
             {
                 CloseStatus ??= closeStatus;
                 CloseStatusDescription ??= closeStatusDescription;
+                if (Opened && !ServerCut)
+                {
+                    _server.Frames.Record(new GatewayFrameEntry
+                    {
+                        ConnectionNumber = Number,
+                        SessionId = Session?.Id,
+                        Direction = GatewayFrameDirection.FromClient,
+                        CloseCode = closeStatus,
+                        CloseDescription = closeStatusDescription,
+                    });
+                }
+
                 EndByClientUnderLock(closeStatus);
             }
         }
@@ -276,8 +279,9 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
     public void Dispose() => Abort();
 
     /// <summary>Queues a frame for the client and hands it to a pending read. Call under the Gateway lock.</summary>
-    /// <param name="frame">The UTF-8 JSON text frame.</param>
-    internal void EnqueueUnderLock(byte[] frame) => EnqueueUnderLock(new OutgoingFrame(frame, null, null));
+    /// <param name="frame">The text frame.</param>
+    /// <param name="replay">Whether the frame is a retained dispatch replayed by a RESUME, for the journal.</param>
+    internal void EnqueueUnderLock(GatewayFrame frame, bool replay = false) => EnqueueUnderLock(new OutgoingFrame(frame, replay, null, null));
 
     /// <summary>Queues the close frame after the frames already waiting. Call under the Gateway lock.</summary>
     /// <param name="code">The close code.</param>
@@ -289,7 +293,7 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
     internal void QueueCloseUnderLock(int code, string? description, bool holdUntilClientMessage = false)
     {
         QueuedCloseCode = code;
-        var frame = new OutgoingFrame([], code, description);
+        var frame = new OutgoingFrame(null, false, code, description);
         if (holdUntilClientMessage)
         {
             _heldClose = frame;
@@ -297,6 +301,17 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
         else
         {
             EnqueueUnderLock(frame);
+        }
+    }
+
+    /// <summary>Queues the close that waited for the client's first message, if there is one. Call under the Gateway lock.</summary>
+    internal void ReleaseHeldCloseUnderLock()
+    {
+        if (_heldClose is { } held)
+        {
+            _heldClose = null;
+            EnqueueUnderLock(held);
+            _server.SignalUnderLock();
         }
     }
 
@@ -315,6 +330,19 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
             return; // nothing is written after a close
         }
 
+        _server.Frames.Record(new GatewayFrameEntry
+        {
+            ConnectionNumber = Number,
+            SessionId = Session?.Id,
+            Direction = GatewayFrameDirection.ToClient,
+            Opcode = frame.Text?.Opcode,
+            EventName = frame.Text?.EventName,
+            Sequence = frame.Text?.Sequence,
+            Json = frame.Text?.Json,
+            IsReplay = frame.Replay,
+            CloseCode = frame.CloseCode,
+            CloseDescription = frame.Description,
+        });
         _outgoing.Enqueue(frame);
         if (_pendingReceive is { } pending)
         {
@@ -410,5 +438,9 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
         return values;
     }
 
-    private sealed record OutgoingFrame(byte[] Data, int? CloseCode, string? Description);
+    // Either a text frame, or a close (Text is null).
+    private sealed record OutgoingFrame(GatewayFrame? Text, bool Replay, int? CloseCode, string? Description)
+    {
+        public byte[] Data => Text?.Json ?? [];
+    }
 }

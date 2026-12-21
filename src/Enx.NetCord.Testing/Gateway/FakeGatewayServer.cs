@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Threading.Channels;
 using Enx.NetCord.Testing.Gateway.Dispatch;
+using Enx.NetCord.Testing.Recording;
 using Enx.NetCord.Testing.Rest;
 using Enx.NetCord.Testing.Rest.Routes.Users;
 using Enx.NetCord.Testing.State;
@@ -18,7 +19,8 @@ namespace Enx.NetCord.Testing.Gateway;
 /// <para>
 /// Lock order: the Gateway lock, then the state lock (subscription, projection), never the reverse; the state only writes
 /// into the subscription channel. Under the Gateway lock there is no await, no I/O and no call into NetCord or the test:
-/// every task completed for another party runs its continuation asynchronously. The connection queues share this lock.
+/// every task completed for another party runs its continuation asynchronously. The connection queues share this lock; the
+/// journal of the frames has its own leaf lock, taken last.
 /// </para>
 /// <para>
 /// The pump reads facts under the lock, from the background task woken by the channel, from IDENTIFY and RESUME before
@@ -96,6 +98,9 @@ internal sealed class FakeGatewayServer
 
     /// <summary>Gets the Gateway lock.</summary>
     internal Lock Gate { get; } = new();
+
+    /// <summary>Gets the journal of the frames, both directions (ADR 0009, § 10). Written under the Gateway lock, read without it.</summary>
+    internal GatewayFrameJournal Frames { get; } = new();
 
     // ----- Providers and connections --------------------------------------------------------
 
@@ -186,37 +191,38 @@ internal sealed class FakeGatewayServer
 
     // ----- Messages from the client ---------------------------------------------------------
 
-    /// <summary>Processes a complete message from the client (ADR 0009, § 2 and § 3). Call under the Gateway lock.</summary>
+    /// <summary>
+    /// Records a complete message from the client, then processes it (ADR 0009, § 2 and § 3), or ignores it when a close is already queued: the
+    /// client has not seen it yet (§ 1). Call under the Gateway lock.
+    /// </summary>
     /// <param name="connection">The connection.</param>
     /// <param name="type">The message type.</param>
     /// <param name="message">The message bytes.</param>
     /// <param name="tooLarge">Whether the message exceeded <see cref="FakeWebSocketConnection.MaxClientMessageSize"/>.</param>
     internal void OnMessageUnderLock(FakeWebSocketConnection connection, WebSocketMessageType type, byte[] message, bool tooLarge)
     {
-        if (type != WebSocketMessageType.Text || tooLarge)
+        using (var document = Decode(type, message, tooLarge))
         {
-            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.DecodeError);
-            return;
-        }
+            var root = document?.RootElement ?? default;
+            int? opcode = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("op", out var op) && op.TryGetInt32Strict(out var value)
+                ? value
+                : null;
+            Frames.Record(new GatewayFrameEntry
+            {
+                ConnectionNumber = connection.Number,
+                SessionId = connection.Session?.Id,
+                Direction = GatewayFrameDirection.FromClient,
+                Opcode = opcode,
+                Json = document is null ? null : GatewayFrameRedaction.MaskTokens(message),
+            });
 
-        JsonDocument document;
-        try
-        {
-            document = JsonDocument.Parse(message);
-        }
-        catch (JsonException)
-        {
-            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.DecodeError);
-            return;
-        }
+            if (connection.QueuedCloseCode is not null)
+            {
+                connection.ReleaseHeldCloseUnderLock();
+                return;
+            }
 
-        using (document)
-        {
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty("op", out var op)
-                || op.ValueKind != JsonValueKind.Number
-                || !op.TryGetInt32(out var opcode))
+            if (opcode is null)
             {
                 CloseUnderLock(connection, (int)DiscordGatewayCloseCode.DecodeError);
                 return;
@@ -256,6 +262,24 @@ internal sealed class FakeGatewayServer
         }
 
         SignalUnderLock();
+    }
+
+    /// <summary>Parses a client message, or returns <see langword="null"/> for one the fake cannot decode: binary, too large or invalid JSON.</summary>
+    private static JsonDocument? Decode(WebSocketMessageType type, byte[] message, bool tooLarge)
+    {
+        if (type != WebSocketMessageType.Text || tooLarge)
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonDocument.Parse(message);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private void Identify(FakeWebSocketConnection connection, JsonElement data)
@@ -387,7 +411,7 @@ internal sealed class FakeGatewayServer
         foreach (var guild in guilds)
         {
             var frame = GatewayFrames.WriteDispatch(GuildDispatches.GuildCreate, session.NextSequence(), GuildDispatches.WriteGuildCreate(guild, session.Shape));
-            session.Retain(session.Sequence, frame);
+            session.Retain(frame);
             connection.EnqueueUnderLock(frame);
         }
     }
@@ -427,7 +451,7 @@ internal sealed class FakeGatewayServer
         BindUnderLock(connection, session);
         foreach (var frame in session.RetainedAfter(seq))
         {
-            connection.EnqueueUnderLock(frame);
+            connection.EnqueueUnderLock(frame, replay: true);
         }
 
         connection.EnqueueUnderLock(GatewayFrames.WriteDispatch("RESUMED", session.NextSequence(), "{}"u8));
@@ -640,7 +664,7 @@ internal sealed class FakeGatewayServer
                 }
 
                 var frame = GatewayFrames.WriteDispatch(dispatch.EventName, session.NextSequence(), data.Span);
-                session.Retain(session.Sequence, frame);
+                session.Retain(frame);
                 session.Connection?.EnqueueUnderLock(frame);
             }
         }

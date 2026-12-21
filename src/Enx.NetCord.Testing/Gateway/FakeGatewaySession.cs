@@ -9,7 +9,7 @@ namespace Enx.NetCord.Testing.Gateway;
 /// </summary>
 internal sealed class FakeGatewaySession
 {
-    private readonly List<(int Sequence, byte[] Frame)> _retained = [];
+    private readonly List<GatewayFrame> _retained = [];
 
     /// <summary>Initializes a new instance of the <see cref="FakeGatewaySession"/> class.</summary>
     /// <param name="number">The order of the session in the fake, from 1.</param>
@@ -73,14 +73,13 @@ internal sealed class FakeGatewaySession
     public int NextSequence() => ++Sequence;
 
     /// <summary>Retains a serialized dispatch for a later RESUME.</summary>
-    /// <param name="sequence">Its sequence number.</param>
-    /// <param name="frame">The frame.</param>
-    public void Retain(int sequence, byte[] frame) => _retained.Add((sequence, frame));
+    /// <param name="frame">The frame, which carries its sequence number.</param>
+    public void Retain(GatewayFrame frame) => _retained.Add(frame);
 
     /// <summary>Gets the retained dispatches numbered after <paramref name="sequence"/>, in order.</summary>
     /// <param name="sequence">The last sequence the client received.</param>
     /// <returns>The frames to replay.</returns>
-    public IEnumerable<byte[]> RetainedAfter(int sequence) => _retained.Where(x => x.Sequence > sequence).Select(x => x.Frame);
+    public IEnumerable<GatewayFrame> RetainedAfter(int sequence) => _retained.Where(frame => frame.Sequence > sequence);
 
     /// <summary>Ends the session: it is detached and can no longer be resumed.</summary>
     public void End()

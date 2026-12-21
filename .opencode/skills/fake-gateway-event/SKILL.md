@@ -153,6 +153,10 @@ Pièges et conventions de test :
   `FlushAsync`** tant qu'une connexion brute a des frames non lues : la barrière la compte comme occupée et
   attendrait jusqu'à l'annulation. Le comportement côté NetCord (handler, cache) se teste, lui, avec le vrai
   client.
+- **Ce qui a transité** (ordre, opcodes, `s`, closes, rejeu) : `discord.GatewayServer.Frames.Snapshot()`, le
+  journal interne des frames (`gateway.md`, « Journal des frames »), utilisable avec le vrai client et sans
+  connexion brute ; `ReadPayload()` rend l'enveloppe entière (`d` compris). Toute frame du fake y entre par
+  `EnqueueUnderLock` : n'écris jamais dans la file autrement. Un rejeu passe `replay: true`.
 - **Seed et compteurs** : depuis M3-03A, les gestes du seed sur les messages (message, pin, réaction)
   produisent des dispatchs ; depuis M3-03B, ceux sur les membres, rôles et bans aussi (`guild.Member`,
   `guild.Role`, `guild.Ban`, `guild.RemoveMember`) ; un test qui compte `SequenceNumber` en tient compte (cf.
