@@ -1188,6 +1188,9 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   la même règle (M2-19) : callback 4 (`CreateResponseUnderLock`), callback 7 (`UpdateSourceMessageUnderLock`),
   followup (`CreateInteractionFollowup`) et éditions par jeton (`ApplyInteractionEditUnderLock`) appellent
   `AttachmentLinks.Rewrite` après avoir réglé les pièces ([`interactions.md`](interactions.md), « Réécriture `attachment://` »).
+- **`MESSAGE_CONTENT`** (`MessageContentAccess`, `State/MessageContentAccess.cs`) : fonction pure d'un
+  `MessageSnapshot`, ce qu'une app sans l'intent en voit ; l'état stocke et rend toujours tout. Règle et
+  exceptions : [`gateway.md`](gateway.md), « `MESSAGE_CONTENT` ».
 - **Dates.** `timestamp` est la milliseconde encodée dans l'ID ; `edited_timestamp` vaut `null` à la
   création. Toute édition compte : elle pose `edited_timestamp` et publie `MessageEdited`, même à contenu
   identique.

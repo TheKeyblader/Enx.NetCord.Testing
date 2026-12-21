@@ -11,7 +11,7 @@ namespace Enx.NetCord.Testing.Tests.Gateway;
 /// <summary>
 /// M3-03A: <c>MESSAGE_CREATE</c>, <c>MESSAGE_UPDATE</c>, <c>MESSAGE_DELETE</c> and <c>MESSAGE_DELETE_BULK</c> translated from the facts of the
 /// state, received by the real NetCord <see cref="GatewayClient"/>; ephemeral messages go to the bot without guild under
-/// <c>DIRECT_MESSAGES</c> (ADR 0007, amendment 07B, § 2; UR-044). <c>MESSAGE_CONTENT</c> is M3-04: these tests identify with it.
+/// <c>DIRECT_MESSAGES</c> (ADR 0007, amendment 07B, § 2; UR-044). <c>MESSAGE_CONTENT</c> has its own tests (<see cref="MessageContentTests"/>).
 /// </summary>
 public sealed class MessageDispatchTests
 {

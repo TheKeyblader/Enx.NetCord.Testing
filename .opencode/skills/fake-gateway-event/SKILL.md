@@ -44,7 +44,8 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
 - **Filtres** : n'en réimplémente aucun dans une traduction ; ils s'appliquent en un seul endroit
   de la pompe (`ProcessFactUnderLock`). Pour l'intent, ajoute l'event à la table `EventIntents`
   (`RequiredFor(nom, inGuild, concernsCurrentUser)` : intent de guilde ou de DM selon `GuildId`), jamais un
-  test d'intent dans la traduction ; `MESSAGE_CONTENT` s'y ajoutera (`gateway.md`, « À implémenter »). Un
+  test d'intent dans la traduction. La table contient déjà toute la « List of Intents » des docs
+  (`EventIntentsTests` la compare à la liste transcrite : la mettre à jour avec elle après un `/parity/sync`). Un
   event dont l'intent dépend de **qui** il concerne (`GUILD_MEMBER_UPDATE` du bot, sans `GUILD_MEMBERS`) : la
   traduction pose `ConcernsCurrentUser = true` sur le dispatch, `EventIntents` en tire la règle.
 - **Lis le `case "EVENT"` de NetCord avant de figer un `d`** : NetCord peut exiger un champ que les docs
@@ -56,6 +57,10 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
   guilde, shape => …)` ; la pompe appelle la fonction une fois par `GatewaySessionShape` distincte.
   Ajoute à `GatewaySessionShape` tout paramètre d'`IDENTIFY` nouveau qui change un payload, et à
   `GatewaySessionShape.ShapingIntents` tout intent qui le change (la clé ne garde que ceux-là).
+- **Contenu de message** (`MESSAGE_CONTENT`) : un `d` qui porte un message passe par
+  `MessageContentAccess.WithoutIntent(message, botId)` ; s'il rend la même instance, le `d` est commun, sinon
+  `Shaped` choisit d'après `shape.Intents` (modèle : `MessageDispatches.Of`). Ne recopie pas les exceptions
+  (`gateway.md`, « `MESSAGE_CONTENT` »).
 - **Forme partagée avec l'initial** : un payload que la session reçoit aussi à `IDENTIFY` (comme
   `GUILD_CREATE`) s'écrit par **une** fonction (`GuildDispatches.WriteGuildCreate`) appelée par la
   traduction et par `Identify`, depuis une projection de l'état (`GuildProjection`), jamais deux
@@ -121,11 +126,14 @@ public async Task MessageCreate_AfterRestSend_IsReceivedByGatewayClient()
 ```
 
 Couvrir aussi : event **non** reçu sans l'intent (de guilde **et** de DM quand l'event a les deux) ;
-`content` vide sans `MessageContent` (M3-04) ; mauvais shard ⇒ non reçu (IDs de guilde explicites :
+mauvais shard ⇒ non reçu (IDs de guilde explicites :
 `(ms << 22)`, la milliseconde fixe le shard, cf. `ShardedGatewayClientTests`) ; DM ⇒ shard 0.
 
 Pièges et conventions de test :
 
+- **Lire le `content` d'un tiers en guilde exige `GatewayIntents.MessageContent`**, que les intents par défaut de
+  NetCord n'ont pas : sans lui, le message arrive avec un contenu vide (sauf message du bot, DM, mention du
+  bot…). Un test qui lit ce contenu demande l'intent ; n'affaiblis pas l'assertion.
 - **`Disconnect` de NetCord n'est pas couvert par la barrière** pour un close sans reconnexion
   (4004, 4010–4014) : il est levé de façon asynchrone. Observer `client.Disconnect` avec un
   `TaskCompletionSource` (helper `ObserveDisconnect` de `GatewayCloseCodeTests`) et
