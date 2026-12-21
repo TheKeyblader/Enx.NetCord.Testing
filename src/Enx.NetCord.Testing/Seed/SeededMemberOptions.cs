@@ -2,8 +2,8 @@ namespace Enx.NetCord.Testing;
 
 /// <summary>Optional settings of a seeded guild member; <see langword="null"/> (or empty) means none.</summary>
 /// <remarks>
-/// The member is born with these settings: the Gateway sends them in <c>GUILD_MEMBER_ADD</c>, and no <c>GUILD_MEMBER_UPDATE</c>
-/// follows. The values are read and copied when <c>SeededGuild.Member</c> is called. To change a member that already exists, use
+/// The member is born with these settings: the Gateway sends them in <c>GUILD_MEMBER_ADD</c> (<c>GUILD_CREATE</c> for the bot),
+/// and no <c>GUILD_MEMBER_UPDATE</c> follows. The values are read and copied when <c>SeededGuild.Member</c> is called. To change a member that already exists, use
 /// <see cref="SeededGuild.SetMemberRoles"/>, <see cref="SeededGuild.SetMemberNickname"/> or <see cref="SeededGuild.SetMemberTimeout"/>.
 /// </remarks>
 public sealed class SeededMemberOptions

@@ -47,6 +47,7 @@ public sealed class SeedMemberGatewayTests
         guild.SetMemberRoles(alice, []);
         guild.SetMemberRoles(alice, []);
         guild.SetMemberNickname(alice, "Ally");
+        guild.SetMemberNickname(alice, "Ally");
         guild.SetMemberTimeout(alice, null);
         guild.SetMemberTimeout(alice, null);
         await discord.Gateway.FlushAsync(Ct);

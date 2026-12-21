@@ -2104,7 +2104,7 @@ Aucun ne change une décision.
 
 `tests/Enx.NetCord.Testing.Tests/State/` : `FakeDiscordStateTests`, `StateChangeFlowTests` (atomicité,
 numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (IDs, horloge), `GuildAccessTests`
-(tableau de visibilité), `GuildStateTests` (propriétaire, départ), `MemberRemovalStateTests`,
+(tableau de visibilité), `GuildStateTests` (propriétaire, départ), `MemberRemovalStateTests`, `MemberUpdateStateTests`,
 `ChannelStateTests`, `ChannelUpdateStateTests` (conversion en `Fixture` et en `Bot`, parent, bornes),
 `ChannelRemovalStateTests`, `PrivateChannelStateTests`, `MessageStateTests`, `PinStateTests`,
 `ReactionStateTests`, `RoleStateTests`, `UserUpdateTests`, `RouteScopeStateTests` ;
@@ -2113,7 +2113,8 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 `Interactions/InteractionMessageFieldsTests` les champs d'interaction des messages de réponse (REST, Gateway,
 `resolved.messages`), et `Conformance/Rest/InteractionWebhookConformanceTests` leur forme contre le contrat strict.
 `tests/Enx.NetCord.Testing.Tests/Facade/` : `DiscordSeedTests`, `SeedChannelTests`, `SeedChannelNameTests`,
-`SeedPrivateChannelTests`, `SeedBanTests`, `SeedRemoveMemberTests`, `SeedPinnedMessageTests`, `SeedPinTests`,
+`SeedPrivateChannelTests`, `SeedBanTests`, `SeedRemoveMemberTests`, `SeedMemberOptionsTests`, `SeedMemberGesturesTests`,
+`SeedMemberGatewayTests`, `SeedPinnedMessageTests`, `SeedPinTests`,
 `SeedReactionTests`, `SeedMessageComponentsTests`, `SeedMessageComponentsGatewayTests`, `SeedCommandPermissionsTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
 `Architecture/RestIsolationTests` vérifie qu'aucun fichier de `Rest/` ne passe `StateCaller.Fixture` ni
 n'appelle une lecture réservée au seed (`FindGuild`, `FindMember`…).

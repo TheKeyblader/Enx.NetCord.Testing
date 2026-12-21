@@ -175,9 +175,11 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Recherche de membres ».
 - **Horodatage que NetCord repagine** (pins) : lire `RestClient.*.cs` (format de `AppendQueryParameter`) avant de
   choisir la précision ; `pinned_at` est coupé à la seconde et strictement croissant (`NextPinTime`).
-- **Protéger le bot et le propriétaire** (expulsion, ban, timeout) : `MissingPermissions` (`50013`) **sans calcul
-  de permissions** (`IsProtectedMember`, remplacé par M4-REST-05) ; ne pas réutiliser `IsProtectedMember` pour
-  une opération que le seed rejoue (voir « Gestes de tiers »).
+- **Protéger le bot et le propriétaire** : `MissingPermissions` (`50013`) **sans calcul de permissions**
+  (remplacé par M4-REST-05). `IsProtectedMember` (le bot ou le propriétaire, pour tout appelant) est réservé au
+  ban et au `bulk-ban` ; l'expulsion et le timeout suivent la règle par appelant de « Gestes de tiers par le
+  seed » (propriétaire refusé à tous, bot refusé à l'appelant `Bot` seulement ; le timeout refuse aussi les
+  administrateurs à tous). Ne pas réutiliser `IsProtectedMember` pour une opération que le seed rejoue.
 - Pièges NetCord : `Role.RawPosition` (pas `Position`) ; `Role.Colors.PrimaryColor.RawValue` ; `RoleOptions.Colors`
   prend un `RoleColorsProperties(Color)` ; `ImageProperties(ImageFormat, ReadOnlyMemory<byte>)` n'accepte pas un
   littéral de collection (`new byte[] { … }`) ; `ImageProperties.Empty` écrit `null` (efface l'image) ;

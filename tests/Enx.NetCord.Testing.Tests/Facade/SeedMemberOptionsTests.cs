@@ -135,6 +135,7 @@ public sealed class SeedMemberOptionsTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var mods = guild.Role("mods");
+        var later = guild.Role("later");
         var reads = 0;
 
         IEnumerable<ulong> Roles()
@@ -143,9 +144,14 @@ public sealed class SeedMemberOptionsTests
             yield return mods;
         }
 
-        guild.Member("alice", options: new() { RoleIds = Roles() });
+        guild.Member("once", options: new() { RoleIds = Roles() });
+        List<ulong> roleIds = [mods];
+        var copied = guild.Member("copied", options: new() { RoleIds = roleIds });
+        roleIds[0] = later;
+        roleIds.Add(later);
 
         Assert.Equal(1, reads);
+        Assert.Equal([mods], discord.State.FindMember(guild.Id, copied)!.RoleIds.AsEnumerable());
     }
 
     [Fact]
