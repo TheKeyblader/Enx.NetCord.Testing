@@ -1734,7 +1734,8 @@ celui de l'auteur, ou d'un modérateur pour la suppression.
 Le refus de `RemoveReaction` ne dépend pas de la forme sous laquelle l'opération le signale : aujourd'hui un échec
 `UnknownEmoji`, après PAR-ERR-05A un succès sans fait (`false`). `SeedGuard.RemoveReaction` lève dans les deux cas, et son
 test ne cite ni l'un ni l'autre. Le seed ne résout pas l'emoji personnalisé (pas de refus « emoji inconnu du fake ») :
-l'opération cherche la réaction posée, par nom et ID aujourd'hui, par ID seul après M4-REST-04A (« Réactions »).
+l'opération cherche la réaction posée par l'égalité de `ReactionEmoji` (ID seul pour un emoji personnalisé, aujourd'hui
+comme après M4-REST-04A) ; le nom écrit dans `name:id` ne compte donc pas.
 
 **Ce que les gestes font, par l'opération existante** (à couvrir par les tests, sans rien ajouter à l'état) :
 
@@ -1753,12 +1754,20 @@ l'opération cherche la réaction posée, par nom et ID aujourd'hui, par ID seul
   `ReactionRemoved`. Un utilisateur retiré de la guilde garde ses réactions, donc peut encore les perdre par le seed.
 - Guilde sans le bot : les quatre gestes passent (`Fixture`), et rien n'est dispatché au bot (filtre d'adhésion).
 
-**Tableau de « Seed » à compléter à la livraison** (quatre lignes, à la suite de `Pin`) : `Typing(userId)` /
-`TriggerTyping` / `TypingStarted` ; `EditMessage(messageId, content)` / `EditMessage` / `MessageEdited` ;
-`DeleteMessage(messageId)` / `DeleteMessage` / `MessageDeleted` ; `RemoveReaction(messageId, emoji, userId, burst)` /
-`RemoveReaction` / `ReactionRemoved`. Les trois messages nouveaux vont dans la table des messages de `SeedGuard`, et le
-paragraphe « Hors du seed » perd l'édition par l'auteur et la saisie d'un tiers. Cette section est alors réécrite en
-place (« Gestes d'un tiers dans un salon »), sans le titre « À implémenter ».
+**Tableau de « Seed » à compléter à la livraison** : quatre lignes, à la suite de `Pin`.
+
+| Méthode | Opération d'état | Faits publiés | Refus propres |
+| --- | --- | --- | --- |
+| `Typing(userId)` | `TriggerTyping` | `TypingStarted`, à chaque appel | salon ou utilisateur inconnu, non-participant d'un salon privé |
+| `EditMessage(messageId, content)` | `EditMessage` | `MessageEdited`, à chaque appel | message inconnu, message qui resterait vide, contenu donné à un message Components V2 |
+| `DeleteMessage(messageId)` | `DeleteMessage` | `MessageDeleted` | message inconnu (déjà supprimé, éphémère), type qui ne se supprime pas |
+| `RemoveReaction(messageId, emoji, userId, burst)` | `RemoveReaction` | `ReactionRemoved` | `ArgumentException` : emoji ni unicode ni `name:id` ; message inconnu, réaction que l'utilisateur n'a pas |
+
+Les trois messages nouveaux vont dans la table des messages de `SeedGuard`. Le paragraphe « Hors du seed » perd alors sa
+dernière proposition (les quatre gestes « tant que M1-06C n'est pas livrée ») et gagne les écartés de 04G qu'il ne cite
+pas encore : renommer ou supprimer un emoji ou un sticker, modifier ou supprimer un salon, un rôle ou la guilde, vider
+les réactions, le profil d'un tiers, un acteur ou d'autres champs que le contenu pour `EditMessage`. Cette section est
+réécrite en place (« Gestes d'un tiers dans un salon »), sans le titre « À implémenter ».
 
 **Tests attendus.** `Facade/SeedGesturesTests` (ou un fichier par geste), par les vrais clients NetCord :
 

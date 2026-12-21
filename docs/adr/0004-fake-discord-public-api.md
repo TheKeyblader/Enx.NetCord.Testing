@@ -903,69 +903,58 @@ async Task SeedCommandPermissions_ModeratorsOnly_AreReadBackByTheBot()
 
 - **Statut** : Proposé
 - **Date** : 2026-12-21
-- **Auteur** : agent `architect`
-- **Tâche** : M1-ADR-04G (lettre réservée par 04F ; 04H reste réservée à M4-ADR-04H)
+- **Tâche** : M1-ADR-04G, agent `architect` (lettre réservée par 04F ; 04H reste réservée à M4-ADR-04H)
 
 ### Contexte
 
 04F a ouvert le seed aux gestes d'autres que le bot (`RemoveMember`, `Pin`) et renvoyé ici les suivants. Quatre gestes
 qu'un bot écoute couramment restent sans voie : le `PATCH` du message d'un autre répond `50005` ; la route de saisie ne
-fait saisir que le bot ; en DM, le bot ne supprime pas le message de l'autre partie ; il ne retire la réaction d'un autre
-qu'avec `MANAGE_MESSAGES`, par une requête à lui, journalisée. L'état a déjà les quatre opérations, et la Gateway traduit
-leurs faits (`TYPING_START`, `MESSAGE_UPDATE`, `MESSAGE_DELETE`, `MESSAGE_REACTION_REMOVE`).
+fait saisir que le bot ; en DM, le bot ne supprime pas le message de l'autre partie (hypothèse du fake, `50003`) ; il ne
+retire la réaction d'un autre qu'avec `MANAGE_MESSAGES`, par une requête à lui, journalisée. L'état a déjà les quatre
+opérations, et la Gateway traduit leurs faits (`TYPING_START`, `MESSAGE_UPDATE`, `MESSAGE_DELETE`, `MESSAGE_REACTION_REMOVE`).
 
 ### Options
 
-**A — Rien** : ces handlers ne se testent pas sans passer par l'état. **B — Quatre gestes sur les poignées qui portent
-des messages**, par l'opération de la route et l'appelant `Fixture` (04F). **C — Un acteur** (`discord.As(alice)`, ou un
-client REST au nom d'un utilisateur) : un second modèle d'appelant, et des permissions à calculer pour un tiers.
-**D — Tout geste que l'état sait jouer** (dépingler, modifier un salon, un rôle, un emoji) : le bot a ces routes.
+**A — Rien** : ces handlers ne se testent pas. **B — Quatre gestes sur les poignées qui portent des messages**, par
+l'opération de la route et l'appelant `Fixture` (04F). **C — Un acteur** (`discord.As(alice)`, un client REST au nom d'un
+utilisateur) : un second modèle d'appelant, des permissions à calculer pour un tiers. **D — Tout geste que l'état sait
+jouer** (dépingler, modifier un salon, un rôle, un emoji) : le bot a ces routes.
 
 ### Décision
 
 **Option B.** Critère d'entrée, pour ce lot et les suivants : le bot ne peut pas produire le fait par sa propre requête
 (ou seulement avec une permission de modération), **et** le dispatch est de ceux qu'un bot traite couramment.
 
-- **`Typing(userId)`** : l'utilisateur commence à saisir. Rien n'est gardé : chaque appel publie le fait de la route, à
-  l'instant de l'horloge. Qui : tout utilisateur du fake en salon de guilde ; le bot ou un destinataire en salon privé
-  (la règle des participants de l'ADR 0014 s'applique désormais à la saisie, sans effet par REST).
+- **`Typing(userId)`** : l'utilisateur commence à saisir. Rien n'est gardé ni ne s'éteint : chaque appel publie le fait
+  de la route. Qui : tout utilisateur du fake en salon de guilde ; le bot ou un destinataire en salon privé (ADR 0014).
 - **`EditMessage(messageId, content)`** : l'auteur du message en remplace le contenu. Pas de paramètre d'acteur : seul
   l'auteur édite un contenu. Opération de la route : `edited_timestamp` à l'horloge, mentions reconstruites, toute
   édition compte, même identique. Refusés : un message qui resterait vide, le contenu d'un message Components V2.
 - **`DeleteMessage(messageId)`** : le message disparaît, que son auteur ou un modérateur le supprime (`MESSAGE_DELETE`
-  ne dit pas qui : un seul nom, comme `RemoveMember`). Opération de la route : mêmes types non supprimables, ID jamais
-  réattribué. Un message éphémère n'est pas atteignable.
-- **`RemoveReaction(messageId, emoji, userId, burst)`** : le pendant de `Reaction`, mêmes arguments. La réaction doit
-  exister : un second retrait lève, quoi que la route réponde à ce cas.
-- **Règles communes**, celles de 04F : sur `SeededTextChannel`, `SeededVoiceChannel` et `SeededDMChannel` ; refus en
-  `InvalidOperationException`, rien d'écrit ; aucune valeur de retour, aucun ID alloué, rien dans `Recorded.Requests` ;
-  guilde sans le bot acceptée ; faits de la route, traduits sans cas propre au seed. Le bot peut être l'acteur ou
-  l'auteur visé, comme pour `Pin` : le fait est celui de sa requête.
-- **Reportés**, faute d'état : état vocal et présence d'un utilisateur (M3-07), vote à un sondage (M4-REST-06), fils
-  (M4-REST-01), invitations (M4-ADR-04H), message de webhook (M4-REST-02) ; rôles, pseudo et timeout d'un membre,
-  décrits à sa création ou changés par un tiers : une décision à part (M1-ADR-04K).
-- **Écartés** : renommer ou supprimer un emoji ou un sticker (ADR 0017, § 5 : le bot a les routes, l'event porte la
-  liste entière sans acteur, peu de bots le traitent) ; dépingler (04F) ; modifier ou supprimer un salon, un rôle, la
-  guilde ; lever un ban (04E) ; vider les réactions ; supprimer en lot ; le profil d'un tiers ; C (les interactions
-  restent le seul geste d'utilisateur aux permissions calculées) ; D ; pour `EditMessage`, un acteur ou d'autres champs
-  que le contenu ; une saisie qui s'éteint à l'envoi d'un message.
+  ne dit pas qui : un seul nom, comme `RemoveMember`). Mêmes types non supprimables que la route ; pas d'éphémère.
+- **`RemoveReaction(messageId, emoji, userId, burst)`** : le pendant de `Reaction`, mêmes arguments, même
+  `ArgumentException` pour un emoji mal écrit. La réaction doit exister : un second retrait lève, quoi que réponde la route.
+- **Règles communes**, celles de 04F : `SeededTextChannel`, `SeededVoiceChannel` et `SeededDMChannel` ; refus en
+  `InvalidOperationException`, rien d'écrit ; ni retour, ni ID alloué, ni entrée de `Recorded.Requests` ; guilde sans le
+  bot acceptée ; faits de la route. Le bot peut être l'acteur ou l'auteur visé, comme pour `Pin`.
+- **Reportés**, faute d'état : voix et présence d'un utilisateur (M3-07), vote à un sondage (M4-REST-06), fils
+  (M4-REST-01), invitations (M4-ADR-04H), webhooks (M4-REST-02) ; rôles, pseudo et timeout d'un membre (M1-ADR-04K).
+- **Écartés** : renommer ou supprimer un emoji ou un sticker (ADR 0017, § 5 : le bot a les routes, l'event porte la liste
+  sans acteur), dépingler (04F), lever un ban (04E), tout geste sur un salon, un rôle, la guilde ou l'ensemble des
+  réactions ou des messages, le profil d'un tiers, et pour `EditMessage` un acteur ou d'autres champs que le contenu.
 
 ### API publique proposée
 
 ```csharp
-// SeededTextChannel, SeededVoiceChannel, SeededDMChannel (in a DM, the acting user is the bot or a recipient)
+// SeededTextChannel, SeededVoiceChannel, SeededDMChannel (in a DM, the acting user is the bot or a recipient). All four:
+/// <exception cref="InvalidOperationException">The channel, the message, the user or the reaction does not exist, or the state refuses the gesture.</exception>
 /// <summary>Makes a user start typing in this channel, as a user other than the bot would (the bot types through REST).</summary>
-/// <exception cref="InvalidOperationException">The channel or the user does not exist, or the user is not a participant of a private channel.</exception>
 public void Typing(ulong userId);
 /// <summary>Makes the author of a message replace its content, as a user other than the bot would (the bot edits its own messages through REST).</summary>
-/// <exception cref="InvalidOperationException">The message does not exist in this channel, would be left empty, or is a Components V2 message given a content.</exception>
 public void EditMessage(ulong messageId, string content);
 /// <summary>Deletes a message of this channel, as its author or a moderator other than the bot would.</summary>
-/// <exception cref="InvalidOperationException">The message does not exist in this channel, or is a system message that cannot be deleted.</exception>
 public void DeleteMessage(ulong messageId);
-/// <summary>Removes the reaction a user added to a message: the counterpart of <c>Reaction</c>.</summary>
-/// <exception cref="ArgumentException"><paramref name="emoji"/> is neither a unicode emoji nor <c>name:id</c>.</exception>
-/// <exception cref="InvalidOperationException">The message does not exist in this channel, or the user has no such reaction on it.</exception>
+/// <summary>Removes the reaction a user added to a message: the counterpart of <c>Reaction</c>, with the same emoji syntax.</summary>
 public void RemoveReaction(ulong messageId, string emoji, ulong userId, bool burst = false);
 ```
 
@@ -981,8 +970,6 @@ async Task SeedGestures_OfAnotherUser_ReachTheConnectedBot()
     using var client = await ConnectAsync(discord);                // test helper: StartAsync, then Gateway.WaitForReadyAsync
     var deleted = new List<ulong>();
     client.MessageDelete += e => { deleted.Add(e.MessageId); return default; };
-
-    general.Typing(alice);                                         // TYPING_START
     general.EditMessage(draft, "hello");                           // MESSAGE_UPDATE
     general.RemoveReaction(draft, "👍", alice);                    // MESSAGE_REACTION_REMOVE
     general.DeleteMessage(draft);                                  // MESSAGE_DELETE
@@ -994,7 +981,7 @@ async Task SeedGestures_OfAnotherUser_ReachTheConnectedBot()
 
 ### Conséquences
 
-- Quatre méthodes publiques sur trois poignées, aucun type. Deux changements d'état sans effet par REST : la saisie
-  refuse un non-participant d'un salon privé, le retrait d'une réaction sait viser une super-réaction. Aucun fait nouveau.
-- Parité : aucune ligne promue ni exclue. Consignes : [`docs/technical/state.md`](../technical/state.md),
-  « À implémenter (M1-06C) ». Tâches : M1-06C (rest-implementer) ; M1-ADR-04K (architect, basse priorité).
+- Quatre méthodes publiques sur trois poignées, aucun type, aucun fait nouveau. Deux changements d'état sans effet par
+  REST : la saisie refuse un non-participant d'un salon privé, le retrait d'une réaction sait viser une super-réaction.
+- Parité : aucune ligne promue ni exclue. Consignes : [`state.md`](../technical/state.md), « À implémenter (M1-06C) ».
+  Tâches : M1-06C (rest-implementer), M1-ADR-04K (architect, basse priorité).
