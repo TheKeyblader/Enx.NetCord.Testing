@@ -486,6 +486,91 @@ public sealed class ComponentValidationTests
         Assert.True(none.IsEmpty);
     }
 
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void CheckLegacyFields_SharedClientTheme_IsRefusedOnlyForAComponentsV2Message()
+    {
+        var errors = new FormErrors();
+        ComponentValidation.CheckLegacyFields(errors, ComponentMode.V2, false, false, false, false, hasSharedTheme: true);
+        var legacy = new FormErrors();
+        ComponentValidation.CheckLegacyFields(legacy, ComponentMode.Legacy, false, false, false, false, hasSharedTheme: true);
+
+        var flat = new List<string>();
+        Flatten(errors.Root, string.Empty, flat);
+        Assert.Equal(["shared_client_theme=MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2"], flat);
+        Assert.True(legacy.IsEmpty);
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void ReadMessageComponents_TextDisplays_TotalAtMost4000CharactersOnlyForAV2Message()
+    {
+        static string Section(params string[] texts)
+            => """{"type":9,"components":[TEXTS],"accessory":{"type":11,"media":{"url":"https://a.b/c"}}}""".Replace("TEXTS", string.Join(",", texts), StringComparison.Ordinal);
+
+        var atTheLimit = Array(Text(Chars('a', 2000)), Section(Text(Chars('b', 1000)), Text(Chars('c', 1000))));
+        var over = Array(Text(Chars('a', 2000)), Section(Text(Chars('b', 1000)), Text(Chars('c', 1001))));
+        var emoji = Array(Text(string.Concat(Enumerable.Repeat("\U0001F600", 4000))));
+
+        Assert.Empty(Errors(atTheLimit, ComponentMode.V2));
+        Assert.Equal(["components=BASE_TYPE_MAX_LENGTH"], Errors(over, ComponentMode.V2));
+        Assert.Empty(Errors(emoji, ComponentMode.V2));
+
+        // A text refused for its own length is not counted again in the total.
+        Assert.Equal(["components.0.content=BASE_TYPE_BAD_LENGTH"], Errors(Array(Text(Chars('a', 4001))), ComponentMode.V2));
+
+        // Without a mode (an edit that does not send flags) the state judges, with the stored flag.
+        Assert.Empty(Errors(over, mode: null));
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void CheckTopLevel_TextDisplays_AreCountedForAV2MessageOnly()
+    {
+        using var document = JsonDocument.Parse(Array(Text(Chars('a', 3000)), Text(Chars('b', 1001))));
+
+        var v2 = StateComponents.CheckTopLevel(32768, document.RootElement);
+        var legacy = StateComponents.CheckTopLevel(0, document.RootElement);
+
+        Assert.Equal(4001, Assert.NotNull(v2).TextLength);
+        Assert.Equal(0, Assert.NotNull(legacy).TextLength);
+        var errors = new FormErrors();
+        ComponentValidation.AddTopLevelRefusal(errors, "components", v2.Value);
+        var flat = new List<string>();
+        Flatten(errors.Root, string.Empty, flat);
+        Assert.Equal(["components=BASE_TYPE_MAX_LENGTH"], flat);
+    }
+
+    [Fact]
+    [Parity("component:validation")]
+    [Parity("50035")]
+    public void ReadMessageComponents_ChannelTypesAndDefaultOptions_AreJudgedAtTheirPaths()
+    {
+        const string Channel = """{"type":8,"custom_id":"c","channel_types":CHANNEL_TYPES}""";
+        string ChannelSelect(string types) => Channel.Replace("CHANNEL_TYPES", types, StringComparison.Ordinal);
+        string Options(string max, params bool[] defaults)
+            => $$"""{"type":3,"custom_id":"m"{{max}},"options":[{{string.Join(",", defaults.Select((d, i) => $$"""{"label":"L{{i.ToString(CultureInfo.InvariantCulture)}}","value":"v{{i.ToString(CultureInfo.InvariantCulture)}}","default":{{(d ? "true" : "false")}}}"""))}}]}""";
+
+        Assert.Empty(Errors(Array(RowOf(ChannelSelect("[0,2,16]")))));
+
+        // 6 and 21 are inside the ChannelTypes enumeration (observed for a channel's type, UR-004 third run 7.f, 7.g); 7 is not.
+        Assert.Empty(Errors(Array(RowOf(ChannelSelect("[6,21]")))));
+        Assert.Equal(["components.0.components.0.channel_types.1=ENUM_TYPE_COERCE"], Errors(Array(RowOf(ChannelSelect("[0,7]")))));
+        Assert.Equal(["components.0.components.0.channel_types.0=NUMBER_TYPE_COERCE"], Errors(Array(RowOf(ChannelSelect("[null]")))));
+        Assert.Equal(["components.0.components.0.channel_types=BASE_TYPE_ARRAY_UNIQUE"], Errors(Array(RowOf(ChannelSelect("[4,4]")))));
+        Assert.Empty(Errors(Array(RowOf(ChannelSelect("[]")))));
+
+        const string Code = "SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE";
+        Assert.Empty(Errors(Array(RowOf(Options(string.Empty, true, false)))));
+        Assert.Equal([$"components.0.components.0.options={Code}"], Errors(Array(RowOf(Options(string.Empty, true, true)))));
+        Assert.Empty(Errors(Array(RowOf(Options(""","max_values":2""", true, true)))));
+        Assert.Equal([$"components.0.components.0.options={Code}"], Errors(Array(RowOf(Options(""","max_values":2""", true, true, true)))));
+        Assert.Empty(Errors(Array(RowOf(Options(string.Empty, false, false)))));
+    }
+
     [Theory]
     [Parity("component:validation")]
     [InlineData(null, true, 0)]

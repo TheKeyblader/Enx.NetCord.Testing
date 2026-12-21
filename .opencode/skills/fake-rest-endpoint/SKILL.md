@@ -383,7 +383,11 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   composants** (six aujourd'hui : un nouveau site l'appelle aussi) et après le règlement des pièces jointes. Une règle qui
   dépend de ce que le message **a après** une édition (champs hérités d'un message V2) se juge dans
   `MessageComponents.CheckEdited`, jamais dans le validateur ; la création la juge en phase 1
-  (`ComponentValidation.CheckLegacyFields`). Un test de route qui pose un champ à `null` pour NetCord passe par
+  (`ComponentValidation.CheckLegacyFields`). Une borne **globale** du message (40 composants, 4000 caractères de texte) a **un seul
+  décompte** dans `MessageComponents` (`TextLengthOf`) lu par la phase 1 (mode `V2`) et par `CheckTopLevel` (édition sans `flags`,
+  `ComponentsRefusal.TextLength`) ; une valeur d'énumération `$ref` qui est un **élément de tableau** (`channel_types.I`) se lit par
+  `FormValidation.ReadEnumerationValue`, l'énumération des types de salon (6 et 21 compris) est `FormValidation.ChannelTypeEnumeration` (le `type` d'un salon et `channel_types` d'un menu), les options de commande gardent `FormValidation.CommandChannelTypes`. Un test de route qui pose un
+  champ à `null` pour NetCord passe par
   `SendRawAsync` (NetCord n'écrit jamais `null` : `Content = ""` réinitialise) ; `Channels.ChannelsTestSupport.HasFieldError`
   affirme qu'une branche de `errors` n'existe pas (`FieldErrors` lève sinon).
 - Une projection qui nomme d'autres entités (auteur, mentions, message cité) reçoit `request.State.FindUser`

@@ -21,7 +21,11 @@ namespace Enx.NetCord.Testing.State;
 /// The names (<c>content</c>, <c>embeds</c>, <c>poll</c>) of the legacy fields a Components V2 message still has after the edit
 /// (<c>message.mdx</c>, Edit Message: "must have their values reset to empty"), in that order; empty when none (M2-06).
 /// </param>
-internal readonly record struct ComponentsRefusal(int Count, int Max, EquatableArray<int> NotAllowedIndexes, bool IsV2, EquatableArray<string> LegacyFields = default);
+/// <param name="TextLength">
+/// The number of characters of all the text displays of a Components V2 message, when it is above <see cref="MessageComponents.MaxTextLength"/>;
+/// otherwise zero (M2-06B).
+/// </param>
+internal readonly record struct ComponentsRefusal(int Count, int Max, EquatableArray<int> NotAllowedIndexes, bool IsV2, EquatableArray<string> LegacyFields = default, int TextLength = 0);
 
 /// <summary>
 /// The components of a message, as the state keeps them (M2-05): a detached JSON array, the one the bot sent, normalized as Discord answers
@@ -42,6 +46,9 @@ internal static class MessageComponents
 
     /// <summary>The maximum number of components of a Components V2 message, nested ones included.</summary>
     internal const int MaxComponents = 40;
+
+    /// <summary>The maximum number of characters of all the text displays of a Components V2 message together (<c>components/reference.mdx</c>, "Text Display").</summary>
+    internal const int MaxTextLength = 4000;
 
     /// <summary>The top-level types of a message that is not Components V2: action rows.</summary>
     internal static readonly int[] LegacyTopLevel = [1];
@@ -152,8 +159,25 @@ internal static class MessageComponents
         var size = isV2 ? Enumerate(components).Count() : components.GetArrayLength();
         var max = isV2 ? MaxComponents : MaxActionRows;
         var count = size > max ? size : 0;
-        return count == 0 && notAllowed.Count == 0 ? null : new ComponentsRefusal(count, max, EquatableArray<int>.From(notAllowed), isV2);
+
+        // Only a Components V2 message shows text displays; the total of their characters is bounded as a whole (M2-06B).
+        var text = isV2 ? TextLengthOf(components) : 0;
+        var textLength = text > MaxTextLength ? text : 0;
+        return count == 0 && notAllowed.Count == 0 && textLength == 0
+            ? null
+            : new ComponentsRefusal(count, max, EquatableArray<int>.From(notAllowed), isV2, TextLength: textLength);
     }
+
+    /// <summary>
+    /// Counts the characters (Unicode code points, as Discord counts them) of the <c>content</c> of every text display of a component array, nested ones
+    /// included. The one count of the 4000-character total: phase 1 uses it for a request that sets <c>IS_COMPONENTS_V2</c>, the state for an edit.
+    /// </summary>
+    /// <param name="components">The array as sent or as normalized.</param>
+    /// <returns>The total number of characters; a text display whose <c>content</c> is not a string counts for none.</returns>
+    internal static int TextLengthOf(JsonElement components)
+        => Enumerate(components)
+            .Where(component => TypeOf(component) == TextDisplay)
+            .Sum(component => ReadString(component, "content") is { } content ? content.EnumerateRunes().Count() : 0);
 
     /// <summary>
     /// Judges what an edit leaves a message (M2-05D, M2-06): the top level of the components it sends against the flags the message will have
@@ -482,6 +506,27 @@ internal static class MessageComponents
                 && TryCoerceInteger(property.Value, out var number))
             {
                 writer.WriteNumber(property.Name, number);
+                continue;
+            }
+
+            // The channel types phase 1 accepts as strings ("2") are written as the integers Discord answers.
+            if (type == ChannelSelect && property.NameEquals("channel_types") && property.Value.ValueKind == JsonValueKind.Array)
+            {
+                writer.WritePropertyName(property.Name);
+                writer.WriteStartArray();
+                foreach (var item in property.Value.EnumerateArray())
+                {
+                    if (TryCoerceInteger(item, out var channelType))
+                    {
+                        writer.WriteNumberValue(channelType);
+                    }
+                    else
+                    {
+                        item.WriteTo(writer);
+                    }
+                }
+
+                writer.WriteEndArray();
                 continue;
             }
 

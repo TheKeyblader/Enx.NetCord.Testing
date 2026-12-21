@@ -52,8 +52,9 @@ internal static class CommandValidators
 
     private static readonly int[] OptionTypes = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
-    // The channel types of the spec's `ChannelTypes` (0-5, 10-15) and 16, GUILD_MEDIA (channel.mdx), which the spec's enumeration lacks.
-    private static readonly int[] ChannelTypeValues = [0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16];
+    // The channel types of the spec's `ChannelTypes` (0-5, 10-15) and 16, GUILD_MEDIA (channel.mdx), which the spec's enumeration lacks. Not the
+    // enumeration observed for a channel's type (6 and 21 too): the BASE_TYPE_CHOICES refusal of a command option is an older hypothesis, left as is.
+    private static ReadOnlySpan<int> ChannelTypeValues => FormValidation.CommandChannelTypes;
 
     // The locales of reference.mdx#locales: the keys the localization dictionaries accept.
     private static readonly HashSet<string> Locales = new(StringComparer.Ordinal)

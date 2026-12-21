@@ -1145,11 +1145,13 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   plus le bit que l'édition pose) par `MessageComponents.CheckEdited(flags, composants, contenu, nombre d'embeds,
   sondage)`, avant l'emptiness et avant toute écriture. D'une part le premier niveau (`CheckTopLevel`) : message
   classique ⇒ rangées seulement (type 1) et 5 au plus ; V2 ⇒ types de la liste V2 et 40 composants **en tout**
-  (nichés compris, comme `ComponentValidation`). D'autre part, pour un message V2 après l'édition, les champs
+  (nichés compris, comme `ComponentValidation`) et au plus 4000 caractères de texte en tout
+  (`MessageComponents.TextLengthOf`, `MaxTextLength`, M2-06B : le même décompte que la phase 1). D'autre part, pour
+  un message V2 après l'édition, les champs
   hérités qu'il garde : un `content` non vide, des `embeds`, un `poll` (« must have their values reset to empty »,
   `message.mdx`). La règle rend un
-  `ComponentsRefusal(Count, Max, NotAllowedIndexes, IsV2, LegacyFields)` (`IsV2` choisit la liste de types que le
-  message d'erreur nomme, `LegacyFields` les champs à nommer) ;
+  `ComponentsRefusal(Count, Max, NotAllowedIndexes, IsV2, LegacyFields, TextLength)` (`IsV2` choisit la liste de types que le
+  message d'erreur nomme, `LegacyFields` les champs à nommer, `TextLength` le total des textes quand il dépasse 4000) ;
   `StateFailure.Components` le porte (`StateFailureKind.InvalidMessageComponents`), `InteractionCallbackOutcome`
   et `InteractionWebhookOutcome` aussi (`ComponentsRefusal`, refus `InvalidComponents`). Les bornes
   (`MaxActionRows`, `MaxComponents`, `ComponentsV2Flag`) vivent dans `MessageComponents` et sont lues par
