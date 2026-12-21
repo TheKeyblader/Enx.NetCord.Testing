@@ -956,11 +956,12 @@ faux dans l'état et vrai par défaut seulement dans `DiscordSeed.Guild`. Ordre 
 | `LeaveGuild(caller, guildId)` | profil `Hidden`. Bot non membre (même pour `Fixture`) : `UnknownGuild`. Bot propriétaire : `CannotLeaveOwnedGuild` (400 `50055`). Sinon l'adhésion du bot part (`MemberRemoved`) ; la guilde, ses salons, ses rôles et ses autres membres restent |
 | `RemoveGuildMember` (expulsion) | voir ci-dessous |
 | `BanGuildUser`, `BulkBanGuildUsers` | le bot lui-même et le propriétaire sont protégés, pour tout appelant (`IsProtectedMember`) |
-| timeout (`UpdateGuildMember`) | `MissingPermissions` pour le propriétaire, le bot et un membre `ADMINISTRATOR` (`IsProtectedOrAdministrator`) |
+| timeout (`UpdateGuildMember`) | `MissingPermissions` pour le propriétaire et un membre `ADMINISTRATOR` (tout appelant, `IsOwnerOrAdministrator`), et pour le bot lui-même (appelant `Bot` seulement) |
 | listes de membres, `member_count` | comptent le propriétaire et le bot |
 
 La règle « le bot lui-même ou le propriétaire » (`IsProtectedMember`) tient lieu de hiérarchie des rôles
-pour le ban, le `bulk-ban` et le timeout. **À implémenter (M4-REST-05)** : elle est remplacée par le calcul
+pour le ban et le `bulk-ban` ; l'expulsion et le timeout séparent le refus du propriétaire (tout appelant) de
+celui du bot (appelant `Bot`). **À implémenter (M4-REST-05)** : ces règles sont remplacées par le calcul
 des permissions et de la hiérarchie ; le propriétaire stocké est alors celui du `is_owner` de Discord, et
 `Fixture` n'est toujours pas soumis aux permissions.
 
@@ -1008,16 +1009,18 @@ Fichiers : `State/GuildSettings.cs` (`GuildSettings`, `GuildDetails`, `Change<T>
   `UnknownMember` s'il existe sans être membre. Les routes qui rendent un membre reçoivent un `MemberDetails`
   (adhésion **et** utilisateur détachés). L'ordre `10013` puis `10007` est une hypothèse (UR-019).
 - **`AddMember(caller, AddMemberInput)`** : accès (profil `Denied`), `UnknownUser`, `UserBanned`,
-  `MemberAlreadyExists`, premier rôle inconnu (`UnknownRole`, `@everyone` ignoré), puis l'adhésion
-  (`JoinedAt` donné, sinon l'horloge) et `MemberAdded`. `guild.Member(botId)` sur une guilde qui a déjà le
-  bot échoue donc comme toute double adhésion.
+  `MemberAlreadyExists`, premier rôle inconnu (`UnknownRole`, `@everyone` ignoré), administrateur avec un
+  timeout (`MissingPermissions`), puis l'adhésion (`JoinedAt` donné en UTC, sinon l'horloge) et `MemberAdded`.
+  `guild.Member(botId)` sur une guilde qui a déjà le bot échoue donc comme toute double adhésion. Contrôle et
+  écriture communs avec `CreateUserAndMember` : « Rôles, pseudo et timeout d'un membre ».
 - **`UpdateGuildMember(caller, UpdateMemberInput)`** sert `PATCH …/members/{user_id}` **et**
   `PATCH …/members/@me` : le validateur de `@me` met `request.Caller.UserId` dans l'entrée. Tout est vérifié
   avant la première écriture, dans cet ordre : `ResolveMember` ; les rôles, dans l'ordre reçu (le **premier**
   inconnu, ou d'une autre guilde, est `UnknownRole` ; `@everyone` est ignoré et les doublons écartés) ; le
-  timeout, **seulement s'il est dans le futur** : au-delà de `MaxMemberTimeoutDays` (28) `InvalidMemberTimeout`,
-  puis le propriétaire, le bot et un membre `ADMINISTRATOR` (`IsProtectedOrAdministrator`) en
-  `MissingPermissions`. Un timeout à effacer ou déjà passé n'est donc jamais refusé.
+  timeout, **seulement s'il est dans le futur** (un `TimeoutDuration` est d'abord converti en instant) : au-delà
+  de `MaxMemberTimeoutDays` (28) `InvalidMemberTimeout`, puis le propriétaire et un membre `ADMINISTRATOR`
+  (`IsOwnerOrAdministrator`), et le bot lui-même pour l'appelant `Bot`, en `MissingPermissions`. Un timeout à
+  effacer ou déjà passé n'est donc jamais refusé.
 - Les valeurs sont écrites champ par champ (pseudo, `""` ou `null` = effacé ; rôles ; `mute` ; `deaf` ;
   timeout ; `flags` ; avatar et bannière), et **un seul `MemberUpdated`** est publié si au moins une valeur
   **change** ; la liste de rôles se compare comme un **ensemble**. Une mise à jour qui ne change rien ne publie
@@ -1601,7 +1604,8 @@ prépare ses lectures par le seed. `Gateway/GuildDispatchTests` (dispatch sans i
 
 Types publics : `DiscordSeed` (`FakeDiscord.Seed`), `SeededGuild`, `SeededCategory`, `SeededTextChannel`
 (texte et annonces), `SeededVoiceChannel` (voix et stage), `SeededForumChannel`, `SeededDMChannel`,
-`SeededChannelOptions`, `SeededMessageOptions`. Décisions : ADR 0004 et ses amendements, ADR 0013 et 0014.
+`SeededChannelOptions`, `SeededMessageOptions`, `SeededMemberOptions`. Décisions : ADR 0004 et ses amendements,
+ADR 0013 et 0014.
 
 - Une poignée garde le fake et un ID (et, pour `SeededGuild`, l'ID du propriétaire, fixé à la création : le
   fake n'a aucun transfert), jamais une ligne d'état. Les IDs des poignées restent lisibles après la fermeture
@@ -1622,10 +1626,13 @@ Types publics : `DiscordSeed` (`FakeDiscord.Seed`), `SeededGuild`, `SeededCatego
 | `DiscordSeed.GroupDMChannel(recipients, name, id)` | `CreateGroupDmChannel` | `ChannelCreated` | voir « Salons privés » ; le seed contrôle ses arguments sous leur nom avant l'état |
 | `SeededGuild.Category`, `TextChannel`, `AnnouncementChannel`, `VoiceChannel`, `StageChannel`, `ForumChannel` | `CreateGuildChannel` | `ChannelCreated` | voir « Seed des salons » |
 | `SeededGuild.Role(name, id)` | `CreateRole` | `RoleCreated` | guilde disparue, ID attribué |
-| `SeededGuild.Member(username, id)` | `CreateUserAndMember` | `UserCreated`, `MemberAdded` | guilde disparue, ID attribué ; rien n'est créé |
-| `SeededGuild.Member(userId)` | `AddMember` | `MemberAdded` (+ `BotJoinedGuild` pour le bot) | utilisateur inconnu, déjà membre (le bot d'une guilde créée avec lui, le propriétaire), banni |
+| `SeededGuild.Member(username, id, options)` | `CreateUserAndMember` | `UserCreated`, `MemberAdded` | `ArgumentException` / `ArgumentOutOfRangeException` : options (« Rôles, pseudo et timeout d'un membre ») ; guilde disparue, rôle inconnu, administrateur en timeout, ID attribué ; rien n'est créé |
+| `SeededGuild.Member(userId, options)` | `AddMember` | `MemberAdded` (+ `BotJoinedGuild` pour le bot) | les mêmes arguments ; utilisateur ou rôle inconnu, déjà membre (le bot d'une guilde créée avec lui, le propriétaire), banni, administrateur en timeout |
 | `SeededGuild.Ban(userId, reason)` | `BanGuildUser`, sans purge | `MemberRemoved` si membre, puis `BanAdded` (`BanUpdated` si la raison change) | `ArgumentException` : le bot (le seed ne lève pas de ban) ; `InvalidOperationException` : guilde ou utilisateur inconnu, propriétaire |
 | `SeededGuild.RemoveMember(userId)` | `RemoveGuildMember` | `MemberRemoved` | guilde ou utilisateur inconnu, non membre (jamais entré, déjà retiré, banni), propriétaire (bot compris) |
+| `SeededGuild.SetMemberRoles(userId, roleIds)` | `UpdateGuildMember` | `MemberUpdated` si l'ensemble change | `ArgumentException` : `@everyone` ; guilde, utilisateur ou rôle inconnu, non-membre |
+| `SeededGuild.SetMemberNickname(userId, nickname)` | `UpdateGuildMember` | `MemberUpdated` si le pseudo change | `ArgumentOutOfRangeException` : plus de 32 caractères ; guilde ou utilisateur inconnu, non-membre |
+| `SeededGuild.SetMemberTimeout(userId, duration)` | `UpdateGuildMember` | `MemberUpdated` si l'instant change | `ArgumentOutOfRangeException` : durée hors de ]0, 28 jours] ; guilde ou utilisateur inconnu, non-membre, propriétaire, administrateur |
 | `SeededGuild.SetCommandPermissions(commandId, permissions)` | `SetCommandPermissions` | `CommandPermissionsUpdated` si la liste change | voir « Permissions de commande posées par le seed » : `ArgumentException` (null, type indéfini, doublon, plus de 100) avant l'état ; `InvalidOperationException` : guilde, commande, rôle, utilisateur ou salon inconnu |
 | `Message(content, authorId, id, options)` (trois poignées de messages) | `CreateMessage` | `MessageCreated` (+ `ChannelPinsUpdated` si `Pinned`) | `ArgumentException` : composants refusés, auteur autre que le bot avec composants (« Composants d'un message seedé ») ; `InvalidOperationException` : salon ou auteur inconnu, ID attribué, 250 pins, participant d'un salon privé |
 | `Reaction(messageId, emoji, userId, burst)` | `AddReaction` | `ReactionAdded` | `ArgumentException` : emoji ni unicode ni `name:id` ; message ou utilisateur inconnu, 20 emojis |
@@ -1638,14 +1645,21 @@ Messages d'exception propres au seed (`SeedGuard` ; ceux des composants, d'`Argu
 | bannir le bot | « The bot cannot be banned by the seed, which lifts no ban. » (`ArgumentException`) |
 | bannir le propriétaire | « User {id} owns guild {id} and cannot be banned: the owner stays a member. » |
 | retirer le propriétaire | « User {id} owns guild {id} and cannot be removed: the owner stays a member. » |
+| timeout du propriétaire | « User {id} owns guild {id} and cannot be timed out. » |
+| timeout d'un administrateur | « User {id} has the ADMINISTRATOR permission in guild {id} and cannot be timed out. » |
+| membre créé administrateur et en timeout | « A member who has the ADMINISTRATOR permission cannot be timed out: drop TimedOutFor or the administrator role. » |
+| `@everyone` parmi les rôles d'un membre (`ArgumentException`) | « Role {id} is @everyone, which every member has: it is never listed among a member's roles. » |
+| pseudo trop long (`ArgumentOutOfRangeException`) | « A nickname is at most 32 characters long. » |
+| durée de timeout nulle, négative ou de plus de 28 jours (`ArgumentOutOfRangeException`) | « A timeout lasts more than zero and at most 28 days. » |
 | permissions de commande : commande, rôle, salon inconnus | messages du tableau de « Permissions de commande posées par le seed » (`SeedGuard.SetCommandPermissions`) |
 | adhésion d'un banni | « User {id} is banned from the guild and cannot be added until the ban is lifted through REST. » |
 | 251ᵉ pin | « Channel {id} already has 250 pinned messages. » |
 | message système épinglé | « Message {id} is a system message: this action does not apply to it. » |
 | non participant d'un salon privé | « The user is not a participant of private channel {id}: only the bot and the recipients of a DM or group DM write or react in it. » |
 
-Les deux refus du propriétaire ne se distinguent que par `MissingPermissions` ET `userId == OwnerId` : toute
-autre cause tombe dans la description générique de `Unwrap`.
+Les refus propres au propriétaire (bannir, retirer) ne se distinguent que par `MissingPermissions` ET
+`userId == OwnerId` : toute autre cause tombe dans la description générique de `Unwrap`. Pour un timeout,
+`MissingPermissions` désigne le propriétaire si `userId == OwnerId`, sinon un administrateur.
 
 - **IDs explicites.** Non nuls, jamais attribués dans ce fake (suppression comprise) ; leur milliseconde fixe
   la date de création de l'entité, sans faire reculer l'horloge ni avancer le générateur. Pas de paramètre
@@ -1661,8 +1675,8 @@ autre cause tombe dans la description générique de `Unwrap`.
 nom d'un tiers, le retrait en lot, un transfert de propriété, `nicks`, l'icône d'un group DM, l'ajout ou le
 retrait d'un destinataire, un group DM sans le bot, l'option « DM refusé » d'un utilisateur ; l'édition par
 son auteur, la suppression d'un message, la saisie et le retrait d'une réaction d'un tiers tant que M1-06C n'est pas
-livrée (« À implémenter (M1-06C) », plus bas) ; les rôles, le pseudo, le timeout et la date d'adhésion d'un membre tant
-que M1-06D n'est pas livrée (« À implémenter (M1-06D) », plus bas).
+livrée (« À implémenter (M1-06C) », plus bas) ; d'un membre, `mute` et `deaf`, l'avatar et la bannière de guilde,
+`flags`, `pending`, `premium_since`, une raison d'audit et un instant de timeout explicite.
 
 ### Composants d'un message seedé
 
@@ -1840,7 +1854,7 @@ comme après M4-REST-04A) ; le nom écrit dans `name:id` ne compte donc pas.
 | `RemoveReaction(messageId, emoji, userId, burst)` | `RemoveReaction` | `ReactionRemoved` | `ArgumentException` : emoji ni unicode ni `name:id` ; message inconnu, réaction que l'utilisateur n'a pas |
 
 Les trois messages nouveaux vont dans la table des messages de `SeedGuard`. Le paragraphe « Hors du seed » perd alors sa
-dernière proposition (les quatre gestes « tant que M1-06C n'est pas livrée ») et gagne les écartés de 04G qu'il ne cite
+proposition sur M1-06C (les quatre gestes « tant que M1-06C n'est pas livrée ») et gagne les écartés de 04G qu'il ne cite
 pas encore : renommer ou supprimer un emoji ou un sticker, modifier ou supprimer un salon, un rôle ou la guilde, vider
 les réactions, le profil d'un tiers, un acteur ou d'autres champs que le contenu pour `EditMessage`. Cette section est
 réécrite en place (« Gestes d'un tiers dans un salon »), sans le titre « À implémenter ».
@@ -1878,16 +1892,13 @@ pas un tiers : la saisie d'un autre utilisateur est toujours dispatchée.
 | --- | --- | --- |
 | forme de l'API (quatre gestes, noms, pas d'acteur pour `EditMessage` ni `DeleteMessage`, `RemoveReaction` qui lève sur une réaction absente, `Typing` sans expiration) | décision à valider | point utilisateur de M1-ADR-04G |
 
-### À implémenter (M1-06D) : rôles, pseudo et timeout d'un membre
+### Rôles, pseudo et timeout d'un membre
 
 Décision : [amendement 04K de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04k--rôles-pseudo-et-timeout-dun-membre-par-le-seed)
-(statut « Proposé », forme de l'API à valider par le point utilisateur de M1-ADR-04K). Rien n'est livré. Deux voies, deux
-sens, comme `SeededMessageOptions.Pinned` et `Pin` : des options qui décrivent le membre à sa création, trois gestes de
-modérateur sur un membre existant. Indépendant de M1-06C (autre poignée, autres opérations) ; fichiers partagés avec elle :
-`SeedGuard.cs` et ce fichier.
+(statut « Proposé », forme de l'API à valider, UR-122). Deux voies, deux sens, comme `SeededMessageOptions.Pinned` et
+`Pin` : des options qui décrivent le membre à sa création, trois gestes de modérateur sur un membre existant.
 
-**Surface publique** (signatures et XML doc résumée dans l'amendement ; la XML doc livrée ajoute `ArgumentNullException`,
-`ArgumentException`, `ArgumentOutOfRangeException`, `ObjectDisposedException` et « Nothing is written » sur un refus) :
+**Surface publique** :
 
 ```csharp
 // Seed/SeededMemberOptions.cs
@@ -1901,49 +1912,45 @@ public void SetMemberNickname(ulong userId, string? nickname);
 public void SetMemberTimeout(ulong userId, TimeSpan? duration);
 ```
 
-Les deux `Member` gardent leur retour (`ulong`) ; les appels existants compilent sans changement (`guild.Member("alice")`,
-`guild.Member("alice", 42)`, `guild.Member(42)`). Seule une conversion en groupe de méthodes (`ids.Select(guild.Member)`)
-ne compile plus, le paramètre facultatif n'étant pas comblé : écrire la lambda.
+Les cinq méthodes délèguent à `SeedGuard` (`CreateUserAndMember`, `AddMember`, `SetMemberRoles`, `SetMemberNickname`,
+`SetMemberTimeout`). `guild.Member` ne se convertit pas en groupe de méthodes à un argument (`ids.Select(guild.Member)`),
+le paramètre facultatif n'étant pas comblé : écrire la lambda.
 
-Trois `cref` désignent la signature d'aujourd'hui et cassent avec elle (CS1574, en erreur dans `src/`) : `Member(ulong)`
-dans la XML doc de `SeededGuild.Ban` et de `SeededGuild.RemoveMember`, `SeededGuild.Member(ulong)` dans celle de
-`DiscordSeed.Guild`. Les passer à `Member(ulong, SeededMemberOptions?)` dans le même commit que la nouvelle signature.
-
-**Arguments, avant l'état** (`SeedGuard`, un seul refus rendu, rien lu de l'état ; `paramName` = `options` pour une
-option, le nom de l'argument pour un geste). Une seule lecture pour les options et les gestes, à écrire une fois :
+**Arguments, avant l'état** (un seul refus rendu, rien lu de l'état ; `paramName` = `options` pour une option, le nom de
+l'argument pour un geste). Une seule lecture sert aux options et aux gestes (`SeedGuard.ReadMemberRoles`,
+`ReadMemberNickname`, `ReadMemberTimeout` ; les options sont lues dans l'ordre rôles, pseudo, durée) :
 
 | Valeur | Lecture | Refus |
 | --- | --- | --- |
 | rôles (`RoleIds`, `roleIds`) | énumérés **une fois**, copiés ; doublons confondus, ordre de première apparition ; `null` en option = aucun | geste : `ArgumentNullException` si `roleIds` est nul ; un élément égal à l'ID de la guilde ⇒ `ArgumentException` |
 | pseudo (`Nickname`, `nickname`) | `null` ou vide = aucun | plus de `MaxMemberNickLength` (32) **points de code** (`EnumerateRunes`, la mesure de `FormValidation.CheckMaxLength`) ⇒ `ArgumentOutOfRangeException` |
 | durée (`TimedOutFor`, `duration`) | `null` = pas de timeout (option) ou timeout levé (geste) | `<= TimeSpan.Zero` ou `> TimeSpan.FromDays(MaxMemberTimeoutDays)` ⇒ `ArgumentOutOfRangeException` |
-| `JoinedAt` | aucun contrôle (ni l'horloge, ni l'ID de l'utilisateur) ; le seed le passe tel quel, l'état le ramène en UTC (« État : création ») | aucun |
+| `JoinedAt` | aucun contrôle (ni l'horloge, ni l'ID de l'utilisateur) ; le seed le passe tel quel, l'état le ramène en UTC | aucun |
 
 `MaxMemberNickLength` est une constante de l'état, à côté de `MaxMemberTimeoutDays` (`FakeDiscordState.Members.cs`) ;
 `MemberValidators.NickMaxLength` la reprend, pour que `Seed/` ne dépende pas de `Rest/`. Puis `fake.ThrowIfDisposed()`,
 puis l'opération d'état avec `StateCaller.Fixture`.
 
-**État : création** (`FakeDiscordState.cs`). Le seed ne calcule aucun instant : il passe la **durée**, et l'état en tire
+**État : création.** Le seed ne calcule aucun instant : il passe la **durée**, et l'état en tire
 `communication_disabled_until` = l'instant de la mutation (`ReadClock`, lu une fois) + la durée.
 
-- `AddMemberInput` gagne `TimeSpan? TimedOutFor = null` (il porte déjà `Nick`, `RoleIds` et `JoinedAt`).
-- `CreateUserAndMember` reçoit les mêmes réglages : forme suggérée, un `record` interne
-  `MemberFixture(IReadOnlyList<ulong>? RoleIds = null, string? Nick = null, TimeSpan? TimedOutFor = null, DateTimeOffset? JoinedAt = null)`
-  en dernier paramètre facultatif, qu'`AddMemberInput` peut aussi porter à la place de ses champs. Les deux opérations
-  partagent **un** contrôle sous le verrou, avant toute allocation et toute écriture.
-- **`JoinedAt` est ramené en UTC dans ce contrôle commun** (`ToUniversalTime()`), avant d'entrer dans l'entité : le même
-  instant, écrit avec un décalage nul. `MemberWire`, `InteractionWire` et `GuildDispatches` écrivent
-  `JoinedAt.ToString("O")` sans conversion ; un `DateTimeOffset` à décalage non nul sortirait donc un `joined_at` en
-  `+02:00` là où Discord et l'horloge du fake rendent toujours `+00:00`. La normalisation vaut pour tout appelant de
-  `AddMember` (le champ `AddMemberInput.JoinedAt` existe déjà), pas seulement pour le seed.
+- `CreateUserAndMember` prend un `MemberFixture(RoleIds, Nick, TimedOutFor, JoinedAt)` facultatif (`State/MemberInputs.cs`) ;
+  `AddMember` construit le même `record` depuis son `AddMemberInput` (qui porte `Nick`, `RoleIds`, `JoinedAt` et
+  `TimedOutFor`). Les deux passent par **un** contrôle, `CheckMemberFixtureUnderLock`, avant toute allocation et toute
+  écriture, puis par `StoreMemberUnderLock`, qui écrit l'adhésion sans rien publier.
+- Le contrôle rend le réglage à stocker : rôles sans doublon ni `@everyone`, pseudo vide = aucun, et **`JoinedAt` ramené
+  en UTC** (`ToUniversalTime()`, même instant). `MemberWire`, `InteractionWire` et `GuildDispatches` écrivent
+  `JoinedAt.ToString("O")` sans conversion : un décalage non nul sortirait en `+02:00` là où Discord et l'horloge du fake
+  rendent `+00:00`. La normalisation vaut pour tout appelant, pas seulement pour le seed.
 - Ordre de `AddMember` : accès, `UnknownUser`, `UserBanned`, `MemberAlreadyExists`, premier rôle inconnu ou d'une autre
   guilde (`UnknownRole`), puis, s'il y a une durée, `MissingPermissions` quand `@everyone` ou l'un des rôles **donnés** a
-  `ADMINISTRATOR`. Ordre de `CreateUserAndMember` : accès, `UnknownRole`, `MissingPermissions`, **puis** l'ID de
-  l'utilisateur : un refus ne crée ni utilisateur ni adhésion et ne consomme pas le générateur. Le propriétaire n'est
-  jamais créé par ces opérations (il est déjà membre : `MemberAlreadyExists`), donc seul l'administrateur est à juger ici.
-- Faits : ceux d'aujourd'hui, `UserCreated` puis `MemberAdded` (+ `BotJoinedGuild` pour le bot) ; `MemberAdded` porte le
-  membre tel qu'il naît (rôles, pseudo, timeout, `joined_at`). **Aucun `MemberUpdated`.** `MemberDispatches` rend déjà
-  l'objet membre des routes : `GUILD_MEMBER_ADD` porte ces valeurs sans changement dans `Gateway/`.
+  `ADMINISTRATOR` (`HasAdministratorUnderLock`). Ordre de `CreateUserAndMember` : accès, `UnknownRole`,
+  `MissingPermissions`, **puis** l'ID de l'utilisateur : un refus ne crée ni utilisateur ni adhésion et ne consomme pas le
+  générateur. Le propriétaire n'est jamais créé par ces opérations (il est déjà membre), donc seul l'administrateur est
+  jugé ici ; ce refus nomme la guilde (`ResourceId`), l'utilisateur pouvant ne pas exister encore.
+- Faits : `UserCreated` puis `MemberAdded` (+ `BotJoinedGuild` pour le bot) ; `MemberAdded` porte le membre tel qu'il naît
+  (rôles, pseudo, timeout, `joined_at`). **Aucun `MemberUpdated`.** `MemberDispatches` rend l'objet membre des routes :
+  `GUILD_MEMBER_ADD` porte ces valeurs.
 
 **État : gestes** (`UpdateGuildMember`, `FakeDiscordState.Members.cs`). Les trois gestes passent une `UpdateMemberInput`
 qui ne renseigne qu'un champ :
@@ -1951,27 +1958,25 @@ qui ne renseigne qu'un champ :
 | Geste | Entrée |
 | --- | --- |
 | `SetMemberRoles` | `RoleIds:` la copie |
-| `SetMemberNickname` | `Nick: Change<string>.To(nickname)` (l'opération efface déjà pour `null` et `""`) |
-| `SetMemberTimeout(duration)` | un champ nouveau, `TimeSpan? TimeoutDuration = null`, que l'opération convertit sous le verrou en `Change<DateTimeOffset?>.To(now + duration)` avant ses contrôles ; aucun validateur de route ne le renseigne |
+| `SetMemberNickname` | `Nick: Change<string>.To(nickname)` (l'opération efface pour `null` et `""`) |
+| `SetMemberTimeout(duration)` | `TimeoutDuration:` la durée, que l'opération convertit sous le verrou en `Change<DateTimeOffset?>.To(now + duration)` avant ses contrôles ; aucun validateur de route ne le renseigne |
 | `SetMemberTimeout(null)` | `CommunicationDisabledUntil: Change<DateTimeOffset?>.To(null)` |
 
-Deux changements d'état, sans effet par REST :
+Deux règles dépendent de l'appelant :
 
-1. **Le refus du timeout se sépare en deux**, comme l'expulsion (04F). Pour **tout** appelant : le propriétaire et un
-   membre `ADMINISTRATOR` (règle documentée de la cible). Pour l'appelant **`Bot` seulement** : le bot lui-même (règle de
-   la route, hypothèse d'UR-030). `IsProtectedOrAdministrator` devient donc « propriétaire ou administrateur », plus
-   `caller == StateCaller.Bot && userId == _botId` au point d'appel. Le test existant, unique pour les trois cibles,
-   `ModifyGuildUserAsync_TimeoutOfTheOwnerTheBotItselfOrAnAdministrator_Returns50013` (`Rest/Members/ModifyMemberTests`),
-   passe sans changement : par REST l'appelant est `Bot`. Le ban et le `bulk-ban` gardent `IsProtectedMember` tel quel.
-2. **Un rôle inconnu reste `UnknownRole` pour `Fixture`**, quoi que la route devienne : PAR-REST-07A (UR-019) fera
-   ignorer l'ID inconnu au `PATCH` du bot (200). La règle se garde sur l'appelant, et un test d'état la fixe pour
-   `Fixture` : celle des deux tâches qui passe en second ne doit pas la retirer (fichier partagé avec PAR-REST-07A).
+1. **Le refus du timeout est en deux parties**, comme l'expulsion (04F). Pour **tout** appelant : le propriétaire et un
+   membre `ADMINISTRATOR` (`IsOwnerOrAdministrator`, règle documentée de la cible). Pour l'appelant **`Bot` seulement** :
+   le bot lui-même (règle de la route, hypothèse d'UR-030), testé au point d'appel. Le ban et le `bulk-ban` gardent
+   `IsProtectedMember`.
+2. **Un rôle inconnu est `UnknownRole` pour `Fixture`**, quoi que la route devienne : PAR-REST-07A (UR-019) doit faire
+   ignorer l'ID inconnu au `PATCH` du bot (200) en gardant sa règle sur l'appelant ;
+   `UpdateGuildMember_UnknownRoleForTheFixtureCaller_FailsWithUnknownRole` (`State/MemberUpdateStateTests`) la fixe.
 
-Ce que les gestes font par l'opération existante, sans rien y ajouter : **un** `MemberUpdated` si la valeur change, rien
-sinon. Les rôles se comparent comme un ensemble (les réordonner ne publie rien ; une liste qui change est stockée dans
-l'ordre donné). Le timeout se compare par instant : deux `SetMemberTimeout` de même durée sur une horloge figée, le second
-ne publie rien ; sur une horloge avancée entre les deux, deux faits. Lever un timeout absent, effacer un pseudo absent : rien.
-`MemberUpdated` du bot : `GUILD_MEMBER_UPDATE` sans `GUILD_MEMBERS` (`ConcernsCurrentUser`, [`gateway.md`](gateway.md)).
+**Un** `MemberUpdated` si la valeur change, rien sinon. Les rôles se comparent comme un ensemble (les réordonner ne
+publie rien ; une liste qui change est stockée dans l'ordre donné). Le timeout se compare par instant : deux
+`SetMemberTimeout` de même durée sur une horloge figée, le second ne publie rien ; sur une horloge avancée entre les
+deux, deux faits. Lever un timeout absent, effacer un pseudo absent : rien. Le `MemberUpdated` du bot donne un
+`GUILD_MEMBER_UPDATE` reçu sans `GUILD_MEMBERS` (`ConcernsCurrentUser`, [`gateway.md`](gateway.md)).
 
 **Refus** (`InvalidOperationException`, rien d'écrit, aucun fait, aucun ID alloué) :
 
@@ -1985,17 +1990,9 @@ ne publie rien ; sur une horloge avancée entre les deux, deux faits. Lever un t
 
 Comme `BanUser` et `RemoveMember`, ces traductions supposent que `MissingPermissions` n'a que ces causes pour `Fixture` ; à
 revoir avec M4-REST-05. `InvalidMemberTimeout` est inatteignable par le seed (la durée est bornée avant l'état, et l'instant
-calculé sur la même lecture d'horloge) : il garde `StateFailure.ToString()`.
+calculé sur la même lecture d'horloge).
 
-Messages d'arguments, à ajouter à la table des messages de `SeedGuard` :
-
-| Cas | Exception | Message |
-| --- | --- | --- |
-| `@everyone` dans la liste | `ArgumentException` | « Role {id} is @everyone, which every member has: it is never listed among a member's roles. » |
-| pseudo trop long | `ArgumentOutOfRangeException` | « A nickname is at most 32 characters long. » |
-| durée nulle, négative ou de plus de 28 jours | `ArgumentOutOfRangeException` | « A timeout lasts more than zero and at most 28 days. » |
-
-**Ce qui n'est pas contrôlé, et pourquoi** (à dire dans la XML doc quand c'est visible d'un test) :
+**Ce qui n'est pas contrôlé, et pourquoi** :
 
 - Rien n'expire : `communication_disabled_until` reste rendu une fois dépassé, et vaut alors « plus en timeout »
   (`resources/guild.mdx`). Un test obtient un timeout passé en avançant son horloge.
@@ -2010,65 +2007,16 @@ Messages d'arguments, à ajouter à la table des messages de `SeedGuard` :
 - Les rôles donnés au bot ou à un membre entrent aussitôt dans `BasePermissionsUnderLock` : `app_permissions` et
   `member.permissions` d'une interaction, `permissions` de `GET /users/@me/guilds`.
 
-**Tableau de « Seed » à modifier à la livraison** : les deux lignes de `Member` prennent leur paramètre `options` et leurs
-refus (`ArgumentException`, `ArgumentOutOfRangeException` ; rôle inconnu, administrateur en timeout), et trois lignes suivent
-`RemoveMember` :
-
-| Méthode | Opération d'état | Faits publiés | Refus propres |
-| --- | --- | --- | --- |
-| `SeededGuild.SetMemberRoles(userId, roleIds)` | `UpdateGuildMember` | `MemberUpdated` si l'ensemble change | `ArgumentException` : `@everyone` ; guilde, utilisateur ou rôle inconnu, non-membre |
-| `SeededGuild.SetMemberNickname(userId, nickname)` | `UpdateGuildMember` | `MemberUpdated` si le pseudo change | `ArgumentOutOfRangeException` : plus de 32 caractères ; guilde ou utilisateur inconnu, non-membre |
-| `SeededGuild.SetMemberTimeout(userId, duration)` | `UpdateGuildMember` | `MemberUpdated` si l'instant change | `ArgumentOutOfRangeException` : durée hors de ]0, 28 jours] ; guilde ou utilisateur inconnu, non-membre, propriétaire, administrateur |
-
-Le paragraphe « Hors du seed » perd alors sa proposition sur M1-06D et gagne les écartés de 04K : `mute` et `deaf`, avatar
-et bannière de guilde, `flags`, `pending`, `premium_since`, une raison d'audit, un instant de timeout explicite. Cette
-section est réécrite en place (« Rôles, pseudo et timeout d'un membre »), sans le titre « À implémenter ».
-
-Passages qui décrivent la règle d'avant et prennent la séparation du point 1, dans le même commit que le code :
-
-- dans « Guildes, propriétaire et adhésions », « Lectures et départs » : la ligne « timeout » du tableau, **et** le
-  paragraphe qui le suit (« La règle « le bot lui-même ou le propriétaire » (`IsProtectedMember`) tient lieu de hiérarchie
-  des rôles pour le ban, le `bulk-ban` et le timeout ») : `IsProtectedMember` ne vaut plus que pour le ban et le
-  `bulk-ban` ; le timeout a sa règle en deux parties ;
-- dans « Adhésion et retrait d'un membre » : le paragraphe d'`UpdateGuildMember` (ordre des refus du timeout), et celui
-  d'`AddMember` (durée, administrateur, `JoinedAt` en UTC) ;
-- dans le code, la XML doc d'`IsProtectedMember` (qui cite « ban, bulk-ban, timeout » et dit que l'expulsion seule s'en
-  est séparée), celle d'`IsProtectedOrAdministrator` et celle d'`UpdateGuildMember` (« then the owner and administrators,
-  which cannot be timed out » : ajouter le bot pour l'appelant `Bot` seulement, et la durée convertie).
-
-**Tests attendus.** `Facade/SeedMemberOptionsTests` et `Facade/SeedMemberGesturesTests`, par les vrais clients NetCord :
-
-- options : chaque réglage seul puis les quatre ensemble, sur les deux `Member` ; relecture par `GetGuildUserAsync`
-  (`RoleIds`, `Nickname`, `TimeOutUntil` = horloge + durée, `JoinedAt`) ; un `JoinedAt` à décalage non nul
-  (`new DateTimeOffset(2019, 6, 1, 12, 0, 0, TimeSpan.FromHours(2))`) relu au même instant **et** écrit en `+00:00` dans
-  le corps brut du `GET`, dans `GUILD_MEMBER_ADD` et dans le `member` d'une interaction ; `options: null` et des options
-  vides donnent le membre d'avant ; le bot inscrit avec un rôle dans une guilde `withBot: false` ; chaque refus d'argument et d'état ne crée
-  ni utilisateur ni adhésion et ne consomme aucun ID (`ScriptedGenerator`) ; énumérable parcouru une seule fois ;
-- gestes : sur un membre, sur le bot et sur le propriétaire (rôles et pseudo) ; `Recorded.Requests` vide avant toute
-  lecture ; aucun ID consommé ; valeur identique ⇒ numéro de changement inchangé ; rôles réordonnés ⇒ rien ; liste vide ⇒
-  plus aucun rôle ; pseudo `null` et `""` ; timeout levé ; timeout du bot accepté par le seed alors que
-  `ModifyGuildUserAsync` du bot sur lui-même reste `50013` ; propriétaire et administrateur (par un rôle, par `@everyone`)
-  refusés avec leur message ; non-membre, utilisateur inconnu, rôle d'une autre guilde, fake fermé ;
-- permissions : un rôle `ADMINISTRATOR` donné au bot change `app_permissions` de l'interaction suivante ;
-- guilde `withBot: false` : gestes acceptés, lecture REST ⇒ `50001`.
-
-`Facade/SeedMemberGatewayTests` : un vrai `GatewayClient` avec `GUILD_MEMBERS` reçoit `GUILD_MEMBER_ADD` d'un membre né
-avec rôles, pseudo et timeout (un seul event, pas d'`_UPDATE`), puis un `GUILD_MEMBER_UPDATE` par geste effectif ; sans
-`GUILD_MEMBERS`, seul celui du bot arrive ; rien dans une guilde sans le bot. `State/` (un `MemberUpdateStateTests`, ou le
-fichier d'état des membres s'il existe alors) : séparation du refus de timeout par appelant, `UnknownRole` pour `Fixture`,
-durée convertie sur l'horloge de la mutation, contrôle commun de `AddMember` et `CreateUserAndMember` avant toute allocation,
-`JoinedAt` à décalage non nul stocké en UTC (`Offset == TimeSpan.Zero`, même instant).
-
-**Parité et suites.** Aucun statut ne change : ajouter aux notes de `PATCH /guilds/{guild_id}/members/{user_id}`
-(`rest.md`) que le seed rejoue l'opération pour un modérateur ; la ligne `gateway.md` de `GUILD_MEMBER_UPDATE` (et de
-`GUILD_MEMBER_ADD`, dont le membre peut désormais naître avec des rôles) est tenue par le `gateway-implementer` : signaler
-dans le rapport la note à poser (« geste d'un modérateur par le seed, 04K »). Skill `fake-rest-endpoint`, « Gestes de tiers
-par le seed » : ajouter les trois gestes et la règle « une durée, jamais un instant, quand la valeur dépend de l'horloge ».
+**Tests** : `Facade/SeedMemberOptionsTests` (chaque réglage, seul et ensemble, `joined_at` en `+00:00`, refus sans
+allocation), `Facade/SeedMemberGesturesTests` (les trois gestes, leurs refus et messages, `app_permissions` du bot,
+guilde sans le bot), `Facade/SeedMemberGatewayTests` (`GUILD_MEMBER_ADD` et `GUILD_MEMBER_UPDATE` par un vrai
+`GatewayClient`, avec et sans `GUILD_MEMBERS`), `State/MemberUpdateStateTests` (refus par appelant, une seule lecture
+d'horloge, contrôle commun avant toute allocation, UTC).
 
 | Règle | Statut | Point |
 | --- | --- | --- |
-| forme de l'API (options et gestes, `SetMemberRoles` en liste complète plutôt qu'ajout et retrait, timeout en durée, `JoinedAt`, gestes sans effet quand rien ne change) | décision à valider | point utilisateur de M1-ADR-04K |
-| un modérateur peut mettre un bot en timeout ; le bot reçoit alors son `GUILD_MEMBER_UPDATE` | hypothèse (les docs n'excluent que le propriétaire et `ADMINISTRATOR`) | point utilisateur de M1-ADR-04K, avec UR-030 |
+| forme de l'API (options et gestes, `SetMemberRoles` en liste complète plutôt qu'ajout et retrait, timeout en durée, `JoinedAt`, gestes sans effet quand rien ne change) | décision à valider | UR-122 |
+| un modérateur peut mettre un bot en timeout ; le bot reçoit alors son `GUILD_MEMBER_UPDATE` | hypothèse (les docs n'excluent que le propriétaire et `ADMINISTRATOR`) | UR-123, avec UR-030 |
 
 ## Hypothèses et observations
 
@@ -2088,6 +2036,7 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | un bot expulsé reçoit les mêmes events qu'un bot qui part | hypothèse | UR-025 |
 | `50055` au départ d'un propriétaire ; `owner` de `GET /users/@me/guilds` | hypothèse | UR-025, UR-026 |
 | `50013` pour l'expulsion et le ban du propriétaire ; timeout du bot par lui-même refusé | hypothèse | UR-019, UR-027, UR-030 |
+| un modérateur (le seed) peut mettre le bot en timeout | hypothèse | UR-123 |
 | ordre `MemberRemoved` puis `BanAdded` ; purge en `MESSAGE_DELETE` ou `MESSAGE_DELETE_BULK` | hypothèse | UR-027 |
 | `403 50007` pour le DM avec soi-même | hypothèse | UR-003 |
 | invitations (M4-REST-03) : `max_age` jusqu'à 5184000 (spec) ou 604800 (docs), réutilisation d'une invitation « similaire », corps absent = défauts, `10006` pour un code expiré, pas de fait à l'expiration ni au retrait du salon, `50003` (DM) et `50024` (catégorie, cible sans salon vocal), `50001` à la suppression pour un bot qui a quitté la guilde, lecture sans métadonnées | hypothèse | UR-088 |
@@ -2149,7 +2098,6 @@ Aucun ne change une décision.
 | M2-13B | installation par l'utilisateur (amendement 07D de l'ADR 0007) : une donnée de l'interaction, sans entité ; voir « À implémenter (M2-13B) : installations d'une interaction » |
 | M2-13C | application installée dans une guilde sans utilisateur bot : deux états seulement sont représentables (bot membre ou non) ; `withBot` décrit l'adhésion de l'utilisateur bot, pas l'installation |
 | M1-06C | gestes d'un tiers dans un salon par le seed (`Typing`, `EditMessage`, `DeleteMessage`, `RemoveReaction`, amendement 04G) : voir « À implémenter (M1-06C) » dans « Seed » ; renommer ou supprimer un emoji ou un sticker est écarté par 04G |
-| M1-06D | rôles, pseudo, timeout et date d'adhésion d'un membre par le seed (`SeededMemberOptions`, `SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout`, amendement 04K) : voir « À implémenter (M1-06D) » dans « Seed » ; le refus de timeout se sépare par appelant, `JoinedAt` est ramené en UTC |
 | M4-REST-04A, M4-REST-04 | emojis personnalisés (guilde, application), stickers de guilde, existence de l'emoji d'une réaction : voir « Emojis et stickers » |
 
 ## Tests

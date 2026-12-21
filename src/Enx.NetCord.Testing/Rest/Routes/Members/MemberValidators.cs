@@ -34,7 +34,7 @@ internal sealed record MemberRoleRoute(ulong GuildId, ulong UserId, ulong RoleId
 /// </summary>
 internal static class MemberValidators
 {
-    internal const int NickMaxLength = 32;
+    internal const int NickMaxLength = FakeDiscordState.MaxMemberNickLength;
     internal const int BioMaxLength = 300;
     internal const int QueryMaxLength = 100;
     internal const int MaxLimit = 1000;
