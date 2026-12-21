@@ -58,7 +58,9 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   avec les types de NetCord et contrôlés comme ceux d'une requête ; 04J, proposé, livré par M2-07D : permissions
   d'une commande dans une guilde posées par `guild.SetCommandPermissions` ; 04G, proposé : gestes d'un tiers dans
   un salon, `Typing`, `EditMessage`, `DeleteMessage` et `RemoveReaction` sur les poignées qui portent des
-  messages, à implémenter, M1-06C),
+  messages, à implémenter, M1-06C ; 04K, proposé : rôles, pseudo, timeout et date d'adhésion d'un membre, par
+  `SeededMemberOptions` à la création et `guild.SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout` ensuite,
+  à implémenter, M1-06D),
   [ADR 0013](adr/0013-channel-hierarchy-and-types.md) § 6 (poignées de salons),
   [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md) § 3 (DM, group DM),
   [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 5 (emojis, stickers ; acceptée, à implémenter).
