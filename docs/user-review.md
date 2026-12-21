@@ -1506,6 +1506,17 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : filtre de M3-08, note de 07B § 2, profil `GuildAccess`, tests citant UR-127.
 - **Réponse** : _(à remplir)_
 
+### UR-128 — `MESSAGE_CONTENT` : cas que les docs ne tranchent pas (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-04 ; scénario de sonde : MP-UR128
+- **Concerne** : `gateway.md` `message-content`, `MESSAGE_CREATE`, `MESSAGE_UPDATE` ; `docs/technical/gateway.md` ; tests `MessageContentTests`
+- **Hypothèse / décision** : sans l'intent, `content` est vide, `embeds`, `attachments`, `components` valent `[]` et `poll` est omis (`message.mdx`, préféré au guide des intents qui le contredit). Au-delà des exceptions documentées (messages du bot, DM avec l'application, mention du bot, cible d'une commande de message), le fake suppose : `referenced_message` jugé pour lui-même, `message_snapshots` jugé comme le message qui le porte, mention par un rôle ou `@everyone` insuffisante, group DM traité comme un DM, réponse à une réponse d'interaction lisible si son contenu nomme le bot.
+- **Procédure** : bot connecté sans `MESSAGE_CONTENT`, avec `GUILDS` et `GUILD_MESSAGES` (et `DIRECT_MESSAGES` pour i) ; relever les `MESSAGE_CREATE` bruts. « Le tiers » est un compte humain, en guilde sauf en i. (a) le bot répond à un message du tiers qui ne le mentionne pas ; (b) même chose avec un message qui mentionne le bot ; (c) le bot répond publiquement à une commande de message ; (d) le tiers, puis le bot, transfèrent un message du tiers ; (e) le tiers mentionne un rôle du bot, puis `@everyone` ; (f) contrôle : le tiers répond avec notification à un message ordinaire du bot, puis à une réponse de commande slash ; (g) contrôle : le tiers envoie un sondage ; (h) le tiers répond à une réponse de commande slash en écrivant `<@bot>` ; (i) le tiers écrit dans un group DM dont le bot fait partie (peut-être irréalisable avec un bot ordinaire : le cas reste alors ouvert).
+- **Résultat attendu (fake)** : (a) `referenced_message.content` vide ; (b) lisible ; (c) cible lisible dans `referenced_message` ; (d) `message_snapshots` vidé pour le tiers, lisible pour le bot ; (e) vide dans les deux cas ; (f) lisible, puis vide ; (g) `poll` absent ; (h) lisible ; (i) lisible.
+- **Si différent** : `State/MessageContentAccess.cs`, tests citant UR-128, `gateway.md`, et M3-04B pour les réponses REST.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
