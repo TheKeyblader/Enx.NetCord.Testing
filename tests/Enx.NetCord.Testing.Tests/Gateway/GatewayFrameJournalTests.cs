@@ -159,7 +159,7 @@ public sealed class GatewayFrameJournalTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        using var client = await StartAsync(discord);
+        using var client = await StartAsync(discord, GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent);
         var (sessionId, sequence) = (client.SessionId!, client.SequenceNumber);
         await client.CloseAsync((WebSocketCloseStatus)4000, cancellationToken: Ct);
 
@@ -434,9 +434,9 @@ public sealed class GatewayFrameJournalTests
         Assert.All(read, snapshot => Assert.Equal(all.Take(snapshot.Count), snapshot));
     }
 
-    private static async Task<GatewayClient> StartAsync(FakeDiscord discord)
+    private static async Task<GatewayClient> StartAsync(FakeDiscord discord, GatewayIntents? intents = null)
     {
-        var client = discord.CreateGatewayClient();
+        var client = discord.CreateGatewayClient(new() { Intents = intents });
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
         return client;

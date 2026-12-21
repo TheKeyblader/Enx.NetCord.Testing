@@ -11,7 +11,7 @@ namespace Enx.NetCord.Testing.Tests.Gateway;
 /// <summary>
 /// M3-03A: <c>MESSAGE_CREATE</c>, <c>MESSAGE_UPDATE</c>, <c>MESSAGE_DELETE</c> and <c>MESSAGE_DELETE_BULK</c> translated from the facts of the
 /// state, received by the real NetCord <see cref="GatewayClient"/>; ephemeral messages go to the bot without guild under
-/// <c>DIRECT_MESSAGES</c> (ADR 0007, amendment 07B, § 2; UR-044). <c>MESSAGE_CONTENT</c> is M3-04: these tests identify with it.
+/// <c>DIRECT_MESSAGES</c> (ADR 0007, amendment 07B, § 2; UR-044). <c>MESSAGE_CONTENT</c> has its own tests (<see cref="MessageContentTests"/>).
 /// </summary>
 public sealed class MessageDispatchTests
 {
@@ -91,7 +91,9 @@ public sealed class MessageDispatchTests
         Assert.Equal(Id(alice), d.GetProperty("author").GetProperty("id").GetString());
         var member = d.GetProperty("member");
         Assert.False(member.TryGetProperty("user", out _));
-        Assert.Equal(JsonValueKind.Array, member.GetProperty("roles").ValueKind);
+        Assert.Equal(
+            ["nick", "avatar", "banner", "roles", "joined_at", "premium_since", "deaf", "mute", "flags", "pending", "communication_disabled_until"],
+            Names(member));
         var mentions = d.GetProperty("mentions").EnumerateArray().ToArray();
         Assert.Equal([Id(discord.ApplicationId), Id(outsider)], mentions.Select(m => m.GetProperty("id").GetString()));
         Assert.False(mentions[0].GetProperty("member").TryGetProperty("user", out _));

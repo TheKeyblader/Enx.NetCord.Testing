@@ -6,6 +6,7 @@ using Enx.NetCord.Testing.Rest.Routes.Messages;
 using Enx.NetCord.Testing.Rest.Routes.Users;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
+using NetCord.Gateway;
 
 namespace Enx.NetCord.Testing.Gateway.Dispatch;
 
@@ -14,8 +15,8 @@ namespace Enx.NetCord.Testing.Gateway.Dispatch;
 /// the REST routes (<see cref="MessageWire"/>) with the extra fields <c>guild_id</c>, <c>member</c> (the author's, without <c>user</c>) and
 /// <c>mentions</c> whose users carry their partial <c>member</c>; <c>MESSAGE_UPDATE</c> is the complete message (observed, UR-017) with
 /// <c>tts</c> always <see langword="false"/>. An ephemeral message (flag 64) goes to the bot without guild: no <c>guild_id</c>, no
-/// <c>member</c>, shard 0, intent <c>DIRECT_MESSAGES</c> (the docs' warning; ADR 0007, amendment 07B, § 2; UR-044). <c>MESSAGE_CONTENT</c> is
-/// not applied yet (M3-04): every session receives the content.
+/// <c>member</c>, shard 0, intent <c>DIRECT_MESSAGES</c> (the docs' warning; ADR 0007, amendment 07B, § 2; UR-044). A session without
+/// <c>MESSAGE_CONTENT</c> receives the message without the fields that intent protects (<see cref="MessageContentAccess"/>).
 /// </summary>
 internal static class MessageDispatches
 {
@@ -36,15 +37,17 @@ internal static class MessageDispatches
 
     /// <summary>Translates a created message.</summary>
     /// <param name="created">The fact.</param>
+    /// <param name="botId">The bot's user ID, for the exceptions of <c>MESSAGE_CONTENT</c>.</param>
     /// <returns>The dispatch.</returns>
-    public static GatewayDispatch CreateOf(MessageCreated created)
-        => Of(MessageCreate, created.Message, created.Author, created.AuthorMember, created.Users, isUpdate: false);
+    public static GatewayDispatch CreateOf(MessageCreated created, ulong botId)
+        => Of(MessageCreate, created.Message, created.Author, created.AuthorMember, created.Users, botId, isUpdate: false);
 
     /// <summary>Translates a changed message (edit, pin, unpin, crosspost…).</summary>
     /// <param name="edited">The fact.</param>
+    /// <param name="botId">The bot's user ID, for the exceptions of <c>MESSAGE_CONTENT</c>.</param>
     /// <returns>The dispatch.</returns>
-    public static GatewayDispatch UpdateOf(MessageEdited edited)
-        => Of(MessageUpdate, edited.Message, edited.Author, edited.AuthorMember, edited.Users, isUpdate: true);
+    public static GatewayDispatch UpdateOf(MessageEdited edited, ulong botId)
+        => Of(MessageUpdate, edited.Message, edited.Author, edited.AuthorMember, edited.Users, botId, isUpdate: true);
 
     /// <summary>Translates a deleted message; an ephemeral one has no guild.</summary>
     /// <param name="deleted">The fact.</param>
@@ -86,14 +89,25 @@ internal static class MessageDispatches
         UserSnapshot author,
         MemberSnapshot? authorMember,
         MessageUsers users,
+        ulong botId,
         bool isUpdate)
     {
         var guildId = IsEphemeral(message) ? null : message.GuildId;
-        return new(eventName, guildId, WriteMessage(message, author, guildId is null ? null : authorMember, users, guildId, isUpdate));
+        var member = guildId is null ? null : authorMember;
+
+        // Judged on the message, not on the dispatch: an ephemeral message has no guild_id here, and the bot reads it because it sent it.
+        var withoutIntent = MessageContentAccess.WithoutIntent(message, botId);
+        return ReferenceEquals(withoutIntent, message)
+            ? new(eventName, guildId, WriteMessage(message, author, member, users, guildId, isUpdate))
+            : GatewayDispatch.Shaped(
+                eventName,
+                guildId,
+                shape => WriteMessage(
+                    (shape.Intents & GatewayIntents.MessageContent) != 0 ? message : withoutIntent, author, member, users, guildId, isUpdate));
     }
 
     /// <summary>Writes the <c>d</c> of <c>MESSAGE_CREATE</c> or <c>MESSAGE_UPDATE</c>.</summary>
-    /// <param name="message">The message.</param>
+    /// <param name="message">The message, as the session may read it.</param>
     /// <param name="author">Its author.</param>
     /// <param name="authorMember">The author's membership, or <see langword="null"/> (DM, ephemeral, not a member).</param>
     /// <param name="users">The other users the message names, and their memberships.</param>
@@ -132,7 +146,7 @@ internal static class MessageDispatches
                 DispatchJson.CopyProperties(writer, JsonSerializer.SerializeToUtf8Bytes(UserWire.ToUser(user), FakeDiscordJsonContext.Default.UserResponse));
                 if (members.TryGetValue(userId, out var mentioned))
                 {
-                    WritePartialMember(writer, mentioned, user);
+                    WritePartialMember(writer, mentioned);
                 }
 
                 writer.WriteEndObject();
@@ -145,7 +159,7 @@ internal static class MessageDispatches
                 writer.WriteString("guild_id", DispatchJson.Id(guild));
                 if (authorMember is not null)
                 {
-                    WritePartialMember(writer, authorMember, author);
+                    WritePartialMember(writer, authorMember);
                 }
             }
 
@@ -155,13 +169,10 @@ internal static class MessageDispatches
         return buffer.WrittenSpan.ToArray();
     }
 
-    /// <summary>Writes a <c>member</c> property: the member object of the REST routes without its <c>user</c> (a partial member).</summary>
-    private static void WritePartialMember(Utf8JsonWriter writer, MemberSnapshot member, UserSnapshot user)
+    /// <summary>Writes a <c>member</c> property: the partial member of the REST routes (<see cref="MemberWire.ToPartialMember"/>).</summary>
+    private static void WritePartialMember(Utf8JsonWriter writer, MemberSnapshot member)
     {
-        writer.WriteStartObject("member");
-        var json = JsonSerializer.SerializeToUtf8Bytes(
-            MemberWire.ToMember(new MemberDetails(member, user)), FakeDiscordJsonContext.Default.GuildMemberResponse);
-        DispatchJson.CopyProperties(writer, json, "user");
-        writer.WriteEndObject();
+        writer.WritePropertyName("member");
+        JsonSerializer.Serialize(writer, MemberWire.ToPartialMember(member), FakeDiscordJsonContext.Default.PartialMemberResponse);
     }
 }
