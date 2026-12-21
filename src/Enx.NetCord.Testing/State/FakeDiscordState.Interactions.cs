@@ -902,11 +902,18 @@ internal sealed partial class FakeDiscordState
             metadata = metadata with { Triggering = InteractionMetadataOf(opened.Snapshot) };
         }
 
+        var isCommand = interaction.Type == InteractionKind.ApplicationCommand;
         return new MessageInteractionValue(botId, metadata)
         {
             // The command with its group and subcommand, as the deprecated object names it (message.mdx: not sent for a component).
-            DeprecatedName = interaction.Type == InteractionKind.ApplicationCommand
+            DeprecatedName = isCommand
                 ? string.Join(' ', new[] { interaction.CommandName, interaction.GroupName, interaction.SubcommandName }.OfType<string>())
+                : null,
+
+            // The partial member of that object (receiving-and-responding.mdx, « Message Interaction Structure »): the invoker's membership as it
+            // is when the message is created, frozen like the rest of the value. Nothing in a DM, or for an invoker who left in the meantime.
+            InvokerMember = isCommand && interaction.GuildId is { } guildId && _members.TryGetValue((guildId, interaction.UserId), out var member)
+                ? member.ToSnapshot()
                 : null,
         };
     }

@@ -4,7 +4,7 @@ namespace Enx.NetCord.Testing.State;
 /// What a message that an interaction created remembers of it (M2-15): the source of the Discord <c>webhook_id</c>, <c>application_id</c>,
 /// <c>interaction_metadata</c> and the deprecated <c>interaction</c> of the message object. Fixed when the message is created (the original
 /// response of a callback 4 or 5, a followup) and never written afterwards: an edit, a callback 7 or the deletion of the interaction does not
-/// change it. Holds IDs and scalars only; the users are read when the message is projected.
+/// change it. Holds IDs, scalars and the detached membership of the invoker (<see cref="InvokerMember"/>); the users are read when the message is projected.
 /// The <c>message_reference</c> of a response is not part of it: it is the message's <see cref="MessageReferenceValue"/> (M2-15B).
 /// </summary>
 /// <param name="ApplicationId">The ID of the application; the message's <c>webhook_id</c> and <c>application_id</c> (the interaction's webhook is the application).</param>
@@ -17,6 +17,13 @@ internal sealed record MessageInteractionValue(ulong ApplicationId, InteractionM
     /// « Message Interaction Object »: responses to message components do not include it).
     /// </summary>
     internal string? DeprecatedName { get; init; }
+
+    /// <summary>
+    /// Gets the membership of the invoker in the guild of the interaction, as it was when the message was created: the <c>member</c> of the
+    /// deprecated <c>interaction</c> object, or <see langword="null"/> when that object is not sent, in a DM, or when the invoker was no member.
+    /// Frozen with the rest of the value (the user, in contrast, is read when the message is projected): a nickname changed afterwards is not shown.
+    /// </summary>
+    internal MemberSnapshot? InvokerMember { get; init; }
 
     /// <summary>Lists the IDs of the users the projection names (the invoker, the target user, the invoker of the triggering interaction), without duplicates.</summary>
     /// <returns>The user IDs, in order of first appearance.</returns>

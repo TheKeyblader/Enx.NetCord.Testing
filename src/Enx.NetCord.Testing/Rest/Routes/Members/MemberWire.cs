@@ -28,6 +28,28 @@ internal static class MemberWire
         };
     }
 
+    /// <summary>Projects a membership as a partial member: the member object without its <c>user</c>.</summary>
+    /// <param name="member">The detached membership.</param>
+    /// <returns>The DTO.</returns>
+    public static PartialMemberResponse ToPartialMember(MemberSnapshot member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        return new PartialMemberResponse
+        {
+            Nick = member.Nick,
+            Avatar = member.AvatarHash,
+            Banner = member.BannerHash,
+            Roles = [.. member.RoleIds.Select(UserWire.Id)],
+            JoinedAt = member.JoinedAt.ToString("O", CultureInfo.InvariantCulture),
+            PremiumSince = null,
+            Deaf = member.Deaf,
+            Mute = member.Mute,
+            Flags = member.Flags,
+            Pending = false,
+            CommunicationDisabledUntil = member.CommunicationDisabledUntil?.ToString("O", CultureInfo.InvariantCulture),
+        };
+    }
+
     public static GuildMembersSearchResponse ToSearchResponse(ulong guildId, MemberSearchPage page)
         => new()
         {

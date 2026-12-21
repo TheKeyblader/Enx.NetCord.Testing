@@ -339,16 +339,18 @@ jouent que si l'horloge avance, ou par `RestEffect.Delay`.
   Une édition par la route de salon ne rejoue plus le ping de réponse pour une référence de type 0 que si le
   message est une **réponse** (type 19, `ReplyMessageType`) : un message d'interaction n'en est pas une.
 
-  **Non fait** (point `member`, bloqué) : le `member` partiel de l'`interaction` dépréciée en guilde (docs :
-  `member?`, `receiving-and-responding.mdx`). Conception retenue, à livrer dès que le contrat l'accepte : une
-  propriété `InvokerMember` (`MemberSnapshot?`, **figée à la création** : la valeur reste « ce que l'interaction
-  en a retenu », sans lecture de l'état à la projection, donc aucun changement de signature de `MessageWire` ni de
-  la liste blanche de `RestIsolationTests`) sur `MessageInteractionValue`, posée par `MessageInteractionUnderLock`
-  pour une commande en guilde, projetée par un DTO de membre partiel (sans `user`). La spec ne déclare pas
-  `member` sur `MessageInteractionResponse` : il faut d'abord **une** entrée de `ContractExceptions`
-  (`Schema` `MessageInteractionResponse`, `Property` `member`, référence `developers/interactions/receiving-and-responding.mdx:219`,
-  opération `GET /channels/{channel_id}/messages/{message_id}`), fichier hors du périmètre du `rest-implementer`
-  (tâche du `test-engineer`).
+  **`member` de l'`interaction` dépréciée** (M2-15B ; docs `member?`, `receiving-and-responding.mdx`,
+  « Message Interaction Structure ») : `MessageInteractionValue.InvokerMember` (`MemberSnapshot?`), posé par
+  `MessageInteractionUnderLock` pour une **commande en guilde** dont l'invocateur est membre (`null` en DM, pour un
+  composant ou un modal, qui n'ont pas l'objet, ou si l'invocateur n'est plus membre au moment de la création). La
+  valeur est **figée à la création** : un pseudo ou des rôles changés ensuite ne se voient pas, alors que l'`user`
+  de l'objet est lu à la projection ; ce choix évite d'élargir la signature de `MessageWire` (qui ne reçoit que
+  `findUser`) et la liste blanche de `RestIsolationTests`. Projection : `MemberWire.ToPartialMember` →
+  `PartialMemberResponse` (le membre des routes de guilde **sans** `user`, `premium_since` toujours `null`,
+  `pending` toujours faux), écrit sur `MessageInteractionResponse.Member` (omis sinon). La spec ne déclare pas
+  `member` sur `MessageInteractionResponse` : l'écart est couvert par **une** entrée de `ContractExceptions.Default`
+  (référence `receiving-and-responding.mdx:219`, opération `GET /channels/{channel_id}/messages/{message_id}`) ;
+  le dispatch Gateway le porte sans code propre (il recopie les propriétés du JSON REST).
 
 ### Éphémères
 

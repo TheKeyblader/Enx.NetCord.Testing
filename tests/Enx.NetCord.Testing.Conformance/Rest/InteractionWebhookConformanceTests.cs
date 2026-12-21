@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Enx.NetCord.Testing.Conformance.Contract;
 using NetCord;
 using NetCord.Rest;
@@ -224,6 +225,30 @@ public sealed class InteractionWebhookConformanceTests
         Assert.Equal(InteractionType.MessageComponent, clicked.Response!.InteractionMetadata!.Type);
         Assert.Equal(opened.InteractionId, submitted.Response!.InteractionMetadata!.TriggeringInteractionMetadata!.Id);
         ContractAssert.Conforms(discord, CallbackRoute, ExecuteRoute, GetOriginalRoute, "GET /channels/{channel_id}/messages/{message_id}");
+    }
+
+    // M2-15B: the deprecated `interaction` object of a slash command response in a guild carries the partial member of the invoker, which the spec
+    // does not declare (ContractExceptions: MessageInteractionResponse.member); the route read is the operation that exercises the exception.
+    [Fact]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}")]
+    public async Task GetMessageAsync_SlashCommandResponseInAGuild_ConformsWithThePartialMemberOfTheInvoker()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        using var rest = discord.CreateRestClient();
+        var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
+            i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct), cancellationToken: Ct);
+
+        var read = await rest.GetMessageAsync(general.Id, result.Response!.Id, cancellationToken: Ct);
+
+#pragma warning disable CS0618 // The deprecated `interaction` object is the point of the assertion.
+        Assert.Equal(alice, read.Interaction!.User.Id);
+#pragma warning restore CS0618
+        var attempt = Assert.Single(discord.Recorded.Requests, r => r.Method == "GET");
+        Assert.Equal(JsonValueKind.Object, attempt.ResponseBody!.Value.GetProperty("interaction").GetProperty("member").ValueKind);
+        ContractAssert.Conforms(discord, "GET /channels/{channel_id}/messages/{message_id}");
     }
 
     // M2-15B: the response to a message command (type 23) has a message_reference and a referenced_message (the target, then deleted: an explicit

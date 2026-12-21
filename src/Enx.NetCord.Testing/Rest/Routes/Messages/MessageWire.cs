@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Enx.NetCord.Testing.Rest.Routes.Members;
 using Enx.NetCord.Testing.Rest.Routes.Users;
 using Enx.NetCord.Testing.Serialization;
 using Enx.NetCord.Testing.State;
@@ -80,6 +81,7 @@ internal static class MessageWire
                     Type = named.Metadata.Type,
                     Name = name,
                     User = User(named.Metadata.UserId, findUser),
+                    Member = named.InvokerMember is { } member ? MemberWire.ToPartialMember(member) : null,
                 }
                 : null,
         };

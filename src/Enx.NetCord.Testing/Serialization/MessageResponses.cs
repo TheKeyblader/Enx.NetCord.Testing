@@ -407,6 +407,62 @@ internal sealed class MessageInteractionResponse
     /// <summary>Gets the user who invoked the interaction.</summary>
     [JsonPropertyName("user")]
     public required UserResponse User { get; init; }
+
+    /// <summary>
+    /// Gets the membership of the user in the guild, a partial member (no <c>user</c>); omitted in a DM. The spec's schema does not declare it,
+    /// the docs do (<c>receiving-and-responding.mdx</c>, « Message Interaction Structure »: <c>member?</c>; a contract exception covers it).
+    /// </summary>
+    [JsonPropertyName("member")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PartialMemberResponse? Member { get; init; }
+}
+
+/// <summary>The Discord partial guild member: a <c>GuildMemberResponse</c> without its <c>user</c>, as an object that already names the user shows it.</summary>
+internal sealed class PartialMemberResponse
+{
+    /// <summary>Gets the guild nickname, or <see langword="null"/> for none.</summary>
+    [JsonPropertyName("nick")]
+    public string? Nick { get; init; }
+
+    /// <summary>Gets the guild avatar hash, or <see langword="null"/>.</summary>
+    [JsonPropertyName("avatar")]
+    public string? Avatar { get; init; }
+
+    /// <summary>Gets the guild banner hash, or <see langword="null"/>.</summary>
+    [JsonPropertyName("banner")]
+    public string? Banner { get; init; }
+
+    /// <summary>Gets the role IDs, snowflake strings; <c>@everyone</c> is never listed.</summary>
+    [JsonPropertyName("roles")]
+    public required List<string> Roles { get; init; }
+
+    /// <summary>Gets when the user joined, ISO 8601.</summary>
+    [JsonPropertyName("joined_at")]
+    public required string JoinedAt { get; init; }
+
+    /// <summary>Gets when the user started boosting the guild; always <see langword="null"/> (boosts are not modeled).</summary>
+    [JsonPropertyName("premium_since")]
+    public string? PremiumSince { get; init; }
+
+    /// <summary>Gets whether the user is deafened in voice channels.</summary>
+    [JsonPropertyName("deaf")]
+    public required bool Deaf { get; init; }
+
+    /// <summary>Gets whether the user is muted in voice channels.</summary>
+    [JsonPropertyName("mute")]
+    public required bool Mute { get; init; }
+
+    /// <summary>Gets the guild member flags.</summary>
+    [JsonPropertyName("flags")]
+    public required int Flags { get; init; }
+
+    /// <summary>Gets whether the user has not passed the membership screening; always <see langword="false"/>.</summary>
+    [JsonPropertyName("pending")]
+    public required bool Pending { get; init; }
+
+    /// <summary>Gets when the timeout ends, ISO 8601, or <see langword="null"/>.</summary>
+    [JsonPropertyName("communication_disabled_until")]
+    public string? CommunicationDisabledUntil { get; init; }
 }
 
 /// <summary>The Discord <c>MessageReactionEmojiResponse</c> of a poll answer: both <c>id</c> and <c>name</c> are written, <c>null</c> when absent.</summary>

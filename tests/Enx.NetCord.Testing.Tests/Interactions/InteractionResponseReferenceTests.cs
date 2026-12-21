@@ -453,6 +453,117 @@ public sealed class InteractionResponseReferenceTests
 
     [Fact]
     [Parity("callback:4")]
+    [Parity("MESSAGE_UPDATE")]
+    public async Task EditMessage_MessageUpdateDispatchOfAMessageCommandResponse_KeepsTheReferenceAndTheReferencedMessage()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var target = general.Message("some message", alice);
+        using var rest = discord.CreateRestClient();
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages });
+        var updated = new ConcurrentQueue<Message>();
+        client.MessageUpdate += message =>
+        {
+            updated.Enqueue(message);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        var result = await discord.Interactions.MessageCommand("Bookmark", alice, target).ExecuteAsync(
+            i => i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct), cancellationToken: Ct);
+
+        await rest.ModifyMessageAsync(general.Id, result.Response!.Id, m => m.Content = "edited", cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        var message = Assert.Single(updated);
+        Assert.Equal(result.Response.Id, message.Id);
+        Assert.Equal("edited", message.Content);
+        Assert.Equal(target, message.MessageReference!.MessageId);
+        Assert.Equal(guild.Id, message.MessageReference.GuildId);
+        Assert.Equal(target, message.ReferencedMessage!.Id);
+        Assert.Equal(alice, message.ReferencedMessage.Author.Id);
+    }
+
+    [Fact]
+    [Parity("callback:4")]
+    [Parity("interaction:2/chat_input")]
+    public async Task GetMessage_SlashCommandResponseInAGuild_HasThePartialMemberOfTheInvoker()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var role = guild.Role("Mods");
+        var alice = discord.Seed.User("alice");
+        var joined = DateTimeOffset.Parse("2020-01-02T03:04:05+00:00", CultureInfo.InvariantCulture);
+        discord.State.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, alice, "Ali", [role], joined)).ValueOrThrow();
+        using var rest = discord.CreateRestClient();
+
+        var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
+            i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct), cancellationToken: Ct);
+        await rest.GetMessageAsync(general.Id, result.Response!.Id, cancellationToken: Ct);
+
+        // The partial member of the deprecated object: the member object of the guild routes, without its user.
+        var deprecated = LastRead(discord).GetProperty("interaction");
+        Assert.Equal(Id(alice), deprecated.GetProperty("user").GetProperty("id").GetString());
+        var member = deprecated.GetProperty("member");
+        Assert.False(member.TryGetProperty("user", out _));
+        Assert.Equal("Ali", member.GetProperty("nick").GetString());
+        Assert.Equal([Id(role)], member.GetProperty("roles").EnumerateArray().Select(e => e.GetString()).ToArray());
+        Assert.Equal(joined, member.GetProperty("joined_at").GetDateTimeOffset());
+        Assert.False(member.GetProperty("deaf").GetBoolean());
+        Assert.False(member.GetProperty("mute").GetBoolean());
+        Assert.False(member.GetProperty("pending").GetBoolean());
+        Assert.Equal(0, member.GetProperty("flags").GetInt32());
+        Assert.Equal(JsonValueKind.Null, member.GetProperty("communication_disabled_until").ValueKind);
+
+        // The component and metadata objects name the user alone: only `interaction` has a member.
+        Assert.False(LastRead(discord).GetProperty("interaction_metadata").GetProperty("user").TryGetProperty("member", out _));
+    }
+
+    [Fact]
+    [Parity("callback:4")]
+    [Parity("interaction:2/chat_input")]
+    public async Task GetMessage_SlashCommandResponseInADm_HasNoMemberInTheDeprecatedObject()
+    {
+        await using var discord = FakeDiscord.Create();
+        var alice = discord.Seed.User("alice");
+        var dm = discord.Seed.DMChannel(alice);
+        using var rest = discord.CreateRestClient();
+
+        var result = await discord.Interactions.SlashCommand("ping", alice, dm.Id).ExecuteAsync(
+            i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct), cancellationToken: Ct);
+        await rest.GetMessageAsync(dm.Id, result.Response!.Id, cancellationToken: Ct);
+
+        var deprecated = LastRead(discord).GetProperty("interaction");
+        Assert.Equal(Id(alice), deprecated.GetProperty("user").GetProperty("id").GetString());
+        Assert.False(deprecated.TryGetProperty("member", out _));
+    }
+
+    [Fact]
+    [Parity("callback:4")]
+    [Parity("interaction:2/user")]
+    public async Task GetMessage_MemberOfTheDeprecatedObject_IsFrozenAtCreation()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = discord.Seed.User("alice");
+        discord.State.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, alice, "Ali")).ValueOrThrow();
+        using var rest = discord.CreateRestClient();
+        var result = await discord.Interactions.UserCommand("High Five", alice, general.Id, alice).ExecuteAsync(
+            i => i.SendResponseAsync(InteractionCallback.Message("hi"), cancellationToken: Ct), cancellationToken: Ct);
+
+        // A nickname changed afterwards is not shown: the value is what the interaction kept when it created the message.
+        await rest.ModifyGuildUserAsync(guild.Id, alice, o => o.Nickname = "Changed", cancellationToken: Ct);
+        await rest.GetMessageAsync(general.Id, result.Response!.Id, cancellationToken: Ct);
+
+        Assert.Equal("Ali", LastRead(discord).GetProperty("interaction").GetProperty("member").GetProperty("nick").GetString());
+    }
+
+    [Fact]
+    [Parity("callback:4")]
     public async Task EditMessage_MessageCommandResponseThroughTheChannelRoute_KeepsTheReferenceAndDoesNotPingTheTargetAuthor()
     {
         await using var discord = FakeDiscord.Create();
