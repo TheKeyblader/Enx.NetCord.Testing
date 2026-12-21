@@ -15,7 +15,16 @@ namespace Enx.NetCord.Testing.Conformance.Contract;
 internal static partial class ContractExceptions
 {
     /// <summary>Gets the exceptions applied to every conformance scenario.</summary>
-    public static IReadOnlyList<ContractException> Default { get; } = [];
+    public static IReadOnlyList<ContractException> Default { get; } =
+    [
+        new(
+            Schema: "MessageInteractionResponse",
+            Property: "member",
+            Justification: "The documented Message Interaction Structure of the deprecated 'interaction' object carries 'member?' (partial guild member) for a message sent in a guild, but the pinned spec schema declares only id, type, name, user and name_localized.",
+            Reference: "developers/interactions/receiving-and-responding.mdx:219",
+            Operation: "GET /channels/{channel_id}/messages/{message_id}",
+            Task: "M2-15B"),
+    ];
 
     /// <summary>
     /// Statically audits a list of exceptions against the contract: every field filled in, the reference pointing at a line of
