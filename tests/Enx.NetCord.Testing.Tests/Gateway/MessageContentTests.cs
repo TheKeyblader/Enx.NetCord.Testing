@@ -165,7 +165,7 @@ public sealed class MessageContentTests
     [InlineData("everyone")]
     public async Task GuildMessage_MentioningTheBotThroughARoleOrEveryone_StaysHidden(string mention)
     {
-        // Hypothesis: only a mention of the app's user counts (« Messages that @mention your app »).
+        // Hypothesis (UR-128): only a mention of the app's user counts (« Messages that @mention your app »).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");

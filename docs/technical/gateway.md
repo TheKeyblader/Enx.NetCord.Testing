@@ -140,7 +140,7 @@ bot sur le shard, quel que soit l'intent ; forme observée le 2026-12-06, UR-002
 - `Shape` (`GatewaySessionShape.Of(intents, largeThreshold)`) : ce qui change le `d` que la session
   reçoit, et rien d'autre : les seuls intents gardés sont ceux de `ShapingIntents`
   (`GUILD_PRESENCES` pour `GUILD_CREATE`, `MESSAGE_CONTENT` pour les messages), pour que la pompe
-  calcule un `d` par forme réellement distincte.
+  calcule un `d` par `GatewaySessionShape` distincte.
 
 ### `RESUME`
 
@@ -371,11 +371,13 @@ s'il est lisible en entier : `MessageDispatches.Of` écrit alors un `d` commun, 
   (`message.mdx`, « Message Object », note 2 ; le guide `you-might-not-need-a-privileged-intent.mdx` range `poll`
   parmi les valeurs vides, la page de la ressource, plus précise, l'emporte). Tout le reste passe : auteur,
   `member`, mentions, drapeaux, références, réactions, champs d'interaction.
-- **Lisible sans l'intent** (`CanRead`) : message sans guilde (DM, group DM), message du bot (donc ses réponses
-  d'interaction, éphémères compris : la règle lit le message, pas la guilde du dispatch), message dont
-  `mentions` contient le bot. Une réponse qui le notifie le mentionne ; une réponse à une **réponse
-  d'interaction** ne compte pas, sauf si son contenu nomme le bot (`<@id>`, `<@!id>`). Une édition est jugée
-  sur les mentions que le message a après elle.
+- **Lisible sans l'intent** (`CanRead`) : message sans guilde (DM ; group DM par hypothèse, UR-128), message du
+  bot (donc ses réponses d'interaction, éphémères compris : la règle lit le message, pas la guilde du dispatch),
+  message dont `mentions` contient le bot. Une réponse qui le notifie le mentionne ; une réponse à une **réponse
+  d'interaction** ne compte pas, sauf, par hypothèse (UR-128), si son contenu nomme le bot (`<@id>`, `<@!id>`).
+  Une édition est jugée sur les mentions que le message a après elle. Limite : l'exclusion lit
+  `ReferencedMessage`, nul une fois la réponse d'interaction citée supprimée ; un `MESSAGE_UPDATE` ultérieur de la
+  réponse (pin, drapeaux) montre alors un contenu que son `MESSAGE_CREATE` cachait.
 - **`referenced_message`** : jugé pour lui-même (son auteur, ses mentions), quel que soit le message qui le
   porte. Exception : la cible d'une commande de message (`interaction_metadata.target_message_id`) reste
   lisible dans la réponse à cette commande. Limite : le message cité ne porte pas le message auquel il répond
@@ -639,7 +641,7 @@ section suivante.
 | `TYPING_START`, `MESSAGE_REACTION_ADD` et `MESSAGE_REACTION_REMOVE` du bot lui-même reçus par sa session | hypothèse (Discord envoie à toute session qui a l'intent, auteur compris) : à confirmer | UR-089 |
 | `mentions[].member` partiel pour un mentionné membre de la guilde, absent sinon | documenté (« Message Create Extra Fields ») | — |
 | sans `MESSAGE_CONTENT` : champs vidés, `poll` omis ; lisibles : message du bot, DM, mention, réponse qui notifie, cible d'une commande de message | documenté (`gateway.mdx`, « Message Content Intent » ; `message.mdx` ; `you-might-not-need-a-privileged-intent.mdx`) | — |
-| sans `MESSAGE_CONTENT` : `referenced_message` jugé pour lui-même, cible d'une commande lisible dans la réponse, `message_snapshots` jugés comme leur porteur, mention de rôle ou `@everyone` insuffisante | hypothèse : à confirmer | point utilisateur de M3-04 |
+| sans `MESSAGE_CONTENT` : `referenced_message` jugé pour lui-même, cible d'une commande lisible dans la réponse, `message_snapshots` jugés comme leur porteur, mention de rôle ou `@everyone` insuffisante, group DM lisible comme un DM (les docs disent « DMs with the app »), réponse à une réponse d'interaction lisible si son contenu nomme le bot | hypothèse : à confirmer | UR-128 |
 | déplacer un salon sous une catégorie : `CHANNEL_UPDATE` du salon **et** de la catégorie | observé le 2026-12-10 ; l'état ne publie que le salon : non reproduit (tâche à créer) | UR-009 |
 
 ## À implémenter
