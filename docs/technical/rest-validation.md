@@ -608,7 +608,7 @@ Refus d'état des membres :
 | `UnknownRole` | 404 `10011` « Unknown Role » : rôle inconnu **ou d'une autre guilde**, y compris dans `roles` d'un `PATCH` (hypothèse : un `50035` sur `roles.N` serait l'alternative) |
 | `InvalidRole` | 400 `50028` « Invalid Role » : `@everyone` donné ou retiré ; dans `roles`, `@everyone` est ignoré sans erreur |
 | `InvalidMemberTimeout` | 400 `50035`, `communication_disabled_until` : `GUILD_MEMBER_TIMEOUT_TOO_LONG` « A timeout cannot last more than 28 days. » (limite documentée, forme supposée) |
-| `MissingPermissions` | 403 `50013` « Missing Permissions » : expulser le propriétaire (tout appelant) ou le bot lui-même (appelant `Bot` seulement) ; mettre en timeout le propriétaire, le bot ou un membre `ADMINISTRATOR`, **seulement** pour un timeout futur |
+| `MissingPermissions` | 403 `50013` « Missing Permissions » : expulser le propriétaire (tout appelant) ou le bot lui-même (appelant `Bot` seulement) ; mettre en timeout le propriétaire ou un membre `ADMINISTRATOR` (tout appelant) ou le bot lui-même (appelant `Bot` seulement), **seulement** pour un timeout futur |
 | `UserBanned` | 403 `40007` « The user is banned from this guild » : `PUT …/members/{user_id}` d'un banni, contrôlé avant « déjà membre » |
 
 L'ordre `10013` puis `10007`, `10011` pour `roles` et `50028` sont des hypothèses (UR-019) ; le timeout du bot par

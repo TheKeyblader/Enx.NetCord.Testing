@@ -134,44 +134,99 @@ public sealed class SeededGuild
     }
 
     /// <summary>Creates a user and guild membership together and returns the user ID.</summary>
+    /// <remarks>
+    /// The member is born with the settings of <paramref name="options"/>. No REST request is recorded.
+    /// </remarks>
     /// <param name="username">The username.</param>
     /// <param name="id">An explicit nonzero user ID, or <see langword="null"/> to allocate one.</param>
+    /// <param name="options">The settings of the member, or <see langword="null"/> for none.</param>
     /// <returns>The user ID.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="username"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero.</exception>
+    /// <exception cref="ArgumentException"><see cref="SeededMemberOptions.RoleIds"/> lists <see cref="Id"/> (<c>@everyone</c>).</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="id"/> is zero, the nickname is longer than 32 characters, or the timeout is not more than zero and at most 28 days.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The guild no longer exists, or the ID was already assigned in this fake. Nothing is created.</exception>
-    public ulong Member(string username, ulong? id = null)
-    {
-        ArgumentNullException.ThrowIfNull(username);
-        SeedGuard.ValidateId(id);
-        _fake.ThrowIfDisposed();
-
-        return SeedGuard.Unwrap(_fake.State.CreateUserAndMember(StateCaller.Fixture, Id, new CreateUserInput(username, id))).UserId;
-    }
+    /// <exception cref="InvalidOperationException">
+    /// The guild no longer exists, a role is not a role of the guild, a timed out member would have the <c>ADMINISTRATOR</c>
+    /// permission, or the ID was already assigned in this fake. Nothing is created.
+    /// </exception>
+    public ulong Member(string username, ulong? id = null, SeededMemberOptions? options = null)
+        => SeedGuard.CreateUserAndMember(_fake, Id, username, id, options);
 
     /// <summary>Adds an existing user to the guild and returns the same user ID.</summary>
     /// <remarks>
     /// The fake's bot is a user of the fake: <c>guild.Member(discord.ApplicationId)</c> makes it join a guild created with
-    /// <c>withBot: false</c>. On a guild created with the bot this throws, as for any member already present.
+    /// <c>withBot: false</c>. On a guild created with the bot this throws, as for any member already present: change that
+    /// membership with <see cref="SetMemberRoles"/>, <see cref="SetMemberNickname"/> or <see cref="SetMemberTimeout"/>.
+    /// The member is born with the settings of <paramref name="options"/>. No REST request is recorded.
     /// </remarks>
     /// <param name="userId">The ID of a user of this fake.</param>
+    /// <param name="options">The settings of the member, or <see langword="null"/> for none.</param>
     /// <returns><paramref name="userId"/>.</returns>
+    /// <exception cref="ArgumentException"><see cref="SeededMemberOptions.RoleIds"/> lists <see cref="Id"/> (<c>@everyone</c>).</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The nickname is longer than 32 characters, or the timeout is not more than zero and at most 28 days.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The guild or the user does not exist in this fake, or the user is already a member.</exception>
-    public ulong Member(ulong userId)
-    {
-        _fake.ThrowIfDisposed();
+    /// <exception cref="InvalidOperationException">
+    /// The guild or the user does not exist in this fake, the user is already a member or is banned, a role is not a role of the
+    /// guild, or a timed out member would have the <c>ADMINISTRATOR</c> permission. Nothing is written.
+    /// </exception>
+    public ulong Member(ulong userId, SeededMemberOptions? options = null)
+        => SeedGuard.AddMember(_fake, Id, userId, options);
 
-        return SeedGuard.Unwrap(_fake.State.AddMember(StateCaller.Fixture, new AddMemberInput(Id, userId))).UserId;
-    }
+    /// <summary>Replaces the roles of a member; an empty list removes them all. What a moderator other than the bot does.</summary>
+    /// <remarks>
+    /// Any member, the bot and the owner included, in a guild the bot belongs to or not. No permission nor role hierarchy is
+    /// checked. The state publishes the same change as <c>PATCH /guilds/{guild_id}/members/{user_id}</c>, which the Gateway sends as
+    /// <c>GUILD_MEMBER_UPDATE</c>, only if the set of roles changes; no REST request is recorded and no ID is allocated. The roles of
+    /// the bot count at once in its computed permissions.
+    /// </remarks>
+    /// <param name="userId">The ID of a member of the guild.</param>
+    /// <param name="roleIds">The complete list of the roles of the member, other than <c>@everyone</c>; duplicates count once. Read and copied at the call.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="roleIds"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="roleIds"/> lists <see cref="Id"/> (<c>@everyone</c>).</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild, the user or a role does not exist, or the user is not a member. Nothing is written.</exception>
+    public void SetMemberRoles(ulong userId, IEnumerable<ulong> roleIds)
+        => SeedGuard.SetMemberRoles(_fake, Id, userId, roleIds);
+
+    /// <summary>Sets the guild nickname of a member; <see langword="null"/> or empty removes it. What a moderator other than the bot does.</summary>
+    /// <remarks>
+    /// Any member, the bot and the owner included, in a guild the bot belongs to or not. No permission nor role hierarchy is
+    /// checked. The Gateway sends <c>GUILD_MEMBER_UPDATE</c> only if the nickname changes; no REST request is recorded and no ID is
+    /// allocated.
+    /// </remarks>
+    /// <param name="userId">The ID of a member of the guild.</param>
+    /// <param name="nickname">The nickname, at most 32 characters, or <see langword="null"/> or empty to remove it.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="nickname"/> is longer than 32 characters.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild or the user does not exist, or the user is not a member. Nothing is written.</exception>
+    public void SetMemberNickname(ulong userId, string? nickname)
+        => SeedGuard.SetMemberNickname(_fake, Id, userId, nickname);
+
+    /// <summary>Times a member out for a duration counted from the fake's clock; <see langword="null"/> lifts the timeout. What a moderator other than the bot does.</summary>
+    /// <remarks>
+    /// Any member can be timed out, the bot included, except the guild owner and a member who has the <c>ADMINISTRATOR</c>
+    /// permission; lifting a timeout is allowed on anyone. Nothing expires: once the instant is passed it is still returned, and
+    /// means "no longer timed out", as with Discord; advance the clock to get a passed timeout. The Gateway sends
+    /// <c>GUILD_MEMBER_UPDATE</c> only if the instant changes; no REST request is recorded and no ID is allocated.
+    /// </remarks>
+    /// <param name="userId">The ID of a member of the guild.</param>
+    /// <param name="duration">How long, more than zero and at most 28 days, or <see langword="null"/> to lift the timeout.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="duration"/> is not more than zero and at most 28 days.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The guild or the user does not exist, the user is not a member, or the member cannot be timed out. Nothing is written.
+    /// </exception>
+    public void SetMemberTimeout(ulong userId, TimeSpan? duration)
+        => SeedGuard.SetMemberTimeout(_fake, Id, OwnerId, userId, duration);
 
     /// <summary>Bans a user from the guild, as a moderator other than the bot would, and returns the same user ID.</summary>
     /// <remarks>
     /// The user need not be a member; a member is removed from the guild in the same commit. No message is deleted.
     /// Banning a banned user replaces the reason, as the route does. The state publishes the same changes as
     /// <c>PUT /guilds/{guild_id}/bans/{user_id}</c>, with no REST request. A banned user cannot be added with
-    /// <see cref="Member(ulong)"/> until the ban is lifted through REST.
+    /// <see cref="Member(ulong, SeededMemberOptions?)"/> until the ban is lifted through REST.
     /// </remarks>
     /// <param name="userId">The ID of a user of this fake, other than the bot and the guild owner.</param>
     /// <param name="reason">The reason of the ban, or <see langword="null"/> for none.</param>
@@ -190,7 +245,7 @@ public sealed class SeededGuild
     /// The membership goes with its roles, nickname and timeout; the user, their messages and reactions stay, and no ban is
     /// created. The state publishes the same change as <c>DELETE /guilds/{guild_id}/members/{user_id}</c>, with no REST
     /// request. The fake's bot can be removed too: <c>guild.RemoveMember(discord.ApplicationId)</c> makes the guild
-    /// invisible to it until <see cref="Member(ulong)"/> adds it back. The guild owner cannot be removed.
+    /// invisible to it until <see cref="Member(ulong, SeededMemberOptions?)"/> adds it back. The guild owner cannot be removed.
     /// </remarks>
     /// <param name="userId">The ID of a member of the guild, other than its owner.</param>
     /// <returns><paramref name="userId"/>.</returns>

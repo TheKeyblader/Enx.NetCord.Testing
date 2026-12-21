@@ -12,6 +12,9 @@ internal sealed partial class FakeDiscordState
     /// <summary>The furthest a member timeout may end from now, in days (documented by <c>PATCH /guilds/{guild_id}/members/{user_id}</c>).</summary>
     internal const int MaxMemberTimeoutDays = 28;
 
+    /// <summary>The longest guild nickname, in Unicode code points (<c>nick</c> of <c>PATCH /guilds/{guild_id}/members/{user_id}</c>).</summary>
+    internal const int MaxMemberNickLength = 32;
+
     /// <summary>
     /// Lists the members of a guild by ascending user ID, starting after <paramref name="after"/> (<c>GET /guilds/{guild_id}/members</c>).
     /// </summary>
@@ -163,8 +166,10 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Applies a partial update to a member (<c>PATCH /guilds/{guild_id}/members/{user_id}</c> and <c>/@me</c>). Every refusal comes
     /// before the first write, in this order: the guild, the member, the roles (the first unknown one), the timeout (more than 28 days
-    /// away, then the owner and administrators, which cannot be timed out). A <see cref="MemberUpdated"/> is published only when a
-    /// value actually changes; <c>@everyone</c> in the role list is ignored, like in <see cref="AddMember"/>.
+    /// away, then the owner and administrators, which no caller can time out, and the bot itself for the <see cref="StateCaller.Bot"/>
+    /// caller only). <see cref="UpdateMemberInput.TimeoutDuration"/> is turned into an instant, counted from the clock's instant of this
+    /// mutation, before those checks. A <see cref="MemberUpdated"/> is published only when a value actually changes; <c>@everyone</c> in
+    /// the role list is ignored, like in <see cref="AddMember"/>.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="input">The update.</param>
@@ -202,14 +207,19 @@ internal sealed partial class FakeDiscordState
             }
 
             var now = ReadClock();
-            if (input.CommunicationDisabledUntil is { IsSet: true, Value: { } until } && until > now)
+            var communicationDisabledUntil = input.TimeoutDuration is { } duration
+                ? Change<DateTimeOffset?>.To(now + duration)
+                : input.CommunicationDisabledUntil;
+            if (communicationDisabledUntil is { IsSet: true, Value: { } until } && until > now)
             {
                 if (until > now.AddDays(MaxMemberTimeoutDays))
                 {
                     return new StateFailure(StateFailureKind.InvalidMemberTimeout, member.UserId);
                 }
 
-                if (IsProtectedOrAdministrator(guild, member))
+                // Nobody times out the owner or an administrator (documented). "A bot does not time itself out" is the rule of the
+                // route, like the kick: a moderator other than the bot (Fixture) can (amendment 04K of ADR 0004).
+                if (IsOwnerOrAdministrator(guild, member) || (caller == StateCaller.Bot && member.UserId == _botId))
                 {
                     return new StateFailure(StateFailureKind.MissingPermissions, member.UserId);
                 }
@@ -245,9 +255,9 @@ internal sealed partial class FakeDiscordState
                 changed = true;
             }
 
-            if (input.CommunicationDisabledUntil.IsSet && member.CommunicationDisabledUntil != input.CommunicationDisabledUntil.Value)
+            if (communicationDisabledUntil.IsSet && member.CommunicationDisabledUntil != communicationDisabledUntil.Value)
             {
-                member.CommunicationDisabledUntil = input.CommunicationDisabledUntil.Value;
+                member.CommunicationDisabledUntil = communicationDisabledUntil.Value;
                 changed = true;
             }
 
@@ -410,20 +420,69 @@ internal sealed partial class FakeDiscordState
     private MemberDetails DetailsOf(ulong guildId, ulong userId) => DetailsOf(_members[(guildId, userId)]);
 
     /// <summary>
-    /// The one provisional protection rule of the moderation routes (ban, bulk-ban, timeout; ADR 0004, amendment 04D § 3): the bot itself
-    /// and the guild owner cannot be acted on. It stands in for the role hierarchy until M4-REST-05, which replaces it. The kick no longer
-    /// uses it: since amendment 04F, <see cref="RemoveGuildMember"/> separates its two refusals (the owner for every caller, the bot for the bot caller only).
+    /// The one provisional protection rule of the ban and the bulk-ban (ADR 0004, amendment 04D § 3): the bot itself and the guild owner
+    /// cannot be acted on. It stands in for the role hierarchy until M4-REST-05, which replaces it. The kick and the timeout no longer use
+    /// it: they separate the refusal of the owner, for every caller, from the refusal of the bot, for the bot caller only (amendments 04F
+    /// and 04K).
     /// </summary>
     private bool IsProtectedMember(GuildEntity guild, ulong userId) => userId == _botId || userId == guild.OwnerId;
 
-    /// <summary>Whether the member is protected (<see cref="IsProtectedMember"/>) or has the <c>ADMINISTRATOR</c> permission through <c>@everyone</c> or one of their roles. Call only under the lock.</summary>
-    private bool IsProtectedOrAdministrator(GuildEntity guild, MemberEntity member)
+    /// <summary>Whether the member owns the guild or is an administrator of it (<see cref="HasAdministratorUnderLock"/>): the members nobody can time out. Call only under the lock.</summary>
+    private bool IsOwnerOrAdministrator(GuildEntity guild, MemberEntity member)
+        => member.UserId == guild.OwnerId || HasAdministratorUnderLock(guild, member.RoleIds);
+
+    /// <summary>Whether <c>@everyone</c> or one of the given roles of the guild has the <c>ADMINISTRATOR</c> permission. Call only under the lock.</summary>
+    private bool HasAdministratorUnderLock(GuildEntity guild, IEnumerable<ulong> roleIds)
+        => roleIds.Append(guild.Id).Any(roleId => _roles.TryGetValue(roleId, out var role) && (role.Permissions & AdministratorPermission) != 0);
+
+    /// <summary>
+    /// The one check of what a new membership starts with, shared by <see cref="CreateUserAndMember"/> and <see cref="AddMember"/>, before
+    /// any allocation or write: the first role that is not of the guild (<see cref="StateFailureKind.UnknownRole"/>), then, with a timeout,
+    /// an administrator (<see cref="StateFailureKind.MissingPermissions"/>). The result is the fixture to store: roles without duplicates
+    /// nor <c>@everyone</c>, an empty nickname as none, and <c>joined_at</c> as the same instant in UTC. Call only under the lock.
+    /// </summary>
+    private StateResult<MemberFixture> CheckMemberFixtureUnderLock(GuildEntity guild, MemberFixture fixture)
     {
-        if (IsProtectedMember(guild, member.UserId))
+        var roleIds = new List<ulong>();
+        foreach (var roleId in fixture.RoleIds ?? [])
         {
-            return true;
+            if (!_roles.TryGetValue(roleId, out var role) || role.GuildId != guild.Id)
+            {
+                return new StateFailure(StateFailureKind.UnknownRole, roleId);
+            }
+
+            if (roleId != guild.Id && !roleIds.Contains(roleId))
+            {
+                roleIds.Add(roleId);
+            }
         }
 
-        return member.RoleIds.Append(guild.Id).Any(roleId => _roles.TryGetValue(roleId, out var role) && (role.Permissions & AdministratorPermission) != 0);
+        // The owner is a member from the creation of the guild on, so only the administrator permission can refuse a timeout here.
+        // The user may not exist yet: the refusal names the guild.
+        if (fixture.TimedOutFor is not null && HasAdministratorUnderLock(guild, roleIds))
+        {
+            return new StateFailure(StateFailureKind.MissingPermissions, guild.Id);
+        }
+
+        return fixture with
+        {
+            RoleIds = roleIds,
+            Nick = string.IsNullOrEmpty(fixture.Nick) ? null : fixture.Nick,
+            JoinedAt = fixture.JoinedAt?.ToUniversalTime(),
+        };
+    }
+
+    /// <summary>Stores a membership from a fixture that <see cref="CheckMemberFixtureUnderLock"/> accepted; publishes nothing. Call only under the lock.</summary>
+    private MemberEntity StoreMemberUnderLock(GuildEntity guild, ulong userId, MemberFixture membership, DateTimeOffset now)
+    {
+        var member = new MemberEntity(guild.Id, userId, membership.JoinedAt ?? now, NextOrdinal())
+        {
+            Nick = membership.Nick,
+            CommunicationDisabledUntil = membership.TimedOutFor is { } duration ? now + duration : null,
+        };
+        member.RoleIds.AddRange(membership.RoleIds ?? []);
+        _members.Add((guild.Id, userId), member);
+        guild.MemberUserIds.Add(userId);
+        return member;
     }
 }

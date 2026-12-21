@@ -4,6 +4,8 @@ namespace Enx.NetCord.Testing.State;
 // Nick, Avatar, Banner and CommunicationDisabledUntil are three-state: a set Change with a null value clears the field (an empty
 // nickname clears it too). RoleIds is the complete new list when given (the implicit @everyone role is ignored). Mute and Deaf are
 // stored as sent: the state has no voice states yet, so it cannot tell whether the member is connected (see docs/parity/rest.md).
+// TimeoutDuration is the seed's way to set a timeout: the state turns it into CommunicationDisabledUntil, counted from the instant
+// of the mutation, and it then replaces that field. No route validator fills it.
 internal sealed record UpdateMemberInput(
     ulong GuildId,
     ulong UserId,
@@ -14,4 +16,13 @@ internal sealed record UpdateMemberInput(
     Change<DateTimeOffset?> CommunicationDisabledUntil = default,
     int? Flags = null,
     Change<string> Avatar = default,
-    Change<string> Banner = default);
+    Change<string> Banner = default,
+    TimeSpan? TimeoutDuration = null);
+
+// What a new membership starts with (CreateUserAndMember, AddMember): no role but @everyone, no nickname, no timeout and the
+// clock's instant unless said otherwise. TimedOutFor is counted from the instant of the mutation.
+internal sealed record MemberFixture(
+    IReadOnlyList<ulong>? RoleIds = null,
+    string? Nick = null,
+    TimeSpan? TimedOutFor = null,
+    DateTimeOffset? JoinedAt = null);

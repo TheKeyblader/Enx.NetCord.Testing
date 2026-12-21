@@ -287,14 +287,18 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Creates a user and its membership of an existing guild in one commit (two ordered changes,
-    /// <see cref="UserCreated"/> then <see cref="MemberAdded"/>). An unknown guild fails before anything is
-    /// allocated or written; an unavailable ID throws before any write.
+    /// <see cref="UserCreated"/> then <see cref="MemberAdded"/>). The member is born with what <paramref name="fixture"/> says:
+    /// no <see cref="MemberUpdated"/> follows. An unknown guild, a role that is not of the guild
+    /// (<see cref="StateFailureKind.UnknownRole"/>) and a timed out administrator (<see cref="StateFailureKind.MissingPermissions"/>)
+    /// fail before anything is allocated or written; an unavailable ID throws before any write.
     /// </summary>
-    internal StateResult<MemberSnapshot> CreateUserAndMember(StateCaller caller, ulong guildId, CreateUserInput input)
+    internal StateResult<MemberSnapshot> CreateUserAndMember(StateCaller caller, ulong guildId, CreateUserInput input, MemberFixture? fixture = null)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(input.Username);
         ValidateExplicitId(input.Id, nameof(input));
+        fixture ??= new MemberFixture();
+        fixture = fixture with { RoleIds = fixture.RoleIds?.ToArray() }; // copy: the caller's list may change under us
 
         lock (_gate)
         {
@@ -304,11 +308,15 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
+            var checkedFixture = CheckMemberFixtureUnderLock(guild, fixture);
+            if (!checkedFixture.TryGetValue(out var membership))
+            {
+                return checkedFixture.Failure;
+            }
+
             var now = ReadClock();
             var user = AddUserUnderLock(input, now);
-            var member = new MemberEntity(guild.Id, user.Id, now, NextOrdinal());
-            _members.Add((guild.Id, user.Id), member);
-            guild.MemberUserIds.Add(user.Id);
+            var member = StoreMemberUnderLock(guild, user.Id, membership, now);
 
             var snapshot = member.ToSnapshot();
             Publish(new MemberAdded(NextChangeNumber(), snapshot, user.ToSnapshot()));
@@ -620,10 +628,15 @@ internal sealed partial class FakeDiscordState
         }
     }
 
+    /// <summary>
+    /// Makes an existing user join a guild. Every refusal comes before the first write, in this order: the guild, the user, a ban,
+    /// an existing membership, the first role that is not of the guild, then a timeout of an administrator. A single
+    /// <see cref="MemberAdded"/> carries the member as born (followed by <see cref="BotJoinedGuild"/> for the bot).
+    /// </summary>
     internal StateResult<MemberSnapshot> AddMember(StateCaller caller, AddMemberInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
-        var requestedRoleIds = input.RoleIds?.ToArray() ?? []; // copy: the caller's list may change under us
+        var fixture = new MemberFixture(input.RoleIds?.ToArray(), input.Nick, input.TimedOutFor, input.JoinedAt); // copy: the caller's list may change under us
 
         lock (_gate)
         {
@@ -648,29 +661,13 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.MemberAlreadyExists, user.Id);
             }
 
-            // Validate the whole role list before writing anything; @everyone is implicit, never listed.
-            var roleIds = new List<ulong>();
-            foreach (var roleId in requestedRoleIds)
+            var checkedFixture = CheckMemberFixtureUnderLock(guild, fixture);
+            if (!checkedFixture.TryGetValue(out var membership))
             {
-                if (!_roles.TryGetValue(roleId, out var role) || role.GuildId != guild.Id)
-                {
-                    return new StateFailure(StateFailureKind.UnknownRole, roleId);
-                }
-
-                if (roleId != guild.Id && !roleIds.Contains(roleId))
-                {
-                    roleIds.Add(roleId);
-                }
+                return checkedFixture.Failure;
             }
 
-            var now = ReadClock();
-            var member = new MemberEntity(guild.Id, user.Id, input.JoinedAt ?? now, NextOrdinal())
-            {
-                Nick = input.Nick,
-            };
-            member.RoleIds.AddRange(roleIds);
-            _members.Add((guild.Id, user.Id), member);
-            guild.MemberUserIds.Add(user.Id);
+            var member = StoreMemberUnderLock(guild, user.Id, membership, ReadClock());
 
             var snapshot = member.ToSnapshot();
             Publish(new MemberAdded(NextChangeNumber(), snapshot, user.ToSnapshot()));

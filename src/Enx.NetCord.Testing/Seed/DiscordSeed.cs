@@ -30,7 +30,7 @@ public sealed class DiscordSeed
     /// <param name="withBot">
     /// <see langword="true"/> to make the fake's bot a member of the guild in the same commit;
     /// <see langword="false"/> to create a guild the bot cannot see until it is added with
-    /// <see cref="SeededGuild.Member(ulong)"/> (<see cref="FakeDiscord.ApplicationId"/>).
+    /// <see cref="SeededGuild.Member(ulong, SeededMemberOptions?)"/> (<see cref="FakeDiscord.ApplicationId"/>).
     /// </param>
     /// <param name="ownerId">
     /// The ID of a user of this fake who owns the guild and joins it in the same commit, or
