@@ -330,14 +330,14 @@ jouent que si l'horloge avance, ou par `RestEffect.Delay`.
     l'`interaction` dépréciée (`receiving-and-responding.mdx`, encadré Info). Le message est de type 0 : il a
     `message_reference` **sans** `referenced_message` (`message.mdx`, note 4 : le champ n'est renvoyé que pour les
     types 19, 21 et 23). Cette règle est `MessageReferenceValue.IsResolvedFor(messageType)` (`Type == 0` et message
-    de type non nul), partagée par `Snapshot()` et `MessageWire` : le rendu d'une réponse de composant ne résout
+    de type 19, 21 ou 23 : le message système d'un pin, de type 6, a donc `message_reference` sans `referenced_message`), partagée par `Snapshot()` et `MessageWire` : le rendu d'une réponse de composant ne résout
     donc jamais un message, et les utilisateurs du message source n'entrent pas dans le contexte Gateway ;
   - **rien** pour une commande slash ou utilisateur, un modal soumis (hypothèse), un followup (hypothèse : un
     followup est un message à part, comme les docs ne parlent que de « the original response message »), un
     callback 6 ou 7 (aucun message créé : le message du composant garde ce qu'il avait) ni le premier followup d'un 5
     (il édite le message en attente, qui garde sa référence).
-  Une édition par la route de salon ne rejoue plus le ping de réponse pour une référence de type 0 que si le
-  message est une **réponse** (type 19, `ReplyMessageType`) : un message d'interaction n'en est pas une.
+  Une édition par la route de salon ne rejoue le ping de réponse d'une référence de type 0 que si le message est
+  une **réponse** (type 19, `ReplyMessageType`) : un message d'interaction n'en est pas une.
 
   **`member` de l'`interaction` dépréciée** (M2-15B ; docs `member?`, `receiving-and-responding.mdx`,
   « Message Interaction Structure ») : `MessageInteractionValue.InvokerMember` (`MemberSnapshot?`), posé par
@@ -1127,7 +1127,7 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   chercher, donc `MessageUsersUnderLock` (contexte Gateway) et la résolution d'un message d'interaction n'ont rien à
   collecter pour le snapshot (seuls les mentions et l'auteur du message lui-même, comme avant). Un forward d'un
   forward copie les champs propres du forward (pas de snapshot imbriqué : profondeur 1). `Snapshot()` ne résout
-  `ReferencedMessage` que pour une référence de type 0 d'un message de type non nul
+  `ReferencedMessage` que pour une référence de type 0 d'un message de type 19, 21 ou 23
   (`MessageReferenceValue.IsResolvedFor` ; le message d'interaction : voir « Champs d'interaction du message »), et
   l'édition d'un forward ne recalcule aucun ping de réponse.
   Un forward porte un contenu propre s'il en a un (hypothèse) et n'est jamais « vide » (`50006`).

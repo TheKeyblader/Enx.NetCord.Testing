@@ -71,12 +71,13 @@ internal sealed record MessageReferenceValue(ulong MessageId, ulong ChannelId, u
 {
     /// <summary>
     /// Tells whether a message of type <paramref name="messageType"/> shows the target it references as <c>referenced_message</c>:
-    /// a default reference (not a forward) of any message but a <c>DEFAULT</c> (0) one. The response to a component is such a message: it only has
-    /// the <c>message_reference</c> (<c>message.mdx</c>, footnote 4: <c>referenced_message</c> is returned for the types 19, 21 and 23).
+    /// a default reference (not a forward) of a message of type 19 (reply), 21 (thread starter) or 23 (context menu command), the only types
+    /// <c>message.mdx</c> (footnote 4) returns <c>referenced_message</c> for. Any other message that holds a reference has the
+    /// <c>message_reference</c> alone: the system message of a pin (6), the response to a component (0).
     /// </summary>
     /// <param name="messageType">The type of the message that holds the reference.</param>
     /// <returns><see langword="true"/> when the message projects the target it references.</returns>
-    internal bool IsResolvedFor(int messageType) => Type == 0 && messageType != 0;
+    internal bool IsResolvedFor(int messageType) => Type == 0 && messageType is 19 or 21 or 23;
 }
 
 /// <summary>

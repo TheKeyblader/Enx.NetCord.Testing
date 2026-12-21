@@ -10,21 +10,22 @@ internal static class MemberWire
 {
     public static GuildMemberResponse ToMember(MemberDetails details)
     {
-        var member = details.Member;
+        // The values of a member are computed once, by ToPartialMember: the full member is the partial one plus its user.
+        var partial = ToPartialMember(details.Member);
         return new GuildMemberResponse
         {
             User = UserWire.ToUser(details.User),
-            Nick = member.Nick,
-            Avatar = member.AvatarHash,
-            Banner = member.BannerHash,
-            Roles = [.. member.RoleIds.Select(UserWire.Id)],
-            JoinedAt = member.JoinedAt.ToString("O", CultureInfo.InvariantCulture),
-            PremiumSince = null,
-            Deaf = member.Deaf,
-            Mute = member.Mute,
-            Flags = member.Flags,
-            Pending = false,
-            CommunicationDisabledUntil = member.CommunicationDisabledUntil?.ToString("O", CultureInfo.InvariantCulture),
+            Nick = partial.Nick,
+            Avatar = partial.Avatar,
+            Banner = partial.Banner,
+            Roles = partial.Roles,
+            JoinedAt = partial.JoinedAt,
+            PremiumSince = partial.PremiumSince,
+            Deaf = partial.Deaf,
+            Mute = partial.Mute,
+            Flags = partial.Flags,
+            Pending = partial.Pending,
+            CommunicationDisabledUntil = partial.CommunicationDisabledUntil,
         };
     }
 

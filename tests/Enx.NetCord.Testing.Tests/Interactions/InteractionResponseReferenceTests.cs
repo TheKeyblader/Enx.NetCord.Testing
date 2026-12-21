@@ -453,6 +453,28 @@ public sealed class InteractionResponseReferenceTests
 
     [Fact]
     [Parity("callback:4")]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}")]
+    public async Task GetMessage_PinSystemMessage_KeepsTheMessageReferenceWithoutAReferencedMessage()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var rules = general.Message("rules", alice);
+        using var rest = discord.CreateRestClient();
+        general.Pin(rules, guild.OwnerId);
+        var system = Assert.Single(await rest.GetMessagesAsync(general.Id).ToListAsync(Ct), m => m.Type == MessageType.MessagePinned);
+
+        await rest.GetMessageAsync(general.Id, system.Id, cancellationToken: Ct);
+
+        // message.mdx, footnote 4: referenced_message only for the types 19, 21 and 23; the pin message (6) points at the pinned one by its reference.
+        var raw = LastRead(discord);
+        Assert.Equal(Id(rules), raw.GetProperty("message_reference").GetProperty("message_id").GetString());
+        Assert.False(raw.TryGetProperty("referenced_message", out _));
+    }
+
+    [Fact]
+    [Parity("callback:4")]
     [Parity("MESSAGE_UPDATE")]
     public async Task EditMessage_MessageUpdateDispatchOfAMessageCommandResponse_KeepsTheReferenceAndTheReferencedMessage()
     {

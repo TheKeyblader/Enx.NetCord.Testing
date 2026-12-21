@@ -390,7 +390,8 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   (membre autorisé de la liste blanche de `RestIsolationTests`).
 - **`message_reference` d'un message qui n'est pas une réponse** (réponse à une commande de message, à un composant) :
   c'est `MessageEntity.Reference`, jamais un second champ ; qu'un message montre aussi `referenced_message` se décide
-  **en un seul endroit**, `MessageReferenceValue.IsResolvedFor(messageType)`, appelé par `Snapshot()` (état) et
+  **en un seul endroit**, `MessageReferenceValue.IsResolvedFor(messageType)` (types 19, 21, 23 seulement, note 4 de `message.mdx` :
+  le message système d'un pin a la référence sans le message), appelé par `Snapshot()` (état) et
   `MessageWire.ToResponse` (rendu). Une règle qui lit `Reference` pour un comportement de réponse (ping à l'édition)
   teste aussi `Type == ReplyMessageType`. Un champ que la spec ne déclare pas mais que les docs déclarent (`member` de
   l'objet `interaction`) exige d'abord une entrée de `ContractExceptions` (fichier du `test-engineer`) : sans elle,
