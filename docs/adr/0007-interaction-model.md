@@ -591,8 +591,9 @@ L'installation d'un composant est **celle de son message** : les clés que le me
 l'interaction qui l'a créé, sinon l'installation de guilde du lieu ; `ModalSubmit(opened)` reprend
 celles de l'interaction qui a ouvert le modal. La clé `"0"` d'une guilde ne vaut que tant que le bot en
 est membre : s'il l'a quittée, elle est retirée, et la requête est refusée localement quand il ne reste
-aucune clé. Celui qui clique est un membre quelconque du lieu. Ces deux requêtes refusent
-`WithUserInstall()` (`InvalidOperationException` à l'appel).
+aucune clé. Celui qui clique est un membre quelconque du lieu, sauf éphémère (réservé à son
+destinataire, amendement 07B, § 2). Ces deux requêtes refusent `WithUserInstall()`
+(`InvalidOperationException` à l'appel).
 
 #### 4. Réponses et voies
 
@@ -612,6 +613,7 @@ aucune clé. Celui qui clique est un membre quelconque du lieu. Ces deux requêt
 /// <exception cref="InvalidOperationException">The request is a component or the submission of a displayed modal.</exception>
 public InteractionRequest WithUserInstall();
 
+// Example
 var lobby = discord.Seed.Guild("Elsewhere", withBot: false).TextChannel("lobby");   // pseudo-test; alice and bob are members
 var game = await discord.Interactions.SlashCommand("game", alice, lobby.Id).WithUserInstall()
     .ExecuteAsync(i => GameHandler.StartAsync((SlashCommandInteraction)i));   // i.Guild is null, i.Context is Guild
