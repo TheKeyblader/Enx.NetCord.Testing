@@ -5,6 +5,7 @@ namespace Enx.NetCord.Testing.State;
 /// <c>interaction_metadata</c> and the deprecated <c>interaction</c> of the message object. Fixed when the message is created (the original
 /// response of a callback 4 or 5, a followup) and never written afterwards: an edit, a callback 7 or the deletion of the interaction does not
 /// change it. Holds IDs and scalars only; the users are read when the message is projected.
+/// The <c>message_reference</c> of a response is not part of it: it is the message's <see cref="MessageReferenceValue"/> (M2-15B).
 /// </summary>
 /// <param name="ApplicationId">The ID of the application; the message's <c>webhook_id</c> and <c>application_id</c> (the interaction's webhook is the application).</param>
 /// <param name="Metadata">The metadata of the interaction that created the message.</param>

@@ -708,6 +708,7 @@ internal sealed partial class FakeDiscordState
 
             // Known, even when none: a component interaction on this message is checked against them (M2-05).
             Components = deferred ? MessageComponents.Empty : ResolveComponentMedia(data?.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
+            Reference = ResponseReference(interaction.Snapshot, channel),
             Interaction = MessageInteractionUnderLock(interaction.Snapshot, botId, originalResponseMessageId: null),
         };
         if (!deferred && data?.Embeds is { } embeds)
@@ -908,6 +909,24 @@ internal sealed partial class FakeDiscordState
                 ? string.Join(' ', new[] { interaction.CommandName, interaction.GroupName, interaction.SubcommandName }.OfType<string>())
                 : null,
         };
+    }
+
+    /// <summary>
+    /// The <c>message_reference</c> of the message an interaction answers with (M2-15B, <c>message.mdx</c> « Context Menu Command messages »
+    /// and <c>receiving-and-responding.mdx</c>, « Message Interaction Object »): the message a message command ran on, or the message that
+    /// holds the component a message component interaction came from, in the channel of the response (so the same <c>guild_id</c>). The deprecated
+    /// <c>interaction</c> object takes its place for no other interaction: nothing for a slash or user command, nor for a modal submission
+    /// (hypothesis, UR to confirm). Call only under the lock.
+    /// </summary>
+    private static MessageReferenceValue? ResponseReference(InteractionSnapshot interaction, ChannelEntity channel)
+    {
+        var targetId = interaction switch
+        {
+            { Type: InteractionKind.ApplicationCommand, CommandType: MessageCommandType } => interaction.TargetId,
+            { Type: InteractionKind.MessageComponent } => interaction.SourceMessageId,
+            _ => null,
+        };
+        return targetId is { } id ? new MessageReferenceValue(id, channel.Id, channel.GuildId) : null;
     }
 
     private static InteractionMetadataValue InteractionMetadataOf(InteractionSnapshot interaction)

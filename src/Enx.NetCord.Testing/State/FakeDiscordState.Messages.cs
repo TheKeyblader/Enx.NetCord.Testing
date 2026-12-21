@@ -416,7 +416,7 @@ internal sealed partial class FakeDiscordState
                 message.Content = input.Content ?? string.Empty;
 
                 // A reply keeps pinging the author it replies to (unless replied_user is false), as when it was sent.
-                var repliedAuthorId = message.Reference is { Type: 0 } reference && _messages.TryGetValue(reference.MessageId, out var referenced)
+                var repliedAuthorId = message is { Type: ReplyMessageType, Reference: { Type: 0 } reference } && _messages.TryGetValue(reference.MessageId, out var referenced)
                     ? referenced.AuthorId
                     : (ulong?)null;
                 ApplyMentions(message, message.Content, channel.GuildId, input.AllowedMentions, repliedAuthorId);
@@ -607,11 +607,14 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Projects a message with the message it replies to (one level), if that one still exists. Call only under the lock.</summary>
+    /// <summary>
+    /// Projects a message with the message it replies to or that a message command ran on (one level), if that one still exists
+    /// (<see cref="MessageReferenceValue.IsResolvedFor"/>). Call only under the lock.
+    /// </summary>
     private MessageSnapshot Snapshot(MessageEntity message, ulong? guildId) =>
         message.ToSnapshot(
             guildId,
-            message.Reference is { Type: 0 } reference && _messages.TryGetValue(reference.MessageId, out var referenced)
+            message.Reference is { } reference && reference.IsResolvedFor(message.Type) && _messages.TryGetValue(reference.MessageId, out var referenced)
                 ? referenced.ToSnapshot(guildId, viewerId: _botId)
                 : null,
             _botId);

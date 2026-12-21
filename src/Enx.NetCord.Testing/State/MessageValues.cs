@@ -63,8 +63,21 @@ internal sealed record AllowedMentionsValue(
 /// </summary>
 internal sealed record MessageReferenceInput(ulong MessageId, ulong? ChannelId, bool FailIfNotExists, int Type = 0);
 
-/// <summary>The resolved reply or forward target stored on a message; for a forward the IDs are those of the source message.</summary>
-internal sealed record MessageReferenceValue(ulong MessageId, ulong ChannelId, ulong? GuildId, int Type = 0);
+/// <summary>
+/// The resolved reply or forward target stored on a message; for a forward the IDs are those of the source message. An interaction response
+/// (M2-15B) stores one too: the message a message command ran on (type 23 message) or the message holding the component (type 0 message).
+/// </summary>
+internal sealed record MessageReferenceValue(ulong MessageId, ulong ChannelId, ulong? GuildId, int Type = 0)
+{
+    /// <summary>
+    /// Tells whether a message of type <paramref name="messageType"/> shows the target it references as <c>referenced_message</c>:
+    /// a default reference (not a forward) of any message but a <c>DEFAULT</c> (0) one. The response to a component is such a message: it only has
+    /// the <c>message_reference</c> (<c>message.mdx</c>, footnote 4: <c>referenced_message</c> is returned for the types 19, 21 and 23).
+    /// </summary>
+    /// <param name="messageType">The type of the message that holds the reference.</param>
+    /// <returns><see langword="true"/> when the message projects the target it references.</returns>
+    internal bool IsResolvedFor(int messageType) => Type == 0 && messageType != 0;
+}
 
 /// <summary>
 /// The message a forward copied (the Discord <c>message_snapshots[0].message</c>, <c>MinimalContentMessageResponse</c>): taken when the forward
