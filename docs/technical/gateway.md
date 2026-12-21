@@ -496,8 +496,9 @@ n'est ni une source d'état ni une barrière.
   `RESUMED` n'est pas un rejeu.
 - **Message que le fake ne décode pas** (binaire, plus de 4 096 octets, JSON illisible) : `Opcode` et
   `Json` nuls, car rien n'y serait masqué à coup sûr. Un JSON valide sans `op` entier garde son `Json`. Un
-  nom de propriété illisible (surrogate isolé, que l'analyseur accepte) rend `Json` nul pour la même raison,
-  mais le message garde son `Opcode` et est traité.
+  nom que le masquage ne peut pas comparer à `token` (surrogate isolé, que l'analyseur accepte) rend `Json`
+  nul pour la même raison, mais le message garde son `Opcode` et est traité ; un nom écarté avant
+  déséchappement, comme `"x\ud800"`, garde son `Json`.
 - **Masquage** (`GatewayFrameRedaction.MaskTokens`) : dans un message du client, la valeur de **toute**
   propriété `token`, quels que soient l'opcode, la profondeur et le type, devient `"[redacted]"`
   (`RestRedaction.Mask`) : un `IDENTIFY` mal formé ne révèle pas le jeton non plus. Un `token` nul est
@@ -658,7 +659,9 @@ points 1 et 3 à 9. Les points 2 et 10 à 15 sont livrés. Tout se passe dans `F
    2. `shard` présent et non nul : s'il n'est pas un tableau de deux entiers (`TryGetInt32Strict`), ou
       si `num_shards < 1`, ou si `shard_id` est hors de `[0, num_shards[` ⇒ **4010** dans les trois cas ;
    3. `token` absent, nul ou d'un autre type que chaîne ⇒ **op 9 `d: false`**, sans close : la
-      connexion reste sans session et accepte un nouvel `IDENTIFY` ;
+      connexion reste sans session et accepte un nouvel `IDENTIFY`. Décider d'après `ValueKind`, pas
+      d'après `GetStringOrNull` : une chaîne illisible (surrogate isolé) reste un jeton faux, en 4004
+      (test `Snapshot_CredentialWithALoneSurrogate_IsRefusedLikeAWrongOne`) ;
    4. `token` chaîne différent du jeton du bot ⇒ 4004 ;
    5. `intents`, intents privilégiés, `large_threshold`, 4011 : inchangés.
 3. **`RESUME` sur une connexion sans session** (points 5 et 6). `seq` non entier ⇒ 4001 (inchangé).
