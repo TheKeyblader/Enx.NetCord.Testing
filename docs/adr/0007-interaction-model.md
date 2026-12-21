@@ -6,12 +6,14 @@
 - **Tâches liées** : M2-ADR-07, M2-01 à M2-07, M2-ADR-08, M3-ADR-09, M3-08, M5-ADR-10, M5-02 ;
   amendement 07B : M2-ADR-07B, M2-02, M2-03, M2-05, M3-03, M4-REST-01, M5-02 (à ajouter à la
   roadmap : M2-16, M2-17, PAR-ERR-06, PAR-GW-04) ; amendement 07C : M2-ADR-07C, M2-17, M2-03 (à
-  ajouter : M2-18)
+  ajouter : M2-18) ; amendement 07D : M2-13 (à ajouter : M2-13B à M2-13E)
 - **Amendements** :
   - [07B — Éphémères et refus de réponse dans l'état](#amendement-07b--éphémères-et-refus-de-réponse-dans-létat)
     (**Accepté**, 2026-12-02)
   - [07C — Moment du réveil des attentes](#amendement-07c--moment-du-réveil-des-attentes)
     (**Accepté**, 2026-12-03)
+  - [07D — Installation par l'utilisateur et contexte `PRIVATE_CHANNEL`](#amendement-07d--installation-par-lutilisateur-et-contexte-private_channel)
+    (**Proposé**, 2026-12-22)
 
 ## Contexte
 
@@ -534,3 +536,119 @@ Aucune signature ni aucun contrat ne change.
   REST du bot ; garde d'`Architecture/` sur `RunContinuationsAsynchronously`).
 - Une attente n'est pas terminée au retour de l'appel qui l'a réveillée : le test attend la tâche
   de `WaitForAsync`. Aucune ligne de parité concernée.
+
+---
+
+## Amendement 07D — Installation par l'utilisateur et contexte `PRIVATE_CHANNEL`
+
+- **Statut** : Proposé
+- **Date** : 2026-12-22
+- **Auteur** : agent `architect`
+- **Tâche** : M2-13 (implémentation : M2-13B)
+
+### Contexte
+
+Le fake ne produit que le payload d'une installation de guilde : une requête dans une guilde sans le
+bot ou dans un group DM est refusée (amendement 04B de l'[ADR 0004](0004-fake-discord-public-api.md),
+§ 4 ; [ADR 0014](0014-private-channels-dm-and-group-dm.md), § 4) et `integration_types` n'est pas lu.
+Discord livre pourtant ces interactions à une application **installée par l'utilisateur**
+(`receiving-and-responding.mdx`, `application-commands.mdx`, `discord-api-docs` @ `f97af663`), et
+NetCord en expose les champs (`Interaction.AuthorizingIntegrationOwners`, `Context`, `netcord` @ `92e737c`).
+
+### Décision
+
+#### 1. `WithUserInstall()` : une option de la requête
+
+La requête dit que **l'invocateur a installé l'application sur son compte**. L'installation de guilde
+reste lue dans l'état : le bot est membre de la guilde, ou le salon est son DM. Sans cet appel, rien
+ne change.
+
+| Lieu | Sans `WithUserInstall()` | Avec |
+| --- | --- | --- |
+| Guilde dont le bot est membre | `{"0": guilde}`, `context` 0 | `{"0": guilde, "1": invocateur}`, `context` 0 |
+| Guilde sans le bot | refus local | `{"1": invocateur}`, `context` 0 |
+| DM avec le bot | `{"0": "0"}`, `context` 1 | `{"0": "0", "1": invocateur}`, `context` 1 |
+| Group DM | refus local | `{"1": invocateur}`, `context` 2 |
+
+Les autres contrôles du § 1 de l'ADR demeurent (invocateur membre de la guilde ou participant du
+salon, salon à messages). *Rejeté :* l'installation dans l'état (une entité et un seed pour un fait
+que le bot n'observe que dans un payload) ; un paramètre des fabriques (§ 1 de l'ADR : seul le
+facultatif est fluent) ; `AuthorizedBy(userId)` (pour une commande, celui qui autorise est l'invocateur).
+
+#### 2. Payload
+
+**Guilde sans le bot** : `guild_id`, `guild` et `member` comme dans toute guilde, `Interaction.Guild`
+`null` dans les deux transports (le cache du bot l'ignore), `app_permissions` = les permissions de
+**l'invocateur** réduites à celles qu'une réponse utilise (`ATTACH_FILES`, `EMBED_LINKS`,
+`MENTION_EVERYONE`, `USE_EXTERNAL_EMOJIS` : hypothèse). **Group DM** : `user`, salon partiel de type 3,
+`app_permissions` = les trois premières (documenté). Avec la clé `"0"`, `app_permissions` reste celui
+du bot.
+
+#### 3. Commandes visibles
+
+`integration_types` est désormais appliqué. Une commande globale est utilisable si une installation du
+lieu (tableau du § 1) figure dans ses `integration_types` **et** le contexte dans ses `contexts`
+(`dm_permission` compris pour le contexte 1) ; sinon, refus local qui nomme le champ en cause. Les
+clés du payload sont les installations du lieu que la commande admet ; une commande *ad hoc* les admet
+toutes ; une commande de guilde, visible si le bot est membre, ne porte que la clé `"0"`. Conséquence :
+une globale `integration_types: [1]` invoquée sans `WithUserInstall()` est refusée, là où elle passait.
+
+#### 4. Composants et modals
+
+L'installation d'un composant est **celle de son message** : les `authorizing_integration_owners` que
+le message tient de l'interaction qui l'a créé, sinon l'installation de guilde du lieu. Hors d'une
+guilde du bot et de son DM, le clic est admis si le message porte la clé `"1"`, quel que soit celui
+qui clique. `ModalSubmit(opened)` reprend l'installation de l'interaction qui a ouvert le modal. Ces
+deux requêtes refusent `WithUserInstall()` (`InvalidOperationException` à l'appel).
+
+#### 5. Réponses et voies
+
+- **Cinq followups** : quand l'interaction ne porte que la clé `"1"`, le sixième followup **créé** est
+  refusé 400 `40094` (code documenté ; statut : hypothèse). Le premier followup après un `defer`, qui
+  édite, ne compte pas ; un followup supprimé compte toujours.
+- Rien d'autre ne change. Dans une guilde sans le bot, les messages de l'interaction ne s'atteignent
+  que par le jeton : routes de salon 403 `50001`, aucun dispatch (amendement 04B, § 2 et § 3).
+- **Gateway (M3-08)** : `INTERACTION_CREATE` s'adresse à l'application ; le filtre d'adhésion de
+  l'amendement 04B, § 3, ne s'y applique pas (shard de la guilde, sinon 0 : hypothèse).
+
+#### 6. Hors de cet amendement
+
+- **Application installée dans une guilde sans utilisateur bot** : un état de la guilde (ses routes de
+  commandes y répondraient), donc un amendement de l'ADR 0004 (M2-13C).
+- **Salon privé sans le bot** (DM entre deux utilisateurs, group DM sans le bot) : il lève l'invariant
+  2 de l'ADR 0014 (M2-13D). D'ici là, le contexte 2 se teste dans un group DM seedé.
+- **Éphémère forcé** quand l'invocateur n'a pas `USE_EXTERNAL_APPS` (`permissions.mdx`) : M2-13E.
+
+### API publique proposée
+
+```csharp
+public abstract class InteractionRequest
+{
+    /// <summary>States that the invoking user installed the application to their account: the interaction is authorized by
+    /// that user installation, in addition to the guild installation where the bot is present. Required in a guild the bot
+    /// is not a member of and in a group DM.</summary>
+    /// <exception cref="InvalidOperationException">The request is a component or the submission of a displayed modal.</exception>
+    public InteractionRequest WithUserInstall();
+}
+// SlashCommandRequest (kept by Autocomplete(…)) and ModalSubmitRequest redeclare it with their own return type, as WithLocale.
+```
+
+```csharp
+var lobby = discord.Seed.Guild("Elsewhere", withBot: false).TextChannel("lobby");   // alice and bob are members
+var game = await discord.Interactions.SlashCommand("game", alice, lobby.Id)
+    .WithUserInstall()
+    .ExecuteAsync(i => GameHandler.StartAsync((SlashCommandInteraction)i));   // i.Guild is null, i.Context is Guild
+
+await discord.Interactions.Button("join", bob, game.Response!.Id)             // authorized like its message
+    .ExecuteAsync(i => GameHandler.JoinAsync((ButtonInteraction)i));          // owners[UserInstall] == alice, i.User.Id == bob
+```
+
+### Conséquences
+
+- Aucune entité ni seed nouveaux ; le harnais Services ([ADR 0008](0008-services-harness.md)) reçoit la
+  requête telle quelle. Le prix : `WithUserInstall()` se répète, et une commande enregistrée sans
+  `integration_types` (défaut `[0]`) n'est pas utilisable par une installation utilisateur.
+- Parité : `field:authorizing_integration_owners`, `field:dm-context`, `field:app_permissions`,
+  `rule:followups`, `interaction:2/*`, `40094`. Tâches : M2-13B (implémentation), M2-13C à M2-13E.
+  Détail : [`interactions.md`](../technical/interactions.md) et [`state.md`](../technical/state.md),
+  « À implémenter (M2-13B) ».
