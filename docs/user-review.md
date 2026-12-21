@@ -1378,6 +1378,55 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : retirer les overwrites à la suppression d'une cible (opérations de rôles, salons, membres, avec le fait) ; ajuster le dispatch d'une liste vidée.
 - **Réponse** : _(à remplir)_
 
+### UR-118 — Messages de réponse d'interaction : références et `member` de l'`interaction` dépréciée (`test-manuel`, complète UR-110)
+
+- **Statut** : Ouvert
+- **Origine** : M2-15B (merge à venir sur `main`)
+- **Concerne** : `callback:4`, `interaction:2/message`, `interaction:3/button`, `field:message`, `rule:followups`, `rule:original-response` ; `rest.md` `GET …/messages/{message_id}`, `@original` ; `gateway.md` `MESSAGE_CREATE`/`MESSAGE_UPDATE` ; tests `InteractionResponseReferenceTests` (`SendResponse_MessageOfAButton_ReferencesTheComponentMessageWithoutResolvingIt`, `SendResponse_DeferredMessageCommand_KeepsTheReferenceThroughTheEdit`, `SendResponse_ModalSubmitResponse_HasNoMessageReference`, `SendResponse_SlashAndUserCommands_HaveNoMessageReference`, `GetMessage_MemberOfTheDeprecatedObject_IsFrozenAtCreation`) ; `docs/technical/state.md` « Champs d'interaction du message »
+- **Hypothèse / décision** : documenté (`message.mdx`) : la réponse à une commande de message (type 23) porte `message_reference` vers la cible et `referenced_message` (`null` si la cible est supprimée) ; `referenced_message` n'est rendu que pour les types 19, 21 et 23 (note 4). Hypothèses du fake : (1) la réponse à un **composant** est un message de type 0 avec un `message_reference` vers le message du composant, sans `referenced_message` ; (2) un followup, la réponse à un modal et la réponse à une commande slash ou utilisateur n'ont **pas** de `message_reference` ; (3) le `member` partiel de l'objet `interaction` déprécié (guilde seulement, sans `user`) est **figé à la création** de la réponse, alors que `user` est lu à la projection ; (4) éditer la réponse à une commande de message par la route de salon ne pingue pas l'auteur de la cible (seul un message de type 19 rejoue le ping de réponse) ; (5) le message système de pin (type 6) garde `message_reference` sans `referenced_message`.
+- **Procédure** : (1) cliquer un bouton dont le bot répond par un message (callback 4), puis `GET …/messages/{id}` de la réponse ; (2) exécuter une commande de message et envoyer un followup, puis relire le followup ; même chose pour une commande slash et pour la réponse à un modal ; (3) exécuter une commande slash en guilde, changer le pseudo de l'invocateur, relire la réponse ; (4) éditer la réponse d'une commande de message et regarder si l'auteur de la cible est notifié ; (5) épingler un message et relire le message système type 6.
+- **Résultat attendu (fake)** : (1) `message_reference.message_id` = message du bouton, pas de `referenced_message` ; (2) aucun `message_reference` ; (3) `interaction.member.nick` = ancien pseudo ; (4) aucune mention ; (5) `message_reference` présent, `referenced_message` absent.
+- **Si différent** : aligner `MessageReferenceValue.IsResolvedFor`, `MessageInteractionValue.InvokerMember` (projeté au lieu de figé) et leurs tests (citant UR-118), notes de parité, `state.md`.
+- **Réponse** : _(à remplir)_
+
+### UR-119 — Composants : `channel_types`, total des textes V2, options `default`, `shared_client_theme` (`test-manuel`, complète UR-098)
+
+- **Statut** : Ouvert
+- **Origine** : M2-06B (`c5283a3`, `46b96d9`, merge M2-06B)
+- **Concerne** : `component:validation`, `component:3`, `component:8`, `component:10`, `50035` ; tests `ComponentLimitsTests`, `InteractionComponentLimitsTests`, `ComponentValidationTests` ; `docs/technical/rest-validation.md` « Composants des messages » (tableau des hypothèses)
+- **Hypothèse / décision** : bornes issues de la spec épinglée et des docs ; codes de champ sans source : `channel_types` d'un menu de salons jugé contre l'énumération `ChannelTypes` **observée** pour le `type` d'un salon (0-6, 10-16, 21 ; extrapolée au menu, même `$ref`) ⇒ `ENUM_TYPE_COERCE` à `channel_types.I`, doublon ⇒ `BASE_TYPE_ARRAY_UNIQUE` à `channel_types` ; total de 4000 caractères des textes d'un message V2 (points de code) ⇒ `BASE_TYPE_MAX_LENGTH` à `components` (création, ou édition jugée par l'état avec le drapeau stocké) ; plus d'options `default: true` que `max_values` (1 si absent) ⇒ `SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE` à `options` ; `shared_client_theme` avec `IS_COMPONENTS_V2`, sur `POST …/messages` seulement (seul `MessageCreateRequest` le porte) ⇒ `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` au champ. Les options de commande gardent leur liste de 13 types (sans 6 ni 21) et `BASE_TYPE_CHOICES`, non alignée.
+- **Procédure** : un `POST /channels/$CH1/messages` par cas : menu de salons avec `channel_types` `[99]`, `[0,7]`, `[0,0]`, puis `[6,21]` ; message `flags: 32768` avec plusieurs textes totalisant 4001 caractères (puis la même chose en `PATCH` sans `flags` d'un message V2) ; menu de chaînes avec 2 options `default` sans `max_values`, puis 3 options `default` avec `max_values: 2` ; `flags: 32768` avec `shared_client_theme`. Relever statut, `code` et `errors` (chemin, `code`, `message`), et si l'erreur de total s'ajoute à d'autres erreurs de champ.
+- **Résultat attendu (fake)** : les codes et chemins ci-dessus ; `[6,21]` accepté.
+- **Si différent** : aligner `ComponentValidation`, `MessageComponents` et leurs tests (citant UR-119), séparer l'énumération du menu de celle du `type` de salon si 6 ou 21 y sont refusés, `rest-validation.md`, notes des lignes.
+- **Réponse** : _(à remplir)_
+
+### UR-120 — API des gestes d'un tiers dans un salon par le seed (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-04G, [amendement 04G de l'ADR 0004](adr/0004-fake-discord-public-api.md#amendement-04g--gestes-dun-tiers-dans-un-salon) (« Proposé », `3cfac0b`, `9a66ea9`) ; implémentation : M1-06C ; acceptation : M1-ADR-04G-ACC
+- **Concerne** : `Typing`, `EditMessage`, `DeleteMessage`, `RemoveReaction` sur `SeededTextChannel`, `SeededVoiceChannel`, `SeededDMChannel` (API publique) ; notes `rest.md` (`PATCH`/`DELETE …/messages/{message_id}`, `POST …/typing`, `DELETE …/reactions/{emoji_name}/{user_id}`) ; `gateway.md` `TYPING_START`, `MESSAGE_UPDATE`, `MESSAGE_DELETE`, `MESSAGE_REACTION_REMOVE` ; `docs/technical/state.md` « À implémenter (M1-06C) »
+- **Hypothèse / décision** : un test fait jouer à un utilisateur autre que le bot quatre gestes que le bot connecté observe, sans requête REST. Huit choix :
+  1. périmètre : ces quatre gestes ; critère « le bot ne peut pas produire le fait lui-même (ou seulement avec une permission de modération) et le dispatch est couramment traité » ; `DeleteMessage` et `RemoveReaction` y entrent bien que le bot ait une route en guilde (alternative : édition et saisie seulement) ;
+  2. noms : `Typing(userId)` (alternative : `StartTyping`), `EditMessage`, `DeleteMessage`, `RemoveReaction` ;
+  3. `EditMessage(messageId, content)` sans acteur (seul l'auteur édite) et limité au contenu (alternative : embeds, drapeaux) ; un message du bot s'édite aussi ;
+  4. `DeleteMessage(messageId)` sans acteur (`MESSAGE_DELETE` ne dit pas qui) ; un second appel lève ;
+  5. `RemoveReaction(messageId, emoji, userId, burst = false)`, pendant de `Reaction` ; une réaction absente lève `InvalidOperationException` même si la route REST répond 204 (alternative : silencieux) ;
+  6. `Typing` : rien n'est stocké, un event par appel, pas d'expiration ; en salon privé, seuls le bot et les destinataires ;
+  7. écartés : renommer ou supprimer un emoji ou un sticker par un tiers (renvoyé ici par l'ADR 0017 § 5), dépingler, gestes sur salons, rôles et guilde, un « acteur » (`discord.As(alice)`) ;
+  8. reportés : voix et présence (M3-07), votes (M4-REST-06), fils (M4-REST-01), webhooks (M4-REST-02), rôles, pseudo et timeout d'un membre par le seed (M1-ADR-04K).
+- **Réponse** : _(à remplir)_ — si validé tel quel : M1-ADR-04G-ACC passe 04G à « Accepté ».
+
+### UR-121 — Édition d'un message système par son auteur : non refusée (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-04G (relevé en lisant `FakeDiscordState.EditMessage`), confirmé par la revue
+- **Concerne** : `PATCH /channels/{channel_id}/messages/{message_id}`, `50021` ; seed `EditMessage` de 04G (M1-06C), qui rejoue l'opération telle quelle
+- **Hypothèse / décision** : l'édition ne contrôle pas le type du message ; le bot peut éditer le contenu d'un message système dont il est l'auteur (le type 6 créé par son propre pin) et le fake répond 200. Discord refuse probablement (`50021` « Cannot execute action on a system message »), docs muettes.
+- **Procédure** : avec le bot, `PUT /channels/$CH1/messages/pins/{id}` d'un message, relever l'ID du message système type 6 créé (auteur : le bot), puis `PATCH /channels/$CH1/messages/{id6}` `{"content":"x"}`.
+- **Résultat attendu (fake)** : 200, contenu changé.
+- **Si différent** : refus dans l'état pour tout appelant (le seed en hérite), test citant UR-121, `rest.md`, `errors.md` `50021` (tâche PAR-REST-08B).
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
