@@ -91,7 +91,9 @@ public sealed class MessageDispatchTests
         Assert.Equal(Id(alice), d.GetProperty("author").GetProperty("id").GetString());
         var member = d.GetProperty("member");
         Assert.False(member.TryGetProperty("user", out _));
-        Assert.Equal(JsonValueKind.Array, member.GetProperty("roles").ValueKind);
+        Assert.Equal(
+            ["nick", "avatar", "banner", "roles", "joined_at", "premium_since", "deaf", "mute", "flags", "pending", "communication_disabled_until"],
+            Names(member));
         var mentions = d.GetProperty("mentions").EnumerateArray().ToArray();
         Assert.Equal([Id(discord.ApplicationId), Id(outsider)], mentions.Select(m => m.GetProperty("id").GetString()));
         Assert.False(mentions[0].GetProperty("member").TryGetProperty("user", out _));

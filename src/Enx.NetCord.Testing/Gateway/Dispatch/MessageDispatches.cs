@@ -146,7 +146,7 @@ internal static class MessageDispatches
                 DispatchJson.CopyProperties(writer, JsonSerializer.SerializeToUtf8Bytes(UserWire.ToUser(user), FakeDiscordJsonContext.Default.UserResponse));
                 if (members.TryGetValue(userId, out var mentioned))
                 {
-                    WritePartialMember(writer, mentioned, user);
+                    WritePartialMember(writer, mentioned);
                 }
 
                 writer.WriteEndObject();
@@ -159,7 +159,7 @@ internal static class MessageDispatches
                 writer.WriteString("guild_id", DispatchJson.Id(guild));
                 if (authorMember is not null)
                 {
-                    WritePartialMember(writer, authorMember, author);
+                    WritePartialMember(writer, authorMember);
                 }
             }
 
@@ -169,13 +169,10 @@ internal static class MessageDispatches
         return buffer.WrittenSpan.ToArray();
     }
 
-    /// <summary>Writes a <c>member</c> property: the member object of the REST routes without its <c>user</c> (a partial member).</summary>
-    private static void WritePartialMember(Utf8JsonWriter writer, MemberSnapshot member, UserSnapshot user)
+    /// <summary>Writes a <c>member</c> property: the partial member of the REST routes (<see cref="MemberWire.ToPartialMember"/>).</summary>
+    private static void WritePartialMember(Utf8JsonWriter writer, MemberSnapshot member)
     {
-        writer.WriteStartObject("member");
-        var json = JsonSerializer.SerializeToUtf8Bytes(
-            MemberWire.ToMember(new MemberDetails(member, user)), FakeDiscordJsonContext.Default.GuildMemberResponse);
-        DispatchJson.CopyProperties(writer, json, "user");
-        writer.WriteEndObject();
+        writer.WritePropertyName("member");
+        JsonSerializer.Serialize(writer, MemberWire.ToPartialMember(member), FakeDiscordJsonContext.Default.PartialMemberResponse);
     }
 }

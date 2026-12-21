@@ -344,7 +344,7 @@ autres dispatchs).
 - `MESSAGE_CREATE` et `MESSAGE_UPDATE` : l'objet message de `GET /channels/{channel_id}/messages/{message_id}`
   (`MessageWire.ToResponse`, recopié par `DispatchJson.CopyProperties`), puis les champs en plus
   (`gateway-events.mdx`, « Message Create Extra Fields ») : `guild_id` ; `member` de l'auteur, **partiel** (le
-  membre des routes REST sans `user`) ; `mentions` réécrit, chaque utilisateur avec son `member` partiel s'il est
+  membre des routes REST sans `user`, `MemberWire.ToPartialMember`) ; `mentions` réécrit, chaque utilisateur avec son `member` partiel s'il est
   membre de la guilde. `MESSAGE_UPDATE` est le message complet (observé, UR-017) avec `tts` toujours faux (docs).
   `channel_type` (facultatif) n'est pas écrit : NetCord ne le lit pas.
 - **Éphémère** (drapeau 64 sur le message, ou `MessageDeleted.IsEphemeral`) : dispatch sans guilde (ni
