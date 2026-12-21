@@ -470,6 +470,42 @@ sous le verrou n'exécute jamais le code d'un waiter.
   que l'attente quitte par le jeton lié `_disposal`. La garde sur tout `TaskCompletionSource` de `src/`
   est `Architecture/AsynchronousContinuationsTests` (voir [`interactions.md`](interactions.md), « Attentes »).
 
+### À implémenter (M2-13B) : installations d'une interaction
+
+Décision : [amendement 07D de l'ADR 0007](../adr/0007-interaction-model.md#amendement-07d--installation-par-lutilisateur-et-contexte-private_channel).
+Requêtes, lieu, commandes visibles, permissions, payload, followups et tests :
+[`interactions.md`](interactions.md), « À implémenter (M2-13B) ». Ce paragraphe ne dit que ce que l'état garde.
+
+- **Aucune entité, aucun index, aucun fait nouveaux.** L'installation par l'utilisateur n'est pas un état du
+  fake : c'est une donnée de l'interaction, fixée à sa création. `GuildAccess`, `StateCaller` et le seed ne
+  changent pas ; la création d'une interaction reste hors de `GuildAccess` et vérifie elle-même le lieu.
+- **`InteractionOwners(ulong? GuildInstall, ulong? UserInstall)`** (`State/Interactions.cs`, `readonly record
+  struct`) : `GuildInstall` est l'ID de la guilde, `0` dans le DM du bot, `null` si la clé `"0"` est absente ;
+  `UserInstall` est l'utilisateur qui autorise, `null` si la clé `"1"` est absente. Au moins un des deux est non
+  nul. **`InteractionPlace(int Context, InteractionOwners Owners)`** : ce que rend
+  `ResolveInteractionChannelUnderLock` avant que la commande ne réduise les clés.
+- **`InteractionSnapshot`** gagne `Context` (0, 1 ou 2) et `Owners` (les clés **écrites**), immuables comme le
+  reste. `GuildId` garde son sens (la guilde du salon, bot membre ou non). `InteractionCreation` les porte par
+  `Interaction` : `InteractionWire` n'a rien d'autre à lire.
+- **`InteractionMetadataValue`** (`State/MessageInteractions.cs`) gagne `Owners`, copié de l'interaction par
+  `MessageInteractionUnderLock` quand un message est créé (callbacks 4 et 5, followup) et figé avec la valeur ;
+  `Triggering` porte ceux de l'interaction qui a ouvert le modal. Il remplace la lecture de `GuildId` pour
+  `authorizing_integration_owners` du message (`MessageWire.ToMetadata`) ; `GuildId` peut rester pour ses autres
+  lecteurs. C'est la source des clés d'une interaction de composant.
+- **Entrées** : `UserInstall` (`bool`) sur `CreateSlashCommandInput`, `CreateUserCommandInput`,
+  `CreateMessageCommandInput` et `CreateModalSubmitInput`.
+- **Limite de followups** : aucune donnée de plus ; `CreateInteractionFollowup` compare `FollowupIds.Count` à
+  `MaxUserInstallFollowups` (5) quand `Owners.GuildInstall` est nul. Refus `InteractionWebhookRefusal.FollowupLimitReached`.
+- **Messages hors d'une guilde du bot** : la réponse et les followups d'une interaction à clé `"1"` seule sont
+  des `MessageEntity` ordinaires du salon (`_messages` et son index, ou `_ephemeralMessages`), auteur le bot. Le
+  bot ne les atteint pas par les routes de salon (`GuildAccess` : 403 `50001`), les routes à jeton ne changent
+  pas, et la Gateway écarte déjà les faits d'une guilde sans le bot. Rien à écrire pour cela, seulement à
+  prouver par test.
+- **Permissions** : `PrivateChannelPermissions` et `ResponsePermissions` s'ajoutent à
+  `FakeDiscordState.Permissions.cs`, seul fichier qui calcule des permissions.
+- **Ce qui reste refusé à la création** : un salon privé sans le bot n'existe pas dans l'état (invariant 2 de
+  « Salons privés » ; M2-13D), et une guilde n'a que deux états, bot membre ou non (M2-13C).
+
 ## Appelant et visibilité
 
 `StateCaller` (`State/StateCaller.cs`) est un argument obligatoire, sans valeur par défaut, de toute
