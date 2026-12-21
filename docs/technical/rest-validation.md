@@ -82,6 +82,7 @@ phase 2 n'a qu'une feuille.
 | `AddRequired` | — | `BASE_TYPE_REQUIRED` « This field is required » |
 | `TryReadDateTime` | date-heure ISO 8601 | `DATE_TYPE_PARSE` « Could not parse "…" as a date-time. » |
 | `AddChoices` | — | `BASE_TYPE_CHOICES` « Value must be one of (…). » |
+| `ReadEnumerationValue` | un **élément** d'une énumération `$ref` (`channel_types.I`) : même lecture et mêmes erreurs que `ReadEnumeration`, mais sur un `JsonElement` et un chemin ; `null` n'est pas un `int32` | idem `ReadEnumeration` |
 | `AddEnumCoerce` | — | `ENUM_TYPE_COERCE` « Value "99" is not a valid enum value. » |
 | `GuildValidators.ReadImage` | absent = inchangé, `null` = retiré, image en *data URI* | chaîne qui n'est pas une image : `IMAGE_INVALID` « Invalid image data » ; valeur qui n'est pas une chaîne : `BASE_TYPE_BAD_TYPE` |
 
@@ -188,7 +189,7 @@ d'une édition juge les composants envoyés avec les drapeaux **après** l'édit
 | Drapeau du message après l'édition | Refus |
 | --- | --- |
 | absent (classique) | plus de 5 composants au premier niveau ; un composant qui n'est pas une rangée (type ≠ 1) : `UNION_TYPE_CHOICES` avec la liste `(1,)` |
-| `IS_COMPONENTS_V2` | plus de 40 composants en tout, nichés compris ; un composant de premier niveau dont le type n'est pas dans la liste V2 (un bouton, un type inconnu) : `UNION_TYPE_CHOICES` avec `(1, 9, 10, 12, 13, 14, 17)` ; un `content` non vide, des `embeds` ou un `poll` que le message garde après l'édition : `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` au champ (« Champs hérités », plus bas) |
+| `IS_COMPONENTS_V2` | plus de 40 composants en tout, nichés compris ; plus de 4000 caractères de texte en tout (`BASE_TYPE_MAX_LENGTH` à `components`, `ComponentsRefusal.TextLength`, « Total des textes d'un message V2 ») ; un composant de premier niveau dont le type n'est pas dans la liste V2 (un bouton, un type inconnu) : `UNION_TYPE_CHOICES` avec `(1, 9, 10, 12, 13, 14, 17)` ; un `content` non vide, des `embeds` ou un `poll` que le message garde après l'édition : `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` au champ (« Champs hérités », plus bas) |
 
 La liste que nomme le message d'erreur est donc celle du mode **réel** du message (`ComponentsRefusal.IsV2`), que la phase 1 ne
 connaît pas ; les listes de types (`MessageComponents.LegacyTopLevel`, `V2TopLevel`) vivent dans `State/` et sont lues par
@@ -225,11 +226,12 @@ chemin.
 | bouton, par style | 1 à 4 : `custom_id` requis, `url` et `sku_id` interdits ; 5 (lien) : `url` requis, `custom_id` et `sku_id` interdits ; 6 (premium) : `sku_id` requis, `custom_id`, `label`, `url` et `emoji` interdits | `BASE_TYPE_REQUIRED` au champ ; `BUTTON_COMPONENT_FIELD_NOT_ALLOWED` « This field is not allowed for this style of button » au champ |
 | `url` | absolue **avec schéma écrit** (`/path` n'est pas une URL, quelle que soit la plateforme), schéma `http`, `https` ou `discord` | `URL_TYPE_INVALID_URL` « Not a well formed URL. » ; `BUTTON_COMPONENT_INVALID_URL` « Scheme "ftp" is not supported. Scheme must be one of ('http', 'https', 'discord'). » |
 | menus (3, 5, 6, 7, 8) | `custom_id` requis 1-100 ; `placeholder` ≤ 150 ; `min_values` 0-25 ; `max_values` 1-25 ; `min_values` ≤ `max_values` (jugé quand les deux sont envoyés) ; `disabled`, `required` booléens | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `BASE_TYPE_MAX_LENGTH` ; `NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX` ; `SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES` « min_values cannot be greater than max_values » à `min_values` |
-| menu de chaînes (3) | `options` requis, 1 à 25 ; option : objet, `label` et `value` requis 1-100, `description` ≤ 100, `default` booléen, `emoji` ; `max_values` ≤ nombre d'options ; `value` unique | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `MODEL_TYPE_CONVERT` à `options.K` ; `BASE_TYPE_MAX_LENGTH` ; `SELECT_COMPONENT_MAX_VALUES_EXCEEDS_OPTIONS` « max_values cannot be greater than the number of options » à `max_values` ; `SELECT_COMPONENT_OPTION_VALUE_DUPLICATED` « Select option values must be unique » à `options.K.value` du **second** |
-| menus d'entités (5 à 8) | `default_values` tableau d'au plus 25 ; leur nombre dans `[min_values, max_values]` (1 et 1 par défaut ; non jugé s'il est vide ou si une borne est refusée) ; `channel_types` (8) tableau | `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_MAX_LENGTH` ; `SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE` « Number of default values must be in the range defined by min_values and max_values » à `default_values` |
+| menu de chaînes (3) | `options` requis, 1 à 25 ; option : objet, `label` et `value` requis 1-100, `description` ≤ 100, `default` booléen, `emoji` ; `max_values` ≤ nombre d'options ; `value` unique ; nombre d'options `default: true` ≤ `max_values` (1 si absent ou `null` ; non jugé si `max_values` est refusé) | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `MODEL_TYPE_CONVERT` à `options.K` ; `BASE_TYPE_MAX_LENGTH` ; `SELECT_COMPONENT_MAX_VALUES_EXCEEDS_OPTIONS` « max_values cannot be greater than the number of options » à `max_values` ; `SELECT_COMPONENT_OPTION_VALUE_DUPLICATED` « Select option values must be unique » à `options.K.value` du **second** ; `SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE` « Number of default options cannot be greater than max_values » à `options` |
+| menus d'entités (5 à 8) | `default_values` tableau d'au plus 25 ; leur nombre dans `[min_values, max_values]` (1 et 1 par défaut ; non jugé s'il est vide ou si une borne est refusée) | `BASE_TYPE_BAD_TYPE` ; `BASE_TYPE_MAX_LENGTH` ; `SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE` « Number of default values must be in the range defined by min_values and max_values » à `default_values` |
+| menu de salons (8) | `channel_types` : tableau (`TryReadArray`) de types de salon **connus** (`FormValidation.KnownChannelTypes` : 0-5, 10-16, les types de la spec et le 16 de `channel.mdx`, la liste des options de commande), lus comme un `int32` d'un `$ref` d'énumération (`ReadEnumerationValue` : `"2"` accepté, rendu `2`), sans doublon (`uniqueItems`, jugé quand chaque valeur est valide) | `BASE_TYPE_BAD_TYPE` à `channel_types` ; `NUMBER_TYPE_COERCE` « Value "x" is not int32. » puis `ENUM_TYPE_COERCE` « Value "99" is not a valid enum value. » à `channel_types.I` ; `BASE_TYPE_ARRAY_UNIQUE` « Array values must be unique. » à `channel_types` |
 | message | `custom_id` unique dans tout le message (tous niveaux, un `custom_id` par composant interactif) ; `id` non nul unique dans tout le message (`0` = « aucun », Discord le génère) | `COMPONENT_CUSTOM_ID_DUPLICATED` « Component custom id cannot be duplicated » au **second** composant ; `COMPONENT_ID_DUPLICATED` « Component id cannot be duplicated » à `id` du **second** |
 | section (9) | `components` 1 à 3 textes (type 10) ; `accessory` requis : bouton (2) ou miniature (11) | `BASE_TYPE_BAD_LENGTH` ; `UNION_TYPE_CHOICES` ; `BASE_TYPE_REQUIRED` |
-| texte (10) | `content` requis, 1 à 4000 | `BASE_TYPE_REQUIRED`, `BASE_TYPE_BAD_LENGTH` |
+| texte (10) | `content` requis, 1 à 4000 ; le total des `content` de **tous** les textes du message, imbriqués compris, en points de code, ≤ 4000 (message V2 seulement, voir « Total des textes ») | `BASE_TYPE_REQUIRED`, `BASE_TYPE_BAD_LENGTH` ; `BASE_TYPE_MAX_LENGTH` « Must be 4000 or fewer in length. » à `components` |
 | miniature (11) | `media` requis (« média », plus bas) ; `description` 1 à 1024 ou `null` ; `spoiler` booléen ; `size` 0 à 4 (lu, jugé, non rendu) | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; `BOOLEAN_TYPE_CONVERT` ; `ENUM_TYPE_COERCE` |
 | galerie (12) | `items` requis, 1 à 10 ; élément : objet (`MODEL_TYPE_CONVERT` à `items.K`), `media` requis, `description` 1 à 1024 ou `null`, `spoiler` booléen | `BASE_TYPE_REQUIRED` ; `BASE_TYPE_BAD_LENGTH` ; comme la miniature |
 | fichier (13) | `file` requis, URL `attachment://nom` seulement ; `spoiler` booléen ; `name` et `size` ignorés | `BASE_TYPE_REQUIRED` ; `FILE_COMPONENT_ATTACHMENT_REFERENCE_REQUIRED` « The file component only supports attachment://<filename> references » à `file.url` |
@@ -237,21 +239,40 @@ chemin.
 | conteneur (17) | `components` 1 à 40 ; enfants permis : 1, 9, 10, 12, 13, 14 (pas de conteneur dans un conteneur) ; `accent_color` 0 à 16777215 ; `spoiler` booléen | `BASE_TYPE_BAD_LENGTH` ; `UNION_TYPE_CHOICES` ; `NUMBER_TYPE_MIN`/`MAX` ; `BOOLEAN_TYPE_CONVERT` |
 | média (`media`, `file`) | objet ; `url` requis, ≤ 2048, URL absolue **avec schéma écrit** (celle du bouton lien) | `MODEL_TYPE_CONVERT` ; `BASE_TYPE_REQUIRED` ; `BASE_TYPE_MAX_LENGTH` ; `URL_TYPE_INVALID_URL` « Not a well formed URL. » à `….media.url` |
 
+### Total des textes d'un message V2
+
+« The character count of all text display components in a message […] may total up to 4000 characters »
+(`components/reference.mdx`, « Text Display » ; la spec ne borne que chaque texte). **Un seul décompte**,
+`MessageComponents.TextLengthOf` (`State/MessageComponents.cs`) : somme des `content` de tous les textes (type 10) du tableau, dans un
+conteneur ou une section compris, en points de code (`EnumerateRunes`, comme `CheckLength`) ; les textes d'un message qui n'est pas V2
+ne comptent pas (un texte y est déjà refusé au premier niveau). Deux étages, comme pour les 40 composants :
+
+| Requête | Qui juge | Erreur |
+| --- | --- | --- |
+| pose `IS_COMPONENTS_V2` (création, édition avec `flags`) | phase 1, après la lecture des composants (`ReadMessageComponents`, mode `V2`) ; **sautée** si un texte est déjà refusé pour sa propre longueur (`Walk.TextRefused` : on ne compte pas deux fois un texte de plus de 4000) | `BASE_TYPE_MAX_LENGTH` « Must be 4000 or fewer in length. » à `components` (`data.components` pour un callback) |
+| édition **sans** `flags` (`PATCH …/messages/{id}`, callback 7, `@original`, `{message_id}`) | l'état, avec le drapeau stocké : `MessageComponents.CheckTopLevel` met le total dans `ComponentsRefusal.TextLength` quand le message est V2 après l'édition et que le total dépasse 4000 ; `ComponentValidation.AddTopLevelRefusal` écrit la même erreur | idem |
+
+**Hypothèses** (aucune source ne donne le code ni le chemin ; UR-098) : `BASE_TYPE_MAX_LENGTH` à `components`, calqué sur la borne des 40
+composants (la même racine, la même phrase) ; que l'erreur d'un total de `components` soit rendue en plus d'une autre erreur de champ du même
+corps ; que le total d'un modal (« in a message or modal ») soit jugé de même (les modals ne sont pas lus par ce lecteur : non jugé).
+
 ### Champs hérités d'un message V2
 
 « When the flag `IS_COMPONENTS_V2` is set, the message can only contain `components`. Providing `content`, `embeds`,
 `sticker_ids`, `poll` […] will fail with a 400 » (`message.mdx`, Create Message ; `webhook.mdx`, `receiving-and-responding.mdx`
-pour les followups et les réponses). Une erreur `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` « The field "content" cannot
+pour les followups et les réponses). Create Message ajoute `shared_client_theme` à la liste (`message.mdx`, `** When the flag … or
+shared_client_theme will fail with a 400`) ; la spec ne porte ce champ que dans `MessageCreateRequest` (`POST …/messages`) : il n'existe ni
+dans `MessageEditRequestPartial` ni dans les corps de callback et de webhook, qui n'ont donc pas ce contrôle. Une erreur `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` « The field "content" cannot
 be used in a message with the IS_COMPONENTS_V2 flag. » (le nom du champ change) s'ajoute à **chaque** champ fautif, dans le `50035` des
 autres erreurs de champ :
 
 | Route | Où | Champs jugés |
 | --- | --- | --- |
-| `POST …/messages`, callbacks 4 et 5 (sous `data`), followup | phase 1 (`ComponentValidation.CheckLegacyFields`, mode `V2` du `flags` du corps) | `content` non vide, `embeds` non vide, `sticker_ids` non vide (route de salon), `poll` objet |
+| `POST …/messages`, callbacks 4 et 5 (sous `data`), followup | phase 1 (`ComponentValidation.CheckLegacyFields`, mode `V2` du `flags` du corps) | `content` non vide, `embeds` non vide, `sticker_ids` non vide (route de salon), `poll` objet, `shared_client_theme` objet (route de salon seulement) |
 | `PATCH …/messages/{id}`, callback 7, `PATCH …/@original` et `…/{message_id}` d'un jeton | phase 2 (`MessageComponents.CheckEdited`) avec le message **après** l'édition | `content` non vide, `embeds` non vide, `poll` du message |
 | `PATCH …/messages/{id}` | phase 1 | `sticker_ids` non vide (l'état ne les garde pas) quand le corps pose le drapeau |
 
-Un `content` `null` ou `""`, des `embeds` `[]`, un `poll` `null` et des `sticker_ids` `[]` sont vides : l'édition qui pose le drapeau et
+Un `content` `null` ou `""`, des `embeds` `[]`, un `poll` `null`, un `shared_client_theme` `null` et des `sticker_ids` `[]` sont vides : l'édition qui pose le drapeau et
 les remet à zéro est acceptée. Un message sondage ne peut jamais devenir V2 (le sondage ne s'efface pas par une édition). Les pièces
 jointes ne sont **pas** refusées (un composant fichier les expose ; `webhook.mdx` dit « `files[n]` ») : divergence de la doc, à confirmer.
 Le callback 5 « ne garde que `EPHEMERAL` » : ses champs hérités sont tout de même jugés (hypothèse, comme ses composants).
@@ -259,12 +280,11 @@ Le callback 5 « ne garde que `EPHEMERAL` » : ses champs hérités sont tout de
 Les erreurs de conversion coupent les contraintes comme partout (UR-074, `FormErrors`) : un `custom_id` qui n'est
 pas une chaîne, avec un `label` trop long ailleurs dans le même corps, ne rend que le `BASE_TYPE_BAD_TYPE`.
 
-Hors du contrôle : les valeurs de `channel_types` d'un menu de salons (types de salon, unicité : `uniqueItems`) ; le total de 4000
-caractères de **tous** les textes d'un message (`components/reference.mdx`, « Text Display » : la spec ne borne que chaque texte) ;
-les composants du type 24 (Collapsible) et le menu de débordement (accessoire de section), que la spec courante nomme et que la liste
-du premier niveau (épinglée à la dernière synchro) ne contient pas ; le nombre d'options marquées `default` d'un menu de chaînes
-contre `max_values` ; `shared_client_theme` (couleurs partagées du client, cité par `message.mdx` parmi les champs refusés avec V2 : le
-fake ne lit pas ce champ de la requête, qui est donc ignoré et non refusé). Tout cela est à reprendre avec la prochaine synchro de la spec.
+Hors du contrôle : les composants du type 24 (Collapsible) et le menu de débordement (accessoire de section), que la spec courante
+nomme et que la liste du premier niveau (épinglée à la dernière synchro) ne contient pas (PAR-INT-03, après PAR-REST-13) ; la
+**structure** de `shared_client_theme` (couleurs, angle, mélange, thème de base : le champ n'est lu que pour sa présence avec V2, ailleurs il
+est accepté et ignoré, et il ne compte pas pour la règle « message vide » `50006`, bien que `message.mdx` le compte parmi les parties
+suffisantes) ; le total de 4000 caractères des textes d'un modal.
 
 ### Hypothèses de la structure des composants
 
@@ -291,6 +311,10 @@ chemin, ni leur ordre. Le fake implémente ce qui suit, à confirmer par le test
 | composant fichier : `attachment://nom` qui ne désigne aucune pièce du message | accepté ; l'URL reste telle qu'envoyée, `name` et `size` du composant restent `null` (hypothèse, comme les embeds, UR-107) ; une URL qui n'est pas `attachment://` : `FILE_COMPONENT_ATTACHMENT_REFERENCE_REQUIRED` (hypothèse, UR-098) |
 | `id` de composant dupliqué | `COMPONENT_ID_DUPLICATED` à `id` du second (hypothèse, UR-098) |
 | `max_values` > nombre d'options ; `value` d'option dupliquée ; `default_values` hors de `[min_values, max_values]` | `SELECT_COMPONENT_MAX_VALUES_EXCEEDS_OPTIONS` ; `SELECT_COMPONENT_OPTION_VALUE_DUPLICATED` ; `SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE` (règles documentées, codes hypothétiques, UR-098) |
+| options `default: true` d'un menu de chaînes plus nombreuses que `max_values` (1 par défaut) | `SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE` (réutilisé pour les options, comme pour les `default_values` des menus d'entités) à `options` (chemin de l'ensemble des options, non d'une option) ; message « Number of default options cannot be greater than max_values ». La règle n'est que déduite de `max_values` (les docs ne disent pas que le client refuse des options par défaut en trop) : code, chemin et message sont des hypothèses (UR-098) ; seul le plafond est jugé (pas de plancher par `min_values`) |
+| `channel_types` d'un menu de salons | tableau de types connus, sans doublon ; valeur hors énumération : `ENUM_TYPE_COERCE` (extrapolé de l'observé pour `type` d'un salon, UR-004), doublon : `BASE_TYPE_ARRAY_UNIQUE` (déduit de `uniqueItems`, comme les options de commande, hypothèse) ; **diffère** des options de commande, qui rendent `BASE_TYPE_CHOICES` pour un type inconnu (hypothèse plus ancienne, `Commands`) |
+| total des textes d'un message V2 | voir « Total des textes d'un message V2 » (code et chemin : hypothèses, UR-098) |
+| `shared_client_theme` avec `IS_COMPONENTS_V2` (`POST …/messages`) | `MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2` au champ, comme `content` (règle documentée par `message.mdx`, code hypothétique) |
 | composants d'un callback 5 | jugés (`50035` sous `data.components…`) bien que `DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE` les ignore ensuite ; Discord les ignore peut-être sans les juger |
 | composants refusés dans un callback | `50035` sous `data.components…` ; l'interaction reste sans réponse et accepte la suivante (le refus d'une interaction connue est gardé comme les autres, voir `interactions.md`) |
 

@@ -53,7 +53,7 @@ internal static class CommandValidators
     private static readonly int[] OptionTypes = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
     // The channel types of the spec's `ChannelTypes` (0-5, 10-15) and 16, GUILD_MEDIA (channel.mdx), which the spec's enumeration lacks.
-    private static readonly int[] ChannelTypeValues = [0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16];
+    private static readonly int[] ChannelTypeValues = FormValidation.KnownChannelTypes;
 
     // The locales of reference.mdx#locales: the keys the localization dictionaries accept.
     private static readonly HashSet<string> Locales = new(StringComparer.Ordinal)

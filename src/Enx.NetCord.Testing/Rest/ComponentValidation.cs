@@ -34,7 +34,12 @@ internal enum ComponentMode
 /// Also judged (M2-06): the fields of the V2 types 11 to 14 and 17 (media items, gallery size, separator spacing, file references), the
 /// uniqueness of the component <c>id</c>, the options of a string select against <c>max_values</c> and duplicate option values, the
 /// <c>default_values</c> of an entity select against <c>min_values</c>/<c>max_values</c>, and, when a message is created as Components V2, the legacy
-/// fields next to it (<see cref="CheckLegacyFields"/>). Not judged: the <c>channel_types</c> values, the 4000-character total of the text displays.
+/// fields next to it (<see cref="CheckLegacyFields"/>).
+/// </para>
+/// <para>
+/// Also judged (M2-06B): the <c>channel_types</c> of a channel select (the channel types, each once), the options of a string select marked
+/// <c>default</c> against <c>max_values</c>, the 4000-character total of all the text displays of a Components V2 message (an edit that does not send
+/// <c>flags</c> is judged by the state, <see cref="MessageComponents.CheckTopLevel"/>) and <c>shared_client_theme</c> next to <c>IS_COMPONENTS_V2</c>.
 /// </para>
 /// </remarks>
 internal static class ComponentValidation
@@ -114,6 +119,11 @@ internal static class ComponentValidation
             AddNotAllowedType(errors.Scope($"{name}.{index.ToString(CultureInfo.InvariantCulture)}"), refusal.IsV2 ? V2TopLevel : LegacyTopLevel);
         }
 
+        if (refusal.TextLength > 0)
+        {
+            FormValidation.CheckMaxCount(refusal.TextLength, name, MessageComponents.MaxTextLength, errors);
+        }
+
         foreach (var field in refusal.LegacyFields)
         {
             AddLegacyField(errors, field);
@@ -131,7 +141,8 @@ internal static class ComponentValidation
     /// <param name="hasEmbeds">Whether <c>embeds</c> holds at least one embed.</param>
     /// <param name="hasStickers">Whether <c>sticker_ids</c> holds at least one ID.</param>
     /// <param name="hasPoll">Whether <c>poll</c> is an object.</param>
-    internal static void CheckLegacyFields(FormErrors errors, ComponentMode? mode, bool hasContent, bool hasEmbeds, bool hasStickers, bool hasPoll)
+    /// <param name="hasSharedTheme">Whether <c>shared_client_theme</c> is an object (only the route of a channel has it).</param>
+    internal static void CheckLegacyFields(FormErrors errors, ComponentMode? mode, bool hasContent, bool hasEmbeds, bool hasStickers, bool hasPoll, bool hasSharedTheme = false)
     {
         ArgumentNullException.ThrowIfNull(errors);
         if (mode != ComponentMode.V2)
@@ -157,6 +168,11 @@ internal static class ComponentValidation
         if (hasPoll)
         {
             AddLegacyField(errors, "poll");
+        }
+
+        if (hasSharedTheme)
+        {
+            AddLegacyField(errors, "shared_client_theme");
         }
     }
 
@@ -213,6 +229,13 @@ internal static class ComponentValidation
         if (mode == ComponentMode.V2)
         {
             FormValidation.CheckMaxCount(state.Total, name, MaxComponents, errors);
+
+            // "The character count of all text display components in a message […] may total up to 4000 characters" (reference.mdx, Text Display);
+            // the one function the state uses for an edit (hypothesis code and path: UR-098). A text refused for its own length is not counted again.
+            if (!state.TextRefused)
+            {
+                FormValidation.CheckMaxCount(MessageComponents.TextLengthOf(array), name, MessageComponents.MaxTextLength, errors);
+            }
         }
 
         return MessageComponents.Normalize(array);
@@ -224,6 +247,9 @@ internal static class ComponentValidation
         public int[] TopLevel { get; } = topLevel;
 
         public int Total { get; set; }
+
+        // Whether a text display was refused for the length of its own content (1 to 4000).
+        public bool TextRefused { get; set; }
 
         public HashSet<string> CustomIds { get; } = new(StringComparer.Ordinal);
 
@@ -277,7 +303,7 @@ internal static class ComponentValidation
                 ReadSection(item, scope, walk);
                 break;
             case TextDisplay:
-                ReadTextDisplay(item, scope);
+                ReadTextDisplay(item, scope, walk);
                 break;
             case Container:
                 ReadContainer(item, scope, walk);
@@ -452,10 +478,18 @@ internal static class ComponentValidation
 
         if (type == StringSelect)
         {
-            var optionCount = ReadOptions(select, scope);
+            var optionCount = ReadOptions(select, scope, out var defaultCount);
             if (max is { } most && optionCount is { } available && most > available)
             {
                 scope.Add("max_values", "SELECT_COMPONENT_MAX_VALUES_EXCEEDS_OPTIONS", "max_values cannot be greater than the number of options");
+            }
+
+            // The options shown as selected cannot outnumber what the menu lets a user choose; max_values defaults to 1, and a bound that was
+            // refused above is not judged again (hypothesis code and path: UR-098).
+            var ceiling = max ?? (Has(select, "max_values") ? null : 1);
+            if (ceiling is { } allowed && defaultCount > allowed)
+            {
+                scope.Add("options", "SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE", "Number of default options cannot be greater than max_values");
             }
 
             return;
@@ -478,13 +512,48 @@ internal static class ComponentValidation
 
         if (type == 8)
         {
-            _ = FormValidation.TryReadArray(select, "channel_types", scope, out _);
+            ReadChannelTypes(select, scope);
         }
     }
 
-    // Reads the options of a string select; returns their number when the array is valid, otherwise null.
-    private static int? ReadOptions(JsonElement select, FormErrors scope)
+    // channel_types of a channel select: an array of the channel types Discord knows (ChannelTypes, a $ref enumeration: read as int32, then
+    // ENUM_TYPE_COERCE), each once (uniqueItems). A repeated value is judged only when every item is valid.
+    private static void ReadChannelTypes(JsonElement select, FormErrors scope)
     {
+        if (!FormValidation.TryReadArray(select, "channel_types", scope, out var array))
+        {
+            return;
+        }
+
+        var seen = new HashSet<int>();
+        var valid = true;
+        var unique = true;
+        var index = 0;
+        foreach (var item in array.EnumerateArray())
+        {
+            var value = FormValidation.ReadEnumerationValue(item, $"channel_types.{index.ToString(CultureInfo.InvariantCulture)}", FormValidation.KnownChannelTypes, scope);
+            index++;
+            if (value is not { } known)
+            {
+                valid = false;
+            }
+            else if (!seen.Add(known))
+            {
+                unique = false;
+            }
+        }
+
+        if (valid && !unique)
+        {
+            scope.Add("channel_types", "BASE_TYPE_ARRAY_UNIQUE", "Array values must be unique.");
+        }
+    }
+
+    // Reads the options of a string select; returns their number when the array is valid, otherwise null. defaultCount is the number of options
+    // marked default, whether or not the rest of the array is valid.
+    private static int? ReadOptions(JsonElement select, FormErrors scope, out int defaultCount)
+    {
+        defaultCount = 0;
         if (!Has(select, "options"))
         {
             FormValidation.AddRequired(scope, "options");
@@ -524,7 +593,11 @@ internal static class ComponentValidation
                 FormValidation.CheckMaxLength(description, "description", MaxOptionTextLength, optionScope);
             }
 
-            _ = FormValidation.ReadOptionalBoolean(option, "default", optionScope);
+            if (FormValidation.ReadOptionalBoolean(option, "default", optionScope) == true)
+            {
+                defaultCount++;
+            }
+
             ReadEmoji(option, optionScope);
         }
 
@@ -559,7 +632,7 @@ internal static class ComponentValidation
         _ = FormValidation.ReadOptionalBoolean(container, "spoiler", scope);
     }
 
-    private static void ReadTextDisplay(JsonElement text, FormErrors scope)
+    private static void ReadTextDisplay(JsonElement text, FormErrors scope, Walk walk)
     {
         if (!Has(text, "content"))
         {
@@ -568,9 +641,9 @@ internal static class ComponentValidation
         }
 
         var content = FormValidation.ReadOptionalString(text, "content", scope);
-        if (content is not null)
+        if (content is not null && !FormValidation.CheckLength(content, "content", 1, MaxTextDisplayLength, scope))
         {
-            FormValidation.CheckLength(content, "content", 1, MaxTextDisplayLength, scope);
+            walk.TextRefused = true;
         }
     }
 

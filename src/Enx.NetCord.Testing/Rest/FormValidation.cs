@@ -23,6 +23,9 @@ internal static class FormValidation
     /// <summary>The Discord message of a root that is not a JSON object.</summary>
     internal const string OnlyDictionariesMessage = "Only dictionaries may be used in a ModelType";
 
+    /// <summary>The channel types Discord knows: the spec's <c>ChannelTypes</c> plus 16, the media channel of <c>channel.mdx</c>. The one list of the <c>channel_types</c> of a command option and of a channel select.</summary>
+    internal static readonly int[] KnownChannelTypes = [0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16];
+
     /// <summary>Parses a snowflake: decimal digits only, no sign, no whitespace, within 64 bits.</summary>
     /// <param name="raw">The raw text.</param>
     /// <param name="id">The parsed ID on success.</param>
@@ -132,17 +135,32 @@ internal static class FormValidation
             return null;
         }
 
+        return ReadEnumerationValue(element, name, enumeration, errors);
+    }
+
+    /// <summary>
+    /// Reads one value that is a <c>$ref</c> to an enumeration of the spec, the way <see cref="ReadEnumeration"/> reads a property: an item of an array
+    /// of enumeration values (<c>channel_types.0</c>) has no property name to look up, only a path.
+    /// </summary>
+    /// <param name="element">The value; <c>null</c> is not an <c>int32</c> either (an array item is not optional).</param>
+    /// <param name="path">The path of the value, where the error is added.</param>
+    /// <param name="enumeration">The values of the enumeration.</param>
+    /// <param name="errors">The collector.</param>
+    /// <returns>The value, or <see langword="null"/> when invalid (an error was then added).</returns>
+    public static int? ReadEnumerationValue(JsonElement element, string path, ReadOnlySpan<int> enumeration, FormErrors errors)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
         var shown = element.ValueKind == JsonValueKind.String ? element.GetString()! : element.GetRawText();
         if (element.ValueKind is not (JsonValueKind.Number or JsonValueKind.String)
             || !int.TryParse(shown, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value))
         {
-            errors.Add(name, "NUMBER_TYPE_COERCE", $"Value \"{shown}\" is not int32.");
+            errors.Add(path, "NUMBER_TYPE_COERCE", $"Value \"{shown}\" is not int32.");
             return null;
         }
 
         if (!enumeration.Contains(value))
         {
-            AddEnumCoerce(errors, name, shown);
+            AddEnumCoerce(errors, path, shown);
             return null;
         }
 

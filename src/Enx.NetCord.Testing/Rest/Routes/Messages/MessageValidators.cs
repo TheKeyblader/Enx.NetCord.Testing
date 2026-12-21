@@ -123,7 +123,10 @@ internal static class MessageValidators
             var hasOtherParts = stickerIds is { Count: > 0 } || MessageComponents.HasAny(components) || poll is not null;
 
             // A Components V2 message shows its components only: content, embeds, stickers and a poll are refused (message.mdx, Create Message).
-            ComponentValidation.CheckLegacyFields(errors, mode, !string.IsNullOrEmpty(content), embeds.Count > 0, stickerIds is { Count: > 0 }, poll is not null);
+            // shared_client_theme is refused with the others ("Providing content, embeds, sticker_ids, poll, or shared_client_theme will fail"); the
+            // theme itself is read by nothing else, so only its presence is judged.
+            var hasSharedTheme = root.TryGetProperty("shared_client_theme", out var theme) && theme.ValueKind == JsonValueKind.Object;
+            ComponentValidation.CheckLegacyFields(errors, mode, !string.IsNullOrEmpty(content), embeds.Count > 0, stickerIds is { Count: > 0 }, poll is not null, hasSharedTheme);
 
             if (!errors.IsEmpty)
             {
