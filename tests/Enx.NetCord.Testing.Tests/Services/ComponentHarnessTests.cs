@@ -509,7 +509,7 @@ public sealed class ComponentHarnessTests
 
     [Fact]
     [Parity("services:lifecycle")]
-    public async Task BuildAsync_NoService_NamesBothFamiliesInTheMessage()
+    public async Task BuildAsync_NoService_NamesEveryFamilyInTheMessage()
     {
         await using var discord = FakeDiscord.Create();
 
@@ -517,6 +517,7 @@ public sealed class ComponentHarnessTests
 
         Assert.Contains("AddApplicationCommands", exception.Message, StringComparison.Ordinal);
         Assert.Contains("AddComponentInteractions", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("AddCommands", exception.Message, StringComparison.Ordinal);
     }
 
     [Fact]
