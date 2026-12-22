@@ -11,7 +11,7 @@ d'état, hypothèses) est décrit dans [`docs/technical/interactions.md`](../../
 [`docs/technical/state.md`](../../../docs/technical/state.md) (« Interactions dans l'état ») et
 [`docs/technical/services.md`](../../../docs/technical/services.md) (harnais). Lis-les avant
 d'écrire du code, et mets-les à jour dans la même tâche. Décision : [ADR 0007](../../../docs/adr/0007-interaction-model.md)
-et ses amendements 07B/07C.
+et ses amendements 07B/07C/07D.
 
 ## 1. Sources
 
@@ -53,7 +53,7 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
   (`State/FakeDiscordState.CommandInvocations.cs`) **après** le salon et l'invocateur, **avant** la
   résolution des entités, et passe le résultat au brouillon (`Command = registered`) ; le commit n'en
   cherche jamais une autre (`data.id`, `data.guild_id`). Une règle de visibilité nouvelle (permissions de
-  commandes M2-11B, installation M2-13) s'ajoute à `VisibleCommandsUnderLock`/`IsGlobalCommandUsable`,
+  commandes M2-11B) s'ajoute à `VisibleCommandsUnderLock`/`IsGlobalCommandUsable`,
   jamais dans une création. Règles et messages : `interactions.md`, « Validation contre le registre ».
 - **Piège de test (M2-11)** : dès qu'une commande est visible (guilde du salon ou globale), un nom non
   enregistré lève `InvalidOperationException`. Un test qui veut une commande *ad hoc* l'invoque là où rien
@@ -92,7 +92,18 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
 - `CreatedAt` d'une interaction = l'instant lu par la mutation, pas `Snowflake.CreatedAt(id)` :
   les bornes 3 s / 15 min s'y comparent.
 - Piège : le salon d'une interaction doit être « messageable » (`ChannelTraits.Of(kind)`) ; un
-  group DM exige une installation utilisateur (M2-13) et est refusé localement.
+  group DM et une guilde sans le bot exigent `WithUserInstall()`, sinon refus local.
+- **Installations** (M2-13B, amendement 07D) : toute création porte un `InteractionPlace` (`Context`,
+  `Owners`) dans son brouillon. Requête à lieu propre : `ResolveInteractionChannelUnderLock`, puis
+  `WrittenOwners` pour une commande. Requête née d'un message ou d'une interaction : clés héritées, réduites par
+  `InheritedOwnersUnderLock`, et `UserInstallRefusal` redéfini pour refuser `WithUserInstall()` à l'appel.
+  Permissions et payload se tirent des clés **écrites**, jamais de `guild is null` ni de l'adhésion du bot ;
+  ne jamais lire `_members[(guilde, bot)]` sans la clé `"0"`. Détail : `interactions.md`, « Installation par
+  l'utilisateur ».
+- **Piège de test** : `@everyone` a par défaut les quatre bits de `ResponsePermissions` ; pour savoir de qui
+  dérive `app_permissions`, réduire ce rôle par `ModifyGuildRoleAsync(guild.Id, guild.Id, …)` **avant** de
+  retirer le bot (`UserInstallInteractionTests.SeedAsync`). Une commande enregistrée sans `IntegrationTypes`
+  vaut `[0]` : invisible dans une guilde sans le bot.
 
 ## 3. Exécution et capture (`Interactions/`)
 

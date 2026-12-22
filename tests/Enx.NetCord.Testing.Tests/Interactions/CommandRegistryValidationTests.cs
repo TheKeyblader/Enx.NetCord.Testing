@@ -296,6 +296,121 @@ public sealed class CommandRegistryValidationTests
         Assert.Equal(both.Id, received.Data.Id);
     }
 
+    // ----- installations (M2-13B, ADR 0007, amendment 07D) ---------------------------------------------------------------------
+
+    private static async Task<ApplicationCommand> RegisterGlobalAsync(Fixture f, string name, ApplicationIntegrationType[]? types, InteractionContextType[]? contexts = null)
+        => await f.Rest.CreateGlobalApplicationCommandAsync(
+            f.Discord.ApplicationId, new SlashCommandProperties(name, "Global") { IntegrationTypes = types, Contexts = contexts }, cancellationToken: Ct);
+
+    private static string Owners(JsonElement payload)
+        => string.Join(' ', payload.GetProperty("authorizing_integration_owners").EnumerateObject().Select(p => p.Name));
+
+    [Fact]
+    [Parity("interaction:2/chat_input")]
+    [Parity("field:authorizing_integration_owners")]
+    public async Task ExecuteAsync_UserInstallOnlyCommandWithoutWithUserInstall_ThrowsNamingItsIntegrationTypes()
+    {
+        await using var f = Seed();
+        var dm = f.Discord.Seed.DMChannel(f.Alice);
+        await RegisterGlobalAsync(f, "mine", [ApplicationIntegrationType.UserInstall]);
+
+        foreach (var channel in new[] { f.General, dm.Id })
+        {
+            Assert.Equal(
+                "The global slash command '/mine' cannot be used without a user installation: its integration_types [1] do not include GUILD_INSTALL (0). "
+                + "Call WithUserInstall() on the request.",
+                (await RefusedAsync(f.Discord.Interactions.SlashCommand("mine", f.Alice, channel))).Message);
+        }
+    }
+
+    [Fact]
+    [Parity("interaction:2/chat_input")]
+    [Parity("field:authorizing_integration_owners")]
+    [Parity("field:app_permissions")]
+    public async Task Materialize_InAGuildOfTheBot_WritesTheInstallationsTheCommandAllows()
+    {
+        await using var f = Seed();
+        await f.Rest.ModifyGuildRoleAsync(f.Guild, f.Guild, role => role.Permissions = Permissions.ViewChannel | Permissions.EmbedLinks, cancellationToken: Ct);
+        await RegisterGlobalAsync(f, "guild", [ApplicationIntegrationType.GuildInstall]);
+        await RegisterGlobalAsync(f, "user", [ApplicationIntegrationType.UserInstall]);
+        await RegisterGlobalAsync(f, "both", [ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall]);
+        await f.Rest.CreateGuildApplicationCommandAsync(f.Discord.ApplicationId, f.Guild, new SlashCommandProperties("local", "Local"), cancellationToken: Ct);
+        JsonElement Invoke(string name) => Materialize(f.Discord, f.Discord.Interactions.SlashCommand(name, f.Alice, f.General).WithUserInstall());
+
+        Assert.Equal("0", Owners(Invoke("guild")));
+        Assert.Equal("1", Owners(Invoke("user")));
+        Assert.Equal("0 1", Owners(Invoke("both")));
+
+        // A guild command belongs to the guild installation, even for a user who installed the application (hypothesis, UR-125).
+        Assert.Equal("0", Owners(Invoke("local")));
+
+        // The key written decides whose permissions the application has: the bot's, or the invoking user's limited to a response's.
+        Assert.Equal(Id((ulong)(Permissions.ViewChannel | Permissions.EmbedLinks)), Invoke("both").GetProperty("app_permissions").GetString());
+        Assert.Equal(Id((ulong)Permissions.EmbedLinks), Invoke("user").GetProperty("app_permissions").GetString());
+    }
+
+    [Fact]
+    [Parity("interaction:2/chat_input")]
+    [Parity("field:authorizing_integration_owners")]
+    public async Task ExecuteAsync_GuildWithoutTheBot_OnlyUserInstallableGlobalCommandsAreUsable()
+    {
+        await using var f = Seed();
+        var elsewhere = f.Discord.Seed.Guild("Elsewhere", withBot: false);
+        var lobby = elsewhere.TextChannel("lobby");
+        elsewhere.Member(f.Alice);
+        await RegisterGlobalAsync(f, "unset", null);
+        await RegisterGlobalAsync(f, "both", [ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall]);
+
+        // Without integration_types a command is only guild installable (the default [0] of the registry).
+        Assert.Equal(
+            $"The global slash command '/unset' cannot be used in the guild {elsewhere.Id}, which the bot is not a member of: its integration_types [0] do not include USER_INSTALL (1).",
+            (await RefusedAsync(f.Discord.Interactions.SlashCommand("unset", f.Alice, lobby.Id).WithUserInstall())).Message);
+        Assert.Equal("1", Owners(Materialize(f.Discord, f.Discord.Interactions.SlashCommand("both", f.Alice, lobby.Id).WithUserInstall())));
+
+        // The unusable command is not one of the visible ones.
+        var unknown = await RefusedAsync(f.Discord.Interactions.SlashCommand("nope", f.Alice, lobby.Id).WithUserInstall());
+        Assert.Contains("'/both'", unknown.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("'/unset'", unknown.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Parity("interaction:2/chat_input")]
+    [Parity("field:dm-context")]
+    public async Task ExecuteAsync_GroupDM_AppliesThePrivateChannelContextThenTheIntegrationTypes()
+    {
+        await using var f = Seed();
+        var group = f.Discord.Seed.GroupDMChannel([f.Alice], "Raid");
+        ApplicationIntegrationType[] both = [ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall];
+        await RegisterGlobalAsync(f, "nogroup", both, [InteractionContextType.Guild, InteractionContextType.BotDMChannel]);
+        await RegisterGlobalAsync(f, "noinstall", [ApplicationIntegrationType.GuildInstall]);
+        await RegisterGlobalAsync(f, "group", both, [InteractionContextType.DMChannel]);
+
+        Assert.Equal(
+            $"The global slash command '/nogroup' cannot be used in the group DM {group.Id}: its contexts [0, 1] do not include PRIVATE_CHANNEL (2).",
+            (await RefusedAsync(f.Discord.Interactions.SlashCommand("nogroup", f.Alice, group.Id).WithUserInstall())).Message);
+        Assert.Equal(
+            $"The global slash command '/noinstall' cannot be used in the group DM {group.Id}: its integration_types [0] do not include USER_INSTALL (1).",
+            (await RefusedAsync(f.Discord.Interactions.SlashCommand("noinstall", f.Alice, group.Id).WithUserInstall())).Message);
+        Assert.Equal("1", Owners(Materialize(f.Discord, f.Discord.Interactions.SlashCommand("group", f.Alice, group.Id).WithUserInstall())));
+    }
+
+    [Fact]
+    [Parity("interaction:2/chat_input")]
+    public async Task ExecuteAsync_GuildCommandAfterTheBotLeft_IsNeitherResolvedNorVisible()
+    {
+        await using var f = Seed();
+        var guild = f.Discord.Seed.Guild("Left");
+        var lobby = guild.TextChannel("lobby");
+        guild.Member(f.Alice);
+        var local = await f.Rest.CreateGuildApplicationCommandAsync(f.Discord.ApplicationId, guild.Id, new SlashCommandProperties("local", "Local"), cancellationToken: Ct);
+        guild.RemoveMember(f.Discord.ApplicationId);
+
+        // Nothing is visible any more: the name is ad hoc, with an ID of its own.
+        var received = (SlashCommandInteraction)await ReceiveAsync(f.Discord.Interactions.SlashCommand("local", f.Alice, lobby.Id).WithUserInstall());
+
+        Assert.NotEqual(local.Id, received.Data.Id);
+    }
+
     // NetCord no longer sends the deprecated dm_permission: the command is created through a raw request, as an older client would. The
     // combination with contexts is a hypothesis (UR-102).
     [Fact]

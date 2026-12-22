@@ -64,7 +64,14 @@ internal sealed record CreateModalSubmitInput(
     ulong? OpenedInteractionId,
     ImmutableArray<ModalFieldInput> Fields,
     string? Locale,
-    InteractionDelivery Delivery);
+    InteractionDelivery Delivery)
+{
+    /// <summary>
+    /// Gets whether the submitting user installed the application (<c>WithUserInstall()</c>, ADR 0007, amendment 07D); ignored for an opened modal,
+    /// authorized like the interaction that opened it.
+    /// </summary>
+    internal bool UserInstall { get; init; }
+}
 
 /// <summary>The <c>data</c> of a message component interaction.</summary>
 /// <param name="CustomId">The <c>custom_id</c> of the component.</param>

@@ -86,7 +86,10 @@ internal sealed class InteractionCreatePayload
     [JsonPropertyName("entitlements")]
     public required List<InteractionEntitlementPlaceholder> Entitlements { get; init; }
 
-    /// <summary>Gets the installations the interaction was authorized for: key <c>"0"</c> (guild install) to the guild ID, or <c>"0"</c> in a DM with the bot.</summary>
+    /// <summary>
+    /// Gets the installations the interaction was authorized for: key <c>"0"</c> (guild install) to the guild ID, or <c>"0"</c> in a DM with the
+    /// bot; key <c>"1"</c> (user install) to the ID of the user whose installation authorizes it. A key is present only for such an installation.
+    /// </summary>
     [JsonPropertyName("authorizing_integration_owners")]
     public required Dictionary<string, string> AuthorizingIntegrationOwners { get; init; }
 
@@ -137,7 +140,7 @@ internal sealed class InteractionChannelPayload
     [JsonPropertyName("type")]
     public required int Type { get; init; }
 
-    /// <summary>Gets the channel name, omitted for a DM.</summary>
+    /// <summary>Gets the channel name, omitted for a DM and an unnamed group DM.</summary>
     [JsonPropertyName("name")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Name { get; init; }
@@ -203,6 +206,26 @@ internal sealed class InteractionChannelPayload
     [JsonPropertyName("recipients")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<UserResponse>? Recipients { get; init; }
+
+    /// <summary>Gets the icon hash of a group DM, omitted when it has none and for every other channel.</summary>
+    [JsonPropertyName("icon")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Icon { get; init; }
+
+    /// <summary>Gets the ID of the creator of a group DM, omitted for every other channel.</summary>
+    [JsonPropertyName("owner_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OwnerId { get; init; }
+
+    /// <summary>Gets the ID of the application that created a group DM, omitted when there is none and for every other channel.</summary>
+    [JsonPropertyName("application_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ApplicationId { get; init; }
+
+    /// <summary>Gets whether a group DM is managed by an application, omitted for every other channel.</summary>
+    [JsonPropertyName("managed")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Managed { get; init; }
 }
 
 /// <summary>The invoking guild member of an interaction: a guild member with <c>permissions</c>.</summary>

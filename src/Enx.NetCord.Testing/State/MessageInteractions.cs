@@ -37,8 +37,11 @@ internal sealed record MessageInteractionValue(ulong ApplicationId, InteractionM
 /// <param name="InteractionId">The ID of the interaction.</param>
 /// <param name="Type">The interaction type (<see cref="InteractionKind"/>).</param>
 /// <param name="UserId">The user who triggered the interaction.</param>
-/// <param name="GuildId">The guild the interaction happened in (the installation <c>authorizing_integration_owners</c> names), or <see langword="null"/> in a DM.</param>
-internal sealed record InteractionMetadataValue(ulong InteractionId, int Type, ulong UserId, ulong? GuildId)
+/// <param name="Owners">
+/// The installations that authorized the interaction (<c>authorizing_integration_owners</c>), copied from it. The components of the message inherit
+/// them (ADR 0007, amendment 07D, § 3).
+/// </param>
+internal sealed record InteractionMetadataValue(ulong InteractionId, int Type, ulong UserId, InteractionOwners Owners)
 {
     /// <summary>Gets the ID of the original response, present only on a followup.</summary>
     internal ulong? OriginalResponseMessageId { get; init; }

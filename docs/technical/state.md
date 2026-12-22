@@ -208,7 +208,7 @@ Fichiers : `State/Interactions.cs`, `State/ComponentInteractions.cs`, `State/Mes
     Le premier followup après un callback 5 **édite** le message de chargement : il n'est pas listé.
 - **`InteractionSnapshot`** : `Id`, `Token`, `Type`, `CommandType`, `CommandId`, `CommandName`,
   `GroupName`, `SubcommandName`, `UserId`, `ChannelId`, `GuildId`, `Locale`, `Delivery`, `CreatedAt`,
-  `Ordinal`, `SourceMessageId` (message d'un composant, ou du composant qui a ouvert un modal soumis,
+  `Ordinal`, `Context` et `Owners` (« Installations d'une interaction »), `SourceMessageId` (message d'un composant, ou du composant qui a ouvert un modal soumis,
   pour 6 et 7), `CustomId` (composant ou modal), `TargetId` (utilisateur ou message visé par une
   commande de menu contextuel, `data.target_id`) et `CommandGuildId` (guilde de la commande de guilde
   invoquée, `data.guild_id` ; `null` pour une commande globale ou *ad hoc*). `Type` vaut 2 (commande), 3 (composant), 4
@@ -292,8 +292,8 @@ jouent que si l'horloge avance, ou par `RestEffect.Delay`.
   callback 7, la suppression du salon ou de l'interaction ne la changent pas. Elle ne contient que des ID et des
   scalaires (les utilisateurs se lisent à la projection) :
   - `ApplicationId` (l'ID du bot, qui est celui de l'application) : `webhook_id` **et** `application_id` ;
-  - `Metadata` (`InteractionMetadataValue`) : `InteractionId`, `Type` (2, 3 ou 5), `UserId`, `GuildId`
-    (`authorizing_integration_owners` : `{"0": guilde}`, ou `"0"` en DM, comme `InteractionWire`) et, selon la
+  - `Metadata` (`InteractionMetadataValue`) : `InteractionId`, `Type` (2, 3 ou 5), `UserId`, `Owners`
+    (`authorizing_integration_owners` ; voir « Installations d'une interaction ») et, selon la
     forme, `OriginalResponseMessageId` (followup seulement : `interaction.ResponseMessageId`, donc le message du
     composant pour un followup d'un 6 ou d'un 7), `TargetUserId` (commande utilisateur), `TargetMessageId`
     (commande de message), `InteractedMessageId` (composant : `SourceMessageId`), `Triggering` (soumission de
@@ -470,28 +470,29 @@ sous le verrou n'exécute jamais le code d'un waiter.
   que l'attente quitte par le jeton lié `_disposal`. La garde sur tout `TaskCompletionSource` de `src/`
   est `Architecture/AsynchronousContinuationsTests` (voir [`interactions.md`](interactions.md), « Attentes »).
 
-### À implémenter (M2-13B) : installations d'une interaction
+### Installations d'une interaction
 
-Décision : [amendement 07D de l'ADR 0007](../adr/0007-interaction-model.md#amendement-07d--installation-par-lutilisateur-et-contexte-private_channel).
-Requêtes, lieu, commandes visibles, permissions, payload, followups et tests :
-[`interactions.md`](interactions.md), « À implémenter (M2-13B) ». Ce paragraphe ne dit que ce que l'état garde.
+Décision : [amendement 07D de l'ADR 0007](../adr/0007-interaction-model.md#amendement-07d--installation-par-lutilisateur-et-contexte-private_channel)
+(M2-13B). Requêtes, lieu, commandes visibles, permissions, payload, followups et tests :
+[`interactions.md`](interactions.md), « Installation par l'utilisateur ». Ce paragraphe ne dit que ce que l'état
+garde.
 
-- **Aucune entité, aucun index, aucun fait nouveaux.** L'installation par l'utilisateur n'est pas un état du
-  fake : c'est une donnée de l'interaction, fixée à sa création. `GuildAccess`, `StateCaller` et le seed ne
-  changent pas ; la création d'une interaction reste hors de `GuildAccess` et vérifie elle-même le lieu.
+- **Ni entité, ni index, ni fait.** L'installation par l'utilisateur n'est pas un état du fake : c'est une donnée
+  de l'interaction, fixée à sa création, qui est hors de `GuildAccess` et vérifie elle-même le lieu.
 - **`InteractionOwners(ulong? GuildInstall, ulong? UserInstall)`** (`State/Interactions.cs`, `readonly record
   struct`) : `GuildInstall` est l'ID de la guilde, `0` dans le DM du bot, `null` si la clé `"0"` est absente ;
   `UserInstall` est l'utilisateur qui autorise, `null` si la clé `"1"` est absente. Au moins un des deux est non
   nul. **`InteractionPlace(int Context, InteractionOwners Owners)`** : ce que rend
   `ResolveInteractionChannelUnderLock` avant que la commande ne réduise les clés.
-- **`InteractionSnapshot`** gagne `Context` (0, 1 ou 2) et `Owners` (les clés **écrites**), immuables comme le
-  reste. `GuildId` garde son sens (la guilde du salon, bot membre ou non). `InteractionCreation` les porte par
+- **`InteractionSnapshot`** porte `Context` (0, 1 ou 2) et `Owners` (les clés **écrites**), immuables comme le
+  reste. `GuildId` est la guilde du salon, bot membre ou non. `InteractionCreation` les porte par
   `Interaction` : `InteractionWire` n'a rien d'autre à lire.
-- **`InteractionMetadataValue`** (`State/MessageInteractions.cs`) gagne `Owners`, copié de l'interaction par
+- **`InteractionMetadataValue.Owners`** (`State/MessageInteractions.cs`) est copié de l'interaction par
   `MessageInteractionUnderLock` quand un message est créé (callbacks 4 et 5, followup) et figé avec la valeur ;
-  `Triggering` porte ceux de l'interaction qui a ouvert le modal. Il remplace `GuildId`, que seul
-  `MessageWire.ToMetadata` lisait pour `authorizing_integration_owners` du message : `GuildId` est **supprimé**
-  dans la même tâche. C'est la source des clés héritées par une interaction de composant.
+  `Triggering` porte ceux de l'interaction qui a ouvert le modal. C'est la source des clés héritées par une
+  interaction de composant, et ce que `MessageWire` écrit dans
+  `interaction_metadata.authorizing_integration_owners`, par la même projection que le payload
+  (`InteractionWire.ToOwners`), `triggering_interaction_metadata` compris.
 - **Clés héritées, réduites à la création** : un composant et un modal affiché reprennent des clés figées (celles
   du message, celles de l'interaction d'origine), mais `GuildInstall` d'une guilde n'est gardé que si le bot en
   est membre **à cet instant** (`_members` lu sous le même verrou) ; sans clé restante, refus local. Invariant :
@@ -500,16 +501,16 @@ Requêtes, lieu, commandes visibles, permissions, payload, followups et tests :
   réécrites au départ du bot. Détail et messages : [`interactions.md`](interactions.md), « Composants et modals ».
 - **Entrées** : `UserInstall` (`bool`) sur `CreateSlashCommandInput`, `CreateUserCommandInput`,
   `CreateMessageCommandInput` et `CreateModalSubmitInput`.
-- **Limite de followups** : aucune donnée de plus ; `CreateInteractionFollowup` compare `FollowupIds.Count` à
+- **Limite de followups** : sans compteur ; `CreateInteractionFollowup` compare `FollowupIds.Count` à
   `MaxUserInstallFollowups` (5) quand `Owners.GuildInstall` est nul. Refus `InteractionWebhookRefusal.FollowupLimitReached`.
 - **Messages hors d'une guilde du bot** : la réponse et les followups d'une interaction à clé `"1"` seule sont
   des `MessageEntity` ordinaires du salon (`_messages` et son index, ou `_ephemeralMessages`), auteur le bot. Le
-  bot ne les atteint pas par les routes de salon (`GuildAccess` : 403 `50001`), les routes à jeton ne changent
-  pas, et la Gateway écarte déjà les faits d'une guilde sans le bot, sauf un éphémère, traduit sans guilde et
-  donc dispatché au bot comme tout éphémère (amendement 07B, § 2). Rien à écrire pour cela, seulement à prouver
-  par test.
-- **Permissions** : `PrivateChannelPermissions` et `ResponsePermissions` s'ajoutent à
-  `FakeDiscordState.Permissions.cs`, seul fichier qui calcule des permissions.
+  bot ne les atteint pas par les routes de salon (`GuildAccess` : 403 `50001`), mais par les routes à jeton ; la
+  Gateway écarte les faits d'une guilde sans le bot, sauf un éphémère, traduit sans guilde et donc dispatché au
+  bot comme tout éphémère (amendement 07B, § 2 ; à confirmer, UR-127). Un éphémère peut vivre dans un group DM : il
+  part avec lui (`RemoveChannelUnderLock`).
+- **Permissions** : `InvocationPermissionsUnderLock`, `PrivateChannelPermissions` et `ResponsePermissions` sont
+  dans `FakeDiscordState.Permissions.cs`, seul fichier qui calcule des permissions.
 - **Ce qui reste refusé à la création** : un salon privé sans le bot n'existe pas dans l'état (invariant 2 de
   « Salons privés » ; M2-13D), et une guilde n'a que deux états, bot membre ou non (M2-13C).
 
@@ -545,7 +546,8 @@ l'adhésion du bot se lit dans `_members`. Deux profils (`GuildAccessProfile`) :
   agissent sur son salon et ses messages, lus dans l'entité. Elles ne passent ni par `GuildAccess` ni
   par `StateCaller` : une réponse ou un followup reste donc accepté après le départ du bot tant que le
   jeton vit. La création d'une interaction n'a qu'un appelant, le test : elle vérifie elle-même, sous
-  le verrou, que le bot est membre de la guilde du salon, et l'échec devient une
+  le verrou, qu'une installation l'autorise dans ce salon (bot membre de la guilde, DM du bot, ou installation
+  par l'utilisateur : « Installations d'une interaction »), et l'échec devient une
   `InvalidOperationException`, jamais un `50001`.
 - **Ordre dans une opération** : accès à la guilde ou au salon, existence de la ressource visée
   (`10007`, `10011`, `10008`), permissions (M4-REST-05, pas encore calculées), règles métier. L'accès
@@ -2098,7 +2100,6 @@ Aucun ne change une décision.
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M4-REST-10 (après `M4-ADR-10`) | `features` de la guilde : `HasNewsFeature` ; voir « Conversion de type » |
-| M2-13B | installation par l'utilisateur (amendement 07D de l'ADR 0007) : une donnée de l'interaction, sans entité ; voir « À implémenter (M2-13B) : installations d'une interaction » |
 | M2-13C | application installée dans une guilde sans utilisateur bot : deux états seulement sont représentables (bot membre ou non) ; `withBot` décrit l'adhésion de l'utilisateur bot, pas l'installation |
 | M1-06C | gestes d'un tiers dans un salon par le seed (`Typing`, `EditMessage`, `DeleteMessage`, `RemoveReaction`, amendement 04G) : voir « À implémenter (M1-06C) » dans « Seed » ; renommer ou supprimer un emoji ou un sticker est écarté par 04G |
 | M4-REST-04A, M4-REST-04 | emojis personnalisés (guilde, application), stickers de guilde, existence de l'emoji d'une réaction : voir « Emojis et stickers » |

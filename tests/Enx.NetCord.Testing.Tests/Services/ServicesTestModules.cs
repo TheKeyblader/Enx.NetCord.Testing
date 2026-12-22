@@ -243,6 +243,13 @@ public sealed class GuildSlashModule : ApplicationCommandModule<SlashCommandCont
     public string Where() => GuildDescription.Of(Context.Guild);
 }
 
+/// <summary>A command only a user installation offers, that reads <c>Context.Guild</c> (M2-13B).</summary>
+public sealed class UserInstallSlashModule : ApplicationCommandModule<SlashCommandContext>
+{
+    [SlashCommand("whereami", "Describes the guild", IntegrationTypes = [ApplicationIntegrationType.UserInstall])]
+    public string Where() => GuildDescription.Of(Context.Guild);
+}
+
 /// <summary>A user command of a Gateway bot that reads <c>Context.Guild</c>.</summary>
 public sealed class GuildUserModule : ApplicationCommandModule<UserCommandContext>
 {

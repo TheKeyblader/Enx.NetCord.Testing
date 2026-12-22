@@ -15,11 +15,20 @@ internal sealed partial class FakeDiscordState
     /// <summary>The interaction context of a DM with the bot (<c>BOT_DM</c>).</summary>
     private const int BotDmInteractionContext = 1;
 
+    /// <summary>The interaction context of a private channel other than the DM with the bot (<c>PRIVATE_CHANNEL</c>), a group DM in this fake.</summary>
+    private const int PrivateChannelInteractionContext = 2;
+
+    /// <summary>The <c>integration_types</c> value of a guild installation (<c>GUILD_INSTALL</c>).</summary>
+    private const int GuildInstallation = 0;
+
+    /// <summary>The <c>integration_types</c> value of a user installation (<c>USER_INSTALL</c>).</summary>
+    private const int UserInstallation = 1;
+
     /// <summary>
     /// Finds the command an invocation names among the commands visible where it is invoked, and checks the invocation against it. Visible:
-    /// the commands of the channel's guild, then the global ones a guild (context <c>GUILD</c>) or a DM with the bot (context <c>BOT_DM</c>,
-    /// and <c>dm_permission</c> not <see langword="false"/>) can use; of two commands of the same type and name, the guild's wins (UR-049).
-    /// Without any visible command, of any type, the command is ad hoc: <see langword="null"/>, only the structural checks apply.
+    /// the commands of the channel's guild while the bot is one of its members, then the global ones the place can use
+    /// (<see cref="IsGlobalCommandUsable"/>); of two commands of the same type and name, the guild's wins (UR-049). Without any visible command,
+    /// of any type, the command is ad hoc: <see langword="null"/>, only the structural checks apply.
     /// </summary>
     /// <param name="type">The command type (1, 2 or 3).</param>
     /// <param name="name">The command name.</param>
@@ -29,6 +38,7 @@ internal sealed partial class FakeDiscordState
     /// <param name="isAutocomplete">Whether the invocation is an autocompletion: required options may be missing, and the focused one must enable autocomplete.</param>
     /// <param name="channel">The channel the command is invoked in.</param>
     /// <param name="guild">The channel's guild, or <see langword="null"/> in a DM.</param>
+    /// <param name="place">The context and the installations of the channel and the request (ADR 0007, amendment 07D).</param>
     /// <returns>The registered command, or <see langword="null"/> for an ad hoc command.</returns>
     /// <exception cref="InvalidOperationException">The invocation does not match the visible commands.</exception>
     private CommandEntity? ResolveInvokedCommandUnderLock(
@@ -39,20 +49,20 @@ internal sealed partial class FakeDiscordState
         ImmutableArray<InteractionOptionInput> options,
         bool isAutocomplete,
         ChannelEntity channel,
-        GuildEntity? guild)
+        GuildEntity? guild,
+        InteractionPlace place)
     {
         var label = CommandLabel(type, name);
-        var registered = FindRegisteredCommandUnderLock(type, name, guild?.Id);
-        if (registered is { GuildId: null } && !IsGlobalCommandUsable(registered.Definition, guild is not null))
+        var ownGuildId = CommandGuildOf(guild, place);
+        var registered = FindRegisteredCommandUnderLock(type, name, ownGuildId);
+        if (registered is { GuildId: null } && !IsGlobalCommandUsable(registered.Definition, place))
         {
-            throw new InvalidOperationException(guild is null
-                ? $"The global {label} cannot be used in the DM channel {channel.Id}: its contexts {FormatContexts(registered.Definition)} do not include BOT_DM (1), or its dm_permission is false."
-                : $"The global {label} cannot be used in the guild {guild.Id}: its contexts {FormatContexts(registered.Definition)} do not include GUILD (0).");
+            throw new InvalidOperationException(UnusableGlobalCommandMessage(registered.Definition, label, channel, guild, place));
         }
 
         if (registered is null)
         {
-            var visible = VisibleCommandsUnderLock(guild);
+            var visible = VisibleCommandsUnderLock(ownGuildId, place);
             if (visible.Count == 0)
             {
                 // Ad hoc (ADR 0007, § 1): nothing is registered where the command is invoked.
@@ -77,23 +87,74 @@ internal sealed partial class FakeDiscordState
     /// The commands visible where an interaction is invoked, as a user would see them: the guild's own commands, then the usable global ones
     /// that no guild command of the same type and name hides, ordered by type then list order. Call only under the lock.
     /// </summary>
-    private List<CommandEntity> VisibleCommandsUnderLock(GuildEntity? guild)
+    private List<CommandEntity> VisibleCommandsUnderLock(ulong? ownGuildId, InteractionPlace place)
     {
-        List<CommandEntity> own = guild is null ? [] : [.. _commands.Values.Where(command => command.GuildId == guild.Id)];
+        List<CommandEntity> own = ownGuildId is { } guildId ? [.. _commands.Values.Where(command => command.GuildId == guildId)] : [];
         var global = _commands.Values.Where(command => command.GuildId is null
-            && IsGlobalCommandUsable(command.Definition, guild is not null)
+            && IsGlobalCommandUsable(command.Definition, place)
             && !own.Exists(o => o.Definition.Type == command.Definition.Type && string.Equals(o.Definition.Name, command.Definition.Name, StringComparison.Ordinal)));
         return [.. own.Concat(global).OrderBy(command => command.Definition.Type).ThenBy(command => command.GuildId is null).ThenBy(command => command.Ordinal)];
     }
 
     /// <summary>
-    /// Whether a global command can be used in a guild (context <c>GUILD</c>) or in a DM with the bot (context <c>BOT_DM</c> and the deprecated
-    /// <c>dm_permission</c>). The installation contexts (<c>integration_types</c>) are not read: the fake models a guild installation only (M2-13).
+    /// The guild whose own commands count in a place: the channel's while the bot is a member (a guild command left in the registry after the bot
+    /// left is neither visible nor resolved), otherwise none.
     /// </summary>
-    private static bool IsGlobalCommandUsable(CommandDefinition definition, bool inGuild)
-        => inGuild
-            ? definition.Contexts.Items.Contains(GuildInteractionContext)
-            : definition.Contexts.Items.Contains(BotDmInteractionContext) && definition.DmPermission;
+    private static ulong? CommandGuildOf(GuildEntity? guild, InteractionPlace place) => place.Owners.GuildInstall is null ? null : guild?.Id;
+
+    /// <summary>
+    /// Whether a global command can be used in a place: its <c>contexts</c> include the place's (with the deprecated <c>dm_permission</c> in the DM
+    /// with the bot) and its <c>integration_types</c> include an installation of the place (ADR 0007, amendment 07D, § 2).
+    /// </summary>
+    private static bool IsGlobalCommandUsable(CommandDefinition definition, InteractionPlace place)
+        => IsContextAllowed(definition, place.Context) && !NarrowOwners(place.Owners, definition).IsEmpty;
+
+    private static bool IsContextAllowed(CommandDefinition definition, int context)
+        => definition.Contexts.Items.Contains(context) && (context != BotDmInteractionContext || definition.DmPermission);
+
+    /// <summary>The installations of a place that a global command allows (<c>integration_types</c>).</summary>
+    private static InteractionOwners NarrowOwners(InteractionOwners owners, CommandDefinition definition)
+        => new(
+            definition.IntegrationTypes.Items.Contains(GuildInstallation) ? owners.GuildInstall : null,
+            definition.IntegrationTypes.Items.Contains(UserInstallation) ? owners.UserInstall : null);
+
+    /// <summary>
+    /// The installations written in the interaction of a command (ADR 0007, amendment 07D, § 2): every one of the place for an ad hoc command, the
+    /// guild installation alone for a guild command (hypothesis, UR-125), those its <c>integration_types</c> allow for a global one. Never
+    /// empty: <see cref="ResolveInvokedCommandUnderLock"/> refused such a command.
+    /// </summary>
+    private static InteractionOwners WrittenOwners(InteractionOwners owners, CommandEntity? command) => command switch
+    {
+        null => owners,
+        { GuildId: not null } => owners with { UserInstall = null },
+        _ => NarrowOwners(owners, command.Definition),
+    };
+
+    /// <summary>Says why a global command cannot be used in a place: its <c>contexts</c> first, then its <c>integration_types</c>.</summary>
+    private static string UnusableGlobalCommandMessage(
+        CommandDefinition definition, string label, ChannelEntity channel, GuildEntity? guild, InteractionPlace place)
+    {
+        if (!IsContextAllowed(definition, place.Context))
+        {
+            var contexts = FormatContexts(definition);
+            return place.Context switch
+            {
+                GuildInteractionContext => $"The global {label} cannot be used in the guild {guild?.Id}: its contexts {contexts} do not include GUILD (0).",
+                BotDmInteractionContext => $"The global {label} cannot be used in the DM channel {channel.Id}: its contexts {contexts} do not include BOT_DM (1), or its dm_permission is false.",
+                _ => $"The global {label} cannot be used in the group DM {channel.Id}: its contexts {contexts} do not include PRIVATE_CHANNEL (2).",
+            };
+        }
+
+        var types = $"[{string.Join(", ", definition.IntegrationTypes)}]";
+        if (place.Owners.GuildInstall is not null)
+        {
+            return $"The global {label} cannot be used without a user installation: its integration_types {types} do not include GUILD_INSTALL (0). "
+                + "Call WithUserInstall() on the request.";
+        }
+
+        var where = guild is null ? $"the group DM {channel.Id}" : $"the guild {guild.Id}, which the bot is not a member of";
+        return $"The global {label} cannot be used in {where}: its integration_types {types} do not include USER_INSTALL (1).";
+    }
 
     /// <summary>The options of the leaf a request names: the command, a subcommand, or a subcommand of a group.</summary>
     /// <exception cref="InvalidOperationException">The path names no leaf of the definition.</exception>

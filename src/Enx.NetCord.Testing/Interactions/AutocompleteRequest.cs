@@ -15,9 +15,13 @@ internal sealed class AutocompleteRequest : InteractionRequest
     {
         _input = input;
         WithLocale(locale);
+        if (input.UserInstall)
+        {
+            WithUserInstall();
+        }
     }
 
     /// <inheritdoc />
     internal override InteractionCreation Create(FakeDiscordState state, InteractionDelivery delivery)
-        => state.CreateSlashCommandInteraction(_input with { Locale = Locale, Delivery = delivery });
+        => state.CreateSlashCommandInteraction(_input with { Locale = Locale, Delivery = delivery, UserInstall = UserInstall });
 }

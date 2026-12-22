@@ -22,7 +22,7 @@ public sealed class SlashCommandValidationTests
     }
 
     /// <summary>Runs a request that must be refused, and checks that nothing reached the handler, the state's flow or the journal.</summary>
-    private static async Task<InvalidOperationException> RefusedAsync(FakeDiscord discord, Func<FakeDiscordInteractions, SlashCommandRequest> request)
+    private static async Task<InvalidOperationException> RefusedAsync(FakeDiscord discord, Func<FakeDiscordInteractions, InteractionRequest> request)
     {
         var built = request(discord.Interactions);
         using var subscription = discord.State.SubscribeGateway();
@@ -110,8 +110,14 @@ public sealed class SlashCommandValidationTests
         var lobby = guild.Category("Lobby");
         var forum = guild.ForumChannel("ideas");
 
-        await RefusedAsync(discord, i => i.SlashCommand("ping", alice, lobby.Id));
-        await RefusedAsync(discord, i => i.SlashCommand("ping", alice, forum.Id));
+        var refusals = new[]
+        {
+            await RefusedAsync(discord, i => i.SlashCommand("ping", alice, lobby.Id)),
+            await RefusedAsync(discord, i => i.SlashCommand("ping", alice, forum.Id)),
+            await RefusedAsync(discord, i => i.ModalSubmit("form", alice, lobby.Id)),
+        };
+
+        Assert.All(refusals, refusal => Assert.Contains("an interaction can only happen where messages can be sent", refusal.Message, StringComparison.Ordinal));
     }
 
     [Fact]
