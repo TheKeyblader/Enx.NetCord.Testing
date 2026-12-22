@@ -6,8 +6,9 @@ using Xunit;
 namespace Enx.NetCord.Testing.Tests.Gateway;
 
 /// <summary>
-/// M3-07: the voice states of members other than the bot, as a session receives them. No public API puts them in voice yet: the state operation is
-/// called directly. The orders are hypotheses (UR-144).
+/// M3-07: the voice states of members other than the bot, as a session receives them. The seed puts them in voice (M3-07B; its gestures one by
+/// one: <c>SeedVoiceGatewayTests</c>); only the tests of <c>SetVoiceState</c> itself, the operation behind opcode 4, call the state. The orders are
+/// hypotheses (UR-144).
 /// </summary>
 public sealed class VoiceStateThirdPartyTests
 {
@@ -27,12 +28,12 @@ public sealed class VoiceStateThirdPartyTests
         using var client = await StartAsync(discord);
         var events = Observe(client);
 
-        Assert.Equal(StateFailureKind.UnknownGuild, Join(discord, 42, alice, voice).Failure.Kind);
-        Assert.Equal(StateFailureKind.UnknownMember, Join(discord, guild.Id, stranger, voice).Failure.Kind);
-        Assert.Equal(StateFailureKind.UnknownChannel, Join(discord, guild.Id, alice, 42).Failure.Kind);
-        Assert.Equal(StateFailureKind.UnknownChannel, Join(discord, guild.Id, alice, elsewhere.VoiceChannel("other").Id).Failure.Kind);
-        Assert.Equal(StateFailureKind.CannotExecuteOnChannelType, Join(discord, guild.Id, alice, guild.TextChannel("general").Id).Failure.Kind);
-        Assert.False(Join(discord, guild.Id, alice, channelId: null).Value);
+        Assert.Equal(StateFailureKind.UnknownGuild, SetVoiceState(discord, 42, alice, voice).Failure.Kind);
+        Assert.Equal(StateFailureKind.UnknownMember, SetVoiceState(discord, guild.Id, stranger, voice).Failure.Kind);
+        Assert.Equal(StateFailureKind.UnknownChannel, SetVoiceState(discord, guild.Id, alice, 42).Failure.Kind);
+        Assert.Equal(StateFailureKind.UnknownChannel, SetVoiceState(discord, guild.Id, alice, elsewhere.VoiceChannel("other").Id).Failure.Kind);
+        Assert.Equal(StateFailureKind.CannotExecuteOnChannelType, SetVoiceState(discord, guild.Id, alice, guild.TextChannel("general").Id).Failure.Kind);
+        Assert.False(SetVoiceState(discord, guild.Id, alice, channelId: null).Value);
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Empty(events);
@@ -41,10 +42,14 @@ public sealed class VoiceStateThirdPartyTests
     [Fact, Parity("VOICE_STATE_UPDATE")]
     public async Task VoiceStateUpdate_MemberMutedByTheGuild_CarriesTheMuteOfTheMembership()
     {
+        // Muted in an earlier stay: the mute comes back with the member (hypothesis, UR-152).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
+        var lounge = guild.VoiceChannel("lounge");
         var alice = guild.Member("alice");
-        discord.State.UpdateGuildMember(StateCaller.Fixture, new UpdateMemberInput(guild.Id, alice) { Mute = true }).ValueOrThrow();
+        lounge.Join(alice);
+        guild.SetMemberMute(alice, true);
+        lounge.Leave(alice);
         using var client = await StartAsync(discord);
         VoiceState? received = null;
         client.VoiceStateUpdate += state =>
@@ -53,7 +58,7 @@ public sealed class VoiceStateThirdPartyTests
             return default;
         };
 
-        Join(discord, guild.Id, alice, guild.VoiceChannel("lounge").Id).ValueOrThrow();
+        lounge.Join(alice);
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal((alice, true, false, false), (received!.UserId, received.IsMuted, received.IsDeafened, received.IsSelfMuted));
@@ -70,9 +75,9 @@ public sealed class VoiceStateThirdPartyTests
         using var client = await StartAsync(discord);
         var events = Observe(client);
 
-        Assert.True(Join(discord, guild.Id, alice, voice, "first").Value);
-        Assert.False(Join(discord, guild.Id, alice, voice, "first").Value);
-        Assert.True(Join(discord, guild.Id, alice, voice, "second").Value);
+        Assert.True(SetVoiceState(discord, guild.Id, alice, voice, "first").Value);
+        Assert.False(SetVoiceState(discord, guild.Id, alice, voice, "first").Value);
+        Assert.True(SetVoiceState(discord, guild.Id, alice, voice, "second").Value);
         discord.State.EndVoiceStatesOfSession("first"); // it no longer holds the voice state
         await discord.Gateway.FlushAsync(Ct);
 
@@ -88,7 +93,7 @@ public sealed class VoiceStateThirdPartyTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
-        Join(discord, guild.Id, alice, guild.VoiceChannel("lounge").Id).ValueOrThrow();
+        guild.VoiceChannel("lounge").Join(alice);
         using var client = await StartAsync(discord);
         Assert.Contains(alice, client.Cache.Guilds[guild.Id].VoiceStates.Keys);
         var events = Observe(client);
@@ -108,17 +113,17 @@ public sealed class VoiceStateThirdPartyTests
         var alice = guild.Member("alice");
         var bob = guild.Member("bob");
         var carol = guild.Member("carol");
-        var lounge = guild.VoiceChannel("lounge").Id;
-        Join(discord, guild.Id, bob, lounge).ValueOrThrow();
-        Join(discord, guild.Id, alice, lounge).ValueOrThrow();
-        Join(discord, guild.Id, carol, guild.VoiceChannel("elsewhere").Id).ValueOrThrow();
+        var lounge = guild.VoiceChannel("lounge");
+        lounge.Join(bob);
+        lounge.Join(alice);
+        guild.VoiceChannel("elsewhere").Join(carol);
         using var client = await StartAsync(discord);
         var events = Observe(client);
 
-        await client.Rest.DeleteChannelAsync(lounge, cancellationToken: Ct);
+        await client.Rest.DeleteChannelAsync(lounge.Id, cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);
 
-        Assert.Equal([$"deleted {lounge}", $"voice {alice} ", $"voice {bob} "], events);
+        Assert.Equal([$"deleted {lounge.Id}", $"voice {alice} ", $"voice {bob} "], events);
         Assert.Equal([carol], client.Cache.Guilds[guild.Id].VoiceStates.Keys);
     }
 
@@ -137,7 +142,7 @@ public sealed class VoiceStateThirdPartyTests
             guild.Member($"user{i}");
         }
 
-        Join(discord, guild.Id, alice, guild.VoiceChannel("lounge").Id).ValueOrThrow();
+        guild.VoiceChannel("lounge").Join(alice);
 
         using var client = await StartAsync(discord, intents);
 
@@ -149,7 +154,7 @@ public sealed class VoiceStateThirdPartyTests
         Assert.True(!large || cached.Users.Count == 2); // the bot and alice only
     }
 
-    private static StateResult<bool> Join(FakeDiscord discord, ulong guildId, ulong userId, ulong? channelId, string session = "third-party")
+    private static StateResult<bool> SetVoiceState(FakeDiscord discord, ulong guildId, ulong userId, ulong? channelId, string session = "third-party")
         => discord.State.SetVoiceState(StateCaller.Fixture, new SetVoiceStateInput(guildId, userId, channelId, SelfMute: false, SelfDeaf: false, session));
 
     private static async Task<GatewayClient> StartAsync(FakeDiscord discord, GatewayIntents intents = Intents)
