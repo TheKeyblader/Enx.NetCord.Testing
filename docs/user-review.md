@@ -1538,6 +1538,32 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `FakeDiscordInteractions.DispatchAsync`, XML docs, tests cités.
 - **Réponse** : _(à remplir)_
 
+### UR-131 — API du harnais Services : client connecté, commandes texte, dispatch (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-ADR-08B, amendement 08B de l'[ADR 0008](adr/0008-services-harness.md) (« Proposé »)
+- **Concerne** : `services:text-commands`, `services:application-commands`, `services:component-interactions`, `message-content` ; M3-09
+- **Hypothèse / décision** :
+  1. `ConnectGateway(configuration)` sur le builder : `BuildAsync` démarre le client et attend qu'il soit prêt. `AddCommands(service, prefix)` demande aussi la connexion ; le préfixe est une chaîne ou la fonction du bot ; un seul service par harnais.
+  2. `WaitForCommandAsync(messageId)` attend l'exécution, relance l'exception du module et lève si aucune commande n'a été exécutée, avec la raison. La réponse du bot se lit dans `discord.Recorded`.
+  3. Intents : sans configuration, le harnais demande `AllNonPrivileged | MessageContent` dès qu'il a des commandes texte, pour que `AddCommands(commands, "!")` suffise. Une configuration passée n'est jamais modifiée. Autre choix : ne jamais ajouter l'intent, plus fidèle, mais le premier test échoue toujours.
+  4. Sur un harnais connecté, `bot.ExecuteAsync(request)` passe par `INTERACTION_CREATE` au lieu de l'exécution directe, sans API de plus. `Interaction.Guild` vient alors du cache du client. Autre choix : une méthode dédiée.
+  5. Les trois assertions de l'amendement 12C sont étendues à `TextCommandResult`, décidées dans 08B plutôt que dans l'ADR 0012.
+- **Écartés** : `bot.StartAsync()`, un client fourni par le test, une lecture rendant `null`, `params string[]`, un préfixe « mention » intégré, des `Replies` dans le résultat.
+- **Si différent** : nouvel amendement avant M3-09, ou correction de M3-09 si elle est livrée.
+- **Réponse** : _(à remplir)_ — si validé tel quel : M3-ADR-08B-ACC passe 08B à « Accepté ».
+
+### UR-132 — Routes de guilde : corps mal formé jugé avant l'accès (`décision`, `test-manuel`, étend UR-001 et UR-019)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-05I, amendement 05I de l'[ADR 0005](adr/0005-rest-routing-and-pipeline.md) (« Proposé »)
+- **Concerne** : `errors.md` `10004`, `50001`, `50035`, `10013`, `10007` ; `rest.md`, routes sous `/guilds/{guild_id}` ; PAR-ERR-03C, PAR-ERR-03D
+- **Hypothèse / décision** : `/guilds/{guild_id}` juge l'accès d'abord (observé, UR-001 9.a, 9.b). Toute sous-ressource `/guilds/{guild_id}/…` juge le corps d'abord : observé sur `POST …/channels` (UR-001 9.c) et `PATCH …/members/{user_id}` (UR-019), extrapolé ailleurs. La forme des ID du chemin et de la query précède l'accès partout, et son `50035` est rendu seul, sans les erreurs du corps (hypothèse).
+- **Procédure** (étape 10 d'UR-001, `$G2` sans le bot) : (1) `POST /guilds/$G2/roles` `{"color":"x"}` ; (2) `POST /guilds/$G2/bulk-ban` `{}` ; (3) `PATCH /guilds/$G2/channels` `[{"id":"x"}]` ; (4) `PATCH /guilds/$G2/roles/1` `{"color":"x"}` ; (5) `PUT /guilds/$G2/bans/1` `{"delete_message_seconds":-1}` ; (6) `GET /guilds/$G2/members?limit=abc`, puis `GET /guilds/$G2?with_counts=x` ; (7) `PATCH /guilds/$G1/roles/abc` `{"color":"x"}` ; (8) `PATCH /guilds/$G1/members/$OtherBot` `{"nick":5}`, `$OtherBot` existant mais non membre ; (9) `PUT` et `DELETE /guilds/$G2/members/1`, `PUT /guilds/$G2/bans/1` `{}`.
+- **Résultat attendu** : 1 à 6 ⇒ 400 `50035` ; 7 ⇒ 400 `50035` sur `role_id` seul, sans `color` ; 8 ⇒ 400 `50035` avant `10007` ; 9 ⇒ refus d'accès (`10004` ou `50001`), pas `10013`.
+- **Si différent** : inverser la liaison de la route concernée ; un autre critère demande un amendement court ; si 7 réunit les deux erreurs, l'étape du pipeline transmet les siennes au validateur.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
