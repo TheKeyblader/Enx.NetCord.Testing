@@ -293,8 +293,8 @@ la retrouve par filtrage de type (`switch` sur l'instance), sans réflexion :
 
 Tout autre résultat : `null`. Elle devient l'`InnerException` de toute assertion qui échoue sur ce résultat
 (`ShouldHaveSucceeded`, `ShouldHaveFailed<TFailResult>` d'un autre type). M3-09 ajoutera
-`CommandTypeReaderExceptionResult` et `CommandTypeParserExceptionResult` (`NetCord.Services.Commands`) avec
-les commandes texte (« Assertions sur `TextCommandResult` »).
+`CommandTypeReaderExceptionResult` (`NetCord.Services.Commands`) avec les commandes texte (« Assertions sur
+`TextCommandResult` »).
 
 ### Message d'échec (`ServiceExecutionAssertionMessage.Build`)
 
@@ -350,12 +350,11 @@ La remarque de `ServiceExecutionResult.Execution` renvoie à `ShouldHaveSucceede
 
 Décision et signatures publiques :
 [amendement 08B de l'ADR 0008](../adr/0008-services-harness.md#amendement-08b--client-connecté-commandes-texte-interaction-par-dispatch)
-(proposé ; choix révisables consignés par l'orchestrateur dans `user-review.md`). Dépend de M3-08 pour la
-voie par dispatch : `request.DispatchAsync` se lit dans [`interactions.md`](interactions.md) tel que livré ; si
-sa forme diffère de ce qui est supposé ici (terminal sans handler, qui rend la photographie
-`InteractionResult`), l'implementer adapte et note l'écart ici ; s'il change la décision, il le signale dans
-« Tâches à créer ». Le cœur ne change pas : tout passe par son API publique (`CreateGatewayClient(configuration)`,
-`Gateway.FlushAsync`, `Gateway.WaitForReadyAsync`, `Interactions.GetResult`, `request.DispatchAsync`).
+(proposé ; choix révisables consignés par l'orchestrateur dans `user-review.md`). La voie par dispatch compose
+`request.DispatchAsync(ct)`, livré par M3-08 : un terminal sans handler ni options, qui rend la photographie
+`InteractionResult` ([`interactions.md`](interactions.md), « Voie Gateway »). Le cœur ne change pas : tout passe
+par son API publique (`CreateGatewayClient(configuration)`, `Gateway.FlushAsync`, `Gateway.WaitForReadyAsync`,
+`Interactions.GetResult`, `request.DispatchAsync`).
 
 ### Seams vérifiés (`netcord` @ `92e737c`)
 
@@ -364,8 +363,9 @@ sa forme diffère de ce qui est supposé ici (terminal sans handler, qui rend la
 | `CommandService<TContext>.ExecuteAsync(ReadOnlyMemory<char> command, TContext, IServiceProvider?)` | texte **sans** préfixe ; rend `ValueTask<IExecutionResult>` et attrape toute exception en `ExecutionExceptionResult` ; nom inconnu ⇒ `NotFoundResult.Command` ; la surcharge `(int prefixLength, …)` lit `context.Message.Content` |
 | `ICommandContext.Message`, `CommandContext(Message, GatewayClient)`, `BaseCommandContext(Message)` | `Guild` et `Channel` du contexte viennent du cache du client (`Message.Guild`, `Message.Channel`) : vides sans client connecté |
 | `GatewayClient.MessageCreate`, `InteractionCreate` | events `Func<T, ValueTask>` ; NetCord appelle les handlers de façon synchrone, dans l'ordre d'abonnement, **avant** de relire le WebSocket ; une exception levée ou portée par la tâche est journalisée, jamais propagée |
-| `CommandHandler` de `NetCord.Hosting.Services` (non référencé, modèle du préfixe) | un scope, puis le préfixe : `Prefix` ⇒ `!message.Author.IsBot && message.Content.StartsWith(prefix)` ; `GetPrefixLengthAsync(message, client, services)` négatif ⇒ ignoré ; texte = `message.Content.AsMemory(prefixLength)` ; ne s'abonne qu'à `MESSAGE_CREATE` |
-| `CommandTypeReaderExceptionResult`, `CommandTypeParserExceptionResult` | des `IFailResult` qui portent une `Exception` sans être des `IExceptionResult` ; l'échec d'un `CommandTypeParser` est converti par `ToTypeReaderResult` en `CommandTypeReaderFailResult` simple (à vérifier par un test : son exception n'atteindrait alors pas `Execution`) |
+| `CommandHandler` et `CommandServiceOptions<TContext>` de `NetCord.Hosting.Services` (non référencés, modèle du préfixe) | un scope, puis le texte de la commande, par **une** des quatre options : `Prefix` ⇒ `!message.Author.IsBot && message.Content.StartsWith(prefix)` ; `Prefixes` ⇒ la même règle, premier préfixe qui correspond ; `GetPrefixLengthAsync(message, client, services)` (provider **non nul**) négatif ⇒ ignoré, texte = `message.Content.AsMemory(prefixLength)` ; `GetCommandTextAsync` ⇒ le texte lui-même, `null` ⇒ ignoré. Puis `PreExecutionHandler` avant l'exécution, `ResultHandler` après. Ne s'abonne qu'à `MESSAGE_CREATE` |
+| `CommandTypeReaderExceptionResult` | un `IFailResult` qui porte une `Exception` sans être un `IExceptionResult` : il atteint `Execution` |
+| `CommandTypeParserFailResult`, `CommandTypeParserExceptionResult` | n'atteignent **jamais** `Execution` : `ToTypeReaderResult`, `internal sealed`, les convertit en `CommandTypeReaderFailResult` qui ne garde que le message ; l'exception d'un `CommandTypeParser` est donc perdue par NetCord (rien à retrouver) |
 | `GatewayClientConfiguration.Intents` | nullable, défaut `AllNonPrivileged` (sans `MessageContent`) ; `StartAsync(presence?, ct)`, `CloseAsync(status = NormalClosure, …)` |
 
 ### Fichiers et types
@@ -374,7 +374,7 @@ sa forme diffère de ce qui est supposé ici (terminal sans handler, qui rend la
 | --- | --- |
 | `FakeDiscordServicesBuilder.cs` | `ConnectGateway`, quatre `AddCommands` ; le transport devient un champ (`Gateway` dès `ConnectGateway` ou `AddCommands`) au lieu de `_registrations[0].Transport` |
 | `FakeDiscordServices.cs` | `WaitForCommandAsync` ; `ExecuteAsync` par dispatch quand le client est connecté ; `DisposeAsync` ferme la session ; garde le `FakeDiscord` |
-| `TextCommandResult.cs` | public, `sealed`, constructeur interne : `MessageId`, `Execution` |
+| `TextCommandResult.cs` | public, `sealed`, namespace `Enx.NetCord.Testing.Services` (comme `ServiceExecutionResult`), constructeur interne : `MessageId`, `Execution` |
 | `Assertions/TextCommandResultAssertions.cs` | public, statique, namespace `Enx.NetCord.Testing` : les trois surcharges |
 | `Internal/TextCommandRegistration.cs` | le service de commandes texte : `Description`, préfixe (chaîne ou fonction), délégué d'exécution `(Message, GatewayClient, IServiceProvider?, ReadOnlyMemory<char>) → ValueTask<IExecutionResult>` qui ferme sur le service typé et la fabrique de contexte |
 | `Internal/ExecutionJournal.cs` | issues par ID (message, ou interaction dispatchée) : `Running(Task)`, `Ignored(raison)`, `Completed(IExecutionResult)`, `Threw(ExceptionDispatchInfo)` ; **verrou feuille** (`Lock`) sous lequel rien n'est appelé |
@@ -382,8 +382,10 @@ sa forme diffère de ce qui est supposé ici (terminal sans handler, qui rend la
 
 ### Builder
 
-- **`ConnectGateway(configuration = null)`** : `ThrowIfBuilt` ; fixe le transport `Gateway` ; le dernier appel
-  l'emporte. Harnais `Http` (service déjà ajouté, ou ajouté ensuite) : l'`InvalidOperationException` de
+- **`ConnectGateway(configuration = null)`** : `ThrowIfBuilt` ; fixe le transport `Gateway`, demande la
+  connexion et pose la configuration ; le dernier appel l'emporte (un `ConnectGateway()` après un
+  `ConnectGateway(config)` revient aux défauts). Deux champs distincts : « connexion demandée » et
+  « configuration donnée ». Harnais `Http` (service déjà ajouté, ou ajouté ensuite) : l'`InvalidOperationException` de
   transport existante (« Create one harness per transport »), où « the gateway connection » nomme ce qui exige
   le transport `Gateway`.
 - **`AddCommands`**, quatre surcharges (préfixe chaîne ou fonction, contexte reconnu ou fabrique en dernier
@@ -393,8 +395,13 @@ sa forme diffère de ce qui est supposé ici (terminal sans handler, qui rend la
   autre type ⇒ `NotSupportedException` qui nomme les surcharges à fabrique. Second service ⇒
   `InvalidOperationException` « The harness already has a text command service ({description}); a harness
   runs one. Create another harness for another service. ». Fixe le transport `Gateway` et demande la
-  connexion. Le service compte pour « au moins un service » de `BuildAsync`, dont le message cite aussi
-  `AddCommands`.
+  connexion **sans toucher à la configuration** : `ConnectGateway(config).AddCommands(…)` et
+  `AddCommands(…).ConnectGateway(config)` connectent tous deux avec `config`. Le service compte pour « au moins
+  un service » de `BuildAsync`, dont le message cite aussi `AddCommands`.
+- **Provider du préfixe et de la fabrique** : celui du scope de l'exécution, `null` sans `UseServices` (comme
+  les fabriques de contexte livrées). NetCord.Hosting le type non nul : le bot qui passe sa fonction de
+  production telle quelle (`IServiceProvider` non annoté nul) reçoit l'avertissement de nullabilité du
+  compilateur et, sans `UseServices`, un `null` à l'exécution ; la XML doc de la surcharge le dit.
 - **`BuildAsync`**, dans l'ordre :
   1. `ThrowIfBuilt`, « aucun service » (inchangé).
   2. Configuration effective. Aucune configuration donnée (pas d'appel, ou `null`) : `new
@@ -488,8 +495,31 @@ construction, il l'explique à la lecture.
   tels quels : aucun service n'est appelé.
 - Ce qui change pour le module : `Interaction.Guild` est l'instance du **cache du client** (forme de ses
   intents), non la projection de l'exécution directe ; la réponse passe toujours par la route de callback.
+- **Annulation** (comportement de `DispatchAsync`, M3-08). Avant le commit, rien n'est créé. Pendant l'attente
+  (celle de `DispatchAsync` ou celle de la tâche d'un module suspendu), l'interaction **existe déjà** et le
+  module peut continuer : `ExecuteAsync` laisse sortir l'`OperationCanceledException`, qui nomme l'ID de
+  l'interaction, sans retirer l'entrée du journal ; l'issue du module reste **non lue** (son exception n'est
+  relancée nulle part). Le test qui veut la suite lit `discord.Interactions.GetResult(id)` ou `WaitForAsync`.
+- **Autre client prêt sur le même shard** (un client du test, un second harnais connecté) : il reçoit aussi
+  l'interaction. S'il répond le premier, le module du harnais reçoit `40060` à son callback : une
+  `RestException` qu'`ExecuteAsync` relance comme toute exception du module, et le refus figure dans
+  `RejectedCallbacks` de la photographie. Le harnais ne le détecte ni ne l'empêche ; sa XML doc le signale.
+- **Appel depuis un handler Gateway : non pris en charge**, comme `DispatchAsync` et `FlushAsync`
+  ([`interactions.md`](interactions.md), « Voie Gateway ») : bloquer sur `bot.ExecuteAsync` avant la première
+  suspension du handler ne rend jamais la main, l'attendre suspend le handler que le dispatch englobant
+  n'attend plus. À écrire dans les `<remarks>` d'`ExecuteAsync` (harnais connecté), comme pour
+  `WaitForCommandAsync`.
 - Limite : une interaction que le test dispatche lui-même (`request.DispatchAsync` sans le harnais) atteint
   aussi le handler du harnais ; son issue reste dans le journal, son exception n'est relancée nulle part.
+
+### Limites assumées (hors M3-09)
+
+- `GetCommandTextAsync` de NetCord.Hosting (le bot rend le texte de la commande, pas une longueur) : pas de
+  surcharge ; un tel bot passe une fonction de préfixe équivalente, ou attend M5.
+- `PreExecutionHandler` et `ResultHandler` de NetCord.Hosting ne sont pas appelés : le harnais exécute le
+  service, pas le `CommandHandler` ; ils viennent avec le Hosting (M5).
+- Un service de commandes texte par harnais ; pas de `ShardedGatewayClient` ; `MESSAGE_UPDATE` n'exécute rien ;
+  une exception que le test ne lit pas (message jamais passé à `WaitForCommandAsync`) reste muette.
 
 ### Libération
 
@@ -509,8 +539,9 @@ public static TFailResult ShouldHaveFailed<TFailResult>(this TextCommandResult r
 Règles, déroulement et note de « Assertions sur `ServiceExecutionResult` », à trois différences près : la
 phrase commence par « Expected the command of message `<id>` to … » ; le bloc n'a pas de ligne `Interaction:` ;
 `ShouldHaveSucceeded` ne rend rien. `ServiceExecutionAssertionMessage` sert les deux classes (sujet et ligne
-d'interaction en paramètres) ; `CarriedException` gagne `CommandTypeReaderExceptionResult` et
-`CommandTypeParserExceptionResult` (`NetCord.Services.Commands`).
+d'interaction en paramètres) ; `CarriedException` gagne `CommandTypeReaderExceptionResult`
+(`NetCord.Services.Commands`), seul résultat des commandes texte qui porte une exception jusqu'à `Execution`
+(« Seams vérifiés » : celle d'un `CommandTypeParser` est réduite à son message par NetCord).
 
 ### Tests attendus
 
@@ -533,7 +564,10 @@ d'interaction en paramètres) ; `CarriedException` gagne `CommandTypeReaderExcep
 - connexion : prêt au retour de `BuildAsync`, configuration du test non modifiée, session terminée par
   `DisposeAsync` (close 1000 dans le journal des frames), libération dans le mauvais ordre sans exception ;
 - dispatch : les tests d'exécution du harnais rejoués sur un harnais connecté (commande, autocomplétion,
-  composant, modal, exception relancée, aucun service, module suspendu), `Interaction.Guild` du cache ;
+  composant, modal, exception relancée, aucun service, module suspendu), `Interaction.Guild` du cache ; jeton
+  annulé pendant qu'un module est suspendu (l'exception nomme l'ID, l'interaction reste lisible) ; second
+  client prêt qui répond le premier (`40060` relancé, `RejectedCallbacks`) ; `AddCommands` avant et après
+  `ConnectGateway(config)` (la configuration du test est celle du client) ;
 - assertions : les cas de `ServiceExecutionResultAssertionsTests` transposés.
 
 ### Suites de la tâche

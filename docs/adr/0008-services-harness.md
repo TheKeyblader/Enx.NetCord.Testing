@@ -338,55 +338,50 @@ Un test avec un service injecté enchaîne de même `UseServices(provider)`, `Ad
 
 - **Statut** : Proposé
 - **Date** : 2026-12-22
-- **Tâche** : M3-ADR-08B (suite : M3-09) ; « § N » désigne une section de l'ADR ; la lettre suit la
-  tâche, il n'y a pas d'amendement 08A
+- **Tâche** : M3-ADR-08B (suite : M3-09) ; « § N » : section de l'ADR ; pas d'amendement 08A
 
 ### Contexte
 
 Le § 2 laisse le client du harnais non démarré, le § 5 renvoie les commandes texte à la Gateway.
 L'[ADR 0009](0009-gateway-fake.md) (§ 7, § 9, § 11) fournit la fabrique à configuration, les barrières
-et le terminal `DispatchAsync` ; M3-04 applique `MESSAGE_CONTENT`. Seams vérifiés (`netcord` @
-`92e737c`) : `CommandService<TContext>.ExecuteAsync` attrape toute exception ; le préfixe n'existe que
-dans `NetCord.Hosting.Services` ; NetCord attrape et journalise l'exception d'un handler Gateway.
+et `DispatchAsync`. Seams (`netcord` @ `92e737c`) : `CommandService<TContext>.ExecuteAsync` attrape
+toute exception ; le préfixe n'existe que dans `NetCord.Hosting.Services`.
 
 ### Options
 
 *Démarrage* : **une option du builder**, harnais prêt au retour de `BuildAsync` ; `bot.StartAsync()`
 (un état à contrôler à chaque appel) ; un client du test (rejeté au § 2). *Lecture d'une commande* :
-`FlushAsync` puis une lecture rendant `null` pour un message ignoré (un `null` passe `is not
-IFailResult`, un module suspendu échappe à la barrière) ; **un terminal qui porte la barrière et lève
-quand rien n'a été exécuté**.
+`FlushAsync` puis une lecture rendant `null` (un `null` passe `is not IFailResult`, un module suspendu
+échappe à la barrière) ; **un terminal qui porte la barrière et lève quand rien n'a été exécuté**.
 
 ### Décision
 
 1. **Client connecté (§ 2).** Avec `ConnectGateway(configuration)`, `BuildAsync` crée le client par
    `discord.CreateGatewayClient(configuration)` (ADR 0009, § 9), le démarre et attend
-   `WaitForReadyAsync` **avant** d'enregistrer les commandes : au retour, session prête et cache
-   rempli. Les intents de la configuration du bot ne sont jamais modifiés ; sans configuration, les
-   défauts de NetCord, plus `MessageContent` si le harnais a des commandes texte. `DisposeAsync` ferme
-   la session puis libère le client. Refusé sur un harnais `Http` ; sans cet appel ni commandes
-   texte, rien ne change. *Rejeté* : connecter toujours ; exposer le client.
-2. **Commandes texte (§ 5).** `AddCommands` inscrit **un** `CommandService<TContext>` par harnais et
-   implique `ConnectGateway()`. C'est un service du transport `Gateway` : il le fixe, ou est refusé
-   sur un harnais `Http` (§ 2 inchangé). À chaque `MESSAGE_CREATE` reçu : préfixe, scope (§ 2),
-   contexte (`CommandContext`, ou une fabrique), exécution. Des intents sans `GuildMessages` ni
-   `DirectMessages` font échouer `BuildAsync`.
-3. **Préfixe** : une chaîne, ou la fonction que le bot donne à `GetPrefixLengthAsync` de
-   NetCord.Hosting (longueur, négative si le message n'est pas une commande) : mention du bot,
-   plusieurs préfixes et préfixe par guilde passent par elle. Avec une chaîne, le message d'un bot est
-   ignoré, comme dans NetCord.Hosting. *Rejeté* : `params string[]`, un préfixe « mention » intégré
-   (le harnais testerait sa règle, pas celle du bot).
+   `WaitForReadyAsync` **avant** d'enregistrer les commandes ; `DisposeAsync` ferme la session puis
+   libère le client. La configuration du bot n'est jamais modifiée ; sans configuration, les défauts
+   de NetCord, plus `MessageContent` si le harnais a des commandes texte. Refusé sur un harnais
+   `Http`. *Rejeté* : connecter toujours ; exposer le client.
+2. **Commandes texte (§ 5).** `AddCommands` inscrit **un** `CommandService<TContext>` par harnais,
+   service du transport `Gateway` (§ 2 inchangé). Il demande la connexion **sans remplacer** la
+   configuration donnée à `ConnectGateway`, quel que soit l'ordre des appels. À chaque
+   `MESSAGE_CREATE` : préfixe, scope (§ 2), contexte (`CommandContext`, ou une fabrique), exécution.
+3. **Préfixe** : une chaîne (le `Prefix` de NetCord.Hosting, qui ignore le message d'un bot), ou la
+   fonction de son `GetPrefixLengthAsync` : `Prefixes`, mention du bot et préfixe par guilde passent
+   par elle. Écart de signature assumé : le provider est celui du harnais, **nul** sans
+   `UseServices`, comme pour ses fabriques de contexte (§ 3). *Rejeté* : `params string[]`, un
+   préfixe « mention » intégré (le harnais testerait sa règle, pas celle du bot).
 4. **Lecture : `WaitForCommandAsync(messageId)`.** Elle attend le repos de la Gateway, puis la fin de
    l'exécution de ce message si le module s'est suspendu, sans délai ni sondage. Règles du § 4 :
    `IFailResult` rendu ; exception du module, du préfixe ou de la fabrique **relancée ici**. Aucune
-   commande exécutée (message jamais reçu, auteur bot, préfixe absent) : `InvalidOperationException`
-   qui dit pourquoi, dont « contenu reçu vide : le client n'a pas demandé `MessageContent` ». La
-   réponse du bot, message ordinaire, se lit dans `discord.Recorded`. *Rejeté* : des `Replies` dans le
-   résultat (rien ne rattache sûrement une requête à une exécution).
+   commande exécutée (message non reçu, auteur bot, préfixe absent, contenu vide faute de
+   `MessageContent`) : `InvalidOperationException` qui dit pourquoi. La réponse du bot se lit dans
+   `discord.Recorded`. *Rejeté* : des `Replies` dans le résultat (rien ne rattache sûrement une
+   requête à une exécution).
 5. **Interaction par dispatch : aucune API de plus.** Sur un harnais connecté, `bot.ExecuteAsync(request)`
    compose `request.DispatchAsync` au lieu de l'exécution directe : NetCord construit l'interaction
    sur le cache réel du client, le harnais la route (§ 4) et rend le même `ServiceExecutionResult`,
-   exception relancée. La connexion choisit la voie.
+   exception relancée. Il en hérite les règles, dont l'interdiction d'appel depuis un handler Gateway.
 6. **Assertions.** Les trois méthodes de l'amendement 12C de l'[ADR 0012](0012-agnostic-assertions.md)
    gagnent une surcharge sur `TextCommandResult`, mêmes règles ; `ShouldHaveSucceeded` n'y rend rien.
 
@@ -400,13 +395,11 @@ public FakeDiscordServicesBuilder AddCommands<TContext>(CommandService<TContext>
 public FakeDiscordServicesBuilder AddCommands<TContext>(CommandService<TContext> service,
     Func<Message, GatewayClient, IServiceProvider?, ValueTask<int>> getPrefixLength) where TContext : ICommandContext;
 // Custom context: both overloads also take a last Func<Message, GatewayClient, IServiceProvider?, TContext> createContext.
-
 // FakeDiscordServices
 /// <summary>Waits for the Gateway to be idle and for the command of this message to end, then returns NetCord's result.</summary>
 /// <exception cref="InvalidOperationException">No command was run for the message; the exception says why.</exception>
 /// <remarks>An exception thrown by the module is rethrown unchanged. Do not call from a gateway handler.</remarks>
 public Task<TextCommandResult> WaitForCommandAsync(ulong messageId, CancellationToken cancellationToken = default);
-
 /// <summary>NetCord's verdict for one message: Execution is a success or an IFailResult, never an IExceptionResult.</summary>
 public sealed class TextCommandResult { public ulong MessageId { get; } public IExecutionResult Execution { get; } }
 
@@ -419,11 +412,9 @@ discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{general.Id}/messages"
 ### Conséquences
 
 - La séquence de l'ADR 0009, § 11 (seed, `FlushAsync`, lecture) reste valide ; la lecture porte la
-  barrière. Un intent privilégié non activé (`FakeDiscordOptions.PrivilegedIntents`) fait échouer
-  `BuildAsync` par l'erreur de `WaitForReadyAsync` (4014).
-- **Limites assumées** : un service de commandes texte par harnais ; pas de `ShardedGatewayClient` ;
-  une exception que le test ne lit pas reste muette ; `MESSAGE_UPDATE` n'exécute rien ; le *result
-  handler* de NetCord.Hosting reste à M5.
-- **Tâches** : M3-09, qui dépend aussi de M3-08 (point 5). **Parité** : prépare
-  `services:text-commands` ; aucune ligne promue. Consignes :
-  [`docs/technical/services.md`](../technical/services.md).
+  barrière. `BuildAsync` échoue pour un intent privilégié non activé (4014), ou sans intent de messages.
+- **Limites assumées** : un service texte par harnais ; pas de `ShardedGatewayClient` ; ni
+  `GetCommandTextAsync`, ni `PreExecutionHandler`, ni *result handler* de NetCord.Hosting (M5) ;
+  `MESSAGE_UPDATE` n'exécute rien. Détail : `services.md`.
+- **Tâches** : M3-09, après M3-08 (point 5). **Parité** : prépare `services:text-commands`, aucune
+  ligne promue. Consignes : [`docs/technical/services.md`](../technical/services.md).
