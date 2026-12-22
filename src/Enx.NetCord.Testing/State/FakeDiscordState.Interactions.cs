@@ -1006,7 +1006,7 @@ internal sealed partial class FakeDiscordState
         if (channel.GuildId is not null && !ChannelTraits.Of(channel.Kind).IsMessageable)
         {
             throw new InvalidOperationException(
-                $"The channel {channel.Id} is a {channel.Kind} channel: a command can only be invoked where messages can be sent.");
+                $"The channel {channel.Id} is a {channel.Kind} channel: an interaction can only happen where messages can be sent.");
         }
     }
 

@@ -235,15 +235,18 @@ internal static class InteractionWire
     };
 
     /// <summary>
-    /// Projects a partial channel. <paramref name="recipients"/> is given for the DM an interaction is invoked in only: a resolved
-    /// channel has no <c>recipients</c> in the docs' list of partial fields, so it is omitted rather than written empty or guessed. A private
-    /// channel, DM or group DM, has neither <c>permissions</c> nor <c>app_permissions</c>.
+    /// Projects a partial channel. <paramref name="recipients"/> is given for the private channel an interaction is invoked in only: the docs
+    /// list the fields of a resolved channel, without <c>recipients</c> nor the group DM ones (<c>icon</c>, <c>owner_id</c>,
+    /// <c>application_id</c>, <c>managed</c>), so they are omitted there. A private channel, DM or group DM, has neither <c>permissions</c> nor
+    /// <c>app_permissions</c>.
     /// </summary>
     private static InteractionChannelPayload ToChannel(
         ChannelSnapshot channel, ulong permissions, ulong appPermissions, IEnumerable<UserSnapshot>? recipients)
     {
         if (channel.GuildId is null)
         {
+            // Only the group DM of the interaction itself has them, as GET /channels/{channel_id} returns them (hypothesis, UR-125).
+            var group = recipients is null ? null : channel.Group;
             return new InteractionChannelPayload
             {
                 Id = Id(channel.Id),
@@ -252,13 +255,11 @@ internal static class InteractionWire
                 LastMessageId = channel.LastMessageId is { } last ? Id(last) : null,
                 LastPinTimestamp = channel.LastPinTimestamp?.ToString("O", CultureInfo.InvariantCulture),
                 Recipients = recipients is null ? null : [.. recipients.Select(UserWire.ToUser)],
-
-                // Only a group DM has them, as GET /channels/{channel_id} returns them (hypothesis, UR-125); a DM has neither name nor group.
                 Name = channel.Name,
-                Icon = channel.Group?.IconHash,
-                OwnerId = channel.Group is { } owned ? Id(owned.OwnerId) : null,
-                ApplicationId = channel.Group?.ApplicationId is { } application ? Id(application) : null,
-                Managed = channel.Group?.Managed,
+                Icon = group?.IconHash,
+                OwnerId = group is null ? null : Id(group.OwnerId),
+                ApplicationId = group?.ApplicationId is { } application ? Id(application) : null,
+                Managed = group?.Managed,
             };
         }
 

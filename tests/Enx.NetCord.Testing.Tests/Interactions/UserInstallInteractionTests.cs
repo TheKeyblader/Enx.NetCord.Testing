@@ -252,7 +252,15 @@ public sealed class UserInstallInteractionTests
         Assert.Equal(Id(f.Discord.ApplicationId), partial.GetProperty("owner_id").GetString());
         Assert.False(partial.TryGetProperty("permissions", out _));
         Assert.False(partial.TryGetProperty("app_permissions", out _));
-        Assert.False(payload.GetProperty("data").GetProperty("resolved").GetProperty("channels").GetProperty(Id(f.Group)).TryGetProperty("recipients", out _));
+        Assert.True(partial.TryGetProperty("managed", out _));
+
+        // A resolved channel only has the fields the docs list (receiving-and-responding.mdx, « Resolved Data Structure », note **).
+        var resolved = payload.GetProperty("data").GetProperty("resolved").GetProperty("channels").GetProperty(Id(f.Group));
+        Assert.Equal("Raid", resolved.GetProperty("name").GetString());
+        foreach (var absent in new[] { "recipients", "icon", "owner_id", "application_id", "managed" })
+        {
+            Assert.False(resolved.TryGetProperty(absent, out _), absent);
+        }
 
         var channel = Assert.IsType<GroupDMChannel>(received.Channel);
         Assert.Equal("Raid", channel.Name);

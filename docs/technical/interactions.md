@@ -267,7 +267,7 @@ les champs viennent de l'état :
 | `data.options[].focused` | `true` sur l'option tapée d'une autocomplétion, **omis** ailleurs ; sa `value` est la saisie, **chaîne JSON quel que soit le type** (hypothèse : l'exemple des docs ne montre qu'une chaîne) |
 | `data.resolved` | utilisateurs, membres (avec permissions), rôles, salons (permissions de l'invocateur et de l'application), pièces jointes, chacun une fois, dans l'ordre de première mention ; cible d'une commande `USER` (utilisateur, membre) ou `MESSAGE` (`messages`) |
 | `guild_id`, `guild`, `guild_locale` | guilde du salon : `id`, `features: []`, `locale` = `preferred_locale` |
-| `channel`, `channel_id` | salon partiel ; en DM sans `name` ni permissions, avec `recipients` ; group DM (type 3) : idem, plus `name`, `icon`, `owner_id`, `application_id` et `managed`, chacun **omis** s'il est nul (`GET /channels/{channel_id}` écrit `null`), `recipients` sans le bot ; un salon résolu n'a pas de `recipients` |
+| `channel`, `channel_id` | salon partiel ; en DM sans `name` ni permissions, avec `recipients` ; group DM (type 3) : idem, plus `name`, `icon`, `owner_id`, `application_id` et `managed`, chacun **omis** s'il est nul (`GET /channels/{channel_id}` écrit `null`), `recipients` sans le bot. Un salon privé **résolu** (`data.resolved.channels`) n'a ni `recipients`, ni `icon`, `owner_id`, `application_id` et `managed`, absents de la liste fermée des docs (`receiving-and-responding.mdx`, « Resolved Data Structure ») ; `name` reste |
 | `member` ou `user` | membre (avec `permissions`) en guilde, bot membre ou non (NetCord déréférence `member` dès que `guild_id` est présent) ; `user` en DM et group DM |
 | `app_permissions` | permissions de l'application (« Permissions ») |
 | `locale` | celle de la requête, `en-US` par défaut |
@@ -797,9 +797,9 @@ Avec NetCord.Services, une commande s'ouvre à l'installation utilisateur par
 
 ### Composants et modals
 
-(`State/FakeDiscordState.ComponentInteractions.cs`.) Un composant et un modal affiché **héritent** leurs clés, puis les **réduisent** à ce qui vaut encore à la
-création de la nouvelle interaction. Les deux passent par la même fonction (`InheritedOwnersUnderLock(inherited,
-guild, botId)`), dans cet ordre :
+Un composant et un modal affiché **héritent** leurs clés, puis les **réduisent** à ce qui vaut encore à la
+création de la nouvelle interaction. Les deux passent par la même fonction, `InheritedOwnersUnderLock(inherited,
+guild, botId)` (`State/FakeDiscordState.ComponentInteractions.cs`), dans cet ordre :
 
 1. clés héritées : pour un composant, `message.Interaction?.Metadata.Owners` (valeur figée à la création du
    message, M2-15), sinon, pour un message sans champ d'interaction (route de salon, seed), `GuildInstall` = la
@@ -875,9 +875,9 @@ ce bit aujourd'hui).
 - `Interactions/UserInstallInteractionTests` : chaque lieu du tableau (payload brut et `Interaction` de NetCord),
   les autres requêtes, les refus et leurs messages, clic d'un tiers, modal affiché puis soumis, départ du bot
   entre les deux gestes (composant et modal), éphémère d'un group DM que le bot quitte, clés gardées avec
-  le message et relues par le client NetCord (routes à jeton, `GET` du salon, `MESSAGE_CREATE`). Dans ses guildes, `@everyone` n'a que trois bits et bob est propriétaire : par défaut
-  `@everyone` a déjà les quatre bits de `ResponsePermissions`, et rien ne distinguerait celui qui autorise de
-  celui qui clique.
+  le message et relues par le client NetCord (routes à jeton, `GET` du salon, `MESSAGE_CREATE`). Dans ses
+  guildes, `@everyone` n'a que trois bits et bob est propriétaire : par défaut `@everyone` a déjà les quatre bits
+  de `ResponsePermissions`, et rien ne distinguerait celui qui autorise de celui qui clique.
 - `Interactions/CommandRegistryValidationTests` : `integration_types` par lieu, clés réduites, contexte 2,
   commande de guilde après le départ du bot.
 - `Rest/Interactions/UserInstallWebhookRouteTests` : `40094`, followup supprimé, premier après un `defer`, aucune
