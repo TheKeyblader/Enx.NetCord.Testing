@@ -48,6 +48,69 @@ public sealed class GatewayGuideTests
         Assert.Equal(["seeded", "sent by REST"], received);
     }
 
+    // "Répondre à un message", on the fake and the seed of the first section.
+    [Fact]
+    public async Task Message_SeededWithReplyTo_TheHandlerReceivesTheReplyAndTheMention()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var general = guild.TextChannel("general");
+
+        var bob = guild.Member("bob");
+        var question = general.Message("Anyone there?", alice);
+
+        using var client = discord.CreateGatewayClient(new()
+        {
+            Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent,
+        });
+        Message? reply = null;
+        client.MessageCreate += message =>
+        {
+            reply = message;
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        general.Message("Yes!", bob, options: new SeededMessageOptions { ReplyTo = question });
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.NotNull(reply);
+        Assert.Equal(MessageType.Reply, reply.Type);
+        Assert.Equal("Anyone there?", reply.ReferencedMessage!.Content);
+        Assert.Contains(reply.MentionedUsers, user => user.Id == alice);
+    }
+
+    // "Mettre un tiers en vocal", on the fake and the seed of the first section.
+    [Fact]
+    public async Task JoinThenLeave_ThirdPartyInVoice_TheCacheFollows()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+
+        var lounge = guild.VoiceChannel("lounge");
+
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildVoiceStates });
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        lounge.Join(alice, new SeededVoiceStateOptions { SelfMute = true });
+        guild.SetMemberDeaf(alice, true);
+        await discord.Gateway.FlushAsync(Ct);
+
+        var voice = client.Cache.Guilds[guild.Id].VoiceStates[alice];
+        Assert.Equal(lounge.Id, voice.ChannelId);
+        Assert.True(voice.IsSelfMuted);
+        Assert.True(voice.IsDeafened);
+
+        lounge.Leave(alice);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.False(client.Cache.Guilds[guild.Id].VoiceStates.ContainsKey(alice));
+    }
+
     // "Intents": NetCord's default intents.
     [Fact]
     public async Task MessageCreate_DefaultIntents_HidesTheContentUnlessTheBotIsMentioned()
@@ -257,6 +320,33 @@ public sealed class GatewayGuideTests
         var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).DispatchAsync(Ct);
 
         result.ShouldHaveRespondedWithMessage(m => m.Content == "pong");
+    }
+
+    // "Exception d'un handler", on the fake and the seed of the first section.
+    [Fact]
+    public async Task DispatchAsync_HandlerThrowsAfterItsResponse_RethrowsAndGetResultHoldsTheMessage()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var general = guild.TextChannel("general");
+
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds });
+        ulong interactionId = 0;
+        client.InteractionCreate += async interaction =>
+        {
+            interactionId = interaction.Id;
+            await interaction.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
+            throw new InvalidOperationException("broken handler");
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => discord.Interactions.SlashCommand("ping", alice, general.Id).DispatchAsync(Ct));
+
+        Assert.Equal("broken handler", error.Message);
+        discord.Interactions.GetResult(interactionId).ShouldHaveRespondedWithMessage(m => m.Content == "pong");
     }
 
     // "Envoyer un event à la main avec Dispatch".

@@ -264,8 +264,9 @@ var result = await discord.Interactions.SlashCommand("ping", alice, general).Dis
 result.ShouldHaveRespondedWithMessage(m => m.Content == "pong");
 ```
 
-(`discord`, `alice` et `general` sont ceux de « Créer le faux Discord ».) Détail :
-[guide Gateway](03-gateway.md).
+(`discord`, `alice` et `general` sont ceux de « Créer le faux Discord ».) Une exception du handler
+est relancée par `DispatchAsync` ; les cas particuliers sont dans le
+[guide Gateway](03-gateway.md#exception-dun-handler).
 
 ## Cas d'erreur : une commande mal formée
 

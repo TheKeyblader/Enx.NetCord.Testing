@@ -79,7 +79,69 @@ vraiment (`Task.Delay`, `Task.Run`, I/O) continue après : attendez son propre s
 
 Le seed couvre aussi les gestes d'un tiers dans un salon (`Typing`, `EditMessage`, `DeleteMessage`,
 `Reaction`, `RemoveReaction`, `Pin`), les membres (`Member`, `SetMemberRoles`, `RemoveMember`), les
-rôles (`Role`) et les bans (`Ban`).
+rôles (`Role`), les bans (`Ban`), les réponses à un message et le vocal (ci-dessous).
+
+### Répondre à un message
+
+`SeededMessageOptions.ReplyTo` fait du message seedé la réponse d'un tiers à un message du même salon.
+L'auteur du message visé est mentionné, sauf avec `MentionRepliedUser = false` (sauf si le contenu le
+mentionne).
+
+```csharp
+var bob = guild.Member("bob");
+var question = general.Message("Anyone there?", alice);
+
+using var client = discord.CreateGatewayClient(new()
+{
+    Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent,
+});
+Message? reply = null;
+client.MessageCreate += message =>
+{
+    reply = message;
+    return default;
+};
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+general.Message("Yes!", bob, options: new SeededMessageOptions { ReplyTo = question });
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.NotNull(reply);
+Assert.Equal(MessageType.Reply, reply.Type);
+Assert.Equal("Anyone there?", reply.ReferencedMessage!.Content);
+Assert.Contains(reply.MentionedUsers, user => user.Id == alice);
+```
+
+### Mettre un tiers en vocal
+
+Sur la poignée d'un salon vocal ou de stage, `Join(userId)` fait entrer un membre (ou le déplace) et
+`Leave(userId)` le fait sortir. `Join` prend les réglages du membre lui-même
+(`SeededVoiceStateOptions` : `SelfMute`, `SelfDeaf`) ; `guild.SetMemberMute` et `guild.SetMemberDeaf`
+jouent ceux d'un modérateur, sur un membre déjà en vocal. Le bot, lui, rejoint le vocal par son propre
+client.
+
+```csharp
+var lounge = guild.VoiceChannel("lounge");
+
+using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildVoiceStates });
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+lounge.Join(alice, new SeededVoiceStateOptions { SelfMute = true });
+guild.SetMemberDeaf(alice, true);
+await discord.Gateway.FlushAsync(Ct);
+
+var voice = client.Cache.Guilds[guild.Id].VoiceStates[alice];
+Assert.Equal(lounge.Id, voice.ChannelId);
+Assert.True(voice.IsSelfMuted);
+Assert.True(voice.IsDeafened);
+
+lounge.Leave(alice);
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.False(client.Cache.Guilds[guild.Id].VoiceStates.ContainsKey(alice));
+```
 
 ## Intents
 
@@ -227,10 +289,47 @@ result.ShouldHaveRespondedWithMessage(m => m.Content == "pong");
 
 - Un client doit être prêt sur le shard de la guilde (shard 0 en DM) ; aucun intent n'est requis pour
   l'interaction.
-- Une exception d'un handler **ne ressort pas** de `DispatchAsync` : NetCord l'écrit dans le logger
-  du client. Le résultat ne contient que ce que le handler a envoyé avant l'exception.
 - Un handler qui se suspend continue après le retour : attendez la suite avec
   `discord.Interactions.WaitForAsync`.
+
+### Exception d'un handler
+
+Une exception d'un handler d'interaction est relancée **telle quelle** par `DispatchAsync`, qui ne rend
+alors pas de résultat. Ce que le bot a envoyé avant reste lisible par `discord.Interactions.GetResult`,
+avec l'ID que le handler a reçu :
+
+```csharp
+using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds });
+ulong interactionId = 0;
+client.InteractionCreate += async interaction =>
+{
+    interactionId = interaction.Id;
+    await interaction.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
+    throw new InvalidOperationException("broken handler");
+};
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+var error = await Assert.ThrowsAsync<InvalidOperationException>(
+    () => discord.Interactions.SlashCommand("ping", alice, general.Id).DispatchAsync(Ct));
+
+Assert.Equal("broken handler", error.Message);
+discord.Interactions.GetResult(interactionId).ShouldHaveRespondedWithMessage(m => m.Content == "pong");
+```
+
+- Si le handler lève après s'être vraiment suspendu, c'est `WaitForAsync`, appelé sur l'ID de
+  l'interaction, qui relance l'exception. Il la vérifie avant la condition ; une condition déjà vraie
+  avant que le handler lève rend le résultat sans elle. Il en va de même pour un handler **`async`** qui
+  lève alors qu'un handler inscrit avant lui sur le même client est encore suspendu.
+- Si plusieurs handlers ont déjà levé, l'exception est une `AggregateException`. Avec plusieurs clients prêts, la
+  première réponse gagne et les handlers perdants lèvent s'ils n'attrapent pas le refus : un seul perdant
+  donne sa `RestException` telle quelle, plusieurs donnent l'`AggregateException`.
+- Le logger du client reçoit toujours l'exception.
+- L'exception d'un handler d'un **autre** event (le `MessageCreate` de la réponse du bot, par exemple)
+  n'est pas signalée, pas plus que celle d'un travail lancé sans être attendu. Exception à cette règle :
+  un handler que le handler d'interaction déclenche sur son propre client, comme `Close` par
+  `client.CloseAsync`. Attendez son exception avec `WaitForAsync` : la fermeture termine la session, que
+  `DispatchAsync` n'attend plus.
 
 Pour exécuter un handler sans connexion, utilisez `ExecuteAsync` ; pour des modules
 `NetCord.Services`, le [harnais](05-services.md).
@@ -314,8 +413,8 @@ Après `InvalidateSession`, ou un `Disconnect` en 4005, 4007 ou 4009, appelez `F
   Assert.Equal(lounge.Id, client.Cache.Guilds[guild.Id].VoiceStates[discord.ApplicationId].ChannelId);
   ```
 
-- Le seed ne permet pas de mettre un tiers en vocal ni de lui donner une présence. La mise à jour de
-  présence du bot est acceptée mais ne produit aucun event.
+- Le seed ne permet pas de donner une présence à un tiers. La mise à jour de présence du bot est
+  acceptée mais ne produit aucun event.
 - Beaucoup d'events ne sont pas encore envoyés (threads, emojis, stickers, invitations, webhooks,
   événements planifiés…) : voir la [matrice de parité](../parity/gateway.md). Un test peut en écrire
   un avec [`Dispatch`](#envoyer-un-event-à-la-main-avec-dispatch).
