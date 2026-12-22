@@ -452,7 +452,9 @@ autres dispatchs).
 - `CHANNEL_*` d'un salon de guilde : le DTO de la famille du salon (`GuildWire.ToChannelUnion`, celui de
   `GET /channels/{channel_id}` et des `channels` de `GUILD_CREATE`), avec `guild_id`. `CHANNEL_DELETE` porte le
   salon tel qu'il était. La suppression d'une catégorie publie d'abord un `CHANNEL_UPDATE` par enfant (sans
-  parent), puis le `CHANNEL_DELETE` de la catégorie, dans l'ordre des faits.
+  parent), puis le `CHANNEL_DELETE` de la catégorie, dans l'ordre des faits. Sans message épinglé, l'objet salon
+  (`GUILD_CREATE` et group DM compris) **omet** `last_pin_timestamp`, au contraire de `CHANNEL_PINS_UPDATE`
+  (hypothèse, UR-142).
 - `CHANNEL_*` d'un group DM : `PrivateGroupChannelResponse` (`UserWire.ToGroupDmChannel`, l'objet de
   `GET /channels/{channel_id}`) avec `recipients` (le bot n'y figure pas), sans `guild_id`. NetCord le lit comme
   un `UnknownGuildChannel` de guilde 0, sans cache.
@@ -479,8 +481,10 @@ autres dispatchs).
   `ids` (ordre de la requête, ceux réellement supprimés), `channel_id`, `guild_id`. La purge d'un ban suit le même
   chemin (un `MessageDeleted` ou un `MessagesBulkDeleted` par salon).
 - Pin et dépin publient `MessageEdited` (⇒ `MESSAGE_UPDATE` avec `pinned`) et `ChannelPinsUpdated` ; un pin publie
-  aussi le message système (type 6, `MESSAGE_CREATE`). L'ordre relatif du dépin reste à trancher (MP-RUN-04,
-  PAR-REST-06A) : les tests ne le figent pas.
+  aussi le message système (type 6, `MESSAGE_CREATE`), en dernier. Les dispatchs suivent l'ordre des faits, celui
+  observé sur Discord (UR-017) : `MESSAGE_UPDATE` d'abord, sauf au dépin d'un message épinglé, où
+  `CHANNEL_PINS_UPDATE` passe avant (observé une seule fois, MP-RUN-04). Le dépin d'un message non épinglé publie
+  aussi les deux. `Rest/Pins/PinDispatchTests.cs` fige ces ordres sur une connexion brute.
 
 #### `MESSAGE_CONTENT`
 
@@ -819,7 +823,9 @@ de l'ADR 0004.
 | `large` = `member_count > large_threshold` ; `large_threshold` hors de 50–250 ramené dans l'intervalle | hypothèse : à confirmer | UR-083 |
 | `CHANNEL_*` d'un group DM sous `GUILDS`, sans `guild_id`, `CHANNEL_DELETE` quand le bot quitte | hypothèse (docs : `GUILDS`) : à confirmer | UR-022 |
 | `CHANNEL_PINS_UPDATE` : `last_pin_timestamp` toujours présent, `null` sans pin, six décimales et `+00:00` ; `MESSAGE_UPDATE` complet au pin | observé le 2026-12-06, conforme | UR-017 |
-| ordre du dépin (`CHANNEL_PINS_UPDATE` / `MESSAGE_UPDATE`) | non figé par les tests ; le code suit l'ordre des faits (`MessageEdited` puis `ChannelPinsUpdated`) | MP-RUN-04, PAR-REST-06A |
+| ordre du dépin : `CHANNEL_PINS_UPDATE` puis `MESSAGE_UPDATE` d'un message épinglé ; l'inverse d'un message non épinglé | observé le 2026-12-06 (une fois chacun), à confirmer | UR-017, MP-RUN-04 |
+| `last_pin_timestamp` omis, et non `null`, sans pin dans les objets salon de `GUILD_CREATE` et `CHANNEL_CREATE`/`_UPDATE`/`_DELETE` | hypothèse, extrapolée de `GET /channels/{channel_id}` (observé, UR-017) ; `channel.mdx` dit qu'il « may be `null` in events such as `GUILD_CREATE` » : à confirmer | UR-142 |
+| `TYPING_START` pour une saisie dans une catégorie, un forum ou un media | hypothèse, seul le 204 de la route est observé (catégorie et forum, UR-017) : à confirmer | UR-141 |
 | éphémères : `MESSAGE_CREATE`/`_UPDATE`/`_DELETE` au bot sous `DIRECT_MESSAGES`, sans `guild_id` ni `member` | documenté pour CREATE/UPDATE (`gateway-events.mdx`, « Messages ») ; `MESSAGE_DELETE` et shard 0 : hypothèse, à confirmer (décision de l'amendement 07B) | UR-044 |
 | `INTERACTION_CREATE` sans intent | documenté (`gateway.mdx`, « List of Intents » : absent de la liste, donc envoyé sans intent) | — |
 | `INTERACTION_CREATE` d'une guilde sans le bot, sur le shard de cette guilde ; d'un group DM, sur le shard 0 | hypothèse (amendement 07D, § 4) : à confirmer | UR-127 |
