@@ -343,7 +343,17 @@ La frame conservée est celle de la session : un `RESUME` rejoue la forme que se
 À implémenter (M2-13G, amendement 14B de l'ADR 0014) : les faits d'un salon privé **sans le bot** n'arrivent pas
 jusqu'ici, l'état ne les met pas en file (sauf `InteractionCreated` et un message éphémère) ; la règle « un dispatch
 sans guilde passe » reste donc entière et rien ne change dans `Gateway/` ([`state.md`](state.md), « À implémenter
-(M2-13G) : salon privé sans le bot »).
+(M2-13G) : salon privé sans le bot »). Parties A (rest-implementer) et B (interactions-implementer) livrent le code et
+ses tests ; la **partie C** revient au gateway-implementer, sur la même branche, sans code :
+
+- réécrire ce paragraphe en place, au présent et sans « À implémenter », une fois A et B livrées ;
+- matrice `docs/parity/gateway.md`, statuts inchangés, note « à confirmer (UR-139) » : `membership-filter` (un salon
+  privé sans le bot : aucun dispatch, sauf `INTERACTION_CREATE` et un message éphémère) et `INTERACTION_CREATE` (livré
+  dans un DM entre deux utilisateurs et un group DM sans le bot, shard 0) ;
+- « Hypothèses et observations » : une ligne « aucun dispatch d'un salon privé sans le bot, réponse publique d'une
+  interaction comprise ; éphémère dispatché », hypothèse, UR-139 ;
+- tests cités dans les notes : `Facade/SeedPrivateChannelGatewayTests` (A) et `Interactions/UserInstallDispatchTests`
+  (B), qui portent `[Parity("membership-filter")]` et `[Parity("INTERACTION_CREATE")]`.
 
 ### Intents (`EventIntents`)
 

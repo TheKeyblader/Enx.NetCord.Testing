@@ -120,7 +120,7 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
 
 - Décision : [ADR 0009](adr/0009-gateway-fake.md) et son amendement 09C (protocole de session aligné
   sur le vrai Discord, v9 acceptée, départ du bot) ; group DM :
-  [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md), § 5, et son amendement 14B, § 3 (proposé, à implémenter,
+  [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md), § 5, et son amendement 14B, § 2 (proposé, à implémenter,
   M2-13G : rien d'un salon privé sans le bot n'est dispatché, sauf `INTERACTION_CREATE` et un éphémère).
 - Détail : [`gateway.md`](technical/gateway.md).
 - Livré : connexion, handshake, `READY`, `RESUME`, pompe, barrières ; `GUILD_CREATE` initiaux et à

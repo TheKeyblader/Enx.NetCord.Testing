@@ -1084,10 +1084,22 @@ Décision : [amendement 14B de l'ADR 0014](../adr/0014-private-channels-dm-and-g
 [`state.md`](state.md), « À implémenter (M2-13G) : salon privé sans le bot » : elle livre le seed
 (`Seed.DMChannelBetween`, `Seed.GroupDMChannel(…, withBot: false)`), `ChannelEntity.BotAbsent`, le prédicat
 `IsBotDm(channel)`, le refus 403 `50001` des routes de salon et la mise à l'écart des faits de ces salons. B se fait
-après A, sur la même branche ; les deux se fusionnent ensemble.
+après A, sur la même branche ; une partie C (gateway-implementer, sans code) pose ensuite les notes Gateway
+([`gateway.md`](gateway.md), « Traitement d'un fait »), et les trois se fusionnent ensemble.
 
-Aucune API publique ici, ni entrée nouvelle : `WithUserInstall()` et les fabriques de requêtes suffisent. Le travail
-est de ne plus confondre « salon sans guilde qui n'est pas un group DM » avec « DM du bot ».
+Aucune API publique **nouvelle**, ni entrée nouvelle : `WithUserInstall()` et les fabriques de requêtes suffisent. Le
+travail est de ne plus confondre « salon sans guilde qui n'est pas un group DM » avec « DM du bot ». L'API publique
+existante change de contrat, donc de documentation (CS1591 ne le signale pas) :
+
+- **XML docs** qui disent `WithUserInstall()` obligatoire « in a guild where the application is not installed and in a
+  group DM » : `InteractionRequest.WithUserInstall`, ses redéfinitions `SlashCommandRequest.WithUserInstall` et
+  `ModalSubmitRequest.WithUserInstall`, et les remarques de `FakeDiscordInteractions.SlashCommand` (« a DM with the bot
+  or a group DM sends `user` », « a guild where it is not installed and a group DM require it »). Y ajouter le DM entre
+  deux utilisateurs, et nommer le seed qui le crée (`Seed.DMChannelBetween`). Relire aussi
+  `InteractionRequest.DispatchAsync` (« shard 0 in a DM or a group DM », qui reste vrai).
+- **Skill `fake-interaction`**, puce « Piège : le salon d'une interaction doit être "messageable" » : « un group DM et
+  une guilde où l'application n'est pas installée exigent `WithUserInstall()` » gagne le DM entre deux utilisateurs, et
+  la règle « DM du bot = `IsBotDm(channel)`, jamais `Kind == Dm` seul ».
 
 ### Lieu
 
@@ -1191,12 +1203,14 @@ salon sans le bot, et le bot est refusé avant. `CheckMessageable` ne concerne q
   `interaction_metadata.authorizing_integration_owners` = `{"1": invocateur}`.
 - `Interactions/UserInstallDispatchTests` (un vrai `GatewayClient`) : `DispatchAsync` ⇒ `INTERACTION_CREATE` reçu ;
   réponse publique et réaction d'un participant non dispatchées ; éphémère dispatché sans `guild_id`.
+  `[Parity("INTERACTION_CREATE")]` et `[Parity("membership-filter")]`, en citant UR-139.
 - `Services/HarnessGuildTests` : une commande ouverte à l'installation utilisateur, exécutée dans un
   `DMChannelBetween`.
 
 **Parité (partie B)**, statuts inchangés, notes « à confirmer (UR-139) » : `interactions.md` (matrice), lignes
 `field:dm-context` (retirer « Manque : DM et group DM sans le bot (M2-13D) »), `field:authorizing_integration_owners`,
-`field:app_permissions`, `field:channel`, `rule:followups` ; `gateway.md` (matrice), `INTERACTION_CREATE`.
+`field:app_permissions`, `field:channel`, `rule:followups`. La matrice `docs/parity/gateway.md` (`INTERACTION_CREATE`,
+`membership-filter`) n'est pas du périmètre de B : partie C, [`gateway.md`](gateway.md), « Traitement d'un fait ».
 
 ### Hypothèses
 
