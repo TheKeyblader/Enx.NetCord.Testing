@@ -239,16 +239,23 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
 
 ## 4. Harnais Services (`src/Enx.NetCord.Testing.Services/`)
 
-Modèle, cycle de vie et consignes : `services.md` (livré : M2-08, M2-09, M2-14E ; à implémenter : M3-09).
+Modèle, cycle de vie et messages : `services.md`.
 
 - Le harnais **compose l'API publique du cœur** (`CreateGatewayClient`, `CreateRestClient`,
-  `request.ExecuteAsync(handler, options)`) : jamais d'`InternalsVisibleTo` ni de second chemin
+  `request.ExecuteAsync(handler, options)`, `request.DispatchAsync`, `Gateway.FlushAsync`) : jamais d'`InternalsVisibleTo` ni de second chemin
   d'exécution. Un besoin d'API interne du cœur = tâche pour l'`architect`.
 - Un service inscrit = une `ServiceRegistration` (famille, transport, type d'interaction, délégué
-  `ServiceExecutor`) ; une famille (commandes, composants ; texte en M3-09) a sa fabrique
+  `ServiceExecutor`) ; une famille d'interactions (commandes, composants) a sa fabrique
   `ServiceRegistration.For…` et sa table dans `KnownContexts` ; routage, recouvrement, scope et
   relance sont communs, ne pas les dupliquer. Le harnais ne lit jamais le `custom_id` : le service
   NetCord choisit son handler (inconnu ⇒ `NotFoundResult` rendu).
+- **Client connecté** (`ConnectGateway`, `AddCommands`) : une exécution lancée par un event s'inscrit dans
+  l'`ExecutionJournal` par la **première instruction** du handler, avant tout `await` (sinon la Gateway peut être
+  au repos sans elle), et le handler ne laisse sortir aucune exception (NetCord l'avalerait) : l'issue est gardée,
+  relancée à la lecture. Une lecture = `FlushAsync`, la tâche de l'exécution, `FlushAsync` ; jamais de délai.
+- Commandes texte : `var id = general.Message("!ping", alice)` **après** `BuildAsync`, puis
+  `(await bot.WaitForCommandAsync(id, ct)).ShouldHaveSucceeded()` ; la réponse du bot se lit dans
+  `discord.Recorded`. Le harnais demande `MessageContent` seulement si le test ne donne pas de configuration.
 - Table des contextes : égalité **exacte** de `typeof(TContext)` (un contexte dérivé passe par une
   fabrique), construction par un délégué, jamais `Activator`/`MakeGenericType`.
 - Relance : `ExceptionDispatchInfo.Throw` **seulement** sur `IExceptionResult` ; tout autre
@@ -262,6 +269,9 @@ Modèle, cycle de vie et consignes : `services.md` (livré : M2-08, M2-09, M2-14
   Gateway : compte pour **un** `POST …/callback` dans le journal), par une commande du harnais, ou par le
   seed (`SeededMessageOptions.Components`, rien au journal) ; flux de modal par `discord.Interactions.ModalSubmit(clic.Interaction)` sur le résultat du
   clic exécuté par le harnais.
+  Commandes texte : modules dans `TextCommandTestModules.cs`. Module suspendu : `TestGate` fourni par
+  `GateServiceProvider` (`Entered`, `Release`), jamais de délai ; avec un provider à scopes, la réponse du bot, reçue
+  elle aussi, ouvre un second scope.
 - Assertions du package (`Assertions/`, namespace racine) : elles n'utilisent que l'API publique du
   cœur (échec = `new FakeDiscordAssertionException(message, inner)` ; les formateurs du cœur restent
   internes, un formateur propre vit dans `Internal/`). Un test qui juge le **succès ou l'échec** d'une
