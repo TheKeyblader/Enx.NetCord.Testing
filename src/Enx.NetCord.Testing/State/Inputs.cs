@@ -126,10 +126,14 @@ internal sealed record CreateMessageInput(
     string? Nonce = null,
     bool EnforceNonce = false,
     JsonElement? Components = null,
-    PollInput? Poll = null);
+    PollInput? Poll = null,
+    bool NumericNonce = false);
+
+// An existing attachment an edit asks to keep, with its position in the attachments array of the request: the path of its refusal.
+internal readonly record struct RetainedAttachment(ulong Id, int Index);
 
 // A partial message edit: null means "unchanged", except for the content, where ChangeContent distinguishes an absent
-// content from a null one (which clears it). Embeds is the complete new list when set (empty clears). RetainedAttachmentIds
+// content from a null one (which clears it). Embeds is the complete new list when set (empty clears). RetainedAttachments
 // lists the existing attachments to keep (null keeps all); NewAttachments are appended, as Discord appends uploaded files.
 // Flags is the requested bitfield: only the bits a user may change are applied. AllowedMentions drives the rebuild of the
 // mentions when the content changes. Components is the complete new component array, normalized (MessageComponents), when set
@@ -142,6 +146,6 @@ internal sealed record EditMessageInput(
     IReadOnlyList<EmbedValue>? Embeds = null,
     int? Flags = null,
     AllowedMentionsValue? AllowedMentions = null,
-    IReadOnlyList<ulong>? RetainedAttachmentIds = null,
+    IReadOnlyList<RetainedAttachment>? RetainedAttachments = null,
     IReadOnlyList<NewAttachment>? NewAttachments = null,
     JsonElement? Components = null);

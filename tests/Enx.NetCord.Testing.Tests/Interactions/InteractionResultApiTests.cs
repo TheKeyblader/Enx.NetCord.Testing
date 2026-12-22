@@ -352,7 +352,7 @@ public sealed class InteractionResultApiTests
                 await using var stream = await rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct);
             });
             Assert.Equal(50035, refused.Error!.Code);
-            Assert.Equal("MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", Assert.Single(FieldErrors(refused, "data", "allowed_mentions", "roles")).Code);
+            Assert.Equal("MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", Assert.Single(FieldErrors(refused, "data", "allowed_mentions")).Code);
         }, cancellationToken: Ct);
 
         Assert.Null(result.Callback);

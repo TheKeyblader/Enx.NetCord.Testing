@@ -190,6 +190,32 @@ public sealed class ModifyMessageTests
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
+    [Parity("50035")]
+    public async Task SendRequest_PatchListingAnUnknownAttachmentId_Returns50035AttachmentNotFoundAndChangesNothing()
+    {
+        // Observed on Discord (UR-011, step 4.d).
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        var sent = await SendWithTwoFilesAsync(rest, general.Id);
+        var keep = sent.Attachments[0];
+        using var subscription = discord.State.SubscribeGateway();
+        Drain(subscription);
+
+        var exception = await SendRawFailingAsync(
+            rest, HttpMethod.Patch, $"/channels/{general.Id}/messages/{sent.Id}", $$"""{"content":"changed","attachments":[{"id":"{{keep.Id}}"},{"id":"424242"}]}""");
+
+        AssertError(exception, HttpStatusCode.BadRequest, 50035);
+        var error = Assert.Single(FieldErrors(exception, "attachments", "1"));
+        Assert.Equal("ATTACHMENT_NOT_FOUND", error.Code);
+        Assert.Equal("Attachment data not found", error.Message);
+        Assert.Empty(Drain(subscription));
+        var read = await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct);
+        Assert.Equal((sent.Content, 2), (read.Content, read.Attachments.Count));
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
     public async Task ModifyMessageAsync_AttachmentsListedEmpty_RemovesThemAll()
     {
         await using var discord = FakeDiscord.Create();
@@ -226,6 +252,24 @@ public sealed class ModifyMessageTests
         Assert.Equal("theirs", read.Content);
         Assert.Null(read.EditedAt);
         Assert.Empty(Drain(subscription));
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
+    [Parity("50005")]
+    public async Task SendRequest_PatchListingAnUnknownAttachmentIdOnAnotherUsersMessage_Returns403CannotEditFirst()
+    {
+        // The author is judged before the attachments (hypothesis: only the edit of an own message was observed, UR-011, step 4.d).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var theirs = general.Message("theirs", guild.Member("alice"));
+        using var rest = discord.CreateRestClient();
+
+        var exception = await SendRawFailingAsync(
+            rest, HttpMethod.Patch, $"/channels/{general.Id}/messages/{theirs}", """{"attachments":[{"id":"424242"}]}""");
+
+        AssertError(exception, HttpStatusCode.Forbidden, 50005);
     }
 
     [Fact]

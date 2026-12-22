@@ -134,8 +134,8 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Lists the pins of a channel, newest pin first (by pin time, then by message ID). <paramref name="before"/> is exclusive.
     /// A channel without chat (a category, a forum) refuses it with <see cref="StateFailureKind.CannotExecuteOnChannelType"/>
-    /// (hypothesis UR-011, as for the list of messages). The <c>READ_MESSAGE_HISTORY</c> rule ("no pins will be returned") is not
-    /// computed yet (M4-REST-05).
+    /// (contradicted by observation, UR-017 § 4: Discord answers an empty list; PAR-REST-06A). The <c>READ_MESSAGE_HISTORY</c> rule
+    /// ("no pins will be returned") is not computed yet (M4-REST-05).
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel.</param>

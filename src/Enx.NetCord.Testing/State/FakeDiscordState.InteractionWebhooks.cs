@@ -70,6 +70,12 @@ internal sealed partial class FakeDiscordState
                 return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.UnknownMessage);
             }
 
+            if (UnknownAttachmentIndex(message, input.RetainedAttachments) is { } unknown)
+            {
+                // As the edit of a channel message (extrapolated from UR-011, step 4.d).
+                return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.UnknownAttachment) with { AttachmentIndex = unknown };
+            }
+
             if (MessageComponents.CheckEdited(
                 EditedFlags(message, input.Flags),
                 input.Components,
@@ -297,7 +303,7 @@ internal sealed partial class FakeDiscordState
     /// </summary>
     private static bool WouldBeEmpty(MessageEntity message, InteractionWebhookMessageInput input)
     {
-        var editsContent = input.ChangeContent || input.Embeds is not null || input.RetainedAttachmentIds is not null || input.Attachments.Count > 0;
+        var editsContent = input.ChangeContent || input.Embeds is not null || input.RetainedAttachments is not null || input.Attachments.Count > 0;
         if (!editsContent || input.HasOtherParts || (input.Components is null && MessageComponents.HasAny(message.Components)))
         {
             return false;
@@ -305,9 +311,7 @@ internal sealed partial class FakeDiscordState
 
         var content = input.ChangeContent ? input.Content ?? string.Empty : message.Content;
         var embedCount = input.Embeds?.Count ?? message.Embeds.Count;
-        var keptCount = input.RetainedAttachmentIds is { } retained
-            ? message.Attachments.Count(attachment => retained.Contains(attachment.Id))
-            : message.Attachments.Count;
+        var keptCount = KeptAttachmentCount(message, input.RetainedAttachments);
         return content.Length == 0 && embedCount == 0 && keptCount + input.Attachments.Count == 0;
     }
 
@@ -327,11 +331,7 @@ internal sealed partial class FakeDiscordState
             ApplyMentions(message, message.Content, channel.GuildId, input.AllowedMentions, repliedAuthorId: null);
         }
 
-        if (input.RetainedAttachmentIds is { } retained)
-        {
-            message.Attachments.RemoveAll(attachment => !retained.Contains(attachment.Id));
-        }
-
+        RetainAttachments(message, input.RetainedAttachments);
         message.Attachments.AddRange(added);
         if (input.Embeds is { } embeds)
         {

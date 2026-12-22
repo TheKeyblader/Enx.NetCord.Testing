@@ -49,7 +49,7 @@ internal static class MessageWire
             Flags = message.Flags,
             Components = [.. message.Components.EnumerateArray().Select(component => new MessageComponentResponse(component))],
             Reactions = Reactions.ReactionWire.ToResponses(message.Reactions),
-            Nonce = message.Nonce,
+            Nonce = message.Nonce is { } nonce ? new NonceResponse(nonce, message.NumericNonce) : null,
             MessageReference = message.Reference is { } reference
                 ? new MessageReferenceResponse
                 {

@@ -103,9 +103,10 @@ public sealed class MessageChannelTypeTests
 
     [Fact]
     [Parity("POST /channels/{channel_id}/messages")]
-    [Parity("40058")]
-    public async Task SendMessageAsync_Forum_Returns400CannotSendAMessageInAForumChannelAndCommitsNothing()
+    [Parity("50008")]
+    public async Task SendMessageAsync_Forum_Returns400CannotSendMessagesInANonTextChannelAndCommitsNothing()
     {
+        // Observed on Discord (UR-011, step 9.f): 50008, not 40058.
         await using var discord = FakeDiscord.Create();
         var ideas = discord.Seed.Guild("Test").ForumChannel("ideas");
         using var rest = discord.CreateRestClient();
@@ -114,16 +115,17 @@ public sealed class MessageChannelTypeTests
 
         var exception = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(ideas.Id, "hello", cancellationToken: Ct));
 
-        AssertError(exception, HttpStatusCode.BadRequest, 40058);
+        AssertError(exception, HttpStatusCode.BadRequest, 50008);
         Assert.Empty(Drain(subscription));
         Assert.Null(discord.State.FindChannel(ideas.Id)?.LastMessageId);
     }
 
     [Fact]
     [Parity("POST /channels/{channel_id}/messages")]
-    [Parity("40058")]
-    public async Task SendMessageAsync_Media_Returns400CannotSendAMessageInAForumChannel()
+    [Parity("50008")]
+    public async Task SendMessageAsync_Media_Returns400CannotSendMessagesInANonTextChannel()
     {
+        // UR-108: a media channel is treated as a forum (UR-011, step 9.f).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var gallery = CreateMedia(discord, guild.Id);
@@ -131,7 +133,7 @@ public sealed class MessageChannelTypeTests
 
         var exception = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(gallery, "hello", cancellationToken: Ct));
 
-        AssertError(exception, HttpStatusCode.BadRequest, 40058);
+        AssertError(exception, HttpStatusCode.BadRequest, 50008);
     }
 
     [Fact]
@@ -183,16 +185,15 @@ public sealed class MessageChannelTypeTests
     [InlineData("forum")]
     [InlineData("media")]
     [Parity("GET /channels/{channel_id}/messages")]
-    [Parity("50024")]
-    public async Task GetMessagesAsync_CategoryForumOrMedia_Returns400CannotExecuteOnThisChannelType(string kind)
+    public async Task GetMessagesAsync_CategoryForumOrMedia_ReturnsAnEmptyList(string kind)
     {
+        // Observed on Discord for a category and a forum (UR-011, steps 9.h and 9.i); extrapolated to the media channel.
         await using var discord = FakeDiscord.Create();
         var channelId = NonMessageableChannel(discord, kind);
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(async () => await rest.GetMessagesAsync(channelId).ToListAsync(Ct));
-
-        AssertError(exception, HttpStatusCode.BadRequest, 50024);
+        Assert.Empty(await rest.GetMessagesAsync(channelId).ToListAsync(Ct));
+        Assert.Equal(HttpStatusCode.OK, discord.Recorded.Requests.Single().StatusCode);
     }
 
     [Theory]
@@ -200,16 +201,19 @@ public sealed class MessageChannelTypeTests
     [InlineData("forum")]
     [InlineData("media")]
     [Parity("POST /channels/{channel_id}/messages/bulk-delete")]
-    [Parity("50024")]
-    public async Task DeleteMessagesAsync_CategoryForumOrMedia_Returns400CannotExecuteOnThisChannelType(string kind)
+    public async Task DeleteMessagesAsync_CategoryForumOrMedia_Returns204AndDeletesNothing(string kind)
     {
+        // Observed on Discord for a category (UR-011, step 9.j); extrapolated to the forum and media channels.
         await using var discord = FakeDiscord.Create();
         var channelId = NonMessageableChannel(discord, kind);
         using var rest = discord.CreateRestClient();
+        using var subscription = discord.State.SubscribeGateway();
+        Drain(subscription);
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.DeleteMessagesAsync(channelId, [IdAt(Start, 1), IdAt(Start, 2)], cancellationToken: Ct));
+        await rest.DeleteMessagesAsync(channelId, [IdAt(Start, 1), IdAt(Start, 2)], cancellationToken: Ct);
 
-        AssertError(exception, HttpStatusCode.BadRequest, 50024);
+        Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests.Single().StatusCode);
+        Assert.Empty(Drain(subscription));
     }
 
     [Theory]
@@ -253,6 +257,8 @@ public sealed class MessageChannelTypeTests
         var otherMessage = await rest.CrosspostMessageAsync(news.Id, other, cancellationToken: Ct);
 
         AssertError(exception, HttpStatusCode.BadRequest, 40033);
+        // Observed on Discord (UR-011, step 9.m), final period included.
+        Assert.Equal("This message has already been crossposted.", exception.Error!.Message);
         Assert.True(otherMessage.Flags.HasFlag(MessageFlags.Crossposted));
         var change = Assert.IsType<MessageEdited>(Assert.Single(Drain(subscription)));
         Assert.Equal(other, change.Message.Id);

@@ -853,7 +853,8 @@ Un message qui n'a qu'un `poll` n'est pas vide (`50006`) ; un `poll` invalide n'
 ### Forward (`message_reference.type` 1, `ReadReference`)
 
 `type` vaut `0` (réponse, défaut) ou `1` (forward) ; toute autre valeur est `BASE_TYPE_CHOICES` « Value must be
-one of (0, 1). » (forme **hypothèse**, comme `allowed_mentions.parse`). La spec n'énumère que `DEFAULT`
+one of (0, 1). » (forme **hypothèse** ; `allowed_mentions.parse`, observé, rend `ENUM_TYPE_COERCE`, ce qui
+n'est pas reporté ici). La spec n'énumère que `DEFAULT`
 (`MessageReferenceType`) : `message.mdx` fait foi pour `FORWARD`. Un forward exige `channel_id`
 (`message.mdx` : « Required fields: `type`, `message_id`, `channel_id` ») : absent ou `null` ⇒ `BASE_TYPE_REQUIRED` à
 `message_reference.channel_id`. `fail_if_not_exists` et `guild_id` sont lus et ignorés. Un forward n'est jamais
@@ -897,6 +898,72 @@ refusé `50109` comme tout corps qui n'est pas du JSON (Discord : `50035` « inv
 | forward d'un forward : le snapshot copie les champs propres du forward (contenu, pièces…), sans snapshot imbriqué (profondeur 1) | `message.mdx` (« limit the depth of nesting to 1 ») | UR-105 |
 | `attachment://x` sans pièce `x` laissé tel quel | docs muettes | UR-107 |
 | `413` pour `40005`, 20 Mio par fichier, 25 Mio par requête ; contrôle avant tout `50035` ; message du fake = texte de la table des codes | statut et message réel non documentés | UR-106 |
+
+## Messages : règles observées sur Discord (UR-011)
+
+Observations des 2026-12-06 et 2026-12-19 ; elles l'emportent sur les docs (UR-061). Les messages sont ceux du
+fake, mot pour mot.
+
+### `allowed_mentions` (`MessageFormReaders.ReadAllowedMentions`)
+
+Lecteur unique des routes de messages, du callback d'interaction et des routes à jeton.
+
+| Cas | Refus `50035` |
+| --- | --- |
+| `parse` contient `users` **et** `users` n'est pas vide | à `allowed_mentions` : `MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE` « parse:["users"] and users: [ids...] are mutually exclusive. » |
+| `parse` contient `roles` **et** `roles` n'est pas vide | à `allowed_mentions` : même code, « parse:["roles"] and roles: [ids...] are mutually exclusive. » ; les deux cas réunis donnent deux erreurs |
+| valeur inconnue dans `parse` | à `allowed_mentions.parse.N` : `ENUM_TYPE_COERCE` « Value "x" is not a valid enum value. » (une valeur qui n'est pas une chaîne est citée en JSON brut) ; conversion, elle coupe les contraintes |
+
+### URL d'un embed (`EmbedValidation.CheckUrl`)
+
+Champs : `url`, `footer.icon_url`, `author.url`, `author.icon_url`, `image.url`, `thumbnail.url`. Schémas admis :
+`http` et `https`, plus `attachment` pour les quatre images (`footer.icon_url`, `author.icon_url`, `image.url`,
+`thumbnail.url`). Le schéma cité est ce qui précède le premier `:`, toute la chaîne s'il n'y en a pas.
+
+| Cas | Erreurs au champ, dans l'ordre |
+| --- | --- |
+| schéma non admis et pas de `scheme://` bien formé (`x`, `/a/b`, `mailto:a`, `data:x`) | `URL_TYPE_INVALID_SCHEME` « Scheme "x" is not supported. Scheme must be one of ('http', 'https'). », puis `URL_TYPE_INVALID_URL` « Not a well formed URL. » |
+| URL `scheme://…` bien formée d'un autre schéma (`ftp://…`) | `URL_TYPE_INVALID_SCHEME` seul |
+| schéma admis, URL mal formée (`https://`) | `URL_TYPE_INVALID_URL` seul |
+
+La liste citée reste `('http', 'https')` sur les champs d'image. Les URL des composants gardent leurs propres règles
+(« Composants des messages »).
+
+### Autres règles
+
+| Règle | Où | Réponse |
+| --- | --- | --- |
+| `messages` de `bulk-delete` qui répète un ID | `MessageValidators.ValidateBulkDelete` (`ReadSnowflakeArray` avec `unique: false`) | à `messages.N` (`N` = indice de chaque répétition) : `SET_TYPE_ALREADY_CONTAINS_VALUE` « The set already contains this value » ; les autres tableaux uniques gardent `BASE_TYPE_ARRAY_UNIQUE` |
+| édition qui conserve un `attachments[].id` que le message n'a pas | état (phase 2), `DiscordError.AttachmentNotFound` | à `attachments.N` (`data.attachments.N` au callback 7) : `ATTACHMENT_NOT_FOUND` « Attachment data not found » ([`state.md`](state.md), « Pièces conservées par une édition ») |
+| `GET …/messages` avec plusieurs curseurs | `MessageValidators.ValidateList` | pas d'erreur : `around`, sinon `after`, sinon `before` |
+| `nonce` | `MessageValidators.ReadNonce` | rendu dans le type JSON reçu (nombre ou chaîne), en REST et dans `MESSAGE_CREATE` ; NetCord lit les deux comme une chaîne |
+| envoi dans une catégorie, un forum ou un media | état | 400 `50008` « Cannot send messages in a non-text channel » (`40058` n'est plus produit) |
+| `GET …/messages` d'une catégorie, d'un forum ou d'un media | état | 200 `[]` |
+| `bulk-delete` dans une catégorie, un forum ou un media | état | 204 ; aucun ID n'y désigne un message, rien n'est publié |
+| second `crosspost` | état | 400 `40033` « This message has already been crossposted. » |
+
+### Limite : envoi préalable (`uploaded_filename`)
+
+`MessageFormReaders.ReadAttachmentMetadata` ne reconnaît un nouveau fichier que par la part `files[n]` dont `n` est
+son `id`. Une entrée qui décrit un fichier déjà envoyé à un stockage (`uploaded_filename`, sans `files[n]` ;
+`GoogleCloudPlatformAttachmentProperties` de NetCord, `id` = sa position) est donc lue comme une pièce à
+**conserver** : une édition la refuse (`ATTACHMENT_NOT_FOUND`) si le message n'a pas cet `id`, alors qu'elle
+demande un nouvel envoi ; une création l'ignore. La route qui délivre ces noms
+(`POST /channels/{channel_id}/attachments`) n'est pas simulée.
+
+### Observé, extrapolé, à confirmer
+
+| Règle | Observé | Extrapolé ou hypothèse |
+| --- | --- | --- |
+| mentions exclusives | `users`, à la création (1.c) | `roles` ; callback, routes à jeton, édition |
+| `parse.N` | valeur inconnue (1.d) | valeur non chaîne |
+| URL d'embed | `embeds.0.url` = `"x"` (1.e) | les autres champs, les autres schémas, le cas `scheme://` |
+| doublon de `bulk-delete` | un doublon (2.a) | plusieurs répétitions |
+| `ATTACHMENT_NOT_FOUND` | édition d'un message de salon (4.d) | callback 7, routes à jeton ; place après `50005` et avant composants et `50006` ; premier ID fautif seul |
+| `before` + `after` | 200, `after` l'emporte (7.i, **sonde non discriminante** : à refaire avec la variante de MP-UR011B) | `around` avant les deux |
+| `nonce` | nombre rendu en nombre (8, seul `123` envoyé) | chaîne rendue en chaîne ; `enforce_nonce` compare le texte : `123` et `"123"` sont le même nonce |
+| salons sans discussion | envoi en forum (9.f), liste d'une catégorie et d'un forum (9.h, 9.i), `bulk-delete` en catégorie (9.j) | media (UR-108) ; `bulk-delete` en forum et media |
+| `40033` | statut et texte (9.m) | — |
 
 ## `10014` (emoji)
 
@@ -951,7 +1018,7 @@ Corriger l'un de ces points ne change pas le modèle. Les lignes de parité des 
 | --- | --- | --- |
 | A — hiérarchie | codes de champ et messages des refus de parent ; à la suppression d'une catégorie, `CHANNEL_UPDATE` des enfants avant le `CHANNEL_DELETE` ; les enfants gardent leur position ; aucun `MESSAGE_DELETE` pour les messages d'un salon supprimé. **Tranché le 2026-12-06** : tout est confirmé, sauf le code de champ d'un parent donné à une catégorie (tableau de `parent_id`) ; fake non aligné : PAR-REST-02A | UR-008 |
 | B — positions | groupes de tri ; position par défaut d'un nouveau salon ; pas de renumérotation des voisins ; position inchangée par un déplacement ; ordre de `GET /guilds/{guild_id}/channels` par ID ; sens de « changes `parent_id` » pour `40009` ; `10003` pour un ID inconnu et ordre des `CHANNEL_UPDATE` du lot de positions | UR-009 |
-| C — types | slowmode remis à `0` par la conversion vers les annonces ; `rate_limit_per_user` (émis à `0`) et `default_thread_rate_limit_per_user` d'un salon d'annonces (les docs se contredisent : `Modify Channel` l'exclut, `Create Guild Channel` l'inclut ; le fake suit la création) ; conversion appliquée avant les autres champs ; forme du refus d'un `topic` > 1024 et d'un `user_limit` trop grand ; statut HTTP de `30052` et de `30013` ; `40058` pour un salon media ; bitrate par défaut de 64000 ; champ hors de sa famille validé puis ignoré ; liste `(0, 5)` et conversion 5 → 0 d'un salon d'annonces ; réponse de Discord à la création d'un type 5 sans `NEWS` | UR-010 |
+| C — types | slowmode remis à `0` par la conversion vers les annonces ; `rate_limit_per_user` (émis à `0`) et `default_thread_rate_limit_per_user` d'un salon d'annonces (les docs se contredisent : `Modify Channel` l'exclut, `Create Guild Channel` l'inclut ; le fake suit la création) ; conversion appliquée avant les autres champs ; forme du refus d'un `topic` > 1024 et d'un `user_limit` trop grand ; statut HTTP de `30052` et de `30013` ; `50008` à l'envoi dans un salon media (traité comme un forum, UR-108) ; bitrate par défaut de 64000 ; champ hors de sa famille validé puis ignoré ; liste `(0, 5)` et conversion 5 → 0 d'un salon d'annonces ; réponse de Discord à la création d'un type 5 sans `NEWS` | UR-010 |
 
 Dans une guilde du fake, « slowmode remis à `0` » et « conversion avant les autres champs » ne se
 voient par REST que pour 5 → 0 ; la conversion 0 → 5 est couverte par les tests d'état en

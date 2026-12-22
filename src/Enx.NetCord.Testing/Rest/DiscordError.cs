@@ -184,25 +184,28 @@ internal sealed class DiscordError
     public static DiscordError CannotExecuteOnChannelType() => new(HttpStatusCode.BadRequest, 50024, "Cannot execute action on this channel type");
 
     /// <summary>
-    /// 400 with code 50008: a message is sent to a channel with no chat (a category). The code and message are documented;
-    /// the HTTP status is not (hypothesis, see <c>docs/parity/errors.md</c>).
+    /// 400 with code 50008: a message is sent to a channel that takes none (a category, a forum or a media channel). Status observed on a
+    /// category and a forum (UR-011); a media channel is treated as a forum (UR-108).
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError CannotSendInNonTextChannel() => new(HttpStatusCode.BadRequest, 50008, "Cannot send messages in a non-text channel");
 
-    /// <summary>
-    /// 400 with code 40058: a message is sent to a forum or media channel. The code and message are documented (for forum channels);
-    /// the HTTP status is not (hypothesis, see <c>docs/parity/errors.md</c>).
-    /// </summary>
+    /// <summary>400 with code 40033: the message was already crossposted. Status and text observed (UR-011, step 9.m).</summary>
     /// <returns>The error.</returns>
-    public static DiscordError CannotSendInForumChannel() => new(HttpStatusCode.BadRequest, 40058, "Cannot send a message in a forum channel");
+    public static DiscordError MessageAlreadyCrossposted() => new(HttpStatusCode.BadRequest, 40033, "This message has already been crossposted.");
 
     /// <summary>
-    /// 400 with code 40033: the message was already crossposted. The code and message are documented; the HTTP status is not
-    /// (hypothesis, see <c>docs/parity/errors.md</c>).
+    /// 400 with code 50035, <c>ATTACHMENT_NOT_FOUND</c> on <c>attachments.N</c>: an edit asks to keep an attachment the message does not have
+    /// (UR-011, step 4.d).
     /// </summary>
+    /// <param name="index">The position of the entry in <c>attachments</c>.</param>
+    /// <param name="inData">Whether the message is the <c>data</c> of an interaction callback, which prefixes the path.</param>
     /// <returns>The error.</returns>
-    public static DiscordError MessageAlreadyCrossposted() => new(HttpStatusCode.BadRequest, 40033, "This message has already been crossposted");
+    public static DiscordError AttachmentNotFound(int index, bool inData = false)
+    {
+        var path = $"{(inData ? "data." : string.Empty)}attachments.{index.ToString(CultureInfo.InvariantCulture)}";
+        return InvalidFormBody(new FormErrors().Add(path, "ATTACHMENT_NOT_FOUND", "Attachment data not found"));
+    }
 
     /// <summary>400 with code 50034: a message named by a bulk delete is older than two weeks.</summary>
     /// <returns>The error.</returns>
@@ -534,7 +537,8 @@ internal sealed class DiscordError
             StateFailureKind.MaxPins => MaxPinsReached(),
             StateFailureKind.CannotExecuteOnSystemMessage => CannotExecuteOnSystemMessage(),
             StateFailureKind.CannotSendInNonTextChannel => CannotSendInNonTextChannel(),
-            StateFailureKind.CannotSendInForumChannel => CannotSendInForumChannel(),
+            StateFailureKind.UnknownAttachment => AttachmentNotFound(
+                failure.Index ?? throw new InvalidOperationException("An UnknownAttachment failure carries its index.")),
             StateFailureKind.MessageAlreadyCrossposted => MessageAlreadyCrossposted(),
             StateFailureKind.CannotLeaveOwnedGuild => InvalidGuild(),
             StateFailureKind.UnknownApplicationCommand => UnknownApplicationCommand(),
@@ -599,7 +603,6 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 50024) => CannotExecuteOnChannelType(),
             (HttpStatusCode.BadRequest, 50034) => MessageTooOldToBulkDelete(),
             (HttpStatusCode.BadRequest, 50008) => CannotSendInNonTextChannel(),
-            (HttpStatusCode.BadRequest, 40058) => CannotSendInForumChannel(),
             (HttpStatusCode.BadRequest, 40033) => MessageAlreadyCrossposted(),
             (HttpStatusCode.BadRequest, 30052) => BitrateTooHigh(),
             (HttpStatusCode.BadRequest, 30013) => MaxGuildChannels(),

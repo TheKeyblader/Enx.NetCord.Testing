@@ -9,7 +9,7 @@ namespace Enx.NetCord.Testing.Rest.Routes.Messages;
 /// <param name="MessageId">The message ID.</param>
 internal sealed record MessageRoute(ulong ChannelId, ulong MessageId);
 
-/// <summary>The validated query of <c>GET /channels/{channel_id}/messages</c>; at most one cursor is set.</summary>
+/// <summary>The validated query of <c>GET /channels/{channel_id}/messages</c>; at most one cursor is set (around, else after, else before).</summary>
 /// <param name="ChannelId">The channel ID.</param>
 /// <param name="Limit">The number of messages, 1 to 100 (default 50).</param>
 /// <param name="Before">The exclusive upper bound, or <see langword="null"/>.</param>
@@ -59,13 +59,13 @@ internal static class MessageValidators
             return DiscordError.InvalidFormBody(errors);
         }
 
-        // The cursors are documented as mutually exclusive without saying what happens otherwise: the first of around, before, after
-        // wins (hypothesis, docs/parity/rest.md).
+        // The cursors are documented as mutually exclusive; Discord accepts several. Observed (UR-011, step 7.i, a probe that does not tell
+        // "after alone" from every reading): after wins over before. That around wins over both is a hypothesis.
         return RestValidation.Valid(new MessageListQuery(
             (ulong)channel.Payload!,
             limit ?? DefaultLimit,
-            around is null ? before : null,
-            around is null && before is null ? after : null,
+            around is null && after is null ? before : null,
+            around is null ? after : null,
             around));
     }
 
@@ -111,7 +111,7 @@ internal static class MessageValidators
 
             var tts = FormValidation.ReadOptionalBoolean(root, "tts", errors) ?? false;
             var flags = FormValidation.ReadOptionalInteger(root, "flags", int.MinValue, int.MaxValue, errors) ?? 0;
-            var (nonce, enforceNonce) = ReadNonce(root, errors);
+            var (nonce, numericNonce, enforceNonce) = ReadNonce(root, errors);
             var embeds = EmbedValidation.ReadEmbeds(root, errors, out _);
             var allowedMentions = MessageFormReaders.ReadAllowedMentions(root, errors, rejectParseWithList: true);
             var reference = ReadReference(root, errors);
@@ -156,14 +156,15 @@ internal static class MessageValidators
                 Nonce: nonce,
                 EnforceNonce: enforceNonce,
                 Components: components ?? MessageComponents.Empty,
-                Poll: poll));
+                Poll: poll,
+                NumericNonce: numericNonce));
         }
     }
 
     /// <summary>
     /// Validates <c>PATCH /channels/{channel_id}/messages/{message_id}</c> (<c>MessageEditRequestPartial</c>: every field is optional and nullable).
     /// A <c>null</c> content or embed list clears it. When <c>attachments</c> is sent it lists what to keep: an ID that is not the index of an
-    /// uploaded file is an existing attachment to retain, and uploaded files are appended.
+    /// uploaded file is an existing attachment to retain (the state refuses one the message does not have), and uploaded files are appended.
     /// </summary>
     /// <param name="request">The request.</param>
     /// <returns>An <see cref="EditMessageInput"/> payload, <c>50035</c> or <c>50109</c>.</returns>
@@ -223,7 +224,7 @@ internal static class MessageValidators
                 Embeds: embedsPresent ? embeds : null,
                 Flags: flags,
                 AllowedMentions: allowedMentions,
-                RetainedAttachmentIds: retained,
+                RetainedAttachments: retained,
                 NewAttachments: newAttachments,
                 Components: components));
         }
@@ -251,11 +252,22 @@ internal static class MessageValidators
         using (document)
         {
             var errors = new FormErrors();
-            var ids = FormValidation.ReadSnowflakeArray(document.RootElement, "messages", MinBulkDelete, MaxBulkDelete, true, errors);
+            var ids = FormValidation.ReadSnowflakeArray(document.RootElement, "messages", MinBulkDelete, MaxBulkDelete, unique: false, errors);
             if (ids is null && errors.IsEmpty)
             {
                 // Absent or null: the field is required.
                 FormValidation.AddRequired(errors, "messages");
+            }
+
+            // Observed on Discord (UR-011, step 2.a): the bulk delete reads a set and names the repeated entry, not the array. Every
+            // repetition is named (extrapolated: only one duplicate was observed).
+            var distinct = new HashSet<ulong>();
+            for (var index = 0; index < (ids?.Count ?? 0); index++)
+            {
+                if (!distinct.Add(ids![index]))
+                {
+                    errors.Add($"messages.{index.ToString(CultureInfo.InvariantCulture)}", "SET_TYPE_ALREADY_CONTAINS_VALUE", "The set already contains this value");
+                }
             }
 
             return errors.IsEmpty && ids is not null
@@ -264,12 +276,13 @@ internal static class MessageValidators
         }
     }
 
-    private static (string? Nonce, bool Enforce) ReadNonce(JsonElement root, FormErrors errors)
+    // The nonce keeps the JSON type it was sent with: Discord gives a number back as a number (UR-011, step 8).
+    private static (string? Nonce, bool Numeric, bool Enforce) ReadNonce(JsonElement root, FormErrors errors)
     {
         var enforce = FormValidation.ReadOptionalBoolean(root, "enforce_nonce", errors) ?? false;
         if (!root.TryGetProperty("nonce", out var element) || element.ValueKind == JsonValueKind.Null)
         {
-            return (null, enforce);
+            return (null, false, enforce);
         }
 
         switch (element.ValueKind)
@@ -277,14 +290,14 @@ internal static class MessageValidators
             case JsonValueKind.String:
                 var text = element.GetString()!;
                 FormValidation.CheckMaxLength(text, "nonce", MaxNonceLength, errors);
-                return (text, enforce);
+                return (text, false, enforce);
 
             case JsonValueKind.Number when element.TryGetInt64(out var number):
-                return (number.ToString(CultureInfo.InvariantCulture), enforce);
+                return (number.ToString(CultureInfo.InvariantCulture), true, enforce);
 
             default:
                 errors.Add("nonce", "NUMBER_TYPE_COERCE", $"Value \"{element.GetRawText()}\" is not int64.");
-                return (null, enforce);
+                return (null, false, enforce);
         }
     }
 

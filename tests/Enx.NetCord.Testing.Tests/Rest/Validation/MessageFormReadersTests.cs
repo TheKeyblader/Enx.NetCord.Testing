@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Enx.NetCord.Testing.Rest;
+using Enx.NetCord.Testing.State;
 using Xunit;
 
 namespace Enx.NetCord.Testing.Tests.Rest.Validation;
@@ -135,7 +136,7 @@ public sealed class MessageFormReadersTests
     }
 
     [Fact]
-    public void ReadAllowedMentions_UnknownParseValue_IsABaseTypeChoicesAtItsIndex()
+    public void ReadAllowedMentions_UnknownParseValue_IsAnEnumTypeCoerceAtItsIndex()
     {
         var errors = new FormErrors();
 
@@ -143,22 +144,23 @@ public sealed class MessageFormReadersTests
 
         using var document = JsonDocument.Parse(Codes(errors));
         var error = document.RootElement.GetProperty("allowed_mentions").GetProperty("parse").GetProperty("1").GetProperty("_errors")[0];
-        Assert.Equal("BASE_TYPE_CHOICES", error.GetProperty("code").GetString());
-        Assert.Equal("Value must be one of ('roles', 'users', 'everyone').", error.GetProperty("message").GetString());
+        Assert.Equal("ENUM_TYPE_COERCE", error.GetProperty("code").GetString());
+        Assert.Equal("Value \"nobody\" is not a valid enum value.", error.GetProperty("message").GetString());
     }
 
     [Theory]
     [InlineData("""{"allowed_mentions":{"parse":["users"],"users":["5"]}}""", "users")]
     [InlineData("""{"allowed_mentions":{"parse":["roles"],"roles":["5"]}}""", "roles")]
-    public void ReadAllowedMentions_ParseWithList_IsRefusedWhenAskedTo(string json, string path)
+    public void ReadAllowedMentions_ParseWithList_IsRefusedOnAllowedMentionsWhenAskedTo(string json, string kind)
     {
         var errors = new FormErrors();
 
         MessageFormReaders.ReadAllowedMentions(Root(json), errors, rejectParseWithList: true);
 
-        Assert.False(errors.IsEmpty);
-        Assert.Contains("MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", Codes(errors));
-        Assert.Contains($"\"{path}\"", Codes(errors));
+        using var document = JsonDocument.Parse(Codes(errors));
+        var error = Assert.Single(document.RootElement.GetProperty("allowed_mentions").GetProperty("_errors").EnumerateArray());
+        Assert.Equal("MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", error.GetProperty("code").GetString());
+        Assert.Equal($"parse:[\"{kind}\"] and {kind}: [ids...] are mutually exclusive.", error.GetProperty("message").GetString());
     }
 
     [Fact]
@@ -193,7 +195,7 @@ public sealed class MessageFormReadersTests
         Assert.True(errors.IsEmpty);
         Assert.False(exceeded);
         Assert.Equal(("new.txt", null, "d"), metadata[0]);
-        Assert.Equal([123456789012UL], retained);
+        Assert.Equal([new RetainedAttachment(123456789012UL, 1)], retained);
     }
 
     [Fact]

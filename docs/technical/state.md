@@ -1150,11 +1150,13 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
 ## Messages, pins et réactions
 
 - **`CreateMessage(caller, CreateMessageInput)`** (`FakeDiscordState.Messages.cs`). Ordre : accès au salon ;
-  salon sans discussion ⇒ `CannotSendInNonTextChannel` (catégorie) ou `CannotSendInForumChannel` (forum, media :
-  un post est un fil), **pour tout appelant, seed compris** ; auteur inconnu (`UnknownUser`) ; participant
+  salon sans discussion (catégorie, forum, media : un post est un fil) ⇒ `CannotSendInNonTextChannel` (`50008`),
+  **pour tout appelant, seed compris** ; auteur inconnu (`UnknownUser`) ; participant
   d'un salon privé (`NotChannelRecipient`) ; nonce imposé (`EnforceNonce`) : le message du même auteur créé avec
   le même nonce depuis moins de 5 minutes est rendu sans rien écrire (le nonce est par auteur, le doublon peut
-  vivre dans un autre salon) ; référence de réponse (type 19 si le message cité est du même salon, sinon
+  vivre dans un autre salon ; la comparaison porte sur le texte, `123` et `"123"` sont le même nonce, hypothèse) ;
+  le type JSON reçu est gardé (`MessageEntity.NumericNonce`) pour que `MessageWire` rende le nonce tel qu'envoyé
+  (`NonceResponse`, `Serialization/MessageResponses.cs`) ; référence de réponse (type 19 si le message cité est du même salon, sinon
   `UnknownMessageReference` si la réponse doit échouer) ; salon à 250 pins avec `Pinned` ⇒ `MaxPins` ; puis
   l'ID, les pièces jointes, l'entité, les mentions (reconstruites du contenu), `last_message_id` (le plus grand
   ID) et `MessageCreated`, qui porte l'auteur et son adhésion à la guilde du salon à cet instant (`null` en DM).
@@ -1204,7 +1206,8 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   de son salon (« Interactions dans l'état », plus bas).
 - **`EditMessage`** : seul l'auteur change contenu, embeds, pièces jointes et composants, **et pose
   `IS_COMPONENTS_V2`** (`CannotEditOtherAuthor`, `50005`, hypothèse de M2-06) ; un autre ne change que
-  `SUPPRESS_EMBEDS` (`MANAGE_MESSAGES` n'est pas calculé, M4-REST-05) ; des composants dont le premier niveau ne
+  `SUPPRESS_EMBEDS` (`MANAGE_MESSAGES` n'est pas calculé, M4-REST-05) ; une pièce à conserver que le message n'a
+  pas ⇒ `UnknownAttachment` avec l'indice de la première (voir « Pièces conservées par une édition ») ; des composants dont le premier niveau ne
   convient pas au drapeau du message, ou un message V2 qui garde un `content`, des `embeds` ou un `poll` après
   l'édition ⇒ `InvalidMessageComponents` (`50035`, voir ci-dessous) ; une édition qui laisserait le message sans contenu,
   embed, pièce jointe, composant, sondage ni snapshot de forward ⇒ `EmptyMessage`, avant toute écriture.
@@ -1212,6 +1215,15 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   tableau complet normalisé : absent (`null`) = inchangé, `[]` = vidés, sinon il remplace ; le contrôle
   d'emptiness lit `Components ??` ceux du message (`MessageComponents.HasAny`, dont le paramètre reste un
   `JsonElement?` : une entrée d'édition sans liste passe `null`).
+- **Pièces conservées par une édition** (`RetainedAttachment(Id, Index)`, `State/Inputs.cs`) : `null` garde tout,
+  sinon seules les pièces nommées restent (`RetainAttachments`, `KeptAttachmentCount`). Un ID que le message n'a
+  pas refuse l'édition avant toute écriture (`UnknownAttachmentIndex`, la première faute seulement) : `400` `50035`
+  `ATTACHMENT_NOT_FOUND` à `attachments.N` (`N` = position dans le tableau envoyé), observé sur l'édition d'un
+  message de salon (UR-011, 4.d) et extrapolé au callback 7 (`data.attachments.N`,
+  `InteractionCallbackRefusal.UnknownAttachment`) et aux deux éditions par jeton
+  (`InteractionWebhookRefusal.UnknownAttachment`) ; les issues portent `AttachmentIndex`. Il est jugé après l'auteur
+  (`50005`) et avant les composants et `50006` (hypothèse). Une **création** (envoi, callback 4, followup) ignore
+  encore un tel ID (non observé).
 - **Drapeaux d'une édition** (`EditedFlags`, une seule fonction pour `EditMessage`, le callback 7 et les
   éditions par jeton) : une édition qui envoie `flags` change `SUPPRESS_EMBEDS` (posé ou retiré) et peut **poser**
   `IS_COMPONENTS_V2` (`1 << 15`), jamais le retirer (`message.mdx`, Edit Message : « the `IS_COMPONENTS_V2` flag
@@ -1255,17 +1267,19 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   rendus tels que stockés (`MessageWire` n'a rien de propre aux types V2).
 - **`DeleteMessage`** : salon, message (`UnknownMessage`), message d'autrui dans un DM
   (`CannotExecuteInDm`, `50003`), type non supprimable (1 à 5 et 21 : `CannotExecuteOnSystemMessage`,
-  `IsDeletableMessageType`). **`BulkDeleteMessages`** : DM ⇒ `CannotExecuteInDm`, salon sans discussion ⇒
-  `CannotExecuteOnChannelType` ; l'âge de chaque ID est lu dans son Snowflake, existant ou non, et un seul ID
-  de plus de 14 jours (`BulkDeleteMaxAge`) refuse tout (`MessageTooOldForBulkDelete`) ; les IDs inconnus sont
-  ignorés. **`CrosspostMessage`** : refus dans l'ordre, un seul rendu : salon et message
+  `IsDeletableMessageType`). **`BulkDeleteMessages`** : DM ⇒ `CannotExecuteInDm` ; l'âge de chaque ID est lu
+  dans son Snowflake, existant ou non, et un seul ID de plus de 14 jours (`BulkDeleteMaxAge`) refuse tout
+  (`MessageTooOldForBulkDelete`) ; les IDs inconnus sont ignorés, si bien qu'un salon sans discussion, qui n'en a
+  aucun, accepte la requête sans rien supprimer ni publier (observé sur une catégorie, UR-011, 9.j ; extrapolé au
+  forum et au media). **`CrosspostMessage`** : refus dans l'ordre, un seul rendu : salon et message
   (`TryGetMessage` : accès au salon, puis `UnknownMessage` `10008`) ; salon sans guilde
   (`CannotExecuteInDm`, `50003`) ; type autre que les annonces (`CannotExecuteOnChannelType`, `50024`) ; message
   déjà publié, drapeau `CROSSPOSTED` posé (`MessageAlreadyCrossposted`, `40033`). Un refus ne **committe aucun
   fait** (pas de second `MessageEdited`). Sinon le drapeau est posé et un `MessageEdited` est publié ; le fake n'a
   aucun salon à suivre.
 - **`ListMessages`** : plus récent d'abord (par ID), curseurs `before`/`after` exclusifs, `around` centré ; au
-  plus un curseur ; salon sans discussion ⇒ `CannotExecuteOnChannelType`.
+  plus un curseur (le validateur a choisi) ; un salon sans discussion n'a aucun message et rend `[]` (observé
+  pour la catégorie et le forum, UR-011, 9.h et 9.i ; extrapolé au media).
 - **Réactions.** `AddReaction` : message (et salon), `UnknownUser`, `NotChannelRecipient`, puis idempotence
   (la même réaction du même type ne change rien), puis `MaxReactions` pour un 21ᵉ emoji
   (`MaxDistinctReactions` = 20) ; `ReactionAdded`. `RemoveReaction` n'est **pas** idempotent
