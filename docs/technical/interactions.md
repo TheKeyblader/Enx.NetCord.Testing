@@ -956,8 +956,9 @@ ce qui change pour une interaction. Deux règles :
 
 **Fichiers de la partie B.** `src/Enx.NetCord.Testing/State/` : `FakeDiscordState.Interactions.cs`,
 `FakeDiscordState.ComponentInteractions.cs`, `FakeDiscordState.Permissions.cs`,
-`FakeDiscordState.CommandInvocations.cs`, `Interactions.cs` ; `Interactions/InteractionWire.cs` et les XML docs de
-`Interactions/` et du package Services listées ci-dessous. Tests : `Interactions/`, `Rest/Interactions/`, `Services/`.
+`FakeDiscordState.CommandInvocations.cs`, `Interactions.cs` ; `Interactions/InteractionWire.cs` ;
+`Serialization/InteractionPayloads.cs` (une XML doc) ; les XML docs de `Interactions/` et du package Services listées
+ci-dessous. Tests : `Interactions/`, `Rest/Interactions/`, `Services/`.
 Documentation : ce fichier, [`services.md`](services.md), « Installations d'une interaction » de `state.md`,
 `docs/parity/interactions.md`, skill `fake-interaction`. Rien dans `Seed/`, `Rest/` ni `Gateway/`.
 
@@ -986,11 +987,12 @@ l'application n'est pas installée », `guild.InstallApplication()` cité à cô
   `ModalSubmitRequest.WithUserInstall` (« with the guild installation where the bot is present », « Required in a guild
   without the bot and in a group DM ») ; la remarque de `FakeDiscordInteractions.SlashCommand` (« The bot must be a
   member of the guild, unless… ») ;
-- package Services : l'exception `RestException` de `FakeDiscordServicesBuilder.BuildAsync` (« `50001` in a guild the
-  bot is not in » devient « in a guild where the application is not installed ») ;
+- package Services, deux XML docs de `FakeDiscordServicesBuilder` : l'exception `RestException` de `BuildAsync`
+  (« `50001` in a guild the bot is not in » devient « in a guild where the application is not installed ») et la
+  remarque de `RegisterCommandsInGuild` (« The bot must be a member of the guild; otherwise the registration […]
+  fails » devient « The application must be installed in the guild, with or without its bot user; otherwise… ») ;
 - `InteractionChannelPayload.AppPermissions` (`Serialization/InteractionPayloads.cs`, « omitted for a DM ») gagne
-  « and in a guild the bot user is not a member of » : `Serialization/` est hors du périmètre de
-  l'`interactions-implementer`, qui le signale dans son rapport si le dossier ne lui est pas ouvert.
+  « and in a guild the bot user is not a member of ».
 
 **Invariant**, qui remplace celui de « Composants et modals » : aucune `InteractionSnapshot` n'a `GuildInstall` = une
 guilde où l'application n'était pas installée à sa création. Il ne dit plus rien de l'adhésion du bot : c'est pourquoi
@@ -1099,15 +1101,16 @@ private (ulong User, ulong App, ulong? ChannelApp) InvocationPermissionsUnderLoc
 // State/Interactions.cs
 internal sealed record ResolvedChannel(ChannelSnapshot Channel, ulong Permissions, ulong? AppPermissions);
 // InteractionCreation gains: the app_permissions of the root partial channel, null when the bot user is not a member.
-internal ulong? ChannelAppPermissions { get; init; }
+internal required ulong? ChannelAppPermissions { get; init; }
 ```
 
 - `ResolveOptionsUnderLock` et `ResolveSelectedEntitiesUnderLock` : leur dernier paramètre devient
   `ulong? channelAppPermissions` (le troisième élément du triplet), passé tel quel à `new ResolvedChannel(…)`. Les
   cinq créations (slash et autocomplétion, utilisateur, message, composant, modal) déconstruisent le triplet.
-- `CommandInteractionDraft` gagne `internal ulong? ChannelAppPermissions { get; init; }`, que
-  `CommitCommandInteractionUnderLock` recopie dans `InteractionCreation.ChannelAppPermissions`. `AppPermissions`, la
-  valeur racine, ne change pas de type.
+- `CommandInteractionDraft` gagne `internal required ulong? ChannelAppPermissions { get; init; }`, que
+  `CommitCommandInteractionUnderLock` recopie dans `InteractionCreation.ChannelAppPermissions`. `required` dans les
+  deux records : une création qui oublierait la valeur ne compile pas, au lieu d'omettre le champ en silence.
+  `AppPermissions`, la valeur racine, ne change pas de type.
 - `InteractionWire.ToChannel(channel, permissions, ulong? appPermissions, recipients)` écrit
   `AppPermissions = appPermissions is { } bits ? Id(bits) : null` (la propriété du DTO est déjà omise quand elle est
   nulle). Le `channel` racine reçoit `creation.ChannelAppPermissions`, un salon résolu `c.AppPermissions`.
@@ -1130,8 +1133,10 @@ internal ulong? ChannelAppPermissions { get; init; }
   l'adhésion du bot et que le cache d'un vrai client n'a pas reçu de `GUILD_CREATE`. `GuildId`, `GuildReference`
   et `User` (un `GuildInteractionUser`) restent remplis par le payload. La troisième puce de « `Interaction.Guild` »
   cite alors ce cas.
-- **Harnais Services** : aucun code, une XML doc (`BuildAsync`). `bot.ExecuteAsync(request)` y rend `Context.Guild`
-  nul, et `RegisterCommandsAsync(…, guildId)` y réussit ; une ligne à ajouter dans [`services.md`](services.md).
+- **Harnais Services** : aucun code, deux XML docs (`BuildAsync`, `RegisterCommandsInGuild`). `bot.ExecuteAsync(request)`
+  y rend `Context.Guild` nul, et `RegisterCommandsAsync(…, guildId)` y réussit. Dans [`services.md`](services.md), la
+  phrase « le bot doit en être membre, sinon la `RestException` `50001` du fake est propagée » est **réécrite**
+  (« l'application doit y être installée, avec ou sans le bot, sinon… »), pas complétée.
 
 ### Tests attendus
 
@@ -1169,7 +1174,9 @@ propriétaire, alice membre sans rôle.
   dispatché sans `guild_id`.
 - `Interactions/InteractionGuildTests` : `ProjectInteractionGuild` ⇒ `null` pour une guilde installée sans le bot.
 - `Services/HarnessGuildTests` et `Services/ServicesRegistrationTests` : une commande de guilde enregistrée par le
-  harnais puis exécutée dans une guilde installée sans le bot (`Context.Guild` nul).
+  harnais puis exécutée dans une guilde installée sans le bot (`Context.Guild` nul), avec
+  `[Parity("services:register-commands")]` ; `RegisterCommandsInGuild` d'une guilde non installée ⇒ `RestException`
+  `50001` propagée (test existant, inchangé).
 
 ### Parité et hypothèses
 
@@ -1180,7 +1187,8 @@ propriétaire, alice membre sans rôle.
 n'est pas membre de la guilde ; `permissions` et `app_permissions` dans le `channel` racine : à confirmer (UR-135)),
 `rule:followups` (aucune limite avec la clé `"0"`, bot membre ou non), `interaction:2/chat_input` et
 `harness:gateway-dispatch` (« guilde sans le bot » ⇒ « guilde où l'application n'est pas installée » ; guilde installée
-sans le bot livrée). Les lignes `INTERACTION_CREATE`, `membership-filter` et `READY` de `gateway.md` sont tenues par le
+sans le bot livrée), `services:register-commands` (« `50001` hors d'une guilde du bot » ⇒ « hors d'une guilde où
+l'application est installée » ; enregistrement dans une guilde installée sans le bot testé). Les lignes `INTERACTION_CREATE`, `membership-filter` et `READY` de `gateway.md` sont tenues par le
 `gateway-implementer` : signaler dans le rapport la note à y poser (« guilde installée sans utilisateur bot, 04L :
 `INTERACTION_CREATE` livré, ni `READY.guilds` ni `GUILD_CREATE` »). Skill `fake-interaction` : sa ligne sur
 `WithUserInstall()` cite `guild.InstallApplication()`, et la règle des salons partiels y entre.
@@ -1194,7 +1202,7 @@ seul) ; la forme de l'API, d'UR-134.
 | `app_permissions` racine = `@everyone & ResponsePermissions` sans utilisateur bot | documenté (`change-log.mdx`, 2022-06-29, « Calculated Permissions in Interaction Payloads ») |
 | la même valeur quand la clé `"1"` est aussi écrite ; `ADMINISTRATOR` sur `@everyone` ⇒ les quatre bits | hypothèse (UR-135) |
 | salon de `resolved` : `app_permissions` omis quand l'utilisateur bot n'est pas membre de la guilde, `permissions` gardé | documenté (`change-log.mdx`, 2026-07-16, « Resolved Channel `app_permissions` in Interactions ») |
-| salon de `resolved` : `app_permissions` = permissions de l'utilisateur bot, non la valeur racine | documenté (`resources/channel.mdx`, « Channel Structure », `app_permissions?`) ; le cas où les deux diffèrent (bot membre, clé `"1"` seule) : lecture littérale, hypothèse (UR-135) |
+| salon de `resolved` : `app_permissions` = permissions de l'utilisateur bot, non la valeur racine | documenté (`resources/channel.mdx`, « Channel Structure », `app_permissions?` ; `change-log.mdx`, 2026-07-16 : « containing the bot's permissions in that channel ») ; le cas où les deux diffèrent (bot membre, clé `"1"` seule) : lecture littérale, hypothèse (UR-135) |
 | `channel` racine : `permissions` et `app_permissions` écrits, et `app_permissions` omis sans le bot comme dans `resolved` | hypothèse (UR-135) : `channel.mdx` réserve les deux champs à `resolved` |
 | aucune limite de followups avec la clé `"0"` | documenté (`receiving-and-responding.mdx`, « Create Followup Message ») |
 | `INTERACTION_CREATE` livré par la Gateway dans une guilde installée sans le bot ; réponse publique ni dispatchée ni lisible par le salon ; éphémère dispatché sans guilde | hypothèse (celle d'UR-127, étendue ; UR-135) |
