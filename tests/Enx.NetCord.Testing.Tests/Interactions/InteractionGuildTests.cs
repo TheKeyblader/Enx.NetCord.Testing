@@ -1,3 +1,4 @@
+using Enx.NetCord.Testing.State;
 using NetCord;
 using NetCord.Gateway;
 using NetCord.Rest;
@@ -56,8 +57,8 @@ public sealed class InteractionGuildTests
         Assert.Equal([guild.Id, mods], cached.Roles.Keys.Order());
         Assert.Equal("mods", cached.Roles[mods].Name);
 
-        // Without GUILD_PRESENCES (NetCord's default intents), GUILD_CREATE carries the bot alone; member_count counts everyone: the seeded
-        // owner, the bot, alice and bob.
+        // Without GUILD_PRESENCES (NetCord's default intents), GUILD_CREATE carries the bot and the members in voice, nobody here;
+        // member_count counts everyone: the seeded owner, the bot, alice and bob.
         Assert.Equal(discord.ApplicationId, Assert.Single(cached.Users).Key);
         Assert.Equal(4, cached.UserCount);
         Assert.False(cached.IsLarge);
@@ -113,6 +114,64 @@ public sealed class InteractionGuildTests
         Assert.Equal(expected.Roles.Keys.Order(), actual.Roles.Keys.Order());
         Assert.Equal(expected.Users.Keys.Order(), actual.Users.Keys.Order());
         Assert.Equal(expected.PreferredLocale, actual.PreferredLocale);
+    }
+
+    [Fact]
+    [Parity("field:guild-context")]
+    [Parity("harness:direct-gateway-transport")]
+    public async Task ExecuteAsync_BotInVoice_GuildListsItsVoiceStateUntilItLeaves()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var lounge = guild.VoiceChannel("lounge");
+        var alice = guild.Member("alice");
+        using var client = discord.CreateGatewayClient();
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        await client.UpdateVoiceStateAsync(new(guild.Id, lounge.Id) { SelfDeaf = true }, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        var joined = await ReceiveAsync<SlashCommandInteraction>(discord.Interactions.SlashCommand("ping", alice, general.Id));
+        await client.UpdateVoiceStateAsync(new(guild.Id, null), cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+        var left = await ReceiveAsync<SlashCommandInteraction>(discord.Interactions.SlashCommand("ping", alice, general.Id));
+
+        var (userId, state) = Assert.Single(joined.Guild!.VoiceStates);
+        Assert.Equal(discord.ApplicationId, userId);
+        Assert.Equal((guild.Id, lounge.Id, true, false), (state.GuildId, state.ChannelId, state.IsSelfDeafened, state.IsSelfMuted));
+        Assert.Equal(discord.ApplicationId, Assert.Single(joined.Guild.Users).Key); // in voice or not, the bot is listed once
+        Assert.Empty(left.Guild!.VoiceStates);
+    }
+
+    [Fact]
+    [Parity("field:guild-context")]
+    [Parity("harness:direct-gateway-transport")]
+    public async Task ExecuteAsync_ThirdPartyInVoice_GuildListsItInVoiceStatesAndUsers()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var lounge = guild.VoiceChannel("lounge");
+        var alice = guild.Member("alice");
+        var bob = guild.Member("bob");
+
+        // No public API puts a third party in voice yet: the state operation is called directly.
+        discord.State.SetVoiceState(
+            StateCaller.Fixture,
+            new SetVoiceStateInput(guild.Id, bob, lounge.Id, SelfMute: true, SelfDeaf: false, "third-party")).ValueOrThrow();
+
+        var received = await ReceiveAsync<SlashCommandInteraction>(discord.Interactions.SlashCommand("ping", alice, general.Id));
+
+        // GUILD_CREATE without GUILD_PRESENCES: the bot and the members in voice; alice, who invokes the command, is in neither list.
+        var cached = received.Guild!;
+        var (userId, state) = Assert.Single(cached.VoiceStates);
+        Assert.Equal(bob, userId);
+        Assert.Equal((bob, lounge.Id, true), (state.UserId, state.ChannelId, state.IsSelfMuted));
+        Assert.Null(state.User); // an element of voice_states has no member (hypothesis, UR-144)
+        Assert.Equal(new[] { discord.ApplicationId, bob }.Order(), cached.Users.Keys.Order());
+        Assert.Equal("bob", cached.Users[bob].Username);
+        Assert.Equal(4, cached.UserCount); // the seeded owner, the bot, alice and bob
     }
 
     [Fact]

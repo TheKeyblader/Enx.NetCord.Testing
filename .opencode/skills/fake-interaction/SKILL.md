@@ -214,7 +214,8 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
     c'est la liste typée (`GuildInteractionUser` en guilde). `MessageComponentInteraction` exige
     `message` ; `ModalInteractionData` ne lit au premier niveau que `Label` et `TextDisplay`.
   - Une guilde seedée a un propriétaire créé par le seed (membre) : `Guild.UserCount` d'une guilde seedée avec
-    deux membres vaut 4 (propriétaire, bot, deux membres) ; `Guild.Users` n'a que le bot (sans `GUILD_PRESENCES`).
+    deux membres vaut 4 (propriétaire, bot, deux membres) ; `Guild.Users` n'a que le bot et
+    les membres en vocal (sans `GUILD_PRESENCES`).
   - Tests de composant : créer le message par une réponse d'interaction
     (`ComponentInteractionTests.PanelAsync`, un `POST …/callback` au journal), par `SendMessageAsync`, ou par
     le seed (`channel.Message(content, discord.ApplicationId, options: new SeededMessageOptions { Components = … })`,
