@@ -147,6 +147,10 @@ mauvais shard ⇒ non reçu (IDs de guilde explicites :
 
 Pièges et conventions de test :
 
+- **Shards** : la formule vit dans `FakeGatewaySession.IsOnShard`, ne la réécris pas. `ShardRange` exige `TotalShardCount`
+  (NetCord lève sinon). « Sur ce shard **et aucun autre** » se lit dans le journal des frames : filtrer
+  `discord.GatewayServer.Frames.Snapshot()` par `SessionId` de chaque shard et par `d.guild_id`
+  (`ShardedGatewayClientTests.Dispatches_ThreeShards_…` ; ajouter un event de guilde nouveau à sa liste).
 - **Lire le `content` d'un tiers en guilde exige `GatewayIntents.MessageContent`**, que les intents par défaut de
   NetCord n'ont pas : sans lui, le message arrive avec un contenu vide (sauf message du bot, DM, mention du
   bot…). Un test qui lit ce contenu demande l'intent ; n'affaiblis pas l'assertion.

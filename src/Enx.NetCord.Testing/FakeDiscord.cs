@@ -210,8 +210,8 @@ public sealed class FakeDiscord : IAsyncDisposable
     /// <summary>Creates a caller-owned NetCord sharded gateway client connected to this fake's in-memory Gateway.</summary>
     /// <param name="configuration">
     /// The bot's configuration, or <see langword="null"/> for one shard. Rewired like <see cref="CreateGatewayClient"/>, per
-    /// shard. Without <c>TotalShardCount</c> (and without <c>ShardRange</c>) the client has one shard; without
-    /// <c>MaxConcurrency</c>, every shard starts together.
+    /// shard. Without <c>TotalShardCount</c> the client has one shard; without <c>MaxConcurrency</c>, every shard starts together. In both
+    /// cases NetCord sends no <c>GET /gateway/bot</c>, so <see cref="Recorded"/> shows only the requests of the bot.
     /// </param>
     /// <remarks>
     /// <para>
@@ -226,6 +226,10 @@ public sealed class FakeDiscord : IAsyncDisposable
     /// </para>
     /// </remarks>
     /// <returns>A new <see cref="ShardedGatewayClient"/>; the caller disposes it.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// NetCord refuses the configuration, as in production: a <c>ShardRange</c> without <c>TotalShardCount</c> or outside it, or a shard count or
+    /// a concurrency that is not positive.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     public ShardedGatewayClient CreateShardedGatewayClient(ShardedGatewayClientConfiguration? configuration = null)
     {
