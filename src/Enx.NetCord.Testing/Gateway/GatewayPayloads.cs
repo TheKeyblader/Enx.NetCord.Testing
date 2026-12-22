@@ -38,7 +38,7 @@ internal sealed class ReadyApplicationPayload
 /// <summary>The <c>d</c> of the <c>READY</c> dispatch (<c>gateway-events.mdx</c>, « Ready Event Fields »).</summary>
 internal sealed class ReadyPayload
 {
-    /// <summary>Gets the API version, 10.</summary>
+    /// <summary>Gets the API version the client asked for, 9 or 10.</summary>
     [JsonPropertyName("v")]
     public required int Version { get; init; }
 

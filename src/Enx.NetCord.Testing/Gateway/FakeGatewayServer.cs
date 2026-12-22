@@ -143,7 +143,7 @@ internal sealed class FakeGatewayServer
 
     /// <summary>Registers an opened connection and greets it: Hello, or the 4012 close. Call under the Gateway lock.</summary>
     /// <param name="connection">The connection.</param>
-    /// <param name="versionSupported">Whether the URI asked for version 10.</param>
+    /// <param name="versionSupported">Whether the URI asked for version 9 or 10, or for none.</param>
     internal void OnOpenedUnderLock(FakeWebSocketConnection connection, bool versionSupported)
     {
         _connections.Add(connection);
@@ -153,8 +153,8 @@ internal sealed class FakeGatewayServer
         }
         else
         {
-            // The fake speaks only v10, while Discord still accepts v9 (ADR 0009, § 1). No Hello; the close is handed out after
-            // the client's first message (NetCord's IDENTIFY), which it ignores: StartAsync then never races the close.
+            // Discord accepts v9 and v10 (UR-073; ADR 0009, amendment 09C). No Hello for any other version; the close is handed out
+            // after the client's first message (NetCord's IDENTIFY), which it ignores: StartAsync then never races the close.
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.InvalidApiVersion, holdUntilClientMessage: true);
         }
 
@@ -236,13 +236,14 @@ internal sealed class FakeGatewayServer
                     connection.EnqueueUnderLock(GatewayFrames.WriteHeartbeatAck());
                     break;
                 case GatewayFrames.Identify when connection.Session is not null:
-                case GatewayFrames.Resume when connection.Session is not null:
                     CloseUnderLock(connection, (int)DiscordGatewayCloseCode.AlreadyAuthenticated);
                     break;
                 case GatewayFrames.Identify:
+                    connection.Dispossessed = false;
                     Identify(connection, data);
                     break;
                 case GatewayFrames.Resume:
+                    connection.Dispossessed = false;
                     Resume(connection, data);
                     break;
                 case GatewayFrames.PresenceUpdate or GatewayFrames.VoiceStateUpdate or GatewayFrames.RequestGuildMembers
@@ -282,37 +283,29 @@ internal sealed class FakeGatewayServer
         }
     }
 
+    /// <summary>
+    /// Processes an IDENTIFY on a connection without session: the first refusal wins, in the order of amendment 09C of ADR 0009 (§ 2), where the
+    /// shard comes before the token (observed, UR-039).
+    /// </summary>
     private void Identify(FakeWebSocketConnection connection, JsonElement data)
     {
-        if (data.ValueKind != JsonValueKind.Object
-            || !data.TryGetMember("token", out var token)
-            || token.ValueKind != JsonValueKind.String)
+        if (data.ValueKind != JsonValueKind.Object)
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
             return;
         }
 
-        // 1. Token.
-        if (!IsBotToken(token.GetStringOrNull()))
-        {
-            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.AuthenticationFailed);
-            return;
-        }
-
-        // 2. Shard: [shard_id, num_shards], [0, 1] when absent.
+        // 1. Shard: [shard_id, num_shards], [0, 1] when absent. Malformed or out of range, the same close.
         var (shardId, shardCount, shardSent) = (0, 1, false);
         if (data.TryGetMember("shard", out var shard) && shard.ValueKind != JsonValueKind.Null)
         {
             if (shard.ValueKind != JsonValueKind.Array
                 || shard.GetArrayLength() != 2
                 || !shard[0].TryGetInt32Strict(out shardId)
-                || !shard[1].TryGetInt32Strict(out shardCount))
-            {
-                CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
-                return;
-            }
-
-            if (shardCount < 1 || shardId < 0 || shardId >= shardCount)
+                || !shard[1].TryGetInt32Strict(out shardCount)
+                || shardCount < 1
+                || shardId < 0
+                || shardId >= shardCount)
             {
                 CloseUnderLock(connection, (int)DiscordGatewayCloseCode.InvalidShard);
                 return;
@@ -321,7 +314,22 @@ internal sealed class FakeGatewayServer
             shardSent = true;
         }
 
-        // 3. Intents: required since v8 (hypothesis: absent ⇒ 4013, UR-039), and only documented bits.
+        // 2. A token that is not a string: Invalid Session, and the connection stays open (observed for a number, UR-039; extended to an absent
+        // or null one, UR-095). A string that cannot be read is a wrong token.
+        if (!data.TryGetMember("token", out var token) || token.ValueKind != JsonValueKind.String)
+        {
+            connection.EnqueueUnderLock(GatewayFrames.WriteInvalidSession(false));
+            return;
+        }
+
+        // 3. Wrong token.
+        if (!IsBotToken(token.GetStringOrNull()))
+        {
+            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.AuthenticationFailed);
+            return;
+        }
+
+        // 4. Intents: required since v8 (absent ⇒ 4013, observed, UR-039), and only documented bits.
         if (!data.TryGetMember("intents", out var intentsElement) || intentsElement.ValueKind == JsonValueKind.Null)
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.InvalidIntents);
@@ -342,7 +350,7 @@ internal sealed class FakeGatewayServer
 
         var intents = (GatewayIntents)intentBits;
 
-        // 4. Privileged intents enabled for the application.
+        // 5. Privileged intents enabled for the application.
         if ((intents & GatewayIntentRules.Privileged & ~_enabledPrivilegedIntents) != 0)
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.DisallowedIntents);
@@ -364,7 +372,7 @@ internal sealed class FakeGatewayServer
             .Where(g => (int)((g.Guild.Id >> 22) % (ulong)shardCount) == shardId)
             .ToList();
 
-        // 5. Too many guilds on this shard.
+        // 6. Too many guilds on this shard.
         if (guilds.Count > MaxGuildsPerShard)
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.ShardingRequired);
@@ -389,7 +397,7 @@ internal sealed class FakeGatewayServer
         var bot = projection.Bot ?? throw new InvalidOperationException("The bot identity does not exist.");
         var ready = new ReadyPayload
         {
-            Version = 10,
+            Version = connection.ApiVersion,
             User = UserWire.ToCurrentUser(bot.User),
             // Every guild of the bot on the shard, whatever the intents (ADR 0009, § 2; observed shape, UR-002).
             Guilds = [.. guilds.Select(g => new UnavailableGuildPayload { Id = g.Guild.Id.ToString(CultureInfo.InvariantCulture), Unavailable = true })],
@@ -416,36 +424,44 @@ internal sealed class FakeGatewayServer
         }
     }
 
+    /// <summary>
+    /// Processes a RESUME (ADR 0009, § 2, amendment 09C; observed, UR-039): a live session is resumed whether it is detached, bound to another
+    /// connection (it is transferred) or bound to this one (its dispatches are replayed). <c>seq</c> is not compared to the last <c>s</c>: beyond it,
+    /// nothing is replayed.
+    /// </summary>
     private void Resume(FakeWebSocketConnection connection, JsonElement data)
     {
-        if (data.ValueKind != JsonValueKind.Object
-            || !data.TryGetMember("seq", out var seqElement)
-            || !seqElement.TryGetInt32Strict(out var seq))
+        var isObject = data.ValueKind == JsonValueKind.Object;
+        var validToken = isObject && data.TryGetMember("token", out var token) && IsBotToken(token.GetStringOrNull());
+        var sessionId = isObject && data.TryGetMember("session_id", out var id) ? id.GetStringOrNull() : null;
+
+        // A connection already bound resumes its own session only (any other RESUME ⇒ 4005: hypothesis).
+        if (connection.Session is { } own && !(validToken && sessionId == own.Id))
+        {
+            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.AlreadyAuthenticated);
+            return;
+        }
+
+        if (!isObject || !data.TryGetMember("seq", out var seqElement) || !seqElement.TryGetInt32Strict(out var seq))
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
             return;
         }
 
         PumpUnderLock();
-        var token = data.TryGetMember("token", out var t) ? t.GetStringOrNull() : null;
-        var sessionId = data.TryGetMember("session_id", out var s) ? s.GetStringOrNull() : null;
 
-        // Unknown or ended session, wrong token (hypothesis, UR-039), or a session still bound elsewhere: Invalid Session, not resumable.
-        if (!IsBotToken(token)
-            || sessionId is null
-            || !_sessions.TryGetValue(sessionId, out var session)
-            || session.Ended
-            || session.Connection is not null)
+        // Wrong token, unknown or ended session: Invalid Session, not resumable; the connection stays open.
+        if (!validToken || sessionId is null || !_sessions.TryGetValue(sessionId, out var session) || session.Ended)
         {
             connection.EnqueueUnderLock(GatewayFrames.WriteInvalidSession(false));
             return;
         }
 
-        if (seq > session.Sequence)
+        if (session.Connection is { } previous && !ReferenceEquals(previous, connection))
         {
-            session.End();
-            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.InvalidSequence);
-            return;
+            // Transfer: the previous connection stays open, is told nothing and receives nothing more.
+            previous.Session = null;
+            previous.Dispossessed = true;
         }
 
         BindUnderLock(connection, session);
@@ -472,6 +488,7 @@ internal sealed class FakeGatewayServer
     {
         connection.Session = session;
         session.Connection = connection;
+        session.Provider = connection.Provider;
 
         // The handshake that follows a close is done: no reconnection is due any more for this provider.
         connection.Provider.ClearReconnect();
@@ -915,9 +932,9 @@ internal sealed class FakeGatewayServer
                 // 3. The client came back to wait in ReceiveAsync: it has processed what it read.
                 reasons.Add($"connection #{connection.Number}: the client has not come back to read");
             }
-            else if (connection.Session is null)
+            else if (connection.Session is null && !connection.Dispossessed)
             {
-                // 4. No handshake in progress.
+                // 4. No handshake in progress. The client of a dispossessed connection knows nothing of the transfer and will send nothing.
                 reasons.Add($"connection #{connection.Number}: handshake in progress (no IDENTIFY or RESUME accepted)");
             }
         }

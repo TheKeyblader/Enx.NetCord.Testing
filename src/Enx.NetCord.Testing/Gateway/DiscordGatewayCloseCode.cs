@@ -22,10 +22,13 @@ public enum DiscordGatewayCloseCode
     /// <summary>4004: the token is incorrect; the client must not reconnect.</summary>
     AuthenticationFailed = 4004,
 
-    /// <summary>4005: more than one identify payload was sent.</summary>
+    /// <summary>4005: more than one identify payload was sent; the session is over.</summary>
     AlreadyAuthenticated = 4005,
 
-    /// <summary>4007: the resume sequence was invalid; the session is over.</summary>
+    /// <summary>
+    /// 4007: the resume sequence was invalid; the session is over. The fake never sends it by itself: like Discord, it accepts a sequence it has
+    /// not reached.
+    /// </summary>
     InvalidSequence = 4007,
 
     /// <summary>4008: payloads were sent too quickly.</summary>

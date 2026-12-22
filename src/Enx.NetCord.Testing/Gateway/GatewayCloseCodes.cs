@@ -45,11 +45,16 @@ internal static class GatewayCloseCodes
     /// (<c>GatewayClient.Reconnect</c> at NetCord <c>670c3a8</c>).
     /// </summary>
     /// <param name="code">The close code.</param>
-    /// <returns><see langword="true"/> when NetCord opens a new connection and resumes.</returns>
+    /// <returns>
+    /// <see langword="true"/> when NetCord opens a new connection and sends RESUME; if the session is over, the Invalid Session it receives makes
+    /// it identify again.
+    /// </returns>
     public static bool NetCordReconnects(int code) => code is not (4004 or 4010 or 4011 or 4012 or 4013 or 4014);
 
     /// <summary>Gets the fate of the bound session when the fake closes a connection with this code.</summary>
     /// <param name="code">The close code.</param>
-    /// <returns><see cref="SessionFate.End"/> for 4004, 4007, 4009 and 4010 to 4014; otherwise <see cref="SessionFate.Detach"/>.</returns>
-    public static SessionFate FateOf(int code) => code is 4004 or 4007 or 4009 or (>= 4010 and <= 4014) ? SessionFate.End : SessionFate.Detach;
+    /// <returns>
+    /// <see cref="SessionFate.End"/> for 4004, 4005 (observed, UR-039), 4007, 4009 and 4010 to 4014; otherwise <see cref="SessionFate.Detach"/>.
+    /// </returns>
+    public static SessionFate FateOf(int code) => code is 4004 or 4005 or 4007 or 4009 or (>= 4010 and <= 4014) ? SessionFate.End : SessionFate.Detach;
 }
