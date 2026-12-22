@@ -1632,6 +1632,46 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : retirer le contrôle et ses tests.
 - **Réponse** : _(à remplir)_
 
+### UR-138 — Forme du seed d'un salon privé sans le bot (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-13D, amendement 14B § 1 de l'[ADR 0014](adr/0014-private-channels-dm-and-group-dm.md) (« Proposé »)
+- **Concerne** : API publique `DiscordSeed` (`DMChannelBetween`, paramètre `withBot` de `GroupDMChannel`) ; à implémenter par M2-13G (`docs/technical/state.md`, « À implémenter (M2-13G) : salon privé sans le bot »)
+- **Hypothèse / décision** :
+  - `Seed.DMChannelBetween(userId, otherUserId, id)` pour le DM de deux utilisateurs, unique par paire et distinct du DM du bot ;
+  - `Seed.GroupDMChannel(recipients, name, id, withBot: false)`, un à dix participants, premier destinataire propriétaire ;
+  - même poignée `SeededDMChannel`, où le seed refuse le bot comme auteur ;
+  - aucune fermeture ni changement de destinataires ;
+  - `WithUserInstall()` reste obligatoire sur la requête.
+  - Écartés : surcharge `Seed.DMChannel(alice, bob)` (`DMChannel(alice, 5001)` changerait de sens sans erreur de compilation), option de requête à salon synthétique, poignée propre, propriétaire au choix.
+- **Si différent** : réviser l'amendement 14B et les consignes de M2-13G (nom de la méthode, paramètre, propriétaire, bornes).
+- **Réponse** : _(à remplir)_ — si validé tel quel : M2-ADR-14B-ACC passe 14B à « Accepté ».
+
+### UR-139 — Salon privé sans le bot : DM entre utilisateurs et group DM (`test-manuel`, étend UR-125, UR-126, UR-127)
+
+- **Statut** : Ouvert
+- **Origine** : M2-13D, amendement 14B § 2 de l'ADR 0014 ; scénario de sonde : MP-UR139
+- **Concerne** : `rest.md` `GET`/`PATCH`/`DELETE /channels/{channel_id}`, `GET`/`POST /channels/{channel_id}/messages` ; `errors.md` `50001` ; `interactions.md` `field:dm-context`, `field:authorizing_integration_owners`, `field:app_permissions`, `field:channel`, `rule:followups` ; `gateway.md` `INTERACTION_CREATE`, `membership-filter`
+- **Hypothèse / décision** (à implémenter, M2-13G) :
+  - routes de salon ⇒ 403 `50001`, et non 404 `10003` ; routes à jeton utilisables ;
+  - `context` 2, `{"1": invocateur}`, `app_permissions` `"180224"` dans un DM entre utilisateurs comme dans un group DM (documentés) ;
+  - `channel.recipients` liste tous les participants, invocateur compris ;
+  - group DM sans le bot : `owner_id` = le créateur, `application_id` omis, `managed: false` écrit ;
+  - composant cliqué par un participant qui n'a pas installé l'application : clés du message ;
+  - `INTERACTION_CREATE` livré par la Gateway (shard 0) ; aucun autre event de ce salon (message, réaction, `CHANNEL_CREATE`, réponse publique du bot) ; un éphémère est dispatché ;
+  - sixième followup ⇒ 400 `40094`.
+- **Procédure** : application avec « User Install », installée sur `$U1` ; commande globale `/probe` (`integration_types: [0, 1]`, `contexts: [0, 1, 2]`) qui répond en public avec un bouton, et `/probe-eph` qui répond en éphémère ; bot connecté avec `GUILDS`, `DIRECT_MESSAGES`, `DIRECT_MESSAGE_REACTIONS`, `DIRECT_MESSAGE_TYPING`, journal brut. `$DM` = DM entre `$U1` et `$U2` ; `$GDM` = group DM créé par `$U2` avec `$U1` et `$U3`.
+  1. `$U1` lance `/probe` dans `$DM` : relever `context`, `authorizing_integration_owners`, `app_permissions`, `user`/`member`, tous les champs de `channel` (dont `recipients`).
+  2. `GET /channels/$DM`, `GET /channels/$DM/messages`, `POST /channels/$DM/messages`, `POST /channels/$DM/typing`, `GET /channels/$DM/messages/{id de la réponse}`, puis `GET …/messages/@original` par le jeton.
+  3. `$U2` écrit dans `$DM`, réagit à la réponse du bot, puis clique le bouton : relever les events reçus et le payload du clic.
+  4. `$U1` lance `/probe-eph` dans `$DM` : le bot reçoit-il `MESSAGE_CREATE`, avec quels champs ?
+  5. Six followups publics sur l'interaction de l'étape 1.
+  6. Créer `$GDM` bot connecté : un `CHANNEL_CREATE` arrive-t-il ? Refaire 1 à 3 dans `$GDM` et relever `owner_id`, `application_id`, `managed`, `name`, `icon`, `recipients` ; ajouter `PATCH /channels/$GDM` `{"name":"x"}` et `DELETE /channels/$GDM`.
+  7. `$U2`, qui n'a pas installé l'application, tente `/probe` dans `$DM` (contrôle : la commande ne doit pas lui être proposée).
+- **Résultat attendu (fake)** : (1) `context` 2, `{"1": $U1}`, `"180224"`, `user` sans `member` ni `guild_id`, `channel` de type 1 avec `recipients` = `$U1` et `$U2` ; (2) 403 `50001` sur les cinq routes de salon, 200 par `@original` ; (3) aucun event pour le message et la réaction ; clic : `INTERACTION_CREATE`, `{"1": $U1}`, `user` = `$U2` ; (4) `MESSAGE_CREATE` reçu sans `guild_id` ; (5) sixième ⇒ 400 `40094` ; (6) aucun `CHANNEL_CREATE` ; `channel` de type 3, `owner_id` = `$U2`, sans `application_id`, `managed: false`, `recipients` = les trois ; `PATCH` et `DELETE` ⇒ 403 `50001` ; (7) sans objet côté fake (refus local sans `WithUserInstall()`).
+- **Si différent** : 2, 6 ⇒ code rendu par `GuildAccess.ResolveChannel` pour un salon `BotAbsent` ; 1, 6 ⇒ `InteractionWire.ToChannel` et `InvocationPermissionsUnderLock` ; 3, 4, 6 ⇒ tableau des faits écartés par `Publish` ; 5 ⇒ UR-126 ; tests citant UR-139 et lignes de parité.
+- **Réponse** : _(à remplir)_
+
 ### UR-140 — Réactions : `ℹ️`, `€`, utilisateur inconnu, super réactions (`test-manuel`, complète UR-014 et UR-071)
 
 - **Statut** : Ouvert
