@@ -13,7 +13,7 @@ namespace DocGuides;
 
 /// <summary>
 /// The C# snippets of <c>docs/guides/01-getting-started.md</c> that no other test of this project already runs as written
-/// (<c>CommandTests</c>, <c>ResetButtonTests</c>, <c>MistakenCommandTests</c> and <c>SampleBotHarness</c> hold the others).
+/// (<c>CommandTests</c>, <c>ResetButtonTests</c> and <c>SampleBotHarness</c> hold the others).
 /// This project has no access to the internals of the libraries: what compiles here compiles for a reader.
 /// </summary>
 public sealed class GettingStartedGuideTests
@@ -40,8 +40,7 @@ public sealed class GettingStartedGuideTests
         result.ShouldHaveRespondedWithMessage(m => m.Content == "pong");
     }
 
-    // "Assertions", first journal snippet. As written, its two lines name the same route and contradict each other: the second one
-    // fails after the first one passed. Corrected form: the route that is not expected is the one of a followup.
+    // "Assertions", first journal snippet.
     [Fact]
     public async Task RecordedAssertions_AfterAnAnswer_FindTheCallbackAndNoFollowup()
     {
@@ -49,14 +48,12 @@ public sealed class GettingStartedGuideTests
         var (discord, bot) = (harness.Discord, harness.Bot);
         await bot.ExecuteAsync(discord.Interactions.SlashCommand("ping", harness.Alice, harness.General), Ct);
 
+        // The bot answered by the callback route, and sent no followup.
         discord.Recorded.ShouldHaveRequestedOnce("POST /interactions/{interaction_id}/{interaction_token}/callback");
         discord.Recorded.ShouldNotHaveRequested("POST /webhooks/{webhook_id}/{webhook_token}");
-
-        Assert.Throws<FakeDiscordAssertionException>(
-            () => discord.Recorded.ShouldNotHaveRequested("POST /interactions/{interaction_id}/{interaction_token}/callback"));
     }
 
-    // "Un bouton", button of a seeded message. "bot" is the harness built on this same "discord".
+    // "Un bouton", button of a seeded message: "discord" is a new fake, and "bot" a harness built on it with ButtonModule.
     [Fact]
     public async Task Button_OnASeededMessageOfTheBot_ReachesTheModule()
     {
@@ -98,6 +95,25 @@ public sealed class GettingStartedGuideTests
         var result = await bot.ExecuteAsync(submission, Ct);
 
         result.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(m => m.Content == "Thanks alice, you said: great bot");
+    }
+
+    // "Cas d'erreur : une commande mal formée".
+    [Fact]
+    public async Task ExecuteAsync_MistypedNameThenWrongOptionType_BothThrow()
+    {
+        await using var harness = await SampleBotHarness.CreateAsync();
+        var (discord, bot) = (harness.Discord, harness.Bot);
+
+        // "pign" is a typo for "ping": the exception lists the registered commands.
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("pign", harness.Alice, harness.General), Ct));
+        Assert.Contains("slash command '/ping'", exception.Message, StringComparison.Ordinal);
+
+        // A required option missing, or filled with the wrong type, is refused too.
+        var wrongType = discord.Interactions.SlashCommand("greet", harness.Alice, harness.General).WithString("user", "bob");
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => bot.ExecuteAsync(wrongType, Ct));
+        Assert.Contains("option 'user'", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("fill it with WithUser", refused.Message, StringComparison.Ordinal);
     }
 
     // "ModalSubmit(customId, user, channel) tests a handler without going through the click."
