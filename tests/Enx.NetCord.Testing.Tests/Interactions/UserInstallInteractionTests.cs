@@ -212,6 +212,7 @@ public sealed class UserInstallInteractionTests
     [Fact]
     [Parity("interaction:2/chat_input")]
     [Parity("field:guild-context")]
+    [Parity("field:channel")]
     public async Task Materialize_GuildWithoutTheBot_WritesTheGuildFieldsAndTheMember()
     {
         await using var f = await SeedAsync();
@@ -224,8 +225,80 @@ public sealed class UserInstallInteractionTests
         Assert.Equal(Id(f.Alice), payload.GetProperty("member").GetProperty("user").GetProperty("id").GetString());
         Assert.Equal(Id(InvokerPermissions), payload.GetProperty("member").GetProperty("permissions").GetString());
         Assert.False(payload.TryGetProperty("user", out _));
-        Assert.Equal(Id(InvokerPermissions), payload.GetProperty("channel").GetProperty("permissions").GetString());
-        Assert.Equal(Id(1UL << 14), payload.GetProperty("channel").GetProperty("app_permissions").GetString());
+        AssertPartialChannelWithoutTheBot(payload.GetProperty("channel"));
+    }
+
+    // A partial channel has the bot user's permissions, so none where it is not a member (change-log.mdx, 2026-07-16).
+    private static void AssertPartialChannelWithoutTheBot(JsonElement channel)
+    {
+        Assert.Equal(Id(InvokerPermissions), channel.GetProperty("permissions").GetString());
+        Assert.False(channel.TryGetProperty("app_permissions", out _));
+    }
+
+    private static JsonElement ResolvedChannel(JsonElement payload, ulong channel)
+        => payload.GetProperty("data").GetProperty("resolved").GetProperty("channels").GetProperty(Id(channel));
+
+    [Fact]
+    [Parity("field:resolved")]
+    [Parity("field:channel")]
+    [Parity("option:7")]
+    [Parity("interaction:3/channel_select")]
+    [Parity("interaction:5")]
+    public async Task Materialize_ChannelChosenInAGuildWithoutTheBot_HasNoAppPermissions()
+    {
+        await using var f = await SeedAsync();
+        var interactions = f.Discord.Interactions;
+        var panel = await interactions.SlashCommand("panel", f.Alice, f.ElsewhereChannel).WithUserInstall().ExecuteAsync(
+            i => i.SendResponseAsync(
+                InteractionCallback.Message(new InteractionMessageProperties { Content = "Panel", Components = [new ChannelMenuProperties("where")] }),
+                cancellationToken: Ct),
+            cancellationToken: Ct);
+
+        InteractionRequest[] requests =
+        [
+            interactions.SlashCommand("game", f.Alice, f.ElsewhereChannel).WithChannel("where", f.ElsewhereChannel).WithUserInstall(),
+            interactions.ChannelMenu("where", f.Alice, panel.Response!.Id, f.ElsewhereChannel),
+            interactions.ModalSubmit("form", f.Alice, f.ElsewhereChannel).WithUserInstall().WithChannels("where", f.ElsewhereChannel),
+        ];
+
+        foreach (var request in requests)
+        {
+            var payload = Materialize(f.Discord, request);
+            AssertPartialChannelWithoutTheBot(ResolvedChannel(payload, f.ElsewhereChannel));
+            AssertPartialChannelWithoutTheBot(payload.GetProperty("channel"));
+            Assert.Equal(Id(1UL << 14), payload.GetProperty("app_permissions").GetString());
+        }
+    }
+
+    [Fact]
+    [Parity("field:resolved")]
+    [Parity("field:channel")]
+    [Parity("field:app_permissions")]
+    public async Task Materialize_UserInstallOnlyCommandInAGuildOfTheBot_PartialChannelsHaveTheBotsPermissions()
+    {
+        // The root follows the installations, a partial channel the bot user: the literal reading of channel.mdx (hypothesis, UR-135).
+        await using var f = await SeedAsync();
+        using var rest = f.Discord.CreateRestClient();
+        var badge = f.Home.Role("bot");
+        await rest.ModifyGuildRoleAsync(f.Home.Id, badge, role => role.Permissions = Permissions.ManageMessages, cancellationToken: Ct);
+        f.Home.SetMemberRoles(f.Discord.ApplicationId, [badge]);
+        await rest.CreateGlobalApplicationCommandAsync(
+            f.Discord.ApplicationId,
+            new SlashCommandProperties("mine", "Mine")
+            {
+                IntegrationTypes = [ApplicationIntegrationType.UserInstall],
+                Options = [new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Channel, "where", "Where")],
+            },
+            cancellationToken: Ct);
+
+        var payload = Materialize(f.Discord, f.Discord.Interactions.SlashCommand("mine", f.Alice, f.HomeChannel).WithChannel("where", f.HomeChannel).WithUserInstall());
+
+        Assert.Equal(Id(1UL << 14), payload.GetProperty("app_permissions").GetString());
+        foreach (var channel in new[] { payload.GetProperty("channel"), ResolvedChannel(payload, f.HomeChannel) })
+        {
+            Assert.Equal(Id(InvokerPermissions), channel.GetProperty("permissions").GetString());
+            Assert.Equal(Id(InvokerPermissions | (ulong)Permissions.ManageMessages), channel.GetProperty("app_permissions").GetString());
+        }
     }
 
     [Fact]
@@ -305,8 +378,9 @@ public sealed class UserInstallInteractionTests
         var group = await RefusedAsync(f.Discord.Interactions.SlashCommand("game", f.Alice, f.Group));
 
         Assert.Equal(
-            $"The channel {f.ElsewhereChannel} belongs to the guild {f.Elsewhere.Id}, which the bot is not a member of: Discord only delivers this interaction "
-            + "to an application the user installed. Seed the guild with the bot, add it with guild.Member(discord.ApplicationId), or call WithUserInstall() on the request.",
+            $"The channel {f.ElsewhereChannel} belongs to the guild {f.Elsewhere.Id}, where the application is not installed: Discord only delivers this interaction "
+            + "to an application the user installed. Seed the guild with the bot, add it with guild.Member(discord.ApplicationId), install the application with "
+            + "guild.InstallApplication(), or call WithUserInstall() on the request.",
             guild);
         Assert.Equal(
             $"The channel {f.Group} is a group DM: only an application the user installed receives interactions there. Call WithUserInstall() on the request.", group);
@@ -446,7 +520,7 @@ public sealed class UserInstallInteractionTests
         f.Home.RemoveMember(f.Discord.ApplicationId);
 
         Assert.Equal(
-            $"The message {panel.Response!.Id} is in the guild {f.Home.Id}, which the bot is not a member of, and no user installation authorized it: "
+            $"The message {panel.Response!.Id} is in the guild {f.Home.Id}, where the application is not installed, and no user installation authorized it: "
             + "Discord would not deliver this interaction.",
             await RefusedAsync(f.Discord.Interactions.Button("join", f.Alice, panel.Response.Id)));
     }
@@ -488,7 +562,7 @@ public sealed class UserInstallInteractionTests
         f.Home.RemoveMember(f.Discord.ApplicationId);
 
         Assert.Equal(
-            $"The modal was displayed in the guild {f.Home.Id}, which the bot is no longer a member of, and no user installation authorized the interaction "
+            $"The modal was displayed in the guild {f.Home.Id}, where the application is no longer installed, and no user installation authorized the interaction "
             + "that opened it: Discord would not deliver this submission.",
             await RefusedAsync(f.Discord.Interactions.ModalSubmit(opened).WithText("name", "Alice")));
     }

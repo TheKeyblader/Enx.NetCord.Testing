@@ -216,9 +216,12 @@ public sealed class InteractionGuildTests
         var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
         var left = discord.Seed.Guild("Left");
         left.RemoveMember(discord.ApplicationId);
+        var installed = discord.Seed.Guild("Installed", withBot: false);
+        installed.InstallApplication();
 
         Assert.Equal(joined.Id, discord.State.ProjectInteractionGuild(joined.Id)!.Guild.Id);
         Assert.Null(discord.State.ProjectInteractionGuild(elsewhere.Id));
+        Assert.Null(discord.State.ProjectInteractionGuild(installed.Id));
         Assert.Null(discord.State.ProjectInteractionGuild(left.Id));
         Assert.Null(discord.State.ProjectInteractionGuild(ulong.MaxValue));
     }

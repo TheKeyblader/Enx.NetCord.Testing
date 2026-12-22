@@ -86,6 +86,25 @@ public sealed class ServicesRegistrationTests
 
     [Fact]
     [Parity("services:register-commands")]
+    public async Task BuildAsync_GuildWhereTheApplicationIsInstalledWithoutTheBot_RegistersAndRunsTheGuildCommand()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Installed", withBot: false);
+        guild.InstallApplication();
+        var lobby = guild.TextChannel("lobby").Id;
+        var alice = guild.Member("alice");
+
+        await using var bot = await discord.Services().RegisterCommandsInGuild(guild.Id).AddApplicationCommands(Slash()).BuildAsync(Ct);
+
+        discord.Recorded.ShouldHaveRequestedOnce(GuildCommands, r => r.Path == $"/applications/{discord.ApplicationId}/guilds/{guild.Id}/commands");
+        using var rest = discord.CreateRestClient();
+        var registered = await rest.GetGuildApplicationCommandsAsync(discord.ApplicationId, guild.Id, cancellationToken: Ct);
+        var result = await bot.ExecuteAsync(discord.Interactions.SlashCommand("whoami", alice, lobby), Ct);
+        Assert.EndsWith($"command {registered.Single(c => c.Name == "whoami").Id}", result.Interaction.Response!.Content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Parity("services:register-commands")]
     public async Task BuildAsync_RecordsTheRegistrationBeforeTheTestRequests()
     {
         await using var discord = FakeDiscord.Create();

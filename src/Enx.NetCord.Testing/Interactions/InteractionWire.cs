@@ -59,7 +59,7 @@ internal static class InteractionWire
                 ? null
                 : new InteractionGuildPayload { Id = Id(guild.Id), Features = [], Locale = guild.Settings.PreferredLocale },
             GuildId = guild is null ? null : Id(guild.Id),
-            Channel = ToChannel(creation.Channel, creation.UserPermissions, creation.AppPermissions, creation.ChannelRecipients),
+            Channel = ToChannel(creation.Channel, creation.UserPermissions, creation.ChannelAppPermissions, creation.ChannelRecipients),
             ChannelId = Id(creation.Channel.Id),
             Member = creation.Member is { } member ? ToMember(member, creation.User, creation.UserPermissions) : null,
             User = creation.Member is null ? UserWire.ToUser(creation.User) : null,
@@ -238,10 +238,11 @@ internal static class InteractionWire
     /// Projects a partial channel. <paramref name="recipients"/> is given for the private channel an interaction is invoked in only: the docs
     /// list the fields of a resolved channel, without <c>recipients</c> nor the group DM ones (<c>icon</c>, <c>owner_id</c>,
     /// <c>application_id</c>, <c>managed</c>), so they are omitted there. A private channel, DM or group DM, has neither <c>permissions</c> nor
-    /// <c>app_permissions</c>.
+    /// <c>app_permissions</c>; a guild channel has <c>app_permissions</c>, the bot user's, only when the bot user is a member of the guild
+    /// (<paramref name="appPermissions"/> is otherwise <see langword="null"/>).
     /// </summary>
     private static InteractionChannelPayload ToChannel(
-        ChannelSnapshot channel, ulong permissions, ulong appPermissions, IEnumerable<UserSnapshot>? recipients)
+        ChannelSnapshot channel, ulong permissions, ulong? appPermissions, IEnumerable<UserSnapshot>? recipients)
     {
         if (channel.GuildId is null)
         {
@@ -272,7 +273,7 @@ internal static class InteractionWire
             GuildId = Id(channel.GuildId.Value),
             Position = channel.Position,
             Permissions = Id(permissions),
-            AppPermissions = Id(appPermissions),
+            AppPermissions = appPermissions is { } bits ? Id(bits) : null,
             Flags = channel.Flags,
             ParentId = channel.ParentId is { } parent ? Id(parent) : null,
             Nsfw = traits.HasNsfw ? channel.Nsfw : null,

@@ -41,7 +41,8 @@ public sealed class SlashCommandRequest : InteractionRequest
 
     /// <summary>
     /// States that the invoking user installed the application to their account: that user installation authorizes the interaction, with the guild
-    /// installation where the bot is present. Required in a guild without the bot and in a group DM.
+    /// installation where the application is installed (<c>guild.Member(discord.ApplicationId)</c>, or <c>guild.InstallApplication()</c> without the
+    /// bot). Required in a guild where the application is not installed and in a group DM.
     /// </summary>
     /// <remarks>
     /// A registered global command must allow the user installation in its <c>integration_types</c>. With the user installation alone, the

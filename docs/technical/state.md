@@ -500,27 +500,27 @@ garde.
   `interaction_metadata.authorizing_integration_owners`, par la même projection que le payload
   (`InteractionWire.ToOwners`), `triggering_interaction_metadata` compris.
 - **Clés héritées, réduites à la création** : un composant et un modal affiché reprennent des clés figées (celles
-  du message, celles de l'interaction d'origine), mais `GuildInstall` d'une guilde n'est gardé que si le bot en
-  est membre **à cet instant** (`_members` lu sous le même verrou) ; sans clé restante, refus local. Invariant :
-  aucune `InteractionSnapshot` n'a `GuildInstall` = une guilde dont le bot n'était pas membre à sa création, donc
-  le calcul de `app_permissions` ne lit jamais l'adhésion d'un bot absent. Les valeurs figées ne sont pas
-  réécrites au départ du bot. Détail et messages : [`interactions.md`](interactions.md), « Composants et modals ».
+  du message, celles de l'interaction d'origine), mais `GuildInstall` d'une guilde n'est gardé que si
+  l'application y est installée **à cet instant** (`GuildAccess.IsApplicationInstalled`, sous le même verrou) ; sans
+  clé restante, refus local. Invariant : aucune `InteractionSnapshot` n'a `GuildInstall` = une guilde où
+  l'application n'était pas installée à sa création. Il ne dit rien de l'adhésion du bot : le calcul de
+  `app_permissions` la teste. Les valeurs figées ne sont pas réécrites à la fin de l'installation. Détail et
+  messages : [`interactions.md`](interactions.md), « Composants et modals ».
 - **Entrées** : `UserInstall` (`bool`) sur `CreateSlashCommandInput`, `CreateUserCommandInput`,
   `CreateMessageCommandInput` et `CreateModalSubmitInput`.
 - **Limite de followups** : sans compteur ; `CreateInteractionFollowup` compare `FollowupIds.Count` à
   `MaxUserInstallFollowups` (5) quand `Owners.GuildInstall` est nul. Refus `InteractionWebhookRefusal.FollowupLimitReached`.
-- **Messages hors d'une guilde du bot** : la réponse et les followups d'une interaction à clé `"1"` seule sont
-  des `MessageEntity` ordinaires du salon (`_messages` et son index, ou `_ephemeralMessages`), auteur le bot. Le
-  bot ne les atteint pas par les routes de salon (`GuildAccess` : 403 `50001`), mais par les routes à jeton ; la
-  Gateway écarte les faits d'une guilde sans le bot, sauf un éphémère, traduit sans guilde et donc dispatché au
-  bot comme tout éphémère (amendement 07B, § 2 ; à confirmer, UR-127). Un éphémère peut vivre dans un group DM : il
+- **Messages hors d'une guilde du bot** : la réponse et les followups d'une interaction dans une guilde sans le bot
+  (clé `"1"` seule, ou application installée sans utilisateur bot) sont des `MessageEntity` ordinaires du salon
+  (`_messages` et son index, ou `_ephemeralMessages`), auteur le bot. Le bot ne les atteint pas par les routes de
+  salon (`GuildAccess` : 403 `50001`), mais par les routes à jeton ; la Gateway écarte les faits d'une
+  guilde sans le bot, sauf un éphémère, traduit sans guilde et donc dispatché au bot comme tout éphémère (amendement 07B, § 2 ; à confirmer, UR-127). Un éphémère peut vivre dans un group DM : il
   part avec lui (`RemoveChannelUnderLock`).
 - **Permissions** : `InvocationPermissionsUnderLock`, `PrivateChannelPermissions` et `ResponsePermissions` sont
   dans `FakeDiscordState.Permissions.cs`, seul fichier qui calcule des permissions.
-- **Ce qui reste refusé à la création** : un salon privé sans le bot n'existe pas dans l'état (invariant 2 de
-  « Salons privés » ; M2-13D), et la création d'une interaction ne lit que l'adhésion du bot : l'application
-  installée sans utilisateur bot existe dans l'état (« Application installée sans utilisateur bot » dans « Guildes,
-  propriétaire et adhésions »), mais pas encore pour les interactions (M2-13F, partie B).
+- **Ce qui reste refusé à la création** : sans `WithUserInstall()`, une guilde où l'application n'est pas installée
+  (« Application installée sans utilisateur bot » dans « Guildes, propriétaire et adhésions ») et un group DM. Un
+  salon privé sans le bot n'existe pas dans l'état (invariant 2 de « Salons privés » ; M2-13D).
 
 ## Appelant et visibilité
 
@@ -556,8 +556,8 @@ l'adhésion du bot ; `Installation`, propre aux commandes de guilde, juge l'inst
   agissent sur son salon et ses messages, lus dans l'entité. Elles ne passent ni par `GuildAccess` ni
   par `StateCaller` : une réponse ou un followup reste donc accepté après le départ du bot tant que le
   jeton vit. La création d'une interaction n'a qu'un appelant, le test : elle vérifie elle-même, sous
-  le verrou, qu'une installation l'autorise dans ce salon (bot membre de la guilde, DM du bot, ou installation
-  par l'utilisateur : « Installations d'une interaction »), et l'échec devient une
+  le verrou, qu'une installation l'autorise dans ce salon (application installée dans la guilde, DM du bot, ou
+  installation par l'utilisateur : « Installations d'une interaction »), et l'échec devient une
   `InvalidOperationException`, jamais un `50001`.
 - **Ordre dans une opération** : accès à la guilde ou au salon, existence de la ressource visée
   (`10007`, `10011`, `10008`), permissions (M4-REST-05, pas encore calculées), règles métier. L'accès
@@ -1058,10 +1058,9 @@ Fichiers : `State/GuildSettings.cs` (`GuildSettings`, `GuildDetails`, `Change<T>
 ### Application installée sans utilisateur bot
 
 Décision : [amendement 04L de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04l--application-installée-dans-une-guilde-sans-utilisateur-bot)
-(statut « Proposé », forme de l'API à valider : UR-134 ; hypothèses à confirmer : UR-135). Le modèle, l'opération, le
-seed et les routes de commandes de guilde sont livrés (M2-13F, partie A). La création d'une interaction ne lit pas
-encore l'installation (partie B, [`interactions.md`](interactions.md)) : dans une guilde installée sans le bot, une
-interaction sans `WithUserInstall()` reste refusée.
+(statut « Proposé », forme de l'API à valider : UR-134 ; hypothèses à confirmer : UR-135). L'installation ouvre les
+routes de commandes de la guilde (ci-dessous) et autorise ses interactions (clé `"0"` : [`interactions.md`](interactions.md),
+« Application installée sans utilisateur bot »).
 
 **Modèle.** Une guilde a trois états, dont un seul bit est stocké :
 
@@ -2243,7 +2242,6 @@ Aucun ne change une décision.
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M4-REST-10 (après `M4-ADR-10`) | `features` de la guilde : `HasNewsFeature` ; voir « Conversion de type » |
-| M2-13F, partie B | les interactions d'une guilde où l'application est installée sans utilisateur bot (amendement 04L de l'ADR 0004) : [`interactions.md`](interactions.md) ; réécrire alors dans ce fichier les puces « Clés héritées, réduites à la création », « Messages hors d'une guilde du bot » et « Ce qui reste refusé à la création » d'« Installations d'une interaction », avec leur invariant (« … une guilde où l'application n'était pas installée à sa création »), et la phrase de tête d'« Application installée sans utilisateur bot » |
 | M1-06C | gestes d'un tiers dans un salon par le seed (`Typing`, `EditMessage`, `DeleteMessage`, `RemoveReaction`, amendement 04G) : voir « À implémenter (M1-06C) » dans « Seed » ; renommer ou supprimer un emoji ou un sticker est écarté par 04G |
 | M4-REST-04A, M4-REST-04 | emojis personnalisés (guilde, application), stickers de guilde, existence de l'emoji d'une réaction : voir « Emojis et stickers » |
 

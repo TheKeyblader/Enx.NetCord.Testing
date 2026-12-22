@@ -252,7 +252,7 @@ public sealed class SeedRemoveMemberTests
         Assert.Empty(result.RejectedCallbacks);
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(
             () => discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
-        Assert.Contains("not a member", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("where the application is not installed", refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]

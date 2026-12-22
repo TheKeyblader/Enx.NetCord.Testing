@@ -65,4 +65,72 @@ public sealed class UserInstallDispatchTests
         Assert.False(created.TryGetProperty("guild_id", out _));
         Assert.False(created.TryGetProperty("member", out _));
     }
+
+    [Fact]
+    [Parity("harness:gateway-dispatch")]
+    [Parity("INTERACTION_CREATE")]
+    [Parity("GUILD_CREATE")]
+    [Parity("MESSAGE_CREATE")]
+    [Parity("rule:ephemeral")]
+    public async Task DispatchAsync_ApplicationInstalledWithoutTheBot_ReceivesTheInteractionButNothingOfTheGuild()
+    {
+        // Hypothesis, to confirm (UR-135): an installation is not a membership, but INTERACTION_CREATE is addressed to the application.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Installed", withBot: false);
+        guild.InstallApplication();
+        var lobby = guild.TextChannel("lobby");
+        var alice = guild.Member("alice");
+        using (var rest = discord.CreateRestClient())
+        {
+            await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("public", "Public"), cancellationToken: Ct);
+            await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("secret", "Secret"), cancellationToken: Ct);
+        }
+
+        using var client = discord.CreateGatewayClient(new()
+        {
+            Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.DirectMessages | GatewayIntents.MessageContent,
+        });
+        var received = new ConcurrentQueue<SlashCommandInteraction>();
+        var created = new ConcurrentQueue<Message>();
+        var guilds = new ConcurrentQueue<GuildCreateEventArgs>();
+        client.InteractionCreate += async interaction =>
+        {
+            var slash = (SlashCommandInteraction)interaction;
+            received.Enqueue(slash);
+            await slash.SendResponseAsync(
+                InteractionCallback.Message(new InteractionMessageProperties
+                {
+                    Content = slash.Data.Name,
+                    Flags = slash.Data.Name == "secret" ? MessageFlags.Ephemeral : null,
+                }),
+                cancellationToken: Ct);
+        };
+        client.MessageCreate += message =>
+        {
+            created.Enqueue(message);
+            return default;
+        };
+        client.GuildCreate += args =>
+        {
+            guilds.Enqueue(args);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        var shown = await discord.Interactions.SlashCommand("public", alice, lobby.Id).DispatchAsync(Ct);
+        var secret = await discord.Interactions.SlashCommand("secret", alice, lobby.Id).DispatchAsync(Ct);
+
+        Assert.Equal([shown.InteractionId, secret.InteractionId], received.Select(i => i.Id));
+        Assert.All(received, i =>
+        {
+            Assert.Equal(guild.Id, i.GuildId);
+            Assert.Null(i.Guild);
+        });
+        Assert.Equal("public", shown.Response!.Content);
+        Assert.Empty(guilds);
+        var message = Assert.Single(created);
+        Assert.Equal((secret.Response!.Id, "secret"), (message.Id, message.Content));
+        Assert.Null(message.GuildId);
+    }
 }

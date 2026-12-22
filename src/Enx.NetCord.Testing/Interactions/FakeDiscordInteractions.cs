@@ -50,8 +50,9 @@ public sealed class FakeDiscordInteractions
     /// <para>
     /// The channel gives the context: a guild channel sends <c>guild_id</c>, <c>guild</c> and <c>member</c>, a DM with the bot or a group DM
     /// sends <c>user</c>. At execution the user must be a member of the guild (or a recipient of the private channel), and the channel one where
-    /// messages can be sent. The bot must be a member of the guild, unless the request says the user installed the application
-    /// (<see cref="InteractionRequest.WithUserInstall"/>): a guild without the bot and a group DM require it.
+    /// messages can be sent. The application must be installed in the guild, with its bot (<c>guild.Member(discord.ApplicationId)</c>) or without
+    /// it (<c>guild.InstallApplication()</c>), unless the request says the user installed the application
+    /// (<see cref="InteractionRequest.WithUserInstall"/>): a guild where it is not installed and a group DM require it.
     /// </para>
     /// <para>
     /// Until application commands are registered in the fake, every command is accepted as is, and its <c>data.id</c> is allocated at first use

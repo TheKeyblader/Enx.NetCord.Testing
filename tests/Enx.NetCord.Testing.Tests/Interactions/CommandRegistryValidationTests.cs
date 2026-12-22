@@ -363,7 +363,7 @@ public sealed class CommandRegistryValidationTests
 
         // Without integration_types a command is only guild installable (the default [0] of the registry).
         Assert.Equal(
-            $"The global slash command '/unset' cannot be used in the guild {elsewhere.Id}, which the bot is not a member of: its integration_types [0] do not include USER_INSTALL (1).",
+            $"The global slash command '/unset' cannot be used in the guild {elsewhere.Id}, where the application is not installed: its integration_types [0] do not include USER_INSTALL (1).",
             (await RefusedAsync(f.Discord.Interactions.SlashCommand("unset", f.Alice, lobby.Id).WithUserInstall())).Message);
         Assert.Equal("1", Owners(Materialize(f.Discord, f.Discord.Interactions.SlashCommand("both", f.Alice, lobby.Id).WithUserInstall())));
 
@@ -409,6 +409,64 @@ public sealed class CommandRegistryValidationTests
         var received = (SlashCommandInteraction)await ReceiveAsync(f.Discord.Interactions.SlashCommand("local", f.Alice, lobby.Id).WithUserInstall());
 
         Assert.NotEqual(local.Id, received.Data.Id);
+    }
+
+    // ----- application installed without its bot user (M2-13F, ADR 0004, amendment 04L) ----------------------------------------
+
+    private static SeededTextChannel SeedInstalledGuild(Fixture f, out SeededGuild guild)
+    {
+        guild = f.Discord.Seed.Guild("Installed", withBot: false);
+        guild.InstallApplication();
+        guild.Member(f.Alice);
+        return guild.TextChannel("lobby");
+    }
+
+    [Fact]
+    [Parity("interaction:2/chat_input")]
+    [Parity("field:authorizing_integration_owners")]
+    public async Task Materialize_GuildCommandWhereTheApplicationIsInstalledWithoutTheBot_HidesTheGlobalOneAndHasTheGuildKeyAlone()
+    {
+        await using var f = Seed();
+        var lobby = SeedInstalledGuild(f, out var guild);
+        await RegisterGlobalAsync(f, "ping", [ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall]);
+        var local = await f.Rest.CreateGuildApplicationCommandAsync(f.Discord.ApplicationId, guild.Id, new SlashCommandProperties("ping", "Local"), cancellationToken: Ct);
+
+        foreach (var request in new[]
+        {
+            f.Discord.Interactions.SlashCommand("ping", f.Alice, lobby.Id),
+            f.Discord.Interactions.SlashCommand("ping", f.Alice, lobby.Id).WithUserInstall(),
+        })
+        {
+            var payload = Materialize(f.Discord, request);
+            Assert.Equal("0", Owners(payload));
+            Assert.Equal(Id(local.Id), payload.GetProperty("data").GetProperty("id").GetString());
+            Assert.Equal(Id(guild.Id), payload.GetProperty("data").GetProperty("guild_id").GetString());
+        }
+
+        Assert.Contains("'/ping'", (await RefusedAsync(f.Discord.Interactions.SlashCommand("nope", f.Alice, lobby.Id))).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Parity("interaction:2/chat_input")]
+    [Parity("field:authorizing_integration_owners")]
+    public async Task Materialize_GlobalCommandsWhereTheApplicationIsInstalledWithoutTheBot_FollowTheirIntegrationTypes()
+    {
+        await using var f = Seed();
+        var lobby = SeedInstalledGuild(f, out var guild);
+        await RegisterGlobalAsync(f, "guild", [ApplicationIntegrationType.GuildInstall]);
+        await RegisterGlobalAsync(f, "user", [ApplicationIntegrationType.UserInstall]);
+        await RegisterGlobalAsync(f, "both", [ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall]);
+        SlashCommandRequest Request(string name) => f.Discord.Interactions.SlashCommand(name, f.Alice, lobby.Id);
+
+        Assert.Equal("0", Owners(Materialize(f.Discord, Request("guild"))));
+        Assert.Equal(
+            "The global slash command '/user' cannot be used without a user installation: its integration_types [1] do not include GUILD_INSTALL (0). "
+            + "Call WithUserInstall() on the request.",
+            (await RefusedAsync(Request("user"))).Message);
+        Assert.Equal("1", Owners(Materialize(f.Discord, Request("user").WithUserInstall())));
+
+        var both = Materialize(f.Discord, Request("both").WithUserInstall()).GetProperty("authorizing_integration_owners");
+        Assert.Equal((Id(guild.Id), Id(f.Alice)), (both.GetProperty("0").GetString(), both.GetProperty("1").GetString()));
     }
 
     // NetCord no longer sends the deprecated dm_permission: the command is created through a raw request, as an older client would. The

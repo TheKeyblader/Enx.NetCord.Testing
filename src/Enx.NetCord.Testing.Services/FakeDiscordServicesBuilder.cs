@@ -60,7 +60,7 @@ public sealed class FakeDiscordServicesBuilder
     }
 
     /// <summary>Registers application commands in one guild instead of globally.</summary>
-    /// <remarks>The bot must be a member of the guild; otherwise the registration of <see cref="BuildAsync"/> fails as Discord answers it.</remarks>
+    /// <remarks>The application must be installed in the guild, with or without its bot user; otherwise the registration of <see cref="BuildAsync"/> fails as Discord answers it.</remarks>
     /// <param name="guildId">The ID of the guild.</param>
     /// <returns>This builder.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="guildId"/> is zero.</exception>
@@ -406,7 +406,7 @@ public sealed class FakeDiscordServicesBuilder
     /// <see cref="FakeDiscordOptions.PrivilegedIntents"/> does not allow.
     /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="RestException">The fake refused the registration (for example <c>50001</c> in a guild the bot is not in).</exception>
+    /// <exception cref="RestException">The fake refused the registration (for example <c>50001</c> in a guild where the application is not installed).</exception>
     public async Task<FakeDiscordServices> BuildAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfBuilt();
