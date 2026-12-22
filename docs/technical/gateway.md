@@ -101,21 +101,24 @@ usage unique.
   NetCord et hors de tout verrou (les deux prennent `Gate`). Un client fermé pendant que NetCord traite la coupure (à
   coup sûr : dans son handler `Disconnect` ou `Close`, exécuté avant la reconnexion) ne retient donc pas la barrière.
   - `BeginReconnect` rend l'attente présente ; nul si la connexion qui l'a causée est encore ouverte (client relancé
-    entre-temps : une autre tentative y répondra).
+    entre-temps : une autre tentative y répondra). Cas très artificiel non couvert, où la barrière peut finir trop
+    tôt : un handler `Close` ferme le client, le relance, puis appelle `Disconnect(...)` ; si la nouvelle connexion est
+    déjà libérée quand l'ancienne tentative énumère ses délais, celle-ci prend l'attente de la nouvelle et l'efface.
   - `EndReconnect` ignore une attente qui n'est plus **cette instance** (une autre coupure est survenue depuis). Sans
     connexion ouverte du provider, il efface l'attente et signale les barrières. S'il en reste une, pas encore liée
     (`RESUME` refusé, `IDENTIFY` à venir), l'attente demeure et la retient (`LastAttempt`) : elle cesse quand cette
     connexion est liée, ou quand le client la quitte, de quelque façon que ce soit.
   - Client shardé : `CreateShardedConfiguration` associe la stratégie d'un shard au dernier provider créé pour lui.
     NetCord appelle la fabrique du provider avant celle de la stratégie
-    (`ShardedGatewayClient.GetGatewayClientConfiguration`) ; dans l'ordre inverse, la stratégie serait sans provider
-    et ne préviendrait plus (les tests shardés échoueraient).
+    (`ShardedGatewayClient.GetGatewayClientConfiguration`) ; dans l'ordre inverse, la stratégie serait sans provider,
+    ou avec celui du démarrage précédent, et ne préviendrait plus (les tests shardés échoueraient).
 - **Limites de la barrière**, écrites dans les remarques XML de `FakeDiscordGateway` :
   - une `ReconnectStrategy` de l'appelant ne prévient pas le fake : un client fermé pendant que NetCord traite une
     coupure fait attendre la barrière jusqu'à l'annulation du jeton ;
-  - un client libéré (`Dispose`) ou abandonné (`Abort`) par le test, sans `CloseAsync`, juste après que NetCord a lu
-    le close ou l'op 7 et avant qu'il ne le traite, ne se distingue pas d'un client qui se reconnecte : NetCord
-    s'arrête sans énumérer les délais, et la barrière attend. `CloseAsync`, ou un `FlushAsync` avant, l'évite ;
+  - un client que le test quitte sans `CloseAsync`, entre la lecture de la coupure par NetCord et son traitement, ne se
+    distingue pas d'un client qui se reconnecte dans deux combinaisons, et deux seulement : `Dispose` après la lecture
+    du close, `Abort` après celle de l'op 7. NetCord s'arrête sans énumérer les délais, et la barrière attend.
+    `CloseAsync`, ou un `FlushAsync` avant, l'évite ;
   - un client libéré sans `CloseAsync` dans son handler `Disconnect` ou `Close` se reconnecte quand même (`Dispose`
     n'annule pas le jeton de `ResumeAsync`) : la barrière attend cette reconnexion, qui vient, et la session reste liée.
 - **Dispose sans `CloseAsync`.** NetCord ne se reconnecte pas, par un accident de son code

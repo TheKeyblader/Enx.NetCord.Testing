@@ -69,8 +69,9 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
   traduction et par `Identify`, depuis une projection de l'état (`GuildProjection`), jamais deux
   sérialisations.
 - **Payloads `d`** : DTO internes + `GatewayJsonContext` (source-generated,
-  `Dispatch/DispatchPayloads.cs`), dont aucune racine n'est un DTO de `Serialization/` (garde `JsonContextTests`) ; l'enveloppe `{t, s, op, d}` vient de `GatewayFrames`, ne l'écris
-  pas à la main. Un `d` qui est une ressource REST (salon, message, utilisateur) réutilise le DTO et le
+  `Dispatch/DispatchPayloads.cs`) ; l'enveloppe `{t, s, op, d}` vient de `GatewayFrames`, ne l'écris
+  pas à la main. Aucune racine de ce contexte n'est un DTO de `Serialization/` (garde `JsonContextTests`).
+  Un `d` qui est une ressource REST (salon, message, utilisateur) réutilise le DTO et le
   `*Wire` de la route REST ; s'il faut des champs en plus (`guild_id`, `member` partiel…), sérialise le
   DTO puis `DispatchJson.CopyProperties(writer, json, exclus…)` et ajoute les champs (exemple :
   `MessageDispatches.WriteMessage`), jamais une seconde projection. Un champ facultatif (`guild_id?`)
@@ -108,7 +109,9 @@ Barrières et leurs garanties : `gateway.md` (« Barrières »).
   **chacune**, avant une assertion ou une autre commande, et avant un `Dispose` ou un `Abort` sans `CloseAsync`. `CloseAsync`
   est permis à tout moment, handlers `Disconnect` et `Close` compris, sauf avec une `ReconnectStrategy` de l'appelant : le
   `FlushAsync` suivant bloque alors (`gateway.md`, « Limites de la barrière »). Un test de reconnexion porte
-  `[Fact(Timeout = 30_000)]`, pour qu'une régression échoue avec le motif de la barrière au lieu de pendre.
+  `[Fact(Timeout = 30_000)]`, pour qu'une régression échoue au lieu de pendre ; xUnit n'affiche alors que « Test execution
+  timed out ». Pour obtenir le motif de la barrière, passe-lui un jeton annulé avant ce délai, ou déjà annulé
+  (`GatewayReconnectBarrierTests.BusyAsync`).
 - **Ajouter une commande** : une méthode de `FakeGatewayServer` qui passe par `ForEachTargetedSession` (pompe, panne,
   cible, refus déjà faits) ; ne lis `client.SessionId` ou tout autre membre de NetCord qu'**avant** `Gate`
   (`GatewayCommandTarget`). Si NetCord doit rouvrir une connexion, appelle `Provider.ExpectReconnect` **avant** de
