@@ -63,7 +63,7 @@ public sealed class FakeDiscord : IAsyncDisposable
     /// <summary>Gets the interaction controls bound to this fake.</summary>
     public FakeDiscordInteractions Interactions { get; }
 
-    /// <summary>Gets the Gateway barriers bound to this fake.</summary>
+    /// <summary>Gets the Gateway of this fake: its barriers, and the commands that disconnect a client or invalidate its session.</summary>
     public FakeDiscordGateway Gateway { get; }
 
     /// <summary>Gets the state shared by every transport of this fake.</summary>

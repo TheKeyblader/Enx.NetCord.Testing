@@ -7,8 +7,8 @@ namespace Enx.NetCord.Testing.Gateway;
 /// <see cref="CreateConnection"/> returns a new single-use <see cref="FakeWebSocketConnection"/> attached to the fake.
 /// </summary>
 /// <remarks>
-/// It also remembers, under the Gateway lock, that NetCord is expected to reconnect after a close the fake sent (condition 5
-/// of the barrier, ADR 0009, § 7), until a later connection of this provider is bound to a session.
+/// It also remembers, under the Gateway lock, that NetCord is expected to reconnect after a close or a Reconnect (opcode 7) the fake
+/// sent (condition 5 of the barrier, ADR 0009, § 7), until a later connection of this provider is bound to a session.
 /// </remarks>
 internal sealed class FakeWebSocketConnectionProvider : IWebSocketConnectionProvider
 {
@@ -26,10 +26,13 @@ internal sealed class FakeWebSocketConnectionProvider : IWebSocketConnectionProv
     /// <summary>Gets the order of the provider in the fake.</summary>
     public int Number { get; }
 
-    /// <summary>Gets the close code after which a reconnection is expected, or <see langword="null"/>; read under the Gateway lock.</summary>
-    internal int? ReconnectAfterCode { get; private set; }
+    /// <summary>
+    /// Gets what makes a reconnection expected, for the diagnostics, such as <c>the close 4000 Unknown error</c>, or <see langword="null"/> when
+    /// none is; read under the Gateway lock.
+    /// </summary>
+    internal string? ReconnectCause { get; private set; }
 
-    /// <summary>Gets the number of the connection that received that close; read under the Gateway lock.</summary>
+    /// <summary>Gets the number of the connection that received that close or that Reconnect; read under the Gateway lock.</summary>
     internal int ReconnectAfterConnection { get; private set; }
 
     /// <summary>Creates a new connection to the fake.</summary>
@@ -37,15 +40,15 @@ internal sealed class FakeWebSocketConnectionProvider : IWebSocketConnectionProv
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     public IWebSocketConnection CreateConnection() => _server.CreateConnection(this);
 
-    /// <summary>Records that NetCord will reconnect after a close. Call under the Gateway lock.</summary>
-    /// <param name="code">The close code.</param>
+    /// <summary>Records that NetCord will reconnect after a close or a Reconnect. Call under the Gateway lock.</summary>
+    /// <param name="cause">What makes it reconnect, for the diagnostics.</param>
     /// <param name="connection">The connection number.</param>
-    internal void ExpectReconnect(int code, int connection)
+    internal void ExpectReconnect(string cause, int connection)
     {
-        ReconnectAfterCode = code;
+        ReconnectCause = cause;
         ReconnectAfterConnection = connection;
     }
 
     /// <summary>Forgets the expected reconnection. Call under the Gateway lock.</summary>
-    internal void ClearReconnect() => ReconnectAfterCode = null;
+    internal void ClearReconnect() => ReconnectCause = null;
 }

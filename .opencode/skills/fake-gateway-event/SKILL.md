@@ -101,9 +101,15 @@ Barrières et leurs garanties : `gateway.md` (« Barrières »).
   interbloque, l'attendre sort le handler de la barrière en cours (`gateway.md`, « Barrières »).
 - `GatewayClient` est `IDisposable` seulement : `using var client = …`, déclaré **après**
   `await using var discord`.
-- Pas d'event à part de l'état : un event se provoque par le seed ou le REST. Les commandes de
-  test (`Disconnect`, `RequestReconnect`, `InvalidateSession`, `Dispatch`) et ce qui n'est pas
-  livré : `gateway.md` (« À implémenter »).
+- Pas d'event à part de l'état : un event se provoque par le seed ou le REST (`Dispatch` : M3-11, non livré).
+- **Commandes de test** (`gateway.md`, « Commandes de test ») : `discord.Gateway.Disconnect(code, client)`,
+  `RequestReconnect(client)`, `InvalidateSession(resumable, client)` ; sans `client`, toutes les sessions prêtes ; un
+  shard se vise par `sharded[1]`. Synchrones, sans barrière : `await FlushAsync(ct)` (ou `WaitForReadyAsync`) après
+  **chacune**, avant une assertion, une autre commande, ou de fermer ou libérer le client.
+- **Ajouter une commande** : une méthode de `FakeGatewayServer` qui passe par `ForEachTargetedSession` (pompe, panne,
+  cible, refus déjà faits) ; ne lis `client.SessionId` ou tout autre membre de NetCord qu'**avant** `Gate`
+  (`GatewayCommandTarget`). Si NetCord doit rouvrir une connexion, appelle `Provider.ExpectReconnect` **avant** de
+  mettre la frame en file, sinon la barrière croit la Gateway au repos entre les deux connexions.
 
 ## 4. Tests (`tests/Enx.NetCord.Testing.Tests/Gateway/`)
 
@@ -140,8 +146,12 @@ Pièges et conventions de test :
   bot…). Un test qui lit ce contenu demande l'intent ; n'affaiblis pas l'assertion.
 - **`Disconnect` de NetCord n'est pas couvert par la barrière** pour un close sans reconnexion
   (4004, 4010–4014) : il est levé de façon asynchrone. Observer `client.Disconnect` avec un
-  `TaskCompletionSource` (helper `ObserveDisconnect` de `GatewayCloseCodeTests`) et
-  `await tcs.Task.WaitAsync(Ct)`. Pour un close suivi d'une reconnexion, `WaitForReadyAsync` suffit.
+  `TaskCompletionSource` (helper `GatewayTestSupport.ObserveDisconnect`) et
+  `await tcs.Task.WaitAsync(Ct)`. Pour un close suivi d'une reconnexion, `WaitForReadyAsync` suffit. Un op 7 lève
+  `Close` puis `Resume`, jamais `Disconnect`.
+- **Event manqué, à coup sûr** : tenir `discord.GatewayServer.Gate` (`lock`) autour de la commande et du geste du seed
+  qui la suit ; sans cela, la reprise peut précéder le geste, et l'event arriver en direct. **Envoi qui croise un
+  close** : appeler `Disconnect` puis envoyer depuis un handler, où NetCord ne lit pas. Modèles : `GatewayCommandTests`.
 - `LatencyUpdate` est levé à `READY` et `RESUMED` : s'y abonner **après** `WaitForReadyAsync` pour ne
   compter qu'un op 11. Un heartbeat se provoque sans minuteur par
   `client.SendMessageAsync("""{"op":1,"d":1}"""u8.ToArray())`.

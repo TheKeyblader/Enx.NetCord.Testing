@@ -70,6 +70,9 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
     /// <summary>Gets a value indicating whether the client has read the close frame.</summary>
     internal bool CloseDelivered { get; private set; }
 
+    /// <summary>Gets a value indicating whether the client has read a Reconnect (opcode 7).</summary>
+    internal bool ReconnectDelivered { get; private set; }
+
     /// <summary>Gets a value indicating whether the client closed, aborted or disposed the connection.</summary>
     internal bool ClientEnded { get; private set; }
 
@@ -271,7 +274,7 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
                     });
                 }
 
-                EndByClientUnderLock(closeStatus);
+                EndByClientUnderLock(ClientEnd.Closed, closeStatus);
             }
         }
 
@@ -283,12 +286,18 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
     {
         lock (_server.Gate)
         {
-            EndByClientUnderLock(null);
+            EndByClientUnderLock(ClientEnd.Aborted, null);
         }
     }
 
     /// <summary>Releases the connection without close: the session stays resumable. Idempotent.</summary>
-    public void Dispose() => Abort();
+    public void Dispose()
+    {
+        lock (_server.Gate)
+        {
+            EndByClientUnderLock(ClientEnd.Disposed, null);
+        }
+    }
 
     /// <summary>Queues a frame for the client and hands it to a pending read. Call under the Gateway lock.</summary>
     /// <param name="frame">The text frame.</param>
@@ -391,10 +400,11 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
 
         _outgoing.Dequeue();
         _headOffset = 0;
+        ReconnectDelivered |= head.Text?.Opcode == GatewayFrames.Reconnect;
         return new(count, WebSocketMessageType.Text, true);
     }
 
-    private void EndByClientUnderLock(int? closeStatus)
+    private void EndByClientUnderLock(ClientEnd end, int? closeStatus)
     {
         if (ClientEnded)
         {
@@ -403,7 +413,7 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
 
         ClientEnded = true;
         FailPendingUnderLock();
-        _server.OnClientEndedUnderLock(this, closeStatus);
+        _server.OnClientEndedUnderLock(this, end, closeStatus);
     }
 
     private void FailPendingUnderLock()
@@ -455,4 +465,17 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
     {
         public byte[] Data => Text?.Json ?? [];
     }
+}
+
+/// <summary>How the client left a connection: which member of <see cref="IWebSocketConnection"/> it called first.</summary>
+internal enum ClientEnd
+{
+    /// <summary><c>CloseAsync</c>: the client is being closed and does not reconnect.</summary>
+    Closed,
+
+    /// <summary><c>Abort</c>: how NetCord leaves a connection after a Reconnect (opcode 7), before it reconnects.</summary>
+    Aborted,
+
+    /// <summary><c>Dispose</c>: how NetCord leaves a connection whose close it has read.</summary>
+    Disposed,
 }

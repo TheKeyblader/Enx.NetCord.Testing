@@ -23,8 +23,8 @@ namespace Enx.NetCord.Testing.Gateway;
 /// journal of the frames has its own leaf lock, taken last.
 /// </para>
 /// <para>
-/// The pump reads facts under the lock, from the background task woken by the channel, from IDENTIFY and RESUME before
-/// they touch a session, and from <c>FlushAsync</c>. It translates facts with <see cref="GatewayDispatches"/> (M3-02: the
+/// The pump reads facts under the lock, from the background task woken by the channel, from IDENTIFY, RESUME and the test
+/// commands before they touch a session, and from <c>FlushAsync</c>. It translates facts with <see cref="GatewayDispatches"/> (M3-02: the
 /// arrival of the bot in a guild) and keeps the bot's guild set up to date with every fact read.
 /// </para>
 /// </remarks>
@@ -163,8 +163,9 @@ internal sealed class FakeGatewayServer
 
     /// <summary>Handles the end of a connection by its client. Call under the Gateway lock.</summary>
     /// <param name="connection">The connection.</param>
+    /// <param name="end">How the client left it.</param>
     /// <param name="closeStatus">The client's close code, or <see langword="null"/> for an abort or a disposal.</param>
-    internal void OnClientEndedUnderLock(FakeWebSocketConnection connection, int? closeStatus)
+    internal void OnClientEndedUnderLock(FakeWebSocketConnection connection, ClientEnd end, int? closeStatus)
     {
         _connections.Remove(connection);
         if (connection.Session is { } session)
@@ -179,9 +180,16 @@ internal sealed class FakeGatewayServer
             }
         }
 
-        // The client never saw the close the fake had queued: it will not reconnect because of it.
+        // The client reconnects because of what it read only: NetCord disposes a connection whose close it has read, and aborts one on which it
+        // read a Reconnect. Any other end (the client closed, or left before reading) means that no reconnection will come.
+        var reconnects = end switch
+        {
+            ClientEnd.Disposed => connection.CloseDelivered,
+            ClientEnd.Aborted => connection.ReconnectDelivered,
+            _ => false,
+        };
         var provider = connection.Provider;
-        if (connection.QueuedCloseCode is not null && !connection.CloseDelivered && provider.ReconnectAfterConnection == connection.Number)
+        if (!reconnects && provider.ReconnectAfterConnection == connection.Number)
         {
             provider.ClearReconnect();
         }
@@ -519,10 +527,84 @@ internal sealed class FakeGatewayServer
 
         if (GatewayCloseCodes.NetCordReconnects(code))
         {
-            connection.Provider.ExpectReconnect(code, connection.Number);
+            connection.Provider.ExpectReconnect($"the close {GatewayCloseCodes.Label(code)}", connection.Number);
         }
 
         SignalUnderLock();
+    }
+
+    // ----- Test commands --------------------------------------------------------------------
+
+    /// <summary>Closes the targeted connections from the server side (ADR 0009, § 8); the code decides the fate of the session (§ 3).</summary>
+    /// <param name="closeCode">The close code.</param>
+    /// <param name="target">The client, or <see langword="null"/> for every ready session.</param>
+    /// <exception cref="InvalidOperationException">No session is targeted; or translating a change failed earlier.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public void Disconnect(int closeCode, GatewayCommandTarget? target)
+        => ForEachTargetedSession(target, (_, connection) => CloseUnderLock(connection, closeCode));
+
+    /// <summary>Sends a Reconnect (opcode 7): the session stays bound until the client leaves, then resumable.</summary>
+    /// <param name="target">The client, or <see langword="null"/> for every ready session.</param>
+    /// <exception cref="InvalidOperationException">No session is targeted; or translating a change failed earlier.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public void RequestReconnect(GatewayCommandTarget? target)
+        => ForEachTargetedSession(target, static (_, connection) =>
+        {
+            // Without it, a barrier would see an idle Gateway between NetCord's abort and its new connection.
+            connection.Provider.ExpectReconnect("the Reconnect (opcode 7)", connection.Number);
+            connection.EnqueueUnderLock(GatewayFrames.WriteReconnect());
+        });
+
+    /// <summary>
+    /// Sends an Invalid Session (opcode 9). The connection stays open, without session, and accepts an IDENTIFY or a RESUME; the session ends, or
+    /// stays detached when it is resumable.
+    /// </summary>
+    /// <param name="resumable">The value of <c>d</c>.</param>
+    /// <param name="target">The client, or <see langword="null"/> for every ready session.</param>
+    /// <exception cref="InvalidOperationException">No session is targeted; or translating a change failed earlier.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public void InvalidateSession(bool resumable, GatewayCommandTarget? target)
+        => ForEachTargetedSession(target, (session, connection) =>
+        {
+            connection.EnqueueUnderLock(GatewayFrames.WriteInvalidSession(resumable));
+            connection.Session = null;
+            session.Connection = null;
+            if (!resumable)
+            {
+                session.End();
+            }
+        });
+
+    /// <summary>
+    /// Pumps, so that what the test committed before a command is dispatched before it (ADR 0009, § 5), then runs the command on each targeted
+    /// session, under the Gateway lock. A client is found by its session: after a transfer, the command reaches the connection that resumed it.
+    /// </summary>
+    private void ForEachTargetedSession(GatewayCommandTarget? target, Action<FakeGatewaySession, FakeWebSocketConnection> command)
+    {
+        lock (Gate)
+        {
+            ThrowIfDisposedUnderLock();
+            PumpUnderLock();
+            SignalUnderLock();
+            ThrowIfPumpFailedUnderLock();
+
+            var sessions = _sessions.Values.Where(session => session.IsReady && (target is null || session.Id == target.SessionId)).ToList();
+            if (sessions.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    (target is null
+                        ? "No gateway client is ready. Connect a client with CreateGatewayClient() (or CreateShardedGatewayClient()) and call StartAsync, then await "
+                        : $"The gateway client has no ready session (status {target.Status}, session {target.SessionId ?? "none"}). Await ")
+                    + "discord.Gateway.WaitForReadyAsync(client) before a command; between two commands, await discord.Gateway.FlushAsync().");
+            }
+
+            foreach (var session in sessions)
+            {
+                command(session, session.Connection!);
+            }
+
+            SignalUnderLock();
+        }
     }
 
     // ----- Facts ----------------------------------------------------------------------------
@@ -942,9 +1024,9 @@ internal sealed class FakeGatewayServer
         // 5. No reconnection due.
         foreach (var provider in _providers)
         {
-            if (provider.ReconnectAfterCode is { } code)
+            if (provider.ReconnectCause is { } cause)
             {
-                reasons.Add($"reconnection expected after the close {GatewayCloseCodes.Label(code)} of connection #{provider.ReconnectAfterConnection}");
+                reasons.Add($"reconnection expected after {cause} on connection #{provider.ReconnectAfterConnection}");
             }
         }
 
@@ -1029,6 +1111,13 @@ internal sealed class FakeGatewayServer
         }
     }
 }
+
+/// <summary>
+/// The client a test command targets (ADR 0009, § 8), read from NetCord before the Gateway lock is taken: no call into NetCord happens under it.
+/// </summary>
+/// <param name="SessionId">The session the client names, or <see langword="null"/> when it never had one.</param>
+/// <param name="Status">Its status, for the diagnostics only.</param>
+internal sealed record GatewayCommandTarget(string? SessionId, WebSocketStatus Status);
 
 /// <summary>Reads of client messages that never throw, whatever the JSON: an exception would leave through NetCord's send, which retries it.</summary>
 internal static class GatewayJsonElementExtensions

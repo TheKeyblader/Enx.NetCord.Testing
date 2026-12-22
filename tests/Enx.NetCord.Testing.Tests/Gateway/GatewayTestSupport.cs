@@ -79,6 +79,21 @@ internal static class GatewayTestSupport
         return connection.CloseStatus;
     }
 
+    /// <summary>
+    /// Observes the first <c>Disconnect</c> of a client, which NetCord raises on its own time after a close without reconnection: await it, no
+    /// barrier covers it.
+    /// </summary>
+    public static TaskCompletionSource<DisconnectEventArgs> ObserveDisconnect(GatewayClient client)
+    {
+        var disconnected = new TaskCompletionSource<DisconnectEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+        client.Disconnect += args =>
+        {
+            disconnected.TrySetResult(args);
+            return default;
+        };
+        return disconnected;
+    }
+
     /// <summary>Gets the opcode of a frame.</summary>
     public static int Opcode(JsonDocument frame) => frame.RootElement.GetProperty("op").GetInt32();
 }

@@ -15,7 +15,8 @@
 > guilde (`GUILD_UPDATE`, départ du bot), membres, rôles, bans et permissions de commandes (M3-03B) ;
 > journal interne des frames (M3-01B) ; table d'intents complète et `MESSAGE_CONTENT` dans les
 > dispatchs de messages (M3-04) ; `INTERACTION_CREATE` et contrôle d'une session prête
-> (M3-08 ; terminal public `DispatchAsync` : [`interactions.md`](interactions.md), « Voie Gateway »).
+> (M3-08 ; terminal public `DispatchAsync` : [`interactions.md`](interactions.md), « Voie Gateway ») ;
+> commandes de test `Disconnect`, `RequestReconnect` et `InvalidateSession` (M3-05).
 > Les faits d'invitation (M3-03F) et d'emojis et stickers (M3-03E) ne sont pas encore traduits. Le
 > reste est marqué « à implémenter (ID) » (dernière section).
 
@@ -23,10 +24,11 @@
 
 | Type | Fichier (`Gateway/`) | Rôle |
 | --- | --- | --- |
-| `FakeDiscordGateway` | `FakeDiscordGateway.cs` | API publique : `FlushAsync`, `WaitForReadyAsync` (un client, un client shardé) |
-| `FakeGatewayServer` | `FakeGatewayServer.cs` | verrou, sessions, connexions, providers, pompe, signal de repos, `IDENTIFY`/`RESUME` |
+| `FakeDiscordGateway` | `FakeDiscordGateway.cs` | API publique : `FlushAsync`, `WaitForReadyAsync` (un client, un client shardé), `Disconnect`, `RequestReconnect`, `InvalidateSession` |
+| `FakeGatewayServer` | `FakeGatewayServer.cs` | verrou, sessions, connexions, providers, pompe, signal de repos, `IDENTIFY`/`RESUME`, commandes de test |
+| `GatewayCommandTarget` | `FakeGatewayServer.cs` | le client visé par une commande : `SessionId` et `Status` lus avant de prendre `Gate` |
 | `FakeWebSocketConnectionProvider` | `FakeWebSocketConnectionProvider.cs` | un par client (un par shard) ; attente de reconnexion due |
-| `FakeWebSocketConnection` | `FakeWebSocketConnection.cs` | une tentative de NetCord : file sortante, lecture en attente, close |
+| `FakeWebSocketConnection`, `ClientEnd` | `FakeWebSocketConnection.cs` | une tentative de NetCord : file sortante, lecture en attente, close ; la façon dont le client l'a quittée (`Closed`, `Aborted`, `Disposed`) |
 | `FakeGatewaySession` | `FakeGatewaySession.cs` | identifiant, shard, intents, borne, séquence, dispatchs conservés, connexion liée |
 | `GatewayFrames`, `GatewayFrame`, `GatewayPayloads` | `GatewayFrames.cs`, `GatewayPayloads.cs` | enveloppe `{t, s, op, d}` sérialisée une fois (`GatewayFrame` : octets, `Opcode`, `EventName`, `Sequence`), `HelloPayload`, `ReadyPayload`, `GatewayJsonContext` |
 | `GatewayFrameJournal`, `GatewayFrameEntry`, `GatewayFrameRedaction` | `../Recording/`, fichiers du même nom | journal interne des frames, son entrée, masquage du jeton (« Journal des frames ») |
@@ -84,10 +86,16 @@ usage unique.
   fake soit fermé, comme `ClientWebSocket` en `CloseReceived`.
 - **Aucune écriture après un close** : `EnqueueUnderLock` ignore toute frame qui suit.
 - **Reconnexion due.** À chaque close du fake, si `GatewayCloseCodes.NetCordReconnects(code)`
-  (tout code sauf 4004, 4010 à 4014), le provider note `ExpectReconnect(code, connexion)` ;
-  `BindUnderLock` l'efface quand une connexion du provider est liée à une session. Si le client
-  libère la connexion sans avoir lu le close, l'attente est effacée (il ne se reconnectera pas à
-  cause de lui).
+  (tout code sauf 4004, 4010 à 4014), et à chaque op 7, le provider note `ExpectReconnect(cause, connexion)`
+  (`cause` : texte du diagnostic, `ReconnectCause`) ; `BindUnderLock` l'efface quand une connexion du provider
+  est liée à une session. Quand le client quitte la connexion, `OnClientEndedUnderLock` ne garde l'attente que
+  s'il le fait comme NetCord avant de se reconnecter : `Dispose` après avoir **lu** le close
+  (`CloseDelivered`), `Abort` après avoir **lu** l'op 7 (`ReconnectDelivered`). Toute autre fin l'efface : le
+  client a fermé (`CloseAsync`), ou est parti sans avoir lu.
+  Limite : un client fermé ou libéré **pendant** que NetCord traite la coupure ne se distingue pas d'un client
+  qui se reconnecte (`GatewayClient.Dispose` appelle le même `Dispose` ; entre la libération et la connexion
+  suivante, NetCord n'appelle rien) ; la barrière attendrait jusqu'à l'annulation. Les remarques XML de
+  `FakeDiscordGateway` demandent donc un `FlushAsync` avant de fermer ou de libérer un client coupé.
 - **Dispose sans `CloseAsync`.** NetCord ne se reconnecte pas, par un accident de son code
   (`ConnectionState.Dispose` libère le jeton de déconnexion avant la connexion ; la tâche de lecture,
   que personne n'observe, s'arrête sur `ObjectDisposedException`). Le test
@@ -193,8 +201,51 @@ l'ajoute à la liste des closes envoyés (diagnostics de `WaitForReadyAsync`), p
 `GatewayCloseCodes.FateOf` à la session liée : terminée pour 4004, 4005, 4007, 4009 et 4010 à 4014,
 détachée pour tout autre code. Après 4005, NetCord se reconnecte, son `RESUME` reçoit op 9 et il
 s'identifie de nouveau. Produits par le protocole : 4001, 4002, 4003, 4004, 4005, 4010, 4011, 4012,
-4013, 4014. 4000, 4007, 4008 et 4009 : par commande seulement, à implémenter (M3-05) ; 4008
+4013, 4014. 4000, 4007, 4008 et 4009 ne viennent que de `Disconnect` (« Commandes de test ») ; 4008
 automatique : M6-02.
+
+## Commandes de test
+
+`FakeDiscordGateway.Disconnect(closeCode, client)`, `RequestReconnect(client)` et
+`InvalidateSession(resumable, client)` (ADR 0009, § 8) délèguent à `FakeGatewayServer`, dont
+`ForEachTargetedSession` fait, sous `Gate` : `ObjectDisposedException` si le fake est fermé, pompe (ce que le test
+a committé avant la commande est dispatché avant elle), relance de la panne de pompe, choix des sessions, action.
+Elles rendent la main sans attendre le client ; `FlushAsync` reste la seule barrière. Synchrones, elles peuvent
+être appelées depuis un handler.
+
+| Commande | Frame | Session et connexion | Réaction de NetCord (`GatewayClient`, `WebSocketClient`) |
+| --- | --- | --- | --- |
+| `Disconnect` | close, après les frames non lues | `CloseUnderLock` : connexion déliée aussitôt, session détachée ou terminée selon `FateOf` | event `Disconnect` ; voir le tableau des codes |
+| `RequestReconnect` | op 7, `d: null` | liée jusqu'à ce que le client coupe, puis détachée | `AbortAndResumeAsync` : `Abort` sans close, event `Close` (pas `Disconnect`), connexion neuve, `RESUME`, event `Resume` |
+| `InvalidateSession` | op 9, `d` = `resumable` | connexion ouverte, sans session (« poignée de main en cours » pour la barrière) ; session détachée si `resumable`, sinon terminée | `IDENTIFY` sur la même connexion, sans lire `d` : session neuve dans les deux cas |
+
+| Codes passés à `Disconnect` | Session | NetCord |
+| --- | --- | --- |
+| 4000 à 4003, 4008, et tout code non documenté par Discord (1001…) | détachée | se reconnecte, `RESUME` ⇒ rejeu, `RESUMED` |
+| 4005, 4007, 4009 | terminée | se reconnecte, `RESUME` ⇒ op 9 ⇒ `IDENTIFY` sur cette connexion : session neuve |
+| 4004, 4010 à 4014 | terminée | ne se reconnecte pas (`DisconnectEventArgs.Reconnect` faux), `Status` `Disconnected` ; `StartAsync` peut le relancer |
+
+- **Code.** De 1000 à 4999, sinon `ArgumentOutOfRangeException`. L'énumération ne nomme que les codes de Discord ;
+  un autre s'écrit par conversion et part sans libellé.
+- **Cible.** `client` nul : toutes les sessions prêtes (`IsReady`). Sinon `EnsureOwned` (instance du jeton,
+  `ArgumentException`), puis la session prête nommée par `client.SessionId`. Un shard d'un `ShardedGatewayClient` est
+  un `GatewayClient` qui porte ce même jeton : `sharded[1]` vise ce shard seul ; il n'y a pas de surcharge pour le client
+  shardé, `client` nul couvrant tous ses shards. La session, et non la connexion, désigne la cible : après un
+  transfert par `RESUME`, une commande sur le premier client agit sur la connexion qui a repris la session, et la
+  connexion dépossédée n'est jamais visée, même avec `client` nul.
+- **Aucune cible** : `InvalidOperationException`, « No gateway client is ready. Connect a client with… » ou « The
+  gateway client has no ready session (status …, session …)… ». Deux commandes sans `FlushAsync` entre elles : la
+  seconde peut ne trouver aucune session prête, puisque la première l'a détachée ou terminée.
+- **Course avec un envoi du client.** Avant la lecture du close, un message est ignoré (« Close en cours »). Après un
+  op 9 et avant l'`IDENTIFY`, un op 3, 4 ou 8 ferme en 4003 (« or this session has been invalidated »,
+  `opcodes-and-status-codes.mdx`).
+- **Events manqués.** Ceux committés entre un `Disconnect` qui garde la session (ou un op 7) et la reprise sont
+  rejoués une fois. Après un op 9 ou un code qui termine la session, rien n'est rejoué : l'état d'arrivée est
+  dans les `GUILD_CREATE` de la session neuve.
+- **Sans commande**, une coupure du côté du client s'écrit avec NetCord seul : `client.CloseAsync` avec un code
+  autre que 1000 et 1001, un message seedé, puis `client.ResumeAsync(sessionId, sequence)`.
+- **Non imité.** Discord peut fermer la connexion quelques secondes après un op 7, et l'envoyer avant `HELLO`
+  (`gateway-events.mdx`, « Reconnect ») : le fake n'a pas de minuteur et ne vise que des sessions prêtes.
 
 ## Le temps
 
@@ -233,7 +284,7 @@ des continuations asynchrones. Le journal des frames a son propre verrou feuille
   `PumpLoopAsync` lit le canal (`WaitToReadAsync`). Sans abonnement, rien ne s'accumule.
 - `PumpUnderLock` lit tous les faits disponibles dans l'ordre. Appelants, jamais deux à la fois
   (ils prennent `Gate`) : la tâche de fond, `IDENTIFY` et `RESUME` avant de toucher une session,
-  `FlushAsync`. Les commandes de test pompent aussi avant d'agir (à implémenter).
+  `FlushAsync`, `EnsureInteractionReceiver` et les commandes de test avant d'agir.
 - **Panne.** Une exception de `ProcessFactUnderLock` arrête la pompe pour de bon
   (`FailPumpUnderLock`) : un fait sauté rendrait tous les suivants peu fiables. Les barrières en
   attente échouent, et chaque barrière suivante relance `InvalidOperationException` (« The fake
@@ -548,7 +599,8 @@ rendue, lecteur en attente, session liée, close, fin de connexion).
 2. par connexion ouverte : close **remis** mais connexion non libérée par le client ; frames non
    lues ; client pas revenu attendre dans `ReceiveAsync` ; connexion sans session (poignée de main
    en cours), sauf une connexion dépossédée (« `RESUME` ») ;
-3. par provider : reconnexion attendue après un close du fake.
+3. par provider : reconnexion attendue après un close ou un op 7 du fake (« Reconnexion due »). Sans elle, la
+   Gateway semblerait au repos entre l'`Abort` de NetCord et l'ouverture de sa nouvelle connexion.
 
 Messages : « FlushAsync was canceled before the Gateway became idle. Not idle: <motifs>. » ;
 pour la borne `MaxFactsPerFlush` (10 000 faits lus pendant un même appel, vérifiée à chaque
@@ -702,6 +754,8 @@ de l'ADR 0004.
 | `RESUME` de sa propre session sur la connexion liée ⇒ rejeu puis `RESUMED` | observé, conforme | UR-039 (10) |
 | `RESUME` d'une autre session, ou avec un jeton faux, sur une connexion liée ⇒ 4005 | hypothèse, non essayé : à confirmer | UR-039 (10), MP-UR039B |
 | `IDENTIFY` accepté sur la connexion qui vient de recevoir un op 9 | observé, conforme | UR-039 (9) |
+| `InvalidateSession` : après un op 9 non sollicité, `IDENTIFY` accepté sur la même connexion et, si `d: true`, `RESUME` aussi | hypothèse, étendue de l'op 9 qui répond à un `RESUME` (les docs disent de se reconnecter, sans exclure la même connexion) : à confirmer | UR-039 (9) pour l'op 9 de réponse |
+| session gardée après 4000 à 4003 et 4008 ; terminée après 4007 et 4009 | documenté (`opcodes-and-status-codes.mdx` : « Reconnect », et « start a new session » pour 4007 et 4009) | — |
 | objet sans `op` entier ⇒ 4002 | observé, conforme | UR-039 (11) |
 | message binaire sur une connexion `encoding=json` ⇒ 4002 | hypothèse, ni documentée ni essayée : à confirmer (UR-133) | UR-133 |
 | `?v=9` ⇒ `HELLO` puis `READY` avec `v = 9` | observé, conforme | UR-039 (13), UR-073 |
@@ -743,35 +797,24 @@ de l'ADR 0004.
 - **M3-04B — `MESSAGE_CONTENT` dans les réponses REST de messages**, d'après
   `FakeDiscordOptions.PrivilegedIntents` (l'application, non la session) : réutiliser
   `MessageContentAccess.WithoutIntent` avant `MessageWire.ToResponse`.
-- **M3-05 — commandes de test**, synchrones et sans barrière, qui pompent avant d'agir :
-  `Disconnect(closeCode, client)` (close du serveur, destin de la session par `FateOf`),
-  `RequestReconnect(client)` (op 7, session reprenable), `InvalidateSession(resumable, client)`
-  (op 9 ; session terminée si `resumable` est faux) ; 4000, 4007, 4008, 4009. Cible : un client nul vise toutes les sessions
-  prêtes ; sinon la session de ce client, reconnue par `ReferenceEquals(client.Token, jeton du fake)`
-  puis `client.SessionId` ; un client d'un autre fake : `ArgumentException` ; aucune session
-  visée : `InvalidOperationException`.
-- **M3-11 — `Dispatch(eventName, dataJson, guildId)`.** Nom vide ou JSON invalide :
+- **M3-11 — `Dispatch(eventName, dataJson, guildId)`**, synchrone comme les autres commandes. Nom vide ou JSON invalide :
   `ArgumentException`. Routage par shard et intents d'après le nom d'event (nom inconnu : toutes
   les sessions) ; numéroté, conservé, rejoué ; ne modifie pas l'état ; sans filtre d'adhésion ni
   `MESSAGE_CONTENT`.
 - **M3-06 — sharding** : `GET /gateway` (URL sentinelle), `GET /gateway/bot` (`shards: 1`,
   `session_start_limit` `{ total: 1000, remaining: 1000, reset_after: 0, max_concurrency: 1 }`) ;
   le défaut `TotalShardCount = 1` du client shardé reste (amendement 09C de l'ADR 0009, point 15).
-- **M3-07** : op 3, 4 et 8 (`GUILD_MEMBERS_CHUNK`). **M3-09** : commandes texte du harnais
-  Services ([`services.md`](services.md)). **M5-01** : `UseFakeDiscord` applique les règles du
+- **M3-07** : op 3, 4 et 8 (`GUILD_MEMBERS_CHUNK`). **M5-01** : `UseFakeDiscord` applique les règles du
   tableau des fabriques aux options NetCord, seams de temps compris ; rattachement d'un client du
-  host à `WaitForReadyAsync` : M5-ADR-10.
-- **Tests attendus**, en plus du cas nominal de chaque ligne de parité : M3-05, un envoi du client entre un
-  `Disconnect` et la remise du close est ignoré sans exception ; une commande ciblée sur un client dont la session
-  a été transférée agit sur la connexion qui l'a reprise (amendement 09C, « Conséquences »).
+  host à `WaitForReadyAsync` et aux commandes de test : M5-ADR-10.
 - **Découpage de M3** : M3-01 (livré) absorbe les fabriques et les seams de temps ; M3-01B
   (livré) le journal ; M3-02 (livré) `GuildProjection` et `GUILD_CREATE` ; M3-03 la traduction, par domaine (M3-03A
   livré : salons, messages, réactions, pins, saisie, utilisateur ; M3-03B livré : guilde, départ du bot, membres,
   rôles, bans, permissions de commandes ; M3-03C : catégorie parente d'un salon déplacé, UR-009 ; M3-03E emojis et
   stickers ; M3-03F invitations) ; M3-04 (livré) les intents, la partie REST de `MESSAGE_CONTENT` revenant au
-  `rest-implementer` (M3-04B) ; M3-05 la reprise et les commandes ; M3-06 le sharding et les deux
+  `rest-implementer` (M3-04B) ; M3-05 (livré) les commandes et la reprise ; M3-06 le sharding et les deux
   routes REST ; M3-07 les envois op 3, 4, 8 ; M3-08 (livré) `INTERACTION_CREATE` et
-  `DispatchAsync` ; M3-09 les commandes texte (après M3-ADR-08B) ; M3-10 l'exposition du journal ; M3-11 `Dispatch`.
+  `DispatchAsync` ; M3-09 (livré) les commandes texte du harnais Services ([`services.md`](services.md)) ; M3-10 l'exposition du journal ; M3-11 `Dispatch`.
 
 ## Tests
 
@@ -779,7 +822,9 @@ de l'ADR 0004.
 `GatewayHandshakeTests` (dont la garde « dispose sans `CloseAsync` » et un handler de `Ready`
 qui enchaîne des appels REST), `GatewayCloseCodeTests`, `GatewaySessionProtocolTests` (protocole observé d'UR-039 :
 v9, ordre des refus d'`IDENTIFY`, `token` non chaîne, `RESUME` d'une session détachée, liée ailleurs ou liée ici,
-connexion dépossédée et barrière ; chaque cas extrapolé y est marqué « hypothesis »), `GatewayPumpTests`, `GatewayPumpFailureTests`,
+connexion dépossédée et barrière ; chaque cas extrapolé y est marqué « hypothesis »), `GatewayCommandTests` (réaction de NetCord à chaque
+close code, op 7, op 9 ; envoi qui croise un close ; events manqués rejoués une fois ; cibles : un client, tous, un shard,
+session transférée ; refus ; barrière quand le client ferme au lieu de se reconnecter), `GatewayPumpTests`, `GatewayPumpFailureTests`,
 `GatewayBarrierTests`, `GatewayConfigurationTests` (garde de dérive), `GatewayOptionsTests`,
 `CreateGatewayClientTests`, `ShardedGatewayClientTests`, `GuildCreateTests` (initiaux, forme brute
 observée, arrivée du bot, intents, `GUILD_PRESENCES` et `large_threshold`, rejeu, shards),
