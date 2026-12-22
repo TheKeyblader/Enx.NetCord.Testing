@@ -6,7 +6,7 @@ namespace Enx.NetCord.Testing.State;
 /// What an app without the privileged <c>MESSAGE_CONTENT</c> intent sees of a message: <c>content</c>, <c>embeds</c>, <c>attachments</c> and
 /// <c>components</c> empty, <c>poll</c> omitted (<c>message.mdx</c>, « Message Object »), except where <c>gateway.mdx</c>, « Message Content
 /// Intent », exempts the message (<see cref="CanRead"/>). A pure function of the detached message and the bot's ID, so that every path that
-/// shows a message applies one rule: the Gateway dispatches by session, the REST responses by application (M3-04B).
+/// shows a message applies one rule: the Gateway dispatches by session, the REST responses (and the forwards) by application.
 /// </summary>
 internal static class MessageContentAccess
 {

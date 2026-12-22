@@ -33,6 +33,9 @@ public sealed class RestIsolationTests
         nameof(FakeDiscordState.UpdateUser),
         nameof(FakeDiscordState.GetOrCreateDmChannel),
         nameof(FakeDiscordState.Clock),
+        // A pure projection of a message the handler already read (the MESSAGE_CONTENT intent of the application): it takes no guild or
+        // channel ID and reads nothing but the bot's ID, so it cannot widen what the handler sees.
+        nameof(FakeDiscordState.AsReadByApplication),
         // Token-scoped route (POST /interactions/{id}/{token}/callback): the scope is the interaction resolved by its token,
         // so there is neither GuildAccess nor StateCaller and the bot's membership is not checked (docs/architecture.md § REST,
         // ADR 0004 amendment 04B).

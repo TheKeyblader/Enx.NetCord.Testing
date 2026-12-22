@@ -351,7 +351,14 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
 - **Un message, une projection** : tout chemin qui montre un message (routes de salon, dispatchs Gateway, payloads
   d'interaction, routes à jeton) passe par `MessageWire.ToResponse`, qui écrit les `components` gardés par l'état
   (`MessageSnapshot.Components`, `[]` si `null`). Un nouveau champ de message que l'état garde s'ajoute **là**, jamais
-  dans une seconde projection. Les composants se lisent **toujours** par `ComponentValidation.ReadMessageComponents(root, "components",
+  dans une seconde projection.
+- **Toute route qui rend un message** appelle `MessageWire.ToRestResponse(snapshot, request.State)`, **jamais**
+  `ToResponse` ni `new MessageResponse` (`Architecture/RestMessageProjectionTests` échoue sinon) : c'est là que
+  `MESSAGE_CONTENT` s'applique aux réponses REST (critère : l'application, `PrivilegedIntents`). Un nouveau champ de
+  message qui porte du contenu saisi (texte, média, sondage) se vide aussi dans `MessageContentAccess.Hide`, qui sert
+  la Gateway et le REST. Une nouvelle opération du bot qui **recopie** le contenu d'un autre message (forward…) juge
+  `MessageContentAccess.CanRead` dans l'état. Tests sans l'intent : `FakeDiscord.Create(new() { PrivilegedIntents =
+  GatewayIntents.GuildUsers })` avec un message d'un tiers en guilde (un message du bot ou de DM reste lisible). Les composants se lisent **toujours** par `ComponentValidation.ReadMessageComponents(root, "components",
   ComponentValidation.ModeOf(flags, creating), errors, out array)` (`Rest/ComponentValidation.cs` : tableau, 40 au plus,
   structure, puis `MessageComponents.Normalize`), jamais par un lecteur local : `flags` est lu **avant**, `creating` est
   vrai pour un message qui naît (création, callbacks 4 et 5, followup) et faux pour une édition (callback 7, `PATCH`), dont le mode est alors `null` (`ComponentMode?` : le drapeau **stocké** décide, la phase 1 ne juge pas le premier niveau) ; **toute opération d'état qui édite un message** appelle `MessageComponents.CheckTopLevel(EditedFlags(message, input.Flags), composants)` avant l'emptiness et avant toute écriture, et lui donne un refus portant le `ComponentsRefusal` (`StateFailureKind.InvalidMessageComponents`, `InteractionCallbackRefusal.InvalidComponents`, `InteractionWebhookRefusal.InvalidComponents`), traduit par `DiscordError.InvalidMessageComponents` ; les drapeaux d'une édition passent **toujours** par `EditedFlags` (`SUPPRESS_EMBEDS` posé ou retiré, `IS_COMPONENTS_V2` posé jamais retiré), jamais par un masque local ;
