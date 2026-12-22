@@ -41,7 +41,7 @@ xUnit v3, .NET 10.
 
 ## Le bot testé
 
-Le sample a trois modules NetCord.Services ordinaires, sans aucune dépendance au framework de test.
+Le sample a quatre modules NetCord.Services ordinaires, sans aucune dépendance au framework de test.
 Extrait de [`CommandModule.cs`](../../samples/SampleBot/CommandModule.cs) :
 
 ```csharp
@@ -56,7 +56,9 @@ public sealed class CommandModule : ApplicationCommandModule<ApplicationCommandC
 }
 ```
 
-`/reset` répond par un bouton (`ButtonModule`), `/feedback` ouvre un modal (`ModalModule`).
+`/reset` répond par un bouton (`ButtonModule`), `/feedback` ouvre un modal (`ModalModule`). Le
+quatrième, [`TextCommandModule`](../../samples/SampleBot/TextCommandModule.cs), porte les commandes
+texte `!roll` et `!say` (voir [commandes texte](05-services.md#commandes-texte)).
 
 ## Créer le faux Discord et seeder l'état
 
@@ -111,7 +113,9 @@ await using var bot = await discord.Services()
 
 `BuildAsync` envoie le `PUT /applications/{application_id}/commands` au fake, comme un vrai bot au
 démarrage. `bot` est un `FakeDiscordServices` : il se libère (`DisposeAsync`) avant le fake. Le sample
-n'écrit pas `await using` ici : `SampleBotHarness.DisposeAsync` libère `Bot` puis `Discord`. Chaque test
+n'écrit pas `await using` ici : `SampleBotHarness.DisposeAsync` libère `Bot`, puis `Discord`, puis le
+fournisseur de services qu'il a construit pour les commandes texte, s'il y en a un. `CreateAsync` fait le
+montage ci-dessus ; `CreateWithTextCommandsAsync` y ajoute les commandes texte. Chaque test d'interaction
 commence par :
 
 ```csharp
@@ -206,7 +210,7 @@ seedé. Pour un bouton sur un message seedé, l'auteur doit être le bot et les 
 `SeededMessageOptions` :
 
 ```csharp
-// Outside the sample's harness, which only exposes the ID of the channel: keep the seeded handle.
+// SampleBotHarness.SendMessage takes no components: seed the message through the channel handle.
 var guild = discord.Seed.Guild("Test");
 var alice = guild.Member("alice");
 var general = guild.TextChannel("general");
@@ -294,10 +298,13 @@ la commande est *ad hoc* et seule sa structure est vérifiée. Le détail est da
   [`Program.cs`](../../samples/SampleBot/Program.cs) (`NetCord.Hosting`, pour le vrai bot) et dans
   `SampleBotHarness` (pour les tests). Quand `Enx.NetCord.Testing.Hosting` existera (M5-03), les tests
   pourront réutiliser la configuration du `Program.cs` et cette duplication disparaîtra.
-- **Pas de serveur vocal** : `JoinVoiceChannelAsync` de NetCord lève `TimeoutException` ; utilisez
-  `UpdateVoiceStateAsync` ([limites de la Gateway](03-gateway.md#limites-connues)).
+- **Pas de serveur vocal** : le fake n'envoie jamais `VOICE_SERVER_UPDATE` de lui-même, donc
+  `JoinVoiceChannelAsync` de NetCord lève `TimeoutException` ; utilisez `UpdateVoiceStateAsync`
+  ([limites de la Gateway](03-gateway.md#limites-connues)).
 - **Gateway partielle** : beaucoup d'events ne sont pas encore envoyés (threads, emojis, stickers,
   invitations, webhooks, événements planifiés…) : voir la [matrice de parité](../parity/gateway.md).
+  Un test peut en écrire un lui-même avec
+  [`discord.Gateway.Dispatch`](03-gateway.md#envoyer-un-event-à-la-main-avec-dispatch).
 - **REST partiel** : voir [`rest.md`](../parity/rest.md). Les quotas par bucket ne sont pas simulés
   (M6-02) ; un 429 ne se produit que si le test l'injecte.
 
