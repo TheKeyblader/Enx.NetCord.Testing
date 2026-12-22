@@ -520,18 +520,25 @@ accès et corps ; enfin interception et opération d'état.
 | --- | --- | --- | --- |
 | `GET`, `PATCH /guilds/{guild_id}` | accès, puis corps | `PATCH` observé le 2026-12-10 : `{"name":""}` ⇒ 404 `10004`, guilde inconnue ou sans le bot ; `with_counts` du `GET` jugé en (1) : extrapolé d'UR-011 | UR-001 (9) |
 | `POST /guilds/{guild_id}/channels` | corps, puis accès | observé le 2026-12-10 : `{"name":""}` sur une guilde sans le bot ⇒ 400 `50035` (`BASE_TYPE_BAD_LENGTH` et `CHANNEL_NAME_INVALID` réunis) | UR-001 (9) |
-| `PATCH …/members/{user_id}` | préalable : utilisateur (`10013`) ; corps, puis accès | observé le 2026-12-10 (2ᵉ lancement), guilde sans le bot : utilisateur inexistant ⇒ 404 `10013` avant `10004` et avant la forme du corps ; `communication_disabled_until` invalide ⇒ 400 `50035` avant `10004` | UR-019 |
+| `PATCH …/members/{user_id}` | préalable : utilisateur (`10013`) ; corps, puis accès | observé le 2026-12-10 (2ᵉ lancement), guilde sans le bot : utilisateur inexistant ⇒ 404 `10013` avant `10004` et avant la forme du corps ; `communication_disabled_until` invalide (date illisible, ou plus de 28 jours) ⇒ 400 `50035` avant `10004` ; la borne de 28 jours suppose PAR-REST-07A (plus bas) | UR-019 |
 | `GET …/members/{user_id}` | préalable : utilisateur (`10013`) ; accès | observé le 2026-12-10 (2ᵉ lancement) : `10013` avant `10004` | UR-019 |
 | autres routes à corps d'une sous-ressource : `POST …/roles`, `…/bulk-ban`, `…/members-search` ; `PATCH …/channels`, `…/roles`, `…/roles/{role_id}`, `…/members/@me` ; `PUT …/members/{user_id}`, `…/bans/{user_id}` | corps, puis accès | extrapolé des deux routes observées (amendement 05I, point 4) | à confirmer (extension d'UR-001) |
 | routes sans corps d'une sous-ressource : les `GET`, les `DELETE`, `PUT` et `DELETE …/members/{user_id}/roles/{role_id}` | accès | l'ordre déclaré n'y change rien ; (1) avant l'accès : extrapolé des salons (E4, E7) | UR-011, UR-014 |
 
 - (1) réunit dans **un** `50035` tous les ID mal formés du chemin (`guild_id`, `user_id`, `role_id`) et les
   erreurs de query (`limit`, `after`, `before`, `with_counts`, `query` requis de `…/members/search`) ; il est
-  rendu seul, avant le corps. Hypothèse sous `/guilds/{guild_id}` : observé sous `/channels/{channel_id}`
-  seulement, et pour un ID ou une query à la fois.
+  rendu seul, avant le corps. Observé : seulement l'antériorité sur la portée, sous `/channels/{channel_id}`,
+  pour un ID ou une query à la fois. Hypothèses : cette antériorité sous `/guilds/{guild_id}` ; « seul, avant
+  le corps » et la réunion de plusieurs erreurs, pour les deux préfixes.
+- Timeout de `PATCH …/members/{user_id}` : les deux refus observés avant `10004` sont la date illisible
+  (6.b, 6.c) et la borne de 28 jours (6.a). Le fake juge aujourd'hui la borne dans l'état
+  (`UpdateGuildMember`), donc après l'accès : elle passe dans le validateur, qui lit l'instant par
+  `request.TimeProvider` (le contrôle d'état reste, pour le seed). C'est PAR-REST-07A, qui aligne déjà le code
+  et le message de cette borne.
 - Préalable : seules les deux routes observées en ont un. `DELETE …/members/{user_id}`, `PUT …/members/{user_id}`
   et `…/bans/{user_id}` cherchent l'utilisateur dans leur opération d'état, après l'accès, tant qu'une sonde ne
-  dit pas autre chose (MP-UR019B). Le membre (`10007`) vient toujours après l'accès.
+  dit pas autre chose (MP-UR019B). Le membre (`10007`) vient après l'accès, donc après la forme du corps :
+  hypothèse, seul `10013` est observé avant elle.
 - Sur une route « corps, puis accès », l'accès précède l'interception et les refus de phase 2 :
   `{"name":"x","type":14}` sur une guilde sans le bot répond l'accès (`50001`), non `50024` ; de même `10004`
   précède `50025`, `10011` et `40032` (observé, UR-019).
@@ -586,6 +593,9 @@ Ordre de `PUT /channels/{channel_id}/recipients/{user_id}` (`RecipientValidators
 6. 403 `50025`, quel que soit `access_token` (`null` ou absent compris) : le fake n'a aucun grant OAuth2.
 
 `DELETE …/recipients/{user_id}` suit le même début : `channel_id`, accès, puis `user_id` (aucun corps).
+Cet ordre est celui du code livré. Il place l'accès avant la forme de `user_id`, contre le point 1 de
+l'amendement 05I de l'ADR 0005 : PAR-ERR-03C fait remonter `user_id` avant l'accès, avec `channel_id`, sur les
+deux routes, et récrit cette liste.
 La ligne de parité du `PUT` reste 🟡 : le succès n'est pas simulable (UR-021).
 
 ### Hypothèses des salons privés
@@ -1023,7 +1033,7 @@ Les identifiants O et E sont ceux que citent le code, les tests et les matrices 
 | O4 | salon texte d'une guilde sans `NEWS` : « (0,) » pour 2 et 5 ; type courant ⇒ 200 | observé, reproduit par le fake | UR-004, UR-065 |
 | E1 | portée avant la validation sur les autres routes sous `/channels/{channel_id}` | observé le 2026-12-06 pour `POST …/messages` et `PUT …/reactions/{emoji_name}/@me` ; autres routes : extrapolation ; fake non aligné (il valide d'abord) : PAR-ERR-03C | UR-011, UR-014 ; UR-062 |
 | E2 | portée avant la validation sur les routes sous `/guilds/{guild_id}` | observé le 2026-12-10 pour `PATCH /guilds/{guild_id}` ; démentie pour `POST …/channels` (UR-001) et `PATCH …/members/{user_id}` (UR-019) : le corps y passe avant l'accès ; règle retenue (amendement 05I) et statut par route : « Ordre de la portée sous `/guilds/{guild_id}` » ; fake non aligné : PAR-ERR-03D | UR-001, UR-019 ; UR-062 |
-| E3 | ressource secondaire du chemin cherchée après la phase 1 | démentie le 2026-12-06 (UR-014) pour les réactions : le message passe avant la forme de l'emoji ; fake non aligné : PAR-ERR-03C. Messages : non probant ; membres et rôles : extrapolation | UR-014 ; UR-011, UR-019, UR-024 |
+| E3 | ressource secondaire du chemin cherchée après la phase 1 | démentie le 2026-12-06 (UR-014) pour les réactions : le message passe avant la forme de l'emoji ; fake non aligné : PAR-ERR-03C. Démentie le 2026-12-10 (UR-019) pour l'utilisateur de `PATCH …/members/{user_id}` : `10013` avant la forme du corps ; fake non aligné (préalable, « Ordre de la portée sous `/guilds/{guild_id}` »). Messages : non probant ; membre (`10007`) et rôles : extrapolation | UR-014, UR-019 ; UR-011, UR-024 |
 | E4 | `50109` et query en phase 1, donc après la portée | observé pour le corps ; infirmée le 2026-12-06 (UR-011) pour la query, jugée avant la portée ; le fake la juge avant sur les routes sans portée : à garder par PAR-ERR-03C | UR-004 ; UR-011 |
 | E5 | commandes de guilde : validation avant l'accès | hypothèse | UR-048 |
 | E6 | routes à jeton : validation avant les règles du jeton | hypothèse | UR-005, UR-041 |
@@ -1066,8 +1076,9 @@ voient par REST que pour 5 → 0 ; la conversion 0 → 5 est couverte par les te
 
 | Tâche | Ce qu'elle change ici |
 | --- | --- |
-| PAR-ERR-03C | portée des 19 routes sous `/channels/{channel_id}/…` ; ordre de leurs refus d'après UR-011 et UR-014 : forme des ID du chemin et de la query (pas 2 bis a de [`rest-pipeline.md`](rest-pipeline.md), « Ordre de la portée », qu'elle introduit), puis salon, puis message, puis forme de l'emoji (E1, E3, E4, E7) |
+| PAR-ERR-03C | portée des 19 routes sous `/channels/{channel_id}/…` ; ordre de leurs refus d'après UR-011 et UR-014 : forme des ID du chemin et de la query (pas 2 bis a de [`rest-pipeline.md`](rest-pipeline.md), « Ordre de la portée », qu'elle introduit), puis salon, puis message, puis forme de l'emoji (E1, E3, E4, E7) ; routes de destinataires : `user_id` jugé avant l'accès (« Salons privés », ordre du `PUT` et du `DELETE` à récrire) |
 | PAR-ERR-03D | portée des 27 routes sous `/guilds/{guild_id}` et son ordre : accès d'abord pour la guilde elle-même, corps d'abord pour ses sous-ressources (« Ordre de la portée sous `/guilds/{guild_id}` ») ; récrit le rang 3 d'« Ordre des refus d'une tentative » et E2 |
+| PAR-REST-07A | borne de 28 jours de `communication_disabled_until` jugée dans le validateur (`request.TimeProvider`), avec son code et son message observés (UR-019, 6.a) : elle précède ainsi l'accès |
 | PAR-REST-07A ou tâche détachée, après PAR-ERR-03D | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
 | MP-UR004E | scénario de sonde réaligné ; limites des observations de PAR-ERR-03H : deux conversions réunies, `BOOLEAN_TYPE_CONVERT` qui coupe, `"false"`/`"True"`/`"1"`/`"yes"`, liste de dix valeurs réunie avec la forme, bornes de l'énumération, `type` non numérique, chaînes `"-0"`/`" 0 "`/`"0_0"`/`"0.0"`, créations de 3, 6, 11, 21, autres champs `$ref` (`ReadChoice` à passer à `ReadEnumeration` seulement après observation), coupure à la création |
 | PAR-REST-02A | code de champ d'un parent donné à une catégorie, d'après UR-008 (lot A) |

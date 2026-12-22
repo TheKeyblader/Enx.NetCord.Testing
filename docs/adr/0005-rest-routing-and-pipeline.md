@@ -388,8 +388,9 @@ et la résoudre après le corps**.
 
 1. **La forme du chemin et de la query précède toujours la portée.** Sur toute route à portée, les
    ID du chemin (portée et ressources secondaires) et la query sont jugés pour leur forme avant
-   toute lecture d'état, et leur `50035` est rendu seul. Observé sous `/channels/{channel_id}`,
-   étendu à `/guilds/{guild_id}`. L'ordre déclaré ci-dessous ne porte donc que sur le **corps**.
+   toute lecture d'état. Observé sous `/channels/{channel_id}`, étendu à `/guilds/{guild_id}`.
+   Leur `50035` est rendu seul, sans les erreurs du corps : hypothèse pour les deux préfixes.
+   L'ordre déclaré ci-dessous ne porte donc que sur le **corps**.
 2. **L'ordre entre le corps et la portée appartient à la liaison, pas au préfixe.** Une route à
    portée déclare si elle la résout avant de valider le corps (05C, § 1 : le défaut) ou après. Une
    observation de la route tranche ; la corriger ne touche que sa liaison.

@@ -491,15 +491,21 @@ construction, il l'explique à la lecture.
   `discord.Interactions.GetResult(id)` ; `Threw` ⇒ relance ; `Completed` ⇒ `new ServiceExecutionResult(execution,
   photo)` ; absente ⇒ `InvalidOperationException` « INTERACTION_CREATE for interaction {id} did not reach the
   harness's gateway client. ». L'entrée est retirée après lecture.
-- Les refus du cœur avant le commit (requête incohérente avec l'état, registre) sortent de `DispatchAsync`
-  tels quels : aucun service n'est appelé.
+- Les refus du cœur avant le commit (aucune session prête sur le shard de l'interaction, requête incohérente
+  avec l'état, registre) sortent de `DispatchAsync` tels quels : aucun service n'est appelé.
 - Ce qui change pour le module : `Interaction.Guild` est l'instance du **cache du client** (forme de ses
   intents), non la projection de l'exécution directe ; la réponse passe toujours par la route de callback.
-- **Annulation** (comportement de `DispatchAsync`, M3-08). Avant le commit, rien n'est créé. Pendant l'attente
-  (celle de `DispatchAsync` ou celle de la tâche d'un module suspendu), l'interaction **existe déjà** et le
-  module peut continuer : `ExecuteAsync` laisse sortir l'`OperationCanceledException`, qui nomme l'ID de
-  l'interaction, sans retirer l'entrée du journal ; l'issue du module reste **non lue** (son exception n'est
-  relancée nulle part). Le test qui veut la suite lit `discord.Interactions.GetResult(id)` ou `WaitForAsync`.
+- **Annulation.** Avant le commit, rien n'est créé. Ensuite l'interaction **existe déjà** et le module peut
+  continuer ; l'`OperationCanceledException` qui sort d'`ExecuteAsync` nomme toujours son ID, de deux façons :
+  - annulation **dans** `DispatchAsync` (M3-08) : son exception le nomme déjà, le harnais la laisse sortir ;
+  - annulation pendant l'attente de la tâche du module (`task.WaitAsync(ct)`) ou le second `FlushAsync` : ces
+    exceptions ne connaissent pas l'interaction. Le harnais les attrape et lève une
+    `OperationCanceledException` du même jeton, celle d'origine en `InnerException` : « The wait for
+    interaction {id} was canceled; the interaction exists and its module may still be running. ».
+
+  Dans les deux cas l'entrée du journal n'est pas retirée et l'issue du module reste **non lue** (son
+  exception n'est relancée nulle part). Le test qui veut la suite lit `discord.Interactions.GetResult(id)` ou
+  `WaitForAsync`.
 - **Autre client prêt sur le même shard** (un client du test, un second harnais connecté) : il reçoit aussi
   l'interaction. S'il répond le premier, le module du harnais reçoit `40060` à son callback : une
   `RestException` qu'`ExecuteAsync` relance comme toute exception du module, et le refus figure dans

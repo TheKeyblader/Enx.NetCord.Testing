@@ -219,11 +219,15 @@ de la portée se place avant ou après le validateur :
      `user_id`, `role_id`…) ;
   2. puis le lecteur de query de la liaison, s'il y en a un : `RouteBinding.Of(…, queryReader: …)`,
      `delegate object? RestQueryReader(FakeRestRequest request, FormErrors errors)`. Il juge **toute** la query
-     (types, bornes, paramètre requis) et rend sa charge utile, sans lire ni le corps ni l'état.
+     (types, bornes, paramètre requis) et rend sa charge utile, sans lire ni le corps ni l'état. Un
+     `queryReader` sur une liaison sans portée ni préalable est refusé par `RouteTable.Validate` (le pas ne
+     s'exécuterait pas).
 
   `FormErrors` non vide ⇒ `DiscordError.InvalidFormBody`, rendu **seul** : ni le corps ni l'état ne sont lus
   (les ID du chemin mal formés et les erreurs de query y sont réunis ; il ne réunit plus les erreurs du corps,
-  ce que font aujourd'hui les validateurs sans portée des rôles : hypothèse). Sinon la requête est reprise par
+  ce que font aujourd'hui les validateurs des rôles, des membres, des bans et des destinataires). « Seul, avant
+  le corps » est une hypothèse pour les deux préfixes : les sondes n'ont observé que l'antériorité sur la
+  portée. Sinon la requête est reprise par
   `WithRouteForm(ids, queryPayload)` : `request.GetRouteId("user_id")` rend l'ID lu (`InvalidOperationException`
   pour un paramètre qui n'est pas un Snowflake du template, faute de liaison), `request.GetQueryPayload<T>()`
   la charge utile de la query. Le validateur d'une route à portée ne relit ni `RouteParameters` ni `Query`.
@@ -233,9 +237,9 @@ de la portée se place avant ou après le validateur :
   `delegate DiscordError? RestPrecondition(FakeRestRequest request)` : **une** lecture d'état sans écriture ni
   `GuildAccess`, qui lit ses ID par `GetRouteId`. Refus traité comme un refus de portée (`MarkRefused`, en-têtes
   ordinaires, règle `Intercept` non consommée). Réservé à un ordre observé : l'existence de l'utilisateur de
-  `GET` et `PATCH /guilds/{guild_id}/members/{user_id}` (`10013`, UR-019), par une lecture d'existence de
-  l'état à ajouter à `AllowedUnguardedMembers` de `RestIsolationTests`. Le membre (`10007`) reste au handler,
-  après l'accès.
+  `GET` et `PATCH /guilds/{guild_id}/members/{user_id}` (`10013`, UR-019), par `FakeDiscordState.FindUser`,
+  qui existe et figure déjà dans `AllowedUnguardedMembers` de `RestIsolationTests`. Le membre (`10007`) reste
+  au handler, après l'accès.
 - **Déclaration de l'ordre.**
   `RouteScope.Guild(GuildAccessProfile profile, RouteScopeOrder order = RouteScopeOrder.BeforeValidation, string parameter = "guild_id")` ;
   `enum RouteScopeOrder { BeforeValidation, AfterValidation }`. `RouteScope.Channel` n'a pas ce paramètre : un
@@ -261,7 +265,9 @@ de la portée se place avant ou après le validateur :
     corps invalide ⇒ le `50035` des ID seul ; après un refus de portée, `TryGetScope` rend faux.
   - PAR-ERR-03D, pour une guilde inconnue et une guilde sans le bot : `POST …/channels` `{"name":""}` ⇒ 400
     `50035` (cite UR-001) puis, corps valide, `10004` ou `50001` ; `PATCH /guilds/{guild_id}` `{"name":""}` ⇒
-    404 `10004` (cite UR-001) ; `PATCH …/members/{user_id}` au timeout invalide ⇒ 400 `50035` (cite UR-019) ;
+    404 `10004` (cite UR-001) ; `PATCH …/members/{user_id}` à la date de timeout illisible ⇒ 400 `50035`
+    (cite UR-019 ; le timeout de plus de 28 jours répond de même une fois sa borne passée dans le validateur
+    par PAR-REST-07A, voir [`rest-validation.md`](rest-validation.md)) ;
     `GET /guilds/1?with_counts=x` et `GET …/members?limit=abc` ⇒ 400 `50035` ; `Intercept` armé sur
     `POST …/channels` et guilde hors du bot ⇒ refus d'accès, règle non consommée ; `guild_id` et `role_id` mal
     formés ⇒ un seul `50035` aux deux clés.
