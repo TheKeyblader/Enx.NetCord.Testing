@@ -228,8 +228,14 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
   alias NetCord de `Interaction` : `SendFollowupMessageAsync`, `GetResponseAsync`…, et par
   `rest.SendInteractionFollowupMessageAsync(discord.ApplicationId, "no-such-token", …)` pour un
   jeton brut) ; expiration par `FakeTimeProvider.Advance(15 min − 1 ms)` puis `+1 ms`.
-- Livraison Gateway (`INTERACTION_CREATE`, M3-08) ou HTTP (Hosting, M5-02) : à implémenter ;
-  `interactions.md`, « Voies de livraison ».
+- **Voie Gateway** : `await request.DispatchAsync(ct)` avec un client prêt (`CreateGatewayClient`, `StartAsync`,
+  `WaitForReadyAsync`) et un handler `InteractionCreate`. Une nouvelle famille redéfinit
+  `FindTargetChannel(state)` (le salon visé, sans rien créer ni juger ; `null` si la cible n'existe pas) et s'ajoute à
+  `Families` d'`InteractionDispatchAsyncTests`, qui prouve d'un coup la livraison, le payload et le refus sans
+  création sur un mauvais shard. Tout ce qui peut échouer sans l'interaction passe **avant** le commit. Une assertion
+  dans un handler ne fait pas échouer le test (NetCord attrape l'exception) : mettre l'interaction reçue dans une file
+  et l'examiner après `DispatchAsync`. Jamais d'appel depuis un handler. Détail : `interactions.md`, « Voie Gateway ».
+- Livraison HTTP signée (Hosting, M5-02) : à implémenter ; `interactions.md`, « Voies de livraison ».
 
 ## 4. Harnais Services (`src/Enx.NetCord.Testing.Services/`)
 

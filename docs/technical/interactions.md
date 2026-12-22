@@ -13,7 +13,7 @@
 > validation contre les commandes visibles (M2-11), les
 > composants (`Button` et les cinq menus), les deux `ModalSubmit`, les composants des messages
 > d'interaction gardés dans l'état, la voie directe (deux transports, `Interaction.Guild` en transport
-> `Gateway` compris), la réponse initiale (route de
+> `Gateway` compris), la voie Gateway (`DispatchAsync`, M3-08), la réponse initiale (route de
 > callback et entrée inline, 6 et 7 compris), les sept routes à jeton, `InteractionResult` (dont
 > `Requests`, les requêtes REST rattachées), `GetResult`, `WaitForAsync` (réveillé par l'état et par le
 > journal), et l'installation par l'utilisateur (`WithUserInstall()`, M2-13B). Le reste est marqué « à implémenter (ID) » (voir « À implémenter »).
@@ -22,7 +22,7 @@
 
 | Type | Fichier | Rôle |
 | --- | --- | --- |
-| `FakeDiscordInteractions` | `Interactions/FakeDiscordInteractions.cs` | API publique : fabrique de requêtes, exécution directe, entrée inline, photographie, attentes |
+| `FakeDiscordInteractions` | `Interactions/FakeDiscordInteractions.cs` | API publique : fabrique de requêtes, exécution directe, dispatch par la Gateway, entrée inline, photographie, attentes |
 | `InteractionRequest`, `SlashCommandRequest`, `ModalSubmitRequest` | `InteractionRequest.cs`, `SlashCommandRequest.cs`, `ModalSubmitRequest.cs` | requêtes publiques ; elles ne lisent pas l'état avant l'exécution |
 | `UserCommandRequest`, `MessageCommandRequest`, `AutocompleteRequest`, `ComponentRequest` | `ContextMenuCommandRequests.cs`, `AutocompleteRequest.cs`, `ComponentRequest.cs` | requêtes **internes**, rendues comme `InteractionRequest` (ADR 0007, API) |
 | `InteractionArguments` | `InteractionArguments.cs` | contrôles d'arguments (`ArgumentException`) : noms, `custom_id`, valeurs choisies, locale, ID non nul, bornes |
@@ -326,11 +326,11 @@ messages d'`InteractionResult` : un même message a le même JSON partout.
 | --- | --- | --- |
 | Directe, transport `Gateway` | livrée | `ExecuteAsync` : `Materialize`, relecture par `JsonSerializer.Deserialize` avec le `JsonTypeInfo<JsonInteraction>` de `Discord.SerializerOptions`, `Interaction.CreateFromJson(json, guild, responder, client)` (`guild` : celle du cache, voir « `Interaction.Guild` »), handler attendu, `TakeResult` |
 | Directe, transport `Http` | livrée | même chemin, `guild` `null`, répondeur inline |
-| Gateway | à implémenter (M3-08) | traduction du fait `InteractionCreated` de voie `Gateway` en `INTERACTION_CREATE` ; barrière : `FlushAsync` ([`gateway.md`](gateway.md)) |
+| Gateway | livrée | `DispatchAsync` : le fait `InteractionCreated` de voie `Gateway` devient `INTERACTION_CREATE` ([`gateway.md`](gateway.md)), reçu par les clients connectés du test ; barrière : `FlushAsync` (voir « Voie Gateway ») |
 | HTTP signée | à implémenter (M5-02) | POST des mêmes octets, signés ; un corps de réponse vide se lit comme l'absence de réponse inline, quel que soit le statut |
 
 `InteractionDelivery` (`Direct`, `Gateway`, `Http`) est porté par le fait `InteractionCreated` :
-la Gateway ne traduit que ceux de sa voie. Seule `Direct` existe aujourd'hui.
+la Gateway ne traduit que ceux de sa voie. `Http` n'a pas encore d'appelant public (M5-02).
 
 ### Exécution directe
 
@@ -343,6 +343,50 @@ la Gateway ne traduit que ceux de sa voie. Seule `Direct` existe aujourd'hui.
    `running.WaitAsync(cancellationToken)` n'abandonne que l'attente. Une exception du handler est
    propagée telle quelle.
 4. `TakeResult` rend la photographie ; elle est lisible plus tard par `GetResult`.
+
+### Voie Gateway
+
+`InteractionRequest.DispatchAsync(CancellationToken cancellationToken = default)` rend le même
+`Task<InteractionResult>` qu'`ExecuteAsync`, sans handler ni options : le code du bot est celui des clients
+connectés du test. Une seule méthode, sur la classe de base (son type de retour ne dépend pas de la requête :
+rien à redéclarer). `FakeDiscordInteractions.DispatchAsync`, dans l'ordre :
+
+1. fake non fermé, jeton non annulé, client du résultat (`OwnedClient()`) : rien n'est encore créé ;
+2. salon visé, sans rien créer, par `InteractionRequest.FindTargetChannel(state)` :
+
+   | Requête | Salon |
+   | --- | --- |
+   | slash, autocomplétion, commande d'utilisateur, modal du test | `State.FindChannel` du salon de la requête |
+   | composant, commande de message | `State.FindInteractionMessageChannel` (éphémères compris) |
+   | modal affiché | `State.FindChannel` du salon de l'interaction d'origine (`State.FindInteraction`) |
+
+3. salon trouvé : `GatewayServer.EnsureInteractionReceiver(channel.GuildId)` lève
+   `InvalidOperationException` si aucune session prête ne couvre le shard. Salon inconnu : contrôle sauté, la
+   création lève son message, plus précis, et ne committe rien. Les autres fautes de la requête (utilisateur,
+   options…) ne se voient qu'à la création, donc **après** l'absence de session ;
+4. `request.Create(state, InteractionDelivery.Gateway)`, un commit ; pas `Materialize` : la pompe sérialise le
+   payload depuis le fait ;
+5. `Gateway.FlushAsync(cancellationToken)`, puis `TakeResult`.
+
+Conséquences (testées, sauf mention « non testé ») :
+
+- **Annulation.** Avant l'étape 4, rien n'est créé. Pendant l'attente, l'interaction existe et le bot peut encore y
+  répondre : l'`OperationCanceledException` (jeton de l'appelant) nomme son ID, que seul le résultat aurait donné,
+  et reprend le diagnostic de `FlushAsync`. Un jeton annulé alors que la Gateway est déjà au repos rend le résultat (non testé).
+- **Handler qui se suspend** (`Task.Delay`, E/S, signal) : NetCord reprend sa lecture dès la première suspension, la
+  barrière n'attend pas la suite. La photographie montre ce qui est fait à cet instant (par exemple un `defer`) ;
+  `WaitForAsync(result.InteractionId, …)` attend le reste. Un handler qui n'attend que le fake est terminé.
+- **Exception d'un handler** : NetCord l'attrape (`WebSocketClient.InvokeEventAsync`) et l'écrit dans
+  `GatewayClientConfiguration.Logger` ; elle ne sort pas de `DispatchAsync`, contrairement à la voie directe.
+- **Plusieurs sessions prêtes du même shard** : toutes reçoivent l'interaction ; la première réponse acceptée gagne,
+  les autres reçoivent `40060` et figurent dans `RejectedCallbacks`.
+- **Sans handler** : résultat sans réponse, aucune erreur (non testé).
+- **Même requête réutilisée** (après un refus, une exécution ou un dispatch) : nouvelle interaction à chaque appel.
+- **Session perdue entre les étapes 3 et 4** : `EnsureInteractionReceiver` rend son verrou avant le commit ;
+  l'interaction existe alors sans être reçue (sauf `RESUME`) et le résultat n'a pas de réponse. Non testé (course).
+- **Appel depuis un handler : non pris en charge.** Bloquer dessus (`.Result`) ne rend jamais la main : NetCord ne lit
+  plus rien (non testé, déduit de `WebSocketClient.ReadAsync`). L'attendre (`await`) ne bloque pas, mais suspend le handler, que le dispatch englobant n'attend plus. Le
+  fake ne le refuse pas : rien dans les seams de NetCord ne dit qu'un appel vient d'un handler ; la XML doc l'interdit.
 
 ### Transport `Gateway`
 
@@ -724,9 +768,10 @@ Aucun ne change une décision.
   (salon age-restricted).
 - **M2-13C, M2-13D, M2-13E** : ce que l'installation par l'utilisateur ne modélise pas (fin de la section
   suivante).
-- **M3-08** : `DispatchAsync` terminal d'`InteractionRequest` ; **M5-02** : voie HTTP signée ;
-  les deux atteignent l'état par `Materialize`, l'entrée inline et la photographie ; le
-  rattachement du package Hosting à ces opérations internes est décidé par M5-ADR-10.
+- **M5-02** : voie HTTP signée ; elle atteint l'état par `Materialize`, l'entrée inline et la
+  photographie ; le rattachement du package Hosting à ces opérations internes est décidé par M5-ADR-10.
+- **Harnais Services connecté** (exécuter une interaction par `DispatchAsync` dans un service NetCord) :
+  M3-ADR-08B, puis M3-09 ([`services.md`](services.md)).
 
 ## Installation par l'utilisateur
 
@@ -835,7 +880,7 @@ payload, sur tous les chemins qui montrent le message (callback, routes à jeton
 
 ### Voies et harnais
 
-- **À implémenter (M3-08)** : le fait `InteractionCreated` de voie `Gateway` devient `INTERACTION_CREATE` même si le bot n'est
+- **Voie Gateway** : le fait `InteractionCreated` de voie `Gateway` devient `INTERACTION_CREATE` même si le bot n'est
   pas membre de la guilde (le filtre d'adhésion de [`gateway.md`](gateway.md) ne s'y applique pas) ; shard de
   `guild_id` s'il est présent, sinon 0. **M5-02** : rien de propre.
 - **Messages d'une guilde sans le bot** : rien de propre dans `Gateway/`. Un message public y est un fait de
@@ -862,7 +907,7 @@ bot voit hors de ses guildes.
 | composant à clé `"1"` seule : `app_permissions` dérive de celui qui **clique**, pas de celui qui autorise | hypothèse |
 | `app_permissions` du DM du bot à clé `"1"` seule (442368) | documenté par l'exemple du tutoriel |
 | `40094` : statut 400, followup supprimé compté, premier followup d'un `defer` non compté, place dans l'ordre | code documenté ; le reste : hypothèses |
-| `INTERACTION_CREATE` livré hors des guildes du bot, shard | hypothèse (M3-08) |
+| `INTERACTION_CREATE` livré hors des guildes du bot, shard | hypothèse (UR-127) |
 | message public d'une guilde sans le bot : aucun dispatch (amendement 04B, § 3) | hypothèse |
 | éphémère : `MESSAGE_CREATE` au bot sans guilde, dans tous les lieux | documenté là où le bot est présent (DM, group DM, guilde du bot : amendement 07B, § 2) ; dans une guilde sans le bot : hypothèse tirée de `gateway-events.mdx`, « Messages » (« sent directly to the user and the bot who sent the message rather than through the guild channel ») |
 
@@ -924,7 +969,10 @@ par un bouton ou une commande), `ModalSubmitTests` (deux requêtes, tous les gen
 `RejectedCallbacksTests` (dont les réveils de `WaitForAsync`), `WaitForAsyncWakeTests` (M2-18 : condition
 qui bloque jusqu'au retour de l'appel du bot — réponse acceptée par REST, refusée par REST, acceptée par
 l'entrée inline — évaluée seulement après ce retour ; réveil par une réponse initiale acceptée plus tard,
-4, 5 et 9, transports `Gateway` et `Http`). Gardes :
+4, 5 et 9, transports `Gateway` et `Http`), `InteractionDispatchAsyncTests` (M3-08, avec un vrai
+`GatewayClient` prêt : chaque famille reçue et comparée au payload direct, chaque famille refusée sans rien créer
+quand seul un autre shard est prêt — IDs comptés par un `ISnowflakeGenerator` et numéro du dernier fait —, puis les
+conséquences listées dans « Voie Gateway » ; le dispatch lui-même est testé par `Gateway/InteractionDispatchTests`). Gardes :
 `Architecture/AsynchronousContinuationsTests` (tout `TaskCompletionSource` de `src/` est créé avec
 `RunContinuationsAsynchronously` ; voir « Attentes »),
 `Architecture/RefusalObservationTests` (aucun handler de `Rest/` ne lit la liste des refus),

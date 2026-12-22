@@ -113,6 +113,50 @@ public abstract class InteractionRequest
         return Owner.ExecuteAsync(this, handler, options, cancellationToken);
     }
 
+    /// <summary>
+    /// Creates the interaction, delivers it to the connected gateway clients as Discord does (<c>INTERACTION_CREATE</c>), waits until the Gateway
+    /// is idle and returns the outcome.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A client of the fake must be ready on the shard of the interaction's guild (shard 0 in a DM or a group DM): create it with
+    /// <see cref="FakeDiscord.CreateGatewayClient"/>, call <c>StartAsync</c>, then await <c>discord.Gateway.WaitForReadyAsync(client)</c>. No
+    /// intent is needed. Every ready session of that shard receives the interaction; its <c>InteractionCreate</c> handlers then run as in
+    /// production, and the first accepted response wins.
+    /// </para>
+    /// <para>
+    /// The wait is the one of <see cref="FakeDiscordGateway.FlushAsync"/>: a handler that only awaits this fake has completed. A handler that really
+    /// suspends (<c>Task.Delay</c>, <c>Task.Run</c>, I/O) continues afterwards, and the outcome only shows what it had done so far: wait for the
+    /// rest with <see cref="FakeDiscordInteractions.WaitForAsync"/> and <see cref="InteractionResult.InteractionId"/>. An exception of a handler
+    /// does not come out of this method: NetCord catches it and writes it to the client's logger. Without a handler, the outcome has no response.
+    /// </para>
+    /// <para>
+    /// <paramref name="cancellationToken"/> is checked before the interaction is created; afterwards it only abandons the wait, and the message
+    /// of the exception gives the ID of the interaction. The request can be dispatched or executed again: each time creates a new interaction.
+    /// </para>
+    /// <para>
+    /// Do not call it from a gateway handler: blocking on it never returns, since NetCord reads nothing more meanwhile, and awaiting it suspends
+    /// the handler, which the dispatch in progress then no longer waits for.
+    /// </para>
+    /// </remarks>
+    /// <param name="cancellationToken">Abandons the wait; pass the test's token, the fake has no timeout of its own.</param>
+    /// <returns>The outcome of the interaction once the Gateway is idle.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// No ready gateway client covers the shard, or the request does not match the fake's state: nothing was created. Also thrown, once the
+    /// interaction is created, when the Gateway does not settle (see <see cref="FakeDiscordGateway.FlushAsync"/>).
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The fake is disposed, or was disposed while waiting.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    public Task<InteractionResult> DispatchAsync(CancellationToken cancellationToken = default) => Owner.DispatchAsync(this, cancellationToken);
+
+    /// <summary>
+    /// Finds the channel the interaction would happen in, without creating or checking anything else: its guild decides the shard that must be
+    /// ready before <see cref="Create"/> commits (<see cref="DispatchAsync"/>).
+    /// </summary>
+    /// <param name="state">The fake's state.</param>
+    /// <returns>The channel, or <see langword="null"/> when the target does not exist: <see cref="Create"/> then says so more precisely.</returns>
+    internal abstract ChannelSnapshot? FindTargetChannel(FakeDiscordState state);
+
     /// <summary>Creates the interaction in the state: one commit, or an <see cref="InvalidOperationException"/> and nothing.</summary>
     /// <param name="state">The fake's state.</param>
     /// <param name="delivery">How the interaction reaches the bot.</param>
