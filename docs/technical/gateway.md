@@ -320,6 +320,11 @@ des continuations asynchrones. Le journal des frames a son propre verrou feuille
 
 La frame conservée est celle de la session : un `RESUME` rejoue la forme que ses intents lui donnaient.
 
+À implémenter (M2-13G, amendement 14B de l'ADR 0014) : les faits d'un salon privé **sans le bot** n'arrivent pas
+jusqu'ici, l'état ne les met pas en file (sauf `InteractionCreated` et un message éphémère) ; la règle « un dispatch
+sans guilde passe » reste donc entière et rien ne change dans `Gateway/` ([`state.md`](state.md), « À implémenter
+(M2-13G) : salon privé sans le bot »).
+
 ### Intents (`EventIntents`)
 
 `RequiredFor(nom, inGuild, concernsCurrentUser)` : `inGuild` est vrai quand le dispatch a une guilde ;
