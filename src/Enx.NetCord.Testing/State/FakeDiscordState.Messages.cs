@@ -140,6 +140,9 @@ internal sealed partial class FakeDiscordState
                 Type = reference is { Type: 0 } && input.Type == 0 ? ReplyMessageType : input.Type,
                 Flags = forwarded is null ? input.Flags : input.Flags | HasSnapshotFlag,
                 Reference = reference,
+
+                // Only an interaction of the bot creates a message with an Interaction value. A forward leaves `referenced` null.
+                RepliesToInteractionResponse = referenced?.Interaction is not null,
                 Forwarded = forwarded,
                 Nonce = input.Nonce,
                 NumericNonce = input.NumericNonce,
