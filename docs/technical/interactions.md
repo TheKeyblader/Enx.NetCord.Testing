@@ -672,7 +672,6 @@ Aucun ne change une décision.
 | contrôle de composant « désactivé ou d'un autre type » (§ 1) | toujours | conforme : sur tout message (routes de salon, interactions, seed), à toute profondeur d'un message V2 |
 | contenu du callback 7 (§ 5, « contenu dépendant de l'état ») | l'ADR ne liste aucun refus pour une pièce jointe « conservée » que le message n'a pas | **non livré** : la roadmap (M2-05) demandait ce refus ; le fake **ignore** l'ID inconnu, comme les éditions par salon et par jeton (une seule règle pour les trois éditions) ; seul le message vidé est refusé (`50006`). À confirmer (UR-091) |
 | Validation contre le registre (§ 1) | « sans commande visible, la commande est *ad hoc* » ; options, types, requises, choix, bornes | livrée (M2-11). « Sans commande visible » est lu au sens strict : **aucune** commande visible, tous types confondus (une commande d'un autre type rend le nom inconnu ; une commande de la guilde A invoquée dans la guilde B sans commande est *ad hoc*) : à revoir (UR-101) ; une globale enregistrée mais inutilisable dans ce contexte (`contexts`, `dm_permission`) est refusée avec un message propre plutôt que comptée comme absente (UR-102) ; ajouts hors de la liste de l'ADR : chemin de sous-commande, `channel_types`, `autocomplete` de l'option tapée, `data.guild_id` ; non appliqués : `default_member_permissions`, permissions de commandes, `nsfw` (M2-11B) : à revoir (UR-102) |
-| `interaction_metadata.authorizing_integration_owners` d'un message (amendement 07D) | les clés de l'interaction | l'état les garde (`InteractionMetadataValue.Owners`), mais `MessageWire.ToMetadata` n'écrit encore que la clé `"0"`, par la propriété de transition `InteractionMetadataValue.GuildId` : `{"0": "0"}` pour un message à clé `"1"` seule. **À implémenter (M2-13B2)** : `InteractionWire.ToOwners(metadata.Owners)`, puis supprimer `GuildId` |
 
 ## Hypothèses et observations
 
@@ -723,8 +722,6 @@ Aucun ne change une décision.
   administrateur toujours admis ; masquant
   une commande à l'invocateur ⇒ `InvalidOperationException` dans `ResolveInvokedCommandUnderLock` ; `nsfw`
   (salon age-restricted).
-- **M2-13B2** : clés d'installation dans `interaction_metadata` des messages (`MessageWire.ToMetadata`) : voir
-  « Écarts entre le code et l'ADR 0007 ».
 - **M2-13C, M2-13D, M2-13E** : ce que l'installation par l'utilisateur ne modélise pas (fin de la section
   suivante).
 - **M3-08** : `DispatchAsync` terminal d'`InteractionRequest` ; **M5-02** : voie HTTP signée ;
@@ -826,6 +823,11 @@ membre à la création de l'interaction » vaut donc pour toute interaction, et 
 jamais l'adhésion d'un bot absent. Les clés du **message** et de l'interaction d'origine ne sont pas réécrites
 (`interaction_metadata` reste figé).
 
+`interaction_metadata.authorizing_integration_owners` d'un message (et de son
+`triggering_interaction_metadata`) porte les clés écrites de l'interaction qui l'a créé
+(`InteractionMetadataValue.Owners`) : `MessageWire.ToMetadata` les écrit par `InteractionWire.ToOwners`, comme le
+payload, sur tous les chemins qui montrent le message (callback, routes à jeton, routes de salon, dispatchs).
+
 - `CreateComponentInteraction` : celui qui clique reste contrôlé par `ResolveInvokerUnderLock` et, pour un
   éphémère, par `EphemeralRecipientUnderLock` ; il n'a pas à être celui qui autorise.
 - `CreateModalSubmitInteraction` : modal affiché ⇒ ci-dessus ; modal du test ⇒ le lieu tel quel
@@ -872,8 +874,8 @@ ce bit aujourd'hui).
 
 - `Interactions/UserInstallInteractionTests` : chaque lieu du tableau (payload brut et `Interaction` de NetCord),
   les autres requêtes, les refus et leurs messages, clic d'un tiers, modal affiché puis soumis, départ du bot
-  entre les deux gestes (composant et modal), éphémère d'un group DM que le bot quitte, clés gardées dans l'état
-  avec le message. Dans ses guildes, `@everyone` n'a que trois bits et bob est propriétaire : par défaut
+  entre les deux gestes (composant et modal), éphémère d'un group DM que le bot quitte, clés gardées avec
+  le message et relues par le client NetCord (routes à jeton, `GET` du salon, `MESSAGE_CREATE`). Dans ses guildes, `@everyone` n'a que trois bits et bob est propriétaire : par défaut
   `@everyone` a déjà les quatre bits de `ResponsePermissions`, et rien ne distinguerait celui qui autorise de
   celui qui clique.
 - `Interactions/CommandRegistryValidationTests` : `integration_types` par lieu, clés réduites, contexte 2,
