@@ -1616,8 +1616,10 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   pour la catégorie et le forum, UR-011, 9.h et 9.i ; extrapolé au media).
 - **Réactions.** `AddReaction` : message (et salon), `UnknownUser`, `NotChannelRecipient`, puis idempotence
   (la même réaction du même type ne change rien), puis `MaxReactions` pour un 21ᵉ emoji
-  (`MaxDistinctReactions` = 20) ; `ReactionAdded`. `RemoveReaction` n'est **pas** idempotent
-  (`UnknownEmoji`). Le seed ajoute des réactions normales ou `burst`.
+  (`MaxDistinctReactions` = 20) ; `ReactionAdded`. `RemoveReaction`, `ClearEmojiReactions` et `ClearReactions`
+  sont idempotents : sans rien à retirer ils rendent `false` et ne publient aucun fait (UR-014).
+  `RemoveReaction` ne cherche pas l'utilisateur et ne retire qu'une réaction normale. Le seed ajoute des
+  réactions normales ou `burst`.
 - **Pins.** `PinMessage(caller, channelId, messageId, userId)` : message (et salon), type (seuls 0 et 19
   s'épinglent, sinon `CannotExecuteOnSystemMessage`), `UnknownUser`, `NotChannelRecipient`, déjà épinglé
   (rend `false`, rien d'écrit, aucun message système, aucun ID), `MaxPins` (250, `MaxPinsPerChannel`). Un
@@ -1726,8 +1728,9 @@ la liste complète après le commit.
 5. la réaction est créée avec `new ReactionEmoji(entity.Name, id, entity.Animated)` : le nom du chemin est
    ignoré, et la réaction garde ces valeurs si l'emoji est renommé ou supprimé.
 
-- **REST** : `UnknownEmoji` du `PUT` ⇒ 400 `10014` (même fabrique que l'emoji mal formé du `PUT`, PAR-ERR-05A).
-  `MessageReactionEmojiResponse.animated` n'est écrit que s'il est vrai ; `ReactionAdded` porte l'emoji complet.
+- **REST** : `UnknownEmoji` du `PUT` ⇒ 400 `10014`, par `DiscordError.UnknownEmojiOnAddReaction()` (la fabrique de
+  l'emoji mal formé du `PUT`). `FromStateFailure` rend le 404 `UnknownEmoji()` : `ReactionRoutes.AddOwn` doit
+  traduire ce kind lui-même. `MessageReactionEmojiResponse.animated` n'est écrit que s'il est vrai ; `ReactionAdded` porte l'emoji complet.
 - **Seed** : `SeedGuard.AddReaction` traduit `UnknownEmoji` en `InvalidOperationException` : « Custom emoji {id}
   does not exist in this fake: seed it with SeededGuild.Emoji or DiscordSeed.ApplicationEmoji before reacting
   with it. ». Un texte qui n'est pas un emoji reste une `ArgumentException`.
@@ -2177,9 +2180,8 @@ celui de l'auteur, ou d'un modérateur pour la suppression.
 | `DeleteMessage` | `CannotExecuteOnSystemMessage` (types 1 à 5 et 21, `IsDeletableMessageType`) | description générique |
 | `RemoveReaction` | l'utilisateur n'a pas cette réaction de ce type sur le message (jamais posée, déjà retirée, autre type, utilisateur inconnu du fake) | « User {userId} has no reaction {emoji} on message {messageId}. », « no super reaction » quand `burst` ; `{emoji}` est l'argument tel que reçu |
 
-Le refus de `RemoveReaction` ne dépend pas de la forme sous laquelle l'opération le signale : aujourd'hui un échec
-`UnknownEmoji`, après PAR-ERR-05A un succès sans fait (`false`). `SeedGuard.RemoveReaction` lève dans les deux cas, et son
-test ne cite ni l'un ni l'autre. Le seed ne résout pas l'emoji personnalisé (pas de refus « emoji inconnu du fake ») :
+Pour une réaction absente, l'opération rend un succès sans fait (`false`, pas un `StateFailure`) :
+`SeedGuard.RemoveReaction` teste cette valeur et lève lui-même. Le seed ne résout pas l'emoji personnalisé (pas de refus « emoji inconnu du fake ») :
 l'opération cherche la réaction posée par l'égalité de `ReactionEmoji` (ID seul pour un emoji personnalisé, aujourd'hui
 comme après M4-REST-04A) ; le nom écrit dans `name:id` ne compte donc pas.
 

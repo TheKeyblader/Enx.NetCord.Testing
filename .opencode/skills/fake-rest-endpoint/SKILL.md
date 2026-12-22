@@ -60,8 +60,8 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   comptes (ex. `CommandRules.SizeOf`).
 - **Idempotence** : un `PUT` d'un fait déjà vrai et un `DELETE` d'un fait déjà faux rendent le succès documenté
   **sans fait** (`StateResult<bool>`, `true` = changé) ; une limite (`30003`…) se contrôle **après**
-  l'idempotence. Un `DELETE` d'un fait absent n'est silencieux que si Discord l'est (réactions : `10014`,
-  hypothèse). Une route dont le seul succès possible est « déjà fait » répond le 204 documenté pour l'état
+  l'idempotence. Un `DELETE` d'un fait absent n'est silencieux que si Discord l'est (réactions : 204, observé,
+  UR-014). Une route dont le seul succès possible est « déjà fait » répond le 204 documenté pour l'état
   atteint, puis l'erreur du catalogue ; le dire dans la ligne de parité.
 - Une opération qui supprime ou ferme suit Discord, pas le nom de la route : fermer un DM ne détruit rien et ne
   committe aucun fait.
@@ -340,6 +340,9 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   de domaine (`ReactionEmoji.TryParse`, dans `State/`) **après** les `50035` d'ID et rend l'erreur du
   catalogue (`10014`) ; un test qui envoie un segment brut passe un littéral interpolé (NetCord encode `%` et
   `:` : on ne peut pas simuler un pourcentage mal formé).
+- Un même code dont le **statut dépend de la route** (`10014` : 400 au `PUT`, 404 ailleurs) a **une fabrique par
+  statut**, chacune avec son entrée `TryCreateSimple` ; `FromStateFailure` n'en rend qu'une, le handler de
+  l'autre route traduit le kind lui-même.
 - **Message système créé par une opération** (pin ⇒ type 6) : construit **dans** l'opération d'état, sous le
   même verrou, sans passer par `CreateMessage`. **Opération sans mutation qui publie un fait** (`TriggerTyping` ⇒
   `TypingStarted`) : `NextChangeNumber()` + `Publish`, rien de stocké.

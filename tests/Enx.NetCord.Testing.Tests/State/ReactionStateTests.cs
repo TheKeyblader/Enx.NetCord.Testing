@@ -23,6 +23,12 @@ public sealed class ReactionStateTests
     [InlineData("🏴󠁧󠁢󠁥󠁮󠁧󠁿")]
     [InlineData("wave:123456789012345678")]
     [InlineData("a_b_9:1")]
+    [InlineData("\u2764")]
+    [InlineData("\u2764\uFE0F")]
+    [InlineData("\u00A9\uFE0F")]
+    [InlineData("\u20AC")] // Not an emoji: the accepted false positive of the letter heuristic (UR-071, UR-140).
+    [InlineData("\u2139")] // ℹ, a letter that is also an emoji: excepted from the letter rule (UR-140).
+    [InlineData("\u2139\uFE0F")]
     public void TryParse_Emoji_IsAccepted(string segment)
     {
         Assert.True(ReactionEmoji.TryParse(segment, out var emoji));
@@ -49,6 +55,29 @@ public sealed class ReactionStateTests
     public void TryParse_NotAnEmoji_IsRejected(string? segment)
     {
         Assert.False(ReactionEmoji.TryParse(segment, out _));
+    }
+
+    // UR-071: any letter is refused, whatever its script, category or plane.
+    [Theory]
+    [InlineData("é")] // Ll
+    [InlineData("É")] // Lu
+    [InlineData("日本")] // Lo
+    [InlineData("\u02B0")] // Lm
+    [InlineData("\u01C5")] // Lt
+    [InlineData("\U0002000B")] // Lo outside the BMP, a surrogate pair
+    [InlineData("\U0001D400")] // Lu outside the BMP
+    [InlineData("👍é")]
+    [InlineData("\u00A0")] // whitespace
+    public void TryParse_Letter_IsRejected(string segment)
+    {
+        Assert.False(ReactionEmoji.TryParse(segment, out _));
+    }
+
+    [Fact]
+    public void TryParse_LoneSurrogate_IsRejected()
+    {
+        // Built here: an attribute cannot carry an unpaired surrogate through the test runner.
+        Assert.False(ReactionEmoji.TryParse(new string('\uD83D', 1), out _));
     }
 
     [Fact]
@@ -168,15 +197,31 @@ public sealed class ReactionStateTests
     }
 
     [Fact]
-    public void RemoveReaction_OnlyABurstReactionExists_FailsWithUnknownEmoji()
+    public void RemoveReaction_OnlyABurstReactionExists_SucceedsWithoutAChange()
     {
         var (state, channel, alice, messageId) = Arrange();
         state.AddReaction(StateCaller.Fixture, channel.Id, messageId, Thumbs, alice.Id, burst: true);
+        using var subscription = state.SubscribeGateway();
 
         var result = state.RemoveReaction(StateCaller.Fixture, channel.Id, messageId, Thumbs, alice.Id);
 
-        Assert.Equal(StateFailureKind.UnknownEmoji, result.Failure.Kind);
+        Assert.False(result.Value);
+        Assert.Empty(Drain(subscription));
         Assert.Equal(1, Assert.Single(state.FindMessage(channel.Id, messageId)!.Reactions).BurstCount);
+    }
+
+    [Fact]
+    public void RemoveReaction_NoSuchReaction_SucceedsWithoutAChange()
+    {
+        var (state, channel, alice, messageId) = Arrange();
+        using var subscription = state.SubscribeGateway();
+
+        var absent = state.RemoveReaction(StateCaller.Fixture, channel.Id, messageId, Thumbs, alice.Id);
+        var unknownUser = state.RemoveReaction(StateCaller.Fixture, channel.Id, messageId, Thumbs, 424242);
+
+        Assert.False(absent.Value);
+        Assert.False(unknownUser.Value);
+        Assert.Empty(Drain(subscription));
     }
 
     [Fact]
@@ -215,7 +260,7 @@ public sealed class ReactionStateTests
         Assert.True(emoji.Value);
         Assert.True(all.Value);
         Assert.False(none.Value);
-        Assert.Equal(StateFailureKind.UnknownEmoji, missing.Failure.Kind);
+        Assert.False(missing.Value);
         Assert.Collection(
             Drain(subscription),
             change => Assert.IsType<ReactionEmojiCleared>(change),

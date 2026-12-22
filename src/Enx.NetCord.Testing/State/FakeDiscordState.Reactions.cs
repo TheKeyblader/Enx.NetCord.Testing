@@ -73,15 +73,16 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Removes a user's normal reaction. Unlike the <c>PUT</c> it is not idempotent: when the user has no such reaction Discord answers
-    /// <c>10014</c> (hypothesis, <c>docs/parity/errors.md</c>), so the failure is <see cref="StateFailureKind.UnknownEmoji"/>.
+    /// Removes a user's normal reaction. Idempotent, as observed on Discord (UR-014): when the user has no such reaction nothing is
+    /// written, nothing is committed and the operation still succeeds. The user is not looked up, so an unknown one has no reaction
+    /// either (hypothesis, <c>docs/parity/errors.md</c>).
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
     /// <param name="messageId">The message.</param>
     /// <param name="emoji">The emoji.</param>
     /// <param name="userId">The user whose reaction is removed (the bot for <c>…/@me</c>).</param>
-    /// <returns><see langword="true"/> on success.</returns>
+    /// <returns><see langword="true"/> when a reaction was removed, <see langword="false"/> when the user had none.</returns>
     internal StateResult<bool> RemoveReaction(StateCaller caller, ulong channelId, ulong messageId, ReactionEmoji emoji, ulong userId)
     {
         lock (_gate)
@@ -94,7 +95,7 @@ internal sealed partial class FakeDiscordState
             var reaction = FindReaction(message, emoji);
             if (reaction is null || !reaction.NormalUserIds.Remove(userId))
             {
-                return new StateFailure(StateFailureKind.UnknownEmoji, message.Id);
+                return false;
             }
 
             if (reaction.IsEmpty)
@@ -109,7 +110,7 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Lists the users who reacted with an emoji, by ascending user ID. A message nobody reacted to with that emoji gives an empty list,
-    /// not an error (hypothesis, <c>docs/parity/errors.md</c>).
+    /// not an error (observed on Discord, UR-014).
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
@@ -151,8 +152,8 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Removes every reaction of a message. A message without reactions succeeds and commits nothing (no emoji is named, so
-    /// there is nothing to be unknown).
+    /// Removes every reaction of a message. A message without reactions succeeds and commits nothing (observed on Discord,
+    /// UR-014).
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
@@ -179,14 +180,14 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Removes every reaction (normal and super) of one emoji from a message; <see cref="StateFailureKind.UnknownEmoji"/> when nobody
-    /// reacted with it (hypothesis, <c>docs/parity/errors.md</c>).
+    /// Removes every reaction (normal and super) of one emoji from a message. When nobody reacted with it nothing is committed and the
+    /// operation still succeeds, as observed on Discord (UR-014).
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
     /// <param name="messageId">The message.</param>
     /// <param name="emoji">The emoji.</param>
-    /// <returns><see langword="true"/> on success.</returns>
+    /// <returns><see langword="true"/> when reactions were removed, <see langword="false"/> when there were none with that emoji.</returns>
     internal StateResult<bool> ClearEmojiReactions(StateCaller caller, ulong channelId, ulong messageId, ReactionEmoji emoji)
     {
         lock (_gate)
@@ -198,7 +199,7 @@ internal sealed partial class FakeDiscordState
 
             if (FindReaction(message, emoji) is not { } reaction)
             {
-                return new StateFailure(StateFailureKind.UnknownEmoji, message.Id);
+                return false;
             }
 
             message.Reactions.Remove(reaction);

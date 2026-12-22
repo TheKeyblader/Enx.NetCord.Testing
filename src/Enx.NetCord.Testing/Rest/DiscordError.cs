@@ -125,18 +125,26 @@ internal sealed class DiscordError
     }
 
     /// <summary>
-    /// 404 with code 10014: the emoji is unknown. Discord documents it for an emoji that is not URL-encoded; the fake also answers it for a
-    /// segment that is no emoji, and for the removal of a reaction nobody made (hypotheses, see <c>docs/parity/errors.md</c>).
+    /// 404 with code 10014: the emoji is unknown. The fake answers it when the <c>emoji_name</c> segment of the listing or of a removal of
+    /// reactions is no emoji; that status is not observed (hypothesis, UR-072, see <c>docs/parity/errors.md</c>). Adding a reaction uses
+    /// <see cref="UnknownEmojiOnAddReaction"/> instead.
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError UnknownEmoji() => new(HttpStatusCode.NotFound, 10014, "Unknown Emoji");
 
     /// <summary>
-    /// 400 with code 30010: the message already has 20 distinct reactions. The code and message are documented; the HTTP status is not
-    /// (hypothesis, see <c>docs/parity/errors.md</c>).
+    /// 400 with code 10014: the emoji of <c>PUT …/reactions/{emoji_name}/@me</c> cannot be used. Observed on Discord (UR-014) for a
+    /// segment that is no emoji and for a custom emoji that does not exist.
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError MaxReactionsReached() => new(HttpStatusCode.BadRequest, 30010, "Maximum number of reactions reached (20)");
+    public static DiscordError UnknownEmojiOnAddReaction() => new(HttpStatusCode.BadRequest, 10014, "Unknown Emoji");
+
+    /// <summary>
+    /// 403 with code 30010: the message already has 20 distinct reactions. The code is documented; the status and the message are observed
+    /// on Discord (UR-014).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError MaxReactionsReached() => new(HttpStatusCode.Forbidden, 30010, "Maximum number of reactions reached (20)");
 
     /// <summary>
     /// 400 with code 30003: the channel already has 250 pinned messages. The code and message are documented (250 in
@@ -618,7 +626,8 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 30013) => MaxGuildChannels(),
             (HttpStatusCode.BadRequest, 40009) => OnlyOneParentChange(),
             (HttpStatusCode.NotFound, 10014) => UnknownEmoji(),
-            (HttpStatusCode.BadRequest, 30010) => MaxReactionsReached(),
+            (HttpStatusCode.BadRequest, 10014) => UnknownEmojiOnAddReaction(),
+            (HttpStatusCode.Forbidden, 30010) => MaxReactionsReached(),
             (HttpStatusCode.BadRequest, 30003) => MaxPinsReached(),
             (HttpStatusCode.BadRequest, 50021) => CannotExecuteOnSystemMessage(),
             (HttpStatusCode.NotFound, 10013) => UnknownUser(),

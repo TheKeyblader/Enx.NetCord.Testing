@@ -98,10 +98,13 @@ internal enum StateFailureKind
     /// <summary>The action does not apply to this type of channel: 400 <c>50024</c>.</summary>
     CannotExecuteOnChannelType,
 
-    /// <summary>The user has no such reaction to remove, or nobody reacted with that emoji: 404 <c>10014</c> (hypothesis, docs/parity/errors.md).</summary>
+    /// <summary>
+    /// No emoji matches: <c>10014</c>, 404 by default. No operation yields it yet; the custom emojis (M4-REST-04A) will, and adding a
+    /// reaction with an unknown one answers 400 (<c>DiscordError.UnknownEmojiOnAddReaction</c>, observed, UR-014).
+    /// </summary>
     UnknownEmoji,
 
-    /// <summary>The message already has 20 distinct reactions and the emoji is a new one: 400 <c>30010</c> (status is a hypothesis).</summary>
+    /// <summary>The message already has 20 distinct reactions and the emoji is a new one: 403 <c>30010</c>.</summary>
     MaxReactions,
 
     /// <summary>The channel already has 250 pinned messages: 400 <c>30003</c> (status is a hypothesis).</summary>

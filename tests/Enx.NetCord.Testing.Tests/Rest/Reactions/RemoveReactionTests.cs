@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Net;
 using Enx.NetCord.Testing.State;
+using NetCord.Gateway;
 using NetCord.Rest;
 using Xunit;
 using static Enx.NetCord.Testing.Tests.Rest.Messages.MessagesTestSupport;
@@ -53,9 +55,10 @@ public sealed class RemoveReactionTests
 
     [Fact]
     [Parity("DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me")]
-    [Parity("10014")]
-    public async Task DeleteCurrentUserMessageReactionAsync_BotNeverReacted_Returns404UnknownEmojiAndChangesNothing()
+    [Parity("http:204")]
+    public async Task DeleteCurrentUserMessageReactionAsync_BotNeverReacted_Returns204AndCommitsNothing()
     {
+        // Observed on Discord (UR-014): removing a reaction that is not there succeeds.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -65,13 +68,50 @@ public sealed class RemoveReactionTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var sameEmoji = await Assert.ThrowsAsync<RestException>(() => rest.DeleteCurrentUserMessageReactionAsync(general.Id, message, "👍", cancellationToken: Ct));
-        var otherEmoji = await Assert.ThrowsAsync<RestException>(() => rest.DeleteCurrentUserMessageReactionAsync(general.Id, message, "🔥", cancellationToken: Ct));
+        await rest.DeleteCurrentUserMessageReactionAsync(general.Id, message, "👍", cancellationToken: Ct);
+        await rest.DeleteCurrentUserMessageReactionAsync(general.Id, message, "🔥", cancellationToken: Ct);
 
-        AssertError(sameEmoji, HttpStatusCode.NotFound, 10014);
-        AssertError(otherEmoji, HttpStatusCode.NotFound, 10014);
+        Assert.Equal(2, discord.Recorded.Requests.Count(r => r.Method == "DELETE" && r.StatusCode == HttpStatusCode.NoContent));
         Assert.Equal(1, Assert.Single(discord.State.FindMessage(general.Id, message)!.Reactions).NormalCount);
         Assert.Empty(Drain(subscription));
+    }
+
+    [Fact]
+    [Parity("DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me")]
+    [Parity("DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/{user_id}")]
+    [Parity("DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}")]
+    public async Task DeleteReactions_NoSuchReaction_DispatchesNothingToTheGatewayClient()
+    {
+        // UR-014: the first event the client receives is the one of the only removal that had something to remove.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var message = general.Message("hello", alice);
+        general.Reaction(message, "👍", alice);
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessageReactions });
+        var events = new ConcurrentQueue<string>();
+        client.MessageReactionRemove += args =>
+        {
+            events.Enqueue($"remove {args.UserId} {args.Emoji.Name}");
+            return default;
+        };
+        client.MessageReactionRemoveEmoji += args =>
+        {
+            events.Enqueue($"emoji {args.Emoji.Name}");
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        using var rest = discord.CreateRestClient();
+
+        await rest.DeleteCurrentUserMessageReactionAsync(general.Id, message, "👍", cancellationToken: Ct);
+        await rest.DeleteUserMessageReactionAsync(general.Id, message, "🔥", alice, cancellationToken: Ct);
+        await rest.DeleteAllMessageReactionsForEmojiAsync(general.Id, message, "🔥", cancellationToken: Ct);
+        await rest.DeleteUserMessageReactionAsync(general.Id, message, "👍", alice, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal([$"remove {alice} 👍"], events);
     }
 
     [Fact]
@@ -160,21 +200,27 @@ public sealed class RemoveReactionTests
 
     [Fact]
     [Parity("DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/{user_id}")]
-    [Parity("10014")]
-    public async Task DeleteUserMessageReactionAsync_UserDidNotReact_Returns404UnknownEmoji()
+    [Parity("http:204")]
+    public async Task DeleteUserMessageReactionAsync_UserDidNotReactOrIsUnknown_Returns204AndCommitsNothing()
     {
+        // A member who did not react is observed (UR-014); a user unknown to the fake answering 204 too is a hypothesis
+        // (UR-140).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
+        var bob = guild.Member("bob");
         var message = general.Message("hello", alice);
         general.Reaction(message, "👍", alice);
         using var rest = discord.CreateRestClient();
+        using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.DeleteUserMessageReactionAsync(general.Id, message, "👍", guild.Member("bob"), cancellationToken: Ct));
+        await rest.DeleteUserMessageReactionAsync(general.Id, message, "👍", bob, cancellationToken: Ct);
+        await rest.DeleteUserMessageReactionAsync(general.Id, message, "👍", 424242, cancellationToken: Ct);
 
-        AssertError(exception, HttpStatusCode.NotFound, 10014);
+        Assert.Equal(2, discord.Recorded.Requests.Count(r => r.Method == "DELETE" && r.StatusCode == HttpStatusCode.NoContent));
         Assert.Equal(1, Assert.Single(discord.State.FindMessage(general.Id, message)!.Reactions).NormalCount);
+        Assert.Empty(Drain(subscription));
     }
 
     [Fact]

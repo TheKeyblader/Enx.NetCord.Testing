@@ -116,9 +116,10 @@ public sealed class ClearReactionsTests
 
     [Fact]
     [Parity("DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}")]
-    [Parity("10014")]
-    public async Task DeleteAllMessageReactionsForEmojiAsync_NobodyReactedWithIt_Returns404UnknownEmoji()
+    [Parity("http:204")]
+    public async Task DeleteAllMessageReactionsForEmojiAsync_NobodyReactedWithIt_Returns204AndCommitsNothing()
     {
+        // Observed on Discord (UR-014).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -128,16 +129,31 @@ public sealed class ClearReactionsTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.DeleteAllMessageReactionsForEmojiAsync(general.Id, message, "🔥", cancellationToken: Ct));
-        var notAnEmoji = await Assert.ThrowsAsync<RestException>(async () =>
+        await rest.DeleteAllMessageReactionsForEmojiAsync(general.Id, message, "🔥", cancellationToken: Ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests.Single().StatusCode);
+        Assert.Single(discord.State.FindMessage(general.Id, message)!.Reactions);
+        Assert.Empty(Drain(subscription));
+    }
+
+    [Fact]
+    [Parity("DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}")]
+    [Parity("10014")]
+    public async Task SendRequest_DeleteAllReactionsWithASegmentThatIsNoEmoji_Returns404UnknownEmoji()
+    {
+        // The status of a malformed emoji on the DELETE routes is not observed yet (UR-072).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var message = general.Message("hello", guild.Member("alice"));
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
             await using var stream = await rest.SendRequestAsync(HttpMethod.Delete, $"/channels/{general.Id}/messages/{message}/reactions/{"nope"}", cancellationToken: Ct);
         });
 
         AssertError(exception, HttpStatusCode.NotFound, 10014);
-        AssertError(notAnEmoji, HttpStatusCode.NotFound, 10014);
-        Assert.Single(discord.State.FindMessage(general.Id, message)!.Reactions);
-        Assert.Empty(Drain(subscription));
     }
 
     [Fact]

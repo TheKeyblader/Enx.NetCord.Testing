@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 
 namespace Enx.NetCord.Testing.State;
 
@@ -12,7 +13,9 @@ namespace Enx.NetCord.Testing.State;
 internal readonly record struct ReactionEmoji(string Name, ulong? Id)
 {
     private const int MaxCustomNameLength = 32;
-    private const char ReplacementCharacter = '�';
+
+    // ℹ (information source) is the only code point that is both a letter (Ll) and an emoji in Unicode's emoji-data.txt.
+    private const int InformationSource = 0x2139;
 
     /// <summary>Gets whether two emojis are the same one: same ID for a custom emoji, same characters for a unicode one.</summary>
     /// <param name="other">The other emoji.</param>
@@ -31,10 +34,14 @@ internal readonly record struct ReactionEmoji(string Name, ulong? Id)
     /// emoji, otherwise a unicode emoji.
     /// </summary>
     /// <remarks>
-    /// The fake has no table of unicode emojis. A segment is taken for one when it has a non-ASCII character and no ASCII letter,
-    /// whitespace or control character (so a keycap like <c>1&#xFE0F;&#x20E3;</c> passes and <c>abc</c> or <c>1</c> does not), nor a replacement
-    /// character (what a malformed percent-encoding decodes to). A custom emoji needs a name of letters, digits and underscores and a snowflake ID;
-    /// its existence is not checked until the emojis of a guild are modeled (M4-REST-04).
+    /// The fake has no table of unicode emojis. A segment is taken for one when it has a non-ASCII code point and no letter (Unicode
+    /// categories <c>L*</c>, any script), whitespace or control character (so a keycap like <c>1&#xFE0F;&#x20E3;</c> passes and
+    /// <c>abc</c>, <c>é</c>, <c>日本</c> or <c>1</c> do not), nor a replacement character (what a malformed percent-encoding or a lone
+    /// surrogate decodes to). The letter rule is a heuristic decided in UR-071 after Discord refused <c>é</c> (UR-014). <c>ℹ</c>
+    /// (U+2139) is excepted: Unicode classes it as a letter but also as an emoji (deduced from the Unicode table, not observed,
+    /// UR-140). Symbols that are no emoji, such as <c>€</c>, are still accepted (known limit, UR-140). The variation
+    /// selector is not normalized, so <c>❤</c> and <c>❤️</c> are two emojis, as observed. A custom emoji needs a name of letters, digits
+    /// and underscores and a snowflake ID; its existence is not checked until the emojis of a guild are modeled (M4-REST-04A).
     /// </remarks>
     /// <param name="segment">The decoded path segment.</param>
     /// <param name="emoji">The emoji on success.</param>
@@ -64,14 +71,16 @@ internal readonly record struct ReactionEmoji(string Name, ulong? Id)
         }
 
         var hasNonAscii = false;
-        foreach (var c in segment)
+        // Code points, not UTF-16 units: a letter outside the BMP is a surrogate pair, neither half of which is a letter.
+        foreach (var rune in segment.EnumerateRunes())
         {
-            if (c == ReplacementCharacter || char.IsWhiteSpace(c) || char.IsControl(c) || char.IsAsciiLetter(c))
+            if (rune == Rune.ReplacementChar || (Rune.IsLetter(rune) && rune.Value != InformationSource)
+                || Rune.IsWhiteSpace(rune) || Rune.IsControl(rune))
             {
                 return false;
             }
 
-            hasNonAscii |= c > '\u007F';
+            hasNonAscii |= !rune.IsAscii;
         }
 
         if (!hasNonAscii)
