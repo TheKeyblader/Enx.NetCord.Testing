@@ -1710,7 +1710,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Statut** : Ouvert
 - **Origine** : PAR-REST-06A (relecture)
 - **Concerne** : `rest.md` `GET /channels/{channel_id}` ; `docs/technical/state.md` ; tests `PinMessageTests`, `InteractionWebhookRouteTests`
-- **Hypothèse / décision** : après la suppression d'un message épinglé (simple, en masse, purge d'un ban, route à jeton), `last_pin_timestamp` suit les pins restants et la clé disparaît s'il n'en reste aucun. Aucun `CHANNEL_PINS_UPDATE` n'est émis (observé, UR-017). Autre issue possible : Discord garde la date du pin supprimé.
+- **Hypothèse / décision** : après la suppression d'un message épinglé (simple, en masse, purge d'un ban, route à jeton), `last_pin_timestamp` suit les pins restants et la clé disparaît s'il n'en reste aucun. Aucun `CHANNEL_PINS_UPDATE` n'est émis (observé pour la suppression simple, UR-017 ; documenté pour les autres). Autre issue possible : Discord garde la date du pin supprimé.
 - **Procédure** : salon texte neuf, bot connecté avec `GUILDS` et `GUILD_MESSAGES`, journal brut.
   1. Épingler A, puis B au moins 2 s plus tard ; `GET /channels/{id}`.
   2. `DELETE` du message B, relever les dispatchs, relire le salon.
