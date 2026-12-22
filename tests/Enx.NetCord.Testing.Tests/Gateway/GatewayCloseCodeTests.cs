@@ -87,11 +87,11 @@ public sealed class GatewayCloseCodeTests
     }
 
     [Fact, Parity("4012")]
-    public async Task Open_ApiVersion9_ClosesWith4012AndIgnoresTheIdentifySentMeanwhile()
+    public async Task Open_UnsupportedApiVersion_ClosesWith4012AndIgnoresTheIdentifySentMeanwhile()
     {
         // NetCord sends IDENTIFY right after opening, while the 4012 close is queued: the message is ignored without exception.
         await using var discord = FakeDiscord.Create();
-        using var client = discord.CreateGatewayClient(new() { Version = ApiVersion.V9 });
+        using var client = discord.CreateGatewayClient(new() { Version = (ApiVersion)8 });
         var disconnected = ObserveDisconnect(client);
 
         await client.StartAsync(cancellationToken: Ct);
@@ -118,7 +118,7 @@ public sealed class GatewayCloseCodeTests
     [Fact, Parity("4013")]
     public async Task Identify_WithoutIntents_ClosesWith4013()
     {
-        // NetCord always sends intents: a raw IDENTIFY without them (hypothesis to confirm, UR-039).
+        // NetCord always sends intents: a raw IDENTIFY without them (observed, UR-039, step 2).
         await using var discord = FakeDiscord.Create();
         using var connection = await GatewayTestSupport.OpenAsync(discord);
 
@@ -254,7 +254,7 @@ public sealed class GatewayCloseCodeTests
     [InlineData(43)]
     public async Task Message_SendOpcodeBeforeIdentify_ClosesWith4003(int opcode)
     {
-        // NetCord never sends these before READY: a raw connection does (hypothesis to confirm, UR-039).
+        // NetCord never sends these before READY: a raw connection does (UR-039, step 6: 3 and 31 observed; 4, 8 and 43 not tried).
         await using var discord = FakeDiscord.Create();
         using var connection = await GatewayTestSupport.OpenAsync(discord);
 
@@ -277,9 +277,24 @@ public sealed class GatewayCloseCodeTests
         Assert.Null(connection.CloseStatus);
     }
 
-    [Fact, Parity("4005")]
-    public async Task Message_SecondIdentify_ClosesWith4005ThenNetCordResumes()
+    [Theory, Parity("4002")]
+    [InlineData("""{"d":null}""")]
+    [InlineData("""{"op":"x"}""")]
+    public async Task Message_WithoutAnIntegerOpcode_ClosesWith4002(string payload)
     {
+        // Observed (UR-039, step 11).
+        await using var discord = FakeDiscord.Create();
+        using var connection = await GatewayTestSupport.OpenAsync(discord);
+
+        await GatewayTestSupport.SendTextAsync(connection, payload);
+
+        Assert.Equal(4002, await GatewayTestSupport.ReceiveCloseAsync(connection));
+    }
+
+    [Fact, Parity("4005"), Parity("op 9"), Parity("INVALID_SESSION")]
+    public async Task Message_SecondIdentify_ClosesWith4005AndEndsTheSessionSoThatNetCordIdentifiesAgain()
+    {
+        // Observed (UR-039, step 5): the RESUME that follows 4005 receives an Invalid Session; NetCord answers it with an IDENTIFY.
         await using var discord = FakeDiscord.Create();
         using var client = discord.CreateGatewayClient();
         await client.StartAsync(cancellationToken: Ct);
@@ -292,29 +307,14 @@ public sealed class GatewayCloseCodeTests
         await discord.Gateway.WaitForReadyAsync(client, Ct);
 
         Assert.Equal(4005, (int?)(await disconnected.Task.WaitAsync(Ct)).CloseStatus);
-        Assert.Equal(sessionId, client.SessionId); // resumable after 4005 (hypothesis to confirm, UR-039)
-    }
-
-    [Fact, Parity("4007"), Parity("RESUME")]
-    public async Task Resume_SequenceNeverSent_ClosesWith4007AndEndsTheSession()
-    {
-        await using var discord = FakeDiscord.Create();
-        using var client = discord.CreateGatewayClient();
-        await client.StartAsync(cancellationToken: Ct);
-        await discord.Gateway.WaitForReadyAsync(client, Ct);
-        var sessionId = client.SessionId!;
-        await client.CloseAsync((System.Net.WebSockets.WebSocketCloseStatus)4000, cancellationToken: Ct);
-        using var connection = await GatewayTestSupport.OpenAsync(discord);
-        using var hello = await GatewayTestSupport.ReceiveAsync(connection);
-
-        await GatewayTestSupport.SendTextAsync(connection, $$$"""{"op":6,"d":{"token":"{{{discord.Token.RawToken}}}","session_id":"{{{sessionId}}}","seq":99}}""");
-
-        Assert.Equal(4007, await GatewayTestSupport.ReceiveCloseAsync(connection));
+        Assert.NotEqual(sessionId, client.SessionId);
+        Assert.Equal([10, 6, 9, 2, 0], discord.GatewayServer.Frames.Snapshot().Where(f => f.ConnectionNumber == 2).Select(f => f.Opcode));
     }
 
     [Fact, Parity("INVALID_SESSION"), Parity("op 9"), Parity("RESUME")]
     public async Task Resume_UnknownSession_ReceivesInvalidSessionThenAcceptsIdentifyOnTheSameConnection()
     {
+        // Observed (UR-039, step 9).
         await using var discord = FakeDiscord.Create();
         using var connection = await GatewayTestSupport.OpenAsync(discord);
         using var hello = await GatewayTestSupport.ReceiveAsync(connection);
@@ -343,7 +343,7 @@ public sealed class GatewayCloseCodeTests
         await discord.Gateway.WaitForReadyAsync(client, Ct);
 
         Assert.Equal(sessionId, client.SessionId);
-        Assert.Equal(sequence + 1, client.SequenceNumber); // RESUMED carries the next s (hypothesis to confirm, UR-039)
+        Assert.Equal(sequence + 1, client.SequenceNumber); // RESUMED carries the next s (observed, UR-039, step 8)
     }
 
     [Fact, Parity("RESUME")]

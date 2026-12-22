@@ -26,8 +26,8 @@ public sealed class FakeDiscordGateway
     /// <remarks>
     /// <para>
     /// Idle means: every committed state change is translated, every open connection has an empty queue, its client has come
-    /// back to wait for the next frame and it is bound to a session, and no reconnection that NetCord owes after a close of the
-    /// fake is pending. NetCord has then updated its cache and invoked the handlers; a handler that only awaits this fake (its
+    /// back to wait for the next frame and it is bound to a session (or lost it to another client that resumed it), and no
+    /// reconnection that NetCord owes after a close of the fake is pending. NetCord has then updated its cache and invoked the handlers; a handler that only awaits this fake (its
     /// REST calls) has completed, and the dispatches born from its own calls have been processed too. A handler that really
     /// suspends (<c>Task.Delay</c>, <c>Task.Run</c>, I/O) continues afterwards: wait for its own signal.
     /// </para>
@@ -52,8 +52,15 @@ public sealed class FakeDiscordGateway
 
     /// <summary>Waits for the Gateway to be idle, then verifies that the client has a ready session on this fake.</summary>
     /// <remarks>
+    /// <para>
     /// Call it once after <c>StartAsync</c>: a refused IDENTIFY fails here, with its close code. Calling it from a gateway handler is not
     /// supported, for the reasons given by <see cref="FlushAsync"/>.
+    /// </para>
+    /// <para>
+    /// The check follows the session, not the connection. When a second client resumes the session of a connected client
+    /// (<see cref="GatewayClient.ResumeAsync"/>), Discord transfers it: both clients then name the same session, and this method succeeds for
+    /// both, although only the client that resumed it last receives its events.
+    /// </para>
     /// </remarks>
     /// <param name="client">A client created by <see cref="FakeDiscord.CreateGatewayClient"/>, or a shard of a sharded client of this fake.</param>
     /// <param name="cancellationToken">The test's cancellation token.</param>
@@ -79,7 +86,10 @@ public sealed class FakeDiscordGateway
     }
 
     /// <summary>Waits for the Gateway to be idle, then verifies that every shard has a ready session on this fake.</summary>
-    /// <remarks>Calling it from a gateway handler is not supported, for the reasons given by <see cref="FlushAsync"/>.</remarks>
+    /// <remarks>
+    /// Calling it from a gateway handler is not supported, for the reasons given by <see cref="FlushAsync"/>. The check follows the session of
+    /// each shard, as described by <see cref="WaitForReadyAsync(GatewayClient, CancellationToken)"/>.
+    /// </remarks>
     /// <param name="client">A client created by <see cref="FakeDiscord.CreateShardedGatewayClient"/>.</param>
     /// <param name="cancellationToken">The test's cancellation token.</param>
     /// <returns>A task that completes when every shard is ready.</returns>
