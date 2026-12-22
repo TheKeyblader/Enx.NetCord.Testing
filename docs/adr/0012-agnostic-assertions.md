@@ -472,11 +472,9 @@ refused.Interaction.ShouldNotHaveResponded();
 Le § 6 réserve au lot M3 le journal des frames, que l'[ADR 0009](0009-gateway-fake.md) (§ 10) a livré en interne en
 renvoyant ici son exposition. Un test ne peut affirmer ni « le bot a demandé les membres de cette guilde » ni « aucun
 `GUILD_MEMBER_ADD` n'est parti » sans handler de son cru. Le journal garde en clair le jeton d'une interaction et ceux
-qu'un test écrit dans `Gateway.Dispatch`. Seam : `NetCord.Gateway.GatewayOpcode`, public (`netcord` @ `92e737c`).
+qu'un test écrit dans `Gateway.Dispatch`. Seam : `NetCord.Gateway.GatewayOpcode`, public (`1.0.0-beta.30`, `bb5f4e1`).
 
 ### Décision
-
-« § N » : section de l'ADR.
 
 1. **`discord.Recorded.GatewayFrames`**, au contrat de `Requests` (ADR 0004) : liste neuve à chaque lecture,
    enregistrements immuables et partagés (l'égalité de référence situe une frame), jamais remise à zéro. Les deux sens
@@ -490,10 +488,10 @@ qu'un test écrit dans `Gateway.Dispatch`. Seam : `NetCord.Gateway.GatewayOpcode
    non. Un dispatch rejoué par `RESUME` est une seconde frame, marquée `IsReplay` ; un event remis à deux sessions fait
    deux frames. Le journal REST compte de même des tentatives (§ 2).
 4. **Jetons.** Dans cette projection, la valeur de toute propriété `token`, à toute profondeur et dans les deux sens,
-   vaut `"[redacted]"` : jeton du bot (déjà masqué), jeton d'interaction, jeton vocal d'un `Dispatch`. C'est la règle du
-   journal REST (ADR 0004, ADR 0007 § 2) : ce qui authentifie n'entre pas dans une observation, le reste est gardé tel
-   qu'envoyé. Le client reçoit la frame intacte. *Rejeté :* en clair (le seul endroit public où lire le jeton
-   qu'`InteractionResult` retire) ; le seul `d.token` d'`INTERACTION_CREATE` (un `Dispatch` de cet event y échapperait).
+   vaut `"[redacted]"` : jeton du bot, d'une interaction, jeton vocal d'un `Dispatch`. Même intention que le journal
+   REST, qui masque les jetons de chemin et de query mais garde ses corps (ADR 0004, ADR 0007 § 2), étendue ici au
+   corps, parce que le jeton d'une frame est dans `d`. Le reste est gardé tel qu'envoyé ; le client reçoit la frame
+   intacte. *Rejeté :* en clair (`InteractionResult` retire ce jeton) ; le seul `d.token` d'`INTERACTION_CREATE`.
 5. **Assertions** : `RecordedGatewayFrameAssertions`, aux règles du § 6, deux fois le trio du § 2 sur une suite de
    frames. `ShouldHaveDispatched…(eventName)` retient les dispatchs (op 0 vers le client) de ce `t`, comparé en ordinal ;
    `ShouldHaveSent…(opcode)` les frames du client de cet opcode ; prédicat facultatif du § 2. *Rejeté :* un récepteur
@@ -502,14 +500,12 @@ qu'un test écrit dans `Gateway.Dispatch`. Seam : `NetCord.Gateway.GatewayOpcode
 6. **Mauvais usage** (§ 4) : `ArgumentException` pour un nom d'event mal formé (`MessageCreate`) et pour un opcode que
    seul Discord envoie (`Reconnect`…), sans quoi `ShouldNot…` réussirait à tort ; un nom bien formé mais faux passe (§ 3).
 7. **Barrière.** Aucune assertion n'attend (§ 2) : le test franchit d'abord `await discord.Gateway.FlushAsync(ct)` (ou
-   `WaitForReadyAsync`, `DispatchAsync`). Alors chaque fait committé a ses frames, le client les a lues, et ce qu'un
-   handler a envoyé sans se suspendre y figure. Sans client connecté, aucune frame ; le message d'échec (§ 5) le rappelle.
+   `WaitForReadyAsync`, `DispatchAsync`). Sans client connecté, aucune frame ; le message d'échec (§ 5) le rappelle.
 
 ```csharp
-// DiscordRecording: a detached snapshot of the Gateway frames exchanged with the clients, both directions, in order.
-public IReadOnlyList<RecordedGatewayFrame> GatewayFrames { get; }
+public IReadOnlyList<RecordedGatewayFrame> GatewayFrames { get; }   // on DiscordRecording: detached snapshot, both directions, in order
 public enum GatewayFrameDirection { FromClient, ToClient }
-/// <summary>One Gateway frame written by a client or by the fake: a message or a close. Never holds a token.</summary>
+/// <summary>One Gateway frame, a message or a close. The value of every token property is masked; the rest of the payload is kept as sent.</summary>
 public sealed class RecordedGatewayFrame
 {
     public GatewayFrameDirection Direction { get; }
@@ -537,16 +533,13 @@ var frames = discord.Recorded.GatewayFrames;
 frames.ShouldHaveDispatchedOnce("GUILD_MEMBER_ADD");
 var request = frames.ShouldHaveSentOnce(GatewayOpcode.RequestGuildUsers);
 Assert.Equal(guild.Id.ToString(), request.Data!.Value.GetProperty("guild_id").GetString());
-frames.ShouldNotHaveSent(GatewayOpcode.Resume);       // it never reconnected
+frames.ShouldNotHaveSent(GatewayOpcode.Resume);       // it never resumed a session
 ```
 
 ### Conséquences
 
-- Un test affirme ce que le bot a reçu et envoyé sans handler de son cru. Le coût : trois types et six méthodes publics,
-  un type NetCord dans les signatures, un `d` à lire en JSON, et des assertions qui comptent des frames (rejeu, deux
-  clients), à filtrer par `IsReplay` ou `SessionId`. Le journal interne (ADR 0009, § 10) ne change pas.
-- **Parité** : une ligne `harness:gateway-frames` (`gateway.md`), prouvée par les tests du journal public ; ceux des
-  assertions ne portent pas `[Parity]`, comme au lot 1.
-- **Tâches** : `M3-10A` (`gateway-implementer` : journal public), puis `M3-10B` (`rest-implementer`, qui détient
-  `Assertions/`) ; guide 03 ensuite. Consignes : [`docs/technical/assertions.md`](../technical/assertions.md).
-  `ShouldHaveSentMessage` (M3-ADR-12D de la roadmap) porte sur le journal REST et l'état : tâche séparée, hors d'ici.
+- Coût : trois types et six méthodes publics, un type NetCord dans les signatures, un `d` à lire en JSON, des assertions
+  qui comptent des frames (rejeu, deux clients : `IsReplay`, `SessionId`). Le journal interne (ADR 0009, § 10) ne change pas.
+- **Parité** : une ligne `harness:gateway-frames` (`gateway.md`). **Tâches** : `M3-10A` (`gateway-implementer`), puis
+  `M3-10B` (`rest-implementer`, qui détient `Assertions/`) ; consignes : [`assertions.md`](../technical/assertions.md).
+  Points : UR-157, UR-158. `ShouldHaveSentMessage` (M3-ADR-12D de la roadmap) reste une tâche séparée.
