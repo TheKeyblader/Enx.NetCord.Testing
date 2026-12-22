@@ -18,17 +18,17 @@
   - [04I — Composants d'un message seedé](#amendement-04i--composants-dun-message-seedé)
     (**Accepté**, 2026-12-20)
   - [04J — Permissions de commande posées par le seed](#amendement-04j--permissions-de-commande-posées-par-le-seed)
-    (**Proposé**, 2026-12-20)
+    (**Accepté**, 2026-12-20)
   - [04G — Gestes d'un tiers dans un salon](#amendement-04g--gestes-dun-tiers-dans-un-salon)
-    (**Proposé**, 2026-12-21)
+    (**Accepté**, 2026-12-21)
   - [04K — Rôles, pseudo et timeout d'un membre par le seed](#amendement-04k--rôles-pseudo-et-timeout-dun-membre-par-le-seed)
-    (**Proposé**, 2026-12-22)
+    (**Accepté**, 2026-12-22)
   - [04L — Application installée dans une guilde sans utilisateur bot](#amendement-04l--application-installée-dans-une-guilde-sans-utilisateur-bot)
-    (**Proposé**, 2026-12-22)
+    (**Accepté**, 2026-12-22)
   - [04M — Réponse d'un tiers à un message par le seed](#amendement-04m--réponse-dun-tiers-à-un-message-par-le-seed)
-    (**Proposé**, 2026-12-22)
-  - [04N — Un tiers en vocal par le seed](#amendement-04n--un-tiers-en-vocal-par-le-seed) (**Proposé**, 2026-12-22)
-  - [04O — Présence d'un tiers par le seed](#amendement-04o--présence-dun-tiers-par-le-seed) (**Proposé**, 2026-12-22)
+    (**Accepté**, 2026-12-22)
+  - [04N — Un tiers en vocal par le seed](#amendement-04n--un-tiers-en-vocal-par-le-seed) (**Accepté**, 2026-12-22)
+  - [04O — Présence d'un tiers par le seed](#amendement-04o--présence-dun-tiers-par-le-seed) (**Accepté**, 2026-12-22)
 
 ## Contexte
 
@@ -825,7 +825,7 @@ async Task SeedMessage_WithAButton_OnlyThatButtonIsClickable()
 
 ## Amendement 04J — Permissions de commande posées par le seed
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-20
 - **Auteur** : agent `architect`
 - **Tâche** : M2-07C (lettres 04G et 04H réservées par les tâches M1-ADR-04G et M4-ADR-04H)
@@ -910,7 +910,7 @@ async Task SeedCommandPermissions_ModeratorsOnly_AreReadBackByTheBot()
 
 ## Amendement 04G — Gestes d'un tiers dans un salon
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-21
 - **Tâche** : M1-ADR-04G, agent `architect` (lettre réservée par 04F ; 04H reste réservée à M4-ADR-04H)
 
@@ -999,7 +999,7 @@ async Task SeedGestures_OfAnotherUser_ReachTheConnectedBot()
 
 ## Amendement 04K — Rôles, pseudo et timeout d'un membre par le seed
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-22
 - **Tâche** : M1-ADR-04K, agent `architect` (lettre annoncée par 04G ; 04H reste réservée à M4-ADR-04H)
 
@@ -1095,7 +1095,7 @@ async Task SeedMember_BornWithARoleThenModerated_ReachesTheConnectedBot()
 
 ## Amendement 04L — Application installée dans une guilde sans utilisateur bot
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-22
 - **Tâche** : M2-13C, agent `architect` (implémentation : M2-13F ; 04H reste réservée à M4-ADR-04H)
 
@@ -1195,7 +1195,7 @@ Assert.Equal(50001, (await Assert.ThrowsAsync<RestException>(() => rest.GetChann
 
 ## Amendement 04M — Réponse d'un tiers à un message par le seed
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-22
 - **Tâche** : M1-ADR-04M, agent `architect` (implémentation : M1-06E ; 04H reste réservée à M4-ADR-04H)
 
@@ -1286,7 +1286,7 @@ async Task SeedReply_ToAnInteractionResponse_PingsTheBotButStaysHiddenWithoutMes
 
 ## Amendement 04N — Un tiers en vocal par le seed
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-22
 - **Tâche** : M3-ADR-VOICE, agent `architect` (implémentation : M3-07B)
 
@@ -1376,7 +1376,7 @@ async Task SeedVoice_MemberJoins_IsMovedAndMutedByTheBot()
 
 ## Amendement 04O — Présence d'un tiers par le seed
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-22
 - **Tâche** : M3-ADR-PRESENCE, agent `architect` (implémentation : M3-07C)
 

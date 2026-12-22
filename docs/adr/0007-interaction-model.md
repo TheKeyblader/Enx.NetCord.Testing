@@ -13,7 +13,7 @@
   - [07C — Moment du réveil des attentes](#amendement-07c--moment-du-réveil-des-attentes)
     (**Accepté**, 2026-12-03)
   - [07D — Installation par l'utilisateur et contexte `PRIVATE_CHANNEL`](#amendement-07d--installation-par-lutilisateur-et-contexte-private_channel)
-    (**Proposé**, 2026-12-22)
+    (**Accepté**, 2026-12-22)
 
 ## Contexte
 
@@ -541,7 +541,7 @@ Aucune signature ni aucun contrat ne change.
 
 ## Amendement 07D — Installation par l'utilisateur et contexte `PRIVATE_CHANNEL`
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-22
 - **Tâche** : M2-13 (implémentation : M2-13B)
 

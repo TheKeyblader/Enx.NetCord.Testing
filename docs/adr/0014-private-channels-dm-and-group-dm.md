@@ -313,7 +313,7 @@ async Task SeedGroupDMChannel_IsReadRenamedAndLeft()
 
 ## Amendement 14B — Salon privé sans le bot
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-22
 - **Tâche** : M2-13D, agent `architect` (implémentation : M2-13G)
 
