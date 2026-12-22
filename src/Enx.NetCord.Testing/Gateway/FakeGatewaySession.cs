@@ -95,5 +95,16 @@ internal sealed class FakeGatewaySession
     /// <summary>Tells whether a guild event belongs to this session's shard (ADR 0009, § 6).</summary>
     /// <param name="guildId">The guild, or <see langword="null"/> for an event without guild (shard 0 only).</param>
     /// <returns><see langword="true"/> when the session receives it.</returns>
-    public bool OwnsGuild(ulong? guildId) => guildId is { } id ? (int)((id >> 22) % (ulong)ShardCount) == ShardId : ShardId == 0;
+    public bool OwnsGuild(ulong? guildId) => IsOnShard(guildId, ShardId, ShardCount);
+
+    /// <summary>
+    /// The sharding formula (<c>gateway.mdx</c>, « Sharding Formula »), in one place: <c>(guild_id >> 22) % num_shards</c>, and shard 0 for what has
+    /// no guild.
+    /// </summary>
+    /// <param name="guildId">The guild, or <see langword="null"/>.</param>
+    /// <param name="shardId">The shard ID.</param>
+    /// <param name="shardCount">The shard count, at least 1.</param>
+    /// <returns><see langword="true"/> when the shard receives the events of the guild.</returns>
+    public static bool IsOnShard(ulong? guildId, int shardId, int shardCount)
+        => guildId is { } id ? (id >> 22) % (ulong)shardCount == (ulong)shardId : shardId == 0;
 }

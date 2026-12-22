@@ -78,9 +78,10 @@ internal static class GatewayClientFactory
 
     /// <summary>
     /// Builds the configuration of a sharded client with the rules of <see cref="CreateConfiguration"/>, per shard factory.
-    /// <c>TotalShardCount</c> defaults to one shard when neither it nor <c>ShardRange</c> is set, so that NetCord does not ask
-    /// <c>GET /gateway/bot</c> (M3-06); <c>MaxConcurrency</c> defaults to the shard count, so that every shard starts in one
-    /// bucket without NetCord's five real seconds between buckets.
+    /// <c>TotalShardCount</c> defaults to one shard when neither it nor <c>ShardRange</c> is set: what <c>GET /gateway/bot</c> recommends,
+    /// without a request the test did not make (ADR 0009, amendment 09C, 15). A <c>ShardRange</c> alone is passed on as is, for NetCord to refuse
+    /// it as in production. <c>MaxConcurrency</c> defaults to the shard count, so that every shard starts in one bucket without NetCord's five
+    /// real seconds between buckets. Both are then set, so a client of the fake never asks <c>GET /gateway/bot</c> by itself.
     /// </summary>
     /// <param name="context">The shared pipeline configuration.</param>
     /// <param name="server">The fake's Gateway.</param>

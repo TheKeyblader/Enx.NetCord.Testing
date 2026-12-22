@@ -1,6 +1,7 @@
 using Enx.NetCord.Testing.Rest.Routes.Bans;
 using Enx.NetCord.Testing.Rest.Routes.Channels;
 using Enx.NetCord.Testing.Rest.Routes.Commands;
+using Enx.NetCord.Testing.Rest.Routes.Gateway;
 using Enx.NetCord.Testing.Rest.Routes.Guilds;
 using Enx.NetCord.Testing.Rest.Routes.Interactions;
 using Enx.NetCord.Testing.Rest.Routes.Invites;
@@ -40,5 +41,6 @@ internal static class RestRoutes
         .. CommandRoutes.Bindings,
         .. WebhookRoutes.Bindings,
         .. InviteRoutes.Bindings,
+        .. GatewayRoutes.Bindings,
     ];
 }

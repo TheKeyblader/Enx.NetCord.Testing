@@ -4,7 +4,7 @@
 
 Opérations de la spec : **250** · exposées par `RestClient` NetCord : **189** · routes NetCord hors spec : **8**
 
-Progression `Fake` (hors ➖) : ✅ **2** · 🟡 **81** · ⬜ **113** · ⛔ **0** — ➖ **62**
+Progression `Fake` (hors ➖) : ✅ **3** · 🟡 **82** · ⬜ **111** · ⛔ **0** — ➖ **62**
 
 Légende — `NetCord` : méthode(s) de `RestClient` (vide ⇒ non exposé ⇒ ➖ sauf besoin justifié). `Fake` : ⬜ à faire · 🟡 partiel · ✅ fait · ➖ hors périmètre · ⛔ bloqué. `Tests` : ⬜ / ✅ (test `[Parity("METHOD /path")]`). `Notes` : ce qui manque, liens ADR/tâches.
 
@@ -175,8 +175,8 @@ Légende — `NetCord` : méthode(s) de `RestClient` (vide ⇒ non exposé ⇒ �
 
 | Method | Path | operationId | NetCord | Fake | Tests | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| GET | `/gateway` | get_gateway | `GetGatewayAsync` | ⬜ | ⬜ | |
-| GET | `/gateway/bot` | get_bot_gateway | `GetGatewayBotAsync` | ⬜ | ⬜ | |
+| GET | `/gateway` | get_gateway | `GetGatewayAsync` | ✅ | ✅ | M3-06 : `url` = `wss://fake.discord.test`, l'hôte sentinelle, comme `READY.resume_gateway_url`. Sans authentification (`gateway.mdx`, « Get Gateway » ; `security` de la spec : `{}` ou `BotToken`) : un appelant sans jeton est accepté |
+| GET | `/gateway/bot` | get_bot_gateway | `GetGatewayBotAsync` | 🟡 | ✅ | M3-06 : `url` de `GET /gateway`, `shards` 1, `session_start_limit` `{total: 1000, remaining: 1000, reset_after: 0, max_concurrency: 1}` (ADR 0009, § 6). Jeton de bot exigé (`gateway.mdx`, « Get Gateway Bot ») : 401 code `0` sans jeton ou avec un autre. Lue par un `ShardedGatewayClient` sans `TotalShardCount` ou sans `MaxConcurrency` ; celui de `CreateShardedGatewayClient` a toujours les deux et ne l'appelle pas (amendement 09C, point 15 ; UR-094). Valeurs constantes, par choix du fake : `remaining` ne baisse pas à chaque `IDENTIFY` et `shards` ne suit pas le nombre de guildes, alors que Discord fait varier les deux. Limite : au-delà de 2 500 guildes, un client qui suit `shards: 1` est fermé en `4011`, alors que Discord recommanderait plus de shards. Manque : le décompte de `remaining` (et `reset_after`), et un nombre de shards recommandé d'après les guildes du bot |
 
 ## /guilds
 
