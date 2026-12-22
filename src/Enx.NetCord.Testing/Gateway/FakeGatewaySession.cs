@@ -38,8 +38,11 @@ internal sealed class FakeGatewaySession
     /// <summary>Gets the <c>session_id</c>: 32 hexadecimal digits of <see cref="Number"/>, deterministic per fake.</summary>
     public string Id { get; }
 
-    /// <summary>Gets the provider (one per client and per shard) whose connection created the session.</summary>
-    public FakeWebSocketConnectionProvider Provider { get; }
+    /// <summary>
+    /// Gets or sets the provider (one per client and per shard) of the connection that holds the session, or held it last while detached: it
+    /// follows a RESUME from another client.
+    /// </summary>
+    public FakeWebSocketConnectionProvider Provider { get; set; }
 
     /// <summary>Gets the shard ID.</summary>
     public int ShardId { get; }

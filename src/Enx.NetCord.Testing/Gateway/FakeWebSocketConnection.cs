@@ -52,6 +52,15 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
     /// <summary>Gets or sets the session bound to the connection; under the Gateway lock.</summary>
     internal FakeGatewaySession? Session { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether another connection resumed the session this one held: it behaves like a connection without session,
+    /// but no handshake is awaited from its client. Cleared by its next IDENTIFY or RESUME; under the Gateway lock.
+    /// </summary>
+    internal bool Dispossessed { get; set; }
+
+    /// <summary>Gets the API version the URI asked for, 9 or 10 (10 when absent), which READY returns; meaningless for an unsupported one.</summary>
+    internal int ApiVersion { get; private set; } = 10;
+
     /// <summary>Gets a value indicating whether <see cref="OpenAsync"/> succeeded.</summary>
     internal bool Opened { get; private set; }
 
@@ -83,7 +92,7 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
     public string? CloseStatusDescription { get; private set; }
 
     /// <summary>
-    /// Opens the connection synchronously: reads the query, then queues Hello, or the 4012 close for a version other than 10.
+    /// Opens the connection synchronously: reads the query, then queues Hello, or the 4012 close for a version other than 9 and 10.
     /// </summary>
     /// <param name="uri">The URI NetCord built; host and path are ignored.</param>
     /// <param name="cancellationToken">Unused: the operation completes synchronously.</param>
@@ -107,7 +116,9 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
                 + "Use UncompressedGatewayCompression (FakeDiscord.CreateGatewayClient sets it).");
         }
 
-        var versionSupported = !query.TryGetValue("v", out var version) || version == "10";
+        int? supportedVersion = query.TryGetValue("v", out var version)
+            ? version switch { "9" => 9, "10" => 10, _ => null }
+            : 10;
 
         lock (_server.Gate)
         {
@@ -118,7 +129,8 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
             }
 
             Opened = true;
-            _server.OnOpenedUnderLock(this, versionSupported);
+            ApiVersion = supportedVersion ?? ApiVersion;
+            _server.OnOpenedUnderLock(this, versionSupported: supportedVersion is not null);
         }
 
         return ValueTask.CompletedTask;

@@ -8,7 +8,8 @@
 >
 > Livré : connexion en mémoire, `HELLO`, `IDENTIFY`, `READY`, `RESUME`, `HEARTBEAT`, close codes
 > protocolaires, pompe des faits, `FlushAsync`, `WaitForReadyAsync`, fabriques, seams de temps,
-> options (M3-01) ; `GUILD_CREATE` initiaux et à l'arrivée du bot, filtre d'intents par session,
+> options (M3-01), protocole de session aligné sur l'observé d'UR-039 (PAR-GW-06, amendement 09C) ;
+> `GUILD_CREATE` initiaux et à l'arrivée du bot, filtre d'intents par session,
 > mise en forme par session (M3-02) ; traduction des faits de salons (group DM compris), messages
 > (éphémères compris), réactions, pins, saisie et `USER_UPDATE`, intents de guilde et de DM (M3-03A) ;
 > guilde (`GUILD_UPDATE`, départ du bot), membres, rôles, bans et permissions de commandes (M3-03B) ;
@@ -66,10 +67,12 @@ usage unique.
 
 - **Query.** `encoding=etf` : `NotSupportedException` (« …only speaks JSON (encoding=json)… »).
   `compress=zlib-stream` ou `zstd-stream` : `NotSupportedException` qui nomme
-  `UncompressedGatewayCompression`. Tout autre `compress` est ignoré. `v` absent ou `10` : version
-  prise en charge ; toute autre valeur : pas de `HELLO`, close 4012 **retenu** (`_heldClose`)
-  jusqu'au premier message du client, que le fake ignore : NetCord envoie `IDENTIFY` aussitôt après
-  l'ouverture, et le close remis plus tôt ferait échouer `StartAsync`. Hôte et chemin sont ignorés.
+  `UncompressedGatewayCompression`. Tout autre `compress` est ignoré. `v` absent, `9` ou `10` : version
+  prise en charge, gardée par la connexion (`ApiVersion`, 10 si `v` est absent) et rendue par `READY.v` ; rien
+  d'autre n'en dépend, les payloads sont ceux de la v10. Toute autre valeur : pas de `HELLO`, close 4012
+  **retenu** (`_heldClose`) jusqu'au premier message du client, que le fake ignore : NetCord envoie
+  `IDENTIFY` aussitôt après l'ouverture, et le close remis plus tôt ferait échouer `StartAsync`. Hôte et
+  chemin sont ignorés.
 - **Message du client.** Au-delà de 4 096 octets (`MaxClientMessageSize`), binaire, JSON illisible,
   ou objet sans `op` entier : close 4002. Un surrogate isolé (`"\ud800"`, JSON valide pour l'analyseur) ne
   lève jamais hors de `SendAsync`, que NetCord relancerait sans fin : `TryGetMember` saute un nom illisible,
@@ -96,35 +99,41 @@ usage unique.
 Une connexion est « ouverte », puis « liée » à une session (`Session`/`Connection` sont
 réciproques), puis fermée. Une session est prête (liée), détachée (reprenable) ou terminée
 (`Ended`, ses dispatchs conservés effacés). `IDENTIFY` accepté crée la session **et** met `READY`
-en file dans la même étape.
+en file dans la même étape. Une session peut passer d'une connexion à une autre par `RESUME` : la
+première est alors « dépossédée » (`FakeWebSocketConnection.Dispossessed`, voir « `RESUME` »).
 
 ### `IDENTIFY`
 
-Sur une connexion non liée (un second `IDENTIFY` ou un `RESUME` sur une connexion liée : 4005).
-`d` doit être un objet avec un `token` chaîne, sinon 4001. Contrôles dans cet ordre, le premier
-qui échoue ferme la connexion :
+Sur une connexion non liée ; un second `IDENTIFY` sur une connexion liée ferme en 4005 et termine la
+session. `FakeGatewayServer.Identify` contrôle dans cet ordre, le premier refus l'emporte :
 
-1. `token` : `Bot ` toléré, comparé au jeton brut du bot ⇒ 4004.
-2. `shard` : s'il est présent et non nul, un tableau de deux entiers (`TryGetInt32Strict`), sinon
-   4001 ; `num_shards < 1` ou `shard_id` hors de `[0, num_shards[` ⇒ 4010. Absent : `[0, 1]`.
-3. `intents` : absent ou nul ⇒ 4013 ; non nombre ⇒ 4001 ; un bit absent de
+1. `d` qui n'est pas un objet ⇒ 4001.
+2. `shard` : s'il est présent et non nul, un tableau de deux entiers (`TryGetInt32Strict`) avec
+   `num_shards ≥ 1` et `shard_id` dans `[0, num_shards[` ; mal formé ou hors bornes ⇒ 4010. Absent ou
+   nul : `[0, 1]`.
+3. `token` absent, nul ou d'un autre type que chaîne ⇒ **op 9 `d: false`**, sans close : la connexion
+   reste sans session et accepte un nouvel `IDENTIFY`. C'est le `ValueKind` qui décide : une chaîne
+   illisible (surrogate isolé) est un jeton faux, en 4004.
+4. `token` chaîne : `Bot ` toléré, comparé au jeton brut du bot ⇒ 4004.
+5. `intents` : absent ou nul ⇒ 4013 ; non entier ⇒ 4001 ; un bit absent de
    `GatewayIntentRules.Documented` ⇒ 4013.
-4. intent privilégié absent de `FakeDiscordOptions.PrivilegedIntents` ⇒ 4014.
+6. intent privilégié absent de `FakeDiscordOptions.PrivilegedIntents` ⇒ 4014.
 
 `large_threshold` : un entier est ramené dans `[50, 250]` (`DefaultLargeThreshold`,
 `MaxLargeThreshold`, `Math.Clamp` ; hypothèse : à confirmer (UR-083), Discord pourrait refuser) ; absent ou d'un autre type :
 50. Il ne ferme jamais la connexion.
 
 Puis, sous le verrou Gateway : abonnement si besoin, pompe, `TakeProjection()` (projection et
-borne `B`), `projection.BotGuilds` filtrées par shard, et seulement alors le contrôle 5 : plus de
+borne `B`), `projection.BotGuilds` filtrées par shard, et seulement alors le contrôle 7 : plus de
 2 500 guildes du bot sur ce shard (`MaxGuildsPerShard`) ⇒ 4011. Ensuite : fin de la session
-détachée que **le même provider** avait laissée pour le même `(shard_id, num_shards)`, création de la
+détachée que **le même provider** avait laissée (`FakeGatewaySession.Provider`, celui de la dernière
+connexion qui l'a tenue) pour le même `(shard_id, num_shards)`, création de la
 session (borne `B`, intents, shard, `large_threshold`), liaison, `READY` avec `s = 1`, puis, si
 `EventIntents.Allows("GUILD_CREATE", intents)` (intent `GUILDS`), un `GUILD_CREATE` par guilde du
 shard, dans l'ordre de création des guildes, `s` = 2, 3…, mis en forme pour la session
 (`GuildDispatches.WriteGuildCreate(guilde, session.Shape)`, voir « `GUILD_CREATE` »).
 
-`READY` (`ReadyPayload`) : `v` 10, `user` du bot, `guilds` = `[{id, unavailable: true}]` (guildes du
+`READY` (`ReadyPayload`) : `v` de la connexion (9 ou 10), `user` du bot, `guilds` = `[{id, unavailable: true}]` (guildes du
 bot sur le shard, quel que soit l'intent ; forme observée le 2026-12-06, UR-002), `session_id`,
 `resume_gateway_url` = `wss://{Hostname}`, `shard` seulement s'il a été envoyé, `application`
 `{id, flags: 0}`. `properties`, `compress` et `presence` sont lus sans effet.
@@ -146,18 +155,34 @@ bot sur le shard, quel que soit l'intent ; forme observée le 2026-12-06, UR-002
 
 ### `RESUME`
 
-`d` objet avec `seq` entier, sinon 4001. Pompe, puis :
+`FakeGatewayServer.Resume`, dans cet ordre :
 
 | Cas | Réponse |
 | --- | --- |
-| jeton faux, `session_id` absent ou inconnu, session terminée, ou encore liée à une connexion | op 9 `d: false` ; la connexion reste ouverte, sans session |
-| `seq` supérieur au dernier `s` de la session | session terminée, close 4007 |
-| sinon | liaison, dispatchs de `s > seq` rejoués avec leur `s` d'origine, puis `RESUMED` (`d: {}`, `s` suivant) |
+| connexion liée, et jeton faux ou `session_id` autre que la sienne | close 4005, session de la connexion terminée ; la session nommée n'est pas touchée |
+| `d` qui n'est pas un objet, `seq` absent ou non entier | close 4001 |
+| (pompe, puis) jeton faux ou non chaîne, `session_id` absent ou inconnu, session terminée | op 9 `d: false` ; la connexion reste ouverte, sans session |
+| session détachée | liaison, rejeu, `RESUMED` |
+| session liée à **une autre connexion** | transfert : l'autre connexion est déliée, sans close ni frame, et marquée dépossédée ; puis liaison, rejeu, `RESUMED` |
+| session de **cette connexion** | rejeu, `RESUMED`, liaison inchangée |
+
+- **Rejeu** : dispatchs conservés de `s > seq` (`RetainedAfter`), avec leur `s` d'origine, puis `RESUMED`
+  (`d: {}`, `s` suivant). `seq` n'est **pas** comparé au dernier `s` : au-delà, rien n'est rejoué.
+- **Transfert** : `BindUnderLock` fait suivre `FakeGatewaySession.Provider`, pour que « une session vivante
+  par client et par shard » vise le client qui tient la session. Un fait déjà committé mais pas encore lu est
+  pompé avant le transfert : l'ancienne connexion le reçoit, la nouvelle le reçoit par le rejeu. Les deux
+  clients NetCord nomment ensuite la même session : `WaitForReadyAsync` suit la session et réussit pour les deux
+  (limite écrite dans ses remarques XML). Un close du client dépossédé, même 1000, ne touche plus la session.
+- **Connexion dépossédée** : traitée comme une connexion sans session (op 1 ⇒ op 11 ; op 3, 4, 8, 31, 43 ⇒
+  4003 ; `IDENTIFY` et `RESUME` acceptés, donc reprise possible de la session), mais la barrière ne la compte pas
+  comme une poignée de main en cours : son client ne sait rien du transfert et n'enverra rien. La marque tombe
+  au premier `IDENTIFY` ou `RESUME` reçu sur elle. L'op 9 qu'une telle connexion a reçu de Discord environ
+  38 s plus tard (UR-039, point 4, cause non établie) n'est pas imité.
 
 ### Autres messages
 
 - `HEARTBEAT` (op 1), à tout moment : op 11 aussitôt, `d` sans effet.
-- Op 3, 4, 8, 31 ou 43 : close 4003 avant `IDENTIFY` ; après, ignorés (sans effet jusqu'à M3-07).
+- Op 3, 4, 8, 31 ou 43 : close 4003 sur une connexion sans session ; sinon ignorés (sans effet jusqu'à M3-07).
 - Tout autre opcode, y compris ceux réservés au serveur (0, 7, 9, 10, 11) : 4001.
 - Après un op 9, la connexion n'a pas de session : l'`IDENTIFY` que NetCord y renvoie est accepté.
 
@@ -165,10 +190,11 @@ bot sur le shard, quel que soit l'intent ; forme observée le 2026-12-06, UR-002
 
 `FakeGatewayServer.CloseUnderLock` met le close en file (libellé de `GatewayCloseCodes.Describe`),
 l'ajoute à la liste des closes envoyés (diagnostics de `WaitForReadyAsync`), puis applique
-`GatewayCloseCodes.FateOf` à la session liée : terminée pour 4004, 4007, 4009 et 4010 à 4014,
-détachée pour tout autre code. Produits aujourd'hui par le protocole : 4001, 4002, 4003, 4004,
-4005, 4007, 4010, 4011, 4012, 4013, 4014. 4000, 4008 et 4009 : à implémenter par commande (M3-05) ;
-4008 automatique : M6-02.
+`GatewayCloseCodes.FateOf` à la session liée : terminée pour 4004, 4005, 4007, 4009 et 4010 à 4014,
+détachée pour tout autre code. Après 4005, NetCord se reconnecte, son `RESUME` reçoit op 9 et il
+s'identifie de nouveau. Produits par le protocole : 4001, 4002, 4003, 4004, 4005, 4010, 4011, 4012,
+4013, 4014. 4000, 4007, 4008 et 4009 : par commande seulement, à implémenter (M3-05) ; 4008
+automatique : M6-02.
 
 ## Le temps
 
@@ -521,7 +547,7 @@ rendue, lecteur en attente, session liée, close, fin de connexion).
 1. faits non encore lus dans le canal ;
 2. par connexion ouverte : close **remis** mais connexion non libérée par le client ; frames non
    lues ; client pas revenu attendre dans `ReceiveAsync` ; connexion sans session (poignée de main
-   en cours) ;
+   en cours), sauf une connexion dépossédée (« `RESUME` ») ;
 3. par provider : reconnexion attendue après un close du fake.
 
 Messages : « FlushAsync was canceled before the Gateway became idle. Not idle: <motifs>. » ;
@@ -592,10 +618,11 @@ n'est ni une source d'état ni une barrière.
 | `ToClient` | écriture dans la file sortante, lue ou non par le client ; rien pour une frame écartée après un close | `FakeWebSocketConnection.EnqueueUnderLock` |
 
 - **Champs** : `ConnectionNumber`, `SessionId` (session liée au moment de l'ajout : nul pour `HELLO`, pour
-  l'`IDENTIFY` ou le `RESUME` qui lie la session, et pour tout ce que le client envoie après un close du
-  fake ; un second `IDENTIFY`, refusé en 4005, porte la session ; un close du fake porte celle qu'il
-  détache ou termine), `Direction`, `Opcode`, `EventName` (`t`) et `Sequence` (`s`) d'un dispatch,
-  `Json` (le message entier, enveloppe comprise), `IsReplay`, `CloseCode`, `CloseDescription`.
+  l'`IDENTIFY` ou le `RESUME` qui lie la session, sur une connexion dépossédée, et pour tout ce que le
+  client envoie après un close du fake ; un second `IDENTIFY`, refusé en 4005, porte la session ; un close
+  du fake porte celle qu'il détache ou termine), `Direction`, `Opcode`, `EventName` (`t`) et `Sequence`
+  (`s`) d'un dispatch, `Json` (le message entier, enveloppe comprise), `IsReplay`, `CloseCode`,
+  `CloseDescription`.
 - **Ordre.** Une écriture se fait sous `Gate` : l'ordre des entrées est celui des transitions. Le close
   4012 retenu entre au moment où il est mis en file, donc **après** l'`IDENTIFY` ignoré qui le libère.
 - **Session détachée.** Un dispatch qu'elle conserve n'est écrit sur aucune connexion : il n'entre qu'au
@@ -645,41 +672,40 @@ en attente échouées en `ObjectDisposedException`, abonnement libéré hors de 
 
 ## Écarts entre le code et l'ADR 0009
 
-Aucun ne change une décision de l'ADR. Les six premiers sont validés (UR-050) et à consigner par
-l'amendement M3-01C ; les trois suivants viennent de M3-02 (le dernier porte sur l'amendement 04D
-de l'ADR 0004) ; les deux derniers de M3-03B ; les observations d'UR-039 sont dans la
-section suivante.
+Aucun ne change une décision de l'ADR, amendement 09C compris. Le dernier porte sur l'amendement 04D
+de l'ADR 0004.
 
 | Point | Texte de l'ADR | Code |
 | --- | --- | --- |
-| Verrous | files des connexions et journal : verrous feuilles | un seul verrou `Gate` pour tout, files comprises |
-| Barrière | le client est revenu attendre dans `ReceiveAsync` | s'ajoute : un close remis mais dont la connexion n'est pas libérée par le client compte comme occupé |
-| Envoi après close | connexion fermée dès que le close est remis | l'envoi reste permis jusqu'à la libération par le client |
-| `v` ≠ 10 | `HELLO` puis close 4012 | pas de `HELLO` ; close retenu jusqu'au premier message |
-| Client shardé | NetCord interroge `GET /gateway/bot` sans `TotalShardCount` | `TotalShardCount` vaut 1 par défaut |
-| Panne de pompe | non prévue | gardée, relancée par chaque barrière |
 | `GuildCreated` → `GUILD_CREATE` | « `GuildCreated` aussi » ; la consigne de M3-02 le disait « sans projection » | `GuildCreated` porte une `Projection` (non nulle si et seulement si le bot rejoint dans le même commit), pour que la forme reste unique et que la traduction ne relise pas l'état ; aucun `BotJoinedGuild` n'est publié dans ce cas, le nombre de faits de `CreateGuild` ne change pas |
 | Mise en forme par session | « mise en forme propre à la session (`MESSAGE_CONTENT`) » | introduite dès M3-02 pour `large` et `members` de `GUILD_CREATE` (`GatewayDispatch.Shape`) ; `MESSAGE_CONTENT` passe par la même (M3-04) |
 | `members` et propriétaire | amendement 04D § 4 de l'ADR 0004 : `GUILD_CREATE` compte le propriétaire dans `member_count` **et** `members` | `member_count` le compte toujours ; `members` ne le liste qu'avec `GUILD_PRESENCES` (sans cet intent, le bot seul : observé, UR-002 ; à confirmer avec l'intent, UR-084) |
-| Départ du bot | § 5 : « `GUILD_DELETE` avec le seul `id`, puis plus aucun dispatch de cette guilde » ; l'amendement 04F § 2 renvoie l'écart avec UR-025 à la traduction | `GUILD_DELETE` **puis** le `GUILD_MEMBER_REMOVE` du bot (`user.mdx`, « Leave Guild », hypothèse 6 d'UR-025, non observée) ; « plus aucun dispatch » vaut après ces deux-là, tirés du même fait. La règle d'adhésion du § 5 les laisse passer tous deux ; la décision (le bot quitte par un changement d'état, sans commande) est inchangée |
-| `GUILD_UPDATE` | § 5 ne fixe pas la forme | objet guilde de la route REST **plus `guild_id`**, champ non documenté que NetCord exige (sans lui, l'event est perdu) ; à confirmer (UR-092) |
 
 ## Hypothèses et observations
 
 | Point | Statut | Renvoi |
 | --- | --- | --- |
 | `IDENTIFY` sans `intents` ⇒ 4013 | observé, conforme | UR-039 (2) |
-| ordre des refus : le **shard** précède le jeton et les intents ; `shard` mal formé ⇒ 4010 ; `token` non chaîne ⇒ op 9 | observé ; le code contrôle le jeton avant le shard, ferme en 4001 un `shard` ou un `token` mal formé : à aligner (PAR-GW-06) | UR-039 (1, 12) |
+| ordre des refus : le **shard** précède le jeton et les intents ; `"shard": "0"` ⇒ 4010 ; `"token": 1` ⇒ op 9 `d: false`, connexion ouverte | observé, conforme | UR-039 (1, 12) |
+| `token` absent, nul, objet ou de tout autre type non chaîne : même op 9 que pour le nombre essayé | hypothèse, décision validée : à confirmer | UR-095, MP-UR039B 12.c |
+| toute autre forme mal formée de `shard` ⇒ 4010 | hypothèse : à confirmer | UR-039 (12), MP-UR039B 12.d |
+| jeton (4004) contrôlé avant `intents` (4013) ; 4004 jamais vu, masqué par le shard | hypothèse : à confirmer | UR-039 (1), MP-UR039B 1.d, 1.e |
+| `shard` contrôlé avant le type de `token` ; `intents` inconnus (4013) avant privilégiés (4014) et 4011 | hypothèse (ordre vu : shard avant jeton faux) : à confirmer | UR-039 (1, 12) |
+| `d` non objet, `intents` non entier, `seq` absent ou non entier ⇒ 4001 | hypothèse : à confirmer | UR-039 (12), MP-UR039B |
 | `RESUME` avec jeton faux ⇒ op 9 `d: false` | observé, conforme | UR-039 (3) |
-| `RESUME` d'une session liée à une autre connexion ⇒ transfert et `RESUMED` ; l'ancienne reste ouverte, sans dispatch | observé ; le code répond op 9 : à aligner (PAR-GW-06) | UR-039 (4) |
-| double `IDENTIFY` ⇒ 4005 ; session **non** reprenable ensuite | observé ; le code la laisse reprenable : à aligner | UR-039 (5) |
+| `RESUME` d'une session liée à une autre connexion ⇒ transfert et `RESUMED` ; l'ancienne reste ouverte, sans dispatch | observé, conforme ; op 9 tardif sur l'ancienne non imité | UR-039 (4) |
+| connexion dépossédée : aucune frame non sollicitée, messages traités comme avant `IDENTIFY` | hypothèse (seule l'absence de dispatch est observée) : à confirmer | UR-039 (4), MP-UR039B 4.d |
+| double `IDENTIFY` ⇒ 4005 ; session **non** reprenable ensuite | observé, conforme | UR-039 (5) |
 | op 3 et 31 avant `IDENTIFY` ⇒ 4003 ; op 1 ⇒ op 11 | observé, conforme (op 4, 8, 43 non testés) | UR-039 (6) |
-| `seq` trop grand ⇒ `RESUMED`, pas de 4007 | observé ; le code ferme en 4007 : à aligner | UR-039 (7) |
+| `seq` trop grand ⇒ `RESUMED`, pas de 4007 | observé, conforme (contredit la description de 4007 des docs) | UR-039 (7) |
 | `RESUME` valide : `GUILD_CREATE` rejoué puis `RESUMED` avec `s` | observé, conforme | UR-039 (8) |
-| `RESUME` sur la connexion liée ⇒ rejeu puis `RESUMED` ; code : 4005 | observé : à aligner | UR-039 (10) |
+| `RESUME` de sa propre session sur la connexion liée ⇒ rejeu puis `RESUMED` | observé, conforme | UR-039 (10) |
+| `RESUME` d'une autre session, ou avec un jeton faux, sur une connexion liée ⇒ 4005 | hypothèse, non essayé : à confirmer | UR-039 (10), MP-UR039B |
 | `IDENTIFY` accepté sur la connexion qui vient de recevoir un op 9 | observé, conforme | UR-039 (9) |
 | objet sans `op` entier ⇒ 4002 | observé, conforme | UR-039 (11) |
-| `?v=9` ⇒ `HELLO` puis `READY` avec `v = 9` | observé ; décision : accepter la v9 (UR-073) ; code : 4012 | UR-039 (13), UR-073 |
+| message binaire sur une connexion `encoding=json` ⇒ 4002 | hypothèse, ni documentée ni essayée : à confirmer (UR-133) | UR-133 |
+| `?v=9` ⇒ `HELLO` puis `READY` avec `v = 9` | observé, conforme | UR-039 (13), UR-073 |
+| `v` autre que 9 et 10 ⇒ 4012 sans `HELLO` | documenté pour le code, forme non observée : à confirmer | UR-039 (13) |
 | `compress=uncompressed` accepté par Discord | observé | UR-060 |
 | `READY.guilds` = `{id, unavailable: true}` ; `GUILD_CREATE` initial avec `unavailable: false`, `joined_at`, `large`, `owner_id`, `member_count` total, `members` réduit au bot (sans `GUILD_PRESENCES`) | observé le 2026-12-06, conforme | UR-002 (connexion préalable) |
 | départ du bot : `GUILD_DELETE` `{id}` sans `unavailable`, **puis** son `GUILD_MEMBER_REMOVE` (docs, `user.mdx`) ; expulsion par un tiers = mêmes dispatchs ; pas de `GUILD_MEMBER_ADD` à l'arrivée du bot | implémenté selon les docs et les hypothèses ; à confirmer (étapes 1 et 2 d'UR-002 non jouées, UR-025 points 5 et 7 sans réponse) | UR-002, UR-025 |
@@ -720,8 +746,7 @@ section suivante.
 - **M3-05 — commandes de test**, synchrones et sans barrière, qui pompent avant d'agir :
   `Disconnect(closeCode, client)` (close du serveur, destin de la session par `FateOf`),
   `RequestReconnect(client)` (op 7, session reprenable), `InvalidateSession(resumable, client)`
-  (op 9 ; session terminée si `resumable` est faux), tests de rejeu d'un event manqué et d'un
-  `RESUME` de session liée, 4000, 4008, 4009. Cible : un client nul vise toutes les sessions
+  (op 9 ; session terminée si `resumable` est faux) ; 4000, 4007, 4008, 4009. Cible : un client nul vise toutes les sessions
   prêtes ; sinon la session de ce client, reconnue par `ReferenceEquals(client.Token, jeton du fake)`
   puis `client.SessionId` ; un client d'un autre fake : `ArgumentException` ; aucune session
   visée : `InvalidOperationException`.
@@ -736,11 +761,9 @@ section suivante.
   Services ([`services.md`](services.md)). **M5-01** : `UseFakeDiscord` applique les règles du
   tableau des fabriques aux options NetCord, seams de temps compris ; rattachement d'un client du
   host à `WaitForReadyAsync` : M5-ADR-10.
-- **PAR-GW-06** : aligner `IDENTIFY`, `RESUME`, 4005 et la version sur l'amendement 09C de l'ADR 0009 ;
-  consignes dans « À implémenter (PAR-GW-06) », plus bas.
-- **Tests attendus**, en plus du cas nominal de chaque ligne de parité : M3-05, un envoi du client entre un `Disconnect` et la
-  remise du close est ignoré sans exception ; un `RESUME` d'une session liée depuis un second client
-  suit l'observation d'UR-039 (transfert), non l'hypothèse d'origine (op 9).
+- **Tests attendus**, en plus du cas nominal de chaque ligne de parité : M3-05, un envoi du client entre un
+  `Disconnect` et la remise du close est ignoré sans exception ; une commande ciblée sur un client dont la session
+  a été transférée agit sur la connexion qui l'a reprise (amendement 09C, « Conséquences »).
 - **Découpage de M3** : M3-01 (livré) absorbe les fabriques et les seams de temps ; M3-01B
   (livré) le journal ; M3-02 (livré) `GuildProjection` et `GUILD_CREATE` ; M3-03 la traduction, par domaine (M3-03A
   livré : salons, messages, réactions, pins, saisie, utilisateur ; M3-03B livré : guilde, départ du bot, membres,
@@ -750,85 +773,13 @@ section suivante.
   routes REST ; M3-07 les envois op 3, 4, 8 ; M3-08 (livré) `INTERACTION_CREATE` et
   `DispatchAsync` ; M3-09 les commandes texte (après M3-ADR-08B) ; M3-10 l'exposition du journal ; M3-11 `Dispatch`.
 
-### À implémenter (PAR-GW-06)
-
-Décision : [amendement 09C de l'ADR 0009](../adr/0009-gateway-fake.md#amendement-09c--protocole-de-session-observé-écarts-de-m3-01-départ-du-bot),
-points 1 et 3 à 9. Les points 2 et 10 à 15 sont livrés. Tout se passe dans `FakeGatewayServer`
-(`Identify`, `Resume`, l'aiguillage des opcodes, `DescribeBusyUnderLock`), `FakeWebSocketConnection`
-(`OpenAsync`), `FakeGatewaySession` et `GatewayCloseCodes`.
-
-1. **Version** (point 1). `OpenAsync` tient pour prises en charge `v` absent, `9` et `10`, et garde la
-   version sur la connexion ; `ReadyPayload.Version` la rend (10 si `v` est absent). Rien d'autre ne
-   dépend de la version. Toute autre valeur garde le close 4012 retenu (`_heldClose`). Le test
-   `Open_ApiVersion9_ClosesWith4012AndIgnoresTheIdentifySentMeanwhile` devient deux tests : la v9
-   par NetCord (`GatewayClientConfiguration.Version = ApiVersion.V9`, client prêt) et en brut (le `d`
-   de `READY` porte `v` = 9) ; une version refusée (`v=8`) garde le scénario du close retenu.
-2. **`IDENTIFY`** (points 3 et 4), dans cet ordre, le premier refus l'emporte :
-   1. `d` qui n'est pas un objet ⇒ 4001 (inchangé) ;
-   2. `shard` présent et non nul : s'il n'est pas un tableau de deux entiers (`TryGetInt32Strict`), ou
-      si `num_shards < 1`, ou si `shard_id` est hors de `[0, num_shards[` ⇒ **4010** dans les trois cas ;
-   3. `token` absent, nul ou d'un autre type que chaîne ⇒ **op 9 `d: false`**, sans close : la
-      connexion reste sans session et accepte un nouvel `IDENTIFY`. Décider d'après `ValueKind`, pas
-      d'après `GetStringOrNull` : une chaîne illisible (surrogate isolé) reste un jeton faux, en 4004
-      (test `Snapshot_CredentialWithALoneSurrogate_IsRefusedLikeAWrongOne`) ;
-   4. `token` chaîne différent du jeton du bot ⇒ 4004 ;
-   5. `intents`, intents privilégiés, `large_threshold`, 4011 : inchangés.
-3. **`RESUME` sur une connexion sans session** (points 5 et 6). `seq` non entier ⇒ 4001 (inchangé).
-   Jeton faux ou non chaîne, `session_id` absent ou inconnu, session terminée ⇒ op 9 `d: false`
-   (inchangé). Sinon la session est reprise, **qu'elle soit détachée ou liée** :
-   - si elle est liée à une autre connexion A, la délier d'abord (`A.Session` et `session.Connection`
-     nuls), **sans close ni frame sur A**, et marquer A « dépossédée » ;
-   - `BindUnderLock`, rejeu de `RetainedAfter(seq)`, puis `RESUMED`. La comparaison de `seq` au
-     dernier `s` et le close 4007 disparaissent : un `seq` trop grand ne rejoue rien.
-   - Le provider d'une session est celui de la connexion qui la tient : `FakeGatewaySession.Provider`
-     suit la liaison, pour que la règle « une session vivante par client et par shard » d'`Identify`
-     vise le bon client après un transfert.
-4. **Connexion dépossédée.** Elle se comporte comme une connexion sans session (op 1 ⇒ op 11 ; op 3,
-   4, 8, 31, 43 ⇒ 4003 ; `IDENTIFY` et `RESUME` traités), mais `DescribeBusyUnderLock` ne la compte
-   pas comme « poignée de main en cours » : son client ne sait rien du transfert et n'enverra rien.
-   La marque tombe au premier `IDENTIFY` ou `RESUME` reçu sur elle. L'op 9 tardif vu sur A (UR-039,
-   point 4) n'est pas imité.
-5. **`RESUME` sur une connexion liée** (point 7). L'aiguillage ne ferme plus en 4005 d'office : si le
-   jeton est bon et que `session_id` désigne la session **de cette connexion**, rejeu de
-   `RetainedAfter(seq)` puis `RESUMED`, sans changer la liaison. Dans les autres cas (autre session,
-   jeton faux), 4005 comme aujourd'hui. Un second `IDENTIFY` reste 4005.
-6. **4005** (point 8). `GatewayCloseCodes.FateOf` rend `End` pour 4005 ; XML docs de `FateOf` et de
-   `DiscordGatewayCloseCode.AlreadyAuthenticated` à corriger. Le test
-   `Message_SecondIdentify_ClosesWith4005ThenNetCordResumes` attend désormais que NetCord reçoive
-   op 9 à sa reprise, s'identifie de nouveau et change de `SessionId`.
-7. **4007** (point 9). Plus aucun chemin du protocole ne le produit ; `FateOf` le garde pour
-   `Disconnect` (M3-05). Le test `Resume_SequenceNeverSent_ClosesWith4007AndEndsTheSession` devient
-   « `RESUMED` sans rejeu, session vivante ».
-8. **Limite à écrire dans les remarques XML de `WaitForReadyAsync`** : après un transfert, les deux
-   clients nomment la même session, et la vérification suit la session, donc la connexion qui l'a
-   reprise. Test : un second client du même fake appelle `ResumeAsync(sessionId, sequence)` ; il reçoit
-   les dispatchs suivants, le premier n'en reçoit plus, `FlushAsync` rend la main.
-9. **Documentation, dans la même tâche.** Réécrire en place « `IDENTIFY` », « `RESUME` », « Autres
-   messages », « Close codes » et la ligne `v` de « Connexion en mémoire » ; retirer de « Écarts entre
-   le code et l'ADR 0009 » les lignes que l'amendement 09C a faites décisions (les six premières,
-   « Départ du bot », « `GUILD_UPDATE` ») et la phrase qui les annonce ; dans « Hypothèses et
-   observations », remplacer « à aligner » par « conforme » et y verser le tableau ci-dessous. Tests
-   et lignes de parité (`op 2`, `op 6`, `op 9`, `RESUMED`, `4001`, `4004`, `4005`, `4007`, `4010`,
-   `4012`, `4013`) citent UR-039 ; `4007` porte « par commande seulement ».
-
-Ce que ces consignes supposent sans l'avoir observé :
-
-| Point | Statut | Renvoi |
-| --- | --- | --- |
-| `token` absent ou nul traité comme un `token` non chaîne (op 9) ; seul un nombre a été essayé | hypothèse : à confirmer | UR-039 (12), MP-UR039B 12.c |
-| tout `shard` mal formé ⇒ 4010 ; seule une chaîne a été essayée | hypothèse : à confirmer | UR-039 (12), MP-UR039B 12.d |
-| jeton (4004) contrôlé avant `intents` (4013) ; 4004 jamais vu, masqué par le shard | hypothèse : à confirmer | UR-039 (1), MP-UR039B 1.d, 1.e |
-| `shard` contrôlé avant le type de `token` | hypothèse (ordre vu : shard avant jeton faux) | UR-039 (1, 12) |
-| `intents` non nombre ⇒ 4001 ; `seq` non entier ⇒ 4001 | hypothèse, inchangée | UR-039 (12), MP-UR039B |
-| `RESUME` d'une autre session, ou avec un jeton faux, sur une connexion liée ⇒ 4005 | hypothèse, non essayé | UR-039 (10) |
-| connexion dépossédée : aucune frame, messages traités comme avant `IDENTIFY` | observé pour l'absence de dispatch ; le reste est une hypothèse | UR-039 (4), MP-UR039B 4.d |
-| `v` autre que 9 et 10 ⇒ 4012 sans `HELLO` | documenté pour le code, forme non observée | UR-039 (13) |
-
 ## Tests
 
 `tests/Enx.NetCord.Testing.Tests/Gateway/` : `FakeWebSocketConnectionTests`,
 `GatewayHandshakeTests` (dont la garde « dispose sans `CloseAsync` » et un handler de `Ready`
-qui enchaîne des appels REST), `GatewayCloseCodeTests`, `GatewayPumpTests`, `GatewayPumpFailureTests`,
+qui enchaîne des appels REST), `GatewayCloseCodeTests`, `GatewaySessionProtocolTests` (protocole observé d'UR-039 :
+v9, ordre des refus d'`IDENTIFY`, `token` non chaîne, `RESUME` d'une session détachée, liée ailleurs ou liée ici,
+connexion dépossédée et barrière ; chaque cas extrapolé y est marqué « hypothesis »), `GatewayPumpTests`, `GatewayPumpFailureTests`,
 `GatewayBarrierTests`, `GatewayConfigurationTests` (garde de dérive), `GatewayOptionsTests`,
 `CreateGatewayClientTests`, `ShardedGatewayClientTests`, `GuildCreateTests` (initiaux, forme brute
 observée, arrivée du bot, intents, `GUILD_PRESENCES` et `large_threshold`, rejeu, shards),

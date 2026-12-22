@@ -72,11 +72,31 @@ public sealed class FakeWebSocketConnectionTests
         Assert.Equal(1_234, hello!.RootElement.GetProperty("d").GetProperty("heartbeat_interval").GetInt64());
     }
 
-    [Fact, Parity("4012")]
-    public async Task OpenAsync_Version9_ClosesWith4012WithoutHello()
+    [Theory, Parity("READY"), Parity("HELLO")]
+    [InlineData("wss://fake.discord.test/?v=9&encoding=json", 9)] // observed (UR-039, step 13; UR-073)
+    [InlineData("wss://fake.discord.test/?v=10&encoding=json", 10)]
+    [InlineData("wss://fake.discord.test/?encoding=json", 10)]
+    public async Task OpenAsync_SupportedVersion_SendsHelloThenReadyWithThatVersion(string uri, int expected)
     {
         await using var discord = FakeDiscord.Create();
-        using var connection = await GatewayTestSupport.OpenAsync(discord, new Uri("wss://fake.discord.test/?v=9&encoding=json"));
+        using var connection = await GatewayTestSupport.OpenAsync(discord, new Uri(uri));
+        using var hello = await GatewayTestSupport.ReceiveAsync(connection);
+
+        await GatewayTestSupport.IdentifyAsync(connection, discord);
+        using var ready = await GatewayTestSupport.ReceiveAsync(connection);
+
+        Assert.Equal(10, GatewayTestSupport.Opcode(hello!));
+        Assert.Equal(expected, ready!.RootElement.GetProperty("d").GetProperty("v").GetInt32());
+    }
+
+    [Theory, Parity("4012")]
+    [InlineData("8")]
+    [InlineData("11")]
+    [InlineData("nine")]
+    public async Task OpenAsync_UnsupportedVersion_ClosesWith4012WithoutHello(string version)
+    {
+        await using var discord = FakeDiscord.Create();
+        using var connection = await GatewayTestSupport.OpenAsync(discord, new Uri($"wss://fake.discord.test/?v={version}&encoding=json"));
 
         // Sent while the close is queued: ignored, without exception (ADR 0009, § 1).
         await GatewayTestSupport.IdentifyAsync(connection, discord);

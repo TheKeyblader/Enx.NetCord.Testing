@@ -153,6 +153,10 @@ Pièges et conventions de test :
   mémoire ») ; `MaxConcurrency` explicite < nombre de shards = 5 s réelles par lot (« Fabriques »).
 - Un client d'un autre fake ⇒ `ArgumentException` (reconnu par l'**instance** de son jeton).
 - `session_id` est déterministe (numéro d'ordre de la session) : on peut l'asserter.
+- **`RESUME` d'une session vivante** : il la **transfère** (`gateway.md`, « `RESUME` »). `second.ResumeAsync(first.SessionId!,
+  seq)` fait perdre les events au premier client, que `WaitForReadyAsync(first)` dit pourtant prêt (la vérification suit la
+  session) : asserter ce que chacun reçoit, ou le `ConnectionNumber` des frames du journal. Un `RESUME` écrit à la main :
+  `GatewayTestSupport.ResumeAsync` / `ResumeJson`.
 - **`s` après la poignée de main** : avec `GUILDS` (inclus dans les intents par défaut de NetCord),
   chaque guilde du bot sur le shard ajoute un `GUILD_CREATE` après `READY` (`s` 2, 3…). Un test qui
   compte les dispatchs lit `client.SequenceNumber` après `WaitForReadyAsync` comme point de départ,
@@ -189,6 +193,6 @@ Pièges et conventions de test :
 ## 5. Parité
 
 `docs/parity/gateway.md` : ligne de l'event → `Fake`, `Tests`, `Notes` (champs non modélisés),
-puis recalculer la ligne « Progression ». Les hypothèses de protocole d'UR-039 restent 🟡
-« à confirmer (UR-039) » tant qu'elles ne sont pas alignées (tableau « Hypothèses et
-observations » de `gateway.md`).
+puis recalculer la ligne « Progression ». Le protocole de session suit l'observé d'UR-039 ; ce qui
+l'étend sans avoir été vu reste « à confirmer » (tableau « Hypothèses et observations » de
+`gateway.md`), porté par **une** ligne de la matrice, que les autres citent.
