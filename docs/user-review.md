@@ -454,7 +454,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   6. Timeout au-delà de 28 jours ⇒ `50035` avec un code de champ **inventé**
      `GUILD_MEMBER_TIMEOUT_TOO_LONG` ; date illisible (non ISO 8601, ex. `12/25/2026`) ⇒
      `DATE_TYPE_PARSE` (code partagé avec le `before` des pins, UR-017).
-  7. `mute`/`deaf`/`channel_id` acceptés hors vocal (Discord : 400, `40032` ?), faute de voice states.
+  7. `mute`/`deaf`/`channel_id` acceptés hors vocal (Discord : 400, `40032` ?) : la route ne consulte pas encore l'état vocal de M3-07 (M1-REST-07C).
   8. `search` trié par ID d'utilisateur croissant (Discord : pertinence, non documenté).
 - **Procédure** (G1, bot avec `MANAGE_ROLES`, `KICK_MEMBERS`, `MODERATE_MEMBERS`, `MANAGE_NICKNAMES`) :
   1. `GET /guilds/$G1/members/1` (inexistant), puis `GET /guilds/$G1/members/<utilisateur réel non membre>`.
