@@ -127,9 +127,9 @@ public sealed class FakeDiscordInteractions
     /// </para>
     /// <para>
     /// The installations that authorize the click are the message's, whoever clicks: those of the interaction that created it, or the guild
-    /// installation of its channel for any other message. The guild installation no longer counts once the bot has left the guild; the
-    /// click is refused when none is left. <see cref="InteractionRequest.WithUserInstall"/> does not apply: call it on the request that created
-    /// the message.
+    /// installation of its channel for any other message. The guild installation only counts while the application is installed in the guild (it
+    /// ends when the bot leaves); the click is refused when none is left. <see cref="InteractionRequest.WithUserInstall"/> does not apply: call
+    /// it on the request that created the message.
     /// </para>
     /// <para>
     /// The fake keeps the components of every message, whichever way it was written (a seeded message gets them from
@@ -254,8 +254,9 @@ public sealed class FakeDiscordInteractions
     /// The user who opened the modal submits it, in the same channel and with the same locale (unless <see cref="ModalSubmitRequest.WithLocale"/>
     /// says otherwise); the fields are the modal's, checked against the <c>With…</c> calls at execution. When a component opened the modal, its
     /// message is sent too, and the bot may update it. The modal may be submitted again, as a user does after a failed submission. The submission
-    /// is authorized by the installations of the interaction that opened the modal, without the guild one once the bot has left the guild; it is
-    /// refused when none is left, and <see cref="ModalSubmitRequest.WithUserInstall"/> does not apply.
+    /// is authorized by the installations of the interaction that opened the modal; the guild one only counts while the application is installed in
+    /// the guild (it ends when the bot leaves). The submission is refused when none is left, and
+    /// <see cref="ModalSubmitRequest.WithUserInstall"/> does not apply.
     /// </remarks>
     /// <param name="opened">The result of the interaction that answered with the modal.</param>
     /// <returns>A request to fill and execute.</returns>

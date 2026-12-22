@@ -892,8 +892,8 @@ guild)` (`State/FakeDiscordState.ComponentInteractions.cs`), dans cet ordre :
 
 1. clés héritées : pour un composant, `message.Interaction?.Metadata.Owners` (valeur figée à la création du
    message, M2-15), sinon, pour un message sans champ d'interaction (route de salon, seed), `GuildInstall` = la
-   guilde du salon si l'application y est installée à l'instant du clic, ou `0` dans le DM du bot, et rien dans un group DM ; pour un modal affiché, `Owners` de
-   l'interaction d'origine (`OpenedInteractionId`) ;
+   guilde du salon si l'application y est installée à l'instant du clic, ou `0` dans le DM du bot, et rien dans un
+   group DM ; pour un modal affiché, `Owners` de l'interaction d'origine (`OpenedInteractionId`) ;
 2. réduction : dans un salon de guilde où l'application **n'est pas installée à cet instant**, `GuildInstall` devient
    `null` (`guild.RemoveMember(discord.ApplicationId)` est public et met fin à l'installation, même quand elle avait
    précédé le bot). La clé `"0"` du DM du bot et `UserInstall` ne sont jamais retirés ; aucune clé n'est ajoutée : un
@@ -910,8 +910,8 @@ guild)` (`State/FakeDiscordState.ComponentInteractions.cs`), dans cet ordre :
 `Context` vient du salon dans les deux cas (0, 1 ou 2), pas de l'interaction d'origine. `Owners` de la nouvelle
 interaction sont les clés réduites. Invariant, pour toute interaction : aucune `InteractionSnapshot` n'a
 `GuildInstall` = une guilde où l'application n'était pas installée à sa création. Il ne dit rien de l'adhésion du bot,
-que « Permissions » teste (`TryGetValue`) au lieu de la supposer. Les clés du **message** et de l'interaction d'origine ne sont pas réécrites
-(`interaction_metadata` reste figé).
+que « Permissions » teste (`TryGetValue`) au lieu de la supposer. Les clés du **message** et de l'interaction
+d'origine ne sont pas réécrites (`interaction_metadata` reste figé).
 
 `interaction_metadata.authorizing_integration_owners` d'un message (et de son
 `triggering_interaction_metadata`) porte les clés écrites de l'interaction qui l'a créé
@@ -928,9 +928,10 @@ payload, sur tous les chemins qui montrent le message (callback, routes à jeton
 - **Voie Gateway** : le fait `InteractionCreated` de voie `Gateway` devient `INTERACTION_CREATE` même si le bot n'est
   pas membre de la guilde (le filtre d'adhésion de [`gateway.md`](gateway.md) ne s'y applique pas) ; shard de
   `guild_id` s'il est présent, sinon 0. **M5-02** : rien de propre.
-- **Messages d'une guilde sans le bot**, application installée ou non : rien de propre dans `Gateway/`. Un message public y est un fait de
-  guilde, que le filtre d'adhésion écarte ; un éphémère est traduit sans guilde (amendement 07B, § 2) et passe
-  donc au bot sous `DIRECT_MESSAGES`, comme tout éphémère ([`gateway.md`](gateway.md), « Messages »).
+- **Messages d'une guilde sans le bot**, application installée ou non : rien de propre dans `Gateway/`. Un
+  message public y est un fait de guilde, que le filtre d'adhésion écarte ; un éphémère est traduit sans guilde
+  (amendement 07B, § 2) et passe donc au bot sous `DIRECT_MESSAGES`, comme tout éphémère
+  ([`gateway.md`](gateway.md), « Messages »).
 - Harnais Services : `bot.ExecuteAsync(request)` reçoit la requête avec son drapeau
   ([`services.md`](services.md)) ; dans une guilde sans le bot, application installée ou non, `Context.Guild` vaut
   `null`.
