@@ -23,4 +23,20 @@ public sealed class SeededMessageOptions
 
     /// <summary>Gets whether the message has the <c>IS_COMPONENTS_V2</c> flag: it then needs components and an empty content.</summary>
     public bool ComponentsV2 { get; init; }
+
+    /// <summary>Gets the ID of the message of the same channel this message replies to; <see langword="null"/> when it is not a reply.</summary>
+    /// <remarks>
+    /// The message gets the type <c>REPLY</c> (19) and references its target, which must exist in the channel and not be
+    /// ephemeral. Deleting the target afterwards leaves the reply and its reference; only <c>referenced_message</c> becomes
+    /// <see langword="null"/>.
+    /// </remarks>
+    public ulong? ReplyTo { get; init; }
+
+    /// <summary>Gets whether a reply notifies the author of the replied-to message, who is then among its mentions; <see langword="true"/> by default.</summary>
+    /// <remarks>
+    /// Without <see cref="ReplyTo"/> it has no effect. When <see langword="false"/>, that author is mentioned only if the
+    /// content names them. The choice is not kept: a later edit of the content of the reply rebuilds its mentions with the
+    /// ping, as long as the replied-to message exists, unless that edit turns it off through its allowed mentions.
+    /// </remarks>
+    public bool MentionRepliedUser { get; init; } = true;
 }

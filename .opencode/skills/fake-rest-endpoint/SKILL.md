@@ -255,6 +255,10 @@ champs et ordre : [`rest-validation.md`](../../../docs/technical/rest-validation
 - Dans un salon (poignées de messages : texte, voix, DM), les gestes d'un autre utilisateur sont `Reaction`, `Pin`,
   `Typing`, `EditMessage`, `DeleteMessage` et `RemoveReaction` ; un nouveau geste s'ajoute aux **trois** poignées.
   Un geste qui écrit au nom d'un utilisateur passe par `UnwrapInChannel` (message propre au salon privé sans le bot).
+- La réponse d'un tiers est une option de création, pas un geste : `channel.Message("x", author, options: new() {
+  ReplyTo = id, MentionRepliedUser = false })`. Un test qui met en scène une réponse passe par elle ;
+  `State.CreateMessage(StateCaller.Fixture, …)` ne reste que pour ce que le seed n'expose pas (`fail_if_not_exists:
+  false`, forward). Un refus d'état dont le message cite le salon se traduit dans `SeedGuard`, avant `Unwrap`.
 - Une route idempotente qui ne fait rien ne suffit pas à un geste : le geste lève quand l'opération rend `false`
   (`RemoveReaction`), un test qui le demande a une erreur.
 - Une règle qui ne vaut que pour la route se garde sur l'appelant (« un bot ne s'expulse pas », « un bot ne se met

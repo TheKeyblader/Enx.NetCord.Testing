@@ -32,7 +32,7 @@ public sealed class SeededDMChannel
     /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
     /// <returns>The message ID.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> or <see cref="SeededMessageOptions.ReplyTo"/> is zero.</exception>
     /// <exception cref="ArgumentException">
     /// The components of <paramref name="options"/> are not a structure Discord accepts, contain <see langword="null"/> or cannot be written by NetCord,
     /// the author is not the bot, or <see cref="SeededMessageOptions.ComponentsV2"/> is set with a content or without components.
@@ -40,7 +40,8 @@ public sealed class SeededDMChannel
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
     /// The channel no longer exists (the bot left the group), the author is unknown or is not a participant of the channel, the ID was already assigned,
-    /// or the channel already has 250 pinned messages.
+    /// the channel already has 250 pinned messages, or the replied-to message is not a message of this channel (unknown, deleted, ephemeral,
+    /// or of another channel). Nothing is written.
     /// </exception>
     public ulong Message(string content, ulong authorId, ulong? id = null, SeededMessageOptions? options = null)
         => SeedGuard.CreateMessage(_fake, Id, content, authorId, id, options);
