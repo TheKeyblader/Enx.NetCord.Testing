@@ -878,8 +878,8 @@ Tenus pour tout appelant, seed compris.
    de nom.
 6. **Seuls les participants agissent.** `MayActIn(channel, userId)` : vrai pour tout utilisateur dans un
    salon de guilde ; dans un salon privé, pour un destinataire actuel, ou pour le bot s'il en fait partie.
-   `CreateMessage`, `AddReaction` et `PinMessage` le contrôlent (`NotChannelRecipient`). Les messages d'une
-   interaction n'y passent pas.
+   `CreateMessage`, `AddReaction`, `PinMessage` et `TriggerTyping` le contrôlent (`NotChannelRecipient`). Les
+   messages d'une interaction n'y passent pas.
 
 | Faute | Dans l'état | Par REST | Au seed |
 | --- | --- | --- | --- |
@@ -1522,8 +1522,8 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   (la même réaction du même type ne change rien), puis `MaxReactions` pour un 21ᵉ emoji
   (`MaxDistinctReactions` = 20) ; `ReactionAdded`. `RemoveReaction`, `ClearEmojiReactions` et `ClearReactions`
   sont idempotents : sans rien à retirer ils rendent `false` et ne publient aucun fait (UR-014).
-  `RemoveReaction` ne cherche pas l'utilisateur et ne retire qu'une réaction normale. Le seed ajoute des
-  réactions normales ou `burst`.
+  `RemoveReaction` ne cherche pas l'utilisateur et retire une réaction d'un seul type, normale sauf `burst`
+  (les routes ne passent que la normale). Le seed ajoute et retire des réactions des deux types.
 - **Pins.** `PinMessage(caller, channelId, messageId, userId)` : message (et salon), type (seuls 0 et 19
   s'épinglent, sinon `CannotExecuteOnSystemMessage`), `UnknownUser`, `NotChannelRecipient`, déjà épinglé
   (rend `false`, rien d'écrit, aucun message système, aucun ID), `MaxPins` (250, `MaxPinsPerChannel`). Un
@@ -1538,8 +1538,8 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   comme `TriggerTyping`, il ne regarde pas `IsMessageable` : une catégorie, un forum ou un media rend une page
   vide (observé pour les deux premiers, UR-017).
 - **Saisie.** `TriggerTyping(caller, channelId, userId)` (`FakeDiscordState.Typing.cs`) : accès au salon, puis
-  `UnknownUser`, puis un `TypingStarted` par appel, sur tout type de salon (204 observé sur une catégorie et un
-  forum, UR-017 ; le fait publié là est une hypothèse). Rien n'est stocké.
+  `UnknownUser`, puis `NotChannelRecipient` (salon privé), puis un `TypingStarted` par appel, sur tout type de salon
+  (204 observé sur une catégorie et un forum, UR-017 ; le fait publié là est une hypothèse). Rien n'est stocké.
 - **`pinned_at`** (`NextPinTime`) : l'horloge tronquée à la seconde, et au moins une seconde après le pin le
   plus récent du salon ; strictement croissant dans un salon, que le pin vienne du seed ou du REST. Il ne dépend
   pas de l'ID du message : un message ancien peut être épinglé maintenant. NetCord pagine par `before` écrit à
@@ -1916,6 +1916,10 @@ ADR 0013 et 0014.
 | `Message(content, authorId, id, options)` (trois poignées de messages) | `CreateMessage` | `MessageCreated` (+ `ChannelPinsUpdated` si `Pinned`) | `ArgumentException` : composants refusés, auteur autre que le bot avec composants (« Composants d'un message seedé ») ; `InvalidOperationException` : salon ou auteur inconnu, ID attribué, 250 pins, participant d'un salon privé |
 | `Reaction(messageId, emoji, userId, burst)` | `AddReaction` | `ReactionAdded` | `ArgumentException` : emoji ni unicode ni `name:id` ; message ou utilisateur inconnu, 20 emojis |
 | `Pin(messageId, userId)` | `PinMessage` | `MessageEdited`, `ChannelPinsUpdated`, `MessageCreated` (type 6) | message ou utilisateur inconnu, type qui ne s'épingle pas, 250 pins, participant d'un salon privé |
+| `Typing(userId)` | `TriggerTyping` | `TypingStarted`, à chaque appel | salon ou utilisateur inconnu, non-participant d'un salon privé |
+| `EditMessage(messageId, content)` | `EditMessage` | `MessageEdited`, à chaque appel | message inconnu, message qui resterait vide, contenu donné à un message Components V2 |
+| `DeleteMessage(messageId)` | `DeleteMessage` | `MessageDeleted` | message inconnu (déjà supprimé, éphémère), type qui ne se supprime pas |
+| `RemoveReaction(messageId, emoji, userId, burst)` | `RemoveReaction` | `ReactionRemoved` | `ArgumentException` : emoji ni unicode ni `name:id` ; message inconnu, réaction que l'utilisateur n'a pas |
 
 Messages d'exception propres au seed (`SeedGuard` ; ceux des composants, d'`ArgumentException`, sont dans « Composants d'un message seedé ») :
 
@@ -1933,7 +1937,10 @@ Messages d'exception propres au seed (`SeedGuard` ; ceux des composants, d'`Argu
 | permissions de commande : commande, rôle, salon inconnus | messages du tableau de « Permissions de commande posées par le seed » (`SeedGuard.SetCommandPermissions`) |
 | adhésion d'un banni | « User {id} is banned from the guild and cannot be added until the ban is lifted through REST. » |
 | 251ᵉ pin | « Channel {id} already has 250 pinned messages. » |
-| message système épinglé | « Message {id} is a system message: this action does not apply to it. » |
+| message système épinglé ou supprimé | « Message {id} is a system message: this action does not apply to it. » |
+| édition qui laisserait le message vide | « Message {id} would be left empty: a message keeps a content, an embed, an attachment or a component. » |
+| contenu donné à un message Components V2 | « Message {id} is a Components V2 message: it shows only its components and cannot be given a content. » |
+| retrait d'une réaction que l'utilisateur n'a pas | « User {userId} has no reaction {emoji} on message {messageId}. » (« no super reaction » quand `burst` ; `{emoji}` : l'argument tel que reçu) |
 | non participant d'un salon privé avec le bot | « The user is not a participant of private channel {id}: only the bot and the recipients of a DM or group DM write or react in it. » |
 | non participant d'un salon privé sans le bot (le bot compris) | « The user is not a participant of private channel {id}: the bot is not part of this channel, only its participants write, react or pin in it. » |
 | DM entre un utilisateur et lui-même (`ArgumentException`) | « A DM is between two different users. » |
@@ -1942,7 +1949,7 @@ Messages d'exception propres au seed (`SeedGuard` ; ceux des composants, d'`Argu
 | group DM sans le bot : liste vide ou de plus de dix (`ArgumentException`) | « A group DM without the bot has between 1 and 10 participants. » |
 | group DM sans le bot qui liste le bot (`ArgumentException`) | « The bot is not part of this group DM: it cannot be one of its recipients. » |
 
-`SeedGuard.CreateMessage`, `AddReaction` et `PinMessage` passent leur résultat à `UnwrapInChannel`, qui traite un
+`SeedGuard.CreateMessage`, `AddReaction`, `PinMessage` et `TriggerTyping` passent leur résultat à `UnwrapInChannel`, qui traite un
 `NotChannelRecipient` d'un salon `BotAbsent` (`FindChannel(ResourceId)`, `ResourceId` étant l'ID du salon) avant
 `Unwrap` ; `Unwrap` et `Describe` ne voient pas l'état. La poignée d'un salon sans le bot s'emploie comme celle du DM
 du bot (`SeededDMChannel`, aucun membre propre), et `discord.Interactions` reçoit son `Id`.
@@ -1963,10 +1970,11 @@ Les refus propres au propriétaire (bannir, retirer) ne se distinguent que par `
 
 **Hors du seed** : désinstaller l'application, lever un ban, bannir en lot, purger des messages, une date de pin explicite, dépingler au
 nom d'un tiers, le retrait en lot, un transfert de propriété, `nicks`, l'icône d'un group DM, l'ajout ou le
-retrait d'un destinataire, la fermeture d'un salon privé sans le bot, l'option « DM refusé » d'un utilisateur ; l'édition par
-son auteur, la suppression d'un message, la saisie et le retrait d'une réaction d'un tiers tant que M1-06C n'est pas
-livrée (« À implémenter (M1-06C) », plus bas) ; d'un membre, `mute` et `deaf`, l'avatar et la bannière de guilde,
-`flags`, `pending`, `premium_since`, une raison d'audit et un instant de timeout explicite.
+retrait d'un destinataire, la fermeture d'un salon privé sans le bot, l'option « DM refusé » d'un utilisateur ; d'un
+membre, `mute` et `deaf`, l'avatar et la bannière de guilde, `flags`, `pending`, `premium_since`, une raison d'audit et un
+instant de timeout explicite. L'amendement 04G écarte aussi : renommer ou supprimer un emoji ou un sticker, modifier ou
+supprimer un salon, un rôle ou la guilde, vider l'ensemble des réactions ou des messages, le profil d'un tiers, et pour
+`EditMessage` un acteur ou d'autres champs que le contenu.
 
 ### Composants d'un message seedé
 
@@ -2054,16 +2062,12 @@ poignées, `Pinned` avec composants, détachement), `Facade/SeedMessageComponent
 `Interactions/ComponentInteractionTests` et `ComponentCallbackTests` prennent désormais un bouton seedé là où
 un message sans composant était cliqué.
 
-### À implémenter (M1-06C) : gestes d'un tiers dans un salon
+### Gestes d'un tiers dans un salon
 
 Décision : [amendement 04G de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04g--gestes-dun-tiers-dans-un-salon)
-(statut « Proposé », forme de l'API à valider par le point utilisateur de M1-ADR-04G). Rien n'est livré. Quatre gestes,
-sur les trois poignées qui portent des messages (`SeededTextChannel`, `SeededVoiceChannel`, `SeededDMChannel`), chacun
-une ligne qui délègue à `SeedGuard`, comme `Reaction` et `Pin`.
-
-**Surface publique** (signatures et XML doc résumée dans l'amendement ; la XML doc livrée ajoute `ArgumentNullException`,
-`ObjectDisposedException` et « Nothing is written » sur un refus ; celle de `SeededDMChannel` dit « the bot or a
-recipient » pour `userId`, comme ses voisines) :
+(statut « Proposé », forme de l'API à valider, UR-120). Quatre gestes, sur les trois poignées qui portent des messages
+(`SeededTextChannel`, `SeededVoiceChannel`, `SeededDMChannel`), chacun une ligne qui délègue à `SeedGuard`, comme
+`Reaction` et `Pin` :
 
 ```csharp
 public void Typing(ulong userId);
@@ -2080,22 +2084,22 @@ d'état avec `StateCaller.Fixture`, refus traduit), sans retour.
 | `TriggerTyping(fake, channelId, userId)` | aucun | `TriggerTyping(Fixture, channelId, userId)` |
 | `EditMessage(fake, channelId, messageId, content)` | `ArgumentNullException.ThrowIfNull(content)` | `EditMessage(Fixture, new EditMessageInput(channelId, messageId, ChangeContent: true, Content: content))` : rien d'autre n'est renseigné, donc ni embeds, ni pièces, ni composants, ni drapeaux, et `AllowedMentions` nul (mentions reconstruites avec les permissions par défaut, comme le dit `message.mdx` pour une édition sans `allowed_mentions`) |
 | `DeleteMessage(fake, channelId, messageId)` | aucun | `DeleteMessage(Fixture, channelId, messageId)` (le snapshot rendu est ignoré) |
-| `RemoveReaction(fake, channelId, messageId, emoji, userId, burst)` | `ArgumentNullException.ThrowIfNull(emoji)`, puis `ReactionEmoji.TryParse` : même `ArgumentException` et même texte que `AddReaction` | `RemoveReaction(Fixture, channelId, messageId, parsed, userId, burst)` |
+| `RemoveReaction(fake, channelId, messageId, emoji, userId, burst)` | `SeedGuard.ReadEmoji`, partagé avec `AddReaction` : `ArgumentNullException`, puis `ReactionEmoji.TryParse` ⇒ `ArgumentException` | `RemoveReaction(Fixture, channelId, messageId, parsed, userId, burst)` |
 
 Comme `Message`, `EditMessage` ne borne pas la longueur du contenu : c'est la validation de la route qui la juge.
 
-**Changements d'état** (deux, sans effet par REST ; aucun fait, aucun `StateFailureKind` de plus) :
+**Ce que l'état fait pour eux** (aucun effet par REST, aucun fait ni `StateFailureKind` propre) :
 
-- `TriggerTyping` (`FakeDiscordState.Typing.cs`) : après `UnknownUser`, `!MayActIn(channel, userId)` ⇒
-  `NotChannelRecipient` (ID du salon), comme `AddReaction` et `PinMessage`. La route ne passe que le bot, que `MayActIn`
-  accepte partout où la route arrive : le seul salon où il le refuse, un salon privé sans le bot (amendement 14B de
-  l'ADR 0014, M2-13G), répond 403 `50001` dès l'accès. Ordre : accès au salon, `UnknownUser`, `NotChannelRecipient`,
-  puis le fait ; aucun contrôle du type de salon.
-- `RemoveReaction` (`FakeDiscordState.Reactions.cs`) : un paramètre `bool burst = false` en dernier, comme `AddReaction`.
-  Il choisit `BurstUserIds` ou `NormalUserIds` et se reporte dans `ReactionRemoved.Burst` ; les deux routes ne le passent
-  pas. `ReactionDispatches.RemoveOf` rend déjà `burst` et `type` depuis le fait : rien à changer dans `Gateway/`.
+- `TriggerTyping` (`FakeDiscordState.Typing.cs`) : accès au salon, `UnknownUser`, puis `!MayActIn(channel, userId)` ⇒
+  `NotChannelRecipient` (ID du salon), comme `AddReaction` et `PinMessage`, puis le fait ; aucun contrôle du type de salon.
+  La route ne passe que le bot, que `MayActIn` accepte partout où la route arrive : le seul salon où il le refuse, un
+  salon privé sans le bot, répond 403 `50001` dès l'accès.
+- `RemoveReaction` (`FakeDiscordState.Reactions.cs`) : `bool burst = false` en dernier, comme `AddReaction`, choisit
+  `BurstUserIds` ou `NormalUserIds` et se reporte dans `ReactionRemoved.Burst` ; les deux routes ne le passent pas.
+  `ReactionDispatches.RemoveOf` en tire `burst` et `type`. L'opération ne contrôle pas la participation : dans un salon
+  privé sans le bot, le retrait d'une réaction du bot tombe sur le refus « n'a pas cette réaction ».
 
-`EditMessage` et `DeleteMessage` ne changent pas : avec `Fixture`, l'opération ne compare pas l'auteur au bot
+`EditMessage` et `DeleteMessage` sont ceux des routes : avec `Fixture`, l'opération ne compare pas l'auteur au bot
 (`CannotEditOtherAuthor`) et ne refuse pas le message d'autrui en DM (`CannotExecuteInDm`). C'est ce qui fait du geste
 celui de l'auteur, ou d'un modérateur pour la suppression.
 
@@ -2107,17 +2111,17 @@ celui de l'auteur, ou d'un modérateur pour la suppression.
 | `Typing` | `UnknownUser` | description générique |
 | `Typing` | `NotChannelRecipient` | description générique (« … write or react in it. ») |
 | `EditMessage`, `DeleteMessage`, `RemoveReaction` | `UnknownMessage` (absent, déjà supprimé, d'un autre salon, éphémère) | description générique |
-| `EditMessage` | `EmptyMessage` : contenu vide et rien d'autre à montrer (un message seedé par un tiers n'a que son contenu) | « Message {id} would be left empty: a message keeps a content, an embed, an attachment or a component. », à ajouter à `Describe` |
-| `EditMessage` | `InvalidMessageComponents` : contenu non vide sur un message `IS_COMPONENTS_V2` (seul cas atteignable, l'entrée n'ayant ni composants ni drapeaux) | « Message {id} is a Components V2 message: it shows only its components and cannot be given a content. », par un `switch` sur `Failure.Kind` avant `Unwrap`, comme `SetCommandPermissions` |
+| `EditMessage` | `EmptyMessage` : contenu vide et rien d'autre à montrer (un message seedé par un tiers n'a que son contenu) | « Message {id} would be left empty: a message keeps a content, an embed, an attachment or a component. » (`SeedGuard.Describe`) |
+| `EditMessage` | `InvalidMessageComponents` : contenu non vide sur un message `IS_COMPONENTS_V2` (seul cas atteignable, l'entrée n'ayant ni composants ni drapeaux) | « Message {id} is a Components V2 message: it shows only its components and cannot be given a content. » (testé sur `Failure.Kind` avant `Unwrap`) |
 | `DeleteMessage` | `CannotExecuteOnSystemMessage` (types 1 à 5 et 21, `IsDeletableMessageType`) | description générique |
 | `RemoveReaction` | l'utilisateur n'a pas cette réaction de ce type sur le message (jamais posée, déjà retirée, autre type, utilisateur inconnu du fake) | « User {userId} has no reaction {emoji} on message {messageId}. », « no super reaction » quand `burst` ; `{emoji}` est l'argument tel que reçu |
 
-Pour une réaction absente, l'opération rend un succès sans fait (`false`, pas un `StateFailure`) :
-`SeedGuard.RemoveReaction` teste cette valeur et lève lui-même. Le seed ne résout pas l'emoji personnalisé (pas de refus « emoji inconnu du fake ») :
-l'opération cherche la réaction posée par l'égalité de `ReactionEmoji` (ID seul pour un emoji personnalisé, aujourd'hui
-comme après M4-REST-04A) ; le nom écrit dans `name:id` ne compte donc pas.
+Un participant refusé dans un salon privé sans le bot reçoit le message propre de `UnwrapInChannel` (`Typing`). Une
+réaction absente n'est pas un `StateFailure` : l'opération rend un succès sans fait (`false`), que
+`SeedGuard.RemoveReaction` transforme en refus. L'emoji personnalisé n'est pas résolu : la réaction se cherche par
+l'égalité de `ReactionEmoji` (l'ID seul), le nom écrit dans `name:id` ne compte pas.
 
-**Ce que les gestes font, par l'opération existante** (à couvrir par les tests, sans rien ajouter à l'état) :
+**Ce que font les gestes** :
 
 - `Typing` : rien n'est stocké, un `TypingStarted` par appel (deux appels, deux faits), `Timestamp` = l'horloge,
   `Member` = l'adhésion de l'utilisateur à cet instant (`null` en salon privé ou pour un non-membre, qu'un salon de
@@ -2133,57 +2137,15 @@ comme après M4-REST-04A) ; le nom écrit dans `name:id` ne compte donc pas.
   réponse non éphémère d'une interaction est permis : la route à jeton `@original` rend ensuite `10008`.
 - `RemoveReaction` : la réaction disparaît du message quand son dernier utilisateur part (`IsEmpty`) ; un
   `ReactionRemoved`. Un utilisateur retiré de la guilde garde ses réactions, donc peut encore les perdre par le seed.
-- Guilde sans le bot : les quatre gestes passent (`Fixture`), et rien n'est dispatché au bot (filtre d'adhésion).
+- Guilde sans le bot, salon privé sans le bot : les quatre gestes passent (`Fixture` ; dans un salon privé, pour ses
+  destinataires), et rien n'est dispatché au bot.
 
-**Tableau de « Seed » à compléter à la livraison** : quatre lignes, à la suite de `Pin`.
+L'hypothèse d'UR-089 (le bot reçoit ses propres `TYPING_START`) ne concerne pas un tiers : la saisie d'un autre
+utilisateur est toujours dispatchée.
 
-| Méthode | Opération d'état | Faits publiés | Refus propres |
-| --- | --- | --- | --- |
-| `Typing(userId)` | `TriggerTyping` | `TypingStarted`, à chaque appel | salon ou utilisateur inconnu, non-participant d'un salon privé |
-| `EditMessage(messageId, content)` | `EditMessage` | `MessageEdited`, à chaque appel | message inconnu, message qui resterait vide, contenu donné à un message Components V2 |
-| `DeleteMessage(messageId)` | `DeleteMessage` | `MessageDeleted` | message inconnu (déjà supprimé, éphémère), type qui ne se supprime pas |
-| `RemoveReaction(messageId, emoji, userId, burst)` | `RemoveReaction` | `ReactionRemoved` | `ArgumentException` : emoji ni unicode ni `name:id` ; message inconnu, réaction que l'utilisateur n'a pas |
-
-Les trois messages nouveaux vont dans la table des messages de `SeedGuard`. Le paragraphe « Hors du seed » perd alors sa
-proposition sur M1-06C (les quatre gestes « tant que M1-06C n'est pas livrée ») et gagne les écartés de 04G qu'il ne cite
-pas encore : renommer ou supprimer un emoji ou un sticker, modifier ou supprimer un salon, un rôle ou la guilde, vider
-les réactions, le profil d'un tiers, un acteur ou d'autres champs que le contenu pour `EditMessage`. Cette section est
-réécrite en place (« Gestes d'un tiers dans un salon »), sans le titre « À implémenter ».
-
-**Tests attendus.** `Facade/SeedGesturesTests` (ou un fichier par geste), par les vrais clients NetCord :
-
-- chaque geste sur les trois poignées ; relecture par `GetMessageAsync` (contenu, `EditedAt`, réactions) et `10008`
-  après suppression ; `Recorded.Requests` vide avant toute lecture ; générateur d'IDs inchangé (l'ID suivant est celui
-  qu'on aurait eu sans le geste) ;
-- chaque refus du tableau : rien d'écrit, aucun fait (numéro de changement inchangé) ; fake fermé
-  (`ObjectDisposedException`) ; `content` et `emoji` nuls ; emoji mal formé ;
-- `EditMessage` : même contenu deux fois (deux faits, `edited_timestamp` avancé avec l'horloge), mention ajoutée par
-  l'édition, message du bot, message V2 seedé (contenu non vide refusé, contenu vide accepté) ;
-- `DeleteMessage` : message épinglé (sort de `GetChannelPinsAsync`), message système de pin (type 6, supprimable),
-  réponse d'interaction puis `@original` ⇒ `10008`, second appel ;
-- `RemoveReaction` : normale et `burst` séparément (retirer l'une laisse l'autre), dernier utilisateur (l'emoji
-  quitte le message), second appel, utilisateur retiré de la guilde ;
-- `Typing` : non-participant d'un DM refusé, destinataire et bot acceptés, non-membre accepté en guilde ;
-- guilde `withBot: false` : gestes acceptés, lecture REST ⇒ `50001`.
-
-`Facade/SeedGesturesGatewayTests` (dans `Facade/`, comme `SeedMessageComponentsGatewayTests`) : un vrai `GatewayClient`
-reçoit `TYPING_START`, `MESSAGE_UPDATE`, `MESSAGE_DELETE` et `MESSAGE_REACTION_REMOVE` (`burst` compris) d'un geste
-seedé, en guilde et en DM ; rien dans une guilde sans le bot. `State/ReactionStateTests` : retrait d'une super-réaction
-(fait `Burst`), la normale du même utilisateur intacte. Un test d'état de la saisie (aucun n'existe : un
-`State/TypingStateTests`) : `NotChannelRecipient` pour un non-participant, le bot accepté dans tout salon dont il fait
-partie, et refusé dans un salon privé sans lui (amendement 14B de l'ADR 0014 : `SeedGuard.Typing` passe par
-`UnwrapInChannel`, pour le message propre à ces salons).
-
-**Parité et suites.** Aucun statut ne change : ajouter aux notes de `PATCH` et `DELETE /channels/{channel_id}/messages/{message_id}`,
-`POST /channels/{channel_id}/typing` et `DELETE …/reactions/{emoji_name}/{user_id}` (`rest.md`) que le seed rejoue
-l'opération pour un tiers ; les lignes `gateway.md` des quatre events sont tenues par le `gateway-implementer` (signaler
-dans le rapport la note à poser : « geste d'un tiers par le seed, 04G »). Skill `fake-rest-endpoint`, « Gestes de tiers
-par le seed » : ajouter les quatre gestes. L'hypothèse d'UR-089 (le bot reçoit ses propres `TYPING_START`) ne concerne
-pas un tiers : la saisie d'un autre utilisateur est toujours dispatchée.
-
-| Règle | Statut | Point |
-| --- | --- | --- |
-| forme de l'API (quatre gestes, noms, pas d'acteur pour `EditMessage` ni `DeleteMessage`, `RemoveReaction` qui lève sur une réaction absente, `Typing` sans expiration) | décision à valider | point utilisateur de M1-ADR-04G |
+**Tests** : `Facade/SeedGesturesTests` (les gestes par les vrais clients NetCord, leurs refus), `Facade/SeedGesturesGatewayTests`
+(les quatre dispatchs, rien sans le bot), `State/TypingStateTests` et `State/ReactionStateTests` (participants, retrait
+d'une super-réaction).
 
 ### Rôles, pseudo et timeout d'un membre
 
@@ -2346,6 +2308,7 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | commandes : statuts de `30032` et `30034`, fenêtre glissante de 24 h, `value` numérique d'un choix non compté dans les 8000, `PUT` refusé en entier | hypothèse | UR-048, UR-051 |
 | ordre descendant de `GET /users/@me/guilds` avec `before`, taille par défaut de `members-search` | hypothèse | UR-025, UR-028 |
 | décisions d'API du seed : salons, réactions, salons privés, ban, pin posé, retrait, pin par un tiers, propriétaire | décision | UR-006, UR-015, UR-018, UR-020, UR-021, UR-026, UR-029, UR-031, UR-032, UR-046, UR-047 |
+| gestes d'un tiers dans un salon : quatre gestes, leurs noms, pas d'acteur pour `EditMessage` ni `DeleteMessage`, `RemoveReaction` qui lève sur une réaction absente, `Typing` sans expiration | décision à valider | UR-120 |
 
 ## Écarts entre le code et l'ADR 0013
 
@@ -2393,7 +2356,6 @@ Aucun ne change une décision.
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M4-REST-10 (après `M4-ADR-10`) | `features` de la guilde : `HasNewsFeature` ; voir « Conversion de type » |
-| M1-06C | gestes d'un tiers dans un salon par le seed (`Typing`, `EditMessage`, `DeleteMessage`, `RemoveReaction`, amendement 04G) : voir « À implémenter (M1-06C) » dans « Seed » ; renommer ou supprimer un emoji ou un sticker est écarté par 04G |
 | M4-REST-04A, M4-REST-04 | emojis personnalisés (guilde, application), stickers de guilde, existence de l'emoji d'une réaction : voir « Emojis et stickers » |
 
 ## Tests
@@ -2403,7 +2365,7 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 (tableau de visibilité), `GuildStateTests` (propriétaire, départ), `MemberRemovalStateTests`, `MemberUpdateStateTests`,
 `ChannelStateTests`, `ChannelUpdateStateTests` (conversion en `Fixture` et en `Bot`, parent, bornes),
 `ChannelRemovalStateTests`, `PrivateChannelStateTests`, `MessageStateTests`, `PinStateTests`,
-`ReactionStateTests`, `RoleStateTests`, `UserUpdateTests`, `RouteScopeStateTests` ;
+`ReactionStateTests`, `TypingStateTests`, `RoleStateTests`, `UserUpdateTests`, `RouteScopeStateTests` ;
 `ChannelRemovalStateTests` couvre aussi les éphémères et la purge avec le salon, et
 `Interactions/InteractionCallbackStateTests` la réponse initiale dans l'état ;
 `Interactions/InteractionMessageFieldsTests` les champs d'interaction des messages de réponse (REST, Gateway,
@@ -2411,7 +2373,7 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 `tests/Enx.NetCord.Testing.Tests/Facade/` : `DiscordSeedTests`, `SeedChannelTests`, `SeedChannelNameTests`,
 `SeedPrivateChannelTests`, `SeedBanTests`, `SeedRemoveMemberTests`, `SeedMemberOptionsTests`, `SeedMemberGesturesTests`,
 `SeedMemberGatewayTests`, `SeedPinnedMessageTests`, `SeedPinTests`,
-`SeedReactionTests`, `SeedMessageComponentsTests`, `SeedMessageComponentsGatewayTests`, `SeedCommandPermissionsTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
+`SeedReactionTests`, `SeedGesturesTests`, `SeedGesturesGatewayTests`, `SeedMessageComponentsTests`, `SeedMessageComponentsGatewayTests`, `SeedCommandPermissionsTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
 Pour le salon privé sans le bot : `PrivateChannelStateTests`, `GuildAccessTests` et `StateChangeFlowTests` (état),
 `Facade/SeedPrivateChannelTests` (API publique), `Facade/SeedPrivateChannelGatewayTests` (rien n'est reçu par un vrai
 `GatewayClient`) et `Rest/Channels/PrivateChannelWithoutBotRouteTests` (403 `50001` de chaque route de salon).
