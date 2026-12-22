@@ -1636,7 +1636,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert
 - **Origine** : M2-13D, amendement 14B § 1 de l'[ADR 0014](adr/0014-private-channels-dm-and-group-dm.md) (« Proposé »)
-- **Concerne** : API publique `DiscordSeed` (`DMChannelBetween`, paramètre `withBot` de `GroupDMChannel`) ; à implémenter par M2-13G (`docs/technical/state.md`, « À implémenter (M2-13G) : salon privé sans le bot »)
+- **Concerne** : API publique `DiscordSeed` (`DMChannelBetween`, paramètre `withBot` de `GroupDMChannel`) ; livré par M2-13G (`docs/technical/state.md`, « Salon privé sans le bot »)
 - **Hypothèse / décision** :
   - `Seed.DMChannelBetween(userId, otherUserId, id)` pour le DM de deux utilisateurs, unique par paire et distinct du DM du bot ;
   - `Seed.GroupDMChannel(recipients, name, id, withBot: false)`, un à dix participants, premier destinataire propriétaire ;
@@ -1644,7 +1644,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   - aucune fermeture ni changement de destinataires ;
   - `WithUserInstall()` reste obligatoire sur la requête.
   - Écartés : surcharge `Seed.DMChannel(alice, bob)` (`DMChannel(alice, 5001)` changerait de sens sans erreur de compilation), option de requête à salon synthétique, poignée propre, propriétaire au choix.
-- **Si différent** : réviser l'amendement 14B et les consignes de M2-13G (nom de la méthode, paramètre, propriétaire, bornes).
+- **Si différent** : réviser l'amendement 14B et le code livré par M2-13G (nom de la méthode, paramètre, propriétaire, bornes).
 - **Réponse** : _(à remplir)_ — si validé tel quel : M2-ADR-14B-ACC passe 14B à « Accepté ».
 
 ### UR-139 — Salon privé sans le bot : DM entre utilisateurs et group DM (`test-manuel`, étend UR-125, UR-126, UR-127)
@@ -1652,7 +1652,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Statut** : Ouvert
 - **Origine** : M2-13D, amendement 14B § 2 de l'ADR 0014 ; scénario de sonde : MP-UR139
 - **Concerne** : `rest.md` `GET`/`PATCH`/`DELETE /channels/{channel_id}`, `GET`/`POST /channels/{channel_id}/messages` ; `errors.md` `50001` ; `interactions.md` `field:dm-context`, `field:authorizing_integration_owners`, `field:app_permissions`, `field:channel`, `rule:followups` ; `gateway.md` `INTERACTION_CREATE`, `membership-filter`
-- **Hypothèse / décision** (à implémenter, M2-13G) :
+- **Hypothèse / décision** (livré par M2-13G) :
   - routes de salon ⇒ 403 `50001`, et non 404 `10003` ; routes à jeton utilisables ;
   - `context` 2, `{"1": invocateur}`, `app_permissions` `"180224"` dans un DM entre utilisateurs comme dans un group DM (documentés) ;
   - `channel.recipients` liste tous les participants, invocateur compris ;
