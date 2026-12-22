@@ -766,6 +766,12 @@ internal sealed partial class FakeDiscordState
 
         var ephemeral = (message.Flags & EphemeralFlag) != 0;
         var deferred = input.Type == InteractionCallbackKind.DeferredUpdateMessage;
+        if (!deferred && input.Message is { } asked && UnknownAttachmentIndex(message, asked.RetainedAttachments) is { } unknown)
+        {
+            // As the edit of a channel message (extrapolated from UR-011, step 4.d).
+            return Refuse(interaction, input, InteractionCallbackRefusal.UnknownAttachment, elapsed) with { AttachmentIndex = unknown };
+        }
+
         if (!deferred
             && input.Message is { } sent
             && MessageComponents.CheckEdited(
@@ -810,12 +816,7 @@ internal sealed partial class FakeDiscordState
             message.Content = data.Content ?? string.Empty;
         }
 
-        if (data.RetainedAttachmentIds is { } retained)
-        {
-            // An ID the message does not have keeps nothing, as for the channel and token edits (hypothesis, to confirm).
-            message.Attachments.RemoveAll(a => !retained.Contains(a.Id));
-        }
-
+        RetainAttachments(message, data.RetainedAttachments);
         message.Attachments.AddRange(added);
         if (data.Embeds is { } embeds)
         {
@@ -850,7 +851,7 @@ internal sealed partial class FakeDiscordState
     /// </summary>
     private static bool WouldUpdateBeEmpty(MessageEntity message, InteractionMessageData update)
     {
-        var touches = update.ChangeContent || update.Embeds is not null || update.RetainedAttachmentIds is not null
+        var touches = update.ChangeContent || update.Embeds is not null || update.RetainedAttachments is not null
             || update.Attachments.Count > 0 || update.Components is not null;
         if (!touches)
         {
@@ -859,9 +860,7 @@ internal sealed partial class FakeDiscordState
 
         var content = update.ChangeContent ? update.Content ?? string.Empty : message.Content;
         var embedCount = update.Embeds?.Count ?? message.Embeds.Count;
-        var keptCount = update.RetainedAttachmentIds is { } retained
-            ? message.Attachments.Count(attachment => retained.Contains(attachment.Id))
-            : message.Attachments.Count;
+        var keptCount = KeptAttachmentCount(message, update.RetainedAttachments);
         var components = update.Components ?? message.Components;
         return content.Length == 0 && embedCount == 0 && keptCount + update.Attachments.Count == 0 && !MessageComponents.HasAny(components);
     }

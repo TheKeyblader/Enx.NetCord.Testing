@@ -227,15 +227,20 @@ public sealed class GetMessagesTests
 
     [Fact]
     [Parity("GET /channels/{channel_id}/messages")]
-    public async Task SendRequest_SeveralCursors_AroundWinsThenBefore()
+    public async Task SendRequest_SeveralCursors_AroundWinsThenAfter()
     {
+        // after over before is observed on Discord (UR-011, step 7.i); around over both is a hypothesis.
         await using var discord = FakeDiscord.Create();
         var (general, ids, _, _) = SeedFive(discord);
         using var rest = discord.CreateRestClient();
 
         using var withBoth = await GetRawAsync(rest, $"/channels/{general.Id}/messages", $"?before={ids[1]}&after={ids[3]}");
+        using var withAll = await GetRawAsync(rest, $"/channels/{general.Id}/messages", $"?around={ids[1]}&before={ids[1]}&after={ids[3]}&limit=2");
 
-        Assert.Equal([ids[0].ToString()], withBoth.RootElement.EnumerateArray().Select(m => m.GetProperty("id").GetString()));
+        Assert.Equal([ids[4].ToString()], withBoth.RootElement.EnumerateArray().Select(m => m.GetProperty("id").GetString()));
+        Assert.Equal(
+            [ids[1].ToString(), ids[0].ToString()],
+            withAll.RootElement.EnumerateArray().Select(m => m.GetProperty("id").GetString()));
     }
 
     [Fact]

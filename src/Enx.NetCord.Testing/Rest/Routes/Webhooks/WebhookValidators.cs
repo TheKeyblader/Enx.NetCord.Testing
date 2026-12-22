@@ -89,7 +89,7 @@ internal static class WebhookValidators
                 return DiscordError.EmptyMessage();
             }
 
-            return RestValidation.Valid(new WebhookMessageRequest(route, message with { Tts = tts, RetainedAttachmentIds = null }));
+            return RestValidation.Valid(new WebhookMessageRequest(route, message with { Tts = tts, RetainedAttachments = null }));
         }
     }
 

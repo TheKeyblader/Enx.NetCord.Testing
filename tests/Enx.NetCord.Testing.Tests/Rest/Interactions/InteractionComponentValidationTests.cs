@@ -190,6 +190,33 @@ public sealed class InteractionComponentValidationTests
     }
 
     [Fact]
+    [Parity(CallbackRoute)]
+    [Parity("callback:7")]
+    [Parity("50035")]
+    public async Task SendRequest_UpdateMessageListingAnUnknownAttachmentId_Is50035UnderDataAndTheMessageIsUnchanged()
+    {
+        // Extrapolated from the edit of a channel message, observed on Discord (UR-011, step 4.d).
+        var (discord, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        var panel = await Tests.Interactions.ComponentInteractionTests.PanelAsync(discord, alice, channel, Row(Confirm()));
+        RestException? refused = null;
+
+        await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
+            async i =>
+            {
+                using var body = Json("""{"type":7,"data":{"content":"changed","attachments":[{"id":"424242"}]}}""");
+                refused = await Assert.ThrowsAsync<RestException>(
+                    () => rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct));
+                await i.SendResponseAsync(InteractionCallback.DeferredModifyMessage, cancellationToken: Ct);
+            },
+            cancellationToken: Ct);
+
+        AssertRefused(refused!, "ATTACHMENT_NOT_FOUND", "data", "attachments", "0");
+        Assert.Equal("Panel", (await rest.GetMessageAsync(channel, panel, cancellationToken: Ct)).Content);
+    }
+
+    [Fact]
     [Parity(ExecuteRoute)]
     [Parity("component:validation")]
     [Parity("50035")]

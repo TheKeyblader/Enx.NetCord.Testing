@@ -212,13 +212,39 @@ internal static class EmbedValidation
             return url;
         }
 
-        var wellFormed = Uri.TryCreate(url, UriKind.Absolute, out var uri)
-            && (uri.Scheme is "http" or "https" || allowAttachment && uri.Scheme == "attachment");
-        if (!wellFormed)
+        CheckUrl(url, name, errors, allowAttachment);
+        return url;
+    }
+
+    // Observed on Discord for embeds.0.url = "x" only (UR-011, step 1.e): an unsupported scheme, then a URL that is not well formed, both on
+    // the field. Extrapolated: the same for every URL field of an embed; a well formed scheme://… URL of another scheme gets the first error
+    // alone; the listed schemes are the same for the image fields, which also take attachment://.
+    private static void CheckUrl(string url, string name, FormErrors errors, bool allowAttachment)
+    {
+        var parsed = Uri.TryCreate(url, UriKind.Absolute, out var uri);
+        if (parsed && IsSupportedScheme(uri!.Scheme, allowAttachment))
+        {
+            return;
+        }
+
+        // The scheme is what precedes the first colon, the whole text when there is none ("x" is reported as the scheme "x").
+        var colon = url.IndexOf(':', StringComparison.Ordinal);
+        var scheme = colon < 0 ? url : url[..colon];
+        var supported = IsSupportedScheme(scheme, allowAttachment);
+        if (!supported)
+        {
+            errors.Add(name, "URL_TYPE_INVALID_SCHEME", $"Scheme \"{scheme}\" is not supported. Scheme must be one of ('http', 'https').");
+        }
+
+        // A rooted path parses as a file URI on Unix: only an authority form counts as a well formed URL of another scheme.
+        if (supported || !parsed || !url.Contains("://", StringComparison.Ordinal))
         {
             errors.Add(name, "URL_TYPE_INVALID_URL", "Not a well formed URL.");
         }
-
-        return url;
     }
+
+    private static bool IsSupportedScheme(string scheme, bool allowAttachment)
+        => scheme.Equals("http", StringComparison.OrdinalIgnoreCase)
+            || scheme.Equals("https", StringComparison.OrdinalIgnoreCase)
+            || allowAttachment && scheme.Equals("attachment", StringComparison.OrdinalIgnoreCase);
 }

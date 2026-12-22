@@ -339,7 +339,7 @@ internal static class InteractionKind
 /// <summary>
 /// The message part of a callback 4, 5 or 7 (<c>IncomingWebhookInteractionRequest</c>, <c>IncomingWebhookUpdateForInteractionCallbackRequestPartial</c>),
 /// as validated. For a callback 7 the absent fields stay unchanged (<see cref="ChangeContent"/>, <see cref="Embeds"/> <see langword="null"/>,
-/// <see cref="RetainedAttachmentIds"/> <see langword="null"/>, <see cref="Components"/> <see langword="null"/>). Components are kept as
+/// <see cref="RetainedAttachments"/> <see langword="null"/>, <see cref="Components"/> <see langword="null"/>). Components are kept as
 /// normalized JSON (<see cref="MessageComponents"/>); polls are accepted but not modeled.
 /// </summary>
 /// <param name="Content">The content, or <see langword="null"/>.</param>
@@ -349,7 +349,7 @@ internal static class InteractionKind
 /// <param name="Embeds">The embeds, or <see langword="null"/> when <c>embeds</c> was not sent.</param>
 /// <param name="AllowedMentions">The allowed mentions, or <see langword="null"/> to allow everything.</param>
 /// <param name="Attachments">The uploaded files, in index order.</param>
-/// <param name="RetainedAttachmentIds">The existing attachments to keep (callback 7), or <see langword="null"/> when <c>attachments</c> was not sent.</param>
+/// <param name="RetainedAttachments">The existing attachments to keep (callback 7), or <see langword="null"/> when <c>attachments</c> was not sent.</param>
 internal sealed record InteractionMessageData(
     string? Content,
     bool ChangeContent,
@@ -358,7 +358,7 @@ internal sealed record InteractionMessageData(
     IReadOnlyList<EmbedValue>? Embeds,
     AllowedMentionsValue? AllowedMentions,
     IReadOnlyList<NewAttachment> Attachments,
-    IReadOnlyList<ulong>? RetainedAttachmentIds)
+    IReadOnlyList<RetainedAttachment>? RetainedAttachments)
 {
     /// <summary>Gets the normalized components, or <see langword="null"/> when <c>components</c> was not sent (or was <c>null</c>).</summary>
     internal JsonElement? Components { get; init; }
@@ -448,6 +448,12 @@ internal enum InteractionCallbackRefusal
     /// <see cref="InteractionCallbackOutcome.ComponentsRefusal"/>.
     /// </summary>
     InvalidComponents,
+
+    /// <summary>
+    /// A callback 7 asks to keep an attachment the message does not have: <c>50035</c> <c>ATTACHMENT_NOT_FOUND</c> on <c>data.attachments.N</c>,
+    /// the index in <see cref="InteractionCallbackOutcome.AttachmentIndex"/>.
+    /// </summary>
+    UnknownAttachment,
 }
 
 /// <summary>
@@ -479,6 +485,9 @@ internal sealed record InteractionCallbackOutcome(InteractionSnapshot? Interacti
 
     /// <summary>Gets what the state refused of the components, for an <see cref="InteractionCallbackRefusal.InvalidComponents"/> refusal.</summary>
     internal ComponentsRefusal? ComponentsRefusal { get; init; }
+
+    /// <summary>Gets the position of the unknown attachment, for an <see cref="InteractionCallbackRefusal.UnknownAttachment"/> refusal.</summary>
+    internal int AttachmentIndex { get; init; }
 
     /// <summary>Gets the accepted callback.</summary>
     internal InteractionCallbackValue? Callback { get; init; }
@@ -555,12 +564,18 @@ internal enum InteractionWebhookRefusal
     /// that is not Components V2; M2-05D): 400 <c>50035</c> on <c>components</c>, the detail in <see cref="InteractionWebhookOutcome.ComponentsRefusal"/>.
     /// </summary>
     InvalidComponents,
+
+    /// <summary>
+    /// An edit asks to keep an attachment the message does not have: 400 <c>50035</c> <c>ATTACHMENT_NOT_FOUND</c> on <c>attachments.N</c>, the
+    /// index in <see cref="InteractionWebhookOutcome.AttachmentIndex"/>.
+    /// </summary>
+    UnknownAttachment,
 }
 
 /// <summary>
 /// The message part of a followup (<c>IncomingWebhookRequestPartial</c>) or of an edit through the token (<c>IncomingWebhookUpdateRequestPartial</c>),
 /// as validated. For an edit the absent fields stay unchanged (<see cref="ChangeContent"/>, <see cref="Embeds"/> and
-/// <see cref="RetainedAttachmentIds"/> <see langword="null"/>, <see cref="Components"/> <see langword="null"/>). Components are kept as
+/// <see cref="RetainedAttachments"/> <see langword="null"/>, <see cref="Components"/> <see langword="null"/>). Components are kept as
 /// normalized JSON (<see cref="MessageComponents"/>); polls are accepted but not modeled: <see cref="HasOtherParts"/> only keeps an edit that
 /// sends components or a poll from being refused as empty.
 /// </summary>
@@ -571,7 +586,7 @@ internal enum InteractionWebhookRefusal
 /// <param name="Embeds">The embeds, or <see langword="null"/> when <c>embeds</c> was not sent (or was <c>null</c> for a followup).</param>
 /// <param name="AllowedMentions">The allowed mentions, or <see langword="null"/> to allow everything.</param>
 /// <param name="Attachments">The uploaded files, in index order.</param>
-/// <param name="RetainedAttachmentIds">The existing attachments to keep (an edit), or <see langword="null"/> when <c>attachments</c> was not sent.</param>
+/// <param name="RetainedAttachments">The existing attachments to keep (an edit), or <see langword="null"/> when <c>attachments</c> was not sent.</param>
 /// <param name="HasOtherParts">Whether non-empty <c>components</c> or a <c>poll</c> were sent.</param>
 internal sealed record InteractionWebhookMessageInput(
     string? Content,
@@ -581,7 +596,7 @@ internal sealed record InteractionWebhookMessageInput(
     IReadOnlyList<EmbedValue>? Embeds,
     AllowedMentionsValue? AllowedMentions,
     IReadOnlyList<NewAttachment> Attachments,
-    IReadOnlyList<ulong>? RetainedAttachmentIds,
+    IReadOnlyList<RetainedAttachment>? RetainedAttachments,
     bool HasOtherParts)
 {
     /// <summary>Gets the normalized components, or <see langword="null"/> when <c>components</c> was not sent (or was <c>null</c>).</summary>
@@ -595,6 +610,9 @@ internal sealed record InteractionWebhookOutcome(InteractionWebhookRefusal? Refu
 {
     /// <summary>Gets what the state refused of the components, for an <see cref="InteractionWebhookRefusal.InvalidComponents"/> refusal.</summary>
     internal ComponentsRefusal? ComponentsRefusal { get; init; }
+
+    /// <summary>Gets the position of the unknown attachment, for an <see cref="InteractionWebhookRefusal.UnknownAttachment"/> refusal.</summary>
+    internal int AttachmentIndex { get; init; }
 
     /// <summary>Gets a refused outcome.</summary>
     /// <param name="refusal">The refusal.</param>
