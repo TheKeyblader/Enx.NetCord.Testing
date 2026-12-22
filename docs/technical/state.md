@@ -521,7 +521,8 @@ garde.
   dans `FakeDiscordState.Permissions.cs`, seul fichier qui calcule des permissions.
 - **Ce qui reste refusé à la création** : sans `WithUserInstall()`, une guilde où l'application n'est pas installée
   (« Application installée sans utilisateur bot » dans « Guildes, propriétaire et adhésions ») et un group DM. Un
-  salon privé sans le bot n'existe pas dans l'état (invariant 2 de « Salons privés » ; M2-13D).
+  salon privé sans le bot n'existe pas encore dans l'état (invariant 2 de « Salons privés ») : amendement 14B de
+  l'ADR 0014, « À implémenter (M2-13G) » dans « Salons privés ».
 
 ## Appelant et visibilité
 
@@ -928,6 +929,254 @@ retenue (UR-022). Côté NetCord, ces trois dispatchs arrivent par `GuildChannel
 et `GuildChannelDelete` avec un `UnknownGuildChannel` de guilde `0`, sans toucher au cache : le fake n'y
 adapte rien. Traduits depuis M3-03A (`ChannelDispatches`, [`gateway.md`](gateway.md)) : le `d` est l'objet de
 `GET /channels/{channel_id}` d'un group DM, avec ses `recipients` que l'état joint au fait.
+
+### À implémenter (M2-13G) : salon privé sans le bot
+
+Décision : [amendement 14B de l'ADR 0014](../adr/0014-private-channels-dm-and-group-dm.md#amendement-14b--salon-privé-sans-le-bot)
+(statut « Proposé » ; forme de l'API à valider : UR-138 ; hypothèses à confirmer : UR-139). Rien de ce qui suit n'est
+livré : tout le reste de « Salons privés » décrit le code actuel, où le bot est de tout salon privé.
+
+**Un lot, trois parties, une branche.** Partie A (rest-implementer), ci-dessous : modèle, opérations, seed, accès REST,
+file de la Gateway. Partie B (interactions-implementer) : [`interactions.md`](interactions.md), « À implémenter
+(M2-13G) ». Partie C (gateway-implementer, aucun code) : les notes de la matrice `docs/parity/gateway.md` et la
+réécriture du paragraphe « À implémenter (M2-13G) » de [`gateway.md`](gateway.md), « Traitement d'un fait », qui la
+décrit. B suit A, C suit B, sur la même branche, et tout se fusionne ensemble : après A seule, la création d'une
+interaction prendrait un DM entre deux utilisateurs pour le DM du bot (`context` 1, clé `"0"`), ce que B corrige.
+
+**Modèle.** Un bit par salon, écrit une fois :
+
+- `ChannelEntity.BotAbsent` (`State/Entities.cs`, `internal bool BotAbsent { get; init; }`, `false` par défaut) : vrai
+  pour un salon privé créé sans le bot, et pour lui seul. Aucune opération ne le réécrit (invariant 2 : la présence
+  du bot est fixée à la création). `ChannelSnapshot.BotAbsent` (`State/Snapshots.cs`, propriété `init` comme `Group`)
+  le recopie dans `ToSnapshot()`. Le défaut `false` laisse inchangées toutes les constructions existantes.
+- `RecipientIds` garde son sens, « les participants autres que le bot » : dans un salon `BotAbsent`, ce sont **tous**
+  les participants. Un DM entre deux utilisateurs en a deux, dans l'ordre des arguments.
+- `Group` d'un groupe sans le bot : `new GroupDmSettings(OwnerId: RecipientIds[0], IconHash: null, ApplicationId: null,
+  Managed: false)`. `GroupDmSettings.ApplicationId` est déjà nullable.
+- Un prédicat, écrit une fois et réutilisé par la partie B (`FakeDiscordState.PrivateChannels.cs`) :
+
+  ```csharp
+  /// <summary>Whether a channel is the DM between the bot and a user: a 1:1 DM the bot is part of (ADR 0014, amendment 14B).</summary>
+  private static bool IsBotDm(ChannelEntity channel) => channel.Kind == ChannelKind.Dm && !channel.BotAbsent;
+  ```
+
+| Salon privé | `Kind` | `BotAbsent` | `RecipientIds` | `Group` |
+| --- | --- | --- | --- | --- |
+| DM du bot | `Dm` | `false` | l'autre partie | — |
+| DM entre deux utilisateurs | `Dm` | `true` | les deux | — |
+| group DM du bot | `GroupDm` | `false` | 1 à 9 | bot propriétaire, application, `Managed` |
+| group DM sans le bot | `GroupDm` | `true` | 1 à 10 | premier destinataire propriétaire, sans application, non `Managed` |
+
+**Invariants** (à réécrire en place dans « Invariants », plus haut, quand le code est livré) :
+
+- 2 devient « la présence du bot est fixée à la création » ; la phrase « Quand le bot quitte un group DM, le salon sort
+  de l'état » reste vraie. Un salon `BotAbsent` ne sort jamais de l'état par une API publique : les routes lui
+  répondent `50001` avant d'écrire, et le seed n'a aucun geste de fermeture.
+- 3 : `MaxGroupDmParticipants = MaxGroupDmRecipients + 1` (10) borne un groupe sans le bot ; un DM entre utilisateurs a
+  exactement deux destinataires distincts ; aucun destinataire n'est le bot, dans les quatre lignes du tableau.
+- 4 : `MaxGroupDmChannels` ne compte que les groupes du bot (`Kind == GroupDm && !BotAbsent`).
+- 6 : `MayActIn` n'accepte le bot que là où il participe :
+
+  ```csharp
+  private bool MayActIn(ChannelEntity channel, ulong userId)
+      => ChannelTraits.Of(channel.Kind).Family != ChannelFamily.Private
+          || (userId == _botId && !channel.BotAbsent)
+          || channel.RecipientIds.Contains(userId);
+  ```
+
+  `CreateMessage`, `AddReaction` et `PinMessage` le lisent déjà : rien d'autre à changer. Les messages d'une
+  interaction (`CreateResponseUnderLock`, followups de `FakeDiscordState.InteractionWebhooks.cs`) créent leur
+  `MessageEntity` sans passer par `MayActIn` : le bot reste l'auteur de sa réponse dans un salon `BotAbsent`, et c'est
+  voulu (amendement 14B, § 1). Des gestes de M1-06C, seul `Typing` lit `MayActIn` (`TriggerTyping`) : le bot y est donc
+  refusé dans un salon `BotAbsent`, sans cas propre. `EditMessage`, `DeleteMessage` et `RemoveReaction` n'ont pas
+  d'acteur à contrôler : ils s'appliquent à un message de ce salon comme à tout autre.
+
+**Opérations** (`FakeDiscordState.PrivateChannels.cs` ; `Inputs.cs` pour les entrées) :
+
+```csharp
+/// <summary>A DM between two users, which the bot is not part of (ADR 0014, amendment 14B). Used by the seed only.</summary>
+internal sealed record CreateUserDmChannelInput(ulong UserId, ulong OtherUserId, ulong? Id = null);
+
+/// <summary>Returns the DM channel between two users, creating it if none exists, under one lock: two users never have two DM channels,
+/// in either order. An existing channel allocates and publishes nothing, and an explicit ID is ignored.</summary>
+internal StateResult<(ChannelSnapshot Channel, bool Created)> GetOrCreateUserDmChannel(CreateUserDmChannelInput input);
+
+// CreateGroupDmChannelInput gains WithBot, true by default: the existing callers do not change.
+internal sealed record CreateGroupDmChannelInput(ImmutableArray<ulong> RecipientIds, string? Name = null, ulong? Id = null, bool WithBot = true);
+```
+
+- **`GetOrCreateUserDmChannel`**, sans `StateCaller` (le seed seul l'appelle, comme `CreateGroupDmChannel`). Ordre :
+  `ValidateExplicitId` ; `UserId == OtherUserId` ⇒ `ArgumentException` « A DM is between two different users. » ; sous
+  verrou, pas d'identité de bot ⇒ `InvalidOperationException` « The DM cannot be created: the bot identity does not exist
+  yet. » ; l'un des deux est le bot ⇒ `ArgumentException` « The bot is not part of a DM between two users: open its own
+  DM with GetOrCreateDmChannel. » ; premier utilisateur inconnu (`UserId` d'abord) ⇒ `UnknownUser` ; le DM déjà ouvert
+  (`Kind == Dm && BotAbsent`, les deux dans `RecipientIds`) ⇒ rendu, `Created` faux ; sinon l'ID, l'entité
+  (`BotAbsent = true`, `RecipientIds` = `[UserId, OtherUserId]`), `ChannelCreated`. Un refus n'alloue aucun ID.
+- **`CreateGroupDmChannel`** avec `WithBot: false` : la borne de la liste devient `MaxGroupDmParticipants`
+  (« A group DM without the bot has between 1 and 10 participants. ») ; le bot dans la liste ⇒ `ArgumentException`
+  « The bot is not part of this group DM: it cannot be one of its recipients. » ; le contrôle `MaxGroupDms` est sauté ;
+  l'entité porte `BotAbsent = true` et le `Group` du tableau. Avec `WithBot: true`, rien ne change, sauf le compte de
+  l'invariant 4. L'identité de bot reste exigée dans les deux cas (elle sert à refuser le bot dans la liste).
+- **`FindDmChannelUnderLock(recipientId)`** (`FakeDiscordState.cs`) ajoute `&& !c.BotAbsent` : le DM d'alice et de bob
+  n'est le DM du bot ni avec l'une ni avec l'autre. `GetOrCreateDmChannel` et `FindDmChannel` en héritent ;
+  `POST /users/@me/channels` ouvre donc un DM neuf pour alice même si elle en a un avec bob.
+- **Aucun cas propre** dans `UpdateChannel`, `DeleteChannel`, `RemoveGroupDmRecipient`, `CheckGroupDmRecipientAdd` :
+  `Bot` s'arrête à l'accès, et rien de public ne les appelle en `Fixture` sur un salon privé.
+
+**Accès REST : un seul endroit.** `GuildAccess.ResolveChannel` (`State/GuildAccess.cs`) refuse au bot un salon privé
+sans lui, à côté du contrôle d'adhésion d'un salon de guilde :
+
+```csharp
+if (caller == StateCaller.Bot && (channel.GuildId is { } guildId ? !BotIsMember(guildId) : channel.BotAbsent))
+{
+    return new StateFailure(StateFailureKind.MissingAccess, channelId);
+}
+```
+
+Toutes les opérations qui reçoivent un salon du bot y passent déjà (`RouteScopes`, `TryGetMessage`, `CreateMessage`,
+`ResolveForward`, saisie, pins, invitations, `UpdateChannel`, `DeleteChannel`, destinataires) : 403 `50001` partout, à la
+place du contrôle d'adhésion et donc au même rang, avant `10008` et avant tout refus métier ; aucun handler de `Rest/`
+ne change. `Fixture` n'est pas contrôlé. Les routes à jeton n'y passent pas (« Appelant et visibilité ») : la réponse et
+les followups d'une interaction née dans ce salon se créent, se lisent, s'éditent et se suppriment par le jeton. Mettre
+à jour le résumé de `GuildAccess` (« A direct message channel… is never access-controlled ») et, dans « Appelant et
+visibilité », la ligne « DM et group DM » du tableau et la puce « Le DM n'est jamais contrôlé ».
+
+**File de la Gateway : ces faits n'y entrent pas.** La présence du bot ne change jamais : il n'y a ni « avant » ni
+« après » à comparer, contrairement à l'adhésion à une guilde, et la traduction, fonction pure du fait, ne peut pas le
+savoir pour un fait qui ne porte que des IDs. L'état écarte donc ces faits à la source, dans `Publish`
+(`FakeDiscordState.cs`), sans toucher à `Gateway/` :
+
+```csharp
+if (!IsBotAbsentChannelFactUnderLock(change))
+{
+    _subscriber?.Write(WithGatewayContextUnderLock(change));
+}
+```
+
+```csharp
+/// <summary>Whether a fact happened in a private channel the bot is not part of and is not one the bot is told about anyway (ADR 0014,
+/// amendment 14B, § 2): such a fact is committed and numbered, but not queued for the Gateway. Call only under the lock.</summary>
+private bool IsBotAbsentChannelFactUnderLock(StateChange change);   // FakeDiscordState.GatewayContext.cs
+```
+
+| Fait | Écarté quand |
+| --- | --- |
+| `ChannelCreated`, `ChannelUpdated`, `ChannelDeleted`, `ChannelRecipientRemoved` | `Channel.BotAbsent` du snapshot (le salon d'un `ChannelDeleted` n'est plus dans `_channels`) |
+| `MessageCreated`, `MessageEdited` | le salon de `Message.ChannelId` est `BotAbsent` **et** le message n'est pas éphémère (drapeau 64 de `Message.Flags`) |
+| `MessageDeleted` | le salon est `BotAbsent` **et** `IsEphemeral` est faux |
+| `MessagesBulkDeleted`, `ReactionAdded`, `ReactionRemoved`, `ReactionsCleared`, `ReactionEmojiCleared`, `ChannelPinsUpdated`, `TypingStarted` | le salon de `ChannelId` est `BotAbsent` |
+| tout autre fait, dont `InteractionCreated` | jamais |
+
+Le salon se cherche dans `_channels` (absent ⇒ non écarté). Le signal des attentes d'interaction
+(`ConcernsInteractionMessageUnderLock`, premier pas de `Publish`) reste **avant** le filtre : `WaitForAsync` voit la
+réponse publique d'un salon `BotAbsent`. Le numéro de changement est alloué comme toujours : l'abonné voit des numéros
+croissants, plus forcément consécutifs. Conséquences, sans autre code : `INTERACTION_CREATE` arrive (shard 0), un
+éphémère est dispatché sous `DIRECT_MESSAGES` comme partout, et ni la réponse publique du bot, ni un message, une
+réaction, un pin d'un participant, ni le `CHANNEL_CREATE` du groupe n'atteignent une session. Tout fait nouveau lié à un
+salon s'ajoute à ce tableau.
+
+C'est une **exception à « Unité atomique » de l'ADR 0003** (un fait committé reçoit un numéro et est mis en file), que
+l'amendement 14B déclare. À reporter, à la livraison, dans les deux endroits qui disent le contraire :
+
+- « Abonnement Gateway », plus haut : `SubscribeGateway()` (« aucun fait n'échappe ») ne vaut que pour les faits mis en
+  file, et la puce `Publish` dit le filtre, placé après le signal des interactions et avant
+  `WithGatewayContextUnderLock` (qui n'est donc pas calculé pour un fait écarté) ;
+- « Contexte Gateway d'un fait » (« Faits et file vers la Gateway ») : le tableau des faits écartés, ci-dessus.
+
+La projection n'a pas de filtre à recevoir : la Gateway n'en lit que les guildes du bot (`GuildProjection`), jamais un
+salon privé.
+
+**Seed** (`Seed/DiscordSeed.cs`, `Seed/SeededDMChannel.cs`, `Seed/SeedGuard.cs`) :
+
+```csharp
+public SeededDMChannel DMChannelBetween(ulong userId, ulong otherUserId, ulong? id = null);
+public SeededDMChannel GroupDMChannel(IEnumerable<ulong> recipients, string? name = null, ulong? id = null, bool withBot = true);
+```
+
+- `DMChannelBetween` : `ValidateId`, `ThrowIfDisposed`, puis, sous le nom de ses paramètres et avant l'état,
+  `userId == otherUserId` ⇒ `ArgumentException` (`otherUserId`) « A DM is between two different users. », le bot ⇒
+  `ArgumentException` (le paramètre fautif) « The bot is not part of a DM between two users: use DMChannel(userId) for
+  the DM between the bot and a user. » ; `Unwrap(State.GetOrCreateUserDmChannel(…))` ; DM déjà ouvert et `id` différent
+  ⇒ `InvalidOperationException` « The DM channel between users {a} and {b} is already open as {id}; the explicit ID
+  {requested} cannot apply to it. » (`{a}`, `{b}` : les arguments, dans leur ordre). Utilisateur inconnu, ID attribué :
+  descriptions de `Unwrap`.
+- `GroupDMChannel` : avec `withBot: false`, la borne et le refus du bot prennent les deux textes de l'opération
+  (`nameof(recipients)`) ; le onzième groupe n'est jamais refusé. Le XML doc dit les deux propriétaires et les deux bornes.
+- `SeededDMChannel` : aucun membre nouveau. Ses remarques disent que, sans le bot, seuls les participants écrivent,
+  réagissent et épinglent.
+- Refus `NotChannelRecipient` dans un salon sans le bot : un second texte, « The user is not a participant of private
+  channel {id}: the bot is not part of this channel, only its participants write, react or pin in it. ». `Unwrap` et
+  `Describe` sont statiques et ne voient pas l'état : ils gardent le texte actuel, seul rendu pour les autres salons.
+  `SeedGuard.CreateMessage`, `AddReaction` et `PinMessage`, qui reçoivent `fake`, remplacent leur `Unwrap(result)` par
+  un helper commun, qui traite ce refus avant `Unwrap` :
+
+  ```csharp
+  /// <summary>Unwraps the result of an operation a user performs in a channel: a refused participant of a private channel the bot is
+  /// not part of gets its own message, any other failure the description of <see cref="Unwrap"/>.</summary>
+  private static T UnwrapInChannel<T>(FakeDiscord fake, StateResult<T> result);
+  ```
+
+  Le helper lit `fake.State.FindChannel(failure.ResourceId)?.BotAbsent` (`ResourceId` d'un `NotChannelRecipient` est
+  l'ID du salon). `SeedGuard.Typing` de M1-06C y passe aussi, s'il est livré avant ; sinon M1-06C le reprend.
+- `Recorded.Requests` reste vide ; la poignée s'emploie comme celle du DM du bot, et `discord.Interactions` reçoit son
+  `Id`. Mettre à jour le tableau de « Seed » et retirer « un group DM sans le bot » de « Hors du seed ».
+
+**Tests (partie A)** :
+
+- `State/PrivateChannelStateTests` : les quatre lignes du tableau du modèle ; `GetOrCreateUserDmChannel` (les deux
+  ordres rendent le même salon, `id` explicite ignoré ensuite, même utilisateur, bot, utilisateur inconnu sans ID
+  alloué) ; groupe sans le bot (propriétaire, dix acceptés, onze refusés, bot refusé, non compté : dix groupes du bot
+  plus un sans lui, puis onzième du bot ⇒ `MaxGroupDms`) ; `FindDmChannel(alice)` nul tant que seul le DM d'alice et de
+  bob existe ; `MayActIn` par `CreateMessage`, `AddReaction`, `PinMessage` (participant accepté, tiers et bot ⇒
+  `NotChannelRecipient`).
+- `State/GuildAccessTests` : `ResolveChannel(Bot)` ⇒ `MissingAccess` pour les deux salons sans le bot, le salon pour
+  `Fixture` ; DM et group DM du bot inchangés.
+- `State/StateChangeFlowTests` : l'abonné ne reçoit ni création, ni message, ni réaction, ni pin d'un salon
+  `BotAbsent` ; il reçoit ceux du DM du bot ; les numéros restent croissants.
+- `Facade/SeedPrivateChannelTests` : l'API publique et ses exceptions (textes compris), `Recorded.Requests` vide,
+  `DMChannel(alice)` distinct de `DMChannelBetween(alice, bob)`.
+- Routes, par un vrai `RestClient` (fichiers de test de chaque famille : salons, messages, réactions, pins, saisie,
+  destinataires) : `GetChannelAsync`, `ModifyGroupDMChannelAsync`, `DeleteChannelAsync`, lecture et envoi de messages,
+  réaction, pin, saisie, retrait d'un destinataire ⇒ `RestException` 403 `50001`, état inchangé ; message inconnu d'un
+  salon `BotAbsent` ⇒ `50001`, pas `10008` ; `GetDMChannelAsync(alice)` ⇒ un DM neuf. `[Parity]` : la clé de la route
+  et `50001`, en citant UR-139.
+- `Facade/SeedPrivateChannelGatewayTests` (un vrai `GatewayClient` ; intents `GUILDS` et tous ceux de DM, pour que
+  seul le filtre explique le silence) : groupe sans le bot et DM entre deux utilisateurs créés après `READY`, message,
+  réaction et pin d'un participant ⇒ rien n'est reçu après `FlushAsync` ; témoin : les mêmes gestes dans un group DM
+  du bot sont reçus (`CHANNEL_CREATE`, `MESSAGE_CREATE`, `MESSAGE_REACTION_ADD`, `CHANNEL_PINS_UPDATE`).
+  `[Parity("membership-filter")]`, en citant UR-139 (la note de la matrice est posée par la partie C).
+
+**Parité (partie A)**, statuts inchangés, note « 403 `50001` pour un salon privé sans le bot, à confirmer (UR-139) » :
+
+- `rest.md`, sections `/channels`, `/channels/{id}/messages`, `/channels/{id}/typing` et `/channels/{id}/recipients`,
+  une note par ligne 🟡 existante, sans en créer : `GET`, `PATCH` et `DELETE /channels/{channel_id}` ; `GET` et
+  `POST …/messages`, `GET`, `PATCH` et `DELETE …/messages/{message_id}`, `POST …/messages/bulk-delete`,
+  `POST …/messages/{message_id}/crosspost` ; les six routes de réactions (`PUT` et `DELETE …/reactions/{emoji_name}/@me`,
+  `DELETE …/reactions/{emoji_name}/{user_id}`, `GET` et `DELETE …/reactions/{emoji_name}`, `DELETE …/reactions`) ; les
+  trois routes de pins (`GET …/messages/pins`, `PUT` et `DELETE …/messages/pins/{message_id}`) ; `POST …/typing` ;
+  `PUT` et `DELETE …/recipients/{user_id}` ;
+- `errors.md` : `50001`.
+
+La matrice `docs/parity/gateway.md` n'est pas du périmètre de A : partie C.
+
+**`rest-validation.md` (partie A)**, section « Salons privés », hypothèses UR-139 :
+
+- le tableau « Sur un salon privé » ne vaut plus que pour un salon dont le bot fait partie : le dire dans son titre de
+  colonne ou sa phrase d'introduction, et ajouter une ligne « toute route `/channels/{channel_id}…` d'un salon privé
+  sans le bot ⇒ 403 `50001`, par la portée, avant la forme du corps et tout refus métier » ;
+- l'ordre du `PUT …/recipients/{user_id}` (pas 2, « accès au salon ») et celui du `DELETE` : « 404 `10003`, ou 403
+  `50001` pour un salon d'une guilde sans le bot **ou un salon privé sans le bot** » ; un group DM sans le bot ne
+  dépasse donc jamais le pas 2 (ni `50024`, ni `10013`, ni `50025`) ;
+- « Hypothèses des salons privés » : une ligne « salon privé sans le bot ⇒ 403 `50001` (et non 404 `10003`) »,
+  hypothèse, UR-139.
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| forme de l'API (`DMChannelBetween`, `withBot: false`, premier destinataire propriétaire, pas de fermeture) | décision à valider | UR-138 |
+| un salon privé sans le bot existe pour une application installée par l'utilisateur ; le bot n'entre pas dans un group DM | documenté (`receiving-and-responding.mdx`, « Interaction Context Types » ; `topics/oauth2.mdx`, « Bot vs User Accounts ») | — |
+| routes de salon ⇒ 403 `50001` (et non 404 `10003`) | hypothèse, extrapolée de la ligne « salon de guilde » (UR-001) | UR-139 |
+| aucun dispatch de ce salon au bot (message, réaction, pin, `CHANNEL_CREATE`, réponse publique du bot) | hypothèse (celle d'UR-127, étendue) | UR-139 |
+| groupe sans le bot : `owner_id` = le créateur, pas d'`application_id`, `managed` faux ; dix participants | documenté pour l'objet (`channel.mdx`) ; le choix du premier destinataire est une décision du seed | UR-138 |
 
 ## Guildes, propriétaire et adhésions
 
@@ -1955,7 +2204,8 @@ Comme `Message`, `EditMessage` ne borne pas la longueur du contenu : c'est la va
 
 - `TriggerTyping` (`FakeDiscordState.Typing.cs`) : après `UnknownUser`, `!MayActIn(channel, userId)` ⇒
   `NotChannelRecipient` (ID du salon), comme `AddReaction` et `PinMessage`. La route ne passe que le bot, que `MayActIn`
-  accepte toujours. Ordre : accès au salon, garde `IsMessageable` tant qu'elle existe (PAR-REST-06A la retire ; aucune
+  accepte partout où la route arrive : le seul salon où il le refuse, un salon privé sans le bot (amendement 14B de
+  l'ADR 0014, M2-13G), répond 403 `50001` dès l'accès. Ordre : accès au salon, garde `IsMessageable` tant qu'elle existe (PAR-REST-06A la retire ; aucune
   des trois poignées ne désigne un salon sans discussion), `UnknownUser`, `NotChannelRecipient`, puis le fait.
 - `RemoveReaction` (`FakeDiscordState.Reactions.cs`) : un paramètre `bool burst = false` en dernier, comme `AddReaction`.
   Il choisit `BurstUserIds` ou `NormalUserIds` et se reporte dans `ReactionRemoved.Burst` ; les deux routes ne le passent
@@ -2035,7 +2285,8 @@ réécrite en place (« Gestes d'un tiers dans un salon »), sans le titre « À
 reçoit `TYPING_START`, `MESSAGE_UPDATE`, `MESSAGE_DELETE` et `MESSAGE_REACTION_REMOVE` (`burst` compris) d'un geste
 seedé, en guilde et en DM ; rien dans une guilde sans le bot. `State/ReactionStateTests` : retrait d'une super-réaction
 (fait `Burst`), la normale du même utilisateur intacte. Un test d'état de la saisie (aucun n'existe : un
-`State/TypingStateTests`) : `NotChannelRecipient` pour un non-participant, le bot toujours accepté.
+`State/TypingStateTests`) : `NotChannelRecipient` pour un non-participant, le bot accepté dans tout salon dont il fait
+partie (et refusé dans un salon privé sans lui, une fois M2-13G livrée : amendement 14B de l'ADR 0014).
 
 **Parité et suites.** Aucun statut ne change : ajouter aux notes de `PATCH` et `DELETE /channels/{channel_id}/messages/{message_id}`,
 `POST /channels/{channel_id}/typing` et `DELETE …/reactions/{emoji_name}/{user_id}` (`rest.md`) que le seed rejoue
@@ -2248,6 +2499,7 @@ Aucun ne change une décision.
 | --- | --- |
 | PAR-REST-04A | suppression d'un salon désigné par un réglage : publier `GuildUpdated` **avant** `ChannelDeleted` (observé le 2026-12-10, UR-016) ; la traduction de M3-03B suit l'ordre des faits sans autre changement |
 | (à créer) | UR-009 (observé deux fois le 2026-12-10) : `PATCH /channels/{id}` `{"parent_id"}` envoie deux `CHANNEL_UPDATE`, le salon déplacé puis sa nouvelle catégorie parente ; l'état ne publie aujourd'hui que le salon (`UpdateChannel`) : ajouter, dans le même commit, un `ChannelUpdated` de la catégorie après celui du salon (ancienne catégorie et `PATCH /guilds/{id}/channels` non observés) |
+| M2-13G | salon privé sans le bot (amendement 14B de l'ADR 0014) : `Seed.DMChannelBetween`, `Seed.GroupDMChannel(…, withBot: false)`, `ChannelEntity.BotAbsent`, 403 `50001` par `GuildAccess.ResolveChannel`, faits tenus hors de la file de la Gateway : voir « À implémenter (M2-13G) » dans « Salons privés » (partie A) ; interactions : [`interactions.md`](interactions.md) (partie B) ; notes Gateway : [`gateway.md`](gateway.md), « Traitement d'un fait » (partie C) |
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M4-REST-10 (après `M4-ADR-10`) | `features` de la guilde : `HasNewsFeature` ; voir « Conversion de type » |
