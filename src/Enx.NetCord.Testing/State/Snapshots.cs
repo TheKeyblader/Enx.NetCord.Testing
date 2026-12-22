@@ -14,7 +14,10 @@ internal enum ChannelKind
     Dm = 1,
     GuildVoice = 2,
 
-    /// <summary>Type 3: a group DM, a private channel of the bot with one to nine other users (ADR 0014, § 1).</summary>
+    /// <summary>
+    /// Type 3: a group DM, a private channel of the bot with one to nine other users (ADR 0014, § 1), or of one to ten users without the
+    /// bot (amendment 14B).
+    /// </summary>
     GroupDm = 3,
     GuildCategory = 4,
     GuildAnnouncement = 5,

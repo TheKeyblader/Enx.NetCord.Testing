@@ -78,8 +78,8 @@ public sealed class DiscordSeed
 
     /// <summary>Opens the DM channel between the bot and a user, or finds the one already open; returns its handle.</summary>
     /// <remarks>
-    /// It goes through the state operation of <c>POST /users/@me/channels</c>, so a user never has two DM channels: a second call returns a
-    /// handle on the same channel. The fixture is not a REST request and does not enter the journal.
+    /// It goes through the state operation of <c>POST /users/@me/channels</c>, so a user never has two DM channels with the bot: a second
+    /// call returns a handle on the same channel. The fixture is not a REST request and does not enter the journal.
     /// </remarks>
     /// <param name="userId">The ID of a user of this fake, other than the bot.</param>
     /// <param name="id">An explicit nonzero ID for a new channel, or <see langword="null"/> to allocate one.</param>

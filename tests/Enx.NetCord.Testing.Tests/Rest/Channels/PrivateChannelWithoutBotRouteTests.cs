@@ -71,6 +71,24 @@ public sealed class PrivateChannelWithoutBotRouteTests
         Assert.NotNull(place.Discord.State.FindChannel(id));
     }
 
+    // A private channel of the bot has no invites (50003); in one it is not part of, the scope refuses first, whatever the body.
+    [Theory]
+    [Parity("GET /channels/{channel_id}/invites")]
+    [Parity("POST /channels/{channel_id}/invites")]
+    [Parity("50001")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InviteRoutes_PrivateChannelWithoutTheBot_Return403MissingAccess(bool group)
+    {
+        await using var place = Create(group);
+        var (rest, id) = (place.Rest, place.Channel);
+
+        await AssertRefusedAsync(
+            place,
+            async () => await rest.GetGuildChannelInvitesAsync(id, cancellationToken: Ct),
+            () => rest.CreateGuildChannelInviteAsync(id, cancellationToken: Ct));
+    }
+
     [Theory]
     [Parity("GET /channels/{channel_id}/messages")]
     [Parity("POST /channels/{channel_id}/messages")]

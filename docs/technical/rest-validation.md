@@ -582,24 +582,27 @@ qui diffère, pour un salon privé **dont le bot fait partie** (la première lig
 | suppression d'un message d'autrui, `bulk-delete`, `crosspost` | `50003`, comme dans un DM |
 
 Ordre de `PUT /channels/{channel_id}/recipients/{user_id}` (`RecipientValidators`,
-`FakeDiscordState.CheckGroupDmRecipientAdd`, `RecipientRoutes`) :
+`FakeDiscordState.CheckGroupDmRecipientAdd`, `RecipientRoutes`). La route ne déclare pas de portée : le validateur
+juge toute la forme avant tout accès à l'état.
 
-1. `channel_id` mal formé : `50035` `NUMBER_TYPE_COERCE`, lu par le pipeline ;
-2. accès au salon, par la portée : 404 `10003`, ou 403 `50001` pour un salon d'une guilde sans le bot ou un salon
-   privé sans le bot (un group DM sans le bot ne dépasse donc jamais ce pas : ni `50024`, ni `10013`, ni `50025`) ;
-3. forme : `user_id` mal formé ; corps absent ou non JSON ⇒ `50109` ; corps qui n'est pas un objet ⇒
-   `MODEL_TYPE_CONVERT` ; `access_token` ou `nick` qui n'est pas une chaîne ⇒ `BASE_TYPE_BAD_TYPE`, de
-   plus de 152 133 caractères ⇒ `BASE_TYPE_MAX_LENGTH` ; `{}` est bien formé ; tout est réuni dans un
-   arbre `50035` ;
-4. salon qui n'est pas un group DM ⇒ 400 `50024` ;
-5. utilisateur inconnu ⇒ 404 `10013` ;
-6. 403 `50025`, quel que soit `access_token` (`null` ou absent compris) : le fake n'a aucun grant OAuth2.
+1. forme (`ValidateAddRecipient`) : `channel_id` et `user_id` mal formés (`NUMBER_TYPE_COERCE`) et champs du corps
+   (`access_token` ou `nick` qui n'est pas une chaîne ⇒ `BASE_TYPE_BAD_TYPE`, de plus de 152 133 caractères ⇒
+   `BASE_TYPE_MAX_LENGTH` ; `{}` est bien formé), réunis dans **un** `50035`. Un corps illisible n'est rapporté que si
+   les deux ID sont bien formés : absent ou non JSON ⇒ `50109`, pas un objet ⇒ `50035` `MODEL_TYPE_CONVERT` à la
+   racine ; sinon le `50035` ne porte que les ID ;
+2. accès au salon, par l'opération d'état : 404 `10003`, ou 403 `50001` pour un salon d'une guilde sans le bot ou un
+   salon privé sans le bot (un group DM sans le bot ne dépasse donc jamais ce pas : ni `50024`, ni `10013`, ni
+   `50025`) ;
+3. salon qui n'est pas un group DM ⇒ 400 `50024` ;
+4. utilisateur inconnu ⇒ 404 `10013` ;
+5. 403 `50025`, quel que soit `access_token` (`null` ou absent compris) : le fake n'a aucun grant OAuth2.
 
-`DELETE …/recipients/{user_id}` suit le même début : `channel_id`, accès (mêmes 404 et 403), puis `user_id` (aucun
-corps).
-Cet ordre est celui du code livré. Il place l'accès avant la forme de `user_id`, contre le point 1 de
-l'amendement 05I de l'ADR 0005 : PAR-ERR-03C fait remonter `user_id` avant l'accès, avec `channel_id`, sur les
-deux routes, et récrit cette liste.
+`DELETE …/recipients/{user_id}` (`ValidateRoute`, `RemoveGroupDmRecipient`, aucun corps) : les deux ID réunis dans un
+`50035`, puis `10003`/`50001`, puis `50024` ; pas de `10013`.
+
+Le corps du `PUT` passe donc avant l'accès : un corps invalide vers un salon inconnu rend `50035`, et un `PUT` sans
+corps vers un salon privé sans le bot `50109`. PAR-ERR-03C déclare la portée de ces routes : les ID du chemin restent
+jugés avant l'accès (pas 2 bis a), le corps passe après, et cette liste est à récrire.
 La ligne de parité du `PUT` reste 🟡 : le succès n'est pas simulable (UR-021).
 
 ### Hypothèses des salons privés
@@ -1138,7 +1141,7 @@ voient par REST que pour 5 → 0 ; la conversion 0 → 5 est couverte par les te
 
 | Tâche | Ce qu'elle change ici |
 | --- | --- |
-| PAR-ERR-03C | portée des 19 routes sous `/channels/{channel_id}/…` ; ordre de leurs refus d'après UR-011 et UR-014 : forme des ID du chemin et de la query (pas 2 bis a de [`rest-pipeline.md`](rest-pipeline.md), « Ordre de la portée », qu'elle introduit), puis salon, puis message, puis forme de l'emoji (E1, E3, E4, E7) ; routes de destinataires : `user_id` jugé avant l'accès (« Salons privés », ordre du `PUT` et du `DELETE` à récrire) |
+| PAR-ERR-03C | portée des 19 routes sous `/channels/{channel_id}/…` ; ordre de leurs refus d'après UR-011 et UR-014 : forme des ID du chemin et de la query (pas 2 bis a de [`rest-pipeline.md`](rest-pipeline.md), « Ordre de la portée », qu'elle introduit), puis salon, puis message, puis forme de l'emoji (E1, E3, E4, E7) ; routes de destinataires : les ID du chemin restent jugés avant l'accès, le corps du `PUT` passe après (« Salons privés », ordre du `PUT` à récrire) |
 | PAR-ERR-03D | portée des 27 routes sous `/guilds/{guild_id}` et son ordre : accès d'abord pour la guilde elle-même, corps d'abord pour ses sous-ressources (« Ordre de la portée sous `/guilds/{guild_id}` ») ; récrit le rang 3 d'« Ordre des refus d'une tentative » et E2 |
 | PAR-REST-07A | borne de 28 jours de `communication_disabled_until` jugée dans le validateur (`request.TimeProvider`), avec son code et son message observés (UR-019, 6.a) : elle précède ainsi l'accès |
 | PAR-REST-07A ou tâche détachée, après PAR-ERR-03D | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
