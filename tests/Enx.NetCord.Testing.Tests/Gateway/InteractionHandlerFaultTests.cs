@@ -25,6 +25,9 @@ public sealed class InteractionHandlerFaultTests
     // Explicit guild ID whose millisecond puts it on shard 1 of 2: (id >> 22) % 2.
     private const ulong OddGuildId = 100_000_000_001UL << 22;
 
+    // Only a regression reaches it: the test then fails instead of hanging.
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(5);
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private sealed class World : IAsyncDisposable
@@ -51,18 +54,23 @@ public sealed class InteractionHandlerFaultTests
         public ImmutableArray<InteractionHandlerFault> Faults(ulong interactionId)
             => Discord.State.GetInteractionOutcome(interactionId, out _)!.HandlerFaults;
 
-        /// <summary>Waits for the faults as <c>WaitForAsync</c> does: by the signal armed with the picture.</summary>
-        public async Task<ImmutableArray<InteractionHandlerFault>> WaitForFaultsAsync(ulong interactionId, int count = 1)
+        /// <summary>Waits for the faults as <c>WaitForAsync</c> does, by the signal armed with the picture; <see cref="Guard"/> bounds the whole wait.</summary>
+        public Task<ImmutableArray<InteractionHandlerFault>> WaitForFaultsAsync(ulong interactionId, int count = 1)
         {
-            while (true)
-            {
-                var faults = Discord.State.GetInteractionOutcome(interactionId, out var changed)!.HandlerFaults;
-                if (faults.Length >= count)
-                {
-                    return faults;
-                }
+            return WaitCoreAsync().WaitAsync(Guard, Ct);
 
-                await changed.WaitAsync(Ct);
+            async Task<ImmutableArray<InteractionHandlerFault>> WaitCoreAsync()
+            {
+                while (true)
+                {
+                    var faults = Discord.State.GetInteractionOutcome(interactionId, out var changed)!.HandlerFaults;
+                    if (faults.Length >= count)
+                    {
+                        return faults;
+                    }
+
+                    await changed.WaitAsync(Ct);
+                }
             }
         }
 
@@ -141,18 +149,26 @@ public sealed class InteractionHandlerFaultTests
         var (firstId, secondId) = (world.Use("first"), world.Use("second"));
         await world.Discord.Gateway.FlushAsync(Ct); // both suspended, the client reads the next frame
 
+        // The marks first, from the log itself: without them the fault never comes, and waiting for it would hide the drift.
         second.SetResult();
-        var fault = Assert.Single(await world.WaitForFaultsAsync(secondId));
-
-        const string Drift = "NetCord no longer logs the failure of a handler in the flow of its frame: see PAR-SEAM-04.";
-        Assert.True(logger.Marks.SequenceEqual([("second", (ulong?)secondId)]), Drift);
-        Assert.Equal("second", fault.Exception.SourceException.Message);
+        await AssertMarksAsync("second", ("second", secondId));
+        Assert.Equal("second", Assert.Single(await world.WaitForFaultsAsync(secondId)).Exception.SourceException.Message);
         Assert.Empty(world.Faults(firstId));
 
         first.SetResult();
+        await AssertMarksAsync("first", ("second", secondId), ("first", firstId));
         Assert.Equal("first", Assert.Single(await world.WaitForFaultsAsync(firstId)).Exception.SourceException.Message);
-        Assert.True(logger.Marks.SequenceEqual([("second", (ulong?)secondId), ("first", (ulong?)firstId)]), Drift);
         Assert.Single(world.Faults(secondId));
+
+        async Task AssertMarksAsync(string message, params (string Message, ulong? InteractionId)[] expected)
+        {
+            var logged = await logger.HasLoggedAsync(message);
+            var marks = logger.Marks.ToArray();
+            Assert.True(
+                logged && marks.SequenceEqual(expected),
+                "NetCord no longer logs the failure of a handler in the flow of its frame: see PAR-SEAM-04. "
+                + $"Expected: {string.Join(", ", expected)}; logged: {string.Join(", ", marks)}.");
+        }
     }
 
     [Fact, Parity(Key)]
@@ -272,7 +288,7 @@ public sealed class InteractionHandlerFaultTests
         await world.StartAsync(client);
 
         var id = world.Use();
-        await closed.Task.WaitAsync(Ct);
+        await closed.Task.WaitAsync(Guard, Ct);
         await world.Discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal("other", Assert.Single(logger.Exceptions).Message);
@@ -297,7 +313,7 @@ public sealed class InteractionHandlerFaultTests
         await world.StartAsync(client);
 
         world.General.Message("hello", world.Alice);
-        await entered.Task.WaitAsync(Ct);
+        await entered.Task.WaitAsync(Guard, Ct);
         var id = world.Use();
         world.Discord.Gateway.Disconnect(DiscordGatewayCloseCode.UnknownError);
         Assert.Empty(world.Faults(id));
@@ -390,8 +406,8 @@ public sealed class InteractionHandlerFaultTests
 
         await world.Discord.DisposeAsync();
         release.SetResult();
-        await firstLogged.Task.WaitAsync(Ct);
-        await secondLogged.Task.WaitAsync(Ct);
+        await firstLogged.Task.WaitAsync(Guard, Ct);
+        await secondLogged.Task.WaitAsync(Guard, Ct);
 
         // NetCord logs the second failure once the log of the first has returned, so the fake has observed the first one.
         Assert.Equal(["first", "second"], logger.Exceptions.OfType<NotSupportedException>().Select(e => e.Message));
@@ -488,7 +504,23 @@ public sealed class InteractionHandlerFaultTests
     /// <summary>Notes, for each exception, the interaction the current flow is marked with.</summary>
     private sealed class FlowLogger : IGatewayLogger
     {
+        private readonly ConcurrentDictionary<string, TaskCompletionSource> _logged = new(StringComparer.Ordinal);
+
         public ConcurrentQueue<(string Message, ulong? InteractionId)> Marks { get; } = new();
+
+        /// <summary>Waits for the exception with this message, at most <see cref="Guard"/>.</summary>
+        public async Task<bool> HasLoggedAsync(string message)
+        {
+            try
+            {
+                await LoggedOf(message).Task.WaitAsync(Guard, Ct);
+                return true;
+            }
+            catch (TimeoutException)
+            {
+                return false;
+            }
+        }
 
         public bool IsEnabled(LogLevel logLevel) => true;
 
@@ -497,8 +529,11 @@ public sealed class InteractionHandlerFaultTests
             if (exception is not null)
             {
                 Marks.Enqueue((exception.Message, GatewayFlow.Current?.InteractionId));
+                LoggedOf(exception.Message).TrySetResult();
             }
         }
+
+        private TaskCompletionSource LoggedOf(string message) => _logged.GetOrAdd(message, _ => Signal());
     }
 
     private sealed class ThrowingLogger : IGatewayLogger

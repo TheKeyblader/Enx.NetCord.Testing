@@ -217,8 +217,9 @@ public sealed class FakeDiscord : IAsyncDisposable
     /// <summary>Creates a caller-owned NetCord sharded gateway client connected to this fake's in-memory Gateway.</summary>
     /// <param name="configuration">
     /// The bot's configuration, or <see langword="null"/> for one shard. Rewired like <see cref="CreateGatewayClient"/>, per
-    /// shard; the logger is wrapped: it still receives every call. Without <c>TotalShardCount</c> and <c>ShardRange</c> the client has one shard; without <c>MaxConcurrency</c>, every shard starts
-    /// together. In both cases NetCord sends no <c>GET /gateway/bot</c>, so <see cref="Recorded"/> shows only the requests of the bot.
+    /// shard; the logger is wrapped: it still receives every call. Without <c>TotalShardCount</c> and <c>ShardRange</c> the client has
+    /// one shard; without <c>MaxConcurrency</c>, every shard starts together. In both cases NetCord sends no
+    /// <c>GET /gateway/bot</c>, so <see cref="Recorded"/> shows only the requests of the bot.
     /// </param>
     /// <remarks>
     /// <para>
