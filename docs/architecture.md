@@ -58,9 +58,9 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   avec les types de NetCord et contrôlés comme ceux d'une requête ; 04J, proposé, livré par M2-07D : permissions
   d'une commande dans une guilde posées par `guild.SetCommandPermissions` ; 04G, proposé : gestes d'un tiers dans
   un salon, `Typing`, `EditMessage`, `DeleteMessage` et `RemoveReaction` sur les poignées qui portent des
-  messages, à implémenter, M1-06C ; 04K, proposé : rôles, pseudo, timeout et date d'adhésion d'un membre, par
-  `SeededMemberOptions` à la création et `guild.SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout` ensuite,
-  à implémenter, M1-06D),
+  messages, à implémenter, M1-06C ; 04K, proposé, livré par M1-06D : rôles, pseudo, timeout et date d'adhésion
+  d'un membre, par `SeededMemberOptions` à la création et `guild.SetMemberRoles`, `SetMemberNickname`,
+  `SetMemberTimeout` ensuite),
   [ADR 0013](adr/0013-channel-hierarchy-and-types.md) § 6 (poignées de salons),
   [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md) § 3 (DM, group DM),
   [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 5 (emojis, stickers ; acceptée, à implémenter).
@@ -89,8 +89,10 @@ puis un pipeline : identité, résolution, portée, validation, interception, ha
 et commit sous le verrou), en-têtes de quota, journal. Erreurs Discord par le catalogue
 `DiscordError`. `discord.Rest.Intercept` injecte une erreur, un délai virtuel ou un 429.
 
-- Décisions : [ADR 0005](adr/0005-rest-routing-and-pipeline.md) et son amendement 05C (portée résolue
-  avant la validation, validation en deux phases) ; visibilité des guildes : amendement 04B de l'ADR 0004.
+- Décisions : [ADR 0005](adr/0005-rest-routing-and-pipeline.md) et ses amendements 05C (portée résolue
+  avant la validation, validation en deux phases) et 05I (proposé, à implémenter, PAR-ERR-03C et 03D :
+  forme du chemin et de la query avant la portée, ordre corps / accès déclaré par la route) ; visibilité
+  des guildes : amendement 04B de l'ADR 0004.
 - Détail : [`rest-pipeline.md`](technical/rest-pipeline.md) (table, pipeline, interception, quotas,
   journal, sérialisation), [`rest-validation.md`](technical/rest-validation.md) (ordre des refus,
   messages exacts, hypothèses), [`state.md`](technical/state.md) (`GuildAccess`, `StateCaller`).
@@ -114,12 +116,14 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
   [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md), § 5.
 - Détail : [`gateway.md`](technical/gateway.md).
 - Livré : connexion, handshake, `READY`, `RESUME`, pompe, barrières ; `GUILD_CREATE` initiaux et à
-  l'arrivée du bot (projection de l'état) ; filtre d'intents par session (`EventIntents`) ; traduction
-  des faits en dispatchs (`Gateway/Dispatch/`) pour les salons, messages, réactions, pins, saisie,
-  utilisateur, guilde, membres, rôles, bans et permissions de commandes.
-- À implémenter : journal des frames (M3-01B), `MESSAGE_CONTENT` et suite de la table d'intents
-  (M3-04), commandes de test (M3-05), `INTERACTION_CREATE` (M3-08), emojis, stickers et invitations
-  (M3-03E, M3-03F), alignement du protocole sur l'amendement 09C (PAR-GW-06).
+  l'arrivée du bot (projection de l'état) ; filtre d'intents par session (`EventIntents`, table complète)
+  et `MESSAGE_CONTENT` dans les dispatchs de messages (M3-04) ; traduction des faits en dispatchs
+  (`Gateway/Dispatch/`) pour les salons, messages, réactions, pins, saisie, utilisateur, guilde, membres,
+  rôles, bans et permissions de commandes ; `INTERACTION_CREATE` (M3-08) ; journal interne des frames
+  (M3-01B).
+- À implémenter : `MESSAGE_CONTENT` dans les réponses REST de messages (M3-04B), commandes de test
+  (M3-05), emojis, stickers et invitations (M3-03E, M3-03F), exposition du journal des frames (M3-10),
+  alignement du protocole sur l'amendement 09C (PAR-GW-06).
 
 ### Interactions
 
@@ -127,15 +131,15 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
 `Autocomplete(...)`), `UserCommand`, `MessageCommand`, les composants (`Button`, `StringMenu`,
 `UserMenu`, `RoleMenu`, `MentionableMenu`, `ChannelMenu`) et `ModalSubmit`. À l'exécution,
 l'interaction devient une ressource de l'état (ID, jeton, instant) et le fake sérialise **un**
-payload, identique pour les trois voies de livraison : directe (`request.ExecuteAsync(handler)`,
-livrée), Gateway (M3-08) et HTTP signée (M5-02). Une seule capture côté serveur : la route de
-callback et l'entrée inline mènent à la même mutation. `InteractionResult` est une photographie
-détachée (réponse, followups, modal, choix, refus), avec `GetResult` et `WaitForAsync`.
+payload, identique pour les trois voies de livraison : directe (`request.ExecuteAsync(handler)`) et
+Gateway (`request.DispatchAsync`, M3-08), livrées, et HTTP signée (M5-02). Une seule capture côté
+serveur : la route de callback et l'entrée inline mènent à la même mutation. `InteractionResult` est
+une photographie détachée (réponse, followups, modal, choix, refus), avec `GetResult` et `WaitForAsync`.
 `Interaction.Guild` est livré : en transport `Gateway`, la guilde que le cache de NetCord relit de la
 `GuildProjection` de l'état ; `null` en transport `Http` et en DM.
 
 - Décision : [ADR 0007](adr/0007-interaction-model.md) et ses amendements 07B (éphémères, refus gardés),
-  07C (réveil des attentes) et 07D (proposé, à implémenter, M2-13B : `request.WithUserInstall()` pour une
+  07C (réveil des attentes) et 07D (proposé, livré par M2-13B : `request.WithUserInstall()` pour une
   application installée par l'utilisateur, guilde sans le bot et group DM compris, `integration_types`
   appliqué, cinq followups au plus hors installation de guilde).
 - Détail : [`interactions.md`](technical/interactions.md) (dont « `Interaction.Guild` ») ; état :
@@ -149,10 +153,11 @@ détachée (réponse, followups, modal, choix, refus), avec `GetResult` et `Wait
 (`ApplicationCommandServiceManager`) et exécute les interactions contre les services du test,
 sans second modèle d'interaction : il compose l'API publique du cœur.
 
-- Décision : [ADR 0008](adr/0008-services-harness.md).
+- Décision : [ADR 0008](adr/0008-services-harness.md) et son amendement 08B (proposé, à implémenter,
+  M3-09 : client connecté, commandes texte, interactions par dispatch).
 - Détail : [`services.md`](technical/services.md). Livré : commandes d'application (M2-08),
   composants et modals (M2-09), assertions sur `ServiceExecutionResult` (amendement 12C de
-  l'[ADR 0012](adr/0012-agnostic-assertions.md), M2-14E). À implémenter : commandes texte (M3-09).
+  l'[ADR 0012](adr/0012-agnostic-assertions.md), M2-14E). À implémenter : M3-09.
 
 ### Hosting (package dédié)
 
@@ -169,9 +174,10 @@ options NetCord (client REST, Gateway, `Hostname`, jeton, clé publique) pour br
   décisions et sont figées ; la conception interne est dans [`docs/technical/`](technical/README.md),
   un fichier par domaine, tenu avec le code ; la parité Discord dans [`docs/parity/`](parity/README.md).
 - **Enregistrements** : `discord.Recorded.Requests` renvoie un instantané détaché des tentatives REST
-  (méthode, chemin, template, corps, statut, réponse). Les frames Gateway iront dans un journal interne
-  distinct (M3-01B), exposé plus tard (M3-10). Détail : [`rest-pipeline.md`](technical/rest-pipeline.md),
-  « Journal REST », et [`gateway.md`](technical/gateway.md).
+  (méthode, chemin, template, corps, statut, réponse). Les frames Gateway vont dans un journal interne
+  distinct (livré, M3-01B : une entrée par frame dans les deux sens, jetons masqués), que M3-10 exposera.
+  Détail : [`rest-pipeline.md`](technical/rest-pipeline.md), « Journal REST », et
+  [`gateway.md`](technical/gateway.md), « Journal des frames ».
 - **Assertions** ([ADR 0012](adr/0012-agnostic-assertions.md)) : méthodes d'extension `Should…` sans
   framework de test, vérifiées tout de suite sur une photographie, par motif de route. Amendement 12B
   (accepté, livré) : des assertions `Should…` sur la photographie `InteractionResult`
@@ -216,11 +222,10 @@ Gateway/Dispatch/   (GatewayDispatches : fait → dispatchs ; <Domaine>Dispatche
 Interactions/ (FakeDiscordInteractions, requêtes par type d'interaction, exécution directe,
                traitement des callbacks, InteractionResult)
 Seed/         (builders d'état fluents)
-Recording/    (journal)
+Recording/    (journal REST, journal interne des frames Gateway)
 Assertions/   (FakeDiscordAssertionException, RecordedRequestAssertions, motif de route, message d'échec)
 Serialization/ (FakeDiscordJsonContext, DTO internes du protocole Discord)
 ```
 
 Arborescence **cible** : les familles de `Rest/Routes/` et les domaines de `Gateway/Dispatch/` non
-encore livrés, comme le journal des frames de `Recording/`, arrivent au fil des tâches de la
-[roadmap](roadmap.md).
+encore livrés arrivent au fil des tâches de la [roadmap](roadmap.md).
