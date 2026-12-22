@@ -136,7 +136,23 @@ public sealed class DiscordErrorTests
         Assert.DoesNotContain(nameof(DiscordError.CommandTooLarge), names);
 
         // Exact on purpose: a factory made internal (or a new one) changes the count and forces this number to be revisited.
-        Assert.Equal(48, names.Length);
+        Assert.Equal(49, names.Length);
+    }
+
+    [Fact]
+    [Parity("10014")]
+    [Parity("30010")]
+    public void ReactionErrors_Factories_ProduceTheCatalogStatusCodeAndMessage()
+    {
+        // UR-014: 400 10014 and 403 30010 are observed; the 404 of the other reaction routes is not (UR-072).
+        AssertCatalogError(DiscordError.UnknownEmojiOnAddReaction(), HttpStatusCode.BadRequest, 10014, "Unknown Emoji");
+        AssertCatalogError(DiscordError.UnknownEmoji(), HttpStatusCode.NotFound, 10014, "Unknown Emoji");
+        AssertCatalogError(DiscordError.MaxReactionsReached(), HttpStatusCode.Forbidden, 30010, "Maximum number of reactions reached (20)");
+        AssertCatalogError(
+            DiscordError.FromStateFailure(new StateFailure(StateFailureKind.MaxReactions, 1)),
+            HttpStatusCode.Forbidden,
+            30010,
+            "Maximum number of reactions reached (20)");
     }
 
     [Fact]
