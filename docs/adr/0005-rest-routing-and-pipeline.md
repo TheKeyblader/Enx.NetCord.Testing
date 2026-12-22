@@ -365,54 +365,68 @@ Aucune signature publique ne change. Types internes :
 
 - **Statut** : Proposé
 - **Date** : 2026-12-22
-- **Tâche** : M1-ADR-05I (suite : PAR-ERR-03D) ; la lettre suit la tâche
+- **Tâche** : M1-ADR-05I (suites : PAR-ERR-03C, PAR-ERR-03D) ; la lettre suit la tâche
 
 ### Contexte
 
 L'amendement 05C (§ 1) résout la portée avant la validation pour **toute** route sous
-`/channels/{channel_id}` ou `/guilds/{guild_id}`, par extrapolation d'une route observée. UR-001
-(étape 9) la confirme pour `PATCH /guilds/{guild_id}` et la dément pour
-`POST /guilds/{guild_id}/channels`, où la forme du corps est jugée **avant** l'accès à la guilde.
-Le préfixe ne suffit donc pas à fixer l'ordre.
+`/channels/{channel_id}` ou `/guilds/{guild_id}`, par extrapolation d'une route observée. Les
+sondes la précisent. Sous `/channels/{channel_id}`, la forme des ID du chemin et de la query passe
+**avant** la portée (UR-011, UR-014). Sous `/guilds/{guild_id}`, `PATCH /guilds/{guild_id}` juge
+l'accès avant le corps, mais `POST …/channels` (UR-001, étape 9) et `PATCH …/members/{user_id}`
+(UR-019) jugent le corps **avant** l'accès, et l'utilisateur du chemin de cette dernière route est
+cherché avant les deux. Le préfixe ne suffit donc pas à fixer l'ordre.
 
 ### Options
 
-*Règle* : une exception pour la seule route observée ; un critère par profil d'accès (les routes
-qui répondent `50001`) ; **un ordre déclaré par chaque liaison, avec un critère pour les routes non
-observées**. *Mécanisme* : retirer la portée de la liaison, comme les commandes de guilde ;
-**garder la portée et la résoudre après la phase 1**.
+*Règle* : une exception par route observée ; un critère par méthode (`POST`) ou par profil d'accès ;
+**un ordre déclaré par chaque liaison, avec un critère pour les routes non observées**.
+*Mécanisme* : retirer la portée de la liaison, comme les commandes de guilde ; **garder la portée
+et la résoudre après le corps**.
 
 ### Décision
 
-1. **L'ordre appartient à la liaison, pas au préfixe.** Une route à portée déclare si elle la
-   résout avant la phase 1 (05C, § 1 : le défaut) ou après. Une observation de la route tranche ;
-   la corriger ne touche que sa liaison.
-2. **Forme d'abord, la portée reste.** Pour une route « forme d'abord », le pipeline juge la forme
-   de l'ID de portée, puis la phase 1, **puis** résout la portée, toujours avant l'interception.
-   Le § 4 de 05C vaut donc tel quel : une portée refusée ne consomme pas de règle `Intercept`, quel
-   que soit l'ordre. *Rejeté* : retirer la portée (l'éligibilité d'`Intercept`, contrôle public,
-   varierait d'une route à l'autre selon un ordre que le test ne connaît pas, et une faute de seed
+1. **La forme du chemin et de la query précède toujours la portée.** Sur toute route à portée, les
+   ID du chemin (portée et ressources secondaires) et la query sont jugés pour leur forme avant
+   toute lecture d'état, et leur `50035` est rendu seul. Observé sous `/channels/{channel_id}`,
+   étendu à `/guilds/{guild_id}`. L'ordre déclaré ci-dessous ne porte donc que sur le **corps**.
+2. **L'ordre entre le corps et la portée appartient à la liaison, pas au préfixe.** Une route à
+   portée déclare si elle la résout avant de valider le corps (05C, § 1 : le défaut) ou après. Une
+   observation de la route tranche ; la corriger ne touche que sa liaison.
+3. **Corps d'abord, la portée reste.** Le pipeline valide alors le corps, **puis** résout la
+   portée, toujours avant l'interception : le § 4 de 05C vaut tel quel, une portée refusée ne
+   consomme pas de règle `Intercept`. *Rejeté* : retirer la portée (l'éligibilité d'`Intercept`,
+   contrôle public, varierait selon un ordre que le test ne connaît pas, et une faute de seed
    serait masquée).
-3. **`POST /guilds/{guild_id}/channels` est « forme d'abord »** (observé).
-4. **Extrapolation aux routes non observées sous `/guilds/{guild_id}`.** Sont « forme d'abord »
-   les `POST` d'une sous-ressource (`POST /guilds/{guild_id}/…` : rôles, bannissement en lot,
-   recherche de membres, et les créations à venir : emojis, stickers, événements…), par analogie
-   avec la seule création observée. Tout le reste garde l'ordre de 05C : la guilde elle-même
-   (observé pour `PATCH`), et les lectures, modifications et suppressions de sous-ressources
-   (extrapolation E2 inchangée). *Rejeté* : le critère par profil d'accès (les deux observations ne
-   le distinguent pas de celui-ci, et il ne dit rien d'une route dont le profil n'est pas observé).
-5. **`/channels/{channel_id}` ne change pas** : la portée y précède la validation, création
-   comprise (observé sur `POST …/messages`, UR-011). Une portée de salon ne peut d'ailleurs pas
-   être différée : son validateur a besoin du schéma du salon.
+4. **Sous `/guilds/{guild_id}` : la guilde elle-même, accès d'abord ; ses sous-ressources, corps
+   d'abord.** `/guilds/{guild_id}` garde l'ordre de 05C (observé pour `PATCH`). Toute route
+   `/guilds/{guild_id}/…` valide le corps avant l'accès : observé pour une création et pour une
+   modification, de profils d'accès différents ; extrapolé aux autres. *Rejetés* : le critère
+   `POST` (démenti par `PATCH …/members/{user_id}`) et le critère par profil d'accès (cette route
+   répond `10004` et juge pourtant le corps d'abord).
+5. **Une ressource secondaire observée avant le corps est un préalable déclaré par la liaison.**
+   Elle n'est pas une portée (05C, § 1) : c'est une lecture d'existence, sans accès, placée entre la
+   forme du chemin et la suite. Seule une observation en crée un : l'utilisateur de `GET` et
+   `PATCH …/members/{user_id}` (`10013` avant la guilde et avant le corps). Un préalable refusé ne
+   consomme pas de règle `Intercept`.
+6. **`/channels/{channel_id}` ne change pas d'ordre** : la portée y précède le corps, création
+   comprise (observé sur `POST …/messages`, UR-011). Une portée de salon ne se diffère pas : son
+   validateur a besoin du schéma du salon.
 
-Aucune signature publique ne change.
+Ordre d'une tentative à portée : forme du chemin et de la query, préalable, portée (accès
+d'abord), corps, portée (corps d'abord), interception, opération d'état. Aucune signature publique
+ne change.
 
 ### Conséquences
 
-- La première phrase du § 1 de 05C se lit avec cette réserve, et son § 2 place l'étape 2 bis après
-  la phase 1 pour ces routes ; ses § 3 à § 5 sont inchangés.
-- Les routes du point 4 restent des hypothèses, à confirmer par sonde (point à consigner dans
-  `docs/user-review.md`, extension d'UR-001) ; une observation contraire inverse une liaison.
-- Tâches : PAR-ERR-03D applique l'ordre déclaré aux 27 routes de guilde. Parité : aucune ligne
-  promue. Consignes : [`rest-pipeline.md`](../technical/rest-pipeline.md) (« Portée ») et
+- Le § 1 de 05C se lit avec ces réserves, son § 2 place la lecture d'état de la portée après le
+  corps pour les routes du point 4, et la query quitte la phase 1 de son § 3 pour les routes à
+  portée ; ses § 4 et § 5 sont inchangés.
+- Les routes non observées du point 4 et l'extension du point 1 aux guildes restent des hypothèses,
+  à confirmer par sonde (point à consigner dans `docs/user-review.md`, extension d'UR-001) ; une
+  observation contraire inverse une liaison.
+- Tâches : PAR-ERR-03C introduit la forme du chemin et de la query (point 1) et dépend donc de cet
+  amendement ; PAR-ERR-03D, l'ordre déclaré des routes de guilde ; le préalable d'UR-019 suit
+  PAR-ERR-03D (PAR-REST-07A ou une tâche qui en est détachée). Parité : aucune ligne promue.
+  Consignes : [`rest-pipeline.md`](../technical/rest-pipeline.md) (« Portée ») et
   [`rest-validation.md`](../technical/rest-validation.md).
