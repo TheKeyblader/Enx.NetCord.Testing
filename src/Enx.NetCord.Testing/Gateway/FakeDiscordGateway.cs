@@ -5,11 +5,23 @@ using NetCord.Gateway;
 
 namespace Enx.NetCord.Testing;
 
-/// <summary>Synchronizes a test with the in-memory Gateway of a fake.</summary>
+/// <summary>Synchronizes a test with the in-memory Gateway of a fake, and simulates what only the Gateway can do.</summary>
 /// <remarks>
+/// <para>
 /// The test acts on the world through the state (seed, REST), then calls <see cref="FlushAsync"/>, the only barrier. Always
 /// pass the test's cancellation token, such as <c>TestContext.Current.CancellationToken</c> with xUnit v3: the fake has no
 /// timeout of its own.
+/// </para>
+/// <para>
+/// <see cref="Disconnect"/>, <see cref="RequestReconnect"/> and <see cref="InvalidateSession"/> say what the state cannot: they dispatch what was
+/// committed before them, act, and return without waiting for the client. Await <see cref="FlushAsync"/> afterwards, before asserting, before
+/// another command and before closing or disposing the client: a client closed or disposed while it handles a disconnection may never reconnect,
+/// and the barrier would wait for it.
+/// </para>
+/// <para>
+/// In particular, do not close the client from its own <c>Disconnect</c> or <c>Close</c> handler when NetCord is about to reconnect: NetCord then
+/// gives up without telling the fake, and the next <see cref="FlushAsync"/> always blocks until its token is canceled.
+/// </para>
 /// </remarks>
 public sealed class FakeDiscordGateway
 {
@@ -27,7 +39,7 @@ public sealed class FakeDiscordGateway
     /// <para>
     /// Idle means: every committed state change is translated, every open connection has an empty queue, its client has come
     /// back to wait for the next frame and it is bound to a session (or lost it to another client that resumed it), and no
-    /// reconnection that NetCord owes after a close of the fake is pending. NetCord has then updated its cache and invoked the
+    /// reconnection that NetCord owes after a close or a Reconnect of the fake is pending. NetCord has then updated its cache and invoked the
     /// handlers; a handler that only awaits this fake (its REST calls) has completed, and the dispatches born from its own calls
     /// have been processed too. A handler that really suspends (<c>Task.Delay</c>, <c>Task.Run</c>, I/O) continues afterwards:
     /// wait for its own signal.
@@ -126,6 +138,92 @@ public sealed class FakeDiscordGateway
         {
             throw new InvalidOperationException(problems.ToString().TrimEnd() + DescribeCloses(mark));
         }
+    }
+
+    /// <summary>Closes the connection of a client, or of every ready client, from the server side.</summary>
+    /// <remarks>
+    /// <para>
+    /// The code decides what NetCord does. After 4004 and 4010 to 4014, it raises <c>Disconnect</c> with <c>Reconnect</c> false and stops. After any
+    /// other code, it reconnects and asks to resume: the session is resumed and the events missed meanwhile are replayed, except after 4005, 4007
+    /// and 4009, which end the session: NetCord then identifies again and gets a new one.
+    /// </para>
+    /// <para>
+    /// The close follows the frames the client has not read yet; what the client sends before reading it is ignored. Synchronous, without barrier:
+    /// await <see cref="FlushAsync"/> to see the client reconnected. It may be called from a gateway handler. The <c>Disconnect</c> event of a close
+    /// without reconnection is raised by NetCord on its own time: wait for it with a signal of the test.
+    /// </para>
+    /// </remarks>
+    /// <param name="closeCode">
+    /// The close code. A code Discord does not document, such as <c>(DiscordGatewayCloseCode)1001</c>, is sent without reason and leaves the session
+    /// resumable.
+    /// </param>
+    /// <param name="client">
+    /// A client of this fake, or a shard of a sharded client; <see langword="null"/> for every ready session. A client is found by its session: when
+    /// another client has resumed that session, the connection of the other client is closed.
+    /// </param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="closeCode"/> is not a WebSocket close code (1000 to 4999).</exception>
+    /// <exception cref="ArgumentException">The client was not created by this fake.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The client has no ready session, or no client is ready. Also thrown, with the cause as inner exception, once translating a change has failed.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public void Disconnect(DiscordGatewayCloseCode closeCode, GatewayClient? client = null)
+    {
+        if ((int)closeCode is < 1000 or > 4999)
+        {
+            throw new ArgumentOutOfRangeException(nameof(closeCode), closeCode, "A WebSocket close code is between 1000 and 4999.");
+        }
+
+        _server.Disconnect((int)closeCode, TargetOf(client));
+    }
+
+    /// <summary>Asks a client, or every ready client, to reconnect: Reconnect, opcode 7.</summary>
+    /// <remarks>
+    /// NetCord drops the connection without close, connects again and resumes its session: the events missed meanwhile are replayed. It raises
+    /// <c>Close</c>, then <c>Resume</c>, but not <c>Disconnect</c>. The fake never closes the connection by itself afterwards, unlike Discord, which
+    /// may do it after a few seconds. Synchronous, without barrier: await <see cref="FlushAsync"/>. It may be called from a gateway handler.
+    /// </remarks>
+    /// <param name="client">
+    /// A client of this fake, or a shard of a sharded client; <see langword="null"/> for every ready session. A client is found by its session: when
+    /// another client has resumed that session, the other client is asked to reconnect.
+    /// </param>
+    /// <exception cref="ArgumentException">The client was not created by this fake.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The client has no ready session, or no client is ready. Also thrown, with the cause as inner exception, once translating a change has failed.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public void RequestReconnect(GatewayClient? client = null) => _server.RequestReconnect(TargetOf(client));
+
+    /// <summary>Invalidates the session of a client, or every ready session: Invalid Session, opcode 9.</summary>
+    /// <remarks>
+    /// The connection stays open, without session. NetCord does not read whether the session is resumable: it identifies again on the same
+    /// connection either way, gets a new session and does not receive the events of the time between the two. Synchronous, without barrier: await
+    /// <see cref="FlushAsync"/>. It may be called from a gateway handler.
+    /// </remarks>
+    /// <param name="resumable">
+    /// What Discord tells the client: <see langword="true"/> leaves the session resumable until the client identifies again,
+    /// <see langword="false"/> ends it.
+    /// </param>
+    /// <param name="client">
+    /// A client of this fake, or a shard of a sharded client; <see langword="null"/> for every ready session. A client is found by its session: when
+    /// another client has resumed that session, the other client is told.
+    /// </param>
+    /// <exception cref="ArgumentException">The client was not created by this fake.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The client has no ready session, or no client is ready. Also thrown, with the cause as inner exception, once translating a change has failed.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public void InvalidateSession(bool resumable = false, GatewayClient? client = null) => _server.InvalidateSession(resumable, TargetOf(client));
+
+    private GatewayCommandTarget? TargetOf(GatewayClient? client)
+    {
+        if (client is null)
+        {
+            return null;
+        }
+
+        EnsureOwned(client.Token, nameof(client));
+        return new GatewayCommandTarget(client.SessionId, client.Status);
     }
 
     private void EnsureOwned(IEntityToken token, string parameterName)

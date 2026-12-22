@@ -22,7 +22,7 @@ public sealed class GatewayCloseCodeTests
         using var client = new GatewayClient(
             new BotToken("OTk5.wrong.token"),
             GatewayClientFactory.CreateConfiguration(discord.RestContext, discord.GatewayServer));
-        var disconnected = ObserveDisconnect(client);
+        var disconnected = GatewayTestSupport.ObserveDisconnect(client);
 
         await client.StartAsync(cancellationToken: Ct);
         var args = await disconnected.Task.WaitAsync(Ct);
@@ -92,7 +92,7 @@ public sealed class GatewayCloseCodeTests
         // NetCord sends IDENTIFY right after opening, while the 4012 close is queued: the message is ignored without exception.
         await using var discord = FakeDiscord.Create();
         using var client = discord.CreateGatewayClient(new() { Version = (ApiVersion)8 });
-        var disconnected = ObserveDisconnect(client);
+        var disconnected = GatewayTestSupport.ObserveDisconnect(client);
 
         await client.StartAsync(cancellationToken: Ct);
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Gateway.WaitForReadyAsync(client, Ct));
@@ -160,7 +160,7 @@ public sealed class GatewayCloseCodeTests
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
         var sessionId = client.SessionId;
-        var disconnected = ObserveDisconnect(client);
+        var disconnected = GatewayTestSupport.ObserveDisconnect(client);
         var resumed = 0;
         client.Resume += () =>
         {
@@ -190,7 +190,7 @@ public sealed class GatewayCloseCodeTests
         using var client = discord.CreateGatewayClient();
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
-        var disconnected = ObserveDisconnect(client);
+        var disconnected = GatewayTestSupport.ObserveDisconnect(client);
 
         await client.SendMessageAsync(Encoding.UTF8.GetBytes(payload), cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
@@ -205,7 +205,7 @@ public sealed class GatewayCloseCodeTests
         using var client = discord.CreateGatewayClient();
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
-        var disconnected = ObserveDisconnect(client);
+        var disconnected = GatewayTestSupport.ObserveDisconnect(client);
 
         await client.SendMessageAsync("{not json"u8.ToArray(), cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
@@ -223,7 +223,7 @@ public sealed class GatewayCloseCodeTests
         using var client = discord.CreateGatewayClient();
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
-        var disconnected = ObserveDisconnect(client);
+        var disconnected = GatewayTestSupport.ObserveDisconnect(client);
 
         await client.SendMessageAsync("""{"op":1,"d":1}"""u8.ToArray(), new WebSocketMessageProperties { MessageType = WebSocketMessageType.Binary }, Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
@@ -238,7 +238,7 @@ public sealed class GatewayCloseCodeTests
         using var client = discord.CreateGatewayClient();
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
-        var disconnected = ObserveDisconnect(client);
+        var disconnected = GatewayTestSupport.ObserveDisconnect(client);
         var payload = $$"""{"op":1,"d":1,"padding":"{{new string('x', 4_096)}}"}""";
 
         await client.SendMessageAsync(Encoding.UTF8.GetBytes(payload), cancellationToken: Ct);
@@ -301,7 +301,7 @@ public sealed class GatewayCloseCodeTests
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
         var sessionId = client.SessionId;
-        var disconnected = ObserveDisconnect(client);
+        var disconnected = GatewayTestSupport.ObserveDisconnect(client);
         var identify = $$$"""{"op":2,"d":{"token":"{{{discord.Token.RawToken}}}","properties":{},"intents":1}}""";
 
         await client.SendMessageAsync(Encoding.UTF8.GetBytes(identify), cancellationToken: Ct);
@@ -363,16 +363,5 @@ public sealed class GatewayCloseCodeTests
 
         Assert.NotEqual(sessionId, client.SessionId);
         Assert.Equal("00000000000000000000000000000002", client.SessionId);
-    }
-
-    private static TaskCompletionSource<DisconnectEventArgs> ObserveDisconnect(GatewayClient client)
-    {
-        var disconnected = new TaskCompletionSource<DisconnectEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-        client.Disconnect += args =>
-        {
-            disconnected.TrySetResult(args);
-            return default;
-        };
-        return disconnected;
     }
 }

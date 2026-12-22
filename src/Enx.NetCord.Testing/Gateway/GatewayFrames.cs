@@ -61,6 +61,10 @@ internal static class GatewayFrames
     /// <returns>The frame.</returns>
     public static GatewayFrame WriteHeartbeatAck() => Write(HeartbeatAck, JsonNull, null, null);
 
+    /// <summary>Writes a Reconnect, whose <c>d</c> is <c>null</c>.</summary>
+    /// <returns>The frame.</returns>
+    public static GatewayFrame WriteReconnect() => Write(Reconnect, JsonNull, null, null);
+
     /// <summary>Writes an Invalid Session.</summary>
     /// <param name="resumable">The value of <c>d</c>.</param>
     /// <returns>The frame.</returns>
