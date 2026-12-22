@@ -342,8 +342,9 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
 - **Message système créé par une opération** (pin ⇒ type 6) : construit **dans** l'opération d'état, sous le
   même verrou, sans passer par `CreateMessage`. **Opération sans mutation qui publie un fait** (`TriggerTyping` ⇒
   `TypingStarted`) : `NextChangeNumber()` + `Publish`, rien de stocké.
-- Un salon sans chat (catégorie, forum, media) : les routes qui **listent** ou **déclenchent** rendent `50024` ;
-  celles qui visent **un message** rendent `10008`. Un refus de `crosspost` ne committe **aucun** fait (ordre des
+- Un salon sans chat (catégorie, forum, media) : l'envoi rend `50008`, la liste `[]` et la suppression en masse
+  `204` (observé, UR-011) ; les pins listés et la saisie rendent `50024` (hypothèse) ; les routes qui visent **un
+  message** rendent `10008`. Ne pas déduire le comportement d'une route de celui d'une voisine. Un refus de `crosspost` ne committe **aucun** fait (ordre des
   refus : [`state.md`](../../../docs/technical/state.md), « Messages, pins et réactions »). La règle de type de
   message supprimable est `FakeDiscordState.IsDeletableMessageType` ; semer un message système par `discord.State.CreateMessage(
   StateCaller.Fixture, new CreateMessageInput(channel, authorId, "", Type: 1))` (le seed public n'a pas de type).
@@ -502,6 +503,11 @@ remonte dans `FormValidation` (ou `Rest/MessageFormReaders.cs` si elle produit u
   messages et callback d'interaction sont des **paramètres explicites** (`rejectParseWithList`,
   `checkTitleLength`) : une route de webhook choisit sa valeur par la règle de Discord, pas par copie. Test :
   `Rest/Validation/MessageFormReadersTests.cs`.
+- **Refus d'état qui vise un élément d'un tableau du corps** (pièce à conserver inconnue) : le validateur garde la
+  position envoyée avec la valeur (`RetainedAttachment(Id, Index)`), l'état rend `StateFailure(..., Index: i)` ou
+  l'indice sur son issue (`AttachmentIndex`), et une fabrique de `DiscordError` compose le chemin
+  (`attachments.N`, préfixé `data.` pour un callback). Une erreur d'édition se teste sur les quatre voies : salon,
+  `@original`, followup, callback 7.
 
 ### Portée d'une route (amendement 05C de l'ADR 0005)
 
