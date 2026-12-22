@@ -283,8 +283,8 @@ public sealed class VoiceStateDispatchTests
         var lounge = guild.VoiceChannel("lounge");
         using var client = await StartAsync(discord);
         await client.UpdateVoiceStateAsync(new(guild.Id, lounge.Id), cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct); // the arrival is handled before the close: no barrier covers a closed connection
         await client.CloseAsync((WebSocketCloseStatus)4000, cancellationToken: Ct); // detached: the bot stays in voice
-        await discord.Gateway.FlushAsync(Ct);
         var stale = client.SessionId;
         var events = ObserveGuildAndVoice(client);
 
