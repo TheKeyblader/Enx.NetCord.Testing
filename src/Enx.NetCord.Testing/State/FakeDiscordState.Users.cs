@@ -7,7 +7,8 @@ namespace Enx.NetCord.Testing.State;
 /// <param name="Owner">Whether the bot owns the guild: the stored owner of the guild is the bot (<c>false</c> for a default seeded guild).</param>
 /// <param name="Permissions">The permission bits the bot holds in the guild: the OR of the <c>@everyone</c> role and of its roles, with no channel overwrite.</param>
 /// <param name="MemberCount">The number of members of the guild: every member, the bot and the owner included.</param>
-internal sealed record CurrentUserGuild(GuildSnapshot Guild, bool Owner, ulong Permissions, int MemberCount);
+/// <param name="PresenceCount">The number of members who are not offline, the bot never counted.</param>
+internal sealed record CurrentUserGuild(GuildSnapshot Guild, bool Owner, ulong Permissions, int MemberCount, int PresenceCount);
 
 internal sealed partial class FakeDiscordState
 {
@@ -52,7 +53,7 @@ internal sealed partial class FakeDiscordState
     {
         // The permissions are the base ones, with no ADMINISTRATOR or owner expansion and no overwrite: the calculation is M4-REST-05's.
         var permissions = BasePermissionsUnderLock(guild, _members[(guild.Id, botId)]);
-        return new CurrentUserGuild(SnapshotOf(guild), guild.OwnerId == botId, permissions, guild.MemberUserIds.Count);
+        return new CurrentUserGuild(SnapshotOf(guild), guild.OwnerId == botId, permissions, guild.MemberUserIds.Count, PresenceCountUnderLock(guild));
     }
 
     /// <summary>

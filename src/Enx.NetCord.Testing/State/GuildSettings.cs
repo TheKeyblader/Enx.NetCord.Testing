@@ -52,11 +52,12 @@ internal sealed record GuildSettings(
     internal static GuildSettings Default { get; } = new();
 }
 
-/// <summary>A guild as the guild routes read it: the guild, its roles and its member count, taken under one lock.</summary>
+/// <summary>A guild as the guild routes read it: the guild, its roles and its counts, taken under one lock.</summary>
 /// <param name="Guild">The guild.</param>
 /// <param name="Roles">The roles, in creation order (<c>@everyone</c> first).</param>
 /// <param name="MemberCount">The number of members of the guild (the bot included).</param>
-internal sealed record GuildDetails(GuildSnapshot Guild, ImmutableArray<RoleSnapshot> Roles, int MemberCount);
+/// <param name="PresenceCount">The number of members who are not offline, the bot never counted; <c>0</c> where no count is written.</param>
+internal sealed record GuildDetails(GuildSnapshot Guild, ImmutableArray<RoleSnapshot> Roles, int MemberCount, int PresenceCount = 0);
 
 /// <summary>
 /// A value of a three-state field: not sent (<see cref="IsSet"/> false) or sent, possibly as <see langword="null"/>

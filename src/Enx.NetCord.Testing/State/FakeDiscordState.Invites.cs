@@ -305,6 +305,7 @@ internal sealed partial class FakeDiscordState
             _channels[invite.ChannelId].ToSnapshot(),
             InviterOf(invite),
             invite.TargetUserId is { } targetId && _users.TryGetValue(targetId, out var target) ? target.ToSnapshot() : null,
-            guild.MemberUserIds.Count);
+            guild.MemberUserIds.Count,
+            PresenceCountUnderLock(guild));
     }
 }

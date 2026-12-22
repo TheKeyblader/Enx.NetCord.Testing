@@ -63,15 +63,22 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
-            return guild.MemberUserIds
-                .Order()
-                .Where(userId => _users[userId].Username.StartsWith(query, StringComparison.OrdinalIgnoreCase)
-                    || _members[(guild.Id, userId)].Nick?.StartsWith(query, StringComparison.OrdinalIgnoreCase) == true)
-                .Take(limit)
-                .Select(userId => DetailsOf(guild.Id, userId))
-                .ToImmutableArray();
+            return SearchMembersUnderLock(guild, query, limit);
         }
     }
+
+    /// <summary>
+    /// The prefix search of <see cref="SearchGuildMembers"/>, also the member list of the Gateway (<see cref="RequestGuildMembers"/>): the
+    /// members whose username or nickname starts with <paramref name="query"/>, by ascending user ID. Call only under the lock.
+    /// </summary>
+    private ImmutableArray<MemberDetails> SearchMembersUnderLock(GuildEntity guild, string query, int limit)
+        => guild.MemberUserIds
+            .Order()
+            .Where(userId => _users[userId].Username.StartsWith(query, StringComparison.OrdinalIgnoreCase)
+                || _members[(guild.Id, userId)].Nick?.StartsWith(query, StringComparison.OrdinalIgnoreCase) == true)
+            .Take(limit)
+            .Select(userId => DetailsOf(guild.Id, userId))
+            .ToImmutableArray();
 
     /// <summary>
     /// Searches the members of a guild by conditions and pages through them (<c>POST /guilds/{guild_id}/members-search</c>, a route

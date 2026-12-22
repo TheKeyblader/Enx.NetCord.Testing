@@ -29,7 +29,8 @@ internal sealed partial class FakeDiscordState
         => new(
             SnapshotOf(guild),
             [.. guild.RoleIds.Select(id => _roles[id].ToSnapshot())],
-            guild.MemberUserIds.Count);
+            guild.MemberUserIds.Count,
+            PresenceCountUnderLock(guild));
 
     /// <summary>
     /// Projects a complete guild of which the bot is a member (ADR 0009, § 5): the single shape of <c>GUILD_CREATE</c>. Channels by
@@ -50,7 +51,8 @@ internal sealed partial class FakeDiscordState
             [.. guild.ChannelIds.Order().Select(id => _channels[id].ToSnapshot())],
             members,
             members.First(member => member.Member.UserId == botId),
-            VoiceStatesOfUnderLock(guild.Id));
+            VoiceStatesOfUnderLock(guild.Id),
+            PresencesOfUnderLock(guild.Id));
     }
 
     /// <summary>

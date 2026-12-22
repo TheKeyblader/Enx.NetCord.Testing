@@ -1,4 +1,5 @@
 using Enx.NetCord.Testing.State;
+using NetCord;
 
 namespace Enx.NetCord.Testing;
 
@@ -75,6 +76,33 @@ public sealed class DiscordSeed
 
         return _fake.State.CreateUser(new CreateUserInput(username, id)).Id;
     }
+
+    /// <summary>Sets the presence of a user other than the bot, replacing the previous one; a user is offline until this is called.</summary>
+    /// <remarks>
+    /// <para>
+    /// The presence is whole: its status, its activities and the clients the user is active on. It belongs to the user, not to a membership:
+    /// every guild of the user sees the same one, and joining or leaving a guild does not change it. Nothing expires. A presence equal to the
+    /// current one changes nothing.
+    /// </para>
+    /// <para>
+    /// The members who are not offline are counted in <c>approximate_presence_count</c>. The fixture is not a REST request and does not enter
+    /// the journal. The bot sets its own presence through the Gateway, which the fake does not model.
+    /// </para>
+    /// </remarks>
+    /// <param name="userId">The ID of a user of this fake, other than the bot; a member of a guild or not.</param>
+    /// <param name="status">
+    /// <see cref="UserStatusType.Online"/>, <see cref="UserStatusType.Idle"/>, <see cref="UserStatusType.DoNotDisturb"/> or
+    /// <see cref="UserStatusType.Offline"/>.
+    /// </param>
+    /// <param name="options">The activities and clients, or <see langword="null"/> for no activity, on the desktop client.</param>
+    /// <exception cref="ArgumentException">
+    /// The user is the bot, the status is <see cref="UserStatusType.Invisible"/> or undefined, an activity or a platform is invalid, or an offline
+    /// presence has activities or platforms.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The user does not exist in this fake.</exception>
+    public void SetPresence(ulong userId, UserStatusType status, SeededPresenceOptions? options = null)
+        => SeedGuard.SetPresence(_fake, userId, status, options);
 
     /// <summary>Opens the DM channel between the bot and a user, or finds the one already open; returns its handle.</summary>
     /// <remarks>

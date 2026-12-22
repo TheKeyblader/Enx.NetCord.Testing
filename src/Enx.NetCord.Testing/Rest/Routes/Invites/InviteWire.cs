@@ -60,8 +60,7 @@ internal static class InviteWire
             Temporary = withMetadata ? invite.Temporary : null,
             ApproximateMemberCount = withCounts ? details.MemberCount : null,
 
-            // The fake models no presence: nobody is online.
-            ApproximatePresenceCount = withCounts ? 0 : null,
+            ApproximatePresenceCount = withCounts ? details.PresenceCount : null,
         };
     }
 }

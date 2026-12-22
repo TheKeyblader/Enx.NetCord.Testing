@@ -110,6 +110,7 @@ correspondre à aucun event Discord. Une mutation sans effet n'en publie aucun.
 | `RoleCreated`, `RoleUpdated`, `RoleDeleted` | opérations de rôle ; les membres qui avaient le rôle le perdent dans le commit, sans `MemberUpdated` |
 | `MemberAdded`, `MemberUpdated`, `MemberRemoved` | ajout, modification, retrait ou départ (bot compris) d'un membre ; un ban d'un membre |
 | `VoiceStateUpdated` | arrivée, changement ou départ d'un salon vocal ou stage (voir « États vocaux ») |
+| `PresenceUpdated` | `SetPresence` qui change une présence, un fait par guilde de l'utilisateur (voir « Présences ») |
 | `BanAdded`, `BanUpdated`, `BanRemoved` | bans (voir « Bans ») |
 | `MessageCreated`, `MessageEdited`, `MessageDeleted`, `MessagesBulkDeleted` | messages ; `MessageDeleted.IsEphemeral` distingue une réponse éphémère, dont le fait ne porte que des IDs |
 | `ChannelPinsUpdated` | pin, unpin, message créé épinglé |
@@ -173,7 +174,7 @@ dans [`gateway.md`](gateway.md) ; ce qui suit est le côté état.
   (ADR 0009, § 5) : `Details` (`GuildDetails` : guilde, rôles par ordre de création, `MemberCount` de tous les
   membres), `Channels` (par ID croissant, l'ordre de `ListGuildChannels`), `Members` (chaque adhésion avec son
   utilisateur, `MemberDetails`, par ordre d'adhésion), `BotMember` (celle du bot, dont le `joined_at` est celui
-  de la guilde) et `VoiceStates` (par ID d'utilisateur croissant). La Gateway choisit les membres qu'une session reçoit. Construite sous le verrou par
+  de la guilde), `VoiceStates` et `Presences` (par ID d'utilisateur croissant ; « Présences »). La Gateway choisit les membres qu'une session reçoit. Construite sous le verrou par
   `ProjectGuildUnderLock(guild, botId)` (`FakeDiscordState.Guilds.cs`), pour `BotGuilds`,
   `GuildCreated.Projection`, `BotJoinedGuild` et `ProjectInteractionGuild(guildId)`
   (`FakeDiscordState.Interactions.cs`, lecture seule, `null` si la guilde n'existe plus ou si le bot n'en est
@@ -1378,9 +1379,49 @@ et le seed (`SeededGuild.Role`) ; `ListGuildRoles` sert la route de liste. Les r
 - **Branchements prévus.** Routes `/guilds/{guild_id}/voice-states` : lecture de `_voiceStates`, `10065` si le
   membre n'y est pas.
 
-`FindGuildMembers(caller, guildId, userIds)` (`FakeDiscordState.MemberRequests.cs`) sert l'op 8 par
-`user_ids` : membres par ID croissant (`MembersById.Found`) et IDs non membres dans l'ordre reçu (`NotFound`),
-en une lecture.
+### Présences
+
+`State/Presences.cs` et `FakeDiscordState.Presences.cs`. `_presences` (clé : l'ID de l'utilisateur) n'a de ligne que
+pour un utilisateur **non hors ligne** : `PresenceValue` porte un `PresenceStatus` (`Online`, `Idle`, `DoNotDisturb`),
+des `ActivityValue` (`Name`, `Type`, `State`, `Details`, `Url`, `CreatedAt`) et des `PresencePlatform` (`Desktop`,
+`Mobile`, `Web`, les clés de `client_status`, dans cet ordre). `PresenceSnapshot(UserId, Presence)` en est la valeur
+détachée, `Presence` nul pour hors ligne. La présence appartient à l'utilisateur, pas à l'adhésion : elle ne change pas
+quand il entre dans une guilde ou la quitte, et rien n'est publié à ce titre.
+
+**`SetPresence(caller, SetPresenceInput)`**, sous le verrou :
+
+1. `UnknownUser` ;
+2. comparaison à la présence gardée **sans** `CreatedAt` (statut, activités dans l'ordre, plateformes) : identique, ou
+   hors ligne pour un utilisateur déjà hors ligne ⇒ `false`, rien d'écrit ;
+3. `CreatedAt` de chaque activité : celui de l'activité égale (tous ses autres champs) de la présence précédente si elle
+   y était, sinon l'instant de la mutation (`ReadClock`, lu une fois) : « joue à X » ne redémarre pas quand seul le
+   statut change ;
+4. la ligne est écrite, ou retirée pour hors ligne ;
+5. un `PresenceUpdated(Number, GuildId, Presence)` (`State/StateChange.cs`) par guilde dont l'utilisateur est membre,
+   **par ID de guilde croissant**, dans le même commit. Aucune guilde : la présence est gardée, aucun fait, `true`.
+
+Le bot n'est pas un cas de l'état : c'est le seed qui le refuse. `PresenceUpdated` est un fait de guilde ordinaire (ni
+`IsBotAbsentChannelFactUnderLock`, ni contexte Gateway : il porte tout ce que son dispatch écrit). Aucune présence
+n'expire.
+
+**Lectures** :
+
+- `GuildProjection.Presences` : la présence de chaque membre non hors ligne, par ID d'utilisateur croissant, prise sous le
+  même verrou que le reste de la projection (`PresencesOfUnderLock`).
+- **Op 8, une lecture atomique.** `MembersById` (`FakeDiscordState.MemberRequests.cs`) porte `Found` (membres par ID
+  croissant), `NotFound` (IDs non membres dans l'ordre reçu) et `Presences` (celles des membres de `Found` qui en ont
+  une, dans le même ordre), lus sous **un seul** verrou : une seconde lecture pour les présences est exclue, un
+  `SetPresence` pourrait s'y glisser. `FindGuildMembers(caller, guildId, userIds)` sert l'op 8 par `user_ids` ;
+  `RequestGuildMembers(caller, guildId, query, limit)` sert la liste entière et le préfixe, `NotFound` vide, avec la
+  recherche de `SearchGuildMembers` (`SearchMembersUnderLock`). `SearchGuildMembers`, celle de la route REST, n'a pas de
+  présences.
+- `PresenceCount` de `GuildDetails`, `CurrentUserGuild` et `InviteDetails` (`PresenceCountUnderLock`) : les membres non
+  hors ligne, sans jamais compter le bot, dont la présence n'est pas modélisée. `GuildWire` (guilde et preview),
+  `UserWire` et `InviteWire` l'écrivent dans `approximate_presence_count`. Le `GuildDetails` de `GUILD_UPDATE`, sans
+  comptes, garde `0`.
+
+La Gateway ne lit encore ni `PresenceUpdated`, ni les présences de ces lectures, ni `RequestGuildMembers`
+([`gateway.md`](gateway.md), « À implémenter (M3-07C) »).
 
 ### Bans
 
@@ -1957,7 +1998,8 @@ prépare ses lectures par le seed. `Gateway/GuildDispatchTests` (dispatch sans i
 
 Types publics : `DiscordSeed` (`FakeDiscord.Seed`), `SeededGuild`, `SeededCategory`, `SeededTextChannel`
 (texte et annonces), `SeededVoiceChannel` (voix et stage), `SeededForumChannel`, `SeededDMChannel`,
-`SeededChannelOptions`, `SeededMessageOptions`, `SeededMemberOptions`, `SeededVoiceStateOptions`. Décisions : ADR 0004
+`SeededChannelOptions`, `SeededMessageOptions`, `SeededMemberOptions`, `SeededVoiceStateOptions`,
+`SeededPresenceOptions`, `SeededActivity`. Décisions : ADR 0004
 et ses amendements, ADR 0013 et 0014.
 
 - Une poignée garde le fake et un ID (et, pour `SeededGuild`, l'ID du propriétaire, fixé à la création : le
@@ -1975,6 +2017,7 @@ et ses amendements, ADR 0013 et 0014.
 | --- | --- | --- | --- |
 | `DiscordSeed.Guild(name, id, withBot, ownerId)` | `CreateGuild` | `UserCreated` (propriétaire synthétique), `GuildCreated` | `ArgumentException` : le bot propriétaire sans `withBot` ; `InvalidOperationException` : propriétaire inconnu, ID déjà attribué |
 | `DiscordSeed.User(username, id)` | `CreateUser` | `UserCreated` | ID déjà attribué |
+| `DiscordSeed.SetPresence(userId, status, options)` | `SetPresence` | `PresenceUpdated` par guilde de l'utilisateur | « Présence d'un tiers par le seed » |
 | `DiscordSeed.DMChannel(userId, id)` | `GetOrCreateDmChannel` | `ChannelCreated` au premier appel | `ArgumentException` : le bot ; `InvalidOperationException` : utilisateur inconnu, ID attribué, `id` différent de celui du DM déjà ouvert |
 | `DiscordSeed.DMChannelBetween(userId, otherUserId, id)` | `GetOrCreateUserDmChannel` | `ChannelCreated` au premier appel (hors file Gateway) | `ArgumentException` : même utilisateur, le bot ; `InvalidOperationException` : utilisateur inconnu, ID attribué, `id` différent de celui du DM déjà ouvert |
 | `DiscordSeed.GroupDMChannel(recipients, name, id, withBot)` | `CreateGroupDmChannel` | `ChannelCreated` (hors file Gateway sans le bot) | voir « Salons privés » ; le seed contrôle ses arguments sous leur nom avant l'état. Sans le bot : bornes et propriétaire propres, jamais refusé pour le nombre de groupes |
@@ -2445,6 +2488,42 @@ tiers en vocal), `Facade/SeedVoiceGatewayTests` (ce qu'un vrai `GatewayClient` e
 | un bot déplacé ou déconnecté par un modérateur reçoit son `VOICE_STATE_UPDATE`, `session_id` inchangé ; `mute` et `deaf` survivent au départ et reviennent à l'entrée suivante | hypothèse | UR-152 |
 | `suppress` à l'arrivée dans un stage, ordres de fin | hypothèse | UR-144 |
 
+### Présence d'un tiers par le seed
+
+Décision : [amendement 04O de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04o--présence-dun-tiers-par-le-seed)
+(statut « Accepté », UR-149). `DiscordSeed.SetPresence(userId, status, options)`, `Seed/SeededPresenceOptions.cs`
+(`Activities`, `Platforms`), `Seed/SeededActivity.cs`. Le modèle est celui de « Présences ». Les énumérations
+`UserStatusType`, `UserActivityType` et `Platform` de NetCord ne paraissent que dans ces types : `State/` garde les
+siennes.
+
+`SeedGuard.SetPresence(fake, userId, status, options)` rend un seul refus, dans cet ordre :
+
+| Contrôle | Exception | Message |
+| --- | --- | --- |
+| `userId == fake.ApplicationId` | `ArgumentException` (`userId`) | « The bot sets its own presence through the Gateway (IDENTIFY, opcode 3), not through the seed. » |
+| `status` = `Invisible` | `ArgumentException` (`status`) | « An invisible user is seen offline by everyone else: use UserStatusType.Offline. » |
+| `status` hors de l'énumération | `ArgumentException` (`status`) | « The status {status} is not a status Discord defines. » |
+| activité `null`, nom vide, type hors de `UserActivityType` | `ArgumentException` (`options`) | « An activity has a name and a type Discord defines. » |
+| plateforme hors de `Platform`, ou citée deux fois | `ArgumentException` (`options`) | « A platform is desktop, mobile or web, listed once. » |
+| `Offline` avec au moins une activité ou une plateforme | `ArgumentException` (`options`) | « An offline user has no activity and no active platform. » |
+| utilisateur inconnu (état, après `ThrowIfDisposed`) | `InvalidOperationException` | description générique de `Unwrap` |
+
+`Activities` et `Platforms` sont énumérés **une fois** et copiés. `Platforms` nul ou vide, statut non hors ligne ⇒
+`[Desktop]`. Les plateformes sont gardées dans l'ordre de l'énumération, quel que soit l'ordre donné : deux listes de
+mêmes plateformes sont la même présence. `SeededActivity` contrôle `name` (`ArgumentNullException`) dans son
+constructeur. Ni `Url` (Discord ne la valide que pour un stream) ni les longueurs ne sont validées.
+
+**Ce qui n'est pas modélisé** : la présence du bot (l'op 3 et `presence` d'`IDENTIFY` restent sans effet, UR-144) ;
+`PRESENCE_UPDATE` pour un changement de nom ou d'avatar d'un tiers (aucune opération ne modifie le profil d'un tiers).
+
+**Tests** : `State/PresenceStateTests` (comparaison, `created_at`, faits par guilde, entrée et départ, op 8, comptes) et
+`Facade/SeedPresenceTests` (refus, remplacement, plateformes, `approximate_presence_count` des routes).
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| forme de l'API (par utilisateur, types propres et énumérations de NetCord, remplacement entier, `Invisible` et le bot refusés, `client_status` toujours écrit) | décision validée | UR-149 |
+| aucun `PRESENCE_UPDATE` quand un utilisateur en ligne entre dans une guilde ou la quitte ; `approximate_presence_count` (membres non hors ligne, sans le bot) | hypothèse | UR-151 |
+
 ## Hypothèses et observations
 
 Chaque ligne a son point dans [`user-review.md`](../user-review.md) ; les lignes de parité concernées restent
@@ -2466,6 +2545,7 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | un modérateur (le seed) peut mettre le bot en timeout | hypothèse | UR-123 |
 | ordre `MemberRemoved` puis `BanAdded` ; purge en `MESSAGE_DELETE` ou `MESSAGE_DELETE_BULK` | hypothèse | UR-027 |
 | état vocal : refus, `suppress` dans un stage, ordre du départ (avant `MemberRemoved`, après `ChannelDeleted`), fin avec la session | hypothèse | UR-144 |
+| présence : rien à l'entrée ni au départ d'une guilde, `approximate_presence_count` = membres non hors ligne sans le bot | hypothèse | UR-151 |
 | `403 50007` pour le DM avec soi-même | hypothèse | UR-003 |
 | invitations (M4-REST-03) : `max_age` jusqu'à 5184000 (spec) ou 604800 (docs), réutilisation d'une invitation « similaire », corps absent = défauts, `10006` pour un code expiré, pas de fait à l'expiration ni au retrait du salon, `50003` (DM) et `50024` (catégorie, cible sans salon vocal), `50001` à la suppression pour un bot qui a quitté la guilde, lecture sans métadonnées | hypothèse | UR-088 |
 | re-pin sans fait ; dépin d'un message non épinglé qui publie quand même ; ordre `MESSAGE_UPDATE`, `CHANNEL_PINS_UPDATE`, `MESSAGE_CREATE` au pin ; `50021` pour le message système d'un pin ; 200 vide et 204 sur une catégorie et un forum | observé le 2026-12-06 | UR-017 |
@@ -2507,6 +2587,9 @@ Aucun ne change une décision.
   `Interactions`, `Gateway`, `CreateGatewayClient`, `CreateShardedGatewayClient` et les options
   `UnimplementedRoutes`, `PrivilegedIntents` et `GatewayHeartbeatInterval`, décidés par les ADR 0005, 0007,
   0008 et 0009.
+- **ADR 0004, amendement 04O.** L'amendement cite quatre plateformes, VR comprise ; `Platform` de la version de NetCord
+  référencée (`1.0.0-beta.30`) n'a que `Desktop`, `Mobile` et `Web`. L'état, le seed et son message n'en connaissent que
+  trois, et toute autre valeur est refusée, y compris le `VR` d'un NetCord plus récent.
 - **ADR 0004, journal.** Le journal a le même contrat (photographie détachée, une entrée par tentative, jetons
   masqués) ; sa mise en œuvre est dans [`rest-pipeline.md`](rest-pipeline.md), « Journal REST ».
 - **ADR 0014, opérations.** `CheckGroupDmRecipientAdd` n'est pas dans l'ADR : elle porte les contrôles du `PUT`
@@ -2521,96 +2604,6 @@ Aucun ne change une décision.
   (`ResponseMessageId`, `FollowupIds`, `_interactionMessageIds`). Le message ne porte que ce que Discord en
   montre (`MessageEntity.Interaction`, M2-15 : les **ID** de l'interaction d'origine, pas l'entité) ; le
   destinataire d'un éphémère n'y est pas : il se retrouve par l'interaction (`EphemeralRecipientUnderLock`).
-
-## À implémenter (M3-07C) : présence d'un tiers
-
-Décision : [amendement 04O de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04o--présence-dun-tiers-par-le-seed)
-(statut « Accepté », UR-149). Deux parties sur une même branche : l'état et le seed (ici, rest-implementer), puis la Gateway
-([`gateway.md`](gateway.md), « À implémenter (M3-07C) », gateway-implementer). La première seule laisserait `presences` vide.
-
-**Surface publique** : `Seed/SeededPresenceOptions.cs`, `Seed/SeededActivity.cs`, `DiscordSeed.SetPresence`. Les énumérations
-`UserStatusType`, `UserActivityType` et `Platform` de NetCord ne paraissent que dans ces trois types : `State/` garde les siennes.
-
-**Modèle** (`State/Presences.cs`, nouveau) :
-
-```csharp
-internal enum PresenceStatus { Online, Idle, DoNotDisturb }                  // offline is the absence of a presence
-internal enum PresencePlatform { Desktop, Mobile, Web, VR }                  // the keys of client_status, in that order
-internal sealed record ActivityValue(string Name, int Type, string? State, string? Details, string? Url, DateTimeOffset CreatedAt);
-internal sealed record PresenceValue(PresenceStatus Status, EquatableArray<ActivityValue> Activities, EquatableArray<PresencePlatform> Platforms);
-// Detached; Presence is null for an offline user (the fact of a user who goes offline).
-internal sealed record PresenceSnapshot(ulong UserId, PresenceValue? Presence);
-internal sealed record SetPresenceInput(ulong UserId, PresenceValue? Presence);   // CreatedAt is ignored on input
-internal sealed record PresenceUpdated(long Number, ulong GuildId, PresenceSnapshot Presence) : StateChange(Number);   // StateChange.cs
-```
-
-`_presences` (clé : l'ID de l'utilisateur) n'a de ligne que pour un utilisateur **non hors ligne**. La présence appartient à
-l'utilisateur, pas à l'adhésion : elle ne change pas quand il entre dans une guilde ou la quitte.
-
-**`SetPresence(caller, SetPresenceInput)`** (`FakeDiscordState.Presences.cs`), sous le verrou :
-
-1. `UnknownUser` ;
-2. comparaison à la présence gardée **sans** `CreatedAt` (statut, activités dans l'ordre, plateformes) : identique, ou hors
-   ligne pour un utilisateur déjà hors ligne ⇒ `false`, rien d'écrit ;
-3. `CreatedAt` de chaque activité : celui de l'activité égale (nom, type, `State`, `Details`, `Url`) de la présence précédente
-   si elle y était, sinon l'instant de la mutation (`ReadClock`, lu une fois) : « joue à X » ne redémarre pas quand seul le
-   statut change ;
-4. la ligne est écrite, ou retirée pour hors ligne ;
-5. un `PresenceUpdated` par guilde dont l'utilisateur est membre, **par ID de guilde croissant**, dans le même commit. Aucune
-   guilde : la présence est gardée, aucun fait, `true`.
-
-Le bot n'est pas un cas de l'état : c'est le seed qui le refuse. `PresenceUpdated` est un fait de guilde ordinaire (ni
-`IsBotAbsentChannelFactUnderLock`, ni contexte Gateway : il porte tout ce que son dispatch écrit).
-
-**Lectures** :
-
-- `GuildProjection` gagne `Presences` : la présence de chaque membre non hors ligne, par ID d'utilisateur croissant, prise
-  sous le même verrou que le reste (`PresencesOfUnderLock(guildId)`). La Gateway choisit celles qu'une session reçoit.
-- **Op 8, une lecture atomique.** `MembersById` gagne `Presences` : celles des membres de `Found` qui en ont une, par ID
-  d'utilisateur croissant. Les deux réponses de l'op 8 viennent d'opérations de `FakeDiscordState.MemberRequests.cs` qui
-  rendent un `MembersById` **complet**, membres et présences lus sous **un seul** verrou :
-  - `FindGuildMembers` (par ID, existante) remplit `Presences` ;
-  - `RequestGuildMembers(caller, guildId, query, limit)` (nouvelle : liste entière et préfixe) rend
-    `StateResult<MembersById>`, `NotFound` vide. Elle partage la recherche de `SearchGuildMembers` par un helper sous verrou
-    et remplace, dans `FakeGatewayServer.SendGuildMembers`, l'appel à `SearchGuildMembers` suivi d'un `new MembersById`.
-  - `SearchGuildMembers`, celle de la route REST, garde sa signature et son résultat : la route n'a pas de présences. Une
-    seconde lecture de l'état pour les présences, après celle des membres, est exclue : un `SetPresence` pourrait s'y glisser.
-- `GuildDetails`, `CurrentUserGuild` et `InviteDetails` gagnent `PresenceCount` (membres non hors ligne, sans jamais compter
-  le bot, dont la présence n'est pas modélisée) : `GuildWire`, `UserWire` et `InviteWire` l'écrivent dans
-  `approximate_presence_count` à la place de leur `0`.
-
-**`SeedGuard.SetPresence(fake, userId, status, options)`**, avant l'état, un seul refus rendu, dans cet ordre :
-
-| Contrôle | Exception | Message |
-| --- | --- | --- |
-| `userId == fake.ApplicationId` | `ArgumentException` (`userId`) | « The bot sets its own presence through the Gateway (IDENTIFY, opcode 3), not through the seed. » |
-| `status` = `Invisible` | `ArgumentException` (`status`) | « An invisible user is seen offline by everyone else: use UserStatusType.Offline. » |
-| `status` hors de l'énumération | `ArgumentException` (`status`) | « The status {status} is not a status Discord defines. » |
-| activité `null`, nom vide, type hors de `UserActivityType` | `ArgumentException` (`options`) | « An activity has a name and a type Discord defines. » |
-| plateforme hors de `Platform`, ou citée deux fois | `ArgumentException` (`options`) | « A platform is desktop, mobile, web or VR, listed once. » |
-| `Offline` avec au moins une activité ou une plateforme | `ArgumentException` (`options`) | « An offline user has no activity and no active platform. » |
-| utilisateur inconnu (état) | `InvalidOperationException` | description générique de `Unwrap` |
-
-`Activities` et `Platforms` sont énumérés **une fois** et copiés. `Platforms` nul ou vide, statut non hors ligne ⇒
-`[Desktop]`. Les plateformes sont gardées dans l'ordre de l'énumération, quel que soit l'ordre donné : deux listes de mêmes
-plateformes sont la même présence. `SeededActivity` contrôle `name` (`ArgumentNullException`) dans son constructeur.
-`Url` n'est pas validée (Discord ne la valide que pour un stream), ni les longueurs.
-
-**Ce qui n'est pas modélisé** : la présence du bot (l'op 3 et `presence` d'`IDENTIFY` restent sans effet, UR-144) ; aucune
-expiration ; `PRESENCE_UPDATE` pour un changement de nom ou d'avatar d'un tiers (aucune opération ne modifie le profil d'un
-tiers).
-
-**Tests attendus** (partie état et seed) : `State/PresenceStateTests` (une ligne par utilisateur non hors ligne, comparaison
-sans `created_at`, `created_at` gardé ou relu, un fait par guilde par ID croissant, aucun fait sans guilde, présence gardée à
-l'entrée et au départ d'une guilde), `Facade/SeedPresenceTests` (chaque refus et son message, remplacement entier, retour
-hors ligne, plateformes par défaut, `approximate_presence_count` de `GET /guilds/{guild_id}?with_counts=true`, de
-`GET /users/@me/guilds` et d'une invitation, rien dans `Recorded.Requests`). La réception par un vrai `GatewayClient` est
-dans la partie Gateway.
-
-| Règle | Statut | Point |
-| --- | --- | --- |
-| forme de l'API (par utilisateur, types propres et énumérations de NetCord, remplacement entier, `Invisible` et le bot refusés, `client_status` toujours écrit) | décision validée | UR-149 |
-| aucun `PRESENCE_UPDATE` quand un utilisateur en ligne entre dans une guilde ou la quitte ; `approximate_presence_count` (membres non hors ligne, sans le bot) | hypothèse | UR-151 |
 
 ## À implémenter
 
@@ -2631,7 +2624,7 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 `ChannelStateTests`, `ChannelUpdateStateTests` (conversion en `Fixture` et en `Bot`, parent, bornes),
 `ChannelRemovalStateTests`, `PrivateChannelStateTests`, `MessageStateTests`, `PinStateTests`,
 `ReactionStateTests`, `TypingStateTests`, `RoleStateTests`, `UserUpdateTests`, `RouteScopeStateTests`,
-`VoiceStateStateTests` ;
+`VoiceStateStateTests`, `PresenceStateTests` ;
 `ChannelRemovalStateTests` couvre aussi les éphémères et la purge avec le salon, et
 `Interactions/InteractionCallbackStateTests` la réponse initiale dans l'état ;
 `Interactions/InteractionMessageFieldsTests` les champs d'interaction des messages de réponse (REST, Gateway,
@@ -2639,7 +2632,7 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 `tests/Enx.NetCord.Testing.Tests/Facade/` : `DiscordSeedTests`, `SeedChannelTests`, `SeedChannelNameTests`,
 `SeedPrivateChannelTests`, `SeedBanTests`, `SeedRemoveMemberTests`, `SeedMemberOptionsTests`, `SeedMemberGesturesTests`,
 `SeedMemberGatewayTests`, `SeedPinnedMessageTests`, `SeedPinTests`,
-`SeedReactionTests`, `SeedReplyTests`, `SeedReplyGatewayTests`, `SeedVoiceTests`, `SeedVoiceGatewayTests`, `SeedGesturesTests`, `SeedGesturesGatewayTests`, `SeedMessageComponentsTests`, `SeedMessageComponentsGatewayTests`, `SeedCommandPermissionsTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
+`SeedReactionTests`, `SeedReplyTests`, `SeedReplyGatewayTests`, `SeedPresenceTests`, `SeedVoiceTests`, `SeedVoiceGatewayTests`, `SeedGesturesTests`, `SeedGesturesGatewayTests`, `SeedMessageComponentsTests`, `SeedMessageComponentsGatewayTests`, `SeedCommandPermissionsTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
 Pour le salon privé sans le bot : `PrivateChannelStateTests`, `GuildAccessTests` et `StateChangeFlowTests` (état),
 `Facade/SeedPrivateChannelTests` (API publique), `Facade/SeedPrivateChannelGatewayTests` (rien n'est reçu par un vrai
 `GatewayClient`) et `Rest/Channels/PrivateChannelWithoutBotRouteTests` (403 `50001` de chaque route de salon).

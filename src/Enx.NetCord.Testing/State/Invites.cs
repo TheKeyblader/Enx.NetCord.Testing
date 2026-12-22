@@ -72,15 +72,16 @@ internal sealed record InviteSnapshot(
     ulong? TargetApplicationId,
     long Ordinal);
 
-/// <summary>An invite with what the invite routes render of it: its guild, its channel, its inviter, its target user and the member count, taken under one lock.</summary>
+/// <summary>An invite with what the invite routes render of it: its guild, its channel, its inviter, its target user and the guild's counts, taken under one lock.</summary>
 /// <param name="Invite">The invite.</param>
 /// <param name="Guild">The guild.</param>
 /// <param name="Channel">The channel.</param>
 /// <param name="Inviter">The inviter, or <see langword="null"/>.</param>
 /// <param name="TargetUser">The target user, or <see langword="null"/>.</param>
 /// <param name="MemberCount">The number of members of the guild.</param>
+/// <param name="PresenceCount">The number of members who are not offline, the bot never counted.</param>
 internal sealed record InviteDetails(
-    InviteSnapshot Invite, GuildSnapshot Guild, ChannelSnapshot Channel, UserSnapshot? Inviter, UserSnapshot? TargetUser, int MemberCount);
+    InviteSnapshot Invite, GuildSnapshot Guild, ChannelSnapshot Channel, UserSnapshot? Inviter, UserSnapshot? TargetUser, int MemberCount, int PresenceCount);
 
 /// <summary>
 /// An invite was created (the Gateway turns it into <c>INVITE_CREATE</c>, M3-03). Not committed when the request reused an existing invite.
