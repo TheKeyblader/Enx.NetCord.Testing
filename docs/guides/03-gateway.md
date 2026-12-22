@@ -84,7 +84,8 @@ rôles (`Role`), les bans (`Ban`), les réponses à un message et le vocal (ci-d
 ### Répondre à un message
 
 `SeededMessageOptions.ReplyTo` fait du message seedé la réponse d'un tiers à un message du même salon.
-L'auteur du message visé est mentionné, sauf avec `MentionRepliedUser = false`.
+L'auteur du message visé est mentionné, sauf avec `MentionRepliedUser = false` (sauf si le contenu le
+mentionne).
 
 ```csharp
 var bob = guild.Member("bob");
@@ -318,16 +319,17 @@ discord.Interactions.GetResult(interactionId).ShouldHaveRespondedWithMessage(m =
 
 - Si le handler lève après s'être vraiment suspendu, c'est `WaitForAsync`, appelé sur l'ID de
   l'interaction, qui relance l'exception. Il la vérifie avant la condition ; une condition déjà vraie
-  avant que le handler lève rend le résultat sans elle. Il en va de même pour un handler qui lève alors
-  qu'un handler inscrit avant lui sur le même client est encore suspendu.
-- Si plusieurs handlers lèvent, l'exception est une `AggregateException`. Avec plusieurs clients prêts, la
+  avant que le handler lève rend le résultat sans elle. Il en va de même pour un handler **`async`** qui
+  lève alors qu'un handler inscrit avant lui sur le même client est encore suspendu.
+- Si plusieurs handlers ont déjà levé, l'exception est une `AggregateException`. Avec plusieurs clients prêts, la
   première réponse gagne et les handlers perdants lèvent s'ils n'attrapent pas le refus : un seul perdant
   donne sa `RestException` telle quelle, plusieurs donnent l'`AggregateException`.
 - Le logger du client reçoit toujours l'exception.
 - L'exception d'un handler d'un **autre** event (le `MessageCreate` de la réponse du bot, par exemple)
-  n'est pas signalée, pas plus que celle d'un travail lancé sans être attendu. Seule exception à la règle
-  sur les autres events : un handler `Close` déclenché parce que le handler d'interaction ferme son propre
-  client (`client.CloseAsync`) est signalé avec l'interaction.
+  n'est pas signalée, pas plus que celle d'un travail lancé sans être attendu. Exception à cette règle :
+  un handler que le handler d'interaction déclenche sur son propre client, comme `Close` par
+  `client.CloseAsync`. Attendez son exception avec `WaitForAsync` : la fermeture termine la session, que
+  `DispatchAsync` n'attend plus.
 
 Pour exécuter un handler sans connexion, utilisez `ExecuteAsync` ; pour des modules
 `NetCord.Services`, le [harnais](05-services.md).
