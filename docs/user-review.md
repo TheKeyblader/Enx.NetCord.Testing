@@ -1918,7 +1918,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   5. Le journal du client est enveloppé : celui de l'appelant reçoit toujours chaque appel, sa configuration n'est pas modifiée.
   6. Est aussi signalée l'exception du handler d'un event que le handler de l'interaction déclenche lui-même sur son client (`Close` après `client.CloseAsync()`).
   7. Harnais Services connecté : son handler laisse sortir l'exception du module. Un `request.DispatchAsync` lancé par le test la relance donc (ou `WaitForAsync` si le module s'est suspendu) ; `bot.ExecuteAsync` la relance une seule fois. Le journal de la configuration de `ConnectGateway` la reçoit désormais au niveau `Error`. Un refus de routage du harnais ne sort que de `bot.ExecuteAsync`. L'exception du handler d'un autre client du test sort aussi de `bot.ExecuteAsync`.
-- **Si différent** : réviser l'amendement 09D avant M3-08C.
+- **Livré tel que proposé** le 2026-12-23 (M3-08C, merge `6be05c5`). Précision sur (7) : `bot.ExecuteAsync` ne relance l'exception d'un autre client que si elle est gardée avant le repos de la Gateway ; dans ce cas il n'attend pas un module encore suspendu.
+- **Si différent** : réviser l'amendement 09D, puis reprendre M3-08C.
 - **Réponse** : _(à remplir)_ — si validé tel quel : M3-ADR-09D-ACC passe 09D à « Accepté ».
 
 ### UR-156 — Signaler aussi l'exception d'un handler d'un autre event (`décision`)
