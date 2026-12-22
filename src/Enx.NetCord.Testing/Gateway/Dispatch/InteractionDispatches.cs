@@ -25,6 +25,13 @@ internal static class InteractionDispatches
     /// <returns>The dispatch, or nothing for another delivery path.</returns>
     public static IReadOnlyList<GatewayDispatch> CreateOf(InteractionCreated created, ulong applicationId)
         => created.Creation.Interaction.Delivery == InteractionDelivery.Gateway
-            ? [new(InteractionCreate, created.Creation.Interaction.GuildId, InteractionWire.Serialize(created.Creation, applicationId)) { IgnoresMembership = true }]
+            ?
+            [
+                new(InteractionCreate, created.Creation.Interaction.GuildId, InteractionWire.Serialize(created.Creation, applicationId))
+                {
+                    IgnoresMembership = true,
+                    InteractionId = created.Creation.Interaction.Id,
+                },
+            ]
             : [];
 }

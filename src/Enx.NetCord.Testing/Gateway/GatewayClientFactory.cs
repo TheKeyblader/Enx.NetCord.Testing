@@ -3,6 +3,7 @@ using Enx.NetCord.Testing.Rest;
 using NetCord;
 using NetCord.Gateway;
 using NetCord.Gateway.Compression;
+using NetCord.Logging;
 using NetCord.Rest;
 
 namespace Enx.NetCord.Testing.Gateway;
@@ -38,7 +39,8 @@ internal static class GatewayClientFactory
     /// Builds the configuration of one gateway client from the caller's. Always the fake's: WebSocket provider (new per
     /// client), <see cref="UncompressedGatewayCompression"/>, sentinel hostname, REST handler and rate limit manager. Kept
     /// when set, replaced otherwise: reconnect strategy (one attempt, no delay), rate limiter
-    /// (<see cref="NullRateLimiterProvider"/>), latency timer (on the fake's clock). Everything else is the caller's. The
+    /// (<see cref="NullRateLimiterProvider"/>), latency timer (on the fake's clock). Wrapped: the logger
+    /// (<see cref="FakeGatewayLogger"/>), which receives every call. Everything else is the caller's. The
     /// caller's configuration is not modified; every call returns new instances.
     /// </summary>
     /// <param name="context">The shared pipeline configuration.</param>
@@ -56,7 +58,9 @@ internal static class GatewayClientFactory
             WebSocketConnectionProvider = provider,
             Compression = new UncompressedGatewayCompression(),
             Hostname = context.Hostname,
-            RestClientConfiguration = CreateRestConfiguration(context, configuration?.RestClientConfiguration),
+
+            // The fallback NetCord makes on the logger of the client, which the wrapped one below would hide from it.
+            RestClientConfiguration = CreateRestConfiguration(context, configuration?.RestClientConfiguration, configuration?.Logger as IRestLogger),
 
             // Time seams: the caller's when set, otherwise ones that never wait (ADR 0009, § 4).
             ReconnectStrategy = configuration?.ReconnectStrategy ?? new ImmediateReconnectStrategy(provider),
@@ -72,7 +76,7 @@ internal static class GatewayClientFactory
             LargeThreshold = configuration?.LargeThreshold,
             Presence = configuration?.Presence,
             Shard = configuration?.Shard,
-            Logger = configuration?.Logger,
+            Logger = new FakeGatewayLogger(configuration?.Logger, context, provider),
         };
     }
 
@@ -96,6 +100,7 @@ internal static class GatewayClientFactory
         var reconnect = configuration?.ReconnectStrategyFactory;
         var rateLimiter = configuration?.RateLimiterProviderFactory;
         var latency = configuration?.LatencyTimerFactory;
+        var logger = configuration?.LoggerFactory;
 
         // The strategy of a shard needs the provider of that shard. NetCord builds a shard by calling the provider factory, then the strategy
         // factory; each start of the client builds new shards, so the last provider wins.
@@ -121,15 +126,21 @@ internal static class GatewayClientFactory
             ConnectionPropertiesFactory = configuration?.ConnectionPropertiesFactory,
             LargeThresholdFactory = configuration?.LargeThresholdFactory,
             PresenceFactory = configuration?.PresenceFactory,
-            LoggerFactory = configuration?.LoggerFactory,
+
+            // Without a shard, NetCord looks for the logger of the REST client: the caller's as is, so that it is found when it is an IRestLogger.
+            // With one, NetCord built the provider of the shard before.
+            LoggerFactory = shard => shard is { } s
+                ? new FakeGatewayLogger(logger?.Invoke(shard), context, providers.GetValueOrDefault(s.Id))
+                : logger?.Invoke(null),
         };
     }
 
     /// <summary>
     /// Builds the REST configuration of a gateway client: <see cref="RestClientFactory.CreateConfiguration"/> (hostname,
-    /// handler, no-wait rate limit manager, never duplicated), plus the caller's version, default request properties and logger.
+    /// handler, no-wait rate limit manager, never duplicated), plus the caller's version, default request properties and logger, or
+    /// <paramref name="fallbackLogger"/> when that one is not set.
     /// </summary>
-    private static RestClientConfiguration CreateRestConfiguration(RestPipelineContext context, RestClientConfiguration? caller)
+    private static RestClientConfiguration CreateRestConfiguration(RestPipelineContext context, RestClientConfiguration? caller, IRestLogger? fallbackLogger = null)
     {
         var fake = RestClientFactory.CreateConfiguration(context);
         return new()
@@ -139,7 +150,7 @@ internal static class GatewayClientFactory
             RateLimitManager = fake.RateLimitManager,
             Version = caller?.Version,
             DefaultRequestProperties = caller?.DefaultRequestProperties,
-            Logger = caller?.Logger,
+            Logger = caller?.Logger ?? fallbackLogger,
         };
     }
 }

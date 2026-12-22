@@ -175,10 +175,10 @@ public sealed class FakeDiscord : IAsyncDisposable
 
     /// <summary>Creates a caller-owned NetCord gateway client connected to this fake's in-memory Gateway.</summary>
     /// <param name="configuration">
-    /// The bot's configuration, or <see langword="null"/> for NetCord's defaults. Intents, shard, presence, cache, logger and
-    /// the other settings of the bot are kept; the WebSocket provider, compression, hostname and REST transport are replaced
-    /// by the fake's; the reconnect strategy, rate limiter and latency timer are kept when set, otherwise replaced by
-    /// deterministic ones that never wait. The configuration is not modified.
+    /// The bot's configuration, or <see langword="null"/> for NetCord's defaults. Intents, shard, presence, cache and
+    /// the other settings of the bot are kept; the logger is wrapped: it still receives every call; the WebSocket provider, compression,
+    /// hostname and REST transport are replaced by the fake's; the reconnect strategy, rate limiter and latency timer are kept when set,
+    /// otherwise replaced by deterministic ones that never wait. The configuration is not modified.
     /// </param>
     /// <remarks>
     /// <para>
@@ -217,7 +217,7 @@ public sealed class FakeDiscord : IAsyncDisposable
     /// <summary>Creates a caller-owned NetCord sharded gateway client connected to this fake's in-memory Gateway.</summary>
     /// <param name="configuration">
     /// The bot's configuration, or <see langword="null"/> for one shard. Rewired like <see cref="CreateGatewayClient"/>, per
-    /// shard. Without <c>TotalShardCount</c> and <c>ShardRange</c> the client has one shard; without <c>MaxConcurrency</c>, every shard starts
+    /// shard; the logger is wrapped: it still receives every call. Without <c>TotalShardCount</c> and <c>ShardRange</c> the client has one shard; without <c>MaxConcurrency</c>, every shard starts
     /// together. In both cases NetCord sends no <c>GET /gateway/bot</c>, so <see cref="Recorded"/> shows only the requests of the bot.
     /// </param>
     /// <remarks>

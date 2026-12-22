@@ -6,7 +6,8 @@ namespace Enx.NetCord.Testing.Tests.Architecture;
 /// <summary>
 /// ADR 0007, amendment 07B, § 5: the refused initial responses kept with an interaction are an observation of the test. No handler of
 /// <c>Rest/</c> and no part of the Gateway reads them: only the snapshot of <c>Interactions/</c> does. <c>Rest/</c> writes them through
-/// <c>RecordInteractionCallbackRefusal</c>, which <see cref="RestIsolationTests"/> allows, and never names the list or its records.
+/// <c>RecordInteractionCallbackRefusal</c>, which <see cref="RestIsolationTests"/> allows, and never names the list or its records. The same goes for
+/// the handler exceptions (ADR 0009, amendment 09D), which <c>Gateway/</c> writes through <c>RecordInteractionHandlerFault</c>.
 /// </summary>
 public sealed partial class RefusalObservationTests
 {
@@ -40,9 +41,9 @@ public sealed partial class RefusalObservationTests
             }
         }
 
-        Assert.True(readers.Count == 0, "Only the interaction snapshot reads the kept refusals:" + Environment.NewLine + string.Join(Environment.NewLine, readers));
+        Assert.True(readers.Count == 0, "Only the interaction snapshot reads the kept refusals and handler exceptions:" + Environment.NewLine + string.Join(Environment.NewLine, readers));
     }
 
-    [GeneratedRegex(@"\b(RefusedAttempts|InteractionCallbackRefusalRecord|GetInteractionOutcome)\b")]
+    [GeneratedRegex(@"\b(RefusedAttempts|InteractionCallbackRefusalRecord|HandlerFaults|InteractionHandlerFault|GetInteractionOutcome)\b")]
     private static partial Regex RefusalReads();
 }

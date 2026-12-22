@@ -29,6 +29,7 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
     private int _headOffset;
     private TaskCompletionSource<WebSocketConnectionReceiveResult>? _pendingReceive;
     private Memory<byte> _pendingBuffer;
+    private GatewayFlowMark? _pendingMark;
     private CancellationTokenRegistration _pendingRegistration;
     private OutgoingFrame? _heldClose;
 
@@ -200,6 +201,10 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
     /// <exception cref="InvalidOperationException">Another read is pending.</exception>
     public ValueTask<WebSocketConnectionReceiveResult> ReceiveAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
+        // Must stay a non-async method: an async one would undo the mark of the flow when it returns, and NetCord's read loop, which runs the
+        // handlers of the frame after this call, would not carry it (ADR 0009, amendment 09D). First, and at each call, so that the mark of the
+        // previous frame never survives in the loop, even when this read throws.
+        var mark = GatewayFlow.Begin(this);
         TaskCompletionSource<WebSocketConnectionReceiveResult> pending;
         lock (_server.Gate)
         {
@@ -215,12 +220,13 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
 
             if (_outgoing.Count > 0)
             {
-                return new(TakeUnderLock(buffer.Span));
+                return new(TakeUnderLock(buffer.Span, mark));
             }
 
             pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
             _pendingReceive = pending;
             _pendingBuffer = buffer;
+            _pendingMark = mark;
             _server.SignalUnderLock();
         }
 
@@ -367,16 +373,21 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
         _outgoing.Enqueue(frame);
         if (_pendingReceive is { } pending)
         {
-            var result = TakeUnderLock(_pendingBuffer.Span);
+            var result = TakeUnderLock(_pendingBuffer.Span, _pendingMark!); // filled before the reader is released
             _pendingReceive = null;
             _pendingBuffer = default;
+            _pendingMark = null;
             _pendingRegistration.Unregister();
             _pendingRegistration = default;
             pending.TrySetResult(result);
         }
     }
 
-    private WebSocketConnectionReceiveResult TakeUnderLock(Span<byte> destination)
+    /// <summary>
+    /// Takes the next fragment for a reader, whose mark receives the origin of the frame with its last fragment: it is the flow of that read that
+    /// runs the handlers. Call under the Gateway lock.
+    /// </summary>
+    private WebSocketConnectionReceiveResult TakeUnderLock(Span<byte> destination, GatewayFlowMark mark)
     {
         var head = _outgoing.Peek();
         if (head.CloseCode is { } code)
@@ -401,6 +412,11 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
         _outgoing.Dequeue();
         _headOffset = 0;
         ReconnectDelivered |= head.Text?.Opcode == GatewayFrames.Reconnect;
+        if (head.Text is { } frame)
+        {
+            mark.Fill(frame);
+        }
+
         return new(count, WebSocketMessageType.Text, true);
     }
 
@@ -422,6 +438,7 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
         {
             _pendingReceive = null;
             _pendingBuffer = default;
+            _pendingMark = null;
             _pendingRegistration.Unregister();
             _pendingRegistration = default;
             pending.TrySetException(new WebSocketException(WebSocketError.ConnectionClosedPrematurely, "The fake WebSocket connection was closed."));
@@ -439,6 +456,7 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
 
             _pendingReceive = null;
             _pendingBuffer = default;
+            _pendingMark = null;
             _pendingRegistration = default;
             _server.SignalUnderLock();
         }

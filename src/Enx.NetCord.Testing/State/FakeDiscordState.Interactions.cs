@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Net;
+using System.Runtime.ExceptionServices;
 using System.Text;
 
 namespace Enx.NetCord.Testing.State;
@@ -511,8 +512,8 @@ internal sealed partial class FakeDiscordState
     /// </summary>
     /// <param name="interactionId">The interaction ID.</param>
     /// <param name="changed">
-    /// A task completed by the next acceptance or refusal of an initial response, kept refusal or channel removal of any interaction of this
-    /// fake: a waiter re-evaluates its condition, so a change of another interaction only wakes it once more.
+    /// A task completed by the next acceptance or refusal of an initial response, kept refusal, kept handler exception or channel removal of any
+    /// interaction of this fake: a waiter re-evaluates its condition, so a change of another interaction only wakes it once more.
     /// </param>
     /// <returns>The picture, or <see langword="null"/> when this fake never created the interaction.</returns>
     internal InteractionOutcomeSnapshot? GetInteractionOutcome(ulong interactionId, out Task changed)
@@ -549,6 +550,7 @@ internal sealed partial class FakeDiscordState
                 [.. interaction.RefusedAttempts])
             {
                 Followups = followups.ToImmutable(),
+                HandlerFaults = [.. interaction.HandlerFaults],
             };
         }
     }
@@ -633,6 +635,27 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
+    /// Keeps, with its interaction, an exception NetCord logged in the flow of a handler that received it through the Gateway (ADR 0009, amendment
+    /// 09D). The list is an observation, as the refusals are: this publishes no change and changes no rule's outcome, but wakes the waiters of the
+    /// interactions. Never throws: it is called from the logger of a client.
+    /// </summary>
+    /// <param name="interactionId">The interaction the frame carried; an ID this fake never created is ignored.</param>
+    /// <param name="sessionNumber">The order of the session the frame was dispatched to.</param>
+    /// <param name="exception">The exception, captured here with its stack trace.</param>
+    internal void RecordInteractionHandlerFault(ulong interactionId, long sessionNumber, Exception exception)
+    {
+        var fault = new InteractionHandlerFault(sessionNumber, ExceptionDispatchInfo.Capture(exception));
+        lock (_gate)
+        {
+            if (_interactions.TryGetValue(interactionId, out var interaction))
+            {
+                interaction.HandlerFaults.Add(fault);
+                SignalInteractionsObservedUnderLock();
+            }
+        }
+    }
+
+    /// <summary>
     /// Names the interaction a REST attempt on the callback route belongs to, for its journal entry (M2-03B; ADR 0007, § 4): the interaction
     /// with this ID, whatever the token says, as <see cref="RecordInteractionCallbackRefusal"/> keys its refusals, so that every refused callback
     /// attempt of <c>InteractionResult.RejectedCallbacks</c> is also in <c>InteractionResult.Requests</c>. Reads only; called by the pipeline at
@@ -652,8 +675,8 @@ internal sealed partial class FakeDiscordState
     /// Wakes the waiters of the interactions (ADR 0007, amendment 07C): arms the next signal and completes the current one, under the lock. Its
     /// continuations run asynchronously, so no waiter runs under the lock; a woken waiter takes its next picture once the lock is released and
     /// sees the whole commit. Called by
-    /// <see cref="RespondToInteraction"/>, <see cref="RecordInteractionCallbackRefusal"/>, <see cref="RemoveChannelUnderLock"/> (a channel
-    /// that leaves takes the messages of its interactions with it) and <see cref="Publish"/> for every fact about a message of an interaction
+    /// <see cref="RespondToInteraction"/>, <see cref="RecordInteractionCallbackRefusal"/>, <see cref="RecordInteractionHandlerFault"/>,
+    /// <see cref="RemoveChannelUnderLock"/> (a channel that leaves takes the messages of its interactions with it) and <see cref="Publish"/> for every fact about a message of an interaction
     /// (the token routes, and the channel routes on these messages: edit, delete, bulk delete, pins, reactions). Call only under the lock.
     /// </summary>
     private void SignalInteractionsObservedUnderLock()
