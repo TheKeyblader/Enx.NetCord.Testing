@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using Enx.NetCord.Testing.Gateway;
 using Enx.NetCord.Testing.Recording;
@@ -5,6 +6,7 @@ using Enx.NetCord.Testing.Rest;
 using Microsoft.Extensions.Time.Testing;
 using NetCord.Gateway;
 using NetCord.Gateway.Voice;
+using NetCord.Logging;
 using NetCord.Rest;
 using Xunit;
 using WebSocketCloseStatus = System.Net.WebSockets.WebSocketCloseStatus;
@@ -48,8 +50,10 @@ public sealed class GatewayDispatchCommandTests
         Assert.Empty(discord.Recorded.Requests);
     }
 
-    [Fact, Parity("op 0")]
-    public async Task Dispatch_EventUnknownToNetCord_RaisesUnknownEventWithThePayload()
+    [Theory, Parity("op 0")]
+    [InlineData("BRAND_NEW_EVENT")]
+    [InlineData("QUOTED_\"É\\_EVENT")] // escaped in the envelope, read back as given
+    public async Task Dispatch_EventUnknownToNetCord_RaisesUnknownEventWithThePayload(string eventName)
     {
         // No intent is tied to an unknown name: a session without any receives it.
         await using var discord = FakeDiscord.Create();
@@ -61,10 +65,41 @@ public sealed class GatewayDispatchCommandTests
             return default;
         };
 
-        discord.Gateway.Dispatch("BRAND_NEW_EVENT", """{"answer":42}""");
+        discord.Gateway.Dispatch(eventName, """{"answer":42}""");
         await discord.Gateway.FlushAsync(Ct);
 
-        Assert.Equal([("BRAND_NEW_EVENT", """{"answer":42}""")], received);
+        Assert.Equal([(eventName, """{"answer":42}""")], received);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Dispatch_PayloadNetCordCannotRead_RaisesNothingAndKeepsTheSessionReady(bool subscribed)
+    {
+        // WEBHOOKS_UPDATE changes no cache: NetCord reads it, and logs the failure, only for a subscribed handler.
+        await using var discord = FakeDiscord.Create();
+        var logger = new ErrorLogger();
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.GuildWebhooks, Logger = logger });
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        var sessionId = client.SessionId;
+        var received = 0;
+        if (subscribed)
+        {
+            client.WebhooksUpdate += _ =>
+            {
+                received++;
+                return default;
+            };
+        }
+
+        discord.Gateway.Dispatch("WEBHOOKS_UPDATE", """{"guild_id":"not a snowflake","channel_id":"42"}""", 1);
+        await discord.Gateway.FlushAsync(Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        Assert.Equal(0, received);
+        Assert.Equal(sessionId, client.SessionId);
+        Assert.Equal(subscribed ? 1 : 0, logger.Errors.Count(message => message.Contains("WEBHOOKS_UPDATE", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -475,4 +510,19 @@ public sealed class GatewayDispatchCommandTests
         """;
 
     private static IReadOnlyList<GatewayFrameEntry> Frames(FakeDiscord discord) => discord.GatewayServer.Frames.Snapshot();
+
+    private sealed class ErrorLogger : IGatewayLogger
+    {
+        public ConcurrentQueue<string> Errors { get; } = new();
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error;
+
+        public void Log<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (IsEnabled(logLevel))
+            {
+                Errors.Enqueue(formatter(state, exception));
+            }
+        }
+    }
 }

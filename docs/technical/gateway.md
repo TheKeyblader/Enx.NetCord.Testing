@@ -338,7 +338,8 @@ n'est pas un fait : rien n'est committé, `Translate` et `ProcessFactUnderLock` 
 
 | Sujet | Règle |
 | --- | --- |
-| Sessions visées | toutes les sessions **vivantes** du shard, **détachées comprises**, comme un fait : la frame est numérotée, conservée, rejouée par `RESUME`. `Disconnect` puis `Dispatch` sans `FlushAsync` donne donc un event manqué puis rejoué |
+| Sessions visées | toutes les sessions **vivantes** du shard, **détachées comprises**, comme un fait : la frame est numérotée, conservée, rejouée par `RESUME` (UR-154). Après un `Disconnect` qui garde la session, sans `FlushAsync`, l'event est reçu une seule fois, en direct ou par rejeu, selon que NetCord a déjà repris ou non. Forme déterministe du rejeu : `client.CloseAsync` avec le code 4000, `Dispatch`, `client.ResumeAsync(sessionId, sequence)` |
+| Session invalidée ou terminée par une commande | `FlushAsync` d'abord. Tant que NetCord ne s'est pas identifié de nouveau : après `InvalidateSession(resumable: true)`, l'event est conservé par une session que NetCord ne reprendra pas, donc perdu ; après `InvalidateSession()` ou un `Disconnect` en 4005, 4007 ou 4009, l'appel lève (aucune session vivante). Ensuite, il atteint la session neuve |
 | Shard | `OwnsGuild(guildId)` ; sans `guildId`, shard 0 |
 | Intents | `EventIntents.Allows(eventName, inGuild: guildId is not null, …)`, d'après le nom seul ; un nom absent de la table (inconnu, autre casse) passe partout. Une session filtrée ne reçoit rien, sans erreur ni numéro |
 | Adhésion, `MESSAGE_CONTENT` | non appliqués |
@@ -348,7 +349,8 @@ n'est pas un fait : rien n'est committé, `Translate` et `ProcessFactUnderLock` 
 | Session identifiée après l'appel | ne reçoit rien : l'event n'est dans aucune projection |
 | Journal | une entrée `ToClient` ordinaire, rien ne la distingue ; un `token` du payload (`VOICE_SERVER_UPDATE`) y reste en clair |
 
-Refus, dans cet ordre, sans rien envoyer ni numéroter :
+Refus, dans cet ordre, sans rien envoyer ni numéroter. Ceux de `READY`, de `RESUMED`, d'un `d` non objet et de plus de
+63 niveaux s'ajoutent au texte de l'ADR 0009 (UR-154) :
 
 | Cas | Exception |
 | --- | --- |
@@ -364,7 +366,9 @@ Limites :
 
 - NetCord met son cache à jour d'après l'event, l'état du fake non : après un `Dispatch` d'un event que l'état modélise,
   le REST et le cache divergent. Rien ne l'interdit, les XML docs le disent.
-- Un `d` que NetCord ne sait pas lire échoue dans son traitement : écrit dans le logger du client, aucun handler appelé.
+- Un `d` que NetCord ne sait pas lire échoue dans son traitement : erreur dans le logger du client, aucun handler appelé,
+  session toujours prête. Un event sans mise en cache (`WEBHOOKS_UPDATE`) n'est lu que si un handler y est abonné : sans
+  lui, rien n'est écrit non plus. Un event mis en cache (`PRESENCE_UPDATE`) est toujours lu.
 - « D'après le nom seul » : `ConcernsCurrentUser` n'est jamais posé. `THREAD_MEMBERS_UPDATE` et `GUILD_MEMBER_UPDATE`
   exigent donc `GUILD_MEMBERS` même s'ils portent sur le bot, que Discord en dispense (« Caveats »).
 - `MaxFactsPerFlush` compte des faits : un handler qui redispatche sans fin son propre event ne l'atteint pas, seul le
@@ -451,7 +455,7 @@ croissants, pas forcément consécutifs. Liste des faits écartés : [`state.md`
 `concernsCurrentUser` reprend `GatewayDispatch.ConcernsCurrentUser`, que la traduction met à vrai pour un
 dispatch sur le bot lui-même (`GUILD_MEMBER_UPDATE`, et `THREAD_MEMBERS_UPDATE` quand il sera produit). Un dispatch sans guilde (DM, group DM,
 message éphémère, `USER_UPDATE`) prend l'intent de DM ; une session reçoit l'event si elle a **l'un** des
-intents rendus. La pompe appelle `Allows(dispatch, intents)`.
+intents rendus. La pompe appelle `Allows(dispatch, intents)` ; la commande `Dispatch`, `Allows(nom, inGuild, intents)`.
 
 | Event | Avec guilde | Sans guilde |
 | --- | --- | --- |
@@ -1091,7 +1095,7 @@ connexion dépossédée et barrière ; chaque cas extrapolé y est marqué « hy
 close code, op 7, op 9 ; envoi qui croise un close ; events manqués rejoués une fois ; cibles : un client, tous, un shard,
 session transférée ; refus ; barrière quand le client ferme au lieu de se reconnecter), `GatewayDispatchCommandTests`
 (`Dispatch` : event typé, `UnknownEvent`, octets de la frame, jonction vocale achevée, état inchangé, intents, shards, ordre
-avec les faits, appel depuis un handler, rejeu, refus), `GatewayReconnectBarrierTests`
+avec les faits, appel depuis un handler, rejeu, `d` illisible, refus), `GatewayReconnectBarrierTests`
 (client fermé, abandonné ou libéré dans un handler de la coupure, un shard sur trois, fermeture juste après une commande,
 reconnexions en série et imbriquées, `BeginReconnect`/`EndReconnect` pas à pas, stratégie de l'appelant), `GatewayPumpTests`, `GatewayPumpFailureTests`,
 `GatewayBarrierTests`, `GatewayConfigurationTests` (garde de dérive), `GatewayOptionsTests`,
