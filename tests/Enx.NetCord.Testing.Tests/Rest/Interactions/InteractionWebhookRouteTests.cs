@@ -596,6 +596,39 @@ public sealed class InteractionWebhookRouteTests
 
     [Fact]
     [Parity(DeleteOriginalRoute)]
+    [Parity("GET /channels/{channel_id}")]
+    public async Task DeleteResponseAsync_PinnedResponse_ClearsTheLastPinOfTheChannel()
+    {
+        // Hypothesis (UR-143), as for the other ways to delete a pinned message.
+        var (discord, _, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        // The response to a command cannot be pinned here (type 20): a press on a button answers with a default message.
+        var (panel, _) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.Message(new InteractionMessageProperties
+        {
+            Content = "panel",
+            Components = [new ActionRowProperties([new ButtonProperties("confirm", "Confirm", global::NetCord.ButtonStyle.Success)])],
+        }));
+        Interaction interaction = null!;
+        var pressed = await discord.Interactions.Button("confirm", alice, panel.Response!.Id).ExecuteAsync(
+            i =>
+            {
+                interaction = i;
+                return i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
+            },
+            cancellationToken: Ct);
+        await rest.PinMessageAsync(channel.Id, pressed.Response!.Id, cancellationToken: Ct);
+        Assert.NotNull(discord.State.FindChannel(channel.Id)?.LastPinTimestamp);
+        using var subscription = discord.State.SubscribeGateway();
+
+        await interaction.DeleteResponseAsync(cancellationToken: Ct);
+
+        Assert.Null(discord.State.FindChannel(channel.Id)?.LastPinTimestamp);
+        Assert.Empty(Drain(subscription).OfType<ChannelPinsUpdated>());
+    }
+
+    [Fact]
+    [Parity(DeleteOriginalRoute)]
     [Parity("rule:ephemeral")]
     public async Task DeleteResponseAsync_EphemeralResponse_PublishesADeletionMarkedEphemeral()
     {

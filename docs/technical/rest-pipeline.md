@@ -643,7 +643,7 @@ La présence d'un champ dépend de la famille, pas de sa valeur.
 | `id`, `type`, `guild_id`, `name`, `position`, `flags`, `permission_overwrites` (`[]`), `parent_id`, `nsfw` | présents | présents | présents (`parent_id: null`, `nsfw: false`) | présents |
 | `topic` | nullable | absent | absent | nullable |
 | `last_message_id` | nullable | nullable | absent | nullable |
-| `last_pin_timestamp` | nullable | nullable | absent | absent |
+| `last_pin_timestamp` | écrit s'il est défini | écrit s'il est défini | absent | absent |
 | `rate_limit_per_user` | présent (`0` pour le type 5) | présent | absent | présent |
 | `bitrate`, `user_limit`, `rtc_region` | absents | présents (`rtc_region` nullable) | absents | absents |
 | `video_quality_mode` | absent | présent si défini | absent | absent |
@@ -670,8 +670,17 @@ le même DTO, sans `guild_id`. `PrivateGroupChannelResponse` (`Serialization/Use
 | `recipients` | requis | les utilisateurs de `RecipientIds`, dans l'ordre, sans le bot ; `[]` si le bot est seul |
 | `name`, `icon` | requis, nullables | `null` écrit pour un groupe sans nom ou sans icône |
 | `owner_id`, `managed` | requis | `Group.OwnerId`, `Group.Managed` |
-| `last_message_id`, `last_pin_timestamp` | écrits, nullables | comme `PrivateChannelResponse` |
+| `last_message_id` | écrit, nullable | comme `PrivateChannelResponse` |
+| `last_pin_timestamp` | écrit s'il est défini | comme `PrivateChannelResponse` |
 | `application_id` | écrit s'il est défini | `Group.ApplicationId` ; la spec ne l'admet pas `null` |
+
+`last_pin_timestamp` est **omis**, et non écrit `null`, tant qu'aucun message n'est épinglé, dans les quatre DTO qui
+le portent (`TextChannelResponse`, `VoiceChannelResponse`, `PrivateChannelResponse`, `PrivateGroupChannelResponse`)
+et donc dans tout ce qui les sérialise : réponses REST, `GUILD_CREATE`, `CHANNEL_CREATE`/`_UPDATE`/`_DELETE`.
+Observé sur `GET /channels/{channel_id}` d'un salon texte (UR-017) ; le reste est une extrapolation, que le schéma
+permet (clé facultative), à confirmer (UR-142) : `channel.mdx` dit du champ qu'il « may be `null` in events such as
+`GUILD_CREATE` ». Le canal partiel d'une interaction l'omettait déjà. Seul le `d` de
+`CHANNEL_PINS_UPDATE` l'écrit toujours, `null` compris ([`gateway.md`](gateway.md)).
 
 ## Écarts entre le code et l'ADR 0005
 

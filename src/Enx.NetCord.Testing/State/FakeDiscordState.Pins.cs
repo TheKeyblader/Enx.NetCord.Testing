@@ -13,7 +13,8 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Pins a message; only a default message (type 0) or a reply (type 19) can be pinned, any other type is refused with
-    /// <see cref="StateFailureKind.CannotExecuteOnSystemMessage"/> (<c>50021</c>, hypothesis). Idempotent (hypothesis, <c>docs/parity/errors.md</c>): an already pinned message succeeds, commits nothing and
+    /// <see cref="StateFailureKind.CannotExecuteOnSystemMessage"/> (<c>50021</c>; observed for the system message of a pin, UR-017, a
+    /// hypothesis for the other types). Idempotent (observed, UR-017): an already pinned message succeeds, commits nothing and
     /// creates no system message. A new pin commits, in this order, a <see cref="MessageEdited"/> (the <c>pinned</c> flag changed, as
     /// Discord fires <c>MESSAGE_UPDATE</c>), a <see cref="ChannelPinsUpdated"/> and a <see cref="MessageCreated"/> for the
     /// <c>CHANNEL_PINNED_MESSAGE</c> system message (type 6) that points at the pinned one and is authored by <paramref name="userId"/>.
@@ -68,11 +69,7 @@ internal sealed partial class FakeDiscordState
             message.PinnedAt = pinnedAt;
             channel.LastPinTimestamp = pinnedAt;
 
-            Publish(new MessageEdited(
-                NextChangeNumber(),
-                Snapshot(message, channel.GuildId),
-                _users[message.AuthorId].ToSnapshot(),
-                AuthorMemberOf(channel, message.AuthorId)));
+            PublishMessageEdited(channel, message);
             Publish(new ChannelPinsUpdated(NextChangeNumber(), channel.GuildId, channel.Id, pinnedAt));
 
             var systemId = ResolveNewId(null, now);
@@ -95,8 +92,10 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Unpins a message. Idempotent (hypothesis, <c>docs/parity/errors.md</c>): a message that is not pinned succeeds and commits nothing.
-    /// An unpin commits a <see cref="MessageEdited"/> then a <see cref="ChannelPinsUpdated"/>; the system message of the pin stays.
+    /// Unpins a message; the system message of the pin stays. Both cases succeed and commit two facts, in the order Discord was observed to
+    /// dispatch them (UR-017). Unpinning a pinned message commits a <see cref="ChannelPinsUpdated"/> then a <see cref="MessageEdited"/> (seen
+    /// once: to be confirmed). Unpinning a message that is not pinned commits a <see cref="MessageEdited"/> then a
+    /// <see cref="ChannelPinsUpdated"/> that carries the pin time of the channel, unchanged. Neither touches <c>edited_timestamp</c>.
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
@@ -113,29 +112,37 @@ internal sealed partial class FakeDiscordState
 
             if (message.PinnedAt is null)
             {
+                PublishMessageEdited(channel, message);
+                Publish(new ChannelPinsUpdated(NextChangeNumber(), channel.GuildId, channel.Id, channel.LastPinTimestamp));
                 return false;
             }
 
             message.PinnedAt = null;
-            channel.LastPinTimestamp = channel.MessageIds
-                .Select(id => _messages[id].PinnedAt)
-                .Max();
+            RefreshLastPinTimestamp(channel);
 
-            Publish(new MessageEdited(
-                NextChangeNumber(),
-                Snapshot(message, channel.GuildId),
-                _users[message.AuthorId].ToSnapshot(),
-                AuthorMemberOf(channel, message.AuthorId)));
             Publish(new ChannelPinsUpdated(NextChangeNumber(), channel.GuildId, channel.Id, channel.LastPinTimestamp));
+            PublishMessageEdited(channel, message);
             return true;
         }
     }
 
+    // The most recent pin still in the channel, or null: call under the lock after a pin was removed or a message left the channel.
+    // Deleting a pinned message refreshes it too, without a ChannelPinsUpdated (what Discord then shows is not observed, UR-143).
+    private void RefreshLastPinTimestamp(ChannelEntity channel)
+        => channel.LastPinTimestamp = channel.MessageIds.Select(id => _messages[id].PinnedAt).Max();
+
+    // The message as it is now, for a change of its pinned flag: call under the lock.
+    private void PublishMessageEdited(ChannelEntity channel, MessageEntity message)
+        => Publish(new MessageEdited(
+            NextChangeNumber(),
+            Snapshot(message, channel.GuildId),
+            _users[message.AuthorId].ToSnapshot(),
+            AuthorMemberOf(channel, message.AuthorId)));
+
     /// <summary>
     /// Lists the pins of a channel, newest pin first (by pin time, then by message ID). <paramref name="before"/> is exclusive.
-    /// A channel without chat (a category, a forum) refuses it with <see cref="StateFailureKind.CannotExecuteOnChannelType"/>
-    /// (contradicted by observation, UR-017 § 4: Discord answers an empty list; PAR-REST-06A). The <c>READ_MESSAGE_HISTORY</c> rule
-    /// ("no pins will be returned") is not computed yet (M4-REST-05).
+    /// A channel without chat (a category, a forum) has no message, so it answers an empty page (observed, UR-017; a media channel by
+    /// extrapolation). The <c>READ_MESSAGE_HISTORY</c> rule ("no pins will be returned") is not computed yet (M4-REST-05).
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel.</param>
@@ -152,11 +159,6 @@ internal sealed partial class FakeDiscordState
             if (!access.TryGetValue(out var channel))
             {
                 return access.Failure;
-            }
-
-            if (!ChannelTraits.Of(channel.Kind).IsMessageable)
-            {
-                return new StateFailure(StateFailureKind.CannotExecuteOnChannelType, channel.Id);
             }
 
             var pins = channel.MessageIds

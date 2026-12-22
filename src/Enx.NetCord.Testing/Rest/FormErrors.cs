@@ -40,7 +40,7 @@ internal sealed class FormErrors
     /// <summary>
     /// Gets whether a code is a conversion error: the value could not be read as the type of the field. These are the <c>*_TYPE_COERCE</c> codes
     /// (<c>NUMBER</c>, <c>BIGINT</c>, <c>ENUM</c>), the <c>*_TYPE_CONVERT</c> codes (<c>BOOLEAN</c>, <c>MODEL</c>), <c>BASE_TYPE_BAD_TYPE</c> and
-    /// <c>DATE_TYPE_PARSE</c>. Observed: <c>NUMBER_TYPE_COERCE</c> (UR-004, UR-074); the others are extrapolated (UR-074), and whether
+    /// <c>DATE_TIME_TYPE_PARSE</c>. Observed: <c>NUMBER_TYPE_COERCE</c> (UR-004, UR-074); the others are extrapolated (UR-074), and whether
     /// <c>BOOLEAN_TYPE_CONVERT</c> cuts is to confirm with MP-UR004E.
     /// </summary>
     /// <param name="code">The text code.</param>
@@ -51,7 +51,7 @@ internal sealed class FormErrors
         return code.EndsWith("_TYPE_COERCE", StringComparison.Ordinal)
             || code.EndsWith("_TYPE_CONVERT", StringComparison.Ordinal)
             || code == "BASE_TYPE_BAD_TYPE"
-            || code == "DATE_TYPE_PARSE";
+            || code == "DATE_TIME_TYPE_PARSE";
     }
 
     /// <summary>

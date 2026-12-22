@@ -6,7 +6,8 @@ namespace Enx.NetCord.Testing.Rest.Routes.Typing;
 /// <remarks>
 /// The docs answer <c>204</c> (the spec also lists a <c>200</c> with an empty object, which Discord does not send). The channel is
 /// resolved with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B). The <c>SEND_MESSAGES</c> permission is not computed yet
-/// (M4-REST-05). The state publishes a <see cref="TypingStarted"/> fact; the <c>TYPING_START</c> dispatch is M3-03.
+/// (M4-REST-05). Every channel type is accepted (UR-017). The state publishes a <see cref="TypingStarted"/> fact, which the Gateway turns
+/// into <c>TYPING_START</c>.
 /// </remarks>
 internal static class TypingRoutes
 {

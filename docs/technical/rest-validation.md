@@ -82,7 +82,7 @@ phase 2 n'a qu'une feuille.
 | `TryReadObject` | un objet ; absent et `null` = rien | `MODEL_TYPE_CONVERT` au champ |
 | `ReadSnowflakeArray` | tableau de Snowflakes, taille et unicité | `BASE_TYPE_BAD_LENGTH`, `BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_ARRAY_UNIQUE` « Array values must be unique. » |
 | `AddRequired` | — | `BASE_TYPE_REQUIRED` « This field is required » |
-| `TryReadDateTime` | date-heure ISO 8601 | `DATE_TYPE_PARSE` « Could not parse "…" as a date-time. » |
+| `TryReadDateTime` | date-heure ISO 8601 | `DATE_TIME_TYPE_PARSE` « Could not parse {valeur}. Should be ISO8601. » (observé : UR-017, `before` des pins ; UR-019, `communication_disabled_until`) |
 | `AddChoices` | — | `BASE_TYPE_CHOICES` « Value must be one of (…). » |
 | `ReadEnumerationValue` | un **élément** d'une énumération `$ref` (`channel_types.I`) : même lecture et mêmes erreurs que `ReadEnumeration`, mais sur un `JsonElement` et un chemin ; `null` n'est pas un `int32` | idem `ReadEnumeration` |
 | `AddEnumCoerce` | — | `ENUM_TYPE_COERCE` « Value "99" is not a valid enum value. » |
@@ -100,7 +100,8 @@ Statut de ces messages :
 | `NUMBER_TYPE_COERCE` « … is not int32. » et `ENUM_TYPE_COERCE` pour un champ `$ref` d'énumération | `int32` observé pour `type` (7.c) ; `ENUM_TYPE_COERCE` observé pour `type` (7.a) et `video_quality_mode` (11.f) ; `video_quality_mode` non `int32` : extrapolé (MP-UR004E) ; autres champs `$ref` : non appliqué avant MP-UR004E (voir « `type` d'un salon de guilde ») | UR-004 |
 | `BOOLEAN_TYPE_CONVERT` en query | observé sur trois routes ; extrapolé aux autres paramètres | UR-004 |
 | `BASE_TYPE_BAD_LENGTH` « between 1 and 100 » | observé (nom d'un salon de guilde) | UR-004 |
-| `IMAGE_INVALID`, `BASE_TYPE_BAD_TYPE` pour `icon` ; `DATE_TYPE_PARSE` ; `BASE_TYPE_ARRAY_UNIQUE` | hypothèses | UR-022 ; [`errors.md`](../parity/errors.md) |
+| `IMAGE_INVALID`, `BASE_TYPE_BAD_TYPE` pour `icon` ; `BASE_TYPE_ARRAY_UNIQUE` | hypothèses | UR-022 ; [`errors.md`](../parity/errors.md) |
+| `DATE_TIME_TYPE_PARSE` et son message | observé le 2026-12-06 (`before=yesterday`) et le 2026-12-10 (`communication_disabled_until`) ; la liste des écritures refusées, et la coupure comme conversion, restent des hypothèses | UR-017, UR-019, UR-074 |
 
 ## Coupure par une erreur de conversion
 
@@ -110,7 +111,7 @@ les validateurs : un validateur ajoute **toutes** les erreurs qu'il trouve, `For
 
 - `FormErrors.IsConversion(code)` classe chaque erreur par son code. Conversions : les codes en
   `*_TYPE_COERCE` (`NUMBER`, `BIGINT`, `ENUM`) et `*_TYPE_CONVERT` (`BOOLEAN`, `MODEL`), `BASE_TYPE_BAD_TYPE`
-  et `DATE_TYPE_PARSE`. Tout le reste est une contrainte : `NUMBER_TYPE_MIN`/`MAX`, `BASE_TYPE_BAD_LENGTH`,
+  et `DATE_TIME_TYPE_PARSE`. Tout le reste est une contrainte : `NUMBER_TYPE_MIN`/`MAX`, `BASE_TYPE_BAD_LENGTH`,
   `BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_REQUIRED`, `BASE_TYPE_CHOICES`, `BASE_TYPE_ARRAY_UNIQUE`,
   `IMAGE_INVALID`, `CHANNEL_NAME_INVALID`, les codes de commandes…
 - Dès que le collecteur (vues `Scope` comprises : un seul arbre) contient une conversion, **toutes** les
@@ -642,7 +643,7 @@ Champs du `PATCH …/members/{user_id}` (tous facultatifs et nullables) :
 | `roles` | tableau d'au plus 350 Snowflakes uniques (`BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_ARRAY_UNIQUE`) ; absent ou `null` = inchangé |
 | `mute`, `deaf` | booléens du corps |
 | `channel_id` | Snowflake, validé puis ignoré (les états vocaux ne sont pas modélisés) |
-| `communication_disabled_until` | date-heure ISO 8601 (`DATE_TYPE_PARSE`), ou `null` pour lever le timeout ; autre type : `BASE_TYPE_BAD_TYPE` |
+| `communication_disabled_until` | date-heure ISO 8601 (`DATE_TIME_TYPE_PARSE`), ou `null` pour lever le timeout ; autre type : `BASE_TYPE_BAD_TYPE` |
 | `flags` | entier ≥ 0 |
 
 Refus d'état des membres :

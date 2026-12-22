@@ -166,7 +166,7 @@ public sealed class MessageDispatchTests
     [Fact, Parity("MESSAGE_UPDATE"), Parity("CHANNEL_PINS_UPDATE")]
     public async Task PinMessage_MessageUpdateShowsThePinAndChannelPinsUpdateFollowsTheFacts()
     {
-        // UR-017: the pin produces MESSAGE_UPDATE (pinned) and CHANNEL_PINS_UPDATE; their order is not asserted (MP-RUN-04, PAR-REST-06A).
+        // UR-017: the pin produces MESSAGE_UPDATE (pinned) and CHANNEL_PINS_UPDATE; their order is asserted in PinDispatchTests.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");

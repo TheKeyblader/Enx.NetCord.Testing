@@ -77,7 +77,7 @@ public sealed class GetChannelTests
         Assert.Equal(JsonValueKind.Null, root.GetProperty("topic").ValueKind);
         Assert.Equal(JsonValueKind.Null, root.GetProperty("parent_id").ValueKind);
         Assert.Equal(JsonValueKind.Null, root.GetProperty("last_message_id").ValueKind);
-        Assert.Equal(JsonValueKind.Null, root.GetProperty("last_pin_timestamp").ValueKind);
+        Assert.False(root.TryGetProperty("last_pin_timestamp", out _)); // UR-017: absent, not null, when no message is pinned
         Assert.Empty(root.GetProperty("permission_overwrites").EnumerateArray());
     }
 

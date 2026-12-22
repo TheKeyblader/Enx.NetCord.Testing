@@ -1672,14 +1672,29 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   (rend `false`, rien d'écrit, aucun message système, aucun ID), `MaxPins` (250, `MaxPinsPerChannel`). Un
   nouveau pin publie dans l'ordre `MessageEdited` (`pinned`), `ChannelPinsUpdated`, puis `MessageCreated` du
   message système de type 6, d'auteur `userId`, qui pointe le message épinglé et devient le `last_message_id`.
-  `UnpinMessage` est idempotent ; un dépin publie `MessageEdited` puis `ChannelPinsUpdated`, et le message
-  système reste. `ListPins` rend les pins du plus récent au plus ancien (par `pinned_at`, puis par ID),
-  `before` exclusif.
+  `UnpinMessage` publie toujours deux faits, dans l'ordre observé sur Discord (UR-017) : d'un message épinglé
+  (rend `true`), `ChannelPinsUpdated` puis `MessageEdited` (observé une seule fois) ; d'un message non épinglé
+  (rend `false`, rien d'écrit), `MessageEdited` puis `ChannelPinsUpdated` avec le `last_pin_timestamp` courant
+  du salon. Ni le pin ni le dépin ne posent `edited_timestamp` (hypothèse, à confirmer (UR-142)), et le message
+  système d'un pin reste.
+  `ListPins` rend les pins du plus récent au plus ancien (par `pinned_at`, puis par ID), `before` exclusif ;
+  comme `TriggerTyping`, il ne regarde pas `IsMessageable` : une catégorie, un forum ou un media rend une page
+  vide (observé pour les deux premiers, UR-017).
+- **Saisie.** `TriggerTyping(caller, channelId, userId)` (`FakeDiscordState.Typing.cs`) : accès au salon, puis
+  `UnknownUser`, puis un `TypingStarted` par appel, sur tout type de salon (204 observé sur une catégorie et un
+  forum, UR-017 ; le fait publié là est une hypothèse). Rien n'est stocké.
 - **`pinned_at`** (`NextPinTime`) : l'horloge tronquée à la seconde, et au moins une seconde après le pin le
   plus récent du salon ; strictement croissant dans un salon, que le pin vienne du seed ou du REST. Il ne dépend
   pas de l'ID du message : un message ancien peut être épinglé maintenant. NetCord pagine par `before` écrit à
   la seconde, que Discord compare de façon exclusive : avec l'horloge figée, deux pins de la même seconde se
   perdraient à la page suivante. Un message supprimé sort des pins.
+- **`last_pin_timestamp` après une suppression** (`RefreshLastPinTimestamp`, partagé avec `UnpinMessage`) : les
+  quatre opérations qui retirent un message d'un salon qui reste (`DeleteMessage`, `BulkDeleteMessages`, la purge
+  d'un ban, `DeleteInteractionWebhookMessage`) le recalculent sur les pins restants, `null` s'il n'en reste pas, sans
+  `ChannelPinsUpdated`. Le dépin d'un message non épinglé ne publie donc jamais la date d'un pin disparu. L'absence
+  de `CHANNEL_PINS_UPDATE` n'est observée que pour la suppression simple (`MESSAGE_DELETE` seul, UR-017 § 2) ; pour
+  les trois autres chemins, elle s'appuie sur la doc (« This is not sent when a pinned message is deleted »,
+  `gateway-events.mdx`). La valeur relue ensuite n'est pas observée : hypothèse, à confirmer (UR-143).
 
 ## Emojis et stickers
 
@@ -2205,8 +2220,8 @@ Comme `Message`, `EditMessage` ne borne pas la longueur du contenu : c'est la va
 - `TriggerTyping` (`FakeDiscordState.Typing.cs`) : après `UnknownUser`, `!MayActIn(channel, userId)` ⇒
   `NotChannelRecipient` (ID du salon), comme `AddReaction` et `PinMessage`. La route ne passe que le bot, que `MayActIn`
   accepte partout où la route arrive : le seul salon où il le refuse, un salon privé sans le bot (amendement 14B de
-  l'ADR 0014, M2-13G), répond 403 `50001` dès l'accès. Ordre : accès au salon, garde `IsMessageable` tant qu'elle existe (PAR-REST-06A la retire ; aucune
-  des trois poignées ne désigne un salon sans discussion), `UnknownUser`, `NotChannelRecipient`, puis le fait.
+  l'ADR 0014, M2-13G), répond 403 `50001` dès l'accès. Ordre : accès au salon, `UnknownUser`, `NotChannelRecipient`,
+  puis le fait ; aucun contrôle du type de salon.
 - `RemoveReaction` (`FakeDiscordState.Reactions.cs`) : un paramètre `bool burst = false` en dernier, comme `AddReaction`.
   Il choisit `BurstUserIds` ou `NormalUserIds` et se reporte dans `ReactionRemoved.Burst` ; les deux routes ne le passent
   pas. `ReactionDispatches.RemoveOf` rend déjà `burst` et `type` depuis le fait : rien à changer dans `Gateway/`.
@@ -2243,7 +2258,8 @@ comme après M4-REST-04A) ; le nom écrit dans `name:id` ne compte donc pas.
   n'en a pas, pour la route non plus, et un test n'obtient l'ID d'un message système que par une lecture REST. Un message
   du bot s'édite aussi (le fait est celui de son `PATCH`), y compris un message d'interaction non éphémère, avec le
   réveil des attentes que l'opération fait déjà.
-- `DeleteMessage` : l'ID n'est jamais réattribué ; un message épinglé sort des pins sans `ChannelPinsUpdated` ;
+- `DeleteMessage` : l'ID n'est jamais réattribué ; un message épinglé sort des pins sans `ChannelPinsUpdated`, et le
+  `last_pin_timestamp` du salon suit les pins restants (UR-143) ;
   `last_message_id` du salon ne recule pas ; un `MessageDeleted`. Un second appel lève (`UnknownMessage`). Supprimer la
   réponse non éphémère d'une interaction est permis : la route à jeton `@original` rend ensuite `10008`.
 - `RemoveReaction` : la réaction disparaît du message quand son dernier utilisateur part (`IsEmpty`) ; un
@@ -2447,7 +2463,12 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | ordre `MemberRemoved` puis `BanAdded` ; purge en `MESSAGE_DELETE` ou `MESSAGE_DELETE_BULK` | hypothèse | UR-027 |
 | `403 50007` pour le DM avec soi-même | hypothèse | UR-003 |
 | invitations (M4-REST-03) : `max_age` jusqu'à 5184000 (spec) ou 604800 (docs), réutilisation d'une invitation « similaire », corps absent = défauts, `10006` pour un code expiré, pas de fait à l'expiration ni au retrait du salon, `50003` (DM) et `50024` (catégorie, cible sans salon vocal), `50001` à la suppression pour un bot qui a quitté la guilde, lecture sans métadonnées | hypothèse | UR-088 |
-| pin et dépin idempotents ; ordre `MESSAGE_UPDATE`, `CHANNEL_PINS_UPDATE`, `MESSAGE_CREATE` ; type non épinglable ⇒ `50021` | hypothèse | UR-017 |
+| re-pin sans fait ; dépin d'un message non épinglé qui publie quand même ; ordre `MESSAGE_UPDATE`, `CHANNEL_PINS_UPDATE`, `MESSAGE_CREATE` au pin ; `50021` pour le message système d'un pin ; 200 vide et 204 sur une catégorie et un forum | observé le 2026-12-06 | UR-017 |
+| ordre `CHANNEL_PINS_UPDATE`, `MESSAGE_UPDATE` au dépin d'un message épinglé | observé une seule fois, à confirmer (MP-RUN-04) | UR-017 |
+| types non épinglables autres que 6 ; media comme forum | hypothèse | UR-017 |
+| `TypingStarted` publié sur une catégorie, un forum ou un media | hypothèse | UR-141 |
+| `edited_timestamp` inchangé par un pin ou un dépin | hypothèse | UR-142 |
+| `last_pin_timestamp` recalculé à la suppression d'un message épinglé, sans `ChannelPinsUpdated` | hypothèse (l'absence de l'event est observée) | UR-143 |
 | `pinned_at` tronqué à la seconde et strictement croissant par salon | décision (pagination de NetCord) | UR-018 |
 | group DM : objet, limites, `PATCH`, `DELETE`, routes de destinataires, intent des `CHANNEL_*` | hypothèse | UR-022 |
 | membres : `10013` avant `10007` (`ResolveMember`), `10011` en 404 pour `roles` d'un `PATCH`, `@everyone` ignoré dans `roles`, `50028` | hypothèse | UR-019 |

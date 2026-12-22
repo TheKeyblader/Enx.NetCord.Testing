@@ -89,17 +89,26 @@ public sealed class TriggerTypingTests
         Assert.Empty(Drain(subscription));
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(ChannelKind.GuildCategory)]
+    [InlineData(ChannelKind.GuildForum)]
+    [InlineData(ChannelKind.GuildMedia)]
     [Parity("POST /channels/{channel_id}/typing")]
-    public async Task TriggerTypingAsync_CategoryChannel_Returns50024()
+    public async Task TriggerTypingAsync_ChannelWithoutChat_Returns204AndPublishesTypingStarted(object kind)
     {
+        // UR-017 (observed 2026-12-06): 204 on a category and a forum (media by extrapolation). The fact is a hypothesis.
         await using var discord = FakeDiscord.Create();
-        var lobby = discord.Seed.Guild("Test").Category("Lobby");
+        var guild = discord.Seed.Guild("Test");
+        var channel = discord.State.CreateGuildChannel(
+            StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, (ChannelKind)kind, "quiet")).Value;
         using var rest = discord.CreateRestClient();
+        using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.TriggerTypingAsync(lobby.Id, cancellationToken: Ct));
+        await rest.TriggerTypingAsync(channel.Id, cancellationToken: Ct);
 
-        AssertError(exception, HttpStatusCode.BadRequest, 50024);
+        var typing = Assert.IsType<TypingStarted>(Assert.Single(Drain(subscription)));
+        Assert.Equal((guild.Id, channel.Id), (typing.GuildId, typing.ChannelId));
+        Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests.Single().StatusCode);
     }
 
     [Fact]
