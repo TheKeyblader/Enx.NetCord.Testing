@@ -458,3 +458,95 @@ refused.Interaction.ShouldNotHaveResponded();
   les tests portent `[Parity]`.
 - **Tâches** : `M2-14E` (`interactions-implementer`, qui détient le package Services), puis `M2-T-01C`
   (sample) ; consignes dans [`docs/technical/services.md`](../technical/services.md).
+
+---
+
+## Amendement 12D — Journal des frames Gateway et ses assertions
+
+- **Statut** : Proposé
+- **Date** : 2026-12-23
+- **Tâche** : M3-10 (lot M3 du § 6 ; implémentation : M3-10A, M3-10B)
+
+### Contexte
+
+Le § 6 réserve au lot M3 le journal des frames, que l'[ADR 0009](0009-gateway-fake.md) (§ 10) a livré en interne en
+renvoyant ici son exposition. Un test ne peut affirmer ni « le bot a demandé les membres de cette guilde » ni « aucun
+`GUILD_MEMBER_ADD` n'est parti » sans handler de son cru. Le journal garde en clair le jeton d'une interaction et ceux
+qu'un test écrit dans `Gateway.Dispatch`. Seam : `NetCord.Gateway.GatewayOpcode`, public (`netcord` @ `92e737c`).
+
+### Décision
+
+« § N » : section de l'ADR.
+
+1. **`discord.Recorded.GatewayFrames`**, au contrat de `Requests` (ADR 0004) : liste neuve à chaque lecture,
+   enregistrements immuables et partagés (l'égalité de référence situe une frame), jamais remise à zéro. Les deux sens
+   y sont mêlés, closes compris, dans l'ordre où le fake les a traités. *Rejeté :* les dispatchs seuls (rien de ce que
+   le bot envoie) ; deux listes typées (l'ordre entre les deux sens et les closes seraient perdus).
+2. **`RecordedGatewayFrame`**, huit membres. **Attribution** : `SessionId` est celui de `GatewayClient.SessionId` (un
+   shard : `sharded[1].SessionId`), nul tant qu'aucune session n'est liée ; `ConnectionNumber` situe le reste, et une
+   reconnexion en prend un nouveau. *Rejeté :* `Shard` (se déduit de la session), `s`, le libellé d'un close,
+   l'enveloppe entière, une référence au client.
+3. **Des frames écrites, pas des events reçus.** Une frame vers le client entre au journal quand le fake l'écrit, lue ou
+   non. Un dispatch rejoué par `RESUME` est une seconde frame, marquée `IsReplay` ; un event remis à deux sessions fait
+   deux frames. Le journal REST compte de même des tentatives (§ 2).
+4. **Jetons.** Dans cette projection, la valeur de toute propriété `token`, à toute profondeur et dans les deux sens,
+   vaut `"[redacted]"` : jeton du bot (déjà masqué), jeton d'interaction, jeton vocal d'un `Dispatch`. C'est la règle du
+   journal REST (ADR 0004, ADR 0007 § 2) : ce qui authentifie n'entre pas dans une observation, le reste est gardé tel
+   qu'envoyé. Le client reçoit la frame intacte. *Rejeté :* en clair (le seul endroit public où lire le jeton
+   qu'`InteractionResult` retire) ; le seul `d.token` d'`INTERACTION_CREATE` (un `Dispatch` de cet event y échapperait).
+5. **Assertions** : `RecordedGatewayFrameAssertions`, aux règles du § 6, deux fois le trio du § 2 sur une suite de
+   frames. `ShouldHaveDispatched…(eventName)` retient les dispatchs (op 0 vers le client) de ce `t`, comparé en ordinal ;
+   `ShouldHaveSent…(opcode)` les frames du client de cet opcode ; prédicat facultatif du § 2. *Rejeté :* un récepteur
+   `DiscordRecording` (douze méthodes, noms à préfixer) ; `ShouldHaveReceived` (affirmerait une lecture que le journal ne
+   voit pas) ; une assertion par event ; « ne s'est pas reconnecté », qui s'écrit avec `Identify` et `Resume`.
+6. **Mauvais usage** (§ 4) : `ArgumentException` pour un nom d'event mal formé (`MessageCreate`) et pour un opcode que
+   seul Discord envoie (`Reconnect`…), sans quoi `ShouldNot…` réussirait à tort ; un nom bien formé mais faux passe (§ 3).
+7. **Barrière.** Aucune assertion n'attend (§ 2) : le test franchit d'abord `await discord.Gateway.FlushAsync(ct)` (ou
+   `WaitForReadyAsync`, `DispatchAsync`). Alors chaque fait committé a ses frames, le client les a lues, et ce qu'un
+   handler a envoyé sans se suspendre y figure. Sans client connecté, aucune frame ; le message d'échec (§ 5) le rappelle.
+
+```csharp
+// DiscordRecording: a detached snapshot of the Gateway frames exchanged with the clients, both directions, in order.
+public IReadOnlyList<RecordedGatewayFrame> GatewayFrames { get; }
+public enum GatewayFrameDirection { FromClient, ToClient }
+/// <summary>One Gateway frame written by a client or by the fake: a message or a close. Never holds a token.</summary>
+public sealed class RecordedGatewayFrame
+{
+    public GatewayFrameDirection Direction { get; }
+    public GatewayOpcode? Opcode { get; }      // null for a close, or a client message the fake cannot read
+    public string? EventName { get; }          // t, for a dispatch
+    public JsonElement? Data { get; }          // d, detached; every "token" property masked
+    public bool IsReplay { get; }              // a retained dispatch sent again by a RESUME
+    public int? CloseCode { get; }
+    public int ConnectionNumber { get; }       // creation order in the fake, from 1
+    public string? SessionId { get; }          // the session bound when the frame was written
+}
+/// <summary>Asserts on recorded Gateway frames; await Gateway.FlushAsync first, nothing waits here.</summary>
+public static class RecordedGatewayFrameAssertions
+{
+    /// <summary>Asserts that at least one dispatch of this event, satisfying the predicate, was written to a client.</summary>
+    public static IReadOnlyList<RecordedGatewayFrame> ShouldHaveDispatched(this IEnumerable<RecordedGatewayFrame> frames, string eventName,
+        Func<RecordedGatewayFrame, bool>? predicate = null, [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null);
+    // Same parameters: RecordedGatewayFrame ShouldHaveDispatchedOnce(…) (exactly one) and void ShouldNotHaveDispatched(…) (none).
+    // The same trio for what a client sent, with GatewayOpcode opcode instead of eventName: ShouldHaveSent, ShouldHaveSentOnce, ShouldNotHaveSent.
+}
+
+guild.Member("bob");                                  // pseudo-test: the bot requests the members when someone joins
+await discord.Gateway.FlushAsync(ct);
+var frames = discord.Recorded.GatewayFrames;
+frames.ShouldHaveDispatchedOnce("GUILD_MEMBER_ADD");
+var request = frames.ShouldHaveSentOnce(GatewayOpcode.RequestGuildUsers);
+Assert.Equal(guild.Id.ToString(), request.Data!.Value.GetProperty("guild_id").GetString());
+frames.ShouldNotHaveSent(GatewayOpcode.Resume);       // it never reconnected
+```
+
+### Conséquences
+
+- Un test affirme ce que le bot a reçu et envoyé sans handler de son cru. Le coût : trois types et six méthodes publics,
+  un type NetCord dans les signatures, un `d` à lire en JSON, et des assertions qui comptent des frames (rejeu, deux
+  clients), à filtrer par `IsReplay` ou `SessionId`. Le journal interne (ADR 0009, § 10) ne change pas.
+- **Parité** : une ligne `harness:gateway-frames` (`gateway.md`), prouvée par les tests du journal public ; ceux des
+  assertions ne portent pas `[Parity]`, comme au lot 1.
+- **Tâches** : `M3-10A` (`gateway-implementer` : journal public), puis `M3-10B` (`rest-implementer`, qui détient
+  `Assertions/`) ; guide 03 ensuite. Consignes : [`docs/technical/assertions.md`](../technical/assertions.md).
+  `ShouldHaveSentMessage` (M3-ADR-12D de la roadmap) porte sur le journal REST et l'état : tâche séparée, hors d'ici.
