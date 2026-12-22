@@ -18,17 +18,17 @@
   - [04I — Composants d'un message seedé](#amendement-04i--composants-dun-message-seedé)
     (**Accepté**, 2026-12-20)
   - [04J — Permissions de commande posées par le seed](#amendement-04j--permissions-de-commande-posées-par-le-seed)
-    (**Proposé**, 2026-12-20)
+    (**Accepté**, 2026-12-20)
   - [04G — Gestes d'un tiers dans un salon](#amendement-04g--gestes-dun-tiers-dans-un-salon)
-    (**Proposé**, 2026-12-21)
+    (**Accepté**, 2026-12-21)
   - [04K — Rôles, pseudo et timeout d'un membre par le seed](#amendement-04k--rôles-pseudo-et-timeout-dun-membre-par-le-seed)
-    (**Proposé**, 2026-12-22)
+    (**Accepté**, 2026-12-22)
   - [04L — Application installée dans une guilde sans utilisateur bot](#amendement-04l--application-installée-dans-une-guilde-sans-utilisateur-bot)
-    (**Proposé**, 2026-12-22)
+    (**Accepté**, 2026-12-22)
   - [04M — Réponse d'un tiers à un message par le seed](#amendement-04m--réponse-dun-tiers-à-un-message-par-le-seed)
-    (**Proposé**, 2026-12-22)
-  - [04N — Un tiers en vocal par le seed](#amendement-04n--un-tiers-en-vocal-par-le-seed) (**Proposé**, 2026-12-22)
-  - [04O — Présence d'un tiers par le seed](#amendement-04o--présence-dun-tiers-par-le-seed) (**Proposé**, 2026-12-22)
+    (**Accepté**, 2026-12-22)
+  - [04N — Un tiers en vocal par le seed](#amendement-04n--un-tiers-en-vocal-par-le-seed) (**Accepté**, 2026-12-22)
+  - [04O — Présence d'un tiers par le seed](#amendement-04o--présence-dun-tiers-par-le-seed) (**Accepté**, 2026-12-22)
 
 ## Contexte
 
@@ -825,7 +825,7 @@ async Task SeedMessage_WithAButton_OnlyThatButtonIsClickable()
 
 ## Amendement 04J — Permissions de commande posées par le seed
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-20
 - **Auteur** : agent `architect`
 - **Tâche** : M2-07C (lettres 04G et 04H réservées par les tâches M1-ADR-04G et M4-ADR-04H)
@@ -903,14 +903,14 @@ async Task SeedCommandPermissions_ModeratorsOnly_AreReadBackByTheBot()
 
 - Une méthode publique, aucun type. État : l'opération existante contrôle les cibles ; aucun fait ni dispatch nouveau.
 - Parité : aucune ligne promue ni exclue ; les notes qui disent ces permissions posées par un test seulement sont à
-  réécrire. Consignes : [`docs/technical/state.md`](../technical/state.md), « À implémenter (M2-07D) ». Tâche : M2-07D
+  réécrire. Détail : [`docs/technical/state.md`](../technical/state.md), « Permissions de commande posées par le seed ». Tâche : M2-07D
   (rest-implementer) ; M2-11B s'appuie sur elle.
 
 ---
 
 ## Amendement 04G — Gestes d'un tiers dans un salon
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-21
 - **Tâche** : M1-ADR-04G, agent `architect` (lettre réservée par 04F ; 04H reste réservée à M4-ADR-04H)
 
@@ -946,7 +946,7 @@ jouer** (dépingler, modifier un salon, un rôle, un emoji) : le bot a ces route
 - **Règles communes**, celles de 04F : `SeededTextChannel`, `SeededVoiceChannel` et `SeededDMChannel` ; refus en
   `InvalidOperationException`, rien d'écrit ; ni retour, ni ID alloué, ni entrée de `Recorded.Requests` ; guilde sans le
   bot acceptée ; faits de la route. Le bot peut être l'acteur ou l'auteur visé, comme pour `Pin`.
-- **Reportés**, faute d'état : voix et présence d'un utilisateur (M3-07), vote à un sondage (M4-REST-06), fils
+- **Reportés**, faute d'état : voix et présence d'un utilisateur (amendements 04N et 04O), vote à un sondage (M4-REST-06), fils
   (M4-REST-01), invitations (M4-ADR-04H), webhooks (M4-REST-02) ; rôles, pseudo et timeout d'un membre (M1-ADR-04K).
 - **Écartés** : renommer ou supprimer un emoji ou un sticker (ADR 0017, § 5 : le bot a les routes, l'event porte la liste
   sans acteur), dépingler (04F), lever un ban (04E), tout geste sur un salon, un rôle, la guilde ou l'ensemble des
@@ -992,14 +992,14 @@ async Task SeedGestures_OfAnotherUser_ReachTheConnectedBot()
 
 - Quatre méthodes publiques sur trois poignées, aucun type, aucun fait nouveau. Deux changements d'état sans effet par
   REST : la saisie refuse un non-participant d'un salon privé, le retrait d'une réaction sait viser une super-réaction.
-- Parité : aucune ligne promue ni exclue. Consignes : [`state.md`](../technical/state.md), « À implémenter (M1-06C) ».
+- Parité : aucune ligne promue ni exclue. Détail : [`state.md`](../technical/state.md), « Gestes d'un tiers dans un salon ».
   Tâches : M1-06C (rest-implementer), M1-ADR-04K (architect, basse priorité).
 
 ---
 
 ## Amendement 04K — Rôles, pseudo et timeout d'un membre par le seed
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-22
 - **Tâche** : M1-ADR-04K, agent `architect` (lettre annoncée par 04G ; 04H reste réservée à M4-ADR-04H)
 
@@ -1042,7 +1042,7 @@ ensuite (04F). **D — Une poignée `SeededMember`** : `Member` rend un `ulong` 
   de la route, gardée sur l'appelant `Bot` comme l'expulsion (04F).
 - **Règles communes**, celles de 04F : refus en `InvalidOperationException`, rien d'écrit ; ni retour, ni ID alloué, ni entrée
   de `Recorded.Requests` ; guilde sans le bot acceptée ; ni permission ni hiérarchie des rôles, avant comme après M4-REST-05.
-- **Hors du seed** : `mute` et `deaf` (M3-07), avatar et bannière de guilde, `flags`, `pending`, `premium_since`, raison
+- **Hors du seed** : `mute` et `deaf` (amendement 04N), avatar et bannière de guilde, `flags`, `pending`, `premium_since`, raison
   d'audit (M4-REST-08), rôles `managed`, timeout déjà passé (avancer l'horloge), options du propriétaire synthétique.
 
 ### API publique proposée
@@ -1089,13 +1089,13 @@ async Task SeedMember_BornWithARoleThenModerated_ReachesTheConnectedBot()
 ### Conséquences
 
 - Un type public et trois méthodes ; `Member` gagne un paramètre facultatif. Aucun fait nouveau ; parité : aucune ligne promue
-  ni exclue. Consignes : [`state.md`](../technical/state.md), « À implémenter (M1-06D) ». Tâche : M1-06D (rest-implementer).
+  ni exclue. Détail : [`state.md`](../technical/state.md), « Rôles, pseudo et timeout d'un membre ». Tâche : M1-06D (rest-implementer).
 
 ---
 
 ## Amendement 04L — Application installée dans une guilde sans utilisateur bot
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-22
 - **Tâche** : M2-13C, agent `architect` (implémentation : M2-13F ; 04H reste réservée à M4-ADR-04H)
 
@@ -1187,15 +1187,15 @@ Assert.Equal(50001, (await Assert.ThrowsAsync<RestException>(() => rest.GetChann
 - Une méthode publique, aucun type. État : un booléen par guilde et un fait interne sans dispatch ; rien ne change dans `Gateway/`.
   Sans appel à `InstallApplication()`, aucun comportement livré ne change, hors le texte de quatre refus locaux.
 - Parité : `field:authorizing_integration_owners`, `field:app_permissions`, `field:resolved`, `field:channel`, notes des routes de
-  commandes de guilde et de `50001`. Consignes : [`state.md`](../technical/state.md) et
-  [`interactions.md`](../technical/interactions.md), « À implémenter (M2-13F) ». Tâche : M2-13F, un lot en deux parties
+  commandes de guilde et de `50001`. Détail : [`state.md`](../technical/state.md) et
+  [`interactions.md`](../technical/interactions.md), « Application installée sans utilisateur bot ». Tâche : M2-13F, un lot en deux parties
   (rest-implementer, puis interactions-implementer). Points utilisateur : UR-134 (forme de l'API), UR-135 (test manuel).
 
 ---
 
 ## Amendement 04M — Réponse d'un tiers à un message par le seed
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-22
 - **Tâche** : M1-ADR-04M, agent `architect` (implémentation : M1-06E ; 04H reste réservée à M4-ADR-04H)
 
@@ -1278,7 +1278,7 @@ async Task SeedReply_ToAnInteractionResponse_PingsTheBotButStaysHiddenWithoutMes
 ### Conséquences
 
 - Deux propriétés publiques, aucun type, aucun fait ; l'état ne change pas (l'opération de la route sait déjà tout cela). Parité :
-  aucune ligne promue ni exclue. Consignes : [`state.md`](../technical/state.md), « À implémenter (M1-06E) ». Tâche : M1-06E
+  aucune ligne promue ni exclue. Détail : [`state.md`](../technical/state.md), « Réponse d'un tiers par le seed ». Tâche : M1-06E
   (rest-implementer), qui remplace aussi par l'API publique les appels internes des tests de M3-04C. Points utilisateur :
   UR-147 (forme de l'API), UR-153 (réponse à son propre message, à un message système).
 
@@ -1286,7 +1286,7 @@ async Task SeedReply_ToAnInteractionResponse_PingsTheBotButStaysHiddenWithoutMes
 
 ## Amendement 04N — Un tiers en vocal par le seed
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-22
 - **Tâche** : M3-ADR-VOICE, agent `architect` (implémentation : M3-07B)
 
@@ -1376,7 +1376,7 @@ async Task SeedVoice_MemberJoins_IsMovedAndMutedByTheBot()
 
 ## Amendement 04O — Présence d'un tiers par le seed
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-22
 - **Tâche** : M3-ADR-PRESENCE, agent `architect` (implémentation : M3-07C)
 

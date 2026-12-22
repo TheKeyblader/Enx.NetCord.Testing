@@ -55,19 +55,19 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
 
 - Décisions : [ADR 0004](adr/0004-fake-discord-public-api.md) et ses amendements (adhésion du bot,
   propriétaire, ban, pin, retrait d'un membre ; 04I, accepté et livré : composants d'un message seedé, écrits
-  avec les types de NetCord et contrôlés comme ceux d'une requête ; 04J, proposé, livré par M2-07D : permissions
-  d'une commande dans une guilde posées par `guild.SetCommandPermissions` ; 04G, proposé, livré par M1-06C : gestes
+  avec les types de NetCord et contrôlés comme ceux d'une requête ; 04J, accepté, livré par M2-07D : permissions
+  d'une commande dans une guilde posées par `guild.SetCommandPermissions` ; 04G, accepté, livré par M1-06C : gestes
   d'un tiers dans un salon, `Typing`, `EditMessage`, `DeleteMessage` et `RemoveReaction` sur les poignées qui portent
-  des messages ; 04K, proposé, livré par M1-06D : rôles, pseudo, timeout et date d'adhésion
+  des messages ; 04K, accepté, livré par M1-06D : rôles, pseudo, timeout et date d'adhésion
   d'un membre, par `SeededMemberOptions` à la création et `guild.SetMemberRoles`, `SetMemberNickname`,
-  `SetMemberTimeout` ensuite ; 04L, proposé, livré par M2-13F : `guild.InstallApplication()`, application
+  `SetMemberTimeout` ensuite ; 04L, accepté, livré par M2-13F : `guild.InstallApplication()`, application
   installée dans une guilde sans utilisateur bot, dont les commandes de guilde et la clé `"0"` des interactions
-  suivent l'installation et non l'adhésion ; 04M, proposé, à implémenter, M1-06E : réponse d'un tiers à un message,
-  `SeededMessageOptions.ReplyTo` et `MentionRepliedUser` ; 04N, proposé, à implémenter, M3-07B : un tiers en vocal,
-  `voice.Join` et `Leave`, `guild.SetMemberMute` et `SetMemberDeaf` ; 04O, proposé, à implémenter, M3-07C : présence d'un
+  suivent l'installation et non l'adhésion ; 04M, accepté, livré par M1-06E : réponse d'un tiers à un message,
+  `SeededMessageOptions.ReplyTo` et `MentionRepliedUser` ; 04N, accepté, à implémenter, M3-07B : un tiers en vocal,
+  `voice.Join` et `Leave`, `guild.SetMemberMute` et `SetMemberDeaf` ; 04O, accepté, à implémenter, M3-07C : présence d'un
   tiers, `Seed.SetPresence`),
   [ADR 0013](adr/0013-channel-hierarchy-and-types.md) § 6 (poignées de salons),
-  [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md) § 3 (DM, group DM ; amendement 14B, proposé, livré par
+  [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md) § 3 (DM, group DM ; amendement 14B, accepté, livré par
   M2-13G : salon privé **sans le bot**, `Seed.DMChannelBetween` et `Seed.GroupDMChannel(…, withBot: false)`, lieu des
   interactions d'une application installée par l'utilisateur),
   [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 5 (emojis, stickers ; acceptée, à implémenter).
@@ -82,7 +82,7 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
 
 - Décisions : [ADR 0003](adr/0003-state-model-and-concurrency.md) ; salons
   ([ADR 0013](adr/0013-channel-hierarchy-and-types.md) : une entité, une table de traits par type) ;
-  salons privés ([ADR 0014](adr/0014-private-channels-dm-and-group-dm.md) ; amendement 14B, proposé, livré par
+  salons privés ([ADR 0014](adr/0014-private-channels-dm-and-group-dm.md) ; amendement 14B, accepté, livré par
   M2-13G : la présence du bot y est fixée à la création) ; états vocaux (livrés, M3-07 ; un tiers y entre par le seed,
   amendement 04N de l'ADR 0004, à implémenter, M3-07B) ; présence d'un utilisateur (amendement 04O de l'ADR 0004, à
   implémenter, M3-07C) ; interactions dans l'état
@@ -102,9 +102,9 @@ et commit sous le verrou), en-têtes de quota, journal. Erreurs Discord par le c
 - Décisions : [ADR 0005](adr/0005-rest-routing-and-pipeline.md) et ses amendements 05C (portée résolue
   avant la validation, validation en deux phases) et 05I (proposé, à implémenter, PAR-ERR-03C et 03D :
   forme du chemin et de la query avant la portée, ordre corps / accès déclaré par la route) ; visibilité
-  des guildes : amendement 04B de l'ADR 0004, et 04L, § 2 (proposé, livré par M2-13F : les commandes
+  des guildes : amendement 04B de l'ADR 0004, et 04L, § 2 (accepté, livré par M2-13F : les commandes
   de guilde jugées sur l'installation de l'application) ; salon privé sans le bot : amendement 14B de l'ADR 0014, § 2
-  (proposé, livré par M2-13G : 403 `50001` par les routes de salon, routes à jeton inchangées).
+  (accepté, livré par M2-13G : 403 `50001` par les routes de salon, routes à jeton inchangées).
 - Détail : [`rest-pipeline.md`](technical/rest-pipeline.md) (table, pipeline, interception, quotas,
   journal, sérialisation), [`rest-validation.md`](technical/rest-validation.md) (ordre des refus,
   messages exacts, hypothèses), [`state.md`](technical/state.md) (`GuildAccess`, `StateCaller`).
@@ -123,9 +123,10 @@ minuteur. Connexion en mémoire, sessions créées par `IDENTIFY` et reprenables
 privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l'ordre ; la barrière
 `discord.Gateway.FlushAsync()` attend le repos.
 
-- Décision : [ADR 0009](adr/0009-gateway-fake.md) et son amendement 09C (protocole de session aligné
-  sur le vrai Discord, v9 acceptée, départ du bot) ; group DM :
-  [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md), § 5, et son amendement 14B, § 2 (proposé, livré par
+- Décision : [ADR 0009](adr/0009-gateway-fake.md) et ses amendements 09C (protocole de session aligné
+  sur le vrai Discord, v9 acceptée, départ du bot) et 09D (proposé, à implémenter, M3-08C : le journal du client
+  est enveloppé, sans rien retirer à celui de l'appelant, pour signaler l'exception d'un handler d'interaction) ; group DM :
+  [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md), § 5, et son amendement 14B, § 2 (accepté, livré par
   M2-13G : rien d'un salon privé sans le bot n'est dispatché, sauf `INTERACTION_CREATE` et un éphémère).
 - Détail : [`gateway.md`](technical/gateway.md).
 - Livré : connexion, handshake, `READY`, `RESUME`, pompe, barrières ; `GUILD_CREATE` initiaux et à
@@ -135,7 +136,8 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
   (`Gateway/Dispatch/`) pour les salons, messages, réactions, pins, saisie, utilisateur, guilde, membres,
   rôles, bans et permissions de commandes ; `INTERACTION_CREATE` (M3-08) ; journal interne des frames
   (M3-01B) ; protocole de session aligné sur l'amendement 09C (PAR-GW-06) ; commandes de test
-  `discord.Gateway.Disconnect`, `RequestReconnect` et `InvalidateSession` (close codes, op 7, op 9 ; M3-05) ;
+  `discord.Gateway.Disconnect`, `RequestReconnect` et `InvalidateSession` (close codes, op 7, op 9 ; M3-05) et
+  `Dispatch` (un event écrit par le test, qui ne vient pas de l'état ; M3-11) ;
   sharding (une formule par session, `ShardedGatewayClient`) et routes `GET /gateway`, `GET /gateway/bot` (M3-06) ;
   commandes du client identifié (M3-07) : op 8 et `GUILD_MEMBERS_CHUNK`, op 4 et états vocaux (`VOICE_STATE_UPDATE`,
   `voice_states` de `GUILD_CREATE`, sans serveur vocal), op 3 contrôlé et sans effet.
@@ -156,9 +158,11 @@ une photographie détachée (réponse, followups, modal, choix, refus), avec `Ge
 `GuildProjection` de l'état ; `null` en transport `Http` et en DM.
 
 - Décision : [ADR 0007](adr/0007-interaction-model.md) et ses amendements 07B (éphémères, refus gardés),
-  07C (réveil des attentes) et 07D (proposé, livré par M2-13B : `request.WithUserInstall()` pour une
+  07C (réveil des attentes) et 07D (accepté, livré par M2-13B : `request.WithUserInstall()` pour une
   application installée par l'utilisateur, guilde sans le bot et group DM compris, `integration_types`
-  appliqué, cinq followups au plus hors installation de guilde).
+  appliqué, cinq followups au plus hors installation de guilde) ; amendement 09D de l'[ADR 0009](adr/0009-gateway-fake.md)
+  (proposé, à implémenter, M3-08C : `DispatchAsync` relance l'exception d'un handler, `WaitForAsync` celle qui arrive après ;
+  le handler du harnais Services laisse sortir celle du module).
 - Détail : [`interactions.md`](technical/interactions.md) (dont « `Interaction.Guild` ») ; état :
   [`state.md`](technical/state.md), « Interactions dans l'état » ; assertions sur `InteractionResult` :
   amendement 12B de l'[ADR 0012](adr/0012-agnostic-assertions.md), accepté et livré
@@ -170,7 +174,7 @@ une photographie détachée (réponse, followups, modal, choix, refus), avec `Ge
 (`ApplicationCommandServiceManager`) et exécute les interactions contre les services du test,
 sans second modèle d'interaction : il compose l'API publique du cœur.
 
-- Décision : [ADR 0008](adr/0008-services-harness.md) et son amendement 08B (proposé, livré par
+- Décision : [ADR 0008](adr/0008-services-harness.md) et son amendement 08B (accepté, livré par
   M3-09 : client connecté, commandes texte, interactions par dispatch).
 - Détail : [`services.md`](technical/services.md). Livré : commandes d'application (M2-08),
   composants et modals (M2-09), assertions sur `ServiceExecutionResult` (amendement 12C de

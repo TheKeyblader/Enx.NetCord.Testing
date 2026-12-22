@@ -7,7 +7,7 @@
   M2-11, M2-12, M2-T-01, M3-ADR-09, M3-08, M3-09, M5-ADR-10, PAR-INT-02, PAR-SEAM-01
 - **Amendements** :
   - [08B — Client connecté, commandes texte, interaction par dispatch](#amendement-08b--client-connecté-commandes-texte-interaction-par-dispatch)
-    (**Proposé**, 2026-12-22) : complète les § 2, § 4 et § 5
+    (**Accepté**, 2026-12-22) : complète les § 2, § 4 et § 5
 
 ## Contexte
 
@@ -336,7 +336,7 @@ Un test avec un service injecté enchaîne de même `UseServices(provider)`, `Ad
 
 ## Amendement 08B — Client connecté, commandes texte, interaction par dispatch
 
-- **Statut** : Proposé
+- **Statut** : Accepté
 - **Date** : 2026-12-22
 - **Tâche** : M3-ADR-08B (suite : M3-09) ; « § N » : section de l'ADR ; pas d'amendement 08A
 

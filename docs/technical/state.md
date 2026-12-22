@@ -957,7 +957,7 @@ adapte rien. Traduits depuis M3-03A (`ChannelDispatches`, [`gateway.md`](gateway
 ### Salon privé sans le bot
 
 Décision : [amendement 14B de l'ADR 0014](../adr/0014-private-channels-dm-and-group-dm.md#amendement-14b--salon-privé-sans-le-bot)
-(statut « Proposé » ; forme de l'API à valider : UR-138 ; hypothèses à confirmer : UR-139). Deux salons : le DM entre
+(statut « Accepté » ; forme de l'API validée : UR-138 ; hypothèses à confirmer : UR-139). Deux salons : le DM entre
 deux utilisateurs et le group DM sans le bot.
 
 Interactions nées dans ces salons (`context` 2, clé `"1"` seule) : [`interactions.md`](interactions.md), « Salon privé
@@ -1031,7 +1031,7 @@ Le seed de ces salons (`DMChannelBetween`, `GroupDMChannel(…, withBot: false)`
 
 | Règle | Statut | Point |
 | --- | --- | --- |
-| forme de l'API (`DMChannelBetween`, `withBot: false`, premier destinataire propriétaire, pas de fermeture) | décision à valider | UR-138 |
+| forme de l'API (`DMChannelBetween`, `withBot: false`, premier destinataire propriétaire, pas de fermeture) | décision validée | UR-138 |
 | un salon privé sans le bot existe pour une application installée par l'utilisateur ; le bot n'entre pas dans un group DM | documenté (`receiving-and-responding.mdx`, « Interaction Context Types » ; `topics/oauth2.mdx`, « Bot vs User Accounts ») | — |
 | routes de salon ⇒ 403 `50001` (et non 404 `10003`) | hypothèse, extrapolée de la ligne « salon de guilde » (UR-001) | UR-139 |
 | aucun dispatch de ce salon au bot (message, réaction, pin, `CHANNEL_CREATE`, réponse publique du bot) | hypothèse (celle d'UR-127, étendue) | UR-139 |
@@ -1177,7 +1177,7 @@ Fichiers : `State/GuildSettings.cs` (`GuildSettings`, `GuildDetails`, `Change<T>
 ### Application installée sans utilisateur bot
 
 Décision : [amendement 04L de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04l--application-installée-dans-une-guilde-sans-utilisateur-bot)
-(statut « Proposé », forme de l'API à valider : UR-134 ; hypothèses à confirmer : UR-135). L'installation ouvre les
+(statut « Accepté », forme de l'API validée : UR-134 ; hypothèses à confirmer : UR-135). L'installation ouvre les
 routes de commandes de la guilde (ci-dessous) et autorise ses interactions (clé `"0"` : [`interactions.md`](interactions.md),
 « Application installée sans utilisateur bot »).
 
@@ -1283,7 +1283,7 @@ routes), `Facade/SeedCommandPermissionsTests` (permissions, aucun dispatch),
 
 | Règle | Statut | Point |
 | --- | --- | --- |
-| forme de l'API (`InstallApplication()` sur `SeededGuild`, sans paramètre ni geste inverse, sans effet dans une guilde du bot) | décision à valider | UR-134 |
+| forme de l'API (`InstallApplication()` sur `SeededGuild`, sans paramètre ni geste inverse, sans effet dans une guilde du bot) | décision validée | UR-134 |
 | commandes de guilde acceptées avec `applications.commands` seul | documenté (`application-commands.mdx`, « Authorizing Your Application ») ; codes exacts non observés | UR-135 |
 | le reste d'une guilde installée sans le bot se voit comme une guilde sans le bot (`10004`, `50001`) | hypothèse, extrapolée d'UR-001 | UR-135 |
 | l'installation finit quand le bot part ou est expulsé, même si elle l'a précédé ; les commandes de la guilde et leurs permissions restent au registre | hypothèse | UR-135 |
@@ -1837,7 +1837,7 @@ UR-048 et UR-051.
 ### Permissions de commande posées par le seed
 
 Décision : [amendement 04J de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04j--permissions-de-commande-posées-par-le-seed)
-(statut « Proposé » à la livraison, forme de l'API à valider : UR-116). Livré par M2-07D : le seed pose les overwrites
+(statut « Accepté », forme de l'API validée : UR-116). Livré par M2-07D : le seed pose les overwrites
 que le bot ne peut pas poser par REST, et l'opération d'état contrôle leurs cibles pour tout appelant.
 
 **Surface publique** (`Seed/SeededGuild.cs`) :
@@ -1910,7 +1910,7 @@ et ignorera celui dont la cible n'existe plus).
 
 | Règle | Statut | Point |
 | --- | --- | --- |
-| forme de l'API (`SetCommandPermissions` sur `SeededGuild`, type de NetCord, cibles contrôlées, guilde sans le bot acceptée) | décision à valider | UR-116 |
+| forme de l'API (`SetCommandPermissions` sur `SeededGuild`, type de NetCord, cibles contrôlées, guilde sans le bot acceptée) | décision validée | UR-116 |
 | un overwrite survit à la suppression de sa cible ; `APPLICATION_COMMAND_PERMISSIONS_UPDATE` porte la liste entière, vide quand tout est retiré | hypothèse | UR-117 |
 
 **Tests** (`Facade/SeedCommandPermissionsTests`, sauf mention) : relecture par `GetApplicationCommandGuildPermissionsAsync`
@@ -2164,7 +2164,7 @@ réponse d'interaction ou à un followup).
 ### Gestes d'un tiers dans un salon
 
 Décision : [amendement 04G de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04g--gestes-dun-tiers-dans-un-salon)
-(statut « Proposé », forme de l'API à valider, UR-120). Quatre gestes, sur les trois poignées qui portent des messages
+(statut « Accepté », forme de l'API validée, UR-120). Quatre gestes, sur les trois poignées qui portent des messages
 (`SeededTextChannel`, `SeededVoiceChannel`, `SeededDMChannel`), chacun une ligne qui délègue à `SeedGuard`, comme
 `Reaction` et `Pin` :
 
@@ -2249,7 +2249,7 @@ d'une super-réaction).
 ### Rôles, pseudo et timeout d'un membre
 
 Décision : [amendement 04K de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04k--rôles-pseudo-et-timeout-dun-membre-par-le-seed)
-(statut « Proposé », forme de l'API à valider, UR-122). Deux voies, deux sens, comme `SeededMessageOptions.Pinned` et
+(statut « Accepté », forme de l'API validée, UR-122). Deux voies, deux sens, comme `SeededMessageOptions.Pinned` et
 `Pin` : des options qui décrivent le membre à sa création, trois gestes de modérateur sur un membre existant.
 
 **Surface publique** :
@@ -2369,7 +2369,7 @@ d'horloge, contrôle commun avant toute allocation, UTC).
 
 | Règle | Statut | Point |
 | --- | --- | --- |
-| forme de l'API (options et gestes, `SetMemberRoles` en liste complète plutôt qu'ajout et retrait, timeout en durée, `JoinedAt`, gestes sans effet quand rien ne change) | décision à valider | UR-122 |
+| forme de l'API (options et gestes, `SetMemberRoles` en liste complète plutôt qu'ajout et retrait, timeout en durée, `JoinedAt`, gestes sans effet quand rien ne change) | décision validée | UR-122 |
 | un modérateur peut mettre un bot en timeout ; le bot reçoit alors son `GUILD_MEMBER_UPDATE` | hypothèse (les docs n'excluent que le propriétaire et `ADMINISTRATOR`) | UR-123, avec UR-030 |
 
 ## Hypothèses et observations
@@ -2410,7 +2410,7 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | commandes : statuts de `30032` et `30034`, fenêtre glissante de 24 h, `value` numérique d'un choix non compté dans les 8000, `PUT` refusé en entier | hypothèse | UR-048, UR-051 |
 | ordre descendant de `GET /users/@me/guilds` avec `before`, taille par défaut de `members-search` | hypothèse | UR-025, UR-028 |
 | décisions d'API du seed : salons, réactions, salons privés, ban, pin posé, retrait, pin par un tiers, propriétaire | décision | UR-006, UR-015, UR-018, UR-020, UR-021, UR-026, UR-029, UR-031, UR-032, UR-046, UR-047 |
-| gestes d'un tiers dans un salon : quatre gestes, leurs noms, pas d'acteur pour `EditMessage` ni `DeleteMessage`, `RemoveReaction` qui lève sur une réaction absente, `Typing` sans expiration | décision à valider | UR-120 |
+| gestes d'un tiers dans un salon : quatre gestes, leurs noms, pas d'acteur pour `EditMessage` ni `DeleteMessage`, `RemoveReaction` qui lève sur une réaction absente, `Typing` sans expiration | décision validée | UR-120 |
 
 ## Écarts entre le code et l'ADR 0013
 
@@ -2452,7 +2452,7 @@ Aucun ne change une décision.
 ## À implémenter (M3-07B) : un tiers en vocal par le seed
 
 Décision : [amendement 04N de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04n--un-tiers-en-vocal-par-le-seed)
-(statut « Proposé », UR-148). M1-REST-07C est livré : `UpdateGuildMember` applique déjà `Mute`, `Deaf` et `ChannelId` à
+(statut « Accepté », UR-148). M1-REST-07C est livré : `UpdateGuildMember` applique déjà `Mute`, `Deaf` et `ChannelId` à
 l'état vocal. Le modèle est celui d'« États vocaux » : rien n'y est ajouté, sauf deux opérations d'entrée et un ID de session.
 
 **Surface publique** : `Seed/SeededVoiceStateOptions.cs` (`SelfMute`, `SelfDeaf`, `init`), `SeededVoiceChannel.Join` et
@@ -2557,14 +2557,14 @@ internal readonly record struct VoiceSelfFlags(bool SelfMute, bool SelfDeaf);   
 
 | Règle | Statut | Point |
 | --- | --- | --- |
-| forme de l'API (`Join` et `Leave` sur la poignée du salon, `SetMemberMute` et `SetMemberDeaf` sur la guilde, bot déplaçable mais jamais connecté par le seed, `Leave` qui lève hors du salon) | décision à valider | UR-148 |
+| forme de l'API (`Join` et `Leave` sur la poignée du salon, `SetMemberMute` et `SetMemberDeaf` sur la guilde, bot déplaçable mais jamais connecté par le seed, `Leave` qui lève hors du salon) | décision validée | UR-148 |
 | un bot déplacé ou déconnecté par un modérateur reçoit son `VOICE_STATE_UPDATE`, `session_id` inchangé ; `mute` et `deaf` survivent au départ et reviennent à l'entrée suivante | hypothèse | UR-152 |
 | `suppress` à l'arrivée dans un stage, ordres de fin | hypothèse | UR-144 |
 
 ## À implémenter (M3-07C) : présence d'un tiers
 
 Décision : [amendement 04O de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04o--présence-dun-tiers-par-le-seed)
-(statut « Proposé », UR-149). Deux parties sur une même branche : l'état et le seed (ici, rest-implementer), puis la Gateway
+(statut « Accepté », UR-149). Deux parties sur une même branche : l'état et le seed (ici, rest-implementer), puis la Gateway
 ([`gateway.md`](gateway.md), « À implémenter (M3-07C) », gateway-implementer). La première seule laisserait `presences` vide.
 
 **Surface publique** : `Seed/SeededPresenceOptions.cs`, `Seed/SeededActivity.cs`, `DiscordSeed.SetPresence`. Les énumérations
@@ -2648,7 +2648,7 @@ dans la partie Gateway.
 
 | Règle | Statut | Point |
 | --- | --- | --- |
-| forme de l'API (par utilisateur, types propres et énumérations de NetCord, remplacement entier, `Invisible` et le bot refusés, `client_status` toujours écrit) | décision à valider | UR-149 |
+| forme de l'API (par utilisateur, types propres et énumérations de NetCord, remplacement entier, `Invisible` et le bot refusés, `client_status` toujours écrit) | décision validée | UR-149 |
 | aucun `PRESENCE_UPDATE` quand un utilisateur en ligne entre dans une guilde ou la quitte ; `approximate_presence_count` (membres non hors ligne, sans le bot) | hypothèse | UR-151 |
 
 ## À implémenter
