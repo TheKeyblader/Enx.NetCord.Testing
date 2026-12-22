@@ -25,6 +25,7 @@ public sealed class InteractionMessageContentTests
     [Parity("message-content")]
     [Parity(CallbackRoute)]
     [Parity("GET /webhooks/{webhook_id}/{webhook_token}/messages/@original")]
+    [Parity("PATCH /webhooks/{webhook_id}/{webhook_token}/messages/@original")]
     public async Task ModifyMessageCallback_ReplyToAThirdPartyWithoutTheIntent_HidesTheReferencedMessage()
     {
         await using var discord = WithoutContentIntent();
@@ -45,19 +46,21 @@ public sealed class InteractionMessageContentTests
 
         InteractionCallbackResponse? callback = null;
         RestMessage? read = null;
+        RestMessage? edited = null;
         await discord.Interactions.Button("go", alice, reply.Id).ExecuteAsync(
             async i =>
             {
                 callback = await i.SendResponseAsync(
                     InteractionCallback.ModifyMessage(o => o.Content = "done"), withResponse: true, cancellationToken: Ct);
                 read = await i.GetResponseAsync(cancellationToken: Ct);
+                edited = await i.ModifyResponseAsync(o => o.Content = "edited", cancellationToken: Ct);
             },
             cancellationToken: Ct);
 
         var answered = callback!.Resource!.Message!;
-        foreach (var message in new[] { answered, read! })
+        foreach (var (message, content) in new[] { (answered, "done"), (read!, "done"), (edited!, "edited") })
         {
-            Assert.Equal("done", message.Content);
+            Assert.Equal(content, message.Content);
             Assert.Single(message.Components);
             Assert.Equal(string.Empty, message.ReferencedMessage!.Content);
         }

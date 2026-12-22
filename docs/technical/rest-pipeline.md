@@ -501,7 +501,8 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
   l'application a l'intent, `MessageContentAccess.WithoutIntent` sinon ; règle : [`state.md`](state.md),
   « Messages, pins et réactions ») puis `ToResponse`. La réponse, donc le journal (`Recorded.Requests`), montre ce
   que le bot a reçu. `Architecture/RestMessageProjectionTests` refuse sous `Rest/**`, hors `MessageWire.cs`, tout
-  appel à `MessageWire.ToResponse`, tout `using static MessageWire` et tout `new MessageResponse`. Les appelants
+  appel à `MessageWire.ToResponse`, tout `using static` ou alias de `MessageWire`, tout `new MessageResponse` et toute
+  variable `MessageResponse` initialisée par un `new()` au type déduit. Les appelants
   directs de `ToResponse`, hors de `Rest/`, ne sont pas des réponses au bot ou ont leur propre règle :
   les dispatchs Gateway (`MessageDispatches`, filtrés par session), le payload d'interaction (`InteractionWire`,
   message et `referenced_message` écrits en entier : hypothèse, UR-128) et `FakeDiscordInteractions.ToRestMessage`

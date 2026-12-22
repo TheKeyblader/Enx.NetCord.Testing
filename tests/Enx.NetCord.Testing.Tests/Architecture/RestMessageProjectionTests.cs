@@ -12,8 +12,11 @@ public sealed partial class RestMessageProjectionTests
 {
     private const string Projector = "src/Enx.NetCord.Testing/Rest/Routes/Messages/MessageWire.cs";
 
-    // The unfiltered projection (qualified or imported with `using static`), or a message DTO built by hand.
-    [GeneratedRegex(@"\bMessageWire\s*\.\s*ToResponse\b|\busing\s+static\s+[\w.:]*\bMessageWire\s*;|\bnew\s+MessageResponse\b")]
+    // The unfiltered projection (qualified, or reached through `using static` or an alias of the projector), or a message DTO built by hand
+    // (`new MessageResponse`, or a `MessageResponse` variable initialized with a target-typed `new`).
+    [GeneratedRegex(
+        @"\bMessageWire\s*\.\s*ToResponse\b|\busing\s+(?:static\s+|\w+\s*=\s*)[\w.:]*\bMessageWire\s*;|\bnew\s+MessageResponse\b"
+        + @"|\bMessageResponse\s*\??\s+\w+\s*=\s*new\s*\(")]
     private static partial Regex Bypass();
 
     private static bool Bypasses(string source) => Bypass().IsMatch(RestIsolationScanner.Sanitize(source));
@@ -42,6 +45,11 @@ public sealed partial class RestMessageProjectionTests
     [InlineData("var body = MessageWire.ToResponse(message, request.State.FindUser);", true)]
     [InlineData("using static Enx.NetCord.Testing.Rest.Routes.Messages.MessageWire;", true)]
     [InlineData("var body = new MessageResponse { Id = id };", true)]
+    [InlineData("using Wire = Enx.NetCord.Testing.Rest.Routes.Messages.MessageWire;", true)]
+    [InlineData("MessageResponse body = new() { Id = id };", true)]
+    [InlineData("MessageResponse? body = new() { Id = id };", true)]
+    [InlineData("PinnedMessageResponse pin = new() { PinnedAt = at };", false)]
+    [InlineData("MessageResponse body = MessageWire.ToRestResponse(message, request.State);", false)]
     [InlineData("var body = MessageWire.ToRestResponse(message, request.State);", false)]
     [InlineData("// MessageWire.ToResponse is not to be called here", false)]
     public void Bypass_Sample_IsDetected(string source, bool expected) => Assert.Equal(expected, Bypasses(source));
