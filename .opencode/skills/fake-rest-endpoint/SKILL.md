@@ -239,13 +239,18 @@ champs et ordre : [`rest-validation.md`](../../../docs/technical/rest-validation
   métadonnées ; `GetGuildChannelInvitesAsync` rend une `IReadOnlyList`, `GetGuildInvitesAsync` un `IEnumerable` ;
   une guilde seedée compte le bot **et** le propriétaire comme membres.
 
-**Gestes de tiers par le seed** (amendement 04F de l'ADR 0004)
+**Gestes de tiers par le seed** (amendements 04F et 04G de l'ADR 0004)
 
 - Un geste que le bot ne peut pas faire (retirer un membre, épingler au nom d'un autre) est une méthode de
   poignée qui appelle **l'opération d'état de la route** avec `StateCaller.Fixture`, via un helper de
   `SeedGuard` (`RemoveMember`, `PinMessage`) : pas de requête REST, rien dans `Recorded.Requests`, les mêmes
   faits que la route. Un refus d'état devient une `InvalidOperationException` décrite par `SeedGuard.Describe` ;
   un `StateFailureKind` que le seed rencontre pour la première fois reçoit son message dans `Describe`.
+- Dans un salon (poignées de messages : texte, voix, DM), les gestes d'un autre utilisateur sont `Reaction`, `Pin`,
+  `Typing`, `EditMessage`, `DeleteMessage` et `RemoveReaction` ; un nouveau geste s'ajoute aux **trois** poignées.
+  Un geste qui écrit au nom d'un utilisateur passe par `UnwrapInChannel` (message propre au salon privé sans le bot).
+- Une route idempotente qui ne fait rien ne suffit pas à un geste : le geste lève quand l'opération rend `false`
+  (`RemoveReaction`), un test qui le demande a une erreur.
 - Une règle qui ne vaut que pour la route se garde sur l'appelant (« un bot ne s'expulse pas », « un bot ne se met
   pas en timeout » : `StateCaller.Bot` seulement) ; tester les deux appelants dans `State/`
   (`MemberRemovalStateTests.cs`, `MemberUpdateStateTests.cs`).
@@ -257,7 +262,8 @@ champs et ordre : [`rest-validation.md`](../../../docs/technical/rest-validation
   compte sur sa lecture d'horloge (`UpdateMemberInput.TimeoutDuration`), aucun `TimeProvider` dans `Seed/`.
 - Un instant donné par le test (`JoinedAt`) est ramené en UTC dans l'état : les `*Wire` écrivent `ToString("O")`
   sans conversion.
-- Tests : `Facade/SeedRemoveMemberTests.cs`, `Facade/SeedPinTests.cs` ; compter les messages d'un salon par
+- Tests : `Facade/SeedRemoveMemberTests.cs`, `Facade/SeedPinTests.cs`, `Facade/SeedGesturesTests.cs` (les trois
+  poignées par un seul jeu de délégués) ; compter les messages d'un salon par
   `discord.State.ListMessages(StateCaller.Fixture, id, limit: 100).Value.Length` ; prouver « aucun ID consommé »
   par un `ScriptedGenerator` en `FakeDiscordOptions.SnowflakeGenerator`. Retirer le bot dans le handler
   d'`ExecuteAsync`, avant `SendResponseAsync`, prouve qu'une route à jeton reste acceptée.

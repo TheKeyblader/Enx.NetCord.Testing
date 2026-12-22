@@ -73,17 +73,18 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Removes a user's normal reaction. Idempotent, as observed on Discord (UR-014): when the user has no such reaction nothing is
-    /// written, nothing is committed and the operation still succeeds. The user is not looked up, so an unknown one has no reaction
-    /// either (hypothesis, <c>docs/parity/errors.md</c>).
+    /// Removes a user's reaction of one kind, normal unless <paramref name="burst"/> is set. Idempotent, as observed on Discord
+    /// (UR-014): when the user has no such reaction nothing is written, nothing is committed and the operation still succeeds. The
+    /// user is not looked up, so an unknown one has no reaction either (hypothesis, <c>docs/parity/errors.md</c>).
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
     /// <param name="messageId">The message.</param>
     /// <param name="emoji">The emoji.</param>
     /// <param name="userId">The user whose reaction is removed (the bot for <c>…/@me</c>).</param>
-    /// <returns><see langword="true"/> when a reaction was removed, <see langword="false"/> when the user had none.</returns>
-    internal StateResult<bool> RemoveReaction(StateCaller caller, ulong channelId, ulong messageId, ReactionEmoji emoji, ulong userId)
+    /// <param name="burst">Whether to remove the super reaction (the REST routes only remove normal ones; the seed may remove both).</param>
+    /// <returns><see langword="true"/> when a reaction was removed, <see langword="false"/> when the user had none of that kind.</returns>
+    internal StateResult<bool> RemoveReaction(StateCaller caller, ulong channelId, ulong messageId, ReactionEmoji emoji, ulong userId, bool burst = false)
     {
         lock (_gate)
         {
@@ -93,7 +94,7 @@ internal sealed partial class FakeDiscordState
             }
 
             var reaction = FindReaction(message, emoji);
-            if (reaction is null || !reaction.NormalUserIds.Remove(userId))
+            if (reaction is null || !(burst ? reaction.BurstUserIds : reaction.NormalUserIds).Remove(userId))
             {
                 return false;
             }
@@ -103,7 +104,7 @@ internal sealed partial class FakeDiscordState
                 message.Reactions.Remove(reaction);
             }
 
-            Publish(new ReactionRemoved(NextChangeNumber(), channel.GuildId, channel.Id, message.Id, userId, reaction.Emoji, Burst: false));
+            Publish(new ReactionRemoved(NextChangeNumber(), channel.GuildId, channel.Id, message.Id, userId, reaction.Emoji, burst));
             return true;
         }
     }

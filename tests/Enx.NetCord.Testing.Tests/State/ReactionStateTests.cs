@@ -211,6 +211,22 @@ public sealed class ReactionStateTests
     }
 
     [Fact]
+    public void RemoveReaction_Burst_RemovesTheSuperReactionAndKeepsTheNormalOne()
+    {
+        var (state, channel, alice, messageId) = Arrange();
+        state.AddReaction(StateCaller.Fixture, channel.Id, messageId, Thumbs, alice.Id);
+        state.AddReaction(StateCaller.Fixture, channel.Id, messageId, Thumbs, alice.Id, burst: true);
+        using var subscription = state.SubscribeGateway();
+
+        var removed = state.RemoveReaction(StateCaller.Fixture, channel.Id, messageId, Thumbs, alice.Id, burst: true);
+
+        Assert.True(removed.Value);
+        var reaction = Assert.Single(state.FindMessage(channel.Id, messageId)!.Reactions);
+        Assert.Equal((1, 0), (reaction.NormalCount, reaction.BurstCount));
+        Assert.True(Assert.IsType<ReactionRemoved>(Assert.Single(Drain(subscription))).Burst);
+    }
+
+    [Fact]
     public void RemoveReaction_NoSuchReaction_SucceedsWithoutAChange()
     {
         var (state, channel, alice, messageId) = Arrange();

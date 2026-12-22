@@ -37,11 +37,12 @@ internal static class MessageContentAccess
 
     /// <summary>
     /// Tells whether an app without the intent reads the content of a message: one it sent, one of a DM, or one that mentions it. A reply that
-    /// pings the bot mentions it, but not a reply to an interaction response (<c>you-might-not-need-a-privileged-intent.mdx</c>). Not
-    /// documented, to confirm (UR-128): a group DM counts as a DM (hypothesis); a reply to an interaction response is readable again when its
-    /// content names the bot itself (hypothesis); a role mention or <c>@everyone</c> is not a mention of the app (hypothesis). The
-    /// absence of a guild also covers a private channel the bot is not part of, although the docs speak of DMs with the app: no path that
-    /// applies this rule reaches another user's message there today.
+    /// pings the bot mentions it, but not a reply to an interaction response (<c>you-might-not-need-a-privileged-intent.mdx</c>), a fact the
+    /// message keeps when that response is deleted (<see cref="MessageSnapshot.RepliesToInteractionResponse"/>). Not documented, to confirm
+    /// (UR-128): a group DM counts as a DM (hypothesis); a reply to an interaction response is readable again when its content names the bot
+    /// itself (hypothesis); a role mention or <c>@everyone</c> is not a mention of the app (hypothesis). The absence of a guild also covers a
+    /// private channel the bot is not part of, although the docs speak of DMs with the app: no path that applies this rule reaches another
+    /// user's message there today.
     /// </summary>
     /// <param name="message">The message.</param>
     /// <param name="botId">The bot's user ID.</param>
@@ -51,11 +52,8 @@ internal static class MessageContentAccess
         ArgumentNullException.ThrowIfNull(message);
         return message.GuildId is null
             || message.AuthorId == botId
-            || (message.MentionUserIds.Contains(botId) && (!RepliesToInteractionResponse(message, botId) || NamesInContent(message, botId)));
+            || (message.MentionUserIds.Contains(botId) && (!message.RepliesToInteractionResponse || NamesInContent(message, botId)));
     }
-
-    private static bool RepliesToInteractionResponse(MessageSnapshot message, ulong botId)
-        => message.ReferencedMessage is { Interaction: not null } referenced && referenced.AuthorId == botId;
 
     private static bool NamesInContent(MessageSnapshot message, ulong botId)
     {

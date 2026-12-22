@@ -247,6 +247,81 @@ public sealed class MessageContentTests
         Assert.Equal([string.Empty, named], created.Select(m => m.Content));
     }
 
+    [Theory, Parity("message-content"), Parity("MESSAGE_UPDATE")]
+    [InlineData("response", "")]
+    [InlineData("followup", "")]
+    [InlineData("ordinary", "thanks")]
+    public async Task ReplyToTheBot_RepliedToMessageDeletedAfterwards_UpdatesShowWhatTheCreateShowed(string target, string expected)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var mine = await BotMessageAsync(discord, general.Id, alice, target);
+        var (client, created, updated) = await StartAsync(discord, Without);
+        using var owned = client;
+
+        var reply = Create(discord, new CreateMessageInput(general.Id, alice, "thanks", Reference: new MessageReferenceInput(mine, null, true)));
+        await client.Rest.DeleteMessageAsync(general.Id, mine, cancellationToken: Ct);
+        await client.Rest.PinMessageAsync(general.Id, reply, cancellationToken: Ct);
+        await client.Rest.ModifyMessageAsync(general.Id, reply, o => o.Flags = MessageFlags.SuppressEmbeds, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal(expected, created.First().Content);
+        Assert.Equal([reply, reply], updated.Select(m => m.Id));
+        Assert.All(updated, m => Assert.Null(m.ReferencedMessage));
+        Assert.All(updated, m => Assert.Equal(expected, m.Content));
+    }
+
+    [Theory, Parity("message-content"), Parity("MESSAGE_CREATE")]
+    [InlineData("response", false)]
+    [InlineData("followup", false)]
+    [InlineData("response", true)]
+    [InlineData("ordinary", false)]
+    public async Task BotReply_ToAReplyToTheBot_ReferencedMessageShowsWhatItsOwnCreateShowed(string target, bool named)
+    {
+        // The copy in referenced_message does not carry what it replies to itself: the exclusion must hold there too.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var mine = await BotMessageAsync(discord, general.Id, alice, target);
+        var (client, created, _) = await StartAsync(discord, Without);
+        using var owned = client;
+        var (full, fullCreated, _) = await StartAsync(discord, With);
+        using var ownedFull = full;
+        var content = named ? $"thanks <@{discord.ApplicationId}>" : "thanks";
+
+        var reply = Create(discord, new CreateMessageInput(general.Id, alice, content, Reference: new MessageReferenceInput(mine, null, true)));
+        await client.Rest.SendMessageAsync(
+            general.Id, new MessageProperties { Content = "re", MessageReference = MessageReferenceProperties.Reply(reply) }, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        var expected = named || target == "ordinary" ? content : string.Empty;
+        Assert.Equal([expected, "re"], created.Select(m => m.Content));
+        Assert.Equal((reply, expected), (created.Last().ReferencedMessage!.Id, created.Last().ReferencedMessage!.Content));
+        Assert.Equal(content, fullCreated.Last().ReferencedMessage!.Content);
+    }
+
+    /// <summary>A public message of the bot: the response to a slash command, a followup of one, or a message of its own.</summary>
+    private static async Task<ulong> BotMessageAsync(FakeDiscord discord, ulong channelId, ulong userId, string kind)
+    {
+        if (kind == "ordinary")
+        {
+            return Create(discord, new CreateMessageInput(channelId, discord.ApplicationId, "pong"));
+        }
+
+        ulong followup = 0;
+        var result = await discord.Interactions.SlashCommand("ping", userId, channelId).ExecuteAsync(
+            async i =>
+            {
+                await i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
+                followup = (await i.SendFollowupMessageAsync("more", cancellationToken: Ct)).Id;
+            },
+            cancellationToken: Ct);
+        return kind == "followup" ? followup : result.Response!.Id;
+    }
+
     [Fact, Parity("message-content"), Parity("MESSAGE_CREATE")]
     public async Task BotReply_ReferencedMessageIsJudgedOnItsOwn()
     {

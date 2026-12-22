@@ -318,6 +318,13 @@ internal sealed record MessageSnapshot(
     /// <summary>Gets the replied-to message as it is now (one level only), or <see langword="null"/> when none or since deleted.</summary>
     internal MessageSnapshot? ReferencedMessage { get; init; }
 
+    /// <summary>
+    /// Gets whether the message replies to a response of the bot to an interaction, followups included (M3-04C). Fixed when the message is
+    /// created: unlike <see cref="ReferencedMessage"/>, it outlives the replied-to message, and the copy a <see cref="ReferencedMessage"/> holds
+    /// has it too. Read by <see cref="MessageContentAccess"/> only, never written on the wire.
+    /// </summary>
+    internal bool RepliesToInteractionResponse { get; init; }
+
     /// <summary>Gets the nonce sent by the client, if any.</summary>
     internal string? Nonce { get; init; }
 

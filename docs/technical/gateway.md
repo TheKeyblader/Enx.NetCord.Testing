@@ -551,13 +551,14 @@ s'il est lisible en entier : `MessageDispatches.Of` écrit alors un `d` commun, 
   bot (donc ses réponses d'interaction, éphémères compris : la règle lit le message, pas la guilde du dispatch),
   message dont `mentions` contient le bot. Une réponse qui le notifie le mentionne ; une réponse à une **réponse
   d'interaction** ne compte pas, sauf, par hypothèse (UR-128), si son contenu nomme le bot (`<@id>`, `<@!id>`).
-  Une édition est jugée sur les mentions que le message a après elle. Limite : l'exclusion lit
-  `ReferencedMessage`, nul une fois la réponse d'interaction citée supprimée ; un `MESSAGE_UPDATE` ultérieur de la
-  réponse (pin, drapeaux) montre alors un contenu que son `MESSAGE_CREATE` cachait.
+  Une édition est jugée sur les mentions que le message a après elle. L'exclusion lit
+  `MessageSnapshot.RepliesToInteractionResponse`, fixé à la création ([`state.md`](state.md), « `MESSAGE_CONTENT` ») :
+  elle tient après la suppression de la réponse d'interaction citée (`MESSAGE_UPDATE` d'un pin ou des drapeaux,
+  lecture REST, forward), et vaut pour une réponse initiale comme pour un followup.
 - **`referenced_message`** : jugé pour lui-même (son auteur, ses mentions), quel que soit le message qui le
   porte. Exception : la cible d'une commande de message (`interaction_metadata.target_message_id`) reste
-  lisible dans la réponse à cette commande. Limite : le message cité ne porte pas le message auquel il répond
-  lui-même, donc l'exclusion des réponses à une réponse d'interaction ne s'y applique pas.
+  lisible dans la réponse à cette commande. Le message cité ne porte pas le message auquel il répond lui-même,
+  mais il porte `RepliesToInteractionResponse` : l'exclusion s'y applique aussi.
 - **`message_snapshots`** : la copie d'un forward n'a pas d'auteur ; elle suit le message qui la porte.
 
 ### Réactions (`ReactionDispatches`) et utilisateur (`UserDispatches`)
@@ -975,7 +976,9 @@ op 31 et 43 ignorés),
 retrait d'un destinataire sans dispatch, pins bruts et intents, saisie), `MessageDispatchTests` (forme
 brute avec `member` et mentions partiels, réponse citée, `tts` d'une mise à jour, pin, suppressions, intents
 de guilde et de DM, éphémères, shards), `MessageContentTests` (deux sessions, forme brute, chaque exception,
-édition qui retire la mention, réponses, message cité, forward, rejeu, privilégié désactivé), `EventIntentsTests`
+édition qui retire la mention, réponses, message cité, forward, rejeu, privilégié désactivé),
+`InteractionResponseReplyContentTests` (réponse d'un tiers à une réponse d'interaction : fait gardé par l'état, lectures REST,
+`160014`), `EventIntentsTests`
 (table comparée à la liste des docs, events non listés, cas du bot lui-même), `ReactionDispatchTests`, `UserDispatchTests`, `GuildDispatchTests`
 (`GUILD_UPDATE` et cache, forme brute comparée à `GET /guilds/{guild_id}`, salon désigné supprimé sans ordre figé,
 départ du bot par REST et par le seed puis plus rien de la guilde, forme brute de `GUILD_DELETE`, intents,
@@ -995,6 +998,10 @@ Salon privé sans le bot, hors de `Gateway/` : `Facade/SeedPrivateChannelGateway
 event, `s` inchangé ; mêmes gestes dans un group DM du bot : dispatchés), `Interactions/UserInstallDispatchTests`
 (interactions et réponse éphémère reçues, ni réponse publique ni réaction) et `State/StateChangeFlowTests` (faits
 numérotés, non mis en file).
+
+Gestes d'un tiers par le seed (amendement 04G de l'ADR 0004), hors de `Gateway/` : `Facade/SeedGesturesGatewayTests`
+(saisie, édition, suppression, retrait d'une réaction normale ou super : dispatchés en guilde et dans un DM du bot,
+rien pour une guilde ou un DM sans le bot).
 
 `tests/Enx.NetCord.Testing.Tests/Architecture/JsonContextTests` garde l'amendement 06B de l'ADR 0006 : le cœur n'a que
 deux contextes, `FakeDiscordJsonContext` et `GatewayJsonContext` ; leurs options de génération sont identiques, sans
