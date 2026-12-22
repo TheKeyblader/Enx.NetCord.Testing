@@ -14,13 +14,18 @@ namespace Enx.NetCord.Testing;
 /// </para>
 /// <para>
 /// <see cref="Disconnect"/>, <see cref="RequestReconnect"/> and <see cref="InvalidateSession"/> say what the state cannot: they dispatch what was
-/// committed before them, act, and return without waiting for the client. Await <see cref="FlushAsync"/> afterwards, before asserting, before
-/// another command and before closing or disposing the client: a client closed or disposed while it handles a disconnection may never reconnect,
-/// and the barrier would wait for it.
+/// committed before them, act, and return without waiting for the client. Await <see cref="FlushAsync"/> afterwards, before asserting and before
+/// another command.
 /// </para>
 /// <para>
-/// In particular, do not close the client from its own <c>Disconnect</c> or <c>Close</c> handler when NetCord is about to reconnect: NetCord then
-/// gives up without telling the fake, and the next <see cref="FlushAsync"/> always blocks until its token is canceled.
+/// A client may be closed with <c>CloseAsync</c> at any time, even while NetCord handles a disconnection and from its own <c>Disconnect</c> or
+/// <c>Close</c> handler: NetCord gives up reconnecting, and <see cref="FlushAsync"/> does not wait for it. This does not hold for a client created
+/// with a <c>ReconnectStrategy</c> of the caller, which cannot tell the fake that NetCord gave up: <see cref="FlushAsync"/> then blocks until its
+/// token is canceled.
+/// </para>
+/// <para>
+/// Close a client before disposing it. After a command, disposing or aborting it from the test without awaiting <see cref="FlushAsync"/> first may
+/// block the next one; and NetCord still reconnects a client that a handler disposes without closing it.
 /// </para>
 /// </remarks>
 public sealed class FakeDiscordGateway

@@ -27,7 +27,7 @@
 | `FakeDiscordGateway` | `FakeDiscordGateway.cs` | API publique : `FlushAsync`, `WaitForReadyAsync` (un client, un client shardé), `Disconnect`, `RequestReconnect`, `InvalidateSession` |
 | `FakeGatewayServer` | `FakeGatewayServer.cs` | verrou, sessions, connexions, providers, pompe, signal de repos, `IDENTIFY`/`RESUME`, commandes de test |
 | `GatewayCommandTarget` | `FakeGatewayServer.cs` | le client visé par une commande : `SessionId` et `Status` lus avant de prendre `Gate` |
-| `FakeWebSocketConnectionProvider` | `FakeWebSocketConnectionProvider.cs` | un par client (un par shard) ; attente de reconnexion due |
+| `FakeWebSocketConnectionProvider`, `ExpectedReconnect` | `FakeWebSocketConnectionProvider.cs` | un par client (un par shard) ; la reconnexion que NetCord doit, début et fin de sa tentative |
 | `FakeWebSocketConnection`, `ClientEnd` | `FakeWebSocketConnection.cs` | une tentative de NetCord : file sortante, lecture en attente, close ; la façon dont le client l'a quittée (`Closed`, `Aborted`, `Disposed`) |
 | `FakeGatewaySession` | `FakeGatewaySession.cs` | identifiant, shard, intents, borne, séquence, dispatchs conservés, connexion liée |
 | `GatewayFrames`, `GatewayFrame`, `GatewayPayloads` | `GatewayFrames.cs`, `GatewayPayloads.cs` | enveloppe `{t, s, op, d}` sérialisée une fois (`GatewayFrame` : octets, `Opcode`, `EventName`, `Sequence`), `HelloPayload`, `ReadyPayload`, `GatewayJsonContext` |
@@ -36,7 +36,7 @@
 | `GatewayIntentRules` | `GatewayIntentRules.cs` | bits documentés et privilégiés |
 | `EventIntents` | `EventIntents.cs` | intents requis par event, selon que le dispatch a une guilde et qu'il concerne le bot lui-même (`RequiredFor(nom, inGuild, concernsCurrentUser)`, `Allows(dispatch, intents)`) ; toute la liste des docs, events non encore produits compris |
 | `GatewayClientFactory` | `GatewayClientFactory.cs` | configurations de client, shardé ou non |
-| `ImmediateReconnectStrategy`, `TimeProviderLatencyTimer` | fichiers du même nom | seams de temps |
+| `ImmediateReconnectStrategy`, `TimeProviderLatencyTimer` | fichiers du même nom | seams de temps ; la première prévient aussi le provider de la fin d'une reconnexion |
 | `GatewayDispatches` | `Dispatch/GatewayDispatches.cs` | traduction fait → dispatchs (`Translate(fait, botId)`, fonction pure du fait et de l'ID du bot) |
 | `GatewayDispatch`, `GatewaySessionShape` | `Dispatch/GatewayDispatch.cs` | un dispatch (nom, guilde, `d` commun ou mis en forme par session, `ConcernsCurrentUser`, `IgnoresMembership`) ; paramètres de session qui changent `d` |
 | `GuildDispatches` | `Dispatch/GuildDispatches.cs` | `GUILD_CREATE` d'une `GuildProjection` (`GuildCreateOf`, `WriteGuildCreate`, `MembersFor`), `GUILD_UPDATE` (`GuildUpdateOf`), `GUILD_DELETE` (`GuildDeleteOf`) |
@@ -86,21 +86,38 @@ usage unique.
   fake soit fermé, comme `ClientWebSocket` en `CloseReceived`.
 - **Aucune écriture après un close** : `EnqueueUnderLock` ignore toute frame qui suit.
 - **Reconnexion due.** À chaque close du fake, si `GatewayCloseCodes.NetCordReconnects(code)`
-  (tout code sauf 4004, 4010 à 4014), et à chaque op 7, le provider note `ExpectReconnect(cause, connexion)`
-  (`cause` : texte du diagnostic, `ReconnectCause`) ; `BindUnderLock` l'efface quand une connexion du provider
-  est liée à une session. Quand le client quitte la connexion qui a reçu ce close ou cet op 7,
-  `OnClientEndedUnderLock` ne garde l'attente que s'il le fait comme NetCord avant de se reconnecter : `Dispose`
-  après avoir **lu** le close (`CloseDelivered`), `Abort` après avoir **lu** l'op 7 (`ReconnectDelivered`) ; un
-  client parti sans avoir lu l'efface. `CloseAsync` l'efface depuis **toute** connexion du provider, même une
-  nouvelle, ouverte et pas encore liée (client fermé dans un handler `Connect`) : NetCord ne l'appelle que pour
-  s'arrêter (`WebSocketClient.CloseIfStartedAsync`). `Abort` ou `Dispose` d'une connexion suivante ne l'efface pas.
-  Limite : un client fermé ou libéré **pendant** que NetCord traite la coupure, avant la connexion suivante, ne se
-  distingue pas d'un client qui se reconnecte (`GatewayClient.Dispose` appelle le même `Dispose` ; entre la
-  libération et la connexion suivante, NetCord n'appelle rien) ; la barrière attend jusqu'à l'annulation du jeton. Un
-  handler `Disconnect` ou `Close` qui ferme son client tombe **à coup sûr** dans ce cas : NetCord l'exécute avant
-  de se reconnecter, puis renonce sans rien appeler. Les remarques XML de `FakeDiscordGateway` l'interdisent, et
-  demandent un `FlushAsync` avant de fermer ou de libérer un client coupé. Levée de la limite : à implémenter
-  (M3-05B).
+  (tout code sauf 4004, 4010 à 4014), et à chaque op 7, le provider note `ExpectReconnect(cause, connexion)` :
+  une instance neuve d'`ExpectedReconnect` (`Cause`, texte du diagnostic ; `AfterConnection`). Elle est effacée par :
+  - `BindUnderLock`, quand une connexion du provider est liée à une session ;
+  - `OnClientEndedUnderLock`, quand le client quitte la connexion qui a reçu ce close ou cet op 7 autrement que
+    NetCord avant de se reconnecter : l'attente n'est gardée qu'après un `Dispose` qui suit la **lecture** du close
+    (`CloseDelivered`) ou un `Abort` qui suit celle de l'op 7 (`ReconnectDelivered`) ;
+  - `CloseAsync` sur **toute** connexion du provider, même une nouvelle, ouverte et pas encore liée (client fermé
+    dans un handler `Connect`) : NetCord ne l'appelle que pour s'arrêter (`WebSocketClient.CloseIfStartedAsync`) ;
+  - la fin de la tentative de NetCord (puce suivante).
+- **Fin de la tentative.** `WebSocketClient.ResumeAsync` énumère `GetDelays()` dans un `foreach` : l'énumérateur est
+  libéré à chaque sortie (connecté, échec, client fermé). `ImmediateReconnectStrategy`, qui connaît le provider de son
+  client, appelle `BeginReconnect` au début de l'énumération et `EndReconnect` dans son `finally`, sur le thread de
+  NetCord et hors de tout verrou (les deux prennent `Gate`). Un client fermé pendant que NetCord traite la coupure (à
+  coup sûr : dans son handler `Disconnect` ou `Close`, exécuté avant la reconnexion) ne retient donc pas la barrière.
+  - `BeginReconnect` rend l'attente présente ; nul si la connexion qui l'a causée est encore ouverte (client relancé
+    entre-temps : une autre tentative y répondra).
+  - `EndReconnect` ignore une attente qui n'est plus **cette instance** (une autre coupure est survenue depuis). Sans
+    connexion ouverte du provider, il efface l'attente et signale les barrières. S'il en reste une, pas encore liée
+    (`RESUME` refusé, `IDENTIFY` à venir), l'attente demeure et la retient (`LastAttempt`) : elle cesse quand cette
+    connexion est liée, ou quand le client la quitte, de quelque façon que ce soit.
+  - Client shardé : `CreateShardedConfiguration` associe la stratégie d'un shard au dernier provider créé pour lui.
+    NetCord appelle la fabrique du provider avant celle de la stratégie
+    (`ShardedGatewayClient.GetGatewayClientConfiguration`) ; dans l'ordre inverse, la stratégie serait sans provider
+    et ne préviendrait plus (les tests shardés échoueraient).
+- **Limites de la barrière**, écrites dans les remarques XML de `FakeDiscordGateway` :
+  - une `ReconnectStrategy` de l'appelant ne prévient pas le fake : un client fermé pendant que NetCord traite une
+    coupure fait attendre la barrière jusqu'à l'annulation du jeton ;
+  - un client libéré (`Dispose`) ou abandonné (`Abort`) par le test, sans `CloseAsync`, juste après que NetCord a lu
+    le close ou l'op 7 et avant qu'il ne le traite, ne se distingue pas d'un client qui se reconnecte : NetCord
+    s'arrête sans énumérer les délais, et la barrière attend. `CloseAsync`, ou un `FlushAsync` avant, l'évite ;
+  - un client libéré sans `CloseAsync` dans son handler `Disconnect` ou `Close` se reconnecte quand même (`Dispose`
+    n'annule pas le jeton de `ResumeAsync`) : la barrière attend cette reconnexion, qui vient, et la session reste liée.
 - **Dispose sans `CloseAsync`.** NetCord ne se reconnecte pas, par un accident de son code
   (`ConnectionState.Dispose` libère le jeton de déconnexion avant la connexion ; la tâche de lecture,
   que personne n'observe, s'arrête sur `ObjectDisposedException`). Le test
@@ -607,7 +624,9 @@ rendue, lecteur en attente, session liée, close, fin de connexion).
    lues ; client pas revenu attendre dans `ReceiveAsync` ; connexion sans session (poignée de main
    en cours), sauf une connexion dépossédée (« `RESUME` ») ;
 3. par provider : reconnexion attendue après un close ou un op 7 du fake (« Reconnexion due »). Sans elle, la
-   Gateway semblerait au repos entre l'`Abort` de NetCord et l'ouverture de sa nouvelle connexion.
+   Gateway semblerait au repos entre l'`Abort` de NetCord et l'ouverture de sa nouvelle connexion. Elle cesse aussi
+   quand NetCord renonce (client fermé, échec : « Fin de la tentative ») ; la barrière rend alors la main, et
+   `WaitForReadyAsync` dit que le client n'est pas prêt.
 
 Messages : « FlushAsync was canceled before the Gateway became idle. Not idle: <motifs>. » ;
 pour la borne `MaxFactsPerFlush` (10 000 faits lus pendant un même appel, vérifiée à chaque
@@ -803,13 +822,6 @@ de l'ADR 0004.
   (M3-03E), `INVITE_CREATE`/`INVITE_DELETE` (M3-03F) ; leurs intents sont déjà dans `EventIntents`.
 - **PAR-REST-04A (état)** : publier `GuildUpdated` avant `ChannelDeleted` à la suppression d'un salon
   désigné (UR-016) ; la traduction n'a rien à changer.
-- **M3-05B — barrière et client arrêté pendant une coupure** (limite de « Reconnexion due ») : un `finally` dans
-  l'énumération d'`ImmediateReconnectStrategy.GetDelays` prévient le fake que la tentative de NetCord est finie
-  (`WebSocketClient.ResumeAsync` libère l'énumérateur dans tous les cas : connecté, échec, client fermé). Précautions :
-  n'effacer que l'attente présente au **début** de la boucle (une autre a pu naître depuis), et seulement si le
-  provider n'a plus de connexion ouverte (une connexion ouverte et pas encore liée doit encore être attendue). La
-  stratégie doit donc connaître le provider de son client. Une stratégie fournie par l'appelant n'est pas couverte :
-  la limite reste documentée pour elle.
 - **M3-11 — `Dispatch(eventName, dataJson, guildId)`**, synchrone comme les autres commandes. Nom vide ou JSON invalide :
   `ArgumentException`. Routage par shard et intents d'après le nom d'event (nom inconnu : toutes
   les sessions) ; numéroté, conservé, rejoué ; ne modifie pas l'état ; sans filtre d'adhésion ni
@@ -825,8 +837,8 @@ de l'ADR 0004.
   livré : salons, messages, réactions, pins, saisie, utilisateur ; M3-03B livré : guilde, départ du bot, membres,
   rôles, bans, permissions de commandes ; M3-03C : catégorie parente d'un salon déplacé, UR-009 ; M3-03E emojis et
   stickers ; M3-03F invitations) ; M3-04 (livré) les intents et `MESSAGE_CONTENT`, dont la partie REST
-  (M3-04B, livrée) ; M3-05 (livré) les commandes et la reprise ; M3-05B la barrière d'un client arrêté pendant une coupure ; M3-06 le sharding et les deux
-  routes REST ; M3-07 les envois op 3, 4, 8 ; M3-08 (livré) `INTERACTION_CREATE` et
+  (M3-04B, livrée) ; M3-05 (livré) les commandes et la reprise ; M3-05B (livré) la barrière d'un client
+  arrêté pendant une coupure ; M3-06 le sharding et les deux routes REST ; M3-07 les envois op 3, 4, 8 ; M3-08 (livré) `INTERACTION_CREATE` et
   `DispatchAsync` ; M3-09 (livré) les commandes texte du harnais Services ([`services.md`](services.md)) ; M3-10 l'exposition du journal ; M3-11 `Dispatch`.
 
 ## Tests
@@ -837,7 +849,9 @@ qui enchaîne des appels REST), `GatewayCloseCodeTests`, `GatewaySessionProtocol
 v9, ordre des refus d'`IDENTIFY`, `token` non chaîne, `RESUME` d'une session détachée, liée ailleurs ou liée ici,
 connexion dépossédée et barrière ; chaque cas extrapolé y est marqué « hypothesis »), `GatewayCommandTests` (réaction de NetCord à chaque
 close code, op 7, op 9 ; envoi qui croise un close ; events manqués rejoués une fois ; cibles : un client, tous, un shard,
-session transférée ; refus ; barrière quand le client ferme au lieu de se reconnecter), `GatewayPumpTests`, `GatewayPumpFailureTests`,
+session transférée ; refus ; barrière quand le client ferme au lieu de se reconnecter), `GatewayReconnectBarrierTests`
+(client fermé, abandonné ou libéré dans un handler de la coupure, un shard sur trois, fermeture juste après une commande,
+reconnexions en série et imbriquées, `BeginReconnect`/`EndReconnect` pas à pas, stratégie de l'appelant), `GatewayPumpTests`, `GatewayPumpFailureTests`,
 `GatewayBarrierTests`, `GatewayConfigurationTests` (garde de dérive), `GatewayOptionsTests`,
 `CreateGatewayClientTests`, `ShardedGatewayClientTests`, `GuildCreateTests` (initiaux, forme brute
 observée, arrivée du bot, intents, `GUILD_PRESENCES` et `large_threshold`, rejeu, shards),

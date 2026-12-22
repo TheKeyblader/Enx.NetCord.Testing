@@ -105,8 +105,10 @@ Barrières et leurs garanties : `gateway.md` (« Barrières »).
 - **Commandes de test** (`gateway.md`, « Commandes de test ») : `discord.Gateway.Disconnect(code, client)`,
   `RequestReconnect(client)`, `InvalidateSession(resumable, client)` ; sans `client`, toutes les sessions prêtes ; un
   shard se vise par `sharded[1]`. Synchrones, sans barrière : `await FlushAsync(ct)` (ou `WaitForReadyAsync`) après
-  **chacune**, avant une assertion, une autre commande, ou de fermer ou libérer le client. Ne ferme jamais le client
-  dans son handler `Disconnect` ou `Close` : le `FlushAsync` suivant bloque (limite, M3-05B).
+  **chacune**, avant une assertion ou une autre commande, et avant un `Dispose` ou un `Abort` sans `CloseAsync`. `CloseAsync`
+  est permis à tout moment, handlers `Disconnect` et `Close` compris, sauf avec une `ReconnectStrategy` de l'appelant : le
+  `FlushAsync` suivant bloque alors (`gateway.md`, « Limites de la barrière »). Un test de reconnexion porte
+  `[Fact(Timeout = 30_000)]`, pour qu'une régression échoue avec le motif de la barrière au lieu de pendre.
 - **Ajouter une commande** : une méthode de `FakeGatewayServer` qui passe par `ForEachTargetedSession` (pompe, panne,
   cible, refus déjà faits) ; ne lis `client.SessionId` ou tout autre membre de NetCord qu'**avant** `Gate`
   (`GatewayCommandTarget`). Si NetCord doit rouvrir une connexion, appelle `Provider.ExpectReconnect` **avant** de

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Enx.NetCord.Testing.Rest;
 using NetCord;
 using NetCord.Gateway;
@@ -48,16 +49,17 @@ internal static class GatewayClientFactory
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(server);
+        var provider = server.CreateProvider();
         return new()
         {
             // Transport: always the fake's.
-            WebSocketConnectionProvider = server.CreateProvider(),
+            WebSocketConnectionProvider = provider,
             Compression = new UncompressedGatewayCompression(),
             Hostname = context.Hostname,
             RestClientConfiguration = CreateRestConfiguration(context, configuration?.RestClientConfiguration),
 
             // Time seams: the caller's when set, otherwise ones that never wait (ADR 0009, § 4).
-            ReconnectStrategy = configuration?.ReconnectStrategy ?? new ImmediateReconnectStrategy(),
+            ReconnectStrategy = configuration?.ReconnectStrategy ?? new ImmediateReconnectStrategy(provider),
             RateLimiterProvider = configuration?.RateLimiterProvider ?? NullRateLimiterProvider.Instance,
             LatencyTimer = configuration?.LatencyTimer ?? new TimeProviderLatencyTimer(context.TimeProvider),
 
@@ -93,14 +95,18 @@ internal static class GatewayClientFactory
         var reconnect = configuration?.ReconnectStrategyFactory;
         var rateLimiter = configuration?.RateLimiterProviderFactory;
         var latency = configuration?.LatencyTimerFactory;
+
+        // The strategy of a shard needs the provider of that shard. NetCord builds a shard by calling the provider factory, then the strategy
+        // factory; each start of the client builds new shards, so the last provider wins.
+        var providers = new ConcurrentDictionary<int, FakeWebSocketConnectionProvider>();
         return new()
         {
-            WebSocketConnectionProviderFactory = _ => server.CreateProvider(),
+            WebSocketConnectionProviderFactory = shard => providers[shard.Id] = server.CreateProvider(),
             CompressionFactory = _ => new UncompressedGatewayCompression(),
             Hostname = context.Hostname,
             RestClientConfiguration = CreateRestConfiguration(context, configuration?.RestClientConfiguration),
 
-            ReconnectStrategyFactory = shard => reconnect?.Invoke(shard) ?? new ImmediateReconnectStrategy(),
+            ReconnectStrategyFactory = shard => reconnect?.Invoke(shard) ?? new ImmediateReconnectStrategy(providers.GetValueOrDefault(shard.Id)),
             RateLimiterProviderFactory = shard => rateLimiter?.Invoke(shard) ?? NullRateLimiterProvider.Instance,
             LatencyTimerFactory = shard => latency?.Invoke(shard) ?? new TimeProviderLatencyTimer(clock),
             MaxConcurrency = configuration?.MaxConcurrency ?? totalShardCount,
