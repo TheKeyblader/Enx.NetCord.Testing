@@ -84,14 +84,14 @@
 
 Le type de contexte du **premier** service fixe le transport du harnais (`FakeDiscordServicesBuilder.UseTransport`) :
 contexte à `GatewayClient` ⇒ `InteractionTransport.Gateway`, contexte `Http…` (ou surcharge
-`AddHttpApplicationCommands`/`AddHttpComponentInteractions`) ⇒ `InteractionTransport.Http`. `ConnectGateway` et `AddCommands` le fixent aussi, à
-`Gateway`. Ajouter un service de l'autre transport lève `InvalidOperationException` (« Create one harness per
-transport »), dans les deux ordres ; pour `ConnectGateway`, le message nomme « the gateway connection ».
+`AddHttpApplicationCommands`/`AddHttpComponentInteractions`) ⇒ `InteractionTransport.Http`.
+`ConnectGateway` et `AddCommands` le fixent aussi, à `Gateway`. Ajouter un service de l'autre transport lève
+`InvalidOperationException` (« Create one harness per transport »), dans les deux ordres ; pour
+`ConnectGateway`, le message nomme « the gateway connection ».
 
 `HarnessClients.Create` : `discord.CreateGatewayClient(configuration)` en Gateway (démarré seulement par
-« Client connecté »), `Rest` étant
-`gateway.Rest` ; `discord.CreateRestClient()` en Http. `ExecuteAsync` passe
-`InteractionExecutionOptions { Transport, Client = clients.Rest }` à `request.ExecuteAsync`. Aucun client
+« Client connecté »), `Rest` étant `gateway.Rest` ; `discord.CreateRestClient()` en Http. `ExecuteAsync`
+passe `InteractionExecutionOptions { Transport, Client = clients.Rest }` à `request.ExecuteAsync`. Aucun client
 venu du test ou du provider n'est accepté. **Vérifié (M2-08)** : un `GatewayClient` non démarré suffit aux
 contextes Gateway — `Context.Client.Rest` atteint le fake (test
 `ExecuteAsync_ModuleUsesContextClientRest_ReachesTheFakeWithoutStartingTheGateway`) ; son cache est vide,
@@ -208,8 +208,8 @@ l'`IExecutionResult` ; le résultat est `new ServiceExecutionResult(execution, i
 | requête incohérente avec l'état | — | — | `InvalidOperationException` du cœur, aucun service appelé |
 
 - Exécution directe : la relance a lieu **dans** le handler du cœur, qui la propage (harnais connecté : à la
-  lecture de l'issue) ; l'`InteractionResult` d'une exécution qui
-  lève n'est donc pas rendu (le test qui veut les deux compose avec `request.ExecuteAsync`).
+  lecture de l'issue) ; l'`InteractionResult` d'une exécution qui lève n'est donc pas rendu (le test qui
+  veut les deux compose avec `request.ExecuteAsync`).
 - **Un `IFailResult` est rendu, pas traité** : aucun message d'échec n'est envoyé (rôle du *result
   handler* de `NetCord.Hosting.Services`, M5). Le test le vérifie avec `ShouldHaveSucceeded` /
   `ShouldHaveFailed` (« Assertions sur `ServiceExecutionResult` »).
@@ -513,17 +513,19 @@ rendue, enchaînement `ShouldHaveRespondedWithMessage` —, sans réponse, trans
 réponses refusées avalées par le module (`retry` ⇒ `2 rejected callbacks`) ; `ShouldHaveFailed` sur un
 succès ; précondition refusée, `NotFoundResult` de commande et de `custom_id`, type de base et interface,
 mauvais type ; exception de type reader slash et de composant en `InnerException` ; `IExceptionResult` et sa
-note ; récepteur `null` ; après `DisposeAsync` ; `Message` abrégé ou vide). Les tests de M3-09 :
-`TextCommandHarnessTests` (`[Parity("services:text-commands")]` : guilde, DM, cache, paramètres, échecs et
-relances, messages ignorés, `MESSAGE_CONTENT`, module suspendu par un signal, annulation, message rejoué
-par un `RESUME` exécuté une seule fois, garde de l'appel synchrone,
-scope, fabrique, builder, libération), `ConnectedHarnessTests` (connexion et configuration, ordre
-connexion/enregistrement, close 1000 lu dans le journal des frames, familles d'interactions par dispatch, cache,
-relances, module suspendu, annulation, second client qui répond le premier, interaction partie
-au shard d'un autre client) et `TextCommandResultAssertionsTests` ;
-leurs modules, `TestGate` et `GateServiceProvider` sont dans `TextCommandTestModules.cs`. Les autres tests de `Services/`
-gardent leurs `Assert.Is…` : ils prouvent le contrat du harnais lui-même. Modules et providers de test dans
-`ServicesTestModules.cs` (un provider écrit à la main suffit : aucun conteneur dans les tests ; pour les
+note ; récepteur `null` ; après `DisposeAsync` ; `Message` abrégé ou vide).
+
+Les tests de M3-09 : `TextCommandHarnessTests` (`[Parity("services:text-commands")]` : guilde, DM, cache,
+paramètres, échecs et relances, messages ignorés, `MESSAGE_CONTENT`, module suspendu par un signal,
+annulation, message rejoué par un `RESUME` exécuté une seule fois, garde de l'appel synchrone, scope,
+fabrique, builder, libération), `ConnectedHarnessTests` (connexion et configuration, ordre
+connexion/enregistrement, close 1000 lu dans le journal des frames, familles d'interactions par dispatch,
+cache, relances, module suspendu, annulation, second client qui répond le premier, interaction partie au
+shard d'un autre client) et `TextCommandResultAssertionsTests` ; leurs modules, `TestGate` et
+`GateServiceProvider` sont dans `TextCommandTestModules.cs`.
+
+Les autres tests de `Services/` gardent leurs `Assert.Is…` : ils prouvent le contrat du harnais lui-même.
+Modules et providers de test dans `ServicesTestModules.cs` (un provider écrit à la main suffit : aucun conteneur dans les tests ; pour les
 assertions : `AssertionModule` — `verbose`, `mute`, `retry` —, `ReasonPreconditionAttribute`,
 `ThrowingComponentTypeReader` et `TallyButtonModule`).
 

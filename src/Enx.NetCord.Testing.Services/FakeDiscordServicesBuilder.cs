@@ -43,8 +43,9 @@ public sealed class FakeDiscordServicesBuilder
     /// <remarks>
     /// When the provider resolves <c>IServiceScopeFactory</c>, each execution runs in a new asynchronous scope, disposed before
     /// <see cref="FakeDiscordServices.ExecuteAsync"/> or <see cref="FakeDiscordServices.WaitForCommandAsync"/> returns, as
-    /// NetCord.Hosting.Services does; otherwise the provider is passed as is. The harness registers nothing in it. Without a provider, NetCord's services receive <see langword="null"/>. A client registered in the provider is not
-    /// the context's client: the harness always uses its own.
+    /// NetCord.Hosting.Services does; otherwise the provider is passed as is. The harness registers nothing in it. Without a
+    /// provider, NetCord's services receive <see langword="null"/>. A client registered in the provider is not the context's
+    /// client: the harness always uses its own.
     /// </remarks>
     /// <param name="services">The provider.</param>
     /// <returns>This builder.</returns>

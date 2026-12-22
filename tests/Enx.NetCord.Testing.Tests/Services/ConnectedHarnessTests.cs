@@ -70,7 +70,7 @@ public sealed class ConnectedHarnessTests
     // --- Connection ---
 
     [Fact, Parity("services:lifecycle"), Parity("services:register-commands")]
-    public async Task BuildAsync_ConnectGateway_TheClientIsReadyThenTheCommandsAreRegistered()
+    public async Task BuildAsync_ConnectGateway_TheClientIsReadyAndTheCommandsAreRegistered()
     {
         await using var fixture = Seed();
 

@@ -163,18 +163,30 @@ public sealed class TextCommandHarnessTests
     {
         await using var fixture = Seed();
         await using var prefix = await fixture.Discord.Services()
-            .AddCommands(Commands(), (_, _, _) => throw new FormatException("boom from the prefix"))
+            .AddCommands(Commands(), ThrowingPrefix)
             .BuildAsync(Ct);
         await using var factory = await fixture.Discord.Services()
-            .AddCommands(Service<TextBotContext, TextBotContextModule>(), "!", (_, _, _) => throw new FormatException("boom from the factory"))
+            .AddCommands(Service<TextBotContext, TextBotContextModule>(), "!", ThrowingFactory)
             .BuildAsync(Ct);
         var message = fixture.Say("!probe");
 
         var fromPrefix = await Assert.ThrowsAsync<FormatException>(() => prefix.WaitForCommandAsync(message, Ct));
+        var fromPrefixAgain = await Assert.ThrowsAsync<FormatException>(() => prefix.WaitForCommandAsync(message, Ct));
         var fromFactory = await Assert.ThrowsAsync<FormatException>(() => factory.WaitForCommandAsync(message, Ct));
+        var fromFactoryAgain = await Assert.ThrowsAsync<FormatException>(() => factory.WaitForCommandAsync(message, Ct));
 
+        Assert.Same(fromPrefix, fromPrefixAgain);
         Assert.Equal("boom from the prefix", fromPrefix.Message);
+        Assert.Contains(nameof(ThrowingPrefix), fromPrefix.StackTrace, StringComparison.Ordinal);
+        Assert.Same(fromFactory, fromFactoryAgain);
         Assert.Equal("boom from the factory", fromFactory.Message);
+        Assert.Contains(nameof(ThrowingFactory), fromFactory.StackTrace, StringComparison.Ordinal);
+
+        static ValueTask<int> ThrowingPrefix(Message message, GatewayClient client, IServiceProvider? services)
+            => throw new FormatException("boom from the prefix");
+
+        static TextBotContext ThrowingFactory(Message message, GatewayClient client, IServiceProvider? services)
+            => throw new FormatException("boom from the factory");
     }
 
     // --- Messages that are not commands ---
