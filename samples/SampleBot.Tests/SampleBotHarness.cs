@@ -60,7 +60,7 @@ public sealed class SampleBotHarness : IAsyncDisposable
     public static Task<SampleBotHarness> CreateWithTextCommandsAsync(IDice dice) => BuildAsync(dice);
 
     /// <summary>Sends a message in <see cref="General"/> as a user of the guild, and returns the ID of the message.</summary>
-    public ulong Say(ulong author, string content) => _general.Message(content, author);
+    public ulong SendMessage(ulong author, string content) => _general.Message(content, author);
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
@@ -105,7 +105,21 @@ public sealed class SampleBotHarness : IAsyncDisposable
                 .AddCommands(textCommands, BotSettings.Prefix);
         }
 
-        var bot = await builder.BuildAsync(TestContext.Current.CancellationToken);
-        return new SampleBotHarness(discord, bot, services, guild.OwnerId, alice, bob, general);
+        try
+        {
+            var bot = await builder.BuildAsync(TestContext.Current.CancellationToken);
+            return new SampleBotHarness(discord, bot, services, guild.OwnerId, alice, bob, general);
+        }
+        catch
+        {
+            // No harness to dispose: release here what it would have owned.
+            await discord.DisposeAsync();
+            if (services is not null)
+            {
+                await services.DisposeAsync();
+            }
+
+            throw;
+        }
     }
 }
