@@ -1,3 +1,4 @@
+using System.Globalization;
 using Enx.NetCord.Testing.Services;
 using Enx.NetCord.Testing.Services.Internal;
 using NetCord.Services;
@@ -33,16 +34,8 @@ public static class ServiceExecutionResultAssertions
     public static InteractionResult ShouldHaveSucceeded(this ServiceExecutionResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
-
-        var execution = result.Execution;
-        if (execution is not IFailResult)
-        {
-            return result.Interaction;
-        }
-
-        var carried = ServiceExecutionAssertionMessage.CarriedException(execution);
-        var sentence = $"have succeeded, but it failed with {ServiceExecutionAssertionMessage.TypeName(execution)}.";
-        throw new FakeDiscordAssertionException(ServiceExecutionAssertionMessage.Build(result, sentence, carried, exceptionResultNote: false), carried);
+        Judge(result).EnsureSucceeded();
+        return result.Interaction;
     }
 
     /// <summary>Asserts that the execution failed: the execution result is an <see cref="IFailResult"/>.</summary>
@@ -73,18 +66,13 @@ public static class ServiceExecutionResultAssertions
         where TFailResult : IFailResult
     {
         ArgumentNullException.ThrowIfNull(result);
-
-        var execution = result.Execution;
-        if (execution is TFailResult failure)
-        {
-            return failure;
-        }
-
-        var wanted = typeof(TFailResult) == typeof(IFailResult) ? string.Empty : $" with {typeof(TFailResult)}";
-        var actual = execution is IFailResult ? $"it failed with {ServiceExecutionAssertionMessage.TypeName(execution)}" : "it succeeded";
-        var note = typeof(IExceptionResult).IsAssignableFrom(typeof(TFailResult));
-        var carried = ServiceExecutionAssertionMessage.CarriedException(execution);
-        throw new FakeDiscordAssertionException(
-            ServiceExecutionAssertionMessage.Build(result, $"have failed{wanted}, but {actual}.", carried, note), carried);
+        return Judge(result).EnsureFailed<TFailResult>();
     }
+
+    private static ExecutionVerdict Judge(ServiceExecutionResult result)
+        => new(
+            string.Create(CultureInfo.InvariantCulture, $"the execution of interaction {result.Interaction.InteractionId}"),
+            nameof(FakeDiscordServices.ExecuteAsync),
+            result.Execution,
+            result.Interaction);
 }

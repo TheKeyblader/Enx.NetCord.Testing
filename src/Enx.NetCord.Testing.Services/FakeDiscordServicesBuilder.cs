@@ -3,6 +3,7 @@ using NetCord;
 using NetCord.Gateway;
 using NetCord.Rest;
 using NetCord.Services.ApplicationCommands;
+using NetCord.Services.Commands;
 using NetCord.Services.ComponentInteractions;
 
 namespace Enx.NetCord.Testing.Services;
@@ -15,6 +16,10 @@ namespace Enx.NetCord.Testing.Services;
 /// <see cref="GatewayClient"/> runs as a Gateway bot (initial responses through the REST callback route), an <c>Http…</c> context as an HTTP
 /// bot (initial responses inline). A bot is one or the other: a service of the other transport is refused.
 /// </para>
+/// <para>
+/// The gateway client of a Gateway bot stays disconnected, its cache empty, unless <see cref="ConnectGateway"/> or a text command service
+/// (<c>AddCommands</c>) asks for the connection: the harness then receives messages and interactions as events.
+/// </para>
 /// <para>A builder is used once: <see cref="BuildAsync"/> consumes it.</para>
 /// </remarks>
 public sealed class FakeDiscordServicesBuilder
@@ -23,6 +28,10 @@ public sealed class FakeDiscordServicesBuilder
     private readonly List<ServiceRegistration> _registrations = [];
     private IServiceProvider? _services;
     private ulong? _guildId;
+    private InteractionTransport? _transport;
+    private TextCommandRegistration? _textCommands;
+    private GatewayClientConfiguration? _gatewayConfiguration;
+    private bool _connect;
     private bool _built;
 
     internal FakeDiscordServicesBuilder(FakeDiscord discord)
@@ -33,9 +42,10 @@ public sealed class FakeDiscordServicesBuilder
     /// <summary>Sets the provider handed to modules and contexts; the caller keeps ownership.</summary>
     /// <remarks>
     /// When the provider resolves <c>IServiceScopeFactory</c>, each execution runs in a new asynchronous scope, disposed before
-    /// <see cref="FakeDiscordServices.ExecuteAsync"/> returns, as NetCord.Hosting.Services does; otherwise the provider is passed as is. The harness
-    /// registers nothing in it. Without a provider, NetCord's services receive <see langword="null"/>. A client registered in the provider is not
-    /// the context's client: the harness always uses its own.
+    /// <see cref="FakeDiscordServices.ExecuteAsync"/> or <see cref="FakeDiscordServices.WaitForCommandAsync"/> returns, as
+    /// NetCord.Hosting.Services does; otherwise the provider is passed as is. The harness registers nothing in it. Without a
+    /// provider, NetCord's services receive <see langword="null"/>. A client registered in the provider is not the context's
+    /// client: the harness always uses its own.
     /// </remarks>
     /// <param name="services">The provider.</param>
     /// <returns>This builder.</returns>
@@ -61,6 +71,146 @@ public sealed class FakeDiscordServicesBuilder
         ThrowIfBuilt();
         _guildId = guildId;
         return this;
+    }
+
+    /// <summary>Connects the harness's gateway client during <see cref="BuildAsync"/>, with the bot's configuration (transport replaced by the fake's).</summary>
+    /// <remarks>
+    /// <para>
+    /// The harness runs as a Gateway bot whose client is ready when <see cref="BuildAsync"/> returns: its cache is filled, and
+    /// <see cref="FakeDiscordServices.ExecuteAsync"/> sends the interactions by <c>INTERACTION_CREATE</c>.
+    /// </para>
+    /// <para>
+    /// The configuration is never modified, and is passed as <see cref="FakeDiscord.CreateGatewayClient"/> takes it: one that leaves
+    /// <see cref="GatewayClientConfiguration.Intents"/> <see langword="null"/> gets NetCord's default, without <c>MessageContent</c>. Without
+    /// configuration, the harness uses NetCord's defaults, plus <c>MessageContent</c> when it has a text command service. The last call wins.
+    /// </para>
+    /// </remarks>
+    /// <param name="configuration">The configuration of the client, or <see langword="null"/> for the defaults.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="InvalidOperationException">The builder was already used, or the harness runs as an HTTP bot.</exception>
+    public FakeDiscordServicesBuilder ConnectGateway(GatewayClientConfiguration? configuration = null)
+    {
+        ThrowIfBuilt();
+        UseTransport(InteractionTransport.Gateway, "the gateway connection");
+        _connect = true;
+        _gatewayConfiguration = configuration;
+        return this;
+    }
+
+    /// <summary>Adds the text command service, run for each received message that starts with the prefix; connects the gateway client.</summary>
+    /// <remarks>
+    /// <para>
+    /// The rule is the <c>Prefix</c> of NetCord.Hosting.Services: the message of a bot is never a command. The prefix is compared by ordinal. For
+    /// several prefixes, a mention or a prefix per guild, pass the bot's prefix function to the other overload.
+    /// </para>
+    /// <para>
+    /// The connection is the one of <see cref="ConnectGateway"/>, whose configuration is kept whatever the order of the calls. The test reads the
+    /// outcome of a message with <see cref="FakeDiscordServices.WaitForCommandAsync"/>.
+    /// </para>
+    /// </remarks>
+    /// <typeparam name="TContext">The context of the service: <see cref="CommandContext"/>.</typeparam>
+    /// <param name="service">The service, with its modules already added.</param>
+    /// <param name="prefix">The prefix, not empty.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="service"/> or <paramref name="prefix"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="prefix"/> is empty.</exception>
+    /// <exception cref="NotSupportedException">The context is not <see cref="CommandContext"/>; pass a context factory.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The builder was already used, the harness runs as an HTTP bot, or it already has a text command service.
+    /// </exception>
+    public FakeDiscordServicesBuilder AddCommands<TContext>(CommandService<TContext> service, string prefix)
+        where TContext : ICommandContext
+    {
+        ArgumentNullException.ThrowIfNull(service);
+        ArgumentException.ThrowIfNullOrEmpty(prefix);
+        ThrowIfBuilt();
+        return Add(TextCommandRegistration.For(service, TextCommandRegistration.PrefixOf(prefix), KnownCommandContext<TContext>()));
+    }
+
+    /// <summary>
+    /// Adds the text command service with the bot's prefix function: the prefix length, or a negative value when the message is not a command;
+    /// connects the gateway client.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The function is the <c>GetPrefixLengthAsync</c> of NetCord.Hosting.Services, called for every message received, those of bots included.
+    /// Its provider is the one of the execution's scope, <see langword="null"/> without <see cref="UseServices"/>: NetCord.Hosting.Services types
+    /// it non-null, so the compiler warns when the bot's function is passed unchanged.
+    /// </para>
+    /// <para>The connection and the reading of the outcome are those of <see cref="AddCommands{TContext}(CommandService{TContext}, string)"/>.</para>
+    /// </remarks>
+    /// <typeparam name="TContext">The context of the service: <see cref="CommandContext"/>.</typeparam>
+    /// <param name="service">The service, with its modules already added.</param>
+    /// <param name="getPrefixLength">The prefix function.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="service"/> or <paramref name="getPrefixLength"/> is <see langword="null"/>.</exception>
+    /// <exception cref="NotSupportedException">The context is not <see cref="CommandContext"/>; pass a context factory.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The builder was already used, the harness runs as an HTTP bot, or it already has a text command service.
+    /// </exception>
+    public FakeDiscordServicesBuilder AddCommands<TContext>(
+        CommandService<TContext> service, Func<Message, GatewayClient, IServiceProvider?, ValueTask<int>> getPrefixLength)
+        where TContext : ICommandContext
+    {
+        ArgumentNullException.ThrowIfNull(service);
+        ArgumentNullException.ThrowIfNull(getPrefixLength);
+        ThrowIfBuilt();
+        return Add(TextCommandRegistration.For(service, TextCommandRegistration.PrefixOf(getPrefixLength), KnownCommandContext<TContext>()));
+    }
+
+    /// <summary>Adds the text command service with a custom context, run for each received message that starts with the prefix.</summary>
+    /// <remarks>
+    /// The prefix and the connection are those of <see cref="AddCommands{TContext}(CommandService{TContext}, string)"/>. The factory receives the
+    /// message, the harness's gateway client and the provider of the execution's scope (<see langword="null"/> without <see cref="UseServices"/>).
+    /// </remarks>
+    /// <typeparam name="TContext">The context of the service.</typeparam>
+    /// <param name="service">The service, with its modules already added.</param>
+    /// <param name="prefix">The prefix, not empty.</param>
+    /// <param name="createContext">Builds the context.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="prefix"/> is empty.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The builder was already used, the harness runs as an HTTP bot, or it already has a text command service.
+    /// </exception>
+    public FakeDiscordServicesBuilder AddCommands<TContext>(
+        CommandService<TContext> service, string prefix, Func<Message, GatewayClient, IServiceProvider?, TContext> createContext)
+        where TContext : ICommandContext
+    {
+        ArgumentNullException.ThrowIfNull(service);
+        ArgumentException.ThrowIfNullOrEmpty(prefix);
+        ArgumentNullException.ThrowIfNull(createContext);
+        ThrowIfBuilt();
+        return Add(TextCommandRegistration.For(service, TextCommandRegistration.PrefixOf(prefix), createContext));
+    }
+
+    /// <summary>Adds the text command service with a custom context and the bot's prefix function.</summary>
+    /// <remarks>
+    /// The prefix function and the connection are those of
+    /// <see cref="AddCommands{TContext}(CommandService{TContext}, Func{Message, GatewayClient, IServiceProvider?, ValueTask{int}})"/>. The factory
+    /// receives the message, the harness's gateway client and the provider of the execution's scope (<see langword="null"/> without
+    /// <see cref="UseServices"/>).
+    /// </remarks>
+    /// <typeparam name="TContext">The context of the service.</typeparam>
+    /// <param name="service">The service, with its modules already added.</param>
+    /// <param name="getPrefixLength">The prefix function.</param>
+    /// <param name="createContext">Builds the context.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The builder was already used, the harness runs as an HTTP bot, or it already has a text command service.
+    /// </exception>
+    public FakeDiscordServicesBuilder AddCommands<TContext>(
+        CommandService<TContext> service,
+        Func<Message, GatewayClient, IServiceProvider?, ValueTask<int>> getPrefixLength,
+        Func<Message, GatewayClient, IServiceProvider?, TContext> createContext)
+        where TContext : ICommandContext
+    {
+        ArgumentNullException.ThrowIfNull(service);
+        ArgumentNullException.ThrowIfNull(getPrefixLength);
+        ArgumentNullException.ThrowIfNull(createContext);
+        ThrowIfBuilt();
+        return Add(TextCommandRegistration.For(service, TextCommandRegistration.PrefixOf(getPrefixLength), createContext));
     }
 
     /// <summary>Adds an application command service whose context is a NetCord context.</summary>
@@ -94,7 +244,7 @@ public sealed class FakeDiscordServicesBuilder
     /// <summary>Adds an application command service with a custom context, run as a Gateway bot.</summary>
     /// <remarks>
     /// The service receives every interaction of <typeparamref name="TInteraction"/>; the factory receives it with the harness's gateway client
-    /// (never started, its REST client targets the fake) and the provider of the execution's scope.
+    /// (its REST client targets the fake; connected only with <see cref="ConnectGateway"/>) and the provider of the execution's scope.
     /// </remarks>
     /// <typeparam name="TInteraction">The interaction type the context takes.</typeparam>
     /// <typeparam name="TContext">The context of the service.</typeparam>
@@ -181,8 +331,8 @@ public sealed class FakeDiscordServicesBuilder
     /// <summary>Adds a component interaction service with a custom context, run as a Gateway bot.</summary>
     /// <remarks>
     /// The service receives every interaction of <typeparamref name="TInteraction"/> (for example <c>ButtonInteraction</c>, or
-    /// <c>ModalInteraction</c>); the factory receives it with the harness's gateway client (never started, its REST client targets the fake) and
-    /// the provider of the execution's scope.
+    /// <c>ModalInteraction</c>); the factory receives it with the harness's gateway client (its REST client targets the fake; connected only with
+    /// <see cref="ConnectGateway"/>) and the provider of the execution's scope.
     /// </remarks>
     /// <typeparam name="TInteraction">The interaction type the context takes.</typeparam>
     /// <typeparam name="TContext">The context of the service.</typeparam>
@@ -233,33 +383,65 @@ public sealed class FakeDiscordServicesBuilder
             service, InteractionTransport.Http, (interaction, clients, services) => createContext(interaction, clients.Rest, services)));
     }
 
-    /// <summary>Creates the client, registers the application commands against the fake and returns the harness.</summary>
+    /// <summary>Creates the client, connects it if asked, registers the application commands against the fake and returns the harness.</summary>
     /// <remarks>
-    /// The client is <see cref="FakeDiscord.CreateGatewayClient"/> (never started) for a Gateway bot, <see cref="FakeDiscord.CreateRestClient"/>
-    /// for an HTTP bot. Every application command service is given, in the order they were added, to one NetCord
+    /// <para>
+    /// The client is <see cref="FakeDiscord.CreateGatewayClient"/> for a Gateway bot, <see cref="FakeDiscord.CreateRestClient"/> for an HTTP bot.
+    /// With <see cref="ConnectGateway"/> or a text command service, the gateway client is then started and ready when this method returns, so that
+    /// a message created afterwards reaches the harness; otherwise it is never started.
+    /// </para>
+    /// <para>
+    /// Every application command service is given, in the order they were added, to one NetCord
     /// <see cref="ApplicationCommandServiceManager"/>, then one <c>RegisterCommandsAsync</c> sends them all in one request, globally or in the
     /// guild of <see cref="RegisterCommandsInGuild"/>: a real request of the fake, recorded in <see cref="FakeDiscord.Recorded"/>. Without
-    /// application command service (a harness of component interaction services only), nothing is sent, so a registry the test filled is
-    /// kept. A refused registration propagates NetCord's exception and disposes the client.
+    /// application command service (component interaction or text command services only), nothing is sent, so a registry the test filled is
+    /// kept. A refused connection registers nothing; a refused connection or registration propagates its exception and disposes the client.
+    /// </para>
     /// </remarks>
-    /// <param name="cancellationToken">Cancels the registration.</param>
+    /// <param name="cancellationToken">Cancels the connection and the registration.</param>
     /// <returns>The harness; the caller disposes it before the fake.</returns>
-    /// <exception cref="InvalidOperationException">No service was added, or the builder was already used.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// No service was added, or the builder was already used; or the harness has text commands and its configuration requests neither
+    /// <c>GuildMessages</c> nor <c>DirectMessages</c>; or the fake refused the session, for example <c>4014</c> for a privileged intent
+    /// <see cref="FakeDiscordOptions.PrivilegedIntents"/> does not allow.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="RestException">The fake refused the registration (for example <c>50001</c> in a guild the bot is not in).</exception>
     public async Task<FakeDiscordServices> BuildAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfBuilt();
-        if (_registrations.Count == 0)
+        if (_registrations.Count == 0 && _textCommands is null)
         {
-            throw new InvalidOperationException("No service was added to the harness; add one with AddApplicationCommands or AddComponentInteractions.");
+            throw new InvalidOperationException(
+                "No service was added to the harness; add one with AddApplicationCommands, AddComponentInteractions or AddCommands.");
+        }
+
+        var transport = _transport ?? throw new InvalidOperationException("The services of the harness did not fix its transport.");
+        var configuration = _gatewayConfiguration;
+        if (_textCommands is not null)
+        {
+            // Without a configuration only: the bot's own is never changed, even when it forgets an intent.
+            configuration ??= new GatewayClientConfiguration { Intents = GatewayIntents.AllNonPrivileged | GatewayIntents.MessageContent };
+            var intents = HarnessClients.IntentsOf(configuration);
+            if ((intents & (GatewayIntents.GuildMessages | GatewayIntents.DirectMessages)) == 0)
+            {
+                throw new InvalidOperationException(
+                    "Text commands are run from MESSAGE_CREATE, but the gateway configuration requests neither GuildMessages nor DirectMessages "
+                    + $"(intents: {intents}).");
+            }
         }
 
         _built = true;
-        var transport = _registrations[0].Transport;
-        var clients = HarnessClients.Create(_discord, transport);
+        var clients = HarnessClients.Create(_discord, transport, configuration);
+        var harness = new FakeDiscordServices(_discord, transport, [.. _registrations], _textCommands, clients, _services);
         try
         {
+            // Before the registration: a refused connection leaves the registry untouched.
+            if (_connect)
+            {
+                await harness.ConnectAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             var commandServices = _registrations.Where(r => r.CommandService is not null).Select(r => r.CommandService!).ToArray();
             if (commandServices.Length > 0)
             {
@@ -276,21 +458,49 @@ public sealed class FakeDiscordServicesBuilder
         }
         catch
         {
-            clients.Dispose();
+            await harness.DisposeAsync().ConfigureAwait(false);
             throw;
         }
 
-        return new FakeDiscordServices(transport, [.. _registrations], clients, _services);
+        return harness;
+    }
+
+    private static Func<Message, GatewayClient, IServiceProvider?, TContext> KnownCommandContext<TContext>()
+        where TContext : ICommandContext
+        => TextCommandRegistration.KnownContext<TContext>()
+            ?? throw new NotSupportedException(
+                $"'{typeof(TContext).FullName}' is not a context NetCord provides; pass a context factory to "
+                + "AddCommands(service, prefix, createContext) or to AddCommands(service, getPrefixLength, createContext).");
+
+    private FakeDiscordServicesBuilder Add(TextCommandRegistration registration)
+    {
+        if (_textCommands is { } existing)
+        {
+            throw new InvalidOperationException(
+                $"The harness already has a text command service ({existing.Description}); a harness runs one. Create another harness for another service.");
+        }
+
+        UseTransport(InteractionTransport.Gateway, registration.Description);
+        _textCommands = registration;
+        _connect = true;
+        return this;
+    }
+
+    private void UseTransport(InteractionTransport transport, string description)
+    {
+        if (_transport is { } current && current != transport)
+        {
+            throw new InvalidOperationException(
+                $"The harness runs as {Describe(current)}, and {description} runs as {Describe(transport)}: "
+                + "a bot uses one transport. Create one harness per transport.");
+        }
+
+        _transport = transport;
     }
 
     private FakeDiscordServicesBuilder Add(ServiceRegistration registration)
     {
-        if (_registrations.Count > 0 && _registrations[0].Transport != registration.Transport)
-        {
-            throw new InvalidOperationException(
-                $"The harness runs as {Describe(_registrations[0].Transport)}, and {registration.Description} runs as {Describe(registration.Transport)}: "
-                + "a bot uses one transport. Create one harness per transport.");
-        }
+        UseTransport(registration.Transport, registration.Description);
 
         if (_registrations.FirstOrDefault(registration.Overlaps) is { } existing)
         {

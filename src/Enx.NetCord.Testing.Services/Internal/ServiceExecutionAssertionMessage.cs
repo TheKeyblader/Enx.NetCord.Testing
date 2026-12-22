@@ -2,18 +2,19 @@ using System.Globalization;
 using System.Text;
 using NetCord.Services;
 using NetCord.Services.ApplicationCommands;
+using NetCord.Services.Commands;
 using NetCord.Services.ComponentInteractions;
 
 namespace Enx.NetCord.Testing.Services.Internal;
 
-/// <summary>Builds the failure message of the assertions on a <see cref="ServiceExecutionResult"/> (ADR 0012, amendment 12C).</summary>
+/// <summary>
+/// Builds the failure message of the assertions on a <see cref="ServiceExecutionResult"/> (ADR 0012, amendment 12C) or on a
+/// <see cref="TextCommandResult"/> (ADR 0008, amendment 08B).
+/// </summary>
 /// <remarks>The text is not a compatibility contract: it is written for the person reading a failing test.</remarks>
 internal static class ServiceExecutionAssertionMessage
 {
     internal const int MaxTextLength = 200;
-
-    internal const string ExceptionResultNote =
-        "The harness rethrows the exception of an IExceptionResult from ExecuteAsync, so Execution never holds one: assert that exception with the test library.";
 
     /// <summary>Finds the exception a fail result carries without being an <see cref="IExceptionResult"/>: the one of a type reader.</summary>
     /// <param name="execution">The execution result.</param>
@@ -22,22 +23,23 @@ internal static class ServiceExecutionAssertionMessage
     {
         SlashCommandTypeReaderExceptionResult slash => slash.Exception,
         ComponentInteractionTypeReaderExceptionResult component => component.Exception,
+        CommandTypeReaderExceptionResult text => text.Exception,
         _ => null,
     };
 
-    /// <summary>Builds the message: the sentence, the execution and interaction block, then the note if any.</summary>
-    /// <param name="result">The result the assertion read.</param>
-    /// <param name="expectation">What was expected, after "Expected the execution of interaction &lt;id&gt; to ".</param>
+    /// <summary>Builds the message: the sentence, the execution block with the interaction if any, then the note if any.</summary>
+    /// <param name="verdict">The judged result.</param>
+    /// <param name="expectation">What was expected, after "Expected &lt;subject&gt; to ".</param>
     /// <param name="carried">The exception carried by the execution, or <see langword="null"/>.</param>
     /// <param name="exceptionResultNote">Whether to add the note on <see cref="IExceptionResult"/>.</param>
     /// <returns>The message, with lines separated by <c>\n</c>.</returns>
-    internal static string Build(ServiceExecutionResult result, string expectation, Exception? carried, bool exceptionResultNote)
+    internal static string Build(ExecutionVerdict verdict, string expectation, Exception? carried, bool exceptionResultNote)
     {
         var builder = new StringBuilder();
-        builder.Append(CultureInfo.InvariantCulture, $"Expected the execution of interaction {result.Interaction.InteractionId} to {expectation}\n");
+        builder.Append("Expected ").Append(verdict.Subject).Append(" to ").Append(expectation).Append('\n');
 
         builder.Append("\nExecution: ");
-        if (result.Execution is IFailResult failure)
+        if (verdict.Execution is IFailResult failure)
         {
             builder.Append(TypeName(failure));
             builder.Append("\n  Message: ").Append(string.IsNullOrEmpty(failure.Message) ? "(empty)" : Shorten(failure.Message));
@@ -51,11 +53,15 @@ internal static class ServiceExecutionAssertionMessage
             builder.Append("success");
         }
 
-        builder.Append("\nInteraction: ").Append(InteractionLine(result.Interaction));
+        if (verdict.Interaction is { } interaction)
+        {
+            builder.Append("\nInteraction: ").Append(InteractionLine(interaction));
+        }
 
         if (exceptionResultNote)
         {
-            builder.Append("\n\n").Append(ExceptionResultNote);
+            builder.Append("\n\nThe harness rethrows the exception of an IExceptionResult from ").Append(verdict.RethrownBy)
+                .Append(", so Execution never holds one: assert that exception with the test library.");
         }
 
         return builder.ToString();
