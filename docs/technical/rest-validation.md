@@ -913,9 +913,9 @@ Refus de l'**état** (`FakeDiscordState.ResolveForward`, dans cet ordre, rien n'
 | salon source inconnu, ou d'une guilde dont le bot n'est pas membre | 404 `10003`, 403 `50001` (accès au salon, comme partout) |
 | message absent du salon nommé | 400 `50035` `message_reference` `MESSAGE_REFERENCE_UNKNOWN_MESSAGE`, **même avec `fail_if_not_exists: false`** (un forward sans message serait vide) |
 | type du message hors 0, 19, 20, 23, ou message à `poll` (`message.mdx`, « Message Reference Types ») | 400 `50021` (**hypothèse**) |
+| application sans l'intent `MESSAGE_CONTENT` et message que le bot ne peut pas lire (`MessageContentAccess.CanRead`) | 403 `160014` « You cannot forward a message whose content you cannot read » (`message.mdx` ; statut et ordre : **hypothèses**) |
 
-`160014` (« You cannot forward a message whose content you cannot read ») n'est pas produit : l'intent
-`MESSAGE_CONTENT` n'est pas modélisé côté REST (M3-04, M4-REST-05).
+Le dernier contrôle ne vise que l'appelant `StateCaller.Bot` : un forward fait par le seed au nom d'un tiers passe.
 
 ### Limites d'envoi (`MessageFormReaders.TryReadBody`)
 
@@ -941,6 +941,7 @@ refusé `50109` comme tout corps qui n'est pas du JSON (Discord : `50035` « inv
 | `BASE_TYPE_REQUIRED` pour `question.text` et pour une réponse sans texte ni emoji ; un emoji `{}` (ni `id` ni `name`) n'est pas un emoji | spec muette (`text` nullable) | UR-104 |
 | un `poll` envoyé à l'édition est ignoré ; l'édition d'un autre champ d'un message à sondage passe (« After creation, the poll message cannot be edited ») | `poll.mdx` | UR-104 |
 | forward : `50021` pour un message non transférable ; `10003`/`50001` pour le salon source ; `50035` pour un message absent même si `fail_if_not_exists` est faux ; contenu propre conservé à côté du snapshot | docs muettes | UR-105 |
+| forward illisible : statut 403 de `160014`, jugé après l'accès au salon source, l'existence du message et son type | statut et ordre non documentés | UR-128 |
 | forward d'un forward : le snapshot copie les champs propres du forward (contenu, pièces…), sans snapshot imbriqué (profondeur 1) | `message.mdx` (« limit the depth of nesting to 1 ») | UR-105 |
 | `attachment://x` sans pièce `x` laissé tel quel | docs muettes | UR-107 |
 | `413` pour `40005`, 20 Mio par fichier, 25 Mio par requête ; contrôle avant tout `50035` ; message du fake = texte de la table des codes | statut et message réel non documentés | UR-106 |

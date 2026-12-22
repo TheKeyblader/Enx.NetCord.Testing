@@ -39,7 +39,7 @@ internal static class PinRoutes
                 .. page.Items.Select(pin => new PinnedMessageResponse
                 {
                     PinnedAt = pin.PinnedAt.ToString("O", CultureInfo.InvariantCulture),
-                    Message = MessageWire.ToResponse(pin.Message, request.State.FindUser),
+                    Message = MessageWire.ToRestResponse(pin.Message, request.State),
                 }),
             ],
             HasMore = page.HasMore,

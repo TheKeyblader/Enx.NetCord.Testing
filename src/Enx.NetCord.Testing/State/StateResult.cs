@@ -172,6 +172,12 @@ internal enum StateFailureKind
     /// <c>50035</c> <c>ATTACHMENT_NOT_FOUND</c> (UR-011).
     /// </summary>
     UnknownAttachment,
+
+    /// <summary>
+    /// The bot, without the <c>MESSAGE_CONTENT</c> intent, forwards a message whose content it cannot read: <c>160014</c> (the status is a
+    /// hypothesis).
+    /// </summary>
+    CannotForwardUnreadableMessage,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>

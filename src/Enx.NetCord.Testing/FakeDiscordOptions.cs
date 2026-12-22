@@ -26,10 +26,20 @@ public sealed class FakeDiscordOptions
 
     /// <summary>Gets the privileged intents enabled for the application, as in the Developer Portal. Defaults to all three.</summary>
     /// <remarks>
+    /// <para>
     /// Identifying with a privileged intent that is not listed closes the connection with 4014.
+    /// </para>
+    /// <para>
+    /// Without <see cref="GatewayIntents.MessageContent"/>, the REST responses answered to the bot also hide the <c>content</c>,
+    /// <c>embeds</c>, <c>attachments</c>, <c>components</c> and <c>poll</c> of a guild message it may not read (one it did not send and that
+    /// does not mention it), and forwarding such a message is refused with <c>160014</c>. The stored messages do not change. A Gateway
+    /// session is filtered on the intents it identifies with.
+    /// </para>
+    /// <para>
     /// <see cref="FakeDiscord.Create(FakeDiscordOptions?)"/> throws <see cref="ArgumentException"/> when the value contains a bit
     /// that is not a privileged intent (<see cref="GatewayIntents.GuildUsers"/>, <see cref="GatewayIntents.GuildPresences"/>,
     /// <see cref="GatewayIntents.MessageContent"/>).
+    /// </para>
     /// </remarks>
     public GatewayIntents PrivilegedIntents { get; init; }
         = GatewayIntents.GuildUsers | GatewayIntents.GuildPresences | GatewayIntents.MessageContent;

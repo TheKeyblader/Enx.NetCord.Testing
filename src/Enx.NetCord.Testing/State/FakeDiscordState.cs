@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using NetCord.Gateway;
 
 namespace Enx.NetCord.Testing.State;
 
@@ -17,6 +18,10 @@ internal sealed partial class FakeDiscordState
     private readonly Lock _gate = new();
     private readonly TimeProvider _clock;
     private readonly ISnowflakeGenerator _ids;
+
+    // Whether the application has the privileged MESSAGE_CONTENT intent (FakeDiscordOptions.PrivilegedIntents): what the REST side of the
+    // bot reads of a message (AsReadByApplication) and may forward. A Gateway session is judged on its own intents.
+    private readonly bool _messageContentIntent;
 
     private readonly Dictionary<ulong, UserEntity> _users = [];
     private readonly Dictionary<ulong, ApplicationEntity> _applications = [];
@@ -37,12 +42,13 @@ internal sealed partial class FakeDiscordState
     private long _lastChangeNumber;
     private ChangeSubscription? _subscriber;
 
-    internal FakeDiscordState(TimeProvider clock, ISnowflakeGenerator ids)
+    internal FakeDiscordState(TimeProvider clock, ISnowflakeGenerator ids, bool messageContentIntent = true)
     {
         ArgumentNullException.ThrowIfNull(clock);
         ArgumentNullException.ThrowIfNull(ids);
         _clock = clock;
         _ids = ids;
+        _messageContentIntent = messageContentIntent;
         _access = new GuildAccess(_guilds, _channels, _members, () => _botId);
     }
 
@@ -56,7 +62,8 @@ internal sealed partial class FakeDiscordState
     internal static FakeDiscordState Create(FakeDiscordOptions? options = null) =>
         new(
             options?.TimeProvider ?? new VirtualTimeProvider(),
-            options?.SnowflakeGenerator ?? new DefaultSnowflakeGenerator());
+            options?.SnowflakeGenerator ?? new DefaultSnowflakeGenerator(),
+            options is null || (options.PrivilegedIntents & GatewayIntents.MessageContent) != 0);
 
     // ----- Change flow ---------------------------------------------------------------------
 
