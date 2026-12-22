@@ -1864,7 +1864,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert
 - **Origine** : M3-ADR-VOICE, amendement 04N
-- **Concerne** : `gateway.md` `VOICE_STATE_UPDATE` ; `rest.md` `PATCH /guilds/{guild_id}/members/{user_id}` ; M3-07B
+- **Concerne** : `gateway.md` `VOICE_STATE_UPDATE` ; `rest.md` `PATCH /guilds/{guild_id}/members/{user_id}` ; M3-07B ; tests `SeedVoiceTests`, `SeedVoiceGatewayTests`, `VoiceStateThirdPartyTests`
 - **Hypothèse** : le bot déplacé ou déconnecté reçoit ses `VOICE_STATE_UPDATE` avec un `session_id`
   inchangé ; un tiers rendu muet, parti puis revenu, revient avec `mute: true`.
 - **Procédure** (`$G1`, vocaux `$V1` et `$V2`, `$Second` humain, un modérateur humain) :
