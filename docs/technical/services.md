@@ -357,11 +357,12 @@ La remarque de `ServiceExecutionResult.Execution` renvoie à `ShouldHaveSucceede
 
 - [`docs/parity/interactions.md`](../parity/interactions.md), ligne `services:execution-result` : statut
   inchangé (✅ / ✅), note complétée (M2-14E) ; aucune ligne nouvelle.
-- **Sample** (M2-T-01C, livré) : chaque test de `samples/SampleBot.Tests` qui inspecte la réponse se juge
-  d'abord par `result.ShouldHaveSucceeded()` et enchaîne les assertions de l'amendement 12B sur
-  l'`InteractionResult` rendu ; aucun ne lit `result.Execution` ni `IFailResult` (seul `SampleBotHarness`
-  importe un espace de noms `NetCord.Services.*`, pour construire les services).
-  Détail dans « Tests », paragraphe « Sample ».
+- **Sample** (M2-T-01C, M3-T-02) : chaque test de `samples/SampleBot.Tests` qui inspecte le résultat du harnais se
+  juge d'abord par `ShouldHaveSucceeded()` ou `ShouldHaveFailed()` ; pour une interaction, les assertions de
+  l'amendement 12B s'enchaînent sur l'`InteractionResult` rendu. Aucun ne lit `result.Execution` ni `IFailResult`.
+  Hors `Guides/`, `SampleBotHarness` importe les espaces de noms `NetCord.Services.*` pour construire les services, et
+  `TextCommandTests` importe `NetCord.Services` pour nommer les échecs attendus (`NotFoundResult`,
+  `MissingPermissionsResult`). Détail dans « Tests », paragraphe « Sample ».
 
 ## Client connecté
 
@@ -546,9 +547,15 @@ Modules et providers de test dans `ServicesTestModules.cs` (un provider écrit �
 assertions : `AssertionModule` — `verbose`, `mute`, `retry` —, `ReasonPreconditionAttribute`,
 `ThrowingComponentTypeReader` et `TallyButtonModule`).
 
-Sample (M2-T-01, M2-T-01C) : `samples/SampleBot.Tests`. `SampleBotHarness` compose `discord.Services()`,
+Sample (M2-T-01, M2-T-01C, M3-T-02) : `samples/SampleBot.Tests`. `SampleBotHarness` compose `discord.Services()`,
 `AddApplicationCommands`, `AddComponentInteractions` (bouton, modal) et `BuildAsync`, qui fait le `PUT` des
-commandes. Chaque test qui inspecte la réponse se juge d'abord par `result.ShouldHaveSucceeded()` (amendement 12C),
+commandes. Deux entrées : `CreateAsync()`, sans connexion Gateway, pour les interactions ;
+`CreateWithTextCommandsAsync(IDice dice)`, qui y ajoute `UseServices` (un `ServiceProvider` avec le dé du test,
+libéré par le harnais du sample), `ConnectGateway(new() { Intents = BotSettings.Intents })` et
+`AddCommands(textCommands, BotSettings.Prefix)`. `BotSettings` porte le préfixe et les intents
+(`AllNonPrivileged | MessageContent`) que `Program.cs` et les tests partagent.
+
+Un test d'interaction qui inspecte la réponse se juge d'abord par `result.ShouldHaveSucceeded()` (amendement 12C),
 qui rend l'`InteractionResult` sur lequel s'enchaînent les assertions de l'amendement 12B
 (`ShouldHaveRespondedWithMessage`, `ShouldHaveResponded`, `ShouldHaveShownModal`) ; le journal se vérifie
 par `Recorded.ShouldHaveRequestedOnce` / `ShouldNotHaveRequested`. Tests : `CommandTests` (`/ping`,
@@ -560,6 +567,14 @@ par `Recorded.ShouldHaveRequestedOnce` / `ShouldNotHaveRequested`. Tests : `Comm
 `bot.ExecuteAsync` pour un nom mal tapé (le message liste les commandes enregistrées), une option requise
 absente et une option du mauvais type (le message nomme la méthode `With…` à utiliser), et
 `ShouldNotHaveRequested` de la route de callback : la requête n'a jamais atteint le bot.
+
+`TextCommandTests` couvre `TextCommandModule` (`!roll [sides]`, avec `IDice` injecté ; `!say`, réservé à
+`ManageMessages`, sans mention notifiée) : `harness.SendMessage(auteur, texte)` puis
+`Bot.WaitForCommandAsync(message, Ct)`. Un succès se juge par `ShouldHaveSucceeded()`, et la réponse, qui est un message
+ordinaire, se lit dans le journal (`ShouldHaveRequestedOnce` sur `POST /channels/{id}/messages`, contenu et
+`message_reference`). Échecs : `ShouldHaveFailed()` (nombre illisible), `ShouldHaveFailed<NotFoundResult>()`,
+`ShouldHaveFailed<MissingPermissionsResult>()`, chacun sans message envoyé ; un message sans le préfixe ⇒
+`InvalidOperationException` de `WaitForCommandAsync`.
 
 ## Hypothèses
 
