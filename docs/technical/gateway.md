@@ -405,7 +405,7 @@ le met en file (`WithGatewayContextUnderLock`, [`state.md`](state.md), « Contex
 | `InteractionCreated` de voie `Gateway` | `INTERACTION_CREATE` (la guilde de l'interaction, `IgnoresMembership` ; sans guilde en DM et group DM) |
 | `InteractionCreated` de voie `Direct` ou `Http` | aucun |
 | `InviteCreated`, `InviteDeleted` | aucun (M3-03F) |
-| tout autre fait (`BotIdentityCreated`, `UserCreated`, `GuildCreated` sans le bot…) | aucun (emojis et stickers : M3-03E) |
+| tout autre fait (`BotIdentityCreated`, `UserCreated`, `GuildCreated` sans le bot, `ApplicationInstalled`…) | aucun (emojis et stickers : M3-03E) |
 
 `GatewayDispatch.Shaped(nom, guilde, shape)` crée un dispatch dont le `d` dépend de la session : une
 fonction pure du fait et de `GatewaySessionShape`, appelée sous `Gate` : `GUILD_CREATE`, et un message dont
@@ -540,8 +540,9 @@ s'il est lisible en entier : `MessageDispatches.Of` écrit alors un `d` commun, 
   écrit en entier, même d'un tiers et sans l'intent ; ni les docs ni l'ADR ne le tranchent (à confirmer,
   UR-128, j).
 - **Routage** : aucun intent ; shard de `guild_id`, sinon shard 0. Le filtre d'adhésion ne s'applique pas :
-  l'event arrive aussi d'une guilde sans le bot (amendement 07D, § 4 ; à confirmer, UR-127), sans que les
-  autres faits de cette guilde passent. NetCord donne alors `Interaction.Guild` nul, comme pour une session
+  l'event arrive aussi d'une guilde sans le bot (amendement 07D, § 4 ; à confirmer, UR-127), y compris celle où
+  l'application est installée sans lui (`guild.InstallApplication()`, amendement 04L de l'ADR 0004 ; à
+  confirmer, UR-135), sans que les autres faits de cette guilde passent. NetCord donne alors `Interaction.Guild` nul, comme pour une session
   sans `GUILDS` : son cache n'a pas la guilde.
 - **Ordre et reprise** : un fait comme un autre, numéroté, conservé, rejoué par `RESUME` à sa place parmi les
   faits antérieurs et postérieurs.
@@ -785,6 +786,7 @@ de l'ADR 0004.
 | éphémères : `MESSAGE_CREATE`/`_UPDATE`/`_DELETE` au bot sous `DIRECT_MESSAGES`, sans `guild_id` ni `member` | documenté pour CREATE/UPDATE (`gateway-events.mdx`, « Messages ») ; `MESSAGE_DELETE` et shard 0 : hypothèse, à confirmer (décision de l'amendement 07B) | UR-044 |
 | `INTERACTION_CREATE` sans intent | documenté (`gateway.mdx`, « List of Intents » : absent de la liste, donc envoyé sans intent) | — |
 | `INTERACTION_CREATE` d'une guilde sans le bot, sur le shard de cette guilde ; d'un group DM, sur le shard 0 | hypothèse (amendement 07D, § 4) : à confirmer | UR-127 |
+| guilde où l'application est installée sans utilisateur bot : `INTERACTION_CREATE` livré, éphémères du bot dispatchés sans guilde ; absente de `READY.guilds`, ni `GUILD_CREATE` ni autre dispatch de guilde, `APPLICATION_COMMAND_PERMISSIONS_UPDATE` compris (l'installation n'est pas une adhésion) | hypothèse (amendement 04L de l'ADR 0004) : à confirmer | UR-135 |
 | `INTERACTION_CREATE` sans `MESSAGE_CONTENT` : `referenced_message` d'un tiers, porté par le message de l'interaction, écrit en entier | hypothèse : à confirmer | UR-128 (j) |
 | `TYPING_START`, `MESSAGE_REACTION_ADD` et `MESSAGE_REACTION_REMOVE` du bot lui-même reçus par sa session | hypothèse (Discord envoie à toute session qui a l'intent, auteur compris) : à confirmer | UR-089 |
 | `mentions[].member` partiel pour un mentionné membre de la guilde, absent sinon | documenté (« Message Create Extra Fields ») | — |
