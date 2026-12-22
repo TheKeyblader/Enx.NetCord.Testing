@@ -494,9 +494,10 @@ public sealed class MessagesConformanceTests
 
     [Fact]
     [Parity("POST /channels/{channel_id}/messages")]
-    [Parity("40058")]
-    public async Task SendMessageAsync_Forum_Returns40058WithTheDiscordErrorEnvelope()
+    [Parity("50008")]
+    public async Task SendMessageAsync_Forum_Returns50008WithTheDiscordErrorEnvelope()
     {
+        // Observed on Discord (UR-011, step 9.f): a forum answers as a channel without chat, not 40058.
         await using var discord = FakeDiscord.Create();
         var ideas = discord.Seed.Guild("Test").ForumChannel("ideas");
         using var rest = discord.CreateRestClient();
@@ -504,7 +505,7 @@ public sealed class MessagesConformanceTests
         var exception = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(ideas.Id, "hello", cancellationToken: Ct));
 
         Assert.Equal(HttpStatusCode.BadRequest, exception.StatusCode);
-        Assert.Equal(40058, exception.Error!.Code);
+        Assert.Equal(50008, exception.Error!.Code);
         ContractAssert.Conforms(discord, "POST /channels/{channel_id}/messages");
     }
 

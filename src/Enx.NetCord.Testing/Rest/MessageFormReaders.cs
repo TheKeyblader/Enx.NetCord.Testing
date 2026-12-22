@@ -36,8 +36,6 @@ internal static class MessageFormReaders
 
     private const int MaxAttachmentText = 1024;
 
-    private static readonly string[] ParseTypes = ["roles", "users", "everyone"];
-
     /// <summary>
     /// Reads the content of a message request: the JSON body itself, or the <c>payload_json</c> part of a multipart body (an absent
     /// part is an empty object) and its <c>files[n]</c> parts.
@@ -112,8 +110,8 @@ internal static class MessageFormReaders
     /// <param name="root">The message object.</param>
     /// <param name="errors">The collector.</param>
     /// <param name="rejectParseWithList">
-    /// Whether <c>parse</c> is exclusive with the explicit list of the same kind (<c>MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE</c>, a
-    /// hypothesis of <c>docs/parity/errors.md</c>). The message routes enforce it; the interaction callback historically does not.
+    /// Whether <c>parse</c> is exclusive with the explicit list of the same kind (<c>MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE</c> on
+    /// <c>allowed_mentions</c>, observed on a created message, UR-011). Every current caller enforces it.
     /// </param>
     /// <returns>The value, or <see langword="null"/> when absent, <see langword="null"/> or not an object (an error is then added).</returns>
     public static AllowedMentionsValue? ReadAllowedMentions(JsonElement root, FormErrors errors, bool rejectParseWithList)
@@ -143,7 +141,8 @@ internal static class MessageFormReaders
                         parseEveryone = true;
                         break;
                     default:
-                        FormValidation.AddChoices(scope, $"parse.{index.ToString(CultureInfo.InvariantCulture)}", ParseTypes);
+                        // Observed on Discord (UR-011, step 1.d): an enumeration, not a list of choices.
+                        FormValidation.AddEnumCoerce(scope, $"parse.{index.ToString(CultureInfo.InvariantCulture)}", kind ?? item.GetRawText());
                         break;
                 }
 
@@ -157,14 +156,15 @@ internal static class MessageFormReaders
 
         if (rejectParseWithList)
         {
+            // The errors are on allowed_mentions itself. Observed on Discord for users (UR-011, step 1.c); the roles variant is extrapolated.
             if (parseUsers && users.Count > 0)
             {
-                scope.Add("users", "MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", "Parse users and allowed users cannot both be specified.");
+                scope.Add(string.Empty, "MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", "parse:[\"users\"] and users: [ids...] are mutually exclusive.");
             }
 
             if (parseRoles && roles.Count > 0)
             {
-                scope.Add("roles", "MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", "Parse roles and allowed roles cannot both be specified.");
+                scope.Add(string.Empty, "MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", "parse:[\"roles\"] and roles: [ids...] are mutually exclusive.");
             }
         }
 
@@ -182,8 +182,8 @@ internal static class MessageFormReaders
     /// Whether <c>title</c> is bounded to 1024 characters. The message routes bound it; the interaction callback historically does not.
     /// </param>
     /// <param name="exceeded">Whether the array had more than ten items (an error was added and nothing was read).</param>
-    /// <returns>The metadata by file index and the IDs to retain, <see langword="null"/> when <c>attachments</c> is absent or invalid.</returns>
-    public static (Dictionary<int, (string? FileName, string? Title, string? Description)> Metadata, IReadOnlyList<ulong>? Retained) ReadAttachmentMetadata(
+    /// <returns>The metadata by file index and the attachments to retain (with their position), <see langword="null"/> when <c>attachments</c> is absent or invalid.</returns>
+    public static (Dictionary<int, (string? FileName, string? Title, string? Description)> Metadata, IReadOnlyList<RetainedAttachment>? Retained) ReadAttachmentMetadata(
         JsonElement root,
         IReadOnlyDictionary<int, MultipartPart> files,
         FormErrors errors,
@@ -203,12 +203,12 @@ internal static class MessageFormReaders
             return (metadata, null);
         }
 
-        var keep = new List<ulong>();
+        var keep = new List<RetainedAttachment>();
         var index = 0;
         foreach (var item in array.EnumerateArray())
         {
-            var path = $"attachments.{index.ToString(CultureInfo.InvariantCulture)}";
-            index++;
+            var position = index++;
+            var path = $"attachments.{position.ToString(CultureInfo.InvariantCulture)}";
             if (item.ValueKind != JsonValueKind.Object)
             {
                 errors.Add(path, "MODEL_TYPE_CONVERT", FormValidation.OnlyDictionariesMessage);
@@ -251,7 +251,7 @@ internal static class MessageFormReaders
             }
             else
             {
-                keep.Add(id);
+                keep.Add(new RetainedAttachment(id, position));
             }
         }
 
@@ -291,10 +291,10 @@ internal static class MessageFormReaders
     /// <param name="root">The message object.</param>
     /// <param name="files">The uploaded parts by index.</param>
     /// <param name="errors">The collector.</param>
-    /// <param name="retained">The IDs of the attachments to keep, <see langword="null"/> when <c>attachments</c> is absent or invalid.</param>
+    /// <param name="retained">The attachments to keep, <see langword="null"/> when <c>attachments</c> is absent or invalid.</param>
     /// <returns>The new attachments.</returns>
     public static IReadOnlyList<NewAttachment> ReadNewAttachments(
-        JsonElement root, IReadOnlyDictionary<int, MultipartPart> files, FormErrors errors, out IReadOnlyList<ulong>? retained)
+        JsonElement root, IReadOnlyDictionary<int, MultipartPart> files, FormErrors errors, out IReadOnlyList<RetainedAttachment>? retained)
     {
         var (metadata, keep) = ReadAttachmentMetadata(root, files, errors, checkTitleLength: true, out var exceeded);
         retained = keep;

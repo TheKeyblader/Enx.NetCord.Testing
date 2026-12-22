@@ -275,7 +275,7 @@ public sealed class InteractionWebhookRouteTests
         });
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);
-        Assert.Equal("MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", Assert.Single(FieldErrors(exception, "allowed_mentions", "users")).Code);
+        Assert.Equal("MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", Assert.Single(FieldErrors(exception, "allowed_mentions")).Code);
     }
 
     [Theory]
@@ -536,6 +536,38 @@ public sealed class InteractionWebhookRouteTests
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);
         Assert.Equal("BASE_TYPE_MAX_LENGTH", Assert.Single(FieldErrors(exception, "content")).Code);
+    }
+
+    [Theory]
+    [Parity(EditOriginalRoute)]
+    [Parity(EditMessageRoute)]
+    [Parity("50035")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SendRequest_EditListingAnUnknownAttachmentId_Returns50035AttachmentNotFoundAndChangesNothing(bool original)
+    {
+        // Extrapolated from the edit of a channel message, observed on Discord (UR-011, step 4.d).
+        var (discord, _, channel, alice) = Seed();
+        await using var _ = discord;
+        using var rest = discord.CreateRestClient();
+        var (first, interaction) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.Message("pong"));
+        var target = original
+            ? "@original"
+            : (await interaction.SendFollowupMessageAsync("more", cancellationToken: Ct)).Id.ToString(CultureInfo.InvariantCulture);
+        using var body = Json("""{"content":"changed","attachments":[{"id":"424242"}]}""");
+
+        var exception = await Assert.ThrowsAsync<RestException>(async () =>
+        {
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Patch, body, $"/webhooks/{discord.ApplicationId}/{interaction.Token}/messages/{target}", cancellationToken: Ct);
+        });
+
+        AssertError(exception, HttpStatusCode.BadRequest, 50035);
+        var error = Assert.Single(FieldErrors(exception, "attachments", "0"));
+        Assert.Equal(("ATTACHMENT_NOT_FOUND", "Attachment data not found"), (error.Code, error.Message));
+        var result = discord.Interactions.GetResult(first.InteractionId);
+        Assert.Equal("pong", result.Response!.Content);
+        Assert.All(result.Followups, followup => Assert.Equal("more", followup.Content));
     }
 
     [Fact]

@@ -358,7 +358,7 @@ public sealed class DeleteMessageTests
     [Parity("50035")]
     [InlineData("""{"messages":["1"]}""", "messages", "BASE_TYPE_BAD_LENGTH")]
     [InlineData("""{"messages":[]}""", "messages", "BASE_TYPE_BAD_LENGTH")]
-    [InlineData("""{"messages":["1","1"]}""", "messages", "BASE_TYPE_ARRAY_UNIQUE")]
+    [InlineData("""{"messages":["1","1"]}""", "messages.1", "SET_TYPE_ALREADY_CONTAINS_VALUE")]
     [InlineData("""{"messages":["1","abc"]}""", "messages.1", "NUMBER_TYPE_COERCE")]
     [InlineData("""{"messages":"1"}""", "messages", "BASE_TYPE_BAD_TYPE")]
     [InlineData("""{}""", "messages", "BASE_TYPE_REQUIRED")]
@@ -372,6 +372,30 @@ public sealed class DeleteMessageTests
         var exception = await SendRawFailingAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages/bulk-delete", body);
 
         Assert.Equal(code, FieldErrors(exception, path.Split('.')).First().Code);
+    }
+
+    [Fact]
+    [Parity("POST /channels/{channel_id}/messages/bulk-delete")]
+    [Parity("50035")]
+    public async Task SendRequest_BulkDeleteWithADuplicate_NamesTheRepeatedEntryAndDeletesNothing()
+    {
+        // Observed on Discord (UR-011, step 2.a).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var author = guild.Member("alice");
+        var a = general.Message("a", author);
+        var b = general.Message("b", author);
+        using var rest = discord.CreateRestClient();
+
+        var exception = await SendRawFailingAsync(
+            rest, HttpMethod.Post, $"/channels/{general.Id}/messages/bulk-delete", $$"""{"messages":["{{a}}","{{b}}","{{a}}"]}""");
+
+        AssertError(exception, HttpStatusCode.BadRequest, 50035);
+        var error = Assert.Single(FieldErrors(exception, "messages", "2"));
+        Assert.Equal("SET_TYPE_ALREADY_CONTAINS_VALUE", error.Code);
+        Assert.Equal("The set already contains this value", error.Message);
+        Assert.Equal(2, (await rest.GetMessagesAsync(general.Id).ToListAsync(Ct)).Count);
     }
 
     [Fact]

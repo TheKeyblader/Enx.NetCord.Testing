@@ -67,12 +67,9 @@ internal sealed partial class FakeDiscordState
 
             if (!ChannelTraits.Of(channel.Kind).IsMessageable)
             {
-                // A category has no chat (50008); a forum or media channel takes posts, which are threads (40058). Whoever asks, seed included.
-                return new StateFailure(
-                    channel.Kind is ChannelKind.GuildForum or ChannelKind.GuildMedia
-                        ? StateFailureKind.CannotSendInForumChannel
-                        : StateFailureKind.CannotSendInNonTextChannel,
-                    channel.Id);
+                // A category has no chat and a forum or media channel takes posts, which are threads: 50008 for the three, whoever asks, seed
+                // included. Observed for the category and the forum (UR-011, steps 9.e and 9.f); the media channel is treated as the forum (UR-108).
+                return new StateFailure(StateFailureKind.CannotSendInNonTextChannel, channel.Id);
             }
 
             if (!_users.TryGetValue(input.AuthorId, out var author))
@@ -145,6 +142,7 @@ internal sealed partial class FakeDiscordState
                 Reference = reference,
                 Forwarded = forwarded,
                 Nonce = input.Nonce,
+                NumericNonce = input.NumericNonce,
                 Components = ResolveComponentMedia(input.Components, channel.Id, attachments, now) ?? MessageComponents.Empty,
                 Poll = input.Poll is { } poll ? CreatePoll(poll, now) : null,
             };
@@ -288,12 +286,7 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
-            if (!ChannelTraits.Of(channel.Kind).IsMessageable)
-            {
-                // Hypothesis (UR-011): no message can exist there, and Discord refuses to list them rather than answering [].
-                return new StateFailure(StateFailureKind.CannotExecuteOnChannelType, channel.Id);
-            }
-
+            // A category or a forum holds no message and lists [] (observed, UR-011, steps 9.h and 9.i; extrapolated to the media channel).
             IEnumerable<ulong> ids;
             if (around is { } aroundId)
             {
@@ -354,8 +347,9 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Applies a partial edit. Like Discord, any edit counts: <c>edited_timestamp</c> is set and a change is committed even when
     /// nothing differs. Only the author edits the content, embeds and attachments (<see cref="StateFailureKind.CannotEditOtherAuthor"/>);
-    /// another user may only change the flags (the <c>MANAGE_MESSAGES</c> permission is not computed yet). An edit that would leave the
-    /// message without content, embed, attachment or component fails with <see cref="StateFailureKind.EmptyMessage"/>, before anything is written.
+    /// another user may only change the flags (the <c>MANAGE_MESSAGES</c> permission is not computed yet). An edit that asks to keep an
+    /// attachment the message does not have fails with <see cref="StateFailureKind.UnknownAttachment"/>, and one that would leave the
+    /// message without content, embed, attachment or component with <see cref="StateFailureKind.EmptyMessage"/>, before anything is written.
     /// <see cref="EditMessageInput.Components"/> replaces the stored components when set (an edit that sends them is an author-only edit).
     /// </summary>
     internal StateResult<MessageSnapshot> EditMessage(StateCaller caller, EditMessageInput input)
@@ -371,7 +365,7 @@ internal sealed partial class FakeDiscordState
 
             var editsContent = input.ChangeContent
                 || input.Embeds is not null
-                || input.RetainedAttachmentIds is not null
+                || input.RetainedAttachments is not null
                 || input.NewAttachments is { Count: > 0 }
                 || input.Components is not null;
             // Turning a message into a Components V2 one rewrites what it shows (its legacy fields must be reset to empty): that is the author's
@@ -382,6 +376,11 @@ internal sealed partial class FakeDiscordState
             if ((editsContent || setsComponentsV2) && caller == StateCaller.Bot && message.AuthorId != _botId)
             {
                 return new StateFailure(StateFailureKind.CannotEditOtherAuthor, message.Id);
+            }
+
+            if (UnknownAttachmentIndex(message, input.RetainedAttachments) is { } unknown)
+            {
+                return new StateFailure(StateFailureKind.UnknownAttachment, message.Id, Index: unknown);
             }
 
             // The message after the edit: the top level of the components it sends, and, for a Components V2 message, no legacy field left.
@@ -397,9 +396,7 @@ internal sealed partial class FakeDiscordState
             {
                 var content = input.ChangeContent ? input.Content ?? string.Empty : message.Content;
                 var embedCount = input.Embeds?.Count ?? message.Embeds.Count;
-                var keptCount = input.RetainedAttachmentIds is null
-                    ? message.Attachments.Count
-                    : message.Attachments.Count(a => input.RetainedAttachmentIds.Contains(a.Id));
+                var keptCount = KeptAttachmentCount(message, input.RetainedAttachments);
                 var components = input.Components ?? message.Components;
 
                 // A poll or a forwarded message is content of its own (poll.mdx, message.mdx): neither is ever removed by an edit.
@@ -422,10 +419,7 @@ internal sealed partial class FakeDiscordState
                 ApplyMentions(message, message.Content, channel.GuildId, input.AllowedMentions, repliedAuthorId);
             }
 
-            if (input.RetainedAttachmentIds is { } retained)
-            {
-                message.Attachments.RemoveAll(a => !retained.Contains(a.Id));
-            }
+            RetainAttachments(message, input.RetainedAttachments);
 
             if (input.NewAttachments is { Count: > 0 } added)
             {
@@ -454,6 +448,33 @@ internal sealed partial class FakeDiscordState
                 _users[message.AuthorId].ToSnapshot(),
                 AuthorMemberOf(channel, message.AuthorId)));
             return snapshot;
+        }
+    }
+
+    // The attachments of an edit, shared by the edit of a message, the callback 7 and the edits through a token. An attachment an edit asks to
+    // keep must be one the message has (observed on the edit of a message, UR-011, step 4.d: 400 ATTACHMENT_NOT_FOUND).
+    private static int? UnknownAttachmentIndex(MessageEntity message, IReadOnlyList<RetainedAttachment>? retained)
+    {
+        foreach (var kept in retained ?? [])
+        {
+            if (!message.Attachments.Exists(attachment => attachment.Id == kept.Id))
+            {
+                return kept.Index;
+            }
+        }
+
+        return null;
+    }
+
+    private static int KeptAttachmentCount(MessageEntity message, IReadOnlyList<RetainedAttachment>? retained)
+        => retained is null ? message.Attachments.Count : message.Attachments.Count(attachment => retained.Any(kept => kept.Id == attachment.Id));
+
+    // Null keeps every attachment.
+    private static void RetainAttachments(MessageEntity message, IReadOnlyList<RetainedAttachment>? retained)
+    {
+        if (retained is not null)
+        {
+            message.Attachments.RemoveAll(attachment => !retained.Any(kept => kept.Id == attachment.Id));
         }
     }
 
@@ -513,7 +534,8 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Deletes several messages of a guild channel in one commit. The age of each requested ID is read from its snowflake, whether or not
     /// the message exists, and one ID older than <see cref="BulkDeleteMaxAge"/> refuses the whole request before anything is deleted.
-    /// IDs that name no message of the channel are ignored, as Discord does.
+    /// IDs that name no message of the channel are ignored, as Discord does: a category, forum or media channel, which holds none,
+    /// accepts the request and deletes nothing (observed on a category, UR-011, step 9.j; extrapolated to the others).
     /// </summary>
     /// <returns>The IDs actually deleted, in request order; a DM is refused with <see cref="StateFailureKind.CannotExecuteInDm"/>.</returns>
     internal StateResult<ImmutableArray<ulong>> BulkDeleteMessages(StateCaller caller, ulong channelId, IReadOnlyList<ulong> messageIds)
@@ -531,11 +553,6 @@ internal sealed partial class FakeDiscordState
             if (channel.GuildId is null)
             {
                 return new StateFailure(StateFailureKind.CannotExecuteInDm, channel.Id);
-            }
-
-            if (!ChannelTraits.Of(channel.Kind).IsMessageable)
-            {
-                return new StateFailure(StateFailureKind.CannotExecuteOnChannelType, channel.Id);
             }
 
             var now = ReadClock();

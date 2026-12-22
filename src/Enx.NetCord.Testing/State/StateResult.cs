@@ -107,13 +107,10 @@ internal enum StateFailureKind
     /// <summary>The action does not apply to a system message (a pin of the message of type 6, a join…): 400 <c>50021</c> (status is a hypothesis).</summary>
     CannotExecuteOnSystemMessage,
 
-    /// <summary>A message is sent to a channel that has no chat, a category: 400 <c>50008</c> (status is a hypothesis).</summary>
+    /// <summary>A message is sent to a channel that takes none, a category, a forum or a media channel: 400 <c>50008</c>.</summary>
     CannotSendInNonTextChannel,
 
-    /// <summary>A message is sent to a forum or media channel, where a post is a thread: 400 <c>40058</c> (status is a hypothesis).</summary>
-    CannotSendInForumChannel,
-
-    /// <summary>The message was already published by a crosspost: 400 <c>40033</c> (status is a hypothesis).</summary>
+    /// <summary>The message was already published by a crosspost: 400 <c>40033</c>.</summary>
     MessageAlreadyCrossposted,
 
     /// <summary>The guild already has 250 roles, <c>@everyone</c> included (M1-REST-08): 400 <c>30005</c> (status is a hypothesis).</summary>
@@ -169,6 +166,12 @@ internal enum StateFailureKind
     /// <c>components.N.type</c>, carried by <see cref="StateFailure.Components"/> (codes and messages are the hypotheses of phase 1, UR-098).
     /// </summary>
     InvalidMessageComponents,
+
+    /// <summary>
+    /// An edit asks to keep an attachment the message does not have, at <see cref="StateFailure.Index"/> of its <c>attachments</c>: 400
+    /// <c>50035</c> <c>ATTACHMENT_NOT_FOUND</c> (UR-011).
+    /// </summary>
+    UnknownAttachment,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>
@@ -176,7 +179,10 @@ internal enum StateFailureKind
 /// <param name="ResourceId">The ID of the resource the refusal concerns.</param>
 /// <param name="Limit">The bound the request exceeded when the message needs it (a user limit), otherwise 0.</param>
 /// <param name="Field">The wire field the refusal concerns when the kind covers several (a guild setting that names a channel), otherwise <see langword="null"/>.</param>
-/// <param name="Index">The index of the entry of a batch body the refusal concerns (<c>PATCH /guilds/{guild_id}/channels</c>), otherwise <see langword="null"/>.</param>
+/// <param name="Index">
+/// The index of the entry of an array of the body the refusal concerns (<c>PATCH /guilds/{guild_id}/channels</c>, the <c>attachments</c> of an
+/// edit), otherwise <see langword="null"/>.
+/// </param>
 /// <param name="Choices">
 /// The values the field may take, ascending, when the message lists them (ADR 0005, amendment 05C, § 5: <c>BASE_TYPE_CHOICES</c> of a channel
 /// <c>type</c>); <c>default</c> (empty) otherwise. Only <see cref="StateFailureKind.InvalidChannelType"/> carries it.
