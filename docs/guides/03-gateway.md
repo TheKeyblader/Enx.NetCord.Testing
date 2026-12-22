@@ -1,0 +1,251 @@
+# Gateway : tester un bot connecté
+
+Un vrai `GatewayClient` de NetCord se connecte au faux Discord, **en mémoire** : il s'identifie,
+reçoit `READY` et les `GUILD_CREATE`, remplit son cache et appelle vos handlers. Rien ne passe par le
+réseau.
+
+Voir aussi : [démarrage](01-getting-started.md) (installation, seed, interactions),
+[harnais Services](05-services.md) (modules `NetCord.Services`).
+
+Les extraits se placent dans un test xUnit v3 et utilisent ces espaces de noms :
+
+```csharp
+using Enx.NetCord.Testing;
+using NetCord;
+using NetCord.Gateway;
+using NetCord.Rest;
+using Xunit;
+```
+
+`Ct` est `TestContext.Current.CancellationToken`. Passez-le partout : le fake n'a aucun délai
+d'expiration propre.
+
+## Connecter un client et attendre qu'il soit prêt
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Test");
+var alice = guild.Member("alice");
+var general = guild.TextChannel("general");
+
+using var client = discord.CreateGatewayClient(new()
+{
+    Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent,
+});
+var received = new List<string>();
+client.MessageCreate += message =>
+{
+    received.Add(message.Content);
+    return default;
+};
+
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+```
+
+`CreateGatewayClient` garde la configuration de votre bot (intents, shard, cache, logger…) et remplace
+le transport. Le client vous appartient : libérez-le **avant** le fake (un `using` déclaré après
+`await using var discord` le fait). `client.Rest` vise le même fake.
+
+`WaitForReadyAsync` lève `InvalidOperationException` si la session est refusée ; le message donne le
+close code.
+
+## Provoquer un event, puis `FlushAsync`
+
+Le test agit sur le monde, par le seed ou par REST, puis attend que la Gateway soit au repos :
+
+```csharp
+general.Message("seeded", alice);
+await discord.Gateway.FlushAsync(Ct);
+
+using var rest = discord.CreateRestClient();
+await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "sent by REST" }, cancellationToken: Ct);
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.Equal(["seeded", "sent by REST"], received);
+```
+
+`FlushAsync` est la seule barrière. Au retour, les changements sont dispatchés, le cache de NetCord
+est à jour et les handlers qui n'attendent que le fake sont terminés. Un handler qui se suspend
+vraiment (`Task.Delay`, `Task.Run`, I/O) continue après : attendez son propre signal. N'appelez pas
+`FlushAsync`, `WaitForReadyAsync` ni `DispatchAsync` depuis un handler Gateway.
+
+Le seed couvre aussi les gestes d'un tiers dans un salon (`Typing`, `EditMessage`, `DeleteMessage`,
+`Reaction`, `RemoveReaction`, `Pin`), les membres (`Member`, `SetMemberRoles`, `RemoveMember`), les
+rôles (`Role`) et les bans (`Ban`).
+
+## Intents
+
+Une session ne reçoit que les events de ses intents, comme sur Discord. Sans configuration, NetCord
+demande `AllNonPrivileged`, donc **sans** `MessageContent` :
+
+```csharp
+using var client = discord.CreateGatewayClient(); // NetCord default: AllNonPrivileged
+var received = new List<string>();
+client.MessageCreate += message =>
+{
+    received.Add(message.Content);
+    return default;
+};
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+general.Message("hidden", alice);
+general.Message($"<@{discord.ApplicationId}> visible", alice);
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.Equal(["", $"<@{discord.ApplicationId}> visible"], received);
+```
+
+Sans `MessageContent`, `Content` est vide, `Embeds`, `Attachments` et `Components` sont des listes
+vides et `Poll` est nul, sauf pour les messages du bot, les DM et les messages qui mentionnent le bot.
+
+Les trois intents privilégiés (`GuildUsers`, `GuildPresences`, `MessageContent`) sont activés par
+défaut. `FakeDiscordOptions.PrivilegedIntents` reproduit le réglage du Developer Portal : en demander
+un non activé ferme la connexion (4014).
+
+```csharp
+await using var discord = FakeDiscord.Create(new() { PrivilegedIntents = GatewayIntents.GuildUsers });
+using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.MessageContent });
+
+await client.StartAsync(cancellationToken: Ct);
+var error = await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Gateway.WaitForReadyAsync(client, Ct));
+
+Assert.Contains("4014", error.Message, StringComparison.Ordinal);
+```
+
+Sans `MessageContent` dans cette option, les réponses REST rendues au bot cachent aussi ces champs.
+
+## Client shardé
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Test");
+
+using var sharded = discord.CreateShardedGatewayClient(new()
+{
+    TotalShardCount = 2,
+    IntentsFactory = _ => GatewayIntents.Guilds,
+});
+await sharded.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(sharded, Ct);
+
+guild.TextChannel("new");
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.Equal(2, sharded.Count);
+Assert.True(sharded.GetShardForGuild(guild.Id).Cache.Guilds.ContainsKey(guild.Id));
+```
+
+Sans configuration, le client a un seul shard. Laissez `MaxConcurrency` non renseigné : une valeur
+inférieure au nombre de shards fait attendre NetCord cinq secondes **réelles** par lot.
+
+## Coupures, reconnexion, session invalidée
+
+Trois commandes simulent ce que seul le serveur peut faire. Sans argument `client`, elles visent
+toutes les sessions prêtes ; un shard se vise avec `sharded[1]`.
+
+| Commande | Ce que voit le bot |
+| --- | --- |
+| `Disconnect(code)`, code récupérable | `Disconnect`, reconnexion, **reprise** : même `SessionId`, events manqués rejoués, `Resume` |
+| `Disconnect` avec 4005, 4007 ou 4009 | reconnexion, reprise refusée, **nouvelle session** |
+| `Disconnect` avec 4004 ou 4010 à 4014 | `Disconnect` avec `Reconnect` faux ; NetCord s'arrête |
+| `RequestReconnect()` (op 7) | `Close` puis `Resume` (pas `Disconnect`) : **reprise** |
+| `InvalidateSession()` (op 9) | nouvel `IDENTIFY` : **nouvelle session**, rien n'est rejoué |
+
+```csharp
+var resumed = 0;
+client.Resume += () =>
+{
+    resumed++;
+    return default;
+};
+var session = client.SessionId;
+
+// Lost connection: NetCord reconnects and resumes the same session.
+discord.Gateway.Disconnect(DiscordGatewayCloseCode.UnknownError);
+general.Message("while reconnecting", alice);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+Assert.Equal(session, client.SessionId);
+Assert.Equal(1, resumed);
+Assert.Equal(["while reconnecting"], received);
+
+// Reconnect (opcode 7): same outcome.
+discord.Gateway.RequestReconnect(client);
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.Equal(session, client.SessionId);
+Assert.Equal(2, resumed);
+
+// Invalid Session (opcode 9): NetCord identifies again and gets a new session.
+discord.Gateway.InvalidateSession(client: client);
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.NotEqual(session, client.SessionId);
+Assert.Equal(2, resumed);
+```
+
+(`discord`, `client`, `received`, `general` et `alice` viennent de la mise en place de la première
+section, avant tout message : `received` est vide.)
+
+### La règle : un `FlushAsync` entre deux commandes
+
+Les commandes rendent la main **sans attendre le client**. Appelez `FlushAsync` (ou
+`WaitForReadyAsync`) après chacune, avant d'asserter et avant la suivante. Sinon la seconde peut ne
+trouver aucune session prête (`InvalidOperationException`). De même, attendez avant de libérer le
+client, et fermez-le (`CloseAsync`) avant de le libérer.
+
+## Recevoir une interaction : `DispatchAsync`
+
+`DispatchAsync` envoie `INTERACTION_CREATE` aux clients prêts, attend le repos de la Gateway et rend
+l'`InteractionResult` :
+
+```csharp
+using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds });
+client.InteractionCreate += async interaction =>
+    await interaction.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).DispatchAsync(Ct);
+
+result.ShouldHaveRespondedWithMessage(m => m.Content == "pong");
+```
+
+- Un client doit être prêt sur le shard de la guilde (shard 0 en DM) ; aucun intent n'est requis pour
+  l'interaction.
+- Une exception d'un handler **ne ressort pas** de `DispatchAsync` : NetCord l'écrit dans le logger
+  du client. Le résultat n'a alors pas de réponse.
+- Un handler qui se suspend continue après le retour : attendez la suite avec
+  `discord.Interactions.WaitForAsync`.
+
+Pour exécuter un handler sans connexion, utilisez `ExecuteAsync` ; pour des modules
+`NetCord.Services`, le [harnais](05-services.md).
+
+## Limites connues
+
+- **Pas de serveur vocal** : `VOICE_SERVER_UPDATE` n'est jamais envoyé.
+  `GatewayClient.JoinVoiceChannelAsync` place le bot dans le salon puis lève `TimeoutException`
+  (5 secondes réelles par défaut). Utilisez `UpdateVoiceStateAsync` :
+
+  ```csharp
+  var lounge = guild.VoiceChannel("lounge"); // before the client starts
+
+  // client: started with Guilds | GuildVoiceStates, and ready
+  await client.UpdateVoiceStateAsync(new(guild.Id, lounge.Id), cancellationToken: Ct);
+  await discord.Gateway.FlushAsync(Ct);
+
+  Assert.Equal(lounge.Id, client.Cache.Guilds[guild.Id].VoiceStates[discord.ApplicationId].ChannelId);
+  ```
+
+- Le seed ne permet pas de mettre un tiers en vocal ni de lui donner une présence. La mise à jour de
+  présence du bot est acceptée mais ne produit aucun event.
+- Les events d'emojis, de stickers et d'invitations ne sont pas encore envoyés.
+- Pas d'envoi d'un event arbitraire, ni d'API publique sur les frames reçues ou envoyées, ni
+  d'assertions Gateway.
+- Aucune limite de débit Gateway ni expiration de session dans le temps.
+- Un client construit par `NetCord.Hosting` n'est pas encore branché (Hosting non livré).
+
+Détail : [`docs/technical/gateway.md`](../technical/gateway.md) ; parité :
+[`docs/parity/gateway.md`](../parity/gateway.md).
