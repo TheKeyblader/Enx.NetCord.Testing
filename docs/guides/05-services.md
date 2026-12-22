@@ -21,6 +21,8 @@ using SampleBot; // CommandModule of the sample bot
 using Xunit;
 ```
 
+`Ct` est `TestContext.Current.CancellationToken` (xUnit v3).
+
 Le harnais se libère avant le fake : déclarez-le après, avec `await using`. Un builder ne sert qu'une
 fois.
 

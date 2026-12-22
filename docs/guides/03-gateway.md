@@ -20,7 +20,11 @@ using Xunit;
 ```
 
 `Ct` est `TestContext.Current.CancellationToken`. Passez-le partout : le fake n'a aucun délai
-d'expiration propre.
+d'expiration propre. Ce jeton n'est pas annulé par un simple blocage : donnez un délai de garde aux
+tests asynchrones (`[Fact(Timeout = …)]`, en millisecondes).
+
+Quand un extrait ne les crée pas lui-même, `discord`, `guild`, `alice` et `general` viennent de la
+première section.
 
 ## Connecter un client et attendre qu'il soit prêt
 
@@ -67,7 +71,8 @@ await discord.Gateway.FlushAsync(Ct);
 Assert.Equal(["seeded", "sent by REST"], received);
 ```
 
-`FlushAsync` est la seule barrière. Au retour, les changements sont dispatchés, le cache de NetCord
+`FlushAsync` est la seule barrière (`WaitForReadyAsync` fait un `FlushAsync`, puis vérifie la
+session). Au retour, les changements sont dispatchés, le cache de NetCord
 est à jour et les handlers qui n'attendent que le fake sont terminés. Un handler qui se suspend
 vraiment (`Task.Delay`, `Task.Run`, I/O) continue après : attendez son propre signal. N'appelez pas
 `FlushAsync`, `WaitForReadyAsync` ni `DispatchAsync` depuis un handler Gateway.
@@ -188,8 +193,8 @@ Assert.NotEqual(session, client.SessionId);
 Assert.Equal(2, resumed);
 ```
 
-(`discord`, `client`, `received`, `general` et `alice` viennent de la mise en place de la première
-section, avant tout message : `received` est vide.)
+(`client` et `received` viennent aussi de la première section, avant tout message : `received` est
+vide.)
 
 ### La règle : un `FlushAsync` entre deux commandes
 
@@ -197,6 +202,10 @@ Les commandes rendent la main **sans attendre le client**. Appelez `FlushAsync` 
 `WaitForReadyAsync`) après chacune, avant d'asserter et avant la suivante. Sinon la seconde peut ne
 trouver aucune session prête (`InvalidOperationException`). Après une commande, appelez `FlushAsync`
 avant de libérer le client, ou fermez-le (`CloseAsync`).
+
+Après 4004 ou 4010 à 4014, le client est arrêté : utilisez `FlushAsync`, pas `WaitForReadyAsync` (qui
+lève `InvalidOperationException`), et attendez l'event `Disconnect` par un signal du test
+(`TaskCompletionSource`).
 
 ## Recevoir une interaction : `DispatchAsync`
 
@@ -218,7 +227,7 @@ result.ShouldHaveRespondedWithMessage(m => m.Content == "pong");
 - Un client doit être prêt sur le shard de la guilde (shard 0 en DM) ; aucun intent n'est requis pour
   l'interaction.
 - Une exception d'un handler **ne ressort pas** de `DispatchAsync` : NetCord l'écrit dans le logger
-  du client. Le résultat n'a alors pas de réponse.
+  du client. Le résultat ne contient que ce que le handler a envoyé avant l'exception.
 - Un handler qui se suspend continue après le retour : attendez la suite avec
   `discord.Interactions.WaitForAsync`.
 
@@ -247,7 +256,8 @@ Pour exécuter un handler sans connexion, utilisez `ExecuteAsync` ; pour des mod
 
 - Le seed ne permet pas de mettre un tiers en vocal ni de lui donner une présence. La mise à jour de
   présence du bot est acceptée mais ne produit aucun event.
-- Les events d'emojis, de stickers et d'invitations ne sont pas encore envoyés.
+- Beaucoup d'events ne sont pas encore envoyés (threads, emojis, stickers, invitations, webhooks,
+  événements planifiés…) : voir la [matrice de parité](../parity/gateway.md).
 - Pas d'envoi d'un event arbitraire, ni d'API publique sur les frames reçues ou envoyées, ni
   d'assertions Gateway.
 - Aucune limite de débit Gateway ni expiration de session dans le temps.

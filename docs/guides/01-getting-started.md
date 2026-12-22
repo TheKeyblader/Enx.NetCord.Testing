@@ -78,8 +78,8 @@ using Xunit;
 ```csharp
 await using var discord = FakeDiscord.Create();
 var guild = discord.Seed.Guild("Test");
-var alice = guild.Member("alice");              // ulong : l'ID de l'utilisateur
-var general = guild.TextChannel("general").Id;  // ulong : l'ID du salon
+var alice = guild.Member("alice");              // ulong: the ID of the user
+var general = guild.TextChannel("general").Id;  // ulong: the ID of the channel
 ```
 
 - `FakeDiscord.Create(FakeDiscordOptions? options = null)` crée un fake isolé ; `await using` le ferme.
@@ -296,7 +296,8 @@ la commande est *ad hoc* et seule sa structure est vérifiée. Le détail est da
   pourront réutiliser la configuration du `Program.cs` et cette duplication disparaîtra.
 - **Pas de serveur vocal** : `JoinVoiceChannelAsync` de NetCord lève `TimeoutException` ; utilisez
   `UpdateVoiceStateAsync` ([limites de la Gateway](03-gateway.md#limites-connues)).
-- **Gateway partielle** : les events d'emojis, de stickers et d'invitations ne sont pas encore envoyés.
+- **Gateway partielle** : beaucoup d'events ne sont pas encore envoyés (threads, emojis, stickers,
+  invitations, webhooks, événements planifiés…) : voir la [matrice de parité](../parity/gateway.md).
 - **REST partiel** : voir [`rest.md`](../parity/rest.md). Les quotas par bucket ne sont pas simulés
   (M6-02) ; un 429 ne se produit que si le test l'injecte.
 
