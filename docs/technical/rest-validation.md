@@ -1070,12 +1070,12 @@ aujourd'hui. M4-REST-04A le rendra à l'ajout d'un emoji inconnu, où le handler
 | `€` (symbole qui n'est pas un emoji) accepté | limite connue | UR-140 |
 | `❤` et `❤️` : deux emojis | observé | UR-014 |
 | 403 `30010` et son message ; emoji déjà présent accepté | observé | UR-014 |
-| les super réactions comptent dans les 20 | hypothèse (seul le seed en pose) | UR-014 |
+| les super réactions comptent dans les 20 | hypothèse (seul le seed en pose, donc lui seul permet de l'atteindre) | UR-140 |
 | `DELETE` d'une réaction absente ⇒ 204 | observé | UR-014 |
 | `user_id` inconnu au `DELETE …/{user_id}` ⇒ 204 | hypothèse (non observé) | UR-140 |
 | deux erreurs pour `type=2` | observé | UR-014 |
 | deux erreurs pour une valeur négative | extrapolé de `type=2` | MP-UR014B |
-| ordre `10014` avant salon et message | démenti ; fake non aligné : PAR-ERR-03C | UR-014 |
+| ordre `10014` avant salon et message | démenti (observé) pour le `PUT` ; extrapolé au `GET` et aux `DELETE` ; fake non aligné : PAR-ERR-03C | UR-014 ; MP-UR014B |
 
 ## Observé, extrapolé, à confirmer
 

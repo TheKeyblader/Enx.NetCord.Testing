@@ -85,7 +85,7 @@ internal static class ReactionValidators
 
     /// <summary>Validates the route of <c>DELETE …/reactions/{emoji_name}/{user_id}</c>.</summary>
     /// <param name="request">The request.</param>
-    /// <returns>A <see cref="ReactionUserRoute"/> payload, <c>50035</c> or <c>10014</c>.</returns>
+    /// <returns>A <see cref="ReactionUserRoute"/> payload, <c>50035</c> or 404 <c>10014</c>.</returns>
     public static RestValidation ValidateUserRoute(FakeRestRequest request)
     {
         var errors = new FormErrors();
@@ -104,7 +104,7 @@ internal static class ReactionValidators
 
     /// <summary>Validates the route and the query (<c>type</c>, <c>after</c>, <c>limit</c>) of <c>GET …/reactions/{emoji_name}</c>.</summary>
     /// <param name="request">The request.</param>
-    /// <returns>A <see cref="ReactionListQuery"/> payload, <c>50035</c> or <c>10014</c>.</returns>
+    /// <returns>A <see cref="ReactionListQuery"/> payload, <c>50035</c> or 404 <c>10014</c>.</returns>
     public static RestValidation ValidateList(FakeRestRequest request)
     {
         var errors = new FormErrors();

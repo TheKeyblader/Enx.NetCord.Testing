@@ -152,8 +152,8 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Removes every reaction of a message. A message without reactions succeeds and commits nothing (no emoji is named, so
-    /// there is nothing to be unknown).
+    /// Removes every reaction of a message. A message without reactions succeeds and commits nothing (observed on Discord,
+    /// UR-014).
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
