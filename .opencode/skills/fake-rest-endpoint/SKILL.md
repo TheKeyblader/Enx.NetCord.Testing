@@ -248,6 +248,11 @@ champs et ordre : [`rest-validation.md`](../../../docs/technical/rest-validation
 
 **Gestes de tiers par le seed** (amendements 04F, 04G et 04N de l'ADR 0004)
 
+- Un geste que le bot ne peut pas faire (retirer un membre, épingler au nom d'un autre) est une méthode de
+  poignée qui appelle **l'opération d'état de la route** avec `StateCaller.Fixture`, via un helper de
+  `SeedGuard` (`RemoveMember`, `PinMessage`) : pas de requête REST, rien dans `Recorded.Requests`, les mêmes
+  faits que la route. Un refus d'état devient une `InvalidOperationException` décrite par `SeedGuard.Describe` ;
+  un `StateFailureKind` que le seed rencontre pour la première fois reçoit son message dans `Describe`.
 - **Un tiers en vocal** : `voice.Join(userId, new() { SelfMute = true })`, `voice.Leave(userId)`,
   `guild.SetMemberMute` et `SetMemberDeaf` (membre **en vocal**), jamais `State.SetVoiceState(StateCaller.Fixture, …)` ;
   celui-ci ne reste que pour les tests de l'opération elle-même (guilde inconnue, autre session). Le bot entre en vocal
@@ -257,12 +262,6 @@ champs et ordre : [`rest-validation.md`](../../../docs/technical/rest-validation
   salon (`JoinVoiceChannel`), le seed ne la lit pas avant.
 - Un refus dont le message dépend du geste (`UserNotConnectedToVoice` : bot hors vocal, départ d'un autre salon, mute hors
   vocal) se traduit dans chaque méthode de `SeedGuard`, sur `Failure.Kind`, avant `Unwrap`.
-
-- Un geste que le bot ne peut pas faire (retirer un membre, épingler au nom d'un autre) est une méthode de
-  poignée qui appelle **l'opération d'état de la route** avec `StateCaller.Fixture`, via un helper de
-  `SeedGuard` (`RemoveMember`, `PinMessage`) : pas de requête REST, rien dans `Recorded.Requests`, les mêmes
-  faits que la route. Un refus d'état devient une `InvalidOperationException` décrite par `SeedGuard.Describe` ;
-  un `StateFailureKind` que le seed rencontre pour la première fois reçoit son message dans `Describe`.
 - Dans un salon (poignées de messages : texte, voix, DM), les gestes d'un autre utilisateur sont `Reaction`, `Pin`,
   `Typing`, `EditMessage`, `DeleteMessage` et `RemoveReaction` ; un nouveau geste s'ajoute aux **trois** poignées.
   Un geste qui écrit au nom d'un utilisateur passe par `UnwrapInChannel` (message propre au salon privé sans le bot).

@@ -275,10 +275,11 @@ public sealed class SeededGuild
     /// <summary>Removes a member from the guild, as a departure or a kick by a moderator other than the bot, and returns the same user ID.</summary>
     /// <remarks>
     /// The membership goes with its roles, nickname and timeout; the user, their messages and reactions stay, and no ban is
-    /// created. A member in voice leaves the channel first. The state publishes the same change as <c>DELETE /guilds/{guild_id}/members/{user_id}</c>, with no REST
-    /// request. The fake's bot can be removed too: <c>guild.RemoveMember(discord.ApplicationId)</c> makes the guild
-    /// invisible to it until <see cref="Member(ulong, SeededMemberOptions?)"/> adds it back, and ends the installation of the
-    /// application in the guild (see <see cref="InstallApplication"/>). The guild owner cannot be removed.
+    /// created. A member in voice leaves the channel first. The state publishes the same change as
+    /// <c>DELETE /guilds/{guild_id}/members/{user_id}</c>, with no REST request. The fake's bot can be removed too:
+    /// <c>guild.RemoveMember(discord.ApplicationId)</c> makes the guild invisible to it until
+    /// <see cref="Member(ulong, SeededMemberOptions?)"/> adds it back, and ends the installation of the application in the
+    /// guild (see <see cref="InstallApplication"/>). The guild owner cannot be removed.
     /// </remarks>
     /// <param name="userId">The ID of a member of the guild, other than its owner.</param>
     /// <returns><paramref name="userId"/>.</returns>

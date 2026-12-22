@@ -2044,9 +2044,9 @@ retrait d'un destinataire, la fermeture d'un salon privé sans le bot, l'option 
 seedé, une cible ajoutée par `EditMessage` ; d'un
 membre, `mute` et `deaf` à la création, l'avatar et la bannière de guilde, `flags`, `pending`, `premium_since`, une raison
 d'audit et un instant de timeout explicite ; en vocal, la caméra et le partage d'écran, un `session_id` choisi,
-`VOICE_SERVER_UPDATE` et le statut d'un salon vocal. L'amendement 04G écarte aussi : renommer ou supprimer un emoji ou un sticker, modifier ou
-supprimer un salon, un rôle ou la guilde, vider l'ensemble des réactions ou des messages, le profil d'un tiers, et pour
-`EditMessage` un acteur ou d'autres champs que le contenu.
+`VOICE_SERVER_UPDATE` et le statut d'un salon vocal. L'amendement 04G écarte aussi : renommer ou supprimer un emoji ou un
+sticker, modifier ou supprimer un salon, un rôle ou la guilde, vider l'ensemble des réactions ou des messages, le profil
+d'un tiers, et pour `EditMessage` un acteur ou d'autres champs que le contenu.
 
 ### Composants d'un message seedé
 

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using Enx.NetCord.Testing.State;
 using Enx.NetCord.Testing.Tests.State;
+using NetCord;
 using NetCord.Gateway;
 using NetCord.Rest;
 using Xunit;
@@ -255,11 +256,60 @@ public sealed class SeedVoiceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SetMemberMuteOrDeaf_MemberOutOfVoice_Throws(bool deaf)
+    public async Task SetMemberMuteOrDeaf_BotInVoice_SendsTheMemberThenTheVoiceStateKeepingItsSessionAndSelfFlags(bool deaf)
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
-        var alice = guild.Member("alice");
+        var lounge = guild.VoiceChannel("lounge");
+        var bot = discord.ApplicationId;
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildVoiceStates });
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        await client.UpdateVoiceStateAsync(new(guild.Id, lounge.Id) { SelfMute = true }, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+        var events = new ConcurrentQueue<object>();
+        client.GuildUserUpdate += user =>
+        {
+            events.Enqueue(user);
+            return default;
+        };
+        client.VoiceStateUpdate += state =>
+        {
+            events.Enqueue(state);
+            return default;
+        };
+        Action<bool> set = deaf ? value => guild.SetMemberDeaf(bot, value) : value => guild.SetMemberMute(bot, value);
+
+        set(true);
+        set(true);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Collection(
+            events,
+            first =>
+            {
+                var member = Assert.IsType<GuildUser>(first, exactMatch: false);
+                Assert.Equal((bot, !deaf, deaf), (member.Id, member.Muted, member.Deafened));
+            },
+            second =>
+            {
+                var voice = Assert.IsType<VoiceState>(second);
+                Assert.Equal((bot, (ulong?)lounge.Id, client.SessionId), (voice.UserId, voice.ChannelId, voice.SessionId));
+                Assert.Equal((!deaf, deaf, true, false), (voice.IsMuted, voice.IsDeafened, voice.IsSelfMuted, voice.IsSelfDeafened));
+            });
+        Assert.Empty(discord.Recorded.Requests);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task SetMemberMuteOrDeaf_UserOutOfVoice_Throws(bool deaf, bool bot)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = bot ? discord.ApplicationId : guild.Member("alice");
         using var subscription = discord.State.SubscribeGateway();
 
         // false as much as true: the rule of the PATCH route (hypothesis, UR-145).
