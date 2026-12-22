@@ -122,10 +122,9 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
   et `MESSAGE_CONTENT` dans les dispatchs de messages (M3-04) ; traduction des faits en dispatchs
   (`Gateway/Dispatch/`) pour les salons, messages, réactions, pins, saisie, utilisateur, guilde, membres,
   rôles, bans et permissions de commandes ; `INTERACTION_CREATE` (M3-08) ; journal interne des frames
-  (M3-01B).
+  (M3-01B) ; protocole de session aligné sur l'amendement 09C (PAR-GW-06).
 - À implémenter : `MESSAGE_CONTENT` dans les réponses REST de messages (M3-04B), commandes de test
-  (M3-05), emojis, stickers et invitations (M3-03E, M3-03F), exposition du journal des frames (M3-10),
-  alignement du protocole sur l'amendement 09C (PAR-GW-06).
+  (M3-05), emojis, stickers et invitations (M3-03E, M3-03F), exposition du journal des frames (M3-10).
 
 ### Interactions
 
@@ -155,11 +154,12 @@ une photographie détachée (réponse, followups, modal, choix, refus), avec `Ge
 (`ApplicationCommandServiceManager`) et exécute les interactions contre les services du test,
 sans second modèle d'interaction : il compose l'API publique du cœur.
 
-- Décision : [ADR 0008](adr/0008-services-harness.md) et son amendement 08B (proposé, à implémenter,
+- Décision : [ADR 0008](adr/0008-services-harness.md) et son amendement 08B (proposé, livré par
   M3-09 : client connecté, commandes texte, interactions par dispatch).
 - Détail : [`services.md`](technical/services.md). Livré : commandes d'application (M2-08),
   composants et modals (M2-09), assertions sur `ServiceExecutionResult` (amendement 12C de
-  l'[ADR 0012](adr/0012-agnostic-assertions.md), M2-14E). À implémenter : M3-09.
+  l'[ADR 0012](adr/0012-agnostic-assertions.md), M2-14E), client connecté, commandes texte et
+  interactions par dispatch (amendement 08B, M3-09).
 
 ### Hosting (package dédié)
 
