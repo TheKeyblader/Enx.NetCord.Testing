@@ -394,6 +394,6 @@ Assert.Equal(50001, (await Assert.ThrowsAsync<RestException>(() => rest.GetChann
 - Se lisent avec cet amendement : le § 3 (`withBot: false` rejeté), le § 4 (« Aucune règle d'accès nouvelle »), « Conséquences »,
   et « Unité atomique » de l'[ADR 0003](0003-state-model-and-concurrency.md), dont le § 2 ci-dessus est une exception : un fait
   numéroté peut ne pas être notifié.
-- Parité : aucune ligne promue. Consignes : [`state.md`](../technical/state.md) et [`interactions.md`](../technical/interactions.md),
-  « À implémenter (M2-13G) » ; M2-13G est un lot en trois parties sur une branche (rest-implementer, interactions-implementer, puis
+- Parité : aucune ligne promue. Détail : [`state.md`](../technical/state.md) et [`interactions.md`](../technical/interactions.md),
+  « Salon privé sans le bot » ; M2-13G est un lot en trois parties sur une branche (rest-implementer, interactions-implementer, puis
   gateway-implementer pour les notes Gateway). Points utilisateur : UR-138 (forme de l'API), UR-139 (test manuel).

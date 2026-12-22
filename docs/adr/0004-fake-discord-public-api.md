@@ -1089,7 +1089,7 @@ async Task SeedMember_BornWithARoleThenModerated_ReachesTheConnectedBot()
 ### Conséquences
 
 - Un type public et trois méthodes ; `Member` gagne un paramètre facultatif. Aucun fait nouveau ; parité : aucune ligne promue
-  ni exclue. Consignes : [`state.md`](../technical/state.md), « À implémenter (M1-06D) ». Tâche : M1-06D (rest-implementer).
+  ni exclue. Détail : [`state.md`](../technical/state.md), « Rôles, pseudo et timeout d'un membre ». Tâche : M1-06D (rest-implementer).
 
 ---
 
@@ -1187,8 +1187,8 @@ Assert.Equal(50001, (await Assert.ThrowsAsync<RestException>(() => rest.GetChann
 - Une méthode publique, aucun type. État : un booléen par guilde et un fait interne sans dispatch ; rien ne change dans `Gateway/`.
   Sans appel à `InstallApplication()`, aucun comportement livré ne change, hors le texte de quatre refus locaux.
 - Parité : `field:authorizing_integration_owners`, `field:app_permissions`, `field:resolved`, `field:channel`, notes des routes de
-  commandes de guilde et de `50001`. Consignes : [`state.md`](../technical/state.md) et
-  [`interactions.md`](../technical/interactions.md), « À implémenter (M2-13F) ». Tâche : M2-13F, un lot en deux parties
+  commandes de guilde et de `50001`. Détail : [`state.md`](../technical/state.md) et
+  [`interactions.md`](../technical/interactions.md), « Application installée sans utilisateur bot ». Tâche : M2-13F, un lot en deux parties
   (rest-implementer, puis interactions-implementer). Points utilisateur : UR-134 (forme de l'API), UR-135 (test manuel).
 
 ---

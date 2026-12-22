@@ -629,5 +629,5 @@ await discord.Interactions.Button("join", bob, game.Response!.Id)             //
   la guilde, ADR 0004 : M2-13C) ; salon privé **sans le bot** (invariant 2 de l'ADR 0014 : M2-13D ;
   d'ici là, le contexte 2 se teste dans un group DM seedé) ; éphémère forcé sans `USE_EXTERNAL_APPS` (M2-13E).
 - Parité : `field:authorizing_integration_owners`, `field:dm-context`, `field:app_permissions`,
-  `rule:followups`, `interaction:2/*`, `40094`. Tâche : M2-13B. Détail : [`interactions.md`](../technical/interactions.md)
-  et [`state.md`](../technical/state.md), « À implémenter (M2-13B) ».
+  `rule:followups`, `interaction:2/*`, `40094`. Tâche : M2-13B. Détail : [`interactions.md`](../technical/interactions.md),
+  « Installation par l'utilisateur », et [`state.md`](../technical/state.md), « Installations d'une interaction ».
