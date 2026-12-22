@@ -307,7 +307,7 @@ public sealed class GatewayCommandTests
         connection.Abort();
         using var next = provider.CreateConnection();
         await next.OpenAsync(GatewayTestSupport.DefaultUri, Ct);
-        Assert.NotNull(provider.ReconnectCause);
+        Assert.NotNull(provider.ExpectedReconnect);
 
         await next.CloseAsync(1000, null, Ct);
 

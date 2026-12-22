@@ -183,20 +183,66 @@ internal sealed class FakeGatewayServer
         // The client reconnects because of what it read only: NetCord disposes a connection whose close it has read, and aborts one on which it
         // read a Reconnect. If it leaves that connection otherwise, no reconnection will come. NetCord closes a connection only to stop: a close
         // forgets the expected reconnection even from a later connection, opened but not bound yet (a Connect handler that closes the client).
+        // So does any end of the last connection NetCord opened before it stopped trying (EndReconnect).
         var provider = connection.Provider;
-        var ownsExpectation = provider.ReconnectAfterConnection == connection.Number;
-        var stops = end switch
+        if (provider.ExpectedReconnect is { } expected)
         {
-            ClientEnd.Closed => true,
-            ClientEnd.Aborted => ownsExpectation && !connection.ReconnectDelivered,
-            _ => ownsExpectation && !connection.CloseDelivered,
-        };
-        if (stops)
-        {
-            provider.ClearReconnect();
+            var ownsExpectation = expected.AfterConnection == connection.Number;
+            var stops = ReferenceEquals(expected.LastAttempt, connection) || end switch
+            {
+                ClientEnd.Closed => true,
+                ClientEnd.Aborted => ownsExpectation && !connection.ReconnectDelivered,
+                _ => ownsExpectation && !connection.CloseDelivered,
+            };
+            if (stops)
+            {
+                provider.ClearReconnect();
+            }
         }
 
         SignalUnderLock();
+    }
+
+    /// <summary>
+    /// Notes that NetCord starts to reconnect: <see cref="ImmediateReconnectStrategy"/> calls it when NetCord enumerates the delays, on NetCord's
+    /// thread, without any lock.
+    /// </summary>
+    /// <param name="provider">The provider of the client.</param>
+    /// <returns>
+    /// The reconnection the attempt answers. <see langword="null"/> when none is due, or when the client still holds the connection that caused it:
+    /// that one was opened after a restart of the client, and another attempt will answer it.
+    /// </returns>
+    internal ExpectedReconnect? BeginReconnect(FakeWebSocketConnectionProvider provider)
+    {
+        lock (Gate)
+        {
+            return provider.ExpectedReconnect is { } expected && !_connections.Exists(c => c.Number == expected.AfterConnection) ? expected : null;
+        }
+    }
+
+    /// <summary>
+    /// Notes that NetCord stops trying to reconnect. Without open connection, nothing will come: the client was closed meanwhile, or the attempt
+    /// failed. An open one not bound yet is still awaited: the expectation lasts until it is bound or the client leaves it. An expectation born
+    /// since <see cref="BeginReconnect"/> belongs to another attempt and is left alone.
+    /// </summary>
+    /// <param name="provider">The provider of the client.</param>
+    /// <param name="expected">The reconnection the attempt answered.</param>
+    internal void EndReconnect(FakeWebSocketConnectionProvider provider, ExpectedReconnect expected)
+    {
+        lock (Gate)
+        {
+            if (!ReferenceEquals(provider.ExpectedReconnect, expected))
+            {
+                return;
+            }
+
+            expected.LastAttempt = _connections.FindLast(c => ReferenceEquals(c.Provider, provider));
+            if (expected.LastAttempt is null)
+            {
+                provider.ClearReconnect();
+                SignalUnderLock();
+            }
+        }
     }
 
     // ----- Messages from the client ---------------------------------------------------------
@@ -1026,9 +1072,9 @@ internal sealed class FakeGatewayServer
         // 5. No reconnection due.
         foreach (var provider in _providers)
         {
-            if (provider.ReconnectCause is { } cause)
+            if (provider.ExpectedReconnect is { } expected)
             {
-                reasons.Add($"reconnection expected after {cause} on connection #{provider.ReconnectAfterConnection}");
+                reasons.Add($"reconnection expected after {expected.Cause} on connection #{expected.AfterConnection}");
             }
         }
 
