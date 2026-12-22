@@ -199,7 +199,8 @@ vide.)
 ### La règle : un `FlushAsync` entre deux commandes
 
 Les commandes rendent la main **sans attendre le client**. Appelez `FlushAsync` (ou
-`WaitForReadyAsync`) après chacune, avant d'asserter et avant la suivante. Sinon la seconde peut ne
+`WaitForReadyAsync`) après chacune, avant d'asserter et avant la suivante (exception :
+[`Dispatch`](#envoyer-un-event-à-la-main-avec-dispatch)). Sinon la seconde peut ne
 trouver aucune session prête (`InvalidOperationException`). Après une commande, appelez `FlushAsync`
 avant de libérer le client, ou fermez-le (`CloseAsync`).
 
@@ -283,7 +284,7 @@ Ce que `Dispatch` **refuse** :
 | Cas | Exception |
 | --- | --- |
 | `eventName` ou `dataJson` nul | `ArgumentNullException` |
-| `eventName` vide, `READY` ou `RESUMED` | `ArgumentException` |
+| `eventName` vide ou blanc, `READY` ou `RESUMED` | `ArgumentException` |
 | `dataJson` qui n'est pas un objet JSON valide, ou de plus de 63 niveaux | `ArgumentException` |
 | aucun client avec une session sur le shard visé | `InvalidOperationException` |
 | fake libéré | `ObjectDisposedException` |
@@ -295,7 +296,9 @@ Après `InvalidateSession`, ou un `Disconnect` en 4005, 4007 ou 4009, appelez `F
 
 - **Pas de serveur vocal** : le fake n'envoie jamais `VOICE_SERVER_UPDATE` de lui-même.
   `GatewayClient.JoinVoiceChannelAsync` place le bot dans le salon puis lève `TimeoutException`
-  (5 secondes réelles par défaut). Utilisez `UpdateVoiceStateAsync` :
+  (5 secondes réelles par défaut), sauf si le test envoie `VOICE_SERVER_UPDATE` par
+  [`Dispatch`](#envoyer-un-event-à-la-main-avec-dispatch) après l'appel ; le `VoiceClient` rendu n'a
+  alors aucun serveur où se connecter. Sans cela, utilisez `UpdateVoiceStateAsync` :
 
   ```csharp
   var lounge = guild.VoiceChannel("lounge"); // before the client starts

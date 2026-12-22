@@ -299,8 +299,9 @@ la commande est *ad hoc* et seule sa structure est vérifiée. Le détail est da
   `SampleBotHarness` (pour les tests). Quand `Enx.NetCord.Testing.Hosting` existera (M5-03), les tests
   pourront réutiliser la configuration du `Program.cs` et cette duplication disparaîtra.
 - **Pas de serveur vocal** : le fake n'envoie jamais `VOICE_SERVER_UPDATE` de lui-même, donc
-  `JoinVoiceChannelAsync` de NetCord lève `TimeoutException` ; utilisez `UpdateVoiceStateAsync`
-  ([limites de la Gateway](03-gateway.md#limites-connues)).
+  `JoinVoiceChannelAsync` de NetCord lève `TimeoutException`, sauf si le test envoie cet event par
+  `Dispatch` après l'appel (le `VoiceClient` rendu n'a alors aucun serveur où se connecter) ; sinon,
+  utilisez `UpdateVoiceStateAsync` ([limites de la Gateway](03-gateway.md#limites-connues)).
 - **Gateway partielle** : beaucoup d'events ne sont pas encore envoyés (threads, emojis, stickers,
   invitations, webhooks, événements planifiés…) : voir la [matrice de parité](../parity/gateway.md).
   Un test peut en écrire un lui-même avec
