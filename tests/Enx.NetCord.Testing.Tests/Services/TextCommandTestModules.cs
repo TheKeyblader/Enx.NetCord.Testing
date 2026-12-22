@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using NetCord;
 using NetCord.Gateway;
 using NetCord.Rest;
@@ -100,6 +101,14 @@ public sealed class GateServiceProvider(TestGate gate) : IServiceProvider
     public object? GetService(Type serviceType) => serviceType == typeof(TestGate) ? gate : null;
 }
 
+/// <summary>A provider whose scope cannot be created.</summary>
+public sealed class ThrowingScopeProvider(string failure) : IServiceProvider, IServiceScopeFactory
+{
+    public object? GetService(Type serviceType) => serviceType == typeof(IServiceScopeFactory) ? this : null;
+
+    public IServiceScope CreateScope() => throw new InvalidOperationException(failure);
+}
+
 /// <summary>A text command that suspends on something else than the fake, then answers.</summary>
 public sealed class GatedTextModule(TestGate gate) : CommandModule<CommandContext>
 {
@@ -118,7 +127,7 @@ public sealed class GatedTextModule(TestGate gate) : CommandModule<CommandContex
     }
 }
 
-/// <summary>A slash command that suspends on something else than the fake, then answers.</summary>
+/// <summary>Slash commands that suspend on something else than the fake, then answer or throw.</summary>
 public sealed class GatedSlashModule(TestGate gate) : ApplicationCommandModule<SlashCommandContext>
 {
     [SlashCommand("wait", "Suspends, then answers")]
@@ -126,6 +135,13 @@ public sealed class GatedSlashModule(TestGate gate) : ApplicationCommandModule<S
     {
         await gate.PassAsync();
         return "waited";
+    }
+
+    [SlashCommand("waitboom", "Suspends, then throws")]
+    public async Task WaitThenThrow()
+    {
+        await gate.PassAsync();
+        throw new InvalidOperationException(SlashModule.ModuleFailure);
     }
 }
 

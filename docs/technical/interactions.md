@@ -402,7 +402,9 @@ rien à redéclarer). `FakeDiscordInteractions.DispatchAsync`, dans l'ordre :
    options…) ne se voient qu'à la création, donc **après** l'absence de session ;
 4. `request.Create(state, InteractionDelivery.Gateway)`, un commit ; pas `Materialize` : la pompe sérialise le
    payload depuis le fait ;
-5. `Gateway.FlushAsync(cancellationToken)`, puis `TakeResult`.
+5. `Gateway.FlushAsync(cancellationToken)` ; son échec l'emporte, même si l'exception d'un handler est déjà gardée ;
+6. `TakeResult(…, out faults)` lit l'état et les exceptions des handlers en une prise de verrou, puis `ThrowHandlerFaults`
+   relance celles-ci (« Exceptions des handlers ») ; sans exception, la photographie est rendue.
 
 Conséquences (testées, sauf mention « non testé ») :
 
@@ -416,8 +418,7 @@ Conséquences (testées, sauf mention « non testé ») :
 - **Handler qui se suspend** (`Task.Delay`, E/S, signal) : NetCord reprend sa lecture dès la première suspension, la
   barrière n'attend pas la suite. La photographie montre ce qui est fait à cet instant (par exemple un `defer`) ;
   `WaitForAsync(result.InteractionId, …)` attend le reste. Un handler qui n'attend que le fake est terminé.
-- **Exception d'un handler** : NetCord l'attrape (`WebSocketClient.InvokeEventAsync`) et l'écrit dans
-  `GatewayClientConfiguration.Logger` ; elle ne sort pas de `DispatchAsync`, contrairement à la voie directe.
+- **Exception d'un handler** : relancée, comme par la voie directe (« Exceptions des handlers »).
 - **Plusieurs sessions prêtes du même shard** : toutes reçoivent l'interaction ; la première réponse acceptée gagne,
   les autres reçoivent `40060` et figurent dans `RejectedCallbacks`.
 - **Sans handler** : résultat sans réponse, aucune erreur (non testé).
@@ -427,7 +428,41 @@ Conséquences (testées, sauf mention « non testé ») :
 - **Appel depuis un handler : non pris en charge.** Bloquer dessus (`.Result`, `.Wait()`) avant la
   première suspension du handler ne rend jamais la main, sauf annulation du jeton : NetCord exécute cette partie dans sa
   boucle de lecture et ne lit plus rien (comme `FlushAsync`, [`gateway.md`](gateway.md) ; non testé ici). L'attendre (`await`) ne bloque pas, mais suspend le handler, que le dispatch englobant n'attend plus. Le
-  fake ne le refuse pas : rien dans les seams de NetCord ne dit qu'un appel vient d'un handler ; la XML doc l'interdit.
+  fake ne le refuse pas ; la XML doc l'interdit.
+
+### Exceptions des handlers
+
+Décision : [amendement 09D de l'ADR 0009](../adr/0009-gateway-fake.md#amendement-09d--lexception-dun-handler-dinteraction-signalée-au-test)
+(forme à valider : UR-155 ; autres events : UR-156). NetCord attrape l'exception d'un handler et la journalise ; le journal
+que le fake donne au client la garde avec l'interaction que traite le flot ([`gateway.md`](gateway.md), « Marque de flot » et
+« Journal du client » ; [`state.md`](state.md), « Exceptions des handlers »). `FakeDiscordInteractions` ne lit que
+`InteractionOutcomeSnapshot.HandlerFaults`, par `TakeResult(…, out faults)`.
+
+`ThrowHandlerFaults(interactionId, faults)` : aucune ⇒ rien ; une ⇒ `ExceptionDispatchInfo.Throw()`, même instance et pile
+conservée ; plusieurs ⇒ `AggregateException`, tri stable par numéro de session (l'ordre d'arrivée départage), message
+« Several handlers threw while handling the interaction {id}. » (`AggregateException.Message` y ajoute celui de chaque
+exception).
+
+| Appel | Exception gardée |
+| --- | --- |
+| `DispatchAsync` | relancée une fois la Gateway au repos ; la photographie n'est pas rendue. Ce que le bot a envoyé avant reste dans l'état et le journal : `GetResult(id)`, dont seul le handler connaît l'ID |
+| `WaitForAsync` | relancée à chaque tour **avant** `condition` : une attente en cours est réveillée, une attente posée après coup lève aussitôt, même si la condition tient |
+| `GetResult`, `ExecuteAsync`, `FlushAsync`, `DisposeAsync`, `DispatchAsync` d'une autre interaction | jamais relancée |
+
+- **Vue par `DispatchAsync`** : l'exception levée avant la première vraie suspension du handler, journalisée avant que le client
+  relise, donc avant le repos.
+- **Tardive, vue par `WaitForAsync`** : handler qui se suspend, puis lève ; handler qui lève derrière un handler **inscrit
+  avant lui** sur le même client et encore suspendu (NetCord attend leurs tâches dans l'ordre, `HandleTasksAsync` ; un
+  délégué non asynchrone qui lève à l'appel est, lui, journalisé sur-le-champ) ; handler qui ferme son propre client, dont la
+  barrière n'attend plus rien. Sans `WaitForAsync`, elle ne va qu'au journal de l'appelant.
+- **Close mis en file devant une interaction non lue** : la faute porte la session d'origine ; `DispatchAsync` la relance après
+  la reprise.
+- **Non signalés** : l'exception d'un handler né d'une autre frame (le `MESSAGE_CREATE` de la réponse du bot), un
+  `Gateway.Dispatch("INTERACTION_CREATE", …)`, un travail lancé sans être attendu, un flot coupé par
+  `ExecutionContext.SuppressFlow()`.
+
+Tests : `InteractionDispatchAsyncTests` (relance) et `Gateway/InteractionHandlerFaultTests` (attribution) ; harnais
+connecté : [`services.md`](services.md), « Interaction par dispatch ».
 
 ### Transport `Gateway`
 
@@ -706,8 +741,8 @@ enveloppé dans un `RestMessage` qui garde le client du fake. Les choix devienne
 - `GetResult(id)` : `InvalidOperationException` pour un ID inconnu, `ObjectDisposedException`
   après la fermeture.
 - `WaitForAsync(id, condition, ct)` : vérifie l'ID, puis boucle : `TakeResult(…, out changed, out
-  attached)`, condition (hors tout verrou du fake), puis attente du premier de `changed`, `attached`
-  ou de l'annulation.
+  attached, out faults)`, `ThrowHandlerFaults` (« Exceptions des handlers »), condition (hors tout verrou
+  du fake), puis attente du premier de `changed`, `attached` ou de l'annulation.
   L'attente passe par un relais `TaskCompletionSource(RunContinuationsAsynchronously)`
   (`WaitForSignalAsync`) : ni un changement, ni la fermeture du fake, ni l'annulation du test
   n'exécutent la suite de l'attente sur leur fil. `_disposal` (jamais disposé) est annulé par
@@ -716,7 +751,8 @@ enveloppé dans un `RestMessage` qui garde le client du fake. Les choix devienne
   (`NewInteractionObservation`, `RunContinuationsAsynchronously`, fabrique unique). Il est remplacé
   puis complété par `SignalInteractionsObservedUnderLock`, sous le verrou ; la photographie
   suivante arme le neuf. Appelants : `RespondToInteraction` (dès que l'interaction existe),
-  `RecordInteractionCallbackRefusal`, `RemoveChannelUnderLock`, et `Publish` pour un fait sur un
+  `RecordInteractionCallbackRefusal`, `RecordInteractionHandlerFault` (exception d'un handler),
+  `RemoveChannelUnderLock`, et `Publish` pour un fait sur un
   message d'interaction (`ConcernsInteractionMessageUnderLock` : création, édition (pin compris),
   suppression, suppression en lot, réactions). Un waiter réveillé reprend le verrou pour sa
   photographie : il voit un commit entier. Un signal par fake réveille aussi pour une autre
@@ -805,183 +841,8 @@ Aucun ne change une décision.
 | `attachment://nom` sans pièce de ce nom laissé tel quel dans une réponse, un followup ou une édition | décision du fake | UR-107 |
 | `attachment_size_limit` = 20 Mio | `reference.mdx` (maximum des limites ; Nitro et boost non modélisés) | — |
 
-## À implémenter (M3-08C) : exception d'un handler signalée par `DispatchAsync`
-
-Décision : [amendement 09D de l'ADR 0009](../adr/0009-gateway-fake.md#amendement-09d--lexception-dun-handler-dinteraction-signalée-au-test)
-(UR-130 ; forme à valider : UR-155 ; autres events : UR-156). Un lot en deux parties sur une branche : la partie
-« Gateway » (`gateway-implementer`), puis la partie « Interactions » (`interactions-implementer`). **Chaque partie
-compile et passe ses tests seule** : la première livre l'enregistrement et la lecture des fautes dans l'état, la
-seconde ce qui les relance. Chaque partie reporte ce qu'elle livre dans son fichier ([`gateway.md`](gateway.md),
-« Fabriques » et « Connexion en mémoire » ; [`state.md`](state.md), « Interactions dans l'état » ; ici, « Voie
-Gateway » et « Attentes » ; [`services.md`](services.md), « Interaction par dispatch ») et retire cette section.
-
-### Seam de NetCord (`netcord` @ `92e737c`)
-
-| Fait | Où | Ce que le fake en tire |
-| --- | --- | --- |
-| l'exception d'un handler est attrapée, à l'appel du délégué ou à l'attente de sa tâche, puis journalisée : `Log(LogLevel.Error, <nom du champ d'event>, exception, formatter)` | `WebSocketClient.InvokeEventAsync`, `HandleTasksAsync`, `LogEventHandlerException` | niveau et exception suffisent ; ni l'état (un nom de champ privé) ni le texte ne sont lus |
-| l'échec de NetCord à traiter un dispatch (lecture du payload comprise) est journalisé de même, avec le `JsonGatewayMessage` (type interne) en état | `GatewayClient.HandleMessageAsync` | signalé comme l'exception d'un handler |
-| `WebSocketClient.Log` avale ce que le journal lève et ne consulte pas `IsEnabled` | `WebSocketClient.Log` | le journal du fake n'ajoute aucune exception à celles du journal de l'appelant ; il reçoit tout, quel que soit `IsEnabled` |
-| `GatewayClientConfiguration.Logger` (`IGatewayLogger`, public) ; `ShardedGatewayClientConfiguration.LoggerFactory` (`Func<Shard?, IGatewayLogger?>`), appelée avec `null` pour le journal REST, avec le shard en **dernier** argument de la configuration d'un shard | `GatewayClientConfiguration.cs`, `ShardedGatewayClient.GetGatewayClientConfiguration` | point de branchement ; le provider du shard existe quand la fabrique du journal est appelée |
-| le client REST d'un client Gateway prend `RestClientConfiguration.Logger`, sinon `Logger as IRestLogger` | `RestClient.GetLogger` | à préserver : le journal du fake n'est pas un `IRestLogger` |
-| `ReadAsync` appelle `connection.ReceiveAsync` puis `HandleMessageReceived` (`async void`) dans le **même flot** ; chaque méthode asynchrone de la chaîne capture l'`ExecutionContext` à sa suspension | `WebSocketClient.ReadAsync`, `HandleMessageReceived` | une valeur `AsyncLocal` posée dans `ReceiveAsync` est vue par le handler et par la journalisation de son échec, même après une vraie suspension |
-| un event que le handler déclenche lui-même sur son client s'exécute dans **son** flot : `client.CloseAsync()` appelle les handlers `Close` avant de rendre la main | `WebSocketClient.CloseAsync`, `HandleClosed` | l'exception d'un tel handler est journalisée dans le flot de l'interaction : signalée avec elle (amendement 09D, point 2) |
-
-### Partie Gateway
-
-- **État** (`State/Interactions.cs`, `FakeDiscordState.Interactions.cs` ; l'écriture **et** la lecture, pour que cette
-  partie se teste seule) : `InteractionEntity` garde, dans l'ordre d'arrivée, ses
-  `InteractionHandlerFault(long SessionNumber, ExceptionDispatchInfo Exception)` (capturée à l'enregistrement).
-  `RecordInteractionHandlerFault(interactionId, sessionNumber, exception)` : sous le verrou ; interaction inconnue ou
-  fake fermé ⇒ rien, sans exception ; ajout, puis `SignalInteractionsObservedUnderLock()` ; **aucun** `StateChange`.
-  Une observation, comme les refus (amendement 07B, § 5) : aucun handler REST ni la Gateway ne la lisent, elle n'a
-  pas de borne. `GetInteractionOutcome(id, out changed)` rend les fautes dans `InteractionOutcomeSnapshot.HandlerFaults`,
-  sous la **même** prise de verrou que le signal qu'il arme (règle des sources de réveil, amendement 07C). Elles
-  n'entrent pas dans `InteractionResult` : aucun membre public.
-- **Origine portée par la frame** : `GatewayDispatch.InteractionId` (`ulong?`, `init`), posé par
-  `InteractionDispatches.CreateOf` depuis le fait `InteractionCreated`. `DispatchUnderLock(session, eventName, data,
-  interactionId = null)` le reçoit en **paramètre facultatif**, que seul `ProcessFactUnderLock` passe, et écrit dans le
-  `GatewayFrame` `InteractionId` et `SessionNumber = session.Number` (deux propriétés `init`, nulles pour toute autre
-  frame). La frame retenue par la session les garde : le rejeu d'un `RESUME` les porte (le handler s'exécute alors deux
-  fois : deux exceptions). Un dispatch brut de `Gateway.Dispatch` n'en a pas, même nommé `INTERACTION_CREATE`. Aucune
-  analyse du JSON.
-- **Marque de flot** (`Gateway/GatewayFlow.cs`, interne) : `static AsyncLocal<GatewayFlowMark?>` et
-  `GatewayFlowMark` (classe scellée, mutable : `Connection`, `SessionNumber` (`long?`), `InteractionId`
-  (`ulong?`)). `FakeWebSocketConnection.ReceiveAsync` pose une marque **neuve** en première instruction, avant le
-  verrou et avant toute exception, à **chaque** appel : la marque de la frame précédente ne survit pas dans la
-  boucle de lecture. La méthode doit rester **non asynchrone** (une méthode `async` rendrait sa valeur `AsyncLocal`
-  à l'appelant en sortant) : le dire en commentaire.
-- **Remplissage** : `TakeUnderLock` recopie `SessionNumber` et `InteractionId` **de la frame** dans la marque du lecteur
-  quand il rend le **dernier** fragment d'une frame texte (c'est cet appel dont le flot exécute
-  `HandleMessageReceived`) ; rien pour un fragment intermédiaire ni pour un close. Jamais `connection.Session` :
-  `CloseUnderLock` la met à `null` dès qu'un close est mis en file, alors que des frames restent à lire devant lui.
-  Lecture en attente : la marque est gardée avec `_pendingReceive` et remplie par `EnqueueUnderLock` **avant**
-  `TrySetResult`. Toujours sous `Gate`.
-- **Journal** (`Gateway/FakeGatewayLogger.cs`, `internal sealed class FakeGatewayLogger : IGatewayLogger`), un par
-  client, un par shard : journal de l'appelant (nul admis), état, provider du client.
-  - `Log<TState>` : `try { inner?.Log(logLevel, state, exception, formatter); } finally { Observe(logLevel, exception); }`.
-    L'appel est transmis **tel quel** et d'abord ; `formatter` n'est jamais appelé par le fake.
-  - `Observe` ne lève jamais. Il ne retient que : `exception` non nulle, `logLevel >= LogLevel.Error`, marque du flot
-    courant présente, `InteractionId` non nul, `Connection` du **même provider** (l'erreur d'un autre client
-    journalisée dans le flot d'un handler n'est pas celle de l'interaction). Alors
-    `State.RecordInteractionHandlerFault(mark.InteractionId, mark.SessionNumber, exception)`. Le nom de l'event n'est
-    pas regardé : l'exception d'un handler `Close` déclenché par le handler de l'interaction est retenue.
-  - `IsEnabled(logLevel)` : celui du journal de l'appelant, `false` sans lui.
-- **`GatewayClientFactory`** :
-  - `CreateConfiguration` : `Logger = new FakeGatewayLogger(configuration?.Logger, …, provider)` ; et, dans la
-    configuration REST de ce client, `Logger` = celui de la configuration REST de l'appelant, sinon
-    `configuration?.Logger as IRestLogger` (le repli que NetCord ferait sur le journal de l'appelant, que l'enveloppe
-    masquerait) ;
-  - `CreateShardedConfiguration` : `LoggerFactory = shard => shard is null ? factory?.Invoke(null) : new FakeGatewayLogger(factory?.Invoke(shard), …, providers.GetValueOrDefault(shard.Value.Id))`.
-    Pour `null`, le journal de l'appelant est rendu **nu** : NetCord n'en fait qu'un `as IRestLogger`, la configuration
-    REST du client shardé ne change donc pas. La fabrique de l'appelant est appelée autant de fois que sans le fake.
-  - `GatewayConfigurationTests` : la liste des propriétés ne change pas ; les assertions `Assert.Same(logger, …)` deviennent
-    « le journal de l'appelant reçoit chaque appel » et « `Rest` garde son journal ».
-- La configuration de l'appelant n'est pas modifiée, et rien ne dépend de `TState`, du texte ni du nom de l'event.
-
-### Partie Interactions
-
-Elle ne touche ni `State/` ni `Gateway/` : elle lit `InteractionOutcomeSnapshot.HandlerFaults`, livré par la partie Gateway.
-
-- **Relance** (`FakeDiscordInteractions.ThrowHandlerFaults(interactionId, faults)`) : aucune ⇒ rien ; une ⇒
-  `fault.Exception.Throw()` ; plusieurs ⇒ `AggregateException`, tri stable par `SessionNumber` (l'ordre d'arrivée
-  départage), message exact : « Several handlers threw while handling the interaction {id}. ».
-- **`DispatchAsync`**, étapes 5 et 6 de « Voie Gateway » :
-
-  | Étape | Issue |
-  | --- | --- |
-  | 5. `Gateway.FlushAsync` échoue | exception d'aujourd'hui (annulation, Gateway instable, fake fermé), **même** si une faute est déjà gardée |
-  | 6. lecture des fautes, puis photographie | faute(s) ⇒ `ThrowHandlerFaults`, la photographie n'est pas rendue ; sinon `TakeResult` |
-
-  Une exception levée avant la première vraie suspension est journalisée avant que le client revienne dans
-  `ReceiveAsync`, donc avant le repos : elle est vue à l'étape 6. Une exception : NetCord attend les tâches des
-  handlers d'un client dans l'ordre d'inscription (`HandleTasksAsync`) ; si un handler inscrit **avant** s'est
-  suspendu, la faute d'une tâche suivante n'est journalisée qu'à sa reprise, et devient tardive (`WaitForAsync`).
-  Un délégué non asynchrone qui lève à l'appel est journalisé sur-le-champ.
-- **`WaitForAsync`** (`WaitCoreAsync`) : à chaque tour, après la photographie et **avant** `condition(result)`,
-  `ThrowHandlerFaults`. Une faute enregistrée réveille l'attente par le signal de l'état (une source de plus dans
-  « Signal ») ; un appel fait après la faute lève aussitôt. `GetResult` et `ExecuteAsync` ne changent pas.
-- **Harnais Services** (`FakeDiscordServices.OnInteractionCreateAsync`, amendement 09D, point 5) : le handler note
-  l'issue dans son journal (`execution.SetResult`), **puis laisse sortir** l'exception de l'**exécution**, par
-  `ExceptionDispatchInfo.Throw()` : ce que `InScopeAsync` lève ou rend en `IExceptionResult` (module, précondition,
-  fabrique de contexte, scope). NetCord la journalise, le cœur la garde avec l'interaction comme celle de tout
-  handler. Ce que `Route` lève (« No service of the harness receives… », pas de contexte d'autocomplétion) **ne sort
-  pas** : une interaction destinée à un autre client du test ne doit pas échouer parce que le harnais ne la sert pas ;
-  ces refus restent dans le journal, que seul `bot.ExecuteAsync` lit. Les distinguer par le lieu où l'exception
-  naît (`Route` avant le `try` de l'exécution, ou une issue distincte), jamais par son message.
-  `OnMessageCreateAsync` ne change pas (autres events : point 6, UR-156).
-
-  | Appel du test, harnais connecté | Module qui lève avant toute suspension | Module qui lève après s'être suspendu |
-  | --- | --- | --- |
-  | `bot.ExecuteAsync(request)` | relancée par le `request.DispatchAsync` qu'il compose ; l'entrée du journal reste, non lue (comme à l'annulation) | `DispatchAsync` rend la photographie ; relancée par la lecture du journal (`WaitForOutcomeAsync`), comme aujourd'hui |
-  | `request.DispatchAsync(ct)` | relancée par `DispatchAsync` | relancée par `WaitForAsync(id, …)` |
-
-  Une seule relance par appel dans les quatre cas : `bot.ExecuteAsync` ne lit son journal que si `DispatchAsync` n'a
-  pas levé. La faute tardive d'un module déjà relancé par le journal reste gardée avec l'interaction ; seul un
-  `WaitForAsync` sur son ID la relancerait. Conséquences à écrire dans [`services.md`](services.md), « Interaction
-  par dispatch » (la phrase « son exception n'est relancée nulle part » disparaît) : le journal du client du harnais
-  (configuration de `ConnectGateway`) reçoit désormais l'exception du module au niveau `Error` ; la faute du handler
-  d'un autre client du test sort de `bot.ExecuteAsync` ; si cet autre client et le module lèvent tous deux,
-  `AggregateException`.
-
-### Cas à couvrir
-
-| Cas | Attendu |
-| --- | --- |
-| handler qui lève de façon synchrone, ou avant sa première suspension | `DispatchAsync` relance la même instance ; le journal de l'appelant l'a reçue une fois |
-| réponse envoyée, puis exception | relance ; `GetResult(id)` (ID capturé par le handler) montre la réponse, `Recorded` la requête |
-| handler qui se suspend (signal du test) puis lève | `DispatchAsync` rend la photographie ; `WaitForAsync` en cours est réveillée et relance ; un second `WaitForAsync` relance aussitôt ; `GetResult` ne lève pas |
-| deux handlers du même client : le premier se suspend, le second lève avant toute suspension | `DispatchAsync` rend la photographie ; la faute arrive à la reprise du premier, par `WaitForAsync` |
-| deux interactions dispatchées, les deux handlers suspendus, le second lève | seule l'attente de la seconde lève ; celle de la première se termine par sa condition |
-| deux handlers du même client lèvent ; deux clients, shardés ou non, lèvent | `AggregateException`, ordre des sessions puis d'arrivée |
-| handler d'un autre event (`MessageCreate`), né d'une autre frame, qui lève pendant un `DispatchAsync` | non signalé ; le journal de l'appelant le reçoit |
-| le handler de l'interaction appelle `client.CloseAsync()`, et un handler `Close` du même client lève | signalé avec l'interaction : l'event est déclenché dans le flot du handler |
-| close mis en file avant la lecture de la frame : le handler d'un event précédent est retenu par le test, `DispatchAsync` est lancé, puis `Gateway.Disconnect(4000)`, puis le handler est relâché ; le handler de l'interaction lève | signalé, avec le numéro de la session d'origine (porté par la frame : la connexion n'a plus de session) ; `DispatchAsync` relance après la reprise |
-| harnais Services connecté, module qui lève : `bot.ExecuteAsync` ; `request.DispatchAsync` lancé par le test ; module suspendu | les quatre cas du tableau « Harnais Services », une relance chacun |
-| harnais Services connecté sans service pour ce type, second client qui répond, `request.DispatchAsync` lancé par le test | photographie rendue : le refus de routage du harnais ne sort pas |
-| `Gateway.Dispatch("INTERACTION_CREATE", …)` dont le handler lève | non signalé |
-| client sans journal ; journal de l'appelant qui lève | signalé dans les deux cas |
-| journal de l'appelant : tous les appels (niveaux `Debug` compris), mêmes arguments ; `client.Rest` garde son journal (`ConsoleLogger`, `IGatewayLogger` et `IRestLogger`) | inchangé par rapport à un client hors fake |
-| annulation ou Gateway instable alors qu'une faute est gardée | exception de la barrière |
-| fake fermé pendant qu'un handler suspendu lève | rien ne lève hors du journal de l'appelant |
-| garde `PAR-SEAM-*` : NetCord journalise l'échec d'un handler suspendu dans le flot de sa frame | un test nommé pour la garde, qui échoue si la marque est absente ou d'une autre frame |
-
-Limites à écrire dans les XML docs : un travail lancé sans être attendu (`_ = Task.Run(…)`) et un flot coupé par
-`ExecutionContext.SuppressFlow()` ne sont pas vus ; une exception tardive sans `WaitForAsync` ne va qu'au journal de
-l'appelant ; le résultat d'un dispatch qui lève n'est pas rendu.
-
-### Tests, XML docs et textes à corriger
-
-- `Interactions/InteractionDispatchAsyncTests` : `DispatchAsync_HandlerThrows_TheClientLogsItAndTheResultHasNoResponse`
-  devient `DispatchAsync_HandlerThrows_RethrowsItAndTheClientStillLogsIt` ; un test par ligne du tableau
-  (`[Parity("harness:gateway-dispatch")]`). `Services/ConnectedHarnessTests` : relance unique du module dans les
-  quatre cas, refus de routage muet, faute d'un second client. Partie Gateway, seule : `Gateway/GatewayConfigurationTests`
-  (journal transmis, journal REST) et les cas d'attribution, lus dans `State.GetInteractionOutcome(id, out _).HandlerFaults`
-  (`DispatchAsync` ne relance pas encore : `…TheClientLogsItAndTheResultHasNoResponse` reste vert jusqu'à la seconde partie).
-- XML doc d'`InteractionRequest.DispatchAsync` : remplacer « An exception of a handler does not come out of this
-  method: NetCord catches it and writes it to the client's logger. » par « An exception thrown by a handler of a
-  connected client while it handles this interaction is rethrown unchanged once the Gateway is idle (an
-  AggregateException when several handlers threw); the client's logger still receives it, and what the bot sent
-  before throwing remains. A handler that throws after it really suspended is reported by
-  FakeDiscordInteractions.WaitForAsync instead. » ; ajouter l'`<exception cref="Exception">` de l'amendement.
-  `WaitForAsync` : même `<exception>` et « checked before the condition ». `CreateGatewayClient` et
-  `CreateShardedGatewayClient` : « the logger is wrapped: it still receives every call ». Harnais : le commentaire
-  « No exception leaves them: NetCord would only log it » ne vaut plus que pour `OnMessageCreateAsync` ; XML doc de
-  `ConnectGateway` : « the logger of the configuration receives the exception of a module ».
-- `docs/parity/interactions.md`, `harness:gateway-dispatch` : « son exception reste chez NetCord (journal du
-  client) » ⇒ relancée par `DispatchAsync`, tardive par `WaitForAsync`.
-- Skill `fake-interaction`, « Voie Gateway » : « Une assertion dans un handler ne fait pas échouer le test » ⇒ elle le
-  fait échouer à `DispatchAsync`.
-- Guides (`docs-writer`, tâche à part) : `03-gateway.md`, « Recevoir une interaction », la puce « Une exception d'un
-  handler **ne ressort pas** de `DispatchAsync`… » ⇒ « Une exception d'un handler **ressort** de `DispatchAsync`,
-  telle quelle ; ce que le handler a envoyé avant reste lisible. Si le handler s'est suspendu avant de lever, c'est
-  `WaitForAsync` qui la relance. » ; la phrase « garde la configuration de votre bot (intents, shard, cache,
-  logger…) » reste vraie (le logger reçoit tout). `01-getting-started.md`, « Sans `NetCord.Services` » : une phrase,
-  « une exception du handler fait échouer `DispatchAsync` ».
-
 ## À implémenter
 
-- **M3-08C** : exception d'un handler signalée par `DispatchAsync` et `WaitForAsync` (section précédente).
 - **Visibilité par permissions (tâche proposée M2-11B)** : `default_member_permissions` et
   permissions de commandes, posées par REST ou par le seed public `guild.SetCommandPermissions`
   (`SetCommandPermissions(commandId, permissions)` d'une guilde seedée,
@@ -1383,7 +1244,8 @@ l'entrée inline — évaluée seulement après ce retour ; réveil par une rép
 4, 5 et 9, transports `Gateway` et `Http`), `InteractionDispatchAsyncTests` (M3-08, avec un vrai
 `GatewayClient` prêt : chaque famille reçue et comparée au payload direct, chaque famille refusée sans rien créer
 quand seul un autre shard est prêt — IDs comptés par un `ISnowflakeGenerator` et numéro du dernier fait —, puis les
-conséquences listées dans « Voie Gateway » ; le dispatch lui-même est testé par `Gateway/InteractionDispatchTests`). Gardes :
+conséquences listées dans « Voie Gateway » et la relance d'« Exceptions des handlers » ; le dispatch lui-même est testé par
+`Gateway/InteractionDispatchTests`, l'attribution d'une exception par `Gateway/InteractionHandlerFaultTests`). Gardes :
 `Architecture/AsynchronousContinuationsTests` (tout `TaskCompletionSource` de `src/` est créé avec
 `RunContinuationsAsynchronously` ; voir « Attentes »),
 `Architecture/RefusalObservationTests` (aucun handler de `Rest/` ne lit la liste des refus),

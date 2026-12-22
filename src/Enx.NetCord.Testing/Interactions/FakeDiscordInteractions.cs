@@ -324,7 +324,8 @@ public sealed class FakeDiscordInteractions
 
     /// <summary>
     /// Runs the Gateway path (ADR 0009, § 11): one commit, which the pump of the Gateway turns into <c>INTERACTION_CREATE</c>, then the barrier,
-    /// then the snapshot. Everything that can fail without the interaction is checked before the commit.
+    /// then the exceptions of the handlers (amendment 09D) or the snapshot. Everything that can fail without the interaction is checked before the
+    /// commit. A failure of the barrier wins over an exception already kept.
     /// </summary>
     internal async Task<InteractionResult> DispatchAsync(InteractionRequest request, CancellationToken cancellationToken)
     {
@@ -361,7 +362,34 @@ public sealed class FakeDiscordInteractions
                 unsettled);
         }
 
-        return TakeResult(interactionId, client);
+        var result = TakeResult(interactionId, client, out _, out _, out var faults);
+        ThrowHandlerFaults(interactionId, faults);
+        return result;
+    }
+
+    /// <summary>
+    /// Rethrows what the handlers of the connected clients threw while handling an interaction (ADR 0009, amendment 09D): nothing without any, the
+    /// exception itself, with its stack trace, when there is one, otherwise all of them, by session then in the order they were kept.
+    /// </summary>
+    /// <param name="interactionId">The interaction ID.</param>
+    /// <param name="faults">The exceptions kept with the interaction, in the order they were kept.</param>
+    /// <exception cref="AggregateException">Several handlers threw.</exception>
+    private static void ThrowHandlerFaults(ulong interactionId, ImmutableArray<InteractionHandlerFault> faults)
+    {
+        if (faults.IsEmpty)
+        {
+            return;
+        }
+
+        if (faults is [var single])
+        {
+            single.Exception.Throw();
+        }
+
+        // OrderBy is stable: the order of arrival decides within a session.
+        throw new AggregateException(
+            $"Several handlers threw while handling the interaction {interactionId}.",
+            faults.OrderBy(fault => fault.SessionNumber).Select(fault => fault.Exception.SourceException));
     }
 
     /// <summary>
@@ -397,7 +425,7 @@ public sealed class FakeDiscordInteractions
     /// <param name="client">The client the messages of the snapshot keep.</param>
     /// <returns>The snapshot.</returns>
     /// <exception cref="InvalidOperationException">No interaction of this fake has this ID.</exception>
-    internal InteractionResult TakeResult(ulong interactionId, RestClient client) => TakeResult(interactionId, client, out _, out _);
+    internal InteractionResult TakeResult(ulong interactionId, RestClient client) => TakeResult(interactionId, client, out _, out _, out _);
 
     /// <summary>
     /// Takes a detached snapshot of an interaction of this fake, with the signals of its next observable change, each armed before the source
@@ -407,9 +435,11 @@ public sealed class FakeDiscordInteractions
     /// <param name="client">The client the messages of the snapshot keep.</param>
     /// <param name="changed">Completed by the next observable change of an interaction (see <see cref="FakeDiscordState.GetInteractionOutcome(ulong, out Task)"/>).</param>
     /// <param name="attached">Completed by the next REST attempt attached to an interaction (see <see cref="RestJournal.ArmAttachedSignal"/>).</param>
+    /// <param name="faults">The exceptions of the handlers, read with the state; they are not part of the snapshot (ADR 0009, amendment 09D).</param>
     /// <returns>The snapshot.</returns>
     /// <exception cref="InvalidOperationException">No interaction of this fake has this ID.</exception>
-    private InteractionResult TakeResult(ulong interactionId, RestClient client, out Task changed, out Task attached)
+    private InteractionResult TakeResult(
+        ulong interactionId, RestClient client, out Task changed, out Task attached, out ImmutableArray<InteractionHandlerFault> faults)
     {
         // The journal first (ADR 0007, amendment 07B, § 5): a request it shows has already left its effect in the state read next. Its signal is
         // armed before it is read (amendment 07C), so an attempt added after the read wakes the wait.
@@ -419,6 +449,7 @@ public sealed class FakeDiscordInteractions
         // Then every other member in the state in one step; the refusals too, never in the journal or on the clock (amendment 07B, § 5).
         var outcome = _fake.State.GetInteractionOutcome(interactionId, out changed)
             ?? throw new InvalidOperationException($"No interaction of this fake has the ID {interactionId}.");
+        faults = outcome.HandlerFaults;
 
         var callback = outcome.Callback is { } accepted
             ? new InteractionCallbackSnapshot((InteractionCallbackType)accepted.Type, accepted.Data, accepted.IsDeferred, accepted.IsEphemeral, accepted.Entry)
@@ -461,6 +492,12 @@ public sealed class FakeDiscordInteractions
     /// outside any lock of the fake, never on the thread of the change, of the fake's disposal or of the cancellation.
     /// </para>
     /// <para>
+    /// An exception thrown by a handler of a connected client while it handles this interaction (see <see cref="InteractionRequest.DispatchAsync"/>)
+    /// wakes the wait too, and is rethrown unchanged. It is checked before the condition, at each evaluation: a wait that starts after the handler
+    /// threw fails at once, even when the condition holds. Work a handler starts without awaiting it is not seen. <see cref="GetResult"/> never
+    /// throws such an exception; one that nothing waits for only goes to the client's logger.
+    /// </para>
+    /// <para>
     /// No timer guards the wait: pass the test's token. A bot that never answers keeps the wait pending until the token is canceled or the
     /// fake disposed.
     /// </para>
@@ -473,6 +510,10 @@ public sealed class FakeDiscordInteractions
     /// <exception cref="InvalidOperationException">No interaction of this fake has this ID.</exception>
     /// <exception cref="ObjectDisposedException">The fake is disposed, or was disposed while waiting.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    /// <exception cref="Exception">
+    /// A handler of a connected client threw while handling this interaction, before or during the wait; checked before the condition. Its exception
+    /// is rethrown unchanged (an <see cref="AggregateException"/> when several did).
+    /// </exception>
     public Task<InteractionResult> WaitForAsync(ulong interactionId, Func<InteractionResult, bool> condition, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(condition);
@@ -498,7 +539,10 @@ public sealed class FakeDiscordInteractions
         {
             cancellationToken.ThrowIfCancellationRequested();
             _fake.ThrowIfDisposed();
-            var result = TakeResult(interactionId, client, out var changed, out var attached);
+            var result = TakeResult(interactionId, client, out var changed, out var attached, out var faults);
+
+            // Before the condition: a wait for what a handler would have done must not outlive its failure (ADR 0009, amendment 09D).
+            ThrowHandlerFaults(interactionId, faults);
             if (condition(result))
             {
                 return result;

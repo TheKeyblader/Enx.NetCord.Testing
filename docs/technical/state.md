@@ -479,7 +479,7 @@ sous le verrou n'exécute jamais le code d'un waiter.
 
 - **`SignalInteractionsObservedUnderLock()`** remplace le signal courant par un neuf puis complète
   l'ancien, sous le verrou. Ses appelants sont listés dans [`interactions.md`](interactions.md),
-  « Attentes » ; s'y ajoute `RecordInteractionHandlerFault`.
+  « Attentes ».
 - **`GetInteractionOutcome(interactionId, out changed)`** lit `_interactionsObserved.Task` **avant** la
   photographie, sous le même verrou : un commit postérieur n'est jamais manqué, et le waiter qui voit
   `changed` complété reprend le verrou pour sa photographie suivante, qui est un commit entier. La

@@ -54,7 +54,8 @@ public sealed class FakeDiscordServices : IAsyncDisposable
     /// <c>INTERACTION_CREATE</c>, as <see cref="InteractionRequest.DispatchAsync"/> sends it: <c>Interaction.Guild</c> is then the guild of the
     /// client's cache. The routing, the scope and both outcomes are the same, and a module that suspends is awaited. Every other client ready on
     /// the same shard receives the interaction too: when it answers first, the response of the harness's module is refused (<c>40060</c>), which
-    /// is rethrown as any exception of the module. Do not call this method from a gateway handler then, for the reasons
+    /// is rethrown as any exception of the module. The exception a handler of such a client throws while handling the interaction is rethrown too, in
+    /// an <see cref="AggregateException"/> when the module also threw. Do not call this method from a gateway handler then, for the reasons
     /// <see cref="FakeDiscordGateway.FlushAsync"/> gives.
     /// </para>
     /// <para>
@@ -92,7 +93,7 @@ public sealed class FakeDiscordServices : IAsyncDisposable
         return new ServiceExecutionResult(
             execution ?? throw new InvalidOperationException("The service returned no execution result."), interaction);
 
-        async Task Handle(Interaction received) => execution = await RunAsync(received).ConfigureAwait(false);
+        async Task Handle(Interaction received) => execution = await RunAsync(Route(received), received).ConfigureAwait(false);
     }
 
     /// <summary>Waits for the Gateway to be idle and for the command of this message to end, then returns NetCord's result.</summary>
@@ -195,7 +196,7 @@ public sealed class FakeDiscordServices : IAsyncDisposable
     }
 
     // The two handlers enter the execution before their first await: NetCord invokes them before it reads the next frame, so the entry exists once
-    // the Gateway is idle (services.md, « Courses »). No exception leaves them: NetCord would only log it.
+    // the Gateway is idle (services.md, « Courses »). No exception leaves this one: NetCord would only log it.
     private async ValueTask OnMessageCreateAsync(Message message)
     {
         if (_commandExecutions.TryBegin(message.Id) is not { } execution)
@@ -216,6 +217,8 @@ public sealed class FakeDiscordServices : IAsyncDisposable
         execution.SetResult(outcome);
     }
 
+    // The exception of the execution leaves this handler, once its outcome is noted: NetCord logs it and the fake keeps it with the interaction, as
+    // that of any handler, for request.DispatchAsync and WaitForAsync (ADR 0009, amendment 09D, point 5).
     private async ValueTask OnInteractionCreateAsync(Interaction interaction)
     {
         if (_interactionExecutions.TryBegin(interaction.Id) is not { } execution)
@@ -223,21 +226,35 @@ public sealed class FakeDiscordServices : IAsyncDisposable
             return;
         }
 
-        ExecutionOutcome outcome;
+        ServiceExecutor execute;
         try
         {
-            outcome = new ExecutionOutcome.Completed(await RunAsync(interaction).ConfigureAwait(false));
+            execute = Route(interaction);
+        }
+        catch (Exception refusal)
+        {
+            // Only noted, for ExecuteAsync: an interaction the test sends to another client must not fail because the harness does not serve it.
+            execution.SetResult(new ExecutionOutcome.Threw(ExceptionDispatchInfo.Capture(refusal)));
+            return;
+        }
+
+        IExecutionResult result;
+        try
+        {
+            result = await RunAsync(execute, interaction).ConfigureAwait(false);
         }
         catch (Exception exception)
         {
-            outcome = new ExecutionOutcome.Threw(ExceptionDispatchInfo.Capture(exception));
+            execution.SetResult(new ExecutionOutcome.Threw(ExceptionDispatchInfo.Capture(exception)));
+            throw;
         }
 
-        execution.SetResult(outcome);
+        execution.SetResult(new ExecutionOutcome.Completed(result));
     }
 
     private async Task<ServiceExecutionResult> DispatchAsync(InteractionRequest request, CancellationToken cancellationToken)
     {
+        // Rethrows the exception of a module that never suspended, and the outcome is then not read: one failure, one rethrow (amendment 09D, point 5).
         var interactionId = (await request.DispatchAsync(cancellationToken).ConfigureAwait(false)).InteractionId;
         var execution = _interactionExecutions.Find(interactionId)
             ?? throw new InvalidOperationException($"INTERACTION_CREATE for interaction {interactionId} did not reach the harness's gateway client.");
@@ -271,9 +288,8 @@ public sealed class FakeDiscordServices : IAsyncDisposable
         return outcome;
     }
 
-    private async Task<IExecutionResult> RunAsync(Interaction interaction)
+    private async Task<IExecutionResult> RunAsync(ServiceExecutor execute, Interaction interaction)
     {
-        var execute = Route(interaction);
         var result = await InScopeAsync(services => execute(interaction, _clients, services)).ConfigureAwait(false);
 
         // Rethrown if and only if NetCord ranked it an IExceptionResult (module, precondition); a type reader's stays an IFailResult (ADR 0008, § 4).
