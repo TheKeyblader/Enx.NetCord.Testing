@@ -553,6 +553,7 @@ public sealed class SeedCommandPermissionsTests
         await discord.Gateway.FlushAsync(Ct);
         var before = client.SequenceNumber;
 
+        // Hypothesis, to confirm (UR-135): the fact is one of the guild, which the bot is not a member of.
         elsewhere.SetCommandPermissions(discord.ApplicationId, [Role(elsewhere.Id, false)]);
         await discord.Gateway.FlushAsync(Ct);
         Assert.Equal(before, client.SequenceNumber);

@@ -367,6 +367,7 @@ public sealed class GuildCommandRouteTests
         var created = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct);
         guild.Member(discord.ApplicationId);
 
+        // Hypothesis, to confirm (UR-135): the departure of the bot ends the installation, although it preceded the bot.
         guild.RemoveMember(discord.ApplicationId);
         var refused = await Assert.ThrowsAsync<RestException>(
             () => rest.GetGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, created.Id, cancellationToken: Ct));

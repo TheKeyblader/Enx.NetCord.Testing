@@ -97,6 +97,7 @@ public sealed class SeedInstallApplicationTests
         elsewhere.InstallApplication();
         using var rest = discord.CreateRestClient();
 
+        // Hypothesis, to confirm (UR-135): outside its commands, the guild is seen as one without the bot.
         var guild = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildAsync(elsewhere.Id, cancellationToken: Ct));
         var channels = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildChannelsAsync(elsewhere.Id, cancellationToken: Ct));
         var channel = await Assert.ThrowsAsync<RestException>(() => rest.GetChannelAsync(lobby.Id, cancellationToken: Ct));

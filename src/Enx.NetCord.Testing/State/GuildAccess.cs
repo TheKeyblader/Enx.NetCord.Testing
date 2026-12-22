@@ -1,6 +1,9 @@
 namespace Enx.NetCord.Testing.State;
 
-/// <summary>How a guild is seen by the bot when it exists but the bot is not a member (ADR 0004, amendment 04B, § 2).</summary>
+/// <summary>
+/// What grants the bot access to a guild that exists, its membership or the application's installation, and what it sees without it
+/// (ADR 0004, amendments 04B, § 2, and 04L, § 2).
+/// </summary>
 internal enum GuildAccessProfile
 {
     /// <summary>
@@ -10,7 +13,7 @@ internal enum GuildAccessProfile
     Hidden,
 
     /// <summary>
-    /// Anything under the guild (channels, members, roles, commands…): the resource exists but access is missing
+    /// Anything under the guild (channels, members, roles…): the resource exists but access is missing
     /// (<see cref="StateFailureKind.MissingAccess"/>, 403 <c>50001</c>).
     /// </summary>
     Denied,

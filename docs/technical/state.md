@@ -514,8 +514,9 @@ garde.
   (clé `"1"` seule, ou application installée sans utilisateur bot) sont des `MessageEntity` ordinaires du salon
   (`_messages` et son index, ou `_ephemeralMessages`), auteur le bot. Le bot ne les atteint pas par les routes de
   salon (`GuildAccess` : 403 `50001`), mais par les routes à jeton ; la Gateway écarte les faits d'une
-  guilde sans le bot, sauf un éphémère, traduit sans guilde et donc dispatché au bot comme tout éphémère (amendement 07B, § 2 ; à confirmer, UR-127). Un éphémère peut vivre dans un group DM : il
-  part avec lui (`RemoveChannelUnderLock`).
+  guilde sans le bot, sauf un éphémère, traduit sans guilde et donc dispatché au bot comme tout éphémère
+  (amendement 07B, § 2 ; à confirmer, UR-127). Un éphémère peut vivre dans un group DM : il part avec lui
+  (`RemoveChannelUnderLock`).
 - **Permissions** : `InvocationPermissionsUnderLock`, `PrivateChannelPermissions` et `ResponsePermissions` sont
   dans `FakeDiscordState.Permissions.cs`, seul fichier qui calcule des permissions.
 - **Ce qui reste refusé à la création** : sans `WithUserInstall()`, une guilde où l'application n'est pas installée
@@ -2180,7 +2181,7 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | Règle | Statut | Point |
 | --- | --- | --- |
 | `GET /guilds/{guild_id}` d'une guilde sans le bot ⇒ 404 `10004` ; autres méthodes et `preview` (aucune guilde *discoverable*) | `GET` observé par un tiers (discord-api-docs#5840) ; le reste hypothèse | UR-001 |
-| sous-ressources, salons, commandes de guilde sans le bot ⇒ 403 `50001` ; commandes d'une guilde inexistante ⇒ `10004` | observé, non documenté ; guilde inexistante : hypothèse | UR-001 |
+| sous-ressources et salons d'une guilde sans le bot ⇒ 403 `50001` ; commandes d'une guilde où l'application n'est pas installée ⇒ 403 `50001` ; commandes d'une guilde inexistante ⇒ `10004` | observé, non documenté ; guilde inexistante : hypothèse | UR-001 |
 | `DELETE /users/@me/guilds/{guild_id}` d'une guilde inconnue ou sans le bot ⇒ 404 `10004` | hypothèse | UR-001, UR-025 |
 | une réponse ou un followup reste accepté après le départ du bot, tant que le jeton vit | hypothèse (seul indice : followups sans installation, `receiving-and-responding.mdx`) | UR-001 |
 | ordre accès, ressource visée, permissions, règles métier | hypothèse du pipeline ; l'accès avant la validation de forme est observé pour `PATCH /channels/{channel_id}` | UR-001, UR-004 |

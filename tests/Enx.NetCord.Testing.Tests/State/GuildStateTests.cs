@@ -477,6 +477,7 @@ public sealed class GuildStateTests
         state.InstallApplication(StateCaller.Fixture, guild.Id).ValueOrThrow();
         state.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, botId)).ValueOrThrow();
 
+        // Hypothesis, to confirm (UR-135): the departure of the bot ends the installation, although it preceded the bot.
         var gone = leaves
             ? state.LeaveGuild(StateCaller.Bot, guild.Id)
             : state.RemoveGuildMember(StateCaller.Fixture, guild.Id, botId);
