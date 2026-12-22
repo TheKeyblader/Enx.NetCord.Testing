@@ -4,9 +4,13 @@
 > mémoire, stateful et déterministe, branché sur les seams publics de NetCord.
 
 **Statut : en construction.** Livrés : une partie du REST (voir [`docs/parity/rest.md`](docs/parity/rest.md)),
-les interactions et le harnais `NetCord.Services`. Gateway partielle ; Hosting à venir. Aucun paquet NuGet publié.
+les interactions (dont `INTERACTION_CREATE`), le harnais `NetCord.Services` (commandes texte comprises)
+et une Gateway partielle (voir [`docs/parity/gateway.md`](docs/parity/gateway.md)). Hosting à venir.
+Aucun paquet NuGet publié.
 
 - Démarrage (tester un bot avec `samples/SampleBot`) : [`docs/guides/01-getting-started.md`](docs/guides/01-getting-started.md)
+- Gateway : [`docs/guides/03-gateway.md`](docs/guides/03-gateway.md)
+- Harnais `NetCord.Services` : [`docs/guides/05-services.md`](docs/guides/05-services.md)
 - Vision : [`docs/vision.md`](docs/vision.md)
 - Architecture : [`docs/architecture.md`](docs/architecture.md) · ADR : [`docs/adr/`](docs/adr/)
 - Roadmap / tableau de bord : [`docs/roadmap.md`](docs/roadmap.md)
