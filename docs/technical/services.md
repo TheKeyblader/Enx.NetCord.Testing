@@ -515,10 +515,12 @@ succès ; précondition refusée, `NotFoundResult` de commande et de `custom_id`
 mauvais type ; exception de type reader slash et de composant en `InnerException` ; `IExceptionResult` et sa
 note ; récepteur `null` ; après `DisposeAsync` ; `Message` abrégé ou vide). Les tests de M3-09 :
 `TextCommandHarnessTests` (`[Parity("services:text-commands")]` : guilde, DM, cache, paramètres, échecs et
-relances, messages ignorés, `MESSAGE_CONTENT`, module suspendu par un signal, annulation, garde de l'appel synchrone,
+relances, messages ignorés, `MESSAGE_CONTENT`, module suspendu par un signal, annulation, message rejoué
+par un `RESUME` exécuté une seule fois, garde de l'appel synchrone,
 scope, fabrique, builder, libération), `ConnectedHarnessTests` (connexion et configuration, ordre
 connexion/enregistrement, close 1000 lu dans le journal des frames, familles d'interactions par dispatch, cache,
-relances, module suspendu, annulation, second client qui répond le premier) et `TextCommandResultAssertionsTests` ;
+relances, module suspendu, annulation, second client qui répond le premier, interaction partie
+au shard d'un autre client) et `TextCommandResultAssertionsTests` ;
 leurs modules, `TestGate` et `GateServiceProvider` sont dans `TextCommandTestModules.cs`. Les autres tests de `Services/`
 gardent leurs `Assert.Is…` : ils prouvent le contrat du harnais lui-même. Modules et providers de test dans
 `ServicesTestModules.cs` (un provider écrit à la main suffit : aucun conteneur dans les tests ; pour les

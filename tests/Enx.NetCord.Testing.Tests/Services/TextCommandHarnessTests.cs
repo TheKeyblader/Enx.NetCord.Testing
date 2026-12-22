@@ -409,6 +409,50 @@ public sealed class TextCommandHarnessTests
         Assert.Equal(["waited"], Answers(fixture.Discord));
     }
 
+    [Fact, Parity(Key), Parity("resume-replay"), Parity("MESSAGE_CREATE")]
+    public async Task WaitForCommandAsync_MessageReplayedByAResume_RunsTheCommandOnce()
+    {
+        await using var fixture = Seed();
+        GatewayClient? client = null; // the harness's own client, which only its callbacks receive
+        var prefixed = new List<ulong>();
+        await using var bot = await fixture.Discord.Services()
+            .AddCommands(Commands(), (message, gateway, _) =>
+            {
+                client = gateway;
+                prefixed.Add(message.Id);
+                return new(message.Content.StartsWith('!') ? 1 : -1);
+            })
+            .BuildAsync(Ct);
+        var hello = fixture.Say("hello");
+        await fixture.Discord.Gateway.FlushAsync(Ct);
+        Assert.NotNull(client);
+        var (sessionId, sequence) = (client.SessionId!, client.SequenceNumber);
+        var command = fixture.Say("!ping");
+        var first = await bot.WaitForCommandAsync(command, Ct);
+        var replayed = new List<ulong>();
+        client.MessageCreate += message =>
+        {
+            replayed.Add(message.Id);
+            return default;
+        };
+
+        // The client lost its connection before it noted the command: it resumes from the sequence number that precedes it.
+        await client.CloseAsync((System.Net.WebSockets.WebSocketCloseStatus)4000, cancellationToken: Ct);
+        await client.ResumeAsync(sessionId, sequence, Ct);
+        await fixture.Discord.Gateway.WaitForReadyAsync(client, Ct);
+        var second = await bot.WaitForCommandAsync(command, Ct);
+
+        Assert.Equal(2, replayed.Count); // the command and the bot's answer reached NetCord again
+        Assert.Equal(command, replayed[0]);
+        Assert.Equal([hello, command, replayed[1]], prefixed); // each message was handled once
+        Assert.Same(first.Execution, second.Execution);
+        Assert.Equal(["Pong!"], Answers(fixture.Discord));
+
+        // The resumed session still feeds the harness.
+        (await bot.WaitForCommandAsync(fixture.Say("!add 1 1"), Ct)).ShouldHaveSucceeded();
+        Assert.Equal(["Pong!", "2"], Answers(fixture.Discord));
+    }
+
     // Guard (PAR-SEAM-*): the harness enters the execution in the first instruction of its handler. If NetCord stopped calling its handlers before
     // it reads the next frame, the Gateway could be idle without that entry, and WaitForCommandAsync would say that no message arrived.
     [Fact, Parity(Key), Parity("MESSAGE_CREATE")]

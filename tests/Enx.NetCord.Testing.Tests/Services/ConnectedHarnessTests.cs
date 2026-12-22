@@ -19,6 +19,9 @@ namespace Enx.NetCord.Testing.Tests.Services;
 public sealed class ConnectedHarnessTests
 {
     private const string Key = "harness:gateway-dispatch";
+
+    // Explicit guild ID whose millisecond puts it on shard 1 of 2: (id >> 22) % 2.
+    private const ulong OddGuildId = 100_000_000_001UL << 22;
     private const string GlobalCommands = "PUT /applications/{application_id}/commands";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -33,10 +36,10 @@ public sealed class ConnectedHarnessTests
         public ValueTask DisposeAsync() => Discord.DisposeAsync();
     }
 
-    private static Fixture Seed()
+    private static Fixture Seed(ulong? guildId = null)
     {
         var discord = FakeDiscord.Create();
-        var guild = discord.Seed.Guild("Test");
+        var guild = discord.Seed.Guild("Test", guildId);
         return new Fixture(discord, guild, guild.TextChannel("general").Id, guild.Member("alice"));
     }
 
@@ -383,6 +386,32 @@ public sealed class ConnectedHarnessTests
         var result = fixture.Discord.Interactions.GetResult(interactionId);
         Assert.Equal("first", result.Response!.Content);
         Assert.Equal(40060, Assert.Single(result.RejectedCallbacks).ErrorCode);
+    }
+
+    [Fact, Parity(Key), Parity("shard-routing")]
+    public async Task ExecuteAsync_InteractionOfTheShardOfAnotherClient_SaysThatTheHarnessDidNotReceiveIt()
+    {
+        await using var fixture = Seed(OddGuildId);
+        ulong received = 0;
+        using var other = fixture.Discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds, Shard = new Shard(1, 2) });
+        other.InteractionCreate += interaction =>
+        {
+            received = interaction.Id;
+            return default;
+        };
+        await other.StartAsync(cancellationToken: Ct);
+        await fixture.Discord.Gateway.WaitForReadyAsync(other, Ct);
+        await using var bot = await fixture.Discord.Services()
+            .AddApplicationCommands(Slash<SlashModule>())
+            .ConnectGateway(new() { Intents = GatewayIntents.Guilds, Shard = new Shard(0, 2) })
+            .BuildAsync(Ct);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => bot.ExecuteAsync(fixture.Slash("ping"), Ct));
+
+        Assert.NotEqual(0UL, received);
+        Assert.Equal($"INTERACTION_CREATE for interaction {received} did not reach the harness's gateway client.", error.Message);
+        Assert.Equal(1, fixture.Dispatched);
+        Assert.Null(fixture.Discord.Interactions.GetResult(received).Callback); // no module of the harness ran
     }
 
     private static int IdentifiedIntents(FakeDiscord discord)
