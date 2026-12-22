@@ -474,6 +474,7 @@ internal sealed partial class FakeDiscordState
 
             RemoveChannelUnderLock(channel);
             Publish(new ChannelDeleted(NextChangeNumber(), snapshot));
+            EndVoiceStatesOfChannelUnderLock(channelId);
 
             // A guild setting never points to a channel that is gone (hypothesis, M1-REST-06): the reference is cleared in the same
             // commit and the guild is published as updated, after the channel's own fact.

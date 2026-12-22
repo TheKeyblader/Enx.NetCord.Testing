@@ -3,7 +3,7 @@ namespace Enx.NetCord.Testing.State;
 // A partial member update (PATCH /guilds/{guild_id}/members/{user_id} and /@me): null or an unset Change means "unchanged".
 // Nick, Avatar, Banner and CommunicationDisabledUntil are three-state: a set Change with a null value clears the field (an empty
 // nickname clears it too). RoleIds is the complete new list when given (the implicit @everyone role is ignored). Mute and Deaf are
-// stored as sent: the state has no voice states yet, so it cannot tell whether the member is connected (see docs/parity/rest.md).
+// stored as sent: the state models voice states, but this update does not consult them yet (M1-REST-07C, see docs/parity/rest.md).
 // TimeoutDuration is the seed's way to set a timeout: the state turns it into CommunicationDisabledUntil, counted from the instant
 // of the mutation, and it then replaces that field. No route validator fills it.
 internal sealed record UpdateMemberInput(

@@ -649,7 +649,7 @@ Champs du `PATCH …/members/{user_id}` (tous facultatifs et nullables) :
 | `nick` | chaîne (`BASE_TYPE_BAD_TYPE`), 32 au plus (`BASE_TYPE_MAX_LENGTH` « Must be 32 or fewer in length. ») ; `null` et `""` effacent le pseudo, absent ne change rien (NetCord écrit `""`, jamais `null`) |
 | `roles` | tableau d'au plus 350 Snowflakes uniques (`BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_ARRAY_UNIQUE`) ; absent ou `null` = inchangé |
 | `mute`, `deaf` | booléens du corps |
-| `channel_id` | Snowflake, validé puis ignoré (les états vocaux ne sont pas modélisés) |
+| `channel_id` | Snowflake, validé puis ignoré (l'état modélise les états vocaux, mais cette route ne les consulte pas encore : M1-REST-07C) |
 | `communication_disabled_until` | date-heure ISO 8601 (`DATE_TIME_TYPE_PARSE`), ou `null` pour lever le timeout ; autre type : `BASE_TYPE_BAD_TYPE` |
 | `flags` | entier ≥ 0 |
 

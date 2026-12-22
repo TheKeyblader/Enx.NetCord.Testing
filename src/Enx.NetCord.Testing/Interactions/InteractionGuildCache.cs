@@ -22,8 +22,8 @@ internal static class InteractionGuildCache
 {
     /// <summary>
     /// The session the guild is shaped for: NetCord's default intents (<c>GatewayIntents.AllNonPrivileged</c>, without
-    /// <c>GUILD_PRESENCES</c>) and the default <c>large_threshold</c>; its <c>members</c> are therefore the bot only, as for a real bot
-    /// that keeps NetCord's defaults. The direct path knows no session: a <see cref="RestClient"/> is all it is given.
+    /// <c>GUILD_PRESENCES</c>) and the default <c>large_threshold</c>; its <c>members</c> are therefore the bot and the members in voice, as
+    /// for a real bot that keeps NetCord's defaults. The direct path knows no session: a <see cref="RestClient"/> is all it is given.
     /// </summary>
     internal static GatewaySessionShape DefaultSession { get; } = GatewaySessionShape.Of(GatewayIntents.AllNonPrivileged, FakeGatewayServer.DefaultLargeThreshold);
 

@@ -24,6 +24,12 @@ internal static class MemberDispatches
     /// <summary>The event of a user removed from a guild (leave, kick, ban).</summary>
     public const string GuildMemberRemove = "GUILD_MEMBER_REMOVE";
 
+    /// <summary>The answer to a Request Guild Members (opcode 8).</summary>
+    public const string GuildMembersChunk = "GUILD_MEMBERS_CHUNK";
+
+    /// <summary>The most members a chunk carries (<c>gateway-events.mdx</c>, « Request Guild Members »).</summary>
+    public const int MaxMembersPerChunk = 1_000;
+
     /// <summary>Translates a user other than the bot joining a guild.</summary>
     /// <param name="added">The fact.</param>
     /// <returns>The dispatch.</returns>
@@ -44,6 +50,35 @@ internal static class MemberDispatches
     {
         var payload = new GuildUserEventPayload { GuildId = DispatchJson.Id(removed.Member.GuildId), User = UserWire.ToUser(removed.User) };
         return new(GuildMemberRemove, removed.Member.GuildId, GatewayFrames.Serialize(payload, GatewayJsonContext.Default.GuildUserEventPayload));
+    }
+
+    /// <summary>
+    /// Writes the answer to a Request Guild Members (opcode 8), sent to the session that asked only: chunks of at most
+    /// <see cref="MaxMembersPerChunk"/> members, and one empty chunk when nobody matches (hypothesis, UR-144).
+    /// </summary>
+    /// <param name="request">The request.</param>
+    /// <param name="answer">The members, and the requested IDs that are not members.</param>
+    /// <param name="withPresences">Whether the session gets <c>presences</c>: it asked for them and has <c>GUILD_PRESENCES</c>.</param>
+    /// <returns>The <c>d</c> of each <c>GUILD_MEMBERS_CHUNK</c>, in order.</returns>
+    public static IEnumerable<byte[]> ChunksOf(GuildMembersRequest request, MembersById answer, bool withPresences)
+    {
+        MemberDetails[][] chunks = answer.Found.IsEmpty ? [[]] : [.. answer.Found.Chunk(MaxMembersPerChunk)];
+        for (var index = 0; index < chunks.Length; index++)
+        {
+            var payload = new GuildMembersChunkPayload
+            {
+                GuildId = DispatchJson.Id(request.GuildId),
+                Members = [.. chunks[index].Select(MemberWire.ToMember)],
+                ChunkIndex = index,
+                ChunkCount = chunks.Length,
+
+                // Only a request by ID has some, and its answer fits one chunk.
+                NotFound = answer.NotFound.IsEmpty ? null : [.. answer.NotFound.Select(DispatchJson.Id)],
+                Presences = withPresences ? [] : null,
+                Nonce = request.Nonce,
+            };
+            yield return GatewayFrames.Serialize(payload, GatewayJsonContext.Default.GuildMembersChunkPayload);
+        }
     }
 
     /// <summary>Writes <c>guild_id</c>, then the member object of the REST routes (with its <c>user</c>).</summary>

@@ -383,6 +383,7 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.MissingPermissions, userId);
             }
 
+            EndVoiceStateUnderLock(guildId, userId);
             var snapshot = member.ToSnapshot();
             var user = _users[userId].ToSnapshot();
             _members.Remove((guildId, userId));

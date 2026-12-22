@@ -108,7 +108,8 @@ internal static class MemberValidators
     /// Validates <c>PATCH /guilds/{guild_id}/members/{user_id}</c> with the spec's <c>update_guild_member</c> body: every field is
     /// optional and nullable. <c>nick</c> (at most 32 characters, <c>null</c> or empty clears it), <c>roles</c> (at most 350 unique IDs),
     /// <c>mute</c>, <c>deaf</c>, <c>communication_disabled_until</c> (an ISO 8601 date-time, <c>null</c> clears it) and <c>flags</c> are
-    /// handed to the state; <c>channel_id</c> is validated and ignored (voice states are not modeled).
+    /// handed to the state; <c>channel_id</c> is validated and ignored (the state models voice states, but this route does not consult
+    /// them yet: M1-REST-07C).
     /// </summary>
     /// <param name="request">The request.</param>
     /// <returns>An <see cref="UpdateMemberInput"/> payload, or <c>50109</c>/<c>50035</c>.</returns>

@@ -107,6 +107,12 @@ internal sealed record MemberUpdated(long Number, MemberSnapshot Member, UserSna
 /// <summary>A member left or was removed; the snapshot is the member as it was (the Gateway turns it into <c>GUILD_MEMBER_REMOVE</c>).</summary>
 internal sealed record MemberRemoved(long Number, MemberSnapshot Member, UserSnapshot User) : StateChange(Number);
 
+/// <summary>
+/// A member joined, moved in or left a voice or stage channel, or changed its flags there; the snapshot is the voice state after the change, with
+/// a <see langword="null"/> channel once the member left (the Gateway turns it into <c>VOICE_STATE_UPDATE</c>).
+/// </summary>
+internal sealed record VoiceStateUpdated(long Number, VoiceStateSnapshot VoiceState, MemberDetails Member) : StateChange(Number);
+
 /// <summary>A message was created (the Gateway turns it into <c>MESSAGE_CREATE</c>).</summary>
 internal sealed record MessageCreated(
     long Number,

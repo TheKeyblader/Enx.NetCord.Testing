@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Enx.NetCord.Testing.Serialization;
 
@@ -234,6 +235,98 @@ internal sealed class GuildRoleDeletePayload
     /// <summary>Gets the ID of the deleted role.</summary>
     [JsonPropertyName("role_id")]
     public required string RoleId { get; init; }
+}
+
+/// <summary>
+/// The <c>d</c> of <c>VOICE_STATE_UPDATE</c> and an element of <c>GUILD_CREATE.voice_states</c> (<c>voice.mdx</c>, « Voice State Structure »).
+/// <c>self_stream</c> is omitted: a bot does not stream.
+/// </summary>
+internal sealed class VoiceStatePayload
+{
+    /// <summary>Gets the guild ID, omitted in <c>GUILD_CREATE</c>.</summary>
+    [JsonPropertyName("guild_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GuildId { get; init; }
+
+    /// <summary>Gets the channel ID, written <c>null</c> once the user left.</summary>
+    [JsonPropertyName("channel_id")]
+    public required string? ChannelId { get; init; }
+
+    /// <summary>Gets the user ID.</summary>
+    [JsonPropertyName("user_id")]
+    public required string UserId { get; init; }
+
+    /// <summary>Gets the member (with its user), omitted in <c>GUILD_CREATE</c>.</summary>
+    [JsonPropertyName("member")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GuildMemberResponse? Member { get; init; }
+
+    /// <summary>Gets the ID of the session that joined.</summary>
+    [JsonPropertyName("session_id")]
+    public required string SessionId { get; init; }
+
+    /// <summary>Gets whether the user is deafened by the guild.</summary>
+    [JsonPropertyName("deaf")]
+    public required bool Deaf { get; init; }
+
+    /// <summary>Gets whether the user is muted by the guild.</summary>
+    [JsonPropertyName("mute")]
+    public required bool Mute { get; init; }
+
+    /// <summary>Gets whether the user deafened themselves.</summary>
+    [JsonPropertyName("self_deaf")]
+    public required bool SelfDeaf { get; init; }
+
+    /// <summary>Gets whether the user muted themselves.</summary>
+    [JsonPropertyName("self_mute")]
+    public required bool SelfMute { get; init; }
+
+    /// <summary>Gets whether the camera is on; the fake models none.</summary>
+    [JsonPropertyName("self_video")]
+    public bool SelfVideo { get; init; }
+
+    /// <summary>Gets whether the user may not speak (the audience of a stage).</summary>
+    [JsonPropertyName("suppress")]
+    public required bool Suppress { get; init; }
+
+    /// <summary>Gets when the user asked to speak; always <c>null</c>, requests to speak are not modeled.</summary>
+    [JsonPropertyName("request_to_speak_timestamp")]
+    public string? RequestToSpeakTimestamp { get; init; }
+}
+
+/// <summary>The <c>d</c> of <c>GUILD_MEMBERS_CHUNK</c> (« Guild Members Chunk Event Fields »).</summary>
+internal sealed class GuildMembersChunkPayload
+{
+    /// <summary>Gets the guild ID.</summary>
+    [JsonPropertyName("guild_id")]
+    public required string GuildId { get; init; }
+
+    /// <summary>Gets the members of this chunk, at most 1 000 (the member object of the REST routes, with its user).</summary>
+    [JsonPropertyName("members")]
+    public required List<GuildMemberResponse> Members { get; init; }
+
+    /// <summary>Gets the index of this chunk, from 0.</summary>
+    [JsonPropertyName("chunk_index")]
+    public required int ChunkIndex { get; init; }
+
+    /// <summary>Gets the number of chunks of the answer.</summary>
+    [JsonPropertyName("chunk_count")]
+    public required int ChunkCount { get; init; }
+
+    /// <summary>Gets the requested user IDs that are not members, omitted when there is none.</summary>
+    [JsonPropertyName("not_found")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? NotFound { get; init; }
+
+    /// <summary>Gets the presences of the members, omitted when they were not asked for; always empty, since the fake models no presence.</summary>
+    [JsonPropertyName("presences")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<JsonElement>? Presences { get; init; }
+
+    /// <summary>Gets the nonce of the request, omitted without a valid one.</summary>
+    [JsonPropertyName("nonce")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Nonce { get; init; }
 }
 
 /// <summary>The <c>d</c> of <c>TYPING_START</c> (« Typing Start Event Fields »).</summary>
