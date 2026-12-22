@@ -107,12 +107,24 @@ Assert.Equal("42", request.RequestBody!.Value.GetProperty("content").GetString()
   bot, et d'autres une fabrique de contexte.
 - Un harnais n'a qu'un service de commandes texte.
 
+Exemple complet dans le sample : le module
+[`TextCommandModule`](../../samples/SampleBot/TextCommandModule.cs) (`!roll`, avec un dé pris dans les
+services, et `!say`, avec une précondition de permission) et ses tests,
+[`TextCommandTests`](../../samples/SampleBot.Tests/TextCommandTests.cs).
+
 ### Intents
 
 Il faut `GuildMessages` (guilde) ou `DirectMessages` (DM, avec `discord.Seed.DMChannel`), et
 `MessageContent` pour lire le texte d'un message de guilde. Sans configuration, le harnais demande
 `AllNonPrivileged | MessageContent`. Une configuration que vous passez à `ConnectGateway` est prise
-telle quelle :
+telle quelle.
+
+**Passez à `ConnectGateway` les intents de votre bot.** Sans configuration, le harnais ajoute
+`MessageContent` de lui-même : les tests passent même si le vrai bot a oublié de le demander. Le sample
+partage la valeur entre `Program.cs` et ses tests
+([`BotSettings.Intents`](../../samples/SampleBot/BotSettings.cs)), et `SampleBotHarness` la passe par
+`ConnectGateway(new() { Intents = BotSettings.Intents })`. Avec des intents sans `MessageContent`,
+l'oubli se voit :
 
 ```csharp
 await using var bot = await discord.Services()

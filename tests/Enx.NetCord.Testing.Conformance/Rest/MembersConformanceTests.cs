@@ -1,6 +1,5 @@
 using System.Net;
 using Enx.NetCord.Testing.Conformance.Contract;
-using Enx.NetCord.Testing.State;
 using NetCord;
 using NetCord.Rest;
 using Xunit;
@@ -151,8 +150,7 @@ public sealed class MembersConformanceTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         var moderators = guild.Role("Moderators");
-        var lounge = guild.VoiceChannel("lounge").Id;
-        discord.State.SetVoiceState(StateCaller.Fixture, new SetVoiceStateInput(guild.Id, alice, lounge, SelfMute: false, SelfDeaf: false, "alice")).ValueOrThrow();
+        guild.VoiceChannel("lounge").Join(alice);
         var other = guild.VoiceChannel("other").Id;
         using var rest = discord.CreateRestClient();
         var until = discord.State.Clock.GetUtcNow().AddDays(3);

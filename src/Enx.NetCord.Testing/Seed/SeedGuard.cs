@@ -320,6 +320,89 @@ internal static class SeedGuard
         Unwrap(result);
     }
 
+    /// <summary>
+    /// Puts a member in a voice or stage channel through the state, as the fixture caller. The bot is only moved: its session and its self
+    /// flags are its own, so it takes no options and must already be in voice.
+    /// </summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="channelId">The voice or stage channel.</param>
+    /// <param name="userId">The member.</param>
+    /// <param name="options">The self flags, or <see langword="null"/> for neither.</param>
+    /// <exception cref="ArgumentException"><paramref name="userId"/> is the bot and <paramref name="options"/> is not <see langword="null"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The channel or the user does not exist, the user is not a member, or is the bot outside of voice.</exception>
+    public static void JoinVoice(FakeDiscord fake, ulong channelId, ulong userId, SeededVoiceStateOptions? options)
+    {
+        var bot = userId == fake.ApplicationId;
+        if (bot && options is not null)
+        {
+            throw new ArgumentException("The self mute and deafen flags of the bot are its own: pass no options to move it.", nameof(options));
+        }
+
+        fake.ThrowIfDisposed();
+        VoiceSelfFlags? flags = bot ? null : new VoiceSelfFlags(options?.SelfMute ?? false, options?.SelfDeaf ?? false);
+        var result = fake.State.JoinVoiceChannel(StateCaller.Fixture, channelId, userId, flags);
+
+        // Only the move without flags, the bot's, needs a voice state.
+        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.UserNotConnectedToVoice)
+        {
+            throw new InvalidOperationException("The bot joins a voice channel through its own Gateway client (opcode 4): the seed only moves or disconnects it once it is in voice.");
+        }
+
+        Unwrap(result);
+    }
+
+    /// <summary>Takes a member out of a voice or stage channel through the state, as the fixture caller.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="channelId">The voice or stage channel.</param>
+    /// <param name="userId">The member.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The channel or the user does not exist, or the user is not in this channel.</exception>
+    public static void LeaveVoice(FakeDiscord fake, ulong channelId, ulong userId)
+    {
+        fake.ThrowIfDisposed();
+        var result = fake.State.LeaveVoiceChannel(StateCaller.Fixture, channelId, userId);
+        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.UserNotConnectedToVoice)
+        {
+            throw new InvalidOperationException($"User {userId} is not in voice channel {channelId}.");
+        }
+
+        Unwrap(result);
+    }
+
+    /// <summary>Mutes or unmutes a member in voice through the state, as the fixture caller: the operation of <c>PATCH /guilds/{guild_id}/members/{user_id}</c>.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="userId">The member.</param>
+    /// <param name="mute">Whether the member is muted by the guild.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild or the user does not exist, the user is not a member, or is not in voice.</exception>
+    public static void SetMemberMute(FakeDiscord fake, ulong guildId, ulong userId, bool mute)
+        => SetMemberVoice(fake, new UpdateMemberInput(guildId, userId, Mute: mute));
+
+    /// <summary>Deafens or undeafens a member in voice through the state, as the fixture caller: the operation of <c>PATCH /guilds/{guild_id}/members/{user_id}</c>.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="userId">The member.</param>
+    /// <param name="deaf">Whether the member is deafened by the guild.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild or the user does not exist, the user is not a member, or is not in voice.</exception>
+    public static void SetMemberDeaf(FakeDiscord fake, ulong guildId, ulong userId, bool deaf)
+        => SetMemberVoice(fake, new UpdateMemberInput(guildId, userId, Deaf: deaf));
+
+    private static void SetMemberVoice(FakeDiscord fake, UpdateMemberInput input)
+    {
+        fake.ThrowIfDisposed();
+        var result = fake.State.UpdateGuildMember(StateCaller.Fixture, input);
+        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.UserNotConnectedToVoice)
+        {
+            throw new InvalidOperationException(
+                $"User {input.UserId} is not in a voice channel of guild {input.GuildId}: a member is muted or deafened by the guild only while connected to voice.");
+        }
+
+        Unwrap(result);
+    }
+
     /// <summary>Returns the new membership, or the seed-style error: the one refusal of a timeout at creation has its own message.</summary>
     private static MemberSnapshot UnwrapNewMember(StateResult<MemberSnapshot> result)
     {

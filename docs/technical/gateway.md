@@ -291,6 +291,13 @@ l'ID de la session comme `session_id` ; son refus est ignoré, et la pompe dispa
   `EndVoiceStatesOfSession` ; une session détachée garde son état vocal. La fermeture du fake ne publie rien.
   Une session périmée est terminée après la projection de la nouvelle : celle-ci voit l'état vocal dans son
   `GUILD_CREATE`, puis un départ.
+- **Un tiers** entre en vocal par le seed (`SeededVoiceChannel.Join`, `Leave`, `SeededGuild.SetMemberMute`,
+  `SetMemberDeaf` ; [`state.md`](state.md), « Tiers en vocal par le seed »). Rien ne lui est propre dans `Gateway/` : ses
+  faits passent par la pompe, `VoiceDispatches` et `GuildDispatches.MembersFor` comme ceux du bot. Son `session_id`
+  (`VoiceStateEntity.SeedSessionId`) n'est celui d'aucune session du fake : aucune fin de session, session périmée
+  remplacée comprise, ne termine son état vocal.
+- **Le bot déplacé ou déconnecté par le seed** reçoit ces `VOICE_STATE_UPDATE` avec le `session_id` de la session qui l'a
+  fait entrer (hypothèse, UR-152) ; cette session continue, et peut renvoyer un op 4.
 - **Pas de serveur vocal** (`docs/vision.md`) : le fake n'envoie jamais `VOICE_SERVER_UPDATE` de lui-même.
   `GatewayClient.JoinVoiceChannelAsync` de NetCord attend cet event après `VOICE_STATE_UPDATE` : il lève
   `TimeoutException` au bout de son `timeout` (5 s **réelles** par défaut), le bot restant dans le salon. Un test lui
@@ -1009,6 +1016,7 @@ de l'ADR 0004.
 | op 8 sans réponse (intent manquant, guilde inconnue, sans le bot ou d'un autre shard) ; pseudo et casse ; `limit` 0 avec un préfixe ; troncature à 100 IDs ; `user_ids` avant `query` ; morceau vide ; ordre par ID | hypothèse : à confirmer | UR-144 |
 | op 4 ignoré (guilde ou salon impossible) ou sans changement ⇒ aucun event ; `session_id` = session Gateway ; `suppress` à l'arrivée dans un stage | hypothèse : à confirmer | UR-144 |
 | départ d'un salon vocal : avant `GUILD_DELETE` ou `GUILD_MEMBER_REMOVE`, après `CHANNEL_DELETE`, à la fin de la session | hypothèse : à confirmer | UR-144 |
+| bot déplacé ou déconnecté par un modérateur : ses `VOICE_STATE_UPDATE` gardent le `session_id` de sa session ; un membre rendu muet, parti puis revenu, revient avec `mute: true` | hypothèse : à confirmer | UR-152 |
 | op 3 : aucun `PRESENCE_UPDATE` au bot pour sa propre présence | hypothèse : à confirmer | UR-144 |
 | `large` = `member_count > large_threshold` ; `large_threshold` hors de 50–250 ramené dans l'intervalle | hypothèse : à confirmer | UR-083 |
 | `CHANNEL_*` d'un group DM sous `GUILDS`, sans `guild_id`, `CHANNEL_DELETE` quand le bot quitte | hypothèse (docs : `GUILDS`) : à confirmer | UR-022 |
@@ -1027,21 +1035,6 @@ de l'ADR 0004.
 | sans `MESSAGE_CONTENT` : champs vidés, `poll` omis ; lisibles : message du bot, DM, mention, réponse qui notifie, cible d'une commande de message | documenté (`gateway.mdx`, « Message Content Intent » ; `message.mdx` ; `you-might-not-need-a-privileged-intent.mdx`) | — |
 | sans `MESSAGE_CONTENT` : `referenced_message` jugé pour lui-même, cible d'une commande lisible dans la réponse, `message_snapshots` jugés comme leur porteur, mention de rôle ou `@everyone` insuffisante, group DM lisible comme un DM (les docs disent « DMs with the app »), réponse à une réponse d'interaction lisible si son contenu nomme le bot | hypothèse : à confirmer | UR-128 |
 | déplacer un salon sous une catégorie : `CHANNEL_UPDATE` du salon **et** de la catégorie | observé le 2026-12-10 ; l'état ne publie que le salon : non reproduit (tâche à créer) | UR-009 |
-
-## À implémenter (M3-07B) : un tiers en vocal par le seed
-
-Décision : [amendement 04N de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04n--un-tiers-en-vocal-par-le-seed)
-(statut « Accepté », UR-148) ; état et seed : [`state.md`](state.md), « À implémenter (M3-07B) ». Rien ne change dans `Gateway/` :
-`VoiceDispatches` traduit déjà le `VoiceStateUpdated` d'un tiers, et `GuildDispatches.MembersFor` liste déjà les membres en
-vocal. Reste, pour le gateway-implementer, dans le même lot que la partie état :
-
-- `Facade/SeedVoiceGatewayTests`, par un vrai `GatewayClient` : entrée, changement de salon, départ et réglages d'un tiers
-  dans l'ordre des gestes ; `Guild.VoiceStates` du cache ; `voice_states` et `members` d'un `GUILD_CREATE` initial ; session
-  sans `GUILD_VOICE_STATES` ; guilde sans le bot ; le bot déplacé puis déconnecté par le seed reçoit ses deux events, avec
-  le `session_id` de sa session (hypothèse, UR-152).
-- `VoiceStateThirdPartyTests` : passer par l'API publique là où le cas s'y prête ([`state.md`](state.md)).
-- Le `session_id` d'un tiers seedé (`VoiceStateEntity.SeedSessionId`) n'est celui d'aucune session du fake : ni
-  `EndSessionUnderLock` ni une session périmée remplacée ne terminent son état vocal.
 
 ## À implémenter (M3-07C) : présence d'un tiers
 
@@ -1161,8 +1154,9 @@ shards, `num_shards` différents en même temps, deux sessions sur un shard, `Sh
 observée, arrivée du bot, intents, `GUILD_PRESENCES` et `large_threshold`, rejeu, shards),
 `RequestGuildMembersTests` (op 8 : morceaux, bornes, intents, shards, deux sessions, rejeu, fait committé juste avant, forme
 brute, `d` mal formé), `VoiceStateDispatchTests` (op 4 du bot, fin de l'état vocal, session périmée remplacée ou invalidée,
-`JoinVoiceChannelAsync`), `VoiceStateThirdPartyTests` (tiers en
-vocal par l'opération d'état, refus, `members` de `GUILD_CREATE`), `PresenceUpdateTests` (op 3, `presence` d'`IDENTIFY`,
+`JoinVoiceChannelAsync`), `VoiceStateThirdPartyTests` (tiers mis en
+vocal par le seed : retrait, ban, salon supprimé, `members` de `GUILD_CREATE` ; `SetVoiceState` appelée directement
+pour ses refus et un changement de session), `PresenceUpdateTests` (op 3, `presence` d'`IDENTIFY`,
 op 31 et 43 ignorés),
 `ChannelDispatchTests` (salons de guilde et cache NetCord, catégorie supprimée, group DM brut, DM 1:1 et
 retrait d'un destinataire sans dispatch, pins bruts et intents, saisie), `MessageDispatchTests` (forme
@@ -1194,6 +1188,10 @@ numérotés, non mis en file).
 Gestes d'un tiers par le seed (amendement 04G de l'ADR 0004), hors de `Gateway/` : `Facade/SeedGesturesGatewayTests`
 (saisie, édition, suppression, retrait d'une réaction normale ou super : dispatchés en guilde et dans un DM du bot,
 rien pour une guilde ou un DM sans le bot).
+
+Tiers en vocal par le seed (amendement 04N de l'ADR 0004), hors de `Gateway/` : `Facade/SeedVoiceGatewayTests` (ordre des
+gestes et des réglages, cache, `PATCH` du bot sur un tiers, `GUILD_CREATE` initial, session sans `GUILD_VOICE_STATES`,
+guilde sans le bot, bot déplacé puis déconnecté, session fermée, invalidée ou remplacée sans effet sur le tiers).
 
 `tests/Enx.NetCord.Testing.Tests/Architecture/JsonContextTests` garde l'amendement 06B de l'ADR 0006 : le cœur n'a que
 deux contextes, `FakeDiscordJsonContext` et `GatewayJsonContext` ; leurs options de génération sont identiques, sans

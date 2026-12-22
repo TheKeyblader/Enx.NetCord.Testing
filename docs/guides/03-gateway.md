@@ -199,7 +199,8 @@ vide.)
 ### La règle : un `FlushAsync` entre deux commandes
 
 Les commandes rendent la main **sans attendre le client**. Appelez `FlushAsync` (ou
-`WaitForReadyAsync`) après chacune, avant d'asserter et avant la suivante. Sinon la seconde peut ne
+`WaitForReadyAsync`) après chacune, avant d'asserter et avant la suivante (exception :
+[`Dispatch`](#envoyer-un-event-à-la-main-avec-dispatch)). Sinon la seconde peut ne
 trouver aucune session prête (`InvalidOperationException`). Après une commande, appelez `FlushAsync`
 avant de libérer le client, ou fermez-le (`CloseAsync`).
 
@@ -234,11 +235,70 @@ result.ShouldHaveRespondedWithMessage(m => m.Content == "pong");
 Pour exécuter un handler sans connexion, utilisez `ExecuteAsync` ; pour des modules
 `NetCord.Services`, le [harnais](05-services.md).
 
+## Envoyer un event à la main avec `Dispatch`
+
+`discord.Gateway.Dispatch(eventName, dataJson, guildId)` envoie aux clients un event que le test écrit
+lui-même. Il sert pour ce que l'état du fake ne modélise pas (`WEBHOOKS_UPDATE`,
+`VOICE_SERVER_UPDATE`…) : NetCord lève l'event correspondant, ou `UnknownEvent` pour un nom qu'il ne
+connaît pas. (À ne pas confondre avec `DispatchAsync`, qui envoie une interaction.)
+
+```csharp
+using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildWebhooks });
+var updated = new List<ulong>();
+client.WebhooksUpdate += args =>
+{
+    updated.Add(args.ChannelId);
+    return default;
+};
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+discord.Gateway.Dispatch(
+    "WEBHOOKS_UPDATE",
+    $$"""{"guild_id":"{{guild.Id}}","channel_id":"{{general.Id}}"}""",
+    guild.Id);
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.Equal([general.Id], updated);
+```
+
+`Dispatch` rend la main sans attendre le client : appelez `FlushAsync` avant d'asserter. Plusieurs
+`Dispatch` peuvent se suivre sans barrière.
+
+Ce que `Dispatch` **ne fait pas** :
+
+- Il ne change ni l'état ni le REST. NetCord met son cache à jour d'après l'event : pour un event que
+  l'état modélise, le cache et le REST peuvent alors diverger. Préférez le seed ou le REST quand ils
+  peuvent provoquer l'event.
+- Il envoie `dataJson` tel quel : rien n'est vérifié contre l'event, complété ni masqué sans
+  `MessageContent`, et l'adhésion du bot à la guilde n'est pas contrôlée. Si NetCord ne sait pas lire
+  le payload, aucun handler n'est appelé et, au plus, le logger du client reçoit une erreur.
+- Il ne lit pas `guild_id` dans le payload : `guildId` choisit le shard (shard 0 sans lui) et, pour un
+  event qui existe aussi en DM, entre l'intent de guilde et celui de DM. Donnez les deux.
+
+**Intents** : seules les sessions qui ont l'intent exigé par le nom de l'event le reçoivent, sans erreur
+pour les autres. Un event sans intent, ou inconnu, atteint toutes les sessions du shard.
+
+Ce que `Dispatch` **refuse** :
+
+| Cas | Exception |
+| --- | --- |
+| `eventName` ou `dataJson` nul | `ArgumentNullException` |
+| `eventName` vide ou blanc, `READY` ou `RESUMED` | `ArgumentException` |
+| `dataJson` qui n'est pas un objet JSON valide, ou de plus de 63 niveaux | `ArgumentException` |
+| aucun client avec une session sur le shard visé | `InvalidOperationException` |
+| fake libéré | `ObjectDisposedException` |
+
+Après `InvalidateSession`, ou un `Disconnect` en 4005, 4007 ou 4009, appelez `FlushAsync` avant
+`Dispatch` : sinon l'event est perdu ou l'appel lève.
+
 ## Limites connues
 
-- **Pas de serveur vocal** : `VOICE_SERVER_UPDATE` n'est jamais envoyé.
+- **Pas de serveur vocal** : le fake n'envoie jamais `VOICE_SERVER_UPDATE` de lui-même.
   `GatewayClient.JoinVoiceChannelAsync` place le bot dans le salon puis lève `TimeoutException`
-  (5 secondes réelles par défaut). Utilisez `UpdateVoiceStateAsync` :
+  (5 secondes réelles par défaut), sauf si le test envoie `VOICE_SERVER_UPDATE` par
+  [`Dispatch`](#envoyer-un-event-à-la-main-avec-dispatch) après l'appel ; le `VoiceClient` rendu n'a
+  alors aucun serveur où se connecter. Sans cela, utilisez `UpdateVoiceStateAsync` :
 
   ```csharp
   var lounge = guild.VoiceChannel("lounge"); // before the client starts
@@ -257,9 +317,9 @@ Pour exécuter un handler sans connexion, utilisez `ExecuteAsync` ; pour des mod
 - Le seed ne permet pas de mettre un tiers en vocal ni de lui donner une présence. La mise à jour de
   présence du bot est acceptée mais ne produit aucun event.
 - Beaucoup d'events ne sont pas encore envoyés (threads, emojis, stickers, invitations, webhooks,
-  événements planifiés…) : voir la [matrice de parité](../parity/gateway.md).
-- Pas d'envoi d'un event arbitraire, ni d'API publique sur les frames reçues ou envoyées, ni
-  d'assertions Gateway.
+  événements planifiés…) : voir la [matrice de parité](../parity/gateway.md). Un test peut en écrire
+  un avec [`Dispatch`](#envoyer-un-event-à-la-main-avec-dispatch).
+- Pas d'API publique sur les frames reçues ou envoyées, ni d'assertions Gateway.
 - Aucune limite de débit Gateway ni expiration de session dans le temps.
 - Un client construit par `NetCord.Hosting` n'est pas encore branché (Hosting non livré).
 

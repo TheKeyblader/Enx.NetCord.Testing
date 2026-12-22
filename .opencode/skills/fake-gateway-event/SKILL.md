@@ -224,7 +224,9 @@ Pièges et conventions de test :
 - **Vocal** : `client.UpdateVoiceStateAsync(new(guildId, channelId))`, jamais `JoinVoiceChannelAsync` sans `timeProvider`
   virtuel : il attend un `VOICE_SERVER_UPDATE` que le fake n'envoie pas de lui-même, 5 s réelles (l'envoyer par
   `Dispatch` après l'appel : `GatewayDispatchCommandTests`). Un tiers en vocal :
-  `discord.State.SetVoiceState(StateCaller.Fixture, …)` (`VoiceStateThirdPartyTests`), sans API publique.
+  `voice.Join(userId, options)`, `voice.Leave(userId)`, `guild.SetMemberMute`/`SetMemberDeaf` (en vocal seulement ; modèle :
+  `SeedVoiceGatewayTests`), qui déplacent ou déconnectent aussi le bot une fois entré par son op 4.
+  `discord.State.SetVoiceState(StateCaller.Fixture, …)` est réservé aux tests de cette opération.
 - **Départ du bot** : `LeaveGuildAsync` ou `guild.RemoveMember(discord.ApplicationId)` ⇒ `GUILD_DELETE` puis le
   `GUILD_MEMBER_REMOVE` du bot, puis plus rien de la guilde ; une guilde dont le bot est propriétaire est refusée
   (prendre le défaut du seed).

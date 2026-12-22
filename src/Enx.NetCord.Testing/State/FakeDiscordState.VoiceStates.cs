@@ -64,6 +64,95 @@ internal sealed partial class FakeDiscordState
         }
     }
 
+    /// <summary>
+    /// Joins a voice or stage channel named by its ID alone, moves to it from another channel of the guild, or changes the self mute and
+    /// deafen flags there (amendment 04N of ADR 0004). Every refusal comes before the first write, in this order: the channel, which must
+    /// belong to a guild, the member, the kind of the channel, then, without flags, a user who is not in voice
+    /// (<see cref="StateFailureKind.UserNotConnectedToVoice"/>). An existing voice state keeps its session; a new one gets
+    /// <see cref="VoiceStateEntity.SeedSessionId"/>.
+    /// </summary>
+    /// <param name="caller">The caller.</param>
+    /// <param name="channelId">The channel.</param>
+    /// <param name="userId">The user, who must be a member of the guild of the channel.</param>
+    /// <param name="flags">
+    /// The self flags to set, or <see langword="null"/> to move a user who is already in voice without touching its session or its flags:
+    /// what a moderator does to the bot.
+    /// </param>
+    /// <returns>Whether something changed, or the refusal.</returns>
+    internal StateResult<bool> JoinVoiceChannel(StateCaller caller, ulong channelId, ulong userId, VoiceSelfFlags? flags)
+    {
+        lock (_gate)
+        {
+            var resolved = ResolveMemberOfChannelUnderLock(caller, channelId, userId);
+            if (!resolved.TryGetValue(out var member))
+            {
+                return resolved.Failure;
+            }
+
+            var found = ResolveVoiceChannelUnderLock(member.GuildId, channelId);
+            if (!found.TryGetValue(out var channel))
+            {
+                return found.Failure;
+            }
+
+            var key = (member.GuildId, userId);
+            if (!_voiceStates.TryGetValue(key, out var voice))
+            {
+                if (flags is null)
+                {
+                    return new StateFailure(StateFailureKind.UserNotConnectedToVoice, userId);
+                }
+
+                voice = new VoiceStateEntity(member.GuildId, userId, channelId, VoiceStateEntity.SeedSessionId(userId)) { Suppress = StartsSuppressed(channel) };
+                _voiceStates.Add(key, voice);
+            }
+            else if (voice.ChannelId != channelId)
+            {
+                MoveVoiceState(voice, channel);
+            }
+            else if (flags is not { } asked || (voice.SelfMute == asked.SelfMute && voice.SelfDeaf == asked.SelfDeaf))
+            {
+                return false;
+            }
+
+            if (flags is { } given)
+            {
+                voice.SelfMute = given.SelfMute;
+                voice.SelfDeaf = given.SelfDeaf;
+            }
+
+            PublishVoiceStateUnderLock(SnapshotOf(voice, member), member);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Leaves that very voice or stage channel (amendment 04N of ADR 0004): the channel, the member, then
+    /// <see cref="StateFailureKind.UserNotConnectedToVoice"/> when the user is not in voice or is in another channel.
+    /// </summary>
+    /// <param name="caller">The caller.</param>
+    /// <param name="channelId">The channel.</param>
+    /// <param name="userId">The user.</param>
+    /// <returns><see langword="true"/>, or the refusal.</returns>
+    internal StateResult<bool> LeaveVoiceChannel(StateCaller caller, ulong channelId, ulong userId)
+    {
+        lock (_gate)
+        {
+            var resolved = ResolveMemberOfChannelUnderLock(caller, channelId, userId);
+            if (!resolved.TryGetValue(out var member))
+            {
+                return resolved.Failure;
+            }
+
+            if (!_voiceStates.TryGetValue((member.GuildId, userId), out var voice) || voice.ChannelId != channelId)
+            {
+                return new StateFailure(StateFailureKind.UserNotConnectedToVoice, userId);
+            }
+
+            return EndVoiceStateUnderLock(member.GuildId, userId);
+        }
+    }
+
     /// <summary>Ends the voice states a Gateway session holds: the session is over, so its user leaves the channels (hypothesis, UR-144).</summary>
     /// <param name="sessionId">The session.</param>
     internal void EndVoiceStatesOfSession(string sessionId)
@@ -72,6 +161,23 @@ internal sealed partial class FakeDiscordState
         {
             EndVoiceStatesUnderLock(voice => string.Equals(voice.SessionId, sessionId, StringComparison.Ordinal));
         }
+    }
+
+    /// <summary>
+    /// The membership of a user in the guild of a channel: the channel (<see cref="StateFailureKind.CannotExecuteOnChannelType"/> when it
+    /// belongs to no guild), then the member. Call only under the lock.
+    /// </summary>
+    private StateResult<MemberEntity> ResolveMemberOfChannelUnderLock(StateCaller caller, ulong channelId, ulong userId)
+    {
+        var access = _access.ResolveChannel(caller, channelId);
+        if (!access.TryGetValue(out var channel))
+        {
+            return access.Failure;
+        }
+
+        return channel.GuildId is { } guildId
+            ? ResolveMember(caller, guildId, userId)
+            : new StateFailure(StateFailureKind.CannotExecuteOnChannelType, channelId);
     }
 
     /// <summary>

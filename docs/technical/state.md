@@ -1159,9 +1159,9 @@ Fichiers : `State/GuildSettings.cs` (`GuildSettings`, `GuildDetails`, `Change<T>
   `IsTimeoutTooFar`, que le validateur de la route appelle aussi) `InvalidMemberTimeout`, puis le propriétaire et
   un membre `ADMINISTRATOR` (`IsOwnerOrAdministrator`), et le bot lui-même pour l'appelant `Bot`, en
   `MissingPermissions` (un timeout à effacer ou déjà passé n'est donc jamais refusé) ; la voix : membre absent de
-  `_voiceStates` avec `ChannelId` renseigné (tout appelant) ou `Mute`/`Deaf` renseigné (appelant `Bot` seulement,
-  le seed pouvant mettre en scène un membre rendu muet plus tôt) ⇒ `UserNotConnectedToVoice` ; enfin le salon de
-  destination (`ResolveVoiceChannelUnderLock`, partagé avec `SetVoiceState`).
+  `_voiceStates` avec `ChannelId`, `Mute` ou `Deaf` renseigné (tout appelant : une règle de la cible, que le seed
+  rencontre aussi) ⇒ `UserNotConnectedToVoice` ; enfin le salon de destination (`ResolveVoiceChannelUnderLock`,
+  partagé avec `SetVoiceState` et `JoinVoiceChannel`).
 - Les valeurs sont écrites champ par champ (pseudo, `""` ou `null` = effacé ; rôles ; `mute` ; `deaf` ;
   timeout ; `flags` ; avatar et bannière), et **un seul `MemberUpdated`** est publié si au moins une valeur du
   membre **change** ; la liste de rôles se compare comme un **ensemble**. Vient ensuite la voix : `ChannelId` à
@@ -1353,7 +1353,19 @@ et le seed (`SeededGuild.Role`) ; `ListGuildRoles` sert la route de liste. Les r
   `UnknownChannel` (inconnu ou d'une autre guilde), `CannotExecuteOnChannelType` (famille autre que `Voice`).
   Rend `true` et publie un `VoiceStateUpdated` seulement si quelque chose change, session comprise. Changer de
   salon recalcule `Suppress` (vrai dans un stage). Ni `CONNECT` ni la limite d'utilisateurs (M4-REST-05).
-  Appelée par l'op 4 pour le bot ; `UserId` et `SessionId` sont des paramètres pour servir aussi un tiers.
+  Appelée par l'op 4 pour le bot, avec l'ID de sa session.
+- **Par l'ID du salon seul** (le seed, dont la poignée n'a pas l'ID de la guilde) :
+  `JoinVoiceChannel(caller, channelId, userId, VoiceSelfFlags? flags)` et `LeaveVoiceChannel(caller, channelId,
+  userId)`. La guilde se résout sous le verrou (`ResolveMemberOfChannelUnderLock` : `UnknownChannel`, salon sans
+  guilde en `CannotExecuteOnChannelType`, puis `UnknownUser`, `UnknownMember`). `JoinVoiceChannel` juge ensuite la
+  famille du salon, puis, sans `flags`, l'absence d'état vocal (`UserNotConnectedToVoice`) : `flags` nul déplace un
+  utilisateur déjà en vocal sans toucher à sa session ni à ses `self_*`, `flags` donné remplace les deux `self_*`.
+  `false`, sans fait, quand ni le salon ni les réglages ne changent. `LeaveVoiceChannel` refuse en
+  `UserNotConnectedToVoice` un utilisateur hors vocal **ou dans un autre salon**.
+- **ID de session.** Un état vocal existant garde le sien, quelle que soit l'opération qui l'a créé. Un état créé
+  par `JoinVoiceChannel` reçoit `VoiceStateEntity.SeedSessionId(userId)` : `ffffffffffffffff` suivi de l'ID en seize
+  chiffres hexadécimaux, 32 caractères comme une session de la Gateway, stable par utilisateur et égal à aucune
+  d'elles : `EndVoiceStatesOfSession` ne le termine jamais.
 - **`PATCH` d'un membre** : `UpdateGuildMember` lit `_voiceStates`, déplace ou termine l'état vocal et publie
   `VoiceStateUpdated` quand `Mute` ou `Deaf` change en vocal (« Adhésion et retrait d'un membre »). Ni
   `MOVE_MEMBERS`, ni `CONNECT`, ni limite d'utilisateurs (M4-REST-05).
@@ -1945,8 +1957,8 @@ prépare ses lectures par le seed. `Gateway/GuildDispatchTests` (dispatch sans i
 
 Types publics : `DiscordSeed` (`FakeDiscord.Seed`), `SeededGuild`, `SeededCategory`, `SeededTextChannel`
 (texte et annonces), `SeededVoiceChannel` (voix et stage), `SeededForumChannel`, `SeededDMChannel`,
-`SeededChannelOptions`, `SeededMessageOptions`, `SeededMemberOptions`. Décisions : ADR 0004 et ses amendements,
-ADR 0013 et 0014.
+`SeededChannelOptions`, `SeededMessageOptions`, `SeededMemberOptions`, `SeededVoiceStateOptions`. Décisions : ADR 0004
+et ses amendements, ADR 0013 et 0014.
 
 - Une poignée garde le fake et un ID (et, pour `SeededGuild`, l'ID du propriétaire, fixé à la création : le
   fake n'a aucun transfert), jamais une ligne d'état. Les IDs des poignées restent lisibles après la fermeture
@@ -1975,6 +1987,9 @@ ADR 0013 et 0014.
 | `SeededGuild.SetMemberRoles(userId, roleIds)` | `UpdateGuildMember` | `MemberUpdated` si l'ensemble change | `ArgumentException` : `@everyone` ; guilde, utilisateur ou rôle inconnu, non-membre |
 | `SeededGuild.SetMemberNickname(userId, nickname)` | `UpdateGuildMember` | `MemberUpdated` si le pseudo change | `ArgumentOutOfRangeException` : plus de 32 caractères ; guilde ou utilisateur inconnu, non-membre |
 | `SeededGuild.SetMemberTimeout(userId, duration)` | `UpdateGuildMember` | `MemberUpdated` si l'instant change | `ArgumentOutOfRangeException` : durée hors de ]0, 28 jours] ; guilde ou utilisateur inconnu, non-membre, propriétaire, administrateur |
+| `SeededVoiceChannel.Join(userId, options)` | `JoinVoiceChannel` | `VoiceStateUpdated` si le salon ou les réglages changent | `ArgumentException` : options pour le bot ; salon ou utilisateur inconnu, non-membre, bot hors vocal (« Tiers en vocal par le seed ») |
+| `SeededVoiceChannel.Leave(userId)` | `LeaveVoiceChannel` | `VoiceStateUpdated`, salon nul | salon ou utilisateur inconnu, non-membre, membre absent de ce salon |
+| `SeededGuild.SetMemberMute(userId, mute)`, `SetMemberDeaf(userId, deaf)` | `UpdateGuildMember` | `MemberUpdated` puis `VoiceStateUpdated` si la valeur change | guilde ou utilisateur inconnu, non-membre, membre hors vocal |
 | `SeededGuild.InstallApplication()` | `InstallApplication` | `ApplicationInstalled` si l'application n'était pas installée | guilde disparue |
 | `SeededGuild.SetCommandPermissions(commandId, permissions)` | `SetCommandPermissions` | `CommandPermissionsUpdated` si la liste change | voir « Permissions de commande posées par le seed » : `ArgumentException` (null, type indéfini, doublon, plus de 100) avant l'état ; `InvalidOperationException` : guilde, commande, rôle, utilisateur ou salon inconnu |
 | `Message(content, authorId, id, options)` (trois poignées de messages) | `CreateMessage` | `MessageCreated` (+ `ChannelPinsUpdated` si `Pinned`) | `ArgumentException` : composants refusés, auteur autre que le bot avec composants (« Composants d'un message seedé ») ; `ArgumentOutOfRangeException` : `ReplyTo` nul (0) ; `InvalidOperationException` : salon ou auteur inconnu, cible d'une réponse hors du salon, ID attribué, 250 pins, participant d'un salon privé |
@@ -1998,6 +2013,10 @@ Messages d'exception propres au seed (`SeedGuard` ; ceux des composants, d'`Argu
 | `@everyone` parmi les rôles d'un membre (`ArgumentException`) | « Role {id} is @everyone, which every member has: it is never listed among a member's roles. » |
 | pseudo trop long (`ArgumentOutOfRangeException`) | « A nickname is at most 32 characters long. » |
 | durée de timeout nulle, négative ou de plus de 28 jours (`ArgumentOutOfRangeException`) | « A timeout lasts more than zero and at most 28 days. » |
+| options données pour le bot à `Join` (`ArgumentException`) | « The self mute and deafen flags of the bot are its own: pass no options to move it. » |
+| `Join` du bot hors vocal | « The bot joins a voice channel through its own Gateway client (opcode 4): the seed only moves or disconnects it once it is in voice. » |
+| `Leave` d'un membre absent de ce salon | « User {userId} is not in voice channel {channelId}. » |
+| `SetMemberMute`, `SetMemberDeaf` d'un membre hors vocal | « User {userId} is not in a voice channel of guild {guildId}: a member is muted or deafened by the guild only while connected to voice. » |
 | permissions de commande : commande, rôle, salon inconnus | messages du tableau de « Permissions de commande posées par le seed » (`SeedGuard.SetCommandPermissions`) |
 | adhésion d'un banni | « User {id} is banned from the guild and cannot be added until the ban is lifted through REST. » |
 | 251ᵉ pin | « Channel {id} already has 250 pinned messages. » |
@@ -2039,10 +2058,11 @@ nom d'un tiers, le retrait en lot, un transfert de propriété, `nicks`, l'icôn
 retrait d'un destinataire, la fermeture d'un salon privé sans le bot, l'option « DM refusé » d'un utilisateur ; le forward
 (`message_snapshots`), une réponse à une cible absente ou d'un autre salon, le filtrage des autres mentions d'un message
 seedé, une cible ajoutée par `EditMessage` ; d'un
-membre, `mute` et `deaf`, l'avatar et la bannière de guilde, `flags`, `pending`, `premium_since`, une raison d'audit et un
-instant de timeout explicite. L'amendement 04G écarte aussi : renommer ou supprimer un emoji ou un sticker, modifier ou
-supprimer un salon, un rôle ou la guilde, vider l'ensemble des réactions ou des messages, le profil d'un tiers, et pour
-`EditMessage` un acteur ou d'autres champs que le contenu.
+membre, `mute` et `deaf` à la création, l'avatar et la bannière de guilde, `flags`, `pending`, `premium_since`, une raison
+d'audit et un instant de timeout explicite ; en vocal, la caméra et le partage d'écran, un `session_id` choisi,
+`VOICE_SERVER_UPDATE` et le statut d'un salon vocal. L'amendement 04G écarte aussi : renommer ou supprimer un emoji ou un
+sticker, modifier ou supprimer un salon, un rôle ou la guilde, vider l'ensemble des réactions ou des messages, le profil
+d'un tiers, et pour `EditMessage` un acteur ou d'autres champs que le contenu.
 
 ### Composants d'un message seedé
 
@@ -2388,6 +2408,43 @@ d'horloge, contrôle commun avant toute allocation, UTC).
 | forme de l'API (options et gestes, `SetMemberRoles` en liste complète plutôt qu'ajout et retrait, timeout en durée, `JoinedAt`, gestes sans effet quand rien ne change) | décision validée | UR-122 |
 | un modérateur peut mettre un bot en timeout ; le bot reçoit alors son `GUILD_MEMBER_UPDATE` | hypothèse (les docs n'excluent que le propriétaire et `ADMINISTRATOR`) | UR-123, avec UR-030 |
 
+### Tiers en vocal par le seed
+
+Décision : [amendement 04N de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04n--un-tiers-en-vocal-par-le-seed)
+(statut « Accepté », UR-148). `SeededVoiceChannel.Join(userId, options)` et `Leave(userId)`, `SeededGuild.SetMemberMute`
+et `SetMemberDeaf`, `Seed/SeededVoiceStateOptions.cs` (`SelfMute`, `SelfDeaf`). Le modèle est celui d'« États vocaux ».
+
+| `SeedGuard` | Arguments, avant l'état | Opération d'état (`Fixture`) |
+| --- | --- | --- |
+| `JoinVoice(fake, channelId, userId, options)` | `userId == fake.ApplicationId` et `options` non nul ⇒ `ArgumentException` (`options`) | `JoinVoiceChannel` avec `flags` nul pour le bot, sinon les réglages demandés (`options` nul : faux tous deux) |
+| `LeaveVoice(fake, channelId, userId)` | aucun | `LeaveVoiceChannel` |
+| `SetMemberMute`, `SetMemberDeaf(fake, guildId, userId, value)` | aucun | `UpdateGuildMember` avec `Mute` ou `Deaf` seul |
+
+`UserNotConnectedToVoice` est traduit dans chacune, avant `Unwrap`, car son message dépend du geste (tableau des
+messages ci-dessus) ; les autres refus prennent les descriptions génériques.
+
+- `Join` d'un tiers remplace l'état vocal entier, comme l'op 4. Dans un stage, `Suppress` est vrai à l'arrivée et à
+  chaque changement de salon (`StartsSuppressed`).
+- Le bot n'entre en vocal que par son op 4, qui lie l'état vocal à sa session Gateway : le seed ne lui en invente pas.
+  Une fois en vocal, `Join` le déplace et `Leave` le déconnecte comme le ferait un modérateur, `session_id` et `self_*`
+  inchangés. `SetMemberMute` et `SetMemberDeaf` valent pour lui comme pour un tiers.
+- `mute` et `deaf` restent sur `MemberEntity` après le départ : un membre muet qui revient publie un état vocal
+  `mute: true`.
+- Fin : `RemoveMember`, `Ban` et la suppression du salon terminent l'état vocal d'un tiers dans les ordres d'« États
+  vocaux » ; la fermeture d'une session Gateway ne le touche pas.
+- Guilde sans le bot : les gestes passent ; la Gateway ne dispatche rien (filtre d'adhésion).
+
+**Tests** : `Facade/SeedVoiceTests` (les gestes, leurs refus, le bot après un `UpdateVoiceStateAsync`, le `PATCH` d'un
+tiers en vocal), `Facade/SeedVoiceGatewayTests` (ce qu'un vrai `GatewayClient` en reçoit : [`gateway.md`](gateway.md),
+« Tests »), `State/VoiceStateStateTests` (ordre des refus, sessions), `State/MemberUpdateStateTests` (`mute` et
+`deaf` hors vocal refusés aux deux appelants).
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| forme de l'API (`Join` et `Leave` sur la poignée du salon, `SetMemberMute` et `SetMemberDeaf` sur la guilde, bot déplaçable mais jamais connecté par le seed, `Leave` qui lève hors du salon) | décision validée | UR-148 |
+| un bot déplacé ou déconnecté par un modérateur reçoit son `VOICE_STATE_UPDATE`, `session_id` inchangé ; `mute` et `deaf` survivent au départ et reviennent à l'entrée suivante | hypothèse | UR-152 |
+| `suppress` à l'arrivée dans un stage, ordres de fin | hypothèse | UR-144 |
+
 ## Hypothèses et observations
 
 Chaque ligne a son point dans [`user-review.md`](../user-review.md) ; les lignes de parité concernées restent
@@ -2464,118 +2521,6 @@ Aucun ne change une décision.
   (`ResponseMessageId`, `FollowupIds`, `_interactionMessageIds`). Le message ne porte que ce que Discord en
   montre (`MessageEntity.Interaction`, M2-15 : les **ID** de l'interaction d'origine, pas l'entité) ; le
   destinataire d'un éphémère n'y est pas : il se retrouve par l'interaction (`EphemeralRecipientUnderLock`).
-
-## À implémenter (M3-07B) : un tiers en vocal par le seed
-
-Décision : [amendement 04N de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04n--un-tiers-en-vocal-par-le-seed)
-(statut « Accepté », UR-148). M1-REST-07C est livré : `UpdateGuildMember` applique déjà `Mute`, `Deaf` et `ChannelId` à
-l'état vocal. Le modèle est celui d'« États vocaux » : rien n'y est ajouté, sauf deux opérations d'entrée et un ID de session.
-
-**Surface publique** : `Seed/SeededVoiceStateOptions.cs` (`SelfMute`, `SelfDeaf`, `init`), `SeededVoiceChannel.Join` et
-`Leave`, `SeededGuild.SetMemberMute` et `SetMemberDeaf`. Chaque méthode délègue à `SeedGuard`, dans l'ordre de toutes les
-autres (arguments, `fake.ThrowIfDisposed()`, opération d'état avec `StateCaller.Fixture`, refus traduit).
-
-**État** (`FakeDiscordState.VoiceStates.cs`). La poignée ne connaît que l'ID du salon : la guilde se résout **sous le
-verrou**, dans l'opération, jamais par une lecture préalable du seed.
-
-```csharp
-// Joins, moves to or changes the flags in a voice channel named by its ID. flags == null keeps the session and the self flags
-// of an existing voice state (the bot moved by a moderator) and needs one.
-internal StateResult<bool> JoinVoiceChannel(StateCaller caller, ulong channelId, ulong userId, VoiceSelfFlags? flags);
-// Leaves that very channel.
-internal StateResult<bool> LeaveVoiceChannel(StateCaller caller, ulong channelId, ulong userId);
-internal readonly record struct VoiceSelfFlags(bool SelfMute, bool SelfDeaf);   // State/VoiceStates.cs
-```
-
-- **Ordre de `JoinVoiceChannel`** : `_access.ResolveChannel(caller, channelId)` (`UnknownChannel`) ; salon sans guilde ⇒
-  `CannotExecuteOnChannelType` ; `ResolveMember(caller, guildId, userId)` (`UnknownUser`, puis `UnknownMember`) ;
-  `ResolveVoiceChannelUnderLock(guildId, channelId)` pour la famille (garde : la poignée l'exclut) ; `flags` nul sans état
-  vocal ⇒ `UserNotConnectedToVoice`. Puis les helpers **existants**, sans rien extraire : un nouvel état comme dans
-  `SetVoiceState` (`StartsSuppressed`) ; `MoveVoiceState` au changement de salon ; `SelfMute` et `SelfDeaf` écrits si
-  `flags` est donné ; `PublishVoiceStateUnderLock(SnapshotOf(voice, member), member)` ; `false`, sans fait, quand ni le
-  salon ni les réglages ne changent.
-- **Le bot** (`flags` nul) : c'est le déplacement que fait déjà `UpdateGuildMember` avec `ChannelId` (`MoveVoiceState`,
-  session, `SelfMute` et `SelfDeaf` gardés). `JoinVoiceChannel` n'existe que parce que la poignée n'a pas l'ID de la guilde.
-- **ID de session** : un état existant garde le sien, quelle que soit l'opération qui l'a créé. Un nouvel état reçoit
-  `VoiceStateEntity.SeedSessionId(userId)` : `"ffffffffffffffff"` suivi de l'ID en seize chiffres hexadécimaux. Trente-deux
-  chiffres comme une session de la Gateway (`FakeGatewaySession.Id`, un compteur), stable par utilisateur, et jamais égal à
-  l'une d'elles : `EndVoiceStatesOfSession` ne le termine donc jamais.
-- **`LeaveVoiceChannel`** : salon, membre, puis état vocal absent **ou dans un autre salon** ⇒ `UserNotConnectedToVoice` ;
-  sinon `EndVoiceStateUnderLock`.
-- **Refus « hors vocal »** : `StateFailureKind.UserNotConnectedToVoice` (livré, 400 `40032` par `DiscordError.FromStateFailure`),
-  l'utilisateur en `ResourceId`. Aucun `StateFailureKind` nouveau.
-- **`SetMemberMute`, `SetMemberDeaf`** : `UpdateGuildMember(Fixture, new UpdateMemberInput(guildId, userId) { Mute = … })`
-  (ou `Deaf`), sans opération nouvelle. Faits : ceux de la route (`MemberUpdated`, puis le `VoiceStateUpdated` de la valeur
-  qui change en vocal), rien sans changement.
-- **Refus hors vocal pour tout appelant.** Aujourd'hui `UpdateGuildMember` ne refuse `Mute` et `Deaf` hors vocal qu'à
-  l'appelant `Bot`. 04N les refuse à tous : **retirer la condition `caller == StateCaller.Bot`** du contrôle de voix, qui
-  devient « pas d'état vocal, et `ChannelId`, `Mute` ou `Deaf` renseigné ». Change avec elle :
-  - `State/MemberUpdateStateTests.UpdateGuildMember_MuteOutOfVoice_IsRefusedToTheBotCallerOnly` : à inverser
-    (`…_IsRefusedToEveryCaller`, les deux appelants reçoivent `UserNotConnectedToVoice`, l'adhésion reste non muette) ;
-  - les commentaires de `FakeDiscordState.Members.cs` (XML doc d'`UpdateGuildMember`, commentaire du contrôle : « The seed
-    may stage a member who was muted earlier ») et de `MemberInputs.cs` (« the Bot caller may only send them for a member
-    in voice ») ;
-  - dans ce fichier, « Membres » : « `Mute`/`Deaf` renseigné (appelant `Bot` seulement, le seed pouvant mettre en scène un
-    membre rendu muet plus tôt) » devient « `ChannelId`, `Mute` ou `Deaf` renseigné (tout appelant) » ;
-  - `VoiceStateThirdPartyTests.VoiceStateUpdate_MemberMutedByTheGuild_CarriesTheMuteOfTheMembership`, qui rend muet par
-    `Fixture` un membre hors vocal : voir « Tests attendus ».
-
-**`SeedGuard`** :
-
-| Méthode | Arguments, avant l'état | Opération |
-| --- | --- | --- |
-| `JoinVoice(fake, channelId, userId, options)` | `userId == fake.ApplicationId` et `options` non nul ⇒ `ArgumentException(…, nameof(options))` | `JoinVoiceChannel(Fixture, channelId, userId, bot ? null : new(options?.SelfMute ?? false, options?.SelfDeaf ?? false))` |
-| `LeaveVoice(fake, channelId, userId)` | aucun | `LeaveVoiceChannel` ; un `false` est impossible (l'état vocal existe ou le refus est rendu) |
-| `SetMemberMute`, `SetMemberDeaf(fake, guildId, userId, value)` | aucun | `UpdateGuildMember` |
-
-| Cas | Exception | Message |
-| --- | --- | --- |
-| options données pour le bot | `ArgumentException` | « The self mute and deafen flags of the bot are its own: pass no options to move it. » |
-| `Join` du bot hors vocal | `InvalidOperationException` | « The bot joins a voice channel through its own Gateway client (opcode 4): the seed only moves or disconnects it once it is in voice. » |
-| `Leave` d'un membre absent de ce salon | `InvalidOperationException` | « User {userId} is not in voice channel {channelId}. » |
-| `SetMemberMute`, `SetMemberDeaf` d'un membre hors vocal | `InvalidOperationException` | « User {userId} is not in a voice channel of guild {guildId}: a member is muted or deafened by the guild only while connected to voice. » |
-| salon ou guilde disparus, utilisateur inconnu, non-membre | `InvalidOperationException` | descriptions génériques de `Unwrap` |
-
-`UserNotConnectedToVoice` est traduit dans `SeedGuard`, sur `Failure.Kind`, avant `Unwrap` : son message dépend du geste.
-
-**Ce que font les gestes** :
-
-- `Join` d'un tiers pose `SelfMute` et `SelfDeaf` tels que donnés (`options` nul : faux tous deux) : c'est l'état entier qui
-  est remplacé. Dans un stage, `Suppress` est vrai à l'arrivée et à chaque changement de salon (`StartsSuppressed`).
-- **Le bot** n'entre en vocal que par son op 4, qui lie l'état vocal à sa session Gateway : le seed ne lui invente pas de
-  session, et `Join` le refuse hors vocal. Déjà en vocal, `Join` ne change que son salon (aucune option : ses `self_*` sont
-  les siens), et `Leave` publie son départ comme son op 4 `channel_id: null`. Le `VoiceStateUpdated` du bot est dispatché
-  au bot, `session_id` inchangé (hypothèse, UR-152). `SetMemberMute` et `SetMemberDeaf` valent pour lui comme pour un tiers.
-- `mute` et `deaf` restent sur `MemberEntity` après le départ : un membre muet qui revient publie un état vocal `mute: true`
-  (`SnapshotOf` les lit sur l'adhésion).
-- Fin : `RemoveMember`, `Ban` et la suppression du salon terminent l'état vocal d'un tiers comme celui du bot, dans les
-  ordres d'« États vocaux » ; la fermeture d'une session Gateway ne le touche pas.
-- Guilde sans le bot : tout passe (`Fixture`), rien n'est dispatché (filtre d'adhésion de la Gateway).
-
-**Tests attendus** :
-
-- `Facade/SeedVoiceTests` : entrée, changement de salon, changement des seuls réglages, `Join` identique sans fait, départ,
-  stage (`suppress`), chaque refus et son message, le bot (refus hors vocal, options refusées, déplacé puis déconnecté après
-  un `UpdateVoiceStateAsync`), `SetMemberMute` et `SetMemberDeaf` (en vocal, hors vocal, valeur gardée après `Leave` et
-  rendue au `Join` suivant, sans changement), guilde sans le bot, rien dans `Recorded.Requests` ; le scénario de
-  M1-REST-07C par l'API publique (`ModifyGuildUserAsync` avec `Muted`, `Deafened`, `ChannelId` sur un tiers en vocal, 400
-  `40032` avant son `Join`) ;
-- `Facade/SeedVoiceGatewayTests` (gateway-implementer) : `VOICE_STATE_UPDATE` reçus dans l'ordre, `Guild.VoiceStates` du
-  cache, `voice_states` et `members` d'un `GUILD_CREATE` initial, session sans `GUILD_VOICE_STATES` ;
-- `Gateway/VoiceStateThirdPartyTests` : son helper `Join` passe par `SeededVoiceChannel.Join` partout où le cas s'y prête, et
-  le membre « muet par la guilde » se met en scène par `Join`, `SetMemberMute`, `Leave`, `Join` ; les cas qui visent
-  l'opération elle-même (guilde 42, salon d'une autre guilde, deux sessions) restent sur `SetVoiceState` ;
-- les autres tests qui placent un tiers en vocal par `SetVoiceState(StateCaller.Fixture, …)` passent par
-  `SeededVoiceChannel.Join` : `Rest/Members/ModifyMemberVoiceTests`, `Conformance/Rest/MembersConformanceTests`,
-  `Interactions/InteractionGuildTests` ;
-- `State/` : ordre des refus de `JoinVoiceChannel` et de `LeaveVoiceChannel`, ID de session d'un tiers, session du bot gardée,
-  `Mute` et `Deaf` hors vocal refusés aux deux appelants.
-
-| Règle | Statut | Point |
-| --- | --- | --- |
-| forme de l'API (`Join` et `Leave` sur la poignée du salon, `SetMemberMute` et `SetMemberDeaf` sur la guilde, bot déplaçable mais jamais connecté par le seed, `Leave` qui lève hors du salon) | décision validée | UR-148 |
-| un bot déplacé ou déconnecté par un modérateur reçoit son `VOICE_STATE_UPDATE`, `session_id` inchangé ; `mute` et `deaf` survivent au départ et reviennent à l'entrée suivante | hypothèse | UR-152 |
-| `suppress` à l'arrivée dans un stage, ordres de fin | hypothèse | UR-144 |
 
 ## À implémenter (M3-07C) : présence d'un tiers
 
@@ -2685,7 +2630,8 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 (tableau de visibilité), `GuildStateTests` (propriétaire, départ), `MemberRemovalStateTests`, `MemberUpdateStateTests`,
 `ChannelStateTests`, `ChannelUpdateStateTests` (conversion en `Fixture` et en `Bot`, parent, bornes),
 `ChannelRemovalStateTests`, `PrivateChannelStateTests`, `MessageStateTests`, `PinStateTests`,
-`ReactionStateTests`, `TypingStateTests`, `RoleStateTests`, `UserUpdateTests`, `RouteScopeStateTests` ;
+`ReactionStateTests`, `TypingStateTests`, `RoleStateTests`, `UserUpdateTests`, `RouteScopeStateTests`,
+`VoiceStateStateTests` ;
 `ChannelRemovalStateTests` couvre aussi les éphémères et la purge avec le salon, et
 `Interactions/InteractionCallbackStateTests` la réponse initiale dans l'état ;
 `Interactions/InteractionMessageFieldsTests` les champs d'interaction des messages de réponse (REST, Gateway,
@@ -2693,7 +2639,7 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 `tests/Enx.NetCord.Testing.Tests/Facade/` : `DiscordSeedTests`, `SeedChannelTests`, `SeedChannelNameTests`,
 `SeedPrivateChannelTests`, `SeedBanTests`, `SeedRemoveMemberTests`, `SeedMemberOptionsTests`, `SeedMemberGesturesTests`,
 `SeedMemberGatewayTests`, `SeedPinnedMessageTests`, `SeedPinTests`,
-`SeedReactionTests`, `SeedReplyTests`, `SeedReplyGatewayTests`, `SeedGesturesTests`, `SeedGesturesGatewayTests`, `SeedMessageComponentsTests`, `SeedMessageComponentsGatewayTests`, `SeedCommandPermissionsTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
+`SeedReactionTests`, `SeedReplyTests`, `SeedReplyGatewayTests`, `SeedVoiceTests`, `SeedVoiceGatewayTests`, `SeedGesturesTests`, `SeedGesturesGatewayTests`, `SeedMessageComponentsTests`, `SeedMessageComponentsGatewayTests`, `SeedCommandPermissionsTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
 Pour le salon privé sans le bot : `PrivateChannelStateTests`, `GuildAccessTests` et `StateChangeFlowTests` (état),
 `Facade/SeedPrivateChannelTests` (API publique), `Facade/SeedPrivateChannelGatewayTests` (rien n'est reçu par un vrai
 `GatewayClient`) et `Rest/Channels/PrivateChannelWithoutBotRouteTests` (403 `50001` de chaque route de salon).
