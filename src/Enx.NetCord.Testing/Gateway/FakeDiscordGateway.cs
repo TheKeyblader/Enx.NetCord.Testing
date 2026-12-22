@@ -32,8 +32,12 @@ public sealed class FakeDiscordGateway
     /// suspends (<c>Task.Delay</c>, <c>Task.Run</c>, I/O) continues afterwards: wait for its own signal.
     /// </para>
     /// <para>
-    /// Do not call it from a gateway handler: NetCord waits for the handler and the barrier waits for NetCord. Always pass the
-    /// test's cancellation token: without it, a Gateway that never settles blocks the test with no diagnostic.
+    /// Do not call it from a gateway handler: blocking on it (<c>.Result</c>, <c>.Wait()</c>) before the handler first suspends never
+    /// returns, unless the token is canceled, since NetCord runs that part of the handler in its read loop and reads nothing more
+    /// meanwhile; awaiting it does not hang, but suspends the handler, which a barrier in progress then no longer waits for.
+    /// </para>
+    /// <para>
+    /// Always pass the test's cancellation token: without it, a Gateway that never settles blocks the test with no diagnostic.
     /// </para>
     /// </remarks>
     /// <param name="cancellationToken">The test's cancellation token.</param>

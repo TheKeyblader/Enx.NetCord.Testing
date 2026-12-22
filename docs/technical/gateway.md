@@ -13,8 +13,8 @@
 > (éphémères compris), réactions, pins, saisie et `USER_UPDATE`, intents de guilde et de DM (M3-03A) ;
 > guilde (`GUILD_UPDATE`, départ du bot), membres, rôles, bans et permissions de commandes (M3-03B) ;
 > journal interne des frames (M3-01B) ; table d'intents complète et `MESSAGE_CONTENT` dans les
-> dispatchs de messages (M3-04) ; `INTERACTION_CREATE` et contrôle d'une session prête (M3-08, côté
-> Gateway ; le terminal public `DispatchAsync` reste à écrire).
+> dispatchs de messages (M3-04) ; `INTERACTION_CREATE` et contrôle d'une session prête
+> (M3-08 ; terminal public `DispatchAsync` : [`interactions.md`](interactions.md), « Voie Gateway »).
 > Les faits d'invitation (M3-03F) et d'emojis et stickers (M3-03E) ne sont pas encore traduits. Le
 > reste est marqué « à implémenter (ID) » (dernière section).
 
@@ -542,10 +542,20 @@ a mis son cache à jour et appelé les handlers, un handler qui n'attend que le 
 (invariant du pipeline REST : aucun appel REST du fake ne se suspend, hors délai d'interception).
 Un handler qui se suspend pour de bon (`Task.Delay`, `Task.Run`, I/O, délai d'une interception, 429
 `shared` intercepté, après lequel NetCord attend en temps réel) continue après la barrière.
-`FlushAsync` ne doit pas être appelée depuis un handler.
 
-**`FakeGatewayServer.EnsureInteractionReceiver(ulong? guildId)`** (interne, synchrone) : avant de créer une
-interaction de voie `Gateway`, vérifie qu'une session **prête** la recevrait. Sous `Gate` :
+**Appel depuis un handler : non pris en charge** (`FlushAsync`, `WaitForReadyAsync`, `DispatchAsync`). La boucle
+de lecture de NetCord (`WebSocketClient.ReadAsync`) exécute le handler jusqu'à sa première vraie suspension, sans
+attendre la suite (`HandleMessageReceived` est `async void`). D'où deux cas :
+
+- bloquer (`.Result`, `.Wait()`) dans cette première partie ne rend jamais la main, sauf annulation du jeton : le
+  client ne revient pas dans `ReceiveAsync`, que la barrière attend (déduit du code, non testé) ;
+- attendre (`await`) n'interbloque pas : le handler se suspend, NetCord reprend sa lecture et la barrière se
+  termine. Mais une barrière en cours n'attend plus la suite de ce handler (testé pour `DispatchAsync` :
+  `DispatchAsync_AwaitedInAHandler_TheOuterDispatchDoesNotWaitForIt`).
+
+**`FakeGatewayServer.EnsureInteractionReceiver(ulong? guildId)`** (interne, synchrone), appelé par
+`FakeDiscordInteractions.DispatchAsync` avant de créer une interaction de voie `Gateway`, vérifie qu'une session
+**prête** la recevrait. Sous `Gate` :
 `ObjectDisposedException` si le fake est fermé, pompe, relance de la panne de pompe, puis cherche une session
 `IsReady` (ni terminée ni détachée) qui possède `guildId` (`OwnsGuild` ; nul : shard 0). Ni intent ni adhésion
 n'entrent en compte. Il ne prend le verrou de l'état pour rien d'autre que ce que fait la pompe et ne committe
@@ -720,19 +730,6 @@ section suivante.
 - **M3-06 — sharding** : `GET /gateway` (URL sentinelle), `GET /gateway/bot` (`shards: 1`,
   `session_start_limit` `{ total: 1000, remaining: 1000, reset_after: 0, max_concurrency: 1 }`) ;
   le défaut `TotalShardCount = 1` du client shardé reste (amendement 09C de l'ADR 0009, point 15).
-- **M3-08, suite — `InteractionRequest.DispatchAsync`** (`Interactions/`, `interactions-implementer`). Côté
-  Gateway tout est livré. Dans l'ordre :
-  1. trouver la guilde visée **sans rien créer** : salon de la requête (`State.FindChannel(id)`) pour une
-     commande slash, son autocomplétion, une commande d'utilisateur et un modal du test ; salon du message
-     (`State.FindInteractionMessageChannel(id)`, éphémères compris) pour un composant et une commande de message ;
-     `State.FindInteraction(id)` pour un modal affiché ;
-  2. si la cible existe, `GatewayServer.EnsureInteractionReceiver(guildId)`. Si elle n'existe pas, sauter ce
-     contrôle : la création lève son propre message, plus précis, et ne committe rien ;
-  3. créer par `request.Create(state, InteractionDelivery.Gateway)` ; ne pas sérialiser le payload, la pompe le
-     fait ;
-  4. `Gateway.FlushAsync(cancellationToken)`, puis `TakeResult`. Un jeton annulé avant l'étape 3 ne committe rien ;
-     après, il n'abandonne que l'attente. Un handler qui se suspend vraiment continue après la barrière :
-     `WaitForAsync` prend le relais. Ne pas appeler depuis un handler (interblocage de `FlushAsync`).
 - **M3-07** : op 3, 4 et 8 (`GUILD_MEMBERS_CHUNK`). **M3-09** : commandes texte du harnais
   Services ([`services.md`](services.md)). **M5-01** : `UseFakeDiscord` applique les règles du
   tableau des fabriques aux options NetCord, seams de temps compris ; rattachement d'un client du
@@ -748,8 +745,8 @@ section suivante.
   rôles, bans, permissions de commandes ; M3-03C : catégorie parente d'un salon déplacé, UR-009 ; M3-03E emojis et
   stickers ; M3-03F invitations) ; M3-04 (livré) les intents, la partie REST de `MESSAGE_CONTENT` revenant au
   `rest-implementer` (M3-04B) ; M3-05 la reprise et les commandes ; M3-06 le sharding et les deux
-  routes REST ; M3-07 les envois op 3, 4, 8 ; M3-08 `INTERACTION_CREATE` (livré) et `DispatchAsync` ; M3-09 les commandes texte
-  (après M3-ADR-08B) ; M3-10 l'exposition du journal ; M3-11 `Dispatch`.
+  routes REST ; M3-07 les envois op 3, 4, 8 ; M3-08 (livré) `INTERACTION_CREATE` et
+  `DispatchAsync` ; M3-09 les commandes texte (après M3-ADR-08B) ; M3-10 l'exposition du journal ; M3-11 `Dispatch`.
 
 ### À implémenter (PAR-GW-06)
 

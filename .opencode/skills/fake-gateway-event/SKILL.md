@@ -97,7 +97,8 @@ Barrières et leurs garanties : `gateway.md` (« Barrières »).
 - **Toujours** passer `TestContext.Current.CancellationToken` : le fake n'a pas de délai de garde,
   et l'annulation décrit ce qui n'est pas au repos.
 - Un handler qui se suspend vraiment continue après `FlushAsync` : attendre son propre
-  `TaskCompletionSource`. Jamais `FlushAsync` depuis un handler (interblocage).
+  `TaskCompletionSource`. Jamais `FlushAsync` depuis un handler : bloquer dessus
+  interbloque, l'attendre sort le handler de la barrière en cours (`gateway.md`, « Barrières »).
 - `GatewayClient` est `IDisposable` seulement : `using var client = …`, déclaré **après**
   `await using var discord`.
 - Pas d'event à part de l'état : un event se provoque par le seed ou le REST. Les commandes de
