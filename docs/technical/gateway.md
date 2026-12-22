@@ -454,7 +454,8 @@ s'il est lisible en entier : `MessageDispatches.Of` écrit alors un `d` commun, 
   (`InteractionCreation`) : rien n'est relu dans l'état, et le `d` est commun à toutes les sessions
   (`MESSAGE_CONTENT` n'y change rien : le `message` d'un composant est du bot, la cible d'une commande de
   message est lisible sans l'intent). Limite : le `referenced_message` que porte l'un de ces messages est
-  écrit en entier, même d'un tiers et sans l'intent ; ni les docs ni l'ADR ne le tranchent.
+  écrit en entier, même d'un tiers et sans l'intent ; ni les docs ni l'ADR ne le tranchent (à confirmer,
+  UR-128, j).
 - **Routage** : aucun intent ; shard de `guild_id`, sinon shard 0. Le filtre d'adhésion ne s'applique pas :
   l'event arrive aussi d'une guilde sans le bot (amendement 07D, § 4 ; à confirmer, UR-127), sans que les
   autres faits de cette guilde passent. NetCord donne alors `Interaction.Guild` nul, comme pour une session
@@ -697,6 +698,7 @@ section suivante.
 | éphémères : `MESSAGE_CREATE`/`_UPDATE`/`_DELETE` au bot sous `DIRECT_MESSAGES`, sans `guild_id` ni `member` | documenté pour CREATE/UPDATE (`gateway-events.mdx`, « Messages ») ; `MESSAGE_DELETE` et shard 0 : hypothèse, à confirmer (décision de l'amendement 07B) | UR-044 |
 | `INTERACTION_CREATE` sans intent | documenté (`gateway.mdx`, « List of Intents » : absent de la liste, donc envoyé sans intent) | — |
 | `INTERACTION_CREATE` d'une guilde sans le bot, sur le shard de cette guilde ; d'un group DM, sur le shard 0 | hypothèse (amendement 07D, § 4) : à confirmer | UR-127 |
+| `INTERACTION_CREATE` sans `MESSAGE_CONTENT` : `referenced_message` d'un tiers, porté par le message de l'interaction, écrit en entier | hypothèse : à confirmer | UR-128 (j) |
 | `TYPING_START`, `MESSAGE_REACTION_ADD` et `MESSAGE_REACTION_REMOVE` du bot lui-même reçus par sa session | hypothèse (Discord envoie à toute session qui a l'intent, auteur compris) : à confirmer | UR-089 |
 | `mentions[].member` partiel pour un mentionné membre de la guilde, absent sinon | documenté (« Message Create Extra Fields ») | — |
 | sans `MESSAGE_CONTENT` : champs vidés, `poll` omis ; lisibles : message du bot, DM, mention, réponse qui notifie, cible d'une commande de message | documenté (`gateway.mdx`, « Message Content Intent » ; `message.mdx` ; `you-might-not-need-a-privileged-intent.mdx`) | — |

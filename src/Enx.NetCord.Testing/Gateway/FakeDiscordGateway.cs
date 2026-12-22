@@ -51,7 +51,10 @@ public sealed class FakeDiscordGateway
     public Task FlushAsync(CancellationToken cancellationToken = default) => _server.FlushAsync(cancellationToken);
 
     /// <summary>Waits for the Gateway to be idle, then verifies that the client has a ready session on this fake.</summary>
-    /// <remarks>Call it once after <c>StartAsync</c>: a refused IDENTIFY fails here, with its close code.</remarks>
+    /// <remarks>
+    /// Call it once after <c>StartAsync</c>: a refused IDENTIFY fails here, with its close code. Calling it from a gateway handler is not
+    /// supported, for the reasons given by <see cref="FlushAsync"/>.
+    /// </remarks>
     /// <param name="client">A client created by <see cref="FakeDiscord.CreateGatewayClient"/>, or a shard of a sharded client of this fake.</param>
     /// <param name="cancellationToken">The test's cancellation token.</param>
     /// <returns>A task that completes when the client is ready.</returns>
@@ -76,6 +79,7 @@ public sealed class FakeDiscordGateway
     }
 
     /// <summary>Waits for the Gateway to be idle, then verifies that every shard has a ready session on this fake.</summary>
+    /// <remarks>Calling it from a gateway handler is not supported, for the reasons given by <see cref="FlushAsync"/>.</remarks>
     /// <param name="client">A client created by <see cref="FakeDiscord.CreateShardedGatewayClient"/>.</param>
     /// <param name="cancellationToken">The test's cancellation token.</param>
     /// <returns>A task that completes when every shard is ready.</returns>
