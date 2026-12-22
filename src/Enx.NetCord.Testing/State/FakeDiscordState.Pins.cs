@@ -50,7 +50,8 @@ internal sealed partial class FakeDiscordState
 
             if (!MayActIn(channel, userId))
             {
-                // In a private channel only the bot and its recipients act (ADR 0014); REST is always the bot, so only the seed meets this.
+                // In a private channel only its participants act: the recipients, and the bot where it is part of it (ADR 0014, amendment
+                // 14B). REST is always the bot and stops at the access check in a channel without it, so only the seed meets this.
                 return new StateFailure(StateFailureKind.NotChannelRecipient, channel.Id);
             }
 

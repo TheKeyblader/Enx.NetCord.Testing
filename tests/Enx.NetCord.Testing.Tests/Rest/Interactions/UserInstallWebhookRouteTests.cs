@@ -144,6 +144,73 @@ public sealed class UserInstallWebhookRouteTests
         Assert.Equal((response.Id, "pong"), (original.Id, original.Content));
     }
 
+    // ----- private channel without the bot (M2-13G, ADR 0014, amendment 14B; to confirm, UR-139) --------------------------------
+
+    private static (FakeDiscord Discord, ulong Channel, ulong Alice) SeedPrivate(bool group)
+    {
+        var discord = FakeDiscord.Create();
+        var alice = discord.Seed.User("alice");
+        var bob = discord.Seed.User("bob");
+        var channel = group ? discord.Seed.GroupDMChannel([alice, bob], withBot: false) : discord.Seed.DMChannelBetween(alice, bob);
+        return (discord, channel.Id, alice);
+    }
+
+    [Theory]
+    [Parity(GetOriginalRoute)]
+    [Parity(ExecuteRoute)]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}")]
+    [Parity("field:authorizing_integration_owners")]
+    [Parity("50001")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetMessageAsync_MessagesInAPrivateChannelWithoutTheBot_AreOnlyReachedThroughTheToken(bool group)
+    {
+        var (discord, channel, alice) = SeedPrivate(group);
+        await using var disposal = discord;
+        using var rest = discord.CreateRestClient();
+        var (_, interaction) = await RespondAsync(discord, alice, channel, InteractionCallback.Message("pong"));
+        var followup = await interaction.SendFollowupMessageAsync("again", cancellationToken: Ct);
+
+        var original = await interaction.GetResponseAsync(cancellationToken: Ct);
+        var read = await interaction.GetFollowupMessageAsync(followup.Id, cancellationToken: Ct);
+
+        Assert.Equal(("pong", "again"), (original.Content, read.Content));
+        foreach (var message in new[] { original, read })
+        {
+            Assert.Equal(discord.ApplicationId, message.Author.Id);
+            Assert.Equal(
+                new KeyValuePair<ApplicationIntegrationType, ulong>(ApplicationIntegrationType.UserInstall, alice),
+                Assert.Single(message.InteractionMetadata!.AuthorizingIntegrationOwners));
+            var refused = await Assert.ThrowsAsync<RestException>(() => rest.GetMessageAsync(channel, message.Id, cancellationToken: Ct));
+            Assert.Equal((HttpStatusCode.Forbidden, 50001), (refused.StatusCode, refused.Error!.Code));
+        }
+
+        await interaction.ModifyResponseAsync(m => m.Content = "edited", cancellationToken: Ct);
+        await interaction.DeleteFollowupMessageAsync(followup.Id, cancellationToken: Ct);
+        Assert.Equal("edited", (await interaction.GetResponseAsync(cancellationToken: Ct)).Content);
+    }
+
+    [Theory]
+    [Parity(ExecuteRoute)]
+    [Parity("rule:followups")]
+    [Parity("40094")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendFollowupMessageAsync_SixthInAPrivateChannelWithoutTheBot_Returns40094(bool group)
+    {
+        var (discord, channel, alice) = SeedPrivate(group);
+        await using var disposal = discord;
+        var (id, interaction) = await RespondAsync(discord, alice, channel, InteractionCallback.Message("pong"));
+        for (var n = 1; n <= 5; n++)
+        {
+            await interaction.SendFollowupMessageAsync($"followup {n}", cancellationToken: Ct);
+        }
+
+        await AssertLimitReachedAsync(interaction);
+
+        Assert.Equal(5, discord.Interactions.GetResult(id).Followups.Count);
+    }
+
     // ----- application installed without its bot user (M2-13F, ADR 0004, amendment 04L) ----------------------------------------
 
     private static (FakeDiscord Discord, ulong Guild, ulong Channel, ulong Alice) SeedInstalled()

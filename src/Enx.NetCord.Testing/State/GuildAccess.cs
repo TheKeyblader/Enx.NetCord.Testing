@@ -32,7 +32,8 @@ internal enum GuildAccessProfile
 /// </summary>
 /// <remarks>
 /// Correcting a row of the visibility table means changing the profile a family passes here, not its handlers.
-/// A direct message channel belongs to no guild and is never access-controlled.
+/// A private channel belongs to no guild: the bot reaches it exactly when it is part of it, which is fixed when the channel is created
+/// (ADR 0014, amendment 14B).
 /// </remarks>
 internal sealed class GuildAccess(
     Dictionary<ulong, GuildEntity> guilds,
@@ -68,7 +69,7 @@ internal sealed class GuildAccess(
     /// <param name="channelId">The channel ID given by the caller.</param>
     /// <returns>
     /// The channel, <see cref="StateFailureKind.UnknownChannel"/>, or <see cref="StateFailureKind.MissingAccess"/> when it
-    /// belongs to a guild the bot is not a member of.
+    /// belongs to a guild the bot is not a member of, or is a private channel the bot is not part of.
     /// </returns>
     internal StateResult<ChannelEntity> ResolveChannel(StateCaller caller, ulong channelId)
     {
@@ -78,7 +79,7 @@ internal sealed class GuildAccess(
             return new StateFailure(StateFailureKind.UnknownChannel, channelId);
         }
 
-        if (caller == StateCaller.Bot && channel.GuildId is { } guildId && !BotIsMember(guildId))
+        if (caller == StateCaller.Bot && (channel.GuildId is { } guildId ? !BotIsMember(guildId) : channel.BotAbsent))
         {
             return new StateFailure(StateFailureKind.MissingAccess, channelId);
         }

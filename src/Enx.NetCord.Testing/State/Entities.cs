@@ -77,6 +77,10 @@ internal sealed class ChannelEntity(ulong id, ChannelKind kind, long ordinal)
     internal DateTimeOffset? LastPinTimestamp { get; set; }
     internal List<ulong> RecipientIds { get; } = [];
 
+    // True for a private channel created without the bot, and for it alone (ADR 0014, amendment 14B): the bot's presence is fixed at creation.
+    // RecipientIds then lists every participant.
+    internal bool BotAbsent { get; init; }
+
     // The category the channel sits in (ADR 0013, § 2); always null for a category and for a DM.
     internal ulong? ParentId { get; set; }
     internal int Flags { get; set; }
@@ -100,6 +104,7 @@ internal sealed class ChannelEntity(ulong id, ChannelKind kind, long ordinal)
         {
             LastPinTimestamp = LastPinTimestamp,
             Group = Group,
+            BotAbsent = BotAbsent,
         };
 }
 

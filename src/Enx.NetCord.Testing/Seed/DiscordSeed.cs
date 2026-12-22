@@ -78,8 +78,8 @@ public sealed class DiscordSeed
 
     /// <summary>Opens the DM channel between the bot and a user, or finds the one already open; returns its handle.</summary>
     /// <remarks>
-    /// It goes through the state operation of <c>POST /users/@me/channels</c>, so a user never has two DM channels: a second call returns a
-    /// handle on the same channel. The fixture is not a REST request and does not enter the journal.
+    /// It goes through the state operation of <c>POST /users/@me/channels</c>, so a user never has two DM channels with the bot: a second
+    /// call returns a handle on the same channel. The fixture is not a REST request and does not enter the journal.
     /// </remarks>
     /// <param name="userId">The ID of a user of this fake, other than the bot.</param>
     /// <param name="id">An explicit nonzero ID for a new channel, or <see langword="null"/> to allocate one.</param>
@@ -109,21 +109,82 @@ public sealed class DiscordSeed
         return new SeededDMChannel(_fake, channel.Id);
     }
 
-    /// <summary>Creates a group DM owned by the bot and returns its handle.</summary>
+    /// <summary>Opens the DM channel between two users, which the bot is not part of, or finds the one already open.</summary>
     /// <remarks>
-    /// The bot is the owner and a participant of the group, which the bot's application manages; it is not one of the <c>recipients</c> the
-    /// channel reports. The state publishes a channel creation, with no REST request.
+    /// <para>
+    /// The bot neither reads this channel through REST (403 <c>50001</c>) nor receives its events: it only receives the interactions a user
+    /// who installed the application invokes there (<c>WithUserInstall()</c>), and answers them through their token. Through the returned
+    /// handle, only the two users write, react and pin.
+    /// </para>
+    /// <para>
+    /// Two users have one DM channel, in either order: a second call returns a handle on the same channel. It is distinct from the bot's
+    /// DM with each of them (<see cref="DMChannel"/>). The fixture is not a REST request and does not enter the journal.
+    /// </para>
     /// </remarks>
-    /// <param name="recipients">One to nine distinct users of this fake, other than the bot.</param>
+    /// <param name="userId">The ID of a user of this fake, other than the bot.</param>
+    /// <param name="otherUserId">The ID of another user of this fake, other than the bot.</param>
+    /// <param name="id">An explicit nonzero ID for a new channel, or <see langword="null"/> to allocate one.</param>
+    /// <returns>A handle on the DM channel.</returns>
+    /// <exception cref="ArgumentException">Both IDs name the same user, or one of them names the bot.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// A user does not exist in this fake, the ID was already assigned, or <paramref name="id"/> differs from the ID of the DM already open between the two users.
+    /// </exception>
+    public SeededDMChannel DMChannelBetween(ulong userId, ulong otherUserId, ulong? id = null)
+    {
+        SeedGuard.ValidateId(id);
+        _fake.ThrowIfDisposed();
+        if (userId == otherUserId)
+        {
+            throw new ArgumentException("A DM is between two different users.", nameof(otherUserId));
+        }
+
+        if (userId == _fake.ApplicationId || otherUserId == _fake.ApplicationId)
+        {
+            throw new ArgumentException(
+                "The bot is not part of a DM between two users: use DMChannel(userId) for the DM between the bot and a user.",
+                userId == _fake.ApplicationId ? nameof(userId) : nameof(otherUserId));
+        }
+
+        var (channel, created) = SeedGuard.Unwrap(_fake.State.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(userId, otherUserId, id)));
+        if (!created && id is { } requested && requested != channel.Id)
+        {
+            throw new InvalidOperationException(
+                $"The DM channel between users {userId} and {otherUserId} is already open as {channel.Id}; the explicit ID {requested} cannot apply to it.");
+        }
+
+        return new SeededDMChannel(_fake, channel.Id);
+    }
+
+    /// <summary>Creates a group DM and returns its handle. With the bot, the bot owns it; without it, its first recipient does.</summary>
+    /// <remarks>
+    /// <para>
+    /// With the bot, the bot is the owner and a participant of the group, which the bot's application manages; it is not one of the
+    /// <c>recipients</c> the channel reports.
+    /// </para>
+    /// <para>
+    /// Without it (<paramref name="withBot"/> <see langword="false"/>), the group has no application and is not managed, it does not count
+    /// against the bot's ten group DMs, and the bot sees it as it sees the channel of <see cref="DMChannelBetween"/>: every channel route
+    /// answers 403 <c>50001</c>, none of its events is dispatched, and only its participants write, react and pin through the handle.
+    /// </para>
+    /// <para>The state publishes a channel creation, with no REST request.</para>
+    /// </remarks>
+    /// <param name="recipients">Distinct users of this fake, other than the bot: one to nine with the bot, one to ten without it.</param>
     /// <param name="name">The group name (1 to 100 Unicode code points), or <see langword="null"/> for an unnamed group.</param>
     /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
+    /// <param name="withBot">False for a group of users the bot is not part of.</param>
     /// <returns>A handle on the group DM.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="recipients"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException"><paramref name="recipients"/> is empty, lists more than nine users, repeats one, or lists the bot.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="recipients"/> is empty, lists more than nine users (ten without the bot), repeats one, or lists the bot.
+    /// </exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero, or <paramref name="name"/> is empty or longer than 100 code points.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">A recipient does not exist in this fake, the ID was already assigned, or ten group DMs already exist.</exception>
-    public SeededDMChannel GroupDMChannel(IEnumerable<ulong> recipients, string? name = null, ulong? id = null)
+    /// <exception cref="InvalidOperationException">
+    /// A recipient does not exist in this fake, the ID was already assigned, or the bot already belongs to ten group DMs (with the bot only).
+    /// </exception>
+    public SeededDMChannel GroupDMChannel(IEnumerable<ulong> recipients, string? name = null, ulong? id = null, bool withBot = true)
     {
         ArgumentNullException.ThrowIfNull(recipients);
         SeedGuard.ValidateId(id);
@@ -131,10 +192,13 @@ public sealed class DiscordSeed
 
         // The public arguments are checked here, under their own names; the state checks the same invariants again for any caller.
         var list = recipients.ToList();
-        if (list.Count is 0 or > FakeDiscordState.MaxGroupDmRecipients)
+        if (list.Count == 0 || list.Count > (withBot ? FakeDiscordState.MaxGroupDmRecipients : FakeDiscordState.MaxGroupDmParticipants))
         {
             throw new ArgumentException(
-                $"A group DM has between 1 and {FakeDiscordState.MaxGroupDmRecipients} recipients besides the bot.", nameof(recipients));
+                withBot
+                    ? $"A group DM has between 1 and {FakeDiscordState.MaxGroupDmRecipients} recipients besides the bot."
+                    : $"A group DM without the bot has between 1 and {FakeDiscordState.MaxGroupDmParticipants} participants.",
+                nameof(recipients));
         }
 
         if (list.Distinct().Count() != list.Count)
@@ -144,7 +208,11 @@ public sealed class DiscordSeed
 
         if (list.Contains(_fake.ApplicationId))
         {
-            throw new ArgumentException("The bot is a participant of every group DM, not one of its recipients.", nameof(recipients));
+            throw new ArgumentException(
+                withBot
+                    ? "The bot is a participant of every group DM, not one of its recipients."
+                    : "The bot is not part of this group DM: it cannot be one of its recipients.",
+                nameof(recipients));
         }
 
         if (name is not null)
@@ -157,7 +225,7 @@ public sealed class DiscordSeed
             }
         }
 
-        var channel = SeedGuard.Unwrap(_fake.State.CreateGroupDmChannel(new CreateGroupDmChannelInput([.. list], name, id)));
+        var channel = SeedGuard.Unwrap(_fake.State.CreateGroupDmChannel(new CreateGroupDmChannelInput([.. list], name, id, withBot)));
         return new SeededDMChannel(_fake, channel.Id);
     }
 }

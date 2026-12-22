@@ -44,7 +44,8 @@ public abstract class InteractionRequest
     /// <summary>
     /// States that the invoking user installed the application to their account: that user installation authorizes the interaction, with the guild
     /// installation where the application is installed (<c>guild.Member(discord.ApplicationId)</c>, or <c>guild.InstallApplication()</c> without the
-    /// bot). Required in a guild where the application is not installed and in a group DM.
+    /// bot). Required in a guild where the application is not installed, in a group DM and in a DM between two users
+    /// (<see cref="DiscordSeed.DMChannelBetween"/>).
     /// </summary>
     /// <remarks>
     /// A registered global command must allow the user installation in its <c>integration_types</c>. With the user installation alone, the
@@ -120,7 +121,7 @@ public abstract class InteractionRequest
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A client of the fake must be ready on the shard of the interaction's guild (shard 0 in a DM or a group DM): create it with
+    /// A client of the fake must be ready on the shard of the interaction's guild (shard 0 in any DM or group DM): create it with
     /// <see cref="FakeDiscord.CreateGatewayClient"/>, call <c>StartAsync</c>, then await <c>discord.Gateway.WaitForReadyAsync(client)</c>. No
     /// intent is needed. Every ready session of that shard receives the interaction; its <c>InteractionCreate</c> handlers then run as in
     /// production, and the first accepted response wins.

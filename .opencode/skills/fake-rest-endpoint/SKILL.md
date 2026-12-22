@@ -48,6 +48,10 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   mutation sous le verrou, publie un fait (`StateChange`) que la Gateway traduit. Une mutation effective
   publie au moins un fait ; une mutation sans effet (valeur égale à l'état courant) n'en publie aucun. Un fait
   qui n'a de sens que pour une famille vit avec elle (`State/<Famille>.cs`), pas dans `StateChange.cs`.
+- **Salon privé sans le bot** (`ChannelEntity.BotAbsent`) : un **nouveau fait lié à un salon** s'ajoute à
+  `IsBotAbsentChannelFactUnderLock` (`FakeDiscordState.GatewayContext.cs`), sinon la Gateway l'envoie au bot ; une
+  route n'a rien à faire, `GuildAccess.ResolveChannel` répond `50001` ; un « DM du bot » se teste par `IsBotDm`, jamais
+  par `Kind == Dm` seul ([`state.md`](../../../docs/technical/state.md), « Salon privé sans le bot »).
 - Refus : un `StateFailureKind` décidé sous le verrou, avec `StateFailure.Limit`/`Field`/`Index`/`Choices` quand
   le message en dépend ([`state.md`](../../../docs/technical/state.md), « `StateFailure` »). Chaque kind a sa
   fabrique `DiscordError`, son entrée de `DiscordError.FromStateFailure` et, si le couple `(status, code)` est

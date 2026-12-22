@@ -54,7 +54,7 @@ internal sealed partial class FakeDiscordState
     /// Creates a slash command interaction, or the autocompletion of one (<see cref="CreateSlashCommandInput.IsAutocomplete"/>), in one
     /// commit and publishes <see cref="InteractionCreated"/>. The request is checked against the state first: the channel exists, can hold
     /// messages and is a place where an installation of the application receives interactions (a guild where it is installed or the bot's DM; with
-    /// <see cref="CreateSlashCommandInput.UserInstall"/>, any guild and a group DM too: ADR 0007, amendment 07D); the user exists, is not the bot
+    /// <see cref="CreateSlashCommandInput.UserInstall"/>, any guild and any private channel too: ADR 0007, amendment 07D); the user exists, is not the bot
     /// and is a member of the guild, or a participant of the DM; each option names an entity of this context once. The invocation is then checked against the commands visible in the channel
     /// (M2-11, <see cref="ResolveInvokedCommandUnderLock"/>): a known name gives its <c>id</c> to <c>data.id</c> and its definition checks the
     /// subcommand path and the options; an unknown name is refused while any command is visible. Without a visible command the command is ad
@@ -994,7 +994,8 @@ internal sealed partial class FakeDiscordState
         if (owners.IsEmpty)
         {
             throw new InvalidOperationException(guild is null
-                ? $"The channel {channelId} is a group DM: only an application the user installed receives interactions there. Call WithUserInstall() on the request."
+                ? $"The channel {channelId} is {(channel.Kind == ChannelKind.GroupDm ? "a group DM" : "a DM between two users, without the bot")}: "
+                  + "only an application the user installed receives interactions there. Call WithUserInstall() on the request."
                 : $"The channel {channelId} belongs to the guild {guild.Id}, where the application is not installed: Discord only delivers this interaction "
                   + "to an application the user installed. Seed the guild with the bot, add it with guild.Member(discord.ApplicationId), install the "
                   + "application with guild.InstallApplication(), or call WithUserInstall() on the request.");
@@ -1011,18 +1012,18 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// The guild installation a channel has now: its guild while the application is installed there, with or without its bot user (ADR 0004,
-    /// amendment 04L, § 3), zero for a DM with the bot, <see langword="null"/> for a guild where it is not installed and for a group DM. Call only
-    /// under the lock.
+    /// amendment 04L, § 3), zero for the DM with the bot (<see cref="IsBotDm"/>), <see langword="null"/> for a guild where it is not installed, a
+    /// group DM and a DM between two users (ADR 0014, amendment 14B). Call only under the lock.
     /// </summary>
     private ulong? GuildInstallationUnderLock(ChannelEntity channel)
         => channel.GuildId is { } guildId
             ? _access.IsApplicationInstalled(_guilds[guildId]) ? guildId : null
-            : channel.Kind == ChannelKind.GroupDm ? null : 0;
+            : IsBotDm(channel) ? 0 : null;
 
     private static int InteractionContextOf(ChannelEntity channel)
         => channel.GuildId is not null
             ? GuildInteractionContext
-            : channel.Kind == ChannelKind.GroupDm ? PrivateChannelInteractionContext : BotDmInteractionContext;
+            : IsBotDm(channel) ? BotDmInteractionContext : PrivateChannelInteractionContext;
 
     private static void CheckMessageable(ChannelEntity channel)
     {

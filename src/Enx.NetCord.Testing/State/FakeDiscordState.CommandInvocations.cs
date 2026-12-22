@@ -15,7 +15,10 @@ internal sealed partial class FakeDiscordState
     /// <summary>The interaction context of a DM with the bot (<c>BOT_DM</c>).</summary>
     private const int BotDmInteractionContext = 1;
 
-    /// <summary>The interaction context of a private channel other than the DM with the bot (<c>PRIVATE_CHANNEL</c>), a group DM in this fake.</summary>
+    /// <summary>
+    /// The interaction context of a private channel other than the DM with the bot (<c>PRIVATE_CHANNEL</c>): a group DM, with or without the bot,
+    /// or a DM between two users.
+    /// </summary>
     private const int PrivateChannelInteractionContext = 2;
 
     /// <summary>The <c>integration_types</c> value of a guild installation (<c>GUILD_INSTALL</c>).</summary>
@@ -141,7 +144,7 @@ internal sealed partial class FakeDiscordState
             {
                 GuildInteractionContext => $"The global {label} cannot be used in the guild {guild?.Id}: its contexts {contexts} do not include GUILD (0).",
                 BotDmInteractionContext => $"The global {label} cannot be used in the DM channel {channel.Id}: its contexts {contexts} do not include BOT_DM (1), or its dm_permission is false.",
-                _ => $"The global {label} cannot be used in the group DM {channel.Id}: its contexts {contexts} do not include PRIVATE_CHANNEL (2).",
+                _ => $"The global {label} cannot be used in {PrivatePlaceLabel(channel)}: its contexts {contexts} do not include PRIVATE_CHANNEL (2).",
             };
         }
 
@@ -152,9 +155,13 @@ internal sealed partial class FakeDiscordState
                 + "Call WithUserInstall() on the request.";
         }
 
-        var where = guild is null ? $"the group DM {channel.Id}" : $"the guild {guild.Id}, where the application is not installed";
+        var where = guild is null ? PrivatePlaceLabel(channel) : $"the guild {guild.Id}, where the application is not installed";
         return $"The global {label} cannot be used in {where}: its integration_types {types} do not include USER_INSTALL (1).";
     }
+
+    /// <summary>Names a private channel other than the DM with the bot in a message: a group DM, or a DM between two users.</summary>
+    private static string PrivatePlaceLabel(ChannelEntity channel)
+        => channel.Kind == ChannelKind.GroupDm ? $"the group DM {channel.Id}" : $"the DM {channel.Id} between two users";
 
     /// <summary>The options of the leaf a request names: the command, a subcommand, or a subcommand of a group.</summary>
     /// <exception cref="InvalidOperationException">The path names no leaf of the definition.</exception>

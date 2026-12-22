@@ -204,7 +204,7 @@ internal sealed record InteractionSnapshot(
     DateTimeOffset CreatedAt,
     long Ordinal)
 {
-    /// <summary>Gets the interaction context (<c>context</c>): <c>0</c> in a guild, <c>1</c> in a DM with the bot, <c>2</c> in a group DM.</summary>
+    /// <summary>Gets the interaction context (<c>context</c>): <c>0</c> in a guild, <c>1</c> in the DM with the bot, <c>2</c> in any other private channel.</summary>
     internal required int Context { get; init; }
 
     /// <summary>

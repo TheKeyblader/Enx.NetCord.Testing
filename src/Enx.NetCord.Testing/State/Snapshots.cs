@@ -14,7 +14,10 @@ internal enum ChannelKind
     Dm = 1,
     GuildVoice = 2,
 
-    /// <summary>Type 3: a group DM, a private channel of the bot with one to nine other users (ADR 0014, § 1).</summary>
+    /// <summary>
+    /// Type 3: a group DM, a private channel of the bot with one to nine other users (ADR 0014, § 1), or of one to ten users without the
+    /// bot (amendment 14B).
+    /// </summary>
     GroupDm = 3,
     GuildCategory = 4,
     GuildAnnouncement = 5,
@@ -215,6 +218,9 @@ internal sealed record ChannelSnapshot(
 
     /// <summary>Gets the group DM block, present exactly for a <see cref="ChannelKind.GroupDm"/> (ADR 0014, § 1).</summary>
     internal GroupDmSettings? Group { get; init; }
+
+    /// <summary>Gets whether this is a private channel the bot is not part of (ADR 0014, amendment 14B); always <see langword="false"/> for a guild channel.</summary>
+    internal bool BotAbsent { get; init; }
 
     /// <summary>Gets what applies to this channel's kind.</summary>
     internal ChannelTraits Traits => ChannelTraits.Of(Kind);

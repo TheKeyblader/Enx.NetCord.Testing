@@ -250,6 +250,13 @@ public sealed class UserInstallSlashModule : ApplicationCommandModule<SlashComma
     public string Where() => GuildDescription.Of(Context.Guild);
 }
 
+/// <summary>A command only a user installation offers, in the private channels other than the DM with the bot (M2-13G).</summary>
+public sealed class PrivateChannelSlashModule : ApplicationCommandModule<SlashCommandContext>
+{
+    [SlashCommand("whisper", "Describes the channel", IntegrationTypes = [ApplicationIntegrationType.UserInstall], Contexts = [InteractionContextType.DMChannel])]
+    public string Whisper() => $"{Context.User.Id} in {Context.Channel.Id}: {GuildDescription.Of(Context.Guild)}";
+}
+
 /// <summary>A user command of a Gateway bot that reads <c>Context.Guild</c>.</summary>
 public sealed class GuildUserModule : ApplicationCommandModule<UserCommandContext>
 {

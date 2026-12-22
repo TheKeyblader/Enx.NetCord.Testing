@@ -342,20 +342,11 @@ des continuations asynchrones. Le journal des frames a son propre verrou feuille
 
 La frame conservée est celle de la session : un `RESUME` rejoue la forme que ses intents lui donnaient.
 
-À implémenter (M2-13G, amendement 14B de l'ADR 0014) : les faits d'un salon privé **sans le bot** n'arrivent pas
-jusqu'ici, l'état ne les met pas en file (sauf `InteractionCreated` et un message éphémère) ; la règle « un dispatch
-sans guilde passe » reste donc entière et rien ne change dans `Gateway/` ([`state.md`](state.md), « À implémenter
-(M2-13G) : salon privé sans le bot »). Parties A (rest-implementer) et B (interactions-implementer) livrent le code et
-ses tests ; la **partie C** revient au gateway-implementer, sur la même branche, sans code :
-
-- réécrire ce paragraphe en place, au présent et sans « À implémenter », une fois A et B livrées ;
-- matrice `docs/parity/gateway.md`, statuts inchangés, note « à confirmer (UR-139) » : `membership-filter` (un salon
-  privé sans le bot : aucun dispatch, sauf `INTERACTION_CREATE` et un message éphémère) et `INTERACTION_CREATE` (livré
-  dans un DM entre deux utilisateurs et un group DM sans le bot, shard 0) ;
-- « Hypothèses et observations » : une ligne « aucun dispatch d'un salon privé sans le bot, réponse publique d'une
-  interaction comprise ; éphémère dispatché », hypothèse, UR-139 ;
-- tests cités dans les notes : `Facade/SeedPrivateChannelGatewayTests` (A) et `Interactions/UserInstallDispatchTests`
-  (B), qui portent `[Parity("membership-filter")]` et `[Parity("INTERACTION_CREATE")]`.
+Les faits d'un salon privé **sans le bot** (DM entre deux utilisateurs, group DM sans lui ; amendement 14B de
+l'ADR 0014) n'arrivent pas jusqu'ici : `FakeDiscordState.Publish` les numérote sans les mettre en file
+(`IsBotAbsentChannelFactUnderLock`), sauf `InteractionCreated` et les faits d'un message éphémère. La règle « un
+dispatch sans guilde passe » reste donc entière, et `Gateway/` n'a aucun cas propre. La pompe voit des numéros de fait
+croissants, pas forcément consécutifs. Liste des faits écartés : [`state.md`](state.md), « Salon privé sans le bot ».
 
 ### Intents (`EventIntents`)
 
@@ -583,8 +574,10 @@ s'il est lisible en entier : `MessageDispatches.Of` écrit alors un `d` commun, 
 - **Routage** : aucun intent ; shard de `guild_id`, sinon shard 0. Le filtre d'adhésion ne s'applique pas :
   l'event arrive aussi d'une guilde sans le bot (amendement 07D, § 4 ; à confirmer, UR-127), y compris celle où
   l'application est installée sans lui (`guild.InstallApplication()`, amendement 04L de l'ADR 0004 ; à
-  confirmer, UR-135), sans que les autres faits de cette guilde passent. NetCord donne alors `Interaction.Guild` nul, comme pour une session
-  sans `GUILDS` : son cache n'a pas la guilde.
+  confirmer, UR-135), sans que les autres faits de cette guilde passent. Il arrive de même, sur le shard 0, d'un
+  salon privé sans le bot, dont l'état n'écarte pas ce fait (« Traitement d'un fait » ; à confirmer, UR-139). Pour une
+  guilde sans le bot, NetCord donne `Interaction.Guild` nul, comme pour une session sans `GUILDS` : son cache n'a pas
+  la guilde.
 - **Ordre et reprise** : un fait comme un autre, numéroté, conservé, rejoué par `RESUME` à sa place parmi les
   faits antérieurs et postérieurs.
 - **Contrôle avant le commit** : `FakeGatewayServer.EnsureInteractionReceiver`, voir « Barrières ».
@@ -863,6 +856,7 @@ de l'ADR 0004.
 | `INTERACTION_CREATE` sans intent | documenté (`gateway.mdx`, « List of Intents » : absent de la liste, donc envoyé sans intent) | — |
 | `INTERACTION_CREATE` d'une guilde sans le bot, sur le shard de cette guilde ; d'un group DM, sur le shard 0 | hypothèse (amendement 07D, § 4) : à confirmer | UR-127 |
 | guilde où l'application est installée sans utilisateur bot : `INTERACTION_CREATE` livré, éphémères du bot dispatchés sans guilde ; absente de `READY.guilds`, ni `GUILD_CREATE` ni autre dispatch de guilde, `APPLICATION_COMMAND_PERMISSIONS_UPDATE` compris (l'installation n'est pas une adhésion) | hypothèse (amendement 04L de l'ADR 0004) : à confirmer | UR-135 |
+| salon privé sans le bot (DM entre deux utilisateurs, group DM) : `INTERACTION_CREATE` livré (shard 0) et éphémères du bot dispatchés ; aucun autre dispatch (`CHANNEL_CREATE`, message, réaction, pin, réponse publique du bot) | hypothèse (amendement 14B de l'ADR 0014, § 2) : à confirmer | UR-139 |
 | `INTERACTION_CREATE` sans `MESSAGE_CONTENT` : `referenced_message` d'un tiers, porté par le message de l'interaction, écrit en entier | hypothèse : à confirmer | UR-128 (j) |
 | `TYPING_START`, `MESSAGE_REACTION_ADD` et `MESSAGE_REACTION_REMOVE` du bot lui-même reçus par sa session | hypothèse (Discord envoie à toute session qui a l'intent, auteur compris) : à confirmer | UR-089 |
 | `mentions[].member` partiel pour un mentionné membre de la guilde, absent sinon | documenté (« Message Create Extra Fields ») | — |
@@ -930,6 +924,11 @@ sans dispatch, ordre, rejeu, `EnsureInteractionReceiver` et salon d'un message),
 jeton masqué même mal formé, surrogates isolés, closes des deux côtés, `Abort` et `Dispose` sans entrée, rejeu
 marqué, messages ignorés ou non décodés, payload détaché, lecture pendant que `Gate` est tenu et pendant des écritures) ; support dans `GatewayTestSupport` et `DispatchTestSupport` (session brute,
 `ReceiveDispatchAsync`).
+
+Salon privé sans le bot, hors de `Gateway/` : `Facade/SeedPrivateChannelGatewayTests` (gestes des participants : aucun
+event, `s` inchangé ; mêmes gestes dans un group DM du bot : dispatchés), `Interactions/UserInstallDispatchTests`
+(interactions et réponse éphémère reçues, ni réponse publique ni réaction) et `State/StateChangeFlowTests` (faits
+numérotés, non mis en file).
 
 `tests/Enx.NetCord.Testing.Tests/Architecture/JsonContextTests` garde l'amendement 06B de l'ADR 0006 : le cœur n'a que
 deux contextes, `FakeDiscordJsonContext` et `GatewayJsonContext` ; leurs options de génération sont identiques, sans

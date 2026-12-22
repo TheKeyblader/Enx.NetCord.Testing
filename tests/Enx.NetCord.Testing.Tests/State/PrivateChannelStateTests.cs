@@ -267,4 +267,169 @@ public sealed class PrivateChannelStateTests
         Assert.Equal(bot.User.Id, read.Group!.OwnerId);
         Assert.Null(state.GetOrCreateDmChannel(new CreateDmChannelInput(read.RecipientIds[0])).Value.Channel.Group);
     }
+
+    // --- Private channels without the bot (ADR 0014, amendment 14B) ----------------------------------------------------------------------
+
+    [Fact]
+    public void PrivateChannels_OfTheFourShapes_CarryThePresenceOfTheBotTheRecipientsAndTheGroupBlock()
+    {
+        var (state, bot) = NewStateWithBot();
+        var users = Users(state, 2);
+        var (alice, bob) = (users[0], users[1]);
+
+        var botDm = state.GetOrCreateDmChannel(new CreateDmChannelInput(alice)).Value.Channel;
+        var userDm = state.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(bob, alice)).Value.Channel;
+        var botGroup = state.CreateGroupDmChannel(new CreateGroupDmChannelInput(users)).Value;
+        var userGroup = state.CreateGroupDmChannel(new CreateGroupDmChannelInput([bob, alice], "Friends", WithBot: false)).Value;
+
+        Assert.Equal((ChannelKind.Dm, false), (botDm.Kind, botDm.BotAbsent));
+        Assert.Equal([alice], botDm.RecipientIds.AsEnumerable());
+        Assert.Null(botDm.Group);
+        Assert.Equal((ChannelKind.Dm, true), (userDm.Kind, userDm.BotAbsent));
+        Assert.Equal([bob, alice], userDm.RecipientIds.AsEnumerable()); // the order of the arguments
+        Assert.Null(userDm.Group);
+        Assert.Equal((ChannelKind.GroupDm, false), (botGroup.Kind, botGroup.BotAbsent));
+        Assert.Equal(new GroupDmSettings(bot.User.Id, null, bot.Application.Id, Managed: true), botGroup.Group);
+        Assert.Equal((ChannelKind.GroupDm, true), (userGroup.Kind, userGroup.BotAbsent));
+        Assert.Equal([bob, alice], userGroup.RecipientIds.AsEnumerable());
+        Assert.Equal(new GroupDmSettings(bob, null, null, Managed: false), userGroup.Group);
+        Assert.Equal("Friends", userGroup.Name);
+    }
+
+    [Fact]
+    public void GetOrCreateUserDmChannel_EitherOrder_ReturnsTheSameChannelAndIgnoresALaterExplicitId()
+    {
+        var (state, _) = NewStateWithBot();
+        var users = Users(state, 2);
+        var first = state.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(users[0], users[1], Id: 5001)).Value;
+        using var subscription = state.SubscribeGateway();
+
+        var reversed = state.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(users[1], users[0], Id: 5002)).Value;
+
+        Assert.Equal((5001UL, true), (first.Channel.Id, first.Created));
+        Assert.Equal((5001UL, false), (reversed.Channel.Id, reversed.Created));
+        Assert.Empty(Drain(subscription));
+        Assert.Single(state.TakeProjection().Channels);
+    }
+
+    [Fact]
+    public void GetOrCreateUserDmChannel_SameUserOrTheBot_ThrowsBeforeAnyWrite()
+    {
+        var (state, bot) = NewStateWithBot();
+        var alice = Users(state, 1)[0];
+
+        var same = Assert.Throws<ArgumentException>(() => state.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(alice, alice)));
+        var withBot = Assert.Throws<ArgumentException>(() => state.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(alice, bot.User.Id)));
+
+        Assert.StartsWith("A DM is between two different users.", same.Message, StringComparison.Ordinal);
+        Assert.StartsWith("The bot is not part of a DM between two users: open its own DM with GetOrCreateDmChannel.", withBot.Message, StringComparison.Ordinal);
+        Assert.Throws<ArgumentException>(() => state.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(bot.User.Id, alice)));
+        Assert.Empty(state.TakeProjection().Channels);
+    }
+
+    [Fact]
+    public void GetOrCreateUserDmChannel_UnknownUser_FailsOnTheFirstOneWithoutAllocatingAnId()
+    {
+        var inner = new DefaultSnowflakeGenerator();
+        var generator = new ScriptedGenerator(inner.Next);
+        var state = NewState(ids: generator);
+        state.CreateBotIdentity(new CreateBotIdentityInput("bot", Id: 1));
+        var alice = Users(state, 1)[0];
+        var allocatedBefore = generator.Calls;
+
+        var both = state.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(888, 999));
+        var second = state.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(alice, 999));
+
+        Assert.Equal(new StateFailure(StateFailureKind.UnknownUser, 888), both.Failure);
+        Assert.Equal(new StateFailure(StateFailureKind.UnknownUser, 999), second.Failure);
+        Assert.Equal(allocatedBefore, generator.Calls);
+        Assert.Empty(state.TakeProjection().Channels);
+    }
+
+    [Fact]
+    public void GetOrCreateUserDmChannel_NoBotIdentity_Throws()
+    {
+        var state = NewState();
+        var users = Users(state, 2);
+
+        var thrown = Assert.Throws<InvalidOperationException>(() => state.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(users[0], users[1])));
+
+        Assert.Equal("The DM cannot be created: the bot identity does not exist yet.", thrown.Message);
+    }
+
+    [Fact]
+    public void CreateGroupDmChannel_WithoutTheBot_HoldsUpToTenParticipantsAndNeverTheBot()
+    {
+        var (state, bot) = NewStateWithBot();
+        var users = Users(state, 11);
+        using var subscription = state.SubscribeGateway();
+
+        var tooMany = Assert.Throws<ArgumentException>(() => state.CreateGroupDmChannel(new CreateGroupDmChannelInput(users, WithBot: false)));
+        var none = Assert.Throws<ArgumentException>(() => state.CreateGroupDmChannel(new CreateGroupDmChannelInput([], WithBot: false)));
+        var listsBot = Assert.Throws<ArgumentException>(() => state.CreateGroupDmChannel(new CreateGroupDmChannelInput([users[0], bot.User.Id], WithBot: false)));
+
+        Assert.StartsWith("A group DM without the bot has between 1 and 10 participants.", tooMany.Message, StringComparison.Ordinal);
+        Assert.StartsWith("A group DM without the bot has between 1 and 10 participants.", none.Message, StringComparison.Ordinal);
+        Assert.StartsWith("The bot is not part of this group DM: it cannot be one of its recipients.", listsBot.Message, StringComparison.Ordinal);
+        Assert.Empty(state.TakeProjection().Channels);
+        var ten = state.CreateGroupDmChannel(new CreateGroupDmChannelInput(users.RemoveAt(10), WithBot: false)).Value;
+        Assert.Equal(10, ten.RecipientIds.Length);
+    }
+
+    [Fact]
+    public void CreateGroupDmChannel_GroupsWithoutTheBot_DoNotCountAgainstItsTen()
+    {
+        var (state, _) = NewStateWithBot();
+        var users = Users(state, 1);
+        state.CreateGroupDmChannel(new CreateGroupDmChannelInput(users, WithBot: false)).ValueOrThrow();
+        for (var i = 0; i < FakeDiscordState.MaxGroupDmChannels; i++)
+        {
+            state.CreateGroupDmChannel(new CreateGroupDmChannelInput(users)).ValueOrThrow();
+        }
+
+        Assert.Equal(StateFailureKind.MaxGroupDms, state.CreateGroupDmChannel(new CreateGroupDmChannelInput(users)).Failure.Kind);
+        Assert.True(state.CreateGroupDmChannel(new CreateGroupDmChannelInput(users, WithBot: false)).IsSuccess);
+    }
+
+    [Fact]
+    public void FindDmChannel_OnlyADmBetweenTwoUsers_IsNotTheBotsDmWithEitherOfThem()
+    {
+        var (state, _) = NewStateWithBot();
+        var users = Users(state, 2);
+        var userDm = state.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(users[0], users[1])).Value.Channel;
+
+        Assert.Null(state.FindDmChannel(users[0]));
+        Assert.Null(state.FindDmChannel(users[1]));
+        var botDm = state.GetOrCreateDmChannel(new CreateDmChannelInput(users[0])).Value;
+        Assert.True(botDm.Created);
+        Assert.NotEqual(userDm.Id, botDm.Channel.Id);
+        Assert.Equal(botDm.Channel.Id, state.FindDmChannel(users[0])!.Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UserOperations_InAPrivateChannelWithoutTheBot_AreForItsParticipantsAlone(bool group)
+    {
+        var (state, bot) = NewStateWithBot();
+        var users = Users(state, 3);
+        var (alice, bob, carol) = (users[0], users[1], users[2]);
+        var channel = group
+            ? state.CreateGroupDmChannel(new CreateGroupDmChannelInput([alice, bob], WithBot: false)).Value
+            : state.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(alice, bob)).Value.Channel;
+        var message = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, alice, "hi")).Value;
+        var emoji = ReactionEmoji.TryParse("👍", out var parsed) ? parsed : throw new InvalidOperationException();
+
+        foreach (var outsider in new[] { carol, bot.User.Id })
+        {
+            var refused = new StateFailure(StateFailureKind.NotChannelRecipient, channel.Id);
+            Assert.Equal(refused, state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, outsider, "x")).Failure);
+            Assert.Equal(refused, state.AddReaction(StateCaller.Fixture, channel.Id, message.Id, emoji, outsider).Failure);
+            Assert.Equal(refused, state.PinMessage(StateCaller.Fixture, channel.Id, message.Id, outsider).Failure);
+        }
+
+        Assert.True(state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, bob, "yo")).IsSuccess);
+        Assert.True(state.AddReaction(StateCaller.Fixture, channel.Id, message.Id, emoji, bob).Value);
+        Assert.True(state.PinMessage(StateCaller.Fixture, channel.Id, message.Id, bob).Value);
+    }
 }

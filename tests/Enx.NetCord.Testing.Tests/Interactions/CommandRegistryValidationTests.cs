@@ -394,6 +394,32 @@ public sealed class CommandRegistryValidationTests
         Assert.Equal("1", Owners(Materialize(f.Discord, f.Discord.Interactions.SlashCommand("group", f.Alice, group.Id).WithUserInstall())));
     }
 
+    [Theory]
+    [Parity("interaction:2/chat_input")]
+    [Parity("field:dm-context")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecuteAsync_PrivateChannelWithoutTheBot_AppliesThePrivateChannelContextThenTheIntegrationTypes(bool group)
+    {
+        // M2-13G (ADR 0014, amendment 14B): the DM between two users is not the DM with the bot.
+        await using var f = Seed();
+        var bob = f.Discord.Seed.User("bob");
+        var channel = group ? f.Discord.Seed.GroupDMChannel([f.Alice, bob], withBot: false).Id : f.Discord.Seed.DMChannelBetween(f.Alice, bob).Id;
+        var place = group ? $"the group DM {channel}" : $"the DM {channel} between two users";
+        ApplicationIntegrationType[] both = [ApplicationIntegrationType.GuildInstall, ApplicationIntegrationType.UserInstall];
+        await RegisterGlobalAsync(f, "botdm", both, [InteractionContextType.Guild, InteractionContextType.BotDMChannel]);
+        await RegisterGlobalAsync(f, "noinstall", [ApplicationIntegrationType.GuildInstall]);
+        await RegisterGlobalAsync(f, "private", both, [InteractionContextType.DMChannel]);
+
+        Assert.Equal(
+            $"The global slash command '/botdm' cannot be used in {place}: its contexts [0, 1] do not include PRIVATE_CHANNEL (2).",
+            (await RefusedAsync(f.Discord.Interactions.SlashCommand("botdm", f.Alice, channel).WithUserInstall())).Message);
+        Assert.Equal(
+            $"The global slash command '/noinstall' cannot be used in {place}: its integration_types [0] do not include USER_INSTALL (1).",
+            (await RefusedAsync(f.Discord.Interactions.SlashCommand("noinstall", f.Alice, channel).WithUserInstall())).Message);
+        Assert.Equal("1", Owners(Materialize(f.Discord, f.Discord.Interactions.SlashCommand("private", f.Alice, channel).WithUserInstall())));
+    }
+
     [Fact]
     [Parity("interaction:2/chat_input")]
     public async Task ExecuteAsync_GuildCommandAfterTheBotLeft_IsNeitherResolvedNorVisible()
