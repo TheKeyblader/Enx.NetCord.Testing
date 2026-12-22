@@ -63,7 +63,7 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   `SetMemberTimeout` ensuite ; 04L, accepté, livré par M2-13F : `guild.InstallApplication()`, application
   installée dans une guilde sans utilisateur bot, dont les commandes de guilde et la clé `"0"` des interactions
   suivent l'installation et non l'adhésion ; 04M, accepté, livré par M1-06E : réponse d'un tiers à un message,
-  `SeededMessageOptions.ReplyTo` et `MentionRepliedUser` ; 04N, accepté, à implémenter, M3-07B : un tiers en vocal,
+  `SeededMessageOptions.ReplyTo` et `MentionRepliedUser` ; 04N, accepté, livré par M3-07B : un tiers en vocal,
   `voice.Join` et `Leave`, `guild.SetMemberMute` et `SetMemberDeaf` ; 04O, accepté, à implémenter, M3-07C : présence d'un
   tiers, `Seed.SetPresence`),
   [ADR 0013](adr/0013-channel-hierarchy-and-types.md) § 6 (poignées de salons),
@@ -84,7 +84,7 @@ synchrone**, valeurs détachées en sortie, commits atomiques qui publient des `
   ([ADR 0013](adr/0013-channel-hierarchy-and-types.md) : une entité, une table de traits par type) ;
   salons privés ([ADR 0014](adr/0014-private-channels-dm-and-group-dm.md) ; amendement 14B, accepté, livré par
   M2-13G : la présence du bot y est fixée à la création) ; états vocaux (livrés, M3-07 ; un tiers y entre par le seed,
-  amendement 04N de l'ADR 0004, à implémenter, M3-07B) ; présence d'un utilisateur (amendement 04O de l'ADR 0004, à
+  amendement 04N de l'ADR 0004, livré par M3-07B) ; présence d'un utilisateur (amendement 04O de l'ADR 0004, à
   implémenter, M3-07C) ; interactions dans l'état
   ([ADR 0007](adr/0007-interaction-model.md), amendements 07B et 07C : éphémères, refus gardés, signal
   de réveil) ; emojis personnalisés et stickers ([ADR 0017](adr/0017-custom-emojis-and-stickers.md),
@@ -124,7 +124,7 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
 `discord.Gateway.FlushAsync()` attend le repos.
 
 - Décision : [ADR 0009](adr/0009-gateway-fake.md) et ses amendements 09C (protocole de session aligné
-  sur le vrai Discord, v9 acceptée, départ du bot) et 09D (proposé, à implémenter, M3-08C : le journal du client
+  sur le vrai Discord, v9 acceptée, départ du bot) et 09D (proposé, livré par M3-08C : le journal du client
   est enveloppé, sans rien retirer à celui de l'appelant, pour signaler l'exception d'un handler d'interaction) ; group DM :
   [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md), § 5, et son amendement 14B, § 2 (accepté, livré par
   M2-13G : rien d'un salon privé sans le bot n'est dispatché, sauf `INTERACTION_CREATE` et un éphémère).
@@ -141,7 +141,8 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
   sharding (une formule par session, `ShardedGatewayClient`) et routes `GET /gateway`, `GET /gateway/bot` (M3-06) ;
   commandes du client identifié (M3-07) : op 8 et `GUILD_MEMBERS_CHUNK`, op 4 et états vocaux (`VOICE_STATE_UPDATE`,
   `voice_states` de `GUILD_CREATE`, sans serveur vocal), op 3 contrôlé et sans effet.
-- À implémenter : emojis, stickers et invitations (M3-03E, M3-03F), exposition du journal des frames (M3-10),
+- À implémenter : emojis, stickers et invitations (M3-03E, M3-03F), exposition du journal des frames (amendement 12D
+  de l'[ADR 0012](adr/0012-agnostic-assertions.md), proposé, M3-10A),
   `PRESENCE_UPDATE` et `presences` (amendement 04O de l'ADR 0004, M3-07C).
 
 ### Interactions
@@ -161,7 +162,7 @@ une photographie détachée (réponse, followups, modal, choix, refus), avec `Ge
   07C (réveil des attentes) et 07D (accepté, livré par M2-13B : `request.WithUserInstall()` pour une
   application installée par l'utilisateur, guilde sans le bot et group DM compris, `integration_types`
   appliqué, cinq followups au plus hors installation de guilde) ; amendement 09D de l'[ADR 0009](adr/0009-gateway-fake.md)
-  (proposé, à implémenter, M3-08C : `DispatchAsync` relance l'exception d'un handler, `WaitForAsync` celle qui arrive après ;
+  (proposé, livré par M3-08C : `DispatchAsync` relance l'exception d'un handler, `WaitForAsync` celle qui arrive après ;
   le handler du harnais Services laisse sortir celle du module).
 - Détail : [`interactions.md`](technical/interactions.md) (dont « `Interaction.Guild` ») ; état :
   [`state.md`](technical/state.md), « Interactions dans l'état » ; assertions sur `InteractionResult` :
@@ -197,16 +198,20 @@ options NetCord (client REST, Gateway, `Hostname`, jeton, clé publique) pour br
   un fichier par domaine, tenu avec le code ; la parité Discord dans [`docs/parity/`](parity/README.md).
 - **Enregistrements** : `discord.Recorded.Requests` renvoie un instantané détaché des tentatives REST
   (méthode, chemin, template, corps, statut, réponse). Les frames Gateway vont dans un journal interne
-  distinct (livré, M3-01B : une entrée par frame dans les deux sens, jetons masqués), que M3-10 exposera.
-  Détail : [`rest-pipeline.md`](technical/rest-pipeline.md), « Journal REST », et
-  [`gateway.md`](technical/gateway.md), « Journal des frames ».
+  distinct (livré, M3-01B : une entrée par frame dans les deux sens, jetons masqués). Amendement 12D de
+  l'[ADR 0012](adr/0012-agnostic-assertions.md) (proposé, à implémenter, M3-10A) : `discord.Recorded.GatewayFrames` en
+  rend une photographie publique, où toute propriété `token` est masquée, dans les deux sens.
+  Détail : [`rest-pipeline.md`](technical/rest-pipeline.md), « Journal REST »,
+  [`gateway.md`](technical/gateway.md), « Journal des frames », et [`assertions.md`](technical/assertions.md),
+  « À implémenter (M3-10A, M3-10B) ».
 - **Assertions** ([ADR 0012](adr/0012-agnostic-assertions.md)) : méthodes d'extension `Should…` sans
   framework de test, vérifiées tout de suite sur une photographie, par motif de route. Amendement 12B
   (accepté, livré) : des assertions `Should…` sur la photographie `InteractionResult`
   (`InteractionResultAssertions`). Amendement 12C (accepté, livré) : `ShouldHaveSucceeded` /
   `ShouldHaveFailed` sur `ServiceExecutionResult`, dans le package Services
-  (`ServiceExecutionResultAssertions`). Détail : [`assertions.md`](technical/assertions.md),
-  [`services.md`](technical/services.md).
+  (`ServiceExecutionResultAssertions`). Amendement 12D (proposé, à implémenter, M3-10B) : `ShouldHaveDispatched…` et
+  `ShouldHaveSent…` sur une suite de frames Gateway (`RecordedGatewayFrameAssertions`), après la barrière `FlushAsync`.
+  Détail : [`assertions.md`](technical/assertions.md), [`services.md`](technical/services.md).
 - **Options** : `FakeDiscordOptions` fixe l'identité (jeton, application), l'horloge, le générateur
   d'IDs, le traitement des routes non implémentées (ADR 0005) et, pour la Gateway, les intents
   privilégiés et l'intervalle de heartbeat (ADR 0009).

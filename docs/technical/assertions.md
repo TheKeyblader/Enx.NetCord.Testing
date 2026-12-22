@@ -10,7 +10,8 @@
 > par récepteur, M1-04B) ; les dix méthodes de `InteractionResultAssertions` (M2-14B, amendement 12B
 > de l'ADR 0012 : [section](#assertions-sur-interactionresult)) ; les assertions sur
 > `ServiceExecutionResult` (M2-14E, package Services : [section](#assertions-sur-serviceexecutionresult)).
-> À implémenter : les assertions sur la Gateway (M3-10).
+> À implémenter : le journal public des frames Gateway (M3-10A) et ses assertions (M3-10B), amendement 12D :
+> [section](#à-implémenter-m3-10a-m3-10b--journal-public-des-frames-gateway-et-ses-assertions).
 
 ## Types et fichiers
 
@@ -287,10 +288,296 @@ livrées dans le package Services (M2-14E), détail dans
 [`services.md`](services.md#assertions-sur-serviceexecutionresult) ; elles n'utilisent que l'API
 publique du cœur, `AssertionMessage` et `InteractionAssertionMessage` restent internes.
 
+## À implémenter (M3-10A, M3-10B) : journal public des frames Gateway et ses assertions
+
+Décision et signatures publiques :
+[amendement 12D](../adr/0012-agnostic-assertions.md#amendement-12d--journal-des-frames-gateway-et-ses-assertions) de
+l'ADR 0012 (« Proposé » ; forme de l'API et masquage : UR-157 ; nom d'event contrôlé sur sa forme : UR-158). Le
+journal interne est livré et **ne change pas** : [`gateway.md`](gateway.md), « Journal des frames ».
+
+Deux parties, sur une même branche, dans cet ordre, parce que les périmètres d'écriture diffèrent :
+
+| Partie | Agent | Écrit dans |
+| --- | --- | --- |
+| **M3-10A**, projection publique | `gateway-implementer` | `Recording/`, `FakeDiscord.cs`, XML doc de `Gateway/FakeDiscordGateway.cs`, `tests/…/Gateway/`, `docs/parity/gateway.md`, [`gateway.md`](gateway.md), skill `fake-gateway-event` |
+| **M3-10B**, assertions | `rest-implementer` | `Assertions/`, `tests/…/Assertions/`, ce fichier |
+
+### M3-10A — types et fichiers
+
+| Type ou membre | Fichier (`Recording/`) | Visibilité | Consigne |
+| --- | --- | --- | --- |
+| `GatewayFrameDirection` | `GatewayFrameDirection.cs` (sorti de `GatewayFrameEntry.cs`) | **public**, namespace racine `Enx.NetCord.Testing` | la même énumération, `FromClient` puis `ToClient`, devient publique et change de namespace ; `GatewayFrameEntry` continue de l'utiliser. XML doc : `ToClient` est une frame **écrite** par le fake, lue ou non |
+| `RecordedGatewayFrame` | `RecordedGatewayFrame.cs` | **public**, `sealed`, namespace racine | constructeur privé ; `internal static RecordedGatewayFrame From(GatewayFrameEntry entry)` ; huit propriétés publiques en lecture seule, deux internes (`Sequence`, `CloseDescription`) pour le message d'échec |
+| `DiscordRecording.GatewayFrames` | `DiscordRecording.cs` | **public** | voir « Photographie » |
+| `GatewayFrameJournal.SnapshotFrom(int start)` | `GatewayFrameJournal.cs` | `internal` | les entrées à partir de l'index `start`, copiées sous le verrou feuille ; `Snapshot()` reste |
+| `GatewayFrameRedaction` | `GatewayFrameRedaction.cs` | `internal` | comportement inchangé ; le résumé XML ne dit plus « client message » ni « bot token » seulement |
+
+`FakeDiscord` passe `gateway.Frames` au constructeur de `DiscordRecording`. Aucun autre type public ne change ; aucun
+membre ne s'ajoute à `FakeDiscordGateway`. **Aucun fichier de test existant n'est à modifier** : ceux qui lisent
+`discord.GatewayServer.Frames.Snapshot()` (octets bruts, `s`, libellé d'un close) sont dans des sous-namespaces de
+`Enx.NetCord.Testing` et voient l'énumération déplacée sans `using`. Un `using` devenu superflu dans
+`tests/…/Services/`, hors du périmètre du `gateway-implementer`, se signale dans le rapport au lieu d'être édité.
+
+### M3-10A — projection (`RecordedGatewayFrame.From`)
+
+| Propriété | Valeur |
+| --- | --- |
+| `Direction` | celle de l'entrée |
+| `Opcode` (`GatewayOpcode?`, énumération de NetCord) | `entry.Opcode` s'il est dans `[0, 255]`, converti sans contrôle d'appartenance (31 et 43, absents de l'énumération, restent lisibles par conversion) ; `null` sinon : close, message que le fake ne décode pas, `op` hors de l'octet |
+| `EventName` | `entry.EventName` (`t` d'un dispatch du fake ; toujours `null` pour une frame du client) |
+| `Data` (`JsonElement?`) | le `d` masqué et détaché, voir ci-dessous |
+| `IsReplay`, `CloseCode`, `ConnectionNumber`, `SessionId` | ceux de l'entrée |
+| `Sequence`, `CloseDescription` (internes) | ceux de l'entrée |
+
+`Data`, dans cet ordre, **sans jamais lever** :
+
+1. `entry.Json` nul (close, message non décodé, nom de propriété illisible) ⇒ `null`.
+2. `GatewayFrameRedaction.MaskTokens(entry.Json)`, **dans les deux sens** : une frame du client est déjà masquée à
+   l'enregistrement, et la repasser ne coûte qu'une lecture, mais la garantie publique ne dépend alors d'aucun autre
+   chemin. Résultat nul (nom illisible) ⇒ `null`.
+3. Analyse du résultat ; racine qui n'est pas un objet, ou sans membre `d` ⇒ `null`. Le membre se lit par le lecteur
+   tolérant du serveur (`TryGetMember`, qui saute un nom illisible), pas par `JsonElement.TryGetProperty`.
+4. `d` présent ⇒ `Clone()` : `d: null` donne un `JsonElement` de genre `Null`, comme `RecordedRestRequest.RequestBody`.
+
+Règle de masquage, la seule : la valeur de **toute** propriété nommée exactement `token`, à toute profondeur, quels que
+soient son type, l'opcode et le sens, devient la chaîne `[redacted]` (`RestRedaction.Mask`) ; un `token` `null` est
+gardé. Les quatre `token` du protocole sont couverts (`gateway-events.mdx` @ `f97af663` : Identify, Resume, Voice
+Server Update, seuls champs de ce nom dans le fichier ; `receiving-and-responding.mdx` : l'objet interaction). Le reste
+du `d` est gardé tel qu'envoyé, comme un corps du journal REST. Le client reçoit la frame intacte : rien ne change dans
+l'écriture des frames (classe interne `Gateway/GatewayFrames.cs`, homonyme de la propriété publique sans conflit de
+compilation), la file d'une connexion ni les dispatchs conservés d'une session.
+
+### M3-10A — photographie (`DiscordRecording.GatewayFrames`)
+
+- `_discord.ThrowIfDisposed()` (`ObjectDisposedException`), puis, sous le `_gate` de `DiscordRecording` : rattrapage par
+  `SnapshotFrom(_projectedFrames.Count)`, une projection par entrée, puis une liste neuve `[.. _projectedFrames]`. Même
+  mécanisme que `Requests`.
+- **Identité** : une entrée est projetée une fois ; toutes les photographies rendent la même instance.
+- **Verrous** : `_gate`, puis le verrou feuille du journal. Jamais `Gate` du serveur Gateway : la lecture est permise
+  depuis un handler et pendant qu'une barrière attend. L'analyse JSON se fait sous `_gate`, comme pour `Requests`.
+- **Ordre** : celui du journal, donc celui des transitions du serveur, les deux sens mêlés.
+- Une liste déjà prise reste lisible après `DisposeAsync`.
+
+XML docs à écrire (anglais) : sur `GatewayFrames`, ce qu'est une frame écrite (lue ou non), le rejeu, une frame par
+session, l'absence de frame sans client connecté, `Abort` et `Dispose` sans entrée, « await `Gateway.FlushAsync` before
+reading » ; sur `RecordedGatewayFrame`, « The value of every `token` property is masked; the rest of the payload is kept
+as sent. » (pas « never holds a token » : un jeton écrit dans un contenu de message ou une URL n'est pas masqué) ; sur
+`SessionId`, le lien avec `GatewayClient.SessionId` et les cas où il est nul (`HELLO`, l'`IDENTIFY` ou le `RESUME` qui
+lie la session, une connexion dépossédée, dont la session a été reprise ailleurs, ce que le client envoie après un
+close du fake) ; sur `FakeDiscordGateway.Dispatch`, qu'un `token` du payload est masqué dans le journal public et remis
+intact au client.
+
+### M3-10A — tests et parité
+
+`tests/Enx.NetCord.Testing.Tests/Gateway/RecordedGatewayFrameTests.cs`, vrai `GatewayClient` sauf pour les messages
+mal formés (connexion brute de `GatewayTestSupport`) ; chaque test porte `[Parity("harness:gateway-frames")]`.
+
+- **Poignée de main** : `HELLO`, `IDENTIFY`, `READY`, `GUILD_CREATE` dans l'ordre, avec `Direction`, `Opcode`,
+  `EventName`, `ConnectionNumber` ; `SessionId` nul pour les deux premiers, égal à `client.SessionId` ensuite.
+- **Photographie** : liste neuve à chaque lecture ; une liste prise avant une action ne change pas ; la suivante rend
+  les mêmes instances (`Assert.Same`) puis les nouvelles ; fake fermé ⇒ `ObjectDisposedException`, la liste déjà prise
+  reste lisible.
+- **`Data`** : `d` d'un `MESSAGE_CREATE` né d'un envoi REST ; `d: null` d'un op 7 (`RequestReconnect`) ⇒ genre `Null` ;
+  `d` numérique d'un heartbeat ; message sans `d` ⇒ `null` ; modifier l'état après coup ne change pas un `Data` déjà lu.
+- **Jetons** : `IDENTIFY` et `RESUME` ⇒ `[redacted]` ; `INTERACTION_CREATE` d'un `DispatchAsync` ⇒ `Data.token` vaut
+  `[redacted]`, le jeton lu sur `interaction.Token` dans le handler n'apparaît dans le `GetRawText()` d'aucune frame, et
+  le bot répond quand même ; même chose pour son rejeu ; `Dispatch("VOICE_SERVER_UPDATE", …)` ⇒ masqué dans le journal,
+  reçu intact par le handler `VoiceServerUpdate` ; `token` imbriqué, objet, tableau, nombre ⇒ masqués ; `token: null`
+  gardé ; le journal interne garde les octets d'origine (les tests existants de comparaison d'octets passent sans
+  changement).
+- **Rejeu** : `client.CloseAsync` en 4000, message seedé, `ResumeAsync` ⇒ frame `IsReplay`, `ConnectionNumber` 2, même
+  `SessionId` ; `RESUMED` n'est pas un rejeu.
+- **Closes** : `Disconnect(UnknownError)` ⇒ `ToClient`, `CloseCode` 4000, `Opcode` et `Data` nuls ; `CloseAsync` du
+  client ⇒ `FromClient`, 1000 ; `Abort` et `Dispose` ⇒ aucune frame.
+- **Opcodes** : binaire, JSON illisible, plus de 4 096 octets ⇒ `Opcode` et `Data` nuls ; `op` 70000 ⇒ `Opcode` nul ;
+  op 31 ⇒ `(GatewayOpcode)31`.
+- **Robustesse** : nom de propriété à surrogate isolé, dans les deux formes de `GatewayFrameJournalTests` ⇒ la lecture
+  ne lève pas.
+- **Attribution** : client shardé, chaque frame d'un shard porte `sharded[i].SessionId` ; deux clients ⇒ un
+  `MESSAGE_CREATE` par session.
+- **Verrous** : lecture depuis un handler ; lecture pendant que `Gate` est tenu et pendant des écritures (motifs de
+  `GatewayFrameJournalTests`).
+- **Sans client** : un fait committé sans session ne produit aucune frame.
+
+Parité : une ligne dans le tableau « Sémantique transverse » de `docs/parity/gateway.md`, compteurs de l'en-tête
+recalculés.
+
+| Clé | Description | Fake | Tests | Note |
+| --- | --- | --- | --- | --- |
+| `harness:gateway-frames` | Journal public des frames (`discord.Recorded.GatewayFrames`) : deux sens, closes, rejeu marqué, attribution, jetons masqués | ✅ | ✅ | observation du fake sans équivalent Discord (amendement 12D de l'ADR 0012) ; assertions `ShouldHaveDispatched…` et `ShouldHaveSent…` : M3-10B, dont les tests ne portent pas `[Parity]` |
+
+À reporter dans [`gateway.md`](gateway.md) par le `gateway-implementer`, dans cette même partie (ce fichier-ci est hors
+de son périmètre : il n'y touche pas) :
+
+- en-tête « Livré » et tableau « Types et fichiers » : `RecordedGatewayFrame`, `GatewayFrameDirection` publique,
+  `SnapshotFrom` ;
+- « Journal des frames » : le journal reste interne, sa **projection** est publique ; une sous-section « Projection
+  publique » reprend les trois sous-sections M3-10A ci-dessus (projection, photographie, tests) ; la puce « Masquage »
+  ne dit plus « à trancher avec l'exposition (M3-10) » mais donne la règle des deux niveaux (client masqué à
+  l'enregistrement, tout masqué à la projection) ;
+- « `Dispatch` : un event qui ne vient pas de l'état », ligne « Journal » : le `token` du payload est en clair dans le
+  journal interne, masqué dans la projection publique ;
+- « À implémenter » : la puce M3-10 et la mention du découpage ; « Tests » : le nouveau fichier ;
+- skill `fake-gateway-event` : un test d'event peut lire `discord.Recorded.GatewayFrames` ; le journal interne reste le
+  moyen de lire `s`, les octets bruts et le libellé d'un close.
+
+### M3-10B — types et fichiers
+
+| Type | Fichier (`Assertions/`) | Visibilité | Rôle |
+| --- | --- | --- | --- |
+| `RecordedGatewayFrameAssertions` | `RecordedGatewayFrameAssertions.cs` | public, statique, namespace racine | les six méthodes |
+| `GatewayFrameAssertionMessage` | `GatewayFrameAssertionMessage.cs` | `internal` | message d'échec ; réutilise `AssertionMessage.Shorten`, `MaxLinesPerSection`, `MaxBodyLength` et `RequestExpectation`, sans les recopier |
+
+```csharp
+public static IReadOnlyList<RecordedGatewayFrame> ShouldHaveDispatched(this IEnumerable<RecordedGatewayFrame> frames, string eventName,
+    Func<RecordedGatewayFrame, bool>? predicate = null, [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null);
+public static RecordedGatewayFrame ShouldHaveDispatchedOnce(/* same parameters */);
+public static void ShouldNotHaveDispatched(/* same parameters */);
+
+public static IReadOnlyList<RecordedGatewayFrame> ShouldHaveSent(this IEnumerable<RecordedGatewayFrame> frames, GatewayOpcode opcode,
+    Func<RecordedGatewayFrame, bool>? predicate = null, [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null);
+public static RecordedGatewayFrame ShouldHaveSentOnce(/* same parameters */);
+public static void ShouldNotHaveSent(/* same parameters */);
+```
+
+Un seul récepteur, `IEnumerable<RecordedGatewayFrame>` : `discord.Recorded.GatewayFrames`, ou une tranche
+(`frames.Skip(before)`, `frames.Where(f => f.SessionId == client.SessionId)`). Aucun accès au fake : pas de
+`ThrowIfDisposed` (la lecture de `GatewayFrames` le fait), et une assertion vaut sur une liste prise avant
+`DisposeAsync`. Chaque méthode porte sa XML doc complète (paramètres, valeur rendue, quatre exceptions) ; la remarque
+de la classe dit qu'une frame est une écriture, pas une lecture, que rien n'attend, et renvoie à `Gateway.FlushAsync`.
+
+### M3-10B — frames retenues
+
+| Méthodes | Candidate (« même nature ») | Retenue |
+| --- | --- | --- |
+| `ShouldHaveDispatched…` | `Direction == ToClient`, `Opcode == GatewayOpcode.Dispatch`, `EventName` égal à `eventName` en comparaison ordinale | candidate, et prédicat vrai ou absent |
+| `ShouldHaveSent…` | `Direction == FromClient`, `Opcode == opcode` | candidate, et prédicat vrai ou absent |
+
+`READY` et `RESUMED` sont des dispatchs comme les autres. Un rejeu, ou la frame d'une autre session, est une candidate
+de plus : `…Once` échoue alors, et le message le dit (notes). Une frame du client sans opcode lisible et un close ne
+sont candidates à rien : ils se lisent par LINQ (`f.CloseCode`).
+
+Ordre des contrôles :
+
+1. `frames`, puis `eventName`, non nuls (`ArgumentNullException`) ;
+2. forme de `eventName` ou de `opcode` (tableau suivant), **avant** toute énumération : une suite paresseuse n'est pas
+   consommée si l'appel est incorrect ;
+3. énumération, **une fois**, dans l'ordre ; un élément `null` lève quand l'énumération l'atteint ;
+4. prédicat : appelé sur les seules candidates, une fois chacune, dans l'ordre ; son exception est propagée telle
+   quelle. Il doit tolérer un `Data` nul pour une frame du client (message sans `d`).
+
+| Cas | Exception (paramètre) | Message |
+| --- | --- | --- |
+| `eventName` qui n'est pas `[A-Z][A-Z0-9_]*` (vide, `MessageCreate`, `message_create`, espace) | `ArgumentException` (`eventName`) | « The event name '`<eventName>`' is not valid: write the name Discord sends in the `t` field, in upper snake case, such as MESSAGE_CREATE. » |
+| `opcode` `Dispatch` (0) | `ArgumentException` (`opcode`) | « The opcode Dispatch (0) is sent by Discord, never by a client, so no frame from a client can match it. To assert on an event the bot was sent, use ShouldHaveDispatched. » |
+| `opcode` `Reconnect` (7) | `ArgumentException` (`opcode`) | « The opcode Reconnect (7) is sent by Discord, never by a client, so no frame from a client can match it. To assert that the bot did not reconnect, use ShouldHaveSentOnce(GatewayOpcode.Identify) and ShouldNotHaveSent(GatewayOpcode.Resume). » |
+| `opcode` `InvalidSession` (9), `Hello` (10), `HeartbeatACK` (11) | `ArgumentException` (`opcode`) | « The opcode `<Nom>` (`<n>`) is sent by Discord, never by a client, so no frame from a client can match it. » |
+| élément `null` | `ArgumentException` (`frames`) | « The sequence contains a null element. » |
+
+Tout autre `opcode` est accepté, valeur hors de l'énumération comprise (31, 43, 200) : un client peut l'avoir envoyé.
+Le nom d'event n'est comparé à **aucune liste** : `Gateway.Dispatch` accepte tout nom, et aucune spec ne les énumère
+(un nom bien formé mais faux fait réussir `ShouldNotHaveDispatched`, limite assumée par l'amendement, UR-158). Un nom
+que `Gateway.Dispatch` a accepté sans cette forme se lit par LINQ sur `EventName`.
+
+### M3-10B — message d'échec (`GatewayFrameAssertionMessage.Build`)
+
+En anglais, lignes séparées par `\n`, nombres en culture invariante ; le texte exact n'est pas un contrat. `<Op>` est
+un opcode écrit `Nom (n)` (`RequestGuildUsers (8)`), ou `opcode n` hors de l'énumération. `[ where …]` : le texte du
+prédicat (`predicateExpression`, ou `<predicate>` si le compilateur ne l'a pas fourni), absent sans prédicat.
+
+| Assertion | Phrase |
+| --- | --- |
+| `ShouldHaveDispatched` | « Expected at least one dispatch of `<EVENT>`[ where …], but found none. » |
+| `ShouldHaveDispatchedOnce` | « Expected exactly one dispatch of `<EVENT>`[ where …], but found none. » ou « …, but found `<n>`. » |
+| `ShouldNotHaveDispatched` | « Expected no dispatch of `<EVENT>`[ where …], but found `<n>`. » |
+| `ShouldHaveSent` | « Expected at least one `<Op>` frame from a client[ where …], but found none. » |
+| `ShouldHaveSentOnce` | « Expected exactly one `<Op>` frame from a client[ where …], but found none. » ou « …, but found `<n>`. » |
+| `ShouldNotHaveSent` | « Expected no `<Op>` frame from a client[ where …], but found `<n>`. » |
+
+Puis, après une ligne vide :
+
+- **Suite vide** : « No Gateway frame was recorded. », puis les notes.
+- **Section des candidates** : « Dispatches of `<EVENT>` (`<k>` of `<n>` frames examined; * = match): » ou
+  « `<Op>` frames from a client (`<k>` of `<n>` frames examined; * = match): », une ligne par candidate, avec son `d` ;
+  absente sans candidate.
+- **Section des autres** : « Other frames (`<k>`): », sans `d` ; absente pour les assertions `ShouldNot…`.
+- **Une ligne** : `*` (retenue) ou deux espaces ; `#rang` (à partir de 1 dans la suite examinée) ; `c<ConnectionNumber>` ;
+  `->` vers le client, `<-` venant du client ; puis le libellé :
+  - dispatch : `<EVENT>`, ` s=<Sequence>` s'il est connu, ` (replay)` si `IsReplay` ;
+  - autre opcode : `<Op>` ;
+  - close : `close <code>`, suivi du libellé s'il n'est pas vide, passé par `AssertionMessage.Shorten(CloseDescription)` :
+    celui d'un close du client est un texte libre ;
+  - ni opcode ni close : `unreadable message` ;
+  - pour une candidate dont `Data` n'est pas nul : deux espaces, puis `AssertionMessage.Shorten(Data.GetRawText())`.
+- **Plafonds** : 10 lignes par section, puis « … and `<n>` more ».
+- **Jeton** : le `d` écrit est celui de la projection publique, donc la valeur d'aucune propriété `token`. La garantie
+  s'arrête là : `Sequence` et le libellé d'un close viennent de l'entrée interne, et un jeton qu'un client écrirait
+  dans le libellé de son close, ou dans une autre propriété du `d`, figurerait dans le message.
+
+```
+Expected exactly one dispatch of MESSAGE_CREATE, but found 2.
+
+Dispatches of MESSAGE_CREATE (2 of 10 frames examined; * = match):
+* #5 c1 -> MESSAGE_CREATE s=3  {"id":"1300","channel_id":"1100","content":"!ping",…
+* #9 c2 -> MESSAGE_CREATE s=3 (replay)  {"id":"1300","channel_id":"1100","content":"!ping",…
+
+Other frames (8):
+  #1 c1 -> Hello (10)
+  #2 c1 <- Identify (2)
+  #3 c1 -> READY s=1
+  …
+
+A frame marked (replay) was sent again by a RESUME: filter with f => !f.IsReplay to count each event once.
+```
+
+Notes, chacune sur sa ligne après une ligne vide, dans cet ordre :
+
+| Note | Quand | Texte |
+| --- | --- | --- |
+| rejeu | `ShouldHaveDispatchedOnce` avec plus d'une retenue, dont une au moins a `IsReplay` | « A frame marked (replay) was sent again by a RESUME: filter with f => !f.IsReplay to count each event once. » |
+| sessions | `ShouldHaveDispatchedOnce` avec plus d'une retenue, aucune en rejeu, sur plusieurs `ConnectionNumber` | « The matches were written to `<k>` connections: every session that receives an event gets its own frame; filter with f => f.SessionId == client.SessionId. » |
+| aucune frame vers un client | `ShouldHaveDispatched` ou `…Once` sans retenue, quand la suite n'a aucune frame `ToClient` | « No frame was written to a client: a dispatch exists only for a connected session, and only for an event its intents allow. » |
+| photographie | toute assertion positive sans retenue | « The assertion reads this snapshot only: await discord.Gateway.FlushAsync() before taking it, so that what the test caused has been dispatched and handled; a handler that really suspends needs the test's own signal. » |
+
+Jamais de note « photographie » pour une assertion `ShouldNot…`.
+
+### M3-10B — tests
+
+`tests/Enx.NetCord.Testing.Tests/Assertions/RecordedGatewayFrameAssertionsTests.cs` et
+`GatewayFrameAssertionMessageTests.cs`, avec un vrai `GatewayClient` connecté au fake. Sans `[Parity]`, comme
+`RecordedRequestAssertionsTests` : la ligne `harness:gateway-frames` est prouvée par M3-10A.
+
+- **Dispatchs** : les trois méthodes, avec et sans prédicat ; la valeur rendue est l'instance de `GatewayFrames`
+  (`Assert.Same`), les listes dans l'ordre du journal ; `READY` ; un event filtré par les intents ⇒ `ShouldNot…`
+  réussit ; un event émis par `Gateway.Dispatch` ; une tranche `Skip(before)` qui écarte les `GUILD_CREATE` initiaux.
+- **Envois** : op 8 (`RequestGuildUsersAsync`, `Data.guild_id`), op 3 (`UpdatePresenceAsync`, `Data.status`), op 4 ;
+  `ShouldHaveSentOnce(Identify)` et `ShouldNotHaveSent(Resume)` sur un client qui ne s'est pas reconnecté ; après
+  `Disconnect(UnknownError)` (4000, session reprenable : NetCord n'envoie que `RESUME`) et `FlushAsync`,
+  `ShouldHaveSentOnce(Resume)` réussit, `ShouldNotHaveSent(Resume)` échoue et `ShouldHaveSentOnce(Identify)` réussit
+  encore ; deux `Identify` (`ShouldHaveSentOnce(Identify)` échoue) après `InvalidateSession()`, sans aucun `RESUME`, ou
+  après un close qui termine la session (4009), où NetCord tente d'abord un `RESUME` que le fake refuse par un op 9
+  ([`gateway.md`](gateway.md), « Commandes de test ») ; opcode hors de l'énumération accepté.
+- **Barrière** : sans `FlushAsync`, l'assertion lit ce qui est écrit à cet instant et n'attend pas (un handler retenu
+  par un signal du test : l'op 8 est absent, puis présent après le signal et la barrière).
+- **Rejeu et sessions** : `…Once` échoue sur un dispatch rejoué, réussit avec `f => !f.IsReplay` ; deux clients ⇒
+  `…Once` échoue, réussit avec le filtre par `SessionId`.
+- **Mauvais usage** : une ligne par cas du tableau, pour les trois méthodes concernées ; suite paresseuse non énumérée
+  quand le nom ou l'opcode est refusé ; récepteur ou `eventName` `null` ; élément `null` ; prédicat qui lève ⇒
+  exception propagée ; prédicat jamais appelé sur une non-candidate.
+- **Communs** : l'échec est une `FakeDiscordAssertionException` ; l'assertion vaut sur une liste prise avant
+  `DisposeAsync`.
+- **Message** : présence de la phrase, du texte du prédicat, des deux sections, des marques, de `(replay)`, d'un close
+  et de son libellé, de `unreadable message` ; plafond (11 candidates ⇒ « … and 1 more ») ; les quatre notes et
+  l'absence de la note « photographie » pour `ShouldNot…` ; le jeton du bot et celui d'une interaction n'y figurent pas.
+
+Une fois livrées, cette section devient « Assertions sur les frames Gateway » (types, frames retenues, refus, message,
+tests), le tableau « Types et fichiers » du haut reçoit les deux types, la phrase qui le suit ne dit plus qu'« aucun
+membre public ne s'ajoute » à `DiscordRecording` (`GatewayFrames` s'y ajoute), l'en-tête du fichier passe de « À
+implémenter » à « Livré », et ce qui concerne M3-10A n'y est plus qu'un renvoi à [`gateway.md`](gateway.md), « Journal
+des frames ».
+
 ## À implémenter
 
-- **M3-10** — assertions Gateway sur le journal des frames et des dispatchs (dépend de M3-01B, voir
-  [`gateway.md`](gateway.md)) ; un amendement d'abord.
 - **Règles communes aux lots futurs** : nom en `Should…` ; une classe statique par type observé dans
   `Assertions/`, namespace racine ; vérification immédiate sur une photographie, sans attente ;
   valeur observée rendue, non nulle, pour enchaîner ; `FakeDiscordAssertionException` pour l'échec,
