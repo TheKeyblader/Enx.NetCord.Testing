@@ -171,12 +171,12 @@ internal sealed class DiscordError
         => new(HttpStatusCode.Forbidden, 160014, "You cannot forward a message whose content you cannot read");
 
     /// <summary>
-    /// 403 with code 50025: an OAuth2 access token (group DM creation) is not one the fake knows. Discord documents
-    /// <c>50025</c> with HTTP 403 for an invalid <c>external_auth_token</c> (provisional accounts, merging accounts); the same
-    /// status is assumed for group DM creation, which is not documented (see <c>docs/parity/errors.md</c>).
+    /// 403 with code 50025: an OAuth2 access token (guild member add, group DM) is not one the fake knows. Status and message are
+    /// observed on <c>PUT /guilds/{guild_id}/members/{user_id}</c> (UR-019, 2026-12-11; the documented table of codes adds
+    /// "provided"); both are assumed for the group DM routes (see <c>docs/parity/errors.md</c>).
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError InvalidOAuth2AccessToken() => new(HttpStatusCode.Forbidden, 50025, "Invalid OAuth2 access token provided");
+    public static DiscordError InvalidOAuth2AccessToken() => new(HttpStatusCode.Forbidden, 50025, "Invalid OAuth2 access token");
 
     /// <summary>
     /// 403 with code 50007: the bot cannot send messages to this user, here the bot opening a DM with itself. The code and message are
@@ -439,13 +439,13 @@ internal sealed class DiscordError
     /// <returns>The error.</returns>
     public static DiscordError UnknownMember() => new(HttpStatusCode.NotFound, 10007, "Unknown Member");
 
-    /// <summary>404 with code 10011: the role does not exist in the guild.</summary>
+    /// <summary>404 with code 10011: the role does not exist in the guild, or the route does not know it (<c>@everyone</c> on a member's roles).</summary>
     /// <returns>The error.</returns>
     public static DiscordError UnknownRole() => new(HttpStatusCode.NotFound, 10011, "Unknown Role");
 
     /// <summary>
-    /// 400 with code 50028: the role cannot be given to or taken from a member, deleted or moved (<c>@everyone</c>). The code and message are
-    /// documented; the status is not (hypothesis, see <c>docs/parity/errors.md</c>).
+    /// 400 with code 50028: the role cannot be deleted or moved (<c>@everyone</c>). The code and message are documented; the status is not
+    /// (hypothesis, see <c>docs/parity/errors.md</c>).
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError InvalidRole() => new(HttpStatusCode.BadRequest, 50028, "Invalid Role");
@@ -475,10 +475,19 @@ internal sealed class DiscordError
     /// <returns>The error.</returns>
     public static DiscordError BanFailed() => new(HttpStatusCode.InternalServerError, 500000, "Failed to ban users");
 
-    /// <summary>400 <c>50035</c> on <c>communication_disabled_until</c>: the timeout ends more than 28 days from now. The field code and message are hypotheses.</summary>
+    /// <summary>400 <c>50035</c> on <c>communication_disabled_until</c>: the timeout ends more than 28 days from now (observed, UR-019).</summary>
     /// <returns>The error.</returns>
-    public static DiscordError InvalidMemberTimeout()
-        => InvalidFormBody(new FormErrors().Add("communication_disabled_until", "GUILD_MEMBER_TIMEOUT_TOO_LONG", "A timeout cannot last more than 28 days."));
+    public static DiscordError InvalidMemberTimeout() => InvalidFormBody(AddInvalidMemberTimeout(new FormErrors()));
+
+    /// <summary>Adds the field error of a timeout that ends more than 28 days from now, the one of the validator and of the state.</summary>
+    /// <param name="errors">The errors of the request.</param>
+    /// <returns><paramref name="errors"/>.</returns>
+    public static FormErrors AddInvalidMemberTimeout(FormErrors errors)
+        => errors.Add("communication_disabled_until", "INVALID_COMMUNICATION_DISABLED_TIMESTAMP", "Invalid communication disabled timestamp");
+
+    /// <summary>400 with code 40032: the update needs the member to be in a voice channel (status and message observed, UR-019).</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError UserNotConnectedToVoice() => new(HttpStatusCode.BadRequest, 40032, "Target user is not connected to voice.");
 
     /// <summary>403 with code 50013.</summary>
     /// <returns>The error.</returns>
@@ -543,6 +552,7 @@ internal sealed class DiscordError
             StateFailureKind.BanFailed => BanFailed(),
             StateFailureKind.MissingPermissions => MissingPermissions(),
             StateFailureKind.InvalidMemberTimeout => InvalidMemberTimeout(),
+            StateFailureKind.UserNotConnectedToVoice => UserNotConnectedToVoice(),
             StateFailureKind.MissingAccess => MissingAccess(),
             StateFailureKind.CannotEditOtherAuthor => CannotEditOtherAuthor(),
             StateFailureKind.EmptyMessage => EmptyMessage(),
@@ -613,6 +623,7 @@ internal sealed class DiscordError
             (HttpStatusCode.BadRequest, 30005) => MaxGuildRoles(),
             (HttpStatusCode.NotFound, 10026) => UnknownBan(),
             (HttpStatusCode.Forbidden, 40007) => UserBanned(),
+            (HttpStatusCode.BadRequest, 40032) => UserNotConnectedToVoice(),
             (HttpStatusCode.InternalServerError, 500000) => BanFailed(),
             (HttpStatusCode.NotFound, 10008) => UnknownMessage(),
             (HttpStatusCode.Forbidden, 50003) => CannotExecuteOnDm(),

@@ -8,9 +8,12 @@ du projet d'exemple, qui est compilé et exécuté par la CI :
 - le bot : [`samples/SampleBot/`](../../samples/SampleBot/) ;
 - ses tests : [`samples/SampleBot.Tests/`](../../samples/SampleBot.Tests/).
 
-> **Ce guide est le premier d'une série** (REST, Gateway, interactions, Services, Hosting, recettes,
-> parité et limites) qui sera complétée plus tard. Les liens vers des sujets non encore rédigés
-> pointent vers la documentation technique existante.
+Les extraits de test sont repris et exécutés dans ces tests, notamment
+[`Guides/`](../../samples/SampleBot.Tests/Guides/) (à modifier en même temps que le guide).
+
+> **Ce guide est le premier d'une série.** Sont aussi rédigés : [Gateway](03-gateway.md) et
+> [harnais Services](05-services.md). Les autres sujets (REST, interactions, Hosting, recettes, parité
+> et limites) viendront plus tard ; leurs liens pointent vers la documentation existante.
 
 ## Installation
 
@@ -29,7 +32,7 @@ sample le font ainsi
 | Projet | Rôle |
 | --- | --- |
 | `Enx.NetCord.Testing` | le faux Discord (`FakeDiscord`), le seed, les requêtes d'interaction, le journal, les assertions |
-| `Enx.NetCord.Testing.Services` | le harnais pour `NetCord.Services` (commandes, boutons, modals) |
+| `Enx.NetCord.Testing.Services` | le harnais pour `NetCord.Services` (commandes d'application et texte, composants, modals) |
 | `Enx.NetCord.Testing.Hosting` | **non livré** : l'intégration Generic Host / ASP.NET Core arrive avec le jalon M5 |
 
 La bibliothèque est agnostique du framework de test : les assertions lèvent une
@@ -57,11 +60,26 @@ public sealed class CommandModule : ApplicationCommandModule<ApplicationCommandC
 
 ## Créer le faux Discord et seeder l'état
 
+Les extraits de test de ce guide utilisent ces espaces de noms (`SampleBot.Tests` est celui de
+`SampleBotHarness`) :
+
+```csharp
+using Enx.NetCord.Testing;
+using NetCord;
+using NetCord.Gateway;
+using NetCord.Rest;
+using NetCord.Services.ApplicationCommands;
+using NetCord.Services.ComponentInteractions;
+using SampleBot;
+using SampleBot.Tests;
+using Xunit;
+```
+
 ```csharp
 await using var discord = FakeDiscord.Create();
 var guild = discord.Seed.Guild("Test");
-var alice = guild.Member("alice");              // ulong : l'ID de l'utilisateur
-var general = guild.TextChannel("general").Id;  // ulong : l'ID du salon
+var alice = guild.Member("alice");              // ulong: the ID of the user
+var general = guild.TextChannel("general").Id;  // ulong: the ID of the channel
 ```
 
 - `FakeDiscord.Create(FakeDiscordOptions? options = null)` crée un fake isolé ; `await using` le ferme.
@@ -152,8 +170,9 @@ Le journal des requêtes REST se vérifie par motif de route
 ([`assertions.md`](../technical/assertions.md)) :
 
 ```csharp
+// The bot answered by the callback route, and sent no followup.
 discord.Recorded.ShouldHaveRequestedOnce("POST /interactions/{interaction_id}/{interaction_token}/callback");
-discord.Recorded.ShouldNotHaveRequested("POST /interactions/{interaction_id}/{interaction_token}/callback");
+discord.Recorded.ShouldNotHaveRequested("POST /webhooks/{webhook_id}/{webhook_token}");
 ```
 
 Un test peut aussi vérifier que le bot s'est enregistré (corps de la requête lu en `JsonElement`) :
@@ -199,9 +218,11 @@ var messageId = general.Message(
         Components = [new ActionRowProperties([new ButtonProperties(CommandModule.ConfirmButtonId, "Confirm", ButtonStyle.Danger)])],
     });
 var clicked = await bot.ExecuteAsync(discord.Interactions.Button(CommandModule.ConfirmButtonId, alice, messageId), Ct);
+
+clicked.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(m => m.Content == "Counters reset by alice.");
 ```
 
-(`bot` est le harnais construit plus haut sur ce même `discord`.)
+(Ici `discord` est un fake neuf, et `bot` un harnais construit sur lui avec au moins `ButtonModule`.)
 
 ## Un modal
 
@@ -222,6 +243,26 @@ result.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(m => m.Content == "T
 `ModalSubmit(InteractionResult opened)` soumet le modal que l'exécution précédente a ouvert, avec le
 même utilisateur. `ModalSubmit(customId, user, channel)` teste un handler sans passer par le clic.
 
+## Sans `NetCord.Services` : un handler `InteractionCreate`
+
+Si le bot traite lui-même `GatewayClient.InteractionCreate`, connectez un client au fake et envoyez
+l'interaction avec `DispatchAsync` :
+
+```csharp
+using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds });
+client.InteractionCreate += async interaction =>
+    await interaction.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+var result = await discord.Interactions.SlashCommand("ping", alice, general).DispatchAsync(Ct);
+
+result.ShouldHaveRespondedWithMessage(m => m.Content == "pong");
+```
+
+(`discord`, `alice` et `general` sont ceux de « Créer le faux Discord ».) Détail :
+[guide Gateway](03-gateway.md).
+
 ## Cas d'erreur : une commande mal formée
 
 Le fake contrôle chaque requête contre les commandes que le bot a **réellement enregistrées**. Une
@@ -237,7 +278,9 @@ Assert.Contains("slash command '/ping'", exception.Message, StringComparison.Ord
 
 // A required option missing, or filled with the wrong type, is refused too.
 var wrongType = discord.Interactions.SlashCommand("greet", harness.Alice, harness.General).WithString("user", "bob");
-// message: "option 'user'" … "fill it with WithUser"
+var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => bot.ExecuteAsync(wrongType, Ct));
+Assert.Contains("option 'user'", refused.Message, StringComparison.Ordinal);
+Assert.Contains("fill it with WithUser", refused.Message, StringComparison.Ordinal);
 ```
 
 Le contrôle n'a lieu que si au moins une commande est enregistrée à l'endroit où elle est invoquée ; sinon
@@ -251,21 +294,23 @@ la commande est *ad hoc* et seule sa structure est vérifiée. Le détail est da
   [`Program.cs`](../../samples/SampleBot/Program.cs) (`NetCord.Hosting`, pour le vrai bot) et dans
   `SampleBotHarness` (pour les tests). Quand `Enx.NetCord.Testing.Hosting` existera (M5-03), les tests
   pourront réutiliser la configuration du `Program.cs` et cette duplication disparaîtra.
-- **Commandes texte non supportées** par le harnais (prévues, M3-09) ; la **Gateway** ne livre pas encore
-  `INTERACTION_CREATE` au bot (M3-08) : les interactions sont exécutées directement, ce qui suffit aux
-  modules `NetCord.Services`.
-- Les quotas par bucket et 429 sont à venir (M6-02).
+- **Pas de serveur vocal** : `JoinVoiceChannelAsync` de NetCord lève `TimeoutException` ; utilisez
+  `UpdateVoiceStateAsync` ([limites de la Gateway](03-gateway.md#limites-connues)).
+- **Gateway partielle** : beaucoup d'events ne sont pas encore envoyés (threads, emojis, stickers,
+  invitations, webhooks, événements planifiés…) : voir la [matrice de parité](../parity/gateway.md).
+- **REST partiel** : voir [`rest.md`](../parity/rest.md). Les quotas par bucket ne sont pas simulés
+  (M6-02) ; un 429 ne se produit que si le test l'injecte.
 
 La liste à jour est dans [`docs/parity/`](../parity/README.md) et [`docs/roadmap.md`](../roadmap.md).
 
 ## Pour aller plus loin
 
-| Sujet | Où lire (guide à venir en M6-01) |
+| Sujet | Où lire |
 | --- | --- |
 | REST, seed, journal, interception d'erreurs | [`docs/technical/rest-pipeline.md`](../technical/rest-pipeline.md), [`state.md`](../technical/state.md) |
-| Gateway | [`docs/technical/gateway.md`](../technical/gateway.md) |
+| Gateway | [guide Gateway](03-gateway.md), [`docs/technical/gateway.md`](../technical/gateway.md) |
 | Interactions (autocomplete, menus, éphémères, followups) | [`docs/technical/interactions.md`](../technical/interactions.md) |
-| Harnais Services | [`docs/technical/services.md`](../technical/services.md), [ADR 0008](../adr/0008-services-harness.md) |
+| Harnais Services | [guide Services](05-services.md), [`docs/technical/services.md`](../technical/services.md), [ADR 0008](../adr/0008-services-harness.md) |
 | Assertions | [`docs/technical/assertions.md`](../technical/assertions.md), [ADR 0012](../adr/0012-agnostic-assertions.md) |
 | Hosting | pas encore livré (M5) |
 | Parité et limites | [`docs/parity/`](../parity/README.md) |

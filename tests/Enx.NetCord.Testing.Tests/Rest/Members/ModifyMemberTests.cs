@@ -105,47 +105,40 @@ public sealed class ModifyMemberTests
 
     [Fact]
     [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
-    [Parity("10011")]
-    public async Task ModifyGuildUserAsync_UnknownRole_Returns10011AndChangesNothing()
+    public async Task ModifyGuildUserAsync_UnknownRole_IsIgnoredAndTheOtherRolesReplaceTheList()
     {
+        // UR-019 (observed 2026-12-10): 200, the unknown ID is dropped. A role of another guild is taken for unknown (hypothesis, UR-146).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
-        var other = discord.Seed.Guild("Other");
         var alice = guild.Member("alice");
-        var foreignRole = other.Role("Foreign");
+        var moderators = guild.Role("Moderators");
+        var vips = guild.Role("VIPs");
+        var foreignRole = discord.Seed.Guild("Other").Role("Foreign");
         using var rest = discord.CreateRestClient();
-        using var subscription = discord.State.SubscribeGateway();
+        await rest.ModifyGuildUserAsync(guild.Id, alice, o => o.RoleIds = [moderators], cancellationToken: Ct);
 
-        var unknown = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildUserAsync(guild.Id, alice, o => { o.Nickname = "Ali"; o.RoleIds = [424242]; }, cancellationToken: Ct));
-        var otherGuild = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildUserAsync(guild.Id, alice, o => o.RoleIds = [foreignRole], cancellationToken: Ct));
+        var updated = await rest.ModifyGuildUserAsync(
+            guild.Id, alice, o => { o.Nickname = "Ali"; o.RoleIds = [424242, vips, foreignRole]; }, cancellationToken: Ct);
+        var emptied = await rest.ModifyGuildUserAsync(guild.Id, alice, o => o.RoleIds = [424242], cancellationToken: Ct);
 
-        AssertError(unknown, HttpStatusCode.NotFound, 10011);
-        AssertError(otherGuild, HttpStatusCode.NotFound, 10011);
-        Assert.Equal("Unknown Role", unknown.Error!.Message);
-        Assert.Null(discord.State.FindMember(guild.Id, alice)!.Nick); // validated in full before the first write
-        Assert.Empty(Drain(subscription));
+        Assert.Equal([vips], updated.RoleIds);
+        Assert.Equal("Ali", updated.Nickname);
+        Assert.Empty(emptied.RoleIds);
     }
 
     [Fact]
     [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
-    public async Task ModifyGuildUserAsync_MuteDeafAndFlags_AreStoredAndRead()
+    public async Task ModifyGuildUserAsync_Flags_AreStoredAndRead()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
 
-        var updated = await rest.ModifyGuildUserAsync(
-            guild.Id,
-            alice,
-            o => { o.Muted = true; o.Deafened = true; o.GuildFlags = GuildUserFlags.BypassesVerification; },
-            cancellationToken: Ct);
+        var updated = await rest.ModifyGuildUserAsync(guild.Id, alice, o => o.GuildFlags = GuildUserFlags.BypassesVerification, cancellationToken: Ct);
 
-        Assert.Equal((true, true, GuildUserFlags.BypassesVerification), (updated.Muted, updated.Deafened, updated.GuildFlags));
-        var stored = discord.State.FindMember(guild.Id, alice)!;
-        Assert.Equal((true, true, 4), (stored.Mute, stored.Deaf, stored.Flags));
+        Assert.Equal(GuildUserFlags.BypassesVerification, updated.GuildFlags);
+        Assert.Equal(4, discord.State.FindMember(guild.Id, alice)!.Flags);
     }
 
     [Fact]
@@ -169,8 +162,9 @@ public sealed class ModifyMemberTests
     [Fact]
     [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
     [Parity("50035")]
-    public async Task ModifyGuildUserAsync_TimeoutMoreThan28DaysAway_Returns50035()
+    public async Task ModifyGuildUserAsync_TimeoutMoreThan28DaysAway_Returns50035BeforeTheGuildIsLookedAt()
     {
+        // UR-019 (observed 2026-12-10): the code and message, and 50035 for a guild the bot is not in.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
@@ -179,9 +173,29 @@ public sealed class ModifyMemberTests
 
         var exception = await Assert.ThrowsAsync<RestException>(
             () => rest.ModifyGuildUserAsync(guild.Id, alice, o => o.TimeOutUntil = until, cancellationToken: Ct));
+        var unknownGuild = await Assert.ThrowsAsync<RestException>(
+            () => rest.ModifyGuildUserAsync(424242, alice, o => o.TimeOutUntil = until, cancellationToken: Ct));
 
-        Assert.Single(FieldErrors(exception, "communication_disabled_until"));
+        var error = Assert.Single(FieldErrors(exception, "communication_disabled_until"));
+        Assert.Equal(("INVALID_COMMUNICATION_DISABLED_TIMESTAMP", "Invalid communication disabled timestamp"), (error.Code, error.Message));
+        Assert.Equal("INVALID_COMMUNICATION_DISABLED_TIMESTAMP", Assert.Single(FieldErrors(unknownGuild, "communication_disabled_until")).Code);
         Assert.Null(discord.State.FindMember(guild.Id, alice)!.CommunicationDisabledUntil);
+    }
+
+    [Fact]
+    [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
+    public async Task ModifyGuildUserAsync_TimeoutExactly28DaysAway_IsAccepted()
+    {
+        // The bound itself is a hypothesis (UR-146).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        using var rest = discord.CreateRestClient();
+        var until = discord.State.Clock.GetUtcNow().AddDays(28);
+
+        var updated = await rest.ModifyGuildUserAsync(guild.Id, alice, o => o.TimeOutUntil = until, cancellationToken: Ct);
+
+        Assert.Equal(until, updated.TimeOutUntil);
     }
 
     [Fact]

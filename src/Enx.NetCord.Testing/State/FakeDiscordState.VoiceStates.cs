@@ -34,14 +34,10 @@ internal sealed partial class FakeDiscordState
                 return EndVoiceStateUnderLock(input.GuildId, input.UserId);
             }
 
-            if (!_channels.TryGetValue(channelId, out var channel) || channel.GuildId != input.GuildId)
+            var found = ResolveVoiceChannelUnderLock(input.GuildId, channelId);
+            if (!found.TryGetValue(out var channel))
             {
-                return new StateFailure(StateFailureKind.UnknownChannel, channelId);
-            }
-
-            if (ChannelTraits.Of(channel.Kind).Family != ChannelFamily.Voice)
-            {
-                return new StateFailure(StateFailureKind.CannotExecuteOnChannelType, channelId);
+                return found.Failure;
             }
 
             var key = (input.GuildId, input.UserId);
@@ -57,8 +53,7 @@ internal sealed partial class FakeDiscordState
             }
             else if (voice.ChannelId != channelId)
             {
-                voice.ChannelId = channelId;
-                voice.Suppress = StartsSuppressed(channel);
+                MoveVoiceState(voice, channel);
             }
 
             voice.SessionId = input.SessionId;
@@ -77,6 +72,28 @@ internal sealed partial class FakeDiscordState
         {
             EndVoiceStatesUnderLock(voice => string.Equals(voice.SessionId, sessionId, StringComparison.Ordinal));
         }
+    }
+
+    /// <summary>
+    /// The channel of the guild a member can be in: <see cref="StateFailureKind.UnknownChannel"/> when it is not of the guild,
+    /// <see cref="StateFailureKind.CannotExecuteOnChannelType"/> when it is neither voice nor stage. Call only under the lock.
+    /// </summary>
+    private StateResult<ChannelEntity> ResolveVoiceChannelUnderLock(ulong guildId, ulong channelId)
+    {
+        if (!_channels.TryGetValue(channelId, out var channel) || channel.GuildId != guildId)
+        {
+            return new StateFailure(StateFailureKind.UnknownChannel, channelId);
+        }
+
+        return ChannelTraits.Of(channel.Kind).Family == ChannelFamily.Voice
+            ? channel
+            : new StateFailure(StateFailureKind.CannotExecuteOnChannelType, channelId);
+    }
+
+    private static void MoveVoiceState(VoiceStateEntity voice, ChannelEntity destination)
+    {
+        voice.ChannelId = destination.Id;
+        voice.Suppress = StartsSuppressed(destination);
     }
 
     // The audience of a stage may not speak until a moderator lets it (hypothesis for a user who joins, UR-144).

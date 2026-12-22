@@ -60,6 +60,36 @@ public sealed class MemberUpdateStateTests
     }
 
     [Fact]
+    public async Task UpdateGuildMember_MuteOutOfVoice_IsRefusedToTheBotCallerOnly()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var mute = new UpdateMemberInput(guild.Id, alice) { Mute = true };
+
+        var byBot = discord.State.UpdateGuildMember(StateCaller.Bot, mute);
+        var byFixture = discord.State.UpdateGuildMember(StateCaller.Fixture, mute);
+
+        Assert.Equal(StateFailureKind.UserNotConnectedToVoice, byBot.Failure.Kind);
+        Assert.True(byFixture.Value.Member.Mute);
+    }
+
+    [Fact]
+    public async Task UpdateGuildMember_ChannelChangeOutOfVoice_IsRefusedToEveryCaller()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var move = new UpdateMemberInput(guild.Id, alice, ChannelId: Change<ulong?>.To(guild.VoiceChannel("lounge").Id));
+
+        var byBot = discord.State.UpdateGuildMember(StateCaller.Bot, move);
+        var byFixture = discord.State.UpdateGuildMember(StateCaller.Fixture, move);
+
+        Assert.Equal(StateFailureKind.UserNotConnectedToVoice, byBot.Failure.Kind);
+        Assert.Equal(StateFailureKind.UserNotConnectedToVoice, byFixture.Failure.Kind);
+    }
+
+    [Fact]
     public async Task UpdateGuildMember_TimeoutDuration_IsCountedFromOneReadOfTheClock()
     {
         var clock = new CountingTimeProvider(Start);

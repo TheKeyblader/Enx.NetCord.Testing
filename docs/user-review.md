@@ -1742,6 +1742,50 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `Gateway/GatewayClientMessages.cs`, `Gateway/FakeGatewayServer.cs`, `State/FakeDiscordState.{VoiceStates,MemberRequests}.cs`, tests citant UR-144, notes de parité.
 - **Réponse** : _(à remplir)_
 
+### UR-145 — Voix par `PATCH` d'un membre : refus hors vocal, ordre des events (`test-manuel`, étend UR-019)
+
+- **Statut** : Ouvert
+- **Origine** : M1-REST-07C (`a6bf1c5`, `0dcfadb`)
+- **Concerne** : `rest.md` `PATCH /guilds/{guild_id}/members/{user_id}` ; `errors.md` `10003`, `40032`, `50024` ; `gateway.md` `GUILD_MEMBER_UPDATE`, `VOICE_STATE_UPDATE` ; tests `ModifyMemberVoiceTests`
+- **Hypothèse** : seul `mute: true` hors vocal est observé (UR-019, 7 : `40032`). Le fake rend aussi
+  `40032` pour `mute: false`, `deaf` et `channel_id` (ID ou `null`). En vocal : salon inconnu ou
+  d'une autre guilde ⇒ 404 `10003`, salon textuel ⇒ 400 `50024` ; `mute`/`deaf` ⇒
+  `GUILD_MEMBER_UPDATE` puis un seul `VOICE_STATE_UPDATE` ; déplacement ou déconnexion seuls ⇒
+  `VOICE_STATE_UPDATE` sans `GUILD_MEMBER_UPDATE`.
+- **Procédure** (`$G1`, `$Second` humain, salons vocaux `$V1` et `$V2`, salon textuel `$T` ; bot avec
+  `MUTE_MEMBERS`, `DEAFEN_MEMBERS`, `MOVE_MEMBERS`, connecté avec `GUILD_MEMBERS` et `GUILD_VOICE_STATES`) :
+  1. `$Second` hors vocal : `PATCH /guilds/$G1/members/$Second` `{"mute":false}`, `{"deaf":true}`,
+     `{"channel_id":"$V1"}`, puis `{"channel_id":null}`.
+  2. `$Second` rejoint `$V1` (geste humain) : `PATCH {"mute":true}` ; noter les events dans l'ordre.
+  3. `PATCH {"channel_id":"$V2"}` ; noter les events.
+  4. `PATCH {"channel_id":"1"}`, puis `{"channel_id":"$T"}`.
+  5. `PATCH {"mute":false}`, puis `{"channel_id":null}` ; noter les events.
+- **Résultat attendu** : 1 ⇒ 400 `40032` ×4 ; 2 ⇒ `GUILD_MEMBER_UPDATE` puis `VOICE_STATE_UPDATE` ;
+  3 ⇒ `VOICE_STATE_UPDATE` seul ; 4 ⇒ 404 `10003`, puis 400 `50024` ; 5 ⇒ comme 2, puis
+  `VOICE_STATE_UPDATE` seul avec `channel_id: null`.
+- **Si différent** : corriger `FakeDiscordState.Members.cs`, les matrices et les tests.
+- **Réponse** : _(à remplir)_
+
+### UR-146 — Routes de membres : extrapolations restantes (`test-manuel`, complète UR-019)
+
+- **Statut** : Ouvert
+- **Origine** : PAR-REST-07A (`a6bf1c5`, `0dcfadb`)
+- **Concerne** : `rest.md` `/guilds/{guild_id}/members/{user_id}…` ; `errors.md` `10011`, `10013`, `40007`, `50025`, `50035` ; tests `MemberRolesTests`, `ModifyMemberTests`, `RemoveAndAddMemberTests`
+- **Hypothèse** : le `DELETE` d'un rôle suit l'ordre observé du `PUT` (`10011` avant `10007`) ;
+  `10011` précède `10013` ; un rôle d'une autre guilde est ignoré par le `PATCH` comme un rôle
+  inconnu ; `40007` (banni) précède `50025` ; un timeout de 28 jours juste est accepté.
+- **Procédure** (`$G1`, `$G2`, `$OtherBot` hors de `$G1`) :
+  1. `DELETE /guilds/$G1/members/$OtherBot/roles/1`.
+  2. `PUT /guilds/$G1/members/1/roles/1`.
+  3. `PATCH /guilds/$G1/members/$Second` `{"roles":["<rôle de $G2>"]}`.
+  4. Bannir `$OtherBot`, `PUT /guilds/$G1/members/$OtherBot` `{"access_token":"x"}`, lever le ban.
+  5. `PATCH /guilds/$G1/members/$Second` `communication_disabled_until` à maintenant + 28 jours
+     moins une minute, puis plus une minute ; remettre à `null`.
+- **Résultat attendu** : 1 et 2 ⇒ 404 `10011` ; 3 ⇒ 200, rôle ignoré ; 4 ⇒ 403 `40007` ;
+  5 ⇒ 200, puis 400 `50035`.
+- **Si différent** : corriger l'opération d'état concernée, les matrices et les tests.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)

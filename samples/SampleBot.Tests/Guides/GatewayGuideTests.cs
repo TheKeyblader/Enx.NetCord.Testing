@@ -1,0 +1,280 @@
+using Enx.NetCord.Testing;
+using NetCord;
+using NetCord.Gateway;
+using NetCord.Rest;
+using Xunit;
+
+// Exactly the usings the guide gives, in a namespace that imports nothing else of the repository.
+namespace DocGuides;
+
+/// <summary>
+/// The C# snippets of <c>docs/guides/03-gateway.md</c>, and the claims around them that no test of the library settles. This
+/// project has no access to the internals of the libraries: what compiles here compiles for a reader.
+/// </summary>
+public sealed class GatewayGuideTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    // "Connecter un client et attendre qu'il soit prêt", then "Provoquer un event, puis FlushAsync".
+    [Fact]
+    public async Task FlushAsync_MessageSeededThenSentByRest_TheHandlerReceivedBoth()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var general = guild.TextChannel("general");
+
+        using var client = discord.CreateGatewayClient(new()
+        {
+            Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent,
+        });
+        var received = new List<string>();
+        client.MessageCreate += message =>
+        {
+            received.Add(message.Content);
+            return default;
+        };
+
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        general.Message("seeded", alice);
+        await discord.Gateway.FlushAsync(Ct);
+
+        using var rest = discord.CreateRestClient();
+        await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "sent by REST" }, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal(["seeded", "sent by REST"], received);
+    }
+
+    // "Intents": NetCord's default intents.
+    [Fact]
+    public async Task MessageCreate_DefaultIntents_HidesTheContentUnlessTheBotIsMentioned()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var general = guild.TextChannel("general");
+
+        using var client = discord.CreateGatewayClient(); // NetCord default: AllNonPrivileged
+        var received = new List<string>();
+        client.MessageCreate += message =>
+        {
+            received.Add(message.Content);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        general.Message("hidden", alice);
+        general.Message($"<@{discord.ApplicationId}> visible", alice);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal(["", $"<@{discord.ApplicationId}> visible"], received);
+    }
+
+    // "Intents": a privileged intent the application does not have.
+    [Fact]
+    public async Task WaitForReadyAsync_IntentNotEnabledForTheApplication_ThrowsWithTheCloseCode()
+    {
+        await using var discord = FakeDiscord.Create(new() { PrivilegedIntents = GatewayIntents.GuildUsers });
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.MessageContent });
+
+        await client.StartAsync(cancellationToken: Ct);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Gateway.WaitForReadyAsync(client, Ct));
+
+        Assert.Contains("4014", error.Message, StringComparison.Ordinal);
+    }
+
+    // "The three privileged intents are enabled by default."
+    [Fact]
+    public async Task WaitForReadyAsync_DefaultOptions_AcceptsTheThreePrivilegedIntents()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var client = discord.CreateGatewayClient(
+            new() { Intents = GatewayIntents.GuildUsers | GatewayIntents.GuildPresences | GatewayIntents.MessageContent });
+
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        Assert.NotNull(client.SessionId);
+    }
+
+    // "Client shardé".
+    [Fact]
+    public async Task CreateShardedGatewayClient_TwoShards_TheShardOfTheGuildCachesIt()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+
+        using var sharded = discord.CreateShardedGatewayClient(new()
+        {
+            TotalShardCount = 2,
+            IntentsFactory = _ => GatewayIntents.Guilds,
+        });
+        await sharded.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(sharded, Ct);
+
+        guild.TextChannel("new");
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal(2, sharded.Count);
+        Assert.True(sharded.GetShardForGuild(guild.Id).Cache.Guilds.ContainsKey(guild.Id));
+    }
+
+    // "Coupures, reconnexion, session invalidée", on the setup of the first section.
+    [Fact]
+    public async Task Commands_DisconnectReconnectThenInvalidate_ResumeTwiceThenIdentify()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var general = guild.TextChannel("general");
+        using var client = discord.CreateGatewayClient(new()
+        {
+            Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent,
+        });
+        var received = new List<string>();
+        client.MessageCreate += message =>
+        {
+            received.Add(message.Content);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        var resumed = 0;
+        client.Resume += () =>
+        {
+            resumed++;
+            return default;
+        };
+        var session = client.SessionId;
+
+        // Lost connection: NetCord reconnects and resumes the same session.
+        discord.Gateway.Disconnect(DiscordGatewayCloseCode.UnknownError);
+        general.Message("while reconnecting", alice);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        Assert.Equal(session, client.SessionId);
+        Assert.Equal(1, resumed);
+        Assert.Equal(["while reconnecting"], received);
+
+        // Reconnect (opcode 7): same outcome.
+        discord.Gateway.RequestReconnect(client);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal(session, client.SessionId);
+        Assert.Equal(2, resumed);
+
+        // Invalid Session (opcode 9): NetCord identifies again and gets a new session.
+        discord.Gateway.InvalidateSession(client: client);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.NotEqual(session, client.SessionId);
+        Assert.Equal(2, resumed);
+    }
+
+    // Table of the commands, InvalidateSession: "nothing is replayed".
+    [Fact]
+    public async Task InvalidateSession_MessageCreatedBeforeTheNewSession_IsNotReplayed()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var general = guild.TextChannel("general");
+        using var client = discord.CreateGatewayClient(new()
+        {
+            Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent,
+        });
+        var received = new List<string>();
+        client.MessageCreate += message =>
+        {
+            received.Add(message.Content);
+
+            // NetCord reads nothing while its handler runs: the message below is created before it can identify again.
+            if (message.Content == "trigger")
+            {
+                discord.Gateway.InvalidateSession(client: client);
+                general.Message("lost", alice);
+            }
+
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        general.Message("trigger", alice);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        general.Message("after", alice);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal(["trigger", "after"], received);
+    }
+
+    // "La règle : un FlushAsync entre deux commandes": without it, the second one may find no ready session.
+    [Fact]
+    public async Task Disconnect_TwiceWithoutABarrier_TheSecondFindsNoReadySession()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var general = guild.TextChannel("general");
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages });
+        Exception? second = null;
+        client.MessageCreate += _ =>
+        {
+            // From a handler, so that NetCord cannot have reconnected between the two commands.
+            discord.Gateway.Disconnect(DiscordGatewayCloseCode.UnknownError);
+            second = Record.Exception(() => discord.Gateway.Disconnect(DiscordGatewayCloseCode.UnknownError));
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        general.Message("trigger", alice);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        Assert.IsType<InvalidOperationException>(second);
+    }
+
+    // "Recevoir une interaction : DispatchAsync".
+    [Fact]
+    public async Task DispatchAsync_HandlerAnswers_TheResultHoldsTheMessage()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var general = guild.TextChannel("general");
+
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds });
+        client.InteractionCreate += async interaction =>
+            await interaction.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).DispatchAsync(Ct);
+
+        result.ShouldHaveRespondedWithMessage(m => m.Content == "pong");
+    }
+
+    // "Limites connues": the voice state of the bot.
+    [Fact]
+    public async Task UpdateVoiceStateAsync_VoiceChannel_TheCacheHoldsTheStateOfTheBot()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var lounge = guild.VoiceChannel("lounge"); // before the client starts
+
+        // client: started with Guilds | GuildVoiceStates, and ready
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildVoiceStates });
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        await client.UpdateVoiceStateAsync(new(guild.Id, lounge.Id), cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal(lounge.Id, client.Cache.Guilds[guild.Id].VoiceStates[discord.ApplicationId].ChannelId);
+    }
+}

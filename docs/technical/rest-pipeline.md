@@ -266,8 +266,8 @@ de la portée se place avant ou après le validateur :
   - PAR-ERR-03D, pour une guilde inconnue et une guilde sans le bot : `POST …/channels` `{"name":""}` ⇒ 400
     `50035` (cite UR-001) puis, corps valide, `10004` ou `50001` ; `PATCH /guilds/{guild_id}` `{"name":""}` ⇒
     404 `10004` (cite UR-001) ; `PATCH …/members/{user_id}` à la date de timeout illisible ⇒ 400 `50035`
-    (cite UR-019 ; le timeout de plus de 28 jours répond de même une fois sa borne passée dans le validateur
-    par PAR-REST-07A, voir [`rest-validation.md`](rest-validation.md)) ;
+    (cite UR-019 ; le timeout de plus de 28 jours répond de même, sa borne étant dans le validateur, voir
+    [`rest-validation.md`](rest-validation.md)) ;
     `GET /guilds/1?with_counts=x` et `GET …/members?limit=abc` ⇒ 400 `50035` ; `Intercept` armé sur
     `POST …/channels` et guilde hors du bot ⇒ refus d'accès, règle non consommée ; `guild_id` et `role_id` mal
     formés ⇒ un seul `50035` aux deux clés.
