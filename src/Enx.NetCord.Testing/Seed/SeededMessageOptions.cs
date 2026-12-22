@@ -36,7 +36,7 @@ public sealed class SeededMessageOptions
     /// <remarks>
     /// Without <see cref="ReplyTo"/> it has no effect. When <see langword="false"/>, that author is mentioned only if the
     /// content names them. The choice is not kept: a later edit of the content of the reply rebuilds its mentions with the
-    /// ping, as long as the replied-to message exists.
+    /// ping, as long as the replied-to message exists, unless that edit turns it off through its allowed mentions.
     /// </remarks>
     public bool MentionRepliedUser { get; init; } = true;
 }

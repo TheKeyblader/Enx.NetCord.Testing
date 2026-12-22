@@ -336,6 +336,31 @@ public sealed class SeedReplyTests
         Assert.Empty(discord.Recorded.Requests);
     }
 
+    [Fact]
+    public async Task Message_ReplyInAPrivateChannelWithoutTheBot_IsAReplyOfAParticipantOnly()
+    {
+        var generator = new ScriptedGenerator(new DefaultSnowflakeGenerator().Next);
+        await using var discord = FakeDiscord.Create(new FakeDiscordOptions { SnowflakeGenerator = generator });
+        var alice = discord.Seed.User("alice");
+        var bob = discord.Seed.User("bob");
+        var carol = discord.Seed.User("carol");
+        var between = discord.Seed.DMChannelBetween(alice, bob);
+        var question = between.Message("question", alice);
+
+        var reply = between.Message("answer", bob, options: ReplyTo(question));
+        var (calls, change) = (generator.Calls, discord.State.TakeProjection().LastChangeNumber);
+        var exception = Assert.Throws<InvalidOperationException>(() => between.Message("me too", carol, options: ReplyTo(question)));
+
+        var stored = discord.State.FindMessage(between.Id, reply)!;
+        Assert.Equal((question, between.Id), (stored.Reference!.MessageId, stored.Reference.ChannelId));
+        Assert.Equal(question, stored.ReferencedMessage!.Id);
+        Assert.Equal(
+            $"The user is not a participant of private channel {between.Id}: the bot is not part of this channel, only its participants write, react or pin in it.",
+            exception.Message);
+        Assert.Equal((calls, change), (generator.Calls, discord.State.TakeProjection().LastChangeNumber));
+        Assert.Empty(discord.Recorded.Requests);
+    }
+
     // The example of amendment 04M.
     [Fact]
     [Parity(Route)]

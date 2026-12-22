@@ -1480,9 +1480,10 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   message créé par une interaction (`Interaction` non nul : réponse initiale ou followup). `CreateMessage`, seul chemin
   qui crée une réponse (route `POST` et seed, `SeededMessageOptions.ReplyTo` : « Réponse d'un tiers par le seed »), le
   fixe d'après le message cité ; ni une édition ni la suppression de ce message ne le changent, et la copie
-  `ReferencedMessage` le porte. Seul `MessageContentAccess` le lit ; il n'est jamais écrit sur le fil. Il reste faux pour un forward d'une réponse d'interaction, pour un message système de pin, pour les
-  messages qu'une interaction crée (du bot, donc toujours lisibles) et pour un message dont la cible est éphémère ou
-  déjà supprimée (refusé, ou créé sans référence ni ping avec `fail_if_not_exists` faux).
+  `ReferencedMessage` le porte. Seul `MessageContentAccess` le lit ; il n'est jamais écrit sur le fil. Il reste faux
+  pour un forward d'une réponse d'interaction, pour un message système de pin, pour les messages qu'une interaction
+  crée (du bot, donc toujours lisibles) et pour un message dont la cible est éphémère ou déjà supprimée (refusé, ou
+  créé sans référence ni ping avec `fail_if_not_exists` faux).
 - **Dates.** `timestamp` est la milliseconde encodée dans l'ID ; `edited_timestamp` vaut `null` à la
   création. Toute édition compte : elle pose `edited_timestamp` et publie `MessageEdited`, même à contenu
   identique.
@@ -2156,8 +2157,9 @@ phrase.
 | contenu d'une réponse à une réponse d'interaction, sans `MESSAGE_CONTENT` | hypothèse | UR-128 |
 
 **Tests** : `Facade/SeedReplyTests` (type, référence, `referenced_message`, mentions avec et sans ping, chaque refus sans
-ID consommé, cible supprimée, réponse épinglée, à composants, DM, guilde sans le bot) et `Facade/SeedReplyGatewayTests`
-(`MESSAGE_CREATE` par un vrai `GatewayClient`, réponse à une réponse d'interaction ou à un followup).
+ID consommé, cible supprimée, réponse épinglée, à composants, DM, guilde sans le bot, salon privé sans le bot et auteur
+non participant refusé) et `Facade/SeedReplyGatewayTests` (`MESSAGE_CREATE` par un vrai `GatewayClient`, réponse à une
+réponse d'interaction ou à un followup).
 
 ### Gestes d'un tiers dans un salon
 
