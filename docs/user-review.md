@@ -1579,17 +1579,17 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert
 - **Origine** : M2-13C, amendement 04L § 1 de l'[ADR 0004](adr/0004-fake-discord-public-api.md) (« Proposé »)
-- **Concerne** : API publique `SeededGuild` ; `docs/technical/state.md`, « À implémenter (M2-13F) »
+- **Concerne** : API publique `SeededGuild` ; livré par M2-13F (`docs/technical/state.md`, « Application installée sans utilisateur bot » ; tests `SeedInstallApplicationTests`)
 - **Hypothèse / décision** : un geste sans paramètre sur `SeededGuild`, sans geste inverse, sans effet dans une guilde du bot ; `withBot` inchangé (il décrit l'adhésion du bot, qui implique l'installation) ; l'installation par l'utilisateur reste `WithUserInstall()` sur la requête. Écartés : paramètre `withApplication` de `Seed.Guild`, énumération à la place de `withBot`, option globale du fake.
-- **Si différent** : réviser l'amendement 04L avant M2-13F (nom, paramètre de `Seed.Guild`, désinstallation).
+- **Si différent** : réviser l'amendement 04L et le code livré (nom, paramètre de `Seed.Guild`, désinstallation).
 - **Réponse** : _(à remplir)_ — si validé tel quel : M2-ADR-04L-ACC passe 04L à « Accepté ».
 
 ### UR-135 — Guilde où l'application est autorisée sans utilisateur bot (`test-manuel`, étend UR-001, UR-125, UR-127)
 
 - **Statut** : Ouvert
 - **Origine** : M2-13C, amendement 04L § 1 à § 3 de l'ADR 0004 ; scénario de sonde : MP-UR135
-- **Concerne** : `rest.md` routes `/applications/{application_id}/guilds/{guild_id}/commands…` ; `errors.md` `50001` ; `interactions.md` `field:authorizing_integration_owners`, `field:app_permissions`, `field:resolved`, `field:channel`, `rule:followups` ; `gateway.md` `INTERACTION_CREATE`, `READY`, `APPLICATION_COMMAND_PERMISSIONS_UPDATE`
-- **Hypothèse / décision** (à livrer par M2-13F) :
+- **Concerne** : `rest.md` routes `/applications/{application_id}/guilds/{guild_id}/commands…` ; `errors.md` `50001` ; `interactions.md` `field:authorizing_integration_owners`, `field:app_permissions`, `field:resolved`, `field:channel`, `rule:followups` ; `gateway.md` `INTERACTION_CREATE`, `membership-filter`, `READY`, `GUILD_CREATE`, `APPLICATION_COMMAND_PERMISSIONS_UPDATE`
+- **Hypothèse / décision** (livré par M2-13F) :
   - commandes de guilde acceptées avec `applications.commands` seul (documenté) ; le reste de la guilde vu comme une guilde sans le bot ;
   - `{"0": guilde}` et `app_permissions` racine = `@everyone` réduit aux quatre bits de réponse (documentés) ; même valeur quand `"1"` est aussi écrite, et `ADMINISTRATOR` sur `@everyone` ⇒ les quatre bits (hypothèses) ;
   - salon partiel : `app_permissions` = permissions de l'utilisateur bot, omis si le bot n'est pas membre (documenté pour `resolved`) ; même règle dans le `channel` racine, où la présence de `permissions` et `app_permissions` est elle-même une hypothèse ; bot membre et clé `"1"` seule : le salon partiel porte les permissions du bot, la racine celles de l'invocateur réduites (hypothèse) ;
