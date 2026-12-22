@@ -874,3 +874,8 @@ sans dispatch, ordre, rejeu, `EnsureInteractionReceiver` et salon d'un message),
 jeton masqué même mal formé, surrogates isolés, closes des deux côtés, `Abort` et `Dispose` sans entrée, rejeu
 marqué, messages ignorés ou non décodés, payload détaché, lecture pendant que `Gate` est tenu et pendant des écritures) ; support dans `GatewayTestSupport` et `DispatchTestSupport` (session brute,
 `ReceiveDispatchAsync`).
+
+`tests/Enx.NetCord.Testing.Tests/Architecture/JsonContextTests` garde l'amendement 06B de l'ADR 0006 : le cœur n'a que
+deux contextes, `FakeDiscordJsonContext` et `GatewayJsonContext` ; leurs options de génération sont identiques, sans
+politique de nommage ni convertisseur global ; aucune racine de `GatewayJsonContext` n'est un type de `Serialization/`,
+même dans une collection. Un `d` qui est une ressource entière s'écrit avec `FakeDiscordJsonContext`.

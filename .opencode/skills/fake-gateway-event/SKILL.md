@@ -69,7 +69,7 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
   traduction et par `Identify`, depuis une projection de l'état (`GuildProjection`), jamais deux
   sérialisations.
 - **Payloads `d`** : DTO internes + `GatewayJsonContext` (source-generated,
-  `Dispatch/DispatchPayloads.cs`) ; l'enveloppe `{t, s, op, d}` vient de `GatewayFrames`, ne l'écris
+  `Dispatch/DispatchPayloads.cs`), dont aucune racine n'est un DTO de `Serialization/` (garde `JsonContextTests`) ; l'enveloppe `{t, s, op, d}` vient de `GatewayFrames`, ne l'écris
   pas à la main. Un `d` qui est une ressource REST (salon, message, utilisateur) réutilise le DTO et le
   `*Wire` de la route REST ; s'il faut des champs en plus (`guild_id`, `member` partiel…), sérialise le
   DTO puis `DispatchJson.CopyProperties(writer, json, exclus…)` et ajoute les champs (exemple :
