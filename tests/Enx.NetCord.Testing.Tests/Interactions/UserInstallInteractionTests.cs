@@ -1,7 +1,9 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using Enx.NetCord.Testing.State;
 using NetCord;
+using NetCord.Gateway;
 using NetCord.Rest;
 using Xunit;
 
@@ -102,6 +104,12 @@ public sealed class UserInstallInteractionTests
     }
 
     private static void AssertOwners(Interaction interaction, ulong? guildInstall, ulong? userInstall)
+        => AssertOwners(interaction.AuthorizingIntegrationOwners, guildInstall, userInstall);
+
+    private static void AssertOwners(MessageInteractionMetadata metadata, ulong? guildInstall, ulong? userInstall)
+        => AssertOwners(metadata.AuthorizingIntegrationOwners, guildInstall, userInstall);
+
+    private static void AssertOwners(IReadOnlyDictionary<ApplicationIntegrationType, ulong> owners, ulong? guildInstall, ulong? userInstall)
     {
         var expected = new Dictionary<ApplicationIntegrationType, ulong>();
         if (guildInstall is { } guild)
@@ -114,7 +122,7 @@ public sealed class UserInstallInteractionTests
             expected.Add(ApplicationIntegrationType.UserInstall, user);
         }
 
-        Assert.Equal(expected, interaction.AuthorizingIntegrationOwners.ToDictionary());
+        Assert.Equal(expected, owners.ToDictionary());
     }
 
     private static Task<InteractionResult> PanelAsync(Fixture f, ulong user, string place, bool userInstall, MessageFlags? flags = null)
@@ -513,5 +521,80 @@ public sealed class UserInstallInteractionTests
         Assert.Equal(new InteractionOwners(null, f.Alice), userOnly.Owners);
         Assert.Equal(new InteractionOwners(null, f.Alice), narrowed.Owners);
         Assert.Equal(new InteractionOwners(f.Home.Id, f.Alice), narrowed.Triggering!.Owners);
+
+        // The message shows the same keys, those of the opener included.
+        var shown = submitted.Response!.InteractionMetadata!;
+        AssertOwners(shown, null, f.Alice);
+        AssertOwners(shown.TriggeringInteractionMetadata!, f.Home.Id, f.Alice);
+    }
+
+    [Theory]
+    [Parity("field:authorizing_integration_owners")]
+    [Parity("GET /webhooks/{webhook_id}/{webhook_token}/messages/@original")]
+    [Parity("POST /webhooks/{webhook_id}/{webhook_token}")]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}")]
+    [Parity("MESSAGE_CREATE")]
+    [InlineData("home", false, true, false)]
+    [InlineData("home", true, true, true)]
+    [InlineData("dm", true, true, true)]
+    [InlineData("group", true, false, true)]
+    public async Task MessageOfAnInteraction_OnEveryPath_ShowsTheKeysOfItsInteraction(string place, bool userInstall, bool guildKey, bool userKey)
+    {
+        await using var f = await SeedAsync();
+        using var rest = f.Discord.CreateRestClient();
+        using var client = f.Discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.DirectMessages });
+        var dispatched = new ConcurrentQueue<Message>();
+        client.MessageCreate += message =>
+        {
+            dispatched.Enqueue(message);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await f.Discord.Gateway.WaitForReadyAsync(client, Ct);
+        var request = f.Discord.Interactions.SlashCommand("game", f.Alice, f.Channel(place));
+        if (userInstall)
+        {
+            request.WithUserInstall();
+        }
+
+        RestMessage? original = null;
+        RestMessage? followup = null;
+        await request.ExecuteAsync(
+            async i =>
+            {
+                await i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
+                original = await i.GetResponseAsync(cancellationToken: Ct);
+                followup = await i.SendFollowupMessageAsync("again", cancellationToken: Ct);
+            },
+            cancellationToken: Ct);
+        var read = await rest.GetMessageAsync(f.Channel(place), original!.Id, cancellationToken: Ct);
+        await f.Discord.Gateway.FlushAsync(Ct);
+
+        ulong? guildOwner = guildKey ? (place == "home" ? f.Home.Id : 0) : null;
+        ulong? userOwner = userKey ? f.Alice : null;
+        Assert.Equal([original.Id, followup!.Id], dispatched.Select(m => m.Id));
+        foreach (var message in new[] { original, followup, read }.Concat(dispatched))
+        {
+            AssertOwners(message.InteractionMetadata!, guildOwner, userOwner);
+        }
+    }
+
+    [Fact]
+    [Parity("field:authorizing_integration_owners")]
+    [Parity("GET /webhooks/{webhook_id}/{webhook_token}/messages/@original")]
+    public async Task MessageOfAnInteraction_InAGuildWithoutTheBot_ShowsTheUserInstallationThroughTheToken()
+    {
+        await using var f = await SeedAsync();
+        RestMessage? original = null;
+
+        await f.Discord.Interactions.SlashCommand("game", f.Alice, f.ElsewhereChannel).WithUserInstall().ExecuteAsync(
+            async i =>
+            {
+                await i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
+                original = await i.GetResponseAsync(cancellationToken: Ct);
+            },
+            cancellationToken: Ct);
+
+        AssertOwners(original!.InteractionMetadata!, null, f.Alice);
     }
 }

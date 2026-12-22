@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Enx.NetCord.Testing.Interactions;
 using Enx.NetCord.Testing.Rest.Routes.Members;
 using Enx.NetCord.Testing.Rest.Routes.Users;
 using Enx.NetCord.Testing.Serialization;
@@ -87,20 +88,14 @@ internal static class MessageWire
         };
     }
 
-    /// <summary>The key of a guild installation in <c>authorizing_integration_owners</c> (<c>GUILD_INSTALL</c>), as the interaction payload writes it.</summary>
-    private const string GuildInstallKey = "0";
-
     private static MessageInteractionMetadataResponse ToMetadata(InteractionMetadataValue metadata, Func<ulong, UserSnapshot?> findUser) => new()
     {
         Id = Id(metadata.InteractionId),
         Type = metadata.Type,
         User = User(metadata.UserId, findUser),
 
-        // The same owner as the interaction payload shows (InteractionWire): the guild, or "0" in a DM with the bot.
-        AuthorizingIntegrationOwners = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            [GuildInstallKey] = metadata.GuildId is { } guildId ? Id(guildId) : "0",
-        },
+        // The same keys as the payload of the interaction, written by the same projection.
+        AuthorizingIntegrationOwners = InteractionWire.ToOwners(metadata.Owners),
         OriginalResponseMessageId = metadata.OriginalResponseMessageId is { } original ? Id(original) : null,
         TargetUser = metadata.TargetUserId is { } target ? User(target, findUser) : null,
         TargetMessageId = metadata.TargetMessageId is { } targetMessage ? Id(targetMessage) : null,

@@ -490,9 +490,9 @@ garde.
 - **`InteractionMetadataValue.Owners`** (`State/MessageInteractions.cs`) est copié de l'interaction par
   `MessageInteractionUnderLock` quand un message est créé (callbacks 4 et 5, followup) et figé avec la valeur ;
   `Triggering` porte ceux de l'interaction qui a ouvert le modal. C'est la source des clés héritées par une
-  interaction de composant. `GuildId`, calculé depuis `Owners.GuildInstall`, n'est gardé que pour
-  `MessageWire.ToMetadata`, qui n'écrit encore que la clé `"0"` : **à implémenter (M2-13B2)**, lire `Owners` et
-  supprimer `GuildId`.
+  interaction de composant, et ce que `MessageWire` écrit dans
+  `interaction_metadata.authorizing_integration_owners`, par la même projection que le payload
+  (`InteractionWire.ToOwners`), `triggering_interaction_metadata` compris.
 - **Clés héritées, réduites à la création** : un composant et un modal affiché reprennent des clés figées (celles
   du message, celles de l'interaction d'origine), mais `GuildInstall` d'une guilde n'est gardé que si le bot en
   est membre **à cet instant** (`_members` lu sous le même verrou) ; sans clé restante, refus local. Invariant :
@@ -2100,7 +2100,6 @@ Aucun ne change une décision.
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M4-REST-10 (après `M4-ADR-10`) | `features` de la guilde : `HasNewsFeature` ; voir « Conversion de type » |
-| M2-13B2 | `MessageWire.ToMetadata` lit `InteractionMetadataValue.Owners` ; `GuildId` est supprimé ; voir « Installations d'une interaction » |
 | M2-13C | application installée dans une guilde sans utilisateur bot : deux états seulement sont représentables (bot membre ou non) ; `withBot` décrit l'adhésion de l'utilisateur bot, pas l'installation |
 | M1-06C | gestes d'un tiers dans un salon par le seed (`Typing`, `EditMessage`, `DeleteMessage`, `RemoveReaction`, amendement 04G) : voir « À implémenter (M1-06C) » dans « Seed » ; renommer ou supprimer un emoji ou un sticker est écarté par 04G |
 | M4-REST-04A, M4-REST-04 | emojis personnalisés (guilde, application), stickers de guilde, existence de l'emoji d'une réaction : voir « Emojis et stickers » |

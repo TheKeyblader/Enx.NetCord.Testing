@@ -128,8 +128,8 @@ public sealed class ChannelRemovalStateTests
     [InlineData(true)]
     public async Task LeaveGroupDm_ByEitherPath_LeavesTheEphemeralResponsesOfOtherChannelsAlone(bool throughTheRecipientsRoute)
     {
-        // An interaction cannot be created in a group DM (M2-13), so no ephemeral lives there: the purge of the group takes its public messages
-        // only, and the ephemeral responses of the channels where the bot did answer stay.
+        // The purge of a group takes the ephemeral responses of that group only (those are covered by UserInstallInteractionTests): the ones of
+        // the other channels where the bot answered stay.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");

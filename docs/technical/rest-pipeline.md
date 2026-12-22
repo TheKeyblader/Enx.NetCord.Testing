@@ -408,7 +408,8 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
   Pour le message qu'une interaction a créé (`MessageSnapshot.Interaction`), elle écrit `webhook_id` et
   `application_id` (l'application), `interaction_metadata` (`MessageInteractionMetadataResponse`, **un**
   DTO pour les trois formes de la spec : les champs propres à une forme sont omis quand elle ne les a pas ;
-  `triggering_interaction_metadata` est récursif) et, pour une commande, l'`interaction` dépréciée
+  `triggering_interaction_metadata` est récursif ; `authorizing_integration_owners` est écrit par
+  `InteractionWire.ToOwners`, comme dans le payload d'interaction) et, pour une commande, l'`interaction` dépréciée
   (`MessageInteractionResponse`) ; rien de tout cela pour un autre message (champs omis, jamais `null`). La
   réponse à une commande de message (type 23) et celle à un composant (type 0) ont de plus un `message_reference`
   vers la cible ou le message du composant ; seule la première écrit `referenced_message`

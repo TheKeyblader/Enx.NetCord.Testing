@@ -43,13 +43,6 @@ internal sealed record MessageInteractionValue(ulong ApplicationId, InteractionM
 /// </param>
 internal sealed record InteractionMetadataValue(ulong InteractionId, int Type, ulong UserId, InteractionOwners Owners)
 {
-    /// <summary>
-    /// Gets the guild of the guild installation, or <see langword="null"/> when there is none (a DM with the bot, or a user installation alone).
-    /// Only the message projection still reads it, which writes the key <c>"0"</c> alone: it is to read <see cref="Owners"/> instead, and this
-    /// property to be removed.
-    /// </summary>
-    internal ulong? GuildId => Owners.GuildInstall is { } guildId and not 0 ? guildId : null;
-
     /// <summary>Gets the ID of the original response, present only on a followup.</summary>
     internal ulong? OriginalResponseMessageId { get; init; }
 
