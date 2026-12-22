@@ -110,8 +110,9 @@ internal sealed class PrivateChannelResponse
     [JsonPropertyName("flags")]
     public required int Flags { get; init; }
 
-    /// <summary>Gets the timestamp of the last pin.</summary>
+    /// <summary>Gets the timestamp of the last pin; omitted when no message is pinned (observed on a guild channel, UR-017; extrapolated).</summary>
     [JsonPropertyName("last_pin_timestamp")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LastPinTimestamp { get; init; }
 
     /// <summary>Gets the recipients (the other party of the DM, never the bot itself).</summary>
@@ -138,8 +139,9 @@ internal sealed class PrivateGroupChannelResponse
     [JsonPropertyName("flags")]
     public required int Flags { get; init; }
 
-    /// <summary>Gets the timestamp of the last pin.</summary>
+    /// <summary>Gets the timestamp of the last pin; omitted when no message is pinned (observed on a guild channel, UR-017; extrapolated).</summary>
     [JsonPropertyName("last_pin_timestamp")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LastPinTimestamp { get; init; }
 
     /// <summary>Gets the recipients: the participants other than the bot, in order; empty when the bot is alone.</summary>

@@ -523,8 +523,9 @@ internal static class FormValidation
     ];
 
     /// <summary>
-    /// Reads an ISO 8601 date-time (a value without an offset is UTC) or adds <c>DATE_TYPE_PARSE</c> (the code and message are hypotheses,
-    /// see <c>docs/parity/errors.md</c>). Other spellings, such as <c>12/25/2026</c>, are refused.
+    /// Reads an ISO 8601 date-time (a value without an offset is UTC) or adds <c>DATE_TIME_TYPE_PARSE</c>, the code and message observed
+    /// on the <c>before</c> of the list of pins (UR-017) and on <c>communication_disabled_until</c> (UR-019). Which other spellings
+    /// Discord accepts is not observed: those that are not ISO 8601, such as <c>12/25/2026</c>, are refused.
     /// </summary>
     /// <param name="raw">The text sent.</param>
     /// <param name="path">The error path.</param>
@@ -540,7 +541,7 @@ internal static class FormValidation
             return true;
         }
 
-        errors.Add(path, "DATE_TYPE_PARSE", $"Could not parse \"{raw}\" as a date-time.");
+        errors.Add(path, "DATE_TIME_TYPE_PARSE", $"Could not parse {raw}. Should be ISO8601.");
         return false;
     }
 

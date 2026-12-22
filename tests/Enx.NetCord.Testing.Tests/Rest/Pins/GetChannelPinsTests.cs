@@ -115,17 +115,43 @@ public sealed class GetChannelPinsTests
         AssertError(forbidden, HttpStatusCode.Forbidden, 50001);
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(ChannelKind.GuildCategory)]
+    [InlineData(ChannelKind.GuildForum)]
+    [InlineData(ChannelKind.GuildMedia)]
     [Parity("GET /channels/{channel_id}/messages/pins")]
-    public async Task GetChannelPinsAsync_CategoryChannel_Returns50024()
+    public async Task GetChannelPinsAsync_ChannelWithoutChat_ReturnsAnEmptyPage(object kind)
     {
+        // UR-017 (observed 2026-12-06) for a category and a forum; a media channel by extrapolation.
         await using var discord = FakeDiscord.Create();
-        var lobby = discord.Seed.Guild("Test").Category("Lobby");
+        var guild = discord.Seed.Guild("Test");
+        var channel = discord.State.CreateGuildChannel(
+            StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, (ChannelKind)kind, "quiet")).Value;
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetChannelPinsAsync(lobby.Id, cancellationToken: Ct).ToListAsync(Ct).AsTask());
+        Assert.Empty(await rest.GetChannelPinsAsync(channel.Id, cancellationToken: Ct).ToListAsync(Ct));
 
-        AssertError(exception, HttpStatusCode.BadRequest, 50024);
+        using var raw = await GetRawAsync(rest, $"/channels/{channel.Id}/messages/pins");
+        Assert.Equal("""{"items":[],"has_more":false}""", raw.RootElement.GetRawText());
+    }
+
+    [Fact]
+    [Parity("GET /channels/{channel_id}/messages/pins")]
+    public async Task GetChannelPinsAsync_UnreadableBefore_Fails50035WithTheObservedCodeAndMessage()
+    {
+        // UR-017 (observed 2026-12-06).
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(async () =>
+        {
+            await using var stream = await rest.SendRequestAsync(HttpMethod.Get, $"/channels/{general.Id}/messages/pins", "?before=yesterday", cancellationToken: Ct);
+        });
+
+        AssertError(exception, HttpStatusCode.BadRequest, 50035);
+        var error = Assert.Single(FieldErrors(exception, "before"));
+        Assert.Equal(("DATE_TIME_TYPE_PARSE", "Could not parse yesterday. Should be ISO8601."), (error.Code, error.Message));
     }
 
     [Theory]

@@ -141,6 +141,7 @@ public sealed class PinMessageTests
     [Parity("30003")]
     public async Task PinMessageAsync_ChannelAlreadyHas250Pins_Returns30003AndChangesNothing()
     {
+        // UR-017 (observed 2026-12-06): the 251st pin is refused with a 400 and 30003.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
