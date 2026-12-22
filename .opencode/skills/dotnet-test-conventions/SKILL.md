@@ -26,6 +26,10 @@ description: Conventions de tests du dépôt Enx.NetCord.Testing (xUnit v3, nomm
   tests parallélisables.
 - Données : préférer les builders `discord.Seed.*` ; IDs déterministes via le générateur de
   Snowflakes du fake.
+- **Extraits des guides** : tout extrait C# exécutable de `docs/guides/` a sa copie littérale exécutée dans
+  `samples/SampleBot.Tests/Guides/` (namespace `DocGuides`, `using` du guide, API publique seule), sauf s'il est
+  déjà exécuté tel quel par un autre test du sample. Copie et guide se modifient dans le même lot : la CI détecte
+  une dérive de l'API ou du comportement, pas une modification du texte du guide.
 - **Conformité (contrat OpenAPI)** — règle obligatoire pour tout handler REST :
   - Tout handler enregistré dans `RestRoutes.Bindings` exige un scénario dans
     `tests/Enx.NetCord.Testing.Conformance/Rest/` (ou `Interactions/` pour les routes d'interactions et de
