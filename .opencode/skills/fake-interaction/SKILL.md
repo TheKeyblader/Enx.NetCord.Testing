@@ -94,13 +94,13 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
 - Piège : le salon d'une interaction doit être « messageable » (`ChannelTraits.Of(kind)`) ; un
   group DM, un DM entre deux utilisateurs et une guilde où l'application n'est pas installée exigent
   `WithUserInstall()`, sinon refus local.
+  « Installée » = bot membre, ou `guild.InstallApplication()` (sans utilisateur bot, amendement 04L de l'ADR 0004) :
+  toujours `_access.IsApplicationInstalled(guild)`, jamais l'adhésion du bot ni `ApplicationAuthorized`.
 - **DM du bot = `IsBotDm(channel)`, jamais `Kind == Dm` seul** ni « sans guilde et pas un group DM » (M2-13G,
   amendement 14B de l'ADR 0014) : un DM peut être entre deux utilisateurs (`Seed.DMChannelBetween`), sans le bot, comme un
   group DM (`withBot: false`). `context` 2, clé `"1"` seule ; le bot y lit ses messages par le jeton seulement. Une règle
   de salon privé se teste dans les quatre : `PrivateChannelWithoutBotInteractionTests` (`Seed(group)`). Détail :
   `interactions.md`, « Salon privé sans le bot ».
-  « Installée » = bot membre, ou `guild.InstallApplication()` (sans utilisateur bot, amendement 04L de l'ADR 0004) :
-  toujours `_access.IsApplicationInstalled(guild)`, jamais l'adhésion du bot ni `ApplicationAuthorized`.
 - **Installations** (M2-13B, amendement 07D) : toute création porte un `InteractionPlace` (`Context`,
   `Owners`) dans son brouillon. Requête à lieu propre : `ResolveInteractionChannelUnderLock`, puis
   `WrittenOwners` pour une commande. Requête née d'un message ou d'une interaction : clés héritées, réduites par
