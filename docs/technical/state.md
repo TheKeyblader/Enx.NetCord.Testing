@@ -1478,11 +1478,12 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   (`CannotForwardUnreadableMessage`, `160014` : [`rest-validation.md`](rest-validation.md), « Forward »).
   `MessageEntity.RepliesToInteractionResponse` (`init`, copié dans `MessageSnapshot`) dit que le message répond à un
   message créé par une interaction (`Interaction` non nul : réponse initiale ou followup). `CreateMessage`, seul chemin
-  qui crée une réponse (REST ; le seed passe par la même méthode, mais n'expose pas de réponse), le fixe d'après le
-  message cité ; ni une édition ni la suppression de ce message ne le changent, et la copie `ReferencedMessage` le porte. Seul `MessageContentAccess` le lit ; il n'est jamais écrit
-  sur le fil. Il reste faux pour un forward d'une réponse d'interaction, pour un message système de pin, pour les
-  messages qu'une interaction crée (du bot, donc toujours lisibles) et pour un message dont la cible est éphémère ou
-  déjà supprimée (refusé, ou créé sans référence ni ping avec `fail_if_not_exists` faux).
+  qui crée une réponse (route `POST` et seed, `SeededMessageOptions.ReplyTo` : « Réponse d'un tiers par le seed »), le
+  fixe d'après le message cité ; ni une édition ni la suppression de ce message ne le changent, et la copie
+  `ReferencedMessage` le porte. Seul `MessageContentAccess` le lit ; il n'est jamais écrit sur le fil. Il reste faux
+  pour un forward d'une réponse d'interaction, pour un message système de pin, pour les messages qu'une interaction
+  crée (du bot, donc toujours lisibles) et pour un message dont la cible est éphémère ou déjà supprimée (refusé, ou
+  créé sans référence ni ping avec `fail_if_not_exists` faux).
 - **Dates.** `timestamp` est la milliseconde encodée dans l'ID ; `edited_timestamp` vaut `null` à la
   création. Toute édition compte : elle pose `edited_timestamp` et publie `MessageEdited`, même à contenu
   identique.
@@ -1960,7 +1961,7 @@ ADR 0013 et 0014.
 | `SeededGuild.SetMemberTimeout(userId, duration)` | `UpdateGuildMember` | `MemberUpdated` si l'instant change | `ArgumentOutOfRangeException` : durée hors de ]0, 28 jours] ; guilde ou utilisateur inconnu, non-membre, propriétaire, administrateur |
 | `SeededGuild.InstallApplication()` | `InstallApplication` | `ApplicationInstalled` si l'application n'était pas installée | guilde disparue |
 | `SeededGuild.SetCommandPermissions(commandId, permissions)` | `SetCommandPermissions` | `CommandPermissionsUpdated` si la liste change | voir « Permissions de commande posées par le seed » : `ArgumentException` (null, type indéfini, doublon, plus de 100) avant l'état ; `InvalidOperationException` : guilde, commande, rôle, utilisateur ou salon inconnu |
-| `Message(content, authorId, id, options)` (trois poignées de messages) | `CreateMessage` | `MessageCreated` (+ `ChannelPinsUpdated` si `Pinned`) | `ArgumentException` : composants refusés, auteur autre que le bot avec composants (« Composants d'un message seedé ») ; `InvalidOperationException` : salon ou auteur inconnu, ID attribué, 250 pins, participant d'un salon privé |
+| `Message(content, authorId, id, options)` (trois poignées de messages) | `CreateMessage` | `MessageCreated` (+ `ChannelPinsUpdated` si `Pinned`) | `ArgumentException` : composants refusés, auteur autre que le bot avec composants (« Composants d'un message seedé ») ; `ArgumentOutOfRangeException` : `ReplyTo` nul (0) ; `InvalidOperationException` : salon ou auteur inconnu, cible d'une réponse hors du salon, ID attribué, 250 pins, participant d'un salon privé |
 | `Reaction(messageId, emoji, userId, burst)` | `AddReaction` | `ReactionAdded` | `ArgumentException` : emoji ni unicode ni `name:id` ; message ou utilisateur inconnu, 20 emojis |
 | `Pin(messageId, userId)` | `PinMessage` | `MessageEdited`, `ChannelPinsUpdated`, `MessageCreated` (type 6) | message ou utilisateur inconnu, type qui ne s'épingle pas, 250 pins, participant d'un salon privé |
 | `Typing(userId)` | `TriggerTyping` | `TypingStarted`, à chaque appel | salon ou utilisateur inconnu, non-participant d'un salon privé |
@@ -1987,6 +1988,8 @@ Messages d'exception propres au seed (`SeedGuard` ; ceux des composants, d'`Argu
 | message système épinglé ou supprimé | « Message {id} is a system message: this action does not apply to it. » |
 | édition qui laisserait le message vide | « Message {id} would be left empty: a message keeps a content, an embed, an attachment or a component. » |
 | contenu donné à un message Components V2 | « Message {id} is a Components V2 message: it shows only its components and cannot be given a content. » |
+| réponse à `ReplyTo = 0` (`ArgumentOutOfRangeException`) | « The message a reply targets has a nonzero ID. » |
+| cible d'une réponse inconnue, d'un autre salon, supprimée ou éphémère | « Message {replyTo} is not a message of channel {channelId}: a reply targets an existing message of the same channel, and never an ephemeral one. » |
 | retrait d'une réaction que l'utilisateur n'a pas | « User {userId} has no reaction {emoji} on message {messageId}. » (« no super reaction » quand `burst` ; `{emoji}` : l'argument tel que reçu) |
 | non participant d'un salon privé avec le bot | « The user is not a participant of private channel {id}: only the bot and the recipients of a DM or group DM write or react in it. » |
 | non participant d'un salon privé sans le bot (le bot compris) | « The user is not a participant of private channel {id}: the bot is not part of this channel, only its participants write, react or pin in it. » |
@@ -2017,7 +2020,9 @@ Les refus propres au propriétaire (bannir, retirer) ne se distinguent que par `
 
 **Hors du seed** : désinstaller l'application, lever un ban, bannir en lot, purger des messages, une date de pin explicite, dépingler au
 nom d'un tiers, le retrait en lot, un transfert de propriété, `nicks`, l'icône d'un group DM, l'ajout ou le
-retrait d'un destinataire, la fermeture d'un salon privé sans le bot, l'option « DM refusé » d'un utilisateur ; d'un
+retrait d'un destinataire, la fermeture d'un salon privé sans le bot, l'option « DM refusé » d'un utilisateur ; le forward
+(`message_snapshots`), une réponse à une cible absente ou d'un autre salon, le filtrage des autres mentions d'un message
+seedé, une cible ajoutée par `EditMessage` ; d'un
 membre, `mute` et `deaf`, l'avatar et la bannière de guilde, `flags`, `pending`, `premium_since`, une raison d'audit et un
 instant de timeout explicite. L'amendement 04G écarte aussi : renommer ou supprimer un emoji ou un sticker, modifier ou
 supprimer un salon, un rôle ou la guilde, vider l'ensemble des réactions ou des messages, le profil d'un tiers, et pour
@@ -2077,11 +2082,11 @@ dans l'ordre d'ajout, avec la même coupure par les erreurs de conversion que `R
 | NetCord lève à l'écriture | « The components could not be written by NetCord: {message}. » |
 | structure refusée | « The components are not a structure Discord accepts: {path}: {code} ({message}); … » (toutes les erreurs, dans l'ordre du lecteur ; pas de point final) |
 
-**`SeedGuard.CreateMessage`** : `content` nul, `ValidateId(id)`, `SeedComponents.Read` (arguments), puis
-`ThrowIfDisposed`, puis `CreateMessageInput(…, Pinned, Flags: flags, Components: components)` et
-`CreateMessage(StateCaller.Fixture, …)`. Les refus de l'état (salon ou auteur inconnu, ID attribué, 250 pins, non
-participant) restent des `InvalidOperationException` et viennent **après** : des composants refusés dans un salon
-inconnu lèvent `ArgumentException`.
+**`SeedGuard.CreateMessage`** : `content` nul, `ValidateId(id)`, `ReplyTo` nul (0), `SeedComponents.Read`
+(arguments), puis `ThrowIfDisposed`, puis `CreateMessageInput(…, Pinned, Flags: flags, Components: components)`
+(complété pour une réponse, ci-dessous) et `CreateMessage(StateCaller.Fixture, …)`. Les refus de l'état (salon ou
+auteur inconnu, cible d'une réponse, ID attribué, 250 pins, non participant) restent des `InvalidOperationException` et
+viennent **après** : des composants refusés dans un salon inconnu lèvent `ArgumentException`.
 
 **État** (aucun fait, aucun `StateFailureKind` de plus ; `CreateMessage` ne rejuge pas les composants, la route et le
 seed les ont lus avant) :
@@ -2108,6 +2113,53 @@ poignées, `Pinned` avec composants, détachement), `Facade/SeedMessageComponent
 `State/MessageStateTests` et `State/PinStateTests` (`[]`), `Rest/Validation/FormValidationTests` (`Flatten`) ;
 `Interactions/ComponentInteractionTests` et `ComponentCallbackTests` prennent désormais un bouton seedé là où
 un message sans composant était cliqué.
+
+### Réponse d'un tiers par le seed
+
+Décision : [amendement 04M de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04m--réponse-dun-tiers-à-un-message-par-le-seed)
+(UR-147). Une réponse est un état de la création, pas un geste : deux options de `Seed/SeededMessageOptions.cs`,
+`ulong? ReplyTo { get; init; }` et `bool MentionRepliedUser { get; init; }` (vrai par défaut), sur la même méthode
+`Message(content, authorId, id, options)` des trois poignées.
+
+`SeedGuard.CreateMessage` ne complète l'entrée que si `ReplyTo` est renseigné (`MentionRepliedUser` seul est sans effet) :
+
+- `Reference: new MessageReferenceInput(replyTo, ChannelId: null, FailIfNotExists: true)` : une réponse (jamais un
+  forward), dans le salon du message ;
+- `AllowedMentions` : `null` quand `MentionRepliedUser` est vrai (tout est permis, ping compris) ; sinon tout reste
+  permis sauf `RepliedUser`, et les mentions du contenu sont celles d'un message sans l'option ;
+- `UnknownMessageReference` est traduit dans `CreateMessage`, avant `UnwrapInChannel` : le message cite l'ID du salon,
+  que `Describe` n'a pas.
+
+Tout le reste est dans l'opération de la route (`FakeDiscordState.CreateMessage`), que le seed ne duplique pas :
+
+- la cible se cherche dans `_messages` et doit être du salon : un éphémère, qui vit dans `_ephemeralMessages`, et un
+  message d'un autre salon donnent le même `UnknownMessageReference`, avant le contrôle des pins et toute allocation ;
+- type 19, `MessageEntity.Reference` (message, salon, guilde) et `RepliesToInteractionResponse` d'après la cible
+  (« `MESSAGE_CONTENT` », dans « Messages, pins et réactions ») ;
+- `ApplyMentions` ajoute l'auteur cité **après** les mentionnés du contenu ; un auteur que le contenu nomme n'est listé
+  qu'une fois ;
+- `Snapshot` résout `ReferencedMessage` tant que la cible existe ; supprimée, la réponse garde son type et sa référence, et
+  `MessageWire` écrit `referenced_message: null` ;
+- un seul fait, `MessageCreated` (+ `ChannelPinsUpdated` avec `Pinned`), dont le contexte Gateway joint l'auteur et les
+  mentionnés du message cité (`MessageUsersUnderLock`).
+
+**Le choix « sans ping » n'est pas gardé.** `EditMessage`, sans `allowed_mentions` (le geste du seed, ou un `PATCH` du bot
+sur sa propre réponse), rend le ping à une réponse créée sans lui tant que la cible existe ; la XML doc de
+`MentionRepliedUser` le dit. Aucun test ne fige les `mentions` après une telle édition. M3-04D, qui doit garder l'ID de
+l'auteur cité à la création, garde aussi ce booléen (`MessageEntity`, `init`), le relit à l'édition et retire cette
+phrase.
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| forme de l'API (deux options, ping par défaut, refus d'une cible absente au lieu d'un message sans référence) | validée | UR-147 |
+| réponse d'un utilisateur à son propre message avec ping : il figure dans ses propres `mentions` | hypothèse (règle de l'opération, partagée avec la route) | UR-153 |
+| aucune cible n'est refusée pour son type : un message système, un forward, une réponse se citent | hypothèse (l'opération ne contrôle pas le type, comme la route) | UR-153 |
+| contenu d'une réponse à une réponse d'interaction, sans `MESSAGE_CONTENT` | hypothèse | UR-128 |
+
+**Tests** : `Facade/SeedReplyTests` (type, référence, `referenced_message`, mentions avec et sans ping, chaque refus sans
+ID consommé, cible supprimée, réponse épinglée, à composants, DM, guilde sans le bot, salon privé sans le bot et auteur
+non participant refusé) et `Facade/SeedReplyGatewayTests` (`MESSAGE_CREATE` par un vrai `GatewayClient`, réponse à une
+réponse d'interaction ou à un followup).
 
 ### Gestes d'un tiers dans un salon
 
@@ -2397,74 +2449,6 @@ Aucun ne change une décision.
   montre (`MessageEntity.Interaction`, M2-15 : les **ID** de l'interaction d'origine, pas l'entité) ; le
   destinataire d'un éphémère n'y est pas : il se retrouve par l'interaction (`EphemeralRecipientUnderLock`).
 
-## À implémenter (M1-06E) : réponse d'un tiers par le seed
-
-Décision : [amendement 04M de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04m--réponse-dun-tiers-à-un-message-par-le-seed)
-(statut « Proposé », UR-147). Rien ne change dans `State/` : `CreateMessage` sait déjà tout ce que la décision demande. Le
-travail est dans `Seed/` et dans les tests.
-
-**Surface publique** (`Seed/SeededMessageOptions.cs`) : deux propriétés `init`, `ulong? ReplyTo` et
-`bool MentionRepliedUser` (initialisée à `true`). La signature de `Message` ne change pas ; ses XML docs gagnent, sur les
-trois poignées, les deux lignes d'exception de l'ADR.
-
-**`SeedGuard.CreateMessage`**, dans l'ordre :
-
-1. `ArgumentNullException.ThrowIfNull(content)`, `ValidateId(id)` ;
-2. `options?.ReplyTo == 0` ⇒ `ArgumentOutOfRangeException(nameof(options), 0UL, …)`, message ci-dessous ;
-3. `SeedComponents.Read`, `fake.ThrowIfDisposed()` (inchangés) ;
-4. l'entrée gagne deux champs quand `ReplyTo` est renseigné, et rien sinon (`MentionRepliedUser` seul est sans effet) :
-   - `Reference: new MessageReferenceInput(replyTo, ChannelId: null, FailIfNotExists: true)` : type 0 (réponse), salon tu,
-     donc celui du message ; jamais de forward ;
-   - `AllowedMentions:` `null` quand `MentionRepliedUser` est vrai (tout est permis, ping compris) ; sinon
-     `new AllowedMentionsValue(ParseUsers: true, ParseRoles: true, ParseEveryone: true, Users: [], Roles: [], RepliedUser: false)`,
-     qui ne retire que le ping de la réponse : les mentions du contenu sont celles d'un message sans l'option ;
-5. `UnknownMessageReference` est traduit avant `UnwrapInChannel` (il lui faut l'ID du salon, que `Describe` n'a pas).
-
-| Cas | Refus | Message |
-| --- | --- | --- |
-| `ReplyTo` nul (0) | `ArgumentOutOfRangeException`, avant l'état | « The message a reply targets has a nonzero ID. » |
-| cible inconnue, d'un autre salon, déjà supprimée, éphémère | `UnknownMessageReference` ⇒ `InvalidOperationException` | « Message {replyTo} is not a message of channel {channelId}: a reply targets an existing message of the same channel, and never an ephemeral one. » |
-| salon, auteur, participant, 250 pins, ID attribué | ceux de `Message` | inchangés |
-
-**Ce que l'état fait déjà** (`FakeDiscordState.Messages.cs`, à ne pas dupliquer) :
-
-- la cible se cherche dans `_messages` et doit être du salon : un éphémère, qui vit dans `_ephemeralMessages`, et un message
-  d'un autre salon donnent le même `UnknownMessageReference`. Le refus précède le contrôle des pins et toute allocation ;
-- type 19 (`ReplyMessageType`), `MessageEntity.Reference` (message, salon, guilde du salon), et
-  `RepliesToInteractionResponse` d'après `Interaction` de la cible (« `MESSAGE_CONTENT` », plus haut) ;
-- `ApplyMentions` ajoute l'auteur cité **après** les mentionnés du contenu, sauf `RepliedUser` faux ; un auteur que le
-  contenu nomme n'est listé qu'une fois ;
-- `Snapshot` résout `ReferencedMessage` tant que la cible existe ; supprimée, la réponse garde son type et sa référence, et
-  `MessageWire` écrit `referenced_message: null` ;
-- un seul fait, `MessageCreated` (+ `ChannelPinsUpdated` avec `Pinned`), dont le contexte Gateway joint l'auteur et les
-  mentionnés du message cité (`MessageUsersUnderLock`).
-
-**Limite à lever avec M3-04D.** L'état ne garde pas « ping demandé » : `EditMessage` sans `allowed_mentions` (le geste du
-seed, ou un `PATCH` du bot sur sa propre réponse) rend le ping à une réponse créée sans lui. M3-04D, qui doit garder l'ID de
-l'auteur cité à la création, garde aussi ce booléen (`MessageEntity`, `init`) et le relit à l'édition. D'ici là, le test de
-M1-06E qui édite une réponse sans ping ne fige pas ses `mentions`.
-
-**Tests attendus** :
-
-- `Facade/SeedReplyTests`, par un vrai `RestClient` : type, `message_reference`, `referenced_message`, ping par défaut,
-  ordre de `mentions` avec un contenu qui mentionne un autre utilisateur, sans ping, sans ping mais contenu qui nomme
-  l'auteur, `MentionRepliedUser = false` sans `ReplyTo` (message ordinaire) ; chaque refus, avec son message et la preuve
-  qu'aucun ID n'est consommé (le message suivant reçoit l'ID attendu) ; cible supprimée ensuite ; réponse née épinglée ;
-  réponse du bot à composants ; DM ; guilde sans le bot ; rien dans `Recorded.Requests` ;
-- `Facade/SeedReplyGatewayTests`, par un vrai `GatewayClient` : `MESSAGE_CREATE` avec `ReferencedMessage` et le `member` du
-  mentionné ; le scénario de M3-04C (réponse à une réponse d'interaction, puis à un followup) avec et sans
-  `MESSAGE_CONTENT`, contenu qui nomme le bot compris ;
-- `Gateway/InteractionResponseReplyContentTests` et `Gateway/MessageContentTests` : remplacer par l'API publique les appels
-  à `State.CreateMessage(StateCaller.Fixture, …)` qui créent une réponse ; ne garder l'opération interne que pour
-  `fail_if_not_exists: false`, que le seed n'expose pas.
-
-| Règle | Statut | Point |
-| --- | --- | --- |
-| forme de l'API (deux options, ping par défaut, refus d'une cible absente au lieu d'un message sans référence) | décision à valider | UR-147 |
-| réponse d'un utilisateur à son propre message avec ping : il figure dans ses propres `mentions` | hypothèse (règle de l'opération, partagée avec la route) | UR-153 |
-| aucune cible n'est refusée pour son type : un message système, un forward, une réponse se citent | hypothèse (l'opération ne contrôle pas le type, comme la route) | UR-153 |
-| contenu d'une réponse à une réponse d'interaction, sans `MESSAGE_CONTENT` | hypothèse | UR-128 |
-
 ## À implémenter (M3-07B) : un tiers en vocal par le seed
 
 Décision : [amendement 04N de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04n--un-tiers-en-vocal-par-le-seed)
@@ -2693,7 +2677,7 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 `tests/Enx.NetCord.Testing.Tests/Facade/` : `DiscordSeedTests`, `SeedChannelTests`, `SeedChannelNameTests`,
 `SeedPrivateChannelTests`, `SeedBanTests`, `SeedRemoveMemberTests`, `SeedMemberOptionsTests`, `SeedMemberGesturesTests`,
 `SeedMemberGatewayTests`, `SeedPinnedMessageTests`, `SeedPinTests`,
-`SeedReactionTests`, `SeedGesturesTests`, `SeedGesturesGatewayTests`, `SeedMessageComponentsTests`, `SeedMessageComponentsGatewayTests`, `SeedCommandPermissionsTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
+`SeedReactionTests`, `SeedReplyTests`, `SeedReplyGatewayTests`, `SeedGesturesTests`, `SeedGesturesGatewayTests`, `SeedMessageComponentsTests`, `SeedMessageComponentsGatewayTests`, `SeedCommandPermissionsTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
 Pour le salon privé sans le bot : `PrivateChannelStateTests`, `GuildAccessTests` et `StateChangeFlowTests` (état),
 `Facade/SeedPrivateChannelTests` (API publique), `Facade/SeedPrivateChannelGatewayTests` (rien n'est reçu par un vrai
 `GatewayClient`) et `Rest/Channels/PrivateChannelWithoutBotRouteTests` (403 `50001` de chaque route de salon).

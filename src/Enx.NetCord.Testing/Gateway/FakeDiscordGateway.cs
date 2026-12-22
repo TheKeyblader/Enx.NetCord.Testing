@@ -1,4 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
+using System.Text.Json;
 using Enx.NetCord.Testing.Gateway;
 using NetCord;
 using NetCord.Gateway;
@@ -13,9 +15,9 @@ namespace Enx.NetCord.Testing;
 /// timeout of its own.
 /// </para>
 /// <para>
-/// <see cref="Disconnect"/>, <see cref="RequestReconnect"/> and <see cref="InvalidateSession"/> say what the state cannot: they dispatch what was
-/// committed before them, act, and return without waiting for the client. Await <see cref="FlushAsync"/> afterwards, before asserting and before
-/// another command.
+/// <see cref="Disconnect"/>, <see cref="RequestReconnect"/>, <see cref="InvalidateSession"/> and <see cref="Dispatch"/> say what the state cannot:
+/// they dispatch what was committed before them, act, and return without waiting for the client. Await <see cref="FlushAsync"/> afterwards, before
+/// asserting and, except between two calls of <see cref="Dispatch"/>, before another command.
 /// </para>
 /// <para>
 /// A client may be closed with <c>CloseAsync</c> at any time, even while NetCord handles a disconnection and from its own <c>Disconnect</c> or
@@ -30,6 +32,9 @@ namespace Enx.NetCord.Testing;
 /// </remarks>
 public sealed class FakeDiscordGateway
 {
+    /// <summary>One level less than the 64 a JSON reader accepts by default, NetCord's included: the envelope of the frame takes one.</summary>
+    private const int MaxDataDepth = 63;
+
     private readonly FakeGatewayServer _server;
     private readonly IEntityToken _token;
 
@@ -219,6 +224,79 @@ public sealed class FakeDiscordGateway
     /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     public void InvalidateSession(bool resumable = false, GatewayClient? client = null) => _server.InvalidateSession(resumable, TargetOf(client));
+
+    /// <summary>Dispatches an event that does not come from the fake's state; the state is not changed.</summary>
+    /// <remarks>
+    /// <para>
+    /// For the events the fake does not produce, such as <c>VOICE_SERVER_UPDATE</c> or <c>WEBHOOKS_UPDATE</c>: NetCord raises the matching event, or
+    /// <c>UnknownEvent</c> for a name it does not know. Prefer the seed and the REST client whenever they can cause the event: REST knows nothing of
+    /// what is dispatched here, while NetCord updates its cache with it, so the two may disagree.
+    /// </para>
+    /// <para>
+    /// The event goes to every session of the shard that has one of the intents Discord requires for its name, whether or not the bot is a member
+    /// of the guild; an event Discord ties to no intent, or does not document, goes to all of them. A session without the intent receives nothing,
+    /// silently, as with Discord. The payload is sent as written: nothing is checked against the event, completed, or hidden from a client without
+    /// <c>MESSAGE_CONTENT</c>. NetCord logs a payload it cannot read, to the logger of the client, and raises no event; an event it does not cache,
+    /// such as <c>WEBHOOKS_UPDATE</c>, is read only when a handler is subscribed, so that without one nothing is logged either.
+    /// </para>
+    /// <para>
+    /// It is numbered like any dispatch, after what was committed before the call. A client that lost its connection and resumes its session
+    /// receives it once, live or replayed. After a command that invalidates or ends the session (<see cref="InvalidateSession"/>, or
+    /// <see cref="Disconnect"/> with 4005, 4007 or 4009), await <see cref="FlushAsync"/> first: until the client has identified again, the event is
+    /// lost or the call throws. Synchronous, without barrier: await <see cref="FlushAsync"/> before asserting. It may be called from a gateway
+    /// handler.
+    /// </para>
+    /// </remarks>
+    /// <param name="eventName">The exact name of the event, such as <c>WEBHOOKS_UPDATE</c>. <c>READY</c> and <c>RESUMED</c> belong to the handshake.</param>
+    /// <param name="dataJson">The JSON object of the event, its <c>d</c>.</param>
+    /// <param name="guildId">
+    /// The guild of the event, which chooses the shard, and the guild intent of an event that also exists in private channels;
+    /// <see langword="null"/> for an event without guild, which goes to shard 0. It is neither read from <paramref name="dataJson"/> nor added to
+    /// it: when the payload has a <c>guild_id</c>, give both.
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="eventName"/> or <paramref name="dataJson"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="eventName"/> is empty, <c>READY</c> or <c>RESUMED</c>; or <paramref name="dataJson"/> is not a valid JSON object, or nests
+    /// more than 63 levels.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// No client has a session on the shard. Also thrown, with the cause as inner exception, once translating a change has failed.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public void Dispatch(string eventName, [StringSyntax(StringSyntaxAttribute.Json)] string dataJson, ulong? guildId = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
+        ArgumentNullException.ThrowIfNull(dataJson);
+        if (eventName is "READY" or "RESUMED")
+        {
+            throw new ArgumentException(
+                $"{eventName} belongs to the handshake of a session, which the fake conducts: connect a client, or use Disconnect, RequestReconnect or InvalidateSession.",
+                nameof(eventName));
+        }
+
+        EnsureJsonObject(dataJson);
+        _server.Dispatch(eventName, Encoding.UTF8.GetBytes(dataJson), guildId);
+    }
+
+    private static void EnsureJsonObject(string dataJson)
+    {
+        JsonValueKind kind;
+        try
+        {
+            using var document = JsonDocument.Parse(dataJson, new JsonDocumentOptions { MaxDepth = MaxDataDepth });
+            kind = document.RootElement.ValueKind;
+        }
+        catch (Exception exception) when (exception is JsonException or ArgumentException)
+        {
+            // ArgumentException: text that is not valid UTF-16, which cannot be written as UTF-8.
+            throw new ArgumentException($"The data of a dispatch must be valid JSON: {exception.Message}", nameof(dataJson), exception);
+        }
+
+        if (kind != JsonValueKind.Object)
+        {
+            throw new ArgumentException($"The data of a dispatch must be a JSON object, not a JSON {kind}.", nameof(dataJson));
+        }
+    }
 
     private GatewayCommandTarget? TargetOf(GatewayClient? client)
     {

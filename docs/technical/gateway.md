@@ -16,7 +16,7 @@
 > journal interne des frames (M3-01B) ; table d'intents complète et `MESSAGE_CONTENT` dans les
 > dispatchs de messages (M3-04) ; `INTERACTION_CREATE` et contrôle d'une session prête
 > (M3-08 ; terminal public `DispatchAsync` : [`interactions.md`](interactions.md), « Voie Gateway ») ;
-> commandes de test `Disconnect`, `RequestReconnect` et `InvalidateSession` (M3-05) ;
+> commandes de test `Disconnect`, `RequestReconnect` et `InvalidateSession` (M3-05), `Dispatch` (M3-11) ;
 > `GET /gateway` et `GET /gateway/bot` (M3-06) ; commandes du client identifié, op 3, 4 et 8 :
 > `GUILD_MEMBERS_CHUNK`, `VOICE_STATE_UPDATE` et `voice_states` (M3-07).
 > Les faits d'invitation (M3-03F) et d'emojis et stickers (M3-03E) ne sont pas encore traduits. Le
@@ -26,7 +26,7 @@
 
 | Type | Fichier (`Gateway/`) | Rôle |
 | --- | --- | --- |
-| `FakeDiscordGateway` | `FakeDiscordGateway.cs` | API publique : `FlushAsync`, `WaitForReadyAsync` (un client, un client shardé), `Disconnect`, `RequestReconnect`, `InvalidateSession` |
+| `FakeDiscordGateway` | `FakeDiscordGateway.cs` | API publique : `FlushAsync`, `WaitForReadyAsync` (un client, un client shardé), `Disconnect`, `RequestReconnect`, `InvalidateSession`, `Dispatch` |
 | `FakeGatewayServer` | `FakeGatewayServer.cs` | verrou, sessions, connexions, providers, pompe, signal de repos, `IDENTIFY`/`RESUME`, commandes de test |
 | `GatewayCommandTarget` | `FakeGatewayServer.cs` | le client visé par une commande : `SessionId` et `Status` lus avant de prendre `Gate` |
 | `FakeWebSocketConnectionProvider`, `ExpectedReconnect` | `FakeWebSocketConnectionProvider.cs` | un par client (un par shard) ; la reconnexion que NetCord doit, début et fin de sa tentative |
@@ -265,10 +265,11 @@ l'ID de la session comme `session_id` ; son refus est ignoré, et la pompe dispa
   `EndVoiceStatesOfSession` ; une session détachée garde son état vocal. La fermeture du fake ne publie rien.
   Une session périmée est terminée après la projection de la nouvelle : celle-ci voit l'état vocal dans son
   `GUILD_CREATE`, puis un départ.
-- **Pas de serveur vocal** (`docs/vision.md`) : `VOICE_SERVER_UPDATE` n'est jamais envoyé.
+- **Pas de serveur vocal** (`docs/vision.md`) : le fake n'envoie jamais `VOICE_SERVER_UPDATE` de lui-même.
   `GatewayClient.JoinVoiceChannelAsync` de NetCord attend cet event après `VOICE_STATE_UPDATE` : il lève
   `TimeoutException` au bout de son `timeout` (5 s **réelles** par défaut), le bot restant dans le salon. Un test lui
-  passe un `timeProvider` virtuel, ou appelle `UpdateVoiceStateAsync`.
+  passe un `timeProvider` virtuel, appelle `UpdateVoiceStateAsync`, ou envoie l'event par `Dispatch` après l'appel :
+  NetCord rend alors un `VoiceClient`, qui n'a aucun serveur où se connecter.
 
 **Op 3.** Contrôle de forme seulement (`status` parmi `online`, `dnd`, `idle`, `invisible`, `offline`). Rien n'est
 gardé ni dispatché : le bot n'est pas averti de sa propre présence, et toutes les sessions du fake sont les
@@ -322,10 +323,56 @@ Elles rendent la main sans attendre le client ; `FlushAsync` reste la seule barr
 - **Events manqués.** Ceux committés entre un `Disconnect` qui garde la session (ou un op 7) et la reprise sont
   rejoués une fois. Après un op 9 ou un code qui termine la session, rien n'est rejoué : l'état d'arrivée est
   dans les `GUILD_CREATE` de la session neuve.
+- **`Dispatch`**, quatrième commande, n'envoie ni close ni opcode de contrôle : section suivante.
 - **Sans commande**, une coupure du côté du client s'écrit avec NetCord seul : `client.CloseAsync` avec un code
   autre que 1000 et 1001, un message seedé, puis `client.ResumeAsync(sessionId, sequence)`.
 - **Non imité.** Discord peut fermer la connexion quelques secondes après un op 7, et l'envoyer avant `HELLO`
   (`gateway-events.mdx`, « Reconnect ») : le fake n'a pas de minuteur et ne vise que des sessions prêtes.
+
+### `Dispatch` : un event qui ne vient pas de l'état
+
+`FakeDiscordGateway.Dispatch(eventName, dataJson, guildId)` contrôle ses arguments, puis
+`FakeGatewayServer.Dispatch(eventName, data, guildId)` fait, sous `Gate`, le même préambule que les autres commandes
+(`PrepareCommandUnderLock` : fake fermé, pompe, panne de pompe) et appelle `DispatchUnderLock` pour chaque session visée. Ce
+n'est pas un fait : rien n'est committé, `Translate` et `ProcessFactUnderLock` ne sont pas appelés.
+
+| Sujet | Règle |
+| --- | --- |
+| Sessions visées | toutes les sessions **vivantes** du shard, **détachées comprises**, comme un fait : la frame est numérotée, conservée, rejouée par `RESUME` (UR-154). Après un `Disconnect` qui garde la session, sans `FlushAsync`, l'event est reçu une seule fois, en direct ou par rejeu, selon que NetCord a déjà repris ou non. Forme déterministe du rejeu : `client.CloseAsync` avec le code 4000, `Dispatch`, `client.ResumeAsync(sessionId, sequence)` |
+| Session invalidée ou terminée par une commande | `FlushAsync` d'abord. Tant que NetCord ne s'est pas identifié de nouveau : après `InvalidateSession(resumable: true)`, l'event est conservé par une session que NetCord ne reprendra pas, donc perdu ; après `InvalidateSession()` ou un `Disconnect` en 4005, 4007 ou 4009, l'appel lève (aucune session vivante). Ensuite, il atteint la session neuve |
+| Shard | `OwnsGuild(guildId)` ; sans `guildId`, shard 0 |
+| Intents | `EventIntents.Allows(eventName, inGuild: guildId is not null, …)`, d'après le nom seul ; un nom absent de la table (inconnu, autre casse) passe partout. Une session filtrée ne reçoit rien, sans erreur ni numéro |
+| Adhésion, `MESSAGE_CONTENT` | non appliqués |
+| `dataJson` | écrit tel quel dans la frame (octets UTF-8 du texte reçu, espaces compris). `guild_id` n'y est ni lu ni ajouté |
+| Ordre | après les faits committés avant l'appel (pompés d'abord), avant ceux qui le suivent |
+| Barrière | aucune ; `FlushAsync` attend la frame comme une autre. Plusieurs `Dispatch` peuvent se suivre sans `FlushAsync` |
+| Session identifiée après l'appel | ne reçoit rien : l'event n'est dans aucune projection |
+| Journal | une entrée `ToClient` ordinaire, rien ne la distingue ; un `token` du payload (`VOICE_SERVER_UPDATE`) y reste en clair |
+
+Refus, dans cet ordre, sans rien envoyer ni numéroter. Ceux de `READY`, de `RESUMED`, d'un `d` non objet et de plus de
+63 niveaux s'ajoutent au texte de l'ADR 0009 (UR-154) :
+
+| Cas | Exception |
+| --- | --- |
+| `eventName` ou `dataJson` nul | `ArgumentNullException` |
+| `eventName` vide ou blanc ; `READY` ou `RESUMED`, dont NetCord tire son `SessionId` et son état | `ArgumentException` (`eventName`) |
+| `dataJson` : JSON invalide (commentaire et virgule finale compris), surrogate isolé, plus de 63 niveaux (`MaxDataDepth` : l'enveloppe en ajoute un, et NetCord en lit 64), ou autre chose qu'un objet (le `d` de tout event documenté en est un) | `ArgumentException` (`dataJson`) |
+| fake fermé | `ObjectDisposedException` |
+| panne de pompe | `InvalidOperationException`, cause en exception interne |
+| aucune session vivante | `InvalidOperationException`, « No gateway client has a session to receive the event {nom}. Connect a client with… » |
+| sessions vivantes, aucune sur ce shard | `InvalidOperationException`, « No gateway client covers the shard of the guild {id}, for the event {nom}: the connected shards are 1 of 2. … » (ou « …covers shard 0, which receives the events without guild… ») |
+
+Limites :
+
+- NetCord met son cache à jour d'après l'event, l'état du fake non : après un `Dispatch` d'un event que l'état modélise,
+  le REST et le cache divergent. Rien ne l'interdit, les XML docs le disent.
+- Un `d` que NetCord ne sait pas lire échoue dans son traitement : erreur dans le logger du client, aucun handler appelé,
+  session toujours prête. Un event sans mise en cache (`WEBHOOKS_UPDATE`) n'est lu que si un handler y est abonné : sans
+  lui, rien n'est écrit non plus. Un event mis en cache (`PRESENCE_UPDATE`) est toujours lu.
+- « D'après le nom seul » : `ConcernsCurrentUser` n'est jamais posé. `THREAD_MEMBERS_UPDATE` et `GUILD_MEMBER_UPDATE`
+  exigent donc `GUILD_MEMBERS` même s'ils portent sur le bot, que Discord en dispense (« Caveats »).
+- `MaxFactsPerFlush` compte des faits : un handler qui redispatche sans fin son propre event ne l'atteint pas, seul le
+  jeton de `FlushAsync` l'arrête.
 
 ## Le temps
 
@@ -408,7 +455,7 @@ croissants, pas forcément consécutifs. Liste des faits écartés : [`state.md`
 `concernsCurrentUser` reprend `GatewayDispatch.ConcernsCurrentUser`, que la traduction met à vrai pour un
 dispatch sur le bot lui-même (`GUILD_MEMBER_UPDATE`, et `THREAD_MEMBERS_UPDATE` quand il sera produit). Un dispatch sans guilde (DM, group DM,
 message éphémère, `USER_UPDATE`) prend l'intent de DM ; une session reçoit l'event si elle a **l'un** des
-intents rendus. La pompe appelle `Allows(dispatch, intents)`.
+intents rendus. La pompe appelle `Allows(dispatch, intents)` ; la commande `Dispatch`, `Allows(nom, inGuild, intents)`.
 
 | Event | Avec guilde | Sans guilde |
 | --- | --- | --- |
@@ -819,8 +866,8 @@ n'est ni une source d'état ni une barrière.
   (`RestRedaction.Mask`) : un `IDENTIFY` mal formé ne révèle pas le jeton non plus. Un `token` nul est
   gardé, il explique le refus. Les autres octets restent tels qu'envoyés. Les frames du fake ne sont pas
   masquées : aucune ne porte le jeton du bot, mais celle d'`INTERACTION_CREATE` garde en clair le `token` de
-  l'interaction (`d.token`). Il reste interne, comme le journal ; son masquage est à trancher avec
-  l'exposition (M3-10).
+  l'interaction (`d.token`), et celle d'un `Dispatch` tout ce que le test y a mis. Ils restent internes, comme le
+  journal ; leur masquage est à trancher avec l'exposition (M3-10).
 - **Détachement.** L'entrée est immuable ; `Json` est le tableau écrit une fois par `GatewayFrames`
   (partagé avec la file et la session, jamais modifié) ou la copie du message reçu. `ReadPayload()`
   l'analyse à la demande et rend un `JsonElement` neuf : la pompe ne paie aucune analyse.
@@ -1026,10 +1073,6 @@ Matrice : `PRESENCE_UPDATE`, notes de `GUILD_CREATE`, `GUILD_MEMBERS_CHUNK` et `
   (M3-03E), `INVITE_CREATE`/`INVITE_DELETE` (M3-03F) ; leurs intents sont déjà dans `EventIntents`.
 - **PAR-REST-04A (état)** : publier `GuildUpdated` avant `ChannelDeleted` à la suppression d'un salon
   désigné (UR-016) ; la traduction n'a rien à changer.
-- **M3-11 — `Dispatch(eventName, dataJson, guildId)`**, synchrone comme les autres commandes. Nom vide ou JSON invalide :
-  `ArgumentException`. Routage par shard et intents d'après le nom d'event (nom inconnu : toutes
-  les sessions) ; numéroté, conservé, rejoué ; ne modifie pas l'état ; sans filtre d'adhésion ni
-  `MESSAGE_CONTENT`.
 - **M5-01** : `UseFakeDiscord` applique les règles du
   tableau des fabriques aux options NetCord, seams de temps compris ; rattachement d'un client du
   host à `WaitForReadyAsync` et aux commandes de test : M5-ADR-10.
@@ -1040,7 +1083,7 @@ Matrice : `PRESENCE_UPDATE`, notes de `GUILD_CREATE`, `GUILD_MEMBERS_CHUNK` et `
   stickers ; M3-03F invitations) ; M3-04 (livré) les intents et `MESSAGE_CONTENT`, dont la partie REST
   (M3-04B, livrée) ; M3-05 (livré) les commandes et la reprise ; M3-05B (livré) la barrière d'un client
   arrêté pendant une coupure ; M3-06 (livré) le sharding et les deux routes REST ; M3-07 (livré) les envois op 3, 4, 8 ; M3-08 (livré) `INTERACTION_CREATE` et
-  `DispatchAsync` ; M3-09 (livré) les commandes texte du harnais Services ([`services.md`](services.md)) ; M3-10 l'exposition du journal ; M3-11 `Dispatch`.
+  `DispatchAsync` ; M3-09 (livré) les commandes texte du harnais Services ([`services.md`](services.md)) ; M3-10 l'exposition du journal ; M3-11 (livré) `Dispatch`.
 
 ## Tests
 
@@ -1050,7 +1093,9 @@ qui enchaîne des appels REST), `GatewayCloseCodeTests`, `GatewaySessionProtocol
 v9, ordre des refus d'`IDENTIFY`, `token` non chaîne, `RESUME` d'une session détachée, liée ailleurs ou liée ici,
 connexion dépossédée et barrière ; chaque cas extrapolé y est marqué « hypothesis »), `GatewayCommandTests` (réaction de NetCord à chaque
 close code, op 7, op 9 ; envoi qui croise un close ; events manqués rejoués une fois ; cibles : un client, tous, un shard,
-session transférée ; refus ; barrière quand le client ferme au lieu de se reconnecter), `GatewayReconnectBarrierTests`
+session transférée ; refus ; barrière quand le client ferme au lieu de se reconnecter), `GatewayDispatchCommandTests`
+(`Dispatch` : event typé, `UnknownEvent`, octets de la frame, jonction vocale achevée, état inchangé, intents, shards, ordre
+avec les faits, appel depuis un handler, rejeu, `d` illisible, refus), `GatewayReconnectBarrierTests`
 (client fermé, abandonné ou libéré dans un handler de la coupure, un shard sur trois, fermeture juste après une commande,
 reconnexions en série et imbriquées, `BeginReconnect`/`EndReconnect` pas à pas, stratégie de l'appelant), `GatewayPumpTests`, `GatewayPumpFailureTests`,
 `GatewayBarrierTests`, `GatewayConfigurationTests` (garde de dérive), `GatewayOptionsTests`,

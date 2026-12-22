@@ -1889,6 +1889,22 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : corriger l'opération de création de message (route et seed), `errors.md`, tests.
 - **Réponse** : _(à remplir)_
 
+### UR-154 — `Gateway.Dispatch` : sessions en reconnexion et refus (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-11 (`8c3be21`, `4eb8695`), ADR 0009 § 8
+- **Concerne** : `discord.Gateway.Dispatch` (API publique) ; `gateway.md` `op 0` ; tests `GatewayDispatchCommandTests`
+- **Hypothèse / décision** :
+  1. l'event vise aussi un client déconnecté qui reprendra sa session : il le reçoit à la reprise,
+     comme sur Discord. En contrepartie, un `Dispatch` vers un client abandonné sans `CloseAsync`
+     ne lève pas d'erreur (alternative : seulement les sessions prêtes) ;
+  2. `READY`, `RESUMED`, un `d` qui n'est pas un objet JSON et plus de 63 niveaux d'imbrication sont
+     refusés (`ArgumentException`), ce que l'ADR ne prévoyait pas ;
+  3. un event dont le client n'a pas l'intent est filtré sans erreur, comme sur Discord
+     (alternative : lever quand aucune session n'a l'intent).
+- **Si différent** : changement local à `FakeGatewayServer.Dispatch`, tests et XML docs.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)

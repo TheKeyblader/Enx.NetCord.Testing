@@ -4,12 +4,13 @@ using NetCord.Gateway;
 namespace Enx.NetCord.Testing.Gateway;
 
 /// <summary>
-/// The intents a session needs to receive a dispatch (<c>gateway.mdx</c>, « List of Intents » and « Caveats »), applied once by the pump. A
-/// session receives an event listed here if it identified with at least one of its intents; an event absent from the table needs none. The
-/// intent of an event may depend on where it happens: a dispatch with a guild takes the guild intent, a dispatch without one (a DM, a group
-/// DM, an ephemeral message) the DM intent; and on whom it concerns: <c>GUILD_MEMBER_UPDATE</c> of the bot itself needs none, and
-/// <c>THREAD_MEMBERS_UPDATE</c> needs <c>GUILD_MEMBERS</c> unless the bot itself was added or removed. The table is the whole list of the docs,
-/// events the fake does not produce yet included. <c>MESSAGE_CONTENT</c> filters no event: it shapes payloads (<see cref="GatewaySessionShape"/>).
+/// The intents a session needs to receive a dispatch (<c>gateway.mdx</c>, « List of Intents » and « Caveats »), applied once by the pump, and by
+/// <see cref="FakeDiscordGateway.Dispatch"/> to the event of a test. A session receives an event listed here if it identified with at least one
+/// of its intents; an event absent from the table needs none. The intent of an event may depend on where it happens: a dispatch with a guild
+/// takes the guild intent, a dispatch without one (a DM, a group DM, an ephemeral message) the DM intent; and on whom it concerns:
+/// <c>GUILD_MEMBER_UPDATE</c> of the bot itself needs none, and <c>THREAD_MEMBERS_UPDATE</c> needs <c>GUILD_MEMBERS</c> unless the bot itself
+/// was added or removed. The table is the whole list of the docs, events the fake does not produce yet included. <c>MESSAGE_CONTENT</c> filters
+/// no event: it shapes payloads (<see cref="GatewaySessionShape"/>).
 /// </summary>
 internal static class EventIntents
 {

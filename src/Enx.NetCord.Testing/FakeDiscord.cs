@@ -199,10 +199,11 @@ public sealed class FakeDiscord : IAsyncDisposable
     /// <see cref="GatewayIntents.MessageContent"/> in <see cref="GatewayClientConfiguration.Intents"/>.
     /// </para>
     /// <para>
-    /// The fake keeps voice states but has no voice server: it never sends <c>VOICE_SERVER_UPDATE</c>, which NetCord's
-    /// <c>JoinVoiceChannelAsync</c> waits for. That method therefore puts the bot in the channel, then throws <see cref="TimeoutException"/>
-    /// after its timeout, 5 real seconds by default. Use <see cref="GatewayClient.UpdateVoiceStateAsync"/> instead, or pass
-    /// <c>JoinVoiceChannelAsync</c> a <see cref="System.TimeProvider"/> that the test advances.
+    /// The fake keeps voice states but has no voice server: it never sends <c>VOICE_SERVER_UPDATE</c> by itself. NetCord's
+    /// <c>JoinVoiceChannelAsync</c> waits for that event: the method therefore puts the bot in the channel, then throws <see cref="TimeoutException"/>
+    /// after its timeout, 5 real seconds by default. Use <see cref="GatewayClient.UpdateVoiceStateAsync"/> instead, pass
+    /// <c>JoinVoiceChannelAsync</c> a <see cref="System.TimeProvider"/> that the test advances, or send the event with
+    /// <see cref="FakeDiscordGateway.Dispatch"/>: the method then returns a voice client, which has no server to connect to.
     /// </para>
     /// </remarks>
     /// <returns>A new <see cref="GatewayClient"/>; the caller disposes it.</returns>

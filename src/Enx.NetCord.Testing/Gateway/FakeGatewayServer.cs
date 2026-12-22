@@ -24,7 +24,7 @@ namespace Enx.NetCord.Testing.Gateway;
 /// </para>
 /// <para>
 /// The pump reads facts under the lock, from the background task woken by the channel, from IDENTIFY, RESUME and the test
-/// commands before they touch a session, from opcode 8 before its answer and opcode 4 after its effect, from
+/// commands (<c>Dispatch</c> included) before they touch a session, from opcode 8 before its answer and opcode 4 after its effect, from
 /// <c>EnsureInteractionReceiver</c> and from <c>FlushAsync</c>. It translates facts with <see cref="GatewayDispatches"/> (M3-02: the
 /// arrival of the bot in a guild) and keeps the bot's guild set up to date with every fact read.
 /// </para>
@@ -750,10 +750,7 @@ internal sealed class FakeGatewayServer
     {
         lock (Gate)
         {
-            ThrowIfDisposedUnderLock();
-            PumpUnderLock();
-            SignalUnderLock();
-            ThrowIfPumpFailedUnderLock();
+            PrepareCommandUnderLock();
 
             var sessions = _sessions.Values.Where(session => session.IsReady && (target is null || session.Id == target.SessionId)).ToList();
             if (sessions.Count == 0)
@@ -773,6 +770,64 @@ internal sealed class FakeGatewayServer
             SignalUnderLock();
         }
     }
+
+    /// <summary>
+    /// Dispatches an event that does not come from the state (ADR 0009, § 8): numbered, retained and replayed like a translated fact, filtered by
+    /// shard and by the intents of its name (<see cref="EventIntents"/>), but by neither the membership of the bot nor <c>MESSAGE_CONTENT</c>. Like
+    /// the pump, it reaches the detached sessions too, which receive it when they resume.
+    /// </summary>
+    /// <param name="eventName">The event name, <c>t</c>.</param>
+    /// <param name="data">The UTF-8 JSON of <c>d</c>, already validated: written into the frames as is.</param>
+    /// <param name="guildId">The guild that routes the event, or <see langword="null"/> for shard 0.</param>
+    /// <exception cref="InvalidOperationException">No live session covers the shard; or translating a change failed earlier.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public void Dispatch(string eventName, ReadOnlySpan<byte> data, ulong? guildId)
+    {
+        lock (Gate)
+        {
+            PrepareCommandUnderLock();
+
+            var live = _sessions.Values.Where(session => !session.Ended).ToList();
+            var targets = live.FindAll(session => session.OwnsGuild(guildId));
+            if (targets.Count == 0)
+            {
+                const string Advice =
+                    "Connect a client with CreateGatewayClient() (or CreateShardedGatewayClient()), call StartAsync and await "
+                    + "discord.Gateway.WaitForReadyAsync(client) before dispatching the event.";
+                if (live.Count == 0)
+                {
+                    throw new InvalidOperationException($"No gateway client has a session to receive the event {eventName}. {Advice}");
+                }
+
+                var shard = guildId is { } id ? $"the shard of the guild {id}" : "shard 0, which receives the events without guild";
+                throw new InvalidOperationException(
+                    $"No gateway client covers {shard}, for the event {eventName}: the connected shards are {DescribeShards(live)}. {Advice}");
+            }
+
+            foreach (var session in targets)
+            {
+                if (EventIntents.Allows(eventName, inGuild: guildId is not null, session.Intents))
+                {
+                    DispatchUnderLock(session, eventName, data);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// What every test command does first: refuses a disposed fake, pumps, so that what the test committed before the command is dispatched before
+    /// it, and rethrows a failure of the pump. Call under the Gateway lock.
+    /// </summary>
+    private void PrepareCommandUnderLock()
+    {
+        ThrowIfDisposedUnderLock();
+        PumpUnderLock();
+        SignalUnderLock();
+        ThrowIfPumpFailedUnderLock();
+    }
+
+    private static string DescribeShards(IEnumerable<FakeGatewaySession> sessions)
+        => string.Join(", ", sessions.Select(session => $"{session.ShardId} of {session.ShardCount}").Distinct());
 
     // ----- Facts ----------------------------------------------------------------------------
 
@@ -1092,10 +1147,7 @@ internal sealed class FakeGatewayServer
     {
         lock (Gate)
         {
-            ThrowIfDisposedUnderLock();
-            PumpUnderLock();
-            SignalUnderLock();
-            ThrowIfPumpFailedUnderLock();
+            PrepareCommandUnderLock();
 
             var ready = _sessions.Values.Where(session => session.IsReady).ToList();
             if (ready.Exists(session => session.OwnsGuild(guildId)))
@@ -1112,9 +1164,8 @@ internal sealed class FakeGatewayServer
             }
 
             var target = guildId is { } id ? $"the shard of the guild {id}" : "shard 0, which receives the interactions of private channels";
-            var shards = string.Join(", ", ready.Select(session => $"{session.ShardId} of {session.ShardCount}").Distinct());
             throw new InvalidOperationException(
-                $"No ready gateway client covers {target}: the ready shards are {shards}. {Advice}");
+                $"No ready gateway client covers {target}: the ready shards are {DescribeShards(ready)}. {Advice}");
         }
     }
 
