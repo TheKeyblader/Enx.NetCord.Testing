@@ -2,7 +2,7 @@ using Enx.NetCord.Testing.State;
 
 namespace Enx.NetCord.Testing;
 
-/// <summary>Identifies a seeded voice or stage channel and creates message fixtures in its chat.</summary>
+/// <summary>Identifies a seeded voice or stage channel, puts members in voice in it and creates message fixtures in its chat.</summary>
 public sealed class SeededVoiceChannel
 {
     private readonly FakeDiscord _fake;
@@ -16,6 +16,41 @@ public sealed class SeededVoiceChannel
 
     /// <summary>Gets the channel ID.</summary>
     public ulong Id { get; }
+
+    /// <summary>Makes a member join this channel, move to it from another voice channel of the guild, or change their self mute and deafen flags in it.</summary>
+    /// <remarks>
+    /// <para>
+    /// The requested voice state replaces the previous one, as the Gateway opcode 4 does: with no options, the user neither muted nor deafened
+    /// themselves. Nothing is published when nothing changes. In a stage channel the member arrives in the audience, <c>suppress</c> set. The
+    /// mute and deafen a moderator set stay on the membership and are carried by the new voice state. The state publishes the change the
+    /// Gateway sends as <c>VOICE_STATE_UPDATE</c>; no REST request is recorded, no ID is allocated, and neither the <c>CONNECT</c> permission
+    /// nor the user limit is checked. The voice state ends with the membership or the channel; no Gateway session ends it.
+    /// </para>
+    /// <para>
+    /// The bot joins voice through its own Gateway client only. Once it is in voice, this moves it as a moderator would, without options:
+    /// its session and its own settings are kept.
+    /// </para>
+    /// </remarks>
+    /// <param name="userId">The ID of a member of the guild.</param>
+    /// <param name="options">The self mute and deafen flags, or <see langword="null"/> for neither.</param>
+    /// <exception cref="ArgumentException"><paramref name="userId"/> is the bot and <paramref name="options"/> is not <see langword="null"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The channel or the user does not exist, the user is not a member of the guild, or is the bot outside of voice. Nothing is written.
+    /// </exception>
+    public void Join(ulong userId, SeededVoiceStateOptions? options = null)
+        => SeedGuard.JoinVoice(_fake, Id, userId, options);
+
+    /// <summary>Makes a member leave this channel, on their own or disconnected by a moderator other than the bot.</summary>
+    /// <remarks>
+    /// The member must be in this channel. The state publishes the change the Gateway sends as <c>VOICE_STATE_UPDATE</c> with a
+    /// <see langword="null"/> channel; no REST request is recorded. The bot can be disconnected too.
+    /// </remarks>
+    /// <param name="userId">The ID of a member in this channel.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The channel or the user does not exist, or the user is not in this channel. Nothing is written.</exception>
+    public void Leave(ulong userId)
+        => SeedGuard.LeaveVoice(_fake, Id, userId);
 
     /// <summary>Creates a message by the specified user in the chat of this channel and returns the message ID.</summary>
     /// <remarks>

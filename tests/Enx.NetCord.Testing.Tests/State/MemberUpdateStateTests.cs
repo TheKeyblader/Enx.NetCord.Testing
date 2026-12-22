@@ -59,19 +59,25 @@ public sealed class MemberUpdateStateTests
         Assert.Equal(StateFailureKind.UnknownRole, refused.Failure.Kind);
     }
 
-    [Fact]
-    public async Task UpdateGuildMember_MuteOutOfVoice_IsRefusedToTheBotCallerOnly()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdateGuildMember_MuteOrDeafOutOfVoice_IsRefusedToEveryCaller(bool deaf)
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
-        var mute = new UpdateMemberInput(guild.Id, alice) { Mute = true };
+        var update = deaf ? new UpdateMemberInput(guild.Id, alice, Deaf: true) : new UpdateMemberInput(guild.Id, alice, Mute: true);
+        using var subscription = discord.State.SubscribeGateway();
 
-        var byBot = discord.State.UpdateGuildMember(StateCaller.Bot, mute);
-        var byFixture = discord.State.UpdateGuildMember(StateCaller.Fixture, mute);
+        var byBot = discord.State.UpdateGuildMember(StateCaller.Bot, update);
+        var byFixture = discord.State.UpdateGuildMember(StateCaller.Fixture, update);
 
         Assert.Equal(StateFailureKind.UserNotConnectedToVoice, byBot.Failure.Kind);
-        Assert.True(byFixture.Value.Member.Mute);
+        Assert.Equal(StateFailureKind.UserNotConnectedToVoice, byFixture.Failure.Kind);
+        var member = discord.State.FindMember(guild.Id, alice)!;
+        Assert.Equal((false, false), (member.Mute, member.Deaf));
+        Assert.Empty(Drain(subscription));
     }
 
     [Fact]

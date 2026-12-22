@@ -221,6 +221,38 @@ public sealed class SeededGuild
     public void SetMemberTimeout(ulong userId, TimeSpan? duration)
         => SeedGuard.SetMemberTimeout(_fake, Id, OwnerId, userId, duration);
 
+    /// <summary>Mutes or unmutes a member for the whole guild, as a moderator other than the bot would.</summary>
+    /// <remarks>
+    /// The member must be in a voice channel of the guild (see <see cref="SeededVoiceChannel.Join"/>), as for
+    /// <c>PATCH /guilds/{guild_id}/members/{user_id}</c>; the bot can be muted too. The value stays on the membership once they leave and
+    /// comes back with their next voice state. The Gateway sends <c>GUILD_MEMBER_UPDATE</c> then <c>VOICE_STATE_UPDATE</c>, only if the
+    /// value changes; no permission nor role hierarchy is checked and no REST request is recorded.
+    /// </remarks>
+    /// <param name="userId">The ID of a member in voice.</param>
+    /// <param name="mute">Whether the member is muted by the guild.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The guild or the user does not exist, the user is not a member, or is not in a voice channel of the guild. Nothing is written.
+    /// </exception>
+    public void SetMemberMute(ulong userId, bool mute)
+        => SeedGuard.SetMemberMute(_fake, Id, userId, mute);
+
+    /// <summary>Deafens or undeafens a member for the whole guild, as a moderator other than the bot would.</summary>
+    /// <remarks>
+    /// The member must be in a voice channel of the guild (see <see cref="SeededVoiceChannel.Join"/>), as for
+    /// <c>PATCH /guilds/{guild_id}/members/{user_id}</c>; the bot can be deafened too. The value stays on the membership once they leave and
+    /// comes back with their next voice state. The Gateway sends <c>GUILD_MEMBER_UPDATE</c> then <c>VOICE_STATE_UPDATE</c>, only if the
+    /// value changes; no permission nor role hierarchy is checked and no REST request is recorded.
+    /// </remarks>
+    /// <param name="userId">The ID of a member in voice.</param>
+    /// <param name="deaf">Whether the member is deafened by the guild.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The guild or the user does not exist, the user is not a member, or is not in a voice channel of the guild. Nothing is written.
+    /// </exception>
+    public void SetMemberDeaf(ulong userId, bool deaf)
+        => SeedGuard.SetMemberDeaf(_fake, Id, userId, deaf);
+
     /// <summary>Bans a user from the guild, as a moderator other than the bot would, and returns the same user ID.</summary>
     /// <remarks>
     /// The user need not be a member; a member is removed from the guild in the same commit. No message is deleted.
@@ -243,10 +275,11 @@ public sealed class SeededGuild
     /// <summary>Removes a member from the guild, as a departure or a kick by a moderator other than the bot, and returns the same user ID.</summary>
     /// <remarks>
     /// The membership goes with its roles, nickname and timeout; the user, their messages and reactions stay, and no ban is
-    /// created. The state publishes the same change as <c>DELETE /guilds/{guild_id}/members/{user_id}</c>, with no REST
-    /// request. The fake's bot can be removed too: <c>guild.RemoveMember(discord.ApplicationId)</c> makes the guild
-    /// invisible to it until <see cref="Member(ulong, SeededMemberOptions?)"/> adds it back, and ends the installation of the
-    /// application in the guild (see <see cref="InstallApplication"/>). The guild owner cannot be removed.
+    /// created. A member in voice leaves the channel first. The state publishes the same change as
+    /// <c>DELETE /guilds/{guild_id}/members/{user_id}</c>, with no REST request. The fake's bot can be removed too:
+    /// <c>guild.RemoveMember(discord.ApplicationId)</c> makes the guild invisible to it until
+    /// <see cref="Member(ulong, SeededMemberOptions?)"/> adds it back, and ends the installation of the application in the
+    /// guild (see <see cref="InstallApplication"/>). The guild owner cannot be removed.
     /// </remarks>
     /// <param name="userId">The ID of a member of the guild, other than its owner.</param>
     /// <returns><paramref name="userId"/>.</returns>
