@@ -64,7 +64,7 @@ public sealed class GettingStartedGuideTests
             .AddComponentInteractions(buttons)
             .BuildAsync(Ct);
 
-        // Outside the sample's harness, which only exposes the ID of the channel: keep the seeded handle.
+        // SampleBotHarness.SendMessage takes no components: seed the message through the channel handle.
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         var general = guild.TextChannel("general");
