@@ -50,11 +50,15 @@ public sealed class TypingStateTests
         var bot = Bot(state);
         var channel = state.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(User(state, "alice"), User(state, "bob"))).Value.Channel;
 
+        // The change number, not a subscription: a fact of this channel is never queued.
+        var before = state.TakeProjection().LastChangeNumber;
+
         var fixture = state.TriggerTyping(StateCaller.Fixture, channel.Id, bot);
         var route = state.TriggerTyping(StateCaller.Bot, channel.Id, bot);
 
         // The route never reaches the recipient check: the access to the channel refuses first (amendment 14B of ADR 0014).
         Assert.Equal(StateFailureKind.NotChannelRecipient, fixture.Failure.Kind);
         Assert.Equal(StateFailureKind.MissingAccess, route.Failure.Kind);
+        Assert.Equal(before, state.TakeProjection().LastChangeNumber);
     }
 }

@@ -80,6 +80,9 @@ public sealed class SeedGesturesTests
         channel.DeleteMessage,
         (message, emoji, userId, burst) => channel.RemoveReaction(message, emoji, userId, burst));
 
+    // Unlike a drained subscription, the change number also sees the facts that are never queued (a channel without the bot).
+    private static long LastChange(FakeDiscord discord) => discord.State.TakeProjection().LastChangeNumber;
+
     private static async Task<int> ErrorCodeOfAsync(Func<Task> request)
     {
         var exception = await Assert.ThrowsAsync<RestException>(request);
@@ -177,7 +180,7 @@ public sealed class SeedGesturesTests
         var mallory = discord.Seed.User("mallory");
         var channel = group ? discord.Seed.GroupDMChannel([alice, bob], withBot: false) : discord.Seed.DMChannelBetween(alice, bob);
         var message = channel.Message("hello", alice);
-        using var subscription = discord.State.SubscribeGateway();
+        var before = LastChange(discord);
 
         foreach (var userId in new[] { discord.ApplicationId, mallory })
         {
@@ -187,7 +190,7 @@ public sealed class SeedGesturesTests
 
         var nothing = Assert.Throws<InvalidOperationException>(() => channel.RemoveReaction(message, "👍", discord.ApplicationId));
         Assert.Equal($"User {discord.ApplicationId} has no reaction 👍 on message {message}.", nothing.Message);
-        Assert.Empty(Drain(subscription));
+        Assert.Equal(before, LastChange(discord));
     }
 
     [Fact]
@@ -375,7 +378,8 @@ public sealed class SeedGesturesTests
 
         general.EditMessage(message, $"hello <@{bob}>");
 
-        var read = await discord.CreateRestClient().GetMessageAsync(general.Id, message, cancellationToken: Ct);
+        using var rest = discord.CreateRestClient();
+        var read = await rest.GetMessageAsync(general.Id, message, cancellationToken: Ct);
         Assert.Equal(bob, Assert.Single(read.MentionedUsers).Id);
         Assert.True(read.IsPinned);
         Assert.Single(read.Reactions);
@@ -391,7 +395,8 @@ public sealed class SeedGesturesTests
 
         dm.EditMessage(message, "changed");
 
-        Assert.Equal("changed", (await discord.CreateRestClient().GetMessageAsync(dm.Id, message, cancellationToken: Ct)).Content);
+        using var rest = discord.CreateRestClient();
+        Assert.Equal("changed", (await rest.GetMessageAsync(dm.Id, message, cancellationToken: Ct)).Content);
     }
 
     [Fact]
@@ -459,9 +464,11 @@ public sealed class SeedGesturesTests
         var recipientAdd = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(general.Id, alice, "added", Type: 1)).Value.Id;
 
         general.DeleteMessage(notice);
+        var before = LastChange(discord);
         var refused = Assert.Throws<InvalidOperationException>(() => general.DeleteMessage(recipientAdd));
 
         Assert.Equal($"Message {recipientAdd} is a system message: this action does not apply to it.", refused.Message);
+        Assert.Equal(before, LastChange(discord));
         Assert.Null(discord.State.FindMessage(general.Id, notice));
         Assert.NotNull(discord.State.FindMessage(general.Id, recipientAdd));
     }
@@ -501,12 +508,16 @@ public sealed class SeedGesturesTests
                 cancellationToken: Ct),
             cancellationToken: Ct);
         var message = result.Response!.Id;
+        var before = LastChange(discord);
 
         var edit = Assert.Throws<InvalidOperationException>(() => general.EditMessage(message, "x"));
         var delete = Assert.Throws<InvalidOperationException>(() => general.DeleteMessage(message));
+        var removal = Assert.Throws<InvalidOperationException>(() => general.RemoveReaction(message, "👍", alice));
 
         Assert.Equal($"Message {message} does not exist in this fake.", edit.Message);
         Assert.Equal(edit.Message, delete.Message);
+        Assert.Equal(edit.Message, removal.Message);
+        Assert.Equal(before, LastChange(discord));
     }
 
     [Fact]
@@ -518,9 +529,11 @@ public sealed class SeedGesturesTests
         var message = dm.Message("mine", discord.ApplicationId);
 
         dm.DeleteMessage(message);
+        var before = LastChange(discord);
 
         var refused = Assert.Throws<InvalidOperationException>(() => dm.DeleteMessage(message));
         Assert.Equal($"Message {message} does not exist in this fake.", refused.Message);
+        Assert.Equal(before, LastChange(discord));
     }
 
     [Theory]
@@ -583,7 +596,8 @@ public sealed class SeedGesturesTests
 
         general.RemoveReaction(message, "👍", alice);
 
-        Assert.Empty((await discord.CreateRestClient().GetMessageAsync(general.Id, message, cancellationToken: Ct)).Reactions);
+        using var rest = discord.CreateRestClient();
+        Assert.Empty((await rest.GetMessageAsync(general.Id, message, cancellationToken: Ct)).Reactions);
     }
 
     [Fact]
@@ -598,6 +612,7 @@ public sealed class SeedGesturesTests
 
         general.RemoveReaction(message, "renamed:123456789012345678", alice);
 
-        Assert.Empty((await discord.CreateRestClient().GetMessageAsync(general.Id, message, cancellationToken: Ct)).Reactions);
+        using var rest = discord.CreateRestClient();
+        Assert.Empty((await rest.GetMessageAsync(general.Id, message, cancellationToken: Ct)).Reactions);
     }
 }

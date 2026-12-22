@@ -20,9 +20,9 @@ public sealed class SeedGesturesGatewayTests
         await discord.Gateway.WaitForReadyAsync(client, Ct);
         var events = new ConcurrentQueue<string>();
         client.TypingStart += args => Record($"TYPING_START {args.GuildId} {args.ChannelId} {args.UserId} {args.User?.Username}");
-        client.MessageUpdate += message => Record($"MESSAGE_UPDATE {message.ChannelId} {message.Id} {message.Content}");
+        client.MessageUpdate += message => Record($"MESSAGE_UPDATE {message.GuildId} {message.ChannelId} {message.Id} {message.Content}");
         client.MessageDelete += args => Record($"MESSAGE_DELETE {args.GuildId} {args.ChannelId} {args.MessageId}");
-        client.MessageReactionRemove += args => Record($"MESSAGE_REACTION_REMOVE {args.ChannelId} {args.MessageId} {args.UserId} {args.Emoji.Name} {args.Burst}");
+        client.MessageReactionRemove += args => Record($"MESSAGE_REACTION_REMOVE {args.GuildId} {args.ChannelId} {args.MessageId} {args.UserId} {args.Emoji.Name} {args.Burst}");
         return (client, events);
 
         ValueTask Record(string entry)
@@ -59,9 +59,9 @@ public sealed class SeedGesturesGatewayTests
         Assert.Equal(
             [
                 $"TYPING_START {guild.Id} {general.Id} {alice} alice",
-                $"MESSAGE_UPDATE {general.Id} {message} hello",
-                $"MESSAGE_REACTION_REMOVE {general.Id} {message} {alice} 👍 False",
-                $"MESSAGE_REACTION_REMOVE {general.Id} {message} {alice} 👍 True",
+                $"MESSAGE_UPDATE {guild.Id} {general.Id} {message} hello",
+                $"MESSAGE_REACTION_REMOVE {guild.Id} {general.Id} {message} {alice} 👍 False",
+                $"MESSAGE_REACTION_REMOVE {guild.Id} {general.Id} {message} {alice} 👍 True",
                 $"MESSAGE_DELETE {guild.Id} {general.Id} {message}",
             ],
             events);
@@ -80,20 +80,23 @@ public sealed class SeedGesturesGatewayTests
         var dm = discord.Seed.DMChannel(alice);
         var message = dm.Message("helo", alice);
         dm.Reaction(message, "👍", alice);
+        dm.Reaction(message, "👍", alice, burst: true);
         var (client, events) = await ConnectAsync(discord);
         using var disposable = client;
 
         dm.Typing(alice);
         dm.EditMessage(message, "hello");
         dm.RemoveReaction(message, "👍", alice);
+        dm.RemoveReaction(message, "👍", alice, burst: true);
         dm.DeleteMessage(message);
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal(
             [
                 $"TYPING_START  {dm.Id} {alice} ",
-                $"MESSAGE_UPDATE {dm.Id} {message} hello",
-                $"MESSAGE_REACTION_REMOVE {dm.Id} {message} {alice} 👍 False",
+                $"MESSAGE_UPDATE  {dm.Id} {message} hello",
+                $"MESSAGE_REACTION_REMOVE  {dm.Id} {message} {alice} 👍 False",
+                $"MESSAGE_REACTION_REMOVE  {dm.Id} {message} {alice} 👍 True",
                 $"MESSAGE_DELETE  {dm.Id} {message}",
             ],
             events);

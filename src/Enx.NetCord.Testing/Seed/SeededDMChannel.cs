@@ -93,8 +93,9 @@ public sealed class SeededDMChannel
     public void Typing(ulong userId)
         => SeedGuard.TriggerTyping(_fake, Id, userId);
 
-    /// <summary>Makes the author of a message replace its content, as a user other than the bot would (the bot edits its own messages through REST).</summary>
+    /// <summary>Makes the author of a message replace its content, with no REST request (the bot under test edits through REST).</summary>
     /// <remarks>
+    /// The message may be anyone's, the bot's included.
     /// The state publishes the same change as <c>PATCH /channels/{channel_id}/messages/{message_id}</c>, with no REST request: the
     /// edited timestamp is the clock's instant, the mentions are rebuilt from the content, and every call counts, even with an
     /// unchanged content. Embeds, attachments, components, pins and reactions are kept. As for <see cref="Message"/>, the length
@@ -132,7 +133,7 @@ public sealed class SeededDMChannel
     /// </remarks>
     /// <param name="messageId">The ID of a message of this channel.</param>
     /// <param name="emoji">A unicode emoji (<c>"👍"</c>) or a custom one written <c>name:id</c>; a custom emoji is identified by its ID.</param>
-    /// <param name="userId">The ID of the user whose reaction is removed: a recipient of this channel, or the bot.</param>
+    /// <param name="userId">The ID of the user whose reaction is removed: a recipient of this channel, or the bot where it is part of it.</param>
     /// <param name="burst"><see langword="true"/> to remove the super reaction.</param>
     /// <exception cref="ArgumentNullException"><paramref name="emoji"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="emoji"/> is neither a unicode emoji nor <c>name:id</c>.</exception>
