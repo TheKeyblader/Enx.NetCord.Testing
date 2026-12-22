@@ -10,8 +10,13 @@ namespace Enx.NetCord.Testing.Rest.Routes.Gateway;
 /// the inventory. Neither takes a parameter, so neither has a validator.
 /// </para>
 /// <para>
-/// The answers are constants. One shard is recommended whatever the guilds of the bot, and the session start limit never decreases: the fake
-/// refuses no IDENTIFY for its rate, so a client that starts as many shards as it wants never has to wait.
+/// The answers are constants. The session start limit never decreases: the fake refuses no IDENTIFY for its rate. NetCord still obeys the
+/// <c>max_concurrency</c> it reads here: a sharded client configured without <c>MaxConcurrency</c> waits five real seconds between two shards.
+/// The clients of <see cref="FakeDiscord.CreateShardedGatewayClient"/> always have one, so they do not read it.
+/// </para>
+/// <para>
+/// One shard is recommended whatever the guilds of the bot. Beyond <see cref="FakeGatewayServer.MaxGuildsPerShard"/> guilds, a client that
+/// follows the recommendation is closed with 4011, where Discord would recommend more shards.
 /// </para>
 /// </remarks>
 internal static class GatewayRoutes

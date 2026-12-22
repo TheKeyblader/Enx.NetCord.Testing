@@ -647,9 +647,15 @@ reçoit tout ce que sa propre formule lui donne (`gateway.mdx`, « Sharding »).
   contextes à l'hôte par défaut.
 - Les valeurs sont constantes : ni les `IDENTIFY` ni le nombre de guildes ne les changent. Le fake ne
   refuse aucun `IDENTIFY` pour son débit.
+- Limite de `shards: 1` : au-delà de 2 500 guildes du bot (`MaxGuildsPerShard`), un client qui suit la
+  recommandation est fermé en 4011, alors que Discord recommanderait plus de shards. Un tel test fixe
+  `TotalShardCount`.
 - **Qui appelle `GET /gateway/bot`.** Le code du bot, ou un `ShardedGatewayClient` dont la configuration
   n'a pas `TotalShardCount` ou `MaxConcurrency`. Les clients de `CreateShardedGatewayClient` ont toujours
-  les deux (« Fabriques ») : ils ne l'appellent jamais d'eux-mêmes.
+  les deux (« Fabriques ») : ils ne l'appellent jamais d'eux-mêmes. Un client construit hors fabrique (host,
+  M5-01) avec plusieurs shards et sans `MaxConcurrency` lit ici `max_concurrency: 1` : NetCord démarre alors
+  les shards un par un, avec 5 s **réelles** entre deux (`Task.Delay(5000)`). Lui donner un `MaxConcurrency`
+  au moins égal au nombre de shards l'évite.
 
 ## Barrières
 
