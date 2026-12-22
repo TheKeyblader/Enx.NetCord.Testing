@@ -1632,6 +1632,17 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : retirer le contrôle et ses tests.
 - **Réponse** : _(à remplir)_
 
+### UR-140 — Réactions : `ℹ️`, `€`, utilisateur inconnu, super réactions (`test-manuel`, complète UR-014 et UR-071)
+
+- **Statut** : Ouvert
+- **Origine** : PAR-ERR-05A ; scénario : MP-UR014B
+- **Concerne** : `rest.md` `PUT …/reactions/{emoji_name}/@me`, `DELETE …/reactions/{emoji_name}/{user_id}` ; `errors.md` `10014`, `30010` ; tests `AddReactionTests`, `RemoveReactionTests`, `ReactionStateTests`
+- **Hypothèse / décision** : (1) la règle d'UR-071 (aucune lettre Unicode) admet une exception, `ℹ` (U+2139), seule lettre de la table des emojis Unicode : accepté, avec ou sans sélecteur de variante. (2) `€` reste accepté à tort, faute de table d'emojis. (3) `DELETE …/{user_id}` d'un utilisateur qui n'existe pas ⇒ 204, comme une réaction absente, et non 404 `10013`. (4) Les super réactions comptent dans la limite de 20 emojis distincts (atteignable par le seed seulement).
+- **Procédure** (G1, `$CH1`, un message `$M` du bot) : (1) `PUT /channels/$CH1/messages/$M/reactions/%E2%84%B9%EF%B8%8F/@me`, puis `%E2%84%B9` ; (2) `PUT …/reactions/%E2%82%AC/@me` ; (3) `PUT …/reactions/%F0%9F%91%8D/@me`, puis `DELETE …/reactions/%F0%9F%91%8D/1` ; (4) facultatif, compte Nitro requis : un message portant 20 emojis dont une super réaction, puis un 21ᵉ emoji posé par le bot.
+- **Résultat attendu** : (1) 204 ; (2) 400 `10014` sur Discord, 204 dans le fake ; (3) 204 ; (4) 403 `30010`.
+- **Si différent** : `ReactionEmoji.TryParse`, `FakeDiscordState.Reactions.cs`, notes de parité et tests citant UR-140.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
