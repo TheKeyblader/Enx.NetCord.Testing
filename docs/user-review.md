@@ -1934,6 +1934,32 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   handlers des dispatchs qu'il a attendus), puis implémentation dans `Gateway/`.
 - **Réponse** : _(à remplir)_
 
+### UR-157 — Journal public des frames Gateway et ses assertions (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-10, [amendement 12D de l'ADR 0012](adr/0012-agnostic-assertions.md) (« Proposé », `2ca5f69`, `0941245`)
+- **Concerne** : `discord.Recorded.GatewayFrames`, `RecordedGatewayFrame`, `GatewayFrameDirection`, `RecordedGatewayFrameAssertions` (API publique) ; `gateway.md` `harness:gateway-frames` (à créer) ; `docs/technical/assertions.md`, « À implémenter (M3-10A, M3-10B) »
+- **Hypothèse / décision** :
+  1. Une seule liste des frames des deux sens, closes compris (alternatives : les dispatchs seuls, ou deux listes typées).
+  2. Les assertions ont un seul récepteur, la suite de frames : `discord.Recorded.GatewayFrames.ShouldHaveDispatchedOnce("MESSAGE_CREATE")` (alternative : aussi sur `discord.Recorded`, douze méthodes).
+  3. `ShouldHaveDispatched` et non `ShouldHaveReceived` : le journal voit ce que le fake écrit, pas ce que le client lit.
+  4. `Opcode` est l'énumération `GatewayOpcode` de NetCord (alternative : un entier, sans type NetCord dans la signature).
+  5. `Data` est un `JsonElement?`, comme `RequestBody` : un prédicat s'écrit `f.Data!.Value.GetProperty(…)` (alternative : `JsonElement` non nullable).
+  6. Un rejeu et une seconde session comptent chacun pour une frame : `…Once` échoue alors, et le message dit comment filtrer (`IsReplay`, `SessionId`).
+  7. Toute propriété `token` est masquée dans les deux sens, y compris dans un payload que le test a écrit pour `Gateway.Dispatch`. Le journal REST, lui, masque les jetons de chemin et de query mais garde ses corps. La garantie s'arrête aux propriétés `token` : un jeton écrit dans un contenu de message, une URL ou le libellé d'un close du client reste lisible.
+  8. `s` et le libellé d'un close ne sont pas publics.
+- **Si différent** : réviser l'amendement 12D, de préférence avant M3-10A.
+- **Réponse** : _(à remplir)_ — si validé tel quel : M3-ADR-12D-ACC passe 12D à « Accepté ».
+
+### UR-158 — Assertions Gateway : nom d'event contrôlé sur sa forme seulement (`info`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-10, amendement 12D de l'ADR 0012, point 6
+- **Concerne** : `ShouldHaveDispatched`, `ShouldNotHaveDispatched`
+- **Hypothèse / décision** : `"MessageCreate"` est refusé (`ArgumentException`), mais `"MESSAGE_CRAETE"` passe et fait réussir `ShouldNotHaveDispatched`. Aucune liste d'events n'est tenue : pas de spec qui les énumère, et `Gateway.Dispatch` accepte tout nom. Même limite qu'un ID bien formé mais faux dans un motif de route.
+- **Si différent** : générer une liste des events documentés et refuser un nom inconnu, au prix d'une synchro à chaque nouvel event Discord.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
