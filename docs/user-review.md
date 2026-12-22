@@ -1575,6 +1575,43 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : traiter le message binaire comme du texte dans `FakeGatewayServer.Decode`, corriger le test, la note de `4002` et `docs/technical/gateway.md`.
 - **Réponse** : _(à remplir)_
 
+### UR-134 — Forme de `guild.InstallApplication()` (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M2-13C, amendement 04L § 1 de l'[ADR 0004](adr/0004-fake-discord-public-api.md) (« Proposé »)
+- **Concerne** : API publique `SeededGuild` ; `docs/technical/state.md`, « À implémenter (M2-13F) »
+- **Hypothèse / décision** : un geste sans paramètre sur `SeededGuild`, sans geste inverse, sans effet dans une guilde du bot ; `withBot` inchangé (il décrit l'adhésion du bot, qui implique l'installation) ; l'installation par l'utilisateur reste `WithUserInstall()` sur la requête. Écartés : paramètre `withApplication` de `Seed.Guild`, énumération à la place de `withBot`, option globale du fake.
+- **Si différent** : réviser l'amendement 04L avant M2-13F (nom, paramètre de `Seed.Guild`, désinstallation).
+- **Réponse** : _(à remplir)_ — si validé tel quel : M2-ADR-04L-ACC passe 04L à « Accepté ».
+
+### UR-135 — Guilde où l'application est autorisée sans utilisateur bot (`test-manuel`, étend UR-001, UR-125, UR-127)
+
+- **Statut** : Ouvert
+- **Origine** : M2-13C, amendement 04L § 1 à § 3 de l'ADR 0004 ; scénario de sonde : MP-UR135
+- **Concerne** : `rest.md` routes `/applications/{application_id}/guilds/{guild_id}/commands…` ; `errors.md` `50001` ; `interactions.md` `field:authorizing_integration_owners`, `field:app_permissions`, `field:resolved`, `field:channel`, `rule:followups` ; `gateway.md` `INTERACTION_CREATE`, `READY`, `APPLICATION_COMMAND_PERMISSIONS_UPDATE`
+- **Hypothèse / décision** (à livrer par M2-13F) :
+  - commandes de guilde acceptées avec `applications.commands` seul (documenté) ; le reste de la guilde vu comme une guilde sans le bot ;
+  - `{"0": guilde}` et `app_permissions` racine = `@everyone` réduit aux quatre bits de réponse (documentés) ; même valeur quand `"1"` est aussi écrite, et `ADMINISTRATOR` sur `@everyone` ⇒ les quatre bits (hypothèses) ;
+  - salon partiel : `app_permissions` = permissions de l'utilisateur bot, omis si le bot n'est pas membre (documenté pour `resolved`) ; même règle dans le `channel` racine, où la présence de `permissions` et `app_permissions` est elle-même une hypothèse ; bot membre et clé `"1"` seule : le salon partiel porte les permissions du bot, la racine celles de l'invocateur réduites (hypothèse) ;
+  - `INTERACTION_CREATE` livré par la Gateway sans `GUILD_CREATE` ni entrée dans `READY.guilds` ; réponse publique ni dispatchée ni lisible par le salon ;
+  - aucun `APPLICATION_COMMAND_PERMISSIONS_UPDATE` dans une guilde installée sans le bot (docs muettes) ;
+  - l'installation finit quand le bot part ou est expulsé, même si elle l'avait précédé ; les commandes de la guilde et leurs permissions restent au registre.
+- **Procédure** : guilde jetable `$G3`, salon `$CH3`, où un administrateur autorise l'application avec le scope `applications.commands` seul ; `$U1` y est membre et a aussi installé l'application sur son compte ; `$G1` est une guilde où le bot est membre, avec un rôle propre ; bot connecté à la Gateway, journal brut.
+  1. `PUT /applications/$APP/guilds/$G3/commands` avec une commande `/probe3` qui a une option `CHANNEL`, puis `GET` de la liste et `GET …/commands/permissions`.
+  2. `GET /guilds/$G3`, `GET /guilds/$G3/channels`, `GET /channels/$CH3`, `GET /users/@me/guilds`.
+  3. Relever `READY.guilds` et les `GUILD_CREATE` à la connexion.
+  4. `$U1` lance `/probe3` dans `$CH3` en visant `$CH3` : relever `authorizing_integration_owners`, `context`, `app_permissions`, `guild`, `member`, puis `permissions` et `app_permissions` du `channel` racine et de `data.resolved.channels[$CH3]` ; le bot répond en public, puis `GET /channels/$CH3/messages/{id}` et `GET …/messages/@original` ; six followups.
+  5. `$U1` lance dans `$CH3` une commande globale `integration_types: [0, 1]` avec une option `CHANNEL` ; mêmes relevés.
+  6. Donner `ADMINISTRATOR` à `@everyone`, relancer `/probe3`.
+  7. Inviter le bot (scope `bot`), puis `DELETE /users/@me/guilds/$G3` ; refaire le `GET` de l'étape 1.
+  8. Réinviter le bot, le faire expulser par un administrateur (geste humain), refaire le `GET`.
+  9. Réautoriser `applications.commands` seul, puis `GET` de la liste : `/probe3` existe-t-elle encore, avec le même `id` ?
+  10. Dans `$G1`, `$U1` lance une commande globale `integration_types: [1]` avec une option `CHANNEL`, puis une commande `[0]` (contrôle) : relever `app_permissions` racine, `channel.app_permissions` et celui du salon résolu.
+  11. Dans `$G3` (état de l'étape 9), un administrateur modifie les permissions de `/probe3` dans Paramètres du serveur → Intégrations (geste humain) : relever si le bot reçoit `APPLICATION_COMMAND_PERMISSIONS_UPDATE` ; même geste dans `$G1` en contrôle.
+- **Résultat attendu (fake)** : (1) 200 partout ; (2) 404 `10004`, 403 `50001`, 403 `50001`, `$G3` absente de la liste ; (3) `$G3` absente, aucun `GUILD_CREATE` ; (4) `{"0": $G3}`, `context` 0, `app_permissions` racine = `@everyone` ∩ quatre bits, `channel` racine et salon résolu avec `permissions` de `$U1` et sans `app_permissions`, `INTERACTION_CREATE` reçu, aucun `MESSAGE_CREATE`, salon 403 `50001`, `@original` 200, six followups acceptés ; (5) `{"0": $G3, "1": $U1}`, même `app_permissions` racine, salons partiels sans `app_permissions` ; (6) `"442368"` ; (7) 403 `50001` ; (8) 403 `50001` ; (9) `/probe3` relue avec le même `id` ; (10) commande `[1]` : racine = permissions de `$U1` ∩ quatre bits, `channel.app_permissions` et salon résolu = permissions du bot ; commande `[0]` : les trois valeurs = permissions du bot ; (11) aucun dispatch pour `$G3`, un pour `$G1`.
+- **Si différent** : 1, 2, 7 à 9 ⇒ profil `Installation` de `GuildAccess`, fin de l'installation au départ du bot, retrait des commandes ; 4 à 6 ⇒ `InstalledApplicationPermissionsUnderLock` ; 4, 5, 10 ⇒ règle des salons partiels (`InteractionWire.ToChannel`) ; 11 ⇒ filtre d'adhésion de `CommandPermissionsUpdated` ; tests citant UR-135 et lignes de parité.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
