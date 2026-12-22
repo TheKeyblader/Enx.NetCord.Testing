@@ -13,7 +13,7 @@ internal enum StateFailureKind
     UnknownMessage,
     MemberAlreadyExists,
 
-    /// <summary>The role cannot be given or taken away: it is the guild's <c>@everyone</c> role (M1-REST-07): 400 <c>50028</c> (status is a hypothesis).</summary>
+    /// <summary>The role cannot be deleted or moved: it is the guild's <c>@everyone</c> role (M1-REST-08): 400 <c>50028</c> (status is a hypothesis).</summary>
     InvalidRole,
 
     /// <summary>
@@ -22,8 +22,14 @@ internal enum StateFailureKind
     /// </summary>
     MissingPermissions,
 
-    /// <summary>A member timeout ends more than 28 days from now (documented limit): 400 <c>50035</c> on <c>communication_disabled_until</c> (form is a hypothesis).</summary>
+    /// <summary>A member timeout ends more than 28 days from now (documented limit): 400 <c>50035</c> on <c>communication_disabled_until</c> (form observed, UR-019).</summary>
     InvalidMemberTimeout,
+
+    /// <summary>
+    /// The update needs the member to be in a voice channel (a server mute or deafen, a move or a disconnection): 400 <c>40032</c>
+    /// (observed for <c>mute</c>, UR-019).
+    /// </summary>
+    UserNotConnectedToVoice,
 
     /// <summary>
     /// The resource exists but the bot cannot see it: it is not a member of the guild, or, for the guild's application commands, the

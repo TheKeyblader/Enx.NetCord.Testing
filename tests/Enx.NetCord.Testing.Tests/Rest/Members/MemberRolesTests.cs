@@ -72,9 +72,10 @@ public sealed class MemberRolesTests
 
     [Fact]
     [Parity("PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}")]
-    [Parity("50028")]
-    public async Task AddGuildUserRoleAsync_TheEveryoneRole_Returns50028()
+    [Parity("10011")]
+    public async Task AddGuildUserRoleAsync_TheEveryoneRole_Returns10011()
     {
+        // UR-019 (observed 2026-12-10): @everyone is an unknown role on this route.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
@@ -82,8 +83,41 @@ public sealed class MemberRolesTests
 
         var exception = await Assert.ThrowsAsync<RestException>(() => rest.AddGuildUserRoleAsync(guild.Id, alice, guild.Id, cancellationToken: Ct));
 
-        AssertError(exception, HttpStatusCode.BadRequest, 50028);
+        AssertError(exception, HttpStatusCode.NotFound, 10011);
         Assert.Empty(discord.State.FindMember(guild.Id, alice)!.RoleIds);
+    }
+
+    [Theory]
+    [InlineData("PUT")]
+    [InlineData("DELETE")]
+    [Parity("PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}")]
+    [Parity("DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}")]
+    [Parity("10011")]
+    [Parity("10007")]
+    [Parity("10013")]
+    public async Task RoleRoutes_TheRoleIsLookedUpBeforeTheMember(string method)
+    {
+        // UR-019 (observed 2026-12-11, on PUT): 10011 for an unknown role of a non-member. DELETE and the unknown user are extrapolated.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var moderators = guild.Role("Moderators");
+        var stranger = discord.Seed.User("stranger");
+        using var rest = discord.CreateRestClient();
+
+        Task Send(ulong userId, ulong roleId) => method == "PUT"
+            ? rest.AddGuildUserRoleAsync(guild.Id, userId, roleId, cancellationToken: Ct)
+            : rest.RemoveGuildUserRoleAsync(guild.Id, userId, roleId, cancellationToken: Ct);
+        var unknownRoleOfAStranger = await Assert.ThrowsAsync<RestException>(() => Send(stranger, 424242));
+        var everyoneOfAStranger = await Assert.ThrowsAsync<RestException>(() => Send(stranger, guild.Id));
+        var unknownRoleOfNobody = await Assert.ThrowsAsync<RestException>(() => Send(424242, 424242));
+        var roleOfAStranger = await Assert.ThrowsAsync<RestException>(() => Send(stranger, moderators));
+        var roleOfNobody = await Assert.ThrowsAsync<RestException>(() => Send(424242, moderators));
+
+        AssertError(unknownRoleOfAStranger, HttpStatusCode.NotFound, 10011);
+        AssertError(everyoneOfAStranger, HttpStatusCode.NotFound, 10011);
+        AssertError(unknownRoleOfNobody, HttpStatusCode.NotFound, 10011);
+        AssertError(roleOfAStranger, HttpStatusCode.NotFound, 10007);
+        AssertError(roleOfNobody, HttpStatusCode.NotFound, 10013);
     }
 
     [Fact]
@@ -185,10 +219,9 @@ public sealed class MemberRolesTests
 
     [Fact]
     [Parity("DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}")]
-    [Parity("50028")]
     [Parity("10011")]
     [Parity("10007")]
-    public async Task RemoveGuildUserRoleAsync_EveryoneRoleUnknownRoleOrUnknownMember_Return50028And10011And10007()
+    public async Task RemoveGuildUserRoleAsync_EveryoneRoleUnknownRoleOrUnknownMember_Return10011Or10007()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -201,7 +234,7 @@ public sealed class MemberRolesTests
         var unknownRole = await Assert.ThrowsAsync<RestException>(() => rest.RemoveGuildUserRoleAsync(guild.Id, alice, 424242, cancellationToken: Ct));
         var unknownMember = await Assert.ThrowsAsync<RestException>(() => rest.RemoveGuildUserRoleAsync(guild.Id, stranger, moderators, cancellationToken: Ct));
 
-        AssertError(everyone, HttpStatusCode.BadRequest, 50028);
+        AssertError(everyone, HttpStatusCode.NotFound, 10011);
         AssertError(unknownRole, HttpStatusCode.NotFound, 10011);
         AssertError(unknownMember, HttpStatusCode.NotFound, 10007);
     }

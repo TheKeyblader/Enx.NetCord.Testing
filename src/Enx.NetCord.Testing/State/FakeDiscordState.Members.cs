@@ -126,14 +126,14 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Checks the guild and whether a user is already in it, for <c>PUT /guilds/{guild_id}/members/{user_id}</c>, which cannot
-    /// validate an OAuth2 token yet and so can only answer for a user who is already a member.
+    /// Checks what comes before the OAuth2 token of <c>PUT /guilds/{guild_id}/members/{user_id}</c>: the guild and the ban. Whether the
+    /// user is already a member is not looked at: Discord reads the token first (observed, UR-019), and the fake has no valid token.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
     /// <param name="userId">The user ID.</param>
-    /// <returns>Whether the user is already a member, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/> or <see cref="StateFailureKind.UserBanned"/> (a banned user cannot be added, M1-REST-09).</returns>
-    internal StateResult<bool> IsGuildMember(StateCaller caller, ulong guildId, ulong userId)
+    /// <returns>Success, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/> or <see cref="StateFailureKind.UserBanned"/> (a banned user cannot be added, M1-REST-09).</returns>
+    internal StateResult<bool> CheckGuildMemberAdd(StateCaller caller, ulong guildId, ulong userId)
     {
         lock (_gate)
         {
@@ -145,7 +145,7 @@ internal sealed partial class FakeDiscordState
 
             return _bans.ContainsKey((guildId, userId))
                 ? new StateFailure(StateFailureKind.UserBanned, userId)
-                : _members.ContainsKey((guildId, userId));
+                : true;
         }
     }
 
@@ -165,11 +165,14 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Applies a partial update to a member (<c>PATCH /guilds/{guild_id}/members/{user_id}</c> and <c>/@me</c>). Every refusal comes
-    /// before the first write, in this order: the guild, the member, the roles (the first unknown one), the timeout (more than 28 days
-    /// away, then the owner and administrators, which no caller can time out, and the bot itself for the <see cref="StateCaller.Bot"/>
-    /// caller only). <see cref="UpdateMemberInput.TimeoutDuration"/> is turned into an instant, counted from the clock's instant of this
-    /// mutation, before those checks. A <see cref="MemberUpdated"/> is published only when a value actually changes; <c>@everyone</c> in
-    /// the role list is ignored, like in <see cref="AddMember"/>.
+    /// before the first write, in this order: the guild, the member, the roles, the timeout (more than 28 days away, then the owner and
+    /// administrators, which no caller can time out, and the bot itself for the <see cref="StateCaller.Bot"/> caller only), then voice:
+    /// <c>mute</c> or <c>deaf</c> for a member who is not in voice (<see cref="StateCaller.Bot"/> caller only) or a channel change for such
+    /// a member (<see cref="StateFailureKind.UserNotConnectedToVoice"/>), and the channel. <see cref="UpdateMemberInput.TimeoutDuration"/>
+    /// is turned into an instant, counted from the clock's instant of this mutation, before those checks. In the role list,
+    /// <c>@everyone</c> is ignored, like in <see cref="AddMember"/>; an unknown role is ignored for the <see cref="StateCaller.Bot"/>
+    /// caller (observed, UR-019) and refused for the seed. A <see cref="MemberUpdated"/> is published only when a value of the member
+    /// actually changes, then a <see cref="VoiceStateUpdated"/> only when the member is in voice and the voice state changes.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="input">The update.</param>
@@ -196,6 +199,12 @@ internal sealed partial class FakeDiscordState
                 {
                     if (!_roles.TryGetValue(roleId, out var role) || role.GuildId != guild.Id)
                     {
+                        // Discord ignores a role it does not know (observed, UR-019); a seed that names one is a mistake of the test.
+                        if (caller == StateCaller.Bot)
+                        {
+                            continue;
+                        }
+
                         return new StateFailure(StateFailureKind.UnknownRole, roleId);
                     }
 
@@ -212,7 +221,7 @@ internal sealed partial class FakeDiscordState
                 : input.CommunicationDisabledUntil;
             if (communicationDisabledUntil is { IsSet: true, Value: { } until } && until > now)
             {
-                if (until > now.AddDays(MaxMemberTimeoutDays))
+                if (IsTimeoutTooFar(until, now))
                 {
                     return new StateFailure(StateFailureKind.InvalidMemberTimeout, member.UserId);
                 }
@@ -225,6 +234,26 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
+            // Discord refuses a server mute or deafen for a member who is not in voice (documented, observed for `mute`, UR-019). The
+            // seed may stage a member who was muted earlier. Nothing can move or disconnect a member who is not there.
+            _voiceStates.TryGetValue((guild.Id, member.UserId), out var voice);
+            if (voice is null && (input.ChannelId.IsSet || (caller == StateCaller.Bot && (input.Mute is not null || input.Deaf is not null))))
+            {
+                return new StateFailure(StateFailureKind.UserNotConnectedToVoice, member.UserId);
+            }
+
+            ChannelEntity? destination = null;
+            if (input.ChannelId is { IsSet: true, Value: { } channelId })
+            {
+                var channel = ResolveVoiceChannelUnderLock(guild.Id, channelId);
+                if (!channel.TryGetValue(out destination))
+                {
+                    return channel.Failure;
+                }
+            }
+
+            var voiceChanged = voice is not null
+                && ((input.Mute is { } newMute && member.Mute != newMute) || (input.Deaf is { } newDeaf && member.Deaf != newDeaf));
             var changed = false;
             if (input.Nick.IsSet)
             {
@@ -284,14 +313,39 @@ internal sealed partial class FakeDiscordState
                 Publish(new MemberUpdated(NextChangeNumber(), member.ToSnapshot(), _users[member.UserId].ToSnapshot()));
             }
 
+            // One VOICE_STATE_UPDATE for the whole request, after the member's own update (hypothesis, see the technical notes).
+            if (input.ChannelId is { IsSet: true, Value: null })
+            {
+                EndVoiceStateUnderLock(guild.Id, member.UserId);
+            }
+            else if (voice is not null)
+            {
+                if (destination is not null && voice.ChannelId != destination.Id)
+                {
+                    MoveVoiceState(voice, destination);
+                    voiceChanged = true;
+                }
+
+                if (voiceChanged)
+                {
+                    PublishVoiceStateUnderLock(SnapshotOf(voice, member), member);
+                }
+            }
+
             return DetailsOf(member);
         }
     }
 
+    /// <summary>Whether a timeout ending at <paramref name="until"/> is further from <paramref name="now"/> than Discord allows.</summary>
+    /// <param name="until">The end of the timeout.</param>
+    /// <param name="now">The present instant.</param>
+    /// <returns><see langword="true"/> beyond <see cref="MaxMemberTimeoutDays"/> days.</returns>
+    internal static bool IsTimeoutTooFar(DateTimeOffset until, DateTimeOffset now) => until > now.AddDays(MaxMemberTimeoutDays);
+
     /// <summary>
-    /// Gives a role to a member (<c>PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}</c>): the guild, the member, then the role
-    /// (<see cref="StateFailureKind.InvalidRole"/> for <c>@everyone</c>, <see cref="StateFailureKind.UnknownRole"/> for a role of another guild
-    /// or none). Idempotent: a member that already has the role changes nothing and publishes nothing.
+    /// Gives a role to a member (<c>PUT /guilds/{guild_id}/members/{user_id}/roles/{role_id}</c>): the guild, the role, then the member
+    /// (observed, UR-019). <see cref="StateFailureKind.UnknownRole"/> answers a role of another guild or none, and <c>@everyone</c>, which
+    /// these routes do not know. Idempotent: a member that already has the role changes nothing and publishes nothing.
     /// </summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID.</param>
@@ -317,20 +371,21 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
+            var found = ResolveRole(caller, guildId, roleId);
+            if (!found.TryGetValue(out var role))
+            {
+                return found.Failure;
+            }
+
+            if (role.Id == guildId)
+            {
+                return new StateFailure(StateFailureKind.UnknownRole, roleId);
+            }
+
             var resolved = ResolveMember(caller, guildId, userId);
             if (!resolved.TryGetValue(out var member))
             {
                 return resolved.Failure;
-            }
-
-            if (roleId == guildId)
-            {
-                return new StateFailure(StateFailureKind.InvalidRole, roleId);
-            }
-
-            if (!_roles.TryGetValue(roleId, out var role) || role.GuildId != guildId)
-            {
-                return new StateFailure(StateFailureKind.UnknownRole, roleId);
             }
 
             var has = member.RoleIds.Contains(role.Id);
@@ -416,7 +471,7 @@ internal sealed partial class FakeDiscordState
         }
 
         // A user the fake has never heard of is `10013`, as for GET /users/{user_id}; a known user who is not in the guild is `10007`
-        // (the order is a hypothesis, see docs/parity/errors.md).
+        // (both observed, UR-019).
         return new StateFailure(_users.ContainsKey(userId) ? StateFailureKind.UnknownMember : StateFailureKind.UnknownUser, userId);
     }
 

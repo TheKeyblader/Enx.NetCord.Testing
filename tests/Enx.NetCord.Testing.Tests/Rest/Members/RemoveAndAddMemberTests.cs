@@ -139,18 +139,19 @@ public sealed class RemoveAndAddMemberTests
 
     [Fact]
     [Parity("PUT /guilds/{guild_id}/members/{user_id}")]
-    public async Task AddGuildUserAsync_UserAlreadyAMember_Returns204WithoutLookingAtTheTokenOrChangingAnything()
+    public async Task AddGuildUserAsync_UserAlreadyAMember_Returns50025BecauseTheTokenIsReadFirst()
     {
+        // UR-019 (observed 2026-12-10): an invalid token is refused even for a member; no 204 without a valid one.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var added = await rest.AddGuildUserAsync(guild.Id, alice, new GuildUserProperties("bogus") { Nickname = "Other" }, cancellationToken: Ct);
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.AddGuildUserAsync(guild.Id, alice, new GuildUserProperties("bogus") { Nickname = "Other" }, cancellationToken: Ct));
 
-        Assert.Null(added); // NetCord reads the empty 204 body as "was already a member"
-        Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests[0].StatusCode);
+        AssertError(exception, HttpStatusCode.Forbidden, 50025);
         Assert.Null(discord.State.FindMember(guild.Id, alice)!.Nick);
         Assert.Empty(Drain(subscription));
     }

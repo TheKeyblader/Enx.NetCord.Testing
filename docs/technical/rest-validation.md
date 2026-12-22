@@ -521,7 +521,7 @@ accès et corps ; enfin interception et opération d'état.
 | --- | --- | --- | --- |
 | `GET`, `PATCH /guilds/{guild_id}` | accès, puis corps | `PATCH` observé le 2026-12-10 : `{"name":""}` ⇒ 404 `10004`, guilde inconnue ou sans le bot ; `with_counts` du `GET` jugé en (1) : extrapolé d'UR-011 | UR-001 (9) |
 | `POST /guilds/{guild_id}/channels` | corps, puis accès | observé le 2026-12-10 : `{"name":""}` sur une guilde sans le bot ⇒ 400 `50035` (`BASE_TYPE_BAD_LENGTH` et `CHANNEL_NAME_INVALID` réunis) | UR-001 (9) |
-| `PATCH …/members/{user_id}` | préalable : utilisateur (`10013`) ; corps, puis accès | observé le 2026-12-10 (2ᵉ lancement), guilde sans le bot : utilisateur inexistant ⇒ 404 `10013` avant `10004` et avant la forme du corps ; `communication_disabled_until` invalide (date illisible, ou plus de 28 jours) ⇒ 400 `50035` avant `10004` ; la borne de 28 jours suppose PAR-REST-07A (plus bas) | UR-019 |
+| `PATCH …/members/{user_id}` | préalable : utilisateur (`10013`) ; corps, puis accès | observé le 2026-12-10 (2ᵉ lancement), guilde sans le bot : utilisateur inexistant ⇒ 404 `10013` avant `10004` et avant la forme du corps ; `communication_disabled_until` invalide (date illisible, ou plus de 28 jours) ⇒ 400 `50035` avant `10004` (les deux refus sont dans le validateur) | UR-019 |
 | `GET …/members/{user_id}` | préalable : utilisateur (`10013`) ; accès | observé le 2026-12-10 (2ᵉ lancement) : `10013` avant `10004` | UR-019 |
 | autres routes à corps d'une sous-ressource : `POST …/roles`, `…/bulk-ban`, `…/members-search` ; `PATCH …/channels`, `…/roles`, `…/roles/{role_id}`, `…/members/@me` ; `PUT …/members/{user_id}`, `…/bans/{user_id}` | corps, puis accès | extrapolé des deux routes observées (amendement 05I, point 4) | à confirmer (extension d'UR-001) |
 | routes sans corps d'une sous-ressource : les `GET`, les `DELETE`, `PUT` et `DELETE …/members/{user_id}/roles/{role_id}` | accès | l'ordre déclaré n'y change rien ; (1) avant l'accès : extrapolé des salons (E4, E7) | UR-011, UR-014 |
@@ -532,10 +532,8 @@ accès et corps ; enfin interception et opération d'état.
   pour un ID ou une query à la fois. Hypothèses : cette antériorité sous `/guilds/{guild_id}` ; « seul, avant
   le corps » et la réunion de plusieurs erreurs, pour les deux préfixes.
 - Timeout de `PATCH …/members/{user_id}` : les deux refus observés avant `10004` sont la date illisible
-  (6.b, 6.c) et la borne de 28 jours (6.a). Le fake juge aujourd'hui la borne dans l'état
-  (`UpdateGuildMember`), donc après l'accès : elle passe dans le validateur, qui lit l'instant par
-  `request.TimeProvider` (le contrôle d'état reste, pour le seed). C'est PAR-REST-07A, qui aligne déjà le code
-  et le message de cette borne.
+  (6.b, 6.c) et la borne de 28 jours (6.a), tous deux jugés par le validateur, donc avant tout accès à l'état
+  (`ReadTimeout` lit l'instant par `request.TimeProvider`).
 - Préalable : seules les deux routes observées en ont un. `DELETE …/members/{user_id}`, `PUT …/members/{user_id}`
   et `…/bans/{user_id}` cherchent l'utilisateur dans leur opération d'état, après l'accès, tant qu'une sonde ne
   dit pas autre chose (MP-UR019B). Le membre (`10007`) vient après l'accès, donc après la forme du corps :
@@ -637,10 +635,10 @@ l'état. Ces routes n'ont pas de portée de pipeline (E2). Les routes littérale
 | `GET …/members` | `limit` : entier de 1 à 1000, 1 par défaut (`NUMBER_TYPE_MIN`/`NUMBER_TYPE_MAX`) ; `after` : Snowflake | accès à la guilde |
 | `GET …/members/search` | `query` requis (`BASE_TYPE_REQUIRED`), 1 à 100 (`BASE_TYPE_BAD_LENGTH` « Must be between 1 and 100 in length. ») ; `limit` 1 à 1000, 1 par défaut | accès à la guilde |
 | `GET`, `DELETE …/members/{user_id}` | les deux ID | `ResolveMember` ; pour `DELETE`, ensuite `MissingPermissions` (voir plus bas) |
-| `PATCH …/members/{user_id}` | tableau ci-dessous | `ResolveMember`, `UnknownRole` (premier rôle fautif), `InvalidMemberTimeout`, `MissingPermissions` |
-| `PATCH …/members/@me` | `nick` ; `avatar`, `banner` (`GuildValidators.ReadImage`, `null` retire) ; `bio` 300 au plus, validé puis ignoré (un membre n'a pas de `bio`) | comme ci-dessus ; le membre est l'appelant (`request.Caller.UserId`) |
-| `PUT …/members/{user_id}` | `access_token` requis (`BASE_TYPE_REQUIRED`), 10240 au plus ; `nick`, `roles` (250 au plus), `mute`, `deaf`, `flags` vérifiés pour leur type | `IsGuildMember` : accès, `UserBanned`, puis 204 si déjà membre, sinon 403 `50025` (aucun jeton n'est valide) |
-| `PUT`, `DELETE …/members/{user_id}/roles/{role_id}` | les trois ID | `ResolveMember`, `InvalidRole` (`@everyone`), `UnknownRole` |
+| `PATCH …/members/{user_id}` | tableau ci-dessous | `ResolveMember`, `MissingPermissions` (timeout), `UserNotConnectedToVoice`, `UnknownChannel`, `CannotExecuteOnChannelType` |
+| `PATCH …/members/@me` | `nick` ; `avatar`, `banner` (`GuildValidators.ReadImage`, `null` retire) ; `bio` 300 au plus, validé puis ignoré (un membre n'a pas de `bio`) | `ResolveMember` ; le membre est l'appelant (`request.Caller.UserId`) |
+| `PUT …/members/{user_id}` | `access_token` requis (`BASE_TYPE_REQUIRED`), 10240 au plus ; `nick`, `roles` (250 au plus), `mute`, `deaf`, `flags` vérifiés pour leur type | `CheckGuildMemberAdd` : accès, `UserBanned` ; puis le handler répond 403 `50025` (aucun jeton n'est valide), membre existant compris |
+| `PUT`, `DELETE …/members/{user_id}/roles/{role_id}` | les trois ID | accès, `UnknownRole` (rôle inconnu, d'une autre guilde ou `@everyone`), puis `UnknownUser` / `UnknownMember` |
 
 Champs du `PATCH …/members/{user_id}` (tous facultatifs et nullables) :
 
@@ -648,9 +646,9 @@ Champs du `PATCH …/members/{user_id}` (tous facultatifs et nullables) :
 | --- | --- |
 | `nick` | chaîne (`BASE_TYPE_BAD_TYPE`), 32 au plus (`BASE_TYPE_MAX_LENGTH` « Must be 32 or fewer in length. ») ; `null` et `""` effacent le pseudo, absent ne change rien (NetCord écrit `""`, jamais `null`) |
 | `roles` | tableau d'au plus 350 Snowflakes uniques (`BASE_TYPE_MAX_LENGTH`, `BASE_TYPE_ARRAY_UNIQUE`) ; absent ou `null` = inchangé |
-| `mute`, `deaf` | booléens du corps |
-| `channel_id` | Snowflake, validé puis ignoré (l'état modélise les états vocaux, mais cette route ne les consulte pas encore : M1-REST-07C) |
-| `communication_disabled_until` | date-heure ISO 8601 (`DATE_TIME_TYPE_PARSE`), ou `null` pour lever le timeout ; autre type : `BASE_TYPE_BAD_TYPE` |
+| `mute`, `deaf` | booléens du corps ; `null` = inchangé |
+| `channel_id` | Snowflake (`NUMBER_TYPE_COERCE`) ; `null` déconnecte, absent ne change rien (NetCord n'écrit jamais `null`) |
+| `communication_disabled_until` | date-heure ISO 8601 (`DATE_TIME_TYPE_PARSE`), ou `null` pour lever le timeout ; autre type : `BASE_TYPE_BAD_TYPE` ; à plus de 28 jours de `request.TimeProvider` : `INVALID_COMMUNICATION_DISABLED_TIMESTAMP` « Invalid communication disabled timestamp » (observé, UR-019, 6.a ; 28 jours juste sont acceptés, hypothèse) |
 | `flags` | entier ≥ 0 |
 
 Refus d'état des membres :
@@ -659,14 +657,20 @@ Refus d'état des membres :
 | --- | --- |
 | `UnknownUser` | 404 `10013` : l'utilisateur n'existe pas dans le fake |
 | `UnknownMember` | 404 `10007` « Unknown Member » : l'utilisateur existe sans être membre |
-| `UnknownRole` | 404 `10011` « Unknown Role » : rôle inconnu **ou d'une autre guilde**, y compris dans `roles` d'un `PATCH` (hypothèse : un `50035` sur `roles.N` serait l'alternative) |
-| `InvalidRole` | 400 `50028` « Invalid Role » : `@everyone` donné ou retiré ; dans `roles`, `@everyone` est ignoré sans erreur |
-| `InvalidMemberTimeout` | 400 `50035`, `communication_disabled_until` : `GUILD_MEMBER_TIMEOUT_TOO_LONG` « A timeout cannot last more than 28 days. » (limite documentée, forme supposée) |
+| `UnknownRole` | 404 `10011` « Unknown Role », routes `…/roles/{role_id}` : rôle inconnu, d'une autre guilde ou `@everyone`. Le `roles` d'un `PATCH` ne la rend pas : l'ID inconnu est ignoré comme `@everyone` (observé, UR-019, 2.a, 3.b) |
+| `InvalidMemberTimeout` | la même réponse que le validateur (`DiscordError.InvalidMemberTimeout`) ; le validateur la précède, l'état la garde pour ses autres appelants |
+| `UserNotConnectedToVoice` | 400 `40032` « Target user is not connected to voice. » : `mute`, `deaf` ou `channel_id` (`null` compris) pour un membre qui n'est pas en vocal (observé pour `mute`, UR-019, 7) |
+| `UnknownChannel` | 404 `10003` : `channel_id` inconnu ou d'une autre guilde (hypothèse) |
+| `CannotExecuteOnChannelType` | 400 `50024` : `channel_id` d'un salon qui n'est ni vocal ni stage (hypothèse) |
 | `MissingPermissions` | 403 `50013` « Missing Permissions » : expulser le propriétaire (tout appelant) ou le bot lui-même (appelant `Bot` seulement) ; mettre en timeout le propriétaire ou un membre `ADMINISTRATOR` (tout appelant) ou le bot lui-même (appelant `Bot` seulement), **seulement** pour un timeout futur |
-| `UserBanned` | 403 `40007` « The user is banned from this guild » : `PUT …/members/{user_id}` d'un banni, contrôlé avant « déjà membre » |
+| `UserBanned` | 403 `40007` « The user is banned from this guild » : `PUT …/members/{user_id}` d'un banni, contrôlé avant le jeton (hypothèse) |
 
-L'ordre `10013` puis `10007`, `10011` pour `roles` et `50028` sont des hypothèses (UR-019) ; le timeout du bot par
-lui-même refusé en est une autre (UR-030).
+Observé (UR-019) : `10013` pour un utilisateur inexistant et `10007` pour un non-membre ; le rôle avant le membre sur
+`PUT …/roles/{role_id}` ; `@everyone` en `10011` sur cette route ; le jeton avant « déjà membre » ; les rôles
+inconnus et `@everyone` ignorés dans `roles` ; `40032` pour `mute`. Hypothèses : le `DELETE` d'un rôle suit le
+`PUT` ; un rôle d'une autre guilde vaut « inconnu » ; `10011` avant `10013` ; `deaf` (quelle que soit sa valeur) et
+`channel_id` suivent `mute` hors vocal ; `40032` vient après le membre, le timeout et `50013` ; les codes d'un salon
+refusé ; le timeout du bot par lui-même refusé (UR-030).
 
 ## Rôles de guilde
 
@@ -1143,8 +1147,7 @@ voient par REST que pour 5 → 0 ; la conversion 0 → 5 est couverte par les te
 | --- | --- |
 | PAR-ERR-03C | portée des 19 routes sous `/channels/{channel_id}/…` ; ordre de leurs refus d'après UR-011 et UR-014 : forme des ID du chemin et de la query (pas 2 bis a de [`rest-pipeline.md`](rest-pipeline.md), « Ordre de la portée », qu'elle introduit), puis salon, puis message, puis forme de l'emoji (E1, E3, E4, E7) ; routes de destinataires : les ID du chemin restent jugés avant l'accès, le corps du `PUT` passe après (« Salons privés », ordre du `PUT` à récrire) |
 | PAR-ERR-03D | portée des 27 routes sous `/guilds/{guild_id}` et son ordre : accès d'abord pour la guilde elle-même, corps d'abord pour ses sous-ressources (« Ordre de la portée sous `/guilds/{guild_id}` ») ; récrit le rang 3 d'« Ordre des refus d'une tentative » et E2 |
-| PAR-REST-07A | borne de 28 jours de `communication_disabled_until` jugée dans le validateur (`request.TimeProvider`), avec son code et son message observés (UR-019, 6.a) : elle précède ainsi l'accès |
-| PAR-REST-07A ou tâche détachée, après PAR-ERR-03D | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
+| PAR-REST-07B, après PAR-ERR-03D | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
 | MP-UR004E | scénario de sonde réaligné ; limites des observations de PAR-ERR-03H : deux conversions réunies, `BOOLEAN_TYPE_CONVERT` qui coupe, `"false"`/`"True"`/`"1"`/`"yes"`, liste de dix valeurs réunie avec la forme, bornes de l'énumération, `type` non numérique, chaînes `"-0"`/`" 0 "`/`"0_0"`/`"0.0"`, créations de 3, 6, 11, 21, autres champs `$ref` (`ReadChoice` à passer à `ReadEnumeration` seulement après observation), coupure à la création |
 | PAR-REST-02A | code de champ d'un parent donné à une catégorie, d'après UR-008 (lot A) |
 | M4-REST-10 | contrôles par `features` : `NEWS` (conversion et création du type 5), Community (type 13) |

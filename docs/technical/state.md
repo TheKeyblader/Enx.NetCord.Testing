@@ -1128,7 +1128,7 @@ Fichiers : `State/GuildSettings.cs` (`GuildSettings`, `GuildDetails`, `Change<T>
   d'une adhésion : toute opération de membre l'appelle sous le verrou, jamais `_members` directement. Ordre :
   `GuildAccess` (profil `Denied`), puis `UnknownUser` si l'utilisateur n'existe pas dans le fake, sinon
   `UnknownMember` s'il existe sans être membre. Les routes qui rendent un membre reçoivent un `MemberDetails`
-  (adhésion **et** utilisateur détachés). L'ordre `10013` puis `10007` est une hypothèse (UR-019).
+  (adhésion **et** utilisateur détachés). Les deux codes sont observés (UR-019).
 - **`AddMember(caller, AddMemberInput)`** : accès (profil `Denied`), `UnknownUser`, `UserBanned`,
   `MemberAlreadyExists`, premier rôle inconnu (`UnknownRole`, `@everyone` ignoré), administrateur avec un
   timeout (`MissingPermissions`), puis l'adhésion (`JoinedAt` donné en UTC, sinon l'horloge) et `MemberAdded`.
@@ -1136,19 +1136,29 @@ Fichiers : `State/GuildSettings.cs` (`GuildSettings`, `GuildDetails`, `Change<T>
   écriture communs avec `CreateUserAndMember` : « Rôles, pseudo et timeout d'un membre ».
 - **`UpdateGuildMember(caller, UpdateMemberInput)`** sert `PATCH …/members/{user_id}` **et**
   `PATCH …/members/@me` : le validateur de `@me` met `request.Caller.UserId` dans l'entrée. Tout est vérifié
-  avant la première écriture, dans cet ordre : `ResolveMember` ; les rôles, dans l'ordre reçu (le **premier**
-  inconnu, ou d'une autre guilde, est `UnknownRole` ; `@everyone` est ignoré et les doublons écartés) ; le
-  timeout, **seulement s'il est dans le futur** (un `TimeoutDuration` est d'abord converti en instant) : au-delà
-  de `MaxMemberTimeoutDays` (28) `InvalidMemberTimeout`, puis le propriétaire et un membre `ADMINISTRATOR`
-  (`IsOwnerOrAdministrator`), et le bot lui-même pour l'appelant `Bot`, en `MissingPermissions`. Un timeout à
-  effacer ou déjà passé n'est donc jamais refusé.
+  avant la première écriture, dans cet ordre : `ResolveMember` ; les rôles, dans l'ordre reçu (`@everyone` est
+  ignoré et les doublons écartés ; un rôle inconnu ou d'une autre guilde est ignoré pour l'appelant `Bot`, et
+  `UnknownRole` pour `Fixture`, « Rôles, pseudo et timeout d'un membre ») ; le timeout, **seulement s'il est dans
+  le futur** (un `TimeoutDuration` est d'abord converti en instant) : au-delà de `MaxMemberTimeoutDays` (28,
+  `IsTimeoutTooFar`, que le validateur de la route appelle aussi) `InvalidMemberTimeout`, puis le propriétaire et
+  un membre `ADMINISTRATOR` (`IsOwnerOrAdministrator`), et le bot lui-même pour l'appelant `Bot`, en
+  `MissingPermissions` (un timeout à effacer ou déjà passé n'est donc jamais refusé) ; la voix : membre absent de
+  `_voiceStates` avec `ChannelId` renseigné (tout appelant) ou `Mute`/`Deaf` renseigné (appelant `Bot` seulement,
+  le seed pouvant mettre en scène un membre rendu muet plus tôt) ⇒ `UserNotConnectedToVoice` ; enfin le salon de
+  destination (`ResolveVoiceChannelUnderLock`, partagé avec `SetVoiceState`).
 - Les valeurs sont écrites champ par champ (pseudo, `""` ou `null` = effacé ; rôles ; `mute` ; `deaf` ;
-  timeout ; `flags` ; avatar et bannière), et **un seul `MemberUpdated`** est publié si au moins une valeur
-  **change** ; la liste de rôles se compare comme un **ensemble**. Une mise à jour qui ne change rien ne publie
-  rien et rend le membre.
-- **`AddMemberRole` / `RemoveMemberRole`** (`PUT`/`DELETE …/members/{user_id}/roles/{role_id}`) : `ResolveMember`,
-  `@everyone` ⇒ `InvalidRole`, rôle inconnu ou d'une autre guilde ⇒ `UnknownRole` ; idempotents (le membre a déjà
+  timeout ; `flags` ; avatar et bannière), et **un seul `MemberUpdated`** est publié si au moins une valeur du
+  membre **change** ; la liste de rôles se compare comme un **ensemble**. Vient ensuite la voix : `ChannelId` à
+  `null` ⇒ `EndVoiceStateUnderLock` ; un autre salon ⇒ `MoveVoiceState` (session et `self_*` gardés, `Suppress`
+  recalculé) ; **un seul `VoiceStateUpdated`**, après le `MemberUpdated`, si le salon, `Mute` ou `Deaf` change
+  pour un membre en vocal. Un déplacement seul ne publie pas de `MemberUpdated`. Ordre et absence : hypothèses.
+  Une mise à jour qui ne change rien ne publie rien et rend le membre.
+- **`AddMemberRole` / `RemoveMemberRole`** (`PUT`/`DELETE …/members/{user_id}/roles/{role_id}`,
+  `ChangeMemberRole`) : `ResolveRole` (accès, puis `UnknownRole` pour un rôle inconnu ou d'une autre guilde),
+  `@everyone` ⇒ `UnknownRole`, puis `ResolveMember` (observé pour le `PUT`, UR-019) ; idempotents (le membre a déjà
   le rôle, ou ne l'a pas : `false`, aucun fait) ; sinon un `MemberUpdated`.
+- **`CheckGuildMemberAdd(caller, guildId, userId)`** (`PUT …/members/{user_id}`) : accès (profil `Denied`) puis
+  `UserBanned` ; « déjà membre » n'est pas lu, le handler répondant `50025` avant (UR-019).
 - **`RemoveGuildMember(caller, guildId, userId)`** (l'expulsion, et le retrait du seed) : accès, puis le
   membre (`UnknownUser` si l'utilisateur est inconnu, `UnknownMember` s'il est connu sans être membre) ;
   puis `MissingPermissions` pour le propriétaire (**tout** appelant) et pour le bot lui-même
@@ -1328,16 +1338,17 @@ et le seed (`SeededGuild.Role`) ; `ListGuildRoles` sert la route de liste. Les r
   Rend `true` et publie un `VoiceStateUpdated` seulement si quelque chose change, session comprise. Changer de
   salon recalcule `Suppress` (vrai dans un stage). Ni `CONNECT` ni la limite d'utilisateurs (M4-REST-05).
   Appelée par l'op 4 pour le bot ; `UserId` et `SessionId` sont des paramètres pour servir aussi un tiers.
+- **`PATCH` d'un membre** : `UpdateGuildMember` lit `_voiceStates`, déplace ou termine l'état vocal et publie
+  `VoiceStateUpdated` quand `Mute` ou `Deaf` change en vocal (« Adhésion et retrait d'un membre »). Ni
+  `MOVE_MEMBERS`, ni `CONNECT`, ni limite d'utilisateurs (M4-REST-05).
 - **Fin.** Un état vocal ne survit ni à l'adhésion, ni au salon, ni à la session. `EndVoiceStateUnderLock`
   le retire et publie le fait avec `ChannelId` nul : **avant** `MemberRemoved` (`LeaveGuild`,
   `RemoveGuildMember`, `ApplyBan`), dont l'adhésion est nommée par le fait ; **après** `ChannelDeleted`
   (`EndVoiceStatesOfChannelUnderLock`), par ID d'utilisateur croissant ; `EndVoiceStatesOfSession(sessionId)`
   quand la Gateway termine une session. Toute nouvelle opération qui retire une adhésion ou un salon doit
   l'appeler. Ordres et fin avec la session : hypothèses, UR-144.
-- **Branchements prévus.** M1-REST-07C (`channel_id`, `mute`, `deaf` d'un `PATCH` de membre) : présence dans
-  `_voiceStates` pour `40032`, `SetVoiceState` ou départ pour `channel_id`, et un `VoiceStateUpdated` quand
-  `Mute` ou `Deaf` change en vocal, que `UpdateGuildMember` ne publie pas encore. Routes
-  `/guilds/{guild_id}/voice-states` : lecture de `_voiceStates`, `10065` si le membre n'y est pas.
+- **Branchements prévus.** Routes `/guilds/{guild_id}/voice-states` : lecture de `_voiceStates`, `10065` si le
+  membre n'y est pas.
 
 `FindGuildMembers(caller, guildId, userIds)` (`FakeDiscordState.MemberRequests.cs`) sert l'op 8 par
 `user_ids` : membres par ID croissant (`MembersById.Found`) et IDs non membres dans l'ordre reçu (`NotFound`),
@@ -1346,7 +1357,7 @@ en une lecture.
 ### Bans
 
 Un ban est une ligne de `_bans` (clé `(guildId, userId)`) qui survit à l'adhésion : un banni n'est jamais
-membre (`AddMember` et `IsGuildMember` refusent avec `UserBanned`), ce que l'état tient pour tout appelant.
+membre (`AddMember` et `CheckGuildMemberAdd` refusent avec `UserBanned`), ce que l'état tient pour tout appelant.
 
 - **`BanGuildUser(caller, BanUserInput(GuildId, UserId, Reason, DeleteMessageSeconds))`** : accès, utilisateur
   inconnu (`UnknownUser`), le bot ou le propriétaire (`MissingPermissions`), puis `ApplyBan`. Tout utilisateur
@@ -2259,8 +2270,8 @@ Deux règles dépendent de l'appelant :
    membre `ADMINISTRATOR` (`IsOwnerOrAdministrator`, règle documentée de la cible). Pour l'appelant **`Bot` seulement** :
    le bot lui-même (règle de la route, hypothèse d'UR-030), testé au point d'appel. Le ban et le `bulk-ban` gardent
    `IsProtectedMember`.
-2. **Un rôle inconnu est `UnknownRole` pour `Fixture`**, quoi que la route devienne : PAR-REST-07A (UR-019) doit faire
-   ignorer l'ID inconnu au `PATCH` du bot (200) en gardant sa règle sur l'appelant ;
+2. **Un rôle inconnu est `UnknownRole` pour `Fixture`**, alors que le `PATCH` du bot l'ignore (200, observé, UR-019) :
+   nommer un rôle absent est une erreur du test ;
    `UpdateGuildMember_UnknownRoleForTheFixtureCaller_FailsWithUnknownRole` (`State/MemberUpdateStateTests`) la fixe.
 
 **Un** `MemberUpdated` si la valeur change, rien sinon. Les rôles se comparent comme un ensemble (les réordonner ne
@@ -2340,8 +2351,9 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | `last_pin_timestamp` recalculé à la suppression d'un message épinglé, sans `ChannelPinsUpdated` | hypothèse (l'absence de l'event est observée) | UR-143 |
 | `pinned_at` tronqué à la seconde et strictement croissant par salon | décision (pagination de NetCord) | UR-018 |
 | group DM : objet, limites, `PATCH`, `DELETE`, routes de destinataires, intent des `CHANNEL_*` | hypothèse | UR-022 |
-| membres : `10013` avant `10007` (`ResolveMember`), `10011` en 404 pour `roles` d'un `PATCH`, `@everyone` ignoré dans `roles`, `50028` | hypothèse | UR-019 |
-| rôles : statut 400 de `30005` et `@everyone` compté dans les 250, `50028` pour `@everyone`, aucun `MemberUpdated` à la suppression d'un rôle, `10011` du lot de positions contrôlé avant toute écriture | hypothèse | UR-024 |
+| membres : `10013` et `10007` (`ResolveMember`), rôle avant membre sur `PUT …/roles/{role_id}`, `@everyone` en `10011` sur cette route, rôles inconnus et `@everyone` ignorés dans `roles` d'un `PATCH`, `50025` avant « déjà membre », `40032` pour `mute` hors vocal, code du timeout à plus de 28 jours | observé le 2026-12-10 et le 2026-12-11 | UR-019 |
+| membres : `DELETE` d'un rôle comme le `PUT`, `10011` avant `10013`, rôle d'une autre guilde ignoré ; `deaf` et `channel_id` comme `mute` hors vocal et place de ce refus ; `10003` / `50024` d'un salon refusé ; ordre `MemberUpdated` puis `VoiceStateUpdated`, aucun `MemberUpdated` pour un déplacement seul | hypothèse | UR-019 et points à ouvrir (M1-REST-07C) |
+| rôles : statut 400 de `30005` et `@everyone` compté dans les 250, `50028` à la suppression ou au déplacement d'`@everyone`, aucun `MemberUpdated` à la suppression d'un rôle, `10011` du lot de positions contrôlé avant toute écriture | hypothèse | UR-024 |
 | commandes : statuts de `30032` et `30034`, fenêtre glissante de 24 h, `value` numérique d'un choix non compté dans les 8000, `PUT` refusé en entier | hypothèse | UR-048, UR-051 |
 | ordre descendant de `GET /users/@me/guilds` avec `before`, taille par défaut de `members-search` | hypothèse | UR-025, UR-028 |
 | décisions d'API du seed : salons, réactions, salons privés, ban, pin posé, retrait, pin par un tiers, propriétaire | décision | UR-006, UR-015, UR-018, UR-020, UR-021, UR-026, UR-029, UR-031, UR-032, UR-046, UR-047 |

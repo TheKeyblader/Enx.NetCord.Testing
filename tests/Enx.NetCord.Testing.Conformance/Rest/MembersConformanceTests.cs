@@ -1,5 +1,6 @@
 using System.Net;
 using Enx.NetCord.Testing.Conformance.Contract;
+using Enx.NetCord.Testing.State;
 using NetCord;
 using NetCord.Rest;
 using Xunit;
@@ -150,6 +151,9 @@ public sealed class MembersConformanceTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         var moderators = guild.Role("Moderators");
+        var lounge = guild.VoiceChannel("lounge").Id;
+        discord.State.SetVoiceState(StateCaller.Fixture, new SetVoiceStateInput(guild.Id, alice, lounge, SelfMute: false, SelfDeaf: false, "alice")).ValueOrThrow();
+        var other = guild.VoiceChannel("other").Id;
         using var rest = discord.CreateRestClient();
         var until = discord.State.Clock.GetUtcNow().AddDays(3);
 
@@ -162,6 +166,7 @@ public sealed class MembersConformanceTests
                 o.RoleIds = [moderators];
                 o.Muted = true;
                 o.Deafened = true;
+                o.ChannelId = other;
                 o.TimeOutUntil = until;
                 o.GuildFlags = GuildUserFlags.BypassesVerification;
             },
@@ -173,8 +178,8 @@ public sealed class MembersConformanceTests
 
     [Fact]
     [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
-    [Parity("10011")]
-    public async Task ModifyGuildUserAsync_UnknownRole_Returns10011WithTheDiscordErrorEnvelope()
+    [Parity("40032")]
+    public async Task ModifyGuildUserAsync_MuteOutOfVoice_Returns40032WithTheDiscordErrorEnvelope()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -182,9 +187,27 @@ public sealed class MembersConformanceTests
         using var rest = discord.CreateRestClient();
 
         var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildUserAsync(guild.Id, alice, o => o.RoleIds = [424242], cancellationToken: Ct));
+            () => rest.ModifyGuildUserAsync(guild.Id, alice, o => o.Muted = true, cancellationToken: Ct));
 
-        Assert.Equal((HttpStatusCode.NotFound, 10011), (exception.StatusCode, exception.Error!.Code));
+        Assert.Equal((HttpStatusCode.BadRequest, 40032), (exception.StatusCode, exception.Error!.Code));
+        ContractAssert.Conforms(discord, "PATCH /guilds/{guild_id}/members/{user_id}");
+    }
+
+    [Fact]
+    [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
+    [Parity("50035")]
+    public async Task ModifyGuildUserAsync_TimeoutMoreThan28DaysAway_Returns50035WithTheDiscordErrorEnvelope()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        using var rest = discord.CreateRestClient();
+        var until = discord.State.Clock.GetUtcNow().AddDays(29);
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.ModifyGuildUserAsync(guild.Id, alice, o => o.TimeOutUntil = until, cancellationToken: Ct));
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "PATCH /guilds/{guild_id}/members/{user_id}");
     }
 
@@ -261,8 +284,8 @@ public sealed class MembersConformanceTests
 
     [Fact]
     [Parity("DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}")]
-    [Parity("50028")]
-    public async Task RemoveGuildUserRoleAsync_RoleGivenThenTheEveryoneRole_ReturnsNoContentThen50028AndConforms()
+    [Parity("10011")]
+    public async Task RemoveGuildUserRoleAsync_RoleGivenThenTheEveryoneRole_ReturnsNoContentThen10011AndConforms()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -274,7 +297,7 @@ public sealed class MembersConformanceTests
         await rest.RemoveGuildUserRoleAsync(guild.Id, alice, moderators, cancellationToken: Ct);
         var exception = await Assert.ThrowsAsync<RestException>(() => rest.RemoveGuildUserRoleAsync(guild.Id, alice, guild.Id, cancellationToken: Ct));
 
-        Assert.Equal((HttpStatusCode.BadRequest, 50028), (exception.StatusCode, exception.Error!.Code));
+        Assert.Equal((HttpStatusCode.NotFound, 10011), (exception.StatusCode, exception.Error!.Code));
         Assert.Empty(discord.State.FindMember(guild.Id, alice)!.RoleIds);
         ContractAssert.Conforms(discord, "DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}");
     }

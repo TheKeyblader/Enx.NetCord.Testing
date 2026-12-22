@@ -136,7 +136,7 @@ public sealed class DiscordErrorTests
         Assert.DoesNotContain(nameof(DiscordError.CommandTooLarge), names);
 
         // Exact on purpose: a factory made internal (or a new one) changes the count and forces this number to be revisited.
-        Assert.Equal(49, names.Length);
+        Assert.Equal(50, names.Length);
     }
 
     [Fact]
@@ -483,8 +483,19 @@ public sealed class DiscordErrorTests
         Assert.Equal((HttpStatusCode.BadRequest, 50035), (error.Status, error.Code));
         using var json = JsonDocument.Parse(error.ToJson());
         Assert.Equal(
-            "GUILD_MEMBER_TIMEOUT_TOO_LONG",
+            "INVALID_COMMUNICATION_DISABLED_TIMESTAMP",
             json.RootElement.GetProperty("errors").GetProperty("communication_disabled_until").GetProperty("_errors")[0].GetProperty("code").GetString());
+    }
+
+    [Fact]
+    [Parity("40032")]
+    public void FromStateFailure_UserNotConnectedToVoice_MapsTo40032()
+    {
+        var error = DiscordError.FromStateFailure(new StateFailure(StateFailureKind.UserNotConnectedToVoice, 1));
+
+        Assert.Equal((HttpStatusCode.BadRequest, 40032, "Target user is not connected to voice."), (error.Status, error.Code, error.Message));
+        Assert.True(DiscordError.TryCreateSimple(HttpStatusCode.BadRequest, 40032, out var simple));
+        Assert.Equal(40032, simple.Code);
     }
 
     [Fact]
