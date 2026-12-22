@@ -1905,6 +1905,34 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : changement local à `FakeGatewayServer.Dispatch`, tests et XML docs.
 - **Réponse** : _(à remplir)_
 
+### UR-155 — `DispatchAsync` relance l'exception d'un handler : forme du signal (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-ADR-08C, [amendement 09D de l'ADR 0009](adr/0009-gateway-fake.md) (« Proposé »), suite de la réponse à UR-130 ; implémentation : M3-08C
+- **Concerne** : `InteractionRequest.DispatchAsync`, `FakeDiscordInteractions.WaitForAsync`, `CreateGatewayClient` / `CreateShardedGatewayClient`, `FakeDiscordServices.ExecuteAsync` et `ConnectGateway` (contrats publics) ; `interactions.md` `harness:gateway-dispatch` ; `docs/technical/interactions.md`, « À implémenter (M3-08C) »
+- **Hypothèse / décision** :
+  1. `DispatchAsync` relance l'exception telle quelle, comme `ExecuteAsync` et le harnais ; `InteractionResult` ne la porte pas (alternative : un membre `HandlerExceptions`, ou les deux).
+  2. Plusieurs exceptions pour une interaction (plusieurs handlers ou clients) ⇒ `AggregateException` (alternative : la première seulement).
+  3. Le résultat d'un dispatch qui lève n'est pas rendu et son ID n'est pas donné au test (alternative : une exception du fake qui porte l'ID et enveloppe l'originale, au prix d'`Assert.ThrowsAsync<MonException>`).
+  4. Une exception tardive est relancée par `WaitForAsync` de cette interaction, avant sa condition ; `GetResult` ne lève jamais ; sans attente, rien ne la signale (alternatives rejetées : `FlushAsync`, `DisposeAsync`).
+  5. Le journal du client est enveloppé : celui de l'appelant reçoit toujours chaque appel, sa configuration n'est pas modifiée.
+  6. Est aussi signalée l'exception du handler d'un event que le handler de l'interaction déclenche lui-même sur son client (`Close` après `client.CloseAsync()`).
+  7. Harnais Services connecté : son handler laisse sortir l'exception du module. Un `request.DispatchAsync` lancé par le test la relance donc (ou `WaitForAsync` si le module s'est suspendu) ; `bot.ExecuteAsync` la relance une seule fois. Le journal de la configuration de `ConnectGateway` la reçoit désormais au niveau `Error`. Un refus de routage du harnais ne sort que de `bot.ExecuteAsync`. L'exception du handler d'un autre client du test sort aussi de `bot.ExecuteAsync`.
+- **Si différent** : réviser l'amendement 09D avant M3-08C.
+- **Réponse** : _(à remplir)_ — si validé tel quel : M3-ADR-09D-ACC passe 09D à « Accepté ».
+
+### UR-156 — Signaler aussi l'exception d'un handler d'un autre event (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-ADR-08C, amendement 09D
+- **Concerne** : `discord.Gateway.FlushAsync`, handlers `MessageCreate`, `GuildUserAdd`… ; guide 03
+- **Hypothèse / décision** : non étendu. Un handler de `MESSAGE_CREATE` qui lève reste muet pour le
+  test (NetCord le journalise). Le mécanisme de 09D le permettrait, mais `FlushAsync` n'a pas de
+  sujet : il faudrait décider quel appel lève, et quoi faire d'une exception tardive.
+- **Si différent** : nouvel amendement de l'ADR 0009 (`FlushAsync` relance les exceptions des
+  handlers des dispatchs qu'il a attendus), puis implémentation dans `Gateway/`.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
