@@ -951,8 +951,8 @@ où le fake peut la voir. `FakeGatewayLogger(inner, context, provider)`, un par 
   échoue si NetCord ne journalise plus dans le flot de la frame. Non vus : un travail lancé sans être attendu, un flot coupé
   par `ExecutionContext.SuppressFlow()`.
 
-`DispatchAsync` et `WaitForAsync` ne relancent pas encore ces exceptions : à implémenter (M3-08C, partie Interactions ;
-[`interactions.md`](interactions.md)).
+`DispatchAsync` relance ces exceptions, `WaitForAsync` les tardives : [`interactions.md`](interactions.md), « Exceptions des
+handlers ».
 
 ## Écarts entre le code et l'ADR 0009
 
