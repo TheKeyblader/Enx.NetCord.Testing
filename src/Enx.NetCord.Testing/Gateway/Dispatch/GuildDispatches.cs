@@ -26,7 +26,10 @@ internal static class GuildDispatches
     /// <summary>The event name of a guild the bot left or was removed from.</summary>
     public const string GuildDelete = "GUILD_DELETE";
 
-    /// <summary>The member count above which even a session with <c>GUILD_PRESENCES</c> receives only the bot (<c>gateway-events.mdx</c>: 75k).</summary>
+    /// <summary>
+    /// The member count above which even a session with <c>GUILD_PRESENCES</c> receives only the bot and the members in voice
+    /// (<c>gateway-events.mdx</c>: 75k).
+    /// </summary>
     public const int MaxMembersWithPresences = 75_000;
 
     /// <summary>Creates the <c>GUILD_CREATE</c> of a complete guild, shaped for each session.</summary>

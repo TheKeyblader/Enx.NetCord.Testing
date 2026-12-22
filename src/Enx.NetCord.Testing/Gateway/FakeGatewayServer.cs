@@ -24,7 +24,8 @@ namespace Enx.NetCord.Testing.Gateway;
 /// </para>
 /// <para>
 /// The pump reads facts under the lock, from the background task woken by the channel, from IDENTIFY, RESUME and the test
-/// commands before they touch a session, and from <c>FlushAsync</c>. It translates facts with <see cref="GatewayDispatches"/> (M3-02: the
+/// commands before they touch a session, from opcode 8 before its answer and opcode 4 after its effect, from
+/// <c>EnsureInteractionReceiver</c> and from <c>FlushAsync</c>. It translates facts with <see cref="GatewayDispatches"/> (M3-02: the
 /// arrival of the bot in a guild) and keeps the bot's guild set up to date with every fact read.
 /// </para>
 /// </remarks>
@@ -457,13 +458,14 @@ internal sealed class FakeGatewayServer
     /// </summary>
     private void Identify(FakeWebSocketConnection connection, JsonElement data)
     {
+        // 1. Not an object. The numbers are those of docs/technical/gateway.md, « IDENTIFY ».
         if (data.ValueKind != JsonValueKind.Object)
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
             return;
         }
 
-        // 1. Shard: [shard_id, num_shards], [0, 1] when absent. Malformed or out of range, the same close.
+        // 2. Shard: [shard_id, num_shards], [0, 1] when absent. Malformed or out of range, the same close.
         var (shardId, shardCount, shardSent) = (0, 1, false);
         if (data.TryGetMember("shard", out var shard) && shard.ValueKind != JsonValueKind.Null)
         {
@@ -482,7 +484,7 @@ internal sealed class FakeGatewayServer
             shardSent = true;
         }
 
-        // 2. A token that is not a string: Invalid Session, and the connection stays open (observed for a number, UR-039; extended to an absent
+        // 3. A token that is not a string: Invalid Session, and the connection stays open (observed for a number, UR-039; extended to an absent
         // or null one, UR-095). A string that cannot be read is a wrong token.
         if (!data.TryGetMember("token", out var token) || token.ValueKind != JsonValueKind.String)
         {
@@ -490,14 +492,14 @@ internal sealed class FakeGatewayServer
             return;
         }
 
-        // 3. Wrong token.
+        // 4. Wrong token.
         if (!IsBotToken(token.GetStringOrNull()))
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.AuthenticationFailed);
             return;
         }
 
-        // 4. Intents: required since v8 (absent ⇒ 4013, observed, UR-039), and only documented bits.
+        // 5. Intents: required since v8 (absent ⇒ 4013, observed, UR-039), and only documented bits.
         if (!data.TryGetMember("intents", out var intentsElement) || intentsElement.ValueKind == JsonValueKind.Null)
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.InvalidIntents);
@@ -518,14 +520,14 @@ internal sealed class FakeGatewayServer
 
         var intents = (GatewayIntents)intentBits;
 
-        // 5. Privileged intents enabled for the application.
+        // 6. Privileged intents enabled for the application.
         if ((intents & GatewayIntentRules.Privileged & ~_enabledPrivilegedIntents) != 0)
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.DisallowedIntents);
             return;
         }
 
-        // presence: the d of opcode 3, checked and without effect like it (hypothesis, UR-144).
+        // 7. presence: the d of opcode 3, checked and without effect like it (hypothesis, UR-144).
         if (data.TryGetValue("presence", out var presence) && !PresenceUpdateRequest.IsValid(presence))
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
@@ -547,7 +549,7 @@ internal sealed class FakeGatewayServer
             .Where(g => FakeGatewaySession.IsOnShard(g.Guild.Id, shardId, shardCount))
             .ToList();
 
-        // 6. Too many guilds on this shard.
+        // 8. Too many guilds on this shard.
         if (guilds.Count > MaxGuildsPerShard)
         {
             CloseUnderLock(connection, (int)DiscordGatewayCloseCode.ShardingRequired);

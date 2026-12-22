@@ -862,7 +862,7 @@ de l'ADR 0004.
 | --- | --- | --- |
 | `GuildCreated` → `GUILD_CREATE` | « `GuildCreated` aussi » ; la consigne de M3-02 le disait « sans projection » | `GuildCreated` porte une `Projection` (non nulle si et seulement si le bot rejoint dans le même commit), pour que la forme reste unique et que la traduction ne relise pas l'état ; aucun `BotJoinedGuild` n'est publié dans ce cas, le nombre de faits de `CreateGuild` ne change pas |
 | Mise en forme par session | « mise en forme propre à la session (`MESSAGE_CONTENT`) » | introduite dès M3-02 pour `large` et `members` de `GUILD_CREATE` (`GatewayDispatch.Shape`) ; `MESSAGE_CONTENT` passe par la même (M3-04) |
-| `members` et propriétaire | amendement 04D § 4 de l'ADR 0004 : `GUILD_CREATE` compte le propriétaire dans `member_count` **et** `members` | `member_count` le compte toujours ; `members` ne le liste qu'avec `GUILD_PRESENCES` (sans cet intent, le bot seul : observé, UR-002 ; à confirmer avec l'intent, UR-084) |
+| `members` et propriétaire | amendement 04D § 4 de l'ADR 0004 : `GUILD_CREATE` compte le propriétaire dans `member_count` **et** `members` | `member_count` le compte toujours ; `members` ne le liste qu'avec `GUILD_PRESENCES` (sans cet intent, le bot, observé, UR-002, et les membres en vocal, documenté ; à confirmer avec l'intent, UR-084) |
 
 ## Hypothèses et observations
 
@@ -968,8 +968,9 @@ reconnexions en série et imbriquées, `BeginReconnect`/`EndReconnect` pas à pa
 shards, `num_shards` différents en même temps, deux sessions sur un shard, `ShardRange`, aucun
 `GET /gateway/bot` ; les routes : `../Rest/Gateway/GatewayRoutesTests`), `GuildCreateTests` (initiaux, forme brute
 observée, arrivée du bot, intents, `GUILD_PRESENCES` et `large_threshold`, rejeu, shards),
-`RequestGuildMembersTests` (op 8 : morceaux, bornes, intents, shards, deux sessions, rejeu, forme brute, `d` mal formé),
-`VoiceStateDispatchTests` (op 4 du bot, fin de l'état vocal, `JoinVoiceChannelAsync`), `VoiceStateThirdPartyTests` (tiers en
+`RequestGuildMembersTests` (op 8 : morceaux, bornes, intents, shards, deux sessions, rejeu, fait committé juste avant, forme
+brute, `d` mal formé), `VoiceStateDispatchTests` (op 4 du bot, fin de l'état vocal, session périmée remplacée ou invalidée,
+`JoinVoiceChannelAsync`), `VoiceStateThirdPartyTests` (tiers en
 vocal par l'opération d'état, refus, `members` de `GUILD_CREATE`), `PresenceUpdateTests` (op 3, `presence` d'`IDENTIFY`,
 op 31 et 43 ignorés),
 `ChannelDispatchTests` (salons de guilde et cache NetCord, catégorie supprimée, group DM brut, DM 1:1 et

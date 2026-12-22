@@ -274,6 +274,36 @@ public sealed class RequestGuildMembersTests
         Assert.Equal("lost", Assert.Single(chunks).Nonce);
     }
 
+    [Fact, Parity("op 8"), Parity("GUILD_MEMBERS_CHUNK"), Parity("GUILD_MEMBER_ADD")]
+    public async Task RequestGuildMembers_MemberAddedJustBefore_DispatchesTheMemberFirst()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var connection = await IdentifyRawAsync(discord, MemberIntents);
+
+        // Holding the Gateway lock keeps the background pump away: only the request itself can dispatch the arrival before its answer.
+        ulong alice;
+        ValueTask sent;
+        lock (discord.GatewayServer.Gate)
+        {
+            alice = guild.Member("alice");
+            sent = SendAsync(connection, $$"""{"guild_id":"{{guild.Id}}","query":"","limit":0}""");
+        }
+
+        await sent;
+        var events = new List<string?>();
+        JsonElement last = default;
+        while (events is not [.., "GUILD_MEMBERS_CHUNK"])
+        {
+            using var frame = await GatewayTestSupport.ReceiveAsync(connection);
+            last = frame!.RootElement.Clone();
+            events.Add(last.GetProperty("t").GetString());
+        }
+
+        Assert.Equal([null, "READY", "GUILD_CREATE", "GUILD_MEMBER_ADD", "GUILD_MEMBERS_CHUNK"], events); // null: Hello
+        Assert.Contains(Id(alice), last.GetProperty("d").GetProperty("members").EnumerateArray().Select(m => m.GetProperty("user").GetProperty("id").GetString()));
+    }
+
     [Fact, Parity("GUILD_MEMBERS_CHUNK")]
     public async Task RequestGuildMembers_RawAnswer_HasTheDocumentedFields()
     {

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net.WebSockets;
 using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
 using NetCord.Gateway;
@@ -273,6 +274,52 @@ public sealed class VoiceStateDispatchTests
         Assert.Equal(stays ? 1 : 0, client.Cache.Guilds[guild.Id].VoiceStates.Count);
     }
 
+    [Fact, Parity("VOICE_STATE_UPDATE"), Parity("GUILD_CREATE")]
+    public async Task StartAsync_ReplacesTheDetachedSessionThatJoined_ReceivesTheVoiceStateThenItsEnd()
+    {
+        // Hypothesis: the stale session ends once the new one has its projection, so the new one sees both.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var lounge = guild.VoiceChannel("lounge");
+        using var client = await StartAsync(discord);
+        await client.UpdateVoiceStateAsync(new(guild.Id, lounge.Id), cancellationToken: Ct);
+        await client.CloseAsync((WebSocketCloseStatus)4000, cancellationToken: Ct); // detached: the bot stays in voice
+        await discord.Gateway.FlushAsync(Ct);
+        var stale = client.SessionId;
+        var events = ObserveGuildAndVoice(client);
+
+        await client.StartAsync(cancellationToken: Ct); // identifies instead of resuming
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.NotEqual(stale, client.SessionId);
+        Assert.Equal([$"guild {lounge.Id}", $"voice  {stale}"], events);
+        Assert.Empty(client.Cache.Guilds[guild.Id].VoiceStates);
+    }
+
+    [Fact, Parity("VOICE_STATE_UPDATE"), Parity("op 9")]
+    public async Task InvalidateSession_NotResumableWithTheBotInVoice_LeavesTheChannelBeforeTheNewSession()
+    {
+        // Hypothesis: the invalidated session ends at once, so the next GUILD_CREATE has no voice state.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var lounge = guild.VoiceChannel("lounge");
+        using var client = await StartAsync(discord);
+        using var listening = await StartAsync(discord);
+        var seen = Observe(listening);
+        await client.UpdateVoiceStateAsync(new(guild.Id, lounge.Id), cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+        var events = ObserveGuildAndVoice(client);
+
+        discord.Gateway.InvalidateSession(resumable: false, client);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal([lounge.Id, null], seen.Select(state => state.ChannelId));
+        Assert.Equal(["guild "], events);
+        Assert.Empty(client.Cache.Guilds[guild.Id].VoiceStates);
+    }
+
     [Fact, Parity("op 4"), Parity("VOICE_STATE_UPDATE")]
     public async Task JoinVoiceChannelAsync_NoVoiceServer_JoinsThenTimesOut()
     {
@@ -321,6 +368,21 @@ public sealed class VoiceStateDispatchTests
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
         return client;
+    }
+
+    /// <summary>Notes each guild with the channels of its voice states, and each voice state update with its channel and session, in order.</summary>
+    private static ConcurrentQueue<string> ObserveGuildAndVoice(GatewayClient client)
+    {
+        var events = new ConcurrentQueue<string>();
+        client.GuildCreate += args => Note($"guild {string.Join(',', args.Guild!.VoiceStates.Values.Select(state => state.ChannelId))}");
+        client.VoiceStateUpdate += state => Note($"voice {state.ChannelId} {state.SessionId}");
+        return events;
+
+        ValueTask Note(string text)
+        {
+            events.Enqueue(text);
+            return default;
+        }
     }
 
     private static ConcurrentQueue<VoiceState> Observe(GatewayClient client)
