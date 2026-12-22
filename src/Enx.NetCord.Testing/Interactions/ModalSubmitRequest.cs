@@ -196,6 +196,14 @@ public sealed class ModalSubmitRequest : InteractionRequest
         => Add(new ModalFieldInput(Field(customId), MessageComponents.Checkbox) { Checked = value });
 
     /// <inheritdoc />
+    internal override ChannelSnapshot? FindTargetChannel(FakeDiscordState state)
+    {
+        // A displayed modal is submitted in the channel of the interaction that opened it.
+        var channelId = _opened is { } opened ? state.FindInteraction(opened)?.ChannelId : _channel;
+        return channelId is { } id ? state.FindChannel(id) : null;
+    }
+
+    /// <inheritdoc />
     internal override InteractionCreation Create(FakeDiscordState state, InteractionDelivery delivery)
         => state.CreateModalSubmitInteraction(new CreateModalSubmitInput(
             _customId,

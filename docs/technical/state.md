@@ -121,7 +121,8 @@ correspondre à aucun event Discord. Une mutation sans effet n'en publie aucun.
   son adhésion par session, traduit l'arrivée en `GUILD_CREATE` et le départ en `GUILD_DELETE` puis
   `GUILD_MEMBER_REMOVE` du bot ([`gateway.md`](gateway.md)) ; les faits de salons, messages, réactions, pins,
   saisie et `UserUpdated` sont traduits depuis M3-03A, ceux de guilde, membres, rôles, bans et permissions de
-  commandes depuis M3-03B ; invitations (M3-03F), emojis et stickers (M3-03E) restent sans dispatch.
+  commandes depuis M3-03B, `InteractionCreated` de voie `Gateway` depuis M3-08 ; invitations (M3-03F),
+  emojis et stickers (M3-03E) restent sans dispatch.
 - **Contexte Gateway d'un fait.** Certains faits portent, en plus de leurs paramètres positionnels, une propriété
   `init` que l'état ne remplit qu'au moment de les mettre en file pour la Gateway (`WithGatewayContextUnderLock`,
   voir « Abonnement Gateway ») : `MessageCreated.Users` et `MessageEdited.Users` (`MessageUsers` : utilisateurs
@@ -247,7 +248,11 @@ Fichiers : `State/Interactions.cs`, `State/ComponentInteractions.cs`, `State/Mes
   (`ComponentInteractionData`) ou `ModalSubmit` (`ModalSubmitData`). Les trois voies de livraison
   projettent les mêmes octets depuis elle.
 - **`InteractionCreated`** porte la `Creation` et, dans `Snapshot.Delivery`, la voie
-  (`Direct`, `Gateway`, `Http`) ; la Gateway ne traduira que celle de sa voie (M3-08).
+  (`Direct`, `Gateway`, `Http`) ; la Gateway ne traduit que celle de sa voie, en `INTERACTION_CREATE`
+  ([`gateway.md`](gateway.md), « Interactions »).
+- **`FindInteractionMessageChannel(messageId)`** : le salon d'un message, éphémères compris (`null` si le message
+  ou son salon n'existe pas), sans contrôle d'accès. Il donne la guilde d'un clic ou d'une commande de message
+  **avant** la création, pour vérifier qu'une session Gateway la recevrait ; interdit à `Rest/`.
 
 ### Horloge et délais
 

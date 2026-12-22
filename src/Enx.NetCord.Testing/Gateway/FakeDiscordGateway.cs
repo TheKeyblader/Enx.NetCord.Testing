@@ -32,8 +32,12 @@ public sealed class FakeDiscordGateway
     /// suspends (<c>Task.Delay</c>, <c>Task.Run</c>, I/O) continues afterwards: wait for its own signal.
     /// </para>
     /// <para>
-    /// Do not call it from a gateway handler: NetCord waits for the handler and the barrier waits for NetCord. Always pass the
-    /// test's cancellation token: without it, a Gateway that never settles blocks the test with no diagnostic.
+    /// Do not call it from a gateway handler: blocking on it (<c>.Result</c>, <c>.Wait()</c>) before the handler first suspends never
+    /// returns, unless the token is canceled, since NetCord runs that part of the handler in its read loop and reads nothing more
+    /// meanwhile; awaiting it does not hang, but suspends the handler, which a barrier in progress then no longer waits for.
+    /// </para>
+    /// <para>
+    /// Always pass the test's cancellation token: without it, a Gateway that never settles blocks the test with no diagnostic.
     /// </para>
     /// </remarks>
     /// <param name="cancellationToken">The test's cancellation token.</param>
@@ -47,7 +51,10 @@ public sealed class FakeDiscordGateway
     public Task FlushAsync(CancellationToken cancellationToken = default) => _server.FlushAsync(cancellationToken);
 
     /// <summary>Waits for the Gateway to be idle, then verifies that the client has a ready session on this fake.</summary>
-    /// <remarks>Call it once after <c>StartAsync</c>: a refused IDENTIFY fails here, with its close code.</remarks>
+    /// <remarks>
+    /// Call it once after <c>StartAsync</c>: a refused IDENTIFY fails here, with its close code. Calling it from a gateway handler is not
+    /// supported, for the reasons given by <see cref="FlushAsync"/>.
+    /// </remarks>
     /// <param name="client">A client created by <see cref="FakeDiscord.CreateGatewayClient"/>, or a shard of a sharded client of this fake.</param>
     /// <param name="cancellationToken">The test's cancellation token.</param>
     /// <returns>A task that completes when the client is ready.</returns>
@@ -72,6 +79,7 @@ public sealed class FakeDiscordGateway
     }
 
     /// <summary>Waits for the Gateway to be idle, then verifies that every shard has a ready session on this fake.</summary>
+    /// <remarks>Calling it from a gateway handler is not supported, for the reasons given by <see cref="FlushAsync"/>.</remarks>
     /// <param name="client">A client created by <see cref="FakeDiscord.CreateShardedGatewayClient"/>.</param>
     /// <param name="cancellationToken">The test's cancellation token.</param>
     /// <returns>A task that completes when every shard is ready.</returns>

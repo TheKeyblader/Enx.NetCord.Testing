@@ -634,7 +634,8 @@ internal sealed class FakeGatewayServer
         // 3. Per session: bound, membership, shard, intents (EventIntents), then the session's shape of d (GUILD_PRESENCES, MESSAGE_CONTENT).
         foreach (var dispatch in dispatches)
         {
-            var member = dispatch.GuildId is not { } guildId
+            var member = dispatch.IgnoresMembership
+                || dispatch.GuildId is not { } guildId
                 || (guildId == membershipGuild ? wasMember || isMember : _botGuilds.Contains(guildId));
             if (!member)
             {
@@ -802,6 +803,54 @@ internal sealed class FakeGatewayServer
         lock (Gate)
         {
             return sessionId is not null && _sessions.TryGetValue(sessionId, out var session) && session.IsReady;
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a ready session would receive an interaction now, before it is committed (ADR 0009, § 11): a session that is neither ended nor
+    /// detached, on the shard of the guild (shard 0 without guild). No intent and no membership matter.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// « Ready » is what <see cref="IsSessionReady"/> tells <c>WaitForReadyAsync</c>, seen from the fake: true once IDENTIFY is accepted, even if
+    /// the client has not read READY yet (the dispatch follows it in the queue), and false from the instant a close is queued, before the client
+    /// reads it. The facts already committed are pumped first, so a Gateway that stopped is reported here rather than after the commit.
+    /// </para>
+    /// <para>
+    /// The answer holds only under the Gateway lock, released on return: a session may still be lost before the commit that follows. The
+    /// interaction then exists without being received, unless its detached session is resumed (the dispatch is retained and replayed).
+    /// </para>
+    /// </remarks>
+    /// <param name="guildId">The guild of the interaction, or <see langword="null"/> in a DM or a group DM.</param>
+    /// <exception cref="InvalidOperationException">No ready session covers the shard; or translating a change failed earlier.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public void EnsureInteractionReceiver(ulong? guildId)
+    {
+        lock (Gate)
+        {
+            ThrowIfDisposedUnderLock();
+            PumpUnderLock();
+            SignalUnderLock();
+            ThrowIfPumpFailedUnderLock();
+
+            var ready = _sessions.Values.Where(session => session.IsReady).ToList();
+            if (ready.Exists(session => session.OwnsGuild(guildId)))
+            {
+                return;
+            }
+
+            const string Advice =
+                "Connect a client with CreateGatewayClient() (or CreateShardedGatewayClient()), call StartAsync and await "
+                + "discord.Gateway.WaitForReadyAsync(client) before dispatching the interaction.";
+            if (ready.Count == 0)
+            {
+                throw new InvalidOperationException($"No gateway client is ready to receive the interaction. {Advice}");
+            }
+
+            var target = guildId is { } id ? $"the shard of the guild {id}" : "shard 0, which receives the interactions of private channels";
+            var shards = string.Join(", ", ready.Select(session => $"{session.ShardId} of {session.ShardCount}").Distinct());
+            throw new InvalidOperationException(
+                $"No ready gateway client covers {target}: the ready shards are {shards}. {Advice}");
         }
     }
 

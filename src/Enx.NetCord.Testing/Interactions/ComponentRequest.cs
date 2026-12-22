@@ -33,6 +33,9 @@ internal sealed class ComponentRequest : InteractionRequest
         => "A component interaction is authorized by the installation of its message: WithUserInstall() does not apply. Call it on the request that created the message.";
 
     /// <inheritdoc />
+    internal override ChannelSnapshot? FindTargetChannel(FakeDiscordState state) => state.FindInteractionMessageChannel(_message);
+
+    /// <inheritdoc />
     internal override InteractionCreation Create(FakeDiscordState state, InteractionDelivery delivery)
         => state.CreateComponentInteraction(new CreateComponentInput(_customId, _componentType, _user, _message, _strings, _entities, Locale, delivery));
 }
