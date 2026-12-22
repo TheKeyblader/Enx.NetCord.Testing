@@ -619,10 +619,12 @@ public sealed class InteractionWebhookRouteTests
             cancellationToken: Ct);
         await rest.PinMessageAsync(channel.Id, pressed.Response!.Id, cancellationToken: Ct);
         Assert.NotNull(discord.State.FindChannel(channel.Id)?.LastPinTimestamp);
+        using var subscription = discord.State.SubscribeGateway();
 
         await interaction.DeleteResponseAsync(cancellationToken: Ct);
 
         Assert.Null(discord.State.FindChannel(channel.Id)?.LastPinTimestamp);
+        Assert.Empty(Drain(subscription).OfType<ChannelPinsUpdated>());
     }
 
     [Fact]

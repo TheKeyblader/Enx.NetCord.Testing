@@ -1692,8 +1692,9 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   quatre opérations qui retirent un message d'un salon qui reste (`DeleteMessage`, `BulkDeleteMessages`, la purge
   d'un ban, `DeleteInteractionWebhookMessage`) le recalculent sur les pins restants, `null` s'il n'en reste pas, sans
   `ChannelPinsUpdated`. Le dépin d'un message non épinglé ne publie donc jamais la date d'un pin disparu. L'absence
-  de `CHANNEL_PINS_UPDATE` à la suppression est observée (`MESSAGE_DELETE` seul) ; la valeur relue ensuite ne l'est
-  pas : hypothèse, à confirmer (UR-143).
+  de `CHANNEL_PINS_UPDATE` n'est observée que pour la suppression simple (`MESSAGE_DELETE` seul, UR-017 § 2) ; pour
+  les trois autres chemins, elle s'appuie sur la doc (« This is not sent when a pinned message is deleted »,
+  `gateway-events.mdx`). La valeur relue ensuite n'est pas observée : hypothèse, à confirmer (UR-143).
 
 ## Emojis et stickers
 
