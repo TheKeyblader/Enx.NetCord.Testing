@@ -308,3 +308,110 @@ async Task SeedGroupDMChannel_IsReadRenamedAndLeft()
 - Détail interne (modèle, opérations, invariants, refus REST, DTO) : [`docs/technical/state.md`](../technical/state.md),
   « Salons privés » ; [`docs/technical/rest-validation.md`](../technical/rest-validation.md), « Salons privés » ;
   [`docs/technical/rest-pipeline.md`](../technical/rest-pipeline.md), « Sérialisation des salons ».
+
+---
+
+## Amendement 14B — Salon privé sans le bot
+
+- **Statut** : Proposé
+- **Date** : 2026-12-22
+- **Tâche** : M2-13D, agent `architect` (implémentation : M2-13G)
+
+### Contexte
+
+L'invariant 2 veut le bot dans tout salon privé, et le § 3 écartait `withBot: false`. L'amendement 07D de
+l'[ADR 0007](0007-interaction-model.md) change ce jugement : `PRIVATE_CHANNEL` désigne les « Group DMs and DMs other than the app's
+bot user » (`receiving-and-responding.mdx`, `discord-api-docs` @ `f97af663`), et « Bots cannot have friends or be added to or join
+Group DMs » (`topics/oauth2.mdx`) : son lieu réel est un salon privé **sans** le bot. Le fake ne le joue que dans un group DM
+`gdm.join`, où les routes de salon répondent au bot : un handler qui y écrit par le salon passe au test et échoue en production.
+Le DM entre deux utilisateurs (type 1) n'y existe pas.
+
+### Options
+
+**A — Rien** : le group DM seedé, avec le défaut ci-dessus. **B — Une option de la requête** (salon synthétique) : ni message d'un
+participant, ni composant cliqué par l'autre partie, ni refus REST à observer. **C — Une surcharge `Seed.DMChannel(alice, bob)`** :
+`DMChannel(alice, 5001)`, aujourd'hui un `id`, changerait de sens sans erreur de compilation. **D — Le seed, sous des noms sans
+équivoque** : `Seed.DMChannelBetween(alice, bob)` et `Seed.GroupDMChannel(…, withBot: false)`, le mot de `Seed.Guild`.
+
+### Décision
+
+**Option D.** Deux lieux de plus dans le seed ; la même poignée `SeededDMChannel`, la même entité de salon.
+
+#### 1. Invariant 2 et seed
+
+- **Invariant 2, nouvel énoncé : la présence du bot est fixée à la création.** Un salon privé naît avec le bot (`POST
+  /users/@me/channels`, `Seed.DMChannel`, `Seed.GroupDMChannel`) ou sans lui (seed seulement) et n'en change jamais : le bot ne
+  rejoint pas un salon privé, et celui qu'il quitte sort toujours de l'état (§ 4, inchangé). Un salon sans le bot n'en sort pas.
+- **`Seed.DMChannelBetween(userId, otherUserId)`** ouvre le DM de deux utilisateurs, ou retrouve celui déjà ouvert, dans un ordre
+  comme dans l'autre : deux utilisateurs n'ont jamais deux DM. Il est **distinct du DM du bot** avec chacun d'eux, que
+  `Seed.DMChannel` et `POST /users/@me/channels` continuent seuls de rendre.
+- **`Seed.GroupDMChannel(recipients, withBot: false)`** crée un groupe de un à dix utilisateurs (dix participants, `30004`), dont
+  le **premier est propriétaire**, sans `application_id` ni `managed`. Il ne compte pas parmi les dix group DM du bot (invariant 4).
+- **Invariants 3 et 6.** Aucun destinataire n'est le bot ; `RecipientIds` garde son sens (les participants autres que le bot : ici,
+  tous). Seuls les participants écrivent, réagissent et épinglent : le seed y refuse le bot, qui **n'y est l'auteur que des
+  messages de ses interactions** (réponse, followups), comme sur Discord.
+- *Rejeté* : un propriétaire au choix, la fermeture du salon et le changement de ses destinataires par le seed (§ 3, inchangé) ;
+  faire entrer le bot après coup ; une poignée propre (mêmes membres) ; `WithUserInstall()` déduit du lieu (07D, § 1).
+
+#### 2. REST
+
+Toute route `/channels/{channel_id}…` (salon, messages, réactions, pins, saisie, destinataires) répond **403 `50001`** au bot pour un
+salon privé sans lui, sans rien écrire : la ligne « salon de guilde » du tableau de l'amendement 04B de
+l'[ADR 0004](0004-fake-discord-public-api.md), § 2 (observée, UR-001), étendue par hypothèse (UR-139). *Rejeté* : 404 `10003`, gardé
+pour un salon qui n'existe pas ; les docs ne tranchent pas, et corriger revient à changer une ligne. Les **routes à jeton** d'une
+interaction née dans ce salon répondent comme ailleurs (04B, § 2).
+
+#### 3. Interactions et Gateway
+
+Le tableau de 07D, § 1, gagne une ligne ; celle du group DM du bot ne change pas :
+
+| Lieu | Sans `WithUserInstall()` | Avec |
+| --- | --- | --- |
+| DM entre deux utilisateurs, group DM sans le bot | refus local | `{"1": invocateur}`, `context` 2 |
+
+- `WithUserInstall()` y est **obligatoire** : la clé `"0"` n'existe qu'en guilde et dans le DM du bot. L'invocateur est un
+  participant. Commandes et modal du test suivent 07D, § 2 (`integration_types` avec `1`, `contexts` avec `2`), sans commande de guilde.
+- Payload : `user`, sans `guild_id` ; `app_permissions` vaut ce que les docs donnent aux « (G)DMs with other users » (180224), DM
+  entre utilisateurs compris ; le salon partiel, de type 1 ou 3, liste dans `recipients` **tous** les participants (hypothèse, UR-139).
+- Composants et modals : 07D, § 3, tel quel ; tout participant clique, les clés sont celles du message. Cinq followups (07D, § 4).
+- **Gateway** : rien de ce salon n'atteint le bot (ni `CHANNEL_CREATE`, ni message, réaction, pin ou saisie ; la réponse publique
+  du bot non plus), sauf `INTERACTION_CREATE` (07D, § 4 ; shard 0) et un message éphémère (07B, § 2). `Interaction.Guild` vaut `null`.
+
+### API publique proposée
+
+```csharp
+// DiscordSeed; exceptions as DMChannel and GroupDMChannel, plus ArgumentException when both IDs name the same user.
+/// <summary>Opens the DM channel between two users, which the bot is not part of, or finds the one already open.</summary>
+/// <remarks>The bot neither reads this channel through REST nor receives its events: it only receives the interactions a user
+/// who installed the application invokes there (<c>WithUserInstall()</c>), and answers them through their token.</remarks>
+public SeededDMChannel DMChannelBetween(ulong userId, ulong otherUserId, ulong? id = null);
+
+/// <summary>Creates a group DM and returns its handle. With the bot, the bot owns it; without it, its first recipient does.</summary>
+/// <param name="recipients">Distinct users of this fake, other than the bot: one to nine with the bot, one to ten without it.</param>
+/// <param name="withBot">False for a group of users the bot is not part of, seen by the bot as <see cref="DMChannelBetween"/> is.</param>
+public SeededDMChannel GroupDMChannel(IEnumerable<ulong> recipients, string? name = null, ulong? id = null, bool withBot = true);
+```
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var (alice, bob) = (discord.Seed.User("alice"), discord.Seed.User("bob"));
+var dm = discord.Seed.DMChannelBetween(alice, bob);
+dm.Message("rock, paper?", bob);                                              // a participant writes; the bot would be refused
+using var rest = discord.CreateRestClient();
+var game = await discord.Interactions.SlashCommand("game", alice, dm.Id).WithUserInstall()
+    .ExecuteAsync(i => GameHandler.StartAsync((SlashCommandInteraction)i));   // i.Context is DMChannel; owners: {"1": alice}
+await discord.Interactions.Button("join", bob, game.Response!.Id)             // bob did not install the application
+    .ExecuteAsync(i => GameHandler.JoinAsync((ButtonInteraction)i));
+Assert.Equal(50001, (await Assert.ThrowsAsync<RestException>(() => rest.GetChannelAsync(dm.Id))).Error!.Code);
+```
+
+### Conséquences
+
+- Une méthode et un paramètre facultatif (compatible source), aucun type. État : un booléen par salon privé, une règle d'accès, et
+  les faits de ces salons tenus hors de la file de la Gateway ; rien ne change dans `Gateway/`. Sans ces deux appels, aucun
+  comportement livré ne change. Le group DM du bot reste : c'est lui que servent les routes de group DM.
+- Se lisent avec cet amendement : le § 3 (`withBot: false` rejeté), le § 4 (« Aucune règle d'accès nouvelle ») et « Conséquences ».
+- Parité : `field:dm-context`, `field:authorizing_integration_owners`, `field:app_permissions`, `field:channel`, notes de `50001`,
+  des routes de salon et de `membership-filter` ; aucune ligne promue. Consignes : [`state.md`](../technical/state.md) et
+  [`interactions.md`](../technical/interactions.md), « À implémenter (M2-13G) ». Tâche : M2-13G, un lot en deux parties
+  (rest-implementer, puis interactions-implementer). Points utilisateur : UR-138 (forme de l'API), UR-139 (test manuel).
