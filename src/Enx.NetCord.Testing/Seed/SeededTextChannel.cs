@@ -69,4 +69,65 @@ public sealed class SeededTextChannel
     /// </exception>
     public void Pin(ulong messageId, ulong userId)
         => SeedGuard.PinMessage(_fake, Id, messageId, userId);
+
+    /// <summary>Makes a user start typing in this channel, as a user other than the bot would (the bot types through REST).</summary>
+    /// <remarks>
+    /// Nothing is stored and nothing expires: every call publishes the same change as <c>POST /channels/{channel_id}/typing</c>,
+    /// with no REST request. A user who is not a member of the guild is accepted, as for a message.
+    /// </remarks>
+    /// <param name="userId">The ID of a user of this fake.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The channel or the user does not exist in this fake. Nothing is written.</exception>
+    public void Typing(ulong userId)
+        => SeedGuard.TriggerTyping(_fake, Id, userId);
+
+    /// <summary>Makes the author of a message replace its content, as a user other than the bot would (the bot edits its own messages through REST).</summary>
+    /// <remarks>
+    /// The state publishes the same change as <c>PATCH /channels/{channel_id}/messages/{message_id}</c>, with no REST request: the
+    /// edited timestamp is the clock's instant, the mentions are rebuilt from the content, and every call counts, even with an
+    /// unchanged content. Embeds, attachments, components, pins and reactions are kept. As for <see cref="Message"/>, the length
+    /// of the content is not limited.
+    /// </remarks>
+    /// <param name="messageId">The ID of a message of this channel.</param>
+    /// <param name="content">The new content.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The channel or the message does not exist in this fake (an ephemeral message included), the message would be left empty, or
+    /// it is a Components V2 message given a content. Nothing is written.
+    /// </exception>
+    public void EditMessage(ulong messageId, string content)
+        => SeedGuard.EditMessage(_fake, Id, messageId, content);
+
+    /// <summary>Deletes a message of this channel, as its author or a moderator other than the bot would.</summary>
+    /// <remarks>
+    /// The state publishes the same change as <c>DELETE /channels/{channel_id}/messages/{message_id}</c>, with no REST request. Its
+    /// ID is never reused.
+    /// </remarks>
+    /// <param name="messageId">The ID of a message of this channel.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The channel or the message does not exist in this fake (already deleted, or ephemeral), or the message is a system message
+    /// that cannot be deleted. Nothing is written.
+    /// </exception>
+    public void DeleteMessage(ulong messageId)
+        => SeedGuard.DeleteMessage(_fake, Id, messageId);
+
+    /// <summary>Removes the reaction a user added to a message: the counterpart of <see cref="Reaction"/>, with the same emoji syntax.</summary>
+    /// <remarks>
+    /// The state publishes the same change as <c>DELETE …/reactions/{emoji_name}/{user_id}</c>, with no REST request. Unlike the
+    /// route, the gesture needs a reaction to remove, so a second call throws. A normal and a super reaction are removed separately.
+    /// </remarks>
+    /// <param name="messageId">The ID of a message of this channel.</param>
+    /// <param name="emoji">A unicode emoji (<c>"👍"</c>) or a custom one written <c>name:id</c>; a custom emoji is identified by its ID.</param>
+    /// <param name="userId">The ID of the user whose reaction is removed.</param>
+    /// <param name="burst"><see langword="true"/> to remove the super reaction.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="emoji"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="emoji"/> is neither a unicode emoji nor <c>name:id</c>.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The channel or the message does not exist in this fake, or the user has no such reaction on the message. Nothing is written.
+    /// </exception>
+    public void RemoveReaction(ulong messageId, string emoji, ulong userId, bool burst = false)
+        => SeedGuard.RemoveReaction(_fake, Id, messageId, emoji, userId, burst);
 }
