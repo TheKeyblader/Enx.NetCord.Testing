@@ -84,6 +84,14 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
 - **Verrous** : verrou Gateway (`FakeGatewayServer.Gate`) **puis** verrou de l'état, jamais
   l'inverse. Sous `Gate` : ni `await`, ni appel à NetCord ou au test ; toute tâche complétée pour
   un tiers l'est avec `RunContinuationsAsynchronously`.
+- **Commande du client** (op 3, 4, 8…) : un `record` avec `Read(JsonElement)` dans `GatewayClientMessages.cs`, `null`
+  si le `d` est mal formé (le serveur ferme alors en 4001), puis un cas de `ProcessSessionCommand`. Lis les champs avec
+  `TryGetValue` (un `null` vaut une absence : NetCord écrit tous les champs), `TryGetSnowflake`, `TryGetFlag`, jamais un
+  `Get…` de `JsonElement`, qui lève dans l'envoi de NetCord. Teste `session.OwnsGuild(guildId)`, appelle l'état en
+  `StateCaller.Bot`, et ignore son refus.
+- **Réponse à une seule session** (`GUILD_MEMBERS_CHUNK`) : pas un fait. `PumpUnderLock()`, puis
+  `DispatchUnderLock(session, nom, d)`, qui numérote, conserve et met en file.
+- **Fin de session** : `EndSessionUnderLock(session)`, jamais `session.End()` seul, qui laisserait l'état vocal.
 - **Close codes** : `CloseUnderLock(connection, code)` seulement ; libellés, destin de la session
   et règle de reconnexion de NetCord sont dans `GatewayCloseCodes`.
 
@@ -204,6 +212,9 @@ Pièges et conventions de test :
   intent explicite, aucun `GUILD_MEMBER_*` d'un tiers n'arrive.
 - **Intents vides** : `GatewayIntents` n'a pas de `None` et `Intents = default` vaut `null`, donc les intents
   par défaut de NetCord ; une session sans aucun intent s'écrit `Intents = (GatewayIntents)0`.
+- **Vocal** : `client.UpdateVoiceStateAsync(new(guildId, channelId))`, jamais `JoinVoiceChannelAsync` sans `timeProvider`
+  virtuel : il attend un `VOICE_SERVER_UPDATE` que le fake n'envoie pas, 5 s réelles. Un tiers en vocal :
+  `discord.State.SetVoiceState(StateCaller.Fixture, …)` (`VoiceStateThirdPartyTests`), sans API publique.
 - **Départ du bot** : `LeaveGuildAsync` ou `guild.RemoveMember(discord.ApplicationId)` ⇒ `GUILD_DELETE` puis le
   `GUILD_MEMBER_REMOVE` du bot, puis plus rien de la guilde ; une guilde dont le bot est propriétaire est refusée
   (prendre le défaut du seed).

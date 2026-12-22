@@ -109,6 +109,7 @@ correspondre à aucun event Discord. Une mutation sans effet n'en publie aucun.
 | `ChannelRecipientRemoved` | retrait d'un destinataire autre que le bot d'un group DM |
 | `RoleCreated`, `RoleUpdated`, `RoleDeleted` | opérations de rôle ; les membres qui avaient le rôle le perdent dans le commit, sans `MemberUpdated` |
 | `MemberAdded`, `MemberUpdated`, `MemberRemoved` | ajout, modification, retrait ou départ (bot compris) d'un membre ; un ban d'un membre |
+| `VoiceStateUpdated` | arrivée, changement ou départ d'un salon vocal ou stage (voir « États vocaux ») |
 | `BanAdded`, `BanUpdated`, `BanRemoved` | bans (voir « Bans ») |
 | `MessageCreated`, `MessageEdited`, `MessageDeleted`, `MessagesBulkDeleted` | messages ; `MessageDeleted.IsEphemeral` distingue une réponse éphémère, dont le fait ne porte que des IDs |
 | `ChannelPinsUpdated` | pin, unpin, message créé épinglé |
@@ -171,8 +172,8 @@ dans [`gateway.md`](gateway.md) ; ce qui suit est le côté état.
 - **`GuildProjection`** (`State/GuildProjection.cs`) : forme unique d'une guilde complète pour `GUILD_CREATE`
   (ADR 0009, § 5) : `Details` (`GuildDetails` : guilde, rôles par ordre de création, `MemberCount` de tous les
   membres), `Channels` (par ID croissant, l'ordre de `ListGuildChannels`), `Members` (chaque adhésion avec son
-  utilisateur, `MemberDetails`, par ordre d'adhésion) et `BotMember` (celle du bot, dont le `joined_at` est celui
-  de la guilde). La Gateway choisit les membres qu'une session reçoit. Construite sous le verrou par
+  utilisateur, `MemberDetails`, par ordre d'adhésion), `BotMember` (celle du bot, dont le `joined_at` est celui
+  de la guilde) et `VoiceStates` (par ID d'utilisateur croissant). La Gateway choisit les membres qu'une session reçoit. Construite sous le verrou par
   `ProjectGuildUnderLock(guild, botId)` (`FakeDiscordState.Guilds.cs`), pour `BotGuilds`,
   `GuildCreated.Projection`, `BotJoinedGuild` et `ProjectInteractionGuild(guildId)`
   (`FakeDiscordState.Interactions.cs`, lecture seule, `null` si la guilde n'existe plus ou si le bot n'en est
@@ -727,6 +728,7 @@ de test de `NEWS` ailleurs, ni de champ `Features` à `GuildEntity`, avant cette
 - Catégorie : dans le même commit, chaque enfant, par ID croissant, perd son parent et publie un
   `ChannelUpdated` qui le porte après la mutation ; puis le `ChannelDeleted` de la catégorie. Les
   enfants gardent position et messages.
+- Les membres en vocal dans le salon le quittent, juste après le `ChannelDeleted` (« États vocaux »).
 - Les invitations du salon partent avec lui (`RemoveInvitesOfChannelUnderLock`, appelée par
   `RemoveChannelUnderLock`), sans fait (voir « Invitations »).
 - Si un réglage de la guilde désignait le salon (`AfkChannelId`, `SystemChannelId`…), la référence
@@ -799,7 +801,7 @@ Aucun type de fait propre aux salons au-delà de `ChannelCreated`, `ChannelUpdat
 | création (seed ou `POST`) | `ChannelCreated` |
 | `UpdateChannel` | `ChannelUpdated` si une valeur change |
 | `UpdateChannelPositions` | un `ChannelUpdated` par salon changé |
-| suppression d'un salon | `ChannelDeleted` (puis `GuildUpdated` si un réglage le désignait) |
+| suppression d'un salon | `ChannelDeleted` (puis un `VoiceStateUpdated` par membre en vocal, puis `GuildUpdated` si un réglage le désignait) |
 | suppression d'une catégorie | `ChannelUpdated` par enfant (ID croissant), puis `ChannelDeleted` |
 | message créé dans le salon | `MessageCreated` seul : pas de `ChannelUpdated` pour `LastMessageId` |
 
@@ -1313,6 +1315,33 @@ et le seed (`SeededGuild.Role`) ; `ListGuildRoles` sert la route de liste. Les r
   commit, le rôle sort de `GuildEntity.RoleIds`, de `_roles` **et** de la liste `RoleIds` de chaque membre de la
   guilde ; **un seul** fait `RoleDeleted`, **aucun** `MemberUpdated` (hypothèse : UR-024).
 - La hiérarchie des rôles et `MANAGE_ROLES` ne sont pas calculés : M4-REST-05.
+
+### États vocaux
+
+`State/VoiceStates.cs` et `FakeDiscordState.VoiceStates.cs`. `_voiceStates` (clé `(guildId, userId)`) a une
+`VoiceStateEntity` pour chaque membre **présent** dans un salon vocal ou stage, et pour lui seul : salon,
+`SessionId`, `SelfMute`, `SelfDeaf`, `Suppress`. `Mute` et `Deaf` restent sur l'adhésion, leur seule place ;
+`VoiceStateSnapshot` les y lit. Aucune connexion vocale n'est modélisée (`docs/vision.md`).
+
+- **`SetVoiceState(caller, SetVoiceStateInput)`** : `ResolveMember`, puis `ChannelId` nul ⇒ départ ; sinon
+  `UnknownChannel` (inconnu ou d'une autre guilde), `CannotExecuteOnChannelType` (famille autre que `Voice`).
+  Rend `true` et publie un `VoiceStateUpdated` seulement si quelque chose change, session comprise. Changer de
+  salon recalcule `Suppress` (vrai dans un stage). Ni `CONNECT` ni la limite d'utilisateurs (M4-REST-05).
+  Appelée par l'op 4 pour le bot ; `UserId` et `SessionId` sont des paramètres pour servir aussi un tiers.
+- **Fin.** Un état vocal ne survit ni à l'adhésion, ni au salon, ni à la session. `EndVoiceStateUnderLock`
+  le retire et publie le fait avec `ChannelId` nul : **avant** `MemberRemoved` (`LeaveGuild`,
+  `RemoveGuildMember`, `ApplyBan`), dont l'adhésion est nommée par le fait ; **après** `ChannelDeleted`
+  (`EndVoiceStatesOfChannelUnderLock`), par ID d'utilisateur croissant ; `EndVoiceStatesOfSession(sessionId)`
+  quand la Gateway termine une session. Toute nouvelle opération qui retire une adhésion ou un salon doit
+  l'appeler. Ordres et fin avec la session : hypothèses, UR-144.
+- **Branchements prévus.** M1-REST-07C (`channel_id`, `mute`, `deaf` d'un `PATCH` de membre) : présence dans
+  `_voiceStates` pour `40032`, `SetVoiceState` ou départ pour `channel_id`, et un `VoiceStateUpdated` quand
+  `Mute` ou `Deaf` change en vocal, que `UpdateGuildMember` ne publie pas encore. Routes
+  `/guilds/{guild_id}/voice-states` : lecture de `_voiceStates`, `10065` si le membre n'y est pas.
+
+`FindGuildMembers(caller, guildId, userIds)` (`FakeDiscordState.MemberRequests.cs`) sert l'op 8 par
+`user_ids` : membres par ID croissant (`MembersById.Found`) et IDs non membres dans l'ordre reçu (`NotFound`),
+en une lecture.
 
 ### Bans
 
@@ -2331,6 +2360,7 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | `50013` pour l'expulsion et le ban du propriétaire ; timeout du bot par lui-même refusé | hypothèse | UR-019, UR-027, UR-030 |
 | un modérateur (le seed) peut mettre le bot en timeout | hypothèse | UR-123 |
 | ordre `MemberRemoved` puis `BanAdded` ; purge en `MESSAGE_DELETE` ou `MESSAGE_DELETE_BULK` | hypothèse | UR-027 |
+| état vocal : refus, `suppress` dans un stage, ordre du départ (avant `MemberRemoved`, après `ChannelDeleted`), fin avec la session | hypothèse | UR-144 |
 | `403 50007` pour le DM avec soi-même | hypothèse | UR-003 |
 | invitations (M4-REST-03) : `max_age` jusqu'à 5184000 (spec) ou 604800 (docs), réutilisation d'une invitation « similaire », corps absent = défauts, `10006` pour un code expiré, pas de fait à l'expiration ni au retrait du salon, `50003` (DM) et `50024` (catégorie, cible sans salon vocal), `50001` à la suppression pour un bot qui a quitté la guilde, lecture sans métadonnées | hypothèse | UR-088 |
 | re-pin sans fait ; dépin d'un message non épinglé qui publie quand même ; ordre `MESSAGE_UPDATE`, `CHANNEL_PINS_UPDATE`, `MESSAGE_CREATE` au pin ; `50021` pour le message système d'un pin ; 200 vide et 204 sur une catégorie et un forum | observé le 2026-12-06 | UR-017 |

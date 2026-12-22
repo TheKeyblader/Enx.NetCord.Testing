@@ -17,7 +17,8 @@
 > dispatchs de messages (M3-04) ; `INTERACTION_CREATE` et contrôle d'une session prête
 > (M3-08 ; terminal public `DispatchAsync` : [`interactions.md`](interactions.md), « Voie Gateway ») ;
 > commandes de test `Disconnect`, `RequestReconnect` et `InvalidateSession` (M3-05) ;
-> `GET /gateway` et `GET /gateway/bot` (M3-06).
+> `GET /gateway` et `GET /gateway/bot` (M3-06) ; commandes du client identifié, op 3, 4 et 8 :
+> `GUILD_MEMBERS_CHUNK`, `VOICE_STATE_UPDATE` et `voice_states` (M3-07).
 > Les faits d'invitation (M3-03F) et d'emojis et stickers (M3-03E) ne sont pas encore traduits. Le
 > reste est marqué « à implémenter (ID) » (dernière section).
 
@@ -42,7 +43,9 @@
 | `GatewayDispatches` | `Dispatch/GatewayDispatches.cs` | traduction fait → dispatchs (`Translate(fait, botId)`, fonction pure du fait et de l'ID du bot) |
 | `GatewayDispatch`, `GatewaySessionShape` | `Dispatch/GatewayDispatch.cs` | un dispatch (nom, guilde, `d` commun ou mis en forme par session, `ConcernsCurrentUser`, `IgnoresMembership`) ; paramètres de session qui changent `d` |
 | `GuildDispatches` | `Dispatch/GuildDispatches.cs` | `GUILD_CREATE` d'une `GuildProjection` (`GuildCreateOf`, `WriteGuildCreate`, `MembersFor`), `GUILD_UPDATE` (`GuildUpdateOf`), `GUILD_DELETE` (`GuildDeleteOf`) |
-| `MemberDispatches` | `Dispatch/MemberDispatches.cs` | `GUILD_MEMBER_ADD`/`_UPDATE`/`_REMOVE` |
+| `GuildMembersRequest`, `VoiceStateRequest`, `PresenceUpdateRequest` | `GatewayClientMessages.cs` | lecture du `d` d'un op 8, 4 et 3 (« Commandes du client identifié ») ; `TryGetSnowflake`, `TryGetFlag`, `TryGetValue` |
+| `MemberDispatches` | `Dispatch/MemberDispatches.cs` | `GUILD_MEMBER_ADD`/`_UPDATE`/`_REMOVE` ; `GUILD_MEMBERS_CHUNK` (`ChunksOf`) |
+| `VoiceDispatches` | `Dispatch/VoiceDispatches.cs` | `VOICE_STATE_UPDATE` (`UpdateOf`), élément de `GUILD_CREATE.voice_states` (`PartialOf`) |
 | `RoleDispatches` | `Dispatch/RoleDispatches.cs` | `GUILD_ROLE_CREATE`/`_UPDATE`/`_DELETE` |
 | `BanDispatches` | `Dispatch/BanDispatches.cs` | `GUILD_BAN_ADD`/`_REMOVE` |
 | `CommandDispatches` | `Dispatch/CommandDispatches.cs` | `APPLICATION_COMMAND_PERMISSIONS_UPDATE` |
@@ -51,7 +54,7 @@
 | `ReactionDispatches` | `Dispatch/ReactionDispatches.cs` | `MESSAGE_REACTION_ADD`/`_REMOVE`/`_REMOVE_ALL`/`_REMOVE_EMOJI` |
 | `UserDispatches` | `Dispatch/UserDispatches.cs` | `USER_UPDATE` |
 | `InteractionDispatches` | `Dispatch/InteractionDispatches.cs` | `INTERACTION_CREATE` (`CreateOf`) |
-| DTO des `d` | `Dispatch/DispatchPayloads.cs` | `d` qui ne sont pas une ressource REST (suppression, réactions, pins, saisie, `GuildDeletePayload`, `GuildUserEventPayload` partagé par `GUILD_MEMBER_REMOVE` et `GUILD_BAN_*`, `GuildRoleEventPayload`, `GuildRoleDeletePayload`), inscrits dans `GatewayJsonContext` |
+| DTO des `d` | `Dispatch/DispatchPayloads.cs` | `d` qui ne sont pas une ressource REST (suppression, réactions, pins, saisie, `GuildDeletePayload`, `GuildUserEventPayload` partagé par `GUILD_MEMBER_REMOVE` et `GUILD_BAN_*`, `GuildRoleEventPayload`, `GuildRoleDeletePayload`, `VoiceStatePayload`, `GuildMembersChunkPayload`), inscrits dans `GatewayJsonContext` |
 | `DispatchJson` | `Dispatch/DispatchJson.cs` | `CopyProperties` (recopie d'un DTO REST sérialisé, sauf des noms), `Id`, `OptionalId`, `FullMember` (membre avec `user` d'une réaction ou d'une saisie) |
 
 ## Connexion en mémoire
@@ -153,13 +156,15 @@ session. `FakeGatewayServer.Identify` contrôle dans cet ordre, le premier refus
 5. `intents` : absent ou nul ⇒ 4013 ; non entier ⇒ 4001 ; un bit absent de
    `GatewayIntentRules.Documented` ⇒ 4013.
 6. intent privilégié absent de `FakeDiscordOptions.PrivilegedIntents` ⇒ 4014.
+7. `presence` ni absente ni nulle, et mal formée (`PresenceUpdateRequest.IsValid`, comme un op 3) ⇒ 4001
+   (hypothèse, UR-144).
 
 `large_threshold` : un entier est ramené dans `[50, 250]` (`DefaultLargeThreshold`,
 `MaxLargeThreshold`, `Math.Clamp` ; hypothèse : à confirmer (UR-083), Discord pourrait refuser) ; absent ou d'un autre type :
 50. Il ne ferme jamais la connexion.
 
 Puis, sous le verrou Gateway : abonnement si besoin, pompe, `TakeProjection()` (projection et
-borne `B`), `projection.BotGuilds` filtrées par shard, et seulement alors le contrôle 7 : plus de
+borne `B`), `projection.BotGuilds` filtrées par shard, et seulement alors le contrôle 8 : plus de
 2 500 guildes du bot sur ce shard (`MaxGuildsPerShard`) ⇒ 4011. Ensuite : fin de la session
 détachée que **le même provider** avait laissée (`FakeGatewaySession.Provider`, celui de la dernière
 connexion qui l'a tenue) pour le même `(shard_id, num_shards)`, création de la
@@ -171,7 +176,7 @@ shard, dans l'ordre de création des guildes, `s` = 2, 3…, mis en forme pour l
 `READY` (`ReadyPayload`) : `v` de la connexion (9 ou 10), `user` du bot, `guilds` = `[{id, unavailable: true}]` (guildes du
 bot sur le shard, quel que soit l'intent ; forme observée le 2026-12-06, UR-002), `session_id`,
 `resume_gateway_url` = `wss://{Hostname}`, `shard` seulement s'il a été envoyé, `application`
-`{id, flags: 0}`. `properties`, `compress` et `presence` sont lus sans effet.
+`{id, flags: 0}`. `properties` et `compress` sont lus sans effet ; `presence`, une fois contrôlée, aussi.
 
 ### Session
 
@@ -217,9 +222,57 @@ bot sur le shard, quel que soit l'intent ; forme observée le 2026-12-06, UR-002
 ### Autres messages
 
 - `HEARTBEAT` (op 1), à tout moment : op 11 aussitôt, `d` sans effet.
-- Op 3, 4, 8, 31 ou 43 : close 4003 sur une connexion sans session ; sinon ignorés (sans effet jusqu'à M3-07).
+- Op 3, 4, 8, 31 ou 43 : close 4003 sur une connexion sans session. Avec une session : « Commandes du client
+  identifié » pour 3, 4 et 8 ; 31 et 43 (hors périmètre) sont ignorés, quel que soit leur `d`.
 - Tout autre opcode, y compris ceux réservés au serveur (0, 7, 9, 10, 11) : 4001.
 - Après un op 9, la connexion n'a pas de session : l'`IDENTIFY` que NetCord y renvoie est accepté.
+
+### Commandes du client identifié (op 3, 4, 8)
+
+`FakeGatewayServer.ProcessSessionCommand`, sous `Gate`. Deux règles communes (hypothèses, UR-144) :
+
+- **`d` mal formé** (type, champ requis absent) : close 4001, comme pour `IDENTIFY` ; la session reste
+  reprenable. Un champ `null` vaut un champ absent, parce que NetCord écrit tous les champs d'un op 8 ; un
+  snowflake est une chaîne ou un nombre.
+- **Demande bien formée mais impossible** : ignorée, connexion ouverte. Rien, dans le protocole, ne répond par
+  une erreur. Un bot qui attend la réponse attend donc, comme en production.
+
+Aucune limite de débit n'est simulée, ni les 120 envois par minute ni celle de l'op 8 (une liste entière par
+guilde et par 30 s, `RATE_LIMITED`) : M6-02.
+
+**Op 8** (`SendGuildMembers`). Pompe d'abord : ce qui est committé avant la demande précède la réponse. Puis :
+
+| Demande | Réponse |
+| --- | --- |
+| guilde d'un autre shard, inconnue ou sans le bot | aucune |
+| `query` vide (`IsMemberList`), sans `GUILD_MEMBERS` | aucune, quel que soit `limit` |
+| `query` vide | tous les membres, ou `limit` s'il n'est pas nul |
+| `query` non vide | `SearchGuildMembers` (nom ou pseudo, sans casse), 100 au plus (`MaxFilteredMembers`) ; `limit` 0 vaut 100 |
+| `user_ids` (l'emporte sur `query`) | `FindGuildMembers` pour les 100 premiers IDs distincts ; les non-membres dans `not_found` |
+
+`MemberDispatches.ChunksOf` écrit des morceaux de 1 000 (`MaxMembersPerChunk`), par ID croissant, et un morceau
+vide sans correspondance. `presences` est omis, sauf s'il est demandé **et** que la session a `GUILD_PRESENCES` :
+alors `[]`, aucune présence n'étant modélisée. `nonce` est omis au-delà de 32 octets UTF-8 ou s'il n'est pas une
+chaîne. Les morceaux ne passent pas par la pompe : `DispatchUnderLock` les numérote, les conserve et les met en
+file pour cette seule session ; `RESUME` les rejoue et `FlushAsync` les attend comme toute frame.
+
+**Op 4** (`UpdateVoiceState`). `channel_id` doit être présent, même nul ; `self_mute` et `self_deaf` absents valent
+`false` (NetCord les omet). `FakeDiscordState.SetVoiceState` ([`state.md`](state.md), « États vocaux ») reçoit
+l'ID de la session comme `session_id` ; son refus est ignoré, et la pompe dispatche aussitôt le fait.
+
+- **Fin avec la session.** Toute fin de session passe par `EndSessionUnderLock` (close 1000 ou 1001 du client,
+  code qui termine la session, op 9 `false`, session périmée remplacée), qui appelle
+  `EndVoiceStatesOfSession` ; une session détachée garde son état vocal. La fermeture du fake ne publie rien.
+  Une session périmée est terminée après la projection de la nouvelle : celle-ci voit l'état vocal dans son
+  `GUILD_CREATE`, puis un départ.
+- **Pas de serveur vocal** (`docs/vision.md`) : `VOICE_SERVER_UPDATE` n'est jamais envoyé.
+  `GatewayClient.JoinVoiceChannelAsync` de NetCord attend cet event après `VOICE_STATE_UPDATE` : il lève
+  `TimeoutException` au bout de son `timeout` (5 s **réelles** par défaut), le bot restant dans le salon. Un test lui
+  passe un `timeProvider` virtuel, ou appelle `UpdateVoiceStateAsync`.
+
+**Op 3.** Contrôle de forme seulement (`status` parmi `online`, `dnd`, `idle`, `invisible`, `offline`). Rien n'est
+gardé ni dispatché : le bot n'est pas averti de sa propre présence, et toutes les sessions du fake sont les
+siennes. La frame est dans le journal.
 
 ## Close codes
 
@@ -311,7 +364,8 @@ des continuations asynchrones. Le journal des frames a son propre verrou feuille
   `PumpLoopAsync` lit le canal (`WaitToReadAsync`). Sans abonnement, rien ne s'accumule.
 - `PumpUnderLock` lit tous les faits disponibles dans l'ordre. Appelants, jamais deux à la fois
   (ils prennent `Gate`) : la tâche de fond, `IDENTIFY` et `RESUME` avant de toucher une session,
-  `FlushAsync`, `EnsureInteractionReceiver` et les commandes de test avant d'agir.
+  un op 8 avant sa réponse et un op 4 après son effet, `FlushAsync`, `EnsureInteractionReceiver` et les
+  commandes de test avant d'agir.
 - **Panne.** Une exception de `ProcessFactUnderLock` arrête la pompe pour de bon
   (`FailPumpUnderLock`) : un fait sauté rendrait tous les suivants peu fiables. Les barrières en
   attente échouent, et chaque barrière suivante relance `InvalidOperationException` (« The fake
@@ -425,6 +479,7 @@ le met en file (`WithGatewayContextUnderLock`, [`state.md`](state.md), « Contex
 | `MemberRemoved` du bot | `GUILD_DELETE` **puis** `GUILD_MEMBER_REMOVE` du bot (la guilde ; voir « Départ du bot ») |
 | `MemberAdded` du bot | aucun (`GUILD_CREATE` vient de `BotJoinedGuild` ; pas de `GUILD_MEMBER_ADD`, hypothèse UR-002) |
 | `MemberAdded` d'un tiers, `MemberUpdated`, `MemberRemoved` d'un tiers | `GUILD_MEMBER_ADD`, `_UPDATE` (`ConcernsCurrentUser` pour le bot), `_REMOVE` |
+| `VoiceStateUpdated` | `VOICE_STATE_UPDATE` (la guilde), celui du bot compris |
 | `RoleCreated`, `RoleUpdated`, `RoleDeleted` | `GUILD_ROLE_CREATE`, `_UPDATE`, `_DELETE` |
 | `BanAdded`, `BanRemoved` | `GUILD_BAN_ADD`, `GUILD_BAN_REMOVE` |
 | `BanUpdated` (re-ban) | aucun (hypothèse, UR-027) |
@@ -607,11 +662,12 @@ Forme :
    ajoutera ces entités à `GuildProjection` et les écrira ici, sans changer le reste de la forme ;
 2. `joined_at` (adhésion du bot, format `O`), `large` (`member_count > LargeThreshold`),
    `unavailable: false`, `member_count` (tous les membres, propriétaire et bot compris),
-   `voice_states` vide ;
+   `voice_states` (`VoiceDispatches.PartialOf` : sans `guild_id`, documenté ; sans `member`, et quels que soient
+   les intents : hypothèses, UR-144) ;
 3. `members` (`MembersFor`, DTO `GuildMemberResponse` de `MemberWire`) : sans `GUILD_PRESENCES`, ou
-   au-delà de 75 000 membres (`MaxMembersWithPresences`), le bot seul (observé le 2026-12-06,
-   UR-002 ; personne n'est en vocal dans le fake) ; avec, tous les membres si `member_count ≤
-   LargeThreshold`, sinon le bot et les membres qui ont un rôle ou un pseudo (aucune présence
+   au-delà de 75 000 membres (`MaxMembersWithPresences`), le bot (observé le 2026-12-06,
+   UR-002) et les membres en vocal ; avec, tous les membres si `member_count ≤
+   LargeThreshold`, sinon le bot, les membres en vocal et ceux qui ont un rôle ou un pseudo (aucune présence
    modélisée : personne d'autre n'est en ligne ; à confirmer, UR-084) ; ordre d'adhésion ;
 4. `channels` (DTO REST de la famille, par ID croissant, donc avec `guild_id` : à confirmer, UR-084), puis `threads`, `presences`,
    `stage_instances`, `guild_scheduled_events`, `soundboard_sounds` vides.
@@ -846,6 +902,12 @@ de l'ADR 0004.
 | `GUILD_MEMBER_UPDATE` du bot lui-même sans `GUILD_MEMBERS` | documenté (`gateway.mdx`, « Caveats ») | — |
 | `members` avec `GUILD_PRESENCES` : tous jusqu'à `large_threshold`, au-delà les membres avec rôle ou pseudo et le bot | documenté (`gateway-events.mdx`, « Request Guild Members »), non observé : à confirmer | UR-084 |
 | `channels` de `GUILD_CREATE` avec `guild_id` (DTO REST réutilisé) | hypothèse : à confirmer | UR-084 |
+| op 8 : intents, 100 membres au plus (préfixe, `user_ids`), morceaux de 1 000, `nonce` de 32 octets ; membres en vocal dans `GUILD_CREATE.members` | documenté (`gateway-events.mdx`, « Request Guild Members », « Guild Create ») | — |
+| `d` mal formé d'un op 3, 4 ou 8, ou `presence` d'`IDENTIFY` ⇒ 4001 | hypothèse (« an invalid payload for an opcode ») : à confirmer | UR-144 |
+| op 8 sans réponse (intent manquant, guilde inconnue, sans le bot ou d'un autre shard) ; pseudo et casse ; `limit` 0 avec un préfixe ; troncature à 100 IDs ; `user_ids` avant `query` ; morceau vide ; ordre par ID | hypothèse : à confirmer | UR-144 |
+| op 4 ignoré (guilde ou salon impossible) ou sans changement ⇒ aucun event ; `session_id` = session Gateway ; `suppress` à l'arrivée dans un stage | hypothèse : à confirmer | UR-144 |
+| départ d'un salon vocal : avant `GUILD_DELETE` ou `GUILD_MEMBER_REMOVE`, après `CHANNEL_DELETE`, à la fin de la session | hypothèse : à confirmer | UR-144 |
+| op 3 : aucun `PRESENCE_UPDATE` au bot pour sa propre présence | hypothèse : à confirmer | UR-144 |
 | `large` = `member_count > large_threshold` ; `large_threshold` hors de 50–250 ramené dans l'intervalle | hypothèse : à confirmer | UR-083 |
 | `CHANNEL_*` d'un group DM sous `GUILDS`, sans `guild_id`, `CHANNEL_DELETE` quand le bot quitte | hypothèse (docs : `GUILDS`) : à confirmer | UR-022 |
 | `CHANNEL_PINS_UPDATE` : `last_pin_timestamp` toujours présent, `null` sans pin, six décimales et `+00:00` ; `MESSAGE_UPDATE` complet au pin | observé le 2026-12-06, conforme | UR-017 |
@@ -877,7 +939,7 @@ de l'ADR 0004.
   `ArgumentException`. Routage par shard et intents d'après le nom d'event (nom inconnu : toutes
   les sessions) ; numéroté, conservé, rejoué ; ne modifie pas l'état ; sans filtre d'adhésion ni
   `MESSAGE_CONTENT`.
-- **M3-07** : op 3, 4 et 8 (`GUILD_MEMBERS_CHUNK`). **M5-01** : `UseFakeDiscord` applique les règles du
+- **M5-01** : `UseFakeDiscord` applique les règles du
   tableau des fabriques aux options NetCord, seams de temps compris ; rattachement d'un client du
   host à `WaitForReadyAsync` et aux commandes de test : M5-ADR-10.
 - **Découpage de M3** : M3-01 (livré) absorbe les fabriques et les seams de temps ; M3-01B
@@ -886,7 +948,7 @@ de l'ADR 0004.
   rôles, bans, permissions de commandes ; M3-03C : catégorie parente d'un salon déplacé, UR-009 ; M3-03E emojis et
   stickers ; M3-03F invitations) ; M3-04 (livré) les intents et `MESSAGE_CONTENT`, dont la partie REST
   (M3-04B, livrée) ; M3-05 (livré) les commandes et la reprise ; M3-05B (livré) la barrière d'un client
-  arrêté pendant une coupure ; M3-06 (livré) le sharding et les deux routes REST ; M3-07 les envois op 3, 4, 8 ; M3-08 (livré) `INTERACTION_CREATE` et
+  arrêté pendant une coupure ; M3-06 (livré) le sharding et les deux routes REST ; M3-07 (livré) les envois op 3, 4, 8 ; M3-08 (livré) `INTERACTION_CREATE` et
   `DispatchAsync` ; M3-09 (livré) les commandes texte du harnais Services ([`services.md`](services.md)) ; M3-10 l'exposition du journal ; M3-11 `Dispatch`.
 
 ## Tests
@@ -905,6 +967,10 @@ reconnexions en série et imbriquées, `BeginReconnect`/`EndReconnect` pas à pa
 shards, `num_shards` différents en même temps, deux sessions sur un shard, `ShardRange`, aucun
 `GET /gateway/bot` ; les routes : `../Rest/Gateway/GatewayRoutesTests`), `GuildCreateTests` (initiaux, forme brute
 observée, arrivée du bot, intents, `GUILD_PRESENCES` et `large_threshold`, rejeu, shards),
+`RequestGuildMembersTests` (op 8 : morceaux, bornes, intents, shards, deux sessions, rejeu, forme brute, `d` mal formé),
+`VoiceStateDispatchTests` (op 4 du bot, fin de l'état vocal, `JoinVoiceChannelAsync`), `VoiceStateThirdPartyTests` (tiers en
+vocal par l'opération d'état, refus, `members` de `GUILD_CREATE`), `PresenceUpdateTests` (op 3, `presence` d'`IDENTIFY`,
+op 31 et 43 ignorés),
 `ChannelDispatchTests` (salons de guilde et cache NetCord, catégorie supprimée, group DM brut, DM 1:1 et
 retrait d'un destinataire sans dispatch, pins bruts et intents, saisie), `MessageDispatchTests` (forme
 brute avec `member` et mentions partiels, réponse citée, `tts` d'une mise à jour, pin, suppressions, intents
