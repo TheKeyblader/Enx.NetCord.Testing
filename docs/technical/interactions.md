@@ -491,10 +491,11 @@ reproduit les deux :
   l'état **au moment de l'exécution** : nom, réglages, rôles, salons, `member_count` (tous les membres),
   `joined_at` du bot, `voice_states` = les membres présents dans un salon vocal ou stage, bot compris
   ([`state.md`](state.md), « États vocaux »), `members` = **le bot et les membres en vocal** (comme un bot réel
-  sans `GUILD_PRESENCES`) ; `presences`, `threads`… vides. L'invocateur n'est donc dans `Guild.Users` que s'il
-  est en vocal. `VoiceState.User` est `null` : un élément de `voice_states` n'a pas de `member` (à confirmer,
-  UR-144) ; lire `Guild.Users[userId]`. Aucune projection propre aux interactions : un champ ajouté au
-  `GUILD_CREATE` arrive aussi dans `Interaction.Guild`.
+  sans `GUILD_PRESENCES`), `presences` = celles des membres en vocal qui ne sont pas hors ligne
+  ([`gateway.md`](gateway.md), « Présences » et « `GUILD_CREATE` ») ; `threads`… vides. L'invocateur n'est donc
+  dans `Guild.Users`, et sa présence dans `Guild.Presences`, que s'il est en vocal. `VoiceState.User` est `null` :
+  un élément de `voice_states` n'a pas de `member` (à confirmer, UR-144) ; lire `Guild.Users[userId]`. Aucune
+  projection propre aux interactions : un champ ajouté au `GUILD_CREATE` arrive aussi dans `Interaction.Guild`.
 - **Transport `Http`** : `null`.
 - **DM, group DM, guilde dont le bot n'est pas membre** (application installée sans utilisateur bot, installation par
   l'utilisateur, ou bot parti entre le commit et la projection), guilde disparue : `null`. `GuildId`, `GuildReference`
@@ -837,7 +838,7 @@ Aucun ne change une décision.
 | noms des champs `With…` de `ModalSubmitRequest` ; `ModalSubmit(opened)` exige un callback 9 | décision du fake (API publique) | à revoir (UR-090) |
 | un modal affiché peut être soumis plusieurs fois | choix du fake (Discord laisse resoumettre après un échec) | — |
 | `Interaction.Guild` : guilde du cache en transport `Gateway`, `null` en `Http` | source NetCord (`Interaction.CreateFromJson` avec cache, `HttpInteractionFactory`) | — |
-| guilde du cache = `GUILD_CREATE` d'une session aux intents par défaut de NetCord (`members` : le bot et les membres en vocal), projetée à l'exécution | décision du fake (la voie directe n'a pas de session), forme fixe à revoir (UR-099) ; `members` sans `GUILD_PRESENCES` : le bot est observé (UR-002), les membres en vocal sont documentés (`gateway-events.mdx`, « Guild Create ») ; `voice_states` sans `member` : hypothèse (UR-144) | UR-099, UR-002, UR-144 |
+| guilde du cache = `GUILD_CREATE` d'une session aux intents par défaut de NetCord (`members` : le bot et les membres en vocal ; `presences` : celles de ces membres), projetée à l'exécution | décision du fake (la voie directe n'a pas de session), forme fixe à revoir (UR-099) ; sans `GUILD_PRESENCES`, le bot dans `members` est observé (UR-002), les membres en vocal, dans `members` et `presences`, sont documentés (`gateway-events.mdx`, « Guild Create ») ; `voice_states` sans `member` : hypothèse (UR-144) | UR-099, UR-002, UR-144 |
 | `RadioGroup` sans choix : `value: null` écrit ; champ omis d'un modal = ce que le modal montre | docs (« or null ») ; défauts : hypothèse | — |
 | `40005` (413) sur le callback et les routes à jeton : statut, texte et place (après les paramètres de route, avant le corps et l'état) | code et bornes documentés ; statut et ordre : hypothèses | à confirmer (UR-106) |
 | `attachment://nom` sans pièce de ce nom laissé tel quel dans une réponse, un followup ou une édition | décision du fake | UR-107 |
@@ -1237,7 +1238,7 @@ autocomplétion, rien de publié sur refus), `UserCommandTests`, `MessageCommand
 `ComponentCallbackTests` (6, 7, `with_response` sur 7 et 12, `50006`, `40060`, inline, modal ouvert
 par un bouton ou une commande), `ModalSubmitTests` (deux requêtes, tous les genres de champ, contrôles),
 `InteractionGuildTests` (`Interaction.Guild` : contenu, lecture à l'exécution, égalité avec le cache d'un
-`GatewayClient` prêt, bot puis tiers en vocal, chaque famille, transport `Http` et DM `null`, méthodes qui atteignent le fake),
+`GatewayClient` prêt, bot puis tiers en vocal, présences, chaque famille, transport `Http` et DM `null`, méthodes qui atteignent le fake),
 `InteractionPayloadTests`,
 `InteractionCallbackTests`, `InteractionCallbackStateTests`, `InteractionResultApiTests`,
 `RejectedCallbacksTests` (dont les réveils de `WaitForAsync`), `WaitForAsyncWakeTests` (M2-18 : condition

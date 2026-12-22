@@ -24,7 +24,9 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
 - Docs : page `discord-api-docs/developers/resources/<resource>.mdx` (limites, permissions, events émis).
 - NetCord : méthode dans `NetCord/Rest/RestClient.<Domaine>.cs` (route, query, type de corps, type de
   retour attendu → quel `JsonModel` il désérialise). Lire aussi **ce que NetCord n'envoie jamais** (`null`,
-  `limit` omis…) : un test brut (`SendRequestAsync`) couvre ces cas.
+  `limit` omis…) : un test brut (`SendRequestAsync`) couvre ces cas. La référence est `main` alors que le dépôt
+  compile contre le paquet épinglé (`NetCordVersion` de `Directory.Packages.props`) : une valeur d'énumération ou un
+  membre de `main` peut y manquer (`Platform.VR`), le compilateur tranche.
 - fauxcord : `src/routes/<x>.ts`, `src/services/<x>.ts`, `src/validators/<x>.ts` pour les cas limites
   (ex. `embeds: null`, `?wait=1`, pins nouvelle/ancienne API, bulk-delete 2–100).
 - Route NetCord **hors spec** : déjà dans `Rest/NetCordOnlyRoutes.cs` (`InSpecification: false`), il suffit
@@ -260,6 +262,11 @@ champs et ordre : [`rest-validation.md`](../../../docs/technical/rest-validation
   pas aussi appeler `State.SubscribeGateway()` (un seul abonné) : observer les events du client.
 - Une poignée de salon n'a pas l'ID de sa guilde : l'opération d'état la résout **sous le verrou** à partir de l'ID du
   salon (`JoinVoiceChannel`), le seed ne la lit pas avant.
+- **La présence d'un tiers** : `discord.Seed.SetPresence(userId, UserStatusType.Online, new() { … })` (par
+  utilisateur, remplacement entier), jamais `State.SetPresence(StateCaller.Fixture, …)` hors des tests de l'opération.
+  Une lecture qui joint des présences à des membres les prend **sous le même verrou** qu'eux (`MembersById`,
+  `GuildProjection`), jamais par une seconde opération d'état ([`state.md`](../../../docs/technical/state.md),
+  « Présences »).
 - Un refus dont le message dépend du geste (`UserNotConnectedToVoice` : bot hors vocal, départ d'un autre salon, mute hors
   vocal) se traduit dans chaque méthode de `SeedGuard`, sur `Failure.Kind`, avant `Unwrap`.
 - Dans un salon (poignées de messages : texte, voix, DM), les gestes d'un autre utilisateur sont `Reaction`, `Pin`,

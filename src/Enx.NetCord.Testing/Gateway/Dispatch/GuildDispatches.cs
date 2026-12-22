@@ -76,8 +76,9 @@ internal static class GuildDispatches
     /// <summary>
     /// Writes the <c>d</c> of a <c>GUILD_CREATE</c> for one session: the guild object, then <c>joined_at</c> (the bot's), <c>large</c>
     /// (more members than the session's <c>large_threshold</c>), <c>unavailable: false</c>, <c>member_count</c> (every member),
-    /// <c>voice_states</c> (whatever the intents: hypothesis, UR-144), <c>members</c> (<see cref="MembersFor"/>), <c>channels</c>, and empty
-    /// <c>threads</c>, <c>presences</c>, <c>stage_instances</c>, <c>guild_scheduled_events</c> and <c>soundboard_sounds</c> (not modeled).
+    /// <c>voice_states</c> (whatever the intents: hypothesis, UR-144), <c>members</c> (<see cref="MembersFor"/>), <c>channels</c>, <c>presences</c>
+    /// (those of the listed members who are not offline, even in a small guild: hypothesis, UR-150), and empty <c>threads</c>,
+    /// <c>stage_instances</c>, <c>guild_scheduled_events</c> and <c>soundboard_sounds</c> (not modeled).
     /// Called for the initial <c>GUILD_CREATE</c> of a session (<see cref="FakeGatewayServer"/>), for a guild created with the bot
     /// or the bot joining a guild (<see cref="GuildCreateOf"/>), and outside any session by <see cref="Interactions.InteractionGuildCache"/>, which writes it for
     /// NetCord's default intents and reads it back through NetCord's cache to build <c>Interaction.Guild</c> on the direct path: the
@@ -117,8 +118,10 @@ internal static class GuildDispatches
 
             writer.WritePropertyName("members");
             writer.WriteStartArray();
+            var listed = new HashSet<ulong>();
             foreach (var member in MembersFor(guild, shape))
             {
+                listed.Add(member.Member.UserId);
                 JsonSerializer.Serialize(writer, MemberWire.ToMember(member), FakeDiscordJsonContext.Default.GuildMemberResponse);
             }
 
@@ -128,7 +131,15 @@ internal static class GuildDispatches
             JsonSerializer.Serialize(writer, channels, FakeDiscordJsonContext.Default.ListGuildChannelUnion);
 
             WriteEmptyArray(writer, "threads");
-            WriteEmptyArray(writer, "presences");
+
+            writer.WriteStartArray("presences");
+            foreach (var presence in guild.Presences.Where(presence => listed.Contains(presence.UserId)))
+            {
+                JsonSerializer.Serialize(writer, PresenceDispatches.PartialOf(presence), GatewayJsonContext.Default.PresencePayload);
+            }
+
+            writer.WriteEndArray();
+
             WriteEmptyArray(writer, "stage_instances");
             WriteEmptyArray(writer, "guild_scheduled_events");
             WriteEmptyArray(writer, "soundboard_sounds");
@@ -141,8 +152,7 @@ internal static class GuildDispatches
     /// <summary>
     /// The members a session receives in <c>GUILD_CREATE</c> (<c>gateway-events.mdx</c>, « Guild Create » and « Request Guild Members »).
     /// Without <c>GUILD_PRESENCES</c>, or above 75k members: the bot (observed, UR-002) and the members in voice. With it: every member up to
-    /// <c>large_threshold</c>; above it, the members with a role or a nickname, those in voice, and the bot (the fake models no presence, so
-    /// nobody else is online).
+    /// <c>large_threshold</c>; above it, the members who are online, have a role or a nickname or are in voice, and the bot.
     /// </summary>
     /// <param name="guild">The complete guild.</param>
     /// <param name="shape">The session's parameters.</param>
@@ -155,9 +165,13 @@ internal static class GuildDispatches
             return guild.Members.Where(m => always.Contains(m.Member.UserId));
         }
 
-        return guild.MemberCount <= shape.LargeThreshold
-            ? guild.Members
-            : guild.Members.Where(m => always.Contains(m.Member.UserId) || m.Member.Nick is not null || !m.Member.RoleIds.IsEmpty);
+        if (guild.MemberCount <= shape.LargeThreshold)
+        {
+            return guild.Members;
+        }
+
+        always.UnionWith(guild.Presences.Select(presence => presence.UserId));
+        return guild.Members.Where(m => always.Contains(m.Member.UserId) || m.Member.Nick is not null || !m.Member.RoleIds.IsEmpty);
     }
 
     private static void WriteEmptyArray(Utf8JsonWriter writer, string name)

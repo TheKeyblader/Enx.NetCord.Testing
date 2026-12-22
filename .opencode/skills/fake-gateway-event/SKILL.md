@@ -64,6 +64,8 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
   lève dans le traitement de NetCord, qui l'avale : le handler n'est pas appelé et le cache ne bouge pas,
   sans autre symptôme côté test. Ajoute le champ, note l'hypothèse dans `gateway.md` et propose un point
   utilisateur.
+- **La référence `netcord` suit `main`**, en avance sur le paquet de `Directory.Packages.props` (`Platform.VR` n'existe que
+  là) : un membre de NetCord qu'un payload ou un test doit atteindre se vérifie en compilant contre le paquet.
 - **`d` qui dépend de la session** (intents, `large_threshold`…) : `GatewayDispatch.Shaped(nom,
   guilde, shape => …)` ; la pompe appelle la fonction une fois par `GatewaySessionShape` distincte.
   Ajoute à `GatewaySessionShape` tout paramètre d'`IDENTIFY` nouveau qui change un payload, et à
@@ -227,6 +229,9 @@ Pièges et conventions de test :
   `voice.Join(userId, options)`, `voice.Leave(userId)`, `guild.SetMemberMute`/`SetMemberDeaf` (en vocal seulement ; modèle :
   `SeedVoiceGatewayTests`), qui déplacent ou déconnectent aussi le bot une fois entré par son op 4.
   `discord.State.SetVoiceState(StateCaller.Fixture, …)` est réservé aux tests de cette opération.
+- **Présence d'un tiers** : `discord.Seed.SetPresence(userId, UserStatusType.Online, new() { Activities = …, Platforms = … })`,
+  avec `GatewayIntents.GuildPresences` (absent des intents par défaut de NetCord) ; une présence identique ne dispatche rien,
+  et l'arrivée d'un membre en ligne non plus. `presence.User` n'a que son `Id`.
 - **Départ du bot** : `LeaveGuildAsync` ou `guild.RemoveMember(discord.ApplicationId)` ⇒ `GUILD_DELETE` puis le
   `GUILD_MEMBER_REMOVE` du bot, puis plus rien de la guilde ; une guilde dont le bot est propriétaire est refusée
   (prendre le défaut du seed).

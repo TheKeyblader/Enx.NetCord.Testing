@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text.Json;
+using NetCord;
 using NetCord.Gateway;
 using Xunit;
 
@@ -223,7 +224,7 @@ public sealed class GuildCreateTests
     public async Task StartAsync_MoreMembersThanTheLargeThreshold_GuildIsLargeAndListsOnlyMembersWithARoleOrTheBot()
     {
         // gateway-events.mdx, « Request Guild Members »: above large_threshold, only online members, members with a role, a nickname
-        // or in voice; the fake models no presence, so only the bot is online.
+        // or in voice; nobody is online here, so only the moderator and the bot.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Big");
         var mods = guild.Role("mods");
@@ -244,6 +245,90 @@ public sealed class GuildCreateTests
         Assert.Equal(52, cached.UserCount); // owner, bot, 49 users, moderator: more than 50
         Assert.True(cached.IsLarge);
         Assert.Equal(new[] { discord.ApplicationId, moderator }.Order(), cached.Users.Keys.Order());
+    }
+
+    [Theory, Parity("GUILD_CREATE")]
+    [InlineData(GatewayIntents.Guilds | GatewayIntents.GuildPresences, false, new[] { "alice", "bob" })] // hypothesis: no offline member (UR-150)
+    [InlineData(GatewayIntents.Guilds | GatewayIntents.GuildPresences, true, new[] { "alice", "bob" })] // documented: « only include non-offline members »
+    [InlineData(GatewayIntents.Guilds, false, new[] { "bob" })] // documented: « your bot and users in voice channels »
+    public async Task StartAsync_MembersOnline_GuildCreateHasThePresencesOfTheListedMembers(GatewayIntents intents, bool large, string[] expected)
+    {
+        // Alice and bob are online, bob and carol in voice; dave went offline, erin is a member without a presence.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var ids = new[] { "alice", "bob", "carol", "dave", "erin" }.ToDictionary(name => name, name => guild.Member(name));
+        for (var i = 0; large && i < 50; i++)
+        {
+            guild.Member($"user{i}");
+        }
+
+        var lounge = guild.VoiceChannel("lounge");
+        lounge.Join(ids["bob"]);
+        lounge.Join(ids["carol"]);
+        discord.Seed.SetPresence(ids["bob"], UserStatusType.DoNotDisturb);
+        discord.Seed.SetPresence(ids["alice"], UserStatusType.Idle);
+        discord.Seed.SetPresence(ids["dave"], UserStatusType.Online);
+        discord.Seed.SetPresence(ids["dave"], UserStatusType.Offline);
+        discord.Seed.SetPresence(discord.Seed.User("stranger"), UserStatusType.Online);
+        using var client = discord.CreateGatewayClient(new() { Intents = intents });
+
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        var cached = client.Cache.Guilds[guild.Id];
+        Assert.Equal(large, cached.IsLarge);
+        Assert.Equal(expected.Select(name => ids[name]).Order(), cached.Presences.Keys.Order());
+        Assert.Equal((guild.Id, UserStatusType.DoNotDisturb), (cached.Presences[ids["bob"]].GuildId, cached.Presences[ids["bob"]].Status));
+        if (large)
+        {
+            // « online, have a role, have a nickname, or are in a voice channel »: alice is there because she is online.
+            Assert.Equal(new[] { discord.ApplicationId, ids["alice"], ids["bob"], ids["carol"] }.Order(), cached.Users.Keys.Order());
+        }
+    }
+
+    [Fact, Parity("GUILD_CREATE")]
+    public async Task Identify_MembersOnline_PresencesHaveNoGuildIdAndAreOrderedByUserId()
+    {
+        // Hypothesis (UR-150): the object of PRESENCE_UPDATE without guild_id.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var bob = guild.Member("bob");
+        discord.Seed.SetPresence(bob, UserStatusType.Online, new() { Activities = [new("chess")], Platforms = [Platform.Mobile] });
+        discord.Seed.SetPresence(alice, UserStatusType.Idle);
+        using var connection = await DispatchTestSupport.IdentifyRawAsync(discord, GatewayIntents.Guilds | GatewayIntents.GuildPresences);
+
+        var guildCreate = await DispatchTestSupport.ReceiveDispatchAsync(connection, "GUILD_CREATE");
+
+        using var expected = JsonDocument.Parse($$$"""
+            [
+              {"user":{"id":"{{{alice}}}"},"status":"idle","activities":[],"client_status":{"desktop":"idle"}},
+              {"user":{"id":"{{{bob}}}"},"status":"online","activities":[{"name":"chess","type":0,"created_at":{{{FakeEpoch.ToUnixTimeMilliseconds()}}}}],"client_status":{"mobile":"online"}}
+            ]
+            """);
+        var presences = guildCreate.GetProperty("presences");
+        Assert.True(JsonElement.DeepEquals(expected.RootElement, presences), presences.GetRawText());
+    }
+
+    [Fact, Parity("GUILD_CREATE")]
+    public async Task SeedMember_BotJoinsAGuildWithMembersOnline_EachSessionReceivesThePresencesOfItsIntents()
+    {
+        await using var discord = FakeDiscord.Create();
+        var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
+        var alice = elsewhere.Member("alice");
+        discord.Seed.SetPresence(alice, UserStatusType.Online);
+        using var with = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildPresences });
+        using var without = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds });
+        await with.StartAsync(cancellationToken: Ct);
+        await without.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(with, Ct);
+        await discord.Gateway.WaitForReadyAsync(without, Ct);
+
+        elsewhere.Member(discord.ApplicationId);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal([alice], with.Cache.Guilds[elsewhere.Id].Presences.Keys);
+        Assert.Empty(without.Cache.Guilds[elsewhere.Id].Presences);
     }
 
     [Fact, Parity("GUILD_CREATE")]

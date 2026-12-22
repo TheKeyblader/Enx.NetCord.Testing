@@ -90,4 +90,5 @@ internal sealed class ReadyPayload
 [JsonSerializable(typeof(Dispatch.GuildRoleDeletePayload))]
 [JsonSerializable(typeof(Dispatch.VoiceStatePayload))]
 [JsonSerializable(typeof(Dispatch.GuildMembersChunkPayload))]
+[JsonSerializable(typeof(Dispatch.PresencePayload))]
 internal sealed partial class GatewayJsonContext : JsonSerializerContext;

@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Enx.NetCord.Testing.State;
 using NetCord;
+using NetCord.Gateway;
 using NetCord.Rest;
 
 namespace Enx.NetCord.Testing;
@@ -401,6 +402,101 @@ internal static class SeedGuard
         }
 
         Unwrap(result);
+    }
+
+    /// <summary>Validates the arguments of a seeded presence, then sets it through the state, as the fixture caller.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="userId">The user.</param>
+    /// <param name="status">The status.</param>
+    /// <param name="options">The activities and clients, or <see langword="null"/>; each sequence is read once and copied.</param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="userId"/> is the bot, <paramref name="status"/> is invisible or undefined, an activity or a platform is invalid, or an
+    /// offline presence has activities or platforms.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The user does not exist in this fake.</exception>
+    public static void SetPresence(FakeDiscord fake, ulong userId, UserStatusType status, SeededPresenceOptions? options)
+    {
+        if (userId == fake.ApplicationId)
+        {
+            throw new ArgumentException("The bot sets its own presence through the Gateway (IDENTIFY, opcode 3), not through the seed.", nameof(userId));
+        }
+
+        if (status == UserStatusType.Invisible)
+        {
+            throw new ArgumentException("An invisible user is seen offline by everyone else: use UserStatusType.Offline.", nameof(status));
+        }
+
+        if (!Enum.IsDefined(status))
+        {
+            throw new ArgumentException($"The status {status} is not a status Discord defines.", nameof(status));
+        }
+
+        var activities = ReadActivities(options?.Activities);
+        var platforms = ReadPlatforms(options?.Platforms);
+
+        PresenceValue? presence = null;
+        if (status == UserStatusType.Offline)
+        {
+            if (activities.Count > 0 || platforms.Count > 0)
+            {
+                throw new ArgumentException("An offline user has no activity and no active platform.", nameof(options));
+            }
+        }
+        else
+        {
+            presence = new PresenceValue(
+                status switch
+                {
+                    UserStatusType.Online => PresenceStatus.Online,
+                    UserStatusType.Idle => PresenceStatus.Idle,
+                    _ => PresenceStatus.DoNotDisturb,
+                },
+                EquatableArray<ActivityValue>.From(activities),
+                platforms.Count == 0 ? EquatableArray<PresencePlatform>.From([PresencePlatform.Desktop]) : EquatableArray<PresencePlatform>.From(platforms));
+        }
+
+        fake.ThrowIfDisposed();
+        Unwrap(fake.State.SetPresence(StateCaller.Fixture, new SetPresenceInput(userId, presence)));
+    }
+
+    // The creation instant is the state's to assign.
+    private static List<ActivityValue> ReadActivities(IEnumerable<SeededActivity>? activities)
+    {
+        var values = new List<ActivityValue>();
+        foreach (var activity in activities ?? [])
+        {
+            if (activity is null || activity.Name.Length == 0 || !Enum.IsDefined(activity.Type))
+            {
+                throw new ArgumentException("An activity has a name and a type Discord defines.", "options");
+            }
+
+            values.Add(new ActivityValue(activity.Name, (int)activity.Type, activity.State, activity.Details, activity.Url, CreatedAt: default));
+        }
+
+        return values;
+    }
+
+    // In the order of the enumeration, whatever the order given: two lists of the same platforms are the same presence.
+    private static SortedSet<PresencePlatform> ReadPlatforms(IEnumerable<Platform>? platforms)
+    {
+        var values = new SortedSet<PresencePlatform>();
+        foreach (var platform in platforms ?? [])
+        {
+            PresencePlatform? value = platform switch
+            {
+                Platform.Desktop => PresencePlatform.Desktop,
+                Platform.Mobile => PresencePlatform.Mobile,
+                Platform.Web => PresencePlatform.Web,
+                _ => null,
+            };
+            if (value is not { } known || !values.Add(known))
+            {
+                throw new ArgumentException("A platform is desktop, mobile or web, listed once.", "options");
+            }
+        }
+
+        return values;
     }
 
     /// <summary>Returns the new membership, or the seed-style error: the one refusal of a timeout at creation has its own message.</summary>

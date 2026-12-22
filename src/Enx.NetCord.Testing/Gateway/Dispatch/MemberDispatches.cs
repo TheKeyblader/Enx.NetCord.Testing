@@ -57,11 +57,13 @@ internal static class MemberDispatches
     /// <see cref="MaxMembersPerChunk"/> members, and one empty chunk when nobody matches (hypothesis, UR-144).
     /// </summary>
     /// <param name="request">The request.</param>
-    /// <param name="answer">The members, and the requested IDs that are not members.</param>
-    /// <param name="withPresences">Whether the session gets <c>presences</c>: it asked for them and has <c>GUILD_PRESENCES</c>.</param>
+    /// <param name="answer">The members with their presences, and the requested IDs that are not members.</param>
+    /// <param name="withPresences">Whether the session gets <c>presences</c>: it asked for them and has <c>GUILD_PRESENCES</c>. Each chunk then
+    /// carries those of its own members who are not offline (hypothesis, UR-150).</param>
     /// <returns>The <c>d</c> of each <c>GUILD_MEMBERS_CHUNK</c>, in order.</returns>
     public static IEnumerable<byte[]> ChunksOf(GuildMembersRequest request, MembersById answer, bool withPresences)
     {
+        var presences = withPresences ? answer.Presences.ToDictionary(presence => presence.UserId) : null;
         MemberDetails[][] chunks = answer.Found.IsEmpty ? [[]] : [.. answer.Found.Chunk(MaxMembersPerChunk)];
         for (var index = 0; index < chunks.Length; index++)
         {
@@ -74,7 +76,9 @@ internal static class MemberDispatches
 
                 // Only a request by ID has some, and its answer fits one chunk.
                 NotFound = answer.NotFound.IsEmpty ? null : [.. answer.NotFound.Select(DispatchJson.Id)],
-                Presences = withPresences ? [] : null,
+                Presences = presences is null
+                    ? null
+                    : [.. chunks[index].Where(member => presences.ContainsKey(member.User.Id)).Select(member => PresenceDispatches.PartialOf(presences[member.User.Id]))],
                 Nonce = request.Nonce,
             };
             yield return GatewayFrames.Serialize(payload, GatewayJsonContext.Default.GuildMembersChunkPayload);

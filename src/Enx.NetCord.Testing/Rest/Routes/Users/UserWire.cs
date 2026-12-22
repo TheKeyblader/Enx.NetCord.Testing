@@ -27,8 +27,7 @@ internal static class UserWire
         Features = [],
         ApproximateMemberCount = withCounts ? entry.MemberCount : null,
 
-        // The fake models no presence: nobody is online.
-        ApproximatePresenceCount = withCounts ? 0 : null,
+        ApproximatePresenceCount = withCounts ? entry.PresenceCount : null,
     };
 
     public static UserResponse ToUser(UserSnapshot user) => new()

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using Enx.NetCord.Testing.Serialization;
 
@@ -318,15 +317,104 @@ internal sealed class GuildMembersChunkPayload
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? NotFound { get; init; }
 
-    /// <summary>Gets the presences of the members, omitted when they were not asked for; always empty, since the fake models no presence.</summary>
+    /// <summary>Gets the presences of the members of this chunk who are not offline, omitted when the session does not get them.</summary>
     [JsonPropertyName("presences")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public List<JsonElement>? Presences { get; init; }
+    public List<PresencePayload>? Presences { get; init; }
 
     /// <summary>Gets the nonce of the request, omitted without a valid one.</summary>
     [JsonPropertyName("nonce")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Nonce { get; init; }
+}
+
+/// <summary>
+/// The <c>d</c> of <c>PRESENCE_UPDATE</c> (« Presence Update Event Fields »), and an element of the <c>presences</c> of <c>GUILD_CREATE</c> and
+/// <c>GUILD_MEMBERS_CHUNK</c>.
+/// </summary>
+internal sealed class PresencePayload
+{
+    /// <summary>Gets the user, reduced to its ID.</summary>
+    [JsonPropertyName("user")]
+    public required PresenceUserPayload User { get; init; }
+
+    /// <summary>Gets the guild ID, omitted in <c>GUILD_CREATE</c> and <c>GUILD_MEMBERS_CHUNK</c>.</summary>
+    [JsonPropertyName("guild_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GuildId { get; init; }
+
+    /// <summary>Gets the status: <c>online</c>, <c>idle</c>, <c>dnd</c> or <c>offline</c>.</summary>
+    [JsonPropertyName("status")]
+    public required string Status { get; init; }
+
+    /// <summary>Gets the activities, in display order; empty without any.</summary>
+    [JsonPropertyName("activities")]
+    public required List<ActivityPayload> Activities { get; init; }
+
+    /// <summary>Gets the status on each active client; always written, empty for an offline user.</summary>
+    [JsonPropertyName("client_status")]
+    public required ClientStatusPayload ClientStatus { get; init; }
+}
+
+/// <summary>The partial user of a presence: « the only field which must be sent is the <c>id</c> field ».</summary>
+internal sealed class PresenceUserPayload
+{
+    /// <summary>Gets the user ID.</summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+}
+
+/// <summary>An activity of a presence (« Activity Structure »); the Rich Presence fields are not modeled.</summary>
+internal sealed class ActivityPayload
+{
+    /// <summary>Gets the name.</summary>
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    /// <summary>Gets the activity type, 0 to 5.</summary>
+    [JsonPropertyName("type")]
+    public required int Type { get; init; }
+
+    /// <summary>Gets when the activity was added, in Unix milliseconds.</summary>
+    [JsonPropertyName("created_at")]
+    public required long CreatedAt { get; init; }
+
+    /// <summary>Gets the party status, or the text of a custom status; omitted without one.</summary>
+    [JsonPropertyName("state")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? State { get; init; }
+
+    /// <summary>Gets what the user is doing; omitted without it.</summary>
+    [JsonPropertyName("details")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Details { get; init; }
+
+    /// <summary>Gets the stream URL; omitted without one.</summary>
+    [JsonPropertyName("url")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Url { get; init; }
+}
+
+/// <summary>
+/// The clients of a presence (« Client Status Object »), each omitted when the user is not active on it. <c>vr</c> is documented but not modeled:
+/// the pinned NetCord has no such platform.
+/// </summary>
+internal sealed class ClientStatusPayload
+{
+    /// <summary>Gets the status on a desktop client.</summary>
+    [JsonPropertyName("desktop")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Desktop { get; init; }
+
+    /// <summary>Gets the status on a mobile client.</summary>
+    [JsonPropertyName("mobile")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Mobile { get; init; }
+
+    /// <summary>Gets the status on a web client.</summary>
+    [JsonPropertyName("web")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Web { get; init; }
 }
 
 /// <summary>The <c>d</c> of <c>TYPING_START</c> (« Typing Start Event Fields »).</summary>

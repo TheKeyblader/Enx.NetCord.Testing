@@ -19,7 +19,7 @@ internal static class GuildWire
     private const int MaxVideoChannelUsers = 25;
 
     /// <summary>Projects a guild to <c>GuildResponse</c>, or to <c>GuildWithCountsResponse</c> when <paramref name="withCounts"/> is set.</summary>
-    /// <param name="details">The guild with its roles and member count.</param>
+    /// <param name="details">The guild with its roles and counts.</param>
     /// <param name="withCounts">Whether the approximate counts are present.</param>
     /// <returns>The DTO.</returns>
     public static GuildResponse ToGuild(GuildDetails details, bool withCounts)
@@ -69,14 +69,12 @@ internal static class GuildWire
             Stickers = [],
             IncidentsData = null,
             ApproximateMemberCount = withCounts ? details.MemberCount : null,
-
-            // The fake models no presence: nobody is online.
-            ApproximatePresenceCount = withCounts ? 0 : null,
+            ApproximatePresenceCount = withCounts ? details.PresenceCount : null,
         };
     }
 
     /// <summary>Projects a guild to <c>GuildPreviewResponse</c>.</summary>
-    /// <param name="details">The guild with its member count.</param>
+    /// <param name="details">The guild with its counts.</param>
     /// <returns>The DTO.</returns>
     public static GuildPreviewResponse ToPreview(GuildDetails details)
     {
@@ -93,7 +91,7 @@ internal static class GuildWire
             DiscoverySplash = settings.DiscoverySplashHash,
             Features = [],
             ApproximateMemberCount = details.MemberCount,
-            ApproximatePresenceCount = 0,
+            ApproximatePresenceCount = details.PresenceCount,
             Emojis = [],
             Stickers = [],
         };

@@ -113,6 +113,12 @@ internal sealed record MemberRemoved(long Number, MemberSnapshot Member, UserSna
 /// </summary>
 internal sealed record VoiceStateUpdated(long Number, VoiceStateSnapshot VoiceState, MemberDetails Member) : StateChange(Number);
 
+/// <summary>
+/// The presence of a member of a guild changed (the Gateway turns it into <c>PRESENCE_UPDATE</c>): one fact per guild of the user, published by
+/// ascending guild ID. The snapshot carries all the dispatch writes; its presence is <see langword="null"/> once the user is offline.
+/// </summary>
+internal sealed record PresenceUpdated(long Number, ulong GuildId, PresenceSnapshot Presence) : StateChange(Number);
+
 /// <summary>A message was created (the Gateway turns it into <c>MESSAGE_CREATE</c>).</summary>
 internal sealed record MessageCreated(
     long Number,

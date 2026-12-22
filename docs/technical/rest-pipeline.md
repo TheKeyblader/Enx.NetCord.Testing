@@ -537,7 +537,7 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
   (`Rest/Routes/Invites/InviteWire.cs`) produit le `GuildInviteResponse` des cinq routes d'invitations ; les
   métadonnées (`uses`, `max_uses`, `max_age`, `temporary`, `created_at`) sont écrites par les listes, la création
   et la suppression, et omises par `GET /invites/{code}` ; les comptes approximatifs seulement avec `with_counts`
-  (présence toujours 0). `expires_at`, requis par la spec, est écrit `null` pour une invitation éternelle. `guild`
+  (`approximate_presence_count` : `PresenceCount`, [`state.md`](state.md), « Présences »). `expires_at`, requis par la spec, est écrit `null` pour une invitation éternelle. `guild`
   et `channel` sont les objets partiels `InviteGuildResponse` et `InviteChannelResponse` (propriétés requises de la
   spec écrites, `features` vide).
 - **Ce que NetCord relit.** Le fake écrit son JSON ; le vrai client le lit avec son propre contexte
