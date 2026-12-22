@@ -1103,7 +1103,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Statut** : Ouvert
 - **Origine** : M3-02 ; complète UR-002
 - **Concerne** : `GUILD_CREATE` de `docs/parity/gateway.md` ; `GuildCreateTests`
-- **Hypothèse / décision** : (1) avec `GUILD_PRESENCES`, `members` contient tous les membres d'une guilde de `large_threshold` membres ou moins, et au-delà le bot et les membres en ligne, avec rôle, pseudo ou en vocal (`gateway-events.mdx`, non observé ; le fake ne modélise aucune présence : bot + membres avec rôle ou pseudo) ; (2) les salons de `GUILD_CREATE.channels` portent `guild_id` (le fake réutilise les DTO REST ; d'après des bibliothèques tierces, Discord ne l'émet pas, NetCord le réinjecte) ; (3) le propriétaire n'apparaît dans `members` qu'avec `GUILD_PRESENCES` (le texte de l'amendement 04D § 4 de l'ADR 0004 le comptait toujours ; l'observé UR-002 prime).
+- **Hypothèse / décision** : (1) avec `GUILD_PRESENCES`, `members` contient tous les membres d'une guilde de `large_threshold` membres ou moins, et au-delà le bot et les membres en ligne, avec rôle, pseudo ou en vocal (`gateway-events.mdx`, non observé ; depuis M3-07C, le fake compte aussi les présences posées par `Seed.SetPresence`) ; (2) les salons de `GUILD_CREATE.channels` portent `guild_id` (le fake réutilise les DTO REST ; d'après des bibliothèques tierces, Discord ne l'émet pas, NetCord le réinjecte) ; (3) le propriétaire n'apparaît dans `members` qu'avec `GUILD_PRESENCES` (le texte de l'amendement 04D § 4 de l'ADR 0004 le comptait toujours ; l'observé UR-002 prime).
 - **Procédure** : relire le journal de sonde UR-002 du 2026-12-06 pour `channels[].guild_id` ; bot avec `GUILD_PRESENCES` activé, `GUILD_CREATE` d'une guilde de moins de 50 membres puis d'une de plus de 50.
 - **Résultat attendu** : (1) tous les membres / sous-ensemble ; (2) `guild_id` absent ; (3) cohérent avec (1).
 - **Si différent** : ajuster `GuildDispatches`/`GatewayDispatch.Shape`, les tests et la ligne `GUILD_CREATE` ; si `guild_id` est absent chez Discord, l'ôter des salons du `GUILD_CREATE`.
@@ -1136,7 +1136,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Statut** : Ouvert
 - **Origine** : M4-REST-03 (`feat/M4-REST-03`, `7fd87a2`)
 - **Concerne** : `GET/POST /channels/{channel_id}/invites`, `GET /guilds/{guild_id}/invites`, `GET/DELETE /invites/{code}` (`rest.md`), `10006`, `10013`, `50001`, `50003`, `50024`, `50035`, `50109` (`errors.md`), `INVITE_CREATE`/`INVITE_DELETE` (`gateway.md`, à venir) ; tests `tests/Enx.NetCord.Testing.Tests/Rest/Invites/*`, `InvitesConformanceTests` ; tableau « Hypothèses » de [`state.md`](technical/state.md) (invitations)
-- **Hypothèse / décision** : `max_age` borné à 5184000 (spec) et non 604800 (`channel.mdx`) ; `POST` sans corps ⇒ 200 avec les défauts (`max_age` 86400) ; `unique` faux ⇒ réutilisation d'une invitation du même salon, même inviteur et mêmes réglages ; `GET /invites/{code}` sans métadonnées (`uses`, `max_uses`, `max_age`, `temporary`, `created_at`), listes avec ; catégorie ⇒ 400 `50024`, DM ⇒ 403 `50003`, `target_type` sur un salon texte ⇒ 400 `50024`, `target_type: 1` sans `target_user_id` ⇒ `BASE_TYPE_REQUIRED`, `target_user_id` inconnu ⇒ 404 `10013` ; `DELETE /invites/{code}` d'une guilde quittée ⇒ 403 `50001` ; invitation expirée ⇒ 404 `10006`, sans `INVITE_DELETE` ; suppression du salon ⇒ invitations retirées sans `INVITE_DELETE` (probablement faux) ; `approximate_presence_count` = 0.
+- **Hypothèse / décision** : `max_age` borné à 5184000 (spec) et non 604800 (`channel.mdx`) ; `POST` sans corps ⇒ 200 avec les défauts (`max_age` 86400) ; `unique` faux ⇒ réutilisation d'une invitation du même salon, même inviteur et mêmes réglages ; `GET /invites/{code}` sans métadonnées (`uses`, `max_uses`, `max_age`, `temporary`, `created_at`), listes avec ; catégorie ⇒ 400 `50024`, DM ⇒ 403 `50003`, `target_type` sur un salon texte ⇒ 400 `50024`, `target_type: 1` sans `target_user_id` ⇒ `BASE_TYPE_REQUIRED`, `target_user_id` inconnu ⇒ 404 `10013` ; `DELETE /invites/{code}` d'une guilde quittée ⇒ 403 `50001` ; invitation expirée ⇒ 404 `10006`, sans `INVITE_DELETE` ; suppression du salon ⇒ invitations retirées sans `INVITE_DELETE` (probablement faux) ; `approximate_presence_count` = présences posées par le seed, sans le bot (M3-07C, UR-151).
 - **Procédure** : bot de test dans `$G1` avec un salon texte `$CH1`, un salon vocal et une catégorie, connecté à la Gateway avec l'intent `GUILD_INVITES`.
   1. `POST /channels/$CH1/invites` avec `max_age` 604801, puis 5184000, puis 5184001.
   2. `POST /channels/$CH1/invites` sans corps ; noter le statut et `max_age`.
@@ -1826,14 +1826,15 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   Presence.
 - **Alternatives rejetées** : présence par guilde ; `PresenceProperties` de NetCord ; JSON brut.
 - **Réponse** : validé par l'utilisateur le 2026-12-22, tel quel. Tâches : M1-ADR-04M-ACC (04O « Accepté »), M3-07C (implémentation).
+- **Livré** le 2026-12-23 (merge `a78819b`), sans la plateforme `VR` : NetCord `1.0.0-beta.30` n'a pas `Platform.VR` (M3-07F l'ajoutera après une montée de version).
 
 ### UR-150 — Forme de `PRESENCE_UPDATE` et de `presences` (`test-manuel`)
 
 - **Statut** : Ouvert
 - **Origine** : M3-ADR-PRESENCE, amendement 04O
 - **Concerne** : `gateway.md` `PRESENCE_UPDATE`, `GUILD_CREATE`, `GUILD_MEMBERS_CHUNK` ; M3-07C
-- **Hypothèse** : `user` réduit à `id` ; `client_status` `{}` hors ligne ; `activities` toujours
-  présent ; `presences` du `GUILD_CREATE` sans `guild_id` et sans membre hors ligne, même dans une
+- **Hypothèse** : `user` réduit à `id` ; objet `client_status` présent même vide (`{}`) hors ligne
+  (l'absence des clés est documentée, `gateway-events.mdx:1269`) ; `activities` toujours présent ; `presences` du `GUILD_CREATE` sans `guild_id` et sans membre hors ligne, même dans une
   petite guilde (`gateway-events.mdx` ne promet « only non-offline members » qu'au-dessus de
   `large_threshold`) ; sans l'intent, `members` réduit au bot et aux membres en vocal.
 - **Procédure** (`$G1` petite, `$Second` humain, bot avec `GUILDS`, `GUILD_MEMBERS`, `GUILD_PRESENCES`) :
