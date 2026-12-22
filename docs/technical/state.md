@@ -1675,7 +1675,8 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   `UnpinMessage` publie toujours deux faits, dans l'ordre observé sur Discord (UR-017) : d'un message épinglé
   (rend `true`), `ChannelPinsUpdated` puis `MessageEdited` (observé une seule fois) ; d'un message non épinglé
   (rend `false`, rien d'écrit), `MessageEdited` puis `ChannelPinsUpdated` avec le `last_pin_timestamp` courant
-  du salon. Ni le pin ni le dépin ne posent `edited_timestamp`, et le message système d'un pin reste.
+  du salon. Ni le pin ni le dépin ne posent `edited_timestamp` (hypothèse, à confirmer (UR-142)), et le message
+  système d'un pin reste.
   `ListPins` rend les pins du plus récent au plus ancien (par `pinned_at`, puis par ID), `before` exclusif ;
   comme `TriggerTyping`, il ne regarde pas `IsMessageable` : une catégorie, un forum ou un media rend une page
   vide (observé pour les deux premiers, UR-017).
@@ -1687,6 +1688,12 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   pas de l'ID du message : un message ancien peut être épinglé maintenant. NetCord pagine par `before` écrit à
   la seconde, que Discord compare de façon exclusive : avec l'horloge figée, deux pins de la même seconde se
   perdraient à la page suivante. Un message supprimé sort des pins.
+- **`last_pin_timestamp` après une suppression** (`RefreshLastPinTimestamp`, partagé avec `UnpinMessage`) : les
+  quatre opérations qui retirent un message d'un salon qui reste (`DeleteMessage`, `BulkDeleteMessages`, la purge
+  d'un ban, `DeleteInteractionWebhookMessage`) le recalculent sur les pins restants, `null` s'il n'en reste pas, sans
+  `ChannelPinsUpdated`. Le dépin d'un message non épinglé ne publie donc jamais la date d'un pin disparu. L'absence
+  de `CHANNEL_PINS_UPDATE` à la suppression est observée (`MESSAGE_DELETE` seul) ; la valeur relue ensuite ne l'est
+  pas : hypothèse, à confirmer (UR-143).
 
 ## Emojis et stickers
 
@@ -2250,7 +2257,8 @@ comme après M4-REST-04A) ; le nom écrit dans `name:id` ne compte donc pas.
   n'en a pas, pour la route non plus, et un test n'obtient l'ID d'un message système que par une lecture REST. Un message
   du bot s'édite aussi (le fait est celui de son `PATCH`), y compris un message d'interaction non éphémère, avec le
   réveil des attentes que l'opération fait déjà.
-- `DeleteMessage` : l'ID n'est jamais réattribué ; un message épinglé sort des pins sans `ChannelPinsUpdated` ;
+- `DeleteMessage` : l'ID n'est jamais réattribué ; un message épinglé sort des pins sans `ChannelPinsUpdated`, et le
+  `last_pin_timestamp` du salon suit les pins restants (UR-143) ;
   `last_message_id` du salon ne recule pas ; un `MessageDeleted`. Un second appel lève (`UnknownMessage`). Supprimer la
   réponse non éphémère d'une interaction est permis : la route à jeton `@original` rend ensuite `10008`.
 - `RemoveReaction` : la réaction disparaît du message quand son dernier utilisateur part (`IsEmpty`) ; un
@@ -2456,7 +2464,10 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | invitations (M4-REST-03) : `max_age` jusqu'à 5184000 (spec) ou 604800 (docs), réutilisation d'une invitation « similaire », corps absent = défauts, `10006` pour un code expiré, pas de fait à l'expiration ni au retrait du salon, `50003` (DM) et `50024` (catégorie, cible sans salon vocal), `50001` à la suppression pour un bot qui a quitté la guilde, lecture sans métadonnées | hypothèse | UR-088 |
 | re-pin sans fait ; dépin d'un message non épinglé qui publie quand même ; ordre `MESSAGE_UPDATE`, `CHANNEL_PINS_UPDATE`, `MESSAGE_CREATE` au pin ; `50021` pour le message système d'un pin ; 200 vide et 204 sur une catégorie et un forum | observé le 2026-12-06 | UR-017 |
 | ordre `CHANNEL_PINS_UPDATE`, `MESSAGE_UPDATE` au dépin d'un message épinglé | observé une seule fois, à confirmer (MP-RUN-04) | UR-017 |
-| types non épinglables autres que 6 ; media comme forum ; `TypingStarted` publié sur une catégorie, un forum ou un media | hypothèse | UR-017 |
+| types non épinglables autres que 6 ; media comme forum | hypothèse | UR-017 |
+| `TypingStarted` publié sur une catégorie, un forum ou un media | hypothèse | UR-141 |
+| `edited_timestamp` inchangé par un pin ou un dépin | hypothèse | UR-142 |
+| `last_pin_timestamp` recalculé à la suppression d'un message épinglé, sans `ChannelPinsUpdated` | hypothèse (l'absence de l'event est observée) | UR-143 |
 | `pinned_at` tronqué à la seconde et strictement croissant par salon | décision (pagination de NetCord) | UR-018 |
 | group DM : objet, limites, `PATCH`, `DELETE`, routes de destinataires, intent des `CHANNEL_*` | hypothèse | UR-022 |
 | membres : `10013` avant `10007` (`ResolveMember`), `10011` en 404 pour `roles` d'un `PATCH`, `@everyone` ignoré dans `roles`, `50028` | hypothèse | UR-019 |

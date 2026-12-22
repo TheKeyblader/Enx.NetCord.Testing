@@ -678,7 +678,8 @@ le même DTO, sans `guild_id`. `PrivateGroupChannelResponse` (`Serialization/Use
 le portent (`TextChannelResponse`, `VoiceChannelResponse`, `PrivateChannelResponse`, `PrivateGroupChannelResponse`)
 et donc dans tout ce qui les sérialise : réponses REST, `GUILD_CREATE`, `CHANNEL_CREATE`/`_UPDATE`/`_DELETE`.
 Observé sur `GET /channels/{channel_id}` d'un salon texte (UR-017) ; le reste est une extrapolation, que le schéma
-permet (clé facultative). Le canal partiel d'une interaction l'omettait déjà. Seul le `d` de
+permet (clé facultative), à confirmer (UR-142) : `channel.mdx` dit du champ qu'il « may be `null` in events such as
+`GUILD_CREATE` ». Le canal partiel d'une interaction l'omettait déjà. Seul le `d` de
 `CHANNEL_PINS_UPDATE` l'écrit toujours, `null` compris ([`gateway.md`](gateway.md)).
 
 ## Écarts entre le code et l'ADR 0005
