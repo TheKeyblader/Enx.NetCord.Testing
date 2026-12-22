@@ -1061,7 +1061,8 @@ de l'ADR 0004.
 | départ d'un salon vocal : avant `GUILD_DELETE` ou `GUILD_MEMBER_REMOVE`, après `CHANNEL_DELETE`, à la fin de la session | hypothèse : à confirmer | UR-144 |
 | bot déplacé ou déconnecté par un modérateur : ses `VOICE_STATE_UPDATE` gardent le `session_id` de sa session ; un membre rendu muet, parti puis revenu, revient avec `mute: true` | hypothèse : à confirmer | UR-152 |
 | op 3 : aucun `PRESENCE_UPDATE` au bot pour sa propre présence | hypothèse : à confirmer | UR-144 |
-| `PRESENCE_UPDATE` : `user` réduit à `id`, `activities` toujours présent, `client_status` `{}` hors ligne | hypothèse (docs : seul `id` est garanti) : à confirmer | UR-150 |
+| `client_status` : aucune clé de plateforme pour un utilisateur hors ligne | documenté (`gateway-events.mdx`, « Client Status Object » : « If a user is offline or invisible, the corresponding field is not present ») | — |
+| `PRESENCE_UPDATE` : `user` réduit à `id`, `activities` toujours présent, objet `client_status` présent même vide (`{}`) hors ligne | hypothèse (docs : seul `id` est garanti) : à confirmer | UR-150 |
 | `presences` de `GUILD_CREATE` : objets sans `guild_id`, hors-ligne absents même dans une petite guilde | hypothèse (docs : phrase du champ, citée dans « `GUILD_CREATE` ») : à confirmer | UR-150 |
 | `presences` d'un `GUILD_MEMBERS_CHUNK` : objets sans `guild_id` des seuls membres en ligne du morceau, `[]` sans aucun | hypothèse : à confirmer | UR-150 |
 | aucun `PRESENCE_UPDATE` à l'arrivée ou au départ d'un membre en ligne | hypothèse : à confirmer | UR-151 |
