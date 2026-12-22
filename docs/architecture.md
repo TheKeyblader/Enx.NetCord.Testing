@@ -123,8 +123,9 @@ minuteur. Connexion en mémoire, sessions créées par `IDENTIFY` et reprenables
 privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l'ordre ; la barrière
 `discord.Gateway.FlushAsync()` attend le repos.
 
-- Décision : [ADR 0009](adr/0009-gateway-fake.md) et son amendement 09C (protocole de session aligné
-  sur le vrai Discord, v9 acceptée, départ du bot) ; group DM :
+- Décision : [ADR 0009](adr/0009-gateway-fake.md) et ses amendements 09C (protocole de session aligné
+  sur le vrai Discord, v9 acceptée, départ du bot) et 09D (proposé, à implémenter, M3-08C : le journal du client
+  est enveloppé, sans rien retirer à celui de l'appelant, pour signaler l'exception d'un handler d'interaction) ; group DM :
   [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md), § 5, et son amendement 14B, § 2 (accepté, livré par
   M2-13G : rien d'un salon privé sans le bot n'est dispatché, sauf `INTERACTION_CREATE` et un éphémère).
 - Détail : [`gateway.md`](technical/gateway.md).
@@ -158,7 +159,8 @@ une photographie détachée (réponse, followups, modal, choix, refus), avec `Ge
 - Décision : [ADR 0007](adr/0007-interaction-model.md) et ses amendements 07B (éphémères, refus gardés),
   07C (réveil des attentes) et 07D (accepté, livré par M2-13B : `request.WithUserInstall()` pour une
   application installée par l'utilisateur, guilde sans le bot et group DM compris, `integration_types`
-  appliqué, cinq followups au plus hors installation de guilde).
+  appliqué, cinq followups au plus hors installation de guilde) ; amendement 09D de l'[ADR 0009](adr/0009-gateway-fake.md)
+  (proposé, à implémenter, M3-08C : `DispatchAsync` relance l'exception d'un handler, `WaitForAsync` celle qui arrive après).
 - Détail : [`interactions.md`](technical/interactions.md) (dont « `Interaction.Guild` ») ; état :
   [`state.md`](technical/state.md), « Interactions dans l'état » ; assertions sur `InteractionResult` :
   amendement 12B de l'[ADR 0012](adr/0012-agnostic-assertions.md), accepté et livré
