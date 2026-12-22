@@ -218,6 +218,7 @@ public sealed class GatewayCloseCodeTests
     [Fact, Parity("4002")]
     public async Task Message_Binary_ClosesWith4002()
     {
+        // Hypothesis to confirm (UR-133): neither documented nor tried on a connection with encoding=json.
         await using var discord = FakeDiscord.Create();
         using var client = discord.CreateGatewayClient();
         await client.StartAsync(cancellationToken: Ct);

@@ -219,6 +219,32 @@ public sealed class GatewaySessionProtocolTests
         Assert.Equal("GUILD_CREATE", toFirst[^1].EventName); // nothing since the transfer: no dispatch, no op 9, no close
     }
 
+    [Fact, Parity("op 6"), Parity("RESUME"), Parity("resume-replay")]
+    public async Task Resume_FactCommittedButNotPumpedBeforeTheTransfer_GoesToTheFirstConnectionThenIsReplayedOnce()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        using var first = await DispatchTestSupport.IdentifyRawAsync(discord, GatewayIntents.Guilds | GatewayIntents.GuildMessages);
+        using var second = await GatewayTestSupport.OpenAsync(discord);
+
+        // The Gateway lock keeps the background pump away: the RESUME, processed before the send returns, is what pumps the fact.
+        ValueTask resume;
+        lock (discord.GatewayServer.Gate)
+        {
+            general.Message("pending", alice);
+            Assert.DoesNotContain(Frames(discord), f => f.EventName == "MESSAGE_CREATE");
+            resume = GatewayTestSupport.ResumeAsync(second, discord, FirstSession, 2);
+        }
+
+        await resume;
+
+        (int, string?, int?, bool)[] expected = [(1, "MESSAGE_CREATE", 3, false), (2, "MESSAGE_CREATE", 3, true), (2, "RESUMED", 4, false)];
+        var dispatches = Frames(discord).Where(f => f.Opcode == 0).Skip(2); // after READY (1) and GUILD_CREATE (2)
+        Assert.Equal(expected, dispatches.Select(f => (f.ConnectionNumber, f.EventName, f.Sequence, f.IsReplay)));
+    }
+
     [Fact, Parity("op 6")]
     public async Task ResumeAsync_SessionOfAnotherConnectedClient_SurvivesTheCloseOfTheFirstClient()
     {
@@ -254,7 +280,7 @@ public sealed class GatewaySessionProtocolTests
         Assert.Equal((1, "RESUMED", 3), (last.ConnectionNumber, last.EventName, last.Sequence)); // READY, RESUMED of the second, RESUMED of the first
     }
 
-    [Theory, Parity("op 1"), Parity("4003")]
+    [Theory, Parity("op 6"), Parity("op 1"), Parity("4003")]
     [InlineData(3)]
     [InlineData(4)]
     [InlineData(8)]

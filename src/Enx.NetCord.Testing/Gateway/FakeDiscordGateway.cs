@@ -27,9 +27,10 @@ public sealed class FakeDiscordGateway
     /// <para>
     /// Idle means: every committed state change is translated, every open connection has an empty queue, its client has come
     /// back to wait for the next frame and it is bound to a session (or lost it to another client that resumed it), and no
-    /// reconnection that NetCord owes after a close of the fake is pending. NetCord has then updated its cache and invoked the handlers; a handler that only awaits this fake (its
-    /// REST calls) has completed, and the dispatches born from its own calls have been processed too. A handler that really
-    /// suspends (<c>Task.Delay</c>, <c>Task.Run</c>, I/O) continues afterwards: wait for its own signal.
+    /// reconnection that NetCord owes after a close of the fake is pending. NetCord has then updated its cache and invoked the
+    /// handlers; a handler that only awaits this fake (its REST calls) has completed, and the dispatches born from its own calls
+    /// have been processed too. A handler that really suspends (<c>Task.Delay</c>, <c>Task.Run</c>, I/O) continues afterwards:
+    /// wait for its own signal.
     /// </para>
     /// <para>
     /// Do not call it from a gateway handler: blocking on it (<c>.Result</c>, <c>.Wait()</c>) before the handler first suspends never

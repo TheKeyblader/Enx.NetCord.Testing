@@ -8,7 +8,8 @@
 >
 > Livré : connexion en mémoire, `HELLO`, `IDENTIFY`, `READY`, `RESUME`, `HEARTBEAT`, close codes
 > protocolaires, pompe des faits, `FlushAsync`, `WaitForReadyAsync`, fabriques, seams de temps,
-> options (M3-01), protocole de session aligné sur l'observé d'UR-039 (PAR-GW-06, amendement 09C) ; `GUILD_CREATE` initiaux et à l'arrivée du bot, filtre d'intents par session,
+> options (M3-01), protocole de session aligné sur l'observé d'UR-039 (PAR-GW-06, amendement 09C) ;
+> `GUILD_CREATE` initiaux et à l'arrivée du bot, filtre d'intents par session,
 > mise en forme par session (M3-02) ; traduction des faits de salons (group DM compris), messages
 > (éphémères compris), réactions, pins, saisie et `USER_UPDATE`, intents de guilde et de DM (M3-03A) ;
 > guilde (`GUILD_UPDATE`, départ du bot), membres, rôles, bans et permissions de commandes (M3-03B) ;
@@ -68,9 +69,10 @@ usage unique.
   `compress=zlib-stream` ou `zstd-stream` : `NotSupportedException` qui nomme
   `UncompressedGatewayCompression`. Tout autre `compress` est ignoré. `v` absent, `9` ou `10` : version
   prise en charge, gardée par la connexion (`ApiVersion`, 10 si `v` est absent) et rendue par `READY.v` ; rien
-  d'autre n'en dépend, les payloads sont ceux de la v10. Toute autre valeur : pas de `HELLO`, close 4012 **retenu** (`_heldClose`)
-  jusqu'au premier message du client, que le fake ignore : NetCord envoie `IDENTIFY` aussitôt après
-  l'ouverture, et le close remis plus tôt ferait échouer `StartAsync`. Hôte et chemin sont ignorés.
+  d'autre n'en dépend, les payloads sont ceux de la v10. Toute autre valeur : pas de `HELLO`, close 4012
+  **retenu** (`_heldClose`) jusqu'au premier message du client, que le fake ignore : NetCord envoie
+  `IDENTIFY` aussitôt après l'ouverture, et le close remis plus tôt ferait échouer `StartAsync`. Hôte et
+  chemin sont ignorés.
 - **Message du client.** Au-delà de 4 096 octets (`MaxClientMessageSize`), binaire, JSON illisible,
   ou objet sans `op` entier : close 4002. Un surrogate isolé (`"\ud800"`, JSON valide pour l'analyseur) ne
   lève jamais hors de `SendAsync`, que NetCord relancerait sans fin : `TryGetMember` saute un nom illisible,
@@ -617,9 +619,10 @@ n'est ni une source d'état ni une barrière.
 
 - **Champs** : `ConnectionNumber`, `SessionId` (session liée au moment de l'ajout : nul pour `HELLO`, pour
   l'`IDENTIFY` ou le `RESUME` qui lie la session, sur une connexion dépossédée, et pour tout ce que le
-  client envoie après un close du fake ; un second `IDENTIFY`, refusé en 4005, porte la session ; un close du fake porte celle qu'il
-  détache ou termine), `Direction`, `Opcode`, `EventName` (`t`) et `Sequence` (`s`) d'un dispatch,
-  `Json` (le message entier, enveloppe comprise), `IsReplay`, `CloseCode`, `CloseDescription`.
+  client envoie après un close du fake ; un second `IDENTIFY`, refusé en 4005, porte la session ; un close
+  du fake porte celle qu'il détache ou termine), `Direction`, `Opcode`, `EventName` (`t`) et `Sequence`
+  (`s`) d'un dispatch, `Json` (le message entier, enveloppe comprise), `IsReplay`, `CloseCode`,
+  `CloseDescription`.
 - **Ordre.** Une écriture se fait sous `Gate` : l'ordre des entrées est celui des transitions. Le close
   4012 retenu entre au moment où il est mis en file, donc **après** l'`IDENTIFY` ignoré qui le libère.
 - **Session détachée.** Un dispatch qu'elle conserve n'est écrit sur aucune connexion : il n'entre qu'au
@@ -700,7 +703,7 @@ de l'ADR 0004.
 | `RESUME` d'une autre session, ou avec un jeton faux, sur une connexion liée ⇒ 4005 | hypothèse, non essayé : à confirmer | UR-039 (10), MP-UR039B |
 | `IDENTIFY` accepté sur la connexion qui vient de recevoir un op 9 | observé, conforme | UR-039 (9) |
 | objet sans `op` entier ⇒ 4002 | observé, conforme | UR-039 (11) |
-| message binaire sur une connexion `encoding=json` ⇒ 4002 | hypothèse, ni documentée ni essayée : à confirmer | — |
+| message binaire sur une connexion `encoding=json` ⇒ 4002 | hypothèse, ni documentée ni essayée : à confirmer (UR-133) | UR-133 |
 | `?v=9` ⇒ `HELLO` puis `READY` avec `v = 9` | observé, conforme | UR-039 (13), UR-073 |
 | `v` autre que 9 et 10 ⇒ 4012 sans `HELLO` | documenté pour le code, forme non observée : à confirmer | UR-039 (13) |
 | `compress=uncompressed` accepté par Discord | observé | UR-060 |
