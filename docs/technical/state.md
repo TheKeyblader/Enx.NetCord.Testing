@@ -2400,8 +2400,8 @@ Aucun ne change une décision.
 ## À implémenter (M1-06E) : réponse d'un tiers par le seed
 
 Décision : [amendement 04M de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04m--réponse-dun-tiers-à-un-message-par-le-seed)
-(statut « Proposé »). Rien ne change dans `State/` : `CreateMessage` sait déjà tout ce que la décision demande. Le travail
-est dans `Seed/` et dans les tests.
+(statut « Proposé », UR-147). Rien ne change dans `State/` : `CreateMessage` sait déjà tout ce que la décision demande. Le
+travail est dans `Seed/` et dans les tests.
 
 **Surface publique** (`Seed/SeededMessageOptions.cs`) : deux propriétés `init`, `ulong? ReplyTo` et
 `bool MentionRepliedUser` (initialisée à `true`). La signature de `Message` ne change pas ; ses XML docs gagnent, sur les
@@ -2460,15 +2460,16 @@ M1-06E qui édite une réponse sans ping ne fige pas ses `mentions`.
 
 | Règle | Statut | Point |
 | --- | --- | --- |
-| forme de l'API (deux options, ping par défaut, refus d'une cible absente au lieu d'un message sans référence) | décision à valider | point `décision` du rapport de M1-ADR-04M |
-| réponse d'un utilisateur à son propre message avec ping : il figure dans ses propres `mentions` ; aucune cible n'est refusée pour son type | hypothèse (règle de l'opération, partagée avec la route) | point `test-manuel` du rapport de M1-ADR-04M |
+| forme de l'API (deux options, ping par défaut, refus d'une cible absente au lieu d'un message sans référence) | décision à valider | UR-147 |
+| réponse d'un utilisateur à son propre message avec ping : il figure dans ses propres `mentions` | hypothèse (règle de l'opération, partagée avec la route) | UR-153 |
+| aucune cible n'est refusée pour son type : un message système, un forward, une réponse se citent | hypothèse (l'opération ne contrôle pas le type, comme la route) | UR-153 |
 | contenu d'une réponse à une réponse d'interaction, sans `MESSAGE_CONTENT` | hypothèse | UR-128 |
 
 ## À implémenter (M3-07B) : un tiers en vocal par le seed
 
 Décision : [amendement 04N de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04n--un-tiers-en-vocal-par-le-seed)
-(statut « Proposé »). À faire **après** M1-REST-07C, qui écrit dans les mêmes fichiers et fixe les faits de `mute` et `deaf`.
-Le modèle est celui d'« États vocaux » : rien n'y est ajouté, sauf deux opérations d'entrée et un ID de session.
+(statut « Proposé », UR-148). M1-REST-07C est livré : `UpdateGuildMember` applique déjà `Mute`, `Deaf` et `ChannelId` à
+l'état vocal. Le modèle est celui d'« États vocaux » : rien n'y est ajouté, sauf deux opérations d'entrée et un ID de session.
 
 **Surface publique** : `Seed/SeededVoiceStateOptions.cs` (`SelfMute`, `SelfDeaf`, `init`), `SeededVoiceChannel.Join` et
 `Leave`, `SeededGuild.SetMemberMute` et `SetMemberDeaf`. Chaque méthode délègue à `SeedGuard`, dans l'ordre de toutes les
@@ -2486,25 +2487,38 @@ internal StateResult<bool> LeaveVoiceChannel(StateCaller caller, ulong channelId
 internal readonly record struct VoiceSelfFlags(bool SelfMute, bool SelfDeaf);   // State/VoiceStates.cs
 ```
 
-- **Ordre de `JoinVoiceChannel`** : `_access.ResolveChannel(caller, channelId)` (`UnknownChannel`) ; salon sans guilde ou
-  d'une famille autre que `ChannelFamily.Voice` ⇒ `CannotExecuteOnChannelType` (garde : la poignée l'exclut) ;
-  `ResolveMember(caller, guildId, userId)` (`UnknownUser`, puis `UnknownMember`) ; `flags` nul sans état vocal ⇒ le refus
-  « hors vocal » ci-dessous ; puis l'écriture **commune** avec `SetVoiceState` (à extraire : même comparaison, même
-  recalcul de `Suppress` au changement de salon, même `VoiceStateUpdated`, `false` sans changement).
-- **ID de session** : `flags` nul ⇒ celui de l'état existant, avec ses `SelfMute` et `SelfDeaf`. Sinon l'état existant garde
-  le sien (un tiers déjà en vocal, quelle que soit l'opération qui l'y a mis), et un nouvel état reçoit
+- **Ordre de `JoinVoiceChannel`** : `_access.ResolveChannel(caller, channelId)` (`UnknownChannel`) ; salon sans guilde ⇒
+  `CannotExecuteOnChannelType` ; `ResolveMember(caller, guildId, userId)` (`UnknownUser`, puis `UnknownMember`) ;
+  `ResolveVoiceChannelUnderLock(guildId, channelId)` pour la famille (garde : la poignée l'exclut) ; `flags` nul sans état
+  vocal ⇒ `UserNotConnectedToVoice`. Puis les helpers **existants**, sans rien extraire : un nouvel état comme dans
+  `SetVoiceState` (`StartsSuppressed`) ; `MoveVoiceState` au changement de salon ; `SelfMute` et `SelfDeaf` écrits si
+  `flags` est donné ; `PublishVoiceStateUnderLock(SnapshotOf(voice, member), member)` ; `false`, sans fait, quand ni le
+  salon ni les réglages ne changent.
+- **Le bot** (`flags` nul) : c'est le déplacement que fait déjà `UpdateGuildMember` avec `ChannelId` (`MoveVoiceState`,
+  session, `SelfMute` et `SelfDeaf` gardés). `JoinVoiceChannel` n'existe que parce que la poignée n'a pas l'ID de la guilde.
+- **ID de session** : un état existant garde le sien, quelle que soit l'opération qui l'a créé. Un nouvel état reçoit
   `VoiceStateEntity.SeedSessionId(userId)` : `"ffffffffffffffff"` suivi de l'ID en seize chiffres hexadécimaux. Trente-deux
   chiffres comme une session de la Gateway (`FakeGatewaySession.Id`, un compteur), stable par utilisateur, et jamais égal à
   l'une d'elles : `EndVoiceStatesOfSession` ne le termine donc jamais.
-- **`LeaveVoiceChannel`** : salon, membre, puis état vocal absent **ou dans un autre salon** ⇒ refus « hors vocal » ; sinon
-  `EndVoiceStateUnderLock`.
-- **Refus « hors vocal »** : le `StateFailureKind` que M1-REST-07C introduit pour `40032` (cible non connectée), avec
-  l'utilisateur en `ResourceId` ; s'il n'existe pas sous une forme réutilisable, ajouter `NotConnectedToVoice`, que
-  `DiscordError.FromStateFailure` traduit en 400 `40032`.
+- **`LeaveVoiceChannel`** : salon, membre, puis état vocal absent **ou dans un autre salon** ⇒ `UserNotConnectedToVoice` ;
+  sinon `EndVoiceStateUnderLock`.
+- **Refus « hors vocal »** : `StateFailureKind.UserNotConnectedToVoice` (livré, 400 `40032` par `DiscordError.FromStateFailure`),
+  l'utilisateur en `ResourceId`. Aucun `StateFailureKind` nouveau.
 - **`SetMemberMute`, `SetMemberDeaf`** : `UpdateGuildMember(Fixture, new UpdateMemberInput(guildId, userId) { Mute = … })`
-  (ou `Deaf`), sans opération nouvelle. Le refus hors vocal vaut **pour tout appelant** : si M1-REST-07C l'a gardé sur
-  `StateCaller.Bot`, le remonter avant le test d'appelant. Faits : ceux de la route après M1-REST-07C (`MemberUpdated`, et le
-  `VoiceStateUpdated` que la valeur change en vocal), rien sans changement.
+  (ou `Deaf`), sans opération nouvelle. Faits : ceux de la route (`MemberUpdated`, puis le `VoiceStateUpdated` de la valeur
+  qui change en vocal), rien sans changement.
+- **Refus hors vocal pour tout appelant.** Aujourd'hui `UpdateGuildMember` ne refuse `Mute` et `Deaf` hors vocal qu'à
+  l'appelant `Bot`. 04N les refuse à tous : **retirer la condition `caller == StateCaller.Bot`** du contrôle de voix, qui
+  devient « pas d'état vocal, et `ChannelId`, `Mute` ou `Deaf` renseigné ». Change avec elle :
+  - `State/MemberUpdateStateTests.UpdateGuildMember_MuteOutOfVoice_IsRefusedToTheBotCallerOnly` : à inverser
+    (`…_IsRefusedToEveryCaller`, les deux appelants reçoivent `UserNotConnectedToVoice`, l'adhésion reste non muette) ;
+  - les commentaires de `FakeDiscordState.Members.cs` (XML doc d'`UpdateGuildMember`, commentaire du contrôle : « The seed
+    may stage a member who was muted earlier ») et de `MemberInputs.cs` (« the Bot caller may only send them for a member
+    in voice ») ;
+  - dans ce fichier, « Membres » : « `Mute`/`Deaf` renseigné (appelant `Bot` seulement, le seed pouvant mettre en scène un
+    membre rendu muet plus tôt) » devient « `ChannelId`, `Mute` ou `Deaf` renseigné (tout appelant) » ;
+  - `VoiceStateThirdPartyTests.VoiceStateUpdate_MemberMutedByTheGuild_CarriesTheMuteOfTheMembership`, qui rend muet par
+    `Fixture` un membre hors vocal : voir « Tests attendus ».
 
 **`SeedGuard`** :
 
@@ -2522,14 +2536,16 @@ internal readonly record struct VoiceSelfFlags(bool SelfMute, bool SelfDeaf);   
 | `SetMemberMute`, `SetMemberDeaf` d'un membre hors vocal | `InvalidOperationException` | « User {userId} is not in a voice channel of guild {guildId}: a member is muted or deafened by the guild only while connected to voice. » |
 | salon ou guilde disparus, utilisateur inconnu, non-membre | `InvalidOperationException` | descriptions génériques de `Unwrap` |
 
-Le refus « hors vocal » est traduit dans `SeedGuard`, sur `Failure.Kind`, avant `Unwrap` : son message dépend du geste.
+`UserNotConnectedToVoice` est traduit dans `SeedGuard`, sur `Failure.Kind`, avant `Unwrap` : son message dépend du geste.
 
 **Ce que font les gestes** :
 
 - `Join` d'un tiers pose `SelfMute` et `SelfDeaf` tels que donnés (`options` nul : faux tous deux) : c'est l'état entier qui
   est remplacé. Dans un stage, `Suppress` est vrai à l'arrivée et à chaque changement de salon (`StartsSuppressed`).
-- `Join` du bot ne change que son salon ; `Leave` du bot publie son départ comme son op 4 `channel_id: null`. Le
-  `VoiceStateUpdated` du bot est dispatché au bot, `session_id` inchangé (hypothèse, point `test-manuel` du rapport).
+- **Le bot** n'entre en vocal que par son op 4, qui lie l'état vocal à sa session Gateway : le seed ne lui invente pas de
+  session, et `Join` le refuse hors vocal. Déjà en vocal, `Join` ne change que son salon (aucune option : ses `self_*` sont
+  les siens), et `Leave` publie son départ comme son op 4 `channel_id: null`. Le `VoiceStateUpdated` du bot est dispatché
+  au bot, `session_id` inchangé (hypothèse, UR-152). `SetMemberMute` et `SetMemberDeaf` valent pour lui comme pour un tiers.
 - `mute` et `deaf` restent sur `MemberEntity` après le départ : un membre muet qui revient publie un état vocal `mute: true`
   (`SnapshotOf` les lit sur l'adhésion).
 - Fin : `RemoveMember`, `Ban` et la suppression du salon terminent l'état vocal d'un tiers comme celui du bot, dans les
@@ -2549,18 +2565,22 @@ Le refus « hors vocal » est traduit dans `SeedGuard`, sur `Failure.Kind`, avan
 - `Gateway/VoiceStateThirdPartyTests` : son helper `Join` passe par `SeededVoiceChannel.Join` partout où le cas s'y prête, et
   le membre « muet par la guilde » se met en scène par `Join`, `SetMemberMute`, `Leave`, `Join` ; les cas qui visent
   l'opération elle-même (guilde 42, salon d'une autre guilde, deux sessions) restent sur `SetVoiceState` ;
-- `State/` : ordre des refus de `JoinVoiceChannel` et de `LeaveVoiceChannel`, ID de session d'un tiers, session du bot gardée.
+- les autres tests qui placent un tiers en vocal par `SetVoiceState(StateCaller.Fixture, …)` passent par
+  `SeededVoiceChannel.Join` : `Rest/Members/ModifyMemberVoiceTests`, `Conformance/Rest/MembersConformanceTests`,
+  `Interactions/InteractionGuildTests` ;
+- `State/` : ordre des refus de `JoinVoiceChannel` et de `LeaveVoiceChannel`, ID de session d'un tiers, session du bot gardée,
+  `Mute` et `Deaf` hors vocal refusés aux deux appelants.
 
 | Règle | Statut | Point |
 | --- | --- | --- |
-| forme de l'API (`Join` et `Leave` sur la poignée du salon, `SetMemberMute` et `SetMemberDeaf` sur la guilde, bot déplaçable mais jamais connecté par le seed, `Leave` qui lève hors du salon) | décision à valider | point `décision` du rapport de M3-ADR-VOICE |
-| un bot déplacé ou déconnecté par un modérateur reçoit son `VOICE_STATE_UPDATE`, `session_id` inchangé ; `mute` et `deaf` survivent au départ et reviennent à l'entrée suivante | hypothèse | point `test-manuel` du rapport de M3-ADR-VOICE |
+| forme de l'API (`Join` et `Leave` sur la poignée du salon, `SetMemberMute` et `SetMemberDeaf` sur la guilde, bot déplaçable mais jamais connecté par le seed, `Leave` qui lève hors du salon) | décision à valider | UR-148 |
+| un bot déplacé ou déconnecté par un modérateur reçoit son `VOICE_STATE_UPDATE`, `session_id` inchangé ; `mute` et `deaf` survivent au départ et reviennent à l'entrée suivante | hypothèse | UR-152 |
 | `suppress` à l'arrivée dans un stage, ordres de fin | hypothèse | UR-144 |
 
 ## À implémenter (M3-07C) : présence d'un tiers
 
 Décision : [amendement 04O de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04o--présence-dun-tiers-par-le-seed)
-(statut « Proposé »). Deux parties sur une même branche : l'état et le seed (ici, rest-implementer), puis la Gateway
+(statut « Proposé », UR-149). Deux parties sur une même branche : l'état et le seed (ici, rest-implementer), puis la Gateway
 ([`gateway.md`](gateway.md), « À implémenter (M3-07C) », gateway-implementer). La première seule laisserait `presences` vide.
 
 **Surface publique** : `Seed/SeededPresenceOptions.cs`, `Seed/SeededActivity.cs`, `DiscordSeed.SetPresence`. Les énumérations
@@ -2601,8 +2621,15 @@ Le bot n'est pas un cas de l'état : c'est le seed qui le refuse. `PresenceUpdat
 
 - `GuildProjection` gagne `Presences` : la présence de chaque membre non hors ligne, par ID d'utilisateur croissant, prise
   sous le même verrou que le reste (`PresencesOfUnderLock(guildId)`). La Gateway choisit celles qu'une session reçoit.
-- `MembersById` (op 8) gagne `Presences`, celles des membres trouvés, dans la **même** lecture que les membres ; les deux
-  autres réponses de l'op 8 (liste entière, préfixe) les joignent de même.
+- **Op 8, une lecture atomique.** `MembersById` gagne `Presences` : celles des membres de `Found` qui en ont une, par ID
+  d'utilisateur croissant. Les deux réponses de l'op 8 viennent d'opérations de `FakeDiscordState.MemberRequests.cs` qui
+  rendent un `MembersById` **complet**, membres et présences lus sous **un seul** verrou :
+  - `FindGuildMembers` (par ID, existante) remplit `Presences` ;
+  - `RequestGuildMembers(caller, guildId, query, limit)` (nouvelle : liste entière et préfixe) rend
+    `StateResult<MembersById>`, `NotFound` vide. Elle partage la recherche de `SearchGuildMembers` par un helper sous verrou
+    et remplace, dans `FakeGatewayServer.SendGuildMembers`, l'appel à `SearchGuildMembers` suivi d'un `new MembersById`.
+  - `SearchGuildMembers`, celle de la route REST, garde sa signature et son résultat : la route n'a pas de présences. Une
+    seconde lecture de l'état pour les présences, après celle des membres, est exclue : un `SetPresence` pourrait s'y glisser.
 - `GuildDetails`, `CurrentUserGuild` et `InviteDetails` gagnent `PresenceCount` (membres non hors ligne, sans jamais compter
   le bot, dont la présence n'est pas modélisée) : `GuildWire`, `UserWire` et `InviteWire` l'écrivent dans
   `approximate_presence_count` à la place de leur `0`.
@@ -2614,7 +2641,7 @@ Le bot n'est pas un cas de l'état : c'est le seed qui le refuse. `PresenceUpdat
 | `userId == fake.ApplicationId` | `ArgumentException` (`userId`) | « The bot sets its own presence through the Gateway (IDENTIFY, opcode 3), not through the seed. » |
 | `status` = `Invisible` | `ArgumentException` (`status`) | « An invisible user is seen offline by everyone else: use UserStatusType.Offline. » |
 | `status` hors de l'énumération | `ArgumentException` (`status`) | « The status {status} is not a status Discord defines. » |
-| activité `null`, nom `null` ou vide, type hors de `UserActivityType` | `ArgumentException` (`options`) | « An activity has a name and a type Discord defines. » |
+| activité `null`, nom vide, type hors de `UserActivityType` | `ArgumentException` (`options`) | « An activity has a name and a type Discord defines. » |
 | plateforme hors de `Platform`, ou citée deux fois | `ArgumentException` (`options`) | « A platform is desktop, mobile, web or VR, listed once. » |
 | `Offline` avec au moins une activité ou une plateforme | `ArgumentException` (`options`) | « An offline user has no activity and no active platform. » |
 | utilisateur inconnu (état) | `InvalidOperationException` | description générique de `Unwrap` |
@@ -2637,8 +2664,8 @@ dans la partie Gateway.
 
 | Règle | Statut | Point |
 | --- | --- | --- |
-| forme de l'API (par utilisateur, types propres et énumérations de NetCord, remplacement entier, `Invisible` et le bot refusés, `client_status` toujours écrit) | décision à valider | point `décision` du rapport de M3-ADR-PRESENCE |
-| aucun `PRESENCE_UPDATE` quand un utilisateur en ligne entre dans une guilde ou la quitte ; `approximate_presence_count` | hypothèse | point `test-manuel` du rapport de M3-ADR-PRESENCE |
+| forme de l'API (par utilisateur, types propres et énumérations de NetCord, remplacement entier, `Invisible` et le bot refusés, `client_status` toujours écrit) | décision à valider | UR-149 |
+| aucun `PRESENCE_UPDATE` quand un utilisateur en ligne entre dans une guilde ou la quitte ; `approximate_presence_count` (membres non hors ligne, sans le bot) | hypothèse | UR-151 |
 
 ## À implémenter
 

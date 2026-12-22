@@ -1226,7 +1226,7 @@ qui ouvrirait le filtrage de toutes les mentions.
   `ArgumentOutOfRangeException`, comme un `id` nul.
 - **Cible supprimée ensuite** : la réponse reste de type 19 et garde `message_reference` ; `referenced_message` devient `null`
   (`message.mdx`, note 4), comme pour une réponse du bot.
-- **Type de la cible** : aucun contrôle, comme la route (un message système, un forward, une réponse se citent).
+- **Type de la cible** : aucun contrôle, comme la route ; qu'un message système se cite ainsi est une hypothèse (UR-153).
 - **`MentionRepliedUser`**, vrai par défaut comme dans le client : l'auteur cité entre dans `mentions`, après les mentionnés du
   contenu. Faux, il n'y entre que si le contenu le nomme ; les autres mentions ne changent pas. Sans `ReplyTo`, sans effet.
 - **Réponse à une réponse d'interaction** (initiale ou followup) : l'état le retient d'après la cible (M3-04C). Sans
@@ -1279,7 +1279,8 @@ async Task SeedReply_ToAnInteractionResponse_PingsTheBotButStaysHiddenWithoutMes
 
 - Deux propriétés publiques, aucun type, aucun fait ; l'état ne change pas (l'opération de la route sait déjà tout cela). Parité :
   aucune ligne promue ni exclue. Consignes : [`state.md`](../technical/state.md), « À implémenter (M1-06E) ». Tâche : M1-06E
-  (rest-implementer), qui remplace aussi par l'API publique les appels internes des tests de M3-04C.
+  (rest-implementer), qui remplace aussi par l'API publique les appels internes des tests de M3-04C. Points utilisateur :
+  UR-147 (forme de l'API), UR-153 (réponse à son propre message, à un message système).
 
 ---
 
@@ -1287,15 +1288,14 @@ async Task SeedReply_ToAnInteractionResponse_PingsTheBotButStaysHiddenWithoutMes
 
 - **Statut** : Proposé
 - **Date** : 2026-12-22
-- **Tâche** : M3-ADR-VOICE, agent `architect` (implémentation : M3-07B, après M1-REST-07C)
+- **Tâche** : M3-ADR-VOICE, agent `architect` (implémentation : M3-07B)
 
 ### Contexte
 
 M3-07 a mis les états vocaux dans l'état : le bot y entre par l'op 4, et l'opération sert déjà un tiers, qu'aucune API publique
 n'y place. `VOICE_STATE_UPDATE` est de ceux qu'un bot traite couramment (critère de 04G), et M1-REST-07C fait appliquer `mute`,
 `deaf` et `channel_id` par le `PATCH` d'un membre, refusés hors vocal (400 `40032`) : sans tiers en vocal, cette route ne se teste
-pas. `mute` et `deaf` appartiennent à l'adhésion ; 04K les avait renvoyés ici. NetCord (`NetCord/Gateway/` @ `92e737cb`) n'a que
-`VoiceStateProperties`, le `d` de l'op 4 du bot, qui redit la guilde.
+pas. `mute` et `deaf` appartiennent à l'adhésion ; 04K les avait renvoyés ici.
 
 ### Options
 
@@ -1313,48 +1313,36 @@ les options de `Join` : un réglage d'adhésion, qu'un second `Join` effacerait 
   `self_mute` et `self_deaf`. L'état vocal demandé remplace le précédent, comme l'op 4 ; sans changement, rien n'est publié.
 - **`voice.Leave(userId)`** : le membre quitte ce salon, de lui-même ou déconnecté par un modérateur (l'event ne dit pas qui : un
   seul nom, comme `RemoveMember`). Il doit s'y trouver, sinon `InvalidOperationException` : un geste fait quelque chose.
-- **Qui** : un membre de la guilde. Refus (`InvalidOperationException`, rien d'écrit) : salon ou guilde disparus, utilisateur
-  inconnu, non-membre. Un salon non vocal est exclu par la poignée (`VoiceChannel`, `StageChannel`). L'état vocal d'un tiers
-  finit avec son adhésion ou son salon (M3-07) ; aucune session ne le termine.
-- **Le bot** n'entre en vocal que par son op 4, qui lie l'état vocal à sa session Gateway : `Join` le refuse s'il n'y est pas.
-  Déjà en vocal, il se déplace (`Join`, sans options : `ArgumentException` sinon) et se déconnecte (`Leave`) par le seed, comme
-  par un modérateur ; son état garde sa session et ses réglages.
-- **Stage** : le membre y arrive en auditeur, `suppress` vrai (hypothèse, UR-144). Parler, demander la parole : hors du seed.
+- **Qui** : un membre de la guilde, sinon `InvalidOperationException` ; un salon non vocal est exclu par la poignée. Son état
+  vocal finit avec son adhésion ou son salon (M3-07) ; aucune session ne le termine. Dans un stage, il arrive en auditeur,
+  `suppress` vrai (hypothèse, UR-144).
+- **Le bot** n'entre en vocal que par son op 4 ; une fois en vocal, le seed le déplace et le déconnecte comme le ferait un
+  modérateur, sans toucher à ses réglages (hypothèse, UR-152).
 - **`guild.SetMemberMute(userId, mute)` et `SetMemberDeaf(userId, deaf)`** : un modérateur coupe ou rend le micro ou le son d'un
-  membre **en vocal**, bot compris. Hors vocal : `InvalidOperationException`, le pendant du `40032`, règle de la cible et non de
-  l'appelant. La valeur reste sur l'adhésion après le départ et revient au prochain `Join`. Sans changement, rien.
-- **Ce que le bot voit** : `VOICE_STATE_UPDATE` avec `member` sous `GUILD_VOICE_STATES` ; `voice_states` et `members` de
-  `GUILD_CREATE`, donc `Guild.VoiceStates` du cache de NetCord. `mute` et `deaf` publient ce que publie le `PATCH` du bot, qui
-  agit sur ce même état.
-- **Règles communes**, celles de 04F : ni retour, ni ID alloué, ni entrée de `Recorded.Requests` ; guilde sans le bot acceptée,
-  rien n'y est dispatché ; ni `CONNECT`, ni limite d'utilisateurs, ni hiérarchie (M4-REST-05).
+  membre **en vocal**, bot compris. Hors vocal : `InvalidOperationException`, le pendant du `40032`, règle de la cible et donc de
+  **tout** appelant de l'état. La valeur reste sur l'adhésion après le départ et revient au prochain `Join` (UR-152).
+- **Effets** : ceux de l'op 4 et du `PATCH` du bot, qui agissent sur ce même état (`VOICE_STATE_UPDATE`, `voice_states` de
+  `GUILD_CREATE`) ; règles de 04F (ni retour, ni ID, ni `Recorded.Requests`, guilde sans le bot acceptée) ; ni `CONNECT`, ni
+  limite d'utilisateurs, ni hiérarchie (M4-REST-05).
 - **Hors du seed et rejeté** : caméra et partage d'écran, `VOICE_SERVER_UPDATE` (aucun serveur vocal, `vision.md`), un
   `session_id` choisi, `mute` et `deaf` à la création du membre, le statut d'un salon vocal ; B, D, S2.
 
 ### API publique proposée
 
 ```csharp
-/// <summary>Optional settings of a seeded voice state; <see langword="null"/> means neither.</summary>
-public sealed class SeededVoiceStateOptions
-{
-    public bool SelfMute { get; init; }   // the user muted themselves
-    public bool SelfDeaf { get; init; }   // the user deafened themselves
-}
+/// <summary>Optional settings of a seeded voice state: whether the user muted or deafened themselves. Neither by default.</summary>
+public sealed class SeededVoiceStateOptions { public bool SelfMute { get; init; } public bool SelfDeaf { get; init; } }
 // SeededVoiceChannel (voice and stage channels)
 /// <summary>Makes a member join this channel, move to it from another voice channel of the guild, or change their self mute and deafen flags in it.</summary>
-/// <remarks>Replaces the member's voice state, as Gateway opcode 4 does for the bot. The bot enters voice through its own client only;
-/// once it is there the seed moves it, with no options.</remarks>
 /// <exception cref="ArgumentException"><paramref name="userId"/> is the bot and <paramref name="options"/> is not <see langword="null"/>.</exception>
 /// <exception cref="InvalidOperationException">The channel or the user does not exist, the user is not a member of the guild, or is the bot outside of voice.</exception>
 public void Join(ulong userId, SeededVoiceStateOptions? options = null);
 /// <summary>Makes a member leave this channel, on their own or disconnected by a moderator other than the bot.</summary>
 /// <exception cref="InvalidOperationException">The channel or the user does not exist, or the user is not in this channel.</exception>
 public void Leave(ulong userId);
-// SeededGuild — what a moderator other than the bot does to a member who is in a voice channel. Both:
-/// <exception cref="InvalidOperationException">The guild or the user does not exist, the user is not a member, or is not in a voice channel.</exception>
-/// <summary>Mutes or unmutes a member for the whole guild (server mute); the value stays on the membership once they leave.</summary>
+// SeededGuild — both throw InvalidOperationException when the user is not a member, or is not in a voice channel
+/// <summary>Mutes or unmutes (deafens or undeafens) a member for the whole guild; the value stays on the membership once they leave.</summary>
 public void SetMemberMute(ulong userId, bool mute);
-/// <summary>Deafens or undeafens a member for the whole guild (server deafen); the value stays on the membership once they leave.</summary>
 public void SetMemberDeaf(ulong userId, bool deaf);
 ```
 
@@ -1373,17 +1361,16 @@ async Task SeedVoice_MemberJoins_IsMovedAndMutedByTheBot()
     await client.Rest.ModifyGuildUserAsync(guild.Id, alice, o => { o.Muted = true; o.ChannelId = afk.Id; });   // the bot moves and mutes her
     afk.Leave(alice);                                              // lounge.Leave(alice) would throw: she is in afk
     await discord.Gateway.FlushAsync();
-    Assert.Equal(lounge.Id, seen[0]);
-    Assert.Null(seen[^1]);
+    Assert.Equal((lounge.Id, (ulong?)null), (seen[0], seen[^1]));
 }
 ```
 
 ### Conséquences
 
-- Un type public et quatre méthodes ; aucun fait nouveau. État : un identifiant de session synthétique pour un tiers, et le
-  déplacement du bot qui garde sa session. Parité : notes de `VOICE_STATE_UPDATE` et de `PATCH /guilds/{guild_id}/members/{user_id}`,
-  aucune ligne promue ni exclue. Consignes : [`state.md`](../technical/state.md), « À implémenter (M3-07B) ». Tâche : M3-07B
-  (rest-implementer, puis gateway-implementer pour les tests et notes Gateway), après M1-REST-07C.
+- Un type public et quatre méthodes ; aucun fait nouveau. État : un identifiant de session synthétique pour un tiers ; `mute` et
+  `deaf` hors vocal, que M1-REST-07C ne refuse qu'au bot, sont refusés à tout appelant. Parité : notes de `VOICE_STATE_UPDATE`
+  et de `PATCH /guilds/{guild_id}/members/{user_id}`. Consignes (dont le cas du bot) : [`state.md`](../technical/state.md),
+  « À implémenter (M3-07B) ». Tâche : M3-07B (rest-implementer, puis gateway-implementer). Points : UR-148, UR-152.
 
 ---
 
@@ -1398,9 +1385,8 @@ async Task SeedVoice_MemberJoins_IsMovedAndMutedByTheBot()
 Le fake ne modélise aucune présence : `presences` de `GUILD_CREATE` et de `GUILD_MEMBERS_CHUNK` sont vides, `PRESENCE_UPDATE`
 n'est jamais produit, et l'op 3 du bot est sans effet (M3-07). L'event, sous l'intent privilégié `GUILD_PRESENCES`, porte `user`,
 `guild_id`, `status`, `activities` et `client_status` (`events/gateway-events.mdx`, « Presence Update »). Pour l'écrire, NetCord
-(`NetCord/Gateway/` @ `92e737cb`) n'a que `PresenceProperties` et `UserActivityProperties`, ce que le **bot** envoie : sans
-sérialiseur public, au contraire des composants de 04I, et faits pour moitié de champs de Rich Presence. Ses énumérations
-`UserStatusType`, `UserActivityType` et `Platform` sont publiques.
+(`NetCord/Gateway/` @ `92e737cb`) n'a que `PresenceProperties` et `UserActivityProperties`, ce que le **bot** envoie, sans
+sérialiseur public (au contraire des composants de 04I) ; ses énumérations `UserStatusType`, `UserActivityType`, `Platform` suffisent.
 
 ### Options
 
@@ -1415,25 +1401,19 @@ toujours écrit, déduit du statut, plateformes au choix.
 **B, T2 et C2.**
 
 - **`Seed.SetPresence(userId, status, options)`** pose la présence **entière** d'un utilisateur (statut, activités, plateformes),
-  comme l'event la porte ; chaque appel remplace la précédente. Identique : rien n'est publié.
-- **Défaut** : hors ligne, sans activité, tant que le seed n'a rien dit ; `UserStatusType.Offline` y ramène.
+  comme l'event la porte ; chaque appel remplace la précédente. Identique : rien n'est publié. Défaut : hors ligne.
 - **Statut** : `Online`, `Idle`, `DoNotDisturb` ou `Offline`. `Invisible` lève `ArgumentException` : les autres voient un
   invisible hors ligne, l'event ne porte jamais cette valeur. Hors ligne avec des activités ou des plateformes : `ArgumentException`.
 - **`SeededActivity(name, type)`**, avec `State`, `Details` et `Url` : « joue à X », un statut personnalisé (`Custom`, texte
   dans `State`), un stream. `created_at` vient de l'horloge du fake.
 - **`client_status`** : toujours écrit. Sans `Platforms`, `desktop` porte le statut ; sinon chaque plateforme citée le porte ;
   hors ligne, l'objet est vide.
-- **Qui** : tout utilisateur du fake, membre d'une guilde ou non (la présence l'y attend). Le bot : `ArgumentException`, il règle
-  la sienne par `IDENTIFY` et l'op 3. Utilisateur inconnu : `InvalidOperationException`.
-- **Dispatch** : un `PRESENCE_UPDATE` par guilde dont l'utilisateur est membre, par ID de guilde croissant, pour les sessions
-  qui ont `GUILD_PRESENCES` et dont le bot est membre de la guilde ; `user` réduit à son `id` (« the only field which must be
-  sent »). Rien à l'arrivée ni au départ d'un membre (hypothèse).
-- **Projections** : `presences` de `GUILD_CREATE` porte la présence, si elle n'est pas hors ligne, de chaque membre que `members`
-  liste : tous jusqu'à `large_threshold` avec `GUILD_PRESENCES`, les seuls membres en vocal sans lui (avertissement de « Guild
-  Create »). `members` d'une grande guilde gagne les membres en ligne (« online, have a role, have a nickname, or are in a voice
-  channel »). `GUILD_MEMBERS_CHUNK` porte celles de ses membres, demandées et sous `GUILD_PRESENCES`.
-  `approximate_presence_count` compte les membres non hors ligne, sans le bot.
-- **Règles communes** : ni ID alloué, ni entrée de `Recorded.Requests` ; rien n'expire.
+- **Qui** : tout utilisateur du fake, membre d'une guilde ou non. Le bot : `ArgumentException`, il règle la sienne par `IDENTIFY`
+  et l'op 3. Utilisateur inconnu : `InvalidOperationException`. Ni ID alloué, ni entrée de `Recorded.Requests` ; rien n'expire.
+- **Dispatch** : un `PRESENCE_UPDATE` par guilde commune avec le bot, par ID de guilde croissant, sous `GUILD_PRESENCES` ;
+  `user` réduit à son `id` (hypothèse, UR-150). Rien à l'arrivée ni au départ d'un membre (hypothèse, UR-151).
+- **Projections** : la présence des membres non hors ligne se relit dans `presences` de `GUILD_CREATE` et de
+  `GUILD_MEMBERS_CHUNK`, `members` d'une grande guilde et `approximate_presence_count` (hypothèses, UR-150 et UR-151).
 - **Hors du seed et rejeté** : la présence du bot, le Rich Presence (`assets`, `party`, `timestamps`, `buttons`, `emoji`),
   `since` et `afk`, un statut différent par plateforme, la confidentialité du statut personnalisé ; A, T1, T3, C1.
 
@@ -1441,14 +1421,11 @@ toujours écrit, déduit du statut, plateformes au choix.
 
 ```csharp
 // DiscordSeed
-/// <summary>Sets the presence of a user other than the bot, replacing the previous one: status, activities and platforms.</summary>
-/// <remarks>A user is offline until this is called. The bot receives one <c>PRESENCE_UPDATE</c> per guild it shares with the user,
-/// under the <c>GUILD_PRESENCES</c> intent.</remarks>
+/// <summary>Sets the presence of a user other than the bot, replacing the previous one; a user is offline until this is called.</summary>
 /// <exception cref="ArgumentException">The user is the bot, the status is <see cref="UserStatusType.Invisible"/> or undefined, an
 /// activity or a platform is invalid, or an offline presence has activities or platforms.</exception>
 /// <exception cref="InvalidOperationException">The user does not exist in this fake.</exception>
 public void SetPresence(ulong userId, UserStatusType status, SeededPresenceOptions? options = null);
-
 /// <summary>Optional settings of a seeded presence; <see langword="null"/> means no activity, on the desktop client.</summary>
 public sealed class SeededPresenceOptions
 {
@@ -1459,8 +1436,7 @@ public sealed class SeededPresenceOptions
 public sealed class SeededActivity
 {
     public SeededActivity(string name, UserActivityType type = UserActivityType.Playing);
-    public string Name { get; }
-    public UserActivityType Type { get; }
+    public string Name { get; } public UserActivityType Type { get; }
     public string? State { get; init; }     // the party status, or the text of a custom status
     public string? Details { get; init; }   // what the player is currently doing
     public string? Url { get; init; }       // the stream URL of a streaming activity
@@ -1482,13 +1458,13 @@ async Task SeedPresence_AliceStartsPlaying_ReachesTheBotUnderGuildPresences()
     discord.Seed.SetPresence(alice, UserStatusType.Offline);
     await discord.Gateway.FlushAsync();
     Assert.Equal(("Rocket League", UserStatusType.Online), (seen[0].Activities[0].Name, seen[0].Platform[Platform.Mobile]));
-    Assert.Equal(UserStatusType.Offline, seen[1].Status);
+    Assert.Equal(UserStatusType.Offline, seen[^1].Status);
 }
 ```
 
 ### Conséquences
 
 - Deux types publics et une méthode. État : une présence par utilisateur et un fait nouveau ; `GuildProjection` la porte. Parité :
-  `PRESENCE_UPDATE`, notes de `GUILD_CREATE` et `GUILD_MEMBERS_CHUNK`. Consignes : [`state.md`](../technical/state.md) et
-  [`gateway.md`](../technical/gateway.md), « À implémenter (M3-07C) ». Tâche : M3-07C, un lot en deux parties (rest-implementer
-  pour l'état et le seed, puis gateway-implementer).
+  `PRESENCE_UPDATE`, notes de `GUILD_CREATE` et `GUILD_MEMBERS_CHUNK`. Consignes, dont la règle de chaque projection :
+  [`state.md`](../technical/state.md) et [`gateway.md`](../technical/gateway.md), « À implémenter (M3-07C) ». Tâche : M3-07C
+  (rest-implementer pour l'état et le seed, puis gateway-implementer). Points utilisateur : UR-149, UR-150, UR-151.
