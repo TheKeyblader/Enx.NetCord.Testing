@@ -56,6 +56,9 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ## Ouverts
 
+> Les points validés le 2026-12-22 (UR-108, 116, 120, 122, 124, 130, 131, 134, 137, 138, 147, 148,
+> 149) sont encore à leur place dans cette section : leur champ « Statut » fait foi.
+
 ### UR-001 — Visibilité d'une guilde sans le bot (`test-manuel`)
 
 - **Statut** : Ouvert
@@ -1283,11 +1286,11 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-108 — Message dans un salon media : non observable, le fake garde `50008` comme le forum (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-22)
 - **Origine** : analyse de la sonde UR-011 du 2026-12-19 (étape 9.g) ; tâches PAR-ERR-04A, MP-UR011B
 - **Concerne** : `errors.md` `40058`, `50008` ; `POST /channels/{channel_id}/messages` sur un salon media (type 16) ; tests `MessageChannelTypeTests`
 - **Hypothèse / décision** : le bot ne peut pas créer de salon media (400 `50024`, observé deux fois, même dans une guilde Community avec `NEWS`). L'étape 9.g d'UR-011 est donc **close comme non observable**. Le fake traite le salon media comme le forum, dont le comportement est observé : 400 `50008`. `40058` n'a ainsi aucun producteur observé : depuis PAR-ERR-04A (2026-12-22), il est retiré du catalogue, donc `RestEffect.Error(400, 40058)` n'est plus accepté par `discord.Rest.Intercept`. Autre choix : ajouter à l'outil une clé `Channels:Media`, avec un salon media créé à la main. Ce serait coûteux pour une seule étape.
-- **Réponse** : _(à remplir)_ — à rouvrir si tu veux créer un salon media à la main pour la sonde.
+- **Réponse** : validé par l'utilisateur le 2026-12-22, tel que livré. Aucune tâche ; à rouvrir si un salon media est créé à la main pour la sonde.
 
 ### UR-110 — Champs d'interaction des messages de réponse : `interaction` déprécié, modal, followups (`test-manuel`)
 
@@ -1357,7 +1360,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-116 — API des permissions de commande posées par le seed (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-22)
 - **Origine** : M2-07C, [amendement 04J de l'ADR 0004](adr/0004-fake-discord-public-api.md) (« Proposé ») ; implémentation : M2-07D ; acceptation : M2-07E
 - **Concerne** : `SeededGuild.SetCommandPermissions` (API publique) ; `rest.md` `GET …/commands/permissions`, `GET`/`PUT …/{command_id}/permissions` ; `gateway.md` `APPLICATION_COMMAND_PERMISSIONS_UPDATE` ; `docs/technical/state.md` « Permissions de commande posées par le seed » (livré par M2-07D, tests `Facade/SeedCommandPermissionsTests`)
 - **Hypothèse / décision** : un test pose les overwrites d'une commande dans une guilde (geste d'un administrateur, impossible au bot par REST : `PUT` ⇒ 403 `20001`). Six choix :
@@ -1367,7 +1370,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   4. cibles contrôlées : rôle ou salon hors de la guilde, utilisateur inconnu du fake ⇒ `InvalidOperationException` ; utilisateur non membre accepté (alternative : tout accepter) ;
   5. la liste remplace l'existante (comme le `PUT`), doublon (type, ID) refusé, pas de geste unitaire ; 100 overwrites au plus ;
   6. guilde sans le bot acceptée (comme les autres gestes du seed) ; rien n'y est dispatché.
-- **Réponse** : _(à remplir)_ — si validé tel quel : M2-07E passe 04J à « Accepté ».
+- **Réponse** : validé par l'utilisateur le 2026-12-22, les six choix tels quels. Tâche : M2-07E (04J « Accepté »).
 
 ### UR-117 — Permissions de commande : overwrite dont la cible disparaît, dispatch d'une liste vidée (`test-manuel`)
 
@@ -1404,7 +1407,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-120 — API des gestes d'un tiers dans un salon par le seed (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-22)
 - **Origine** : M1-ADR-04G, [amendement 04G de l'ADR 0004](adr/0004-fake-discord-public-api.md#amendement-04g--gestes-dun-tiers-dans-un-salon) (« Proposé », `3cfac0b`, `9a66ea9`) ; implémentation : M1-06C ; acceptation : M1-ADR-04G-ACC
 - **Concerne** : `Typing`, `EditMessage`, `DeleteMessage`, `RemoveReaction` sur `SeededTextChannel`, `SeededVoiceChannel`, `SeededDMChannel` (API publique) ; notes `rest.md` (`PATCH`/`DELETE …/messages/{message_id}`, `POST …/typing`, `DELETE …/reactions/{emoji_name}/{user_id}`) ; `gateway.md` `TYPING_START`, `MESSAGE_UPDATE`, `MESSAGE_DELETE`, `MESSAGE_REACTION_REMOVE` ; livré par M1-06C (`docs/technical/state.md`, « Gestes d'un tiers dans un salon » ; tests `SeedGesturesTests`)
 - **Hypothèse / décision** : un test fait jouer à un utilisateur autre que le bot quatre gestes que le bot connecté observe, sans requête REST. Huit choix :
@@ -1416,7 +1419,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   6. `Typing` : rien n'est stocké, un event par appel, pas d'expiration ; en salon privé, seuls le bot et les destinataires ;
   7. écartés : renommer ou supprimer un emoji ou un sticker par un tiers (renvoyé ici par l'ADR 0017 § 5), dépingler, gestes sur salons, rôles et guilde, un « acteur » (`discord.As(alice)`) ;
   8. reportés : voix et présence (M3-07), votes (M4-REST-06), fils (M4-REST-01), webhooks (M4-REST-02), rôles, pseudo et timeout d'un membre par le seed (M1-ADR-04K).
-- **Réponse** : _(à remplir)_ — si validé tel quel : M1-ADR-04G-ACC passe 04G à « Accepté ».
+- **Réponse** : validé par l'utilisateur le 2026-12-22, les huit choix tels quels. Tâche : M1-ADR-04G-ACC (04G « Accepté »).
 
 ### UR-121 — Édition d'un message système par son auteur : non refusée (`test-manuel`)
 
@@ -1431,7 +1434,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-122 — API des rôles, du pseudo et du timeout d'un membre par le seed (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-22)
 - **Origine** : M1-ADR-04K, [amendement 04K de l'ADR 0004](adr/0004-fake-discord-public-api.md#amendement-04k--rôles-pseudo-et-timeout-dun-membre-par-le-seed) (« Proposé », `fb02ee0`, `5a73f85`, `e2b0a52`) ; implémentation : M1-06D ; acceptation : M1-ADR-04K-ACC
 - **Concerne** : `SeededMemberOptions`, `SeededGuild.Member` (deux surcharges), `SetMemberRoles`, `SetMemberNickname`, `SetMemberTimeout` (API publique) ; note `rest.md` `PATCH /guilds/{guild_id}/members/{user_id}` ; `gateway.md` `GUILD_MEMBER_ADD`, `GUILD_MEMBER_UPDATE` ; `docs/technical/state.md` « Rôles, pseudo et timeout d'un membre » (livré, M1-06D)
 - **Hypothèse / décision** : un test décrit un membre à sa création et fait jouer à un modérateur trois gestes que le bot connecté observe, sans requête REST. Sept choix :
@@ -1442,7 +1445,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   5. `JoinedAt` explicite en option, non comparé à l'horloge, rendu en UTC (alternative : le retirer, `joined_at` restant l'horloge) ;
   6. un geste qui ne change rien ne publie rien et ne lève pas (alternative : lever, comme `RemoveReaction` de 04G) ; un rôle inconnu et `@everyone` dans la liste lèvent, même si la route les ignore ;
   7. hors périmètre : `mute`/`deaf`, avatar et bannière de guilde, `flags`, `pending`, `premium_since`, raison d'audit, hiérarchie des rôles (le seed joue un modérateur qui a le droit).
-- **Réponse** : _(à remplir)_ — si validé tel quel : M1-ADR-04K-ACC passe 04K à « Accepté ».
+- **Réponse** : validé par l'utilisateur le 2026-12-22, les sept choix tels quels. Tâche : M1-ADR-04K-ACC (04K « Accepté »).
 
 ### UR-123 — Timeout d'un bot par un modérateur (`test-manuel`, complète UR-030)
 
@@ -1457,7 +1460,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-124 — Installation utilisateur : `WithUserInstall()` sur la requête (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-22)
 - **Origine** : M2-13, [amendement 07D de l'ADR 0007](adr/0007-interaction-model.md) (« Proposé », `0656878`, `ca32dc4`, `7883fa3`, `e579afc`) ; implémentation : M2-13B ; acceptation : M2-ADR-07D-ACC
 - **Concerne** : `InteractionRequest.WithUserInstall()` (API publique) ; `interactions.md` `field:authorizing_integration_owners`, `field:dm-context`, `field:app_permissions`, `rule:followups`, `interaction:2/*` ; `docs/technical/interactions.md` (livré, M2-13B) ; tests `UserInstallInteractionTests`, `UserInstallWebhookRouteTests`, `UserInstallDispatchTests`
 - **Hypothèse / décision** :
@@ -1467,7 +1470,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   - un composant ou un modal affiché perd la clé `"0"` quand le bot a quitté la guilde, et est refusé localement s'il ne reste aucune clé ;
   - reportés : guilde installée sans utilisateur bot (M2-13C), DM entre utilisateurs et group DM sans le bot (M2-13D), éphémère forcé sans `USE_EXTERNAL_APPS` (M2-13E).
 - **Si différent** : un état seedé demanderait un amendement de l'ADR 0004 et une API de seed ; un défaut `[0, 1]` demanderait une option de `FakeDiscordOptions`.
-- **Réponse** : _(à remplir)_ — si validé tel quel : M2-ADR-07D-ACC passe 07D à « Accepté ».
+- **Réponse** : validé par l'utilisateur le 2026-12-22, tel quel. Tâche : M2-ADR-07D-ACC (07D « Accepté »).
 
 ### UR-125 — Payload d'une interaction autorisée par une installation utilisateur (`test-manuel`)
 
@@ -1530,17 +1533,17 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-130 — `DispatchAsync` : ce que l'ADR 0009 ne fixait pas (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-22)
 - **Origine** : M3-08, ADR 0009 § 11
 - **Concerne** : `InteractionRequest.DispatchAsync` (API publique) ; `interactions.md` `harness:gateway-dispatch` ; tests `InteractionDispatchAsyncTests` ; `docs/technical/interactions.md`, « Voie Gateway »
 - **Hypothèse / décision** : `request.DispatchAsync(ct)` envoie l'interaction à un client connecté et rend l'`InteractionResult`. (1) L'exception d'un handler n'est pas relancée : NetCord l'attrape et l'écrit dans le journal du client. (2) Une annulation pendant l'attente laisse l'interaction créée, son ID est dans le message de l'exception. (3) L'appel depuis un handler est déconseillé par la XML doc, pas refusé. (4) Aucune option de client pour le résultat, dont les messages gardent le client du fake.
 - **À trancher** : surtout (1). Un handler qui échoue donne un résultat sans réponse, sans dire pourquoi. Autre choix : le fake enveloppe le journal du client et signale l'exception.
 - **Si différent** : `FakeDiscordInteractions.DispatchAsync`, XML docs, tests cités.
-- **Réponse** : _(à remplir)_
+- **Réponse** : le 2026-12-22, l'utilisateur **change (1)** : le fake doit signaler au test l'exception d'un handler ; (2), (3) et (4) validés tels quels. Tâches : M3-ADR-08C (amendement : forme du signal), puis M3-08C (implémentation).
 
 ### UR-131 — API du harnais Services : client connecté, commandes texte, dispatch (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-22)
 - **Origine** : M3-ADR-08B, amendement 08B de l'[ADR 0008](adr/0008-services-harness.md) (« Proposé »)
 - **Concerne** : `services:text-commands`, `services:application-commands`, `services:component-interactions`, `message-content` ; livré par M3-09 (`docs/technical/services.md`, tests `TextCommandHarnessTests`, `ConnectedHarnessTests`)
 - **Hypothèse / décision** :
@@ -1551,7 +1554,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   5. Les trois assertions de l'amendement 12C sont étendues à `TextCommandResult`, décidées dans 08B plutôt que dans l'ADR 0012.
 - **Écartés** : `bot.StartAsync()`, un client fourni par le test, une lecture rendant `null`, `params string[]`, un préfixe « mention » intégré, des `Replies` dans le résultat.
 - **Si différent** : nouvel amendement, puis correction du harnais livré par M3-09.
-- **Réponse** : _(à remplir)_ — si validé tel quel : M3-ADR-08B-ACC passe 08B à « Accepté ».
+- **Réponse** : validé par l'utilisateur le 2026-12-22, les cinq choix tels quels. Tâche : M3-ADR-08B-ACC (08B « Accepté »).
 
 ### UR-132 — Routes de guilde : corps mal formé jugé avant l'accès (`décision`, `test-manuel`, étend UR-001 et UR-019)
 
@@ -1562,7 +1565,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Procédure** (étape 10 d'UR-001, `$G2` sans le bot) : (1) `POST /guilds/$G2/roles` `{"color":"x"}` ; (2) `POST /guilds/$G2/bulk-ban` `{}` ; (3) `PATCH /guilds/$G2/channels` `[{"id":"x"}]` ; (4) `PATCH /guilds/$G2/roles/1` `{"color":"x"}` ; (5) `PUT /guilds/$G2/bans/1` `{"delete_message_seconds":-1}` ; (6) `GET /guilds/$G2/members?limit=abc`, puis `GET /guilds/$G2?with_counts=x` ; (7) `PATCH /guilds/$G1/roles/abc` `{"color":"x"}` ; (8) `PATCH /guilds/$G1/members/$OtherBot` `{"nick":5}`, `$OtherBot` existant mais non membre ; (9) `PUT` et `DELETE /guilds/$G2/members/1`, `PUT /guilds/$G2/bans/1` `{}`.
 - **Résultat attendu** : 1 à 6 ⇒ 400 `50035` ; 7 ⇒ 400 `50035` sur `role_id` seul, sans `color` ; 8 ⇒ 400 `50035` avant `10007` ; 9 ⇒ refus d'accès (`10004` ou `50001`), pas `10013`.
 - **Si différent** : inverser la liaison de la route concernée ; un autre critère demande un amendement court ; si 7 réunit les deux erreurs, l'étape du pipeline transmet les siennes au validateur.
-- **Réponse** : _(à remplir)_
+- **Réponse** (partielle) : décision validée par l'utilisateur le 2026-12-22, telle que proposée (PAR-ERR-03C, PAR-ERR-03D). Reste l'observation (MP-UR001C, MP-UR019B) ; le point se ferme avec elle.
 
 ### UR-133 — Gateway : message binaire sur une connexion `encoding=json` (`test-manuel`)
 
@@ -1577,12 +1580,12 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-134 — Forme de `guild.InstallApplication()` (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-22)
 - **Origine** : M2-13C, amendement 04L § 1 de l'[ADR 0004](adr/0004-fake-discord-public-api.md) (« Proposé »)
 - **Concerne** : API publique `SeededGuild` ; livré par M2-13F (`docs/technical/state.md`, « Application installée sans utilisateur bot » ; tests `SeedInstallApplicationTests`)
 - **Hypothèse / décision** : un geste sans paramètre sur `SeededGuild`, sans geste inverse, sans effet dans une guilde du bot ; `withBot` inchangé (il décrit l'adhésion du bot, qui implique l'installation) ; l'installation par l'utilisateur reste `WithUserInstall()` sur la requête. Écartés : paramètre `withApplication` de `Seed.Guild`, énumération à la place de `withBot`, option globale du fake.
 - **Si différent** : réviser l'amendement 04L et le code livré (nom, paramètre de `Seed.Guild`, désinstallation).
-- **Réponse** : _(à remplir)_ — si validé tel quel : M2-ADR-04L-ACC passe 04L à « Accepté ».
+- **Réponse** : validé par l'utilisateur le 2026-12-22, tel quel. Tâche : M2-ADR-04L-ACC (04L « Accepté »).
 
 ### UR-135 — Guilde où l'application est autorisée sans utilisateur bot (`test-manuel`, étend UR-001, UR-125, UR-127)
 
@@ -1625,16 +1628,16 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-137 — `Disconnect` refuse un code de fermeture hors de 1000 à 4999 (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-22)
 - **Origine** : M3-05, ADR 0009 § 8
 - **Concerne** : `discord.Gateway.Disconnect` (API publique) ; tests `GatewayCommandTests`
 - **Hypothèse / décision** : `Disconnect` lève `ArgumentOutOfRangeException` pour un code hors de 1000 à 4999, la plage des codes WebSocket. L'ADR ne prévoyait pas ce contrôle. Un code valide mais absent de `DiscordGatewayCloseCode` passe par conversion (`(DiscordGatewayCloseCode)1001`).
 - **Si différent** : retirer le contrôle et ses tests.
-- **Réponse** : _(à remplir)_
+- **Réponse** : validé par l'utilisateur le 2026-12-22, tel que livré. Aucune tâche.
 
 ### UR-138 — Forme du seed d'un salon privé sans le bot (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-22)
 - **Origine** : M2-13D, amendement 14B § 1 de l'[ADR 0014](adr/0014-private-channels-dm-and-group-dm.md) (« Proposé »)
 - **Concerne** : API publique `DiscordSeed` (`DMChannelBetween`, paramètre `withBot` de `GroupDMChannel`) ; livré par M2-13G (`docs/technical/state.md`, « Salon privé sans le bot »)
 - **Hypothèse / décision** :
@@ -1645,7 +1648,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   - `WithUserInstall()` reste obligatoire sur la requête.
   - Écartés : surcharge `Seed.DMChannel(alice, bob)` (`DMChannel(alice, 5001)` changerait de sens sans erreur de compilation), option de requête à salon synthétique, poignée propre, propriétaire au choix.
 - **Si différent** : réviser l'amendement 14B et le code livré par M2-13G (nom de la méthode, paramètre, propriétaire, bornes).
-- **Réponse** : _(à remplir)_ — si validé tel quel : M2-ADR-14B-ACC passe 14B à « Accepté ».
+- **Réponse** : validé par l'utilisateur le 2026-12-22, tel quel. Tâche : M2-ADR-14B-ACC (14B « Accepté »).
 
 ### UR-139 — Salon privé sans le bot : DM entre utilisateurs et group DM (`test-manuel`, étend UR-125, UR-126, UR-127)
 
@@ -1788,7 +1791,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 ### UR-147 — Réponse d'un tiers par le seed : `ReplyTo`, `MentionRepliedUser` (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-22)
 - **Origine** : M1-ADR-04M, [ADR 0004, amendement 04M](adr/0004-fake-discord-public-api.md) (« Proposé »)
 - **Concerne** : M1-06E (implémentation), M3-04D
 - **Décision** : deux options sur `SeededMessageOptions`, `ReplyTo` (ID du message cité) et
@@ -1797,11 +1800,11 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   ni `fail_if_not_exists: false`. Limite : un `EditMessage` rend le ping à une réponse créée sans lui
   (M3-04D).
 - **Alternatives rejetées** : un geste `channel.Reply(...)` ; `MessageReferenceProperties` de NetCord.
-- **Réponse** : _(à remplir)_ — si validé tel quel : M1-ADR-04M-ACC passe 04M à « Accepté ».
+- **Réponse** : validé par l'utilisateur le 2026-12-22, tel quel. Tâches : M1-ADR-04M-ACC (04M « Accepté »), M1-06E (implémentation).
 
 ### UR-148 — Un tiers en vocal par le seed : `Join`, `Leave`, `SetMemberMute`, `SetMemberDeaf` (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-22)
 - **Origine** : M3-ADR-VOICE, [ADR 0004, amendement 04N](adr/0004-fake-discord-public-api.md) (« Proposé »)
 - **Concerne** : M3-07B (implémentation), `ModifyMemberVoiceTests`
 - **Décision** : `Join(userId, options?)` et `Leave(userId)` sur la poignée du salon vocal,
@@ -1810,11 +1813,11 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   membre n'est pas dans ce salon ; le seed peut déplacer ou déconnecter le bot, jamais le connecter.
 - **Alternatives rejetées** : `guild.SetVoiceState(userId, channelId?)`, miroir de l'op 4 ;
   `mute`/`deaf` laissés hors du seed.
-- **Réponse** : _(à remplir)_ — si validé tel quel : M1-ADR-04M-ACC passe 04N à « Accepté ».
+- **Réponse** : validé par l'utilisateur le 2026-12-22, tel quel. Tâches : M1-ADR-04M-ACC (04N « Accepté »), M3-07B (implémentation).
 
 ### UR-149 — Présence d'un tiers par le seed : `Seed.SetPresence` (`décision`)
 
-- **Statut** : Ouvert
+- **Statut** : Traité (2026-12-22)
 - **Origine** : M3-ADR-PRESENCE, [ADR 0004, amendement 04O](adr/0004-fake-discord-public-api.md) (« Proposé »)
 - **Concerne** : M3-07C (implémentation)
 - **Décision** : une présence par utilisateur (pas par guilde), remplacée entièrement à chaque
@@ -1822,7 +1825,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   défaut hors ligne ; `Invisible` et le bot refusés ; `client_status` toujours écrit ; pas de Rich
   Presence.
 - **Alternatives rejetées** : présence par guilde ; `PresenceProperties` de NetCord ; JSON brut.
-- **Réponse** : _(à remplir)_ — si validé tel quel : M1-ADR-04M-ACC passe 04O à « Accepté ».
+- **Réponse** : validé par l'utilisateur le 2026-12-22, tel quel. Tâches : M1-ADR-04M-ACC (04O « Accepté »), M3-07C (implémentation).
 
 ### UR-150 — Forme de `PRESENCE_UPDATE` et de `presences` (`test-manuel`)
 
