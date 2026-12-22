@@ -1720,6 +1720,28 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : retirer le recalcul des chemins de suppression, tests citant UR-143, `state.md`.
 - **Réponse** : _(à remplir)_
 
+### UR-144 — Commandes Gateway du bot : op 3, op 4, op 8 (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-07
+- **Concerne** : `gateway.md` `op 2`, `op 3`, `op 4`, `op 8`, `4001`, `UPDATE_PRESENCE`, `UPDATE_VOICE_STATE`, `REQUEST_GUILD_MEMBERS`, `GUILD_MEMBERS_CHUNK`, `VOICE_STATE_UPDATE`, `PRESENCE_UPDATE`, `GUILD_CREATE` ; `docs/technical/gateway.md`, `docs/technical/state.md` ; tests `RequestGuildMembersTests`, `VoiceStateDispatchTests`, `VoiceStateThirdPartyTests`, `PresenceUpdateTests`
+- **Hypothèse / décision** : un `d` mal formé ferme la connexion (4001) ; une demande bien formée mais impossible est ignorée, connexion ouverte. L'état vocal finit avec l'adhésion, le salon ou la session ; une session seulement détachée le garde.
+- **Procédure** : guilde de test avec un salon vocal, un stage, un salon texte et un second compte ; bot connecté avec `GUILDS`, `GUILD_VOICE_STATES` et `GUILD_MEMBERS` sauf mention contraire, journal brut. Résultat attendu (fake) entre crochets.
+  1. Op 3, 4 et 8 avec `d: {}` ; `IDENTIFY` avec `presence: {}` [close 4001].
+  2. Op 8, `query: ""`, sans `GUILD_MEMBERS`, `limit` 0 puis 5 [aucune réponse, connexion ouverte].
+  3. Op 8 vers une guilde inconnue, sans le bot, ou d'un autre shard [aucune réponse].
+  4. Op 8 par préfixe : pseudo, autre casse, sans résultat, `limit: 0` [pseudo trouvé, casse ignorée, un morceau vide, 100 membres au plus].
+  5. Op 8 avec plus de 100 `user_ids`, puis avec `query` et `user_ids` [les 100 premiers ; `user_ids` l'emporte].
+  6. Op 8, forme de la réponse [membres par ID croissant, `not_found` absent s'il est vide].
+  7. Op 4 vers un salon texte, un salon inconnu, puis deux fois le même salon [ignoré ; un seul event pour la répétition].
+  8. Op 4 vers le salon vocal, puis le stage [`session_id` de la session Gateway ; `suppress: true` dans le stage].
+  9. Bot en vocal : supprimer le salon ; expulser le bot ; expulser le second compte en vocal [départ après `CHANNEL_DELETE`, avant `GUILD_DELETE` et `GUILD_MEMBER_REMOVE`].
+  10. Bot en vocal : close 1000, puis coupure suivie d'un `RESUME`, vus par une seconde session [départ après le close 1000, aucun départ après la reprise].
+  11. Second compte en vocal, `IDENTIFY` avec puis sans `GUILD_VOICE_STATES` [`voice_states` présent dans les deux cas, sans `member`].
+  12. Op 3 avec `GUILD_PRESENCES` [aucun `PRESENCE_UPDATE` pour le bot].
+- **Si différent** : `Gateway/GatewayClientMessages.cs`, `Gateway/FakeGatewayServer.cs`, `State/FakeDiscordState.{VoiceStates,MemberRequests}.cs`, tests citant UR-144, notes de parité.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
@@ -1780,7 +1802,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Statut** : Traité (2026-12-19)
 - **Origine** : M2-10 (branche `feat/M2-10`, relecture APPROVE)
 - **Concerne** : `field:guild-context`, `harness:direct-gateway-transport`, `services:*` (`Context.Guild`) ; `Interactions/InteractionGuildCache.cs` ; tests `InteractionGuildTests`, `HarnessGuildTests` ; `docs/technical/interactions.md`, section « `Interaction.Guild` »
-- **Hypothèse / décision** : en transport `Gateway`, la guilde passée à NetCord est la `GuildProjection` de l'état écrite comme un `GUILD_CREATE` d'une session aux intents **par défaut de NetCord** (`AllNonPrivileged`, sans `GUILD_PRESENCES`, `large_threshold` 50) : `Guild.Users` ne contient que le bot, quels que soient les intents du `GatewayClient` que le test aurait configuré. En transport `Http` et en DM : `null` (comme le vrai NetCord, sans cache). Alternative : lire les intents dans les options du fake ou du harnais (API publique, donc amendement d'ADR par l'architect) pour qu'un bot avec `GuildPresences` voie tous les membres.
+- **Hypothèse / décision** : en transport `Gateway`, la guilde passée à NetCord est la `GuildProjection` de l'état écrite comme un `GUILD_CREATE` d'une session aux intents **par défaut de NetCord** (`AllNonPrivileged`, sans `GUILD_PRESENCES`, `large_threshold` 50) : `Guild.Users` ne contient que le bot (et, depuis M3-07, les membres en vocal), quels que soient les intents du `GatewayClient` que le test aurait configuré. En transport `Http` et en DM : `null` (comme le vrai NetCord, sans cache). Alternative : lire les intents dans les options du fake ou du harnais (API publique, donc amendement d'ADR par l'architect) pour qu'un bot avec `GuildPresences` voie tous les membres.
 - **Réponse** : validé par l'utilisateur le 2026-12-19, tel que livré (intents par défaut de NetCord). Aucune tâche ; à rouvrir si un besoin réel apparaît.
 
 ### UR-097 — API des assertions sur `InteractionResult` (`décision`)
