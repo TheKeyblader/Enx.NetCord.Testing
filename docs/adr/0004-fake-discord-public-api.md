@@ -4,7 +4,7 @@
 - **Date** : 2026-11-26
 - **Auteur** : agent `architect`
 - **Tâches liées** : M1-ADR-04, M1-02, M1-04, M2-ADR-07, M3-ADR-09, M5-ADR-10 ; amendements : M1-ADR-04B,
-  M1-ADR-04D, M1-ADR-04E, M1-REST-05C, M1-ADR-04F, M2-05C, M2-07C, M1-ADR-04G, M1-ADR-04K
+  M1-ADR-04D, M1-ADR-04E, M1-REST-05C, M1-ADR-04F, M2-05C, M2-07C, M1-ADR-04G, M1-ADR-04K, M2-13C
 - **Amendements** :
   - [04B — Adhésion du bot aux guildes seedées](#amendement-04b--adhésion-du-bot-aux-guildes-seedées)
     (**Accepté**, 2026-11-28)
@@ -21,6 +21,8 @@
   - [04G — Gestes d'un tiers dans un salon](#amendement-04g--gestes-dun-tiers-dans-un-salon)
     (**Proposé**, 2026-12-21)
   - [04K — Rôles, pseudo et timeout d'un membre par le seed](#amendement-04k--rôles-pseudo-et-timeout-dun-membre-par-le-seed)
+    (**Proposé**, 2026-12-22)
+  - [04L — Application installée dans une guilde sans utilisateur bot](#amendement-04l--application-installée-dans-une-guilde-sans-utilisateur-bot)
     (**Proposé**, 2026-12-22)
 
 ## Contexte
@@ -1083,3 +1085,103 @@ async Task SeedMember_BornWithARoleThenModerated_ReachesTheConnectedBot()
 
 - Un type public et trois méthodes ; `Member` gagne un paramètre facultatif. Aucun fait nouveau ; parité : aucune ligne promue
   ni exclue. Consignes : [`state.md`](../technical/state.md), « À implémenter (M1-06D) ». Tâche : M1-06D (rest-implementer).
+
+---
+
+## Amendement 04L — Application installée dans une guilde sans utilisateur bot
+
+- **Statut** : Proposé
+- **Date** : 2026-12-22
+- **Tâche** : M2-13C, agent `architect` (implémentation : M2-13F ; 04H reste réservée à M4-ADR-04H)
+
+### Contexte
+
+Une guilde n'a que deux états, bot membre ou non (04B), et l'amendement 07D de l'[ADR 0007](0007-interaction-model.md) lit
+l'installation de guilde dans l'adhésion du bot. Discord en connaît un troisième : « Application commands do not depend on a bot
+user in the guild », le scope `applications.commands` « can be used independently » (`interactions/application-commands.mdx`,
+« Authorizing Your Application », `discord-api-docs` @ `f97af663`). Une application sans utilisateur bot y enregistre ses commandes
+de guilde et y reçoit ses interactions ; le fake, lui, répond `50001` à ses routes de commandes et refuse la requête d'interaction.
+
+### Options
+
+**A — Rien** : la guilde par défaut ou `RestEffect.Error` (04B), qui prêtent au bot une adhésion qu'il n'a pas. **B — Un paramètre
+`withApplication` de `Seed.Guild`** : une combinaison à refuser (`withBot: true` sans application), un état figé à la création.
+**C — Une énumération** à la place de `withBot` : une rupture. **D — Un geste `guild.InstallApplication()`**, celui de
+l'administrateur qui autorise l'application sans le scope `bot`. **E — Une option du fake** : toutes les guildes, sans cas mixte.
+
+### Décision
+
+**Option D.** Le seed joue le geste d'un administrateur, comme `SetCommandPermissions` (04J) ; `withBot` garde son sens, l'adhésion.
+
+#### 1. L'installation, un fait de la guilde
+
+- Une guilde sait si l'application y est **installée** (`GUILD_INSTALL`), et **l'adhésion du bot l'implique** : le scope `bot` inclut
+  `applications.commands` (`topics/oauth2.mdx`). Trois états : non installée, installée sans le bot, installée avec le bot.
+- `guild.InstallApplication()` installe l'application sans y faire entrer le bot. Dans une guilde déjà installée, bot membre
+  compris, rien ne change. Ni ID alloué, ni entrée de `Recorded.Requests`, ni dispatch.
+- **Le bot rejoint** (`guild.Member(discord.ApplicationId)`) : rien de plus que 04B. **Le bot part ou est retiré** : l'installation
+  **finit avec son adhésion**, qu'elle l'ait précédée ou non (hypothèse, UR-135 : l'intégration part avec le bot ; tout ce qui
+  est livré reste vrai). Un nouvel `InstallApplication()` la rétablit : un test peut jouer l'hypothèse inverse.
+- *Rejeté* : désinstaller par le seed (une guilde `withBot: false` le dit déjà) ; retirer avec l'installation les commandes de la
+  guilde et leurs permissions ; mettre dans l'état l'installation par l'utilisateur, qui reste une donnée de la requête (07D).
+
+#### 2. REST
+
+Seule la famille des **commandes de guilde** (`/applications/{application_id}/guilds/{guild_id}/commands…`) juge l'installation au
+lieu de l'adhésion : installée, la guilde répond comme une guilde du bot ; non installée, 403 `50001` (observé, UR-001). La réponse
+pour une guilde inexistante n'est pas décidée ici (PAR-ERR-02A). Le reste du tableau de 04B, § 2, juge toujours l'**adhésion** :
+la guilde, ses sous-ressources, ses salons et leurs messages, `GET /users/@me/guilds`. Le `PUT` des permissions reste 403 `20001`.
+
+#### 3. Interactions et Gateway
+
+La clé `"0"` d'une guilde suit l'**installation**, non plus l'adhésion. Le tableau de 07D, § 1, gagne une ligne, et sa « guilde
+sans le bot » se lit « guilde où l'application n'est pas installée » :
+
+| Lieu | Sans `WithUserInstall()` | Avec |
+| --- | --- | --- |
+| Guilde où l'application est installée sans le bot | `{"0": guilde}`, `context` 0 | `{"0": guilde, "1": invocateur}`, `context` 0 |
+
+- Les commandes de la guilde y sont visibles ; `integration_types` et les clés écrites suivent 07D, § 2, sans changement.
+- **`app_permissions`** (champ racine) : avec la clé `"0"` et sans le bot, les permissions de **`@everyone`** réduites à ce qu'une
+  réponse utilise (`change-log.mdx`, 2022-06-29, « apps without a bot user »), que la clé `"1"` soit écrite ou non. Avec le bot,
+  les siennes. Un salon partiel, lui, ne porte `app_permissions` que si le bot est membre (`change-log.mdx`, 2026-07-16).
+- **Composants et modals** (07D, § 3) : la clé `"0"` héritée vaut tant que l'application est **installée** ; elle tombe donc
+  toujours au départ du bot (§ 1), et tient dans une guilde installée sans lui.
+- **Followups** : aucune limite avec la clé `"0"` (07D, § 4). Payload : `guild_id`, `guild` et `member` comme dans toute guilde.
+- **Gateway et messages** : une installation n'est pas une adhésion. La guilde n'est ni dans `READY.guilds` (« Guilds the user is
+  in ») ni l'objet d'un `GUILD_CREATE`, aucun de ses faits n'est dispatché (04B, § 3) et `Interaction.Guild` y vaut `null`.
+  `INTERACTION_CREATE` y arrive, puisqu'il s'adresse à l'application (07D, § 4). La réponse et les followups publics ne se lisent
+  que par le jeton (routes de salon : `50001`) et ne sont pas dispatchés ; un éphémère l'est, sans guilde (07B, § 2).
+
+### API publique proposée
+
+```csharp
+// SeededGuild
+/// <summary>Installs the application in this guild without its bot user, as an administrator who authorizes it with the
+/// <c>applications.commands</c> scope alone: guild commands can be registered and interactions are received there.</summary>
+/// <remarks>The bot stays out of the guild and sees it neither through REST nor through the Gateway. Does nothing when the
+/// application is already installed, as it always is where the bot is a member. The installation ends when the bot leaves.</remarks>
+/// <exception cref="InvalidOperationException">The guild no longer exists.</exception>
+public void InstallApplication();
+```
+
+```csharp
+await using var discord = FakeDiscord.Create();
+var guild = discord.Seed.Guild("Elsewhere", withBot: false);
+guild.InstallApplication();                                    // applications.commands only: no bot user joins
+var lobby = guild.TextChannel("lobby");
+using var rest = discord.CreateRestClient();
+await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("ping", "Pings"));
+var result = await discord.Interactions.SlashCommand("ping", guild.Member("alice"), lobby.Id)
+    .ExecuteAsync(i => PingHandler.RunAsync((SlashCommandInteraction)i));   // owners: {"0": guild.Id}; i.Guild is null
+Assert.Equal(50001, (await Assert.ThrowsAsync<RestException>(() => rest.GetChannelAsync(lobby.Id))).Error!.Code);
+```
+
+### Conséquences
+
+- Une méthode publique, aucun type. État : un booléen par guilde et un fait interne sans dispatch ; rien ne change dans `Gateway/`.
+  Sans appel à `InstallApplication()`, aucun comportement livré ne change, hors le texte de quatre refus locaux.
+- Parité : `field:authorizing_integration_owners`, `field:app_permissions`, `field:resolved`, `field:channel`, notes des routes de
+  commandes de guilde et de `50001`. Consignes : [`state.md`](../technical/state.md) et
+  [`interactions.md`](../technical/interactions.md), « À implémenter (M2-13F) ». Tâche : M2-13F, un lot en deux parties
+  (rest-implementer, puis interactions-implementer). Points utilisateur : UR-134 (forme de l'API), UR-135 (test manuel).

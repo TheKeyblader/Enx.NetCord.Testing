@@ -60,7 +60,9 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   un salon, `Typing`, `EditMessage`, `DeleteMessage` et `RemoveReaction` sur les poignées qui portent des
   messages, à implémenter, M1-06C ; 04K, proposé, livré par M1-06D : rôles, pseudo, timeout et date d'adhésion
   d'un membre, par `SeededMemberOptions` à la création et `guild.SetMemberRoles`, `SetMemberNickname`,
-  `SetMemberTimeout` ensuite),
+  `SetMemberTimeout` ensuite ; 04L, proposé, à implémenter, M2-13F : `guild.InstallApplication()`, application
+  installée dans une guilde sans utilisateur bot, dont les commandes de guilde et la clé `"0"` des interactions
+  suivent l'installation et non l'adhésion),
   [ADR 0013](adr/0013-channel-hierarchy-and-types.md) § 6 (poignées de salons),
   [ADR 0014](adr/0014-private-channels-dm-and-group-dm.md) § 3 (DM, group DM),
   [ADR 0017](adr/0017-custom-emojis-and-stickers.md) § 5 (emojis, stickers ; acceptée, à implémenter).
@@ -92,7 +94,8 @@ et commit sous le verrou), en-têtes de quota, journal. Erreurs Discord par le c
 - Décisions : [ADR 0005](adr/0005-rest-routing-and-pipeline.md) et ses amendements 05C (portée résolue
   avant la validation, validation en deux phases) et 05I (proposé, à implémenter, PAR-ERR-03C et 03D :
   forme du chemin et de la query avant la portée, ordre corps / accès déclaré par la route) ; visibilité
-  des guildes : amendement 04B de l'ADR 0004.
+  des guildes : amendement 04B de l'ADR 0004, et 04L, § 2 (proposé, à implémenter, M2-13F : les commandes
+  de guilde jugées sur l'installation de l'application).
 - Détail : [`rest-pipeline.md`](technical/rest-pipeline.md) (table, pipeline, interception, quotas,
   journal, sérialisation), [`rest-validation.md`](technical/rest-validation.md) (ordre des refus,
   messages exacts, hypothèses), [`state.md`](technical/state.md) (`GuildAccess`, `StateCaller`).
@@ -120,10 +123,9 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
   et `MESSAGE_CONTENT` dans les dispatchs de messages (M3-04) ; traduction des faits en dispatchs
   (`Gateway/Dispatch/`) pour les salons, messages, réactions, pins, saisie, utilisateur, guilde, membres,
   rôles, bans et permissions de commandes ; `INTERACTION_CREATE` (M3-08) ; journal interne des frames
-  (M3-01B).
+  (M3-01B) ; protocole de session aligné sur l'amendement 09C (PAR-GW-06).
 - À implémenter : `MESSAGE_CONTENT` dans les réponses REST de messages (M3-04B), commandes de test
-  (M3-05), emojis, stickers et invitations (M3-03E, M3-03F), exposition du journal des frames (M3-10),
-  alignement du protocole sur l'amendement 09C (PAR-GW-06).
+  (M3-05), emojis, stickers et invitations (M3-03E, M3-03F), exposition du journal des frames (M3-10).
 
 ### Interactions
 
@@ -153,11 +155,12 @@ une photographie détachée (réponse, followups, modal, choix, refus), avec `Ge
 (`ApplicationCommandServiceManager`) et exécute les interactions contre les services du test,
 sans second modèle d'interaction : il compose l'API publique du cœur.
 
-- Décision : [ADR 0008](adr/0008-services-harness.md) et son amendement 08B (proposé, à implémenter,
+- Décision : [ADR 0008](adr/0008-services-harness.md) et son amendement 08B (proposé, livré par
   M3-09 : client connecté, commandes texte, interactions par dispatch).
 - Détail : [`services.md`](technical/services.md). Livré : commandes d'application (M2-08),
   composants et modals (M2-09), assertions sur `ServiceExecutionResult` (amendement 12C de
-  l'[ADR 0012](adr/0012-agnostic-assertions.md), M2-14E). À implémenter : M3-09.
+  l'[ADR 0012](adr/0012-agnostic-assertions.md), M2-14E), client connecté, commandes texte et
+  interactions par dispatch (amendement 08B, M3-09).
 
 ### Hosting (package dédié)
 
