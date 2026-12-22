@@ -203,7 +203,8 @@ public sealed class RemoveReactionTests
     [Parity("http:204")]
     public async Task DeleteUserMessageReactionAsync_UserDidNotReactOrIsUnknown_Returns204AndCommitsNothing()
     {
-        // A member who did not react is observed (UR-014); a user unknown to the fake answering 204 too is a hypothesis.
+        // A member who did not react is observed (UR-014); a user unknown to the fake answering 204 too is a hypothesis
+        // (UR-140).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");

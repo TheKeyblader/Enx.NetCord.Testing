@@ -199,7 +199,8 @@ public sealed class AddReactionTests
     [InlineData("𠀋")]
     public async Task SendRequest_PutWithASegmentThatIsNoEmoji_Returns400UnknownEmojiAndStoresNothing(string segment)
     {
-        // 400 is observed (UR-014, é and a custom emoji that does not exist); refusing every letter is the heuristic of UR-071.
+        // 400 is observed (UR-014, é and a custom emoji that does not exist); refusing every letter (but ℹ, UR-140) is the
+        // heuristic of UR-071.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -235,6 +236,25 @@ public sealed class AddReactionTests
         await using var stream = await rest.SendRequestAsync(HttpMethod.Put, $"/channels/{general.Id}/messages/{message}/reactions/{segment}/@me", cancellationToken: Ct);
 
         Assert.Single(discord.State.FindMessage(general.Id, message)!.Reactions);
+    }
+
+    [Theory]
+    [Parity("PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me")]
+    [Parity("10014")]
+    [InlineData("\u2139")]
+    [InlineData("\u2139\uFE0F")]
+    public async Task AddMessageReactionAsync_InformationSource_IsAcceptedAlthoughItIsALetter(string emoji)
+    {
+        // Deduced from the Unicode emoji table, not observed on Discord (UR-140).
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        var message = await rest.SendMessageAsync(general.Id, "x", cancellationToken: Ct);
+
+        await rest.AddMessageReactionAsync(general.Id, message.Id, emoji, cancellationToken: Ct);
+
+        var reaction = Assert.Single((await rest.GetMessageAsync(general.Id, message.Id, cancellationToken: Ct)).Reactions);
+        Assert.Equal(emoji, reaction.Emoji.Name);
     }
 
     [Fact]

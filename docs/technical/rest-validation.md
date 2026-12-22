@@ -1034,6 +1034,8 @@ Les ID du chemin d'abord, et ceux de la query avec `type` et `limit` : un seul `
 - sinon un emoji Unicode : au moins un point de code non ASCII, et aucun qui soit une lettre (catégories
   Unicode `L*`, tous plans), un blanc, un contrôle ou `U+FFFD` (pourcentage mal formé, surrogate isolé). La
   lecture est faite par `Rune`, non par `char`. Le sélecteur de variante n'est pas normalisé.
+  Exception : `ℹ` (U+2139, catégorie `Ll`), seul point de code à être à la fois une lettre et un emoji
+  (`emoji-data.txt` d'Unicode, propriété `Emoji`), est accepté, avec ou sans `U+FE0F`.
 
 **`type` du `GET`**, hors de l'énumération `ReactionTypes` (0, 1) : deux erreurs sur `type`, dans cet ordre,
 écrites par `ReactionValidators.AddReactionTypeErrors`.
@@ -1063,12 +1065,14 @@ aujourd'hui. M4-REST-04A le rendra à l'ajout d'un emoji inconnu, où le handler
 | --- | --- | --- |
 | `10014` en 400 au `PUT` | observé pour `é` et un `name:id` inexistant | UR-014, UR-072 |
 | `10014` en 404 sur `GET` et les trois `DELETE` | hypothèse | UR-072 ; MP-UR014B |
-| refus de toute lettre `L*` | `é` observé ; heuristique : `日本` non observé, `ℹ` (U+2139, `Ll`) refusé à tort, `€` accepté à tort | UR-071 ; MP-UR014B |
+| refus de toute lettre `L*` | `é` observé ; heuristique : `日本` non observé | UR-071 ; MP-UR014B |
+| `ℹ` (U+2139) accepté | déduit de la table Unicode, non observé | UR-140 |
+| `€` (symbole qui n'est pas un emoji) accepté | limite connue | UR-140 |
 | `❤` et `❤️` : deux emojis | observé | UR-014 |
 | 403 `30010` et son message ; emoji déjà présent accepté | observé | UR-014 |
 | les super réactions comptent dans les 20 | hypothèse (seul le seed en pose) | UR-014 |
 | `DELETE` d'une réaction absente ⇒ 204 | observé | UR-014 |
-| `user_id` inconnu au `DELETE …/{user_id}` ⇒ 204 | hypothèse (non observé) | — |
+| `user_id` inconnu au `DELETE …/{user_id}` ⇒ 204 | hypothèse (non observé) | UR-140 |
 | deux erreurs pour `type=2` | observé | UR-014 |
 | deux erreurs pour une valeur négative | extrapolé de `type=2` | MP-UR014B |
 | ordre `10014` avant salon et message | démenti ; fake non aligné : PAR-ERR-03C | UR-014 |

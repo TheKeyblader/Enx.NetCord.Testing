@@ -26,7 +26,9 @@ public sealed class ReactionStateTests
     [InlineData("\u2764")]
     [InlineData("\u2764\uFE0F")]
     [InlineData("\u00A9\uFE0F")]
-    [InlineData("\u20AC")] // Not an emoji: the accepted false positive of the letter heuristic (UR-071).
+    [InlineData("\u20AC")] // Not an emoji: the accepted false positive of the letter heuristic (UR-071, UR-140).
+    [InlineData("\u2139")] // ℹ, a letter that is also an emoji: excepted from the letter rule (UR-140).
+    [InlineData("\u2139\uFE0F")]
     public void TryParse_Emoji_IsAccepted(string segment)
     {
         Assert.True(ReactionEmoji.TryParse(segment, out var emoji));
