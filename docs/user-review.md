@@ -1182,7 +1182,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 ### UR-095 — `IDENTIFY` : `token` absent ou `null` traité comme un `token` non chaîne (`décision`, `test-manuel`)
 
 - **Statut** : Ouvert
-- **Origine** : M3-01C ; amendement 09C de l'ADR 0009, point 4 ; `docs/technical/gateway.md`, « À implémenter (PAR-GW-06) », consigne 2.3
+- **Origine** : M3-01C ; amendement 09C de l'ADR 0009, point 4 ; livré par PAR-GW-06, `docs/technical/gateway.md`, « Hypothèses et observations »
 - **Concerne** : `gateway.md` `op 2`, `op 9`, `4001`, `4004` ; `FakeGatewayServer.Identify` ; tests de PAR-GW-06
 - **Hypothèse / décision** : la sonde n'a essayé qu'un `token` nombre (UR-039, point 12 : op 9 `d: false`, connexion ouverte). Le fake étend cette réponse à tout `token` qui n'est pas une chaîne, absent ou `null` compris, à la place du 4001 actuel. Alternative : garder 4001 pour un `token` absent ou `null` jusqu'à observation.
 - **Procédure** : MP-UR039B, étape 12.c, complétée par un `IDENTIFY` sans `token` et un avec `"token": null`, sur des connexions isolées.
@@ -1562,6 +1562,17 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Procédure** (étape 10 d'UR-001, `$G2` sans le bot) : (1) `POST /guilds/$G2/roles` `{"color":"x"}` ; (2) `POST /guilds/$G2/bulk-ban` `{}` ; (3) `PATCH /guilds/$G2/channels` `[{"id":"x"}]` ; (4) `PATCH /guilds/$G2/roles/1` `{"color":"x"}` ; (5) `PUT /guilds/$G2/bans/1` `{"delete_message_seconds":-1}` ; (6) `GET /guilds/$G2/members?limit=abc`, puis `GET /guilds/$G2?with_counts=x` ; (7) `PATCH /guilds/$G1/roles/abc` `{"color":"x"}` ; (8) `PATCH /guilds/$G1/members/$OtherBot` `{"nick":5}`, `$OtherBot` existant mais non membre ; (9) `PUT` et `DELETE /guilds/$G2/members/1`, `PUT /guilds/$G2/bans/1` `{}`.
 - **Résultat attendu** : 1 à 6 ⇒ 400 `50035` ; 7 ⇒ 400 `50035` sur `role_id` seul, sans `color` ; 8 ⇒ 400 `50035` avant `10007` ; 9 ⇒ refus d'accès (`10004` ou `50001`), pas `10013`.
 - **Si différent** : inverser la liaison de la route concernée ; un autre critère demande un amendement court ; si 7 réunit les deux erreurs, l'étape du pipeline transmet les siennes au validateur.
+- **Réponse** : _(à remplir)_
+
+### UR-133 — Gateway : message binaire sur une connexion `encoding=json` (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : PAR-GW-06 ; scénario de sonde : MP-UR039B
+- **Concerne** : `gateway.md` `4002` ; `docs/technical/gateway.md` ; test `Message_Binary_ClosesWith4002`
+- **Hypothèse / décision** : une frame binaire ferme la connexion en 4002, même si son contenu est du JSON valide (ni documenté, ni essayé).
+- **Procédure** : ouvrir `?v=10&encoding=json` en brut, lire `HELLO`, envoyer `{"op":1,"d":null}` dans une frame binaire.
+- **Résultat attendu (fake)** : close 4002.
+- **Si différent** : traiter le message binaire comme du texte dans `FakeGatewayServer.Decode`, corriger le test, la note de `4002` et `docs/technical/gateway.md`.
 - **Réponse** : _(à remplir)_
 
 ## Traités
