@@ -181,15 +181,17 @@ internal sealed class FakeGatewayServer
         }
 
         // The client reconnects because of what it read only: NetCord disposes a connection whose close it has read, and aborts one on which it
-        // read a Reconnect. Any other end (the client closed, or left before reading) means that no reconnection will come.
-        var reconnects = end switch
-        {
-            ClientEnd.Disposed => connection.CloseDelivered,
-            ClientEnd.Aborted => connection.ReconnectDelivered,
-            _ => false,
-        };
+        // read a Reconnect. If it leaves that connection otherwise, no reconnection will come. NetCord closes a connection only to stop: a close
+        // forgets the expected reconnection even from a later connection, opened but not bound yet (a Connect handler that closes the client).
         var provider = connection.Provider;
-        if (!reconnects && provider.ReconnectAfterConnection == connection.Number)
+        var ownsExpectation = provider.ReconnectAfterConnection == connection.Number;
+        var stops = end switch
+        {
+            ClientEnd.Closed => true,
+            ClientEnd.Aborted => ownsExpectation && !connection.ReconnectDelivered,
+            _ => ownsExpectation && !connection.CloseDelivered,
+        };
+        if (stops)
         {
             provider.ClearReconnect();
         }

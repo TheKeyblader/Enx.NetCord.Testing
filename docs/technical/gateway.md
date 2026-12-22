@@ -88,14 +88,19 @@ usage unique.
 - **Reconnexion due.** À chaque close du fake, si `GatewayCloseCodes.NetCordReconnects(code)`
   (tout code sauf 4004, 4010 à 4014), et à chaque op 7, le provider note `ExpectReconnect(cause, connexion)`
   (`cause` : texte du diagnostic, `ReconnectCause`) ; `BindUnderLock` l'efface quand une connexion du provider
-  est liée à une session. Quand le client quitte la connexion, `OnClientEndedUnderLock` ne garde l'attente que
-  s'il le fait comme NetCord avant de se reconnecter : `Dispose` après avoir **lu** le close
-  (`CloseDelivered`), `Abort` après avoir **lu** l'op 7 (`ReconnectDelivered`). Toute autre fin l'efface : le
-  client a fermé (`CloseAsync`), ou est parti sans avoir lu.
-  Limite : un client fermé ou libéré **pendant** que NetCord traite la coupure ne se distingue pas d'un client
-  qui se reconnecte (`GatewayClient.Dispose` appelle le même `Dispose` ; entre la libération et la connexion
-  suivante, NetCord n'appelle rien) ; la barrière attendrait jusqu'à l'annulation. Les remarques XML de
-  `FakeDiscordGateway` demandent donc un `FlushAsync` avant de fermer ou de libérer un client coupé.
+  est liée à une session. Quand le client quitte la connexion qui a reçu ce close ou cet op 7,
+  `OnClientEndedUnderLock` ne garde l'attente que s'il le fait comme NetCord avant de se reconnecter : `Dispose`
+  après avoir **lu** le close (`CloseDelivered`), `Abort` après avoir **lu** l'op 7 (`ReconnectDelivered`) ; un
+  client parti sans avoir lu l'efface. `CloseAsync` l'efface depuis **toute** connexion du provider, même une
+  nouvelle, ouverte et pas encore liée (client fermé dans un handler `Connect`) : NetCord ne l'appelle que pour
+  s'arrêter (`WebSocketClient.CloseIfStartedAsync`). `Abort` ou `Dispose` d'une connexion suivante ne l'efface pas.
+  Limite : un client fermé ou libéré **pendant** que NetCord traite la coupure, avant la connexion suivante, ne se
+  distingue pas d'un client qui se reconnecte (`GatewayClient.Dispose` appelle le même `Dispose` ; entre la
+  libération et la connexion suivante, NetCord n'appelle rien) ; la barrière attend jusqu'à l'annulation du jeton. Un
+  handler `Disconnect` ou `Close` qui ferme son client tombe **à coup sûr** dans ce cas : NetCord l'exécute avant
+  de se reconnecter, puis renonce sans rien appeler. Les remarques XML de `FakeDiscordGateway` l'interdisent, et
+  demandent un `FlushAsync` avant de fermer ou de libérer un client coupé. Levée de la limite : à implémenter
+  (M3-05B).
 - **Dispose sans `CloseAsync`.** NetCord ne se reconnecte pas, par un accident de son code
   (`ConnectionState.Dispose` libère le jeton de déconnexion avant la connexion ; la tâche de lecture,
   que personne n'observe, s'arrête sur `ObjectDisposedException`). Le test
@@ -221,7 +226,7 @@ Elles rendent la main sans attendre le client ; `FlushAsync` reste la seule barr
 
 | Codes passés à `Disconnect` | Session | NetCord |
 | --- | --- | --- |
-| 4000 à 4003, 4008, et tout code non documenté par Discord (1001…) | détachée | se reconnecte, `RESUME` ⇒ rejeu, `RESUMED` |
+| 4000 à 4003, 4008, et tout code non documenté par Discord (1000, 1001… : hypothèse, UR-136) | détachée | se reconnecte, `RESUME` ⇒ rejeu, `RESUMED` |
 | 4005, 4007, 4009 | terminée | se reconnecte, `RESUME` ⇒ op 9 ⇒ `IDENTIFY` sur cette connexion : session neuve |
 | 4004, 4010 à 4014 | terminée | ne se reconnecte pas (`DisconnectEventArgs.Reconnect` faux), `Status` `Disconnected` ; `StartAsync` peut le relancer |
 
@@ -445,7 +450,8 @@ autres dispatchs).
 #### `MESSAGE_CONTENT`
 
 `MessageContentAccess` (`State/MessageContentAccess.cs`) porte la règle, fonction pure du `MessageSnapshot` et
-de l'ID du bot, hors de la Gateway pour que les réponses REST l'appliquent aussi (M3-04B).
+de l'ID du bot, hors de la Gateway, que les réponses REST appliquent aussi, d'après l'application
+(`FakeDiscordState.AsReadByApplication`, [`state.md`](state.md)).
 `WithoutIntent(message, botId)` rend le message tel que le voit une app sans l'intent, ou **la même instance**
 s'il est lisible en entier : `MessageDispatches.Of` écrit alors un `d` commun, et sinon un dispatch
 `Shaped` qui choisit entre les deux d'après l'intent de la session.
@@ -754,8 +760,9 @@ de l'ADR 0004.
 | `RESUME` de sa propre session sur la connexion liée ⇒ rejeu puis `RESUMED` | observé, conforme | UR-039 (10) |
 | `RESUME` d'une autre session, ou avec un jeton faux, sur une connexion liée ⇒ 4005 | hypothèse, non essayé : à confirmer | UR-039 (10), MP-UR039B |
 | `IDENTIFY` accepté sur la connexion qui vient de recevoir un op 9 | observé, conforme | UR-039 (9) |
-| `InvalidateSession` : après un op 9 non sollicité, `IDENTIFY` accepté sur la même connexion et, si `d: true`, `RESUME` aussi | hypothèse, étendue de l'op 9 qui répond à un `RESUME` (les docs disent de se reconnecter, sans exclure la même connexion) : à confirmer | UR-039 (9) pour l'op 9 de réponse |
-| session gardée après 4000 à 4003 et 4008 ; terminée après 4007 et 4009 | documenté (`opcodes-and-status-codes.mdx` : « Reconnect », et « start a new session » pour 4007 et 4009) | — |
+| `InvalidateSession` : après un op 9 non sollicité, `IDENTIFY` accepté sur la même connexion et, si `d: true`, `RESUME` aussi | hypothèse, étendue de l'op 9 qui répond à un `RESUME` (les docs disent de se reconnecter, sans exclure la même connexion) : à confirmer (UR-136) | UR-136 ; UR-039 (9) pour l'op 9 de réponse |
+| session gardée après 4000 à 4003 et 4008 ; terminée après 4007 et 4009 | documenté : `gateway.mdx`, « Resuming » (« disconnected with a close code that indicates it can reconnect ») ; « start a new session » pour 4007 et 4009 (`opcodes-and-status-codes.mdx`) | — |
+| session gardée après un close du **serveur** en 1000, 1001 ou autre code non documenté | hypothèse (ADR 0009, § 3 ; les docs ne disent la session invalidée que pour un 1000 ou 1001 du client) : à confirmer (UR-136) | UR-136 |
 | objet sans `op` entier ⇒ 4002 | observé, conforme | UR-039 (11) |
 | message binaire sur une connexion `encoding=json` ⇒ 4002 | hypothèse, ni documentée ni essayée : à confirmer (UR-133) | UR-133 |
 | `?v=9` ⇒ `HELLO` puis `READY` avec `v = 9` | observé, conforme | UR-039 (13), UR-073 |
@@ -794,9 +801,13 @@ de l'ADR 0004.
   (M3-03E), `INVITE_CREATE`/`INVITE_DELETE` (M3-03F) ; leurs intents sont déjà dans `EventIntents`.
 - **PAR-REST-04A (état)** : publier `GuildUpdated` avant `ChannelDeleted` à la suppression d'un salon
   désigné (UR-016) ; la traduction n'a rien à changer.
-- **M3-04B — `MESSAGE_CONTENT` dans les réponses REST de messages**, d'après
-  `FakeDiscordOptions.PrivilegedIntents` (l'application, non la session) : réutiliser
-  `MessageContentAccess.WithoutIntent` avant `MessageWire.ToResponse`.
+- **M3-05B — barrière et client arrêté pendant une coupure** (limite de « Reconnexion due ») : un `finally` dans
+  l'énumération d'`ImmediateReconnectStrategy.GetDelays` prévient le fake que la tentative de NetCord est finie
+  (`WebSocketClient.ResumeAsync` libère l'énumérateur dans tous les cas : connecté, échec, client fermé). Précautions :
+  n'effacer que l'attente présente au **début** de la boucle (une autre a pu naître depuis), et seulement si le
+  provider n'a plus de connexion ouverte (une connexion ouverte et pas encore liée doit encore être attendue). La
+  stratégie doit donc connaître le provider de son client. Une stratégie fournie par l'appelant n'est pas couverte :
+  la limite reste documentée pour elle.
 - **M3-11 — `Dispatch(eventName, dataJson, guildId)`**, synchrone comme les autres commandes. Nom vide ou JSON invalide :
   `ArgumentException`. Routage par shard et intents d'après le nom d'event (nom inconnu : toutes
   les sessions) ; numéroté, conservé, rejoué ; ne modifie pas l'état ; sans filtre d'adhésion ni
@@ -811,8 +822,8 @@ de l'ADR 0004.
   (livré) le journal ; M3-02 (livré) `GuildProjection` et `GUILD_CREATE` ; M3-03 la traduction, par domaine (M3-03A
   livré : salons, messages, réactions, pins, saisie, utilisateur ; M3-03B livré : guilde, départ du bot, membres,
   rôles, bans, permissions de commandes ; M3-03C : catégorie parente d'un salon déplacé, UR-009 ; M3-03E emojis et
-  stickers ; M3-03F invitations) ; M3-04 (livré) les intents, la partie REST de `MESSAGE_CONTENT` revenant au
-  `rest-implementer` (M3-04B) ; M3-05 (livré) les commandes et la reprise ; M3-06 le sharding et les deux
+  stickers ; M3-03F invitations) ; M3-04 (livré) les intents et `MESSAGE_CONTENT`, dont la partie REST
+  (M3-04B, livrée) ; M3-05 (livré) les commandes et la reprise ; M3-05B la barrière d'un client arrêté pendant une coupure ; M3-06 le sharding et les deux
   routes REST ; M3-07 les envois op 3, 4, 8 ; M3-08 (livré) `INTERACTION_CREATE` et
   `DispatchAsync` ; M3-09 (livré) les commandes texte du harnais Services ([`services.md`](services.md)) ; M3-10 l'exposition du journal ; M3-11 `Dispatch`.
 

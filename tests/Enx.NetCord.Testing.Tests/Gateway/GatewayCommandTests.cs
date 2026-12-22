@@ -31,7 +31,8 @@ public sealed class GatewayCommandTests
     [InlineData(DiscordGatewayCloseCode.DecodeError, "Decode error")]
     [InlineData(DiscordGatewayCloseCode.NotAuthenticated, "Not authenticated")]
     [InlineData(DiscordGatewayCloseCode.RateLimited, "Rate limited")]
-    [InlineData((DiscordGatewayCloseCode)1001, null)]
+    [InlineData((DiscordGatewayCloseCode)1000, null)] // hypothesis: the docs only speak of a 1000 or 1001 sent by the client (UR-136)
+    [InlineData((DiscordGatewayCloseCode)1001, null)] // same hypothesis (UR-136)
     public async Task Disconnect_CodeThatKeepsTheSession_NetCordReconnectsAndResumes(DiscordGatewayCloseCode code, string? reason)
     {
         await using var discord = FakeDiscord.Create();
@@ -294,6 +295,47 @@ public sealed class GatewayCommandTests
         Assert.True(discord.Gateway.FlushAsync(Ct).IsCompletedSuccessfully);
     }
 
+    [Fact]
+    public async Task FlushAsync_NewConnectionClosedBeforeItIsBound_Completes()
+    {
+        // The client reconnects after the op 7, then stops before resuming: the expectation set by connection #1 must not outlive it.
+        await using var discord = FakeDiscord.Create();
+        var provider = discord.GatewayServer.CreateProvider();
+        using var connection = await IdentifyAsync(discord, provider);
+        discord.Gateway.RequestReconnect();
+        using var reconnect = await GatewayTestSupport.ReceiveAsync(connection);
+        connection.Abort();
+        using var next = provider.CreateConnection();
+        await next.OpenAsync(GatewayTestSupport.DefaultUri, Ct);
+        Assert.NotNull(provider.ReconnectCause);
+
+        await next.CloseAsync(1000, null, Ct);
+
+        Assert.True(discord.Gateway.FlushAsync(Ct).IsCompletedSuccessfully);
+    }
+
+    [Theory]
+    [InlineData("Disconnect")]
+    [InlineData("RequestReconnect")]
+    public async Task FlushAsync_ClientClosedInItsConnectHandlerWhileReconnecting_Completes(string command)
+    {
+        await using var discord = FakeDiscord.Create();
+        using var client = await StartAsync(discord);
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        client.Connect += async () =>
+        {
+            await client.CloseAsync(cancellationToken: Ct);
+            closed.TrySetResult();
+        };
+
+        Run(discord, command, client);
+        await closed.Task.WaitAsync(Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal(WebSocketStatus.Disconnected, client.Status);
+        Assert.Equal(1000, On(discord, 2)[^1].CloseCode);
+    }
+
     // ----- InvalidateSession ----------------------------------------------------------------
 
     [Theory, Parity("op 9"), Parity("INVALID_SESSION")]
@@ -301,6 +343,7 @@ public sealed class GatewayCommandTests
     [InlineData(true)] // NetCord does not read d (UR-038): same reaction
     public async Task InvalidateSession_ConnectedClient_IdentifiesAgainOnTheSameConnection(bool resumable)
     {
+        // That Discord accepts this IDENTIFY after an unsolicited op 9, without a new connection, is a hypothesis (UR-136).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var (general, alice) = (guild.TextChannel("general"), guild.Member("alice"));
@@ -330,7 +373,7 @@ public sealed class GatewayCommandTests
     [InlineData(false, 9)]
     public async Task InvalidateSession_ClientThatResumesOnTheSameConnection_SucceedsOnlyWhenResumable(bool resumable, int expected)
     {
-        // NetCord identifies instead: a raw client. That Discord accepts this RESUME without a new connection is a hypothesis.
+        // NetCord identifies instead: a raw client. That Discord accepts this RESUME without a new connection is a hypothesis (UR-136).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var (general, alice) = (guild.TextChannel("general"), guild.Member("alice"));

@@ -18,6 +18,10 @@ namespace Enx.NetCord.Testing;
 /// another command and before closing or disposing the client: a client closed or disposed while it handles a disconnection may never reconnect,
 /// and the barrier would wait for it.
 /// </para>
+/// <para>
+/// In particular, do not close the client from its own <c>Disconnect</c> or <c>Close</c> handler when NetCord is about to reconnect: NetCord then
+/// gives up without telling the fake, and the next <see cref="FlushAsync"/> always blocks until its token is canceled.
+/// </para>
 /// </remarks>
 public sealed class FakeDiscordGateway
 {
