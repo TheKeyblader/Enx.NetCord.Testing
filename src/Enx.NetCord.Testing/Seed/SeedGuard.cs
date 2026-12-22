@@ -28,19 +28,45 @@ internal static class SeedGuard
     /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
     /// <returns>The message ID.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> or <see cref="SeededMessageOptions.ReplyTo"/> is zero.</exception>
     /// <exception cref="ArgumentException">The components are not a structure Discord accepts, contain <see langword="null"/> or cannot be written by NetCord, the author is not the bot, or <see cref="SeededMessageOptions.ComponentsV2"/> is set with a content or without components.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The channel or the author is unknown, the ID was already assigned, or the channel already has 250 pinned messages.</exception>
+    /// <exception cref="InvalidOperationException">The channel or the author is unknown, the ID was already assigned, the channel already has 250 pinned messages, or the replied-to message is not a message of the channel.</exception>
     public static ulong CreateMessage(FakeDiscord fake, ulong channelId, string content, ulong authorId, ulong? id, SeededMessageOptions? options)
     {
         ArgumentNullException.ThrowIfNull(content);
         ValidateId(id);
+        var replyTo = options?.ReplyTo;
+        if (replyTo == 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), 0UL, "The message a reply targets has a nonzero ID.");
+        }
+
         var (components, flags) = SeedComponents.Read(fake, content, authorId, options);
         fake.ThrowIfDisposed();
 
         var input = new CreateMessageInput(channelId, authorId, content, id, Pinned: options?.Pinned ?? false, Flags: flags, Components: components);
-        return UnwrapInChannel(fake, fake.State.CreateMessage(StateCaller.Fixture, input)).Id;
+        if (replyTo is { } target)
+        {
+            // The channel is left out, so it is the message's own. A missing target always fails: a reply silently created
+            // without its reference would hide a mistake of the test. Turning the ping off leaves every mention of the content.
+            input = input with
+            {
+                Reference = new MessageReferenceInput(target, ChannelId: null, FailIfNotExists: true),
+                AllowedMentions = options!.MentionRepliedUser
+                    ? null
+                    : new AllowedMentionsValue(ParseUsers: true, ParseRoles: true, ParseEveryone: true, Users: [], Roles: [], RepliedUser: false),
+            };
+        }
+
+        var result = fake.State.CreateMessage(StateCaller.Fixture, input);
+        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.UnknownMessageReference)
+        {
+            throw new InvalidOperationException(
+                $"Message {replyTo} is not a message of channel {channelId}: a reply targets an existing message of the same channel, and never an ephemeral one.");
+        }
+
+        return UnwrapInChannel(fake, result).Id;
     }
 
     /// <summary>Validates the arguments of a seeded reaction and adds it through the state, as the fixture caller.</summary>
