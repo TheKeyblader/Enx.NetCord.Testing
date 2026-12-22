@@ -102,6 +102,11 @@ internal sealed class FakeGatewayServer
     /// <summary>Gets the journal of the frames, both directions (ADR 0009, § 10). Written under the Gateway lock, read without it.</summary>
     internal GatewayFrameJournal Frames { get; } = new();
 
+    /// <summary>Writes the WebSocket URL of a sentinel host: <c>resume_gateway_url</c> of READY and <c>url</c> of <c>GET /gateway</c>.</summary>
+    /// <param name="hostname">The sentinel hostname.</param>
+    /// <returns>The URL.</returns>
+    internal static string UrlOf(string hostname) => $"wss://{hostname}";
+
     // ----- Providers and connections --------------------------------------------------------
 
     /// <summary>Creates the provider of one client or one shard.</summary>
@@ -425,7 +430,7 @@ internal sealed class FakeGatewayServer
         PumpUnderLock();
         var projection = _state.TakeProjection();
         var guilds = projection.BotGuilds
-            .Where(g => (int)((g.Guild.Id >> 22) % (ulong)shardCount) == shardId)
+            .Where(g => FakeGatewaySession.IsOnShard(g.Guild.Id, shardId, shardCount))
             .ToList();
 
         // 6. Too many guilds on this shard.
@@ -458,7 +463,7 @@ internal sealed class FakeGatewayServer
             // Every guild of the bot on the shard, whatever the intents (ADR 0009, § 2; observed shape, UR-002).
             Guilds = [.. guilds.Select(g => new UnavailableGuildPayload { Id = g.Guild.Id.ToString(CultureInfo.InvariantCulture), Unavailable = true })],
             SessionId = session.Id,
-            ResumeGatewayUrl = $"wss://{_hostname}",
+            ResumeGatewayUrl = UrlOf(_hostname),
             Shard = shardSent ? [shardId, shardCount] : null,
             Application = new ReadyApplicationPayload { Id = bot.Application.Id.ToString(CultureInfo.InvariantCulture), Flags = 0 },
         };

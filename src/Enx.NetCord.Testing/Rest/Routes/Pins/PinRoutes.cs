@@ -10,7 +10,7 @@ namespace Enx.NetCord.Testing.Rest.Routes.Pins;
 /// Every lookup goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B): an
 /// unknown channel is <c>10003</c>, a channel of a guild the bot is not a member of <c>50001</c>, an unknown message <c>10008</c> (after the
 /// channel). The permissions (<c>VIEW_CHANNEL</c>, <c>READ_MESSAGE_HISTORY</c>, <c>PIN_MESSAGES</c>) are not computed yet (M4-REST-05).
-/// The state operations publish the <see cref="StateChange"/> facts; the Gateway translation is M3-03. The deprecated
+/// The state operations publish the <see cref="StateChange"/> facts, which the Gateway turns into dispatches. The deprecated
 /// <c>/channels/{channel_id}/pins</c> routes are not exposed by NetCord and are not served.
 /// </remarks>
 internal static class PinRoutes

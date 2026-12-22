@@ -1683,6 +1683,43 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : `ReactionEmoji.TryParse`, `FakeDiscordState.Reactions.cs`, notes de parité et tests citant UR-140.
 - **Réponse** : _(à remplir)_
 
+### UR-141 — `TYPING_START` sur un salon sans discussion (`test-manuel`, complète UR-017)
+
+- **Statut** : Ouvert
+- **Origine** : PAR-REST-06A
+- **Concerne** : `rest.md` `POST /channels/{channel_id}/typing` ; `gateway.md` `TYPING_START` ; tests `TriggerTypingTests`
+- **Hypothèse / décision** : le typing sur une catégorie, un forum ou un salon media répond 204 (observé pour les deux premiers, UR-017) **et** émet `TYPING_START` comme dans un salon texte. Seule la réponse a été observée.
+- **Procédure** : bot connecté avec `GUILDS` et `GUILD_MESSAGE_TYPING`, journal brut ; `POST /channels/$CH1/typing` (contrôle : le bot reçoit-il ses propres `TYPING_START`, UR-089), puis `POST /channels/$CAT/typing` et `POST /channels/$FORUM/typing`.
+- **Résultat attendu (fake)** : 204 et un `TYPING_START` à chaque fois. Si le contrôle ne donne rien, le point n'est pas concluant.
+- **Si différent** : ne plus publier `TypingStarted` pour ces types (`FakeDiscordState.Typing.cs`), tests citant UR-141, notes de parité.
+- **Réponse** : _(à remplir)_
+
+### UR-142 — `last_pin_timestamp` nul dans les objets salon de la Gateway (`test-manuel`, complète UR-017)
+
+- **Statut** : Ouvert
+- **Origine** : PAR-REST-06A
+- **Concerne** : `rest.md` `GET /channels/{channel_id}` ; `gateway.md` `GUILD_CREATE`, `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE`, `MESSAGE_UPDATE` ; tests `PinDispatchTests`, `UnpinMessageTests`
+- **Hypothèse / décision** : la clé est omise d'un objet salon sans pin, en REST (observé pour un salon texte, UR-017) comme dans les events de la Gateway et pour un DM (extrapolé). `channel.mdx` dit qu'elle « may be `null` in events such as `GUILD_CREATE` » : Discord pourrait donc l'y écrire `null`. `CHANNEL_PINS_UPDATE` écrit toujours `null` (observé).
+- **Procédure** : bot connecté avec `GUILDS`, `GUILD_MESSAGES`, journal brut. (1) Relever dans `GUILD_CREATE` un salon texte jamais épinglé, un salon texte entièrement dépinglé et un salon vocal. (2) `PATCH` de chacun, relever `CHANNEL_UPDATE`. (3) `GET /channels/{id}` d'un DM et d'un salon vocal sans pin. (4) Au pin puis au dépin d'un message jamais édité, relever `edited_timestamp` dans `MESSAGE_UPDATE`.
+- **Résultat attendu (fake)** : (1) à (3) clé absente ; (4) `edited_timestamp` inchangé (`null`).
+- **Si différent** : DTO de salon de la Gateway à distinguer du DTO REST (`Serialization/ChannelResponses.cs`, `Gateway/Dispatch/`), tests citant UR-142, notes de parité.
+- **Réponse** : _(à remplir)_
+
+### UR-143 — `last_pin_timestamp` après la suppression d'un message épinglé (`test-manuel`, complète UR-017)
+
+- **Statut** : Ouvert
+- **Origine** : PAR-REST-06A (relecture)
+- **Concerne** : `rest.md` `GET /channels/{channel_id}` ; `docs/technical/state.md` ; tests `PinMessageTests`, `InteractionWebhookRouteTests`
+- **Hypothèse / décision** : après la suppression d'un message épinglé (simple, en masse, purge d'un ban, route à jeton), `last_pin_timestamp` suit les pins restants et la clé disparaît s'il n'en reste aucun. Aucun `CHANNEL_PINS_UPDATE` n'est émis (observé pour la suppression simple, UR-017 ; documenté pour les autres). Autre issue possible : Discord garde la date du pin supprimé.
+- **Procédure** : salon texte neuf, bot connecté avec `GUILDS` et `GUILD_MESSAGES`, journal brut.
+  1. Épingler A, puis B au moins 2 s plus tard ; `GET /channels/{id}`.
+  2. `DELETE` du message B, relever les dispatchs, relire le salon.
+  3. `DELETE` du message A, relire le salon.
+  4. Envoyer C sans l'épingler, puis `DELETE /channels/{id}/messages/pins/{C}` et relever `CHANNEL_PINS_UPDATE`.
+- **Résultat attendu (fake)** : (2) `MESSAGE_DELETE` seul, date du pin de A ; (3) clé absente ; (4) `last_pin_timestamp: null`.
+- **Si différent** : retirer le recalcul des chemins de suppression, tests citant UR-143, `state.md`.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)

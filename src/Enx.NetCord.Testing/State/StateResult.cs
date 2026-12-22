@@ -107,10 +107,13 @@ internal enum StateFailureKind
     /// <summary>The message already has 20 distinct reactions and the emoji is a new one: 403 <c>30010</c>.</summary>
     MaxReactions,
 
-    /// <summary>The channel already has 250 pinned messages: 400 <c>30003</c> (status is a hypothesis).</summary>
+    /// <summary>The channel already has 250 pinned messages: 400 <c>30003</c> (observed, UR-017).</summary>
     MaxPins,
 
-    /// <summary>The action does not apply to a system message (a pin of the message of type 6, a join…): 400 <c>50021</c> (status is a hypothesis).</summary>
+    /// <summary>
+    /// The action does not apply to a system message (a pin of the message of type 6, a join…): 400 <c>50021</c> (the status is observed for
+    /// the pin of a message of type 6, UR-017; a hypothesis elsewhere).
+    /// </summary>
     CannotExecuteOnSystemMessage,
 
     /// <summary>A message is sent to a channel that takes none, a category, a forum or a media channel: 400 <c>50008</c>.</summary>

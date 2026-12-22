@@ -139,6 +139,31 @@ public sealed class StateChangeFlowTests
     }
 
     [Fact]
+    public async Task Facts_OfAPinnedFollowupDeletedThroughItsTokenInAChannelWithoutTheBot_AreNotQueued()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var discord = FakeDiscord.Create();
+        var alice = discord.Seed.User("alice");
+        var group = discord.Seed.GroupDMChannel([alice], withBot: false);
+        using var subscription = discord.State.SubscribeGateway();
+
+        // A modal submission answers with default messages (type 0), which can be pinned; a slash command's cannot.
+        await discord.Interactions.ModalSubmit("form", alice, group.Id).WithUserInstall().ExecuteAsync(
+            async interaction =>
+            {
+                await interaction.SendResponseAsync(InteractionCallback.Message("public"), cancellationToken: ct);
+                var followup = await interaction.SendFollowupMessageAsync(new() { Content = "pin me" }, cancellationToken: ct);
+                group.Pin(followup.Id, alice);
+                Assert.NotNull(discord.State.FindChannel(group.Id)!.LastPinTimestamp);
+                await interaction.DeleteFollowupMessageAsync(followup.Id, cancellationToken: ct);
+            },
+            cancellationToken: ct);
+
+        Assert.IsType<InteractionCreated>(Assert.Single(Drain(subscription)));
+        Assert.Null(discord.State.FindChannel(group.Id)!.LastPinTimestamp);
+    }
+
+    [Fact]
     public void Reads_Always_ProduceNoChange()
     {
         var state = NewState();

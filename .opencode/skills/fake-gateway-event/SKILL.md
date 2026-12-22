@@ -79,8 +79,8 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
   `*Wire` de la route REST ; s'il faut des champs en plus (`guild_id`, `member` partiel…), sérialise le
   DTO puis `DispatchJson.CopyProperties(writer, json, exclus…)` et ajoute les champs (exemple :
   `MessageDispatches.WriteMessage`), jamais une seconde projection. Un champ facultatif (`guild_id?`)
-  est omis (`JsonIgnore WhenWritingNull`) ; un champ nullable documenté (`last_pin_timestamp`) est écrit
-  `null`.
+  est omis (`JsonIgnore WhenWritingNull`) ; un champ nullable documenté (`last_pin_timestamp`
+  de `CHANNEL_PINS_UPDATE`) est écrit `null` (le même champ d'un objet salon, lui, est omis : UR-017).
 - **Verrous** : verrou Gateway (`FakeGatewayServer.Gate`) **puis** verrou de l'état, jamais
   l'inverse. Sous `Gate` : ni `await`, ni appel à NetCord ou au test ; toute tâche complétée pour
   un tiers l'est avec `RunContinuationsAsynchronously`.
@@ -151,6 +151,10 @@ mauvais shard ⇒ non reçu (IDs de guilde explicites :
 
 Pièges et conventions de test :
 
+- **Shards** : la formule vit dans `FakeGatewaySession.IsOnShard`, ne la réécris pas. `ShardRange` exige `TotalShardCount`
+  (NetCord lève sinon). « Sur ce shard **et aucun autre** » se lit dans le journal des frames : filtrer
+  `discord.GatewayServer.Frames.Snapshot()` par `SessionId` de chaque shard et par `d.guild_id`
+  (`ShardedGatewayClientTests.Dispatches_ThreeShards_…` ; ajouter un event de guilde nouveau à sa liste).
 - **Lire le `content` d'un tiers en guilde exige `GatewayIntents.MessageContent`**, que les intents par défaut de
   NetCord n'ont pas : sans lui, le message arrive avec un contenu vide (sauf message du bot, DM, mention du
   bot…). Un test qui lit ce contenu demande l'intent ; n'affaiblis pas l'assertion.

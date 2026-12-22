@@ -147,15 +147,16 @@ internal sealed class DiscordError
     public static DiscordError MaxReactionsReached() => new(HttpStatusCode.Forbidden, 30010, "Maximum number of reactions reached (20)");
 
     /// <summary>
-    /// 400 with code 30003: the channel already has 250 pinned messages. The code and message are documented (250 in
-    /// <c>opcodes-and-status-codes.mdx</c>); the HTTP status is not (hypothesis, see <c>docs/parity/errors.md</c>).
+    /// 400 with code 30003: the channel already has 250 pinned messages. The code is documented; the status and the message are observed
+    /// on Discord (UR-017), and the message differs from the one of <c>opcodes-and-status-codes.mdx</c>.
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError MaxPinsReached() => new(HttpStatusCode.BadRequest, 30003, "Maximum number of pins reached for the channel (250)");
+    public static DiscordError MaxPinsReached() => new(HttpStatusCode.BadRequest, 30003, "Maximum number of pins reached (250)");
 
     /// <summary>
     /// 400 with code 50021: the action does not apply to a system message. The code and message are documented
-    /// (<c>opcodes-and-status-codes.mdx</c>); the HTTP status is not (hypothesis, see <c>docs/parity/errors.md</c>).
+    /// (<c>opcodes-and-status-codes.mdx</c>); the HTTP status is observed on the pin of the system message of a pin (UR-017), a
+    /// hypothesis elsewhere (see <c>docs/parity/errors.md</c>).
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError CannotExecuteOnSystemMessage() => new(HttpStatusCode.BadRequest, 50021, "Cannot execute action on a system message");

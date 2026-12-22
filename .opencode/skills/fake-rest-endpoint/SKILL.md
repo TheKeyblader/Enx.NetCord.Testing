@@ -64,8 +64,9 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   comptes (ex. `CommandRules.SizeOf`).
 - **Idempotence** : un `PUT` d'un fait déjà vrai et un `DELETE` d'un fait déjà faux rendent le succès documenté
   **sans fait** (`StateResult<bool>`, `true` = changé) ; une limite (`30003`…) se contrôle **après**
-  l'idempotence. Un `DELETE` d'un fait absent n'est silencieux que si Discord l'est (réactions : 204, observé,
-  UR-014). Une route dont le seul succès possible est « déjà fait » répond le 204 documenté pour l'état
+  l'idempotence. Un `DELETE` d'un fait absent n'est silencieux que si Discord l'est (réactions : 204 sans dispatch,
+  observé, UR-014 ; **dépin** d'un message non épinglé : 204 **avec** ses deux dispatchs, observé, UR-017 : le
+  statut HTTP ne dit rien des events, les observer ou les noter comme hypothèse). Une route dont le seul succès possible est « déjà fait » répond le 204 documenté pour l'état
   atteint, puis l'erreur du catalogue ; le dire dans la ligne de parité.
 - Une opération qui supprime ou ferme suit Discord, pas le nom de la route : fermer un DM ne détruit rien et ne
   committe aucun fait.
@@ -351,8 +352,8 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   même verrou, sans passer par `CreateMessage`. **Opération sans mutation qui publie un fait** (`TriggerTyping` ⇒
   `TypingStarted`) : `NextChangeNumber()` + `Publish`, rien de stocké.
 - Un salon sans chat (catégorie, forum, media) : l'envoi rend `50008`, la liste `[]` et la suppression en masse
-  `204` (observé, UR-011) ; les pins listés et la saisie rendent encore `50024`, **contredit par l'observation**
-  (200 liste vide et 204, UR-017 § 4 : PAR-REST-06A) ; les routes qui visent **un message** rendent `10008`. Ne pas déduire le comportement d'une route de celui d'une voisine. Un refus de `crosspost` ne committe **aucun** fait (ordre des
+  `204` (observé, UR-011), la liste des pins une page vide et la saisie `204` (observé, UR-017) ; les routes qui
+  visent **un message** rendent `10008`. Ne pas déduire le comportement d'une route de celui d'une voisine. Un refus de `crosspost` ne committe **aucun** fait (ordre des
   refus : [`state.md`](../../../docs/technical/state.md), « Messages, pins et réactions »). La règle de type de
   message supprimable est `FakeDiscordState.IsDeletableMessageType` ; semer un message système par `discord.State.CreateMessage(
   StateCaller.Fixture, new CreateMessageInput(channel, authorId, "", Type: 1))` (le seed public n'a pas de type).
@@ -433,7 +434,9 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   dans un paramètre de plus de `Message(...)`. Un test d'état qui compte les faits d'un message créé épinglé en
   attend deux (`MessageCreated`, `ChannelPinsUpdated`). Un champ de salon alimenté par une autre famille
   (`last_pin_timestamp`) : `ChannelEntity` → `ChannelSnapshot` (`init`) → `ChannelWire.ToText/ToVoice` et
-  `UserWire.ToDmChannel` ; NetCord ne l'expose pas, le lire par `GetRawAsync`.
+  `UserWire.ToDmChannel`, **omis** du DTO quand il est nul (les DTO de salon servent aussi la Gateway) ; le lire
+  par `GetRawAsync`. Un test qui juge l'**ordre** des dispatchs d'une route lit une connexion brute depuis le
+  dossier de la famille (`DispatchTestSupport`, `Rest/Pins/PinDispatchTests.cs`), sans `FlushAsync`.
 - Réactions de tests : le bot est créé avec le fake, son ID est le plus petit (premier d'un listing trié par ID) ;
   une réaction d'un autre utilisateur se sème par `channel.Reaction(messageId, "👍", userId, burst: false)`.
 
@@ -502,7 +505,8 @@ remonte dans `FormValidation` (ou `Rest/MessageFormReaders.cs` si elle produit u
   `_TYPE_COERCE`/`_TYPE_CONVERT` y sont déjà). Détail : `rest-validation.md`, « Coupure par une erreur de
   conversion ».
 - Booléen du **corps** : `ReadOptionalBoolean` (`true`, `false`, `0`, `1`, `"true"`, `"false"`) ; booléen de **query** : `ReadQueryBoolean` ; date ISO 8601 :
-  `FormValidation.TryReadDateTime`, jamais `DateTimeOffset.Parse` ; image de guilde, de rôle ou de membre :
+  `FormValidation.TryReadDateTime` (code `DATE_TIME_TYPE_PARSE`, classé conversion), jamais `DateTimeOffset.Parse` ;
+  image de guilde, de rôle ou de membre :
   `GuildValidators.ReadImage` (interne, `Change<string>` avec hash dérivé), pas un second lecteur.
 - **Multipart** : `RestMultipart` est le **seul** parseur (le journal l'utilise aussi, en mode indulgent) ; ne
   **jamais** écrire un second lecteur ni décoder le corps en `string`. Hors des routes de messages, lire

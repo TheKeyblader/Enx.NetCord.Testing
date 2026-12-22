@@ -6,9 +6,9 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Records that a user started typing in a channel: nothing is stored, a <see cref="TypingStarted"/> is committed every time (the
-    /// indicator lasts 10 seconds on Discord, and a client repeats it). A channel without chat (a category, a forum) refuses it with
-    /// <see cref="StateFailureKind.CannotExecuteOnChannelType"/> (contradicted by observation, UR-017 § 4: Discord answers 204;
-    /// PAR-REST-06A). The <c>SEND_MESSAGES</c> permission is not computed yet (M4-REST-05).
+    /// indicator lasts 10 seconds on Discord, and a client repeats it). Every channel type is accepted, a category and a forum included
+    /// (observed, UR-017; a media channel by extrapolation), and commits the same fact there (hypothesis: only the response was observed).
+    /// The <c>SEND_MESSAGES</c> permission is not computed yet (M4-REST-05).
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel.</param>
@@ -22,11 +22,6 @@ internal sealed partial class FakeDiscordState
             if (!access.TryGetValue(out var channel))
             {
                 return access.Failure;
-            }
-
-            if (!ChannelTraits.Of(channel.Kind).IsMessageable)
-            {
-                return new StateFailure(StateFailureKind.CannotExecuteOnChannelType, channel.Id);
             }
 
             if (!_users.ContainsKey(userId))

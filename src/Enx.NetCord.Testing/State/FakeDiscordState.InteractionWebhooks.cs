@@ -128,6 +128,7 @@ internal sealed partial class FakeDiscordState
             {
                 _messages.Remove(message.Id);
                 channel.MessageIds.Remove(message.Id);
+                RefreshLastPinTimestamp(channel);
             }
 
             Publish(new MessageDeleted(NextChangeNumber(), channel.GuildId, channel.Id, message.Id, ephemeral));

@@ -16,7 +16,8 @@
 > journal interne des frames (M3-01B) ; table d'intents complète et `MESSAGE_CONTENT` dans les
 > dispatchs de messages (M3-04) ; `INTERACTION_CREATE` et contrôle d'une session prête
 > (M3-08 ; terminal public `DispatchAsync` : [`interactions.md`](interactions.md), « Voie Gateway ») ;
-> commandes de test `Disconnect`, `RequestReconnect` et `InvalidateSession` (M3-05).
+> commandes de test `Disconnect`, `RequestReconnect` et `InvalidateSession` (M3-05) ;
+> `GET /gateway` et `GET /gateway/bot` (M3-06).
 > Les faits d'invitation (M3-03F) et d'emojis et stickers (M3-03E) ne sont pas encore traduits. Le
 > reste est marqué « à implémenter (ID) » (dernière section).
 
@@ -36,6 +37,7 @@
 | `GatewayIntentRules` | `GatewayIntentRules.cs` | bits documentés et privilégiés |
 | `EventIntents` | `EventIntents.cs` | intents requis par event, selon que le dispatch a une guilde et qu'il concerne le bot lui-même (`RequiredFor(nom, inGuild, concernsCurrentUser)`, `Allows(dispatch, intents)`) ; toute la liste des docs, events non encore produits compris |
 | `GatewayClientFactory` | `GatewayClientFactory.cs` | configurations de client, shardé ou non |
+| `GatewayRoutes` | `../Rest/Routes/Gateway/GatewayRoutes.cs` | `GET /gateway`, `GET /gateway/bot` (« Sharding ») ; DTO dans `../Serialization/GatewayResponses.cs` |
 | `ImmediateReconnectStrategy`, `TimeProviderLatencyTimer` | fichiers du même nom | seams de temps ; la première prévient aussi le provider de la fin d'une reconnexion |
 | `GatewayDispatches` | `Dispatch/GatewayDispatches.cs` | traduction fait → dispatchs (`Translate(fait, botId)`, fonction pure du fait et de l'ID du bot) |
 | `GatewayDispatch`, `GatewaySessionShape` | `Dispatch/GatewayDispatch.cs` | un dispatch (nom, guilde, `d` commun ou mis en forme par session, `ConcernsCurrentUser`, `IgnoresMembership`) ; paramètres de session qui changent `d` |
@@ -443,7 +445,9 @@ autres dispatchs).
 - `CHANNEL_*` d'un salon de guilde : le DTO de la famille du salon (`GuildWire.ToChannelUnion`, celui de
   `GET /channels/{channel_id}` et des `channels` de `GUILD_CREATE`), avec `guild_id`. `CHANNEL_DELETE` porte le
   salon tel qu'il était. La suppression d'une catégorie publie d'abord un `CHANNEL_UPDATE` par enfant (sans
-  parent), puis le `CHANNEL_DELETE` de la catégorie, dans l'ordre des faits.
+  parent), puis le `CHANNEL_DELETE` de la catégorie, dans l'ordre des faits. Sans message épinglé, l'objet salon
+  (`GUILD_CREATE` et group DM compris) **omet** `last_pin_timestamp`, au contraire de `CHANNEL_PINS_UPDATE`
+  (hypothèse, UR-142).
 - `CHANNEL_*` d'un group DM : `PrivateGroupChannelResponse` (`UserWire.ToGroupDmChannel`, l'objet de
   `GET /channels/{channel_id}`) avec `recipients` (le bot n'y figure pas), sans `guild_id`. NetCord le lit comme
   un `UnknownGuildChannel` de guilde 0, sans cache.
@@ -470,8 +474,10 @@ autres dispatchs).
   `ids` (ordre de la requête, ceux réellement supprimés), `channel_id`, `guild_id`. La purge d'un ban suit le même
   chemin (un `MessageDeleted` ou un `MessagesBulkDeleted` par salon).
 - Pin et dépin publient `MessageEdited` (⇒ `MESSAGE_UPDATE` avec `pinned`) et `ChannelPinsUpdated` ; un pin publie
-  aussi le message système (type 6, `MESSAGE_CREATE`). L'ordre relatif du dépin reste à trancher (MP-RUN-04,
-  PAR-REST-06A) : les tests ne le figent pas.
+  aussi le message système (type 6, `MESSAGE_CREATE`), en dernier. Les dispatchs suivent l'ordre des faits, celui
+  observé sur Discord (UR-017) : `MESSAGE_UPDATE` d'abord, sauf au dépin d'un message épinglé, où
+  `CHANNEL_PINS_UPDATE` passe avant (observé une seule fois, MP-RUN-04). Le dépin d'un message non épinglé publie
+  aussi les deux. `Rest/Pins/PinDispatchTests.cs` fige ces ordres sur une connexion brute.
 
 #### `MESSAGE_CONTENT`
 
@@ -615,9 +621,38 @@ champs non documentés vus le 2026-12-06 ne sont pas imités.
 
 ### Sharding
 
-`FakeGatewaySession.OwnsGuild(guildId)` : `(guild_id >> 22) % ShardCount == ShardId` avec le
-`ShardCount` de la session ; sans guilde, seulement `ShardId == 0`. `READY.guilds` et les
-`GUILD_CREATE` initiaux sont filtrés par la même formule.
+Une seule formule, `FakeGatewaySession.IsOnShard(guildId, shardId, shardCount)` :
+`(guild_id >> 22) % num_shards == shard_id` ; sans guilde, seulement le shard 0. Elle sert à :
+
+- la pompe et `EnsureInteractionReceiver`, par `FakeGatewaySession.OwnsGuild(guildId)`, avec le
+  `ShardCount` **de la session** ;
+- `Identify`, pour `READY.guilds`, les `GUILD_CREATE` initiaux et le contrôle des 2 500 guildes.
+
+Le fake ne connaît donc pas de nombre de shards global. Des sessions de `num_shards` différents
+coexistent (un passage de 2 à 3 shards), plusieurs sessions peuvent avoir le même shard, et chacune
+reçoit tout ce que sa propre formule lui donne (`gateway.mdx`, « Sharding »).
+
+**Routes** (`GatewayRoutes`, sans validateur ni lecture de l'état) :
+
+| Route | Authentification | Réponse |
+| --- | --- | --- |
+| `GET /gateway` | aucune (`Bot` ou `Anonymous` dans l'inventaire) | `url` |
+| `GET /gateway/bot` | jeton du bot, sinon 401 du pipeline | `url`, `shards: 1`, `session_start_limit` `{ total: 1000, remaining: 1000, reset_after: 0, max_concurrency: 1 }` |
+
+- `url` vient de `FakeGatewayServer.UrlOf(RestPipelineContext.DefaultHostname)`, la fonction qui écrit
+  aussi `resume_gateway_url`. Un handler ne reçoit pas l'hôte du contexte ; `FakeDiscord` ne crée que des
+  contextes à l'hôte par défaut.
+- Les valeurs sont constantes : ni les `IDENTIFY` ni le nombre de guildes ne les changent. Le fake ne
+  refuse aucun `IDENTIFY` pour son débit.
+- Limite de `shards: 1` : au-delà de 2 500 guildes du bot (`MaxGuildsPerShard`), un client qui suit la
+  recommandation est fermé en 4011, alors que Discord recommanderait plus de shards. Un tel test fixe
+  `TotalShardCount`.
+- **Qui appelle `GET /gateway/bot`.** Le code du bot, ou un `ShardedGatewayClient` dont la configuration
+  n'a pas `TotalShardCount` ou `MaxConcurrency`. Les clients de `CreateShardedGatewayClient` ont toujours
+  les deux (« Fabriques ») : ils ne l'appellent jamais d'eux-mêmes. Un client construit hors fabrique (host,
+  M5-01) avec plusieurs shards et sans `MaxConcurrency` lit ici `max_concurrency: 1` : NetCord démarre alors
+  les shards un par un, avec 5 s **réelles** entre deux (`Task.Delay(5000)`). Lui donner un `MaxConcurrency`
+  au moins égal au nombre de shards l'évite.
 
 ## Barrières
 
@@ -749,7 +784,9 @@ n'est pas modifiée.
 | `DefaultMessageProperties`, `Version`, `CacheProvider`, `Intents`, `ConnectionProperties`, `LargeThreshold`, `Presence`, `Shard`, `Logger` | ceux de l'appelant |
 
 Client shardé : mêmes règles par fabrique. `TotalShardCount` : celui de l'appelant ; sinon 1 si
-`ShardRange` est absent (NetCord n'appelle pas `GET /gateway/bot`) ; sinon nul. `MaxConcurrency` :
+`ShardRange` est absent (NetCord n'appelle pas `GET /gateway/bot` : amendement 09C, point 15) ; sinon
+nul, et le constructeur de NetCord lève `InvalidOperationException`, comme en production : il exige
+`TotalShardCount` avec `ShardRange` et ne le demande pas à Discord. `MaxConcurrency` :
 celui de l'appelant, sinon `TotalShardCount` (un seul lot, donc pas de 5 s réelles). Un
 `MaxConcurrency` explicite inférieur au nombre de shards coûte 5 s réelles par lot. Un test de
 garde (`GatewayConfigurationTests`) compare les propriétés publiques des trois configurations
@@ -812,7 +849,9 @@ de l'ADR 0004.
 | `large` = `member_count > large_threshold` ; `large_threshold` hors de 50–250 ramené dans l'intervalle | hypothèse : à confirmer | UR-083 |
 | `CHANNEL_*` d'un group DM sous `GUILDS`, sans `guild_id`, `CHANNEL_DELETE` quand le bot quitte | hypothèse (docs : `GUILDS`) : à confirmer | UR-022 |
 | `CHANNEL_PINS_UPDATE` : `last_pin_timestamp` toujours présent, `null` sans pin, six décimales et `+00:00` ; `MESSAGE_UPDATE` complet au pin | observé le 2026-12-06, conforme | UR-017 |
-| ordre du dépin (`CHANNEL_PINS_UPDATE` / `MESSAGE_UPDATE`) | non figé par les tests ; le code suit l'ordre des faits (`MessageEdited` puis `ChannelPinsUpdated`) | MP-RUN-04, PAR-REST-06A |
+| ordre du dépin : `CHANNEL_PINS_UPDATE` puis `MESSAGE_UPDATE` d'un message épinglé ; l'inverse d'un message non épinglé | observé le 2026-12-06 (une fois chacun), à confirmer | UR-017, MP-RUN-04 |
+| `last_pin_timestamp` omis, et non `null`, sans pin dans les objets salon de `GUILD_CREATE` et `CHANNEL_CREATE`/`_UPDATE`/`_DELETE` | hypothèse, extrapolée de `GET /channels/{channel_id}` (observé, UR-017) ; `channel.mdx` dit qu'il « may be `null` in events such as `GUILD_CREATE` » : à confirmer | UR-142 |
+| `TYPING_START` pour une saisie dans une catégorie, un forum ou un media | hypothèse, seul le 204 de la route est observé (catégorie et forum, UR-017) : à confirmer | UR-141 |
 | éphémères : `MESSAGE_CREATE`/`_UPDATE`/`_DELETE` au bot sous `DIRECT_MESSAGES`, sans `guild_id` ni `member` | documenté pour CREATE/UPDATE (`gateway-events.mdx`, « Messages ») ; `MESSAGE_DELETE` et shard 0 : hypothèse, à confirmer (décision de l'amendement 07B) | UR-044 |
 | `INTERACTION_CREATE` sans intent | documenté (`gateway.mdx`, « List of Intents » : absent de la liste, donc envoyé sans intent) | — |
 | `INTERACTION_CREATE` d'une guilde sans le bot, sur le shard de cette guilde ; d'un group DM, sur le shard 0 | hypothèse (amendement 07D, § 4) : à confirmer | UR-127 |
@@ -838,9 +877,6 @@ de l'ADR 0004.
   `ArgumentException`. Routage par shard et intents d'après le nom d'event (nom inconnu : toutes
   les sessions) ; numéroté, conservé, rejoué ; ne modifie pas l'état ; sans filtre d'adhésion ni
   `MESSAGE_CONTENT`.
-- **M3-06 — sharding** : `GET /gateway` (URL sentinelle), `GET /gateway/bot` (`shards: 1`,
-  `session_start_limit` `{ total: 1000, remaining: 1000, reset_after: 0, max_concurrency: 1 }`) ;
-  le défaut `TotalShardCount = 1` du client shardé reste (amendement 09C de l'ADR 0009, point 15).
 - **M3-07** : op 3, 4 et 8 (`GUILD_MEMBERS_CHUNK`). **M5-01** : `UseFakeDiscord` applique les règles du
   tableau des fabriques aux options NetCord, seams de temps compris ; rattachement d'un client du
   host à `WaitForReadyAsync` et aux commandes de test : M5-ADR-10.
@@ -850,7 +886,7 @@ de l'ADR 0004.
   rôles, bans, permissions de commandes ; M3-03C : catégorie parente d'un salon déplacé, UR-009 ; M3-03E emojis et
   stickers ; M3-03F invitations) ; M3-04 (livré) les intents et `MESSAGE_CONTENT`, dont la partie REST
   (M3-04B, livrée) ; M3-05 (livré) les commandes et la reprise ; M3-05B (livré) la barrière d'un client
-  arrêté pendant une coupure ; M3-06 le sharding et les deux routes REST ; M3-07 les envois op 3, 4, 8 ; M3-08 (livré) `INTERACTION_CREATE` et
+  arrêté pendant une coupure ; M3-06 (livré) le sharding et les deux routes REST ; M3-07 les envois op 3, 4, 8 ; M3-08 (livré) `INTERACTION_CREATE` et
   `DispatchAsync` ; M3-09 (livré) les commandes texte du harnais Services ([`services.md`](services.md)) ; M3-10 l'exposition du journal ; M3-11 `Dispatch`.
 
 ## Tests
@@ -865,7 +901,9 @@ session transférée ; refus ; barrière quand le client ferme au lieu de se rec
 (client fermé, abandonné ou libéré dans un handler de la coupure, un shard sur trois, fermeture juste après une commande,
 reconnexions en série et imbriquées, `BeginReconnect`/`EndReconnect` pas à pas, stratégie de l'appelant), `GatewayPumpTests`, `GatewayPumpFailureTests`,
 `GatewayBarrierTests`, `GatewayConfigurationTests` (garde de dérive), `GatewayOptionsTests`,
-`CreateGatewayClientTests`, `ShardedGatewayClientTests`, `GuildCreateTests` (initiaux, forme brute
+`CreateGatewayClientTests`, `ShardedGatewayClientTests` (`READY` par shard, un dispatch par domaine sur trois
+shards, `num_shards` différents en même temps, deux sessions sur un shard, `ShardRange`, aucun
+`GET /gateway/bot` ; les routes : `../Rest/Gateway/GatewayRoutesTests`), `GuildCreateTests` (initiaux, forme brute
 observée, arrivée du bot, intents, `GUILD_PRESENCES` et `large_threshold`, rejeu, shards),
 `ChannelDispatchTests` (salons de guilde et cache NetCord, catégorie supprimée, group DM brut, DM 1:1 et
 retrait d'un destinataire sans dispatch, pins bruts et intents, saisie), `MessageDispatchTests` (forme

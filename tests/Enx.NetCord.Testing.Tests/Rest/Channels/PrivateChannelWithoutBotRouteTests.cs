@@ -153,6 +153,7 @@ public sealed class PrivateChannelWithoutBotRouteTests
             async () => await rest.GetChannelPinsAsync(id).ToListAsync(Ct),
             () => rest.PinMessageAsync(id, place.Other, cancellationToken: Ct),
             () => rest.UnpinMessageAsync(id, place.Message, cancellationToken: Ct),
+            () => rest.UnpinMessageAsync(id, place.Other, cancellationToken: Ct), // not pinned: publishes elsewhere (UR-017)
             () => rest.TriggerTypingAsync(id, cancellationToken: Ct));
 
         Assert.True(place.Discord.State.FindMessage(id, place.Message)!.Pinned);
