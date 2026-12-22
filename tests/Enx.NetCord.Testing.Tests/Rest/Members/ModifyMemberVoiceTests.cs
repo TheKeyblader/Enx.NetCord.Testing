@@ -14,8 +14,8 @@ namespace Enx.NetCord.Testing.Tests.Rest.Members;
 /// <summary>
 /// The voice fields of <c>PATCH /guilds/{guild_id}/members/{user_id}</c> (<c>mute</c>, <c>deaf</c>, <c>channel_id</c>) through the real
 /// NetCord <see cref="RestClient"/> and <see cref="GatewayClient"/>. UR-019 observed <c>40032</c> for <c>mute</c> out of voice; the
-/// rest (order of the events, codes of a bad channel, <c>channel_id</c> out of voice) is a hypothesis. No public API puts a third party
-/// in voice yet: the state operation is called directly.
+/// rest (<c>false</c> and <c>deaf</c> out of voice, order of the events, codes of a bad channel, <c>channel_id</c> out of voice) is a
+/// hypothesis (UR-145). No public API puts a third party in voice yet: the state operation is called directly.
 /// </summary>
 public sealed class ModifyMemberVoiceTests
 {
@@ -27,6 +27,7 @@ public sealed class ModifyMemberVoiceTests
     [InlineData("""{"mute":true}""")]
     [InlineData("""{"mute":false}""")]
     [InlineData("""{"deaf":true}""")]
+    [InlineData("""{"deaf":false}""")]
     [InlineData("""{"channel_id":null}""")]
     [InlineData("""{"channel_id":"424242"}""")]
     [InlineData("""{"nick":"Ali","mute":true}""")]
@@ -34,7 +35,7 @@ public sealed class ModifyMemberVoiceTests
     [Parity("40032")]
     public async Task SendRequest_VoiceFieldForAMemberOutOfVoice_Returns40032AndChangesNothing(string body)
     {
-        // UR-019 (observed 2026-12-10) for mute; hypotheses for deaf and channel_id.
+        // UR-019 (observed 2026-12-10) for mute: true; hypotheses (UR-145) for false, deaf and channel_id.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
@@ -84,7 +85,7 @@ public sealed class ModifyMemberVoiceTests
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal((true, true), (updated.Muted, updated.Deafened));
-        Assert.Equal([$"member {alice} True True", $"voice {alice} {lounge} True True"], events); // the order is a hypothesis
+        Assert.Equal([$"member {alice} True True", $"voice {alice} {lounge} True True"], events); // the order is a hypothesis (UR-145)
         var cached = client.Cache.Guilds[guild.Id].VoiceStates[alice];
         Assert.Equal((true, true), (cached.IsMuted, cached.IsDeafened));
     }
@@ -128,6 +129,13 @@ public sealed class ModifyMemberVoiceTests
         Assert.Equal([$"voice {alice} {stage} False False"], events);
         var moved = client.Cache.Guilds[guild.Id].VoiceStates[alice];
         Assert.Equal(("third-party", true), (moved.SessionId, moved.Suppressed));
+
+        await client.Rest.ModifyGuildUserAsync(guild.Id, alice, o => o.ChannelId = lounge, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal([$"voice {alice} {stage} False False", $"voice {alice} {lounge} False False"], events);
+        var back = client.Cache.Guilds[guild.Id].VoiceStates[alice];
+        Assert.Equal(("third-party", false), (back.SessionId, back.Suppressed));
     }
 
     [Fact]
@@ -178,7 +186,7 @@ public sealed class ModifyMemberVoiceTests
     [Fact]
     [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
     [Parity("VOICE_STATE_UPDATE")]
-    public async Task ModifyGuildUserAsync_BotInVoice_MutesItselfAndReceivesItWithoutTheMembersIntent()
+    public async Task ModifyGuildUserAsync_BotInVoice_DeafensItselfAndReceivesItWithoutTheMembersIntent()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -201,10 +209,11 @@ public sealed class ModifyMemberVoiceTests
     [Parity("50024")]
     public async Task ModifyGuildUserAsync_ChannelThatCannotBeJoined_Returns10003Or50024AndChangesNothing()
     {
-        // Hypotheses: the codes for a channel a member cannot be moved to.
+        // Hypotheses (UR-145): the codes for a channel a member cannot be moved to.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
+        var moderators = guild.Role("Moderators");
         var lounge = guild.VoiceChannel("lounge").Id;
         var text = guild.TextChannel("general").Id;
         var foreign = discord.Seed.Guild("Other").VoiceChannel("foreign").Id;
@@ -212,7 +221,11 @@ public sealed class ModifyMemberVoiceTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        Task<GuildUser> Move(ulong channelId) => rest.ModifyGuildUserAsync(guild.Id, alice, o => { o.ChannelId = channelId; o.Muted = true; }, cancellationToken: Ct);
+        Task<GuildUser> Move(ulong channelId) => rest.ModifyGuildUserAsync(
+            guild.Id,
+            alice,
+            o => { o.ChannelId = channelId; o.Muted = true; o.Nickname = "Ali"; o.RoleIds = [moderators]; },
+            cancellationToken: Ct);
         var unknown = await Assert.ThrowsAsync<RestException>(() => Move(424242));
         var elsewhere = await Assert.ThrowsAsync<RestException>(() => Move(foreign));
         var notVoice = await Assert.ThrowsAsync<RestException>(() => Move(text));
@@ -220,7 +233,9 @@ public sealed class ModifyMemberVoiceTests
         AssertError(unknown, HttpStatusCode.NotFound, 10003);
         AssertError(elsewhere, HttpStatusCode.NotFound, 10003);
         AssertError(notVoice, HttpStatusCode.BadRequest, 50024);
-        Assert.False(discord.State.FindMember(guild.Id, alice)!.Mute);
+        var member = discord.State.FindMember(guild.Id, alice)!;
+        Assert.Equal((false, null), (member.Mute, member.Nick));
+        Assert.Empty(member.RoleIds);
         Assert.Empty(Drain(subscription));
     }
 

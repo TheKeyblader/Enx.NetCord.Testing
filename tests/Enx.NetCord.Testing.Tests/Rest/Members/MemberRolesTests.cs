@@ -97,7 +97,7 @@ public sealed class MemberRolesTests
     [Parity("10013")]
     public async Task RoleRoutes_TheRoleIsLookedUpBeforeTheMember(string method)
     {
-        // UR-019 (observed 2026-12-11, on PUT): 10011 for an unknown role of a non-member. DELETE and the unknown user are extrapolated.
+        // UR-019 (observed 2026-12-11, on PUT): 10011 for an unknown role of a non-member. DELETE and the unknown user are extrapolated (UR-146).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var moderators = guild.Role("Moderators");

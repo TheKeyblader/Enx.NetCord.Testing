@@ -667,10 +667,11 @@ Refus d'état des membres :
 
 Observé (UR-019) : `10013` pour un utilisateur inexistant et `10007` pour un non-membre ; le rôle avant le membre sur
 `PUT …/roles/{role_id}` ; `@everyone` en `10011` sur cette route ; le jeton avant « déjà membre » ; les rôles
-inconnus et `@everyone` ignorés dans `roles` ; `40032` pour `mute`. Hypothèses : le `DELETE` d'un rôle suit le
-`PUT` ; un rôle d'une autre guilde vaut « inconnu » ; `10011` avant `10013` ; `deaf` (quelle que soit sa valeur) et
-`channel_id` suivent `mute` hors vocal ; `40032` vient après le membre, le timeout et `50013` ; les codes d'un salon
-refusé ; le timeout du bot par lui-même refusé (UR-030).
+inconnus et `@everyone` ignorés dans `roles` ; `40032` pour `mute`. Hypothèses d'UR-146 : le `DELETE` d'un rôle
+suit le `PUT` ; un rôle d'une autre guilde vaut « inconnu » ; `10011` avant `10013` ; `40007` avant `50025` ; 28 jours
+juste acceptés. Hypothèses d'UR-145 : hors vocal, `mute: false`, `deaf` (quelle que soit sa valeur) et `channel_id`
+suivent `mute: true` ; `40032` vient après le membre, le timeout et `50013` ; les codes d'un salon refusé. Le timeout
+du bot par lui-même refusé relève d'UR-030.
 
 ## Rôles de guilde
 

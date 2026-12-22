@@ -171,12 +171,12 @@ internal sealed class DiscordError
         => new(HttpStatusCode.Forbidden, 160014, "You cannot forward a message whose content you cannot read");
 
     /// <summary>
-    /// 403 with code 50025: an OAuth2 access token (group DM creation) is not one the fake knows. Discord documents
-    /// <c>50025</c> with HTTP 403 for an invalid <c>external_auth_token</c> (provisional accounts, merging accounts); the same
-    /// status is assumed for group DM creation, which is not documented (see <c>docs/parity/errors.md</c>).
+    /// 403 with code 50025: an OAuth2 access token (guild member add, group DM) is not one the fake knows. Status and message are
+    /// observed on <c>PUT /guilds/{guild_id}/members/{user_id}</c> (UR-019, 2026-12-11; the documented table of codes adds
+    /// "provided"); both are assumed for the group DM routes (see <c>docs/parity/errors.md</c>).
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError InvalidOAuth2AccessToken() => new(HttpStatusCode.Forbidden, 50025, "Invalid OAuth2 access token provided");
+    public static DiscordError InvalidOAuth2AccessToken() => new(HttpStatusCode.Forbidden, 50025, "Invalid OAuth2 access token");
 
     /// <summary>
     /// 403 with code 50007: the bot cannot send messages to this user, here the bot opening a DM with itself. The code and message are

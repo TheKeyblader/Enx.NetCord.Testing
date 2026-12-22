@@ -139,6 +139,7 @@ public sealed class RemoveAndAddMemberTests
 
     [Fact]
     [Parity("PUT /guilds/{guild_id}/members/{user_id}")]
+    [Parity("50025")]
     public async Task AddGuildUserAsync_UserAlreadyAMember_Returns50025BecauseTheTokenIsReadFirst()
     {
         // UR-019 (observed 2026-12-10): an invalid token is refused even for a member; no 204 without a valid one.

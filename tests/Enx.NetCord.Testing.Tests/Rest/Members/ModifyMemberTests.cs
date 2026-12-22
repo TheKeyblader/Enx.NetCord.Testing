@@ -107,7 +107,7 @@ public sealed class ModifyMemberTests
     [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
     public async Task ModifyGuildUserAsync_UnknownRole_IsIgnoredAndTheOtherRolesReplaceTheList()
     {
-        // UR-019 (observed 2026-12-10): 200, the unknown ID is dropped. A role of another guild is taken for unknown (hypothesis).
+        // UR-019 (observed 2026-12-10): 200, the unknown ID is dropped. A role of another guild is taken for unknown (hypothesis, UR-146).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
@@ -186,6 +186,7 @@ public sealed class ModifyMemberTests
     [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
     public async Task ModifyGuildUserAsync_TimeoutExactly28DaysAway_IsAccepted()
     {
+        // The bound itself is a hypothesis (UR-146).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
