@@ -320,12 +320,14 @@ discord.Interactions.GetResult(interactionId).ShouldHaveRespondedWithMessage(m =
   l'interaction, qui relance l'exception. Il la vérifie avant la condition ; une condition déjà vraie
   avant que le handler lève rend le résultat sans elle. Il en va de même pour un handler qui lève alors
   qu'un handler inscrit avant lui sur le même client est encore suspendu.
-- Si plusieurs handlers lèvent, l'exception est une `AggregateException`. C'est le cas à prévoir avec
-  plusieurs clients prêts : la première réponse gagne, et les handlers perdants lèvent s'ils n'attrapent
-  pas le refus.
+- Si plusieurs handlers lèvent, l'exception est une `AggregateException`. Avec plusieurs clients prêts, la
+  première réponse gagne et les handlers perdants lèvent s'ils n'attrapent pas le refus : un seul perdant
+  donne sa `RestException` telle quelle, plusieurs donnent l'`AggregateException`.
 - Le logger du client reçoit toujours l'exception.
 - L'exception d'un handler d'un **autre** event (le `MessageCreate` de la réponse du bot, par exemple)
-  n'est pas signalée, pas plus que celle d'un travail lancé sans être attendu.
+  n'est pas signalée, pas plus que celle d'un travail lancé sans être attendu. Seule exception à la règle
+  sur les autres events : un handler `Close` déclenché parce que le handler d'interaction ferme son propre
+  client (`client.CloseAsync`) est signalé avec l'interaction.
 
 Pour exécuter un handler sans connexion, utilisez `ExecuteAsync` ; pour des modules
 `NetCord.Services`, le [harnais](05-services.md).
