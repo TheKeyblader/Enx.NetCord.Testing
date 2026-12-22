@@ -1786,6 +1786,106 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : corriger l'opération d'état concernée, les matrices et les tests.
 - **Réponse** : _(à remplir)_
 
+### UR-147 — Réponse d'un tiers par le seed : `ReplyTo`, `MentionRepliedUser` (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-04M, [ADR 0004, amendement 04M](adr/0004-fake-discord-public-api.md) (« Proposé »)
+- **Concerne** : M1-06E (implémentation), M3-04D
+- **Décision** : deux options sur `SeededMessageOptions`, `ReplyTo` (ID du message cité) et
+  `MentionRepliedUser` (vrai par défaut) ; une cible inconnue, supprimée, éphémère ou d'un autre
+  salon lève `InvalidOperationException` au lieu de créer un message sans référence ; ni transfert
+  ni `fail_if_not_exists: false`. Limite : un `EditMessage` rend le ping à une réponse créée sans lui
+  (M3-04D).
+- **Alternatives rejetées** : un geste `channel.Reply(...)` ; `MessageReferenceProperties` de NetCord.
+- **Réponse** : _(à remplir)_ — si validé tel quel : M1-ADR-04M-ACC passe 04M à « Accepté ».
+
+### UR-148 — Un tiers en vocal par le seed : `Join`, `Leave`, `SetMemberMute`, `SetMemberDeaf` (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-ADR-VOICE, [ADR 0004, amendement 04N](adr/0004-fake-discord-public-api.md) (« Proposé »)
+- **Concerne** : M3-07B (implémentation), `ModifyMemberVoiceTests`
+- **Décision** : `Join(userId, options?)` et `Leave(userId)` sur la poignée du salon vocal,
+  `SetMemberMute`/`SetMemberDeaf` sur la guilde, refusés hors vocal pour tout appelant (le seed peut
+  aujourd'hui rendre muet un membre hors vocal : cette exception disparaît) ; `Leave` lève si le
+  membre n'est pas dans ce salon ; le seed peut déplacer ou déconnecter le bot, jamais le connecter.
+- **Alternatives rejetées** : `guild.SetVoiceState(userId, channelId?)`, miroir de l'op 4 ;
+  `mute`/`deaf` laissés hors du seed.
+- **Réponse** : _(à remplir)_ — si validé tel quel : M1-ADR-04M-ACC passe 04N à « Accepté ».
+
+### UR-149 — Présence d'un tiers par le seed : `Seed.SetPresence` (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-ADR-PRESENCE, [ADR 0004, amendement 04O](adr/0004-fake-discord-public-api.md) (« Proposé »)
+- **Concerne** : M3-07C (implémentation)
+- **Décision** : une présence par utilisateur (pas par guilde), remplacée entièrement à chaque
+  appel ; types propres `SeededPresenceOptions` et `SeededActivity` avec les énumérations de NetCord ;
+  défaut hors ligne ; `Invisible` et le bot refusés ; `client_status` toujours écrit ; pas de Rich
+  Presence.
+- **Alternatives rejetées** : présence par guilde ; `PresenceProperties` de NetCord ; JSON brut.
+- **Réponse** : _(à remplir)_ — si validé tel quel : M1-ADR-04M-ACC passe 04O à « Accepté ».
+
+### UR-150 — Forme de `PRESENCE_UPDATE` et de `presences` (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-ADR-PRESENCE, amendement 04O
+- **Concerne** : `gateway.md` `PRESENCE_UPDATE`, `GUILD_CREATE`, `GUILD_MEMBERS_CHUNK` ; M3-07C
+- **Hypothèse** : `user` réduit à `id` ; `client_status` `{}` hors ligne ; `activities` toujours
+  présent ; `presences` du `GUILD_CREATE` sans `guild_id` et sans membre hors ligne, même dans une
+  petite guilde (`gateway-events.mdx` ne promet « only non-offline members » qu'au-dessus de
+  `large_threshold`) ; sans l'intent, `members` réduit au bot et aux membres en vocal.
+- **Procédure** (`$G1` petite, `$Second` humain, bot avec `GUILDS`, `GUILD_MEMBERS`, `GUILD_PRESENCES`) :
+  1. `$Second` passe en ligne, lance une activité, puis passe hors ligne : relever chaque dispatch brut.
+  2. Reconnecter le bot, `$Second` hors ligne puis en ligne : relever `presences` du `GUILD_CREATE`.
+  3. Op 8 `{"guild_id":"$G1","query":"","limit":0,"presences":true}` : relever `presences`.
+  4. Reconnecter sans `GUILD_PRESENCES`, `$Second` en vocal : relever `members`.
+- **Résultat attendu** : les formes de l'hypothèse.
+- **Si différent** : corriger la projection de guilde et les dispatchs de présence, tests, `gateway.md`.
+- **Réponse** : _(à remplir)_
+
+### UR-151 — Arrivée et départ d'un membre en ligne, `approximate_presence_count` (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-ADR-PRESENCE, amendement 04O
+- **Concerne** : `gateway.md` `PRESENCE_UPDATE`, `GUILD_MEMBER_ADD`, `GUILD_MEMBER_REMOVE` ; `rest.md` `GET /guilds/{guild_id}` ; M3-07C
+- **Hypothèse** : ni l'arrivée ni le départ d'un membre en ligne ne produisent de
+  `PRESENCE_UPDATE` ; `approximate_presence_count` compte les membres non hors ligne, sans le bot.
+- **Procédure** (bot avec `GUILD_PRESENCES` et `GUILD_MEMBERS`, `$Second` en ligne hors de `$G1`) :
+  1. `$Second` rejoint `$G1` ; noter les dispatchs dans l'ordre.
+  2. `GET /guilds/$G1?with_counts=true` ; comparer le compteur aux membres en ligne, bot compris ou non.
+  3. `$Second` quitte `$G1` ; noter les dispatchs.
+- **Résultat attendu** : 1 ⇒ `GUILD_MEMBER_ADD` seul ; 2 ⇒ bot non compté ; 3 ⇒ `GUILD_MEMBER_REMOVE` seul.
+- **Si différent** : ajouter le `PRESENCE_UPDATE` ou compter le bot ; tests et matrices.
+- **Réponse** : _(à remplir)_
+
+### UR-152 — Bot déplacé ou déconnecté par un modérateur, `mute` après un départ (`test-manuel`, complète UR-144 et UR-145)
+
+- **Statut** : Ouvert
+- **Origine** : M3-ADR-VOICE, amendement 04N
+- **Concerne** : `gateway.md` `VOICE_STATE_UPDATE` ; `rest.md` `PATCH /guilds/{guild_id}/members/{user_id}` ; M3-07B
+- **Hypothèse** : le bot déplacé ou déconnecté reçoit ses `VOICE_STATE_UPDATE` avec un `session_id`
+  inchangé ; un tiers rendu muet, parti puis revenu, revient avec `mute: true`.
+- **Procédure** (`$G1`, vocaux `$V1` et `$V2`, `$Second` humain, un modérateur humain) :
+  1. Le bot rejoint `$V1` (op 4) ; le modérateur le déplace vers `$V2`, puis le déconnecte ; noter les dispatchs.
+  2. `$Second` rejoint `$V1` ; le modérateur le rend muet ; `$Second` quitte, puis revient ; noter les dispatchs.
+- **Résultat attendu** : 1 ⇒ deux `VOICE_STATE_UPDATE`, même `session_id` ; 2 ⇒ retour avec `mute: true`.
+- **Si différent** : corriger les états vocaux et leurs tests.
+- **Réponse** : _(à remplir)_
+
+### UR-153 — Répondre à son propre message, répondre à un message système (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M1-ADR-04M, amendement 04M
+- **Concerne** : `rest.md` `POST /channels/{channel_id}/messages` ; `gateway.md` `MESSAGE_CREATE` ; M1-06E
+- **Hypothèse** : l'auteur qui se répond à lui-même figure dans ses propres `mentions` ; un message
+  système (type 6) peut être cité. Le relecteur se souvient d'un refus
+  `REPLIES_CANNOT_REPLY_TO_SYSTEM_MESSAGE`, non vérifié hors ligne.
+- **Procédure** (`$G1`, `$CH1`) :
+  1. `POST /channels/$CH1/messages` `{"content":"a"}` (`$M1`), puis `{"content":"b","message_reference":{"message_id":"$M1"}}` : relever `mentions`.
+  2. Épingler `$M1` ; répondre au message système type 6 produit : relever statut, `code`, arbre `errors`.
+- **Résultat attendu** : 1 ⇒ `mentions` contient le bot ; 2 ⇒ 200 (hypothèse du fake) ou 400 `50035`.
+- **Si différent** : corriger l'opération de création de message (route et seed), `errors.md`, tests.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
