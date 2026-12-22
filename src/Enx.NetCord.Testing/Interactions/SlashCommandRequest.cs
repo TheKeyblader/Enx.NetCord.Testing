@@ -201,6 +201,9 @@ public sealed class SlashCommandRequest : InteractionRequest
     }
 
     /// <inheritdoc />
+    internal override ChannelSnapshot? FindTargetChannel(FakeDiscordState state) => state.FindChannel(_channel);
+
+    /// <inheritdoc />
     internal override InteractionCreation Create(FakeDiscordState state, InteractionDelivery delivery)
         => state.CreateSlashCommandInteraction(ToInput([.. _options], delivery));
 

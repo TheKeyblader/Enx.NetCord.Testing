@@ -13,7 +13,7 @@
 > validation contre les commandes visibles (M2-11), les
 > composants (`Button` et les cinq menus), les deux `ModalSubmit`, les composants des messages
 > d'interaction gardés dans l'état, la voie directe (deux transports, `Interaction.Guild` en transport
-> `Gateway` compris), la réponse initiale (route de
+> `Gateway` compris), la voie Gateway (`DispatchAsync`, M3-08), la réponse initiale (route de
 > callback et entrée inline, 6 et 7 compris), les sept routes à jeton, `InteractionResult` (dont
 > `Requests`, les requêtes REST rattachées), `GetResult`, `WaitForAsync` (réveillé par l'état et par le
 > journal), et l'installation par l'utilisateur (`WithUserInstall()`, M2-13B). Le reste est marqué « à implémenter (ID) » (voir « À implémenter »).
@@ -22,7 +22,7 @@
 
 | Type | Fichier | Rôle |
 | --- | --- | --- |
-| `FakeDiscordInteractions` | `Interactions/FakeDiscordInteractions.cs` | API publique : fabrique de requêtes, exécution directe, entrée inline, photographie, attentes |
+| `FakeDiscordInteractions` | `Interactions/FakeDiscordInteractions.cs` | API publique : fabrique de requêtes, exécution directe, dispatch par la Gateway, entrée inline, photographie, attentes |
 | `InteractionRequest`, `SlashCommandRequest`, `ModalSubmitRequest` | `InteractionRequest.cs`, `SlashCommandRequest.cs`, `ModalSubmitRequest.cs` | requêtes publiques ; elles ne lisent pas l'état avant l'exécution |
 | `UserCommandRequest`, `MessageCommandRequest`, `AutocompleteRequest`, `ComponentRequest` | `ContextMenuCommandRequests.cs`, `AutocompleteRequest.cs`, `ComponentRequest.cs` | requêtes **internes**, rendues comme `InteractionRequest` (ADR 0007, API) |
 | `InteractionArguments` | `InteractionArguments.cs` | contrôles d'arguments (`ArgumentException`) : noms, `custom_id`, valeurs choisies, locale, ID non nul, bornes |
@@ -326,11 +326,11 @@ messages d'`InteractionResult` : un même message a le même JSON partout.
 | --- | --- | --- |
 | Directe, transport `Gateway` | livrée | `ExecuteAsync` : `Materialize`, relecture par `JsonSerializer.Deserialize` avec le `JsonTypeInfo<JsonInteraction>` de `Discord.SerializerOptions`, `Interaction.CreateFromJson(json, guild, responder, client)` (`guild` : celle du cache, voir « `Interaction.Guild` »), handler attendu, `TakeResult` |
 | Directe, transport `Http` | livrée | même chemin, `guild` `null`, répondeur inline |
-| Gateway | à implémenter (M3-08) | traduction du fait `InteractionCreated` de voie `Gateway` en `INTERACTION_CREATE` ; barrière : `FlushAsync` ([`gateway.md`](gateway.md)) |
+| Gateway | livrée | `DispatchAsync` : le fait `InteractionCreated` de voie `Gateway` devient `INTERACTION_CREATE` ([`gateway.md`](gateway.md)), reçu par les clients connectés du test ; barrière : `FlushAsync` (voir « Voie Gateway ») |
 | HTTP signée | à implémenter (M5-02) | POST des mêmes octets, signés ; un corps de réponse vide se lit comme l'absence de réponse inline, quel que soit le statut |
 
 `InteractionDelivery` (`Direct`, `Gateway`, `Http`) est porté par le fait `InteractionCreated` :
-la Gateway ne traduit que ceux de sa voie. Seule `Direct` existe aujourd'hui.
+la Gateway ne traduit que ceux de sa voie. `Http` n'a pas encore d'appelant public (M5-02).
 
 ### Exécution directe
 
@@ -343,6 +343,55 @@ la Gateway ne traduit que ceux de sa voie. Seule `Direct` existe aujourd'hui.
    `running.WaitAsync(cancellationToken)` n'abandonne que l'attente. Une exception du handler est
    propagée telle quelle.
 4. `TakeResult` rend la photographie ; elle est lisible plus tard par `GetResult`.
+
+### Voie Gateway
+
+`InteractionRequest.DispatchAsync(CancellationToken cancellationToken = default)` rend le même
+`Task<InteractionResult>` qu'`ExecuteAsync`, sans handler ni options : le code du bot est celui des clients
+connectés du test. Une seule méthode, sur la classe de base (son type de retour ne dépend pas de la requête :
+rien à redéclarer). `FakeDiscordInteractions.DispatchAsync`, dans l'ordre :
+
+1. fake non fermé, jeton non annulé, client du résultat (`OwnedClient()`) : rien n'est encore créé ;
+2. salon visé, sans rien créer, par `InteractionRequest.FindTargetChannel(state)` :
+
+   | Requête | Salon |
+   | --- | --- |
+   | slash, autocomplétion, commande d'utilisateur, modal du test | `State.FindChannel` du salon de la requête |
+   | composant, commande de message | `State.FindInteractionMessageChannel` (éphémères compris) |
+   | modal affiché | `State.FindChannel` du salon de l'interaction d'origine (`State.FindInteraction`) |
+
+3. salon trouvé : `GatewayServer.EnsureInteractionReceiver(channel.GuildId)` lève
+   `InvalidOperationException` si aucune session prête ne couvre le shard. Salon inconnu : contrôle sauté, la
+   création lève son message, plus précis, et ne committe rien. Les autres fautes de la requête (utilisateur,
+   options…) ne se voient qu'à la création, donc **après** l'absence de session ;
+4. `request.Create(state, InteractionDelivery.Gateway)`, un commit ; pas `Materialize` : la pompe sérialise le
+   payload depuis le fait ;
+5. `Gateway.FlushAsync(cancellationToken)`, puis `TakeResult`.
+
+Conséquences (testées, sauf mention « non testé ») :
+
+- **Annulation.** Avant l'étape 4, rien n'est créé. Pendant l'attente, l'interaction existe et le bot peut encore y
+  répondre : l'`OperationCanceledException` (jeton de l'appelant) nomme son ID, que seul le résultat aurait donné,
+  et reprend le diagnostic de `FlushAsync`. Un jeton annulé alors que la Gateway est déjà au repos rend le résultat (non testé).
+- **Gateway qui ne se stabilise pas, ou pompe arrêtée, après le commit** : `InvalidOperationException` qui nomme aussi
+  l'ID, celle de `FlushAsync` en `InnerException`. Le premier cas est testé (plus de 10 000 faits pendant l'attente) ;
+  le second (bug du fake) passe par le même `catch`, mais `FakeDiscord` n'expose pas le `translate` qui le provoquerait.
+  Fermeture du fake pendant l'attente : `ObjectDisposedException`, non enveloppée.
+- **Handler qui se suspend** (`Task.Delay`, E/S, signal) : NetCord reprend sa lecture dès la première suspension, la
+  barrière n'attend pas la suite. La photographie montre ce qui est fait à cet instant (par exemple un `defer`) ;
+  `WaitForAsync(result.InteractionId, …)` attend le reste. Un handler qui n'attend que le fake est terminé.
+- **Exception d'un handler** : NetCord l'attrape (`WebSocketClient.InvokeEventAsync`) et l'écrit dans
+  `GatewayClientConfiguration.Logger` ; elle ne sort pas de `DispatchAsync`, contrairement à la voie directe.
+- **Plusieurs sessions prêtes du même shard** : toutes reçoivent l'interaction ; la première réponse acceptée gagne,
+  les autres reçoivent `40060` et figurent dans `RejectedCallbacks`.
+- **Sans handler** : résultat sans réponse, aucune erreur (non testé).
+- **Même requête réutilisée** (après un refus, une exécution ou un dispatch) : nouvelle interaction à chaque appel.
+- **Session perdue entre les étapes 3 et 4** : `EnsureInteractionReceiver` rend son verrou avant le commit ;
+  l'interaction existe alors sans être reçue (sauf `RESUME`) et le résultat n'a pas de réponse. Non testé (course).
+- **Appel depuis un handler : non pris en charge.** Bloquer dessus (`.Result`, `.Wait()`) avant la
+  première suspension du handler ne rend jamais la main, sauf annulation du jeton : NetCord exécute cette partie dans sa
+  boucle de lecture et ne lit plus rien (comme `FlushAsync`, [`gateway.md`](gateway.md) ; non testé ici). L'attendre (`await`) ne bloque pas, mais suspend le handler, que le dispatch englobant n'attend plus. Le
+  fake ne le refuse pas : rien dans les seams de NetCord ne dit qu'un appel vient d'un handler ; la XML doc l'interdit.
 
 ### Transport `Gateway`
 
@@ -455,7 +504,9 @@ d'emblée (acceptation comme refus). Contrôles, dans cet ordre ; le premier qui
 | 4 | `CallbackTypeNotAllowed` | type absent de `AllowedCallbackTypes(type d'interaction)` | 400 `50035` sur `type`, `BASE_TYPE_CHOICES` listant les types permis |
 | 5 | `UnknownChannel` | callback 4 ou 5 : salon de l'interaction absent | 404 `10003` (hypothèse, UR-041) |
 | 5 | `UnknownMessage` | callback 6 ou 7 : pas de message source (modal du test ou ouvert par une commande), ou message disparu | 404 `10008` (hypothèse) |
-| 6 | `EmptyMessage` | callback 7 qui touche au contenu, aux embeds, aux pièces ou aux composants et laisserait le message sans aucun d'eux (`WouldUpdateBeEmpty`) | 400 `50006` « Cannot send an empty message » |
+| 6 | `UnknownAttachment` | callback 7 qui veut conserver une pièce (`data.attachments[].id`) que le message n'a pas ; la première seulement (`UnknownAttachmentIndex`) | 400 `50035` sur `data.attachments.N`, `ATTACHMENT_NOT_FOUND` « Attachment data not found » (extrapolé de l'édition d'un message de salon, UR-011, 4.d) |
+| 7 | `InvalidComponents` | callback 7 : premier niveau des composants, ou champs hérités, incompatibles avec le drapeau `IS_COMPONENTS_V2` du message après la mise à jour (`MessageComponents.CheckEdited`) | 400 `50035` sous `data` ([`rest-validation.md`](rest-validation.md), « Composants des messages ») |
+| 8 | `EmptyMessage` | callback 7 qui touche au contenu, aux embeds, aux pièces ou aux composants et laisserait le message sans aucun d'eux (`WouldUpdateBeEmpty`) | 400 `50006` « Cannot send an empty message » |
 
 `AllowedCallbackTypes` : commande ⇒ 4, 5, 9, 12 ; composant ⇒ 4, 5, 6, 7, 9, 12 ; soumission de
 modal ⇒ 4, 5, 6, 7, 12 ; autocomplétion ⇒ 8 seul ; ping ⇒ 1. Le type 13 n'est permis nulle part.
@@ -473,7 +524,7 @@ Effets d'une acceptation, en un commit :
 - **6 et 7** : agissent sur `SourceMessageId` (éphémère ou non), qui devient la réponse originale
   (`ResponseMessageId`, inscrit dans `_interactionMessageIds`) ; les pièces nouvelles sont allouées
   **avant** toute écriture (l'acquittement compris) ; un 7 applique contenu, pièces conservées
-  (un ID que le message n'a pas ne garde rien, comme les deux autres éditions : hypothèse) et ajoutées,
+  (toutes connues du message : `UnknownAttachment` sinon) et ajoutées,
   **puis** les embeds envoyés, réécrits contre les pièces que le message a après la mise à jour,
   composants envoyés, `SUPPRESS_EMBEDS`, mentions, `edited_timestamp` et publie `MessageEdited` ; un 6
   ne change rien.
@@ -515,7 +566,9 @@ dans cet ordre :
 | 4 | `UnknownChannel` | followup : salon disparu, **avant** le message en attente d'un `defer` | 404 `10003` |
 | 4 | `UnknownMessage` | message qui n'est ni la réponse originale ni un followup de cette interaction, ou disparu (salon compris), ou callback sans message (8, 9, 12) | 404 `10008` (UR-043, UR-053) |
 | 5 | `FollowupLimitReached` | followup d'une interaction à clé `"1"` seule (`Owners.GuildInstall` nul) qui en a déjà créé `MaxUserInstallFollowups` (5) ; après la branche qui complète un `defer`, avant toute allocation | 400 `40094` « This interaction has hit the maximum number of follow up messages » (UR-126) |
-| 5 | `EmptyMessage` | édition qui touche au contenu, aux embeds ou aux pièces et laisserait le message sans contenu, embed, pièce ni composant (`WouldBeEmpty`) : les composants comptés sont ceux envoyés (`components` non vide, ou un sondage, ne refuse jamais ; `components: []` les retire), sinon ceux que le message garde | 400 `50006` (à confirmer, UR-091) |
+| 5 | `UnknownAttachment` | édition qui veut conserver une pièce (`attachments[].id`) que le message n'a pas ; la première seulement | 400 `50035` sur `attachments.N`, `ATTACHMENT_NOT_FOUND` « Attachment data not found » (extrapolé de l'édition d'un message de salon, UR-011, 4.d) |
+| 6 | `InvalidComponents` | édition : même contrôle que le callback 7 (`MessageComponents.CheckEdited`) | 400 `50035` ([`rest-validation.md`](rest-validation.md), « Composants des messages ») |
+| 7 | `EmptyMessage` | édition qui touche au contenu, aux embeds ou aux pièces et laisserait le message sans contenu, embed, pièce ni composant (`WouldBeEmpty`) : les composants comptés sont ceux envoyés (`components` non vide, ou un sondage, ne refuse jamais ; `components: []` les retire), sinon ceux que le message garde | 400 `50006` (à confirmer, UR-091) |
 
 - **Followup** : `wait` toujours vrai (le message est rendu quelle que soit la query) ; `thread_id`, `username` et `avatar_url` ignorés
   (hypothèse, UR-005). Premier followup après un callback 5 dont le message porte encore `LOADING` :
@@ -670,7 +723,7 @@ Aucun ne change une décision.
 | champs de `ModalSubmitRequest` autres que `WithText`/`WithValues` | renvoyés à M2-05 (« même schéma ») | `WithUsers`, `WithRoles`, `WithMentionables`, `WithChannels`, `WithFile`, `WithRadioGroup`, `WithCheckboxGroup`, `WithCheckbox` ; `ModalSubmit(opened)` exige un callback 9 accepté : à revoir (UR-090) |
 | `WithLocale` sur les types dérivés | `SlashCommandRequest`, `ModalSubmitRequest` | livré pour les deux ; les requêtes de composant rendent `InteractionRequest` (`WithLocale` de base) |
 | contrôle de composant « désactivé ou d'un autre type » (§ 1) | toujours | conforme : sur tout message (routes de salon, interactions, seed), à toute profondeur d'un message V2 |
-| contenu du callback 7 (§ 5, « contenu dépendant de l'état ») | l'ADR ne liste aucun refus pour une pièce jointe « conservée » que le message n'a pas | **non livré** : la roadmap (M2-05) demandait ce refus ; le fake **ignore** l'ID inconnu, comme les éditions par salon et par jeton (une seule règle pour les trois éditions) ; seul le message vidé est refusé (`50006`). À confirmer (UR-091) |
+| contenu du callback 7 (§ 5, « contenu dépendant de l'état ») | l'ADR ne liste aucun refus pour une pièce jointe « conservée » que le message n'a pas | refusée (`UnknownAttachment`, 400 `50035` `ATTACHMENT_NOT_FOUND`), une seule règle pour les éditions par salon (observée, UR-011, 4.d), par jeton et par callback 7 (extrapolées) |
 | Validation contre le registre (§ 1) | « sans commande visible, la commande est *ad hoc* » ; options, types, requises, choix, bornes | livrée (M2-11). « Sans commande visible » est lu au sens strict : **aucune** commande visible, tous types confondus (une commande d'un autre type rend le nom inconnu ; une commande de la guilde A invoquée dans la guilde B sans commande est *ad hoc*) : à revoir (UR-101) ; une globale enregistrée mais inutilisable dans ce contexte (`contexts`, `dm_permission`) est refusée avec un message propre plutôt que comptée comme absente (UR-102) ; ajouts hors de la liste de l'ADR : chemin de sous-commande, `channel_types`, `autocomplete` de l'option tapée, `data.guild_id` ; non appliqués : `default_member_permissions`, permissions de commandes, `nsfw` (M2-11B) : à revoir (UR-102) |
 
 ## Hypothèses et observations
@@ -700,7 +753,8 @@ Aucun ne change une décision.
 | `id` des composants générés dans l'ordre du document (parent avant enfants) | règle documentée (« generated sequentially »), ordre exact : hypothèse | à confirmer (UR-091) |
 | champs d'un composant hors schéma de réponse (ex. `ComponentType` envoyé par NetCord) non renvoyés | hypothèse (Discord reconstruit les composants) | à confirmer (UR-091) |
 | `data.id` (entier) du composant dans une interaction de composant ; `values` toujours présent pour un menu, même vide | `components/reference.mdx` (« Interaction Response Structure ») ; note * de `receiving-and-responding.mdx` | — |
-| édition (callback 7, jeton, salon) vidant le message ⇒ `50006` ; pièce « conservée » inconnue ignorée par les trois ; callback 6/7 sans message ⇒ `10008` ; `PATCH` avec `components: null` | hypothèses (une règle pour les trois éditions) | à confirmer (UR-091) |
+| édition (callback 7, jeton, salon) vidant le message ⇒ `50006` ; callback 6/7 sans message ⇒ `10008` ; `PATCH` avec `components: null` | hypothèses (une règle pour les trois éditions) | à confirmer (UR-091) |
+| pièce « conservée » que le message n'a pas ⇒ `50035` `ATTACHMENT_NOT_FOUND`, avant les composants et `50006` | observé sur l'édition d'un message de salon ; callback 7, routes à jeton et ordre : extrapolés | UR-011 (4.d) |
 | réponse 4 à un composant ou à un modal : message de type 0 | hypothèse | à confirmer (UR-091) |
 | noms des champs `With…` de `ModalSubmitRequest` ; `ModalSubmit(opened)` exige un callback 9 | décision du fake (API publique) | à revoir (UR-090) |
 | un modal affiché peut être soumis plusieurs fois | choix du fake (Discord laisse resoumettre après un échec) | — |
@@ -724,9 +778,10 @@ Aucun ne change une décision.
   (salon age-restricted).
 - **M2-13C, M2-13D, M2-13E** : ce que l'installation par l'utilisateur ne modélise pas (fin de la section
   suivante).
-- **M3-08** : `DispatchAsync` terminal d'`InteractionRequest` ; **M5-02** : voie HTTP signée ;
-  les deux atteignent l'état par `Materialize`, l'entrée inline et la photographie ; le
-  rattachement du package Hosting à ces opérations internes est décidé par M5-ADR-10.
+- **M5-02** : voie HTTP signée ; elle atteint l'état par `Materialize`, l'entrée inline et la
+  photographie ; le rattachement du package Hosting à ces opérations internes est décidé par M5-ADR-10.
+- **Harnais Services connecté** (exécuter une interaction par `DispatchAsync` dans un service NetCord) :
+  M3-ADR-08B, puis M3-09 ([`services.md`](services.md)).
 
 ## Installation par l'utilisateur
 
@@ -835,7 +890,7 @@ payload, sur tous les chemins qui montrent le message (callback, routes à jeton
 
 ### Voies et harnais
 
-- **À implémenter (M3-08)** : le fait `InteractionCreated` de voie `Gateway` devient `INTERACTION_CREATE` même si le bot n'est
+- **Voie Gateway** : le fait `InteractionCreated` de voie `Gateway` devient `INTERACTION_CREATE` même si le bot n'est
   pas membre de la guilde (le filtre d'adhésion de [`gateway.md`](gateway.md) ne s'y applique pas) ; shard de
   `guild_id` s'il est présent, sinon 0. **M5-02** : rien de propre.
 - **Messages d'une guilde sans le bot** : rien de propre dans `Gateway/`. Un message public y est un fait de
@@ -862,7 +917,7 @@ bot voit hors de ses guildes.
 | composant à clé `"1"` seule : `app_permissions` dérive de celui qui **clique**, pas de celui qui autorise | hypothèse |
 | `app_permissions` du DM du bot à clé `"1"` seule (442368) | documenté par l'exemple du tutoriel |
 | `40094` : statut 400, followup supprimé compté, premier followup d'un `defer` non compté, place dans l'ordre | code documenté ; le reste : hypothèses |
-| `INTERACTION_CREATE` livré hors des guildes du bot, shard | hypothèse (M3-08) |
+| `INTERACTION_CREATE` livré hors des guildes du bot, shard | hypothèse (UR-127) |
 | message public d'une guilde sans le bot : aucun dispatch (amendement 04B, § 3) | hypothèse |
 | éphémère : `MESSAGE_CREATE` au bot sans guilde, dans tous les lieux | documenté là où le bot est présent (DM, group DM, guilde du bot : amendement 07B, § 2) ; dans une guilde sans le bot : hypothèse tirée de `gateway-events.mdx`, « Messages » (« sent directly to the user and the bot who sent the message rather than through the guild channel ») |
 
@@ -924,7 +979,10 @@ par un bouton ou une commande), `ModalSubmitTests` (deux requêtes, tous les gen
 `RejectedCallbacksTests` (dont les réveils de `WaitForAsync`), `WaitForAsyncWakeTests` (M2-18 : condition
 qui bloque jusqu'au retour de l'appel du bot — réponse acceptée par REST, refusée par REST, acceptée par
 l'entrée inline — évaluée seulement après ce retour ; réveil par une réponse initiale acceptée plus tard,
-4, 5 et 9, transports `Gateway` et `Http`). Gardes :
+4, 5 et 9, transports `Gateway` et `Http`), `InteractionDispatchAsyncTests` (M3-08, avec un vrai
+`GatewayClient` prêt : chaque famille reçue et comparée au payload direct, chaque famille refusée sans rien créer
+quand seul un autre shard est prêt — IDs comptés par un `ISnowflakeGenerator` et numéro du dernier fait —, puis les
+conséquences listées dans « Voie Gateway » ; le dispatch lui-même est testé par `Gateway/InteractionDispatchTests`). Gardes :
 `Architecture/AsynchronousContinuationsTests` (tout `TaskCompletionSource` de `src/` est créé avec
 `RunContinuationsAsynchronously` ; voir « Attentes »),
 `Architecture/RefusalObservationTests` (aucun handler de `Rest/` ne lit la liste des refus),

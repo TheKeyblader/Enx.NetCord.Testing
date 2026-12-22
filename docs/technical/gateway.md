@@ -13,7 +13,8 @@
 > (éphémères compris), réactions, pins, saisie et `USER_UPDATE`, intents de guilde et de DM (M3-03A) ;
 > guilde (`GUILD_UPDATE`, départ du bot), membres, rôles, bans et permissions de commandes (M3-03B) ;
 > journal interne des frames (M3-01B) ; table d'intents complète et `MESSAGE_CONTENT` dans les
-> dispatchs de messages (M3-04).
+> dispatchs de messages (M3-04) ; `INTERACTION_CREATE` et contrôle d'une session prête
+> (M3-08 ; terminal public `DispatchAsync` : [`interactions.md`](interactions.md), « Voie Gateway »).
 > Les faits d'invitation (M3-03F) et d'emojis et stickers (M3-03E) ne sont pas encore traduits. Le
 > reste est marqué « à implémenter (ID) » (dernière section).
 
@@ -34,7 +35,7 @@
 | `GatewayClientFactory` | `GatewayClientFactory.cs` | configurations de client, shardé ou non |
 | `ImmediateReconnectStrategy`, `TimeProviderLatencyTimer` | fichiers du même nom | seams de temps |
 | `GatewayDispatches` | `Dispatch/GatewayDispatches.cs` | traduction fait → dispatchs (`Translate(fait, botId)`, fonction pure du fait et de l'ID du bot) |
-| `GatewayDispatch`, `GatewaySessionShape` | `Dispatch/GatewayDispatch.cs` | un dispatch (nom, guilde, `d` commun ou mis en forme par session, `ConcernsCurrentUser`) ; paramètres de session qui changent `d` |
+| `GatewayDispatch`, `GatewaySessionShape` | `Dispatch/GatewayDispatch.cs` | un dispatch (nom, guilde, `d` commun ou mis en forme par session, `ConcernsCurrentUser`, `IgnoresMembership`) ; paramètres de session qui changent `d` |
 | `GuildDispatches` | `Dispatch/GuildDispatches.cs` | `GUILD_CREATE` d'une `GuildProjection` (`GuildCreateOf`, `WriteGuildCreate`, `MembersFor`), `GUILD_UPDATE` (`GuildUpdateOf`), `GUILD_DELETE` (`GuildDeleteOf`) |
 | `MemberDispatches` | `Dispatch/MemberDispatches.cs` | `GUILD_MEMBER_ADD`/`_UPDATE`/`_REMOVE` |
 | `RoleDispatches` | `Dispatch/RoleDispatches.cs` | `GUILD_ROLE_CREATE`/`_UPDATE`/`_DELETE` |
@@ -44,6 +45,7 @@
 | `MessageDispatches` | `Dispatch/MessageDispatches.cs` | `MESSAGE_CREATE`/`_UPDATE` (`WriteMessage`), `MESSAGE_DELETE`, `MESSAGE_DELETE_BULK` ; éphémères |
 | `ReactionDispatches` | `Dispatch/ReactionDispatches.cs` | `MESSAGE_REACTION_ADD`/`_REMOVE`/`_REMOVE_ALL`/`_REMOVE_EMOJI` |
 | `UserDispatches` | `Dispatch/UserDispatches.cs` | `USER_UPDATE` |
+| `InteractionDispatches` | `Dispatch/InteractionDispatches.cs` | `INTERACTION_CREATE` (`CreateOf`) |
 | DTO des `d` | `Dispatch/DispatchPayloads.cs` | `d` qui ne sont pas une ressource REST (suppression, réactions, pins, saisie, `GuildDeletePayload`, `GuildUserEventPayload` partagé par `GUILD_MEMBER_REMOVE` et `GUILD_BAN_*`, `GuildRoleEventPayload`, `GuildRoleDeletePayload`), inscrits dans `GatewayJsonContext` |
 | `DispatchJson` | `Dispatch/DispatchJson.cs` | `CopyProperties` (recopie d'un DTO REST sérialisé, sauf des noms), `Id`, `OptionalId`, `FullMember` (membre avec `user` d'une réaction ou d'une saisie) |
 
@@ -224,7 +226,9 @@ des continuations asynchrones. Le journal des frames a son propre verrou feuille
 2. **Traduction** : `GatewayDispatches.Translate(fait, botId)` (fait → dispatchs), passée au
    constructeur de `FakeGatewayServer` avec l'ID du bot ; le paramètre `translate` reste le seam des
    tests de panne.
-3. **Par dispatch et par session** : un dispatch sans guilde passe ; un dispatch de guilde passe si
+3. **Par dispatch et par session** : un dispatch sans guilde passe, comme un dispatch
+   `IgnoresMembership` (`INTERACTION_CREATE` seul : adressé à l'application, sa guilde ne sert qu'au
+   shard) ; tout autre dispatch de guilde passe si
    la guilde est celle du fait (membre avant **ou** après), sinon si `_botGuilds` la contient ;
    puis, par session, sauter une session terminée, un fait de numéro `≤ Bound` (déjà dans la
    projection), un autre shard (`OwnsGuild`) et une session sans l'intent de l'event
@@ -266,7 +270,7 @@ intents rendus. La pompe appelle `Allows(dispatch, intents)`.
 | `MESSAGE_REACTION_ADD`, `_REMOVE`, `_REMOVE_ALL`, `_REMOVE_EMOJI` | `GUILD_MESSAGE_REACTIONS` | `DIRECT_MESSAGE_REACTIONS` |
 | `TYPING_START` | `GUILD_MESSAGE_TYPING` | `DIRECT_MESSAGE_TYPING` |
 | `MESSAGE_POLL_VOTE_ADD`, `_REMOVE` † | `GUILD_MESSAGE_POLLS` | `DIRECT_MESSAGE_POLLS` |
-| `USER_UPDATE`, `APPLICATION_COMMAND_PERMISSIONS_UPDATE` et tout event absent | aucun | aucun |
+| `USER_UPDATE`, `APPLICATION_COMMAND_PERMISSIONS_UPDATE`, `INTERACTION_CREATE` et tout event absent | aucun | aucun |
 
 † : event (ou, sur une ligne mixte, le dernier nommé) que le fake ne produit pas encore ; la table le
 connaît déjà. Source : `gateway.mdx`, « List of Intents » (63 events, comparés à la table par
@@ -316,8 +320,10 @@ le met en file (`WithGatewayContextUnderLock`, [`state.md`](state.md), « Contex
 | `BanUpdated` (re-ban) | aucun (hypothèse, UR-027) |
 | `CommandPermissionsUpdated` | `APPLICATION_COMMAND_PERMISSIONS_UPDATE` (la guilde des permissions) |
 | `ApplicationCommandCreated`, `_Updated`, `_Deleted` | aucun (Discord n'envoie plus d'`APPLICATION_COMMAND_*`) |
+| `InteractionCreated` de voie `Gateway` | `INTERACTION_CREATE` (la guilde de l'interaction, `IgnoresMembership` ; sans guilde en DM et group DM) |
+| `InteractionCreated` de voie `Direct` ou `Http` | aucun |
 | `InviteCreated`, `InviteDeleted` | aucun (M3-03F) |
-| tout autre fait (`BotIdentityCreated`, `UserCreated`, `GuildCreated` sans le bot, `InteractionCreated`…) | aucun (`INTERACTION_CREATE` : M3-08 ; emojis et stickers : M3-03E) |
+| tout autre fait (`BotIdentityCreated`, `UserCreated`, `GuildCreated` sans le bot…) | aucun (emojis et stickers : M3-03E) |
 
 `GatewayDispatch.Shaped(nom, guilde, shape)` crée un dispatch dont le `d` dépend de la session : une
 fonction pure du fait et de `GatewaySessionShape`, appelée sous `Gate` : `GUILD_CREATE`, et un message dont
@@ -439,6 +445,25 @@ s'il est lisible en entier : `MessageDispatches.Of` écrit alors un `d` commun, 
 - `APPLICATION_COMMAND_PERMISSIONS_UPDATE` : l'objet de `GET …/commands/{command_id}/permissions`
   (`CommandWire.ToResponse`), guilde du dispatch = celle des permissions (adhésion et shard), sans intent.
 
+### Interactions (`InteractionDispatches`)
+
+- **`d`** : `InteractionWire.Serialize(creation, applicationId)`, le sérialiseur unique des trois voies
+  (`Interactions/`, ADR 0007, § 2), appelé tel quel : ni DTO ni contexte JSON propre à la Gateway
+  (l'amendement 06B ne vaut que pour les `d` qu'elle seule écrit). L'ID de l'application est celui du bot
+  (`FakeDiscord` leur donne le même), donc le `botId` de `Translate`. L'interaction a été figée au commit
+  (`InteractionCreation`) : rien n'est relu dans l'état, et le `d` est commun à toutes les sessions
+  (`MESSAGE_CONTENT` n'y change rien : le `message` d'un composant est du bot, la cible d'une commande de
+  message est lisible sans l'intent). Limite : le `referenced_message` que porte l'un de ces messages est
+  écrit en entier, même d'un tiers et sans l'intent ; ni les docs ni l'ADR ne le tranchent (à confirmer,
+  UR-128, j).
+- **Routage** : aucun intent ; shard de `guild_id`, sinon shard 0. Le filtre d'adhésion ne s'applique pas :
+  l'event arrive aussi d'une guilde sans le bot (amendement 07D, § 4 ; à confirmer, UR-127), sans que les
+  autres faits de cette guilde passent. NetCord donne alors `Interaction.Guild` nul, comme pour une session
+  sans `GUILDS` : son cache n'a pas la guilde.
+- **Ordre et reprise** : un fait comme un autre, numéroté, conservé, rejoué par `RESUME` à sa place parmi les
+  faits antérieurs et postérieurs.
+- **Contrôle avant le commit** : `FakeGatewayServer.EnsureInteractionReceiver`, voir « Barrières ».
+
 ### `GUILD_CREATE`
 
 Une seule forme, écrite par `GuildDispatches.WriteGuildCreate(GuildProjection, GatewaySessionShape)`
@@ -518,7 +543,39 @@ a mis son cache à jour et appelé les handlers, un handler qui n'attend que le 
 (invariant du pipeline REST : aucun appel REST du fake ne se suspend, hors délai d'interception).
 Un handler qui se suspend pour de bon (`Task.Delay`, `Task.Run`, I/O, délai d'une interception, 429
 `shared` intercepté, après lequel NetCord attend en temps réel) continue après la barrière.
-`FlushAsync` ne doit pas être appelée depuis un handler.
+
+**Appel depuis un handler : non pris en charge** (`FlushAsync`, `WaitForReadyAsync`, `DispatchAsync`). La boucle
+de lecture de NetCord (`WebSocketClient.ReadAsync`) exécute le handler jusqu'à sa première vraie suspension, sans
+attendre la suite (`HandleMessageReceived` est `async void`). D'où deux cas :
+
+- bloquer (`.Result`, `.Wait()`) dans cette première partie ne rend jamais la main, sauf annulation du jeton : le
+  client ne revient pas dans `ReceiveAsync`, que la barrière attend (déduit du code, non testé) ;
+- attendre (`await`) n'interbloque pas : le handler se suspend, NetCord reprend sa lecture et la barrière se
+  termine. Mais une barrière en cours n'attend plus la suite de ce handler (testé pour `DispatchAsync` :
+  `DispatchAsync_AwaitedInAHandler_TheOuterDispatchDoesNotWaitForIt`).
+
+**`FakeGatewayServer.EnsureInteractionReceiver(ulong? guildId)`** (interne, synchrone), appelé par
+`FakeDiscordInteractions.DispatchAsync` avant de créer une interaction de voie `Gateway`, vérifie qu'une session
+**prête** la recevrait. Sous `Gate` :
+`ObjectDisposedException` si le fake est fermé, pompe, relance de la panne de pompe, puis cherche une session
+`IsReady` (ni terminée ni détachée) qui possède `guildId` (`OwnsGuild` ; nul : shard 0). Ni intent ni adhésion
+n'entrent en compte. Il ne prend le verrou de l'état pour rien d'autre que ce que fait la pompe et ne committe
+rien ; l'appelant ne doit pas tenir le verrou de l'état.
+
+- « Prête » est le critère d'`IsSessionReady`, donc de `WaitForReadyAsync`, vu du fake : vrai dès l'`IDENTIFY`
+  accepté, même si le client n'a pas encore lu `READY` (le dispatch le suit dans la file) ; faux dès qu'un close
+  est en file, même non lu.
+- Sinon `InvalidOperationException`. Aucune session prête : « No gateway client is ready to receive the
+  interaction. Connect a client with CreateGatewayClient() (or CreateShardedGatewayClient()), call StartAsync and
+  await discord.Gateway.WaitForReadyAsync(client) before dispatching the interaction. » Des sessions prêtes, mais
+  pas sur ce shard : « No ready gateway client covers the shard of the guild {id}: the ready shards are 1 of 2. »
+  (ou « …covers shard 0, which receives the interactions of private channels… »), suivi du même conseil.
+- **Course.** La réponse ne vaut que sous `Gate`, relâché au retour : une session peut se perdre entre le contrôle
+  et le commit. L'interaction existe alors sans être reçue. Session détachée : le dispatch est conservé, un
+  `RESUME` le rejoue. Session terminée, ou nouvelle session identifiée après le commit (`Bound` au moins égal au
+  numéro du fait) : jamais reçu. La barrière rend la main quand même, et la photographie montre une interaction
+  sans réponse. Un test qui ferme son client pendant qu'il dispatche est le seul à voir ce cas ; le contrôle
+  n'essaie pas de l'empêcher.
 
 ## Journal des frames
 
@@ -553,8 +610,9 @@ n'est ni une source d'état ni une barrière.
   propriété `token`, quels que soient l'opcode, la profondeur et le type, devient `"[redacted]"`
   (`RestRedaction.Mask`) : un `IDENTIFY` mal formé ne révèle pas le jeton non plus. Un `token` nul est
   gardé, il explique le refus. Les autres octets restent tels qu'envoyés. Les frames du fake ne sont pas
-  masquées : aucune ne porte le jeton du bot (le jeton d'interaction d'un futur `INTERACTION_CREATE`,
-  M3-08, est à trancher avec l'exposition, M3-10).
+  masquées : aucune ne porte le jeton du bot, mais celle d'`INTERACTION_CREATE` garde en clair le `token` de
+  l'interaction (`d.token`). Il reste interne, comme le journal ; son masquage est à trancher avec
+  l'exposition (M3-10).
 - **Détachement.** L'entrée est immuable ; `Json` est le tableau écrit une fois par `GatewayFrames`
   (partagé avec la file et la session, jamais modifié) ou la copie du message reçu. `ReadPayload()`
   l'analyse à la demande et rend un `JsonElement` neuf : la pompe ne paie aucune analyse.
@@ -638,6 +696,9 @@ section suivante.
 | `CHANNEL_PINS_UPDATE` : `last_pin_timestamp` toujours présent, `null` sans pin, six décimales et `+00:00` ; `MESSAGE_UPDATE` complet au pin | observé le 2026-12-06, conforme | UR-017 |
 | ordre du dépin (`CHANNEL_PINS_UPDATE` / `MESSAGE_UPDATE`) | non figé par les tests ; le code suit l'ordre des faits (`MessageEdited` puis `ChannelPinsUpdated`) | MP-RUN-04, PAR-REST-06A |
 | éphémères : `MESSAGE_CREATE`/`_UPDATE`/`_DELETE` au bot sous `DIRECT_MESSAGES`, sans `guild_id` ni `member` | documenté pour CREATE/UPDATE (`gateway-events.mdx`, « Messages ») ; `MESSAGE_DELETE` et shard 0 : hypothèse, à confirmer (décision de l'amendement 07B) | UR-044 |
+| `INTERACTION_CREATE` sans intent | documenté (`gateway.mdx`, « List of Intents » : absent de la liste, donc envoyé sans intent) | — |
+| `INTERACTION_CREATE` d'une guilde sans le bot, sur le shard de cette guilde ; d'un group DM, sur le shard 0 | hypothèse (amendement 07D, § 4) : à confirmer | UR-127 |
+| `INTERACTION_CREATE` sans `MESSAGE_CONTENT` : `referenced_message` d'un tiers, porté par le message de l'interaction, écrit en entier | hypothèse : à confirmer | UR-128 (j) |
 | `TYPING_START`, `MESSAGE_REACTION_ADD` et `MESSAGE_REACTION_REMOVE` du bot lui-même reçus par sa session | hypothèse (Discord envoie à toute session qui a l'intent, auteur compris) : à confirmer | UR-089 |
 | `mentions[].member` partiel pour un mentionné membre de la guilde, absent sinon | documenté (« Message Create Extra Fields ») | — |
 | sans `MESSAGE_CONTENT` : champs vidés, `poll` omis ; lisibles : message du bot, DM, mention, réponse qui notifie, cible d'une commande de message | documenté (`gateway.mdx`, « Message Content Intent » ; `message.mdx` ; `you-might-not-need-a-privileged-intent.mdx`) | — |
@@ -671,9 +732,7 @@ section suivante.
 - **M3-06 — sharding** : `GET /gateway` (URL sentinelle), `GET /gateway/bot` (`shards: 1`,
   `session_start_limit` `{ total: 1000, remaining: 1000, reset_after: 0, max_concurrency: 1 }`) ;
   le défaut `TotalShardCount = 1` du client shardé reste (amendement 09C de l'ADR 0009, point 15).
-- **M3-07** : op 3, 4 et 8 (`GUILD_MEMBERS_CHUNK`). **M3-08 / M3-09** : `INTERACTION_CREATE` sans
-  intent requis (guilde ou shard 0), `DispatchAsync` qui commit puis attend `FlushAsync`
-  (`InvalidOperationException` avant tout commit sans session prête) ; commandes texte du harnais
+- **M3-07** : op 3, 4 et 8 (`GUILD_MEMBERS_CHUNK`). **M3-09** : commandes texte du harnais
   Services ([`services.md`](services.md)). **M5-01** : `UseFakeDiscord` applique les règles du
   tableau des fabriques aux options NetCord, seams de temps compris ; rattachement d'un client du
   host à `WaitForReadyAsync` : M5-ADR-10.
@@ -688,8 +747,8 @@ section suivante.
   rôles, bans, permissions de commandes ; M3-03C : catégorie parente d'un salon déplacé, UR-009 ; M3-03E emojis et
   stickers ; M3-03F invitations) ; M3-04 (livré) les intents, la partie REST de `MESSAGE_CONTENT` revenant au
   `rest-implementer` (M3-04B) ; M3-05 la reprise et les commandes ; M3-06 le sharding et les deux
-  routes REST ; M3-07 les envois op 3, 4, 8 ; M3-08 `INTERACTION_CREATE` ; M3-09 les commandes texte
-  (après M3-ADR-08B) ; M3-10 l'exposition du journal ; M3-11 `Dispatch`.
+  routes REST ; M3-07 les envois op 3, 4, 8 ; M3-08 (livré) `INTERACTION_CREATE` et
+  `DispatchAsync` ; M3-09 les commandes texte (après M3-ADR-08B) ; M3-10 l'exposition du journal ; M3-11 `Dispatch`.
 
 ### À implémenter (PAR-GW-06)
 
@@ -786,7 +845,9 @@ départ du bot par REST et par le seed puis plus rien de la guilde, forme brute 
 formes brutes, arrivée du bot sans `GUILD_MEMBER_ADD`, `GUILD_MEMBERS` désactivé : seule la mise à jour du bot
 passe, guilde sans le bot), `RoleDispatchTests` (création, modification, suppression et cache, formes brutes,
 positions, rôle porté sans `GUILD_MEMBER_UPDATE`, intent), `BanDispatchTests` (ban d'un membre avec purge, re-ban,
-levée, forme brute, intent), `GatewayFrameJournalTests` (ordre des deux sens, dispatch d'une mutation REST,
+levée, forme brute, intent), `InteractionDispatchTests` (commande et bouton reçus, guilde du cache, octets de la
+voie directe, réponse du bot, session sans intent, shards, DM et group DM, guilde sans le bot, voies directe et HTTP
+sans dispatch, ordre, rejeu, `EnsureInteractionReceiver` et salon d'un message), `GatewayFrameJournalTests` (ordre des deux sens, dispatch d'une mutation REST,
 jeton masqué même mal formé, surrogates isolés, closes des deux côtés, `Abort` et `Dispose` sans entrée, rejeu
 marqué, messages ignorés ou non décodés, payload détaché, lecture pendant que `Gate` est tenu et pendant des écritures) ; support dans `GatewayTestSupport` et `DispatchTestSupport` (session brute,
 `ReceiveDispatchAsync`).

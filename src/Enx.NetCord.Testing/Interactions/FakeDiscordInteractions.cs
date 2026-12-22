@@ -320,6 +320,48 @@ public sealed class FakeDiscordInteractions
     }
 
     /// <summary>
+    /// Runs the Gateway path (ADR 0009, § 11): one commit, which the pump of the Gateway turns into <c>INTERACTION_CREATE</c>, then the barrier,
+    /// then the snapshot. Everything that can fail without the interaction is checked before the commit.
+    /// </summary>
+    internal async Task<InteractionResult> DispatchAsync(InteractionRequest request, CancellationToken cancellationToken)
+    {
+        _fake.ThrowIfDisposed();
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var client = OwnedClient();
+
+        // An unknown target has no shard: Create reports it, more precisely than a missing session, and commits nothing.
+        if (request.FindTargetChannel(_fake.State) is { } channel)
+        {
+            _fake.GatewayServer.EnsureInteractionReceiver(channel.GuildId);
+        }
+
+        // Not Materialize: the pump serializes the payload from the committed fact.
+        var interactionId = request.Create(_fake.State, InteractionDelivery.Gateway).Interaction.Id;
+        try
+        {
+            await _fake.Gateway.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException canceled) when (cancellationToken.IsCancellationRequested)
+        {
+            // The interaction exists and only its result would have told its ID.
+            throw new OperationCanceledException(
+                $"The interaction {interactionId} was dispatched, but the wait was canceled; discord.Interactions.GetResult({interactionId}) reads its outcome. {canceled.Message}",
+                canceled,
+                cancellationToken);
+        }
+        catch (InvalidOperationException unsettled) when (unsettled is not ObjectDisposedException)
+        {
+            // The Gateway does not settle or its pump stopped. ObjectDisposedException derives from it and stays as is: nothing can be read any more.
+            throw new InvalidOperationException(
+                $"The interaction {interactionId} was created, but the Gateway did not become idle; discord.Interactions.GetResult({interactionId}) reads its outcome. {unsettled.Message}",
+                unsettled);
+        }
+
+        return TakeResult(interactionId, client);
+    }
+
+    /// <summary>
     /// The inline entry of ADR 0007, § 3: the body an HTTP bot writes into its HTTP response becomes the initial response of the interaction,
     /// through the same reader and the same state mutation as the REST callback route. It knows neither authentication nor interception and
     /// writes nothing into <c>Recorded.Requests</c>; a refusal is never reported to the bot, only kept with the interaction for

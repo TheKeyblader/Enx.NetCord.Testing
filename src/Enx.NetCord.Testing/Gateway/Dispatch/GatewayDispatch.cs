@@ -23,6 +23,13 @@ internal sealed record GatewayDispatch(string EventName, ulong? GuildId, ReadOnl
     /// </summary>
     public bool ConcernsCurrentUser { get; init; }
 
+    /// <summary>
+    /// Gets whether the dispatch reaches the bot even in a guild it is not a member of: an event addressed to the application, not to the
+    /// members of the guild (<c>INTERACTION_CREATE</c>; ADR 0007, amendment 07D, § 4). <see cref="GuildId"/> then only routes it to its shard.
+    /// Set by the translation, read only by the pump.
+    /// </summary>
+    public bool IgnoresMembership { get; init; }
+
     /// <summary>Creates a dispatch whose <c>d</c> depends on the receiving session.</summary>
     /// <param name="eventName">The event name.</param>
     /// <param name="guildId">The guild of the event, or <see langword="null"/>.</param>

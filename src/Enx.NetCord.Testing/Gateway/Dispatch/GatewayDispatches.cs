@@ -7,13 +7,14 @@ namespace Enx.NetCord.Testing.Gateway.Dispatch;
 /// bot's ID (fixed for the fake's lifetime). One <c>&lt;Domain&gt;Dispatches.cs</c> file per domain: guilds (<see cref="GuildDispatches"/>),
 /// channels, pins and typing (<see cref="ChannelDispatches"/>), messages (<see cref="MessageDispatches"/>), reactions
 /// (<see cref="ReactionDispatches"/>), the current user (<see cref="UserDispatches"/>), members (<see cref="MemberDispatches"/>), roles
-/// (<see cref="RoleDispatches"/>), bans (<see cref="BanDispatches"/>) and command permissions (<see cref="CommandDispatches"/>).
+/// (<see cref="RoleDispatches"/>), bans (<see cref="BanDispatches"/>), command permissions (<see cref="CommandDispatches"/>) and interactions
+/// (<see cref="InteractionDispatches"/>).
 /// </summary>
 internal static class GatewayDispatches
 {
     /// <summary>Translates a fact.</summary>
     /// <param name="change">The committed fact.</param>
-    /// <param name="botId">The bot's user ID: a fact about the bot's own membership translates differently, and the bot reads its own messages and those that mention it without <c>MESSAGE_CONTENT</c>.</param>
+    /// <param name="botId">The bot's user ID: a fact about the bot's own membership translates differently, and the bot reads its own messages and those that mention it without <c>MESSAGE_CONTENT</c>. It is also the ID of the application an interaction names.</param>
     /// <returns>The dispatches, in the order they are sent; empty for a fact without Discord event.</returns>
     public static IReadOnlyList<GatewayDispatch> Translate(StateChange change, ulong botId)
     {
@@ -65,7 +66,10 @@ internal static class GatewayDispatches
 
             UserUpdated updated => [UserDispatches.UpdateOf(updated)],
 
-            // Invites (M3-03F), emojis and stickers (M3-03E), interactions (M3-08) and the internal facts produce nothing yet.
+            // Interactions delivered through the Gateway only. The bot user and its application share one ID (ADR 0004).
+            InteractionCreated created => InteractionDispatches.CreateOf(created, applicationId: botId),
+
+            // Invites (M3-03F), emojis and stickers (M3-03E) and the internal facts produce nothing yet.
             _ => [],
         };
     }
