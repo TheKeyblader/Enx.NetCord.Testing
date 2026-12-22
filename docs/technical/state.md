@@ -524,9 +524,8 @@ garde.
 - **Permissions** : `InvocationPermissionsUnderLock`, `PrivateChannelPermissions` et `ResponsePermissions` sont
   dans `FakeDiscordState.Permissions.cs`, seul fichier qui calcule des permissions.
 - **Ce qui reste refusé à la création** : sans `WithUserInstall()`, une guilde où l'application n'est pas installée
-  (« Application installée sans utilisateur bot » dans « Guildes, propriétaire et adhésions ») et un group DM. Un
-  salon privé sans le bot existe dans l'état (« Salon privé sans le bot ») ; la création d'une interaction ne le
-  distingue pas encore du DM du bot (M2-13G, partie B : [`interactions.md`](interactions.md)).
+  (« Application installée sans utilisateur bot » dans « Guildes, propriétaire et adhésions ») et tout salon privé
+  autre que le DM du bot (`IsBotDm`) : group DM, DM entre deux utilisateurs (« Salon privé sans le bot »).
 
 ## Appelant et visibilité
 
@@ -959,10 +958,8 @@ Décision : [amendement 14B de l'ADR 0014](../adr/0014-private-channels-dm-and-g
 (statut « Proposé » ; forme de l'API à valider : UR-138 ; hypothèses à confirmer : UR-139). Deux salons : le DM entre
 deux utilisateurs et le group DM sans le bot.
 
-Restent du lot M2-13G : la création d'une interaction dans ces salons (`context` 2, clés d'installation), qui prend
-encore un DM entre deux utilisateurs pour le DM du bot (`context` 1, clé `"0"`) : [`interactions.md`](interactions.md),
-« À implémenter (M2-13G) », partie B ; les notes Gateway : [`gateway.md`](gateway.md), « Traitement d'un fait »,
-partie C.
+Interactions nées dans ces salons (`context` 2, clé `"1"` seule) : [`interactions.md`](interactions.md), « Salon privé
+sans le bot ». Reste du lot M2-13G : les notes Gateway ([`gateway.md`](gateway.md), « Traitement d'un fait », partie C).
 
 **Modèle.** Un bit par salon, écrit une fois :
 
@@ -976,7 +973,8 @@ partie C.
   Managed: false)`. `GroupDmSettings.ApplicationId` est déjà nullable.
 - Un prédicat, `IsBotDm(channel)` (`FakeDiscordState.PrivateChannels.cs`) : un salon de type `Dm` dont le bot fait
   partie. `FindDmChannelUnderLock` le lit (`FakeDiscordState.cs`) : le DM d'alice et de bob n'est le DM du bot ni avec
-  l'une ni avec l'autre personne. `GetOrCreateDmChannel` et `FindDmChannel` en héritent, et `POST /users/@me/channels`
+  l'une ni avec l'autre personne. La création d'une interaction le lit aussi (clé `"0"`, `context`, permissions).
+  `GetOrCreateDmChannel` et `FindDmChannel` en héritent, et `POST /users/@me/channels`
   ouvre un DM neuf avec alice même si alice en a un avec bob.
 
 | Salon privé | `Kind` | `BotAbsent` | `RecipientIds` | `Group` |
@@ -2371,7 +2369,7 @@ Aucun ne change une décision.
 | --- | --- |
 | PAR-REST-04A | suppression d'un salon désigné par un réglage : publier `GuildUpdated` **avant** `ChannelDeleted` (observé le 2026-12-10, UR-016) ; la traduction de M3-03B suit l'ordre des faits sans autre changement |
 | (à créer) | UR-009 (observé deux fois le 2026-12-10) : `PATCH /channels/{id}` `{"parent_id"}` envoie deux `CHANNEL_UPDATE`, le salon déplacé puis sa nouvelle catégorie parente ; l'état ne publie aujourd'hui que le salon (`UpdateChannel`) : ajouter, dans le même commit, un `ChannelUpdated` de la catégorie après celui du salon (ancienne catégorie et `PATCH /guilds/{id}/channels` non observés) |
-| M2-13G (parties B et C) | salon privé sans le bot : interactions qui y naissent ([`interactions.md`](interactions.md), « À implémenter (M2-13G) ») et notes Gateway ([`gateway.md`](gateway.md), « Traitement d'un fait ») ; le côté état est décrit dans « Salon privé sans le bot » |
+| M2-13G (partie C) | salon privé sans le bot : notes Gateway ([`gateway.md`](gateway.md), « Traitement d'un fait »), sans code ; le côté état est décrit dans « Salon privé sans le bot » |
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M4-REST-10 (après `M4-ADR-10`) | `features` de la guilde : `HasNewsFeature` ; voir « Conversion de type » |

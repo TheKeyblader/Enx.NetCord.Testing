@@ -8,8 +8,9 @@ using static Enx.NetCord.Testing.Tests.Gateway.DispatchTestSupport;
 namespace Enx.NetCord.Testing.Tests.Interactions;
 
 /// <summary>
-/// What a connected bot sees of its responses in a guild it is not a member of (M2-13B; ADR 0007, amendment 07D, § 4, and 07B, § 2; UR-127):
-/// nothing of a public one, a fact of a guild it cannot see; an ephemeral one without guild, as everywhere.
+/// What a connected bot sees of its responses in a guild it is not a member of (M2-13B; ADR 0007, amendment 07D, § 4, and 07B, § 2; UR-127) and
+/// in a private channel it is not part of (M2-13G): nothing of a public one, a fact of a place it cannot see; an ephemeral one without guild, as
+/// everywhere.
 /// </summary>
 public sealed class UserInstallDispatchTests
 {
@@ -64,6 +65,73 @@ public sealed class UserInstallDispatchTests
         Assert.Equal(Id(lobby.Id), created.GetProperty("channel_id").GetString());
         Assert.False(created.TryGetProperty("guild_id", out _));
         Assert.False(created.TryGetProperty("member", out _));
+    }
+
+    [Theory]
+    [Parity("harness:gateway-dispatch")]
+    [Parity("INTERACTION_CREATE")]
+    [Parity("MESSAGE_CREATE")]
+    [Parity("membership-filter")]
+    [Parity("rule:ephemeral")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DispatchAsync_PrivateChannelWithoutTheBot_ReceivesTheInteractionButOnlyTheEphemeralResponse(bool group)
+    {
+        // Hypothesis, to confirm (UR-139; M2-13G, ADR 0014, amendment 14B).
+        await using var discord = FakeDiscord.Create();
+        var alice = discord.Seed.User("alice");
+        var bob = discord.Seed.User("bob");
+        var channel = group ? discord.Seed.GroupDMChannel([alice, bob], withBot: false) : discord.Seed.DMChannelBetween(alice, bob);
+        using var client = discord.CreateGatewayClient(new()
+        {
+            Intents = GatewayIntents.Guilds | GatewayIntents.DirectMessages | GatewayIntents.DirectMessageReactions,
+        });
+        var received = new ConcurrentQueue<Interaction>();
+        var created = new ConcurrentQueue<Message>();
+        var reactions = new ConcurrentQueue<ulong>();
+        client.InteractionCreate += async interaction =>
+        {
+            received.Enqueue(interaction);
+            var secret = interaction is SlashCommandInteraction { Data.Name: "secret" };
+            await interaction.SendResponseAsync(
+                InteractionCallback.Message(new InteractionMessageProperties
+                {
+                    Content = secret ? "secret" : "public",
+                    Components = [new ActionRowProperties([new ButtonProperties("join", "Join", ButtonStyle.Primary)])],
+                    Flags = secret ? MessageFlags.Ephemeral : null,
+                }),
+                cancellationToken: Ct);
+        };
+        client.MessageCreate += message =>
+        {
+            created.Enqueue(message);
+            return default;
+        };
+        client.MessageReactionAdd += args =>
+        {
+            reactions.Enqueue(args.MessageId);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        var shown = await discord.Interactions.SlashCommand("public", alice, channel.Id).WithUserInstall().DispatchAsync(Ct);
+        channel.Reaction(shown.Response!.Id, "👍", bob);
+        var clicked = await discord.Interactions.Button("join", bob, shown.Response.Id).DispatchAsync(Ct);
+        var secret = await discord.Interactions.SlashCommand("secret", alice, channel.Id).WithUserInstall().DispatchAsync(Ct);
+
+        Assert.Equal([shown.InteractionId, clicked.InteractionId, secret.InteractionId], received.Select(i => i.Id));
+        Assert.All(received, i =>
+        {
+            Assert.Equal(InteractionContextType.DMChannel, i.Context);
+            Assert.Null(i.GuildId);
+            Assert.Null(i.Guild);
+        });
+        Assert.Equal("public", clicked.Response!.Content);
+        Assert.Empty(reactions);
+        var message = Assert.Single(created);
+        Assert.Equal((secret.Response!.Id, "secret"), (message.Id, message.Content));
+        Assert.Null(message.GuildId);
     }
 
     [Fact]

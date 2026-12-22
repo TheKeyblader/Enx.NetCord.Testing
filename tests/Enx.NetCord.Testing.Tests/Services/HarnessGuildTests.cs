@@ -97,6 +97,26 @@ public sealed class HarnessGuildTests
 
     [Fact]
     [Parity("services:application-commands")]
+    [Parity("field:dm-context")]
+    public async Task ExecuteAsync_UserInstallableCommandInADMBetweenTwoUsers_ContextGuildIsNull()
+    {
+        // M2-13G (ADR 0014, amendment 14B): a command open to the context 2 only, in a DM the bot is not part of.
+        await using var discord = FakeDiscord.Create();
+        var alice = discord.Seed.User("alice");
+        var dm = discord.Seed.DMChannelBetween(alice, discord.Seed.User("bob"));
+        await using var bot = await discord.Services().AddApplicationCommands(Commands<SlashCommandContext, PrivateChannelSlashModule>()).BuildAsync(Ct);
+
+        Succeeded(await bot.ExecuteAsync(discord.Interactions.SlashCommand("whisper", alice, dm.Id).WithUserInstall(), Ct), $"{alice} in {dm.Id}: {GuildDescription.None}");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => bot.ExecuteAsync(discord.Interactions.SlashCommand("whisper", alice, dm.Id), Ct));
+
+        // The DM with the bot is another context.
+        var botDm = discord.Seed.DMChannel(alice);
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("whisper", alice, botDm.Id).WithUserInstall(), Ct));
+    }
+
+    [Fact]
+    [Parity("services:application-commands")]
     [Parity("services:register-commands")]
     [Parity("field:authorizing_integration_owners")]
     public async Task ExecuteAsync_GuildCommandWhereTheApplicationIsInstalledWithoutTheBot_ContextGuildIsNull()

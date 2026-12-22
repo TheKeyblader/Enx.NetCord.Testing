@@ -14,8 +14,8 @@ internal sealed partial class FakeDiscordState
     internal const ulong BotDmPermissions = (1UL << 14) | (1UL << 15) | (1UL << 17) | (1UL << 18);
 
     /// <summary>
-    /// The permissions of an interaction in a private channel other than the DM with the bot (a group DM): <c>EMBED_LINKS | ATTACH_FILES |
-    /// MENTION_EVERYONE</c> (<c>receiving-and-responding.mdx</c>, interaction structure, note ***).
+    /// The permissions of an interaction in a private channel other than the DM with the bot (a group DM, a DM between two users):
+    /// <c>EMBED_LINKS | ATTACH_FILES | MENTION_EVERYONE</c> (<c>receiving-and-responding.mdx</c>, interaction structure, note ***).
     /// </summary>
     internal const ulong PrivateChannelPermissions = (1UL << 14) | (1UL << 15) | (1UL << 17);
 
@@ -33,15 +33,15 @@ internal sealed partial class FakeDiscordState
     /// installation, the bot user's when it is a member, otherwise <see cref="InstalledApplicationPermissionsUnderLock"/>; with the user
     /// installation alone, the invoking user's, limited to <see cref="ResponsePermissions"/>. <c>ChannelApp</c>, the <c>app_permissions</c> of a
     /// partial channel: the bot user's permissions in the guild, <see langword="null"/> when it is not a member (<c>change-log.mdx</c>,
-    /// 2026-07-16) and outside a guild; it never depends on the installations. In a private channel the first two are fixed by its kind. Call
-    /// only under the lock.
+    /// 2026-07-16) and outside a guild; it never depends on the installations. In a private channel the first two are fixed: the DM
+    /// with the bot has its own value (<see cref="IsBotDm"/>). Call only under the lock.
     /// </summary>
     private (ulong User, ulong App, ulong? ChannelApp) InvocationPermissionsUnderLock(
         ChannelEntity channel, GuildEntity? guild, MemberEntity? member, InteractionOwners owners, ulong botId)
     {
         if (guild is null || member is null)
         {
-            var bits = channel.Kind == ChannelKind.GroupDm ? PrivateChannelPermissions : BotDmPermissions;
+            var bits = IsBotDm(channel) ? BotDmPermissions : PrivateChannelPermissions;
             return (bits, bits, null);
         }
 

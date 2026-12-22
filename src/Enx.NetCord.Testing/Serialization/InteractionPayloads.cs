@@ -93,7 +93,7 @@ internal sealed class InteractionCreatePayload
     [JsonPropertyName("authorizing_integration_owners")]
     public required Dictionary<string, string> AuthorizingIntegrationOwners { get; init; }
 
-    /// <summary>Gets the interaction context: <c>0</c> in a guild, <c>1</c> in a DM with the bot.</summary>
+    /// <summary>Gets the interaction context: <c>0</c> in a guild, <c>1</c> in the DM with the bot, <c>2</c> in any other private channel.</summary>
     [JsonPropertyName("context")]
     public required int Context { get; init; }
 
@@ -200,7 +200,7 @@ internal sealed class InteractionChannelPayload
     public string? Topic { get; init; }
 
     /// <summary>
-    /// Gets the recipients of the DM an interaction is invoked in (the user, never the bot); omitted for a guild channel and for every
+    /// Gets the recipients of the private channel an interaction is invoked in (every user of it, never the bot); omitted for a guild channel and for every
     /// resolved channel, whose partial form has no <c>recipients</c> (<c>receiving-and-responding.mdx</c>, resolved data, note **).
     /// </summary>
     [JsonPropertyName("recipients")]
