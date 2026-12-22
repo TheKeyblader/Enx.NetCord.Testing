@@ -3,7 +3,7 @@ using System.Collections.Immutable;
 namespace Enx.NetCord.Testing.State;
 
 // The guild ban routes of M1-REST-09: list, read, ban, unban, bulk ban. A ban is keyed by guild and user, outlives the membership, and
-// is checked by AddMember (FakeDiscordState.cs) and IsGuildMember (FakeDiscordState.Members.cs). The permissions (BAN_MEMBERS,
+// is checked by AddMember (FakeDiscordState.cs) and CheckGuildMemberAdd (FakeDiscordState.Members.cs). The permissions (BAN_MEMBERS,
 // MANAGE_GUILD) and the role hierarchy are not computed yet (M4-REST-05): only the bot and the guild owner are protected.
 internal sealed partial class FakeDiscordState
 {

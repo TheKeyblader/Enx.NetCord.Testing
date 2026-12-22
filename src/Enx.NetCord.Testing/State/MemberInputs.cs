@@ -3,7 +3,8 @@ namespace Enx.NetCord.Testing.State;
 // A partial member update (PATCH /guilds/{guild_id}/members/{user_id} and /@me): null or an unset Change means "unchanged".
 // Nick, Avatar, Banner and CommunicationDisabledUntil are three-state: a set Change with a null value clears the field (an empty
 // nickname clears it too). RoleIds is the complete new list when given (the implicit @everyone role is ignored). Mute and Deaf are
-// stored as sent: the state models voice states, but this update does not consult them yet (M1-REST-07C, see docs/parity/rest.md).
+// kept on the membership; the Bot caller may only send them for a member in voice. ChannelId moves the member's voice state to another
+// voice or stage channel, or ends it when set to null: unset means "stay".
 // TimeoutDuration is the seed's way to set a timeout: the state turns it into CommunicationDisabledUntil, counted from the instant
 // of the mutation, and it then replaces that field. No route validator fills it.
 internal sealed record UpdateMemberInput(
@@ -17,7 +18,8 @@ internal sealed record UpdateMemberInput(
     int? Flags = null,
     Change<string> Avatar = default,
     Change<string> Banner = default,
-    TimeSpan? TimeoutDuration = null);
+    TimeSpan? TimeoutDuration = null,
+    Change<ulong?> ChannelId = default);
 
 // What a new membership starts with (CreateUserAndMember, AddMember): no role but @everyone, no nickname, no timeout and the
 // clock's instant unless said otherwise. TimedOutFor is counted from the instant of the mutation.

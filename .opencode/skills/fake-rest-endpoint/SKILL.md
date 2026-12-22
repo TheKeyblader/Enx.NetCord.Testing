@@ -154,9 +154,15 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
 - **Suppression d'un rôle** : retirer le rôle des membres de la guilde dans le même commit, un seul fait
   `RoleDeleted`, **pas** de `MemberUpdated`. Champs, ordre des refus et messages des rôles et des membres :
   [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Membres de guilde », « Rôles de guilde ».
+- **Borne observée avant la portée mais aussi due au seed** (timeout de 28 jours) : un prédicat statique dans
+  l'état (`FakeDiscordState.IsTimeoutTooFar`) et une aide d'erreur dans `DiscordError`
+  (`AddInvalidMemberTimeout`), appelés par le validateur (`request.TimeProvider`) **et** par l'opération : une
+  seule borne, un seul message.
+- **Règle de route que le seed ne subit pas** (`40032` pour `mute` hors vocal, rôle inconnu ignoré) : la tester
+  sur `caller == StateCaller.Bot` dans l'opération, et couvrir les deux appelants par un test d'état.
 - **Entité qui survit à l'adhésion** (ban) : `State/Bans.cs` (entité, faits, entrées) et
   `FakeDiscordState.Bans.cs`. Une règle qui vaut ailleurs vit en un seul endroit : `AddMember` **et**
-  `IsGuildMember` refusent un banni (`40007`) avant « déjà membre » ; toute future entrée dans une guilde
+  `CheckGuildMemberAdd` refusent un banni (`40007`) ; toute future entrée dans une guilde
   (invitation, OAuth2) passe par la même vérification. Une opération qui retire une autre ressource publie ses
   faits dans un ordre fixe, en **un** commit, et **cherche** la purge avant d'écrire ([`state.md`](../../../docs/technical/state.md), « Bans »).
 - **Mutation effective sans event Discord** (re-ban) : un fait interne (`BanUpdated`, ignoré par la Gateway) si

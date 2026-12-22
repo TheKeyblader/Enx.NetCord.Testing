@@ -107,9 +107,8 @@ internal static class MemberValidators
     /// <summary>
     /// Validates <c>PATCH /guilds/{guild_id}/members/{user_id}</c> with the spec's <c>update_guild_member</c> body: every field is
     /// optional and nullable. <c>nick</c> (at most 32 characters, <c>null</c> or empty clears it), <c>roles</c> (at most 350 unique IDs),
-    /// <c>mute</c>, <c>deaf</c>, <c>communication_disabled_until</c> (an ISO 8601 date-time, <c>null</c> clears it) and <c>flags</c> are
-    /// handed to the state; <c>channel_id</c> is validated and ignored (the state models voice states, but this route does not consult
-    /// them yet: M1-REST-07C).
+    /// <c>mute</c>, <c>deaf</c>, <c>channel_id</c> (<c>null</c> disconnects from voice), <c>communication_disabled_until</c> (an ISO 8601
+    /// date-time at most 28 days from now, <c>null</c> clears it) and <c>flags</c> are handed to the state.
     /// </summary>
     /// <param name="request">The request.</param>
     /// <returns>An <see cref="UpdateMemberInput"/> payload, or <c>50109</c>/<c>50035</c>.</returns>
@@ -129,16 +128,12 @@ internal static class MemberValidators
             var roles = FormValidation.ReadSnowflakeArray(root, "roles", 0, MaxModifyRoles, unique: true, errors);
             var mute = FormValidation.ReadOptionalBoolean(root, "mute", errors);
             var deaf = FormValidation.ReadOptionalBoolean(root, "deaf", errors);
-            if (root.TryGetProperty("channel_id", out var channel) && channel.ValueKind != JsonValueKind.Null)
-            {
-                FormValidation.TryReadSnowflake(channel, "channel_id", errors, out _);
-            }
-
-            var timeout = ReadTimeout(root, errors);
+            var channelId = ReadChannel(root, errors);
+            var timeout = ReadTimeout(root, request.TimeProvider.GetUtcNow(), errors);
             var flags = FormValidation.ReadOptionalInteger(root, "flags", 0, int.MaxValue, errors);
 
             return errors.IsEmpty
-                ? RestValidation.Valid(new UpdateMemberInput(route.GuildId, route.UserId, nick, roles, mute, deaf, timeout, flags))
+                ? RestValidation.Valid(new UpdateMemberInput(route.GuildId, route.UserId, nick, roles, mute, deaf, timeout, flags, ChannelId: channelId))
                 : DiscordError.InvalidFormBody(errors);
         }
     }
@@ -236,8 +231,27 @@ internal static class MemberValidators
         return present ? Change<string>.To(nick) : default;
     }
 
-    // `communication_disabled_until`: absent leaves it, null clears it, an ISO 8601 date-time sets it.
-    private static Change<DateTimeOffset?> ReadTimeout(JsonElement root, FormErrors errors)
+    // `channel_id`: absent leaves the member where they are, null disconnects them, an ID moves them.
+    private static Change<ulong?> ReadChannel(JsonElement root, FormErrors errors)
+    {
+        if (!root.TryGetProperty("channel_id", out var element))
+        {
+            return default;
+        }
+
+        if (element.ValueKind == JsonValueKind.Null)
+        {
+            return Change<ulong?>.To(null);
+        }
+
+        return FormValidation.TryReadSnowflake(element, "channel_id", errors, out var channelId)
+            ? Change<ulong?>.To(channelId)
+            : default;
+    }
+
+    // `communication_disabled_until`: absent leaves it, null clears it, an ISO 8601 date-time sets it. The 28 days are judged here, before
+    // the guild is looked at (observed, UR-019); the state judges them again for the seed.
+    private static Change<DateTimeOffset?> ReadTimeout(JsonElement root, DateTimeOffset now, FormErrors errors)
     {
         if (!root.TryGetProperty("communication_disabled_until", out var element))
         {
@@ -250,9 +264,17 @@ internal static class MemberValidators
                 return Change<DateTimeOffset?>.To(null);
 
             case JsonValueKind.String:
-                return FormValidation.TryReadDateTime(element.GetString()!, "communication_disabled_until", errors, out var parsed)
-                    ? Change<DateTimeOffset?>.To(parsed)
-                    : default;
+                if (!FormValidation.TryReadDateTime(element.GetString()!, "communication_disabled_until", errors, out var parsed))
+                {
+                    return default;
+                }
+
+                if (FakeDiscordState.IsTimeoutTooFar(parsed, now))
+                {
+                    DiscordError.AddInvalidMemberTimeout(errors);
+                }
+
+                return Change<DateTimeOffset?>.To(parsed);
 
             default:
                 FormValidation.AddBadType(errors, "communication_disabled_until", "string");
