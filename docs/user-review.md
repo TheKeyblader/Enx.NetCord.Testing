@@ -1612,6 +1612,26 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Si différent** : 1, 2, 7 à 9 ⇒ profil `Installation` de `GuildAccess`, fin de l'installation au départ du bot, retrait des commandes ; 4 à 6 ⇒ `InstalledApplicationPermissionsUnderLock` ; 4, 5, 10 ⇒ règle des salons partiels (`InteractionWire.ToChannel`) ; 11 ⇒ filtre d'adhésion de `CommandPermissionsUpdated` ; tests citant UR-135 et lignes de parité.
 - **Réponse** : _(à remplir)_
 
+### UR-136 — Gateway : op 9 non sollicité, close 1000 ou 1001 du serveur (`test-manuel`, étend UR-039)
+
+- **Statut** : Ouvert
+- **Origine** : M3-05, ADR 0009 § 3 et § 8
+- **Concerne** : `gateway.md` `op 9`, `INVALID_SESSION` ; tests `GatewayCommandTests` ; `docs/technical/gateway.md`, « Commandes de test »
+- **Hypothèse / décision** : (1) après un op 9 que le client n'a pas provoqué par un `RESUME`, la connexion reste ouverte et accepte un `IDENTIFY`, ou un `RESUME` si `d` est vrai. C'est ce que fait NetCord ; les docs disent de se reconnecter, sans exclure la même connexion. (2) Un close 1000, 1001 ou d'un autre code non documenté **venant du serveur** laisse la session reprenable ; les docs ne traitent que le close du client.
+- **Procédure** : (1) refaire le point 4 d'UR-039 (`RESUME` d'une session liée à une connexion A depuis une connexion B) ; A a reçu un op 9 `d: false` après environ 38 s : envoyer alors un `IDENTIFY` valide sur A. Le cas `d: true` et le point (2) ne se provoquent pas à volonté : les relever si un journal de sonde en montre un.
+- **Résultat attendu (fake)** : (1) `READY` sur A, sans close ; (2) `RESUME` accepté, `RESUMED`.
+- **Si différent** : `InvalidateSession` et `FateOf` (`Gateway/FakeGatewayServer.cs`), tests citant UR-136, `gateway.md`.
+- **Réponse** : _(à remplir)_
+
+### UR-137 — `Disconnect` refuse un code de fermeture hors de 1000 à 4999 (`décision`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-05, ADR 0009 § 8
+- **Concerne** : `discord.Gateway.Disconnect` (API publique) ; tests `GatewayCommandTests`
+- **Hypothèse / décision** : `Disconnect` lève `ArgumentOutOfRangeException` pour un code hors de 1000 à 4999, la plage des codes WebSocket. L'ADR ne prévoyait pas ce contrôle. Un code valide mais absent de `DiscordGatewayCloseCode` passe par conversion (`(DiscordGatewayCloseCode)1001`).
+- **Si différent** : retirer le contrôle et ses tests.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
