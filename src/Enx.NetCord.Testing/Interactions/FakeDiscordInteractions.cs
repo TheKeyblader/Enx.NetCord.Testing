@@ -350,6 +350,13 @@ public sealed class FakeDiscordInteractions
                 canceled,
                 cancellationToken);
         }
+        catch (InvalidOperationException unsettled) when (unsettled is not ObjectDisposedException)
+        {
+            // The Gateway does not settle or its pump stopped. ObjectDisposedException derives from it and stays as is: nothing can be read any more.
+            throw new InvalidOperationException(
+                $"The interaction {interactionId} was created, but the Gateway did not become idle; discord.Interactions.GetResult({interactionId}) reads its outcome. {unsettled.Message}",
+                unsettled);
+        }
 
         return TakeResult(interactionId, client);
     }

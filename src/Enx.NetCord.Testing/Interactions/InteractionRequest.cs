@@ -135,7 +135,8 @@ public abstract class InteractionRequest
     /// of the exception gives the ID of the interaction. The request can be dispatched or executed again: each time creates a new interaction.
     /// </para>
     /// <para>
-    /// Do not call it from a gateway handler: blocking on it never returns, since NetCord reads nothing more meanwhile, and awaiting it suspends
+    /// Do not call it from a gateway handler, for the reasons <see cref="FakeDiscordGateway.FlushAsync"/> gives: blocking on it (<c>.Result</c>,
+    /// <c>.Wait()</c>) before the handler first suspends never returns, unless the token is canceled; awaiting it does not hang, but suspends
     /// the handler, which the dispatch in progress then no longer waits for.
     /// </para>
     /// </remarks>
@@ -143,7 +144,8 @@ public abstract class InteractionRequest
     /// <returns>The outcome of the interaction once the Gateway is idle.</returns>
     /// <exception cref="InvalidOperationException">
     /// No ready gateway client covers the shard, or the request does not match the fake's state: nothing was created. Also thrown, once the
-    /// interaction is created, when the Gateway does not settle (see <see cref="FakeDiscordGateway.FlushAsync"/>).
+    /// interaction is created, when the Gateway does not settle or has stopped (see <see cref="FakeDiscordGateway.FlushAsync"/>): the message then
+    /// gives the ID of the interaction, and the inner exception the cause.
     /// </exception>
     /// <exception cref="ObjectDisposedException">The fake is disposed, or was disposed while waiting.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>

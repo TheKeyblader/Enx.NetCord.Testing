@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
+using Enx.NetCord.Testing.Gateway;
 using Enx.NetCord.Testing.State;
 using Enx.NetCord.Testing.Tests.State;
 using NetCord;
@@ -33,6 +34,10 @@ public sealed class InteractionDispatchAsyncTests
         { "message", typeof(MessageCommandInteraction) },
         { "button", typeof(ButtonInteraction) },
         { "string menu", typeof(StringMenuInteraction) },
+        { "user menu", typeof(UserMenuInteraction) },
+        { "role menu", typeof(RoleMenuInteraction) },
+        { "mentionable menu", typeof(MentionableMenuInteraction) },
+        { "channel menu", typeof(ChannelMenuInteraction) },
         { "displayed modal", typeof(ModalInteraction) },
         { "test modal", typeof(ModalInteraction) },
     };
@@ -59,6 +64,7 @@ public sealed class InteractionDispatchAsyncTests
             Guild = Discord.Seed.Guild("Test", id: OddGuildId);
             General = Guild.TextChannel("general");
             Alice = Guild.Member("alice");
+            Mods = Guild.Role("mods");
         }
 
         public FakeDiscord Discord { get; }
@@ -69,7 +75,13 @@ public sealed class InteractionDispatchAsyncTests
 
         public ulong Alice { get; }
 
+        public ulong Mods { get; }
+
+        /// <summary>Gets the message with the button and the string menu.</summary>
         public ulong Panel { get; private set; }
+
+        /// <summary>Gets the message with the four entity menus: six rows do not fit in one message.</summary>
+        public ulong EntityPanel { get; private set; }
 
         public InteractionResult Form { get; private set; } = null!;
 
@@ -85,6 +97,14 @@ public sealed class InteractionDispatchAsyncTests
                 world.General.Id,
                 new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)]),
                 new StringMenuProperties("color", [new("Red", "red"), new("Blue", "blue")]));
+            world.EntityPanel = await ComponentInteractionTests.PanelAsync(
+                world.Discord,
+                world.Alice,
+                world.General.Id,
+                new UserMenuProperties("who"),
+                new RoleMenuProperties("role"),
+                new MentionableMenuProperties("mention"),
+                new ChannelMenuProperties("where"));
             world.Form = await world.Ping().ExecuteAsync(
                 i => i.SendResponseAsync(
                     InteractionCallback.Modal(new ModalProperties("form", "Form", [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))])),
@@ -103,6 +123,10 @@ public sealed class InteractionDispatchAsyncTests
             "message" => Discord.Interactions.MessageCommand("Quote", Alice, Panel),
             "button" => Discord.Interactions.Button("confirm", Alice, Panel),
             "string menu" => Discord.Interactions.StringMenu("color", Alice, Panel, "blue"),
+            "user menu" => Discord.Interactions.UserMenu("who", Alice, EntityPanel, Alice),
+            "role menu" => Discord.Interactions.RoleMenu("role", Alice, EntityPanel, Mods),
+            "mentionable menu" => Discord.Interactions.MentionableMenu("mention", Alice, EntityPanel, Mods),
+            "channel menu" => Discord.Interactions.ChannelMenu("where", Alice, EntityPanel, General.Id),
             "displayed modal" => Discord.Interactions.ModalSubmit(Form).WithText("name", "Alice"),
             "test modal" => Discord.Interactions.ModalSubmit("feedback", Alice, General.Id).WithText("comment", "Great bot"),
             _ => throw new ArgumentOutOfRangeException(nameof(family), family, "Unknown family."),
@@ -131,7 +155,8 @@ public sealed class InteractionDispatchAsyncTests
     [Theory, MemberData(nameof(Families))]
     [Parity("harness:gateway-dispatch"), Parity("INTERACTION_CREATE")]
     [Parity("interaction:2/chat_input"), Parity("interaction:2/user"), Parity("interaction:2/message")]
-    [Parity("interaction:3/button"), Parity("interaction:3/string_select"), Parity("interaction:4"), Parity("interaction:5")]
+    [Parity("interaction:3/button"), Parity("interaction:3/string_select"), Parity("interaction:3/user_select")]
+    [Parity("interaction:3/role_select"), Parity("interaction:3/mentionable_select"), Parity("interaction:3/channel_select"), Parity("interaction:4"), Parity("interaction:5")]
     public async Task DispatchAsync_EachFamily_IsReceivedWithThePayloadOfTheDirectPath(string family, Type expected)
     {
         await using var world = await World.CreateAsync();
@@ -436,6 +461,25 @@ public sealed class InteractionDispatchAsyncTests
         var id = ulong.Parse(received.GetProperty("id").GetString()!, System.Globalization.CultureInfo.InvariantCulture);
         Assert.Contains($"GetResult({id})", canceled.Message, StringComparison.Ordinal);
         Assert.Null(world.Discord.Interactions.GetResult(id).Callback);
+    }
+
+    [Fact, Parity("harness:gateway-dispatch")]
+    public async Task DispatchAsync_GatewayDoesNotSettle_TheMessageGivesTheCreatedInteraction()
+    {
+        await using var world = await World.CreateAsync();
+        using var connection = await IdentifyRawAsync(world.Discord, GatewayIntents.Guilds); // never read: the Gateway stays busy
+
+        var dispatch = world.Ping().DispatchAsync(Ct);
+        for (var i = 0; i <= FakeGatewayServer.MaxFactsPerFlush; i++)
+        {
+            world.General.Message("more", world.Alice); // not dispatched to this session: no GUILD_MESSAGES
+        }
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => dispatch);
+
+        var received = await ReceiveDispatchAsync(connection, "INTERACTION_CREATE");
+        Assert.Contains($"GetResult({received.GetProperty("id").GetString()})", error.Message, StringComparison.Ordinal);
+        Assert.Contains("does not settle", Assert.IsType<InvalidOperationException>(error.InnerException).Message, StringComparison.Ordinal);
     }
 
     [Fact, Parity("harness:gateway-dispatch")]

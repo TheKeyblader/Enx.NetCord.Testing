@@ -373,6 +373,10 @@ Conséquences (testées, sauf mention « non testé ») :
 - **Annulation.** Avant l'étape 4, rien n'est créé. Pendant l'attente, l'interaction existe et le bot peut encore y
   répondre : l'`OperationCanceledException` (jeton de l'appelant) nomme son ID, que seul le résultat aurait donné,
   et reprend le diagnostic de `FlushAsync`. Un jeton annulé alors que la Gateway est déjà au repos rend le résultat (non testé).
+- **Gateway qui ne se stabilise pas, ou pompe arrêtée, après le commit** : `InvalidOperationException` qui nomme aussi
+  l'ID, celle de `FlushAsync` en `InnerException`. Le premier cas est testé (plus de 10 000 faits pendant l'attente) ;
+  le second (bug du fake) passe par le même `catch`, mais `FakeDiscord` n'expose pas le `translate` qui le provoquerait.
+  Fermeture du fake pendant l'attente : `ObjectDisposedException`, non enveloppée.
 - **Handler qui se suspend** (`Task.Delay`, E/S, signal) : NetCord reprend sa lecture dès la première suspension, la
   barrière n'attend pas la suite. La photographie montre ce qui est fait à cet instant (par exemple un `defer`) ;
   `WaitForAsync(result.InteractionId, …)` attend le reste. Un handler qui n'attend que le fake est terminé.
@@ -384,8 +388,9 @@ Conséquences (testées, sauf mention « non testé ») :
 - **Même requête réutilisée** (après un refus, une exécution ou un dispatch) : nouvelle interaction à chaque appel.
 - **Session perdue entre les étapes 3 et 4** : `EnsureInteractionReceiver` rend son verrou avant le commit ;
   l'interaction existe alors sans être reçue (sauf `RESUME`) et le résultat n'a pas de réponse. Non testé (course).
-- **Appel depuis un handler : non pris en charge.** Bloquer dessus (`.Result`) ne rend jamais la main : NetCord ne lit
-  plus rien (non testé, déduit de `WebSocketClient.ReadAsync`). L'attendre (`await`) ne bloque pas, mais suspend le handler, que le dispatch englobant n'attend plus. Le
+- **Appel depuis un handler : non pris en charge.** Bloquer dessus (`.Result`, `.Wait()`) avant la
+  première suspension du handler ne rend jamais la main, sauf annulation du jeton : NetCord exécute cette partie dans sa
+  boucle de lecture et ne lit plus rien (comme `FlushAsync`, [`gateway.md`](gateway.md) ; non testé ici). L'attendre (`await`) ne bloque pas, mais suspend le handler, que le dispatch englobant n'attend plus. Le
   fake ne le refuse pas : rien dans les seams de NetCord ne dit qu'un appel vient d'un handler ; la XML doc l'interdit.
 
 ### Transport `Gateway`
@@ -499,7 +504,9 @@ d'emblée (acceptation comme refus). Contrôles, dans cet ordre ; le premier qui
 | 4 | `CallbackTypeNotAllowed` | type absent de `AllowedCallbackTypes(type d'interaction)` | 400 `50035` sur `type`, `BASE_TYPE_CHOICES` listant les types permis |
 | 5 | `UnknownChannel` | callback 4 ou 5 : salon de l'interaction absent | 404 `10003` (hypothèse, UR-041) |
 | 5 | `UnknownMessage` | callback 6 ou 7 : pas de message source (modal du test ou ouvert par une commande), ou message disparu | 404 `10008` (hypothèse) |
-| 6 | `EmptyMessage` | callback 7 qui touche au contenu, aux embeds, aux pièces ou aux composants et laisserait le message sans aucun d'eux (`WouldUpdateBeEmpty`) | 400 `50006` « Cannot send an empty message » |
+| 6 | `UnknownAttachment` | callback 7 qui veut conserver une pièce (`data.attachments[].id`) que le message n'a pas ; la première seulement (`UnknownAttachmentIndex`) | 400 `50035` sur `data.attachments.N`, `ATTACHMENT_NOT_FOUND` « Attachment data not found » (extrapolé de l'édition d'un message de salon, UR-011, 4.d) |
+| 7 | `InvalidComponents` | callback 7 : premier niveau des composants, ou champs hérités, incompatibles avec le drapeau `IS_COMPONENTS_V2` du message après la mise à jour (`MessageComponents.CheckEdited`) | 400 `50035` sous `data` ([`rest-validation.md`](rest-validation.md), « Composants des messages ») |
+| 8 | `EmptyMessage` | callback 7 qui touche au contenu, aux embeds, aux pièces ou aux composants et laisserait le message sans aucun d'eux (`WouldUpdateBeEmpty`) | 400 `50006` « Cannot send an empty message » |
 
 `AllowedCallbackTypes` : commande ⇒ 4, 5, 9, 12 ; composant ⇒ 4, 5, 6, 7, 9, 12 ; soumission de
 modal ⇒ 4, 5, 6, 7, 12 ; autocomplétion ⇒ 8 seul ; ping ⇒ 1. Le type 13 n'est permis nulle part.
@@ -517,7 +524,7 @@ Effets d'une acceptation, en un commit :
 - **6 et 7** : agissent sur `SourceMessageId` (éphémère ou non), qui devient la réponse originale
   (`ResponseMessageId`, inscrit dans `_interactionMessageIds`) ; les pièces nouvelles sont allouées
   **avant** toute écriture (l'acquittement compris) ; un 7 applique contenu, pièces conservées
-  (un ID que le message n'a pas ne garde rien, comme les deux autres éditions : hypothèse) et ajoutées,
+  (toutes connues du message : `UnknownAttachment` sinon) et ajoutées,
   **puis** les embeds envoyés, réécrits contre les pièces que le message a après la mise à jour,
   composants envoyés, `SUPPRESS_EMBEDS`, mentions, `edited_timestamp` et publie `MessageEdited` ; un 6
   ne change rien.
@@ -559,7 +566,9 @@ dans cet ordre :
 | 4 | `UnknownChannel` | followup : salon disparu, **avant** le message en attente d'un `defer` | 404 `10003` |
 | 4 | `UnknownMessage` | message qui n'est ni la réponse originale ni un followup de cette interaction, ou disparu (salon compris), ou callback sans message (8, 9, 12) | 404 `10008` (UR-043, UR-053) |
 | 5 | `FollowupLimitReached` | followup d'une interaction à clé `"1"` seule (`Owners.GuildInstall` nul) qui en a déjà créé `MaxUserInstallFollowups` (5) ; après la branche qui complète un `defer`, avant toute allocation | 400 `40094` « This interaction has hit the maximum number of follow up messages » (UR-126) |
-| 5 | `EmptyMessage` | édition qui touche au contenu, aux embeds ou aux pièces et laisserait le message sans contenu, embed, pièce ni composant (`WouldBeEmpty`) : les composants comptés sont ceux envoyés (`components` non vide, ou un sondage, ne refuse jamais ; `components: []` les retire), sinon ceux que le message garde | 400 `50006` (à confirmer, UR-091) |
+| 5 | `UnknownAttachment` | édition qui veut conserver une pièce (`attachments[].id`) que le message n'a pas ; la première seulement | 400 `50035` sur `attachments.N`, `ATTACHMENT_NOT_FOUND` « Attachment data not found » (extrapolé de l'édition d'un message de salon, UR-011, 4.d) |
+| 6 | `InvalidComponents` | édition : même contrôle que le callback 7 (`MessageComponents.CheckEdited`) | 400 `50035` ([`rest-validation.md`](rest-validation.md), « Composants des messages ») |
+| 7 | `EmptyMessage` | édition qui touche au contenu, aux embeds ou aux pièces et laisserait le message sans contenu, embed, pièce ni composant (`WouldBeEmpty`) : les composants comptés sont ceux envoyés (`components` non vide, ou un sondage, ne refuse jamais ; `components: []` les retire), sinon ceux que le message garde | 400 `50006` (à confirmer, UR-091) |
 
 - **Followup** : `wait` toujours vrai (le message est rendu quelle que soit la query) ; `thread_id`, `username` et `avatar_url` ignorés
   (hypothèse, UR-005). Premier followup après un callback 5 dont le message porte encore `LOADING` :
@@ -714,7 +723,7 @@ Aucun ne change une décision.
 | champs de `ModalSubmitRequest` autres que `WithText`/`WithValues` | renvoyés à M2-05 (« même schéma ») | `WithUsers`, `WithRoles`, `WithMentionables`, `WithChannels`, `WithFile`, `WithRadioGroup`, `WithCheckboxGroup`, `WithCheckbox` ; `ModalSubmit(opened)` exige un callback 9 accepté : à revoir (UR-090) |
 | `WithLocale` sur les types dérivés | `SlashCommandRequest`, `ModalSubmitRequest` | livré pour les deux ; les requêtes de composant rendent `InteractionRequest` (`WithLocale` de base) |
 | contrôle de composant « désactivé ou d'un autre type » (§ 1) | toujours | conforme : sur tout message (routes de salon, interactions, seed), à toute profondeur d'un message V2 |
-| contenu du callback 7 (§ 5, « contenu dépendant de l'état ») | l'ADR ne liste aucun refus pour une pièce jointe « conservée » que le message n'a pas | **non livré** : la roadmap (M2-05) demandait ce refus ; le fake **ignore** l'ID inconnu, comme les éditions par salon et par jeton (une seule règle pour les trois éditions) ; seul le message vidé est refusé (`50006`). À confirmer (UR-091) |
+| contenu du callback 7 (§ 5, « contenu dépendant de l'état ») | l'ADR ne liste aucun refus pour une pièce jointe « conservée » que le message n'a pas | refusée (`UnknownAttachment`, 400 `50035` `ATTACHMENT_NOT_FOUND`), une seule règle pour les éditions par salon (observée, UR-011, 4.d), par jeton et par callback 7 (extrapolées) |
 | Validation contre le registre (§ 1) | « sans commande visible, la commande est *ad hoc* » ; options, types, requises, choix, bornes | livrée (M2-11). « Sans commande visible » est lu au sens strict : **aucune** commande visible, tous types confondus (une commande d'un autre type rend le nom inconnu ; une commande de la guilde A invoquée dans la guilde B sans commande est *ad hoc*) : à revoir (UR-101) ; une globale enregistrée mais inutilisable dans ce contexte (`contexts`, `dm_permission`) est refusée avec un message propre plutôt que comptée comme absente (UR-102) ; ajouts hors de la liste de l'ADR : chemin de sous-commande, `channel_types`, `autocomplete` de l'option tapée, `data.guild_id` ; non appliqués : `default_member_permissions`, permissions de commandes, `nsfw` (M2-11B) : à revoir (UR-102) |
 
 ## Hypothèses et observations
@@ -744,7 +753,8 @@ Aucun ne change une décision.
 | `id` des composants générés dans l'ordre du document (parent avant enfants) | règle documentée (« generated sequentially »), ordre exact : hypothèse | à confirmer (UR-091) |
 | champs d'un composant hors schéma de réponse (ex. `ComponentType` envoyé par NetCord) non renvoyés | hypothèse (Discord reconstruit les composants) | à confirmer (UR-091) |
 | `data.id` (entier) du composant dans une interaction de composant ; `values` toujours présent pour un menu, même vide | `components/reference.mdx` (« Interaction Response Structure ») ; note * de `receiving-and-responding.mdx` | — |
-| édition (callback 7, jeton, salon) vidant le message ⇒ `50006` ; pièce « conservée » inconnue ignorée par les trois ; callback 6/7 sans message ⇒ `10008` ; `PATCH` avec `components: null` | hypothèses (une règle pour les trois éditions) | à confirmer (UR-091) |
+| édition (callback 7, jeton, salon) vidant le message ⇒ `50006` ; callback 6/7 sans message ⇒ `10008` ; `PATCH` avec `components: null` | hypothèses (une règle pour les trois éditions) | à confirmer (UR-091) |
+| pièce « conservée » que le message n'a pas ⇒ `50035` `ATTACHMENT_NOT_FOUND`, avant les composants et `50006` | observé sur l'édition d'un message de salon ; callback 7, routes à jeton et ordre : extrapolés | UR-011 (4.d) |
 | réponse 4 à un composant ou à un modal : message de type 0 | hypothèse | à confirmer (UR-091) |
 | noms des champs `With…` de `ModalSubmitRequest` ; `ModalSubmit(opened)` exige un callback 9 | décision du fake (API publique) | à revoir (UR-090) |
 | un modal affiché peut être soumis plusieurs fois | choix du fake (Discord laisse resoumettre après un échec) | — |
