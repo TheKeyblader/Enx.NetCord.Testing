@@ -84,6 +84,12 @@ public sealed class FakeDiscordServicesBuilder
     /// <see cref="GatewayClientConfiguration.Intents"/> <see langword="null"/> gets NetCord's default, without <c>MessageContent</c>. Without
     /// configuration, the harness uses NetCord's defaults, plus <c>MessageContent</c> when it has a text command service. The last call wins.
     /// </para>
+    /// <para>
+    /// The logger of the configuration receives the exception of a module (or of a precondition, a context factory or the scope) that handles an
+    /// interaction, as NetCord logs that of any handler. When the test sends the interaction with <see cref="InteractionRequest.DispatchAsync"/>
+    /// itself, that method rethrows it, or <see cref="FakeDiscordInteractions.WaitForAsync"/> when the module had suspended. An interaction no
+    /// service of the harness takes only fails <see cref="FakeDiscordServices.ExecuteAsync"/>.
+    /// </para>
     /// </remarks>
     /// <param name="configuration">The configuration of the client, or <see langword="null"/> for the defaults.</param>
     /// <returns>This builder.</returns>

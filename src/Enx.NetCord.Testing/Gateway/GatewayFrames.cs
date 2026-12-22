@@ -123,4 +123,14 @@ internal static class GatewayFrames
 /// <param name="Opcode">The opcode, <c>op</c>.</param>
 /// <param name="EventName">The event name, <c>t</c>; <see langword="null"/> except for a dispatch.</param>
 /// <param name="Sequence">The sequence number, <c>s</c>; <see langword="null"/> except for a dispatch.</param>
-internal sealed record GatewayFrame(byte[] Json, int Opcode, string? EventName, int? Sequence);
+internal sealed record GatewayFrame(byte[] Json, int Opcode, string? EventName, int? Sequence)
+{
+    /// <summary>
+    /// Gets the interaction the frame delivers, or <see langword="null"/> for any other frame, a <c>discord.Gateway.Dispatch("INTERACTION_CREATE")</c>
+    /// included (ADR 0009, amendment 09D). Retained with the frame, so a replay carries it too.
+    /// </summary>
+    public ulong? InteractionId { get; init; }
+
+    /// <summary>Gets the order of the session an interaction was dispatched to; set exactly when <see cref="InteractionId"/> is.</summary>
+    public long? SessionNumber { get; init; }
+}

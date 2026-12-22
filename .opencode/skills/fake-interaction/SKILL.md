@@ -248,8 +248,16 @@ Voies, transports, réponse initiale, routes à jeton, `InteractionResult` et at
   `FindTargetChannel(state)` (le salon visé, sans rien créer ni juger ; `null` si la cible n'existe pas) et s'ajoute à
   `Families` d'`InteractionDispatchAsyncTests`, qui prouve d'un coup la livraison, le payload et le refus sans
   création sur un mauvais shard. Tout ce qui peut échouer sans l'interaction passe **avant** le commit. Une assertion
-  dans un handler ne fait pas échouer le test (NetCord attrape l'exception) : mettre l'interaction reçue dans une file
-  et l'examiner après `DispatchAsync`. Jamais d'appel depuis un handler. Détail : `interactions.md`, « Voie Gateway ».
+  dans un handler `InteractionCreate` fait échouer le test à `DispatchAsync`, qui relance l'exception du handler (M3-08C) ;
+  après une vraie suspension, seul `WaitForAsync(id, …)` la relance, avant sa condition ; dans le handler d'un **autre**
+  event, elle reste dans le journal du client (mettre alors ce qu'il reçoit dans une file, examinée après la barrière).
+  Le résultat d'un dispatch qui lève se lit par `GetResult(id)`, ID noté par le handler. Jamais d'appel depuis un handler.
+  Détail : `interactions.md`, « Voie Gateway » et « Exceptions des handlers ».
+- **Exceptions des handlers** : les lire dans `InteractionOutcomeSnapshot.HandlerFaults`, par le `TakeResult(…, out faults)`
+  des contrôles d'interaction, et les relancer par `ThrowHandlerFaults` ; jamais dans `Rest/` ni `Gateway/`, jamais dans
+  `InteractionResult`. Tests : suspendre par un signal du test ; pour retenir un handler **sans** le suspendre (la barrière
+  l'attend alors), le bloquer (`ManualResetEventSlim.Wait(Ct)`, `World.BlockUntilAFaultIsKept`) ; un client qui se ferme
+  n'est plus attendu par la barrière, donc son exception est toujours tardive.
 - Livraison HTTP signée (Hosting, M5-02) : à implémenter ; `interactions.md`, « Voies de livraison ».
 
 ## 4. Harnais Services (`src/Enx.NetCord.Testing.Services/`)
@@ -266,8 +274,9 @@ Modèle, cycle de vie et messages : `services.md`.
   NetCord choisit son handler (inconnu ⇒ `NotFoundResult` rendu).
 - **Client connecté** (`ConnectGateway`, `AddCommands`) : une exécution lancée par un event s'inscrit dans
   l'`ExecutionJournal` par la **première instruction** du handler, avant tout `await` (sinon la Gateway peut être
-  au repos sans elle), et le handler ne laisse sortir aucune exception (NetCord l'avalerait) : l'issue est gardée,
-  relancée à la lecture. Une lecture = `FlushAsync`, la tâche de l'exécution, `FlushAsync` ; jamais de délai.
+  au repos sans elle), et l'issue y est notée avant toute sortie. Commande texte : aucune exception ne sort du handler (NetCord
+  l'avalerait), elle est relancée à la lecture. Interaction : l'exception de l'**exécution** sort, et le cœur la relance ;
+  un refus de `Route` ne sort jamais (`services.md`, « Interaction par dispatch »). Une lecture = `FlushAsync`, la tâche de l'exécution, `FlushAsync` ; jamais de délai.
 - Commandes texte : `var id = general.Message("!ping", alice)` **après** `BuildAsync`, puis
   `(await bot.WaitForCommandAsync(id, ct)).ShouldHaveSucceeded()` ; la réponse du bot se lit dans
   `discord.Recorded`. Le harnais demande `MessageContent` seulement si le test ne donne pas de configuration.

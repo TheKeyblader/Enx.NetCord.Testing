@@ -154,7 +154,7 @@ public sealed class GatewayConfigurationTests
         Assert.Equal(100, configuration.LargeThreshold);
         Assert.Same(presence, configuration.Presence);
         Assert.Equal(1, configuration.Shard!.Value.Id);
-        Assert.Same(logger, configuration.Logger);
+        Assert.IsType<FakeGatewayLogger>(configuration.Logger); // wrapped: Logger_OfTheCaller_ReceivesEveryCallUnchanged
 
         // The caller's configuration is not modified.
         Assert.Equal("gateway.discord.gg", caller.Hostname);
@@ -220,6 +220,92 @@ public sealed class GatewayConfigurationTests
         var configuration = GatewayClientFactory.CreateShardedConfiguration(harness.Context, server, new() { TotalShardCount = 4, MaxConcurrency = 2 });
 
         Assert.Equal(2, configuration.MaxConcurrency);
+    }
+
+    // ----- Logger: wrapped for the exceptions of the interaction handlers (ADR 0009, amendment 09D) --------------------
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Logger_OfTheCaller_ReceivesEveryCallUnchanged(bool sharded)
+    {
+        using var harness = new Rest.RestTestHarness();
+        var server = GatewayTestSupport.CreateServer(harness);
+        var caller = new RecordingLogger();
+        var logger = sharded
+            ? GatewayClientFactory.CreateShardedConfiguration(harness.Context, server, new() { LoggerFactory = _ => caller }).LoggerFactory!(new Shard(0, 1))!
+            : GatewayClientFactory.CreateConfiguration(harness.Context, server, new() { Logger = caller }).Logger!;
+        var state = new object();
+        var exception = new InvalidOperationException();
+        Func<object, Exception?, string> formatter = static (_, _) => throw new InvalidOperationException("The fake never formats.");
+
+        logger.Log(LogLevel.Debug, state, null, formatter);
+        logger.Log(LogLevel.Error, state, exception, formatter);
+
+        Assert.Equal([(LogLevel.Debug, state, null, formatter), (LogLevel.Error, state, exception, formatter)], caller.Calls);
+        Assert.True(logger.IsEnabled(LogLevel.Warning));
+        Assert.False(logger.IsEnabled(LogLevel.Debug));
+    }
+
+    [Fact]
+    public void Logger_NoCallerLogger_IsNeverEnabledAndAcceptsEveryCall()
+    {
+        using var harness = new Rest.RestTestHarness();
+        var server = GatewayTestSupport.CreateServer(harness);
+        var single = GatewayClientFactory.CreateConfiguration(harness.Context, server);
+        var sharded = GatewayClientFactory.CreateShardedConfiguration(harness.Context, server);
+
+        foreach (var logger in new[] { single.Logger!, sharded.LoggerFactory!(new Shard(0, 1))! })
+        {
+            Assert.False(logger.IsEnabled(LogLevel.Critical));
+            logger.Log(LogLevel.Error, "state", new InvalidOperationException(), static (_, _) => throw new InvalidOperationException());
+        }
+
+        Assert.Null(single.RestClientConfiguration!.Logger);
+        Assert.Null(sharded.LoggerFactory(null));
+    }
+
+    // NetCord gives the REST client RestClientConfiguration.Logger, otherwise the logger of the client when it is an IRestLogger too.
+    [Fact]
+    public void RestLogger_OfTheCaller_IsTheOneNetCordWouldUse()
+    {
+        using var harness = new Rest.RestTestHarness();
+        var server = GatewayTestSupport.CreateServer(harness);
+        var (both, rest, gatewayOnly) = (new ConsoleLogger(), new ConsoleLogger(), new RecordingLogger());
+
+        Assert.Same(both, RestLoggerOf(new() { Logger = both }));
+        Assert.Same(both, RestLoggerOf(new() { Logger = both, RestClientConfiguration = new() { Version = ApiVersion.V10 } }));
+        Assert.Same(rest, RestLoggerOf(new() { Logger = both, RestClientConfiguration = new() { Logger = rest } }));
+        Assert.Null(RestLoggerOf(new() { Logger = gatewayOnly }));
+
+        // Sharded: NetCord asks the factory, without a shard, for the logger of the REST client. It gets the caller's, as is.
+        var asked = new List<int?>();
+        var sharded = GatewayClientFactory.CreateShardedConfiguration(harness.Context, server, new()
+        {
+            LoggerFactory = shard =>
+            {
+                asked.Add(shard?.Id);
+                return both;
+            },
+        });
+        Assert.Empty(asked);
+        Assert.Null(sharded.RestClientConfiguration!.Logger);
+        Assert.Same(both, sharded.LoggerFactory!(null));
+        Assert.IsType<FakeGatewayLogger>(sharded.LoggerFactory(new Shard(1, 2)));
+        Assert.Equal([null, 1], asked);
+
+        IRestLogger? RestLoggerOf(GatewayClientConfiguration caller)
+            => GatewayClientFactory.CreateConfiguration(harness.Context, server, caller).RestClientConfiguration!.Logger;
+    }
+
+    private sealed class RecordingLogger : IGatewayLogger
+    {
+        public List<(LogLevel Level, object? State, Exception? Exception, object Formatter)> Calls { get; } = [];
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
+
+        public void Log<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Calls.Add((logLevel, state, exception, formatter));
     }
 
     [Fact]

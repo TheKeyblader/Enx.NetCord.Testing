@@ -30,6 +30,12 @@ internal sealed record GatewayDispatch(string EventName, ulong? GuildId, ReadOnl
     /// </summary>
     public bool IgnoresMembership { get; init; }
 
+    /// <summary>
+    /// Gets the interaction the dispatch delivers (<c>INTERACTION_CREATE</c> of a created interaction), or <see langword="null"/>: its frame carries
+    /// it, so that the exception of a handler is attributed to it (ADR 0009, amendment 09D). Set by the translation, never read from <c>d</c>.
+    /// </summary>
+    public ulong? InteractionId { get; init; }
+
     /// <summary>Creates a dispatch whose <c>d</c> depends on the receiving session.</summary>
     /// <param name="eventName">The event name.</param>
     /// <param name="guildId">The guild of the event, or <see langword="null"/>.</param>

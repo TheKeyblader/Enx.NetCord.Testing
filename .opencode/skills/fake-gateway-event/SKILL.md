@@ -44,6 +44,10 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
 - **Event adressé à l'application**, pas aux membres de la guilde (`INTERACTION_CREATE`) : garde `GuildId` pour le
   shard et pose `IgnoresMembership = true` ; sans cela, le filtre d'adhésion l'écarte dans une guilde sans le bot.
   À réserver à un event dont une source (docs, ADR) dit qu'il arrive hors des guildes du bot.
+- **Exception d'un handler** (`gateway.md`, « Marque de flot » et « Journal du client ») : seule la traduction d'une
+  interaction pose `GatewayDispatch.InteractionId`, que la frame porte jusqu'au handler ; n'attribue jamais rien d'après le
+  JSON, le nom de l'event ou `connection.Session` (nulle dès qu'un close est en file). `FakeWebSocketConnection.ReceiveAsync`
+  reste **non `async`** et pose la marque en premier : une méthode `async` la perdrait en sortant.
 - **Nouveau fait lié à un salon** : ajoute-le à `IsBotAbsentChannelFactUnderLock`
   (`State/FakeDiscordState.GatewayContext.cs`), sinon un salon privé sans le bot (`ChannelEntity.BotAbsent`) le dispatche
   au bot : sans guilde, il échappe au filtre d'adhésion. Exceptions : l'interaction et un message éphémère
@@ -232,6 +236,11 @@ Pièges et conventions de test :
 - **Interaction par la Gateway** : dans un test de `Gateway/`,
   `discord.Interactions.Materialize(request, InteractionDelivery.Gateway)` committe et rend la création et le payload
   attendu, à comparer au `d` de la frame ; `ExecuteAsync` (voie directe) ne dispatche rien.
+- **Handler qui lève** : l'exception d'un handler d'interaction se lit dans
+  `discord.State.GetInteractionOutcome(id, out var changed)!.HandlerFaults` ; si le handler s'est suspendu, attendre `changed` et
+  relire (`InteractionHandlerFaultTests.WaitForFaultsAsync`). Celle d'un autre event ne va qu'au journal de l'appelant
+  (`Logger`), qui reçoit aussi les erreurs de NetCord lui-même (reconnexion impossible après `DisposeAsync`) : filtrer par type
+  avant de compter.
 
 ## 5. Parité
 

@@ -207,8 +207,8 @@ l'`IExecutionResult` ; le résultat est `new ServiceExecutionResult(execution, i
 | aucun service pour ce type d'interaction | — | — | `InvalidOperationException` |
 | requête incohérente avec l'état | — | — | `InvalidOperationException` du cœur, aucun service appelé |
 
-- Exécution directe : la relance a lieu **dans** le handler du cœur, qui la propage (harnais connecté : à la
-  lecture de l'issue) ; l'`InteractionResult` d'une exécution qui lève n'est donc pas rendu (le test qui
+- Exécution directe : la relance a lieu **dans** le handler du cœur, qui la propage (harnais connecté :
+  « Interaction par dispatch ») ; l'`InteractionResult` d'une exécution qui lève n'est donc pas rendu (le test qui
   veut les deux compose avec `request.ExecuteAsync`).
 - **Un `IFailResult` est rendu, pas traité** : aucun message d'échec n'est envoyé (rôle du *result
   handler* de `NetCord.Hosting.Services`, M5). Le test le vérifie avec `ShouldHaveSucceeded` /
@@ -357,11 +357,12 @@ La remarque de `ServiceExecutionResult.Execution` renvoie à `ShouldHaveSucceede
 
 - [`docs/parity/interactions.md`](../parity/interactions.md), ligne `services:execution-result` : statut
   inchangé (✅ / ✅), note complétée (M2-14E) ; aucune ligne nouvelle.
-- **Sample** (M2-T-01C, livré) : chaque test de `samples/SampleBot.Tests` qui inspecte la réponse se juge
-  d'abord par `result.ShouldHaveSucceeded()` et enchaîne les assertions de l'amendement 12B sur
-  l'`InteractionResult` rendu ; aucun ne lit `result.Execution` ni `IFailResult` (seul `SampleBotHarness`
-  importe un espace de noms `NetCord.Services.*`, pour construire les services).
-  Détail dans « Tests », paragraphe « Sample ».
+- **Sample** (M2-T-01C, M3-T-02) : chaque test de `samples/SampleBot.Tests` qui inspecte le résultat du harnais se
+  juge d'abord par `ShouldHaveSucceeded()` ou `ShouldHaveFailed()` ; pour une interaction, les assertions de
+  l'amendement 12B s'enchaînent sur l'`InteractionResult` rendu. Aucun ne lit `result.Execution` ni `IFailResult`.
+  Hors `Guides/`, `SampleBotHarness` importe les espaces de noms `NetCord.Services.*` pour construire les services, et
+  `TextCommandTests` importe `NetCord.Services` pour nommer les échecs attendus (`NotFoundResult`,
+  `MissingPermissionsResult`). Détail dans « Tests », paragraphe « Sample ».
 
 ## Client connecté
 
@@ -459,9 +460,23 @@ ligne `Interaction:` ; la note cite `WaitForCommandAsync` ; `ShouldHaveSucceeded
 Harnais connecté : `ExecuteAsync` (`FakeDiscordServices.DispatchAsync`) compose `request.DispatchAsync(ct)`
 ([`interactions.md`](interactions.md), « Voie Gateway »).
 
-- `OnInteractionCreateAsync` inscrit l'exécution par `interaction.Id` (première instruction), puis appelle
-  `RunAsync`, le même que l'exécution directe (routage, scope, service). `Threw` pour un `IExceptionResult` et
-  pour « No service of the harness receives… ».
+- `OnInteractionCreateAsync` inscrit l'exécution par `interaction.Id` (première instruction), puis appelle `Route` et
+  `RunAsync(execute, interaction)`, les mêmes que l'exécution directe (routage ; scope, service). Deux échecs, distingués par
+  le lieu où ils naissent, jamais par leur message ([amendement 09D de l'ADR 0009](../adr/0009-gateway-fake.md), point 5) :
+  - ce que `Route` lève (« No service of the harness receives… », pas de contexte d'autocomplétion) devient `Threw` et **ne
+    sort pas** du handler : une interaction destinée à un autre client du test n'échoue pas parce que le harnais ne la sert
+    pas. Seul `bot.ExecuteAsync` le relance ;
+  - ce que l'exécution lève (`IExceptionResult` : module, précondition ; fabrique de contexte, scope) devient `Threw`, **puis
+    sort** du handler : NetCord le journalise au niveau `Error` dans le journal de la configuration de `ConnectGateway`, et le
+    cœur le garde avec l'interaction comme celui de tout handler ([`interactions.md`](interactions.md), « Exceptions des
+    handlers »).
+- **Une seule relance par appel** : `bot.ExecuteAsync` ne lit son journal que si `DispatchAsync` n'a pas levé.
+
+  | Appel du test | Exécution qui lève avant toute suspension | Exécution qui lève après s'être suspendue |
+  | --- | --- | --- |
+  | `bot.ExecuteAsync(request)` | relancée par le `request.DispatchAsync` qu'il compose ; l'entrée du journal reste, non lue | relancée par la lecture du journal (`WaitForOutcomeAsync`) ; elle reste gardée avec l'interaction, un `WaitForAsync` sur son ID la relancerait |
+  | `request.DispatchAsync(ct)` | relancée par `DispatchAsync` | photographie rendue ; relancée par `WaitForAsync(id, …)` |
+
 - Au retour de `DispatchAsync` : entrée absente (interaction partie au shard d'un autre client) ⇒
   `InvalidOperationException` « INTERACTION_CREATE for interaction {id} did not reach the harness's gateway
   client. » ; sinon `WaitForOutcomeAsync`, entrée retirée, relance ou `ServiceExecutionResult`. La photographie
@@ -477,11 +492,16 @@ Harnais connecté : `ExecuteAsync` (`FakeDiscordServices.DispatchAsync`) compose
   canceled; the interaction exists and its module may still be running. ». L'entrée reste, l'issue n'est pas
   lue ; la suite se lit par `GetResult(id)` ou `WaitForAsync`.
 - **Autre client prêt sur le même shard** : il reçoit aussi l'interaction. S'il répond le premier, le module du
-  harnais reçoit `40060`, relancé comme toute exception du module et gardé dans `RejectedCallbacks`.
+  harnais reçoit `40060`, relancé comme toute exception du module et gardé dans `RejectedCallbacks`. Si un de ses
+  handlers lève, `bot.ExecuteAsync` ne relance que ce qui est gardé **avant le repos** de la Gateway :
+  - il lève tout de suite : son exception sort de `bot.ExecuteAsync`, en `AggregateException` (ordre des sessions) si le
+    module a aussi levé avant le repos. Un module encore suspendu n'est **pas attendu** ; ce qu'il lève ensuite n'est pas
+    relancé par cet appel, mais gardé avec l'interaction, à côté de l'exception de l'autre client ;
+  - il lève après s'être suspendu : `bot.ExecuteAsync` n'en dit rien, seul `WaitForAsync` sur l'ID de l'interaction le signale.
 - **Appel depuis un handler Gateway** : non pris en charge, pour `ExecuteAsync` comme pour
   `WaitForCommandAsync` (XML docs), comme `DispatchAsync` et `FlushAsync`.
 - Une interaction que le test dispatche lui-même atteint aussi le handler du harnais ; son issue reste dans le
-  journal, son exception n'est relancée nulle part.
+  journal, son exception suit la seconde ligne du tableau.
 
 ## Limites assumées
 
@@ -521,7 +541,8 @@ annulation, message rejoué par un `RESUME` exécuté une seule fois, garde de l
 fabrique, builder, libération), `ConnectedHarnessTests` (connexion et configuration, ordre
 connexion/enregistrement, close 1000 lu dans le journal des frames, familles d'interactions par dispatch,
 cache, relances, module suspendu, annulation, second client qui répond le premier, interaction partie au
-shard d'un autre client) et `TextCommandResultAssertionsTests` ; leurs modules, `TestGate` et
+shard d'un autre client ; les quatre cas du tableau des relances, par origine de l'exception, refus de routage muet,
+second client qui lève) et `TextCommandResultAssertionsTests` ; leurs modules, `TestGate` et
 `GateServiceProvider` sont dans `TextCommandTestModules.cs`.
 
 Les autres tests de `Services/` gardent leurs `Assert.Is…` : ils prouvent le contrat du harnais lui-même.
@@ -529,9 +550,15 @@ Modules et providers de test dans `ServicesTestModules.cs` (un provider écrit �
 assertions : `AssertionModule` — `verbose`, `mute`, `retry` —, `ReasonPreconditionAttribute`,
 `ThrowingComponentTypeReader` et `TallyButtonModule`).
 
-Sample (M2-T-01, M2-T-01C) : `samples/SampleBot.Tests`. `SampleBotHarness` compose `discord.Services()`,
+Sample (M2-T-01, M2-T-01C, M3-T-02) : `samples/SampleBot.Tests`. `SampleBotHarness` compose `discord.Services()`,
 `AddApplicationCommands`, `AddComponentInteractions` (bouton, modal) et `BuildAsync`, qui fait le `PUT` des
-commandes. Chaque test qui inspecte la réponse se juge d'abord par `result.ShouldHaveSucceeded()` (amendement 12C),
+commandes. Deux entrées : `CreateAsync()`, sans connexion Gateway, pour les interactions ;
+`CreateWithTextCommandsAsync(IDice dice)`, qui y ajoute `UseServices` (un `ServiceProvider` avec le dé du test,
+libéré par le harnais du sample), `ConnectGateway(new() { Intents = BotSettings.Intents })` et
+`AddCommands(textCommands, BotSettings.Prefix)`. `BotSettings` porte le préfixe et les intents
+(`AllNonPrivileged | MessageContent`) que `Program.cs` et les tests partagent.
+
+Un test d'interaction qui inspecte la réponse se juge d'abord par `result.ShouldHaveSucceeded()` (amendement 12C),
 qui rend l'`InteractionResult` sur lequel s'enchaînent les assertions de l'amendement 12B
 (`ShouldHaveRespondedWithMessage`, `ShouldHaveResponded`, `ShouldHaveShownModal`) ; le journal se vérifie
 par `Recorded.ShouldHaveRequestedOnce` / `ShouldNotHaveRequested`. Tests : `CommandTests` (`/ping`,
@@ -543,6 +570,14 @@ par `Recorded.ShouldHaveRequestedOnce` / `ShouldNotHaveRequested`. Tests : `Comm
 `bot.ExecuteAsync` pour un nom mal tapé (le message liste les commandes enregistrées), une option requise
 absente et une option du mauvais type (le message nomme la méthode `With…` à utiliser), et
 `ShouldNotHaveRequested` de la route de callback : la requête n'a jamais atteint le bot.
+
+`TextCommandTests` couvre `TextCommandModule` (`!roll [sides]`, avec `IDice` injecté ; `!say`, réservé à
+`ManageMessages`, sans mention notifiée) : `harness.SendMessage(auteur, texte)` puis
+`Bot.WaitForCommandAsync(message, Ct)`. Un succès se juge par `ShouldHaveSucceeded()`, et la réponse, qui est un message
+ordinaire, se lit dans le journal (`ShouldHaveRequestedOnce` sur `POST /channels/{id}/messages`, contenu et
+`message_reference`). Échecs : `ShouldHaveFailed()` (nombre illisible), `ShouldHaveFailed<NotFoundResult>()`,
+`ShouldHaveFailed<MissingPermissionsResult>()`, chacun sans message envoyé ; un message sans le préfixe ⇒
+`InvalidOperationException` de `WaitForCommandAsync`.
 
 ## Hypothèses
 

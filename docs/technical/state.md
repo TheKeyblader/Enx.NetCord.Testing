@@ -190,7 +190,7 @@ dans [`gateway.md`](gateway.md) ; ce qui suit est le côté état.
 
 ## Interactions dans l'état
 
-Décision : [ADR 0007](../adr/0007-interaction-model.md), § 6, et amendements 07B et 07C. Requêtes,
+Décision : [ADR 0007](../adr/0007-interaction-model.md), § 6, et amendements 07B et 07C ; amendement 09D de l'ADR 0009. Requêtes,
 payload, voies, routes et `InteractionResult` : [`interactions.md`](interactions.md), qui décrit aussi
 l'ordre des refus de la réponse initiale et des routes à jeton ; ce fichier ne répète que le modèle.
 Fichiers : `State/Interactions.cs`, `State/ComponentInteractions.cs`, `State/MessageComponents.cs`,
@@ -208,7 +208,7 @@ Fichiers : `State/Interactions.cs`, `State/ComponentInteractions.cs`, `State/Mes
 - Champs : `Snapshot` (immuable, voir plus bas), `Options` (les feuilles, IDs de pièces jointes
   attribués), `Attachments`, `Callback` (la réponse initiale acceptée, `null` tant que l'interaction
   n'est pas acquittée), `ResponseMessageId`, `FollowupIds`, `Modal` (callback 9), `Choices` (callback
-  8), `RefusedAttempts`.
+  8), `RefusedAttempts`, `HandlerFaults`.
   - `ResponseMessageId` : le message d'un callback 4 ou 5 ; le message du composant pour 6 et 7.
   - `FollowupIds` : dans l'ordre de création. Un ID reste quand son message disparaît (seul ou avec son
     salon) et ne désigne alors plus rien ; la photographie ne liste que les followups encore présents.
@@ -451,6 +451,22 @@ C'est une **observation**, pas un état : aucun handler de `Rest/` ni la Gateway
 décide d'aucune règle, son ajout ne publie aucun `StateChange` et ne prend aucune borne, mais elle réveille
 les attentes. La garde `Architecture/RefusalObservationTests` vérifie qu'aucun handler ne la lit.
 
+### Exceptions des handlers
+
+Décision : [amendement 09D de l'ADR 0009](../adr/0009-gateway-fake.md#amendement-09d--lexception-dun-handler-dinteraction-signalée-au-test).
+`InteractionEntity.HandlerFaults` garde, dans l'ordre d'arrivée, les
+`InteractionHandlerFault(long SessionNumber, ExceptionDispatchInfo Exception)` : l'exception d'un handler d'un client
+connecté pendant qu'il traitait cette interaction, et le numéro de la session Gateway qui la lui a livrée.
+
+- **`RecordInteractionHandlerFault(interactionId, sessionNumber, exception)`** capture l'exception, l'ajoute sous le verrou et
+  lève le signal. Une interaction inconnue est ignorée ; la méthode ne lève jamais, car le journal d'un client l'appelle.
+  Seul appelant : `FakeGatewayLogger`, qui décide de l'attribution et écarte un fake fermé (l'état n'a pas cette notion ;
+  [`gateway.md`](gateway.md), « Journal du client »).
+- **Une observation**, comme les refus gardés : aucun `StateChange`, aucune borne, aucune règle n'en dépend. Ni `Rest/` ni
+  `Gateway/` ne la lit (même garde, `RefusalObservationTests`).
+- **Lecture** : `InteractionOutcomeSnapshot.HandlerFaults`, dans la photographie de `GetInteractionOutcome`, donc sous le même
+  verrou que le signal qu'elle arme. Elle n'entre pas dans `InteractionResult`.
+
 **Routes à jeton.** `ResolveInteractionTokenUnderLock(webhookId, token, now, out interaction)` rend
 le refus (`UnknownWebhook`, `InvalidToken` pour un jeton jamais émis ou expiré, `NotAcknowledged`) ou
 l'interaction. Ordre, table et réponses : [`interactions.md`](interactions.md), « Routes à jeton ».
@@ -468,7 +484,7 @@ sous le verrou n'exécute jamais le code d'un waiter.
   photographie, sous le même verrou : un commit postérieur n'est jamais manqué, et le waiter qui voit
   `changed` complété reprend le verrou pour sa photographie suivante, qui est un commit entier. La
   photographie (`InteractionOutcomeSnapshot`) réunit l'interaction, `Callback`, la réponse originale
-  (éphémère comprise), les followups existants, `Modal`, `Choices` et les refus, en une prise de verrou.
+  (éphémère comprise), les followups existants, `Modal`, `Choices`, les refus et les exceptions des handlers, en une prise de verrou.
   `GetInteractionOutcome(interactionId)` ne garde pas le signal.
 - Un signal par fake réveille aussi pour une autre interaction ; la condition d'un waiter est
   réévaluée au moins à chaque changement de la sienne.

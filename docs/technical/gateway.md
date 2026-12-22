@@ -32,16 +32,18 @@
 | `FakeWebSocketConnectionProvider`, `ExpectedReconnect` | `FakeWebSocketConnectionProvider.cs` | un par client (un par shard) ; la reconnexion que NetCord doit, début et fin de sa tentative |
 | `FakeWebSocketConnection`, `ClientEnd` | `FakeWebSocketConnection.cs` | une tentative de NetCord : file sortante, lecture en attente, close ; la façon dont le client l'a quittée (`Closed`, `Aborted`, `Disposed`) |
 | `FakeGatewaySession` | `FakeGatewaySession.cs` | identifiant, shard, intents, borne, séquence, dispatchs conservés, connexion liée |
-| `GatewayFrames`, `GatewayFrame`, `GatewayPayloads` | `GatewayFrames.cs`, `GatewayPayloads.cs` | enveloppe `{t, s, op, d}` sérialisée une fois (`GatewayFrame` : octets, `Opcode`, `EventName`, `Sequence`), `HelloPayload`, `ReadyPayload`, `GatewayJsonContext` |
+| `GatewayFrames`, `GatewayFrame`, `GatewayPayloads` | `GatewayFrames.cs`, `GatewayPayloads.cs` | enveloppe `{t, s, op, d}` sérialisée une fois (`GatewayFrame` : octets, `Opcode`, `EventName`, `Sequence` ; `InteractionId` et `SessionNumber` d'une interaction, « Marque de flot »), `HelloPayload`, `ReadyPayload`, `GatewayJsonContext` |
 | `GatewayFrameJournal`, `GatewayFrameEntry`, `GatewayFrameRedaction` | `../Recording/`, fichiers du même nom | journal interne des frames, son entrée, masquage du jeton (« Journal des frames ») |
 | `GatewayCloseCodes`, `DiscordGatewayCloseCode` | fichiers du même nom | libellés, destin de la session, reconnexion de NetCord ; énumération publique |
 | `GatewayIntentRules` | `GatewayIntentRules.cs` | bits documentés et privilégiés |
 | `EventIntents` | `EventIntents.cs` | intents requis par event, selon que le dispatch a une guilde et qu'il concerne le bot lui-même (`RequiredFor(nom, inGuild, concernsCurrentUser)`, `Allows(dispatch, intents)`) ; toute la liste des docs, events non encore produits compris |
 | `GatewayClientFactory` | `GatewayClientFactory.cs` | configurations de client, shardé ou non |
+| `GatewayFlow`, `GatewayFlowMark` | `GatewayFlow.cs` | la frame que traite le flot d'exécution courant (`AsyncLocal`) : connexion, numéro de session, interaction (« Marque de flot ») |
+| `FakeGatewayLogger` | `FakeGatewayLogger.cs` | journal d'un client ou d'un shard : transmet tout à celui de l'appelant, garde l'exception d'un handler avec son interaction (« Journal du client ») |
 | `GatewayRoutes` | `../Rest/Routes/Gateway/GatewayRoutes.cs` | `GET /gateway`, `GET /gateway/bot` (« Sharding ») ; DTO dans `../Serialization/GatewayResponses.cs` |
 | `ImmediateReconnectStrategy`, `TimeProviderLatencyTimer` | fichiers du même nom | seams de temps ; la première prévient aussi le provider de la fin d'une reconnexion |
 | `GatewayDispatches` | `Dispatch/GatewayDispatches.cs` | traduction fait → dispatchs (`Translate(fait, botId)`, fonction pure du fait et de l'ID du bot) |
-| `GatewayDispatch`, `GatewaySessionShape` | `Dispatch/GatewayDispatch.cs` | un dispatch (nom, guilde, `d` commun ou mis en forme par session, `ConcernsCurrentUser`, `IgnoresMembership`) ; paramètres de session qui changent `d` |
+| `GatewayDispatch`, `GatewaySessionShape` | `Dispatch/GatewayDispatch.cs` | un dispatch (nom, guilde, `d` commun ou mis en forme par session, `ConcernsCurrentUser`, `IgnoresMembership`, `InteractionId`) ; paramètres de session qui changent `d` |
 | `GuildDispatches` | `Dispatch/GuildDispatches.cs` | `GUILD_CREATE` d'une `GuildProjection` (`GuildCreateOf`, `WriteGuildCreate`, `MembersFor`), `GUILD_UPDATE` (`GuildUpdateOf`), `GUILD_DELETE` (`GuildDeleteOf`) |
 | `GuildMembersRequest`, `VoiceStateRequest`, `PresenceUpdateRequest` | `GatewayClientMessages.cs` | lecture du `d` d'un op 8, 4 et 3 (« Commandes du client identifié ») ; `TryGetSnowflake`, `TryGetFlag`, `TryGetValue` |
 | `MemberDispatches` | `Dispatch/MemberDispatches.cs` | `GUILD_MEMBER_ADD`/`_UPDATE`/`_REMOVE` ; `GUILD_MEMBERS_CHUNK` (`ChunksOf`) |
@@ -131,6 +133,30 @@ usage unique.
   que personne n'observe, s'arrête sur `ObjectDisposedException`). Le test
   `Dispose_ConnectedClientWithoutCloseAsync_NeitherReconnectsNorBlocksTheBarrier`
   (`GatewayHandshakeTests`) échouerait si NetCord changeait cet ordre.
+
+### Marque de flot
+
+Décision : [amendement 09D](../adr/0009-gateway-fake.md#amendement-09d--lexception-dun-handler-dinteraction-signalée-au-test).
+NetCord lit une frame et exécute ses handlers dans un même flot (`WebSocketClient.ReadAsync` appelle
+`HandleMessageReceived` après `ReceiveAsync`) : une valeur `AsyncLocal` posée par la lecture suit les handlers, même
+suspendus, jusqu'à la journalisation de leur échec. Elle dit de quelle interaction vient une exception.
+
+- **Origine, portée par la frame.** `InteractionDispatches.CreateOf` pose `GatewayDispatch.InteractionId` ;
+  `ProcessFactUnderLock` est seul à le passer à `DispatchUnderLock`, qui écrit `GatewayFrame.InteractionId` et
+  `SessionNumber` (`FakeGatewaySession.Number`). Les deux sont nuls pour toute autre frame, un
+  `Dispatch("INTERACTION_CREATE", …)` du test compris : le JSON n'est jamais analysé. La frame conservée les garde, donc
+  un rejeu aussi : le handler s'exécute alors deux fois, et lève deux fois.
+- **Pose.** `FakeWebSocketConnection.ReceiveAsync` appelle `GatewayFlow.Begin(this)` en première instruction, à chaque
+  appel, même s'il lève ensuite : la marque de la frame précédente ne survit pas dans la boucle de lecture, seulement
+  dans les handlers qu'elle a lancés. La méthode doit rester **non asynchrone** : une méthode `async` rend sa valeur
+  `AsyncLocal` à l'appelant en sortant.
+- **Remplissage.** `TakeUnderLock` recopie l'origine de la frame dans la marque du lecteur (`GatewayFlowMark.Fill`) avec le
+  **dernier** fragment d'une frame texte, celui dont le flot exécute les handlers ; rien pour un fragment intermédiaire
+  ni pour un close. Une lecture en attente garde sa marque (`_pendingMark`), remplie par `EnqueueUnderLock` avant
+  `TrySetResult`. L'origine n'est jamais lue sur la connexion : elle n'a plus de session dès qu'un close est mis en file,
+  alors que des frames restent à lire devant lui.
+- **Lecture** : `GatewayFlow.Current`, sans verrou ; une marque ne change plus une fois sa lecture terminée. Seul
+  `FakeGatewayLogger` la lit (« Journal du client »).
 
 ## Sessions
 
@@ -890,9 +916,10 @@ n'est pas modifiée.
 | Propriété | Règle |
 | --- | --- |
 | `WebSocketConnectionProvider`, `Compression` (`UncompressedGatewayCompression`), `Hostname` | toujours ceux du fake (provider neuf par client, par shard pour un client shardé) |
-| `RestClientConfiguration` | `Hostname`, handler et `NoWaitRateLimitManager` neufs du fake ; `Version`, `DefaultRequestProperties`, `Logger` de l'appelant |
+| `RestClientConfiguration` | `Hostname`, handler et `NoWaitRateLimitManager` neufs du fake ; `Version`, `DefaultRequestProperties` de l'appelant ; `Logger` : le sien, sinon (client simple) le `Logger` du client s'il est aussi un `IRestLogger` |
+| `Logger` | `FakeGatewayLogger` autour de celui de l'appelant (nul admis), voir « Journal du client » |
 | `ReconnectStrategy`, `RateLimiterProvider`, `LatencyTimer` | ceux de l'appelant, sinon `ImmediateReconnectStrategy`, `NullRateLimiterProvider.Instance`, `TimeProviderLatencyTimer` |
-| `DefaultMessageProperties`, `Version`, `CacheProvider`, `Intents`, `ConnectionProperties`, `LargeThreshold`, `Presence`, `Shard`, `Logger` | ceux de l'appelant |
+| `DefaultMessageProperties`, `Version`, `CacheProvider`, `Intents`, `ConnectionProperties`, `LargeThreshold`, `Presence`, `Shard` | ceux de l'appelant |
 
 Client shardé : mêmes règles par fabrique. `TotalShardCount` : celui de l'appelant ; sinon 1 si
 `ShardRange` est absent (NetCord n'appelle pas `GET /gateway/bot` : amendement 09C, point 15) ; sinon
@@ -906,6 +933,33 @@ NetCord à la liste connue.
 Propriété : l'appelant possède le client (`using`) et le libère avant le fake. `FakeDiscord.DisposeAsync`
 appelle `FakeGatewayServer.Close()` : connexions coupées sans close, sessions terminées, barrières
 en attente échouées en `ObjectDisposedException`, abonnement libéré hors de `Gate` ; idempotent.
+
+### Journal du client
+
+NetCord attrape l'exception d'un handler et l'écrit dans le journal du client, au niveau `Error` : c'est le seul endroit
+où le fake peut la voir. `FakeGatewayLogger(inner, context, provider)`, un par client ou par shard :
+
+- **`Log`** transmet l'appel **tel quel** au journal de l'appelant, d'abord, puis observe, même si ce journal lève (NetCord
+  avale ce qu'il lève). Le fake n'appelle jamais `formatter` et ne lit ni `TState` ni le nom de l'event.
+- **Retenu** : exception non nulle, niveau `Error` ou plus, flot marqué d'une interaction, connexion du **même provider**
+  (l'erreur d'un autre client, journalisée dans le flot du handler, n'est pas celle de l'interaction), fake ouvert
+  (`RestPipelineContext.Interceptions.IsClosed`). Alors `State.RecordInteractionHandlerFault(interaction, session, exception)`
+  ([`state.md`](state.md), « Exceptions des handlers »). L'exception d'un handler `Close` que le handler de l'interaction
+  déclenche par `client.CloseAsync()` est donc retenue ; celle d'un handler né d'une autre frame ne l'est pas.
+- **`IsEnabled`** : celui du journal de l'appelant, `false` sans lui (NetCord ne le consulte pas).
+- **Journal REST.** Sans `RestClientConfiguration.Logger`, NetCord prend le `Logger` du client s'il est un `IRestLogger`,
+  ce que l'enveloppe masquerait. Client simple : `CreateRestConfiguration` fait ce repli sur le journal de l'appelant.
+  Client shardé : NetCord appelle `LoggerFactory(null)` pour ce seul usage, et reçoit le journal de l'appelant **nu** ; la
+  fabrique de l'appelant est appelée autant de fois que sans le fake. Avec un shard, le provider de ce shard est déjà créé
+  (même ordre que pour la stratégie de reconnexion, « Connexion en mémoire »).
+- **Ordre des échecs.** NetCord attend les tâches des handlers d'un client dans l'ordre d'inscription : l'échec du second
+  n'est journalisé qu'après la fin du premier.
+- **Garde `PAR-SEAM-04`** : `InteractionHandlerFaultTests.HandlerThrows_AfterARealSuspension_NetCordLogsItInTheFlowOfItsFrame`
+  échoue si NetCord ne journalise plus dans le flot de la frame. Non vus : un travail lancé sans être attendu, un flot coupé
+  par `ExecutionContext.SuppressFlow()`.
+
+`DispatchAsync` relance ces exceptions, `WaitForAsync` les tardives : [`interactions.md`](interactions.md), « Exceptions des
+handlers ».
 
 ## Écarts entre le code et l'ADR 0009
 
@@ -1091,7 +1145,9 @@ session transférée ; refus ; barrière quand le client ferme au lieu de se rec
 avec les faits, appel depuis un handler, rejeu, `d` illisible, refus), `GatewayReconnectBarrierTests`
 (client fermé, abandonné ou libéré dans un handler de la coupure, un shard sur trois, fermeture juste après une commande,
 reconnexions en série et imbriquées, `BeginReconnect`/`EndReconnect` pas à pas, stratégie de l'appelant), `GatewayPumpTests`, `GatewayPumpFailureTests`,
-`GatewayBarrierTests`, `GatewayConfigurationTests` (garde de dérive), `GatewayOptionsTests`,
+`GatewayBarrierTests`, `GatewayConfigurationTests` (garde de dérive ; journal de l'appelant : appels transmis, journal REST),
+`InteractionHandlerFaultTests` (exception d'un handler gardée avec son interaction : suspension, deux clients, shards, close en
+file, rejeu, handler `Close`, autre event, `Dispatch`, sans journal, fake fermé ; marque de flot), `GatewayOptionsTests`,
 `CreateGatewayClientTests`, `ShardedGatewayClientTests` (`READY` par shard, un dispatch par domaine sur trois
 shards, `num_shards` différents en même temps, deux sessions sur un shard, `ShardRange`, aucun
 `GET /gateway/bot` ; les routes : `../Rest/Gateway/GatewayRoutesTests`), `GuildCreateTests` (initiaux, forme brute

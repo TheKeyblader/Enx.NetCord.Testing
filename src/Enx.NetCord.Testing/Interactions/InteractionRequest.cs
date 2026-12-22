@@ -124,13 +124,23 @@ public abstract class InteractionRequest
     /// A client of the fake must be ready on the shard of the interaction's guild (shard 0 in any DM or group DM): create it with
     /// <see cref="FakeDiscord.CreateGatewayClient"/>, call <c>StartAsync</c>, then await <c>discord.Gateway.WaitForReadyAsync(client)</c>. No
     /// intent is needed. Every ready session of that shard receives the interaction; its <c>InteractionCreate</c> handlers then run as in
-    /// production, and the first accepted response wins.
+    /// production, and the first accepted response wins. The others are refused (<c>40060</c>): a handler that does not catch that
+    /// <see cref="global::NetCord.Rest.RestException"/> throws it, so this method rethrows it instead of returning the outcome.
     /// </para>
     /// <para>
     /// The wait is the one of <see cref="FakeDiscordGateway.FlushAsync"/>: a handler that only awaits this fake has completed. A handler that really
     /// suspends (<c>Task.Delay</c>, <c>Task.Run</c>, I/O) continues afterwards, and the outcome only shows what it had done so far: wait for the
-    /// rest with <see cref="FakeDiscordInteractions.WaitForAsync"/> and <see cref="InteractionResult.InteractionId"/>. An exception of a handler
-    /// does not come out of this method: NetCord catches it and writes it to the client's logger. Without a handler, the outcome has no response.
+    /// rest with <see cref="FakeDiscordInteractions.WaitForAsync"/> and <see cref="InteractionResult.InteractionId"/>. Without a handler, the outcome
+    /// has no response.
+    /// </para>
+    /// <para>
+    /// An exception thrown by a handler of a connected client while it handles this interaction is rethrown unchanged once the Gateway is idle (an
+    /// <see cref="AggregateException"/> when several handlers threw); the client's logger still receives it, and what the bot sent before throwing
+    /// remains. The outcome is then not returned: <see cref="FakeDiscordInteractions.GetResult"/> reads it, with the ID the handler received. A
+    /// handler that throws after it really suspended is reported by <see cref="FakeDiscordInteractions.WaitForAsync"/> instead; NetCord also reports
+    /// the failure of an asynchronous handler only once the handlers registered before it on the same client have completed. Work a handler starts without
+    /// awaiting it (<c>_ = Task.Run(…)</c>), or whose execution context it suppresses (<c>ExecutionContext.SuppressFlow()</c>), is not seen, and a
+    /// late exception that nothing waits for only goes to the client's logger.
     /// </para>
     /// <para>
     /// <paramref name="cancellationToken"/> is checked before the interaction is created; afterwards it only abandons the wait, and the message
@@ -151,6 +161,10 @@ public abstract class InteractionRequest
     /// </exception>
     /// <exception cref="ObjectDisposedException">The fake is disposed, or was disposed while waiting.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    /// <exception cref="Exception">
+    /// A handler of a connected client threw while handling this interaction: its exception is rethrown unchanged (an
+    /// <see cref="AggregateException"/> when several did). The interaction and what the bot sent remain.
+    /// </exception>
     public Task<InteractionResult> DispatchAsync(CancellationToken cancellationToken = default) => Owner.DispatchAsync(this, cancellationToken);
 
     /// <summary>

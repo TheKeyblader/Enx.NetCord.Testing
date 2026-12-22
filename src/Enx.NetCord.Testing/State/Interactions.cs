@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Net;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 
 namespace Enx.NetCord.Testing.State;
@@ -318,7 +319,19 @@ internal sealed class InteractionEntity(InteractionSnapshot snapshot, ImmutableA
     /// Gateway reads it, it decides no rule, it has no bound, and adding to it publishes no change.
     /// </summary>
     internal List<InteractionCallbackRefusalRecord> RefusedAttempts { get; } = [];
+
+    /// <summary>
+    /// Gets the exceptions of the handlers that received this interaction through the Gateway, in the order NetCord logged them (ADR 0009,
+    /// amendment 09D). An observation of the test like <see cref="RefusedAttempts"/>: no handler of <c>Rest/</c> and no part of the Gateway reads
+    /// it, it decides no rule, it has no bound, and adding to it publishes no change.
+    /// </summary>
+    internal List<InteractionHandlerFault> HandlerFaults { get; } = [];
 }
+
+/// <summary>An exception a handler of a connected client threw while it handled an interaction (ADR 0009, amendment 09D).</summary>
+/// <param name="SessionNumber">The order, in the fake, of the Gateway session the interaction was dispatched to.</param>
+/// <param name="Exception">The exception, captured when it was recorded: thrown again, it keeps its instance and its stack trace.</param>
+internal sealed record InteractionHandlerFault(long SessionNumber, ExceptionDispatchInfo Exception);
 
 // ----- Initial response (ADR 0007, § 3 to 6) ---------------------------------------------------------------------------------
 
@@ -533,6 +546,12 @@ internal sealed record InteractionOutcomeSnapshot(
 {
     /// <summary>Gets the followup messages that still exist, in their current state and in creation order (M2-03).</summary>
     internal ImmutableArray<MessageSnapshot> Followups { get; init; } = [];
+
+    /// <summary>
+    /// Gets the exceptions of the handlers that received the interaction through the Gateway, in the order they were recorded (ADR 0009,
+    /// amendment 09D). For the interaction controls only: they do not enter <c>InteractionResult</c>.
+    /// </summary>
+    internal ImmutableArray<InteractionHandlerFault> HandlerFaults { get; init; } = [];
 }
 
 // ----- Token-scoped routes: original response and followups (ADR 0007, § 3 and 5; amendment 07B, § 1 to 4) ---------------------------

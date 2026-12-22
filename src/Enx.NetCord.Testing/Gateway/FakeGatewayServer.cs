@@ -419,10 +419,19 @@ internal sealed class FakeGatewayServer
         }
     }
 
-    /// <summary>Numbers a dispatch for a session, retains it for a RESUME and queues it on the connection, if any. Call under the Gateway lock.</summary>
-    private static void DispatchUnderLock(FakeGatewaySession session, string eventName, ReadOnlySpan<byte> data)
+    /// <summary>
+    /// Numbers a dispatch for a session, retains it for a RESUME and queues it on the connection, if any. Call under the Gateway lock.
+    /// <paramref name="interactionId"/> is the interaction it delivers, passed by the translation of facts only: the frame then also carries the
+    /// number of the session, which the connection may have lost by the time the client reads it.
+    /// </summary>
+    private static void DispatchUnderLock(FakeGatewaySession session, string eventName, ReadOnlySpan<byte> data, ulong? interactionId = null)
     {
         var frame = GatewayFrames.WriteDispatch(eventName, session.NextSequence(), data);
+        if (interactionId is not null)
+        {
+            frame = frame with { InteractionId = interactionId, SessionNumber = session.Number };
+        }
+
         session.Retain(frame);
         session.Connection?.EnqueueUnderLock(frame);
     }
@@ -985,7 +994,7 @@ internal sealed class FakeGatewayServer
                     }
                 }
 
-                DispatchUnderLock(session, dispatch.EventName, data.Span);
+                DispatchUnderLock(session, dispatch.EventName, data.Span, dispatch.InteractionId);
             }
         }
     }

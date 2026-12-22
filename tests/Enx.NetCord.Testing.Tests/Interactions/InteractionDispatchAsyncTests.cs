@@ -23,6 +23,9 @@ public sealed class InteractionDispatchAsyncTests
     // Explicit guild ID whose millisecond puts it on shard 1 of 2: (id >> 22) % 2.
     private const ulong OddGuildId = 100_000_000_001UL << 22;
 
+    // A wait that is never woken fails the test instead of blocking it.
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(5);
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>One request of each family, and the NetCord type the bot receives.</summary>
@@ -132,13 +135,28 @@ public sealed class InteractionDispatchAsyncTests
             _ => throw new ArgumentOutOfRangeException(nameof(family), family, "Unknown family."),
         };
 
+        /// <summary>Blocks the calling handler, without suspending it, until the exception of another handler is kept with the interaction.</summary>
+        public void BlockUntilAFaultIsKept(ulong interactionId)
+        {
+            while (Discord.State.GetInteractionOutcome(interactionId, out var changed)!.HandlerFaults.IsEmpty)
+            {
+                Assert.True(changed.Wait(Guard, Ct), "No exception was kept with the interaction.");
+            }
+        }
+
         public ValueTask DisposeAsync() => Discord.DisposeAsync();
     }
 
+    private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     private static async Task<GatewayClient> StartAsync(
-        FakeDiscord discord, Func<Interaction, ValueTask>? handler = null, Shard? shard = null, IGatewayLogger? logger = null)
+        FakeDiscord discord,
+        Func<Interaction, ValueTask>? handler = null,
+        Shard? shard = null,
+        IGatewayLogger? logger = null,
+        GatewayIntents intents = GatewayIntents.Guilds)
     {
-        var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds, Shard = shard, Logger = logger });
+        var client = discord.CreateGatewayClient(new() { Intents = intents, Shard = shard, Logger = logger });
         if (handler is not null)
         {
             client.InteractionCreate += handler;
@@ -305,6 +323,28 @@ public sealed class InteractionDispatchAsyncTests
         }
     }
 
+    [Fact, Parity("harness:gateway-dispatch"), Parity("rule:rejected-callbacks"), Parity("40060")]
+    public async Task DispatchAsync_TheRejectedHandlerDoesNotCatchTheRefusal_RethrowsItAndTheFirstResponseRemains()
+    {
+        await using var world = await World.CreateAsync();
+        ulong id = 0;
+        using var first = await StartAsync(world.Discord, AnswerAsync);
+        using var second = await StartAsync(world.Discord, AnswerAsync);
+
+        var refused = await Assert.ThrowsAsync<RestException>(() => world.Ping().DispatchAsync(Ct));
+
+        Assert.Equal(40060, refused.Error!.Code);
+        var result = world.Discord.Interactions.GetResult(id);
+        Assert.Equal("pong", result.Response!.Content);
+        Assert.Equal(40060, Assert.Single(result.RejectedCallbacks).ErrorCode);
+
+        async ValueTask AnswerAsync(Interaction interaction)
+        {
+            Volatile.Write(ref id, interaction.Id);
+            await PongAsync(interaction);
+        }
+    }
+
     [Fact, Parity("harness:gateway-dispatch"), Parity("callback:8"), Parity("callback:9")]
     public async Task DispatchAsync_ChoicesThenModalThenSubmission_FollowEachOther()
     {
@@ -395,17 +435,280 @@ public sealed class InteractionDispatchAsyncTests
         Assert.Equal(result.InteractionId, completed.InteractionId);
     }
 
-    [Fact, Parity("harness:gateway-dispatch")]
-    public async Task DispatchAsync_HandlerThrows_TheClientLogsItAndTheResultHasNoResponse()
+    // ----- Exceptions of the handlers (M3-08C; ADR 0009, amendment 09D); their attribution is covered by Gateway/InteractionHandlerFaultTests -----
+
+    [Theory, Parity("harness:gateway-dispatch")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DispatchAsync_HandlerThrows_RethrowsItAndTheClientStillLogsIt(bool asynchronous)
     {
         await using var world = await World.CreateAsync();
         var logger = new ExceptionLogger();
-        using var client = await StartAsync(world.Discord, _ => throw new NotSupportedException("boom"), logger: logger);
+        var boom = new NotSupportedException("boom");
+        using var client = await StartAsync(world.Discord, asynchronous ? ThrowAsync : _ => throw boom, logger: logger);
+
+        var thrown = await Assert.ThrowsAsync<NotSupportedException>(() => world.Ping().DispatchAsync(Ct));
+
+        Assert.Same(boom, thrown);
+        Assert.Same(boom, Assert.Single(logger.Exceptions));
+
+#pragma warning disable CS1998 // the exception must come from an async method that never suspends
+        async ValueTask ThrowAsync(Interaction interaction) => throw boom;
+#pragma warning restore CS1998
+    }
+
+    [Fact, Parity("harness:gateway-dispatch"), Parity("callback:4")]
+    public async Task DispatchAsync_HandlerThrowsAfterItsResponse_RethrowsAndTheResponseRemains()
+    {
+        await using var world = await World.CreateAsync();
+        ulong id = 0;
+        using var client = await StartAsync(world.Discord, async interaction =>
+        {
+            id = interaction.Id;
+            await PongAsync(interaction);
+            throw new NotSupportedException("boom");
+        });
+
+        await Assert.ThrowsAsync<NotSupportedException>(() => world.Ping().DispatchAsync(Ct));
+
+        var result = world.Discord.Interactions.GetResult(id);
+        result.ShouldHaveRespondedWithMessage(message => message.Content == "pong");
+        Assert.Contains(Assert.Single(result.Requests), world.Discord.Recorded.Requests);
+    }
+
+    [Fact, Parity("harness:gateway-dispatch")]
+    public async Task WaitForAsync_HandlerThrowsAfterItSuspended_RethrowsItBeforeTheCondition()
+    {
+        await using var world = await World.CreateAsync();
+        var interactions = world.Discord.Interactions;
+        var boom = new NotSupportedException("boom");
+        var work = Signal();
+        using var client = await StartAsync(world.Discord, async interaction =>
+        {
+            await interaction.SendResponseAsync(InteractionCallback.DeferredMessage(), cancellationToken: Ct);
+            await work.Task;
+            throw boom;
+        });
+
+        var result = await world.Ping().DispatchAsync(Ct);
+        Assert.True(result.Callback!.IsDeferred);
+        var waiting = interactions.WaitForAsync(result.InteractionId, r => r.Response?.Content == "done", Ct);
+        Assert.False(waiting.IsCompleted);
+        work.SetResult();
+
+        Assert.Same(boom, await Assert.ThrowsAsync<NotSupportedException>(() => waiting.WaitAsync(Guard, Ct)));
+        var evaluated = false;
+        var again = interactions.WaitForAsync(result.InteractionId, _ => evaluated = true, Ct);
+        Assert.Same(boom, await Assert.ThrowsAsync<NotSupportedException>(() => again.WaitAsync(Guard, Ct)));
+        Assert.False(evaluated);
+        Assert.True(interactions.GetResult(result.InteractionId).Callback!.IsDeferred);
+    }
+
+    // NetCord awaits the tasks of the handlers of a client in order: the second failure is only logged once the first handler has resumed.
+    [Fact, Parity("harness:gateway-dispatch")]
+    public async Task DispatchAsync_HandlerThrowsBehindASuspendedOne_IsReportedByWaitForAsync()
+    {
+        await using var world = await World.CreateAsync();
+        var work = Signal();
+        using var client = await StartAsync(world.Discord, async _ => await work.Task);
+        client.InteractionCreate += _ => ValueTask.FromException(new NotSupportedException("second"));
+
+        var result = await world.Ping().DispatchAsync(Ct);
+        var waiting = world.Discord.Interactions.WaitForAsync(result.InteractionId, _ => false, Ct);
+        Assert.False(waiting.IsCompleted);
+        work.SetResult();
+
+        Assert.Equal("second", (await Assert.ThrowsAsync<NotSupportedException>(() => waiting.WaitAsync(Guard, Ct))).Message);
+    }
+
+    [Fact, Parity("harness:gateway-dispatch")]
+    public async Task WaitForAsync_AnotherInteractionFails_OnlyTheWaitOfThatOneThrows()
+    {
+        await using var world = await World.CreateAsync();
+        var interactions = world.Discord.Interactions;
+        var (first, second) = (Signal(), Signal());
+        using var client = await StartAsync(world.Discord, async interaction =>
+        {
+            if (((SlashCommandInteraction)interaction).Data.Name == "first")
+            {
+                await first.Task;
+                await PongAsync(interaction);
+                return;
+            }
+
+            await second.Task;
+            throw new NotSupportedException("second");
+        });
+        var one = await interactions.SlashCommand("first", world.Alice, world.General.Id).DispatchAsync(Ct);
+        var two = await interactions.SlashCommand("second", world.Alice, world.General.Id).DispatchAsync(Ct);
+        var waitingOne = interactions.WaitForAsync(one.InteractionId, r => r.Callback is not null, Ct);
+        var waitingTwo = interactions.WaitForAsync(two.InteractionId, r => r.Callback is not null, Ct);
+
+        second.SetResult();
+        Assert.Equal("second", (await Assert.ThrowsAsync<NotSupportedException>(() => waitingTwo.WaitAsync(Guard, Ct))).Message);
+        Assert.False(waitingOne.IsCompleted);
+        first.SetResult();
+
+        Assert.Equal("pong", (await waitingOne.WaitAsync(Guard, Ct)).Response!.Content);
+    }
+
+    [Fact, Parity("harness:gateway-dispatch")]
+    public async Task DispatchAsync_TwoHandlersOfAClientThrow_ThrowsBothInTheOrderOfTheirFailure()
+    {
+        await using var world = await World.CreateAsync();
+        ulong id = 0;
+        using var client = await StartAsync(world.Discord, interaction =>
+        {
+            id = interaction.Id;
+            throw new NotSupportedException("first");
+        });
+        client.InteractionCreate += _ => throw new FormatException("second");
+
+        var thrown = await Assert.ThrowsAsync<AggregateException>(() => world.Ping().DispatchAsync(Ct));
+
+        // AggregateException appends the messages of its inner exceptions.
+        Assert.Equal($"Several handlers threw while handling the interaction {id}. (first) (second)", thrown.Message);
+        Assert.Collection(
+            thrown.InnerExceptions,
+            e => Assert.Equal("first", Assert.IsType<NotSupportedException>(e).Message),
+            e => Assert.Equal("second", Assert.IsType<FormatException>(e).Message));
+    }
+
+    // The client of the first session fails last: the order is that of the sessions, not of the failures.
+    [Theory, Parity("harness:gateway-dispatch"), Parity("shard-routing")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DispatchAsync_TwoClientsThrow_ThrowsBothInTheOrderOfTheSessions(bool sharded)
+    {
+        await using var world = await World.CreateAsync();
+        ulong id = 0;
+        using var first = await StartAsync(world.Discord, interaction =>
+        {
+            id = interaction.Id;
+            world.BlockUntilAFaultIsKept(interaction.Id);
+            throw new NotSupportedException("first");
+        });
+        using IDisposable second = sharded ? await StartShardedAsync() : await StartAsync(world.Discord, _ => throw new NotSupportedException("second"));
+
+        var thrown = await Assert.ThrowsAsync<AggregateException>(() => world.Ping().DispatchAsync(Ct));
+
+        Assert.Equal(["first", "second"], thrown.InnerExceptions.Select(e => e.Message));
+        var kept = world.Discord.State.GetInteractionOutcome(id, out _)!.HandlerFaults;
+        Assert.Equal(["second", "first"], kept.Select(fault => fault.Exception.SourceException.Message));
+
+        async Task<ShardedGatewayClient> StartShardedAsync()
+        {
+            var client = world.Discord.CreateShardedGatewayClient(new() { TotalShardCount = 2 });
+            client.InteractionCreate += (_, _) => throw new NotSupportedException("second");
+            await client.StartAsync(cancellationToken: Ct);
+            await world.Discord.Gateway.WaitForReadyAsync(client, Ct);
+            return client;
+        }
+    }
+
+    // The response of the handler reaches the client during the dispatch, as another frame, whose handler fails.
+    [Fact, Parity("harness:gateway-dispatch"), Parity("MESSAGE_CREATE")]
+    public async Task DispatchAsync_HandlerOfAnotherEventThrows_IsOnlyLogged()
+    {
+        await using var world = await World.CreateAsync();
+        var logger = new ExceptionLogger();
+        using var client = await StartAsync(world.Discord, PongAsync, logger: logger, intents: GatewayIntents.Guilds | GatewayIntents.GuildMessages);
+        client.MessageCreate += _ => throw new NotSupportedException("message");
 
         var result = await world.Ping().DispatchAsync(Ct);
 
-        result.ShouldNotHaveResponded();
-        Assert.Equal("boom", Assert.IsType<NotSupportedException>(Assert.Single(logger.Exceptions)).Message);
+        Assert.Equal("pong", result.Response!.Content);
+        Assert.Equal("message", Assert.Single(logger.Exceptions).Message);
+    }
+
+    // Closing the client ends its session, so the barrier no longer waits for it: the failure of the Close handler, held here, is always late.
+    [Fact, Parity("harness:gateway-dispatch")]
+    public async Task WaitForAsync_HandlerClosesItsClientAndItsCloseHandlerThrows_RethrowsIt()
+    {
+        await using var world = await World.CreateAsync();
+        using var release = new ManualResetEventSlim();
+        using var client = await StartAsync(world.Discord);
+        client.InteractionCreate += async _ => await client.CloseAsync(cancellationToken: Ct);
+        client.Close += () =>
+        {
+            release.Wait(Guard, Ct);
+            throw new NotSupportedException("closing");
+        };
+
+        var result = await world.Ping().DispatchAsync(Ct);
+        var waiting = world.Discord.Interactions.WaitForAsync(result.InteractionId, _ => false, Ct);
+        Assert.False(waiting.IsCompleted);
+        release.Set();
+
+        Assert.Equal("closing", (await Assert.ThrowsAsync<NotSupportedException>(() => waiting.WaitAsync(Guard, Ct))).Message);
+    }
+
+    [Fact, Parity("harness:gateway-dispatch"), Parity("4000")]
+    public async Task DispatchAsync_CloseQueuedBeforeTheInteractionIsRead_RethrowsOnceTheClientResumed()
+    {
+        await using var world = await World.CreateAsync();
+        using var release = new ManualResetEventSlim();
+        var entered = Signal();
+        using var client = await StartAsync(
+            world.Discord, _ => throw new NotSupportedException("boom"), intents: GatewayIntents.Guilds | GatewayIntents.GuildMessages);
+        client.MessageCreate += _ =>
+        {
+            entered.SetResult();
+            release.Wait(Guard, Ct); // holds the read loop: the next frames stay in the queue
+            return default;
+        };
+        var resumed = 0;
+        client.Resume += () =>
+        {
+            Interlocked.Increment(ref resumed);
+            return default;
+        };
+        world.General.Message("hello", world.Alice);
+        await entered.Task.WaitAsync(Guard, Ct);
+
+        var dispatch = world.Ping().DispatchAsync(Ct);
+        world.Discord.Gateway.Disconnect(DiscordGatewayCloseCode.UnknownError);
+        Assert.False(dispatch.IsCompleted);
+        release.Set();
+
+        Assert.Equal("boom", (await Assert.ThrowsAsync<NotSupportedException>(() => dispatch.WaitAsync(Guard, Ct))).Message);
+        Assert.Equal(1, Volatile.Read(ref resumed));
+    }
+
+    [Theory, Parity("harness:gateway-dispatch")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DispatchAsync_BarrierFailsOnceAHandlerThrew_ThrowsTheFailureOfTheBarrier(bool canceled)
+    {
+        await using var world = await World.CreateAsync();
+        var received = new TaskCompletionSource<ulong>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var client = await StartAsync(world.Discord, interaction =>
+        {
+            received.SetResult(interaction.Id);
+            throw new NotSupportedException("boom");
+        });
+        using var connection = await IdentifyRawAsync(world.Discord, GatewayIntents.Guilds); // never read: the Gateway stays busy
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+
+        var dispatch = world.Ping().DispatchAsync(cancellation.Token);
+        var id = await received.Task.WaitAsync(Guard, Ct);
+        await Assert.ThrowsAsync<NotSupportedException>(() => world.Discord.Interactions.WaitForAsync(id, _ => false, Ct).WaitAsync(Guard, Ct));
+        Assert.False(dispatch.IsCompleted);
+        if (canceled)
+        {
+            await cancellation.CancelAsync();
+        }
+        else
+        {
+            for (var i = 0; i <= FakeGatewayServer.MaxFactsPerFlush; i++)
+            {
+                world.General.Message("more", world.Alice); // dispatched to no session: no GUILD_MESSAGES
+            }
+        }
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => dispatch.WaitAsync(Guard, Ct));
+        Assert.IsType(canceled ? typeof(OperationCanceledException) : typeof(InvalidOperationException), error);
+        Assert.Contains($"GetResult({id})", error.Message, StringComparison.Ordinal);
     }
 
     // Not supported, but it does not hang: the awaiting handler gives the read loop back, and the outer dispatch stops waiting for it.
@@ -497,7 +800,8 @@ public sealed class InteractionDispatchAsyncTests
         await Assert.ThrowsAsync<ObjectDisposedException>(() => request.DispatchAsync(Ct));
     }
 
-    private sealed class ExceptionLogger : IGatewayLogger
+    /// <summary>Keeps the exceptions a client logs, in order.</summary>
+    internal sealed class ExceptionLogger : IGatewayLogger
     {
         public ConcurrentQueue<Exception> Exceptions { get; } = new();
 
