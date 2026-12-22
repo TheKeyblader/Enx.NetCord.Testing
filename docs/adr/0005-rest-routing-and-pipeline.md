@@ -358,3 +358,61 @@ Aucune signature publique ne change. Types internes :
 - Corrige l'ADR 0004 (amendement 04B, ordre), l'ADR 0013 (§ 1 et § 5) et l'ADR 0014 (§ 4).
 - Tâches : M1-03C, PAR-ERR-03B, PAR-ERR-03G (livrées) ; PAR-ERR-03C, PAR-ERR-03D, PAR-ERR-03E ;
   `M4-ADR-10` avant M4-REST-10. Parité : aucune ligne promue.
+
+---
+
+## Amendement 05I — Ordre de la portée déclaré par la route
+
+- **Statut** : Proposé
+- **Date** : 2026-12-22
+- **Tâche** : M1-ADR-05I (suite : PAR-ERR-03D) ; la lettre suit la tâche
+
+### Contexte
+
+L'amendement 05C (§ 1) résout la portée avant la validation pour **toute** route sous
+`/channels/{channel_id}` ou `/guilds/{guild_id}`, par extrapolation d'une route observée. UR-001
+(étape 9) la confirme pour `PATCH /guilds/{guild_id}` et la dément pour
+`POST /guilds/{guild_id}/channels`, où la forme du corps est jugée **avant** l'accès à la guilde.
+Le préfixe ne suffit donc pas à fixer l'ordre.
+
+### Options
+
+*Règle* : une exception pour la seule route observée ; un critère par profil d'accès (les routes
+qui répondent `50001`) ; **un ordre déclaré par chaque liaison, avec un critère pour les routes non
+observées**. *Mécanisme* : retirer la portée de la liaison, comme les commandes de guilde ;
+**garder la portée et la résoudre après la phase 1**.
+
+### Décision
+
+1. **L'ordre appartient à la liaison, pas au préfixe.** Une route à portée déclare si elle la
+   résout avant la phase 1 (05C, § 1 : le défaut) ou après. Une observation de la route tranche ;
+   la corriger ne touche que sa liaison.
+2. **Forme d'abord, la portée reste.** Pour une route « forme d'abord », le pipeline juge la forme
+   de l'ID de portée, puis la phase 1, **puis** résout la portée, toujours avant l'interception.
+   Le § 4 de 05C vaut donc tel quel : une portée refusée ne consomme pas de règle `Intercept`, quel
+   que soit l'ordre. *Rejeté* : retirer la portée (l'éligibilité d'`Intercept`, contrôle public,
+   varierait d'une route à l'autre selon un ordre que le test ne connaît pas, et une faute de seed
+   serait masquée).
+3. **`POST /guilds/{guild_id}/channels` est « forme d'abord »** (observé).
+4. **Extrapolation aux routes non observées sous `/guilds/{guild_id}`.** Sont « forme d'abord »
+   les `POST` d'une sous-ressource (`POST /guilds/{guild_id}/…` : rôles, bannissement en lot,
+   recherche de membres, et les créations à venir : emojis, stickers, événements…), par analogie
+   avec la seule création observée. Tout le reste garde l'ordre de 05C : la guilde elle-même
+   (observé pour `PATCH`), et les lectures, modifications et suppressions de sous-ressources
+   (extrapolation E2 inchangée). *Rejeté* : le critère par profil d'accès (les deux observations ne
+   le distinguent pas de celui-ci, et il ne dit rien d'une route dont le profil n'est pas observé).
+5. **`/channels/{channel_id}` ne change pas** : la portée y précède la validation, création
+   comprise (observé sur `POST …/messages`, UR-011). Une portée de salon ne peut d'ailleurs pas
+   être différée : son validateur a besoin du schéma du salon.
+
+Aucune signature publique ne change.
+
+### Conséquences
+
+- La première phrase du § 1 de 05C se lit avec cette réserve, et son § 2 place l'étape 2 bis après
+  la phase 1 pour ces routes ; ses § 3 à § 5 sont inchangés.
+- Les routes du point 4 restent des hypothèses, à confirmer par sonde (point à consigner dans
+  `docs/user-review.md`, extension d'UR-001) ; une observation contraire inverse une liaison.
+- Tâches : PAR-ERR-03D applique l'ordre déclaré aux 27 routes de guilde. Parité : aucune ligne
+  promue. Consignes : [`rest-pipeline.md`](../technical/rest-pipeline.md) (« Portée ») et
+  [`rest-validation.md`](../technical/rest-validation.md).

@@ -499,8 +499,33 @@ Opération : `FakeDiscordState.CreateGuildChannel`.
 - Phase 2, dans l'ordre : accès à la guilde ; 500 salons ⇒ 400 `30013` « Maximum number of guild
   channels reached (500) » (code documenté, statut supposé) ; type non créable ⇒ 400 `50024` ;
   parent ; nom ; `topic` ; `bitrate` ; `user_limit`.
-- Portée de la route : à implémenter (PAR-ERR-03D). D'ici là, `{"name":""}` sur une guilde hors du
-  bot répond `50035`.
+- Portée de la route : à implémenter (PAR-ERR-03D), résolue **après** la phase 1 (section suivante).
+  `{"name":""}` sur une guilde hors du bot répond `50035` aujourd'hui, et le répondra encore : c'est
+  l'ordre observé (UR-001, étape 9).
+
+## Ordre de la portée sous `/guilds/{guild_id}` — à implémenter (PAR-ERR-03D)
+
+Décision : [amendement 05I de l'ADR 0005](../adr/0005-rest-routing-and-pipeline.md#amendement-05i--ordre-de-la-portée-déclaré-par-la-route)
+(proposé). L'ordre entre la portée et la phase 1 est déclaré par la liaison de chaque route ; mécanisme :
+[`rest-pipeline.md`](rest-pipeline.md), « Ordre de la portée ». Cette section précise E2 (« Observé,
+extrapolé, à confirmer ») : PAR-ERR-03D récrit la ligne E2, le rang 3 d'« Ordre des refus d'une tentative » et
+la ligne de « À implémenter » d'après elle, puis la fond dans ces tableaux.
+
+| Routes | Ordre | Statut | Point |
+| --- | --- | --- | --- |
+| `PATCH /guilds/{guild_id}` | portée, puis phase 1 | observé le 2026-12-10 : `{"name":""}` ⇒ 404 `10004`, guilde inconnue ou sans le bot | UR-001 (9) |
+| `GET /guilds/{guild_id}`, `GET …/preview` | portée d'abord | sans corps : seule la forme de l'ID précède | — |
+| `POST /guilds/{guild_id}/channels` | phase 1, puis portée | observé le 2026-12-10 : `{"name":""}` sur une guilde sans le bot ⇒ 400 `50035` (`BASE_TYPE_BAD_LENGTH` et `CHANNEL_NAME_INVALID` réunis) | UR-001 (9) |
+| `POST /guilds/{guild_id}/roles`, `…/bulk-ban`, `…/members-search` | phase 1, puis portée | extrapolé de la création d'un salon (amendement 05I, point 4) | à confirmer (extension d'UR-001) |
+| `PATCH`, `PUT`, `DELETE` d'une sous-ressource (`…/channels`, `…/roles`, `…/roles/{role_id}`, `…/members/{user_id}`, `…/members/@me`, `…/members/{user_id}/roles/{role_id}`, `…/bans/{user_id}`) | portée, puis phase 1 | extrapolation E2, inchangée | à confirmer (extension d'UR-001) |
+| `GET` d'une sous-ressource | portée d'abord ; la forme des ID du chemin et de la query passe avant (E4, E7) | extrapolation | UR-001 |
+
+- Dans les deux ordres, un ID de guilde mal formé rend son `50035` seul, avant le corps.
+- Sur une route « phase 1 d'abord », l'accès vient juste après la forme et avant l'interception, puis l'opération
+  d'état résout de nouveau la guilde : `{"name":"x","type":14}` sur une guilde sans le bot répond donc
+  l'accès (`50001`), non `50024` (hypothèse : seul l'ordre forme / accès est observé).
+- Le profil (`Hidden`, `Denied`) ne dépend pas de l'ordre : il reste celui du tableau de visibilité
+  ([`state.md`](state.md), `GuildAccess` ; corrections d'UR-001 : PAR-ERR-02A).
 
 ## `PATCH /guilds/{guild_id}/channels`
 

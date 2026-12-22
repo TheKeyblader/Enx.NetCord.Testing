@@ -173,7 +173,7 @@ Décision : amendement 05C de l'ADR 0005, § 1 et § 2.
 | `GET`, `POST /channels/{channel_id}/invites` | `RouteScope.Channel()` | livré (M4-REST-03) |
 | `GET /guilds/{guild_id}/invites` | `RouteScope.Guild(GuildAccessProfile.Denied)` | livré (M4-REST-03) |
 | 19 routes sous `/channels/{channel_id}/…` (messages, pins, réactions, typing, destinataires) | `RouteScope.Channel()` | à implémenter (PAR-ERR-03C) |
-| 27 routes sous `/guilds/{guild_id}` (guildes, salons, membres, rôles, bans) | `RouteScope.Guild(profile)` | à implémenter (PAR-ERR-03D) |
+| 27 routes sous `/guilds/{guild_id}` (guildes, salons, membres, rôles, bans) | `RouteScope.Guild(profile)` ; les quatre `POST` d'une sous-ressource après la phase 1 (« Ordre de la portée ») | à implémenter (PAR-ERR-03D) |
 | commandes de guilde, routes à jeton, `/users/…`, commandes globales | aucune | — |
 
 Tant qu'une route n'a pas de portée, son validateur lit lui-même l'ID et c'est l'opération d'état
@@ -187,15 +187,44 @@ Consignes pour PAR-ERR-03C et PAR-ERR-03D :
   liste vide) ;
 - reprendre les tests qui attendent `50035`, `50109`, `50006` ou `10014` d'une requête mal formée
   visant un salon ou une guilde inconnus ou hors du bot : ils attendent `10003`, `10004` ou
-  `50001` ;
+  `50001`, sauf sur les quatre `POST` d'une sous-ressource de guilde, qui gardent leur `50035`
+  (« Ordre de la portée », plus bas) ;
 - une ressource secondaire du chemin (message, rôle, membre, utilisateur banni) n'est jamais une
   portée : le handler la cherche ;
 - les trois tâches de routes sont sérialisées (mêmes cellules de `errors.md`) ; l'ordre exact à
   livrer pour les IDs secondaires et la query se lit dans
   [`rest-validation.md`](rest-validation.md).
 
+### Ordre de la portée — à implémenter (PAR-ERR-03D)
+
+Décision : [amendement 05I de l'ADR 0005](../adr/0005-rest-routing-and-pipeline.md#amendement-05i--ordre-de-la-portée-déclaré-par-la-route)
+(proposé). L'ordre entre la portée et la phase 1 est déclaré par la liaison ; observations et statuts par
+route : [`rest-validation.md`](rest-validation.md), « Ordre de la portée sous `/guilds/{guild_id}` ».
+
+- **Déclaration.** `RouteScope.Guild(profile, order: RouteScopeOrder.AfterValidation, parameter = "guild_id")` ;
+  `RouteScopeOrder { BeforeValidation, AfterValidation }`, défaut `BeforeValidation`. `RouteScope.Channel` n'a
+  pas ce paramètre : un validateur de salon lit `request.Scope.Schema`, qui n'existe qu'une fois le salon résolu.
+- **Pipeline.** `ResolveScope` se scinde en deux :
+  1. `ReadScopeId` : toujours à l'étape 2 bis ; lit l'ID avec `FormValidation.ReadRouteSnowflake` et rend le
+     `50035` de champ s'il est mal formé, seul et avant tout le reste, quel que soit l'ordre (E7) ;
+  2. `ResolveScopeState` : la lecture d'état (`ResolveGuildScope`, refus `10004` ou `50001`) ; à l'étape 2 bis
+     pour `BeforeValidation`, **entre l'étape 3 et l'étape 4** pour `AfterValidation`, donc après un `50109` ou un
+     `50035` de la phase 1 et avant `Interceptions.TryTake` : une portée refusée ne consomme toujours pas de règle.
+- **Pour le validateur.** `request.Scope.Id` est disponible dans les deux ordres (il vient de `ReadScopeId`) :
+  le validateur d'une route `AfterValidation` s'écrit comme les autres et ne relit pas le paramètre de chemin.
+- **Opération d'état.** Inchangée : elle résout de nouveau la guilde sous son verrou, en premier. L'ordre vu du
+  bot est donc : forme de l'ID, phase 1, accès, interception, refus de phase 2.
+- **Garde.** `RouteScopeArchitectureTests` compare l'ordre de chaque liaison à la règle : `AfterValidation` si et
+  seulement si la clé est `POST /guilds/{guild_id}/<suite>` (template plus long que le préfixe). Une liaison
+  qu'une observation fait déroger s'ajoute à une liste d'exceptions du test, avec le point UR qui la justifie.
+- **Tests** (PAR-ERR-03D), pour une guilde inconnue et une guilde sans le bot : `POST …/channels` `{"name":""}`
+  ⇒ 400 `50035` (cite UR-001) puis, corps valide, `10004` ou `50001` ; `PATCH /guilds/{guild_id}` `{"name":""}`
+  ⇒ 404 `10004` (cite UR-001) ; `Intercept` armé sur `POST …/channels` et guilde hors du bot ⇒ refus d'accès,
+  règle non consommée ; ID de guilde mal formé et corps invalide ⇒ le `50035` de l'ID seul.
+
 Routes à venir (threads, webhooks de salon, invitations, emojis de guilde…) : portée déclarée dès
-la première liaison si le template commence par l'un des deux préfixes. Une route dont le salon ou
+la première liaison si le template commence par l'un des deux préfixes ; un `POST` d'une sous-ressource de
+guilde la déclare `AfterValidation` (amendement 05I). Une route dont le salon ou
 la guilde est ailleurs dans le chemin (`/stage-instances/{channel_id}`) passe le nom du paramètre.
 M4-REST-05 tranchera si la permission de la route (`50013`) se contrôle à cette étape.
 
