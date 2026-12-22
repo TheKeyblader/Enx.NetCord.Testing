@@ -184,12 +184,33 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
+    /// Projects a message as the application reads it over REST (<see cref="MessageContentAccess"/>): unchanged when the application has the
+    /// <c>MESSAGE_CONTENT</c> intent, without the protected fields it may not read otherwise. The state itself is never changed.
+    /// </summary>
+    /// <param name="message">A detached message.</param>
+    /// <returns>What the application receives.</returns>
+    internal MessageSnapshot AsReadByApplication(MessageSnapshot message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        if (_messageContentIntent)
+        {
+            return message;
+        }
+
+        lock (_gate)
+        {
+            return MessageContentAccess.WithoutIntent(message, _botId ?? 0);
+        }
+    }
+
+    /// <summary>
     /// Resolves the source of a forward, under the lock: the source channel (<see cref="StateFailureKind.UnknownChannel"/> or
     /// <see cref="StateFailureKind.MissingAccess"/> as for any channel), then the message in it (<see cref="StateFailureKind.UnknownMessageReference"/>,
     /// whatever <c>fail_if_not_exists</c>: a forward without a message would be empty), then its type. Only a basic message is forwarded
     /// (<c>message.mdx</c>: types <c>0</c>, <c>19</c>, <c>20</c> and <c>23</c>, no poll); another is refused with
-    /// <see cref="StateFailureKind.CannotExecuteOnSystemMessage"/> (hypothesis). The copy is the minimal subset of fields of a snapshot; a
-    /// forward that is itself forwarded copies its own fields only (the nesting depth is 1).
+    /// <see cref="StateFailureKind.CannotExecuteOnSystemMessage"/> (hypothesis). Last, the bot without the <c>MESSAGE_CONTENT</c> intent only
+    /// forwards a message it can read (<see cref="StateFailureKind.CannotForwardUnreadableMessage"/>; the order is a hypothesis). The copy is the
+    /// minimal subset of fields of a snapshot; a forward that is itself forwarded copies its own fields only (the nesting depth is 1).
     /// </summary>
     private StateResult<(MessageReferenceValue Reference, ForwardedMessageValue Snapshot)> ResolveForward(StateCaller caller, MessageReferenceInput request)
     {
@@ -207,6 +228,11 @@ internal sealed partial class FakeDiscordState
         if (original.Type is not (0 or ReplyMessageType or 20 or 23) || original.Poll is not null)
         {
             return new StateFailure(StateFailureKind.CannotExecuteOnSystemMessage, original.Id);
+        }
+
+        if (caller == StateCaller.Bot && !_messageContentIntent && !MessageContentAccess.CanRead(Snapshot(original, source.GuildId), _botId ?? 0))
+        {
+            return new StateFailure(StateFailureKind.CannotForwardUnreadableMessage, original.Id);
         }
 
         return (

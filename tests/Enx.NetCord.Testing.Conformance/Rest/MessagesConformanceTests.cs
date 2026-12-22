@@ -2,6 +2,7 @@ using System.Net;
 using Enx.NetCord.Testing.Conformance.Contract;
 using Enx.NetCord.Testing.State;
 using NetCord;
+using NetCord.Gateway;
 using NetCord.Rest;
 using Xunit;
 
@@ -84,6 +85,23 @@ public sealed class MessagesConformanceTests
         Assert.Equal("Favorite?", read.Poll!.Question.Text);
         Assert.True(read.Poll.AllowMultiselect);
         ContractAssert.Conforms(discord, "POST /channels/{channel_id}/messages");
+        ContractAssert.Conforms(discord, "GET /channels/{channel_id}/messages/{message_id}");
+    }
+
+    [Fact]
+    [Parity("message-content")]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}")]
+    public async Task GetMessageAsync_WithoutTheMessageContentIntent_ReturnsAnEmptiedMessageThatConformsToMessageResponse()
+    {
+        await using var discord = FakeDiscord.Create(new FakeDiscordOptions { PrivilegedIntents = GatewayIntents.GuildUsers });
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var id = general.Message("secret", guild.Member("alice"));
+        using var rest = discord.CreateRestClient();
+
+        var message = await rest.GetMessageAsync(general.Id, id, cancellationToken: Ct);
+
+        Assert.Equal(string.Empty, message.Content);
         ContractAssert.Conforms(discord, "GET /channels/{channel_id}/messages/{message_id}");
     }
 

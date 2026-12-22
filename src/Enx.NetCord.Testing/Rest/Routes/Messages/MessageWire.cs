@@ -20,7 +20,24 @@ internal static class MessageWire
 
     private const string MediaHost = AttachmentLinks.MediaHost;
 
-    /// <summary>Projects a message and the users it names (author, mentions, replied-to author) with <paramref name="findUser"/>.</summary>
+    /// <summary>
+    /// The projection of a message answered to a REST request: what the application reads of it (<see cref="FakeDiscordState.AsReadByApplication"/>,
+    /// the <c>MESSAGE_CONTENT</c> intent), then <see cref="ToResponse"/>. Every route that returns a message goes through here, never through
+    /// <see cref="ToResponse"/> directly (checked by <c>RestMessageProjectionTests</c>).
+    /// </summary>
+    /// <param name="message">The message.</param>
+    /// <param name="state">The fake's state.</param>
+    /// <returns>The DTO.</returns>
+    public static MessageResponse ToRestResponse(MessageSnapshot message, FakeDiscordState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return ToResponse(state.AsReadByApplication(message), state.FindUser);
+    }
+
+    /// <summary>
+    /// Projects a message and the users it names (author, mentions, replied-to author) with <paramref name="findUser"/>, as given: the caller has
+    /// decided what its reader may see.
+    /// </summary>
     /// <param name="message">The message.</param>
     /// <param name="findUser">Looks a user up in the state (<c>FindUser</c>).</param>
     /// <param name="nested">Whether the message is itself the replied-to message of another one: its own <c>referenced_message</c> is then omitted.</param>

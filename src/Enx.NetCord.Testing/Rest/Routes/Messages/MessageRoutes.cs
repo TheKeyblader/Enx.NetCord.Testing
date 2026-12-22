@@ -34,7 +34,7 @@ internal static class MessageRoutes
             return DiscordError.FromStateFailure(result.Failure);
         }
 
-        List<MessageResponse> body = [.. messages.Select(message => MessageWire.ToResponse(message, request.State.FindUser))];
+        List<MessageResponse> body = [.. messages.Select(message => MessageWire.ToRestResponse(message, request.State))];
         return RestResult.Ok(body, FakeDiscordJsonContext.Default.ListMessageResponse);
     }
 
@@ -75,6 +75,6 @@ internal static class MessageRoutes
 
     private static RestResult Render(FakeRestRequest request, StateResult<MessageSnapshot> result)
         => result.TryGetValue(out var message)
-            ? RestResult.Json(HttpStatusCode.OK, MessageWire.ToResponse(message, request.State.FindUser), FakeDiscordJsonContext.Default.MessageResponse)
+            ? RestResult.Json(HttpStatusCode.OK, MessageWire.ToRestResponse(message, request.State), FakeDiscordJsonContext.Default.MessageResponse)
             : DiscordError.FromStateFailure(result.Failure);
 }
