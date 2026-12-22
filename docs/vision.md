@@ -53,7 +53,7 @@ public async Task Welcome_SendsMessageOnMemberJoin()
     using var host = MyBot.CreateHost().UseFakeDiscord(discord).Build();
     await host.StartAsync();
 
-    await discord.Gateway.GuildMemberAddAsync(guild, discord.Seed.User("bob"));
+    guild.Member("bob");
     await discord.Gateway.FlushAsync();
 
     using var rest = discord.CreateRestClient();
