@@ -32,6 +32,33 @@ internal sealed partial class FakeDiscordState
         _ => change,
     };
 
+    /// <summary>
+    /// Whether a fact happened in a private channel the bot is not part of and is not one the bot is told about anyway (ADR 0014,
+    /// amendment 14B, § 2): such a fact is committed and numbered, but not queued for the Gateway. The bot is told about its interactions
+    /// (<see cref="InteractionCreated"/>) and about ephemeral messages. A new fact tied to a channel belongs here. Call only under the lock.
+    /// </summary>
+    private bool IsBotAbsentChannelFactUnderLock(StateChange change) => change switch
+    {
+        // The snapshot of the fact: the channel of a ChannelDeleted is no longer in _channels.
+        ChannelCreated created => created.Channel.BotAbsent,
+        ChannelUpdated updated => updated.Channel.BotAbsent,
+        ChannelDeleted deleted => deleted.Channel.BotAbsent,
+        ChannelRecipientRemoved removed => removed.Channel.BotAbsent,
+        MessageCreated created => (created.Message.Flags & EphemeralFlag) == 0 && IsBotAbsentUnderLock(created.Message.ChannelId),
+        MessageEdited edited => (edited.Message.Flags & EphemeralFlag) == 0 && IsBotAbsentUnderLock(edited.Message.ChannelId),
+        MessageDeleted deleted => !deleted.IsEphemeral && IsBotAbsentUnderLock(deleted.ChannelId),
+        MessagesBulkDeleted bulk => IsBotAbsentUnderLock(bulk.ChannelId),
+        ReactionAdded added => IsBotAbsentUnderLock(added.ChannelId),
+        ReactionRemoved removed => IsBotAbsentUnderLock(removed.ChannelId),
+        ReactionsCleared cleared => IsBotAbsentUnderLock(cleared.ChannelId),
+        ReactionEmojiCleared cleared => IsBotAbsentUnderLock(cleared.ChannelId),
+        ChannelPinsUpdated pins => IsBotAbsentUnderLock(pins.ChannelId),
+        TypingStarted typing => IsBotAbsentUnderLock(typing.ChannelId),
+        _ => false,
+    };
+
+    private bool IsBotAbsentUnderLock(ulong channelId) => _channels.TryGetValue(channelId, out var channel) && channel.BotAbsent;
+
     // The roles in the order of GET /guilds/{guild_id} (DetailsOf), so GUILD_UPDATE and the REST guild object never differ.
     private ImmutableArray<RoleSnapshot> GuildRolesUnderLock(ulong guildId)
         => _guilds.TryGetValue(guildId, out var guild) ? DetailsOf(guild).Roles : [];

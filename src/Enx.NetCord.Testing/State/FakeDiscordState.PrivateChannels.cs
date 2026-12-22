@@ -7,21 +7,88 @@ internal sealed partial class FakeDiscordState
     /// <summary>The most users a group DM holds besides the bot: ten participants with the bot (ADR 0014, § 2, invariant 3).</summary>
     internal const int MaxGroupDmRecipients = 9;
 
-    /// <summary>The most group DMs that exist at once (ADR 0014, § 2, invariant 4).</summary>
+    /// <summary>The most users a group DM without the bot holds: ten participants (ADR 0014, amendment 14B, § 1).</summary>
+    internal const int MaxGroupDmParticipants = MaxGroupDmRecipients + 1;
+
+    /// <summary>The most group DMs the bot belongs to at once (ADR 0014, § 2, invariant 4).</summary>
     internal const int MaxGroupDmChannels = 10;
 
     /// <summary>
-    /// Creates a group DM owned by the bot, in one commit (<see cref="ChannelCreated"/>). Used by the seed only: the REST route that
-    /// creates a group DM stops at <c>50025</c> because the fake has no OAuth2 grant (ADR 0014, § 3 and § 4). The bot is the owner and
-    /// a participant, and the group is <c>managed</c> by the bot's application (hypothesis, UR-022); <c>recipients</c> never lists the bot.
-    /// A list that does not describe a group, or a bad name, is a fault of the argument and is thrown before anything is written; a
-    /// refusal of the state allocates no ID.
+    /// Returns the DM channel between two users, creating it if none exists, under one lock: two users never have two DM channels,
+    /// in either order. The bot is not part of it (ADR 0014, amendment 14B), so it is distinct from the bot's DM with either of them.
+    /// An existing channel allocates and publishes nothing, and an explicit ID is ignored. Used by the seed only.
+    /// </summary>
+    /// <param name="input">The two users.</param>
+    /// <returns>The channel and whether it was created, or <see cref="StateFailureKind.UnknownUser"/> (<see cref="CreateUserDmChannelInput.UserId"/> first).</returns>
+    /// <exception cref="ArgumentException">Both IDs name the same user, or one names the bot.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The explicit ID is zero.</exception>
+    /// <exception cref="InvalidOperationException">The state has no bot identity, or the explicit ID was already assigned.</exception>
+    internal StateResult<(ChannelSnapshot Channel, bool Created)> GetOrCreateUserDmChannel(CreateUserDmChannelInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ValidateExplicitId(input.Id, nameof(input));
+        if (input.UserId == input.OtherUserId)
+        {
+            throw new ArgumentException("A DM is between two different users.", nameof(input));
+        }
+
+        lock (_gate)
+        {
+            if (_botId is not { } botId)
+            {
+                throw new InvalidOperationException("The DM cannot be created: the bot identity does not exist yet.");
+            }
+
+            if (input.UserId == botId || input.OtherUserId == botId)
+            {
+                throw new ArgumentException("The bot is not part of a DM between two users: open its own DM with GetOrCreateDmChannel.", nameof(input));
+            }
+
+            if (!_users.ContainsKey(input.UserId))
+            {
+                return new StateFailure(StateFailureKind.UnknownUser, input.UserId);
+            }
+
+            if (!_users.ContainsKey(input.OtherUserId))
+            {
+                return new StateFailure(StateFailureKind.UnknownUser, input.OtherUserId);
+            }
+
+            var existing = _channels.Values.FirstOrDefault(channel => channel.Kind == ChannelKind.Dm && channel.BotAbsent
+                && channel.RecipientIds.Contains(input.UserId) && channel.RecipientIds.Contains(input.OtherUserId));
+            if (existing is not null)
+            {
+                return (existing.ToSnapshot(), false);
+            }
+
+            var now = ReadClock();
+            var id = ResolveNewId(input.Id, now);
+            _assigned.Add(id);
+
+            var channel = new ChannelEntity(id, ChannelKind.Dm, NextOrdinal()) { BotAbsent = true };
+            channel.RecipientIds.Add(input.UserId);
+            channel.RecipientIds.Add(input.OtherUserId);
+            _channels.Add(id, channel);
+
+            var snapshot = channel.ToSnapshot();
+            Publish(new ChannelCreated(NextChangeNumber(), snapshot));
+            return (snapshot, true);
+        }
+    }
+
+    /// <summary>
+    /// Creates a group DM, in one commit (<see cref="ChannelCreated"/>). Used by the seed only: the REST route that creates a group DM
+    /// stops at <c>50025</c> because the fake has no OAuth2 grant (ADR 0014, § 3 and § 4). With <see cref="CreateGroupDmChannelInput.WithBot"/>
+    /// the bot is the owner and a participant, and the group is <c>managed</c> by the bot's application (hypothesis, UR-022); without it,
+    /// the first recipient owns the group, which has no application and is not managed, and it does not count against the bot's ten
+    /// (amendment 14B). <c>recipients</c> never lists the bot. A list that does not describe a group, or a bad name, is a fault of the
+    /// argument and is thrown before anything is written; a refusal of the state allocates no ID.
     /// </summary>
     /// <param name="input">The group.</param>
     /// <returns>
     /// The channel, <see cref="StateFailureKind.UnknownUser"/> (the first unknown recipient) or <see cref="StateFailureKind.MaxGroupDms"/>.
     /// </returns>
-    /// <exception cref="ArgumentException">The list is empty, holds more than nine users, repeats one, or names the bot.</exception>
+    /// <exception cref="ArgumentException">The list is empty, holds more than nine users (ten without the bot), repeats one, or names the bot.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The explicit ID is zero, or the name is empty or longer than 100 code points.</exception>
     /// <exception cref="InvalidOperationException">The state has no bot identity, or the explicit ID was already assigned.</exception>
     internal StateResult<ChannelSnapshot> CreateGroupDmChannel(CreateGroupDmChannelInput input)
@@ -33,9 +100,13 @@ internal sealed partial class FakeDiscordState
             throw new ArgumentException("A group DM needs a list of recipients.", nameof(input));
         }
 
-        if (input.RecipientIds.IsEmpty || input.RecipientIds.Length > MaxGroupDmRecipients)
+        if (input.RecipientIds.IsEmpty || input.RecipientIds.Length > (input.WithBot ? MaxGroupDmRecipients : MaxGroupDmParticipants))
         {
-            throw new ArgumentException($"A group DM has between 1 and {MaxGroupDmRecipients} recipients besides the bot.", nameof(input));
+            throw new ArgumentException(
+                input.WithBot
+                    ? $"A group DM has between 1 and {MaxGroupDmRecipients} recipients besides the bot."
+                    : $"A group DM without the bot has between 1 and {MaxGroupDmParticipants} participants.",
+                nameof(input));
         }
 
         if (input.RecipientIds.Distinct().Count() != input.RecipientIds.Length)
@@ -57,7 +128,11 @@ internal sealed partial class FakeDiscordState
 
             if (input.RecipientIds.Contains(botId))
             {
-                throw new ArgumentException("The bot is a participant of every group DM, not one of its recipients.", nameof(input));
+                throw new ArgumentException(
+                    input.WithBot
+                        ? "The bot is a participant of every group DM, not one of its recipients."
+                        : "The bot is not part of this group DM: it cannot be one of its recipients.",
+                    nameof(input));
             }
 
             foreach (var recipientId in input.RecipientIds)
@@ -68,7 +143,7 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
-            if (_channels.Values.Count(channel => channel.Kind == ChannelKind.GroupDm) >= MaxGroupDmChannels)
+            if (input.WithBot && _channels.Values.Count(channel => channel.Kind == ChannelKind.GroupDm && !channel.BotAbsent) >= MaxGroupDmChannels)
             {
                 return new StateFailure(StateFailureKind.MaxGroupDms, botId);
             }
@@ -80,7 +155,10 @@ internal sealed partial class FakeDiscordState
             var channel = new ChannelEntity(id, ChannelKind.GroupDm, NextOrdinal())
             {
                 Name = input.Name,
-                Group = new GroupDmSettings(botId, null, botId, Managed: true),
+                BotAbsent = !input.WithBot,
+                Group = input.WithBot
+                    ? new GroupDmSettings(botId, null, botId, Managed: true)
+                    : new GroupDmSettings(input.RecipientIds[0], null, null, Managed: false),
             };
             channel.RecipientIds.AddRange(input.RecipientIds);
             _channels.Add(id, channel);
@@ -181,11 +259,15 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Gets whether a user may write in, or react in, a channel (ADR 0014, § 2, invariant 6): any user in a guild channel, only the bot or a
-    /// current recipient in a private one. Call only under the lock.
+    /// Gets whether a user may write in, or react in, a channel (ADR 0014, § 2, invariant 6): any user in a guild channel, only a current
+    /// recipient, or the bot where it is part of the channel, in a private one. The messages of an interaction do not go through it: the bot
+    /// writes its response in a channel it is not part of (amendment 14B, § 1). Call only under the lock.
     /// </summary>
     private bool MayActIn(ChannelEntity channel, ulong userId)
         => ChannelTraits.Of(channel.Kind).Family != ChannelFamily.Private
-            || userId == _botId
+            || (userId == _botId && !channel.BotAbsent)
             || channel.RecipientIds.Contains(userId);
+
+    /// <summary>Whether a channel is the DM between the bot and a user: a 1:1 DM the bot is part of (ADR 0014, amendment 14B).</summary>
+    private static bool IsBotDm(ChannelEntity channel) => channel.Kind == ChannelKind.Dm && !channel.BotAbsent;
 }

@@ -48,9 +48,13 @@ internal sealed record CreateGuildChannelInput(
 
 internal sealed record CreateDmChannelInput(ulong RecipientId, ulong? Id = null);
 
-// A group DM owned by the bot (ADR 0014). RecipientIds are the participants other than the bot: one to nine distinct users,
-// none of them the bot. A list that does not describe a group is an ArgumentException, thrown before any write.
-internal sealed record CreateGroupDmChannelInput(ImmutableArray<ulong> RecipientIds, string? Name = null, ulong? Id = null);
+// A DM between two users, which the bot is not part of (ADR 0014, amendment 14B). Used by the seed only.
+internal sealed record CreateUserDmChannelInput(ulong UserId, ulong OtherUserId, ulong? Id = null);
+
+// A group DM (ADR 0014). RecipientIds are the participants other than the bot: distinct users, none of them the bot, one to nine
+// with the bot (which owns the group) and one to ten without it (the first one owns it; amendment 14B). A list that does not
+// describe a group is an ArgumentException, thrown before any write.
+internal sealed record CreateGroupDmChannelInput(ImmutableArray<ulong> RecipientIds, string? Name = null, ulong? Id = null, bool WithBot = true);
 
 // A partial channel update: null means "unchanged", except for the three-state fields, where the wire distinguishes an
 // absent key from a null one: Topic, ParentId (null leaves the category), RtcRegion (null is automatic) and

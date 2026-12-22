@@ -40,7 +40,7 @@ internal static class SeedGuard
         fake.ThrowIfDisposed();
 
         var input = new CreateMessageInput(channelId, authorId, content, id, Pinned: options?.Pinned ?? false, Flags: flags, Components: components);
-        return Unwrap(fake.State.CreateMessage(StateCaller.Fixture, input)).Id;
+        return UnwrapInChannel(fake, fake.State.CreateMessage(StateCaller.Fixture, input)).Id;
     }
 
     /// <summary>Validates the arguments of a seeded reaction and adds it through the state, as the fixture caller.</summary>
@@ -63,7 +63,7 @@ internal static class SeedGuard
         }
 
         fake.ThrowIfDisposed();
-        Unwrap(fake.State.AddReaction(StateCaller.Fixture, channelId, messageId, parsed, userId, burst));
+        UnwrapInChannel(fake, fake.State.AddReaction(StateCaller.Fixture, channelId, messageId, parsed, userId, burst));
     }
 
     /// <summary>Bans a user through the state, as the fixture caller: the operation of <c>PUT /guilds/{guild_id}/bans/{user_id}</c>, with no message purge.</summary>
@@ -306,7 +306,7 @@ internal static class SeedGuard
     public static void PinMessage(FakeDiscord fake, ulong channelId, ulong messageId, ulong userId)
     {
         fake.ThrowIfDisposed();
-        Unwrap(fake.State.PinMessage(StateCaller.Fixture, channelId, messageId, userId));
+        UnwrapInChannel(fake, fake.State.PinMessage(StateCaller.Fixture, channelId, messageId, userId));
     }
 
     /// <summary>Installs the application in a guild without its bot user through the state, as the fixture caller; no REST request.</summary>
@@ -388,6 +388,23 @@ internal static class SeedGuard
     /// <exception cref="InvalidOperationException">The reference is unknown in this fake, or the membership already exists.</exception>
     public static T Unwrap<T>(StateResult<T> result)
         => result.TryGetValue(out var value) ? value : throw Describe(result.Failure);
+
+    /// <summary>
+    /// Unwraps the result of an operation a user performs in a channel: a refused participant of a private channel the bot is
+    /// not part of gets its own message, any other failure the description of <see cref="Unwrap"/>.
+    /// </summary>
+    private static T UnwrapInChannel<T>(FakeDiscord fake, StateResult<T> result)
+    {
+        // The ResourceId of a NotChannelRecipient is the channel ID; a channel's BotAbsent never changes.
+        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.NotChannelRecipient
+            && fake.State.FindChannel(result.Failure.ResourceId) is { BotAbsent: true })
+        {
+            throw new InvalidOperationException(
+                $"The user is not a participant of private channel {result.Failure.ResourceId}: the bot is not part of this channel, only its participants write, react or pin in it.");
+        }
+
+        return Unwrap(result);
+    }
 
     private static InvalidOperationException Describe(StateFailure failure)
     {

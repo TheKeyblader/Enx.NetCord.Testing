@@ -246,4 +246,149 @@ public sealed class SeedPrivateChannelTests
 
         Assert.Throws<InvalidOperationException>(() => discord.Seed.GroupDMChannel([alice]));
     }
+
+    // --- Private channels without the bot (ADR 0014, amendment 14B) ----------------------------------------------------------------------
+
+    [Fact]
+    public async Task DMChannelBetween_EitherOrder_IsOneChannelDistinctFromTheBotsDmAndLeavesNoRequest()
+    {
+        await using var discord = FakeDiscord.Create();
+        var alice = discord.Seed.User("alice");
+        var bob = discord.Seed.User("bob");
+
+        var between = discord.Seed.DMChannelBetween(alice, bob);
+        var reversed = discord.Seed.DMChannelBetween(bob, alice);
+        var hello = between.Message("rock, paper?", bob);
+        between.Reaction(hello, "👍", alice);
+        between.Pin(hello, alice);
+        var withBot = discord.Seed.DMChannel(alice);
+
+        Assert.Equal(between.Id, reversed.Id);
+        Assert.NotEqual(between.Id, withBot.Id);
+        Assert.Empty(discord.Recorded.Requests);
+        using var rest = discord.CreateRestClient();
+        Assert.Equal(withBot.Id, (await rest.GetDMChannelAsync(alice, cancellationToken: Ct)).Id);
+    }
+
+    [Fact]
+    public async Task DMChannelBetween_ExplicitId_UsesItForANewChannelAndRefusesADifferentOneForAnOpenChannel()
+    {
+        await using var discord = FakeDiscord.Create();
+        var alice = discord.Seed.User("alice");
+        var bob = discord.Seed.User("bob");
+
+        var fresh = discord.Seed.DMChannelBetween(alice, bob, id: 5001);
+        var sameAgain = discord.Seed.DMChannelBetween(bob, alice, id: 5001);
+
+        Assert.Equal((5001UL, 5001UL), (fresh.Id, sameAgain.Id));
+        var thrown = Assert.Throws<InvalidOperationException>(() => discord.Seed.DMChannelBetween(bob, alice, id: 5002));
+        Assert.Equal($"The DM channel between users {bob} and {alice} is already open as 5001; the explicit ID 5002 cannot apply to it.", thrown.Message);
+        Assert.Throws<InvalidOperationException>(() => discord.Seed.DMChannelBetween(alice, discord.Seed.User("carol"), id: 5001));
+    }
+
+    [Fact]
+    public async Task DMChannelBetween_InvalidArguments_ThrowUnderThePublicParameterNames()
+    {
+        await using var discord = FakeDiscord.Create();
+        var alice = discord.Seed.User("alice");
+        var bob = discord.Seed.User("bob");
+        const string SameUser = "A DM is between two different users.";
+        const string TheBot = "The bot is not part of a DM between two users: use DMChannel(userId) for the DM between the bot and a user.";
+
+        var same = Assert.Throws<ArgumentException>(() => discord.Seed.DMChannelBetween(alice, alice));
+        var first = Assert.Throws<ArgumentException>(() => discord.Seed.DMChannelBetween(discord.ApplicationId, alice));
+        var second = Assert.Throws<ArgumentException>(() => discord.Seed.DMChannelBetween(alice, discord.ApplicationId));
+
+        Assert.Equal(("otherUserId", "userId", "otherUserId"), (same.ParamName, first.ParamName, second.ParamName));
+        Assert.StartsWith(SameUser, same.Message, StringComparison.Ordinal);
+        Assert.StartsWith(TheBot, first.Message, StringComparison.Ordinal);
+        Assert.StartsWith(TheBot, second.Message, StringComparison.Ordinal);
+        Assert.Throws<ArgumentOutOfRangeException>(() => discord.Seed.DMChannelBetween(alice, bob, id: 0));
+        var unknown = Assert.Throws<InvalidOperationException>(() => discord.Seed.DMChannelBetween(alice, 424242));
+        Assert.Equal("User 424242 does not exist in this fake.", unknown.Message);
+        Assert.Empty(discord.State.TakeProjection().Channels);
+
+        await discord.DisposeAsync();
+        Assert.Throws<ObjectDisposedException>(() => discord.Seed.DMChannelBetween(alice, bob));
+    }
+
+    [Fact]
+    public async Task GroupDMChannelWithoutTheBot_FirstRecipientOwnsItAndItDoesNotCountAgainstTheBotsTen()
+    {
+        await using var discord = FakeDiscord.Create();
+        var users = Enumerable.Range(0, 10).Select(i => discord.Seed.User($"u{i}")).ToArray();
+        for (var i = 0; i < 10; i++)
+        {
+            discord.Seed.GroupDMChannel([users[0]]);
+        }
+
+        var group = discord.Seed.GroupDMChannel(users, "Friends", withBot: false);
+
+        var channel = discord.State.FindChannel(group.Id)!;
+        Assert.Equal((users[0], (ulong?)null, false), (channel.Group!.OwnerId, channel.Group.ApplicationId, channel.Group.Managed));
+        Assert.Equal(users, channel.RecipientIds);
+        Assert.Equal("Friends", channel.Name);
+        Assert.Empty(discord.Recorded.Requests);
+        discord.Seed.GroupDMChannel([users[0]], withBot: false); // an eleventh and more without the bot are never refused
+        Assert.Throws<InvalidOperationException>(() => discord.Seed.GroupDMChannel([users[0]])); // the bot's limit is unchanged
+    }
+
+    [Fact]
+    public async Task GroupDMChannelWithoutTheBot_InvalidArguments_ThrowWithTheirOwnMessages()
+    {
+        await using var discord = FakeDiscord.Create();
+        var alice = discord.Seed.User("alice");
+        var eleven = Enumerable.Range(0, 11).Select(i => discord.Seed.User($"u{i}")).ToArray();
+        const string Bounds = "A group DM without the bot has between 1 and 10 participants.";
+
+        var none = Assert.Throws<ArgumentException>(() => discord.Seed.GroupDMChannel([], withBot: false));
+        var tooMany = Assert.Throws<ArgumentException>(() => discord.Seed.GroupDMChannel(eleven, withBot: false));
+        var listsBot = Assert.Throws<ArgumentException>(() => discord.Seed.GroupDMChannel([alice, discord.ApplicationId], withBot: false));
+
+        Assert.Equal(("recipients", "recipients", "recipients"), (none.ParamName, tooMany.ParamName, listsBot.ParamName));
+        Assert.StartsWith(Bounds, none.Message, StringComparison.Ordinal);
+        Assert.StartsWith(Bounds, tooMany.Message, StringComparison.Ordinal);
+        Assert.StartsWith("The bot is not part of this group DM: it cannot be one of its recipients.", listsBot.Message, StringComparison.Ordinal);
+        Assert.Throws<ArgumentException>(() => discord.Seed.GroupDMChannel([alice, alice], withBot: false));
+        Assert.Throws<InvalidOperationException>(() => discord.Seed.GroupDMChannel([alice, 424242], withBot: false));
+        Assert.Empty(discord.State.TakeProjection().Channels);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleOfAChannelWithoutTheBot_OnlyItsParticipantsWriteReactAndPin(bool group)
+    {
+        await using var discord = FakeDiscord.Create();
+        var alice = discord.Seed.User("alice");
+        var bob = discord.Seed.User("bob");
+        var carol = discord.Seed.User("carol");
+        var channel = group ? discord.Seed.GroupDMChannel([alice, bob], withBot: false) : discord.Seed.DMChannelBetween(alice, bob);
+        var hello = channel.Message("hello", alice);
+        var expected = $"The user is not a participant of private channel {channel.Id}: the bot is not part of this channel, only its participants write, react or pin in it.";
+
+        foreach (var outsider in new[] { carol, discord.ApplicationId })
+        {
+            Assert.Equal(expected, Assert.Throws<InvalidOperationException>(() => channel.Message("intruder", outsider)).Message);
+            Assert.Equal(expected, Assert.Throws<InvalidOperationException>(() => channel.Reaction(hello, "👍", outsider)).Message);
+            Assert.Equal(expected, Assert.Throws<InvalidOperationException>(() => channel.Pin(hello, outsider)).Message);
+        }
+
+        channel.Reaction(hello, "👍", bob);
+        channel.Pin(hello, bob);
+    }
+
+    [Fact]
+    public async Task HandleOfTheBotsDm_OutsiderKeepsTheUsualMessage()
+    {
+        await using var discord = FakeDiscord.Create();
+        var dm = discord.Seed.DMChannel(discord.Seed.User("alice"));
+        var carol = discord.Seed.User("carol");
+
+        var thrown = Assert.Throws<InvalidOperationException>(() => dm.Message("intruder", carol));
+
+        Assert.Equal(
+            $"The user is not a participant of private channel {dm.Id}: only the bot and the recipients of a DM or group DM write or react in it.",
+            thrown.Message);
+    }
 }

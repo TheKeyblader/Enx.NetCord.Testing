@@ -565,10 +565,11 @@ Validateur : `GuildValidators.ValidateChannelPositions`. Opération :
 ignorée sans être lue. Les opérations d'état, les invariants et les faits : [`state.md`](state.md),
 « Salons privés » ; décision : [ADR 0014](../adr/0014-private-channels-dm-and-group-dm.md). Un group
 DM répond comme un DM 1:1 partout où l'état teste « salon sans guilde » ; le tableau ne liste que ce
-qui diffère.
+qui diffère, pour un salon privé **dont le bot fait partie** (la première ligne traite les autres).
 
 | Route | Sur un salon privé |
 | --- | --- |
+| toute route `/channels/{channel_id}…` d'un salon privé **sans le bot** (DM entre deux utilisateurs, group DM sans lui) | 403 `50001`, par la portée ou par l'accès au salon de l'opération : avant tout refus métier et avant `10008` ([`state.md`](state.md), « Salon privé sans le bot ») ; là où la route déclare sa portée, avant la forme du corps |
 | `POST /users/@me/channels` avec `recipient_id` | `GetOrCreateDmChannel` : `10013` (utilisateur inconnu), puis `50007` (le bot lui-même), sinon le DM est créé ou retrouvé. Le corps d'abord : `50109` s'il est absent ou non JSON, `50035` pour `nicks` qui n'est pas un objet, pour `access_tokens` qui n'est pas un tableau de chaînes ou si `recipient_id` manque (sans `access_tokens`) |
 | `POST /users/@me/channels` avec un `access_tokens` non vide | 403 `50025`, quels que soient les jetons ; un tableau vide vaut « absent » |
 | `GET /channels/{channel_id}` | 200 ; `PrivateGroupChannelResponse` pour le type 3 |
@@ -583,7 +584,8 @@ Ordre de `PUT /channels/{channel_id}/recipients/{user_id}` (`RecipientValidators
 `FakeDiscordState.CheckGroupDmRecipientAdd`, `RecipientRoutes`) :
 
 1. `channel_id` mal formé : `50035` `NUMBER_TYPE_COERCE`, lu par le pipeline ;
-2. accès au salon, par la portée : 404 `10003`, ou 403 `50001` pour un salon d'une guilde sans le bot ;
+2. accès au salon, par la portée : 404 `10003`, ou 403 `50001` pour un salon d'une guilde sans le bot ou un salon
+   privé sans le bot (un group DM sans le bot ne dépasse donc jamais ce pas : ni `50024`, ni `10013`, ni `50025`) ;
 3. forme : `user_id` mal formé ; corps absent ou non JSON ⇒ `50109` ; corps qui n'est pas un objet ⇒
    `MODEL_TYPE_CONVERT` ; `access_token` ou `nick` qui n'est pas une chaîne ⇒ `BASE_TYPE_BAD_TYPE`, de
    plus de 152 133 caractères ⇒ `BASE_TYPE_MAX_LENGTH` ; `{}` est bien formé ; tout est réuni dans un
@@ -592,7 +594,8 @@ Ordre de `PUT /channels/{channel_id}/recipients/{user_id}` (`RecipientValidators
 5. utilisateur inconnu ⇒ 404 `10013` ;
 6. 403 `50025`, quel que soit `access_token` (`null` ou absent compris) : le fake n'a aucun grant OAuth2.
 
-`DELETE …/recipients/{user_id}` suit le même début : `channel_id`, accès, puis `user_id` (aucun corps).
+`DELETE …/recipients/{user_id}` suit le même début : `channel_id`, accès (mêmes 404 et 403), puis `user_id` (aucun
+corps).
 Cet ordre est celui du code livré. Il place l'accès avant la forme de `user_id`, contre le point 1 de
 l'amendement 05I de l'ADR 0005 : PAR-ERR-03C fait remonter `user_id` avant l'accès, avec `channel_id`, sur les
 deux routes, et récrit cette liste.
@@ -613,6 +616,7 @@ le test manuel n'est pas fait (il demande un parcours OAuth2 `gdm.join`, coûteu
 | `POST /users/@me/channels` avec le bot | 403 `50007` ; statut et code | hypothèse | UR-003 |
 | `50003` à la suppression d'un message d'autrui dans un group DM | comme un DM | hypothèse | UR-011, UR-022 |
 | Gateway du group DM : events et intent | voir [`state.md`](state.md), « Salons privés » | hypothèse | UR-022 |
+| salon privé sans le bot, toute route de salon | 403 `50001`, et non 404 `10003`, extrapolé du salon d'une guilde sans le bot | hypothèse | UR-139 |
 
 ## Membres de guilde
 

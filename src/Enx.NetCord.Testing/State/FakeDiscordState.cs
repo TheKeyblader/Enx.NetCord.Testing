@@ -130,6 +130,7 @@ internal sealed partial class FakeDiscordState
     /// Queues a committed change if the Gateway is subscribed; otherwise nothing is retained. A change of a message of an interaction (its
     /// original response or a followup, whoever made it: a token route or a channel route, bulk deletes included) also wakes the waiters of the
     /// interactions (ADR 0007, § 4), under the lock of the commit and without running them (see <see cref="SignalInteractionsObservedUnderLock"/>).
+    /// A fact of a private channel the bot is not part of is not queued (<see cref="IsBotAbsentChannelFactUnderLock"/>), although it is numbered.
     /// The queued fact is completed with what its dispatch needs (<see cref="WithGatewayContextUnderLock"/>).
     /// </summary>
     private void Publish(StateChange change)
@@ -139,7 +140,10 @@ internal sealed partial class FakeDiscordState
             SignalInteractionsObservedUnderLock();
         }
 
-        _subscriber?.Write(WithGatewayContextUnderLock(change));
+        if (_subscriber is { } subscriber && !IsBotAbsentChannelFactUnderLock(change))
+        {
+            subscriber.Write(WithGatewayContextUnderLock(change));
+        }
     }
 
     // ----- IDs, time, ordinals (call only under the lock) -----------------------------------
@@ -469,7 +473,8 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Reads a channel for a caller: <see cref="StateFailureKind.UnknownChannel"/> if it does not exist,
-    /// <see cref="StateFailureKind.MissingAccess"/> if it belongs to a guild the bot is not a member of.
+    /// <see cref="StateFailureKind.MissingAccess"/> if it belongs to a guild the bot is not a member of, or is a private channel the bot
+    /// is not part of.
     /// </summary>
     internal StateResult<ChannelSnapshot> GetChannel(StateCaller caller, ulong channelId)
     {
@@ -553,8 +558,8 @@ internal sealed partial class FakeDiscordState
     // CreateGuildChannel lives in FakeDiscordState.Channels.cs.
 
     /// <summary>
-    /// Returns the DM channel of a recipient, creating it if none exists, under one lock: a recipient can never
-    /// end up with two DM channels. When the channel already exists nothing is allocated, committed or published,
+    /// Returns the bot's DM channel with a recipient, creating it if none exists, under one lock: a recipient can never
+    /// end up with two DM channels with the bot. A DM between two users is not one of them. When the channel already exists nothing is allocated, committed or published,
     /// and an explicit <see cref="CreateDmChannelInput.Id"/> is ignored. The other party is implicitly the bot, which is therefore never
     /// the recipient (<see cref="StateFailureKind.CannotMessageUser"/>, after <see cref="StateFailureKind.UnknownUser"/>; ADR 0014, § 2).
     /// </summary>
@@ -598,7 +603,7 @@ internal sealed partial class FakeDiscordState
 
     private ChannelEntity? FindDmChannelUnderLock(ulong recipientId) =>
         _channels.Values
-            .Where(c => c.Kind == ChannelKind.Dm && c.RecipientIds.Contains(recipientId))
+            .Where(c => IsBotDm(c) && c.RecipientIds.Contains(recipientId))
             .OrderBy(c => c.Ordinal)
             .FirstOrDefault();
 
@@ -611,7 +616,7 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Finds the DM channel whose only recipient is the given user, if any (oldest first).</summary>
+    /// <summary>Finds the bot's DM channel with the given user, if any (oldest first).</summary>
     internal ChannelSnapshot? FindDmChannel(ulong recipientId)
     {
         lock (_gate)

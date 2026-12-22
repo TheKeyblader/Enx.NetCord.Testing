@@ -1,4 +1,6 @@
 using Enx.NetCord.Testing.State;
+using NetCord;
+using NetCord.Rest;
 using Xunit;
 using static Enx.NetCord.Testing.Tests.State.StateTestSupport;
 
@@ -75,6 +77,65 @@ public sealed class StateChangeFlowTests
 
         var edited = Assert.IsType<MessageEdited>(Assert.Single(Drain(subscription)));
         Assert.Null(edited.AuthorMember);
+    }
+
+    [Fact]
+    public void Facts_OfAPrivateChannelWithoutTheBot_AreNumberedButNotQueued()
+    {
+        var state = NewState();
+        var bot = state.CreateBotIdentity(new CreateBotIdentityInput("bot")).User.Id;
+        var alice = state.CreateUser(new CreateUserInput("alice")).Id;
+        var bob = state.CreateUser(new CreateUserInput("bob")).Id;
+        using var subscription = state.SubscribeGateway();
+        var bound = subscription.Initial.LastChangeNumber;
+        var emoji = ReactionEmoji.TryParse("👍", out var parsed) ? parsed : throw new InvalidOperationException();
+
+        var userDm = state.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(alice, bob)).Value.Channel;
+        var userGroup = state.CreateGroupDmChannel(new CreateGroupDmChannelInput([alice, bob], WithBot: false)).Value;
+        foreach (var channelId in new[] { userDm.Id, userGroup.Id })
+        {
+            var first = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channelId, alice, "one")).Value;
+            var second = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channelId, bob, "two")).Value;
+            state.EditMessageContent(StateCaller.Fixture, channelId, first.Id, "edited").ValueOrThrow();
+            state.AddReaction(StateCaller.Fixture, channelId, first.Id, emoji, bob).ValueOrThrow();
+            state.PinMessage(StateCaller.Fixture, channelId, first.Id, bob).ValueOrThrow(); // the message, the pins, the system message
+            state.TriggerTyping(StateCaller.Fixture, channelId, alice).ValueOrThrow();
+            state.DeleteMessage(StateCaller.Fixture, channelId, second.Id).ValueOrThrow();
+        }
+
+        Assert.Empty(Drain(subscription));
+        Assert.True(state.TakeProjection().LastChangeNumber > bound);
+
+        // The same gestures in the bot's own DM are queued, with increasing numbers that skip the ones kept out.
+        var botDm = state.GetOrCreateDmChannel(new CreateDmChannelInput(alice)).Value.Channel;
+        state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(botDm.Id, bot, "hi")).ValueOrThrow();
+        var changes = Drain(subscription);
+        Assert.Collection(changes, c => Assert.IsType<ChannelCreated>(c), c => Assert.IsType<MessageCreated>(c));
+        Assert.True(changes[0].Number > bound + 1);
+        Assert.Equal(changes[0].Number + 1, changes[1].Number);
+    }
+
+    [Fact]
+    public async Task Facts_OfAnInteractionInAGroupDmWithoutTheBot_QueueTheInteractionAndTheEphemeralMessageOnly()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var discord = FakeDiscord.Create();
+        var alice = discord.Seed.User("alice");
+        var group = discord.Seed.GroupDMChannel([alice, discord.Seed.User("bob")], withBot: false);
+        using var subscription = discord.State.SubscribeGateway();
+
+        await discord.Interactions.SlashCommand("game", alice, group.Id).WithUserInstall().ExecuteAsync(
+            async interaction =>
+            {
+                await interaction.SendResponseAsync(InteractionCallback.Message("public"), cancellationToken: ct);
+                await interaction.SendFollowupMessageAsync(new() { Content = "secret", Flags = MessageFlags.Ephemeral }, cancellationToken: ct);
+            },
+            cancellationToken: ct);
+
+        Assert.Collection(
+            Drain(subscription),
+            c => Assert.IsType<InteractionCreated>(c),
+            c => Assert.Equal("secret", Assert.IsType<MessageCreated>(c).Message.Content));
     }
 
     [Fact]

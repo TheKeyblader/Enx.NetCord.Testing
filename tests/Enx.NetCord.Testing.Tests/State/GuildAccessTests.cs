@@ -310,6 +310,38 @@ public sealed class GuildAccessTests
         Assert.Equal(dm.Id, state.GetChannel(StateCaller.Bot, dm.Id).Value.Id);
     }
 
+    [Theory]
+    [Parity("50001")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GetChannel_PrivateChannelWithoutTheBot_IsMissingAccessForTheBotOnly(bool group)
+    {
+        var (state, _) = NewStateWithBot();
+        var alice = state.CreateUser(new CreateUserInput("alice")).Id;
+        var bob = state.CreateUser(new CreateUserInput("bob")).Id;
+        var channel = group
+            ? state.CreateGroupDmChannel(new CreateGroupDmChannelInput([alice, bob], WithBot: false)).Value
+            : state.GetOrCreateUserDmChannel(new CreateUserDmChannelInput(alice, bob)).Value.Channel;
+        var denied = new StateFailure(StateFailureKind.MissingAccess, channel.Id);
+
+        Assert.Equal(denied, state.GetChannel(StateCaller.Bot, channel.Id).Failure);
+        Assert.Equal(denied, state.ListMessages(StateCaller.Bot, channel.Id, 10).Failure);
+        Assert.Equal(denied, state.DeleteMessage(StateCaller.Bot, channel.Id, 12345).Failure); // access before the unknown message
+        Assert.Equal(channel.Id, state.GetChannel(StateCaller.Fixture, channel.Id).Value.Id);
+    }
+
+    [Fact]
+    public void GetChannel_BotDmAndBotGroupDm_StayVisible()
+    {
+        var (state, _) = NewStateWithBot();
+        var alice = state.CreateUser(new CreateUserInput("alice")).Id;
+        var dm = state.GetOrCreateDmChannel(new CreateDmChannelInput(alice)).Value.Channel;
+        var group = state.CreateGroupDmChannel(new CreateGroupDmChannelInput([alice])).Value;
+
+        Assert.True(state.GetChannel(StateCaller.Bot, dm.Id).IsSuccess);
+        Assert.True(state.GetChannel(StateCaller.Bot, group.Id).IsSuccess);
+    }
+
     [Fact]
     public void MessageOperations_BotCallerChannelWithoutBot_AreRefusedAndAccessComesBeforeUnknownMessage()
     {
