@@ -114,7 +114,11 @@ Barrières et leurs garanties : `gateway.md` (« Barrières »).
   interbloque, l'attendre sort le handler de la barrière en cours (`gateway.md`, « Barrières »).
 - `GatewayClient` est `IDisposable` seulement : `using var client = …`, déclaré **après**
   `await using var discord`.
-- Pas d'event à part de l'état : un event se provoque par le seed ou le REST (`Dispatch` : M3-11, non livré).
+- Un event que l'état modélise se provoque par le seed ou le REST. `discord.Gateway.Dispatch(nom, json, guildId)` ne sert
+  qu'aux autres (`gateway.md`, « `Dispatch` ») : passe `guildId` **et** écris `guild_id` dans le JSON (l'un ne déduit pas
+  l'autre), et demande l'intent de l'event, sinon il est filtré sans erreur. Il ne prouve **aucune** ligne d'event de la
+  matrice, le `d` venant du test : jamais de `[Parity("<EVENT>")]` ni de promotion sur un test qui l'emploie. Quand tu
+  livres la traduction d'un event, remplace les `Dispatch` des tests qui le simulaient par le vrai geste.
 - **Commandes de test** (`gateway.md`, « Commandes de test ») : `discord.Gateway.Disconnect(code, client)`,
   `RequestReconnect(client)`, `InvalidateSession(resumable, client)` ; sans `client`, toutes les sessions prêtes ; un
   shard se vise par `sharded[1]`. Synchrones, sans barrière : `await FlushAsync(ct)` (ou `WaitForReadyAsync`) après
@@ -125,7 +129,8 @@ Barrières et leurs garanties : `gateway.md` (« Barrières »).
   timed out ». Pour obtenir le motif de la barrière, passe-lui un jeton annulé avant ce délai, ou déjà annulé
   (`GatewayReconnectBarrierTests.BusyAsync`).
 - **Ajouter une commande** : une méthode de `FakeGatewayServer` qui passe par `ForEachTargetedSession` (pompe, panne,
-  cible, refus déjà faits) ; ne lis `client.SessionId` ou tout autre membre de NetCord qu'**avant** `Gate`
+  cible, refus déjà faits), ou au moins par `PrepareCommandUnderLock` (fake fermé, pompe, panne) si elle ne vise pas un
+  client ; ne lis `client.SessionId` ou tout autre membre de NetCord qu'**avant** `Gate`
   (`GatewayCommandTarget`). Si NetCord doit rouvrir une connexion, appelle `Provider.ExpectReconnect` **avant** de
   mettre la frame en file, sinon la barrière croit la Gateway au repos entre les deux connexions.
 
@@ -213,7 +218,8 @@ Pièges et conventions de test :
 - **Intents vides** : `GatewayIntents` n'a pas de `None` et `Intents = default` vaut `null`, donc les intents
   par défaut de NetCord ; une session sans aucun intent s'écrit `Intents = (GatewayIntents)0`.
 - **Vocal** : `client.UpdateVoiceStateAsync(new(guildId, channelId))`, jamais `JoinVoiceChannelAsync` sans `timeProvider`
-  virtuel : il attend un `VOICE_SERVER_UPDATE` que le fake n'envoie pas, 5 s réelles. Un tiers en vocal :
+  virtuel : il attend un `VOICE_SERVER_UPDATE` que le fake n'envoie pas de lui-même, 5 s réelles (l'envoyer par
+  `Dispatch` après l'appel : `GatewayDispatchCommandTests`). Un tiers en vocal :
   `discord.State.SetVoiceState(StateCaller.Fixture, …)` (`VoiceStateThirdPartyTests`), sans API publique.
 - **Départ du bot** : `LeaveGuildAsync` ou `guild.RemoveMember(discord.ApplicationId)` ⇒ `GUILD_DELETE` puis le
   `GUILD_MEMBER_REMOVE` du bot, puis plus rien de la guilde ; une guilde dont le bot est propriétaire est refusée
