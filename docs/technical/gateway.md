@@ -18,7 +18,8 @@
 > (M3-08 ; terminal public `DispatchAsync` : [`interactions.md`](interactions.md), « Voie Gateway ») ;
 > commandes de test `Disconnect`, `RequestReconnect` et `InvalidateSession` (M3-05), `Dispatch` (M3-11) ;
 > `GET /gateway` et `GET /gateway/bot` (M3-06) ; commandes du client identifié, op 3, 4 et 8 :
-> `GUILD_MEMBERS_CHUNK`, `VOICE_STATE_UPDATE` et `voice_states` (M3-07).
+> `GUILD_MEMBERS_CHUNK`, `VOICE_STATE_UPDATE` et `voice_states` (M3-07) ; présence d'un tiers : `PRESENCE_UPDATE`,
+> `presences` de `GUILD_CREATE` et de `GUILD_MEMBERS_CHUNK` (M3-07C).
 > Les faits d'invitation (M3-03F) et d'emojis et stickers (M3-03E) ne sont pas encore traduits. Le
 > reste est marqué « à implémenter (ID) » (dernière section).
 
@@ -48,6 +49,7 @@
 | `GuildMembersRequest`, `VoiceStateRequest`, `PresenceUpdateRequest` | `GatewayClientMessages.cs` | lecture du `d` d'un op 8, 4 et 3 (« Commandes du client identifié ») ; `TryGetSnowflake`, `TryGetFlag`, `TryGetValue` |
 | `MemberDispatches` | `Dispatch/MemberDispatches.cs` | `GUILD_MEMBER_ADD`/`_UPDATE`/`_REMOVE` ; `GUILD_MEMBERS_CHUNK` (`ChunksOf`) |
 | `VoiceDispatches` | `Dispatch/VoiceDispatches.cs` | `VOICE_STATE_UPDATE` (`UpdateOf`), élément de `GUILD_CREATE.voice_states` (`PartialOf`) |
+| `PresenceDispatches` | `Dispatch/PresenceDispatches.cs` | `PRESENCE_UPDATE` (`UpdateOf`), élément de `presences` de `GUILD_CREATE` et de `GUILD_MEMBERS_CHUNK` (`PartialOf`) |
 | `RoleDispatches` | `Dispatch/RoleDispatches.cs` | `GUILD_ROLE_CREATE`/`_UPDATE`/`_DELETE` |
 | `BanDispatches` | `Dispatch/BanDispatches.cs` | `GUILD_BAN_ADD`/`_REMOVE` |
 | `CommandDispatches` | `Dispatch/CommandDispatches.cs` | `APPLICATION_COMMAND_PERMISSIONS_UPDATE` |
@@ -56,7 +58,7 @@
 | `ReactionDispatches` | `Dispatch/ReactionDispatches.cs` | `MESSAGE_REACTION_ADD`/`_REMOVE`/`_REMOVE_ALL`/`_REMOVE_EMOJI` |
 | `UserDispatches` | `Dispatch/UserDispatches.cs` | `USER_UPDATE` |
 | `InteractionDispatches` | `Dispatch/InteractionDispatches.cs` | `INTERACTION_CREATE` (`CreateOf`) |
-| DTO des `d` | `Dispatch/DispatchPayloads.cs` | `d` qui ne sont pas une ressource REST (suppression, réactions, pins, saisie, `GuildDeletePayload`, `GuildUserEventPayload` partagé par `GUILD_MEMBER_REMOVE` et `GUILD_BAN_*`, `GuildRoleEventPayload`, `GuildRoleDeletePayload`, `VoiceStatePayload`, `GuildMembersChunkPayload`), inscrits dans `GatewayJsonContext` |
+| DTO des `d` | `Dispatch/DispatchPayloads.cs` | `d` qui ne sont pas une ressource REST (suppression, réactions, pins, saisie, `GuildDeletePayload`, `GuildUserEventPayload` partagé par `GUILD_MEMBER_REMOVE` et `GUILD_BAN_*`, `GuildRoleEventPayload`, `GuildRoleDeletePayload`, `VoiceStatePayload`, `GuildMembersChunkPayload`, `PresencePayload` et ses `PresenceUserPayload`, `ActivityPayload`, `ClientStatusPayload`), inscrits dans `GatewayJsonContext` |
 | `DispatchJson` | `Dispatch/DispatchJson.cs` | `CopyProperties` (recopie d'un DTO REST sérialisé, sauf des noms), `Id`, `OptionalId`, `FullMember` (membre avec `user` d'une réaction ou d'une saisie) |
 
 ## Connexion en mémoire
@@ -272,14 +274,16 @@ guilde et par 30 s, `RATE_LIMITED`) : M6-02.
 | --- | --- |
 | guilde d'un autre shard, inconnue ou sans le bot | aucune |
 | `query` vide (`IsMemberList`), sans `GUILD_MEMBERS` | aucune, quel que soit `limit` |
-| `query` vide | tous les membres, ou `limit` s'il n'est pas nul |
-| `query` non vide | `SearchGuildMembers` (nom ou pseudo, sans casse), 100 au plus (`MaxFilteredMembers`) ; `limit` 0 vaut 100 |
+| `query` vide | `RequestGuildMembers` : tous les membres, ou `limit` s'il n'est pas nul |
+| `query` non vide | `RequestGuildMembers` (nom ou pseudo, sans casse), 100 au plus (`MaxFilteredMembers`) ; `limit` 0 vaut 100 |
 | `user_ids` (l'emporte sur `query`) | `FindGuildMembers` pour les 100 premiers IDs distincts ; les non-membres dans `not_found` |
 
-`MemberDispatches.ChunksOf` écrit des morceaux de 1 000 (`MaxMembersPerChunk`), par ID croissant, et un morceau
-vide sans correspondance. `presences` est omis, sauf s'il est demandé **et** que la session a `GUILD_PRESENCES` :
-alors `[]`, aucune présence n'étant modélisée. `nonce` est omis au-delà de 32 octets UTF-8 ou s'il n'est pas une
-chaîne. Les morceaux ne passent pas par la pompe : `DispatchUnderLock` les numérote, les conserve et les met en
+Les deux lectures rendent un `MembersById` : membres et présences pris sous un seul verrou de l'état
+([`state.md`](state.md), « Op 8, une lecture atomique »). `MemberDispatches.ChunksOf` écrit des morceaux de 1 000
+(`MaxMembersPerChunk`), par ID croissant, et un morceau vide sans correspondance. `presences` est omis, sauf s'il est
+demandé **et** que la session a `GUILD_PRESENCES` : chaque morceau porte alors celles de **ses** membres non hors ligne
+(`PresenceDispatches.PartialOf`, par ID croissant), `[]` si aucun ne l'est (hypothèse, UR-150). `nonce` est omis au-delà
+de 32 octets UTF-8 ou s'il n'est pas une chaîne. Les morceaux ne passent pas par la pompe : `DispatchUnderLock` les numérote, les conserve et les met en
 file pour cette seule session ; `RESUME` les rejoue et `FlushAsync` les attend comme toute frame.
 
 **Op 4** (`UpdateVoiceState`). `channel_id` doit être présent, même nul ; `self_mute` et `self_deaf` absents valent
@@ -306,7 +310,7 @@ l'ID de la session comme `session_id` ; son refus est ignoré, et la pompe dispa
 
 **Op 3.** Contrôle de forme seulement (`status` parmi `online`, `dnd`, `idle`, `invisible`, `offline`). Rien n'est
 gardé ni dispatché : le bot n'est pas averti de sa propre présence, et toutes les sessions du fake sont les
-siennes. La frame est dans le journal.
+siennes. La frame est dans le journal. La présence d'un tiers vient du seed (« Présences », plus bas).
 
 ## Close codes
 
@@ -503,7 +507,7 @@ intents rendus. La pompe appelle `Allows(dispatch, intents)` ; la commande `Disp
 | `WEBHOOKS_UPDATE` † | `GUILD_WEBHOOKS` | (toujours de guilde) |
 | `INVITE_CREATE`, `INVITE_DELETE` † | `GUILD_INVITES` | `GUILD_INVITES` (seul intent listé) |
 | `VOICE_STATE_UPDATE`, `VOICE_CHANNEL_EFFECT_SEND` † | `GUILD_VOICE_STATES` | (toujours de guilde) |
-| `PRESENCE_UPDATE` † | `GUILD_PRESENCES` (privilégié) | (toujours de guilde) |
+| `PRESENCE_UPDATE` | `GUILD_PRESENCES` (privilégié) | (toujours de guilde) |
 | `GUILD_SCHEDULED_EVENT_*` (utilisateurs compris) † | `GUILD_SCHEDULED_EVENTS` | (toujours de guilde) |
 | `AUTO_MODERATION_RULE_*` † | `AUTO_MODERATION_CONFIGURATION` | (toujours de guilde) |
 | `AUTO_MODERATION_ACTION_EXECUTION` † | `AUTO_MODERATION_EXECUTION` | (toujours de guilde) |
@@ -560,6 +564,7 @@ le met en file (`WithGatewayContextUnderLock`, [`state.md`](state.md), « Contex
 | `MemberAdded` du bot | aucun (`GUILD_CREATE` vient de `BotJoinedGuild` ; pas de `GUILD_MEMBER_ADD`, hypothèse UR-002) |
 | `MemberAdded` d'un tiers, `MemberUpdated`, `MemberRemoved` d'un tiers | `GUILD_MEMBER_ADD`, `_UPDATE` (`ConcernsCurrentUser` pour le bot), `_REMOVE` |
 | `VoiceStateUpdated` | `VOICE_STATE_UPDATE` (la guilde), celui du bot compris |
+| `PresenceUpdated` | `PRESENCE_UPDATE` (la guilde) ; un fait, donc un dispatch, par guilde de l'utilisateur |
 | `RoleCreated`, `RoleUpdated`, `RoleDeleted` | `GUILD_ROLE_CREATE`, `_UPDATE`, `_DELETE` |
 | `BanAdded`, `BanRemoved` | `GUILD_BAN_ADD`, `GUILD_BAN_REMOVE` |
 | `BanUpdated` (re-ban) | aucun (hypothèse, UR-027) |
@@ -696,6 +701,34 @@ s'il est lisible en entier : `MessageDispatches.Of` écrit alors un `d` commun, 
 - `APPLICATION_COMMAND_PERMISSIONS_UPDATE` : l'objet de `GET …/commands/{command_id}/permissions`
   (`CommandWire.ToResponse`), guilde du dispatch = celle des permissions (adhésion et shard), sans intent.
 
+### Présences (`PresenceDispatches`)
+
+Présence d'un tiers, posée par `Seed.SetPresence` ([amendement 04O de l'ADR
+0004](../adr/0004-fake-discord-public-api.md#amendement-04o--présence-dun-tiers-par-le-seed) ; modèle, fait et lectures :
+[`state.md`](state.md), « Présences »). La Gateway n'en garde aucune.
+
+`PresencePayload` a deux emplois : le `d` de `PRESENCE_UPDATE` (`UpdateOf`, commun à toutes les sessions) et un élément de
+`presences` dans `GUILD_CREATE` et `GUILD_MEMBERS_CHUNK` (`PartialOf`).
+
+| Champ | Valeur |
+| --- | --- |
+| `user` | `{ "id": "…" }` seulement (« the only field which must be sent is the `id` field », `gateway-events.mdx`, « Presence Update »). NetCord en fait un `User` sans nom : `presence.User.Username` vaut `null` |
+| `guild_id` | la guilde du dispatch ; omis par `PartialOf` |
+| `status` | `online`, `idle`, `dnd`, ou `offline` pour une présence nulle |
+| `activities` | toujours un tableau ; chaque activité : `name`, `type`, `created_at` (millisecondes Unix, entier), puis `state`, `details`, `url` s'ils sont renseignés |
+| `client_status` | toujours un objet (`Presence.Platform` de NetCord n'est pas nullable) : une clé `desktop`, `mobile` ou `web` par plateforme active, avec le statut de la présence ; `{}` hors ligne |
+
+- **Routage** : dispatch de guilde ordinaire (adhésion, shard, `GUILD_PRESENCES`, conservation, rejeu). Un `SetPresence` d'un
+  membre de trois guildes du bot en donne trois, par ID de guilde croissant, chacun sur le shard de sa guilde. Une
+  présence identique à la précédente ne publie rien.
+- **Aucun `PRESENCE_UPDATE`** pour le bot (UR-144), ni à l'arrivée ou au départ d'un membre en ligne (hypothèse, UR-151) :
+  son `GUILD_MEMBER_ADD` ou `_REMOVE` seul. Le cache d'un client connecté n'a donc pas la présence d'un arrivant avant son
+  prochain changement ; NetCord retire celle d'un membre qui part. Hors ligne, il garde une ligne `Offline`.
+- **`vr`** : la clé est documentée, mais le paquet NetCord épinglé (`1.0.0-beta.30`) n'a pas `Platform.VR`, présent sur
+  sa branche `main` seulement. Le seed ne peut pas la demander, le fake ne l'écrit pas.
+- **Non modélisés** : Rich Presence (`timestamps`, `assets`, `party`…), `emoji`, statut différent par plateforme, statut
+  personnalisé masqué par la confidentialité du profil.
+
 ### Interactions (`InteractionDispatches`)
 
 - **`d`** : `InteractionWire.Serialize(creation, applicationId)`, le sérialiseur unique des trois voies
@@ -728,7 +761,7 @@ Une seule forme, écrite par `GuildDispatches.WriteGuildCreate(GuildProjection, 
   forme par session) ;
 - `Interactions/InteractionGuildCache.Create`, hors de toute session : la voie directe, en transport
   `Gateway`, écrit ce `d` pour `InteractionGuildCache.DefaultSession` (intents par défaut de NetCord,
-  `AllNonPrivileged`, `large_threshold` par défaut : `members` réduit au bot ; forme fixe, UR-099), le
+  `AllNonPrivileged`, `large_threshold` par défaut : `members` réduit au bot et aux membres en vocal ; forme fixe, UR-099), le
   relit en `JsonGuild` et le fait passer par le cache de NetCord
   (`ImmutableGatewayClientCacheProvider.FromJson`) pour obtenir la `Guild` d'`Interaction.Guild`. Aucune
   seconde projection d'une guilde (ADR 0009, § 5) ; détail dans [`interactions.md`](interactions.md),
@@ -748,10 +781,20 @@ Forme :
 3. `members` (`MembersFor`, DTO `GuildMemberResponse` de `MemberWire`) : sans `GUILD_PRESENCES`, ou
    au-delà de 75 000 membres (`MaxMembersWithPresences`), le bot (observé le 2026-12-06,
    UR-002) et les membres en vocal ; avec, tous les membres si `member_count ≤
-   LargeThreshold`, sinon le bot, les membres en vocal et ceux qui ont un rôle ou un pseudo (aucune présence
-   modélisée : personne d'autre n'est en ligne ; à confirmer, UR-084) ; ordre d'adhésion ;
-4. `channels` (DTO REST de la famille, par ID croissant, donc avec `guild_id` : à confirmer, UR-084), puis `threads`, `presences`,
-   `stage_instances`, `guild_scheduled_events`, `soundboard_sounds` vides.
+   LargeThreshold`, sinon le bot, les membres en ligne (`GuildProjection.Presences`), en vocal, et ceux qui ont un rôle
+   ou un pseudo (à confirmer, UR-084) ; ordre d'adhésion ;
+4. `channels` (DTO REST de la famille, par ID croissant, donc avec `guild_id` : à confirmer, UR-084) ;
+5. `presences` : celle de chaque membre **listé dans `members`** qui n'est pas hors ligne
+   (`PresenceDispatches.PartialOf`), par ID d'utilisateur croissant, jamais celle du bot :
+   - grande guilde, avec `GUILD_PRESENCES` : les membres en ligne. Docs : « will only include non-offline members if the size is
+     greater than `large threshold` » ;
+   - petite guilde, avec l'intent : les membres en ligne aussi. La même phrase laisse entendre que les hors-ligne y
+     figurent, sans dire sous quelle forme : ils sont omis (hypothèse, UR-150), et `Guild.Presences` de NetCord n'a pas de ligne
+     pour eux ;
+   - sans l'intent : les seuls membres en vocal qui sont en ligne. Docs : « members and presences returned in this event
+     will only contain your bot and users in voice channels » ; `Interaction.Guild.Presences` de la voie directe suit ce cas ;
+6. `threads`, `stage_instances`, `guild_scheduled_events`, `soundboard_sounds` vides ; dans le JSON, `threads` précède
+   `presences`.
 
 Seuls les champs documentés (`gateway-events.mdx`, « Guild Create Extra Fields ») sont écrits ; les
 champs non documentés vus le 2026-12-06 ne sont pas imités.
@@ -1009,7 +1052,7 @@ de l'ADR 0004.
 | suppression d'un rôle porté : `GUILD_ROLE_DELETE` seul, sans `GUILD_MEMBER_UPDATE` | hypothèse : à confirmer | UR-024 (5) |
 | rôle créé en position `max + 1` sans renumérotation : `GUILD_ROLE_CREATE` seul, aucun `GUILD_ROLE_UPDATE` des voisins | hypothèse (état, M1-REST-08) : à confirmer | UR-024 (2) |
 | `GUILD_MEMBER_UPDATE` du bot lui-même sans `GUILD_MEMBERS` | documenté (`gateway.mdx`, « Caveats ») | — |
-| `members` avec `GUILD_PRESENCES` : tous jusqu'à `large_threshold`, au-delà les membres avec rôle ou pseudo et le bot | documenté (`gateway-events.mdx`, « Request Guild Members »), non observé : à confirmer | UR-084 |
+| `members` avec `GUILD_PRESENCES` : tous jusqu'à `large_threshold`, au-delà les membres en ligne, en vocal, avec rôle ou pseudo, et le bot | documenté (`gateway-events.mdx`, « Request Guild Members »), non observé : à confirmer | UR-084 |
 | `channels` de `GUILD_CREATE` avec `guild_id` (DTO REST réutilisé) | hypothèse : à confirmer | UR-084 |
 | op 8 : intents, 100 membres au plus (préfixe, `user_ids`), morceaux de 1 000, `nonce` de 32 octets ; membres en vocal dans `GUILD_CREATE.members` | documenté (`gateway-events.mdx`, « Request Guild Members », « Guild Create ») | — |
 | `d` mal formé d'un op 3, 4 ou 8, ou `presence` d'`IDENTIFY` ⇒ 4001 | hypothèse (« an invalid payload for an opcode ») : à confirmer | UR-144 |
@@ -1018,6 +1061,10 @@ de l'ADR 0004.
 | départ d'un salon vocal : avant `GUILD_DELETE` ou `GUILD_MEMBER_REMOVE`, après `CHANNEL_DELETE`, à la fin de la session | hypothèse : à confirmer | UR-144 |
 | bot déplacé ou déconnecté par un modérateur : ses `VOICE_STATE_UPDATE` gardent le `session_id` de sa session ; un membre rendu muet, parti puis revenu, revient avec `mute: true` | hypothèse : à confirmer | UR-152 |
 | op 3 : aucun `PRESENCE_UPDATE` au bot pour sa propre présence | hypothèse : à confirmer | UR-144 |
+| `PRESENCE_UPDATE` : `user` réduit à `id`, `activities` toujours présent, `client_status` `{}` hors ligne | hypothèse (docs : seul `id` est garanti) : à confirmer | UR-150 |
+| `presences` de `GUILD_CREATE` : objets sans `guild_id`, hors-ligne absents même dans une petite guilde | hypothèse (docs : phrase du champ, citée dans « `GUILD_CREATE` ») : à confirmer | UR-150 |
+| `presences` d'un `GUILD_MEMBERS_CHUNK` : objets sans `guild_id` des seuls membres en ligne du morceau, `[]` sans aucun | hypothèse : à confirmer | UR-150 |
+| aucun `PRESENCE_UPDATE` à l'arrivée ou au départ d'un membre en ligne | hypothèse : à confirmer | UR-151 |
 | `large` = `member_count > large_threshold` ; `large_threshold` hors de 50–250 ramené dans l'intervalle | hypothèse : à confirmer | UR-083 |
 | `CHANNEL_*` d'un group DM sous `GUILDS`, sans `guild_id`, `CHANNEL_DELETE` quand le bot quitte | hypothèse (docs : `GUILDS`) : à confirmer | UR-022 |
 | `CHANNEL_PINS_UPDATE` : `last_pin_timestamp` toujours présent, `null` sans pin, six décimales et `+00:00` ; `MESSAGE_UPDATE` complet au pin | observé le 2026-12-06, conforme | UR-017 |
@@ -1035,81 +1082,6 @@ de l'ADR 0004.
 | sans `MESSAGE_CONTENT` : champs vidés, `poll` omis ; lisibles : message du bot, DM, mention, réponse qui notifie, cible d'une commande de message | documenté (`gateway.mdx`, « Message Content Intent » ; `message.mdx` ; `you-might-not-need-a-privileged-intent.mdx`) | — |
 | sans `MESSAGE_CONTENT` : `referenced_message` jugé pour lui-même, cible d'une commande lisible dans la réponse, `message_snapshots` jugés comme leur porteur, mention de rôle ou `@everyone` insuffisante, group DM lisible comme un DM (les docs disent « DMs with the app »), réponse à une réponse d'interaction lisible si son contenu nomme le bot | hypothèse : à confirmer | UR-128 |
 | déplacer un salon sous une catégorie : `CHANNEL_UPDATE` du salon **et** de la catégorie | observé le 2026-12-10 ; l'état ne publie que le salon : non reproduit (tâche à créer) | UR-009 |
-
-## À implémenter (M3-07C) : présence d'un tiers
-
-Décision : [amendement 04O de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04o--présence-dun-tiers-par-le-seed)
-(statut « Accepté », UR-149). Modèle, fait et lectures : [`state.md`](state.md), « À implémenter (M3-07C) », à livrer d'abord,
-sur la même branche. La Gateway reste témoin : elle ne garde aucune présence et ne relit l'état que par les projections.
-
-**Payloads** (`Gateway/Dispatch/DispatchPayloads.cs`, racines de `GatewayJsonContext`) :
-
-| Champ | Valeur |
-| --- | --- |
-| `user` | `{ "id": "…" }` seulement (`gateway-events.mdx`, « Presence Update » : « the only field which must be sent is the `id` field »). NetCord en fait un `User` sans nom : un bot qui lit `presence.User.Username` y trouve `null`, comme en production |
-| `guild_id` | la guilde du dispatch ; **omis** dans `presences` de `GUILD_CREATE` et de `GUILD_MEMBERS_CHUNK` (objets partiels) |
-| `status` | `online`, `idle`, `dnd`, ou `offline` pour une présence nulle |
-| `activities` | toujours un tableau ; chaque activité : `name`, `type`, `created_at` (millisecondes Unix, entier), et `state`, `details`, `url` seulement s'ils sont renseignés |
-| `client_status` | toujours un objet (`Presence.Platform` de NetCord n'est pas nullable) : une clé `desktop`, `mobile`, `web` ou `vr` par plateforme de la présence, chacune avec le statut ; `{}` hors ligne |
-
-**`Gateway/Dispatch/PresenceDispatches.cs`** (nouveau) :
-
-- `UpdateOf(PresenceUpdated)` ⇒ `PRESENCE_UPDATE`, dispatch de la guilde du fait (filtre d'adhésion, shard de la guilde),
-  `d` commun à toutes les sessions. `EventIntents` le range déjà sous `GUILD_PRESENCES` ; l'intent étant privilégié, une
-  session qui le demande sans qu'il soit activé n'existe pas (4014).
-- `PartialOf(PresenceSnapshot)` ⇒ l'objet sans `guild_id`, pour les deux projections ci-dessous.
-- `GatewayDispatches.Translate` : `PresenceUpdated` ⇒ `PresenceDispatches.UpdateOf` (une ligne du tableau de « Traduction »).
-  Un `SetPresence` d'un membre de trois guildes du bot donne trois dispatchs, par ID de guilde croissant, chacun sur le
-  shard de sa guilde. Numérotés, conservés, rejoués par `RESUME` comme tout fait.
-
-**`GUILD_CREATE`** (`GuildDispatches.WriteGuildCreate`, `MembersFor`) :
-
-- `MembersFor`, avec `GUILD_PRESENCES` et au-delà de `LargeThreshold` : ajouter les membres qui ont une présence dans
-  `GuildProjection.Presences` (« online, have a role, have a nickname, or are in a voice channel »). Les deux autres branches
-  ne changent pas.
-- `presences` : la présence, si elle existe, de chaque membre que `MembersFor` rend pour cette session, par ID d'utilisateur
-  croissant ; `[]` sinon. Le bot n'y figure jamais. Ce que la règle donne, face aux docs (`gateway-events.mdx`,
-  « Guild Create », @ `f97af663`) :
-  - **grande guilde, avec l'intent** : les membres en ligne. Docs : « Presences of the members in the guild, will only
-    include non-offline members if the size is greater than `large threshold` » ;
-  - **petite guilde, avec l'intent** : les membres en ligne aussi. La même phrase laisse entendre que les hors-ligne y
-    figurent, sans dire sous quelle forme : le fake ne les écrit pas (**hypothèse**, UR-150 ; `Presences` du cache de NetCord
-    n'a alors pas de ligne pour eux) ;
-  - **sans l'intent** : les seuls membres en vocal qui sont en ligne. Docs : « members and presences returned in this event
-    will only contain your bot and users in voice channels ».
-- `InteractionGuildCache` passe par le même écrivain avec sa session par défaut (sans intent privilégié) :
-  `Interaction.Guild.Presences` porte donc les présences des membres en vocal. Rien à y changer.
-
-**`GUILD_MEMBERS_CHUNK`** (`MemberDispatches.ChunksOf`, `FakeGatewayServer.SendGuildMembers`) : les présences viennent du
-`MembersById` de la **même** lecture que les membres ([`state.md`](state.md), « Op 8, une lecture atomique » :
-`FindGuildMembers` par ID, `RequestGuildMembers` sinon). `withPresences` inchangé (demandées **et** `GUILD_PRESENCES`) ;
-alors chaque morceau porte dans `presences` celles de **ses** membres (`PartialOf`, par ID croissant), `[]` si aucun n'est
-en ligne ; sinon le champ reste omis. `GuildMembersChunkPayload.Presences`
-devient une liste de payloads de présence, plus de `JsonElement`.
-
-**Ce qui ne change pas** : l'op 3 et `presence` d'`IDENTIFY` restent contrôlés et sans effet ; aucun `PRESENCE_UPDATE` pour le
-bot ; rien à l'arrivée ni au départ d'un membre (son `GUILD_MEMBER_ADD` ou `_REMOVE` seul ; NetCord retire la présence de son
-cache au `GUILD_MEMBER_REMOVE`).
-
-**Tests attendus** :
-
-- `Gateway/PresenceDispatchTests`, nouveau fichier ; `PresenceUpdateTests` reste celui de l'op 3 du bot. Il couvre la forme
-  brute du dispatch pour chaque statut, activité et plateforme ; `Presence` et le cache de NetCord ; une session sans
-  `GUILD_PRESENCES` ; le privilégié désactivé ; trois guildes sur trois shards ; une guilde sans le bot ; un utilisateur
-  sans guilde ; le rejeu.
-- `GuildCreateTests` : les trois cas de `presences`, `members` d'une grande guilde avec un membre en ligne, la forme brute
-  sans `guild_id`.
-- `RequestGuildMembersTests` : `presences` demandées avec et sans l'intent, par morceau, par ID et par préfixe.
-- `Facade/SeedPresenceGatewayTests` : l'exemple de l'ADR.
-
-Matrice : `PRESENCE_UPDATE`, notes de `GUILD_CREATE`, `GUILD_MEMBERS_CHUNK` et `presences`.
-
-| Règle | Statut | Point |
-| --- | --- | --- |
-| `user` réduit à `id` ; `client_status` `{}` hors ligne ; `activities` toujours présent | hypothèse (docs : seul `id` est garanti) | UR-150 |
-| `presences` de `GUILD_CREATE` : hors ligne absents (petite guilde comprise), sans `guild_id` | hypothèse (docs : phrase du champ, citée plus haut) | UR-150 |
-| `presences` d'un morceau : objets partiels des seuls membres en ligne du morceau | hypothèse | UR-150 |
-| aucun `PRESENCE_UPDATE` à l'arrivée ou au départ d'un membre en ligne | hypothèse | UR-151 |
 
 ## À implémenter
 
@@ -1129,7 +1101,7 @@ Matrice : `PRESENCE_UPDATE`, notes de `GUILD_CREATE`, `GUILD_MEMBERS_CHUNK` et `
   rôles, bans, permissions de commandes ; M3-03C : catégorie parente d'un salon déplacé, UR-009 ; M3-03E emojis et
   stickers ; M3-03F invitations) ; M3-04 (livré) les intents et `MESSAGE_CONTENT`, dont la partie REST
   (M3-04B, livrée) ; M3-05 (livré) les commandes et la reprise ; M3-05B (livré) la barrière d'un client
-  arrêté pendant une coupure ; M3-06 (livré) le sharding et les deux routes REST ; M3-07 (livré) les envois op 3, 4, 8 ; M3-08 (livré) `INTERACTION_CREATE` et
+  arrêté pendant une coupure ; M3-06 (livré) le sharding et les deux routes REST ; M3-07 (livré) les envois op 3, 4, 8 ; M3-07C (livré) la présence d'un tiers ; M3-08 (livré) `INTERACTION_CREATE` et
   `DispatchAsync` ; M3-09 (livré) les commandes texte du harnais Services ([`services.md`](services.md)) ; M3-10 l'exposition du journal ; M3-11 (livré) `Dispatch`.
 
 ## Tests
@@ -1151,9 +1123,11 @@ file, rejeu, handler `Close`, autre event, `Dispatch`, sans journal, fake fermé
 `CreateGatewayClientTests`, `ShardedGatewayClientTests` (`READY` par shard, un dispatch par domaine sur trois
 shards, `num_shards` différents en même temps, deux sessions sur un shard, `ShardRange`, aucun
 `GET /gateway/bot` ; les routes : `../Rest/Gateway/GatewayRoutesTests`), `GuildCreateTests` (initiaux, forme brute
-observée, arrivée du bot, intents, `GUILD_PRESENCES` et `large_threshold`, rejeu, shards),
-`RequestGuildMembersTests` (op 8 : morceaux, bornes, intents, shards, deux sessions, rejeu, fait committé juste avant, forme
-brute, `d` mal formé), `VoiceStateDispatchTests` (op 4 du bot, fin de l'état vocal, session périmée remplacée ou invalidée,
+observée, arrivée du bot, intents, `GUILD_PRESENCES` et `large_threshold`, `presences` selon l'intent et la taille, rejeu, shards),
+`RequestGuildMembersTests` (op 8 : morceaux, bornes, intents, `presences` par morceau, par ID et par préfixe, shards, deux
+sessions, rejeu, fait committé juste avant, forme brute, `d` mal formé), `PresenceDispatchTests` (`PRESENCE_UPDATE` d'un
+tiers : forme brute par statut, activités et plateformes, cache, intent absent ou désactivé, trois shards, guilde sans le bot,
+arrivée et départ en ligne, rejeu), `VoiceStateDispatchTests` (op 4 du bot, fin de l'état vocal, session périmée remplacée ou invalidée,
 `JoinVoiceChannelAsync`), `VoiceStateThirdPartyTests` (tiers mis en
 vocal par le seed : retrait, ban, salon supprimé, `members` de `GUILD_CREATE` ; `SetVoiceState` appelée directement
 pour ses refus et un changement de session), `PresenceUpdateTests` (op 3, `presence` d'`IDENTIFY`,
@@ -1192,6 +1166,9 @@ rien pour une guilde ou un DM sans le bot).
 Tiers en vocal par le seed (amendement 04N de l'ADR 0004), hors de `Gateway/` : `Facade/SeedVoiceGatewayTests` (ordre des
 gestes et des réglages, cache, `PATCH` du bot sur un tiers, `GUILD_CREATE` initial, session sans `GUILD_VOICE_STATES`,
 guilde sans le bot, bot déplacé puis déconnecté, session fermée, invalidée ou remplacée sans effet sur le tiers).
+
+Présence d'un tiers par le seed (amendement 04O de l'ADR 0004), hors de `Gateway/` : `Facade/SeedPresenceGatewayTests`
+(l'exemple de l'amendement).
 
 `tests/Enx.NetCord.Testing.Tests/Architecture/JsonContextTests` garde l'amendement 06B de l'ADR 0006 : le cœur n'a que
 deux contextes, `FakeDiscordJsonContext` et `GatewayJsonContext` ; leurs options de génération sont identiques, sans

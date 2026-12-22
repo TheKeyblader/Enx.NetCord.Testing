@@ -1420,8 +1420,8 @@ n'expire.
   `UserWire` et `InviteWire` l'écrivent dans `approximate_presence_count`. Le `GuildDetails` de `GUILD_UPDATE`, sans
   comptes, garde `0`.
 
-La Gateway ne lit encore ni `PresenceUpdated`, ni les présences de ces lectures, ni `RequestGuildMembers`
-([`gateway.md`](gateway.md), « À implémenter (M3-07C) »).
+Ce que la Gateway en écrit (`PRESENCE_UPDATE`, `presences`) : [`gateway.md`](gateway.md), « Présences » et
+« `GUILD_CREATE` ».
 
 ### Bans
 
@@ -2517,7 +2517,8 @@ constructeur. Ni `Url` (Discord ne la valide que pour un stream) ni les longueur
 `PRESENCE_UPDATE` pour un changement de nom ou d'avatar d'un tiers (aucune opération ne modifie le profil d'un tiers).
 
 **Tests** : `State/PresenceStateTests` (comparaison, `created_at`, faits par guilde, entrée et départ, op 8, comptes) et
-`Facade/SeedPresenceTests` (refus, remplacement, plateformes, `approximate_presence_count` des routes).
+`Facade/SeedPresenceTests` (refus, remplacement, plateformes, `approximate_presence_count` des routes) ; ce que le bot
+reçoit : [`gateway.md`](gateway.md), « Tests ».
 
 | Règle | Statut | Point |
 | --- | --- | --- |

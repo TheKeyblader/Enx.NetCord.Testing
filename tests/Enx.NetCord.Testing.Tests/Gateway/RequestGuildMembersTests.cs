@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using NetCord;
 using NetCord.Gateway;
 using NetCord.Gateway.WebSockets;
 using NetCord.Rest;
@@ -157,20 +158,85 @@ public sealed class RequestGuildMembersTests
     }
 
     [Theory, Parity("op 8"), Parity("GUILD_MEMBERS_CHUNK")]
-    [InlineData(MemberIntents | GatewayIntents.GuildPresences, true)]
-    [InlineData(MemberIntents, false)] // « Otherwise, it will always be false »
-    public async Task RequestGuildUsers_Presences_NeedThePresencesIntent(GatewayIntents intents, bool present)
+    [InlineData(MemberIntents | GatewayIntents.GuildPresences, true, true)]
+    [InlineData(MemberIntents | GatewayIntents.GuildPresences, false, false)]
+    [InlineData(MemberIntents, true, false)] // « Otherwise, it will always be false »
+    public async Task RequestGuildUsers_Presences_NeedTheRequestAndThePresencesIntent(GatewayIntents intents, bool asked, bool present)
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        guild.Member("bob");
+        discord.Seed.SetPresence(alice, UserStatusType.Online, new() { Activities = [new("chess")], Platforms = [Platform.Mobile] });
         using var client = await StartAsync(discord, intents);
+        var chunks = Observe(client);
+
+        await client.RequestGuildUsersAsync(new(guild.Id) { Query = "", Presences = asked }, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        // The members who are not offline only (hypothesis, UR-150): not bob, the owner nor the bot.
+        var chunk = Assert.Single(chunks);
+        Assert.Equal(4, chunk.Users.Count);
+        if (!present)
+        {
+            Assert.Null(chunk.Presences);
+            return;
+        }
+
+        var presence = Assert.Single(chunk.Presences!);
+        Assert.Equal((alice, guild.Id, UserStatusType.Online), (presence.User.Id, presence.GuildId, presence.Status));
+        Assert.Equal(("chess", UserStatusType.Online), (Assert.Single(presence.Activities).Name, presence.Platform[Platform.Mobile]));
+        Assert.Equal(UserStatusType.Online, client.Cache.Guilds[guild.Id].Presences[alice].Status);
+    }
+
+    [Fact, Parity("op 8"), Parity("GUILD_MEMBERS_CHUNK")]
+    public async Task RequestGuildUsers_PresencesByIdOrPrefix_AreThoseOfTheMembersFound()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var alice = guild.Member("alice");
+        var alan = guild.Member("alan");
+        var bob = guild.Member("bob");
+        var carol = guild.Member("carol");
+        var stranger = discord.Seed.User("stranger");
+        foreach (var online in new[] { stranger, bob, alan, alice })
+        {
+            discord.Seed.SetPresence(online, UserStatusType.Online);
+        }
+
+        using var client = await StartAsync(discord, MemberIntents | GatewayIntents.GuildPresences);
+        var chunks = Observe(client);
+
+        await client.RequestGuildUsersAsync(new(guild.Id) { UserIds = [stranger, carol, bob, alice], Presences = true }, cancellationToken: Ct);
+        await client.RequestGuildUsersAsync(new(guild.Id) { Query = "al", Limit = 10, Presences = true }, cancellationToken: Ct);
+        await client.RequestGuildUsersAsync(new(guild.Id) { Query = "carol", Limit = 10, Presences = true }, cancellationToken: Ct);
+        await discord.Gateway.FlushAsync(Ct);
+
+        // By ascending user ID; an empty array when nobody found is online.
+        Assert.Equal([[alice, bob], [alice, alan], []], chunks.Select(chunk => chunk.Presences!.Select(presence => presence.User.Id).ToArray()));
+        Assert.Equal([stranger], chunks.First().NotFound);
+    }
+
+    [Fact, Parity("op 8"), Parity("GUILD_MEMBERS_CHUNK")]
+    public async Task RequestGuildUsers_PresencesOfSeveralChunks_AreInTheChunkOfTheirMember()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test"); // the owner and the bot
+        var ids = Enumerable.Range(0, 2_100).Select(i => guild.Member($"user{i}")).ToList();
+        ulong[] online = [ids[0], ids[1_500], ids[2_099]];
+        foreach (var user in online)
+        {
+            discord.Seed.SetPresence(user, UserStatusType.Idle);
+        }
+
+        using var client = await StartAsync(discord, MemberIntents | GatewayIntents.GuildPresences);
         var chunks = Observe(client);
 
         await client.RequestGuildUsersAsync(new(guild.Id) { Query = "", Presences = true }, cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);
 
-        // The fake models no presence: the array is empty.
-        Assert.Equal(present ? 0 : null, Assert.Single(chunks).Presences?.Count);
+        Assert.Equal(online, chunks.Select(chunk => Assert.Single(chunk.Presences!).User.Id));
+        Assert.All(chunks, chunk => Assert.Contains(chunk.Presences![0].User.Id, chunk.Users.Select(user => user.Id)));
     }
 
     [Theory, Parity("op 8"), Parity("REQUEST_GUILD_MEMBERS")]
@@ -310,6 +376,7 @@ public sealed class RequestGuildMembersTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice", options: new() { Nickname = "Al" });
+        discord.Seed.SetPresence(alice, UserStatusType.DoNotDisturb);
         using var connection = await IdentifyRawAsync(discord, GatewayIntents.Guilds | GatewayIntents.GuildPresences);
 
         // A single snowflake, then an array with an unknown ID, everything else set.
@@ -322,6 +389,11 @@ public sealed class RequestGuildMembersTests
         Assert.Equal(["guild_id", "members", "chunk_index", "chunk_count", "not_found", "presences", "nonce"], Names(full));
         Assert.Equal(Id(guild.Id), full.GetProperty("guild_id").GetString());
         Assert.Equal("42", Assert.Single(full.GetProperty("not_found").EnumerateArray()).GetString());
+
+        // The object of PRESENCE_UPDATE without guild_id (hypothesis, UR-150).
+        var presence = Assert.Single(full.GetProperty("presences").EnumerateArray());
+        Assert.Equal(["user", "status", "activities", "client_status"], Names(presence));
+        Assert.Equal((Id(alice), "dnd"), (presence.GetProperty("user").GetProperty("id").GetString(), presence.GetProperty("status").GetString()));
 
         // The member object of GET /guilds/{guild_id}/members/{user_id}, with its user.
         var member = Assert.Single(full.GetProperty("members").EnumerateArray());

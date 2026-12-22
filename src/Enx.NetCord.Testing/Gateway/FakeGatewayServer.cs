@@ -402,9 +402,7 @@ internal sealed class FakeGatewayServer
         {
             var max = request.IsMemberList ? int.MaxValue : GuildMembersRequest.MaxFilteredMembers;
             var limit = request.Limit == 0 ? max : Math.Min(request.Limit, max);
-            answer = _state.SearchGuildMembers(StateCaller.Bot, request.GuildId, request.Query!, limit).TryGetValue(out var found)
-                ? new MembersById(found, [])
-                : null;
+            _state.RequestGuildMembers(StateCaller.Bot, request.GuildId, request.Query!, limit).TryGetValue(out answer);
         }
 
         if (answer is null)

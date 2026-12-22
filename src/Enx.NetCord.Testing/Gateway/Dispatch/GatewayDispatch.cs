@@ -59,8 +59,8 @@ internal sealed record GatewayDispatch(string EventName, ulong? GuildId, ReadOnl
 internal readonly record struct GatewaySessionShape(GatewayIntents Intents, int LargeThreshold)
 {
     /// <summary>
-    /// The intents that change a payload: <c>GUILD_PRESENCES</c> decides the <c>members</c> of <c>GUILD_CREATE</c>, <c>MESSAGE_CONTENT</c> the
-    /// content of the messages (<see cref="State.MessageContentAccess"/>).
+    /// The intents that change a payload: <c>GUILD_PRESENCES</c> decides the <c>members</c> of <c>GUILD_CREATE</c> and so its <c>presences</c>,
+    /// <c>MESSAGE_CONTENT</c> the content of the messages (<see cref="State.MessageContentAccess"/>).
     /// </summary>
     public const GatewayIntents ShapingIntents = GatewayIntents.GuildPresences | GatewayIntents.MessageContent;
 

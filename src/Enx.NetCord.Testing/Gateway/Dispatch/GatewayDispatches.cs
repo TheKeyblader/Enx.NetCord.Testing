@@ -7,7 +7,7 @@ namespace Enx.NetCord.Testing.Gateway.Dispatch;
 /// bot's ID (fixed for the fake's lifetime). One <c>&lt;Domain&gt;Dispatches.cs</c> file per domain: guilds (<see cref="GuildDispatches"/>),
 /// channels, pins and typing (<see cref="ChannelDispatches"/>), messages (<see cref="MessageDispatches"/>), reactions
 /// (<see cref="ReactionDispatches"/>), the current user (<see cref="UserDispatches"/>), members (<see cref="MemberDispatches"/>), voice states
-/// (<see cref="VoiceDispatches"/>), roles (<see cref="RoleDispatches"/>), bans (<see cref="BanDispatches"/>), command permissions (<see cref="CommandDispatches"/>) and interactions
+/// (<see cref="VoiceDispatches"/>), presences (<see cref="PresenceDispatches"/>), roles (<see cref="RoleDispatches"/>), bans (<see cref="BanDispatches"/>), command permissions (<see cref="CommandDispatches"/>) and interactions
 /// (<see cref="InteractionDispatches"/>).
 /// </summary>
 internal static class GatewayDispatches
@@ -36,6 +36,10 @@ internal static class GatewayDispatches
             MemberRemoved removed => [MemberDispatches.RemoveOf(removed)],
 
             VoiceStateUpdated updated => [VoiceDispatches.UpdateOf(updated)],
+
+            // One fact per guild of the user. Nothing else tells a presence: a member who joins or leaves online has no PRESENCE_UPDATE
+            // (hypothesis, UR-151).
+            PresenceUpdated updated => [PresenceDispatches.UpdateOf(updated)],
 
             RoleCreated created => [RoleDispatches.CreateOf(created)],
             RoleUpdated updated => [RoleDispatches.UpdateOf(updated)],
