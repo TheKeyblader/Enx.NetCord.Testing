@@ -2419,7 +2419,8 @@ messages ci-dessus) ; les autres refus prennent les descriptions génériques.
 - Guilde sans le bot : les gestes passent ; la Gateway ne dispatche rien (filtre d'adhésion).
 
 **Tests** : `Facade/SeedVoiceTests` (les gestes, leurs refus, le bot après un `UpdateVoiceStateAsync`, le `PATCH` d'un
-tiers en vocal), `State/VoiceStateStateTests` (ordre des refus, sessions), `State/MemberUpdateStateTests` (`mute` et
+tiers en vocal), `Facade/SeedVoiceGatewayTests` (ce qu'un vrai `GatewayClient` en reçoit : [`gateway.md`](gateway.md),
+« Tests »), `State/VoiceStateStateTests` (ordre des refus, sessions), `State/MemberUpdateStateTests` (`mute` et
 `deaf` hors vocal refusés aux deux appelants).
 
 | Règle | Statut | Point |
@@ -2622,7 +2623,7 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 `tests/Enx.NetCord.Testing.Tests/Facade/` : `DiscordSeedTests`, `SeedChannelTests`, `SeedChannelNameTests`,
 `SeedPrivateChannelTests`, `SeedBanTests`, `SeedRemoveMemberTests`, `SeedMemberOptionsTests`, `SeedMemberGesturesTests`,
 `SeedMemberGatewayTests`, `SeedPinnedMessageTests`, `SeedPinTests`,
-`SeedReactionTests`, `SeedReplyTests`, `SeedReplyGatewayTests`, `SeedVoiceTests`, `SeedGesturesTests`, `SeedGesturesGatewayTests`, `SeedMessageComponentsTests`, `SeedMessageComponentsGatewayTests`, `SeedCommandPermissionsTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
+`SeedReactionTests`, `SeedReplyTests`, `SeedReplyGatewayTests`, `SeedVoiceTests`, `SeedVoiceGatewayTests`, `SeedGesturesTests`, `SeedGesturesGatewayTests`, `SeedMessageComponentsTests`, `SeedMessageComponentsGatewayTests`, `SeedCommandPermissionsTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
 Pour le salon privé sans le bot : `PrivateChannelStateTests`, `GuildAccessTests` et `StateChangeFlowTests` (état),
 `Facade/SeedPrivateChannelTests` (API publique), `Facade/SeedPrivateChannelGatewayTests` (rien n'est reçu par un vrai
 `GatewayClient`) et `Rest/Channels/PrivateChannelWithoutBotRouteTests` (403 `50001` de chaque route de salon).
