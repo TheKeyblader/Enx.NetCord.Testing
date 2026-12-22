@@ -256,6 +256,24 @@ public sealed class ModifyMessageTests
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
+    [Parity("50005")]
+    public async Task SendRequest_PatchListingAnUnknownAttachmentIdOnAnotherUsersMessage_Returns403CannotEditFirst()
+    {
+        // The author is judged before the attachments (hypothesis: only the edit of an own message was observed, UR-011, step 4.d).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var theirs = general.Message("theirs", guild.Member("alice"));
+        using var rest = discord.CreateRestClient();
+
+        var exception = await SendRawFailingAsync(
+            rest, HttpMethod.Patch, $"/channels/{general.Id}/messages/{theirs}", """{"attachments":[{"id":"424242"}]}""");
+
+        AssertError(exception, HttpStatusCode.Forbidden, 50005);
+    }
+
+    [Fact]
+    [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
     public async Task ModifyMessageAsync_OnlyFlagsOfAnotherUsersMessage_IsAllowed()
     {
         await using var discord = FakeDiscord.Create();

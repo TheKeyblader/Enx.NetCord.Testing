@@ -73,7 +73,7 @@ internal static class EmbedValidation
 
         if (totalCharacters > MaxTotalCharacters)
         {
-            // Hypothesis: the code of Discord's budget error is MAX_EMBED_SIZE_EXCEEDED (docs/parity/errors.md).
+            // Code and path observed on Discord (UR-011, step 1.b).
             errors.Add("embeds", "MAX_EMBED_SIZE_EXCEEDED", $"Embed size exceeds maximum size of {MaxTotalCharacters}");
         }
 

@@ -616,15 +616,19 @@ public sealed class SendMessageTests
             FieldErrors(exclusive, "allowed_mentions").Select(e => e.Message));
     }
 
-    // The nonce keeps the JSON type it was sent with (observed on Discord, UR-011, step 8). NetCord reads both forms as a string.
+    // The nonce keeps the JSON type it was sent with: observed on Discord for a number (UR-011, step 8), extrapolated for a string.
+    // NetCord reads both forms as a string.
     [Theory]
     [Parity("POST /channels/{channel_id}/messages")]
     [Parity("GET /channels/{channel_id}/messages/{message_id}")]
     [Parity("MESSAGE_CREATE")]
     [InlineData("123", JsonValueKind.Number)]
     [InlineData("\"123\"", JsonValueKind.String)]
+    [InlineData("9223372036854775807", JsonValueKind.Number)]
+    [InlineData("-5", JsonValueKind.Number)]
     public async Task SendRequest_Nonce_IsReturnedInTheJsonTypeItWasSentWith(string nonce, JsonValueKind kind)
     {
+        var text = nonce.Trim('"');
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
@@ -639,10 +643,31 @@ public sealed class SendMessageTests
         foreach (var message in new[] { created.RootElement, read.RootElement, listed.RootElement[0], dispatched })
         {
             Assert.Equal(kind, message.GetProperty("nonce").ValueKind);
-            Assert.Equal("123", message.GetProperty("nonce").ToString());
+            Assert.Equal(text, message.GetProperty("nonce").ToString());
         }
 
-        Assert.Equal("123", (await rest.GetMessageAsync(general.Id, id, cancellationToken: Ct)).Nonce);
+        Assert.Equal(text, (await rest.GetMessageAsync(general.Id, id, cancellationToken: Ct)).Nonce);
+    }
+
+    [Theory]
+    [Parity("POST /channels/{channel_id}/messages")]
+    [InlineData("123", "\"123\"", JsonValueKind.Number)]
+    [InlineData("\"123\"", "123", JsonValueKind.String)]
+    public async Task SendRequest_EnforcedNonceAsNumberThenString_ReturnsTheFirstMessage(string first, string second, JsonValueKind kind)
+    {
+        // Hypothesis: enforce_nonce compares the text of the nonce, whatever its JSON type.
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        using var created = await SendRawAsync(
+            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"content":"a","nonce":{{first}},"enforce_nonce":true}""");
+        using var repeated = await SendRawAsync(
+            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"content":"b","nonce":{{second}},"enforce_nonce":true}""");
+
+        Assert.Equal(created.RootElement.GetProperty("id").GetString(), repeated.RootElement.GetProperty("id").GetString());
+        Assert.Equal(kind, repeated.RootElement.GetProperty("nonce").ValueKind);
+        Assert.Single(await rest.GetMessagesAsync(general.Id).ToListAsync(Ct));
     }
 
     [Fact]

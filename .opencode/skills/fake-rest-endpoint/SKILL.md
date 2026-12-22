@@ -343,8 +343,8 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   même verrou, sans passer par `CreateMessage`. **Opération sans mutation qui publie un fait** (`TriggerTyping` ⇒
   `TypingStarted`) : `NextChangeNumber()` + `Publish`, rien de stocké.
 - Un salon sans chat (catégorie, forum, media) : l'envoi rend `50008`, la liste `[]` et la suppression en masse
-  `204` (observé, UR-011) ; les pins listés et la saisie rendent `50024` (hypothèse) ; les routes qui visent **un
-  message** rendent `10008`. Ne pas déduire le comportement d'une route de celui d'une voisine. Un refus de `crosspost` ne committe **aucun** fait (ordre des
+  `204` (observé, UR-011) ; les pins listés et la saisie rendent encore `50024`, **contredit par l'observation**
+  (200 liste vide et 204, UR-017 § 4 : PAR-REST-06A) ; les routes qui visent **un message** rendent `10008`. Ne pas déduire le comportement d'une route de celui d'une voisine. Un refus de `crosspost` ne committe **aucun** fait (ordre des
   refus : [`state.md`](../../../docs/technical/state.md), « Messages, pins et réactions »). La règle de type de
   message supprimable est `FakeDiscordState.IsDeletableMessageType` ; semer un message système par `discord.State.CreateMessage(
   StateCaller.Fixture, new CreateMessageInput(channel, authorId, "", Type: 1))` (le seed public n'a pas de type).

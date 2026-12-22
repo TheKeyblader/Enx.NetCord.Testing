@@ -229,7 +229,8 @@ public sealed class GetMessagesTests
     [Parity("GET /channels/{channel_id}/messages")]
     public async Task SendRequest_SeveralCursors_AroundWinsThenAfter()
     {
-        // after over before is observed on Discord (UR-011, step 7.i); around over both is a hypothesis.
+        // after over before is observed on Discord (UR-011, step 7.i), but the probe does not discriminate: with five messages after the
+        // cursor, "after alone" returns what other readings would (variant expected from MP-UR011B). around over both is a hypothesis.
         await using var discord = FakeDiscord.Create();
         var (general, ids, _, _) = SeedFive(discord);
         using var rest = discord.CreateRestClient();

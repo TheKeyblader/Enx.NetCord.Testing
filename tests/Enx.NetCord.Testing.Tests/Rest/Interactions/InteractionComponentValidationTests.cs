@@ -202,7 +202,7 @@ public sealed class InteractionComponentValidationTests
         var panel = await Tests.Interactions.ComponentInteractionTests.PanelAsync(discord, alice, channel, Row(Confirm()));
         RestException? refused = null;
 
-        await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
+        var result = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
             async i =>
             {
                 using var body = Json("""{"type":7,"data":{"content":"changed","attachments":[{"id":"424242"}]}}""");
@@ -213,6 +213,8 @@ public sealed class InteractionComponentValidationTests
             cancellationToken: Ct);
 
         AssertRefused(refused!, "ATTACHMENT_NOT_FOUND", "data", "attachments", "0");
+        var rejected = Assert.Single(result.RejectedCallbacks);
+        Assert.Equal((400, 50035), ((int)rejected.StatusCode, rejected.ErrorCode));
         Assert.Equal("Panel", (await rest.GetMessageAsync(channel, panel, cancellationToken: Ct)).Content);
     }
 

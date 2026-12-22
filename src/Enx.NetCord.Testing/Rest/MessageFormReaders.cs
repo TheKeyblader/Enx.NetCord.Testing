@@ -36,8 +36,6 @@ internal static class MessageFormReaders
 
     private const int MaxAttachmentText = 1024;
 
-    private static readonly string[] ParseTypes = ["roles", "users", "everyone"];
-
     /// <summary>
     /// Reads the content of a message request: the JSON body itself, or the <c>payload_json</c> part of a multipart body (an absent
     /// part is an empty object) and its <c>files[n]</c> parts.

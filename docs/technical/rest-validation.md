@@ -942,6 +942,15 @@ La liste citée reste `('http', 'https')` sur les champs d'image. Les URL des co
 | `bulk-delete` dans une catégorie, un forum ou un media | état | 204 ; aucun ID n'y désigne un message, rien n'est publié |
 | second `crosspost` | état | 400 `40033` « This message has already been crossposted. » |
 
+### Limite : envoi préalable (`uploaded_filename`)
+
+`MessageFormReaders.ReadAttachmentMetadata` ne reconnaît un nouveau fichier que par la part `files[n]` dont `n` est
+son `id`. Une entrée qui décrit un fichier déjà envoyé à un stockage (`uploaded_filename`, sans `files[n]` ;
+`GoogleCloudPlatformAttachmentProperties` de NetCord, `id` = sa position) est donc lue comme une pièce à
+**conserver** : une édition la refuse (`ATTACHMENT_NOT_FOUND`) si le message n'a pas cet `id`, alors qu'elle
+demande un nouvel envoi ; une création l'ignore. La route qui délivre ces noms
+(`POST /channels/{channel_id}/attachments`) n'est pas simulée.
+
 ### Observé, extrapolé, à confirmer
 
 | Règle | Observé | Extrapolé ou hypothèse |
@@ -952,7 +961,7 @@ La liste citée reste `('http', 'https')` sur les champs d'image. Les URL des co
 | doublon de `bulk-delete` | un doublon (2.a) | plusieurs répétitions |
 | `ATTACHMENT_NOT_FOUND` | édition d'un message de salon (4.d) | callback 7, routes à jeton ; place après `50005` et avant composants et `50006` ; premier ID fautif seul |
 | `before` + `after` | 200, `after` l'emporte (7.i, **sonde non discriminante** : à refaire avec la variante de MP-UR011B) | `around` avant les deux |
-| `nonce` | nombre rendu en nombre, chaîne en chaîne (8) | `enforce_nonce` compare le texte : `123` et `"123"` sont le même nonce |
+| `nonce` | nombre rendu en nombre (8, seul `123` envoyé) | chaîne rendue en chaîne ; `enforce_nonce` compare le texte : `123` et `"123"` sont le même nonce |
 | salons sans discussion | envoi en forum (9.f), liste d'une catégorie et d'un forum (9.h, 9.i), `bulk-delete` en catégorie (9.j) | media (UR-108) ; `bulk-delete` en forum et media |
 | `40033` | statut et texte (9.m) | — |
 
