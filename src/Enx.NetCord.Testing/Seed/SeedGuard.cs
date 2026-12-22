@@ -56,14 +56,85 @@ internal static class SeedGuard
     /// <exception cref="InvalidOperationException">The message or the user does not exist in this fake, or the message already has 20 other emojis.</exception>
     public static void AddReaction(FakeDiscord fake, ulong channelId, ulong messageId, string emoji, ulong userId, bool burst)
     {
-        ArgumentNullException.ThrowIfNull(emoji);
-        if (!ReactionEmoji.TryParse(emoji, out var parsed))
-        {
-            throw new ArgumentException($"'{emoji}' is neither a unicode emoji nor a custom emoji written name:id.", nameof(emoji));
-        }
-
+        var parsed = ReadEmoji(emoji);
         fake.ThrowIfDisposed();
         UnwrapInChannel(fake, fake.State.AddReaction(StateCaller.Fixture, channelId, messageId, parsed, userId, burst));
+    }
+
+    /// <summary>Removes a user's reaction through the state, as the fixture caller: the operation of <c>DELETE …/reactions/{emoji_name}/{user_id}</c>, which must remove something.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="channelId">The channel of the message.</param>
+    /// <param name="messageId">The message ID.</param>
+    /// <param name="emoji">A unicode emoji or a custom one written <c>name:id</c>.</param>
+    /// <param name="userId">The user whose reaction is removed.</param>
+    /// <param name="burst">Whether it is the super reaction that is removed.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="emoji"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="emoji"/> is neither a unicode emoji nor <c>name:id</c>.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The channel or the message does not exist in this fake, or the user has no such reaction on it.</exception>
+    public static void RemoveReaction(FakeDiscord fake, ulong channelId, ulong messageId, string emoji, ulong userId, bool burst)
+    {
+        var parsed = ReadEmoji(emoji);
+        fake.ThrowIfDisposed();
+
+        // The route succeeds when there is nothing to remove; a gesture of a test must do something.
+        if (!Unwrap(fake.State.RemoveReaction(StateCaller.Fixture, channelId, messageId, parsed, userId, burst)))
+        {
+            var kind = burst ? "super reaction" : "reaction";
+            throw new InvalidOperationException($"User {userId} has no {kind} {emoji} on message {messageId}.");
+        }
+    }
+
+    /// <summary>Makes a user start typing through the state, as the fixture caller: the operation of <c>POST /channels/{channel_id}/typing</c>.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="channelId">The channel.</param>
+    /// <param name="userId">The user who types.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The channel or the user does not exist in this fake, or the user is not a participant of a private channel.</exception>
+    public static void TriggerTyping(FakeDiscord fake, ulong channelId, ulong userId)
+    {
+        fake.ThrowIfDisposed();
+        UnwrapInChannel(fake, fake.State.TriggerTyping(StateCaller.Fixture, channelId, userId));
+    }
+
+    /// <summary>Replaces the content of a message through the state, as the fixture caller: the operation of <c>PATCH /channels/{channel_id}/messages/{message_id}</c>, on behalf of its author.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="channelId">The channel of the message.</param>
+    /// <param name="messageId">The message to edit.</param>
+    /// <param name="content">The new content.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The channel or the message does not exist in this fake, the message would be left empty, or it is a Components V2 message given a content.
+    /// </exception>
+    public static void EditMessage(FakeDiscord fake, ulong channelId, ulong messageId, string content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        fake.ThrowIfDisposed();
+
+        // The content alone: no embed, attachment, component nor flag is sent, and the mentions are rebuilt with the default permissions.
+        var input = new EditMessageInput(channelId, messageId, ChangeContent: true, Content: content);
+        var result = fake.State.EditMessage(StateCaller.Fixture, input);
+
+        // With such an input, the only component refusal is a content given to a Components V2 message.
+        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.InvalidMessageComponents)
+        {
+            throw new InvalidOperationException($"Message {messageId} is a Components V2 message: it shows only its components and cannot be given a content.");
+        }
+
+        Unwrap(result);
+    }
+
+    /// <summary>Deletes a message through the state, as the fixture caller: the operation of <c>DELETE /channels/{channel_id}/messages/{message_id}</c>.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="channelId">The channel of the message.</param>
+    /// <param name="messageId">The message to delete.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The channel or the message does not exist in this fake, or the message is a system message that cannot be deleted.</exception>
+    public static void DeleteMessage(FakeDiscord fake, ulong channelId, ulong messageId)
+    {
+        fake.ThrowIfDisposed();
+        Unwrap(fake.State.DeleteMessage(StateCaller.Fixture, channelId, messageId));
     }
 
     /// <summary>Bans a user through the state, as the fixture caller: the operation of <c>PUT /guilds/{guild_id}/bans/{user_id}</c>, with no message purge.</summary>
@@ -232,6 +303,15 @@ internal static class SeedGuard
         }
 
         return Unwrap(result);
+    }
+
+    // The one reading of the emoji of a reaction, added or removed, before anything reads the state.
+    private static ReactionEmoji ReadEmoji(string emoji)
+    {
+        ArgumentNullException.ThrowIfNull(emoji);
+        return ReactionEmoji.TryParse(emoji, out var parsed)
+            ? parsed
+            : throw new ArgumentException($"'{emoji}' is neither a unicode emoji nor a custom emoji written name:id.", nameof(emoji));
     }
 
     // The one reading of the values a seeded member or a gesture takes, before anything reads the state; the parameter name is
@@ -418,6 +498,7 @@ internal static class SeedGuard
             StateFailureKind.UnknownRole => $"Role {failure.ResourceId} does not exist in this guild of this fake.",
             StateFailureKind.UnknownMember => $"Member {failure.ResourceId} does not exist in this guild of this fake.",
             StateFailureKind.UnknownMessage => $"Message {failure.ResourceId} does not exist in this fake.",
+            StateFailureKind.EmptyMessage => $"Message {failure.ResourceId} would be left empty: a message keeps a content, an embed, an attachment or a component.",
             StateFailureKind.InvalidChannelParent => $"Category {failure.ResourceId} does not exist in this guild of this fake (it may have been deleted).",
             StateFailureKind.ChannelParentNotCategory => $"Channel {failure.ResourceId} is not a category.",
             StateFailureKind.ChannelCannotHaveParent => $"A category cannot have a parent ({failure.ResourceId}).",

@@ -933,6 +933,10 @@ event, `s` inchangé ; mêmes gestes dans un group DM du bot : dispatchés), `In
 (interactions et réponse éphémère reçues, ni réponse publique ni réaction) et `State/StateChangeFlowTests` (faits
 numérotés, non mis en file).
 
+Gestes d'un tiers par le seed (amendement 04G de l'ADR 0004), hors de `Gateway/` : `Facade/SeedGesturesGatewayTests`
+(saisie, édition, suppression, retrait d'une réaction normale ou super : dispatchés en guilde et dans un DM du bot,
+rien pour une guilde ou un DM sans le bot).
+
 `tests/Enx.NetCord.Testing.Tests/Architecture/JsonContextTests` garde l'amendement 06B de l'ADR 0006 : le cœur n'a que
 deux contextes, `FakeDiscordJsonContext` et `GatewayJsonContext` ; leurs options de génération sont identiques, sans
 politique de nommage ni convertisseur global ; aucune racine de `GatewayJsonContext` n'est un type de `Serialization/`,
