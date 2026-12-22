@@ -172,6 +172,34 @@ public sealed class InteractionGuildTests
 
     [Fact]
     [Parity("field:guild-context")]
+    [Parity("harness:direct-gateway-transport")]
+    public async Task ExecuteAsync_ThirdPartiesWithAPresence_GuildListsOnlyThoseInVoiceWhoAreNotOffline()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var lounge = guild.VoiceChannel("lounge");
+        var alice = guild.Member("alice");
+        var bob = guild.Member("bob");
+        var carol = guild.Member("carol");
+        discord.Seed.SetPresence(alice, UserStatusType.Online);
+        discord.Seed.SetPresence(bob, UserStatusType.Idle);
+        lounge.Join(bob);
+        lounge.Join(carol);
+
+        var received = await ReceiveAsync<SlashCommandInteraction>(discord.Interactions.SlashCommand("ping", alice, general.Id));
+
+        // GUILD_CREATE without GUILD_PRESENCES: only the listed members have a presence. alice is online but not in voice; carol is in voice
+        // but offline.
+        var cached = received.Guild!;
+        Assert.Equal(new[] { discord.ApplicationId, bob, carol }.Order(), cached.Users.Keys.Order());
+        var (userId, presence) = Assert.Single(cached.Presences);
+        Assert.Equal(bob, userId);
+        Assert.Equal((bob, guild.Id, UserStatusType.Idle), (presence.User.Id, presence.GuildId, presence.Status));
+    }
+
+    [Fact]
+    [Parity("field:guild-context")]
     [Parity("interaction:2/user")]
     [Parity("interaction:2/message")]
     public async Task ExecuteAsync_UserAndMessageCommands_GuildIsTheCachedGuild()
