@@ -1542,7 +1542,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert
 - **Origine** : M3-ADR-08B, amendement 08B de l'[ADR 0008](adr/0008-services-harness.md) (« Proposé »)
-- **Concerne** : `services:text-commands`, `services:application-commands`, `services:component-interactions`, `message-content` ; M3-09
+- **Concerne** : `services:text-commands`, `services:application-commands`, `services:component-interactions`, `message-content` ; livré par M3-09 (`docs/technical/services.md`, tests `TextCommandHarnessTests`, `ConnectedHarnessTests`)
 - **Hypothèse / décision** :
   1. `ConnectGateway(configuration)` sur le builder : `BuildAsync` démarre le client et attend qu'il soit prêt. `AddCommands(service, prefix)` demande aussi la connexion ; le préfixe est une chaîne ou la fonction du bot ; un seul service par harnais.
   2. `WaitForCommandAsync(messageId)` attend l'exécution, relance l'exception du module et lève si aucune commande n'a été exécutée, avec la raison. La réponse du bot se lit dans `discord.Recorded`.
@@ -1550,7 +1550,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   4. Sur un harnais connecté, `bot.ExecuteAsync(request)` passe par `INTERACTION_CREATE` au lieu de l'exécution directe, sans API de plus. `Interaction.Guild` vient alors du cache du client. Autre choix : une méthode dédiée.
   5. Les trois assertions de l'amendement 12C sont étendues à `TextCommandResult`, décidées dans 08B plutôt que dans l'ADR 0012.
 - **Écartés** : `bot.StartAsync()`, un client fourni par le test, une lecture rendant `null`, `params string[]`, un préfixe « mention » intégré, des `Replies` dans le résultat.
-- **Si différent** : nouvel amendement avant M3-09, ou correction de M3-09 si elle est livrée.
+- **Si différent** : nouvel amendement, puis correction du harnais livré par M3-09.
 - **Réponse** : _(à remplir)_ — si validé tel quel : M3-ADR-08B-ACC passe 08B à « Accepté ».
 
 ### UR-132 — Routes de guilde : corps mal formé jugé avant l'accès (`décision`, `test-manuel`, étend UR-001 et UR-019)
