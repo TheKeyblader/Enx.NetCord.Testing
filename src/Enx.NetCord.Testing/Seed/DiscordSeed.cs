@@ -85,6 +85,12 @@ public sealed class DiscordSeed
     /// current one changes nothing.
     /// </para>
     /// <para>
+    /// The Gateway sends the change as <c>PRESENCE_UPDATE</c>, once per guild shared with the bot, only to a session with the privileged
+    /// <c>GUILD_PRESENCES</c> intent, which NetCord does not request by default. The current presences are also in <c>GUILD_CREATE</c>, which
+    /// without that intent carries only those of the members in voice, and, for a session with the intent that asks for them, in
+    /// <c>GUILD_MEMBERS_CHUNK</c>.
+    /// </para>
+    /// <para>
     /// The members who are not offline are counted in <c>approximate_presence_count</c>. The fixture is not a REST request and does not enter
     /// the journal. The bot sets its own presence through the Gateway, which the fake does not model.
     /// </para>
