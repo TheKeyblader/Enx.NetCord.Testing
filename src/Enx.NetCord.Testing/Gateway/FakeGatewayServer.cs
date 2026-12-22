@@ -181,7 +181,7 @@ internal sealed class FakeGatewayServer
             // A 1000 or 1001 close from the client invalidates the session; any other end leaves it resumable (gateway.mdx:242-244).
             if (closeStatus is 1000 or 1001)
             {
-                session.End();
+                EndSessionUnderLock(session);
             }
         }
 
@@ -309,12 +309,16 @@ internal sealed class FakeGatewayServer
                     break;
                 case GatewayFrames.PresenceUpdate or GatewayFrames.VoiceStateUpdate or GatewayFrames.RequestGuildMembers
                     or GatewayFrames.RequestSoundboardSounds or GatewayFrames.RequestChannelInfo:
-                    if (connection.Session is null)
+                    if (connection.Session is not { } session)
                     {
                         CloseUnderLock(connection, (int)DiscordGatewayCloseCode.NotAuthenticated);
                     }
+                    else if (!ProcessSessionCommand(session, opcode.Value, data))
+                    {
+                        // « or an invalid payload for an opcode » (4001), like a malformed IDENTIFY (hypothesis, UR-144).
+                        CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
+                    }
 
-                    // After IDENTIFY: accepted without effect until M3-07 (presence, voice, members); 31 and 43 stay ignored.
                     break;
                 default:
                     // Unknown, or reserved to the server (0, 7, 9, 10, 11).
@@ -324,6 +328,109 @@ internal sealed class FakeGatewayServer
         }
 
         SignalUnderLock();
+    }
+
+    // ----- Commands of an identified client (M3-07) -----------------------------------------
+
+    /// <summary>
+    /// Processes a presence, voice state or members message of a session. A well-formed request the fake cannot serve is ignored, as nothing tells
+    /// the client about it (hypotheses, UR-144). No rate limit is simulated (M6-02).
+    /// </summary>
+    /// <param name="session">The session bound to the connection.</param>
+    /// <param name="opcode">The opcode.</param>
+    /// <param name="data">The <c>d</c>.</param>
+    /// <returns><see langword="false"/> when the <c>d</c> is malformed.</returns>
+    private bool ProcessSessionCommand(FakeGatewaySession session, int opcode, JsonElement data)
+    {
+        switch (opcode)
+        {
+            case GatewayFrames.PresenceUpdate:
+                // Without effect: the bot is not told about its own presence (hypothesis, UR-144), and it is the only client of the fake.
+                return PresenceUpdateRequest.IsValid(data);
+            case GatewayFrames.VoiceStateUpdate when VoiceStateRequest.Read(data) is { } voice:
+                UpdateVoiceState(session, voice);
+                return true;
+            case GatewayFrames.RequestGuildMembers when GuildMembersRequest.Read(data) is { } members:
+                SendGuildMembers(session, members);
+                return true;
+            default:
+                // 31 and 43 are ignored whatever their d (out of scope: NetCord has neither).
+                return opcode is GatewayFrames.RequestSoundboardSounds or GatewayFrames.RequestChannelInfo;
+        }
+    }
+
+    /// <summary>
+    /// Joins, moves in or leaves a voice channel of a guild of the session's shard; the state refuses the others. The change is dispatched like any
+    /// fact, before the next message of the client is read.
+    /// </summary>
+    private void UpdateVoiceState(FakeGatewaySession session, VoiceStateRequest request)
+    {
+        if (!session.OwnsGuild(request.GuildId))
+        {
+            return;
+        }
+
+        // A refusal (unknown guild, guild without the bot, channel that is not a voice channel of the guild) is dropped: nothing answers opcode 4.
+        _ = _state.SetVoiceState(
+            StateCaller.Bot,
+            new SetVoiceStateInput(request.GuildId, _botId, request.ChannelId, request.SelfMute, request.SelfDeaf, session.Id));
+        PumpUnderLock();
+    }
+
+    /// <summary>
+    /// Answers a Request Guild Members with <c>GUILD_MEMBERS_CHUNK</c>, to the session that asked only, numbered and retained like any dispatch.
+    /// Nothing is sent for a guild the bot is not in or of another shard, nor for the member list without <c>GUILD_MEMBERS</c>.
+    /// </summary>
+    private void SendGuildMembers(FakeGatewaySession session, GuildMembersRequest request)
+    {
+        // What was committed before the request is dispatched before its answer.
+        PumpUnderLock();
+        if (!session.OwnsGuild(request.GuildId) || (request.IsMemberList && (session.Intents & GatewayIntents.GuildUsers) == 0))
+        {
+            return;
+        }
+
+        MembersById? answer;
+        if (request.UserIds is { } userIds)
+        {
+            // The first 100 IDs count (hypothesis, UR-144); the docs only bound the answer.
+            _state.FindGuildMembers(StateCaller.Bot, request.GuildId, [.. userIds.Distinct().Take(GuildMembersRequest.MaxFilteredMembers)])
+                .TryGetValue(out answer);
+        }
+        else
+        {
+            var max = request.IsMemberList ? int.MaxValue : GuildMembersRequest.MaxFilteredMembers;
+            var limit = request.Limit == 0 ? max : Math.Min(request.Limit, max);
+            answer = _state.SearchGuildMembers(StateCaller.Bot, request.GuildId, request.Query!, limit).TryGetValue(out var found)
+                ? new MembersById(found, [])
+                : null;
+        }
+
+        if (answer is null)
+        {
+            return;
+        }
+
+        var withPresences = request.Presences && (session.Intents & GatewayIntents.GuildPresences) != 0;
+        foreach (var chunk in MemberDispatches.ChunksOf(request, answer, withPresences))
+        {
+            DispatchUnderLock(session, MemberDispatches.GuildMembersChunk, chunk);
+        }
+    }
+
+    /// <summary>Numbers a dispatch for a session, retains it for a RESUME and queues it on the connection, if any. Call under the Gateway lock.</summary>
+    private static void DispatchUnderLock(FakeGatewaySession session, string eventName, ReadOnlySpan<byte> data)
+    {
+        var frame = GatewayFrames.WriteDispatch(eventName, session.NextSequence(), data);
+        session.Retain(frame);
+        session.Connection?.EnqueueUnderLock(frame);
+    }
+
+    /// <summary>Ends a session, whose user leaves the voice channels it joined with it. Call under the Gateway lock.</summary>
+    private void EndSessionUnderLock(FakeGatewaySession session)
+    {
+        session.End();
+        _state.EndVoiceStatesOfSession(session.Id);
     }
 
     /// <summary>Parses a client message, or returns <see langword="null"/> for one the fake cannot decode: binary, too large or invalid JSON.</summary>
@@ -418,6 +525,13 @@ internal sealed class FakeGatewayServer
             return;
         }
 
+        // presence: the d of opcode 3, checked and without effect like it (hypothesis, UR-144).
+        if (data.TryGetValue("presence", out var presence) && !PresenceUpdateRequest.IsValid(presence))
+        {
+            CloseUnderLock(connection, (int)DiscordGatewayCloseCode.UnknownOpcode);
+            return;
+        }
+
         // large_threshold: 50 to 250, 50 when absent; an integer out of range is clamped, anything else ignored (hypothesis).
         var largeThreshold = DefaultLargeThreshold;
         if (data.TryGetMember("large_threshold", out var threshold) && threshold.TryGetInt32Strict(out var requested))
@@ -446,7 +560,7 @@ internal sealed class FakeGatewayServer
             if (!stale.Ended && stale.Connection is null && ReferenceEquals(stale.Provider, connection.Provider)
                 && stale.ShardId == shardId && stale.ShardCount == shardCount)
             {
-                stale.End();
+                EndSessionUnderLock(stale);
             }
         }
 
@@ -479,9 +593,7 @@ internal sealed class FakeGatewayServer
 
         foreach (var guild in guilds)
         {
-            var frame = GatewayFrames.WriteDispatch(GuildDispatches.GuildCreate, session.NextSequence(), GuildDispatches.WriteGuildCreate(guild, session.Shape));
-            session.Retain(frame);
-            connection.EnqueueUnderLock(frame);
+            DispatchUnderLock(session, GuildDispatches.GuildCreate, GuildDispatches.WriteGuildCreate(guild, session.Shape));
         }
     }
 
@@ -574,7 +686,7 @@ internal sealed class FakeGatewayServer
             session.Connection = null;
             if (GatewayCloseCodes.FateOf(code) == SessionFate.End)
             {
-                session.End();
+                EndSessionUnderLock(session);
             }
         }
 
@@ -624,7 +736,7 @@ internal sealed class FakeGatewayServer
             session.Connection = null;
             if (!resumable)
             {
-                session.End();
+                EndSessionUnderLock(session);
             }
         });
 
@@ -816,9 +928,7 @@ internal sealed class FakeGatewayServer
                     }
                 }
 
-                var frame = GatewayFrames.WriteDispatch(dispatch.EventName, session.NextSequence(), data.Span);
-                session.Retain(frame);
-                session.Connection?.EnqueueUnderLock(frame);
+                DispatchUnderLock(session, dispatch.EventName, data.Span);
             }
         }
     }

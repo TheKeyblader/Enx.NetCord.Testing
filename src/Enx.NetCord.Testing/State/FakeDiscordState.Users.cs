@@ -86,6 +86,7 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.CannotLeaveOwnedGuild, guildId);
             }
 
+            EndVoiceStateUnderLock(guildId, botId);
             var snapshot = member.ToSnapshot();
             var user = _users[botId].ToSnapshot();
             _members.Remove((guildId, botId));

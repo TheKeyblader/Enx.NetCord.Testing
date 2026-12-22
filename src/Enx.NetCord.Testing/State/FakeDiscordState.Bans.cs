@@ -226,6 +226,7 @@ internal sealed partial class FakeDiscordState
             reasonChanged = true;
         }
 
+        EndVoiceStateUnderLock(guild.Id, userId);
         if (_members.Remove(key, out var member))
         {
             guild.MemberUserIds.Remove(userId);

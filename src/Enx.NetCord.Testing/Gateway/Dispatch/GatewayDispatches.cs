@@ -6,8 +6,8 @@ namespace Enx.NetCord.Testing.Gateway.Dispatch;
 /// Translates a committed fact into zero, one or more dispatches (ADR 0009, § 5, step 2): a pure function, which reads only the fact and the
 /// bot's ID (fixed for the fake's lifetime). One <c>&lt;Domain&gt;Dispatches.cs</c> file per domain: guilds (<see cref="GuildDispatches"/>),
 /// channels, pins and typing (<see cref="ChannelDispatches"/>), messages (<see cref="MessageDispatches"/>), reactions
-/// (<see cref="ReactionDispatches"/>), the current user (<see cref="UserDispatches"/>), members (<see cref="MemberDispatches"/>), roles
-/// (<see cref="RoleDispatches"/>), bans (<see cref="BanDispatches"/>), command permissions (<see cref="CommandDispatches"/>) and interactions
+/// (<see cref="ReactionDispatches"/>), the current user (<see cref="UserDispatches"/>), members (<see cref="MemberDispatches"/>), voice states
+/// (<see cref="VoiceDispatches"/>), roles (<see cref="RoleDispatches"/>), bans (<see cref="BanDispatches"/>), command permissions (<see cref="CommandDispatches"/>) and interactions
 /// (<see cref="InteractionDispatches"/>).
 /// </summary>
 internal static class GatewayDispatches
@@ -34,6 +34,8 @@ internal static class GatewayDispatches
             MemberAdded added => [MemberDispatches.AddOf(added)],
             MemberUpdated updated => [MemberDispatches.UpdateOf(updated, concernsCurrentUser: updated.Member.UserId == botId)],
             MemberRemoved removed => [MemberDispatches.RemoveOf(removed)],
+
+            VoiceStateUpdated updated => [VoiceDispatches.UpdateOf(updated)],
 
             RoleCreated created => [RoleDispatches.CreateOf(created)],
             RoleUpdated updated => [RoleDispatches.UpdateOf(updated)],

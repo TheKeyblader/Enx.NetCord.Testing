@@ -73,8 +73,8 @@ internal static class GuildDispatches
     /// <summary>
     /// Writes the <c>d</c> of a <c>GUILD_CREATE</c> for one session: the guild object, then <c>joined_at</c> (the bot's), <c>large</c>
     /// (more members than the session's <c>large_threshold</c>), <c>unavailable: false</c>, <c>member_count</c> (every member),
-    /// <c>members</c> (<see cref="MembersFor"/>), <c>channels</c>, and empty <c>voice_states</c>, <c>threads</c>, <c>presences</c>,
-    /// <c>stage_instances</c>, <c>guild_scheduled_events</c> and <c>soundboard_sounds</c> (not modeled).
+    /// <c>voice_states</c> (whatever the intents: hypothesis, UR-144), <c>members</c> (<see cref="MembersFor"/>), <c>channels</c>, and empty
+    /// <c>threads</c>, <c>presences</c>, <c>stage_instances</c>, <c>guild_scheduled_events</c> and <c>soundboard_sounds</c> (not modeled).
     /// Called for the initial <c>GUILD_CREATE</c> of a session (<see cref="FakeGatewayServer"/>), for a guild created with the bot
     /// or the bot joining a guild (<see cref="GuildCreateOf"/>), and outside any session by <see cref="Interactions.InteractionGuildCache"/>, which writes it for
     /// NetCord's default intents and reads it back through NetCord's cache to build <c>Interaction.Guild</c> on the direct path: the
@@ -103,7 +103,14 @@ internal static class GuildDispatches
             writer.WriteBoolean("large", guild.MemberCount > shape.LargeThreshold);
             writer.WriteBoolean("unavailable", false);
             writer.WriteNumber("member_count", guild.MemberCount);
-            WriteEmptyArray(writer, "voice_states");
+
+            writer.WriteStartArray("voice_states");
+            foreach (var voiceState in guild.VoiceStates)
+            {
+                JsonSerializer.Serialize(writer, VoiceDispatches.PartialOf(voiceState), GatewayJsonContext.Default.VoiceStatePayload);
+            }
+
+            writer.WriteEndArray();
 
             writer.WritePropertyName("members");
             writer.WriteStartArray();
@@ -130,8 +137,8 @@ internal static class GuildDispatches
 
     /// <summary>
     /// The members a session receives in <c>GUILD_CREATE</c> (<c>gateway-events.mdx</c>, « Guild Create » and « Request Guild Members »).
-    /// Without <c>GUILD_PRESENCES</c>, or above 75k members: the bot only (observed, UR-002; nobody is in voice in the fake). With it: every
-    /// member up to <c>large_threshold</c>; above it, the members with a role or a nickname, and the bot (the fake models no presence, so
+    /// Without <c>GUILD_PRESENCES</c>, or above 75k members: the bot (observed, UR-002) and the members in voice. With it: every member up to
+    /// <c>large_threshold</c>; above it, the members with a role or a nickname, those in voice, and the bot (the fake models no presence, so
     /// nobody else is online).
     /// </summary>
     /// <param name="guild">The complete guild.</param>
@@ -139,15 +146,15 @@ internal static class GuildDispatches
     /// <returns>The members, in membership order.</returns>
     internal static IEnumerable<MemberDetails> MembersFor(GuildProjection guild, GatewaySessionShape shape)
     {
-        var botId = guild.BotMember.Member.UserId;
+        var always = guild.VoiceStates.Select(voiceState => voiceState.UserId).Append(guild.BotMember.Member.UserId).ToHashSet();
         if ((shape.Intents & GatewayIntents.GuildPresences) == 0 || guild.MemberCount > MaxMembersWithPresences)
         {
-            return [guild.BotMember];
+            return guild.Members.Where(m => always.Contains(m.Member.UserId));
         }
 
         return guild.MemberCount <= shape.LargeThreshold
             ? guild.Members
-            : guild.Members.Where(m => m.Member.UserId == botId || m.Member.Nick is not null || !m.Member.RoleIds.IsEmpty);
+            : guild.Members.Where(m => always.Contains(m.Member.UserId) || m.Member.Nick is not null || !m.Member.RoleIds.IsEmpty);
     }
 
     private static void WriteEmptyArray(Utf8JsonWriter writer, string name)

@@ -11,11 +11,13 @@ namespace Enx.NetCord.Testing.State;
 /// <param name="Channels">The guild channels, by ascending ID (the order of <c>GET /guilds/{guild_id}/channels</c>).</param>
 /// <param name="Members">Every member with its user, in membership order; the Gateway decides which of them a session receives.</param>
 /// <param name="BotMember">The bot's membership with its user; its <c>joined_at</c> is the guild's <c>joined_at</c>.</param>
+/// <param name="VoiceStates">The members in a voice or stage channel, by ascending user ID.</param>
 internal sealed record GuildProjection(
     GuildDetails Details,
     ImmutableArray<ChannelSnapshot> Channels,
     ImmutableArray<MemberDetails> Members,
-    MemberDetails BotMember)
+    MemberDetails BotMember,
+    ImmutableArray<VoiceStateSnapshot> VoiceStates)
 {
     /// <summary>Gets the guild.</summary>
     internal GuildSnapshot Guild => Details.Guild;
