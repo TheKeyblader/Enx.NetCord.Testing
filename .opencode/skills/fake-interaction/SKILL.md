@@ -92,18 +92,26 @@ Modèle et contrôles : `interactions.md`, « Requêtes » et « Contrôles d'é
 - `CreatedAt` d'une interaction = l'instant lu par la mutation, pas `Snowflake.CreatedAt(id)` :
   les bornes 3 s / 15 min s'y comparent.
 - Piège : le salon d'une interaction doit être « messageable » (`ChannelTraits.Of(kind)`) ; un
-  group DM et une guilde sans le bot exigent `WithUserInstall()`, sinon refus local.
+  group DM et une guilde où l'application n'est pas installée exigent `WithUserInstall()`, sinon refus local.
+  « Installée » = bot membre, ou `guild.InstallApplication()` (sans utilisateur bot, amendement 04L de l'ADR 0004) :
+  toujours `_access.IsApplicationInstalled(guild)`, jamais l'adhésion du bot ni `ApplicationAuthorized`.
 - **Installations** (M2-13B, amendement 07D) : toute création porte un `InteractionPlace` (`Context`,
   `Owners`) dans son brouillon. Requête à lieu propre : `ResolveInteractionChannelUnderLock`, puis
   `WrittenOwners` pour une commande. Requête née d'un message ou d'une interaction : clés héritées, réduites par
   `InheritedOwnersUnderLock`, et `UserInstallRefusal` redéfini pour refuser `WithUserInstall()` à l'appel.
-  Permissions et payload se tirent des clés **écrites**, jamais de `guild is null` ni de l'adhésion du bot ;
-  ne jamais lire `_members[(guilde, bot)]` sans la clé `"0"`. Détail : `interactions.md`, « Installation par
-  l'utilisateur ».
+  Le payload et `app_permissions` à la racine se tirent des clés **écrites**. La clé `"0"` n'implique pas que le bot
+  soit membre : lire son adhésion par `TryGetValue`, jamais `_members[(guilde, bot)]`. Détail : `interactions.md`,
+  « Installation par l'utilisateur » et « Application installée sans utilisateur bot ».
+- **Salons partiels** (`resolved.channels` et `channel` racine) : `app_permissions` = permissions de l'**utilisateur
+  bot**, omis s'il n'est pas membre de la guilde, quelles que soient les clés ; ce n'est pas la valeur racine. Toute
+  nouvelle création remplit `ChannelAppPermissions` (`required`) avec le troisième élément
+  d'`InvocationPermissionsUnderLock`. NetCord ne lit pas ce champ : le tester sur le payload brut (`Materialize`).
+- **Piège de test** : pour une guilde installée sans le bot qui en a eu un, retirer le bot **puis** appeler
+  `guild.InstallApplication()` : le départ du bot met fin à l'installation.
 - **Piège de test** : `@everyone` a par défaut les quatre bits de `ResponsePermissions` ; pour savoir de qui
   dérive `app_permissions`, réduire ce rôle par `ModifyGuildRoleAsync(guild.Id, guild.Id, …)` **avant** de
   retirer le bot (`UserInstallInteractionTests.SeedAsync`). Une commande enregistrée sans `IntegrationTypes`
-  vaut `[0]` : invisible dans une guilde sans le bot.
+  vaut `[0]` : invisible dans une guilde où l'application n'est pas installée.
 
 ## 3. Exécution et capture (`Interactions/`)
 

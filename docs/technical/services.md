@@ -118,7 +118,7 @@ dans l'ordre d'ajout, puis un seul `RegisterCommandsAsync(clients.Rest, discord.
 cancellationToken)` ; aucun service de commandes d'application (composants ou commandes texte seuls) ⇒ aucun `PUT`, le registre
 que le test a rempli est conservé (test `BuildAsync_ComponentServicesOnly_SendsNoRequestAndKeepsTheRegistry`). Global par
 défaut ; `RegisterCommandsInGuild(guildId)` (zéro ⇒ `ArgumentOutOfRangeException`) envoie tout dans une
-guilde ; le bot doit en être membre, sinon la `RestException` `50001` du fake est propagée. Le `PUT`
+guilde ; l'application doit y être installée, avec ou sans le bot, sinon la `RestException` `50001` du fake est propagée. Le `PUT`
 figure dans `Recorded.Requests` avant les requêtes du test. Une fois enregistrée, une commande donne son
 ID au `data.id` des interactions (règle du cœur, M2-07, à confirmer UR-049) : le stockage par ID de NetCord
 devient utilisable. Pas de mode dégradé. Limites assumées : `Register = false` hors registre, `PUT []`

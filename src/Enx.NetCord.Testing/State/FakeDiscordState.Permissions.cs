@@ -20,28 +20,48 @@ internal sealed partial class FakeDiscordState
     internal const ulong PrivateChannelPermissions = (1UL << 14) | (1UL << 15) | (1UL << 17);
 
     /// <summary>
-    /// What a response uses of the invoking user's permissions in a guild when only their installation authorizes the interaction:
-    /// <c>EMBED_LINKS | ATTACH_FILES | MENTION_EVERYONE | USE_EXTERNAL_EMOJIS</c> (ADR 0007, amendment 07D, § 2; hypothesis, UR-125).
+    /// The permissions a response uses in a guild: <c>EMBED_LINKS | ATTACH_FILES | MENTION_EVERYONE | USE_EXTERNAL_EMOJIS</c>. They limit the
+    /// <c>app_permissions</c> that do not come from the bot user: the invoking user's when only their installation authorizes the interaction
+    /// (ADR 0007, amendment 07D, § 2; hypothesis, UR-125), those of <c>@everyone</c> where the application is installed without its bot user
+    /// (ADR 0004, amendment 04L, § 3).
     /// </summary>
     internal const ulong ResponsePermissions = (1UL << 14) | (1UL << 15) | (1UL << 17) | (1UL << 18);
 
     /// <summary>
-    /// Computes the invoking user's and the application's permissions of an interaction, from the installations written in it (ADR 0007, amendment
-    /// 07D, § 2). In a guild, the application has the bot's permissions with a guild installation (the bot is then a member: the owners were
-    /// narrowed at creation), otherwise the invoking user's, limited to <see cref="ResponsePermissions"/>. Outside a guild both are fixed by the
-    /// kind of private channel. Call only under the lock.
+    /// Computes the permissions an interaction carries. <c>User</c>: the invoking user's. <c>App</c>, the root <c>app_permissions</c>, follows the
+    /// installations written in the interaction (ADR 0007, amendment 07D, § 2; ADR 0004, amendment 04L, § 3): in a guild, with a guild
+    /// installation, the bot user's when it is a member, otherwise <see cref="InstalledApplicationPermissionsUnderLock"/>; with the user
+    /// installation alone, the invoking user's, limited to <see cref="ResponsePermissions"/>. <c>ChannelApp</c>, the <c>app_permissions</c> of a
+    /// partial channel: the bot user's permissions in the guild, <see langword="null"/> when it is not a member (<c>change-log.mdx</c>,
+    /// 2026-07-16) and outside a guild; it never depends on the installations. In a private channel the first two are fixed by its kind. Call
+    /// only under the lock.
     /// </summary>
-    private (ulong User, ulong App) InvocationPermissionsUnderLock(
+    private (ulong User, ulong App, ulong? ChannelApp) InvocationPermissionsUnderLock(
         ChannelEntity channel, GuildEntity? guild, MemberEntity? member, InteractionOwners owners, ulong botId)
     {
         if (guild is null || member is null)
         {
             var bits = channel.Kind == ChannelKind.GroupDm ? PrivateChannelPermissions : BotDmPermissions;
-            return (bits, bits);
+            return (bits, bits, null);
         }
 
         var user = PermissionsUnderLock(guild, member);
-        return (user, owners.GuildInstall is null ? user & ResponsePermissions : PermissionsUnderLock(guild, _members[(guild.Id, botId)]));
+        ulong? bot = _members.TryGetValue((guild.Id, botId), out var botMember) ? PermissionsUnderLock(guild, botMember) : null;
+        var app = owners.GuildInstall is null
+            ? user & ResponsePermissions
+            : bot ?? InstalledApplicationPermissionsUnderLock(guild);
+        return (user, app, bot);
+    }
+
+    /// <summary>
+    /// Computes the permissions of an application installed in a guild without its bot user: those of <c>@everyone</c> (every one for an
+    /// administrator), limited to what a response uses (<c>change-log.mdx</c>, 2022-06-29; ADR 0004, amendment 04L, § 3). The owner of the guild
+    /// plays no part. Call only under the lock.
+    /// </summary>
+    private ulong InstalledApplicationPermissionsUnderLock(GuildEntity guild)
+    {
+        var everyone = _roles[guild.Id].Permissions;
+        return ((everyone & AdministratorPermission) != 0 ? AllPermissions : everyone) & ResponsePermissions;
     }
 
     /// <summary>

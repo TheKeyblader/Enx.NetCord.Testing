@@ -26,7 +26,7 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Finds the command an invocation names among the commands visible where it is invoked, and checks the invocation against it. Visible:
-    /// the commands of the channel's guild while the bot is one of its members, then the global ones the place can use
+    /// the commands of the channel's guild while the application is installed there, then the global ones the place can use
     /// (<see cref="IsGlobalCommandUsable"/>); of two commands of the same type and name, the guild's wins (UR-049). Without any visible command,
     /// of any type, the command is ad hoc: <see langword="null"/>, only the structural checks apply.
     /// </summary>
@@ -97,8 +97,8 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// The guild whose own commands count in a place: the channel's while the bot is a member (a guild command left in the registry after the bot
-    /// left is neither visible nor resolved), otherwise none.
+    /// The guild whose own commands count in a place: the channel's while the application is installed there, with or without its bot user (a guild
+    /// command left in the registry once the installation ended, with the bot's departure, is neither visible nor resolved), otherwise none.
     /// </summary>
     private static ulong? CommandGuildOf(GuildEntity? guild, InteractionPlace place) => place.Owners.GuildInstall is null ? null : guild?.Id;
 
@@ -152,7 +152,7 @@ internal sealed partial class FakeDiscordState
                 + "Call WithUserInstall() on the request.";
         }
 
-        var where = guild is null ? $"the group DM {channel.Id}" : $"the guild {guild.Id}, which the bot is not a member of";
+        var where = guild is null ? $"the group DM {channel.Id}" : $"the guild {guild.Id}, where the application is not installed";
         return $"The global {label} cannot be used in {where}: its integration_types {types} do not include USER_INSTALL (1).";
     }
 

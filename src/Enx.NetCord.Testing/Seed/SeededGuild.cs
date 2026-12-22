@@ -245,7 +245,8 @@ public sealed class SeededGuild
     /// The membership goes with its roles, nickname and timeout; the user, their messages and reactions stay, and no ban is
     /// created. The state publishes the same change as <c>DELETE /guilds/{guild_id}/members/{user_id}</c>, with no REST
     /// request. The fake's bot can be removed too: <c>guild.RemoveMember(discord.ApplicationId)</c> makes the guild
-    /// invisible to it until <see cref="Member(ulong, SeededMemberOptions?)"/> adds it back. The guild owner cannot be removed.
+    /// invisible to it until <see cref="Member(ulong, SeededMemberOptions?)"/> adds it back, and ends the installation of the
+    /// application in the guild (see <see cref="InstallApplication"/>). The guild owner cannot be removed.
     /// </remarks>
     /// <param name="userId">The ID of a member of the guild, other than its owner.</param>
     /// <returns><paramref name="userId"/>.</returns>
@@ -259,13 +260,27 @@ public sealed class SeededGuild
         return userId;
     }
 
+    /// <summary>
+    /// Installs the application in this guild without its bot user, as an administrator who authorizes it with the
+    /// <c>applications.commands</c> scope alone: guild commands can be registered and interactions are received there.
+    /// </summary>
+    /// <remarks>
+    /// The bot stays out of the guild and sees it neither through REST nor through the Gateway. Does nothing when the application is
+    /// already installed, as it always is where the bot is a member. The installation ends when the bot leaves. No REST request is
+    /// recorded, no ID is allocated and nothing is dispatched.
+    /// </remarks>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild no longer exists. Nothing is written.</exception>
+    public void InstallApplication() => SeedGuard.InstallApplication(_fake, Id);
+
     /// <summary>Sets the permission overwrites of a command in this guild, as an administrator would, replacing the previous ones.</summary>
     /// <remarks>
     /// An empty list removes them. A role overwrite whose ID is <see cref="Id"/> targets <c>@everyone</c>; a channel
     /// overwrite whose ID is <c>Id - 1</c> targets all channels. The bot cannot do this through REST (403 <c>20001</c>).
     /// The list is copied at the call and reads return it in the given order. No REST request is recorded and no ID is allocated;
     /// a change publishes the fact the Gateway sends as <c>APPLICATION_COMMAND_PERMISSIONS_UPDATE</c>, an identical list publishes nothing.
-    /// A guild created without the bot accepts the call: the bot cannot read these permissions (<c>50001</c>) until it is a member.
+    /// A guild created without the bot accepts the call: the bot cannot read these permissions (<c>50001</c>) until the application is
+    /// installed in the guild.
     /// </remarks>
     /// <param name="commandId">A command of this guild, a global command, or the application ID (default of every command).</param>
     /// <param name="permissions">The overwrites, at most 100: a role of the guild, a user of the fake or a channel of the guild each; a type and an ID appear once.</param>

@@ -25,7 +25,10 @@ internal enum StateFailureKind
     /// <summary>A member timeout ends more than 28 days from now (documented limit): 400 <c>50035</c> on <c>communication_disabled_until</c> (form is a hypothesis).</summary>
     InvalidMemberTimeout,
 
-    /// <summary>The resource exists but the bot cannot see it: it is not a member of the guild (403 <c>50001</c>).</summary>
+    /// <summary>
+    /// The resource exists but the bot cannot see it: it is not a member of the guild, or, for the guild's application commands, the
+    /// application is not installed there (403 <c>50001</c>).
+    /// </summary>
     MissingAccess,
 
     /// <summary>

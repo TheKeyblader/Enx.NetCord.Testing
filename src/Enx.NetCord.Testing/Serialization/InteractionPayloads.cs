@@ -160,7 +160,7 @@ internal sealed class InteractionChannelPayload
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Permissions { get; init; }
 
-    /// <summary>Gets the application's permissions in the channel, a decimal string; omitted for a DM.</summary>
+    /// <summary>Gets the bot user's permissions in the channel, a decimal string; omitted for a DM and in a guild the bot user is not a member of.</summary>
     [JsonPropertyName("app_permissions")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AppPermissions { get; init; }

@@ -48,7 +48,7 @@ public sealed class SlashCommandValidationTests
 
         var refused = await RefusedAsync(discord, i => i.SlashCommand("ping", carol, channel.Id));
 
-        Assert.Contains("not a member", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("where the application is not installed", refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]

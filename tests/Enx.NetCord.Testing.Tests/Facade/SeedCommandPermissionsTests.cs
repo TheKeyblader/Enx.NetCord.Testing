@@ -515,6 +515,56 @@ public sealed class SeedCommandPermissionsTests
     }
 
     [Fact]
+    [Parity(GetRoute)]
+    [Parity(ListRoute)]
+    public async Task SetCommandPermissions_InstalledWithoutBot_AreReadBackByBothRoutes()
+    {
+        await using var discord = FakeDiscord.Create();
+        var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
+        elsewhere.InstallApplication();
+        var carol = elsewhere.Member("carol");
+        using var rest = discord.CreateRestClient();
+
+        elsewhere.SetCommandPermissions(discord.ApplicationId, [User(carol, false)]);
+
+        var one = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, elsewhere.Id, discord.ApplicationId, cancellationToken: Ct);
+        var all = await rest.GetApplicationCommandsGuildPermissionsAsync(discord.ApplicationId, elsewhere.Id, cancellationToken: Ct);
+        Assert.Equal(carol, Assert.Single(one.Permissions).Key);
+        Assert.Equal(discord.ApplicationId, Assert.Single(all).CommandId);
+    }
+
+    [Fact]
+    [Parity("APPLICATION_COMMAND_PERMISSIONS_UPDATE")]
+    public async Task SetCommandPermissions_InstalledWithoutBot_DispatchesNothingUnlikeAGuildOfTheBot()
+    {
+        await using var discord = FakeDiscord.Create();
+        var home = discord.Seed.Guild("Test");
+        var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
+        elsewhere.InstallApplication();
+        using var client = discord.CreateGatewayClient(new() { Intents = (GatewayIntents)0 });
+        var updates = new ConcurrentQueue<ApplicationCommandGuildPermissions>();
+        client.ApplicationCommandPermissionsUpdate += permissions =>
+        {
+            updates.Enqueue(permissions);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        await discord.Gateway.FlushAsync(Ct);
+        var before = client.SequenceNumber;
+
+        // Hypothesis, to confirm (UR-135): the fact is one of the guild, which the bot is not a member of.
+        elsewhere.SetCommandPermissions(discord.ApplicationId, [Role(elsewhere.Id, false)]);
+        await discord.Gateway.FlushAsync(Ct);
+        Assert.Equal(before, client.SequenceNumber);
+        Assert.Empty(updates);
+
+        home.SetCommandPermissions(discord.ApplicationId, [Role(home.Id, false)]);
+        await discord.Gateway.FlushAsync(Ct);
+        Assert.Equal(home.Id, Assert.Single(updates).GuildId);
+    }
+
+    [Fact]
     [Parity("APPLICATION_COMMAND_PERMISSIONS_UPDATE")]
     public async Task SetCommandPermissions_GuildWithoutTheBot_DispatchesNothing()
     {

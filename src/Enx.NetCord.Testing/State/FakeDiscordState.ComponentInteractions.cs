@@ -49,22 +49,22 @@ internal sealed partial class FakeDiscordState
 
             // The installations are those the message keeps of the interaction that created it (ADR 0007, amendment 07D, § 3). A message no
             // interaction created (a channel route, the seed) is the bot's: the guild installation of its channel.
-            var inherited = message.Interaction?.Metadata.Owners ?? new InteractionOwners(GuildInstallationUnderLock(channel, botId), null);
-            var owners = InheritedOwnersUnderLock(inherited, guild, botId);
+            var inherited = message.Interaction?.Metadata.Owners ?? new InteractionOwners(GuildInstallationUnderLock(channel), null);
+            var owners = InheritedOwnersUnderLock(inherited, guild);
             if (owners.IsEmpty)
             {
                 throw new InvalidOperationException(guild is null
                     ? $"The message {message.Id} is in a group DM, and no user installation authorized it: Discord would not deliver this interaction."
-                    : $"The message {message.Id} is in the guild {guild.Id}, which the bot is not a member of, and no user installation authorized it: "
-                      + "Discord would not deliver this interaction.");
+                    : $"The message {message.Id} is in the guild {guild.Id}, where the application is not installed, and no user installation authorized "
+                      + "it: Discord would not deliver this interaction.");
             }
 
             CheckMessageable(channel);
             var (user, member) = ResolveInvokerUnderLock(input.UserId, botId, channel, guild);
             var component = FindMessageComponentUnderLock(message, input);
-            var (userPermissions, appPermissions) = InvocationPermissionsUnderLock(channel, guild, member, owners, botId);
+            var (userPermissions, appPermissions, channelAppPermissions) = InvocationPermissionsUnderLock(channel, guild, member, owners, botId);
             var entities = input.EntityValues.Select(id => new ModalEntity(input.CustomId, input.ComponentType, id));
-            var resolved = ResolveSelectedEntitiesUnderLock(entities, channel, guild, userPermissions, appPermissions);
+            var resolved = ResolveSelectedEntitiesUnderLock(entities, channel, guild, userPermissions, channelAppPermissions);
             if (input.ComponentType == MessageComponents.ChannelSelect)
             {
                 CheckChannelTypes(component, input.CustomId, resolved.Channels);
@@ -92,6 +92,7 @@ internal sealed partial class FakeDiscordState
                 input.Delivery,
                 new InteractionPlace(InteractionContextOf(channel), owners))
             {
+                ChannelAppPermissions = channelAppPermissions,
                 CustomId = input.CustomId,
                 SourceMessage = ResolveMessageUnderLock(message, channel.GuildId),
                 Component = new ComponentInteractionData(
@@ -151,11 +152,11 @@ internal sealed partial class FakeDiscordState
             }
 
             var (channel, guild, place) = openerOwners is { } inherited
-                ? ResolveModalPlaceUnderLock(channelId, botId, inherited)
-                : ResolveInteractionChannelUnderLock(channelId, botId, input.UserInstall ? userId : null);
+                ? ResolveModalPlaceUnderLock(channelId, inherited)
+                : ResolveInteractionChannelUnderLock(channelId, input.UserInstall ? userId : null);
             var (user, member) = ResolveInvokerUnderLock(userId, botId, channel, guild);
-            var (userPermissions, appPermissions) = InvocationPermissionsUnderLock(channel, guild, member, place.Owners, botId);
-            var resolved = ResolveSelectedEntitiesUnderLock(submission.Entities, channel, guild, userPermissions, appPermissions);
+            var (userPermissions, appPermissions, channelAppPermissions) = InvocationPermissionsUnderLock(channel, guild, member, place.Owners, botId);
+            var resolved = ResolveSelectedEntitiesUnderLock(submission.Entities, channel, guild, userPermissions, channelAppPermissions);
 
             // One attachment option per file, named by its field: the commit allocates the IDs, the projection reads them back per field.
             ImmutableArray<InteractionOptionInput> files =
@@ -181,6 +182,7 @@ internal sealed partial class FakeDiscordState
                 input.Delivery,
                 place)
             {
+                ChannelAppPermissions = channelAppPermissions,
                 CustomId = submission.Data.CustomId,
                 SourceMessage = source is null || !_channels.ContainsKey(source.ChannelId) ? null : ResolveMessageUnderLock(source, channel.GuildId),
                 ModalSubmit = submission.Data,
@@ -191,19 +193,19 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Finds the channel of a displayed modal and the place of its submission, authorized like the interaction that opened it (ADR 0007, amendment
-    /// 07D, § 3). Call only under the lock.
+    /// 07D, § 3): in a guild, by the guild installation only while the application is still installed there. Call only under the lock.
     /// </summary>
     /// <exception cref="InvalidOperationException">The channel is gone, or nothing authorizes the submission any more.</exception>
-    private (ChannelEntity Channel, GuildEntity? Guild, InteractionPlace Place) ResolveModalPlaceUnderLock(ulong channelId, ulong botId, InteractionOwners inherited)
+    private (ChannelEntity Channel, GuildEntity? Guild, InteractionPlace Place) ResolveModalPlaceUnderLock(ulong channelId, InteractionOwners inherited)
     {
         var (channel, guild) = FindInteractionChannelUnderLock(channelId);
-        var owners = InheritedOwnersUnderLock(inherited, guild, botId);
+        var owners = InheritedOwnersUnderLock(inherited, guild);
         if (owners.IsEmpty)
         {
             // Only a guild key is ever dropped: the modal was displayed in a guild.
             throw new InvalidOperationException(
-                $"The modal was displayed in the guild {guild?.Id}, which the bot is no longer a member of, and no user installation authorized the "
-                + "interaction that opened it: Discord would not deliver this submission.");
+                $"The modal was displayed in the guild {guild?.Id}, where the application is no longer installed, and no user installation authorized "
+                + "the interaction that opened it: Discord would not deliver this submission.");
         }
 
         CheckMessageable(channel);
@@ -211,12 +213,13 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Narrows the installations an interaction inherits to those that still hold: the key of a guild installation is dropped when the bot is no
-    /// longer a member of the guild. The key <c>"0"</c> of the DM with the bot and the user installation always stay, and none is ever added
-    /// (hypothesis, UR-125). The value of the message or of the opener is not rewritten. Call only under the lock.
+    /// Narrows the installations an interaction inherits to those that still hold: the key of a guild installation is dropped when the application
+    /// is not installed in the guild any more, and holds where it is installed without its bot user (ADR 0004, amendment 04L, § 3). The key
+    /// <c>"0"</c> of the DM with the bot and the user installation always stay, and none is ever added (hypothesis, UR-125). The value of the
+    /// message or of the opener is not rewritten. Call only under the lock.
     /// </summary>
-    private InteractionOwners InheritedOwnersUnderLock(InteractionOwners inherited, GuildEntity? guild, ulong botId)
-        => guild is not null && !_members.ContainsKey((guild.Id, botId)) ? inherited with { GuildInstall = null } : inherited;
+    private InteractionOwners InheritedOwnersUnderLock(InteractionOwners inherited, GuildEntity? guild)
+        => guild is not null && !_access.IsApplicationInstalled(guild) ? inherited with { GuildInstall = null } : inherited;
 
     /// <summary>The user an ephemeral message of an interaction is shown to: the user of the interaction that created it. Call only under the lock.</summary>
     private ulong? EphemeralRecipientUnderLock(ulong messageId)
@@ -302,7 +305,7 @@ internal sealed partial class FakeDiscordState
     /// the guild, a mentionable as a user then a role, a channel of the guild (in a DM, the DM itself). Call only under the lock.
     /// </summary>
     private InteractionResolved ResolveSelectedEntitiesUnderLock(
-        IEnumerable<ModalEntity> entities, ChannelEntity channel, GuildEntity? guild, ulong userPermissions, ulong appPermissions)
+        IEnumerable<ModalEntity> entities, ChannelEntity channel, GuildEntity? guild, ulong userPermissions, ulong? channelAppPermissions)
     {
         ImmutableArray<InteractionOptionInput> options =
         [
@@ -319,7 +322,7 @@ internal sealed partial class FakeDiscordState
                 Id = entity.Id,
             }),
         ];
-        return ResolveOptionsUnderLock(options, channel, guild, userPermissions, appPermissions);
+        return ResolveOptionsUnderLock(options, channel, guild, userPermissions, channelAppPermissions);
     }
 
     private static string ComponentKind(int type) => type switch

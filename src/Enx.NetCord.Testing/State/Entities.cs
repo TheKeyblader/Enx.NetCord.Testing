@@ -45,6 +45,11 @@ internal sealed class GuildEntity(ulong id, string name, ulong ownerId, long ord
     // The settings PATCH /guilds/{guild_id} changes: replaced as a whole (the record is immutable).
     internal GuildSettings Settings { get; set; } = GuildSettings.Default;
 
+    // An administrator authorized the application with the applications.commands scope alone (ADR 0004, amendment 04L). Set by
+    // InstallApplication, cleared when the bot leaves. Only GuildAccess.IsApplicationInstalled reads it: nothing the bot reads of a
+    // guild shows it, so it is in neither the snapshot nor the projection.
+    internal bool ApplicationAuthorized { get; set; }
+
     // Children in creation order.
     internal List<ulong> ChannelIds { get; } = [];
     internal List<ulong> RoleIds { get; } = [];

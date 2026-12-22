@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Enx.NetCord.Testing.State;
 using Xunit;
 using static Enx.NetCord.Testing.Tests.State.StateTestSupport;
@@ -234,6 +235,52 @@ public sealed class GuildAccessTests
 
         Assert.Equal(StateFailureKind.UnknownGuild, state.GetGuild(StateCaller.Bot, guild.Id).Failure.Kind);
         Assert.Equal(StateFailureKind.MissingAccess, state.ListGuildRoles(StateCaller.Bot, guild.Id).Failure.Kind);
+    }
+
+    // ----- Installation of the application (amendment 04L) ------------------------------------
+
+    // The guild's application commands are the one family that judges the installation, not the membership.
+    private static StateResult<ImmutableArray<CommandSnapshot>> Commands(FakeDiscordState state, StateCaller caller, ulong botId, ulong guildId)
+        => state.ListApplicationCommands(caller, botId, guildId);
+
+    [Fact]
+    [Parity("50001")]
+    public void GuildCommands_BotCaller_FollowTheInstallationOfTheApplication()
+    {
+        var (state, botId) = NewStateWithBot();
+        var notInstalled = CreateGuild(state, "elsewhere", withBot: false).Guild;
+        var installed = CreateGuild(state, "installed", withBot: false).Guild;
+        var home = CreateGuild(state, "home", withBot: true).Guild;
+        Assert.True(state.InstallApplication(StateCaller.Fixture, installed.Id).Value);
+
+        Assert.Equal(new StateFailure(StateFailureKind.MissingAccess, notInstalled.Id), Commands(state, StateCaller.Bot, botId, notInstalled.Id).Failure);
+        Assert.True(Commands(state, StateCaller.Bot, botId, installed.Id).IsSuccess);
+        Assert.True(Commands(state, StateCaller.Bot, botId, home.Id).IsSuccess);
+        Assert.Equal(new StateFailure(StateFailureKind.UnknownGuild, 999), Commands(state, StateCaller.Bot, botId, 999).Failure);
+    }
+
+    [Fact]
+    public void GuildCommands_FixtureCaller_AreNotAccessControlled()
+    {
+        var (state, botId) = NewStateWithBot();
+        var guild = CreateGuild(state, "elsewhere", withBot: false).Guild;
+
+        Assert.True(Commands(state, StateCaller.Fixture, botId, guild.Id).IsSuccess);
+        Assert.Equal(StateFailureKind.UnknownGuild, Commands(state, StateCaller.Fixture, botId, 999).Failure.Kind);
+    }
+
+    [Fact]
+    public void InstalledWithoutBot_TheGuildItsSubResourcesAndChannelsStayThoseOfAGuildWithoutBot()
+    {
+        var (state, _) = NewStateWithBot();
+        var guild = CreateGuild(state, "installed", withBot: false).Guild;
+        var channel = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "general")).Value;
+        state.InstallApplication(StateCaller.Fixture, guild.Id);
+
+        Assert.Equal(new StateFailure(StateFailureKind.UnknownGuild, guild.Id), state.GetGuild(StateCaller.Bot, guild.Id).Failure);
+        Assert.Equal(new StateFailure(StateFailureKind.MissingAccess, guild.Id), state.ListGuildRoles(StateCaller.Bot, guild.Id).Failure);
+        Assert.Equal(new StateFailure(StateFailureKind.MissingAccess, guild.Id), state.ListGuildChannels(StateCaller.Bot, guild.Id).Failure);
+        Assert.Equal(new StateFailure(StateFailureKind.MissingAccess, channel.Id), state.GetChannel(StateCaller.Bot, channel.Id).Failure);
     }
 
     // ----- Channel visibility -----------------------------------------------------------------

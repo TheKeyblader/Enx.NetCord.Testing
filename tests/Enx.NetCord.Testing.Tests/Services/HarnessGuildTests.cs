@@ -97,6 +97,25 @@ public sealed class HarnessGuildTests
 
     [Fact]
     [Parity("services:application-commands")]
+    [Parity("services:register-commands")]
+    [Parity("field:authorizing_integration_owners")]
+    public async Task ExecuteAsync_GuildCommandWhereTheApplicationIsInstalledWithoutTheBot_ContextGuildIsNull()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Installed", withBot: false);
+        guild.InstallApplication();
+        var lobby = guild.TextChannel("lobby");
+        var alice = guild.Member("alice");
+        await using var bot = await discord.Services()
+            .RegisterCommandsInGuild(guild.Id)
+            .AddApplicationCommands(Commands<SlashCommandContext, GuildSlashModule>())
+            .BuildAsync(Ct);
+
+        Succeeded(await bot.ExecuteAsync(discord.Interactions.SlashCommand("where", alice, lobby.Id), Ct), GuildDescription.None);
+    }
+
+    [Fact]
+    [Parity("services:application-commands")]
     [Parity("harness:direct-http-transport")]
     public async Task ExecuteAsync_HttpSlashCommand_InteractionGuildIsNull()
     {

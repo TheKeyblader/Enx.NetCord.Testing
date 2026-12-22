@@ -41,6 +41,12 @@ internal sealed record GuildCreated(long Number, GuildSnapshot Guild, RoleSnapsh
 /// <param name="Guild">The complete guild after the join.</param>
 internal sealed record BotJoinedGuild(long Number, GuildProjection Guild) : StateChange(Number);
 
+/// <summary>
+/// The application was installed in a guild without its bot user (ADR 0004, amendment 04L). No Gateway event: an installation is not a
+/// membership. Its end has no fact of its own, the bot's <see cref="MemberRemoved"/> carries it in the same commit.
+/// </summary>
+internal sealed record ApplicationInstalled(long Number, ulong GuildId) : StateChange(Number);
+
 /// <summary>A guild changed (name, description, settings…); the snapshot is the guild after the change (the Gateway turns it into <c>GUILD_UPDATE</c>).</summary>
 internal sealed record GuildUpdated(long Number, GuildSnapshot Guild) : StateChange(Number)
 {

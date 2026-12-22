@@ -408,6 +408,100 @@ public sealed class GuildStateTests
         Assert.Equal(0, state.FindChannel(a.Id)!.Position);
     }
 
+    // ----- Application installed without the bot (amendment 04L) ------------------------------
+
+    private static bool IsInstalled(FakeDiscordState state, ulong botId, ulong guildId)
+        => state.ListApplicationCommands(StateCaller.Bot, botId, guildId).IsSuccess;
+
+    [Fact]
+    public void InstallApplication_GuildWithoutTheBot_IsTrueThenFalseAndPublishesOneFact()
+    {
+        var state = NewState();
+        var botId = state.CreateBotIdentity(new CreateBotIdentityInput("bot")).User.Id;
+        var guild = state.CreateGuild(new CreateGuildInput("elsewhere")).Value.Guild;
+        using var subscription = state.SubscribeGateway();
+
+        var first = state.InstallApplication(StateCaller.Fixture, guild.Id);
+        var second = state.InstallApplication(StateCaller.Fixture, guild.Id);
+
+        Assert.Equal((true, false), (first.Value, second.Value));
+        Assert.Equal(guild.Id, Assert.IsType<ApplicationInstalled>(Assert.Single(Drain(subscription))).GuildId);
+        Assert.True(IsInstalled(state, botId, guild.Id));
+        Assert.Null(state.FindMember(guild.Id, botId));
+    }
+
+    [Fact]
+    public void InstallApplication_GuildOfTheBot_IsFalseAndPublishesNothing()
+    {
+        var (state, guild, _) = NewGuildWithBot();
+        using var subscription = state.SubscribeGateway();
+
+        var result = state.InstallApplication(StateCaller.Fixture, guild.Id);
+
+        Assert.False(result.Value);
+        Assert.Empty(Drain(subscription));
+    }
+
+    [Fact]
+    [Parity("10004")]
+    public void InstallApplication_UnknownGuild_IsUnknownGuild()
+    {
+        var (state, _, _) = NewGuildWithBot();
+        using var subscription = state.SubscribeGateway();
+
+        var result = state.InstallApplication(StateCaller.Fixture, 999);
+
+        Assert.Equal(new StateFailure(StateFailureKind.UnknownGuild, 999), result.Failure);
+        Assert.Empty(Drain(subscription));
+    }
+
+    [Fact]
+    public void InstallApplication_WithoutBotIdentity_Throws()
+    {
+        var state = NewState();
+        var guild = state.CreateGuild(new CreateGuildInput("g")).Value.Guild;
+
+        var exception = Assert.Throws<InvalidOperationException>(() => state.InstallApplication(StateCaller.Fixture, guild.Id));
+
+        Assert.Equal("The application cannot be installed: the bot identity does not exist yet.", exception.Message);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void InstallApplication_BotJoinsThenLeavesOrIsRemoved_TheInstallationEnds(bool leaves)
+    {
+        var state = NewState();
+        var botId = state.CreateBotIdentity(new CreateBotIdentityInput("bot")).User.Id;
+        var guild = state.CreateGuild(new CreateGuildInput("elsewhere")).Value.Guild;
+        state.InstallApplication(StateCaller.Fixture, guild.Id).ValueOrThrow();
+        state.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, botId)).ValueOrThrow();
+
+        // Hypothesis, to confirm (UR-135): the departure of the bot ends the installation, although it preceded the bot.
+        var gone = leaves
+            ? state.LeaveGuild(StateCaller.Bot, guild.Id)
+            : state.RemoveGuildMember(StateCaller.Fixture, guild.Id, botId);
+
+        Assert.True(gone.Value);
+        Assert.False(IsInstalled(state, botId, guild.Id));
+        Assert.True(state.InstallApplication(StateCaller.Fixture, guild.Id).Value);
+    }
+
+    [Fact]
+    public void InstallApplication_AnotherMemberIsRemoved_TheApplicationStaysInstalled()
+    {
+        var state = NewState();
+        var botId = state.CreateBotIdentity(new CreateBotIdentityInput("bot")).User.Id;
+        var guild = state.CreateGuild(new CreateGuildInput("elsewhere")).Value.Guild;
+        var alice = state.CreateUser(new CreateUserInput("alice"));
+        state.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, alice.Id)).ValueOrThrow();
+        state.InstallApplication(StateCaller.Fixture, guild.Id).ValueOrThrow();
+
+        state.RemoveGuildMember(StateCaller.Fixture, guild.Id, alice.Id).ValueOrThrow();
+
+        Assert.True(IsInstalled(state, botId, guild.Id));
+    }
+
     [Fact]
     public void UpdateChannelPositions_NullPlacementList_Throws()
     {

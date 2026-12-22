@@ -1,6 +1,9 @@
 namespace Enx.NetCord.Testing.State;
 
-/// <summary>How a guild is seen by the bot when it exists but the bot is not a member (ADR 0004, amendment 04B, § 2).</summary>
+/// <summary>
+/// What grants the bot access to a guild that exists, its membership or the application's installation, and what it sees without it
+/// (ADR 0004, amendments 04B, § 2, and 04L, § 2).
+/// </summary>
 internal enum GuildAccessProfile
 {
     /// <summary>
@@ -10,10 +13,16 @@ internal enum GuildAccessProfile
     Hidden,
 
     /// <summary>
-    /// Anything under the guild (channels, members, roles, commands…): the resource exists but access is missing
+    /// Anything under the guild (channels, members, roles…): the resource exists but access is missing
     /// (<see cref="StateFailureKind.MissingAccess"/>, 403 <c>50001</c>).
     /// </summary>
     Denied,
+
+    /// <summary>
+    /// The guild's application commands: what counts is the application's installation, not the bot's membership (ADR 0004, amendment 04L, § 2).
+    /// A guild where it is not installed answers <see cref="StateFailureKind.MissingAccess"/> (403 <c>50001</c>).
+    /// </summary>
+    Installation,
 }
 
 /// <summary>
@@ -34,7 +43,7 @@ internal sealed class GuildAccess(
     /// <summary>Resolves a guild for a caller.</summary>
     /// <param name="caller">The caller.</param>
     /// <param name="guildId">The guild ID given by the caller.</param>
-    /// <param name="profile">What to answer when the guild exists but the bot is not a member.</param>
+    /// <param name="profile">What grants access, and what to answer when it is missing.</param>
     /// <returns>The guild, <see cref="StateFailureKind.UnknownGuild"/> or <see cref="StateFailureKind.MissingAccess"/>.</returns>
     internal StateResult<GuildEntity> ResolveGuild(StateCaller caller, ulong guildId, GuildAccessProfile profile)
     {
@@ -44,7 +53,7 @@ internal sealed class GuildAccess(
             return new StateFailure(StateFailureKind.UnknownGuild, guildId);
         }
 
-        if (caller == StateCaller.Bot && !BotIsMember(guildId))
+        if (caller == StateCaller.Bot && !(profile == GuildAccessProfile.Installation ? IsApplicationInstalled(guild) : BotIsMember(guildId)))
         {
             return profile == GuildAccessProfile.Hidden
                 ? new StateFailure(StateFailureKind.UnknownGuild, guildId)
@@ -76,6 +85,9 @@ internal sealed class GuildAccess(
 
         return channel;
     }
+
+    /// <summary>Whether the application is installed in a guild: its bot user is a member, or an administrator authorized it without the bot (ADR 0004, amendment 04L, § 1).</summary>
+    internal bool IsApplicationInstalled(GuildEntity guild) => guild.ApplicationAuthorized || BotIsMember(guild.Id);
 
     private bool BotIsMember(ulong guildId) => botId() is { } id && members.ContainsKey((guildId, id));
 

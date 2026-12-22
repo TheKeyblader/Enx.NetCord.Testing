@@ -309,6 +309,17 @@ internal static class SeedGuard
         Unwrap(fake.State.PinMessage(StateCaller.Fixture, channelId, messageId, userId));
     }
 
+    /// <summary>Installs the application in a guild without its bot user through the state, as the fixture caller; no REST request.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild does not exist in this fake.</exception>
+    public static void InstallApplication(FakeDiscord fake, ulong guildId)
+    {
+        fake.ThrowIfDisposed();
+        Unwrap(fake.State.InstallApplication(StateCaller.Fixture, guildId));
+    }
+
     /// <summary>
     /// Sets the permission overwrites of a command in a guild through the state, as the fixture caller, replacing the previous ones: the operation behind
     /// <c>PUT …/commands/{command_id}/permissions</c>, which a bot cannot call, with no REST request.

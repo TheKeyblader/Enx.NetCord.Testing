@@ -21,7 +21,8 @@ internal enum InteractionDelivery
 
 /// <summary>
 /// The installations that authorize an interaction, or a message it created (<c>authorizing_integration_owners</c>; ADR 0007, amendment 07D). At
-/// least one of the two is set. The <c>"0"</c> key of a guild is only kept while the bot is one of its members when the interaction is created.
+/// least one of the two is set. The <c>"0"</c> key of a guild is only written when the application is installed there as the interaction is
+/// created, with or without its bot user (ADR 0004, amendment 04L).
 /// </summary>
 /// <param name="GuildInstall">The owner of the guild installation (key <c>"0"</c>): the guild, or zero in a DM with the bot; <see langword="null"/> when the key is absent.</param>
 /// <param name="UserInstall">The user whose installation authorizes (key <c>"1"</c>), or <see langword="null"/> when the key is absent.</param>
@@ -150,11 +151,14 @@ internal sealed record InteractionAttachment(ulong Id, InteractionUpload Upload)
 /// <param name="Permissions">The permission bits.</param>
 internal sealed record ResolvedMember(MemberSnapshot Member, ulong Permissions);
 
-/// <summary>A channel resolved by an option, with the invoking user's and the application's permissions in it.</summary>
+/// <summary>A channel resolved by an option, with the invoking user's and the bot user's permissions in it.</summary>
 /// <param name="Channel">The channel.</param>
 /// <param name="Permissions">The invoking user's permission bits.</param>
-/// <param name="AppPermissions">The application's permission bits (the bot's; channel overwrites wait for M4-REST-05).</param>
-internal sealed record ResolvedChannel(ChannelSnapshot Channel, ulong Permissions, ulong AppPermissions);
+/// <param name="AppPermissions">
+/// The bot user's permission bits, whatever the installations of the interaction (<c>resources/channel.mdx</c>; channel overwrites wait for
+/// M4-REST-05), or <see langword="null"/> when it is not a member of the guild (<c>change-log.mdx</c>, 2026-07-16) and for a private channel.
+/// </param>
+internal sealed record ResolvedChannel(ChannelSnapshot Channel, ulong Permissions, ulong? AppPermissions);
 
 /// <summary>
 /// The message a message command targets, as the message routes would return it, with the users its projection names (author and mentions,
@@ -251,6 +255,12 @@ internal sealed record InteractionCreation(
     ImmutableArray<InteractionOptionInput> Options,
     InteractionResolved Resolved)
 {
+    /// <summary>
+    /// Gets the <c>app_permissions</c> of the interaction's partial channel: the bot user's, as for a <see cref="ResolvedChannel"/>, or
+    /// <see langword="null"/> when it is not a member of the guild and outside a guild. <see cref="AppPermissions"/> is the root value.
+    /// </summary>
+    internal required ulong? ChannelAppPermissions { get; init; }
+
     /// <summary>
     /// Gets the message of a component, or of the component that opened a submitted modal (<c>message</c>), with the users its projection
     /// names, or <see langword="null"/>.

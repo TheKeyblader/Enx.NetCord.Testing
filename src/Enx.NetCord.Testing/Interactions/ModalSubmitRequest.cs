@@ -58,7 +58,8 @@ public sealed class ModalSubmitRequest : InteractionRequest
 
     /// <summary>
     /// States that the submitting user installed the application to their account: that user installation authorizes the interaction, with the guild
-    /// installation where the bot is present. Only for a modal named by the request alone
+    /// installation where the application is installed (<c>guild.Member(discord.ApplicationId)</c>, or <c>guild.InstallApplication()</c> without the
+    /// bot). Required in a guild where the application is not installed and in a group DM. Only for a modal named by the request alone
     /// (<see cref="FakeDiscordInteractions.ModalSubmit(string, ulong, ulong)"/>).
     /// </summary>
     /// <returns>This request.</returns>
