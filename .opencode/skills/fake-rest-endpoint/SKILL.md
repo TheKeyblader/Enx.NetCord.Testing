@@ -318,7 +318,8 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   les listes à qualités ne s'envoient pas par NetCord : `CreateRealRoutesHarness()` +
   `new FakeRestRequestHandler(harness.Context)` et un `HttpRequestMessage` à la main.
 - Tests : `discord.ApplicationId` est l'ID de l'application **et** du bot ; `Seed.Guild("Elsewhere", withBot: false)`
-  pour `50001` ; le statut du dernier appel se lit par
+  pour `50001` (`guild.InstallApplication()` sur une telle guilde ouvre les seules routes de commandes de guilde :
+  la guilde, ses sous-ressources, ses salons et la Gateway restent ceux d'une guilde sans le bot) ; le statut du dernier appel se lit par
   `discord.Recorded.Requests[^1].StatusCode` (201 contre 200) ; un `params T[]` de `record struct` ne se remplit
   pas avec des `new(…)` cible-typés (CS8752) : fabrique de test ; un message d'un champ imbriqué se lit par
   `FieldErrors(exception, "options", "0", "name")`, et l'erreur d'une entrée de `PUT` par
@@ -548,6 +549,9 @@ avant la validation** (`10003`/`10004`/`50001` passent avant `50035`/`50109`/`50
 
 ### Visibilité et isolation (amendement 04B de l'ADR 0004)
 
+- Ce qui juge l'**installation** de l'application plutôt que l'adhésion du bot passe
+  `GuildAccessProfile.Installation` (commandes de guilde) ; `ApplicationAuthorized` ne se lit que par
+  `GuildAccess.IsApplicationInstalled`.
 - Toute opération d'état qui reçoit un ID de guilde ou de salon prend `StateCaller.Bot` depuis `Rest/` (jamais
   `StateCaller.Fixture`, réservé au seed et aux commandes de test), résout par `GetGuild(caller, id)` /
   `GetChannel(caller, id)` et traduit tout échec par `DiscordError.FromStateFailure(failure)`.

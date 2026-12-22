@@ -171,6 +171,37 @@ internal sealed partial class FakeDiscordState
         return cleared == settings ? null : cleared;
     }
 
+    /// <summary>Installs the application in a guild without its bot user (ADR 0004, amendment 04L). True when the guild was not installed; false, with nothing written, when it already was.</summary>
+    /// <param name="caller">The caller.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <returns>Whether the guild was installed by this call, <see cref="StateFailureKind.UnknownGuild"/> or <see cref="StateFailureKind.MissingAccess"/>.</returns>
+    /// <exception cref="InvalidOperationException">The bot identity does not exist yet.</exception>
+    internal StateResult<bool> InstallApplication(StateCaller caller, ulong guildId)
+    {
+        lock (_gate)
+        {
+            if (_botId is null)
+            {
+                throw new InvalidOperationException("The application cannot be installed: the bot identity does not exist yet.");
+            }
+
+            var access = _access.ResolveGuild(caller, guildId, GuildAccessProfile.Denied);
+            if (!access.TryGetValue(out var guild))
+            {
+                return access.Failure;
+            }
+
+            if (_access.IsApplicationInstalled(guild))
+            {
+                return false;
+            }
+
+            guild.ApplicationAuthorized = true;
+            Publish(new ApplicationInstalled(NextChangeNumber(), guild.Id));
+            return true;
+        }
+    }
+
     /// <summary>
     /// Applies the batch of <c>PATCH /guilds/{guild_id}/channels</c> (ADR 0013, § 4): the whole batch is checked before the first
     /// write, then applied in the order of the array, in one commit. Checks, in order: every channel exists in this guild

@@ -211,6 +211,27 @@ public sealed class CommandPermissionsRouteTests
 
     [Fact]
     [Parity(PutRoute)]
+    [Parity("20001")]
+    public async Task OverwriteApplicationCommandGuildPermissionsAsync_InstalledWithoutBot_Returns20001AsEverywhere()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Elsewhere", withBot: false);
+        guild.InstallApplication();
+        var alice = guild.Member("alice");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() => rest.OverwriteApplicationCommandGuildPermissionsAsync(
+            discord.ApplicationId,
+            guild.Id,
+            discord.ApplicationId,
+            [new ApplicationCommandGuildPermissionProperties(alice, ApplicationCommandGuildPermissionType.User, true)],
+            cancellationToken: Ct));
+
+        Assert.Equal((HttpStatusCode.Forbidden, 20001), (exception.StatusCode, exception.Error!.Code));
+    }
+
+    [Fact]
+    [Parity(PutRoute)]
     [Parity("50035")]
     public async Task OverwriteApplicationCommandGuildPermissionsAsync_NonNumericCommandId_Returns50035BeforeTheBotIsRefused()
     {

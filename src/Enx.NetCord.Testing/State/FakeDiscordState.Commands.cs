@@ -475,8 +475,9 @@ internal sealed partial class FakeDiscordState
 
     // ----- helpers (under the lock) ---------------------------------------------------------
 
-    // The application of the route must be the bot's (the fake has one application), and a guild scope needs the guild to be visible
-    // (ADR 0004, amendment 04B: unknown guild 10004, guild without the bot 50001). Rendered as a failure, null when the scope is fine.
+    // The application of the route must be the bot's (the fake has one application), and a guild scope needs the application to be
+    // installed in the guild, with or without the bot (ADR 0004, amendments 04B and 04L: unknown guild 10004, not installed 50001).
+    // Rendered as a failure, null when the scope is fine.
     private StateFailure? CheckCommandScope(StateCaller caller, ulong applicationId, ulong? guildId)
     {
         if (caller is not (StateCaller.Fixture or StateCaller.Bot))
@@ -491,7 +492,7 @@ internal sealed partial class FakeDiscordState
 
         if (guildId is { } id)
         {
-            var access = _access.ResolveGuild(caller, id, GuildAccessProfile.Denied);
+            var access = _access.ResolveGuild(caller, id, GuildAccessProfile.Installation);
             if (!access.IsSuccess)
             {
                 return access.Failure;

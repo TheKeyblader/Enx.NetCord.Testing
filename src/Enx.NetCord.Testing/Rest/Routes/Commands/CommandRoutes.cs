@@ -8,8 +8,8 @@ namespace Enx.NetCord.Testing.Rest.Routes.Commands;
 /// <remarks>
 /// Every operation goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B): the
 /// application of the route must be the bot's (<c>50001</c> otherwise, as fauxcord does), and a guild route follows the visibility table
-/// (<c>10004</c> for a guild that does not exist, <c>50001</c> for one the bot is not in). The permission routes work on the guild's commands, the
-/// global ones, and the application ID itself.
+/// (<c>10004</c> for a guild that does not exist, <c>50001</c> for one where the application is not installed, with or without the bot:
+/// amendment 04L). The permission routes work on the guild's commands, the global ones, and the application ID itself.
 /// <para>
 /// <c>PUT …/commands/{command_id}/permissions</c> has no success path: Discord needs a Bearer token there and "authenticating with a bot token will
 /// result in an error" (<c>application-commands.mdx</c>), while the fake has no OAuth2. It answers <c>403</c> <c>20001</c> after the route IDs are

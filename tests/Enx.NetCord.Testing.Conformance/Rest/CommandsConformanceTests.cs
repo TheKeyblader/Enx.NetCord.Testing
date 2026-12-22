@@ -446,6 +446,22 @@ public sealed class CommandsConformanceTests
 
     [Fact]
     [Parity("GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}")]
+    public async Task GetGuildApplicationCommandAsync_InstalledWithoutBot_ReturnsItAndConformsToApplicationCommandResponse()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Elsewhere", withBot: false);
+        guild.InstallApplication();
+        using var rest = discord.CreateRestClient();
+        var created = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, EveryKindOfOption(), cancellationToken: Ct);
+
+        var command = await rest.GetGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, created.Id, cancellationToken: Ct);
+
+        Assert.Equal((created.Id, guild.Id), (command.Id, command.GuildId));
+        ContractAssert.Conforms(discord, "GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}");
+    }
+
+    [Fact]
+    [Parity("GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}")]
     [Parity("10063")]
     public async Task GetGuildApplicationCommandAsync_UnknownCommand_Returns10063WithTheDiscordErrorEnvelope()
     {

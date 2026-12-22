@@ -287,4 +287,109 @@ public sealed class GuildCommandRouteTests
 
         Assert.Equal(10004, exception.Error!.Code);
     }
+
+    // ----- Application installed without the bot (ADR 0004, amendment 04L) --------------------
+
+    private static SeededGuild InstalledWithoutBot(FakeDiscord discord)
+    {
+        var guild = discord.Seed.Guild("Elsewhere", withBot: false);
+        guild.InstallApplication();
+        return guild;
+    }
+
+    [Fact]
+    [Parity("POST /applications/{application_id}/guilds/{guild_id}/commands")]
+    [Parity("GET /applications/{application_id}/guilds/{guild_id}/commands")]
+    [Parity("GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}")]
+    public async Task GuildApplicationCommands_InstalledWithoutBot_AreCreatedListedAndRead()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = InstalledWithoutBot(discord);
+        using var rest = discord.CreateRestClient();
+
+        var created = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct);
+        Assert.Equal(HttpStatusCode.Created, discord.Recorded.Requests[^1].StatusCode);
+        var listed = await rest.GetGuildApplicationCommandsAsync(discord.ApplicationId, guild.Id, cancellationToken: Ct);
+        var read = await rest.GetGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, created.Id, cancellationToken: Ct);
+
+        Assert.Equal((guild.Id, "greet"), (created.GuildId, created.Name));
+        Assert.Equal([created.Id], listed.Select(c => c.Id));
+        Assert.Equal(created.Id, read.Id);
+    }
+
+    [Fact]
+    [Parity("PUT /applications/{application_id}/guilds/{guild_id}/commands")]
+    [Parity("PATCH /applications/{application_id}/guilds/{guild_id}/commands/{command_id}")]
+    [Parity("DELETE /applications/{application_id}/guilds/{guild_id}/commands/{command_id}")]
+    public async Task GuildApplicationCommands_InstalledWithoutBot_AreOverwrittenModifiedAndDeleted()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = InstalledWithoutBot(discord);
+        using var rest = discord.CreateRestClient();
+
+        var commands = await rest.BulkOverwriteGuildApplicationCommandsAsync(
+            discord.ApplicationId, guild.Id, [new SlashCommandProperties("greet", "Say hello")], cancellationToken: Ct);
+        var command = Assert.Single(commands);
+        var modified = await rest.ModifyGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, command.Id, o => o.Description = "Say hi", cancellationToken: Ct);
+        await rest.DeleteGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct);
+
+        Assert.Equal("Say hi", modified.Description);
+        Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests[^1].StatusCode);
+        Assert.Empty(await rest.GetGuildApplicationCommandsAsync(discord.ApplicationId, guild.Id, cancellationToken: Ct));
+    }
+
+    [Fact]
+    [Parity("GET /applications/{application_id}/guilds/{guild_id}/commands/permissions")]
+    [Parity("GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions")]
+    public async Task GuildApplicationCommandPermissions_InstalledWithoutBot_AreReadable()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = InstalledWithoutBot(discord);
+        using var rest = discord.CreateRestClient();
+        var command = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct);
+
+        var all = await rest.GetApplicationCommandsGuildPermissionsAsync(discord.ApplicationId, guild.Id, cancellationToken: Ct);
+        var one = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct);
+
+        Assert.Empty(all);
+        Assert.Equal((command.Id, guild.Id), (one.CommandId, one.GuildId));
+        Assert.Empty(one.Permissions);
+    }
+
+    [Fact]
+    [Parity("GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}")]
+    [Parity("50001")]
+    public async Task GuildApplicationCommand_BotJoinsThenIsRemoved_Returns50001UntilReinstalledWithTheSameCommand()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = InstalledWithoutBot(discord);
+        using var rest = discord.CreateRestClient();
+        var created = await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct);
+        guild.Member(discord.ApplicationId);
+
+        guild.RemoveMember(discord.ApplicationId);
+        var refused = await Assert.ThrowsAsync<RestException>(
+            () => rest.GetGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, created.Id, cancellationToken: Ct));
+        guild.InstallApplication();
+        var read = await rest.GetGuildApplicationCommandAsync(discord.ApplicationId, guild.Id, created.Id, cancellationToken: Ct);
+
+        Assert.Equal((HttpStatusCode.Forbidden, 50001), (refused.StatusCode, refused.Error!.Code));
+        Assert.Equal(created.Id, read.Id);
+    }
+
+    [Fact]
+    [Parity("GET /applications/{application_id}/guilds/{guild_id}/commands")]
+    [Parity("DELETE /users/@me/guilds/{guild_id}")]
+    [Parity("50001")]
+    public async Task GuildApplicationCommands_BotLeavesItsGuild_Returns50001()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+
+        await rest.LeaveGuildAsync(guild.Id, cancellationToken: Ct);
+        var refused = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildApplicationCommandsAsync(discord.ApplicationId, guild.Id, cancellationToken: Ct));
+
+        Assert.Equal((HttpStatusCode.Forbidden, 50001), (refused.StatusCode, refused.Error!.Code));
+    }
 }
