@@ -167,8 +167,8 @@ internal sealed partial class FakeDiscordState
     /// Applies a partial update to a member (<c>PATCH /guilds/{guild_id}/members/{user_id}</c> and <c>/@me</c>). Every refusal comes
     /// before the first write, in this order: the guild, the member, the roles, the timeout (more than 28 days away, then the owner and
     /// administrators, which no caller can time out, and the bot itself for the <see cref="StateCaller.Bot"/> caller only), then voice:
-    /// <c>mute</c> or <c>deaf</c> for a member who is not in voice (<see cref="StateCaller.Bot"/> caller only) or a channel change for such
-    /// a member (<see cref="StateFailureKind.UserNotConnectedToVoice"/>), and the channel. <see cref="UpdateMemberInput.TimeoutDuration"/>
+    /// <c>mute</c>, <c>deaf</c> or a channel change for a member who is not in voice, whoever the caller is
+    /// (<see cref="StateFailureKind.UserNotConnectedToVoice"/>), and the channel. <see cref="UpdateMemberInput.TimeoutDuration"/>
     /// is turned into an instant, counted from the clock's instant of this mutation, before those checks. In the role list,
     /// <c>@everyone</c> is ignored, like in <see cref="AddMember"/>; an unknown role is ignored for the <see cref="StateCaller.Bot"/>
     /// caller (observed, UR-019) and refused for the seed. A <see cref="MemberUpdated"/> is published only when a value of the member
@@ -234,10 +234,10 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
-            // Discord refuses a server mute or deafen for a member who is not in voice (documented, observed for `mute`, UR-019). The
-            // seed may stage a member who was muted earlier. Nothing can move or disconnect a member who is not there.
+            // Discord refuses a server mute or deafen for a member who is not in voice (documented, observed for `mute`, UR-019): a rule
+            // of the target, so the seed meets it too (amendment 04N of ADR 0004). Nothing can move or disconnect a member who is not there.
             _voiceStates.TryGetValue((guild.Id, member.UserId), out var voice);
-            if (voice is null && (input.ChannelId.IsSet || (caller == StateCaller.Bot && (input.Mute is not null || input.Deaf is not null))))
+            if (voice is null && (input.ChannelId.IsSet || input.Mute is not null || input.Deaf is not null))
             {
                 return new StateFailure(StateFailureKind.UserNotConnectedToVoice, member.UserId);
             }

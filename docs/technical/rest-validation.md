@@ -659,7 +659,7 @@ Refus d'état des membres :
 | `UnknownMember` | 404 `10007` « Unknown Member » : l'utilisateur existe sans être membre |
 | `UnknownRole` | 404 `10011` « Unknown Role », routes `…/roles/{role_id}` : rôle inconnu, d'une autre guilde ou `@everyone`. Le `roles` d'un `PATCH` ne la rend pas : l'ID inconnu est ignoré comme `@everyone` (observé, UR-019, 2.a, 3.b) |
 | `InvalidMemberTimeout` | la même réponse que le validateur (`DiscordError.InvalidMemberTimeout`) ; le validateur la précède, l'état la garde pour ses autres appelants |
-| `UserNotConnectedToVoice` | 400 `40032` « Target user is not connected to voice. » : `mute`, `deaf` ou `channel_id` (`null` compris) pour un membre qui n'est pas en vocal (observé pour `mute`, UR-019, 7) |
+| `UserNotConnectedToVoice` | 400 `40032` « Target user is not connected to voice. » : `mute`, `deaf` ou `channel_id` (`null` compris) pour un membre qui n'est pas en vocal (observé pour `mute`, UR-019, 7). Règle de l'état pour tout appelant, seed compris (`guild.SetMemberMute`, `SetMemberDeaf`) |
 | `UnknownChannel` | 404 `10003` : `channel_id` inconnu ou d'une autre guilde (hypothèse) |
 | `CannotExecuteOnChannelType` | 400 `50024` : `channel_id` d'un salon qui n'est ni vocal ni stage (hypothèse) |
 | `MissingPermissions` | 403 `50013` « Missing Permissions » : expulser le propriétaire (tout appelant) ou le bot lui-même (appelant `Bot` seulement) ; mettre en timeout le propriétaire ou un membre `ADMINISTRATOR` (tout appelant) ou le bot lui-même (appelant `Bot` seulement), **seulement** pour un timeout futur |

@@ -158,8 +158,9 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
   l'état (`FakeDiscordState.IsTimeoutTooFar`) et une aide d'erreur dans `DiscordError`
   (`AddInvalidMemberTimeout`), appelés par le validateur (`request.TimeProvider`) **et** par l'opération : une
   seule borne, un seul message.
-- **Règle de route que le seed ne subit pas** (`40032` pour `mute` hors vocal, rôle inconnu ignoré) : la tester
-  sur `caller == StateCaller.Bot` dans l'opération, et couvrir les deux appelants par un test d'état.
+- **Règle de route que le seed ne subit pas** (rôle inconnu ignoré, « un bot ne se met pas en timeout ») : la tester
+  sur `caller == StateCaller.Bot` dans l'opération, et couvrir les deux appelants par un test d'état. Une règle de la
+  **cible** (`40032` pour `mute` hors vocal) vaut pour tout appelant.
 - **Entité qui survit à l'adhésion** (ban) : `State/Bans.cs` (entité, faits, entrées) et
   `FakeDiscordState.Bans.cs`. Une règle qui vaut ailleurs vit en un seul endroit : `AddMember` **et**
   `CheckGuildMemberAdd` refusent un banni (`40007`) ; toute future entrée dans une guilde
@@ -245,7 +246,17 @@ champs et ordre : [`rest-validation.md`](../../../docs/technical/rest-validation
   métadonnées ; `GetGuildChannelInvitesAsync` rend une `IReadOnlyList`, `GetGuildInvitesAsync` un `IEnumerable` ;
   une guilde seedée compte le bot **et** le propriétaire comme membres.
 
-**Gestes de tiers par le seed** (amendements 04F et 04G de l'ADR 0004)
+**Gestes de tiers par le seed** (amendements 04F, 04G et 04N de l'ADR 0004)
+
+- **Un tiers en vocal** : `voice.Join(userId, new() { SelfMute = true })`, `voice.Leave(userId)`,
+  `guild.SetMemberMute` et `SetMemberDeaf` (membre **en vocal**), jamais `State.SetVoiceState(StateCaller.Fixture, …)` ;
+  celui-ci ne reste que pour les tests de l'opération elle-même (guilde inconnue, autre session). Le bot entre en vocal
+  par `client.UpdateVoiceStateAsync`, puis le seed le déplace ou le déconnecte. Un test qui a un `GatewayClient` ne peut
+  pas aussi appeler `State.SubscribeGateway()` (un seul abonné) : observer les events du client.
+- Une poignée de salon n'a pas l'ID de sa guilde : l'opération d'état la résout **sous le verrou** à partir de l'ID du
+  salon (`JoinVoiceChannel`), le seed ne la lit pas avant.
+- Un refus dont le message dépend du geste (`UserNotConnectedToVoice` : bot hors vocal, départ d'un autre salon, mute hors
+  vocal) se traduit dans chaque méthode de `SeedGuard`, sur `Failure.Kind`, avant `Unwrap`.
 
 - Un geste que le bot ne peut pas faire (retirer un membre, épingler au nom d'un autre) est une méthode de
   poignée qui appelle **l'opération d'état de la route** avec `StateCaller.Fixture`, via un helper de

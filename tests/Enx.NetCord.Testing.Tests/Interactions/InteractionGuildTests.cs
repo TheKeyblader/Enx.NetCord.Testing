@@ -1,4 +1,3 @@
-using Enx.NetCord.Testing.State;
 using NetCord;
 using NetCord.Gateway;
 using NetCord.Rest;
@@ -156,10 +155,7 @@ public sealed class InteractionGuildTests
         var alice = guild.Member("alice");
         var bob = guild.Member("bob");
 
-        // No public API puts a third party in voice yet: the state operation is called directly.
-        discord.State.SetVoiceState(
-            StateCaller.Fixture,
-            new SetVoiceStateInput(guild.Id, bob, lounge.Id, SelfMute: true, SelfDeaf: false, "third-party")).ValueOrThrow();
+        lounge.Join(bob, new() { SelfMute = true });
 
         var received = await ReceiveAsync<SlashCommandInteraction>(discord.Interactions.SlashCommand("ping", alice, general.Id));
 
