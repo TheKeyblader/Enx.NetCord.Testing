@@ -5,7 +5,8 @@ namespace Enx.NetCord.Testing.Gateway.Dispatch;
 
 /// <summary>
 /// The voice dispatches: <c>VOICE_STATE_UPDATE</c> (<c>gateway-events.mdx</c>, « Voice State Update »), under <c>GUILD_VOICE_STATES</c>, the bot's
-/// own voice state included. <c>VOICE_SERVER_UPDATE</c> is never sent: the fake has no voice server (<c>docs/vision.md</c>).
+/// own voice state included. <c>VOICE_SERVER_UPDATE</c> is only sent by a test, with <see cref="FakeDiscordGateway.Dispatch"/>: the fake has no
+/// voice server (<c>docs/vision.md</c>).
 /// </summary>
 internal static class VoiceDispatches
 {
