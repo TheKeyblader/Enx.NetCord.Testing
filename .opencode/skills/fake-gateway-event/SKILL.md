@@ -41,6 +41,9 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
 - **Guilde du dispatch** : `GatewayDispatch.GuildId` décide l'adhésion, le shard **et** l'intent
   (guilde ou DM). Un dispatch qui part sans guilde (DM, group DM, message éphémère, `USER_UPDATE`) a
   `GuildId` nul, même si le fait a une guilde (éphémère : `guild_id` absent du `d` aussi).
+- **Event adressé à l'application**, pas aux membres de la guilde (`INTERACTION_CREATE`) : garde `GuildId` pour le
+  shard et pose `IgnoresMembership = true` ; sans cela, le filtre d'adhésion l'écarte dans une guilde sans le bot.
+  À réserver à un event dont une source (docs, ADR) dit qu'il arrive hors des guildes du bot.
 - **Filtres** : n'en réimplémente aucun dans une traduction ; ils s'appliquent en un seul endroit
   de la pompe (`ProcessFactUnderLock`). Pour l'intent, ajoute l'event à la table `EventIntents`
   (`RequiredFor(nom, inGuild, concernsCurrentUser)` : intent de guilde ou de DM selon `GuildId`), jamais un
@@ -178,6 +181,9 @@ Pièges et conventions de test :
 - **Message éphémère** : le provoquer par `discord.Interactions.SlashCommand(...).ExecuteAsync(i =>
   i.SendResponseAsync(InteractionCallback.Message(new() { Flags = MessageFlags.Ephemeral, … })))` ; il
   n'arrive qu'avec `DIRECT_MESSAGES`, sans `guild_id`, sur le shard 0.
+- **Interaction par la Gateway** : dans un test de `Gateway/`,
+  `discord.Interactions.Materialize(request, InteractionDelivery.Gateway)` committe et rend la création et le payload
+  attendu, à comparer au `d` de la frame ; `ExecuteAsync` (voie directe) ne dispatche rien.
 
 ## 5. Parité
 

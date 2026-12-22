@@ -546,6 +546,22 @@ internal sealed partial class FakeDiscordState
         }
     }
 
+    /// <summary>
+    /// Looks up the channel of a message an interaction acts on, ephemeral ones included: where a click or a message command on it happens. For
+    /// the interaction controls, which need the guild of a request before they create its interaction; never for a handler of <c>Rest/</c>.
+    /// </summary>
+    /// <param name="messageId">The message ID.</param>
+    /// <returns>The channel, or <see langword="null"/> when the message, or its channel, does not exist.</returns>
+    internal ChannelSnapshot? FindInteractionMessageChannel(ulong messageId)
+    {
+        lock (_gate)
+        {
+            return FindInteractionMessageUnderLock(messageId) is { } message && _channels.TryGetValue(message.ChannelId, out var channel)
+                ? channel.ToSnapshot()
+                : null;
+        }
+    }
+
     /// <summary>Whether this fake created an interaction with this ID: for the interaction controls, never for a handler of <c>Rest/</c>.</summary>
     /// <param name="interactionId">The interaction ID.</param>
     /// <returns><see langword="true"/> when the interaction exists.</returns>
