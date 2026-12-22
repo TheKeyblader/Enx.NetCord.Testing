@@ -81,7 +81,7 @@ internal static class WebhookRoutes
         }
 
         var message = outcome.Message ?? throw new InvalidOperationException("An accepted token route carries its message.");
-        return RestResult.Ok(MessageWire.ToResponse(message, request.State.FindUser), FakeDiscordJsonContext.Default.MessageResponse);
+        return RestResult.Ok(MessageWire.ToRestResponse(message, request.State), FakeDiscordJsonContext.Default.MessageResponse);
     }
 
     /// <summary>Gets the catalog error of a refusal of a token-scoped route (statuses and codes: see <c>docs/parity/errors.md</c>).</summary>

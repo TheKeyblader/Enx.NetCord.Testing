@@ -368,6 +368,13 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   (`SeededMessageOptions.Components`, `Seed/SeedComponents.cs`) écrit les types de NetCord par `WriteTo`, puis juge par
   **le même lecteur** en mode création ; un test de refus du seed compare `Calls` d'un `ScriptedGenerator` et le
   nombre de messages avant/après ([`state.md`](../../../docs/technical/state.md), « Composants d'un message seedé »).
+- **Toute route qui rend un message** appelle `MessageWire.ToRestResponse(snapshot, request.State)`, **jamais**
+  `ToResponse` ni `new MessageResponse` (`Architecture/RestMessageProjectionTests` échoue sinon) : c'est là que
+  `MESSAGE_CONTENT` s'applique aux réponses REST (critère : l'application, `PrivilegedIntents`). Un nouveau champ de
+  message qui porte du contenu saisi (texte, média, sondage) se vide aussi dans `MessageContentAccess.Hide`, qui sert
+  la Gateway et le REST. Une nouvelle opération du bot qui **recopie** le contenu d'un autre message (forward…) juge
+  `MessageContentAccess.CanRead` dans l'état. Tests sans l'intent : `FakeDiscord.Create(new() { PrivilegedIntents =
+  GatewayIntents.GuildUsers })` avec un message d'un tiers en guilde (un message du bot ou de DM reste lisible).
 - **Message créé par une interaction** (M2-15) : `webhook_id`, `application_id`, `interaction_metadata` et l'`interaction`
   dépréciée viennent de `MessageEntity.Interaction` (`MessageInteractionValue`, `State/MessageInteractions.cs`), posé **à la
   création** par `MessageInteractionUnderLock` et jamais écrit après (omis, jamais `null`, pour un autre message). Une nouvelle

@@ -481,7 +481,8 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
   sont le JSON détaché que l'état garde (`MessageComponents.Normalize`), enveloppé par
   `MessageComponentResponse` (un `JsonElement` écrit tel quel par son `JsonConverter`, sans réflexion) ;
   `MessageWire.ToResponse` est la **seule** projection d'un message (routes de salon, dispatchs Gateway,
-  payloads d'interaction, routes à jeton) : la liste stockée, `[]` pour un message sans composant (le seed compris). Elle écrit aussi
+  payloads d'interaction, routes à jeton ; une réponse REST y passe par `ToRestResponse`, ci-dessous) : la liste
+  stockée, `[]` pour un message sans composant (le seed compris). Elle écrit aussi
   `poll` (`PollResponse` : `question`, `answers` à `answer_id`, `expiry`, `allow_multiselect`, `layout_type`,
   `results` vide et non finalisé) et `message_snapshots` (`MessageSnapshotResponse` →
   `MinimalContentMessageResponse`, sans `author`), tous deux **omis** quand le message n'en a pas ; le
@@ -495,6 +496,17 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
   réponse à une commande de message (type 23) et celle à un composant (type 0) ont de plus un `message_reference`
   vers la cible ou le message du composant ; seule la première écrit `referenced_message`
   (`MessageReferenceValue.IsResolvedFor`, partagée avec l'état), `null` si la cible a été supprimée.
+- **Message d'une réponse REST** (`MESSAGE_CONTENT`). `MessageWire.ToRestResponse(message, state)` est le seul
+  chemin d'une route vers un `MessageResponse` : il applique `FakeDiscordState.AsReadByApplication` (identité quand
+  l'application a l'intent, `MessageContentAccess.WithoutIntent` sinon ; règle : [`state.md`](state.md),
+  « Messages, pins et réactions ») puis `ToResponse`. La réponse, donc le journal (`Recorded.Requests`), montre ce
+  que le bot a reçu. `Architecture/RestMessageProjectionTests` refuse sous `Rest/**`, hors `MessageWire.cs`, tout
+  appel à `MessageWire.ToResponse`, tout `using static` ou alias de `MessageWire`, tout `new MessageResponse` et toute
+  variable `MessageResponse` initialisée par un `new()` au type déduit. Les appelants
+  directs de `ToResponse`, hors de `Rest/`, ne sont pas des réponses au bot ou ont leur propre règle :
+  les dispatchs Gateway (`MessageDispatches`, filtrés par session), le payload d'interaction (`InteractionWire`,
+  message et `referenced_message` écrits en entier : hypothèse, UR-128) et `FakeDiscordInteractions.ToRestMessage`
+  (la photographie `InteractionResult` que lit le test, non le bot).
 - **Trois états** (absent, `null`, valeur). Une propriété nullable ne suffit pas : on enveloppe.
   `ReferencedMessageResponse(MessageResponse? Message)` : la propriété `referenced_message` est omise
   si l'enveloppe est `null`, écrite `null` si `Message` l'est (cible supprimée).

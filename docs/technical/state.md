@@ -1322,7 +1322,13 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   `AttachmentLinks.Rewrite` après avoir réglé les pièces ([`interactions.md`](interactions.md), « Réécriture `attachment://` »).
 - **`MESSAGE_CONTENT`** (`MessageContentAccess`, `State/MessageContentAccess.cs`) : fonction pure d'un
   `MessageSnapshot`, ce qu'une app sans l'intent en voit ; l'état stocke et rend toujours tout. Règle et
-  exceptions : [`gateway.md`](gateway.md), « `MESSAGE_CONTENT` ».
+  exceptions : [`gateway.md`](gateway.md), « `MESSAGE_CONTENT` ». La Gateway la juge sur les intents de la
+  session ; le reste sur ceux de l'**application** (ADR 0009) : `FakeDiscordState.Create` lit
+  `FakeDiscordOptions.PrivilegedIntents` (le constructeur suppose l'intent). `AsReadByApplication(message)` rend
+  ce qu'une réponse REST montre (la même instance avec l'intent) ; c'est une projection sans `StateCaller`, dans
+  la liste blanche de `RestIsolationTests`. Sans l'intent, `ResolveForward` refuse en dernier, à l'appelant
+  `StateCaller.Bot` seulement, le forward d'un message que `CanRead` ne laisse pas lire
+  (`CannotForwardUnreadableMessage`, `160014` : [`rest-validation.md`](rest-validation.md), « Forward »).
 - **Dates.** `timestamp` est la milliseconde encodée dans l'ID ; `edited_timestamp` vaut `null` à la
   création. Toute édition compte : elle pose `edited_timestamp` et publie `MessageEdited`, même à contenu
   identique.

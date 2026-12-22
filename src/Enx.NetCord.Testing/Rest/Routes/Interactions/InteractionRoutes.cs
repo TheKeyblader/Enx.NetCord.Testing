@@ -116,7 +116,7 @@ internal static class InteractionRoutes
         => type switch
         {
             InteractionCallbackKind.ChannelMessageWithSource or InteractionCallbackKind.UpdateMessage when outcome.Message is { } message
-                => new InteractionCallbackResourceResponse { Type = type, Message = MessageWire.ToResponse(message, request.State.FindUser) },
+                => new InteractionCallbackResourceResponse { Type = type, Message = MessageWire.ToRestResponse(message, request.State) },
             InteractionCallbackKind.LaunchActivity when outcome.ActivityInstanceId is { } id
                 => new InteractionCallbackResourceResponse { Type = type, ActivityInstance = new ActivityInstanceResponse { Id = id } },
             _ => null,

@@ -7,7 +7,7 @@ namespace Enx.NetCord.Testing;
 /// </remarks>
 public enum DiscordGatewayCloseCode
 {
-    /// <summary>4000: unknown error; the client may resume.</summary>
+    /// <summary>4000: unknown error; the client may resume. Sent by <see cref="FakeDiscordGateway.Disconnect"/> only.</summary>
     UnknownError = 4000,
 
     /// <summary>4001: unknown opcode or invalid payload for an opcode.</summary>
@@ -26,15 +26,21 @@ public enum DiscordGatewayCloseCode
     AlreadyAuthenticated = 4005,
 
     /// <summary>
-    /// 4007: the resume sequence was invalid; the session is over. The fake never sends it by itself: like Discord, it accepts a sequence it has
-    /// not reached.
+    /// 4007: the resume sequence was invalid; the session is over. Sent by <see cref="FakeDiscordGateway.Disconnect"/> only: like Discord, the fake
+    /// accepts a sequence it has not reached.
     /// </summary>
     InvalidSequence = 4007,
 
-    /// <summary>4008: payloads were sent too quickly.</summary>
+    /// <summary>
+    /// 4008: payloads were sent too quickly; the client may resume. Sent by <see cref="FakeDiscordGateway.Disconnect"/> only: the fake does not count
+    /// the payloads.
+    /// </summary>
     RateLimited = 4008,
 
-    /// <summary>4009: the session timed out; the session is over.</summary>
+    /// <summary>
+    /// 4009: the session timed out; the session is over. Sent by <see cref="FakeDiscordGateway.Disconnect"/> only: no session of the fake expires with
+    /// time.
+    /// </summary>
     SessionTimedOut = 4009,
 
     /// <summary>4010: the shard is invalid; the client must not reconnect.</summary>

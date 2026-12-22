@@ -153,6 +153,15 @@ internal sealed class DiscordError
     public static DiscordError CannotExecuteOnSystemMessage() => new(HttpStatusCode.BadRequest, 50021, "Cannot execute action on a system message");
 
     /// <summary>
+    /// 403 with code 160014: an application without the <c>MESSAGE_CONTENT</c> intent forwards a message whose content it cannot read. The code
+    /// and message are documented (<c>message.mdx</c>, <c>opcodes-and-status-codes.mdx</c>); the HTTP status is not (hypothesis, see
+    /// <c>docs/parity/errors.md</c>).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError CannotForwardUnreadableMessage()
+        => new(HttpStatusCode.Forbidden, 160014, "You cannot forward a message whose content you cannot read");
+
+    /// <summary>
     /// 403 with code 50025: an OAuth2 access token (group DM creation) is not one the fake knows. Discord documents
     /// <c>50025</c> with HTTP 403 for an invalid <c>external_auth_token</c> (provisional accounts, merging accounts); the same
     /// status is assumed for group DM creation, which is not documented (see <c>docs/parity/errors.md</c>).
@@ -537,6 +546,7 @@ internal sealed class DiscordError
             StateFailureKind.MaxPins => MaxPinsReached(),
             StateFailureKind.CannotExecuteOnSystemMessage => CannotExecuteOnSystemMessage(),
             StateFailureKind.CannotSendInNonTextChannel => CannotSendInNonTextChannel(),
+            StateFailureKind.CannotForwardUnreadableMessage => CannotForwardUnreadableMessage(),
             StateFailureKind.UnknownAttachment => AttachmentNotFound(
                 failure.Index ?? throw new InvalidOperationException("An UnknownAttachment failure carries its index.")),
             StateFailureKind.MessageAlreadyCrossposted => MessageAlreadyCrossposted(),
@@ -618,6 +628,7 @@ internal sealed class DiscordError
             (HttpStatusCode.NotFound, 10015) => UnknownWebhook(),
             (HttpStatusCode.Unauthorized, 50027) => InvalidWebhookToken(),
             (HttpStatusCode.Forbidden, 50025) => InvalidOAuth2AccessToken(),
+            (HttpStatusCode.Forbidden, 160014) => CannotForwardUnreadableMessage(),
             (HttpStatusCode.BadRequest, 50055) => InvalidGuild(),
             (HttpStatusCode.NotFound, 10063) => UnknownApplicationCommand(),
             (HttpStatusCode.BadRequest, 30032) => MaxApplicationCommands(),

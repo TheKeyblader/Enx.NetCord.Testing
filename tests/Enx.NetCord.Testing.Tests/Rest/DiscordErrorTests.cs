@@ -90,6 +90,7 @@ public sealed class DiscordErrorTests
     [InlineData(HttpStatusCode.BadRequest, 30003)]
     [InlineData(HttpStatusCode.BadRequest, 30005)]
     [InlineData(HttpStatusCode.BadRequest, 50021)]
+    [InlineData(HttpStatusCode.Forbidden, 160014)]
     [InlineData(HttpStatusCode.NotFound, 10026)]
     [InlineData(HttpStatusCode.Forbidden, 40007)]
     [InlineData(HttpStatusCode.InternalServerError, 500000)]
@@ -135,7 +136,17 @@ public sealed class DiscordErrorTests
         Assert.DoesNotContain(nameof(DiscordError.CommandTooLarge), names);
 
         // Exact on purpose: a factory made internal (or a new one) changes the count and forces this number to be revisited.
-        Assert.Equal(47, names.Length);
+        Assert.Equal(48, names.Length);
+    }
+
+    [Fact]
+    [Parity("160014")]
+    public void FromStateFailure_CannotForwardUnreadableMessage_Maps160014WithTheDocumentedMessage()
+    {
+        var error = DiscordError.FromStateFailure(new StateFailure(StateFailureKind.CannotForwardUnreadableMessage, 1));
+
+        // The code and message are documented; the 403 status is a hypothesis.
+        AssertCatalogError(error, HttpStatusCode.Forbidden, 160014, "You cannot forward a message whose content you cannot read");
     }
 
     [Fact]
