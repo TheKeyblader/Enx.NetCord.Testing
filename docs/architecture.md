@@ -90,9 +90,9 @@ et commit sous le verrou), en-têtes de quota, journal. Erreurs Discord par le c
 `DiscordError`. `discord.Rest.Intercept` injecte une erreur, un délai virtuel ou un 429.
 
 - Décisions : [ADR 0005](adr/0005-rest-routing-and-pipeline.md) et ses amendements 05C (portée résolue
-  avant la validation, validation en deux phases) et 05I (proposé, à implémenter, PAR-ERR-03D : l'ordre
-  entre portée et validation est déclaré par la route ; les `POST` d'une sous-ressource de guilde jugent la
-  forme avant l'accès) ; visibilité des guildes : amendement 04B de l'ADR 0004.
+  avant la validation, validation en deux phases) et 05I (proposé, à implémenter, PAR-ERR-03C et 03D :
+  forme du chemin et de la query avant la portée, ordre corps / accès déclaré par la route) ; visibilité
+  des guildes : amendement 04B de l'ADR 0004.
 - Détail : [`rest-pipeline.md`](technical/rest-pipeline.md) (table, pipeline, interception, quotas,
   journal, sérialisation), [`rest-validation.md`](technical/rest-validation.md) (ordre des refus,
   messages exacts, hypothèses), [`state.md`](technical/state.md) (`GuildAccess`, `StateCaller`).
@@ -119,10 +119,11 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
   l'arrivée du bot (projection de l'état) ; filtre d'intents par session (`EventIntents`, table complète)
   et `MESSAGE_CONTENT` dans les dispatchs de messages (M3-04) ; traduction des faits en dispatchs
   (`Gateway/Dispatch/`) pour les salons, messages, réactions, pins, saisie, utilisateur, guilde, membres,
-  rôles, bans et permissions de commandes ; journal interne des frames (M3-01B).
+  rôles, bans et permissions de commandes ; `INTERACTION_CREATE` (M3-08) ; journal interne des frames
+  (M3-01B).
 - À implémenter : `MESSAGE_CONTENT` dans les réponses REST de messages (M3-04B), commandes de test
-  (M3-05), `INTERACTION_CREATE` (M3-08), emojis, stickers et invitations (M3-03E, M3-03F), exposition du
-  journal des frames (M3-10), alignement du protocole sur l'amendement 09C (PAR-GW-06).
+  (M3-05), emojis, stickers et invitations (M3-03E, M3-03F), exposition du journal des frames (M3-10),
+  alignement du protocole sur l'amendement 09C (PAR-GW-06).
 
 ### Interactions
 
@@ -130,10 +131,10 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
 `Autocomplete(...)`), `UserCommand`, `MessageCommand`, les composants (`Button`, `StringMenu`,
 `UserMenu`, `RoleMenu`, `MentionableMenu`, `ChannelMenu`) et `ModalSubmit`. À l'exécution,
 l'interaction devient une ressource de l'état (ID, jeton, instant) et le fake sérialise **un**
-payload, identique pour les trois voies de livraison : directe (`request.ExecuteAsync(handler)`,
-livrée), Gateway (M3-08) et HTTP signée (M5-02). Une seule capture côté serveur : la route de
-callback et l'entrée inline mènent à la même mutation. `InteractionResult` est une photographie
-détachée (réponse, followups, modal, choix, refus), avec `GetResult` et `WaitForAsync`.
+payload, identique pour les trois voies de livraison : directe (`request.ExecuteAsync(handler)`) et
+Gateway (`request.DispatchAsync`, M3-08), livrées, et HTTP signée (M5-02). Une seule capture côté
+serveur : la route de callback et l'entrée inline mènent à la même mutation. `InteractionResult` est
+une photographie détachée (réponse, followups, modal, choix, refus), avec `GetResult` et `WaitForAsync`.
 `Interaction.Guild` est livré : en transport `Gateway`, la guilde que le cache de NetCord relit de la
 `GuildProjection` de l'état ; `null` en transport `Http` et en DM.
 
@@ -153,8 +154,7 @@ détachée (réponse, followups, modal, choix, refus), avec `GetResult` et `Wait
 sans second modèle d'interaction : il compose l'API publique du cœur.
 
 - Décision : [ADR 0008](adr/0008-services-harness.md) et son amendement 08B (proposé, à implémenter,
-  M3-09 : client connecté par `ConnectGateway`, commandes texte par `AddCommands` et
-  `WaitForCommandAsync`, interactions livrées par dispatch sur un harnais connecté).
+  M3-09 : client connecté, commandes texte, interactions par dispatch).
 - Détail : [`services.md`](technical/services.md). Livré : commandes d'application (M2-08),
   composants et modals (M2-09), assertions sur `ServiceExecutionResult` (amendement 12C de
   l'[ADR 0012](adr/0012-agnostic-assertions.md), M2-14E). À implémenter : M3-09.
