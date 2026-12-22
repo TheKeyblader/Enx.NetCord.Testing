@@ -140,7 +140,7 @@ public sealed class InteractionDispatchAsyncTests
         {
             while (Discord.State.GetInteractionOutcome(interactionId, out var changed)!.HandlerFaults.IsEmpty)
             {
-                changed.Wait(Ct);
+                Assert.True(changed.Wait(Guard, Ct), "No exception was kept with the interaction.");
             }
         }
 
@@ -323,6 +323,28 @@ public sealed class InteractionDispatchAsyncTests
         }
     }
 
+    [Fact, Parity("harness:gateway-dispatch"), Parity("rule:rejected-callbacks"), Parity("40060")]
+    public async Task DispatchAsync_TheRejectedHandlerDoesNotCatchTheRefusal_RethrowsItAndTheFirstResponseRemains()
+    {
+        await using var world = await World.CreateAsync();
+        ulong id = 0;
+        using var first = await StartAsync(world.Discord, AnswerAsync);
+        using var second = await StartAsync(world.Discord, AnswerAsync);
+
+        var refused = await Assert.ThrowsAsync<RestException>(() => world.Ping().DispatchAsync(Ct));
+
+        Assert.Equal(40060, refused.Error!.Code);
+        var result = world.Discord.Interactions.GetResult(id);
+        Assert.Equal("pong", result.Response!.Content);
+        Assert.Equal(40060, Assert.Single(result.RejectedCallbacks).ErrorCode);
+
+        async ValueTask AnswerAsync(Interaction interaction)
+        {
+            Volatile.Write(ref id, interaction.Id);
+            await PongAsync(interaction);
+        }
+    }
+
     [Fact, Parity("harness:gateway-dispatch"), Parity("callback:8"), Parity("callback:9")]
     public async Task DispatchAsync_ChoicesThenModalThenSubmission_FollowEachOther()
     {
@@ -476,7 +498,8 @@ public sealed class InteractionDispatchAsyncTests
 
         Assert.Same(boom, await Assert.ThrowsAsync<NotSupportedException>(() => waiting.WaitAsync(Guard, Ct)));
         var evaluated = false;
-        Assert.Same(boom, await Assert.ThrowsAsync<NotSupportedException>(() => interactions.WaitForAsync(result.InteractionId, _ => evaluated = true, Ct)));
+        var again = interactions.WaitForAsync(result.InteractionId, _ => evaluated = true, Ct);
+        Assert.Same(boom, await Assert.ThrowsAsync<NotSupportedException>(() => again.WaitAsync(Guard, Ct)));
         Assert.False(evaluated);
         Assert.True(interactions.GetResult(result.InteractionId).Callback!.IsDeferred);
     }
@@ -608,7 +631,7 @@ public sealed class InteractionDispatchAsyncTests
         client.InteractionCreate += async _ => await client.CloseAsync(cancellationToken: Ct);
         client.Close += () =>
         {
-            release.Wait(Ct);
+            release.Wait(Guard, Ct);
             throw new NotSupportedException("closing");
         };
 
@@ -631,7 +654,7 @@ public sealed class InteractionDispatchAsyncTests
         client.MessageCreate += _ =>
         {
             entered.SetResult();
-            release.Wait(Ct); // holds the read loop: the next frames stay in the queue
+            release.Wait(Guard, Ct); // holds the read loop: the next frames stay in the queue
             return default;
         };
         var resumed = 0;
@@ -641,14 +664,14 @@ public sealed class InteractionDispatchAsyncTests
             return default;
         };
         world.General.Message("hello", world.Alice);
-        await entered.Task.WaitAsync(Ct);
+        await entered.Task.WaitAsync(Guard, Ct);
 
         var dispatch = world.Ping().DispatchAsync(Ct);
         world.Discord.Gateway.Disconnect(DiscordGatewayCloseCode.UnknownError);
         Assert.False(dispatch.IsCompleted);
         release.Set();
 
-        Assert.Equal("boom", (await Assert.ThrowsAsync<NotSupportedException>(() => dispatch)).Message);
+        Assert.Equal("boom", (await Assert.ThrowsAsync<NotSupportedException>(() => dispatch.WaitAsync(Guard, Ct))).Message);
         Assert.Equal(1, Volatile.Read(ref resumed));
     }
 
@@ -668,7 +691,7 @@ public sealed class InteractionDispatchAsyncTests
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Ct);
 
         var dispatch = world.Ping().DispatchAsync(cancellation.Token);
-        var id = await received.Task.WaitAsync(Ct);
+        var id = await received.Task.WaitAsync(Guard, Ct);
         await Assert.ThrowsAsync<NotSupportedException>(() => world.Discord.Interactions.WaitForAsync(id, _ => false, Ct).WaitAsync(Guard, Ct));
         Assert.False(dispatch.IsCompleted);
         if (canceled)
@@ -683,7 +706,7 @@ public sealed class InteractionDispatchAsyncTests
             }
         }
 
-        var error = await Assert.ThrowsAnyAsync<Exception>(() => dispatch);
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => dispatch.WaitAsync(Guard, Ct));
         Assert.IsType(canceled ? typeof(OperationCanceledException) : typeof(InvalidOperationException), error);
         Assert.Contains($"GetResult({id})", error.Message, StringComparison.Ordinal);
     }

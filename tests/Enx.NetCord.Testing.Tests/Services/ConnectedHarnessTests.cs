@@ -24,6 +24,9 @@ public sealed class ConnectedHarnessTests
     private const ulong OddGuildId = 100_000_000_001UL << 22;
     private const string GlobalCommands = "PUT /applications/{application_id}/commands";
 
+    // A wait that is never woken fails the test instead of blocking it.
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(5);
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     // Disposing the fixture disposes its fake.
@@ -320,16 +323,18 @@ public sealed class ConnectedHarnessTests
             .UseServices(new GateServiceProvider(gate)).AddApplicationCommands(Slash<GatedSlashModule>()).ConnectGateway().BuildAsync(Ct);
 
         var execution = bot.ExecuteAsync(fixture.Slash("waitboom"), Ct);
-        await gate.Entered.WaitAsync(Ct);
+        await gate.Entered.WaitAsync(Guard, Ct);
         await fixture.Discord.Gateway.FlushAsync(Ct);
         Assert.False(execution.IsCompleted);
         gate.Release();
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => execution);
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => execution.WaitAsync(Guard, Ct));
 
         Assert.Equal(SlashModule.ModuleFailure, thrown.Message);
         var frame = Assert.Single(fixture.Discord.GatewayServer.Frames.Snapshot(), f => f.EventName == "INTERACTION_CREATE");
         var id = ulong.Parse(frame.ReadPayload()!.Value.GetProperty("d").GetProperty("id").GetString()!, CultureInfo.InvariantCulture);
-        Assert.Same(thrown, await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Discord.Interactions.WaitForAsync(id, _ => false, Ct)));
+        var kept = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => fixture.Discord.Interactions.WaitForAsync(id, _ => false, Ct).WaitAsync(Guard, Ct));
+        Assert.Same(thrown, kept);
     }
 
     [Fact, Parity(Key)]
@@ -345,7 +350,7 @@ public sealed class ConnectedHarnessTests
         gate.Release();
 
         var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => fixture.Discord.Interactions.WaitForAsync(result.InteractionId, _ => false, Ct));
+            () => fixture.Discord.Interactions.WaitForAsync(result.InteractionId, _ => false, Ct).WaitAsync(Guard, Ct));
         Assert.Equal(SlashModule.ModuleFailure, thrown.Message);
     }
 
@@ -401,6 +406,50 @@ public sealed class ConnectedHarnessTests
         {
             Assert.Equal("other", Assert.IsType<NotSupportedException>(thrown).Message);
         }
+    }
+
+    [Fact, Parity(Key)]
+    public async Task ExecuteAsync_HandlerOfAnotherClientThrowsWhileTheModuleIsSuspended_DoesNotWaitForTheModule()
+    {
+        await using var fixture = Seed();
+        using var other = fixture.Discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds });
+        other.InteractionCreate += _ => throw new NotSupportedException("other");
+        await other.StartAsync(cancellationToken: Ct);
+        await fixture.Discord.Gateway.WaitForReadyAsync(other, Ct);
+        var gate = new TestGate();
+        await using var bot = await fixture.Discord.Services()
+            .UseServices(new GateServiceProvider(gate)).AddApplicationCommands(Slash<GatedSlashModule>()).ConnectGateway().BuildAsync(Ct);
+
+        // The gate is still closed when the call ends.
+        var thrown = await Assert.ThrowsAsync<NotSupportedException>(() => bot.ExecuteAsync(fixture.Slash("waitboom"), Ct).WaitAsync(Guard, Ct));
+
+        Assert.Equal("other", thrown.Message);
+        Assert.True(gate.Entered.IsCompleted);
+        gate.Release();
+    }
+
+    [Fact, Parity(Key)]
+    public async Task ExecuteAsync_HandlerOfAnotherClientThrowsAfterSuspending_OnlyWaitForAsyncRethrowsIt()
+    {
+        await using var fixture = Seed();
+        var work = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var other = fixture.Discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds });
+        other.InteractionCreate += async _ =>
+        {
+            await work.Task;
+            throw new NotSupportedException("other");
+        };
+        await other.StartAsync(cancellationToken: Ct);
+        await fixture.Discord.Gateway.WaitForReadyAsync(other, Ct);
+        await using var bot = await SlashBotAsync(fixture);
+
+        var result = await bot.ExecuteAsync(fixture.Slash("ping"), Ct);
+        result.ShouldHaveSucceeded();
+        work.SetResult();
+
+        var thrown = await Assert.ThrowsAsync<NotSupportedException>(
+            () => fixture.Discord.Interactions.WaitForAsync(result.Interaction.InteractionId, _ => false, Ct).WaitAsync(Guard, Ct));
+        Assert.Equal("other", thrown.Message);
     }
 
     [Fact, Parity(Key), Parity("services:routing")]

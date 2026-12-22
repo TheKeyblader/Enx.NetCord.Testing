@@ -420,7 +420,9 @@ Conséquences (testées, sauf mention « non testé ») :
   `WaitForAsync(result.InteractionId, …)` attend le reste. Un handler qui n'attend que le fake est terminé.
 - **Exception d'un handler** : relancée, comme par la voie directe (« Exceptions des handlers »).
 - **Plusieurs sessions prêtes du même shard** : toutes reçoivent l'interaction ; la première réponse acceptée gagne,
-  les autres reçoivent `40060` et figurent dans `RejectedCallbacks`.
+  les autres reçoivent `40060` et figurent dans `RejectedCallbacks`. Un handler perdant qui n'attrape pas cette
+  `RestException` lève comme tout handler : `DispatchAsync` la relance et ne rend pas le résultat, que `GetResult(id)` lit
+  (réponse gagnante et refus).
 - **Sans handler** : résultat sans réponse, aucune erreur (non testé).
 - **Même requête réutilisée** (après un refus, une exécution ou un dispatch) : nouvelle interaction à chaque appel.
 - **Session perdue entre les étapes 3 et 4** : `EnsureInteractionReceiver` rend son verrou avant le commit ;

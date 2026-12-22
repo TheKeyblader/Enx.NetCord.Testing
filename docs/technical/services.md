@@ -493,8 +493,11 @@ Harnais connecté : `ExecuteAsync` (`FakeDiscordServices.DispatchAsync`) compose
   lue ; la suite se lit par `GetResult(id)` ou `WaitForAsync`.
 - **Autre client prêt sur le même shard** : il reçoit aussi l'interaction. S'il répond le premier, le module du
   harnais reçoit `40060`, relancé comme toute exception du module et gardé dans `RejectedCallbacks`. Si un de ses
-  handlers lève, son exception sort de `bot.ExecuteAsync` ; si le module lève aussi, une `AggregateException`, dans l'ordre
-  des sessions.
+  handlers lève, `bot.ExecuteAsync` ne relance que ce qui est gardé **avant le repos** de la Gateway :
+  - il lève tout de suite : son exception sort de `bot.ExecuteAsync`, en `AggregateException` (ordre des sessions) si le
+    module a aussi levé avant le repos. Un module encore suspendu n'est **pas attendu** ; ce qu'il lève ensuite n'est pas
+    relancé par cet appel, mais gardé avec l'interaction, à côté de l'exception de l'autre client ;
+  - il lève après s'être suspendu : `bot.ExecuteAsync` n'en dit rien, seul `WaitForAsync` sur l'ID de l'interaction le signale.
 - **Appel depuis un handler Gateway** : non pris en charge, pour `ExecuteAsync` comme pour
   `WaitForCommandAsync` (XML docs), comme `DispatchAsync` et `FlushAsync`.
 - Une interaction que le test dispatche lui-même atteint aussi le handler du harnais ; son issue reste dans le

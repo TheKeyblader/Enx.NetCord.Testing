@@ -124,7 +124,8 @@ public abstract class InteractionRequest
     /// A client of the fake must be ready on the shard of the interaction's guild (shard 0 in any DM or group DM): create it with
     /// <see cref="FakeDiscord.CreateGatewayClient"/>, call <c>StartAsync</c>, then await <c>discord.Gateway.WaitForReadyAsync(client)</c>. No
     /// intent is needed. Every ready session of that shard receives the interaction; its <c>InteractionCreate</c> handlers then run as in
-    /// production, and the first accepted response wins.
+    /// production, and the first accepted response wins. The others are refused (<c>40060</c>): a handler that does not catch that
+    /// <see cref="global::NetCord.Rest.RestException"/> throws it, so this method rethrows it instead of returning the outcome.
     /// </para>
     /// <para>
     /// The wait is the one of <see cref="FakeDiscordGateway.FlushAsync"/>: a handler that only awaits this fake has completed. A handler that really

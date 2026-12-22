@@ -54,9 +54,13 @@ public sealed class FakeDiscordServices : IAsyncDisposable
     /// <c>INTERACTION_CREATE</c>, as <see cref="InteractionRequest.DispatchAsync"/> sends it: <c>Interaction.Guild</c> is then the guild of the
     /// client's cache. The routing, the scope and both outcomes are the same, and a module that suspends is awaited. Every other client ready on
     /// the same shard receives the interaction too: when it answers first, the response of the harness's module is refused (<c>40060</c>), which
-    /// is rethrown as any exception of the module. The exception a handler of such a client throws while handling the interaction is rethrown too, in
-    /// an <see cref="AggregateException"/> when the module also threw. Do not call this method from a gateway handler then, for the reasons
+    /// is rethrown as any exception of the module. Do not call this method from a gateway handler then, for the reasons
     /// <see cref="FakeDiscordGateway.FlushAsync"/> gives.
+    /// </para>
+    /// <para>
+    /// The exception a handler of such a client throws before the Gateway is idle is rethrown too, in an <see cref="AggregateException"/> when the
+    /// module also threw by then. A module still suspended is then not awaited, and this call does not report what it throws later. A handler of
+    /// another client that throws once the Gateway is idle does not fail this call: only <see cref="FakeDiscordInteractions.WaitForAsync"/> reports it.
     /// </para>
     /// <para>
     /// A failure NetCord reports (precondition refused, parameter or type reader failure, command or custom ID not found) is returned in
