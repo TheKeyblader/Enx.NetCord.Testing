@@ -977,7 +977,7 @@ de l'ADR 0004.
 ## À implémenter (M3-07B) : un tiers en vocal par le seed
 
 Décision : [amendement 04N de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04n--un-tiers-en-vocal-par-le-seed)
-(statut « Proposé », UR-148) ; état et seed : [`state.md`](state.md), « À implémenter (M3-07B) ». Rien ne change dans `Gateway/` :
+(statut « Accepté », UR-148) ; état et seed : [`state.md`](state.md), « À implémenter (M3-07B) ». Rien ne change dans `Gateway/` :
 `VoiceDispatches` traduit déjà le `VoiceStateUpdated` d'un tiers, et `GuildDispatches.MembersFor` liste déjà les membres en
 vocal. Reste, pour le gateway-implementer, dans le même lot que la partie état :
 
@@ -992,7 +992,7 @@ vocal. Reste, pour le gateway-implementer, dans le même lot que la partie état
 ## À implémenter (M3-07C) : présence d'un tiers
 
 Décision : [amendement 04O de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04o--présence-dun-tiers-par-le-seed)
-(statut « Proposé », UR-149). Modèle, fait et lectures : [`state.md`](state.md), « À implémenter (M3-07C) », à livrer d'abord,
+(statut « Accepté », UR-149). Modèle, fait et lectures : [`state.md`](state.md), « À implémenter (M3-07C) », à livrer d'abord,
 sur la même branche. La Gateway reste témoin : elle ne garde aucune présence et ne relit l'état que par les projections.
 
 **Payloads** (`Gateway/Dispatch/DispatchPayloads.cs`, racines de `GatewayJsonContext`) :

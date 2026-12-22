@@ -62,7 +62,7 @@ ressources (guildes, salons, membres, messages, bans, DM) et renvoie des poigné
   d'un membre, par `SeededMemberOptions` à la création et `guild.SetMemberRoles`, `SetMemberNickname`,
   `SetMemberTimeout` ensuite ; 04L, accepté, livré par M2-13F : `guild.InstallApplication()`, application
   installée dans une guilde sans utilisateur bot, dont les commandes de guilde et la clé `"0"` des interactions
-  suivent l'installation et non l'adhésion ; 04M, accepté, à implémenter, M1-06E : réponse d'un tiers à un message,
+  suivent l'installation et non l'adhésion ; 04M, accepté, livré par M1-06E : réponse d'un tiers à un message,
   `SeededMessageOptions.ReplyTo` et `MentionRepliedUser` ; 04N, accepté, à implémenter, M3-07B : un tiers en vocal,
   `voice.Join` et `Leave`, `guild.SetMemberMute` et `SetMemberDeaf` ; 04O, accepté, à implémenter, M3-07C : présence d'un
   tiers, `Seed.SetPresence`),
@@ -136,7 +136,8 @@ privilégiés configurables, sharding. Une pompe lit les faits de l'état dans l
   (`Gateway/Dispatch/`) pour les salons, messages, réactions, pins, saisie, utilisateur, guilde, membres,
   rôles, bans et permissions de commandes ; `INTERACTION_CREATE` (M3-08) ; journal interne des frames
   (M3-01B) ; protocole de session aligné sur l'amendement 09C (PAR-GW-06) ; commandes de test
-  `discord.Gateway.Disconnect`, `RequestReconnect` et `InvalidateSession` (close codes, op 7, op 9 ; M3-05) ;
+  `discord.Gateway.Disconnect`, `RequestReconnect` et `InvalidateSession` (close codes, op 7, op 9 ; M3-05) et
+  `Dispatch` (un event écrit par le test, qui ne vient pas de l'état ; M3-11) ;
   sharding (une formule par session, `ShardedGatewayClient`) et routes `GET /gateway`, `GET /gateway/bot` (M3-06) ;
   commandes du client identifié (M3-07) : op 8 et `GUILD_MEMBERS_CHUNK`, op 4 et états vocaux (`VOICE_STATE_UPDATE`,
   `voice_states` de `GUILD_CREATE`, sans serveur vocal), op 3 contrôlé et sans effet.
@@ -160,7 +161,8 @@ une photographie détachée (réponse, followups, modal, choix, refus), avec `Ge
   07C (réveil des attentes) et 07D (accepté, livré par M2-13B : `request.WithUserInstall()` pour une
   application installée par l'utilisateur, guilde sans le bot et group DM compris, `integration_types`
   appliqué, cinq followups au plus hors installation de guilde) ; amendement 09D de l'[ADR 0009](adr/0009-gateway-fake.md)
-  (proposé, à implémenter, M3-08C : `DispatchAsync` relance l'exception d'un handler, `WaitForAsync` celle qui arrive après).
+  (proposé, à implémenter, M3-08C : `DispatchAsync` relance l'exception d'un handler, `WaitForAsync` celle qui arrive après ;
+  le handler du harnais Services laisse sortir celle du module).
 - Détail : [`interactions.md`](technical/interactions.md) (dont « `Interaction.Guild` ») ; état :
   [`state.md`](technical/state.md), « Interactions dans l'état » ; assertions sur `InteractionResult` :
   amendement 12B de l'[ADR 0012](adr/0012-agnostic-assertions.md), accepté et livré

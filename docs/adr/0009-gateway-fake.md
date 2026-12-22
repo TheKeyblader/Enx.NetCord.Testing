@@ -516,56 +516,55 @@ inchangé, et aucune signature publique ne change.
 
 ### Contexte
 
-Le § 11 fait rendre à `DispatchAsync` la photographie une fois la Gateway au repos. Or NetCord attrape
-toute exception d'un handler et l'écrit dans le journal du client : le test reçoit un résultat sans
-réponse, sans raison, alors qu'`ExecuteAsync` et le harnais Services relancent. L'utilisateur demande
-que le fake la signale (UR-130). Seam vérifié (`netcord` @ `92e737c`, `NetCord/Gateway/WebSocketClient.cs`,
-`NetCord/Logging/`) : la seule sortie publique est `GatewayClientConfiguration.Logger` (`IGatewayLogger`),
-qui reçoit le niveau `Error` et l'exception, mais pas l'interaction ; ce que ce journal lève est avalé.
+Le § 11 fait rendre à `DispatchAsync` la photographie une fois la Gateway au repos. Or NetCord attrape toute
+exception d'un handler et l'écrit dans le journal du client : le test reçoit un résultat sans réponse, sans
+raison, alors qu'`ExecuteAsync` et le harnais Services relancent (UR-130). Seam (`netcord` @ `92e737c`,
+`WebSocketClient`) : la seule sortie publique est `GatewayClientConfiguration.Logger` (`IGatewayLogger`), qui
+reçoit le niveau `Error` et l'exception, mais pas l'interaction.
 
 ### Options
 
-*Forme* : **F1** `DispatchAsync` relance ; **F2** `InteractionResult` porte les exceptions (un résultat
-sans réponse et une liste que le test ne lit pas : l'échec muet d'aujourd'hui) ; **F3** les deux.
-*Attribution* : **A1** toute erreur journalisée pendant l'attente (accuse l'interaction de la faute d'un
-autre handler, et deux dispatchs concurrents l'un de l'autre) ; **A2** la frame que le client traite
-(exact avant la première suspension du handler seulement) ; **A3** le flot d'exécution : le fake marque
-le flot dans lequel NetCord lit chaque frame, dont héritent le handler et la journalisation de son
-échec, même tardive.
+*Forme* : **F1** `DispatchAsync` relance ; **F2** `InteractionResult` porte les exceptions (un résultat sans
+réponse et une liste que le test ne lit pas : l'échec muet d'aujourd'hui) ; **F3** les deux. *Attribution* :
+**A1** toute erreur journalisée pendant l'attente (accuse l'interaction de la faute d'un autre handler) ;
+**A2** la frame que le client traite (exact avant la première suspension du handler seulement) ; **A3** le
+flot d'exécution : le fake marque le flot dans lequel NetCord lit chaque frame, dont héritent le handler et
+la journalisation de son échec, même tardive.
 
 ### Décision
 
 **F1 et A3.** « § N » : section de l'ADR.
 
-1. **Journal du client (§ 9).** La ligne « `Logger` » du tableau change : le client reçoit un journal du
-   fake, qui transmet **chaque** appel tel quel à celui de l'appelant (s'il y en a un), puis observe. Ni
-   la configuration ni le journal de l'appelant ne sont modifiés ; le journal REST du client reste
-   celui que NetCord aurait choisi. Un journal par shard pour un client shardé. *Rejeté* : exiger un
-   journal du test ; lire le texte ou l'état du message de NetCord.
-2. **Ce qui est signalé.** Toute exception que le client journalise au niveau `Error` dans le flot de
-   traitement de l'`INTERACTION_CREATE` d'une interaction de voie Gateway : celle d'un handler
-   `InteractionCreate`, ou celle de NetCord s'il ne peut pas lire l'event. Elle est gardée **avec
-   l'interaction**, comme ses refus (amendement 07B de l'[ADR 0007](0007-interaction-model.md), § 5) :
-   une observation, sans fait ni dispatch. Rien d'autre n'est retenu : handler d'un autre event, autre
-   interaction, dispatch brut de `Gateway.Dispatch` (§ 8), exception que NetCord ne journalise pas
-   (travail lancé sans être attendu).
-3. **`DispatchAsync` (§ 11).** Au repos, si l'interaction a une exception, elle est **relancée telle
-   quelle**, pile conservée, comme par `ExecuteAsync` et par le harnais (ADR 0008, § 4) ; s'il y en a
-   plusieurs (plusieurs handlers, clients ou shards), une `AggregateException`, dans l'ordre des
-   sessions puis d'arrivée. Sinon, la photographie. Ce que le bot a envoyé avant de lever **reste** dans
-   l'état et le journal REST, et `GetResult(id)` le lit ; le résultat, lui, n'est pas rendu. Un échec de
-   la barrière (annulation, Gateway qui ne se stabilise pas) garde son exception du § 11.
-4. **Exception tardive.** Un handler suspendu lève après le retour de `DispatchAsync` : l'exception
-   réveille les attentes de **cette** interaction, et `discord.Interactions.WaitForAsync(id, …)` la
-   relance (règles du point 3) **avant** d'évaluer sa condition, même appelée après coup. `GetResult`
-   reste une lecture pure. Sans attente, rien n'interrompt le test : ni `FlushAsync`, ni l'appel d'une
-   autre interaction, ni `DisposeAsync` ne la relancent. *Rejeté* : ces trois-là (accuser un autre
-   appel ; masquer l'exception du test à la fermeture).
-5. **Harnais Services (amendement 08B de l'ADR 0008).** Inchangé : son handler ne laisse sortir aucune
-   exception, et `bot.ExecuteAsync` relance déjà celle du module, une seule fois. L'exception du handler
-   d'un **autre** client du test sort désormais de `bot.ExecuteAsync`, par le `DispatchAsync` qu'il compose.
+1. **Journal du client (§ 9).** `Logger` sort de la ligne « tout le reste » du tableau : le client reçoit un
+   journal du fake, qui transmet **chaque** appel tel quel à celui de l'appelant, puis observe. Ni la
+   configuration ni le journal de l'appelant ne sont modifiés ; le journal REST du client reste celui que
+   NetCord aurait choisi. *Rejeté* : exiger un journal du test ; lire le texte du message de NetCord.
+2. **Ce qui est signalé.** Toute exception que le client journalise au niveau `Error` dans le **flot** qui
+   traite l'`INTERACTION_CREATE` d'une interaction de voie Gateway : celle d'un handler `InteractionCreate`,
+   celle de NetCord s'il ne peut pas lire l'event, et celle du handler d'un event que ce handler déclenche
+   lui-même sur son client (`Close`, après `client.CloseAsync()`). Elle est gardée **avec l'interaction**,
+   comme ses refus (amendement 07B de l'[ADR 0007](0007-interaction-model.md), § 5) : une observation, sans
+   fait ni dispatch. Hors de ce flot, rien : event d'une autre frame, autre interaction, dispatch brut de
+   `Gateway.Dispatch` (§ 8), travail lancé sans être attendu (NetCord ne le journalise pas).
+3. **`DispatchAsync` (§ 11).** Au repos, l'exception de l'interaction est **relancée telle quelle**, pile
+   conservée, comme par `ExecuteAsync` et le harnais (ADR 0008, § 4) ; s'il y en a plusieurs (handlers ou
+   clients), une `AggregateException`, dans l'ordre des sessions puis d'arrivée. Sinon, la photographie. Ce
+   que le bot a envoyé avant de lever **reste** dans l'état et le journal REST, lisible par `GetResult(id)` ;
+   le résultat n'est pas rendu. Un échec de la barrière garde son exception du § 11.
+4. **Exception tardive.** Un handler suspendu lève après le retour de `DispatchAsync` : l'exception réveille
+   les attentes de **cette** interaction, et `discord.Interactions.WaitForAsync(id, …)` la relance (point 3)
+   **avant** d'évaluer sa condition, même appelée après coup. `GetResult` reste une lecture pure. Sans
+   attente, rien n'interrompt le test. *Rejeté* : la relancer par `FlushAsync` ou par l'appel d'une autre
+   interaction (accuser un autre appel), par `DisposeAsync` (masquer l'exception du test).
+5. **Harnais Services (amendement 08B de l'ADR 0008).** Son handler d'interaction note l'issue, puis **laisse
+   sortir** l'exception de l'exécution (module, précondition, fabrique de contexte, scope) : elle suit les
+   points 2 à 4, y compris quand le test appelle lui-même `request.DispatchAsync` sur un harnais connecté.
+   `bot.ExecuteAsync` la relance **une seule fois** : par le `DispatchAsync` qu'il compose, sinon (module
+   suspendu) par sa propre lecture, comme aujourd'hui. Un refus de routage (« No service of the harness
+   receives… ») ne sort que de `bot.ExecuteAsync`. Commandes texte : inchangées (point 6). *Rejeté* : une API
+   du cœur par laquelle le harnais déclarerait l'exception (un second chemin pour le même signal).
 6. **Autres events : non.** `FlushAsync` ne signale pas l'exception d'un handler de `MESSAGE_CREATE` ni
-   d'aucun autre event : une barrière sans sujet n'a pas d'appel à qui l'attribuer. À décider à part.
+   d'aucun autre event : une barrière sans sujet n'a pas d'appel à qui l'attribuer. À décider à part (UR-156).
 
 Aucune signature ne change ; le contrat de deux méthodes, si :
 
@@ -576,24 +575,18 @@ Aucune signature ne change ; le contrat de deux méthodes, si :
 public Task<InteractionResult> DispatchAsync(CancellationToken cancellationToken = default);
 // FakeDiscordInteractions.WaitForAsync: the same exception, as soon as a handler of that interaction has thrown.
 
-client.InteractionCreate += async interaction =>                // pseudo-test
-{
-    await interaction.SendResponseAsync(InteractionCallback.DeferredMessage());
-    throw new InvalidOperationException("boom");
-};
+client.InteractionCreate += _ => throw new InvalidOperationException("boom");             // pseudo-test
 var request = discord.Interactions.SlashCommand("ping", alice, general.Id);
 var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => request.DispatchAsync(ct));
-Assert.Equal("boom", thrown.Message);                           // the deferred response stays in the state and in discord.Recorded
+Assert.Equal("boom", thrown.Message);   // what the handler sent before throwing stays in the state and in discord.Recorded
 ```
 
 ### Conséquences
 
-- Un test dont le handler levait en silence échoue désormais à `DispatchAsync` : voulu. Limites : le
-  résultat d'un dispatch qui lève n'est pas rendu, et seul le handler en connaît l'ID ; une exception
-  tardive que personne n'attend ne va qu'au journal de l'appelant.
-- L'attribution tient à ce que NetCord (@ `92e737c`) appelle ses handlers et journalise leur échec dans
-  le flot qui a lu la frame : un test de garde le prouve, comme pour la barrière (`PAR-SEAM-*`). Un
-  client du host suivra le § 9 ainsi amendé (M5-ADR-10).
-- Parité : note de `harness:gateway-dispatch`, aucune ligne promue. Tâches : M3-08C (gateway-implementer,
-  puis interactions-implementer), guides 01 et 03 (docs-writer). Consignes :
-  [`interactions.md`](../technical/interactions.md), « À implémenter (M3-08C) ». Point utilisateur : la forme.
+- Un test dont le handler levait en silence échoue désormais à `DispatchAsync` : voulu. Limites : le résultat
+  d'un dispatch qui lève n'est pas rendu, et seul le handler en connaît l'ID ; une exception tardive que
+  personne n'attend ne va qu'au journal de l'appelant, qui reçoit aussi désormais celle d'un module du harnais.
+- L'attribution tient à ce que NetCord (@ `92e737c`) appelle ses handlers et journalise leur échec dans le
+  flot qui a lu la frame : un test de garde le prouve (`PAR-SEAM-*`). Un client du host suivra le § 9 amendé.
+- Parité : note de `harness:gateway-dispatch`, aucune ligne promue. Tâche : M3-08C ; détail :
+  [`interactions.md`](../technical/interactions.md), « À implémenter (M3-08C) ». Points utilisateur : UR-155, UR-156.

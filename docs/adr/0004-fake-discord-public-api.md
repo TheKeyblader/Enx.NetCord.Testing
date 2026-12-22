@@ -1278,7 +1278,7 @@ async Task SeedReply_ToAnInteractionResponse_PingsTheBotButStaysHiddenWithoutMes
 ### Conséquences
 
 - Deux propriétés publiques, aucun type, aucun fait ; l'état ne change pas (l'opération de la route sait déjà tout cela). Parité :
-  aucune ligne promue ni exclue. Consignes : [`state.md`](../technical/state.md), « À implémenter (M1-06E) ». Tâche : M1-06E
+  aucune ligne promue ni exclue. Détail : [`state.md`](../technical/state.md), « Réponse d'un tiers par le seed ». Tâche : M1-06E
   (rest-implementer), qui remplace aussi par l'API publique les appels internes des tests de M3-04C. Points utilisateur :
   UR-147 (forme de l'API), UR-153 (réponse à son propre message, à un message système).
 
