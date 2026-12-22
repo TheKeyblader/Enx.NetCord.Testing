@@ -174,8 +174,6 @@ public sealed class ListReactionsTests
     [InlineData("?limit=101", "limit", "NUMBER_TYPE_MAX")]
     [InlineData("?limit=abc", "limit", "NUMBER_TYPE_COERCE")]
     [InlineData("?after=abc", "after", "NUMBER_TYPE_COERCE")]
-    [InlineData("?type=2", "type", "BASE_TYPE_CHOICES")]
-    [InlineData("?type=-1", "type", "BASE_TYPE_CHOICES")]
     [InlineData("?type=abc", "type", "NUMBER_TYPE_COERCE")]
     public async Task SendRequest_GetReactionsWithAnInvalidQuery_Returns50035OnTheParameter(string query, string parameter, string code)
     {
@@ -191,6 +189,30 @@ public sealed class ListReactionsTests
         });
 
         Assert.Equal(code, Assert.Single(FieldErrors(exception, parameter)).Code);
+    }
+
+    [Theory]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}")]
+    [Parity("50035")]
+    // type=2 is observed (UR-014); type=-1 is extrapolated from it.
+    [InlineData("?type=2", "NUMBER_TYPE_MAX", "int32 value should be less than or equal to 1.")]
+    [InlineData("?type=-1", "NUMBER_TYPE_MIN", "int32 value should be greater than or equal to 0.")]
+    public async Task SendRequest_GetReactionsWithATypeOutsideTheEnumeration_Returns50035WithTwoErrorsInOrder(string query, string boundCode, string boundMessage)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var message = general.Message("hello", guild.Member("alice"));
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(async () =>
+        {
+            await using var stream = await rest.SendRequestAsync(HttpMethod.Get, $"/channels/{general.Id}/messages/{message}/reactions/{"👍"}", query, cancellationToken: Ct);
+        });
+
+        Assert.Equal(
+            [("BASE_TYPE_CHOICES", "Value must be one of (0, 1)."), (boundCode, boundMessage)],
+            FieldErrors(exception, "type").Select(error => (error.Code, error.Message)));
     }
 
     [Fact]

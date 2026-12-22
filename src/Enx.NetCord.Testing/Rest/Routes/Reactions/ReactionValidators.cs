@@ -33,7 +33,8 @@ internal sealed record ReactionListQuery(ulong ChannelId, ulong MessageId, React
 /// <summary>
 /// Structural validators of the reaction routes (ADR 0005, step 3): no state is read. The IDs of the route and the query are checked
 /// first (<c>50035</c>); the <c>emoji_name</c> segment then, which is <c>10014</c> when it is no emoji (the docs: an emoji that is not URL-encoded
-/// "will fail with <c>10014: Unknown Emoji</c>").
+/// "will fail with <c>10014: Unknown Emoji</c>"): 400 to add a reaction (observed, UR-014), 404 to list or remove (not observed yet,
+/// UR-072).
 /// </summary>
 internal static class ReactionValidators
 {
@@ -55,10 +56,19 @@ internal static class ReactionValidators
             : DiscordError.InvalidFormBody(errors);
     }
 
-    /// <summary>Validates the route of an operation on one emoji: the IDs, then the emoji.</summary>
+    /// <summary>Validates the route of <c>PUT …/reactions/{emoji_name}/@me</c>: the IDs, then the emoji.</summary>
     /// <param name="request">The request.</param>
-    /// <returns>A <see cref="ReactionEmojiRoute"/> payload, <c>50035</c> or <c>10014</c>.</returns>
+    /// <returns>A <see cref="ReactionEmojiRoute"/> payload, <c>50035</c> or 400 <c>10014</c>.</returns>
+    public static RestValidation ValidateAddRoute(FakeRestRequest request)
+        => ValidateEmojiRoute(request, DiscordError.UnknownEmojiOnAddReaction);
+
+    /// <summary>Validates the route of a removal on one emoji: the IDs, then the emoji.</summary>
+    /// <param name="request">The request.</param>
+    /// <returns>A <see cref="ReactionEmojiRoute"/> payload, <c>50035</c> or 404 <c>10014</c>.</returns>
     public static RestValidation ValidateEmojiRoute(FakeRestRequest request)
+        => ValidateEmojiRoute(request, DiscordError.UnknownEmoji);
+
+    private static RestValidation ValidateEmojiRoute(FakeRestRequest request, Func<DiscordError> notAnEmoji)
     {
         var errors = new FormErrors();
         var channelId = FormValidation.ReadRouteSnowflake(request, "channel_id", errors);
@@ -70,7 +80,7 @@ internal static class ReactionValidators
 
         return ReactionEmoji.TryParse(request.RouteParameters["emoji_name"], out var emoji)
             ? RestValidation.Valid(new ReactionEmojiRoute(channelId, messageId, emoji))
-            : DiscordError.UnknownEmoji();
+            : notAnEmoji();
     }
 
     /// <summary>Validates the route of <c>DELETE …/reactions/{emoji_name}/{user_id}</c>.</summary>
@@ -103,7 +113,7 @@ internal static class ReactionValidators
         var type = FormValidation.ReadQueryInteger(request, "type", int.MinValue, int.MaxValue, errors);
         if (type is { } value && !ReactionTypes.Contains(value))
         {
-            FormValidation.AddChoices(errors, "type", ReactionTypes);
+            AddReactionTypeErrors(errors, value);
         }
 
         var after = FormValidation.ReadQuerySnowflake(request, "after", errors);
@@ -116,5 +126,20 @@ internal static class ReactionValidators
         return ReactionEmoji.TryParse(request.RouteParameters["emoji_name"], out var emoji)
             ? RestValidation.Valid(new ReactionListQuery(channelId, messageId, emoji, type == 1, after, limit ?? DefaultLimit))
             : DiscordError.UnknownEmoji();
+    }
+
+    // Discord answers two errors for type=2, the choices then the bound of the enumeration (observed, UR-014). Below 0 is not observed:
+    // the lower bound mirrors the upper one (hypothesis).
+    private static void AddReactionTypeErrors(FormErrors errors, int value)
+    {
+        FormValidation.AddChoices(errors, "type", ReactionTypes);
+        if (value > ReactionTypes[^1])
+        {
+            errors.Add("type", "NUMBER_TYPE_MAX", "int32 value should be less than or equal to 1.");
+        }
+        else
+        {
+            errors.Add("type", "NUMBER_TYPE_MIN", "int32 value should be greater than or equal to 0.");
+        }
     }
 }

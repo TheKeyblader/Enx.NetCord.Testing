@@ -44,7 +44,7 @@ public sealed class ReactionsConformanceTests
             await using var stream = await rest.SendRequestAsync(HttpMethod.Put, $"/channels/{general.Id}/messages/{message}/reactions/{"nope"}/@me", cancellationToken: Ct);
         });
 
-        Assert.Equal((HttpStatusCode.NotFound, 10014), (exception.StatusCode, exception.Error!.Code));
+        Assert.Equal((HttpStatusCode.BadRequest, 10014), (exception.StatusCode, exception.Error!.Code)); // observed, UR-014
         ContractAssert.Conforms(discord, "PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me");
     }
 
@@ -67,7 +67,7 @@ public sealed class ReactionsConformanceTests
 
         var exception = await Assert.ThrowsAsync<RestException>(() => rest.AddMessageReactionAsync(general.Id, message, "🚀", cancellationToken: Ct));
 
-        Assert.Equal(30010, exception.Error!.Code);
+        Assert.Equal((HttpStatusCode.Forbidden, 30010), (exception.StatusCode, exception.Error!.Code)); // observed, UR-014
         ContractAssert.Conforms(discord, "PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me");
     }
 
@@ -90,8 +90,7 @@ public sealed class ReactionsConformanceTests
 
     [Fact]
     [Parity("DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me")]
-    [Parity("10014")]
-    public async Task DeleteCurrentUserMessageReactionAsync_NoSuchReaction_Returns10014WithTheDiscordErrorEnvelope()
+    public async Task DeleteCurrentUserMessageReactionAsync_NoSuchReaction_Returns204AndConformsToTheContract()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -99,9 +98,9 @@ public sealed class ReactionsConformanceTests
         var message = general.Message("hello", guild.Member("alice"));
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.DeleteCurrentUserMessageReactionAsync(general.Id, message, "👍", cancellationToken: Ct));
+        await rest.DeleteCurrentUserMessageReactionAsync(general.Id, message, "👍", cancellationToken: Ct);
 
-        Assert.Equal((HttpStatusCode.NotFound, 10014), (exception.StatusCode, exception.Error!.Code));
+        Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests.Single().StatusCode); // observed, UR-014
         ContractAssert.Conforms(discord, "DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me");
     }
 
@@ -244,8 +243,7 @@ public sealed class ReactionsConformanceTests
 
     [Fact]
     [Parity("DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}")]
-    [Parity("10014")]
-    public async Task DeleteAllMessageReactionsForEmojiAsync_NobodyReacted_Returns10014WithTheDiscordErrorEnvelope()
+    public async Task DeleteAllMessageReactionsForEmojiAsync_NobodyReacted_Returns204AndConformsToTheContract()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -253,9 +251,9 @@ public sealed class ReactionsConformanceTests
         var message = general.Message("hello", guild.Member("alice"));
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.DeleteAllMessageReactionsForEmojiAsync(general.Id, message, "👍", cancellationToken: Ct));
+        await rest.DeleteAllMessageReactionsForEmojiAsync(general.Id, message, "👍", cancellationToken: Ct);
 
-        Assert.Equal(10014, exception.Error!.Code);
+        Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests.Single().StatusCode); // observed, UR-014
         ContractAssert.Conforms(discord, "DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}");
     }
 

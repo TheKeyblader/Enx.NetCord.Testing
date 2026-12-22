@@ -115,8 +115,9 @@ public sealed class AddReactionTests
     [Fact]
     [Parity("PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me")]
     [Parity("30010")]
-    public async Task AddMessageReactionAsync_TwentyFirstDistinctEmoji_Returns400MaximumReactionsReached()
+    public async Task AddMessageReactionAsync_TwentyFirstDistinctEmoji_Returns403MaximumReactionsReached()
     {
+        // Observed on Discord (UR-014): 403, and an emoji already on the message is still accepted.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -133,7 +134,7 @@ public sealed class AddReactionTests
         var exception = await Assert.ThrowsAsync<RestException>(() => rest.AddMessageReactionAsync(general.Id, message, "🚀", cancellationToken: Ct));
         await rest.AddMessageReactionAsync(general.Id, message, char.ConvertFromUtf32(0x1F600), cancellationToken: Ct);
 
-        AssertError(exception, HttpStatusCode.BadRequest, 30010);
+        AssertError(exception, HttpStatusCode.Forbidden, 30010);
         var reactions = (await rest.GetMessageAsync(general.Id, message, cancellationToken: Ct)).Reactions;
         Assert.Equal(FakeDiscordState.MaxDistinctReactions, reactions.Count);
         Assert.DoesNotContain(reactions, r => r.Emoji.Name == "🚀");
@@ -193,8 +194,12 @@ public sealed class AddReactionTests
     [InlineData("wave:abc")]
     [InlineData("wave:0")]
     [InlineData("a:wave:123456789012345678")]
-    public async Task SendRequest_PutWithASegmentThatIsNoEmoji_Returns404UnknownEmojiAndStoresNothing(string segment)
+    [InlineData("é")]
+    [InlineData("日本")]
+    [InlineData("𠀋")]
+    public async Task SendRequest_PutWithASegmentThatIsNoEmoji_Returns400UnknownEmojiAndStoresNothing(string segment)
     {
+        // 400 is observed (UR-014, é and a custom emoji that does not exist); refusing every letter is the heuristic of UR-071.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -207,7 +212,7 @@ public sealed class AddReactionTests
             await using var stream = await rest.SendRequestAsync(HttpMethod.Put, $"/channels/{general.Id}/messages/{message}/reactions/{segment}/@me", cancellationToken: Ct);
         });
 
-        AssertError(exception, HttpStatusCode.NotFound, 10014);
+        AssertError(exception, HttpStatusCode.BadRequest, 10014);
         Assert.Empty(discord.State.FindMessage(general.Id, message)!.Reactions);
         Assert.Empty(Drain(subscription));
     }
@@ -230,6 +235,23 @@ public sealed class AddReactionTests
         await using var stream = await rest.SendRequestAsync(HttpMethod.Put, $"/channels/{general.Id}/messages/{message}/reactions/{segment}/@me", cancellationToken: Ct);
 
         Assert.Single(discord.State.FindMessage(general.Id, message)!.Reactions);
+    }
+
+    [Fact]
+    [Parity("PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me")]
+    public async Task AddMessageReactionAsync_HeartWithAndWithoutTheVariationSelector_AreTwoReactions()
+    {
+        // Observed on Discord (UR-014).
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        var message = await rest.SendMessageAsync(general.Id, "x", cancellationToken: Ct);
+
+        await rest.AddMessageReactionAsync(general.Id, message.Id, "\u2764", cancellationToken: Ct);
+        await rest.AddMessageReactionAsync(general.Id, message.Id, "\u2764\uFE0F", cancellationToken: Ct);
+
+        var reactions = (await rest.GetMessageAsync(general.Id, message.Id, cancellationToken: Ct)).Reactions;
+        Assert.Equal(["\u2764", "\u2764\uFE0F"], reactions.Select(r => r.Emoji.Name));
     }
 
     [Fact]

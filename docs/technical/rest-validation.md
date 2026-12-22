@@ -11,8 +11,8 @@
 >
 > **Périmètre actuel** : les règles communes, les salons (ADR 0005 et 0013), les commandes d'application,
 > les membres, les rôles, les bans, la recherche de membres, la structure des composants d'un message
-> (toutes les routes qui en envoient) et, des messages, le sondage, le forward et les limites d'envoi. Les
-> autres familles (réactions, guildes…) rejoignent ce fichier au fil de leurs tâches. Les refus des routes à jeton (callback
+> (toutes les routes qui en envoient), des messages, le sondage, le forward et les limites d'envoi, et les
+> réactions. Les autres familles (guildes…) rejoignent ce fichier au fil de leurs tâches. Les refus des routes à jeton (callback
 > d'interaction et `/webhooks/{webhook_id}/{webhook_token}…` d'une interaction) sont décrits dans
 > [`interactions.md`](interactions.md) (« Réponse initiale », « Routes à jeton ») ; ce fichier n'en garde
 > que la place dans l'ordre d'une tentative.
@@ -1012,14 +1012,66 @@ demande un nouvel envoi ; une création l'ignore. La route qui délivre ces noms
 | salons sans discussion | envoi en forum (9.f), liste d'une catégorie et d'un forum (9.h, 9.i), `bulk-delete` en catégorie (9.j) | media (UR-108) ; `bulk-delete` en forum et media |
 | `40033` | statut et texte (9.m) | — |
 
-## `10014` (emoji)
+## Réactions : `10014` (emoji), `30010`, `type`
 
-| Cas | Livré | À implémenter (PAR-ERR-05A) |
+Validateurs : `ReactionValidators` (`Routes/Reactions/`). Opérations : `FakeDiscordState.Reactions.cs`
+([`state.md`](state.md), « Messages, pins et réactions »). Les routes de réactions n'ont pas encore de portée.
+
+### Phase 1
+
+Les ID du chemin d'abord, et ceux de la query avec `type` et `limit` : un seul `50035`. La forme du segment
+`emoji_name` ensuite, seulement si tout le reste est valide.
+
+| Validateur | Routes | `emoji_name` qui n'est pas un emoji |
 | --- | --- | --- |
-| emoji mal formé dans le chemin (`ReactionValidators`, phase 1), `PUT …/reactions/{emoji_name}/@me` | 404 `10014` | **400** `10014` (décision UR-072) |
-| emoji mal formé, `GET` et `DELETE …/reactions/{emoji_name}…` | 404 `10014` | inchangé : 404 jusqu'à leur observation (UR-072) |
+| `ValidateAddRoute` | `PUT …/reactions/{emoji_name}/@me` | 400 `10014` « Unknown Emoji » (`DiscordError.UnknownEmojiOnAddReaction()`) |
+| `ValidateEmojiRoute`, `ValidateUserRoute`, `ValidateList` | les trois `DELETE` qui nomment un emoji, le `GET` | 404 `10014` (`DiscordError.UnknownEmoji()`) |
 
-`DiscordError.UnknownEmoji()` est aujourd'hui l'unique fabrique, en 404.
+**Ce qui est un emoji** (`ReactionEmoji.TryParse`, `State/Reactions.cs`, partagé avec le seed) :
+
+- avec `:`, un emoji personnalisé `name:id` : nom de 1 à 32 caractères parmi `A-Z a-z 0-9 _`, ID décimal non nul ;
+  son existence n'est pas vérifiée (M4-REST-04A) ;
+- sinon un emoji Unicode : au moins un point de code non ASCII, et aucun qui soit une lettre (catégories
+  Unicode `L*`, tous plans), un blanc, un contrôle ou `U+FFFD` (pourcentage mal formé, surrogate isolé). La
+  lecture est faite par `Rune`, non par `char`. Le sélecteur de variante n'est pas normalisé.
+
+**`type` du `GET`**, hors de l'énumération `ReactionTypes` (0, 1) : deux erreurs sur `type`, dans cet ordre,
+écrites par `ReactionValidators.AddReactionTypeErrors`.
+
+| Valeur | Première | Seconde |
+| --- | --- | --- |
+| 2 ou plus | `BASE_TYPE_CHOICES` « Value must be one of (0, 1). » | `NUMBER_TYPE_MAX` « int32 value should be less than or equal to 1. » |
+| négative | `BASE_TYPE_CHOICES` (même texte) | `NUMBER_TYPE_MIN` « int32 value should be greater than or equal to 0. » |
+
+Une valeur non numérique reste `NUMBER_TYPE_COERCE` « Value "abc" is not int. » (`ReadQueryInteger`).
+
+### Phase 2
+
+| Cas | Réponse |
+| --- | --- |
+| 21ᵉ emoji distinct au `PUT` (`StateFailureKind.MaxReactions`) | 403 `30010` « Maximum number of reactions reached (20) » (`DiscordError.MaxReactionsReached()`) |
+| `PUT` d'un emoji déjà présent sur un message qui en a 20, ou déjà posé par le bot | 204 |
+| `DELETE …/@me`, `…/{user_id}` ou `…/{emoji_name}` d'une réaction absente | 204, aucun fait |
+
+`StateFailureKind.UnknownEmoji` se traduit en 404 par `FromStateFailure` ; aucune opération ne le rend
+aujourd'hui. M4-REST-04A le rendra à l'ajout d'un emoji inconnu, où le handler du `PUT` doit répondre par
+`UnknownEmojiOnAddReaction()` (400).
+
+### Observé, extrapolé, à confirmer
+
+| Règle | Statut | Point |
+| --- | --- | --- |
+| `10014` en 400 au `PUT` | observé pour `é` et un `name:id` inexistant | UR-014, UR-072 |
+| `10014` en 404 sur `GET` et les trois `DELETE` | hypothèse | UR-072 ; MP-UR014B |
+| refus de toute lettre `L*` | `é` observé ; heuristique : `日本` non observé, `ℹ` (U+2139, `Ll`) refusé à tort, `€` accepté à tort | UR-071 ; MP-UR014B |
+| `❤` et `❤️` : deux emojis | observé | UR-014 |
+| 403 `30010` et son message ; emoji déjà présent accepté | observé | UR-014 |
+| les super réactions comptent dans les 20 | hypothèse (seul le seed en pose) | UR-014 |
+| `DELETE` d'une réaction absente ⇒ 204 | observé | UR-014 |
+| `user_id` inconnu au `DELETE …/{user_id}` ⇒ 204 | hypothèse (non observé) | — |
+| deux erreurs pour `type=2` | observé | UR-014 |
+| deux erreurs pour une valeur négative | extrapolé de `type=2` | MP-UR014B |
+| ordre `10014` avant salon et message | démenti ; fake non aligné : PAR-ERR-03C | UR-014 |
 
 ## Observé, extrapolé, à confirmer
 
@@ -1083,7 +1135,6 @@ voient par REST que pour 5 → 0 ; la conversion 0 → 5 est couverte par les te
 | PAR-REST-07A ou tâche détachée, après PAR-ERR-03D | préalable `10013` de `GET` et `PATCH …/members/{user_id}` (UR-019 ; pas 2 bis b) ; récrit « Membres de guilde » et E3 |
 | MP-UR004E | scénario de sonde réaligné ; limites des observations de PAR-ERR-03H : deux conversions réunies, `BOOLEAN_TYPE_CONVERT` qui coupe, `"false"`/`"True"`/`"1"`/`"yes"`, liste de dix valeurs réunie avec la forme, bornes de l'énumération, `type` non numérique, chaînes `"-0"`/`" 0 "`/`"0_0"`/`"0.0"`, créations de 3, 6, 11, 21, autres champs `$ref` (`ReadChoice` à passer à `ReadEnumeration` seulement après observation), coupure à la création |
 | PAR-REST-02A | code de champ d'un parent donné à une catégorie, d'après UR-008 (lot A) |
-| PAR-ERR-05A | statut de `10014` au `PUT` (tableau plus haut) |
 | M4-REST-10 | contrôles par `features` : `NEWS` (conversion et création du type 5), Community (type 13) |
 | M4-REST-01 | schéma `Thread` du `PATCH` ; `type` reçu par un thread ; tags de forum |
 | M4-REST-05 | `permission_overwrites`, `lock_permissions` ; place du contrôle `50013` |
