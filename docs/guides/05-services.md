@@ -5,7 +5,9 @@ NetCord. Le [guide de démarrage](01-getting-started.md) couvre l'installation, 
 boutons, les modals et les assertions sur une réponse ; ce guide ajoute le client connecté et les
 commandes texte.
 
-Espaces de noms des extraits :
+Les extraits sont repris et exécutés dans
+[`samples/SampleBot.Tests/Guides/`](../../samples/SampleBot.Tests/Guides/) (à modifier en même temps
+que le guide). Leurs espaces de noms :
 
 ```csharp
 using Enx.NetCord.Testing;

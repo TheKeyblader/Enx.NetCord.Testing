@@ -8,6 +8,9 @@ du projet d'exemple, qui est compilé et exécuté par la CI :
 - le bot : [`samples/SampleBot/`](../../samples/SampleBot/) ;
 - ses tests : [`samples/SampleBot.Tests/`](../../samples/SampleBot.Tests/).
 
+Les extraits de test sont repris et exécutés dans ces tests, notamment
+[`Guides/`](../../samples/SampleBot.Tests/Guides/) (à modifier en même temps que le guide).
+
 > **Ce guide est le premier d'une série.** Sont aussi rédigés : [Gateway](03-gateway.md) et
 > [harnais Services](05-services.md). Les autres sujets (REST, interactions, Hosting, recettes, parité
 > et limites) viendront plus tard ; leurs liens pointent vers la documentation existante.
@@ -56,6 +59,21 @@ public sealed class CommandModule : ApplicationCommandModule<ApplicationCommandC
 `/reset` répond par un bouton (`ButtonModule`), `/feedback` ouvre un modal (`ModalModule`).
 
 ## Créer le faux Discord et seeder l'état
+
+Les extraits de test de ce guide utilisent ces espaces de noms (`SampleBot.Tests` est celui de
+`SampleBotHarness`) :
+
+```csharp
+using Enx.NetCord.Testing;
+using NetCord;
+using NetCord.Gateway;
+using NetCord.Rest;
+using NetCord.Services.ApplicationCommands;
+using NetCord.Services.ComponentInteractions;
+using SampleBot;
+using SampleBot.Tests;
+using Xunit;
+```
 
 ```csharp
 await using var discord = FakeDiscord.Create();
@@ -152,8 +170,9 @@ Le journal des requêtes REST se vérifie par motif de route
 ([`assertions.md`](../technical/assertions.md)) :
 
 ```csharp
+// The bot answered by the callback route, and sent no followup.
 discord.Recorded.ShouldHaveRequestedOnce("POST /interactions/{interaction_id}/{interaction_token}/callback");
-discord.Recorded.ShouldNotHaveRequested("POST /interactions/{interaction_id}/{interaction_token}/callback");
+discord.Recorded.ShouldNotHaveRequested("POST /webhooks/{webhook_id}/{webhook_token}");
 ```
 
 Un test peut aussi vérifier que le bot s'est enregistré (corps de la requête lu en `JsonElement`) :
@@ -199,9 +218,11 @@ var messageId = general.Message(
         Components = [new ActionRowProperties([new ButtonProperties(CommandModule.ConfirmButtonId, "Confirm", ButtonStyle.Danger)])],
     });
 var clicked = await bot.ExecuteAsync(discord.Interactions.Button(CommandModule.ConfirmButtonId, alice, messageId), Ct);
+
+clicked.ShouldHaveSucceeded().ShouldHaveRespondedWithMessage(m => m.Content == "Counters reset by alice.");
 ```
 
-(`bot` est le harnais construit plus haut sur ce même `discord`.)
+(Ici `discord` est un fake neuf, et `bot` un harnais construit sur lui avec au moins `ButtonModule`.)
 
 ## Un modal
 
@@ -239,8 +260,8 @@ var result = await discord.Interactions.SlashCommand("ping", alice, general).Dis
 result.ShouldHaveRespondedWithMessage(m => m.Content == "pong");
 ```
 
-(`discord`, `alice` et `general` sont ceux de « Créer le faux Discord » ; `GatewayIntents` vient de
-`NetCord.Gateway`, `InteractionCallback` de `NetCord.Rest`.) Détail : [guide Gateway](03-gateway.md).
+(`discord`, `alice` et `general` sont ceux de « Créer le faux Discord ».) Détail :
+[guide Gateway](03-gateway.md).
 
 ## Cas d'erreur : une commande mal formée
 
@@ -257,7 +278,9 @@ Assert.Contains("slash command '/ping'", exception.Message, StringComparison.Ord
 
 // A required option missing, or filled with the wrong type, is refused too.
 var wrongType = discord.Interactions.SlashCommand("greet", harness.Alice, harness.General).WithString("user", "bob");
-// message: "option 'user'" … "fill it with WithUser"
+var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => bot.ExecuteAsync(wrongType, Ct));
+Assert.Contains("option 'user'", refused.Message, StringComparison.Ordinal);
+Assert.Contains("fill it with WithUser", refused.Message, StringComparison.Ordinal);
 ```
 
 Le contrôle n'a lieu que si au moins une commande est enregistrée à l'endroit où elle est invoquée ; sinon

@@ -7,7 +7,9 @@ réseau.
 Voir aussi : [démarrage](01-getting-started.md) (installation, seed, interactions),
 [harnais Services](05-services.md) (modules `NetCord.Services`).
 
-Les extraits se placent dans un test xUnit v3 et utilisent ces espaces de noms :
+Les extraits sont repris et exécutés dans
+[`samples/SampleBot.Tests/Guides/`](../../samples/SampleBot.Tests/Guides/) (à modifier en même temps
+que le guide). Ils se placent dans un test xUnit v3 et utilisent ces espaces de noms :
 
 ```csharp
 using Enx.NetCord.Testing;
@@ -193,8 +195,8 @@ section, avant tout message : `received` est vide.)
 
 Les commandes rendent la main **sans attendre le client**. Appelez `FlushAsync` (ou
 `WaitForReadyAsync`) après chacune, avant d'asserter et avant la suivante. Sinon la seconde peut ne
-trouver aucune session prête (`InvalidOperationException`). De même, attendez avant de libérer le
-client, et fermez-le (`CloseAsync`) avant de le libérer.
+trouver aucune session prête (`InvalidOperationException`). Après une commande, appelez `FlushAsync`
+avant de libérer le client, ou fermez-le (`CloseAsync`).
 
 ## Recevoir une interaction : `DispatchAsync`
 
@@ -233,6 +235,10 @@ Pour exécuter un handler sans connexion, utilisez `ExecuteAsync` ; pour des mod
   var lounge = guild.VoiceChannel("lounge"); // before the client starts
 
   // client: started with Guilds | GuildVoiceStates, and ready
+  using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildVoiceStates });
+  await client.StartAsync(cancellationToken: Ct);
+  await discord.Gateway.WaitForReadyAsync(client, Ct);
+
   await client.UpdateVoiceStateAsync(new(guild.Id, lounge.Id), cancellationToken: Ct);
   await discord.Gateway.FlushAsync(Ct);
 
