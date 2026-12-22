@@ -1459,7 +1459,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert
 - **Origine** : M2-13, [amendement 07D de l'ADR 0007](adr/0007-interaction-model.md) (« Proposé », `0656878`, `ca32dc4`, `7883fa3`, `e579afc`) ; implémentation : M2-13B ; acceptation : M2-ADR-07D-ACC
-- **Concerne** : `InteractionRequest.WithUserInstall()` (API publique) ; `interactions.md` `field:authorizing_integration_owners`, `field:dm-context`, `field:app_permissions`, `rule:followups`, `interaction:2/*` ; `docs/technical/interactions.md` « À implémenter (M2-13B) »
+- **Concerne** : `InteractionRequest.WithUserInstall()` (API publique) ; `interactions.md` `field:authorizing_integration_owners`, `field:dm-context`, `field:app_permissions`, `rule:followups`, `interaction:2/*` ; `docs/technical/interactions.md` (livré, M2-13B) ; tests `UserInstallInteractionTests`, `UserInstallWebhookRouteTests`, `UserInstallDispatchTests`
 - **Hypothèse / décision** :
   - l'installation par l'utilisateur est dite par la requête (`.WithUserInstall()`, redéclarée par `SlashCommandRequest`/`ModalSubmitRequest`, gardée par `Autocomplete(…)`), pas par un seed : le bot ne l'observe que dans un payload ; les requêtes de composant et `ModalSubmit(opened)` la refusent et héritent de l'installation du message ou de l'interaction d'origine ;
   - elle rend possibles une guilde sans le bot (au lieu du refus local de 04B § 4) et un group DM seedé (contexte 2) ;
@@ -1473,14 +1473,14 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert
 - **Origine** : M2-13, amendement 07D § 1 à § 3
-- **Concerne** : `field:authorizing_integration_owners`, `field:dm-context`, `field:app_permissions`, `field:channel` ; tests à venir de M2-13B (`UserInstallInteractionTests`)
+- **Concerne** : `field:authorizing_integration_owners`, `field:dm-context`, `field:app_permissions`, `field:channel` ; tests `UserInstallInteractionTests`
 - **Hypothèse / décision** :
   - en guilde sans le bot : `guild_id`, `guild`, `member` complets, `app_permissions` = permissions de l'invocateur ∩ (`ATTACH_FILES | EMBED_LINKS | MENTION_EVERYONE | USE_EXTERNAL_EMOJIS`) ;
   - en group DM : `context` 2, `app_permissions` `"180224"` (documenté), `channel` de type 3 avec `recipients` ;
   - une commande de guilde ne porte que `"0"` ;
   - un bouton cliqué par un tiers garde les clés du message, et son `app_permissions` dérive de celui qui clique ; après l'expulsion du bot, un bouton d'un message à `{"0", "1"}` ne porte plus que `"1"` ; un bot revenu ensuite ne rend pas `"0"` à un message qui ne l'avait pas.
-- **Procédure** : application de test avec « User Install » activé, installée sur le compte `$U1` ; commande globale `/probe` (`integration_types: [0, 1]`, `contexts: [0, 1, 2]`) qui répond avec un bouton ; bot qui journalise le JSON brut. (1) `$U1` lance `/probe` dans `$CH2` (G2 sans le bot) ; (2) dans `$CH1` (G1 avec le bot) ; (3) dans le DM du bot ; (4) dans un group DM et dans un DM avec `$U2` ; (5) `$U2`, qui n'a pas installé l'application, clique le bouton de l'étape 1 ; (6) `$U1` lance une commande de guilde de G1 ; (7) dans G1, `$U1` lance `/probe` (message à `{"0": $G1, "1": $U1}`), le bot est expulsé de G1, puis `$U2` clique le bouton.
-- **Résultat attendu (fake)** : (1) `{"1": $U1}`, `context` 0, `member` présent ; (2) `{"0": $G1, "1": $U1}` et `app_permissions` du bot ; (3) `{"0": "0", "1": $U1}`, `context` 1, `"442368"` ; (4) `{"1": $U1}`, `context` 2, `"180224"` ; (5) `{"1": $U1}`, `user` = `$U2`, `app_permissions` = permissions de `$U2` réduites ; (6) `{"0": $G1}` seul ; (7) `{"1": $U1}` seule.
+- **Procédure** : application de test avec « User Install » activé, installée sur le compte `$U1` ; commande globale `/probe` (`integration_types: [0, 1]`, `contexts: [0, 1, 2]`) qui répond avec un bouton ; bot qui journalise le JSON brut. (1) `$U1` lance `/probe` dans `$CH2` (G2 sans le bot) ; (2) dans `$CH1` (G1 avec le bot) ; (3) dans le DM du bot ; (4) dans un group DM (avec une option `CHANNEL` qui vise ce group DM : relever les champs du `channel` racine et du salon résolu, dont `owner_id`, `icon`, `application_id`, `managed`, et si une valeur nulle est omise ou écrite `null`) et dans un DM avec `$U2` ; (5) `$U2`, qui n'a pas installé l'application, clique le bouton de l'étape 1 ; (6) `$U1` lance une commande de guilde de G1 ; (7) dans G1, `$U1` lance `/probe` (message à `{"0": $G1, "1": $U1}`), le bot est expulsé de G1, puis `$U2` clique le bouton.
+- **Résultat attendu (fake)** : (1) `{"1": $U1}`, `context` 0, `member` présent ; (2) `{"0": $G1, "1": $U1}` et `app_permissions` du bot ; (3) `{"0": "0", "1": $U1}`, `context` 1, `"442368"` ; (4) `{"1": $U1}`, `context` 2, `"180224"`, `channel` racine avec `owner_id` et `managed`, valeurs nulles omises, salon résolu sans ces champs ; (5) `{"1": $U1}`, `user` = `$U2`, `app_permissions` = permissions de `$U2` réduites ; (6) `{"0": $G1}` seul ; (7) `{"1": $U1}` seule.
 - **Si différent** : table du lieu et calcul des permissions, projection du salon partiel, tests citant UR-125, lignes `field:*`.
 - **Réponse** : _(à remplir)_
 
@@ -1488,7 +1488,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert
 - **Origine** : M2-13, amendement 07D § 4
-- **Concerne** : `rule:followups`, `POST /webhooks/{webhook_id}/{webhook_token}`, `errors.md` `40094` (à ajouter)
+- **Concerne** : `rule:followups`, `POST /webhooks/{webhook_id}/{webhook_token}`, `errors.md` `40094` ; tests `UserInstallWebhookRouteTests`
 - **Hypothèse / décision** : avec la clé `"1"` seule, le sixième followup créé ⇒ 400 `40094` (code documenté, statut hypothétique) ; un followup supprimé compte toujours ; le premier followup après un `defer` ne compte pas ; avec la clé `"0"`, aucune limite ; la limite se juge sur les clés écrites à la création de l'interaction.
 - **Procédure** : après l'étape 1 d'UR-125 (réponse de type 5), avec le jeton de l'interaction : (1) six `POST /webhooks/$APP/$TOKEN_I` ; (2) nouvelle interaction (réponse de type 4) : cinq followups, suppression d'un, puis un sixième ; (3) même série dans G1 avec le bot.
 - **Résultat attendu (fake)** : (1) le premier édite le message en attente, les cinq suivants passent, un septième ⇒ 400 `40094` ; (2) le sixième ⇒ 400 `40094` ; (3) tous acceptés.
