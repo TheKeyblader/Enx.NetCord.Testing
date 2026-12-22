@@ -185,6 +185,10 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
     internal List<ulong> MentionRoleIds { get; } = [];
     internal bool MentionEveryone { get; set; }
     internal MessageReferenceValue? Reference { get; set; }
+
+    // Whether the message replies to one an interaction created (M3-04C): fixed at creation, since the replied-to message may be deleted later.
+    internal bool RepliesToInteractionResponse { get; init; }
+
     internal string? Nonce { get; set; }
 
     // Whether the client sent the nonce as a JSON number: it is given back with the same type.
@@ -220,6 +224,7 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
             MentionEveryone = MentionEveryone,
             Reference = Reference,
             ReferencedMessage = referenced,
+            RepliesToInteractionResponse = RepliesToInteractionResponse,
             Nonce = Nonce,
             NumericNonce = NumericNonce,
             Components = Components,

@@ -1436,6 +1436,13 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   la liste blanche de `RestIsolationTests`. Sans l'intent, `ResolveForward` refuse en dernier, à l'appelant
   `StateCaller.Bot` seulement, le forward d'un message que `CanRead` ne laisse pas lire
   (`CannotForwardUnreadableMessage`, `160014` : [`rest-validation.md`](rest-validation.md), « Forward »).
+  `MessageEntity.RepliesToInteractionResponse` (`init`, copié dans `MessageSnapshot`) dit que le message répond à un
+  message créé par une interaction (`Interaction` non nul : réponse initiale ou followup). `CreateMessage`, seul chemin
+  qui crée une réponse (REST et seed), le fixe d'après le message cité ; ni une édition ni la suppression de ce message
+  ne le changent, et la copie `ReferencedMessage` le porte. Seul `MessageContentAccess` le lit ; il n'est jamais écrit
+  sur le fil. Il reste faux pour un forward d'une réponse d'interaction, pour un message système de pin, pour les
+  messages qu'une interaction crée (du bot, donc toujours lisibles) et pour un message dont la cible est éphémère ou
+  déjà supprimée (refusé, ou créé sans référence ni ping avec `fail_if_not_exists` faux).
 - **Dates.** `timestamp` est la milliseconde encodée dans l'ID ; `edited_timestamp` vaut `null` à la
   création. Toute édition compte : elle pose `edited_timestamp` et publie `MessageEdited`, même à contenu
   identique.
