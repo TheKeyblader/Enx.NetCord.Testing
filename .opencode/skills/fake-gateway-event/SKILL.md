@@ -44,6 +44,10 @@ Pompe, filtrage (adhésion, borne d'`IDENTIFY`, shard, intents) et numérotation
 - **Event adressé à l'application**, pas aux membres de la guilde (`INTERACTION_CREATE`) : garde `GuildId` pour le
   shard et pose `IgnoresMembership = true` ; sans cela, le filtre d'adhésion l'écarte dans une guilde sans le bot.
   À réserver à un event dont une source (docs, ADR) dit qu'il arrive hors des guildes du bot.
+- **Nouveau fait lié à un salon** : ajoute-le à `IsBotAbsentChannelFactUnderLock`
+  (`State/FakeDiscordState.GatewayContext.cs`), sinon un salon privé sans le bot (`ChannelEntity.BotAbsent`) le dispatche
+  au bot : sans guilde, il échappe au filtre d'adhésion. Exceptions : l'interaction et un message éphémère
+  (`state.md`, « Salon privé sans le bot », dont le tableau des faits est à compléter aussi).
 - **Filtres** : n'en réimplémente aucun dans une traduction ; ils s'appliquent en un seul endroit
   de la pompe (`ProcessFactUnderLock`). Pour l'intent, ajoute l'event à la table `EventIntents`
   (`RequiredFor(nom, inGuild, concernsCurrentUser)` : intent de guilde ou de DM selon `GuildId`), jamais un

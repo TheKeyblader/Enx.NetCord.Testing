@@ -959,7 +959,7 @@ Décision : [amendement 14B de l'ADR 0014](../adr/0014-private-channels-dm-and-g
 deux utilisateurs et le group DM sans le bot.
 
 Interactions nées dans ces salons (`context` 2, clé `"1"` seule) : [`interactions.md`](interactions.md), « Salon privé
-sans le bot ». Reste du lot M2-13G : les notes Gateway ([`gateway.md`](gateway.md), « Traitement d'un fait », partie C).
+sans le bot ». Ce que la Gateway en reçoit : [`gateway.md`](gateway.md), « Traitement d'un fait ».
 
 **Modèle.** Un bit par salon, écrit une fois :
 
@@ -2369,7 +2369,6 @@ Aucun ne change une décision.
 | --- | --- |
 | PAR-REST-04A | suppression d'un salon désigné par un réglage : publier `GuildUpdated` **avant** `ChannelDeleted` (observé le 2026-12-10, UR-016) ; la traduction de M3-03B suit l'ordre des faits sans autre changement |
 | (à créer) | UR-009 (observé deux fois le 2026-12-10) : `PATCH /channels/{id}` `{"parent_id"}` envoie deux `CHANNEL_UPDATE`, le salon déplacé puis sa nouvelle catégorie parente ; l'état ne publie aujourd'hui que le salon (`UpdateChannel`) : ajouter, dans le même commit, un `ChannelUpdated` de la catégorie après celui du salon (ancienne catégorie et `PATCH /guilds/{id}/channels` non observés) |
-| M2-13G (partie C) | salon privé sans le bot : notes Gateway ([`gateway.md`](gateway.md), « Traitement d'un fait »), sans code ; le côté état est décrit dans « Salon privé sans le bot » |
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M4-REST-10 (après `M4-ADR-10`) | `features` de la guilde : `HasNewsFeature` ; voir « Conversion de type » |
