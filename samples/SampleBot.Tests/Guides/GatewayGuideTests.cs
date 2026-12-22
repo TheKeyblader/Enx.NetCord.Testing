@@ -259,6 +259,33 @@ public sealed class GatewayGuideTests
         result.ShouldHaveRespondedWithMessage(m => m.Content == "pong");
     }
 
+    // "Envoyer un event à la main avec Dispatch".
+    [Fact]
+    public async Task Dispatch_WebhooksUpdate_TheHandlerReceivesIt()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+
+        using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildWebhooks });
+        var updated = new List<ulong>();
+        client.WebhooksUpdate += args =>
+        {
+            updated.Add(args.ChannelId);
+            return default;
+        };
+        await client.StartAsync(cancellationToken: Ct);
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+        discord.Gateway.Dispatch(
+            "WEBHOOKS_UPDATE",
+            $$"""{"guild_id":"{{guild.Id}}","channel_id":"{{general.Id}}"}""",
+            guild.Id);
+        await discord.Gateway.FlushAsync(Ct);
+
+        Assert.Equal([general.Id], updated);
+    }
+
     // "Limites connues": the voice state of the bot.
     [Fact]
     public async Task UpdateVoiceStateAsync_VoiceChannel_TheCacheHoldsTheStateOfTheBot()
