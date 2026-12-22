@@ -903,7 +903,7 @@ async Task SeedCommandPermissions_ModeratorsOnly_AreReadBackByTheBot()
 
 - Une méthode publique, aucun type. État : l'opération existante contrôle les cibles ; aucun fait ni dispatch nouveau.
 - Parité : aucune ligne promue ni exclue ; les notes qui disent ces permissions posées par un test seulement sont à
-  réécrire. Consignes : [`docs/technical/state.md`](../technical/state.md), « À implémenter (M2-07D) ». Tâche : M2-07D
+  réécrire. Détail : [`docs/technical/state.md`](../technical/state.md), « Permissions de commande posées par le seed ». Tâche : M2-07D
   (rest-implementer) ; M2-11B s'appuie sur elle.
 
 ---
@@ -946,7 +946,7 @@ jouer** (dépingler, modifier un salon, un rôle, un emoji) : le bot a ces route
 - **Règles communes**, celles de 04F : `SeededTextChannel`, `SeededVoiceChannel` et `SeededDMChannel` ; refus en
   `InvalidOperationException`, rien d'écrit ; ni retour, ni ID alloué, ni entrée de `Recorded.Requests` ; guilde sans le
   bot acceptée ; faits de la route. Le bot peut être l'acteur ou l'auteur visé, comme pour `Pin`.
-- **Reportés**, faute d'état : voix et présence d'un utilisateur (M3-07), vote à un sondage (M4-REST-06), fils
+- **Reportés**, faute d'état : voix et présence d'un utilisateur (amendements 04N et 04O), vote à un sondage (M4-REST-06), fils
   (M4-REST-01), invitations (M4-ADR-04H), webhooks (M4-REST-02) ; rôles, pseudo et timeout d'un membre (M1-ADR-04K).
 - **Écartés** : renommer ou supprimer un emoji ou un sticker (ADR 0017, § 5 : le bot a les routes, l'event porte la liste
   sans acteur), dépingler (04F), lever un ban (04E), tout geste sur un salon, un rôle, la guilde ou l'ensemble des
@@ -992,7 +992,7 @@ async Task SeedGestures_OfAnotherUser_ReachTheConnectedBot()
 
 - Quatre méthodes publiques sur trois poignées, aucun type, aucun fait nouveau. Deux changements d'état sans effet par
   REST : la saisie refuse un non-participant d'un salon privé, le retrait d'une réaction sait viser une super-réaction.
-- Parité : aucune ligne promue ni exclue. Consignes : [`state.md`](../technical/state.md), « À implémenter (M1-06C) ».
+- Parité : aucune ligne promue ni exclue. Détail : [`state.md`](../technical/state.md), « Gestes d'un tiers dans un salon ».
   Tâches : M1-06C (rest-implementer), M1-ADR-04K (architect, basse priorité).
 
 ---
@@ -1042,7 +1042,7 @@ ensuite (04F). **D — Une poignée `SeededMember`** : `Member` rend un `ulong` 
   de la route, gardée sur l'appelant `Bot` comme l'expulsion (04F).
 - **Règles communes**, celles de 04F : refus en `InvalidOperationException`, rien d'écrit ; ni retour, ni ID alloué, ni entrée
   de `Recorded.Requests` ; guilde sans le bot acceptée ; ni permission ni hiérarchie des rôles, avant comme après M4-REST-05.
-- **Hors du seed** : `mute` et `deaf` (M3-07), avatar et bannière de guilde, `flags`, `pending`, `premium_since`, raison
+- **Hors du seed** : `mute` et `deaf` (amendement 04N), avatar et bannière de guilde, `flags`, `pending`, `premium_since`, raison
   d'audit (M4-REST-08), rôles `managed`, timeout déjà passé (avancer l'horloge), options du propriétaire synthétique.
 
 ### API publique proposée
