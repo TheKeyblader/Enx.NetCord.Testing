@@ -94,7 +94,8 @@ et commit sous le verrou), en-têtes de quota, journal. Erreurs Discord par le c
 - Décisions : [ADR 0005](adr/0005-rest-routing-and-pipeline.md) et ses amendements 05C (portée résolue
   avant la validation, validation en deux phases) et 05I (proposé, à implémenter, PAR-ERR-03C et 03D :
   forme du chemin et de la query avant la portée, ordre corps / accès déclaré par la route) ; visibilité
-  des guildes : amendement 04B de l'ADR 0004.
+  des guildes : amendement 04B de l'ADR 0004, et 04L, § 2 (proposé, à implémenter, M2-13F : les commandes
+  de guilde jugées sur l'installation de l'application).
 - Détail : [`rest-pipeline.md`](technical/rest-pipeline.md) (table, pipeline, interception, quotas,
   journal, sérialisation), [`rest-validation.md`](technical/rest-validation.md) (ordre des refus,
   messages exacts, hypothèses), [`state.md`](technical/state.md) (`GuildAccess`, `StateCaller`).

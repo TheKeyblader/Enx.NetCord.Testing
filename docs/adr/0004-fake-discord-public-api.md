@@ -1120,8 +1120,8 @@ l'administrateur qui autorise l'application sans le scope `bot`. **E — Une opt
 - `guild.InstallApplication()` installe l'application sans y faire entrer le bot. Dans une guilde déjà installée, bot membre
   compris, rien ne change. Ni ID alloué, ni entrée de `Recorded.Requests`, ni dispatch.
 - **Le bot rejoint** (`guild.Member(discord.ApplicationId)`) : rien de plus que 04B. **Le bot part ou est retiré** : l'installation
-  **finit avec son adhésion**, qu'elle l'ait précédée ou non (hypothèse : l'intégration part avec le bot ; tout ce qui est livré
-  reste vrai). Un nouvel `InstallApplication()` la rétablit : un test peut jouer l'hypothèse inverse.
+  **finit avec son adhésion**, qu'elle l'ait précédée ou non (hypothèse, UR-135 : l'intégration part avec le bot ; tout ce qui
+  est livré reste vrai). Un nouvel `InstallApplication()` la rétablit : un test peut jouer l'hypothèse inverse.
 - *Rejeté* : désinstaller par le seed (une guilde `withBot: false` le dit déjà) ; retirer avec l'installation les commandes de la
   guilde et leurs permissions ; mettre dans l'état l'installation par l'utilisateur, qui reste une donnée de la requête (07D).
 
@@ -1142,8 +1142,9 @@ sans le bot » se lit « guilde où l'application n'est pas installée » :
 | Guilde où l'application est installée sans le bot | `{"0": guilde}`, `context` 0 | `{"0": guilde, "1": invocateur}`, `context` 0 |
 
 - Les commandes de la guilde y sont visibles ; `integration_types` et les clés écrites suivent 07D, § 2, sans changement.
-- **`app_permissions`** : avec la clé `"0"` et sans le bot, les permissions de **`@everyone`** réduites à ce qu'une réponse utilise
-  (`change-log.mdx`, 2022-06-29, « apps without a bot user »), que la clé `"1"` soit écrite ou non. Avec le bot, les siennes.
+- **`app_permissions`** (champ racine) : avec la clé `"0"` et sans le bot, les permissions de **`@everyone`** réduites à ce qu'une
+  réponse utilise (`change-log.mdx`, 2022-06-29, « apps without a bot user »), que la clé `"1"` soit écrite ou non. Avec le bot,
+  les siennes. Un salon partiel, lui, ne porte `app_permissions` que si le bot est membre (`change-log.mdx`, 2026-07-16).
 - **Composants et modals** (07D, § 3) : la clé `"0"` héritée vaut tant que l'application est **installée** ; elle tombe donc
   toujours au départ du bot (§ 1), et tient dans une guilde installée sans lui.
 - **Followups** : aucune limite avec la clé `"0"` (07D, § 4). Payload : `guild_id`, `guild` et `member` comme dans toute guilde.
@@ -1180,6 +1181,7 @@ Assert.Equal(50001, (await Assert.ThrowsAsync<RestException>(() => rest.GetChann
 
 - Une méthode publique, aucun type. État : un booléen par guilde et un fait interne sans dispatch ; rien ne change dans `Gateway/`.
   Sans appel à `InstallApplication()`, aucun comportement livré ne change, hors le texte de quatre refus locaux.
-- Parité : `field:authorizing_integration_owners`, `field:app_permissions`, notes des routes de commandes de guilde et de `50001`.
-  Consignes : [`state.md`](../technical/state.md) et [`interactions.md`](../technical/interactions.md), « À implémenter
-  (M2-13F) ». Tâche : M2-13F (interactions-implementer).
+- Parité : `field:authorizing_integration_owners`, `field:app_permissions`, `field:resolved`, `field:channel`, notes des routes de
+  commandes de guilde et de `50001`. Consignes : [`state.md`](../technical/state.md) et
+  [`interactions.md`](../technical/interactions.md), « À implémenter (M2-13F) ». Tâche : M2-13F, un lot en deux parties
+  (rest-implementer, puis interactions-implementer). Points utilisateur : UR-134 (forme de l'API), UR-135 (test manuel).

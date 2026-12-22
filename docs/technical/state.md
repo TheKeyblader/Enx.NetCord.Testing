@@ -1055,10 +1055,27 @@ Fichiers : `State/GuildSettings.cs` (`GuildSettings`, `GuildDetails`, `Change<T>
 ### À implémenter (M2-13F) : application installée sans utilisateur bot
 
 Décision : [amendement 04L de l'ADR 0004](../adr/0004-fake-discord-public-api.md#amendement-04l--application-installée-dans-une-guilde-sans-utilisateur-bot)
-(statut « Proposé », forme de l'API à valider par le point utilisateur de M2-13C). Rien n'est livré. Ce paragraphe
-donne le modèle, l'opération, le seed et les routes de commandes de guilde ; le lieu d'une interaction, ses clés, ses
-permissions, les voies et leurs tests sont dans [`interactions.md`](interactions.md), « À implémenter (M2-13F) ». Une
-seule tâche livre les deux, sans rien changer dans `Gateway/` ni dans `Rest/`.
+(statut « Proposé », forme de l'API à valider : UR-134 ; hypothèses à confirmer : UR-135). Rien n'est livré.
+
+M2-13F se livre en **un lot de deux parties**, dans cet ordre, chacune par l'agent qui a le périmètre de ses fichiers ;
+rien ne change dans `Gateway/` :
+
+| Partie | Agent | Contenu | Consignes |
+| --- | --- | --- | --- |
+| A | `rest-implementer` | modèle, opération, seed, routes de commandes de guilde | ce paragraphe |
+| B | `interactions-implementer`, après A | lieu d'une interaction, clés, permissions, salons partiels, voies | [`interactions.md`](interactions.md), « À implémenter (M2-13F) » |
+
+Après la partie A seule, le build et les tests sont verts : une guilde installée sans le bot accepte ses routes de
+commandes et refuse encore toute interaction sans `WithUserInstall()`, avec le texte livré. La partie B ne touche à
+aucun fichier de la partie A, sauf `docs/technical/state.md`.
+
+**Fichiers de la partie A.** `src/Enx.NetCord.Testing/State/` : `Entities.cs`, `GuildAccess.cs`, `StateChange.cs`,
+`StateResult.cs` (XML doc de `MissingAccess`), `FakeDiscordState.Guilds.cs`, `FakeDiscordState.Users.cs`,
+`FakeDiscordState.Members.cs`, `FakeDiscordState.Commands.cs` ; `Seed/SeededGuild.cs`, `Seed/SeedGuard.cs` ;
+`Rest/Routes/Commands/CommandRoutes.cs` (un commentaire). Tests : `State/GuildAccessTests`, `State/GuildStateTests`,
+`Facade/SeedInstallApplicationTests` (nouveau), `Facade/SeedCommandPermissionsTests`, `Rest/Commands/GuildCommandRouteTests`,
+`Rest/Commands/CommandPermissionsRouteTests`, `Conformance/Rest/CommandsConformanceTests`. Documentation : ce fichier,
+`docs/parity/rest.md`, `docs/parity/errors.md`, skill `fake-rest-endpoint`.
 
 **Modèle.** Une guilde a trois états, dont un seul bit est stocké :
 
@@ -1135,14 +1152,16 @@ Installation,
 
 `ResolveGuild` teste donc `profile == Installation ? IsApplicationInstalled(guild) : BotIsMember(guildId)` ; `Fixture`
 n'est toujours pas contrôlé. Si PAR-ERR-02A a déjà donné un profil propre aux commandes de guilde, c'est ce profil qui
-reçoit la règle : il n'y en a qu'un pour cette famille. Les neuf routes
-`/applications/{application_id}/guilds/{guild_id}/commands…` passent toutes par `CheckCommandScope` (directement, par
+reçoit la règle : il n'y en a qu'un pour cette famille. Huit des neuf routes
+`/applications/{application_id}/guilds/{guild_id}/commands…` passent par `CheckCommandScope` (directement, par
 `ResolveCommand` ou par `ResolvePermissionTarget`) : aucun handler ni validateur de `Rest/Routes/Commands/` ne change,
 l'ordre « forme, puis accès » (E5 de [`rest-validation.md`](rest-validation.md)) non plus. Dans une guilde installée sans
-le bot, elles répondent comme dans une guilde du bot (liste, création, `PUT` en bloc, lecture, `PATCH`, `DELETE`, limites
-`30032` et `30034`, les deux `GET …/permissions`) ; le `PUT …/permissions` reste 403 `20001`. Toutes les autres opérations
-gardent leur profil : `GET /guilds/{guild_id}` y rend 404 `10004`, ses sous-ressources et ses salons 403 `50001`,
-`GET /users/@me/guilds` ne la liste pas.
+le bot, ces huit routes répondent comme dans une guilde du bot (liste, création, `PUT` en bloc, lecture, `PATCH`,
+`DELETE`, limites `30032` et `30034`, les deux `GET …/permissions`). La neuvième, `PUT …/permissions`, rend 403 `20001`
+sans lire l'état, dans toute guilde, installée ou non. Toutes les autres opérations gardent leur profil :
+`GET /guilds/{guild_id}` y rend 404 `10004`, ses sous-ressources et ses salons 403 `50001`, `GET /users/@me/guilds` ne la
+liste pas. Seul code de `Rest/` touché : le commentaire de classe de `CommandRoutes.cs` (« `50001` for one the bot is
+not in » devient « for one where the application is not installed »).
 
 **Seed.** `SeededGuild.InstallApplication()` (`Seed/SeededGuild.cs`, signature et XML doc résumée dans l'amendement ; la
 XML doc livrée ajoute `ObjectDisposedException` et « Nothing is written » sur un refus) délègue à
@@ -1152,17 +1171,19 @@ la guilde disparue, description générique de `Unwrap` (« Guild {id} does not 
 `SetCommandPermissions` (« the bot cannot read these permissions (50001) until it is a member ») devient « … until the
 application is installed in the guild ».
 
-**À réécrire à la livraison** (cette section devient « Application installée sans utilisateur bot », sans le titre « À
-implémenter ») : la ligne « Commandes de guilde » du tableau d'« Appelant et visibilité » (colonne « bot non membre » :
-403 `50001` si l'application n'est pas installée, sinon accès) et la phrase qui décrit `GuildAccess` (trois profils) ;
-la dernière puce d'« Installations d'une interaction » et son invariant (« … une guilde où l'application n'était pas
-installée à sa création ») ; la puce « Une opération par portée optionnelle » de « Commandes d'application » (profil
-`Installation`) ; « Ce que l'état ne fait pas » de « Permissions de commande posées par le seed » ; une ligne
-`SeededGuild.InstallApplication()` dans le tableau de « Seed » (opération `InstallApplication`, fait
+**À réécrire à la livraison, partie A** (cette section devient « Application installée sans utilisateur bot », sans le
+titre « À implémenter » ni le tableau des parties) : la ligne « Commandes de guilde » du tableau d'« Appelant et
+visibilité » (colonne « bot non membre » : 403 `50001` si l'application n'est pas installée, sinon accès) et la phrase
+qui décrit `GuildAccess` (trois profils) ; la puce « Une opération par portée optionnelle » de « Commandes
+d'application » (profil `Installation`) ; « Ce que l'état ne fait pas » de « Permissions de commande posées par le
+seed » ; une ligne `SeededGuild.InstallApplication()` dans le tableau de « Seed » (opération `InstallApplication`, fait
 `ApplicationInstalled` si la guilde n'était pas installée, refus : guilde disparue) ; « Hors du seed » gagne
-« désinstaller l'application » ; la ligne M2-13F du tableau « À implémenter » disparaît.
+« désinstaller l'application ». **Partie B** (ce fichier est aussi dans le périmètre de l'`interactions-implementer`) :
+les puces « Clés héritées, réduites à la création », « Messages hors d'une guilde du bot » et « Ce qui reste refusé à
+la création » d'« Installations d'une interaction », avec leur invariant (« … une guilde où l'application n'était pas
+installée à sa création ») ; la ligne M2-13F du tableau « À implémenter » disparaît alors.
 
-**Tests attendus**, par les vrais clients NetCord sauf mention :
+**Tests attendus (partie A)**, par les vrais clients NetCord sauf mention :
 
 - `State/GuildAccessTests` (état seul) : profil `Installation` pour les trois états et pour `Fixture` ; `Hidden` et
   `Denied` inchangés dans une guilde installée sans le bot ; `ResolveChannel` d'un de ses salons ⇒ `MissingAccess`.
@@ -1175,27 +1196,36 @@ installée à sa création ») ; la puce « Une opération par portée optionnel
   (`ObjectDisposedException`) ; `GetGuildAsync` ⇒ `10004`, `GetGuildChannelsAsync` et `GetChannelAsync` ⇒ `50001`,
   `GetCurrentUserGuildsAsync` sans la guilde ; un vrai `GatewayClient` ne reçoit ni `GUILD_CREATE` ni rien d'un message
   seedé dans la guilde, et `READY` ne la liste pas (client connecté après le geste).
-- `Rest/Commands/GuildCommandRouteTests` : dans une guilde installée sans le bot, chacune des neuf routes répond comme
-  dans une guilde du bot (`[Parity]` de sa ligne) ; guilde `withBot: false` non installée ⇒ `50001` (test existant,
-  inchangé) ; après `guild.Member(discord.ApplicationId)` puis `guild.RemoveMember(discord.ApplicationId)` ⇒ `50001`,
-  et après un nouvel `InstallApplication()` la commande créée avant se relit avec le même `id`.
-  `Rest/Commands/CommandPermissionsRouteTests` et `Facade/SeedCommandPermissionsTests` : permissions posées par le seed
-  relues par les deux `GET` dans une guilde installée sans le bot ; `PUT` ⇒ `20001`.
+- `Rest/Commands/GuildCommandRouteTests` : dans une guilde installée sans le bot, chacune des huit routes qui lisent
+  l'état répond comme dans une guilde du bot (`[Parity]` de sa ligne) ; guilde `withBot: false` non installée ⇒ `50001`
+  (test existant, inchangé) ; après `guild.Member(discord.ApplicationId)` puis
+  `guild.RemoveMember(discord.ApplicationId)` ⇒ `50001`, et après un nouvel `InstallApplication()` la commande créée
+  avant se relit avec le même `id`.
+- `Rest/Commands/CommandPermissionsRouteTests` : `PUT …/permissions` ⇒ `20001` dans une guilde installée sans le bot,
+  comme partout.
+- `Facade/SeedCommandPermissionsTests` : permissions posées par `guild.SetCommandPermissions` relues par les deux `GET`
+  dans une guilde installée sans le bot ; un vrai `GatewayClient` n'y reçoit **aucun**
+  `APPLICATION_COMMAND_PERMISSIONS_UPDATE` (le fait `CommandPermissionsUpdated` est un fait de guilde, écarté par le
+  filtre d'adhésion), alors qu'il le reçoit pour la même commande dans une guilde du bot.
 - `Conformance/Rest/CommandsConformanceTests` : une lecture de commande de guilde dans une guilde installée sans le bot
   contre le contrat strict.
 
-**Parité** (`rest.md`, statuts inchangés) : note des neuf routes de commandes de guilde (« guilde où l'application est
-installée sans utilisateur bot, `guild.InstallApplication()`, amendement 04L : acceptée ; non installée ⇒ 403 `50001` ») ;
-`errors.md` `50001` (même précision). Skill `fake-interaction` : une ligne sur `InstallApplication()` à côté de
-`WithUserInstall()`. Si un commentaire de `Rest/Routes/Commands/CommandRoutes.cs` (« `50001` for one the bot is not in »)
-est hors du périmètre ouvert à la tâche, le signaler dans le rapport au lieu de le corriger.
+**Parité (partie A)**, statuts inchangés : dans `rest.md`, note des neuf routes de commandes de guilde (« guilde où
+l'application est installée sans utilisateur bot, `guild.InstallApplication()`, amendement 04L : acceptée ; non
+installée ⇒ 403 `50001` ; à confirmer (UR-135) » ; pour `PUT …/permissions` : « `20001` dans toute guilde ») ; dans
+`errors.md`, `50001` (même précision). La ligne `APPLICATION_COMMAND_PERMISSIONS_UPDATE` de `gateway.md` est tenue par le
+`gateway-implementer` : signaler dans le rapport la note à y poser (« aucun dispatch dans une guilde installée sans
+utilisateur bot, 04L ; à confirmer (UR-135) »). Skill `fake-rest-endpoint` : là où elle cite
+`Seed.Guild("Elsewhere", withBot: false)` pour une guilde hors du bot, ajouter que `guild.InstallApplication()` ouvre
+les seules routes de commandes de guilde.
 
 | Règle | Statut | Point |
 | --- | --- | --- |
-| forme de l'API (`InstallApplication()` sur `SeededGuild`, sans paramètre ni geste inverse, sans effet dans une guilde du bot) | décision à valider | point utilisateur de M2-13C |
-| commandes de guilde acceptées avec `applications.commands` seul | documenté (`application-commands.mdx`, « Authorizing Your Application ») ; codes exacts non observés | point utilisateur de M2-13C |
-| le reste d'une guilde installée sans le bot se voit comme une guilde sans le bot (`10004`, `50001`) | hypothèse, extrapolée d'UR-001 | point utilisateur de M2-13C |
-| l'installation finit quand le bot part ou est expulsé, même si elle l'a précédé ; les commandes de la guilde et leurs permissions restent au registre | hypothèse | point utilisateur de M2-13C |
+| forme de l'API (`InstallApplication()` sur `SeededGuild`, sans paramètre ni geste inverse, sans effet dans une guilde du bot) | décision à valider | UR-134 |
+| commandes de guilde acceptées avec `applications.commands` seul | documenté (`application-commands.mdx`, « Authorizing Your Application ») ; codes exacts non observés | UR-135 |
+| le reste d'une guilde installée sans le bot se voit comme une guilde sans le bot (`10004`, `50001`) | hypothèse, extrapolée d'UR-001 | UR-135 |
+| l'installation finit quand le bot part ou est expulsé, même si elle l'a précédé ; les commandes de la guilde et leurs permissions restent au registre | hypothèse | UR-135 |
+| aucun `APPLICATION_COMMAND_PERMISSIONS_UPDATE` dans une guilde installée sans le bot | hypothèse (docs muettes : `gateway-events.mdx` ne dit pas qui reçoit l'event) | UR-135 |
 
 ### Rôles
 
