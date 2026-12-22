@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -291,10 +292,10 @@ internal sealed class MessageResponse
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<MessageReactionResponse>? Reactions { get; init; }
 
-    /// <summary>Gets the nonce the client sent.</summary>
+    /// <summary>Gets the nonce the client sent, written with the JSON type it was sent with.</summary>
     [JsonPropertyName("nonce")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? Nonce { get; init; }
+    public NonceResponse? Nonce { get; init; }
 
     /// <summary>Gets the reply reference.</summary>
     [JsonPropertyName("message_reference")]
@@ -613,6 +614,33 @@ internal sealed class MinimalContentMessageResponse
     /// <summary>Gets the components, <c>[]</c> when none.</summary>
     [JsonPropertyName("components")]
     public required List<MessageComponentResponse> Components { get; init; }
+}
+
+/// <summary>A message <c>nonce</c> (<c>oneOf</c> an <c>int64</c> or a string in the spec), in the type the client sent.</summary>
+/// <param name="Text">The nonce as text.</param>
+/// <param name="IsNumber">Whether it is written as a JSON number.</param>
+[JsonConverter(typeof(NonceResponseConverter))]
+internal sealed record NonceResponse(string Text, bool IsNumber);
+
+/// <summary>Writes a <see cref="NonceResponse"/> as a JSON number or string.</summary>
+internal sealed class NonceResponseConverter : JsonConverter<NonceResponse>
+{
+    /// <inheritdoc />
+    public override NonceResponse Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        => throw new NotSupportedException("The fake only writes nonces.");
+
+    /// <inheritdoc />
+    public override void Write(Utf8JsonWriter writer, NonceResponse value, JsonSerializerOptions options)
+    {
+        if (value.IsNumber)
+        {
+            writer.WriteNumberValue(long.Parse(value.Text, CultureInfo.InvariantCulture));
+        }
+        else
+        {
+            writer.WriteStringValue(value.Text);
+        }
+    }
 }
 
 /// <summary>

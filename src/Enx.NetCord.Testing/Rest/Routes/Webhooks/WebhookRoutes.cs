@@ -77,7 +77,7 @@ internal static class WebhookRoutes
     {
         if (outcome.Refusal is { } refusal)
         {
-            return ToError(refusal, outcome.ComponentsRefusal);
+            return ToError(refusal, outcome.ComponentsRefusal, outcome.AttachmentIndex);
         }
 
         var message = outcome.Message ?? throw new InvalidOperationException("An accepted token route carries its message.");
@@ -87,9 +87,11 @@ internal static class WebhookRoutes
     /// <summary>Gets the catalog error of a refusal of a token-scoped route (statuses and codes: see <c>docs/parity/errors.md</c>).</summary>
     /// <param name="refusal">The refusal.</param>
     /// <param name="components">What the state refused of the components, for <see cref="InteractionWebhookRefusal.InvalidComponents"/>.</param>
+    /// <param name="attachmentIndex">The position of the unknown attachment, for <see cref="InteractionWebhookRefusal.UnknownAttachment"/>.</param>
     /// <returns>The error.</returns>
-    internal static DiscordError ToError(InteractionWebhookRefusal refusal, ComponentsRefusal? components = null) => refusal switch
+    internal static DiscordError ToError(InteractionWebhookRefusal refusal, ComponentsRefusal? components = null, int attachmentIndex = 0) => refusal switch
     {
+        InteractionWebhookRefusal.UnknownAttachment => DiscordError.AttachmentNotFound(attachmentIndex),
         InteractionWebhookRefusal.UnknownWebhook or InteractionWebhookRefusal.NotAcknowledged => DiscordError.UnknownWebhook(),
         InteractionWebhookRefusal.InvalidToken => DiscordError.InvalidWebhookToken(),
         InteractionWebhookRefusal.UnknownChannel => DiscordError.UnknownChannel(),

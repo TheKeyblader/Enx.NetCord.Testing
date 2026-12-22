@@ -165,12 +165,11 @@ public sealed class MessageStateTests
     }
 
     [Theory]
-    [InlineData(4, false)]
-    [InlineData(15, true)]
-    [InlineData(16, true)]
-    public void CreateMessage_FixtureInACategoryForumOrMedia_IsRefusedWithoutAChange(int kind, bool forumLike)
+    [InlineData(4)]
+    [InlineData(15)]
+    [InlineData(16)]
+    public void CreateMessage_FixtureInACategoryForumOrMedia_IsRefusedWithoutAChange(int kind)
     {
-        var expected = forumLike ? StateFailureKind.CannotSendInForumChannel : StateFailureKind.CannotSendInNonTextChannel;
         var state = NewState();
         var (guild, _, user) = Seed(state);
         var channel = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, (ChannelKind)kind, "subject")).Value;
@@ -179,7 +178,7 @@ public sealed class MessageStateTests
 
         var asFixture = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "hello"));
 
-        Assert.Equal(expected, asFixture.Failure.Kind);
+        Assert.Equal(StateFailureKind.CannotSendInNonTextChannel, asFixture.Failure.Kind);
         Assert.Empty(Drain(subscription));
         Assert.Null(state.FindChannel(channel.Id)?.LastMessageId);
     }

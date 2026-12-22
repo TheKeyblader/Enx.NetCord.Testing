@@ -177,6 +177,9 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
     internal MessageReferenceValue? Reference { get; set; }
     internal string? Nonce { get; set; }
 
+    // Whether the client sent the nonce as a JSON number: it is given back with the same type.
+    internal bool NumericNonce { get; set; }
+
     // The poll of a message created with one (never edited afterwards), and the message a forward copied: both fixed at creation.
     internal PollValue? Poll { get; set; }
     internal ForwardedMessageValue? Forwarded { get; set; }
@@ -208,6 +211,7 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
             Reference = Reference,
             ReferencedMessage = referenced,
             Nonce = Nonce,
+            NumericNonce = NumericNonce,
             Components = Components,
             Poll = Poll,
             Forwarded = Forwarded,

@@ -1,7 +1,10 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using Enx.NetCord.Testing.State;
 using NetCord;
+using NetCord.Gateway;
 using NetCord.Rest;
 using Xunit;
 using static Enx.NetCord.Testing.Tests.Rest.Messages.MessagesTestSupport;
@@ -458,8 +461,8 @@ public sealed class SendMessageTests
     [InlineData("""{"content":"hi","embeds":[5]}""", "embeds.0", "MODEL_TYPE_CONVERT")]
     [InlineData("""{"content":"hi","flags":"x"}""", "flags", "NUMBER_TYPE_COERCE")]
     [InlineData("""{"content":"hi","allowed_mentions":5}""", "allowed_mentions", "MODEL_TYPE_CONVERT")]
-    [InlineData("""{"content":"hi","allowed_mentions":{"parse":["bots"]}}""", "allowed_mentions.parse.0", "BASE_TYPE_CHOICES")]
-    [InlineData("""{"content":"hi","allowed_mentions":{"parse":["users"],"users":["1"]}}""", "allowed_mentions.users", "MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE")]
+    [InlineData("""{"content":"hi","allowed_mentions":{"parse":["bots"]}}""", "allowed_mentions.parse.0", "ENUM_TYPE_COERCE")]
+    [InlineData("""{"content":"hi","allowed_mentions":{"parse":["users"],"users":["1"]}}""", "allowed_mentions", "MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE")]
     [InlineData("""{"content":"hi","allowed_mentions":{"users":["abc"]}}""", "allowed_mentions.users.0", "NUMBER_TYPE_COERCE")]
     [InlineData("""{"content":"hi","message_reference":{}}""", "message_reference.message_id", "BASE_TYPE_REQUIRED")]
     [InlineData("""{"content":"hi","message_reference":{"message_id":"abc"}}""", "message_reference.message_id", "NUMBER_TYPE_COERCE")]
@@ -544,13 +547,14 @@ public sealed class SendMessageTests
     [Theory]
     [Parity("POST /channels/{channel_id}/messages")]
     [Parity("50035")]
-    [InlineData("""{"embeds":[{"url":"not a url"}]}""", "embeds.0.url", "URL_TYPE_INVALID_URL")]
+    [InlineData("""{"embeds":[{"url":"not a url"}]}""", "embeds.0.url", "URL_TYPE_INVALID_SCHEME")]
+    [InlineData("""{"embeds":[{"url":"https://"}]}""", "embeds.0.url", "URL_TYPE_INVALID_URL")]
     [InlineData("""{"embeds":[{"color":16777216}]}""", "embeds.0.color", "NUMBER_TYPE_MAX")]
     [InlineData("""{"embeds":[{"fields":[{"name":"n"}]}]}""", "embeds.0.fields.0.value", "BASE_TYPE_REQUIRED")]
     [InlineData("""{"embeds":[{"fields":[{"name":"","value":"v"}]}]}""", "embeds.0.fields.0.name", "BASE_TYPE_BAD_LENGTH")]
     [InlineData("""{"embeds":[{"footer":{"text":5}}]}""", "embeds.0.footer.text", "BASE_TYPE_BAD_TYPE")]
     [InlineData("""{"embeds":[{"author":"x"}]}""", "embeds.0.author", "MODEL_TYPE_CONVERT")]
-    [InlineData("""{"embeds":[{"image":{"url":"ftp://x/y.png"}}]}""", "embeds.0.image.url", "URL_TYPE_INVALID_URL")]
+    [InlineData("""{"embeds":[{"image":{"url":"ftp://x/y.png"}}]}""", "embeds.0.image.url", "URL_TYPE_INVALID_SCHEME")]
     public async Task SendRequest_InvalidEmbed_Returns50035AtTheNestedPath(string body, string path, string code)
     {
         await using var discord = FakeDiscord.Create();
@@ -560,6 +564,110 @@ public sealed class SendMessageTests
         var exception = await SendRawFailingAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", body);
 
         Assert.Equal(code, FieldErrors(exception, path.Split('.')).First().Code);
+    }
+
+    [Theory]
+    [Parity("POST /channels/{channel_id}/messages")]
+    [Parity("50035")]
+    // Observed on Discord for embeds.0.url = "x" (UR-011, step 1.e); the other rows are extrapolated.
+    [InlineData("""{"url":"x"}""", "url", "x", true)]
+    [InlineData("""{"url":"ftp://example.com/a"}""", "url", "ftp", false)]
+    [InlineData("""{"url":"attachment://a.png"}""", "url", "attachment", false)]
+    [InlineData("""{"url":"/a/b"}""", "url", "/a/b", true)]
+    [InlineData("""{"footer":{"text":"t","icon_url":"x"}}""", "footer.icon_url", "x", true)]
+    [InlineData("""{"author":{"name":"n","url":"mailto:a"}}""", "author.url", "mailto", true)]
+    [InlineData("""{"thumbnail":{"url":"data:x"}}""", "thumbnail.url", "data", true)]
+    public async Task SendRequest_EmbedUrlWithoutASupportedScheme_ReturnsTheSchemeErrorThenTheUrlError(
+        string embed, string field, string scheme, bool malformed)
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await SendRawFailingAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"embeds":[{{embed}}]}""");
+
+        var errors = FieldErrors(exception, ["embeds", "0", .. field.Split('.')]);
+        (string, string)[] expected =
+        [
+            ("URL_TYPE_INVALID_SCHEME", $"Scheme \"{scheme}\" is not supported. Scheme must be one of ('http', 'https')."),
+            .. malformed ? [("URL_TYPE_INVALID_URL", "Not a well formed URL.")] : Array.Empty<(string, string)>(),
+        ];
+        Assert.Equal(expected, errors.Select(e => (e.Code, e.Message)));
+    }
+
+    [Fact]
+    [Parity("POST /channels/{channel_id}/messages")]
+    [Parity("50035")]
+    public async Task SendRequest_UnknownParseValueAndExclusiveLists_ReturnTheMessagesObservedOnDiscord()
+    {
+        // Observed on Discord (UR-011, steps 1.c and 1.d); the roles variant of 1.c is extrapolated.
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        var unknown = await SendRawFailingAsync(
+            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", """{"content":"hi","allowed_mentions":{"parse":["bots"]}}""");
+        var exclusive = await SendRawFailingAsync(
+            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", """{"content":"hi","allowed_mentions":{"parse":["users","roles"],"users":["1"],"roles":["2"]}}""");
+
+        Assert.Equal("Value \"bots\" is not a valid enum value.", Assert.Single(FieldErrors(unknown, "allowed_mentions", "parse", "0")).Message);
+        Assert.Equal(
+            ["parse:[\"users\"] and users: [ids...] are mutually exclusive.", "parse:[\"roles\"] and roles: [ids...] are mutually exclusive."],
+            FieldErrors(exclusive, "allowed_mentions").Select(e => e.Message));
+    }
+
+    // The nonce keeps the JSON type it was sent with: observed on Discord for a number (UR-011, step 8), extrapolated for a string.
+    // NetCord reads both forms as a string.
+    [Theory]
+    [Parity("POST /channels/{channel_id}/messages")]
+    [Parity("GET /channels/{channel_id}/messages/{message_id}")]
+    [Parity("MESSAGE_CREATE")]
+    [InlineData("123", JsonValueKind.Number)]
+    [InlineData("\"123\"", JsonValueKind.String)]
+    [InlineData("9223372036854775807", JsonValueKind.Number)]
+    [InlineData("-5", JsonValueKind.Number)]
+    public async Task SendRequest_Nonce_IsReturnedInTheJsonTypeItWasSentWith(string nonce, JsonValueKind kind)
+    {
+        var text = nonce.Trim('"');
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+        using var gateway = await Tests.Gateway.DispatchTestSupport.IdentifyRawAsync(discord, GatewayIntents.GuildMessages);
+
+        using var created = await SendRawAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"content":"a","nonce":{{nonce}}}""");
+        var id = ulong.Parse(created.RootElement.GetProperty("id").GetString()!, CultureInfo.InvariantCulture);
+        using var read = await GetRawAsync(rest, $"/channels/{general.Id}/messages/{id}");
+        using var listed = await GetRawAsync(rest, $"/channels/{general.Id}/messages");
+        var dispatched = await Tests.Gateway.DispatchTestSupport.ReceiveDispatchAsync(gateway, "MESSAGE_CREATE");
+
+        foreach (var message in new[] { created.RootElement, read.RootElement, listed.RootElement[0], dispatched })
+        {
+            Assert.Equal(kind, message.GetProperty("nonce").ValueKind);
+            Assert.Equal(text, message.GetProperty("nonce").ToString());
+        }
+
+        Assert.Equal(text, (await rest.GetMessageAsync(general.Id, id, cancellationToken: Ct)).Nonce);
+    }
+
+    [Theory]
+    [Parity("POST /channels/{channel_id}/messages")]
+    [InlineData("123", "\"123\"", JsonValueKind.Number)]
+    [InlineData("\"123\"", "123", JsonValueKind.String)]
+    public async Task SendRequest_EnforcedNonceAsNumberThenString_ReturnsTheFirstMessage(string first, string second, JsonValueKind kind)
+    {
+        // Hypothesis: enforce_nonce compares the text of the nonce, whatever its JSON type.
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        using var created = await SendRawAsync(
+            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"content":"a","nonce":{{first}},"enforce_nonce":true}""");
+        using var repeated = await SendRawAsync(
+            rest, HttpMethod.Post, $"/channels/{general.Id}/messages", $$"""{"content":"b","nonce":{{second}},"enforce_nonce":true}""");
+
+        Assert.Equal(created.RootElement.GetProperty("id").GetString(), repeated.RootElement.GetProperty("id").GetString());
+        Assert.Equal(kind, repeated.RootElement.GetProperty("nonce").ValueKind);
+        Assert.Single(await rest.GetMessagesAsync(general.Id).ToListAsync(Ct));
     }
 
     [Fact]
