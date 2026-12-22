@@ -63,6 +63,7 @@ public sealed class PinMessageTests
     [Parity("PUT /channels/{channel_id}/messages/pins/{message_id}")]
     public async Task PinMessageAsync_AlreadyPinned_Returns204WithoutAnyChange()
     {
+        // UR-017 (observed 2026-12-06): pinning an already pinned message dispatches nothing.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -141,7 +142,7 @@ public sealed class PinMessageTests
     [Parity("30003")]
     public async Task PinMessageAsync_ChannelAlreadyHas250Pins_Returns30003AndChangesNothing()
     {
-        // UR-017 (observed 2026-12-06): the 251st pin is refused with a 400 and 30003.
+        // UR-017 (observed 2026-12-06): the 251st pin is refused with a 400, 30003 and this message (the docs add "for the channel").
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -158,6 +159,7 @@ public sealed class PinMessageTests
         var exception = await Assert.ThrowsAsync<RestException>(() => rest.PinMessageAsync(general.Id, extra, cancellationToken: Ct));
 
         AssertError(exception, HttpStatusCode.BadRequest, 30003);
+        Assert.Equal("Maximum number of pins reached (250)", exception.Error!.Message);
         Assert.False((await rest.GetMessageAsync(general.Id, extra, cancellationToken: Ct)).IsPinned);
         Assert.Empty(Drain(subscription));
     }
@@ -210,6 +212,7 @@ public sealed class PinMessageTests
     [Parity("50021")]
     public async Task PinMessageAsync_SystemMessage_Returns50021AndChangesNothing()
     {
+        // UR-017 (observed 2026-12-06): the system message of a pin (type 6) cannot be pinned, 400 50021.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -306,6 +309,51 @@ public sealed class PinMessageTests
         await rest.DeleteMessageAsync(general.Id, doomed, cancellationToken: Ct);
 
         Assert.Equal([kept], (await rest.GetChannelPinsAsync(general.Id, cancellationToken: Ct).ToListAsync(Ct)).Select(pin => pin.Message.Id));
+        Assert.Empty(Drain(subscription).OfType<ChannelPinsUpdated>());
+    }
+
+    [Theory]
+    [InlineData("delete", false)]
+    [InlineData("delete", true)]
+    [InlineData("bulk", false)]
+    [InlineData("bulk", true)]
+    [InlineData("ban", false)]
+    [InlineData("ban", true)]
+    [Parity("GET /channels/{channel_id}")]
+    [Parity("DELETE /channels/{channel_id}/messages/{message_id}")]
+    [Parity("POST /channels/{channel_id}/messages/bulk-delete")]
+    [Parity("PUT /guilds/{guild_id}/bans/{user_id}")]
+    public async Task DeletingTheNewestPinnedMessage_AnyRoute_RefreshesLastPinTimestampWithoutAChannelPinsUpdate(string route, bool olderPinRemains)
+    {
+        // Hypothesis (UR-143): Discord was only observed to dispatch the deletion. The key follows the pins that remain.
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        if (olderPinRemains)
+        {
+            general.Message("older", guild.Member("bob"), options: Pinned);
+        }
+
+        var doomed = general.Message("doomed", alice, options: Pinned);
+        var other = general.Message("chat", alice);
+        using var rest = discord.CreateRestClient();
+        using var subscription = discord.State.SubscribeGateway();
+
+        await (route switch
+        {
+            "delete" => rest.DeleteMessageAsync(general.Id, doomed, cancellationToken: Ct),
+            "bulk" => rest.DeleteMessagesAsync(general.Id, [doomed, other], cancellationToken: Ct),
+            _ => rest.BanGuildUserAsync(guild.Id, alice, 3600, cancellationToken: Ct),
+        });
+
+        using var channel = await GetRawAsync(rest, $"/channels/{general.Id}");
+        Assert.Equal(olderPinRemains, channel.RootElement.TryGetProperty("last_pin_timestamp", out var lastPin));
+        if (olderPinRemains)
+        {
+            Assert.Equal(Now, lastPin.GetDateTimeOffset());
+        }
+
         Assert.Empty(Drain(subscription).OfType<ChannelPinsUpdated>());
     }
 

@@ -118,15 +118,18 @@ internal sealed partial class FakeDiscordState
             }
 
             message.PinnedAt = null;
-            channel.LastPinTimestamp = channel.MessageIds
-                .Select(id => _messages[id].PinnedAt)
-                .Max();
+            RefreshLastPinTimestamp(channel);
 
             Publish(new ChannelPinsUpdated(NextChangeNumber(), channel.GuildId, channel.Id, channel.LastPinTimestamp));
             PublishMessageEdited(channel, message);
             return true;
         }
     }
+
+    // The most recent pin still in the channel, or null: call under the lock after a pin was removed or a message left the channel.
+    // Deleting a pinned message refreshes it too, without a ChannelPinsUpdated (what Discord then shows is not observed, UR-143).
+    private void RefreshLastPinTimestamp(ChannelEntity channel)
+        => channel.LastPinTimestamp = channel.MessageIds.Select(id => _messages[id].PinnedAt).Max();
 
     // The message as it is now, for a change of its pinned flag: call under the lock.
     private void PublishMessageEdited(ChannelEntity channel, MessageEntity message)

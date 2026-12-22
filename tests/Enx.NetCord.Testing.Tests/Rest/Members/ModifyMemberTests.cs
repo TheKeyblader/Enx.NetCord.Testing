@@ -298,12 +298,29 @@ public sealed class ModifyMemberTests
     [InlineData("""{"roles":["abc"]}""", "roles.0", "NUMBER_TYPE_COERCE")]
     [InlineData("""{"channel_id":"abc"}""", "channel_id", "NUMBER_TYPE_COERCE")]
     [InlineData("""{"flags":"x"}""", "flags", "NUMBER_TYPE_COERCE")]
-    [InlineData("""{"communication_disabled_until":"tomorrow"}""", "communication_disabled_until", "DATE_TIME_TYPE_PARSE")]
-    [InlineData("""{"communication_disabled_until":"12/25/2026"}""", "communication_disabled_until", "DATE_TIME_TYPE_PARSE")]
     [InlineData("""{"communication_disabled_until":12}""", "communication_disabled_until", "BASE_TYPE_BAD_TYPE")]
     [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
     [Parity("50035")]
     public async Task SendRequest_PatchWithInvalidField_Returns50035(string body, string path, string code)
+    {
+        await AssertPatchFieldErrorAsync(body, path, code);
+    }
+
+    [Theory]
+    [InlineData("tomorrow")]
+    [InlineData("12/25/2026")]
+    [Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
+    [Parity("50035")]
+    public async Task SendRequest_PatchWithUnreadableTimeout_Returns50035WithTheObservedCodeAndMessage(string value)
+    {
+        // UR-019 (observed 2026-12-10): a communication_disabled_until that is not ISO 8601.
+        var message = await AssertPatchFieldErrorAsync(
+            $$"""{"communication_disabled_until":"{{value}}"}""", "communication_disabled_until", "DATE_TIME_TYPE_PARSE");
+
+        Assert.Equal($"Could not parse {value}. Should be ISO8601.", message);
+    }
+
+    private static async Task<string> AssertPatchFieldErrorAsync(string body, string path, string code)
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -313,7 +330,9 @@ public sealed class ModifyMemberTests
         var exception = await Assert.ThrowsAsync<RestException>(
             () => rest.SendRequestAsync(HttpMethod.Patch, Json(body), $"/guilds/{guild.Id}/members/{alice}", cancellationToken: Ct));
 
-        Assert.Equal(code, Assert.Single(FieldErrors(exception, path.Split('.'))).Code);
+        var error = Assert.Single(FieldErrors(exception, path.Split('.')));
+        Assert.Equal(code, error.Code);
+        return error.Message;
     }
 
     [Fact]

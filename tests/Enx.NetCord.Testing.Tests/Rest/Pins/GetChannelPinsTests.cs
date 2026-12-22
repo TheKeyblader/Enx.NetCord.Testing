@@ -137,6 +137,7 @@ public sealed class GetChannelPinsTests
 
     [Fact]
     [Parity("GET /channels/{channel_id}/messages/pins")]
+    [Parity("50035")]
     public async Task GetChannelPinsAsync_UnreadableBefore_Fails50035WithTheObservedCodeAndMessage()
     {
         // UR-017 (observed 2026-12-06).
