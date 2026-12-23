@@ -379,9 +379,8 @@ public sealed class GatewayPrivacyTests
         {
             Assert.Equal(0, index);
             socket.Push(Wire.Hello());
-            _ = Task.Run(async () =>
+            socket.OnSent(1, () =>
             {
-                await socket.WaitForSentAsync(1, CancellationToken.None);
                 socket.Push(Wire.Ready("session-9", 1));
                 socket.Push(Wire.Dispatch(type, 2, data));
                 socket.Push(Wire.Dispatch("MESSAGE_CREATE", 3, $$"""{"id":"1","channel_id":"{{Ids.CH1}}","guild_id":"{{Ids.G1}}","content":"hi","author":{{User(Ids.Operator)}} }"""));

@@ -379,7 +379,10 @@ attentes (`GatewayRuntime.OnFail`).
 - La marque est prise **avant** le déclencheur (`GatewaySession.MarkOf`) ; sur une étape
   `Connect`, la fenêtre part du début de la connexion.
 - `CollectWindowAsync` ferme la fenêtre après `Quiet` (2 s) sans dispatch **de la portée**,
-  `Max` (15 s) au plus, ou dès qu'une connexion du handle se termine.
+  `Max` (15 s) au plus, ou dès qu'une connexion du handle se termine. Elle lit les closes et
+  l'horloge **avant** les frames : la fenêtre rendue contient tout ce qui était reçu quand elle a
+  été déclarée finie. De même, `HandleCapture.WaitUntilAsync` évalue sa condition une dernière
+  fois après l'échéance.
 - Portée (`DispatchEvaluator.InScope`) : `guild_id`, `channel_id`, ou `id` d'un event
   `CHANNEL_*` ou `GUILD_*`, parmi les `Ref` ; sans `Scope`, tout dispatch. Une frame `Dropped`
   n'est jamais dans la portée.
@@ -414,9 +417,18 @@ laissée ouverte ne perd rien.
 - **Heartbeat** : pendant un échange (`BeginExchange` … `EndExchange`), l'outil ne bat pas.
   Entre deux échanges, `HeartbeatLoopAsync` bat à 90 % de l'intervalle de `HELLO` et répond à
   un op 1 ; ces frames et leurs op 11 portent `auto: true` et n'entrent dans aucune attente.
-  `RawHeartbeat.Manual` ne bat jamais.
-- **Attente** (`GatewaySession.ExpectAsync`) : lit l'événement suivant, 10 s au plus (la durée
-  pour `Frame.Quiet`) ; rien reçu ⇒ `inconclusive`. `IsSkippable` saute, sans les comparer : les
+  `RawHeartbeat.Manual` ne bat jamais. La boucle est appelée directement par `Handle` : le
+  minuteur du premier battement existe avant que `HELLO` soit mis en file, et l'intervalle court
+  dès sa réception.
+- **Fenêtre d'une attente ou d'un relevé** (`RawWindow`) : les événements sont lus à mesure
+  jusqu'à la fin de la durée, puis seuls ceux déjà en file à ce moment-là le sont encore.
+  `RawGatewayConnection.NextAsync` rend un événement en file même à échéance passée : un lecteur
+  ordonnancé tard ne prend pas une frame reçue pour un silence, et un serveur bavard ne garde pas
+  la fenêtre ouverte.
+- **Fin de lecture** : la tâche de lecture appelle `IRawSocket.ReadingEnded()` quand elle ne lira
+  plus rien (close, échec, abandon) ; la vraie socket n'a rien à y faire, les tests s'en servent.
+- **Attente** (`GatewaySession.ExpectAsync`) : lit l'événement suivant de sa fenêtre, 10 s au plus
+  (la durée pour `Frame.Quiet`) ; rien reçu ⇒ `inconclusive`. `IsSkippable` saute, sans les comparer : les
   dispatchs (op 0) que l'attente ne nomme pas, sauf `READY` et `RESUMED` ; et **toute** frame
   `Dropped`, même pour `Frame.Op(0)`, qui n'en saute aucune autre. Un autre opcode ou un close
   n'est jamais sauté. Les frames sautées sont dans `skipped` et `observed_text`
@@ -460,6 +472,8 @@ laissée ouverte ne perd rien.
 - `GatewaySession.ConnectAsync` n'attend pas lui-même le créneau : une seconde attente
   doublerait le délai.
 - Une run en échec n'attend pas ; un échec pendant l'attente la termine.
+- Le délai attendu est arrondi à la milliseconde supérieure : `Task.Delay` tronque, un complément
+  plus court ne serait pas attendu et la boucle tournerait jusqu'à ce que l'horloge avance.
 - Entrée `gateway.wait` : cause `identify-spacing` (créneau) ou `identify-spacing-late`
   (complément, écrit à partir de 1 ms).
 - `plan` annonce 5,5 s par `IDENTIFY` après le premier d'un scénario ; l'attente du premier
@@ -572,9 +586,11 @@ nettoyage, avec sa propre numérotation. Le JSONL reste complet.
 
 `tests/Enx.NetCord.Testing.Probe.Tests/` (xUnit v3), hors ligne : aucun transport réel, aucune
 source de configuration. Appuis : `TestSupport.cs` (`ScriptedTransport`, `StubHandler`,
-`MemoryJournal`, `VirtualTime`, `ScriptedConsole`, `FakeSession`, IDs et jetons synthétiques),
-`GatewayTestSupport.cs` (`ScriptedWebSocketConnection`, `ScriptedGatewayClient`, qui passe par
-le vrai décorateur, `ScriptedRawSocket`, `VirtualTimeTask.CompleteRealAsync`), `GatewayFixture`,
+`MemoryJournal`, dont le `SharedTextWriter` se lit pendant que la run écrit, `VirtualTime`,
+`ScriptedConsole`, `FakeSession`, IDs et jetons synthétiques), `GatewayTestSupport.cs`
+(`ScriptedWebSocketConnection`, `ScriptedGatewayClient`, qui passe par le vrai décorateur,
+`ScriptedRawSocket`, `Delivery`, `VirtualTimeTask.CompleteRealAsync`, `ObservedTimeProvider`),
+`GatewayFixture`,
 `ScenarioHarness.cs` (la configuration se passe en paramètre : `Ids.ConfigurationWithOtherBot()` pour
 les scénarios qui exigent `Users:OtherBot`), `PlanReplica.cs`.
 
@@ -598,6 +614,18 @@ cohérent avec lui-même. Il ne sait pas répondre à une série (`Times`, `ForE
 | Budget, espacement, intents | `GatewayRunCommandTests`, `IdentifySpacingTests` |
 | Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests` |
 | Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023) |
+
+**Temps virtuel et fils.** Aucun test ne dépend du temps que met le pool à ordonnancer un fil :
+
+- un serveur scripté répond **dans** l'envoi du client (`OnSent(n, …)`), sans tâche intermédiaire ;
+- `Delivery` compte ce que le serveur a poussé et que le lecteur a fini de traiter ;
+  `GatewayFixture.RunAsync` n'avance l'horloge que si tous les transports sont au repos
+  (`ScriptedGatewayTransports.AtRest`) et si la condition `mayAdvance` du test tient ;
+- un horodatage se compare exactement quand l'horloge reste arrêtée jusqu'à ce que les faits
+  comparés soient au journal ;
+- un test qui avance l'horloge à la main attend d'abord que le minuteur visé existe
+  (`ObservedTimeProvider.Started`) : l'entrée `gateway.wait` le précède ;
+- `ScriptedRawSocket.WaitForSentAsync` échoue après 20 s réelles.
 
 Un test qui ne fait pas avancer l'horloge virtuelle porte un délai de garde (`Timeout`, 30 s au
 plus) ; les suites se lancent en Debug et en Release.
