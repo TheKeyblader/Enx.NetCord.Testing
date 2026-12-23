@@ -134,7 +134,10 @@ côté test).
 
 ## Écarts entre le code et l'ADR 0012
 
-Aucun écart de décision.
+Aucun écart de décision. Un choix de détail s'écarte des consignes de M3-10B sans toucher à l'amendement 12D : la note
+« sessions » du message des frames compte les `SessionId` distincts, et non les connexions. Une session reprise change
+de connexion, et deux sessions peuvent se suivre sur une même connexion (après un op 9) : compter les connexions
+proposerait un filtre inutile dans le premier cas et n'en proposerait aucun dans le second.
 
 ## Assertions sur `InteractionResult`
 
@@ -341,11 +344,13 @@ Ordre des contrôles :
 4. prédicat : appelé sur les seules candidates, une fois chacune, dans l'ordre ; son exception est propagée telle
    quelle.
 
-Un prédicat doit tolérer un `Data` nul : pour une frame d'un client (message sans `d`), **et pour un dispatch** dont un
-nom de propriété n'est pas un texte Unicode valide (surrogate isolé écrit `\ud800`, que seul `Gateway.Dispatch` peut
-introduire : la projection ne peut alors pas masquer le `d`). Il tient compte aussi du type JSON écrit par
-l'expéditeur : NetCord écrit les IDs de ses commandes (`guild_id` des op 4 et 8) en **nombres** (`GetUInt64()`), le
-fake en chaînes.
+Un prédicat doit tolérer un `Data` nul : pour une frame d'un client, message sans `d` **ou** avec un nom de propriété
+qui n'est pas un texte Unicode valide (surrogate isolé, `{"op":1,"\ud800":1}` : elle garde son opcode et reste
+candidate) ; et pour un **dispatch** dont le payload porte un tel nom, que seul `Gateway.Dispatch` peut introduire
+(la projection ne peut alors pas masquer le `d`). Il tient compte aussi du type JSON écrit par l'expéditeur : NetCord
+écrit les IDs de ses commandes (`guild_id` des op 4 et 8) en **nombres** (`GetUInt64()`), le fake en chaînes. Un
+`Data` non nul peut encore porter une chaîne dont les octets ne sont pas de l'UTF-8 (message brut d'un client) :
+`GetString()` et `GetRawText()` lèvent alors `InvalidOperationException`.
 
 | Cas | Exception (paramètre) | Message |
 | --- | --- | --- |
@@ -385,12 +390,15 @@ Puis, après une ligne vide :
 - **Section des autres** : « Other frames (`<k>`): », sans `d` ; absente pour les assertions `ShouldNot…`.
 - **Une ligne** : `*` (retenue) ou deux espaces ; `#rang` (à partir de 1 dans la suite examinée) ; `c<ConnectionNumber>` ;
   `->` vers le client, `<-` venant du client ; puis le libellé :
-  - dispatch : `<EVENT>`, ` s=<Sequence>` s'il est connu, ` (replay)` si `IsReplay` ;
+  - dispatch : `<EVENT>` (passé par `AssertionMessage.Shorten` : `Gateway.Dispatch` accepte tout nom, sauts de ligne
+    compris), ` s=<Sequence>` s'il est connu, ` (replay)` si `IsReplay` ;
   - autre opcode : `<Op>` ;
   - close : `close <code>`, suivi du libellé entre guillemets s'il n'est pas vide, passé par
     `AssertionMessage.Shorten(CloseDescription)` : celui d'un close du client est un texte libre ;
   - ni opcode ni close : `unreadable message` ;
-  - pour une candidate dont `Data` n'est pas nul : deux espaces, puis `AssertionMessage.Shorten(Data.GetRawText())`.
+  - pour une candidate dont `Data` n'est pas nul : deux espaces, puis `AssertionMessage.Shorten(Data.GetRawText())`,
+    ou `(unreadable data)` si `GetRawText()` lève `InvalidOperationException` (octets qui ne sont pas de l'UTF-8 dans
+    une chaîne : le lecteur JSON les accepte, seul le transcodage échoue).
 - **Plafonds** : 10 lignes par section, puis « … and `<n>` more ».
 - **Jeton** : le `d` écrit est celui de la projection publique, donc la valeur d'aucune propriété `token`. La garantie
   s'arrête là : `Sequence` et le libellé d'un close viennent de l'entrée interne, et un jeton qu'un client écrirait
@@ -417,7 +425,7 @@ Notes, chacune précédée d'une ligne vide, dans cet ordre :
 | Note | Quand | Texte |
 | --- | --- | --- |
 | rejeu | `ShouldHaveDispatchedOnce` avec plus d'une retenue, dont une au moins a `IsReplay` | « A frame marked (replay) was sent again by a RESUME: filter with f => !f.IsReplay to count each event once. » |
-| sessions | `ShouldHaveDispatchedOnce` avec plus d'une retenue, aucune en rejeu, sur plusieurs `ConnectionNumber` | « The matches were written to `<k>` connections: every session that receives an event gets its own frame; filter with f => f.SessionId == client.SessionId. » |
+| sessions | `ShouldHaveDispatchedOnce` avec plus d'une retenue, aucune en rejeu, sur plusieurs `SessionId` distincts (les nuls ne comptent pas) | « The matches were written to `<k>` sessions: every session that receives an event gets its own frame; filter with f => f.SessionId == client.SessionId. » |
 | aucune frame vers un client | `ShouldHaveDispatched` ou `…Once` sans retenue, quand la suite n'a aucune frame `ToClient` | « No frame was written to a client: a dispatch exists only for a connected session, and only for an event its intents allow. » |
 | photographie | toute assertion positive sans retenue | « The assertion reads this snapshot only: await discord.Gateway.FlushAsync() before taking it, so that what the test caused has been dispatched and handled; a handler that really suspends needs the test's own signal. » |
 
@@ -441,8 +449,10 @@ du journal (`Gateway/RecordedGatewayFrameTests`).
 - **Rejeu et sessions** : `…Once` échoue sur un dispatch rejoué ou écrit à deux sessions, réussit avec le filtre.
 - **Mauvais usage** : chaque cas du tableau, suite paresseuse non énumérée, `null`, prédicat qui lève, prédicat limité
   aux candidates ; liste prise avant `DisposeAsync`.
-- **Message** : phrase, prédicat, sections, marques, `(replay)`, closes, `unreadable message`, dispatch sans `Data`,
-  plafond, les quatre notes et leur absence pour `ShouldNot…`, aucun jeton.
+- **Message** : phrase, prédicat, sections, marques, `(replay)`, closes, `unreadable message`, `(unreadable data)`,
+  dispatch sans `Data`, nom d'event avec saut de ligne, plafond, les quatre notes et leur absence pour `ShouldNot…`,
+  aucun jeton. La note « sessions » est jugée sur deux sessions (deux connexions, puis une seule après
+  `InvalidateSession`) et absente pour une session reprise sur deux connexions.
 
 ## À implémenter
 

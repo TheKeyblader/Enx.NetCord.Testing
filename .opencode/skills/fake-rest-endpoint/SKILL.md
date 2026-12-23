@@ -669,16 +669,21 @@ Détail : [`interactions.md`](../../../docs/technical/interactions.md), « Route
 [Fact, Parity("POST /channels/{channel_id}/messages")]
 public async Task SendMessageAsync_ValidContent_CreatesMessageAndDispatchesMessageCreate()
 {
+    var ct = TestContext.Current.CancellationToken;
     await using var discord = FakeDiscord.Create();
     var channel = discord.Seed.Guild("Test").TextChannel("general");
-    var rest = discord.CreateRestClient();          // vrai NetCord.Rest.RestClient
+    using var rest = discord.CreateRestClient();     // vrai NetCord.Rest.RestClient
 
-    var message = await rest.SendMessageAsync(channel.Id, new() { Content = "hi" });
+    // Sans GatewayClient connecté, rien n'est dispatché, donc rien n'est enregistré.
+    using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages });
+    await client.StartAsync(cancellationToken: ct);
+    await discord.Gateway.WaitForReadyAsync(client, ct);
+
+    var message = await rest.SendMessageAsync(channel.Id, new() { Content = "hi" }, cancellationToken: ct);
 
     Assert.Equal("hi", message.Content);
-    Assert.Equal("hi", (await rest.GetMessageAsync(channel.Id, message.Id)).Content);
-    // With a connected GatewayClient only: nothing is dispatched, hence recorded, without one.
-    await discord.Gateway.FlushAsync(Ct);
+    Assert.Equal("hi", (await rest.GetMessageAsync(channel.Id, message.Id, cancellationToken: ct)).Content);
+    await discord.Gateway.FlushAsync(ct);
     discord.Recorded.GatewayFrames.ShouldHaveDispatchedOnce("MESSAGE_CREATE");
 }
 ```
