@@ -11,6 +11,9 @@ description: Conventions de tests du dépôt Enx.NetCord.Testing (xUnit v3, nomm
 - Requêtes REST du bot : préférer `discord.Recorded.ShouldHaveRequested…` / `ShouldNotHaveRequested`
   (ADR 0012) au LINQ sur `Recorded.Requests` ; elles valident le motif de route et listent le
   journal en cas d'échec.
+- Frames Gateway : `await discord.Gateway.FlushAsync(ct)`, puis lire `discord.Recorded.GatewayFrames` avec
+  `ShouldHaveDispatched…` / `ShouldHaveSent…` (`ShouldNotHave…`) ; voir `docs/technical/assertions.md`,
+  « Assertions sur les frames Gateway ».
 - Nommage : classe `<Sujet>Tests`, méthode `Method_Scenario_Expected`.
 - Un dossier par domaine (`Rest/Channels`, `Rest/Guilds`, `Gateway`, `Interactions`, `Services`, `Hosting`).
 - Attribut `[Parity("<clé de ligne>")]` (défini dans le projet de tests) sur chaque test qui

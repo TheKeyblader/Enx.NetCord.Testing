@@ -263,6 +263,29 @@ public sealed class RecordedGatewayFrameTests
         Assert.Equal(masked, Data(discord.Recorded.GatewayFrames[^1]).GetRawText());
     }
 
+    [Fact, Parity(Key)]
+    public async Task Data_TwoTokenPropertiesOfOneObject_MasksBothInBothDirections()
+    {
+        // NetCord never writes a name twice: a raw connection sends it, and a dispatch of the test receives it.
+        await using var discord = FakeDiscord.Create();
+        using var connection = await GatewayTestSupport.OpenAsync(discord);
+        await GatewayTestSupport.IdentifyAsync(connection, discord);
+        const string tokens = """{"token":"first-secret","tok\u0065n":"second-secret"}""";
+        const string masked = """{"token":"[redacted]","tok\u0065n":"[redacted]"}""";
+
+        discord.Gateway.Dispatch("BRAND_NEW_EVENT", tokens);
+        await GatewayTestSupport.SendTextAsync(connection, $$"""{"op":2,"d":{{tokens}}}""");
+
+        var frames = discord.Recorded.GatewayFrames;
+        var received = Assert.Single(frames, f => f.EventName == "BRAND_NEW_EVENT");
+        Assert.Equal(GatewayFrameDirection.ToClient, received.Direction);
+        Assert.Equal(masked, Data(received).GetRawText());
+        var sent = frames.Last(f => f.Direction == GatewayFrameDirection.FromClient && f.Opcode == GatewayOpcode.Identify);
+        Assert.Equal(masked, Data(sent).GetRawText());
+        AssertAbsent("first-secret", frames);
+        AssertAbsent("second-secret", frames);
+    }
+
     // ----- Replay and closes ----------------------------------------------------------------
 
     [Fact, Parity(Key)]

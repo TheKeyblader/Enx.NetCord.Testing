@@ -1,5 +1,4 @@
 using System.Globalization;
-using Enx.NetCord.Testing.Recording;
 using Enx.NetCord.Testing.Services;
 using Enx.NetCord.Testing.Tests.Interactions;
 using NetCord;

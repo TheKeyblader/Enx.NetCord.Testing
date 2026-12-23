@@ -1,4 +1,3 @@
-using Enx.NetCord.Testing.Recording;
 using Enx.NetCord.Testing.Services;
 using NetCord;
 using NetCord.Gateway;
