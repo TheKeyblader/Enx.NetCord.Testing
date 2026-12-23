@@ -447,6 +447,8 @@ jq 'select(.kind=="run.end") | .identify'
 Un réveil perdu (tester la condition puis lire la version pour s'endormir) bloque `dotnet test` (l'horloge virtuelle ne
 bouge pas) et coûte le délai (30 s) dans l'outil réel. Règles :
 
+- **Un délai recalculé dans une boucle s'arrondit à la milliseconde supérieure** : `Task.Delay` et `WaitAsync` tronquent,
+  et la boucle ne rendrait plus la main.
 - **Une attente sur une capture passe par `HandleCapture.WaitUntilAsync(condition, délai, jeton)`**, qui lit la version **avant** d'évaluer
   la condition. Jamais `while (!condition) await WaitForChangeAsync(capture.Version, …)`. `WaitForChangeAsync(version, …)` ne s'appelle
   qu'avec une version lue avant la lecture de l'état (`CollectWindowAsync`) ; le test d'architecture (`LiveSessionIsolationTests`) la limite à

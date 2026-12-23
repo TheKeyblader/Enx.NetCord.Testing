@@ -475,8 +475,8 @@ laissée ouverte ne perd rien.
   doublerait le délai.
 - Une run en échec n'attend pas ; un échec pendant l'attente la termine.
 - Le délai attendu est arrondi à la milliseconde supérieure : `Task.Delay` tronque, un complément
-  plus court ne serait pas attendu et la boucle tournerait jusqu'à ce que l'horloge avance. Sur
-  une horloge virtuelle, elle peut tourner sur le fil même qui l'avance : le `finally` de
+  plus court ne serait pas attendu et la boucle tournerait jusqu'à ce que l'horloge avance. Sans
+  cet arrondi, elle pourrait tourner sur le fil même qui l'avance : le `finally` de
   `DelayUnlessFailedAsync` attend `CancelAsync`, et la suite reste dans `Advance` si le pool a
   fini avant.
 - Entrée `gateway.wait` : cause `identify-spacing` (créneau) ou `identify-spacing-late`
