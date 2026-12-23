@@ -215,7 +215,10 @@ Pièges et conventions de test :
 - **Ce qui a transité** (ordre, opcodes, events, `d`, closes, rejeu, session) : `discord.Recorded.GatewayFrames`, la
   projection publique du journal (`gateway.md`, « Projection publique »), utilisable avec le vrai client et sans connexion
   brute, après `FlushAsync`. Tout `token` y est masqué, et NetCord écrit les IDs de ses commandes en nombres
-  (`Data.guild_id` d'un op 8 : `GetUInt64`, pas `GetString`). Pour `s`, les octets bruts (`Json`, `ReadPayload()` :
+  (`Data.guild_id` d'un op 8 : `GetUInt64`, pas `GetString`). Pour affirmer qu'un event est parti ou que le bot a envoyé
+  une commande, préférer au LINQ `frames.ShouldHaveDispatched…("MESSAGE_CREATE")` et
+  `frames.ShouldHaveSent…(GatewayOpcode.RequestGuildUsers)`, après `FlushAsync` elles aussi
+  ([`assertions.md`](../../../docs/technical/assertions.md), « Assertions sur les frames Gateway »). Pour `s`, les octets bruts (`Json`, `ReadPayload()` :
   l'enveloppe entière) ou le libellé d'un close, lire le journal interne, `discord.GatewayServer.Frames.Snapshot()`. Toute
   frame du fake y entre par `EnqueueUnderLock` : n'écris jamais dans la file autrement. Un rejeu passe `replay: true`.
 - **Seed et compteurs** : depuis M3-03A, les gestes du seed sur les messages (message, pin, réaction)
