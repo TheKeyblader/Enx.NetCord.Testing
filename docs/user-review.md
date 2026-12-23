@@ -1797,8 +1797,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Décision** : deux options sur `SeededMessageOptions`, `ReplyTo` (ID du message cité) et
   `MentionRepliedUser` (vrai par défaut) ; une cible inconnue, supprimée, éphémère ou d'un autre
   salon lève `InvalidOperationException` au lieu de créer un message sans référence ; ni transfert
-  ni `fail_if_not_exists: false`. Limite : un `EditMessage` rend le ping à une réponse créée sans lui
-  (M3-04D).
+  ni `fail_if_not_exists: false`. La limite « un `EditMessage` rend le ping à une réponse créée sans
+  lui » est levée par M3-04D (UR-159).
 - **Alternatives rejetées** : un geste `channel.Reply(...)` ; `MessageReferenceProperties` de NetCord.
 - **Réponse** : validé par l'utilisateur le 2026-12-22, tel quel. Tâches : M1-ADR-04M-ACC (04M « Accepté »), M1-06E (implémentation).
 
@@ -1959,6 +1959,33 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Concerne** : `ShouldHaveDispatched`, `ShouldNotHaveDispatched`
 - **Hypothèse / décision** : `"MessageCreate"` est refusé (`ArgumentException`), mais `"MESSAGE_CRAETE"` passe et fait réussir `ShouldNotHaveDispatched`. Aucune liste d'events n'est tenue : pas de spec qui les énumère, et `Gateway.Dispatch` accepte tout nom. Même limite qu'un ID bien formé mais faux dans un motif de route.
 - **Si différent** : générer une liste des events documentés et refuser un nom inconnu, au prix d'une synchro à chaque nouvel event Discord.
+- **Réponse** : _(à remplir)_
+
+### UR-159 — Ping d'une réponse après édition du message (`test-manuel`)
+
+- **Statut** : Ouvert
+- **Origine** : M3-04D (`c58c0e8`, `43c83de`)
+- **Concerne** : `rest.md` `PATCH /channels/{channel_id}/messages/{message_id}`, `PATCH …/messages/@original` ; `interactions.md` `callback:7` ; `gateway.md` `MESSAGE_UPDATE` ; tests `ReplyMessageTests.ModifyMessageAsync_ContentOfAReply*`, `ModifyMessageAsync_AfterAnEditThatChangedThePing_*`, `ReplyEditStateTests`, `SeedReplyTests.EditOfASeededReply_*`, `SeedReplyGatewayTests.EditMessage_ReplyWhoseTargetWasDeleted_*`, `ReplyUpdateMentionsTests`
+- **Hypothèse / décision** : une réponse garde l'auteur cité et le ping demandé à sa création. Une édition du `content` sans `allowed_mentions` laisse l'auteur dans `mentions` si la création le notifiait, cible présente ou supprimée (« selon la création »). Avec `allowed_mentions`, son `replied_user` décide seul. Sans `content`, les mentions ne bougent pas. Lecture contraire de `message.mdx` : une édition sans `allowed_mentions` applique les défauts, et `replied_user` « defaults to false », donc elle ne mentionnerait **jamais** l'auteur cité. Non retenue, avec une confiance faible : la phrase d'« Edit Message » porte sur l'analyse du contenu, et l'auteur cité vient de `message_reference`.
+- **Procédure** : G1, `$CH1`, un humain `$U` ; le bot journalise les `MESSAGE_UPDATE`. Envoyer les corps REST exactement comme écrits (pas `ReplyAsync` de NetCord, qui ajoute `allowed_mentions` ; sonde : `KeepAllowedMentions`). Noter `mentions` après chaque appel.
+  1. Création avec ping : `$U` poste `$Q1` ; le bot répond `$R1` **sans** champ `allowed_mentions`.
+  2. Création sans ping : `$U` poste `$Q2` ; le bot répond `$R2` avec `{"parse":["users"],"replied_user":false}`.
+  3. Cibles présentes : `PATCH $R1` puis `PATCH $R2` `{"content":"a"}`.
+  4. Supprimer `$Q1` et `$Q2`, puis `PATCH $R1` et `$R2` `{"content":"b"}`.
+  5. `PATCH $R2` `{"content":"c","allowed_mentions":{"parse":[],"replied_user":true}}`, puis `{"content":"d"}`. `PATCH $R1` `{"content":"c","allowed_mentions":{"parse":[]}}`, puis `{"content":"d"}`.
+  6. Refaire 5 sur deux réponses neuves, avec et sans ping, dont la cible existe encore.
+  7. Deux réponses neuves à bouton, `$R3` avec ping et `$R4` sans ; supprimer les cibles ; cliquer ; répondre par le callback 7 `{"content":"x"}`.
+  8. Réponse neuve à bouton `$R5` : `PATCH` `{"content":"<@$U> @everyone","allowed_mentions":{"parse":[]}}` ; cliquer ; répondre par le callback 7 avec les seuls `components`.
+- **Résultat attendu** : 1 ⇒ `[$U]` ; 2 ⇒ `[]`. Étapes 3 et 4, une des trois issues :
+
+  | Issue | `$R1` (créée avec ping) | `$R2` (créée sans ping) |
+  | --- | --- | --- |
+  | jamais | `[]` | `[]` |
+  | toujours | `[$U]` | `[$U]` |
+  | selon la création (fake) | `[$U]` | `[]` |
+
+  5 et 6 ⇒ `$R2` : `[$U]` puis `[]` ; `$R1` : `[]` puis `[$U]`. 7 ⇒ `$R3` `[$U]`, `$R4` `[]`. 8 ⇒ `mentions` `[]` et `mention_everyone` faux. Chaque `MESSAGE_UPDATE` porte les mêmes `mentions` que la réponse REST.
+- **Si différent** : 1 ⇒ `[]` : la création du fake est à corriger. « Jamais » : ne plus passer l'auteur cité quand `allowed_mentions` est absent. « Toujours » : le passer dans tous les cas. Résultat différent entre 3 et 4 : exiger que la cible existe. La dernière édition explicite fait foi en 5-6 : rendre `PingsRepliedAuthor` modifiable. 7 diffère du `PATCH` : séparer la règle du callback 7. 8 recalcule : reconstruire aussi sans `content`.
 - **Réponse** : _(à remplir)_
 
 ## Traités
