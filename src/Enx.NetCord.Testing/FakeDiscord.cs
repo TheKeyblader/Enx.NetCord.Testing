@@ -42,7 +42,7 @@ public sealed class FakeDiscord : IAsyncDisposable
         Token = token;
         Seed = new DiscordSeed(this);
         Rest = new FakeDiscordRest(context.Interceptions);
-        Recorded = new DiscordRecording(this, journal, context.Routes);
+        Recorded = new DiscordRecording(this, journal, context.Routes, gateway.Frames);
         Interactions = new FakeDiscordInteractions(this);
         Gateway = new FakeDiscordGateway(gateway, token);
     }

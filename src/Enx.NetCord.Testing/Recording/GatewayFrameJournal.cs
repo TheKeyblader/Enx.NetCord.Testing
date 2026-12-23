@@ -1,8 +1,9 @@
 namespace Enx.NetCord.Testing.Recording;
 
 /// <summary>
-/// The journal of the Gateway frames of one fake, both directions, closes included (ADR 0009, § 10). Internal: its public projection and its
-/// assertions come with M3-10. Distinct from the REST journal.
+/// The journal of the Gateway frames of one fake, both directions, closes included (ADR 0009, § 10). Internal: the public
+/// <c>Recorded.GatewayFrames</c> projection (<see cref="DiscordRecording"/>) is built from <see cref="SnapshotFrom"/>. Distinct from the REST
+/// journal.
 /// </summary>
 /// <remarks>
 /// Leaf lock: nothing else is taken, awaited or called under it. A writer holds the Gateway lock, so the order of the entries is the order of
@@ -30,6 +31,17 @@ internal sealed class GatewayFrameJournal
         lock (_gate)
         {
             return [.. _entries];
+        }
+    }
+
+    /// <summary>Returns the frames recorded from a position on, in order.</summary>
+    /// <param name="start">The number of frames already seen.</param>
+    /// <returns>A copy of the tail of the list (empty when nothing is new); the entries are immutable.</returns>
+    public IReadOnlyList<GatewayFrameEntry> SnapshotFrom(int start)
+    {
+        lock (_gate)
+        {
+            return start >= _entries.Count ? [] : _entries.GetRange(start, _entries.Count - start);
         }
     }
 }

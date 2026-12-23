@@ -1,6 +1,5 @@
 using System.Globalization;
 using Enx.NetCord.Testing;
-using Enx.NetCord.Testing.Recording;
 using NetCord;
 using NetCord.Services;
 using Xunit;

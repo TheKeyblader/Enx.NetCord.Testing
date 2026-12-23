@@ -212,10 +212,15 @@ Pièges et conventions de test :
   `FlushAsync`** tant qu'une connexion brute a des frames non lues : la barrière la compte comme occupée et
   attendrait jusqu'à l'annulation. Le comportement côté NetCord (handler, cache) se teste, lui, avec le vrai
   client.
-- **Ce qui a transité** (ordre, opcodes, `s`, closes, rejeu) : `discord.GatewayServer.Frames.Snapshot()`, le
-  journal interne des frames (`gateway.md`, « Journal des frames »), utilisable avec le vrai client et sans
-  connexion brute ; `ReadPayload()` rend l'enveloppe entière (`d` compris). Toute frame du fake y entre par
-  `EnqueueUnderLock` : n'écris jamais dans la file autrement. Un rejeu passe `replay: true`.
+- **Ce qui a transité** (ordre, opcodes, events, `d`, closes, rejeu, session) : `discord.Recorded.GatewayFrames`, la
+  projection publique du journal (`gateway.md`, « Projection publique »), utilisable avec le vrai client et sans connexion
+  brute, après `FlushAsync`. Tout `token` y est masqué, et NetCord écrit les IDs de ses commandes en nombres
+  (`Data.guild_id` d'un op 8 : `GetUInt64`, pas `GetString`). Pour affirmer qu'un event est parti ou que le bot a envoyé
+  une commande, préférer au LINQ `frames.ShouldHaveDispatched…("MESSAGE_CREATE")` et
+  `frames.ShouldHaveSent…(GatewayOpcode.RequestGuildUsers)`, après `FlushAsync` elles aussi
+  ([`assertions.md`](../../../docs/technical/assertions.md), « Assertions sur les frames Gateway »). Pour `s`, les octets bruts (`Json`, `ReadPayload()` :
+  l'enveloppe entière) ou le libellé d'un close, lire le journal interne, `discord.GatewayServer.Frames.Snapshot()`. Toute
+  frame du fake y entre par `EnqueueUnderLock` : n'écris jamais dans la file autrement. Un rejeu passe `replay: true`.
 - **Seed et compteurs** : depuis M3-03A, les gestes du seed sur les messages (message, pin, réaction)
   produisent des dispatchs ; depuis M3-03B, ceux sur les membres, rôles et bans aussi (`guild.Member`,
   `guild.Role`, `guild.Ban`, `guild.RemoveMember`) ; un test qui compte `SequenceNumber` en tient compte (cf.

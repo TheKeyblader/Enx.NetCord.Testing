@@ -2,19 +2,9 @@ using System.Text.Json;
 
 namespace Enx.NetCord.Testing.Recording;
 
-/// <summary>The side a Gateway frame comes from.</summary>
-internal enum GatewayFrameDirection
-{
-    /// <summary>Sent by the client, received by the fake.</summary>
-    FromClient,
-
-    /// <summary>Sent by the fake: written to the queue of the connection, whether or not the client has read it.</summary>
-    ToClient,
-}
-
 /// <summary>
 /// One frame of the Gateway journal (ADR 0009, § 10): a complete message or a close, in either direction. Immutable, and detached from the
-/// state, the session and the connection.
+/// state, the session and the connection. Its public projection is <see cref="RecordedGatewayFrame"/>.
 /// </summary>
 internal sealed class GatewayFrameEntry
 {

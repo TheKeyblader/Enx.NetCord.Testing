@@ -4,7 +4,10 @@ using Enx.NetCord.Testing.Rest;
 
 namespace Enx.NetCord.Testing.Recording;
 
-/// <summary>Masks the bot token of a client message before it reaches the Gateway journal.</summary>
+/// <summary>
+/// Masks the tokens of a Gateway message: in what a client sent, before it reaches the journal; in both directions, when the journal is projected
+/// (<see cref="RecordedGatewayFrame"/>), where the token may also be that of an interaction or of a voice server.
+/// </summary>
 internal static class GatewayFrameRedaction
 {
     private static readonly byte[] MaskJson = [.. "\""u8, .. System.Text.Encoding.UTF8.GetBytes(RestRedaction.Mask), .. "\""u8];
