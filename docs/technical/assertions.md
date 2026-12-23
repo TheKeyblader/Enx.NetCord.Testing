@@ -134,10 +134,7 @@ côté test).
 
 ## Écarts entre le code et l'ADR 0012
 
-Aucun écart de décision. Un choix de détail s'écarte des consignes de M3-10B sans toucher à l'amendement 12D : la note
-« sessions » du message des frames compte les `SessionId` distincts, et non les connexions. Une session reprise change
-de connexion, et deux sessions peuvent se suivre sur une même connexion (après un op 9) : compter les connexions
-proposerait un filtre inutile dans le premier cas et n'en proposerait aucun dans le second.
+Aucun écart de décision.
 
 ## Assertions sur `InteractionResult`
 
@@ -430,6 +427,10 @@ Notes, chacune précédée d'une ligne vide, dans cet ordre :
 | photographie | toute assertion positive sans retenue | « The assertion reads this snapshot only: await discord.Gateway.FlushAsync() before taking it, so that what the test caused has been dispatched and handled; a handler that really suspends needs the test's own signal. » |
 
 Jamais de note « photographie » pour une assertion `ShouldNot…`.
+
+La note « sessions » compte les `SessionId`, pas les connexions : une session reprise change de connexion, et deux
+sessions peuvent se suivre sur une même connexion (après un op 9). Compter les connexions proposerait un filtre inutile
+dans le premier cas et n'en proposerait aucun dans le second.
 
 ### Tests des assertions sur les frames
 
