@@ -11,7 +11,8 @@ namespace Enx.NetCord.Testing.Tests.Rest.Messages;
 /// <summary>
 /// M3-04C: an application without <c>MESSAGE_CONTENT</c> never reads a reply to one of its interaction responses through the ping
 /// (<c>you-might-not-need-a-privileged-intent.mdx</c>, « Replies to your app's messages »), whatever becomes of the response. The REST side;
-/// the fact kept by the state is in <c>State/InteractionResponseReplyStateTests</c>.
+/// the fact kept by the state is in <c>State/InteractionResponseReplyStateTests</c>, and what a session receives is in
+/// <c>Gateway/MessageContentTests</c>.
 /// </summary>
 public sealed class InteractionResponseReplyContentTests
 {

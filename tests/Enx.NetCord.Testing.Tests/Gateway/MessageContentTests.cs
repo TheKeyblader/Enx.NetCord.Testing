@@ -212,12 +212,7 @@ public sealed class MessageContentTests
         var (client, created, _) = await StartAsync(discord, Without);
         using var owned = client;
 
-        Create(discord, new CreateMessageInput(
-            general.Id,
-            alice,
-            "answer",
-            AllowedMentions: new AllowedMentionsValue(true, true, true, [], [], RepliedUser: pings),
-            Reference: new MessageReferenceInput(mine, null, true)));
+        general.Message("answer", alice, options: new() { ReplyTo = mine, MentionRepliedUser = pings });
         await discord.Gateway.FlushAsync(Ct);
 
         var message = Assert.Single(created);
@@ -237,11 +232,11 @@ public sealed class MessageContentTests
             i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct), cancellationToken: Ct);
         var (client, created, _) = await StartAsync(discord, Without);
         using var owned = client;
-        var reference = new MessageReferenceInput(response.Response!.Id, null, true);
+        var reply = new SeededMessageOptions { ReplyTo = response.Response!.Id };
         var named = $"thanks <@{discord.ApplicationId}>";
 
-        Create(discord, new CreateMessageInput(general.Id, alice, "thanks", Reference: reference));
-        Create(discord, new CreateMessageInput(general.Id, alice, named, Reference: reference));
+        general.Message("thanks", alice, options: reply);
+        general.Message(named, alice, options: reply);
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal([string.Empty, named], created.Select(m => m.Content));
@@ -261,7 +256,7 @@ public sealed class MessageContentTests
         var (client, created, updated) = await StartAsync(discord, Without);
         using var owned = client;
 
-        var reply = Create(discord, new CreateMessageInput(general.Id, alice, "thanks", Reference: new MessageReferenceInput(mine, null, true)));
+        var reply = general.Message("thanks", alice, options: new() { ReplyTo = mine });
         await client.Rest.DeleteMessageAsync(general.Id, mine, cancellationToken: Ct);
         await client.Rest.PinMessageAsync(general.Id, reply, cancellationToken: Ct);
         await client.Rest.ModifyMessageAsync(general.Id, reply, o => o.Flags = MessageFlags.SuppressEmbeds, cancellationToken: Ct);
@@ -292,7 +287,7 @@ public sealed class MessageContentTests
         using var ownedFull = full;
         var content = named ? $"thanks <@{discord.ApplicationId}>" : "thanks";
 
-        var reply = Create(discord, new CreateMessageInput(general.Id, alice, content, Reference: new MessageReferenceInput(mine, null, true)));
+        var reply = general.Message(content, alice, options: new() { ReplyTo = mine });
         await client.Rest.SendMessageAsync(
             general.Id, new MessageProperties { Content = "re", MessageReference = MessageReferenceProperties.Reply(reply) }, cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);
