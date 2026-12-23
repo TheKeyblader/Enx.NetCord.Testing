@@ -1,11 +1,12 @@
+using Enx.NetCord.Testing.Recording;
 using Enx.NetCord.Testing.Rest;
 
 namespace Enx.NetCord.Testing;
 
 /// <summary>Provides read-only observations from one fake.</summary>
 /// <remarks>
-/// The journal is neither a source of state nor a Gateway barrier: it only reports what already happened.
-/// It is never reset, so a test may keep a snapshot taken before an action and compare it afterwards.
+/// The journals, REST and Gateway, are neither a source of state nor a Gateway barrier: they only report what already happened.
+/// They are never reset, so a test may keep a snapshot taken before an action and compare it afterwards.
 /// </remarks>
 public sealed class DiscordRecording
 {
@@ -20,10 +21,15 @@ public sealed class DiscordRecording
     // very instances of Requests (ADR 0012, "Identité").
     private readonly Dictionary<RestAttempt, RecordedRestRequest> _attached = new(ReferenceEqualityComparer.Instance);
 
-    internal DiscordRecording(FakeDiscord discord, RestJournal journal, RouteTable routes)
+    // Same rule for the Gateway: a frame never changes once recorded.
+    private readonly GatewayFrameJournal _frames;
+    private readonly List<RecordedGatewayFrame> _projectedFrames = [];
+
+    internal DiscordRecording(FakeDiscord discord, RestJournal journal, RouteTable routes, GatewayFrameJournal frames)
     {
         _discord = discord;
         _journal = journal;
+        _frames = frames;
         Routes = routes;
     }
 
@@ -50,6 +56,40 @@ public sealed class DiscordRecording
             {
                 CatchUpUnderLock();
                 return [.. _projected];
+            }
+        }
+    }
+
+    /// <summary>Gets a detached snapshot of the Gateway frames, in the order the fake processed them: both directions, closes included.</summary>
+    /// <remarks>
+    /// <para>
+    /// Await <see cref="FakeDiscordGateway.FlushAsync"/> before reading: this property waits for nothing. Each read returns a new list, so a snapshot
+    /// taken earlier never changes; the records themselves are immutable and shared between snapshots. It may be read from a gateway handler.
+    /// </para>
+    /// <para>
+    /// These are frames, not events received. A frame to a client is listed once the fake has written it, whether or not the client has read it. An
+    /// event delivered to several sessions is one frame per session (<see cref="RecordedGatewayFrame.SessionId"/>), and a dispatch replayed when a
+    /// client resumes its session is a frame of its own (<see cref="RecordedGatewayFrame.IsReplay"/>). Nothing is dispatched, hence listed, without
+    /// a connected client, nor for an event its intents exclude. A client that aborts or disposes its connection sends no close: neither adds a frame.
+    /// </para>
+    /// <para>The value of every <c>token</c> property is masked, in both directions.</para>
+    /// </remarks>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    public IReadOnlyList<RecordedGatewayFrame> GatewayFrames
+    {
+        get
+        {
+            _discord.ThrowIfDisposed();
+
+            // Under this lock, only the leaf lock of the journal is taken, never the Gateway's: a reader does not wait for the Gateway.
+            lock (_gate)
+            {
+                foreach (var entry in _frames.SnapshotFrom(_projectedFrames.Count))
+                {
+                    _projectedFrames.Add(RecordedGatewayFrame.From(entry));
+                }
+
+                return [.. _projectedFrames];
             }
         }
     }

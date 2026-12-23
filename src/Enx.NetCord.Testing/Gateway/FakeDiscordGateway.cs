@@ -246,6 +246,10 @@ public sealed class FakeDiscordGateway
     /// lost or the call throws. Synchronous, without barrier: await <see cref="FlushAsync"/> before asserting. It may be called from a gateway
     /// handler.
     /// </para>
+    /// <para>
+    /// In <see cref="DiscordRecording.GatewayFrames"/>, the value of every <c>token</c> property of the payload is masked; the client receives it
+    /// intact.
+    /// </para>
     /// </remarks>
     /// <param name="eventName">The exact name of the event, such as <c>WEBHOOKS_UPDATE</c>. <c>READY</c> and <c>RESUMED</c> belong to the handshake.</param>
     /// <param name="dataJson">The JSON object of the event, its <c>d</c>.</param>
