@@ -860,6 +860,7 @@ internal sealed partial class FakeDiscordState
         if (data.ChangeContent)
         {
             message.Content = data.Content ?? string.Empty;
+            RebuildEditedMentions(message, channel.GuildId, data.AllowedMentions);
         }
 
         RetainAttachments(message, data.RetainedAttachments);
@@ -877,7 +878,6 @@ internal sealed partial class FakeDiscordState
         }
 
         message.Flags = EditedFlags(message, data.Flags);
-        RebuildEditedMentions(message, channel.GuildId, data.AllowedMentions);
         message.EditedTimestamp = now;
         var snapshot = Snapshot(message, channel.GuildId);
         Publish(new MessageEdited(NextChangeNumber(), snapshot, _users[message.AuthorId].ToSnapshot(), AuthorMemberOf(channel, message.AuthorId)));

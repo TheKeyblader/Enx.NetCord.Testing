@@ -379,10 +379,11 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Applies a partial edit. Like Discord, any edit counts: <c>edited_timestamp</c> is set and a change is committed even when
-    /// nothing differs. An edit of the content rebuilds the mentions (<see cref="RebuildEditedMentions"/>). Only the author edits the content, embeds and attachments (<see cref="StateFailureKind.CannotEditOtherAuthor"/>);
-    /// another user may only change the flags (the <c>MANAGE_MESSAGES</c> permission is not computed yet). An edit that asks to keep an
-    /// attachment the message does not have fails with <see cref="StateFailureKind.UnknownAttachment"/>, and one that would leave the
-    /// message without content, embed, attachment or component with <see cref="StateFailureKind.EmptyMessage"/>, before anything is written.
+    /// nothing differs. An edit of the content rebuilds the mentions (<see cref="RebuildEditedMentions"/>). Only the author edits the
+    /// content, embeds and attachments (<see cref="StateFailureKind.CannotEditOtherAuthor"/>); another user may only change the flags (the
+    /// <c>MANAGE_MESSAGES</c> permission is not computed yet). An edit that asks to keep an attachment the message does not have fails with
+    /// <see cref="StateFailureKind.UnknownAttachment"/>, and one that would leave the message without content, embed, attachment or component
+    /// with <see cref="StateFailureKind.EmptyMessage"/>, before anything is written.
     /// <see cref="EditMessageInput.Components"/> replaces the stored components when set (an edit that sends them is an author-only edit).
     /// </summary>
     internal StateResult<MessageSnapshot> EditMessage(StateCaller caller, EditMessageInput input)

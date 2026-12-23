@@ -1,8 +1,8 @@
 using Enx.NetCord.Testing.State;
 using NetCord;
 using NetCord.Gateway;
-using NetCord.Rest;
 using Xunit;
+using static Enx.NetCord.Testing.Tests.State.InteractionReplyTestSupport;
 using MessageSnapshot = Enx.NetCord.Testing.State.MessageSnapshot;
 
 namespace Enx.NetCord.Testing.Tests.State;
@@ -14,22 +14,6 @@ namespace Enx.NetCord.Testing.Tests.State;
 public sealed class InteractionResponseReplyStateTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    /// <summary>The bot answers a slash command, publicly or not, then sends a public followup.</summary>
-    internal static async Task<(ulong Response, ulong Followup)> RespondAsync(
-        FakeDiscord discord, ulong channelId, ulong userId, MessageFlags flags = default)
-    {
-        ulong followup = 0;
-        var result = await discord.Interactions.SlashCommand("ping", userId, channelId).ExecuteAsync(
-            async i =>
-            {
-                await i.SendResponseAsync(
-                    InteractionCallback.Message(new InteractionMessageProperties { Content = "pong", Flags = flags }), cancellationToken: Ct);
-                followup = (await i.SendFollowupMessageAsync("more", cancellationToken: Ct)).Id;
-            },
-            cancellationToken: Ct);
-        return (result.Response!.Id, followup);
-    }
 
     /// <summary>A third party replies with the ping, through the operation: it also takes <c>fail_if_not_exists: false</c>.</summary>
     private static MessageSnapshot Reply(FakeDiscord discord, ulong channelId, ulong userId, ulong target, bool failIfNotExists = true)

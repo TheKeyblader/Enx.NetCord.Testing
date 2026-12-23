@@ -4,7 +4,7 @@ using NetCord;
 using NetCord.Gateway;
 using NetCord.Rest;
 using Xunit;
-using static Enx.NetCord.Testing.Tests.State.InteractionResponseReplyStateTests;
+using static Enx.NetCord.Testing.Tests.State.InteractionReplyTestSupport;
 
 namespace Enx.NetCord.Testing.Tests.Rest.Messages;
 

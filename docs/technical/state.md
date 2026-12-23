@@ -1575,10 +1575,11 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   d'`allowed_mentions`, ou `replied_user` vrai), tous deux `init` : la cible peut être supprimée ensuite. Les deux
   restent nuls ou faux pour tout autre message (forward, message système de pin, message d'interaction, référence
   abandonnée avec `fail_if_not_exists` faux). Trois chemins reconstruisent les mentions, tous par cette méthode :
-  `EditMessage` (route de salon et seed, quand le contenu change), `ApplyInteractionEditUnderLock` (éditions par jeton,
-  quand le contenu change) et `UpdateSourceMessageUnderLock` (callback 7, à chaque écriture de `data`) ; les deux
-  derniers atteignent une réponse du bot quand une interaction sur son composant en fait la réponse originale.
-  `ApplyMentions` lit le contenu, puis ajoute l'auteur cité :
+  `EditMessage` (route de salon et seed), `ApplyInteractionEditUnderLock` (éditions par jeton) et
+  `UpdateSourceMessageUnderLock` (callback 7) ; les deux derniers atteignent une réponse du bot quand une interaction
+  sur son composant en fait la réponse originale. Tous trois ne le font que si `content` est envoyé (vide compris) :
+  sinon les mentions restent, quoi que dise l'`allowed_mentions` de l'édition. `ApplyMentions` lit le contenu, puis
+  ajoute l'auteur cité :
 
   | `allowed_mentions` de l'édition | auteur cité dans `mentions` (hors contenu) |
   | --- | --- |
@@ -1586,10 +1587,18 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   | présent | si son `replied_user` est vrai, quelle qu'ait été la création |
 
   Une édition ne change pas ce qui est gardé : après une édition qui retire ou ajoute le ping, la suivante sans
-  `allowed_mentions` revient au choix de la création. **Hypothèse, à confirmer (UR-159)** : `message.mdx`, « Edit
-  Message », dit les mentions reconstruites du nouveau contenu avec les permissions par défaut, sans égard pour
-  l'`allowed_mentions` de la création, et ne dit rien du ping de réponse. `EditMessageContent`, `CrosspostMessage` et
-  les pins ne touchent pas aux mentions.
+  `allowed_mentions` revient au choix de la création. `EditMessageContent`, `CrosspostMessage` et les pins ne touchent
+  pas aux mentions.
+
+  **Hypothèse, à confirmer (UR-159)** : le sort de l'auteur cité à une édition sans `allowed_mentions`. Lecture
+  contraire de `message.mdx` : « Edit Message » y applique les permissions par défaut, sans égard pour
+  l'`allowed_mentions` de la création, et « Allowed Mentions Object » donne pour un message ordinaire
+  `{"parse": ["users","roles","everyone"]}`, sans `replied_user`, qui « defaults to false » : à la lettre, une telle
+  édition ne mentionnerait **jamais** l'auteur cité. Elle n'est pas retenue : la phrase d'« Edit Message » porte sur
+  l'analyse du contenu (« the content will be parsed »), alors que l'auteur cité vient de `message_reference`, qu'une
+  édition ne change pas ; et la même lecture appliquée à la création priverait de ping une réponse envoyée sans
+  `allowed_mentions`, que le fake notifie. « Selon la création » reste jugé le plus probable, avec une confiance
+  faible : aucune source officielle ne l'établit.
 - **Pièces conservées par une édition** (`RetainedAttachment(Id, Index)`, `State/Inputs.cs`) : `null` garde tout,
   sinon seules les pièces nommées restent (`RetainAttachments`, `KeptAttachmentCount`). Un ID que le message n'a
   pas refuse l'édition avant toute écriture (`UnknownAttachmentIndex`, la première faute seulement) : `400` `50035`
