@@ -298,6 +298,49 @@ public sealed class SeedReplyTests
         Assert.Equal((question, VirtualTimeProvider.DefaultNow - TimeSpan.FromDays(1)), (read.ReferencedMessage!.Id, read.CreatedAt));
     }
 
+    // Hypothesis (UR-159): an edit without allowed mentions, of the seed or of the bot, keeps the choice of the reply.
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [Parity(Route)]
+    [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
+    public async Task EditOfASeededReply_KeepsItsPingChoice_WhateverBecameOfTheTarget(bool ping, bool targetDeleted, bool byTheBotsRoute)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var question = general.Message("question", alice);
+        var author = byTheBotsRoute ? discord.ApplicationId : guild.Member("bob");
+        var reply = general.Message("answer", author, options: ReplyTo(question, ping));
+        if (targetDeleted)
+        {
+            general.DeleteMessage(question);
+        }
+
+        using var rest = discord.CreateRestClient();
+        if (byTheBotsRoute)
+        {
+            await rest.ModifyMessageAsync(general.Id, reply, o => o.Content = "edited", cancellationToken: Ct);
+        }
+        else
+        {
+            general.EditMessage(reply, "edited");
+        }
+
+        var read = await rest.GetMessageAsync(general.Id, reply, cancellationToken: Ct);
+
+        ulong[] expected = ping ? [alice] : [];
+        Assert.Equal("edited", read.Content);
+        Assert.Equal(expected, read.MentionedUsers.Select(user => user.Id));
+    }
+
     // Hypotheses (UR-153): the state judges neither the author nor the type of the target, as for a reply sent through the route.
     [Fact]
     [Parity(Route)]

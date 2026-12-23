@@ -1137,9 +1137,9 @@ op 31 et 43 ignorés),
 retrait d'un destinataire sans dispatch, pins bruts et intents, saisie), `MessageDispatchTests` (forme
 brute avec `member` et mentions partiels, réponse citée, `tts` d'une mise à jour, pin, suppressions, intents
 de guilde et de DM, éphémères, shards), `MessageContentTests` (deux sessions, forme brute, chaque exception,
-édition qui retire la mention, réponses, message cité, forward, rejeu, privilégié désactivé),
-`InteractionResponseReplyContentTests` (réponse d'un tiers à une réponse d'interaction : fait gardé par l'état, lectures REST,
-`160014`), `EventIntentsTests`
+édition qui retire la mention, réponses, dont celle d'un tiers à une réponse d'interaction, message cité, forward, rejeu,
+privilégié désactivé ; hors de `Gateway/`, pour cette réponse d'un tiers : `State/InteractionResponseReplyStateTests`, fait
+gardé par l'état, et `Rest/Messages/InteractionResponseReplyContentTests`, lectures REST et `160014`), `EventIntentsTests`
 (table comparée à la liste des docs, events non listés, cas du bot lui-même), `ReactionDispatchTests`, `UserDispatchTests`, `GuildDispatchTests`
 (`GUILD_UPDATE` et cache, forme brute comparée à `GET /guilds/{guild_id}`, salon désigné supprimé sans ordre figé,
 départ du bot par REST et par le seed puis plus rien de la guilde, forme brute de `GUILD_DELETE`, intents,

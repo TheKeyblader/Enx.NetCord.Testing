@@ -348,8 +348,8 @@ jouent que si l'horloge avance, ou par `RestEffect.Delay`.
     followup est un message à part, comme les docs ne parlent que de « the original response message »), un
     callback 6 ou 7 (aucun message créé : le message du composant garde ce qu'il avait) ni le premier followup d'un 5
     (il édite le message en attente, qui garde sa référence).
-  Une édition par la route de salon ne rejoue le ping de réponse d'une référence de type 0 que si le message est
-  une **réponse** (type 19, `ReplyMessageType`) : un message d'interaction n'en est pas une.
+  Aucune édition ne notifie l'auteur cité par ces références : seul un message créé comme **réponse** (type 19,
+  `ReplyMessageType`) en garde un (« Mentions d'une édition »), un message d'interaction n'en est pas une.
 
   **`member` de l'`interaction` dépréciée** (M2-15B ; docs `member?`, `receiving-and-responding.mdx`,
   « Message Interaction Structure ») : `MessageInteractionValue.InvokerMember` (`MemberSnapshot?`), posé par
@@ -1570,6 +1570,36 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   tableau complet normalisé : absent (`null`) = inchangé, `[]` = vidés, sinon il remplace ; le contrôle
   d'emptiness lit `Components ??` ceux du message (`MessageComponents.HasAny`, dont le paramètre reste un
   `JsonElement?` : une entrée d'édition sans liste passe `null`).
+- **Mentions d'une édition** (`RebuildEditedMentions`, `FakeDiscordState.Messages.cs`). Une réponse garde à sa
+  création `MessageEntity.RepliedAuthorId` (l'auteur du message cité) et `PingsRepliedAuthor` (la création n'avait pas
+  d'`allowed_mentions`, ou `replied_user` vrai), tous deux `init` : la cible peut être supprimée ensuite. Les deux
+  restent nuls ou faux pour tout autre message (forward, message système de pin, message d'interaction, référence
+  abandonnée avec `fail_if_not_exists` faux). Trois chemins reconstruisent les mentions, tous par cette méthode :
+  `EditMessage` (route de salon et seed), `ApplyInteractionEditUnderLock` (éditions par jeton) et
+  `UpdateSourceMessageUnderLock` (callback 7) ; les deux derniers atteignent une réponse du bot quand une interaction
+  sur son composant en fait la réponse originale. Tous trois ne le font que si `content` est envoyé (vide compris) :
+  sinon les mentions restent, quoi que dise l'`allowed_mentions` de l'édition. Limite : pour un message Components V2,
+  Discord reconstruit les mentions d'après `components` ; non modélisé (PAR-REST-MENTIONS-V2). `ApplyMentions` lit le
+  contenu, puis ajoute l'auteur cité :
+
+  | `allowed_mentions` de l'édition | auteur cité dans `mentions` (hors contenu) |
+  | --- | --- |
+  | absent | si la création demandait le ping |
+  | présent | si son `replied_user` est vrai, quelle qu'ait été la création |
+
+  Une édition ne change pas ce qui est gardé : après une édition qui retire ou ajoute le ping, la suivante sans
+  `allowed_mentions` revient au choix de la création. `EditMessageContent`, `CrosspostMessage` et les pins ne touchent
+  pas aux mentions.
+
+  **Hypothèse, à confirmer (UR-159)** : le sort de l'auteur cité à une édition sans `allowed_mentions`. Lecture
+  contraire de `message.mdx` : « Edit Message » y applique les permissions par défaut, sans égard pour
+  l'`allowed_mentions` de la création, et « Allowed Mentions Object » donne pour un message ordinaire
+  `{"parse": ["users","roles","everyone"]}`, sans `replied_user`, qui « defaults to false » : à la lettre, une telle
+  édition ne mentionnerait **jamais** l'auteur cité. Elle n'est pas retenue : la phrase d'« Edit Message » porte sur
+  l'analyse du contenu (« the content will be parsed »), alors que l'auteur cité vient de `message_reference`, qu'une
+  édition ne change pas ; et la même lecture appliquée à la création priverait de ping une réponse envoyée sans
+  `allowed_mentions`, que le fake notifie. « Selon la création » reste jugé le plus probable, avec une confiance
+  faible : aucune source officielle ne l'établit.
 - **Pièces conservées par une édition** (`RetainedAttachment(Id, Index)`, `State/Inputs.cs`) : `null` garde tout,
   sinon seules les pièces nommées restent (`RetainAttachments`, `KeptAttachmentCount`). Un ID que le message n'a
   pas refuse l'édition avant toute écriture (`UnknownAttachmentIndex`, la première faute seulement) : `400` `50035`
@@ -2222,11 +2252,9 @@ Tout le reste est dans l'opération de la route (`FakeDiscordState.CreateMessage
 - un seul fait, `MessageCreated` (+ `ChannelPinsUpdated` avec `Pinned`), dont le contexte Gateway joint l'auteur et les
   mentionnés du message cité (`MessageUsersUnderLock`).
 
-**Le choix « sans ping » n'est pas gardé.** `EditMessage`, sans `allowed_mentions` (le geste du seed, ou un `PATCH` du bot
-sur sa propre réponse), rend le ping à une réponse créée sans lui tant que la cible existe ; la XML doc de
-`MentionRepliedUser` le dit. Aucun test ne fige les `mentions` après une telle édition. M3-04D, qui doit garder l'ID de
-l'auteur cité à la création, garde aussi ce booléen (`MessageEntity`, `init`), le relit à l'édition et retire cette
-phrase.
+**Le choix du ping est gardé avec la réponse** : une édition sans `allowed_mentions` (le geste du seed, ou un `PATCH`
+du bot sur sa propre réponse) mentionne l'auteur cité selon `MentionRepliedUser`, que la cible existe encore ou non
+(« Messages, pins et réactions », « Mentions d'une édition » ; à confirmer, UR-159).
 
 | Règle | Statut | Point |
 | --- | --- | --- |
@@ -2234,11 +2262,14 @@ phrase.
 | réponse d'un utilisateur à son propre message avec ping : il figure dans ses propres `mentions` | hypothèse (règle de l'opération, partagée avec la route) | UR-153 |
 | aucune cible n'est refusée pour son type : un message système, un forward, une réponse se citent | hypothèse (l'opération ne contrôle pas le type, comme la route) | UR-153 |
 | contenu d'une réponse à une réponse d'interaction, sans `MESSAGE_CONTENT` | hypothèse | UR-128 |
+| ping d'une réponse après édition, cible présente ou supprimée | hypothèse | UR-159 |
 
-**Tests** : `Facade/SeedReplyTests` (type, référence, `referenced_message`, mentions avec et sans ping, chaque refus sans
-ID consommé, cible supprimée, réponse épinglée, à composants, DM, guilde sans le bot, salon privé sans le bot et auteur
-non participant refusé) et `Facade/SeedReplyGatewayTests` (`MESSAGE_CREATE` par un vrai `GatewayClient`, réponse à une
-réponse d'interaction ou à un followup).
+**Tests** : `Facade/SeedReplyTests` (type, référence, `referenced_message`, mentions avec et sans ping, à la création et
+après édition, chaque refus sans ID consommé, cible supprimée, réponse épinglée, à composants, DM, guilde sans le bot,
+salon privé sans le bot et auteur non participant refusé) et `Facade/SeedReplyGatewayTests` (`MESSAGE_CREATE` et
+`MESSAGE_UPDATE` par un vrai `GatewayClient`, réponse à une réponse d'interaction ou à un followup). Les mentions d'une
+édition : `State/ReplyEditStateTests`, `Rest/Messages/ReplyMessageTests` (route) et
+`Interactions/ReplyUpdateMentionsTests` (callback 7 et `@original`).
 
 ### Gestes d'un tiers dans un salon
 
@@ -2625,7 +2656,7 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 `ChannelStateTests`, `ChannelUpdateStateTests` (conversion en `Fixture` et en `Bot`, parent, bornes),
 `ChannelRemovalStateTests`, `PrivateChannelStateTests`, `MessageStateTests`, `PinStateTests`,
 `ReactionStateTests`, `TypingStateTests`, `RoleStateTests`, `UserUpdateTests`, `RouteScopeStateTests`,
-`VoiceStateStateTests`, `PresenceStateTests` ;
+`VoiceStateStateTests`, `PresenceStateTests`, `ReplyEditStateTests`, `InteractionResponseReplyStateTests` ;
 `ChannelRemovalStateTests` couvre aussi les éphémères et la purge avec le salon, et
 `Interactions/InteractionCallbackStateTests` la réponse initiale dans l'état ;
 `Interactions/InteractionMessageFieldsTests` les champs d'interaction des messages de réponse (REST, Gateway,

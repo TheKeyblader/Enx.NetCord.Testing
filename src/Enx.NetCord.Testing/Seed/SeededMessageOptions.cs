@@ -35,8 +35,8 @@ public sealed class SeededMessageOptions
     /// <summary>Gets whether a reply notifies the author of the replied-to message, who is then among its mentions; <see langword="true"/> by default.</summary>
     /// <remarks>
     /// Without <see cref="ReplyTo"/> it has no effect. When <see langword="false"/>, that author is mentioned only if the
-    /// content names them. The choice is not kept: a later edit of the content of the reply rebuilds its mentions with the
-    /// ping, as long as the replied-to message exists, unless that edit turns it off through its allowed mentions.
+    /// content names them. The choice is kept with the reply: a later edit of its content mentions that author according to it,
+    /// even once the replied-to message is deleted, unless the edit sends its own allowed mentions.
     /// </remarks>
     public bool MentionRepliedUser { get; init; } = true;
 }

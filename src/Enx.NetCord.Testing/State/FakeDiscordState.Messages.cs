@@ -132,12 +132,16 @@ internal sealed partial class FakeDiscordState
             _assigned.Add(id);
             var attachments = AllocateAttachments(input.Attachments, now);
 
+            var type = reference is { Type: 0 } && input.Type == 0 ? ReplyMessageType : input.Type;
+            var repliedAuthorId = type == ReplyMessageType ? referenced?.AuthorId : null;
             var message = new MessageEntity(id, channel.Id, author.Id, NextOrdinal())
             {
                 Content = input.Content,
                 Tts = input.Tts,
                 PinnedAt = input.Pinned ? NextPinTime(channel, now) : null,
-                Type = reference is { Type: 0 } && input.Type == 0 ? ReplyMessageType : input.Type,
+                Type = type,
+                RepliedAuthorId = repliedAuthorId,
+                PingsRepliedAuthor = repliedAuthorId is not null && (input.AllowedMentions is null || input.AllowedMentions.RepliedUser),
                 Flags = forwarded is null ? input.Flags : input.Flags | HasSnapshotFlag,
                 Reference = reference,
 
@@ -375,10 +379,11 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Applies a partial edit. Like Discord, any edit counts: <c>edited_timestamp</c> is set and a change is committed even when
-    /// nothing differs. Only the author edits the content, embeds and attachments (<see cref="StateFailureKind.CannotEditOtherAuthor"/>);
-    /// another user may only change the flags (the <c>MANAGE_MESSAGES</c> permission is not computed yet). An edit that asks to keep an
-    /// attachment the message does not have fails with <see cref="StateFailureKind.UnknownAttachment"/>, and one that would leave the
-    /// message without content, embed, attachment or component with <see cref="StateFailureKind.EmptyMessage"/>, before anything is written.
+    /// nothing differs. An edit of the content rebuilds the mentions (<see cref="RebuildEditedMentions"/>). Only the author edits the
+    /// content, embeds and attachments (<see cref="StateFailureKind.CannotEditOtherAuthor"/>); another user may only change the flags (the
+    /// <c>MANAGE_MESSAGES</c> permission is not computed yet). An edit that asks to keep an attachment the message does not have fails with
+    /// <see cref="StateFailureKind.UnknownAttachment"/>, and one that would leave the message without content, embed, attachment or component
+    /// with <see cref="StateFailureKind.EmptyMessage"/>, before anything is written.
     /// <see cref="EditMessageInput.Components"/> replaces the stored components when set (an edit that sends them is an author-only edit).
     /// </summary>
     internal StateResult<MessageSnapshot> EditMessage(StateCaller caller, EditMessageInput input)
@@ -440,12 +445,7 @@ internal sealed partial class FakeDiscordState
             if (input.ChangeContent)
             {
                 message.Content = input.Content ?? string.Empty;
-
-                // A reply keeps pinging the author it replies to (unless replied_user is false), as when it was sent.
-                var repliedAuthorId = message is { Type: ReplyMessageType, Reference: { Type: 0 } reference } && _messages.TryGetValue(reference.MessageId, out var referenced)
-                    ? referenced.AuthorId
-                    : (ulong?)null;
-                ApplyMentions(message, message.Content, channel.GuildId, input.AllowedMentions, repliedAuthorId);
+                RebuildEditedMentions(message, channel.GuildId, input.AllowedMentions);
             }
 
             RetainAttachments(message, input.RetainedAttachments);
@@ -745,6 +745,16 @@ internal sealed partial class FakeDiscordState
             message.MentionUserIds.Add(replied);
         }
     }
+
+    /// <summary>
+    /// Rebuilds the mentions of an edited message from the content it now has. A reply also concerns the author it cited when it was created,
+    /// even once the replied-to message is deleted: with <paramref name="allowed"/>, <c>replied_user</c> decides whether they are mentioned;
+    /// without it, they are mentioned if the reply asked to ping them when it was created (hypothesis, UR-159). Every edit that rebuilds
+    /// mentions goes through here.
+    /// </summary>
+    private void RebuildEditedMentions(MessageEntity message, ulong? guildId, AllowedMentionsValue? allowed)
+        => ApplyMentions(
+            message, message.Content, guildId, allowed, allowed is null && !message.PingsRepliedAuthor ? null : message.RepliedAuthorId);
 
     /// <summary>Unchecked lookup, for <see cref="FindMessage"/> only.</summary>
     private bool TryGetMessage(ulong channelId, ulong messageId, out ChannelEntity channel, out MessageEntity message) =>

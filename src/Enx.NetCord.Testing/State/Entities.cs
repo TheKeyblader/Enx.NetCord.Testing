@@ -189,6 +189,11 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
     // Whether the message replies to one an interaction created (M3-04C): fixed at creation, since the replied-to message may be deleted later.
     internal bool RepliesToInteractionResponse { get; init; }
 
+    // The author a reply (type 19) cites, and whether the reply asked to ping them: both fixed at creation, for the edits that rebuild the
+    // mentions (FakeDiscordState.RebuildEditedMentions), since the replied-to message may be deleted by then. Null and false for any other message.
+    internal ulong? RepliedAuthorId { get; init; }
+    internal bool PingsRepliedAuthor { get; init; }
+
     internal string? Nonce { get; set; }
 
     // Whether the client sent the nonce as a JSON number: it is given back with the same type.
