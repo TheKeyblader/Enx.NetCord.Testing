@@ -276,12 +276,14 @@ internal sealed class HandleCapture
         while (true)
         {
             var version = Version;
+
+            // Read before the condition too: the condition is always evaluated once more after the deadline, never only before it.
+            var left = timeout - Runtime.Time.GetElapsedTime(started);
             if (condition())
             {
                 return true;
             }
 
-            var left = timeout - Runtime.Time.GetElapsedTime(started);
             if (left <= TimeSpan.Zero)
             {
                 return false;
@@ -307,7 +309,9 @@ internal sealed class HandleCapture
 
         try
         {
-            await signal.WaitAsync(timeout, Runtime.Time, cancellationToken).ConfigureAwait(false);
+            // Rounded up: WaitAsync cuts to whole milliseconds, so a remainder under one would end at once, and the loop of the caller would
+            // not yield until the clock moved.
+            await signal.WaitAsync(TimeSpan.FromMilliseconds(Math.Ceiling(timeout.TotalMilliseconds)), Runtime.Time, cancellationToken).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {

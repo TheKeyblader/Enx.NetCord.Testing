@@ -17,11 +17,7 @@ public sealed class RawGatewayTests
         socket.Push(Wire.Hello(interval));
         if (afterFirstFrame is not null)
         {
-            _ = Task.Run(async () =>
-            {
-                await socket.WaitForSentAsync(1, CancellationToken.None);
-                afterFirstFrame(socket);
-            });
+            socket.OnSent(1, () => afterFirstFrame(socket));
         }
     };
 
@@ -104,9 +100,8 @@ public sealed class RawGatewayTests
         fixture.Transports.OnSocket = (index, socket) =>
         {
             socket.Push(Wire.Hello());
-            _ = Task.Run(async () =>
+            socket.OnSent(1, () =>
             {
-                await socket.WaitForSentAsync(1, CancellationToken.None);
                 if (index == 0)
                 {
                     socket.Push(Wire.Ready("session-xyz", 7));
@@ -147,15 +142,13 @@ public sealed class RawGatewayTests
         fixture.Transports.OnSocket = (index, socket) =>
         {
             socket.Push(Wire.Hello());
-            _ = Task.Run(async () =>
+            socket.OnSent(1, () =>
             {
-                await socket.WaitForSentAsync(1, CancellationToken.None);
                 socket.Push(Wire.Ready("session-5", 1, Ids.G1));
                 socket.Push(Wire.GuildCreate(Ids.G1, 2));
                 socket.Push(Wire.GuildCreate(Ids.G1, 3));
-                await socket.WaitForSentAsync(2, CancellationToken.None);
-                socket.PushClose(4005);
             });
+            socket.OnSent(2, () => socket.PushClose(4005));
         };
         var plan = GatewayFixture.Plan(s =>
         {
@@ -181,9 +174,8 @@ public sealed class RawGatewayTests
         fixture.Transports.OnSocket = (index, socket) =>
         {
             socket.Push(Wire.Hello());
-            _ = Task.Run(async () =>
+            socket.OnSent(1, () =>
             {
-                await socket.WaitForSentAsync(1, CancellationToken.None);
                 socket.Push(Wire.Ready("session-4", 1, Ids.G1));
                 socket.Push(Wire.GuildCreate(Ids.G1, 2));
                 if (index == 1)
@@ -216,9 +208,8 @@ public sealed class RawGatewayTests
         fixture.Transports.OnSocket = (index, socket) =>
         {
             socket.Push(Wire.Hello());
-            _ = Task.Run(async () =>
+            socket.OnSent(1, () =>
             {
-                await socket.WaitForSentAsync(1, CancellationToken.None);
                 socket.Push(Wire.Dispatch("MESSAGE_CREATE", 2, "{}"));
                 socket.Push(index == 0 ? """{"op":0,"s":3,"t":"RESUMED","d":{}}""" : Wire.Ready("new-session", 1));
             });
@@ -515,7 +506,26 @@ public sealed class RawGatewayTests
         return (fixture, connection, socket);
     }
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
+    public async Task Window_ReadLate_StillGivesWhatWasQueuedAtItsEndAndNothingAfter()
+    {
+        var (fixture, connection, socket) = await OpenedAsync(41_250);
+        await using var _ = connection;
+        var window = new RawWindow(connection, TimeSpan.FromSeconds(1), fixture.Time);
+        socket.Push(Wire.Ready("s", 4));
+        await TestWait.UntilAsync(() => connection.Queued == 1);
+
+        // The reader of the window comes after its end: the frame that had arrived is not taken for silence (MP-TEST-04).
+        fixture.Time.Advance(TimeSpan.FromSeconds(2));
+        Assert.IsType<RawEvent.Frame>(await window.NextAsync(TestContext.Current.CancellationToken));
+
+        // What arrives once the end is noticed does not keep the window open.
+        socket.Push(Wire.HeartbeatAck());
+        await TestWait.UntilAsync(() => connection.Queued == 1);
+        Assert.Null(await window.NextAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact(Timeout = 30_000)]
     public async Task Heartbeat_BetweenTwoExchanges_IsAutomaticJournaledAutoAndInvisibleToTheNextExchange()
     {
         var (fixture, connection, socket) = await OpenedAsync(10_000);
@@ -523,7 +533,7 @@ public sealed class RawGatewayTests
 
         // The exchange is over: the clock goes to 90 % of the interval and the tool beats for the connection.
         fixture.Time.Advance(TimeSpan.FromMilliseconds(9_000));
-        await socket.WaitForSentAsync(1, Ct);
+        await socket.WaitForSentAsync(1, TestContext.Current.CancellationToken);
         socket.Push(Wire.HeartbeatAck());
         await TestWait.UntilAsync(() => fixture.Journal.Of("gateway.frame").Count(f => f["dir"]!.GetValue<string>() == "in" && f["auto"] is not null) == 1);
 
@@ -564,7 +574,7 @@ public sealed class RawGatewayTests
         Assert.Empty(socket.Sent);
     }
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task Heartbeat_AServerRequestBetweenTwoExchanges_IsAnsweredWithTheLastSequenceAndNotKept()
     {
         var (fixture, connection, socket) = await OpenedAsync(41_250);
@@ -573,7 +583,7 @@ public sealed class RawGatewayTests
         Assert.IsType<RawEvent.Frame>(await connection.NextAsync(TimeSpan.FromSeconds(30), Ct));
 
         socket.Push("""{"op":1,"d":4}""");
-        await socket.WaitForSentAsync(1, Ct);
+        await socket.WaitForSentAsync(1, TestContext.Current.CancellationToken);
 
         var answer = Sent(socket, 0);
         Assert.Equal(1, answer["op"]!.GetValue<int>());
@@ -594,23 +604,15 @@ public sealed class RawGatewayTests
             s.Step("2", "second").Raw(b, e => e.Open().ExpectOp(10).Send(Frames.Identify(intents: null)).ExpectClose(4013));
         });
 
-        await fixture.RunAsync(plan);
+        // The clock stands still until the second IDENTIFY has announced its wait (nothing before needs it): the first one is counted and
+        // stamped at the same instant, so the journal can be compared exactly (MP-TEST-07).
+        await fixture.RunAsync(plan, mayAdvance: () => fixture.Journal.Of("gateway.wait").Count > 0);
 
         var wait = Assert.Single(fixture.Journal.Of("gateway.wait"), w => w["cause"]!.GetValue<string>() == "identify-spacing");
-        Assert.InRange(wait["wait_ms"]!.GetValue<long>(), 1, 5500);
+        Assert.Equal(5500, wait["wait_ms"]!.GetValue<long>());
         var identifies = fixture.Journal.Of("gateway.frame").Where(f => f["op"]!.GetValue<int>() == 2).Select(f => DateTimeOffset.Parse(f["at"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture)).ToList();
         Assert.Equal(2, identifies.Count);
-
-        // Exact bound: the delay starts after the journal wrote gateway.wait and lasts at least wait_ms (truncated), and the second IDENTIFY is
-        // stamped after the delay, so it cannot come before wait.at + wait_ms.
-        var waitStart = DateTimeOffset.Parse(wait["at"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture);
-        Assert.True(identifies[1] >= waitStart + TimeSpan.FromMilliseconds(wait["wait_ms"]!.GetValue<long>()), "the second IDENTIFY waited for the whole spacing");
-
-        // Order of magnitude between the two stamps. The runtime measures the 5.5 s from the instant it counts the first IDENTIFY, but the
-        // journal stamps that frame a moment later and the virtual clock jumps by 250 ms (VirtualTimeTask) on another thread: only the drift
-        // of the first stamp can shorten the gap, by at most one step. Without the wait the gap would be about one step (MP-TEST-02).
-        var step = TimeSpan.FromMilliseconds(250);
-        Assert.True(identifies[1] - identifies[0] >= TimeSpan.FromSeconds(5.5) - step, "two IDENTIFY are about 5.5 s apart");
+        Assert.True(identifies[1] - identifies[0] >= TimeSpan.FromSeconds(5.5), "two IDENTIFY are at least 5.5 s apart");
         Assert.Equal(2, fixture.Runtime.IdentifyCount);
     }
 

@@ -58,22 +58,21 @@ internal sealed class GatewayFixture
     }
 
     /// <summary>The server of a handle that answers <c>IDENTIFY</c> with <c>READY</c> and a <c>GUILD_CREATE</c> per guild.</summary>
-    public Func<GatewayClientSpec, HandleCapture, IGatewayClientHandle> ScriptedClient(Func<ScriptedWebSocketConnection, int, Task>? afterReady = null, params string[] guilds) =>
-        (spec, capture) => new ScriptedGatewayClient(capture, spec, async (server, shard) =>
+    public Func<GatewayClientSpec, HandleCapture, IGatewayClientHandle> ScriptedClient(Action<ScriptedWebSocketConnection, int>? afterReady = null, params string[] guilds) =>
+        (spec, capture) => new ScriptedGatewayClient(capture, spec, (server, shard) =>
         {
-            server.Push(Wire.Hello());
-            await server.WaitForSentAsync(1, CancellationToken.None);
-            server.Push(Wire.Ready("session-" + (shard + 1), 1, guilds));
-            var sequence = 2;
-            foreach (var guild in guilds)
+            server.OnSent(1, () =>
             {
-                server.Push(Wire.GuildCreate(guild, sequence++));
-            }
+                server.Push(Wire.Ready("session-" + (shard + 1), 1, guilds));
+                var sequence = 2;
+                foreach (var guild in guilds)
+                {
+                    server.Push(Wire.GuildCreate(guild, sequence++));
+                }
 
-            if (afterReady is not null)
-            {
-                await afterReady(server, shard);
-            }
+                afterReady?.Invoke(server, shard);
+            });
+            server.Push(Wire.Hello());
         });
 
     /// <summary>Builds a plan from a declaration.</summary>
@@ -84,11 +83,14 @@ internal sealed class GatewayFixture
         return builder.Build("UR-TEST", "test scenario");
     }
 
-    /// <summary>Runs a plan, letting the virtual clock go while it waits.</summary>
-    public async Task<RunOutcome> RunAsync(ProbePlan plan, Func<ProbeRestRequest, ProbeRestResponse>? rest = null, IReadOnlyList<string>? steps = null, ScriptedTransport? transport = null)
+    /// <summary>
+    /// Runs a plan, letting the virtual clock go while it waits: only while the clients have finished with what the scripted servers
+    /// pushed, and while <paramref name="mayAdvance"/> holds (what a test needs to have happened before any time passes).
+    /// </summary>
+    public async Task<RunOutcome> RunAsync(ProbePlan plan, Func<ProbeRestRequest, ProbeRestResponse>? rest = null, IReadOnlyList<string>? steps = null, ScriptedTransport? transport = null, Func<bool>? mayAdvance = null)
     {
         var task = Runner(rest, transport).RunAsync(plan, Settings(steps), CancellationToken.None);
-        return await Time.CompleteRealAsync(task);
+        return await Time.CompleteRealAsync(task, () => Transports.AtRest && (mayAdvance?.Invoke() ?? true));
     }
 
     /// <summary>The kinds of the journal entries, in order.</summary>

@@ -112,6 +112,24 @@ public sealed class GatewayWaitTests
     }
 
     [Fact(Timeout = 30_000)]
+    public async Task WaitUntilAsync_LessThanAMillisecondLeft_IsWaitedAndDoesNotSpin()
+    {
+        var fixture = new GatewayFixture();
+        var capture = new HandleCapture("bot", fixture.Runtime);
+        var evaluations = 0;
+
+        // A loop that does not yield evaluates its condition without end: it is stopped here, so that the test fails instead of hanging.
+        var wait = capture.WaitUntilAsync(
+            () => ++evaluations > 100 ? throw new InvalidOperationException("the wait spins") : false,
+            TimeSpan.FromMilliseconds(0.5),
+            TestContext.Current.CancellationToken);
+
+        Assert.False(wait.IsCompleted);
+        fixture.Time.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.False(await wait);
+    }
+
+    [Fact(Timeout = 30_000)]
     public async Task WaitUntilAsync_AConditionThatThrows_StopsTheWait()
     {
         var fixture = new GatewayFixture();

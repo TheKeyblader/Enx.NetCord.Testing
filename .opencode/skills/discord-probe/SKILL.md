@@ -415,21 +415,24 @@ jq 'select(.kind=="run.end") | .identify'
   (le test d'architecture échoue, commentaires et chaînes exceptés). Le transport REST se simule par
   `HttpMessageInvoker` + `StubHandler` ; `ProbeConfiguration.FromPairs` remplace toute source de configuration ;
   les IDs de `Ids` et les jetons de `FakeTokens` sont synthétiques.
-- **Temps** : `FakeTimeProvider` + `VirtualTime.CompleteAsync` pour toute attente (429, pacing, `Wait`). Un test qui
-  attend une frame venue d'un autre fil (socket scripté) avance le temps avec `VirtualTimeTask.CompleteRealAsync`
-  (une vraie milliseconde entre deux avances) : `VirtualTime.CompleteAsync` (`Task.Yield`) dépasserait un délai virtuel
-  avant que le lecteur ait livré la frame. Un test qui joue le serveur passe par `ScriptedWebSocketConnection` /
-  `ScriptedRawSocket` (`Push`, `PushClose`, `WaitForSentAsync`) ; le client NetCord est `ScriptedGatewayClient`, qui
-  passe **par le vrai décorateur**. Un nom de lambda `_` seul est un paramètre : pas de `_ =` dedans.
-- **Debug ET Release** : les suites se lancent dans les deux (les durées diffèrent, un test exact en Release peut échouer
-  en Debug). `CompleteRealAsync` avance de 250 ms sur un autre fil : un horodatage ou un `wait_ms` journalisé n'est
-  exact qu'à un pas près (`Assert.InRange(wait_ms, 1, 5500)`, borne de tolérance d'un pas sur les entrées `at`).
+- **Temps** : `FakeTimeProvider` + `VirtualTime.CompleteAsync` pour toute attente REST (429, pacing, `Wait`). Un test
+  qui attend une frame d'un socket scripté passe par `GatewayFixture.RunAsync` ou `VirtualTimeTask.CompleteRealAsync`.
+  Un test qui joue le serveur passe par `ScriptedWebSocketConnection` / `ScriptedRawSocket` (`Push`, `PushClose`,
+  `OnSent`) ; le client NetCord est `ScriptedGatewayClient`, qui passe **par le vrai décorateur**. Un nom de lambda `_`
+  seul est un paramètre : pas de `_ =` dedans.
+- **Jamais de course avec le pool** (détail : `probe.md`, « Tests ») : une réaction du serveur s'écrit avec
+  `socket.OnSent(n, …)`, **jamais** `Task.Run` puis `await WaitForSentAsync` ; une milliseconde réelle ne prouve pas
+  qu'un fil a tourné. Ce qui doit s'être produit avant que le temps passe est une condition (`mayAdvance:` de
+  `RunAsync`, l'horodatage est alors exact) ; une avance à la main attend que le minuteur existe
+  (`ObservedTimeProvider.Started`), pas seulement l'entrée du journal. Une course se démontre en forçant le retard
+  (pause temporaire au point suspect), puis se vérifie corrigée avec le même retard.
+- **Debug ET Release** : les suites se lancent dans les deux (les durées diffèrent).
 - **`IDENTIFY` multiples** : tout test qui en envoie plusieurs par la voie NetCord **sans faire avancer l'horloge
   virtuelle** crée sa fixture avec `spacing: TimeSpan.Zero` (`GatewayCaptureTests.Open` le fait par défaut) ; sinon
   l'attente ne finit jamais et l'hôte de test se bloque. Les tests de l'espacement (`IdentifySpacingTests`) avancent
   `fixture.Time` à la main et lisent `gateway.wait` (`wait_ms`) ; ils filtrent sur la cause `identify-spacing` (le complément
-  `identify-spacing-late` s'écrit à part) et attendent la tâche ou l'entrée du journal avant chaque avance, jamais un
-  `SettleAsync` seul.
+  `identify-spacing-late` s'écrit à part) et attendent la tâche ou le minuteur avant chaque avance, jamais un
+  `SettleAsync` seul (il ne sert qu'à une assertion négative).
 - `new GatewayRuntime(…)` sans `IdentifyPacer` en crée un propre : c'est ce que font les tests.
 - **Un scénario REST se teste par `PlanReplica`** (`PlanReplica.cs`), le double d'un Discord qui répond à chaque
   étape par son attendu principal : un run complet doit tout apparier (`Mp02AScenarioTests`, une `Theory` sur
@@ -444,6 +447,8 @@ jq 'select(.kind=="run.end") | .identify'
 Un réveil perdu (tester la condition puis lire la version pour s'endormir) bloque `dotnet test` (l'horloge virtuelle ne
 bouge pas) et coûte le délai (30 s) dans l'outil réel. Règles :
 
+- **Un délai recalculé dans une boucle s'arrondit à la milliseconde supérieure** : `Task.Delay` et `WaitAsync` tronquent,
+  et la boucle ne rendrait plus la main.
 - **Une attente sur une capture passe par `HandleCapture.WaitUntilAsync(condition, délai, jeton)`**, qui lit la version **avant** d'évaluer
   la condition. Jamais `while (!condition) await WaitForChangeAsync(capture.Version, …)`. `WaitForChangeAsync(version, …)` ne s'appelle
   qu'avec une version lue avant la lecture de l'état (`CollectWindowAsync`) ; le test d'architecture (`LiveSessionIsolationTests`) la limite à

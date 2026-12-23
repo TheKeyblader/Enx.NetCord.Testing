@@ -398,7 +398,10 @@ internal sealed class GatewayRuntime
     private async Task<bool> DelayUnlessFailedAsync(TimeSpan wait, CancellationToken cancellationToken)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var delay = Task.Delay(wait, Time, stop.Token);
+
+        // Rounded up: Task.Delay cuts to whole milliseconds, so a complement under one would not wait at all, and the caller would spin until
+        // the clock moved (for ever on a clock that stands still).
+        var delay = Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(wait.TotalMilliseconds)), Time, stop.Token);
         try
         {
             if (await Task.WhenAny(delay, _failureSignal.Task).ConfigureAwait(false) != delay)

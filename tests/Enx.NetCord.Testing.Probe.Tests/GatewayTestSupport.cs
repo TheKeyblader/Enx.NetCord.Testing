@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
@@ -35,14 +36,68 @@ internal static class Wire
     public static string HeartbeatAck() => """{"op":11,"d":null}""";
 }
 
+/// <summary>
+/// What a scripted server pushed and its client has not finished with. While something is left, the virtual clock does not move
+/// (<see cref="VirtualTimeTask.CompleteRealAsync"/>): a timeout never overtakes a frame that is on its way, however late the thread that
+/// reads it is scheduled.
+/// </summary>
+internal sealed class Delivery
+{
+    private long _pushed;
+    private long _taken;
+    private volatile bool _over;
+
+    /// <summary>True when the client has finished with everything, or reads nothing any more.</summary>
+    public bool AtRest => _over || Interlocked.Read(ref _taken) >= Interlocked.Read(ref _pushed);
+
+    public void Pushed() => Interlocked.Increment(ref _pushed);
+
+    public void Taken() => Interlocked.Increment(ref _taken);
+
+    public void Over() => _over = true;
+}
+
+/// <summary>
+/// What a scripted server answers to the n-th message it receives. The answer runs <b>inside</b> the send of the client, so that it is
+/// pushed before the client goes on: no thread of the pool stands between a message and its answer.
+/// </summary>
+internal sealed class Reactions
+{
+    private readonly List<(int Count, Action Action)> _reactions = new();
+
+    public void On(int count, Action action)
+    {
+        lock (_reactions)
+        {
+            _reactions.Add((count, action));
+        }
+    }
+
+    public void Run(int count)
+    {
+        Action[] due;
+        lock (_reactions)
+        {
+            due = [.. _reactions.Where(r => r.Count == count).Select(r => r.Action)];
+        }
+
+        foreach (var action in due)
+        {
+            action();
+        }
+    }
+}
+
 /// <summary>A NetCord WebSocket connection that plays the server from a script: what is pushed is received, what is sent is kept.</summary>
 internal sealed class ScriptedWebSocketConnection : IWebSocketConnection
 {
     private readonly Channel<Item> _incoming = Channel.CreateUnbounded<Item>();
     private readonly object _lock = new();
-    private TaskCompletionSource _sentSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Reactions _reactions = new();
 
     private sealed record Item(WebSocketMessageType Type, byte[] Data, bool EndOfMessage, int? Code, string? Description);
+
+    public Delivery Delivery { get; } = new();
 
     public List<string> Sent { get; } = new();
 
@@ -64,33 +119,20 @@ internal sealed class ScriptedWebSocketConnection : IWebSocketConnection
         for (var i = 0; i < fragments; i++)
         {
             var part = bytes.Skip(i * size).Take(size).ToArray();
+            Delivery.Pushed();
             _incoming.Writer.TryWrite(new Item(WebSocketMessageType.Text, part, i == fragments - 1, null, null));
         }
     }
 
     /// <summary>Pushes the closing of the connection by the server.</summary>
-    public void PushClose(int code, string? description = null) =>
-        _incoming.Writer.TryWrite(new Item(WebSocketMessageType.Close, [], true, code, description));
-
-    /// <summary>Waits until the client has sent <paramref name="count"/> messages.</summary>
-    public async Task WaitForSentAsync(int count, CancellationToken cancellationToken)
+    public void PushClose(int code, string? description = null)
     {
-        while (true)
-        {
-            Task signal;
-            lock (_lock)
-            {
-                if (Sent.Count >= count)
-                {
-                    return;
-                }
-
-                signal = _sentSignal.Task;
-            }
-
-            await signal.WaitAsync(cancellationToken);
-        }
+        Delivery.Pushed();
+        _incoming.Writer.TryWrite(new Item(WebSocketMessageType.Close, [], true, code, description));
     }
+
+    /// <summary>Runs <paramref name="action"/> when the client sends its <paramref name="count"/>-th message.</summary>
+    public void OnSent(int count, Action action) => _reactions.On(count, action);
 
     public ValueTask OpenAsync(Uri uri, CancellationToken cancellationToken = default)
     {
@@ -98,11 +140,16 @@ internal sealed class ScriptedWebSocketConnection : IWebSocketConnection
         return ValueTask.CompletedTask;
     }
 
-    public void Abort() => Aborted = true;
+    public void Abort()
+    {
+        Aborted = true;
+        Delivery.Over();
+    }
 
     public ValueTask CloseAsync(int closeStatus, string? closeStatusDescription, CancellationToken cancellationToken = default)
     {
         ClosedByClient.Add(closeStatus);
+        Delivery.Over();
         return ValueTask.CompletedTask;
     }
 
@@ -124,12 +171,14 @@ internal sealed class ScriptedWebSocketConnection : IWebSocketConnection
     {
         if (messageType == WebSocketMessageType.Text && messageFlags.HasFlag(WebSocketMessageFlags.EndOfMessage))
         {
+            int count;
             lock (_lock)
             {
                 Sent.Add(Encoding.UTF8.GetString(buffer.Span));
-                _sentSignal.TrySetResult();
-                _sentSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                count = Sent.Count;
             }
+
+            _reactions.Run(count);
         }
 
         return ValueTask.CompletedTask;
@@ -157,10 +206,13 @@ internal sealed class ScriptedWebSocketProvider(Func<ScriptedWebSocketConnection
 /// A stand-in for the NetCord client: it opens the connection through the capturing provider, reads like NetCord does (a loop of
 /// receives), answers <c>HELLO</c> with an <c>IDENTIFY</c>, and lets the test play the server through <see cref="Server"/>.
 /// </summary>
-internal sealed class ScriptedGatewayClient(HandleCapture capture, GatewayClientSpec spec, Func<ScriptedWebSocketConnection, int, Task> serverScript) : IGatewayClientHandle
+internal sealed class ScriptedGatewayClient(HandleCapture capture, GatewayClientSpec spec, Action<ScriptedWebSocketConnection, int> serverScript) : IGatewayClientHandle
 {
     private readonly List<Task> _pumps = new();
     private readonly CancellationTokenSource _stop = new();
+
+    /// <summary>Told of every server the client opens, before anything is pushed to it.</summary>
+    public Action<ScriptedWebSocketConnection>? ServerCreated { get; set; }
 
     public List<ScriptedWebSocketConnection> Servers { get; } = new();
 
@@ -174,13 +226,14 @@ internal sealed class ScriptedGatewayClient(HandleCapture capture, GatewayClient
         {
             var server = new ScriptedWebSocketConnection();
             Servers.Add(server);
+            ServerCreated?.Invoke(server);
             var provider = new CapturingWebSocketConnectionProvider(new ScriptedWebSocketProvider(() => server), capture, shard, spec.Compression == GatewayCompressionMode.Uncompressed);
             var connection = provider.CreateConnection();
             Connections.Add(connection);
             await connection.OpenAsync(new Uri("wss://gateway.discord.gg/?v=10&encoding=json&compress=uncompressed"), cancellationToken);
             var index = shard;
             _pumps.Add(Task.Run(() => PumpAsync(connection, server, index), CancellationToken.None));
-            _ = Task.Run(() => serverScript(server, index), CancellationToken.None);
+            serverScript(server, index);
         }
     }
 
@@ -222,19 +275,27 @@ internal sealed class ScriptedGatewayClient(HandleCapture capture, GatewayClient
                     _ = compression.Decompress(buffer.AsSpan(0, result.Count)).Length;
                 }
 
+                var send = Task.CompletedTask;
                 if (result.EndOfMessage && Encoding.UTF8.GetString(buffer, 0, result.Count).Contains("\"op\":10", StringComparison.Ordinal))
                 {
                     var identify = new JsonObject { ["op"] = 2, ["d"] = new JsonObject { ["token"] = "placeholder", ["intents"] = (int)spec.Intents, ["shard"] = new JsonArray(shard, spec.Shards) } }.ToJsonString();
-                    await connection.SendAsync(Encoding.UTF8.GetBytes(identify), WebSocketMessageType.Text, WebSocketMessageFlags.EndOfMessage, _stop.Token);
+                    send = connection.SendAsync(Encoding.UTF8.GetBytes(identify), WebSocketMessageType.Text, WebSocketMessageFlags.EndOfMessage, _stop.Token).AsTask();
                 }
+
+                // The frame is journaled and captured, and an IDENTIFY has either left or waits for its slot on the virtual clock, which
+                // must then be free to move.
+                server.Delivery.Taken();
+                await send;
             }
         }
         catch (OperationCanceledException)
         {
             // Closed by the test.
         }
-
-        _ = server;
+        finally
+        {
+            server.Delivery.Over();
+        }
     }
 }
 
@@ -259,7 +320,11 @@ internal sealed class ScriptedRawSocket : IRawSocket
 {
     private readonly Channel<RawSocketMessage> _incoming = Channel.CreateUnbounded<RawSocketMessage>();
     private readonly object _lock = new();
+    private readonly Reactions _reactions = new();
     private TaskCompletionSource _sentSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _handedOut;
+
+    public Delivery Delivery { get; } = new();
 
     public List<string> Sent { get; } = new();
 
@@ -273,9 +338,12 @@ internal sealed class ScriptedRawSocket : IRawSocket
 
     public Exception? FailToOpen { get; set; }
 
-    public void Push(string text) => _incoming.Writer.TryWrite(new RawSocketMessage(false, text, null, null));
+    public void Push(string text) => Enqueue(new RawSocketMessage(false, text, null, null));
 
-    public void PushClose(int? code, string? description = null) => _incoming.Writer.TryWrite(new RawSocketMessage(true, null, code, description));
+    public void PushClose(int? code, string? description = null) => Enqueue(new RawSocketMessage(true, null, code, description));
+
+    /// <summary>Runs <paramref name="action"/> when the client sends its <paramref name="count"/>-th message.</summary>
+    public void OnSent(int count, Action action) => _reactions.On(count, action);
 
     public async Task WaitForSentAsync(int count, CancellationToken cancellationToken)
     {
@@ -292,7 +360,21 @@ internal sealed class ScriptedRawSocket : IRawSocket
                 signal = _sentSignal.Task;
             }
 
-            await signal.WaitAsync(cancellationToken);
+            // A guard, not a pace: a message that never comes fails the test with its stack instead of hanging the run (MP-TEST-03).
+            try
+            {
+                await signal.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken);
+            }
+            catch (TimeoutException exception)
+            {
+                int received;
+                lock (_lock)
+                {
+                    received = Sent.Count;
+                }
+
+                throw new TimeoutException($"No message from the client for 20 s: {count} expected, {received} received.", exception);
+            }
         }
     }
 
@@ -304,35 +386,61 @@ internal sealed class ScriptedRawSocket : IRawSocket
 
     public Task SendTextAsync(string text, CancellationToken cancellationToken)
     {
+        int count;
         lock (_lock)
         {
             Sent.Add(text);
+            count = Sent.Count;
             _sentSignal.TrySetResult();
             _sentSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
+        _reactions.Run(count);
         return Task.CompletedTask;
     }
 
-    public async Task<RawSocketMessage> ReceiveAsync(CancellationToken cancellationToken) => await _incoming.Reader.ReadAsync(cancellationToken);
+    public async Task<RawSocketMessage> ReceiveAsync(CancellationToken cancellationToken)
+    {
+        // The reader comes back: it has journaled and queued what it was given.
+        if (_handedOut)
+        {
+            _handedOut = false;
+            Delivery.Taken();
+        }
+
+        var message = await _incoming.Reader.ReadAsync(cancellationToken);
+        _handedOut = true;
+        return message;
+    }
 
     public Task CloseAsync(int code, string? description, CancellationToken cancellationToken)
     {
         ClosedByClient.Add(code);
-        _incoming.Writer.TryWrite(new RawSocketMessage(true, null, code, description));
+        Enqueue(new RawSocketMessage(true, null, code, description));
         return Task.CompletedTask;
     }
 
     public void Abort()
     {
         Aborted = true;
+        Delivery.Over();
         _incoming.Writer.TryComplete(new OperationCanceledException());
     }
+
+    /// <summary>After a closing or a failure the reader does not come back: this is how that last message is known to be taken in.</summary>
+    public void ReadingEnded() => Delivery.Over();
 
     public ValueTask DisposeAsync()
     {
         Disposed = true;
+        Delivery.Over();
         return ValueTask.CompletedTask;
+    }
+
+    private void Enqueue(RawSocketMessage message)
+    {
+        Delivery.Pushed();
+        _incoming.Writer.TryWrite(message);
     }
 }
 
@@ -347,16 +455,28 @@ internal sealed class ScriptedGatewayTransports : IProbeGatewayTransports
 
     public List<ScriptedRawSocket> Sockets { get; } = new();
 
+    private readonly ConcurrentQueue<Delivery> _deliveries = new();
+
+    /// <summary>True when the clients have finished with everything their scripted servers pushed.</summary>
+    public bool AtRest => _deliveries.All(delivery => delivery.AtRest);
+
     public IGatewayClientHandle CreateClient(GatewayClientSpec spec, HandleCapture capture)
     {
         Specs.Add(spec);
-        return Client?.Invoke(spec, capture) ?? throw new InvalidOperationException("This test did not script a client.");
+        var client = Client?.Invoke(spec, capture) ?? throw new InvalidOperationException("This test did not script a client.");
+        if (client is ScriptedGatewayClient scripted)
+        {
+            scripted.ServerCreated = server => _deliveries.Enqueue(server.Delivery);
+        }
+
+        return client;
     }
 
     public IRawSocket CreateRawSocket()
     {
         var socket = new ScriptedRawSocket();
         Sockets.Add(socket);
+        _deliveries.Enqueue(socket.Delivery);
         OnSocket?.Invoke(Sockets.Count - 1, socket);
         return socket;
     }
@@ -378,24 +498,51 @@ internal static class TestWait
 
 /// <summary>
 /// Lets virtual time run while a task that waits on a <see cref="FakeTimeProvider"/> completes. Unlike <c>VirtualTime</c>, it gives the
-/// real threads (the readers of the scripted sockets) a real millisecond between two advances, so that a frame that is already on its
-/// way is not overtaken by a virtual timeout.
+/// other threads (the readers of the scripted sockets) a real millisecond between two advances, and advances only while
+/// <paramref name="mayAdvance"/> holds: a real millisecond says nothing of what the thread pool has run, so what a test needs to have
+/// happened before the clock moves is a condition, never a delay.
 /// </summary>
 internal static class VirtualTimeTask
 {
-    public static async Task<T> CompleteRealAsync<T>(this FakeTimeProvider time, Task<T> task, int turns = 20_000)
+    public static async Task<T> CompleteRealAsync<T>(this FakeTimeProvider time, Task<T> task, Func<bool>? mayAdvance = null, int turns = 20_000)
     {
+        var advances = 0;
+        var clockHeld = false;
         for (var i = 0; !task.IsCompleted; i++)
         {
             if (i > turns)
             {
-                throw new TimeoutException("The task did not complete while virtual time advanced.");
+                throw new TimeoutException(clockHeld
+                    ? $"The task did not complete and the clock was held: a scripted transport is not at rest or `mayAdvance` does not hold ({advances} advances in {i} turns)."
+                    : $"The task did not complete while virtual time advanced ({advances} advances in {i} turns).");
             }
 
-            time.Advance(TimeSpan.FromMilliseconds(250));
-            await Task.Delay(1, CancellationToken.None);
+            // Away from the synchronization context of the test: what a timer wakes then runs inside Advance, before the next one.
+            await Task.Delay(1, CancellationToken.None).ConfigureAwait(false);
+            clockHeld = !(mayAdvance?.Invoke() ?? true);
+            if (!clockHeld)
+            {
+                time.Advance(TimeSpan.FromMilliseconds(250));
+                advances++;
+            }
         }
 
-        return await task;
+        return await task.ConfigureAwait(false);
     }
+}
+
+/// <summary>A virtual clock that remembers the delays it was asked to time, so that a test knows a wait has started before it moves.</summary>
+internal sealed class ObservedTimeProvider(DateTimeOffset start) : FakeTimeProvider(start)
+{
+    private readonly ConcurrentQueue<TimeSpan> _timers = new();
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        var timer = base.CreateTimer(callback, state, dueTime, period);
+        _timers.Enqueue(dueTime);
+        return timer;
+    }
+
+    /// <summary>How many timers of this due time were started.</summary>
+    public int Started(TimeSpan dueTime) => _timers.Count(t => t == dueTime);
 }
