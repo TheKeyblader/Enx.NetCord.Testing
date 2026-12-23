@@ -368,7 +368,9 @@ aucun `IDENTIFY`. L'outil ne distingue pas un refus de la compression d'une pann
 **Attentes sur une capture.** Toute attente passe par `HandleCapture.WaitUntilAsync`, qui lit la
 version avant d'évaluer la condition ; `WaitForChangeAsync` n'est appelée que par elle et par
 `CollectWindowAsync` (vérifié par `LiveSessionIsolationTests`). Un arrêt de la run réveille les
-attentes (`GatewayRuntime.OnFail`).
+attentes (`GatewayRuntime.OnFail`). `WaitForChangeAsync` arrondit son délai à la milliseconde
+supérieure : `Task.WaitAsync` tronque, et un reste plus court finirait aussitôt, la boucle de
+l'appelant ne rendant plus la main avant que l'horloge avance.
 
 ### Fenêtres de dispatchs
 
@@ -473,7 +475,10 @@ laissée ouverte ne perd rien.
   doublerait le délai.
 - Une run en échec n'attend pas ; un échec pendant l'attente la termine.
 - Le délai attendu est arrondi à la milliseconde supérieure : `Task.Delay` tronque, un complément
-  plus court ne serait pas attendu et la boucle tournerait jusqu'à ce que l'horloge avance.
+  plus court ne serait pas attendu et la boucle tournerait jusqu'à ce que l'horloge avance. Sur
+  une horloge virtuelle, elle peut tourner sur le fil même qui l'avance : le `finally` de
+  `DelayUnlessFailedAsync` attend `CancelAsync`, et la suite reste dans `Advance` si le pool a
+  fini avant.
 - Entrée `gateway.wait` : cause `identify-spacing` (créneau) ou `identify-spacing-late`
   (complément, écrit à partir de 1 ms).
 - `plan` annonce 5,5 s par `IDENTIFY` après le premier d'un scénario ; l'attente du premier
@@ -773,7 +778,7 @@ Aucun ne change une décision : ce que l'ADR décide et que le code n'a pas enco
   | État de départ | en partie | `$G1`, `$CH1`, `$G2` sans le bot, opérateur : `discord.Seed` ; le reste d'une vraie guilde n'est pas reproduit |
   | Attentes réelles | oui | une étape `Wait` avance le `TimeProvider` du fake |
   | Gestes humains | au cas par cas | une traduction par type de geste (`discord.Interactions…`, `guild.RemoveMember(…)`) |
-  | Dispatchs | pas avant M3-10 | le journal des frames du fake est interne |
+  | Dispatchs | oui | `discord.Recorded.GatewayFrames` (M3-10A) rend les frames du fake ; le différentiel Gateway reste à faire |
 
   Coût : un transport REST vers le fake derrière `IProbeRestTransport`, un traducteur des
   prérequis vers le seed, un normalisateur (horodatages, en-têtes de quota).

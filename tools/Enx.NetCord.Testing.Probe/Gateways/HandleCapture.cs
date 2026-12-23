@@ -309,7 +309,9 @@ internal sealed class HandleCapture
 
         try
         {
-            await signal.WaitAsync(timeout, Runtime.Time, cancellationToken).ConfigureAwait(false);
+            // Rounded up: WaitAsync cuts to whole milliseconds, so a remainder under one would end at once, and the loop of the caller would
+            // not yield until the clock moved.
+            await signal.WaitAsync(TimeSpan.FromMilliseconds(Math.Ceiling(timeout.TotalMilliseconds)), Runtime.Time, cancellationToken).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
