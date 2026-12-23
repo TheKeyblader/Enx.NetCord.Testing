@@ -677,7 +677,9 @@ public async Task SendMessageAsync_ValidContent_CreatesMessageAndDispatchesMessa
 
     Assert.Equal("hi", message.Content);
     Assert.Equal("hi", (await rest.GetMessageAsync(channel.Id, message.Id)).Content);
-    discord.Gateway.Dispatched.Should().Contain("MESSAGE_CREATE"); // API d'assertion du fake
+    // With a connected GatewayClient only: nothing is dispatched, hence recorded, without one.
+    await discord.Gateway.FlushAsync(Ct);
+    discord.Recorded.GatewayFrames.ShouldHaveDispatchedOnce("MESSAGE_CREATE");
 }
 ```
 
