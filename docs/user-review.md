@@ -1939,7 +1939,7 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 
 - **Statut** : Ouvert
 - **Origine** : M3-10, [amendement 12D de l'ADR 0012](adr/0012-agnostic-assertions.md) (« Proposé », `2ca5f69`, `0941245`)
-- **Concerne** : `discord.Recorded.GatewayFrames`, `RecordedGatewayFrame`, `GatewayFrameDirection`, `RecordedGatewayFrameAssertions` (API publique) ; `gateway.md` `harness:gateway-frames` (à créer) ; `docs/technical/assertions.md`, « À implémenter (M3-10A, M3-10B) »
+- **Concerne** : `discord.Recorded.GatewayFrames`, `RecordedGatewayFrame`, `GatewayFrameDirection`, `RecordedGatewayFrameAssertions` (API publique) ; `gateway.md` `harness:gateway-frames` ; `docs/technical/assertions.md`, « Assertions sur les frames Gateway »
 - **Hypothèse / décision** :
   1. Une seule liste des frames des deux sens, closes compris (alternatives : les dispatchs seuls, ou deux listes typées).
   2. Les assertions ont un seul récepteur, la suite de frames : `discord.Recorded.GatewayFrames.ShouldHaveDispatchedOnce("MESSAGE_CREATE")` (alternative : aussi sur `discord.Recorded`, douze méthodes).
@@ -1949,7 +1949,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   6. Un rejeu et une seconde session comptent chacun pour une frame : `…Once` échoue alors, et le message dit comment filtrer (`IsReplay`, `SessionId`).
   7. Toute propriété `token` est masquée dans les deux sens, y compris dans un payload que le test a écrit pour `Gateway.Dispatch`. Le journal REST, lui, masque les jetons de chemin et de query mais garde ses corps. La garantie s'arrête aux propriétés `token` : un jeton écrit dans un contenu de message, une URL ou le libellé d'un close du client reste lisible.
   8. `s` et le libellé d'un close ne sont pas publics.
-- **Si différent** : réviser l'amendement 12D, de préférence avant M3-10A.
+- **Livré** tel que proposé par M3-10A et M3-10B (merge `1317ea4`, 2026-12-23).
+- **Si différent** : réviser l'amendement 12D, puis le code, avant la première version publiée.
 - **Réponse** : _(à remplir)_ — si validé tel quel : M3-ADR-12D-ACC passe 12D à « Accepté ».
 
 ### UR-158 — Assertions Gateway : nom d'event contrôlé sur sa forme seulement (`info`)
