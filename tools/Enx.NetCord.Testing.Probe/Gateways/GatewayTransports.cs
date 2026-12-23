@@ -54,6 +54,14 @@ internal interface IRawSocket : IAsyncDisposable
 
     /// <summary>Drops the connection without a closing handshake.</summary>
     void Abort();
+
+    /// <summary>
+    /// The reader of the connection is over: it reads nothing more, and everything it read is journaled and queued. A real socket has
+    /// nothing to do; the offline tests learn from it that the closing of their scripted server has been taken in (MP-TEST-04).
+    /// </summary>
+    void ReadingEnded()
+    {
+    }
 }
 
 /// <summary>

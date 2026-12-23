@@ -23,6 +23,35 @@ internal abstract record RawEvent(long JournalSeq)
 }
 
 /// <summary>
+/// The events of a window of a raw connection (an expectation, a collection), opened at its creation: they are read as they come
+/// until <c>duration</c> has passed on the clock of the run, then only those already queued at that moment are still read. A reader
+/// that runs late so misses nothing that came in, and a server that never stops talking does not keep the window open.
+/// </summary>
+internal sealed class RawWindow(RawGatewayConnection connection, TimeSpan duration, TimeProvider time)
+{
+    private readonly long _started = time.GetTimestamp();
+    private int? _queuedAtTheEnd;
+
+    /// <summary>The next event of the window, or <see langword="null"/> when the window is over.</summary>
+    public async Task<RawEvent?> NextAsync(CancellationToken cancellationToken)
+    {
+        var left = duration - time.GetElapsedTime(_started);
+        if (left <= TimeSpan.Zero)
+        {
+            _queuedAtTheEnd ??= connection.Queued;
+            if (_queuedAtTheEnd == 0)
+            {
+                return null;
+            }
+
+            _queuedAtTheEnd--;
+        }
+
+        return await connection.NextAsync(left, cancellationToken).ConfigureAwait(false);
+    }
+}
+
+/// <summary>
 /// A raw WebSocket connection (ADR 0015 section 3), for the points NetCord cannot make: an <c>IDENTIFY</c> without
 /// <c>intents</c>, a <c>RESUME</c> on a connection that is already identified. A reader task keeps every frame, so a connection
 /// that stays open while another one acts (UR-039 step 4) loses nothing. Between two exchanges the tool beats for it, and
@@ -127,9 +156,27 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
         await _socket.SendTextAsync(text, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The next event of the connection, or <see langword="null"/> after <paramref name="timeout"/> (or when it is over and nothing is left).</summary>
+    /// <summary>How many events are queued and not read yet.</summary>
+    public int Queued => _events.Reader.Count;
+
+    /// <summary>
+    /// The next event of the connection, or <see langword="null"/> when none is queued once <paramref name="timeout"/> has passed (or when the
+    /// connection is over and nothing is left). An event that is already queued is returned whatever the timeout, zero included: a reader that
+    /// runs late never takes a frame that came in for silence.
+    /// </summary>
     public async Task<RawEvent?> NextAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_events.Reader.TryRead(out var queued))
+        {
+            return queued;
+        }
+
+        if (timeout <= TimeSpan.Zero)
+        {
+            return null;
+        }
+
         using var timer = new CancellationTokenSource(timeout, _runtime.Time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timer.Token);
         try
@@ -146,7 +193,7 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
         }
         catch (OperationCanceledException) when (timer.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            return null;
+            return _events.Reader.TryRead(out var late) ? late : null;
         }
     }
 
@@ -243,6 +290,7 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
         finally
         {
             _events.Writer.TryComplete();
+            _socket.ReadingEnded();
         }
     }
 
@@ -287,7 +335,9 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
         if (frame.Op == 10 && _handle.Heartbeat == RawHeartbeat.AutomaticBetweenExchanges
             && frame.Data is JsonObject hello && hello["heartbeat_interval"] is JsonValue interval && interval.TryGetValue<double>(out var milliseconds) && milliseconds > 0)
         {
-            _heartbeat = Task.Run(() => HeartbeatLoopAsync(TimeSpan.FromMilliseconds(milliseconds * HeartbeatShare), _stop.Token), CancellationToken.None);
+            // Called here, not queued to the pool: the loop runs up to its first delay at once, so the timer of the first beat exists before
+            // the HELLO is handed out, and the interval counts from its reception (MP-TEST-03).
+            _heartbeat = HeartbeatLoopAsync(TimeSpan.FromMilliseconds(milliseconds * HeartbeatShare), _stop.Token);
         }
 
         _events.Writer.TryWrite(new RawEvent.Frame(frame, seq, dropReason is not null));

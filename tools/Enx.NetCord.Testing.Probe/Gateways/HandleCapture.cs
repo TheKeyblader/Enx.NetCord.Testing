@@ -276,12 +276,14 @@ internal sealed class HandleCapture
         while (true)
         {
             var version = Version;
+
+            // Read before the condition too: the condition is always evaluated once more after the deadline, never only before it.
+            var left = timeout - Runtime.Time.GetElapsedTime(started);
             if (condition())
             {
                 return true;
             }
 
-            var left = timeout - Runtime.Time.GetElapsedTime(started);
             if (left <= TimeSpan.Zero)
             {
                 return false;
