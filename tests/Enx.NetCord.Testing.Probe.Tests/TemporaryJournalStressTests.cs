@@ -4,7 +4,7 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 
 public sealed class MemoryJournalTests
 {
-    [Fact(Timeout = 60_000)]
+    [Fact(Timeout = 30_000)]
     public async Task Entries_ReadWhileAnotherThreadWrites_AreWholeLines()
     {
         var journal = new MemoryJournal();

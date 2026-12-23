@@ -615,7 +615,8 @@ cohérent avec lui-même. Il ne sait pas répondre à une série (`Times`, `ForE
 | Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests` |
 | Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023) |
 
-**Temps virtuel et fils.** Aucun test ne dépend du temps que met le pool à ordonnancer un fil :
+**Temps virtuel et fils.** L'avance de l'horloge dans `RunAsync` ne dépend pas du temps que met
+le pool à ordonnancer un fil. Les règles :
 
 - un serveur scripté répond **dans** l'envoi du client (`OnSent(n, …)`), sans tâche intermédiaire ;
 - `Delivery` compte ce que le serveur a poussé et que le lecteur a fini de traiter ;
@@ -625,7 +626,14 @@ cohérent avec lui-même. Il ne sait pas répondre à une série (`Times`, `ForE
   comparés soient au journal ;
 - un test qui avance l'horloge à la main attend d'abord que le minuteur visé existe
   (`ObservedTimeProvider.Started`) : l'entrée `gateway.wait` le précède ;
-- `ScriptedRawSocket.WaitForSentAsync` échoue après 20 s réelles.
+- les gardes disent pourquoi elles échouent : `CompleteRealAsync`, après 20 000 tours, donne le
+  nombre d'avances et dit si l'horloge était retenue (transport pas au repos, ou `mayAdvance`
+  faux) ; `ScriptedRawSocket.WaitForSentAsync`, après 20 s réelles sans message, donne le nombre
+  attendu et le nombre reçu.
+
+Deux exceptions restent liées au temps réel : `TestWait.UntilAsync`, qui sonde une condition
+pendant environ 2 s ; les assertions négatives qui suivent `SettleAsync` ou `Task.Delay(50)`, qui
+sous charge peuvent passer à tort (elles n'échouent pas à tort).
 
 Un test qui ne fait pas avancer l'horloge virtuelle porte un délai de garde (`Timeout`, 30 s au
 plus) ; les suites se lancent en Debug et en Release.

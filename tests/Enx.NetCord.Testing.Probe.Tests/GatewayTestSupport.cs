@@ -361,7 +361,20 @@ internal sealed class ScriptedRawSocket : IRawSocket
             }
 
             // A guard, not a pace: a message that never comes fails the test with its stack instead of hanging the run (MP-TEST-03).
-            await signal.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken);
+            try
+            {
+                await signal.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken);
+            }
+            catch (TimeoutException exception)
+            {
+                int received;
+                lock (_lock)
+                {
+                    received = Sent.Count;
+                }
+
+                throw new TimeoutException($"No message from the client for 20 s: {count} expected, {received} received.", exception);
+            }
         }
     }
 
@@ -493,18 +506,24 @@ internal static class VirtualTimeTask
 {
     public static async Task<T> CompleteRealAsync<T>(this FakeTimeProvider time, Task<T> task, Func<bool>? mayAdvance = null, int turns = 20_000)
     {
+        var advances = 0;
+        var clockHeld = false;
         for (var i = 0; !task.IsCompleted; i++)
         {
             if (i > turns)
             {
-                throw new TimeoutException("The task did not complete while virtual time advanced.");
+                throw new TimeoutException(clockHeld
+                    ? $"The task did not complete and the clock was held: a scripted transport is not at rest or `mayAdvance` does not hold ({advances} advances in {i} turns)."
+                    : $"The task did not complete while virtual time advanced ({advances} advances in {i} turns).");
             }
 
             // Away from the synchronization context of the test: what a timer wakes then runs inside Advance, before the next one.
             await Task.Delay(1, CancellationToken.None).ConfigureAwait(false);
-            if (mayAdvance?.Invoke() ?? true)
+            clockHeld = !(mayAdvance?.Invoke() ?? true);
+            if (!clockHeld)
             {
                 time.Advance(TimeSpan.FromMilliseconds(250));
+                advances++;
             }
         }
 

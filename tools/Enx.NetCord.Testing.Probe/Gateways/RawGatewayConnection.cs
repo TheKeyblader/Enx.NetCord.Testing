@@ -25,7 +25,7 @@ internal abstract record RawEvent(long JournalSeq)
 /// <summary>
 /// The events of a window of a raw connection (an expectation, a collection), opened at its creation: they are read as they come
 /// until <c>duration</c> has passed on the clock of the run, then only those already queued at that moment are still read. A reader
-/// that runs late so misses nothing that came in, and a server that never stops talking does not keep the window open.
+/// that runs late therefore misses nothing that came in, and a server that never stops talking does not keep the window open.
 /// </summary>
 internal sealed class RawWindow(RawGatewayConnection connection, TimeSpan duration, TimeProvider time)
 {
