@@ -61,10 +61,46 @@ internal static class FakeTokens
         "aW50ZXJhY3Rpb246" + suffix;
 }
 
+/// <summary>
+/// A text a thread writes while another one reads it: the journal writes its lines from the threads of the run, and a test may read
+/// them before the run is over (MP-TEST-05).
+/// </summary>
+internal sealed class SharedTextWriter : TextWriter
+{
+    private readonly StringBuilder _text = new();
+
+    public override Encoding Encoding => Encoding.UTF8;
+
+    public override void Write(char value)
+    {
+        lock (_text)
+        {
+            _text.Append(value);
+        }
+    }
+
+    public override void WriteLine(string? value)
+    {
+        // One append under one lock: a reader never sees half a line.
+        lock (_text)
+        {
+            _text.Append(value).Append('\n');
+        }
+    }
+
+    public override string ToString()
+    {
+        lock (_text)
+        {
+            return _text.ToString();
+        }
+    }
+}
+
 /// <summary>Collects journal lines in memory.</summary>
 internal sealed class MemoryJournal
 {
-    private readonly StringWriter _writer = new() { NewLine = "\n" };
+    private readonly SharedTextWriter _writer = new();
 
     public MemoryJournal(Redactor? redactor = null, TimeProvider? time = null)
     {
