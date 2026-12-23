@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using NetCord.Gateway;
 
 namespace Enx.NetCord.Testing.Assertions;
@@ -136,7 +137,8 @@ internal static class GatewayFrameAssertionMessage
 
         if (frame.EventName is { } eventName)
         {
-            builder.Append(eventName);
+            // Gateway.Dispatch takes any name, line breaks included.
+            builder.Append(AssertionMessage.Shorten(eventName));
             if (frame.Sequence is { } sequence)
             {
                 builder.Append(CultureInfo.InvariantCulture, $" s={sequence}");
@@ -166,7 +168,20 @@ internal static class GatewayFrameAssertionMessage
 
         if (withData && frame.Data is { } data)
         {
-            builder.Append("  ").Append(AssertionMessage.Shorten(data.GetRawText()));
+            builder.Append("  ").Append(DataText(data));
+        }
+    }
+
+    // A client may put bytes that are not UTF-8 in a string: the parser accepts them, and only the transcoding to text fails.
+    private static string DataText(JsonElement data)
+    {
+        try
+        {
+            return AssertionMessage.Shorten(data.GetRawText());
+        }
+        catch (InvalidOperationException)
+        {
+            return "(unreadable data)";
         }
     }
 
@@ -183,11 +198,12 @@ internal static class GatewayFrameAssertionMessage
             {
                 builder.Append("\n\nA frame marked (replay) was sent again by a RESUME: filter with f => !f.IsReplay to count each event once.");
             }
-            else if (matches.Select(static f => f.ConnectionNumber).Distinct().Count() is var connections && connections > 1)
+            // Sessions, not connections: a resumed session changes connection, and two sessions may follow each other on one.
+            else if (matches.Select(static f => f.SessionId).OfType<string>().Distinct(StringComparer.Ordinal).Count() is var sessions && sessions > 1)
             {
                 builder.Append(
                     CultureInfo.InvariantCulture,
-                    $"\n\nThe matches were written to {connections} connections: every session that receives an event gets its own frame; filter with f => f.SessionId == client.SessionId.");
+                    $"\n\nThe matches were written to {sessions} sessions: every session that receives an event gets its own frame; filter with f => f.SessionId == client.SessionId.");
             }
         }
 

@@ -102,9 +102,72 @@ public sealed class GatewayFrameAssertionMessageTests
         var once = Fail(() => frames.ShouldHaveDispatchedOnce(MessageCreate));
         var negative = Fail(() => frames.ShouldNotHaveDispatched(MessageCreate));
 
-        Assert.Contains("\n\nThe matches were written to 2 connections: every session", once, StringComparison.Ordinal);
+        Assert.Contains("\n\nThe matches were written to 2 sessions: every session", once, StringComparison.Ordinal);
         Assert.DoesNotContain(ReplayNote, once, StringComparison.Ordinal);
         Assert.DoesNotContain(SessionsNote, negative, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Message_ExactlyOneDispatchOnTwoConnectionsOfOneResumedSession_ShowsNoSessionsNote()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var (general, alice) = (guild.TextChannel("general"), guild.Member("alice"));
+        using var client = await StartAsync(discord);
+        general.Message("before", alice);
+        await discord.Gateway.FlushAsync(Ct);
+        var (sessionId, sequence) = (client.SessionId!, client.SequenceNumber);
+        await client.CloseAsync((WebSocketCloseStatus)4000, cancellationToken: Ct);
+        await client.ResumeAsync(sessionId, sequence, Ct); // nothing was missed: no dispatch is sent again
+        await discord.Gateway.WaitForReadyAsync(client, Ct);
+        general.Message("after", alice);
+        await discord.Gateway.FlushAsync(Ct);
+        var frames = discord.Recorded.GatewayFrames;
+
+        var message = Fail(() => frames.ShouldHaveDispatchedOnce(MessageCreate));
+
+        Assert.Equal([1, 2], frames.ShouldHaveDispatched(MessageCreate).Select(f => f.ConnectionNumber));
+        Assert.DoesNotContain(SessionsNote, message, StringComparison.Ordinal);
+        Assert.DoesNotContain(ReplayNote, message, StringComparison.Ordinal);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task Message_ExactlyOneDispatchToTwoSessionsOfOneConnection_ShowsTheSessionsNote()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var (general, alice) = (guild.TextChannel("general"), guild.Member("alice"));
+        using var client = await StartAsync(discord);
+        general.Message("before", alice);
+        await discord.Gateway.FlushAsync(TestContext.Current.CancellationToken);
+
+        discord.Gateway.InvalidateSession(client: client); // NetCord identifies again on the same connection
+        await discord.Gateway.WaitForReadyAsync(client, TestContext.Current.CancellationToken);
+        general.Message("after", alice);
+        await discord.Gateway.FlushAsync(TestContext.Current.CancellationToken);
+        var frames = discord.Recorded.GatewayFrames;
+
+        var message = Fail(() => frames.ShouldHaveDispatchedOnce(MessageCreate));
+
+        Assert.Equal([1, 1], frames.ShouldHaveDispatched(MessageCreate).Select(f => f.ConnectionNumber));
+        Assert.Contains("\n\nThe matches were written to 2 sessions: every session", message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("BRAND\nNEW")]
+    [InlineData("BRAND\rNEW")]
+    public async Task Message_EventNameWithALineBreak_StaysOnOneLine(string eventName)
+    {
+        await using var discord = FakeDiscord.Create();
+        using var client = await StartAsync(discord);
+        discord.Gateway.Dispatch(eventName, "{}");
+        await discord.Gateway.FlushAsync(Ct);
+        var frames = discord.Recorded.GatewayFrames;
+
+        var message = Fail(() => frames.ShouldHaveSent(GatewayOpcode.Resume));
+
+        Assert.Contains("\n  #4 c1 -> BRAND NEW s=2\n", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("\r", message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -165,6 +228,21 @@ public sealed class GatewayFrameAssertionMessageTests
 
         Assert.Null(frame.Data);
         Assert.EndsWith("-> BRAND_NEW_EVENT s=2", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Message_ClientDataThatIsNotValidUtf8_IsNamedInsteadOfThrowing()
+    {
+        // The JSON reader accepts the byte 0xFF inside a string, and only fails when the text is transcoded.
+        await using var discord = FakeDiscord.Create();
+        using var connection = await GatewayTestSupport.OpenAsync(discord);
+        byte[] sent = [.. "{\"op\":1,\"d\":\""u8, 0xFF, .. "\"}"u8];
+        await connection.SendAsync(sent, WebSocketMessageType.Text, WebSocketMessageFlags.EndOfMessage, Ct);
+        var frames = discord.Recorded.GatewayFrames;
+
+        var message = Fail(() => frames.ShouldNotHaveSent(GatewayOpcode.Heartbeat));
+
+        Assert.EndsWith("<- Heartbeat (1)  (unreadable data)", message, StringComparison.Ordinal);
     }
 
     [Fact]

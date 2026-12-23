@@ -91,7 +91,8 @@ public static class RecordedGatewayFrameAssertions
     /// <param name="opcode">An opcode a client can send, such as <see cref="GatewayOpcode.RequestGuildUsers"/>.</param>
     /// <param name="predicate">
     /// An optional filter applied to the frames of the opcode that a client sent. Their <see cref="RecordedGatewayFrame.Data"/> is
-    /// <see langword="null"/> for a message without <c>d</c>. NetCord writes the IDs of its commands as JSON numbers.
+    /// <see langword="null"/> for a message without <c>d</c>, or with a property name that is not valid Unicode text. NetCord writes the IDs of
+    /// its commands as JSON numbers.
     /// </param>
     /// <param name="predicateExpression">The source text of <paramref name="predicate"/>, supplied by the compiler.</param>
     /// <returns>The matching frames in sequence order; never empty.</returns>
@@ -113,7 +114,8 @@ public static class RecordedGatewayFrameAssertions
     /// <param name="opcode">An opcode a client can send, such as <see cref="GatewayOpcode.RequestGuildUsers"/>.</param>
     /// <param name="predicate">
     /// An optional filter applied to the frames of the opcode that a client sent. Their <see cref="RecordedGatewayFrame.Data"/> is
-    /// <see langword="null"/> for a message without <c>d</c>. NetCord writes the IDs of its commands as JSON numbers.
+    /// <see langword="null"/> for a message without <c>d</c>, or with a property name that is not valid Unicode text. NetCord writes the IDs of
+    /// its commands as JSON numbers.
     /// </param>
     /// <param name="predicateExpression">The source text of <paramref name="predicate"/>, supplied by the compiler.</param>
     /// <returns>The matching frame.</returns>
@@ -135,7 +137,8 @@ public static class RecordedGatewayFrameAssertions
     /// <param name="opcode">An opcode a client can send, such as <see cref="GatewayOpcode.Resume"/>.</param>
     /// <param name="predicate">
     /// An optional filter applied to the frames of the opcode that a client sent. Their <see cref="RecordedGatewayFrame.Data"/> is
-    /// <see langword="null"/> for a message without <c>d</c>. NetCord writes the IDs of its commands as JSON numbers.
+    /// <see langword="null"/> for a message without <c>d</c>, or with a property name that is not valid Unicode text. NetCord writes the IDs of
+    /// its commands as JSON numbers.
     /// </param>
     /// <param name="predicateExpression">The source text of <paramref name="predicate"/>, supplied by the compiler.</param>
     /// <exception cref="ArgumentNullException"><paramref name="frames"/> is <see langword="null"/>.</exception>
