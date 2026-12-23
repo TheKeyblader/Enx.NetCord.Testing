@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Enx.NetCord.Testing.Assertions;
 
-/// <summary>What an assertion on recorded requests expects to find.</summary>
+/// <summary>What an assertion on recorded requests, or on recorded Gateway frames, expects to find.</summary>
 internal enum RequestExpectation
 {
     /// <summary>At least one matching attempt.</summary>
