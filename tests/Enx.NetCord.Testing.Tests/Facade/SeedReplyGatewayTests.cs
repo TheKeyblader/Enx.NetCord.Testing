@@ -63,6 +63,41 @@ public sealed class SeedReplyGatewayTests
         Assert.Empty(discord.Recorded.Requests);
     }
 
+    // Hypothesis (UR-159): the MESSAGE_UPDATE of an edit still names the replied-to author once their message is gone, so that a bot without
+    // MESSAGE_CONTENT, pinged by the reply, still reads it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Parity("MESSAGE_UPDATE")]
+    [Parity("message-content")]
+    public async Task EditMessage_ReplyWhoseTargetWasDeleted_DispatchesMessageUpdateWithThePingOfTheReply(bool ping)
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var question = general.Message("question", discord.ApplicationId);
+        var reply = general.Message("answer", guild.Member("alice"), options: new() { ReplyTo = question, MentionRepliedUser = ping });
+        general.DeleteMessage(question);
+        var (client, _) = await ConnectAsync(discord, Without);
+        using var disposable = client;
+        var updated = new ConcurrentQueue<Message>();
+        client.MessageUpdate += message =>
+        {
+            updated.Enqueue(message);
+            return default;
+        };
+
+        general.EditMessage(reply, "edited");
+        await discord.Gateway.FlushAsync(Ct);
+
+        var message = Assert.Single(updated);
+        ulong[] expected = ping ? [discord.ApplicationId] : [];
+        Assert.Equal(expected, message.MentionedUsers.Select(user => user.Id));
+        Assert.Equal(ping ? "edited" : string.Empty, message.Content);
+        Assert.Equal((MessageType.Reply, question), (message.Type, message.MessageReference!.MessageId));
+        Assert.Null(message.ReferencedMessage);
+    }
+
     [Theory]
     [InlineData(false, false, false, false)]
     [InlineData(false, true, false, false)]

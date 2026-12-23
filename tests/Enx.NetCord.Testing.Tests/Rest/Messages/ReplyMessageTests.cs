@@ -8,7 +8,8 @@ namespace Enx.NetCord.Testing.Tests.Rest.Messages;
 
 public sealed class ReplyMessageTests
 {
-    private static async Task<(FakeDiscord Discord, RestClient Client, ulong ChannelId, ulong AuthorId, ulong OriginalId, ulong ReplyId)> ReplyAsync()
+    private static async Task<(FakeDiscord Discord, RestClient Client, ulong ChannelId, ulong AuthorId, ulong OriginalId, ulong ReplyId)> ReplyAsync(
+        bool ping = true)
     {
         var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -18,7 +19,14 @@ public sealed class ReplyMessageTests
         var rest = discord.CreateRestClient();
         var reply = await rest.SendMessageAsync(
             general.Id,
-            new MessageProperties { Content = "answer", MessageReference = MessageReferenceProperties.Reply(original) },
+            new MessageProperties
+            {
+                Content = "answer",
+                MessageReference = MessageReferenceProperties.Reply(original),
+
+                // Allowed mentions without replied_user: the reply does not ping.
+                AllowedMentions = ping ? null : new AllowedMentionsProperties(),
+            },
             cancellationToken: Ct);
         return (discord, rest, general.Id, aliceId, original, reply.Id);
     }
@@ -86,27 +94,52 @@ public sealed class ReplyMessageTests
         }
     }
 
-    [Fact]
+    // Hypothesis (UR-159): without allowed_mentions, an edit keeps the ping the reply was sent with, whatever became of the target.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
     [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
-    public async Task ModifyMessageAsync_ContentOfAReply_KeepsMentioningTheRepliedAuthor()
+    public async Task ModifyMessageAsync_ContentOfAReplyWithoutAllowedMentions_KeepsThePingChoiceOfItsCreation(bool ping, bool targetDeleted)
     {
-        var (discord, rest, channelId, aliceId, _, replyId) = await ReplyAsync();
+        var (discord, rest, channelId, aliceId, originalId, replyId) = await ReplyAsync(ping);
         await using var disposableDiscord = discord;
         using var disposableRest = rest;
+        if (targetDeleted)
+        {
+            await rest.DeleteMessageAsync(channelId, originalId, cancellationToken: Ct);
+        }
 
         var edited = await rest.ModifyMessageAsync(channelId, replyId, o => o.Content = "better answer", cancellationToken: Ct);
+        var read = await rest.GetMessageAsync(channelId, replyId, cancellationToken: Ct);
 
-        Assert.Equal(aliceId, Assert.Single(edited.MentionedUsers).Id);
+        ulong[] expected = ping ? [aliceId] : [];
+        Assert.Equal(expected, edited.MentionedUsers.Select(user => user.Id));
+        Assert.Equal(expected, read.MentionedUsers.Select(user => user.Id));
         Assert.Equal(MessageType.Reply, edited.Type);
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
     [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
-    public async Task ModifyMessageAsync_ContentOfAReplyWithRepliedUserDisallowed_DoesNotMentionTheAuthor()
+    public async Task ModifyMessageAsync_ContentOfAReplyWithAllowedMentions_FollowsTheRepliedUserOfTheEdit(
+        bool ping, bool editPing, bool targetDeleted)
     {
-        var (discord, rest, channelId, _, _, replyId) = await ReplyAsync();
+        var (discord, rest, channelId, aliceId, originalId, replyId) = await ReplyAsync(ping);
         await using var disposableDiscord = discord;
         using var disposableRest = rest;
+        if (targetDeleted)
+        {
+            await rest.DeleteMessageAsync(channelId, originalId, cancellationToken: Ct);
+        }
 
         var edited = await rest.ModifyMessageAsync(
             channelId,
@@ -114,24 +147,38 @@ public sealed class ReplyMessageTests
             o =>
             {
                 o.Content = "better answer";
-                o.AllowedMentions = new AllowedMentionsProperties { ReplyMention = false };
+                o.AllowedMentions = new AllowedMentionsProperties { ReplyMention = editPing };
             },
             cancellationToken: Ct);
 
-        Assert.Empty(edited.MentionedUsers);
+        ulong[] expected = editPing ? [aliceId] : [];
+        Assert.Equal(expected, edited.MentionedUsers.Select(user => user.Id));
     }
 
-    [Fact]
+    // Hypothesis (UR-159): the choice of the creation is the one kept, an edit with its own allowed_mentions does not replace it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
-    public async Task ModifyMessageAsync_ContentOfAReplyWhoseTargetWasDeleted_MentionsNoOne()
+    public async Task ModifyMessageAsync_AfterAnEditThatChangedThePing_ReturnsToTheChoiceOfTheCreation(bool ping)
     {
-        var (discord, rest, channelId, _, originalId, replyId) = await ReplyAsync();
+        var (discord, rest, channelId, aliceId, originalId, replyId) = await ReplyAsync(ping);
         await using var disposableDiscord = discord;
         using var disposableRest = rest;
         await rest.DeleteMessageAsync(channelId, originalId, cancellationToken: Ct);
+        await rest.ModifyMessageAsync(
+            channelId,
+            replyId,
+            o =>
+            {
+                o.Content = "other";
+                o.AllowedMentions = new AllowedMentionsProperties { ReplyMention = !ping };
+            },
+            cancellationToken: Ct);
 
-        var edited = await rest.ModifyMessageAsync(channelId, replyId, o => o.Content = "still here", cancellationToken: Ct);
+        var edited = await rest.ModifyMessageAsync(channelId, replyId, o => o.Content = "better answer", cancellationToken: Ct);
 
-        Assert.Empty(edited.MentionedUsers);
+        ulong[] expected = ping ? [aliceId] : [];
+        Assert.Equal(expected, edited.MentionedUsers.Select(user => user.Id));
     }
 }

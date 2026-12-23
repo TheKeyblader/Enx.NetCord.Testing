@@ -877,7 +877,7 @@ internal sealed partial class FakeDiscordState
         }
 
         message.Flags = EditedFlags(message, data.Flags);
-        ApplyMentions(message, message.Content, channel.GuildId, data.AllowedMentions, repliedAuthorId: null);
+        RebuildEditedMentions(message, channel.GuildId, data.AllowedMentions);
         message.EditedTimestamp = now;
         var snapshot = Snapshot(message, channel.GuildId);
         Publish(new MessageEdited(NextChangeNumber(), snapshot, _users[message.AuthorId].ToSnapshot(), AuthorMemberOf(channel, message.AuthorId)));

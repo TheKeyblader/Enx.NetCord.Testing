@@ -329,7 +329,7 @@ internal sealed partial class FakeDiscordState
         if (input.ChangeContent)
         {
             message.Content = input.Content ?? string.Empty;
-            ApplyMentions(message, message.Content, channel.GuildId, input.AllowedMentions, repliedAuthorId: null);
+            RebuildEditedMentions(message, channel.GuildId, input.AllowedMentions);
         }
 
         RetainAttachments(message, input.RetainedAttachments);
