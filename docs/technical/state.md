@@ -1578,8 +1578,9 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   `EditMessage` (route de salon et seed), `ApplyInteractionEditUnderLock` (éditions par jeton) et
   `UpdateSourceMessageUnderLock` (callback 7) ; les deux derniers atteignent une réponse du bot quand une interaction
   sur son composant en fait la réponse originale. Tous trois ne le font que si `content` est envoyé (vide compris) :
-  sinon les mentions restent, quoi que dise l'`allowed_mentions` de l'édition. `ApplyMentions` lit le contenu, puis
-  ajoute l'auteur cité :
+  sinon les mentions restent, quoi que dise l'`allowed_mentions` de l'édition. Limite : pour un message Components V2,
+  Discord reconstruit les mentions d'après `components` ; non modélisé (PAR-REST-MENTIONS-V2). `ApplyMentions` lit le
+  contenu, puis ajoute l'auteur cité :
 
   | `allowed_mentions` de l'édition | auteur cité dans `mentions` (hors contenu) |
   | --- | --- |

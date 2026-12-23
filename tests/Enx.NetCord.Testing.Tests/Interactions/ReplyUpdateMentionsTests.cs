@@ -1,3 +1,4 @@
+using System.Text;
 using NetCord;
 using NetCord.Rest;
 using Xunit;
@@ -127,11 +128,14 @@ public sealed class ReplyUpdateMentionsTests
         Assert.False(read.MentionEveryone);
     }
 
+    // NetCord never writes null: that body is sent by hand.
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
     [Parity("callback:7")]
-    public async Task UpdateMessage_WithAnEmptiedContent_KeepsOnlyTheRepliedAuthorTheReplyPinged(bool ping)
+    public async Task UpdateMessage_WithAnEmptiedContent_KeepsOnlyTheRepliedAuthorTheReplyPinged(bool ping, bool sendsNull)
     {
         await using var discord = FakeDiscord.Create();
         var (general, alice, bob, reply) = SeedReplyWithButton(discord, "pick one", ping, targetDeleted: true);
@@ -139,7 +143,18 @@ public sealed class ReplyUpdateMentionsTests
         var named = await rest.ModifyMessageAsync(general, reply, o => o.Content = $"<@{bob}> @everyone", cancellationToken: Ct);
 
         await discord.Interactions.Button("go", alice, reply).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = string.Empty), cancellationToken: Ct),
+            async i =>
+            {
+                if (!sendsNull)
+                {
+                    await i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = string.Empty), cancellationToken: Ct);
+                    return;
+                }
+
+                using var body = new StringContent("""{"type":7,"data":{"content":null}}""", Encoding.UTF8, "application/json");
+                await using var stream = await rest.SendRequestAsync(
+                    HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct);
+            },
             cancellationToken: Ct);
         var read = await rest.GetMessageAsync(general, reply, cancellationToken: Ct);
 
