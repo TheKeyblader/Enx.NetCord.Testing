@@ -959,7 +959,8 @@ une barrière.
 
 Décision et signatures : [amendement 12D](../adr/0012-agnostic-assertions.md#amendement-12d--journal-des-frames-gateway-et-ses-assertions)
 de l'ADR 0012 (forme de l'API et masquage : UR-157). `discord.Recorded.GatewayFrames` (`DiscordRecording`) rend des
-`RecordedGatewayFrame` ; les assertions qui les lisent sont décrites dans [`assertions.md`](assertions.md).
+`RecordedGatewayFrame` ; les assertions qui les lisent sont décrites dans [`assertions.md`](assertions.md),
+« Assertions sur les frames Gateway ».
 
 **Une frame** : `RecordedGatewayFrame.From(entry)`, qui ne lève jamais, quoi que le client ait envoyé.
 
@@ -1128,8 +1129,6 @@ de l'ADR 0004.
 
 ## À implémenter
 
-- **M3-10B — assertions sur les frames** (`ShouldHaveDispatched…`, `ShouldHaveSent…` ; amendement 12D de l'ADR 0012) :
-  consignes dans [`assertions.md`](assertions.md) ; la projection qu'elles lisent est livrée (« Projection publique »).
 - **M3-03E, M3-03F — traduction, suite.** Même recette (un fichier `Dispatch/<Domaine>Dispatches.cs`
   par domaine, fait enrichi côté état s'il manque une donnée) : `GUILD_EMOJIS_UPDATE`/`GUILD_STICKERS_UPDATE`
   (M3-03E), `INVITE_CREATE`/`INVITE_DELETE` (M3-03F) ; leurs intents sont déjà dans `EventIntents`.
@@ -1145,7 +1144,7 @@ de l'ADR 0004.
   stickers ; M3-03F invitations) ; M3-04 (livré) les intents et `MESSAGE_CONTENT`, dont la partie REST
   (M3-04B, livrée) ; M3-05 (livré) les commandes et la reprise ; M3-05B (livré) la barrière d'un client
   arrêté pendant une coupure ; M3-06 (livré) le sharding et les deux routes REST ; M3-07 (livré) les envois op 3, 4, 8 ; M3-07C (livré) la présence d'un tiers ; M3-08 (livré) `INTERACTION_CREATE` et
-  `DispatchAsync` ; M3-09 (livré) les commandes texte du harnais Services ([`services.md`](services.md)) ; M3-10A (livré) l'exposition du journal, M3-10B ses assertions ; M3-11 (livré) `Dispatch`.
+  `DispatchAsync` ; M3-09 (livré) les commandes texte du harnais Services ([`services.md`](services.md)) ; M3-10A (livré) l'exposition du journal, M3-10B (livré) ses assertions ([`assertions.md`](assertions.md)) ; M3-11 (livré) `Dispatch`.
 
 ## Tests
 
