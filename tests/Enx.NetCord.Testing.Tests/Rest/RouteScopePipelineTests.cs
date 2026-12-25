@@ -392,6 +392,19 @@ public sealed class RouteScopePipelineTests
     }
 
     [Fact]
+    public void Create_ABindingWhoseScopeParameterIsNotASnowflake_IsRejected()
+    {
+        var binding = RouteBinding.Of(
+            "GET /webhooks/{webhook_id}/{webhook_token}",
+            _ => RestResult.NoContent(),
+            scope: RouteScope.Channel("webhook_token"));
+
+        var exception = Assert.Throws<RouteTableException>(() => RouteTable.Create(RouteInventory.All, [binding]));
+
+        Assert.Contains("not a Snowflake", Assert.Single(exception.Problems), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Scope_OfARequestWhoseBindingDeclaresNone_IsABindingBugReportedWithTheOperationKey()
     {
         var request = new FakeRestRequest(

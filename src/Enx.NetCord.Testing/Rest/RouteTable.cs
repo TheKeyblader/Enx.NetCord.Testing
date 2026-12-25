@@ -89,6 +89,10 @@ internal sealed class RouteTable
             {
                 problems.Add($"binding '{binding.Key}' declares the scope parameter '{scope.Parameter}', which its template does not have");
             }
+            else if (binding.Scope is { } typed && !RouteInventory.IsSnowflakeParameter(typed.Parameter))
+            {
+                problems.Add($"binding '{binding.Key}' declares the scope parameter '{typed.Parameter}', which is not a Snowflake");
+            }
             else if (binding is { Scope: null, QueryReader: not null })
             {
                 problems.Add($"binding '{binding.Key}' declares a query reader without a scope: it would never run");

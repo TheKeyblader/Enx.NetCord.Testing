@@ -295,7 +295,8 @@ public sealed class GroupDmRecipientTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        // The channel is resolved before the form of the body is read (observed on POST …/messages, UR-004 and UR-014; extrapolated here).
+        // The channel is resolved before the form of the body is read (observed for the 50035 of the body on PATCH /channels/{channel_id},
+        // UR-004; extrapolated here).
         var exception = await Assert.ThrowsAsync<RestException>(
             () => rest.SendRequestAsync(HttpMethod.Put, Json("""{"access_token":5}"""), $"/channels/123456789/recipients/987654321", cancellationToken: Ct));
 
@@ -325,7 +326,8 @@ public sealed class GroupDmRecipientTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        // The IDs of the path are judged before the channel (UR-011): an unknown channel and a bad body change nothing.
+        // The IDs of the path are judged before the channel (observed for a message ID, UR-014; extrapolated here): an unknown channel and a
+        // bad body change nothing.
         var exception = await Assert.ThrowsAsync<RestException>(
             () => rest.SendRequestAsync(HttpMethod.Put, Json("""{"access_token":5}"""), $"/channels/123456789/recipients/def", cancellationToken: Ct));
 

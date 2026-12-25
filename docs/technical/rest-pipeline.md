@@ -48,7 +48,8 @@
   méthode qui n'est pas en majuscules, template invalide (segment vide, littéral et paramètre mêlés,
   paramètre répété), opération en double, deux templates qui ne diffèrent que par le nom de leurs
   paramètres, liaison sans entrée d'inventaire, liaison en double, portée dont le paramètre
-  n'est pas dans le template, lecteur de query sur une liaison sans portée (il ne s'exécuterait pas).
+  n'est pas dans le template ou n'est pas un Snowflake (le pas 2 bis a ne le lirait pas), lecteur de query sur
+  une liaison sans portée (il ne s'exécuterait pas).
 - **Entrée.** `RouteEntry` porte l'opération, le handler (`null` si le fake n'implémente pas
   l'opération), le validateur, le `RefusalRecorder`, la portée, le lecteur de query, l'`InteractionAttacher` et `Bucket` :
   SHA-256 en hexadécimal minuscule des octets UTF-8 de la clé `METHOD /template`.
@@ -100,7 +101,7 @@ l'état, sauf la lecture de portée et l'opération du handler.
 | 1 | identité : `Authorization` de la requête, sinon celui des en-têtes par défaut **de ce client** ; `IRestIdentityResolver.Resolve` | — |
 | 2 | politique de l'opération : `RestCaller.Satisfies(entry.Operation.Security)` ; puis absence de handler ; puis **lecture du corps** (`ReadBodyAsync`, une fois, en octets) ; `X-Audit-Log-Reason` et locale | 401 code `0` ; route non implémentée |
 | 2 bis | liaisons à portée : forme du chemin et de la query (`ReadRouteForm`), puis portée (`ResolveScope`) | `50035` (ID du chemin ou query mal formés), `10003`, `10004`, `50001` |
-| 3 | validateur de l'opération (phase 1) ; la charge utile validée est attachée par `WithPayload` | `50109`, `50035`, `50006`, `10014` |
+| 3 | validateur de l'opération (phase 1) ; la charge utile validée est attachée par `WithPayload` | `50109`, `50035`, `50006` |
 | 4 | annulation vérifiée ; `Interceptions.TryTake(key)` ; effet ; annulation vérifiée ; handler | erreur injectée, 429 injecté ; refus d'état (phase 2) |
 | 5 | `FakeRestResponse.From(result)` : statut de l'opération, JSON ou aucun corps | — |
 | 6 | en-têtes de quota (`WithOrdinaryHeaders` ou `CreateRateLimited`), puis `Record` : instant, refus noté (`RefusalRecorder`), interaction nommée (`InteractionAttacher`), puis ajout au journal | — |
@@ -288,7 +289,9 @@ API publique : `FakeDiscordRest.Intercept(route, effect)` et `RestEffect` (ADR 0
 - **Prise.** `TryTake(key)` retire la règle de façon atomique, à l'étape 4 : après la portée et le
   validateur, avant le handler. Une règle prise reste consommée même si la tentative est annulée.
 - **Éligibilité.** Une tentative que le handler aurait reçue. Ne consomment donc pas la règle :
-  un 401, une portée refusée, un corps, une query ou un chemin invalides.
+  un 401, une portée refusée, un ID du chemin mal formé, un corps ou une query invalides. Exception dans le
+  chemin : un segment `emoji_name` qui n'est pas un emoji est jugé par l'opération d'état (`10014`), donc la
+  requête consomme la règle.
 - **Effets** (`RestEffectKind`) :
   - `Error` : `DiscordError.TryCreateSimple(status, code)` au moment de `RestEffect.Error` ; un
     couple inconnu, `50035` ou un 429 lèvent `ArgumentException`. Réponse avec en-têtes ordinaires.

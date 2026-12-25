@@ -34,8 +34,14 @@
   3 et 4 n'existent pas encore : le validateur lit l'ID, et `10004` ou `50001` viennent de l'opération d'état,
   **après** un `50035`. À implémenter : PAR-ERR-03D (le rang 4 y passe **après** le rang 5 pour les
   sous-ressources : « Ordre de la portée sous `/guilds/{guild_id}` »).
-- Sous `/channels/{channel_id}`, l'ordre des rangs 3 à 5 est **observé** pour `POST …/messages` et `PUT
-  …/reactions/{emoji_name}/@me` (UR-004, UR-011, UR-014) et **extrapolé** aux autres routes (E1, E4, E7).
+- Sous `/channels/{channel_id}`, les sondes n'ont **observé** que ceci de l'ordre ; le reste est **extrapolé**
+  (E1, E4, E7) :
+  - `POST …/messages`, corps `{}` seulement : `10003` et `50001` avant `50006` (UR-011, 5 et 10.a) ;
+  - `GET …/messages` : la query avant le salon (UR-011, 10.b) ;
+  - `PUT …/reactions/{emoji_name}/@me` : l'ID de message mal formé avant le salon, `10003` et `10008` avant
+    l'emoji (UR-014, 7 et 8) ;
+  - `PATCH /channels/{channel_id}` : `10003` avant `50109` ; `10003` et `50001` avant le `50035` du corps
+    (UR-004).
 - Commandes de guilde (`/applications/{application_id}/guilds/{guild_id}/commands…`) et routes à
   jeton (callback, `/webhooks/{webhook_id}/{webhook_token}…`) : pas de portée ; la validation passe
   avant l'accès (E5, E6).
@@ -52,8 +58,8 @@
 | --- | --- | --- |
 | Où | validateur de la route, hors verrou, avant l'interception | opération d'état, sous le verrou |
 | Lit | la requête et les faits immuables de la portée (`request.Scope`) | l'état |
-| Rend | un `50035` qui réunit toutes ses erreurs de champ ; ou `50109`, `50006`, `10014` | un seul refus (`StateFailure`), traduit par `DiscordError.FromStateFailure` |
-| Exemples | types, longueurs, bornes et énumérations du schéma ; champ requis ; nom vide d'un salon de guilde ; `icon` d'un group DM | ressource secondaire (`10008`, `10007`, `10011`) ; `type` contre ce que le salon peut devenir ; `parent_id` ; bornes par type ; limites ; permissions |
+| Rend | un `50035` qui réunit toutes ses erreurs de champ ; ou `50109`, `50006` | un seul refus (`StateFailure`), traduit par `DiscordError.FromStateFailure` |
+| Exemples | types, longueurs, bornes et énumérations du schéma ; champ requis ; nom vide d'un salon de guilde ; `icon` d'un group DM | ressource secondaire (`10008`, `10007`, `10011`) ; forme du segment `emoji_name` (`10014`, après le message) ; `type` contre ce que le salon peut devenir ; `parent_id` ; bornes par type ; limites ; permissions |
 
 **Critère de classement.** Une règle va en phase 1 si elle se décide avec la requête et le schéma
 de la portée, **et** si le schéma de la spec l'exprime ou qu'une observation l'y place. Tout ce qui
@@ -1095,7 +1101,7 @@ inconnu.
 | `user_id` inconnu au `DELETE …/{user_id}` ⇒ 204 | hypothèse (non observé) | UR-140 |
 | deux erreurs pour `type=2` | observé | UR-014 |
 | deux erreurs pour une valeur négative | extrapolé de `type=2` | MP-UR014B |
-| salon et message avant la forme de l'emoji | observé au `PUT` ; extrapolé au `GET` et aux `DELETE` | UR-014 ; MP-UR014B |
+| salon et message avant la forme de l'emoji | `10003` et `10008` observés au `PUT` ; extrapolé pour `50001`, au `GET` et aux `DELETE` | UR-014 ; MP-UR014B |
 
 ## Observé, extrapolé, à confirmer
 
@@ -1108,7 +1114,7 @@ Les identifiants O et E sont ceux que citent le code, les tests et les matrices 
 | O2 | forme et nom vide réunis ; `type` et `parent_id` ensuite, seuls | observé | UR-004 |
 | O3 | `type` refusé : `BASE_TYPE_CHOICES`, liste en tuple | observé | UR-004 |
 | O4 | salon texte d'une guilde sans `NEWS` : « (0,) » pour 2 et 5 ; type courant ⇒ 200 | observé, reproduit par le fake | UR-004, UR-065 |
-| E1 | portée avant la validation sur les autres routes sous `/channels/{channel_id}` | observé le 2026-12-06 pour `POST …/messages` et `PUT …/reactions/{emoji_name}/@me` ; autres routes : extrapolation | UR-011, UR-014 ; UR-062 |
+| E1 | portée avant la validation sur les autres routes sous `/channels/{channel_id}` | observé le 2026-12-06 pour `POST …/messages` (`10003` et `50001` avant `50006`, corps `{}`) et `PUT …/reactions/{emoji_name}/@me` (`10003` avant l'emoji) ; autres routes et autres refus : extrapolation | UR-011, UR-014 ; UR-062 |
 | E2 | portée avant la validation sur les routes sous `/guilds/{guild_id}` | observé le 2026-12-10 pour `PATCH /guilds/{guild_id}` ; démentie pour `POST …/channels` (UR-001) et `PATCH …/members/{user_id}` (UR-019) : le corps y passe avant l'accès ; règle retenue (amendement 05I) et statut par route : « Ordre de la portée sous `/guilds/{guild_id}` » ; fake non aligné : PAR-ERR-03D | UR-001, UR-019 ; UR-062 |
 | E3 | ressource secondaire du chemin cherchée après la phase 1 | démentie le 2026-12-06 (UR-014) pour les réactions : le message passe avant la forme de l'emoji (jugée en phase 2). Démentie le 2026-12-10 (UR-019) pour l'utilisateur de `PATCH …/members/{user_id}` : `10013` avant la forme du corps ; fake non aligné (préalable, « Ordre de la portée sous `/guilds/{guild_id}` »). Messages : non probant ; membre (`10007`) et rôles : extrapolation | UR-014, UR-019 ; UR-011, UR-024 |
 | E4 | `50109` et query en phase 1, donc après la portée | observé pour le corps ; infirmée le 2026-12-06 (UR-011) pour la query, jugée avant la portée ; le fake la juge avant (pas 2 bis a sur les routes à portée) | UR-004 ; UR-011 |

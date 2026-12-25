@@ -596,8 +596,9 @@ les `50035`/`50109`/`50006` du corps). Description :
   secondaire `10008`/`10007`/`10011`, `type`, `parent_id`, bornes par type, limites, permissions) : **un seul
   refus** à la fois, dans l'ordre documenté. Dans le doute, phase 2 et un point utilisateur. Une ressource
   secondaire du chemin (message, rôle, membre) n'est **jamais** une portée.
-- **`Intercept`** : une requête refusée à la forme du chemin, à la portée ou à la validation ne consomme pas la
-  règle ; un refus jugé par l'opération d'état (`10008`, `10014`) la consomme.
+- **`Intercept`** : une requête refusée pour un ID du chemin mal formé, à la portée ou à la validation (query,
+  corps) ne consomme pas la règle ; un refus jugé par l'opération d'état (`10008`, `10014` d'un `emoji_name`
+  mal formé) la consomme.
 - **Tests** : `FakeDiscord.Create(options, RouteTable.Create(RouteInventory.All, bindings))` avec des liaisons de
   substitution (`Rest/RouteScopePipelineTests`) pour tout ce qui n'est pas une route réelle ; la course se joue
   avec `TimerProbe` + `RestEffect.Delay` (voir `rest-pipeline.md`, « Interception ») et `guild.RemoveMember(

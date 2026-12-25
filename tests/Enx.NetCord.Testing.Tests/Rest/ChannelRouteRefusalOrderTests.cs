@@ -11,10 +11,15 @@ namespace Enx.NetCord.Testing.Tests.Rest;
 /// <summary>
 /// The order of the refusals of the message, pin, reaction and typing routes under <c>/channels/{channel_id}</c> (ADR 0005, amendments 05C
 /// and 05I), through the real NetCord <see cref="RestClient"/>: the form of the path and of the query, then the channel and the access, then
-/// the form of the body, then the message, then the emoji. Observed on Discord for <c>POST …/messages</c> and
-/// <c>PUT …/reactions/{emoji_name}/@me</c> (UR-004, UR-011, UR-014); extrapolated to the other routes (E1, E3, E4, E7). The recipient routes
-/// are covered by <c>GroupDmRecipientTests</c>.
+/// the form of the body, then the message, then the emoji. The recipient routes are covered by <c>GroupDmRecipientTests</c>.
 /// </summary>
+/// <remarks>
+/// Observed on Discord, and nothing more: <c>POST …/messages</c> with the body <c>{}</c> answers <c>10003</c> and <c>50001</c> before
+/// <c>50006</c> (UR-011); <c>GET …/messages</c> judges the query before the channel (UR-011); <c>PUT …/reactions/{emoji_name}/@me</c> judges
+/// the message ID before the channel, and answers <c>10003</c> and <c>10008</c> before the emoji (UR-014);
+/// <c>PATCH /channels/{channel_id}</c> answers <c>10003</c> before <c>50109</c>, and <c>10003</c> and <c>50001</c> before the <c>50035</c>
+/// of the body (UR-004). The rest is extrapolated (E1, E3, E4, E7).
+/// </remarks>
 public sealed class ChannelRouteRefusalOrderTests
 {
     private const string ListMessages = "GET /channels/{channel_id}/messages";
@@ -181,6 +186,25 @@ public sealed class ChannelRouteRefusalOrderTests
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "message_id")).Code);
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "limit")).Code);
+    }
+
+    [Fact]
+    [Parity(ListReactions)]
+    [Parity("50035")]
+    public async Task GetReactions_MalformedMessageIdAndOutOfBoundsLimit_ReportsOnlyTheMessageId()
+    {
+        // A conversion error cuts the constraints of the other parameters (UR-074, extrapolated here).
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+
+        var bound = await Assert.ThrowsAsync<RestException>(
+            async () => await rest.SendRequestAsync(HttpMethod.Get, Route("/channels/1/messages/2/reactions/x"), "?limit=0", cancellationToken: Ct));
+        var cut = await Assert.ThrowsAsync<RestException>(
+            async () => await rest.SendRequestAsync(HttpMethod.Get, Route("/channels/1/messages/abc/reactions/x"), "?limit=0", cancellationToken: Ct));
+
+        Assert.Equal("NUMBER_TYPE_MIN", Assert.Single(FieldErrors(bound, "limit")).Code);
+        Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(cut, "message_id")).Code);
+        Assert.False(HasFieldError(cut, "limit"));
     }
 
     // --- The message comes before the emoji (UR-014, E3) -----------------------------------------------------------------------------
