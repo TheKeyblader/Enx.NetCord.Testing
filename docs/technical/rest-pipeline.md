@@ -271,7 +271,7 @@ d'état de la portée se place avant ou après le validateur :
   - Préalable : `GET` et `PATCH …/members/{inexistant}` sur une guilde sans le bot ⇒ 404 `10013`, corps
     invalide compris (cite UR-019) ; utilisateur existant ⇒ l'ordre de PAR-ERR-03D.
 
-Routes à venir (threads, webhooks de salon, invitations, emojis de guilde…) : portée déclarée dès
+Routes à venir (threads, webhooks de salon, emojis de guilde…) : portée déclarée dès
 la première liaison si le template commence par l'un des deux préfixes ; une sous-ressource de guilde la
 déclare `AfterValidation` (amendement 05I). Une route dont le salon ou
 la guilde est ailleurs dans le chemin (`/stage-instances/{channel_id}`) passe le nom du paramètre.
