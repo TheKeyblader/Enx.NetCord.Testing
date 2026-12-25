@@ -11,7 +11,7 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 public sealed class GatewayHandleTests
 {
     /// <summary>A client that keeps itself, so that a REST script can make the server say something.</summary>
-    private static (GatewayFixture Fixture, Func<ScriptedGatewayClient> Client) Fixture(Func<ScriptedWebSocketConnection, int, Task>? afterReady = null, params string[] guilds)
+    private static (GatewayFixture Fixture, Func<ScriptedGatewayClient> Client) Fixture(Action<ScriptedWebSocketConnection, int>? afterReady = null, params string[] guilds)
     {
         var fixture = new GatewayFixture();
         ScriptedGatewayClient? created = null;
@@ -229,11 +229,10 @@ public sealed class GatewayHandleTests
     public async Task Connect_TheClosingBeforeReady_IsInconclusiveWithTheCodeAndTheStepsThatNeedTheHandleAreToo()
     {
         var fixture = new GatewayFixture();
-        fixture.Transports.Client = (spec, capture) => new ScriptedGatewayClient(capture, spec, async (server, _) =>
+        fixture.Transports.Client = fixture.Client((server, _) =>
         {
             server.Push(Wire.Hello());
-            await server.WaitForSentAsync(1, CancellationToken.None);
-            server.PushClose(4014, "Disallowed intent(s)");
+            server.WhenSent(1, () => server.PushClose(4014, "Disallowed intent(s)"));
         });
         var plan = GatewayFixture.Plan(s =>
         {
@@ -256,7 +255,8 @@ public sealed class GatewayHandleTests
     public async Task Connect_WhenNothingComesInWithTheUncompressedUrl_TheClientIsBuiltAgainWithTheZlibStream()
     {
         var fixture = new GatewayFixture();
-        fixture.Transports.Client = (spec, capture) => new ScriptedGatewayClient(capture, spec, async (server, shard) =>
+        // The first client built is the uncompressed one, refused; the second one is the zlib one.
+        fixture.Transports.Client = (spec, capture) => fixture.Client((server, _) =>
         {
             if (spec.Compression == GatewayCompressionMode.Uncompressed)
             {
@@ -265,10 +265,8 @@ public sealed class GatewayHandleTests
             }
 
             server.Push(Wire.Hello());
-            await server.WaitForSentAsync(1, CancellationToken.None);
-            server.Push(Wire.Ready());
-            _ = shard;
-        });
+            server.WhenSent(1, () => server.Push(Wire.Ready()));
+        })(spec, capture);
         var plan = GatewayFixture.Plan(s =>
         {
             var bot = s.Gateway("bot", GatewayIntents.Guilds);
@@ -287,11 +285,7 @@ public sealed class GatewayHandleTests
     [Fact]
     public async Task Run_AGuildCreateOutsideTheWhitelist_StopsTheRunAndTheHandleIsClosed()
     {
-        var (fixture, client) = Fixture((server, _) =>
-        {
-            server.Push(Wire.GuildCreate("999999999999999999", 9));
-            return Task.CompletedTask;
-        });
+        var (fixture, client) = Fixture((server, _) => server.Push(Wire.GuildCreate("999999999999999999", 9)));
         var plan = GatewayFixture.Plan(s =>
         {
             var bot = s.Gateway("bot", GatewayIntents.Guilds);

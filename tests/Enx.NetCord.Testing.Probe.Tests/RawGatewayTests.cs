@@ -17,11 +17,7 @@ public sealed class RawGatewayTests
         socket.Push(Wire.Hello(interval));
         if (afterFirstFrame is not null)
         {
-            _ = Task.Run(async () =>
-            {
-                await socket.WaitForSentAsync(1, CancellationToken.None);
-                afterFirstFrame(socket);
-            });
+            socket.WhenSent(1, () => afterFirstFrame(socket));
         }
     };
 
@@ -104,9 +100,8 @@ public sealed class RawGatewayTests
         fixture.Transports.OnSocket = (index, socket) =>
         {
             socket.Push(Wire.Hello());
-            _ = Task.Run(async () =>
+            socket.WhenSent(1, () =>
             {
-                await socket.WaitForSentAsync(1, CancellationToken.None);
                 if (index == 0)
                 {
                     socket.Push(Wire.Ready("session-xyz", 7));
@@ -147,15 +142,13 @@ public sealed class RawGatewayTests
         fixture.Transports.OnSocket = (index, socket) =>
         {
             socket.Push(Wire.Hello());
-            _ = Task.Run(async () =>
+            socket.WhenSent(1, () =>
             {
-                await socket.WaitForSentAsync(1, CancellationToken.None);
                 socket.Push(Wire.Ready("session-5", 1, Ids.G1));
                 socket.Push(Wire.GuildCreate(Ids.G1, 2));
                 socket.Push(Wire.GuildCreate(Ids.G1, 3));
-                await socket.WaitForSentAsync(2, CancellationToken.None);
-                socket.PushClose(4005);
             });
+            socket.WhenSent(2, () => socket.PushClose(4005));
         };
         var plan = GatewayFixture.Plan(s =>
         {
@@ -181,9 +174,8 @@ public sealed class RawGatewayTests
         fixture.Transports.OnSocket = (index, socket) =>
         {
             socket.Push(Wire.Hello());
-            _ = Task.Run(async () =>
+            socket.WhenSent(1, () =>
             {
-                await socket.WaitForSentAsync(1, CancellationToken.None);
                 socket.Push(Wire.Ready("session-4", 1, Ids.G1));
                 socket.Push(Wire.GuildCreate(Ids.G1, 2));
                 if (index == 1)
@@ -216,9 +208,8 @@ public sealed class RawGatewayTests
         fixture.Transports.OnSocket = (index, socket) =>
         {
             socket.Push(Wire.Hello());
-            _ = Task.Run(async () =>
+            socket.WhenSent(1, () =>
             {
-                await socket.WaitForSentAsync(1, CancellationToken.None);
                 socket.Push(Wire.Dispatch("MESSAGE_CREATE", 2, "{}"));
                 socket.Push(index == 0 ? """{"op":0,"s":3,"t":"RESUMED","d":{}}""" : Wire.Ready("new-session", 1));
             });
@@ -511,7 +502,7 @@ public sealed class RawGatewayTests
         var connection = new RawGatewayConnection(handle, fixture.Runtime, socket);
         await connection.OpenAsync(new Uri("wss://gateway.discord.gg/?v=10&encoding=json"), Ct);
         socket.Push(Wire.Hello(interval));
-        Assert.IsType<RawEvent.Frame>(await connection.NextAsync(TimeSpan.FromSeconds(30), Ct));
+        Assert.IsType<RawEvent.Frame>(await connection.ReceivedAsync());
         return (fixture, connection, socket);
     }
 
@@ -547,8 +538,9 @@ public sealed class RawGatewayTests
         connection.BeginExchange();
 
         fixture.Time.Advance(TimeSpan.FromMilliseconds(9_000));
-        await Task.Delay(50, Ct);
 
+        // The loop armed its next interval: it went through this one, and did not beat.
+        await fixture.Time.ArmedAsync(TimeSpan.FromMilliseconds(9_000), count: 2);
         Assert.Empty(socket.Sent);
     }
 
@@ -559,9 +551,61 @@ public sealed class RawGatewayTests
         await using var _ = connection;
 
         fixture.Time.Advance(TimeSpan.FromMilliseconds(30_000));
-        await Task.Delay(50, Ct);
 
+        // No loop at all: HELLO was read, and a loop arms its interval before HELLO can be read.
+        Assert.Equal(0, fixture.Time.Armed(TimeSpan.FromMilliseconds(9_000)));
         Assert.Empty(socket.Sent);
+    }
+
+    /// <summary>
+    /// The interval counts from HELLO: the loop is waiting on it before HELLO can be read, so an advance of the clock made after HELLO is never
+    /// missed. A loop started on another thread arms it from whenever that thread runs, and the beat of the test above then never comes
+    /// (MP-TEST-03: the test host hung).
+    /// </summary>
+    [Fact]
+    public async Task Heartbeat_TheFirstInterval_IsArmedByTheReaderBeforeHelloCanBeRead()
+    {
+        var fixture = new GatewayFixture();
+        var socket = new ScriptedRawSocket();
+        var armed = new TaskCompletionSource<(int Thread, int ReadThread, int ReceiveCalls)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Time.OnArm = due =>
+        {
+            if (due == TimeSpan.FromMilliseconds(9_000))
+            {
+                armed.TrySetResult((Environment.CurrentManagedThreadId, socket.ReadThread, socket.ReceiveCalls));
+            }
+        };
+        await using var connection = new RawGatewayConnection(new RawGatewayHandle("E", RawHeartbeat.AutomaticBetweenExchanges), fixture.Runtime, socket);
+        socket.Push(Wire.Hello(10_000)); // there before the first read, which then ends on the thread that asked for it
+
+        await connection.OpenAsync(new Uri("wss://gateway.discord.gg/?v=10&encoding=json"), Ct);
+        var at = await armed.Task.WaitAsync(TestWait.Guard, Ct);
+
+        Assert.Equal(at.ReadThread, at.Thread);
+        Assert.Equal(1, at.ReceiveCalls);
+    }
+
+    /// <summary>A window is about when an event arrived, not about when the exchange came to read it (MP-TEST-06).</summary>
+    [Fact]
+    public async Task NextAsync_AnEventReceivedInTheWindow_IsReadEvenWhenTheWindowHasClosed_AndALaterOneStays()
+    {
+        var (fixture, connection, socket) = await OpenedAsync(41_250, RawHeartbeat.Manual);
+        await using var _ = connection;
+        var since = fixture.Time.GetTimestamp();
+        var window = TimeSpan.FromSeconds(2);
+        socket.Push(Wire.Ready("in-the-window", 1));
+        await TestWait.UntilAsync(() => fixture.Journal.Of("gateway.frame").Count == 2);
+
+        // The window closes while the exchange is elsewhere, then another event arrives.
+        fixture.Time.Advance(TimeSpan.FromSeconds(3));
+        socket.Push("""{"op":9,"d":false}""");
+        await TestWait.UntilAsync(() => fixture.Journal.Of("gateway.frame").Count == 3);
+
+        var first = Assert.IsType<RawEvent.Frame>(await connection.NextAsync(since, window, Ct).WaitAsync(TestWait.Guard, Ct));
+        Assert.Equal("READY", first.Value.Type);
+        Assert.Null(await connection.NextAsync(since, window, Ct).WaitAsync(TestWait.Guard, Ct));
+        var later = Assert.IsType<RawEvent.Frame>(await connection.ReceivedAsync());
+        Assert.Equal(9, later.Value.Op);
     }
 
     [Fact]
@@ -570,7 +614,7 @@ public sealed class RawGatewayTests
         var (fixture, connection, socket) = await OpenedAsync(41_250);
         await using var _ = connection;
         socket.Push(Wire.Ready("s", 4));
-        Assert.IsType<RawEvent.Frame>(await connection.NextAsync(TimeSpan.FromSeconds(30), Ct));
+        Assert.IsType<RawEvent.Frame>(await connection.ReceivedAsync());
 
         socket.Push("""{"op":1,"d":4}""");
         await socket.WaitForSentAsync(1, Ct);
@@ -581,7 +625,7 @@ public sealed class RawGatewayTests
         Assert.Contains(fixture.Journal.Of("gateway.frame"), f => f["auto"] is not null && f["dir"]!.GetValue<string>() == "out");
     }
 
-    [Fact]
+    [Fact(Timeout = 30_000)]
     public async Task Identify_TwoOfThem_AreSpacedByFiveAndAHalfSecondsAndTheWaitIsJournaled()
     {
         var fixture = new GatewayFixture();
@@ -594,23 +638,18 @@ public sealed class RawGatewayTests
             s.Step("2", "second").Raw(b, e => e.Open().ExpectOp(10).Send(Frames.Identify(intents: null)).ExpectClose(4013));
         });
 
-        await fixture.RunAsync(plan);
+        // The clock moves once, when the wait for the slot is armed: nothing else in this plan needs it, and the stamps of the journal are then
+        // exact (a free-running clock moved between the claim of an IDENTIFY and its stamp, MP-TEST-07).
+        var run = fixture.Runner().RunAsync(plan, GatewayFixture.Settings(), TestContext.Current.CancellationToken);
+        await fixture.Time.ArmedAsync(TimeSpan.FromSeconds(5.5));
+        fixture.Time.Advance(TimeSpan.FromSeconds(5.5));
+        await run.WaitAsync(TestWait.Guard, Ct);
 
         var wait = Assert.Single(fixture.Journal.Of("gateway.wait"), w => w["cause"]!.GetValue<string>() == "identify-spacing");
-        Assert.InRange(wait["wait_ms"]!.GetValue<long>(), 1, 5500);
+        Assert.Equal(5500, wait["wait_ms"]!.GetValue<long>());
         var identifies = fixture.Journal.Of("gateway.frame").Where(f => f["op"]!.GetValue<int>() == 2).Select(f => DateTimeOffset.Parse(f["at"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture)).ToList();
         Assert.Equal(2, identifies.Count);
-
-        // Exact bound: the delay starts after the journal wrote gateway.wait and lasts at least wait_ms (truncated), and the second IDENTIFY is
-        // stamped after the delay, so it cannot come before wait.at + wait_ms.
-        var waitStart = DateTimeOffset.Parse(wait["at"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture);
-        Assert.True(identifies[1] >= waitStart + TimeSpan.FromMilliseconds(wait["wait_ms"]!.GetValue<long>()), "the second IDENTIFY waited for the whole spacing");
-
-        // Order of magnitude between the two stamps. The runtime measures the 5.5 s from the instant it counts the first IDENTIFY, but the
-        // journal stamps that frame a moment later and the virtual clock jumps by 250 ms (VirtualTimeTask) on another thread: only the drift
-        // of the first stamp can shorten the gap, by at most one step. Without the wait the gap would be about one step (MP-TEST-02).
-        var step = TimeSpan.FromMilliseconds(250);
-        Assert.True(identifies[1] - identifies[0] >= TimeSpan.FromSeconds(5.5) - step, "two IDENTIFY are about 5.5 s apart");
+        Assert.Equal(TimeSpan.FromSeconds(5.5), identifies[1] - identifies[0]);
         Assert.Equal(2, fixture.Runtime.IdentifyCount);
     }
 

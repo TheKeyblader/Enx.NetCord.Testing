@@ -155,7 +155,7 @@ public sealed class GatewayPrivacyTests
         var (fixture, connection, socket) = await OpenRawAsync();
         socket.Push(Unreadable());
 
-        var received = Assert.IsType<RawEvent.Frame>(await connection.NextAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        var received = Assert.IsType<RawEvent.Frame>(await connection.ReceivedAsync());
 
         Assert.True(received.Dropped);
         var entry = Assert.Single(fixture.Journal.Of("gateway.frame"));
@@ -182,7 +182,7 @@ public sealed class GatewayPrivacyTests
         // The rule learns: a channel trusted AFTER a frame was journaled must not turn that frame into a kept one at a later use.
         var (fixture, connection, socket) = await OpenRawAsync();
         socket.Push(Wire.Dispatch("MESSAGE_DELETE", 5, $$"""{"id":"{{StrangerMessage}}","channel_id":"{{StrangerChannel}}"}"""));
-        var received = Assert.IsType<RawEvent.Frame>(await connection.NextAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        var received = Assert.IsType<RawEvent.Frame>(await connection.ReceivedAsync());
 
         fixture.Runtime.Privacy.TrustChannel(StrangerChannel);
 
@@ -379,9 +379,8 @@ public sealed class GatewayPrivacyTests
         {
             Assert.Equal(0, index);
             socket.Push(Wire.Hello());
-            _ = Task.Run(async () =>
+            socket.WhenSent(1, () =>
             {
-                await socket.WaitForSentAsync(1, CancellationToken.None);
                 socket.Push(Wire.Ready("session-9", 1));
                 socket.Push(Wire.Dispatch(type, 2, data));
                 socket.Push(Wire.Dispatch("MESSAGE_CREATE", 3, $$"""{"id":"1","channel_id":"{{Ids.CH1}}","guild_id":"{{Ids.G1}}","content":"hi","author":{{User(Ids.Operator)}} }"""));

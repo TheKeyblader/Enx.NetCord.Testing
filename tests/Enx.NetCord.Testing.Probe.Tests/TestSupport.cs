@@ -61,10 +61,10 @@ internal static class FakeTokens
         "aW50ZXJhY3Rpb246" + suffix;
 }
 
-/// <summary>Collects journal lines in memory.</summary>
+/// <summary>Collects journal lines in memory. A test may read it while the threads of the tool write (MP-TEST-05).</summary>
 internal sealed class MemoryJournal
 {
-    private readonly StringWriter _writer = new() { NewLine = "\n" };
+    private readonly ConcurrentText _writer = new() { NewLine = "\n" };
 
     public MemoryJournal(Redactor? redactor = null, TimeProvider? time = null)
     {
@@ -82,6 +82,41 @@ internal sealed class MemoryJournal
         [.. Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => JsonNode.Parse(line)!.AsObject())];
 
     public IReadOnlyList<JsonObject> Of(string kind) => [.. Entries.Where(e => e["kind"]!.GetValue<string>() == kind)];
+
+    /// <summary>
+    /// A text writer whose writes and reads are exclusive: a <see cref="StringWriter"/> read while another thread appends to it throws, or
+    /// gives half a line. A line is appended whole.
+    /// </summary>
+    private sealed class ConcurrentText : TextWriter
+    {
+        private readonly StringBuilder _text = new();
+
+        public override Encoding Encoding => Encoding.UTF8;
+
+        public override void Write(char value)
+        {
+            lock (_text)
+            {
+                _text.Append(value);
+            }
+        }
+
+        public override void WriteLine(string? value)
+        {
+            lock (_text)
+            {
+                _text.Append(value).Append(CoreNewLine);
+            }
+        }
+
+        public override string ToString()
+        {
+            lock (_text)
+            {
+                return _text.ToString();
+            }
+        }
+    }
 }
 
 /// <summary>A transport that answers from a script and remembers what it was asked.</summary>
