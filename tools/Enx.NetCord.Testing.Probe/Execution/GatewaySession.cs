@@ -495,7 +495,7 @@ internal sealed class GatewaySession
         await DisposeQuietlyAsync(connected).ConfigureAwait(false);
     }
 
-    private async Task<List<CapturedFrame>> CollectWindowAsync(HandleCapture capture, CaptureMark mark, DispatchExpectation expectation, HashSet<string> scope, CancellationToken cancellationToken)
+    internal async Task<List<CapturedFrame>> CollectWindowAsync(HandleCapture capture, CaptureMark mark, DispatchExpectation expectation, HashSet<string> scope, CancellationToken cancellationToken)
     {
         var started = _runtime.Time.GetTimestamp();
         var lastActivity = started;

@@ -422,10 +422,14 @@ vraie socket).
   un op 1 ; ces frames et leurs op 11 portent `auto: true` et n'entrent dans aucune attente.
   `RawHeartbeat.Manual` ne bat jamais. La tâche de lecture démarre elle-même la boucle, qui
   arme son premier intervalle avant que `HELLO` soit lisible : l'intervalle compte à partir de
-  `HELLO`.
+  `HELLO`. Il est arrondi à la milliseconde supérieure (nul, la boucle tournerait à vide sur la
+  tâche de lecture).
 - **Fenêtre jugée à la réception** (`NextAsync(depuis, fenêtre)`, pour `ExpectAsync` et
   `CollectAsync`) : un événement reçu dans la fenêtre est lu même si l'échange y vient après
-  sa fin ; un événement reçu après reste dans la file pour la lecture suivante.
+  sa fin ; un événement reçu après reste dans la file pour la lecture suivante. La réception est
+  l'instant où la tâche de lecture date le message ; elle publie avant cela qu'elle en tient un,
+  et une fenêtre close sur une file vide attend qu'elle l'ait rangé. Une annulation est
+  observée même quand un événement attend déjà.
 - **Attente** (`GatewaySession.ExpectAsync`) : lit l'événement suivant, 10 s au plus (la durée
   pour `Frame.Quiet`) ; rien reçu ⇒ `inconclusive`. `IsSkippable` saute, sans les comparer : les
   dispatchs (op 0) que l'attente ne nomme pas, sauf `READY` et `RESUMED` ; et **toute** frame
@@ -617,8 +621,12 @@ cohérent avec lui-même. Il ne sait pas répondre à une série (`Times`, `ForE
 l'horloge que quand `ScriptedWorld.Settled` : tout message poussé par un serveur scripté a été
 traité (le lecteur a demandé le suivant ou a fini de lire), ou le lecteur attend l'horloge
 (espacement d'un `IDENTIFY`). Le serveur répond dans l'envoi du client (`WhenSent`), pas sur un
-autre fil. Un test qui exige des horodatages exacts attend que l'outil ait armé son minuteur
-(`ObservedTimeProvider.ArmedAsync`) puis avance l'horloge une fois.
+autre fil. Un test qui exige des horodatages exacts avance l'horloge une fois, quand le minuteur
+à déclencher est armé (`ObservedTimeProvider.ArmedAsync`) **et** qu'aucun autre fil n'a de
+travail horodaté en cours : avec plusieurs shards, l'`op 2` du premier doit aussi être au
+journal. `ObservedTimeProvider` a deux crochets, `OnArm` (création d'un minuteur) et
+`OnTimestamp` (lecture de l'horloge monotone), pour placer un événement à un point précis de
+l'outil.
 
 **Rien ne bloque sans borne.** Les attentes des appuis échouent avec un message (`TestWait.Guard`,
 10 s ; `CompleteRealAsync`, 25 s). `hang.runsettings` (propriété `RunSettingsFilePath` du

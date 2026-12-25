@@ -315,10 +315,13 @@ public sealed class IdentifySpacingTests
             s.Step("A.connect", "two shards").Connect(bot);
         });
 
-        // The clock moves once, when the wait of the second shard is armed: the stamps of the journal are then exact. A free-running clock moved
-        // between the claim of the first IDENTIFY and its stamp, by more than the one step the test allowed (MP-TEST-07).
+        // The clock moves once, so the stamps of the journal are exact (a free-running clock moved between the claim of an IDENTIFY and its
+        // stamp, MP-TEST-07). Each shard sends from its own thread, so two things must have happened first: the wait of the second is armed, and
+        // the IDENTIFY of the first is in the journal. The armed timer alone does not say the first one, which reserved its slot before, is
+        // done: an advance would then stamp it with the second (a gap of 0), or let the second claim before it (a wait nobody advances).
         var run = fixture.Runner().RunAsync(plan, GatewayFixture.Settings(), TestContext.Current.CancellationToken);
         await fixture.Time.ArmedAsync(Spacing);
+        await TestWait.UntilAsync(() => fixture.Journal.Of("gateway.frame").Any(f => f["op"]?.GetValue<int>() == 2));
         fixture.Time.Advance(Spacing);
         var outcome = await run.WaitAsync(TestWait.Guard, TestContext.Current.CancellationToken);
 

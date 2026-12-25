@@ -421,9 +421,12 @@ jq 'select(.kind=="run.end") | .identify'
   du client (`socket.WhenSent(n, …)`, `fixture.Client(…)`), jamais par un `Task.Run` qui attend puis pousse : l'horloge
   le doublerait (MP-TEST-04, 06). Le client NetCord est `ScriptedGatewayClient`, qui passe **par le vrai décorateur**.
   Un nom de lambda `_` seul est un paramètre : pas de `_ =` dedans.
-- **Avancer à la main** : d'abord `await fixture.Time.ArmedAsync(délai)` (le minuteur existe), puis une avance. Une
-  entrée de journal ne le prouve pas : elle s'écrit avant le `Task.Delay`. Les horodatages sont alors exacts : pas de
-  tolérance d'un pas (MP-TEST-07).
+- **Avancer à la main** : avant l'avance, **tout** ce qui doit avoir eu lieu à l'instant courant est fait. Le minuteur
+  que l'avance doit déclencher est armé (`await fixture.Time.ArmedAsync(délai)` ; une entrée `gateway.wait` ne le prouve
+  pas, elle s'écrit avant le `Task.Delay`) **et** aucun autre fil n'a de travail horodaté en cours. Le minuteur armé ne
+  suffit que dans ce second cas : avec deux shards, attends aussi l'`op 2` du premier au journal
+  (`TestWait.UntilAsync`), sinon l'avance le date avec le second, ou le second réclame le créneau avant lui
+  (MP-TEST-07). Les horodatages sont alors exacts : pas de tolérance d'un pas.
 - **Jamais d'attente sans borne** : `TestWait.ReceivedAsync`, `WaitForSentAsync`, `ArmedAsync`, `.WaitAsync(TestWait.Guard)`.
   Un journal ou une liste lus pendant qu'un autre fil écrit rendent une copie sous verrou (MP-TEST-05).
 - **Debug ET Release** : les suites se lancent dans les deux, et sous charge (`-e DOTNET_PROCESSOR_COUNT=1`), qui fait

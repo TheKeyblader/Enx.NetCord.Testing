@@ -47,6 +47,7 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
     private readonly object _lock = new();
     private Task? _reader;
     private Task? _heartbeat;
+    private TaskCompletionSource? _handling; // the message the reader has received and not queued yet
     private int _connection;
     private long? _lastSequence;
     private int _pendingAutoAcks;
@@ -140,10 +141,12 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
     /// <summary>
     /// The next event of the connection that arrived within <paramref name="window"/> counted from <paramref name="since"/> (a timestamp of the
     /// clock of the run), or <see langword="null"/> when there is none. An event already received counts even when the window has closed by the
-    /// time it is read (the thread of the exchange may be late); one received after the window stays for the next read (MP-TEST-06).
+    /// time it is read (the thread of the exchange may be late), and even when the reader is still handling it; one received after the window
+    /// stays for the next read (MP-TEST-06).
     /// </summary>
     public async Task<RawEvent?> NextAsync(long since, TimeSpan window, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var left = window - _runtime.Time.GetElapsedTime(since);
         if (left > TimeSpan.Zero && !_events.Reader.TryPeek(out _))
         {
@@ -157,6 +160,12 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
             {
                 // The window is over: what arrived inside it is still read below.
             }
+        }
+
+        // A message the reader has stamped may not be queued yet: let it finish before saying that nothing arrived.
+        if (!_events.Reader.TryPeek(out _) && Volatile.Read(ref _handling) is { } handling)
+        {
+            await handling.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
 
         // One reader only (the exchange), so what is peeked is what is read.
@@ -234,18 +243,30 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
             while (!cancellationToken.IsCancellationRequested)
             {
                 var message = await _socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
-                var receivedAt = _runtime.Time.GetTimestamp();
-                if (message.IsClose)
-                {
-                    var seq = LogClose(message.CloseCode, message.CloseDescription, "server");
-                    var close = new RawEvent.Close(message.CloseCode, message.CloseDescription, seq) { ReceivedAt = receivedAt };
-                    ServerClose = close;
-                    _open = false;
-                    _events.Writer.TryWrite(close);
-                    break;
-                }
 
-                Handle(GatewayFrame.Parse(message.Text ?? string.Empty), receivedAt);
+                // Published before the stamp: whoever looks after the end of a window sees any message stamped inside it, queued or not.
+                var handling = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                Volatile.Write(ref _handling, handling);
+                try
+                {
+                    var receivedAt = _runtime.Time.GetTimestamp();
+                    if (message.IsClose)
+                    {
+                        var seq = LogClose(message.CloseCode, message.CloseDescription, "server");
+                        var close = new RawEvent.Close(message.CloseCode, message.CloseDescription, seq) { ReceivedAt = receivedAt };
+                        ServerClose = close;
+                        _open = false;
+                        _events.Writer.TryWrite(close);
+                        break;
+                    }
+
+                    Handle(GatewayFrame.Parse(message.Text ?? string.Empty), receivedAt);
+                }
+                finally
+                {
+                    Volatile.Write(ref _handling, null);
+                    handling.TrySetResult();
+                }
             }
         }
         catch (OperationCanceledException)
@@ -309,8 +330,9 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
             && frame.Data is JsonObject hello && hello["heartbeat_interval"] is JsonValue interval && interval.TryGetValue<double>(out var milliseconds) && milliseconds > 0)
         {
             // Started here, not on another thread: the loop runs up to its first delay before HELLO can be read, so the interval counts
-            // from HELLO and an advance of the clock made after it is never missed (MP-TEST-03).
-            _heartbeat = HeartbeatLoopAsync(TimeSpan.FromMilliseconds(milliseconds * HeartbeatShare), _stop.Token);
+            // from HELLO and an advance of the clock made after it is never missed (MP-TEST-03). Rounded up to a whole millisecond: a delay of
+            // zero would make the loop spin on the reader thread.
+            _heartbeat = HeartbeatLoopAsync(TimeSpan.FromMilliseconds(Math.Ceiling(milliseconds * HeartbeatShare)), _stop.Token);
         }
 
         _events.Writer.TryWrite(new RawEvent.Frame(frame, seq, dropReason is not null) { ReceivedAt = receivedAt });

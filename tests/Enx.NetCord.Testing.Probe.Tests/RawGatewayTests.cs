@@ -608,6 +608,63 @@ public sealed class RawGatewayTests
         Assert.Equal(9, later.Value.Op);
     }
 
+    /// <summary>The reader stamps a message before it queues it: a window that ends in between still holds it.</summary>
+    [Fact]
+    public async Task NextAsync_AnEventTheReaderStillHandlesWhenTheWindowHasClosed_IsNotMissed()
+    {
+        var fixture = new GatewayFixture();
+        var socket = new ScriptedRawSocket();
+        await using var connection = new RawGatewayConnection(new RawGatewayHandle("E", RawHeartbeat.AutomaticBetweenExchanges), fixture.Runtime, socket);
+        await connection.OpenAsync(new Uri("wss://gateway.discord.gg/?v=10&encoding=json"), Ct);
+        var since = fixture.Time.GetTimestamp();
+        var asked = new TaskCompletionSource<Task<RawEvent?>>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // The heartbeat timer of HELLO is armed by the reader between the stamp of HELLO and its queuing: the window ends and is read there.
+        fixture.Time.OnArm = due =>
+        {
+            if (due == TimeSpan.FromMilliseconds(9_000) && !asked.Task.IsCompleted)
+            {
+                fixture.Time.Advance(TimeSpan.FromSeconds(3));
+                asked.SetResult(connection.NextAsync(since, TimeSpan.FromSeconds(2), Ct));
+            }
+        };
+        socket.Push(Wire.Hello(10_000));
+
+        var next = await asked.Task.WaitAsync(TestWait.Guard, Ct);
+
+        var hello = Assert.IsType<RawEvent.Frame>(await next.WaitAsync(TestWait.Guard, Ct));
+        Assert.Equal(10, hello.Value.Op);
+    }
+
+    [Fact]
+    public async Task NextAsync_ACancelledExchange_ThrowsEvenWithAnEventQueued()
+    {
+        var (fixture, connection, socket) = await OpenedAsync(41_250, RawHeartbeat.Manual);
+        await using var _ = connection;
+        socket.Push(Wire.Ready("queued", 1));
+        socket.Push("""{"op":9,"d":false}""");
+        await TestWait.UntilAsync(() => fixture.Journal.Of("gateway.frame").Count == 3); // the reader is past READY: it is queued
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => connection.NextAsync(TimeSpan.FromSeconds(1), new CancellationToken(canceled: true)));
+    }
+
+    /// <summary>90 % of this interval is under a millisecond: truncated to zero, the loop beats without end on the reader thread.</summary>
+    [Fact]
+    public async Task Heartbeat_AnIntervalUnderAMillisecond_IsWaitedOnATimer_NotSpunOn()
+    {
+        var fixture = new GatewayFixture();
+        var socket = new ScriptedRawSocket();
+        socket.WhenSent(50, () => throw new NotSupportedException("the heartbeat spins")); // ends the loop if it ever starts
+        await using var connection = new RawGatewayConnection(new RawGatewayHandle("E", RawHeartbeat.AutomaticBetweenExchanges), fixture.Runtime, socket);
+        await connection.OpenAsync(new Uri("wss://gateway.discord.gg/?v=10&encoding=json"), Ct);
+
+        socket.Push("""{"op":10,"d":{"heartbeat_interval":0.5}}""");
+        Assert.IsType<RawEvent.Frame>(await connection.ReceivedAsync());
+
+        Assert.Empty(socket.Sent);
+        Assert.Equal(1, fixture.Time.Armed(TimeSpan.FromMilliseconds(1)));
+    }
+
     [Fact]
     public async Task Heartbeat_AServerRequestBetweenTwoExchanges_IsAnsweredWithTheLastSequenceAndNotKept()
     {

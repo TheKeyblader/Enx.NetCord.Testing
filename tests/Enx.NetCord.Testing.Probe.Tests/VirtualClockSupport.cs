@@ -17,6 +17,18 @@ internal sealed class ObservedTimeProvider(DateTimeOffset start) : FakeTimeProvi
     /// <summary>Called on the thread that creates a timer, before <see cref="CreateTimer"/> returns to it.</summary>
     public Action<TimeSpan>? OnArm { get; set; }
 
+    /// <summary>
+    /// Called on the thread that reads the monotonic clock, before it gets its value: what the callback does happens between the code that ran
+    /// before the read and the read itself.
+    /// </summary>
+    public Action? OnTimestamp { get; set; }
+
+    public override long GetTimestamp()
+    {
+        OnTimestamp?.Invoke();
+        return base.GetTimestamp();
+    }
+
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         OnArm?.Invoke(dueTime);
