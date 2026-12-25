@@ -12,8 +12,10 @@ internal sealed class RouteEntry
         RestRequestValidator? validator = null,
         RestRefusalRecorder? refusalRecorder = null,
         RouteScope? scope = null,
-        RestInteractionAttacher? interactionAttacher = null)
+        RestInteractionAttacher? interactionAttacher = null,
+        RestQueryReader? queryReader = null)
     {
+        QueryReader = queryReader;
         Operation = operation;
         Handler = handler;
         Validator = validator;
@@ -37,6 +39,9 @@ internal sealed class RouteEntry
 
     /// <summary>Gets the scope resolved before the validation (step 2 bis), or <see langword="null"/> when the operation has none.</summary>
     public RouteScope? Scope { get; }
+
+    /// <summary>Gets the reader of the query of a scoped route (step 2 bis a), or <see langword="null"/> when the operation has none.</summary>
+    public RestQueryReader? QueryReader { get; }
 
     /// <summary>Gets the note of the interaction an answered attempt belongs to, or <see langword="null"/> when the operation is attached to none.</summary>
     public RestInteractionAttacher? InteractionAttacher { get; }

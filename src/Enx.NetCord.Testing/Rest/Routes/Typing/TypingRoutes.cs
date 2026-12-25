@@ -14,12 +14,12 @@ internal static class TypingRoutes
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
-        RouteBinding.Of("POST /channels/{channel_id}/typing", Trigger, request => FormValidation.ValidateRouteSnowflake(request, "channel_id")),
+        RouteBinding.Of("POST /channels/{channel_id}/typing", Trigger, scope: RouteScope.Channel()),
     ];
 
     private static RestResult Trigger(FakeRestRequest request)
     {
-        var result = request.State.TriggerTyping(StateCaller.Bot, request.GetPayload<ulong>(), request.Caller.UserId);
+        var result = request.State.TriggerTyping(StateCaller.Bot, request.Scope.Id, request.Caller.UserId);
         return result.IsSuccess ? RestResult.NoContent() : DiscordError.FromStateFailure(result.Failure);
     }
 }

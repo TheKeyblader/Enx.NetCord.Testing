@@ -588,8 +588,8 @@ l'adhésion du bot ; `Installation`, propre aux commandes de guilde, juge l'inst
   (`10007`, `10011`, `10008`), permissions (M4-REST-05, pas encore calculées), règles métier. L'accès
   précède même la validation de forme quand la route déclare sa portée (amendement 05C de l'ADR 0005,
   proposé) : le pipeline le résout à l'étape de portée ([`rest-pipeline.md`](rest-pipeline.md), « Portée »).
-  Livré pour `GET`, `PATCH` et `DELETE /channels/{channel_id}` seulement ; à implémenter pour les autres
-  routes sous `/channels/{channel_id}` et `/guilds/{guild_id}` (PAR-ERR-03C, PAR-ERR-03D ; `NotYetScoped`).
+  Livré pour toutes les routes sous `/channels/{channel_id}` ; à implémenter pour les routes sous
+  `/guilds/{guild_id}` qui figurent encore dans `NotYetScoped` (PAR-ERR-03D).
   Pour les commandes de guilde et les routes à jeton, la forme passe avant l'accès (E5, E6 de
   [`rest-validation.md`](rest-validation.md)). Un message inconnu dans un salon que le bot ne voit pas rend
   `50001`, pas `10008`.
@@ -1642,7 +1642,10 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
 - **`ListMessages`** : plus récent d'abord (par ID), curseurs `before`/`after` exclusifs, `around` centré ; au
   plus un curseur (le validateur a choisi) ; un salon sans discussion n'a aucun message et rend `[]` (observé
   pour la catégorie et le forum, UR-011, 9.h et 9.i ; extrapolé au media).
-- **Réactions.** `AddReaction` : message (et salon), `UnknownUser`, `NotChannelRecipient`, puis idempotence
+- **Réactions.** `AddReaction`, `RemoveReaction`, `ListReactionUsers` et `ClearEmojiReactions` prennent un
+  `ReactionEmoji?` : après l'accès et le message (`TryGetReactionTarget`), `null` (le texte n'est pas un emoji) rend
+  `UnknownEmoji` (UR-014 au `PUT`, extrapolé aux autres). Le seed lève avant d'en arriver là.
+  Puis, pour `AddReaction` : `UnknownUser`, `NotChannelRecipient`, idempotence
   (la même réaction du même type ne change rien), puis `MaxReactions` pour un 21ᵉ emoji
   (`MaxDistinctReactions` = 20) ; `ReactionAdded`. `RemoveReaction`, `ClearEmojiReactions` et `ClearReactions`
   sont idempotents : sans rien à retirer ils rendent `false` et ne publient aucun fait (UR-014).
@@ -1771,9 +1774,9 @@ la liste complète après le commit.
 5. la réaction est créée avec `new ReactionEmoji(entity.Name, id, entity.Animated)` : le nom du chemin est
    ignoré, et la réaction garde ces valeurs si l'emoji est renommé ou supprimé.
 
-- **REST** : `UnknownEmoji` du `PUT` ⇒ 400 `10014`, par `DiscordError.UnknownEmojiOnAddReaction()` (la fabrique de
-  l'emoji mal formé du `PUT`). `FromStateFailure` rend le 404 `UnknownEmoji()` : `ReactionRoutes.AddOwn` doit
-  traduire ce kind lui-même. `MessageReactionEmojiResponse.animated` n'est écrit que s'il est vrai ; `ReactionAdded` porte l'emoji complet.
+- **REST** : `UnknownEmoji` du `PUT` ⇒ 400 `10014`, par `DiscordError.UnknownEmojiOnAddReaction()` :
+  `ReactionRoutes.AddOwn` traduit déjà ce kind lui-même (`FromStateFailure` rend le 404 `UnknownEmoji()`, celui des
+  autres routes de réactions). `MessageReactionEmojiResponse.animated` n'est écrit que s'il est vrai ; `ReactionAdded` porte l'emoji complet.
 - **Seed** : `SeedGuard.AddReaction` traduit `UnknownEmoji` en `InvalidOperationException` : « Custom emoji {id}
   does not exist in this fake: seed it with SeededGuild.Emoji or DiscordSeed.ApplicationEmoji before reacting
   with it. ». Un texte qui n'est pas un emoji reste une `ArgumentException`.
