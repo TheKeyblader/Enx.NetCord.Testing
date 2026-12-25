@@ -391,8 +391,8 @@ Décision : amendement 07B, § 1 et § 3.
   interactions. Tout message a donc son salon dans l'état. Elle ne publie rien : ni fait pour le salon
   (l'appelant publie `ChannelDeleted`), ni fait par message, et les IDs restent dans `_assigned`.
   Appelants : `DeleteChannel` (salon de guilde, catégorie), `LeaveGroupDmUnderLock`.
-  **À implémenter** : thread (M4-REST-01), suppression de guilde ; une guilde supprimée ne produira rien
-  par salon, elle appellera cette fonction pour chacun.
+  **À implémenter** : thread (M4-REST-01), suppression de guilde, qui appellera cette fonction pour
+  chaque salon, sans `ChannelDeleted` par salon ; le sort de leurs invitations est dans « Invitations ».
 - **L'interaction reste** quand son salon part : `Response` vaut `null`, `Followups` ne liste que les
   messages existants, les attentes sont réveillées. Un composant d'un message purgé lèvera
   `InvalidOperationException` (M2-05).
@@ -740,15 +740,14 @@ de test de `NEWS` ailleurs, ni de champ `Features` à `GuildEntity`, avant cette
 
 ### `DeleteChannel(caller, channelId)`
 
-- Salon de guilde : `RemoveChannelUnderLock` (seule fonction qui retire un salon de l'état, avec
-  ses messages des deux dictionnaires, sans fait par message), puis `ChannelDeleted` portant le
-  salon tel qu'il était.
+- Salon de guilde, dans l'ordre : `DeleteInvitesOfChannelUnderLock` (un `InviteDeleted` par invitation
+  vivante, en ordre de création ; voir « Invitations »), `RemoveChannelUnderLock` (seule fonction qui
+  retire un salon de l'état, avec ses messages des deux dictionnaires, sans fait par message), puis
+  `ChannelDeleted` portant le salon tel qu'il était.
 - Catégorie : dans le même commit, chaque enfant, par ID croissant, perd son parent et publie un
   `ChannelUpdated` qui le porte après la mutation ; puis le `ChannelDeleted` de la catégorie. Les
   enfants gardent position et messages.
 - Les membres en vocal dans le salon le quittent, juste après le `ChannelDeleted` (« États vocaux »).
-- Les invitations vivantes du salon sont supprimées **avant** lui, un `InviteDeleted` chacune, en ordre de création
-  (`DeleteInvitesOfChannelUnderLock` ; voir « Invitations »).
 - Si un réglage de la guilde désignait le salon (`AfkChannelId`, `SystemChannelId`…), la référence
   est effacée dans le même commit et un `GuildUpdated` suit le `ChannelDeleted` (hypothèse).
 - DM 1:1 : rien n'est écrit, le salon est rendu tel quel. Group DM : ADR 0014.
@@ -1485,9 +1484,10 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
 - **Suppression d'un salon** : `DeleteChannel` appelle `DeleteInvitesOfChannelUnderLock` avant `RemoveChannelUnderLock` :
   purge des expirées, sans fait, puis un `InviteDeleted` par invitation vivante du salon, en ordre de création, puis
   `ChannelDeleted`, dans le même commit (hypothèse, UR-088). L'horloge n'est lue que si le salon a une invitation.
-  - Une invitation ne survit jamais à son salon : `DetailsOf` lirait un salon absent. Toute voie future qui retire un salon
-    de guilde (guilde supprimée) appelle donc `DeleteInvitesOfChannelUnderLock` d'abord ; `RemoveChannelUnderLock`, qui
-    ne publie rien, ne le fait pas à sa place. L'autre voie actuelle, le départ d'un group DM, n'a pas d'invitation.
+  - Une invitation ne survit jamais à son salon : `DetailsOf` lirait un salon absent. `RemoveChannelUnderLock` ne retire pas
+    les invitations : c'est à l'appelant de le faire d'abord. L'autre voie actuelle, le départ d'un group DM, n'en a pas.
+  - Suppression de guilde (à implémenter) : elle devra aussi retirer les invitations de ses salons ; avec un `InviteDeleted`
+    chacune (`DeleteInvitesOfChannelUnderLock`) ou sans fait, ce choix reste à faire avec elle.
   - Catégorie : elle n'a pas d'invitation, ses enfants gardent les leurs.
   - Départ du bot : la guilde, ses salons et ses invitations restent ; aucun `InviteDeleted`.
 - `FindInvite(code)` : lecture sans contrôle, pour les tests (jamais depuis `Rest/`). Pas de seed d'invitation
