@@ -112,6 +112,7 @@ correspondre à aucun event Discord. Une mutation sans effet n'en publie aucun.
 | `VoiceStateUpdated` | arrivée, changement ou départ d'un salon vocal ou stage (voir « États vocaux ») |
 | `PresenceUpdated` | `SetPresence` qui change une présence, un fait par guilde de l'utilisateur (voir « Présences ») |
 | `BanAdded`, `BanUpdated`, `BanRemoved` | bans (voir « Bans ») |
+| `InviteCreated`, `InviteDeleted` | invitation créée ; supprimée par son code ou avec son salon (voir « Invitations ») |
 | `MessageCreated`, `MessageEdited`, `MessageDeleted`, `MessagesBulkDeleted` | messages ; `MessageDeleted.IsEphemeral` distingue une réponse éphémère, dont le fait ne porte que des IDs |
 | `ChannelPinsUpdated` | pin, unpin, message créé épinglé |
 | `ReactionAdded`, `ReactionRemoved`, `ReactionsCleared`, `ReactionEmojiCleared`, `TypingStarted` | réactions et saisie |
@@ -124,7 +125,7 @@ correspondre à aucun event Discord. Une mutation sans effet n'en publie aucun.
   son adhésion par session, traduit l'arrivée en `GUILD_CREATE` et le départ en `GUILD_DELETE` puis
   `GUILD_MEMBER_REMOVE` du bot ([`gateway.md`](gateway.md)) ; les faits de salons, messages, réactions, pins,
   saisie et `UserUpdated` sont traduits depuis M3-03A, ceux de guilde, membres, rôles, bans et permissions de
-  commandes depuis M3-03B, `InteractionCreated` de voie `Gateway` depuis M3-08 ; invitations (M3-03F),
+  commandes depuis M3-03B, `InteractionCreated` de voie `Gateway` depuis M3-08, ceux d'invitations depuis M3-03F ;
   emojis et stickers (M3-03E) restent sans dispatch.
 - **Contexte Gateway d'un fait.** Certains faits portent, en plus de leurs paramètres positionnels, une propriété
   `init` que l'état ne remplit qu'au moment de les mettre en file pour la Gateway (`WithGatewayContextUnderLock`,
@@ -133,7 +134,7 @@ correspondre à aucun event Discord. Une mutation sans effet n'en publie aucun.
   à la guilde du message), `Recipients` de `ChannelCreated`, `ChannelUpdated` et `ChannelDeleted` d'un group DM,
   `ReactionAdded.User` et `TypingStarted.User` (l'utilisateur du `member` du dispatch, seulement quand `Member`
   est non nul), `GuildUpdated.Roles` (les rôles de la guilde dans l'ordre de `GET /guilds/{guild_id}`, `DetailsOf`,
-  pour l'objet guilde de `GUILD_UPDATE`). Hors file Gateway, ces propriétés gardent leur défaut (vide ou `null`).
+  pour l'objet guilde de `GUILD_UPDATE`), `InviteCreated.TargetUser` (l'utilisateur de `TargetUserId`). Hors file Gateway, ces propriétés gardent leur défaut (vide ou `null`).
   Les faits d'un salon privé sans le bot n'entrent pas dans la file et ne reçoivent donc aucun contexte (tableau de
   « Salon privé sans le bot »).
 - Un salon supprimé, avec ses messages des deux dictionnaires, passe par `RemoveChannelUnderLock`, qui
@@ -390,8 +391,8 @@ Décision : amendement 07B, § 1 et § 3.
   interactions. Tout message a donc son salon dans l'état. Elle ne publie rien : ni fait pour le salon
   (l'appelant publie `ChannelDeleted`), ni fait par message, et les IDs restent dans `_assigned`.
   Appelants : `DeleteChannel` (salon de guilde, catégorie), `LeaveGroupDmUnderLock`.
-  **À implémenter** : thread (M4-REST-01), suppression de guilde ; une guilde supprimée ne produira rien
-  par salon, elle appellera cette fonction pour chacun.
+  **À implémenter** : thread (M4-REST-01), suppression de guilde, qui appellera cette fonction pour
+  chaque salon, sans `ChannelDeleted` par salon ; le sort de leurs invitations est dans « Invitations ».
 - **L'interaction reste** quand son salon part : `Response` vaut `null`, `Followups` ne liste que les
   messages existants, les attentes sont réveillées. Un composant d'un message purgé lèvera
   `InvalidOperationException` (M2-05).
@@ -739,15 +740,14 @@ de test de `NEWS` ailleurs, ni de champ `Features` à `GuildEntity`, avant cette
 
 ### `DeleteChannel(caller, channelId)`
 
-- Salon de guilde : `RemoveChannelUnderLock` (seule fonction qui retire un salon de l'état, avec
-  ses messages des deux dictionnaires, sans fait par message), puis `ChannelDeleted` portant le
-  salon tel qu'il était.
+- Salon de guilde, dans l'ordre : `DeleteInvitesOfChannelUnderLock` (un `InviteDeleted` par invitation
+  vivante, en ordre de création ; voir « Invitations »), `RemoveChannelUnderLock` (seule fonction qui
+  retire un salon de l'état, avec ses messages des deux dictionnaires, sans fait par message), puis
+  `ChannelDeleted` portant le salon tel qu'il était.
 - Catégorie : dans le même commit, chaque enfant, par ID croissant, perd son parent et publie un
   `ChannelUpdated` qui le porte après la mutation ; puis le `ChannelDeleted` de la catégorie. Les
   enfants gardent position et messages.
 - Les membres en vocal dans le salon le quittent, juste après le `ChannelDeleted` (« États vocaux »).
-- Les invitations du salon partent avec lui (`RemoveInvitesOfChannelUnderLock`, appelée par
-  `RemoveChannelUnderLock`), sans fait (voir « Invitations »).
 - Si un réglage de la guilde désignait le salon (`AfkChannelId`, `SystemChannelId`…), la référence
   est effacée dans le même commit et un `GuildUpdated` suit le `ChannelDeleted` (hypothèse).
 - DM 1:1 : rien n'est écrit, le salon est rendu tel quel. Group DM : ADR 0014.
@@ -818,7 +818,7 @@ Aucun type de fait propre aux salons au-delà de `ChannelCreated`, `ChannelUpdat
 | création (seed ou `POST`) | `ChannelCreated` |
 | `UpdateChannel` | `ChannelUpdated` si une valeur change |
 | `UpdateChannelPositions` | un `ChannelUpdated` par salon changé |
-| suppression d'un salon | `ChannelDeleted` (puis un `VoiceStateUpdated` par membre en vocal, puis `GuildUpdated` si un réglage le désignait) |
+| suppression d'un salon | un `InviteDeleted` par invitation vivante, puis `ChannelDeleted` (puis un `VoiceStateUpdated` par membre en vocal, puis `GuildUpdated` si un réglage le désignait) |
 | suppression d'une catégorie | `ChannelUpdated` par enfant (ID croissant), puis `ChannelDeleted` |
 | message créé dans le salon | `MessageCreated` seul : pas de `ChannelUpdated` pour `LastMessageId` |
 
@@ -1459,8 +1459,9 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   `IsExpiredAt(now)` est vrai à `now >= ExpiresAt`. `InviteDetails` joint ce que les routes rendent (guilde, salon,
   inviteur, utilisateur cible, nombre de membres), pris sous un seul verrou.
 - **Expiration paresseuse** : chaque opération d'invitation commence par `PurgeExpiredInvitesUnderLock(now)`
-  (une seule lecture d'horloge par opération) qui oublie les invitations expirées **sans fait** : Discord n'annonce
-  pas une expiration (hypothèse, UR-088). Aucun minuteur.
+  (une seule lecture d'horloge par opération) qui oublie les invitations expirées **sans fait**. Les docs n'annoncent
+  qu'une invitation supprimée, et le fake, passif (ADR 0009), n'a pas de minuteur : un `INVITE_DELETE` publié ici
+  partirait à la prochaine opération d'invitation, à un instant sans rapport avec l'échéance (hypothèse, UR-088).
 - **`ListChannelInvites` / `ListGuildInvites`** : ordre de création. Le salon se résout par
   `ResolveInvitableChannel` : accès (`UnknownChannel`, `MissingAccess`), puis `ChannelFamily.Private` ⇒
   `CannotExecuteInDm` (50003), `ChannelFamily.Category` ⇒ `CannotExecuteOnChannelType` (50024) ; texte, annonces,
@@ -1480,13 +1481,19 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
 - **`DeleteInvite(caller, code)`** : `UnknownInvite`, puis l'accès à la guilde de l'invitation (profil `Denied` :
   `MissingAccess` si le bot n'en est plus membre), puis suppression et `InviteDeleted(Invite)`. Rend l'invitation
   telle qu'elle était.
-- **Retrait d'un salon** : `RemoveChannelUnderLock` appelle `RemoveInvitesOfChannelUnderLock` : les invitations
-  du salon disparaissent avec lui, **sans fait** (la fonction ne publie jamais). Suppression d'une catégorie :
-  elle n'a pas d'invitation, ses enfants gardent les leurs.
+- **Suppression d'un salon** : `DeleteChannel` appelle `DeleteInvitesOfChannelUnderLock` avant `RemoveChannelUnderLock` :
+  purge des expirées, sans fait, puis un `InviteDeleted` par invitation vivante du salon, en ordre de création, puis
+  `ChannelDeleted`, dans le même commit (hypothèse, UR-088). L'horloge n'est lue que si le salon a une invitation.
+  - Une invitation ne survit jamais à son salon : `DetailsOf` lirait un salon absent. `RemoveChannelUnderLock` ne retire pas
+    les invitations : c'est à l'appelant de le faire d'abord. L'autre voie actuelle, le départ d'un group DM, n'en a pas.
+  - Suppression de guilde (à implémenter) : elle devra aussi retirer les invitations de ses salons ; avec un `InviteDeleted`
+    chacune (`DeleteInvitesOfChannelUnderLock`) ou sans fait, ce choix reste à faire avec elle.
+  - Catégorie : elle n'a pas d'invitation, ses enfants gardent les leurs.
+  - Départ du bot : la guilde, ses salons et ses invitations restent ; aucun `InviteDeleted`.
 - `FindInvite(code)` : lecture sans contrôle, pour les tests (jamais depuis `Rest/`). Pas de seed d'invitation
   (API publique à décider par l'`architect`).
-- Faits : `InviteCreated` (futur `INVITE_CREATE`) et `InviteDeleted` (futur `INVITE_DELETE`), non traduits avant
-  M3-03. Permissions (`CREATE_INSTANT_INVITE`, `MANAGE_CHANNELS`, `MANAGE_GUILD`) : M4-REST-05.
+- Faits : `InviteCreated` ⇒ `INVITE_CREATE`, `InviteDeleted` ⇒ `INVITE_DELETE` ([`gateway.md`](gateway.md),
+  « Invitations »). Permissions (`CREATE_INSTANT_INVITE`, `MANAGE_CHANNELS`, `MANAGE_GUILD`) : M4-REST-05.
 
 ## Messages, pins et réactions
 
@@ -2551,7 +2558,7 @@ dans `GuildAccess` ou une constante de l'opération, sans toucher aux handlers.
 | état vocal : refus, `suppress` dans un stage, ordre du départ (avant `MemberRemoved`, après `ChannelDeleted`), fin avec la session | hypothèse | UR-144 |
 | présence : rien à l'entrée ni au départ d'une guilde, `approximate_presence_count` = membres non hors ligne sans le bot | hypothèse | UR-151 |
 | `403 50007` pour le DM avec soi-même | hypothèse | UR-003 |
-| invitations (M4-REST-03) : `max_age` jusqu'à 5184000 (spec) ou 604800 (docs), réutilisation d'une invitation « similaire », corps absent = défauts, `10006` pour un code expiré, pas de fait à l'expiration ni au retrait du salon, `50003` (DM) et `50024` (catégorie, cible sans salon vocal), `50001` à la suppression pour un bot qui a quitté la guilde, lecture sans métadonnées | hypothèse | UR-088 |
+| invitations (M4-REST-03) : `max_age` jusqu'à 5184000 (spec) ou 604800 (docs), réutilisation d'une invitation « similaire », corps absent = défauts, `10006` pour un code expiré, pas de fait à l'expiration, un `InviteDeleted` par invitation vivante avant le `ChannelDeleted` de son salon, `50003` (DM) et `50024` (catégorie, cible sans salon vocal), `50001` à la suppression pour un bot qui a quitté la guilde, lecture sans métadonnées | hypothèse | UR-088 |
 | re-pin sans fait ; dépin d'un message non épinglé qui publie quand même ; ordre `MESSAGE_UPDATE`, `CHANNEL_PINS_UPDATE`, `MESSAGE_CREATE` au pin ; `50021` pour le message système d'un pin ; 200 vide et 204 sur une catégorie et un forum | observé le 2026-12-06 | UR-017 |
 | ordre `CHANNEL_PINS_UPDATE`, `MESSAGE_UPDATE` au dépin d'un message épinglé | observé une seule fois, à confirmer (MP-RUN-04) | UR-017 |
 | types non épinglables autres que 6 ; media comme forum | hypothèse | UR-017 |

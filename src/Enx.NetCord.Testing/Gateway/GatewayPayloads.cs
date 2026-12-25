@@ -88,6 +88,8 @@ internal sealed class ReadyPayload
 [JsonSerializable(typeof(Dispatch.GuildUserEventPayload))]
 [JsonSerializable(typeof(Dispatch.GuildRoleEventPayload))]
 [JsonSerializable(typeof(Dispatch.GuildRoleDeletePayload))]
+[JsonSerializable(typeof(Dispatch.InviteCreatePayload))]
+[JsonSerializable(typeof(Dispatch.InviteDeletePayload))]
 [JsonSerializable(typeof(Dispatch.VoiceStatePayload))]
 [JsonSerializable(typeof(Dispatch.GuildMembersChunkPayload))]
 [JsonSerializable(typeof(Dispatch.PresencePayload))]

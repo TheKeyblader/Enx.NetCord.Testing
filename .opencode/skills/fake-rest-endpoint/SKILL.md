@@ -236,8 +236,12 @@ champs et ordre : [`rest-validation.md`](../../../docs/technical/rest-validation
   chaque opération de la famille, avec **la même** lecture d'horloge (`PurgeExpiredInvitesUnderLock(now)`), sans fait
   (hypothèse : Discord n'annonce pas l'expiration). Tests : `FakeTimeProvider` + `clock.Advance` à la seconde
   près (`InvitesTestSupport.CreateWithClock`).
-- **Entité rattachée à un salon** : la purger dans `RemoveChannelUnderLock` (jamais dans `DeleteChannel`), sans
-  fait, comme les messages ; toute nouvelle entité par salon (webhooks de salon, threads…) en fait autant.
+- **Entité rattachée à un salon** : sa purge à la suppression du salon dépend de son event, pour toute nouvelle
+  entité aussi. Sans event de suppression à elle (messages) : purge silencieuse dans `RemoveChannelUnderLock`, qui ne
+  publie rien. Avec un event de suppression (invitations) : `DeleteChannel` la retire et publie son fait avant de
+  retirer le salon, dans le même commit (`DeleteInvitesOfChannelUnderLock`). Ordre et exceptions : skill
+  `fake-gateway-event`, « Ressource qui disparaît avec son parent » ;
+  [`state.md`](../../../docs/technical/state.md), « Invitations ».
 - **Corps absent = défauts** quand NetCord n'envoie pas de corps sans propriétés (`CreateGuildChannelInviteAsync(id)`),
   bien que la doc exige `{}` : tester par le vrai appel **et** par un `SendRequestAsync` brut. Un corps multipart
   non servi répond `50109`.
