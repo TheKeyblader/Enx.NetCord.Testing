@@ -164,10 +164,19 @@ internal sealed class RestPipeline(RestPipelineContext context)
             attempt.PendingAttachment = new PendingRestAttachment(attacher, fakeRequest);
         }
 
-        // Step 2 bis (ADR 0005, amendment 05C): a route that declares a scope resolves its guild or channel, access included, before the
-        // validation reads anything else. A request refused here never reaches the validator and so never consumes an interception rule.
+        // Step 2 bis (ADR 0005, amendments 05C and 05I): a route that declares a scope judges the form of its path and query, then resolves
+        // its guild or channel, access included, before the validation reads the body. A request refused here never reaches the validator and
+        // so never consumes an interception rule.
         if (entry.Scope is { } routeScope)
         {
+            var (formRequest, formError) = ReadRouteForm(entry, fakeRequest);
+            if (formError is not null)
+            {
+                MarkRefused(attempt, entry, fakeRequest, formError.Status, formError.Code);
+                return WithOrdinaryHeaders(FakeRestResponse.From(formError), entry);
+            }
+
+            fakeRequest = formRequest;
             var scopeOutcome = ResolveScope(routeScope, fakeRequest);
             if (scopeOutcome.Error is { } scopeError)
             {
@@ -219,18 +228,34 @@ internal sealed class RestPipeline(RestPipelineContext context)
         return WithOrdinaryHeaders(FakeRestResponse.From(result), entry);
     }
 
-    // Reads the ID of the scope, then resolves it by a state read that goes through GuildAccess with the caller of every route (StateCaller.Bot).
-    // The lock is released before the validation; the operation of the handler resolves the same guild or channel again under its own lock, so a
-    // channel deleted or a bot removed in between is refused there (ADR 0005, amendment 05C, § 2).
-    private static (ResolvedRouteScope Scope, DiscordError? Error) ResolveScope(RouteScope scope, FakeRestRequest request)
+    // Step 2 bis a (ADR 0005, amendment 05I, § 1): every Snowflake parameter of the template, in the order of the path, then the whole query,
+    // in one 50035 that is answered alone: neither the body nor the state is read. Observed on Discord for one ID and for the query
+    // (UR-011, UR-014); that several errors are united, and answered without those of the body, is a hypothesis.
+    private static (FakeRestRequest Request, DiscordError? Error) ReadRouteForm(RouteEntry entry, FakeRestRequest request)
     {
         var errors = new FormErrors();
-        var id = FormValidation.ReadRouteSnowflake(request, scope.Parameter, errors);
-        if (!errors.IsEmpty)
+        var ids = new Dictionary<string, ulong>(StringComparer.Ordinal);
+        foreach (var segment in entry.Operation.Template.Split('/'))
         {
-            return (default, DiscordError.InvalidFormBody(errors));
+            if (segment is ['{', .., '}'] && RouteInventory.IsSnowflakeParameter(segment[1..^1]))
+            {
+                var name = segment[1..^1];
+                ids[name] = FormValidation.ReadRouteSnowflake(request, name, errors);
+            }
         }
 
+        var queryPayload = entry.QueryReader?.Invoke(request, errors);
+        return errors.IsEmpty
+            ? (request.WithRouteForm(ids, queryPayload), null)
+            : (request, DiscordError.InvalidFormBody(errors));
+    }
+
+    // Resolves the scope by a state read that goes through GuildAccess with the caller of every route (StateCaller.Bot). The lock is released
+    // before the validation; the operation of the handler resolves the same guild or channel again under its own lock, so a channel deleted or a
+    // bot removed in between is refused there (ADR 0005, amendment 05C, § 2).
+    private static (ResolvedRouteScope Scope, DiscordError? Error) ResolveScope(RouteScope scope, FakeRestRequest request)
+    {
+        var id = request.GetRouteId(scope.Parameter);
         switch (scope.Kind)
         {
             case RouteScopeKind.Channel:

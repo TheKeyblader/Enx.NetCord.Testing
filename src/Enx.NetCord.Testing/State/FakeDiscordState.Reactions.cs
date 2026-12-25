@@ -18,15 +18,15 @@ internal sealed partial class FakeDiscordState
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
     /// <param name="messageId">The message.</param>
-    /// <param name="emoji">The emoji.</param>
+    /// <param name="emoji">The emoji, or <see langword="null"/> when what was named is none: refused after the message (UR-014).</param>
     /// <param name="userId">The reacting user, which must exist.</param>
     /// <param name="burst">Whether it is a super reaction (the REST route only creates normal ones; the seed may create both).</param>
     /// <returns><see langword="true"/> when the reaction is new, <see langword="false"/> when it already existed.</returns>
-    internal StateResult<bool> AddReaction(StateCaller caller, ulong channelId, ulong messageId, ReactionEmoji emoji, ulong userId, bool burst = false)
+    internal StateResult<bool> AddReaction(StateCaller caller, ulong channelId, ulong messageId, ReactionEmoji? emoji, ulong userId, bool burst = false)
     {
         lock (_gate)
         {
-            if (!TryGetMessage(caller, channelId, messageId, out var channel, out var message, out var failure))
+            if (!TryGetReactionTarget(caller, channelId, messageId, emoji, out var channel, out var message, out var named, out var failure))
             {
                 return failure;
             }
@@ -41,7 +41,7 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.NotChannelRecipient, channel.Id);
             }
 
-            var reaction = FindReaction(message, emoji);
+            var reaction = FindReaction(message, named);
             if (reaction is null)
             {
                 if (message.Reactions.Count >= MaxDistinctReactions)
@@ -49,7 +49,7 @@ internal sealed partial class FakeDiscordState
                     return new StateFailure(StateFailureKind.MaxReactions, message.Id);
                 }
 
-                reaction = new ReactionEntity(emoji);
+                reaction = new ReactionEntity(named);
                 message.Reactions.Add(reaction);
             }
 
@@ -80,20 +80,20 @@ internal sealed partial class FakeDiscordState
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
     /// <param name="messageId">The message.</param>
-    /// <param name="emoji">The emoji.</param>
+    /// <param name="emoji">The emoji, or <see langword="null"/> when what was named is none: refused after the message (UR-014).</param>
     /// <param name="userId">The user whose reaction is removed (the bot for <c>…/@me</c>).</param>
     /// <param name="burst">Whether to remove the super reaction (the REST routes only remove normal ones; the seed may remove both).</param>
     /// <returns><see langword="true"/> when a reaction was removed, <see langword="false"/> when the user had none of that kind.</returns>
-    internal StateResult<bool> RemoveReaction(StateCaller caller, ulong channelId, ulong messageId, ReactionEmoji emoji, ulong userId, bool burst = false)
+    internal StateResult<bool> RemoveReaction(StateCaller caller, ulong channelId, ulong messageId, ReactionEmoji? emoji, ulong userId, bool burst = false)
     {
         lock (_gate)
         {
-            if (!TryGetMessage(caller, channelId, messageId, out var channel, out var message, out var failure))
+            if (!TryGetReactionTarget(caller, channelId, messageId, emoji, out var channel, out var message, out var named, out var failure))
             {
                 return failure;
             }
 
-            var reaction = FindReaction(message, emoji);
+            var reaction = FindReaction(message, named);
             if (reaction is null || !(burst ? reaction.BurstUserIds : reaction.NormalUserIds).Remove(userId))
             {
                 return false;
@@ -116,7 +116,7 @@ internal sealed partial class FakeDiscordState
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
     /// <param name="messageId">The message.</param>
-    /// <param name="emoji">The emoji.</param>
+    /// <param name="emoji">The emoji, or <see langword="null"/> when what was named is none: refused after the message (UR-014).</param>
     /// <param name="burst">Whether to list the super reactions instead of the normal ones.</param>
     /// <param name="after">The exclusive lower bound on the user ID, or <see langword="null"/>.</param>
     /// <param name="limit">The maximum number of users.</param>
@@ -125,7 +125,7 @@ internal sealed partial class FakeDiscordState
         StateCaller caller,
         ulong channelId,
         ulong messageId,
-        ReactionEmoji emoji,
+        ReactionEmoji? emoji,
         bool burst,
         ulong? after,
         int limit)
@@ -134,12 +134,12 @@ internal sealed partial class FakeDiscordState
 
         lock (_gate)
         {
-            if (!TryGetMessage(caller, channelId, messageId, out _, out var message, out var failure))
+            if (!TryGetReactionTarget(caller, channelId, messageId, emoji, out _, out var message, out var named, out var failure))
             {
                 return failure;
             }
 
-            if (FindReaction(message, emoji) is not { } reaction)
+            if (FindReaction(message, named) is not { } reaction)
             {
                 return ImmutableArray<UserSnapshot>.Empty;
             }
@@ -187,18 +187,18 @@ internal sealed partial class FakeDiscordState
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
     /// <param name="messageId">The message.</param>
-    /// <param name="emoji">The emoji.</param>
+    /// <param name="emoji">The emoji, or <see langword="null"/> when what was named is none: refused after the message (UR-014).</param>
     /// <returns><see langword="true"/> when reactions were removed, <see langword="false"/> when there were none with that emoji.</returns>
-    internal StateResult<bool> ClearEmojiReactions(StateCaller caller, ulong channelId, ulong messageId, ReactionEmoji emoji)
+    internal StateResult<bool> ClearEmojiReactions(StateCaller caller, ulong channelId, ulong messageId, ReactionEmoji? emoji)
     {
         lock (_gate)
         {
-            if (!TryGetMessage(caller, channelId, messageId, out var channel, out var message, out var failure))
+            if (!TryGetReactionTarget(caller, channelId, messageId, emoji, out var channel, out var message, out var named, out var failure))
             {
                 return failure;
             }
 
-            if (FindReaction(message, emoji) is not { } reaction)
+            if (FindReaction(message, named) is not { } reaction)
             {
                 return false;
             }
@@ -207,6 +207,33 @@ internal sealed partial class FakeDiscordState
             Publish(new ReactionEmojiCleared(NextChangeNumber(), channel.GuildId, channel.Id, message.Id, reaction.Emoji));
             return true;
         }
+    }
+
+    // The order of the refusals of a route that names an emoji: the channel and the access, the message, then the emoji itself (observed for
+    // the PUT, UR-014; extrapolated to the GET and the DELETEs).
+    private bool TryGetReactionTarget(
+        StateCaller caller,
+        ulong channelId,
+        ulong messageId,
+        ReactionEmoji? emoji,
+        out ChannelEntity channel,
+        out MessageEntity message,
+        out ReactionEmoji named,
+        out StateFailure failure)
+    {
+        named = emoji.GetValueOrDefault();
+        if (!TryGetMessage(caller, channelId, messageId, out channel, out message, out failure))
+        {
+            return false;
+        }
+
+        if (emoji is null)
+        {
+            failure = new StateFailure(StateFailureKind.UnknownEmoji, message.Id);
+            return false;
+        }
+
+        return true;
     }
 
     private static ReactionEntity? FindReaction(MessageEntity message, ReactionEmoji emoji)

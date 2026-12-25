@@ -289,16 +289,48 @@ public sealed class GroupDmRecipientTests
 
     [Fact]
     [Parity(PutKey)]
-    [Parity("50035")]
-    public async Task SendRequest_PutRecipientWithABadBodyOnAnUnknownChannel_Returns50035Not10003()
+    [Parity("10003")]
+    public async Task SendRequest_PutRecipientWithABadBodyOnAnUnknownChannel_Returns404UnknownChannelBeforeTheBody()
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
+        // The channel is resolved before the form of the body is read (observed on POST …/messages, UR-004 and UR-014; extrapolated here).
         var exception = await Assert.ThrowsAsync<RestException>(
             () => rest.SendRequestAsync(HttpMethod.Put, Json("""{"access_token":5}"""), $"/channels/123456789/recipients/987654321", cancellationToken: Ct));
 
-        Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(exception, "access_token")).Code);
+        AssertError(exception, HttpStatusCode.NotFound, 10003);
+    }
+
+    [Fact]
+    [Parity(PutKey)]
+    [Parity("50001")]
+    public async Task SendRequest_PutRecipientWithABadBodyOnAChannelOfAGuildWithoutTheBot_Returns403MissingAccessBeforeTheBody()
+    {
+        await using var discord = FakeDiscord.Create();
+        var hidden = discord.Seed.Guild("Elsewhere", withBot: false).TextChannel("secret");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Put, Json("[]"), $"/channels/{hidden.Id}/recipients/987654321", cancellationToken: Ct));
+
+        AssertError(exception, HttpStatusCode.Forbidden, 50001);
+    }
+
+    [Fact]
+    [Parity(PutKey)]
+    [Parity("50035")]
+    public async Task SendRequest_PutRecipientWithANonSnowflakeUserIdAndABadBody_ReportsOnlyTheRouteParameter()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+
+        // The IDs of the path are judged before the channel (UR-011): an unknown channel and a bad body change nothing.
+        var exception = await Assert.ThrowsAsync<RestException>(
+            () => rest.SendRequestAsync(HttpMethod.Put, Json("""{"access_token":5}"""), $"/channels/123456789/recipients/def", cancellationToken: Ct));
+
+        Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "user_id")).Code);
+        Assert.False(Channels.ChannelsTestSupport.HasFieldError(exception, "access_token"));
     }
 
     // --- DELETE ------------------------------------------------------------------------------------------------------------------------

@@ -89,6 +89,10 @@ internal sealed class RouteTable
             {
                 problems.Add($"binding '{binding.Key}' declares the scope parameter '{scope.Parameter}', which its template does not have");
             }
+            else if (binding is { Scope: null, QueryReader: not null })
+            {
+                problems.Add($"binding '{binding.Key}' declares a query reader without a scope: it would never run");
+            }
         }
 
         return problems;
@@ -115,7 +119,14 @@ internal sealed class RouteTable
         foreach (var operation in operationList)
         {
             bindingsByKey.TryGetValue(operation.Key, out var binding);
-            var entry = new RouteEntry(operation, binding?.Handler, binding?.Validator, binding?.RefusalRecorder, binding?.Scope, binding?.InteractionAttacher);
+            var entry = new RouteEntry(
+                operation,
+                binding?.Handler,
+                binding?.Validator,
+                binding?.RefusalRecorder,
+                binding?.Scope,
+                binding?.InteractionAttacher,
+                binding?.QueryReader);
             byKey[operation.Key] = entry;
 
             if (!nodes.TryGetValue(operation.Template, out var node))

@@ -375,9 +375,10 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
 - Un `StateFailureKind` sans corps `50035` propre (`UnknownEmoji`, `MaxReactions`) a sa fabrique, son entrée
   `FromStateFailure` et son entrée `TryCreateSimple`.
 - **Segment de route qui désigne une ressource sans ID** (`emoji_name`) : le validateur l'analyse avec une aide
-  de domaine (`ReactionEmoji.TryParse`, dans `State/`) **après** les `50035` d'ID et rend l'erreur du
-  catalogue (`10014`) ; un test qui envoie un segment brut passe un littéral interpolé (NetCord encode `%` et
-  `:` : on ne peut pas simuler un pourcentage mal formé).
+  de domaine (`ReactionEmoji.TryParse`, dans `State/`) sans rien refuser et passe `null` à l'état quand le
+  segment n'en est pas un : c'est l'opération qui répond (`10014`), **après** le salon et le message ; un test qui
+  envoie un segment brut passe un littéral interpolé (NetCord encode `%` et `:` : on ne peut pas simuler un
+  pourcentage mal formé).
 - Un même code dont le **statut dépend de la route** (`10014` : 400 au `PUT`, 404 ailleurs) a **une fabrique par
   statut**, chacune avec son entrée `TryCreateSimple` ; `FromStateFailure` n'en rend qu'une, le handler de
   l'autre route traduit le kind lui-même.
@@ -422,9 +423,9 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   opération d'état qui crée un message au nom d'une interaction l'écrit ; une entité que la projection nomme (utilisateur de
   l'interaction, cible) s'ajoute à `NamedUserIds()`, sinon `MessageWire` lève `InvalidOperationException` sur les chemins qui
   ne lisent pas l'état (Gateway, `resolved.messages`). Détail : [`state.md`](../../../docs/technical/state.md), « Messages d'une interaction ».
-- Ordre des contrôles d'un message : champs invalides (`50035`) puis message vide (`50006`) à l'étape
-  structurelle, puis salon, message, règles d'auteur (`50005`) dans l'état ; un `50006` précède donc `10003` :
-  les tests de 404/403 envoient un corps valide.
+- Ordre des contrôles d'un message : ID du chemin et query, salon (`10003`, `50001`), puis champs invalides
+  (`50035`) et message vide (`50006`) à l'étape structurelle, puis message, règles d'auteur (`50005`) dans
+  l'état : un test de `10008` sur un `PATCH` envoie un corps valide.
 - **Sondage, forward, `attachment://`, taille d'envoi** (détail : `rest-validation.md`, « Messages : sondage, forward, limites
   d'envoi » ; `state.md`, « Messages, pins et réactions »). Un champ de création fixé une fois (`poll`, snapshot de forward) est une
   valeur détachée de `State/MessageValues.cs` posée sur `MessageEntity` et copiée dans `MessageSnapshot` ; la route n'écrit rien
@@ -516,9 +517,9 @@ remonte dans `FormValidation` (ou `Rest/MessageFormReaders.cs` si elle produit u
 - Accumuler les erreurs dans un `FormErrors` puis `DiscordError.InvalidFormBody(errors)`, ou rendre
   `RestValidation.Valid(recordDétaché)`, lu par `request.GetPayload<T>()`. Un validateur rend un **input détaché**
   (records de `State/Inputs.cs`) : jamais un `JsonElement` qui survive à son `JsonDocument`.
-- Une route à plusieurs IDs : tous les `50035` d'ID dans **un** `FormErrors` (`ReadRouteSnowflake`). Un validateur
-  de `PATCH` valide aussi l'ID de la route en premier et le met dans son payload (sauf route à portée : voir
-  plus bas).
+- Une route **sans portée** à plusieurs IDs : tous les `50035` d'ID dans **un** `FormErrors`
+  (`ReadRouteSnowflake`) ; son validateur lit l'ID de la route en premier et le met dans son payload. Une route à
+  portée ne lit ni ID ni query dans son validateur (voir plus bas).
 - Un objet imbriqué se lit par **`errors.Scope("embeds.0")`**, en y repassant les mêmes helpers `Read*`
   (`Scope` se chaîne ; son `IsEmpty` ne reflète que ce que la vue a ajouté).
 - Erreur à la racine : `errors.Add(string.Empty, code, message)` ⇒ `errors._errors`. Un nom de salon de guilde :
@@ -563,8 +564,9 @@ remonte dans `FormValidation` (ou `Rest/MessageFormReaders.cs` si elle produit u
 
 ### Portée d'une route (amendement 05C de l'ADR 0005)
 
-Une route sous `/channels/{channel_id}` ou `/guilds/{guild_id}` résout son salon ou sa guilde, **accès compris,
-avant la validation** (`10003`/`10004`/`50001` passent avant `50035`/`50109`/`50006`/`10014`). Description :
+Une route sous `/channels/{channel_id}` ou `/guilds/{guild_id}` juge la forme de son chemin et de sa query, puis
+résout son salon ou sa guilde, **accès compris, avant de lire le corps** (`10003`/`10004`/`50001` passent avant
+les `50035`/`50109`/`50006` du corps). Description :
 [`rest-pipeline.md`](../../../docs/technical/rest-pipeline.md), « Portée » ; ordre des refus :
 [`rest-validation.md`](../../../docs/technical/rest-validation.md), « Ordre des refus ».
 
@@ -574,9 +576,14 @@ avant la validation** (`10003`/`10004`/`50001` passent avant `50035`/`50109`/`50
   template. Une route à jeton, une commande d'application ou `/users/…` **n'a pas** de portée. Les routes des
   deux préfixes non encore migrées figurent dans `NotYetScoped`
   (`Architecture/RouteScopeArchitectureTests`) : **retirer la clé** dans le commit qui déclare la portée.
-- **Lire** : le validateur lit **`request.Scope.Id`** (`ResolvedRouteScope(Id, ChannelSchema?)`) et ne rappelle
-  pas `ValidateRouteSnowflake` sur l'ID de portée ; il lit encore ceux des autres paramètres (`message_id`,
-  `user_id`…). Pour un salon, `request.Scope.ChannelSchema` (`Guild`, `Dm`, `GroupDm`) choisit le schéma : un
+- **Query** : `queryReader:` sur la liaison (`object ReadWindow(FakeRestRequest request, FormErrors errors)`)
+  lit **toute** la query et rend un record (`MessageWindow`) ; il ne lit ni le corps ni l'état. Sur une liaison
+  sans portée, la table le refuse.
+- **Lire** : le validateur lit **`request.Scope.Id`** (`ResolvedRouteScope(Id, ChannelSchema?)`), les autres ID
+  par **`request.GetRouteId("message_id")`** (déjà jugés, pas de `50035` à écrire) et la query par
+  `request.GetQueryPayload<T>()` ; ni `ReadRouteSnowflake` ni `request.Query`. Un validateur qui n'a plus rien à
+  juger assemble seulement sa charge utile (le handler reste inchangé) ; sans charge utile, pas de validateur.
+  Pour un salon, `request.Scope.ChannelSchema` (`Guild`, `Dm`, `GroupDm`) choisit le schéma : un
   validateur par schéma, `ChannelPatch` a des valeurs par défaut pour tout sauf l'ID (un schéma réduit construit
   `new ChannelPatch(id, name)`). `request.Scope` lève `InvalidOperationException` sans portée déclarée.
 - **Le handler résout de nouveau** : l'opération d'état rappelle son `GuildAccess` sous le verrou (le salon peut
@@ -589,13 +596,16 @@ avant la validation** (`10003`/`10004`/`50001` passent avant `50035`/`50109`/`50
   secondaire `10008`/`10007`/`10011`, `type`, `parent_id`, bornes par type, limites, permissions) : **un seul
   refus** à la fois, dans l'ordre documenté. Dans le doute, phase 2 et un point utilisateur. Une ressource
   secondaire du chemin (message, rôle, membre) n'est **jamais** une portée.
-- **`Intercept`** : une requête refusée à la portée ou à la validation ne consomme pas la règle.
+- **`Intercept`** : une requête refusée à la forme du chemin, à la portée ou à la validation ne consomme pas la
+  règle ; un refus jugé par l'opération d'état (`10008`, `10014`) la consomme.
 - **Tests** : `FakeDiscord.Create(options, RouteTable.Create(RouteInventory.All, bindings))` avec des liaisons de
   substitution (`Rest/RouteScopePipelineTests`) pour tout ce qui n'est pas une route réelle ; la course se joue
   avec `TimerProbe` + `RestEffect.Delay` (voir `rest-pipeline.md`, « Interception ») et `guild.RemoveMember(
   discord.ApplicationId)` ou `discord.State.DeleteChannel(StateCaller.Fixture, id)` entre `await probe.Armed` et
   `clock.Advance`. Un salon inconnu ou hors du bot (`/channels/1`, salon de `Seed.Guild(…, withBot: false)`) se
-  teste avec un corps **invalide** pour prouver que la portée passe avant la forme. NetCord prend une route en
+  teste avec un corps **invalide** pour prouver que la portée passe avant la forme, et avec un ID secondaire ou
+  une query mal formés pour prouver qu'ils passent avant elle (`Rest/ChannelRouteRefusalOrderTests` : ajouter une
+  ligne par nouvelle route de salon). Une query brute est le troisième argument de `SendRequestAsync`. NetCord prend une route en
   `FormattableString` : un chemin déjà construit passe par `FormattableStringFactory.Create(path)`.
 
 ### Visibilité et isolation (amendement 04B de l'ADR 0004)

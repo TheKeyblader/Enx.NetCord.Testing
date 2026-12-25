@@ -1,0 +1,241 @@
+using System.Net;
+using System.Runtime.CompilerServices;
+using System.Text;
+using NetCord.Rest;
+using Xunit;
+using static Enx.NetCord.Testing.Tests.Rest.Channels.ChannelsTestSupport;
+using static Enx.NetCord.Testing.Tests.Rest.Users.UsersTestSupport;
+
+namespace Enx.NetCord.Testing.Tests.Rest;
+
+/// <summary>
+/// The order of the refusals of the message, pin, reaction and typing routes under <c>/channels/{channel_id}</c> (ADR 0005, amendments 05C
+/// and 05I), through the real NetCord <see cref="RestClient"/>: the form of the path and of the query, then the channel and the access, then
+/// the form of the body, then the message, then the emoji. Observed on Discord for <c>POST …/messages</c> and
+/// <c>PUT …/reactions/{emoji_name}/@me</c> (UR-004, UR-011, UR-014); extrapolated to the other routes (E1, E3, E4, E7). The recipient routes
+/// are covered by <c>GroupDmRecipientTests</c>.
+/// </summary>
+public sealed class ChannelRouteRefusalOrderTests
+{
+    private const string ListMessages = "GET /channels/{channel_id}/messages";
+    private const string CreateMessage = "POST /channels/{channel_id}/messages";
+    private const string BulkDelete = "POST /channels/{channel_id}/messages/bulk-delete";
+    private const string GetMessage = "GET /channels/{channel_id}/messages/{message_id}";
+    private const string EditMessage = "PATCH /channels/{channel_id}/messages/{message_id}";
+    private const string DeleteMessage = "DELETE /channels/{channel_id}/messages/{message_id}";
+    private const string Crosspost = "POST /channels/{channel_id}/messages/{message_id}/crosspost";
+    private const string ListPins = "GET /channels/{channel_id}/messages/pins";
+    private const string Pin = "PUT /channels/{channel_id}/messages/pins/{message_id}";
+    private const string Unpin = "DELETE /channels/{channel_id}/messages/pins/{message_id}";
+    private const string ClearAll = "DELETE /channels/{channel_id}/messages/{message_id}/reactions";
+    private const string ListReactions = "GET /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}";
+    private const string ClearEmoji = "DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}";
+    private const string AddOwn = "PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me";
+    private const string RemoveOwn = "DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me";
+    private const string RemoveUser = "DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/{user_id}";
+    private const string Typing = "POST /channels/{channel_id}/typing";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    // --- The channel and the access come before the body, the message and the emoji ----------------------------------------------------
+
+    [Theory]
+    [Parity(ListMessages)]
+    [Parity(CreateMessage)]
+    [Parity(BulkDelete)]
+    [Parity(GetMessage)]
+    [Parity(EditMessage)]
+    [Parity(DeleteMessage)]
+    [Parity(Crosspost)]
+    [Parity("10003")]
+    [Parity("50001")]
+    [InlineData("GET", "/messages", null)]
+    [InlineData("POST", "/messages", "{}")]
+    [InlineData("POST", "/messages", "{")]
+    [InlineData("POST", "/messages/bulk-delete", """{"messages":[]}""")]
+    [InlineData("GET", "/messages/1", null)]
+    [InlineData("PATCH", "/messages/1", "[]")]
+    [InlineData("DELETE", "/messages/1", null)]
+    [InlineData("POST", "/messages/1/crosspost", null)]
+    public Task MessageRoutes_UnknownOrUnreachableChannel_AnswerTheChannelErrorBeforeAnythingElse(string method, string suffix, string? body)
+        => AssertChannelErrorsAsync(method, suffix, body);
+
+    [Theory]
+    [Parity(ListPins)]
+    [Parity(Pin)]
+    [Parity(Unpin)]
+    [Parity(Typing)]
+    [Parity("10003")]
+    [Parity("50001")]
+    [InlineData("GET", "/messages/pins", null)]
+    [InlineData("PUT", "/messages/pins/1", null)]
+    [InlineData("DELETE", "/messages/pins/1", null)]
+    [InlineData("POST", "/typing", null)]
+    public Task PinAndTypingRoutes_UnknownOrUnreachableChannel_AnswerTheChannelErrorBeforeAnythingElse(string method, string suffix, string? body)
+        => AssertChannelErrorsAsync(method, suffix, body);
+
+    [Theory]
+    [Parity(ClearAll)]
+    [Parity(ListReactions)]
+    [Parity(ClearEmoji)]
+    [Parity(AddOwn)]
+    [Parity(RemoveOwn)]
+    [Parity(RemoveUser)]
+    [Parity("10003")]
+    [Parity("50001")]
+    [InlineData("DELETE", "/messages/1/reactions", null)]
+    [InlineData("GET", "/messages/1/reactions/abc", null)]
+    [InlineData("DELETE", "/messages/1/reactions/abc", null)]
+    [InlineData("PUT", "/messages/1/reactions/abc/@me", null)]
+    [InlineData("DELETE", "/messages/1/reactions/abc/@me", null)]
+    [InlineData("DELETE", "/messages/1/reactions/abc/1", null)]
+    public Task ReactionRoutes_UnknownOrUnreachableChannel_AnswerTheChannelErrorBeforeAnythingElse(string method, string suffix, string? body)
+        => AssertChannelErrorsAsync(method, suffix, body);
+
+    // --- The form of the IDs of the path comes before the channel (UR-014, E7) ---------------------------------------------------------
+
+    [Theory]
+    [Parity(GetMessage)]
+    [Parity(EditMessage)]
+    [Parity(DeleteMessage)]
+    [Parity(Crosspost)]
+    [Parity(Pin)]
+    [Parity(Unpin)]
+    [Parity(ClearAll)]
+    [Parity(ListReactions)]
+    [Parity(ClearEmoji)]
+    [Parity(AddOwn)]
+    [Parity(RemoveOwn)]
+    [Parity(RemoveUser)]
+    [Parity("50035")]
+    [InlineData("GET", "/messages/abc", null)]
+    [InlineData("PATCH", "/messages/abc", """{"content":5}""")]
+    [InlineData("DELETE", "/messages/abc", null)]
+    [InlineData("POST", "/messages/abc/crosspost", null)]
+    [InlineData("PUT", "/messages/pins/abc", null)]
+    [InlineData("DELETE", "/messages/pins/abc", null)]
+    [InlineData("DELETE", "/messages/abc/reactions", null)]
+    [InlineData("GET", "/messages/abc/reactions/x", null)]
+    [InlineData("DELETE", "/messages/abc/reactions/x", null)]
+    [InlineData("PUT", "/messages/abc/reactions/x/@me", null)]
+    [InlineData("DELETE", "/messages/abc/reactions/x/@me", null)]
+    [InlineData("DELETE", "/messages/abc/reactions/x/1", null)]
+    public async Task ChannelRoutes_MalformedMessageIdUnderAnUnknownChannel_Return50035AloneForThePath(string method, string suffix, string? body)
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+
+        var exception = await FailAsync(rest, method, "/channels/1" + suffix, body);
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
+        Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "message_id")).Code);
+        Assert.False(HasFieldError(exception, "content"));
+    }
+
+    [Fact]
+    [Parity(RemoveUser)]
+    [Parity("50035")]
+    public async Task RemoveUserReaction_MalformedUserIdUnderAnUnknownChannel_Returns50035()
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+
+        var exception = await FailAsync(rest, "DELETE", "/channels/1/messages/2/reactions/x/def", null);
+
+        Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "user_id")).Code);
+    }
+
+    // --- The form of the query comes before the channel (UR-011, E4) -----------------------------------------------------------------
+
+    [Theory]
+    [Parity(ListMessages)]
+    [Parity(ListPins)]
+    [Parity(ListReactions)]
+    [Parity("50035")]
+    [InlineData("/messages")]
+    [InlineData("/messages/pins")]
+    [InlineData("/messages/1/reactions/abc")]
+    public async Task ListRoutes_InvalidQueryOnAnUnknownChannel_Return50035(string suffix)
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            async () => await rest.SendRequestAsync(HttpMethod.Get, Route("/channels/1" + suffix), "?limit=abc", cancellationToken: Ct));
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
+        Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "limit")).Code);
+    }
+
+    [Fact]
+    [Parity(ListReactions)]
+    [Parity("50035")]
+    public async Task GetReactions_MalformedMessageIdAndInvalidQuery_ReturnsBothInOneError()
+    {
+        // Several form errors of the path and the query are united: a hypothesis, each one is observed alone (UR-011, UR-014).
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(
+            async () => await rest.SendRequestAsync(HttpMethod.Get, Route("/channels/1/messages/abc/reactions/x"), "?limit=abc", cancellationToken: Ct));
+
+        Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "message_id")).Code);
+        Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "limit")).Code);
+    }
+
+    // --- The message comes before the emoji (UR-014, E3) -----------------------------------------------------------------------------
+
+    [Theory]
+    [Parity(AddOwn)]
+    [Parity(ListReactions)]
+    [Parity(ClearEmoji)]
+    [Parity(RemoveOwn)]
+    [Parity(RemoveUser)]
+    [Parity("10008")]
+    [InlineData("PUT", "/reactions/abc/@me")]
+    [InlineData("GET", "/reactions/abc")]
+    [InlineData("DELETE", "/reactions/abc")]
+    [InlineData("DELETE", "/reactions/abc/@me")]
+    [InlineData("DELETE", "/reactions/abc/1")]
+    public async Task ReactionRoutes_UnknownMessageAndSegmentThatIsNoEmoji_Return10008(string method, string suffix)
+    {
+        await using var discord = FakeDiscord.Create();
+        var general = discord.Seed.Guild("Test").TextChannel("general");
+        using var rest = discord.CreateRestClient();
+
+        var exception = await FailAsync(rest, method, $"/channels/{general.Id}/messages/424242{suffix}", null);
+
+        Assert.Equal((HttpStatusCode.NotFound, 10008), (exception.StatusCode, exception.Error!.Code));
+    }
+
+    private static async Task AssertChannelErrorsAsync(string method, string suffix, string? body)
+    {
+        await using var discord = FakeDiscord.Create();
+        var hidden = discord.Seed.Guild("Elsewhere", withBot: false).TextChannel("secret");
+        using var rest = discord.CreateRestClient();
+
+        var unknown = await FailAsync(rest, method, "/channels/1" + suffix, body);
+        var denied = await FailAsync(rest, method, $"/channels/{hidden.Id}{suffix}", body);
+
+        Assert.Equal((HttpStatusCode.NotFound, 10003), (unknown.StatusCode, unknown.Error!.Code));
+        Assert.Equal((HttpStatusCode.Forbidden, 50001), (denied.StatusCode, denied.Error!.Code));
+    }
+
+    // The path is already built: NetCord takes it as a route without arguments.
+    private static FormattableString Route(string path) => FormattableStringFactory.Create(path);
+
+    private static async Task<RestException> FailAsync(RestClient rest, string method, string path, string? body)
+        => await Assert.ThrowsAsync<RestException>(async () =>
+        {
+            var verb = new HttpMethod(method);
+            if (body is null)
+            {
+                await using var empty = await rest.SendRequestAsync(verb, Route(path), cancellationToken: Ct);
+            }
+            else
+            {
+                using var content = new StringContent(body, Encoding.UTF8, "application/json");
+                await using var stream = await rest.SendRequestAsync(verb, content, Route(path), cancellationToken: Ct);
+            }
+        });
+}

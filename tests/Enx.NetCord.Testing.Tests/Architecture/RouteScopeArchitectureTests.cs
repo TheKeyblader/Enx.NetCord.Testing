@@ -6,10 +6,10 @@ namespace Enx.NetCord.Testing.Tests.Architecture;
 
 /// <summary>
 /// ADR 0005, amendment 05C, § 1 and § 2: every route under <c>/channels/{channel_id}</c> or <c>/guilds/{guild_id}</c> declares the scope it
-/// resolves before it validates, with the profile of its family (ADR 0004, amendment 04B, § 2). M1-03C ships the mechanism with no route
-/// migrated, so every such route is on <see cref="NotYetScoped"/>; PAR-ERR-03B (done: the three <c>/channels/{channel_id}</c> routes), 03C (the
-/// other routes under it) and 03D (the routes under <c>/guilds/{guild_id}</c>) remove their keys as they declare the scope, and 03D leaves the
-/// list empty. Cross-cutting test: it covers no row of <c>docs/parity</c>.
+/// resolves before it validates, with the profile of its family (ADR 0004, amendment 04B, § 2). Every route under
+/// <c>/channels/{channel_id}</c> declares it; the routes under <c>/guilds/{guild_id}</c> still on <see cref="NotYetScoped"/> are migrated by
+/// PAR-ERR-03D, which leaves the list empty. Amendment 05I adds that such a route reads its query before the scope. Cross-cutting test: it
+/// covers no row of <c>docs/parity</c>.
 /// </summary>
 public sealed class RouteScopeArchitectureTests
 {
@@ -22,27 +22,6 @@ public sealed class RouteScopeArchitectureTests
     /// </summary>
     private static readonly string[] NotYetScoped =
     [
-        // PAR-ERR-03C: the 19 routes under /channels/{channel_id}/….
-        "DELETE /channels/{channel_id}/messages/pins/{message_id}",
-        "DELETE /channels/{channel_id}/messages/{message_id}",
-        "DELETE /channels/{channel_id}/messages/{message_id}/reactions",
-        "DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}",
-        "DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me",
-        "DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/{user_id}",
-        "DELETE /channels/{channel_id}/recipients/{user_id}",
-        "GET /channels/{channel_id}/messages",
-        "GET /channels/{channel_id}/messages/pins",
-        "GET /channels/{channel_id}/messages/{message_id}",
-        "GET /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}",
-        "PATCH /channels/{channel_id}/messages/{message_id}",
-        "POST /channels/{channel_id}/messages",
-        "POST /channels/{channel_id}/messages/bulk-delete",
-        "POST /channels/{channel_id}/messages/{message_id}/crosspost",
-        "POST /channels/{channel_id}/typing",
-        "PUT /channels/{channel_id}/messages/pins/{message_id}",
-        "PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me",
-        "PUT /channels/{channel_id}/recipients/{user_id}",
-
         // PAR-ERR-03D: the 27 routes under /guilds/{guild_id}.
         "DELETE /guilds/{guild_id}/bans/{user_id}",
         "DELETE /guilds/{guild_id}/members/{user_id}",
