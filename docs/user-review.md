@@ -518,6 +518,8 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
   ordre des routes de destinataires : `channel_id` mal formé, puis accès (`10003`, ou `50001` pour
   un salon de guilde sans le bot), puis forme (`50109`, `50035` réuni), puis `50024`, `10013`,
   `50025` ; un DM ou un group DM ignore les champs de guilde sans les valider (E8).
+- **Mise à jour PAR-ERR-03C** : livré ; tout ID mal formé du chemin (`user_id` compris) rend son `50035` seul,
+  avant l'accès ; le corps du `PUT` est jugé après l'accès (extrapolé).
 - **Résultat attendu** : 1 ⇒ `type: 3`, `owner_id` = `$APP`, `managed: true`, `CHANNEL_CREATE` ;
   2 ⇒ nom posé, effacé, inchangé, icône retirée, 400 `50035` `IMAGE_INVALID`, `topic` ignoré, un
   `CHANNEL_UPDATE` par changement, puis 200 sur `$CH1` sans changement ; 3 ⇒ 403 `50025`, 400
@@ -1959,6 +1961,28 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Concerne** : `ShouldHaveDispatched`, `ShouldNotHaveDispatched`
 - **Hypothèse / décision** : `"MessageCreate"` est refusé (`ArgumentException`), mais `"MESSAGE_CRAETE"` passe et fait réussir `ShouldNotHaveDispatched`. Aucune liste d'events n'est tenue : pas de spec qui les énumère, et `Gateway.Dispatch` accepte tout nom. Même limite qu'un ID bien formé mais faux dans un motif de route.
 - **Si différent** : générer une liste des events documentés et refuser un nom inconnu, au prix d'une synchro à chaque nouvel event Discord.
+- **Réponse** : _(à remplir)_
+
+### UR-159 — Envoi trop gros vers un salon inconnu : `10003` avant 413 (`test-manuel`, complète UR-106)
+
+- **Statut** : Ouvert
+- **Origine** : PAR-ERR-03C (`feat/PAR-ERR-03C`, `57f1c9b`, `1fb37b5`)
+- **Concerne** : `40005`, `10003` (`errors.md`), `POST /channels/{channel_id}/messages` (`rest.md`) ; `tests/Enx.NetCord.Testing.Tests/Rest/Messages/UploadLimitTests`
+- **Hypothèse / décision** : le salon est résolu avant le contrôle de taille, comme pour les autres erreurs de corps. Un rejet en amont par Discord (413) reste plausible.
+- **Procédure** : `POST /channels/1/messages` en multipart avec un fichier de plus de 25 Mio.
+- **Résultat attendu** : 404 `10003`.
+- **Si différent** : contrôler la taille avant la portée dans `RestPipeline`, aligner le test (citer UR-159).
+- **Réponse** : _(à remplir)_
+
+### UR-160 — Plusieurs erreurs de chemin et de query dans une requête (`test-manuel`, complète UR-011 et UR-014)
+
+- **Statut** : Ouvert
+- **Origine** : PAR-ERR-03C (`feat/PAR-ERR-03C`, `57f1c9b`)
+- **Concerne** : `50035` (`errors.md`) ; `ChannelRouteRefusalOrderTests.GetReactions_MalformedMessageIdAndInvalidQuery_ReturnsBothInOneError`
+- **Hypothèse / décision** : les erreurs de chemin et de query sont réunies dans un seul `50035`, sans celles du corps ; une erreur de conversion masque les erreurs de bornes (UR-074).
+- **Procédure** : `GET /channels/$CH1/messages/abc/reactions/%F0%9F%91%8D?limit=abc`, puis la même avec `limit=0`.
+- **Résultat attendu** : 400 `50035` avec `errors.message_id` et `errors.limit`, puis `errors.message_id` seul.
+- **Si différent** : ajuster `ReadRouteForm`, les tests et `rest-pipeline.md` (citer UR-160).
 - **Réponse** : _(à remplir)_
 
 ## Traités
