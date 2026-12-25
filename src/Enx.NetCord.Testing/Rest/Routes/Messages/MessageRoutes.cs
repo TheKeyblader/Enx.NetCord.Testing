@@ -16,13 +16,22 @@ internal static class MessageRoutes
     /// <summary>Gets the bindings of this family, registered in <see cref="RestRoutes.Bindings"/>.</summary>
     public static IReadOnlyList<RouteBinding> Bindings { get; } =
     [
-        RouteBinding.Of("GET /channels/{channel_id}/messages", ListMessages, MessageValidators.ValidateList),
-        RouteBinding.Of("POST /channels/{channel_id}/messages", CreateMessage, MessageValidators.ValidateCreate),
-        RouteBinding.Of("POST /channels/{channel_id}/messages/bulk-delete", BulkDelete, MessageValidators.ValidateBulkDelete),
-        RouteBinding.Of("GET /channels/{channel_id}/messages/{message_id}", GetMessage, MessageValidators.ValidateMessageRoute),
-        RouteBinding.Of("PATCH /channels/{channel_id}/messages/{message_id}", EditMessage, MessageValidators.ValidateEdit),
-        RouteBinding.Of("DELETE /channels/{channel_id}/messages/{message_id}", DeleteMessage, MessageValidators.ValidateMessageRoute),
-        RouteBinding.Of("POST /channels/{channel_id}/messages/{message_id}/crosspost", Crosspost, MessageValidators.ValidateMessageRoute),
+        RouteBinding.Of(
+            "GET /channels/{channel_id}/messages",
+            ListMessages,
+            MessageValidators.ValidateList,
+            scope: RouteScope.Channel(),
+            queryReader: MessageValidators.ReadWindow),
+        RouteBinding.Of("POST /channels/{channel_id}/messages", CreateMessage, MessageValidators.ValidateCreate, scope: RouteScope.Channel()),
+        RouteBinding.Of("POST /channels/{channel_id}/messages/bulk-delete", BulkDelete, MessageValidators.ValidateBulkDelete, scope: RouteScope.Channel()),
+        RouteBinding.Of("GET /channels/{channel_id}/messages/{message_id}", GetMessage, MessageValidators.ValidateMessageRoute, scope: RouteScope.Channel()),
+        RouteBinding.Of("PATCH /channels/{channel_id}/messages/{message_id}", EditMessage, MessageValidators.ValidateEdit, scope: RouteScope.Channel()),
+        RouteBinding.Of("DELETE /channels/{channel_id}/messages/{message_id}", DeleteMessage, MessageValidators.ValidateMessageRoute, scope: RouteScope.Channel()),
+        RouteBinding.Of(
+            "POST /channels/{channel_id}/messages/{message_id}/crosspost",
+            Crosspost,
+            MessageValidators.ValidateMessageRoute,
+            scope: RouteScope.Channel()),
     ];
 
     private static RestResult ListMessages(FakeRestRequest request)

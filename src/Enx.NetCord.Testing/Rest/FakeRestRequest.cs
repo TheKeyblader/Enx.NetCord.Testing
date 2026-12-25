@@ -15,8 +15,12 @@ internal sealed class FakeRestRequest
         object? payload = null,
         string? auditLogReason = null,
         string? locale = null,
-        ResolvedRouteScope? scope = null)
+        ResolvedRouteScope? scope = null,
+        IReadOnlyDictionary<string, ulong>? routeIds = null,
+        object? queryPayload = null)
     {
+        _routeIds = routeIds;
+        _queryPayload = queryPayload;
         Operation = operation;
         RouteParameters = routeParameters;
         Query = query;
@@ -30,6 +34,33 @@ internal sealed class FakeRestRequest
     }
 
     private readonly ResolvedRouteScope? _scope;
+    private readonly IReadOnlyDictionary<string, ulong>? _routeIds;
+    private readonly object? _queryPayload;
+
+    /// <summary>
+    /// Gets an ID of the path that step 2 bis a already parsed (ADR 0005, amendment 05I, § 1): every Snowflake parameter of the template of a
+    /// route that declares a scope. A validator of such a route reads its IDs here, not from <see cref="RouteParameters"/>.
+    /// </summary>
+    /// <param name="parameter">The template parameter name, such as <c>message_id</c>.</param>
+    /// <returns>The parsed ID.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The binding declares no scope, or the template has no Snowflake parameter of that name (a binding bug).
+    /// </exception>
+    public ulong GetRouteId(string parameter)
+        => _routeIds is not null && _routeIds.TryGetValue(parameter, out var id)
+            ? id
+            : throw new InvalidOperationException(
+                $"Operation '{Operation.Key}' has no parsed route ID '{parameter}'; only the Snowflake parameters of a route that declares a scope are parsed.");
+
+    /// <summary>Returns the query the reader of the binding parsed at step 2 bis a, so that nothing reads the query again.</summary>
+    /// <typeparam name="T">The type the reader returns.</typeparam>
+    /// <returns>The parsed query.</returns>
+    /// <exception cref="InvalidOperationException">The binding has no query reader that returns a <typeparamref name="T"/> (a binding bug).</exception>
+    public T GetQueryPayload<T>()
+        => _queryPayload is T payload
+            ? payload
+            : throw new InvalidOperationException(
+                $"Operation '{Operation.Key}' has no parsed query of type {typeof(T).Name}; check the query reader of its binding.");
 
     /// <summary>
     /// Gets the guild or channel the pipeline resolved at step 2 bis, before the validation (ADR 0005, amendment 05C): its parsed ID and, for a
@@ -94,13 +125,20 @@ internal sealed class FakeRestRequest
     /// <param name="payload">The validated payload.</param>
     /// <returns>A new request; this instance is left unchanged.</returns>
     internal FakeRestRequest WithPayload(object? payload)
-        => new(Operation, RouteParameters, Query, Body, Caller, State, payload, AuditLogReason, Locale, _scope);
+        => new(Operation, RouteParameters, Query, Body, Caller, State, payload, AuditLogReason, Locale, _scope, _routeIds, _queryPayload);
+
+    /// <summary>Returns a copy of this request that carries what step 2 bis a parsed: the IDs of the path and the query.</summary>
+    /// <param name="routeIds">The parsed Snowflake parameters by template name.</param>
+    /// <param name="queryPayload">What the query reader of the binding returned, or <see langword="null"/> without one.</param>
+    /// <returns>A new request; this instance is left unchanged.</returns>
+    internal FakeRestRequest WithRouteForm(IReadOnlyDictionary<string, ulong> routeIds, object? queryPayload)
+        => new(Operation, RouteParameters, Query, Body, Caller, State, Payload, AuditLogReason, Locale, _scope, routeIds, queryPayload);
 
     /// <summary>Returns a copy of this request that carries the scope step 2 bis resolved.</summary>
     /// <param name="scope">The resolved scope.</param>
     /// <returns>A new request; this instance is left unchanged.</returns>
     internal FakeRestRequest WithScope(ResolvedRouteScope scope)
-        => new(Operation, RouteParameters, Query, Body, Caller, State, Payload, AuditLogReason, Locale, scope);
+        => new(Operation, RouteParameters, Query, Body, Caller, State, Payload, AuditLogReason, Locale, scope, _routeIds, _queryPayload);
 
     /// <summary>Returns the payload the validator parsed, so the handler never re-reads the body.</summary>
     /// <typeparam name="T">The payload type the operation's validator returns.</typeparam>

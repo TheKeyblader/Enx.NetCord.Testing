@@ -29,6 +29,15 @@ internal delegate void RestRefusalRecorder(FakeRestRequest request, HttpStatusCo
 /// <returns>The ID of the interaction the attempt belongs to, or <see langword="null"/> when it belongs to none (an unknown interaction or token).</returns>
 internal delegate ulong? RestInteractionAttacher(FakeRestRequest request);
 
+/// <summary>
+/// Reads the whole query of a route that declares a scope, at step 2 bis a, before the scope is resolved (ADR 0005, amendment 05I, § 1):
+/// types, bounds and required parameters. Reads neither the body nor the state.
+/// </summary>
+/// <param name="request">The detached request.</param>
+/// <param name="errors">The collector shared with the IDs of the path: the reader adds every query error to it.</param>
+/// <returns>The parsed query, read back with <see cref="FakeRestRequest.GetQueryPayload{T}"/>; ignored when <paramref name="errors"/> is not empty.</returns>
+internal delegate object? RestQueryReader(FakeRestRequest request, FormErrors errors);
+
 /// <summary>Binds a handler, and its optional structural validator, to the exact <c>METHOD /template</c> key of one inventoried operation.</summary>
 /// <param name="Key">The operation key, as in <see cref="RouteOperation.Key"/>.</param>
 /// <param name="Handler">The handler.</param>
@@ -43,12 +52,16 @@ internal delegate ulong? RestInteractionAttacher(FakeRestRequest request);
 /// <param name="Scope">
 /// The guild or channel the route resolves, access included, at step 2 bis, before the validator runs (ADR 0005, amendment 05C);
 /// <see langword="null"/> for a route that has none (every route that is not under <c>/channels/{channel_id}</c> or <c>/guilds/{guild_id}</c>,
-/// and, until PAR-ERR-03B to 03D, those too).
+/// and, until PAR-ERR-03D, most of the routes under the latter).
 /// </param>
 /// <param name="InteractionAttacher">
 /// Names the interaction an answered attempt belongs to (see <see cref="RestInteractionAttacher"/>); <see langword="null"/> for the operations
 /// that are not attached to an interaction, which is every operation but the interaction callback and the token routes of an interaction
 /// webhook (M2-03B).
+/// </param>
+/// <param name="QueryReader">
+/// Reads the query of a route that declares a scope, before the scope is resolved (see <see cref="RestQueryReader"/>); <see langword="null"/>
+/// for a route without a query. Only a binding with a <paramref name="Scope"/> may declare one.
 /// </param>
 internal sealed record RouteBinding(
     string Key,
@@ -56,7 +69,8 @@ internal sealed record RouteBinding(
     RestRequestValidator? Validator = null,
     RestRefusalRecorder? RefusalRecorder = null,
     RouteScope? Scope = null,
-    RestInteractionAttacher? InteractionAttacher = null)
+    RestInteractionAttacher? InteractionAttacher = null,
+    RestQueryReader? QueryReader = null)
 {
     /// <summary>Creates a binding from a synchronous handler.</summary>
     /// <param name="key">The operation key.</param>
@@ -65,6 +79,7 @@ internal sealed record RouteBinding(
     /// <param name="refusalRecorder">The optional note of an attempt the pipeline refused before the handler.</param>
     /// <param name="scope">The optional scope the pipeline resolves before it validates; the validator then reads <see cref="FakeRestRequest.Scope"/>.</param>
     /// <param name="interactionAttacher">The optional note of the interaction an answered attempt belongs to.</param>
+    /// <param name="queryReader">The optional reader of the query of a scoped route, run before the scope is resolved.</param>
     /// <returns>The binding.</returns>
     public static RouteBinding Of(
         string key,
@@ -72,6 +87,7 @@ internal sealed record RouteBinding(
         RestRequestValidator? validator = null,
         RestRefusalRecorder? refusalRecorder = null,
         RouteScope? scope = null,
-        RestInteractionAttacher? interactionAttacher = null)
-        => new(key, (request, _) => ValueTask.FromResult(handler(request)), validator, refusalRecorder, scope, interactionAttacher);
+        RestInteractionAttacher? interactionAttacher = null,
+        RestQueryReader? queryReader = null)
+        => new(key, (request, _) => ValueTask.FromResult(handler(request)), validator, refusalRecorder, scope, interactionAttacher, queryReader);
 }
