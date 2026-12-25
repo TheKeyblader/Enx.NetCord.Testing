@@ -114,7 +114,7 @@ public sealed class ShardedGatewayClientTests
         await discord.Gateway.WaitForReadyAsync(sharded, Ct);
         var mark = discord.GatewayServer.Frames.Snapshot().Count;
 
-        // One gesture per domain on each guild: channel, message, reaction, role, member, ban.
+        // One gesture per domain on each guild: channel, message, reaction, role, member, ban, invite.
         foreach (var guild in guilds)
         {
             var channel = guild.TextChannel("general");
@@ -122,6 +122,8 @@ public sealed class ShardedGatewayClientTests
             channel.Reaction(channel.Message("hello", alice), "👍", alice);
             guild.Role("Helper");
             guild.Ban(alice);
+            var invite = await sharded.Rest.CreateGuildChannelInviteAsync(channel.Id, cancellationToken: Ct);
+            await sharded.Rest.DeleteInviteAsync(invite.Code, cancellationToken: Ct);
         }
 
         var carol = discord.Seed.User("carol");
@@ -136,7 +138,11 @@ public sealed class ShardedGatewayClientTests
             .ToList();
 
         // Every dispatch of a guild is on its shard, and only there.
-        string[] expected = ["CHANNEL_CREATE", "GUILD_MEMBER_ADD", "MESSAGE_CREATE", "MESSAGE_REACTION_ADD", "GUILD_ROLE_CREATE", "GUILD_MEMBER_REMOVE", "GUILD_BAN_ADD"];
+        string[] expected =
+        [
+            "CHANNEL_CREATE", "GUILD_MEMBER_ADD", "MESSAGE_CREATE", "MESSAGE_REACTION_ADD", "GUILD_ROLE_CREATE", "GUILD_MEMBER_REMOVE",
+            "GUILD_BAN_ADD", "INVITE_CREATE", "INVITE_DELETE",
+        ];
         for (var shard = 0; shard < guilds.Count; shard++)
         {
             var ofGuild = received.Where(r => r.Guild == guilds[shard].Id).ToList();
