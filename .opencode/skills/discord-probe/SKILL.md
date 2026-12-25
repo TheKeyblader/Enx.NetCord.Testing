@@ -424,7 +424,7 @@ jq 'select(.kind=="run.end") | .identify'
 - **Avancer à la main** : avant l'avance, **tout** ce qui doit avoir eu lieu à l'instant courant est fait. Le minuteur
   que l'avance doit déclencher est armé (`await fixture.Time.ArmedAsync(délai)` ; une entrée `gateway.wait` ne le prouve
   pas, elle s'écrit avant le `Task.Delay`) **et** aucun autre fil n'a de travail horodaté en cours. Le minuteur armé ne
-  suffit que dans ce second cas : avec deux shards, attends aussi l'`op 2` du premier au journal
+  suffit que si aucun autre fil ne travaille : avec deux shards, attends aussi l'`op 2` du premier au journal
   (`TestWait.UntilAsync`), sinon l'avance le date avec le second, ou le second réclame le créneau avant lui
   (MP-TEST-07). Les horodatages sont alors exacts : pas de tolérance d'un pas.
 - **Jamais d'attente sans borne** : `TestWait.ReceivedAsync`, `WaitForSentAsync`, `ArmedAsync`, `.WaitAsync(TestWait.Guard)`.

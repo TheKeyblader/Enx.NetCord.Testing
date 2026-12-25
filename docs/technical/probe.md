@@ -620,8 +620,10 @@ cohérent avec lui-même. Il ne sait pas répondre à une série (`Times`, `ForE
 **Horloge virtuelle et serveur scripté.** `VirtualTimeTask.CompleteRealAsync` n'avance
 l'horloge que quand `ScriptedWorld.Settled` : tout message poussé par un serveur scripté a été
 traité (le lecteur a demandé le suivant ou a fini de lire), ou le lecteur attend l'horloge
-(espacement d'un `IDENTIFY`). Le serveur répond dans l'envoi du client (`WhenSent`), pas sur un
-autre fil. Un test qui exige des horodatages exacts avance l'horloge une fois, quand le minuteur
+(espacement d'un `IDENTIFY`). Après l'expiration du minuteur d'un shard, l'horloge continue
+d'avancer jusqu'à la reprise de son envoi (`Unpark`) : un test à plusieurs shards qui vérifie des
+horodatages avance donc l'horloge à la main. Le serveur répond dans l'envoi du client
+(`WhenSent`), pas sur un autre fil. Un test qui exige des horodatages exacts avance l'horloge une fois, quand le minuteur
 à déclencher est armé (`ObservedTimeProvider.ArmedAsync`) **et** qu'aucun autre fil n'a de
 travail horodaté en cours : avec plusieurs shards, l'`op 2` du premier doit aussi être au
 journal. `ObservedTimeProvider` a deux crochets, `OnArm` (création d'un minuteur) et

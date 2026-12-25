@@ -246,7 +246,7 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
 
                 // Published before the stamp: whoever looks after the end of a window sees any message stamped inside it, queued or not.
                 var handling = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                Volatile.Write(ref _handling, handling);
+                Interlocked.Exchange(ref _handling, handling); // a full fence: the clock is not read before the publication
                 try
                 {
                     var receivedAt = _runtime.Time.GetTimestamp();
