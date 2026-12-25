@@ -237,6 +237,80 @@ internal sealed class GuildRoleDeletePayload
 }
 
 /// <summary>
+/// The <c>d</c> of <c>INVITE_CREATE</c> (« Invite Create Event Fields »). <c>target_application</c> and <c>role_ids</c> are not modeled. The
+/// table has no <c>type</c>, which NetCord reads and takes for 0 (a guild invite) when absent.
+/// </summary>
+internal sealed class InviteCreatePayload
+{
+    /// <summary>Gets the ID of the channel the invite is for.</summary>
+    [JsonPropertyName("channel_id")]
+    public required string ChannelId { get; init; }
+
+    /// <summary>Gets the invite code.</summary>
+    [JsonPropertyName("code")]
+    public required string Code { get; init; }
+
+    /// <summary>Gets when the invite was created.</summary>
+    [JsonPropertyName("created_at")]
+    public required string CreatedAt { get; init; }
+
+    /// <summary>Gets the guild ID; always written, the fake only has guild invites.</summary>
+    [JsonPropertyName("guild_id")]
+    public required string GuildId { get; init; }
+
+    /// <summary>Gets the user who created the invite, omitted without one.</summary>
+    [JsonPropertyName("inviter")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public UserResponse? Inviter { get; init; }
+
+    /// <summary>Gets the lifetime in seconds, 0 for never.</summary>
+    [JsonPropertyName("max_age")]
+    public required int MaxAge { get; init; }
+
+    /// <summary>Gets the most uses, 0 for unlimited.</summary>
+    [JsonPropertyName("max_uses")]
+    public required int MaxUses { get; init; }
+
+    /// <summary>Gets the type of target (1 stream, 2 embedded application), omitted without one.</summary>
+    [JsonPropertyName("target_type")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TargetType { get; init; }
+
+    /// <summary>Gets the user whose stream the invite shows, omitted without one.</summary>
+    [JsonPropertyName("target_user")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public UserResponse? TargetUser { get; init; }
+
+    /// <summary>Gets whether the invite grants temporary membership.</summary>
+    [JsonPropertyName("temporary")]
+    public required bool Temporary { get; init; }
+
+    /// <summary>Gets how many times the invite was used; always 0 for a new invite.</summary>
+    [JsonPropertyName("uses")]
+    public required int Uses { get; init; }
+
+    /// <summary>Gets when the invite expires, written <c>null</c> for never.</summary>
+    [JsonPropertyName("expires_at")]
+    public required string? ExpiresAt { get; init; }
+}
+
+/// <summary>The <c>d</c> of <c>INVITE_DELETE</c> (« Invite Delete Event Fields »).</summary>
+internal sealed class InviteDeletePayload
+{
+    /// <summary>Gets the ID of the channel of the invite.</summary>
+    [JsonPropertyName("channel_id")]
+    public required string ChannelId { get; init; }
+
+    /// <summary>Gets the guild ID; always written, the fake only has guild invites.</summary>
+    [JsonPropertyName("guild_id")]
+    public required string GuildId { get; init; }
+
+    /// <summary>Gets the invite code.</summary>
+    [JsonPropertyName("code")]
+    public required string Code { get; init; }
+}
+
+/// <summary>
 /// The <c>d</c> of <c>VOICE_STATE_UPDATE</c> and an element of <c>GUILD_CREATE.voice_states</c> (<c>voice.mdx</c>, « Voice State Structure »).
 /// <c>self_stream</c> is omitted: a bot does not stream.
 /// </summary>
