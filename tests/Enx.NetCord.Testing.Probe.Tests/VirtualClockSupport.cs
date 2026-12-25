@@ -1,0 +1,300 @@
+using System.Diagnostics;
+using System.Threading.Channels;
+using Microsoft.Extensions.Time.Testing;
+
+namespace Enx.NetCord.Testing.Probe.Tests;
+
+/// <summary>
+/// The virtual clock of the Gateway tests. It also says when the tool armed a timer, so that a test advances the clock after the wait
+/// it means to end exists, not after "enough" real time.
+/// </summary>
+internal sealed class ObservedTimeProvider(DateTimeOffset start) : FakeTimeProvider(start)
+{
+    private readonly object _lock = new();
+    private readonly List<TimeSpan> _armed = new();
+    private TaskCompletionSource _signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Called on the thread that creates a timer, before <see cref="CreateTimer"/> returns to it.</summary>
+    public Action<TimeSpan>? OnArm { get; set; }
+
+    /// <summary>
+    /// Called on the thread that reads the monotonic clock, before it gets its value: what the callback does happens between the code that ran
+    /// before the read and the read itself.
+    /// </summary>
+    public Action? OnTimestamp { get; set; }
+
+    public override long GetTimestamp()
+    {
+        OnTimestamp?.Invoke();
+        return base.GetTimestamp();
+    }
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        OnArm?.Invoke(dueTime);
+        var timer = base.CreateTimer(callback, state, dueTime, period);
+        lock (_lock)
+        {
+            _armed.Add(dueTime);
+            _signal.TrySetResult();
+            _signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        return timer;
+    }
+
+    /// <summary>How many timers were created with this due time.</summary>
+    public int Armed(TimeSpan dueTime)
+    {
+        lock (_lock)
+        {
+            return _armed.Count(d => d == dueTime);
+        }
+    }
+
+    /// <summary>Waits until <paramref name="count"/> timers of this due time were created. Fails, with what was armed, instead of hanging.</summary>
+    public async Task ArmedAsync(TimeSpan dueTime, int count = 1)
+    {
+        while (true)
+        {
+            Task signal;
+            lock (_lock)
+            {
+                if (_armed.Count(d => d == dueTime) >= count)
+                {
+                    return;
+                }
+
+                signal = _signal.Task;
+            }
+
+            try
+            {
+                await signal.WaitAsync(TestWait.Guard, TestContext.Current.CancellationToken);
+            }
+            catch (TimeoutException)
+            {
+                throw new TimeoutException($"The tool did not arm {count} timer(s) of {dueTime} within {TestWait.Guard.TotalSeconds} s; armed: {Describe()}.");
+            }
+        }
+    }
+
+    private string Describe()
+    {
+        lock (_lock)
+        {
+            return _armed.Count == 0 ? "none" : string.Join(", ", _armed);
+        }
+    }
+}
+
+/// <summary>
+/// The inbound side of a scripted connection. It counts the messages the server pushed that the tool has not finished handling: a message
+/// is handled when the reader asks for the next one, or stops reading.
+/// </summary>
+internal sealed class ScriptedInbox<T>
+{
+    private readonly Channel<T> _channel = Channel.CreateUnbounded<T>();
+    private int _pending;
+    private bool _inHand; // touched by the single reader only
+    private volatile bool _reading;
+    private volatile bool _over;
+    private volatile bool _parked;
+
+    /// <summary>
+    /// True when nothing the server said is still on its way into the tool, so the virtual clock may move: the connection is not read
+    /// (yet, or any more), everything pushed was handled, or the reader itself waits on the virtual clock (<see cref="Park"/>).
+    /// </summary>
+    public bool Settled => !_reading || _over || _parked || Volatile.Read(ref _pending) == 0;
+
+    public int Pending => Volatile.Read(ref _pending);
+
+    public void Push(T item)
+    {
+        Interlocked.Increment(ref _pending);
+        if (!_channel.Writer.TryWrite(item))
+        {
+            Interlocked.Decrement(ref _pending);
+        }
+    }
+
+    public async Task<T> ReadAsync(CancellationToken cancellationToken)
+    {
+        if (_inHand)
+        {
+            _inHand = false;
+            Interlocked.Decrement(ref _pending);
+        }
+
+        var item = await _channel.Reader.ReadAsync(cancellationToken);
+        _inHand = true;
+        return item;
+    }
+
+    /// <summary>The tool reads this connection from now on.</summary>
+    public void Start() => _reading = true;
+
+    /// <summary>The tool stopped reading: nothing more is on its way.</summary>
+    public void End() => _over = true;
+
+    /// <summary>The reader is held by a wait on the virtual clock (the spacing of an <c>IDENTIFY</c>).</summary>
+    public void Park() => _parked = true;
+
+    public void Unpark() => _parked = false;
+
+    public void Complete(Exception error) => _channel.Writer.TryComplete(error);
+}
+
+/// <summary>
+/// What a scripted server saw from the client, and what it does about it. A reaction runs on the thread of the send that reaches its
+/// count, before that send completes: the answer of the server is on its way when the tool goes on, without a thread to schedule.
+/// </summary>
+internal sealed class ScriptedOutbox
+{
+    private readonly object _lock = new();
+    private readonly List<string> _sent = new();
+    private readonly List<(int Count, Action React)> _reactions = new();
+    private TaskCompletionSource _signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>A copy of the messages sent so far.</summary>
+    public IReadOnlyList<string> Sent
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _sent];
+            }
+        }
+    }
+
+    public void Add(string text)
+    {
+        List<Action> due;
+        lock (_lock)
+        {
+            _sent.Add(text);
+            due = [.. _reactions.Where(r => r.Count <= _sent.Count).Select(r => r.React)];
+            _reactions.RemoveAll(r => r.Count <= _sent.Count);
+            _signal.TrySetResult();
+            _signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        foreach (var react in due)
+        {
+            react();
+        }
+    }
+
+    /// <summary>Runs <paramref name="react"/> when the client has sent <paramref name="count"/> messages (at once if it already has).</summary>
+    public void When(int count, Action react)
+    {
+        lock (_lock)
+        {
+            if (_sent.Count < count)
+            {
+                _reactions.Add((count, react));
+                return;
+            }
+        }
+
+        react();
+    }
+
+    /// <summary>Waits for a message the tool sends from another thread (its heartbeat). Fails instead of hanging.</summary>
+    public async Task WaitAsync(int count, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            Task signal;
+            lock (_lock)
+            {
+                if (_sent.Count >= count)
+                {
+                    return;
+                }
+
+                signal = _signal.Task;
+            }
+
+            try
+            {
+                await signal.WaitAsync(TestWait.Guard, cancellationToken);
+            }
+            catch (TimeoutException)
+            {
+                throw new TimeoutException($"The tool sent {Sent.Count} of the {count} expected messages within {TestWait.Guard.TotalSeconds} s.");
+            }
+        }
+    }
+}
+
+/// <summary>Every scripted connection of a test: the virtual clock only moves when all of them are settled.</summary>
+internal sealed class ScriptedWorld
+{
+    private readonly object _lock = new();
+    private readonly List<(string Name, Func<bool> Settled, Func<int> Pending)> _connections = new();
+
+    public void Add<T>(string name, ScriptedInbox<T> inbox)
+    {
+        lock (_lock)
+        {
+            _connections.Add((name, () => inbox.Settled, () => inbox.Pending));
+        }
+    }
+
+    public bool Settled
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _connections.TrueForAll(c => c.Settled());
+            }
+        }
+    }
+
+    public string Describe()
+    {
+        lock (_lock)
+        {
+            var unsettled = _connections.Where(c => !c.Settled()).Select(c => $"{c.Name} ({c.Pending()} message(s) not handled)").ToList();
+            return unsettled.Count == 0 ? "every scripted message was handled" : "not handled by the tool: " + string.Join(", ", unsettled);
+        }
+    }
+}
+
+/// <summary>
+/// Lets virtual time run while a task that waits on a <see cref="FakeTimeProvider"/> completes. Unlike <c>VirtualTime</c>, it is for a
+/// tool that reads on other threads: it leaves them a real millisecond between two advances, and, given the <see cref="ScriptedWorld"/>
+/// of the test, it does not advance at all while a message of a scripted server is still to be handled, however late the thread that
+/// reads it, so that no virtual timeout can overtake it (MP-TEST-04, MP-TEST-06).
+/// </summary>
+internal static class VirtualTimeTask
+{
+    /// <summary>A real guard: past it the test fails and says what is stuck, instead of blocking the test host (MP-TEST-03).</summary>
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(25);
+
+    public static async Task<T> CompleteRealAsync<T>(this FakeTimeProvider time, Task<T> task, ScriptedWorld? world = null)
+    {
+        var started = Stopwatch.GetTimestamp();
+        var advanced = TimeSpan.Zero;
+        while (!task.IsCompleted)
+        {
+            if (world?.Settled != false)
+            {
+                time.Advance(TimeSpan.FromMilliseconds(250));
+                advanced += TimeSpan.FromMilliseconds(250);
+            }
+
+            if (Stopwatch.GetElapsedTime(started) > Guard)
+            {
+                throw new TimeoutException($"The task did not complete within {Guard.TotalSeconds} s ({advanced} of virtual time advanced); {world?.Describe() ?? "no scripted connection"}.");
+            }
+
+            await Task.Delay(1, CancellationToken.None);
+        }
+
+        return await task;
+    }
+}

@@ -1,4 +1,5 @@
 using Enx.NetCord.Testing.Probe.Gateways;
+using Enx.NetCord.Testing.Probe.Model;
 using Enx.NetCord.Testing.Probe.Rest;
 
 namespace Enx.NetCord.Testing.Probe.Tests;
@@ -109,6 +110,80 @@ public sealed class GatewayWaitTests
         var holds = await fixture.Time.CompleteRealAsync(capture.WaitUntilAsync(() => false, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
 
         Assert.False(holds);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task WaitUntilAsync_AChangeThatLandsAsTheTimeoutExpires_IsStillSeen()
+    {
+        var fixture = new GatewayFixture();
+        var capture = new HandleCapture("bot", fixture.Runtime);
+        var checks = 0;
+
+        // The first check saw nothing, then the change and the end of the timeout both land before the wait looks at the clock again.
+        var holds = await capture.WaitUntilAsync(
+            () =>
+            {
+                if (checks++ == 0)
+                {
+                    capture.OnClose(1, 0, 1000, null, "client");
+                    fixture.Time.Advance(TimeSpan.FromSeconds(6));
+                    return false;
+                }
+
+                return capture.Closes > 0;
+            },
+            TimeSpan.FromSeconds(5),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(holds);
+    }
+
+    /// <summary>A window never closes on a list of frames older than the instant that closes it.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task CollectWindowAsync_AFrameThatArrivesAsTheClockIsRead_IsInTheWindow()
+    {
+        var fixture = new GatewayFixture();
+        var capture = new HandleCapture("bot", fixture.Runtime);
+        var expectation = new DispatchExpectation();
+        var reads = 0;
+
+        // The first read of the clock is the start of the window, the second the first look at it. A frame arrives there, then the thread is
+        // held for longer than the silence that closes a window.
+        fixture.Time.OnTimestamp = () =>
+        {
+            if (++reads == 2)
+            {
+                capture.OnFrame(1, 0, "in", Wire.Dispatch("MESSAGE_CREATE", 2, "{}"));
+                fixture.Time.Advance(expectation.Quiet + TimeSpan.FromSeconds(1));
+            }
+        };
+
+        var window = fixture.Session.CollectWindowAsync(capture, capture.Mark(), expectation, [], TestContext.Current.CancellationToken);
+
+        Assert.False(window.IsCompleted, "the window closed on frames read before the clock");
+        await fixture.Time.ArmedAsync(expectation.Quiet);
+        fixture.Time.Advance(expectation.Quiet);
+        var frames = await window.WaitAsync(TestWait.Guard, TestContext.Current.CancellationToken);
+        Assert.Equal("MESSAGE_CREATE", Assert.Single(frames).Frame.Type);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task WaitUntilAsync_ATimeoutUnderAMillisecond_IsWaitedOnATimer_NotSpunOn()
+    {
+        var fixture = new GatewayFixture();
+        var capture = new HandleCapture("bot", fixture.Runtime);
+        var checks = 0;
+
+        // The clock does not move: a wait that ends at once would evaluate the condition again and again.
+        var wait = capture.WaitUntilAsync(
+            () => ++checks > 100 ? throw new InvalidOperationException("the wait spins") : false,
+            TimeSpan.FromMilliseconds(0.5),
+            TestContext.Current.CancellationToken);
+        Assert.False(wait.IsFaulted, "the wait spins");
+        await fixture.Time.ArmedAsync(TimeSpan.FromMilliseconds(1));
+        fixture.Time.Advance(TimeSpan.FromMilliseconds(1));
+
+        Assert.False(await wait.WaitAsync(TestWait.Guard, TestContext.Current.CancellationToken));
     }
 
     [Fact(Timeout = 30_000)]

@@ -54,6 +54,14 @@ internal interface IRawSocket : IAsyncDisposable
 
     /// <summary>Drops the connection without a closing handshake.</summary>
     void Abort();
+
+    /// <summary>
+    /// The connection is done reading this socket (closing, abort, failure): every event it got is queued for the exchanges. The real socket
+    /// has nothing to do; a scripted one knows from it that its last message was handled.
+    /// </summary>
+    void OnReadingEnded()
+    {
+    }
 }
 
 /// <summary>
