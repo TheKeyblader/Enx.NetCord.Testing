@@ -7,8 +7,9 @@ namespace Enx.NetCord.Testing.Gateway.Dispatch;
 /// bot's ID (fixed for the fake's lifetime). One <c>&lt;Domain&gt;Dispatches.cs</c> file per domain: guilds (<see cref="GuildDispatches"/>),
 /// channels, pins and typing (<see cref="ChannelDispatches"/>), messages (<see cref="MessageDispatches"/>), reactions
 /// (<see cref="ReactionDispatches"/>), the current user (<see cref="UserDispatches"/>), members (<see cref="MemberDispatches"/>), voice states
-/// (<see cref="VoiceDispatches"/>), presences (<see cref="PresenceDispatches"/>), roles (<see cref="RoleDispatches"/>), bans (<see cref="BanDispatches"/>), command permissions (<see cref="CommandDispatches"/>) and interactions
-/// (<see cref="InteractionDispatches"/>).
+/// (<see cref="VoiceDispatches"/>), presences (<see cref="PresenceDispatches"/>), roles (<see cref="RoleDispatches"/>), bans
+/// (<see cref="BanDispatches"/>), command permissions (<see cref="CommandDispatches"/>), invites (<see cref="InviteDispatches"/>) and
+/// interactions (<see cref="InteractionDispatches"/>).
 /// </summary>
 internal static class GatewayDispatches
 {
@@ -75,7 +76,11 @@ internal static class GatewayDispatches
             // Interactions delivered through the Gateway only. The bot user and its application share one ID (ADR 0004).
             InteractionCreated created => InteractionDispatches.CreateOf(created, applicationId: botId),
 
-            // Invites (M3-03F), emojis and stickers (M3-03E) and the internal facts produce nothing yet.
+            // A reused invite and an expired one publish no fact (UR-088).
+            InviteCreated created => [InviteDispatches.CreateOf(created)],
+            InviteDeleted deleted => [InviteDispatches.DeleteOf(deleted)],
+
+            // Emojis and stickers (M3-03E) and the internal facts produce nothing yet.
             _ => [],
         };
     }
