@@ -273,8 +273,8 @@ public sealed class ReadAndDeleteInviteTests
     [Parity("DELETE /channels/{channel_id}")]
     [Parity("GET /invites/{code}")]
     [Parity("10006")]
-    // No INVITE_DELETE on a channel deletion is a hypothesis (UR-088).
-    public async Task DeleteChannelAsync_ChannelWithInvites_RemovesTheirInvitesWithoutAFactForThem()
+    // One InviteDeleted per invite, before the ChannelDeleted, is a hypothesis (UR-088).
+    public async Task DeleteChannelAsync_ChannelWithInvites_DeletesItsInvitesBeforeTheChannel()
     {
         await using var discord = CreateWithClock(out _);
         var guild = discord.Seed.Guild("Test");
@@ -290,6 +290,9 @@ public sealed class ReadAndDeleteInviteTests
         var read = await Assert.ThrowsAsync<RestException>(() => rest.GetInviteAsync(gone.Code, cancellationToken: Ct));
         AssertError(read, HttpStatusCode.NotFound, 10006);
         Assert.Equal([stays.Code], (await rest.GetGuildInvitesAsync(guild.Id, cancellationToken: Ct)).Select(i => i.Code));
-        Assert.DoesNotContain(Drain(subscription), change => change is InviteDeleted);
+        Assert.Collection(
+            Drain(subscription),
+            change => Assert.Equal(gone.Code, Assert.IsType<InviteDeleted>(change).Invite.Code),
+            change => Assert.Equal(doomed.Id, Assert.IsType<ChannelDeleted>(change).Channel.Id));
     }
 }
