@@ -20,6 +20,12 @@ internal abstract record RawEvent(long JournalSeq)
 
     /// <summary>The closing of the connection.</summary>
     internal sealed record Close(int? Code, string? Description, long JournalSeq) : RawEvent(JournalSeq);
+
+    /// <summary>
+    /// When the reader got it, as a timestamp of the clock of the run: a window of an exchange is about when an event arrived, not about when
+    /// the exchange came to read it.
+    /// </summary>
+    public long ReceivedAt { get; init; }
 }
 
 /// <summary>
@@ -128,26 +134,39 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
     }
 
     /// <summary>The next event of the connection, or <see langword="null"/> after <paramref name="timeout"/> (or when it is over and nothing is left).</summary>
-    public async Task<RawEvent?> NextAsync(TimeSpan timeout, CancellationToken cancellationToken)
-    {
-        using var timer = new CancellationTokenSource(timeout, _runtime.Time);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timer.Token);
-        try
-        {
-            while (await _events.Reader.WaitToReadAsync(linked.Token).ConfigureAwait(false))
-            {
-                if (_events.Reader.TryRead(out var next))
-                {
-                    return next;
-                }
-            }
+    public Task<RawEvent?> NextAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
+        NextAsync(_runtime.Time.GetTimestamp(), timeout, cancellationToken);
 
-            return null;
-        }
-        catch (OperationCanceledException) when (timer.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+    /// <summary>
+    /// The next event of the connection that arrived within <paramref name="window"/> counted from <paramref name="since"/> (a timestamp of the
+    /// clock of the run), or <see langword="null"/> when there is none. An event already received counts even when the window has closed by the
+    /// time it is read (the thread of the exchange may be late); one received after the window stays for the next read (MP-TEST-06).
+    /// </summary>
+    public async Task<RawEvent?> NextAsync(long since, TimeSpan window, CancellationToken cancellationToken)
+    {
+        var left = window - _runtime.Time.GetElapsedTime(since);
+        if (left > TimeSpan.Zero && !_events.Reader.TryPeek(out _))
         {
-            return null;
+            using var timer = new CancellationTokenSource(left, _runtime.Time);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timer.Token);
+            try
+            {
+                await _events.Reader.WaitToReadAsync(linked.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (timer.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                // The window is over: what arrived inside it is still read below.
+            }
         }
+
+        // One reader only (the exchange), so what is peeked is what is read.
+        if (_events.Reader.TryPeek(out var next) && _runtime.Time.GetElapsedTime(since, next.ReceivedAt) <= window)
+        {
+            _events.Reader.TryRead(out _);
+            return next;
+        }
+
+        return null;
     }
 
     /// <summary>Drops the connection without a closing handshake (the session stays resumable).</summary>
@@ -215,17 +234,18 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
             while (!cancellationToken.IsCancellationRequested)
             {
                 var message = await _socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
+                var receivedAt = _runtime.Time.GetTimestamp();
                 if (message.IsClose)
                 {
                     var seq = LogClose(message.CloseCode, message.CloseDescription, "server");
-                    var close = new RawEvent.Close(message.CloseCode, message.CloseDescription, seq);
+                    var close = new RawEvent.Close(message.CloseCode, message.CloseDescription, seq) { ReceivedAt = receivedAt };
                     ServerClose = close;
                     _open = false;
                     _events.Writer.TryWrite(close);
                     break;
                 }
 
-                Handle(GatewayFrame.Parse(message.Text ?? string.Empty));
+                Handle(GatewayFrame.Parse(message.Text ?? string.Empty), receivedAt);
             }
         }
         catch (OperationCanceledException)
@@ -235,7 +255,7 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             var seq = LogClose(null, "the connection failed: " + exception.GetType().Name, "error");
-            var close = new RawEvent.Close(null, exception.GetType().Name, seq);
+            var close = new RawEvent.Close(null, exception.GetType().Name, seq) { ReceivedAt = _runtime.Time.GetTimestamp() };
             ServerClose = close;
             _open = false;
             _events.Writer.TryWrite(close);
@@ -243,10 +263,11 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
         finally
         {
             _events.Writer.TryComplete();
+            _socket.OnReadingEnded();
         }
     }
 
-    private void Handle(GatewayFrame frame)
+    private void Handle(GatewayFrame frame, long receivedAt)
     {
         lock (_lock)
         {
@@ -287,10 +308,12 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
         if (frame.Op == 10 && _handle.Heartbeat == RawHeartbeat.AutomaticBetweenExchanges
             && frame.Data is JsonObject hello && hello["heartbeat_interval"] is JsonValue interval && interval.TryGetValue<double>(out var milliseconds) && milliseconds > 0)
         {
-            _heartbeat = Task.Run(() => HeartbeatLoopAsync(TimeSpan.FromMilliseconds(milliseconds * HeartbeatShare), _stop.Token), CancellationToken.None);
+            // Started here, not on another thread: the loop runs up to its first delay before HELLO can be read, so the interval counts
+            // from HELLO and an advance of the clock made after it is never missed (MP-TEST-03).
+            _heartbeat = HeartbeatLoopAsync(TimeSpan.FromMilliseconds(milliseconds * HeartbeatShare), _stop.Token);
         }
 
-        _events.Writer.TryWrite(new RawEvent.Frame(frame, seq, dropReason is not null));
+        _events.Writer.TryWrite(new RawEvent.Frame(frame, seq, dropReason is not null) { ReceivedAt = receivedAt });
     }
 
     private async Task HeartbeatLoopAsync(TimeSpan interval, CancellationToken cancellationToken)

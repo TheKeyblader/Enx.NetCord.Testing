@@ -503,10 +503,12 @@ internal sealed class GatewaySession
         while (true)
         {
             _runtime.ThrowIfFailed();
+
+            // The clock is read before the frames: a window never closes on a list older than the instant that closes it.
+            var now = _runtime.Time.GetTimestamp();
             var version = capture.Version;
             var frames = capture.FramesSince(mark);
             var scoped = frames.Count(f => DispatchEvaluator.InScope(f, scope));
-            var now = _runtime.Time.GetTimestamp();
             if (scoped != scopedSeen)
             {
                 scopedSeen = scoped;
@@ -545,8 +547,7 @@ internal sealed class GatewaySession
         var started = _runtime.Time.GetTimestamp();
         while (true)
         {
-            var left = wait - _runtime.Time.GetElapsedTime(started);
-            received = left <= TimeSpan.Zero ? null : await connection.NextAsync(left, cancellationToken).ConfigureAwait(false);
+            received = await connection.NextAsync(started, wait, cancellationToken).ConfigureAwait(false);
             if (received is RawEvent.Frame { Value: { Op: 0 } dispatch } raw && IsSkippable(expectation, raw))
             {
                 skipped.Add(dispatch.Type ?? "?");
@@ -634,13 +635,7 @@ internal sealed class GatewaySession
         var seen = new JsonArray();
         while (true)
         {
-            var left = collect.Duration - _runtime.Time.GetElapsedTime(started);
-            if (left <= TimeSpan.Zero)
-            {
-                break;
-            }
-
-            var received = await connection.NextAsync(left, cancellationToken).ConfigureAwait(false);
+            var received = await connection.NextAsync(started, collect.Duration, cancellationToken).ConfigureAwait(false);
             if (received is null)
             {
                 break;
