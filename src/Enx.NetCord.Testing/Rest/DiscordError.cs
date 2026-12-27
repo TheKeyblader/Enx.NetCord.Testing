@@ -135,7 +135,8 @@ internal sealed class DiscordError
 
     /// <summary>
     /// 400 with code 10014: the emoji of <c>PUT …/reactions/{emoji_name}/@me</c> cannot be used. Observed on Discord (UR-014) for a
-    /// segment that is no emoji and for a custom emoji that does not exist.
+    /// segment that is no emoji and for a custom emoji that does not exist. The fake also answers it for a custom emoji the bot cannot use
+    /// in a new reaction: unavailable, or of a guild it is not in (hypothesis, UR-077).
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError UnknownEmojiOnAddReaction() => new(HttpStatusCode.BadRequest, 10014, "Unknown Emoji");

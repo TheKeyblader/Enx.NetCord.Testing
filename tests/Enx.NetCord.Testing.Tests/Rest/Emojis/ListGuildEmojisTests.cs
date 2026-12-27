@@ -1,4 +1,5 @@
 using System.Net;
+using Enx.NetCord.Testing.State;
 using NetCord.Rest;
 using Xunit;
 using static Enx.NetCord.Testing.Tests.Rest.Guilds.GuildsTestSupport;
@@ -93,5 +94,23 @@ public sealed class ListGuildEmojisTests
         );
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "guild_id")).Code);
+    }
+
+    [Fact]
+    [Parity("GET /guilds/{guild_id}/emojis")]
+    [Parity("http:401")]
+    public async Task GetGuildEmojisAsync_WithoutCredentialsOrWithAnUnknownToken_Returns401()
+    {
+        using var harness = CreateRealRoutesHarness();
+        var guild = harness.Context.State.CreateGuild(new CreateGuildInput("Test", WithBot: true)).Value.Guild;
+        using var anonymous = harness.CreateClient(rawToken: null);
+        using var stranger = harness.CreateClient("NDM.other.token");
+
+        foreach (var client in new[] { anonymous, stranger })
+        {
+            var exception = await Assert.ThrowsAsync<RestException>(() => client.GetGuildEmojisAsync(guild.Id, cancellationToken: Ct));
+
+            AssertError(exception, HttpStatusCode.Unauthorized, 0);
+        }
     }
 }

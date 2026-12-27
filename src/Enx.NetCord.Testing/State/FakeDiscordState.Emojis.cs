@@ -14,7 +14,8 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Creates an emoji of a guild. Every refusal comes before the first write: the guild and its access (profile
-    /// <see cref="GuildAccessProfile.Denied"/>), the creator, then the first role that is not one of the guild.
+    /// <see cref="GuildAccessProfile.Denied"/>), the creator, then the first role that is not one of the guild. The limits of 50 static and
+    /// 50 animated emojis that apply to the bot come with M4-REST-04: none is checked yet.
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="input">The emoji.</param>

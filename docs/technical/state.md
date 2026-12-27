@@ -22,7 +22,7 @@
 
 Une instance de `FakeDiscordState` par `FakeDiscord`, en classe partielle : un fichier
 `FakeDiscordState.<Famille>.cs` par famille de routes (`Channels`, `Guilds`, `Members`, `Bans`,
-`Messages`, `Pins`, `Reactions`, `Roles`, `Users`, `PrivateChannels`, `Typing`, `Permissions`,
+`Messages`, `Pins`, `Reactions`, `Emojis`, `Roles`, `Users`, `PrivateChannels`, `Typing`, `Permissions`,
 `Commands`, `Interactions`, `InteractionWebhooks`) et `FakeDiscordState.cs` pour l'identité, les
 utilisateurs, la création de guilde, les DM et les lectures communes.
 
@@ -33,10 +33,11 @@ utilisateurs, la création de guilde, les DM et les lectures communes.
 - **Dictionnaires** (entités mutables de `Entities.cs`, qui ne sortent jamais du verrou) :
   `_users`, `_applications`, `_guilds`, `_channels`, `_roles`, `_members` (clé
   `(GuildId, UserId)`), `_messages`, `_bans` (clé `(GuildId, UserId)`), `_ephemeralMessages`
-  (réponses éphémères d'interaction, hors de l'index de leur salon), `_assigned` (tout ID jamais
-  attribué, supprimés compris) et `_nonces` (nonce de message par auteur, fenêtre de 5 minutes) ;
-  les interactions et les commandes d'application ont les leurs.
-- **Relations par ID.** `GuildEntity` garde `ChannelIds`, `RoleIds` et `MemberUserIds` ;
+  (réponses éphémères d'interaction, hors de l'index de leur salon), `_emojis` (emojis de guilde et
+  d'application, par ID), `_assigned` (tout ID jamais attribué, supprimés compris) et `_nonces` (nonce de
+  message par auteur, fenêtre de 5 minutes) ; les interactions et les commandes d'application ont les leurs.
+- **Relations par ID.** `GuildEntity` garde `ChannelIds`, `RoleIds`, `MemberUserIds` et `EmojiIds` ;
+  `ApplicationEntity` garde `EmojiIds` ;
   `ChannelEntity` garde `MessageIds` (`SortedSet`, donc par ID croissant) et `RecipientIds`. Aucune
   entité ne porte une référence à une autre. Chaque entité a un `Ordinal` de création, qui ordonne les
   projections et départage deux créations du même instant ; l'ordre demandé par une route ne vient
@@ -2676,7 +2677,7 @@ Aucun ne change une décision.
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M4-REST-10 (après `M4-ADR-10`) | `features` de la guilde : `HasNewsFeature` ; voir « Conversion de type » |
 | M4-REST-04 | modification et suppression d'un emoji, routes d'emojis d'application, limites de guilde, stickers : voir « Emojis et stickers » |
-| M3-03E | `GUILD_EMOJIS_UPDATE`, et `animated` sur l'emoji des dispatchs `MESSAGE_REACTION_*` |
+| M3-03E | `GUILD_EMOJIS_UPDATE` |
 
 ## Tests
 
@@ -2685,7 +2686,7 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 (tableau de visibilité), `GuildStateTests` (propriétaire, départ), `MemberRemovalStateTests`, `MemberUpdateStateTests`,
 `ChannelStateTests`, `ChannelUpdateStateTests` (conversion en `Fixture` et en `Bot`, parent, bornes),
 `ChannelRemovalStateTests`, `PrivateChannelStateTests`, `MessageStateTests`, `PinStateTests`,
-`ReactionStateTests`, `TypingStateTests`, `RoleStateTests`, `UserUpdateTests`, `RouteScopeStateTests`,
+`ReactionStateTests`, `EmojiStateTests`, `TypingStateTests`, `RoleStateTests`, `UserUpdateTests`, `RouteScopeStateTests`,
 `VoiceStateStateTests`, `PresenceStateTests`, `ReplyEditStateTests`, `InteractionResponseReplyStateTests` ;
 `ChannelRemovalStateTests` couvre aussi les éphémères et la purge avec le salon, et
 `Interactions/InteractionCallbackStateTests` la réponse initiale dans l'état ;
@@ -2694,7 +2695,7 @@ numéros, abonnement), `SnowflakeGeneratorTests` et `VirtualTimeProviderTests` (
 `tests/Enx.NetCord.Testing.Tests/Facade/` : `DiscordSeedTests`, `SeedChannelTests`, `SeedChannelNameTests`,
 `SeedPrivateChannelTests`, `SeedBanTests`, `SeedRemoveMemberTests`, `SeedMemberOptionsTests`, `SeedMemberGesturesTests`,
 `SeedMemberGatewayTests`, `SeedPinnedMessageTests`, `SeedPinTests`,
-`SeedReactionTests`, `SeedReplyTests`, `SeedReplyGatewayTests`, `SeedPresenceTests`, `SeedPresenceGatewayTests`, `SeedVoiceTests`, `SeedVoiceGatewayTests`, `SeedGesturesTests`, `SeedGesturesGatewayTests`, `SeedMessageComponentsTests`, `SeedMessageComponentsGatewayTests`, `SeedCommandPermissionsTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
+`SeedReactionTests`, `SeedEmojiTests`, `SeedReplyTests`, `SeedReplyGatewayTests`, `SeedPresenceTests`, `SeedPresenceGatewayTests`, `SeedVoiceTests`, `SeedVoiceGatewayTests`, `SeedGesturesTests`, `SeedGesturesGatewayTests`, `SeedMessageComponentsTests`, `SeedMessageComponentsGatewayTests`, `SeedCommandPermissionsTests`, `FakeDiscordIdentityTests`, `FakeDiscordLifetimeTests`, `FakeDiscordRestTests`.
 Pour le salon privé sans le bot : `PrivateChannelStateTests`, `GuildAccessTests` et `StateChangeFlowTests` (état),
 `Facade/SeedPrivateChannelTests` (API publique), `Facade/SeedPrivateChannelGatewayTests` (rien n'est reçu par un vrai
 `GatewayClient`) et `Rest/Channels/PrivateChannelWithoutBotRouteTests` (403 `50001` de chaque route de salon).
