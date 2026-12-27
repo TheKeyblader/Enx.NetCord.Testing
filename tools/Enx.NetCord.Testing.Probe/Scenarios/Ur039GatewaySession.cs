@@ -11,7 +11,8 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// </summary>
 internal sealed class Ur039GatewaySession : IProbeScenario
 {
-    private const int Identifies = 27;
+    private const int Identifies = 28;
+    private const int DocumentedMinimum = 50;
     private const string Before = "(the fake before PAR-GW-06)";
     private const string PresenceUpdate = """{"since":null,"activities":[],"status":"online","afk":false}""";
 
@@ -46,12 +47,14 @@ internal sealed class Ur039GatewaySession : IProbeScenario
             "the bot is dedicated to the probe and a raw IDENTIFY gets a READY with the guilds of the whitelist: the payload of a guild outside the whitelist is dropped from the journal"
         );
         scenario.Deviation(
-            "added to the point: 4.d to 4.f (UR-136, A stays open 60 s after the transfer, then identifies), 4.g to 4.j (a send on a dispossessed connection, a RESUME on a connection that is already bound), 7.c and 7.d (a seq that is not an integer or is negative), 12.c to 12.i (UR-095 and the badly typed fields), 14 (UR-133, a binary message) and 15 (UR-083, large_threshold); 12.a is the \"token\": 1 case of 12.c"
+            "added to the point: 4.d to 4.f (UR-136, A stays open 60 s after the transfer, then identifies), 4.g to 4.j (a send on a dispossessed connection, a RESUME on a connection that is already bound), 7.c and 7.d (a seq that is not an integer or is negative), 12.c to 12.j (UR-095 and the badly typed fields), 14 (UR-133, a binary message) and 15 (UR-083, large_threshold); 12.a is the \"token\": 1 case of 12.c"
         );
         scenario.Deviation(
             "a partial rerun (--steps) includes the whole of 4 (the sessions come from 4.a and 4.f) and 7.a before 7.c and 7.d"
         );
-        scenario.Deviation("15: large is read on the first GUILD_CREATE, of a guild of 2 to 50 members (the guilds of the probe)");
+        scenario.Deviation(
+            "15: large is read on the first GUILD_CREATE, of a guild of 2 to 50 members (the guilds of the probe); large is false there whatever is done with 300, so 15.b only shows that 300 is accepted or refused"
+        );
 
         OrderOfRefusals(scenario);
         WrongTokenResume(scenario);
@@ -194,7 +197,7 @@ internal sealed class Ur039GatewaySession : IProbeScenario
 
         scenario
             .Step("4.d", "keep connection A (E) open after the transfer (the tool beats for it)")
-            .Wait(AfterTransfer, "Discord sent an unsolicited op 9 about 38 s after the transfer (UR-039 point 4)");
+            .Wait(AfterTransfer, "an op 9 arrived about 38 s after the transfer, cause not established (UR-039 point 4)");
 
         scenario
             .Step("4.e", "connection A (E): what it received during the wait")
@@ -202,14 +205,14 @@ internal sealed class Ur039GatewaySession : IProbeScenario
                 e.Expect(
                     Frame
                         .Quiet(Settle)
-                        .Or("unsolicited INVALID_SESSION, not resumable (observed 2026-12-06)", Frame.Op(9).Where("d", Json.Is(false)))
-                        .Or("unsolicited INVALID_SESSION, resumable", Frame.Op(9).Where("d", Json.Is(true)))
+                        .Or("late INVALID_SESSION, not resumable (observed 2026-12-06)", Frame.Op(9).Where("d", Json.Is(false)))
+                        .Or("late INVALID_SESSION, resumable", Frame.Op(9).Where("d", Json.Is(true)))
                 )
             );
 
         Ref session4f = null!;
         scenario
-            .Step("4.f", "connection A (E): IDENTIFY after its late op 9 (UR-136)")
+            .Step("4.f", "connection A (E): IDENTIFY again (UR-136, if 4.e saw the late op 9)")
             .Raw(e4, e =>
                 e.Send(Frames.Identify())
                     .Expect(
@@ -510,6 +513,22 @@ internal sealed class Ur039GatewaySession : IProbeScenario
                             .Or("accepted: READY", Frame.Dispatch("READY"))
                     )
             );
+
+        var s6 = scenario.RawGateway("S6");
+        scenario
+            .Step("12.j", "IDENTIFY whose d is not an object (1)")
+            .Raw(s6, e =>
+                e.Open()
+                    .ExpectOp(10)
+                    .Send(Frames.Op(2, "1"))
+                    .Expect(
+                        Frame
+                            .Close(4001)
+                            .Or("decode error: 4002", Frame.Close(4002))
+                            .Or("authentication failed: 4004", Frame.Close(4004))
+                            .Or("INVALID_SESSION", Frame.Op(9))
+                    )
+            );
     }
 
     // A token that is not a string: Invalid Session, and the connection stays open (a heartbeat is still answered).
@@ -599,6 +618,14 @@ internal sealed class Ur039GatewaySession : IProbeScenario
     {
         var handle = scenario.RawGateway(connection);
         var value = threshold.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var guild = Frame.Dispatch("GUILD_CREATE").Where("d.large", Json.Is(false));
+
+        // Only a threshold below the members of the guild can show that it is used as sent.
+        if (threshold < DocumentedMinimum)
+        {
+            guild = guild.Or("large is true: the value is used as sent", Frame.Dispatch("GUILD_CREATE").Where("d.large", Json.Is(true)));
+        }
+
         scenario
             .Step(number, $"IDENTIFY with large_threshold {value} (UR-083): large of GUILD_CREATE")
             .Raw(handle, e =>
@@ -606,12 +633,7 @@ internal sealed class Ur039GatewaySession : IProbeScenario
                     .ExpectOp(10)
                     .Send(Frames.Identify().With("large_threshold", value))
                     .Expect(Frame.Dispatch("READY").Or("refused: 4001", Frame.Close(4001)).Or("refused: 4002", Frame.Close(4002)))
-                    .Expect(
-                        Frame
-                            .Dispatch("GUILD_CREATE")
-                            .Where("d.large", Json.Is(false))
-                            .Or("large is true: the value is used as sent", Frame.Dispatch("GUILD_CREATE").Where("d.large", Json.Is(true)))
-                    )
+                    .Expect(guild)
             );
     }
 }

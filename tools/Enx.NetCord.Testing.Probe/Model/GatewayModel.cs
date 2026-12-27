@@ -353,6 +353,9 @@ internal sealed record HeartbeatFrame(SeqSpec? Seq) : RawFrame
 /// <param name="DataJson">The JSON of <c>d</c>.</param>
 internal sealed record OpFrame(int Op, string DataJson) : RawFrame
 {
+    /// <summary>True for op 2, whatever its <c>d</c>: the run counts and spaces it, so the plan does too.</summary>
+    public override bool IsIdentify => Op == 2;
+
     /// <inheritdoc />
     public override string Describe() => $"op {Op} {DataJson}";
 }

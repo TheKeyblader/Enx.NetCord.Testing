@@ -13,7 +13,7 @@ public sealed class Ur039ScenarioTests
 
     private static async Task<(GatewayFixture Fixture, FakeRules Server)> RunAsync(IReadOnlyList<string>? steps = null)
     {
-        var fixture = new GatewayFixture(plannedIdentify: 27);
+        var fixture = new GatewayFixture(plannedIdentify: 28);
         var server = new FakeRules();
         fixture.Transports.OnSocket = (_, socket) => server.Accept(socket);
         var outcome = await fixture.RunAsync(Plan(), steps: steps);
@@ -29,7 +29,7 @@ public sealed class Ur039ScenarioTests
         var verdicts = fixture.Verdicts();
         Assert.Equal(Plan().Steps.Count, verdicts.Count);
         Assert.Equal([], verdicts.Where(v => v.Value != (v.Key == "4.d" ? "observed" : "match")).Select(v => $"{v.Key}: {v.Value}"));
-        Assert.Equal(27, fixture.Runtime.IdentifyCount);
+        Assert.Equal(28, fixture.Runtime.IdentifyCount);
         Assert.DoesNotContain(FakeTokens.Bot(), fixture.Journal.Text, StringComparison.Ordinal);
     }
 
@@ -51,7 +51,8 @@ public sealed class Ur039ScenarioTests
         var (fixture, _) = await RunAsync(["12", "7", "15"]);
 
         var sent = fixture.Transports.Sockets.SelectMany(s => s.Sent).Select(t => JsonNode.Parse(t)!.AsObject()).ToList();
-        var identify = sent.Where(f => f["op"]!.GetValue<int>() == 2).Select(f => f["d"]!.AsObject()).ToList();
+        Assert.Single(sent, f => f["op"]!.GetValue<int>() == 2 && f["d"]!.ToJsonString() == "1");
+        var identify = sent.Where(f => f["op"]!.GetValue<int>() == 2).Select(f => f["d"]).OfType<JsonObject>().ToList();
         Assert.Single(identify, d => !d.ContainsKey("token"));
         Assert.Single(identify, d => d.ContainsKey("token") && d["token"] is null);
         Assert.Single(identify, d => d["token"] is JsonValue token && token.GetValueKind() == JsonValueKind.Number);
@@ -175,8 +176,11 @@ public sealed class Ur039ScenarioTests
                         End(connection);
                         Close(connection, 4005);
                         break;
+                    case 2 when root["d"] is JsonObject data:
+                        Identify(connection, data);
+                        break;
                     case 2:
-                        Identify(connection, root["d"]!.AsObject());
+                        Close(connection, 4001);
                         break;
                     case 6:
                         Resume(connection, root["d"]!.AsObject());

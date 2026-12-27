@@ -30,20 +30,20 @@ public sealed partial class GatewayScenarioTests
     }
 
     [Fact]
-    public void Ur039_IsRawOnly_NeedsNoConfigurationAndSendsTwentySevenIdentify()
+    public void Ur039_IsRawOnly_NeedsNoConfigurationAndSendsTwentyEightIdentify()
     {
         var plan = PlanOf("UR-039");
 
         Assert.Empty(plan.Requires);
         Assert.Empty(plan.Gateways);
-        Assert.Equal(38, plan.RawGateways.Count);
+        Assert.Equal(39, plan.RawGateways.Count);
         Assert.All(plan.Steps, step => Assert.Equal(step.Number == "4.d" ? StepTrigger.Wait : StepTrigger.Raw, step.Trigger));
         var cost = CostAnalyzer.Analyze(plan);
-        Assert.Equal(27, cost.Identify);
+        Assert.Equal(28, cost.Identify);
         Assert.True(cost.RequiresTypedConfirmation);
-        // 26 spacings, the two silences of 3 s and the 60 s during which the dispossessed connection stays open.
-        Assert.Equal((26 * 5.5) + 6 + 60, cost.Waits.TotalSeconds, 0.01);
-        Assert.Contains(plan.DeclaredCosts, c => c.Describe().Contains("27", StringComparison.Ordinal));
+        // 27 spacings, the two silences of 3 s and the 60 s during which the dispossessed connection stays open.
+        Assert.Equal((27 * 5.5) + 6 + 60, cost.Waits.TotalSeconds, 0.01);
+        Assert.Contains(plan.DeclaredCosts, c => c.Describe().Contains("28", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -96,6 +96,7 @@ public sealed partial class GatewayScenarioTests
                 "12.g",
                 "12.h",
                 "12.i",
+                "12.j",
                 "13",
                 "14",
                 "15.a",
