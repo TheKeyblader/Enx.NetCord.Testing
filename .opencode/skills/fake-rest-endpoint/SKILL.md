@@ -394,9 +394,9 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   segment n'en est pas un : c'est l'opération qui répond (`10014`), **après** le salon et le message ; un test qui
   envoie un segment brut passe un littéral interpolé (NetCord encode `%` et `:` : on ne peut pas simuler un
   pourcentage mal formé).
-- Un même code dont le **statut dépend de la route** (`10014` : 400 au `PUT`, 404 ailleurs) a **une fabrique par
-  statut**, chacune avec son entrée `TryCreateSimple` ; `FromStateFailure` n'en rend qu'une, le handler de
-  l'autre route traduit le kind lui-même.
+- Un même code dont le **statut dépend de la route** (`10014` : 400 sur les routes de réactions, 404 pour une
+  ressource d'emoji) a **une fabrique par statut**, chacune avec son entrée `TryCreateSimple` ; `FromStateFailure`
+  n'en rend qu'une, les handlers de l'autre famille traduisent le kind eux-mêmes (`ReactionRoutes.ToError`).
 - **Message système créé par une opération** (pin ⇒ type 6) : construit **dans** l'opération d'état, sous le
   même verrou, sans passer par `CreateMessage`. **Opération sans mutation qui publie un fait** (`TriggerTyping` ⇒
   `TypingStarted`) : `NextChangeNumber()` + `Publish`, rien de stocké.
