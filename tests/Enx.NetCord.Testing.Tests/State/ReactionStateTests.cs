@@ -26,7 +26,7 @@ public sealed class ReactionStateTests
     [InlineData("\u2764")]
     [InlineData("\u2764\uFE0F")]
     [InlineData("\u00A9\uFE0F")]
-    [InlineData("\u20AC")] // Not an emoji: the accepted false positive of the letter heuristic (UR-071, UR-140).
+    [InlineData("\U0001F4B2")] // 💲, a heavy dollar sign: an emoji, category So, unlike the currency symbols.
     [InlineData("\u2139")] // ℹ, a letter that is also an emoji: excepted from the letter rule (UR-140).
     [InlineData("\u2139\uFE0F")]
     public void TryParse_Emoji_IsAccepted(string segment)
@@ -69,6 +69,17 @@ public sealed class ReactionStateTests
     [InlineData("👍é")]
     [InlineData("\u00A0")] // whitespace
     public void TryParse_Letter_IsRejected(string segment)
+    {
+        Assert.False(ReactionEmoji.TryParse(segment, out _));
+    }
+
+    // UR-140 (observed for € on 2026-12-27, extrapolated to the category Sc).
+    [Theory]
+    [InlineData("\u20AC")] // €
+    [InlineData("\u00A5")] // ¥
+    [InlineData("\u20BF")] // ₿
+    [InlineData("👍$")]
+    public void TryParse_CurrencySymbol_IsRejected(string segment)
     {
         Assert.False(ReactionEmoji.TryParse(segment, out _));
     }

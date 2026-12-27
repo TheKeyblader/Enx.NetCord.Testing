@@ -90,6 +90,26 @@ public sealed class AddReactionTests
         Assert.True(reactions[1].GetProperty("emoji").GetProperty("animated").GetBoolean());
     }
 
+    [Fact]
+    [Parity("PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me")]
+    [Parity("10014")]
+    public async Task AddMessageReactionAsync_CurrencySymbol_Returns400UnknownEmoji()
+    {
+        // UR-140 (observed 2026-12-27 for €).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var message = general.Message("hello", guild.Member("alice"));
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddMessageReactionAsync(general.Id, message, "€", cancellationToken: Ct)
+        );
+
+        AssertError(exception, HttpStatusCode.BadRequest, 10014);
+        Assert.Empty(discord.State.FindMessage(general.Id, message)!.Reactions);
+    }
+
     [Theory]
     [Parity("PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me")]
     [Parity("10014")]

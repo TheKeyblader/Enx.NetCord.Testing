@@ -150,8 +150,9 @@ public sealed class RemoveReactionTests
     [Fact]
     [Parity("DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me")]
     [Parity("10014")]
-    public async Task SendRequest_DeleteOwnReactionWithASegmentThatIsNoEmoji_Returns404UnknownEmoji()
+    public async Task SendRequest_DeleteOwnReactionWithASegmentThatIsNoEmoji_Returns400UnknownEmoji()
     {
+        // UR-014 (observed 2026-12-27).
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
@@ -167,7 +168,7 @@ public sealed class RemoveReactionTests
             );
         });
 
-        AssertError(exception, HttpStatusCode.NotFound, 10014);
+        AssertError(exception, HttpStatusCode.BadRequest, 10014);
     }
 
     [Fact]
@@ -304,6 +305,6 @@ public sealed class RemoveReactionTests
         });
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(badUser, "user_id")).Code);
-        AssertError(badEmoji, HttpStatusCode.NotFound, 10014);
+        AssertError(badEmoji, HttpStatusCode.BadRequest, 10014);
     }
 }

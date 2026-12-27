@@ -33,11 +33,12 @@ internal readonly record struct ReactionEmoji(string Name, ulong? Id, bool Anima
     /// </summary>
     /// <remarks>
     /// The fake has no table of unicode emojis. A segment is taken for one when it has a non-ASCII code point and no letter (Unicode
-    /// categories <c>L*</c>, any script), whitespace or control character (so a keycap like <c>1&#xFE0F;&#x20E3;</c> passes and
-    /// <c>abc</c>, <c>é</c>, <c>日本</c> or <c>1</c> do not), nor a replacement character (what a malformed percent-encoding or a lone
-    /// surrogate decodes to). The letter rule is a heuristic decided in UR-071 after Discord refused <c>é</c> (UR-014). <c>ℹ</c>
-    /// (U+2139) is excepted: Unicode classes it as a letter but also as an emoji (deduced from the Unicode table, not observed,
-    /// UR-140). Symbols that are no emoji, such as <c>€</c>, are still accepted (known limit, UR-140). The variation
+    /// categories <c>L*</c>, any script), currency symbol (<c>Sc</c>, no emoji is one), whitespace or control character (so a keycap like
+    /// <c>1&#xFE0F;&#x20E3;</c> passes and <c>abc</c>, <c>é</c>, <c>日本</c>, <c>€</c> or <c>1</c> do not), nor a replacement character
+    /// (what a malformed percent-encoding or a lone surrogate decodes to). The letter rule is a heuristic decided in UR-071 after Discord
+    /// refused <c>é</c> (UR-014); the refusal of <c>€</c> is observed (UR-140), extrapolated to the other currency symbols. <c>ℹ</c>
+    /// (U+2139) is excepted: Unicode classes it as a letter but also as an emoji (observed, UR-140). Other symbols that are no emoji are
+    /// still accepted (known limit). The variation
     /// selector is not normalized, so <c>❤</c> and <c>❤️</c> are two emojis, as observed. A custom emoji needs a name of letters, digits
     /// and underscores (at most <see cref="EmojiRules.MaxNameLength"/>) and a snowflake ID. Only the form is judged here: whether the emoji
     /// exists is judged by <c>FakeDiscordState.AddReaction</c>, for a new reaction only.
@@ -78,6 +79,7 @@ internal readonly record struct ReactionEmoji(string Name, ulong? Id, bool Anima
             if (
                 rune == Rune.ReplacementChar
                 || (Rune.IsLetter(rune) && rune.Value != InformationSource)
+                || Rune.GetUnicodeCategory(rune) == UnicodeCategory.CurrencySymbol
                 || Rune.IsWhiteSpace(rune)
                 || Rune.IsControl(rune)
             )

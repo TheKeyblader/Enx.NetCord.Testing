@@ -1050,32 +1050,32 @@ salon.
    limite des 20 ([`state.md`](state.md), « Réactions avec un emoji personnalisé »). Le `GET` et les `DELETE`
    ne cherchent pas l'emoji : un `name:id` inconnu y est une réaction absente (`[]`, 204).
 
-L'ordre message puis emoji est observé au `PUT` (UR-014) et extrapolé au `GET` et aux `DELETE` (MP-UR014B). La
-phase 1 ne jugeant plus l'emoji, une règle `Intercept` armée sur une route de réactions est consommée par une
-requête dont l'emoji n'en est pas un.
+L'ordre message puis emoji est observé sur les cinq routes qui nomment un emoji (UR-014). La phase 1 ne jugeant
+plus l'emoji, une règle `Intercept` armée sur une route de réactions est consommée par une requête dont l'emoji n'en
+est pas un.
 
-| Routes | `emoji_name` qui n'est pas un emoji |
-| --- | --- |
-| `PUT …/reactions/{emoji_name}/@me` (aussi : emoji personnalisé inconnu ou inutilisable, pas 5) | 400 `10014` « Unknown Emoji » (`DiscordError.UnknownEmojiOnAddReaction()`, choisi par le handler) |
-| les trois `DELETE` qui nomment un emoji, le `GET` | 404 `10014` (`DiscordError.UnknownEmoji()`, par `FromStateFailure`) |
+Sur ces cinq routes (`PUT …/@me`, les trois `DELETE` et le `GET`), `StateFailureKind.UnknownEmoji` rend **400**
+`10014` « Unknown Emoji » (`DiscordError.UnknownReactionEmoji()`, choisi par `ReactionRoutes.ToError` ; observé,
+UR-014). `FromStateFailure` rend le 404 `DiscordError.UnknownEmoji()`, réservé aux ressources d'emojis.
 
 **Ce qui est un emoji** (`ReactionEmoji.TryParse`, `State/Reactions.cs`, partagé avec le seed) :
 
 - avec `:`, un emoji personnalisé `name:id` : nom de 1 à 32 caractères parmi `A-Z a-z 0-9 _`, ID décimal non nul ;
   `TryParse` ne juge que la forme (l'existence est le pas 5 de l'« Ordre ») ;
 - sinon un emoji Unicode : au moins un point de code non ASCII, et aucun qui soit une lettre (catégories
-  Unicode `L*`, tous plans), un blanc, un contrôle ou `U+FFFD` (pourcentage mal formé, surrogate isolé). La
-  lecture est faite par `Rune`, non par `char`. Le sélecteur de variante n'est pas normalisé.
+  Unicode `L*`, tous plans), un symbole monétaire (catégorie `Sc`), un blanc, un contrôle ou `U+FFFD`
+  (pourcentage mal formé, surrogate isolé). La lecture est faite par `Rune`, non par `char`. Le sélecteur de
+  variante n'est pas normalisé.
   Exception : `ℹ` (U+2139, catégorie `Ll`), seul point de code à être à la fois une lettre et un emoji
   (`emoji-data.txt` d'Unicode, propriété `Emoji`), est accepté, avec ou sans `U+FE0F`.
 
-**`type` du `GET`**, hors de l'énumération `ReactionTypes` (0, 1) : deux erreurs sur `type`, dans cet ordre,
-écrites par `ReactionValidators.AddReactionTypeErrors`.
+**`type` du `GET`**, hors de l'énumération `ReactionTypes` (0, 1), écrit par
+`ReactionValidators.AddReactionTypeErrors` (observé, UR-014).
 
-| Valeur | Première | Seconde |
-| --- | --- | --- |
-| 2 ou plus | `BASE_TYPE_CHOICES` « Value must be one of (0, 1). » | `NUMBER_TYPE_MAX` « int32 value should be less than or equal to 1. » |
-| négative | `BASE_TYPE_CHOICES` (même texte) | `NUMBER_TYPE_MIN` « int32 value should be greater than or equal to 0. » |
+| Valeur | Erreurs sur `type` |
+| --- | --- |
+| 2 ou plus | `BASE_TYPE_CHOICES` « Value must be one of (0, 1). » puis `NUMBER_TYPE_MAX` « int32 value should be less than or equal to 1. » |
+| négative | `ENUM_TYPE_COERCE` « Value "-1" is not a valid enum value. » seule ; c'est une conversion, qui coupe aussi les bornes du reste de la query (UR-074) |
 
 Une valeur non numérique reste `NUMBER_TYPE_COERCE` « Value "abc" is not int. » (`ReadQueryInteger`).
 
@@ -1095,18 +1095,18 @@ Une valeur non numérique reste `NUMBER_TYPE_COERCE` « Value "abc" is not int. 
 | --- | --- | --- |
 | `10014` en 400 au `PUT` | observé pour `é` et un `name:id` inexistant | UR-014, UR-072 |
 | `10014` au `PUT` pour l'emoji d'une guilde sans le bot ou `available: false` ; réaction existante rejointe sans chercher l'emoji ; `10014` avant `30010` ; `GET`/`DELETE` d'un `name:id` inconnu ⇒ `[]`/204 | hypothèse | UR-077 |
-| `10014` en 404 sur `GET` et les trois `DELETE` | hypothèse | UR-072 ; MP-UR014B |
-| refus de toute lettre `L*` | `é` observé ; heuristique : `日本` non observé | UR-071 ; MP-UR014B |
-| `ℹ` (U+2139) accepté | déduit de la table Unicode, non observé | UR-140 |
-| `€` (symbole qui n'est pas un emoji) accepté | limite connue | UR-140 |
+| `10014` en 400 sur `GET` et les trois `DELETE` | observé le 2026-12-27 | UR-014 |
+| refus de toute lettre `L*` | `é`, `日本`, `a` observés ; heuristique pour les autres | UR-071, UR-014 |
+| `ℹ` (U+2139) accepté | observé le 2026-12-27 | UR-140 |
+| `€` refusé, et toute la catégorie `Sc` | `€` observé ; les autres symboles monétaires extrapolés | UR-140 |
+| un autre symbole qui n'est pas un emoji accepté | limite connue (pas de table d'emojis) | UR-071 |
 | `❤` et `❤️` : deux emojis | observé | UR-014 |
 | 403 `30010` et son message ; emoji déjà présent accepté | observé | UR-014 |
 | les super réactions comptent dans les 20 | hypothèse (seul le seed en pose, donc lui seul permet de l'atteindre) | UR-140 |
 | `DELETE` d'une réaction absente ⇒ 204 | observé | UR-014 |
-| `user_id` inconnu au `DELETE …/{user_id}` ⇒ 204 | hypothèse (non observé) | UR-140 |
-| deux erreurs pour `type=2` | observé | UR-014 |
-| deux erreurs pour une valeur négative | extrapolé de `type=2` | MP-UR014B |
-| salon et message avant la forme de l'emoji | `10003` et `10008` observés au `PUT` ; extrapolé pour `50001`, au `GET` et aux `DELETE` | UR-014 ; MP-UR014B |
+| `user_id` inconnu au `DELETE …/{user_id}` ⇒ 204 | observé le 2026-12-27 | UR-140 |
+| deux erreurs pour `type=2`, une seule (`ENUM_TYPE_COERCE`) pour une valeur négative | observé | UR-014 |
+| salon et message avant la forme de l'emoji | `10003` observé au `PUT`, `10008` sur les cinq routes ; `50001` extrapolé | UR-014 |
 
 ## Emojis de guilde
 

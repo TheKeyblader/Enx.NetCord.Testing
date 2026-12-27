@@ -107,7 +107,7 @@ internal enum StateFailureKind
     /// <summary>
     /// No emoji matches: <c>10014</c>, 404 by default. The reaction operations yield it, after the message, for a name that is no emoji; adding
     /// a new reaction also yields it for a custom emoji that does not exist or that the bot cannot use, and the <c>PUT</c> answers 400
-    /// (<c>DiscordError.UnknownEmojiOnAddReaction</c>, observed for an unknown emoji, UR-014).
+    /// (<c>DiscordError.UnknownReactionEmoji</c>, observed for an unknown emoji, UR-014).
     /// </summary>
     UnknownEmoji,
 

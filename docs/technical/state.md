@@ -1708,7 +1708,7 @@ donc sensible à la casse), qui appartient à un salon de guilde. Fichiers : `St
   pour la catégorie et le forum, UR-011, 9.h et 9.i ; extrapolé au media).
 - **Réactions.** `AddReaction`, `RemoveReaction`, `ListReactionUsers` et `ClearEmojiReactions` prennent un
   `ReactionEmoji?` : après l'accès et le message (`TryGetReactionTarget`), `null` (le texte n'est pas un emoji) rend
-  `UnknownEmoji` (UR-014 au `PUT`, extrapolé aux autres). Pour ce cas, le seed lève avant d'en arriver là.
+  `UnknownEmoji` (observé, UR-014). Pour ce cas, le seed lève avant d'en arriver là.
   Puis, pour `AddReaction` : `UnknownUser`, `NotChannelRecipient`, idempotence
   (la même réaction du même type ne change rien), puis, si le message n'a pas encore cet emoji, l'emoji
   personnalisé (`UnknownEmoji`, « Réactions avec un emoji personnalisé ») et `MaxReactions` pour un 21ᵉ emoji
@@ -1845,9 +1845,9 @@ Seul l'ajout cherche l'emoji (`AddReaction`) ; le retrait, les suppressions et l
 5. la réaction est créée avec `new ReactionEmoji(entity.Name, id, entity.Animated)` : le nom du chemin est
    ignoré, et la réaction garde ces valeurs si l'emoji est renommé ou supprimé.
 
-- **REST** : `UnknownEmoji` du `PUT` ⇒ 400 `10014`, par `DiscordError.UnknownEmojiOnAddReaction()`, choisi par
-  `ReactionRoutes.AddOwn` (`FromStateFailure` rend le 404 `UnknownEmoji()`, celui des autres routes de
-  réactions). `MessageReactionEmojiResponse.animated` n'est écrit que s'il est vrai (`ReactionWire`) ;
+- **REST** : `UnknownEmoji` d'une route de réactions ⇒ 400 `10014`, par `DiscordError.UnknownReactionEmoji()`,
+  choisi par `ReactionRoutes.ToError` (`FromStateFailure` rend le 404 `UnknownEmoji()`, celui des ressources
+  d'emojis). `MessageReactionEmojiResponse.animated` n'est écrit que s'il est vrai (`ReactionWire`) ;
   `ReactionAdded`, `ReactionRemoved` et `ReactionEmojiCleared` portent l'emoji gardé par la réaction, pas celui
   que nomme l'appelant ; leurs dispatchs écrivent `animated` selon la même règle ([`gateway.md`](gateway.md),
   « Réactions »).
