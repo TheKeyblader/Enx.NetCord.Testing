@@ -114,6 +114,155 @@ public sealed class LeftoverTests
         Assert.Equal(leftover, journal.Of("run.end").Single()["leftovers"]![0]!.GetValue<string>());
     }
 
+    /// <summary>A server error on the first POST only: a series goes on after it, unlike after a network error.</summary>
+    private static Func<HttpRequestMessage, HttpResponseMessage> ServerErrorOnFirstPost()
+    {
+        var posts = 0;
+        return request =>
+            request.Method != HttpMethod.Post ? Ok()
+            : ++posts == 1 ? StubHandler.Reply(HttpStatusCode.BadGateway, "{}")
+            : StubHandler.Reply(HttpStatusCode.Created, $$"""{"id":"{{Created}}"}""");
+    }
+
+    [Theory]
+    [InlineData(Shape.Setup, "the creation of the channel {channel}")]
+    [InlineData(Shape.Step, "step 1 was cut short")]
+    [InlineData(Shape.Series, "step 1 was cut short")]
+    public async Task RunAsync_CreationThatGetsAServerError_IsReportedAsALeftover(Shape shape, string expected)
+    {
+        var (outcome, _, _) = await RunAsync(Creating(shape), ServerErrorOnFirstPost());
+
+        var leftover = Assert.Single(outcome.CleanupFailures);
+        Assert.Contains(expected, leftover);
+        Assert.Contains("(server error 502)", leftover);
+        Assert.Contains("run `sweep` to remove", leftover);
+    }
+
+    /// <summary>A step that times a member out and removes the timeout afterwards: nothing <c>sweep</c> can see.</summary>
+    private static void Timeouts(ScenarioBuilder scenario, params string[] numbers)
+    {
+        var guild = scenario.Guild("G1");
+        foreach (var number in numbers)
+        {
+            scenario
+                .Step(number, "timeout of a member")
+                .Rest(HttpMethod.Patch, $"/guilds/{guild}")
+                .Json($$"""{"name": "probe-x"}""")
+                .Cleanup(HttpMethod.Patch, $"/guilds/{guild}", $$"""{"communication_disabled_until": null}""");
+        }
+    }
+
+    private static Func<HttpRequestMessage, HttpResponseMessage> ServerErrorOnPatches(params int[] failing)
+    {
+        var patches = 0;
+        return request =>
+            request.Method == HttpMethod.Patch && failing.Contains(++patches)
+                ? StubHandler.Reply(HttpStatusCode.InternalServerError, "{}")
+                : Ok();
+    }
+
+    [Fact]
+    public async Task RunAsync_ChangeThatSweepCannotFind_SaysWhatToCheck()
+    {
+        var (outcome, _, _) = await RunAsync(s => Timeouts(s, "1"), ServerErrorOnPatches(1));
+
+        var leftover = Assert.Single(outcome.CleanupFailures);
+        Assert.Contains("`sweep` cannot find it", leftover);
+        Assert.Contains("what \"timeout of a member\" did", leftover);
+        Assert.Contains("PATCH /guilds/$G1 with {\"communication_disabled_until\":null}", leftover);
+        Assert.DoesNotContain("run `sweep`", leftover);
+    }
+
+    [Fact]
+    public async Task RunAsync_TwoDoubtfulChangesWithTheSameUndo_AreReportedOnce()
+    {
+        var (outcome, _, _) = await RunAsync(s => Timeouts(s, "1", "2"), ServerErrorOnPatches(1, 2));
+
+        Assert.Contains("step 1 was cut short", Assert.Single(outcome.CleanupFailures));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task RunAsync_DoubtfulChangeThatARegisteredCleanupUndoes_LeavesNoLeftover(int failing)
+    {
+        var (outcome, _, journal) = await RunAsync(s => Timeouts(s, "1", "2"), ServerErrorOnPatches(failing));
+
+        Assert.Equal("restored", Assert.Single(journal.Of("cleanup"))["outcome"]!.GetValue<string>());
+        Assert.Empty(outcome.CleanupFailures);
+    }
+
+    [Fact]
+    public async Task RunAsync_ServerErrorThatTheStepExpects_LeavesNoLeftover()
+    {
+        var (outcome, _, _) = await RunAsync(
+            s =>
+            {
+                var guild = s.Guild("G1");
+                s.Step("1", "create")
+                    .Rest(HttpMethod.Post, $"/guilds/{guild}/channels")
+                    .Json($$"""{"name": "probe-x"}""")
+                    .CaptureIfCreated("id", out var channel)
+                    .Cleanup(HttpMethod.Delete, $"/channels/{channel}")
+                    .Expect(Expect.Status(201).Or("observed", Expect.Status(500)));
+            },
+            OnPost(() => StubHandler.Reply(HttpStatusCode.InternalServerError, "{}"))
+        );
+
+        Assert.Empty(outcome.CleanupFailures);
+    }
+
+    [Fact]
+    public async Task RunAsync_TemporaryMessageThatGetsAServerError_DoesNotOfferSweep()
+    {
+        var (outcome, _, _) = await RunAsync(
+            s =>
+            {
+                var guild = s.Guild("G1");
+                var channel = s.TempTextChannel(guild, "leftover");
+                var message = s.TempMessage(channel, "hello");
+                s.Step("1", "read").Rest(HttpMethod.Get, $"/channels/{channel}/messages/{message}");
+            },
+            request =>
+                request.Method != HttpMethod.Post ? Ok()
+                : request.RequestUri!.AbsolutePath.EndsWith("/messages", StringComparison.Ordinal)
+                    ? StubHandler.Reply(HttpStatusCode.BadGateway, "{}")
+                : StubHandler.Reply(HttpStatusCode.Created, $$"""{"id":"{{Created}}"}""")
+        );
+
+        var leftover = Assert.Single(outcome.CleanupFailures);
+        Assert.Contains("the creation of the message {message}", leftover);
+        Assert.Contains("`sweep` cannot find it", leftover);
+        Assert.DoesNotContain("run `sweep`", leftover);
+    }
+
+    [Fact]
+    public async Task RunAsync_FuseOnTheFirstCleanupDelete_StillDeletesTheOtherResource()
+    {
+        var posts = 0;
+        var deletes = 0;
+        var (outcome, stub, journal) = await RunAsync(
+            s =>
+            {
+                var guild = s.Guild("G1");
+                var first = s.TempTextChannel(guild, "first");
+                s.TempTextChannel(guild, "second");
+                s.Step("1", "read").Rest(HttpMethod.Get, $"/channels/{first}");
+            },
+            request =>
+                request.Method == HttpMethod.Post
+                    ? StubHandler.Reply(HttpStatusCode.Created, $$"""{"id":"{{(++posts == 1 ? Created : "500000000000000011")}}"}""")
+                : request.Method == HttpMethod.Delete && ++deletes == 1
+                    ? StubHandler.Reply(HttpStatusCode.OK, $$"""{"topic":"{{FakeTokens.Interaction()}}"}""")
+                : Ok()
+        );
+
+        Assert.Equal(2, stub.Seen.Count(r => r.Method == HttpMethod.Delete));
+        Assert.Equal(["deleted", "deleted"], journal.Of("cleanup").Select(e => e["outcome"]!.GetValue<string>()));
+        Assert.Empty(outcome.CleanupFailures);
+        Assert.Contains("token shape", outcome.AbortReason);
+    }
+
     [Theory]
     [InlineData(Shape.Setup)]
     [InlineData(Shape.Step)]
@@ -196,8 +345,10 @@ public sealed class LeftoverTests
         Assert.Single(outcome.CleanupFailures);
     }
 
-    [Fact]
-    public async Task RunAsync_ReadThatGetsNoResponse_LeavesNoLeftover_EvenWithACleanup()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunAsync_ReadThatGetsNoUsableResponse_LeavesNoLeftover_EvenWithACleanup(bool serverError)
     {
         var (outcome, _, _) = await RunAsync(
             s =>
@@ -208,7 +359,7 @@ public sealed class LeftoverTests
                     .Capture("afk_channel_id", out var original)
                     .Cleanup(HttpMethod.Patch, $"/guilds/{guild}", $$"""{"afk_channel_id": {{original}} }""");
             },
-            _ => throw new HttpRequestException("reset")
+            _ => serverError ? StubHandler.Reply(HttpStatusCode.BadGateway, "{}") : throw new HttpRequestException("reset")
         );
 
         Assert.Empty(outcome.CleanupFailures);

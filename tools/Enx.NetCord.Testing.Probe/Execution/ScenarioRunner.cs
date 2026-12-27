@@ -58,7 +58,7 @@ internal sealed class ScenarioRunner(
     {
         var state = new RunState(configuration, settings.RunId) { BotId = settings.BotId, MemberGuilds = settings.BotGuildIds };
         var cleanup = new List<CleanupItem>();
-        var lost = new List<string>();
+        var lost = new List<LostEffect>();
         var verdicts = new List<Verdict>();
         string? abort = null;
         IReadOnlyList<string> failures = [];
@@ -115,10 +115,13 @@ internal sealed class ScenarioRunner(
             abort ??= leaked;
         }
 
-        if (lost.Count > 0)
-        {
-            failures = [.. failures, .. lost];
-        }
+        // A doubtful effect that a registered cleanup undoes anyway is not a leftover, and the same one is listed once.
+        var covered = cleanup.Select(item => UndoKey(item.Request)).ToHashSet(StringComparer.Ordinal);
+        failures =
+        [
+            .. failures,
+            .. lost.Where(effect => !covered.Contains(effect.Undo)).DistinctBy(effect => effect.Undo).Select(effect => effect.Gesture),
+        ];
 
         var counts = new Dictionary<string, int>
         {
@@ -205,7 +208,7 @@ internal sealed class ScenarioRunner(
         ProbePlan plan,
         RunState state,
         List<CleanupItem> cleanup,
-        List<string> lost,
+        List<LostEffect> lost,
         CancellationToken cancellationToken
     )
     {
@@ -278,10 +281,10 @@ internal sealed class ScenarioRunner(
                 Record(response);
             }
 
-            // A timeout or a network error comes back as a response, not as an exception: the creation may have succeeded.
-            if (response.Failure == RestFailure.Network)
+            // A timeout, a network error or a server error comes back as a response: the creation may have succeeded.
+            if (Doubt(response, null) is { } doubt)
             {
-                lost.Add(CreationCutShort(resource, state, NoResponse));
+                lost.Add(CreationCutShort(resource, state, doubt));
             }
 
             if (id is null)
@@ -319,7 +322,7 @@ internal sealed class ScenarioRunner(
         string? blocked,
         RunState state,
         List<CleanupItem> cleanup,
-        List<string> lost,
+        List<LostEffect> lost,
         CancellationToken cancellationToken
     )
     {
@@ -421,7 +424,7 @@ internal sealed class ScenarioRunner(
         ProbeStep step,
         RunState state,
         List<CleanupItem> cleanup,
-        List<string> lost,
+        List<LostEffect> lost,
         CancellationToken cancellationToken
     )
     {
@@ -485,10 +488,15 @@ internal sealed class ScenarioRunner(
         {
             if (!registered && undoable is not null && trace.MayHaveTakenEffect(exception))
             {
-                lost.Add(CutShort(step, undoable, exception.GetType().Name));
+                lost.Add(CutShort(step, step.Request, undoable, exception.GetType().Name, state));
             }
 
             throw;
+        }
+
+        if (undoable is not null && Doubt(response, step.Expectation) is { } doubt)
+        {
+            lost.Add(CutShort(step, step.Request, undoable, doubt, state));
         }
 
         var verdicts = new List<Verdict>();
@@ -496,11 +504,6 @@ internal sealed class ScenarioRunner(
 
         if (response.Failure != RestFailure.None)
         {
-            if (response.Failure == RestFailure.Network && undoable is not null)
-            {
-                lost.Add(CutShort(step, undoable, NoResponse));
-            }
-
             reason = response.FailureReason ?? response.Failure.ToString();
             WriteInconclusive(step, reason);
             return (Verdict.Inconclusive, reason, false);
@@ -575,7 +578,7 @@ internal sealed class ScenarioRunner(
         ProbeStep step,
         RunState state,
         List<CleanupItem> cleanup,
-        List<string> lost,
+        List<LostEffect> lost,
         CancellationToken cancellationToken
     )
     {
@@ -665,19 +668,19 @@ internal sealed class ScenarioRunner(
                 // A resource entry means that the cleanup of this item is registered.
                 if (resource is null && undoable is not null && trace.MayHaveTakenEffect(exception))
                 {
-                    lost.Add(CutShort(step, undoable, exception.GetType().Name));
+                    lost.Add(CutShort(step, spec, undoable, exception.GetType().Name, state));
                 }
 
                 throw;
             }
 
+            if (undoable is not null && Doubt(response, expectation) is { } doubt)
+            {
+                lost.Add(CutShort(step, spec, undoable, doubt, state));
+            }
+
             if (response.Failure != RestFailure.None)
             {
-                if (response.Failure == RestFailure.Network && undoable is not null)
-                {
-                    lost.Add(CutShort(step, undoable, NoResponse));
-                }
-
                 failure = $"iteration {i + 1} of {series.Count}: {response.FailureReason ?? response.Failure.ToString()}";
                 break;
             }
@@ -919,17 +922,60 @@ internal sealed class ScenarioRunner(
         return (failures, redaction);
     }
 
-    private const string NoResponse = "no response: timeout or network error";
+    /// <summary>A change the run cannot be sure of: the request that would undo it, and what to tell the user.</summary>
+    private sealed record LostEffect(string Undo, string Gesture);
+
+    private static string UndoKey(ProbeRequestSpec undo) => $"{undo.Method.Method} {undo.Route.Render()} {undo.Body?.RenderForPlan()}";
+
+    /// <summary>
+    /// Why a response leaves a doubt about what its request did, or <see langword="null"/>: no response at all, or a server
+    /// error that the expectation does not name (a step that names it knows that answer).
+    /// </summary>
+    private static string? Doubt(ProbeRestResponse response, RestExpectation? expectation) =>
+        response.Failure == RestFailure.Network ? "no response: timeout or network error"
+        : response is { Failure: RestFailure.None, Status: >= 500 } && expectation?.AllStatuses().Contains(response.Status) != true
+            ? $"server error {response.Status}"
+        : null;
+
+    /// <summary>Whether <c>sweep</c> finds what the request creates: a channel, a role or a guild command with a probe name.</summary>
+    private static bool SweepCanFind(ProbeRequestSpec sent)
+    {
+        var prefix =
+            sent.Method != HttpMethod.Post
+                ? null
+                : sent.Route.Template switch
+                {
+                    "/guilds/{}/channels" or "/guilds/{}/roles" => "probe-",
+                    "/applications/{}/guilds/{}/commands" => "probe",
+                    _ => null,
+                };
+        return prefix is not null
+            && sent.Body?.ParseForPlan() is JsonObject body
+            && body["name"]?.ToString().StartsWith(prefix, StringComparison.Ordinal) == true;
+    }
 
     /// <summary>The leftover of a setup creation whose ID never came back.</summary>
-    private static string CreationCutShort(SetupResource resource, RunState state, string cause) =>
-        $"the creation of the {resource.Kind} {resource.Reference.Label} (named probe-…-{state.RunId}) was cut short "
-        + $"({cause}) and may have succeeded: run `sweep` to remove it";
+    private static LostEffect CreationCutShort(SetupResource resource, RunState state, string cause)
+    {
+        var sweepable = SweepCanFind(resource.Create);
+        var what = $"the creation of the {resource.Kind} {resource.Reference.Label}";
+        var name = sweepable ? $" (named probe-…-{state.RunId})" : string.Empty;
+        var gesture = sweepable
+            ? "run `sweep` to remove it"
+            : $"`sweep` cannot find it: check by hand what POST {resource.Create.Route.Render()} created and delete it "
+                + "(nothing to do if the run deleted that channel)";
+        return new(UndoKey(resource.Cleanup), $"{what}{name} was cut short ({cause}) and may have succeeded: {gesture}");
+    }
 
-    /// <summary>The leftover of a request that changed something but whose response never came back: what to check by hand.</summary>
-    private static string CutShort(ProbeStep step, ProbeRequestSpec undo, string cause) =>
-        $"step {step.Number} was cut short ({cause}) and may have taken effect: check, and undo by hand "
-        + $"({undo.Method.Method} {undo.Route.Render()}) or run `sweep` (channels, roles and guild commands named probe-…)";
+    /// <summary>The leftover of a request that may have changed something without the run knowing: what to check by hand.</summary>
+    private static LostEffect CutShort(ProbeStep step, ProbeRequestSpec sent, ProbeRequestSpec undo, string cause, RunState state)
+    {
+        var gesture = SweepCanFind(sent)
+            ? "run `sweep` to remove what it created (a channel, role or guild command named probe-…)"
+            : $"`sweep` cannot find it: check by hand what \"{step.Title}\" did, and undo it "
+                + $"({undo.Method.Method} {undo.Route.Render()}{CleanupBody(undo, state)})";
+        return new(UndoKey(undo), $"step {step.Number} was cut short ({cause}) and may have taken effect: {gesture}");
+    }
 
     /// <summary>The body of a restoring cleanup for the manual gesture, with its references resolved (they hold IDs only, never a secret).</summary>
     private static string CleanupBody(ProbeRequestSpec cleanup, RunState state)
