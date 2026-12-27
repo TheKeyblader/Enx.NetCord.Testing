@@ -28,8 +28,9 @@ le `plan_hash` est celui du plan entier (celui du journal). Détail des commande
 
 ## Règles de sûreté (à vérifier à chaque diff)
 
-Résumé des § 1 à § 3 et § 5 à § 7 de l'ADR 0015, qui **prime** en cas de doute. Rien ici ne
-s'assouplit pour les besoins d'un scénario.
+Résumé des § 1 à § 3 et § 5 à § 7 de l'ADR 0015 et de son
+[amendement 15F](../../../docs/adr/0015-real-discord-probe-tool.md#amendement-15f--exceptions-nommées-aux-gardes-des-comptes-et-des-mentions),
+qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un scénario.
 
 1. **Jeton** : saisi sans écho par `run`/`sweep`/`doctor`, jamais stocké ; une clé `Token` dans
    la configuration fait refuser le démarrage. Aucun argument, variable, entrée redirigée ni
@@ -55,8 +56,15 @@ s'assouplit pour les besoins d'un scénario.
 5. **Cibles** : routes et corps n'ont que des `Ref` (aucun ID littéral) ; hôte figé
    (`https://discord.com/api/v10/`, `gateway.discord.gg` ou `resume_gateway_url` reçu) ; guildes
    de la liste blanche ; refus si le bot est membre d'une guilde hors liste (et arrêt sur un
-   `GUILD_CREATE` hors liste) ; bans et expulsions seulement sur `Users:*`, jamais l'opérateur ;
-   messages privés seulement aux comptes `Users:*`.
+   `GUILD_CREATE` hors liste) ; bans et expulsions (`user_ids` d'un `bulk-ban` compris) seulement
+   sur `Users:*` ou la sentinelle `1`, jamais l'opérateur ni le bot ; `prune` jamais ; messages
+   privés seulement aux comptes `Users:*`. **Aucune mention** : un message qui en porte une part
+   avec `allowed_mentions {"parse": []}` ou pas du tout ; de même la modification d'un message à
+   mention et une réponse ; une instance de stage ne notifie jamais. Les seules ouvertures sont les
+   **exceptions nommées** de `Rest/GuardExceptions.cs` (liste fermée : un amendement par entrée).
+   `GuardExceptions.cs`, `TargetPolicy.cs`, `MessageGuard.cs`, `GuardPayload.cs`,
+   `MessageRoutes.cs` et leurs tests se relisent ligne à ligne : `probe.md`, « Exceptions nommées
+   et garde des mentions ».
 6. **Journal** : en-têtes par liste d'inclusion (§ 5), `Authorization` jamais écrit (`auth` dit
    `bot`/`second-bot`/`none`) ; frame d'une guilde tierce journalisée sans `d`
    (`"dropped": "foreign-guild"`) ; fichiers et images base64 remplacés par type et taille.
@@ -272,8 +280,17 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   long (`plan` abrège toute suite de 64 caractères identiques en `<'d' x 4096>`, la longueur reste dans
   l'empreinte). `RawBody("{")` envoie un corps **tel quel** (le plan l'affiche `raw "{"`) : ni `Ref`, ni
   `<run>`, ni `allowed_mentions` ajouté ; erreur de plan avec `Json(…)`, hors `Rest`, ou avec un ID
-  littéral. `KeepAllowedMentions()` sinon `allowed_mentions: {"parse": []}` est ajouté aux messages.
+  littéral. `KeepAllowedMentions()` sinon `allowed_mentions: {"parse": []}` est ajouté aux messages
+  (sauf au `PATCH` d'un message de salon, qui part tel quel).
   `Header` n'accepte que `X-Audit-Log-Reason`, `X-Discord-Locale`, `Accept-Language`.
+- **Mentions et exceptions** : ne jamais écrire `@everyone`, `@here` ni `<@…>` à la main. La mention
+  d'un compte s'écrit `{{a.Mention}}` dans une chaîne et demande `.RealMentions(a)` sur l'étape
+  (`Users:Operator` et `Users:Second` seuls, salon temporaire de préparation, `flags` 4096 à la
+  création) ; le DM du bot avec lui-même demande `.SelfDirectMessage()`. Une étape hors de
+  `GuardExceptions.Table` est une erreur de plan : ne pas ajouter d'entrée sans amendement. Un
+  attendu vide (« personne n'est mentionné ») a besoin d'un **témoin** `.Precondition()` qui prouve
+  qu'une mention est lue (UR-163 `2.0`), et le corps « sans `allowed_mentions` » d'un point demande
+  `KeepAllowedMentions()`.
 - **Requête et route** : `Query("around", m4)` prend un `Ref` (jamais un ID littéral), résolu à
   l'exécution et envoyé après les `Query(nom, "texte")` ; un `Ref` capturé par une étape **suivante**
   est une erreur de plan. Segment encodé (emoji `%F0%9F%91%8D`) : `ProbeRoute.From("/channels/", ch,
@@ -390,8 +407,9 @@ alors en clair ce que fait le fake (salon media, UR-004 24.g et UR-011 9.d : 400
 ce que fait le code, lu dans le code et ses tests, et le texte du point est l'alternative nommée ; le rapport
 signale la contradiction à l'orchestrateur. Quand le fake ne fait pas encore ce que le point
 demande (« manque »), l'attendu est le point et l'alternative nomme ce que fait le fake (UR-003 2.c).
-Ce que la garde de l'outil interdit (un DM avec le bot lui-même, expulser le bot ou le propriétaire) est un
-`NotAutomated` qui dit pourquoi : ne jamais assouplir la garde pour un scénario.
+Ce que la garde de l'outil interdit (expulser ou bannir le bot ou le propriétaire, un jeton
+d'utilisateur) est un `NotAutomated` qui dit pourquoi : ne jamais assouplir la garde pour un
+scénario ; un scénario qui en a besoin se signale dans « Tâches à créer » (`architect`).
 
 ### Exemple REST pur (UR-004, extrait de `Scenarios/Ur004PatchChannel.cs`)
 
