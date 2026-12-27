@@ -8,7 +8,7 @@ namespace Enx.NetCord.Testing.Probe.Scenarios;
 /// 2026-12-10 (the "Réponse" of the point): the guild itself, its member and its roles are 404 <c>10004</c>, the channels and the guild
 /// commands (of a guild that does not exist too) are 403 <c>50001</c>, and a channel is created with its form judged before the access.
 /// The named alternative "(current fake, before …)" is what the fake answers until PAR-ERR-02A (profile of the sub-resources) and
-/// PAR-ERR-03D (order under <c>/guilds/{guild_id}</c>). The sub-resources of 2.d to 2.f were not observed. Step 10 is the cases 1 to 7 of
+/// PAR-ERR-03D (order under <c>/guilds/{guild_id}</c>). The sub-resources of 2.d to 2.f were not observed. Steps 10 and 11 are the cases 1 to 7 of
 /// UR-132 (amendment 05I of ADR 0005): the form of a sub-resource is judged before the access, the form of the path and of the query
 /// before the access everywhere. Cases 8 and 9 of UR-132 belong to UR-019. Step 6 of the point was answered by UR-004 (step 3.b) and is
 /// not repeated; step 7 needs a human.
@@ -36,7 +36,7 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
 
         scenario.Costs(
             Cost.Destructive(
-                "`run` refuses to start while the bot is a member of $G2; if it joins during the run, 1.b renames $G2 to \"x\" without restoring the name, step 5 makes the bot leave $G2, 10.1 creates a role and 10.5 may ban $Second (both removed at the end); the other steps write nothing"
+                "`run` refuses to start while the bot is a member of $G2; if it joins during the run, 1.b renames $G2 to \"x\" without restoring the name, step 5 makes the bot leave $G2 and 10.1 creates a role (removed at the end); 11 is only sent when 11.0 has just read that the bot is not in $G2, so no earlier ban of $Second is overwritten or lifted; the other steps write nothing"
             )
         );
         scenario.Deviation(
@@ -51,10 +51,14 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
             "9 and 10: the form is wrong on purpose and nothing is created or changed, whatever Discord answers, as long as the bot is not a member of $G2"
         );
         scenario.Deviation(
-            "10.x is the case x of UR-132 (10.6a and 10.6b are the two requests of the case 6); 10.7 is in $G1, where the bot is, with a role_id that is no ID"
+            "10.x is the case x of UR-132 (10.6a and 10.6b are the two requests of the case 6; the case 5 is step 11); 10.7 is in $G1, where the bot is, with a role_id that is no ID"
         );
         scenario.Deviation(
-            "10.5: the case names bans/1; the guard of ADR 0015 (7) lets the tool ban an account of Users:* only, so the target is Users:Second (optional for this scenario: without it 10.5 is inconclusive and the rest runs); the body is not valid, so nobody is banned"
+            "11: the case names bans/1; the guard of ADR 0015 (7) lets the tool ban an account of Users:* only, so the target is Users:Second (optional for this scenario: without it 11 is inconclusive and the rest runs); the body is not valid, so nobody is banned"
+        );
+
+        scenario.Deviation(
+            "the case 5 of UR-132 is step 11, sent last, and 11.0 is added before it: the ban is not sent if the bot joined $G2 during the run"
         );
 
         // Step 1: the guild itself.
@@ -204,7 +208,7 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
             )
             .Observe("errors tree", "errors");
 
-        // Step 10: UR-132, cases 1 to 7.
+        // Steps 10 and 11: UR-132, cases 1 to 7.
         scenario
             .Step("10.1", "create a role with a color that is no number in the guild without the bot")
             .Rest(HttpMethod.Post, $"/guilds/{g2}/roles")
@@ -236,14 +240,6 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
             .Observe("errors tree", "errors");
 
         scenario
-            .Step("10.5", "ban with delete_message_seconds below the minimum")
-            .Rest(HttpMethod.Put, $"/guilds/{g2}/bans/{second}")
-            .Json($$"""{"delete_message_seconds": -1}""")
-            .Cleanup(HttpMethod.Delete, $"/guilds/{g2}/bans/{second}")
-            .Expect(FormFirst("delete_message_seconds"))
-            .Observe("errors tree", "errors");
-
-        scenario
             .Step("10.6a", "list the members with a limit that is no number")
             .Rest(HttpMethod.Get, $"/guilds/{g2}/members")
             .Query("limit", "abc")
@@ -272,6 +268,22 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
                         Expect.Status(400).Code(50035).FieldErrorPresent("role_id").FieldErrorPresent("color")
                     )
             )
+            .Observe("errors tree", "errors");
+
+        // Case 5 is step 11, last, so that its guard holds nothing else back; selecting 11 selects 11.0 too. The ban and its cleanup
+        // would overwrite and lift a ban that predates the run if Discord accepted it, which needs the bot in $G2 (ADR 0015 (7)).
+        scenario
+            .Step("11.0", "check that the bot is still not a member of the guild, before the ban of 11")
+            .Rest(HttpMethod.Get, $"/guilds/{g2}/members/{app}")
+            .Expect(HiddenSubResource().Or("the bot is a member of the guild", Expect.Status(200)))
+            .Precondition();
+
+        scenario
+            .Step("11", "ban with delete_message_seconds below the minimum")
+            .Rest(HttpMethod.Put, $"/guilds/{g2}/bans/{second}")
+            .Json($$"""{"delete_message_seconds": -1}""")
+            .Cleanup(HttpMethod.Delete, $"/guilds/{g2}/bans/{second}")
+            .Expect(FormFirst("delete_message_seconds"))
             .Observe("errors tree", "errors");
     }
 

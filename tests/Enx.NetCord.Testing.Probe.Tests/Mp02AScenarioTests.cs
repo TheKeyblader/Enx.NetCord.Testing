@@ -233,7 +233,7 @@ public sealed partial class Mp02AScenarioTests
         Assert.Equal("{}", harness.Request("10.2").Body);
         Assert.Equal("""[{"id":"x"}]""", harness.Request("10.3").Body);
         Assert.Equal($"/guilds/{Ids.G2}/roles/1", harness.Request("10.4").Path);
-        Assert.Equal($"/guilds/{Ids.G2}/bans/{Ids.Second}", harness.Request("10.5").Path);
+        Assert.Equal($"/guilds/{Ids.G2}/bans/{Ids.Second}", harness.Request("11").Path);
         Assert.Equal([new KeyValuePair<string, string>("limit", "abc")], harness.Request("10.6a").Query);
         Assert.Equal([new KeyValuePair<string, string>("with_counts", "x")], harness.Request("10.6b").Query);
         Assert.Equal($"/guilds/{Ids.G1}/roles/abc", harness.Request("10.7").Path);
@@ -267,9 +267,28 @@ public sealed partial class Mp02AScenarioTests
 
         await harness.Runner.RunAsync(PlanOf("UR-001"), ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
 
-        Assert.Equal("inconclusive", harness.Verdicts()["10.5"]);
+        Assert.Equal("inconclusive", harness.Verdicts()["11"]);
         Assert.Equal("match", harness.Verdicts()["10.6a"]);
         Assert.DoesNotContain(harness.Transport.Requests, r => r.Path.Contains("/bans/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Ur001_Case5_IsNotSentWhenTheBotIsAMember_SoNoEarlierBanIsOverwrittenOrLifted()
+    {
+        var (harness, _) = await RunAsync("UR-001", replica => replica.Overrides["11.0"] = Replies.Json(200, "{}"));
+
+        Assert.Equal("inconclusive", harness.Verdicts()["11"]);
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Path.Contains("/bans/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Ur001_Case5_TheBanIsLiftedOnlyWhenDiscordAcceptsIt()
+    {
+        var (refused, _) = await RunAsync("UR-001", steps: ["11"]);
+        var (accepted, _) = await RunAsync("UR-001", replica => replica.Overrides["11"] = Replies.Empty(204), ["11"]);
+
+        Assert.Equal([HttpMethod.Get, HttpMethod.Put], refused.Transport.Requests.Select(r => r.Method));
+        Assert.Equal([HttpMethod.Get, HttpMethod.Put, HttpMethod.Delete], accepted.Transport.Requests.Select(r => r.Method));
     }
 
     // --- UR-003 -------------------------------------------------------------------------------------------------------
@@ -293,8 +312,34 @@ public sealed partial class Mp02AScenarioTests
     {
         var plan = PlanOf("UR-003");
 
-        Assert.Equal(["1", "2.a", "2.b", "2.c", "4", "3"], plan.Steps.Select(s => s.Number));
+        Assert.Equal(["1", "2.a", "2.b", "2.c", "4", "3.0", "3"], plan.Steps.Select(s => s.Number));
         Assert.Contains(plan.DeclaredCosts, c => c.Describe().Contains("avatar", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Ur003_ABotWithoutAnAvatar_GetsOne_AndTheCleanupRemovesIt()
+    {
+        var (harness, _) = await RunAsync("UR-003");
+
+        var restore = Assert.Single(harness.Transport.Requests, r => r.IsCleanup && r.Method == HttpMethod.Patch);
+        Assert.Equal("/users/@me", restore.Path);
+        Assert.Equal("""{"avatar":null}""", restore.Body);
+    }
+
+    // `--steps 3` selects 3.0 too: the guard cannot be left out.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("3")]
+    public async Task Ur003_ABotThatHasAnAvatar_KeepsIt(string? selection)
+    {
+        var (harness, _) = await RunAsync(
+            "UR-003",
+            replica => replica.Overrides["3.0"] = Replies.Json(200, """{"avatar":"0123456789abcdef0123456789abcdef"}"""),
+            selection is null ? null : [selection]
+        );
+
+        Assert.Equal("inconclusive", harness.Verdicts()["3"]);
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Method == HttpMethod.Patch);
     }
 
     [Fact]

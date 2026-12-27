@@ -29,7 +29,7 @@ internal sealed class Ur003Users : IProbeScenario
 
         scenario.Costs(
             Cost.Destructive(
-                "step 3 changes the avatar of the bot (a 1x1 WebP): the bot keeps it, the tool cannot restore the previous one, and Discord limits how often an avatar changes (step 3 is run last)"
+                "step 3 gives the bot an avatar (a 1x1 WebP) and the cleanup removes it; the tool cannot put an earlier avatar back, so 3.0 stops step 3 when the bot has one (--steps 3 includes 3.0); if Discord refuses the removal (it limits how often an avatar changes), remove it in the developer portal"
             )
         );
         scenario.Deviation(
@@ -42,6 +42,9 @@ internal sealed class Ur003Users : IProbeScenario
             "2.c: the other bot is Users:OtherBot, which the run needs (a key that is optional for the other scenarios); if Discord creates the DM channel, the run closes it at the end"
         );
         scenario.Deviation("3: the small WebP is a 1x1 pixel image written in the plan; the journal keeps its type and size only");
+        scenario.Deviation(
+            "3.0 is added: step 3 is only sent when the bot has no avatar, the one state the tool can put back. After the run of 2026-12-10 the bot has the avatar that run gave it, so 3 stays unsent until it is removed in the developer portal"
+        );
         scenario.Deviation(
             "4: avatar, discriminator and mfa_enabled are not compared: they belong to the account (after a first run the bot has the avatar of step 3)"
         );
@@ -117,10 +120,23 @@ internal sealed class Ur003Users : IProbeScenario
             .Observe("locale", "locale")
             .Observe("current user", "$");
 
+        // An avatar cannot be read back as an image: the tool can only restore its absence (ADR 0015 (7)).
+        scenario
+            .Step("3.0", "check that the bot has no avatar, before step 3 gives it one")
+            .Rest(HttpMethod.Get, $"/users/@me")
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("avatar", Json.Null)
+                    .Or("the bot has an avatar, which step 3 would lose", Expect.Status(200).WithBody("avatar", Json.Present))
+            )
+            .Precondition();
+
         scenario
             .Step("3", "change the avatar to a small WebP")
             .Rest(HttpMethod.Patch, $"/users/@me")
             .Json(ProbeJson.FromLiteral(new System.Text.Json.Nodes.JsonObject { ["avatar"] = TinyWebp }.ToJsonString()))
+            .Cleanup(HttpMethod.Patch, $"/users/@me", $$"""{"avatar": null}""")
             .Expect(
                 Expect
                     .Status(200)

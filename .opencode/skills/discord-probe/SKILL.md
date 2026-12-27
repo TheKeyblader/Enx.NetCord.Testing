@@ -345,7 +345,7 @@ alors en clair ce que fait le fake (salon media, UR-004 24.g et UR-011 9.d : 400
 `the media channel is created (the fake creates it in any guild)`). Quand le **point** et le
 **fake** se contredisent (le texte du point dit une chose, le code en fait une autre), l'attendu principal est
 ce que fait le code, lu dans le code et ses tests, et le texte du point est l'alternative nommée ; le rapport
-signale la contradiction à l'orchestrateur (UR-009 6.b). Quand le fake ne fait pas encore ce que le point
+signale la contradiction à l'orchestrateur. Quand le fake ne fait pas encore ce que le point
 demande (« manque »), l'attendu est le point et l'alternative nomme ce que fait le fake (UR-003 2.c).
 Ce que la garde de l'outil interdit (un DM avec le bot lui-même, expulser le bot ou le propriétaire) est un
 `NotAutomated` qui dit pourquoi : ne jamais assouplir la garde pour un scénario.

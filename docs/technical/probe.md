@@ -256,7 +256,7 @@ internal sealed class Ur900Example : IProbeScenario
   mais la clé est retirée de `Requires` : `run` ne la refuse pas quand elle manque, les étapes qui
   l'envoient sont `inconclusive` (`RunState.Resolve` : `$Media is not configured (Channels:Media)`)
   et le reste tourne. Une valeur configurée passe les mêmes contrôles (Snowflake, `TargetPolicy`).
-  Utilisées par UR-001 10.5 (`Users:Second`) et UR-010 4 (`Channels:Media`) ; `plan` ne les liste
+  Utilisées par UR-001 11 (`Users:Second`) et UR-010 4 (`Channels:Media`) ; `plan` ne les liste
   pas dans `requires`, le scénario les dit par un `Deviation`.
 
 ### Déclencheurs d'une étape
@@ -289,6 +289,8 @@ capture, déjà `inconclusive` sans elle (UR-011, UR-014). Deux raisons de marqu
 
 | Étape marquée | État qui arrête le run | Ce qui le supprimerait |
 | --- | --- | --- |
+| UR-001 11.0 | le bot est devenu membre de `$G2` | le `PUT` de 11 écraserait un ban de `$Second` antérieur au run, et son nettoyage le lèverait |
+| UR-003 3.0 | le bot a un avatar | 3 le remplacerait ; l'outil ne sait remettre que l'absence d'avatar |
 | UR-019 14.a | `$OtherBot` est devenu membre | le ban de 14.b l'exclurait de `$G1` |
 | UR-019 14.a2 | un ban d'`$OtherBot` | le nettoyage de 14.b, qui ne doit lever que le ban posé par la run |
 | UR-027 0.a, 0.b | un ban d'`$OtherBot` ou de `$Second` | 2 et les nettoyages de 1, 3 et 5 |
@@ -298,7 +300,9 @@ capture, déjà `inconclusive` sans elle (UR-011, UR-014). Deux raisons de marqu
 | UR-048 0.a | une commande de `$G1` | le `PUT` de 7.c (et de 7.a s'il passe) |
 | UR-051 0.a | une commande de `$G1` | le `PUT` de 5 s'il passe |
 
-Les étapes 14 d'UR-019 sont déclarées en dernier, pour que leurs gardes ne retiennent rien d'autre.
+Les étapes 14 d'UR-019, 11 d'UR-001 et 3 d'UR-003 sont déclarées en dernier, pour que leurs gardes ne
+retiennent rien d'autre. `3.0` et `11.0` sont numérotées pour que `--steps 3` et `--steps 11` les
+prennent aussi : ces deux gardes ne se contournent pas.
 `--steps` sans l'étape marquée contourne la garde : chaque `Cost.Destructive` concerné le dit,
 `RunCommand.Confirm` n'affichant que les coûts (UR-019 : 14 en entier ; 0 avec 2, 3 ou 13). Une liste de commandes vide est exigée en entier
 (l'attendu ne sait pas dire « aucune commande hors celles du run ») : pour garder des commandes, on
@@ -769,9 +773,9 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 
 | Scénario | `inconclusive` d'avance | `mismatch` connus |
 | --- | --- | --- |
-| UR-001 | 7 (geste humain) ; 10.5 sans `Users:Second` (clé facultative) ; exige `Guilds:G1` (10.7) | aucun inattendu : 2.b, 2.c, 4.b, 9.a, 9.b et 10.7 attendent l'observé du 2026-12-10 ou l'ordre de l'amendement 05I, que le fake ne suit pas encore (alternatives « current fake », voir « Attendus d'ordre… ») ; 2.d à 2.f et 10 n'ont jamais été observés |
+| UR-001 | 7 (geste humain) ; 11 sans `Users:Second` (clé facultative) ; exige `Guilds:G1` (10.7) | aucun inattendu : 2.b, 2.c, 4.b, 9.a, 9.b et 10.7 attendent l'observé du 2026-12-10 ou l'ordre de l'amendement 05I, que le fake ne suit pas encore (alternatives « current fake », voir « Attendus d'ordre… ») ; 2.d à 2.f, 10 et 11 n'ont jamais été observés |
 | UR-002 | étapes 1 et 2 (gestes humains) ; `0.connect` exige l'intent `GUILD_MEMBERS` activé dans le portail | aucun |
-| UR-003 | 2.b (le bot lui-même : refusé par la garde, `NotAutomated`) ; exige `Users:OtherBot` | aucun inattendu : 1, 2.a et 2.c attendent l'observé du 2026-12-10, que le fake ne suit pas encore (alternatives « current fake », voir « Attendus d'ordre… ») ; 4 ne compare ni `avatar`, ni `discriminator`, ni `mfa_enabled`, propres au compte (l'avatar reste dans le JSONL, `<profile avatar>` dans le résumé) |
+| UR-003 | 2.b (le bot lui-même : refusé par la garde, `NotAutomated`) ; 3 tant que le bot a un avatar ; exige `Users:OtherBot` | 3.0 tant que le bot a l'avatar du run du 2026-12-10 (« the bot has an avatar, which step 3 would lose » ; à retirer dans le portail pour rejouer 3) ; aucun inattendu ailleurs : 1, 2.a et 2.c attendent l'observé du 2026-12-10, que le fake ne suit pas encore (alternatives « current fake », voir « Attendus d'ordre… ») ; 4 ne compare ni `avatar`, ni `discriminator`, ni `mfa_enabled`, propres au compte (l'avatar reste dans le JSONL, `<profile avatar>` dans le résumé) |
 | UR-004 | 12.c (`icon` d'un group DM : un bot n'en crée pas sans OAuth2, `NotAutomated`) ; 24.h (un bot ne crée pas de salon media, UR-010). Dans une `$G1` sans Community, en plus : 24.d | `$G1` actuelle (Community et `NEWS` depuis le 2026-12-10) : 2.a, 7.f, 7.g, 13.a et 17.e, alternative « guild with NEWS » (13.b ramène le salon au type 0). Sans Community, en plus : 24.c (alternative « guild without the Community feature ») |
 | UR-008 | aucun | aucun connu (2.c attend l'observé, que le fake ne répond pas encore) ; lire le 51ᵉ salon et les trois `CHANNEL_UPDATE` de 4.c |
 | UR-009 | aucun ; les positions par défaut de 1.a à 1.e sont des relevés (la guilde n'est pas neuve) | aucun inattendu : 4, 5.a, 5.c, 6.a et 6.b attendent l'observé du 2026-12-10, que le fake ne suit pas (alternatives « current fake » ; 6.a diverge volontairement) ; 3.c ne compare pas l'ordre, l'analyse le lit (`$T2` avant `$T1` : tri par position) ; une relance demande `0` et `1` (les salons sont créés à l'étape 1), et `4` avant `5` |
@@ -871,7 +875,7 @@ indice de ce refus. Un envoi de plus de 30 s (`AttemptTimeout`) la rend `inconcl
 
 Relances ciblées : `--steps 0,7,10` (UR-011, ce que la première exécution laissait ouvert),
 `--steps 11` (UR-129), `--steps 12` (UR-159) ; `--steps 0,9` (UR-014), `--steps 0,10` (UR-140),
-`--steps 11` (UR-160) ; `--steps 2,10` (UR-001 : sous-ressources non observées et UR-132),
+`--steps 11` (UR-160) ; `--steps 2,10,11` (UR-001 : sous-ressources non observées et UR-132),
 `--steps 0,1,3` (UR-009, tri du listing), `--steps 0,4,6` (UR-010 avec `Channels:Media` : salon media
 et secondes observations de `topic`).
 
@@ -881,8 +885,8 @@ Ce que l'outil ne remet pas, et que la confirmation typée annonce (`Cost.Destru
 
 | Scénario | Effet laissé | Où lire de quoi le remettre à la main |
 | --- | --- | --- |
-| UR-001 | aucun : `run` refuse de démarrer quand le bot est dans `$G2` (sinon 1.b la renommerait « x », 5 l'en ferait partir, 10.1 créerait un rôle et 10.5 pourrait bannir `$Second`, tous deux retirés à la fin, s'il y entrait en cours de run) | — |
-| UR-003 | l'avatar du bot reste le WebP de 1×1 | — |
+| UR-001 | aucun : `run` refuse de démarrer quand le bot est dans `$G2` (sinon 1.b la renommerait « x », 5 l'en ferait partir, 10.1 créerait un rôle, retiré à la fin, s'il y entrait en cours de run ; 11 n'est alors pas envoyée) | — |
+| UR-003 | aucun : 3 n'est envoyée qu'à un bot sans avatar, et son nettoyage le retire ; si Discord refuse ce retrait (débit des changements d'avatar), le WebP de 1×1 reste | portail des développeurs |
 | UR-009 | si Discord renumérote les voisins (alternative de 3.a), les positions des salons que `$G1` avait déjà | observation de 2 (listing) |
 | UR-019 | les rôles de `$Second` au-delà du cinquième (2.a, 3.b et 13 remplacent la liste) ; un pseudo que `$Second` ou le bot avait avant 8.a/8.b (le nettoyage met `null`) ; le ban de `$OtherBot` si la run est tuée après 14.b (`sweep` ne le retrouve pas) | observations « roles before the run » et « nickname before the run » de 0.a, « nickname of the bot before the run » de 0.d |
 
