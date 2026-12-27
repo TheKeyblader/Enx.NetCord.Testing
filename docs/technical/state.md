@@ -127,8 +127,8 @@ correspondre à aucun event Discord. Une mutation sans effet n'en publie aucun.
   son adhésion par session, traduit l'arrivée en `GUILD_CREATE` et le départ en `GUILD_DELETE` puis
   `GUILD_MEMBER_REMOVE` du bot ([`gateway.md`](gateway.md)) ; les faits de salons, messages, réactions, pins,
   saisie et `UserUpdated` sont traduits depuis M3-03A, ceux de guilde, membres, rôles, bans et permissions de
-  commandes depuis M3-03B, `InteractionCreated` de voie `Gateway` depuis M3-08, ceux d'invitations depuis M3-03F ;
-  emojis et stickers (M3-03E) restent sans dispatch.
+  commandes depuis M3-03B, `InteractionCreated` de voie `Gateway` depuis M3-08, ceux d'invitations depuis M3-03F,
+  ceux d'emojis et de stickers d'une guilde depuis M3-03E.
 - **Contexte Gateway d'un fait.** Certains faits portent, en plus de leurs paramètres positionnels, une propriété
   `init` que l'état ne remplit qu'au moment de les mettre en file pour la Gateway (`WithGatewayContextUnderLock`,
   voir « Abonnement Gateway ») : `MessageCreated.Users` et `MessageEdited.Users` (`MessageUsers` : utilisateurs
@@ -1890,8 +1890,8 @@ Chacune prend un `StateCaller`, résout l'accès, vérifie tout avant d'écrire,
 
 - **Faits** : `GuildEmojisUpdated(Number, GuildId, Emojis)`, `GuildStickersUpdated(Number, GuildId, Stickers)`
   et `ApplicationEmojisUpdated(Number, ApplicationId, Emojis)` ; les listes sont des `EquatableArray` de
-  snapshots pris au commit. Aucun n'est encore traduit (`GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE` :
-  M3-03E) ; `ApplicationEmojisUpdated` n'aura aucun dispatch : il existe parce qu'une mutation effective publie
+  snapshots pris au commit. Les deux premiers donnent `GUILD_EMOJIS_UPDATE` et `GUILD_STICKERS_UPDATE`
+  ([`gateway.md`](gateway.md)) ; `ApplicationEmojisUpdated` n'a aucun dispatch : il existe parce qu'une mutation effective publie
   un fait, comme `ApplicationCommandCreated`.
 - **`StateFailureKind`** : `UnknownEmoji`, `UnknownSticker`, `UnknownApplication`, `MaxGuildEmojis`,
   `MaxGuildAnimatedEmojis`, `MaxApplicationEmojis`, `DuplicateEmojiName`, `MaxGuildStickers`,
@@ -1935,8 +1935,8 @@ Seul l'ajout cherche l'emoji (`AddReaction`) ; le retrait, les suppressions et l
   « Seed »). Un texte qui n'est pas un emoji reste une `ArgumentException`.
 - **Emoji supprimé.** La réaction garde son nom et `animated`, en REST comme dans l'état. `ReactionAdded`
   (quand on rejoint une réaction existante) et `ReactionRemoved` portent `EmojiDeleted`, vrai si l'emoji
-  personnalisé n'existe plus au commit : `emoji.mdx` admet alors `name: null` dans `MESSAGE_REACTION_ADD` et
-  `_REMOVE`. La Gateway ne le lit pas encore et écrit toujours le nom (**à implémenter**, M3-03E).
+  personnalisé n'existe plus au commit : la Gateway écrit alors `name: null` dans `MESSAGE_REACTION_ADD` et
+  `_REMOVE`, ce qu'admet `emoji.mdx` (hypothèse, UR-077). `ReactionEmojiCleared` ne le porte pas : son event garde le nom.
 - `ReactionEmoji.TryParse` ne juge que la forme.
 
 ### Seed des emojis et stickers
@@ -1952,8 +1952,7 @@ sticker. Les messages d'exception sont dans la table de `SeedGuard` (« Seed »)
 
 ### Hypothèses
 
-Les lignes de parité concernées restent 🟡 « à confirmer » tant que le point n'est pas tranché. Les règles des
-events à implémenter (M3-03E) y figurent déjà.
+Les lignes de parité concernées restent 🟡 « à confirmer » tant que le point n'est pas tranché.
 
 | Règle | Statut | Point |
 | --- | --- | --- |
@@ -2777,7 +2776,6 @@ Aucun ne change une décision.
 | M4-REST-05 | calcul des permissions et hiérarchie des rôles : remplace la règle « le bot ou le propriétaire » ; `VIEW_CHANNEL` refusé ⇒ `MissingAccess` |
 | M4-REST-08 | journal d'audit : décide si le retrait par le seed y écrit une entrée, et ajoute alors une raison à `RemoveMember` |
 | M4-REST-10 (après `M4-ADR-10`) | `features` de la guilde : `HasNewsFeature` ; voir « Conversion de type » |
-| M3-03E | `GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE` ; `name: null` dans `MESSAGE_REACTION_ADD`/`_REMOVE` quand le fait porte `EmojiDeleted` |
 
 ## Tests
 

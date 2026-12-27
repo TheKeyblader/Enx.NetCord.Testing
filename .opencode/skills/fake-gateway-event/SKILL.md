@@ -249,7 +249,11 @@ Pièges et conventions de test :
   `discord.State.SetVoiceState(StateCaller.Fixture, …)` est réservé aux tests de cette opération.
 - **Réaction avec un emoji personnalisé** : semer l'emoji d'abord (`guild.Emoji("wave", id: …, options: new() { Animated = true })`
   ou `discord.Seed.ApplicationEmoji`), avant l'`IDENTIFY` pour qu'il soit dans le cache de NetCord ; sans lui, le `PUT` rend 400
-  `10014` et le seed lève. Le nom écrit dans `name:id` ne compte pas : le `d` porte celui de l'emoji semé.
+  `10014` et le seed lève. Le nom écrit dans `name:id` ne compte pas : le `d` porte celui de l'emoji semé, ou `null` dans
+  `_ADD` et `_REMOVE` s'il a été supprimé depuis.
+- **Emoji ou sticker après `READY`** : chaque `guild.Emoji` ou `guild.Sticker` dispatche la liste complète sous
+  `GatewayIntents.GuildEmojisAndStickers`, inclus dans les intents par défaut de NetCord ; un test qui compte
+  `SequenceNumber` en tient compte. `ApplicationEmoji` ne dispatche rien.
 - **Présence d'un tiers** : `discord.Seed.SetPresence(userId, UserStatusType.Online, new() { Activities = …, Platforms = … })`,
   avec `GatewayIntents.GuildPresences` (absent des intents par défaut de NetCord) ; une présence identique ne dispatche rien,
   et l'arrivée d'un membre en ligne non plus. `presence.User` n'a que son `Id`.
