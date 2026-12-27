@@ -45,6 +45,15 @@ internal sealed record NewAttachment(
 );
 
 /// <summary>
+/// A sticker a message was sent with (the Discord sticker item: <c>id</c>, <c>name</c>, <c>format_type</c>), copied from the sticker when the
+/// message is created: the message keeps it as it was, whatever happens to the sticker afterwards.
+/// </summary>
+/// <param name="Id">The sticker ID.</param>
+/// <param name="Name">The name the sticker had.</param>
+/// <param name="FormatType">The Discord format type: 1 PNG, 2 APNG, 3 Lottie, 4 GIF.</param>
+internal sealed record MessageStickerValue(ulong Id, string Name, int FormatType);
+
+/// <summary>
 /// The <c>allowed_mentions</c> of a request. An absent object (<see langword="null"/> where it is used) means the default of the message whose
 /// content is written: <see cref="UsersOnly"/> for a message an interaction created, <see cref="Everything"/> for any other.
 /// </summary>
@@ -107,6 +116,7 @@ internal sealed record ForwardedMessageValue(
     ImmutableArray<UserSnapshot> MentionedUsers,
     ImmutableArray<ulong> MentionRoleIds,
     JsonElement Components,
+    ImmutableArray<MessageStickerValue> Stickers,
     ulong SourceChannelId
 );
 

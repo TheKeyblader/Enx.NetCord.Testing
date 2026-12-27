@@ -943,6 +943,7 @@ internal sealed partial class FakeDiscordState
                 sent.Components,
                 sent.ChangeContent ? sent.Content ?? string.Empty : message.Content,
                 sent.Embeds?.Count ?? message.Embeds.Count,
+                message.Stickers.Length > 0,
                 message.Poll is not null
             )
                 is { } componentsRefusal
@@ -1021,8 +1022,9 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Whether a callback 7 would leave the message with no content, embed, attachment or component, as the edits through the token and the
-    /// channel routes are refused (<c>50006</c>). An update that changes none of them is never refused.
+    /// Whether a callback 7 would leave the message with no content, embed, attachment, component or sticker, as the edits through the token and
+    /// the channel routes are refused (<c>50006</c>). An update that changes none of them is never refused, nor is one of a message with stickers,
+    /// which a callback cannot remove.
     /// Every message has a list of components (<c>[]</c> when none); an update that sends none keeps the stored ones, as
     /// <see cref="MessageComponents.HasAny"/> reads them.
     /// </summary>
@@ -1034,7 +1036,7 @@ internal sealed partial class FakeDiscordState
             || update.RetainedAttachments is not null
             || update.Attachments.Count > 0
             || update.Components is not null;
-        if (!touches)
+        if (!touches || message.Stickers.Length > 0)
         {
             return false;
         }

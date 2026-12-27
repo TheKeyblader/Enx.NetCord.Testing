@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
 using Enx.NetCord.Testing.Interactions;
@@ -65,6 +66,7 @@ internal static class MessageWire
             Type = message.Type,
             Flags = message.Flags,
             Components = [.. message.Components.EnumerateArray().Select(component => new MessageComponentResponse(component))],
+            StickerItems = ToStickerItems(message.Stickers),
             Reactions = Reactions.ReactionWire.ToResponses(message.Reactions),
             Nonce = message.Nonce is { } nonce ? new NonceResponse(nonce, message.NumericNonce) : null,
             MessageReference = message.Reference is { } reference
@@ -172,7 +174,22 @@ internal static class MessageWire
             EditedTimestamp = copy.EditedTimestamp?.ToString("O", CultureInfo.InvariantCulture),
             Flags = copy.Flags,
             Components = [.. copy.Components.EnumerateArray().Select(component => new MessageComponentResponse(component))],
+            StickerItems = ToStickerItems(copy.Stickers),
         };
+
+    // Sent only for a message that has stickers (message.mdx, sticker_items).
+    private static List<MessageStickerItemResponse>? ToStickerItems(ImmutableArray<MessageStickerValue> stickers) =>
+        stickers.IsEmpty
+            ? null
+            :
+            [
+                .. stickers.Select(sticker => new MessageStickerItemResponse
+                {
+                    Id = Id(sticker.Id),
+                    Name = sticker.Name,
+                    FormatType = sticker.FormatType,
+                }),
+            ];
 
     private static UserResponse User(ulong id, Func<ulong, UserSnapshot?> findUser) =>
         findUser(id) is { } user

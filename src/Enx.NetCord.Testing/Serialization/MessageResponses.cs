@@ -171,6 +171,22 @@ internal sealed class MessageAttachmentResponse
     public bool Ephemeral { get; init; }
 }
 
+/// <summary>The Discord <c>MessageStickerItemResponse</c>: what a message shows of a sticker it was sent with.</summary>
+internal sealed class MessageStickerItemResponse
+{
+    /// <summary>Gets the sticker ID.</summary>
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+
+    /// <summary>Gets the sticker name.</summary>
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    /// <summary>Gets the format type of the sticker.</summary>
+    [JsonPropertyName("format_type")]
+    public required int FormatType { get; init; }
+}
+
 /// <summary>The Discord <c>MessageReferenceResponse</c>.</summary>
 internal sealed class MessageReferenceResponse
 {
@@ -286,6 +302,11 @@ internal sealed class MessageResponse
     /// <summary>Gets the components: the stored components, <c>[]</c> when none.</summary>
     [JsonPropertyName("components")]
     public required List<MessageComponentResponse> Components { get; init; }
+
+    /// <summary>Gets the stickers the message was sent with; omitted when there are none. The deprecated <c>stickers</c> is not written.</summary>
+    [JsonPropertyName("sticker_items")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<MessageStickerItemResponse>? StickerItems { get; init; }
 
     /// <summary>Gets the reactions, in the order of the first reaction with each emoji; omitted when there are none, as Discord does.</summary>
     [JsonPropertyName("reactions")]
@@ -614,6 +635,11 @@ internal sealed class MinimalContentMessageResponse
     /// <summary>Gets the components, <c>[]</c> when none.</summary>
     [JsonPropertyName("components")]
     public required List<MessageComponentResponse> Components { get; init; }
+
+    /// <summary>Gets the stickers of the original message; omitted when there are none.</summary>
+    [JsonPropertyName("sticker_items")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<MessageStickerItemResponse>? StickerItems { get; init; }
 }
 
 /// <summary>A message <c>nonce</c> (<c>oneOf</c> an <c>int64</c> or a string in the spec), in the type the client sent.</summary>

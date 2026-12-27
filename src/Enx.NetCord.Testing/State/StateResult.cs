@@ -239,6 +239,12 @@ internal enum StateFailureKind
 
     /// <summary>The bot uploads a Lottie sticker in a guild that may not: 400 <c>50046</c> (hypothesis).</summary>
     StickerFormatNotAllowed,
+
+    /// <summary>
+    /// A message is sent with a sticker it cannot take (unknown, of another guild, unavailable, or any sticker in a private channel):
+    /// 400 <c>50081</c> (the case and the status are hypotheses).
+    /// </summary>
+    InvalidStickerSent,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>

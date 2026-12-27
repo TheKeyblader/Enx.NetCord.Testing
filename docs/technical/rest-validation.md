@@ -287,11 +287,13 @@ IS_COMPONENTS_V2 flag. » (le nom du champ change) s'ajoute à **chaque** champ 
 | Route | Où | Champs jugés |
 | --- | --- | --- |
 | `POST …/messages`, callbacks 4 et 5 (sous `data`), followup | phase 1 (`ComponentValidation.CheckLegacyFields`, mode `V2` du `flags` du corps) | `content` non vide, `embeds` non vide, `sticker_ids` non vide (route de salon), `poll` objet, `shared_client_theme` objet (route de salon seulement) |
-| `PATCH …/messages/{id}`, callback 7, `PATCH …/@original` et `…/{message_id}` d'un jeton | phase 2 (`MessageComponents.CheckEdited`) avec le message **après** l'édition | `content` non vide, `embeds` non vide, `poll` du message |
-| `PATCH …/messages/{id}` | phase 1 | `sticker_ids` non vide (l'état ne les garde pas) quand le corps pose le drapeau |
+| `PATCH …/messages/{id}`, callback 7, `PATCH …/@original` et `…/{message_id}` d'un jeton | phase 2 (`MessageComponents.CheckEdited`) avec le message **après** l'édition | `content` non vide, `embeds` non vide, stickers du message (erreur à `sticker_ids`, `data.sticker_ids` pour le callback), `poll` du message |
+| `PATCH …/messages/{id}` | phase 1 | `sticker_ids` non vide (une édition n'en ajoute aucun) quand le corps pose le drapeau |
 
-Un `content` `null` ou `""`, des `embeds` `[]`, un `poll` `null`, un `shared_client_theme` `null` et des `sticker_ids` `[]` sont vides : l'édition qui pose le drapeau et
-les remet à zéro est acceptée. Un message sondage ne peut jamais devenir V2 (le sondage ne s'efface pas par une édition). Les pièces
+Un `content` `null` ou `""`, des `embeds` `[]`, un `poll` `null`, un `shared_client_theme` `null` et des `sticker_ids` `[]` (ou `null`, à
+l'édition) sont vides : l'édition qui pose le drapeau et les remet à zéro est acceptée. Le callback 7 et les éditions par jeton n'ont pas de
+`sticker_ids` : un message à stickers n'y devient jamais V2. Un message sondage ne peut jamais devenir V2 (le sondage ne s'efface pas par une
+édition). Les pièces
 jointes ne sont **pas** refusées (un composant fichier les expose ; `webhook.mdx` dit « `files[n]` ») : divergence de la doc, à confirmer.
 Le callback 5 « ne garde que `EPHEMERAL` » : ses champs hérités sont tout de même jugés (hypothèse, comme ses composants).
 
@@ -1039,6 +1041,30 @@ refusé `50109` comme tout corps qui n'est pas du JSON (Discord : `50035` « inv
 | forward d'un forward : le snapshot copie les champs propres du forward (contenu, pièces…), sans snapshot imbriqué (profondeur 1) | `message.mdx` (« limit the depth of nesting to 1 ») | UR-105 |
 | `attachment://x` sans pièce `x` laissé tel quel | docs muettes | UR-107 |
 | `413` pour `40005`, 20 Mio par fichier, 25 Mio par requête ; contrôle avant tout `50035` ; message du fake = texte de la table des codes | statut et message réel non documentés | UR-106 |
+
+## Messages : stickers (`sticker_ids`)
+
+**À l'envoi** (`POST …/messages` seul : les callbacks, followups et webhooks n'ont pas ce champ, qui y est ignoré). La
+phase 1 lit un tableau de 0 à 3 snowflakes (`BASE_TYPE_MAX_LENGTH` au-delà, pas d'unicité exigée) ; une liste non
+vide suffit à éviter `50006`. L'état juge ensuite chaque ID (`FakeDiscordState.ResolveMessageStickers`) et refuse la
+requête entière par **400 `50081`** « Invalid sticker sent » (`DiscordError.InvalidStickerSent`), sans rien écrire.
+
+Rang du refus : `10003`/`50001` (portée), `50035`/`50006` du corps, `50008` (salon sans chat), nonce imposé
+(`enforce_nonce` : le message existant est rendu sans rien juger), référence (réponse ou forward), puis `50081`.
+
+**À l'édition** (`PATCH …/messages/{id}`). Le schéma `MessageEditRequestPartial` porte `sticker_ids` (1521 au plus),
+mais les paramètres d'Edit Message (`message.mdx`) n'en ont pas ; la seule mention est la remise à `[]` avant
+`IS_COMPONENTS_V2`. Donc : `[]` ou `null` retire les stickers (une édition du contenu : auteur seulement, `50005`, et
+`50006` si le message n'a plus rien) ; une liste non vide est lue puis **ignorée** ; absent, les stickers restent.
+
+| Règle | Source | Statut |
+| --- | --- | --- |
+| utilisable = sticker de la guilde du salon | « stickers in the server » (`message.mdx`, Create Message) | documenté |
+| code et texte de `50081` | `opcodes-and-status-codes.mdx` | documenté ; son emploi et le statut 400 : hypothèses |
+| ID inconnu, autre guilde, non `available`, DM et group DM ⇒ `50081` | docs muettes (`10060`, `50600` non retenus) | hypothèse (UR à attribuer) |
+| un ID répété reste répété | spec sans `uniqueItems` | hypothèse (UR à attribuer) |
+| rang après la référence | docs muettes | hypothèse (UR à attribuer) |
+| édition : `[]`/`null` retire, liste non vide ignorée (`50080` « Cannot edit stickers within a message » non produit) | `message.mdx`, Edit Message | hypothèse (UR à attribuer) |
 
 ## Messages : règles observées sur Discord (UR-011)
 

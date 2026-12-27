@@ -242,6 +242,9 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
     internal PollValue? Poll { get; set; }
     internal ForwardedMessageValue? Forwarded { get; set; }
 
+    // Copied from the stickers when the message is created; an edit can only remove them all.
+    internal ImmutableArray<MessageStickerValue> Stickers { get; set; } = [];
+
     // The components of every message, normalized (MessageComponents): [] for a message without any (a seeded one without the option, the system
     // message of a pin included), never null.
     internal JsonElement Components { get; set; } = MessageComponents.Empty;
@@ -273,6 +276,7 @@ internal sealed class MessageEntity(ulong id, ulong channelId, ulong authorId, l
             Components = Components,
             Poll = Poll,
             Forwarded = Forwarded,
+            Stickers = Stickers,
             Interaction = Interaction,
         };
 }
