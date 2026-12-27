@@ -41,7 +41,7 @@ internal sealed partial class FakeDiscordState
     // ----- Messages -------------------------------------------------------------------------
 
     /// <summary>
-    /// Creates a message. The mentions are built from the content and <see cref="CreateMessageInput.AllowedMentions"/>; a
+    /// Creates a message. The mentions are built from its text (<see cref="MentionTextsOf"/>) and <see cref="CreateMessageInput.AllowedMentions"/>; a
     /// <see cref="CreateMessageInput.Reference"/> makes it a reply (type <c>19</c>) when the target is in the same channel, and fails with
     /// <see cref="StateFailureKind.UnknownMessageReference"/> when it is not and the reply must fail. With
     /// <see cref="CreateMessageInput.EnforceNonce"/>, a message the same author created with the same nonce in the last five minutes
@@ -164,7 +164,7 @@ internal sealed partial class FakeDiscordState
             }
 
             message.Attachments.AddRange(attachments);
-            ApplyMentions(message, input.Content, channel.GuildId, input.AllowedMentions, referenced?.AuthorId);
+            ApplyMentions(message, channel.GuildId, input.AllowedMentions, referenced?.AuthorId);
             if (message.PinnedAt is { } pinnedAt)
             {
                 channel.LastPinTimestamp = pinnedAt;
@@ -392,7 +392,7 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Applies a partial edit. Like Discord, any edit counts: <c>edited_timestamp</c> is set and a change is committed even when
-    /// nothing differs. An edit of the content rebuilds the mentions (<see cref="RebuildEditedMentions"/>). Only the author edits the
+    /// nothing differs. An edit of the text rebuilds the mentions (<see cref="RebuildEditedMentions"/>). Only the author edits the
     /// content, embeds and attachments (<see cref="StateFailureKind.CannotEditOtherAuthor"/>); another user may only change the flags (the
     /// <c>MANAGE_MESSAGES</c> permission is not computed yet). An edit that asks to keep an attachment the message does not have fails with
     /// <see cref="StateFailureKind.UnknownAttachment"/>, and one that would leave the message without content, embed, attachment or component
@@ -474,7 +474,6 @@ internal sealed partial class FakeDiscordState
             if (input.ChangeContent)
             {
                 message.Content = input.Content ?? string.Empty;
-                RebuildEditedMentions(message, channel.GuildId, input.AllowedMentions);
             }
 
             RetainAttachments(message, input.RetainedAttachments);
@@ -498,6 +497,9 @@ internal sealed partial class FakeDiscordState
             }
 
             message.Flags = EditedFlags(message, input.Flags);
+
+            // Once the content, the components and the flags are settled: the mentions are read from the message as it now is.
+            RebuildEditedMentions(message, channel.GuildId, input.AllowedMentions, input.ChangeContent, input.Components is not null);
             message.EditedTimestamp = now;
             var snapshot = Snapshot(message, channel.GuildId);
             Publish(
@@ -756,25 +758,30 @@ internal sealed partial class FakeDiscordState
         message.Interaction is null ? AllowedMentionsValue.Everything : AllowedMentionsValue.UsersOnly;
 
     /// <summary>
-    /// Rebuilds the mentions of a message from its content: users that exist, roles of the channel's guild, and <c>@everyone</c>/<c>@here</c>,
-    /// each only if <paramref name="requested"/> lets it through, or the default of the message when it is null
+    /// The texts the mentions of a message are read from, in document order: its content, or, for a Components V2 message, the content of each of
+    /// its text displays, at any depth (<c>message.mdx</c>, « Edit Message » and « Allowed Mentions Object »; <c>components/reference.mdx</c>,
+    /// « Text Display »). The other texts of components (button labels, placeholders, descriptions) mention nobody (hypothesis: only the text display
+    /// is documented to ping). Each text is read on its own, so a mention never spans two components.
+    /// </summary>
+    private static IEnumerable<string> MentionTextsOf(MessageEntity message) =>
+        IsComponentsV2(message) ? MessageComponents.TextDisplayContents(message.Components) : [message.Content];
+
+    private static bool IsComponentsV2(MessageEntity message) => (message.Flags & MessageComponents.ComponentsV2Flag) != 0;
+
+    /// <summary>
+    /// Rebuilds the mentions of a message from its text (<see cref="MentionTextsOf"/>): users that exist, roles of the channel's guild, and
+    /// <c>@everyone</c>/<c>@here</c>, each only if <paramref name="requested"/> lets it through, or the default of the message when it is null
     /// (<see cref="DefaultAllowedMentions"/>). A reply also mentions the replied-to author unless <c>replied_user</c> is false. The
     /// <c>MENTION_EVERYONE</c> permission and the role <c>mentionable</c> flag are not computed yet.
     /// </summary>
-    private void ApplyMentions(
-        MessageEntity message,
-        string content,
-        ulong? guildId,
-        AllowedMentionsValue? requested,
-        ulong? repliedAuthorId
-    )
+    private void ApplyMentions(MessageEntity message, ulong? guildId, AllowedMentionsValue? requested, ulong? repliedAuthorId)
     {
         var allowed = requested ?? DefaultAllowedMentions(message);
         message.MentionUserIds.Clear();
         message.MentionRoleIds.Clear();
         message.MentionEveryone = false;
 
-        foreach (Match match in MentionPattern().Matches(content))
+        foreach (Match match in MentionTextsOf(message).SelectMany(text => MentionPattern().Matches(text)))
         {
             if (match.Groups["user"].Success)
             {
@@ -814,20 +821,29 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Rebuilds the mentions of an edited message from the content it now has; without <paramref name="allowed"/>, with the default of that
-    /// message, whatever its creation allowed and whichever route edits it (<see cref="DefaultAllowedMentions"/>). A reply also concerns the
-    /// author it cited when it was created, even once the replied-to message is deleted: with <paramref name="allowed"/>, <c>replied_user</c>
-    /// decides whether they are mentioned; without it, they are mentioned if the reply asked to ping them when it was created (hypothesis,
-    /// UR-161). Every edit that rebuilds mentions goes through here.
+    /// Rebuilds the mentions of an edited message from the text it now has (<see cref="MentionTextsOf"/>), when the edit rewrites it: it sends the
+    /// content, or it sends the components of a message that is Components V2 once edited. Any other edit leaves the mentions as they are, whatever
+    /// its <c>allowed_mentions</c>. Without <paramref name="allowed"/>, the default of that message applies, whatever its creation allowed and
+    /// whichever route edits it (<see cref="DefaultAllowedMentions"/>). A reply also concerns the author it cited when it was created, even once the
+    /// replied-to message is deleted: with <paramref name="allowed"/>, <c>replied_user</c> decides whether they are mentioned; without it, they are
+    /// mentioned if the reply asked to ping them when it was created (hypothesis, UR-161). Every edit that may rewrite the text goes through here,
+    /// after its content, components and flags are written, except <see cref="EditMessageContent"/>, which leaves the mentions as they are.
     /// </summary>
-    private void RebuildEditedMentions(MessageEntity message, ulong? guildId, AllowedMentionsValue? allowed) =>
-        ApplyMentions(
-            message,
-            message.Content,
-            guildId,
-            allowed,
-            allowed is null && !message.PingsRepliedAuthor ? null : message.RepliedAuthorId
-        );
+    private void RebuildEditedMentions(
+        MessageEntity message,
+        ulong? guildId,
+        AllowedMentionsValue? allowed,
+        bool sendsContent,
+        bool sendsComponents
+    )
+    {
+        if (!sendsContent && !(sendsComponents && IsComponentsV2(message)))
+        {
+            return;
+        }
+
+        ApplyMentions(message, guildId, allowed, allowed is null && !message.PingsRepliedAuthor ? null : message.RepliedAuthorId);
+    }
 
     /// <summary>Unchecked lookup, for <see cref="FindMessage"/> only.</summary>
     private bool TryGetMessage(ulong channelId, ulong messageId, out ChannelEntity channel, out MessageEntity message) =>

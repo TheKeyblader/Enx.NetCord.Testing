@@ -218,7 +218,7 @@ internal sealed partial class FakeDiscordState
             }
 
             message.Attachments.AddRange(attachments);
-            ApplyMentions(message, message.Content, channel.GuildId, input.AllowedMentions, repliedAuthorId: null);
+            ApplyMentions(message, channel.GuildId, input.AllowedMentions, repliedAuthorId: null);
 
             if (ephemeral)
             {
@@ -349,7 +349,6 @@ internal sealed partial class FakeDiscordState
         if (input.ChangeContent)
         {
             message.Content = input.Content ?? string.Empty;
-            RebuildEditedMentions(message, channel.GuildId, input.AllowedMentions);
         }
 
         RetainAttachments(message, input.RetainedAttachments);
@@ -367,6 +366,7 @@ internal sealed partial class FakeDiscordState
         }
 
         message.Flags = EditedFlags(message, input.Flags);
+        RebuildEditedMentions(message, channel.GuildId, input.AllowedMentions, input.ChangeContent, input.Components is not null);
         message.Flags &= ~LoadingFlag;
         message.EditedTimestamp = now;
         var snapshot = Snapshot(message, channel.GuildId);

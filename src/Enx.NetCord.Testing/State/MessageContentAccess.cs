@@ -55,6 +55,7 @@ internal static class MessageContentAccess
             || (message.MentionUserIds.Contains(botId) && (!message.RepliesToInteractionResponse || NamesInContent(message, botId)));
     }
 
+    // The bot authors every Components V2 message, so reading Content alone is enough; revisit if an ordinary webhook can write one (M4-REST-02).
     private static bool NamesInContent(MessageSnapshot message, ulong botId)
     {
         var id = botId.ToString(CultureInfo.InvariantCulture);

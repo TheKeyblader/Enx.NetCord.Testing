@@ -395,6 +395,11 @@ d'application » ; `data.id` d'une interaction : [`interactions.md`](../../../do
   refus : [`state.md`](../../../docs/technical/state.md), « Messages, pins et réactions »). La règle de type de
   message supprimable est `FakeDiscordState.IsDeletableMessageType` ; semer un message système par `discord.State.CreateMessage(
   StateCaller.Fixture, new CreateMessageInput(channel, authorId, "", Type: 1))` (le seed public n'a pas de type).
+- **Texte d'un message** (mentions) : un message Components V2 n'a pas de `content`. Une création appelle
+  `ApplyMentions`, qui choisit seule le texte (`MentionTextsOf`) ; **toute opération qui édite un message** appelle
+  `RebuildEditedMentions(…, sendsContent, sendsComponents)` **après** avoir écrit contenu, composants et drapeaux,
+  sans condition à elle. Ne jamais lire `Content` seul pour ce qu'un message dit
+  ([`state.md`](../../../docs/technical/state.md), « Texte lu pour les mentions »).
 - **Un message, une projection** : tout chemin qui montre un message (routes de salon, dispatchs Gateway, payloads
   d'interaction, routes à jeton) passe par `MessageWire.ToResponse`, qui écrit les `components` gardés par l'état
   (`MessageSnapshot.Components`, `[]` si `null`). Un nouveau champ de message que l'état garde s'ajoute **là**, jamais
