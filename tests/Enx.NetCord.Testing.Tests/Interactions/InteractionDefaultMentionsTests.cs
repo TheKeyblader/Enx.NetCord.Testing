@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text;
 using NetCord;
 using NetCord.Gateway;
 using NetCord.Rest;
@@ -54,7 +55,24 @@ public sealed class InteractionDefaultMentionsTests
 
     [Fact]
     [Parity("callback:4")]
-    [Parity("callback:7")]
+    [Parity("interaction:5")]
+    public async Task SendResponse_ToASubmittedModal_MentionsUsersOnly()
+    {
+        await using var discord = FakeDiscord.Create();
+        var world = new World(discord);
+
+        var result = await discord
+            .Interactions.ModalSubmit("feedback", world.Alice, world.Channel)
+            .ExecuteAsync(
+                i => i.SendResponseAsync(InteractionCallback.Message(world.Content("thanks")), cancellationToken: Ct),
+                cancellationToken: Ct
+            );
+
+        world.AssertUsersOnly(result.Response!, "thanks");
+    }
+
+    [Fact]
+    [Parity("callback:4")]
     public async Task SendResponse_ToAButtonOfAnOrdinaryMessage_IsAMessageOfTheInteraction()
     {
         // The response to a component has type 0, like an ordinary message, and leaves the message of the button as it was.
@@ -134,11 +152,16 @@ public sealed class InteractionDefaultMentionsTests
 
     // The message the callback 7 updates decides, not the callback: a panel posted by an interaction, or by the channel route.
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [InlineData(InteractionTransport.Gateway, true)]
+    [InlineData(InteractionTransport.Gateway, false)]
+    [InlineData(InteractionTransport.Http, true)]
+    [InlineData(InteractionTransport.Http, false)]
     [Parity("callback:7")]
     [Parity(EditOriginalRoute)]
-    public async Task UpdateMessage_WithoutAllowedMentions_FollowsTheDefaultOfTheMessageItUpdates(bool postedByAnInteraction)
+    public async Task UpdateMessage_WithoutAllowedMentions_FollowsTheDefaultOfTheMessageItUpdates(
+        InteractionTransport transport,
+        bool postedByAnInteraction
+    )
     {
         await using var discord = FakeDiscord.Create();
         var world = new World(discord);
@@ -158,7 +181,7 @@ public sealed class InteractionDefaultMentionsTests
 
         RestMessage updated = null!;
         RestMessage edited = null!;
-        await discord
+        var result = await discord
             .Interactions.Button("go", world.Alice, panel)
             .ExecuteAsync(
                 async i =>
@@ -170,9 +193,14 @@ public sealed class InteractionDefaultMentionsTests
                     updated = await rest.GetMessageAsync(world.Channel, panel, cancellationToken: Ct);
                     edited = await i.ModifyResponseAsync(m => m.Content = world.Content("confirmed"), cancellationToken: Ct);
                 },
-                cancellationToken: Ct
+                new InteractionExecutionOptions { Transport = transport },
+                Ct
             );
 
+        Assert.Equal(
+            transport == InteractionTransport.Http ? InteractionCallbackEntry.Inline : InteractionCallbackEntry.Rest,
+            result.Callback!.Entry
+        );
         if (postedByAnInteraction)
         {
             world.AssertUsersOnly(updated, "picked");
@@ -294,9 +322,7 @@ public sealed class InteractionDefaultMentionsTests
         Assert.Empty(response.MentionedUsers);
         Assert.Equal([world.Role], response.MentionedRoleIds);
         Assert.False(response.MentionEveryone);
-        Assert.Empty(silent.MentionedUsers);
-        Assert.Empty(silent.MentionedRoleIds);
-        Assert.False(silent.MentionEveryone);
+        World.AssertNothing(silent);
     }
 
     [Fact]
@@ -322,10 +348,47 @@ public sealed class InteractionDefaultMentionsTests
         var edited = await rest.ModifyMessageAsync(world.Channel, sent.Id, m => m.Content = world.Content("edited"), cancellationToken: Ct);
 
         world.AssertEverything(sent, "sent");
-        Assert.Empty(silent.MentionedUsers);
-        Assert.Empty(silent.MentionedRoleIds);
-        Assert.False(silent.MentionEveryone);
+        World.AssertNothing(silent);
         world.AssertEverything(edited, "edited");
+    }
+
+    // NetCord never writes null nor an empty object: these bodies are sent by hand.
+    [Theory]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [Parity("callback:4")]
+    [Parity("POST /channels/{channel_id}/messages")]
+    public async Task RawAllowedMentions_NullIsTheDefaultAndAnEmptyObjectMentionsNothing(string allowedMentions)
+    {
+        await using var discord = FakeDiscord.Create();
+        var world = new World(discord);
+        using var rest = discord.CreateRestClient();
+        var message = $$"""{"content":"{{world.Content("raw")}}","allowed_mentions":{{allowedMentions}}}""";
+
+        await PostAsync($"/channels/{world.Channel}/messages", message);
+        var ordinary = Assert.Single(await rest.GetMessagesAsync(world.Channel).ToListAsync(Ct));
+        var result = await discord
+            .Interactions.SlashCommand("ping", world.Alice, world.Channel)
+            .ExecuteAsync(
+                i => PostAsync($"/interactions/{i.Id}/{i.Token}/callback", $"{{\"type\":4,\"data\":{message}}}"),
+                cancellationToken: Ct
+            );
+
+        if (allowedMentions == "null")
+        {
+            world.AssertEverything(ordinary, "raw");
+            world.AssertUsersOnly(result.Response!, "raw");
+        }
+        else
+        {
+            Assert.All([ordinary, result.Response!], World.AssertNothing);
+        }
+
+        async Task PostAsync(FormattableString route, string json)
+        {
+            using var body = new StringContent(json, Encoding.UTF8, "application/json");
+            await using var stream = await rest.SendRequestAsync(HttpMethod.Post, body, route, cancellationToken: Ct);
+        }
     }
 
     [Fact]
@@ -400,6 +463,13 @@ public sealed class InteractionDefaultMentionsTests
                     cancellationToken: Ct
                 );
             return kept;
+        }
+
+        public static void AssertNothing(RestMessage message)
+        {
+            Assert.Empty(message.MentionedUsers);
+            Assert.Empty(message.MentionedRoleIds);
+            Assert.False(message.MentionEveryone);
         }
 
         public void AssertUsersOnly(RestMessage message, string text)
