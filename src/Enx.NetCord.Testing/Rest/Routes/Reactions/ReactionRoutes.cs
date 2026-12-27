@@ -61,9 +61,7 @@ internal static class ReactionRoutes
     private static RestResult AddOwn(FakeRestRequest request)
     {
         var route = request.GetPayload<ReactionEmojiRoute>();
-        return NoContent(
-            request.State.AddReaction(StateCaller.Bot, route.ChannelId, route.MessageId, route.Emoji, request.Caller.UserId)
-        );
+        return NoContent(request.State.AddReaction(StateCaller.Bot, route.ChannelId, route.MessageId, route.Emoji, request.Caller.UserId));
     }
 
     private static RestResult RemoveOwn(FakeRestRequest request)

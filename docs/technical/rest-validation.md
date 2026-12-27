@@ -23,7 +23,7 @@
 | --- | --- | --- |
 | 1 | résolution | 404 code `0` (ou `NotSupportedException` en mode `Strict`), 405 code `0` |
 | 2 | authentification | 401 code `0` |
-| 3 | forme du chemin et de la query (pas 2 bis a), routes qui déclarent une portée | **un** 400 `50035` qui réunit les ID du chemin mal formés et les erreurs de query |
+| 3 | forme du chemin puis de la query (pas 2 bis a), routes qui déclarent une portée | **un** 400 `50035` qui réunit les ID du chemin mal formés ; chemin valide seulement, **un** 400 `50035` des erreurs de query |
 | 4 | portée (pas 2 bis c), les mêmes routes | 404 `10003` ; 404 `10004` ; 403 `50001` |
 | 5 | validateur (phase 1) | 400 `50109` ; **un** 400 `50035` qui réunit les erreurs de champ (les conversions seules s'il y en a : « Coupure par une erreur de conversion ») ; 400 `50006` |
 | 6 | interception | erreur ou 429 injectés |
@@ -51,6 +51,9 @@
 - Sur une route sans portée, le validateur juge aussi la forme des ID du chemin et de la query
   avant tout accès à l'état (E4, E7) ; sur une route à portée, c'est le pas 2 bis a du pipeline
   ([`rest-pipeline.md`](rest-pipeline.md), « Portée »).
+- **Chemin avant query** (UR-160) : un ID du chemin mal formé est rendu sans les erreurs de query, qui n'est lue
+  que pour un chemin valide, avec ou sans portée (chaque validateur sans portée rend son `50035` après les ID,
+  avant de lire la query). Observé sur `GET …/reactions/{emoji_name}` ; extrapolé aux autres routes.
 
 ## Les deux phases
 
@@ -532,11 +535,12 @@ accès et corps ; enfin interception et opération d'état.
 | autres routes à corps d'une sous-ressource : `POST …/roles`, `…/bulk-ban`, `…/members-search` ; `PATCH …/channels`, `…/roles`, `…/roles/{role_id}`, `…/members/@me` ; `PUT …/members/{user_id}`, `…/bans/{user_id}` | corps, puis accès | extrapolé des deux routes observées (amendement 05I, point 4) | à confirmer (extension d'UR-001) |
 | routes sans corps d'une sous-ressource : les `GET`, les `DELETE`, `PUT` et `DELETE …/members/{user_id}/roles/{role_id}` | accès | l'ordre déclaré n'y change rien ; (1) avant l'accès : extrapolé des salons (E4, E7) | UR-011, UR-014 |
 
-- (1) réunit dans **un** `50035` tous les ID mal formés du chemin (`guild_id`, `user_id`, `role_id`) et les
-  erreurs de query (`limit`, `after`, `before`, `with_counts`, `query` requis de `…/members/search`) ; il est
-  rendu seul, avant le corps. Observé : seulement l'antériorité sur la portée, sous `/channels/{channel_id}`,
-  pour un ID ou une query à la fois. Hypothèses : cette antériorité sous `/guilds/{guild_id}` ; « seul, avant
-  le corps » et la réunion de plusieurs erreurs, pour les deux préfixes.
+- (1) réunit dans **un** `50035` tous les ID mal formés du chemin (`guild_id`, `user_id`, `role_id`) ; pour un
+  chemin valide seulement, **un** autre `50035` réunit les erreurs de query (`limit`, `after`, `before`,
+  `with_counts`, `query` requis de `…/members/search`). L'un comme l'autre est rendu seul, avant le corps.
+  Observé sous `/channels/{channel_id}` : l'antériorité sur la portée, pour un ID ou une query à la fois, et le
+  chemin sans la query (UR-160, une route). Hypothèses : les mêmes sous `/guilds/{guild_id}` ; « seul, avant le
+  corps » et la réunion de plusieurs ID, pour les deux préfixes.
 - Timeout de `PATCH …/members/{user_id}` : les deux refus observés avant `10004` sont la date illisible
   (6.b, 6.c) et la borne de 28 jours (6.a), tous deux jugés par le validateur, donc avant tout accès à l'état
   (`ReadTimeout` lit l'instant par `request.TimeProvider`).
@@ -1038,8 +1042,8 @@ salon.
 
 ### Ordre
 
-1. Les ID du chemin et la query (`type`, `after`, `limit` : `ReactionValidators.ReadWindow`) : **un** `50035`
-   (pas 2 bis a).
+1. Les ID du chemin (**un** `50035`), puis, pour un chemin valide, la query (`type`, `after`, `limit` :
+   `ReactionValidators.ReadWindow`, **un** `50035`) (pas 2 bis a).
 2. Le salon et l'accès : `10003`, `50001` (portée).
 3. Le message : `10008`, par l'opération d'état.
 4. La forme du segment `emoji_name`, par la même opération. Les validateurs la passent telle quelle à l'état

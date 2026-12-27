@@ -316,10 +316,11 @@ public sealed class RouteScopePipelineTests
     }
 
     [Fact]
-    public async Task RouteForm_BadIdsAndQuery_AreAnsweredTogetherBeforeTheScopeAndTheValidator()
+    public async Task RouteForm_BadIds_AreAnsweredTogetherBeforeTheQueryTheScopeAndTheValidator()
     {
         var probe = new ScopeProbe();
         bool? scopeSeenByTheRefusalHook = null;
+        var queryReads = 0;
         var binding = RouteBinding.Of(
             "GET /channels/{channel_id}/messages/{message_id}",
             _ =>
@@ -330,10 +331,9 @@ public sealed class RouteScopePipelineTests
             probe.Validate,
             (request, _, _, _) => scopeSeenByTheRefusalHook = request.TryGetScope(out ResolvedRouteScope _),
             RouteScope.Channel(),
-            queryReader: (_, errors) =>
+            queryReader: (_, _) =>
             {
-                // A conversion code, as the IDs of the path give: a constraint would be cut by theirs (UR-074).
-                errors.Add("limit", "NUMBER_TYPE_COERCE", "Value \"x\" is not int32.");
+                queryReads++;
                 return null;
             }
         );
@@ -345,11 +345,11 @@ public sealed class RouteScopePipelineTests
             await rest.SendRequestAsync(HttpMethod.Get, Route("/channels/abc/messages/def"), cancellationToken: Ct)
         );
 
+        // UR-160: the errors of the path are united in one 50035, and the query is not read.
         Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
         Assert.Single(UsersTestSupport.FieldErrors(exception, "channel_id"));
         Assert.Single(UsersTestSupport.FieldErrors(exception, "message_id"));
-        Assert.Single(UsersTestSupport.FieldErrors(exception, "limit"));
-        Assert.Equal((0, 0), (probe.Validations, probe.Handled));
+        Assert.Equal((0, 0, 0), (queryReads, probe.Validations, probe.Handled));
         Assert.False(scopeSeenByTheRefusalHook);
     }
 

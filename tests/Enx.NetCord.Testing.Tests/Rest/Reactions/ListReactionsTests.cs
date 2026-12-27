@@ -243,10 +243,7 @@ public sealed class ListReactionsTests
         });
 
         Assert.Equal(
-            [
-                ("BASE_TYPE_CHOICES", "Value must be one of (0, 1)."),
-                ("NUMBER_TYPE_MAX", "int32 value should be less than or equal to 1."),
-            ],
+            [("BASE_TYPE_CHOICES", "Value must be one of (0, 1)."), ("NUMBER_TYPE_MAX", "int32 value should be less than or equal to 1.")],
             FieldErrors(exception, "type").Select(error => (error.Code, error.Message))
         );
     }

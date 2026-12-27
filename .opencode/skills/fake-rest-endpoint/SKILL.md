@@ -543,6 +543,8 @@ remonte dans `FormValidation` (ou `Rest/MessageFormReaders.cs` si elle produit u
 - Une route **sans portée** à plusieurs IDs : tous les `50035` d'ID dans **un** `FormErrors`
   (`ReadRouteSnowflake`) ; son validateur lit l'ID de la route en premier et le met dans son payload. Une route à
   portée ne lit ni ID ni query dans son validateur (voir plus bas).
+- **Chemin avant query** : un validateur sans portée rend le `50035` des ID **avant** de lire la query
+  (`if (!errors.IsEmpty) return DiscordError.InvalidFormBody(errors);`), jamais les deux réunis (observé, UR-160).
 - Un objet imbriqué se lit par **`errors.Scope("embeds.0")`**, en y repassant les mêmes helpers `Read*`
   (`Scope` se chaîne ; son `IsEmpty` ne reflète que ce que la vue a ajouté).
 - Erreur à la racine : `errors.Add(string.Empty, code, message)` ⇒ `errors._errors`. Un nom de salon de guilde :
@@ -657,7 +659,7 @@ les `50035`/`50109`/`50006` du corps). Description :
 Détail : [`interactions.md`](../../../docs/technical/interactions.md), « Routes à jeton ».
 
 - Le validateur rend un record détaché (`InteractionCallbackRequest(Input, WithResponse)`) : ID de route par
-  `ReadRouteSnowflake` + query par `ReadQueryBoolean` dans **un** `FormErrors`, puis le lecteur partagé avec
+  `ReadRouteSnowflake`, rendu seul, puis la query par `ReadQueryBoolean`, puis le lecteur partagé avec
   l'entrée inline. Le jeton reste une chaîne opaque que **l'état** compare (un jeton étranger = `10062`, jamais
   un `50035`).
 - Aucun `StateCaller`, aucun `GuildAccess` : l'opération d'état de portée jeton (`RespondToInteraction`) figure

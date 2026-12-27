@@ -189,9 +189,9 @@ public sealed class ChannelRouteRefusalOrderTests
     [Fact]
     [Parity(ListReactions)]
     [Parity("50035")]
-    public async Task GetReactions_MalformedMessageIdAndInvalidQuery_ReturnsBothInOneError()
+    public async Task GetReactions_MalformedMessageIdAndInvalidQuery_ReportsOnlyThePath()
     {
-        // Several form errors of the path and the query are united: a hypothesis, each one is observed alone (UR-011, UR-014).
+        // UR-160 (observed 2026-12-27 on this route, extrapolated to the others): the query is only read for a valid path.
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
@@ -200,7 +200,30 @@ public sealed class ChannelRouteRefusalOrderTests
         );
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "message_id")).Code);
-        Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "limit")).Code);
+        var tree = discord.Recorded.Requests[^1].ResponseBody!.Value.GetProperty("errors");
+        Assert.Equal(["message_id"], tree.EnumerateObject().Select(field => field.Name));
+    }
+
+    [Theory]
+    [Parity("50035")]
+    // Routes without a scope read their path and query in their validator: the same rule (UR-160, extrapolated).
+    [InlineData("/guilds/abc/members", "?limit=abc", "guild_id")]
+    [InlineData("/guilds/abc/members/search", "?limit=abc", "guild_id")]
+    [InlineData("/guilds/abc/bans", "?limit=abc", "guild_id")]
+    [InlineData("/applications/abc/commands", "?with_localizations=abc", "application_id")]
+    [InlineData("/webhooks/abc/token/messages/@original", "?thread_id=abc", "webhook_id")]
+    public async Task UnscopedRoutes_MalformedIdAndInvalidQuery_ReportOnlyThePath(string path, string query, string parameter)
+    {
+        await using var discord = FakeDiscord.Create();
+        using var rest = discord.CreateRestClient();
+
+        var exception = await Assert.ThrowsAsync<RestException>(async () =>
+            await rest.SendRequestAsync(HttpMethod.Get, Route(path), query, cancellationToken: Ct)
+        );
+
+        Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
+        var tree = discord.Recorded.Requests[^1].ResponseBody!.Value.GetProperty("errors");
+        Assert.Equal([parameter], tree.EnumerateObject().Select(field => field.Name));
     }
 
     [Fact]
