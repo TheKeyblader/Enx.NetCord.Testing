@@ -67,11 +67,14 @@ internal enum StateFailureKind
     /// <summary>A guild channel name must be 1-100 code points: 400 <c>50035</c> on <c>name</c> (a DM accepts an empty one). Judged by the validator on REST (phase 1); the state keeps it for the seed.</summary>
     InvalidChannelName,
 
-    /// <summary>The topic is longer than the channel type allows, 1024 outside forum and media channels (ADR 0013, § 1): 400 <c>50035</c> on <c>topic</c> (form is a hypothesis).</summary>
+    /// <summary>The topic is longer than the channel type allows, carried by <see cref="StateFailure.Limit"/> (ADR 0013, § 1): 400 <c>50035</c> on <c>topic</c>. Over REST the structural validator refuses it first.</summary>
     InvalidChannelTopic,
 
-    /// <summary>The bitrate exceeds what the voice or stage channel allows (ADR 0013, § 1): 400 <c>30052</c> (status is a hypothesis).</summary>
+    /// <summary>The bitrate exceeds what the voice or stage channel allows, carried by <see cref="StateFailure.Limit"/> (ADR 0013, § 1): 400 <c>50035</c> on <c>bitrate</c> (observed for a voice channel, UR-010).</summary>
     ChannelBitrateTooHigh,
+
+    /// <summary>A non-empty topic given to a voice channel: 400 <c>50035</c> on <c>topic</c>, <c>CHANNEL_TOPIC_INVALID</c> (observed with one value, UR-010; hypothesis).</summary>
+    ChannelTopicNotAllowed,
 
     /// <summary>The user limit exceeds what the voice or stage channel allows, carried by <see cref="StateFailure.Limit"/> (ADR 0013, § 1): 400 <c>50035</c> on <c>user_limit</c> (form is a hypothesis).</summary>
     InvalidChannelUserLimit,

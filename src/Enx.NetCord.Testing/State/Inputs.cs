@@ -47,7 +47,7 @@ internal sealed record CreateGuildChannelInput(
     VoiceSettings? Voice = null,
     ForumSettings? Forum = null,
     int? DefaultAutoArchiveDuration = null,
-    int DefaultThreadRateLimitPerUser = 0
+    int? DefaultThreadRateLimitPerUser = null
 );
 
 internal sealed record CreateDmChannelInput(ulong RecipientId, ulong? Id = null);

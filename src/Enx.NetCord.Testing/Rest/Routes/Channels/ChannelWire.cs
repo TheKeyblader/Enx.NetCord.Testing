@@ -100,7 +100,7 @@ internal static class ChannelWire
             PermissionOverwrites = [],
             Nsfw = channel.Nsfw,
             DefaultAutoArchiveDuration = channel.DefaultAutoArchiveDuration,
-            DefaultThreadRateLimitPerUser = channel.DefaultThreadRateLimitPerUser,
+            DefaultThreadRateLimitPerUser = channel.DefaultThreadRateLimitPerUser ?? 0,
             AvailableTags = [],
             DefaultReactionEmoji = null,
             DefaultSortOrder = forum.DefaultSortOrder,

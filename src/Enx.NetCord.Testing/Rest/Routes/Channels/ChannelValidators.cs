@@ -62,8 +62,11 @@ internal static class ChannelValidators
 {
     internal const int NameMaxLength = 100;
 
-    /// <summary>The largest topic of any channel type (forum and media); the bound of the type is checked by the state.</summary>
-    internal const int TopicMaxLength = 4096;
+    /// <summary>The longest topic of a forum or media channel.</summary>
+    internal const int ForumTopicMaxLength = 4096;
+
+    /// <summary>The longest topic of any other guild channel (observed on a text channel, UR-010).</summary>
+    internal const int TopicMaxLength = 1024;
     internal const int MaxRateLimitPerUser = 21600;
     internal const int MinBitrate = 8000;
     internal const int MaxAvailableTags = 20;
@@ -147,8 +150,9 @@ internal static class ChannelValidators
     /// read the channel (<c>type</c> against what it may become, <c>parent_id</c>, the bounds of its type) are judged by the state afterwards.
     /// <list type="bullet">
     /// <item><description><c>Guild</c> (<c>UpdateGuildChannelRequestPartial</c>): every field is optional; <c>type</c> is read first (<see cref="ReadChannelType"/>);
-    /// <c>name</c> is 1-100 (<see cref="CheckGuildChannelName"/>). The bounds that depend on the type
-    /// of the channel (a topic of 1024 outside forum and media, a bitrate or user limit above the type's maximum) are checked by the state. Fields that do not apply
+    /// <c>name</c> is 1-100 (<see cref="CheckGuildChannelName"/>); <c>topic</c> is at most 1024, 4096 for a forum or media channel
+    /// (UR-010). The other bounds that depend on the type of the channel (a bitrate or user limit above the type's maximum, a topic on
+    /// a voice channel) are checked by the state. Fields that do not apply
     /// to the channel's type are validated like any other and ignored by the state; <c>available_tags</c>, <c>default_reaction_emoji</c>, <c>default_tag_setting</c> and <c>flags</c> are validated
     /// and ignored for every type (ADR 0013, § 1); <c>permission_overwrites</c> is neither validated nor applied yet (M4-REST-05).</description></item>
     /// <item><description><c>Dm</c> (<c>UpdateDMRequestPartial</c>): only <c>name</c> (a nullable string of 0-100) is read, and the state ignores it; every other key is ignored without being validated (UR-064).</description></item>
@@ -192,7 +196,7 @@ internal static class ChannelValidators
             var topic = FormValidation.ReadNullableString(root, "topic", errors, out var changeTopic);
             if (topic is not null)
             {
-                FormValidation.CheckLength(topic, "topic", 0, TopicMaxLength, errors);
+                FormValidation.CheckMaxLength(topic, "topic", scope.IsForumLike ? ForumTopicMaxLength : TopicMaxLength, errors);
             }
 
             var nsfw = FormValidation.ReadOptionalBoolean(root, "nsfw", errors);
@@ -295,7 +299,7 @@ internal static class ChannelValidators
         var setting = FormValidation.ReadNullableString(root, "default_tag_setting", errors, out _);
         if (setting is not null && !TagSettings.Contains(setting, StringComparer.Ordinal))
         {
-            FormValidation.AddChoices(errors, "default_tag_setting", TagSettings);
+            FormValidation.AddEnumCoerce(errors, "default_tag_setting", setting); // observed, UR-010
         }
     }
 

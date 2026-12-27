@@ -57,4 +57,5 @@ internal sealed record RouteScope
 /// <summary>What step 2 bis resolved: the parsed ID and, for a channel, the request schema it takes.</summary>
 /// <param name="Id">The ID of the guild or channel.</param>
 /// <param name="ChannelSchema">The request schema of a channel scope; <see langword="null"/> for a guild scope.</param>
-internal readonly record struct ResolvedRouteScope(ulong Id, ChannelSchema? ChannelSchema);
+/// <param name="IsForumLike">Whether a channel scope is a forum or media channel; <see langword="false"/> for a guild scope.</param>
+internal readonly record struct ResolvedRouteScope(ulong Id, ChannelSchema? ChannelSchema, bool IsForumLike = false);

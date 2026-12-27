@@ -156,7 +156,7 @@ public sealed class GuildStateTests
             .Value;
 
         Assert.Equal((60, 9), (text.DefaultAutoArchiveDuration, text.DefaultThreadRateLimitPerUser));
-        Assert.Equal((null, 0), (voice.DefaultAutoArchiveDuration, voice.DefaultThreadRateLimitPerUser));
+        Assert.Equal((null, null), (voice.DefaultAutoArchiveDuration, voice.DefaultThreadRateLimitPerUser));
     }
 
     [Fact]

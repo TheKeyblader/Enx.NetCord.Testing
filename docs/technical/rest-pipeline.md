@@ -169,11 +169,12 @@ query.
   `ResolveGuildScope(StateCaller.Bot, id, profile)` (`State/RouteScopes.cs`), qui prennent le
   verrou, passent par `GuildAccess` comme toute opération et n'écrivent rien ; un refus est traduit par
   `DiscordError.FromStateFailure`.
-- **Ce qui sort de la lecture.** `ChannelScope(ChannelId, Schema)` pour un salon, l'ID pour une
-  guilde : seulement des faits qui ne changent pas tant que la ressource existe. `ChannelSchema`
+- **Ce qui sort de la lecture.** `ChannelScope(ChannelId, Schema, IsForumLike)` pour un salon, l'ID pour
+  une guilde : seulement des faits qui ne changent pas tant que la ressource existe. `ChannelSchema`
   (`Guild`, `Dm`, `GroupDm`) est le membre de l'union de la spec que le corps d'un `PATCH` prend ;
-  `Thread` s'y ajoutera avec M4-REST-01.
-- **Pour le validateur.** `FakeRestRequest.Scope` (`ResolvedRouteScope(Id, ChannelSchema?)`). Le
+  `Thread` s'y ajoutera avec M4-REST-01. `IsForumLike` (forum ou media, qui ne se convertissent pas)
+  choisit la borne de `topic`.
+- **Pour le validateur.** `FakeRestRequest.Scope` (`ResolvedRouteScope(Id, ChannelSchema?, IsForumLike)`). Le
   validateur lit `request.Scope.Id` et ne relit pas le paramètre de chemin. Lire `Scope` sur une
   opération sans portée lève `InvalidOperationException` avec la clé de l'opération (faute de
   liaison).
@@ -659,19 +660,20 @@ La présence d'un champ dépend de la famille, pas de sa valeur.
 | `topic` | nullable | absent | absent | nullable |
 | `last_message_id` | nullable | nullable | absent | nullable |
 | `last_pin_timestamp` | écrit s'il est défini | écrit s'il est défini | absent | absent |
-| `rate_limit_per_user` | présent (`0` pour le type 5) | présent | absent | présent |
+| `rate_limit_per_user` | présent | présent | absent | présent |
 | `bitrate`, `user_limit`, `rtc_region` | absents | présents (`rtc_region` nullable) | absents | absents |
 | `video_quality_mode` | absent | présent si défini | absent | absent |
 | `default_auto_archive_duration` | présent si défini | absent | absent | présent si défini |
-| `default_thread_rate_limit_per_user` | présent (type 5 compris) | absent | absent | présent |
+| `default_thread_rate_limit_per_user` | écrit s'il est défini | absent | absent | présent (`0` s'il n'est pas défini) |
 | `available_tags` (`[]`), `default_reaction_emoji` (`null`), `default_sort_order` (nullable) | absents | absents | absents | présents |
 | `default_forum_layout` | absent | absent | absent | présent pour le type 15 |
 
 `GET`, `PATCH` et `DELETE /channels/{channel_id}` rendent une union fermée
 (`ChannelRoutes.Render`) : la famille de guilde, `PrivateChannelResponse` pour un DM,
-`PrivateGroupChannelResponse` pour un group DM (ADR 0014). Hypothèses de forme du salon d'annonces
-(`rate_limit_per_user` émis à `0`, `default_thread_rate_limit_per_user` présent) : lot C,
-[`rest-validation.md`](rest-validation.md).
+`PrivateGroupChannelResponse` pour un group DM (ADR 0014). La forme du salon d'annonces
+(`rate_limit_per_user` appliqué, `default_thread_rate_limit_per_user` absent tant qu'il n'est pas posé)
+est observée (UR-010 ; lot C de [`rest-validation.md`](rest-validation.md)) ; l'absence sur un salon
+texte aussi, la présence à `0` sur un forum est une hypothèse.
 
 Le rendu choisit la variante par `ChannelKind` (le discriminant `type` de Discord), et sérialise avec
 le `JsonTypeInfo` de cette variante : elle ne se choisit pas sur `GuildId is null`. Aucune route ne rend une

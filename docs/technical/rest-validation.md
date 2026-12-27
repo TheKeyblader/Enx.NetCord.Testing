@@ -107,7 +107,7 @@ Statut de ces messages :
 | chaîne `"true"` acceptée comme `true` dans un corps | observé le 2026-12-06 (3ᵉ exécution, 6.i) | UR-004 |
 | chaînes `"false"`, `"True"`, `"1"` acceptées, `"yes"` refusée dans un corps | observé le 2026-12-27 (4ᵉ exécution) | UR-004 |
 | `"0"` et les autres casses acceptées ; objets et tableaux refusés dans un corps | extrapolation | UR-004 |
-| `ENUM_TYPE_COERCE` d'une énumération | observé pour `type`, `video_quality_mode`, `default_auto_archive_duration`, `default_sort_order`, `default_forum_layout` et `verification_level` ; `default_message_notifications`, `explicit_content_filter`, `afk_timeout` : extrapolation (`afk_timeout` n'est pas un `$ref` de la spec) | UR-004 |
+| `ENUM_TYPE_COERCE` d'une énumération | observé pour `type`, `video_quality_mode`, `default_auto_archive_duration`, `default_sort_order`, `default_forum_layout`, `default_tag_setting` (UR-010) et `verification_level` ; `default_message_notifications`, `explicit_content_filter`, `afk_timeout` : extrapolation (`afk_timeout` n'est pas un `$ref` de la spec) | UR-004 |
 | `NUMBER_TYPE_COERCE` « … is not int32. » d'une énumération | observé pour `type` et `video_quality_mode` ; les autres champs : extrapolation | UR-004 |
 | `BOOLEAN_TYPE_CONVERT` en query | observé sur trois routes ; extrapolé aux autres paramètres | UR-004 |
 | `BASE_TYPE_BAD_LENGTH` « between 1 and 100 » | observé (nom d'un salon de guilde) | UR-004 |
@@ -363,7 +363,7 @@ Schéma `Guild`, dans l'ordre de lecture :
 | Champ | Règle de phase 1 |
 | --- | --- |
 | `name` | chaîne nullable ; `CheckGuildChannelName` (plus bas) |
-| `topic` | chaîne nullable ; 0 à 4096 (`TopicMaxLength`, la borne la plus large) |
+| `topic` | chaîne nullable ; au plus 1024 (`TopicMaxLength`), 4096 pour un forum ou un media (`ForumTopicMaxLength`) : `CheckMaxLength`, `BASE_TYPE_MAX_LENGTH` « Must be 1024 or fewer in length. » (observé sur un salon texte, UR-010 ; voix, annonces et 4096 : extrapolation) |
 | `nsfw` | booléen |
 | `rate_limit_per_user`, `default_thread_rate_limit_per_user` | entier de 0 à 21600 |
 | `position` | entier ≥ 0 |
@@ -375,7 +375,8 @@ Schéma `Guild`, dans l'ordre de lecture :
 | `default_auto_archive_duration` | `ReadEnumeration` parmi `(60, 1440, 4320, 10080)` |
 | `default_sort_order` | `ReadEnumeration` parmi `(0, 1)` ; `null` l'efface |
 | `default_forum_layout` | `ReadEnumeration` parmi `(0, 1, 2)` |
-| `flags`, `default_tag_setting`, `default_reaction_emoji`, `available_tags` | validés, puis ignorés (M4-REST-01) |
+| `default_tag_setting` | chaîne nullable parmi `match_some`, `match_all` ; autre valeur : `ENUM_TYPE_COERCE` (observé, UR-010) ; puis ignoré (M4-REST-01) |
+| `flags`, `default_reaction_emoji`, `available_tags` | validés, puis ignorés (M4-REST-01) |
 | `permission_overwrites` | ni validé ni appliqué (M4-REST-05) |
 
 - Règle de lecture des énumérations : un champ d'énumération se lit par
@@ -387,8 +388,10 @@ Schéma `Guild`, dans l'ordre de lecture :
   communs »).
 - Un champ hors de la famille du salon (`bitrate` sur un salon texte) est validé comme les autres,
   puis ignoré par l'état.
-- La borne de `topic` à 1024, les plafonds de `bitrate` et de `user_limit` dépendent du type : ils
-  ne sont pas dans le schéma de la spec et sont jugés en phase 2.
+- La borne de `topic` dépend de la famille et reste une erreur de forme (réunie avec les autres, observé,
+  UR-010) : le validateur la choisit d'après `ResolvedRouteScope.IsForumLike` au `PATCH` (un forum ou un
+  media ne se convertit jamais) et d'après le `type` lu à la création. Les plafonds de `bitrate` et de
+  `user_limit` et le refus d'un `topic` sur un salon vocal sont jugés en phase 2.
 
 ### Nom d'un salon de guilde
 
@@ -415,9 +418,13 @@ contre le nouveau type.
 | --- | --- | --- |
 | `ChannelTypeNotChangeable`, `InvalidChannelType` | tableau de `type` ci-dessous | — |
 | `InvalidChannelParent`, `ChannelParentNotCategory`, `ChannelCannotHaveParent`, `ChannelParentFull` | tableau de `parent_id` ci-dessous | — |
-| `InvalidChannelTopic` : `topic` > 1024 hors forum et media | 400 `50035`, `topic` : `BASE_TYPE_BAD_LENGTH` « Must be between 0 and 1024 in length. » | borne documentée, forme supposée (lot C) |
-| `ChannelBitrateTooHigh` | 400 `30052` « Bitrate is too high for channel of this type » | code documenté, statut supposé (lot C) |
-| `InvalidChannelUserLimit`, avec `Limit` | 400 `50035`, `user_limit` : `NUMBER_TYPE_MAX` « int value should be less than or equal to 99. » (10000 en stage) | borne documentée, forme supposée (lot C) |
+| `InvalidChannelTopic`, avec `Limit` : invariant de l'état, que le validateur devance par REST | 400 `50035`, `topic` : `BASE_TYPE_MAX_LENGTH` « Must be 1024 or fewer in length. » | observé sur un salon texte (UR-010) |
+| `ChannelTopicNotAllowed` : `topic` non vide sur un salon vocal (type 2), après une conversion éventuelle | 400 `50035`, `topic` : `CHANNEL_TOPIC_INVALID` « Field contains at least one word that is not allowed. » | observé avec une seule valeur (UR-010) ; que tout texte soit refusé est une hypothèse ; stage et création : non alignés (le champ y est ignoré) |
+| `ChannelBitrateTooHigh`, avec `Limit` | 400 `50035`, `bitrate` : `NUMBER_TYPE_MAX` « int32 value should be less than or equal to 96000. » (64000 en stage) | observé sur un salon vocal (UR-010) ; stage et création : extrapolation. `30052` n'est produit par aucune route |
+| `InvalidChannelUserLimit`, avec `Limit` | 400 `50035`, `user_limit` : `NUMBER_TYPE_MAX` « int value should be less than or equal to 99. » (10000 en stage) | observé sur un salon vocal (UR-010) ; stage : extrapolation |
+
+Tout `PATCH` accepté d'un salon de guilde publie un `ChannelUpdated`, avec ou sans changement (observé,
+UR-010) ; un DM n'en publie pas, un group DM seulement quand `name` ou `icon` change (non observé).
 
 ## `type` d'un salon de guilde
 
@@ -488,8 +495,9 @@ reste du corps (« Coupure par une erreur de conversion »), ce qui rend `{"name
   `CanBecome`) : [`state.md`](state.md).
 - Un salon se convertit ou non selon **son** type, pas selon la valeur demandée : un salon vocal
   reçoit `CHANNEL_TYPE_CHANGE_INVALID` pour 0 comme pour 13.
-- La conversion 5 → 0 garde ID, nom, parent, position, `topic`, `nsfw` et messages ; les champs du
-  même `PATCH` sont jugés contre le type texte, et l'ensemble publie un seul `ChannelUpdated`.
+- La conversion 5 → 0 garde ID, nom, parent, position, `topic`, `nsfw`, slowmode (observé, UR-010) et
+  messages ; les champs du même `PATCH` sont jugés contre le type texte, et l'ensemble publie un seul
+  `ChannelUpdated`.
 - À la création, les refus des types 6, 14 et 21 viennent de `CreateGuildChannel`
   (`StateFailureKind.StoreChannelRequiresSku`, `CannotExecuteOnChannelType`,
   `AppChannelRequiresApplication`), après l'accès à la guilde et la limite de 500 salons, avant le
@@ -524,10 +532,13 @@ Opération : `FakeDiscordState.CreateGuildChannel`.
 
 - Phase 1 : ID de guilde ; corps ; `type` d'abord (`ReadChannelType`) ; puis, réunis : `name`
   requis (`BASE_TYPE_REQUIRED`) et jugé par `CheckGuildChannelName`, et les mêmes champs et bornes
-  que le `PATCH` ; `permission_overwrites` n'est jugé que pour son type et sa taille.
+  que le `PATCH` (la borne de `topic` suit le `type` lu) ; `permission_overwrites` n'est jugé que pour
+  son type et sa taille.
 - Phase 2, dans l'ordre : accès à la guilde ; 500 salons ⇒ 400 `30013` « Maximum number of guild
   channels reached (500) » (code documenté, statut supposé) ; type non créable ⇒ 400 `50024` ;
-  parent ; nom ; `topic` ; `bitrate` ; `user_limit`.
+  parent ; nom ; `topic` (invariant, déjà refusé en phase 1) ; `bitrate` ; `user_limit`. Un `topic`
+  donné à un salon vocal ou stage est ignoré à la création (seul le `PATCH` d'un salon vocal le refuse).
+  `rate_limit_per_user` s'applique aussi à un salon d'annonces (extrapolé du `PATCH`, UR-010).
 - Portée de la route : à implémenter (PAR-ERR-03D), résolue **après** le corps (section suivante).
   `{"name":""}` sur une guilde hors du bot répond `50035` aujourd'hui, et le répondra encore : c'est
   l'ordre observé (UR-001, étape 9).
@@ -1195,7 +1206,7 @@ Les identifiants O et E sont ceux que citent le code, les tests et les matrices 
 | E6 | routes à jeton : validation avant les règles du jeton | hypothèse | UR-005, UR-041 |
 | E7 | ID secondaire mal formé sous un conteneur inconnu ⇒ `10003` | démentie le 2026-12-06 (UR-014) : la forme des ID du chemin passe avant la portée ; le fake rend ce `50035` avant la portée (pas 2 bis a sur les routes à portée) | UR-014 |
 | E8 | DM et group DM : clés hors schéma ignorées sans validation | observé pour le DM 1:1 ; group DM : extrapolation | UR-004, UR-064 ; UR-022 |
-| E9 | `parent_id` et bornes par type en phase 2 | observé pour `parent_id` ; bornes par type : extrapolation | UR-004 ; UR-010 |
+| E9 | `parent_id` et bornes par type en phase 2 | observé pour `parent_id` ; démentie le 2026-12-10 (UR-010) pour la borne de `topic`, jugée en phase 1 ; plafonds de `bitrate` et `user_limit` en phase 2 : extrapolation | UR-004 ; UR-010 |
 | E10 | liste à deux valeurs croissante ; `(2,)` pour un salon non convertible ; liste des types créables à la création | démentie le 2026-12-03 (UR-004, 2ᵉ exécution) pour le salon non convertible et pour la création : tableau de `type`, E15, E16 ; liste à deux valeurs : extrapolation (guilde avec `NEWS`) | UR-004 ; UR-010 |
 | E11 | `type` hors énumération : phase 1, `BASE_TYPE_CHOICES` avec la liste de la spec | démentie le 2026-12-03 (UR-004, 2ᵉ exécution) : phase 1 confirmée, mais `ENUM_TYPE_COERCE`, seul et sans liste : tableau de `type`, E14 | UR-004 |
 | E12 | `CHANNEL_NAME_INVALID` à la création d'un salon | observé | UR-004 |
@@ -1204,8 +1215,8 @@ Les identifiants O et E sont ceux que citent le code, les tests et les matrices 
 | E15 | `CHANNEL_TYPE_CHANGE_INVALID` pour stage, catégorie, forum, media ; en phase 2, seul ; type courant d'un salon non convertible accepté | observé : le refus pour un salon vocal (2026-12-03) et pour un stage, une catégorie et un forum (2026-12-27), la phase 2 et le type courant accepté pour un salon vocal ; extrapolé : media | UR-004, UR-010 |
 | E16 | création : `50024` pour 14, `50035` sur `sku_id` pour 6 et sur `application_id` pour 21 ; ces trois refus après un `50035` de forme | observé : les trois réponses (6 et 21 le 2026-12-27) et l'ordre pour 14 ; extrapolé : l'ordre pour 6 et 21, et le refus quand `sku_id` ou `application_id` est fourni | UR-004 |
 | E17 | conversion coupe les contraintes de toute la phase 1 (« Coupure par une erreur de conversion ») | observé pour `PATCH /channels/{channel_id}` le 2026-12-06 (E17 « seul `type` coupe » démentie), puis à la création d'un salon et au `PATCH` d'une guilde le 2026-12-27 ; extrapolée aux autres routes (UR-074) | UR-004, UR-074 |
-| E18 | salon d'annonces : liste `(0, 5)`, 5 → 0 accepté ; le salon devenu texte annonce `(0,)` | choix du fake | UR-067 ; UR-010 |
-| E19 | création d'un type 5 dans une guilde sans `NEWS` : le fake crée le salon | écart assumé | UR-066 ; UR-010 |
+| E18 | salon d'annonces : liste `(0, 5)`, 5 → 0 accepté ; le salon devenu texte annonce `(0,)` | liste et 5 → 0 observés dans une guilde avec `NEWS` (UR-010) ; `(0,)` après la conversion : choix du fake, qui se comporte en guilde sans `NEWS` | UR-067 ; UR-010 |
+| E19 | création d'un type 5 (ou 13) dans une guilde sans la fonctionnalité : le fake crée le salon | écart assumé : Discord refuse (`50035` pour 5, `50024` pour 13, UR-010) ; à traiter par M4-REST-10 | UR-066 ; UR-010 |
 | E20 | corps qui porte des octets non UTF-8 ou un substitut échappé isolé, dans n'importe quelle chaîne : `50109`, rien écrit. `message.mdx` (« Discord may strip … invalid unicode characters » du contenu) laisse ouvert que Discord retire un substitut isolé au lieu de refuser | hypothèse, sans source pour le refus | UR-162 |
 
 E3 étant démentie pour les réactions, la correction est locale : la forme de l'emoji
@@ -1223,11 +1234,10 @@ Corriger l'un de ces points ne change pas le modèle. Les lignes de parité des 
 | --- | --- | --- |
 | A — hiérarchie | **observé le 2026-12-06**, plus d'hypothèse : codes de champ et messages des refus de parent (tableau de `parent_id`) ; à la suppression d'une catégorie, `CHANNEL_UPDATE` des enfants avant le `CHANNEL_DELETE` ; les enfants gardent leur position ; aucun `MESSAGE_DELETE` pour les messages d'un salon supprimé | UR-008 |
 | B — positions | **observé le 2026-12-10** : position « 1 + max du groupe » ; pas de renumérotation des voisins ; position inchangée par un déplacement ; listing par ID ; `40009` dès que deux entrées portent `parent_id` ; ID inconnu ignoré (204). Restent : position du premier salon d'une guilde neuve ; ordre des `CHANNEL_UPDATE` du lot de positions ; second `CHANNEL_UPDATE` (catégorie parente) d'un déplacement, non modélisé (M3-03C) | UR-009 |
-| C — types | slowmode remis à `0` par la conversion vers les annonces ; `rate_limit_per_user` (émis à `0`) et `default_thread_rate_limit_per_user` d'un salon d'annonces (les docs se contredisent : `Modify Channel` l'exclut, `Create Guild Channel` l'inclut ; le fake suit la création) ; conversion appliquée avant les autres champs ; forme du refus d'un `topic` > 1024 et d'un `user_limit` trop grand ; statut HTTP de `30052` et de `30013` ; `50008` à l'envoi dans un salon media (traité comme un forum, UR-108) ; bitrate par défaut de 64000 ; champ hors de sa famille validé puis ignoré ; liste `(0, 5)` et conversion 5 → 0 d'un salon d'annonces ; réponse de Discord à la création d'un type 5 sans `NEWS` | UR-010 |
+| C — types | **observé le 2026-12-10**, plus d'hypothèse : la conversion vers les annonces garde le slowmode ; un salon d'annonces prend `rate_limit_per_user` et n'a `default_thread_rate_limit_per_user` qu'une fois posé ; refus de `topic`, `bitrate`, `user_limit` et `default_tag_setting` ; bitrate par défaut 64000 ; tout `PATCH` accepté est annoncé. Restent : conversion appliquée avant les autres champs ; `topic` sur un salon vocal avec une autre valeur, sur un stage et à la création ; statut HTTP de `30013` ; `50008` à l'envoi dans un salon media (traité comme un forum, UR-108) ; les autres champs hors de leur famille validés puis ignorés ; création des types 5 et 13 sans la fonctionnalité (E19) et du type 16 | UR-010 |
 
-Dans une guilde du fake, « slowmode remis à `0` » et « conversion avant les autres champs » ne se
-voient par REST que pour 5 → 0 ; la conversion 0 → 5 est couverte par les tests d'état en
-`StateCaller.Fixture`.
+Dans une guilde du fake, « slowmode gardé » et « conversion avant les autres champs » ne se voient par
+REST que pour 5 → 0 ; la conversion 0 → 5 est couverte par les tests d'état en `StateCaller.Fixture`.
 
 ## À implémenter
 

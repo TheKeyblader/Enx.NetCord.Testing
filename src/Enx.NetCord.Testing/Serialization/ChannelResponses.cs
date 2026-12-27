@@ -86,9 +86,10 @@ internal sealed class TextChannelResponse
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? DefaultAutoArchiveDuration { get; init; }
 
-    /// <summary>Gets the initial slowmode of new threads.</summary>
+    /// <summary>Gets the initial slowmode of new threads; omitted until it is set (observed, UR-010).</summary>
     [JsonPropertyName("default_thread_rate_limit_per_user")]
-    public required int DefaultThreadRateLimitPerUser { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public required int? DefaultThreadRateLimitPerUser { get; init; }
 }
 
 /// <summary>A guild voice (<c>2</c>) or stage (<c>13</c>) channel.</summary>

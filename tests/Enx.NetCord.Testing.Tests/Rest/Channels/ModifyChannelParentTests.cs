@@ -129,7 +129,7 @@ public sealed class ModifyChannelParentTests
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
-    public async Task ModifyGuildChannelAsync_CurrentParentOrNullWithoutParent_ChangesNothingAndPublishesNothing()
+    public async Task ModifyGuildChannelAsync_CurrentParentOrNullWithoutParent_ChangesNothing()
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -145,7 +145,7 @@ public sealed class ModifyChannelParentTests
             Ct
         );
 
-        Assert.Empty(Drain(subscription));
+        Assert.Equal([inside.Id, outside.Id], Drain(subscription).Cast<ChannelUpdated>().Select(c => c.Channel.Id));
         Assert.Equal(JsonValueKind.Null, cleared.RootElement.GetProperty("parent_id").ValueKind);
         Assert.Equal(lobby.Id, await ReadParentAsync(rest, inside.Id));
         Assert.Null(await ReadParentAsync(rest, outside.Id));
@@ -163,7 +163,7 @@ public sealed class ModifyChannelParentTests
 
         await rest.ModifyGuildChannelAsync(children[0], o => o.ParentId = lobby.Id, cancellationToken: Ct);
 
-        Assert.Empty(Drain(subscription));
+        Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
     }
 
     [Fact]

@@ -95,7 +95,8 @@ internal static class SeedChannels
             throw new ArgumentException($"A {Describe(kind)} cannot be age-restricted.", nameof(options));
         }
 
-        if (options.Slowmode != 0 && !traits.HasSlowmode)
+        // The seed keeps the table of ADR 0013, § 6: no slowmode option for an announcement channel, although a PATCH sets one (UR-010).
+        if (options.Slowmode != 0 && (!traits.HasSlowmode || kind == ChannelKind.GuildAnnouncement))
         {
             throw new ArgumentException($"A {Describe(kind)} has no slowmode.", nameof(options));
         }

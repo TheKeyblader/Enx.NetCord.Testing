@@ -252,9 +252,10 @@ public sealed class ChannelsConformanceTests
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
-    [Parity("30052")]
-    public async Task ModifyGuildChannelAsync_BitrateAboveTheMaximum_Returns30052WithTheDiscordErrorEnvelope()
+    [Parity("50035")]
+    public async Task ModifyGuildChannelAsync_BitrateAboveTheMaximum_Returns50035WithTheDiscordErrorEnvelope()
     {
+        // Observed on Discord, 2026-12-10 (UR-010, step 3).
         await using var discord = FakeDiscord.Create();
         var voice = discord.Seed.Guild("Test").VoiceChannel("voice");
         using var rest = discord.CreateRestClient();
@@ -263,7 +264,7 @@ public sealed class ChannelsConformanceTests
             rest.ModifyGuildChannelAsync(voice.Id, o => o.Bitrate = 96001, cancellationToken: Ct)
         );
 
-        Assert.Equal((HttpStatusCode.BadRequest, 30052), (exception.StatusCode, exception.Error!.Code));
+        Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "PATCH /channels/{channel_id}");
     }
 

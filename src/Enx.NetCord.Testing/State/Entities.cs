@@ -99,7 +99,9 @@ internal sealed class ChannelEntity(ulong id, ChannelKind kind, long ordinal)
     internal ulong? ParentId { get; set; }
     internal int Flags { get; set; }
     internal int? DefaultAutoArchiveDuration { get; set; }
-    internal int DefaultThreadRateLimitPerUser { get; set; }
+
+    // Null until set: a text or announcement channel does not send the field before (UR-010); a forum sends 0.
+    internal int? DefaultThreadRateLimitPerUser { get; set; }
 
     // Family blocks: Voice is set exactly for the voice family, Forum exactly for the forum family.
     internal VoiceSettings? Voice { get; set; }

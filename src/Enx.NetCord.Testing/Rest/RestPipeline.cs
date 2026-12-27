@@ -269,7 +269,7 @@ internal sealed class RestPipeline(RestPipelineContext context)
             case RouteScopeKind.Channel:
                 var channel = request.State.ResolveChannelScope(StateCaller.Bot, id);
                 return channel.TryGetValue(out var channelScope)
-                    ? (new ResolvedRouteScope(channelScope.ChannelId, channelScope.Schema), null)
+                    ? (new ResolvedRouteScope(channelScope.ChannelId, channelScope.Schema, channelScope.IsForumLike), null)
                     : (default, DiscordError.FromStateFailure(channel.Failure));
 
             case RouteScopeKind.Guild:

@@ -353,17 +353,17 @@ public sealed class ChannelStateTests
     }
 
     [Fact]
-    public void UpdateChannel_FieldsTheTypeHasNoUseFor_AreIgnoredWithoutAChange()
+    public void UpdateChannel_FieldsTheTypeHasNoUseFor_AreIgnored()
     {
         var (state, guild) = NewGuild();
         var voice = Create(state, guild.Id, ChannelKind.GuildVoice, "voice");
         var lobby = Create(state, guild.Id, ChannelKind.GuildCategory, "lobby");
         using var subscription = state.SubscribeGateway();
 
-        state.UpdateChannel(StateCaller.Fixture, new UpdateChannelInput(voice.Id, ChangeTopic: true, Topic: "x"));
+        state.UpdateChannel(StateCaller.Fixture, new UpdateChannelInput(voice.Id, ChangeTopic: true, Topic: ""));
         state.UpdateChannel(StateCaller.Fixture, new UpdateChannelInput(lobby.Id, Nsfw: true, RateLimitPerUser: 9));
 
-        Assert.Empty(Drain(subscription));
+        Assert.Equal([voice.Id, lobby.Id], Drain(subscription).Cast<ChannelUpdated>().Select(c => c.Channel.Id));
         Assert.Null(state.FindChannel(voice.Id)!.Topic);
         Assert.False(state.FindChannel(lobby.Id)!.Nsfw);
     }

@@ -237,8 +237,9 @@ internal sealed class DiscordError
         new(HttpStatusCode.BadRequest, 50034, "You can only bulk delete messages that are under 14 days old.");
 
     /// <summary>
-    /// 400 with code 30052: the bitrate of a voice or stage channel exceeds what the channel type allows. The code and message are
-    /// documented; the HTTP status is not (hypothesis, see <c>docs/parity/errors.md</c>).
+    /// 400 with code 30052, "Bitrate is too high for channel of this type". The code and message are documented; the HTTP status is not.
+    /// No route of the fake produces it (a bitrate above the maximum is <see cref="InvalidChannelBitrate"/>, observed, UR-010): a test
+    /// can inject it.
     /// </summary>
     /// <returns>The error.</returns>
     public static DiscordError BitrateTooHigh() => new(HttpStatusCode.BadRequest, 30052, "Bitrate is too high for channel of this type");
@@ -377,12 +378,42 @@ internal sealed class DiscordError
     private static string ParentPath(int? index) =>
         index is { } entry ? $"{entry.ToString(CultureInfo.InvariantCulture)}.parent_id" : "parent_id";
 
-    /// <summary>400 <c>50035</c> on <c>topic</c>: longer than the 1024 characters of a channel that is not a forum or media channel. The form is a hypothesis.</summary>
+    /// <summary>
+    /// 400 <c>50035</c> on <c>topic</c>: longer than the channel type allows, the answer the structural validator of a route gives first
+    /// (1024 outside forum and media channels: observed, UR-010).
+    /// </summary>
+    /// <param name="limit">The maximum of the channel type.</param>
     /// <returns>The error.</returns>
-    public static DiscordError InvalidChannelTopic() =>
-        InvalidFormBody(new FormErrors().Add("topic", "BASE_TYPE_BAD_LENGTH", "Must be between 0 and 1024 in length."));
+    public static DiscordError InvalidChannelTopic(int limit) =>
+        InvalidFormBody(
+            new FormErrors().Add(
+                "topic",
+                "BASE_TYPE_MAX_LENGTH",
+                $"Must be {limit.ToString(CultureInfo.InvariantCulture)} or fewer in length."
+            )
+        );
 
-    /// <summary>400 <c>50035</c> on <c>user_limit</c>: above what the voice (99) or stage (10000) channel allows. The form is a hypothesis.</summary>
+    /// <summary>400 <c>50035</c> on <c>topic</c>: a text given to a voice channel. Observed with one value (UR-010); the rule is a hypothesis.</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError ChannelTopicNotAllowed() =>
+        InvalidFormBody(new FormErrors().Add("topic", "CHANNEL_TOPIC_INVALID", "Field contains at least one word that is not allowed."));
+
+    /// <summary>
+    /// 400 <c>50035</c> on <c>bitrate</c>: above what the voice (96000) or stage (64000) channel allows. Observed on a voice channel
+    /// (UR-010); the stage channel and the creation are extrapolated.
+    /// </summary>
+    /// <param name="limit">The maximum of the channel type.</param>
+    /// <returns>The error.</returns>
+    public static DiscordError InvalidChannelBitrate(int limit) =>
+        InvalidFormBody(
+            new FormErrors().Add(
+                "bitrate",
+                "NUMBER_TYPE_MAX",
+                $"int32 value should be less than or equal to {limit.ToString(CultureInfo.InvariantCulture)}."
+            )
+        );
+
+    /// <summary>400 <c>50035</c> on <c>user_limit</c>: above what the voice (99) or stage (10000) channel allows. Observed on a voice channel (UR-010).</summary>
     /// <param name="limit">The maximum of the channel type.</param>
     /// <returns>The error.</returns>
     public static DiscordError InvalidChannelUserLimit(int limit) =>
@@ -633,9 +664,10 @@ internal sealed class DiscordError
             StateFailureKind.ChannelCannotHaveParent => ChannelCannotHaveParent(failure.Index),
             StateFailureKind.ChannelParentFull => ChannelParentFull(failure.Index),
             StateFailureKind.InvalidChannelName => InvalidFormBody(AddEmptyChannelName(new FormErrors(), "name")),
-            StateFailureKind.InvalidChannelTopic => InvalidChannelTopic(),
+            StateFailureKind.InvalidChannelTopic => InvalidChannelTopic(failure.Limit),
+            StateFailureKind.ChannelTopicNotAllowed => ChannelTopicNotAllowed(),
             StateFailureKind.InvalidChannelUserLimit => InvalidChannelUserLimit(failure.Limit),
-            StateFailureKind.ChannelBitrateTooHigh => BitrateTooHigh(),
+            StateFailureKind.ChannelBitrateTooHigh => InvalidChannelBitrate(failure.Limit),
             StateFailureKind.MaxGuildChannels => MaxGuildChannels(),
             StateFailureKind.TooManyParentChanges => OnlyOneParentChange(),
             StateFailureKind.InvalidGuildChannelReference => InvalidGuildChannelReference(

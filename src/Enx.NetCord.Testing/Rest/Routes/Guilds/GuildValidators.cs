@@ -192,9 +192,9 @@ internal static class GuildValidators
     /// has two codes, <see cref="ChannelValidators.CheckGuildChannelName"/>) is required, <c>type</c> defaults to <c>0</c>. A <c>type</c> outside
     /// the enumeration of channel types is <c>ENUM_TYPE_COERCE</c> (not an <c>int32</c>: <c>NUMBER_TYPE_COERCE</c>), one of the enumeration that is not in the
     /// list of guild channel types (1, 3, 10 to 12) is <c>BASE_TYPE_CHOICES</c>, both in phase 1 (<see cref="ChannelValidators.ReadChannelType"/>); a
-    /// <c>type</c> of that list that the fake does not create (6, 14, 21) is refused by the state with <c>50024</c>. The widest bounds
-    /// of the spec are checked here (topic 4096, bitrate at least 8000, user limit at least 0); those of the channel type (topic 1024, voice
-    /// ceilings), the parent invariants and the 500-channel limit belong to the state. A field the type has no use for is validated and ignored; <c>permission_overwrites</c> is checked for its
+    /// <c>type</c> of that list that the fake does not create (6, 14, 21) is refused by the state with <c>50024</c>. The topic is at most
+    /// 1024, 4096 for a forum or media channel (UR-010); the widest bounds of the spec are checked for the rest (bitrate at least 8000,
+    /// user limit at least 0); the voice ceilings, the parent invariants and the 500-channel limit belong to the state. A field the type has no use for is validated and ignored; <c>permission_overwrites</c> is checked for its
     /// type and size only (M4-REST-05) and <c>available_tags</c>, <c>default_reaction_emoji</c> and <c>default_tag_setting</c> are
     /// validated and ignored (M4-REST-01).
     /// </summary>
@@ -239,7 +239,13 @@ internal static class GuildValidators
             var topic = FormValidation.ReadNullableString(root, "topic", errors, out _);
             if (topic is not null)
             {
-                FormValidation.CheckLength(topic, "topic", 0, ChannelValidators.TopicMaxLength, errors);
+                var forumLike = type is (int)ChannelKind.GuildForum or (int)ChannelKind.GuildMedia;
+                FormValidation.CheckMaxLength(
+                    topic,
+                    "topic",
+                    forumLike ? ChannelValidators.ForumTopicMaxLength : ChannelValidators.TopicMaxLength,
+                    errors
+                );
             }
 
             var bitrate = FormValidation.ReadOptionalInteger(root, "bitrate", ChannelValidators.MinBitrate, int.MaxValue, errors);
@@ -303,7 +309,7 @@ internal static class GuildValidators
                         Voice: new VoiceSettings(bitrate ?? ChannelTraits.DefaultBitrate, userLimit ?? 0, rtcRegion, videoQualityMode),
                         Forum: new ForumSettings(sortOrder, forumLayout ?? 0),
                         DefaultAutoArchiveDuration: autoArchive,
-                        DefaultThreadRateLimitPerUser: threadRateLimit ?? 0
+                        DefaultThreadRateLimitPerUser: threadRateLimit
                     )
                 )
                 : DiscordError.InvalidFormBody(errors);

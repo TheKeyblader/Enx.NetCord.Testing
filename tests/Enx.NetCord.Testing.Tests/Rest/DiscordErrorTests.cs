@@ -301,7 +301,9 @@ public sealed class DiscordErrorTests
     [InlineData((int)StateFailureKind.ChannelParentNotCategory, "parent_id", "CHANNEL_PARENT_INVALID_TYPE")]
     [InlineData((int)StateFailureKind.ChannelCannotHaveParent, "parent_id", "CHANNEL_PARENT_INVALID_PARENT")] // Observed, UR-008.
     [InlineData((int)StateFailureKind.ChannelParentFull, "parent_id", "CHANNEL_PARENT_MAX_CHANNELS")]
-    [InlineData((int)StateFailureKind.InvalidChannelTopic, "topic", "BASE_TYPE_BAD_LENGTH")]
+    [InlineData((int)StateFailureKind.InvalidChannelTopic, "topic", "BASE_TYPE_MAX_LENGTH")]
+    [InlineData((int)StateFailureKind.ChannelTopicNotAllowed, "topic", "CHANNEL_TOPIC_INVALID")]
+    [InlineData((int)StateFailureKind.ChannelBitrateTooHigh, "bitrate", "NUMBER_TYPE_MAX")]
     [InlineData((int)StateFailureKind.InvalidChannelUserLimit, "user_limit", "NUMBER_TYPE_MAX")]
     public void FromStateFailure_ChannelFieldRefusal_MapsTo50035OnTheField(int kind, string field, string fieldCode)
     {
@@ -401,6 +403,9 @@ public sealed class DiscordErrorTests
     [InlineData((int)StateFailureKind.ChannelCannotHaveParent, "Categories cannot have subcategories")]
     [InlineData((int)StateFailureKind.ChannelParentFull, "Maximum number of channels in category reached (50)")]
     [InlineData((int)StateFailureKind.InvalidChannelUserLimit, "int value should be less than or equal to 99.")]
+    [InlineData((int)StateFailureKind.InvalidChannelTopic, "Must be 99 or fewer in length.")]
+    [InlineData((int)StateFailureKind.ChannelTopicNotAllowed, "Field contains at least one word that is not allowed.")]
+    [InlineData((int)StateFailureKind.ChannelBitrateTooHigh, "int32 value should be less than or equal to 99.")]
     public void FromStateFailure_ChannelFieldRefusal_CarriesTheMessage(int kind, string message)
     {
         var error = DiscordError.FromStateFailure(new StateFailure((StateFailureKind)kind, 1, 99));
@@ -412,16 +417,15 @@ public sealed class DiscordErrorTests
 
     [Fact]
     [Parity("30052")]
-    public void FromStateFailure_BitrateTooHigh_Maps30052WithTheDocumentedMessage()
+    public void TryCreateSimple_30052_CarriesTheDocumentedMessage()
     {
-        var error = DiscordError.FromStateFailure(new StateFailure(StateFailureKind.ChannelBitrateTooHigh, 1));
+        // No route produces it since UR-010 (a bitrate above the maximum is a 50035): a test can still inject it.
+        Assert.True(DiscordError.TryCreateSimple(HttpStatusCode.BadRequest, 30052, out var error));
 
         Assert.Equal(
             (HttpStatusCode.BadRequest, 30052, "Bitrate is too high for channel of this type"),
             (error.Status, error.Code, error.Message)
         );
-        Assert.True(DiscordError.TryCreateSimple(HttpStatusCode.BadRequest, 30052, out var simple));
-        Assert.Equal(30052, simple.Code);
     }
 
     [Fact]

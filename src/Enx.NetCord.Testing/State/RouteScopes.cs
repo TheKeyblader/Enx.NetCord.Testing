@@ -22,7 +22,8 @@ internal enum ChannelSchema
 /// </summary>
 /// <param name="ChannelId">The channel ID.</param>
 /// <param name="Schema">The request schema the channel takes.</param>
-internal readonly record struct ChannelScope(ulong ChannelId, ChannelSchema Schema);
+/// <param name="IsForumLike">Whether the channel is a forum or media channel, which never converts: its topic may be longer.</param>
+internal readonly record struct ChannelScope(ulong ChannelId, ChannelSchema Schema, bool IsForumLike = false);
 
 // The scope resolutions of ADR 0005, amendment 05C, § 2: reads that run before the validation of a request and write nothing.
 internal sealed partial class FakeDiscordState
@@ -39,7 +40,9 @@ internal sealed partial class FakeDiscordState
         lock (_gate)
         {
             var access = _access.ResolveChannel(caller, channelId);
-            return access.TryGetValue(out var channel) ? new ChannelScope(channel.Id, SchemaOf(channel)) : access.Failure;
+            return access.TryGetValue(out var channel)
+                ? new ChannelScope(channel.Id, SchemaOf(channel), ChannelTraits.Of(channel.Kind).Family == ChannelFamily.Forum)
+                : access.Failure;
         }
     }
 

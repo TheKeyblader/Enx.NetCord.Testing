@@ -126,7 +126,7 @@ internal readonly record struct ChannelTraits(
         {
             ChannelKind.Dm or ChannelKind.GroupDm => new(ChannelFamily.Private, ChannelSortGroup.None, false, true, 0, false, false, 0, 0),
             ChannelKind.GuildText => new(ChannelFamily.Text, ChannelSortGroup.Textual, true, true, 1024, true, true, 0, 0),
-            ChannelKind.GuildAnnouncement => new(ChannelFamily.Text, ChannelSortGroup.Textual, true, true, 1024, true, false, 0, 0),
+            ChannelKind.GuildAnnouncement => new(ChannelFamily.Text, ChannelSortGroup.Textual, true, true, 1024, true, true, 0, 0),
             ChannelKind.GuildVoice => new(ChannelFamily.Voice, ChannelSortGroup.Voice, true, true, 0, true, true, 96000, 99),
             ChannelKind.GuildStageVoice => new(ChannelFamily.Voice, ChannelSortGroup.Voice, true, true, 0, true, true, 64000, 10000),
             ChannelKind.GuildCategory => new(ChannelFamily.Category, ChannelSortGroup.Category, false, false, 0, false, false, 0, 0),
@@ -222,7 +222,7 @@ internal sealed record ChannelSnapshot(
     ulong? ParentId,
     int Flags,
     int? DefaultAutoArchiveDuration,
-    int DefaultThreadRateLimitPerUser,
+    int? DefaultThreadRateLimitPerUser,
     VoiceSettings? Voice,
     ForumSettings? Forum,
     DateTimeOffset CreatedAt,

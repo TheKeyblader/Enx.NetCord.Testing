@@ -85,7 +85,7 @@ public sealed class GetChannelTypesTests
         var root = json.RootElement;
         Assert.Equal(5, root.GetProperty("type").GetInt32());
         Assert.Equal(0, root.GetProperty("rate_limit_per_user").GetInt32());
-        Assert.Equal(0, root.GetProperty("default_thread_rate_limit_per_user").GetInt32());
+        Assert.False(Has(json, "default_thread_rate_limit_per_user")); // Absent until set (observed, UR-010, step 5).
         Assert.False(Has(json, "bitrate"));
         Assert.False(Has(json, "default_auto_archive_duration"));
     }

@@ -202,7 +202,11 @@ public sealed class ModifyChannelTypeTests
         await rest.ModifyGuildChannelAsync(general.Id, o => o.ChannelType = ChannelType.TextGuildChannel, cancellationToken: Ct);
         await rest.ModifyGuildChannelAsync(news.Id, o => o.ChannelType = ChannelType.AnnouncementGuildChannel, cancellationToken: Ct);
 
-        Assert.Empty(Drain(subscription));
+        // Every accepted PATCH is announced, a change or not (observed, UR-010).
+        Assert.Equal(
+            [(general.Id, ChannelKind.GuildText), (news.Id, ChannelKind.GuildAnnouncement)],
+            Drain(subscription).Cast<ChannelUpdated>().Select(c => (c.Channel.Id, c.Channel.Kind))
+        );
     }
 
     [Theory]
@@ -468,7 +472,7 @@ public sealed class ModifyChannelTypeTests
         using var json = await PatchAsync(rest, general.Id, $$"""{"type":{{type}}}""");
 
         Assert.Equal(0, json.RootElement.GetProperty("type").GetInt32());
-        Assert.Empty(Drain(subscription));
+        Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
     }
 
     [Fact]
@@ -601,15 +605,17 @@ public sealed class ModifyChannelTypeTests
     [Theory]
     [Parity("PATCH /channels/{channel_id}")]
     [Parity("50035")]
-    [InlineData("text", 1025, "Must be between 0 and 1024 in length.")]
-    [InlineData("announcement", 1025, "Must be between 0 and 1024 in length.")]
-    [InlineData("forum", 4097, "Must be between 0 and 4096 in length.")]
+    [InlineData("text", 1025, "Must be 1024 or fewer in length.")]
+    [InlineData("announcement", 1025, "Must be 1024 or fewer in length.")]
+    [InlineData("voice", 1025, "Must be 1024 or fewer in length.")]
+    [InlineData("forum", 4097, "Must be 4096 or fewer in length.")]
     public async Task SendRequest_PatchWithATopicAboveTheBoundOfTheType_Returns50035AndChangesNothing(
         string family,
         int length,
         string message
     )
     {
+        // Observed on a text channel (UR-010); the voice channel and the 4096 of a forum are extrapolated.
         await using var discord = FakeDiscord.Create();
         var channelId = SeedFamily(discord, family);
         using var rest = discord.CreateRestClient();
@@ -618,24 +624,43 @@ public sealed class ModifyChannelTypeTests
         var exception = await RefusedAsync(rest, channelId, $$"""{"topic":"{{new string('t', length)}}","name":"renamed"}""");
 
         var error = Assert.Single(FieldErrors(exception, "topic"));
-        Assert.Equal(("BASE_TYPE_BAD_LENGTH", message), (error.Code, error.Message));
+        Assert.Equal(("BASE_TYPE_MAX_LENGTH", message), (error.Code, error.Message));
         Assert.NotEqual("renamed", discord.State.FindChannel(channelId)!.Name);
         Assert.Empty(Drain(subscription));
     }
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
-    public async Task SendRequest_PatchWithALongTopicOnAVoiceChannel_IsIgnored()
+    [Parity("50035")]
+    public async Task SendRequest_PatchWithATopicOnAVoiceChannel_Returns50035TopicInvalid()
     {
+        // Observed on Discord, 2026-12-10, with one value (UR-010, step 6): that every text is refused is a hypothesis.
         await using var discord = FakeDiscord.Create();
         var voice = discord.Seed.Guild("Test").VoiceChannel("voice");
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        using var json = await PatchAsync(rest, voice.Id, $$"""{"topic":"{{new string('t', 2000)}}"}""");
+        var exception = await RefusedAsync(rest, voice.Id, """{"topic":"x","name":"renamed"}""");
+
+        var error = Assert.Single(FieldErrors(exception, "topic"));
+        Assert.Equal(("CHANNEL_TOPIC_INVALID", "Field contains at least one word that is not allowed."), (error.Code, error.Message));
+        Assert.Equal("voice", discord.State.FindChannel(voice.Id)!.Name);
+        Assert.Empty(Drain(subscription));
+    }
+
+    [Theory]
+    [Parity("PATCH /channels/{channel_id}")]
+    [InlineData("""{"topic":""}""")]
+    [InlineData("""{"topic":null}""")]
+    public async Task SendRequest_PatchWithAnEmptyTopicOnAVoiceChannel_IsAccepted(string body)
+    {
+        await using var discord = FakeDiscord.Create();
+        var voice = discord.Seed.Guild("Test").VoiceChannel("voice");
+        using var rest = discord.CreateRestClient();
+
+        using var json = await PatchAsync(rest, voice.Id, body);
 
         Assert.False(json.RootElement.TryGetProperty("topic", out _));
-        Assert.Empty(Drain(subscription));
     }
 
     [Fact]
@@ -648,7 +673,7 @@ public sealed class ModifyChannelTypeTests
 
         var exception = await RefusedAsync(rest, news.Id, $$"""{"type":0,"topic":"{{new string('t', 1025)}}"}""");
 
-        Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(exception, "topic")).Code);
+        Assert.Equal("BASE_TYPE_MAX_LENGTH", Assert.Single(FieldErrors(exception, "topic")).Code);
         Assert.Equal(ChannelKind.GuildAnnouncement, discord.State.FindChannel(news.Id)!.Kind); // nothing was written, the conversion included
     }
 
@@ -725,11 +750,16 @@ public sealed class ModifyChannelTypeTests
 
     [Theory]
     [Parity("PATCH /channels/{channel_id}")]
-    [Parity("30052")]
-    [InlineData("voice", 96001)]
-    [InlineData("stage", 64001)]
-    public async Task ModifyGuildChannelAsync_BitrateAboveTheTypeMaximum_Returns30052AndChangesNothing(string family, int bitrate)
+    [Parity("50035")]
+    [InlineData("voice", 96001, "int32 value should be less than or equal to 96000.")]
+    [InlineData("stage", 64001, "int32 value should be less than or equal to 64000.")]
+    public async Task ModifyGuildChannelAsync_BitrateAboveTheTypeMaximum_Returns50035AndChangesNothing(
+        string family,
+        int bitrate,
+        string message
+    )
     {
+        // Observed on a voice channel, 2026-12-10 (UR-010, step 3); the stage channel is extrapolated.
         await using var discord = FakeDiscord.Create();
         var channelId = SeedFamily(discord, family);
         using var rest = discord.CreateRestClient();
@@ -747,7 +777,8 @@ public sealed class ModifyChannelTypeTests
             )
         );
 
-        AssertError(exception, HttpStatusCode.BadRequest, 30052);
+        var error = Assert.Single(FieldErrors(exception, "bitrate"));
+        Assert.Equal(("NUMBER_TYPE_MAX", message), (error.Code, error.Message));
         Assert.NotEqual("renamed", discord.State.FindChannel(channelId)!.Name);
         Assert.Empty(Drain(subscription));
     }
@@ -836,7 +867,7 @@ public sealed class ModifyChannelTypeTests
 
         Assert.False(json.RootElement.TryGetProperty("bitrate", out _));
         Assert.Null(discord.State.FindChannel(general.Id)!.Voice);
-        Assert.Empty(Drain(subscription));
+        Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
     }
 
     // ---- thread defaults ----
@@ -888,7 +919,7 @@ public sealed class ModifyChannelTypeTests
         );
 
         Assert.False(json.RootElement.TryGetProperty("default_auto_archive_duration", out _));
-        Assert.Empty(Drain(subscription));
+        Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
     }
 
     // ---- forum ----
@@ -952,7 +983,7 @@ public sealed class ModifyChannelTypeTests
 
         Assert.False(json.RootElement.TryGetProperty("default_forum_layout", out _));
         Assert.Equal(0, discord.State.FindChannel(media.Id)!.Forum!.DefaultForumLayout);
-        Assert.Empty(Drain(subscription));
+        Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
     }
 
     [Fact]
@@ -975,7 +1006,7 @@ public sealed class ModifyChannelTypeTests
 
         Assert.Equal(0, json.RootElement.GetProperty("available_tags").GetArrayLength()); // tags wait for M4-REST-01 (UR-007)
         Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("default_reaction_emoji").ValueKind);
-        Assert.Empty(Drain(subscription));
+        Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
     }
 
     [Theory]
@@ -988,7 +1019,7 @@ public sealed class ModifyChannelTypeTests
     [InlineData("""{"available_tags":[{"name":"a","emoji_id":"abc"}]}""", "available_tags.0.emoji_id", "NUMBER_TYPE_COERCE")]
     [InlineData("""{"default_reaction_emoji":{"emoji_id":"abc"}}""", "default_reaction_emoji.emoji_id", "NUMBER_TYPE_COERCE")]
     [InlineData("""{"default_reaction_emoji":5}""", "default_reaction_emoji", "MODEL_TYPE_CONVERT")]
-    [InlineData("""{"default_tag_setting":"all"}""", "default_tag_setting", "BASE_TYPE_CHOICES")]
+    [InlineData("""{"default_tag_setting":"all"}""", "default_tag_setting", "ENUM_TYPE_COERCE")] // Observed, UR-010.
     [InlineData("""{"flags":"x"}""", "flags", "NUMBER_TYPE_COERCE")]
     public async Task SendRequest_PatchWithAnInvalidTagFlagOrEmoji_Returns50035(string body, string path, string code)
     {
