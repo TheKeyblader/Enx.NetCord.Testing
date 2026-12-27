@@ -337,7 +337,10 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
         }
 
         // The rule is asked ONCE per frame: it learns as the run goes on, and the journal, the event and the capture must agree.
-        var dropReason = _runtime.Privacy.DropReason(frame);
+        // From here on, only the screened frame is read: what it left out reaches nothing.
+        var screened = _runtime.Privacy.Screen(frame);
+        frame = screened.Frame;
+        var dropReason = screened.DropReason;
         var automatic = _handle.Heartbeat == RawHeartbeat.AutomaticBetweenExchanges && !_inExchange;
         if (frame.Op == 11 && automatic && Interlocked.CompareExchange(ref _pendingAutoAcks, 0, 0) > 0)
         {
@@ -352,7 +355,8 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
                 "raw",
                 "in",
                 frame,
-                auto: true
+                auto: true,
+                filtered: screened.Filtered
             );
             return;
         }
@@ -366,7 +370,8 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
             0,
             "raw",
             "in",
-            frame
+            frame,
+            filtered: screened.Filtered
         );
         if (frame.Op == 1 && automatic)
         {

@@ -42,9 +42,16 @@ internal sealed record GatewayFrame(string Text, int? Op, string? Type, long? Se
             : null;
 }
 
+/// <summary>A frame as the probe may read it: what <see cref="GatewayFramePrivacy.Screen"/> gives the journal and every reader.</summary>
+/// <param name="Frame">The frame, without the elements that were left out; a frame dropped as <c>third-party</c> has lost its <c>d</c>.</param>
+/// <param name="DropReason">Why the whole payload is not written, or <see langword="null"/>.</param>
+/// <param name="Filtered">How many elements were left out of each list of the payload (no ID, no name), or <see langword="null"/>.</param>
+internal sealed record ScreenedFrame(GatewayFrame Frame, string? DropReason, JsonObject? Filtered);
+
 /// <summary>
 /// What a Gateway entry may carry (ADR 0015 section 5): the payload of a frame of a guild outside the whitelist, or of a private
-/// dispatch (no <c>guild_id</c>) that concerns an account the configuration does not name, is not written.
+/// dispatch (no <c>guild_id</c>) that concerns an account the configuration does not name, is not written; in every guild, the presence,
+/// voice state or member of an account that is neither the bot nor a <c>Users:*</c> is left out (<see cref="Screen"/>).
 /// </summary>
 /// <remarks>
 /// The rule for a private dispatch is general, not a list of event names (MP-03D, UR-069), so that an event the list forgot (or one Discord
@@ -84,6 +91,27 @@ internal sealed class GatewayFramePrivacy(ProbeConfiguration configuration)
 
     private const int MaxDepth = 32;
 
+    private const string ThirdParty = "third-party";
+
+    // The dispatches that are about one account, with the path of its ID: of a third party, the whole payload is dropped.
+    private static readonly Dictionary<string, string[]> MemberDispatches = new(StringComparer.Ordinal)
+    {
+        ["PRESENCE_UPDATE"] = ["user", "id"],
+        ["VOICE_STATE_UPDATE"] = ["user_id"],
+        ["VOICE_CHANNEL_EFFECT_SEND"] = ["user_id"],
+        ["GUILD_MEMBER_ADD"] = ["user", "id"],
+        ["GUILD_MEMBER_UPDATE"] = ["user", "id"],
+        ["GUILD_MEMBER_REMOVE"] = ["user", "id"],
+    };
+
+    // The lists of a dispatch whose elements are about one account each, with the path of its ID: those of third parties are left out.
+    private static readonly Dictionary<string, (string List, string[] Id)[]> MemberLists = new(StringComparer.Ordinal)
+    {
+        ["GUILD_CREATE"] = [("members", ["user", "id"]), ("presences", ["user", "id"]), ("voice_states", ["user_id"])],
+        ["GUILD_MEMBERS_CHUNK"] = [("members", ["user", "id"]), ("presences", ["user", "id"])],
+        ["THREAD_MEMBERS_UPDATE"] = [("added_members", ["user_id"])],
+    };
+
     private readonly HashSet<string> _guilds = new(configuration.WhitelistedGuilds, StringComparer.Ordinal);
     private readonly HashSet<string> _accounts = new(configuration.ConfiguredUsers, StringComparer.Ordinal);
     private readonly HashSet<string> _channels = new(configuration.ConfiguredChannels, StringComparer.Ordinal);
@@ -106,11 +134,105 @@ internal sealed class GatewayFramePrivacy(ProbeConfiguration configuration)
     }
 
     /// <summary>
+    /// The one entry of a frame into the probe: <see cref="DropReason"/>, then, for a frame received and kept, the presences, voice states and
+    /// members of third parties are removed (whatever the guild). <b>Asked once per frame</b>, when it is received; the journal, the
+    /// expectations, the captures, the observations, the summary and the console all read what this returns, never the frame received.
+    /// </summary>
+    /// <param name="frame">The frame as received or sent.</param>
+    /// <param name="inbound">True for a frame received from Discord.</param>
+    public ScreenedFrame Screen(GatewayFrame frame, bool inbound = true)
+    {
+        var reason = DropReason(frame, inbound);
+        if (reason is not null || !inbound || frame is not { Op: 0, Type: { } type })
+        {
+            return new(frame, reason, null);
+        }
+
+        if (MemberDispatches.TryGetValue(type, out var id))
+        {
+            return IsKnownElement(frame.Data, id) ? new(frame, null, null) : new(WithoutData(frame), ThirdParty, null);
+        }
+
+        if (!MemberLists.TryGetValue(type, out var lists))
+        {
+            return new(frame, null, null);
+        }
+
+        if (frame.Data is not JsonObject)
+        {
+            return new(WithoutData(frame), ThirdParty, null);
+        }
+
+        var root = (JsonObject)frame.Root!.DeepClone();
+        var data = (JsonObject)root["d"]!;
+        var filtered = new JsonObject();
+        foreach (var (list, path) in lists)
+        {
+            if (data[list] is not { } node)
+            {
+                continue;
+            }
+
+            if (node is not JsonArray elements)
+            {
+                // Not the list the docs describe: nothing says whom it holds.
+                data.Remove(list);
+                filtered[list] = 1;
+                continue;
+            }
+
+            var removed = 0;
+            for (var index = elements.Count - 1; index >= 0; index--)
+            {
+                if (!IsKnownElement(elements[index], path))
+                {
+                    elements.RemoveAt(index);
+                    removed++;
+                }
+            }
+
+            if (removed > 0)
+            {
+                filtered[list] = removed;
+            }
+        }
+
+        return filtered.Count == 0 ? new(frame, null, null) : new(GatewayFrame.Parse(root.ToJsonString()), null, filtered);
+    }
+
+    // True when the account the element is about is read at its path and is the bot or a Users:*, and so is every other account it names.
+    private bool IsKnownElement(JsonNode? element, string[] path)
+    {
+        var node = element;
+        foreach (var key in path)
+        {
+            node = (node as JsonObject)?[key];
+        }
+
+        if (node is not JsonValue value || value.GetValueKind() != JsonValueKind.String || !IsKnownAccount(value.GetValue<string>()))
+        {
+            return false;
+        }
+
+        var named = new HashSet<string>(StringComparer.Ordinal);
+        CollectAccounts(element, named, 0);
+        return named.All(IsKnownAccount);
+    }
+
+    private bool IsKnownAccount(string id) => id == BotId || _accounts.Contains(id);
+
+    private static GatewayFrame WithoutData(GatewayFrame frame)
+    {
+        var root = (JsonObject)frame.Root!.DeepClone();
+        root.Remove("d");
+        return GatewayFrame.Parse(root.ToJsonString());
+    }
+
+    /// <summary>
     /// The reason the payload is dropped (<c>foreign-guild</c>, <c>foreign-dm</c>, <c>unknown-private-channel</c>, <c>unreadable</c>), or
     /// <see langword="null"/> to keep it. <b>Not idempotent, and not to be asked twice for a frame</b>: a kept dispatch of a configured account
-    /// teaches its channel, so the answer for the same frame can change as the run goes on. The caller asks once, when the frame is received
-    /// (<c>HandleCapture.OnFrame</c>, <c>RawGatewayConnection.Handle</c>), and passes the answer to the journal (<see cref="GatewayJournal.Frame"/>),
-    /// to <c>RawEvent.Frame</c> and to <c>CapturedFrame</c>: the journal, the comparison and the capture then always agree.
+    /// teaches its channel, so the answer for the same frame can change as the run goes on. The routes of the run call <see cref="Screen"/>,
+    /// which asks it once, when the frame is received.
     /// </summary>
     /// <param name="frame">The frame.</param>
     /// <param name="inbound">True for a frame received from Discord: one that cannot be read is dropped (<c>unreadable</c>), whatever it holds.</param>
@@ -139,12 +261,9 @@ internal sealed class GatewayFramePrivacy(ProbeConfiguration configuration)
 
         var named = new HashSet<string>(StringComparer.Ordinal);
         CollectAccounts(data, named, 0);
-        foreach (var account in named)
+        if (!named.All(IsKnownAccount))
         {
-            if (account != BotId && !_accounts.Contains(account))
-            {
-                return "foreign-dm";
-            }
+            return "foreign-dm";
         }
 
         var channel = ChannelOf(frame.Type, data);
@@ -295,9 +414,9 @@ internal sealed class GatewayFramePrivacy(ProbeConfiguration configuration)
 internal static class GatewayJournal
 {
     /// <summary>
-    /// Writes a <c>gateway.frame</c> entry and returns its <c>seq</c>. <paramref name="dropReason"/> is the decision of
-    /// <see cref="GatewayFramePrivacy.DropReason"/>, taken once by the caller for this frame: the entry carries <c>dropped</c> and no
-    /// <c>payload</c> when it is not <see langword="null"/>.
+    /// Writes a <c>gateway.frame</c> entry and returns its <c>seq</c>. <paramref name="frame"/>, <paramref name="dropReason"/> and
+    /// <paramref name="filtered"/> come from <see cref="GatewayFramePrivacy.Screen"/>, asked once by the caller for this frame: the entry
+    /// carries <c>dropped</c> and no <c>payload</c> when there is a reason, and <c>filtered</c> (a count per list) when elements were left out.
     /// </summary>
     public static long Frame(
         IJournal journal,
@@ -311,7 +430,8 @@ internal static class GatewayJournal
         GatewayFrame frame,
         bool auto = false,
         bool refused = false,
-        bool binary = false
+        bool binary = false,
+        JsonObject? filtered = null
     )
     {
         var fields = new JsonObject
@@ -332,6 +452,11 @@ internal static class GatewayJournal
         else
         {
             fields["payload"] = frame.Root is null ? JsonValue.Create(frame.Text) : BodySanitizer.Body(frame.Text);
+        }
+
+        if (filtered is not null)
+        {
+            fields["filtered"] = filtered;
         }
 
         if (auto)

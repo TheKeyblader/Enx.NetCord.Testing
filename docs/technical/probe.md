@@ -737,8 +737,12 @@ vraie socket).
 
 ### Payloads de tiers
 
-`GatewayFramePrivacy.DropReason(frame, inbound)` rend la raison pour laquelle le payload n'est
-pas écrit, ou `null`. L'entrée garde `op`, `t`, `s` et porte `dropped`.
+`GatewayFramePrivacy.Screen(frame, inbound)` est l'unique entrée d'une frame reçue : il rend un
+`ScreenedFrame` (la frame à lire, `DropReason`, `Filtered`), et le journal, les attendus, les
+captures, les relevés, les gestes, le résumé et la console ne lisent que lui. Il applique d'abord
+`DropReason`, qui rend la raison pour laquelle le payload entier n'est pas écrit, ou `null`, puis,
+sur une frame reçue et gardée, le filtre des membres (ci-dessous). L'entrée garde `op`, `t`, `s` et
+porte `dropped`.
 
 | Ordre | Cas | `dropped` |
 | --- | --- | --- |
@@ -763,13 +767,40 @@ pas écrit, ou `null`. L'entrée garde `op`, `t`, `s` et porte `dropped`.
 - **Jetons des dispatchs** (`GatewayRuntime.RegisterSecrets`) : `d.token` d'un dispatch
   (`interaction-token` pour `INTERACTION_CREATE`, `gateway-token` sinon) est inscrit au registre à
   la réception, sur les deux voies, **avant** l'entrée, la comparaison et la capture.
-- **Une décision par frame.** `DropReason` apprend, donc n'est pas idempotente : elle est
-  appelée une fois à la réception (`HandleCapture.OnFrame`, `RawGatewayConnection.Handle`) et
+- **Une décision par frame.** `DropReason` apprend, donc n'est pas idempotente : `Screen` est
+  appelé une fois à la réception (`HandleCapture.OnFrame`, `RawGatewayConnection.Handle`) et
   la réponse voyage (`GatewayJournal.Frame`, `CapturedFrame.Dropped`, `RawEvent.Frame.Dropped`).
-  Un nouveau chemin qui lit une frame reçue prend la décision de l'entrée.
+  Un nouveau chemin qui lit une frame reçue passe par `Screen` et ne garde pas l'original.
 - Une frame écartée n'est jamais comparée ni capturée, sur aucune des deux voies. Un `Never`
   ne dit donc rien d'un dispatch écarté : l'analyse lit les entrées qui portent `dropped`.
 - Une frame **envoyée** illisible reste journalisée en texte.
+
+**Présences, états vocaux et membres de tiers** (MP-01P). La liste blanche laisse passer tout
+dispatch de ses guildes, donc aussi ce qui parle d'un autre membre. `Screen` l'écarte, dans
+**toutes** les guildes, quand le compte n'est ni le bot ni un `Users:*` :
+
+| Dispatch | Compte lu à | Écarté |
+| --- | --- | --- |
+| `PRESENCE_UPDATE`, `GUILD_MEMBER_ADD`, `_UPDATE`, `_REMOVE` | `user.id` | le payload entier : `dropped: "third-party"` |
+| `VOICE_STATE_UPDATE`, `VOICE_CHANNEL_EFFECT_SEND` | `user_id` | idem |
+| `GUILD_CREATE` | `members[].user.id`, `presences[].user.id`, `voice_states[].user_id` | l'élément |
+| `GUILD_MEMBERS_CHUNK` | `members[].user.id`, `presences[].user.id` | l'élément |
+| `THREAD_MEMBERS_UPDATE` | `added_members[].user_id` (porte `member` et `presence`) | l'élément |
+
+- Un élément n'est gardé que si l'ID est une **chaîne** connue à ce chemin **et** que tout autre
+  compte qu'il nomme est connu. Forme inattendue (liste qui n'en est pas une, élément sans ID,
+  `d` qui n'est pas un objet) : écartée. Avant que `BotId` soit connu, le bot l'est aussi.
+- **Trace neutre** : un payload écarté entier porte `dropped: "third-party"` et la frame rendue
+  n'a plus de `d` ; des éléments retirés donnent `filtered` (un nombre par liste, ni ID ni nom).
+  Une liste vidée reste une liste vide : « absent » et « écarté » se distinguent. Le résumé les
+  totalise par étape (`## Left out (third parties)`).
+- **Ce que l'analyse ne voit plus** : les index (`members[1]`, `presences[0]`) et les comptes de
+  dispatchs ne portent que sur le bot et les `Users:*`. `member_count` et les champs qui ne sont
+  pas ces listes restent tels que reçus.
+- **Non couvert** : un dispatch qui n'est pas dans le tableau garde l'auteur et le `member` d'un
+  tiers (`MESSAGE_CREATE`, `TYPING_START`, réactions d'un autre membre), comme le dit la règle de
+  la liste blanche ; les **réponses REST** ne sont pas filtrées (`members-search` d'UR-028 écrit
+  de vrais membres de `$G1`).
 
 ## Journal
 
@@ -788,7 +819,7 @@ l'un de ces noms. Fichiers : `probe-logs/<ID>-<AAAAMMJJ>T<HHMMSS>Z.jsonl` et `.m
 | `human` | `handle`, `actor`, `instruction`, `completion`, `outcome` (`done`, `ignored`, `skipped`, `timeout`, `input-ended`, `interrupted`), `reason`, `waited_ms`, `evidence` |
 | `rest.wait` | `cause` (`429`, `bucket`, `pacing`, `scenario`), `wait_ms`, `global`, `scope` |
 | `gateway.open` / `gateway.close` | `conn`, `handle`, `shard`, `transport`, `uri` ; `code`, `description`, `by` |
-| `gateway.frame` | `conn`, `handle`, `shard`, `transport`, `dir`, `op`, `t`, `s`, `payload` ou `dropped`, `auto`, `refused` |
+| `gateway.frame` | `conn`, `handle`, `shard`, `transport`, `dir`, `op`, `t`, `s`, `payload` ou `dropped`, `filtered`, `auto`, `refused` |
 | `gateway.wait` | `handle`, `cause`, `wait_ms` |
 | `expectation` | `subject` (`rest`, `gateway`, `gateway.raw`, `gateway.compression`), `expected`, `observed`, `expected_text`, `observed_text`, `verdict`, `alternative`, `reason`, `evidence` ; `handle`, `window_ms`, `skipped` |
 | `observation` | `name`, `path`, `value` |
@@ -832,7 +863,7 @@ en *data URI* remplacée par son type et sa taille ; corps de plus de 256 Kio tr
 `head` coupé avant le premier objet imbriqué laissé ouvert. Le balayage précède la troncature.
 
 **Résumé** (`SummaryWriter.Build`, relancé par `report`) : en-tête, tableau *étape / attendu /
-observé / verdict*, écarts, relevés, nettoyage. Les IDs connus deviennent leur alias, tout
+observé / verdict*, écarts, relevés, éléments de tiers écartés, nettoyage. Les IDs connus deviennent leur alias, tout
 autre long nombre `<id>`. `UserScrubber` y remplace un objet utilisateur par son alias seul
 (`$Operator`, `$BOT`, ou `{user#n}` pour un compte non configuré), un membre sans `user` par
 `{member of …}`, une présence par `{presence of …}` ; la console de `run` passe par le même
@@ -878,7 +909,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | Exécution, nettoyage | `ScenarioRunnerTests`, `RunnerResilienceTests`, `RunCommandTests`, `ExpectationEvaluatorTests` |
 | Gateway : capture, fenêtres, voie brute | `GatewayCaptureTests`, `GatewayHandleTests`, `RawGatewayTests`, `GatewayScenarioTests`, `GatewayWaitTests` |
 | Budget, espacement, intents | `GatewayRunCommandTests`, `IdentifySpacingTests` |
-| Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests` |
+| Gardes NetCord, payloads de tiers | `NetCordGuardsTests`, `GatewayPrivacyTests`, `GatewayThirdPartyTests` |
 | Gestes, interactions, NetCord | `HumanStepTests`, `InteractionStepTests`, `NetCordStepTests` (`ScriptedNetCordRest` écrit le message de NetCord) |
 | Multipart, DM | `MultipartTests`, `DirectMessageTrustTests` |
 | Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur145ScenarioTests`, `Ur150ScenarioTests`, `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle) |
@@ -1239,7 +1270,15 @@ pour les lignes « (observé) ». À la livraison d'une de ces tâches, passer s
 
 ## Écarts avec l'ADR 0015
 
-Aucun ne change une décision : ce que l'ADR décide et que le code n'a pas encore.
+Aucun ne change une décision.
+
+**Complément (MP-01P), renforcement de l'amendement 15E.** 15E écarte par défaut les payloads de
+tiers hors liste blanche et en privé ; le code écarte en plus, dans les guildes de la liste
+blanche, la présence, l'état vocal et l'objet membre de tout compte autre que le bot et les
+`Users:*`, avant le journal et tout lecteur (« Payloads de tiers »). Rien de ce que 15E écarte
+n'est gardé ; l'ADR est inchangée.
+
+Le reste est ce que l'ADR décide et que le code n'a pas encore.
 
 | ADR 0015 | Code | Tâche |
 | --- | --- | --- |
