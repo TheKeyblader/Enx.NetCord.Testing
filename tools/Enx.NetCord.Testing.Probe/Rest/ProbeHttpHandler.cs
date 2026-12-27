@@ -169,6 +169,14 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
             outcome.Attempts = attempt;
             outcome.RateLimitExhausted = false;
 
+            // What the request created is recorded before anything that can fail: the entry below may be refused by the fuse.
+            if (status is >= 200 and < 300)
+            {
+                info.OnSuccess?.Invoke(
+                    new ProbeRestResponse(status, headers, text, ProbeRestResponse.ParseBody(text), outcome.ElapsedMs, attempt)
+                );
+            }
+
             RegisterSecrets(text);
             outcome.JournalSeq = WriteRestEntry(info, original, attempt, bodyText, status, headers, text, outcome.ElapsedMs);
             UpdateBuckets(info, headers);

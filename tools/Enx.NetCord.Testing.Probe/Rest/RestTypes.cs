@@ -27,7 +27,15 @@ internal sealed record ProbeRestRequest(
     bool Expect429 = false,
     IReadOnlySet<int>? ExpectedStatuses = null,
     bool IsCleanup = false
-);
+)
+{
+    /// <summary>
+    /// Called with a 2xx response <b>before</b> its <c>rest</c> entry is journaled, so that the caller records what the request
+    /// created (and how to remove it) even when the entry cannot be written (the redaction fuse, a full disk). A transport that
+    /// does not journal may ignore it: the caller applies the response again when it gets it, and records it once.
+    /// </summary>
+    public Action<ProbeRestResponse>? OnSuccess { get; init; }
+}
 
 /// <summary>Why a request did not produce a response.</summary>
 internal enum RestFailure
@@ -67,6 +75,19 @@ internal sealed record ProbeRestResponse(
     long JournalSeq = 0
 )
 {
+    /// <summary>The body as a document, or <see langword="null"/> when it is empty or not JSON.</summary>
+    public static JsonNode? ParseBody(string text)
+    {
+        try
+        {
+            return text.Length == 0 ? null : JsonNode.Parse(text);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null; // Not JSON: the raw text stays available.
+        }
+    }
+
     /// <summary>A response that is a failure.</summary>
     public static ProbeRestResponse Failed(RestFailure failure, string reason, int attempts = 0, int status = 0) =>
         new(status, new Dictionary<string, string>(), string.Empty, null, 0, attempts, failure, reason);

@@ -75,7 +75,7 @@ internal sealed class ScenarioRunner(
             {
                 index++;
                 progress($"[{plan.Id} · step {index} of {selected.Count}] {step.Number} {step.Title}");
-                verdicts.Add(await RunStepAsync(step, state, cleanup, cancellationToken).ConfigureAwait(false));
+                verdicts.Add(await RunStepAsync(step, state, cleanup, lost, cancellationToken).ConfigureAwait(false));
                 gateway?.Runtime.ThrowIfFailed();
             }
         }
@@ -214,50 +214,70 @@ internal sealed class ScenarioRunner(
                 continue;
             }
 
+            // Define the ID and register the deletion as soon as the response is known: the transport calls this before it journals
+            // the response, so that neither the redaction fuse nor a journal failure loses the resource.
+            string? id = null;
+            void Record(ProbeRestResponse created)
+            {
+                if (
+                    id is not null
+                    || !JsonPath.TryGet(created.Json, resource.IdPath, out var node)
+                    || node?.ToString() is not { Length: > 0 } value
+                )
+                {
+                    return;
+                }
+
+                id = value;
+                state.Define(resource.Reference, value);
+                policy.AllowCreated(value);
+                if (resource.Kind == "channel")
+                {
+                    // A channel the run created in a guild of the whitelist is never a third party's private channel.
+                    gateway?.Runtime.Privacy.TrustChannel(value);
+                }
+
+                cleanup.Add(
+                    new CleanupItem(
+                        resource.Reference.Label,
+                        resource.Cleanup,
+                        $"delete the {resource.Kind} {resource.Reference.Label} (named probe-…-{state.RunId}) in the server settings, or run `sweep`"
+                    )
+                );
+            }
+
             ProbeRestResponse response;
             try
             {
-                response = await rest.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                response = await rest.SendAsync(request with { OnSuccess = Record }, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
-                // The request may have reached Discord before the exception (a journal failure after the response, an
-                // interruption): the ID is lost, so say how to find the resource.
-                lost.Add(
-                    $"the creation of the {resource.Kind} {resource.Reference.Label} (named probe-…-{state.RunId}) was cut short "
-                        + $"({exception.GetType().Name}) and may have succeeded: run `sweep` to remove it"
-                );
+                // The request may have reached Discord before the response was read (an interruption): the ID is lost, so say
+                // how to find the resource.
+                if (id is null)
+                {
+                    lost.Add(
+                        $"the creation of the {resource.Kind} {resource.Reference.Label} (named probe-…-{state.RunId}) was cut short "
+                            + $"({exception.GetType().Name}) and may have succeeded: run `sweep` to remove it"
+                    );
+                }
+
                 throw;
             }
 
-            if (
-                response.Failure != RestFailure.None
-                || response.Status is < 200 or >= 300
-                || !JsonPath.TryGet(response.Json, resource.IdPath, out var node)
-                || node?.ToString() is not { Length: > 0 } id
-            )
+            if (response.Failure == RestFailure.None && response.Status is >= 200 and < 300)
+            {
+                Record(response);
+            }
+
+            if (id is null)
             {
                 var reason = response.FailureReason ?? $"status {response.Status}";
                 journal.Write("setup", "setup", SetupFields(resource, "failed", reason));
                 continue;
             }
 
-            // Register the deletion first: a journal failure below must not lose the resource.
-            state.Define(resource.Reference, id);
-            policy.AllowCreated(id);
-            if (resource.Kind == "channel")
-            {
-                // A channel the run created in a guild of the whitelist is never a third party's private channel.
-                gateway?.Runtime.Privacy.TrustChannel(id);
-            }
-
-            cleanup.Add(
-                new CleanupItem(
-                    resource.Reference.Label,
-                    resource.Cleanup,
-                    $"delete the {resource.Kind} {resource.Reference.Label} (named probe-…-{state.RunId}) in the server settings, or run `sweep`"
-                )
-            );
             journal.Write(
                 "resource",
                 "setup",
@@ -281,7 +301,13 @@ internal sealed class ScenarioRunner(
             ["reason"] = reason,
         };
 
-    private async Task<Verdict> RunStepAsync(ProbeStep step, RunState state, List<CleanupItem> cleanup, CancellationToken cancellationToken)
+    private async Task<Verdict> RunStepAsync(
+        ProbeStep step,
+        RunState state,
+        List<CleanupItem> cleanup,
+        List<string> lost,
+        CancellationToken cancellationToken
+    )
     {
         journal.Write(
             "step.start",
@@ -337,10 +363,10 @@ internal sealed class ScenarioRunner(
                 reason = "not automated: " + step.Reason;
                 break;
             case StepTrigger.Rest when step.Series is not null:
-                (verdict, reason, ran) = await RunSeriesStepAsync(step, state, cleanup, cancellationToken).ConfigureAwait(false);
+                (verdict, reason, ran) = await RunSeriesStepAsync(step, state, cleanup, lost, cancellationToken).ConfigureAwait(false);
                 break;
             default:
-                (verdict, reason, ran) = await RunRestStepAsync(step, state, cleanup, cancellationToken).ConfigureAwait(false);
+                (verdict, reason, ran) = await RunRestStepAsync(step, state, cleanup, lost, cancellationToken).ConfigureAwait(false);
                 break;
         }
 
@@ -374,6 +400,7 @@ internal sealed class ScenarioRunner(
         ProbeStep step,
         RunState state,
         List<CleanupItem> cleanup,
+        List<string> lost,
         CancellationToken cancellationToken
     )
     {
@@ -388,7 +415,56 @@ internal sealed class ScenarioRunner(
             return (Verdict.Inconclusive, exception.Message, false);
         }
 
-        var response = await rest.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        // Define the captures and register the step cleanup as soon as the response is known: the transport calls this before it
+        // journals a 2xx, so that nothing that can fail comes between the creation of a resource and the registration of its removal.
+        var pending = new List<(string Kind, JsonObject Fields)>();
+        var captureFailures = new List<string>();
+        var recorded = false;
+        void Record(ProbeRestResponse received)
+        {
+            if (recorded)
+            {
+                return;
+            }
+
+            recorded = true;
+            foreach (var capture in step.Captures)
+            {
+                if (Capture(capture, received, state, pending) is { } failure)
+                {
+                    captureFailures.Add(failure);
+                }
+            }
+
+            if (step.Cleanup is { } stepCleanup && captureFailures.Count == 0 && received.Status is >= 200 and < 300)
+            {
+                cleanup.Add(
+                    new CleanupItem(
+                        stepCleanup.Route.Render(),
+                        stepCleanup,
+                        stepCleanup.Method == HttpMethod.Delete
+                            ? $"undo step {step.Number} by hand: send {stepCleanup.Method.Method} {stepCleanup.Route.Render()} (close the direct message or delete the resource)"
+                            : $"undo step {step.Number} by hand: put back what it changed ({stepCleanup.Method.Method} {stepCleanup.Route.Render()}{CleanupBody(stepCleanup, state)})"
+                    )
+                );
+            }
+        }
+
+        ProbeRestResponse response;
+        try
+        {
+            response = await rest.SendAsync(request with { OnSuccess = Record }, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            if (!recorded && step.Cleanup is { } cut && step.Request!.Method != HttpMethod.Get)
+            {
+                lost.Add(CutShort(step, cut, exception));
+            }
+
+            throw;
+        }
+
         var verdicts = new List<Verdict>();
         string? reason = null;
 
@@ -399,30 +475,7 @@ internal sealed class ScenarioRunner(
             return (Verdict.Inconclusive, reason, false);
         }
 
-        // Define the captures and register the step cleanup first: nothing that can fail (the journal) comes between the
-        // response that created the resource and the registration of its removal.
-        var pending = new List<(string Kind, JsonObject Fields)>();
-        var captureFailures = new List<string>();
-        foreach (var capture in step.Captures)
-        {
-            if (Capture(capture, response, state, pending) is { } failure)
-            {
-                captureFailures.Add(failure);
-            }
-        }
-
-        if (step.Cleanup is { } stepCleanup && captureFailures.Count == 0 && response.Status is >= 200 and < 300)
-        {
-            cleanup.Add(
-                new CleanupItem(
-                    stepCleanup.Route.Render(),
-                    stepCleanup,
-                    stepCleanup.Method == HttpMethod.Delete
-                        ? $"undo step {step.Number} by hand: send {stepCleanup.Method.Method} {stepCleanup.Route.Render()} (close the direct message or delete the resource)"
-                        : $"undo step {step.Number} by hand: put back what it changed ({stepCleanup.Method.Method} {stepCleanup.Route.Render()}{CleanupBody(stepCleanup, state)})"
-                )
-            );
-        }
+        Record(response);
 
         if (step.Expectation is { } expectation)
         {
@@ -491,6 +544,7 @@ internal sealed class ScenarioRunner(
         ProbeStep step,
         RunState state,
         List<CleanupItem> cleanup,
+        List<string> lost,
         CancellationToken cancellationToken
     )
     {
@@ -520,7 +574,68 @@ internal sealed class ScenarioRunner(
                 continue;
             }
 
-            var response = await rest.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            // Define the capture and register the cleanup of this item as soon as the response is known (the transport calls this
+            // before it journals a 2xx): nothing that can fail comes between the creation and the registration of its removal.
+            var item = i;
+            var recorded = false;
+            JsonObject? resource = null;
+            void Record(ProbeRestResponse received)
+            {
+                if (recorded)
+                {
+                    return;
+                }
+
+                recorded = true;
+                if (
+                    series.Captured is not { } list
+                    || received.Status is < 200 or >= 300
+                    || !JsonPath.TryGet(received.Json, series.CapturePath!, out var node)
+                    || node is not JsonValue value
+                    || !value.TryGetValue<string>(out var text)
+                    || text.Length == 0
+                )
+                {
+                    return;
+                }
+
+                state.Define(list.Items[item], text);
+                policy.AllowCaptured(text);
+                if (item < series.CleanupEach.Count)
+                {
+                    var undo = series.CleanupEach[item];
+                    cleanup.Add(
+                        new CleanupItem(
+                            undo.Route.Render(),
+                            undo,
+                            $"undo step {step.Number} by hand: send {undo.Method.Method} {undo.Route.Render()} (delete what the series created)"
+                        )
+                    );
+                }
+
+                resource = new JsonObject
+                {
+                    ["alias"] = list.Items[item].Label,
+                    ["id"] = text,
+                    ["created"] = false,
+                };
+            }
+
+            ProbeRestResponse response;
+            try
+            {
+                response = await rest.SendAsync(request with { OnSuccess = Record }, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                if (!recorded && item < series.CleanupEach.Count)
+                {
+                    lost.Add(CutShort(step, series.CleanupEach[item], exception));
+                }
+
+                throw;
+            }
+
             if (response.Failure != RestFailure.None)
             {
                 failure = $"iteration {i + 1} of {series.Count}: {response.FailureReason ?? response.Failure.ToString()}";
@@ -531,40 +646,10 @@ internal sealed class ScenarioRunner(
             firstSeq = firstSeq == 0 ? response.JournalSeq : firstSeq;
             lastSeq = response.JournalSeq;
 
-            // Define the capture and register the cleanup of this item before anything that can fail (the journal).
-            if (
-                series.Captured is { } list
-                && response.Status is >= 200 and < 300
-                && JsonPath.TryGet(response.Json, series.CapturePath!, out var node)
-                && node is JsonValue value
-                && value.TryGetValue<string>(out var text)
-                && text.Length > 0
-            )
+            Record(response);
+            if (resource is not null)
             {
-                state.Define(list.Items[i], text);
-                policy.AllowCaptured(text);
-                if (i < series.CleanupEach.Count)
-                {
-                    var undo = series.CleanupEach[i];
-                    cleanup.Add(
-                        new CleanupItem(
-                            undo.Route.Render(),
-                            undo,
-                            $"undo step {step.Number} by hand: send {undo.Method.Method} {undo.Route.Render()} (delete what the series created)"
-                        )
-                    );
-                }
-
-                journal.Write(
-                    "resource",
-                    step.Number,
-                    new JsonObject
-                    {
-                        ["alias"] = list.Items[i].Label,
-                        ["id"] = text,
-                        ["created"] = false,
-                    }
-                );
+                journal.Write("resource", step.Number, resource);
             }
 
             if (expectation is not null)
@@ -790,6 +875,11 @@ internal sealed class ScenarioRunner(
 
         return failures;
     }
+
+    /// <summary>The leftover of a request that changed something but whose response never came back: what to check by hand.</summary>
+    private static string CutShort(ProbeStep step, ProbeRequestSpec undo, Exception exception) =>
+        $"step {step.Number} was cut short ({exception.GetType().Name}) and may have taken effect: check, and undo by hand "
+        + $"({undo.Method.Method} {undo.Route.Render()}) or run `sweep` (channels, roles and guild commands named probe-…)";
 
     /// <summary>The body of a restoring cleanup for the manual gesture, with its references resolved (they hold IDs only, never a secret).</summary>
     private static string CleanupBody(ProbeRequestSpec cleanup, RunState state)
