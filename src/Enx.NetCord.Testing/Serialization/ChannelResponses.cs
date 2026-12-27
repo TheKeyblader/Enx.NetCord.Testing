@@ -162,7 +162,10 @@ internal sealed class VoiceChannelResponse
     public int? VideoQualityMode { get; init; }
 }
 
-/// <summary>A guild category (<c>4</c>).</summary>
+/// <summary>
+/// A guild category (<c>4</c>). It has no <c>nsfw</c>: Discord omits it from the answer to a <c>PATCH</c> (observed, UR-010); its
+/// absence everywhere else is extrapolated.
+/// </summary>
 internal sealed class CategoryChannelResponse
 {
     /// <summary>Gets the channel ID, a snowflake string.</summary>
@@ -196,10 +199,6 @@ internal sealed class CategoryChannelResponse
     /// <summary>Gets the permission overwrites; the fake models none yet (M4-REST-05), so the list is empty.</summary>
     [JsonPropertyName("permission_overwrites")]
     public required List<PermissionOverwriteResponse> PermissionOverwrites { get; init; }
-
-    /// <summary>Gets the age restriction; always <see langword="false"/> for a category.</summary>
-    [JsonPropertyName("nsfw")]
-    public required bool Nsfw { get; init; }
 }
 
 /// <summary>The Discord <c>GuildChannelTagResponse</c>; no tag is modeled before M4-REST-01, so the list that carries it is empty.</summary>

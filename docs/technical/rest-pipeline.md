@@ -656,7 +656,8 @@ La présence d'un champ dépend de la famille, pas de sa valeur.
 
 | Champ JSON | `TextChannelResponse` (0, 5) | `VoiceChannelResponse` (2, 13) | `CategoryChannelResponse` (4) | `ForumChannelResponse` (15, 16) |
 | --- | --- | --- | --- | --- |
-| `id`, `type`, `guild_id`, `name`, `position`, `flags`, `permission_overwrites` (`[]`), `parent_id`, `nsfw` | présents | présents | présents (`parent_id: null`, `nsfw: false`) | présents |
+| `id`, `type`, `guild_id`, `name`, `position`, `flags`, `permission_overwrites` (`[]`), `parent_id` | présents | présents | présents (`parent_id: null`) | présents |
+| `nsfw` | présent | présent | absent | présent |
 | `topic` | nullable | absent | absent | nullable |
 | `last_message_id` | nullable | nullable | absent | nullable |
 | `last_pin_timestamp` | écrit s'il est défini | écrit s'il est défini | absent | absent |
@@ -667,6 +668,12 @@ La présence d'un champ dépend de la famille, pas de sa valeur.
 | `default_thread_rate_limit_per_user` | écrit s'il est défini | absent | absent | présent (`0` s'il n'est pas défini) |
 | `available_tags` (`[]`), `default_reaction_emoji` (`null`), `default_sort_order` (nullable) | absents | absents | absents | présents |
 | `default_forum_layout` | absent | absent | absent | présent pour le type 15 |
+
+L'absence de `nsfw` sur une catégorie est observée dans la seule réponse d'un `PATCH` (UR-010, 6) ; pour
+`GET`, `POST`, `DELETE`, le listing et les dispatchs (`CHANNEL_*`, `GUILD_CREATE`), qui partagent
+`CategoryChannelResponse`, et pour le payload d'interaction, elle est extrapolée (l'exemple de catégorie
+de `channel.mdx` porte `nsfw: false`, la spec ne l'exige pas). NetCord n'expose pas `Nsfw` sur
+`CategoryGuildChannel`.
 
 `GET`, `PATCH` et `DELETE /channels/{channel_id}` rendent une union fermée
 (`ChannelRoutes.Render`) : la famille de guilde, `PrivateChannelResponse` pour un DM,

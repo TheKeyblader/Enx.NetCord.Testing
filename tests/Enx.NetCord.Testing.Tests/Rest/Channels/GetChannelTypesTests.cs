@@ -36,9 +36,9 @@ public sealed class GetChannelTypesTests
         var root = json.RootElement;
         Assert.Equal(4, root.GetProperty("type").GetInt32());
         Assert.Equal(JsonValueKind.Null, root.GetProperty("parent_id").ValueKind);
-        Assert.False(root.GetProperty("nsfw").GetBoolean());
         Assert.Empty(root.GetProperty("permission_overwrites").EnumerateArray());
-        Assert.All(["topic", "last_message_id", "rate_limit_per_user", "bitrate", "available_tags"], name =>
+        // `nsfw`: omitted by Discord from the answer to a PATCH of a category (observed, UR-010); extrapolated to GET.
+        Assert.All(["nsfw", "topic", "last_message_id", "rate_limit_per_user", "bitrate", "available_tags"], name =>
             Assert.False(Has(json, name), name)
         );
     }

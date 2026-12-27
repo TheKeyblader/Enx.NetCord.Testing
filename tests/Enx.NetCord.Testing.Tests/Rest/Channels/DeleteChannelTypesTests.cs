@@ -34,6 +34,8 @@ public sealed class DeleteChannelTypesTests
 
     [Fact]
     [Parity("DELETE /channels/{channel_id}")]
+    [Parity("CHANNEL_UPDATE")]
+    [Parity("CHANNEL_DELETE")]
     public async Task DeleteChannelAsync_Category_PublishesAChannelUpdatedPerChildThenChannelDeleted()
     {
         // Observed on Discord, 2026-12-06 (UR-008, step 4): the children first, without parent and at their position.
@@ -65,6 +67,7 @@ public sealed class DeleteChannelTypesTests
 
     [Fact]
     [Parity("DELETE /channels/{channel_id}")]
+    [Parity("CHANNEL_DELETE")]
     public async Task DeleteChannelAsync_ChannelWithMessages_PublishesChannelDeletedAndNoMessageDeletion()
     {
         // Observed on Discord, 2026-12-06 (UR-008, step 5): neither MESSAGE_DELETE nor MESSAGE_DELETE_BULK.
