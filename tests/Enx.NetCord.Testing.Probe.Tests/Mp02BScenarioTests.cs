@@ -15,7 +15,7 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 /// </summary>
 public sealed partial class Mp02BScenarioTests
 {
-    public static TheoryData<string> Scenarios => ["UR-024", "UR-025", "UR-027"];
+    public static TheoryData<string> Scenarios => ["UR-024", "UR-025", "UR-027", "UR-028"];
 
     private static ProbePlan PlanOf(string id) => ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
 
@@ -212,6 +212,34 @@ public sealed partial class Mp02BScenarioTests
         var (harness, _) = await RunAsync("UR-027", replica => replica.Overrides["5.a"] = Replies.Json(200, """{"banned_users":[]}"""));
 
         Assert.Equal("an empty success", harness.AlternativeOf("5.a"));
+    }
+
+    // --- UR-028 -------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Ur028_TheCursorsAreMilliseconds_AndTheNicknameAndRoleOfTheRunAreUndone()
+    {
+        var (harness, outcome) = await RunAsync("UR-028");
+
+        Assert.Equal(4102444800000, JsonNode.Parse(harness.Request("1.c").Body!)!["after"]!["guild_joined_at"]!.GetValue<long>());
+        var restored = harness.Transport.Requests.Where(r => r.IsCleanup).ToList();
+        Assert.Contains(restored, r => r.Method == HttpMethod.Patch && r.Body == """{"nick":null}""");
+        Assert.Contains(restored, r =>
+            r.Method == HttpMethod.Delete && r.Path.StartsWith($"/guilds/{Ids.G1}/roles/", StringComparison.Ordinal)
+        );
+        Assert.Empty(outcome.CleanupFailures);
+    }
+
+    [Fact]
+    public async Task Ur028_AMemberWithoutADisplayName_LeavesOnlyItsStepsInconclusive()
+    {
+        var (harness, _) = await RunAsync("UR-028", replica =>
+            replica.Overrides["0.b"] = Replies.Json(200, $$$"""{"user":{"id":"{{{Ids.Second}}}","global_name":null}}""")
+        );
+
+        var verdicts = harness.Verdicts();
+        Assert.Equal("inconclusive", verdicts["3.e"]);
+        Assert.Equal("match", verdicts["3.a"]);
     }
 
     [GeneratedRegex(@"\d{15,}")]
