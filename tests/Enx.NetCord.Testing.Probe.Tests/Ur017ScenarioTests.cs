@@ -11,13 +11,15 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 public sealed class Ur017ScenarioTests
 {
     private const string Former = "(the fake before PAR-REST-06A)";
+    private const string Former06B = "(the fake before PAR-REST-06B)";
     private const string AfterA = "2026-12-27T10:00:00.111000+00:00";
     private const string PinnedB = "2026-12-27T10:00:02.222000+00:00";
+    private const string AfterD = "2026-12-27T10:00:04.333000+00:00";
 
     private static readonly ProbePlan Scenario = ScenarioPlans.Build(new Ur017Pins());
 
-    // The REST steps of every group but 3, whose series the replica does not answer. The wait of 6.e is left out: the harness does not
-    // advance its virtual clock.
+    // The REST steps of every group but 3, whose series the replica does not answer. The waits of 6.e and 6.u are left out: the harness
+    // does not advance its virtual clock.
     private static readonly string[] RestSteps =
     [
         .. Scenario.Select(["1", "2", "4", "5", "6", "7"]).Where(s => s.Trigger == StepTrigger.Rest).Select(s => s.Number),
@@ -28,8 +30,12 @@ public sealed class Ur017ScenarioTests
     private static (ScenarioHarness Harness, PlanReplica Replica) Replica()
     {
         var replica = new PlanReplica(Scenario, Ids.Configuration());
-        replica.Overrides["6.d"] = Replies.Json(200, $$"""{"last_pin_timestamp":"{{AfterA}}"}""");
-        replica.Overrides["6.l"] = Replies.Json(200, $$"""{"last_pin_timestamp":"{{AfterA}}"}""");
+        replica.Overrides["6.d"] = Channel(AfterA);
+        replica.Overrides["6.h"] = Channel(PinnedB);
+        replica.Overrides["6.l"] = Channel(PinnedB);
+        replica.Overrides["6.n"] = Channel(PinnedB);
+        replica.Overrides["6.t"] = Channel(AfterD);
+        replica.Overrides["6.z"] = Channel(AfterD);
 
         // The list of 6.i names the two messages the replica created: they are read from the requests that pinned them.
         var pinned = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -44,6 +50,8 @@ public sealed class Ur017ScenarioTests
         });
         return (harness, replica);
     }
+
+    private static ProbeRestResponse Channel(string lastPin) => Replies.Json(200, $$"""{"last_pin_timestamp":"{{lastPin}}"}""");
 
     private static ProbeRestResponse Pins(string newest, string oldest)
     {
@@ -90,10 +98,12 @@ public sealed class Ur017ScenarioTests
         """{"code":50035,"errors":{"before":{"_errors":[{"code":"DATE_TYPE_PARSE","message":"replica"}]}}}""",
         "DATE_TYPE_PARSE " + Former
     )]
+    [InlineData("6.l", $$"""{"last_pin_timestamp":"{{AfterA}}"}""", "the date of the pin of A again " + Former06B)]
+    [InlineData("6.n", "{}", "no last_pin_timestamp " + Former06B)]
     public async Task RunAsync_Ur017AgainstTheFormerFake_NamesTheAlternative(string step, string body, string alternative)
     {
         var (harness, replica) = Replica();
-        replica.Overrides[step] = Replies.Json(step == "2.b" ? 200 : 400, body);
+        replica.Overrides[step] = Replies.Json(step is "2.b" or "6.l" or "6.n" ? 200 : 400, body);
 
         await harness.Runner.RunAsync(Scenario, ScenarioHarness.Settings(RestSteps), TestContext.Current.CancellationToken);
 
@@ -101,32 +111,70 @@ public sealed class Ur017ScenarioTests
         Assert.Equal(alternative, harness.AlternativeOf(step));
     }
 
-    [Fact]
-    public void Evaluate_UnpinningTheOnlyPin_TellsTheTwoOrdersApart()
+    // Discord has no stable order between MESSAGE_UPDATE and CHANNEL_PINS_UPDATE: neither order of a real gesture is a mismatch.
+    [Theory]
+    [InlineData("1.a", "21", true)]
+    [InlineData("2.c", "22", true)]
+    [InlineData("1.c", "22", false)]
+    [InlineData("2.a", "21", false)]
+    public void Evaluate_APinOrAnUnpin_MatchesBothOrders(string step, string id, bool pinned)
     {
-        var pins = """{"channel_id":"10","last_pin_timestamp":null}""";
-        var message = """{"id":"21","channel_id":"10","pinned":false,"edited_timestamp":null}""";
+        var date = step == "2.a" ? "null" : $"\"{AfterA}\"";
+        var message = ("MESSAGE_UPDATE", $$"""{"id":"{{id}}","channel_id":"10","pinned":{{(pinned ? "true" : "false")}}}""");
+        var pins = ("CHANNEL_PINS_UPDATE", $$"""{"channel_id":"10","last_pin_timestamp":{{date}}}""");
+        (string, string)[] system = pinned
+            ? [("MESSAGE_CREATE", SystemMessageOf(id))]
+            : [];
 
-        var observed = Evaluate("2.a", ("CHANNEL_PINS_UPDATE", pins), ("MESSAGE_UPDATE", message));
-        var former = Evaluate("2.a", ("MESSAGE_UPDATE", message), ("CHANNEL_PINS_UPDATE", pins));
+        var updateFirst = Evaluate(step, [message, pins, .. system]);
+        var pinsFirst = Evaluate(step, [pins, message, .. system]);
 
-        Assert.Equal(Verdict.Match, observed.Verdict);
-        Assert.Equal("MESSAGE_UPDATE comes first " + Former, former.Alternative);
+        Assert.Equal((Verdict.Match, Verdict.Match), (updateFirst.Verdict, pinsFirst.Verdict));
+    }
+
+    [Theory]
+    [InlineData("1.a", "MESSAGE_UPDATE")]
+    [InlineData("2.c", "CHANNEL_PINS_UPDATE")]
+    public void Evaluate_APinWhoseSystemMessageComesFirst_NamesIt(string step, string checkedFact)
+    {
+        var id = step == "1.a" ? "21" : "22";
+
+        var result = Evaluate(
+            step,
+            ("MESSAGE_CREATE", SystemMessageOf(id)),
+            ("MESSAGE_UPDATE", $$"""{"id":"{{id}}","channel_id":"10","pinned":true}"""),
+            ("CHANNEL_PINS_UPDATE", $$"""{"channel_id":"10","last_pin_timestamp":"{{AfterA}}"}""")
+        );
+
+        Assert.Equal($"the system message comes before {checkedFact}", result.Alternative);
+    }
+
+    [Theory]
+    [InlineData("1.c")]
+    [InlineData("2.a")]
+    [InlineData("6.p")]
+    [InlineData("6.y")]
+    public void Evaluate_AnUnpinWithoutADispatch_NamesTheFormerFake(string step)
+    {
+        Assert.Equal("no dispatch " + Former, Evaluate(step).Alternative);
     }
 
     [Fact]
-    public void Evaluate_UnpinningAMessageNotPinned_ExpectsBothDispatchesAndNamesSilence()
+    public void Evaluate_TheUnpinOfTheOnlyPin_RefusesADate()
     {
-        var message = """{"id":"22","channel_id":"10","pinned":false}""";
-        var pins = $$"""{"channel_id":"10","last_pin_timestamp":"{{AfterA}}"}""";
+        var result = Evaluate("2.a", ("CHANNEL_PINS_UPDATE", $$"""{"channel_id":"10","last_pin_timestamp":"{{AfterA}}"}"""));
 
-        var observed = Evaluate("1.c", ("MESSAGE_UPDATE", message), ("CHANNEL_PINS_UPDATE", pins));
-        var reversed = Evaluate("1.c", ("CHANNEL_PINS_UPDATE", pins), ("MESSAGE_UPDATE", message));
-        var silent = Evaluate("1.c");
+        Assert.Equal("a date is sent although no pin is left", result.Alternative);
+    }
 
-        Assert.Equal(Verdict.Match, observed.Verdict);
-        Assert.Equal("CHANNEL_PINS_UPDATE comes first", reversed.Alternative);
-        Assert.Equal("no dispatch " + Former, silent.Alternative);
+    [Fact]
+    public void Evaluate_TypingInACategory_IsExpectedToBeSilent()
+    {
+        var silent = Evaluate("4.c");
+        var typed = Evaluate("4.c", ("TYPING_START", """{"channel_id":"40","user_id":"900000000000000001"}"""));
+
+        Assert.Equal(Verdict.Match, silent.Verdict);
+        Assert.Equal(Verdict.Mismatch, typed.Verdict);
     }
 
     [Fact]
@@ -151,7 +199,7 @@ public sealed class Ur017ScenarioTests
 
         Assert.Equal(Verdict.Match, observed.Verdict);
         Assert.Equal((Verdict.Mismatch, null), (system.Verdict, system.Alternative));
-        Assert.Equal("CHANNEL_PINS_UPDATE comes first, with a date", dated.Alternative);
+        Assert.Equal("the date of a deleted pin is sent", dated.Alternative);
     }
 
     [Theory]
@@ -159,22 +207,26 @@ public sealed class Ur017ScenarioTests
     [InlineData("6.c")]
     [InlineData("6.g")]
     [InlineData("6.o")]
+    [InlineData("6.s")]
+    [InlineData("6.w")]
     public void Plan_AStepThatDispatchesBeforeAWindowThatCouldSeeIt_HasItsOwnWindow(string step)
     {
         Assert.NotNull(Step(step).Dispatches);
     }
 
     [Fact(Timeout = 30_000)]
-    public async Task RunAsync_TheDateOfTheDeletedPinIsKept_NamesTheAlternative()
+    public async Task RunAsync_TheUnpinOfTheNewSteps_DoesNotKeepTheDateOfTheDeletedPin()
     {
         var (harness, replica) = Replica();
-        replica.Overrides["6.h"] = Replies.Json(200, $$"""{"last_pin_timestamp":"{{PinnedB}}"}""");
-        replica.Overrides["6.l"] = Replies.Json(200, $$"""{"last_pin_timestamp":"{{PinnedB}}"}""");
+        replica.Overrides["6.z"] = Channel(PinnedB);
 
         await harness.Runner.RunAsync(Scenario, ScenarioHarness.Settings(RestSteps), TestContext.Current.CancellationToken);
 
-        Assert.Equal("the date of the deleted pin is kept", harness.AlternativeOf("6.l"));
+        Assert.Equal("the date of the deleted pin of E is kept, or another one", harness.AlternativeOf("6.z"));
     }
+
+    private static string SystemMessageOf(string id) =>
+        $$$"""{"id":"99","channel_id":"10","type":6,"author":{"id":"{{{Ids.Bot}}}"},"message_reference":{"message_id":"{{{id}}}"}}""";
 
     private static GatewayEvaluation Evaluate(string step, params (string Type, string Data)[] dispatches)
     {
@@ -185,8 +237,16 @@ public sealed class Ur017ScenarioTests
             [Scenario.Setup[2].Reference] = "22",
             [Step("6.a").Captures[0].Reference!] = "30",
             [Step("6.o").Captures[0].Reference!] = "33",
+            [Step("4.a").Captures[0].Reference!] = "40",
         };
         var expectation = Step(step).Dispatches!.Expectation;
+
+        // The author of a system message is the bot: the reference the scenario resolves it with is the one its conditions name.
+        var bot = Step("1.a")
+            .Dispatches!.Expectation.Ordered.SelectMany(m => m.Conditions)
+            .Single(c => c.Path == "author.id")
+            .Value.Referenced!;
+        ids[bot] = $"{Ids.Bot}";
         var frames = dispatches
             .Select((d, i) => new CapturedFrame(0, 0, GatewayFrame.Parse(Wire.Dispatch(d.Type, i + 1, d.Data)), i + 1, Dropped: false))
             .ToList();

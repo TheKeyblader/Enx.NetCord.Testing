@@ -1162,24 +1162,33 @@ couvre aussi UR-141). Elle n'attend que `channel_id` et `user_id` ; la présence
 demande, se lit au JSONL :
 `jq 'select(.kind=="gateway.frame" and .step=="4.0" and .t=="TYPING_START") | .payload.d | has("member")' <journal.jsonl>`.
 
-UR-017 : l'attendu est le fake d'après PAR-REST-06A, ce qu'il faisait avant est l'alternative
-« (the fake before PAR-REST-06A) » (1.c, 2.a, 2.b, 4.b, 4.c, 4.e, 4.f, 5, 6.p). Chaque groupe
+UR-017 : l'attendu est le fake, aligné sur les runs des 2026-12-06 et 2026-12-27 ; ce qu'il faisait
+avant est l'alternative « (the fake before PAR-REST-06A) » (1.c, 2.a, 2.b, 4.b, 4.c, 4.e, 4.f, 5,
+6.p, 6.y) ou « (the fake before PAR-REST-06B) » (4.c, 6.l, 6.n). Chaque groupe
 se relance seul, avec le handle `bot` (`0`) quand il a des fenêtres :
 
 | Relance | Objet | Coût hors préparation (3 ressources) |
 | --- | --- | --- |
-| `--steps 0,1,2` | idempotence, les deux ordres du dépin, `edited_timestamp` relevé | 8 requêtes, 1 `IDENTIFY` |
-| `--steps 0,4` | pins et typing d'une catégorie et d'un forum ; UR-141 (4.0 est le contrôle : sans son `TYPING_START`, le point n'est pas concluant) | 2 salons |
-| `--steps 0,6` | `last_pin_timestamp` et `pinned_at` au format REST, `before` valide, UR-143 ; salon à part, 3.b le remplirait | 1 salon |
+| `--steps 0,1,2` | idempotence, pin et dépin, `edited_timestamp` relevé | 8 requêtes, 1 `IDENTIFY` |
+| `--steps 0,4` | pins et typing d'une catégorie (muette) et d'un forum ; UR-141 (4.0 est le contrôle : sans son `TYPING_START`, le point n'est pas concluant) | 2 salons |
+| `--steps 0,6` | `last_pin_timestamp` et `pinned_at` au format REST, `before` valide, date gardée après suppression, relecture après le dépin (6.q), recalcul après un dépin (6.r à 6.z) ; salon à part, 3.b le remplirait | 1 salon, 5 messages |
 | `--steps 7` | UR-142, sur le handle `late` connecté après ses salons | 3 salons, 1 DM, 1 `IDENTIFY` |
+
+**Ordre `MESSAGE_UPDATE` / `CHANNEL_PINS_UPDATE`.** Discord n'en a pas de stable (observé le
+2026-12-27) et une fenêtre n'attend qu'un ordre (`DispatchExpectation.Ordered`) : chaque étape de
+pin ou de dépin n'en contrôle donc qu'**un**, et les deux ordres réels sont `match`. Pin, suivi du
+message système : `MESSAGE_UPDATE` à 1.a, 6.c et 6.s, `CHANNEL_PINS_UPDATE` à 2.c, 6.g et 6.w.
+Dépin : `MESSAGE_UPDATE` à 1.c et 7.k, `CHANNEL_PINS_UPDATE` (et sa date) à 2.a, 6.p et 6.y. L'ordre
+observé se lit dans `observed_text` ; la présence des deux dispatchs d'un **même** geste n'est pas
+contrôlée par le verdict.
 
 3.b exige un `$CH1` sans pin : 2.a dépingle `$M`, 2.d supprime le dernier, et les groupes 6 et 7
 n'épinglent que dans leurs salons. Le groupe 3 se relance avec `--steps 0,1.a,1.d,2.a,3` : 3.c a
 besoin du message système (`1.a`, `1.d`), et sans `2.a` `$M` reste épinglé, donc le 250ᵉ pin est
 refusé.
 
-Un pin avant une fenêtre qui interdit `CHANNEL_PINS_UPDATE` (2.c, 6.c, 6.g) et l'envoi de C avant le
-dépin (6.o) ont leur propre fenêtre ; les dépins n'interdisent que le message système
+Un pin avant une fenêtre qui interdit `CHANNEL_PINS_UPDATE` (2.c, 6.c, 6.g, 6.w) et l'envoi de C
+avant le dépin (6.o) ont leur propre fenêtre ; les dépins n'interdisent que le message système
 (`MESSAGE_CREATE` de type 6).
 
 **Lire 7.connect.** L'attendu ne dit que l'arrivée du `GUILD_CREATE` : aucune primitive ne choisit
