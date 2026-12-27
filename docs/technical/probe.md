@@ -37,7 +37,7 @@ Scénarios livrés : UR-001, UR-002, UR-003, UR-004, UR-005, UR-008, UR-009, UR-
 UR-019, UR-023, UR-024, UR-025, UR-027, UR-028, UR-030, UR-033, UR-039, UR-041, UR-042, UR-043, UR-044,
 UR-048, UR-049, UR-051, UR-052 (qui porte aussi UR-053), UR-077, UR-078, UR-079, UR-080,
 UR-081, UR-089, UR-092, UR-125 (qui porte aussi UR-126, UR-127 et UR-139), UR-135 (qui porte aussi le point (7)
-d'UR-125), UR-145 (qui porte le cas 2 d'UR-152), UR-150 (qui porte aussi UR-151), UR-153, UR-163.
+d'UR-125), UR-145 (qui porte le cas 2 d'UR-152), UR-150 (qui porte aussi UR-151), UR-153, UR-162, UR-163.
 
 ## Commandes
 
@@ -245,6 +245,22 @@ du JSON (à l'envoi, `GuardPayload` tient un tel formulaire pour illisible, ce q
 cette route). Une série `Times` le répète (UR-080 5). Au journal, `request_body` vaut
 `{form: {champs}, files: [{name, filename, content_type, size}]}` ; les champs passent par le même
 masquage qu'un corps JSON, aucun octet du fichier n'est écrit.
+
+**Corps en octets** (`StepBuilder.RawBytes(octets, asPayloadJson)`, `ProbeRawBytes`, UR-162) : un corps
+qui n'est pas de l'UTF-8 part tel quel en `application/json`, ou comme seule partie `payload_json` d'un
+multipart. Il n'est admis que sur un `POST /channels/{channel}/messages` sans autre corps, fichier,
+série ni exception (erreur de plan ailleurs), et ses octets ASCII ne portent ni `@`, ni `\`, ni ID
+littéral : la garde des mentions lit chaque octet invalide comme U+FFFD, alors que Discord pourrait le
+**retirer** et souder ce qui l'entoure. La garde lit ce qui part (`GuardPayload.ReadAsync`). Au journal,
+`request_body` vaut `{bytes, length, part?}`, chaque octet hors ASCII imprimable écrit `\xNN` ; `plan`
+montre la même forme.
+
+**Substitut isolé** (`Journal/LoneSurrogates.Readable`) : du JSON dont une chaîne porte `\ud800` sans sa
+paire s'analyse, mais lire la chaîne lève. Avant analyse, chaque échappement isolé devient les six
+caractères qui l'écrivent : `ProbeRestResponse.ParseBody` (verdicts, captures), `BodySanitizer.Body`
+(journal, filtre des tiers compris) et `ProbeHttpHandler.RegisterSecrets`. Un attendu écrit donc la
+valeur gardée `"""a\ud800b"""`, distincte d'un caractère retiré (`ab`) ou remplacé (`a\uFFFDb`). La
+lecture d'un corps par les gardes ne change pas : il reste illisible pour elles.
 
 **Appel par NetCord** (`NetCordRequestHandler`, un `IRestRequestHandler` par étape) : il reçoit la
 requête décrite par l'étape et n'accepte de NetCord qu'**un** message, de même méthode et de même
@@ -1223,6 +1239,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-145 (avec le cas 2 d'UR-152) | 152.1 (op 4 du bot, `NotAutomated`) ; hors geste passé ou expiré (4 gestes de `$Second`) ; tout ce qui suit une garde (`0.g`, `0.a`) qui n'est pas `match` ; ce qui dépend d'un geste passé (« Gestes et dépendances ») ; exige `Users:Second`, l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_CHANNELS`, `MUTE_MEMBERS`, `DEAFEN_MEMBERS`, `MOVE_MEMBERS` | aucun connu ; le nombre de `VOICE_STATE_UPDATE` de 2.b et 5.a se compte au résumé |
 | UR-150 (avec UR-151) | 3 (op 8 du bot, `NotAutomated`) ; hors geste passé ou expiré (9 gestes de `$Second`) ; tout ce qui suit une garde qui n'est pas `match` ; ce qui dépend d'un geste passé (« Gestes et dépendances ») ; exige `Users:Operator`, `Users:Second`, les intents `GUILD_MEMBERS` et `GUILD_PRESENCES`, `$Operator` et `$Second` invisibles au départ | aucun connu ; 2.a, 151.3b et 151.2b sont faussés si `$Operator` n'est pas invisible ; 151.3b et 151.2b valent plus de 0 et de 1 si un autre membre de `$G1` est en ligne (retrancher `filtered.presences` de `0.connect`) |
 | UR-153 | 1.b (réponse avec ping : la garde des mentions la refuse, `NotAutomated`) ; 2.c et 2.d si 2.b n'est pas `match` ; 3.0, 3.a et 3.b sans `Channels:Join` (clé facultative) | 3.0 si `$Join` n'est pas un salon de `$G1` ; 3.a si le dernier message de `$Join` n'est pas un message d'arrivée (rien n'est alors envoyé) ; 2.d et 3.b n'ont jamais été observées. 1.a envoie `allowed_mentions` inerte, donc `replied_user` faux : elle ne dit pas si l'auteur figure dans ses `mentions` quand la réponse notifie. Aucun geste, aucune connexion |
+| UR-162 | 3.b et 4.b (messages à substitut isolé : un corps illisible qui porte `\u` ne part pas sur une route de message ; à envoyer par `curl`, procédure du point) ; exige `Guilds:G1` | aucun connu, jamais observé : les attendus sont l'hypothèse E20 du fake. 3.a et 4.a portent le substitut sur un `PATCH` du salon temporaire : ils ne disent rien de `content`. Si 1, 2 ou 5 crée un message, 7 est en `mismatch` |
 | UR-163 | aucun ; exige `Guilds:G1`, `Users:Operator` et `Users:Second`, membres de `$G1` (0.a, 0.b) | aucun connu. Si 1 ne rend aucune mention, `2.0` arrête la run : elle ne tranche rien (le drapeau `SUPPRESS_NOTIFICATIONS` n'a jamais été observé) |
 
 UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009, aligné sur les runs

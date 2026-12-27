@@ -45,6 +45,9 @@ internal sealed record ProbeRestRequest(
     /// <summary>Files sent with the request, as <c>files[n]</c> beside <see cref="Body"/> as <c>payload_json</c>.</summary>
     public IReadOnlyList<ProbeFile> Files { get; init; } = [];
 
+    /// <summary>A body given as bytes, instead of <see cref="Body"/>.</summary>
+    public ProbeRawBytes? RawBytes { get; init; }
+
     /// <summary>A form of named fields and one file, instead of <see cref="Body"/> and <see cref="Files"/>.</summary>
     public ProbeForm? Form { get; init; }
 
@@ -147,7 +150,7 @@ internal sealed record ProbeRestResponse(
     {
         try
         {
-            return text.Length == 0 ? null : JsonNode.Parse(text);
+            return text.Length == 0 ? null : JsonNode.Parse(Journal.LoneSurrogates.Readable(text));
         }
         catch (System.Text.Json.JsonException)
         {

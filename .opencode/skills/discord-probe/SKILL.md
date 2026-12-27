@@ -396,6 +396,11 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   incompressible), jamais lus sur le disque ni compressés (empreinte stable d'une machine à l'autre). Avant de
   créer dans un quota de places, un `GET` avec `Json.CountAtMost(n)` + `CaptureIfMatched`, et `.Needs(…)` sur
   les créations.
+- **Octets et texte non Unicode** (UR-162) : `.RawBytes(octets, asPayloadJson)` sur
+  `POST /channels/{c}/messages` seulement, sans `@`, `\` ni ID littéral ; `RawBody` pour un substitut isolé,
+  qui ne passe pas la garde sur une route de message (`NotAutomated`, ou une autre route si le point le
+  permet, avec `Deviation`). Une réponse qui garde le substitut se compare à `Json.Is("""a\ud800b""")`
+  (`LoneSurrogates`).
 - **Ressources** : `TempMessage(channel, "texte")` (message du bot, supprimé avant le salon) ;
   `GuildOnShard(shard, of)` (première guilde de la liste blanche dont le bot est membre sur ce shard,
   `inconclusive` si aucune).

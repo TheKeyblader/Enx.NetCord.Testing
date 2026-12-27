@@ -75,7 +75,7 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
             : await request.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
         // Of a multipart body, only payload_json is text: the guards and the journal never decode the files. A form has none.
         var bodyText =
-            info.Form is not null ? null
+            info.Form is not null || info.RawBytes is not null ? null
             : info.Files.Count > 0 ? info.Body
             : bodyBytes is null ? null
             : Encoding.UTF8.GetString(bodyBytes);
@@ -531,7 +531,8 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
             ["query"] = query,
             ["request_headers"] = BodySanitizer.RequestHeaderObject(requestHeaders),
             ["request_body"] =
-                info.Form is { } form ? FormBody(form)
+                info.RawBytes is { } raw ? RawBytesBody(raw)
+                : info.Form is { } form ? FormBody(form)
                 : info.Files.Count > 0 ? MultipartBody(info.Files, bodyText)
                 : Sanitized(bodyText),
             ["status"] = status,
@@ -557,6 +558,18 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
         }
 
         return new JsonObject { ["payload_json"] = Sanitized(payload), ["files"] = parts };
+    }
+
+    // Bytes that are not text are written escaped, never parsed: they are constants of a scenario, swept like any other text.
+    private JsonObject RawBytesBody(ProbeRawBytes raw)
+    {
+        var written = new JsonObject { ["bytes"] = runtime.Redactor.Sweep(raw.Escaped()), ["length"] = raw.Content.Count };
+        if (raw.AsPayloadJson)
+        {
+            written["part"] = "payload_json";
+        }
+
+        return written;
     }
 
     // The fields go through the same masking as a JSON body; the file is named, typed and sized only.
@@ -599,7 +612,7 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
 
         try
         {
-            Walk(JsonNode.Parse(text));
+            Walk(JsonNode.Parse(LoneSurrogates.Readable(text)));
         }
         catch (JsonException)
         {

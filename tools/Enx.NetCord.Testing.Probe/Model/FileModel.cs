@@ -6,6 +6,19 @@ using System.Text.RegularExpressions;
 namespace Enx.NetCord.Testing.Probe.Model;
 
 /// <summary>
+/// A body given as bytes, which need not be UTF-8: for the step whose point is such a body. It goes as is, or as the only part,
+/// <c>payload_json</c>, of a <c>multipart/form-data</c> body.
+/// </summary>
+/// <param name="Content">The bytes.</param>
+/// <param name="AsPayloadJson">Whether they are the <c>payload_json</c> part of a multipart body.</param>
+internal sealed record ProbeRawBytes(IReadOnlyList<byte> Content, bool AsPayloadJson)
+{
+    /// <summary>The bytes as ASCII text, each other byte written <c>\xNN</c>, for the plan and the journal.</summary>
+    public string Escaped() =>
+        string.Concat(Content.Select(value => value is >= 0x20 and < 0x7F ? ((char)value).ToString() : $@"\x{value:x2}"));
+}
+
+/// <summary>
 /// A <c>multipart/form-data</c> body of named text fields and one named file part, the form a sticker creation takes, instead of
 /// <c>payload_json</c> and <c>files[n]</c>.
 /// </summary>

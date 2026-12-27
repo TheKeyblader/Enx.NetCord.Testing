@@ -452,7 +452,7 @@ internal sealed partial class ScenarioBuilder
             return;
         }
 
-        var text = spec.RawBody;
+        var text = spec.RawBytes is { } bytes ? System.Text.Encoding.UTF8.GetString([.. bytes.Content]) : spec.RawBody;
         if (spec.Body is { } body)
         {
             var node = System.Text.Json.Nodes.JsonNode.Parse(body.Render(PlanSnowflake));
@@ -620,6 +620,7 @@ internal sealed partial class StepBuilder
     private NetCordCall? _netCord;
     private readonly List<ProbeFile> _files = new();
     private ProbeForm? _form;
+    private ProbeRawBytes? _rawBytes;
     private readonly List<Ref> _needs = new();
     private readonly List<ManualUndo> _leaves = new();
     private readonly List<ManualUndo> _undoes = new();
@@ -934,6 +935,25 @@ internal sealed partial class StepBuilder
         }
 
         _rawBody = text;
+        return this;
+    }
+
+    /// <summary>
+    /// A body given as bytes, which need not be UTF-8, sent as <c>application/json</c>, or with <paramref name="asPayloadJson"/> as the
+    /// only part of a multipart body. Only <c>POST /channels/{channel}/messages</c> takes one. The guard of the mentions reads each
+    /// invalid byte as a replacement character, and Discord could remove it instead, joining what is around it: so the bytes hold no
+    /// <c>@</c> and no backslash, whatever is removed from them, and no literal ID.
+    /// </summary>
+    public StepBuilder RawBytes(byte[] body, bool asPayloadJson = false)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var ascii = string.Concat(body.Where(value => value < 0x80).Select(value => (char)value));
+        if (_rawBytes is not null || body.Length == 0 || ascii.Contains('@') || ascii.Contains('\\') || LongDigits().IsMatch(ascii))
+        {
+            throw new ScenarioException($"Step {Number}: raw bytes are given once, without '@', backslash or literal ID.");
+        }
+
+        _rawBytes = new ProbeRawBytes([.. body], asPayloadJson);
         return this;
     }
 
@@ -1332,6 +1352,27 @@ internal sealed partial class StepBuilder
         }
 
         if (
+            _rawBytes is not null
+            && (
+                _trigger != StepTrigger.Rest
+                || _netCord is not null
+                || _body is not null
+                || _rawBody is not null
+                || _files.Count > 0
+                || _form is not null
+                || _times > 0
+                || _exemption is not null
+                || _method != HttpMethod.Post
+                || _route!.Template != "/channels/{}/messages"
+            )
+        )
+        {
+            throw new ScenarioException(
+                $"Step {Number}: raw bytes go alone on one POST /channels/{{channel}}/messages, without a body, files or an exception."
+            );
+        }
+
+        if (
             _form is not null
             && (
                 _trigger != StepTrigger.Rest
@@ -1379,6 +1420,7 @@ internal sealed partial class StepBuilder
             {
                 Files = [.. _files],
                 Form = _form,
+                RawBytes = _rawBytes,
                 Exemption = _exemption,
             };
             if (_times > 0)

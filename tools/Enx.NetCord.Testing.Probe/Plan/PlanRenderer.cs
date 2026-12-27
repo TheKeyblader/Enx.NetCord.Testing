@@ -406,6 +406,12 @@ internal static partial class PlanRenderer
             text += "  raw " + Abbreviate(JsonSerializer.Serialize(raw, CompactOptions));
         }
 
+        if (request.RawBytes is { } bytes)
+        {
+            text +=
+                $"  bytes \"{bytes.Escaped()}\"{(bytes.AsPayloadJson ? " as the payload_json part of a multipart body" : string.Empty)}";
+        }
+
         for (var i = 0; i < request.Files.Count; i++)
         {
             text += $"  [files[{i.ToString(CultureInfo.InvariantCulture)}]: {request.Files[i].Describe()}]";

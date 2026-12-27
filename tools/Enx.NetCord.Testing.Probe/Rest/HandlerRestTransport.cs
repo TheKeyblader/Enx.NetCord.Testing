@@ -28,7 +28,11 @@ internal sealed class HandlerRestTransport(HttpMessageInvoker invoker) : IProbeR
                 message.Headers.TryAddWithoutValidation(name, value);
             }
 
-            if (request.Form is { } form)
+            if (request.RawBytes is { } raw)
+            {
+                message.Content = Raw(raw);
+            }
+            else if (request.Form is { } form)
             {
                 message.Content = Form(form);
             }
@@ -88,6 +92,14 @@ internal sealed class HandlerRestTransport(HttpMessageInvoker invoker) : IProbeR
         }
 
         return form;
+    }
+
+    // The bytes as they are: a JSON body, or the only part of a multipart one.
+    private static HttpContent Raw(ProbeRawBytes raw)
+    {
+        var part = new ByteArrayContent([.. raw.Content]);
+        part.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        return raw.AsPayloadJson ? new MultipartFormDataContent { { part, "payload_json" } } : part;
     }
 
     // The named fields, then the file part: the form of a sticker creation, as NetCord writes it.

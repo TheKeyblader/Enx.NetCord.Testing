@@ -204,6 +204,7 @@ internal static class RequestFactory
         {
             InteractionReceivedAt = interaction,
             Files = spec.Files,
+            RawBytes = spec.RawBytes,
             Form = spec.Form is { } form
                 ? form with
                 {

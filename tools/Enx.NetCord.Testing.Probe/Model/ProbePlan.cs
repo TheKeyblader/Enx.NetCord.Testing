@@ -63,6 +63,9 @@ internal sealed record ProbeRequestSpec(
     /// <summary>Files sent with the request: it is then <c>multipart/form-data</c>, <see cref="Body"/> being <c>payload_json</c>.</summary>
     public IReadOnlyList<ProbeFile> Files { get; init; } = [];
 
+    /// <summary>A body given as bytes, instead of <see cref="Body"/> and <see cref="RawBody"/>: only a message creation has one.</summary>
+    public ProbeRawBytes? RawBytes { get; init; }
+
     /// <summary>A form of named fields and one file, instead of a body: only a sticker creation has one.</summary>
     public ProbeForm? Form { get; init; }
 
