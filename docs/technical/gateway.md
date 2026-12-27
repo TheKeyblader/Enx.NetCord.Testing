@@ -599,8 +599,11 @@ autres dispatchs).
 
 - `CHANNEL_*` d'un salon de guilde : le DTO de la famille du salon (`GuildWire.ToChannelUnion`, celui de
   `GET /channels/{channel_id}` et des `channels` de `GUILD_CREATE`), avec `guild_id`. `CHANNEL_DELETE` porte le
-  salon tel qu'il était. La suppression d'une catégorie publie d'abord un `CHANNEL_UPDATE` par enfant (sans
-  parent), puis le `CHANNEL_DELETE` de la catégorie, dans l'ordre des faits. Sans date de pin, l'objet salon (group DM
+  salon tel qu'il était, sans `MESSAGE_DELETE` ni `MESSAGE_DELETE_BULK` pour ses messages (observé, UR-008). La
+  suppression d'une catégorie publie d'abord un `CHANNEL_UPDATE` par enfant (`parent_id: null`, position inchangée),
+  puis le `CHANNEL_DELETE` de la catégorie, dans l'ordre des faits (observé, UR-008). Tout
+  `PATCH /channels/{channel_id}` accepté d'un salon de guilde produit un `CHANNEL_UPDATE`, avec ou sans changement
+  (observé, UR-010) ; un group DM, seulement si son nom ou son icône change. Sans date de pin, l'objet salon (group DM
   compris) **omet** `last_pin_timestamp`, même si le salon a déjà eu des pins, au contraire de `CHANNEL_PINS_UPDATE`
   et de `GUILD_CREATE` (UR-142 ; « `GUILD_CREATE` »).
 - `CHANNEL_*` d'un group DM : `PrivateGroupChannelResponse` (`UserWire.ToGroupDmChannel`, l'objet de
@@ -1126,15 +1129,15 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | `d` d'`IDENTIFY` = 1 ⇒ op 9 `d: false` | observé le 2026-12-27, conforme | UR-039 (12.j) |
 | `d` d'`IDENTIFY` absent ou d'un autre type non objet, `d` de `RESUME` non objet ⇒ op 9 `d: false` | extrapolé, sans étape de sonde | UR-039 (12.j) |
 | `seq` = 1.5 ⇒ rejeu puis `RESUMED` ; `seq` = -1 ⇒ op 9 `d: false` | observé le 2026-12-27, conforme | UR-039 (7.c, 7.d) |
-| `seq` absent ou illisible ⇒ op 9 `d: false` | extrapolé de `seq` négatif : à confirmer | UR-039, sans étape (MP-UR039C) |
+| `seq` absent ou illisible ⇒ op 9 `d: false` | extrapolé de `seq` négatif (7.d) : à confirmer | UR-039 (7.e : `seq` absent ; illisible : sans étape) |
 | `seq` en chaîne de chiffres ⇒ lu comme le nombre | extrapolé d'`intents`, sans étape de sonde | UR-039 (12.i) |
 | `RESUME` avec jeton faux ⇒ op 9 `d: false` | observé, conforme | UR-039 (3.b) |
-| `RESUME` d'une session liée à une autre connexion ⇒ transfert et `RESUMED` ; l'ancienne reste ouverte, sans dispatch | observé, conforme ; op 9 tardif sur l'ancienne non imité (cause inconnue) | UR-039 (4.b, 4.c, 4.e) |
+| `RESUME` d'une session liée à une autre connexion ⇒ transfert et `RESUMED` ; l'ancienne reste ouverte, sans dispatch | observé, conforme ; op 9 tardif sur l'ancienne non imité (cause inconnue) | UR-039 (4.b, 4.c) |
 | le même, depuis une connexion qui tient déjà une session ⇒ transfert et `RESUMED`, pas de 4005 | observé le 2026-12-27, conforme | UR-039 (4.i) |
-| session que cette connexion tenait : détachée, reprenable | extrapolé : à confirmer | UR-039, MP-UR039C |
-| `RESUME` refusé (jeton faux, session inconnue, `seq` négatif…) sur une connexion liée ⇒ op 9 `d: false`, connexion sans session | extrapolé des refus sur une connexion sans session (4.j non probante) : à confirmer | UR-039 (3.b, 7.d, 9.a), MP-UR039C |
+| session que cette connexion tenait : détachée, reprenable | extrapolé : à confirmer | UR-039 (4.l) |
+| `RESUME` refusé (jeton faux, session inconnue, `seq` négatif…) sur une connexion liée ⇒ op 9 `d: false`, connexion sans session | extrapolé des refus sur une connexion sans session (3.b, 7.d, 9.a) : à confirmer | UR-039 (4.j : jeton faux ; 4.k : connexion sans session) |
 | connexion dépossédée : op 3 accepté, op 1 ⇒ op 11, pas de 4003 | observé le 2026-12-27, conforme | UR-039 (4.h) |
-| connexion dépossédée : op 4, 8, 31 et 43 acceptés sans effet ni réponse ; `d` mal formé ⇒ 4001 | extrapolé d'op 3 : à confirmer | UR-039 (4.h), MP-UR039C ; UR-144 |
+| connexion dépossédée : op 4, 8, 31 et 43 acceptés sans effet ni réponse ; `d` mal formé ⇒ 4001 | extrapolé d'op 3 (4.h) : à confirmer | UR-039 (4.m) ; `d` mal formé : UR-144 |
 | connexion dépossédée : `IDENTIFY` accepté | observé après l'op 9 non sollicité ; sans lui, extrapolé | UR-136, UR-039 (4.f) |
 | double `IDENTIFY` ⇒ 4005 ; session **non** reprenable ensuite | observé, conforme | UR-039 (5) |
 | op 3 et 31 avant `IDENTIFY` ⇒ 4003 ; op 1 ⇒ op 11 | observé, conforme (op 4, 8, 43 non testés) | UR-039 (6) |
@@ -1204,7 +1207,7 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | `mentions[].member` partiel pour un mentionné membre de la guilde, absent sinon | documenté (« Message Create Extra Fields ») | — |
 | sans `MESSAGE_CONTENT` : champs vidés, `poll` omis ; lisibles : message du bot, DM, mention, réponse qui notifie, cible d'une commande de message | documenté (`gateway.mdx`, « Message Content Intent » ; `message.mdx` ; `you-might-not-need-a-privileged-intent.mdx`) | — |
 | sans `MESSAGE_CONTENT` : `referenced_message` jugé pour lui-même, cible d'une commande lisible dans la réponse, `message_snapshots` jugés comme leur porteur, mention de rôle ou `@everyone` insuffisante, group DM lisible comme un DM (les docs disent « DMs with the app »), réponse à une réponse d'interaction lisible si son contenu nomme le bot | hypothèse : à confirmer | UR-128 |
-| déplacer un salon sous une catégorie : `CHANNEL_UPDATE` du salon **et** de la catégorie | observé le 2026-12-10 ; l'état ne publie que le salon : non reproduit (tâche à créer) | UR-009 |
+| déplacer un salon sous une catégorie : `CHANNEL_UPDATE` du salon **et** de la catégorie | observé le 2026-12-10 ; l'état ne publie que le salon : non reproduit (M3-03C) | UR-009 |
 
 ## À implémenter
 
