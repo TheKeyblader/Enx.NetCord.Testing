@@ -43,6 +43,7 @@ internal sealed class ScenarioCatalog
             new Ur089OwnGestures(),
             new Ur092GuildUpdate(),
             new Ur145VoiceByMemberPatch(),
+            new Ur150Presences(),
             new Ur153Replies(),
         ]);
 
