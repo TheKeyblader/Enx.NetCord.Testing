@@ -1079,7 +1079,7 @@ demande un nouvel envoi ; une création l'ignore. La route qui délivre ces noms
 | `content` | à l'édition d'un message de salon : `123` converti, `[]` ⇒ `STRING_TYPE_CONVERT` (10) | envoi, callback, routes à jeton ; autres nombres, tableaux non vides ; booléen et objet (10.c ouvert, MP-UR011D) |
 | doublon de `bulk-delete` | un doublon (2.a) | plusieurs répétitions |
 | `ATTACHMENT_NOT_FOUND` | édition d'un message de salon (4.d) | callback 7, routes à jeton ; place après `50005` et avant composants et `50006` ; premier ID fautif seul |
-| `before` + `after` | 200, `after` l'emporte (7.i, **sonde non discriminante** : à refaire avec la variante de MP-UR011B) | `around` avant les deux |
+| `before` + `after` | 200, `after` l'emporte (**observé** le 2026-12-27, UR-011, étape 7 : `after` seul, messages les plus proches du curseur) | `around` avant les deux |
 | `nonce` | nombre rendu en nombre (8) ; chaîne rendue en chaîne, et `enforce_nonce` comparant le texte, `456` puis `"456"` rendant le premier message avec `"456"` (UR-129) | l'ordre inverse (`"456"` puis `456`) ; aucun dispatch au doublon |
 | salons sans discussion | envoi en forum (9.f), liste d'une catégorie et d'un forum (9.h, 9.i), `bulk-delete` en catégorie (9.j) | media (UR-108) ; `bulk-delete` en forum et media |
 | `40033` | statut et texte (9.m) | — |
