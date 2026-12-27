@@ -308,14 +308,23 @@ internal sealed record ResumeFrame(TokenKind Token, Ref Session, SeqSpec Seq) : 
     /// <summary>Fields of <c>d</c> replaced by raw JSON text (<c>seq</c>), for the points about a badly typed field.</summary>
     public ImmutableList<KeyValuePair<string, string>> Overrides { get; init; } = [];
 
+    /// <summary>Fields of <c>d</c> left out (<c>seq</c>).</summary>
+    public ImmutableList<string> Omitted { get; init; } = [];
+
     /// <summary>Replaces a field of <c>d</c> by this raw JSON (<c>With("seq", "1.5")</c>).</summary>
     public ResumeFrame With(string field, string rawJson) => this with { Overrides = Overrides.Add(new(field, rawJson)) };
+
+    /// <summary>Leaves a field of <c>d</c> out (<c>Without("seq")</c>). A left out <c>seq</c> or token is not read.</summary>
+    public ResumeFrame Without(string field) => this with { Omitted = Omitted.Add(field) };
 
     /// <inheritdoc />
     public override string Describe()
     {
+        var token = Omitted.Contains("token") ? "no token" : $"token {Token.ToString().ToLowerInvariant()}";
+        var seq = Omitted.Contains("seq") ? "no seq" : $"seq {Seq.Describe()}";
         var overrides = string.Concat(Overrides.Select(o => $", {o.Key} := {o.Value}"));
-        return $"RESUME(token {Token.ToString().ToLowerInvariant()}, session {Session.Label}, seq {Seq.Describe()}{overrides})";
+        var left = string.Concat(Omitted.Where(field => field is not ("token" or "seq")).Select(field => $", no {field}"));
+        return $"RESUME({token}, session {Session.Label}, {seq}{overrides}{left})";
     }
 }
 

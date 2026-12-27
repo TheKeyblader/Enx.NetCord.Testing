@@ -28,7 +28,7 @@ public sealed class Ur039ScenarioTests
 
         var verdicts = fixture.Verdicts();
         Assert.Equal(Plan().Steps.Count, verdicts.Count);
-        Assert.Equal([], verdicts.Where(v => v.Value != (v.Key == "4.d" ? "observed" : "match")).Select(v => $"{v.Key}: {v.Value}"));
+        Assert.Equal([], verdicts.Where(v => v.Value != "match").Select(v => $"{v.Key}: {v.Value}"));
         Assert.Equal(28, fixture.Runtime.IdentifyCount);
         Assert.DoesNotContain(FakeTokens.Bot(), fixture.Journal.Text, StringComparison.Ordinal);
     }
@@ -36,7 +36,7 @@ public sealed class Ur039ScenarioTests
     [Theory]
     [InlineData("1.d,1.e")]
     [InlineData("4")]
-    [InlineData("7.a,7.c,7.d")]
+    [InlineData("7.a,7.c,7.d,7.e")]
     [InlineData("12,14,15")]
     public async Task Run_APartialRerunOfTheNewSteps_StandsOnItsOwn(string selection)
     {
@@ -61,9 +61,31 @@ public sealed class Ur039ScenarioTests
         Assert.Single(identify, d => d["shard"]?.ToJsonString() == "[0,\"1\"]");
         Assert.Single(identify, d => d["intents"]!.ToJsonString() == "\"1\"");
         Assert.Equal(["1", "300"], identify.Where(d => d.ContainsKey("large_threshold")).Select(d => d["large_threshold"]!.ToJsonString()));
-        var seqs = sent.Where(f => f["op"]!.GetValue<int>() == 6).Select(f => f["d"]!["seq"]!.ToJsonString()).ToList();
+        var resumes = sent.Where(f => f["op"]!.GetValue<int>() == 6).Select(f => f["d"]!.AsObject()).ToList();
+        Assert.Single(resumes, d => !d.ContainsKey("seq") && d.ContainsKey("token") && d.ContainsKey("session_id"));
+        var seqs = resumes.Where(d => d.ContainsKey("seq")).Select(d => d["seq"]!.ToJsonString()).ToList();
         Assert.Contains("1.5", seqs);
         Assert.Contains("-1", seqs);
+    }
+
+    // 4.j is only worth something on a connection that still holds its session, and 4.i only after it.
+    [Fact]
+    public void Plan_Step4_RefusesTheWrongTokenWhileBoundThenTransfersAndResumesTheLeftSession()
+    {
+        var numbers = Plan().Steps.Select(s => s.Number).Where(n => n.StartsWith("4.", StringComparison.Ordinal)).ToList();
+
+        Assert.Equal(["4.a", "4.b", "4.c", "4.f", "4.g", "4.h", "4.m", "4.j", "4.k", "4.i", "4.l"], numbers);
+    }
+
+    [Fact]
+    public void Frames_AResumeWithoutSeq_DoesNotReadTheSeqOfItsConnection()
+    {
+        var scenario = new ScenarioBuilder();
+        var never = scenario.RawGateway("A");
+
+        var described = Frames.Resume(TokenKind.Bot, scenario.Unknown, SeqSpec.LastOf(never)).Without("seq").Describe();
+
+        Assert.EndsWith("no seq)", described, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -134,7 +156,7 @@ public sealed class Ur039ScenarioTests
     /// <summary>The rules of the fake's Gateway that the steps of UR-039 reach, over scripted sockets.</summary>
     private sealed class FakeRules
     {
-        private const int MaxMessages = 8;
+        private const int MaxMessages = 16;
 
         private readonly object _lock = new();
         private readonly Dictionary<string, Connection> _sessions = new(StringComparer.Ordinal);
@@ -161,7 +183,7 @@ public sealed class Ur039ScenarioTests
                 }
 
                 var root = JsonNode.Parse(text)!.AsObject();
-                if (connection.Peer.Binaries.Contains(text) || root["op"] is not JsonValue op || !op.TryGetValue<int>(out var code))
+                if (root["op"] is not JsonValue op || !op.TryGetValue<int>(out var code))
                 {
                     Close(connection, 4002);
                     return;
@@ -180,13 +202,13 @@ public sealed class Ur039ScenarioTests
                         Identify(connection, data);
                         break;
                     case 2:
-                        Close(connection, 4001);
+                        connection.Peer.Push("""{"op":9,"d":false}""");
                         break;
                     case 6:
                         Resume(connection, root["d"]!.AsObject());
                         break;
                     default:
-                        if (connection.Session is null)
+                        if (connection.Session is null && !connection.Dispossessed)
                         {
                             Close(connection, 4003);
                         }
@@ -214,11 +236,7 @@ public sealed class Ur039ScenarioTests
             {
                 Close(connection, 4013);
             }
-            else if (intents.GetValueKind() != JsonValueKind.Number)
-            {
-                Close(connection, 4001);
-            }
-            else if (intents.GetValue<long>() != 1)
+            else if (intents.ToJsonString() is not ("1" or "\"1\""))
             {
                 Close(connection, 4013);
             }
@@ -236,31 +254,36 @@ public sealed class Ur039ScenarioTests
 
         private void Resume(Connection connection, JsonObject d)
         {
-            var valid = d["token"]!.GetValue<string>() == FakeTokens.Bot();
             var id = d["session_id"]!.GetValue<string>();
-            if (connection.Session is not null && !(valid && id == connection.Session))
+            var accepted =
+                d["token"]!.GetValue<string>() == FakeTokens.Bot()
+                && d["seq"] is JsonValue seq
+                && seq.GetValueKind() == JsonValueKind.Number
+                && !seq.ToJsonString().StartsWith('-')
+                && _sessions.ContainsKey(id);
+            connection.Dispossessed = false;
+
+            // A session the connection held and does not resume is left, still resumable.
+            if (!accepted || connection.Session != id)
             {
-                End(connection);
-                Close(connection, 4005);
+                connection.Session = null;
             }
-            else if (d["seq"] is not JsonValue seq || !seq.TryGetValue<int>(out _))
-            {
-                Close(connection, 4001);
-            }
-            else if (!valid || !_sessions.ContainsKey(id))
+
+            if (!accepted)
             {
                 connection.Peer.Push("""{"op":9,"d":false}""");
+                return;
             }
-            else
-            {
-                if (_sessions[id] != connection)
-                {
-                    _sessions[id].Session = null;
-                }
 
-                Bind(connection, id);
-                connection.Peer.Push(Wire.Dispatch("RESUMED", 3, "{}"));
+            var previous = _sessions[id];
+            if (previous != connection && previous.Session == id)
+            {
+                previous.Session = null;
+                previous.Dispossessed = true;
             }
+
+            Bind(connection, id);
+            connection.Peer.Push(Wire.Dispatch("RESUMED", 3, "{}"));
         }
 
         private static bool IsInt(JsonNode? node, int min, int max) =>
@@ -298,6 +321,8 @@ public sealed class Ur039ScenarioTests
             public string? Session { get; set; }
 
             public bool Closed { get; set; }
+
+            public bool Dispossessed { get; set; }
         }
     }
 }

@@ -727,7 +727,7 @@ vraie socket).
   `CloseClient(code)`. `Frames` : `Identify(TokenKind, intents, shard)` (`.With(champ, json)`
   remplace ou ajoute un champ de `d`, `.Without(champ)` l'omet ; `intents: null` omet le champ),
   `Resume(token, session, SeqSpec)` (`SeqSpec.Literal(n)` ou
-  `SeqSpec.LastOf(connexion, +1000)` ; `.With(champ, json)`), `Heartbeat`, `Op`, `Text`,
+  `SeqSpec.LastOf(connexion, +1000)` ; `.With(champ, json)`, `.Without(champ)`), `Heartbeat`, `Op`, `Text`,
   `Binary(frame)`. `Frame` : `Op`, `Dispatch`, `Close`, `Quiet`.
 - **Message binaire** : `Frames.Binary` (`BinaryFrame`) envoie le texte d'une autre frame dans un
   message binaire (`IRawSocket.SendBinaryAsync`). Le journal écrit **le texte**, jamais un
@@ -735,7 +735,11 @@ vraie socket).
   `IDENTIFY` binaire est compté et espacé comme un autre. `Binary` refuse un `RESUME` et un
   `HEARTBEAT` à `SeqSpec.LastOf` : le plan ne contrôle pas leurs références dans l'enveloppe.
 - Un `IDENTIFY` ne lit le jeton que s'il l'envoie (ni `.With("token", …)` ni
-  `.Without("token")`) ; un `RESUME` le lit toujours, même avec `.With("token", …)`.
+  `.Without("token")`) ; un `RESUME` le lit toujours, même avec `.With("token", …)`, sauf
+  `.Without("token")`.
+- `ResumeFrame.Without("seq")` : le `seq` n'est ni envoyé ni résolu ; `GatewayScope` ne demande
+  alors pas que la connexion qu'il nomme ait été ouverte, et un `seq` jamais reçu ne retient pas
+  la frame (`GatewaySession.RenderFrame`).
 - Le plan compte comme `IDENTIFY` un `Frames.Op(2, …)`, comme la run.
 - `Abort()` coupe sans closing : la session reste reprenable. `CloseClient(code)` ferme du côté
   client ; 1000 comme 1001 terminent la session. Un `Capture` suivi du `Resume` qui l'utilise,
@@ -769,7 +773,7 @@ vraie socket).
   `mismatch`, qui nomme l'alternative du silence (`.Or("…", Frame.Op(9))`) si ce qui est arrivé la
   remplit. Pour observer plus longtemps qu'un intervalle de heartbeat, une étape `Wait` puis un
   `Quiet` court : l'outil ne bat pas pendant un échange, et la file garde ce qui est arrivé
-  pendant l'attente (UR-039 4.d et 4.e).
+  pendant l'attente.
 - `Collect` relève opcode et nom d'event, jamais un payload.
 - `Capture` lit la dernière frame comparée, jamais une frame `Dropped`
   (`RawAction.CaptureFromLast`) ; `FrameEvaluator.Check` ne lit pas non plus le payload d'une
@@ -1115,7 +1119,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-030 | aucun ; exige `Users:Second` (membre de `$G1`, non administrateur) et un bot avec `MODERATE_MEMBERS` et `CREATE_INSTANT_INVITE`, **sans `ADMINISTRATOR`**, au-dessus de `$Second` | aucun connu |
 | UR-048 | 8.g (permissions d'une commande posées à la main) ; exige `Guilds:G2` (guilde sans le bot) et `Users:OtherBot` | aucun connu dans une `$G1` sans commande ; avec des commandes de message, si 0.a est écartée par `--steps`, la limite de 15 arrive plus tôt (alternative de 5.x) |
 | UR-051 | 3 (limite de 200 créations par jour : jamais atteinte exprès) | aucun connu si `$G1` n'a aucune commande avant le run ; sinon, si 0.a est écartée par `--steps`, 4.b à 4.g lisent peut-être la commande d'un autre (ils lisent `[0]`) |
-| UR-039 (et cas d'UR-083, UR-095, UR-133, UR-136) | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | 4.e si A reçoit encore un op 9 après un transfert (alternative « late INVALID_SESSION, not resumable », observé le 2026-12-06, cause non établie) ; aucun autre connu |
+| UR-039 (et cas d'UR-083, UR-095, UR-133, UR-136) | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | 4.h ou 4.m si l'op 9 tardif d'une connexion dépossédée (environ 37 s après le transfert, observé, cause non établie, non modélisé) tombe dans leur échange (alternative « late INVALID_SESSION ») ; aucun autre connu |
 | UR-041 | aucun, hors geste passé ou expiré (5 gestes) | aucun connu ; 3.a : un relevé `NetCord` « threw … » avec `netcord.log` dit que NetCord n'a pas lu la réponse |
 | UR-033 | 4.list (les salons proposés par le client, `NotAutomated`) ; hors geste passé ou expiré (3 gestes) ; 3.global et 3.run si 3.dm n'est pas `match` | aucun connu ; `data.resolved` (les deux gestes à option `CHANNEL`) se lit au résumé ou au JSONL, sa clé étant un ID |
 | UR-042 | aucun, hors geste passé ou expiré (2 gestes) | aucun connu ; 4.a et 4.b sont la référence des routes de messages à laquelle comparer 1.a à 3.d |
@@ -1132,24 +1136,26 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-153 | 1.b (réponse avec ping : la garde des mentions la refuse, `NotAutomated`) ; 2.c si 2.b n'est pas `match` | aucun connu. 1.a envoie `allowed_mentions` inerte, donc `replied_user` faux : elle ne dit pas si l'auteur figure dans ses `mentions` quand la réponse notifie. Aucun geste, aucune connexion |
 | UR-163 | aucun ; exige `Guilds:G1`, `Users:Operator` et `Users:Second`, membres de `$G1` (0.a, 0.b) | aucun connu. Si 1 ne rend aucune mention, `2.0` arrête la run : elle ne tranche rien (le drapeau `SUPPRESS_NOTIFICATIONS` n'a jamais été observé) |
 
-UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009) ; ce qu'il faisait
-avant est l'alternative « (the fake before PAR-GW-06) ». Les étapes 4.d à 4.j, 7.c, 7.d, 12.c à
-12.j, 14 et 15 ajoutent des cas au point ; une relance les vise avec
-`--steps 1.d,1.e,4,7.a,7.c,7.d,12,14,15` (4 en entier, les sessions viennent de 4.a et 4.f ; 7.a
-avant 7.c et 7.d).
+UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009, aligné sur les runs
+des 2026-12-06 et 2026-12-27) ; ce qu'il faisait avant est l'alternative
+« (the fake before PAR-GW-06) » ou « (the fake before PAR-GW-08) ». Les étapes 4.f à 4.m, 7.c à
+7.e, 12.c à 12.j, 14 et 15 ajoutent des cas au point. Ce que le run du 2026-12-27 n'a pas tranché
+se relance avec `--steps 4,7.a,7.e` : 3 `IDENTIFY` (4.a, 4.f, 7.a).
 
-**Lire l'op 9 de 4.e.** L'outil bat pour A (connexion E) pendant 4.d, à 90 % de l'intervalle de
-`HELLO` (environ 37 s) : l'op 9 pourrait répondre à ce heartbeat. L'analyse compare son `seq` de
-journal et son heure (`at`) à ceux de l'op 1 `auto: true` de E avant de le dire non sollicité.
-4.f ne répond à UR-136 (1) que si 4.e a vu l'op 9 ; sans lui, elle dit seulement qu'une
-connexion dépossédée accepte un `IDENTIFY`.
+**Ordre de l'étape 4.** Les numéros ne suivent pas l'ordre : 4.a, 4.b, 4.c, 4.f, 4.g, 4.h, 4.m,
+4.j, 4.k, 4.i, 4.l. 4.j (jeton faux) passe avant 4.i pour que F soit encore liée à la session de
+B. Extrapolations du fake que l'étape vise : une connexion dépossédée accepte op 4, 8, 31 et 43
+sans effet (4.m) ; un `RESUME` refusé sur une connexion liée répond op 9 `d: false` sans close
+(4.j) et lui retire sa session (4.k attend 4003 sur un op 3) ; la session qu'une connexion laisse
+en reprenant une autre reste reprenable (4.l, celle de A que W tenait). 4.f ne répond à UR-136
+que pour un `IDENTIFY` sans op 9 préalable.
 
-**Dépendances.** 4.g à 4.i dépendent de la session que 4.f ouvre : si A ne l'obtient pas, elles
-sont `inconclusive`. 4.j dépend de 4.i : si 4.i transfère la session de B (F) vers W, F est
-dépossédée et 4.j ne teste plus une connexion liée. 7.d reprend la session de 7.c : si Discord la
-termine à 7.c (4007), 7.d répond op 9 et ne dit rien du `seq` négatif. 15 lit `large` sur le
-premier `GUILD_CREATE`, d'une guilde de 2 à 50 membres ; 15.b (300) ne prouve que l'acceptation
-ou le refus.
+**Dépendances.** 4.g, 4.h, 4.m et 4.l dépendent de la session que 4.f ouvre : si A ne l'obtient
+pas, elles sont `inconclusive`. 4.i suppose que W est lié (4.g). 7.d reprend la session de 7.c :
+si Discord la termine à 7.c (4007), 7.d répond op 9 et ne dit rien du `seq` négatif. 7.e envoie le
+`RESUME` sans `seq`, puis le même avec `seq` sur la même connexion : ce second échange est le
+contrôle, sans `RESUMED` le refus ne prouve rien. 15 lit `large` sur le premier `GUILD_CREATE`,
+d'une guilde de 2 à 50 membres ; 15.b (300) ne prouve que l'acceptation ou le refus.
 
 UR-089 est à moitié porté par UR-017 : la saisie du bot est son étape 4.0 (`run UR-017 --steps 0,4`, qui
 couvre aussi UR-141). Elle n'attend que `channel_id` et `user_id` ; la présence de `member`, que UR-089

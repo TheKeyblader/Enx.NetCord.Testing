@@ -126,7 +126,7 @@ internal static class GatewayScope
     private static IEnumerable<SeqSpec.LastSeq> Seqs(RawFrame frame) =>
         frame switch
         {
-            ResumeFrame { Seq: SeqSpec.LastSeq last } => [last],
+            ResumeFrame { Seq: SeqSpec.LastSeq last } resume when !resume.Omitted.Contains("seq") => [last],
             HeartbeatFrame { Seq: SeqSpec.LastSeq last } => [last],
             _ => [],
         };

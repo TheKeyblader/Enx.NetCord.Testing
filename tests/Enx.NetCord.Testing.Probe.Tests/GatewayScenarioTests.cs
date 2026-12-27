@@ -36,13 +36,13 @@ public sealed partial class GatewayScenarioTests
 
         Assert.Empty(plan.Requires);
         Assert.Empty(plan.Gateways);
-        Assert.Equal(39, plan.RawGateways.Count);
-        Assert.All(plan.Steps, step => Assert.Equal(step.Number == "4.d" ? StepTrigger.Wait : StepTrigger.Raw, step.Trigger));
+        Assert.Equal(41, plan.RawGateways.Count);
+        Assert.All(plan.Steps, step => Assert.Equal(StepTrigger.Raw, step.Trigger));
         var cost = CostAnalyzer.Analyze(plan);
         Assert.Equal(28, cost.Identify);
         Assert.True(cost.RequiresTypedConfirmation);
-        // 27 spacings, the two silences of 3 s and the 60 s during which the dispossessed connection stays open.
-        Assert.Equal((27 * 5.5) + 6 + 60, cost.Waits.TotalSeconds, 0.01);
+        // 27 spacings and the silence of 3 s of 4.c.
+        Assert.Equal((27 * 5.5) + 3, cost.Waits.TotalSeconds, 0.01);
         Assert.Contains(plan.DeclaredCosts, c => c.Describe().Contains("28", StringComparison.Ordinal));
     }
 
@@ -64,13 +64,14 @@ public sealed partial class GatewayScenarioTests
                 "4.a",
                 "4.b",
                 "4.c",
-                "4.d",
-                "4.e",
                 "4.f",
                 "4.g",
                 "4.h",
-                "4.i",
+                "4.m",
                 "4.j",
+                "4.k",
+                "4.i",
+                "4.l",
                 "5.a",
                 "5.b",
                 "6.a",
@@ -80,6 +81,7 @@ public sealed partial class GatewayScenarioTests
                 "7.b",
                 "7.c",
                 "7.d",
+                "7.e",
                 "8.a",
                 "8.b",
                 "9.a",
@@ -117,6 +119,7 @@ public sealed partial class GatewayScenarioTests
         );
         Assert.Contains("send IDENTIFY(no token, intents 1, no shard)", text, StringComparison.Ordinal);
         Assert.Contains("send RESUME(token bot, session {session7}, seq last s of M, seq := 1.5)", text, StringComparison.Ordinal);
+        Assert.Contains("send RESUME(token bot, session {session7}, no seq)", text, StringComparison.Ordinal);
         Assert.Contains("send binary HEARTBEAT(null)", text, StringComparison.Ordinal);
     }
 
