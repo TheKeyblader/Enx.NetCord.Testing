@@ -1,0 +1,138 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Enx.NetCord.Testing.Probe.Execution;
+using Enx.NetCord.Testing.Probe.Model;
+using Enx.NetCord.Testing.Probe.Plan;
+using Enx.NetCord.Testing.Probe.Rest;
+using Enx.NetCord.Testing.Probe.Scenarios;
+using NetCord.Gateway;
+
+namespace Enx.NetCord.Testing.Probe.Tests;
+
+/// <summary>
+/// The scenarios of MP-02B (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051): the plan of each, the run against a replica of a
+/// Discord that behaves like the fake (<see cref="PlanReplica"/>), and the guards of the destructive ones.
+/// </summary>
+public sealed partial class Mp02BScenarioTests
+{
+    public static TheoryData<string> Scenarios => ["UR-024"];
+
+    private static ProbePlan PlanOf(string id) => ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
+
+    private static ProbeRestResponse Error(int status, int code, string message) =>
+        Replies.Json(status, new JsonObject { ["code"] = code, ["message"] = message }.ToJsonString());
+
+    // The replica does not answer a series (a request repeated): the tests answer the ones of MP-02B themselves.
+    private static Func<ProbeRestRequest, ProbeRestResponse> Script(PlanReplica replica)
+    {
+        var created = 0;
+        return request =>
+        {
+            if (request.Step == "3.a" && !request.IsCleanup)
+            {
+                created++;
+                return created < 250
+                    ? Replies.Json(200, new JsonObject { ["id"] = (800000000000000000L + created).ToString() }.ToJsonString())
+                    : Error(400, 30005, "Maximum number of guild roles reached (250)");
+            }
+
+            return replica.Answer(request);
+        };
+    }
+
+    private static async Task<(ScenarioHarness Harness, RunOutcome Outcome)> RunAsync(
+        string id,
+        Action<PlanReplica>? configure = null,
+        IReadOnlyList<string>? steps = null
+    )
+    {
+        var configuration = Ids.ConfigurationWithOtherBot();
+        var replica = new PlanReplica(PlanOf(id), configuration);
+        configure?.Invoke(replica);
+        var harness = ScenarioHarness.Create(Script(replica), configuration);
+        var outcome = await harness.Runner.RunAsync(PlanOf(id), ScenarioHarness.Settings(steps), TestContext.Current.CancellationToken);
+        return (harness, outcome);
+    }
+
+    [Theory]
+    [MemberData(nameof(Scenarios))]
+    public void Catalog_HoldsTheScenario_AndItsPlanBuildsWithNoLiteralId(string id)
+    {
+        var plan = PlanOf(id);
+
+        Assert.Equal(id, plan.Id);
+        Assert.False(LongNumber().IsMatch(PlanRenderer.Render(plan)), $"{id} writes a literal ID");
+        Assert.NotEmpty(plan.Steps);
+        Assert.Equal(plan.Steps.Count, plan.Steps.Select(s => s.Number).Distinct().Count());
+        Assert.All(plan.Steps.Where(s => s.Trigger == StepTrigger.Rest), s => Assert.NotNull(s.Expectation));
+    }
+
+    [Theory]
+    [MemberData(nameof(Scenarios))]
+    public async Task RunAsync_AgainstADiscordThatRepliesWithTheMainExpectation_EveryRestStepMatchesAndEverythingIsCleanedUp(string id)
+    {
+        var plan = PlanOf(id);
+
+        var (harness, outcome) = await RunAsync(id);
+
+        Assert.True(outcome.Completed, outcome.AbortReason);
+        var verdicts = harness.Verdicts();
+        Assert.Equal(plan.Steps.Count, verdicts.Count);
+        foreach (var step in plan.Steps)
+        {
+            var expected = step.Trigger == StepTrigger.Rest ? "match" : "inconclusive";
+            Assert.True(verdicts[step.Number] == expected, $"{id} step {step.Number}: {verdicts[step.Number]} instead of {expected}");
+        }
+
+        Assert.Empty(outcome.CleanupFailures);
+        Assert.DoesNotContain(harness.Journal.Of("cleanup"), c => c["outcome"]!.GetValue<string>() == "failed");
+    }
+
+    // --- UR-024 -------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void Ur024_TheGatewayHandle_HasTheMemberIntent_AndTheFullGuildComesLast()
+    {
+        var plan = PlanOf("UR-024");
+
+        Assert.True(Assert.Single(plan.Gateways).Intents.HasFlag(GatewayIntents.GuildUsers));
+        Assert.Equal(["3.a", "3.b"], plan.Steps.TakeLast(2).Select(s => s.Number));
+        Assert.Contains(plan.DeclaredCosts, c => c is QuotaCost { Amount: >= 250 });
+        Assert.Contains(plan.DeclaredCosts, c => c is DestructiveCost);
+    }
+
+    [Fact]
+    public async Task Ur024_EveryRoleTheRunCreates_IsDeleted()
+    {
+        var (harness, outcome) = await RunAsync("UR-024");
+
+        var deleted = harness.Transport.Requests.Where(r => r.IsCleanup && r.Method == HttpMethod.Delete).Select(r => r.Path).ToHashSet();
+        // Three roles (a, b, c) and the 249 of the series.
+        Assert.Equal(252, deleted.Count);
+        Assert.All(deleted, path => Assert.StartsWith($"/guilds/{Ids.G1}/roles/", path, StringComparison.Ordinal));
+        Assert.DoesNotContain($"/guilds/{Ids.G1}/roles/{Ids.G1}", deleted);
+        Assert.Empty(outcome.CleanupFailures);
+    }
+
+    [Fact]
+    public async Task Ur024_WithoutTheLastSteps_NoRoleSeriesIsSent()
+    {
+        var steps = PlanOf("UR-024").Steps.Select(s => s.Number).Where(n => !n.StartsWith("3.", StringComparison.Ordinal)).ToList();
+
+        var (harness, _) = await RunAsync("UR-024", steps: steps);
+
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step is "3.a" or "3.b");
+    }
+
+    [Fact]
+    public async Task Ur024_ARoleLookedUpBeforeTheBody_IsANamedAlternative()
+    {
+        var (harness, _) = await RunAsync("UR-024", replica => replica.Overrides["6.b"] = Error(404, 10011, "Unknown Role"));
+
+        Assert.Equal("mismatch", harness.Verdicts()["6.b"]);
+        Assert.Equal("the role is looked up first", harness.AlternativeOf("6.b"));
+    }
+
+    [GeneratedRegex(@"\d{15,}")]
+    private static partial Regex LongNumber();
+}
