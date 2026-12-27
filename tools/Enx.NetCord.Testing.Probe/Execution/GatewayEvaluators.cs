@@ -39,11 +39,13 @@ internal static class DispatchEvaluator
     /// <param name="frames">The frames received since the step began, in order.</param>
     /// <param name="scope">The ids of the scope (empty: no scope).</param>
     /// <param name="resolve">Gives the ID of a reference, or <see langword="null"/>.</param>
+    /// <param name="show">What may be written of a payload: the values observed are read from what it returns.</param>
     public static GatewayEvaluation Evaluate(
         DispatchExpectation expectation,
         IReadOnlyList<CapturedFrame> frames,
         HashSet<string> scope,
-        Func<Ref, string?> resolve
+        Func<Ref, string?> resolve,
+        Func<JsonNode?, JsonNode?>? show = null
     )
     {
         var scoped = frames.Where(f => InScope(f, scope)).ToList();
@@ -53,7 +55,7 @@ internal static class DispatchEvaluator
         var expectedText = Text(expectation);
         var observed = new JsonObject { ["dispatches"] = new JsonArray([.. names.Select(n => (JsonNode?)JsonValue.Create(n))]) };
 
-        var (failures, evidence, observations) = Check(expectation, scoped, resolve);
+        var (failures, evidence, observations) = Check(expectation, scoped, resolve, show);
         if (failures.Count == 0)
         {
             return new GatewayEvaluation(Verdict.Match, null, null, expected, observed, expectedText, observedText, evidence, observations);
@@ -61,7 +63,7 @@ internal static class DispatchEvaluator
 
         foreach (var alternative in expectation.Alternatives)
         {
-            var (alternativeFailures, alternativeEvidence, alternativeObservations) = Check(alternative.Expectation, scoped, resolve);
+            var (alternativeFailures, alternativeEvidence, alternativeObservations) = Check(alternative.Expectation, scoped, resolve, show);
             if (alternativeFailures.Count == 0)
             {
                 return new GatewayEvaluation(
@@ -129,7 +131,8 @@ internal static class DispatchEvaluator
     private static (List<string> Failures, List<long> Evidence, List<(string, JsonNode?)> Observations) Check(
         DispatchExpectation expectation,
         List<CapturedFrame> scoped,
-        Func<Ref, string?> resolve
+        Func<Ref, string?> resolve,
+        Func<JsonNode?, JsonNode?>? show
     )
     {
         var failures = new List<string>();
@@ -161,13 +164,11 @@ internal static class DispatchEvaluator
             }
 
             evidence.Add(scoped[found].JournalSeq);
+            var data = show is null ? scoped[found].Frame.Data : show(scoped[found].Frame.Data);
             foreach (var path in matcher.ObservedPaths)
             {
                 observations.Add(
-                    (
-                        $"{matcher.Name}.{path}",
-                        JsonPath.TryGet(scoped[found].Frame.Data, path, out var value) ? value?.DeepClone() : JsonValue.Create("absent")
-                    )
+                    ($"{matcher.Name}.{path}", JsonPath.TryGet(data, path, out var value) ? value?.DeepClone() : JsonValue.Create("absent"))
                 );
             }
 
@@ -259,12 +260,17 @@ internal static class DispatchEvaluator
 internal static class FrameEvaluator
 {
     /// <summary>Evaluates the main expectation, then each named alternative, on the event that arrived.</summary>
-    public static GatewayEvaluation Evaluate(FrameExpectation expectation, RawEvent received, Func<Ref, string?> resolve)
+    public static GatewayEvaluation Evaluate(
+        FrameExpectation expectation,
+        RawEvent received,
+        Func<Ref, string?> resolve,
+        Func<JsonNode?, JsonNode?>? show = null
+    )
     {
         var observed = Observed(received);
         var observedText = ObservedText(received);
         var expected = new JsonObject { ["expected"] = expectation.Describe() };
-        var failures = Check(expectation, received, resolve);
+        var failures = Check(expectation, received, resolve, show);
         var evidence = new List<long> { received.JournalSeq };
         if (failures.Count == 0)
         {
@@ -273,7 +279,7 @@ internal static class FrameEvaluator
 
         foreach (var alternative in expectation.Alternatives)
         {
-            if (Check(alternative.Expectation, received, resolve).Count == 0)
+            if (Check(alternative.Expectation, received, resolve, show).Count == 0)
             {
                 return new GatewayEvaluation(
                     Verdict.Mismatch,
@@ -314,7 +320,12 @@ internal static class FrameEvaluator
         return text;
     }
 
-    private static List<string> Check(FrameExpectation expectation, RawEvent received, Func<Ref, string?> resolve)
+    private static List<string> Check(
+        FrameExpectation expectation,
+        RawEvent received,
+        Func<Ref, string?> resolve,
+        Func<JsonNode?, JsonNode?>? show
+    )
     {
         var failures = new List<string>();
         switch (received)
@@ -355,9 +366,10 @@ internal static class FrameEvaluator
                     break;
                 }
 
+                var shown = show?.Invoke(frame.Value.Root);
                 foreach (var condition in expectation.Conditions)
                 {
-                    if (ExpectationEvaluator.CheckBody(condition, frame.Value.Root, resolve) is { } failure)
+                    if (ExpectationEvaluator.CheckBody(condition, frame.Value.Root, resolve, shown) is { } failure)
                     {
                         failures.Add(failure);
                     }

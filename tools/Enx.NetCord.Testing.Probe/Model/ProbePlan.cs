@@ -112,7 +112,8 @@ internal sealed record ProbeStep(
     HumanSpec? Human = null,
     SecretRef? WaitSince = null,
     NetCordCall? NetCord = null,
-    IReadOnlyList<Ref>? Needs = null
+    IReadOnlyList<Ref>? Needs = null,
+    StepUndos? Undos = null
 );
 
 /// <summary>A resource the run creates before step 1, and how it is removed.</summary>
@@ -148,9 +149,13 @@ internal sealed record ProbePlan(
     IReadOnlyList<ProbeStep> Steps,
     IReadOnlyList<GatewayHandle>? DeclaredGateways = null,
     IReadOnlyList<RawGatewayHandle>? DeclaredRawGateways = null,
-    IReadOnlyList<string>? DeclaredGuildsWithoutBot = null
+    IReadOnlyList<string>? DeclaredGuildsWithoutBot = null,
+    IReadOnlyList<ManualUndo>? DeclaredUndos = null
 )
 {
+    /// <summary>What the scenario says is to be undone by hand, in the order of the list: the first ones on top.</summary>
+    public IReadOnlyList<ManualUndo> Undos => [.. (DeclaredUndos ?? []).OrderByDescending(u => u.First).ThenBy(u => u.Number)];
+
     /// <summary>The configured guilds (<c>Guilds:G2</c>) the bot must not be a member of when the run starts.</summary>
     public IReadOnlyList<string> GuildsWithoutBot => DeclaredGuildsWithoutBot ?? [];
 

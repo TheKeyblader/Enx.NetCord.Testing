@@ -35,11 +35,16 @@ internal static partial class BodySanitizer
             ResponseHeaders.Contains(name) || name.StartsWith("X-RateLimit-", StringComparison.OrdinalIgnoreCase)
         );
 
+    // A repeated name would throw far from here, when the object is first read.
+    private static readonly JsonDocumentOptions Strict = new() { AllowDuplicateProperties = false };
+
     /// <summary>
     /// The body as a journal value: parsed JSON when it is JSON, else the text; images in base64 replaced by their type
-    /// and size; a body over 256 KiB truncated.
+    /// and size; a body over 256 KiB truncated. With <paramref name="thirdParties"/>, which every journal of a run has, the
+    /// head of a truncated body is cut from the filtered JSON, and what starts like JSON but cannot be read is not written
+    /// at all: nothing says whom it names. A body short enough to be kept whole is filtered by the journal.
     /// </summary>
-    public static JsonNode? Body(string? text, Redactor? redactor = null)
+    public static JsonNode? Body(string? text, Redactor? redactor = null, ThirdPartyFilter? thirdParties = null)
     {
         if (string.IsNullOrEmpty(text))
         {
@@ -52,27 +57,42 @@ internal static partial class BodySanitizer
             text = redactor.Sweep(text);
         }
 
-        if (text.Length > MaxBodyBytes)
+        var truncated = text.Length > MaxBodyBytes;
+        if (truncated && thirdParties is null)
         {
-            return new JsonObject
-            {
-                ["truncated"] = true,
-                ["length"] = text.Length,
-                ["head"] = Head(text),
-            };
+            return Truncated(text.Length, Head(text));
         }
 
+        JsonNode? node;
         try
         {
-            var node = JsonNode.Parse(text);
-            Replace(node);
-            return node;
+            node = JsonNode.Parse(text, documentOptions: Strict);
         }
         catch (JsonException)
         {
-            return JsonValue.Create(text);
+            var looksLikeJson = text.AsSpan().TrimStart(" \t\r\n\uFEFF") is ['{', ..] or ['[', ..];
+            return thirdParties is not null && looksLikeJson ? new JsonObject { ["dropped"] = "unreadable", ["length"] = text.Length }
+                : truncated ? Truncated(text.Length, Head(text))
+                : JsonValue.Create(text);
         }
+
+        Replace(node);
+        if (!truncated)
+        {
+            return node;
+        }
+
+        var filtered = thirdParties!.Filter(node)?.ToJsonString() ?? "null";
+        return Truncated(text.Length, filtered.Length > 1024 ? Head(filtered) : filtered);
     }
+
+    private static JsonObject Truncated(int length, string head) =>
+        new()
+        {
+            ["truncated"] = true,
+            ["length"] = length,
+            ["head"] = head,
+        };
 
     /// <summary>
     /// The first 1024 characters of a truncated body, cut before the outermost nested object left open: half of a user object

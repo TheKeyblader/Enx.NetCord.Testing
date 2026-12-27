@@ -153,13 +153,15 @@ public sealed class SummaryTests
     }
 
     [Fact]
-    public async Task Build_RecipientsWithAFullProfile_AreReducedToTheirAlias_AndTheJournalKeepsThem()
+    public async Task Build_RecipientsWithAFullProfile_AreReducedToTheirAlias_AndTheJournalKeepsTheConfiguredOne()
     {
         var journal = await RunAsync(DmWithProfiles, "4");
         var aliases = JsonNode.Parse(journal.Text.Split('\n').First(l => l.Contains("\"run.start\"", StringComparison.Ordinal)))![
             "aliases"
         ]!;
         Assert.Contains(OperatorName, journal.Text);
+        Assert.DoesNotContain("stranger_login_yy", journal.Text);
+        Assert.DoesNotContain(StrangerId, journal.Text);
 
         var summary = SummaryWriter.Build(journal.Text.Split('\n'));
 
@@ -192,7 +194,7 @@ public sealed class SummaryTests
         // The two bodies stay comparable: id, type, the recipients as aliases, no name.
         Assert.Contains("\"type\":1", summary);
         Assert.Contains("\"recipients\":[\"$Operator\"]", summary);
-        Assert.Contains("\"recipients\":[\"$Operator\",\"{user#1}\"]", summary);
+        Assert.Contains("\"recipients\":[\"$Operator\",{\"dropped\":\"third-party\",\"ref\":\"third-party#1\"}]", summary);
         Assert.Contains("{dm}", summary);
         Assert.DoesNotContain("\"name\"", summary);
     }
@@ -205,8 +207,9 @@ public sealed class SummaryTests
         var summary = SummaryWriter.Build(journal.Text.Split('\n'));
 
         Assert.Contains("$Operator", summary);
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(summary, @"\{user#1\}"));
-        Assert.DoesNotContain("{user#2}", summary);
+        Assert.Contains("third-party#1", summary);
+        Assert.DoesNotContain("third-party#2", summary);
+        Assert.DoesNotContain("{user#", summary);
     }
 
     [Fact]
@@ -352,9 +355,11 @@ public sealed class SummaryTests
     {
         var journal = await RunAsync(DmWithProfiles, "4");
         var lines = journal.Text.Split('\n');
+        // A journal written before MP-01T still holds the profile of the stranger.
+        var profile = $$"""{"seq":97,"kind":"rest","step":"4.b","response_body":{{FullProfile(StrangerId, "stranger_login_yy")}}}""";
         var note = $$"""{"seq":98,"kind":"observation","step":"4.b","name":"requested","value":"user_id {{StrangerId}} asked"}""";
 
-        var summary = SummaryWriter.Build([.. lines, note]);
+        var summary = SummaryWriter.Build([.. lines, profile, note]);
 
         Assert.Contains("user_id {user#1} asked", summary);
         Assert.DoesNotContain(StrangerId, summary);

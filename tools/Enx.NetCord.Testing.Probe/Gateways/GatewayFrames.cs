@@ -351,7 +351,7 @@ internal sealed class GatewayFramePrivacy(ProbeConfiguration configuration)
     }
 
     /// <summary>True for a field that holds the ID (or the IDs) of an account: <see cref="AccountIdFields"/> and anything ending in <c>user_id</c> or <c>user_ids</c>.</summary>
-    private static bool IsAccountIdField(string key) =>
+    internal static bool IsAccountIdField(string key) =>
         AccountIdFields.Contains(key)
         || key.EndsWith("user_id", StringComparison.Ordinal)
         || key.EndsWith("user_ids", StringComparison.Ordinal);
@@ -457,7 +457,9 @@ internal static class GatewayJournal
         }
         else
         {
-            fields["payload"] = frame.Root is null ? JsonValue.Create(frame.Text) : BodySanitizer.Body(frame.Text);
+            fields["payload"] = frame.Root is null
+                ? JsonValue.Create(frame.Text)
+                : BodySanitizer.Body(frame.Text, thirdParties: journal.ThirdParties);
         }
 
         if (filtered is not null)

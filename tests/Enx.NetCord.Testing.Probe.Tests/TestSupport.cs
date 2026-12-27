@@ -65,13 +65,16 @@ internal sealed class MemoryJournal
 {
     private readonly ConcurrentText _writer = new() { NewLine = "\n" };
 
-    public MemoryJournal(Redactor? redactor = null, TimeProvider? time = null)
+    public MemoryJournal(Redactor? redactor = null, TimeProvider? time = null, ProbeConfiguration? configuration = null)
     {
         Redactor = redactor ?? new Redactor();
+        var thirdParties = new ThirdPartyFilter(configuration ?? Ids.Configuration());
+        thirdParties.Trust(Ids.Bot);
         Writer = new JournalWriter(
             _writer,
             Redactor,
-            time ?? new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 10, 15, 0, TimeSpan.Zero))
+            time ?? new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 10, 15, 0, TimeSpan.Zero)),
+            thirdParties
         );
     }
 

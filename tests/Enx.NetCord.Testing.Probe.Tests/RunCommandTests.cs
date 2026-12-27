@@ -128,8 +128,13 @@ public sealed class RunCommandTests
                 .Observe("display name", "global_name")
                 .Observe("verified", "verified")
         );
-        const string body =
-            """{"avatar":"a_0123456789abcdef","discriminator":"4821","global_name":"Zz Display","email":"zz@example.org","verified":true,"user":{"username":"zz_login"}}""";
+        // A configured account: the journal keeps it (a third party's would not be written at all).
+        var body =
+            """{"avatar":"a_0123456789abcdef","discriminator":"4821","global_name":"Zz Display","email":"zz@example.org","verified":true,"user":{"id":"OPERATOR","username":"zz_login"}}""".Replace(
+                "OPERATOR",
+                Ids.Operator,
+                StringComparison.Ordinal
+            );
         var (services, console, _, _) = Create(
             directory.Path,
             request => request.Path == "/users/@me/profile-probe" ? Replies.Json(200, body) : Preflight(request),

@@ -38,6 +38,8 @@ internal sealed class Ur081ExpressionEvents : IProbeScenario
             "the procedure replays UR-078 and UR-080: the events are read on one creation, one change and one deletion; the windows cannot count them, so a second event of the same change shows in the journal only"
         );
         scenario.Deviation("7: a human uploads the sticker in the client, the tool cannot create one (see UR-080)");
+        scenario.Deviation("7.e is added: only an unknown sticker takes its deletion off the list of what to undo by hand");
+        var uploaded = scenario.UndoByHand("delete the sticker probe-ur081 from $G1 (Server Settings > Stickers)");
         scenario.Deviation("4: it says something of the emoji only if 2 matched: without the emoji, no event is expected anyway");
         scenario.Deviation(
             "2, 3 and 7.a check element [0] of the list only, and $G1 may hold other emojis or stickers: find the one of the run (probe_ur081_…, probe-ur081) in the observations \"emojis\" and \"stickers of the event\", or in the frame of the journal when an alternative matched; 7.b reads element [0] too"
@@ -121,6 +123,7 @@ internal sealed class Ur081ExpressionEvents : IProbeScenario
                 $"in the server settings of the test guild ($G1), upload a sticker named probe-ur081 (any small PNG), with no description",
                 HumanCompletion.Event(Event(Stickers, g1)).On(bot)
             )
+            .Leaves(uploaded)
             .Capture("stickers[0].id", out var sticker)
             .Observe("stickers of the event", "stickers")
             .ExpectDispatches(bot, w =>
@@ -154,6 +157,12 @@ internal sealed class Ur081ExpressionEvents : IProbeScenario
                 HumanCompletion.Event(Event(Stickers, g1)).On(bot)
             )
             .Observe("stickers of the event", "stickers");
+
+        scenario
+            .Step("7.e", "get the sticker again: it is deleted")
+            .Rest(HttpMethod.Get, $"/guilds/{g1}/stickers/{sticker}")
+            .Expect(Expect.Status(404).Code(10060).Or("the sticker is still there", Expect.Status(200)))
+            .Undoes(uploaded);
 
         scenario
             .Step("8", "delete the emoji")

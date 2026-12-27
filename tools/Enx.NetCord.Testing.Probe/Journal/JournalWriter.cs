@@ -9,16 +9,23 @@ internal interface IJournal
 {
     /// <summary>Appends an entry and returns its <c>seq</c>.</summary>
     long Write(string kind, string? step, JsonObject? fields = null);
+
+    /// <summary>
+    /// What keeps third parties out of this journal. Whoever writes a value it cut or quoted out of its object filters it with
+    /// this first: the journal can only recognize an account by the shape around it.
+    /// </summary>
+    ThirdPartyFilter? ThirdParties => null;
 }
 
 /// <summary>A token still showed after the sweep: the run must stop.</summary>
 internal sealed class RedactionFailureException(string message) : Exception(message);
 
 /// <summary>
-/// Writes the JSONL journal: one entry per line, flushed at once, by a single writer. Every line goes through the
-/// sweep and the fuse of the <see cref="Redactor"/> before it reaches the disk.
+/// Writes the JSONL journal: one entry per line, flushed at once, by a single writer. Every entry goes through the
+/// <see cref="ThirdPartyFilter"/>, then every line through the sweep and the fuse of the <see cref="Redactor"/>, before it
+/// reaches the disk.
 /// </summary>
-internal sealed class JournalWriter(TextWriter output, Redactor redactor, TimeProvider time) : IJournal
+internal sealed class JournalWriter(TextWriter output, Redactor redactor, TimeProvider time, ThirdPartyFilter thirdParties) : IJournal
 {
     private static readonly JsonSerializerOptions LineOptions = new()
     {
@@ -30,10 +37,22 @@ internal sealed class JournalWriter(TextWriter output, Redactor redactor, TimePr
     private long _seq;
 
     /// <inheritdoc />
+    public ThirdPartyFilter ThirdParties => thirdParties;
+
+    /// <inheritdoc />
     public long Write(string kind, string? step, JsonObject? fields = null)
     {
         lock (_lock)
         {
+            if (fields is not null)
+            {
+                fields = (JsonObject)thirdParties.Filter(fields, out var removed)!;
+                if (removed > 0)
+                {
+                    fields["third_party"] = removed;
+                }
+            }
+
             var seq = ++_seq;
             var entry = new JsonObject
             {
@@ -85,10 +104,16 @@ internal sealed class JournalWriter(TextWriter output, Redactor redactor, TimePr
     }
 }
 
-/// <summary>Holds entries until a journal exists (the pre-flight requests run before the run is accepted).</summary>
-internal sealed class BufferedJournal : IJournal
+/// <summary>
+/// Holds entries until a journal exists (the pre-flight requests run before the run is accepted). The journal they are
+/// replayed into filters them; <paramref name="thirdParties"/> serves a body that has to be cut before that.
+/// </summary>
+internal sealed class BufferedJournal(ThirdPartyFilter? thirdParties = null) : IJournal
 {
     private readonly List<(string Kind, string? Step, JsonObject? Fields)> _entries = new();
+
+    /// <inheritdoc />
+    public ThirdPartyFilter? ThirdParties => thirdParties;
 
     /// <inheritdoc />
     public long Write(string kind, string? step, JsonObject? fields = null)

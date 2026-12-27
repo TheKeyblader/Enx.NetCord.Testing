@@ -24,6 +24,9 @@ internal sealed record CostSummary(
     /// <summary>The messages sent with real mentions and who they mention, or <see langword="null"/>.</summary>
     public string? RealMentions { get; init; }
 
+    /// <summary>What the run may leave for the user to undo, in the order of the list.</summary>
+    public IReadOnlyList<ManualUndo> Undos { get; init; } = [];
+
     /// <summary>The estimated duration: half a second per request (pacing and latency), plus the waits.</summary>
     public TimeSpan EstimatedDuration => TimeSpan.FromSeconds(Requests * 0.5) + Waits;
 
@@ -42,6 +45,12 @@ internal sealed record CostSummary(
         if (RealMentions is { } mentions)
         {
             notable.Add(mentions);
+        }
+
+        if (Undos.Count > 0)
+        {
+            var listed = Undos.Select((undo, index) => $"({(index + 1).ToString(CultureInfo.InvariantCulture)}) {undo.Gesture}");
+            notable.Add($"TO UNDO BY HAND, listed again when the run stops: {string.Join(", ", listed)}");
         }
 
         if (Gestures > 0)
@@ -126,6 +135,7 @@ internal static class CostAnalyzer
         return new CostSummary(requests, waits + spacing, identify, gestures, effects, plan.DeclaredCosts)
         {
             RealMentions = RealMentions(plan),
+            Undos = plan.Undos,
         };
     }
 

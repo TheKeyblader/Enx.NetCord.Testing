@@ -201,7 +201,7 @@ internal sealed class GatewaySession
         var elapsed = _runtime.Time.GetElapsedTime(started);
         var closes = connected.Capture.ClosesSince(mark.Value);
 
-        var result = DispatchEvaluator.Evaluate(spec.Expectation, frames, scope, reference => state.TryResolve(reference));
+        var result = DispatchEvaluator.Evaluate(spec.Expectation, frames, scope, reference => state.TryResolve(reference), Shown);
         var verdict = result.Verdict;
         var reason = result.Reason;
         if (verdict == Verdict.Mismatch && closes.Count > 0 && result.Alternative is null)
@@ -719,7 +719,9 @@ internal sealed class GatewaySession
         if (expectation.Kind == FrameKind.Quiet)
         {
             // Something arrived: it is a mismatch whatever it is, and a named alternative of the silence may say what it is.
-            var broken = received is null ? null : FrameEvaluator.Evaluate(expectation, received, reference => state.TryResolve(reference));
+            var broken = received is null
+                ? null
+                : FrameEvaluator.Evaluate(expectation, received, reference => state.TryResolve(reference), Shown);
             var why =
                 broken is null ? null
                 : broken.Alternative is null ? $"{DescribeEvent(received!)} arrived within {GatewayRuntime.Seconds(wait)} s"
@@ -766,7 +768,7 @@ internal sealed class GatewaySession
             return last;
         }
 
-        var result = FrameEvaluator.Evaluate(expectation, received, reference => state.TryResolve(reference));
+        var result = FrameEvaluator.Evaluate(expectation, received, reference => state.TryResolve(reference), Shown);
         WriteExpectation(
             step,
             expectation,
@@ -877,6 +879,9 @@ internal sealed class GatewaySession
         );
         verdicts.Add(Verdict.Observed);
     }
+
+    // What may be written of a payload: a value quoted out of its object is read from this, never from the frame itself.
+    private JsonNode? Shown(JsonNode? payload) => _journal.ThirdParties is { } thirdParties ? thirdParties.Filter(payload) : payload;
 
     private string RenderFrame(RawFrame frame, RunState state)
     {

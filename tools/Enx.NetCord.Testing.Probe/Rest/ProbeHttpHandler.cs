@@ -453,10 +453,10 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
             ["path"] = info.Path,
             ["query"] = query,
             ["request_headers"] = BodySanitizer.RequestHeaderObject(requestHeaders),
-            ["request_body"] = info.Files.Count > 0 ? MultipartBody(info.Files, bodyText) : BodySanitizer.Body(bodyText, runtime.Redactor),
+            ["request_body"] = info.Files.Count > 0 ? MultipartBody(info.Files, bodyText) : Sanitized(bodyText),
             ["status"] = status,
             ["response_headers"] = BodySanitizer.ResponseHeaderObject(headers),
-            ["response_body"] = BodySanitizer.Body(text, runtime.Redactor),
+            ["response_body"] = Sanitized(text),
             ["elapsed_ms"] = elapsedMs,
         };
         if (sinceInteraction is { } since)
@@ -485,8 +485,10 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
             );
         }
 
-        return new JsonObject { ["payload_json"] = BodySanitizer.Body(payload, runtime.Redactor), ["files"] = parts };
+        return new JsonObject { ["payload_json"] = Sanitized(payload), ["files"] = parts };
     }
+
+    private JsonNode? Sanitized(string? body) => BodySanitizer.Body(body, runtime.Redactor, runtime.Journal.ThirdParties);
 
     /// <summary>Registers webhook tokens found in a response (<c>token</c>, <c>url</c>) before the entry is written.</summary>
     private void RegisterSecrets(string text)

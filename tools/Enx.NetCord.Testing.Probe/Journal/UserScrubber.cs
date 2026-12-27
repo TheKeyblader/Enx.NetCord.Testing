@@ -14,7 +14,8 @@ namespace Enx.NetCord.Testing.Probe.Journal;
 /// <c>roles</c>, as in <c>resolved.members</c> or <c>MESSAGE_CREATE.member</c>) becomes <c>{member of $alias}</c> when its key or a
 /// neighbouring <c>author</c>/<c>user</c>/<c>user_id</c> says whose it is, <c>{member#n}</c> otherwise; a member that keeps its
 /// <c>user</c> loses its <c>nick</c>, <c>avatar</c>, <c>banner</c> and <c>avatar_decoration_data</c>. The JSONL journal keeps the
-/// full objects: this class is applied only to the copies made for reading.
+/// full objects of the accounts the configuration names (third parties are left out before, <see cref="ThirdPartyFilter"/>):
+/// this class is applied only to the copies made for reading.
 /// </summary>
 /// <remarks>
 /// The alias alone is preferred to a reduced object: the profile fields (<c>username</c>, <c>global_name</c>, <c>avatar</c>,

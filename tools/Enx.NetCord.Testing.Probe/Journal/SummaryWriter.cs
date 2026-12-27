@@ -16,24 +16,10 @@ internal static partial class SummaryWriter
     /// <summary>Builds the summary of a journal given as its lines.</summary>
     public static string Build(IEnumerable<string> lines)
     {
-        var entries = new List<JsonObject>();
-        foreach (var line in lines.Where(l => !string.IsNullOrWhiteSpace(l)))
-        {
-            try
-            {
-                if (JsonNode.Parse(line) is JsonObject obj)
-                {
-                    entries.Add(obj);
-                }
-            }
-            catch (JsonException)
-            {
-                // A damaged line is skipped: the journal is still readable.
-            }
-        }
+        var entries = Parse(lines);
 
         // Aliases first, from the entries as written; then the accounts' personal data is removed from a copy of each entry
-        // (the JSONL file keeps the full objects). The summary is made to be pasted in a conversation.
+        // (the JSONL file keeps the objects of the accounts of the run). The summary is made to be pasted in a conversation.
         var aliases = Aliases(entries);
         var scrubber = new UserScrubber(aliases);
         entries = [.. entries.Select(e => scrubber.Scrub(MaskObservation(e.DeepClone().AsObject())) as JsonObject ?? new JsonObject())];
@@ -46,6 +32,28 @@ internal static partial class SummaryWriter
 
         var text = Compose(entries);
         return Alias(text, aliases);
+    }
+
+    /// <summary>The entries of a journal; a damaged line is skipped, the journal is still readable.</summary>
+    public static List<JsonObject> Parse(IEnumerable<string> lines)
+    {
+        var entries = new List<JsonObject>();
+        foreach (var line in lines.Where(l => !string.IsNullOrWhiteSpace(l)))
+        {
+            try
+            {
+                if (JsonNode.Parse(line) is JsonObject obj)
+                {
+                    entries.Add(obj);
+                }
+            }
+            catch (JsonException)
+            {
+                // Skipped.
+            }
+        }
+
+        return entries;
     }
 
     /// <summary>An observation carries its path beside a bare value, which the text scrubbing cannot connect: done here.</summary>
@@ -87,6 +95,7 @@ internal static partial class SummaryWriter
         );
         builder.AppendLine();
 
+        AppendUndos(builder, entries);
         AppendTable(builder, entries);
         AppendGaps(builder, entries);
         AppendObservations(builder, entries);
@@ -94,6 +103,27 @@ internal static partial class SummaryWriter
         AppendUnreadable(builder, entries);
         AppendCleanup(builder, entries, end);
         return builder.ToString();
+    }
+
+    // Above the results: the summary of a run that stopped early is read for this first.
+    private static void AppendUndos(StringBuilder builder, List<JsonObject> entries)
+    {
+        var undos = UndoList.Read(entries);
+        if (undos.Count == 0)
+        {
+            return;
+        }
+
+        builder.AppendLine($"## {UndoList.Title}");
+        builder.AppendLine();
+        builder.AppendLine("Asked or prepared for this run, and not confirmed undone.");
+        builder.AppendLine();
+        foreach (var undo in undos)
+        {
+            builder.AppendLine(undo.First ? $"- [ ] **FIRST: {undo.Gesture}**" : $"- [ ] {undo.Gesture}");
+        }
+
+        builder.AppendLine();
     }
 
     private static void AppendTable(StringBuilder builder, List<JsonObject> entries)
@@ -205,6 +235,15 @@ internal static partial class SummaryWriter
                 {
                     counts.Add((step, $"{type}.{list}", int.TryParse(count?.ToString(), out var number) ? number : 0));
                 }
+            }
+        }
+
+        // And what the journal itself replaced in an entry: objects and references of accounts the configuration does not name.
+        foreach (var entry in entries)
+        {
+            if (int.TryParse(Str(entry, "third_party"), out var number))
+            {
+                counts.Add((Str(entry, "step") ?? "?", $"{Str(entry, "t") ?? Str(entry, "route") ?? Kind(entry)} objects", number));
             }
         }
 

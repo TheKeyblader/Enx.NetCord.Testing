@@ -63,7 +63,7 @@ internal static class RunCommand
             throw new ProbeRefusalException($"the configuration lacks {string.Join(", ", missing)}; `configure` asks for them");
         }
 
-        var buffered = new BufferedJournal();
+        var buffered = new BufferedJournal(new ThirdPartyFilter(session.Configuration));
         session.Runtime.Journal = buffered;
         PreflightResult bot;
         List<(string Alias, string Name)> names;
@@ -144,13 +144,15 @@ internal static class RunCommand
     {
         var now = services.Time.GetUtcNow();
         var path = Path.Combine(directory, LogLocator.BaseName(plan.Id, now) + ".jsonl");
-        RunOutcome outcome;
+        RunOutcome? outcome = null;
         try
         {
             Directory.CreateDirectory(directory);
             await using (var file = new StreamWriter(path, append: false, new UTF8Encoding(false)))
             {
-                var journal = new JournalWriter(file, session.Runtime.Redactor, services.Time);
+                var thirdParties = new ThirdPartyFilter(session.Configuration);
+                thirdParties.Trust(bot.BotId);
+                var journal = new JournalWriter(file, session.Runtime.Redactor, services.Time, thirdParties);
                 session.Runtime.Journal = journal;
                 GatewaySession? gateway = null;
                 if (limits is not null && session.Gateway is { } transports)
@@ -186,7 +188,8 @@ internal static class RunCommand
                     Progress,
                     gateway,
                     services.Console,
-                    session.NetCordRest
+                    session.NetCordRest,
+                    say
                 );
                 var settings = new RunSettings(
                     now.UtcDateTime.ToString("HHmmss", CultureInfo.InvariantCulture),
@@ -210,14 +213,29 @@ internal static class RunCommand
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            throw new ProbeRefusalException($"cannot write the journal under '{directory}': {exception.Message}");
+            if (outcome is null)
+            {
+                throw new ProbeRefusalException($"cannot write the journal under '{directory}': {exception.Message}");
+            }
+
+            // The run is over: what it leaves to do is still to be said, and no other scenario starts.
+            var reason = $"the journal could not be closed: {exception.Message}";
+            outcome = outcome with { Completed = false, AbortReason = outcome.AbortReason is { } first ? $"{first}; {reason}" : reason };
         }
 
-        var markdown = Path.ChangeExtension(path, ".md");
-        File.WriteAllText(markdown, SummaryWriter.Build(File.ReadLines(path)));
-        say($"{plan.Id}: {string.Join(", ", outcome.Counts.Select(c => $"{c.Key} {c.Value}"))}");
+        say($"{plan.Id}: {string.Join(", ", outcome!.Counts.Select(c => $"{c.Key} {c.Value}"))}");
         say($"journal: {path}");
-        say($"summary: {markdown}");
+        var markdown = Path.ChangeExtension(path, ".md");
+        try
+        {
+            File.WriteAllText(markdown, SummaryWriter.Build(File.ReadLines(path)));
+            say($"summary: {markdown}");
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            say($"the summary could not be written ({exception.GetType().Name}): run report on the journal");
+        }
+
         foreach (var failure in outcome.CleanupFailures)
         {
             say($"CLEANUP FAILED: {failure}");
@@ -226,6 +244,17 @@ internal static class RunCommand
         if (outcome.AbortReason is not null)
         {
             say($"stopped: {outcome.AbortReason}");
+        }
+
+        // Last on screen: what the runner showed when the run stopped, less what the cleanup undid since.
+        foreach (var line in UndoList.Lines(outcome.Undos))
+        {
+            say(line);
+        }
+
+        if (outcome.Undos.Count == 0 && outcome.UndosAtStop.Count > 0)
+        {
+            say("Nothing is left to undo by hand: the cleanup undid what was listed above.");
         }
 
         return outcome;

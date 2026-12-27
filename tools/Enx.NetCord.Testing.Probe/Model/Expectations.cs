@@ -29,6 +29,18 @@ internal abstract record JsonExpectation
     /// <summary>The value is the string of this reference.</summary>
     internal sealed record IsReference(Ref Reference) : JsonExpectation;
 
+    /// <summary>The value is a list of roles, and the role of this ID is in it without any of these permission bits.</summary>
+    internal sealed record RoleWithout(Ref Role, ulong Permissions) : JsonExpectation;
+
+    /// <summary>The reference the expectation reads, or <see langword="null"/>: the plan checks that something defines it.</summary>
+    public Ref? Referenced =>
+        this switch
+        {
+            IsReference reference => reference.Reference,
+            RoleWithout role => role.Role,
+            _ => null,
+        };
+
     /// <summary>A short text for the plan.</summary>
     public string Describe() =>
         this switch
@@ -41,6 +53,7 @@ internal abstract record JsonExpectation
             AbsentValue => "absent",
             AbsentOrNullValue => "absent or null",
             IsReference reference => reference.Reference.Label,
+            RoleWithout role => $"the role {role.Role.Label} without the permission bits {role.Permissions}",
             _ => "?",
         };
 }
@@ -59,6 +72,9 @@ internal static class Json
 
     /// <summary>The value is the ID of a reference.</summary>
     public static JsonExpectation Is(Ref reference) => new JsonExpectation.IsReference(reference);
+
+    /// <summary>In a list of roles, the role of <paramref name="role"/> holds none of <paramref name="permissions"/>.</summary>
+    public static JsonExpectation RoleWithout(Ref role, ulong permissions) => new JsonExpectation.RoleWithout(role, permissions);
 
     /// <summary>The value is JSON <c>null</c>.</summary>
     public static JsonExpectation Null { get; } = new JsonExpectation.Null();

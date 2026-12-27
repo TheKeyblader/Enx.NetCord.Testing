@@ -30,14 +30,24 @@ internal static class ExpectationEvaluator
     /// <param name="expectation">The expectation.</param>
     /// <param name="response">The response; it must be a real one (<see cref="RestFailure.None"/>).</param>
     /// <param name="resolve">Gives the ID of a reference, or <see langword="null"/> when it is unknown.</param>
-    public static EvaluationResult Evaluate(RestExpectation expectation, ProbeRestResponse response, Func<Ref, string?> resolve)
+    /// <param name="show">
+    /// What may be written of the body (the journal's <see cref="Journal.ThirdPartyFilter"/>): the verdict is judged on what
+    /// Discord answered, every value quoted is read from what this returns.
+    /// </param>
+    public static EvaluationResult Evaluate(
+        RestExpectation expectation,
+        ProbeRestResponse response,
+        Func<Ref, string?> resolve,
+        Func<JsonNode?, JsonNode?>? show = null
+    )
     {
-        var observed = Observe(response, expectation);
+        var shown = show is null ? response : response with { Json = show(response.Json) };
+        var observed = Observe(shown, expectation);
         var expected = Describe(expectation, resolve);
         var expectedText = Text(expectation);
-        var observedText = ObservedText(response, expectation);
+        var observedText = ObservedText(shown, expectation);
 
-        var failures = Check(expectation, response, resolve);
+        var failures = Check(expectation, response, resolve, shown.Json);
         if (failures.Count == 0)
         {
             return new EvaluationResult(Verdict.Match, null, null, expected, observed, expectedText, observedText);
@@ -45,7 +55,7 @@ internal static class ExpectationEvaluator
 
         foreach (var alternative in expectation.Alternatives)
         {
-            if (Check(alternative.Expectation, response, resolve).Count == 0)
+            if (Check(alternative.Expectation, response, resolve, shown.Json).Count == 0)
             {
                 return new EvaluationResult(
                     Verdict.Mismatch,
@@ -62,7 +72,7 @@ internal static class ExpectationEvaluator
         return new EvaluationResult(Verdict.Mismatch, null, string.Join("; ", failures), expected, observed, expectedText, observedText);
     }
 
-    private static List<string> Check(RestExpectation expectation, ProbeRestResponse response, Func<Ref, string?> resolve)
+    private static List<string> Check(RestExpectation expectation, ProbeRestResponse response, Func<Ref, string?> resolve, JsonNode? shown)
     {
         var failures = new List<string>();
         if (response.Status != expectation.Status)
@@ -107,7 +117,7 @@ internal static class ExpectationEvaluator
 
         foreach (var body in expectation.Body)
         {
-            var failure = CheckBody(body, response.Json, resolve);
+            var failure = CheckBody(body, response.Json, resolve, shown);
             if (failure is not null)
             {
                 failures.Add(failure);
@@ -117,8 +127,11 @@ internal static class ExpectationEvaluator
         return failures;
     }
 
-    /// <summary>Compares one value of a JSON document with its expectation; <see langword="null"/> when it holds.</summary>
-    internal static string? CheckBody(BodyExpectation body, JsonNode? json, Func<Ref, string?> resolve)
+    /// <summary>
+    /// Compares one value of a JSON document with its expectation; <see langword="null"/> when it holds. The value a difference
+    /// quotes is read from <paramref name="shown"/>, the document as it may be written, when given.
+    /// </summary>
+    internal static string? CheckBody(BodyExpectation body, JsonNode? json, Func<Ref, string?> resolve, JsonNode? shown = null)
     {
         var exists = JsonPath.TryGet(json, body.Path, out var value);
         var isNull = exists && value is null;
@@ -135,13 +148,32 @@ internal static class ExpectationEvaluator
                 && value is JsonValue v
                 && v.TryGetValue<string>(out var s)
                 && s == resolve(reference.Reference),
+            JsonExpectation.RoleWithout role => HoldsNone(value as JsonArray, resolve(role.Role), role.Permissions),
             _ => false,
         };
 
-        return ok
-            ? null
-            : $"body {body.Path}: {(exists ? (value?.ToJsonString() ?? "null") : "absent")} instead of {body.Value.Describe()}";
+        if (ok)
+        {
+            return null;
+        }
+
+        if (shown is not null)
+        {
+            exists = JsonPath.TryGet(shown, body.Path, out value);
+        }
+
+        return $"body {body.Path}: {(exists ? (value?.ToJsonString() ?? "null") : "absent")} instead of {body.Value.Describe()}";
     }
+
+    // A proof: false unless the role is found and its permissions can be read.
+    private static bool HoldsNone(JsonArray? roles, string? id, ulong permissions) =>
+        id is not null
+        && roles?.OfType<JsonObject>().FirstOrDefault(r => r["id"] is JsonValue v && v.TryGetValue<string>(out var s) && s == id)
+            is { } role
+        && role["permissions"] is JsonValue text
+        && text.TryGetValue<string>(out var bits)
+        && System.Numerics.BigInteger.TryParse(bits, NumberStyles.None, CultureInfo.InvariantCulture, out var held)
+        && (held & permissions).IsZero;
 
     private static int? Number(JsonNode? json, string name) =>
         json is JsonObject obj && obj[name] is JsonValue value && value.TryGetValue<int>(out var number) ? number : null;

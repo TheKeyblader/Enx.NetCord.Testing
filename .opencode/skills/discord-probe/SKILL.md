@@ -74,8 +74,16 @@ qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un s
 6. **Journal** : en-têtes par liste d'inclusion (§ 5), `Authorization` jamais écrit (`auth` dit
    `bot`/`second-bot`/`none`) ; frame d'une guilde tierce journalisée sans `d`
    (`"dropped": "foreign-guild"`) ; fichiers et images base64 remplacés par type et taille.
-   **Données personnelles des comptes** : le JSONL reste complet (il ne se copie pas), mais le résumé
-   `.md` (`SummaryWriter`) et la console (`RunCommand.Say`) passent par `Journal/UserScrubber.cs`.
+   **Tiers** (MP-01T) : rien d'un compte que la configuration ne nomme pas n'est écrit, pas même au
+   JSONL. `JournalWriter` passe chaque entrée par `Journal/ThirdPartyFilter.cs` (trace
+   `{"dropped":"third-party","ref":"third-party#n"}`, règles par formes : `probe.md`, « Payloads de
+   tiers »). Verdicts, captures et requêtes lisent la vraie réponse en mémoire. **Tout nouveau code
+   qui écrit une valeur sortie de son objet** (relevé, raison, « observé ») la lit dans la copie
+   filtrée (`IJournal.ThirdParties`) ; une forme nouvelle qui désigne un compte s'ajoute au filtre et
+   à `ThirdPartyFilterTests`.
+   **Données personnelles des comptes nommés** : le JSONL les garde (il ne se copie pas), mais le
+   résumé `.md` (`SummaryWriter`) et la console (`RunCommand.Say`) passent par
+   `Journal/UserScrubber.cs`.
    Une valeur scalaire de profil lue par un chemin (`avatar`, `username`, `global_name`,
    `discriminator`, `email`, `nick`…) y devient `<profile …>` d'après le **dernier segment du
    chemin** (`UserScrubber.ProfileMask`) : un attendu ou un `Observe` sur un champ de profil au nom
@@ -101,7 +109,7 @@ qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un s
    **Limites à connaître** : (a) la console a son propre nettoyeur : son `{user#n}` n'est pas numéroté
    comme celui du résumé (l'alias nommé est le même) ; (b) une attente qui compare un objet utilisateur
    entier s'affiche `"$Operator" instead of "$Operator"` : **comparer des scalaires** (`recipients[0].id`,
-   `author.id`) ; (c) le JSONL contient tout, profils compris : voir la recette d'analyse (étapes 1 et 5) ;
+   `author.id`) ; (c) le JSONL garde les profils des comptes nommés : voir la recette d'analyse (étapes 1 et 5) ;
    (d) `{member#n}` numérote des apparitions, pas des membres : un même membre isolé (sans clé ni voisin
    qui le relie à un compte) vu deux fois reçoit deux numéros ; (e) une présence est reconnue **avant** un
    utilisateur : un objet qui porte `user.id` et un `status` en chaîne s'affiche `{presence of …}`.
@@ -235,11 +243,22 @@ qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un s
    d'accepter sans rien coûter, comme une règle de relance `--steps`, va dans `Cost.Note` ; le
    reste est déduit (gestes, attentes, `IDENTIFY`). Beaucoup d'`IDENTIFY` ⇒ `Cost.Quota("identify", n, "1000 per 24 h…")`
    (confirmation typée).
-   **Ce qui reste à défaire à la main** (autorisation, droit donné, group DM) : mets-en la liste dans
-   un `Cost.Note` (elle paraît dans la confirmation et à « Costs accepted » du résumé) et redemande-la
-   par une dernière étape `Enter()` numérotée `0.undo`, qu'une relance partielle reprend. Elle ne
-   s'affiche pas quand le run s'arrête : convention provisoire, que MP-01S (liste affichée par le
-   socle en fin de run) remplacera.
+   **Ce qu'un geste humain laisse derrière lui** (droit donné, bot invité, départ d'un compte,
+   sticker déposé, autorisation) : déclare-le, le socle l'affiche à tout arrêt, avant le nettoyage,
+   dans le résumé et avec `report` (jamais de `Cost.Note` ni d'étape « à défaire » pour cela).
+   - `scenario.UndoByHand("…", first: true)` puis `.Human(…).Leaves(x)` : listé dès la consigne
+     affichée (passée ou expirée, le geste a pu être fait). `first` seulement pour ce qui nuit le
+     plus s'il est oublié.
+   - `scenario.UndoPreparationByHand("…")` : préparation faite avant la run, listée dès son début.
+   - Retrait, seulement s'il est prouvé : `.Undoes(x)` sur l'étape humaine dont le fait désigne
+     l'annulation sans ambiguïté (Entrée d'une consigne « retire … », `GUILD_MEMBER_ADD` du compte),
+     ou sur une requête qui ne matche que si la chose a disparu. Ce qui nuit s'il
+     reste (`first`) se retire sur une lecture, pas sur Entrée (`Json.RoleWithout`, UR-135 `7.a`), et ce
+     qu'une annulation ne rend pas (rôles, pseudo après un départ) a sa propre entrée.
+     `.CleanupUndoes(x)` sur l'étape
+     dont le nettoyage la fait disparaître. Un fait ambigu (n'importe quel
+     `GUILD_STICKERS_UPDATE`) ne retire rien : ajoute une requête de confirmation.
+   - Le texte nomme les choses par alias, sans ID.
 8. Gestes humains : recette « Écrire une étape humaine » ci-dessous.
 9. `dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan UR-NNN` : relis la sortie
    (pas d'erreur de plan, coûts justes, nettoyage complet), joins-la au rapport.
@@ -502,8 +521,10 @@ champ.
 
 ## Recette : analyser un journal (`/probe/analyze UR-NNN <chemin>`)
 
-1. Lis d'abord le résumé `.md` (nettoyé des profils de comptes). Le `.jsonl` est **complet, profils
-   compris** : ne l'interroge que par des **chemins précis** comparés ou relevés
+1. Lis d'abord le résumé `.md` (nettoyé des profils de comptes). Le `.jsonl` garde les **profils des
+   comptes de la configuration** (ceux des tiers y sont des traces `dropped: "third-party"` : un
+   champ sous une trace n'est pas absent, il n'est pas écrit ; un journal d'avant MP-01T les garde
+   en entier) : ne l'interroge que par des **chemins précis** comparés ou relevés
    (`jq 'select(.kind=="rest" and .step=="4.a") | .response_body.type'`, `rg '"step":"4.b"' | jq .status`),
    jamais un corps ou un objet entier (`.response_body`, `.d`, `.recipients`, `.` seul), jamais `cat`, `head`
    ou `rg` qui rend une ligne entière de `rest`/`frame` (chemin absolu fourni ; les journaux sont dans
