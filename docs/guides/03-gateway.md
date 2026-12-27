@@ -78,7 +78,7 @@ vraiment (`Task.Delay`, `Task.Run`, I/O) continue après : attendez son propre s
 
 Le seed couvre aussi les gestes d'un tiers dans un salon (`Typing`, `EditMessage`, `DeleteMessage`,
 `Reaction`, `RemoveReaction`, `Pin`), les membres (`Member`, `SetMemberRoles`, `RemoveMember`), les
-rôles (`Role`), les bans (`Ban`), les réponses à un message et le vocal (ci-dessous).
+rôles (`Role`), les bans (`Ban`), les réponses à un message, le vocal et la présence (ci-dessous).
 
 ### Répondre à un message
 
@@ -140,6 +140,52 @@ await discord.Gateway.FlushAsync(Ct);
 
 Assert.False(client.Cache.Guilds[guild.Id].VoiceStates.ContainsKey(alice));
 ```
+
+### Donner une présence à un tiers
+
+`discord.Seed.SetPresence(userId, status, options)` remplace la présence d'un utilisateur, hors ligne
+tant qu'elle n'est pas posée. `SeededPresenceOptions` donne ses activités (`SeededActivity` : nom, type,
+`State`, `Details`, `Url`) et ses plateformes (`Platforms`, bureau par défaut).
+
+Le bot doit demander l'intent privilégié `GuildPresences`, que `AllNonPrivileged` (le défaut de NetCord)
+n'inclut pas. Le fake l'autorise par défaut : ne renseignez `FakeDiscordOptions.PrivilegedIntents` que
+pour reproduire un [portail restreint](#intents), en y gardant alors `GuildPresences`.
+
+```csharp
+discord.Seed.SetPresence(alice, UserStatusType.Idle); // before the client starts: part of GUILD_CREATE
+
+using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildPresences });
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+
+Assert.Equal(UserStatusType.Idle, client.Cache.Guilds[guild.Id].Presences[alice].Status);
+
+Presence? updated = null;
+client.PresenceUpdate += presence =>
+{
+    updated = presence;
+    return default;
+};
+
+discord.Seed.SetPresence(
+    alice,
+    UserStatusType.Online,
+    new SeededPresenceOptions { Activities = [new SeededActivity("Rocket League")], Platforms = [Platform.Mobile] }
+);
+await discord.Gateway.FlushAsync(Ct);
+
+Assert.NotNull(updated);
+Assert.Equal("Rocket League", updated.Activities[0].Name);
+Assert.Equal(UserStatusType.Online, updated.Platform[Platform.Mobile]);
+```
+
+- La présence appartient à l'utilisateur : un `PRESENCE_UPDATE` par guilde partagée avec le bot, aux
+  seules sessions qui ont l'intent. Poser la même présence ne produit rien, et rien n'expire.
+- `GUILD_CREATE` porte les présences non hors ligne des membres qu'il liste : sans l'intent, ceux qui sont
+  en vocal. Un `GUILD_MEMBERS_CHUNK` les porte si la demande a `Presences = true` et la session l'intent.
+- L'arrivée ou le départ d'un membre en ligne ne produit pas de `PRESENCE_UPDATE`.
+- Sont refusés (`ArgumentException`) : le bot lui-même, le statut `Invisible` (utilisez `Offline`), et
+  des activités ou des plateformes pour un utilisateur hors ligne.
 
 ## Intents
 
@@ -383,6 +429,58 @@ Ce que `Dispatch` **refuse** :
 Après `InvalidateSession`, ou un `Disconnect` en 4005, 4007 ou 4009, appelez `FlushAsync` avant
 `Dispatch` : sinon l'event est perdu ou l'appel lève.
 
+## Lire et affirmer les frames Gateway
+
+`discord.Recorded.GatewayFrames` liste les frames (`RecordedGatewayFrame`) dans les deux sens, closes
+compris, dans l'ordre où le fake les a traitées. C'est une **photographie** qui n'attend rien : prenez-la
+après `await discord.Gateway.FlushAsync()`.
+
+| Propriété | Contenu |
+| --- | --- |
+| `Direction` | `GatewayFrameDirection.FromClient` ou `ToClient` |
+| `Opcode`, `EventName` | `op` et, pour un dispatch, `t` |
+| `Data` | le `d` en `JsonElement?` |
+| `ConnectionNumber`, `SessionId` | la connexion et la session, pour distinguer clients et shards |
+| `IsReplay` | dispatch renvoyé à la reprise d'une session |
+| `CloseCode` | le code, pour un close |
+
+La valeur de toute propriété `token` est masquée, dans les deux sens ; un jeton écrit ailleurs (contenu
+d'un message, URL) ne l'est pas.
+
+Les assertions `ShouldHaveDispatched`, `ShouldHaveDispatchedOnce` et `ShouldNotHaveDispatched` visent ce
+que le fake a envoyé, par nom d'event ; `ShouldHaveSent`, `ShouldHaveSentOnce` et `ShouldNotHaveSent` ce
+que le client a envoyé, par opcode. Toutes prennent un filtre facultatif. Exemple avec un bot qui demande
+les membres quand quelqu'un arrive :
+
+```csharp
+using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildUsers });
+client.GuildUserAdd += user => client.RequestGuildUsersAsync(new(user.GuildId) { Query = "" }, cancellationToken: Ct);
+await client.StartAsync(cancellationToken: Ct);
+await discord.Gateway.WaitForReadyAsync(client, Ct);
+var before = discord.Recorded.GatewayFrames.Count;
+
+var bob = guild.Member("bob");
+await discord.Gateway.FlushAsync(Ct);
+
+var frames = discord.Recorded.GatewayFrames.Skip(before).ToList();
+var added = frames.ShouldHaveDispatchedOnce("GUILD_MEMBER_ADD");
+var request = frames.ShouldHaveSentOnce(GatewayOpcode.RequestGuildUsers);
+frames.ShouldNotHaveDispatched("MESSAGE_CREATE");
+
+// The fake writes IDs as strings, like Discord; NetCord writes the IDs of its commands as numbers.
+Assert.Equal($"{bob}", added.Data!.Value.GetProperty("user").GetProperty("id").GetString());
+Assert.Equal(guild.Id, request.Data!.Value.GetProperty("guild_id").GetUInt64());
+```
+
+- Ce sont des frames écrites ou reçues par le fake, pas des events lus par le client. Chaque session a la
+  sienne ; un event exclu par les intents, ou sans client connecté, n'en produit aucune.
+- Les journaux ne sont jamais remis à zéro : pour n'examiner qu'une action, notez `Count` avant, comme
+  ci-dessus.
+- Le nom d'event s'écrit comme dans `t` (`MESSAGE_CREATE`). Un nom mal orthographié mais bien formé ne
+  correspond à rien : `ShouldNotHaveDispatched` réussit alors.
+- Un opcode que seul Discord envoie (`Dispatch`, `Hello`…) est refusé par `ShouldHaveSent…`
+  (`ArgumentException`).
+
 ## Limites connues
 
 - **Pas de serveur vocal** : le fake n'envoie jamais `VOICE_SERVER_UPDATE` de lui-même.
@@ -405,12 +503,12 @@ Après `InvalidateSession`, ou un `Disconnect` en 4005, 4007 ou 4009, appelez `F
   Assert.Equal(lounge.Id, client.Cache.Guilds[guild.Id].VoiceStates[discord.ApplicationId].ChannelId);
   ```
 
-- Le seed ne permet pas de donner une présence à un tiers. La mise à jour de présence du bot est
-  acceptée mais ne produit aucun event.
-- Beaucoup d'events ne sont pas encore envoyés (threads, emojis, stickers, invitations, webhooks,
-  événements planifiés…) : voir la [matrice de parité](../parity/gateway.md). Un test peut en écrire
-  un avec [`Dispatch`](#envoyer-un-event-à-la-main-avec-dispatch).
-- Pas d'API publique sur les frames reçues ou envoyées, ni d'assertions Gateway.
+- La mise à jour de présence du bot est acceptée mais ne produit aucun event.
+- Beaucoup d'events ne sont pas encore envoyés (threads, emojis, stickers, webhooks, événements
+  planifiés, auto-modération, votes de sondage…) : voir la [matrice de parité](../parity/gateway.md).
+  Un test peut en écrire un avec [`Dispatch`](#envoyer-un-event-à-la-main-avec-dispatch).
+- Invitations : `INVITE_CREATE` et `INVITE_DELETE` (intent `GuildInvites`) suivent la création et la
+  suppression par REST, suppression du salon comprise. L'expiration d'une invitation n'envoie rien.
 - Aucune limite de débit Gateway ni expiration de session dans le temps.
 - Un client construit par `NetCord.Hosting` n'est pas encore branché (Hosting non livré).
 

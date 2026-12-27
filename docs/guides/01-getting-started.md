@@ -177,6 +177,9 @@ discord.Recorded.ShouldHaveRequestedOnce("POST /interactions/{interaction_id}/{i
 discord.Recorded.ShouldNotHaveRequested("POST /webhooks/{webhook_id}/{webhook_token}");
 ```
 
+Pour un client connecté, les frames Gateway ont leurs propres assertions
+([guide Gateway](03-gateway.md#lire-et-affirmer-les-frames-gateway)).
+
 Un test peut aussi vérifier que le bot s'est enregistré (corps de la requête lu en `JsonElement`) :
 
 ```csharp
@@ -308,7 +311,7 @@ la commande est *ad hoc* et seule sa structure est vérifiée. Le détail est da
   `Dispatch` après l'appel (le `VoiceClient` rendu n'a alors aucun serveur où se connecter) ; sinon,
   utilisez `UpdateVoiceStateAsync` ([limites de la Gateway](03-gateway.md#limites-connues)).
 - **Gateway partielle** : beaucoup d'events ne sont pas encore envoyés (threads, emojis, stickers,
-  invitations, webhooks, événements planifiés…) : voir la [matrice de parité](../parity/gateway.md).
+  webhooks, événements planifiés…) : voir la [matrice de parité](../parity/gateway.md).
   Un test peut en écrire un lui-même avec
   [`discord.Gateway.Dispatch`](03-gateway.md#envoyer-un-event-à-la-main-avec-dispatch).
 - **REST partiel** : voir [`rest.md`](../parity/rest.md). Les quotas par bucket ne sont pas simulés
