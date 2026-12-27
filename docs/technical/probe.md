@@ -1832,6 +1832,73 @@ les refuse toujours.
   humains (`curl` avec un `access_token` que l'outil ne voit jamais). Supprimer le groupe est un
   `Cost.Destructive`.
 
+### Réponse à soi-même — à implémenter (MP-01V, MP-UR161)
+
+Rien de ce qui suit n'est livré. Décision :
+[amendement 15G](../adr/0015-real-discord-probe-tool.md#amendement-15g--réponse-du-bot-à-son-propre-message)
+de l'ADR 0015. Les numéros de ligne renvoient à la table des mentions ci-dessus, que l'implementer
+réécrit en place.
+
+**Liste fermée.** `GuardExceptionKind.SelfReply` ; entrées `("UR-153", "1.b" | "1.c", SelfReply)` et
+`("UR-161", "1" | "6.a" | "7.a", SelfReply)`. `StepBuilder.SelfReply()` ne se déclare que sur
+`POST /channels/{c}/messages`, avec les erreurs de plan des autres exceptions (requête unique au
+corps JSON) ; ligne `exception: self-reply` dans `plan`, comprise dans `plan_hash`. Aucun coût :
+personne n'est notifié.
+
+**Message du bot** (fait nouveau de `TargetPolicy`, qui *permet* : oublié par `BeginScenario`).
+`Record` retient le couple (salon de la route, `id` rendu) sur la 2xx d'un
+`POST /channels/{c}/messages` quand `author.id` de la réponse est l'ID reçu par `KnowBot` et que la
+réponse n'a pas de `webhook_id`. Rien d'autre ne l'y fait entrer : ni une référence définie par le
+scénario, ni la configuration, ni `AllowCaptured`, ni un dispatch, ni la réponse d'une autre route
+(`GET`, webhook, callback), ni une création faite avant que le bot soit connu. Un `TempMessage` de
+préparation passe par le même handler : il y entre.
+
+**Réponse à soi-même** : l'objet lu porte `message_reference`, et **chaque** occurrence est un objet
+dont `message_id` (chaîne ou nombre) désigne un message du bot retenu pour le salon de la route,
+dont `channel_id` est absent ou égal à ce salon, et dont `type` est absent ou vaut 0.
+
+| # | Étape | Cas | Décision |
+| --- | --- | --- | --- |
+| 3 | sans `SelfReply` | inchangée : `message_reference` présent, `allowed_mentions` non inerte | refusée |
+| 3.a | `SelfReply` | pas une réponse à soi-même : auteur non démontré, autre salon, transfert, `message_reference` absent ou illisible | refusée (« the exception self-reply only replies to a message this scenario created as the bot ») |
+| 3.b | `SelfReply` | le texte porte une mention, quelle qu'elle soit | refusée, même inerte |
+| 3.c | `SelfReply` | `allowed_mentions` présent, et une de ses occurrences n'a pas la forme `parse` vide, `replied_user` vrai, sans `users` ni `roles` non vides ; une valeur inerte en fait partie : l'étape n'aurait pas besoin d'exception | refusée |
+| 3.d | `SelfReply` | le salon de la route n'est pas un salon temporaire de la préparation | refusée |
+| 3.e | `SelfReply` | le reste | envoyée |
+
+Dès le plan (`CheckMentions`, sans les faits d'une run) : 3.b et 3.c ; 3.a et 3.d sont sautées. 1.b
+déclare `KeepAllowedMentions`, sinon le défaut `{"parse": []}` lui serait ajouté.
+
+**Modification d'une réponse** (15G, § 3). À la 2xx d'une création dont l'objet lu porte
+`message_reference` et qui n'est **pas** une réponse à soi-même, l'`id` rendu est retenu comme
+*message à mention* (ce qui refuse : tout le lancement). Les lignes 11 et « callback de type 7 »
+s'appliquent alors telles quelles. Une réponse à soi-même n'est pas retenue : ses modifications
+passent par la ligne 12, quel que soit leur `allowed_mentions`, la ligne 10 jugeant toujours leur
+texte. Limite : une réponse que la run n'a pas créée (ID capturé d'une liste) n'est pas connue
+comme réponse.
+
+**Étapes.**
+
+| Étape | Requête | Attendu |
+| --- | --- | --- |
+| UR-153 1.b | réponse à `$M1` sans `allowed_mentions` (`SelfReply`, `KeepAllowedMentions`) | `mentions` `[bot]` (hypothèse du point) ; alternative : `[]` |
+| UR-153 1.c | la même avec `{"parse": [], "replied_user": true}` (`SelfReply`) | `[bot]` ; alternative : `[]` |
+| UR-161 1, 6.a, 7.a | créations avec notification, le bot citant ses messages (`SelfReply`) ; 1 est une `Precondition` qui attend `[bot]` | ceux du point, `$U` remplacé par le bot |
+| UR-161 2, 6, 7 (sans notification) | `{"parse": [], "replied_user": false}`, sans exception | `[]` |
+| UR-161 3 à 6, callbacks de 7 | modifications telles que le point les écrit (`KeepAllowedMentions`), sans exception | ceux du point |
+| UR-161 8, témoin humain | `NotAutomated` : amendement 15G, § 4 | — |
+
+Lecture d'UR-153 : 1.b `[]` et 1.c `[bot]`, l'absence du champ ne notifie pas (l'étape 1 d'UR-161 est
+à revoir) ; `[]` aux deux, Discord n'inscrit pas l'auteur qui se cite, et la variante d'UR-161 ne
+tranche rien. UR-161 déclare ses écarts (`Deviation`) : auteur cité, `parse` vide. Le lancer seul :
+un message à mention laissé par un autre scénario du lancement fait refuser ses callbacks de type 7.
+
+**Tests** (`GuardExceptionTests`, aucune requête ne sort d'un refus) : la liste, par son littéral ;
+une ligne par test ; l'auteur non démontré sous chacune de ses formes (message d'un scénario
+précédent du lancement, ID capturé d'un `GET`, `author.id` autre, `webhook_id` présent, bot inconnu,
+autre salon) ; transfert et `message_reference` dupliqué ; modification non inerte d'une réponse à
+autrui refusée, d'une réponse à soi-même envoyée ; le catalogue entier passe encore la garde.
+
 ## À implémenter
 
 - **MP-04B** : étapes humaines des scénarios livrés avant `Human` (UR-002 étapes 1 et 2,
