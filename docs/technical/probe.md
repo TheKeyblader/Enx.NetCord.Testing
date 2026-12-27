@@ -58,8 +58,10 @@ commande et traduit les exceptions en code de sortie (`ExitCodes`).
   `RedactionFailureException`, annulation, exception imprévue) ; 2 refus
   (`ProbeRefusalException`, `ProbeConfigurationException`, erreur de plan `ScenarioException`,
   ligne de commande).
-- Tout message écrit après l'ouverture d'une session passe par `ProbeServices.Report`, donc par
-  le balayage du `Redactor` de la session.
+- Toute ligne et toute consigne de saisie de toute commande passent par `GuardedConsole`, que
+  `ProbeServices.Console` pose autour de la console reçue : balayage du `Redactor` de la session
+  quand il y en a une, puis fusible (« Journal », « Masquage »). Un code 0 devient 1 quand une
+  ligne a été retenue.
 - `list`, `plan` et `report` ne lisent ni configuration ni jeton : `plan` affiche les alias
   (`$G1`, `{channel}`).
 
@@ -109,13 +111,22 @@ que `configure` demande.
 ## Contrôles avant exécution
 
 `RunCommand.RunAsync`, dans l'ordre : plans construits et coûts affichés ; session ouverte ;
-clés requises présentes (`Missing`) ; `Preflight.RunAsync` ; `GatewayPreflight.RunAsync` si un
-plan déclare un handle ; puis, par scénario, confirmation et exécution. Les requêtes de ces
-contrôles vont dans un `BufferedJournal`, rejoué après `run.start`.
+clés requises présentes (`Missing`) ; `Preflight.RunAsync` ; `Preflight.RequireGuilds` ;
+`GatewayPreflight.RunAsync` si un plan déclare un handle ; puis, par scénario, confirmation et
+exécution. Les requêtes de ces contrôles vont dans un `BufferedJournal`, rejoué après
+`run.start`.
 
 - `Preflight` : `GET /users/@me` (un bot), `GET /applications/@me` (l'application configurée),
   `GET /users/@me/guilds?limit=200`. Avec `requireWhitelist` (`run`, `sweep`), une guilde hors
   liste blanche fait refuser ; `doctor` le signale seulement.
+- `Preflight.RequireGuilds`, pour chaque plan choisi, contre la liste de
+  `GET /users/@me/guilds` : refus (code 2, avant toute confirmation) si le bot n'est pas dans une
+  guilde de `ProbePlan.GuildsWithBot` (« the bot is not a member of $G1… ») ou s'il est dans une
+  guilde de `ProbePlan.GuildsWithoutBot` (« the bot is a member of $G2… »). Les premières sont
+  toutes les `Guilds:*` de `Requires` moins les secondes, que le scénario déclare par
+  `ScenarioBuilder.GuildWithoutBot` (UR-001 et UR-002, `$G2` ; UR-002 aussi, parce que sa
+  procédure commence par y inviter le bot). La sélection `--steps` ne change pas ce contrôle. Les
+  guildes de `GuildOnShard` sont choisies à l'exécution parmi celles du bot.
 - `GatewayPreflight` : d'abord les intents privilégiés des handles NetCord (`GUILD_MEMBERS`,
   `GUILD_PRESENCES`, `MESSAGE_CONTENT` : drapeau de l'intent ou sa variante limitée dans
   `flags`), puis `GET /gateway/bot` ; refus si `session_start_limit.remaining` est inférieur à
@@ -148,7 +159,8 @@ Ordre dans `ProbeHttpHandler.SendAsync` :
 5. Une requête à la fois (sémaphore), puis par tentative : attente (`PaceAsync`), envoi avec un
    délai par tentative (`RestRuntime.AttemptTimeout`, 30 s), inscription des jetons de webhook
    vus dans la réponse (`token`, URL `/webhooks/<id>/<jeton>`), entrée `rest`, mise à jour des
-   buckets.
+   buckets. Sur une 2xx, `ProbeRestRequest.OnSuccess` est appelé **avant** tout cela : l'appelant
+   enregistre ce que la requête a créé avant qu'une écriture puisse échouer.
 
 Règles d'envoi (`RestRuntime`) :
 
@@ -230,6 +242,8 @@ internal sealed class Ur900Example : IProbeScenario
 - Une référence capturée utilisée avant l'étape qui la définit est une erreur de plan.
 - Ressources temporaires : créées avant l'étape 1 (`SetupResource`), nommées
   `probe-<objet>-<run>`. `replaces: "CH1"` déclare la substitution générale.
+- `GuildWithoutBot(alias)` rend la même `Ref` que `Guild(alias)` et déclare que le bot ne doit pas
+  être membre de cette guilde au lancement ; `plan` l'écrit sur une ligne `absent`.
 
 ### Déclencheurs d'une étape
 
@@ -246,6 +260,13 @@ internal sealed class Ur900Example : IProbeScenario
 
 `ExpectDispatches(handle, window => …)` s'ajoute à toute étape sauf `Raw` et sauf le
 `Disconnect` du handle lu. Seule une étape `Rest` prend corps, captures, relevés et attendu.
+
+**`Precondition()`** marque une étape à attendu dont dépend la suite (`ProbeStep.Precondition`,
+écrit par `plan`, donc compté dans `plan_hash`). Le marquage est explicite, pas déduit du numéro
+`0.x` : plusieurs étapes `0.x` ont un `mismatch` connu qui ne doit rien bloquer (UR-010 0.a,
+0.b, 0.d, 0.e, « guild without … ») et d'autres ne conditionnent que les étapes qui citent leur
+capture, déjà `inconclusive` sans elle (UR-011, UR-014). Seule UR-019 0.a est marquée : si
+`$Second` n'est pas lisible dans `$G1`, les requêtes suivantes ne prouvent rien.
 
 **`Cleanup(method, route, body?)`** inscrit une requête de nettoyage une fois l'étape réussie (2xx) et ses
 captures connues. Sans corps, c'est la suppression d'une ressource ; **avec un corps** (`ProbeJson`, qui
@@ -292,14 +313,19 @@ chiffres hexadécimaux du SHA-256 du plan **entier** rendu, quelle que soit la s
 secrets) :
 
 1. `run.start`, puis rejeu des entrées des contrôles.
-2. `SetupAsync` : crée chaque ressource temporaire. La suppression est inscrite **avant** toute
-   écriture au journal ; un salon créé est déclaré à `GatewayFramePrivacy.TrustChannel`. Une
-   création coupée après le départ de la requête apparaît dans `leftovers` avec le geste
-   « run `sweep` ».
+2. `SetupAsync` : crée chaque ressource temporaire. La suppression est inscrite dès la réponse,
+   par `OnSuccess`, **avant** toute écriture au journal, entrée `rest` comprise : un fusible sauté
+   sur la réponse de création ne laisse rien derrière lui. Un salon créé est déclaré à
+   `GatewayFramePrivacy.TrustChannel`. Une création coupée sans que la réponse ait été lue
+   apparaît dans `leftovers` avec le geste « run `sweep` ».
 3. Étapes sélectionnées (`ProbePlan.Select` : `--steps 3` choisit `3`, `3.a`, `3.b`). Pour
    chacune : `step.start`, marque de la capture si l'étape a une fenêtre, déclencheur, fenêtre
    de dispatchs, `step.end`. Après chaque étape, un arrêt demandé par la Gateway est levé
-   (`GatewayRuntime.ThrowIfFailed`).
+   (`GatewayRuntime.ThrowIfFailed`). Après une étape `Precondition` dont le verdict n'est pas
+   `match`, aucune des suivantes ne s'exécute : ni requête, ni connexion, ni fenêtre ; chacune est
+   `inconclusive` (« not sent: the precondition step 0.a did not hold »), sauf `NotAutomated`,
+   qui garde sa raison. La run reste `completed`. `--steps` sans l'étape marquée ne la contrôle
+   pas.
 4. `finally` : `GatewaySession.ShutdownAsync` (connexions brutes, puis clients NetCord), puis
    `UnwindAsync`, qui déroule le registre de nettoyage à l'envers, sans jeton d'annulation. Un
    404 vaut `already-gone`, y compris pour une restauration (la ressource visée n'existe plus :
@@ -314,8 +340,11 @@ pour une référence sans valeur, et l'étape qui en dépend est `inconclusive`.
 `ProbeAbortException`, `RedactionFailureException` et toute autre exception donnent une run
 `aborted`, nettoyage fait.
 
-Étape `Rest` : captures définies et nettoyage de l'étape inscrit avant toute écriture au
-journal ; `CaptureIfCreated` ignore un refus. Série (`RunSeriesStepAsync`) : un `rest` par
+Étape `Rest` : captures définies et nettoyage de l'étape inscrit dès la réponse (`OnSuccess` sur
+une 2xx), avant toute écriture au journal, entrée `rest` comprise ; de même pour chaque itération
+d'une série avec `CaptureEach` et `CleanupEach`. Une requête à nettoyage coupée sans que sa
+réponse ait été lue laisse un `leftover` « may have taken effect » avec le geste (un `GET` n'en
+laisse pas). `CaptureIfCreated` ignore un refus. Série (`RunSeriesStepAsync`) : un `rest` par
 itération, **une** `expectation` pour l'étape (« all N iterations as expected », ou la première
 itération qui diffère, son rang et le nombre de celles qui diffèrent), plus une `expectation`
 `inconclusive` par cause (itération non résolue ou 5xx non prévu ; échec réseau, qui arrête la
@@ -558,13 +587,18 @@ l'un de ces noms. Fichiers : `probe-logs/<ID>-<AAAAMMJJ>T<HHMMSS>Z.jsonl` et `.m
    vus dans une réponse (`ProbeHttpHandler.RegisterSecrets`).
 2. Balayage : `Sweep` remplace toute valeur inscrite, des plus longues aux plus courtes. Il est
    appliqué à chaque ligne du journal (`JournalWriter`), aux corps journalisés
-   (`BodySanitizer.Body`) et à la console (`ProbeServices.Report`, `WriterConsole.WriteLine`,
-   les `Say` des commandes).
+   (`BodySanitizer.Body`) et à la console (`GuardedConsole`).
 3. Fusible : `TryFindLeak` teste la forme des trois familles (`TokenFamily`) sur la ligne
-   balayée. S'il reste une forme, la ligne est remplacée par `redaction.failure` et
-   `RedactionFailureException` arrête la run. **Il n'est appelé que par `JournalWriter`** :
-   `ProbeServices.Report` et `WriteLine` balaient la console sans fusible, et `SummaryWriter`
-   non plus (le résumé est construit depuis le JSONL, déjà passé au fusible).
+   balayée, au journal et à la console ; `SummaryWriter` ne le rappelle pas (le résumé est
+   construit depuis le JSONL, déjà passé au fusible).
+   - `JournalWriter` : la ligne est remplacée par `redaction.failure` et
+     `RedactionFailureException` arrête la run.
+   - `GuardedConsole` : la ligne (ou la consigne) est remplacée par `<line withheld: …>`, sans
+     lever, pour que les lignes suivantes (un nettoyage à finir à la main) s'écrivent ;
+     `ProbeServices.StopOnConsoleLeak` lève ensuite, à chaque ligne de progression du runner
+     (run arrêtée, nettoyage fait), avant chaque confirmation de `run` et avant celle de `sweep`.
+     `ProbeServices.Screen` donne le texte balayé et passé au fusible à `RunCommand`, **avant**
+     le nettoyage des profils, qui pourrait casser la forme cherchée.
 
 Le motif du jeton de bot ne compte que si un suffixe de 23 à 27 caractères du premier segment
 se décode en chiffres ASCII (`AnySuffixDecodesToDigits`), ou si l'un des trois segments
@@ -584,6 +618,14 @@ autre long nombre `<id>`. `UserScrubber` y remplace un objet utilisateur par son
 (`$Operator`, `$BOT`, ou `{user#n}` pour un compte non configuré), un membre sans `user` par
 `{member of …}`, une présence par `{presence of …}` ; la console de `run` passe par le même
 nettoyage, avec sa propre numérotation. Le JSONL reste complet.
+
+Une **valeur scalaire de profil lue par son chemin** n'a pas la forme d'un objet utilisateur :
+`UserScrubber.ProfileMask` la reconnaît au dernier segment du chemin (`username`, `global_name`,
+`discriminator`, `avatar`, `banner`, `accent_color`, `email`, `nick`, `display_name`) et la remplace
+par `<profile avatar>` (etc.) dans l'« observé » (`chemin = valeur`), la raison d'un `mismatch`
+(`body chemin: valeur`), résumé et console, et dans les relevés du résumé. Restent visibles : `null`,
+`absent`, un booléen, et le discriminateur `0`. Le masquage suit le nom du champ, pas son
+propriétaire (le `avatar` d'un webhook est masqué aussi).
 
 ## Tests
 
@@ -609,7 +651,8 @@ cohérent avec lui-même. Il ne sait pas répondre à une série (`Times`, `ForE
 | Fabrique unique, garde, attentes sur capture | `Architecture/LiveSessionIsolationTests` |
 | Ligne de commande, configuration | `CommandLineTests`, `ConfigurationTests` |
 | Handler REST, cibles | `ProbeHttpHandlerTests` |
-| Masquage, résumé | `RedactionTests`, `SummaryTests` |
+| Masquage, résumé | `RedactionTests`, `SummaryTests`, `ConsoleFuseTests`, `RunCommandTests` |
+| Nettoyage quand le journal échoue, préconditions, guildes requises | `CreationCleanupTests`, `PreconditionTests` |
 | Plan, primitives, séries | `PlanTests`, `ScenarioPrimitivesTests`, `RawBodyAndOptionalCaptureTests`, `SeriesAndSetupTests` |
 | Exécution, nettoyage | `ScenarioRunnerTests`, `RunnerResilienceTests`, `RunCommandTests`, `ExpectationEvaluatorTests` |
 | Gateway : capture, fenêtres, voie brute | `GatewayCaptureTests`, `GatewayHandleTests`, `RawGatewayTests`, `GatewayScenarioTests`, `GatewayWaitTests` |
@@ -671,7 +714,7 @@ Ce que l'outil ne remet pas, et que la confirmation typée annonce (`Cost.Destru
 
 | Scénario | Effet laissé | Où lire de quoi le remettre à la main |
 | --- | --- | --- |
-| UR-001 | si le bot est dans `$G2` (`doctor` le contrôle, `run` non) : 1.b renomme `$G2` en « x », 5 fait quitter le bot | — |
+| UR-001 | aucun : `run` refuse de démarrer quand le bot est dans `$G2` (sinon 1.b la renommerait « x » et 5 l'en ferait partir, s'il y entrait en cours de run) | — |
 | UR-003 | l'avatar du bot reste le WebP de 1×1 | — |
 | UR-009 | si Discord renumérote les voisins (alternative de 3.a), les positions des salons que `$G1` avait déjà | observation de 2 (listing) |
 | UR-019 | 3.b retire tous les rôles de `$Second` | observation « roles before the run » de 0.a |
@@ -731,7 +774,6 @@ Aucun ne change une décision : ce que l'ADR décide et que le code n'a pas enco
 | § 4 : déclencheur `Human`, `.On(handle)`, consignes | absents ; les étapes à geste sont `NotAutomated` | MP-04 |
 | § 4 : `TempCategory`, `TempGuildCommand` | seuls `TempTextChannel` et `TempMessage` existent | MP-04 |
 | § 5 : entrée `human`, `since_interaction_ms`, jeton d'`INTERACTION_CREATE` inscrit au registre | absents | MP-04 |
-| § 5 : fusible sur « toute ligne sérialisée (JSONL, résumé, console) » | fusible sur le JSONL seul (`JournalWriter`) ; la console est balayée sans fusible ; le résumé vient du JSONL déjà passé au fusible | à créer par l'orchestrateur (console au fusible) |
 | § 8 : rejeu contre le fake | aucun ; l'outil ne référence pas `Enx.NetCord.Testing` | MP-06 |
 
 ## À implémenter
