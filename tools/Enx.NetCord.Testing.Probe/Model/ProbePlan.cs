@@ -98,7 +98,8 @@ internal sealed record ProbeStep(
     DispatchSpec? Dispatches = null,
     SeriesSpec? Series = null,
     bool Precondition = false,
-    HumanSpec? Human = null
+    HumanSpec? Human = null,
+    SecretRef? WaitSince = null
 );
 
 /// <summary>A resource the run creates before step 1, and how it is removed.</summary>

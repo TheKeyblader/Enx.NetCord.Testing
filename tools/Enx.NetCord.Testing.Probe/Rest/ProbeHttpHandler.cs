@@ -182,7 +182,20 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
             }
 
             RegisterSecrets(text);
-            outcome.JournalSeq = WriteRestEntry(info, original, attempt, bodyText, status, headers, text, outcome.ElapsedMs);
+            long? sinceInteraction = info.InteractionReceivedAt is { } interaction
+                ? (long)time.GetElapsedTime(interaction, started).TotalMilliseconds
+                : null;
+            outcome.JournalSeq = WriteRestEntry(
+                info,
+                original,
+                attempt,
+                bodyText,
+                status,
+                headers,
+                text,
+                outcome.ElapsedMs,
+                sinceInteraction
+            );
             UpdateBuckets(info, headers);
 
             if (status is 401 or 403 or 429)
@@ -398,7 +411,8 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
         int status,
         Dictionary<string, string> headers,
         string text,
-        long elapsedMs
+        long elapsedMs,
+        long? sinceInteraction
     )
     {
         var requestHeaders = info.Headers.Select(h => h).ToList();
@@ -434,6 +448,11 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
             ["response_body"] = BodySanitizer.Body(text, runtime.Redactor),
             ["elapsed_ms"] = elapsedMs,
         };
+        if (sinceInteraction is { } since)
+        {
+            entry["since_interaction_ms"] = since;
+        }
+
         return runtime.Journal.Write("rest", info.Step, entry);
     }
 

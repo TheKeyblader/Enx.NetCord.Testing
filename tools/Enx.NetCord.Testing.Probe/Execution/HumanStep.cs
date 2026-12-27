@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Enx.NetCord.Testing.Probe.Configuration;
 using Enx.NetCord.Testing.Probe.Gateways;
@@ -174,8 +175,22 @@ internal sealed class HumanStepRunner(
         completion switch
         {
             EventCompletion e => frame.Frame.Op == 0 && DispatchEvaluator.Matches(e.Matcher, frame, state.TryResolve),
+            InteractionCompletion i => IsInteraction(i, frame.Frame, state),
             _ => false,
         };
+
+    private static bool IsInteraction(InteractionCompletion wanted, GatewayFrame frame, RunState state)
+    {
+        if (frame is not { Op: 0, Type: "INTERACTION_CREATE", Data: JsonObject data } || data["type"]?.ToString() != ((int)wanted.Kind).ToString(CultureInfo.InvariantCulture))
+        {
+            return false;
+        }
+
+        var details = data["data"] as JsonObject;
+        return wanted.CommandRef is { } command
+            ? details?["id"]?.ToString() == state.TryResolve(command)
+            : details?["custom_id"]?.ToString() == wanted.CustomId;
+    }
 
     // A dispatch that names no account (GUILD_DELETE) has nobody to attribute the gesture to: it counts.
     private bool IsActor(HumanActor actor, JsonNode? data)

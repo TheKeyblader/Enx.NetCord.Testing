@@ -374,19 +374,32 @@ internal sealed class ScenarioRunner(
             case StepTrigger.Raw:
                 (verdict, reason) = await gateway!.RunExchangeAsync(step, state, cancellationToken).ConfigureAwait(false);
                 break;
+            case StepTrigger.Wait when step.WaitSince is { } origin && state.ReceivedAt(origin) is null:
+                reason = $"not waited: there is no interaction behind {origin.Label}, so the steps that use it are not run";
+                WriteInconclusive(step, reason);
+                verdict = Verdict.Inconclusive;
+                ran = false;
+                break;
             case StepTrigger.Wait:
+                var duration = step.WaitDuration;
+                if (step.WaitSince is { } since)
+                {
+                    var left = duration - time.GetElapsedTime(state.ReceivedAt(since)!.Value);
+                    duration = left > TimeSpan.Zero ? left : TimeSpan.Zero;
+                }
+
                 journal.Write(
                     "rest.wait",
                     step.Number,
                     new JsonObject
                     {
                         ["cause"] = "scenario",
-                        ["wait_ms"] = (long)step.WaitDuration.TotalMilliseconds,
+                        ["wait_ms"] = (long)duration.TotalMilliseconds,
                         ["global"] = false,
                         ["scope"] = step.Reason,
                     }
                 );
-                await Task.Delay(step.WaitDuration, time, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(duration, time, cancellationToken).ConfigureAwait(false);
                 verdict = Verdict.Observed;
                 break;
             case StepTrigger.NotAutomated:
@@ -452,20 +465,16 @@ internal sealed class ScenarioRunner(
 
         // The captures of a human step read the payload of the dispatch that ended it, as those of a request read its response.
         var data = frame.Frame.Data;
-        var payload = new ProbeRestResponse(
-            200,
-            new Dictionary<string, string>(),
-            string.Empty,
-            data,
-            0,
-            0,
-            JournalSeq: frame.JournalSeq
-        );
+        var payload = new ProbeRestResponse(200, new Dictionary<string, string>(), string.Empty, data, 0, 0, JournalSeq: frame.JournalSeq);
         var pending = new List<(string Kind, JsonObject Fields)>();
         string? reason = null;
         foreach (var capture in step.Captures)
         {
             reason ??= Capture(capture, payload, state, pending);
+            if (capture.Secret is { } token && frame.Frame.Type == "INTERACTION_CREATE")
+            {
+                state.Received(token, frame.ReceivedAt);
+            }
         }
 
         foreach (var (kind, fields) in pending)

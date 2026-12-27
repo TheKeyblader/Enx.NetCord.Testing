@@ -368,6 +368,7 @@ internal sealed partial class StepBuilder
     private string? _captureEachPath;
     private List<ProbeRequestSpec>? _cleanupEach;
     private HumanSpec? _human;
+    private SecretRef? _waitSince;
 
     internal StepBuilder(ScenarioBuilder scenario, string number, string title, int index)
     {
@@ -403,8 +404,12 @@ internal sealed partial class StepBuilder
         return this;
     }
 
-    /// <summary>A real, announced wait.</summary>
-    public StepBuilder Wait(TimeSpan duration, string reason)
+    /// <summary>
+    /// A real, announced wait. With <paramref name="since"/>, it ends <paramref name="duration"/> after the interaction that carried that
+    /// token came in (the 15 minutes of a token), so that the time the other steps took counts; without that interaction, nothing is
+    /// waited.
+    /// </summary>
+    public StepBuilder Wait(TimeSpan duration, string reason, SecretRef? since = null)
     {
         SetTrigger(StepTrigger.Wait);
         if (duration <= TimeSpan.Zero)
@@ -412,8 +417,14 @@ internal sealed partial class StepBuilder
             throw new ScenarioException($"Step {Number}: a wait must be positive.");
         }
 
+        if (since is not null && since.DefinedAt >= _index)
+        {
+            throw new ScenarioException($"Step {Number} uses the secret {since.Label} before the step that captures it.");
+        }
+
         _wait = duration;
         _reason = reason;
+        _waitSince = since;
         return this;
     }
 
@@ -796,11 +807,7 @@ internal sealed partial class StepBuilder
             throw new ScenarioException($"Step {Number}: only a Rest or a Human step takes captures or observations.");
         }
 
-        if (
-            _trigger == StepTrigger.Human
-            && _human!.Completion is EnterCompletion
-            && (_captures.Count > 0 || _observes.Count > 0)
-        )
+        if (_trigger == StepTrigger.Human && _human!.Completion is EnterCompletion && (_captures.Count > 0 || _observes.Count > 0))
         {
             throw new ScenarioException($"Step {Number}: a step ended by Enter has no dispatch to capture or observe.");
         }
@@ -881,7 +888,8 @@ internal sealed partial class StepBuilder
             _dispatches,
             series,
             _precondition,
-            _human
+            _human,
+            _waitSince
         );
     }
 

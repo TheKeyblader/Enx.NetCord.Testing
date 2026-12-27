@@ -235,15 +235,12 @@ public sealed class HumanStepTests
     {
         using var typed = new SemaphoreSlim(0);
         var reads = 0;
-        var console = new WriterConsole(
-            TextWriter.Null,
-            () =>
-            {
-                reads++;
-                typed.Wait(TimeSpan.FromSeconds(10));
-                return "y";
-            }
-        );
+        var console = new WriterConsole(TextWriter.Null, () =>
+        {
+            reads++;
+            typed.Wait(TimeSpan.FromSeconds(10));
+            return "y";
+        });
         using var cancel = new CancellationTokenSource();
         var waiting = console.WaitLineAsync(cancel.Token);
         await cancel.CancelAsync();

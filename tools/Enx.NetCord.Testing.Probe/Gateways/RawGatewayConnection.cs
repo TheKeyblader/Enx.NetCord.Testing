@@ -315,6 +315,7 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
 
     private void Handle(GatewayFrame frame, long receivedAt)
     {
+        _runtime.RegisterSecrets(frame);
         lock (_lock)
         {
             if (frame.Sequence is { } sequence)

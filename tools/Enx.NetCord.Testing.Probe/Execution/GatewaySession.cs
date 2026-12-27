@@ -41,6 +41,7 @@ internal sealed class GatewaySession
     {
         _runtime = runtime;
         _journal = journal;
+        runtime.Secrets = redactor;
         redactor.Register(GatewayConstants.InvalidToken, "invalid-token");
     }
 
@@ -411,6 +412,31 @@ internal sealed class GatewaySession
                         {
                             var why =
                                 $"capture '{capture.Path}' failed: the last frame has no such value, so the steps that use it are inconclusive";
+                            _journal.Write("observation", step.Number, new JsonObject { ["name"] = "capture failed", ["value"] = why });
+                            Add(Verdict.Inconclusive, why, action);
+                        }
+
+                        break;
+                    case RawAction.CaptureSecretFromLast secret:
+                        if (
+                            last is { Dropped: false }
+                            && JsonPath.TryGet(last.Value.Root, secret.Path, out var found)
+                            && found is JsonValue secretValue
+                            && secretValue.TryGetValue<string>(out var token)
+                            && token.Length >= 8
+                        )
+                        {
+                            _runtime.Secrets.Register(token, secret.Target.Kind);
+                            state.Define(secret.Target, token);
+                            if (last.Value.Type == "INTERACTION_CREATE")
+                            {
+                                state.Received(secret.Target, last.ReceivedAt);
+                            }
+                        }
+                        else
+                        {
+                            var why =
+                                $"capture '{secret.Path}' failed: the last frame has no such value, so the steps that use it are inconclusive";
                             _journal.Write("observation", step.Number, new JsonObject { ["name"] = "capture failed", ["value"] = why });
                             Add(Verdict.Inconclusive, why, action);
                         }
@@ -927,6 +953,7 @@ internal sealed class GatewaySession
             RawAction.Send send => "send " + send.Frame.Describe(),
             RawAction.Collect collect => "collect " + collect.Name,
             RawAction.CaptureFromLast capture => "capture " + capture.Path,
+            RawAction.CaptureSecretFromLast secret => "capture " + secret.Path,
             RawAction.Abort => "abort",
             RawAction.CloseClient close => "close " + close.Code.ToString(CultureInfo.InvariantCulture),
             _ => action.GetType().Name,

@@ -20,6 +20,16 @@ internal sealed class RunState(ProbeConfiguration configuration, string runId)
     private readonly Dictionary<Ref, string> _ids = new();
     private readonly Dictionary<SecretRef, string> _secrets = new();
     private readonly Dictionary<Ref, string> _names = new();
+    private readonly Dictionary<SecretRef, long> _received = new();
+
+    /// <summary>Remembers when the interaction that carried a token came in (a timestamp of the clock of the run).</summary>
+    public void Received(SecretRef token, long at) => _received[token] = at;
+
+    /// <summary>When the interaction of a token (or of the token it alters) came in, or <see langword="null"/>.</summary>
+    public long? ReceivedAt(SecretRef token) =>
+        _received.TryGetValue(token, out var at) ? at
+        : token.AlteredFrom is { } origin ? ReceivedAt(origin)
+        : null;
 
     /// <summary>Remembers the name a user knows a created resource by (<c>#probe-room-101500</c>).</summary>
     public void Name(Ref reference, string name) => _names[reference] = name;
@@ -133,6 +143,7 @@ internal static class RequestFactory
     )
     {
         var path = new StringBuilder();
+        long? interaction = null;
         foreach (var part in spec.Route.Parts)
         {
             switch (part)
@@ -145,6 +156,7 @@ internal static class RequestFactory
                     break;
                 case RoutePart.Secret secret:
                     path.Append(state.Resolve(secret.Value, redactor));
+                    interaction ??= state.ReceivedAt(secret.Value);
                     break;
             }
         }
@@ -180,6 +192,9 @@ internal static class RequestFactory
             expectation?.Status == 429,
             expectation is null ? null : expectation.AllStatuses().ToHashSet(),
             isCleanup
-        );
+        )
+        {
+            InteractionReceivedAt = interaction,
+        };
     }
 }

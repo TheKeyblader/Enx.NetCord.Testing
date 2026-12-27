@@ -12,6 +12,7 @@ internal sealed class ProbeCredentials
     /// <summary>Registers the tokens with the redactor, so that no entry can carry them.</summary>
     public ProbeCredentials(Redactor redactor, string? bot, string? secondBot = null)
     {
+        Redactor = redactor;
         _bot = bot;
         _secondBot = secondBot;
         if (bot is not null)
@@ -24,6 +25,9 @@ internal sealed class ProbeCredentials
             redactor.Register(secondBot, "second-bot-token");
         }
     }
+
+    /// <summary>The registry the tokens were registered with.</summary>
+    public Redactor Redactor { get; }
 
     /// <summary>The <c>Authorization</c> header value for a kind of authentication, or <see langword="null"/> for none.</summary>
     internal string? HeaderFor(ProbeAuth auth) =>

@@ -80,6 +80,18 @@ internal abstract record HumanCompletion
     /// <summary>No observable fact: the user presses Enter.</summary>
     public static EnterCompletion Enter() => new();
 
+    /// <summary>A slash command (or a context command) used: the <c>INTERACTION_CREATE</c> of that command.</summary>
+    public static InteractionCompletion Command(Ref command) => new(InteractionKind.Command, command, null);
+
+    /// <summary>A letter typed in an autocompleted option of that command.</summary>
+    public static InteractionCompletion Autocomplete(Ref command) => new(InteractionKind.Autocomplete, command, null);
+
+    /// <summary>A button or a menu with this <c>custom_id</c> used.</summary>
+    public static InteractionCompletion Component(string customId) => new(InteractionKind.Component, null, customId);
+
+    /// <summary>A modal with this <c>custom_id</c> submitted.</summary>
+    public static InteractionCompletion ModalSubmit(string customId) => new(InteractionKind.ModalSubmit, null, customId);
+
     /// <summary>What the plan and the journal show.</summary>
     public abstract string Describe();
 
@@ -97,6 +109,45 @@ internal sealed record EventCompletion(DispatchMatcher Matcher) : HumanCompletio
     /// <inheritdoc />
     public override IEnumerable<Ref> References() =>
         Matcher.Conditions.Select(c => c.Value).OfType<JsonExpectation.IsReference>().Select(r => r.Reference);
+}
+
+/// <summary>The interaction types Discord sends for a gesture (the values of <c>d.type</c>).</summary>
+internal enum InteractionKind
+{
+    /// <summary><c>APPLICATION_COMMAND</c>.</summary>
+    Command = 2,
+
+    /// <summary><c>MESSAGE_COMPONENT</c>.</summary>
+    Component = 3,
+
+    /// <summary><c>APPLICATION_COMMAND_AUTOCOMPLETE</c>.</summary>
+    Autocomplete = 4,
+
+    /// <summary><c>MODAL_SUBMIT</c>.</summary>
+    ModalSubmit = 5,
+}
+
+/// <summary>
+/// Ends on an <c>INTERACTION_CREATE</c> of the actor. The captures of the step read its <c>d</c>: <c>id</c>, <c>channel_id</c>, and
+/// <c>token</c> with <c>CaptureSecret</c> (registered for masking when the frame was received, before anything of it was written).
+/// </summary>
+/// <param name="Kind">The interaction type.</param>
+/// <param name="CommandRef">The command, for a command or an autocomplete.</param>
+/// <param name="CustomId">The <c>custom_id</c>, for a component or a modal.</param>
+internal sealed record InteractionCompletion(InteractionKind Kind, Ref? CommandRef, string? CustomId) : HumanCompletion
+{
+    /// <inheritdoc />
+    public override string Describe() =>
+        Kind switch
+        {
+            InteractionKind.Command => $"slash command {CommandRef!.Label}",
+            InteractionKind.Autocomplete => $"autocomplete of {CommandRef!.Label}",
+            InteractionKind.Component => $"component {CustomId}",
+            _ => $"modal {CustomId}",
+        };
+
+    /// <inheritdoc />
+    public override IEnumerable<Ref> References() => CommandRef is null ? [] : [CommandRef];
 }
 
 /// <summary>Ends when the user presses Enter: only for a gesture Discord shows nothing of.</summary>
