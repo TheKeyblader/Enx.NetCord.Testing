@@ -321,13 +321,7 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
         _bucketUntil[key] = _bucketUntil.TryGetValue(key, out var known) && known > until ? known : until;
     }
 
-    private async Task WaitAsync(
-        ProbeRestRequest info,
-        TimeSpan wait,
-        string cause,
-        bool global,
-        CancellationToken cancellationToken
-    )
+    private async Task WaitAsync(ProbeRestRequest info, TimeSpan wait, string cause, bool global, CancellationToken cancellationToken)
     {
         Announce(info, wait, cause, global, waited: true);
         await Task.Delay(wait, time, cancellationToken).ConfigureAwait(false);

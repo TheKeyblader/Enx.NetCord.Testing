@@ -27,10 +27,10 @@ internal sealed class Ur030SelfTimeout : IProbeScenario
 
         scenario.Costs(
             Cost.Destructive(
-                "1 asks to time the bot out in $G1 for five minutes, which Discord is expected to refuse; if it accepts, the bot may be unable to lift it (a member in timeout has no permission) and the deletion of the temporary channel then fails: it ends by itself within five minutes, after which sweep removes the channel. 0.a stops the run when the bot has a timeout date, a past one included; without 0.a (--steps) that guard does not play, and a timeout someone placed on the bot can be replaced or lifted"
+                "1 asks to time the bot out in $G1 for five minutes, which Discord is expected to refuse; if it accepts, the bot may be unable to lift it (a member in timeout has no permission) and the deletion of the temporary channel then fails: it ends by itself within five minutes, after which sweep removes the channel. 0.a stops the run when the bot has a timeout date, a past one included, and is added to every selection"
             ),
             Cost.Destructive(
-                "3.b puts $Second in timeout for five minutes and the cleanup lifts it: 3.a stops it when $Second has a timeout date. Without 3.a (--steps) that guard does not play, and a timeout someone placed is lifted and not put back"
+                "3.b puts $Second in timeout for five minutes and the cleanup lifts it: 3.a stops it when $Second has a timeout date, and is added to a selection of 3.b"
             )
         );
         scenario.Deviation(

@@ -38,7 +38,7 @@ internal sealed class Ur027Bans : IProbeScenario
             ),
             Cost.Destructive("3 and 5 ban $OtherBot (not a member of $G1) and the cleanup lifts the ban"),
             Cost.Destructive(
-                "2 and the cleanups of 1, 3 and 5 lift bans: 0.a and 0.b stop the run when $OtherBot or $Second is already banned. Without 0.a and 0.b (--steps) that guard does not play, and a ban placed before the run is lifted and not put back"
+                "2 and the cleanups of 1, 3 and 5 lift bans: 0.a and 0.b stop the run when $OtherBot or $Second is already banned, and are added to every selection"
             )
         );
         scenario.Deviation(

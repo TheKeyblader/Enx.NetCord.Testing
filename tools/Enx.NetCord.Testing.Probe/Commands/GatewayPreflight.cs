@@ -26,8 +26,9 @@ internal static class GatewayPreflight
     private const long GuildPresences = (1L << 12) | (1L << 13);
     private const long MessageContent = (1L << 18) | (1L << 19);
 
-    /// <summary>The <c>IDENTIFY</c> the plans send, all together.</summary>
-    public static int PlannedIdentify(IEnumerable<ProbePlan> plans) => plans.Sum(plan => CostAnalyzer.Analyze(plan).Identify);
+    /// <summary>The <c>IDENTIFY</c> the plans send, all together, for the <c>--steps</c> selection of the launch.</summary>
+    public static int PlannedIdentify(IEnumerable<ProbePlan> plans, IReadOnlyList<string>? steps = null) =>
+        plans.Sum(plan => CostAnalyzer.Analyze(plan, plan.Select(steps)).Identify);
 
     /// <summary>
     /// The privileged intents the plans ask for that the application flags do not enable, with the setting to activate in the
@@ -60,7 +61,8 @@ internal static class GatewayPreflight
         IProbeSession session,
         IReadOnlyList<ProbePlan> plans,
         long applicationFlags,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        IReadOnlyList<string>? steps = null
     )
     {
         if (session.Gateway is null)
@@ -82,7 +84,7 @@ internal static class GatewayPreflight
             info["session_start_limit"] as JsonObject ?? throw new ProbeRefusalException("GET /gateway/bot has no session_start_limit.");
         var remaining = Number(limit["remaining"]);
         var concurrency = Math.Max(1, Number(limit["max_concurrency"]));
-        var planned = PlannedIdentify(plans);
+        var planned = PlannedIdentify(plans, steps);
         if (remaining < planned + Reserve)
         {
             throw new ProbeRefusalException(

@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Enx.NetCord.Testing.Probe.Execution;
 using Enx.NetCord.Testing.Probe.Model;
+using Enx.NetCord.Testing.Probe.Plan;
 using Enx.NetCord.Testing.Probe.Rest;
 using Enx.NetCord.Testing.Probe.Scenarios;
 
@@ -205,8 +206,66 @@ public sealed class Ur019ScenarioTests
         var costs = string.Join('\n', Plan.DeclaredCosts.Select(c => c.Describe()));
 
         Assert.Contains("ALWAYS select 0 together with 2, 3 or 13", costs, StringComparison.Ordinal);
-        Assert.Contains("NEVER select 14.b alone, always 14", costs, StringComparison.Ordinal);
+        Assert.Contains("are added to a selection of 14.b", costs, StringComparison.Ordinal);
         Assert.Contains("`sweep` does not find it", costs, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("0.n", new[] { "8.a", "8.c" }, "8.b")]
+    [InlineData("0.d", new[] { "8.b", "8.c" }, "8.a")]
+    public async Task Run_AnEarlierNickname_IsNeverOverwritten(string guard, string[] held, string sent)
+    {
+        var (harness, _) = await RunAsync(replica =>
+            replica.Overrides[guard] = Replies.Json(200, $$"""{"user":{"id":"{{Ids.Second}}"},"nick":"kept"}""")
+        );
+
+        Assert.All(held, step => Assert.Equal("inconclusive", harness.Verdicts()[step]));
+        Assert.DoesNotContain(harness.Transport.Requests, r => held.Contains(r.Step));
+        Assert.Contains(harness.Transport.Requests, r => r.Step == sent);
+    }
+
+    [Fact]
+    public async Task Run_ATimeoutDateBeforeTheRun_IsNeverOverwrittenNorLifted()
+    {
+        var (harness, _) = await RunAsync(replica =>
+            replica.Overrides["15.0"] = Replies.Json(
+                200,
+                $$"""{"user":{"id":"{{Ids.Second}}"},"communication_disabled_until":"2026-01-01T00:00:00+00:00"}"""
+            )
+        );
+
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step is "15.a" or "15.b");
+        Assert.Equal("inconclusive", harness.Verdicts()["15.a"]);
+    }
+
+    [Fact]
+    public async Task Run_TheTimeoutsAreDatedFromTheInstantOfTheRun()
+    {
+        var (harness, _) = await RunAsync();
+
+        static DateTimeOffset Until(ProbeRestRequest request) =>
+            DateTimeOffset.Parse(
+                JsonNode.Parse(request.Body!)!["communication_disabled_until"]!.GetValue<string>(),
+                System.Globalization.CultureInfo.InvariantCulture
+            );
+
+        var near = Until(harness.Request("15.a"));
+        var far = Until(harness.Request("15.b"));
+        Assert.Equal(TimeSpan.FromMinutes(2), far - near);
+        Assert.Equal(
+            new Microsoft.Extensions.Time.Testing.FakeTimeProvider().GetUtcNow() + TimeSpan.FromDays(28) - TimeSpan.FromMinutes(1),
+            near
+        );
+        Assert.Contains("now+27d23h59m", PlanRenderer.Render(Plan), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Run_Step14bAlone_IsSentBehindItsPreconditions()
+    {
+        var (harness, _) = await RunAsync(steps: ["14.b"]);
+
+        Assert.Equal(["0.a", "0.b", "14.a", "14.a2", "14.b"], harness.Transport.Requests.Where(r => !r.IsCleanup).Select(r => r.Step));
+        Assert.Equal(["0.a", "0.b", "14.a", "14.a2"], Plan.Selection(["14.b"]).Added.Select(s => s.Number));
     }
 
     [Fact]
@@ -260,7 +319,11 @@ public sealed class Ur019ScenarioTests
             .Where(body =>
                 body is not null && (body.Contains("mute", StringComparison.Ordinal) || body.Contains("until", StringComparison.Ordinal))
             );
-        Assert.Equal(["""{"mute":false}""", """{"communication_disabled_until":null}"""], lifts);
+        // 15.a, which the replica accepts, is lifted first: the cleanup runs in reverse.
+        Assert.Equal(
+            ["""{"communication_disabled_until":null}""", """{"mute":false}""", """{"communication_disabled_until":null}"""],
+            lifts
+        );
         Assert.Equal("accepted", harness.AlternativeOf("6.a"));
         Assert.Equal("accepted (the fake before PAR-REST-07A)", harness.AlternativeOf("7"));
     }
@@ -299,6 +362,7 @@ public sealed class Ur019ScenarioTests
         );
 
         Assert.Equal(["0.a", "0.b"], harness.Transport.Requests.Select(r => r.Step));
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step == "0.n");
         Assert.Equal("the user is a member of the guild", harness.AlternativeOf("0.b"));
     }
 

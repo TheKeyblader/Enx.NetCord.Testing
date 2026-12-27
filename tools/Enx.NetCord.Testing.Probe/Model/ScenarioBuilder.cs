@@ -587,6 +587,9 @@ internal sealed partial class StepBuilder
     private string? _reason;
     private bool _keepAllowedMentions;
     private bool _precondition;
+    private bool _onRequest;
+    private readonly List<Cost> _costs = new();
+    private readonly List<string> _guards = new();
     private ProbeRequestSpec? _cleanup;
     private GatewayHandle? _handle;
     private RawExchange? _exchange;
@@ -1114,11 +1117,31 @@ internal sealed partial class StepBuilder
 
     /// <summary>
     /// Marks what the following steps assume (the member the run acts on exists): unless this step ends with <c>match</c>,
-    /// none of them is sent and each is <c>inconclusive</c>. The step needs an expectation.
+    /// none of them is sent and each is <c>inconclusive</c>. The step needs an expectation. <c>--steps</c> adds it to a selection
+    /// that names a later step; with <paramref name="onlyFor"/>, only one that names one of these steps (a number or a group),
+    /// those the state it reads protects.
     /// </summary>
-    public StepBuilder Precondition()
+    public StepBuilder Precondition(params string[] onlyFor)
     {
         _precondition = true;
+        _guards.AddRange(onlyFor);
+        return this;
+    }
+
+    /// <summary>
+    /// Leaves the step out of a run without <c>--steps</c>: only a selection that names it sends it, and it is never added as a
+    /// dependency. For what spends a quota that takes days to come back.
+    /// </summary>
+    public StepBuilder OnRequest()
+    {
+        _onRequest = true;
+        return this;
+    }
+
+    /// <summary>What this step costs, counted only in a run that includes it.</summary>
+    public StepBuilder Costs(params Cost[] costs)
+    {
+        _costs.AddRange(costs);
         return this;
     }
 
@@ -1339,7 +1362,12 @@ internal sealed partial class StepBuilder
             _netCord,
             [.. _needs],
             undos
-        );
+        )
+        {
+            OnRequest = _onRequest,
+            Costs = [.. _costs],
+            Guards = [.. _guards],
+        };
     }
 
     private void SetTrigger(StepTrigger trigger)

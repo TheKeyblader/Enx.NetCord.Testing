@@ -40,7 +40,15 @@ internal static class RunCommand
 
             plans.Add(plan);
             services.Console.WriteLine($"{plan.Id}  {plan.Title}  (plan {PlanRenderer.Hash(plan)})");
-            services.Console.WriteLine($"  costs: {CostAnalyzer.Analyze(plan).Describe()}");
+            var selection = plan.Selection(args.Steps);
+            if (selection.Added.Count > 0)
+            {
+                services.Console.WriteLine(
+                    $"  added: {string.Join(" ", selection.Added.Select(s => s.Number))} (what the chosen steps depend on)"
+                );
+            }
+
+            services.Console.WriteLine($"  costs: {CostAnalyzer.Analyze(plan, selection.Steps).Describe()}");
         }
 
         if (services.OpenSession is null)
@@ -48,7 +56,7 @@ internal static class RunCommand
             throw new ProbeRefusalException("a live session is not available in this build of the tool");
         }
 
-        var needsSecondBot = plans.Any(p => p.Steps.Any(s => s.Request?.Auth == ProbeAuth.SecondBot));
+        var needsSecondBot = plans.Any(p => p.Select(args.Steps).Any(s => s.Request?.Auth == ProbeAuth.SecondBot));
         await using var session = await services.OpenSession(new SessionRequest(needsSecondBot), cancellationToken).ConfigureAwait(false);
         services.ActiveRedactor = session.Runtime.Redactor;
 
@@ -76,7 +84,9 @@ internal static class RunCommand
             names = await GuildNamesAsync(session, plans, bot, cancellationToken).ConfigureAwait(false);
             if (plans.Any(p => p.Gateways.Count + p.RawGateways.Count > 0))
             {
-                limits = await GatewayPreflight.RunAsync(session, plans, bot.ApplicationFlags, cancellationToken).ConfigureAwait(false);
+                limits = await GatewayPreflight
+                    .RunAsync(session, plans, bot.ApplicationFlags, cancellationToken, args.Steps)
+                    .ConfigureAwait(false);
             }
         }
         finally
@@ -97,7 +107,7 @@ internal static class RunCommand
         var pacer = new IdentifyPacer(services.Time);
         foreach (var plan in plans)
         {
-            var summary = CostAnalyzer.Analyze(plan);
+            var summary = CostAnalyzer.Analyze(plan, plan.Select(args.Steps));
             services.StopOnConsoleLeak();
             if (!Confirm(plan, summary, services))
             {

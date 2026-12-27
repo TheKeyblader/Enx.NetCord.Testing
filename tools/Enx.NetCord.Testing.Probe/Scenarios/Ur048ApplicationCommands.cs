@@ -36,7 +36,7 @@ internal sealed class Ur048ApplicationCommands : IProbeScenario
         scenario.Costs(
             Cost.Quota("guild command creations of $G1", 24, "200 per day and guild; up to 32 if Discord accepts what it should refuse"),
             Cost.Destructive(
-                "7.c REPLACES the whole list of commands of $G1 by one command (PUT): every command of the application in $G1 that the run did not create, those made by hand included, is deleted with its permissions and not put back. 0.a stops the run when $G1 already holds commands; without 0.a (--steps) that guard does not play. To keep them, run --steps 0.b,1,2,3,4,5,6,8,9, which sends neither 0.a nor the PUTs of 7"
+                "7.c REPLACES the whole list of commands of $G1 by one command (PUT): every command of the application in $G1 that the run did not create, those made by hand included, is deleted with its permissions and not put back. 0.a stops the run when $G1 already holds commands, and is added to a selection with 7. To keep them, run --steps 0.b,1,2,3,4,5,6,8,9, which sends neither 0.a nor the PUTs of 7"
             )
         );
         scenario.Deviation("every command is a guild command of $G1, named probe-ur048-… (the point allows either scope)");
@@ -60,7 +60,7 @@ internal sealed class Ur048ApplicationCommands : IProbeScenario
                     .Or("$G1 already has commands, which step 7 would delete", Expect.Status(200).WithBody("[0].id", Json.Present))
             )
             .Observe("commands that step 7 would delete", "$")
-            .Precondition();
+            .Precondition("7");
 
         scenario
             .Step("0.b", "create the slash command the next steps use")

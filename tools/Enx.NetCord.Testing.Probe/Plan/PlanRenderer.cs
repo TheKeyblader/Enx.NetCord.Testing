@@ -45,7 +45,16 @@ internal static partial class PlanRenderer
             lines.Add("replaces  " + string.Join(", ", plan.Replaces.Select(r => $"${r.Placeholder} -> {r.Target.Label}")));
         }
 
-        lines.Add("costs     " + CostAnalyzer.Analyze(plan).Describe());
+        // Without a selection every step is shown (and hashed), and the cost line is that of a run without --steps.
+        var selected = selection is { Count: > 0 } ? plan.Selection(selection) : null;
+        var steps = selected?.Steps ?? plan.Steps;
+        lines.Add("costs     " + CostAnalyzer.Analyze(plan, selected?.Steps ?? plan.Select(null)).Describe());
+        if (selected is null && plan.Steps.Where(s => s.OnRequest).Select(s => s.Number).ToList() is { Count: > 0 } onRequest)
+        {
+            var asked = CostAnalyzer.Analyze(plan, plan.Select(onRequest)).Describe();
+            lines.Add($"on request {string.Join(" ", onRequest)}, only when --steps names them: {asked}");
+        }
+
         foreach (var gateway in plan.Gateways)
         {
             lines.Add(
@@ -71,9 +80,13 @@ internal static partial class PlanRenderer
             lines.Add($"undo      [{undo.Number.ToString(CultureInfo.InvariantCulture)}] {marks}{undo.Gesture}");
         }
 
-        if (selection is { Count: > 0 })
+        if (selected is not null)
         {
-            lines.Add("steps     " + string.Join(" ", plan.Select(selection).Select(s => s.Number)));
+            lines.Add("steps     " + string.Join(" ", steps.Select(s => s.Number)));
+            if (selected.Added.Count > 0)
+            {
+                lines.Add($"added: {string.Join(" ", selected.Added.Select(s => s.Number))} (what the chosen steps depend on)");
+            }
         }
 
         foreach (var setup in plan.Setup)
@@ -81,7 +94,7 @@ internal static partial class PlanRenderer
             lines.Add($"setup     {RenderRequest(setup.Create)}  -> {setup.Reference.Label}");
         }
 
-        foreach (var step in plan.Select(selection))
+        foreach (var step in steps)
         {
             RenderStep(lines, step);
         }
@@ -91,7 +104,7 @@ internal static partial class PlanRenderer
             lines.Add("cleanup   close the Gateway connections still open (before the requests below)");
         }
 
-        foreach (var step in plan.Select(selection).Reverse().Where(s => s.Cleanup is not null || s.Series?.CleanupEach.Count > 0))
+        foreach (var step in steps.Reverse().Where(s => s.Cleanup is not null || s.Series?.CleanupEach.Count > 0))
         {
             if (step.Cleanup is { } single)
             {
@@ -164,9 +177,15 @@ internal static partial class PlanRenderer
         }
 
         lines.Add($"{Indent}{step.Title}");
+        if (step.OnRequest)
+        {
+            lines.Add($"{Indent}on request: not part of a run without --steps");
+        }
+
         if (step.Precondition)
         {
-            lines.Add($"{Indent}precondition: the steps after it are sent only if it matches");
+            var added = step.Guards.Count == 0 ? string.Empty : $" (--steps adds it with {string.Join(", ", step.Guards)} only)";
+            lines.Add($"{Indent}precondition: the steps after it are sent only if it matches{added}");
         }
 
         if (step.Needs is { Count: > 0 } needs)

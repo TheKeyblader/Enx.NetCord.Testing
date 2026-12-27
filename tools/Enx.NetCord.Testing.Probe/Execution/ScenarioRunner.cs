@@ -67,7 +67,12 @@ internal sealed class ScenarioRunner(
     /// <summary>Runs the scenario. Cancellation and aborts end the run; the cleanup always runs.</summary>
     public async Task<RunOutcome> RunAsync(ProbePlan plan, RunSettings settings, CancellationToken cancellationToken)
     {
-        var state = new RunState(configuration, settings.RunId) { BotId = settings.BotId, MemberGuilds = settings.BotGuildIds };
+        var state = new RunState(configuration, settings.RunId)
+        {
+            BotId = settings.BotId,
+            MemberGuilds = settings.BotGuildIds,
+            Time = time,
+        };
         var cleanup = new List<CleanupItem>();
         var lost = new List<LostEffect>();
         var verdicts = new List<Verdict>();
@@ -167,7 +172,12 @@ internal sealed class ScenarioRunner(
             ["invalid_responses"] = budget.Count,
             ["identify"] = gateway?.Runtime.IdentifyCount ?? 0,
             ["identify_refused"] = gateway?.Runtime.IdentifyRefused ?? 0,
-            ["quotas"] = Strings(plan.DeclaredCosts.OfType<QuotaCost>().Select(q => $"{q.Name}: {q.Amount} ({q.Limit})")),
+            ["quotas"] = Strings(
+                CostAnalyzer
+                    .Analyze(plan, plan.Select(settings.Steps))
+                    .Declared.OfType<QuotaCost>()
+                    .Select(q => $"{q.Name}: {q.Amount} ({q.Limit})")
+            ),
             ["leftovers"] = Strings(failures),
             [UndoList.Kind] = new JsonArray([
                 .. ledger.Pending.Select(u => new JsonObject { ["gesture"] = u.Gesture, ["first"] = u.First }),

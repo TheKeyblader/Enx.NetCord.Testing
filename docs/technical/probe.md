@@ -284,6 +284,9 @@ internal sealed class Ur900Example : IProbeScenario
   trou `SecretRef`. `ProbeJson.FromLiteral` pour un corps construit. Une chaîne ou un nombre de
   15 chiffres ou plus dans la partie littérale est une erreur de plan ; `Query(nom, texte)` et
   `RawBody` refusent aussi un ID littéral.
+- `FromNow(décalage)` est l'autre trou de `ProbeJson` : une date écrite quand la requête est
+  construite (`RequestFactory`, horloge de la run, `RunState.Time`), en ISO 8601 UTC ; `plan` la
+  montre en `now+27d23h59m`, si bien que l'empreinte ne dépend pas du jour. UR-019 15.a et 15.b.
 - `SecretRef` : `CaptureSecret(path, kind, out …)` ; `Altered()` rend un autre `SecretRef`, dont
   la valeur (`RunState.Alter` : quatre derniers caractères changés) est inscrite au registre
   sous l'alias de l'original suffixé `~altered`.
@@ -369,20 +372,36 @@ capture, déjà `inconclusive` sans elle (UR-011, UR-014). Deux raisons de marqu
 | UR-028 0.a | un surnom ou une date de timeout de `$Second` | les nettoyages de 3.b et 4.timeout |
 | UR-030 0.a | une date de timeout du bot (qui rendrait aussi 2 illisible) | le nettoyage de 1 |
 | UR-030 3.a | une date de timeout de `$Second` | le nettoyage de 3.b |
-| UR-048 0.a | une commande de `$G1` | le `PUT` de 7.c (et de 7.a s'il passe) |
-| UR-051 0.a | une commande de `$G1` | le `PUT` de 5 s'il passe |
+| UR-048 0.a | une commande de `$G1` | le `PUT` de 7.c (et de 7.a s'il passe) ; `--steps` ne l'ajoute qu'avec 7 |
+| UR-051 0.a | une commande de `$G1` | le `PUT` de 5 s'il passe ; `--steps` ne l'ajoute qu'avec 4 ou 5 |
+
+UR-019 garde aussi, par `Needs` (l'étape seule est retenue) : 0.n et 0.d (un pseudo de `$Second` ou du
+bot, que les nettoyages de 8.a et 8.b effaceraient) et 15.0 (une date de timeout de `$Second`, que
+ceux de 15.a et 15.b lèveraient).
 
 Les étapes 14 d'UR-019, 11 d'UR-001 et 3 d'UR-003 sont déclarées en dernier, pour que leurs gardes ne
-retiennent rien d'autre. `3.0` et `11.0` sont numérotées pour que `--steps 3` et `--steps 11` les
-prennent aussi : ces deux gardes ne se contournent pas.
-`--steps` sans l'étape marquée contourne la garde : chaque `Cost.Destructive` concerné le dit,
-`RunCommand.Confirm` n'affichant que les coûts (UR-019 : 14 en entier ; 0 avec 2, 3 ou 13). Une liste de commandes vide est exigée en entier
-(l'attendu ne sait pas dire « aucune commande hors celles du run ») : pour garder des commandes, on
-lance sans 0.a ni le `PUT` (UR-048 : `--steps 0.b,1,2,3,4,5,6,8,9` ; UR-051 : `--steps 1,2,3`, 4
-lisant `[0]`). Discord peut rendre une date de timeout **passée** pour un membre libre (`guild.mdx`) :
-l'attendu ne compare pas de dates, la garde arrête donc aussi sur elle ; l'observation de l'étape la
-montre, et `--steps` sans la garde relance. UR-028 capture les noms en 0.b, à part de la garde, pour
-que ce relancement les garde.
+retiennent rien d'autre.
+
+**Sélection** (`ProbePlan.Selection`). `--steps` ajoute de lui-même ce dont dépendent les étapes
+choisies, parmi les étapes qui précèdent la dernière d'entre elles :
+
+- les préconditions (`Precondition()`), sauf celle qui lit la capture d'une étape non choisie (elle
+  ne pourrait pas partir et retiendrait tout ce qui suit). `Precondition("7")` la restreint aux
+  sélections qui nomment une des étapes citées, celles que protège l'état lu (`ProbeStep.Guards`,
+  écrit par `plan`) ;
+- le `Connect` des clients dont une étape choisie lit les dispatchs ou un geste ;
+- la lecture (`GET` seulement) qui donne la référence d'un `Needs`.
+
+Une étape `OnRequest` n'est jamais ajoutée. `plan --steps` écrit « added: … », `run` l'écrit avant la
+confirmation, et les coûts sont ceux des étapes retenues. Ne sont **pas** ajoutées les lectures qui ne
+font que préparer un rétablissement (UR-019 0.r1 à 0.r5 : le coût le dit) ni les autres étapes qui
+créent une ressource citée.
+
+Une garde de la table ne se contourne donc plus par `--steps`. Pour relancer des étapes malgré une
+garde qui ne tient pas, il n'y a pas de sélection : on retire l'état qui l'arrête (une liste de
+commandes vide est exigée en entier, l'attendu ne sachant pas dire « aucune commande hors celles du
+run » ; Discord peut rendre une date de timeout **passée** pour un membre libre, `guild.mdx`, sur
+laquelle la garde arrête aussi).
 
 **Dépendre d'un geste.** Un geste passé (`skip`) ou expiré ne bloque rien de lui-même : sans lien
 explicite, l'étape suivante se juge et peut nommer une alternative que la run n'a jamais provoquée.
@@ -484,9 +503,17 @@ itérations et nettoyages de série compris), attentes (`Wait`, silence de chaqu
 chaque `Connect` plus frames `IDENTIFY` des échanges), effets d'application (écriture sur
 `/applications/…/commands`, `/users/@me`, `/applications/@me`). Le scénario déclare le reste :
 `Cost.Quota`, `Cost.Destructive` (perte ou changement possible) et `Cost.Note` (à lire avant
-d'accepter, sans coût ni perte : la règle de relance d'UR-005 et d'UR-041). Le compte porte sur le
-plan entier, même avec `--steps`. Les entrées « à défaire à la main » du scénario (ci-dessous) sont
-ajoutées à la ligne des coûts, donc à la confirmation et à « Costs accepted » du résumé.
+d'accepter, sans coût ni perte : la règle de relance d'UR-005 et d'UR-041). Les entrées « à défaire à
+la main » du scénario (ci-dessous) sont ajoutées à la ligne des coûts, donc à la confirmation et à
+« Costs accepted » du résumé.
+
+Le compte porte sur les étapes de la run (`CostAnalyzer.Analyze(plan, étapes)`) : avec `--steps`,
+les requêtes, attentes, `IDENTIFY`, gestes, effets d'application, mentions réelles, entrées à défaire
+et `quotas` de `run.end` sont ceux des seules étapes retenues, ajoutées comprises ; le contrôle
+`IDENTIFY` de `GatewayPreflight` aussi. La préparation (`SetupResource`) tourne toujours et compte
+toujours. Un coût déclaré par le **scénario** vaut quelle que soit la sélection ; un coût déclaré par
+une **étape** (`StepBuilder.Costs`) ne compte que si elle en est. Sans `--steps`, `plan` affiche le
+coût d'une run sans les étapes `OnRequest`, puis une ligne `on request` avec le coût de celles-ci.
 
 ### À défaire à la main
 
@@ -542,14 +569,14 @@ secrets) :
    sur la réponse de création ne laisse rien derrière lui. Un salon créé est déclaré à
    `GatewayFramePrivacy.TrustChannel`. Une création dont l'effet est douteux apparaît dans
    `leftovers` avec le geste « run `sweep` » (« Restes signalés » ci-dessous).
-3. Étapes sélectionnées (`ProbePlan.Select` : `--steps 3` choisit `3`, `3.a`, `3.b`). Pour
+3. Étapes sélectionnées (`ProbePlan.Select` : `--steps 3` choisit `3`, `3.a`, `3.b`, plus ce dont
+   elles dépendent, « Sélection » ; sans `--steps`, tout sauf les étapes `OnRequest`). Pour
    chacune : `step.start`, marque de la capture si l'étape a une fenêtre, déclencheur, fenêtre
    de dispatchs, `step.end`. Après chaque étape, un arrêt demandé par la Gateway est levé
    (`GatewayRuntime.ThrowIfFailed`). Après une étape `Precondition` dont le verdict n'est pas
    `match`, aucune des suivantes ne s'exécute : ni requête, ni connexion, ni fenêtre ; chacune est
    `inconclusive` (« not sent: the precondition step 0.a did not hold »), sauf `NotAutomated`,
-   qui garde sa raison. La run reste `completed`. `--steps` sans l'étape marquée ne la contrôle
-   pas.
+   qui garde sa raison. La run reste `completed`.
 4. `finally` : la liste « à défaire à la main » s'affiche, puis `GatewaySession.ShutdownAsync`
    (connexions brutes, puis clients NetCord ; son échec est la raison d'arrêt, le nettoyage tourne
    quand même), puis `UnwindAsync`, qui déroule le registre de nettoyage à l'envers, sans jeton d'annulation. Un
@@ -1108,15 +1135,15 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-081 | 7.b et 7.e si le geste 7.a est passé | aucun connu, jamais observé. 4 ne dit rien si 2 n'a pas créé l'emoji ; 7.c est en `mismatch` sans sticker déposé |
 | UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | 3 si la guilde a des membres en ligne (`approximate_presence_count` ≠ 0) |
 | UR-017 (et UR-141, UR-142, UR-143) | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f ; exige `Users:Operator` (7.h) | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
-| UR-019 (avec UR-146 et les cas 8 et 9 d'UR-132) | 4 (kick du bot et du propriétaire : amendement 15F, § 4, `NotAutomated`) ; 15 (date relative à la run, `NotAutomated`) ; 0.r*n* au-delà du nombre de rôles de `$Second` (capture impossible) ; exige `Guilds:G2` sans le bot, `Users:Second` (membre de `$G1`) et `Users:OtherBot` (hors de `$G1`) | aucun connu contre Discord. 9 (alternative « current fake, before PAR-REST-07B ») et 19.a (« current fake, before PAR-ERR-02A ») ne sont en `mismatch` que si Discord répond comme le fake actuel (voir « Attendus d'ordre… ») ; 19.b et 19.c n'ont jamais été observées |
+| UR-019 (avec UR-146 et les cas 8 et 9 d'UR-132) | 4 (kick du bot et du propriétaire : amendement 15F, § 4, `NotAutomated`) ; 8.a à 8.c si `$Second` ou le bot a un pseudo (gardes 0.n, 0.d), 15.a et 15.b si `$Second` a une date de timeout (garde 15.0) ; 0.r*n* au-delà du nombre de rôles de `$Second` (capture impossible) ; exige `Guilds:G2` sans le bot, `Users:Second` (membre de `$G1`) et `Users:OtherBot` (hors de `$G1`) | aucun connu contre Discord. 9 (alternative « current fake, before PAR-REST-07B ») et 19.a (« current fake, before PAR-ERR-02A ») ne sont en `mismatch` que si Discord répond comme le fake actuel (voir « Attendus d'ordre… ») ; 19.b et 19.c n'ont jamais été observées |
 | UR-023 | 2 (message système de l'autre partie d'un DM : geste humain) ; 1.c et 3 si le fil ne liste pas de message de départ (1.b mismatch nommé « the thread lists no starter message ») | aucun connu |
 | UR-024 | aucun ; exige `Users:Second` (membre de `$G1`, sans rôle qui compte : 5.c attend une liste vide), l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_ROLES` dont le rôle est au-dessus des rôles créés | 3.a, voulu : la série de 250 créations dépasse la limite, la première itération refusée est nommée « the guild holds its 250 roles » (rôles que `$G1` avait = 250 − ce rang + 1) ; 3.b est le contrôle (250 rôles, `@everyone` compris) |
 | UR-025 | 3 (guilde possédée par le bot : une application n'en crée plus), 7 (expulsion par un modérateur, geste humain) ; 1 si le bot est dans moins de trois guildes (alternative de 0.a) ; exige `Guilds:G1`, `Guilds:G3` (que 5.a fait quitter) et `Guilds:G2` sans le bot ; `Guilds:G4` nomme la troisième guilde du bot | aucun connu |
 | UR-027 | 1.b (purge : messages postés par un membre), 4 (bot et propriétaire : amendement 15F, § 4), 7.b (jeton OAuth2 valide), 8 (messages de cinq heures) ; 6.b à 6.d si `$G1` a moins de deux bans (alternative de 6.a) ; exige `Users:Second` (membre de `$G1`), `Users:OtherBot` (hors de `$G1`), l'intent `GUILD_MEMBERS` et un bot avec `BAN_MEMBERS` et `MANAGE_GUILD`, au-dessus de `$Second` | aucun connu |
 | UR-028 | 0.b (verdict) et 3.e si `$Second` n'a pas de nom d'affichage (capture impossible) ; exige `Users:Second` (membre de `$G1`, qui a trois membres au moins) et un bot avec `MANAGE_GUILD`, `MANAGE_NICKNAMES`, `MANAGE_ROLES`, `MODERATE_MEMBERS` et `CREATE_INSTANT_INVITE`, au-dessus de `$Second` | aucun connu ; 2.a ne montre la page par défaut que dans une guilde de plus de 25 membres |
 | UR-030 | aucun ; exige `Users:Second` (membre de `$G1`, non administrateur) et un bot avec `MODERATE_MEMBERS` et `CREATE_INSTANT_INVITE`, **sans `ADMINISTRATOR`**, au-dessus de `$Second` | aucun connu |
-| UR-048 | 8.g (permissions d'une commande posées à la main) ; exige `Guilds:G2` (guilde sans le bot) et `Users:OtherBot` | aucun connu dans une `$G1` sans commande ; avec des commandes de message, si 0.a est écartée par `--steps`, la limite de 15 arrive plus tôt (alternative de 5.x) |
-| UR-051 | 3 (limite de 200 créations par jour : jamais atteinte exprès) | aucun connu si `$G1` n'a aucune commande avant le run ; sinon, si 0.a est écartée par `--steps`, 4.b à 4.g lisent peut-être la commande d'un autre (ils lisent `[0]`) |
+| UR-048 | 8.g (permissions d'une commande posées à la main) ; exige `Guilds:G2` (guilde sans le bot) et `Users:OtherBot` | aucun connu dans une `$G1` sans commande ; avec des commandes de message, sous une sélection sans 7 (0.a n'est alors pas ajoutée), la limite de 15 arrive plus tôt (alternative de 5.x) |
+| UR-051 | 3 (limite de 200 créations par jour : jamais atteinte exprès) | aucun connu si `$G1` n'a aucune commande avant le run ; sinon, sous `--steps 1,2,3` seulement, 4 et 5 n'étant pas choisis |
 | UR-039 (et cas d'UR-083, UR-095, UR-133, UR-136) | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | 4.e si A reçoit encore un op 9 après un transfert (alternative « late INVALID_SESSION, not resumable », observé le 2026-12-06, cause non établie) ; aucun autre connu |
 | UR-041 | aucun, hors geste passé ou expiré (5 gestes) | aucun connu ; 3.a : un relevé `NetCord` « threw … » avec `netcord.log` dit que NetCord n'a pas lu la réponse |
 | UR-033 | 4.list (les salons proposés par le client, `NotAutomated`) ; hors geste passé ou expiré (3 gestes) ; 3.global et 3.run si 3.dm n'est pas `match` | aucun connu ; `data.resolved` (les deux gestes à option `CHANNEL`) se lit au résumé ou au JSONL, sa clé étant un ID |
@@ -1447,7 +1474,7 @@ Ce que l'outil ne remet pas, et que la confirmation typée annonce (`Cost.Destru
 | UR-003 | aucun : 3 n'est envoyée qu'à un bot sans avatar, et son nettoyage le retire ; si Discord refuse ce retrait (débit des changements d'avatar), le WebP de 1×1 reste | portail des développeurs |
 | UR-009 | si Discord renumérote les voisins (alternative de 3.a), les positions des salons que `$G1` avait déjà | observation de 2 (listing) |
 | UR-010 | si Discord acceptait 4 en créant un post (un fil) dans `$Media`, le post : le `DELETE` du message sur `$Media` rendrait 404, lu « already gone » | observation « channel of the message » de 4 ; post « probe message <run> » (le salon qu'elle nomme peut être `$Media` : l'outil ne le supprime pas) |
-| UR-019 | les rôles de `$Second` au-delà du cinquième (2.a, 3.b et 13 remplacent la liste) ; un pseudo que `$Second` ou le bot avait avant 8.a/8.b (le nettoyage met `null`) ; le ban de `$OtherBot` si la run est tuée après 14.b (`sweep` ne le retrouve pas) | observations « roles before the run » et « nickname before the run » de 0.a, « nickname of the bot before the run » de 0.d |
+| UR-019 | les rôles de `$Second` au-delà du cinquième (2.a, 3.b et 13 remplacent la liste) ; un timeout de 15.a si la run est tuée (le nettoyage le lève) ; le ban de `$OtherBot` si la run est tuée après 14.b (`sweep` ne le retrouve pas) | observations « roles before the run » et « nickname before the run » de 0.a, « nickname of the bot before the run » de 0.d |
 
 UR-019 rend ses rôles à `$Second` : `Capture` ne lit qu'une chaîne, donc cinq étapes 0.r1 à 0.r5
 lisent `roles[0]` à `roles[4]`, chacune avec un `Cleanup` `PUT …/roles/{originalRole…}`, inscrit

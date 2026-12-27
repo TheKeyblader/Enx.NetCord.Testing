@@ -35,16 +35,19 @@ internal sealed class Ur019Members : IProbeScenario
 
         scenario.Costs(
             Cost.Destructive(
-                $"2.a, 3.b and 13 replace the roles of $Second in $G1: ALWAYS select 0 together with 2, 3 or 13, or no role is given back; the roles read by 0.r1 to 0.r{RestoredRoles} are given back at the end; a role beyond the {RestoredRoles}th is not (nor any if the run is killed)"
+                $"2.a, 3.b and 13 replace the roles of $Second in $G1: ALWAYS select 0 together with 2, 3 or 13 (--steps adds the preconditions alone, not the reads that keep the roles), or no role is given back; the roles read by 0.r1 to 0.r{RestoredRoles} are given back at the end; a role beyond the {RestoredRoles}th is not (nor any if the run is killed)"
             ),
             Cost.Destructive(
-                "8.a and 8.b set the nickname of $Second and of the bot in $G1, and the cleanup clears it: a nickname one of them had before is not put back"
+                "8.a and 8.b set the nickname of $Second and of the bot in $G1, and the cleanup clears it: each is sent only if 0.n or 0.d read no nickname before"
             ),
             Cost.Destructive(
                 "6 and 7 ask for a timeout and a mute of $Second that Discord is expected to refuse: if it accepts one, the cleanup lifts it (communication_disabled_until null, mute false)"
             ),
             Cost.Destructive(
-                "14.b bans $OtherBot from $G1 and the cleanup lifts the ban: NEVER select 14.b alone, always 14 (14.a and 14.a2 check that $OtherBot is neither a member nor already banned); if the run is killed the ban stays, and `sweep` does not find it"
+                "15.a times $Second out for almost 28 days, for the time of the run (15.0 checks there is no timeout date before): the cleanup lifts it; if the run is killed it stays, to lift by hand"
+            ),
+            Cost.Destructive(
+                "14.b bans $OtherBot from $G1 and the cleanup lifts the ban (14.a and 14.a2 check that $OtherBot is neither a member nor already banned, and are added to a selection of 14.b); if the run is killed the ban stays, and `sweep` does not find it"
             )
         );
         scenario.Deviation(
@@ -59,7 +62,10 @@ internal sealed class Ur019Members : IProbeScenario
         );
         scenario.Deviation("19.b and 19.c name the sentinel 1, which is not an account: the guard lets it through (amendment 15F, 5)");
         scenario.Deviation(
-            "6.a: the date is a fixed date far in the future (2099-01-01), which is more than 28 days after any run: the point's now+29 days cannot be written in a static plan"
+            "6.a keeps the fixed date 2099-01-01, more than 28 days after any run, under which the point was observed, instead of its now+29 days"
+        );
+        scenario.Deviation(
+            "15.0 is added to UR-146 (5): 15.a and 15.b are sent only if $Second had no timeout date, which their cleanup would lift"
         );
         scenario.Deviation("6.c is added from the hypothesis (a date that is not ISO 8601, 12/25/2026)");
         scenario.Deviation(
@@ -100,6 +106,18 @@ internal sealed class Ur019Members : IProbeScenario
             .Precondition();
 
         scenario
+            .Step("0.n", "$Second has no nickname: 8.a writes one and its cleanup removes it")
+            .Rest(HttpMethod.Get, $"/guilds/{g1}/members/{second}")
+            .CaptureIfMatched("user.id", out var noNickOfSecond)
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("user.id", Json.Is(second))
+                    .WithBody("nick", Json.AbsentOrNull)
+                    .Or("$Second has a nickname: 8.a and 8.c are not sent", Expect.Status(200).WithBody("nick", Json.Present))
+            );
+
+        scenario
             .Step("0.c", "create a temporary role with no permission")
             .Rest(HttpMethod.Post, $"/guilds/{g1}/roles")
             .Json($$"""{"name": "probe-ur019-<run>", "permissions": "0"}""")
@@ -108,9 +126,15 @@ internal sealed class Ur019Members : IProbeScenario
             .Expect(Expect.Status(200));
 
         scenario
-            .Step("0.d", "read the member of the bot")
+            .Step("0.d", "read the member of the bot: no nickname, since 8.b writes one and its cleanup removes it")
             .Rest(HttpMethod.Get, $"/guilds/{g1}/members/{scenario.Bot}")
-            .Expect(Expect.Status(200))
+            .CaptureIfMatched("user.id", out var noNickOfBot)
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("nick", Json.AbsentOrNull)
+                    .Or("the bot has a nickname: 8.b and 8.c are not sent", Expect.Status(200).WithBody("nick", Json.Present))
+            )
             .Observe("nickname of the bot before the run", "nick");
 
         // A capture reads one string, not a list: one step per role. The step past the last role of the member is inconclusive.
@@ -362,6 +386,7 @@ internal sealed class Ur019Members : IProbeScenario
             .Rest(HttpMethod.Patch, $"/guilds/{g1}/members/{second}")
             .Json($$"""{"nick": "probe-ur019-second"}""")
             .Cleanup(HttpMethod.Patch, $"/guilds/{g1}/members/{second}", $$"""{"nick": null}""")
+            .Needs(noNickOfSecond)
             .Expect(Expect.Status(200))
             .Observe("error message", "message");
 
@@ -370,6 +395,7 @@ internal sealed class Ur019Members : IProbeScenario
             .Rest(HttpMethod.Patch, $"/guilds/{g1}/members/@me")
             .Json($$"""{"nick": "probe-ur019-bot"}""")
             .Cleanup(HttpMethod.Patch, $"/guilds/{g1}/members/@me", $$"""{"nick": null}""")
+            .Needs(noNickOfBot)
             .Expect(Expect.Status(200))
             .Observe("error message", "message");
 
@@ -378,6 +404,7 @@ internal sealed class Ur019Members : IProbeScenario
             .Rest(HttpMethod.Get, $"/guilds/{g1}/members/search")
             .Query("query", "probe-ur019-")
             .Query("limit", "10")
+            .Needs(noNickOfSecond, noNickOfBot)
             .Expect(
                 Expect
                     .Status(200)
@@ -433,10 +460,51 @@ internal sealed class Ur019Members : IProbeScenario
             .Observe("errors tree", "errors");
 
         scenario
-            .Step("15", "timeout of 28 days less a minute, then 28 days and a minute")
-            .NotAutomated(
-                "a plan is static: a date relative to the instant of the run cannot be written; a human sends the two PATCH of UR-146 (5), then null; the intended result is 200, then 400 50035"
+            .Step("15.0", "$Second has no timeout date: the cleanup of 15.a would lift it")
+            .Rest(HttpMethod.Get, $"/guilds/{g1}/members/{second}")
+            .CaptureIfMatched("user.id", out var noTimeout)
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("user.id", Json.Is(second))
+                    .WithBody("communication_disabled_until", Json.AbsentOrNull)
+                    .Or(
+                        "$Second has a timeout date (Discord may keep a past one): 15.a and 15.b are not sent",
+                        Expect.Status(200).WithBody("communication_disabled_until", Json.Present)
+                    )
             );
+
+        scenario
+            .Step("15.a", "timeout of 28 days less a minute")
+            .Rest(HttpMethod.Patch, $"/guilds/{g1}/members/{second}")
+            .Json($$"""{"communication_disabled_until": {{new FromNow(TimeSpan.FromDays(28) - TimeSpan.FromMinutes(1))}} }""")
+            .Cleanup(HttpMethod.Patch, $"/guilds/{g1}/members/{second}", $$"""{"communication_disabled_until": null}""")
+            .Needs(noTimeout)
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("communication_disabled_until", Json.Present)
+                    .Or("refused as too far", Expect.Status(400).Code(50035).FieldErrorPresent("communication_disabled_until"))
+                    .Or("refused for lack of a permission", Expect.Status(403).Code(50013))
+            )
+            .Observe("error message", "message");
+
+        scenario
+            .Step("15.b", "timeout of 28 days and a minute")
+            .Rest(HttpMethod.Patch, $"/guilds/{g1}/members/{second}")
+            .Json($$"""{"communication_disabled_until": {{new FromNow(TimeSpan.FromDays(28) + TimeSpan.FromMinutes(1))}} }""")
+            .Cleanup(HttpMethod.Patch, $"/guilds/{g1}/members/{second}", $$"""{"communication_disabled_until": null}""")
+            .Needs(noTimeout)
+            .Expect(
+                Expect
+                    .Status(400)
+                    .Code(50035)
+                    .FieldError("communication_disabled_until", "INVALID_COMMUNICATION_DISABLED_TIMESTAMP")
+                    .Or("accepted", Expect.Status(200))
+                    .Or("another code on the field", Expect.Status(400).Code(50035).FieldErrorPresent("communication_disabled_until"))
+                    .Or("refused for lack of a permission", Expect.Status(403).Code(50013))
+            )
+            .Observe("errors tree", "errors");
 
         // UR-132, cases 8 and 9.
         scenario
