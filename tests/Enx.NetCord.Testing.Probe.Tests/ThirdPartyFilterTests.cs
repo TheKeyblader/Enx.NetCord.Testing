@@ -161,7 +161,104 @@ public sealed class ThirdPartyFilterTests
                 """{"users":[USER],"url":"https://discord.com/users/900000000000000009","seen":{"900000000000000009":1},"ids":[900000000000000009]}""",
                 ["https://discord.com/users/third-party#1"]
             },
+            // The author is under member.user: an interaction of a guild has nothing at its root that says whose it is.
+            {
+                "a command of a third party with a text option",
+                """{"op":0,"t":"INTERACTION_CREATE","d":{"id":"600000000000000010","type":2,"guild_id":"100000000000000001","channel_id":"200000000000000001","locale":"zz third nick","member":{"user":USER,"nick":"zz third nick","roles":[],"joined_at":"2026-01-02"},"data":{"name":"say","type":1,"options":[{"type":3,"name":"text","value":"zz words of a third party"}]}}}""",
+                ["INTERACTION_CREATE", "100000000000000001", "200000000000000001", "\"type\":2"]
+            },
+            {
+                "a modal of a third party",
+                """{"d":{"type":5,"guild_id":"100000000000000001","member":{"user":USER,"roles":[]},"data":{"custom_id":"m","components":[{"type":18,"component":{"type":4,"custom_id":"t","value":"zz words of a third party"}},{"type":1,"components":[{"type":4,"value":"zz words of a third party"}]}]}}}""",
+                ["\"type\":5"]
+            },
+            {
+                "a click of a third party",
+                """{"d":{"type":3,"channel_id":"200000000000000001","member":{"user":USER,"roles":[]},"data":{"custom_id":"b","component_type":3,"values":["zz words of a third party"]},"message":{"id":"600000000000000001","author":{"id":"400000000000000002","username":"bot"},"content":"zz words of a third party"}}}""",
+                ["\"type\":3", "200000000000000001"]
+            },
+            {
+                "the resource of a callback",
+                """{"interaction":{"id":"600000000000000004","type":3},"resource":{"type":4,"message":MESSAGE}}""",
+                ["600000000000000004", "600000000000000001"]
+            },
+            {
+                "a thread with the membership of the bot",
+                """{"id":"200000000000000009","type":11,"owner_id":"900000000000000009","member":{"id":"200000000000000009","user_id":"400000000000000002","join_timestamp":"x"},"message":MESSAGE}""",
+                ["join_timestamp", "400000000000000002"]
+            },
+            {
+                "active threads and their members",
+                """{"threads":[{"id":"200000000000000009","owner_id":"900000000000000009"}],"members":[{"id":"200000000000000009","user_id":"900000000000000009","member":{"user":USER,"nick":"zz third nick","roles":[]}}]}""",
+                ["200000000000000009"]
+            },
+            { "a webhook with its creator", """{"id":"600000000000000011","type":1,"name":"hook","user":USER}""", ["hook"] },
+            {
+                "an integration",
+                """{"id":"600000000000000012","name":"stream","type":"twitch","user":USER,"account":{"id":"1","name":"zz_third_login"}}""",
+                ["stream", "twitch"]
+            },
+            {
+                "the nicknames of a group DM",
+                """{"id":"500000000000000002","type":3,"nicks":[{"id":"900000000000000009","nick":"zz third nick"}]}""",
+                ["500000000000000002"]
+            },
+            {
+                "the installer of the application",
+                """{"d":{"member":{"user":{"id":"300000000000000001","username":"op"},"roles":[]},"authorizing_integration_owners":{"0":"100000000000000001","1":"900000000000000009"}}}""",
+                ["authorizing_integration_owners", "100000000000000001"]
+            },
+            {
+                "the role of the bot of a third party",
+                """[{"id":"100000000000000005","name":"r","tags":{"bot_id":"900000000000000009"}}]""",
+                ["100000000000000005"]
+            },
+            {
+                "an audit entry on a third member",
+                """{"audit_log_entries":[{"user_id":"300000000000000001","target_id":"900000000000000009","action_type":24,"reason":"zz words of a third party","changes":[{"key":"nick","new_value":"zz third nick"}]}]}""",
+                ["300000000000000001", "\"action_type\":24"]
+            },
+            {
+                "an audit entry on the overwrite of a third member",
+                """{"audit_log_entries":[{"user_id":"300000000000000001","target_id":"200000000000000001","action_type":13,"options":{"id":"900000000000000009","type":"1"}}]}""",
+                ["200000000000000001"]
+            },
+            {
+                "a forwarded message",
+                """{"author":{"id":"300000000000000001","username":"op"},"message_snapshots":[{"message":{"type":0,"content":"zz words of a third party","embeds":[{"title":"zz words of a third party"}],"timestamp":"2026-01-02"}}]}""",
+                ["\"message\":{\"dropped\":\"third-party\",\"type\":0,\"timestamp\":\"2026-01-02\"}"]
+            },
         };
+
+    // The witness of the cases above: the same interaction by the operator stays whole, and the bot's role and the target of an
+    // audit entry that is no account are not touched.
+    [Theory]
+    [InlineData(
+        """{"d":{"type":2,"locale":"fr","member":{"user":{"id":"300000000000000001","username":"op"},"nick":"n","roles":[],"joined_at":"x"},"data":{"name":"say","options":[{"type":3,"name":"text","value":"hello"}]}}}"""
+    )]
+    [InlineData("""{"d":{"type":2,"user":{"id":"300000000000000001","username":"op"},"data":{"name":"say"}}}""")]
+    [InlineData("""[{"id":"100000000000000005","tags":{"bot_id":"400000000000000002"}}]""")]
+    [InlineData(
+        """{"audit_log_entries":[{"user_id":"300000000000000001","target_id":"200000000000000009","action_type":11,"changes":[1]}]}"""
+    )]
+    [InlineData("""{"member":{"id":"200000000000000009","join_timestamp":"x","flags":0}}""")]
+    [InlineData("""{"users":[{"id":"1234","username":"zz"}],"count":1234}""")]
+    public void Journal_KeepsWhatIsNotAThirdPartys(string body)
+    {
+        var journal = new MemoryJournal();
+
+        journal.Writer.Write("rest", "1", new JsonObject { ["response_body"] = JsonNode.Parse(body) });
+
+        var written = journal.Of("rest")[0]["response_body"]!;
+        if (body.Contains("\"count\":1234", StringComparison.Ordinal))
+        {
+            // A number that is no snowflake names nobody, even when a user object used it as its ID.
+            Assert.Equal(1234, written["count"]!.GetValue<int>());
+            return;
+        }
+
+        Assert.Equal(JsonNode.Parse(body)!.ToJsonString(), written.ToJsonString());
+    }
 
     [Theory]
     [MemberData(nameof(Shapes))]

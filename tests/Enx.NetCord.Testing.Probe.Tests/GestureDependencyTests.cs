@@ -153,21 +153,23 @@ public sealed class GestureDependencyTests
         Assert.Contains("151.1", run.Asked);
     }
 
-    // The departure of 151.3 is undone by the return of 151.1; the custom status and the preparation have no undoing step.
+    // The departure of 151.3 is undone by the return of 151.1, which gives back neither the roles nor the nickname; the custom
+    // status and the preparation have no undoing step.
     [Theory]
-    [InlineData(null, false)]
-    [InlineData("151.1", true)]
-    [InlineData("151.3", false)]
-    public async Task Run_Ur150_ListsWhatIsLeftToUndo(string? skipped, bool departed)
+    [InlineData(null, false, true)]
+    [InlineData("151.1", true, true)]
+    [InlineData("151.3", false, true)]
+    public async Task Run_Ur150_ListsWhatIsLeftToUndo(string? skipped, bool departed, bool membership)
     {
         var run = await RunAsync(Presences, skipped);
 
         var listed = Listed(run);
         Assert.Equal(departed, listed[0].StartsWith("$Second may be out of $G1", StringComparison.Ordinal));
+        Assert.Equal(membership, listed.Contains("give $Second its roles and nickname back in $G1 (lost if it left at 151.3)"));
         Assert.Contains("remove the custom status probe of $Second", listed);
         Assert.Contains(listed, gesture => gesture.StartsWith("set back the status you want", StringComparison.Ordinal));
         Assert.Contains("revoke the invite link to $G1 if it should not stay", listed);
-        Assert.Equal(departed ? 4 : 3, listed.Count);
+        Assert.Equal(departed ? 5 : 4, listed.Count);
     }
 
     // The sticker is off the list only once Discord says it does not exist, which needs the ID the upload gave.

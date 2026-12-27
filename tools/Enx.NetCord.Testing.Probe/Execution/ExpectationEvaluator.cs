@@ -148,6 +148,7 @@ internal static class ExpectationEvaluator
                 && value is JsonValue v
                 && v.TryGetValue<string>(out var s)
                 && s == resolve(reference.Reference),
+            JsonExpectation.RoleWithout role => HoldsNone(value as JsonArray, resolve(role.Role), role.Permissions),
             _ => false,
         };
 
@@ -163,6 +164,16 @@ internal static class ExpectationEvaluator
 
         return $"body {body.Path}: {(exists ? (value?.ToJsonString() ?? "null") : "absent")} instead of {body.Value.Describe()}";
     }
+
+    // A proof: false unless the role is found and its permissions can be read.
+    private static bool HoldsNone(JsonArray? roles, string? id, ulong permissions) =>
+        id is not null
+        && roles?.OfType<JsonObject>().FirstOrDefault(r => r["id"] is JsonValue v && v.TryGetValue<string>(out var s) && s == id)
+            is { } role
+        && role["permissions"] is JsonValue text
+        && text.TryGetValue<string>(out var bits)
+        && System.Numerics.BigInteger.TryParse(bits, NumberStyles.None, CultureInfo.InvariantCulture, out var held)
+        && (held & permissions).IsZero;
 
     private static int? Number(JsonNode? json, string name) =>
         json is JsonObject obj && obj[name] is JsonValue value && value.TryGetValue<int>(out var number) ? number : null;

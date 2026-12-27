@@ -494,12 +494,14 @@ ID ; `first` pour ce qui passe en tête) :
 | Déclaration | Listé |
 | --- | --- |
 | `ScenarioBuilder.UndoByHand` puis `StepBuilder.Leaves` sur une étape `Human` | dès que la consigne de l'étape va s'afficher ; une étape passée, expirée ou interrompue le laisse, une étape non demandée (précondition, Gateway absente, `--steps`) ne le liste pas |
-| `ScenarioBuilder.UndoPreparationByHand` | dès le début de la run : la préparation est faite avant elle et l'outil ne peut pas la vérifier |
+| `ScenarioBuilder.UndoPreparationByHand` | dès le début de la run : la préparation est faite avant elle et l'outil ne peut pas la vérifier. `UndoLedger.Start` l'inscrit en mémoire avant `run.start`, `JournalPreparation` écrit ensuite ses entrées `by_hand` : un journal qui refuse tout ne la fait pas perdre |
 
 Une ligne n'est retirée que sur une annulation prouvée : `Undoes` sur une étape `Human` (le fait
 attendu ou Entrée est arrivé, sans attendre la fenêtre de dispatchs), `Undoes` sur une étape `Rest`
 (verdict `match`), `CleanupUndoes` sur une étape à nettoyage (nettoyage `deleted`, `restored` ou
-`already-gone`). Un geste redemandé la remet. `plan` affiche les entrées (`undo [n] …`) et les
+`already-gone`). Quand une confirmation par Entrée ne prouve rien, la ligne est retirée par une
+lecture : `Json.RoleWithout(rôle, bits)` juge qu'un rôle d'une liste est là sans ces permissions
+(UR-135 `7.a`) ; un rôle absent ou illisible ne le prouve pas. Un geste redemandé la remet. `plan` affiche les entrées (`undo [n] …`) et les
 étapes qui les laissent ou les retirent ; elles entrent donc dans `plan_hash`. Une entrée qu'aucune
 étape ne laisse, `Leaves` hors d'une étape `Human` et `CleanupUndoes` sans `Cleanup` sont des
 erreurs de plan.
@@ -512,7 +514,9 @@ changement, écrite avant la consigne. `ScenarioRunner` l'affiche (`UndoList.Lin
   fusible, budget, 401, journal, exception imprévue). La console utilisée n'arrête pas la run
   (`RunCommand` passe `say`, sans `StopOnConsoleLeak`) ;
 - puis `RunCommand` la redonne en **dernier**, après le nettoyage et ses échecs, moins les lignes que
-  le nettoyage a retirées (« Nothing is left to undo by hand » s'il les a toutes retirées).
+  le nettoyage a retirées (« Nothing is left to undo by hand » s'il les a toutes retirées). Un
+  journal qui ne se ferme pas ou un résumé qui ne s'écrit pas est dit, sans empêcher les
+  `CLEANUP FAILED` ni la liste (`report` refait le résumé).
 
 `run.end` porte la liste finale (`by_hand`) ; le résumé la met dans sa section « TO UNDO BY HAND »,
 avant le tableau des étapes. `report` la refait, au résumé et à la console : depuis `run.end`, ou,
@@ -528,7 +532,8 @@ chiffres hexadécimaux du SHA-256 du plan **entier** rendu, quelle que soit la s
 `ScenarioRunner.RunAsync(plan, settings)`, avec un `RunState` (valeurs des `Ref` et des
 secrets) :
 
-1. `run.start`, puis rejeu des entrées des contrôles.
+1. La préparation est inscrite à la liste « à défaire à la main », puis `run.start`, le rejeu des
+   entrées des contrôles et les entrées `by_hand` de la préparation.
 2. `SetupAsync` : crée chaque ressource temporaire. La suppression est inscrite dès la réponse,
    par `OnSuccess`, **avant** toute écriture au journal, entrée `rest` comprise : un fusible sauté
    sur la réponse de création ne laisse rien derrière lui. Un salon créé est déclaré à
@@ -892,17 +897,22 @@ payload imprévu échoue du côté sûr. **Comptes connus** : le bot, les `Users
 
 | Forme d'un compte inconnu | Écrit à la place |
 | --- | --- |
-| objet utilisateur : `username`, ou `id` sous `user`, `author`, `recipients`, `mentions`, `inviter`, `target_user`, `creator`, `users` | la trace |
+| objet utilisateur : `username`, ou `id` sous `user`, `author`, `recipients`, `mentions`, `inviter`, `target_user`, `creator`, `users`, `nicks` | la trace |
 | objet avec `user_id` (état vocal, membre de fil, saisie, réaction, audit) | la trace |
-| objet dont l'`author` est un tiers (message, cité compris) : contenu, embeds et pièces jointes partent avec lui | la trace, avec `id`, `timestamp`, `edited_timestamp`, `pinned`, `flags` |
-| objet avec un `user` tiers et sans `name` (membre, ban, présence, votant) | la trace |
-| membre sans `user` (`resolved.members`, `member` d'un message), rattaché par sa clé ou par le champ voisin | la trace |
-| champ qui désigne un compte (`AccountIdFields`, `*user_id(s)`, `creator_id`, `not_found`, `removed_member_ids`, `participants`), surcharge de permission d'un membre | le `ref` |
+| objet dont l'`author` est un tiers (message, cité ou `resource.message` compris) : contenu, embeds et pièces jointes partent avec lui | la trace, avec `id`, `timestamp`, `edited_timestamp`, `pinned`, `flags` |
+| objet avec un `user` tiers et sans `name` (membre, ban, présence, votant, `interaction_metadata`) | la trace |
+| objet avec un `member.user` tiers, sans `author` ni `user` connu : interaction d'une guilde (options, valeurs de modal et de menu, `locale` partent avec elle), résultat de recherche de membres | la trace |
+| membre sans `user` (`resolved.members`, `member` d'un message), rattaché par sa clé, son `user_id` ou le champ voisin | la trace |
+| champ qui désigne un compte (`AccountIdFields`, `*user_id(s)`, `creator_id`, `not_found`, `removed_member_ids`, `participants`, `tags.bot_id`), `authorizing_integration_owners["1"]`, surcharge de permission d'un membre | le `ref` |
+| entrée d'audit (`action_type`) : `target_id`, sauf pour une action qui vise autre chose qu'un compte (liste `ActionsOnNoAccount` ; une action inconnue vise un compte), et `options.id` d'une surcharge de membre | le `ref` ; d'une cible tierce, `changes` et `reason` en trace sans `ref` |
+| `message_snapshots[].message` (message transféré, sans auteur) | trace **sans** `ref`, avec `type`, `timestamp`, `edited_timestamp`, `flags` |
+| `account` d'une intégration (compte personnel chez le service) | trace sans `ref` |
 | son ID ailleurs dans l'entrée ou plus tard (chemin, query, capture, clé d'une table) | le `ref` |
 
 - **Trace** : `{"dropped":"third-party","ref":"third-party#n"}`, plus, s'ils y sont, `type`,
-  `guild_id`, `channel_id`, `message_id`, `guild_scheduled_event_id` et `joined_at` (UR-028 ordonne
-  les membres par leur arrivée). Une liste garde sa longueur et son ordre ; un même compte garde le
+  `guild_id`, `channel_id`, `message_id`, `guild_scheduled_event_id`, `join_source_type` et
+  `joined_at` (UR-028 ordonne les membres par leur arrivée), et, sous `member`, la trace de son
+  membre (`members[0].member.joined_at` se lit donc). Une liste garde sa longueur et son ordre ; un même compte garde le
   même `ref` dans un journal, sans ID, nom ni avatar. L'entrée porte `third_party` (nombre
   d'objets et de champs remplacés), totalisé par `## Left out (third parties)`.
 - **Jugé sur la vraie réponse, écrit depuis la filtrée.** Verdicts, captures et requêtes suivantes
@@ -914,11 +924,13 @@ payload imprévu échoue du côté sûr. **Comptes connus** : le bot, les `Users
   valeur isolée au journal sans ce filtre : hors de son objet, un nom n'est plus reconnaissable.
 - **Corps** (`BodySanitizer.Body`) : plus de 256 Kio, la tête est coupée dans le JSON **filtré** ;
   ce qui commence comme du JSON et ne se lit pas (clé répétée, plus de 64 niveaux, coupé) est écrit
-  `{"dropped":"unreadable","length":n}`.
+  `{"dropped":"unreadable","length":n}`. C'est le cas du corps volontairement invalide d'UR-004
+  (étape 8, `{`) : le journal n'en garde que la longueur, `plan` en montre le texte.
 - **Ce que l'analyse ne voit plus** : le contenu et les champs de profil des tiers, et l'ordre
   numérique de leurs IDs (UR-027 : les bans d'autres comptes que ceux de la run).
-- **Limites** : seul le texte libre reste tel quel (contenu écrit par un compte connu, nom d'un
-  salon, d'un rôle ou d'un webhook, `changes` d'un journal d'audit qu'aucun scénario ne lit).
+- **Limites** : le texte libre reste tel quel : contenu écrit par un compte connu, nom et sujet
+  d'un salon (titre d'un fil compris), nom d'un rôle ou d'un webhook, nom et description d'un
+  événement planifié, `changes` d'une entrée d'audit qui ne vise pas un compte.
 
 ## Journal
 
@@ -1357,8 +1369,11 @@ retrait est demandé aussitôt après, par `6.restore` (après la réponse `6.a`
 en tête. Un rôle temporaire sur un seul compte ne répond pas au point : `app_permissions` y est tiré de `@everyone`,
 pas des rôles de l'invocateur.
 
-**Vérification du retrait** : `7.a` relève les `roles` de `$G2`. Le rôle d'ID `$G2` est
-`@everyone` : ses `permissions` ne doivent pas porter le bit 8 (*Administrator*). S'il y est encore,
+**Vérification du retrait** : `7.a` relève les `roles` de `$G2` et juge le rôle d'ID `$G2`,
+`@everyone` (`Json.RoleWithout`) : ses `permissions` ne doivent pas porter le bit 8
+(*Administrator*). Ce verdict `match` est la seule preuve qui retire la ligne de la liste « à
+défaire à la main » : l'Entrée de `6.restore` n'en est pas une. S'il y est encore (alternative
+« Administrator is still on »),
 le retirer tout de suite ; `8.click` le signale aussi par son alternative « the response bits with
 Mention everyone ». À `6.run`, « les quatre droits d'avant » veut dire qu'*Administrator* n'ajoute
 rien **ou** que le rôle n'a pas été enregistré : les `roles` de `7.a` ne les départagent pas, le
@@ -1403,7 +1418,7 @@ main ») :
 
 | Entrée | Listée | Retirée par |
 | --- | --- | --- |
-| *Administrator* sur `@everyone` de `$G2` (en tête) | `6.run` demandé | `6.restore` (Entrée) |
+| *Administrator* sur `@everyone` de `$G2` (en tête) | `6.run` demandé | `7.a` (`match` : rôle lu sans le bit 8) ; sans `7.a` (`--steps`, bot absent), elle reste |
 | bot à expulser de `$G2` | `7.run`, `8.run` demandés | `7.b` (`match`) ; le nettoyage posé par `7.a` |
 | surcharges de `/probe-ur135g` (`$G2`), `/probe-ur135c` (`$G1`) | `11.g2`, `11.g1` demandés | la suppression de la commande au nettoyage |
 | autorisation de l'application dans `$G2` | préparation | rien |
@@ -1412,7 +1427,8 @@ main ») :
 | group DM à quitter | préparation (UR-125) | rien |
 
 Autres scénarios : **UR-150** liste le départ de `$Second` (en tête, `151.3`, retiré par `151.1`),
-le statut personnalisé (`1.b`), et en préparation les statuts à remettre et le lien d'invitation ;
+ses rôles et son pseudo à lui rendre (en tête, `151.3`, que rien ne retire : revenir ne les rend
+pas), le statut personnalisé (`1.b`), et en préparation les statuts à remettre et le lien d'invitation ;
 **UR-081** liste le sticker déposé (`7.a`), retiré par `7.e` seul (`GET` du sticker en 404 `10060`).
 
 **Effets qui restent** : les messages envoyés dans `$CH2`, et après un processus tué les commandes

@@ -17,8 +17,16 @@ internal sealed class UndoLedger(ProbePlan plan, IJournal journal)
     /// <summary>The listed entries, the first ones on top.</summary>
     public IReadOnlyList<UndoEntry> Pending => [.. plan.Undos.Where(_listed.Contains).Select(u => new UndoEntry(u.Gesture, u.First))];
 
-    /// <summary>Lists what undoes the preparation of the run.</summary>
-    public void Start() => Set(plan.Undos.Where(u => u.Prepared), pending: true);
+    private List<ManualUndo> _prepared = [];
+
+    /// <summary>
+    /// Lists what undoes the preparation of the run, in memory only: before anything that can fail, so that the list survives
+    /// a journal that takes nothing. <see cref="JournalPreparation"/> writes the entries.
+    /// </summary>
+    public void Start() => _prepared = [.. plan.Undos.Where(u => u.Prepared && _listed.Add(u))];
+
+    /// <summary>Writes the entries of what <see cref="Start"/> listed.</summary>
+    public void JournalPreparation() => Write(_prepared, pending: true);
 
     /// <summary>The instruction of a step is about to show.</summary>
     public void Asked(ProbeStep step) => Set(step.Undos?.Leaves ?? [], pending: true);
@@ -29,9 +37,11 @@ internal sealed class UndoLedger(ProbePlan plan, IJournal journal)
     /// <summary>A cleanup undid these.</summary>
     public void Undone(IReadOnlyList<ManualUndo> undos) => Set(undos, pending: false);
 
-    private void Set(IEnumerable<ManualUndo> undos, bool pending)
+    private void Set(IEnumerable<ManualUndo> undos, bool pending) =>
+        Write([.. undos.Where(u => pending ? _listed.Add(u) : _listed.Remove(u))], pending);
+
+    private void Write(List<ManualUndo> changed, bool pending)
     {
-        var changed = undos.Where(u => pending ? _listed.Add(u) : _listed.Remove(u)).ToList();
         foreach (var undo in changed)
         {
             journal.Write(

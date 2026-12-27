@@ -78,12 +78,14 @@ internal sealed class ScenarioRunner(
 
         // What a previous scenario of the launch was allowed to write is not allowed to this one.
         policy.BeginScenario();
+        // What was done before the run is listed before anything that can fail.
+        ledger.Start();
 
         try
         {
             journal.Write("run.start", null, StartFields(plan, settings));
             settings.Preflight?.ReplayTo(journal);
-            ledger.Start();
+            ledger.JournalPreparation();
             await SetupAsync(plan, state, cleanup, lost, cancellationToken).ConfigureAwait(false);
             var selected = plan.Select(settings.Steps);
             var index = 0;

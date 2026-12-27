@@ -48,6 +48,9 @@ internal sealed class Ur027Bans : IProbeScenario
             "1 runs after 7 and 6 after 1: banning a member cannot be undone by the tool, so those two come last and can be left out"
         );
         scenario.Deviation(
+            "the order of the bans of other accounts than those of the run is not conclusive: the journal writes no ID of a third party"
+        );
+        scenario.Deviation(
             "1: the messages of $Second that the ban purges cannot be posted by the tool (1.b); 1.a expects the two events of the ban and tolerates the deletions a message posted by hand before the run would cause"
         );
         scenario.Deviation(

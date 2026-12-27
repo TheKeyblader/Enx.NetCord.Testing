@@ -16,6 +16,8 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
 {
     private const string Button = "probe-ur135-go";
 
+    private const ulong Administrator = 1UL << 3;
+
     /// <inheritdoc />
     public string Id => "UR-135";
 
@@ -44,6 +46,9 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
             "UR-125 (7) is played here in $G2 after 8: the message of step 5 ({\"0\": $G2, \"1\": $Operator}) was created before the bot joined, and $Second clicks it after the expulsion"
         );
         scenario.Deviation("data.resolved is keyed by ID: it is observed, the analysis reads it");
+        scenario.Deviation(
+            "6.restore: Enter proves nothing, so Administrator stays listed to undo by hand until 7.a reads @everyone of $G2 without the permission; without 7.a (--steps) it stays listed"
+        );
         scenario.Deviation(
             "10: that channel.app_permissions are those of the bot is read by comparing 10.run with 10c.run; the window only excludes the four response bits"
         );
@@ -326,8 +331,7 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
             .Human(
                 $"NOW remove Administrator from @everyone of $G2 (Server Settings > Roles) and save, even if you skipped the step before. Then press Enter.",
                 HumanCompletion.Enter()
-            )
-            .Undoes(administrator);
+            );
 
         // UR-135 7.
         var left = Dispatch.Named("GUILD_DELETE").Where("id", Json.Is(g2));
@@ -348,7 +352,15 @@ internal sealed class Ur135InstalledWithoutBot : IProbeScenario
             .Rest(HttpMethod.Get, $"/guilds/{g2}")
             .Cleanup(HttpMethod.Delete, $"/users/@me/guilds/{g2}")
             .CleanupUndoes(botInGuild)
-            .Expect(Expect.Status(200).Or("the bot is not in $G2 (was step 7 done?)", Expect.Status(404).Code(10004)))
+            .Expect(
+                Expect
+                    .Status(200)
+                    .WithBody("roles", Json.RoleWithout(g2, Administrator))
+                    .Or("Administrator is still on @everyone of $G2: remove it now", Expect.Status(200))
+                    .Or("the bot is not in $G2 (was step 7 done?)", Expect.Status(404).Code(10004))
+            )
+            // The only proof that Administrator is off: a confirmation by Enter is none.
+            .Undoes(administrator)
             .Observe("roles of $G2: on @everyone (id $G2), permissions must not have bit 8 (Administrator), else remove it now", "roles");
 
         scenario

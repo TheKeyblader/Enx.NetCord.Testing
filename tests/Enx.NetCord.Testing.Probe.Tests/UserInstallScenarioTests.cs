@@ -367,6 +367,8 @@ public sealed class UserInstallScenarioTests
                 return Replies.Json(200, """{"id":"1800000000000000001"}""");
             case "9.a":
                 return Replies.Json(200, $$"""{"id":"{{GuildCommandId}}"}""");
+            case "7.a":
+                return GuildWithEveryone("0");
             case "7.b":
                 shard.Push(GuildDelete(151));
                 return replica.Answer(request);
@@ -374,6 +376,9 @@ public sealed class UserInstallScenarioTests
                 return replica.Answer(request);
         }
     }
+
+    private static ProbeRestResponse GuildWithEveryone(string permissions) =>
+        Replies.Json(200, $$"""{"roles":[{"id":"{{Ids.G1}}","permissions":"8"},{"id":"{{Ids.G2}}","permissions":"{{permissions}}"}]}""");
 
     [Fact]
     public async Task Ur135_WithThePayloadsOfTheFake_MatchesEveryStepAndUndoesWhatItCreated()
@@ -492,7 +497,13 @@ public sealed class UserInstallScenarioTests
     [Fact]
     public async Task Ur135_EveryGestureSkipped_ListsAdministratorFirstAndWhatTheCleanupCannotUndo()
     {
-        var run = await PlayAsync("UR-135", Ur135Payloads(), Ur135Rest, skip: string.Empty);
+        // 7.a finds Administrator still on: nothing proves that it was removed.
+        var run = await PlayAsync(
+            "UR-135",
+            Ur135Payloads(),
+            (request, shard, replica) => request.Step == "7.a" ? GuildWithEveryone("8") : Ur135Rest(request, shard, replica),
+            skip: string.Empty
+        );
 
         var listed = ListedAtTheEnd(run);
         Assert.StartsWith("Administrator OFF on @everyone of $G2", listed[0], StringComparison.Ordinal);
@@ -507,6 +518,23 @@ public sealed class UserInstallScenarioTests
         Assert.Contains("kick the bot from $G2 if it is still there", asked);
         Assert.Contains(asked, gesture => gesture.Contains("/probe-ur135g", StringComparison.Ordinal));
         Assert.Contains(asked, gesture => gesture.Contains("/probe-ur135c", StringComparison.Ordinal));
+    }
+
+    // Enter at 6.restore is no proof: only the roles read by 7.a take the line off.
+    [Theory]
+    [InlineData("8", "mismatch", true)]
+    [InlineData("2147483656", "mismatch", true)]
+    [InlineData("not a number", "mismatch", true)]
+    [InlineData("2147483648", "match", false)]
+    public async Task Ur135_AdministratorStaysListed_UnlessTheRolesOf7aProveItOff(string permissions, string verdict, bool listed)
+    {
+        var run = await PlayAsync("UR-135", Ur135Payloads(), (request, shard, replica) =>
+            request.Step == "7.a" ? GuildWithEveryone(permissions) : Ur135Rest(request, shard, replica)
+        );
+
+        Assert.Equal(verdict, run.Fixture.Verdicts()["7.a"]);
+        Assert.Contains(run.Fixture.Journal.Of("human"), e => e["step"]!.GetValue<string>() == "6.restore");
+        Assert.Equal(listed, ListedAtTheEnd(run).Any(gesture => gesture.StartsWith("Administrator OFF", StringComparison.Ordinal)));
     }
 
     [Fact]

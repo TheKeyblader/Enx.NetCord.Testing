@@ -32,6 +32,7 @@ internal sealed class ThirdPartyFilter
         "target_user",
         "creator",
         "users",
+        "nicks",
     };
 
     // The fields that refer to accounts beside the ones GatewayFramePrivacy already knows.
@@ -41,11 +42,83 @@ internal sealed class ThirdPartyFilter
         "not_found",
         "removed_member_ids",
         "participants",
+        "bot_id",
     };
 
+    // The audit log events (action_type) whose target_id is not an account: a guild, channel, role, invite, webhook, emoji,
+    // integration, sticker, event, thread, command, sound, rule or onboarding prompt. Any other one, a new one included, is.
+    private static readonly HashSet<int> ActionsOnNoAccount =
+    [
+        1,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        30,
+        31,
+        32,
+        33,
+        40,
+        41,
+        42,
+        50,
+        51,
+        52,
+        60,
+        61,
+        62,
+        73,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        90,
+        91,
+        92,
+        100,
+        101,
+        102,
+        110,
+        111,
+        112,
+        121,
+        130,
+        131,
+        132,
+        140,
+        141,
+        142,
+        163,
+        164,
+        165,
+        166,
+        167,
+        190,
+        191,
+        192,
+        193,
+    ];
+
     // What a dropped object keeps: where it happened and what it was, never who. A message also keeps what identifies the message;
-    // a member keeps its join date, by which UR-028 orders the members.
-    private static readonly string[] Context = ["guild_id", "channel_id", "message_id", "type", "guild_scheduled_event_id", "joined_at"];
+    // a member keeps its join date, by which UR-028 orders the members, and a search result how the member joined.
+    private static readonly string[] Context =
+    [
+        "guild_id",
+        "channel_id",
+        "message_id",
+        "type",
+        "guild_scheduled_event_id",
+        "joined_at",
+        "join_source_type",
+    ];
+
+    // A forwarded message (message_snapshots[].message) names no author: nothing says whose words it holds.
+    private static readonly string[] SnapshotContext = ["type", "timestamp", "edited_timestamp", "flags"];
 
     private static readonly string[] MessageContext =
     [
@@ -124,14 +197,34 @@ internal sealed class ThirdPartyFilter
                 if (SubjectOf(obj, key, owner) is { } subject)
                 {
                     count++;
-                    return Trace(obj, subject);
+                    return TraceOf(obj, subject);
                 }
 
                 // A permission overwrite or a command permission of a member: the object stays, its ID is an account's.
-                if (IsAccountPermission(obj) && Id(obj["id"]) is { } target && IsThirdParty(target))
+                if (IsAccountPermission(obj))
+                {
+                    Refer(obj, "id", ref count);
+                }
+
+                // The user who installed the application: {"1": <user id>} beside {"0": <guild id>}.
+                if (key == "authorizing_integration_owners")
+                {
+                    Refer(obj, "1", ref count);
+                }
+
+                AuditEntry(obj, ref count);
+
+                // A forwarded message, and the personal account behind an integration: no ID says whose they are.
+                if (key == "message_snapshots" && obj["message"] is JsonObject snapshot)
                 {
                     count++;
-                    obj["id"] = RefOf(target);
+                    obj["message"] = Trace(snapshot, string.Empty, SnapshotContext);
+                }
+
+                if (key == "account" && obj["name"] is not null)
+                {
+                    count++;
+                    return Trace(obj, string.Empty, Context);
                 }
 
                 // Whose a member without its user is: the user, author or user_id beside it.
@@ -198,24 +291,49 @@ internal sealed class ThirdPartyFilter
             return IsThirdParty(memberId, anyShape: true) ? memberId : null;
         }
 
+        // An interaction, a search result: about the account its member holds, unless the object names its own.
+        if (
+            !IsKnownObject(obj["author"])
+            && !IsKnownObject(obj["user"])
+            && obj["member"] is JsonObject member
+            && member["user"] is JsonObject holder
+            && Id(holder["id"]) is { } holderId
+            && IsThirdParty(holderId, anyShape: true)
+        )
+        {
+            return holderId;
+        }
+
         // A member without its user (resolved.members, MESSAGE_CREATE.member): by its key in a map of IDs, or by its neighbour.
-        var isMember =
-            obj["user"] is null
-            && obj["name"] is null
-            && obj["roles"] is JsonArray
-            && (obj.ContainsKey("joined_at") || key is "member" or "members");
-        if (!isMember)
+        var shaped = obj["roles"] is JsonArray && (obj.ContainsKey("joined_at") || key is "member" or "members");
+        if (obj["user"] is not null || obj["name"] is not null || (!shaped && key != "member"))
         {
             return null;
         }
 
-        var whose = key is not null && IsSnowflake(key) ? key : owner;
-        return whose is null ? string.Empty
+        var whose = key is not null && IsSnowflake(key) ? key : Id(obj["user_id"]) ?? owner;
+
+        // What sits under "member" without the shape of a guild member (a thread membership) is judged only on whose it is.
+        return whose is null ? (shaped ? string.Empty : null)
             : IsThirdParty(whose, anyShape: true) ? whose
             : null;
     }
 
-    private JsonObject Trace(JsonObject obj, string subject)
+    private bool IsKnownObject(JsonNode? node) => node is JsonObject obj && Id(obj["id"]) is { } id && _known.Contains(id);
+
+    // The trace of a dropped object, with that of its member so that a path to what a member keeps (joined_at) still reads.
+    private JsonObject TraceOf(JsonObject obj, string subject)
+    {
+        var trace = Trace(obj, subject, obj["author"] is null ? Context : MessageContext);
+        if (obj["member"] is JsonObject member)
+        {
+            trace["member"] = Trace(member, subject, Context);
+        }
+
+        return trace;
+    }
+
+    private JsonObject Trace(JsonObject obj, string subject, string[] context)
     {
         var trace = new JsonObject { ["dropped"] = Marker };
         if (subject.Length > 0)
@@ -223,7 +341,7 @@ internal sealed class ThirdPartyFilter
             trace["ref"] = RefOf(subject);
         }
 
-        foreach (var name in obj["author"] is null ? Context : MessageContext)
+        foreach (var name in context)
         {
             if (obj[name] is JsonValue value)
             {
@@ -232,6 +350,46 @@ internal sealed class ThirdPartyFilter
         }
 
         return trace;
+    }
+
+    // A field that names an account, in an object that stays.
+    private void Refer(JsonObject obj, string name, ref int count)
+    {
+        if (Id(obj[name]) is { } id && IsThirdParty(id))
+        {
+            count++;
+            obj[name] = RefOf(id);
+        }
+    }
+
+    // An audit log entry: its target is an account unless the action says otherwise, and what changed of a third party is theirs.
+    private void AuditEntry(JsonObject obj, ref int count)
+    {
+        if (!int.TryParse(Id(obj["action_type"]), out var action))
+        {
+            return;
+        }
+
+        // A channel overwrite of a member.
+        if (action is 13 or 14 or 15 && obj["options"] is JsonObject options && Id(options["type"]) is "1")
+        {
+            Refer(options, "id", ref count);
+        }
+
+        if (ActionsOnNoAccount.Contains(action) || Id(obj["target_id"]) is not { } target || !IsThirdParty(target))
+        {
+            return;
+        }
+
+        count++;
+        obj["target_id"] = RefOf(target);
+        foreach (var name in (string[])["changes", "reason"])
+        {
+            if (obj[name] is not null)
+            {
+                obj[name] = new JsonObject { ["dropped"] = Marker };
+            }
+        }
     }
 
     // In a user object the ID names an account whatever it looks like; in a lone field, only a snowflake does (a cursor "1" names nobody).
@@ -296,7 +454,9 @@ internal sealed class ThirdPartyFilter
                 var swept = SweepText(text);
                 return text == swept ? value : JsonValue.Create(swept);
             case JsonValue value
-                when value.GetValueKind() == JsonValueKind.Number && _refs.TryGetValue(value.ToString(), out var reference):
+                when value.GetValueKind() == JsonValueKind.Number
+                    && IsSnowflake(value.ToString())
+                    && _refs.TryGetValue(value.ToString(), out var reference):
                 return JsonValue.Create(reference);
             default:
                 return node;

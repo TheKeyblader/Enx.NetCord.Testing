@@ -59,6 +59,30 @@ public sealed class ByHandTests
         Assert.Equal(stop is "skipped" or "timeout", run.Outcome.Completed);
     }
 
+    // The preparation is listed even when the journal takes nothing from the very first entry.
+    [Fact]
+    public async Task Run_AJournalThatFailsFromTheStart_StillListsThePreparation()
+    {
+        var fixture = new GatewayFixture();
+        var said = new List<string>();
+        var runner = new ScenarioRunner(
+            new ScriptedTransport(_ => Replies.Empty(204)),
+            new FlakyJournal(fixture.Journal.Writer, (kind, _) => kind == "run.start"),
+            fixture.Configuration,
+            TargetPolicy.From(fixture.Configuration),
+            fixture.Journal.Redactor,
+            new InvalidResponseBudget(),
+            fixture.Time,
+            said.Add
+        );
+
+        var outcome = await runner.RunAsync(Gestures, GatewayFixture.Settings(), TestContext.Current.CancellationToken);
+
+        Assert.False(outcome.Completed);
+        Assert.Equal([Preparation], outcome.Undos.Select(u => u.Gesture));
+        Assert.Contains($"  - {Preparation}", said);
+    }
+
     [Fact]
     public async Task Run_TheUndoingConfirmed_RemovesItsLineAlone()
     {
@@ -210,6 +234,47 @@ public sealed class ByHandTests
         Assert.Equal(2, console.Lines.Count(l => l == line));
         Assert.True(console.Lines.IndexOf(line) < saidAtCleanup);
         Assert.Equal(line, console.Lines[^1]);
+    }
+
+    [Fact]
+    public async Task RunCommand_ASummaryThatCannotBeWritten_StillShowsTheListLast()
+    {
+        using var directory = new TempDirectory();
+        var scenario = new Inline("UR-951", s =>
+        {
+            s.UndoPreparationByHand(Admin, first: true);
+            s.Step("1", "read").Rest(HttpMethod.Get, $"/users/@me/probe").Expect(Expect.Status(200));
+        });
+        var console = new ScriptedConsole("y", "UR-951");
+        var transport = new ScriptedTransport(request =>
+        {
+            if (request.Path == "/users/@me/probe")
+            {
+                // A directory takes the place of the summary.
+                var journal = Assert.Single(Directory.GetFiles(directory.Path, "*.jsonl"));
+                Directory.CreateDirectory(Path.ChangeExtension(journal, ".md"));
+            }
+
+            return request.Path switch
+            {
+                "/users/@me" => Replies.Json(200, $$"""{"id":"{{Ids.Bot}}","username":"probe-bot","bot":true}"""),
+                "/applications/@me" => Replies.Json(200, $$"""{"id":"{{Ids.App}}","flags":0}"""),
+                "/users/@me/guilds" => Replies.Json(200, "[]"),
+                _ => Replies.Json(200, "{}"),
+            };
+        });
+        var services = TestServices.Create(
+            console,
+            [scenario],
+            (_, _) => Task.FromResult<IProbeSession>(new FakeSession(transport)),
+            directory.Path
+        );
+
+        var code = await ProbeApp.RunAsync(["run", "UR-951"], services, TestContext.Current.CancellationToken);
+
+        Assert.True(code == ExitCodes.Completed, console.Text);
+        Assert.Contains("the summary could not be written", console.Text, StringComparison.Ordinal);
+        Assert.Equal($"  !! FIRST: {Admin}", console.Lines[^1]);
     }
 
     [Fact]

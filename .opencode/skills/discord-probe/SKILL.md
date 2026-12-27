@@ -252,7 +252,10 @@ qui **priment** en cas de doute. Rien ici ne s'assouplit pour les besoins d'un s
    - `scenario.UndoPreparationByHand("…")` : préparation faite avant la run, listée dès son début.
    - Retrait, seulement s'il est prouvé : `.Undoes(x)` sur l'étape humaine dont le fait désigne
      l'annulation sans ambiguïté (Entrée d'une consigne « retire … », `GUILD_MEMBER_ADD` du compte),
-     ou sur une requête qui ne matche que si la chose a disparu ; `.CleanupUndoes(x)` sur l'étape
+     ou sur une requête qui ne matche que si la chose a disparu. Ce qui nuit s'il
+      reste (`first`) se retire sur une lecture, pas sur Entrée (`Json.RoleWithout`, UR-135 `7.a`), et ce
+      qu'une annulation ne rend pas (rôles, pseudo après un départ) a sa propre entrée.
+      `.CleanupUndoes(x)` sur l'étape
      dont le nettoyage la fait disparaître. Un fait ambigu (n'importe quel
      `GUILD_STICKERS_UPDATE`) ne retire rien : ajoute une requête de confirmation.
    - Le texte nomme les choses par alias, sans ID.

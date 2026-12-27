@@ -69,7 +69,7 @@ internal sealed class Ur150Presences : IProbeScenario
             );
 
         MembersWithoutPresences(scenario, bot, plain, guild, second, voice);
-        DepartureAndArrival(scenario, bot, guild, second, undos.Departure);
+        DepartureAndArrival(scenario, bot, guild, second, undos.Departure, undos.Membership);
 
         scenario.Step("9.disconnect", "close the bot").Disconnect(bot);
     }
@@ -107,18 +107,17 @@ internal sealed class Ur150Presences : IProbeScenario
         scenario.Deviation("151.3b is added: the same count while $Second is out of $G1 tells whether 1 in 151.2b is $Second or the bot");
     }
 
-    private static (ManualUndo Departure, ManualUndo CustomStatus) DeclareUndos(ScenarioBuilder scenario)
+    private static (ManualUndo Departure, ManualUndo Membership, ManualUndo CustomStatus) DeclareUndos(ScenarioBuilder scenario)
     {
-        var departure = scenario.UndoByHand(
-            "$Second may be out of $G1 (151.3): join again with the invite link; the roles and the nickname are lost",
-            first: true
-        );
+        var departure = scenario.UndoByHand("$Second may be out of $G1 (151.3): join again with the invite link", first: true);
+        // Coming back does not give them: nothing in the run removes this one.
+        var membership = scenario.UndoByHand("give $Second its roles and nickname back in $G1 (lost if it left at 151.3)", first: true);
         var customStatus = scenario.UndoByHand("remove the custom status probe of $Second");
         scenario.UndoPreparationByHand(
             "set back the status you want on $Operator and $Second (both Invisible before the run; the run asks $Second for Online and Do Not Disturb)"
         );
         scenario.UndoPreparationByHand("revoke the invite link to $G1 if it should not stay");
-        return (departure, customStatus);
+        return (departure, membership, customStatus);
     }
 
     /// <summary>Step 1: online, an activity, offline.</summary>
@@ -312,7 +311,14 @@ internal sealed class Ur150Presences : IProbeScenario
     }
 
     /// <summary>UR-151: the departure and the arrival of an online member, then the counts.</summary>
-    private static void DepartureAndArrival(ScenarioBuilder scenario, GatewayHandle bot, Ref guild, Ref second, ManualUndo departure)
+    private static void DepartureAndArrival(
+        ScenarioBuilder scenario,
+        GatewayHandle bot,
+        Ref guild,
+        Ref second,
+        ManualUndo departure,
+        ManualUndo membership
+    )
     {
         scenario
             .Step("151.w", "UR-151, control: a PRESENCE_UPDATE of $Second is received")
@@ -329,7 +335,7 @@ internal sealed class Ur150Presences : IProbeScenario
                 $"with the account $Second, leave the server $G1 (server menu, Leave Server); keep the invite link to come back",
                 HumanCompletion.Event(Member("GUILD_MEMBER_REMOVE", second)).By(HumanActor.Second).On(bot)
             )
-            .Leaves(departure)
+            .Leaves(departure, membership)
             .Capture("guild_id", out var leftIn)
             .ExpectDispatches(bot, window => Alone(window.Scope(guild, dndIn), Member("GUILD_MEMBER_REMOVE", second), second));
 
