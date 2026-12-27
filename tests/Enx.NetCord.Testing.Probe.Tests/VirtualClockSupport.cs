@@ -91,6 +91,131 @@ internal sealed class ObservedTimeProvider(DateTimeOffset start) : FakeTimeProvi
 }
 
 /// <summary>
+/// The virtual clock of the tests that let a task run to its end without a scripted Gateway. It moves only to end a delay the tool waits
+/// on, straight to its end: never while the tool works, however long that takes in real time, so that no virtual timeout overtakes real
+/// work. A <see cref="CancellationTokenSource"/> with a delay is a timeout, which guards work in progress: it never moves the clock, and a
+/// test that means it to expire advances the clock itself. Every other timer counts as a delay, a
+/// <c>Task.WaitAsync(duration, clock)</c> too, although it may guard work in progress: the clock would end it at once.
+/// </summary>
+internal sealed class DelayClock : FakeTimeProvider
+{
+    // A real guard, far above what a loaded machine needs: past it the test fails instead of blocking the test host.
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(30);
+
+    private readonly object _lock = new();
+    private readonly List<Delay> _delays = new();
+    private TaskCompletionSource _armed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public DelayClock() { }
+
+    public DelayClock(DateTimeOffset start)
+        : base(start) { }
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        if (state is CancellationTokenSource || dueTime == Timeout.InfiniteTimeSpan)
+        {
+            return base.CreateTimer(callback, state, dueTime, period);
+        }
+
+        lock (_lock)
+        {
+            var delay = new Delay(this, GetUtcNow() + dueTime);
+            _delays.Add(delay);
+            delay.Timer = base.CreateTimer(
+                fired =>
+                {
+                    Forget(delay);
+                    callback(fired);
+                },
+                state,
+                dueTime,
+                period
+            );
+            _armed.TrySetResult();
+            _armed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            return delay;
+        }
+    }
+
+    /// <summary>Ends the delays the task waits on, one after the other, until it completes.</summary>
+    public async Task<T> CompleteAsync<T>(Task<T> task)
+    {
+        var started = Stopwatch.GetTimestamp();
+        while (!task.IsCompleted)
+        {
+            Task armed;
+            DateTimeOffset? next;
+            lock (_lock)
+            {
+                armed = _armed.Task;
+                next = _delays.Count == 0 ? null : _delays.Min(d => d.Due);
+            }
+
+            var left = Guard - Stopwatch.GetElapsedTime(started);
+            if (left <= TimeSpan.Zero)
+            {
+                throw Stuck(next);
+            }
+
+            if (next is { } due)
+            {
+                var now = GetUtcNow();
+                Advance(due > now ? due - now : TimeSpan.Zero);
+                continue;
+            }
+
+            // The task works: nothing to do but to wait for its end, or for its next delay.
+            try
+            {
+                await Task.WhenAny(task, armed).WaitAsync(left, TestContext.Current.CancellationToken);
+            }
+            catch (TimeoutException)
+            {
+                throw Stuck(next);
+            }
+        }
+
+        return await task;
+    }
+
+    private static TimeoutException Stuck(DateTimeOffset? next) =>
+        new(
+            $"The task did not complete within {Guard.TotalSeconds} s; "
+                + (next is null ? "it waits on no delay (a timeout or a signal the test must give)." : $"next delay due at {next:O}.")
+        );
+
+    private void Forget(Delay delay)
+    {
+        lock (_lock)
+        {
+            _delays.Remove(delay);
+        }
+    }
+
+    private sealed class Delay(DelayClock clock, DateTimeOffset due) : ITimer
+    {
+        public DateTimeOffset Due { get; } = due;
+
+        public ITimer? Timer { get; set; }
+
+        public bool Change(TimeSpan dueTime, TimeSpan period) => throw new NotSupportedException("A delay is never re-armed.");
+
+        public void Dispose()
+        {
+            clock.Forget(this);
+            Timer?.Dispose();
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Dispose();
+            return ValueTask.CompletedTask;
+        }
+    }
+}
+
+/// <summary>
 /// The inbound side of a scripted connection. It counts the messages the server pushed that the tool has not finished handling: a message
 /// is handled when the reader asks for the next one, or stops reading.
 /// </summary>
@@ -269,8 +394,9 @@ internal sealed class ScriptedWorld
 }
 
 /// <summary>
-/// Lets virtual time run while a task that waits on a <see cref="FakeTimeProvider"/> completes. Unlike <c>VirtualTime</c>, it is for a
-/// tool that reads on other threads: it leaves them a real millisecond between two advances, and, given the <see cref="ScriptedWorld"/>
+/// Lets virtual time run while a task that waits on a <see cref="FakeTimeProvider"/> completes. Unlike <see cref="DelayClock"/>, it is for
+/// a tool that reads on other threads, where timers that never end the run (heartbeats, timeouts of a wait for a frame) do not say when the
+/// tool waits: it leaves those threads a real millisecond between two advances, and, given the <see cref="ScriptedWorld"/>
 /// of the test, it does not advance at all while a message of a scripted server is still to be handled, however late the thread that
 /// reads it, so that no virtual timeout can overtake it (MP-TEST-04, MP-TEST-06).
 /// </summary>
