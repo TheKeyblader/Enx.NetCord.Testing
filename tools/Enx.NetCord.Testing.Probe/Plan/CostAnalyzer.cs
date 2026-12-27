@@ -10,7 +10,7 @@ namespace Enx.NetCord.Testing.Probe.Plan;
 /// <param name="Identify"><c>IDENTIFY</c> frames the plan sends (none before the Gateway steps exist).</param>
 /// <param name="Gestures">Human gestures the plan asks for.</param>
 /// <param name="ApplicationEffects">Effects at the application scope (global commands, the bot profile).</param>
-/// <param name="Declared">Quotas and destructive effects the scenario declares.</param>
+/// <param name="Declared">Quotas, destructive effects and notes the scenario declares.</param>
 internal sealed record CostSummary(
     int Requests,
     TimeSpan Waits,
@@ -24,7 +24,8 @@ internal sealed record CostSummary(
     public TimeSpan EstimatedDuration => TimeSpan.FromSeconds(Requests * 0.5) + Waits;
 
     /// <summary>True when the confirmation must be the typed scenario identifier (ADR 0015 section 7.7).</summary>
-    public bool RequiresTypedConfirmation => Declared.Count > 0 || ApplicationEffects.Count > 0 || Waits > TimeSpan.FromMinutes(2);
+    public bool RequiresTypedConfirmation =>
+        Declared.Any(cost => cost is not NoteCost) || ApplicationEffects.Count > 0 || Waits > TimeSpan.FromMinutes(2);
 
     /// <summary>The cost line of <c>plan</c>, <c>list</c> and the confirmation.</summary>
     public string Describe()

@@ -211,7 +211,9 @@ s'assouplit pour les besoins d'un scénario.
 6. Étape infaisable (jeton utilisateur, OAuth2, action hors Discord, geste que rien ne peut suivre) :
    `NotAutomated("raison")`, jamais omise. Elle peut porter l'`ExpectDispatches` du point : le
    plan l'affiche `(intended: …)` et ne l'évalue pas.
-7. Coûts : déclare quotas (`Cost.Quota`) et actions destructrices (`Cost.Destructive`) ; le
+7. Coûts : déclare quotas (`Cost.Quota`) et actions destructrices (`Cost.Destructive`, réservé à ce qui
+   peut faire perdre ou changer quelque chose que la run n'a pas créé) ; ce qui est à lire avant
+   d'accepter sans rien coûter, comme une règle de relance `--steps`, va dans `Cost.Note` ; le
    reste est déduit (gestes, attentes, `IDENTIFY`). Beaucoup d'`IDENTIFY` ⇒ `Cost.Quota("identify", n, "1000 per 24 h…")`
    (confirmation typée).
 8. Gestes humains : recette « Écrire une étape humaine » ci-dessous.

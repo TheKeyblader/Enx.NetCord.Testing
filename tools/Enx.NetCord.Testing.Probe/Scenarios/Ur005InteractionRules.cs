@@ -37,8 +37,8 @@ internal sealed class Ur005InteractionRules : IProbeScenario
         );
         scenario.Deviation("3.b proves nothing unless 3.a is a match: with no response at all, there is no @original either");
         scenario.Costs(
-            Cost.Destructive(
-                "nothing of yours is deleted or changed; a partial rerun (--steps) takes 0.connect and whole gesture groups (0.connect,1,4 or 0.connect,2 or 0.connect,3): a step run without those before it is inconclusive or answers another question"
+            Cost.Note(
+                "a partial rerun (--steps) takes 0.connect and whole gesture groups (0.connect,1,4 or 0.connect,2 or 0.connect,3): a step run without those before it is inconclusive or answers another question"
             )
         );
 

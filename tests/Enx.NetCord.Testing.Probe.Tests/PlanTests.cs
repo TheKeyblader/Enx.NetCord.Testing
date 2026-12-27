@@ -262,6 +262,33 @@ public sealed class PlanTests
     }
 
     [Fact]
+    public void Costs_NoteAlone_IsListedAndDoesNotRequireTheTypedId()
+    {
+        var plan = Build(s =>
+        {
+            s.Costs(Cost.Note("a partial rerun takes step 1"));
+            s.Step("1", "x").Rest(HttpMethod.Get, $"/users/@me");
+        });
+
+        var summary = CostAnalyzer.Analyze(plan);
+
+        Assert.False(summary.RequiresTypedConfirmation);
+        Assert.StartsWith("note: a partial rerun takes step 1 (", summary.Describe(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("UR-005")]
+    [InlineData("UR-041")]
+    public void Costs_InteractionScenarios_WarnOfTheRerunWithoutClaimingADestruction(string id)
+    {
+        var plan = GatewayFixture.Plan(ScenarioCatalog.Default.Find(id)!.Describe);
+
+        Assert.Contains(plan.DeclaredCosts, c => c is NoteCost);
+        Assert.DoesNotContain(plan.DeclaredCosts, c => c is DestructiveCost);
+        Assert.True(CostAnalyzer.Analyze(plan).RequiresTypedConfirmation);
+    }
+
+    [Fact]
     public void Costs_WaitOverTwoMinutes_RequiresTheTypedId()
     {
         var plan = Build(s => s.Step("1", "x").Wait(TimeSpan.FromMinutes(15), "15 min token"));

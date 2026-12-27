@@ -140,8 +140,9 @@ exécution. Les requêtes de ces contrôles vont dans un `BufferedJournal`, rejo
   la somme des `IDENTIFY` des plans plus `Reserve` (50). Rend `GatewayLimits`
   (`Remaining`, `MaxConcurrency`). Les `intents` d'un `IDENTIFY` brut ne sont pas contrôlés.
 - Confirmation (`RunCommand.Confirm`) : `y`, ou l'ID du scénario à taper quand
-  `CostSummary.RequiresTypedConfirmation` (coût déclaré, effet d'application, plus de 2 min
-  d'attentes). Aucune option ne la saute.
+  `CostSummary.RequiresTypedConfirmation` (quota ou effet destructif déclaré, effet
+  d'application, plus de 2 min d'attentes ; une `Cost.Note` seule ne le demande pas). Aucune option
+  ne la saute.
 - `doctor` écrit son propre journal (`doctor-….jsonl`) et affiche : jeton et application,
   guildes hors liste, `$G2` sans le bot, `$CH1` dans `$G1`, opérateur membre de `$G1`, intents
   privilégiés, `remaining` et `max_concurrency`, shard de chaque guilde pour deux shards,
@@ -408,7 +409,9 @@ itérations et nettoyages de série compris), attentes (`Wait`, silence de chaqu
 `Collect` et `Frame.Quiet`, 5,5 s par `IDENTIFY` après le premier), `IDENTIFY` (shards de
 chaque `Connect` plus frames `IDENTIFY` des échanges), effets d'application (écriture sur
 `/applications/…/commands`, `/users/@me`, `/applications/@me`). Le scénario déclare le reste :
-`Cost.Quota`, `Cost.Destructive`. Le compte porte sur le plan entier, même avec `--steps`.
+`Cost.Quota`, `Cost.Destructive` (perte ou changement possible) et `Cost.Note` (à lire avant
+d'accepter, sans coût ni perte : la règle de relance d'UR-005 et d'UR-041). Le compte porte sur le
+plan entier, même avec `--steps`.
 
 `PlanRenderer.Render` écrit le plan ; `PlanRenderer.Hash` est l'empreinte `plan_hash` : huit
 chiffres hexadécimaux du SHA-256 du plan **entier** rendu, quelle que soit la sélection

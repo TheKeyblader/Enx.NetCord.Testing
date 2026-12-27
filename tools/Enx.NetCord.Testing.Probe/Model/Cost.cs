@@ -9,6 +9,12 @@ internal abstract record Cost
     /// <summary>Has a destructive effect (<c>Cost.Destructive("bans $Second from $G1, then unbans")</c>).</summary>
     public static Cost Destructive(string effect) => new DestructiveCost(effect);
 
+    /// <summary>
+    /// Something to read before accepting that consumes no quota and loses nothing of the user's, such as how to rerun a part of the
+    /// plan (<c>Cost.Note("a partial rerun takes whole gesture groups")</c>). On its own it does not ask for the typed identifier.
+    /// </summary>
+    public static Cost Note(string text) => new NoteCost(text);
+
     /// <summary>A short text for the plan.</summary>
     public abstract string Describe();
 }
@@ -25,6 +31,13 @@ internal sealed record DestructiveCost(string Effect) : Cost
 {
     /// <inheritdoc />
     public override string Describe() => $"destructive: {Effect}";
+}
+
+/// <summary>A note to read before accepting.</summary>
+internal sealed record NoteCost(string Text) : Cost
+{
+    /// <inheritdoc />
+    public override string Describe() => $"note: {Text}";
 }
 
 /// <summary>An exception raised while declaring a scenario: a plan error, visible from <c>plan</c>.</summary>
