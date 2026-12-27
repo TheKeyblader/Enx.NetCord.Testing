@@ -535,7 +535,7 @@ pas de `Choices` : `DiscordError` compose la liste depuis `ChannelValidators.Gui
 | F2 | aucune fonctionnalité que le fake connaît n'ouvre le type 16 au bot | refus observé dans deux guildes ; ce qui l'ouvre : ni documenté ni observé | UR-010 ; point à ouvrir |
 | F3 | le refus du type 5 est de phase 2, seul, au rang des types 6, 14 et 21 : après la forme, l'accès et les 500 salons, avant le parent. `{"name":"","type":5}` rend donc `name` seul | extrapolation : une liste qui dépend de la guilde lit l'état | point à ouvrir |
 | F4 | les refus des types 13 et 16 ont le rang de celui du type 14 | extrapolation (`50024` observé après la forme pour 14) | point à ouvrir |
-| F5 | la liste de dix valeurs d'un type hors liste (phase 1, tuple) ne dépend pas de la guilde : elle cite 5 sans `NEWS` comme avec | observé sans `NEWS` (UR-004, 3ᵉ exécution, 12.g) et avec (UR-004, 4ᵉ exécution) | UR-004 |
+| F5 | la liste de dix valeurs d'un type hors liste (phase 1, tuple) ne dépend pas de la guilde : elle cite 5 sans `NEWS` comme avec | observé sans `NEWS` (3ᵉ exécution, 12.g) et avec (4ᵉ exécution ; 17.e a rendu « (0, 5) », `$G1` avait `NEWS`) | UR-004 |
 
 ## `parent_id`
 

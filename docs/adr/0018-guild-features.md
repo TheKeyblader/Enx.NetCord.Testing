@@ -160,7 +160,8 @@ fonctionnalités, plus une constante.
 - **`features` dans `PATCH /guilds/{guild_id}`** (les quatre modifiables) : toujours validé puis ignoré ;
   M4-REST-10D, après une sonde (liste complète ou différence, sort d'une fonctionnalité non modifiable).
 - **`DISCOVERABLE`** : une étiquette sans effet. La preview d'une guilde dont le bot n'est pas membre reste
-  refusée (404 `10004`), qu'elle la porte ou non ; M4-REST-10D, avec les autres fonctionnalités modifiables.
+  refusée (404 `10004`), qu'elle la porte ou non : **écart connu avec Discord**, dont `guild.mdx` rend la preview
+  d'une guilde *discoverable* à un non-membre ; M4-REST-10D, avec les autres fonctionnalités modifiables.
 - **Paliers de boost** et ce qu'ils ouvrent (plafond de bitrate, emplacements, `MORE_STICKERS`, bannière
   animée) : aucun `premium_tier` n'est modélisé ; pas de tâche.
 - Écran d'accueil, onboarding, découverte, vérification des membres : avec leurs routes.
