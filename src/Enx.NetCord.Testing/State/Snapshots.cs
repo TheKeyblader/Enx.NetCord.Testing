@@ -204,6 +204,9 @@ internal sealed record GuildSnapshot(
     /// <summary>Gets the settings a guild update changes (verification level, channels it points to, images…).</summary>
     internal GuildSettings Settings { get; init; } = GuildSettings.Default;
 
+    /// <summary>Gets the guild features, without duplicates, in the order they were given; every projection of a guild renders them.</summary>
+    internal EquatableArray<string> Features { get; init; }
+
     /// <summary>Gets the custom emojis, in creation order: every projection of a guild goes through <c>FakeDiscordState.SnapshotOf</c>.</summary>
     internal EquatableArray<EmojiSnapshot> Emojis { get; init; }
 

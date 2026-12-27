@@ -138,6 +138,22 @@ public sealed class SeededGuild
         return SeedGuard.Unwrap(_fake.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(Id, name, id))).Id;
     }
 
+    /// <summary>Replaces the features of the guild, as an administrator or Discord would; an empty list removes them all.</summary>
+    /// <remarks>
+    /// Existing channels stay. The state publishes a guild update, which the Gateway sends as <c>GUILD_UPDATE</c>, only if the set
+    /// changes (the order does not count); no REST request is recorded and no ID is allocated. It works on a guild without the bot,
+    /// where nothing is dispatched.
+    /// </remarks>
+    /// <param name="features">
+    /// The complete set of features, as Discord writes them (<see cref="GuildFeatures"/>); a name given twice counts once. Read and
+    /// copied at the call.
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="features"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">A name is <see langword="null"/>, empty or not made of <c>A-Z</c>, <c>0-9</c> and <c>_</c>.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild no longer exists. Nothing is written.</exception>
+    public void SetFeatures(IEnumerable<string> features) => SeedGuard.SetFeatures(_fake, Id, features);
+
     /// <summary>Creates a custom emoji of this guild, as a member other than the bot would, and returns its ID.</summary>
     /// <remarks>
     /// The uploader is the guild owner unless <see cref="SeededEmojiOptions.CreatorId"/> says otherwise. The seed is not limited by the
