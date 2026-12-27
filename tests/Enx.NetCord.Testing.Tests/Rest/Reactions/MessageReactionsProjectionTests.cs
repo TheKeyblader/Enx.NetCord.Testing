@@ -36,6 +36,7 @@ public sealed class MessageReactionsProjectionTests
         var message = general.Message("hello", alice);
         general.Reaction(message, "👍", alice);
         general.Reaction(message, "👍", bob, burst: true);
+        guild.Emoji("wave", id: 123456789012345678);
         general.Reaction(message, "wave:123456789012345678", bob);
         using var rest = discord.CreateRestClient();
         await rest.AddMessageReactionAsync(general.Id, message, "👍", cancellationToken: Ct);

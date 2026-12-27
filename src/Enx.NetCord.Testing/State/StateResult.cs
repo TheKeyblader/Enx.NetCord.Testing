@@ -106,8 +106,8 @@ internal enum StateFailureKind
 
     /// <summary>
     /// No emoji matches: <c>10014</c>, 404 by default. The reaction operations yield it, after the message, for a name that is no emoji; adding
-    /// a reaction answers 400 instead (<c>DiscordError.UnknownEmojiOnAddReaction</c>, observed, UR-014). The custom emojis (M4-REST-04A) will
-    /// also yield it for one that does not exist.
+    /// a new reaction also yields it for a custom emoji that does not exist or that the bot cannot use, and the <c>PUT</c> answers 400
+    /// (<c>DiscordError.UnknownEmojiOnAddReaction</c>, observed for an unknown emoji, UR-014).
     /// </summary>
     UnknownEmoji,
 
@@ -194,6 +194,12 @@ internal enum StateFailureKind
     /// hypothesis).
     /// </summary>
     CannotForwardUnreadableMessage,
+
+    /// <summary>The application already owns 2000 emojis: only reachable by the seed, so with no catalog error yet (<c>30008</c>, M4-REST-04).</summary>
+    MaxApplicationEmojis,
+
+    /// <summary>Another emoji of the application has this name: only reachable by the seed, so with no catalog error yet (M4-REST-04).</summary>
+    DuplicateEmojiName,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>

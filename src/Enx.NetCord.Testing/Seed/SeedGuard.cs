@@ -93,6 +93,86 @@ internal static class SeedGuard
         return UnwrapInChannel(fake, result).Id;
     }
 
+    /// <summary>Validates the arguments of a seeded guild emoji and creates it through the state, as the fixture caller.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="name">The emoji name.</param>
+    /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
+    /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
+    /// <returns>The emoji ID.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The name has a character that an emoji name cannot have.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero, or the name is out of bounds.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild, a role or the uploader does not exist, or the ID was already assigned.</exception>
+    public static ulong CreateGuildEmoji(FakeDiscord fake, ulong guildId, string name, ulong? id, SeededEmojiOptions? options)
+    {
+        ValidateEmojiName(name);
+        ValidateId(id);
+        var roles = options?.Roles?.ToArray();
+        fake.ThrowIfDisposed();
+
+        var input = new CreateGuildEmojiInput(
+            guildId,
+            name,
+            id,
+            options?.CreatorId,
+            roles,
+            options?.Animated ?? false,
+            options?.Available ?? true
+        );
+        return Unwrap(fake.State.CreateGuildEmoji(StateCaller.Fixture, input)).Id;
+    }
+
+    /// <summary>Validates the arguments of a seeded application emoji and creates it through the state, as the fixture caller.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="name">The emoji name.</param>
+    /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
+    /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
+    /// <returns>The emoji ID.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The name has a character that an emoji name cannot have, or an option has no object for an application emoji.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero, or the name is out of bounds.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The uploader does not exist, the name is taken, there are 2000 emojis, or the ID was already assigned.</exception>
+    public static ulong CreateApplicationEmoji(FakeDiscord fake, string name, ulong? id, SeededEmojiOptions? options)
+    {
+        ValidateEmojiName(name);
+        ValidateId(id);
+        if (options?.Roles is { Count: > 0 })
+        {
+            throw new ArgumentException("An application emoji has no roles.", nameof(options));
+        }
+
+        if (options is { Available: false })
+        {
+            throw new ArgumentException("An application emoji is always available.", nameof(options));
+        }
+
+        fake.ThrowIfDisposed();
+
+        var input = new CreateApplicationEmojiInput(fake.ApplicationId, name, id, options?.CreatorId, options?.Animated ?? false);
+        return Unwrap(fake.State.CreateApplicationEmoji(StateCaller.Fixture, input)).Id;
+    }
+
+    private static void ValidateEmojiName(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (name.Length is < EmojiRules.MinNameLength or > EmojiRules.MaxNameLength)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(name),
+                name.Length,
+                $"An emoji name is between {EmojiRules.MinNameLength} and {EmojiRules.MaxNameLength} characters long."
+            );
+        }
+
+        if (!name.All(EmojiRules.IsNameCharacter))
+        {
+            throw new ArgumentException($"'{name}' is not an emoji name: only A-Z, a-z, 0-9 and _ are allowed.", nameof(name));
+        }
+    }
+
     /// <summary>Validates the arguments of a seeded reaction and adds it through the state, as the fixture caller.</summary>
     /// <param name="fake">The fake.</param>
     /// <param name="channelId">The channel of the message.</param>
@@ -103,12 +183,25 @@ internal static class SeedGuard
     /// <exception cref="ArgumentNullException"><paramref name="emoji"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="emoji"/> is neither a unicode emoji nor <c>name:id</c>.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">The message or the user does not exist in this fake, or the message already has 20 other emojis.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The message or the user does not exist in this fake, the custom emoji of a new reaction does not exist in this fake, or the message already
+    /// has 20 other emojis.
+    /// </exception>
     public static void AddReaction(FakeDiscord fake, ulong channelId, ulong messageId, string emoji, ulong userId, bool burst)
     {
         var parsed = ReadEmoji(emoji);
         fake.ThrowIfDisposed();
-        UnwrapInChannel(fake, fake.State.AddReaction(StateCaller.Fixture, channelId, messageId, parsed, userId, burst));
+        var result = fake.State.AddReaction(StateCaller.Fixture, channelId, messageId, parsed, userId, burst);
+
+        // The fixture caller only meets this refusal for a custom emoji that does not exist: what was parsed is an emoji.
+        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.UnknownEmoji)
+        {
+            throw new InvalidOperationException(
+                $"Custom emoji {result.Failure.ResourceId} does not exist in this fake: seed it with SeededGuild.Emoji or DiscordSeed.ApplicationEmoji before reacting with it."
+            );
+        }
+
+        UnwrapInChannel(fake, result);
     }
 
     /// <summary>Removes a user's reaction through the state, as the fixture caller: the operation of <c>DELETE …/reactions/{emoji_name}/{user_id}</c>, which must remove something.</summary>
@@ -798,6 +891,8 @@ internal static class SeedGuard
             StateFailureKind.CannotExecuteOnSystemMessage =>
                 $"Message {failure.ResourceId} is a system message: this action does not apply to it.",
             StateFailureKind.MaxGroupDms => "The bot already belongs to 10 group DMs.",
+            StateFailureKind.MaxApplicationEmojis => $"The application already has {FakeDiscordState.MaxEmojisPerApplication} emojis.",
+            StateFailureKind.DuplicateEmojiName => "Another emoji of the application already has this name.",
             StateFailureKind.NotChannelRecipient =>
                 $"The user is not a participant of private channel {failure.ResourceId}: only the bot and the recipients of a DM or group DM write or react in it.",
             _ => failure.ToString(),

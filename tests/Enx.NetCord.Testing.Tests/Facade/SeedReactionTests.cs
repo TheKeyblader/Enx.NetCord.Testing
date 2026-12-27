@@ -13,6 +13,7 @@ public sealed class SeedReactionTests
         var alice = guild.Member("alice");
         var message = general.Message("hello", alice);
 
+        guild.Emoji("wave", id: 123456789012345678);
         general.Reaction(message, "👍", alice);
         general.Reaction(message, "wave:123456789012345678", alice, burst: true);
 

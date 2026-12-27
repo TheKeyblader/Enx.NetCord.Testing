@@ -11,9 +11,13 @@ internal sealed partial class FakeDiscordState
 
     /// <summary>
     /// Adds a user's reaction to a message. Idempotent like Discord's <c>PUT</c>: a user who already reacted with this emoji (of the same
-    /// kind) changes nothing, commits nothing and still succeeds. A new emoji on a message that already has
-    /// <see cref="MaxDistinctReactions"/> is refused with <see cref="StateFailureKind.MaxReactions"/>. The permissions
-    /// (<c>READ_MESSAGE_HISTORY</c>, <c>ADD_REACTIONS</c>) are not computed yet (M4-REST-05).
+    /// kind) changes nothing, commits nothing and still succeeds. A reaction that already has this emoji is joined without looking the emoji
+    /// up, even one since deleted. A new one needs the custom emoji to exist in this fake
+    /// (<see cref="StateFailureKind.UnknownEmoji"/>, <c>ResourceId</c> the emoji ID) and, for <see cref="StateCaller.Bot"/>, to be usable:
+    /// an emoji of its application, or an available emoji of a guild it is a member of (ADR 0017, § 4). It then carries the real name and
+    /// <c>animated</c> of the emoji, not the name given. A new emoji on a message that already has <see cref="MaxDistinctReactions"/> is
+    /// refused with <see cref="StateFailureKind.MaxReactions"/>. The permissions (<c>READ_MESSAGE_HISTORY</c>, <c>ADD_REACTIONS</c>,
+    /// <c>USE_EXTERNAL_EMOJIS</c>) and the emoji's role restriction are not computed yet (M4-REST-05).
     /// </summary>
     /// <param name="caller">Who asks; <see cref="StateCaller.Bot"/> from <c>Rest/</c>.</param>
     /// <param name="channelId">The channel of the message.</param>
@@ -53,6 +57,19 @@ internal sealed partial class FakeDiscordState
             var reaction = FindReaction(message, named);
             if (reaction is null)
             {
+                if (named.Id is { } emojiId)
+                {
+                    if (
+                        !_emojis.TryGetValue(emojiId, out var emojiEntity)
+                        || (caller == StateCaller.Bot && !IsUsableByBotUnderLock(emojiEntity))
+                    )
+                    {
+                        return new StateFailure(StateFailureKind.UnknownEmoji, emojiId);
+                    }
+
+                    named = new ReactionEmoji(emojiEntity.Name, emojiId, emojiEntity.Animated);
+                }
+
                 if (message.Reactions.Count >= MaxDistinctReactions)
                 {
                     return new StateFailure(StateFailureKind.MaxReactions, message.Id);

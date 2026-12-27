@@ -80,6 +80,29 @@ public sealed class DiscordSeed
         return _fake.State.CreateUser(new CreateUserInput(username, id)).Id;
     }
 
+    /// <summary>Creates an emoji owned by the bot's application, which holds 2000 at most, and returns its ID.</summary>
+    /// <remarks>
+    /// The uploader is the bot unless <see cref="SeededEmojiOptions.CreatorId"/> says otherwise. Discord has no Gateway event for an
+    /// application emoji. The bot can react with it in any channel; through the seed, any user can too, although Discord reserves it to the
+    /// application. Nothing is recorded in the journal.
+    /// </remarks>
+    /// <param name="name">The name: 2 to 32 characters among <c>A-Z a-z 0-9 _</c>, not used by another application emoji.</param>
+    /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
+    /// <param name="options">The options, or <see langword="null"/> for the defaults; an application emoji has no roles and is always available.</param>
+    /// <returns>The emoji ID.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="name"/> has a character that an emoji name cannot have, or <paramref name="options"/> gives roles or sets
+    /// <see cref="SeededEmojiOptions.Available"/> to <see langword="false"/>.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero, or <paramref name="name"/> is not 2 to 32 characters long.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The uploader does not exist, another application emoji has this name, there are already 2000, or the ID was already assigned in this fake.
+    /// </exception>
+    public ulong ApplicationEmoji(string name, ulong? id = null, SeededEmojiOptions? options = null) =>
+        SeedGuard.CreateApplicationEmoji(_fake, name, id, options);
+
     /// <summary>Sets the presence of a user other than the bot, replacing the previous one; a user is offline until this is called.</summary>
     /// <remarks>
     /// <para>

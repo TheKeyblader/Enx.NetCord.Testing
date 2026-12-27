@@ -22,8 +22,11 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    /// <summary>Projects a guild; its <see cref="GuildSnapshot.OwnerId"/> is the stored owner every reader reports. Call only under the lock.</summary>
-    private static GuildSnapshot SnapshotOf(GuildEntity guild) => guild.ToSnapshot();
+    /// <summary>
+    /// Projects a guild with its custom emojis; its <see cref="GuildSnapshot.OwnerId"/> is the stored owner every reader reports. Call only
+    /// under the lock.
+    /// </summary>
+    private GuildSnapshot SnapshotOf(GuildEntity guild) => guild.ToSnapshot() with { Emojis = new(EmojisOfUnderLock(guild)) };
 
     private GuildDetails DetailsOf(GuildEntity guild) =>
         new(

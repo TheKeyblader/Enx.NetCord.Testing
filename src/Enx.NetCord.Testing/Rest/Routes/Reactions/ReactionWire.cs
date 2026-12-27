@@ -21,6 +21,7 @@ internal static class ReactionWire
             {
                 Id = reaction.Emoji.Id?.ToString(CultureInfo.InvariantCulture),
                 Name = reaction.Emoji.Name,
+                Animated = reaction.Emoji.Animated,
             },
             Count = reaction.NormalCount + reaction.BurstCount,
             CountDetails = new MessageReactionCountDetailsResponse { Burst = reaction.BurstCount, Normal = reaction.NormalCount },

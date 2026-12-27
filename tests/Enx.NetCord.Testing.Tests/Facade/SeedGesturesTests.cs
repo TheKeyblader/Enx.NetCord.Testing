@@ -631,6 +631,7 @@ public sealed class SeedGesturesTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         var message = general.Message("hello", alice);
+        guild.Emoji("wave", id: 123456789012345678);
         general.Reaction(message, "wave:123456789012345678", alice);
 
         general.RemoveReaction(message, "renamed:123456789012345678", alice);

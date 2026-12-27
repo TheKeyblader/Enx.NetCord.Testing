@@ -9,7 +9,8 @@ namespace Enx.NetCord.Testing.Rest.Routes.Reactions;
 /// Every lookup goes through the access-controlled state operations with <see cref="StateCaller.Bot"/> (ADR 0004, amendment 04B): an
 /// unknown channel is <c>10003</c>, a channel of a guild the bot is not a member of <c>50001</c>, an unknown message <c>10008</c> (after the
 /// channel). The permissions (<c>READ_MESSAGE_HISTORY</c>, <c>ADD_REACTIONS</c>, <c>MANAGE_MESSAGES</c>) are not computed yet (M4-REST-05).
-/// The custom emojis of a guild are not modeled either (M4-REST-04A): any well-formed <c>name:id</c> is accepted. Removing a reaction that
+/// A new reaction with a custom emoji needs an emoji the bot can use (ADR 0017, § 4: 400 <c>10014</c>, observed for an unknown one,
+/// UR-014); listing and removing do not look the emoji up, so an unknown <c>name:id</c> is an absent reaction. Removing a reaction that
 /// is not there answers 204 (observed, UR-014). The state operations publish the <see cref="StateChange"/> facts, which the Gateway turns
 /// into the <c>MESSAGE_REACTION_*</c> dispatches.
 /// </remarks>
@@ -57,7 +58,8 @@ internal static class ReactionRoutes
         ),
     ];
 
-    // The status of an unknown emoji differs: 400 to add a reaction (observed, UR-014), 404 to list or remove (not observed, UR-072).
+    // The status of an unknown emoji differs: 400 to add a reaction (observed, UR-014), 404 for a segment that is no emoji to list or remove
+    // (not observed, UR-072).
     private static RestResult AddOwn(FakeRestRequest request)
     {
         var route = request.GetPayload<ReactionEmojiRoute>();

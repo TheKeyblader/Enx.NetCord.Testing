@@ -71,14 +71,6 @@ internal sealed class GuildRoleResponse
     public required int Flags { get; init; }
 }
 
-/// <summary>An element of the <c>emojis</c> list of a guild; emojis are not modeled yet, so the list is always empty and this shape never appears.</summary>
-internal sealed class GuildEmojiPlaceholder
-{
-    /// <summary>Gets the emoji ID.</summary>
-    [JsonPropertyName("id")]
-    public required string Id { get; init; }
-}
-
 /// <summary>An element of the <c>stickers</c> list of a guild; stickers are not modeled yet, so the list is always empty and this shape never appears.</summary>
 internal sealed class GuildStickerPlaceholder
 {
@@ -253,9 +245,9 @@ internal sealed class GuildResponse
     [JsonPropertyName("nsfw_level")]
     public required int NsfwLevel { get; init; }
 
-    /// <summary>Gets the custom emojis; always empty.</summary>
+    /// <summary>Gets the custom emojis, in creation order, without their <c>user</c>.</summary>
     [JsonPropertyName("emojis")]
-    public required List<GuildEmojiPlaceholder> Emojis { get; init; }
+    public required List<EmojiResponse> Emojis { get; init; }
 
     /// <summary>Gets the custom stickers; always empty.</summary>
     [JsonPropertyName("stickers")]
@@ -319,9 +311,9 @@ internal sealed class GuildPreviewResponse
     [JsonPropertyName("approximate_presence_count")]
     public required int ApproximatePresenceCount { get; init; }
 
-    /// <summary>Gets the custom emojis; always empty.</summary>
+    /// <summary>Gets the custom emojis, in creation order, without their <c>user</c>.</summary>
     [JsonPropertyName("emojis")]
-    public required List<GuildEmojiPlaceholder> Emojis { get; init; }
+    public required List<EmojiResponse> Emojis { get; init; }
 
     /// <summary>Gets the custom stickers; always empty.</summary>
     [JsonPropertyName("stickers")]

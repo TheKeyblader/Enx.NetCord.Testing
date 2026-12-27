@@ -52,14 +52,16 @@ public sealed class SeededDMChannel
     /// the REST route.
     /// </summary>
     /// <param name="messageId">The ID of a message of this channel.</param>
-    /// <param name="emoji">A unicode emoji (<c>"👍"</c>) or a custom one written <c>name:id</c>; a custom emoji need not exist.</param>
+    /// <param name="emoji">A unicode emoji (<c>"👍"</c>) or a custom one written <c>name:id</c>; a new reaction needs that custom emoji to exist in this fake.</param>
     /// <param name="userId">The ID of a recipient of this channel, or of the bot where it is part of it.</param>
     /// <param name="burst"><see langword="true"/> for a super reaction (counted in <c>count_details.burst</c>, listed with <c>type=1</c>).</param>
     /// <exception cref="ArgumentNullException"><paramref name="emoji"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="emoji"/> is neither a unicode emoji nor <c>name:id</c>.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The channel no longer exists, the message does not exist in it, the user is unknown or is not a participant of the channel, or the message already has 20 other emojis.
+    /// The channel no longer exists, the message does not exist in it, the user is unknown or is not a participant of the channel, the custom
+    /// emoji of a new reaction does not exist in this fake (seed it with <see cref="SeededGuild.Emoji"/> or
+    /// <see cref="DiscordSeed.ApplicationEmoji"/>), or the message already has 20 other emojis.
     /// </exception>
     public void Reaction(ulong messageId, string emoji, ulong userId, bool burst = false) =>
         SeedGuard.AddReaction(_fake, Id, messageId, emoji, userId, burst);

@@ -133,6 +133,26 @@ public sealed class SeededGuild
         return SeedGuard.Unwrap(_fake.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(Id, name, id))).Id;
     }
 
+    /// <summary>Creates a custom emoji of this guild, as a member other than the bot would, and returns its ID.</summary>
+    /// <remarks>
+    /// The uploader is the guild owner unless <see cref="SeededEmojiOptions.CreatorId"/> says otherwise. The seed is not limited by the
+    /// emoji slots of an unboosted guild. It publishes what a REST creation publishes and records no REST request. A new reaction with the
+    /// emoji is written <c>name:id</c>, and any name is accepted there: the reaction takes this one.
+    /// </remarks>
+    /// <param name="name">The name: 2 to 32 characters among <c>A-Z a-z 0-9 _</c>.</param>
+    /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
+    /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
+    /// <returns>The emoji ID.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="name"/> has a character that an emoji name cannot have.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero, or <paramref name="name"/> is not 2 to 32 characters long.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The guild no longer exists, a role or the uploader does not exist, or the ID was already assigned in this fake.
+    /// </exception>
+    public ulong Emoji(string name, ulong? id = null, SeededEmojiOptions? options = null) =>
+        SeedGuard.CreateGuildEmoji(_fake, Id, name, id, options);
+
     /// <summary>Creates a user and guild membership together and returns the user ID.</summary>
     /// <remarks>
     /// The member is born with the settings of <paramref name="options"/>. No REST request is recorded.
