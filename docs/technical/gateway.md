@@ -21,8 +21,8 @@
 > `GET /gateway` et `GET /gateway/bot` (M3-06) ; commandes du client identifié, op 3, 4 et 8 :
 > `GUILD_MEMBERS_CHUNK`, `VOICE_STATE_UPDATE` et `voice_states` (M3-07) ; présence d'un tiers : `PRESENCE_UPDATE`,
 > `presences` de `GUILD_CREATE` et de `GUILD_MEMBERS_CHUNK` (M3-07C) ; invitations (M3-03F).
-> Emojis personnalisés : dans l'objet guilde et les réactions (M4-REST-04A) ; les faits d'emojis et stickers
-> (M3-03E) ne sont pas encore traduits. Le reste est marqué « à implémenter (ID) » (dernière section).
+> Emojis et stickers : dans l'objet guilde et les réactions (M4-REST-04A, M4-REST-04), `GUILD_EMOJIS_UPDATE` et
+> `GUILD_STICKERS_UPDATE` (M3-03E). Le reste est marqué « à implémenter (ID) » (dernière section).
 
 ## Types et fichiers
 
@@ -56,12 +56,13 @@
 | `BanDispatches` | `Dispatch/BanDispatches.cs` | `GUILD_BAN_ADD`/`_REMOVE` |
 | `CommandDispatches` | `Dispatch/CommandDispatches.cs` | `APPLICATION_COMMAND_PERMISSIONS_UPDATE` |
 | `InviteDispatches` | `Dispatch/InviteDispatches.cs` | `INVITE_CREATE` (`CreateOf`), `INVITE_DELETE` (`DeleteOf`) |
+| `ExpressionDispatches` | `Dispatch/ExpressionDispatches.cs` | `GUILD_EMOJIS_UPDATE` (`EmojisUpdateOf`), `GUILD_STICKERS_UPDATE` (`StickersUpdateOf`) |
 | `ChannelDispatches` | `Dispatch/ChannelDispatches.cs` | `CHANNEL_CREATE`/`_UPDATE`/`_DELETE`, `CHANNEL_PINS_UPDATE`, `TYPING_START` |
 | `MessageDispatches` | `Dispatch/MessageDispatches.cs` | `MESSAGE_CREATE`/`_UPDATE` (`WriteMessage`), `MESSAGE_DELETE`, `MESSAGE_DELETE_BULK` ; éphémères |
 | `ReactionDispatches` | `Dispatch/ReactionDispatches.cs` | `MESSAGE_REACTION_ADD`/`_REMOVE`/`_REMOVE_ALL`/`_REMOVE_EMOJI` |
 | `UserDispatches` | `Dispatch/UserDispatches.cs` | `USER_UPDATE` |
 | `InteractionDispatches` | `Dispatch/InteractionDispatches.cs` | `INTERACTION_CREATE` (`CreateOf`) |
-| DTO des `d` | `Dispatch/DispatchPayloads.cs` | `d` qui ne sont pas une ressource REST (suppression, réactions, pins, saisie, `GuildDeletePayload`, `GuildUserEventPayload` partagé par `GUILD_MEMBER_REMOVE` et `GUILD_BAN_*`, `GuildRoleEventPayload`, `GuildRoleDeletePayload`, `InviteCreatePayload`, `InviteDeletePayload`, `VoiceStatePayload`, `GuildMembersChunkPayload`, `PresencePayload` et ses `PresenceUserPayload`, `ActivityPayload`, `ClientStatusPayload`), inscrits dans `GatewayJsonContext` |
+| DTO des `d` | `Dispatch/DispatchPayloads.cs` | `d` qui ne sont pas une ressource REST (suppression, réactions, pins, saisie, `GuildDeletePayload`, `GuildUserEventPayload` partagé par `GUILD_MEMBER_REMOVE` et `GUILD_BAN_*`, `GuildRoleEventPayload`, `GuildRoleDeletePayload`, `GuildEmojisUpdatePayload`, `GuildStickersUpdatePayload`, `InviteCreatePayload`, `InviteDeletePayload`, `VoiceStatePayload`, `GuildMembersChunkPayload`, `PresencePayload` et ses `PresenceUserPayload`, `ActivityPayload`, `ClientStatusPayload`), inscrits dans `GatewayJsonContext` |
 | `DispatchJson` | `Dispatch/DispatchJson.cs` | `CopyProperties` (recopie d'un DTO REST sérialisé, sauf des noms), `Id`, `OptionalId`, `FullMember` (membre avec `user` d'une réaction ou d'une saisie) |
 
 ## Connexion en mémoire
@@ -586,7 +587,7 @@ le met en file (`WithGatewayContextUnderLock`, [`state.md`](state.md), « Contex
 | `InteractionCreated` de voie `Gateway` | `INTERACTION_CREATE` (la guilde de l'interaction, `IgnoresMembership` ; sans guilde en DM et group DM) |
 | `InteractionCreated` de voie `Direct` ou `Http` | aucun |
 | `InviteCreated`, `InviteDeleted` | `INVITE_CREATE`, `INVITE_DELETE` (la guilde) |
-| `GuildEmojisUpdated` | aucun jusqu'à M3-03E : un emoji créé après `READY` n'entre dans le cache de NetCord qu'au prochain `GUILD_UPDATE` |
+| `GuildEmojisUpdated`, `GuildStickersUpdated` | `GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE` (la guilde) |
 | `ApplicationEmojisUpdated` | aucun (Discord n'a pas d'event) |
 | tout autre fait (`BotIdentityCreated`, `UserCreated`, `GuildCreated` sans le bot, `ApplicationInstalled`…) | aucun |
 
@@ -685,9 +686,11 @@ s'il est lisible en entier : `MessageDispatches.Of` écrit alors un `d` commun, 
   la même que pour les réactions d'un message par REST. Les trois faits (`ReactionAdded`, `ReactionRemoved`,
   `ReactionEmojiCleared`) portent l'emoji **gardé par la réaction** (`ReactionEntity.Emoji`), jamais celui que nomme la
   route ou le seed : un retrait par `autre_nom:id` rend le vrai nom et le vrai `animated` ([`state.md`](state.md),
-  « Réactions avec un emoji personnalisé »). `name` n'est jamais nul, alors que
-  les docs disent qu'il « may be `null` » dans `_ADD` et `_REMOVE`, par exemple pour un emoji supprimé : aucune
-  suppression n'existe avant M4-REST-04, et la réaction garde alors son nom (UR-077).
+  « Réactions avec un emoji personnalisé »).
+- **Emoji supprimé** : `name` est écrit `null` dans `_ADD` et `_REMOVE` quand le fait porte `EmojiDeleted` (emoji de la
+  guilde ou de l'application), `animated` restant écrit s'il est vrai. Les docs disent seulement que `name` « may be
+  `null` » dans ces deux events ; `_REMOVE_EMOJI` n'y est pas cité et garde le nom, comme la réaction lue par REST.
+  Hypothèses, UR-077.
 - `USER_UPDATE` : l'utilisateur courant de `GET /users/@me` (`UserWire.ToCurrentUser`), sans intent. L'état ne
   modifie un profil que par `PATCH /users/@me` (le bot), seul cas où Discord envoie l'event ; un `UserUpdated`
   n'est publié que si une valeur change.
@@ -696,7 +699,7 @@ s'il est lisible en entier : `MessageDispatches.Of` écrit alors un `d` commun, 
 
 - `GUILD_UPDATE` : l'objet guilde de `GET /guilds/{guild_id}` (`GuildWire.ToGuild(…, withCounts: false)`,
   recopié par `DispatchJson.CopyProperties`), avec les rôles que l'état joint à `GuildUpdated.Roles` (ordre de
-  `DetailsOf`) et les emojis de `GuildUpdated.Guild` (mêmes règles que dans `GUILD_CREATE`), **puis `guild_id`**. Les docs ne listent pas `guild_id` (« The inner payload is a guild
+  `DetailsOf`) et les emojis et stickers de `GuildUpdated.Guild` (mêmes règles que dans `GUILD_CREATE`), **puis `guild_id`**. Les docs ne listent pas `guild_id` (« The inner payload is a guild
   object ») ; NetCord le lit pourtant (`GatewayClient`, `GetGuildId`) et, sans lui, l'event échoue dans son
   traitement et n'atteint ni le cache ni `GuildUpdate`. Discord l'envoie, égal à `id` (observé, UR-092).
   NetCord ne lève `GuildUpdate` que pour une guilde déjà en cache (avec `GUILDS`, toujours le cas).
@@ -737,6 +740,22 @@ s'il est lisible en entier : `MessageDispatches.Of` écrit alors un `d` commun, 
   leur arrivée dans la guilde : déterministe, non observé, sans qu'un bot doive en dépendre.
 - `APPLICATION_COMMAND_PERMISSIONS_UPDATE` : l'objet de `GET …/commands/{command_id}/permissions`
   (`CommandWire.ToResponse`), guilde du dispatch = celle des permissions (adhésion et shard), sans intent.
+
+### Emojis et stickers (`ExpressionDispatches`)
+
+Décision : [ADR 0017](../adr/0017-custom-emojis-and-stickers.md), § 3 ; faits : [`state.md`](state.md), « Emojis et stickers ».
+
+- **`GUILD_EMOJIS_UPDATE`** (`GuildEmojisUpdatePayload`) : `guild_id`, `emojis` ; **`GUILD_STICKERS_UPDATE`**
+  (`GuildStickersUpdatePayload`) : `guild_id`, `stickers`. Toujours la liste complète après le commit, par ordre de
+  création, `[]` après la dernière suppression : NetCord remplace celle de son cache (`SyncGuildEmojis`,
+  `SyncGuildStickers`). Les éléments sont ceux de l'objet guilde (`EmojiWire.ToEmoji`, `StickerWire.ToSticker`,
+  `withUser: false` ; hypothèse, UR-081).
+- **Un event par mutation**, du seed comme du REST. Aucun pour une modification qui ne change rien, ni pour un emoji
+  d'application (`ApplicationEmojisUpdated`).
+- **Rôle supprimé** : l'état le retire des `roles` des emojis sans publier `GuildEmojisUpdated` (l'ADR écarte ce fait) ; seuls
+  partent les `GUILD_MEMBER_UPDATE` des porteurs, puis `GUILD_ROLE_DELETE`. Le cache de NetCord garde donc ce rôle dans
+  `GuildEmoji.AllowedRoles` jusqu'au prochain event qui porte les emojis (hypothèse, UR-081).
+- **Sans `GUILD_EXPRESSIONS`**, un emoji ou un sticker créé après `READY` n'entre dans le cache qu'au prochain `GUILD_UPDATE`.
 
 ### Invitations (`InviteDispatches`)
 
@@ -824,9 +843,9 @@ Forme :
 
 1. l'objet guilde de `GET /guilds/{guild_id}` (`GuildWire.ToGuild(details, withCounts: false)`,
    recopié propriété par propriété depuis le JSON du DTO REST) : `owner_id` du propriétaire stocké,
-   rôles par ordre de création, `emojis` réels par ordre de création, sans `user` (`GuildSnapshot.Emojis` ;
-   hypothèse, UR-081), `stickers` vides (`[]`, M4-REST-04), pas de compteurs approximatifs. Comme tout le DTO,
-   les emojis sont écrits par `FakeDiscordJsonContext` : `GatewayJsonContext` n'en connaît pas le type ;
+   rôles par ordre de création, `emojis` et `stickers` par ordre de création, sans `user` (`GuildSnapshot.Emojis`,
+   `GuildSnapshot.Stickers` ; hypothèse, UR-081), pas de compteurs approximatifs. Tout le DTO est écrit par
+   `FakeDiscordJsonContext` ;
 2. `joined_at` (adhésion du bot, format `O`), `large` (`member_count > LargeThreshold`),
    `unavailable: false`, `member_count` (tous les membres, propriétaire et bot compris),
    `voice_states` (`VoiceDispatches.PartialOf` : sans `guild_id`, documenté ; sans `member`, et quels que soient
@@ -1203,8 +1222,11 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 | `burst_colors` absent du `MESSAGE_REACTION_ADD` d'une réaction normale | observé le 2026-12-27 | UR-089 |
 | `burst_colors` présent (vide dans le fake) pour une super réaction | documenté (`gateway-events.mdx`, « Message Reaction Add »), couleurs non modélisées | — |
 | `emoji.animated` de `MESSAGE_REACTION_ADD`, `_REMOVE` et `_REMOVE_EMOJI` : écrit pour un emoji animé | documenté (`emoji.mdx`, « Custom Emoji Examples ») | — |
-| `emoji.animated` omis pour un emoji non animé ou unicode ; `name` et `animated` d'un retrait = ceux gardés par la réaction | hypothèse : à confirmer | UR-077 |
-| `emojis` de `GUILD_CREATE` et `GUILD_UPDATE` : tous ceux de la guilde, par ordre de création, sans `user` | hypothèse : à confirmer | UR-081 |
+| `emoji.animated` omis pour un emoji non animé ou unicode ; `name` et `animated` d'un retrait = ceux gardés par la réaction (emoji existant ; supprimé : ligne suivante) | hypothèse : à confirmer | UR-077 |
+| emoji supprimé : `name: null` dans `MESSAGE_REACTION_ADD` et `_REMOVE` | admis par les docs (« may be `null` », `emoji.mdx`) ; toujours `null`, `animated` gardé, nom gardé dans `_REMOVE_EMOJI` : hypothèse, à confirmer | UR-077 |
+| `emojis` et `stickers` de `GUILD_CREATE` et `GUILD_UPDATE` : tous ceux de la guilde, par ordre de création, sans `user` | hypothèse : à confirmer | UR-081 |
+| `GUILD_EMOJIS_UPDATE`, `GUILD_STICKERS_UPDATE` : liste complète | documenté (`gateway-events.mdx`, « Guild Emojis Update », « Guild Stickers Update ») | — |
+| les mêmes : un event par mutation, éléments sans `user`, aucun `GUILD_EMOJIS_UPDATE` à la suppression d'un rôle qui restreint un emoji | hypothèse : à confirmer | UR-081 |
 | `mentions[].member` partiel pour un mentionné membre de la guilde, absent sinon | documenté (« Message Create Extra Fields ») | — |
 | sans `MESSAGE_CONTENT` : champs vidés, `poll` omis ; lisibles : message du bot, DM, mention, réponse qui notifie, cible d'une commande de message | documenté (`gateway.mdx`, « Message Content Intent » ; `message.mdx` ; `you-might-not-need-a-privileged-intent.mdx`) | — |
 | sans `MESSAGE_CONTENT` : `referenced_message` jugé pour lui-même, cible d'une commande lisible dans la réponse, `message_snapshots` jugés comme leur porteur, mention de rôle ou `@everyone` insuffisante, group DM lisible comme un DM (les docs disent « DMs with the app »), réponse à une réponse d'interaction lisible si son contenu nomme le bot | hypothèse : à confirmer | UR-128 |
@@ -1212,9 +1234,6 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 
 ## À implémenter
 
-- **M3-03E — traduction, suite.** Même recette (un fichier `Dispatch/<Domaine>Dispatches.cs`
-  par domaine, fait enrichi côté état s'il manque une donnée) : `GUILD_EMOJIS_UPDATE`/`GUILD_STICKERS_UPDATE` ;
-  leurs intents sont déjà dans `EventIntents`.
 - **PAR-REST-04A (état)** : publier `GuildUpdated` avant `ChannelDeleted` à la suppression d'un salon
   désigné (UR-016) ; la traduction n'a rien à changer.
 - **M5-01** : `UseFakeDiscord` applique les règles du
@@ -1223,7 +1242,7 @@ ne changent aucune décision de l'ADR, amendement 09C compris. Le dernier porte 
 - **Découpage de M3** : M3-01 (livré) absorbe les fabriques et les seams de temps ; M3-01B
   (livré) le journal ; M3-02 (livré) `GuildProjection` et `GUILD_CREATE` ; M3-03 la traduction, par domaine (M3-03A
   livré : salons, messages, réactions, pins, saisie, utilisateur ; M3-03B livré : guilde, départ du bot, membres,
-  rôles, bans, permissions de commandes ; M3-03C : catégorie parente d'un salon déplacé, UR-009 ; M3-03E emojis et
+  rôles, bans, permissions de commandes ; M3-03C : catégorie parente d'un salon déplacé, UR-009 ; M3-03E livré : emojis et
   stickers ; M3-03F livré : invitations) ; M3-04 (livré) les intents et `MESSAGE_CONTENT`, dont la partie REST
   (M3-04B, livrée) ; M3-05 (livré) les commandes et la reprise ; M3-05B (livré) la barrière d'un client
   arrêté pendant une coupure ; M3-06 (livré) le sharding et les deux routes REST ; M3-07 (livré) les envois op 3, 4, 8 ; M3-07C (livré) la présence d'un tiers ; M3-08 (livré) `INTERACTION_CREATE` et
@@ -1266,8 +1285,10 @@ de guilde et de DM, éphémères, shards), `MessageContentTests` (deux sessions,
 privilégié désactivé ; hors de `Gateway/`, pour cette réponse d'un tiers : `State/InteractionResponseReplyStateTests`, fait
 gardé par l'état, et `Rest/Messages/InteractionResponseReplyContentTests`, lectures REST et `160014`), `EventIntentsTests`
 (table comparée à la liste des docs, events non listés, cas du bot lui-même), `ReactionDispatchTests` (dont
-`animated` d'un emoji animé ou non, brut et lu par NetCord, et `BurstColors` nul d'une réaction normale), `UserDispatchTests`, `GuildDispatchTests`
-(`GUILD_UPDATE` et cache, emoji créé après `READY`, forme brute comparée à `GET /guilds/{guild_id}`, salon désigné supprimé sans ordre figé,
+`animated` d'un emoji animé ou non et `name` nul d'un emoji supprimé, bruts et lus par NetCord, et `BurstColors` nul d'une réaction normale),
+`ExpressionDispatchTests` (emojis et stickers : création, modification, suppression et cache, liste vide, formes brutes, intent, guilde sans
+le bot, emoji d'application, modification sans effet, rôle d'un emoji supprimé), `UserDispatchTests`, `GuildDispatchTests`
+(`GUILD_UPDATE` et cache, emoji créé après `READY` sans `GUILD_EXPRESSIONS`, forme brute comparée à `GET /guilds/{guild_id}`, salon désigné supprimé sans ordre figé,
 départ du bot par REST et par le seed puis plus rien de la guilde, forme brute de `GUILD_DELETE`, intents,
 `APPLICATION_COMMAND_PERMISSIONS_UPDATE` sans intent, permissions posées par `guild.SetCommandPermissions`),
 `MemberDispatchTests` (ajout, mise à jour, retrait et cache,
@@ -1300,7 +1321,7 @@ gestes et des réglages, cache, `PATCH` du bot sur un tiers, `GUILD_CREATE` init
 guilde sans le bot, bot déplacé puis déconnecté, session fermée, invalidée ou remplacée sans effet sur le tiers).
 
 Emojis, hors de `Gateway/` : `Rest/Emojis/EmojiGuildObjectTests` (cache après `GUILD_CREATE` puis `GUILD_UPDATE` ; faits
-d'emojis passés par la pompe, l'event suivant arrive).
+d'emojis sans leur intent, l'event suivant arrive).
 
 Présence d'un tiers par le seed (amendement 04O de l'ADR 0004), hors de `Gateway/` : `Facade/SeedPresenceGatewayTests`
 (l'exemple de l'amendement).

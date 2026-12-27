@@ -114,7 +114,8 @@ public sealed class EmojiGuildObjectTests
     [Fact]
     public async Task GatewayPump_EmojiFacts_ArePassedOverAndTheFollowingEventsStillArrive()
     {
-        // GUILD_EMOJIS_UPDATE is M3-03E: until then the two facts have no dispatch.
+        // Neither fact reaches this session: GUILD_EMOJIS_UPDATE needs the GuildEmojisAndStickers intent, which it does not ask for,
+        // and application emojis have no dispatch.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds });
