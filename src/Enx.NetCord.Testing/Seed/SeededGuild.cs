@@ -158,6 +158,30 @@ public sealed class SeededGuild
     public ulong Emoji(string name, ulong? id = null, SeededEmojiOptions? options = null) =>
         SeedGuard.CreateGuildEmoji(_fake, Id, name, id, options);
 
+    /// <summary>Creates a sticker of this guild, as a member other than the bot would, and returns its ID.</summary>
+    /// <remarks>
+    /// The uploader is the guild owner unless <see cref="SeededStickerOptions.CreatorId"/> says otherwise. The seed is not limited by the
+    /// sticker slots of an unboosted guild, and may create a Lottie sticker. It publishes what a REST creation publishes and records no
+    /// REST request.
+    /// </remarks>
+    /// <param name="name">The name: 2 to 30 characters.</param>
+    /// <param name="id">An explicit nonzero ID, or <see langword="null"/> to allocate one.</param>
+    /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
+    /// <returns>The sticker ID.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="name"/> or <see cref="SeededStickerOptions.Description"/> is <see langword="null"/>.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="id"/> is zero, the name is not 2 to 30 characters long, the description is neither empty nor 2 to 100 characters
+    /// long, the tags are not 1 to 200 characters long, or the format is not a sticker format.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The guild no longer exists, the uploader does not exist, or the ID was already assigned in this fake.
+    /// </exception>
+    public ulong Sticker(string name, ulong? id = null, SeededStickerOptions? options = null) =>
+        SeedGuard.CreateGuildSticker(_fake, Id, name, id, options);
+
     /// <summary>Creates a user and guild membership together and returns the user ID.</summary>
     /// <remarks>
     /// The member is born with the settings of <paramref name="options"/>. No REST request is recorded.

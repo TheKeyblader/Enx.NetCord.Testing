@@ -37,6 +37,29 @@ public sealed class EmojiGuildObjectTests
     }
 
     [Fact]
+    [Parity("GET /guilds/{guild_id}")]
+    [Parity("GET /guilds/{guild_id}/preview")]
+    public async Task GetGuildAndPreview_SeededStickers_CarryThemWithoutTheirUser()
+    {
+        // `user` absent from the nested lists: hypothesis (UR-081).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var wave = guild.Sticker("wave");
+        using var rest = discord.CreateRestClient();
+
+        var read = await rest.GetGuildAsync(guild.Id, cancellationToken: Ct);
+        var preview = await rest.GetGuildPreviewAsync(guild.Id, cancellationToken: Ct);
+
+        Assert.Equal([wave], read.Stickers.Keys);
+        Assert.Equal([wave], preview.Stickers.Keys);
+        Assert.All(discord.Recorded.Requests, request =>
+        {
+            var sticker = Assert.Single(request.ResponseBody!.Value.GetProperty("stickers").EnumerateArray());
+            Assert.False(sticker.TryGetProperty("user", out _));
+        });
+    }
+
+    [Fact]
     [Parity("GUILD_CREATE")]
     [Parity("GUILD_UPDATE")]
     public async Task GatewayGuild_SeededEmojis_ReachTheNetCordCacheAndSurviveAGuildUpdate()

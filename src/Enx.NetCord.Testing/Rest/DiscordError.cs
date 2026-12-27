@@ -190,6 +190,28 @@ internal sealed class DiscordError
     public static DiscordError MaxAnimatedEmojisReached() =>
         new(HttpStatusCode.BadRequest, 30018, "Maximum number of animated emojis reached (50)");
 
+    /// <summary>404 with code 10060: no such sticker (observed, UR-080).</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError UnknownSticker() => new(HttpStatusCode.NotFound, 10060, "Unknown sticker");
+
+    /// <summary>404 with code 10061: no such sticker pack. The fake has no pack; the message is the documented one.</summary>
+    /// <returns>The error.</returns>
+    public static DiscordError UnknownStickerPack() => new(HttpStatusCode.NotFound, 10061, "Unknown sticker pack");
+
+    /// <summary>
+    /// 400 with code 30039: the 5 sticker slots of the guild are full. The code is documented; the status and the message are hypotheses
+    /// (UR-080).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError MaxStickersReached() => new(HttpStatusCode.BadRequest, 30039, "Maximum number of stickers reached (5)");
+
+    /// <summary>
+    /// 400 with code 50046: the uploaded file is refused (a sticker of a type that is none of PNG, GIF and Lottie, or a Lottie in a guild
+    /// that may not have one). The code is documented; its use here is a hypothesis (UR-080).
+    /// </summary>
+    /// <returns>The error.</returns>
+    public static DiscordError InvalidFileUploaded() => new(HttpStatusCode.BadRequest, 50046, "Invalid file uploaded");
+
     /// <summary>
     /// 403 with code 30010: the message already has 20 distinct reactions. The code is documented; the status and the message are observed
     /// on Discord (UR-014).
@@ -700,6 +722,9 @@ internal sealed class DiscordError
             StateFailureKind.DuplicateEmojiName => ApplicationEmojiNameTaken(
                 failure.Name ?? throw new InvalidOperationException("A DuplicateEmojiName failure carries its name.")
             ),
+            StateFailureKind.UnknownSticker => UnknownSticker(),
+            StateFailureKind.MaxGuildStickers => MaxStickersReached(),
+            StateFailureKind.StickerFormatNotAllowed => InvalidFileUploaded(),
             StateFailureKind.MaxReactions => MaxReactionsReached(),
             StateFailureKind.MaxPins => MaxPinsReached(),
             StateFailureKind.CannotExecuteOnSystemMessage => CannotExecuteOnSystemMessage(),
@@ -790,6 +815,10 @@ internal sealed class DiscordError
             (HttpStatusCode.NotFound, 10014) => UnknownEmoji(),
             (HttpStatusCode.BadRequest, 10014) => UnknownReactionEmoji(),
             (HttpStatusCode.NotFound, 10002) => UnknownApplication(),
+            (HttpStatusCode.NotFound, 10060) => UnknownSticker(),
+            (HttpStatusCode.NotFound, 10061) => UnknownStickerPack(),
+            (HttpStatusCode.BadRequest, 30039) => MaxStickersReached(),
+            (HttpStatusCode.BadRequest, 50046) => InvalidFileUploaded(),
             (HttpStatusCode.Forbidden, 20012) => UnauthorizedForApplication(),
             (HttpStatusCode.BadRequest, 30008) => MaxEmojisReached(),
             (HttpStatusCode.BadRequest, 30018) => MaxAnimatedEmojisReached(),

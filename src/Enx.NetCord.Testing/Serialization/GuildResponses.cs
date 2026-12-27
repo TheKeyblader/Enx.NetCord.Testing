@@ -71,14 +71,6 @@ internal sealed class GuildRoleResponse
     public required int Flags { get; init; }
 }
 
-/// <summary>An element of the <c>stickers</c> list of a guild; stickers are not modeled yet, so the list is always empty and this shape never appears.</summary>
-internal sealed class GuildStickerPlaceholder
-{
-    /// <summary>Gets the sticker ID.</summary>
-    [JsonPropertyName("id")]
-    public required string Id { get; init; }
-}
-
 /// <summary>The value of <c>incidents_data</c> when a guild has incidents; none is modeled, so the property is always <see langword="null"/> and this shape never appears.</summary>
 internal sealed class GuildIncidentsDataPlaceholder
 {
@@ -249,9 +241,9 @@ internal sealed class GuildResponse
     [JsonPropertyName("emojis")]
     public required List<EmojiResponse> Emojis { get; init; }
 
-    /// <summary>Gets the custom stickers; always empty.</summary>
+    /// <summary>Gets the guild stickers, without their <c>user</c>.</summary>
     [JsonPropertyName("stickers")]
-    public required List<GuildStickerPlaceholder> Stickers { get; init; }
+    public required List<GuildStickerResponse> Stickers { get; init; }
 
     /// <summary>Gets the incidents data; always <see langword="null"/> (no incident is modeled).</summary>
     [JsonPropertyName("incidents_data")]
@@ -315,9 +307,9 @@ internal sealed class GuildPreviewResponse
     [JsonPropertyName("emojis")]
     public required List<EmojiResponse> Emojis { get; init; }
 
-    /// <summary>Gets the custom stickers; always empty.</summary>
+    /// <summary>Gets the guild stickers, without their <c>user</c>.</summary>
     [JsonPropertyName("stickers")]
-    public required List<GuildStickerPlaceholder> Stickers { get; init; }
+    public required List<GuildStickerResponse> Stickers { get; init; }
 }
 
 /// <summary>

@@ -114,6 +114,58 @@ public sealed class EmojisConformanceTests
     }
 
     [Fact]
+    [Parity("GET /guilds/{guild_id}/stickers")]
+    [Parity("POST /guilds/{guild_id}/stickers")]
+    [Parity("GET /guilds/{guild_id}/stickers/{sticker_id}")]
+    [Parity("PATCH /guilds/{guild_id}/stickers/{sticker_id}")]
+    [Parity("DELETE /guilds/{guild_id}/stickers/{sticker_id}")]
+    [Parity("GET /stickers/{sticker_id}")]
+    [Parity("GET /sticker-packs")]
+    [Parity("GET /sticker-packs/{pack_id}")]
+    public async Task GuildStickerLifecycle_CreateListGetModifyDelete_Conforms()
+    {
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        using var rest = discord.CreateRestClient();
+        var sticker = new GuildStickerProperties(
+            new AttachmentProperties("wave", new MemoryStream([1, 2, 3])),
+            StickerFormat.Png,
+            ["hello"]
+        );
+
+        var created = await rest.CreateGuildStickerAsync(guild.Id, sticker, cancellationToken: Ct);
+        await rest.GetGuildStickersAsync(guild.Id, cancellationToken: Ct);
+        await rest.GetGuildStickerAsync(guild.Id, created.Id, cancellationToken: Ct);
+        await rest.GetStickerAsync(created.Id, cancellationToken: Ct);
+        await rest.ModifyGuildStickerAsync(guild.Id, created.Id, o => o.Name = "party", cancellationToken: Ct);
+        await rest.GetGuildAsync(guild.Id, cancellationToken: Ct);
+        await rest.DeleteGuildStickerAsync(guild.Id, created.Id, cancellationToken: Ct);
+        await rest.GetStickerPacksAsync(cancellationToken: Ct);
+        await Assert.ThrowsAsync<RestException>(() => rest.GetStickerPackAsync(1, cancellationToken: Ct));
+
+        ContractAssert.Conforms(discord, "GET /guilds/{guild_id}/stickers");
+        ContractAssert.Conforms(discord, "POST /guilds/{guild_id}/stickers");
+        ContractAssert.Conforms(discord, "GET /guilds/{guild_id}/stickers/{sticker_id}");
+        ContractAssert.Conforms(discord, "PATCH /guilds/{guild_id}/stickers/{sticker_id}");
+        ContractAssert.Conforms(discord, "DELETE /guilds/{guild_id}/stickers/{sticker_id}");
+        ContractAssert.Conforms(discord, "GET /guilds/{guild_id}");
+        ContractAssert.Conforms(discord, "GET /sticker-packs");
+    }
+
+    [Fact]
+    [Parity("GET /stickers/{sticker_id}")]
+    public async Task GetSticker_GuildSticker_Conforms()
+    {
+        await using var discord = FakeDiscord.Create();
+        var sticker = discord.Seed.Guild("Test").Sticker("wave");
+        using var rest = discord.CreateRestClient();
+
+        await rest.GetStickerAsync(sticker, cancellationToken: Ct);
+
+        ContractAssert.Conforms(discord, "GET /stickers/{sticker_id}");
+    }
+
+    [Fact]
     [Parity("GET /guilds/{guild_id}")]
     [Parity("GET /guilds/{guild_id}/preview")]
     public async Task GetGuildAndPreview_GuildWithEmojis_Conform()

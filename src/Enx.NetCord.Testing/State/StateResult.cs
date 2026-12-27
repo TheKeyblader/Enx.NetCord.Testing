@@ -224,6 +224,15 @@ internal enum StateFailureKind
 
     /// <summary>The bot creates an animated emoji in a guild whose animated slots are full: 400 <c>30018</c> (status is a hypothesis).</summary>
     MaxGuildAnimatedEmojis,
+
+    /// <summary>No sticker with this ID, in this guild when the route names one: 404 <c>10060</c> (observed, UR-080).</summary>
+    UnknownSticker,
+
+    /// <summary>The bot creates a sticker in a guild whose slots are full: 400 <c>30039</c> (status is a hypothesis).</summary>
+    MaxGuildStickers,
+
+    /// <summary>The bot uploads a Lottie sticker in a guild that may not: 400 <c>50046</c> (hypothesis).</summary>
+    StickerFormatNotAllowed,
 }
 
 /// <summary>A refused operation: the reason and the ID of the resource it concerns. No HTTP here.</summary>
