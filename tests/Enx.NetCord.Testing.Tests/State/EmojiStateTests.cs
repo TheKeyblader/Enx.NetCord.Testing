@@ -140,6 +140,33 @@ public sealed class EmojiStateTests
     }
 
     [Fact]
+    public async Task Reactions_AfterTheEmojiIsDeleted_TheFactsSayTheEmojiDataIsGone()
+    {
+        // `name` may be null in MESSAGE_REACTION_ADD and _REMOVE after a deletion (emoji.mdx, UR-077): the Gateway writes it (M3-03E).
+        await using var discord = FakeDiscord.Create();
+        var guild = discord.Seed.Guild("Test");
+        var general = guild.TextChannel("general");
+        var alice = guild.Member("alice");
+        var bob = guild.Member("bob");
+        var message = general.Message("hello", alice);
+        var emoji = guild.Emoji("wave");
+        using var subscription = discord.State.SubscribeGateway();
+
+        general.Reaction(message, $"wave:{emoji}", alice);
+        Assert.False(Assert.IsType<ReactionAdded>(Assert.Single(Drain(subscription))).EmojiDeleted);
+        Assert.True(discord.State.DeleteGuildEmoji(StateCaller.Bot, guild.Id, emoji).IsSuccess);
+        Drain(subscription);
+
+        general.Reaction(message, $"wave:{emoji}", bob);
+        var added = Assert.IsType<ReactionAdded>(Assert.Single(Drain(subscription)));
+        Assert.True(discord.State.RemoveReaction(StateCaller.Fixture, general.Id, message, new("wave", emoji), bob).Value);
+        var removed = Assert.IsType<ReactionRemoved>(Assert.Single(Drain(subscription)));
+
+        Assert.Equal((true, "wave"), (added.EmojiDeleted, added.Emoji.Name));
+        Assert.True(removed.EmojiDeleted);
+    }
+
+    [Fact]
     public async Task ListGuildEmojis_GuildWithoutTheBot_IsMissingAccessForTheBotOnly()
     {
         await using var discord = FakeDiscord.Create();

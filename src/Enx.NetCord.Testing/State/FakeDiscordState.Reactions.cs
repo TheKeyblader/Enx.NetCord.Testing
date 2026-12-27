@@ -96,6 +96,9 @@ internal sealed partial class FakeDiscordState
                     reaction.Emoji,
                     burst
                 )
+                {
+                    EmojiDeleted = IsDeletedEmojiUnderLock(reaction.Emoji),
+                }
             );
             return true;
         }
@@ -142,7 +145,12 @@ internal sealed partial class FakeDiscordState
                 message.Reactions.Remove(reaction);
             }
 
-            Publish(new ReactionRemoved(NextChangeNumber(), channel.GuildId, channel.Id, message.Id, userId, reaction.Emoji, burst));
+            Publish(
+                new ReactionRemoved(NextChangeNumber(), channel.GuildId, channel.Id, message.Id, userId, reaction.Emoji, burst)
+                {
+                    EmojiDeleted = IsDeletedEmojiUnderLock(reaction.Emoji),
+                }
+            );
             return true;
         }
     }
@@ -279,6 +287,8 @@ internal sealed partial class FakeDiscordState
 
         return true;
     }
+
+    private bool IsDeletedEmojiUnderLock(ReactionEmoji emoji) => emoji.Id is { } id && !_emojis.ContainsKey(id);
 
     private static ReactionEntity? FindReaction(MessageEntity message, ReactionEmoji emoji) =>
         message.Reactions.Find(reaction => reaction.Emoji.Equals(emoji));
