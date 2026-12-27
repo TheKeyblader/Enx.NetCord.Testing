@@ -85,7 +85,7 @@ internal readonly record struct ChannelTraits(
     /// The kinds a guild channel of the kind converts to, the kind itself excluded (ADR 0013, § 5): the only conversion is text &lt;-&gt; announcement.
     /// This is the reading <em>by kind</em>: it tells a channel that converts (<c>BASE_TYPE_CHOICES</c>) from one that never does
     /// (<c>CHANNEL_TYPE_CHANGE_INVALID</c>). What a guild lets a caller convert to is the other reading, in the state (<c>CanBecome</c>: the bot
-    /// turns a channel into an announcement channel only in a guild with <c>NEWS</c>, ADR 0005, amendment 05C, revision M1-ADR-05G).
+    /// turns a channel into an announcement channel only in a guild with <c>NEWS</c>, ADR 0005, amendment 05C, and ADR 0018).
     /// </summary>
     /// <param name="kind">The kind of the channel.</param>
     /// <returns>The kinds it can become; empty for every other kind.</returns>
@@ -203,6 +203,9 @@ internal sealed record GuildSnapshot(
 {
     /// <summary>Gets the settings a guild update changes (verification level, channels it points to, images…).</summary>
     internal GuildSettings Settings { get; init; } = GuildSettings.Default;
+
+    /// <summary>Gets the guild features, without duplicates, in the order they were given; every projection of a guild renders them.</summary>
+    internal EquatableArray<string> Features { get; init; }
 
     /// <summary>Gets the custom emojis, in creation order: every projection of a guild goes through <c>FakeDiscordState.SnapshotOf</c>.</summary>
     internal EquatableArray<EmojiSnapshot> Emojis { get; init; }

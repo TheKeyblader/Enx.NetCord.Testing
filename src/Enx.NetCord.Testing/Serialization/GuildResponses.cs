@@ -117,7 +117,7 @@ internal sealed class GuildResponse
     [JsonPropertyName("discovery_splash")]
     public string? DiscoverySplash { get; init; }
 
-    /// <summary>Gets the enabled features; always empty (M4-REST-10).</summary>
+    /// <summary>Gets the features of the guild.</summary>
     [JsonPropertyName("features")]
     public required List<string> Features { get; init; }
 
@@ -291,7 +291,7 @@ internal sealed class GuildPreviewResponse
     [JsonPropertyName("discovery_splash")]
     public string? DiscoverySplash { get; init; }
 
-    /// <summary>Gets the enabled features; always empty (M4-REST-10).</summary>
+    /// <summary>Gets the features of the guild.</summary>
     [JsonPropertyName("features")]
     public required List<string> Features { get; init; }
 

@@ -166,6 +166,46 @@ internal sealed partial class FakeDiscordState
         }
     }
 
+    /// <summary>
+    /// Replaces the features of a guild (ADR 0018, § 2): the gesture of an administrator or of Discord, which no REST request of the bot
+    /// makes, so it takes no <see cref="StateCaller"/>, like <see cref="CreateGuild"/>. Compared as sets: the same set writes nothing
+    /// (the stored order stays) and publishes nothing; otherwise one <see cref="GuildUpdated"/>. No channel is touched and no ID is
+    /// allocated.
+    /// </summary>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="features">The complete set of features.</param>
+    /// <returns>Whether the set changed, or <see cref="StateFailureKind.UnknownGuild"/>.</returns>
+    internal StateResult<bool> SetGuildFeatures(ulong guildId, EquatableArray<string> features)
+    {
+        lock (_gate)
+        {
+            if (!_guilds.TryGetValue(guildId, out var guild))
+            {
+                return new StateFailure(StateFailureKind.UnknownGuild, guildId);
+            }
+
+            var replacement = DistinctFeatures(features);
+            if (guild.Features.ToHashSet(StringComparer.Ordinal).SetEquals(replacement))
+            {
+                return false;
+            }
+
+            guild.Features = replacement;
+            Publish(new GuildUpdated(NextChangeNumber(), SnapshotOf(guild)));
+            return true;
+        }
+    }
+
+    /// <summary>A guild holds each feature once, in the order first given.</summary>
+    private static EquatableArray<string> DistinctFeatures(EquatableArray<string> features) =>
+        EquatableArray<string>.From(features.Distinct(StringComparer.Ordinal));
+
+    /// <summary>
+    /// The only reading of the features of a guild, by ordinal comparison: the rules that make a channel depend on the guild
+    /// (<c>CanBecome</c> and <c>CanCreate</c>) go through it.
+    /// </summary>
+    private static bool HasFeature(GuildEntity guild, string name) => guild.Features.Contains(name, StringComparer.Ordinal);
+
     /// <summary>Checks that a channel setting names a channel of the guild of the right type. A cleared, unchanged or unset setting is not checked. Call only under the lock.</summary>
     private StateFailure? CheckGuildChannelReference(GuildEntity guild, Change<ulong?> change, string field, ulong? current, bool voice)
     {

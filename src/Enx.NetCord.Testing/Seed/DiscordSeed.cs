@@ -38,18 +38,32 @@ public sealed class DiscordSeed
     /// The ID of a user of this fake who owns the guild and joins it in the same commit, or
     /// <see langword="null"/> to create the owner. <see cref="FakeDiscord.ApplicationId"/> makes the bot the owner.
     /// </param>
+    /// <param name="features">
+    /// The features of the guild, as Discord writes them (<see cref="GuildFeatures"/>), or <see langword="null"/> for none. The
+    /// sequence is read once; a name given twice counts once.
+    /// </param>
     /// <returns>A handle on the guild.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero.</exception>
-    /// <exception cref="ArgumentException"><paramref name="ownerId"/> is the bot and <paramref name="withBot"/> is <see langword="false"/>.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="ownerId"/> is the bot and <paramref name="withBot"/> is <see langword="false"/>, or a feature name is
+    /// <see langword="null"/>, empty or not made of <c>A-Z</c>, <c>0-9</c> and <c>_</c>.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">
     /// The owner does not exist in this fake, the ID was already assigned in this fake, or the generator violates its contract. Nothing is created.
     /// </exception>
-    public SeededGuild Guild(string name, ulong? id = null, bool withBot = true, ulong? ownerId = null)
+    public SeededGuild Guild(
+        string name,
+        ulong? id = null,
+        bool withBot = true,
+        ulong? ownerId = null,
+        IEnumerable<string>? features = null
+    )
     {
         ArgumentNullException.ThrowIfNull(name);
         SeedGuard.ValidateId(id);
+        var guildFeatures = SeedGuard.ReadFeatures(features ?? [], nameof(features));
         _fake.ThrowIfDisposed();
         if (ownerId == _fake.ApplicationId && !withBot)
         {
@@ -59,7 +73,8 @@ public sealed class DiscordSeed
             );
         }
 
-        var creation = SeedGuard.Unwrap(_fake.State.CreateGuild(new CreateGuildInput(name, id, ownerId, WithBot: withBot)));
+        var input = new CreateGuildInput(name, id, ownerId, WithBot: withBot, Features: guildFeatures);
+        var creation = SeedGuard.Unwrap(_fake.State.CreateGuild(input));
         return new SeededGuild(_fake, creation.Guild.Id, creation.Guild.OwnerId);
     }
 

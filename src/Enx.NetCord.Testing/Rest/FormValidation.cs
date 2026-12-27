@@ -110,6 +110,21 @@ internal static class FormValidation
     }
 
     /// <summary>
+    /// Adds a <c>BASE_TYPE_CHOICES</c> error whose values are printed between braces, <c>Value must be one of {0, 2}.</c>, not as the tuple
+    /// of <see cref="AddChoices(FormErrors, string, ReadOnlySpan{int})"/>: the form Discord prints for an announcement channel created in a
+    /// guild without <c>NEWS</c> (observed, UR-010).
+    /// </summary>
+    /// <param name="errors">The collector.</param>
+    /// <param name="path">The path of the field.</param>
+    /// <param name="choices">The values the field may take, in the order to print.</param>
+    public static void AddChoiceSet(FormErrors errors, string path, ReadOnlySpan<int> choices)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        var values = string.Join(", ", choices.ToArray().Select(choice => choice.ToString(CultureInfo.InvariantCulture)));
+        errors.Add(path, "BASE_TYPE_CHOICES", $"Value must be one of {{{values}}}.");
+    }
+
+    /// <summary>
     /// Adds an <c>ENUM_TYPE_COERCE</c> error, <c>Value "{shown}" is not a valid enum value.</c>, at a path: the value is not one of the enumeration
     /// of the field. Observed on Discord for the <c>type</c> of a channel (UR-004, second run, steps 7.a and 7.b). The only writer of the message.
     /// </summary>

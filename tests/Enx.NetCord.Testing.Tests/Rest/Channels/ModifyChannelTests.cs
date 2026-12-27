@@ -546,7 +546,7 @@ public sealed class ModifyChannelTests
         );
 
         // Observed on Discord, 2026-12-03 (UR-004 § 2): BASE_TYPE_CHOICES, alone, with what the channel may be, "(0,)" for a text channel of a
-        // guild without NEWS. The fake behaves like such a guild until M4-REST-10 (UR-065, ADR 0005 amendment 05C, revision M1-ADR-05G).
+        // guild without NEWS, which a seeded guild is unless the test gives it the feature.
         var error = Assert.Single(FieldErrors(exception, "type"));
         Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (0,)."), (error.Code, error.Message));
         var stored = discord.State.FindChannel(general.Id)!;

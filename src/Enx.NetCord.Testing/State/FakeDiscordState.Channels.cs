@@ -11,7 +11,8 @@ internal sealed partial class FakeDiscordState
     /// <summary>
     /// Creates a guild channel of any modeled type (ADR 0013). Seed and <c>POST /guilds/{guild_id}/channels</c> both come here, so the
     /// invariants hold for every caller. Checks, in order, before anything is allocated or written: the guild (and, for the bot,
-    /// membership), the 500-channel limit, the type, then the parent (it exists in the same guild, is a category, the channel is not
+    /// membership), the 500-channel limit, the type (including, for the bot, what the features of the guild let it create:
+    /// <c>CanCreate</c>, ADR 0018), then the parent (it exists in the same guild, is a category, the channel is not
     /// itself a category, the category holds fewer than 50 channels), the name (1-100 code points), the topic and the voice bounds of
     /// the type (M1-REST-06). Settings that do not apply to the type are not stored. The position defaults to one more than the
     /// highest of the sorting group, or 0.
@@ -22,7 +23,9 @@ internal sealed partial class FakeDiscordState
     /// The channel, <see cref="StateFailureKind.UnknownGuild"/>, <see cref="StateFailureKind.MissingAccess"/>,
     /// <see cref="StateFailureKind.MaxGuildChannels"/>, <see cref="StateFailureKind.StoreChannelRequiresSku"/> (type 6),
     /// <see cref="StateFailureKind.AppChannelRequiresApplication"/> (type 21), <see cref="StateFailureKind.CannotExecuteOnChannelType"/> (a private
-    /// channel, or another value that is no guild channel the fake models, such as 14), <see cref="StateFailureKind.InvalidChannelParent"/>,
+    /// channel, or another value that is no guild channel the fake models, such as 14; for the bot, a stage channel in a guild without
+    /// <c>COMMUNITY</c> and a media channel anywhere), <see cref="StateFailureKind.AnnouncementChannelRequiresNews"/> (for the bot, an
+    /// announcement channel in a guild without <c>NEWS</c>), <see cref="StateFailureKind.InvalidChannelParent"/>,
     /// <see cref="StateFailureKind.ChannelParentNotCategory"/>,
     /// <see cref="StateFailureKind.ChannelCannotHaveParent"/>, <see cref="StateFailureKind.ChannelParentFull"/>,
     /// <see cref="StateFailureKind.InvalidChannelName"/>, <see cref="StateFailureKind.InvalidChannelTopic"/>,
@@ -61,6 +64,17 @@ internal sealed partial class FakeDiscordState
                 // A type of the guild channel list that the fake does not model (14, observed): 400 50024, without an errors tree
                 // (UR-004, second run, 12.b). The structural validator already refused the types outside that list (BASE_TYPE_CHOICES).
                 return new StateFailure(StateFailureKind.CannotExecuteOnChannelType, guild.Id);
+            }
+
+            // What the guild lets the bot create (ADR 0018, § 3), at the rank of the refusals of a type, before the parent.
+            if (!CanCreate(caller, guild, input.Kind))
+            {
+                return new StateFailure(
+                    input.Kind == ChannelKind.GuildAnnouncement
+                        ? StateFailureKind.AnnouncementChannelRequiresNews
+                        : StateFailureKind.CannotExecuteOnChannelType,
+                    guild.Id
+                );
             }
 
             var traits = ChannelTraits.Of(input.Kind);
@@ -173,8 +187,8 @@ internal sealed partial class FakeDiscordState
     /// <see cref="ChannelUpdated"/>, even when no value differs (observed, UR-010); a group DM publishes one only when its name or icon
     /// changes, and a DM channel has nothing to update: it is returned as it is, with no change.
     /// For a guild channel every refusal comes before the first write, in this order: the type (only text &lt;-&gt; announcement converts, and the
-    /// <paramref name="caller"/> decides too: the bot converts to an announcement channel only in a guild with <c>NEWS</c>, which no guild of the fake
-    /// has, UR-065; a channel that never converts refuses any other type),
+    /// <paramref name="caller"/> decides too: the bot converts to an announcement channel only in a guild with <c>NEWS</c>, ADR 0018; a channel that
+    /// never converts refuses any other type),
     /// the parent (the four invariants of § 2; the current parent, or no parent for a channel without one, changes nothing and is
     /// not checked), the name (not empty), the topic (its length, then a non-empty topic on a voice channel), the bitrate, the user
     /// limit. The conversion applies first, keeping the slowmode, so the other fields are checked and applied against the new type; a field the type has no use for is ignored. A group DM takes only <c>name</c> (empty clears
@@ -387,19 +401,29 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>
-    /// Whether a caller may turn a channel of the guild into the kind (ADR 0005, amendment 05C, revision M1-ADR-05G; UR-065). The bot turns a channel
+    /// Whether a caller may turn a channel of the guild into the kind (ADR 0005, amendment 05C; ADR 0018, § 3). The bot turns a channel
     /// into an announcement channel only in a guild with the <c>NEWS</c> feature; a <see cref="StateCaller.Fixture"/> caller (seed, test commands) is
     /// not checked, like the visibility of a guild (amendment 04B of ADR 0004): this is a control on what the bot asks, not an invariant of the state.
-    /// The single place where the conversion depends on the guild.
+    /// The single place where a conversion depends on the guild.
     /// </summary>
     private static bool CanBecome(StateCaller caller, GuildEntity guild, ChannelKind target) =>
-        caller == StateCaller.Fixture || target != ChannelKind.GuildAnnouncement || HasNewsFeature(guild);
+        caller == StateCaller.Fixture || target != ChannelKind.GuildAnnouncement || HasFeature(guild, GuildFeatures.News);
 
     /// <summary>
-    /// The single place that says no guild has the <c>NEWS</c> feature: guild features are not modeled before M4-REST-10 (UR-065), so the fake
-    /// behaves like a guild without it, the common case of a test guild and the only one observed. M4-REST-10 reads the features of the guild here.
+    /// Whether a caller may create a channel of the kind in the guild (ADR 0018, § 3): the single place where a creation depends on the
+    /// guild. The bot creates an announcement channel only with <c>NEWS</c>, a stage channel only with <c>COMMUNITY</c>, and a media channel
+    /// in no guild (observed, UR-010; that each feature opens its own type is a hypothesis, UR-176). <see cref="StateCaller.Fixture"/> is not
+    /// checked, as in <see cref="CanBecome"/>.
     /// </summary>
-    private static bool HasNewsFeature(GuildEntity guild) => false;
+    private static bool CanCreate(StateCaller caller, GuildEntity guild, ChannelKind kind) =>
+        caller == StateCaller.Fixture
+        || kind switch
+        {
+            ChannelKind.GuildAnnouncement => HasFeature(guild, GuildFeatures.News),
+            ChannelKind.GuildStageVoice => HasFeature(guild, GuildFeatures.Community),
+            ChannelKind.GuildMedia => false,
+            _ => true,
+        };
 
     /// <summary>
     /// Converts a channel kind to the requested type when it is one of the allowed conversions (text &lt;-&gt; announcement, ADR 0013, § 5);

@@ -1,6 +1,6 @@
 namespace Enx.NetCord.Testing;
 
-/// <summary>Identifies a seeded forum channel.</summary>
+/// <summary>Identifies a seeded forum or media channel.</summary>
 /// <remarks>Forum posts arrive with M4-REST-01.</remarks>
 public sealed class SeededForumChannel
 {

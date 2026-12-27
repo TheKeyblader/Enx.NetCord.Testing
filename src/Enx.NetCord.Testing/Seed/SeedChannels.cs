@@ -77,7 +77,7 @@ internal static class SeedChannels
         {
             if (traits.TopicMaxLength == 0)
             {
-                throw new ArgumentException($"A {Describe(kind)} has no topic.", nameof(options));
+                throw new ArgumentException($"{Capitalize(Describe(kind))} has no topic.", nameof(options));
             }
 
             if (topic.Length > traits.TopicMaxLength)
@@ -85,20 +85,19 @@ internal static class SeedChannels
                 throw new ArgumentOutOfRangeException(
                     nameof(options),
                     topic.Length,
-                    $"The topic of a {Describe(kind)} is at most {traits.TopicMaxLength} characters long."
+                    $"The topic of {Describe(kind)} is at most {traits.TopicMaxLength} characters long."
                 );
             }
         }
 
         if (options.Nsfw && !traits.HasNsfw)
         {
-            throw new ArgumentException($"A {Describe(kind)} cannot be age-restricted.", nameof(options));
+            throw new ArgumentException($"{Capitalize(Describe(kind))} cannot be age-restricted.", nameof(options));
         }
 
-        // The seed keeps the table of ADR 0013, § 6: no slowmode option for an announcement channel, although a PATCH sets one (UR-010).
-        if (options.Slowmode != 0 && (!traits.HasSlowmode || kind == ChannelKind.GuildAnnouncement))
+        if (options.Slowmode != 0 && !traits.HasSlowmode)
         {
-            throw new ArgumentException($"A {Describe(kind)} has no slowmode.", nameof(options));
+            throw new ArgumentException($"{Capitalize(Describe(kind))} has no slowmode.", nameof(options));
         }
 
         if (options.Slowmode is < 0 or > MaxSlowmode)
@@ -116,16 +115,19 @@ internal static class SeedChannels
         }
     }
 
+    // With its article, as it reads inside a sentence.
     private static string Describe(ChannelKind kind) =>
         kind switch
         {
-            ChannelKind.GuildText => "text channel",
-            ChannelKind.GuildAnnouncement => "announcement channel",
-            ChannelKind.GuildVoice => "voice channel",
-            ChannelKind.GuildStageVoice => "stage channel",
-            ChannelKind.GuildCategory => "category",
-            ChannelKind.GuildForum => "forum channel",
-            ChannelKind.GuildMedia => "media channel",
-            _ => "channel",
+            ChannelKind.GuildText => "a text channel",
+            ChannelKind.GuildAnnouncement => "an announcement channel",
+            ChannelKind.GuildVoice => "a voice channel",
+            ChannelKind.GuildStageVoice => "a stage channel",
+            ChannelKind.GuildCategory => "a category",
+            ChannelKind.GuildForum => "a forum channel",
+            ChannelKind.GuildMedia => "a media channel",
+            _ => "a channel",
         };
+
+    private static string Capitalize(string sentence) => char.ToUpperInvariant(sentence[0]) + sentence[1..];
 }

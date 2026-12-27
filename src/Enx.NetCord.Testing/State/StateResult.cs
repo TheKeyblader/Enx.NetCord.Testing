@@ -113,6 +113,12 @@ internal enum StateFailureKind
     /// <summary>The action does not apply to this type of channel: 400 <c>50024</c>.</summary>
     CannotExecuteOnChannelType,
 
+    /// <summary>
+    /// The bot creates an announcement channel in a guild without <c>NEWS</c>: 400 <c>50035</c> <c>BASE_TYPE_CHOICES</c> on <c>type</c>
+    /// (observed, UR-010). The values the message lists are a fact of the wire, so the failure carries none.
+    /// </summary>
+    AnnouncementChannelRequiresNews,
+
     /// <summary>A store channel (type 6) needs an SKU, which the fake does not model: 400 <c>50035</c> <c>CHANNEL_STORE_SKU_INVALID</c>.</summary>
     StoreChannelRequiresSku,
 

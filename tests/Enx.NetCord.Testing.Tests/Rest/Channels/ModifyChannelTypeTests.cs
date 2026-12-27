@@ -34,7 +34,7 @@ public sealed class ModifyChannelTypeTests
     public async Task ModifyGuildChannelAsync_TextToAnnouncement_IsRefusedAsInAGuildWithoutNewsAndKeepsTheChannelAndItsMessages()
     {
         // UR-004 § 2 and second run 2.a, 13.a (observed 2026-12-03): a text channel of a guild without NEWS does not become an announcement channel,
-        // BASE_TYPE_CHOICES "(0,)", even for {"type":5}. The fake behaves like such a guild until M4-REST-10 (UR-065).
+        // BASE_TYPE_CHOICES "(0,)", even for {"type":5}. A seeded guild has no feature unless the test gives it one.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var lobby = guild.Category("Lobby");
@@ -94,8 +94,9 @@ public sealed class ModifyChannelTypeTests
     [Parity("50035")]
     public async Task ModifyGuildChannelAsync_AnnouncementToTextThenBack_IsOneWay()
     {
-        // The fake's choice (E18 of the amendment 05C, to confirm in a Community guild: UR-010): 5 -> 0 is accepted, and the channel that
-        // became a text channel does not come back (a guild without NEWS, UR-065). Before the conversion the list holds both types.
+        // The fake's choice (E18 of the amendment 05C, UR-067) for an announcement channel in a guild without NEWS, a shape only the seed
+        // makes: 5 -> 0 is accepted, and the channel that became a text channel does not come back. Before the conversion the list holds
+        // both types.
         await using var discord = FakeDiscord.Create();
         var news = discord.Seed.Guild("Test").AnnouncementChannel("news");
         using var rest = discord.CreateRestClient();
@@ -242,8 +243,8 @@ public sealed class ModifyChannelTypeTests
         var exception = await RefusedAsync(rest, channel.Id, $$"""{"type":{{to}},"name":"renamed"}""");
 
         // UR-004 § 2 and second run 2.a, 13.a (observed 2026-12-03): the refusal is BASE_TYPE_CHOICES with what this channel may be, its own type
-        // first among them; a text channel of a guild without NEWS lists (0,), {"type":5} included. The fake behaves like such a guild (UR-065), and
-        // lists (0, 5) for an announcement channel (the fake's choice, E18). Phase 2 judges it alone: the body is valid, so it is the only error.
+        // first among them; a text channel of a guild without NEWS lists (0,), {"type":5} included. The seeded guild has no feature, and the fake
+        // lists (0, 5) for its announcement channel (the fake's choice, E18). Phase 2 judges it alone: the body is valid, so it is the only error.
         var error = Assert.Single(FieldErrors(exception, "type"));
         var expected = from == 0 ? "(0,)" : "(0, 5)";
         Assert.Equal(("BASE_TYPE_CHOICES", $"Value must be one of {expected}."), (error.Code, error.Message));

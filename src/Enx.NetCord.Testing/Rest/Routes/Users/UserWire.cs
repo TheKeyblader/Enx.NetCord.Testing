@@ -25,7 +25,7 @@ internal static class UserWire
             Banner = entry.Guild.Settings.BannerHash,
             Owner = entry.Owner,
             Permissions = Id(entry.Permissions),
-            Features = [],
+            Features = [.. entry.Guild.Features],
             ApproximateMemberCount = withCounts ? entry.MemberCount : null,
 
             ApproximatePresenceCount = withCounts ? entry.PresenceCount : null,

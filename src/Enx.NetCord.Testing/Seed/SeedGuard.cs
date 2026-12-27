@@ -20,6 +20,44 @@ internal static class SeedGuard
         }
     }
 
+    /// <summary>Reads the feature names of a guild once, before anything reads the state.</summary>
+    /// <param name="features">The names.</param>
+    /// <param name="paramName">The name of the caller's parameter.</param>
+    /// <returns>The names, in order; the state keeps each one once.</returns>
+    /// <exception cref="ArgumentException">A name is <see langword="null"/>, empty or not made of <c>A-Z</c>, <c>0-9</c> and <c>_</c>.</exception>
+    public static EquatableArray<string> ReadFeatures(IEnumerable<string> features, string paramName)
+    {
+        var names = features.ToImmutableArray();
+        foreach (var name in names)
+        {
+            if (string.IsNullOrEmpty(name) || !name.All(c => char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c) || c == '_'))
+            {
+                throw new ArgumentException(
+                    $"'{name}' is not a guild feature name: Discord writes them in upper case, such as COMMUNITY.",
+                    paramName
+                );
+            }
+        }
+
+        return new EquatableArray<string>(names);
+    }
+
+    /// <summary>Replaces the features of a guild through the state, as a fixture; no REST request.</summary>
+    /// <param name="fake">The fake.</param>
+    /// <param name="guildId">The guild ID.</param>
+    /// <param name="features">The complete set of features; read once and copied.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="features"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">A name is <see langword="null"/>, empty or not made of <c>A-Z</c>, <c>0-9</c> and <c>_</c>.</exception>
+    /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The guild does not exist in this fake.</exception>
+    public static void SetFeatures(FakeDiscord fake, ulong guildId, IEnumerable<string> features)
+    {
+        ArgumentNullException.ThrowIfNull(features);
+        var names = ReadFeatures(features, nameof(features));
+        fake.ThrowIfDisposed();
+        Unwrap(fake.State.SetGuildFeatures(guildId, names));
+    }
+
     /// <summary>Validates the arguments of a seeded message and creates it through the state, as the fixture caller.</summary>
     /// <param name="fake">The fake.</param>
     /// <param name="channelId">The channel of the message.</param>

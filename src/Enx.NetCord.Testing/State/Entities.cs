@@ -46,6 +46,10 @@ internal sealed class GuildEntity(ulong id, string name, ulong ownerId, long ord
     // The settings PATCH /guilds/{guild_id} changes: replaced as a whole (the record is immutable).
     internal GuildSettings Settings { get; set; } = GuildSettings.Default;
 
+    // The guild features, without duplicates, in the order given (ADR 0018, § 1). Outside Settings: PATCH /guilds/{guild_id} does not
+    // change them.
+    internal EquatableArray<string> Features { get; set; }
+
     // An administrator authorized the application with the applications.commands scope alone (ADR 0004, amendment 04L). Set by
     // InstallApplication, cleared when the bot leaves. Only GuildAccess.IsApplicationInstalled reads it: nothing the bot reads of a
     // guild shows it, so it is in neither the snapshot nor the projection.
@@ -59,7 +63,7 @@ internal sealed class GuildEntity(ulong id, string name, ulong ownerId, long ord
     internal List<ulong> StickerIds { get; } = [];
 
     internal GuildSnapshot ToSnapshot() =>
-        new(Id, Name, OwnerId, IconHash, Description, Snowflake.CreatedAt(Id), Ordinal) { Settings = Settings };
+        new(Id, Name, OwnerId, IconHash, Description, Snowflake.CreatedAt(Id), Ordinal) { Settings = Settings, Features = Features };
 }
 
 internal sealed class ChannelEntity(ulong id, ChannelKind kind, long ordinal)

@@ -38,7 +38,7 @@ internal static class InviteWire
                 Banner = guild.Settings.BannerHash,
                 Description = guild.Description,
                 Icon = guild.IconHash,
-                Features = [],
+                Features = [.. guild.Features],
                 VerificationLevel = guild.Settings.VerificationLevel,
                 VanityUrlCode = null,
                 NsfwLevel = 0,
