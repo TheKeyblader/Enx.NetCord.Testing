@@ -47,6 +47,12 @@ internal static class Preflight
             throw new ProbeRefusalException("the token is not a bot token (GET /users/@me did not return a bot).");
         }
 
+        // The guard of the targets learns the bot here, and only here: from Discord, never from the configuration.
+        if (user["id"]?.ToString() is { Length: > 0 } botId)
+        {
+            session.Runtime.Policy.KnowBot(botId);
+        }
+
         var application =
             await GetAsync(session, "/applications/@me", cancellationToken).ConfigureAwait(false) as JsonObject
             ?? throw new ProbeRefusalException("GET /applications/@me did not return the application.");

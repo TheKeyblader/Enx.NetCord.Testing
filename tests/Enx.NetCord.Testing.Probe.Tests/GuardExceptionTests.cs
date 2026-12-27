@@ -1,0 +1,813 @@
+using System.Collections;
+using System.Net;
+using System.Reflection;
+using System.Text;
+using Enx.NetCord.Testing.Probe.Cli;
+using Enx.NetCord.Testing.Probe.Configuration;
+using Enx.NetCord.Testing.Probe.Execution;
+using Enx.NetCord.Testing.Probe.Model;
+using Enx.NetCord.Testing.Probe.Plan;
+using Enx.NetCord.Testing.Probe.Rest;
+using Enx.NetCord.Testing.Probe.Scenarios;
+using Microsoft.Extensions.Time.Testing;
+
+namespace Enx.NetCord.Testing.Probe.Tests;
+
+/// <summary>
+/// The named exceptions and the guard of the mentions (ADR 0015, amendment 15F; "Exceptions nommées et garde des mentions" of
+/// docs/technical/probe.md). Every refusal goes through the real <see cref="ProbeHttpHandler"/>: the stubbed network sees no request.
+/// </summary>
+public sealed class GuardExceptionTests
+{
+    private const string Temp = Ids.TempChannel;
+    private const string Message = "700000000000000001";
+    private const string Dm = Ids.Dm;
+    private const string Outsider = "700000000000000002";
+    private const string Inert = """ "allowed_mentions":{"parse":[]} """;
+    private const string Mention = "<@" + Ids.Operator + ">";
+
+    // The token of an interaction, shaped like the real ones.
+    private static readonly string Token = FakeTokens.Interaction();
+
+    private static readonly string Callback = $"/interactions/{Ids.App}/{Token}/callback";
+    private static readonly string Original = $"/webhooks/{Ids.App}/{Token}/messages/@original";
+
+    private static SendExemption RealMentions => new(GuardExceptionKind.RealMentions, new HashSet<string> { Ids.Operator, Ids.Second });
+
+    private static SendExemption SelfDm => new(GuardExceptionKind.SelfDirectMessage, new HashSet<string>());
+
+    private sealed class Rig
+    {
+        public Rig(ProbeConfiguration? configuration = null, bool knowBot = true)
+        {
+            var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 10, 15, 0, TimeSpan.Zero));
+            var journal = new MemoryJournal(time: time);
+            journal.Redactor.Register(Token, "interaction-token");
+            var runtime = new RestRuntime(
+                journal.Redactor,
+                new ProbeCredentials(journal.Redactor, FakeTokens.Bot()),
+                TargetPolicy.From(configuration ?? Ids.Configuration()),
+                "DiscordBot (https://example.com, 1.0.0)"
+            )
+            {
+                Journal = journal.Writer,
+                Pacing = TimeSpan.Zero,
+            };
+            Policy = runtime.Policy;
+            if (knowBot)
+            {
+                Policy.KnowBot(Ids.Bot);
+            }
+
+            Policy.AllowCreated(Temp);
+            Policy.TrustTemporaryChannel(Temp);
+            Policy.AllowCaptured(Message);
+            Policy.AllowCaptured(Outsider);
+            Stub = new StubHandler(_ => StubHandler.Reply(HttpStatusCode.OK, Reply));
+            Transport = new HandlerRestTransport(new HttpMessageInvoker(new ProbeHttpHandler(Stub, runtime, time)));
+        }
+
+        public TargetPolicy Policy { get; }
+
+        public StubHandler Stub { get; }
+
+        public HandlerRestTransport Transport { get; }
+
+        /// <summary>The body every request that leaves is answered with.</summary>
+        public string Reply { get; set; } = "{}";
+
+        public Task<ProbeRestResponse> SendAsync(
+            HttpMethod method,
+            string path,
+            string? body = null,
+            SendExemption? exemption = null,
+            params ProbeFile[] files
+        ) =>
+            Transport.SendAsync(
+                new ProbeRestRequest(method, path, path, [], [], body, ProbeAuth.Bot, "1") { Exemption = exemption, Files = files },
+                TestContext.Current.CancellationToken
+            );
+
+        public async Task SentAsync(HttpMethod method, string path, string? body = null, SendExemption? exemption = null)
+        {
+            var before = Stub.Seen.Count;
+
+            var response = await SendAsync(method, path, body, exemption);
+
+            Assert.True(response.Failure == RestFailure.None, $"{method} {path} {body}: {response.FailureReason}");
+            Assert.Equal(before + 1, Stub.Seen.Count);
+        }
+
+        public async Task RefusedAsync(HttpMethod method, string path, string? body = null, SendExemption? exemption = null)
+        {
+            var before = Stub.Seen.Count;
+
+            var response = await SendAsync(method, path, body, exemption);
+
+            Assert.True(response.Failure == RestFailure.Refused, $"{method} {path} {body} was sent");
+            Assert.Equal(before, Stub.Seen.Count);
+        }
+
+        public Task PostAsync(string body, SendExemption? exemption = null) =>
+            SentAsync(HttpMethod.Post, $"/channels/{Temp}/messages", body, exemption);
+
+        public Task RefusedPostAsync(string body, SendExemption? exemption = null) =>
+            RefusedAsync(HttpMethod.Post, $"/channels/{Temp}/messages", body, exemption);
+
+        /// <summary>Creates <see cref="Message"/> with this body.</summary>
+        public async Task CreateAsync(string body, SendExemption? exemption = null)
+        {
+            Reply = $$"""{"id":"{{Message}}"}""";
+            await PostAsync(body, exemption);
+            Reply = "{}";
+        }
+    }
+
+    private static string Edit => $"/channels/{Temp}/messages/{Message}";
+
+    // --- The closed list ---------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void Table_IsExactlyTheOneOfTheAmendment() =>
+        Assert.Equal([new GuardExceptionEntry("UR-003", "2.b", GuardExceptionKind.SelfDirectMessage)], GuardExceptions.Table);
+
+    private sealed class Inline(string id, Action<ScenarioBuilder> describe) : IProbeScenario
+    {
+        public string Id => id;
+
+        public string Title => "inline";
+
+        public void Describe(ScenarioBuilder scenario) => describe(scenario);
+    }
+
+    private static ProbePlan Build(string id, Action<ScenarioBuilder> describe) => ScenarioPlans.Build(new Inline(id, describe));
+
+    private static string Refusal(string id, Action<ScenarioBuilder> describe) =>
+        Assert.Throws<ScenarioException>(() => Build(id, describe)).Message;
+
+    private static void SelfDmStep(ScenarioBuilder s, string number) =>
+        s.Step(number, "dm").Rest(HttpMethod.Post, $"/users/@me/channels").Json($$"""{"recipient_id": {{s.Bot}} }""").SelfDirectMessage();
+
+    [Fact]
+    public void Build_AnExceptionOnTheStepOfTheList_IsShownByThePlanAndCounted()
+    {
+        var with = Build("UR-003", s => SelfDmStep(s, "2.b"));
+        var without = Build("UR-003", s =>
+            s.Step("2.b", "dm").Rest(HttpMethod.Post, $"/users/@me/channels").Json($$"""{"recipient_id": {{s.Bot}} }""")
+        );
+
+        Assert.Contains("exception: self-dm", PlanRenderer.Render(with));
+        Assert.NotEqual(PlanRenderer.Hash(without), PlanRenderer.Hash(with));
+    }
+
+    [Theory]
+    [InlineData("UR-003", "2.c")]
+    [InlineData("UR-004", "2.b")]
+    public void Build_AnExceptionOutsideTheList_IsAPlanError(string id, string number) =>
+        Assert.Contains("closed list", Refusal(id, s => SelfDmStep(s, number)));
+
+    [Fact]
+    public void Build_RealMentionsOfAnotherAccount_IsAPlanError() =>
+        Assert.Contains(
+            "only name Users:Operator and Users:Second",
+            Refusal("UR-163", s =>
+                s.Step("1", "post")
+                    .Rest(HttpMethod.Post, $"/channels/{s.TempTextChannel(s.Guild("G1"), "m")}/messages")
+                    .Json($$"""{"content": "x", "flags": 4096}""")
+                    .RealMentions(s.User("OtherBot"))
+            )
+        );
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Build_AnExceptionOnASeries_IsAPlanError(bool times) => Assert.Contains("not a series", Refusal("UR-003", s =>
+            {
+                s.Step("1", "list").Rest(HttpMethod.Get, $"/users/@me/guilds").Times(2).CaptureEach("[0].id", out var items);
+                var step = s.Step("2.b", "dm");
+                step = times
+                    ? step.Rest(HttpMethod.Post, $"/users/@me/channels").Times(2)
+                    : step.ForEach(HttpMethod.Post, items, _ => $"/users/@me/channels");
+                step.Json($$"""{"recipient_id": {{s.Bot}} }""").SelfDirectMessage();
+            }));
+
+    [Fact]
+    public void Build_SelfDmWithAnotherRecipient_OrRealMentionsOnAnotherRoute_IsAPlanError()
+    {
+        Assert.Contains(
+            "bot as its recipient_id",
+            Refusal("UR-003", s =>
+                s.Step("2.b", "dm")
+                    .Rest(HttpMethod.Post, $"/users/@me/channels")
+                    .Json($$"""{"recipient_id": {{s.User("Operator")}} }""")
+                    .SelfDirectMessage()
+            )
+        );
+        Assert.Contains(
+            "real mentions go on",
+            Refusal("UR-163", s =>
+                s.Step("1", "post")
+                    .Rest(HttpMethod.Post, $"/channels/{s.TempTextChannel(s.Guild("G1"), "m")}/threads")
+                    .Json($$"""{"name": "x"}""")
+                    .RealMentions(s.User("Operator"))
+            )
+        );
+    }
+
+    [Theory]
+    [InlineData("""{"content": "@everyone"}""")]
+    [InlineData("""{"content": "<@&1>", "allowed_mentions": {"parse": ["roles"]}}""")]
+    [InlineData("""{"message_reference": {"message_id": "1"}, "allowed_mentions": {"replied_user": true, "parse": []}}""")]
+    public void Build_AMessageTheGuardWouldSurelyRefuse_IsAPlanError(string body) =>
+        Assert.Contains(
+            "the guard would refuse",
+            Refusal("UR-903", s =>
+                s.Step("1", "post")
+                    .Rest(HttpMethod.Post, $"/channels/{s.Channel("CH1")}/messages")
+                    .Json(ProbeJson.FromLiteral(body))
+                    .KeepAllowedMentions()
+            )
+        );
+
+    // --- Routes ------------------------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("POST", "/channels/{}/messages", "ChannelCreate")]
+    [InlineData("PATCH", "/channels/{}/messages/{}", "ChannelEdit")]
+    [InlineData("POST", "/channels/{}/threads", "ForumPost")]
+    [InlineData("POST", "/webhooks/{}/{}", "WebhookCreate")]
+    [InlineData("PATCH", "/webhooks/{}/{}/messages/{}", "WebhookEdit")]
+    [InlineData("PATCH", "/webhooks/{}/{}/messages/@original", "WebhookEdit")]
+    [InlineData("POST", "/interactions/{}/{}/callback", "InteractionCallback")]
+    [InlineData("GET", "/channels/{}/messages", null)]
+    [InlineData("POST", "/channels/{}/messages/{}/crosspost", null)]
+    public void Classify_TheTemplateAndTheRealPath_GiveTheSameRoute(string method, string template, string? kind)
+    {
+        var path = template.Replace("{}", Ids.CH1, StringComparison.Ordinal);
+
+        Assert.Equal(kind, MessageRoutes.Classify(HttpMethod.Parse(method), template)?.Kind.ToString());
+        Assert.Equal(kind, MessageRoutes.Classify(HttpMethod.Parse(method), path)?.Kind.ToString());
+    }
+
+    [Fact]
+    public async Task ForumPost_TheMessageIsJudgedAndTakesTheDefault()
+    {
+        var rig = new Rig();
+        var path = $"/channels/{Temp}/threads";
+
+        await rig.RefusedAsync(HttpMethod.Post, path, """{"name":"x","message":{"content":"@everyone"}}""");
+        await rig.RefusedAsync(HttpMethod.Post, path, $$$"""{"name":"x","message":{"content":"@here"},{{{Inert}}}}""");
+        await rig.SentAsync(HttpMethod.Post, path, $$$"""{"name":"x","message":{"content":"@here",{{{Inert}}}}}""");
+        await rig.SentAsync(HttpMethod.Post, path, """{"name":"@everyone"}""");
+
+        var plan = Build("UR-903", s =>
+            s.Step("1", "post")
+                .Rest(HttpMethod.Post, $"/channels/{s.Channel("CH1")}/threads")
+                .Json(ProbeJson.FromLiteral("""{"name":"x","message":{"content":"y"}}"""))
+        );
+        Assert.Contains("""{"name":"x","message":{"content":"y","allowed_mentions":{"parse":[]}}}""", PlanRenderer.Render(plan));
+    }
+
+    // --- The decision table of the mentions --------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("""{"content":"\u0041""")]
+    [InlineData("not json @everyone")]
+    [InlineData("not json @here")]
+    [InlineData("{ <@")]
+    public Task Row1_AnUnreadableBodyThatMayHoldAMention_IsRefused(string body) => new Rig().RefusedPostAsync(body);
+
+    [Fact]
+    public Task Row2_AnUnreadableBodyWithoutOne_IsSent() => new Rig().PostAsync("{");
+
+    [Fact]
+    public async Task Row3_AReply_NeedsInertAllowedMentions()
+    {
+        var rig = new Rig();
+
+        await rig.RefusedPostAsync("""{"content":"x","message_reference":{"message_id":"1"}}""");
+        await rig.RefusedPostAsync("""{"content":"x","message_reference":null}""");
+        await rig.PostAsync($$$"""{"content":"x","message_reference":{"message_id":"1"},{{{Inert}}}}""");
+    }
+
+    [Theory]
+    [InlineData("@everyone")]
+    [InlineData("@here")]
+    [InlineData("<@&" + Ids.Operator + ">")]
+    [InlineData("<@" + Ids.OtherBot + ">")]
+    [InlineData("<@!" + Ids.OtherBot + ">")]
+    public async Task Row4_UnderTheException_AnyOtherMentionIsRefused_EvenInert(string text)
+    {
+        var rig = new Rig();
+
+        await rig.RefusedPostAsync($$$"""{"content":"{{{text}}}","flags":4096}""", RealMentions);
+        await rig.RefusedPostAsync($$$"""{"content":"{{{text}}}","flags":4096,{{{Inert}}}}""", RealMentions);
+    }
+
+    [Fact]
+    public Task Row4_AnAccountThatIsNeitherTheOperatorNorTheSecond_IsRefusedEvenWhenTheExceptionNamesIt() =>
+        new Rig().RefusedPostAsync(
+            $$$"""{"content":"<@{{{Outsider}}}>","flags":4096}""",
+            new SendExemption(GuardExceptionKind.RealMentions, new HashSet<string> { Outsider })
+        );
+
+    [Fact]
+    public Task Row5_UnderTheException_LiveAllowedMentionsAreRefused() =>
+        new Rig().RefusedPostAsync("""{"content":"x","flags":4096,"allowed_mentions":{"parse":["users"]}}""", RealMentions);
+
+    [Fact]
+    public Task Row6_UnderTheException_AChannelTheRunDidNotCreateIsRefused() =>
+        new Rig().RefusedAsync(
+            HttpMethod.Post,
+            $"/channels/{Ids.CH1}/messages",
+            $$"""{"content":"{{Mention}}","flags":4096}""",
+            RealMentions
+        );
+
+    [Theory]
+    [InlineData("""{"content":"x"}""")]
+    [InlineData("""{"content":"x","flags":0}""")]
+    [InlineData("""{"content":"x","flags":"4096"}""")]
+    [InlineData("""{"content":"x","flags":4096,"flags":0}""")]
+    [InlineData("""{"content":"x","flags":0,"flags":4096}""")]
+    [InlineData("{")]
+    public Task Row7_UnderTheException_ACreationWithoutSuppressNotifications_IsRefused(string body) =>
+        new Rig().RefusedPostAsync(body, RealMentions);
+
+    [Fact]
+    public Task Row8_UnderTheException_TheEditOfAMessageItDidNotCreate_IsRefused() =>
+        new Rig().RefusedAsync(HttpMethod.Patch, Edit, """{"content":null}""", RealMentions);
+
+    [Fact]
+    public async Task Row9_UnderTheException_TheRestIsSent_TheEditWithoutAMentionIncluded()
+    {
+        var rig = new Rig();
+
+        await rig.CreateAsync($$"""{"content":"<@{{Ids.Operator}}> <@!{{Ids.Second}}>","flags":4100}""", RealMentions);
+
+        await rig.SentAsync(HttpMethod.Patch, Edit, """{"content":null}""", RealMentions);
+    }
+
+    [Theory]
+    [InlineData("POST", "channel")]
+    [InlineData("PATCH", "channel-edit")]
+    [InlineData("POST", "webhook")]
+    [InlineData("PATCH", "webhook-edit")]
+    [InlineData("POST", "callback")]
+    public async Task Row10_WithoutAnException_ALiveMentionIsRefused(string method, string route)
+    {
+        var rig = new Rig();
+        var (path, body) = route switch
+        {
+            "channel" => ($"/channels/{Temp}/messages", $$"""{"content":"{{Mention}}"}"""),
+            "channel-edit" => (Edit, $$"""{"content":"{{Mention}}"}"""),
+            "webhook" => ($"/webhooks/{Ids.App}/{Token}", $$"""{"embeds":[{"description":"{{Mention}}"}]}"""),
+            "webhook-edit" => (Original, $$"""{"content":"{{Mention}}"}"""),
+            _ => (Callback, $$$"""{"type":4,"data":{"content":"{{{Mention}}}"}}"""),
+        };
+
+        await rig.RefusedAsync(HttpMethod.Parse(method), path, body);
+    }
+
+    [Fact]
+    public async Task Row11_TheEditOfAMessageWhoseSentTextHadAMention_NeedsInertAllowedMentions()
+    {
+        var rig = new Rig();
+        await rig.CreateAsync($$$"""{"content":"{{{Mention}}}",{{{Inert}}}}""");
+
+        await rig.RefusedAsync(HttpMethod.Patch, Edit, """{"content":null}""");
+        await rig.RefusedAsync(HttpMethod.Patch, Edit);
+        await rig.RefusedAsync(HttpMethod.Patch, Edit, "{");
+        await rig.SentAsync(HttpMethod.Patch, Edit, $$$"""{"content":null,{{{Inert}}}}""");
+    }
+
+    [Fact]
+    public async Task Row11_ACallbackThatUpdatesAMessage_CountsOnceAMessageHasAMention()
+    {
+        var rig = new Rig();
+        await rig.SentAsync(HttpMethod.Post, Callback, """{"type":7,"data":{"content":null}}""");
+        await rig.CreateAsync($$$"""{"content":"{{{Mention}}}",{{{Inert}}}}""");
+
+        await rig.RefusedAsync(HttpMethod.Post, Callback, """{"type":7,"data":{"content":null}}""");
+    }
+
+    [Fact]
+    public async Task Row12_TheRestIsSent()
+    {
+        var rig = new Rig();
+
+        await rig.CreateAsync("""{"content":"hello"}""");
+
+        await rig.SentAsync(HttpMethod.Patch, Edit, """{"content":null}""");
+        await rig.SentAsync(HttpMethod.Patch, Edit, """{"content":"x","allowed_mentions":{"parse":["users"]}}""");
+    }
+
+    // --- Reading a body ----------------------------------------------------------------------------------------------
+
+    [Fact]
+    public Task Body_AnEscapedMentionOfAReadableBody_IsFound() => new Rig().RefusedPostAsync("""{"content":"\u0040everyone"}""");
+
+    [Theory]
+    [InlineData(""" "allowed_mentions":{"parse":[]},"allowed_mentions":{"parse":["everyone"]} """)]
+    [InlineData(""" "allowed_mentions":{"parse":["everyone"]},"allowed_mentions":{"parse":[]} """)]
+    [InlineData(""" "allowed_mentions":{"parse":[],"parse":["users"]} """)]
+    [InlineData(""" "allowed_mentions":{"parse":[],"users":["1"]} """)]
+    [InlineData(""" "allowed_mentions":{"parse":[],"roles":["1"]} """)]
+    [InlineData(""" "allowed_mentions":{"parse":[],"replied_user":true} """)]
+    [InlineData(""" "allowed_mentions":{} """)]
+    [InlineData(""" "allowed_mentions":null """)]
+    public Task Body_AllowedMentionsIsInertOnlyWhenEveryOccurrenceIs(string allowed) =>
+        new Rig().RefusedPostAsync($$$"""{"content":"@everyone",{{{allowed}}}}""");
+
+    [Fact]
+    public Task Body_EmptyListsAndAFalseRepliedUser_AreInert() =>
+        new Rig().PostAsync("""{"content":"@everyone","allowed_mentions":{"parse":[],"users":[],"roles":null,"replied_user":false}}""");
+
+    [Fact]
+    public void Body_ALoneSurrogateOrADuplicatedRootThatIsNoObject_IsUnreadableOrRead()
+    {
+        Assert.Null(GuardPayload.Of("""{"a":"\ud800"}""").Root);
+        Assert.Null(GuardPayload.Of("""{"\ud800":1}""").Root);
+        Assert.NotNull(GuardPayload.Of("""{"a":"b"}""").Root);
+        Assert.True(GuardPayload.Of(null).IsAbsent);
+    }
+
+    [Fact]
+    public Task Body_UserIdsDuplicated_EveryOccurrenceIsJudged() =>
+        new Rig().RefusedAsync(
+            HttpMethod.Post,
+            $"/guilds/{Ids.G1}/bulk-ban",
+            $$"""{"user_ids":["{{Ids.Second}}"],"user_ids":["{{Outsider}}"]}"""
+        );
+
+    [Fact]
+    public async Task Body_AMultipartWithoutPayloadJson_OrWithAnotherPart_IsUnreadable()
+    {
+        static ByteArrayContent Bytes(string text) => new(Encoding.UTF8.GetBytes(text));
+        var cancellation = TestContext.Current.CancellationToken;
+        using var noPayload = new MultipartFormDataContent { { Bytes("@everyone"), "files[0]", "a.txt" } };
+        using var extra = new MultipartFormDataContent { { Bytes("{}"), "payload_json" }, { Bytes("@everyone"), "content" } };
+        using var twice = new MultipartFormDataContent { { Bytes("{}"), "payload_json" }, { Bytes("{}"), "payload_json" } };
+
+        var files = await GuardPayload.ReadAsync(noPayload, cancellation);
+        var other = await GuardPayload.ReadAsync(extra, cancellation);
+
+        Assert.Null(files.Root);
+        Assert.False(files.MayHide("@everyone"));
+        Assert.Null(other.Root);
+        Assert.True(other.MayHide("@everyone"));
+        await Assert.ThrowsAsync<ProbeGuardException>(() => GuardPayload.ReadAsync(twice, cancellation));
+    }
+
+    [Fact]
+    public async Task Body_OfAMultipartRequest_IsItsPayloadJson()
+    {
+        var rig = new Rig();
+
+        var response = await rig.SendAsync(
+            HttpMethod.Post,
+            $"/channels/{Temp}/messages",
+            """{"content":"@everyone"}""",
+            null,
+            ProbeFile.Text("a.txt", "a")
+        );
+
+        Assert.Equal(RestFailure.Refused, response.Failure);
+        Assert.Empty(rig.Stub.Seen);
+    }
+
+    // --- What is kept ------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Token_AfterACallbackWithAMention_WhateverAResponseUnderItNamesIsKept()
+    {
+        var rig = new Rig();
+        await rig.SentAsync(HttpMethod.Post, Callback, $$$"""{"type":4,"data":{"content":"{{{Mention}}}",{{{Inert}}}}}""");
+        await rig.RefusedAsync(HttpMethod.Patch, Original, """{"content":null}""");
+        rig.Reply = $$"""{"id":"{{Message}}"}""";
+        await rig.SentAsync(HttpMethod.Get, Original);
+
+        await rig.RefusedAsync(HttpMethod.Patch, Edit, """{"content":null}""");
+        AssertHoldsNowhere(rig.Policy, Token);
+    }
+
+    [Fact]
+    public async Task Token_TheMessageOfAFollowup_IsKeptToo()
+    {
+        var rig = new Rig { Reply = $$"""{"id":"{{Message}}"}""" };
+        await rig.SentAsync(HttpMethod.Post, $"/webhooks/{Ids.App}/{Token}", $$$"""{"content":"{{{Mention}}}",{{{Inert}}}}""");
+
+        await rig.RefusedAsync(HttpMethod.Patch, Edit, """{"content":null}""");
+    }
+
+    private static void AssertHoldsNowhere(TargetPolicy policy, string secret)
+    {
+        var values = typeof(TargetPolicy)
+            .GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)
+            .Select(field => field.GetValue(policy))
+            .SelectMany(value => value is IEnumerable<string> set ? set : [value as string ?? string.Empty])
+            .ToList();
+
+        Assert.NotEmpty(values);
+        Assert.DoesNotContain(values, value => value.Contains(secret, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Records_WhatAllowsIsForgottenByTheNextScenario_WhatRefusesIsNot()
+    {
+        var rig = new Rig();
+        await rig.CreateAsync($$"""{"content":"{{Mention}}","flags":4096}""", RealMentions);
+        await rig.SentAsync(HttpMethod.Patch, Edit, """{"content":null}""", RealMentions);
+
+        rig.Policy.BeginScenario();
+
+        await rig.RefusedPostAsync("""{"content":"x","flags":4096}""", RealMentions);
+        rig.Policy.TrustTemporaryChannel(Temp);
+        await rig.RefusedAsync(HttpMethod.Patch, Edit, """{"content":null}""", RealMentions);
+        await rig.RefusedAsync(HttpMethod.Patch, Edit, """{"content":null}""");
+    }
+
+    [Fact]
+    public async Task Records_TheRunnerForgetsTheTemporaryChannelsAtTheStartOfEachScenario_AndTrustsTheOnesItCreates()
+    {
+        var rig = new Rig();
+        var configuration = Ids.Configuration();
+        var journal = new MemoryJournal();
+        var replies = new ScriptedTransport(_ => Replies.Json(201, $$"""{"id":"{{Temp}}"}"""));
+        var runner = new ScenarioRunner(
+            replies,
+            journal.Writer,
+            configuration,
+            rig.Policy,
+            journal.Redactor,
+            new InvalidResponseBudget(),
+            new FakeTimeProvider(),
+            _ => { }
+        );
+
+        rig.Policy.BeginScenario();
+        await rig.RefusedPostAsync("""{"content":"x","flags":4096}""", RealMentions);
+        await runner.RunAsync(
+            Build("UR-903", s => s.TempTextChannel(s.Guild("G1"), "a")),
+            ScenarioHarness.Settings(),
+            TestContext.Current.CancellationToken
+        );
+        await rig.PostAsync("""{"content":"x","flags":4096}""", RealMentions);
+        await runner.RunAsync(Build("UR-904", _ => { }), ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+
+        await rig.RefusedPostAsync("""{"content":"x","flags":4096}""", RealMentions);
+    }
+
+    // --- Stage instances ---------------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("""{"send_start_notification":true}""")]
+    [InlineData("""{"send_start_notification":1}""")]
+    [InlineData("""{"send_start_notification":"false"}""")]
+    [InlineData("""{"send_start_notification":null}""")]
+    [InlineData("""{"send_start_notification":false,"send_start_notification":true}""")]
+    [InlineData("{")]
+    [InlineData("[]")]
+    public Task Stage_ThatMayNotify_IsRefused(string body) => new Rig().RefusedAsync(HttpMethod.Post, "/stage-instances", body);
+
+    [Theory]
+    [InlineData("""{"topic":"x"}""")]
+    [InlineData("""{"topic":"x","send_start_notification":false}""")]
+    public Task Stage_ThatDoesNotNotify_IsSent(string body) => new Rig().SentAsync(HttpMethod.Post, "/stage-instances", body);
+
+    // --- The direct message of the bot -------------------------------------------------------------------------------
+
+    private const string Channels = "/users/@me/channels";
+    private const string ToBot = $$"""{"recipient_id":"{{Ids.Bot}}"}""";
+
+    [Fact]
+    public async Task SelfDm_OpensOnlyUnderTheException_AndItsChannelOnlyTakesItsClosing()
+    {
+        var rig = new Rig();
+        rig.Policy.AllowCaptured(Dm);
+        await rig.RefusedAsync(HttpMethod.Post, Channels, ToBot);
+        rig.Reply = $$"""{"id":"{{Dm}}","type":1}""";
+
+        await rig.SentAsync(HttpMethod.Post, Channels, ToBot, SelfDm);
+
+        await rig.RefusedAsync(HttpMethod.Post, $"/channels/{Dm}/messages", """{"content":"x"}""");
+        await rig.RefusedAsync(HttpMethod.Get, $"/channels/{Dm}");
+        await rig.RefusedAsync(HttpMethod.Delete, $"/channels/{Dm}/messages/{Message}");
+        rig.Policy.BeginScenario();
+        await rig.RefusedAsync(HttpMethod.Get, $"/channels/{Dm}/messages");
+        await rig.SentAsync(HttpMethod.Delete, $"/channels/{Dm}");
+    }
+
+    [Theory]
+    [InlineData($$"""{"recipient_id":"{{Ids.Operator}}"}""")]
+    [InlineData("""{"recipient_id":"1"}""")]
+    [InlineData($$"""{"recipient_id":"{{Ids.Bot}}","recipient_id":"{{Ids.Operator}}"}""")]
+    [InlineData("{}")]
+    [InlineData("{")]
+    [InlineData(null)]
+    public Task SelfDm_WithAnythingButTheBot_IsRefused(string? body) => new Rig().RefusedAsync(HttpMethod.Post, Channels, body, SelfDm);
+
+    [Theory]
+    [InlineData($$"""{"recipient_id":{{Ids.Bot}}}""")]
+    [InlineData($$"""{"recipient_id":"{{Ids.Operator}}","recipient_id":"{{Outsider}}"}""")]
+    [InlineData("""{"recipient_id":null}""")]
+    [InlineData("""{"recipient_id":["1"]}""")]
+    [InlineData("""{"recipient_id":"\u0031" """)]
+    public Task DirectMessage_OtherThanAConfiguredAccount_IsRefused(string body) => new Rig().RefusedAsync(HttpMethod.Post, Channels, body);
+
+    [Fact]
+    public Task DirectMessage_BeforeTheBotIsKnown_IsRefused() =>
+        new Rig(knowBot: false).RefusedAsync(HttpMethod.Post, Channels, $$"""{"recipient_id":"{{Ids.Operator}}"}""");
+
+    [Fact]
+    public Task DirectMessage_OfAGroupWithAccessTokens_IsSent() =>
+        new Rig().SentAsync(HttpMethod.Post, Channels, """{"access_tokens":["x"]}""");
+
+    // --- Bans and kicks ----------------------------------------------------------------------------------------------
+
+    private static ProbeConfiguration BotAmongUsers() =>
+        ProbeConfiguration.FromPairs([
+            .. Ids.Configuration().Pairs.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value)),
+            new("Users:Bot", Ids.Bot),
+        ]);
+
+    public static TheoryData<string, bool> Targets =>
+        new()
+        {
+            { "1", true },
+            { Ids.Bot, false },
+            { Ids.Operator, false },
+            { Outsider, false },
+            { Ids.Second, true },
+        };
+
+    [Theory]
+    [MemberData(nameof(Targets))]
+    public async Task Moderation_EveryTarget_InAPathAndInUserIds(string target, bool passes)
+    {
+        var requests = new (HttpMethod Method, string Path, string? Body)[]
+        {
+            (HttpMethod.Put, $"/guilds/{Ids.G1}/bans/{target}", "{}"),
+            (HttpMethod.Delete, $"/guilds/{Ids.G1}/bans/{target}", null),
+            (HttpMethod.Delete, $"/guilds/{Ids.G1}/members/{target}", null),
+            (HttpMethod.Post, $"/guilds/{Ids.G1}/bulk-ban", $$"""{"user_ids":["{{target}}"]}"""),
+            (HttpMethod.Post, $"/guilds/{Ids.G1}/bulk-ban", $$"""{"user_ids":[{{target}}]}"""),
+        };
+        var rig = new Rig(BotAmongUsers());
+
+        foreach (var (method, path, body) in requests)
+        {
+            await (passes ? rig.SentAsync(method, path, body) : rig.RefusedAsync(method, path, body));
+        }
+    }
+
+    [Fact]
+    public async Task Moderation_BeforeTheBotIsKnown_OnlyTheSentinelPasses()
+    {
+        var rig = new Rig(knowBot: false);
+
+        await rig.RefusedAsync(HttpMethod.Put, $"/guilds/{Ids.G1}/bans/{Ids.Second}", "{}");
+        await rig.SentAsync(HttpMethod.Put, $"/guilds/{Ids.G1}/bans/1", "{}");
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"user_ids":[]}""")]
+    [InlineData($$"""{"user_ids":["{{Ids.Second}}",1]}""")]
+    [InlineData($$"""{"user_ids":[{{Ids.Second}},"1"]}""")]
+    [InlineData("{")]
+    public Task BulkBan_ThatNamesNobodyElse_IsSent(string body) => new Rig().SentAsync(HttpMethod.Post, $"/guilds/{Ids.G1}/bulk-ban", body);
+
+    [Theory]
+    [InlineData("""{"user_ids":"1"}""")]
+    [InlineData("""{"user_ids":null}""")]
+    [InlineData("""{"user_ids":[null]}""")]
+    [InlineData("""{"user_ids":[true]}""")]
+    [InlineData("""{"user_ids":[{}]}""")]
+    [InlineData("""{"user_ids":[["1"]]}""")]
+    [InlineData("""{"user_ids":["\ud800"]}""")]
+    [InlineData("""{"user_ids":[""")]
+    public Task BulkBan_WithAnythingElse_IsRefused(string body) =>
+        new Rig().RefusedAsync(HttpMethod.Post, $"/guilds/{Ids.G1}/bulk-ban", body);
+
+    [Fact]
+    public Task Prune_IsRefused() => new Rig().RefusedAsync(HttpMethod.Post, $"/guilds/{Ids.G1}/prune", """{"days":30}""");
+
+    [Theory]
+    [InlineData("POST", "/channels/{0}/messages", true)]
+    [InlineData("DELETE", "/channels/{0}/messages", false)]
+    public Task Exception_OnARouteItDoesNotBelongTo_IsRefused(string method, string route, bool selfDm) =>
+        new Rig().RefusedAsync(
+            HttpMethod.Parse(method),
+            string.Format(System.Globalization.CultureInfo.InvariantCulture, route, Temp),
+            """{"flags":4096}""",
+            selfDm ? SelfDm : RealMentions
+        );
+
+    // --- Every delivered scenario passes the guard -------------------------------------------------------------------
+
+    public static TheoryData<string> Catalog => [.. ScenarioCatalog.Default.All.Select(s => s.Id)];
+
+    // The transport of a run, as the handler does it: the guard before the request leaves, what it keeps after a 2xx. Discord answers
+    // what each step expects; a series, which the replica does not answer, gets a new ID.
+    private sealed class BehindTheGuard(PlanReplica replica, TargetPolicy policy) : IProbeRestTransport
+    {
+        private long _next = 800000000000000000L;
+
+        public List<string> Refusals { get; } = [];
+
+        public Task<ProbeRestResponse> SendAsync(ProbeRestRequest request, CancellationToken cancellationToken)
+        {
+            var payload = GuardPayload.Of(request.Body);
+            try
+            {
+                policy.Check(request.Method, request.Path, payload, request.Exemption);
+            }
+            catch (ProbeGuardException refusal)
+            {
+                Refusals.Add($"{request.Step} {request.Method} {request.RouteTemplate}: {refusal.Message}");
+                return Task.FromResult(ProbeRestResponse.Failed(RestFailure.Refused, refusal.Message));
+            }
+
+            ProbeRestResponse reply;
+            try
+            {
+                reply = replica.Answer(request);
+            }
+            catch (NotSupportedException)
+            {
+                reply = Replies.Json(200, $$"""{"id":"{{_next++}}"}""");
+            }
+
+            if (reply.Status is >= 200 and < 300)
+            {
+                policy.Record(request.Method, request.Path, payload, request.Exemption, reply.BodyText);
+            }
+
+            return Task.FromResult(reply);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Catalog))]
+    public async Task Catalog_NoRequestOfADeliveredScenario_IsRefusedByTheGuard(string id)
+    {
+        var configuration = ProbeConfiguration.FromPairs([
+            .. Ids.ConfigurationWithOtherBot().Pairs.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value)),
+            new("Guilds:G3", "100000000000000003"),
+            new("Channels:Media", "500000000000000009"),
+        ]);
+        var plan = ScenarioPlans.Build(ScenarioCatalog.Default.Find(id)!);
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 10, 15, 0, TimeSpan.Zero));
+        var journal = new MemoryJournal(time: time);
+        var policy = TargetPolicy.From(configuration);
+        policy.KnowBot(Ids.Bot);
+        var transport = new BehindTheGuard(new PlanReplica(plan, configuration), policy);
+        var runner = new ScenarioRunner(
+            transport,
+            journal.Writer,
+            configuration,
+            policy,
+            journal.Redactor,
+            new InvalidResponseBudget(int.MaxValue),
+            time,
+            _ => { }
+        );
+
+        var outcome = await time.CompleteAsync(runner.RunAsync(plan, ScenarioHarness.Settings(), TestContext.Current.CancellationToken));
+
+        Assert.True(outcome.Completed, outcome.AbortReason);
+        Assert.Empty(transport.Refusals);
+    }
+
+    // --- doctor ------------------------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData(Ids.Second, true)]
+    [InlineData(Ids.Operator, false)]
+    [InlineData(Outsider, false)]
+    public async Task Doctor_WarnsWhenATestAccountOtherThanTheOperatorOwnsAGuild(string owner, bool warns)
+    {
+        using var directory = new TempDirectory();
+        var console = new ScriptedConsole([]);
+        var session = new FakeSession(
+            new ScriptedTransport(request =>
+                request.Path switch
+                {
+                    "/users/@me" => Replies.Json(200, $$"""{"id":"{{Ids.Bot}}","username":"probe-bot","bot":true}"""),
+                    "/applications/@me" => Replies.Json(200, $$"""{"id":"{{Ids.App}}","flags":0}"""),
+                    "/users/@me/guilds" => Replies.Json(200, $$"""[{"id":"{{Ids.G1}}"}]"""),
+                    var path when path == $"/guilds/{Ids.G1}" => Replies.Json(200, $$"""{"owner_id":"{{owner}}"}"""),
+                    _ => Replies.Json(200, "{}"),
+                }
+            )
+        );
+        var services = TestServices.Create(console, open: (_, _) => Task.FromResult<IProbeSession>(session), logDirectory: directory.Path);
+
+        var code = await ProbeApp.RunAsync(["doctor"], services, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Completed, code);
+        Assert.Equal(warns, console.Text.Contains("warn  $Second owns $G1", StringComparison.Ordinal));
+        Assert.Equal(warns, console.Text.Contains(" owns ", StringComparison.Ordinal));
+    }
+}

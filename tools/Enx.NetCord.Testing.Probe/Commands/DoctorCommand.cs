@@ -46,7 +46,6 @@ internal static class DoctorCommand
             return ExitCodes.Refused;
         }
 
-        session.Runtime.Policy.AllowCaptured(bot.BotId);
         Say($"ok    the token is the bot {bot.Username} of the configured application");
 
         var outside = bot.GuildIds.Count(id => !config.WhitelistedGuilds.Contains(id));
@@ -63,6 +62,7 @@ internal static class DoctorCommand
 
         await CheckChannelAsync(session, config, Say, cancellationToken).ConfigureAwait(false);
         await CheckOperatorAsync(session, config, Say, cancellationToken).ConfigureAwait(false);
+        await CheckOwnersAsync(session, config, bot, Say, cancellationToken).ConfigureAwait(false);
 
         Say(
             $"info  privileged intents enabled in the portal: members {Flag(bot.ApplicationFlags, GuildMembersFlags)}, "
@@ -138,6 +138,51 @@ internal static class DoctorCommand
         catch (ProbeRefusalException refusal)
         {
             say($"FAIL  the operator is not readable in $G1: {refusal.Message}");
+        }
+    }
+
+    // The guard does not know the owner of a guild: a ban or a kick of a Users:* account that owns one would target the owner
+    // (ADR 0015, amendment 15F, section 4, assumes no Users:* account other than the operator owns a guild).
+    private static async Task CheckOwnersAsync(
+        IProbeSession session,
+        Configuration.ProbeConfiguration config,
+        PreflightResult bot,
+        Action<string> say,
+        CancellationToken cancellationToken
+    )
+    {
+        foreach (var (key, guild) in config.Pairs.Where(p => p.Key.StartsWith("Guilds:", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (!bot.GuildIds.Contains(guild))
+            {
+                continue;
+            }
+
+            var guildAlias = "$" + key["Guilds:".Length..];
+            try
+            {
+                var body = await Preflight.GetAsync(session, $"/guilds/{guild}", cancellationToken, "doctor").ConfigureAwait(false);
+                var owner = body?["owner_id"]?.ToString();
+                if (owner is null || owner == config.Operator)
+                {
+                    continue;
+                }
+
+                foreach (var (account, id) in config.Pairs.Where(p => p.Key.StartsWith("Users:", StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (id == owner)
+                    {
+                        say(
+                            $"warn  ${account["Users:".Length..]} owns {guildAlias}: a ban or kick of that account there would target the "
+                                + "owner, which the guard cannot see"
+                        );
+                    }
+                }
+            }
+            catch (ProbeRefusalException refusal)
+            {
+                say($"warn  the owner of {guildAlias} was not checked: {refusal.Message}");
+            }
         }
     }
 

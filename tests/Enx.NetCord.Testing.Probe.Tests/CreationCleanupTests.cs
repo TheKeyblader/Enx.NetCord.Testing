@@ -48,6 +48,7 @@ public sealed class CreationCleanupTests
         {
             Journal = journal.Writer,
         };
+        runtime.Policy.KnowBot(Ids.Bot);
         var stub = new StubHandler(respond);
         var transport = new HandlerRestTransport(new HttpMessageInvoker(new ProbeHttpHandler(stub, runtime, time)));
         var runner = new ScenarioRunner(

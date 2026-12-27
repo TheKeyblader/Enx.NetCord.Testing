@@ -196,6 +196,9 @@ internal static class RequestFactory
         {
             InteractionReceivedAt = interaction,
             Files = spec.Files,
+            Exemption = spec.Exemption is { } declared
+                ? new SendExemption(declared.Kind, declared.Accounts.Select(state.Resolve).ToHashSet(StringComparer.Ordinal))
+                : null,
         };
     }
 }

@@ -42,6 +42,9 @@ internal sealed record ProbeRestRequest(
     /// <summary>Files sent with the request, as <c>files[n]</c> beside <see cref="Body"/> as <c>payload_json</c>.</summary>
     public IReadOnlyList<ProbeFile> Files { get; init; } = [];
 
+    /// <summary>The named exception of the step, which the guard checks against the values that leave.</summary>
+    public SendExemption? Exemption { get; init; }
+
     /// <summary>Who wrote the request: <c>raw</c> (the tool) or <c>netcord</c> (NetCord's own client).</summary>
     public string Via { get; init; } = "raw";
 
