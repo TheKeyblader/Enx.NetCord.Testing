@@ -444,7 +444,7 @@ public sealed class AddReactionTests
     [InlineData("\u2139\uFE0F")]
     public async Task AddMessageReactionAsync_InformationSource_IsAcceptedAlthoughItIsALetter(string emoji)
     {
-        // Deduced from the Unicode emoji table, not observed on Discord (UR-140).
+        // UR-140 (observed 2026-12-27): Discord accepts U+2139, an emoji of the Unicode table although its category is a letter.
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();

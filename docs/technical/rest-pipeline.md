@@ -223,7 +223,7 @@ d'état de la portée se place avant ou après le validateur :
 
 | Pas | Contenu | Refus | Introduit par |
 | --- | --- | --- | --- |
-| 2 bis a | forme du chemin et de la query (`ReadRouteForm`, « Portée ») | **un** `50035` | livré |
+| 2 bis a | forme du chemin, puis de la query si le chemin est valide (`ReadRouteForm`, « Portée ») | `50035` du chemin, sinon `50035` de la query | livré |
 | 2 bis b | préalable, si la liaison en déclare un | `10013` | après PAR-ERR-03D (UR-019) |
 | 2 bis c | lecture d'état de la portée, ordre `BeforeValidation` | `10003`, `10004`, `50001` | livré |
 | 3 | validateur : le corps | `50109`, `50035`, `50006` | livré |

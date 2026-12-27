@@ -207,18 +207,26 @@ public sealed class ChannelRouteRefusalOrderTests
     [Theory]
     [Parity("50035")]
     // Routes without a scope read their path and query in their validator: the same rule (UR-160, extrapolated).
-    [InlineData("/guilds/abc/members", "?limit=abc", "guild_id")]
-    [InlineData("/guilds/abc/members/search", "?limit=abc", "guild_id")]
-    [InlineData("/guilds/abc/bans", "?limit=abc", "guild_id")]
-    [InlineData("/applications/abc/commands", "?with_localizations=abc", "application_id")]
-    [InlineData("/webhooks/abc/token/messages/@original", "?thread_id=abc", "webhook_id")]
-    public async Task UnscopedRoutes_MalformedIdAndInvalidQuery_ReportOnlyThePath(string path, string query, string parameter)
+    [InlineData("GET", "/guilds/abc/members", "?limit=abc", "guild_id")]
+    [InlineData("GET", "/guilds/abc/members/search", "?limit=abc", "guild_id")]
+    [InlineData("GET", "/guilds/abc/bans", "?limit=abc", "guild_id")]
+    [InlineData("GET", "/applications/abc/commands", "?with_localizations=abc", "application_id")]
+    [InlineData("GET", "/webhooks/abc/token/messages/@original", "?thread_id=abc", "webhook_id")]
+    [InlineData("POST", "/interactions/abc/token/callback", "?with_response=abc", "interaction_id")]
+    [InlineData("POST", "/webhooks/abc/token", "?wait=abc", "webhook_id")]
+    [InlineData("PATCH", "/webhooks/abc/token/messages/@original", "?thread_id=abc", "webhook_id")]
+    public async Task UnscopedRoutes_MalformedIdAndInvalidQuery_ReportOnlyThePath(
+        string method,
+        string path,
+        string query,
+        string parameter
+    )
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
-            await rest.SendRequestAsync(HttpMethod.Get, Route(path), query, cancellationToken: Ct)
+            await rest.SendRequestAsync(new HttpMethod(method), Route(path), query, cancellationToken: Ct)
         );
 
         Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
