@@ -2253,6 +2253,22 @@ La « Réponse » d'un `test-manuel` commence par la date et le moyen de l'obser
 - **Hypothèse / décision** : étiquettes gardées et rendues, sans effet, jusqu'à M4-REST-10B, 10C et 10D ; le Lottie reste refusé par REST. Les paliers de boost ne sont pas planifiés.
 - **Réponse** : _(à remplir)_
 
+### UR-178 — `CHANNEL_UPDATE` de la catégorie : cas non observés (`test-manuel`, complète UR-009)
+
+- **Statut** : Ouvert
+- **Origine** : M3-03C ; suite d'UR-009, étape 4
+- **Concerne** : `gateway.md` `CHANNEL_UPDATE` ; `rest.md` `PATCH /channels/{channel_id}`, `PATCH /guilds/{guild_id}/channels`, `POST /guilds/{guild_id}/channels` ; tests `State/ChannelUpdateStateTests.cs`
+- **Hypothèse / décision** : seule la catégorie qu'un salon rejoint par `PATCH /channels/{channel_id}` est annoncée (observé, UR-009). Rien pour l'ancienne catégorie, la sortie, le parent inchangé, le lot de positions ni la création.
+- **Procédure** : bot connecté avec l'intent `GUILDS`, catégories A et B, salon texte T ; noter les dispatchs et leur ordre.
+  1. `PATCH /channels/T` `{"parent_id":"A"}`, puis la même requête une seconde fois.
+  2. `PATCH /channels/T` `{"parent_id":"B"}`.
+  3. `PATCH /channels/T` `{"parent_id":null}`.
+  4. `PATCH /guilds/$G1/channels` `[{"id":"T","parent_id":"A"}]`.
+  5. `POST /guilds/$G1/channels` `{"name":"x","parent_id":"A"}`.
+- **Résultat attendu** : 1 ⇒ T puis A, puis T seul ; 2 ⇒ T puis B, rien pour A ; 3 ⇒ T seul ; 4 ⇒ T seul ; 5 ⇒ un `CHANNEL_CREATE`, aucun `CHANNEL_UPDATE`.
+- **Si différent** : `UpdateChannel`, `UpdateChannelPositions` ou `CreateGuildChannel`, tests et matrices.
+- **Réponse** : _(à remplir)_
+
 ## Traités
 
 ### UR-111 — API des composants d'un message seedé (`décision`)
