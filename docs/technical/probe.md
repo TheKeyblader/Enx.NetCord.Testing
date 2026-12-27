@@ -36,9 +36,9 @@ modifié) ; le journal la porte.
 Scénarios livrés : UR-001, UR-002, UR-003, UR-004, UR-005, UR-008, UR-009, UR-010, UR-011, UR-014, UR-016, UR-017,
 UR-019, UR-023, UR-024, UR-025, UR-027, UR-028, UR-030, UR-033, UR-039, UR-041, UR-042, UR-043, UR-044,
 UR-048, UR-049, UR-051, UR-052 (qui porte aussi UR-053), UR-077, UR-078, UR-079, UR-080,
-UR-081, UR-089, UR-092, UR-125 (qui porte aussi UR-126, UR-127 et UR-139), UR-135 (qui porte aussi le point (7)
-d'UR-125), UR-144, UR-145 (qui porte les cas 1 et 2 d'UR-152), UR-150 (qui porte aussi UR-151), UR-153,
-UR-161, UR-162, UR-163.
+UR-081, UR-089, UR-092, UR-125 (qui porte aussi UR-126, UR-127 et UR-139), UR-128, UR-135 (qui porte aussi le
+point (7) d'UR-125), UR-144, UR-145 (qui porte les cas 1 et 2 d'UR-152), UR-150 (qui porte aussi UR-151),
+UR-153, UR-161, UR-162, UR-163.
 
 ## Commandes
 
@@ -334,11 +334,15 @@ internal sealed class Ur900Example : IProbeScenario
 - Une référence capturée utilisée avant l'étape qui la définit est une erreur de plan.
 - Ressources temporaires : créées avant l'étape 1 (`SetupResource`), nommées
   `probe-<objet>-<run>`, où `<objet>` commence par le numéro du point (`ur004`, `ur023-pin`), sans quoi
-  `sweep` les laisse. `replaces: "CH1"` déclare la substitution générale. Trois méthodes :
+  `sweep` les laisse. `replaces: "CH1"` déclare la substitution générale. Cinq méthodes :
   `TempTextChannel`, `TempMessage`, `TempGuildCommand(guild, purpose, options?)` (commande slash
-  `probe-…` d'une guilde ; `options` est le tableau JSON, sans ID littéral ; elle déclare elle-même
-  `Cost.Quota("application-command creates", 1, …)`).
-  `SetupResource.Display` (`#probe-ur004-<run>`, `/probe-ur005-<run>`) est le nom qu'une consigne montre.
+  `probe-…` d'une guilde ; `options` est le tableau JSON, sans ID littéral),
+  `TempMessageCommand(guild, purpose)` (commande de message) et `TempRole(guild, purpose)` (rôle
+  mentionnable sans permission, qu'une consigne nomme pour le faire mentionner ; le bot a besoin de
+  `MANAGE_ROLES`). Les deux commandes déclarent elles-mêmes
+  `Cost.Quota("application-command creates", 1, …)`.
+  `SetupResource.Display` (`#probe-ur004-<run>`, `/probe-ur005-<run>`, `@probe-ur128-role-<run>`) est le nom
+  qu'une consigne montre.
 - `GuildWithoutBot(alias)` rend la même `Ref` que `Guild(alias)` et déclare que le bot ne doit pas
   être membre de cette guilde au lancement ; `plan` l'écrit sur une ligne `absent`.
 - `OptionalChannel(alias)` et `OptionalUser(alias)` rendent la même `Ref` que `Channel` et `User`,
@@ -540,6 +544,17 @@ ressorti du vocal avant l'étape 5 (152.2b passée), 5.a et 5.b nomment « $Seco
   `WithBody(path, Json.…)`, `Or(label, alternative)`. `Json` : `Is(long | string | bool | Ref)`,
   `Null`, `Present`, `Absent`, `AbsentOrNull`. Chemins pointés simples (`JsonPath`), index de
   tête compris (`[0].id`).
+- **Formes, pour ce qui ne doit pas être cité** (le contenu d'un message) : `Json.Empty`, `NotEmpty`
+  (chaîne, liste ou objet) et `Omitted` (chemin absent). Le verdict lit la vraie réponse ; l'observé, la
+  raison et le relevé ne disent que `empty`, `non-empty`, `null` ou `absent` (`Execution/ContentShape.cs`),
+  y compris à travers `Json.Entry` et `Json.Item` (`JsonExpectation.IsShape`). Côté relevés :
+  `StepBuilder.ObserveShape(nom, chemin)` (`ObserveSpec.ShapeOnly`) et, sur un dispatch attendu,
+  `DispatchMatcher.ObservingShape(chemins…)` : les noms des champs d'un objet, chacun avec ce mot. Le
+  chemin `$` désigne tout le corps.
+- `Json.AnyBit(masque)` et `NoBit(masque)` : un nombre dont au moins un bit, ou aucun, du masque est mis
+  (les `flags` de `GET /applications/@me`).
+- Ces formes ne changent pas ce que le journal écrit des réponses et des frames elles-mêmes : le contenu
+  d'un compte connu y reste (« Payloads de tiers », limites).
 - `ExpectationEvaluator` : attendu principal, puis chaque alternative ; une alternative
   reconnue reste un `mismatch` qui la nomme.
 - `Verdict` : `Match`, `Mismatch`, `Inconclusive`, `Observed`. Verdict d'étape : le pire de ses
@@ -1184,9 +1199,11 @@ le vrai décorateur, `ScriptedRawSocket`, `TestWait`), `VirtualClockSupport.cs`
 les scénarios qui exigent `Users:OtherBot`), `PlanReplica.cs`.
 
 `PlanReplica` est le **double d'un Discord qui répond par l'attendu principal** : il répond à chaque étape
-`Rest` d'un plan par son attendu principal (statut, `code`, arbre `errors`, valeurs du corps, captures
-numérotées), aux créations de ressources par un 201 et à tout nettoyage par un 200 ; `Overrides`
-remplace la réponse d'une étape pour essayer une alternative nommée. Un run complet contre ce double
+`Rest` d'un plan par son attendu principal (statut, `code`, arbre `errors`, valeurs du corps, formes et
+bits, captures numérotées), aux créations de ressources par un 201 et à tout nettoyage par un 200 ;
+`Overrides` remplace la réponse d'une étape pour essayer une alternative nommée. Un test qui joue des
+gestes lui donne l'ID du message qu'il invente (`Know`), relit ceux qu'il a choisis (`IdOf`) et peut fixer
+le texte d'une valeur attendue non vide (`NotEmptyText`). Un run complet contre ce double
 doit tout apparier (les étapes `NotAutomated`, `Connect` et `Disconnect` restent `inconclusive`, faute
 de transport Gateway), sans reste à nettoyer : c'est la vérification hors ligne qu'un scénario est
 cohérent avec lui-même. Il ne sait pas répondre à une série (`Times`, `ForEach`) : un test qui en
@@ -1207,7 +1224,7 @@ déroule une y répond lui-même (`Mp02BScenarioTests.Script`).
 | À défaire à la main | `ByHandTests` |
 | Gestes, interactions, NetCord | `HumanStepTests`, `InteractionStepTests`, `NetCordStepTests` (`ScriptedNetCordRest` écrit le message de NetCord) |
 | Multipart, DM | `MultipartTests`, `DirectMessageTrustTests` |
-| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur144ScenarioTests` (chaque frame qui cite un ID passe la garde), `Ur145ScenarioTests`, `Ur150ScenarioTests`, `GestureDependencyTests` (UR-145, UR-150 : chaque geste passé, `Needs`), `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `Ur163ScenarioTests`, `UserInstallScenarioTests` (UR-125, UR-135, payloads du fake écrits à la main) |
+| Scénarios | `Ur011ScenarioTests`, `Ur014ScenarioTests`, `Ur017ScenarioTests`, `Ur019ScenarioTests`, `Ur089ScenarioTests`, `Ur092ScenarioTests`, `Ur144ScenarioTests` (chaque frame qui cite un ID passe la garde), `Ur128ScenarioTests` (les deux groupes joués comme le fake, état du portail, gestes passés, aucun texte de tiers au journal), `Ur145ScenarioTests`, `Ur150ScenarioTests`, `GestureDependencyTests` (UR-145, UR-150 : chaque geste passé, `Needs`), `Ur153ScenarioTests`, `Mp02AScenarioTests` (UR-001, UR-003, UR-009, UR-010, UR-016, UR-019, UR-023), `Mp02BScenarioTests` (UR-024, UR-025, UR-027, UR-028, UR-030, UR-048, UR-051), `Ur039ScenarioTests` (serveur scripté aux règles du fake), `InteractionScenarioTests` (UR-005, UR-041, gestes joués par le script), `Mp04dScenarioTests` (UR-033, UR-042, UR-043, UR-044, UR-049, UR-052, gestes joués par le script ; UR-044 avec une guilde synthétique sur le shard 1, et sans elle), `Ur163ScenarioTests`, `UserInstallScenarioTests` (UR-125, UR-135, payloads du fake écrits à la main) |
 | Exceptions nommées, garde des mentions | `GuardExceptionTests` (voir « Exceptions nommées et garde des mentions ») |
 
 Un geste se simule en poussant le dispatch depuis `GatewayFixture.Say` quand la ligne commence par
@@ -1285,6 +1302,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-089 | 1 (saisie : étape 4.0 d'UR-017, non rejouée) ; si 0.a n'est pas `match`, les absences de 2 et 3 ne prouvent rien | aucun connu |
 | UR-092 | 0.a si `$G1` n'a pas de description (capture impossible, rien à rendre) ; exige `MANAGE_GUILD` | aucun connu ; « no GUILD_UPDATE » ne prouve rien si le `PATCH` n'a rien changé (comparer les deux descriptions relevées) |
 | UR-125 (avec UR-126, UR-127, UR-139) | 5.routes, 6.commands, 7.channel (`NotAutomated`) ; hors geste passé ou expiré (8 gestes) ; exige la préparation de « Application installée par l'utilisateur » | aucun connu ; les attendus sont des hypothèses du fake jamais observées (un `mismatch` sur un payload nomme le champ à lire dans les observations de l'étape) |
+| UR-128 | i (group DM, `NotAutomated`) ; hors geste passé ou expiré (12 gestes) ; tout a à j si `0.flags` n'est pas `match` ; k à m ne partent que sur `--steps k,l,m` (7 gestes) ; m.2 à m.4 sans `Channels:Join` (clé facultative) ; exige `Users:Operator` et l'intent `MESSAGE_CONTENT` activé au portail au départ | aucun contre Discord : attendus du fake jamais observés (« `MESSAGE_CONTENT` (MP-UR128) ») |
 | UR-135 (avec UR-125 (7)) | aucun, hors geste passé ou expiré (11 gestes, plus `6.restore`) ; exige la préparation d'UR-135 | aucun connu ; les attendus sont des hypothèses du fake jamais observées. `2.d` et les guildes de `READY` se lisent au journal |
 | UR-144 | 8.stage (salon de scène : serveur Communauté) et 9.expel (le bot ne peut pas revenir seul) ; `NotAutomated` ; 2 gestes de `$Second` ; 3.c sans guilde de la liste blanche sur le shard 1 de 2 ; 4.b si 4.a ne donne pas de pseudo au bot ; 12 si le geste de 12.w est passé ; 7.d et 9.a si la jonction de 7.c n'est pas lue, 10.f si 10.d ne la lit pas (un silence ne prouverait rien) ; les limites de 100 membres et de 100 `user_ids` ne sont pas vérifiées ; exige `Guilds:G2` sans le bot, `Users:Second`, les intents `GUILD_MEMBERS` et `GUILD_PRESENCES` | l'ordre des membres de 6 n'est pas jugé ; « ignoré » est « pas de `VOICE_STATE_UPDATE` en 5 s » ; si Discord met fin seul à l'état vocal (le bot n'ouvre pas de connexion vocale), les départs de 9, 10 et 11 ne sont pas ceux du point ; un silence ne se lit qu'avec son témoin : 2.a et 2.b avec 4.d, 3.a à 3.c avec 4.b à 4.d, 7.a et 7.b avec 7.c, 10.f seulement si 10.d **et** 10.e sont `match` |
 | UR-145 (avec les cas 1 et 2 d'UR-152) | hors geste passé ou expiré (4 gestes de `$Second`, 2 de l'opérateur) ; tout ce qui suit une garde (`0.g`, `0.a`) qui n'est pas `match` ; ce qui dépend d'un geste passé (« Gestes et dépendances ») ; exige `Users:Second`, l'intent `GUILD_MEMBERS`, un bot avec `MANAGE_CHANNELS`, `CONNECT`, `MUTE_MEMBERS`, `DEAFEN_MEMBERS`, `MOVE_MEMBERS` et un opérateur avec `MOVE_MEMBERS` | aucun connu ; le nombre de `VOICE_STATE_UPDATE` de 2.b et 5.a se compte au résumé ; 152.1b n'est pas le cas du point si Discord a mis fin à l'état vocal du bot avant le geste |
@@ -1645,6 +1663,76 @@ pas), le statut personnalisé (`1.b`), et en préparation les statuts à remettr
 
 **Effets qui restent** : les messages envoyés dans `$CH2` ; après un processus tué, `sweep` retrouve
 les commandes globales.
+
+### `MESSAGE_CONTENT` (MP-UR128)
+
+`Ur128MessageContent` : ce qu'une application sans `MESSAGE_CONTENT` lit d'un message. La session
+(handle `bot`) s'identifie avec `GUILDS` et `GUILD_MESSAGES` seuls, pour les deux groupes. Aucun texte
+n'est comparé ni relevé : chaque attendu et chaque relevé sur un contenu est une forme (« Attendus »), le
+contraire de l'hypothèse étant une alternative nommée (`the content is readable` ou `… is empty`). Chaque
+absence a son témoin : une lecture REST (ou la réponse d'un `POST`) faite avec l'intent, qui distingue un
+contenu vidé d'un contenu jamais écrit.
+
+**Préparation, à la main.**
+
+| À avoir | Pour |
+| --- | --- |
+| `ApplicationId`, `Guilds:G1`, `Users:Operator` | les deux groupes |
+| Portail des développeurs, *Bot* → *Privileged Gateway Intents* : **MESSAGE CONTENT INTENT activé** au départ | les deux groupes (`0.flags`, `k.0`) |
+| bot dans `$G1` avec `MANAGE_CHANNELS`, `MANAGE_ROLES`, envoi et lecture de l'historique ; scope `applications.commands` | préparation, `0.role`, `k.role` |
+| opérateur dans `$G1` : *Mention @everyone*, *Create Polls*, *Pin Messages* (ou *Manage Messages*) | e.3, g.1, k.6, k.7 |
+| `Channels:Join` (facultatif) : un salon de `$G1` dont le dernier message est une arrivée de membre | m.2 à m.4 |
+
+**Lancement**, l'intent activé au départ des deux :
+
+```bash
+dotnet run --project tools/Enx.NetCord.Testing.Probe -- run UR-128                  # a à j, 12 gestes
+dotnet run --project tools/Enx.NetCord.Testing.Probe -- run UR-128 --steps k,l,m    # k à m, 7 gestes
+```
+
+Le second demande de **désactiver** l'intent (`k.off1`, après les préparations et leurs témoins `k.w1` à
+`k.w5`), puis de le **réactiver** (`k.z1`). L'état est lu dans les `flags` de `GET /applications/@me`
+(bits 18 et 19) : `0.flags` et `k.0` refusent un intent désactivé, `k.off2` un intent encore activé. Ce
+sont des préconditions : rien n'est envoyé ensuite, aucun geste demandé, et l'alternative nommée dit quoi
+corriger. La ligne « réactiver l'intent » est listée « à défaire à la main » dès `k.off1` ; seul `k.z2`
+(`match`) la retire. Après un arrêt entre les deux, ou un `k.off2` en `mismatch` (`k.z1` et `k.z2` ne
+partent alors pas), vérifier le portail à la main.
+
+**Étapes.**
+
+| Cas | Étapes | Geste de l'opérateur | Jugé |
+| --- | --- | --- | --- |
+| a | a.1 à a.3 | écrire sans mention | dispatch vide, témoin, `referenced_message` de la réponse du bot vide |
+| j | j.1, j.2 | cliquer le bouton de la réponse de a | `message.referenced_message.content` lisible |
+| b | b.1 à b.3 | mentionner le bot | lisible, réponse comprise |
+| c | c.1, c.2 | commande de message sur a | cible lisible dans `resolved.messages`, la réponse et son dispatch |
+| d | d.1 à d.3 | transférer a | copie de l'opérateur vide, témoin ; copie du bot lisible |
+| e | e.1 à e.4 | mentionner le rôle, puis `@everyone` | vide, témoins |
+| f | f.1 à f.6 | répondre avec notification au message du bot, lancer la commande slash, répondre à sa réponse | lisible puis vide |
+| h | h.1, h.2 | répondre à la réponse slash, notification coupée, en écrivant la mention du bot | lisible |
+| g | g.1, g.2 | envoyer un sondage | `poll` absent |
+| i | `NotAutomated` | — | group DM avec le bot : il faudrait un jeton OAuth2 (MP-UR022A non livrée) |
+| k | k.0 à k.r7 | écrire, commande de message, transférer, mentionner rôle et `@everyone`, épingler, désactiver l'intent | témoins avec l'intent, puis message, transfert, mentions, réponse, réponse à la commande, liste et pins |
+| l | l.1 | — | 403 `160014` |
+| m | m.1 ; m.2 à m.4 | — | 400 `50021` pour le message système du pin ; de même pour l'arrivée de `$Join` |
+| fin | k.z1, k.z2 | réactiver l'intent | — |
+
+**Relances.** Le salon temporaire disparaît avec la run : un cas se relance avec ce qui le prépare.
+`--steps a,j` ; `--steps b` ; `--steps a,c` ; `--steps a,d` ; `--steps 0,e` (`0` porte le don du rôle,
+que la sélection n'ajoute pas seule) ; `--steps f` ou `f,h` ; `--steps g` ; k à m, toujours
+`--steps k,l,m`. `0.flags` et `0.connect` sont ajoutés seuls à une sélection de a à j.
+
+**Écarts à la procédure** (au plan) : « le tiers » est l'opérateur, clic de j compris ; a et j partagent
+une réponse du bot ; réponses et transferts du bot portent `allowed_mentions {"parse": []}` ; les témoins
+REST sont en plus ; h coupe la notification ; k à m créent leurs propres messages, et leur e réunit rôle
+et `@everyone` ; le transfert de d par le bot sans intent est l ; m transfère d'abord le message système
+d'un pin de l'opérateur (type 6), l'arrivée d'un membre (type 7) étant facultative.
+
+**Nettoyage et restes.** Commandes, rôle, message et salon temporaires sont supprimés ; transferts et pins
+partent avec le salon ; rien n'est écrit dans `$Join`. Après un processus tué, `sweep` retrouve ce qui
+porte `probe-ur128…`, et le portail est à vérifier. `@everyone` notifie les membres de `$G1`. Le texte
+tapé par l'opérateur (celui que donnent les consignes) reste dans le JSONL, comme pour tout compte
+connu : n'y rien taper de personnel.
 
 ### Effets qui restent après un run (MP-02A)
 

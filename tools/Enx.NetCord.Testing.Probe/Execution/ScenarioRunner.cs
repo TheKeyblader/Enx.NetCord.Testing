@@ -574,7 +574,7 @@ internal sealed class ScenarioRunner(
         var shown = Shown(body);
         foreach (var observe in step.Observes)
         {
-            var found = JsonPath.TryGet(shown, observe.Path, out var value);
+            var found = JsonPath.TryGet(observe.ShapeOnly ? body : shown, observe.Path, out var value);
             journal.Write(
                 "observation",
                 step.Number,
@@ -582,7 +582,10 @@ internal sealed class ScenarioRunner(
                 {
                     ["name"] = observe.Name,
                     ["path"] = observe.Path,
-                    ["value"] = found ? BodySanitizer.Body(value?.ToJsonString()) : "absent",
+                    ["value"] =
+                        observe.ShapeOnly ? ContentShape.Fields(found, value)
+                        : found ? BodySanitizer.Body(value?.ToJsonString())
+                        : "absent",
                 }
             );
         }

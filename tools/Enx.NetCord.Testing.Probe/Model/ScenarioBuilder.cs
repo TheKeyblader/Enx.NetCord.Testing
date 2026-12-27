@@ -234,6 +234,71 @@ internal sealed partial class ScenarioBuilder
         return reference;
     }
 
+    /// <summary>
+    /// Creates a message command <c>probe-…</c> (type 3: <c>Apps</c> in the menu of a message) of a configured guild before step 1,
+    /// deletes it at cleanup and declares the quota it consumes, like <see cref="TempGuildCommand"/>. A human step names it
+    /// <c>probe-…</c>.
+    /// </summary>
+    public Ref TempMessageCommand(Ref guild, string purpose)
+    {
+        var name = TemporaryName(guild, purpose);
+        var reference = new Ref(RefKind.Temporary, NextLabel("command"));
+        AddSetup(
+            "command",
+            reference,
+            ProbeRoute.From("/applications/", Application, "/guilds/", guild, "/commands"),
+            $$"""{"name":"{{name}}","type":3}""",
+            ProbeRoute.From("/applications/", Application, "/guilds/", guild, "/commands/", reference),
+            name
+        );
+        _costs.Add(Cost.Quota("application-command creates", 1, "200 per day per guild"));
+        return reference;
+    }
+
+    /// <summary>
+    /// Creates a mentionable role <c>probe-…</c> without any permission before step 1 and deletes it at cleanup. A human step names
+    /// it <c>@probe-…</c>.
+    /// </summary>
+    public Ref TempRole(Ref guild, string purpose)
+    {
+        var name = TemporaryName(guild, purpose);
+        var reference = new Ref(RefKind.Temporary, NextLabel("role"));
+        AddSetup(
+            "role",
+            reference,
+            ProbeRoute.From("/guilds/", guild, "/roles"),
+            $$"""{"name":"{{name}}","permissions":"0","mentionable":true}""",
+            ProbeRoute.From("/guilds/", guild, "/roles/", reference),
+            "@" + name
+        );
+        return reference;
+    }
+
+    private string TemporaryName(Ref guild, string purpose)
+    {
+        EnsureGuildAlias(guild);
+        if (!Purpose().IsMatch(purpose))
+        {
+            throw new ScenarioException($"Purpose '{purpose}' must be lowercase letters, digits and hyphens.");
+        }
+
+        return $"probe-{purpose}-<run>";
+    }
+
+    private void AddSetup(string kind, Ref reference, ProbeRoute createRoute, string body, ProbeRoute deleteRoute, string display)
+    {
+        if (_setup.Any(s => s.Display == display))
+        {
+            throw new ScenarioException($"Two resources are named {display}: give them different purposes.");
+        }
+
+        var create = new ProbeRequestSpec(HttpMethod.Post, createRoute, ProbeJson.FromLiteral(body), ProbeAuth.Bot, [], [], false);
+        var cleanup = new ProbeRequestSpec(HttpMethod.Delete, deleteRoute, null, ProbeAuth.Bot, [], [], false);
+        create.Route.Validate();
+        cleanup.Route.Validate();
+        _setup.Add(new SetupResource(kind, reference, create, "id", cleanup, display));
+    }
+
     private static bool IsJsonArray(string text)
     {
         try
@@ -1327,6 +1392,16 @@ internal sealed partial class StepBuilder
     public StepBuilder Observe(string name, string path)
     {
         _observes.Add(new ObserveSpec(name, path));
+        return this;
+    }
+
+    /// <summary>
+    /// Records what the value at <paramref name="path"/> holds without recording it: the names of the fields of an object, each
+    /// <c>empty</c>, <c>non-empty</c> or <c>null</c>. For a step about the content of messages, whose text is never written.
+    /// </summary>
+    public StepBuilder ObserveShape(string name, string path)
+    {
+        _observes.Add(new ObserveSpec(name, path, ShapeOnly: true));
         return this;
     }
 

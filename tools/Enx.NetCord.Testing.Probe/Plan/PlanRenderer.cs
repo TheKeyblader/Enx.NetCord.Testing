@@ -256,7 +256,7 @@ internal static partial class PlanRenderer
 
         foreach (var observe in step.Observes)
         {
-            lines.Add($"{Indent}observe {observe.Name} <- {observe.Path}");
+            lines.Add($"{Indent}observe {(observe.ShapeOnly ? "shape of " : string.Empty)}{observe.Name} <- {observe.Path}");
         }
     }
 
@@ -341,6 +341,11 @@ internal static partial class PlanRenderer
             foreach (var observed in expectation.Ordered.Where(m => m.ObservedPaths.Count > 0))
             {
                 lines.Add($"{Indent}{pad}observe {observed.Name}: {string.Join(", ", observed.ObservedPaths)}");
+            }
+
+            foreach (var observed in expectation.Ordered.Where(m => m.ShapePaths.Count > 0))
+            {
+                lines.Add($"{Indent}{pad}observe shape of {observed.Name}: {string.Join(", ", observed.ShapePaths)}");
             }
         }
 

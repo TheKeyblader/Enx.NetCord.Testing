@@ -42,10 +42,11 @@ internal static class ExpectationEvaluator
     )
     {
         var shown = show is null ? response : response with { Json = show(response.Json) };
-        var observed = Observe(shown, expectation);
+        var shapes = Shapes(expectation, response.Json, resolve);
+        var observed = Observe(shown, expectation, shapes);
         var expected = Describe(expectation, resolve);
         var expectedText = Text(expectation);
-        var observedText = ObservedText(shown, expectation);
+        var observedText = ObservedText(shown, expectation, shapes);
 
         var failures = Check(expectation, response, resolve, shown.Json);
         if (failures.Count == 0)
@@ -157,12 +158,26 @@ internal static class ExpectationEvaluator
                 && CheckBody(new BodyExpectation(entry.Path, entry.Value), held, resolve) is null,
             JsonExpectation.Item item => ElementOf(value as JsonArray, resolve(item.Id)) is { } element
                 && CheckBody(new BodyExpectation(item.Path, item.Value), element, resolve) is null,
+            JsonExpectation.Shape shape => ContentShape.Word(exists, value)
+                == shape.Kind switch
+                {
+                    ShapeKind.Empty => "empty",
+                    ShapeKind.NotEmpty => "non-empty",
+                    _ => "absent",
+                },
+            JsonExpectation.Bits bits => value is JsonValue v && v.TryGetValue<long>(out var held) && ((held & bits.Mask) != 0) == bits.Set,
             _ => false,
         };
 
         if (ok)
         {
             return null;
+        }
+
+        // A shape is read from the answer itself and quoted as a word: the value never is.
+        if (body.Value.IsShape)
+        {
+            return $"body {body.Path}: {ContentShape.Read(body.Value, json, body.Path, resolve)} instead of {body.Value.Describe()}";
         }
 
         if (shown is not null)
@@ -180,7 +195,22 @@ internal static class ExpectationEvaluator
         return $"body {body.Path}: {(exists ? (value?.ToJsonString() ?? "null") : "absent")} instead of {body.Value.Describe()}";
     }
 
-    private static JsonObject? ElementOf(JsonArray? list, string? id) =>
+    // The paths an expectation (or an alternative) judges by their shape, with the words of the answer: they are never quoted.
+    private static Dictionary<string, string> Shapes(RestExpectation expectation, JsonNode? json, Func<Ref, string?> resolve)
+    {
+        var shapes = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var body in expectation.Body.Concat(expectation.Alternatives.SelectMany(a => a.Expectation.Body)))
+        {
+            if (body.Value.IsShape)
+            {
+                shapes.TryAdd(body.Path, ContentShape.Read(body.Value, json, body.Path, resolve));
+            }
+        }
+
+        return shapes;
+    }
+
+    internal static JsonObject? ElementOf(JsonArray? list, string? id) =>
         id is null
             ? null
             : list?.OfType<JsonObject>().FirstOrDefault(e => e["id"] is JsonValue v && v.TryGetValue<string>(out var s) && s == id);
@@ -284,7 +314,7 @@ internal static class ExpectationEvaluator
         return result;
     }
 
-    private static JsonObject Observe(ProbeRestResponse response, RestExpectation expectation)
+    private static JsonObject Observe(ProbeRestResponse response, RestExpectation expectation, Dictionary<string, string> shapes)
     {
         var result = new JsonObject { ["status"] = response.Status };
         if (Number(response.Json, "code") is { } code)
@@ -317,7 +347,10 @@ internal static class ExpectationEvaluator
         var body = new JsonObject();
         foreach (var path in paths)
         {
-            body[path] = JsonPath.TryGet(response.Json, path, out var value) ? value?.DeepClone() : "absent";
+            body[path] =
+                shapes.TryGetValue(path, out var shape) ? shape
+                : JsonPath.TryGet(response.Json, path, out var value) ? value?.DeepClone()
+                : "absent";
         }
 
         if (body.Count > 0)
@@ -360,7 +393,7 @@ internal static class ExpectationEvaluator
         return text;
     }
 
-    private static string ObservedText(ProbeRestResponse response, RestExpectation expectation)
+    private static string ObservedText(ProbeRestResponse response, RestExpectation expectation, Dictionary<string, string> shapes)
     {
         var parts = new List<string> { response.Status.ToString(CultureInfo.InvariantCulture) };
         if (Number(response.Json, "code") is { } code)
@@ -382,7 +415,11 @@ internal static class ExpectationEvaluator
             .Distinct();
         foreach (var path in paths)
         {
-            parts.Add($"{path} = {(JsonPath.TryGet(response.Json, path, out var value) ? (value?.ToJsonString() ?? "null") : "absent")}");
+            var observed =
+                shapes.TryGetValue(path, out var shape) ? shape
+                : JsonPath.TryGet(response.Json, path, out var value) ? (value?.ToJsonString() ?? "null")
+                : "absent";
+            parts.Add($"{path} = {observed}");
         }
 
         return string.Join(", ", parts);

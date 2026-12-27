@@ -185,6 +185,10 @@ public sealed class PreconditionTests
                 ("UR-125", "0.g2"),
                 ("UR-125", "0.global"),
                 ("UR-125", "0.dm"),
+                // The state of MESSAGE_CONTENT in the portal: enabled for a to j and before k to m, then disabled.
+                ("UR-128", "0.flags"),
+                ("UR-128", "k.0"),
+                ("UR-128", "k.off2"),
                 ("UR-135", "0.app"),
                 ("UR-135", "0.g2"),
                 ("UR-135", "1.a"),

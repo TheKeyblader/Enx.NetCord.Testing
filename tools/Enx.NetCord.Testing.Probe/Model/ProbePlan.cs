@@ -97,7 +97,11 @@ internal sealed record CaptureSpec(string Path, Ref? Reference, SecretRef? Secre
 /// <summary>A value recorded without any expectation.</summary>
 /// <param name="Name">Name shown in the journal.</param>
 /// <param name="Path">Dotted path in the response body (<c>$</c> for the whole body).</param>
-internal sealed record ObserveSpec(string Name, string Path);
+/// <param name="ShapeOnly">
+/// When <see langword="true"/>, only the names of the fields and <c>empty</c>, <c>non-empty</c>, <c>null</c> or <c>absent</c> are
+/// written, never a value.
+/// </param>
+internal sealed record ObserveSpec(string Name, string Path, bool ShapeOnly = false);
 
 /// <summary>The steps of a run.</summary>
 /// <param name="Steps">The steps to run, in the order of the plan.</param>

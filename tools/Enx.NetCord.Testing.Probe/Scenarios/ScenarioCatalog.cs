@@ -52,6 +52,7 @@ internal sealed class ScenarioCatalog
             new Ur144GatewayCommands(),
             new Ur145VoiceByMemberPatch(),
             new Ur150Presences(),
+            new Ur128MessageContent(),
             new Ur153Replies(),
             new Ur161ReplyPingAfterEdit(),
             new Ur162InvalidUnicode(),
