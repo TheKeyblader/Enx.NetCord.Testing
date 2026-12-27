@@ -107,7 +107,9 @@ commande et traduit les exceptions en code de sortie (`ExitCodes`).
 `ProbeConfiguration.FromPairs` reçoit des paires `Section:Clé` (user-secrets, puis variables
 `ENX_PROBE_*`, qui l'emportent). Clés : tableau de l'ADR 0015, § 6 ; `KnownKeys` liste celles
 que `configure` demande. `Channels:Media` (salon media de `$G1` créé à la main, un bot n'en crée
-pas) est facultative (UR-010 4 ; `4.0` en relit le type). `Guilds:G5` (seconde guilde du bot, avec au
+pas) est facultative (UR-010 4 ; `4.0` en relit le type). `Channels:Join` (salon de `$G1` dont le
+dernier message est un message d'arrivée, en général le salon système juste après une arrivée)
+l'est aussi (UR-153 3). `Guilds:G5` (seconde guilde du bot, avec au
 moins un emoji personnalisé) l'est aussi (UR-014 9.l, UR-078 6) ; la même valeur que `Guilds:G1` est
 refusée.
 
@@ -298,7 +300,8 @@ internal sealed class Ur900Example : IProbeScenario
   mais la clé est retirée de `Requires` : `run` ne la refuse pas quand elle manque, les étapes qui
   l'envoient sont `inconclusive` (`RunState.Resolve` : `$Media is not configured (Channels:Media)`)
   et le reste tourne. Une valeur configurée passe les mêmes contrôles (Snowflake, `TargetPolicy`).
-  Utilisées par UR-001 11 (`Users:Second`) et UR-010 4 (`Channels:Media`) ; `plan` ne les liste
+  Utilisées par UR-001 11 (`Users:Second`), UR-010 4 (`Channels:Media`) et UR-153 3
+  (`Channels:Join`) ; `plan` ne les liste
   pas dans `requires`, le scénario les dit par un `Deviation`. Une clé demandée à la fois comme
   obligatoire et comme facultative est une erreur de plan (`ScenarioBuilder.Declare`), tout comme
   la clé facultative d'un compte dont une étape humaine attend le geste (`ScenarioBuilder.Build`).
@@ -727,7 +730,7 @@ vraie socket).
   `CloseClient(code)`. `Frames` : `Identify(TokenKind, intents, shard)` (`.With(champ, json)`
   remplace ou ajoute un champ de `d`, `.Without(champ)` l'omet ; `intents: null` omet le champ),
   `Resume(token, session, SeqSpec)` (`SeqSpec.Literal(n)` ou
-  `SeqSpec.LastOf(connexion, +1000)` ; `.With(champ, json)`), `Heartbeat`, `Op`, `Text`,
+  `SeqSpec.LastOf(connexion, +1000)` ; `.With(champ, json)`, `.Without(champ)`), `Heartbeat`, `Op`, `Text`,
   `Binary(frame)`. `Frame` : `Op`, `Dispatch`, `Close`, `Quiet`.
 - **Message binaire** : `Frames.Binary` (`BinaryFrame`) envoie le texte d'une autre frame dans un
   message binaire (`IRawSocket.SendBinaryAsync`). Le journal écrit **le texte**, jamais un
@@ -735,7 +738,11 @@ vraie socket).
   `IDENTIFY` binaire est compté et espacé comme un autre. `Binary` refuse un `RESUME` et un
   `HEARTBEAT` à `SeqSpec.LastOf` : le plan ne contrôle pas leurs références dans l'enveloppe.
 - Un `IDENTIFY` ne lit le jeton que s'il l'envoie (ni `.With("token", …)` ni
-  `.Without("token")`) ; un `RESUME` le lit toujours, même avec `.With("token", …)`.
+  `.Without("token")`) ; un `RESUME` le lit toujours, même avec `.With("token", …)`, sauf
+  `.Without("token")`.
+- `ResumeFrame.Without("seq")` : le `seq` n'est ni envoyé ni résolu ; `GatewayScope` ne demande
+  alors pas que la connexion qu'il nomme ait été ouverte, et un `seq` jamais reçu ne retient pas
+  la frame (`GatewaySession.RenderFrame`).
 - Le plan compte comme `IDENTIFY` un `Frames.Op(2, …)`, comme la run.
 - `Abort()` coupe sans closing : la session reste reprenable. `CloseClient(code)` ferme du côté
   client ; 1000 comme 1001 terminent la session. Un `Capture` suivi du `Resume` qui l'utilise,
@@ -769,7 +776,7 @@ vraie socket).
   `mismatch`, qui nomme l'alternative du silence (`.Or("…", Frame.Op(9))`) si ce qui est arrivé la
   remplit. Pour observer plus longtemps qu'un intervalle de heartbeat, une étape `Wait` puis un
   `Quiet` court : l'outil ne bat pas pendant un échange, et la file garde ce qui est arrivé
-  pendant l'attente (UR-039 4.d et 4.e).
+  pendant l'attente.
 - `Collect` relève opcode et nom d'event, jamais un payload.
 - `Capture` lit la dernière frame comparée, jamais une frame `Dropped`
   (`RawAction.CaptureFromLast`) ; `FrameEvaluator.Check` ne lit pas non plus le payload d'une
@@ -1097,11 +1104,11 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-008 | aucun | aucun connu (2.c attend l'observé, que le fake ne répond pas encore) ; lire le 51ᵉ salon et les trois `CHANNEL_UPDATE` de 4.c |
 | UR-009 | aucun ; les positions par défaut de 1.a à 1.e sont des relevés (la guilde n'est pas neuve) | aucun inattendu : 4, 5.a, 5.c, 6.a et 6.b attendent l'observé du 2026-12-10, que le fake ne suit pas (alternatives « current fake » ; 6.a diverge volontairement) ; 3.c ne compare pas l'ordre, l'analyse le lit (`$T2` avant `$T1` : tri par position) ; une relance demande `0` et `1` (les salons sont créés à l'étape 1), et `4` avant `5` |
 | UR-010 | 4 sans `Channels:Media` (clé facultative). Dans une guilde sans NEWS, en plus : 5.a, 5.b, 6.a, 9.c, 9.d, 9.e (le salon d'annonces n'existe pas) ; sans Community : 2.b, 7.f à 7.j, 7.m (forum absent) | aucun inattendu dans la `$G1` actuelle (Community et `NEWS`) : les attendus sont l'observé du 2026-12-10, et les écarts du fake sont des alternatives nommées (voir « Attendus d'ordre… ») ; 4 et 6.d n'ont jamais été observés. Si `4.0` n'est pas `match` (`$Media` n'est pas un salon media : un forum répond aussi `50008`), l'analyse écarte 4. Sans NEWS ou sans Community : 0.a, 0.b, 0.d (alternatives « guild without … ») ; une relance demande `0` |
-| UR-011 | 9.g (salon media non créable, UR-108). DM vide : 2.c, 4.a, 6, la raison nomme le geste (« write-to-the-bot-from-the-operator-account »). Guilde sans `NEWS`, en plus : 9.k, 9.l, 9.m ; sans Community, en plus : 9.f, 9.i | DM vide : 0.b (« empty DM: … ») ; guilde sans `NEWS` : 9.c (« guild without the NEWS feature ») ; sans Community : 9.b (« guild without the Community feature »). Aucun autre connu ; 4.c, 7.j, 7.k, 10.c à 10.e, 11, 12.a et 12.b n'ont jamais été observés |
-| UR-014 | 9.l0 et 9.l sans `Guilds:G5` (clé facultative) ; 10.f (super réaction : geste humain et compte Nitro) | aucun connu ; les étapes 9 à 11 n'ont jamais été observées, et le point UR-140 attend 400 à 10.c (alternative « refused like any text ») |
+| UR-011 | 9.g (salon media non créable, UR-108). DM vide ou dernier message du bot : 2.c, 4.a, 6, la raison nomme le geste (« write-to-the-bot-from-the-operator-account »). Guilde sans `NEWS`, en plus : 9.k, 9.l, 9.m ; sans Community, en plus : 9.f, 9.i | DM vide ou dernier message du bot : 0.b (« empty DM: … » ou « the newest message is the bot's: … ») ; guilde sans `NEWS` : 9.c (« guild without the NEWS feature ») ; sans Community : 9.b (« guild without the Community feature »). Aucun autre connu ; 10.c (depuis son corps `[]`), 10.f et les fenêtres de 11.d et 11.e n'ont jamais été observés |
+| UR-014 | 9.l0 et 9.l sans `Guilds:G5` (clé facultative) ; 10.f (super réaction : geste humain et compte Nitro) | aucun connu contre Discord (attendus observés le 2026-12-06 et le 2026-12-27) ; 9.l n'a jamais été observée. Un fake d'avant PAR-ERR-05B ou PAR-ERR-03J est nommé `FormerFake` (9.a à 9.d, 9.m, 10.c, 11.a, 11.b) |
 | UR-077 | 3 (emoji d'une guilde sans le bot : aucun moyen d'en avoir l'ID) ; 4.b à 4.f si le geste 4.a est passé | aucun connu, jamais observé. 4.c à 4.f : « name null » est la lecture des docs ; sans le 403 `30010` de 7.v, 7.u ne prouve rien de l'ordre |
-| UR-078 | 6.a et 6.b sans `Guilds:G5` ; 10 (51ᵉ emoji) | aucun connu, jamais observé ; avec une `$G1` au quota d'emojis, les créations répondent 400 `30008` |
-| UR-079 | 3.b sans `Users:OtherBot` ; 5 (2001ᵉ emoji) | aucun connu, jamais observé |
+| UR-078 | 6.a et 6.b sans `Guilds:G5` ; 10 (51ᵉ emoji) | aucun connu (observé le 2026-12-27) ; 6.a et 6.b n'ont jamais été observées, et 4 ne prouve rien de la limite de taille (image complétée de zéros, MP-UR078B). Avec une `$G1` au quota d'emojis, les créations répondent 400 `30008` |
+| UR-079 | 3.b sans `Users:OtherBot` ; 5 (2001ᵉ emoji) | aucun connu (observé le 2026-12-27) |
 | UR-080 | 4.a à 4.d et 5 (formulaire multipart que l'outil n'envoie pas) ; 6 (sticker d'une guilde sans le bot) | aucun connu, jamais observé |
 | UR-081 | 7.b et 7.e si le geste 7.a est passé | aucun connu, jamais observé. 4 ne dit rien si 2 n'a pas créé l'emoji ; 7.c est en `mismatch` sans sticker déposé |
 | UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | 3 si la guilde a des membres en ligne (`approximate_presence_count` ≠ 0) |
@@ -1115,7 +1122,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-030 | aucun ; exige `Users:Second` (membre de `$G1`, non administrateur) et un bot avec `MODERATE_MEMBERS` et `CREATE_INSTANT_INVITE`, **sans `ADMINISTRATOR`**, au-dessus de `$Second` | aucun connu |
 | UR-048 | 8.g (permissions d'une commande posées à la main) ; exige `Guilds:G2` (guilde sans le bot) et `Users:OtherBot` | aucun connu dans une `$G1` sans commande ; avec des commandes de message, si 0.a est écartée par `--steps`, la limite de 15 arrive plus tôt (alternative de 5.x) |
 | UR-051 | 3 (limite de 200 créations par jour : jamais atteinte exprès) | aucun connu si `$G1` n'a aucune commande avant le run ; sinon, si 0.a est écartée par `--steps`, 4.b à 4.g lisent peut-être la commande d'un autre (ils lisent `[0]`) |
-| UR-039 (et cas d'UR-083, UR-095, UR-133, UR-136) | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | 4.e si A reçoit encore un op 9 après un transfert (alternative « late INVALID_SESSION, not resumable », observé le 2026-12-06, cause non établie) ; aucun autre connu |
+| UR-039 (et cas d'UR-083, UR-095, UR-133, UR-136) | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | 4.h ou 4.m si l'op 9 tardif d'une connexion dépossédée (environ 37 s après le transfert, observé, cause non établie, non modélisé) tombe dans leur échange (alternative « late INVALID_SESSION ») ; aucun autre connu |
 | UR-041 | aucun, hors geste passé ou expiré (5 gestes) | aucun connu ; 3.a : un relevé `NetCord` « threw … » avec `netcord.log` dit que NetCord n'a pas lu la réponse |
 | UR-033 | 4.list (les salons proposés par le client, `NotAutomated`) ; hors geste passé ou expiré (3 gestes) ; 3.global et 3.run si 3.dm n'est pas `match` | aucun connu ; `data.resolved` (les deux gestes à option `CHANNEL`) se lit au résumé ou au JSONL, sa clé étant un ID |
 | UR-042 | aucun, hors geste passé ou expiré (2 gestes) | aucun connu ; 4.a et 4.b sont la référence des routes de messages à laquelle comparer 1.a à 3.d |
@@ -1129,51 +1136,70 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-135 (avec UR-125 (7)) | aucun, hors geste passé ou expiré (11 gestes, plus `6.restore`) ; exige la préparation d'UR-135 | aucun connu ; les attendus sont des hypothèses du fake jamais observées. `2.d` et les guildes de `READY` se lisent au journal |
 | UR-145 (avec le cas 2 d'UR-152) | 152.1 (op 4 du bot, `NotAutomated`) ; hors geste passé ou expiré (4 gestes de `$Second`) ; tout ce qui suit une garde (`0.g`, `0.a`) qui n'est pas `match` ; ce qui dépend d'un geste passé (« Gestes et dépendances ») ; exige `Users:Second`, l'intent `GUILD_MEMBERS` et un bot avec `MANAGE_CHANNELS`, `MUTE_MEMBERS`, `DEAFEN_MEMBERS`, `MOVE_MEMBERS` | aucun connu ; le nombre de `VOICE_STATE_UPDATE` de 2.b et 5.a se compte au résumé |
 | UR-150 (avec UR-151) | 3 (op 8 du bot, `NotAutomated`) ; hors geste passé ou expiré (9 gestes de `$Second`) ; tout ce qui suit une garde qui n'est pas `match` ; ce qui dépend d'un geste passé (« Gestes et dépendances ») ; exige `Users:Operator`, `Users:Second`, les intents `GUILD_MEMBERS` et `GUILD_PRESENCES`, `$Operator` et `$Second` invisibles au départ | aucun connu ; 2.a, 151.3b et 151.2b sont faussés si `$Operator` n'est pas invisible ; 151.3b et 151.2b valent plus de 0 et de 1 si un autre membre de `$G1` est en ligne (retrancher `filtered.presences` de `0.connect`) |
-| UR-153 | 1.b (réponse avec ping : la garde des mentions la refuse, `NotAutomated`) ; 2.c si 2.b n'est pas `match` | aucun connu. 1.a envoie `allowed_mentions` inerte, donc `replied_user` faux : elle ne dit pas si l'auteur figure dans ses `mentions` quand la réponse notifie. Aucun geste, aucune connexion |
+| UR-153 | 1.b (réponse avec ping : la garde des mentions la refuse, `NotAutomated`) ; 2.c et 2.d si 2.b n'est pas `match` ; 3.0, 3.a et 3.b sans `Channels:Join` (clé facultative) | 3.0 si `$Join` n'est pas un salon de `$G1` ; 3.a si le dernier message de `$Join` n'est pas un message d'arrivée (rien n'est alors envoyé) ; 2.d et 3.b n'ont jamais été observées. 1.a envoie `allowed_mentions` inerte, donc `replied_user` faux : elle ne dit pas si l'auteur figure dans ses `mentions` quand la réponse notifie. Aucun geste, aucune connexion |
 | UR-163 | aucun ; exige `Guilds:G1`, `Users:Operator` et `Users:Second`, membres de `$G1` (0.a, 0.b) | aucun connu. Si 1 ne rend aucune mention, `2.0` arrête la run : elle ne tranche rien (le drapeau `SUPPRESS_NOTIFICATIONS` n'a jamais été observé) |
 
-UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009) ; ce qu'il faisait
-avant est l'alternative « (the fake before PAR-GW-06) ». Les étapes 4.d à 4.j, 7.c, 7.d, 12.c à
-12.j, 14 et 15 ajoutent des cas au point ; une relance les vise avec
-`--steps 1.d,1.e,4,7.a,7.c,7.d,12,14,15` (4 en entier, les sessions viennent de 4.a et 4.f ; 7.a
-avant 7.c et 7.d).
+UR-039 : l'attendu de chaque étape est le fake (amendement 09C de l'ADR 0009, aligné sur les runs
+des 2026-12-06 et 2026-12-27) ; ce qu'il faisait avant est l'alternative
+« (the fake before PAR-GW-06) » ou « (the fake before PAR-GW-08) ». Les étapes 4.f à 4.m, 7.c à
+7.e, 12.c à 12.j, 14 et 15 ajoutent des cas au point. Ce que le run du 2026-12-27 n'a pas tranché
+se relance avec `--steps 4,7.a,7.e` : 3 `IDENTIFY` (4.a, 4.f, 7.a).
 
-**Lire l'op 9 de 4.e.** L'outil bat pour A (connexion E) pendant 4.d, à 90 % de l'intervalle de
-`HELLO` (environ 37 s) : l'op 9 pourrait répondre à ce heartbeat. L'analyse compare son `seq` de
-journal et son heure (`at`) à ceux de l'op 1 `auto: true` de E avant de le dire non sollicité.
-4.f ne répond à UR-136 (1) que si 4.e a vu l'op 9 ; sans lui, elle dit seulement qu'une
-connexion dépossédée accepte un `IDENTIFY`.
+**Ordre de l'étape 4.** Les numéros ne suivent pas l'ordre : 4.a, 4.b, 4.c, 4.f, 4.g, 4.h, 4.m,
+4.j, 4.k, 4.i, 4.l. 4.j (jeton faux) passe avant 4.i pour que F soit encore liée à la session de
+B. Sur le chemin attendu, 4.j a déjà détaché cette session de F : 4.i reprend donc une session
+**détachée** depuis une connexion liée. Extrapolations du fake que l'étape vise : une connexion
+dépossédée accepte op 4, 8, 31 et 43 sans effet (4.m) ; un `RESUME` refusé sur une connexion liée
+répond op 9 `d: false` sans close (4.j) et lui retire sa session (4.k attend 4003 sur un op 3) ; la
+session qu'une connexion laisse en reprenant une autre reste reprenable (4.l, celle de A que W
+tenait). Le verdict de 4.m prouve seulement qu'aucun close ne suit les quatre commandes (op 11
+reçu), pas qu'elles sont sans effet : les dispatchs sautés avant l'op 11 sont à lire (`skipped` du
+journal). 4.f ne répond à UR-136 que pour un `IDENTIFY` sans op 9 préalable.
 
-**Dépendances.** 4.g à 4.i dépendent de la session que 4.f ouvre : si A ne l'obtient pas, elles
-sont `inconclusive`. 4.j dépend de 4.i : si 4.i transfère la session de B (F) vers W, F est
-dépossédée et 4.j ne teste plus une connexion liée. 7.d reprend la session de 7.c : si Discord la
-termine à 7.c (4007), 7.d répond op 9 et ne dit rien du `seq` négatif. 15 lit `large` sur le
-premier `GUILD_CREATE`, d'une guilde de 2 à 50 membres ; 15.b (300) ne prouve que l'acceptation
-ou le refus.
+**Dépendances.** 4.g, 4.h, 4.m et 4.l dépendent de la session que 4.f ouvre : si A ne l'obtient
+pas, elles sont `inconclusive`. D'autres dépendances ne sont pas tenues par l'outil (`Needs` ne
+vaut que pour les étapes REST, `Precondition` arrêterait tout le reste du scénario) ; l'analyse
+écarte, quel que soit leur verdict : 4.j si 4.b n'est pas `match`, 4.h et 4.m si 4.g ne l'est pas,
+4.l si 4.i ne l'est pas. Si 4.h reçoit « late INVALID_SESSION », écarter aussi 4.m, sur la même
+connexion. 7.d reprend la session de 7.c :
+si Discord la termine à 7.c (4007), 7.d répond op 9 et ne dit rien du `seq` négatif. 7.e envoie le
+`RESUME` sans `seq`, puis le même avec `seq` sur la même connexion : ce second échange est le
+contrôle, sans `RESUMED` le refus ne prouve rien. 15 lit `large` sur le premier `GUILD_CREATE`,
+d'une guilde de 2 à 50 membres ; 15.b (300) ne prouve que l'acceptation ou le refus.
 
 UR-089 est à moitié porté par UR-017 : la saisie du bot est son étape 4.0 (`run UR-017 --steps 0,4`, qui
 couvre aussi UR-141). Elle n'attend que `channel_id` et `user_id` ; la présence de `member`, que UR-089
 demande, se lit au JSONL :
 `jq 'select(.kind=="gateway.frame" and .step=="4.0" and .t=="TYPING_START") | .payload.d | has("member")' <journal.jsonl>`.
 
-UR-017 : l'attendu est le fake d'après PAR-REST-06A, ce qu'il faisait avant est l'alternative
-« (the fake before PAR-REST-06A) » (1.c, 2.a, 2.b, 4.b, 4.c, 4.e, 4.f, 5, 6.p). Chaque groupe
+UR-017 : l'attendu est le fake, aligné sur les runs des 2026-12-06 et 2026-12-27 ; ce qu'il faisait
+avant est l'alternative « (the fake before PAR-REST-06A) » (1.c, 2.a, 2.b, 4.b, 4.c, 4.e, 4.f, 5,
+6.p, 6.y) ou « (the fake before PAR-REST-06B) » (4.c, 6.l, 6.n). Chaque groupe
 se relance seul, avec le handle `bot` (`0`) quand il a des fenêtres :
 
 | Relance | Objet | Coût hors préparation (3 ressources) |
 | --- | --- | --- |
-| `--steps 0,1,2` | idempotence, les deux ordres du dépin, `edited_timestamp` relevé | 8 requêtes, 1 `IDENTIFY` |
-| `--steps 0,4` | pins et typing d'une catégorie et d'un forum ; UR-141 (4.0 est le contrôle : sans son `TYPING_START`, le point n'est pas concluant) | 2 salons |
-| `--steps 0,6` | `last_pin_timestamp` et `pinned_at` au format REST, `before` valide, UR-143 ; salon à part, 3.b le remplirait | 1 salon |
+| `--steps 0,1,2` | idempotence, pin et dépin, `edited_timestamp` relevé | 8 requêtes, 1 `IDENTIFY` |
+| `--steps 0,4` | pins et typing d'une catégorie (muette) et d'un forum ; UR-141 (4.0 est le contrôle : sans son `TYPING_START`, le point n'est pas concluant) | 2 salons |
+| `--steps 0,6` | `last_pin_timestamp` et `pinned_at` au format REST, `before` valide, date gardée après suppression, relecture après le dépin (6.q), recalcul après un dépin (6.r à 6.z, où 6.w1 relève la date du pin de E pour que 6.z distingue « la date de E est gardée » d'une autre) ; salon à part, 3.b le remplirait. Le groupe 6 se relance **en entier** : ses étapes s'enchaînent | 1 salon, 5 messages |
 | `--steps 7` | UR-142, sur le handle `late` connecté après ses salons | 3 salons, 1 DM, 1 `IDENTIFY` |
+
+**Ordre `MESSAGE_UPDATE` / `CHANNEL_PINS_UPDATE`.** Discord n'en a pas de stable (observé le
+2026-12-27) et une fenêtre n'attend qu'un ordre (`DispatchExpectation.Ordered`) : chaque étape de
+pin ou de dépin n'en contrôle donc qu'**un**, et les deux ordres réels sont `match`. Pin, suivi du
+message système : `MESSAGE_UPDATE` à 1.a, 6.c et 6.s, `CHANNEL_PINS_UPDATE` à 2.c, 6.g et 6.w.
+7.j (pin, sans contrôle du message système) : `MESSAGE_UPDATE`.
+Dépin : `MESSAGE_UPDATE` à 1.c et 7.k, `CHANNEL_PINS_UPDATE` (et sa date) à 2.a, 6.p et 6.y. L'ordre
+observé se lit dans `observed_text` ; la présence des deux dispatchs d'un **même** geste n'est pas
+contrôlée par le verdict.
 
 3.b exige un `$CH1` sans pin : 2.a dépingle `$M`, 2.d supprime le dernier, et les groupes 6 et 7
 n'épinglent que dans leurs salons. Le groupe 3 se relance avec `--steps 0,1.a,1.d,2.a,3` : 3.c a
 besoin du message système (`1.a`, `1.d`), et sans `2.a` `$M` reste épinglé, donc le 250ᵉ pin est
 refusé.
 
-Un pin avant une fenêtre qui interdit `CHANNEL_PINS_UPDATE` (2.c, 6.c, 6.g) et l'envoi de C avant le
-dépin (6.o) ont leur propre fenêtre ; les dépins n'interdisent que le message système
+Un pin avant une fenêtre qui interdit `CHANNEL_PINS_UPDATE` (2.c, 6.c, 6.g, 6.w) et l'envoi de C
+avant le dépin (6.o) ont leur propre fenêtre ; les dépins n'interdisent que le message système
 (`MESSAGE_CREATE` de type 6).
 
 **Lire 7.connect.** L'attendu ne dit que l'arrivée du `GUILD_CREATE` : aucune primitive ne choisit
@@ -1199,14 +1225,39 @@ Sauf mention contraire ci-dessus, les attendus des étapes 14 à 24 sont des hyp
 UR-008 : 2.c attend `CHANNEL_PARENT_INVALID_PARENT` (observé) et nomme « CHANNEL_PARENT_INVALID
 (current fake, before PAR-REST-02A) ».
 
-UR-014 : le `10014` du fake vaut 400 au `PUT` (observé) et 404 au `GET` et aux `DELETE`
-(hypothèse, UR-072) : les étapes 9.a à 9.d attendent 404 et nomment 400 ; 9.e à 9.h attendent que
-le message inconnu passe avant la forme de l'emoji (`10008`).
+UR-014 : un emoji mal formé vaut 400 `10014` au `PUT` comme au `GET` et aux `DELETE` (observé,
+2026-12-27), ce qu'attendent 9.a à 9.d et 10.c ; 9.e à 9.h attendent que le message inconnu passe
+avant la forme de l'emoji (`10008`). Un `type` hors bornes ne donne que `ENUM_TYPE_COERCE` (9.m),
+et un chemin mal formé masque la query (11.a, 11.b : `errors.limit` absent).
+
+UR-048 1.a nomme aussi 403 `20012` : c'est la réponse observée sur les emojis de l'application d'un
+autre bot (UR-079 3.b). UR-089 2 attend `MESSAGE_REACTION_ADD` sans `burst_colors`.
+
+**UR-078 et UR-079** attendent l'observé du 2026-12-27 sur des routes que le fake ne fait pas
+(voir « Attendus des emojis et stickers ») ; ce que le point supposait avant est nommé
+`FormerHypothesis`.
+
+**UR-153 3** lit d'abord `$Join` (3.0) : 3.a et 3.b ne partent que si c'est un salon de `$G1`
+(`guild_id`), leur chemin portant l'ID que 3.0 capture (`CaptureIfMatched`). 3.b ne répond qu'à un
+message que 3.a a lu de type 7 : sinon 3.a est `mismatch` (alternative qui le dit) et rien n'est
+envoyé. Une réponse acceptée est supprimée.
 
 UR-011, étapes ajoutées : 0.e envoie deux pièces jointes pour 4.c ; 7.j et 7.k départagent les
 fenêtres de `after` (curseur éloigné, `limit=3`) ; 11 déroule UR-129 ; 12.a envoie un corps **JSON**
 de 26 214 446 octets (25 Mio de `content` et l'enveloppe) à côté de 12.b. UR-160 est aux étapes
 11.a et 11.b d'UR-014.
+
+**Garde de 0.b.** 2.c, 4.a et 6 suppriment en masse, modifient et suppriment « le message de
+l'autre partie » : 0.b ne le capture (`CaptureIfMatched`) que si son auteur est `$Operator`. DM
+vide ou dernier message du bot : 0.b est `mismatch` (alternative qui le dit), les trois étapes sont
+`inconclusive` et rien de destructeur ne part.
+
+**Alignement du 2026-12-27.** 3 et 10 à 11 attendent le fake d'après PAR-ERR-04B et PAR-ERR-04D
+(`FormerFake` pour l'ancien). 10.c édite un message inexistant avec `[]`, que Discord ne convertit
+pas : `STRING_TYPE_CONVERT` dit que le corps est jugé avant le message, `10008` l'inverse. 10.f
+(`{}`) n'a jamais été observé. **Lire 11.d et 11.e** : le doublon `enforce_nonce` ne doit produire
+qu'un `MESSAGE_CREATE`, lu sur le handle `bot` de 11.connect ; les fenêtres reconnaissent le
+message à son `content` (« probe enforce nonce »), que seuls ces deux envois portent.
 
 **Lire 4.c.** L'édition ne liste que la première des deux pièces jointes de 0.e : l'attendu (le
 fake) est la première gardée et la seconde retirée. L'alternative « the attachment the list omits
@@ -1221,10 +1272,11 @@ l'envoi : l'étape est alors `inconclusive` avec la raison `network error: …`
 (`HandlerRestTransport`), indice de ce refus. Un envoi plus long qu'`AttemptTimeout` (30 s) plus
 1 s par Mio de corps (55 s ici) la rend `inconclusive` avec `timeout: …`.
 
-Relances ciblées : `--steps 0,4.c,7,10` (UR-011, ce que la première exécution laissait ouvert ;
-4.c seule : `--steps 0.e,4.c`), `--steps 11` (UR-129), `--steps 12` (UR-159 ; 12.b seule :
+Relances ciblées : `--steps 0,10` (UR-011, 10.c et 10.f ; `0.b` ne sert pas à ces étapes mais
+`0` prépare `$M`), `--steps 11` (UR-129 et UR-011D, autonome : 1 `IDENTIFY`), `--steps 12` (UR-159 ; 12.b seule :
 `--steps 12.b`) ; `--steps 0,9` (UR-014), `--steps 0,10` (UR-140), `--steps 11` (UR-160) ;
-`--steps 2,10,11` (UR-001 : sous-ressources non observées et UR-132), `--steps 0,1,3` (UR-009,
+`--steps 2` (UR-153, 2.d) et `--steps 3` (UR-153 3, avec `Channels:Join`), `--steps 2,10,11`
+(UR-001 : sous-ressources non observées et UR-132), `--steps 0,1,3` (UR-009,
 tri du listing), `--steps 0,4,6` (UR-010 avec `Channels:Media` : salon media et secondes
 observations de `topic`).
 
@@ -1521,8 +1573,9 @@ Le bot a besoin dans `$G1` de `CREATE_GUILD_EXPRESSIONS` et `MANAGE_GUILD_EXPRES
 ### Attendus des emojis et stickers que le fake ne fait pas
 
 Le fake ne livre que la liste des emojis d'une guilde, l'objet guilde et la règle des réactions
-(M4-REST-04A). Les attendus suivants viennent de la spec, des docs et de l'hypothèse du point ; il
-n'y a donc pas d'alternative « current fake », le fake répondant « non implémenté » :
+(M4-REST-04A). Les attendus suivants viennent de la spec, des docs, de l'hypothèse du point ou,
+pour UR-078 et UR-079, de l'observé du 2026-12-27 ; il n'y a donc pas d'alternative « current
+fake », le fake répondant « non implémenté » :
 
 | Étapes | Route ou event | Tâche |
 | --- | --- | --- |
@@ -1541,6 +1594,7 @@ Libellés communs (`Scenarios/ScenarioLabels.cs`) :
 | Aide | Libellé | Sens |
 | --- | --- | --- |
 | `FormerFake(label, task)` | `… (the fake before PAR-…)` | ancienne réponse du fake, que l'observation a fait changer |
+| `FormerHypothesis(label, date)` | `… (the hypothesis before the run of AAAA-MM-JJ)` | ce que le point supposait d'une route que le fake ne fait pas, avant l'observation |
 | `CurrentFakeUntil(label, task)` | `… (current fake, before PAR-…)` | réponse actuelle du fake, l'attendu principal étant une observation qu'il ne suit pas encore |
 | `CurrentFakeGuild(label)` | `… (current fake, before PAR-ERR-03D)` | routes `/guilds/{guild_id}`, sans `RouteScope` |
 
@@ -1569,7 +1623,6 @@ query, puis le salon, puis le corps : UR-011 et UR-014 attendent cet ordre, l'an
 | UR-010 6.a, 6.c | slowmode appliqué aux annonces ; un `CHANNEL_UPDATE` par `PATCH` accepté (observé) | champ ignoré, aucun dispatch | PAR-REST-02C |
 | UR-010 6.b, 6.d | 400 `CHANNEL_TOPIC_INVALID` (une valeur observée ; 6.d : hypothèse) | 200, `topic` ignoré | PAR-REST-02C |
 | UR-010 7.h | `ENUM_TYPE_COERCE` (observé) | `BASE_TYPE_CHOICES` | PAR-REST-02C |
-| UR-011 3 | 403 `50001` (observé) | 400 `50024` | PAR-ERR-04B |
 | UR-019 9 | 404 `10013` (observé) | 400 `50035` | PAR-REST-07B |
 | UR-019 19.a | 404 `10004` (observé) | 403 `50001` (profil) | PAR-ERR-02A |
 | UR-004 24.g, UR-010 0.e, UR-011 9.d | 400 `50024` (observé) | 201, salon media créé (« the media channel is created (…) ») | UR-010 : M4-ADR-10 |

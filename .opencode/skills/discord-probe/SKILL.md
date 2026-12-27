@@ -390,7 +390,8 @@ Types, déclencheurs, références, attendus, coûts et rendu : [`probe.md`](../
   terminent la session ; un `Capture` suivi du `Resume` qui l'utilise dans le même échange est permis ;
   `Frames.Resume(token, session, SeqSpec.Literal(n) | SeqSpec.LastOf(connexion, +1000))` ; `intents: null`
   omet le champ de l'`IDENTIFY` ; `.With(champ, json)` remplace ou ajoute un champ (`IDENTIFY`, `RESUME`),
-  `.Without(champ)` l'omet (`IDENTIFY`) ; `Frames.Binary(frame)` l'envoie en message binaire (journal en texte,
+  `.Without(champ)` l'omet (`IDENTIFY`, `RESUME` ; un `seq` omis n'est pas lu) ; `Frames.Binary(frame)` l'envoie
+  en message binaire (journal en texte,
   donc masqué). Un silence a des alternatives (`Frame.Quiet(d).Or("…", Frame.Op(9))`). Pendant un échange l'outil
   ne bat pas : pour observer plus longtemps que l'intervalle, une étape `Wait` puis un `Quiet` court.
   La fenêtre s'ouvre **avant** le déclencheur et se ferme après 2 s sans dispatch de sa portée (15 s au
@@ -453,7 +454,9 @@ répondu d'autre et qui reste plausible est une alternative nommée (`guild with
 first`, `… (the fake before PAR-ERR-03G)` pour l'ancienne réponse du fake…). Un `mismatch` sur une
 alternative nommée est une information, pas une régression. Quand une tâche change le fake, **le
 scénario suit** : la nouvelle réponse devient l'attendu principal, l'ancienne une alternative
-`ScenarioLabels.FormerFake(libellé, tâche)`. Quand l'attendu est une observation ou la cible d'une
+`ScenarioLabels.FormerFake(libellé, tâche)`. Sur une route que le fake **ne fait pas**, l'observation
+qui dément le point devient de même l'attendu principal, et ce que le point supposait une
+alternative `ScenarioLabels.FormerHypothesis(libellé, date du run)`. Quand l'attendu est une observation ou la cible d'une
 correction pas encore faite, l'alternative est `ScenarioLabels.CurrentFakeUntil(libellé, tâche)`
 (`… (current fake, before PAR-ERR-04B)`, ou `CurrentFakeGuild` pour PAR-ERR-03D) : tableau et lecture dans
 [`probe.md`](../../../docs/technical/probe.md), « Résultat attendu d'un run complet ». Une observation que le

@@ -1,13 +1,17 @@
 using Enx.NetCord.Testing.Probe.Model;
+using static Enx.NetCord.Testing.Probe.Scenarios.ScenarioLabels;
 
 namespace Enx.NetCord.Testing.Probe.Scenarios;
 
 /// <summary>
-/// UR-078: the rules of the guild emoji routes. The fake implements the list only: every other expectation is the recorded
-/// hypothesis of the point (ADR 0017, <c>docs/technical/state.md</c>).
+/// UR-078: the rules of the guild emoji routes. The fake implements the list only: every other expectation is what the run of
+/// 2026-12-27 observed, and what the point supposed before it (ADR 0017, <c>docs/technical/state.md</c>) is a named alternative.
+/// The expectations of 6 (the emoji of another guild) and of 4 (the size limit) are still open.
 /// </summary>
 internal sealed class Ur078GuildEmojis : IProbeScenario
 {
+    private const string Observed = "2026-12-27";
+
     /// <inheritdoc />
     public string Id => "UR-078";
 
@@ -25,12 +29,15 @@ internal sealed class Ur078GuildEmojis : IProbeScenario
         scenario.Costs(
             Cost.Quota(
                 "guild emoji creates",
-                3,
+                5,
                 "50 still and 50 animated slots per guild without boost, and a quota of its own per guild"
             ),
             Cost.Note(
-                "steps 2.a to 4 create an emoji each only if Discord accepts what the point says it refuses (up to 4 more); every emoji created is deleted at the end. The bot needs Create Expressions and Manage Expressions in $G1; a partial rerun (--steps) must include 1, which creates the emoji of steps 6.c, 7, 8 and 9"
+                "1.a, 1.b, 3, 4 and 5 create an emoji each, 2.a and 2.b only if Discord accepts a name it refused on 2026-12-27 (up to 2 more); every emoji created is deleted at the end. The bot needs Create Expressions and Manage Expressions in $G1; a partial rerun (--steps) must include 1, which creates the emoji of steps 6.c, 7, 8 and 9"
             )
+        );
+        scenario.Deviation(
+            "4: the image is a small PNG padded with zeros to 300 KiB, which Discord accepted on 2026-12-27: it proves nothing about the size limit, which is left to an incompressible image (MP-UR078B)"
         );
         scenario.Deviation(
             "1: the order of the list and the two equal names are read from the observations: $G1 may hold other emojis, so no index is expected"
@@ -56,7 +63,8 @@ internal sealed class Ur078GuildEmojis : IProbeScenario
                     .Status(201)
                     .WithBody("animated", Json.Is(false))
                     .WithBody("available", Json.Is(true))
-                    .WithBody("user.id", Json.Is(bot))
+                    .WithBody("user", Json.Absent)
+                    .Or(FormerHypothesis("user is sent", Observed), Expect.Status(201).WithBody("user.id", Json.Is(bot)))
             );
 
         scenario
@@ -84,10 +92,12 @@ internal sealed class Ur078GuildEmojis : IProbeScenario
             .Cleanup(HttpMethod.Delete, $"/guilds/{g1}/emojis/{withRole}")
             .Expect(
                 Expect
-                    .Status(404)
-                    .Code(10011)
+                    .Status(201)
+                    .WithBody("roles", Json.Present)
+                    .WithBody("roles[0]", Json.Absent)
+                    .Or(FormerHypothesis("unknown role", Observed), Expect.Status(404).Code(10011))
                     .Or("a form error", Expect.Status(400).Code(50035))
-                    .Or("the unknown role is ignored", Expect.Status(201))
+                    .Or("the unknown role is kept", Expect.Status(201).WithBody("roles[0]", Json.Is("1")))
             )
             .Observe("roles", "roles");
 
@@ -99,11 +109,12 @@ internal sealed class Ur078GuildEmojis : IProbeScenario
             .Cleanup(HttpMethod.Delete, $"/guilds/{g1}/emojis/{big}")
             .Expect(
                 Expect
-                    .Status(400)
-                    .Code(50035)
-                    .FieldError("image", "BINARY_TYPE_MAX_SIZE")
-                    .Or("accepted", Expect.Status(201))
-                    .Or("400 without the expected code (docs)", Expect.Status(400))
+                    .Status(201)
+                    .Or(
+                        FormerHypothesis("the size is refused", Observed),
+                        Expect.Status(400).Code(50035).FieldError("image", "BINARY_TYPE_MAX_SIZE")
+                    )
+                    .Or("400 without that code (docs)", Expect.Status(400))
             )
             .Observe("errors tree", "errors");
 
@@ -116,8 +127,8 @@ internal sealed class Ur078GuildEmojis : IProbeScenario
             .Expect(
                 Expect
                     .Status(201)
-                    .WithBody("animated", Json.Is(false))
-                    .Or("recognised as animated", Expect.Status(201).WithBody("animated", Json.Is(true)))
+                    .WithBody("animated", Json.Is(true))
+                    .Or(FormerHypothesis("not recognised as animated", Observed), Expect.Status(201).WithBody("animated", Json.Is(false)))
                     .Or("refused", Expect.Status(400).Code(50035))
             )
             .Observe("errors tree", "errors");
@@ -137,7 +148,10 @@ internal sealed class Ur078GuildEmojis : IProbeScenario
             .Step("6.c", "control: get the emoji of the run")
             .Rest(HttpMethod.Get, $"/guilds/{g1}/emojis/{first}")
             .Expect(
-                Expect.Status(200).WithBody("user.id", Json.Is(bot)).Or("without user", Expect.Status(200).WithBody("user", Json.Absent))
+                Expect
+                    .Status(200)
+                    .WithBody("user.id", Json.Is(bot))
+                    .Or(FormerHypothesis("without user", Observed), Expect.Status(200).WithBody("user", Json.Absent))
             );
 
         scenario
@@ -150,7 +164,10 @@ internal sealed class Ur078GuildEmojis : IProbeScenario
             .Rest(HttpMethod.Patch, $"/guilds/{g1}/emojis/{first}")
             .Json($$"""{"name": "probe_ur078p_<run>"}""")
             .Expect(
-                Expect.Status(200).WithBody("user.id", Json.Is(bot)).Or("without user", Expect.Status(200).WithBody("user", Json.Absent))
+                Expect
+                    .Status(200)
+                    .WithBody("user", Json.Absent)
+                    .Or(FormerHypothesis("user is sent", Observed), Expect.Status(200).WithBody("user.id", Json.Is(bot)))
             );
 
         scenario
@@ -178,7 +195,14 @@ internal sealed class Ur078GuildEmojis : IProbeScenario
             .Json(Emoji(name, EmojiImages.Png))
             .CaptureIfCreated("id", out var created)
             .Cleanup(HttpMethod.Delete, $"/guilds/{guild}/emojis/{created}")
-            .Expect(Expect.Status(400).Code(50035).FieldErrorPresent("name").Or("accepted", Expect.Status(201)))
+            .Expect(
+                Expect
+                    .Status(400)
+                    .Code(50035)
+                    .FieldError("name", "STRING_TYPE_REGEX", "String value did not match validation regex.")
+                    .Or("another error on name", Expect.Status(400).Code(50035).FieldErrorPresent("name"))
+                    .Or("accepted", Expect.Status(201))
+            )
             .Observe("errors tree", "errors")
             .Observe("name", "name");
     }

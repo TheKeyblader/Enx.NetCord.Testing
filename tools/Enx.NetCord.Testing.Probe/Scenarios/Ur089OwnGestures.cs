@@ -69,7 +69,13 @@ internal sealed class Ur089OwnGestures : IProbeScenario
                     .InOrder(
                         Added(scenario, message)
                             .Where("member.user.id", Json.Is(scenario.Bot))
+                            .Where("burst_colors", Json.Absent)
                             .Observing("message_author_id", "burst", "type")
+                    )
+                    .Or(ScenarioLabels.FormerFake("burst_colors is sent", "PAR-GW-09"), other =>
+                        other.InOrder(
+                            Added(scenario, message).Where("member.user.id", Json.Is(scenario.Bot)).Where("burst_colors", Json.Present)
+                        )
                     )
                     .Or("received without member", other => other.InOrder(Added(scenario, message).Where("member", Json.Absent)))
                     .Or("no MESSAGE_REACTION_ADD for the bot's own reaction", other => other.Never("MESSAGE_REACTION_ADD"))

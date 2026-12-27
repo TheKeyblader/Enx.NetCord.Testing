@@ -16,6 +16,12 @@ internal static class ScenarioLabels
     public static string CurrentFakeUntil(string label, string task) => $"{label} (current fake, before {task})";
 
     /// <summary>
+    /// Names the alternative that is what a point supposed before the run of <paramref name="date"/> observed otherwise, on a route
+    /// the fake does not implement yet.
+    /// </summary>
+    public static string FormerHypothesis(string label, string date) => $"{label} (the hypothesis before the run of {date})";
+
+    /// <summary>
     /// Names the alternative that is what the fake answers today on a route under <c>/guilds/{guild_id}</c> (E2 of amendment 05C
     /// of ADR 0005), whose route scope is PAR-ERR-03D. A result equal to the main expectation means the fake must change; a
     /// result equal to this alternative means E2 is wrong for that route.

@@ -37,8 +37,8 @@ public sealed class Ur078ScenarioTests
 
         Assert.All(harness.Verdicts().Where(v => v.Key != "10"), v => Assert.True(v.Value == "match", $"step {v.Key}: {v.Value}"));
         Assert.Equal($"/guilds/{Ids.G1}/emojis/{Foreign}", harness.Request("6.b").Path);
-        // 1.a, 1.b and 5 created an emoji; the refusals created none.
-        Assert.Equal(3, CleanedEmojis(harness).Count);
+        // 1.a, 1.b, 3, 4 and 5 created an emoji; the refusals created none.
+        Assert.Equal(5, CleanedEmojis(harness).Count);
         Assert.All(CleanedEmojis(harness), path => Assert.StartsWith($"/guilds/{Ids.G1}/emojis/", path, StringComparison.Ordinal));
         Assert.DoesNotContain(CleanedEmojis(harness), path => path.EndsWith(Foreign, StringComparison.Ordinal));
     }
@@ -50,6 +50,19 @@ public sealed class Ur078ScenarioTests
 
         Assert.Equal("accepted", harness.AlternativeOf("2.a"));
         Assert.Contains($"/guilds/{Ids.G1}/emojis/600000000000000010", CleanedEmojis(harness));
+    }
+
+    [Theory]
+    [InlineData("1.a", 201, """{"id":"600000000000000011","animated":false,"available":true,"user":{"id":"{bot}"}}""", "user is sent")]
+    [InlineData("3", 404, """{"code":10011,"message":"Unknown Role"}""", "unknown role")]
+    [InlineData("5", 201, """{"id":"600000000000000012","animated":false}""", "not recognised as animated")]
+    public async Task RunAsync_Ur078_WhatThePointSupposedIsAMismatchThatNamesIt(string step, int status, string body, string label)
+    {
+        var harness = await RunAsync(replica =>
+            replica.Overrides[step] = Replies.Json(status, body.Replace("{bot}", Ids.Bot, StringComparison.Ordinal))
+        );
+
+        Assert.Equal($"{label} (the hypothesis before the run of 2026-12-27)", harness.AlternativeOf(step));
     }
 
     [Fact]

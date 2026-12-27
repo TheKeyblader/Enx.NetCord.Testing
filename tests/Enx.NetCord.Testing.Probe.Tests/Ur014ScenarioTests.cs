@@ -52,13 +52,9 @@ public sealed class Ur014ScenarioTests
             "7" => Error(404, 10003, "Unknown Channel"),
             "8.a" or "9.e" or "9.f" or "9.g" or "9.h" => Error(404, 10008, "Unknown Message"),
             "8.b" => Ur011ScenarioTests.Form(("message_id", "NUMBER_TYPE_COERCE", "Value \"abc\" is not snowflake.")),
-            "9.a" or "9.b" or "9.c" or "9.d" => Error(404, 10014, "Unknown Emoji"),
-            "9.m" => Types("NUMBER_TYPE_MIN", "int32 value should be greater than or equal to 0."),
-            "11.a" => Ur011ScenarioTests.Form(
-                ("message_id", "NUMBER_TYPE_COERCE", "Value \"abc\" is not snowflake."),
-                ("limit", "NUMBER_TYPE_COERCE", "Value \"abc\" is not int.")
-            ),
-            "11.b" => Ur011ScenarioTests.Form(("message_id", "NUMBER_TYPE_COERCE", "Value \"abc\" is not snowflake.")),
+            "9.a" or "9.b" or "9.c" or "9.d" or "10.c" => Error(400, 10014, "Unknown Emoji"),
+            "9.m" => Ur011ScenarioTests.Form(("type", "ENUM_TYPE_COERCE", "Value \"-1\" is not a valid enum value.")),
+            "11.a" or "11.b" => Ur011ScenarioTests.Form(("message_id", "NUMBER_TYPE_COERCE", "Value \"abc\" is not snowflake.")),
             _ => Replies.Empty(204),
         };
     }
@@ -194,17 +190,22 @@ public sealed class Ur014ScenarioTests
     [InlineData("1.a", "unknown emoji (the fake before PAR-ERR-05A)")]
     [InlineData("7", "emoji checked first (the fake before PAR-ERR-03C)")]
     [InlineData("8.a", "emoji checked first (the fake before PAR-ERR-03C)")]
-    [InlineData("9.a", "status 400, as on the PUT")]
+    [InlineData("9.a", "status 404 (the fake before PAR-ERR-05B)")]
+    [InlineData("9.b", "status 404 (the fake before PAR-ERR-05B)")]
     [InlineData("9.e", "emoji checked first")]
-    [InlineData("11.b", "the conversion and the bound are both reported")]
+    [InlineData("9.m", "the choices and the bound (the fake before PAR-ERR-05B)")]
+    [InlineData("10.c", "accepted (the fake before PAR-ERR-05B)")]
+    [InlineData("11.a", "the path and the query are both reported (the fake before PAR-ERR-03J)")]
+    [InlineData("11.b", "the conversion and the bound are both reported (the fake before PAR-ERR-03J)")]
     public async Task RunAsync_Ur014_AnotherAnswerIsAMismatchThatNamesIt(string step, string alternative)
     {
         var other = step switch
         {
-            "9.a" => Error(400, 10014, "Unknown Emoji"),
-            "11.b" => Ur011ScenarioTests.Form(
+            "9.m" => Types("NUMBER_TYPE_MIN", "int32 value should be greater than or equal to 0."),
+            "10.c" => Replies.Empty(204),
+            "11.a" or "11.b" => Ur011ScenarioTests.Form(
                 ("message_id", "NUMBER_TYPE_COERCE", "Value \"abc\" is not snowflake."),
-                ("limit", "NUMBER_TYPE_MIN", "int value should be greater than or equal to 1.")
+                ("limit", "NUMBER_TYPE_COERCE", "Value \"abc\" is not int.")
             ),
             _ => Error(404, 10014, "Unknown Emoji"),
         };

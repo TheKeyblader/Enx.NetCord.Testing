@@ -1,14 +1,16 @@
 using Enx.NetCord.Testing.Probe.Model;
+using static Enx.NetCord.Testing.Probe.Scenarios.ScenarioLabels;
 
 namespace Enx.NetCord.Testing.Probe.Scenarios;
 
 /// <summary>
-/// UR-079: the application emojis. The fake implements none of their routes: every expectation is the recorded hypothesis of the
-/// point (ADR 0017, <c>docs/technical/state.md</c>) or the spec.
+/// UR-079: the application emojis. The fake implements none of their routes: every expectation is what the run of 2026-12-27
+/// observed, and what the point supposed before it (ADR 0017, <c>docs/technical/state.md</c>) is a named alternative.
 /// </summary>
 internal sealed class Ur079ApplicationEmojis : IProbeScenario
 {
     private const string NameTaken = "APPLICATION_EMOJI_NAME_ALREADY_TAKEN";
+    private const string Observed = "2026-12-27";
 
     /// <inheritdoc />
     public string Id => "UR-079";
@@ -47,7 +49,13 @@ internal sealed class Ur079ApplicationEmojis : IProbeScenario
             .Json(Emoji("probe_ur079_<run>"))
             .Capture("id", out var first)
             .Cleanup(HttpMethod.Delete, $"/applications/{application}/emojis/{first}")
-            .Expect(Expect.Status(201).WithBody("animated", Json.Is(false)).WithBody("user.id", Json.Is(bot)));
+            .Expect(
+                Expect
+                    .Status(201)
+                    .WithBody("animated", Json.Is(false))
+                    .WithBody("user", Json.Absent)
+                    .Or(FormerHypothesis("user is sent", Observed), Expect.Status(201).WithBody("user.id", Json.Is(bot)))
+            );
 
         scenario
             .Step("1.b", "create a second emoji of the same name")
@@ -74,18 +82,24 @@ internal sealed class Ur079ApplicationEmojis : IProbeScenario
         scenario
             .Step("2", "list the application emojis")
             .Rest(HttpMethod.Get, $"/applications/{application}/emojis")
-            .Expect(Expect.Status(200).WithBody("items[0].id", Json.Present))
+            .Expect(Expect.Status(200).WithBody("items[0].id", Json.Present).WithBody("items[0].user.id", Json.Present))
             .Observe("emojis", "$");
 
         scenario
             .Step("3.a", "list the emojis of an application that does not exist")
             .Rest(HttpMethod.Get, $"/applications/{unknown}/emojis")
-            .Expect(Expect.Status(403).Code(50001).Or("unknown application", Expect.Status(404).Code(10002)));
+            .Expect(Expect.Status(404).Code(10002).Or(FormerHypothesis("missing access", Observed), Expect.Status(403).Code(50001)));
 
         scenario
             .Step("3.b", "list the emojis of another application")
             .Rest(HttpMethod.Get, $"/applications/{otherBot}/emojis")
-            .Expect(Expect.Status(403).Code(50001).Or("unknown application", Expect.Status(404).Code(10002)));
+            .Expect(
+                Expect
+                    .Status(403)
+                    .Code(20012)
+                    .Or(FormerHypothesis("missing access", Observed), Expect.Status(403).Code(50001))
+                    .Or("unknown application", Expect.Status(404).Code(10002))
+            );
 
         scenario
             .Step("4.a", "rename the emoji of 1.c to the name of the first")
