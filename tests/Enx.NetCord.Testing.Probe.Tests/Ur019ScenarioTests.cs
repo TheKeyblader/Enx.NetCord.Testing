@@ -103,6 +103,7 @@ public sealed class Ur019ScenarioTests
         Assert.Equal("""{"nick":123}""", harness.Request("9").Body);
         Assert.Equal($$"""{"roles":["{{Ids.G2}}"]}""", harness.Request("13").Body);
         Assert.Equal("""{"nick":5}""", harness.Request("18").Body);
+        Assert.Equal("{}", harness.Request("14.b").Body);
         Assert.Equal($"/guilds/{Ids.G2}/members/1", harness.Request("19.a").Path);
         Assert.Equal([new("query", "probe-ur019-"), new("limit", "10")], harness.Request("8.c").Query);
     }
@@ -137,6 +138,39 @@ public sealed class Ur019ScenarioTests
 
         Assert.DoesNotContain(harness.Transport.Requests, r => r.Path.Contains("/bans/", StringComparison.Ordinal));
         Assert.Equal("inconclusive", harness.Verdicts()["14.c"]);
+    }
+
+    [Fact]
+    public async Task Run_TheOtherBotWasAlreadyBanned_SendsNoBan_AndLiftsNothing()
+    {
+        var (harness, _) = await RunAsync(replica =>
+            replica.Overrides["14.a2"] = Replies.Json(200, $$"""{"user":{"id":"{{Ids.OtherBot}}"} }""")
+        );
+
+        Assert.Equal("already banned", harness.AlternativeOf("14.a2"));
+        Assert.DoesNotContain(harness.Transport.Requests, r => r.Step is "14.b" or "14.c");
+        Assert.DoesNotContain(Cleanups(harness), r => r.Path.Contains("/bans/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Run_APutOfABannedUser_IsANamedAlternative()
+    {
+        var (harness, _) = await RunAsync(replica =>
+            replica.Overrides["5.b"] = Replies.Json(403, """{"code":40007,"message":"The user is banned from this guild"}""")
+        );
+
+        Assert.Equal("mismatch", harness.Verdicts()["5.b"]);
+        Assert.Equal("the user is already banned", harness.AlternativeOf("5.b"));
+    }
+
+    [Fact]
+    public void Plan_TheCostsShownAtTheConfirmationSayWhichSelectionsSkipAProtection()
+    {
+        var costs = string.Join('\n', Plan.DeclaredCosts.Select(c => c.Describe()));
+
+        Assert.Contains("ALWAYS select 0 together with 2, 3 or 13", costs, StringComparison.Ordinal);
+        Assert.Contains("NEVER select 14.b alone, always 14", costs, StringComparison.Ordinal);
+        Assert.Contains("`sweep` does not find it", costs, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -197,7 +231,7 @@ public sealed class Ur019ScenarioTests
 
     [Theory]
     [InlineData("9", 400, "nick", "the form of the body is judged first (current fake, before PAR-REST-07B)")]
-    [InlineData("19.a", 403, null, "missing access (current fake, before PAR-ERR-03D)")]
+    [InlineData("19.a", 403, null, "missing access (current fake, before PAR-ERR-02A)")]
     public async Task Run_WhatTheFakeStillAnswers_IsANamedAlternative(string step, int status, string? field, string label)
     {
         var (harness, _) = await RunAsync(replica =>

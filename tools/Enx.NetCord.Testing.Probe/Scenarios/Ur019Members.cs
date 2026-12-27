@@ -35,7 +35,7 @@ internal sealed class Ur019Members : IProbeScenario
 
         scenario.Costs(
             Cost.Destructive(
-                $"2.a, 3.b and 13 replace the roles of $Second in $G1: the roles read by 0.r1 to 0.r{RestoredRoles} are given back at the end; a role beyond the {RestoredRoles}th is not (nor any if the run is killed)"
+                $"2.a, 3.b and 13 replace the roles of $Second in $G1: ALWAYS select 0 together with 2, 3 or 13, or no role is given back; the roles read by 0.r1 to 0.r{RestoredRoles} are given back at the end; a role beyond the {RestoredRoles}th is not (nor any if the run is killed)"
             ),
             Cost.Destructive(
                 "8.a and 8.b set the nickname of $Second and of the bot in $G1, and the cleanup clears it: a nickname one of them had before is not put back"
@@ -43,7 +43,9 @@ internal sealed class Ur019Members : IProbeScenario
             Cost.Destructive(
                 "6 and 7 ask for a timeout and a mute of $Second that Discord is expected to refuse: if it accepts one, the cleanup lifts it (communication_disabled_until null, mute false)"
             ),
-            Cost.Destructive("14.b bans $OtherBot from $G1 and the cleanup lifts the ban (a ban $OtherBot already had would be lifted too)")
+            Cost.Destructive(
+                "14.b bans $OtherBot from $G1 and the cleanup lifts the ban: NEVER select 14.b alone, always 14 (14.a and 14.a2 check that $OtherBot is neither a member nor already banned); if the run is killed the ban stays, and `sweep` does not find it"
+            )
         );
         scenario.Deviation(
             "the member of the point's $USER is Users:Second, which must be a member of $G1 (0.a checks it); the user who exists without being a member is Users:OtherBot (a bot that is not in $G1, 0.b checks it): both keys are optional for the other scenarios and required by this one"
@@ -72,7 +74,7 @@ internal sealed class Ur019Members : IProbeScenario
             "steps 18 and 19 are the cases 8 and 9 of UR-132; 19.a sends a well-formed access_token so that only the access can refuse"
         );
         scenario.Deviation(
-            "14 (the ban) is declared last so that its two preconditions hold back nothing else; select it as 14, never 14.b alone, which would skip the check that $OtherBot is not a member"
+            "14 (the ban) is declared last so that its preconditions hold back nothing else; 14.a2 is added to UR-146 (4): a ban that was there before the run must not be lifted by its cleanup"
         );
 
         // Step 0: what the procedure assumes.
@@ -269,6 +271,7 @@ internal sealed class Ur019Members : IProbeScenario
                     .Or("a form error", Expect.Status(400).Code(50035))
                     .Or("the token is unauthorized", Expect.Status(401))
                     .Or("the user is already a member", Expect.Status(204))
+                    .Or("the user is already banned", Expect.Status(403).Code(40007))
                     .Or("another refusal", Expect.Status(400))
             )
             .Observe("error message", "message");
@@ -457,7 +460,7 @@ internal sealed class Ur019Members : IProbeScenario
                 Expect
                     .Status(404)
                     .Code(10004)
-                    .Or("missing access (current fake, before PAR-ERR-03D)", Expect.Status(403).Code(50001))
+                    .Or("missing access (current fake, before PAR-ERR-02A)", Expect.Status(403).Code(50001))
                     .Or("the user is looked up first", Expect.Status(404).Code(10013))
             )
             .Observe("error message", "message");
@@ -481,9 +484,17 @@ internal sealed class Ur019Members : IProbeScenario
             .Expect(Expect.Status(404).Code(10007).Or("the user is a member of the guild", Expect.Status(200)))
             .Precondition();
 
+        // The cleanup of 14.b only removes a ban the run made (ADR 0015, 7.4): a banned user is not a member either, so 14.a cannot tell.
+        scenario
+            .Step("14.a2", "$OtherBot is not banned yet: the cleanup would lift a ban the run did not make")
+            .Rest(HttpMethod.Get, $"/guilds/{g1}/bans/{otherBot}")
+            .Expect(Expect.Status(404).Code(10026).Or("already banned", Expect.Status(200)))
+            .Precondition();
+
         scenario
             .Step("14.b", "ban $OtherBot, who is not a member")
             .Rest(HttpMethod.Put, $"/guilds/{g1}/bans/{otherBot}")
+            .Json($$"""{}""")
             .Cleanup(HttpMethod.Delete, $"/guilds/{g1}/bans/{otherBot}")
             .Expect(Expect.Status(204).Or("refused for lack of a permission", Expect.Status(403).Code(50013)))
             .Precondition()

@@ -270,8 +270,11 @@ internal sealed class Ur900Example : IProbeScenario
 0.b, 0.d, 0.e, « guild without … ») et d'autres ne conditionnent que les étapes qui citent leur
 capture, déjà `inconclusive` sans elle (UR-011, UR-014). Seule UR-019 en marque : 0.a (`$Second`
 n'est pas lisible dans `$G1`, les requêtes suivantes ne prouvent rien), 0.b (`$OtherBot` est
-membre : plusieurs étapes perdraient leur sens), puis 14.a et 14.b, déclarées en dernier, qui
-gardent le ban (`$OtherBot` toujours hors de `$G1`) et le `PUT` d'un banni (ban posé).
+membre : plusieurs étapes perdraient leur sens), puis 14.a, 14.a2 et 14.b, déclarées en dernier,
+qui gardent le ban (`$OtherBot` toujours hors de `$G1`, et pas déjà banni : le nettoyage ne lève
+que le ban posé par la run) et le `PUT` d'un banni (ban posé). `--steps` qui écarte une de ces
+étapes écarte sa garde : les `Cost.Destructive`, affichés à la confirmation, le disent (14 en
+entier ; 0 avec 2, 3 ou 13).
 
 **`Cleanup(method, route, body?)`** inscrit une requête de nettoyage une fois l'étape réussie (2xx) et ses
 captures connues. Sans corps, c'est la suppression d'une ressource ; **avec un corps** (`ProbeJson`, qui
@@ -744,7 +747,7 @@ réponse que personne n'avait prévue. Tout autre écart est une information à 
 | UR-014 | aucun | 7 et 8.b (alternative « current fake », voir « Attendus d'ordre… ») |
 | UR-016 | 0.a ou 0.b si le réglage d'origine est vide (capture impossible, rien à restaurer) | 3 si la guilde a des membres en ligne (`approximate_presence_count` ≠ 0) |
 | UR-017 | 3.d (message de commande slash : geste humain). Guilde sans Community, en plus : 4.e, 4.f | guilde sans Community : 4.d (alternative « guild without the Community feature ») |
-| UR-019 (avec UR-146 et les cas 8 et 9 d'UR-132) | 4, 19.b, 19.c (kick ou ban refusé par la garde, `NotAutomated`) ; 15 (date relative à la run, `NotAutomated`) ; 0.r*n* au-delà du nombre de rôles de `$Second` (capture impossible) ; exige `Guilds:G2` sans le bot, `Users:Second` (membre de `$G1`) et `Users:OtherBot` (hors de `$G1`) | aucun connu contre le fake d'aujourd'hui, hors 9 (alternative « current fake, before PAR-REST-07B ») et 19.a (« current fake, before PAR-ERR-03D ») quand Discord répond comme observé |
+| UR-019 (avec UR-146 et les cas 8 et 9 d'UR-132) | 4, 19.b, 19.c (kick ou ban refusé par la garde, `NotAutomated`) ; 15 (date relative à la run, `NotAutomated`) ; 0.r*n* au-delà du nombre de rôles de `$Second` (capture impossible) ; exige `Guilds:G2` sans le bot, `Users:Second` (membre de `$G1`) et `Users:OtherBot` (hors de `$G1`) | aucun connu contre Discord. 9 (alternative « current fake, before PAR-REST-07B ») et 19.a (« current fake, before PAR-ERR-02A ») ne sont en `mismatch` que si Discord répond comme le fake actuel (voir « Attendus d'ordre… ») |
 | UR-023 | 2 (message système de l'autre partie d'un DM : geste humain) ; 1.c et 3 si le fil ne liste pas de message de départ (1.b mismatch nommé « the thread lists no starter message ») | aucun connu |
 | UR-039 (et cas d'UR-083, UR-095, UR-133, UR-136) | aucun ; beaucoup d'`IDENTIFY` (coûts : `plan UR-039`) | 4.e si A reçoit encore un op 9 après un transfert (alternative « late INVALID_SESSION, not resumable », observé le 2026-12-06, cause non établie) ; aucun autre connu |
 
@@ -794,7 +797,7 @@ Ce que l'outil ne remet pas, et que la confirmation typée annonce (`Cost.Destru
 | UR-001 | aucun : `run` refuse de démarrer quand le bot est dans `$G2` (sinon 1.b la renommerait « x » et 5 l'en ferait partir, s'il y entrait en cours de run) | — |
 | UR-003 | l'avatar du bot reste le WebP de 1×1 | — |
 | UR-009 | si Discord renumérote les voisins (alternative de 3.a), les positions des salons que `$G1` avait déjà | observation de 2 (listing) |
-| UR-019 | les rôles de `$Second` au-delà du cinquième (2.a, 3.b et 13 remplacent la liste) ; un pseudo que `$Second` ou le bot avait avant 8.a/8.b (le nettoyage met `null`) ; un ban que `$OtherBot` avait déjà (14.b) | observations « roles before the run » et « nickname before the run » de 0.a, « nickname of the bot before the run » de 0.d |
+| UR-019 | les rôles de `$Second` au-delà du cinquième (2.a, 3.b et 13 remplacent la liste) ; un pseudo que `$Second` ou le bot avait avant 8.a/8.b (le nettoyage met `null`) ; le ban de `$OtherBot` si la run est tuée après 14.b (`sweep` ne le retrouve pas) | observations « roles before the run » et « nickname before the run » de 0.a, « nickname of the bot before the run » de 0.d |
 
 UR-019 rend ses rôles à `$Second` : `Capture` ne lit qu'une chaîne, donc cinq étapes 0.r1 à 0.r5
 lisent `roles[0]` à `roles[4]`, chacune avec un `Cleanup` `PUT …/roles/{originalRole…}`, inscrit
@@ -807,8 +810,8 @@ n'inscrit rien.
 ### Attendus d'ordre qui ne sont pas encore le fake
 
 Les routes de messages et de réactions n'ont pas de `RouteScope` avant PAR-ERR-03C et
-PAR-ERR-03D : le fake valide le corps (ou le chemin) avant de chercher le salon. Pour huit
-étapes, l'attendu principal est la cible de l'amendement 05C de l'ADR 0005 et l'alternative
+PAR-ERR-03D : le fake valide le corps (ou le chemin) avant de chercher le salon. Pour les huit
+étapes d'UR-001, UR-011 et UR-014, l'attendu principal est la cible de l'amendement 05C de l'ADR 0005 et l'alternative
 nommée `<libellé> (current fake, before PAR-ERR-03C)` (`ScenarioLabels.CurrentFake`) ou, pour les
 routes `/guilds/{guild_id}`, `… before PAR-ERR-03D)` (`ScenarioLabels.CurrentFakeGuild`) est ce que
 le fake répond aujourd'hui.
@@ -823,6 +826,11 @@ le fake répond aujourd'hui.
 | UR-001 9.a | 404 `10004` (E2) | 400 `50035` (03D) |
 | UR-001 9.b | 404 `10004` (E2) | 400 `50035` (03D) |
 | UR-001 9.c | 403 `50001` (E2) | 400 `50035` (03D) |
+| UR-019 9 | 404 `10013` (observé) | 400 `50035` (avant PAR-REST-07B) |
+| UR-019 19.a | 404 `10004` (observé) | 403 `50001` (profil, avant PAR-ERR-02A) |
+
+Les deux lignes d'UR-019 ne sont pas des extrapolations : l'attendu principal est déjà observé,
+et un résultat égal à l'alternative contredirait cette observation.
 
 Lecture à l'analyse : un `match` sur l'attendu principal confirme l'extrapolation, et
 PAR-ERR-03C/D **doit changer le fake** ; un résultat égal à l'alternative « current fake »

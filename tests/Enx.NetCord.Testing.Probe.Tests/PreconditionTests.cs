@@ -135,7 +135,7 @@ public sealed class PreconditionTests
             .Default.All.Select(ScenarioPlans.Build)
             .SelectMany(p => p.Steps.Where(s => s.Precondition).Select(s => (p.Id, s.Number)));
 
-        Assert.Equal([("UR-019", "0.a"), ("UR-019", "0.b"), ("UR-019", "14.a"), ("UR-019", "14.b")], marked);
+        Assert.Equal([("UR-019", "0.a"), ("UR-019", "0.b"), ("UR-019", "14.a"), ("UR-019", "14.a2"), ("UR-019", "14.b")], marked);
         Assert.Contains(
             "precondition: the steps after it are sent only if it matches",
             Enx.NetCord.Testing.Probe.Plan.PlanRenderer.Render(ScenarioPlans.Build(ScenarioCatalog.Default.Find("UR-019")!))
