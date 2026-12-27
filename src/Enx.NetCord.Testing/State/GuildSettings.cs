@@ -6,7 +6,7 @@ namespace Enx.NetCord.Testing.State;
 /// The settings of a guild that <c>PATCH /guilds/{guild_id}</c> can change and the guild object carries (M1-REST-06). The
 /// name, the owner, the icon and the description stay on the entity (they predate the route family); everything else a
 /// <c>GuildPatchRequestPartial</c> accepts and the state keeps lives here, as one immutable value so a snapshot never
-/// shares mutable state. <c>features</c> are not modeled (M4-REST-10): a guild always has none.
+/// shares mutable state. <c>features</c> are not part of it: a guild update does not change them (M4-REST-10D).
 /// </summary>
 /// <param name="VerificationLevel">The verification level (0-4).</param>
 /// <param name="DefaultMessageNotifications">The default message notification level (0 all messages, 1 only mentions).</param>

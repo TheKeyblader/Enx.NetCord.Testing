@@ -544,7 +544,7 @@ seulement aux points d'entrée que NetCord impose). Fichiers : `Serialization/**
   et la suppression, et omises par `GET /invites/{code}` ; les comptes approximatifs seulement avec `with_counts`
   (`approximate_presence_count` : `PresenceCount`, [`state.md`](state.md), « Présences »). `expires_at`, requis par la spec, est écrit `null` pour une invitation éternelle. `guild`
   et `channel` sont les objets partiels `InviteGuildResponse` et `InviteChannelResponse` (propriétés requises de la
-  spec écrites, `features` vide).
+  spec écrites, `features` de la guilde).
 - **Ce que NetCord relit.** Le fake écrit son JSON ; le vrai client le lit avec son propre contexte
   (`Discord.SerializerOptions`). `FakeDiscordInteractions.ToRestMessage` sérialise un
   `MessageResponse` puis le relit en `JsonMessage` pour construire un `RestMessage` qui garde le client

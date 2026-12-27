@@ -187,8 +187,8 @@ internal sealed partial class FakeDiscordState
     /// <see cref="ChannelUpdated"/>, even when no value differs (observed, UR-010); a group DM publishes one only when its name or icon
     /// changes, and a DM channel has nothing to update: it is returned as it is, with no change.
     /// For a guild channel every refusal comes before the first write, in this order: the type (only text &lt;-&gt; announcement converts, and the
-    /// <paramref name="caller"/> decides too: the bot converts to an announcement channel only in a guild with <c>NEWS</c>, which no guild of the fake
-    /// has, UR-065; a channel that never converts refuses any other type),
+    /// <paramref name="caller"/> decides too: the bot converts to an announcement channel only in a guild with <c>NEWS</c>, ADR 0018; a channel that
+    /// never converts refuses any other type),
     /// the parent (the four invariants of § 2; the current parent, or no parent for a channel without one, changes nothing and is
     /// not checked), the name (not empty), the topic (its length, then a non-empty topic on a voice channel), the bitrate, the user
     /// limit. The conversion applies first, keeping the slowmode, so the other fields are checked and applied against the new type; a field the type has no use for is ignored. A group DM takes only <c>name</c> (empty clears

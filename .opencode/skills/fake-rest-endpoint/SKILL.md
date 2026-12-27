@@ -128,7 +128,8 @@ La skill donne la **recette** ; la description de ce qui existe est dans `docs/t
 - Réponse 201 : `RestResult.Json(HttpStatusCode.Created, dto, typeInfo)` (`RestResult.Ok` est 200).
 - Conformité stricte : une propriété **requise** nullable de la spec (`icon`, `description`…) s'écrit `null`
   (pas `WhenWritingNull`) ; seules les propriétés facultatives s'omettent. Le type 16 (media) n'est pas dans
-  l'énumération de la spec : un scénario de conformité ne peut pas le créer, le couvrir dans les tests de route.
+  l'énumération de la spec : un scénario de conformité ne peut pas valider sa réponse, le couvrir dans les tests
+  du fake (salon semé).
 - Pièges NetCord : `GetGuildAsync` écrit `?with_counts=True`/`False` (lire sans tenir compte de la casse) ; un
   JPEG part en `data:image/jpg;base64,` (`ImageData.TryGetHash` accepte les deux, ne rien normaliser dans un
   validateur) ; `GuildOptions`/`GuildChannelProperties` n'envoient jamais `null` ; `ForumLayoutType` :

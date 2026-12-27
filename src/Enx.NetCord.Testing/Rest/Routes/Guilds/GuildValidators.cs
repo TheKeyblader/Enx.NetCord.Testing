@@ -102,7 +102,7 @@ internal static class GuildValidators
 
     /// <summary>
     /// Validates <c>PATCH /guilds/{guild_id}</c> with the spec's <c>GuildPatchRequestPartial</c>: every field is optional. <c>region</c>
-    /// and <c>features</c> are validated and ignored (<c>features</c> are not modeled: M4-REST-10, and the region is deprecated);
+    /// and <c>features</c> are validated and ignored (the bot does not change <c>features</c> yet: M4-REST-10D; the region is deprecated);
     /// <c>owner_id</c>, which NetCord can send but the spec does not list, is ignored like any unknown field. Whether a channel setting
     /// names a channel of the guild is decided by the state.
     /// </summary>
