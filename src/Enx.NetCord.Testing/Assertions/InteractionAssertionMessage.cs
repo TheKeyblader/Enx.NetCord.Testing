@@ -28,14 +28,16 @@ internal sealed record FollowupMarks(IReadOnlyList<bool> Matches);
 /// <remarks>The text is not a compatibility contract: it is written for the person reading a failing test.</remarks>
 internal static class InteractionAssertionMessage
 {
-    private const string SnapshotNote = "The assertion reads this snapshot only: for work the handler does not await, take a later one with Interactions.WaitForAsync.";
-    private const string DeferNote = "The first followup after a deferred response completes the original response instead of creating a message: read it with ShouldHaveRespondedWithMessage.";
+    private const string SnapshotNote =
+        "The assertion reads this snapshot only: for work the handler does not await, take a later one with Interactions.WaitForAsync.";
+    private const string DeferNote =
+        "The first followup after a deferred response completes the original response instead of creating a message: read it with ShouldHaveRespondedWithMessage.";
 
     /// <summary>Writes a callback type as <c>Message (4)</c>, or as the number alone when it is outside the enumeration.</summary>
     /// <param name="type">The callback type.</param>
     /// <returns>The text.</returns>
-    public static string TypeName(InteractionCallbackType type)
-        => Enum.IsDefined(type)
+    public static string TypeName(InteractionCallbackType type) =>
+        Enum.IsDefined(type)
             ? string.Create(CultureInfo.InvariantCulture, $"{type} ({(int)type})")
             : ((int)type).ToString(CultureInfo.InvariantCulture);
 
@@ -121,7 +123,8 @@ internal static class InteractionAssertionMessage
         for (var i = 0; i < Math.Min(rejected.Count, AssertionMessage.MaxLinesPerSection); i++)
         {
             var refusal = rejected[i];
-            builder.Append(CultureInfo.InvariantCulture, $"\n  #{i + 1} ")
+            builder
+                .Append(CultureInfo.InvariantCulture, $"\n  #{i + 1} ")
                 .Append(refusal.Type is { } type ? TypeName(type) : "unknown type")
                 .Append(refusal.Entry == InteractionCallbackEntry.Inline ? " via Inline" : " via Rest")
                 .Append(CultureInfo.InvariantCulture, $" -> {(int)refusal.StatusCode}");
@@ -130,7 +133,10 @@ internal static class InteractionAssertionMessage
                 builder.Append(CultureInfo.InvariantCulture, $" ({refusal.ErrorCode})");
             }
 
-            builder.Append(CultureInfo.InvariantCulture, $" after {refusal.Elapsed.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s");
+            builder.Append(
+                CultureInfo.InvariantCulture,
+                $" after {refusal.Elapsed.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s"
+            );
         }
 
         AppendMore(builder, rejected.Count);
@@ -148,7 +154,9 @@ internal static class InteractionAssertionMessage
         for (var i = 0; i < Math.Min(followups.Count, AssertionMessage.MaxLinesPerSection); i++)
         {
             var matched = marks is not null && i < marks.Matches.Count && marks.Matches[i];
-            builder.Append('\n').Append(matched ? "* " : "  ")
+            builder
+                .Append('\n')
+                .Append(matched ? "* " : "  ")
                 .Append(CultureInfo.InvariantCulture, $"#{i + 1} ")
                 .Append(MessageLine(followups[i]));
         }

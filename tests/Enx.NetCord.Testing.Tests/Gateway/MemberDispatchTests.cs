@@ -87,9 +87,7 @@ public sealed class MemberDispatchTests
         await client.Rest.AddGuildUserRoleAsync(guild.Id, alice, moderators, cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);
 
-        Assert.Equal(
-            [("Ally", Array.Empty<ulong>()), ("Ally", [moderators])],
-            updated.Select(u => (u.Nickname, u.RoleIds.ToArray())));
+        Assert.Equal([("Ally", Array.Empty<ulong>()), ("Ally", [moderators])], updated.Select(u => (u.Nickname, u.RoleIds.ToArray())));
         Assert.All(updated, u => Assert.Equal((alice, guild.Id, "alice"), (u.Id, u.GuildId, u.Username)));
         var cached = client.Cache.Guilds[guild.Id].Users[alice];
         Assert.Equal(("Ally", moderators), (cached.Nickname, Assert.Single(cached.RoleIds)));
@@ -123,7 +121,8 @@ public sealed class MemberDispatchTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         using var client = discord.CreateGatewayClient(
-            new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildUsers | GatewayIntents.GuildPresences });
+            new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildUsers | GatewayIntents.GuildPresences }
+        );
         var removed = new ConcurrentQueue<GuildUserRemoveEventArgs>();
         client.GuildUserRemove += args =>
         {

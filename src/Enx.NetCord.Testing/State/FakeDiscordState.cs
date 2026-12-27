@@ -63,7 +63,8 @@ internal sealed partial class FakeDiscordState
         new(
             options?.TimeProvider ?? new VirtualTimeProvider(),
             options?.SnowflakeGenerator ?? new DefaultSnowflakeGenerator(),
-            options is null || (options.PrivilegedIntents & GatewayIntents.MessageContent) != 0);
+            options is null || (options.PrivilegedIntents & GatewayIntents.MessageContent) != 0
+        );
 
     // ----- Change flow ---------------------------------------------------------------------
 
@@ -109,19 +110,27 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    private StateProjection ProjectUnderLock() => new(
-        _lastChangeNumber,
-        _botId is { } botId ? new BotIdentitySnapshot(_users[botId].ToSnapshot(), _applications[botId].ToSnapshot()) : null,
-        [.. _users.Values.OrderBy(x => x.Ordinal).Select(x => x.ToSnapshot())],
-        [.. _guilds.Values.OrderBy(x => x.Ordinal).Select(SnapshotOf)],
-        [.. _channels.Values.OrderBy(x => x.Ordinal).Select(x => x.ToSnapshot())],
-        [.. _roles.Values.OrderBy(x => x.Ordinal).Select(x => x.ToSnapshot())],
-        [.. _members.Values.OrderBy(x => x.Ordinal).Select(x => x.ToSnapshot())])
-    {
-        BotGuilds = _botId is { } bot
-            ? [.. _guilds.Values.Where(g => _members.ContainsKey((g.Id, bot))).OrderBy(g => g.Ordinal).Select(g => ProjectGuildUnderLock(g, bot))]
-            : [],
-    };
+    private StateProjection ProjectUnderLock() =>
+        new(
+            _lastChangeNumber,
+            _botId is { } botId ? new BotIdentitySnapshot(_users[botId].ToSnapshot(), _applications[botId].ToSnapshot()) : null,
+            [.. _users.Values.OrderBy(x => x.Ordinal).Select(x => x.ToSnapshot())],
+            [.. _guilds.Values.OrderBy(x => x.Ordinal).Select(SnapshotOf)],
+            [.. _channels.Values.OrderBy(x => x.Ordinal).Select(x => x.ToSnapshot())],
+            [.. _roles.Values.OrderBy(x => x.Ordinal).Select(x => x.ToSnapshot())],
+            [.. _members.Values.OrderBy(x => x.Ordinal).Select(x => x.ToSnapshot())]
+        )
+        {
+            BotGuilds = _botId is { } bot
+                ?
+                [
+                    .. _guilds
+                        .Values.Where(g => _members.ContainsKey((g.Id, bot)))
+                        .OrderBy(g => g.Ordinal)
+                        .Select(g => ProjectGuildUnderLock(g, bot)),
+                ]
+                : [],
+        };
 
     /// <summary>Allocates the next change number. Call only under the lock, once the mutation is applied.</summary>
     private long NextChangeNumber() => ++_lastChangeNumber;
@@ -188,8 +197,7 @@ internal sealed partial class FakeDiscordState
     private ulong Allocate(DateTimeOffset now)
     {
         var expectedMilliseconds = Snowflake.MillisecondsOf(now)
-            ?? throw new InvalidOperationException(
-                "The current instant is outside the 42-bit snowflake timestamp range.");
+            ?? throw new InvalidOperationException("The current instant is outside the 42-bit snowflake timestamp range.");
 
         var id = _ids.Next(now);
         if (id == 0)
@@ -199,14 +207,12 @@ internal sealed partial class FakeDiscordState
 
         if (_lastAllocated is { } last && id <= last)
         {
-            throw new InvalidOperationException(
-                $"The snowflake generator returned {id}, which does not strictly follow {last}.");
+            throw new InvalidOperationException($"The snowflake generator returned {id}, which does not strictly follow {last}.");
         }
 
         if ((long)(id >> Snowflake.CounterBits) != expectedMilliseconds)
         {
-            throw new InvalidOperationException(
-                $"The snowflake generator returned {id}, which does not encode the requested millisecond.");
+            throw new InvalidOperationException($"The snowflake generator returned {id}, which does not encode the requested millisecond.");
         }
 
         _lastAllocated = id;
@@ -255,9 +261,7 @@ internal sealed partial class FakeDiscordState
     {
         lock (_gate)
         {
-            return _botId is { } id
-                ? new BotIdentitySnapshot(_users[id].ToSnapshot(), _applications[id].ToSnapshot())
-                : null;
+            return _botId is { } id ? new BotIdentitySnapshot(_users[id].ToSnapshot(), _applications[id].ToSnapshot()) : null;
         }
     }
 
@@ -303,7 +307,12 @@ internal sealed partial class FakeDiscordState
     /// (<see cref="StateFailureKind.UnknownRole"/>) and a timed out administrator (<see cref="StateFailureKind.MissingPermissions"/>)
     /// fail before anything is allocated or written; an unavailable ID throws before any write.
     /// </summary>
-    internal StateResult<MemberSnapshot> CreateUserAndMember(StateCaller caller, ulong guildId, CreateUserInput input, MemberFixture? fixture = null)
+    internal StateResult<MemberSnapshot> CreateUserAndMember(
+        StateCaller caller,
+        ulong guildId,
+        CreateUserInput input,
+        MemberFixture? fixture = null
+    )
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(input.Username);
@@ -432,10 +441,12 @@ internal sealed partial class FakeDiscordState
             var ownerMember = botMember is not null && ownerId == _botId ? botMember : AddFoundingMemberUnderLock(guild, ownerId, now);
 
             var creation = new GuildCreation(SnapshotOf(guild), everyone.ToSnapshot(), ownerMember, botMember);
-            Publish(new GuildCreated(NextChangeNumber(), creation.Guild, creation.Everyone, creation.OwnerMember, creation.BotMember)
-            {
-                Projection = botMember is not null && _botId is { } joinedBot ? ProjectGuildUnderLock(guild, joinedBot) : null,
-            });
+            Publish(
+                new GuildCreated(NextChangeNumber(), creation.Guild, creation.Everyone, creation.OwnerMember, creation.BotMember)
+                {
+                    Projection = botMember is not null && _botId is { } joinedBot ? ProjectGuildUnderLock(guild, joinedBot) : null,
+                }
+            );
             return creation;
         }
     }
@@ -602,10 +613,7 @@ internal sealed partial class FakeDiscordState
     }
 
     private ChannelEntity? FindDmChannelUnderLock(ulong recipientId) =>
-        _channels.Values
-            .Where(c => IsBotDm(c) && c.RecipientIds.Contains(recipientId))
-            .OrderBy(c => c.Ordinal)
-            .FirstOrDefault();
+        _channels.Values.Where(c => IsBotDm(c) && c.RecipientIds.Contains(recipientId)).OrderBy(c => c.Ordinal).FirstOrDefault();
 
     /// <summary>Looks a channel up without any access control: for tests, seed and inspection, never for a handler of <c>Rest/</c>.</summary>
     internal ChannelSnapshot? FindChannel(ulong channelId)

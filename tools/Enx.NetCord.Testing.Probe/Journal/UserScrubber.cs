@@ -49,8 +49,10 @@ internal sealed class UserScrubber
 
     /// <summary>True when the object has the shape of a user: a string <c>id</c> and a string <c>username</c>.</summary>
     public static bool IsUser(JsonObject node) =>
-        node["id"] is JsonValue id && id.GetValueKind() == JsonValueKind.String
-        && node["username"] is JsonValue name && name.GetValueKind() == JsonValueKind.String;
+        node["id"] is JsonValue id
+        && id.GetValueKind() == JsonValueKind.String
+        && node["username"] is JsonValue name
+        && name.GetValueKind() == JsonValueKind.String;
 
     /// <summary>
     /// True when the object has the shape of a guild member: a string <c>joined_at</c> and a <c>roles</c> array. A member carries
@@ -64,7 +66,9 @@ internal sealed class UserScrubber
     /// <c>activities</c> (a custom status or a game is personal).
     /// </summary>
     public static bool IsPresence(JsonObject node) =>
-        node["user"] is JsonObject user && user["id"] is JsonValue id && id.GetValueKind() == JsonValueKind.String
+        node["user"] is JsonObject user
+        && user["id"] is JsonValue id
+        && id.GetValueKind() == JsonValueKind.String
         && ((node["status"] is JsonValue status && status.GetValueKind() == JsonValueKind.String) || node["activities"] is JsonArray);
 
     /// <summary>
@@ -101,9 +105,10 @@ internal sealed class UserScrubber
                 foreach (var key in obj.Select(p => p.Key).ToList())
                 {
                     var child = obj[key];
-                    var replacement = child is JsonObject member && IsMember(member) && member["user"] is null
-                        ? MemberAlias(key, neighbour)
-                        : Scrub(child);
+                    var replacement =
+                        child is JsonObject member && IsMember(member) && member["user"] is null
+                            ? MemberAlias(key, neighbour)
+                            : Scrub(child);
                     if (!ReferenceEquals(child, replacement))
                     {
                         obj[key] = replacement;
@@ -190,12 +195,13 @@ internal sealed class UserScrubber
         return true;
     }
 
-    private static bool ContainsUser(JsonNode node) => node switch
-    {
-        JsonObject obj => IsUser(obj) || IsMember(obj) || IsPresence(obj) || obj.Any(p => p.Value is not null && ContainsUser(p.Value)),
-        JsonArray array => array.Any(n => n is not null && ContainsUser(n)),
-        _ => false,
-    };
+    private static bool ContainsUser(JsonNode node) =>
+        node switch
+        {
+            JsonObject obj => IsUser(obj) || IsMember(obj) || IsPresence(obj) || obj.Any(p => p.Value is not null && ContainsUser(p.Value)),
+            JsonArray array => array.Any(n => n is not null && ContainsUser(n)),
+            _ => false,
+        };
 
     private static readonly string[] MemberProfileFields = ["nick", "avatar", "banner", "avatar_decoration_data"];
 

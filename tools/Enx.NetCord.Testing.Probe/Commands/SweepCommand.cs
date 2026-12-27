@@ -57,24 +57,43 @@ internal static class SweepCommand
 
         foreach (var leftover in leftovers)
         {
-            var request = new ProbeRestRequest(HttpMethod.Delete, leftover.DeletePath, leftover.Template, [], [], null, ProbeAuth.Bot, "sweep", IsCleanup: true);
+            var request = new ProbeRestRequest(
+                HttpMethod.Delete,
+                leftover.DeletePath,
+                leftover.Template,
+                [],
+                [],
+                null,
+                ProbeAuth.Bot,
+                "sweep",
+                IsCleanup: true
+            );
             var response = await session.Rest.SendAsync(request, cancellationToken).ConfigureAwait(false);
-            Say($"{(response.Failure == RestFailure.None && response.Status is >= 200 and < 300 ? "deleted" : "FAILED ")} {leftover.Kind} {leftover.Name}");
+            Say(
+                $"{(response.Failure == RestFailure.None && response.Status is >= 200 and < 300 ? "deleted" : "FAILED ")} {leftover.Kind} {leftover.Name}"
+            );
         }
 
         Say($"journal: {path}");
         return ExitCodes.Completed;
     }
 
-    private static async Task CollectAsync(IProbeSession session, string guild, List<Leftover> leftovers, CancellationToken cancellationToken)
+    private static async Task CollectAsync(
+        IProbeSession session,
+        string guild,
+        List<Leftover> leftovers,
+        CancellationToken cancellationToken
+    )
     {
-        var channels = await Preflight.GetAsync(session, $"/guilds/{guild}/channels", cancellationToken, "sweep").ConfigureAwait(false) as JsonArray;
+        var channels =
+            await Preflight.GetAsync(session, $"/guilds/{guild}/channels", cancellationToken, "sweep").ConfigureAwait(false) as JsonArray;
         foreach (var item in channels?.OfType<JsonObject>() ?? [])
         {
             Add(session, leftovers, "channel", item, id => $"/channels/{id}", "/channels/{id}");
         }
 
-        var roles = await Preflight.GetAsync(session, $"/guilds/{guild}/roles", cancellationToken, "sweep").ConfigureAwait(false) as JsonArray;
+        var roles =
+            await Preflight.GetAsync(session, $"/guilds/{guild}/roles", cancellationToken, "sweep").ConfigureAwait(false) as JsonArray;
         foreach (var item in roles?.OfType<JsonObject>() ?? [])
         {
             Add(session, leftovers, "role", item, id => $"/guilds/{guild}/roles/{id}", "/guilds/{guild}/roles/{id}");
@@ -82,15 +101,32 @@ internal static class SweepCommand
 
         if (session.Configuration.ApplicationId is { } application)
         {
-            var commands = await Preflight.GetAsync(session, $"/applications/{application}/guilds/{guild}/commands", cancellationToken, "sweep").ConfigureAwait(false) as JsonArray;
+            var commands =
+                await Preflight
+                    .GetAsync(session, $"/applications/{application}/guilds/{guild}/commands", cancellationToken, "sweep")
+                    .ConfigureAwait(false) as JsonArray;
             foreach (var item in commands?.OfType<JsonObject>() ?? [])
             {
-                Add(session, leftovers, "command", item, id => $"/applications/{application}/guilds/{guild}/commands/{id}", "/applications/{app}/guilds/{guild}/commands/{id}");
+                Add(
+                    session,
+                    leftovers,
+                    "command",
+                    item,
+                    id => $"/applications/{application}/guilds/{guild}/commands/{id}",
+                    "/applications/{app}/guilds/{guild}/commands/{id}"
+                );
             }
         }
     }
 
-    private static void Add(IProbeSession session, List<Leftover> leftovers, string kind, JsonObject item, Func<string, string> path, string template)
+    private static void Add(
+        IProbeSession session,
+        List<Leftover> leftovers,
+        string kind,
+        JsonObject item,
+        Func<string, string> path,
+        string template
+    )
     {
         var name = item["name"]?.ToString() ?? string.Empty;
         var id = item["id"]?.ToString();

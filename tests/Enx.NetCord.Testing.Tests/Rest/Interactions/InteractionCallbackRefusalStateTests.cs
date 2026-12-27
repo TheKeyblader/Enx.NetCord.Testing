@@ -29,8 +29,8 @@ public sealed class InteractionCallbackRefusalStateTests
         return (discord, clock, general.Id, guild.Member("alice"));
     }
 
-    private static IReadOnlyList<InteractionCallbackRefusalRecord> RefusedOf(FakeDiscord discord, ulong interactionId)
-        => discord.State.GetInteractionOutcome(interactionId)!.RefusedAttempts;
+    private static IReadOnlyList<InteractionCallbackRefusalRecord> RefusedOf(FakeDiscord discord, ulong interactionId) =>
+        discord.State.GetInteractionOutcome(interactionId)!.RefusedAttempts;
 
     [Fact]
     [Parity(CallbackRoute)]
@@ -41,12 +41,23 @@ public sealed class InteractionCallbackRefusalStateTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
-        {
-            clock.Advance(TimeSpan.FromSeconds(1));
-            await Assert.ThrowsAsync<RestException>(
-                () => rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message(new InteractionMessageProperties()), cancellationToken: Ct));
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    clock.Advance(TimeSpan.FromSeconds(1));
+                    await Assert.ThrowsAsync<RestException>(() =>
+                        rest.SendInteractionResponseAsync(
+                            i.Id,
+                            i.Token,
+                            InteractionCallback.Message(new InteractionMessageProperties()),
+                            cancellationToken: Ct
+                        )
+                    );
+                },
+                cancellationToken: Ct
+            );
 
         var refused = Assert.Single(RefusedOf(discord, result.InteractionId));
         Assert.Equal((4, InteractionCallbackEntry.Rest, (InteractionCallbackRefusal?)null), (refused.Type, refused.Entry, refused.Reason));
@@ -66,12 +77,18 @@ public sealed class InteractionCallbackRefusalStateTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
-        {
-            using var body = new StringContent("{not json", System.Text.Encoding.UTF8, "application/json");
-            await Assert.ThrowsAsync<RestException>(
-                () => rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct));
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    using var body = new StringContent("{not json", System.Text.Encoding.UTF8, "application/json");
+                    await Assert.ThrowsAsync<RestException>(() =>
+                        rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct)
+                    );
+                },
+                cancellationToken: Ct
+            );
 
         var refused = Assert.Single(RefusedOf(discord, result.InteractionId));
         Assert.Null(refused.Type);
@@ -87,18 +104,24 @@ public sealed class InteractionCallbackRefusalStateTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
-        {
-            // payload_json is readable; the second part has no header block, which the strict reader refuses (50109) and the lenient one skips.
-            const string multipart =
-                "--b\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n"
-                + "{\"type\":4,\"data\":{\"content\":\"hi\"}}\r\n--b\r\n\r\njunk\r\n--b--\r\n";
-            using var body = new ByteArrayContent(Encoding.UTF8.GetBytes(multipart));
-            body.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse("multipart/form-data; boundary=b");
-            var refused = await Assert.ThrowsAsync<RestException>(
-                () => rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct));
-            Assert.Equal(50109, refused.Error!.Code);
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    // payload_json is readable; the second part has no header block, which the strict reader refuses (50109) and the lenient one skips.
+                    const string multipart =
+                        "--b\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n"
+                        + "{\"type\":4,\"data\":{\"content\":\"hi\"}}\r\n--b\r\n\r\njunk\r\n--b--\r\n";
+                    using var body = new ByteArrayContent(Encoding.UTF8.GetBytes(multipart));
+                    body.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse("multipart/form-data; boundary=b");
+                    var refused = await Assert.ThrowsAsync<RestException>(() =>
+                        rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/{i.Id}/{i.Token}/callback", cancellationToken: Ct)
+                    );
+                    Assert.Equal(50109, refused.Error!.Code);
+                },
+                cancellationToken: Ct
+            );
 
         var kept = Assert.Single(RefusedOf(discord, result.InteractionId));
         Assert.Equal((4, HttpStatusCode.BadRequest, 50109), (kept.Type, kept.Status, kept.Code));
@@ -114,16 +137,25 @@ public sealed class InteractionCallbackRefusalStateTests
         using var rest = discord.CreateRestClient();
         using var interception = discord.Rest.Intercept(CallbackRoute, RestEffect.Error(HttpStatusCode.Forbidden, 50001));
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
-        {
-            clock.Advance(TimeSpan.FromSeconds(2));
-            await Assert.ThrowsAsync<RestException>(
-                () => rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message("first"), cancellationToken: Ct));
-            await rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message("second"), cancellationToken: Ct);
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    clock.Advance(TimeSpan.FromSeconds(2));
+                    await Assert.ThrowsAsync<RestException>(() =>
+                        rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message("first"), cancellationToken: Ct)
+                    );
+                    await rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message("second"), cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         var refused = Assert.Single(RefusedOf(discord, result.InteractionId));
-        Assert.Equal((4, (InteractionCallbackRefusal?)null, HttpStatusCode.Forbidden, 50001), (refused.Type, refused.Reason, refused.Status, refused.Code));
+        Assert.Equal(
+            (4, (InteractionCallbackRefusal?)null, HttpStatusCode.Forbidden, 50001),
+            (refused.Type, refused.Reason, refused.Status, refused.Code)
+        );
         Assert.Equal(TimeSpan.FromSeconds(2), refused.Elapsed);
         Assert.Equal("second", result.Response!.Content);
     }
@@ -140,10 +172,21 @@ public sealed class InteractionCallbackRefusalStateTests
         using var interception = discord.Rest.Intercept(CallbackRoute, RestEffect.RateLimited(3));
         var once = new RestRequestProperties { RateLimitHandling = RestRateLimitHandling.NoRetry };
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(
-            i => Assert.ThrowsAsync<RestRateLimitedException>(
-                () => rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.DeferredMessage(), properties: once, cancellationToken: Ct)),
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                i =>
+                    Assert.ThrowsAsync<RestRateLimitedException>(() =>
+                        rest.SendInteractionResponseAsync(
+                            i.Id,
+                            i.Token,
+                            InteractionCallback.DeferredMessage(),
+                            properties: once,
+                            cancellationToken: Ct
+                        )
+                    ),
+                cancellationToken: Ct
+            );
 
         var refused = Assert.Single(RefusedOf(discord, result.InteractionId));
         Assert.Equal((5, HttpStatusCode.TooManyRequests, 0), (refused.Type, refused.Status, refused.Code));
@@ -157,8 +200,9 @@ public sealed class InteractionCallbackRefusalStateTests
         var (discord, _, channel, alice) = Seed();
         await using var _ = discord;
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("ok"), cancellationToken: Ct), cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("ok"), cancellationToken: Ct), cancellationToken: Ct);
 
         Assert.Empty(RefusedOf(discord, result.InteractionId));
         Assert.Equal("ok", result.Response!.Content);
@@ -174,17 +218,26 @@ public sealed class InteractionCallbackRefusalStateTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
-        {
-            await rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message("one"), cancellationToken: Ct);
-            clock.Advance(TimeSpan.FromSeconds(1));
-            await Assert.ThrowsAsync<RestException>(
-                () => rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message("two"), cancellationToken: Ct));
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message("one"), cancellationToken: Ct);
+                    clock.Advance(TimeSpan.FromSeconds(1));
+                    await Assert.ThrowsAsync<RestException>(() =>
+                        rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message("two"), cancellationToken: Ct)
+                    );
+                },
+                cancellationToken: Ct
+            );
 
         // Written by the mutation, not again by the pipeline: the handler was called.
         var refused = Assert.Single(RefusedOf(discord, result.InteractionId));
-        Assert.Equal((4, InteractionCallbackEntry.Rest, (InteractionCallbackRefusal?)InteractionCallbackRefusal.AlreadyAcknowledged), (refused.Type, refused.Entry, refused.Reason));
+        Assert.Equal(
+            (4, InteractionCallbackEntry.Rest, (InteractionCallbackRefusal?)InteractionCallbackRefusal.AlreadyAcknowledged),
+            (refused.Type, refused.Entry, refused.Reason)
+        );
         Assert.Equal(TimeSpan.FromSeconds(1), refused.Elapsed);
         Assert.Equal(((HttpStatusCode)0, 0), (refused.Status, refused.Code));
         Assert.Single(result.RejectedCallbacks);
@@ -202,16 +255,27 @@ public sealed class InteractionCallbackRefusalStateTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
-        {
-            if (!foreignToken)
-            {
-                clock.Advance(TimeSpan.FromSeconds(3));
-            }
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    if (!foreignToken)
+                    {
+                        clock.Advance(TimeSpan.FromSeconds(3));
+                    }
 
-            await Assert.ThrowsAsync<RestException>(
-                () => rest.SendInteractionResponseAsync(i.Id, foreignToken ? i.Token + "x" : i.Token, InteractionCallback.Message("x"), cancellationToken: Ct));
-        }, cancellationToken: Ct);
+                    await Assert.ThrowsAsync<RestException>(() =>
+                        rest.SendInteractionResponseAsync(
+                            i.Id,
+                            foreignToken ? i.Token + "x" : i.Token,
+                            InteractionCallback.Message("x"),
+                            cancellationToken: Ct
+                        )
+                    );
+                },
+                cancellationToken: Ct
+            );
 
         var refused = Assert.Single(RefusedOf(discord, result.InteractionId));
         Assert.Equal(foreignToken ? InteractionCallbackRefusal.UnknownInteraction : InteractionCallbackRefusal.Expired, refused.Reason);
@@ -227,21 +291,34 @@ public sealed class InteractionCallbackRefusalStateTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
-        {
-            // 1. Validation (before the state), 2. an interception (before the state), 3. the state (the interaction is acknowledged first).
-            await Assert.ThrowsAsync<RestException>(
-                () => rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message(new InteractionMessageProperties()), cancellationToken: Ct));
-            using (discord.Rest.Intercept(CallbackRoute, RestEffect.Error(HttpStatusCode.BadGateway)))
-            {
-                await Assert.ThrowsAsync<RestException>(
-                    () => rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.DeferredMessage(), cancellationToken: Ct));
-            }
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    // 1. Validation (before the state), 2. an interception (before the state), 3. the state (the interaction is acknowledged first).
+                    await Assert.ThrowsAsync<RestException>(() =>
+                        rest.SendInteractionResponseAsync(
+                            i.Id,
+                            i.Token,
+                            InteractionCallback.Message(new InteractionMessageProperties()),
+                            cancellationToken: Ct
+                        )
+                    );
+                    using (discord.Rest.Intercept(CallbackRoute, RestEffect.Error(HttpStatusCode.BadGateway)))
+                    {
+                        await Assert.ThrowsAsync<RestException>(() =>
+                            rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.DeferredMessage(), cancellationToken: Ct)
+                        );
+                    }
 
-            await rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message("ok"), cancellationToken: Ct);
-            await Assert.ThrowsAsync<RestException>(
-                () => rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message("again"), cancellationToken: Ct));
-        }, cancellationToken: Ct);
+                    await rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message("ok"), cancellationToken: Ct);
+                    await Assert.ThrowsAsync<RestException>(() =>
+                        rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message("again"), cancellationToken: Ct)
+                    );
+                },
+                cancellationToken: Ct
+            );
 
         var refused = RefusedOf(discord, result.InteractionId);
         Assert.Equal(new int?[] { 4, 5, 4 }, refused.Select(r => r.Type));
@@ -252,7 +329,8 @@ public sealed class InteractionCallbackRefusalStateTests
                 (HttpStatusCode.BadGateway, 0, null),
                 ((HttpStatusCode)0, 0, InteractionCallbackRefusal.AlreadyAcknowledged),
             },
-            refused.Select(r => (r.Status, r.Code, r.Reason)));
+            refused.Select(r => (r.Status, r.Code, r.Reason))
+        );
     }
 
     [Fact]
@@ -264,14 +342,26 @@ public sealed class InteractionCallbackRefusalStateTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
-        {
-            // Refused by the state (10062) and by the validation (50006) for an interaction this fake never created.
-            await Assert.ThrowsAsync<RestException>(
-                () => rest.SendInteractionResponseAsync(i.Id + 1000, "token", InteractionCallback.Message("x"), cancellationToken: Ct));
-            await Assert.ThrowsAsync<RestException>(
-                () => rest.SendInteractionResponseAsync(i.Id + 1000, "token", InteractionCallback.Message(new InteractionMessageProperties()), cancellationToken: Ct));
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    // Refused by the state (10062) and by the validation (50006) for an interaction this fake never created.
+                    await Assert.ThrowsAsync<RestException>(() =>
+                        rest.SendInteractionResponseAsync(i.Id + 1000, "token", InteractionCallback.Message("x"), cancellationToken: Ct)
+                    );
+                    await Assert.ThrowsAsync<RestException>(() =>
+                        rest.SendInteractionResponseAsync(
+                            i.Id + 1000,
+                            "token",
+                            InteractionCallback.Message(new InteractionMessageProperties()),
+                            cancellationToken: Ct
+                        )
+                    );
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Empty(RefusedOf(discord, result.InteractionId));
         Assert.Equal(2, discord.Recorded.Requests.Count);
@@ -287,15 +377,27 @@ public sealed class InteractionCallbackRefusalStateTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel).ExecuteAsync(async i =>
-        {
-            Drain(subscription);
-            await Assert.ThrowsAsync<RestException>(
-                () => rest.SendInteractionResponseAsync(i.Id, i.Token, InteractionCallback.Message(new InteractionMessageProperties()), cancellationToken: Ct));
-            await Assert.ThrowsAsync<RestException>(
-                () => rest.SendInteractionResponseAsync(i.Id, i.Token + "x", InteractionCallback.Message("x"), cancellationToken: Ct));
-            Assert.Empty(Drain(subscription));
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    Drain(subscription);
+                    await Assert.ThrowsAsync<RestException>(() =>
+                        rest.SendInteractionResponseAsync(
+                            i.Id,
+                            i.Token,
+                            InteractionCallback.Message(new InteractionMessageProperties()),
+                            cancellationToken: Ct
+                        )
+                    );
+                    await Assert.ThrowsAsync<RestException>(() =>
+                        rest.SendInteractionResponseAsync(i.Id, i.Token + "x", InteractionCallback.Message("x"), cancellationToken: Ct)
+                    );
+                    Assert.Empty(Drain(subscription));
+                },
+                cancellationToken: Ct
+            );
 
         // The state keeps both; the result, which copies the state's list, lists each attempt once.
         Assert.Equal(2, RefusedOf(discord, result.InteractionId).Count);

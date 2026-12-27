@@ -74,7 +74,9 @@ public sealed class CurrentUserGuildsRoutesTests
         guild.Member("bob");
         using var rest = discord.CreateRestClient();
 
-        var listed = Assert.Single(await rest.GetCurrentUserGuildsAsync(new GuildsPaginationProperties { WithCounts = true }).ToListAsync(Ct));
+        var listed = Assert.Single(
+            await rest.GetCurrentUserGuildsAsync(new GuildsPaginationProperties { WithCounts = true }).ToListAsync(Ct)
+        );
 
         Assert.Equal(4, listed.ApproximateUserCount); // the bot (amendment 04B) and the owner (amendment 04D) are members too
         Assert.Equal(0, listed.ApproximatePresenceCount);
@@ -94,7 +96,8 @@ public sealed class CurrentUserGuildsRoutesTests
                 options.Icon = new ImageProperties(ImageFormat.Png, new byte[] { 1, 2, 3 });
                 options.Banner = new ImageProperties(ImageFormat.Png, new byte[] { 4, 5, 6 });
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         var expected = await rest.GetGuildAsync(guild.Id, cancellationToken: Ct);
 
         var listed = Assert.Single(await rest.GetCurrentUserGuildsAsync().ToListAsync(Ct));
@@ -124,7 +127,9 @@ public sealed class CurrentUserGuildsRoutesTests
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
-        var moderators = discord.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(guild.Id, "Moderators", Permissions: 1UL << 40)).ValueOrThrow();
+        var moderators = discord
+            .State.CreateRole(StateCaller.Fixture, new CreateRoleInput(guild.Id, "Moderators", Permissions: 1UL << 40))
+            .ValueOrThrow();
         using var rest = discord.CreateRestClient();
         await rest.AddGuildUserRoleAsync(guild.Id, discord.ApplicationId, moderators.Id, cancellationToken: Ct);
 
@@ -186,7 +191,10 @@ public sealed class CurrentUserGuildsRoutesTests
         var ids = Enumerable.Range(1, 5).Select(index => discord.Seed.Guild($"Guild {index}").Id).ToArray();
         using var rest = discord.CreateRestClient();
 
-        var guilds = await rest.GetCurrentUserGuildsAsync(new GuildsPaginationProperties { Direction = PaginationDirection.Before, BatchSize = 2 }).ToListAsync(Ct);
+        var guilds = await rest.GetCurrentUserGuildsAsync(
+                new GuildsPaginationProperties { Direction = PaginationDirection.Before, BatchSize = 2 }
+            )
+            .ToListAsync(Ct);
 
         Assert.Equal(ids.Reverse(), guilds.Select(guild => guild.Id));
     }
@@ -199,7 +207,10 @@ public sealed class CurrentUserGuildsRoutesTests
         var ids = Enumerable.Range(1, 4).Select(index => discord.Seed.Guild($"Guild {index}").Id).ToArray();
         using var rest = discord.CreateRestClient();
 
-        var guilds = await rest.GetCurrentUserGuildsAsync(new GuildsPaginationProperties { Direction = PaginationDirection.Before, From = ids[2] }).ToListAsync(Ct);
+        var guilds = await rest.GetCurrentUserGuildsAsync(
+                new GuildsPaginationProperties { Direction = PaginationDirection.Before, From = ids[2] }
+            )
+            .ToListAsync(Ct);
 
         Assert.Equal([ids[1], ids[0]], guilds.Select(guild => guild.Id));
     }
@@ -217,7 +228,10 @@ public sealed class CurrentUserGuildsRoutesTests
         using var rest = discord.CreateRestClient();
 
         using var first = await ReadJsonAsync(rest.SendRequestAsync(HttpMethod.Get, $"/users/@me/guilds", cancellationToken: Ct), Ct);
-        using var limited = await ReadJsonAsync(rest.SendRequestAsync(HttpMethod.Get, $"/users/@me/guilds", "?limit=3", cancellationToken: Ct), Ct);
+        using var limited = await ReadJsonAsync(
+            rest.SendRequestAsync(HttpMethod.Get, $"/users/@me/guilds", "?limit=3", cancellationToken: Ct),
+            Ct
+        );
 
         Assert.Equal(200, first.RootElement.GetArrayLength());
         Assert.Equal(3, limited.RootElement.GetArrayLength());
@@ -239,8 +253,9 @@ public sealed class CurrentUserGuildsRoutesTests
         discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Get, $"/users/@me/guilds", query, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Get, $"/users/@me/guilds", query, cancellationToken: Ct)
+        );
 
         Assert.Equal(code, Assert.Single(FieldErrors(exception, field)).Code);
     }
@@ -253,10 +268,12 @@ public sealed class CurrentUserGuildsRoutesTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var constraints = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Get, $"/users/@me/guilds", "?limit=0&before=x", cancellationToken: Ct));
-        var conversions = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Get, $"/users/@me/guilds", "?limit=x&before=y", cancellationToken: Ct));
+        var constraints = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Get, $"/users/@me/guilds", "?limit=0&before=x", cancellationToken: Ct)
+        );
+        var conversions = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Get, $"/users/@me/guilds", "?limit=x&before=y", cancellationToken: Ct)
+        );
 
         // UR-074 (extrapolated outside channels, MP-UR004E): the conversion of `before` cuts the bound of `limit`.
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(constraints, "before")).Code);
@@ -286,7 +303,10 @@ public sealed class CurrentUserGuildsRoutesTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        using var json = await ReadJsonAsync(rest.SendRequestAsync(HttpMethod.Get, $"/users/@me/guilds", "?with_counts=true", cancellationToken: Ct), Ct);
+        using var json = await ReadJsonAsync(
+            rest.SendRequestAsync(HttpMethod.Get, $"/users/@me/guilds", "?with_counts=true", cancellationToken: Ct),
+            Ct
+        );
 
         var entry = json.RootElement[0];
         Assert.Equal(Text(guild.Id), entry.GetProperty("id").GetString());
@@ -370,9 +390,13 @@ public sealed class CurrentUserGuildsRoutesTests
         Assert.Equal((HttpStatusCode.NotFound, 10004), (hidden.StatusCode, hidden.Error!.Code));
         var channels = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildChannelsAsync(guild.Id, cancellationToken: Ct));
         Assert.Equal((HttpStatusCode.Forbidden, 50001), (channels.StatusCode, channels.Error!.Code));
-        var message = await Assert.ThrowsAsync<RestException>(() => rest.SendMessageAsync(general.Id, new MessageProperties { Content = "hi" }, cancellationToken: Ct));
+        var message = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(general.Id, new MessageProperties { Content = "hi" }, cancellationToken: Ct)
+        );
         Assert.Equal((HttpStatusCode.Forbidden, 50001), (message.StatusCode, message.Error!.Code));
-        var members = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildUserAsync(guild.Id, discord.ApplicationId, cancellationToken: Ct));
+        var members = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetGuildUserAsync(guild.Id, discord.ApplicationId, cancellationToken: Ct)
+        );
         Assert.Equal(50001, members.Error!.Code);
     }
 
@@ -432,8 +456,9 @@ public sealed class CurrentUserGuildsRoutesTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Delete, $"/users/@me/guilds/{"abc"}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Delete, $"/users/@me/guilds/{"abc"}", cancellationToken: Ct)
+        );
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "guild_id")).Code);
     }

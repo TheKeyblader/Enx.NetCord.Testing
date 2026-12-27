@@ -50,9 +50,11 @@ internal static class DoctorCommand
         Say($"ok    the token is the bot {bot.Username} of the configured application");
 
         var outside = bot.GuildIds.Count(id => !config.WhitelistedGuilds.Contains(id));
-        Say(outside == 0
-            ? $"ok    the bot is only in the {bot.GuildIds.Count} whitelisted guild(s)"
-            : $"FAIL  the bot is a member of {outside} guild(s) outside the whitelist: `run` and `sweep` will refuse");
+        Say(
+            outside == 0
+                ? $"ok    the bot is only in the {bot.GuildIds.Count} whitelisted guild(s)"
+                : $"FAIL  the bot is a member of {outside} guild(s) outside the whitelist: `run` and `sweep` will refuse"
+        );
 
         if (config.Get("Guilds:G2") is { } g2)
         {
@@ -62,8 +64,10 @@ internal static class DoctorCommand
         await CheckChannelAsync(session, config, Say, cancellationToken).ConfigureAwait(false);
         await CheckOperatorAsync(session, config, Say, cancellationToken).ConfigureAwait(false);
 
-        Say($"info  privileged intents enabled in the portal: members {Flag(bot.ApplicationFlags, GuildMembersFlags)}, " +
-            $"message content {Flag(bot.ApplicationFlags, MessageContentFlags)}, presence {Flag(bot.ApplicationFlags, PresenceFlags)}");
+        Say(
+            $"info  privileged intents enabled in the portal: members {Flag(bot.ApplicationFlags, GuildMembersFlags)}, "
+                + $"message content {Flag(bot.ApplicationFlags, MessageContentFlags)}, presence {Flag(bot.ApplicationFlags, PresenceFlags)}"
+        );
         await CheckGatewayAsync(session, Say, cancellationToken).ConfigureAwait(false);
 
         foreach (var key in config.Pairs.Where(p => p.Key.StartsWith("Guilds:", StringComparison.OrdinalIgnoreCase)))
@@ -85,7 +89,12 @@ internal static class DoctorCommand
 
     private static string Flag(long flags, long mask) => (flags & mask) != 0 ? "on" : "off";
 
-    private static async Task CheckChannelAsync(IProbeSession session, Configuration.ProbeConfiguration config, Action<string> say, CancellationToken cancellationToken)
+    private static async Task CheckChannelAsync(
+        IProbeSession session,
+        Configuration.ProbeConfiguration config,
+        Action<string> say,
+        CancellationToken cancellationToken
+    )
     {
         if (config.Get("Channels:CH1") is not { } channel || config.Get("Guilds:G1") is not { } guild)
         {
@@ -104,7 +113,12 @@ internal static class DoctorCommand
         }
     }
 
-    private static async Task CheckOperatorAsync(IProbeSession session, Configuration.ProbeConfiguration config, Action<string> say, CancellationToken cancellationToken)
+    private static async Task CheckOperatorAsync(
+        IProbeSession session,
+        Configuration.ProbeConfiguration config,
+        Action<string> say,
+        CancellationToken cancellationToken
+    )
     {
         if (config.Get("Users:Operator") is not { } user || config.Get("Guilds:G1") is not { } guild)
         {

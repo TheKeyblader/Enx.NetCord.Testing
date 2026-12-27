@@ -64,7 +64,8 @@ internal sealed partial class TargetPolicy
             else if (!_ids.Contains(segment) && !_guilds.Contains(segment))
             {
                 throw new ProbeGuardException(
-                    $"The ID at '{Describe(segments, i)}' is neither configured, created by this run nor captured from a response.");
+                    $"The ID at '{Describe(segments, i)}' is neither configured, created by this run nor captured from a response."
+                );
             }
         }
 
@@ -80,7 +81,8 @@ internal sealed partial class TargetPolicy
             return;
         }
 
-        var moderates = (segments[2] == "bans" && (method == HttpMethod.Put || method == HttpMethod.Delete))
+        var moderates =
+            (segments[2] == "bans" && (method == HttpMethod.Put || method == HttpMethod.Delete))
             || (segments[2] == "members" && method == HttpMethod.Delete);
         if (!moderates)
         {
@@ -124,7 +126,15 @@ internal sealed partial class TargetPolicy
     }
 
     private static string Describe(string[] segments, int index) =>
-        string.Join('/', segments.Select((s, i) => i == index ? "<id>" : DigitsOnly().IsMatch(s) ? "<id>" : s));
+        string.Join(
+            '/',
+            segments.Select(
+                (s, i) =>
+                    i == index ? "<id>"
+                    : DigitsOnly().IsMatch(s) ? "<id>"
+                    : s
+            )
+        );
 
     [GeneratedRegex(@"^\d+$")]
     private static partial Regex DigitsOnly();

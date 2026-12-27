@@ -30,7 +30,8 @@ public sealed class FakeDiscordServices : IAsyncDisposable
         ServiceRegistration[] registrations,
         TextCommandRegistration? textCommands,
         HarnessClients clients,
-        IServiceProvider? services)
+        IServiceProvider? services
+    )
     {
         _discord = discord;
         _transport = transport;
@@ -95,7 +96,9 @@ public sealed class FakeDiscordServices : IAsyncDisposable
         var options = new InteractionExecutionOptions { Transport = _transport, Client = _clients.Rest };
         var interaction = await request.ExecuteAsync(Handle, options, cancellationToken).ConfigureAwait(false);
         return new ServiceExecutionResult(
-            execution ?? throw new InvalidOperationException("The service returned no execution result."), interaction);
+            execution ?? throw new InvalidOperationException("The service returned no execution result."),
+            interaction
+        );
 
         async Task Handle(Interaction received) => execution = await RunAsync(Route(received), received).ConfigureAwait(false);
     }
@@ -135,17 +138,19 @@ public sealed class FakeDiscordServices : IAsyncDisposable
         var execution = _commandExecutions.Find(messageId)
             ?? throw new InvalidOperationException(
                 $"No MESSAGE_CREATE for message {messageId} reached the harness's gateway client (intents: {_clients.Intents}). The message must be "
-                + "created after BuildAsync, in a guild the bot is a member of (GuildMessages) or in a DM with the bot (DirectMessages).");
+                    + "created after BuildAsync, in a guild the bot is a member of (GuildMessages) or in a DM with the bot (DirectMessages)."
+            );
         switch (await WaitForOutcomeAsync(execution, cancellationToken).ConfigureAwait(false))
         {
             case ExecutionOutcome.Completed completed:
                 return new TextCommandResult(messageId, completed.Execution);
 
             case ExecutionOutcome.Ignored ignored:
-                var hidden = ignored.ContentMissing && !_clients.Intents.HasFlag(GatewayIntents.MessageContent)
-                    ? $" The content reached the harness empty: its gateway client did not request GatewayIntents.MessageContent (intents: {_clients.Intents}). "
-                        + "Pass a configuration that requests it to ConnectGateway."
-                    : string.Empty;
+                var hidden =
+                    ignored.ContentMissing && !_clients.Intents.HasFlag(GatewayIntents.MessageContent)
+                        ? $" The content reached the harness empty: its gateway client did not request GatewayIntents.MessageContent (intents: {_clients.Intents}). "
+                            + "Pass a configuration that requests it to ConnectGateway."
+                        : string.Empty;
                 throw new InvalidOperationException($"Message {messageId} was not run as a command: {ignored.Reason}{hidden}");
 
             case var outcome:
@@ -261,7 +266,9 @@ public sealed class FakeDiscordServices : IAsyncDisposable
         // Rethrows the exception of a module that never suspended, and the outcome is then not read: one failure, one rethrow (amendment 09D, point 5).
         var interactionId = (await request.DispatchAsync(cancellationToken).ConfigureAwait(false)).InteractionId;
         var execution = _interactionExecutions.Find(interactionId)
-            ?? throw new InvalidOperationException($"INTERACTION_CREATE for interaction {interactionId} did not reach the harness's gateway client.");
+            ?? throw new InvalidOperationException(
+                $"INTERACTION_CREATE for interaction {interactionId} did not reach the harness's gateway client."
+            );
 
         ExecutionOutcome outcome;
         try
@@ -272,7 +279,10 @@ public sealed class FakeDiscordServices : IAsyncDisposable
         {
             // The interaction exists and only the result would have told its ID.
             throw new OperationCanceledException(
-                $"The wait for interaction {interactionId} was canceled; the interaction exists and its module may still be running.", canceled, cancellationToken);
+                $"The wait for interaction {interactionId} was canceled; the interaction exists and its module may still be running.",
+                canceled,
+                cancellationToken
+            );
         }
 
         _interactionExecutions.Remove(interactionId);
@@ -327,20 +337,24 @@ public sealed class FakeDiscordServices : IAsyncDisposable
         if (interaction is AutocompleteInteraction)
         {
             // An autocompletion goes to the service that receives the slash commands, if its autocomplete context matches the transport.
-            var commands = _registrations.FirstOrDefault(
-                r => r.Family == ServiceFamily.ApplicationCommands && r.InteractionType.IsAssignableFrom(typeof(SlashCommandInteraction)))
+            var commands = _registrations.FirstOrDefault(r =>
+                r.Family == ServiceFamily.ApplicationCommands && r.InteractionType.IsAssignableFrom(typeof(SlashCommandInteraction))
+            )
                 ?? throw new InvalidOperationException(
-                    "No service of the harness receives slash commands, so none handles their autocompletion; add an application command service whose context takes a SlashCommandInteraction.");
+                    "No service of the harness receives slash commands, so none handles their autocompletion; add an application command service whose context takes a SlashCommandInteraction."
+                );
             var autocomplete = commands.ExecuteAutocomplete
                 ?? throw new InvalidOperationException(
                     $"{commands.Description} has no autocomplete context for {(_transport == InteractionTransport.Gateway ? "a Gateway bot" : "an HTTP bot")}: "
-                    + $"use ApplicationCommandService<TContext, {(_transport == InteractionTransport.Gateway ? "AutocompleteInteractionContext" : "HttpAutocompleteInteractionContext")}>.");
+                        + $"use ApplicationCommandService<TContext, {(_transport == InteractionTransport.Gateway ? "AutocompleteInteractionContext" : "HttpAutocompleteInteractionContext")}>."
+                );
             return autocomplete;
         }
 
         var registration = _registrations.FirstOrDefault(r => r.Accepts(interaction))
             ?? throw new InvalidOperationException(
-                $"No service of the harness receives a {interaction.GetType().Name}; add one whose context takes it.");
+                $"No service of the harness receives a {interaction.GetType().Name}; add one whose context takes it."
+            );
         return registration.Execute;
     }
 }

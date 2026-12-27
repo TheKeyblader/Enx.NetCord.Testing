@@ -54,8 +54,8 @@ public sealed class RouteScopeArchitectureTests
 
     private static string TemplateOf(string key) => key[(key.IndexOf(' ') + 1)..];
 
-    private static bool IsUnder(string template, string prefix)
-        => template == prefix || template.StartsWith(prefix + "/", StringComparison.Ordinal);
+    private static bool IsUnder(string template, string prefix) =>
+        template == prefix || template.StartsWith(prefix + "/", StringComparison.Ordinal);
 
     private static bool IsInScopedFamily(string key)
     {
@@ -66,13 +66,18 @@ public sealed class RouteScopeArchitectureTests
     [Fact]
     public void Bindings_UnderAScopedPrefix_DeclareTheirScopeOrAreListedAsNotYetScoped()
     {
-        var missing = RestRoutes.Bindings
-            .Where(binding => IsInScopedFamily(binding.Key) && binding.Scope is null && !NotYetScoped.Contains(binding.Key))
+        var missing = RestRoutes
+            .Bindings.Where(binding => IsInScopedFamily(binding.Key) && binding.Scope is null && !NotYetScoped.Contains(binding.Key))
             .Select(binding => binding.Key)
             .Order(StringComparer.Ordinal)
             .ToList();
 
-        Assert.True(missing.Count == 0, "Routes under /channels/{channel_id} or /guilds/{guild_id} with no scope:" + Environment.NewLine + string.Join(Environment.NewLine, missing));
+        Assert.True(
+            missing.Count == 0,
+            "Routes under /channels/{channel_id} or /guilds/{guild_id} with no scope:"
+                + Environment.NewLine
+                + string.Join(Environment.NewLine, missing)
+        );
     }
 
     [Fact]
@@ -115,7 +120,9 @@ public sealed class RouteScopeArchitectureTests
             }
             else
             {
-                problems.Add($"{binding.Key}: no route outside the two prefixes declares a scope (token routes, commands and /users keep their order)");
+                problems.Add(
+                    $"{binding.Key}: no route outside the two prefixes declares a scope (token routes, commands and /users keep their order)"
+                );
             }
         }
 

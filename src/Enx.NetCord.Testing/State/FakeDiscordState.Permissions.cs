@@ -37,7 +37,12 @@ internal sealed partial class FakeDiscordState
     /// with the bot has its own value (<see cref="IsBotDm"/>). Call only under the lock.
     /// </summary>
     private (ulong User, ulong App, ulong? ChannelApp) InvocationPermissionsUnderLock(
-        ChannelEntity channel, GuildEntity? guild, MemberEntity? member, InteractionOwners owners, ulong botId)
+        ChannelEntity channel,
+        GuildEntity? guild,
+        MemberEntity? member,
+        InteractionOwners owners,
+        ulong botId
+    )
     {
         if (guild is null || member is null)
         {
@@ -47,9 +52,7 @@ internal sealed partial class FakeDiscordState
 
         var user = PermissionsUnderLock(guild, member);
         ulong? bot = _members.TryGetValue((guild.Id, botId), out var botMember) ? PermissionsUnderLock(guild, botMember) : null;
-        var app = owners.GuildInstall is null
-            ? user & ResponsePermissions
-            : bot ?? InstalledApplicationPermissionsUnderLock(guild);
+        var app = owners.GuildInstall is null ? user & ResponsePermissions : bot ?? InstalledApplicationPermissionsUnderLock(guild);
         return (user, app, bot);
     }
 
@@ -68,9 +71,9 @@ internal sealed partial class FakeDiscordState
     /// Computes the base permission bits of a member: the OR of <c>@everyone</c> and of their roles, with no implicit permission
     /// (owner, <c>ADMINISTRATOR</c>) and no channel overwrite. Call only under the lock.
     /// </summary>
-    private ulong BasePermissionsUnderLock(GuildEntity guild, MemberEntity member)
-        => member.RoleIds
-            .Append(guild.Id)
+    private ulong BasePermissionsUnderLock(GuildEntity guild, MemberEntity member) =>
+        member
+            .RoleIds.Append(guild.Id)
             .Aggregate(0UL, (bits, roleId) => _roles.TryGetValue(roleId, out var role) ? bits | role.Permissions : bits);
 
     /// <summary>

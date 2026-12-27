@@ -27,10 +27,12 @@ public sealed class BanDispatchTests
         var first = general.Message("one", alice);
         var second = general.Message("two", alice);
         var third = random.Message("three", alice);
-        using var client = discord.CreateGatewayClient(new()
-        {
-            Intents = GatewayIntents.Guilds | GatewayIntents.GuildUsers | GatewayIntents.GuildModeration | GatewayIntents.GuildMessages,
-        });
+        using var client = discord.CreateGatewayClient(
+            new()
+            {
+                Intents = GatewayIntents.Guilds | GatewayIntents.GuildUsers | GatewayIntents.GuildModeration | GatewayIntents.GuildMessages,
+            }
+        );
         var events = new ConcurrentQueue<string>();
         client.GuildUserRemove += args =>
         {
@@ -65,7 +67,8 @@ public sealed class BanDispatchTests
                 $"delete-bulk {general.Id} {first},{second}",
                 $"delete {random.Id} {third}",
             ],
-            events);
+            events
+        );
     }
 
     [Fact, Parity("GUILD_BAN_ADD"), Parity("GUILD_BAN_REMOVE")]
@@ -90,8 +93,18 @@ public sealed class BanDispatchTests
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
 
-        await client.Rest.BanGuildUserAsync(guild.Id, alice, properties: new RestRequestProperties { AuditLogReason = "first" }, cancellationToken: Ct);
-        await client.Rest.BanGuildUserAsync(guild.Id, alice, properties: new RestRequestProperties { AuditLogReason = "second" }, cancellationToken: Ct);
+        await client.Rest.BanGuildUserAsync(
+            guild.Id,
+            alice,
+            properties: new RestRequestProperties { AuditLogReason = "first" },
+            cancellationToken: Ct
+        );
+        await client.Rest.BanGuildUserAsync(
+            guild.Id,
+            alice,
+            properties: new RestRequestProperties { AuditLogReason = "second" },
+            cancellationToken: Ct
+        );
         await client.Rest.UnbanGuildUserAsync(guild.Id, alice, cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);
 

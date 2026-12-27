@@ -14,33 +14,35 @@ internal static class ChannelWire
     /// <param name="channel">A guild channel (not a DM).</param>
     /// <returns>The result.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The channel is not a guild channel.</exception>
-    public static RestResult RenderGuildChannel(ChannelSnapshot channel) => channel.Traits.Family switch
-    {
-        ChannelFamily.Text => RestResult.Ok(ToText(channel), FakeDiscordJsonContext.Default.TextChannelResponse),
-        ChannelFamily.Voice => RestResult.Ok(ToVoice(channel), FakeDiscordJsonContext.Default.VoiceChannelResponse),
-        ChannelFamily.Category => RestResult.Ok(ToCategory(channel), FakeDiscordJsonContext.Default.CategoryChannelResponse),
-        ChannelFamily.Forum => RestResult.Ok(ToForum(channel), FakeDiscordJsonContext.Default.ForumChannelResponse),
-        _ => throw new ArgumentOutOfRangeException(nameof(channel), channel.Kind, "Not a guild channel."),
-    };
+    public static RestResult RenderGuildChannel(ChannelSnapshot channel) =>
+        channel.Traits.Family switch
+        {
+            ChannelFamily.Text => RestResult.Ok(ToText(channel), FakeDiscordJsonContext.Default.TextChannelResponse),
+            ChannelFamily.Voice => RestResult.Ok(ToVoice(channel), FakeDiscordJsonContext.Default.VoiceChannelResponse),
+            ChannelFamily.Category => RestResult.Ok(ToCategory(channel), FakeDiscordJsonContext.Default.CategoryChannelResponse),
+            ChannelFamily.Forum => RestResult.Ok(ToForum(channel), FakeDiscordJsonContext.Default.ForumChannelResponse),
+            _ => throw new ArgumentOutOfRangeException(nameof(channel), channel.Kind, "Not a guild channel."),
+        };
 
-    public static TextChannelResponse ToText(ChannelSnapshot channel) => new()
-    {
-        Id = Id(channel.Id),
-        Type = (int)channel.Kind,
-        LastMessageId = OptionalId(channel.LastMessageId),
-        LastPinTimestamp = channel.LastPinTimestamp?.ToString("O", CultureInfo.InvariantCulture),
-        Flags = channel.Flags,
-        GuildId = Id(channel.GuildId!.Value),
-        Name = channel.Name ?? string.Empty,
-        ParentId = OptionalId(channel.ParentId),
-        RateLimitPerUser = channel.RateLimitPerUser,
-        Topic = channel.Topic,
-        Position = channel.Position,
-        PermissionOverwrites = [],
-        Nsfw = channel.Nsfw,
-        DefaultAutoArchiveDuration = channel.DefaultAutoArchiveDuration,
-        DefaultThreadRateLimitPerUser = channel.DefaultThreadRateLimitPerUser,
-    };
+    public static TextChannelResponse ToText(ChannelSnapshot channel) =>
+        new()
+        {
+            Id = Id(channel.Id),
+            Type = (int)channel.Kind,
+            LastMessageId = OptionalId(channel.LastMessageId),
+            LastPinTimestamp = channel.LastPinTimestamp?.ToString("O", CultureInfo.InvariantCulture),
+            Flags = channel.Flags,
+            GuildId = Id(channel.GuildId!.Value),
+            Name = channel.Name ?? string.Empty,
+            ParentId = OptionalId(channel.ParentId),
+            RateLimitPerUser = channel.RateLimitPerUser,
+            Topic = channel.Topic,
+            Position = channel.Position,
+            PermissionOverwrites = [],
+            Nsfw = channel.Nsfw,
+            DefaultAutoArchiveDuration = channel.DefaultAutoArchiveDuration,
+            DefaultThreadRateLimitPerUser = channel.DefaultThreadRateLimitPerUser,
+        };
 
     public static VoiceChannelResponse ToVoice(ChannelSnapshot channel)
     {
@@ -66,18 +68,19 @@ internal static class ChannelWire
         };
     }
 
-    public static CategoryChannelResponse ToCategory(ChannelSnapshot channel) => new()
-    {
-        Id = Id(channel.Id),
-        Type = (int)channel.Kind,
-        Flags = channel.Flags,
-        GuildId = Id(channel.GuildId!.Value),
-        Name = channel.Name ?? string.Empty,
-        ParentId = null,
-        Position = channel.Position,
-        PermissionOverwrites = [],
-        Nsfw = false,
-    };
+    public static CategoryChannelResponse ToCategory(ChannelSnapshot channel) =>
+        new()
+        {
+            Id = Id(channel.Id),
+            Type = (int)channel.Kind,
+            Flags = channel.Flags,
+            GuildId = Id(channel.GuildId!.Value),
+            Name = channel.Name ?? string.Empty,
+            ParentId = null,
+            Position = channel.Position,
+            PermissionOverwrites = [],
+            Nsfw = false,
+        };
 
     public static ForumChannelResponse ToForum(ChannelSnapshot channel)
     {

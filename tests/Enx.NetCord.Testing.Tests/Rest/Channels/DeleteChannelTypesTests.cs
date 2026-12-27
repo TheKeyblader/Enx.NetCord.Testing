@@ -57,7 +57,8 @@ public sealed class DeleteChannelTypesTests
                 var updated = Assert.IsType<ChannelUpdated>(change);
                 Assert.Equal((forum.Id, null), (updated.Channel.Id, updated.Channel.ParentId));
             },
-            change => Assert.Equal(lobby.Id, Assert.IsType<ChannelDeleted>(change).Channel.Id));
+            change => Assert.Equal(lobby.Id, Assert.IsType<ChannelDeleted>(change).Channel.Id)
+        );
     }
 
     [Fact]

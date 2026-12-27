@@ -14,7 +14,10 @@ public sealed class SeedReplyGatewayTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static async Task<(GatewayClient Client, ConcurrentQueue<Message> Created)> ConnectAsync(FakeDiscord discord, GatewayIntents intents)
+    private static async Task<(GatewayClient Client, ConcurrentQueue<Message> Created)> ConnectAsync(
+        FakeDiscord discord,
+        GatewayIntents intents
+    )
     {
         var client = discord.CreateGatewayClient(new() { Intents = intents });
         var created = new ConcurrentQueue<Message>();
@@ -108,7 +111,11 @@ public sealed class SeedReplyGatewayTests
     [Parity("MESSAGE_CREATE")]
     [Parity("message-content")]
     public async Task Message_ReplyToAnInteractionResponseOrFollowup_IsReadableByContentIntentOrByNameOnly(
-        bool contentIntent, bool toFollowup, bool named, bool readable)
+        bool contentIntent,
+        bool toFollowup,
+        bool named,
+        bool readable
+    )
     {
         // you-might-not-need-a-privileged-intent.mdx: the ping of a reply to a slash command response does not give its content (UR-128).
         await using var discord = FakeDiscord.Create();
@@ -116,13 +123,16 @@ public sealed class SeedReplyGatewayTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         ulong followup = 0;
-        var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
-            async i =>
-            {
-                await i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
-                followup = (await i.SendFollowupMessageAsync("more", cancellationToken: Ct)).Id;
-            },
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
+                    followup = (await i.SendFollowupMessageAsync("more", cancellationToken: Ct)).Id;
+                },
+                cancellationToken: Ct
+            );
         var (client, created) = await ConnectAsync(discord, contentIntent ? With : Without);
         using var disposable = client;
         var content = named ? $"named <@{discord.ApplicationId}>" : "plain";

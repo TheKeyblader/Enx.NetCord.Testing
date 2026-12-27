@@ -78,7 +78,12 @@ public sealed class StrictContractTests
     [InlineData("NullableObject", """{"a":1,"x":1}""", "$: undeclared property 'x'", "NullableObject")] // type: [object, null]
     [InlineData("ClosedEmpty", """{"x":1}""", "$: undeclared property 'x'", "ClosedEmpty")] // properties: {} stays closed
     [InlineData("Holder", """{"any":1,"x":1}""", "$: undeclared property 'x'", "Holder")] // only the {} property is open, not its parent
-    public void Validate_UndeclaredProperty_IsRejectedWithPathPropertyAndSchema(string schema, string json, string expected, string schemaInMessage)
+    public void Validate_UndeclaredProperty_IsRejectedWithPathPropertyAndSchema(
+        string schema,
+        string json,
+        string expected,
+        string schemaInMessage
+    )
     {
         var errors = Validate(schema, json);
 
@@ -126,7 +131,9 @@ public sealed class StrictContractTests
     [Fact]
     public void Validate_RecordedResponseWithAnUndeclaredProperty_IsRejected()
     {
-        var attempt = Attempt("""{"id":"1","username":"a","discriminator":"0","avatar":null,"global_name":null,"public_flags":0,"flags":0,"primary_guild":null,"leaked":1}""");
+        var attempt = Attempt(
+            """{"id":"1","username":"a","discriminator":"0","avatar":null,"global_name":null,"public_flags":0,"flags":0,"primary_guild":null,"leaked":1}"""
+        );
 
         var errors = OpenApiContract.Current.Validate(attempt);
 
@@ -148,7 +155,9 @@ public sealed class StrictContractTests
     [Fact]
     public void Validate_FormBodyErrorTreeWithAnUndeclaredProperty_IsRejectedWithItsPath()
     {
-        using var body = JsonDocument.Parse("""{"code":50035,"message":"Invalid Form Body","errors":{"name":{"_errors":[{"code":"BASE_TYPE_REQUIRED","message":"This field is required","extra":1}]}}}""");
+        using var body = JsonDocument.Parse(
+            """{"code":50035,"message":"Invalid Form Body","errors":{"name":{"_errors":[{"code":"BASE_TYPE_REQUIRED","message":"This field is required","extra":1}]}}}"""
+        );
 
         var errors = OpenApiContract.Current.Validator.ValidateNamed(body.RootElement, "ErrorResponse");
 
@@ -167,7 +176,9 @@ public sealed class StrictContractTests
             _ = await rest.GetChannelAsync(id, cancellationToken: TestContext.Current.CancellationToken);
         }
 
-        var attempts = discord.Recorded.Requests.Where(static r => r.Method == "GET" && r.RouteTemplate == "/channels/{channel_id}").ToList();
+        var attempts = discord
+            .Recorded.Requests.Where(static r => r.Method == "GET" && r.RouteTemplate == "/channels/{channel_id}")
+            .ToList();
 
         Assert.Equal(4, attempts.Count);
         foreach (var attempt in attempts)
@@ -246,18 +257,24 @@ public sealed class StrictContractTests
 
     private static JsonSchemaValidator Validator(params ContractException[] exceptions)
     {
-        var schemas = JsonDocument.Parse(Components).RootElement.EnumerateObject().ToDictionary(static p => p.Name, static p => p.Value, StringComparer.Ordinal);
+        var schemas = JsonDocument
+            .Parse(Components)
+            .RootElement.EnumerateObject()
+            .ToDictionary(static p => p.Name, static p => p.Value, StringComparer.Ordinal);
         return new JsonSchemaValidator(schemas, exceptions);
     }
 
-    private static ContractException Registered(string schema, string property)
-        => new(schema, property, "The spec forgot it.", "developers/resources/user.mdx:10", "GET /users/{user_id}", "PAR-SPEC-01");
+    private static ContractException Registered(string schema, string property) =>
+        new(schema, property, "The spec forgot it.", "developers/resources/user.mdx:10", "GET /users/{user_id}", "PAR-SPEC-01");
 
-    private static RecordedRestRequest Attempt(string responseJson) => RecordedRestRequest.From(new RestAttempt
-    {
-        Method = "GET",
-        RouteTemplate = "/users/{user_id}",
-        StatusCode = HttpStatusCode.OK,
-        ResponseBody = System.Text.Encoding.UTF8.GetBytes(responseJson),
-    });
+    private static RecordedRestRequest Attempt(string responseJson) =>
+        RecordedRestRequest.From(
+            new RestAttempt
+            {
+                Method = "GET",
+                RouteTemplate = "/users/{user_id}",
+                StatusCode = HttpStatusCode.OK,
+                ResponseBody = System.Text.Encoding.UTF8.GetBytes(responseJson),
+            }
+        );
 }

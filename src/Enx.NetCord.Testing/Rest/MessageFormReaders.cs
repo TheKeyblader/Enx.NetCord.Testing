@@ -52,7 +52,8 @@ internal static class MessageFormReaders
         RestRequestBody? body,
         [NotNullWhen(true)] out JsonDocument? document,
         out IReadOnlyDictionary<int, MultipartPart> files,
-        [NotNullWhen(false)] out DiscordError? error)
+        [NotNullWhen(false)] out DiscordError? error
+    )
     {
         files = new Dictionary<int, MultipartPart>();
         if (body is { Content.Length: > MaxRequestSize })
@@ -122,7 +123,9 @@ internal static class MessageFormReaders
         }
 
         var scope = errors.Scope("allowed_mentions");
-        bool parseUsers = false, parseRoles = false, parseEveryone = false;
+        bool parseUsers = false,
+            parseRoles = false,
+            parseEveryone = false;
         if (FormValidation.TryReadArray(allowed, "parse", scope, out var parse))
         {
             var index = 0;
@@ -142,7 +145,11 @@ internal static class MessageFormReaders
                         break;
                     default:
                         // Observed on Discord (UR-011, step 1.d): an enumeration, not a list of choices.
-                        FormValidation.AddEnumCoerce(scope, $"parse.{index.ToString(CultureInfo.InvariantCulture)}", kind ?? item.GetRawText());
+                        FormValidation.AddEnumCoerce(
+                            scope,
+                            $"parse.{index.ToString(CultureInfo.InvariantCulture)}",
+                            kind ?? item.GetRawText()
+                        );
                         break;
                 }
 
@@ -159,12 +166,20 @@ internal static class MessageFormReaders
             // The errors are on allowed_mentions itself. Observed on Discord for users (UR-011, step 1.c); the roles variant is extrapolated.
             if (parseUsers && users.Count > 0)
             {
-                scope.Add(string.Empty, "MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", "parse:[\"users\"] and users: [ids...] are mutually exclusive.");
+                scope.Add(
+                    string.Empty,
+                    "MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE",
+                    "parse:[\"users\"] and users: [ids...] are mutually exclusive."
+                );
             }
 
             if (parseRoles && roles.Count > 0)
             {
-                scope.Add(string.Empty, "MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", "parse:[\"roles\"] and roles: [ids...] are mutually exclusive.");
+                scope.Add(
+                    string.Empty,
+                    "MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE",
+                    "parse:[\"roles\"] and roles: [ids...] are mutually exclusive."
+                );
             }
         }
 
@@ -183,12 +198,16 @@ internal static class MessageFormReaders
     /// </param>
     /// <param name="exceeded">Whether the array had more than ten items (an error was added and nothing was read).</param>
     /// <returns>The metadata by file index and the attachments to retain (with their position), <see langword="null"/> when <c>attachments</c> is absent or invalid.</returns>
-    public static (Dictionary<int, (string? FileName, string? Title, string? Description)> Metadata, IReadOnlyList<RetainedAttachment>? Retained) ReadAttachmentMetadata(
+    public static (
+        Dictionary<int, (string? FileName, string? Title, string? Description)> Metadata,
+        IReadOnlyList<RetainedAttachment>? Retained
+    ) ReadAttachmentMetadata(
         JsonElement root,
         IReadOnlyDictionary<int, MultipartPart> files,
         FormErrors errors,
         bool checkTitleLength,
-        out bool exceeded)
+        out bool exceeded
+    )
     {
         exceeded = false;
         var metadata = new Dictionary<int, (string? FileName, string? Title, string? Description)>();
@@ -266,7 +285,8 @@ internal static class MessageFormReaders
     public static IReadOnlyList<NewAttachment> ReadFiles(
         IReadOnlyDictionary<int, MultipartPart> files,
         IReadOnlyDictionary<int, (string? FileName, string? Title, string? Description)> metadata,
-        FormErrors errors)
+        FormErrors errors
+    )
     {
         if (files.Count > MaxAttachments)
         {
@@ -278,7 +298,9 @@ internal static class MessageFormReaders
         foreach (var (index, part) in files.OrderBy(pair => pair.Key))
         {
             metadata.TryGetValue(index, out var meta);
-            result.Add(new NewAttachment(meta.FileName ?? part.FileName ?? "file", part.Length, part.ContentType, meta.Title, meta.Description));
+            result.Add(
+                new NewAttachment(meta.FileName ?? part.FileName ?? "file", part.Length, part.ContentType, meta.Title, meta.Description)
+            );
         }
 
         return result;
@@ -294,7 +316,11 @@ internal static class MessageFormReaders
     /// <param name="retained">The attachments to keep, <see langword="null"/> when <c>attachments</c> is absent or invalid.</param>
     /// <returns>The new attachments.</returns>
     public static IReadOnlyList<NewAttachment> ReadNewAttachments(
-        JsonElement root, IReadOnlyDictionary<int, MultipartPart> files, FormErrors errors, out IReadOnlyList<RetainedAttachment>? retained)
+        JsonElement root,
+        IReadOnlyDictionary<int, MultipartPart> files,
+        FormErrors errors,
+        out IReadOnlyList<RetainedAttachment>? retained
+    )
     {
         var (metadata, keep) = ReadAttachmentMetadata(root, files, errors, checkTitleLength: true, out var exceeded);
         retained = keep;

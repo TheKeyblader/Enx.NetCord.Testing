@@ -37,8 +37,9 @@ public sealed class RestAttemptRecordedAtTests
         using var body = new StringContent("{not json", System.Text.Encoding.UTF8, "application/json");
 
         // A refusal the state never sees: before this change nothing dated it but the first photograph of the journal.
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/1/token/callback", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, body, $"/interactions/1/token/callback", cancellationToken: Ct)
+        );
         Assert.Equal(50109, exception.Error!.Code);
         var recordedAt = Assert.Single(discord.Journal.Snapshot()).RecordedAt;
         clock.Advance(TimeSpan.FromMinutes(1));
@@ -104,7 +105,7 @@ public sealed class RestAttemptRecordedAtTests
 
         public override TimeZoneInfo LocalTimeZone => inner.LocalTimeZone;
 
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-            => inner.CreateTimer(callback, state, dueTime, period);
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            inner.CreateTimer(callback, state, dueTime, period);
     }
 }

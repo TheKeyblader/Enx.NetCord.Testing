@@ -84,7 +84,12 @@ internal static class WebhookValidators
                 return DiscordError.InvalidFormBody(errors);
             }
 
-            if (string.IsNullOrEmpty(message.Content) && message.Embeds is not { Count: > 0 } && message.Attachments.Count == 0 && !message.HasOtherParts)
+            if (
+                string.IsNullOrEmpty(message.Content)
+                && message.Embeds is not { Count: > 0 }
+                && message.Attachments.Count == 0
+                && !message.HasOtherParts
+            )
             {
                 return DiscordError.EmptyMessage();
             }
@@ -119,9 +124,7 @@ internal static class WebhookValidators
         using (document)
         {
             var message = ReadMessage(document.RootElement, files, creating: false, errors);
-            return errors.IsEmpty
-                ? RestValidation.Valid(new WebhookMessageRequest(route, message))
-                : DiscordError.InvalidFormBody(errors);
+            return errors.IsEmpty ? RestValidation.Valid(new WebhookMessageRequest(route, message)) : DiscordError.InvalidFormBody(errors);
         }
     }
 
@@ -135,7 +138,12 @@ internal static class WebhookValidators
     }
 
     // The fields both schemas share: content, embeds, allowed_mentions, components, attachments, poll, flags.
-    private static InteractionWebhookMessageInput ReadMessage(JsonElement root, IReadOnlyDictionary<int, MultipartPart> files, bool creating, FormErrors errors)
+    private static InteractionWebhookMessageInput ReadMessage(
+        JsonElement root,
+        IReadOnlyDictionary<int, MultipartPart> files,
+        bool creating,
+        FormErrors errors
+    )
     {
         var content = FormValidation.ReadNullableString(root, "content", errors, out var changeContent);
         if (content is not null)
@@ -169,7 +177,14 @@ internal static class WebhookValidators
         // (MessageComponents.CheckEdited, phase 2), after the token and the message have been resolved: nothing is judged here for it.
         if (creating)
         {
-            ComponentValidation.CheckLegacyFields(errors, mode, !string.IsNullOrEmpty(content), embedsPresent && embeds.Count > 0, hasStickers: false, hasPoll);
+            ComponentValidation.CheckLegacyFields(
+                errors,
+                mode,
+                !string.IsNullOrEmpty(content),
+                embedsPresent && embeds.Count > 0,
+                hasStickers: false,
+                hasPoll
+            );
         }
 
         return new InteractionWebhookMessageInput(
@@ -181,7 +196,8 @@ internal static class WebhookValidators
             allowedMentions,
             attachments,
             retained,
-            hasOtherParts)
+            hasOtherParts
+        )
         {
             Components = normalized,
         };

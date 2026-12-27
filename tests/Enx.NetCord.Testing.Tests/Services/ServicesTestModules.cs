@@ -72,8 +72,8 @@ public sealed class RefusingPreconditionAttribute : PreconditionAttribute<SlashC
 {
     public const string Reason = "refused by the precondition";
 
-    public override ValueTask<PreconditionResult> EnsureCanExecuteAsync(SlashCommandContext context, IServiceProvider? serviceProvider)
-        => new(PreconditionResult.Fail(Reason));
+    public override ValueTask<PreconditionResult> EnsureCanExecuteAsync(SlashCommandContext context, IServiceProvider? serviceProvider) =>
+        new(PreconditionResult.Fail(Reason));
 }
 
 /// <summary>A precondition that throws.</summary>
@@ -81,8 +81,8 @@ public sealed class ThrowingPreconditionAttribute : PreconditionAttribute<SlashC
 {
     public const string Failure = "boom from the precondition";
 
-    public override ValueTask<PreconditionResult> EnsureCanExecuteAsync(SlashCommandContext context, IServiceProvider? serviceProvider)
-        => throw new ArgumentException(Failure);
+    public override ValueTask<PreconditionResult> EnsureCanExecuteAsync(SlashCommandContext context, IServiceProvider? serviceProvider) =>
+        throw new ArgumentException(Failure);
 }
 
 /// <summary>A type reader that throws (NetCord keeps it in a fail result that is not an exception result).</summary>
@@ -93,16 +93,19 @@ public sealed class ThrowingTypeReader : SlashCommandTypeReader<SlashCommandCont
     public override ApplicationCommandOptionType Type => ApplicationCommandOptionType.String;
 
     public override ValueTask<SlashCommandTypeReaderResult> ReadAsync(
-        string value, SlashCommandContext context, SlashCommandParameter<SlashCommandContext> parameter,
-        ApplicationCommandServiceConfiguration<SlashCommandContext> configuration, IServiceProvider? serviceProvider)
-        => throw new FormatException(Failure);
+        string value,
+        SlashCommandContext context,
+        SlashCommandParameter<SlashCommandContext> parameter,
+        ApplicationCommandServiceConfiguration<SlashCommandContext> configuration,
+        IServiceProvider? serviceProvider
+    ) => throw new FormatException(Failure);
 }
 
 /// <summary>A precondition that refuses every invocation with the given reason.</summary>
 public sealed class ReasonPreconditionAttribute(string reason) : PreconditionAttribute<SlashCommandContext>
 {
-    public override ValueTask<PreconditionResult> EnsureCanExecuteAsync(SlashCommandContext context, IServiceProvider? serviceProvider)
-        => new(PreconditionResult.Fail(reason));
+    public override ValueTask<PreconditionResult> EnsureCanExecuteAsync(SlashCommandContext context, IServiceProvider? serviceProvider) =>
+        new(PreconditionResult.Fail(reason));
 }
 
 /// <summary>Slash commands whose outcome the assertions on <c>ServiceExecutionResult</c> describe (M2-14E).</summary>
@@ -132,9 +135,7 @@ public sealed class AssertionModule : ApplicationCommandModule<SlashCommandConte
             {
                 await Context.Interaction.SendResponseAsync(InteractionCallback.Message("again"));
             }
-            catch (RestException)
-            {
-            }
+            catch (RestException) { }
         }
     }
 }
@@ -145,9 +146,12 @@ public sealed class ThrowingComponentTypeReader : ComponentInteractionTypeReader
     public const string Failure = "boom from the component type reader";
 
     public override ValueTask<ComponentInteractionTypeReaderResult> ReadAsync(
-        ReadOnlyMemory<char> input, ButtonInteractionContext context, ComponentInteractionParameter<ButtonInteractionContext> parameter,
-        ComponentInteractionServiceConfiguration<ButtonInteractionContext> configuration, IServiceProvider? serviceProvider)
-        => throw new FormatException(Failure);
+        ReadOnlyMemory<char> input,
+        ButtonInteractionContext context,
+        ComponentInteractionParameter<ButtonInteractionContext> parameter,
+        ComponentInteractionServiceConfiguration<ButtonInteractionContext> configuration,
+        IServiceProvider? serviceProvider
+    ) => throw new FormatException(Failure);
 }
 
 /// <summary>A button whose <c>custom_id</c> parameter is read by <see cref="ThrowingComponentTypeReader"/>.</summary>
@@ -207,8 +211,14 @@ public sealed class FruitAutocomplete : IAutocompleteProvider<AutocompleteIntera
     private static readonly string[] Fruits = ["apple", "apricot", "banana"];
 
     public ValueTask<IEnumerable<ApplicationCommandOptionChoiceProperties>?> GetChoicesAsync(
-        ApplicationCommandInteractionDataOption option, AutocompleteInteractionContext context)
-        => new(Fruits.Where(f => f.StartsWith(option.Value!, StringComparison.Ordinal)).Select(f => new ApplicationCommandOptionChoiceProperties(f, f)));
+        ApplicationCommandInteractionDataOption option,
+        AutocompleteInteractionContext context
+    ) =>
+        new(
+            Fruits
+                .Where(f => f.StartsWith(option.Value!, StringComparison.Ordinal))
+                .Select(f => new ApplicationCommandOptionChoiceProperties(f, f))
+        );
 }
 
 /// <summary>A slash command with an autocompleted option, for an HTTP bot.</summary>
@@ -222,8 +232,9 @@ public sealed class HttpFruitModule : ApplicationCommandModule<HttpSlashCommandC
 public sealed class HttpFruitAutocomplete : IAutocompleteProvider<HttpAutocompleteInteractionContext>
 {
     public ValueTask<IEnumerable<ApplicationCommandOptionChoiceProperties>?> GetChoicesAsync(
-        ApplicationCommandInteractionDataOption option, HttpAutocompleteInteractionContext context)
-        => new([new ApplicationCommandOptionChoiceProperties("cherry", "cherry")]);
+        ApplicationCommandInteractionDataOption option,
+        HttpAutocompleteInteractionContext context
+    ) => new([new ApplicationCommandOptionChoiceProperties("cherry", "cherry")]);
 }
 
 /// <summary>Describes a cached guild, or its absence, for the <c>Context.Guild</c> tests (M2-10).</summary>
@@ -231,9 +242,10 @@ public static class GuildDescription
 {
     public const string None = "no guild";
 
-    public static string Of(Guild? guild) => guild is null
-        ? None
-        : $"{guild.Name}: {guild.Channels.Count} channels, {guild.Roles.Count} roles, {guild.Users.Count} cached users";
+    public static string Of(Guild? guild) =>
+        guild is null
+            ? None
+            : $"{guild.Name}: {guild.Channels.Count} channels, {guild.Roles.Count} roles, {guild.Users.Count} cached users";
 }
 
 /// <summary>Application commands of a Gateway bot that read <c>Context.Guild</c>.</summary>
@@ -253,7 +265,12 @@ public sealed class UserInstallSlashModule : ApplicationCommandModule<SlashComma
 /// <summary>A command only a user installation offers, in the private channels other than the DM with the bot (M2-13G).</summary>
 public sealed class PrivateChannelSlashModule : ApplicationCommandModule<SlashCommandContext>
 {
-    [SlashCommand("whisper", "Describes the channel", IntegrationTypes = [ApplicationIntegrationType.UserInstall], Contexts = [InteractionContextType.DMChannel])]
+    [SlashCommand(
+        "whisper",
+        "Describes the channel",
+        IntegrationTypes = [ApplicationIntegrationType.UserInstall],
+        Contexts = [InteractionContextType.DMChannel]
+    )]
     public string Whisper() => $"{Context.User.Id} in {Context.Channel.Id}: {GuildDescription.Of(Context.Guild)}";
 }
 
@@ -285,7 +302,8 @@ public sealed class GuildButtonModule : ComponentInteractionModule<ButtonInterac
     public string Where() => GuildDescription.Of(Context.Guild);
 
     [ComponentInteraction("form")]
-    public ModalProperties Form() => new("where", "Where", [new LabelProperties("Comment", new TextInputProperties("comment", TextInputStyle.Short))]);
+    public ModalProperties Form() =>
+        new("where", "Where", [new LabelProperties("Comment", new TextInputProperties("comment", TextInputStyle.Short))]);
 }
 
 /// <summary>A modal of a Gateway bot that reads <c>Context.Guild</c>.</summary>
@@ -347,11 +365,18 @@ public sealed class HttpBotContextModule : ApplicationCommandModule<HttpBotConte
 public sealed class PanelCommandModule : ApplicationCommandModule<SlashCommandContext>
 {
     [SlashCommand("panel", "Sends a panel")]
-    public InteractionMessageProperties Panel() => new()
-    {
-        Content = "Panel",
-        Components = [new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success), new ButtonProperties("feedback", "Feedback", ButtonStyle.Primary)])],
-    };
+    public InteractionMessageProperties Panel() =>
+        new()
+        {
+            Content = "Panel",
+            Components =
+            [
+                new ActionRowProperties([
+                    new ButtonProperties("confirm", "Confirm", ButtonStyle.Success),
+                    new ButtonProperties("feedback", "Feedback", ButtonStyle.Primary),
+                ]),
+            ],
+        };
 }
 
 /// <summary>Buttons of a Gateway bot, one per behaviour the harness must report.</summary>
@@ -370,7 +395,8 @@ public sealed class ButtonModule : ComponentInteractionModule<ButtonInteractionC
     public InteractionCallbackProperties Close() => InteractionCallback.ModifyMessage(m => m.Content = "Closed");
 
     [ComponentInteraction("feedback")]
-    public ModalProperties Feedback() => new("feedback", "Feedback", [new LabelProperties("Comment", new TextInputProperties("comment", TextInputStyle.Short))]);
+    public ModalProperties Feedback() =>
+        new("feedback", "Feedback", [new LabelProperties("Comment", new TextInputProperties("comment", TextInputStyle.Short))]);
 
     [ComponentInteraction("channel")]
     public async Task<string> Channel()
@@ -415,7 +441,8 @@ public sealed class RoleMenuModule : ComponentInteractionModule<RoleMenuInteract
 public sealed class MentionableMenuModule : ComponentInteractionModule<MentionableMenuInteractionContext>
 {
     [ComponentInteraction("ping")]
-    public string Ping() => $"mentions {string.Join(',', Context.SelectedValues.Select(m => m switch
+    public string Ping() =>
+        $"mentions {string.Join(',', Context.SelectedValues.Select(m => m switch
     {
         Mentionable.User user => $"@{user.Value.Username}",
         Mentionable.Role role => $"&{role.Value.Name}",

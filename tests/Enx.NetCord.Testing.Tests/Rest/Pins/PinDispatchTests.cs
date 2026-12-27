@@ -71,8 +71,10 @@ public sealed class PinDispatchTests
             using var frame = await GatewayTestSupport.ReceiveAsync(connection, bufferSize: 65536)
                 ?? throw new InvalidOperationException("The connection closed before the expected dispatches.");
             var root = frame.RootElement;
-            if (root.GetProperty("t").ValueKind == JsonValueKind.String
-                && root.GetProperty("t").GetString() is { } name and not ("READY" or "GUILD_CREATE"))
+            if (
+                root.GetProperty("t").ValueKind == JsonValueKind.String
+                && root.GetProperty("t").GetString() is { } name and not ("READY" or "GUILD_CREATE")
+            )
             {
                 dispatches.Add((name, root.GetProperty("d").Clone()));
             }

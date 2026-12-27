@@ -14,7 +14,8 @@ public sealed class GuildChannelPositionsTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static async Task<ChannelSnapshot> ReadAsync(FakeDiscord discord, ulong id) => await Task.FromResult(discord.State.FindChannel(id)!);
+    private static async Task<ChannelSnapshot> ReadAsync(FakeDiscord discord, ulong id) =>
+        await Task.FromResult(discord.State.FindChannel(id)!);
 
     [Fact]
     [Parity("PATCH /guilds/{guild_id}/channels")]
@@ -30,9 +31,13 @@ public sealed class GuildChannelPositionsTests
         await rest.ModifyGuildChannelPositionsAsync(
             guild.Id,
             [new GuildChannelPositionProperties(c.Id) { Position = 0 }, new GuildChannelPositionProperties(a.Id) { Position = 7 }],
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
-        var positions = (await rest.GetGuildChannelsAsync(guild.Id, cancellationToken: Ct)).ToDictionary(channel => channel.Id, channel => channel.Position);
+        var positions = (await rest.GetGuildChannelsAsync(guild.Id, cancellationToken: Ct)).ToDictionary(
+            channel => channel.Id,
+            channel => channel.Position
+        );
         Assert.Equal((7, 1, 0), (positions[a.Id], positions[b.Id], positions[c.Id])); // b keeps its position (no renumbering)
         var attempt = discord.Recorded.Requests.Single(r => r.Method == "PATCH");
         Assert.Equal(HttpStatusCode.NoContent, attempt.StatusCode);
@@ -57,7 +62,8 @@ public sealed class GuildChannelPositionsTests
                 new GuildChannelPositionProperties(b.Id) { Position = 1 }, // already there: no change
                 new GuildChannelPositionProperties(a.Id) { Position = 3 },
             ],
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var changes = Drain(subscription).Cast<ChannelUpdated>().ToList();
         Assert.Equal([c.Id, a.Id], changes.Select(change => change.Channel.Id));
@@ -77,8 +83,13 @@ public sealed class GuildChannelPositionsTests
 
         await rest.ModifyGuildChannelPositionsAsync(
             guild.Id,
-            [new GuildChannelPositionProperties(a.Id) { Position = 4 }, new GuildChannelPositionProperties(b.Id) { Position = 9 }, new GuildChannelPositionProperties(a.Id) { Position = 6 }],
-            cancellationToken: Ct);
+            [
+                new GuildChannelPositionProperties(a.Id) { Position = 4 },
+                new GuildChannelPositionProperties(b.Id) { Position = 9 },
+                new GuildChannelPositionProperties(a.Id) { Position = 6 },
+            ],
+            cancellationToken: Ct
+        );
 
         var changes = Drain(subscription).Cast<ChannelUpdated>().ToList();
         Assert.Equal([a.Id, b.Id], changes.Select(change => change.Channel.Id));
@@ -99,7 +110,8 @@ public sealed class GuildChannelPositionsTests
         await rest.ModifyGuildChannelPositionsAsync(
             guild.Id,
             [new GuildChannelPositionProperties(general.Id) { ParentId = archive.Id, LockPermissions = true }],
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var moved = await ReadAsync(discord, general.Id);
         Assert.Equal((archive.Id, 7), (moved.ParentId, moved.Position));
@@ -120,7 +132,8 @@ public sealed class GuildChannelPositionsTests
             HttpMethod.Patch,
             Json($$"""[{"id":"{{general.Id}}","parent_id":null}]"""),
             $"/guilds/{guildId}/channels",
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Null((await ReadAsync(discord, general.Id)).ParentId);
     }
@@ -141,8 +154,12 @@ public sealed class GuildChannelPositionsTests
         // `inside` names its current parent (not a change), so `other` is the one channel that moves: the batch is accepted.
         await rest.ModifyGuildChannelPositionsAsync(
             guild.Id,
-            [new GuildChannelPositionProperties(inside.Id) { ParentId = lobby.Id }, new GuildChannelPositionProperties(other.Id) { ParentId = archive.Id }],
-            cancellationToken: Ct);
+            [
+                new GuildChannelPositionProperties(inside.Id) { ParentId = lobby.Id },
+                new GuildChannelPositionProperties(other.Id) { ParentId = archive.Id },
+            ],
+            cancellationToken: Ct
+        );
 
         Assert.Equal(other.Id, Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription))).Channel.Id);
     }
@@ -160,11 +177,16 @@ public sealed class GuildChannelPositionsTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildChannelPositionsAsync(
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelPositionsAsync(
                 guild.Id,
-                [new GuildChannelPositionProperties(a.Id) { ParentId = archive.Id, Position = 9 }, new GuildChannelPositionProperties(b.Id) { ParentId = archive.Id }],
-                cancellationToken: Ct));
+                [
+                    new GuildChannelPositionProperties(a.Id) { ParentId = archive.Id, Position = 9 },
+                    new GuildChannelPositionProperties(b.Id) { ParentId = archive.Id },
+                ],
+                cancellationToken: Ct
+            )
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 40009);
         Assert.Equal("Only one channel can have a parent_id modified at a time", exception.Error!.Message);
@@ -185,13 +207,20 @@ public sealed class GuildChannelPositionsTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var notCategory = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildChannelPositionsAsync(
+        var notCategory = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelPositionsAsync(
                 guild.Id,
                 [new GuildChannelPositionProperties(general.Id) { Position = 9, ParentId = rules.Id }],
-                cancellationToken: Ct));
-        var unknown = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildChannelPositionsAsync(guild.Id, [new GuildChannelPositionProperties(general.Id) { ParentId = 424242 }], cancellationToken: Ct));
+                cancellationToken: Ct
+            )
+        );
+        var unknown = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelPositionsAsync(
+                guild.Id,
+                [new GuildChannelPositionProperties(general.Id) { ParentId = 424242 }],
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal("CHANNEL_PARENT_INVALID_TYPE", Assert.Single(FieldErrors(notCategory, "0", "parent_id")).Code); // keyed by the entry's index
         Assert.Equal("CHANNEL_PARENT_INVALID", Assert.Single(FieldErrors(unknown, "0", "parent_id")).Code);
@@ -210,11 +239,13 @@ public sealed class GuildChannelPositionsTests
         var b = guild.TextChannel("b");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildChannelPositionsAsync(
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelPositionsAsync(
                 guild.Id,
                 [new GuildChannelPositionProperties(a.Id) { Position = 3 }, new GuildChannelPositionProperties(b.Id) { ParentId = a.Id }],
-                cancellationToken: Ct));
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal("CHANNEL_PARENT_INVALID_TYPE", Assert.Single(FieldErrors(exception, "1", "parent_id")).Code);
         Assert.Equal(0, (await ReadAsync(discord, a.Id)).Position); // the whole batch was refused
@@ -232,13 +263,23 @@ public sealed class GuildChannelPositionsTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var otherGuild = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildChannelPositionsAsync(
+        var otherGuild = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelPositionsAsync(
                 guild.Id,
-                [new GuildChannelPositionProperties(general.Id) { Position = 9 }, new GuildChannelPositionProperties(elsewhere.Id) { Position = 1 }],
-                cancellationToken: Ct));
-        var unknown = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildChannelPositionsAsync(guild.Id, [new GuildChannelPositionProperties(424242) { Position = 1 }], cancellationToken: Ct));
+                [
+                    new GuildChannelPositionProperties(general.Id) { Position = 9 },
+                    new GuildChannelPositionProperties(elsewhere.Id) { Position = 1 },
+                ],
+                cancellationToken: Ct
+            )
+        );
+        var unknown = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelPositionsAsync(
+                guild.Id,
+                [new GuildChannelPositionProperties(424242) { Position = 1 }],
+                cancellationToken: Ct
+            )
+        );
 
         AssertError(otherGuild, HttpStatusCode.NotFound, 10003);
         AssertError(unknown, HttpStatusCode.NotFound, 10003);
@@ -257,10 +298,20 @@ public sealed class GuildChannelPositionsTests
         var channel = elsewhere.TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var unknown = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildChannelPositionsAsync(424242, [new GuildChannelPositionProperties(channel.Id) { Position = 3 }], cancellationToken: Ct));
-        var denied = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildChannelPositionsAsync(elsewhere.Id, [new GuildChannelPositionProperties(channel.Id) { Position = 3 }], cancellationToken: Ct));
+        var unknown = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelPositionsAsync(
+                424242,
+                [new GuildChannelPositionProperties(channel.Id) { Position = 3 }],
+                cancellationToken: Ct
+            )
+        );
+        var denied = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelPositionsAsync(
+                elsewhere.Id,
+                [new GuildChannelPositionProperties(channel.Id) { Position = 3 }],
+                cancellationToken: Ct
+            )
+        );
 
         AssertError(unknown, HttpStatusCode.NotFound, 10004);
         AssertError(denied, HttpStatusCode.Forbidden, 50001);
@@ -292,21 +343,28 @@ public sealed class GuildChannelPositionsTests
         var general = guild.TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var notAnArray = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json("""{"id":"1"}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct));
-        var entries = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(
+        var notAnArray = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json("""{"id":"1"}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct)
+        );
+        var entries = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
                 HttpMethod.Patch,
-                Json($$"""[{"id":"{{general.Id}}","position":-1},{"position":2},{"id":"abc"},5,{"id":"{{general.Id}}","lock_permissions":"x"}]"""),
+                Json(
+                    $$"""[{"id":"{{general.Id}}","position":-1},{"position":2},{"id":"abc"},5,{"id":"{{general.Id}}","lock_permissions":"x"}]"""
+                ),
                 $"/guilds/{guild.Id}/channels",
-                cancellationToken: Ct));
+                cancellationToken: Ct
+            )
+        );
 
-        var constraints = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(
+        var constraints = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
                 HttpMethod.Patch,
                 Json($$"""[{"id":"{{general.Id}}","position":-1},{"position":2}]"""),
                 $"/guilds/{guild.Id}/channels",
-                cancellationToken: Ct));
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal(HttpStatusCode.BadRequest, notAnArray.StatusCode);
 
@@ -332,8 +390,9 @@ public sealed class GuildChannelPositionsTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json("[{"), $"/guilds/{guild.Id}/channels", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json("[{"), $"/guilds/{guild.Id}/channels", cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50109);
     }

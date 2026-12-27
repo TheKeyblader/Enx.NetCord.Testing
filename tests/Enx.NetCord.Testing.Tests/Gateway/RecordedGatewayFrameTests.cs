@@ -152,7 +152,10 @@ public sealed class RecordedGatewayFrameTests
         await discord.Gateway.FlushAsync(Ct);
 
         var sent = discord.Recorded.GatewayFrames.Skip(before).Where(f => f.Direction == GatewayFrameDirection.FromClient).ToList();
-        Assert.Equal([GatewayOpcode.Heartbeat, GatewayOpcode.Heartbeat, GatewayOpcode.RequestGuildUsers], sent.Select(f => f.Opcode!.Value));
+        Assert.Equal(
+            [GatewayOpcode.Heartbeat, GatewayOpcode.Heartbeat, GatewayOpcode.RequestGuildUsers],
+            sent.Select(f => f.Opcode!.Value)
+        );
         Assert.All(sent, f => Assert.Equal(client.SessionId, f.SessionId));
         Assert.Equal(7, Data(sent[0]).GetInt32());
         Assert.Null(sent[1].Data); // no d at all, unlike a null one
@@ -231,13 +234,20 @@ public sealed class RecordedGatewayFrameTests
         };
 
         discord.Gateway.Dispatch(
-            "VOICE_SERVER_UPDATE", $$"""{"token":"voice-secret","guild_id":"{{guild.Id}}","endpoint":"voice.discord.test"}""", guild.Id);
+            "VOICE_SERVER_UPDATE",
+            $$"""{"token":"voice-secret","guild_id":"{{guild.Id}}","endpoint":"voice.discord.test"}""",
+            guild.Id
+        );
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal(["voice-secret"], received);
         var frame = discord.Recorded.GatewayFrames[^1];
         Assert.Equal($$"""{"token":"[redacted]","guild_id":"{{guild.Id}}","endpoint":"voice.discord.test"}""", Data(frame).GetRawText());
-        Assert.Contains("voice-secret", Encoding.UTF8.GetString(discord.GatewayServer.Frames.Snapshot()[^1].Json!), StringComparison.Ordinal);
+        Assert.Contains(
+            "voice-secret",
+            Encoding.UTF8.GetString(discord.GatewayServer.Frames.Snapshot()[^1].Json!),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact, Parity(Key)]
@@ -323,7 +333,10 @@ public sealed class RecordedGatewayFrameTests
         await discord.Gateway.WaitForReadyAsync(client, TestContext.Current.CancellationToken);
 
         var close = Assert.Single(discord.Recorded.GatewayFrames, f => f.CloseCode is not null);
-        Assert.Equal((GatewayFrameDirection.ToClient, 4000, 1, sessionId), (close.Direction, close.CloseCode, close.ConnectionNumber, close.SessionId));
+        Assert.Equal(
+            (GatewayFrameDirection.ToClient, 4000, 1, sessionId),
+            (close.Direction, close.CloseCode, close.ConnectionNumber, close.SessionId)
+        );
         Assert.Null(close.Opcode);
         Assert.Null(close.EventName);
         Assert.Null(close.Data);
@@ -471,9 +484,17 @@ public sealed class RecordedGatewayFrameTests
 
         var frames = discord.Recorded.GatewayFrames;
         Assert.NotEqual(sharded[0].SessionId, sharded[1].SessionId);
-        Assert.Equal(["READY", "GUILD_CREATE", "CHANNEL_CREATE"], frames.Where(f => f.SessionId == sharded[0].SessionId).Select(f => f.EventName));
-        Assert.Equal(["READY", "GUILD_CREATE", "CHANNEL_CREATE"], frames.Where(f => f.SessionId == sharded[1].SessionId).Select(f => f.EventName));
-        var channels = frames.Where(f => f.EventName == "CHANNEL_CREATE").Select(f => (f.SessionId, Data(f).GetProperty("name").GetString()));
+        Assert.Equal(
+            ["READY", "GUILD_CREATE", "CHANNEL_CREATE"],
+            frames.Where(f => f.SessionId == sharded[0].SessionId).Select(f => f.EventName)
+        );
+        Assert.Equal(
+            ["READY", "GUILD_CREATE", "CHANNEL_CREATE"],
+            frames.Where(f => f.SessionId == sharded[1].SessionId).Select(f => f.EventName)
+        );
+        var channels = frames
+            .Where(f => f.EventName == "CHANNEL_CREATE")
+            .Select(f => (f.SessionId, Data(f).GetProperty("name").GetString()));
         Assert.Equal([(sharded[1].SessionId, "odd"), (sharded[0].SessionId, "even")], channels);
     }
 
@@ -548,7 +569,8 @@ public sealed class RecordedGatewayFrameTests
                     release.Wait(Ct);
                 }
             },
-            Ct);
+            Ct
+        );
 
         try
         {
@@ -573,19 +595,24 @@ public sealed class RecordedGatewayFrameTests
         await using var discord = FakeDiscord.Create();
         using var client = await StartAsync(discord);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        var readers = Enumerable.Range(0, 2).Select(_ => Task.Run(
-            () =>
-            {
-                var snapshots = new List<IReadOnlyList<RecordedGatewayFrame>>();
-                do
-                {
-                    snapshots.Add(discord.Recorded.GatewayFrames);
-                }
-                while (!stop.IsCancellationRequested && snapshots.Count < 1_000);
+        var readers = Enumerable
+            .Range(0, 2)
+            .Select(_ =>
+                Task.Run(
+                    () =>
+                    {
+                        var snapshots = new List<IReadOnlyList<RecordedGatewayFrame>>();
+                        do
+                        {
+                            snapshots.Add(discord.Recorded.GatewayFrames);
+                        } while (!stop.IsCancellationRequested && snapshots.Count < 1_000);
 
-                return snapshots;
-            },
-            Ct)).ToList();
+                        return snapshots;
+                    },
+                    Ct
+                )
+            )
+            .ToList();
 
         for (var i = 0; i < 200; i++)
         {
@@ -613,9 +640,9 @@ public sealed class RecordedGatewayFrameTests
 
     private static JsonElement Data(RecordedGatewayFrame frame) => Assert.NotNull(frame.Data);
 
-    private static void AssertSameFrames(IEnumerable<RecordedGatewayFrame> expected, IEnumerable<RecordedGatewayFrame> actual)
-        => Assert.Equal(expected, actual, ReferenceEqualityComparer.Instance);
+    private static void AssertSameFrames(IEnumerable<RecordedGatewayFrame> expected, IEnumerable<RecordedGatewayFrame> actual) =>
+        Assert.Equal(expected, actual, ReferenceEqualityComparer.Instance);
 
-    private static void AssertAbsent(string token, IEnumerable<RecordedGatewayFrame> frames)
-        => Assert.All(frames, f => Assert.DoesNotContain(token, f.Data?.GetRawText() ?? string.Empty, StringComparison.Ordinal));
+    private static void AssertAbsent(string token, IEnumerable<RecordedGatewayFrame> frames) =>
+        Assert.All(frames, f => Assert.DoesNotContain(token, f.Data?.GetRawText() ?? string.Empty, StringComparison.Ordinal));
 }

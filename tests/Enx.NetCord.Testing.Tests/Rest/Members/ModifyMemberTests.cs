@@ -63,7 +63,14 @@ public sealed class ModifyMemberTests
         await rest.ModifyGuildUserAsync(guild.Id, alice, o => o.Nickname = "Ali", cancellationToken: Ct);
 
         using var json = await ReadJsonAsync(
-            rest.SendRequestAsync(HttpMethod.Patch, Json("""{"nick":null}"""), $"/guilds/{guild.Id}/members/{alice}", cancellationToken: Ct), Ct);
+            rest.SendRequestAsync(
+                HttpMethod.Patch,
+                Json("""{"nick":null}"""),
+                $"/guilds/{guild.Id}/members/{alice}",
+                cancellationToken: Ct
+            ),
+            Ct
+        );
 
         Assert.Equal(System.Text.Json.JsonValueKind.Null, json.RootElement.GetProperty("nick").ValueKind);
         Assert.Null(discord.State.FindMember(guild.Id, alice)!.Nick);
@@ -118,7 +125,15 @@ public sealed class ModifyMemberTests
         await rest.ModifyGuildUserAsync(guild.Id, alice, o => o.RoleIds = [moderators], cancellationToken: Ct);
 
         var updated = await rest.ModifyGuildUserAsync(
-            guild.Id, alice, o => { o.Nickname = "Ali"; o.RoleIds = [424242, vips, foreignRole]; }, cancellationToken: Ct);
+            guild.Id,
+            alice,
+            o =>
+            {
+                o.Nickname = "Ali";
+                o.RoleIds = [424242, vips, foreignRole];
+            },
+            cancellationToken: Ct
+        );
         var emptied = await rest.ModifyGuildUserAsync(guild.Id, alice, o => o.RoleIds = [424242], cancellationToken: Ct);
 
         Assert.Equal([vips], updated.RoleIds);
@@ -135,7 +150,12 @@ public sealed class ModifyMemberTests
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
 
-        var updated = await rest.ModifyGuildUserAsync(guild.Id, alice, o => o.GuildFlags = GuildUserFlags.BypassesVerification, cancellationToken: Ct);
+        var updated = await rest.ModifyGuildUserAsync(
+            guild.Id,
+            alice,
+            o => o.GuildFlags = GuildUserFlags.BypassesVerification,
+            cancellationToken: Ct
+        );
 
         Assert.Equal(GuildUserFlags.BypassesVerification, updated.GuildFlags);
         Assert.Equal(4, discord.State.FindMember(guild.Id, alice)!.Flags);
@@ -152,7 +172,12 @@ public sealed class ModifyMemberTests
         var until = discord.State.Clock.GetUtcNow().AddDays(7);
 
         var timedOut = await rest.ModifyGuildUserAsync(guild.Id, alice, o => o.TimeOutUntil = until, cancellationToken: Ct);
-        var cleared = await rest.ModifyGuildUserAsync(guild.Id, alice, o => o.TimeOutUntil = default(DateTimeOffset), cancellationToken: Ct);
+        var cleared = await rest.ModifyGuildUserAsync(
+            guild.Id,
+            alice,
+            o => o.TimeOutUntil = default(DateTimeOffset),
+            cancellationToken: Ct
+        );
 
         Assert.Equal(until, timedOut.TimeOutUntil);
         Assert.Null(cleared.TimeOutUntil);
@@ -171,14 +196,19 @@ public sealed class ModifyMemberTests
         using var rest = discord.CreateRestClient();
         var until = discord.State.Clock.GetUtcNow().AddDays(29);
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildUserAsync(guild.Id, alice, o => o.TimeOutUntil = until, cancellationToken: Ct));
-        var unknownGuild = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildUserAsync(424242, alice, o => o.TimeOutUntil = until, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildUserAsync(guild.Id, alice, o => o.TimeOutUntil = until, cancellationToken: Ct)
+        );
+        var unknownGuild = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildUserAsync(424242, alice, o => o.TimeOutUntil = until, cancellationToken: Ct)
+        );
 
         var error = Assert.Single(FieldErrors(exception, "communication_disabled_until"));
         Assert.Equal(("INVALID_COMMUNICATION_DISABLED_TIMESTAMP", "Invalid communication disabled timestamp"), (error.Code, error.Message));
-        Assert.Equal("INVALID_COMMUNICATION_DISABLED_TIMESTAMP", Assert.Single(FieldErrors(unknownGuild, "communication_disabled_until")).Code);
+        Assert.Equal(
+            "INVALID_COMMUNICATION_DISABLED_TIMESTAMP",
+            Assert.Single(FieldErrors(unknownGuild, "communication_disabled_until")).Code
+        );
         Assert.Null(discord.State.FindMember(guild.Id, alice)!.CommunicationDisabledUntil);
     }
 
@@ -211,12 +241,15 @@ public sealed class ModifyMemberTests
         await rest.AddGuildUserRoleAsync(guild.Id, admin, admins, cancellationToken: Ct);
         var until = discord.State.Clock.GetUtcNow().AddDays(1);
 
-        var owner = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildUserAsync(guild.Id, guild.OwnerId, o => o.TimeOutUntil = until, cancellationToken: Ct));
-        var bot = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildUserAsync(guild.Id, discord.ApplicationId, o => o.TimeOutUntil = until, cancellationToken: Ct));
-        var administrator = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildUserAsync(guild.Id, admin, o => o.TimeOutUntil = until, cancellationToken: Ct));
+        var owner = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildUserAsync(guild.Id, guild.OwnerId, o => o.TimeOutUntil = until, cancellationToken: Ct)
+        );
+        var bot = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildUserAsync(guild.Id, discord.ApplicationId, o => o.TimeOutUntil = until, cancellationToken: Ct)
+        );
+        var administrator = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildUserAsync(guild.Id, admin, o => o.TimeOutUntil = until, cancellationToken: Ct)
+        );
 
         AssertError(owner, HttpStatusCode.Forbidden, 50013);
         AssertError(bot, HttpStatusCode.Forbidden, 50013); // provisional rule, a hypothesis (UR-019, UR-030)
@@ -263,8 +296,9 @@ public sealed class ModifyMemberTests
         var stranger = discord.Seed.User("stranger");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildUserAsync(guild.Id, stranger, o => o.Nickname = "x", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildUserAsync(guild.Id, stranger, o => o.Nickname = "x", cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.NotFound, 10007);
     }
@@ -280,8 +314,12 @@ public sealed class ModifyMemberTests
         var carol = elsewhere.Member("carol");
         using var rest = discord.CreateRestClient();
 
-        var unknown = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildUserAsync(424242, carol, o => o.Nickname = "x", cancellationToken: Ct));
-        var denied = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildUserAsync(elsewhere.Id, carol, o => o.Nickname = "x", cancellationToken: Ct));
+        var unknown = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildUserAsync(424242, carol, o => o.Nickname = "x", cancellationToken: Ct)
+        );
+        var denied = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildUserAsync(elsewhere.Id, carol, o => o.Nickname = "x", cancellationToken: Ct)
+        );
 
         AssertError(unknown, HttpStatusCode.NotFound, 10004);
         AssertError(denied, HttpStatusCode.Forbidden, 50001);
@@ -298,8 +336,9 @@ public sealed class ModifyMemberTests
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildUserAsync(guild.Id, alice, o => o.Nickname = new string('n', 33), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildUserAsync(guild.Id, alice, o => o.Nickname = new string('n', 33), cancellationToken: Ct)
+        );
 
         Assert.Equal("BASE_TYPE_MAX_LENGTH", Assert.Single(FieldErrors(exception, "nick")).Code);
     }
@@ -329,7 +368,10 @@ public sealed class ModifyMemberTests
     {
         // UR-019 (observed 2026-12-10): a communication_disabled_until that is not ISO 8601.
         var message = await AssertPatchFieldErrorAsync(
-            $$"""{"communication_disabled_until":"{{value}}"}""", "communication_disabled_until", "DATE_TIME_TYPE_PARSE");
+            $$"""{"communication_disabled_until":"{{value}}"}""",
+            "communication_disabled_until",
+            "DATE_TIME_TYPE_PARSE"
+        );
 
         Assert.Equal($"Could not parse {value}. Should be ISO8601.", message);
     }
@@ -341,8 +383,9 @@ public sealed class ModifyMemberTests
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json(body), $"/guilds/{guild.Id}/members/{alice}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json(body), $"/guilds/{guild.Id}/members/{alice}", cancellationToken: Ct)
+        );
 
         var error = Assert.Single(FieldErrors(exception, path.Split('.')));
         Assert.Equal(code, error.Code);
@@ -359,8 +402,9 @@ public sealed class ModifyMemberTests
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json("{nick:"), $"/guilds/{guild.Id}/members/{alice}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json("{nick:"), $"/guilds/{guild.Id}/members/{alice}", cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50109);
     }
@@ -374,8 +418,14 @@ public sealed class ModifyMemberTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json("""{"mute":"yes"}"""), $"/guilds/{guild.Id}/members/{"abc"}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
+                HttpMethod.Patch,
+                Json("""{"mute":"yes"}"""),
+                $"/guilds/{guild.Id}/members/{"abc"}",
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Single(FieldErrors(exception, "user_id"));
         Assert.Single(FieldErrors(exception, "mute"));

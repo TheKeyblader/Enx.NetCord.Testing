@@ -58,18 +58,26 @@ internal static class MessageContentAccess
     private static bool NamesInContent(MessageSnapshot message, ulong botId)
     {
         var id = botId.ToString(CultureInfo.InvariantCulture);
-        return message.Content.Contains($"<@{id}>", StringComparison.Ordinal) || message.Content.Contains($"<@!{id}>", StringComparison.Ordinal);
+        return message.Content.Contains($"<@{id}>", StringComparison.Ordinal)
+            || message.Content.Contains($"<@!{id}>", StringComparison.Ordinal);
     }
 
-    private static MessageSnapshot Hide(MessageSnapshot message) => message with
-    {
-        Content = string.Empty,
-        Embeds = [],
-        Attachments = [],
-        Components = MessageComponents.Empty,
-        Poll = null,
-        Forwarded = message.Forwarded is { } forwarded
-            ? forwarded with { Content = string.Empty, Embeds = [], Attachments = [], Components = MessageComponents.Empty }
-            : null,
-    };
+    private static MessageSnapshot Hide(MessageSnapshot message) =>
+        message with
+        {
+            Content = string.Empty,
+            Embeds = [],
+            Attachments = [],
+            Components = MessageComponents.Empty,
+            Poll = null,
+            Forwarded = message.Forwarded is { } forwarded
+                ? forwarded with
+                {
+                    Content = string.Empty,
+                    Embeds = [],
+                    Attachments = [],
+                    Components = MessageComponents.Empty,
+                }
+                : null,
+        };
 }

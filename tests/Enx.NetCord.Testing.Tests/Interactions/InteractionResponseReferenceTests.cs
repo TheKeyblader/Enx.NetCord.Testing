@@ -24,8 +24,7 @@ public sealed class InteractionResponseReferenceTests
     private static ActionRowProperties Row(params IActionRowComponentProperties[] components) => new(components);
 
     // The body of the last channel route read recorded by the fake: what the wire says, which NetCord does not always expose.
-    private static JsonElement LastRead(FakeDiscord discord)
-        => discord.Recorded.Requests.Last(r => r.Method == "GET").ResponseBody!.Value;
+    private static JsonElement LastRead(FakeDiscord discord) => discord.Recorded.Requests.Last(r => r.Method == "GET").ResponseBody!.Value;
 
     [Fact]
     [Parity("callback:4")]
@@ -40,8 +39,9 @@ public sealed class InteractionResponseReferenceTests
         var target = general.Message("some message", alice);
         using var rest = discord.CreateRestClient();
 
-        var result = await discord.Interactions.MessageCommand("Bookmark", alice, target).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct), cancellationToken: Ct);
+        var result = await discord
+            .Interactions.MessageCommand("Bookmark", alice, target)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct), cancellationToken: Ct);
 
         // The projection of the callback result, and the channel route read back: one state, the same reference.
         var read = await rest.GetMessageAsync(general.Id, result.Response!.Id, cancellationToken: Ct);
@@ -72,8 +72,9 @@ public sealed class InteractionResponseReferenceTests
         var target = general.Message($"hello <@{bob}>", alice);
         using var rest = discord.CreateRestClient();
 
-        var result = await discord.Interactions.MessageCommand("Bookmark", bob, target).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct), cancellationToken: Ct);
+        var result = await discord
+            .Interactions.MessageCommand("Bookmark", bob, target)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct), cancellationToken: Ct);
 
         await rest.GetMessageAsync(general.Id, result.Response!.Id, cancellationToken: Ct);
         var raw = LastRead(discord);
@@ -100,8 +101,9 @@ public sealed class InteractionResponseReferenceTests
         var alice = guild.Member("alice");
         var target = general.Message("some message", alice);
         using var rest = discord.CreateRestClient();
-        var result = await discord.Interactions.MessageCommand("Bookmark", alice, target).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct), cancellationToken: Ct);
+        var result = await discord
+            .Interactions.MessageCommand("Bookmark", alice, target)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct), cancellationToken: Ct);
 
         Assert.True(discord.State.DeleteMessage(StateCaller.Fixture, general.Id, target).TryGetValue(out _));
         var read = await rest.GetMessageAsync(general.Id, result.Response!.Id, cancellationToken: Ct);
@@ -124,8 +126,9 @@ public sealed class InteractionResponseReferenceTests
         var target = dm.Message("hi bot", alice);
         using var rest = discord.CreateRestClient();
 
-        var result = await discord.Interactions.MessageCommand("Bookmark", alice, target).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct), cancellationToken: Ct);
+        var result = await discord
+            .Interactions.MessageCommand("Bookmark", alice, target)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct), cancellationToken: Ct);
 
         var read = await rest.GetMessageAsync(dm.Id, result.Response!.Id, cancellationToken: Ct);
         Assert.Equal(target, read.MessageReference!.MessageId);
@@ -147,14 +150,17 @@ public sealed class InteractionResponseReferenceTests
         var alice = guild.Member("alice");
         var target = general.Message("some message", alice);
 
-        var result = await discord.Interactions.MessageCommand("Slow", alice, target).ExecuteAsync(
-            async i =>
-            {
-                await i.SendResponseAsync(InteractionCallback.DeferredMessage(), cancellationToken: Ct);
-                await i.ModifyResponseAsync(m => m.Content = "done", cancellationToken: Ct);
-                await i.SendFollowupMessageAsync("more", cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.MessageCommand("Slow", alice, target)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(InteractionCallback.DeferredMessage(), cancellationToken: Ct);
+                    await i.ModifyResponseAsync(m => m.Content = "done", cancellationToken: Ct);
+                    await i.SendFollowupMessageAsync("more", cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal("done", result.Response!.Content);
         Assert.Equal(target, result.Response.MessageReference!.MessageId);
@@ -178,13 +184,16 @@ public sealed class InteractionResponseReferenceTests
         var target = general.Message("some message", alice);
         RestMessage? original = null;
 
-        await discord.Interactions.MessageCommand("Bookmark", alice, target).ExecuteAsync(
-            async i =>
-            {
-                await i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct);
-                original = await i.GetResponseAsync(cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        await discord
+            .Interactions.MessageCommand("Bookmark", alice, target)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct);
+                    original = await i.GetResponseAsync(cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         // The token route renders the same message as the channel route.
         Assert.Equal(target, original!.MessageReference!.MessageId);
@@ -204,10 +213,12 @@ public sealed class InteractionResponseReferenceTests
         var bob = guild.Member("bob");
         using var rest = discord.CreateRestClient();
 
-        var slash = await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct), cancellationToken: Ct);
-        var user = await discord.Interactions.UserCommand("High Five", alice, general.Id, bob).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("hi"), cancellationToken: Ct), cancellationToken: Ct);
+        var slash = await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct), cancellationToken: Ct);
+        var user = await discord
+            .Interactions.UserCommand("High Five", alice, general.Id, bob)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("hi"), cancellationToken: Ct), cancellationToken: Ct);
 
         foreach (var response in new[] { slash.Response!, user.Response! })
         {
@@ -231,8 +242,9 @@ public sealed class InteractionResponseReferenceTests
         var panel = await PanelAsync(discord, alice, general.Id, Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)));
         using var rest = discord.CreateRestClient();
 
-        var reply = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("clicked"), cancellationToken: Ct), cancellationToken: Ct);
+        var reply = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("clicked"), cancellationToken: Ct), cancellationToken: Ct);
 
         var read = await rest.GetMessageAsync(general.Id, reply.Response!.Id, cancellationToken: Ct);
         foreach (var message in new[] { reply.Response, read })
@@ -262,14 +274,17 @@ public sealed class InteractionResponseReferenceTests
         var alice = guild.Member("alice");
         var panel = await PanelAsync(discord, alice, general.Id, Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)));
 
-        var reply = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            async i =>
-            {
-                await i.SendResponseAsync(InteractionCallback.DeferredMessage(), cancellationToken: Ct);
-                await i.ModifyResponseAsync(m => m.Content = "done", cancellationToken: Ct);
-                await i.SendFollowupMessageAsync("more", cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        var reply = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(InteractionCallback.DeferredMessage(), cancellationToken: Ct);
+                    await i.ModifyResponseAsync(m => m.Content = "done", cancellationToken: Ct);
+                    await i.SendFollowupMessageAsync("more", cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal("done", reply.Response!.Content);
         Assert.Equal(panel, reply.Response.MessageReference!.MessageId);
@@ -287,8 +302,12 @@ public sealed class InteractionResponseReferenceTests
         var alice = guild.Member("alice");
         var panel = await PanelAsync(discord, alice, general.Id, Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)));
 
-        var updated = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = "Confirmed"), cancellationToken: Ct), cancellationToken: Ct);
+        var updated = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                i => i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = "Confirmed"), cancellationToken: Ct),
+                cancellationToken: Ct
+            );
 
         // The message is edited in place: it stays the message of its first interaction, and points at nothing.
         Assert.Equal(panel, updated.Response!.Id);
@@ -305,14 +324,27 @@ public sealed class InteractionResponseReferenceTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         var panel = await PanelAsync(discord, alice, general.Id, Row(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)));
-        var opened = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Modal(new ModalProperties("why", "Why?", [new LabelProperties("Reason", new TextInputProperties("reason", TextInputStyle.Paragraph))])),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+        var opened = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Modal(
+                            new ModalProperties(
+                                "why",
+                                "Why?",
+                                [new LabelProperties("Reason", new TextInputProperties("reason", TextInputStyle.Paragraph))]
+                            )
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
-        var submitted = await discord.Interactions.ModalSubmit(opened).WithText("reason", "Because").ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("thanks"), cancellationToken: Ct), cancellationToken: Ct);
+        var submitted = await discord
+            .Interactions.ModalSubmit(opened)
+            .WithText("reason", "Because")
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("thanks"), cancellationToken: Ct), cancellationToken: Ct);
 
         // Not documented for a modal submission: the response is a plain message of the interaction (hypothesis, to confirm).
         Assert.Null(submitted.Response!.MessageReference);
@@ -329,17 +361,21 @@ public sealed class InteractionResponseReferenceTests
         var alice = guild.Member("alice");
         var bob = guild.Member("bob");
         var target = general.Message("some message", alice);
-        var first = await discord.Interactions.MessageCommand("Bookmark", alice, target).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct), cancellationToken: Ct);
+        var first = await discord
+            .Interactions.MessageCommand("Bookmark", alice, target)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct), cancellationToken: Ct);
 
         RestMessage? resolved = null;
-        await discord.Interactions.MessageCommand("Again", bob, first.Response!.Id).ExecuteAsync(
-            i =>
-            {
-                resolved = ((MessageCommandInteraction)i).Data.TargetMessage;
-                return Task.CompletedTask;
-            },
-            cancellationToken: Ct);
+        await discord
+            .Interactions.MessageCommand("Again", bob, first.Response!.Id)
+            .ExecuteAsync(
+                i =>
+                {
+                    resolved = ((MessageCommandInteraction)i).Data.TargetMessage;
+                    return Task.CompletedTask;
+                },
+                cancellationToken: Ct
+            );
 
         // resolved.messages is the same projection: the target of the first command is its reference, and it is resolved one level deep.
         Assert.Equal(target, resolved!.MessageReference!.MessageId);
@@ -359,24 +395,34 @@ public sealed class InteractionResponseReferenceTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         var target = general.Message("some message", alice);
-        var command = await discord.Interactions.MessageCommand("Panel", alice, target).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Message(new InteractionMessageProperties
-                {
-                    Content = "Pick",
-                    Components = [Row(new ButtonProperties("pick", "Pick", ButtonStyle.Primary))],
-                }),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+        var command = await discord
+            .Interactions.MessageCommand("Panel", alice, target)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Message(
+                            new InteractionMessageProperties
+                            {
+                                Content = "Pick",
+                                Components = [Row(new ButtonProperties("pick", "Pick", ButtonStyle.Primary))],
+                            }
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
         RestMessage? source = null;
-        var click = await discord.Interactions.Button("pick", alice, command.Response!.Id).ExecuteAsync(
-            i =>
-            {
-                source = ((ButtonInteraction)i).Message;
-                return i.SendResponseAsync(InteractionCallback.Message("picked"), cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        var click = await discord
+            .Interactions.Button("pick", alice, command.Response!.Id)
+            .ExecuteAsync(
+                i =>
+                {
+                    source = ((ButtonInteraction)i).Message;
+                    return i.SendResponseAsync(InteractionCallback.Message("picked"), cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         // The message of the component keeps pointing at the message command's target, and the click's own response points at the component message.
         Assert.Equal(target, source!.MessageReference!.MessageId);
@@ -406,8 +452,9 @@ public sealed class InteractionResponseReferenceTests
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
 
-        var result = await discord.Interactions.MessageCommand("Bookmark", alice, target).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct), cancellationToken: Ct);
+        var result = await discord
+            .Interactions.MessageCommand("Bookmark", alice, target)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct), cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);
 
         var message = Assert.Single(created);
@@ -442,8 +489,9 @@ public sealed class InteractionResponseReferenceTests
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
 
-        var reply = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("clicked"), cancellationToken: Ct), cancellationToken: Ct);
+        var reply = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("clicked"), cancellationToken: Ct), cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);
 
         var message = created.Single(m => m.Id == reply.Response!.Id);
@@ -493,8 +541,9 @@ public sealed class InteractionResponseReferenceTests
         };
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
-        var result = await discord.Interactions.MessageCommand("Bookmark", alice, target).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct), cancellationToken: Ct);
+        var result = await discord
+            .Interactions.MessageCommand("Bookmark", alice, target)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct), cancellationToken: Ct);
 
         await rest.ModifyMessageAsync(general.Id, result.Response!.Id, m => m.Content = "edited", cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);
@@ -522,8 +571,9 @@ public sealed class InteractionResponseReferenceTests
         discord.State.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, alice, "Ali", [role], joined)).ValueOrThrow();
         using var rest = discord.CreateRestClient();
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct), cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct), cancellationToken: Ct);
         await rest.GetMessageAsync(general.Id, result.Response!.Id, cancellationToken: Ct);
 
         // The partial member of the deprecated object: the member object of the guild routes, without its user.
@@ -554,8 +604,9 @@ public sealed class InteractionResponseReferenceTests
         var dm = discord.Seed.DMChannel(alice);
         using var rest = discord.CreateRestClient();
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, dm.Id).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct), cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, dm.Id)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct), cancellationToken: Ct);
         await rest.GetMessageAsync(dm.Id, result.Response!.Id, cancellationToken: Ct);
 
         var deprecated = LastRead(discord).GetProperty("interaction");
@@ -574,8 +625,9 @@ public sealed class InteractionResponseReferenceTests
         var alice = discord.Seed.User("alice");
         discord.State.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, alice, "Ali")).ValueOrThrow();
         using var rest = discord.CreateRestClient();
-        var result = await discord.Interactions.UserCommand("High Five", alice, general.Id, alice).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("hi"), cancellationToken: Ct), cancellationToken: Ct);
+        var result = await discord
+            .Interactions.UserCommand("High Five", alice, general.Id, alice)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("hi"), cancellationToken: Ct), cancellationToken: Ct);
 
         // A nickname changed afterwards is not shown: the value is what the interaction kept when it created the message.
         await rest.ModifyGuildUserAsync(guild.Id, alice, o => o.Nickname = "Changed", cancellationToken: Ct);
@@ -594,8 +646,9 @@ public sealed class InteractionResponseReferenceTests
         var alice = guild.Member("alice");
         var target = general.Message("some message", alice);
         using var rest = discord.CreateRestClient();
-        var result = await discord.Interactions.MessageCommand("Bookmark", alice, target).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct), cancellationToken: Ct);
+        var result = await discord
+            .Interactions.MessageCommand("Bookmark", alice, target)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct), cancellationToken: Ct);
 
         var edited = await rest.ModifyMessageAsync(general.Id, result.Response!.Id, m => m.Content = "edited", cancellationToken: Ct);
 

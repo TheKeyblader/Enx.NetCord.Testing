@@ -45,9 +45,7 @@ public sealed class MemberRemovalStateTests
     public async Task RemoveGuildMember_TheGuildOwner_FailsWithMissingPermissionsForEveryCaller(bool botOwnsTheGuild)
     {
         await using var discord = FakeDiscord.Create();
-        var guild = botOwnsTheGuild
-            ? discord.Seed.Guild("Test", ownerId: discord.ApplicationId)
-            : discord.Seed.Guild("Test");
+        var guild = botOwnsTheGuild ? discord.Seed.Guild("Test", ownerId: discord.ApplicationId) : discord.Seed.Guild("Test");
         using var subscription = discord.State.SubscribeGateway();
 
         var byBot = discord.State.RemoveGuildMember(StateCaller.Bot, guild.Id, guild.OwnerId);

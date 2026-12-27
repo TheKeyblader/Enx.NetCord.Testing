@@ -23,21 +23,33 @@ public sealed class CommandPatchInterceptionTests
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
-        var created = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
+        var created = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("greet", "d"),
+            cancellationToken: Ct
+        );
         using var rule = discord.Rest.Intercept(PatchRoute, RestEffect.Error(HttpStatusCode.BadGateway));
 
         // Structural refusal (a name of 33 characters): before the interception, the rule stays armed.
-        var structural = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, o => o.Name = new string('a', 33), cancellationToken: Ct));
+        var structural = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGlobalApplicationCommandAsync(
+                discord.ApplicationId,
+                created.Id,
+                o => o.Name = new string('a', 33),
+                cancellationToken: Ct
+            )
+        );
         Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(structural, "name")).Code);
 
         // Refusal decided by the state (a capital letter on a slash command): the interception answers first and the rule is consumed.
-        var intercepted = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, o => o.Name = "Greet", cancellationToken: Ct));
+        var intercepted = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, o => o.Name = "Greet", cancellationToken: Ct)
+        );
         Assert.Equal(HttpStatusCode.BadGateway, intercepted.StatusCode);
 
-        var refused = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, o => o.Name = "Greet", cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, o => o.Name = "Greet", cancellationToken: Ct)
+        );
         Assert.Equal("STRING_TYPE_REGEX", Assert.Single(FieldErrors(refused, "name")).Code);
     }
 
@@ -47,15 +59,31 @@ public sealed class CommandPatchInterceptionTests
     {
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
-        var created = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
+        var created = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("greet", "d"),
+            cancellationToken: Ct
+        );
         using var rule = discord.Rest.Intercept(PatchRoute, RestEffect.Error(HttpStatusCode.BadGateway));
 
-        var intercepted = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, o => o.Description = string.Empty, cancellationToken: Ct));
+        var intercepted = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGlobalApplicationCommandAsync(
+                discord.ApplicationId,
+                created.Id,
+                o => o.Description = string.Empty,
+                cancellationToken: Ct
+            )
+        );
         Assert.Equal(HttpStatusCode.BadGateway, intercepted.StatusCode);
 
-        var refused = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGlobalApplicationCommandAsync(discord.ApplicationId, created.Id, o => o.Description = string.Empty, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGlobalApplicationCommandAsync(
+                discord.ApplicationId,
+                created.Id,
+                o => o.Description = string.Empty,
+                cancellationToken: Ct
+            )
+        );
         Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(refused, "description")).Code);
     }
 }

@@ -36,8 +36,7 @@ public static class TextCommandResultAssertions
     /// <remarks>Equivalent to <see cref="ShouldHaveFailed{TFailResult}(TextCommandResult)"/> with <see cref="IFailResult"/>.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="result"/> is <see langword="null"/>.</exception>
     /// <exception cref="FakeDiscordAssertionException">The command succeeded.</exception>
-    public static IFailResult ShouldHaveFailed(this TextCommandResult result)
-        => ShouldHaveFailed<IFailResult>(result);
+    public static IFailResult ShouldHaveFailed(this TextCommandResult result) => ShouldHaveFailed<IFailResult>(result);
 
     /// <summary>Asserts that the command failed with a result of the given type, or of a type derived from it.</summary>
     /// <typeparam name="TFailResult">
@@ -62,10 +61,11 @@ public static class TextCommandResultAssertions
         return Judge(result).EnsureFailed<TFailResult>();
     }
 
-    private static ExecutionVerdict Judge(TextCommandResult result)
-        => new(
+    private static ExecutionVerdict Judge(TextCommandResult result) =>
+        new(
             string.Create(CultureInfo.InvariantCulture, $"the command of message {result.MessageId}"),
             nameof(FakeDiscordServices.WaitForCommandAsync),
             result.Execution,
-            Interaction: null);
+            Interaction: null
+        );
 }

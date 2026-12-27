@@ -24,7 +24,16 @@ public sealed class MembersConformanceTests
         var alice = guild.Member("alice");
         var moderators = guild.Role("Moderators");
         using var rest = discord.CreateRestClient();
-        await rest.ModifyGuildUserAsync(guild.Id, alice, o => { o.Nickname = "Ali"; o.RoleIds = [moderators]; }, cancellationToken: Ct);
+        await rest.ModifyGuildUserAsync(
+            guild.Id,
+            alice,
+            o =>
+            {
+                o.Nickname = "Ali";
+                o.RoleIds = [moderators];
+            },
+            cancellationToken: Ct
+        );
 
         var member = await rest.GetGuildUserAsync(guild.Id, alice, cancellationToken: Ct);
 
@@ -113,7 +122,13 @@ public sealed class MembersConformanceTests
         using var rest = discord.CreateRestClient();
 
         var infos = new List<GuildUserInfo>();
-        await foreach (var info in rest.SearchGuildUsersAsync(guild.Id, new GuildUsersSearchPaginationProperties { AndQuery = [new UserIdsGuildUsersSearchQuery([alice])] }).WithCancellation(Ct))
+        await foreach (
+            var info in rest.SearchGuildUsersAsync(
+                    guild.Id,
+                    new GuildUsersSearchPaginationProperties { AndQuery = [new UserIdsGuildUsersSearchQuery([alice])] }
+                )
+                .WithCancellation(Ct)
+        )
         {
             infos.Add(info);
         }
@@ -133,9 +148,7 @@ public sealed class MembersConformanceTests
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await foreach (var _ in rest.SearchGuildUsersAsync(424242).WithCancellation(Ct))
-            {
-            }
+            await foreach (var _ in rest.SearchGuildUsersAsync(424242).WithCancellation(Ct)) { }
         });
 
         Assert.Equal((HttpStatusCode.NotFound, 10004), (exception.StatusCode, exception.Error!.Code));
@@ -168,7 +181,8 @@ public sealed class MembersConformanceTests
                 o.TimeOutUntil = until;
                 o.GuildFlags = GuildUserFlags.BypassesVerification;
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(until, member.TimeOutUntil);
         ContractAssert.Conforms(discord, "PATCH /guilds/{guild_id}/members/{user_id}");
@@ -184,8 +198,9 @@ public sealed class MembersConformanceTests
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildUserAsync(guild.Id, alice, o => o.Muted = true, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildUserAsync(guild.Id, alice, o => o.Muted = true, cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 40032), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "PATCH /guilds/{guild_id}/members/{user_id}");
@@ -202,8 +217,9 @@ public sealed class MembersConformanceTests
         using var rest = discord.CreateRestClient();
         var until = discord.State.Clock.GetUtcNow().AddDays(29);
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildUserAsync(guild.Id, alice, o => o.TimeOutUntil = until, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildUserAsync(guild.Id, alice, o => o.TimeOutUntil = until, cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "PATCH /guilds/{guild_id}/members/{user_id}");
@@ -226,7 +242,8 @@ public sealed class MembersConformanceTests
                 o.Banner = new ImageProperties(ImageFormat.Png, new byte[] { 4, 5, 6 });
                 o.Bio = "I help.";
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal("Helper", member.Nickname);
         ContractAssert.Conforms(discord, "PATCH /guilds/{guild_id}/members/@me");
@@ -242,8 +259,9 @@ public sealed class MembersConformanceTests
         var stranger = discord.Seed.User("stranger");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.AddGuildUserAsync(guild.Id, stranger, new GuildUserProperties("token") { Nickname = "Newbie" }, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddGuildUserAsync(guild.Id, stranger, new GuildUserProperties("token") { Nickname = "Newbie" }, cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.Forbidden, 50025), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "PUT /guilds/{guild_id}/members/{user_id}");
@@ -293,7 +311,9 @@ public sealed class MembersConformanceTests
         await rest.AddGuildUserRoleAsync(guild.Id, alice, moderators, cancellationToken: Ct);
 
         await rest.RemoveGuildUserRoleAsync(guild.Id, alice, moderators, cancellationToken: Ct);
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.RemoveGuildUserRoleAsync(guild.Id, alice, guild.Id, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.RemoveGuildUserRoleAsync(guild.Id, alice, guild.Id, cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.NotFound, 10011), (exception.StatusCode, exception.Error!.Code));
         Assert.Empty(discord.State.FindMember(guild.Id, alice)!.RoleIds);

@@ -7,11 +7,10 @@ namespace Enx.NetCord.Testing.Tests.Rest;
 
 public sealed class RouteTableTests
 {
-    private static RouteOperation Op(string method, string template, RouteSecurity security = RouteSecurity.Bot)
-        => new(method, template, null, security);
+    private static RouteOperation Op(string method, string template, RouteSecurity security = RouteSecurity.Bot) =>
+        new(method, template, null, security);
 
-    private static RouteBinding Binding(string key)
-        => RouteBinding.Of(key, _ => RestResult.NoContent());
+    private static RouteBinding Binding(string key) => RouteBinding.Of(key, _ => RestResult.NoContent());
 
     [Fact]
     public void Default_EmbeddedInventory_PassesTheTableCheck()
@@ -62,8 +61,7 @@ public sealed class RouteTableTests
     [Fact]
     public void Validate_BindingWithoutInventoryEntry_Fails()
     {
-        var exception = Assert.Throws<RouteTableException>(
-            () => RouteTable.Create([Op("GET", "/a")], [Binding("GET /missing")]));
+        var exception = Assert.Throws<RouteTableException>(() => RouteTable.Create([Op("GET", "/a")], [Binding("GET /missing")]));
 
         Assert.Contains("binding 'GET /missing' has no inventory entry", exception.Problems);
     }
@@ -93,7 +91,8 @@ public sealed class RouteTableTests
     {
         var table = RouteTable.Create(
             [Op("GET", "/users/@me"), Op("GET", "/users/{user_id}"), Op("GET", "/g/templates/{code}"), Op("GET", "/g/{guild_id}/members")],
-            []);
+            []
+        );
 
         Assert.Equal("/users/@me", table.Resolve("GET", ["users", "@me"]).Template);
         Assert.Equal("/users/{user_id}", table.Resolve("GET", ["users", "123"]).Template);
@@ -164,11 +163,10 @@ public sealed class RouteTableTests
     {
         var target = RestRequestParser.Parse(
             new Uri("https://fake.discord.test/api/v10/guilds/1/members?limit=5&after=2&limit=7&q=a%20b%2Bc"),
-            RestPipelineContext.DefaultHostname);
+            RestPipelineContext.DefaultHostname
+        );
 
-        Assert.Equal(
-            [("limit", "5"), ("after", "2"), ("limit", "7"), ("q", "a b+c")],
-            target.Query.Select(p => (p.Key, p.Value)));
+        Assert.Equal([("limit", "5"), ("after", "2"), ("limit", "7"), ("q", "a b+c")], target.Query.Select(p => (p.Key, p.Value)));
     }
 
     [Theory]

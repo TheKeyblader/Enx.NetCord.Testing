@@ -50,9 +50,13 @@ public sealed class RoleStateTests
     public void UpdateGuildRole_ColorsObject_ReplacesTheWholeSetAndKeepsThePrimaryWhenNotNamed()
     {
         var (state, guild) = NewGuild();
-        var role = state.CreateRole(StateCaller.Fixture, new CreateRoleInput(guild.Id, "a", Colors: new RoleColorsValue(10, 20, null))).Value;
+        var role = state
+            .CreateRole(StateCaller.Fixture, new CreateRoleInput(guild.Id, "a", Colors: new RoleColorsValue(10, 20, null)))
+            .Value;
 
-        var updated = state.UpdateGuildRole(StateCaller.Fixture, new UpdateRoleInput(guild.Id, role.Id, Colors: new RoleColorsValue(null, null, null))).Value;
+        var updated = state
+            .UpdateGuildRole(StateCaller.Fixture, new UpdateRoleInput(guild.Id, role.Id, Colors: new RoleColorsValue(null, null, null)))
+            .Value;
 
         Assert.Equal((10, (int?)null, (int?)null), (updated.Color, updated.SecondaryColor, updated.TertiaryColor));
     }

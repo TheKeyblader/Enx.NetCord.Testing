@@ -133,7 +133,9 @@ internal static class MemberValidators
             var flags = FormValidation.ReadOptionalInteger(root, "flags", 0, int.MaxValue, errors);
 
             return errors.IsEmpty
-                ? RestValidation.Valid(new UpdateMemberInput(route.GuildId, route.UserId, nick, roles, mute, deaf, timeout, flags, ChannelId: channelId))
+                ? RestValidation.Valid(
+                    new UpdateMemberInput(route.GuildId, route.UserId, nick, roles, mute, deaf, timeout, flags, ChannelId: channelId)
+                )
                 : DiscordError.InvalidFormBody(errors);
         }
     }
@@ -214,10 +216,8 @@ internal static class MemberValidators
         }
     }
 
-    private static MemberRoute ReadMemberRoute(FakeRestRequest request, FormErrors errors)
-        => new(
-            FormValidation.ReadRouteSnowflake(request, "guild_id", errors),
-            FormValidation.ReadRouteSnowflake(request, "user_id", errors));
+    private static MemberRoute ReadMemberRoute(FakeRestRequest request, FormErrors errors) =>
+        new(FormValidation.ReadRouteSnowflake(request, "guild_id", errors), FormValidation.ReadRouteSnowflake(request, "user_id", errors));
 
     // `nick`: absent leaves it, null and the empty string clear it (NetCord sends "" to remove a nickname).
     private static Change<string> ReadNick(JsonElement root, FormErrors errors)
@@ -244,9 +244,7 @@ internal static class MemberValidators
             return Change<ulong?>.To(null);
         }
 
-        return FormValidation.TryReadSnowflake(element, "channel_id", errors, out var channelId)
-            ? Change<ulong?>.To(channelId)
-            : default;
+        return FormValidation.TryReadSnowflake(element, "channel_id", errors, out var channelId) ? Change<ulong?>.To(channelId) : default;
     }
 
     // `communication_disabled_until`: absent leaves it, null clears it, an ISO 8601 date-time sets it. The 28 days are judged here, before

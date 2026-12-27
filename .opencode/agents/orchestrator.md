@@ -147,9 +147,17 @@ principal (`main`) : tu y tiens la roadmap et tu y fusionnes.
    tests si le lot contient du code) pour un lot qui modifie un front matter `permissions:`, la
    liste blanche shell (`opencode.jsonc`) ou les règles de sûreté de la sonde (ADR 0015 § 7 et
    § 9, `discord-prober.md`, skill `discord-probe`). Un verdict `BLOCKED` (build/tests/format non exécutés) n'est pas
-   une approbation : lance toi-même `dotnet build -c Release`, `dotnet test` et
-   `dotnet format --verify-no-changes` dans le worktree, colle le résultat au reviewer et
+   une approbation : lance toi-même `dotnet build -c Release`, `dotnet test` et les trois contrôles
+   de format (AGENTS.md, « Commandes ») dans le worktree, colle le résultat au reviewer et
    redemande un verdict.
+   **CSharpier est à ta charge** pour tout lot qui contient du code, car la liste blanche du
+   `reviewer` et celle du `discord-prober` n'ont pas `dotnet tool` :
+   - lot du `discord-prober` : **avant la revue**, lance `dotnet tool restore` puis
+     `dotnet tool run csharpier format .` dans le worktree et commite le résultat (`style:`, ID de
+     tâche) ;
+   - tout lot : **avant la fusion**, lance `dotnet tool restore` puis
+     `dotnet tool run csharpier check .` dans le worktree, quel que soit le verdict. Un échec repart
+     à l'auteur (ou se corrige par `format` pour le `discord-prober`).
 4. **Fusionner** après `APPROVE`, depuis le checkout principal, puis relance build/tests/format
    sur `main` avant de cocher :
    `git merge --no-ff <branche> -m "merge: <ID> <résumé> (<branche>)"`. En cas de conflit,

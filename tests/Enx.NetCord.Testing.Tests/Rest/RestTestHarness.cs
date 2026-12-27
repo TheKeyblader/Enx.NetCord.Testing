@@ -11,9 +11,7 @@ using NetCord.Rest;
 
 namespace Enx.NetCord.Testing.Tests.Rest;
 
-internal sealed record TestUserDto(
-    [property: JsonPropertyName("id")] string Id,
-    [property: JsonPropertyName("username")] string Username);
+internal sealed record TestUserDto([property: JsonPropertyName("id")] string Id, [property: JsonPropertyName("username")] string Username);
 
 [JsonSerializable(typeof(TestUserDto))]
 internal sealed partial class TestJsonContext : JsonSerializerContext;
@@ -57,7 +55,8 @@ internal sealed class RestTestHarness : IDisposable
         UnimplementedRouteMode mode = UnimplementedRouteMode.Lenient,
         TimeProvider? timeProvider = null,
         IEnumerable<RouteBinding>? extraBindings = null,
-        bool defaultBindings = true)
+        bool defaultBindings = true
+    )
     {
         Clock = new FakeTimeProvider(Start);
         Journal = new RecordingSink();
@@ -77,7 +76,8 @@ internal sealed class RestTestHarness : IDisposable
             new FakeDiscordState(timeProvider ?? Clock, new DefaultSnowflakeGenerator()),
             new BotIdentityResolver(BotRawToken, BotId),
             mode,
-            Journal);
+            Journal
+        );
         Rest = new FakeDiscordRest(Context.Interceptions);
     }
 
@@ -96,12 +96,14 @@ internal sealed class RestTestHarness : IDisposable
     public RestClient CreateClient(string? rawToken = BotRawToken)
     {
         var client = rawToken is null
-            ? new RestClient(new RestClientConfiguration
-            {
-                Hostname = Context.Hostname,
-                RequestHandler = new FakeRestRequestHandler(Context),
-                RateLimitManager = new NoWaitRateLimitManager(),
-            })
+            ? new RestClient(
+                new RestClientConfiguration
+                {
+                    Hostname = Context.Hostname,
+                    RequestHandler = new FakeRestRequestHandler(Context),
+                    RateLimitManager = new NoWaitRateLimitManager(),
+                }
+            )
             : RestClientFactory.Create(Context, new BotToken(rawToken));
         _owned.Add(client);
         return client;
@@ -120,7 +122,8 @@ internal sealed class RestTestHarness : IDisposable
         string? authorization = "Bot " + BotRawToken,
         HttpContent? content = null,
         string host = RestPipelineContext.DefaultHostname,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default
+    )
     {
         using var handler = new FakeRestRequestHandler(Context);
         if (authorization is not null)
@@ -144,14 +147,13 @@ internal sealed class RestTestHarness : IDisposable
     {
         yield return Bind("GET /users/@me", _ => UserResult("42", "bot"));
         yield return Bind("GET /users/{user_id}", r => UserResult(r.RouteParameters["user_id"], "user"));
-        yield return Bind("GET /channels/{channel_id}", r => r.RouteParameters["channel_id"] == "404"
-            ? DiscordError.UnknownChannel()
-            : UserResult(r.RouteParameters["channel_id"], "channel"));
+        yield return Bind("GET /channels/{channel_id}", r =>
+            r.RouteParameters["channel_id"] == "404"
+                ? DiscordError.UnknownChannel()
+                : UserResult(r.RouteParameters["channel_id"], "channel")
+        );
         yield return Bind("GET /channels/{channel_id}/messages/{message_id}", _ => DiscordError.UnknownMessage());
-        yield return Bind(
-            "POST /channels/{channel_id}/messages",
-            r => UserResult("1", r.GetPayload<string>()),
-            ValidateMessage);
+        yield return Bind("POST /channels/{channel_id}/messages", r => UserResult("1", r.GetPayload<string>()), ValidateMessage);
         yield return Bind("POST /interactions/{interaction_id}/{interaction_token}/callback", _ => RestResult.NoContent());
         yield return Bind("GET /webhooks/{webhook_id}/{webhook_token}", _ => UserResult("1", "webhook"));
         yield return Bind("PATCH /channels/{channel_id}", _ => DiscordError.MissingPermissions());
@@ -171,20 +173,21 @@ internal sealed class RestTestHarness : IDisposable
 
         using (document)
         {
-            if (document.RootElement.ValueKind == JsonValueKind.Object
+            if (
+                document.RootElement.ValueKind == JsonValueKind.Object
                 && document.RootElement.TryGetProperty("content", out var content)
-                && content.ValueKind == JsonValueKind.String)
+                && content.ValueKind == JsonValueKind.String
+            )
             {
                 return RestValidation.Valid(content.GetString());
             }
         }
 
-        return DiscordError.InvalidFormBody(
-            new FormErrors().Add("content", "BASE_TYPE_REQUIRED", "This field is required"));
+        return DiscordError.InvalidFormBody(new FormErrors().Add("content", "BASE_TYPE_REQUIRED", "This field is required"));
     }
 
-    private RouteBinding Bind(string key, Func<FakeRestRequest, RestResult> handler, RestRequestValidator? validator = null)
-        => RouteBinding.Of(
+    private RouteBinding Bind(string key, Func<FakeRestRequest, RestResult> handler, RestRequestValidator? validator = null) =>
+        RouteBinding.Of(
             key,
             request =>
             {
@@ -196,10 +199,11 @@ internal sealed class RestTestHarness : IDisposable
 
                 return handler(request);
             },
-            validator);
+            validator
+        );
 
-    private static RestResult UserResult(string id, string username)
-        => RestResult.Ok(new TestUserDto(id, username), TestJsonContext.Default.TestUserDto);
+    private static RestResult UserResult(string id, string username) =>
+        RestResult.Ok(new TestUserDto(id, username), TestJsonContext.Default.TestUserDto);
 }
 
 /// <summary>A request body whose serialization waits for a gate: proves the pipeline reads content before interception.</summary>
@@ -277,11 +281,13 @@ internal sealed class TimerProbe(TimeProvider clock) : TimeProvider
 
 internal static class TestJson
 {
-    public static async Task<JsonDocument> ReadAsync(HttpResponseMessage response)
-        => JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync());
+    public static async Task<JsonDocument> ReadAsync(HttpResponseMessage response) =>
+        JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync());
 
-    public static string Text(HttpResponseMessage response, string name)
-        => response.Headers.TryGetValues(name, out var values) ? values.Single() : throw new InvalidOperationException($"Missing header {name}");
+    public static string Text(HttpResponseMessage response, string name) =>
+        response.Headers.TryGetValues(name, out var values)
+            ? values.Single()
+            : throw new InvalidOperationException($"Missing header {name}");
 
     public static string Unix(DateTimeOffset time, int addSeconds = 0)
     {

@@ -59,13 +59,15 @@ public sealed class ReactionDispatchTests
         var message = general.Message("vote", guild.Member("alice"));
         using var connection = await IdentifyRawAsync(discord, GatewayIntents.GuildMessageReactions);
 
-        await discord.CreateRestClient().AddMessageReactionAsync(
-            general.Id, message, new ReactionEmojiProperties("wave", CustomEmojiId), cancellationToken: Ct);
+        await discord
+            .CreateRestClient()
+            .AddMessageReactionAsync(general.Id, message, new ReactionEmojiProperties("wave", CustomEmojiId), cancellationToken: Ct);
         var d = await ReceiveDispatchAsync(connection, "MESSAGE_REACTION_ADD");
 
         Assert.Equal(
             ["user_id", "channel_id", "message_id", "guild_id", "member", "emoji", "message_author_id", "burst", "burst_colors", "type"],
-            Names(d));
+            Names(d)
+        );
         Assert.Equal(["id", "name"], Names(d.GetProperty("emoji")));
         Assert.Equal(Id(CustomEmojiId), d.GetProperty("emoji").GetProperty("id").GetString());
         Assert.Equal("wave", d.GetProperty("emoji").GetProperty("name").GetString());
@@ -111,7 +113,8 @@ public sealed class ReactionDispatchTests
 
         Assert.Equal(
             [$"remove {discord.ApplicationId} 👍 {guild.Id}", $"emoji {message} 👍 {guild.Id}", $"all {message} {guild.Id}"],
-            events);
+            events
+        );
     }
 
     [Fact, Parity("MESSAGE_REACTION_ADD"), Parity("intents-filter")]

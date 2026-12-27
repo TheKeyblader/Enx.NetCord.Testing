@@ -15,9 +15,7 @@ internal sealed class ProbeJson
     private readonly List<(string? Text, Ref? Reference)> _parts = new();
 
     /// <summary>Creates the handler (called by the compiler).</summary>
-    public ProbeJson(int literalLength, int formattedCount)
-    {
-    }
+    public ProbeJson(int literalLength, int formattedCount) { }
 
     /// <summary>Appends literal JSON (called by the compiler).</summary>
     public void AppendLiteral(string value) => _parts.Add((value, null));
@@ -105,12 +103,18 @@ internal sealed class ProbeJson
                 var raw = value.GetValueKind() == JsonValueKind.String ? value.GetValue<string>() : value.ToJsonString();
                 if (value.GetValueKind() is JsonValueKind.String or JsonValueKind.Number && LiteralId.IsMatch(raw))
                 {
-                    throw new ScenarioException("The JSON body has a literal ID (15 digits or more): use a Ref. Body: " + text.Replace(raw, "<id>", StringComparison.Ordinal));
+                    throw new ScenarioException(
+                        "The JSON body has a literal ID (15 digits or more): use a Ref. Body: "
+                            + text.Replace(raw, "<id>", StringComparison.Ordinal)
+                    );
                 }
 
                 break;
         }
     }
 
-    private static readonly System.Text.RegularExpressions.Regex LiteralId = new(@"^\d{15,}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    private static readonly System.Text.RegularExpressions.Regex LiteralId = new(
+        @"^\d{15,}$",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant
+    );
 }

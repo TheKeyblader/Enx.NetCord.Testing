@@ -24,14 +24,14 @@ public sealed class SeedCommandPermissionsTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static ApplicationCommandGuildPermissionProperties Role(ulong id, bool permission = true)
-        => new(id, ApplicationCommandGuildPermissionType.Role, permission);
+    private static ApplicationCommandGuildPermissionProperties Role(ulong id, bool permission = true) =>
+        new(id, ApplicationCommandGuildPermissionType.Role, permission);
 
-    private static ApplicationCommandGuildPermissionProperties User(ulong id, bool permission = true)
-        => new(id, ApplicationCommandGuildPermissionType.User, permission);
+    private static ApplicationCommandGuildPermissionProperties User(ulong id, bool permission = true) =>
+        new(id, ApplicationCommandGuildPermissionType.User, permission);
 
-    private static ApplicationCommandGuildPermissionProperties Channel(ulong id, bool permission = true)
-        => new(id, ApplicationCommandGuildPermissionType.Channel, permission);
+    private static ApplicationCommandGuildPermissionProperties Channel(ulong id, bool permission = true) =>
+        new(id, ApplicationCommandGuildPermissionType.Channel, permission);
 
     // Runs a refused call and proves it wrote nothing: the exception, no fact published, and (when the guild exists) no overwrite listed by the real client.
     private static async Task<TException> AssertRefusedAsync<TException>(FakeDiscord discord, SeededGuild guild, Action refused)
@@ -47,8 +47,18 @@ public sealed class SeedCommandPermissionsTests
         return exception;
     }
 
-    private static async Task<ApplicationCommand> CreateCommandAsync(FakeDiscord discord, RestClient rest, ulong guildId, string name = "greet")
-        => await rest.CreateGuildApplicationCommandAsync(discord.ApplicationId, guildId, new SlashCommandProperties(name, "d"), cancellationToken: Ct);
+    private static async Task<ApplicationCommand> CreateCommandAsync(
+        FakeDiscord discord,
+        RestClient rest,
+        ulong guildId,
+        string name = "greet"
+    ) =>
+        await rest.CreateGuildApplicationCommandAsync(
+            discord.ApplicationId,
+            guildId,
+            new SlashCommandProperties(name, "d"),
+            cancellationToken: Ct
+        );
 
     [Fact]
     [Parity(GetRoute)]
@@ -66,15 +76,37 @@ public sealed class SeedCommandPermissionsTests
         guild.SetCommandPermissions(command.Id, [User(alice, false), Role(mods), Channel(general.Id, false)]);
 
         Assert.Equal(recorded, discord.Recorded.Requests.Count);
-        var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct);
-        Assert.Equal((command.Id, discord.ApplicationId, guild.Id), (permissions.CommandId, permissions.ApplicationId, permissions.GuildId));
+        var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(
+            discord.ApplicationId,
+            guild.Id,
+            command.Id,
+            cancellationToken: Ct
+        );
+        Assert.Equal(
+            (command.Id, discord.ApplicationId, guild.Id),
+            (permissions.CommandId, permissions.ApplicationId, permissions.GuildId)
+        );
         Assert.Equal(3, permissions.Permissions.Count);
-        Assert.Equal((ApplicationCommandGuildPermissionType.User, false), (permissions.Permissions[alice].Type, permissions.Permissions[alice].Permission));
-        Assert.Equal((ApplicationCommandGuildPermissionType.Role, true), (permissions.Permissions[mods].Type, permissions.Permissions[mods].Permission));
-        Assert.Equal((ApplicationCommandGuildPermissionType.Channel, false), (permissions.Permissions[general.Id].Type, permissions.Permissions[general.Id].Permission));
+        Assert.Equal(
+            (ApplicationCommandGuildPermissionType.User, false),
+            (permissions.Permissions[alice].Type, permissions.Permissions[alice].Permission)
+        );
+        Assert.Equal(
+            (ApplicationCommandGuildPermissionType.Role, true),
+            (permissions.Permissions[mods].Type, permissions.Permissions[mods].Permission)
+        );
+        Assert.Equal(
+            (ApplicationCommandGuildPermissionType.Channel, false),
+            (permissions.Permissions[general.Id].Type, permissions.Permissions[general.Id].Permission)
+        );
 
         // The order of the list is the order of the response.
-        var order = discord.Recorded.Requests.Last().ResponseBody!.Value.GetProperty("permissions").EnumerateArray().Select(p => p.GetProperty("id").GetString()).ToArray();
+        var order = discord
+            .Recorded.Requests.Last()
+            .ResponseBody!.Value.GetProperty("permissions")
+            .EnumerateArray()
+            .Select(p => p.GetProperty("id").GetString())
+            .ToArray();
         Assert.Equal([alice.ToString(), mods.ToString(), general.Id.ToString()], order);
     }
 
@@ -90,9 +122,20 @@ public sealed class SeedCommandPermissionsTests
 
         guild.SetCommandPermissions(command.Id, [Role(guild.Id, false), Channel(guild.Id - 1)]);
 
-        var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct);
-        Assert.Equal((ApplicationCommandGuildPermissionType.Role, false), (permissions.Permissions[guild.Id].Type, permissions.Permissions[guild.Id].Permission));
-        Assert.Equal((ApplicationCommandGuildPermissionType.Channel, true), (permissions.Permissions[guild.Id - 1].Type, permissions.Permissions[guild.Id - 1].Permission));
+        var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(
+            discord.ApplicationId,
+            guild.Id,
+            command.Id,
+            cancellationToken: Ct
+        );
+        Assert.Equal(
+            (ApplicationCommandGuildPermissionType.Role, false),
+            (permissions.Permissions[guild.Id].Type, permissions.Permissions[guild.Id].Permission)
+        );
+        Assert.Equal(
+            (ApplicationCommandGuildPermissionType.Channel, true),
+            (permissions.Permissions[guild.Id - 1].Type, permissions.Permissions[guild.Id - 1].Permission)
+        );
         var all = await rest.GetApplicationCommandsGuildPermissionsAsync(discord.ApplicationId, guild.Id, cancellationToken: Ct);
         Assert.Equal(command.Id, Assert.Single(all).CommandId);
     }
@@ -104,13 +147,27 @@ public sealed class SeedCommandPermissionsTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
-        var global = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new SlashCommandProperties("greet", "d"), cancellationToken: Ct);
+        var global = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new SlashCommandProperties("greet", "d"),
+            cancellationToken: Ct
+        );
 
         guild.SetCommandPermissions(global.Id, [Role(guild.Id, false)]);
         guild.SetCommandPermissions(discord.ApplicationId, [Channel(guild.Id - 1, false)]);
 
-        var forGlobal = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, global.Id, cancellationToken: Ct);
-        var forApplication = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, discord.ApplicationId, cancellationToken: Ct);
+        var forGlobal = await rest.GetApplicationCommandGuildPermissionsAsync(
+            discord.ApplicationId,
+            guild.Id,
+            global.Id,
+            cancellationToken: Ct
+        );
+        var forApplication = await rest.GetApplicationCommandGuildPermissionsAsync(
+            discord.ApplicationId,
+            guild.Id,
+            discord.ApplicationId,
+            cancellationToken: Ct
+        );
         Assert.Equal(guild.Id, Assert.Single(forGlobal.Permissions).Key);
         Assert.Equal(guild.Id - 1, Assert.Single(forApplication.Permissions).Key);
     }
@@ -147,7 +204,12 @@ public sealed class SeedCommandPermissionsTests
 
         guild.SetCommandPermissions(command.Id, [User(bob, false)]);
 
-        var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct);
+        var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(
+            discord.ApplicationId,
+            guild.Id,
+            command.Id,
+            cancellationToken: Ct
+        );
         var only = Assert.Single(permissions.Permissions);
         Assert.Equal((bob, false), (only.Key, only.Value.Permission));
     }
@@ -167,7 +229,11 @@ public sealed class SeedCommandPermissionsTests
         guild.SetCommandPermissions(command.Id, []);
 
         Assert.Empty(await rest.GetApplicationCommandsGuildPermissionsAsync(discord.ApplicationId, guild.Id, cancellationToken: Ct));
-        Assert.Empty((await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct)).Permissions);
+        Assert.Empty(
+            (
+                await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct)
+            ).Permissions
+        );
     }
 
     [Fact]
@@ -188,7 +254,15 @@ public sealed class SeedCommandPermissionsTests
         guild.SetCommandPermissions(command.Id, []);
 
         var updates = Drain(subscription).OfType<CommandPermissionsUpdated>().ToList();
-        Assert.Equal([2, 2, 0], new[] { updates[0].Permissions.Permissions.Count, updates[1].Permissions.Permissions.Count, updates[2].Permissions.Permissions.Count });
+        Assert.Equal(
+            [2, 2, 0],
+            new[]
+            {
+                updates[0].Permissions.Permissions.Count,
+                updates[1].Permissions.Permissions.Count,
+                updates[2].Permissions.Permissions.Count,
+            }
+        );
         Assert.Equal(3, updates.Count);
     }
 
@@ -208,7 +282,12 @@ public sealed class SeedCommandPermissionsTests
         overwrite.Id = 999;
         list.Clear();
 
-        var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct);
+        var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(
+            discord.ApplicationId,
+            guild.Id,
+            command.Id,
+            cancellationToken: Ct
+        );
         var only = Assert.Single(permissions.Permissions);
         Assert.Equal((alice, true), (only.Key, only.Value.Permission));
     }
@@ -240,12 +319,26 @@ public sealed class SeedCommandPermissionsTests
 
         guild.SetCommandPermissions(discord.ApplicationId, users.Take(100).Select(id => User(id)));
         using var subscription = discord.State.SubscribeGateway();
-        var exception = Assert.Throws<ArgumentException>(() => guild.SetCommandPermissions(discord.ApplicationId, users.Select(id => User(id))));
+        var exception = Assert.Throws<ArgumentException>(() =>
+            guild.SetCommandPermissions(discord.ApplicationId, users.Select(id => User(id)))
+        );
 
         Assert.Equal("A command has at most 100 permission overwrites. (Parameter 'permissions')", exception.Message);
         Assert.Empty(Drain(subscription));
         using var rest = discord.CreateRestClient();
-        Assert.Equal(100, (await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, discord.ApplicationId, cancellationToken: Ct)).Permissions.Count);
+        Assert.Equal(
+            100,
+            (
+                await rest.GetApplicationCommandGuildPermissionsAsync(
+                    discord.ApplicationId,
+                    guild.Id,
+                    discord.ApplicationId,
+                    cancellationToken: Ct
+                )
+            )
+                .Permissions
+                .Count
+        );
     }
 
     [Fact]
@@ -283,14 +376,26 @@ public sealed class SeedCommandPermissionsTests
         Assert.Throws<ArgumentNullException>(() => guild.SetCommandPermissions(command.Id, null!));
         var nullElement = Assert.Throws<ArgumentException>(() => guild.SetCommandPermissions(command.Id, [Role(mods), null!]));
         Assert.StartsWith("The permission overwrites of a command cannot contain null.", nullElement.Message);
-        var undefined = Assert.Throws<ArgumentException>(
-            () => guild.SetCommandPermissions(command.Id, [new ApplicationCommandGuildPermissionProperties(mods, (ApplicationCommandGuildPermissionType)9, true)]));
+        var undefined = Assert.Throws<ArgumentException>(() =>
+            guild.SetCommandPermissions(
+                command.Id,
+                [new ApplicationCommandGuildPermissionProperties(mods, (ApplicationCommandGuildPermissionType)9, true)]
+            )
+        );
         Assert.StartsWith($"Permission overwrite {mods} has the undefined type 9: use Role, User or Channel.", undefined.Message);
         var duplicate = Assert.Throws<ArgumentException>(() => guild.SetCommandPermissions(command.Id, [Role(mods), Role(mods, false)]));
-        Assert.StartsWith($"Permission overwrite Role {mods} is given twice: a command has one overwrite per role, user or channel.", duplicate.Message);
+        Assert.StartsWith(
+            $"Permission overwrite Role {mods} is given twice: a command has one overwrite per role, user or channel.",
+            duplicate.Message
+        );
 
         Assert.Empty(Drain(subscription));
-        var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, command.Id, cancellationToken: Ct);
+        var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(
+            discord.ApplicationId,
+            guild.Id,
+            command.Id,
+            cancellationToken: Ct
+        );
         Assert.Equal(alice, Assert.Single(permissions.Permissions).Key);
     }
 
@@ -313,7 +418,13 @@ public sealed class SeedCommandPermissionsTests
 
         guild.SetCommandPermissions(discord.ApplicationId, [User(user, false), Channel(guild.Id - 1, true)]);
 
-        Assert.Equal(2, discord.State.GetCommandPermissions(StateCaller.Fixture, discord.ApplicationId, guild.Id, discord.ApplicationId).ValueOrThrow().Permissions.Count);
+        Assert.Equal(
+            2,
+            discord
+                .State.GetCommandPermissions(StateCaller.Fixture, discord.ApplicationId, guild.Id, discord.ApplicationId)
+                .ValueOrThrow()
+                .Permissions.Count
+        );
     }
 
     [Fact]
@@ -323,11 +434,14 @@ public sealed class SeedCommandPermissionsTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
 
-        var exception = await AssertRefusedAsync<InvalidOperationException>(discord, guild, () => guild.SetCommandPermissions(424242, [User(alice)]));
+        var exception = await AssertRefusedAsync<InvalidOperationException>(discord, guild, () =>
+            guild.SetCommandPermissions(424242, [User(alice)])
+        );
 
         Assert.Equal(
             $"Command 424242 is neither a command of guild {guild.Id}, nor a global command, nor the application ID ({discord.ApplicationId}).",
-            exception.Message);
+            exception.Message
+        );
     }
 
     [Fact]
@@ -357,7 +471,11 @@ public sealed class SeedCommandPermissionsTests
 
         await AssertRefusedAsync<InvalidOperationException>(discord, second, () => second.SetCommandPermissions(command.Id, [User(alice)]));
 
-        Assert.Empty((await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, first.Id, command.Id, cancellationToken: Ct)).Permissions);
+        Assert.Empty(
+            (
+                await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, first.Id, command.Id, cancellationToken: Ct)
+            ).Permissions
+        );
     }
 
     [Fact]
@@ -368,9 +486,14 @@ public sealed class SeedCommandPermissionsTests
         var second = discord.Seed.Guild("Second");
         var foreign = second.Role("mods");
 
-        var exception = await AssertRefusedAsync<InvalidOperationException>(discord, first, () => first.SetCommandPermissions(discord.ApplicationId, [Role(foreign)]));
+        var exception = await AssertRefusedAsync<InvalidOperationException>(discord, first, () =>
+            first.SetCommandPermissions(discord.ApplicationId, [Role(foreign)])
+        );
 
-        Assert.Equal($"Role {foreign} is not a role of guild {first.Id}: a role overwrite names one of its roles, or {first.Id} for @everyone.", exception.Message);
+        Assert.Equal(
+            $"Role {foreign} is not a role of guild {first.Id}: a role overwrite names one of its roles, or {first.Id} for @everyone.",
+            exception.Message
+        );
     }
 
     [Fact]
@@ -381,11 +504,14 @@ public sealed class SeedCommandPermissionsTests
         var second = discord.Seed.Guild("Second");
         var foreign = second.TextChannel("general");
 
-        var exception = await AssertRefusedAsync<InvalidOperationException>(discord, first, () => first.SetCommandPermissions(discord.ApplicationId, [Channel(foreign.Id)]));
+        var exception = await AssertRefusedAsync<InvalidOperationException>(discord, first, () =>
+            first.SetCommandPermissions(discord.ApplicationId, [Channel(foreign.Id)])
+        );
 
         Assert.Equal(
             $"Channel {foreign.Id} is not a channel of guild {first.Id}: a channel overwrite names one of its channels, or {first.Id - 1} for all channels.",
-            exception.Message);
+            exception.Message
+        );
     }
 
     [Fact]
@@ -394,7 +520,9 @@ public sealed class SeedCommandPermissionsTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
 
-        var exception = await AssertRefusedAsync<InvalidOperationException>(discord, guild, () => guild.SetCommandPermissions(discord.ApplicationId, [User(424242)]));
+        var exception = await AssertRefusedAsync<InvalidOperationException>(discord, guild, () =>
+            guild.SetCommandPermissions(discord.ApplicationId, [User(424242)])
+        );
 
         Assert.Equal("User 424242 does not exist in this fake.", exception.Message);
     }
@@ -409,7 +537,12 @@ public sealed class SeedCommandPermissionsTests
         guild.SetCommandPermissions(discord.ApplicationId, [User(stranger), User(discord.ApplicationId, false)]);
 
         using var rest = discord.CreateRestClient();
-        var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, discord.ApplicationId, cancellationToken: Ct);
+        var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(
+            discord.ApplicationId,
+            guild.Id,
+            discord.ApplicationId,
+            cancellationToken: Ct
+        );
         Assert.Equal(2, permissions.Permissions.Count);
     }
 
@@ -420,9 +553,15 @@ public sealed class SeedCommandPermissionsTests
         var guild = discord.Seed.Guild("Test");
         var mods = guild.Role("mods");
 
-        await AssertRefusedAsync<InvalidOperationException>(discord, guild, () => guild.SetCommandPermissions(discord.ApplicationId, [User(mods)]));
-        await AssertRefusedAsync<InvalidOperationException>(discord, guild, () => guild.SetCommandPermissions(discord.ApplicationId, [Channel(guild.Id)]));
-        await AssertRefusedAsync<InvalidOperationException>(discord, guild, () => guild.SetCommandPermissions(discord.ApplicationId, [Role(guild.Id - 1)]));
+        await AssertRefusedAsync<InvalidOperationException>(discord, guild, () =>
+            guild.SetCommandPermissions(discord.ApplicationId, [User(mods)])
+        );
+        await AssertRefusedAsync<InvalidOperationException>(discord, guild, () =>
+            guild.SetCommandPermissions(discord.ApplicationId, [Channel(guild.Id)])
+        );
+        await AssertRefusedAsync<InvalidOperationException>(discord, guild, () =>
+            guild.SetCommandPermissions(discord.ApplicationId, [Role(guild.Id - 1)])
+        );
     }
 
     [Fact]
@@ -432,10 +571,21 @@ public sealed class SeedCommandPermissionsTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
 
-        await AssertRefusedAsync<InvalidOperationException>(discord, guild, () => guild.SetCommandPermissions(discord.ApplicationId, [User(alice), Role(424242)]));
+        await AssertRefusedAsync<InvalidOperationException>(discord, guild, () =>
+            guild.SetCommandPermissions(discord.ApplicationId, [User(alice), Role(424242)])
+        );
 
         using var rest = discord.CreateRestClient();
-        Assert.Empty((await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, discord.ApplicationId, cancellationToken: Ct)).Permissions);
+        Assert.Empty(
+            (
+                await rest.GetApplicationCommandGuildPermissionsAsync(
+                    discord.ApplicationId,
+                    guild.Id,
+                    discord.ApplicationId,
+                    cancellationToken: Ct
+                )
+            ).Permissions
+        );
     }
 
     [Fact]
@@ -449,7 +599,19 @@ public sealed class SeedCommandPermissionsTests
         guild.SetCommandPermissions(discord.ApplicationId, [Channel(category.Id), Channel(voice.Id)]);
 
         using var rest = discord.CreateRestClient();
-        Assert.Equal(2, (await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, guild.Id, discord.ApplicationId, cancellationToken: Ct)).Permissions.Count);
+        Assert.Equal(
+            2,
+            (
+                await rest.GetApplicationCommandGuildPermissionsAsync(
+                    discord.ApplicationId,
+                    guild.Id,
+                    discord.ApplicationId,
+                    cancellationToken: Ct
+                )
+            )
+                .Permissions
+                .Count
+        );
     }
 
     [Fact]
@@ -474,11 +636,22 @@ public sealed class SeedCommandPermissionsTests
 
         elsewhere.SetCommandPermissions(discord.ApplicationId, [User(carol, false)]);
 
-        var refused = await Assert.ThrowsAsync<RestException>(
-            () => rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, elsewhere.Id, discord.ApplicationId, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetApplicationCommandGuildPermissionsAsync(
+                discord.ApplicationId,
+                elsewhere.Id,
+                discord.ApplicationId,
+                cancellationToken: Ct
+            )
+        );
         AssertError(refused, HttpStatusCode.Forbidden, 50001);
         elsewhere.Member(discord.ApplicationId);
-        var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, elsewhere.Id, discord.ApplicationId, cancellationToken: Ct);
+        var permissions = await rest.GetApplicationCommandGuildPermissionsAsync(
+            discord.ApplicationId,
+            elsewhere.Id,
+            discord.ApplicationId,
+            cancellationToken: Ct
+        );
         Assert.Equal(carol, Assert.Single(permissions.Permissions).Key);
     }
 
@@ -511,7 +684,8 @@ public sealed class SeedCommandPermissionsTests
         Assert.Equal((command.Id, discord.ApplicationId, guild.Id), (update.CommandId, update.ApplicationId, update.GuildId));
         Assert.Equal(
             [(moderators, ApplicationCommandGuildPermissionType.Role, false), (alice, ApplicationCommandGuildPermissionType.User, true)],
-            update.Permissions.Values.Select(p => (p.Id, p.Type, p.Permission)).OrderBy(p => p.Type));
+            update.Permissions.Values.Select(p => (p.Id, p.Type, p.Permission)).OrderBy(p => p.Type)
+        );
     }
 
     [Fact]
@@ -527,7 +701,12 @@ public sealed class SeedCommandPermissionsTests
 
         elsewhere.SetCommandPermissions(discord.ApplicationId, [User(carol, false)]);
 
-        var one = await rest.GetApplicationCommandGuildPermissionsAsync(discord.ApplicationId, elsewhere.Id, discord.ApplicationId, cancellationToken: Ct);
+        var one = await rest.GetApplicationCommandGuildPermissionsAsync(
+            discord.ApplicationId,
+            elsewhere.Id,
+            discord.ApplicationId,
+            cancellationToken: Ct
+        );
         var all = await rest.GetApplicationCommandsGuildPermissionsAsync(discord.ApplicationId, elsewhere.Id, cancellationToken: Ct);
         Assert.Equal(carol, Assert.Single(one.Permissions).Key);
         Assert.Equal(discord.ApplicationId, Assert.Single(all).CommandId);

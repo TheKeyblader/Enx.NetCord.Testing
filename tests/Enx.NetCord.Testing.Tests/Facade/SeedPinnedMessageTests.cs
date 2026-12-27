@@ -32,7 +32,10 @@ public sealed class SeedPinnedMessageTests
         Assert.Equal(faq, discord.State.FindChannel(general.Id)?.LastMessageId);
 
         await rest.UnpinMessageAsync(general.Id, rules, cancellationToken: Ct);
-        Assert.Equal([faq], (await rest.GetChannelPinsAsync(general.Id, cancellationToken: Ct).ToListAsync(Ct)).Select(pin => pin.Message.Id));
+        Assert.Equal(
+            [faq],
+            (await rest.GetChannelPinsAsync(general.Id, cancellationToken: Ct).ToListAsync(Ct)).Select(pin => pin.Message.Id)
+        );
 
         await rest.PinMessageAsync(general.Id, faq, cancellationToken: Ct);
         Assert.Single(await rest.GetChannelPinsAsync(general.Id, cancellationToken: Ct).ToListAsync(Ct));
@@ -128,7 +131,12 @@ public sealed class SeedPinnedMessageTests
         var fifth = general.Message("fifth", alice, options: Pinned);
 
         var all = await rest.GetChannelPinsAsync(general.Id, cancellationToken: Ct).ToListAsync(Ct);
-        var paged = await rest.GetChannelPinsAsync(general.Id, new PaginationProperties<DateTimeOffset> { BatchSize = 2 }, cancellationToken: Ct).ToListAsync(Ct);
+        var paged = await rest.GetChannelPinsAsync(
+                general.Id,
+                new PaginationProperties<DateTimeOffset> { BatchSize = 2 },
+                cancellationToken: Ct
+            )
+            .ToListAsync(Ct);
 
         Assert.Equal([fifth, fourth, viaRest, third, first], all.Select(pin => pin.Message.Id));
         Assert.Equal(all.Select(pin => pin.Message.Id), paged.Select(pin => pin.Message.Id));
@@ -192,8 +200,14 @@ public sealed class SeedPinnedMessageTests
         Assert.Equal(before + 1, after);
         Assert.IsType<MessageCreated>(Assert.Single(Drain(subscription)));
         using var rest = discord.CreateRestClient();
-        Assert.Equal(FakeDiscordState.MaxPinsPerChannel, (await rest.GetChannelPinsAsync(general.Id, cancellationToken: Ct).ToListAsync(Ct)).Count);
-        Assert.Equal(FakeDiscordState.MaxPinsPerChannel + 2, discord.State.ListMessages(StateCaller.Fixture, general.Id, 1000).Value.Length);
+        Assert.Equal(
+            FakeDiscordState.MaxPinsPerChannel,
+            (await rest.GetChannelPinsAsync(general.Id, cancellationToken: Ct).ToListAsync(Ct)).Count
+        );
+        Assert.Equal(
+            FakeDiscordState.MaxPinsPerChannel + 2,
+            discord.State.ListMessages(StateCaller.Fixture, general.Id, 1000).Value.Length
+        );
     }
 
     [Fact]

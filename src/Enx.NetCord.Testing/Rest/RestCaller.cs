@@ -27,9 +27,8 @@ internal readonly record struct RestCaller(RestCallerKind Kind, ulong UserId = 0
     /// <summary>Returns whether the caller satisfies at least one authentication alternative.</summary>
     /// <param name="security">The operation's alternatives.</param>
     /// <returns><see langword="true"/> when the request may proceed.</returns>
-    public bool Satisfies(RouteSecurity security)
-        => security.HasFlag(RouteSecurity.Anonymous)
-           || (Kind == RestCallerKind.Bot && security.HasFlag(RouteSecurity.Bot));
+    public bool Satisfies(RouteSecurity security) =>
+        security.HasFlag(RouteSecurity.Anonymous) || (Kind == RestCallerKind.Bot && security.HasFlag(RouteSecurity.Bot));
 }
 
 /// <summary>Maps an <c>Authorization</c> header value to a caller identity.</summary>
@@ -54,8 +53,9 @@ internal sealed class BotIdentityResolver(string rawToken, ulong botUserId) : IR
             return RestCaller.Anonymous;
         }
 
-        return authorization.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase)
-               && string.Equals(authorization[Scheme.Length..], rawToken, StringComparison.Ordinal)
+        return
+            authorization.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(authorization[Scheme.Length..], rawToken, StringComparison.Ordinal)
             ? new RestCaller(RestCallerKind.Bot, botUserId)
             : RestCaller.Unrecognized;
     }

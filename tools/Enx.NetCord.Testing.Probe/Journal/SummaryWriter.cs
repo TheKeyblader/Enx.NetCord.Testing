@@ -71,7 +71,9 @@ internal static partial class SummaryWriter
             builder.AppendLine($"- **Deviation**: {deviation}");
         }
 
-        builder.AppendLine($"- **Outcome**: {Str(end, "outcome") ?? "no run.end (the run was cut)"}{(Str(end, "reason") is { } reason ? " — " + reason : string.Empty)}");
+        builder.AppendLine(
+            $"- **Outcome**: {Str(end, "outcome") ?? "no run.end (the run was cut)"}{(Str(end, "reason") is { } reason ? " — " + reason : string.Empty)}"
+        );
         builder.AppendLine();
 
         AppendTable(builder, entries);
@@ -94,7 +96,9 @@ internal static partial class SummaryWriter
             var finish = entries.FirstOrDefault(e => Kind(e) == "step.end" && Str(e, "step") == step);
             if (expectations.Count == 0)
             {
-                builder.AppendLine($"| {step} | {Cell(Str(begin, "title"))} | — | {Cell(Str(finish, "reason"))} | {Str(finish, "verdict") ?? "interrupted"} |");
+                builder.AppendLine(
+                    $"| {step} | {Cell(Str(begin, "title"))} | — | {Cell(Str(finish, "reason"))} | {Str(finish, "verdict") ?? "interrupted"} |"
+                );
                 continue;
             }
 
@@ -107,7 +111,9 @@ internal static partial class SummaryWriter
                     verdict += $" (alternative \"{alternative}\")";
                 }
 
-                builder.AppendLine($"| {step} | {Cell(Str(begin, "title"))} | {Cell(Str(expectation, "expected_text"))} | {Cell(observed)} | {verdict} |");
+                builder.AppendLine(
+                    $"| {step} | {Cell(Str(begin, "title"))} | {Cell(Str(expectation, "expected_text"))} | {Cell(observed)} | {verdict} |"
+                );
             }
         }
 
@@ -126,14 +132,20 @@ internal static partial class SummaryWriter
         builder.AppendLine();
         foreach (var gap in gaps)
         {
-            var evidence = gap["evidence"] is JsonArray array && array.Count > 0 ? $" (evidence: seq {string.Join(", ", array.Select(n => n?.ToString()))})" : string.Empty;
+            var evidence =
+                gap["evidence"] is JsonArray array && array.Count > 0
+                    ? $" (evidence: seq {string.Join(", ", array.Select(n => n?.ToString()))})"
+                    : string.Empty;
             builder.AppendLine($"- **{Str(gap, "step")}** — {Str(gap, "verdict")}: {Str(gap, "reason") ?? "no reason recorded"}{evidence}");
             builder.AppendLine($"  - expected: {Str(gap, "expected_text") ?? "—"}");
             builder.AppendLine($"  - observed: {Str(gap, "observed_text") ?? "—"}");
         }
 
-        foreach (var step in entries.Where(e => Kind(e) == "step.end" && Str(e, "verdict") == "inconclusive"
-            && !gaps.Any(g => Str(g, "step") == Str(e, "step"))))
+        foreach (
+            var step in entries.Where(e =>
+                Kind(e) == "step.end" && Str(e, "verdict") == "inconclusive" && !gaps.Any(g => Str(g, "step") == Str(e, "step"))
+            )
+        )
         {
             builder.AppendLine($"- **{Str(step, "step")}** — inconclusive: {Str(step, "reason") ?? "no reason recorded"}");
         }
@@ -153,7 +165,9 @@ internal static partial class SummaryWriter
         builder.AppendLine();
         foreach (var observation in observations)
         {
-            builder.AppendLine($"- **{Str(observation, "step")}** {Str(observation, "name")}: `{observation["value"]?.ToJsonString() ?? "null"}`");
+            builder.AppendLine(
+                $"- **{Str(observation, "step")}** {Str(observation, "name")}: `{observation["value"]?.ToJsonString() ?? "null"}`"
+            );
         }
 
         builder.AppendLine();
@@ -165,7 +179,9 @@ internal static partial class SummaryWriter
         builder.AppendLine();
         foreach (var cleanup in entries.Where(e => Kind(e) == "cleanup"))
         {
-            builder.AppendLine($"- {Str(cleanup, "resource")}: {Str(cleanup, "outcome")}{(Str(cleanup, "manual") is { } manual ? " — to do by hand: " + manual : string.Empty)}");
+            builder.AppendLine(
+                $"- {Str(cleanup, "resource")}: {Str(cleanup, "outcome")}{(Str(cleanup, "manual") is { } manual ? " — to do by hand: " + manual : string.Empty)}"
+            );
         }
 
         foreach (var setup in entries.Where(e => Kind(e) == "setup" && Str(e, "outcome") == "failed"))
@@ -246,7 +262,8 @@ internal static partial class SummaryWriter
     private static IEnumerable<string> Array(JsonObject? entry, string name) =>
         entry?[name] is JsonArray array ? array.Select(n => n?.ToString() ?? string.Empty) : [];
 
-    private static string Cell(string? text) => (text ?? "—").Replace("|", "\\|", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal);
+    private static string Cell(string? text) =>
+        (text ?? "—").Replace("|", "\\|", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal);
 
     [GeneratedRegex(@"(?<![\d.])\d{17,20}(?![\d.])")]
     private static partial Regex LongNumber();

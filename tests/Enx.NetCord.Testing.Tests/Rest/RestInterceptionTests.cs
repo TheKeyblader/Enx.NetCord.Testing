@@ -233,7 +233,8 @@ public sealed class RestInterceptionTests
         Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
         Assert.Equal(
             "{\"message\":\"You are being rate limited.\",\"retry_after\":2,\"global\":false}",
-            await response.Content.ReadAsStringAsync(Ct));
+            await response.Content.ReadAsStringAsync(Ct)
+        );
         Assert.Equal("2", TestJson.Text(response, "Retry-After"));
         Assert.Equal("user", TestJson.Text(response, "X-RateLimit-Scope"));
         Assert.Equal("5", TestJson.Text(response, "X-RateLimit-Limit"));
@@ -299,11 +300,16 @@ public sealed class RestInterceptionTests
         Assert.Equal([null, null, RestEffectKind.Error, null], attempts.Select(a => a.Effect));
         Assert.Equal(
             [HttpStatusCode.BadRequest, HttpStatusCode.BadRequest, HttpStatusCode.BadGateway, HttpStatusCode.OK],
-            attempts.Select(a => a.StatusCode!.Value));
+            attempts.Select(a => a.StatusCode!.Value)
+        );
 
-        static Task<Stream> Post(global::NetCord.Rest.RestClient client, string json)
-            => client.SendRequestAsync(
-                HttpMethod.Post, new StringContent(json, Encoding.UTF8, "application/json"), $"/channels/{1UL}/messages", cancellationToken: Ct);
+        static Task<Stream> Post(global::NetCord.Rest.RestClient client, string json) =>
+            client.SendRequestAsync(
+                HttpMethod.Post,
+                new StringContent(json, Encoding.UTF8, "application/json"),
+                $"/channels/{1UL}/messages",
+                cancellationToken: Ct
+            );
     }
 
     [Fact]
@@ -315,8 +321,14 @@ public sealed class RestInterceptionTests
         using var client = harness.CreateClient();
         using var registration = harness.Rest.Intercept("POST /channels/{channel_id}/messages", RestEffect.Delay(TimeSpan.FromSeconds(3)));
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => client.SendRequestAsync(
-            HttpMethod.Post, new StringContent("{", Encoding.UTF8, "application/json"), $"/channels/{1UL}/messages", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            client.SendRequestAsync(
+                HttpMethod.Post,
+                new StringContent("{", Encoding.UTF8, "application/json"),
+                $"/channels/{1UL}/messages",
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal(50109, exception.Error!.Code);
         Assert.Equal(0, probe.TimerCount);
@@ -331,7 +343,8 @@ public sealed class RestInterceptionTests
             [],
             null,
             RestCaller.Anonymous,
-            FakeDiscordState.Create());
+            FakeDiscordState.Create()
+        );
 
         var exception = Assert.Throws<InvalidOperationException>(() => request.GetPayload<string>());
 
@@ -347,7 +360,8 @@ public sealed class RestInterceptionTests
             [],
             null,
             RestCaller.Anonymous,
-            FakeDiscordState.Create());
+            FakeDiscordState.Create()
+        );
 
         var withPayload = request.WithPayload("validated");
 

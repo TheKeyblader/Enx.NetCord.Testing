@@ -16,9 +16,13 @@ public sealed class InteractionResponseReplyStateTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>A third party replies with the ping, through the operation: it also takes <c>fail_if_not_exists: false</c>.</summary>
-    private static MessageSnapshot Reply(FakeDiscord discord, ulong channelId, ulong userId, ulong target, bool failIfNotExists = true)
-        => discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(
-            channelId, userId, "thanks", Reference: new MessageReferenceInput(target, null, failIfNotExists))).ValueOrThrow();
+    private static MessageSnapshot Reply(FakeDiscord discord, ulong channelId, ulong userId, ulong target, bool failIfNotExists = true) =>
+        discord
+            .State.CreateMessage(
+                StateCaller.Fixture,
+                new CreateMessageInput(channelId, userId, "thanks", Reference: new MessageReferenceInput(target, null, failIfNotExists))
+            )
+            .ValueOrThrow();
 
     [Fact]
     public async Task CreateMessage_ReplyToAResponse_RemembersItWhateverHappensNext()
@@ -33,11 +37,20 @@ public sealed class InteractionResponseReplyStateTests
         var toFollowup = Reply(discord, general.Id, alice, followup);
         var toReply = Reply(discord, general.Id, alice, toResponse.Id);
         var toOrdinary = Reply(discord, general.Id, alice, general.Message("question", discord.ApplicationId));
-        var forward = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(
-            general.Id, alice, string.Empty, Reference: new MessageReferenceInput(response, general.Id, true, FakeDiscordState.ForwardReferenceType)))
+        var forward = discord
+            .State.CreateMessage(
+                StateCaller.Fixture,
+                new CreateMessageInput(
+                    general.Id,
+                    alice,
+                    string.Empty,
+                    Reference: new MessageReferenceInput(response, general.Id, true, FakeDiscordState.ForwardReferenceType)
+                )
+            )
             .ValueOrThrow();
         discord.State.DeleteMessage(StateCaller.Fixture, general.Id, response).ValueOrThrow();
-        discord.State.EditMessage(StateCaller.Fixture, new EditMessageInput(general.Id, toResponse.Id, ChangeContent: true, Content: "edited"))
+        discord
+            .State.EditMessage(StateCaller.Fixture, new EditMessageInput(general.Id, toResponse.Id, ChangeContent: true, Content: "edited"))
             .ValueOrThrow();
 
         Assert.True(toResponse.RepliesToInteractionResponse);
@@ -67,8 +80,10 @@ public sealed class InteractionResponseReplyStateTests
             discord.State.DeleteMessage(StateCaller.Fixture, general.Id, response).ValueOrThrow();
         }
 
-        var refused = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(
-            general.Id, alice, "thanks", Reference: new MessageReferenceInput(response, null, true)));
+        var refused = discord.State.CreateMessage(
+            StateCaller.Fixture,
+            new CreateMessageInput(general.Id, alice, "thanks", Reference: new MessageReferenceInput(response, null, true))
+        );
         var sent = Reply(discord, general.Id, alice, response, failIfNotExists: false);
         using var rest = discord.CreateRestClient();
 

@@ -24,8 +24,8 @@ public sealed class VoiceStateStateTests
         var dm = discord.Seed.DMChannel(alice).Id;
         using var subscription = discord.State.SubscribeGateway();
 
-        StateFailure Join(ulong channelId, ulong userId, VoiceSelfFlags? flags)
-            => discord.State.JoinVoiceChannel(StateCaller.Fixture, channelId, userId, flags).Failure;
+        StateFailure Join(ulong channelId, ulong userId, VoiceSelfFlags? flags) =>
+            discord.State.JoinVoiceChannel(StateCaller.Fixture, channelId, userId, flags).Failure;
 
         Assert.Equal(new StateFailure(StateFailureKind.UnknownChannel, 42), Join(42, 43, null));
         Assert.Equal(new StateFailure(StateFailureKind.CannotExecuteOnChannelType, dm), Join(dm, 43, null));
@@ -49,8 +49,8 @@ public sealed class VoiceStateStateTests
         discord.State.JoinVoiceChannel(StateCaller.Fixture, other, alice, NoFlags).ValueOrThrow();
         using var subscription = discord.State.SubscribeGateway();
 
-        StateFailure Leave(ulong channelId, ulong userId)
-            => discord.State.LeaveVoiceChannel(StateCaller.Fixture, channelId, userId).Failure;
+        StateFailure Leave(ulong channelId, ulong userId) =>
+            discord.State.LeaveVoiceChannel(StateCaller.Fixture, channelId, userId).Failure;
 
         Assert.Equal(new StateFailure(StateFailureKind.UnknownChannel, 42), Leave(42, 43));
         Assert.Equal(new StateFailure(StateFailureKind.CannotExecuteOnChannelType, dm), Leave(dm, 43));
@@ -87,7 +87,9 @@ public sealed class VoiceStateStateTests
         var voice = guild.VoiceChannel("lounge").Id;
         var other = guild.VoiceChannel("other").Id;
         var alice = guild.Member("alice");
-        discord.State.SetVoiceState(StateCaller.Fixture, new SetVoiceStateInput(guild.Id, alice, voice, SelfMute: true, SelfDeaf: true, "own")).ValueOrThrow();
+        discord
+            .State.SetVoiceState(StateCaller.Fixture, new SetVoiceStateInput(guild.Id, alice, voice, SelfMute: true, SelfDeaf: true, "own"))
+            .ValueOrThrow();
         using var subscription = discord.State.SubscribeGateway();
 
         var changed = discord.State.JoinVoiceChannel(StateCaller.Fixture, other, alice, withFlags ? NoFlags : null);

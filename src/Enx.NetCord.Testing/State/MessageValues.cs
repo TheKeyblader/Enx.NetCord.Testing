@@ -29,16 +29,11 @@ internal sealed record EmbedValue(
     EmbedMediaValue? Image,
     EmbedMediaValue? Thumbnail,
     EmbedAuthorValue? Author,
-    ImmutableArray<EmbedFieldValue> Fields);
+    ImmutableArray<EmbedFieldValue> Fields
+);
 
 /// <summary>An attachment of a message. Only the metadata is kept: the fake serves no file.</summary>
-internal sealed record AttachmentValue(
-    ulong Id,
-    string FileName,
-    long Size,
-    string? ContentType,
-    string? Title,
-    string? Description);
+internal sealed record AttachmentValue(ulong Id, string FileName, long Size, string? ContentType, string? Title, string? Description);
 
 /// <summary>An uploaded file, before the state gives it an ID.</summary>
 internal sealed record NewAttachment(
@@ -46,7 +41,8 @@ internal sealed record NewAttachment(
     long Size,
     string? ContentType = null,
     string? Title = null,
-    string? Description = null);
+    string? Description = null
+);
 
 /// <summary>The <c>allowed_mentions</c> of a request. An absent object (<see langword="null"/> where it is used) allows everything.</summary>
 internal sealed record AllowedMentionsValue(
@@ -55,7 +51,8 @@ internal sealed record AllowedMentionsValue(
     bool ParseEveryone,
     ImmutableArray<ulong> Users,
     ImmutableArray<ulong> Roles,
-    bool RepliedUser);
+    bool RepliedUser
+);
 
 /// <summary>
 /// The <c>message_reference</c> of a reply (<see cref="Type"/> <c>0</c>) or of a forward (<c>1</c>, <see cref="FakeDiscordState.ForwardReferenceType"/>), as sent.
@@ -97,7 +94,8 @@ internal sealed record ForwardedMessageValue(
     ImmutableArray<UserSnapshot> MentionedUsers,
     ImmutableArray<ulong> MentionRoleIds,
     JsonElement Components,
-    ulong SourceChannelId);
+    ulong SourceChannelId
+);
 
 /// <summary>The emoji of a poll answer, as sent: a custom emoji by <see cref="Id"/> or a default one by <see cref="Name"/>. Neither is checked against an emoji table.</summary>
 internal sealed record PollEmojiValue(ulong? Id, string? Name, bool Animated);
@@ -114,7 +112,8 @@ internal sealed record PollInput(
     IReadOnlyList<PollAnswerInput> Answers,
     int DurationHours,
     bool AllowMultiselect,
-    int LayoutType);
+    int LayoutType
+);
 
 /// <summary>An answer of a stored poll; <see cref="AnswerId"/> starts at 1 and goes up sequentially.</summary>
 internal sealed record PollAnswerValue(int AnswerId, string? Text, PollEmojiValue? Emoji);
@@ -128,4 +127,5 @@ internal sealed record PollValue(
     ImmutableArray<PollAnswerValue> Answers,
     DateTimeOffset Expiry,
     bool AllowMultiselect,
-    int LayoutType);
+    int LayoutType
+);

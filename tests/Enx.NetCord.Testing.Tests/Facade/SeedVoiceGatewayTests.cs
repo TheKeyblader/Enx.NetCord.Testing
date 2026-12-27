@@ -49,7 +49,8 @@ public sealed class SeedVoiceGatewayTests
                 $"voice {alice} {afk.Id} self-deaf deaf",
                 $"voice {alice} - self-deaf deaf",
             ],
-            events);
+            events
+        );
     }
 
     [Fact, Parity("VOICE_STATE_UPDATE")]
@@ -76,8 +77,8 @@ public sealed class SeedVoiceGatewayTests
         await discord.Gateway.FlushAsync(Ct);
         Assert.Equal([(bob, (ulong?)lounge.Id)], Cached());
 
-        IEnumerable<(ulong, ulong?)> Cached()
-            => client.Cache.Guilds[guild.Id].VoiceStates.Values.Select(state => (state.UserId, state.ChannelId)).Order();
+        IEnumerable<(ulong, ulong?)> Cached() =>
+            client.Cache.Guilds[guild.Id].VoiceStates.Values.Select(state => (state.UserId, state.ChannelId)).Order();
     }
 
     [Fact, Parity("VOICE_STATE_UPDATE"), Parity("PATCH /guilds/{guild_id}/members/{user_id}")]
@@ -91,7 +92,9 @@ public sealed class SeedVoiceGatewayTests
         using var client = await StartAsync(discord);
         var events = Observe(client);
 
-        await Assert.ThrowsAsync<RestException>(() => client.Rest.ModifyGuildUserAsync(guild.Id, alice, o => o.Muted = true, cancellationToken: Ct));
+        await Assert.ThrowsAsync<RestException>(() =>
+            client.Rest.ModifyGuildUserAsync(guild.Id, alice, o => o.Muted = true, cancellationToken: Ct)
+        );
         lounge.Join(alice);
         await client.Rest.ModifyGuildUserAsync(
             guild.Id,
@@ -101,13 +104,15 @@ public sealed class SeedVoiceGatewayTests
                 o.Muted = true;
                 o.ChannelId = afk.Id;
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         afk.Leave(alice);
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal(
             [$"voice {alice} {lounge.Id}", $"member {alice} mute", $"voice {alice} {afk.Id} mute", $"voice {alice} - mute"],
-            events);
+            events
+        );
     }
 
     [Fact, Parity("GUILD_CREATE")]
@@ -268,12 +273,14 @@ public sealed class SeedVoiceGatewayTests
     private static ConcurrentQueue<string> Observe(GatewayClient client)
     {
         var events = new ConcurrentQueue<string>();
-        client.VoiceStateUpdate += state => Note(
-            $"voice {state.UserId} {state.ChannelId?.ToString() ?? "-"}",
-            (state.IsSelfMuted, "self-mute"),
-            (state.IsSelfDeafened, "self-deaf"),
-            (state.IsMuted, "mute"),
-            (state.IsDeafened, "deaf"));
+        client.VoiceStateUpdate += state =>
+            Note(
+                $"voice {state.UserId} {state.ChannelId?.ToString() ?? "-"}",
+                (state.IsSelfMuted, "self-mute"),
+                (state.IsSelfDeafened, "self-deaf"),
+                (state.IsMuted, "mute"),
+                (state.IsDeafened, "deaf")
+            );
         client.GuildUserUpdate += user => Note($"member {user.Id}", (user.Muted, "mute"), (user.Deafened, "deaf"));
         return events;
 

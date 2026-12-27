@@ -193,30 +193,48 @@ internal static class KnownContexts
 
     // TContext is exactly the type the constructor builds (checked by the caller), so the cast through object always succeeds.
     private static ServiceRegistration Gateway<TInteraction, TContext>(
-        ApplicationCommandService<TContext> service, Func<TInteraction, GatewayClient, object> create)
+        ApplicationCommandService<TContext> service,
+        Func<TInteraction, GatewayClient, object> create
+    )
         where TInteraction : ApplicationCommandInteraction
-        where TContext : IApplicationCommandContext
-        => ServiceRegistration.ForApplicationCommands<TInteraction, TContext>(
-            service, InteractionTransport.Gateway, (interaction, clients, _) => (TContext)create(interaction, clients.Gateway));
+        where TContext : IApplicationCommandContext =>
+        ServiceRegistration.ForApplicationCommands<TInteraction, TContext>(
+            service,
+            InteractionTransport.Gateway,
+            (interaction, clients, _) => (TContext)create(interaction, clients.Gateway)
+        );
 
     private static ServiceRegistration Http<TInteraction, TContext>(
-        ApplicationCommandService<TContext> service, Func<TInteraction, RestClient, object> create)
+        ApplicationCommandService<TContext> service,
+        Func<TInteraction, RestClient, object> create
+    )
         where TInteraction : ApplicationCommandInteraction
-        where TContext : IApplicationCommandContext
-        => ServiceRegistration.ForApplicationCommands<TInteraction, TContext>(
-            service, InteractionTransport.Http, (interaction, clients, _) => (TContext)create(interaction, clients.Rest));
+        where TContext : IApplicationCommandContext =>
+        ServiceRegistration.ForApplicationCommands<TInteraction, TContext>(service, InteractionTransport.Http, (interaction, clients, _) =>
+            (TContext)create(interaction, clients.Rest)
+        );
 
     private static ServiceRegistration Gateway<TInteraction, TContext>(
-        ComponentInteractionService<TContext> service, Func<TInteraction, GatewayClient, object> create)
+        ComponentInteractionService<TContext> service,
+        Func<TInteraction, GatewayClient, object> create
+    )
         where TInteraction : ComponentInteraction
-        where TContext : IComponentInteractionContext
-        => ServiceRegistration.ForComponentInteractions<TInteraction, TContext>(
-            service, InteractionTransport.Gateway, (interaction, clients, _) => (TContext)create(interaction, clients.Gateway));
+        where TContext : IComponentInteractionContext =>
+        ServiceRegistration.ForComponentInteractions<TInteraction, TContext>(
+            service,
+            InteractionTransport.Gateway,
+            (interaction, clients, _) => (TContext)create(interaction, clients.Gateway)
+        );
 
     private static ServiceRegistration Http<TInteraction, TContext>(
-        ComponentInteractionService<TContext> service, Func<TInteraction, RestClient, object> create)
+        ComponentInteractionService<TContext> service,
+        Func<TInteraction, RestClient, object> create
+    )
         where TInteraction : ComponentInteraction
-        where TContext : IComponentInteractionContext
-        => ServiceRegistration.ForComponentInteractions<TInteraction, TContext>(
-            service, InteractionTransport.Http, (interaction, clients, _) => (TContext)create(interaction, clients.Rest));
+        where TContext : IComponentInteractionContext =>
+        ServiceRegistration.ForComponentInteractions<TInteraction, TContext>(
+            service,
+            InteractionTransport.Http,
+            (interaction, clients, _) => (TContext)create(interaction, clients.Rest)
+        );
 }

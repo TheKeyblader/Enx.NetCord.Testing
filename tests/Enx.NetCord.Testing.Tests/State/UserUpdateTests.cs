@@ -25,7 +25,9 @@ public sealed class UserUpdateTests
         var user = state.CreateUser(new CreateUserInput("alice"));
         using var subscription = state.SubscribeGateway();
 
-        var updated = state.UpdateUser(new UpdateUserInput(user.Id, "alicia", ChangeAvatar: true, AvatarHash: "h", ChangeBanner: true, BannerHash: "b")).Value;
+        var updated = state
+            .UpdateUser(new UpdateUserInput(user.Id, "alicia", ChangeAvatar: true, AvatarHash: "h", ChangeBanner: true, BannerHash: "b"))
+            .Value;
 
         Assert.Equal(("alicia", "h", "b"), (updated.Username, updated.AvatarHash, updated.BannerHash));
         Assert.Equal(updated, state.FindUser(user.Id));

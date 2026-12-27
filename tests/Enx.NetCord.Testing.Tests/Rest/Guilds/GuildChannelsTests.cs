@@ -102,8 +102,14 @@ public sealed class GuildChannelsTests
 
         var created = await rest.CreateGuildChannelAsync(
             guild.Id,
-            new GuildChannelProperties("general", ChannelType.TextGuildChannel) { Topic = "Hello", Slowmode = 10, Nsfw = true },
-            cancellationToken: Ct);
+            new GuildChannelProperties("general", ChannelType.TextGuildChannel)
+            {
+                Topic = "Hello",
+                Slowmode = 10,
+                Nsfw = true,
+            },
+            cancellationToken: Ct
+        );
 
         var text = Assert.IsType<TextGuildChannel>(created);
         Assert.Equal((guild.Id, "general", "Hello", 10, true), (text.GuildId, text.Name, text.Topic, text.Slowmode, text.Nsfw));
@@ -158,10 +164,14 @@ public sealed class GuildChannelsTests
                 Position = 3,
                 Topic = "ignored: a voice channel has no topic",
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var voice = Assert.IsType<VoiceGuildChannel>(created);
-        Assert.Equal((96000, 5, "rotterdam", lobby.Id, 3), (voice.Bitrate, voice.UserLimit, voice.RtcRegion, voice.ParentId, voice.Position));
+        Assert.Equal(
+            (96000, 5, "rotterdam", lobby.Id, 3),
+            (voice.Bitrate, voice.UserLimit, voice.RtcRegion, voice.ParentId, voice.Position)
+        );
         Assert.Equal(VideoQualityMode.Full, voice.VideoQualityMode);
         Assert.Null(discord.State.FindChannel(voice.Id)!.Topic);
     }
@@ -174,10 +184,26 @@ public sealed class GuildChannelsTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var text = await rest.CreateGuildChannelAsync(guild.Id, new GuildChannelProperties("t", ChannelType.TextGuildChannel), cancellationToken: Ct);
-        var voice = await rest.CreateGuildChannelAsync(guild.Id, new GuildChannelProperties("v", ChannelType.VoiceGuildChannel), cancellationToken: Ct);
-        var secondText = await rest.CreateGuildChannelAsync(guild.Id, new GuildChannelProperties("t2", ChannelType.TextGuildChannel), cancellationToken: Ct);
-        var category = await rest.CreateGuildChannelAsync(guild.Id, new GuildChannelProperties("c", ChannelType.CategoryChannel), cancellationToken: Ct);
+        var text = await rest.CreateGuildChannelAsync(
+            guild.Id,
+            new GuildChannelProperties("t", ChannelType.TextGuildChannel),
+            cancellationToken: Ct
+        );
+        var voice = await rest.CreateGuildChannelAsync(
+            guild.Id,
+            new GuildChannelProperties("v", ChannelType.VoiceGuildChannel),
+            cancellationToken: Ct
+        );
+        var secondText = await rest.CreateGuildChannelAsync(
+            guild.Id,
+            new GuildChannelProperties("t2", ChannelType.TextGuildChannel),
+            cancellationToken: Ct
+        );
+        var category = await rest.CreateGuildChannelAsync(
+            guild.Id,
+            new GuildChannelProperties("c", ChannelType.CategoryChannel),
+            cancellationToken: Ct
+        );
 
         Assert.Equal((0, 0, 1, 0), (text.Position, voice.Position, secondText.Position, category.Position));
     }
@@ -200,7 +226,8 @@ public sealed class GuildChannelsTests
                 DefaultSortOrder = SortOrderType.CreationDate,
                 DefaultForumLayout = ForumLayoutType.GalleryView,
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var forum = Assert.IsType<ForumGuildChannel>(created);
         Assert.Equal(("Guidelines", 30), (forum.Topic, forum.DefaultThreadSlowmode));
@@ -219,7 +246,8 @@ public sealed class GuildChannelsTests
         var created = await rest.CreateGuildChannelAsync(
             guild.Id,
             new GuildChannelProperties("news", ChannelType.AnnouncementGuildChannel) { Slowmode = 30 },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(0, Assert.IsType<AnnouncementGuildChannel>(created).Slowmode);
     }
@@ -236,7 +264,8 @@ public sealed class GuildChannelsTests
         var created = await rest.CreateGuildChannelAsync(
             guild.Id,
             new GuildChannelProperties("general", ChannelType.TextGuildChannel) { ParentId = lobby.Id },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(lobby.Id, Assert.IsType<TextGuildChannel>(created).ParentId);
     }
@@ -259,11 +288,25 @@ public sealed class GuildChannelsTests
         using var rest = discord.CreateRestClient();
         var before = discord.State.ListGuildChannels(StateCaller.Fixture, guild.Id).Value.Length;
 
-        var unknown = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("x", ChannelType.TextGuildChannel) { ParentId = 424242 }, cancellationToken: Ct));
-        var notCategory = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("x", ChannelType.TextGuildChannel) { ParentId = rules.Id }, cancellationToken: Ct));
-        var otherGuild = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("x", ChannelType.TextGuildChannel) { ParentId = otherCategory.Id }, cancellationToken: Ct));
-        var categoryInCategory = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("x", ChannelType.CategoryChannel) { ParentId = lobby.Id }, cancellationToken: Ct));
-        var full = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("x", ChannelType.TextGuildChannel) { ParentId = lobby.Id }, cancellationToken: Ct));
+        var unknown = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(guild.Id, new("x", ChannelType.TextGuildChannel) { ParentId = 424242 }, cancellationToken: Ct)
+        );
+        var notCategory = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(guild.Id, new("x", ChannelType.TextGuildChannel) { ParentId = rules.Id }, cancellationToken: Ct)
+        );
+        var otherGuild = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(
+                guild.Id,
+                new("x", ChannelType.TextGuildChannel) { ParentId = otherCategory.Id },
+                cancellationToken: Ct
+            )
+        );
+        var categoryInCategory = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(guild.Id, new("x", ChannelType.CategoryChannel) { ParentId = lobby.Id }, cancellationToken: Ct)
+        );
+        var full = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(guild.Id, new("x", ChannelType.TextGuildChannel) { ParentId = lobby.Id }, cancellationToken: Ct)
+        );
 
         Assert.Equal("CHANNEL_PARENT_INVALID", Assert.Single(FieldErrors(unknown, "parent_id")).Code);
         Assert.Equal("CHANNEL_PARENT_INVALID_TYPE", Assert.Single(FieldErrors(notCategory, "parent_id")).Code);
@@ -291,8 +334,13 @@ public sealed class GuildChannelsTests
         Assert.Equal(FakeDiscordState.MaxChannelsPerGuild, discord.State.ListGuildChannels(StateCaller.Fixture, guild.Id).Value.Length);
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.CreateGuildChannelAsync(guild.Id, new GuildChannelProperties("one-too-many", ChannelType.TextGuildChannel), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(
+                guild.Id,
+                new GuildChannelProperties("one-too-many", ChannelType.TextGuildChannel),
+                cancellationToken: Ct
+            )
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 30013);
         Assert.Equal("Maximum number of guild channels reached (500)", exception.Error!.Message);
@@ -309,10 +357,22 @@ public sealed class GuildChannelsTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var bitrate = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("v", ChannelType.VoiceGuildChannel) { Bitrate = 96001 }, cancellationToken: Ct));
-        var stageBitrate = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("s", ChannelType.StageGuildChannel) { Bitrate = 64001 }, cancellationToken: Ct));
-        var voiceLimit = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("v", ChannelType.VoiceGuildChannel) { UserLimit = 100 }, cancellationToken: Ct));
-        var topic = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("t", ChannelType.TextGuildChannel) { Topic = new string('t', 1025) }, cancellationToken: Ct));
+        var bitrate = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(guild.Id, new("v", ChannelType.VoiceGuildChannel) { Bitrate = 96001 }, cancellationToken: Ct)
+        );
+        var stageBitrate = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(guild.Id, new("s", ChannelType.StageGuildChannel) { Bitrate = 64001 }, cancellationToken: Ct)
+        );
+        var voiceLimit = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(guild.Id, new("v", ChannelType.VoiceGuildChannel) { UserLimit = 100 }, cancellationToken: Ct)
+        );
+        var topic = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(
+                guild.Id,
+                new("t", ChannelType.TextGuildChannel) { Topic = new string('t', 1025) },
+                cancellationToken: Ct
+            )
+        );
 
         AssertError(bitrate, HttpStatusCode.BadRequest, 30052);
         AssertError(stageBitrate, HttpStatusCode.BadRequest, 30052);
@@ -321,8 +381,18 @@ public sealed class GuildChannelsTests
         Assert.Empty(await rest.GetGuildChannelsAsync(guild.Id, cancellationToken: Ct));
 
         // The forum topic goes up to 4096; a 5000-character one is refused by the structural validator (the spec's widest bound).
-        await rest.CreateGuildChannelAsync(guild.Id, new("f", ChannelType.ForumGuildChannel) { Topic = new string('t', 4096) }, cancellationToken: Ct);
-        var forumTopic = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("f2", ChannelType.ForumGuildChannel) { Topic = new string('t', 4097) }, cancellationToken: Ct));
+        await rest.CreateGuildChannelAsync(
+            guild.Id,
+            new("f", ChannelType.ForumGuildChannel) { Topic = new string('t', 4096) },
+            cancellationToken: Ct
+        );
+        var forumTopic = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(
+                guild.Id,
+                new("f2", ChannelType.ForumGuildChannel) { Topic = new string('t', 4097) },
+                cancellationToken: Ct
+            )
+        );
         Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(forumTopic, "topic")).Code);
     }
 
@@ -335,9 +405,15 @@ public sealed class GuildChannelsTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var empty = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("", ChannelType.TextGuildChannel), cancellationToken: Ct));
-        var tooLong = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new(new string('n', 101), ChannelType.TextGuildChannel), cancellationToken: Ct));
-        var outside = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("x", (ChannelType)99), cancellationToken: Ct));
+        var empty = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(guild.Id, new("", ChannelType.TextGuildChannel), cancellationToken: Ct)
+        );
+        var tooLong = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(guild.Id, new(new string('n', 101), ChannelType.TextGuildChannel), cancellationToken: Ct)
+        );
+        var outside = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(guild.Id, new("x", (ChannelType)99), cancellationToken: Ct)
+        );
 
         // An empty name has the two codes observed for the update of a channel (UR-004 § 5); at creation it is an extrapolation (E12, to confirm: UR-010).
         Assert.Equal(["BASE_TYPE_BAD_LENGTH", "CHANNEL_NAME_INVALID"], FieldErrors(empty, "name").Select(error => error.Code));
@@ -361,7 +437,9 @@ public sealed class GuildChannelsTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("x", type), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(guild.Id, new("x", type), cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 50024), (exception.StatusCode, exception.Error!.Code));
         Assert.False(discord.Recorded.Requests[^1].ResponseBody!.Value.TryGetProperty("errors", out _));
@@ -376,13 +454,17 @@ public sealed class GuildChannelsTests
     [InlineData(ChannelType.AnnouncementGuildThread)]
     [InlineData(ChannelType.PublicGuildThread)]
     [InlineData(ChannelType.PrivateGuildThread)]
-    public async Task CreateGuildChannelAsync_TypeOfTheEnumerationOutsideTheList_Returns50035BaseTypeChoicesWithTheTenValues(ChannelType type)
+    public async Task CreateGuildChannelAsync_TypeOfTheEnumerationOutsideTheList_Returns50035BaseTypeChoicesWithTheTenValues(
+        ChannelType type
+    )
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("x", type), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(guild.Id, new("x", type), cancellationToken: Ct)
+        );
 
         var error = Assert.Single(FieldErrors(exception, "type"));
         Assert.Equal(("BASE_TYPE_CHOICES", "Value must be one of (0, 2, 4, 5, 6, 13, 14, 15, 16, 21)."), (error.Code, error.Message));
@@ -401,8 +483,9 @@ public sealed class GuildChannelsTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json(body), $"/guilds/{guild.Id}/channels", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, Json(body), $"/guilds/{guild.Id}/channels", cancellationToken: Ct)
+        );
 
         var error = Assert.Single(FieldErrors(exception, "type"));
         Assert.Equal((code, message), (error.Code, error.Message));
@@ -418,10 +501,22 @@ public sealed class GuildChannelsTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        await rest.SendRequestAsync(HttpMethod.Post, Json("""{"name":"a","type":"+0"}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct);
-        await rest.SendRequestAsync(HttpMethod.Post, Json("""{"name":"b","type":" 2"}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct);
+        await rest.SendRequestAsync(
+            HttpMethod.Post,
+            Json("""{"name":"a","type":"+0"}"""),
+            $"/guilds/{guild.Id}/channels",
+            cancellationToken: Ct
+        );
+        await rest.SendRequestAsync(
+            HttpMethod.Post,
+            Json("""{"name":"b","type":" 2"}"""),
+            $"/guilds/{guild.Id}/channels",
+            cancellationToken: Ct
+        );
 
-        var channels = (await rest.GetGuildChannelsAsync(guild.Id, cancellationToken: Ct)).OrderBy(channel => channel.Name, StringComparer.Ordinal).ToList();
+        var channels = (await rest.GetGuildChannelsAsync(guild.Id, cancellationToken: Ct))
+            .OrderBy(channel => channel.Name, StringComparer.Ordinal)
+            .ToList();
         Assert.IsType<TextGuildChannel>(channels[0]);
         Assert.IsType<VoiceGuildChannel>(channels[1]);
     }
@@ -436,8 +531,9 @@ public sealed class GuildChannelsTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json("""{"name":"","type":1}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, Json("""{"name":"","type":1}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct)
+        );
 
         Assert.Equal(["BASE_TYPE_BAD_LENGTH", "CHANNEL_NAME_INVALID"], FieldErrors(exception, "name").Select(error => error.Code));
         Assert.Equal("BASE_TYPE_CHOICES", Assert.Single(FieldErrors(exception, "type")).Code);
@@ -453,8 +549,14 @@ public sealed class GuildChannelsTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json("""{"name":"","rate_limit_per_user":"x"}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
+                HttpMethod.Post,
+                Json("""{"name":"","rate_limit_per_user":"x"}"""),
+                $"/guilds/{guild.Id}/channels",
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "rate_limit_per_user")).Code);
         Assert.False(Channels.ChannelsTestSupport.HasFieldError(exception, "name"));
@@ -469,8 +571,9 @@ public sealed class GuildChannelsTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json("""{"name":"","type":99}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, Json("""{"name":"","type":99}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct)
+        );
 
         Assert.Equal("ENUM_TYPE_COERCE", Assert.Single(FieldErrors(exception, "type")).Code);
         Assert.False(Channels.ChannelsTestSupport.HasFieldError(exception, "name"));
@@ -501,8 +604,9 @@ public sealed class GuildChannelsTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json("""{"name":"","type":14}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, Json("""{"name":"","type":14}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct)
+        );
 
         Assert.Equal(["BASE_TYPE_BAD_LENGTH", "CHANNEL_NAME_INVALID"], FieldErrors(exception, "name").Select(error => error.Code));
         Assert.False(Channels.ChannelsTestSupport.HasFieldError(exception, "type"));
@@ -518,10 +622,17 @@ public sealed class GuildChannelsTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var missing = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json("""{"type":0}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct));
-        var wrongTypes = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json("""{"name":"x","nsfw":"yes","position":-1,"user_limit":"many"}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct));
+        var missing = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, Json("""{"type":0}"""), $"/guilds/{guild.Id}/channels", cancellationToken: Ct)
+        );
+        var wrongTypes = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
+                HttpMethod.Post,
+                Json("""{"name":"x","nsfw":"yes","position":-1,"user_limit":"many"}"""),
+                $"/guilds/{guild.Id}/channels",
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal("BASE_TYPE_REQUIRED", Assert.Single(FieldErrors(missing, "name")).Code);
         Assert.Equal("BOOLEAN_TYPE_CONVERT", Assert.Single(FieldErrors(wrongTypes, "nsfw")).Code);
@@ -542,8 +653,12 @@ public sealed class GuildChannelsTests
         var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
         using var rest = discord.CreateRestClient();
 
-        var unknown = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(424242, new("x", ChannelType.TextGuildChannel), cancellationToken: Ct));
-        var denied = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(elsewhere.Id, new("x", ChannelType.TextGuildChannel), cancellationToken: Ct));
+        var unknown = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(424242, new("x", ChannelType.TextGuildChannel), cancellationToken: Ct)
+        );
+        var denied = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(elsewhere.Id, new("x", ChannelType.TextGuildChannel), cancellationToken: Ct)
+        );
 
         AssertError(unknown, HttpStatusCode.NotFound, 10004);
         AssertError(denied, HttpStatusCode.Forbidden, 50001);
@@ -558,15 +673,23 @@ public sealed class GuildChannelsTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("x", ChannelType.TextGuildChannel) { ParentId = 424242 }, cancellationToken: Ct));
-        await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildChannelAsync(guild.Id, new("v", ChannelType.VoiceGuildChannel) { Bitrate = 96001 }, cancellationToken: Ct));
+        await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(guild.Id, new("x", ChannelType.TextGuildChannel) { ParentId = 424242 }, cancellationToken: Ct)
+        );
+        await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(guild.Id, new("v", ChannelType.VoiceGuildChannel) { Bitrate = 96001 }, cancellationToken: Ct)
+        );
         var created = await rest.CreateGuildChannelAsync(guild.Id, new("ok", ChannelType.TextGuildChannel), cancellationToken: Ct);
         var fresh = FakeDiscord.Create();
         await using (fresh)
         {
             var other = fresh.Seed.Guild("Test");
             using var otherRest = fresh.CreateRestClient();
-            var expected = await otherRest.CreateGuildChannelAsync(other.Id, new("ok", ChannelType.TextGuildChannel), cancellationToken: Ct);
+            var expected = await otherRest.CreateGuildChannelAsync(
+                other.Id,
+                new("ok", ChannelType.TextGuildChannel),
+                cancellationToken: Ct
+            );
 
             Assert.Equal(expected.Id, created.Id);
         }

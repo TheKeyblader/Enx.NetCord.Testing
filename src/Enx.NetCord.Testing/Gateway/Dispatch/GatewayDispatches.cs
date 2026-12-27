@@ -29,8 +29,11 @@ internal static class GatewayDispatches
 
             // The bot leaves or is removed: GUILD_DELETE, then its own GUILD_MEMBER_REMOVE (user.mdx, « Leave Guild »; UR-025). Both pass the
             // membership filter, since the bot was a member before the fact; nothing of the guild passes afterwards.
-            MemberRemoved removed when removed.Member.UserId == botId
-                => [GuildDispatches.GuildDeleteOf(removed.Member.GuildId), MemberDispatches.RemoveOf(removed)],
+            MemberRemoved removed when removed.Member.UserId == botId =>
+            [
+                GuildDispatches.GuildDeleteOf(removed.Member.GuildId),
+                MemberDispatches.RemoveOf(removed),
+            ],
             MemberAdded added when added.Member.UserId == botId => [],
             MemberAdded added => [MemberDispatches.AddOf(added)],
             MemberUpdated updated => [MemberDispatches.UpdateOf(updated, concernsCurrentUser: updated.Member.UserId == botId)],

@@ -24,7 +24,10 @@ internal sealed partial class FakeDiscordState
             }
 
             var isMember = userIds.Distinct().ToLookup(userId => _members.ContainsKey((guild.Id, userId)));
-            return MembersWithPresencesUnderLock([.. isMember[true].Order().Select(userId => DetailsOf(guild.Id, userId))], [.. isMember[false]]);
+            return MembersWithPresencesUnderLock(
+                [.. isMember[true].Order().Select(userId => DetailsOf(guild.Id, userId))],
+                [.. isMember[false]]
+            );
         }
     }
 
@@ -49,8 +52,8 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    private MembersById MembersWithPresencesUnderLock(ImmutableArray<MemberDetails> found, ImmutableArray<ulong> notFound)
-        => new(found, notFound) { Presences = PresencesUnderLock(found.Select(details => details.User.Id)) };
+    private MembersById MembersWithPresencesUnderLock(ImmutableArray<MemberDetails> found, ImmutableArray<ulong> notFound) =>
+        new(found, notFound) { Presences = PresencesUnderLock(found.Select(details => details.User.Id)) };
 }
 
 /// <summary>The answer to a request for members.</summary>

@@ -10,7 +10,12 @@ namespace Enx.NetCord.Testing.Services.Internal;
 /// <param name="RethrownBy">The method of the harness that rethrows the exception of an <see cref="IExceptionResult"/>.</param>
 /// <param name="Execution">The execution result.</param>
 /// <param name="Interaction">The interaction the message describes, or <see langword="null"/> for a text command.</param>
-internal readonly record struct ExecutionVerdict(string Subject, string RethrownBy, IExecutionResult Execution, InteractionResult? Interaction)
+internal readonly record struct ExecutionVerdict(
+    string Subject,
+    string RethrownBy,
+    IExecutionResult Execution,
+    InteractionResult? Interaction
+)
 {
     /// <summary>Fails unless the execution succeeded.</summary>
     /// <exception cref="FakeDiscordAssertionException">The execution failed.</exception>
@@ -18,7 +23,10 @@ internal readonly record struct ExecutionVerdict(string Subject, string Rethrown
     {
         if (Execution is IFailResult)
         {
-            throw Failure($"have succeeded, but it failed with {ServiceExecutionAssertionMessage.TypeName(Execution)}.", exceptionResultNote: false);
+            throw Failure(
+                $"have succeeded, but it failed with {ServiceExecutionAssertionMessage.TypeName(Execution)}.",
+                exceptionResultNote: false
+            );
         }
     }
 
@@ -36,12 +44,18 @@ internal readonly record struct ExecutionVerdict(string Subject, string Rethrown
 
         var wanted = typeof(TFailResult) == typeof(IFailResult) ? string.Empty : $" with {typeof(TFailResult)}";
         var actual = Execution is IFailResult ? $"it failed with {ServiceExecutionAssertionMessage.TypeName(Execution)}" : "it succeeded";
-        throw Failure($"have failed{wanted}, but {actual}.", exceptionResultNote: typeof(IExceptionResult).IsAssignableFrom(typeof(TFailResult)));
+        throw Failure(
+            $"have failed{wanted}, but {actual}.",
+            exceptionResultNote: typeof(IExceptionResult).IsAssignableFrom(typeof(TFailResult))
+        );
     }
 
     private FakeDiscordAssertionException Failure(string expectation, bool exceptionResultNote)
     {
         var carried = ServiceExecutionAssertionMessage.CarriedException(Execution);
-        return new FakeDiscordAssertionException(ServiceExecutionAssertionMessage.Build(this, expectation, carried, exceptionResultNote), carried);
+        return new FakeDiscordAssertionException(
+            ServiceExecutionAssertionMessage.Build(this, expectation, carried, exceptionResultNote),
+            carried
+        );
     }
 }

@@ -23,7 +23,10 @@ public sealed class TriggerTypingTests
         await rest.TriggerTypingAsync(general.Id, cancellationToken: Ct);
 
         var typing = Assert.IsType<TypingStarted>(Assert.Single(Drain(subscription)));
-        Assert.Equal((guild.Id, general.Id, discord.ApplicationId, VirtualTimeProvider.DefaultNow), (typing.GuildId, typing.ChannelId, typing.UserId, typing.Timestamp));
+        Assert.Equal(
+            (guild.Id, general.Id, discord.ApplicationId, VirtualTimeProvider.DefaultNow),
+            (typing.GuildId, typing.ChannelId, typing.UserId, typing.Timestamp)
+        );
         Assert.Equal(discord.ApplicationId, typing.Member?.UserId);
         discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{general.Id}/typing");
         Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests.Single().StatusCode);
@@ -99,8 +102,9 @@ public sealed class TriggerTypingTests
         // UR-017 (observed 2026-12-06): 204 on a category and a forum (media by extrapolation). The fact is a hypothesis.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
-        var channel = discord.State.CreateGuildChannel(
-            StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, (ChannelKind)kind, "quiet")).Value;
+        var channel = discord
+            .State.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, (ChannelKind)kind, "quiet"))
+            .Value;
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 

@@ -44,15 +44,15 @@ internal sealed class InteractionAssertionFixture : IAsyncDisposable
     /// <param name="handler">What the bot does; <see langword="null"/> for a bot that stays silent.</param>
     /// <param name="options">The execution options.</param>
     /// <returns>The snapshot taken once the handler returned.</returns>
-    public Task<InteractionResult> RunAsync(Func<Interaction, Task>? handler = null, InteractionExecutionOptions? options = null)
-        => Discord.Interactions.SlashCommand("ping", Alice, Channel).ExecuteAsync(handler ?? (_ => Task.CompletedTask), options, Ct);
+    public Task<InteractionResult> RunAsync(Func<Interaction, Task>? handler = null, InteractionExecutionOptions? options = null) =>
+        Discord.Interactions.SlashCommand("ping", Alice, Channel).ExecuteAsync(handler ?? (_ => Task.CompletedTask), options, Ct);
 
     /// <summary>Runs <c>ping</c> and answers it with a message.</summary>
     /// <param name="content">The content.</param>
     /// <param name="followups">The followups sent after the response.</param>
     /// <returns>The snapshot.</returns>
-    public Task<InteractionResult> RunWithMessageAsync(string content = "Pong!", params string[] followups)
-        => RunAsync(async i =>
+    public Task<InteractionResult> RunWithMessageAsync(string content = "Pong!", params string[] followups) =>
+        RunAsync(async i =>
         {
             await i.SendResponseAsync(InteractionCallback.Message(content), cancellationToken: Ct);
             foreach (var followup in followups)

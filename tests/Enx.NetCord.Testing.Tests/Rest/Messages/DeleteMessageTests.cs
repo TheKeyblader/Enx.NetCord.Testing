@@ -87,11 +87,15 @@ public sealed class DeleteMessageTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
-        var system = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(general.Id, discord.ApplicationId, string.Empty, Type: type)).Value;
+        var system = discord
+            .State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(general.Id, discord.ApplicationId, string.Empty, Type: type))
+            .Value;
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.DeleteMessageAsync(general.Id, system.Id, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteMessageAsync(general.Id, system.Id, cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50021);
         Assert.Equal(type, discord.State.FindMessage(general.Id, system.Id)?.Type);
@@ -131,7 +135,9 @@ public sealed class DeleteMessageTests
     {
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
-        var message = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(general.Id, discord.ApplicationId, "x", Type: type)).Value;
+        var message = discord
+            .State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(general.Id, discord.ApplicationId, "x", Type: type))
+            .Value;
         using var rest = discord.CreateRestClient();
 
         await rest.DeleteMessageAsync(general.Id, message.Id, cancellationToken: Ct);
@@ -147,7 +153,9 @@ public sealed class DeleteMessageTests
     {
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
-        var system = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(general.Id, discord.ApplicationId, string.Empty, Type: 1)).Value;
+        var system = discord
+            .State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(general.Id, discord.ApplicationId, string.Empty, Type: 1))
+            .Value;
         using var rest = discord.CreateRestClient();
         var ordinary = await rest.SendMessageAsync(general.Id, "hello", cancellationToken: Ct);
 
@@ -170,7 +178,9 @@ public sealed class DeleteMessageTests
         using var rest = discord.CreateRestClient();
         var dm = await rest.GetDMChannelAsync(aliceId, cancellationToken: Ct);
         var theirs = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(dm.Id, aliceId, string.Empty, Type: 3)).Value;
-        var mine = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(dm.Id, discord.ApplicationId, string.Empty, Type: 3)).Value;
+        var mine = discord
+            .State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(dm.Id, discord.ApplicationId, string.Empty, Type: 3))
+            .Value;
 
         var other = await Assert.ThrowsAsync<RestException>(() => rest.DeleteMessageAsync(dm.Id, theirs.Id, cancellationToken: Ct));
         var own = await Assert.ThrowsAsync<RestException>(() => rest.DeleteMessageAsync(dm.Id, mine.Id, cancellationToken: Ct));
@@ -188,7 +198,9 @@ public sealed class DeleteMessageTests
     {
         await using var discord = FakeDiscord.Create();
         var secret = discord.Seed.Guild("Elsewhere", withBot: false).TextChannel("secret");
-        var system = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(secret.Id, discord.Seed.User("alice"), string.Empty, Type: 1)).Value;
+        var system = discord
+            .State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(secret.Id, discord.Seed.User("alice"), string.Empty, Type: 1))
+            .Value;
         using var rest = discord.CreateRestClient();
 
         var forbidden = await Assert.ThrowsAsync<RestException>(() => rest.DeleteMessageAsync(secret.Id, system.Id, cancellationToken: Ct));
@@ -245,7 +257,11 @@ public sealed class DeleteMessageTests
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Delete, $"/channels/{general.Id}/messages/{"abc"}", cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Delete,
+                $"/channels/{general.Id}/messages/{"abc"}",
+                cancellationToken: Ct
+            );
         });
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "message_id")).Code);
@@ -289,7 +305,12 @@ public sealed class DeleteMessageTests
 
         var unknown = IdAt(Now, 999);
         using var content = Json($$"""{"messages":["{{real}}","{{unknown}}","{{elsewhere}}"]}""");
-        await using var stream = await rest.SendRequestAsync(HttpMethod.Post, content, $"/channels/{general.Id}/messages/bulk-delete", cancellationToken: Ct);
+        await using var stream = await rest.SendRequestAsync(
+            HttpMethod.Post,
+            content,
+            $"/channels/{general.Id}/messages/bulk-delete",
+            cancellationToken: Ct
+        );
 
         Assert.Null(discord.State.FindMessage(general.Id, real));
         Assert.NotNull(discord.State.FindMessage(otherChannel.Id, elsewhere));
@@ -311,7 +332,9 @@ public sealed class DeleteMessageTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.DeleteMessagesAsync(general.Id, [recent, old], cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteMessagesAsync(general.Id, [recent, old], cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50034);
         Assert.NotNull(discord.State.FindMessage(general.Id, recent));
@@ -330,8 +353,9 @@ public sealed class DeleteMessageTests
         var recent = general.Message("recent", guild.Member("alice"));
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.DeleteMessagesAsync(general.Id, [recent, IdAt(Now - TimeSpan.FromDays(30))], cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteMessagesAsync(general.Id, [recent, IdAt(Now - TimeSpan.FromDays(30))], cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50034);
     }
@@ -389,7 +413,11 @@ public sealed class DeleteMessageTests
         using var rest = discord.CreateRestClient();
 
         var exception = await SendRawFailingAsync(
-            rest, HttpMethod.Post, $"/channels/{general.Id}/messages/bulk-delete", $$"""{"messages":["{{a}}","{{b}}","{{a}}"]}""");
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages/bulk-delete",
+            $$"""{"messages":["{{a}}","{{b}}","{{a}}"]}"""
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);
         var error = Assert.Single(FieldErrors(exception, "messages", "2"));
@@ -408,7 +436,12 @@ public sealed class DeleteMessageTests
         using var rest = discord.CreateRestClient();
         var ids = string.Join(",", Enumerable.Range(1, 101).Select(i => $"\"{i}\""));
 
-        var exception = await SendRawFailingAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages/bulk-delete", $$"""{"messages":[{{ids}}]}""");
+        var exception = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages/bulk-delete",
+            $$"""{"messages":[{{ids}}]}"""
+        );
 
         Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(exception, "messages")).Code);
     }
@@ -423,7 +456,12 @@ public sealed class DeleteMessageTests
         var ids = string.Join(",", Enumerable.Range(1, 100).Select(i => IdAt(Now, (ulong)i)).Select(id => $"\"{id}\""));
 
         using var content = Json($$"""{"messages":[{{ids}}]}""");
-        await using var stream = await rest.SendRequestAsync(HttpMethod.Post, content, $"/channels/{general.Id}/messages/bulk-delete", cancellationToken: Ct);
+        await using var stream = await rest.SendRequestAsync(
+            HttpMethod.Post,
+            content,
+            $"/channels/{general.Id}/messages/bulk-delete",
+            cancellationToken: Ct
+        );
 
         Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests.Single().StatusCode);
     }
@@ -478,7 +516,9 @@ public sealed class DeleteMessageTests
         var sent = await rest.SendMessageAsync(general.Id, "news", cancellationToken: Ct);
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.CrosspostMessageAsync(general.Id, sent.Id, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CrosspostMessageAsync(general.Id, sent.Id, cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50024);
         Assert.Empty(Drain(subscription));
@@ -515,7 +555,9 @@ public sealed class DeleteMessageTests
         using var rest = discord.CreateRestClient();
 
         var unknownChannel = await Assert.ThrowsAsync<RestException>(() => rest.CrosspostMessageAsync(123456789, 1, cancellationToken: Ct));
-        var unknownMessage = await Assert.ThrowsAsync<RestException>(() => rest.CrosspostMessageAsync(general.Id, 424242, cancellationToken: Ct));
+        var unknownMessage = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CrosspostMessageAsync(general.Id, 424242, cancellationToken: Ct)
+        );
         var forbidden = await Assert.ThrowsAsync<RestException>(() => rest.CrosspostMessageAsync(secret.Id, hidden, cancellationToken: Ct));
 
         AssertError(unknownChannel, HttpStatusCode.NotFound, 10003);
@@ -534,7 +576,11 @@ public sealed class DeleteMessageTests
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Post, $"/channels/{general.Id}/messages/{"abc"}/crosspost", cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Post,
+                $"/channels/{general.Id}/messages/{"abc"}/crosspost",
+                cancellationToken: Ct
+            );
         });
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "message_id")).Code);

@@ -13,9 +13,10 @@ internal sealed class HandlerRestTransport(HttpMessageInvoker invoker) : IProbeR
     /// <inheritdoc />
     public async Task<ProbeRestResponse> SendAsync(ProbeRestRequest request, CancellationToken cancellationToken)
     {
-        var query = request.Query.Count == 0
-            ? string.Empty
-            : "?" + string.Join('&', request.Query.Select(q => $"{Uri.EscapeDataString(q.Key)}={Uri.EscapeDataString(q.Value)}"));
+        var query =
+            request.Query.Count == 0
+                ? string.Empty
+                : "?" + string.Join('&', request.Query.Select(q => $"{Uri.EscapeDataString(q.Key)}={Uri.EscapeDataString(q.Value)}"));
         var outcome = new ProbeRequestOutcome();
 
         try
@@ -67,6 +68,7 @@ internal sealed class HandlerRestTransport(HttpMessageInvoker invoker) : IProbeR
             outcome.Attempts,
             outcome.RateLimitExhausted ? RestFailure.RateLimited : RestFailure.None,
             outcome.RateLimitExhausted ? $"still a 429 after {outcome.Attempts} attempts" : null,
-            outcome.JournalSeq);
+            outcome.JournalSeq
+        );
     }
 }

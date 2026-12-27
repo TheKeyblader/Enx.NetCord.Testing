@@ -46,56 +46,59 @@ internal static class CommandWire
     /// <summary>Projects the permission overwrites of a command in a guild.</summary>
     /// <param name="permissions">The overwrites.</param>
     /// <returns>The DTO.</returns>
-    public static CommandPermissionsResponse ToResponse(CommandPermissionsSnapshot permissions) => new()
-    {
-        Id = Text(permissions.CommandId),
-        ApplicationId = Text(permissions.ApplicationId),
-        GuildId = Text(permissions.GuildId),
-        Permissions =
-        [
-            .. permissions.Permissions.Select(entry => new CommandPermissionResponse
-            {
-                Id = Text(entry.Id),
-                Type = entry.Type,
-                Permission = entry.Permission,
-            }),
-        ],
-    };
+    public static CommandPermissionsResponse ToResponse(CommandPermissionsSnapshot permissions) =>
+        new()
+        {
+            Id = Text(permissions.CommandId),
+            ApplicationId = Text(permissions.ApplicationId),
+            GuildId = Text(permissions.GuildId),
+            Permissions =
+            [
+                .. permissions.Permissions.Select(entry => new CommandPermissionResponse
+                {
+                    Id = Text(entry.Id),
+                    Type = entry.Type,
+                    Permission = entry.Permission,
+                }),
+            ],
+        };
 
-    private static ApplicationCommandOptionResponse ToOption(CommandOptionValue option, CommandLocalization localization) => new()
-    {
-        Type = option.Type,
-        Name = option.Name,
-        NameLocalized = localization.Localized(option.NameLocalizations),
-        NameLocalizations = localization.DictionaryOf(option.NameLocalizations),
-        Description = option.Description,
-        DescriptionLocalized = localization.Localized(option.DescriptionLocalizations),
-        DescriptionLocalizations = localization.DictionaryOf(option.DescriptionLocalizations),
-        Required = option.Required ? true : null,
-        Choices = option.Choices.Count == 0 ? null : [.. option.Choices.Select(choice => ToChoice(choice, localization))],
-        Options = option.Options.Count == 0 ? null : [.. option.Options.Select(nested => ToOption(nested, localization))],
-        ChannelTypes = option.ChannelTypes.Count == 0 ? null : [.. option.ChannelTypes],
-        MinValue = ToNode(option.MinValue),
-        MaxValue = ToNode(option.MaxValue),
-        MinLength = option.MinLength,
-        MaxLength = option.MaxLength,
-        Autocomplete = option.Autocomplete ? true : null,
-        FileTypes = option.FileTypes.Count == 0 ? null : [.. option.FileTypes],
-    };
+    private static ApplicationCommandOptionResponse ToOption(CommandOptionValue option, CommandLocalization localization) =>
+        new()
+        {
+            Type = option.Type,
+            Name = option.Name,
+            NameLocalized = localization.Localized(option.NameLocalizations),
+            NameLocalizations = localization.DictionaryOf(option.NameLocalizations),
+            Description = option.Description,
+            DescriptionLocalized = localization.Localized(option.DescriptionLocalizations),
+            DescriptionLocalizations = localization.DictionaryOf(option.DescriptionLocalizations),
+            Required = option.Required ? true : null,
+            Choices = option.Choices.Count == 0 ? null : [.. option.Choices.Select(choice => ToChoice(choice, localization))],
+            Options = option.Options.Count == 0 ? null : [.. option.Options.Select(nested => ToOption(nested, localization))],
+            ChannelTypes = option.ChannelTypes.Count == 0 ? null : [.. option.ChannelTypes],
+            MinValue = ToNode(option.MinValue),
+            MaxValue = ToNode(option.MaxValue),
+            MinLength = option.MinLength,
+            MaxLength = option.MaxLength,
+            Autocomplete = option.Autocomplete ? true : null,
+            FileTypes = option.FileTypes.Count == 0 ? null : [.. option.FileTypes],
+        };
 
-    private static ApplicationCommandChoiceResponse ToChoice(CommandChoiceValue choice, CommandLocalization localization) => new()
-    {
-        Name = choice.Name,
-        NameLocalized = localization.Localized(choice.NameLocalizations),
-        NameLocalizations = localization.DictionaryOf(choice.NameLocalizations),
-        Value = choice.Text is { } text
-            ? JsonValue.Create(text)
-            : ToNode(choice.Number) ?? throw new InvalidOperationException("A choice has a text or a number."),
-    };
+    private static ApplicationCommandChoiceResponse ToChoice(CommandChoiceValue choice, CommandLocalization localization) =>
+        new()
+        {
+            Name = choice.Name,
+            NameLocalized = localization.Localized(choice.NameLocalizations),
+            NameLocalizations = localization.DictionaryOf(choice.NameLocalizations),
+            Value = choice.Text is { } text
+                ? JsonValue.Create(text)
+                : ToNode(choice.Number) ?? throw new InvalidOperationException("A choice has a text or a number."),
+        };
 
     // An integer option's bound is a JSON integer, a number option's a JSON number: the contract tells them apart.
-    private static JsonNode? ToNode(CommandNumber? number)
-        => number is { } value ? (value.IsInteger ? JsonValue.Create(value.AsInteger) : JsonValue.Create(value.Value)) : null;
+    private static JsonNode? ToNode(CommandNumber? number) =>
+        number is { } value ? (value.IsInteger ? JsonValue.Create(value.AsInteger) : JsonValue.Create(value.Value)) : null;
 
     private static string Text(ulong id) => id.ToString(CultureInfo.InvariantCulture);
 }

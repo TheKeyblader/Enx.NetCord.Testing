@@ -10,15 +10,11 @@ public sealed class FakeDiscordAssertionException : Exception, IAssertionExcepti
     /// <summary>Initializes a new instance with the failure message.</summary>
     /// <param name="message">The failure message.</param>
     public FakeDiscordAssertionException(string message)
-        : base(message)
-    {
-    }
+        : base(message) { }
 
     /// <summary>Initializes a new instance with the failure message and the exception that caused the failure.</summary>
     /// <param name="message">The failure message.</param>
     /// <param name="innerException">The exception that caused the failure, if any.</param>
     public FakeDiscordAssertionException(string message, Exception? innerException)
-        : base(message, innerException)
-    {
-    }
+        : base(message, innerException) { }
 }

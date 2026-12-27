@@ -38,7 +38,8 @@ internal static class AssertionMessage
         string? predicateText,
         IReadOnlyList<RecordedRestRequest> examined,
         IReadOnlyList<bool> isMatch,
-        int found)
+        int found
+    )
     {
         var builder = new StringBuilder();
         builder.Append(Sentence(pattern, expectation, predicateText, found));
@@ -58,7 +59,10 @@ internal static class AssertionMessage
 
         if (sameOperation.Count > 0)
         {
-            builder.Append(CultureInfo.InvariantCulture, $"\n\nRequests to {pattern.Method} {pattern.Template} ({sameOperation.Count} of {examined.Count} examined; * = match):");
+            builder.Append(
+                CultureInfo.InvariantCulture,
+                $"\n\nRequests to {pattern.Method} {pattern.Template} ({sameOperation.Count} of {examined.Count} examined; * = match):"
+            );
             AppendLines(builder, sameOperation, examined, isMatch, withBody: true);
         }
 
@@ -79,7 +83,10 @@ internal static class AssertionMessage
         {
             RequestExpectation.AtLeastOne => $"Expected at least one request matching {subject}, but found none.",
             RequestExpectation.ExactlyOne when found == 0 => $"Expected exactly one request matching {subject}, but found none.",
-            RequestExpectation.ExactlyOne => string.Create(CultureInfo.InvariantCulture, $"Expected exactly one request matching {subject}, but found {found}."),
+            RequestExpectation.ExactlyOne => string.Create(
+                CultureInfo.InvariantCulture,
+                $"Expected exactly one request matching {subject}, but found {found}."
+            ),
             _ => string.Create(CultureInfo.InvariantCulture, $"Expected no request matching {subject}, but found {found}."),
         };
     }
@@ -89,7 +96,8 @@ internal static class AssertionMessage
         List<int> indexes,
         IReadOnlyList<RecordedRestRequest> examined,
         IReadOnlyList<bool> isMatch,
-        bool withBody)
+        bool withBody
+    )
     {
         foreach (var index in indexes.Take(MaxLinesPerSection))
         {
@@ -136,14 +144,14 @@ internal static class AssertionMessage
         }
     }
 
-    private static int? DiscordCode(RecordedRestRequest request)
-        => request.StatusCode is >= System.Net.HttpStatusCode.BadRequest
-            && request.ResponseBody is { ValueKind: JsonValueKind.Object } response
-            && response.TryGetProperty("code", out var code)
-            && code.ValueKind == JsonValueKind.Number
-            && code.TryGetInt32(out var value)
-                ? value
-                : null;
+    private static int? DiscordCode(RecordedRestRequest request) =>
+        request.StatusCode is >= System.Net.HttpStatusCode.BadRequest
+        && request.ResponseBody is { ValueKind: JsonValueKind.Object } response
+        && response.TryGetProperty("code", out var code)
+        && code.ValueKind == JsonValueKind.Number
+        && code.TryGetInt32(out var value)
+            ? value
+            : null;
 
     /// <summary>Puts a text on one line and cuts it to <see cref="MaxBodyLength"/> characters, followed by an ellipsis.</summary>
     /// <param name="text">The text.</param>

@@ -50,7 +50,8 @@ public sealed class GatewayRoutesTests
         Assert.Equal((1000, 1000, TimeSpan.Zero, 1), (limit.Total, limit.Remaining, limit.ResetAfter, limit.MaxConcurrency));
         Assert.Equal(
             """{"url":"wss://fake.discord.test","shards":1,"session_start_limit":{"total":1000,"remaining":1000,"reset_after":0,"max_concurrency":1}}""",
-            discord.Recorded.Requests[^1].ResponseBody?.GetRawText());
+            discord.Recorded.Requests[^1].ResponseBody?.GetRawText()
+        );
     }
 
     [Fact, Parity("GET /gateway/bot")]
@@ -85,7 +86,8 @@ public sealed class GatewayRoutesTests
         var otherId = Convert.ToBase64String(Encoding.ASCII.GetBytes("424242424242424242")).TrimEnd('=');
         using var stranger = new RestClient(
             new BotToken(otherId + ".other.token"),
-            global::Enx.NetCord.Testing.Rest.RestClientFactory.CreateConfiguration(discord.RestContext));
+            global::Enx.NetCord.Testing.Rest.RestClientFactory.CreateConfiguration(discord.RestContext)
+        );
 
         var exception = await Assert.ThrowsAsync<RestException>(() => stranger.GetGatewayBotAsync(cancellationToken: Ct));
 
@@ -98,17 +100,23 @@ public sealed class GatewayRoutesTests
         // The factory of the fake always sets both counts. A client built without them, as a host may, asks the route.
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
-        var wired = global::Enx.NetCord.Testing.Gateway.GatewayClientFactory.CreateShardedConfiguration(discord.RestContext, discord.GatewayServer);
-        using var sharded = new ShardedGatewayClient(discord.Token, new ShardedGatewayClientConfiguration
-        {
-            WebSocketConnectionProviderFactory = wired.WebSocketConnectionProviderFactory,
-            CompressionFactory = wired.CompressionFactory,
-            Hostname = wired.Hostname,
-            RestClientConfiguration = wired.RestClientConfiguration,
-            ReconnectStrategyFactory = wired.ReconnectStrategyFactory,
-            RateLimiterProviderFactory = wired.RateLimiterProviderFactory,
-            LatencyTimerFactory = wired.LatencyTimerFactory,
-        });
+        var wired = global::Enx.NetCord.Testing.Gateway.GatewayClientFactory.CreateShardedConfiguration(
+            discord.RestContext,
+            discord.GatewayServer
+        );
+        using var sharded = new ShardedGatewayClient(
+            discord.Token,
+            new ShardedGatewayClientConfiguration
+            {
+                WebSocketConnectionProviderFactory = wired.WebSocketConnectionProviderFactory,
+                CompressionFactory = wired.CompressionFactory,
+                Hostname = wired.Hostname,
+                RestClientConfiguration = wired.RestClientConfiguration,
+                ReconnectStrategyFactory = wired.ReconnectStrategyFactory,
+                RateLimiterProviderFactory = wired.RateLimiterProviderFactory,
+                LatencyTimerFactory = wired.LatencyTimerFactory,
+            }
+        );
 
         await sharded.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(sharded, Ct);

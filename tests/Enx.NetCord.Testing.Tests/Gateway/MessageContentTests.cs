@@ -24,7 +24,8 @@ public sealed class MessageContentTests
 
     private static async Task<(GatewayClient Client, ConcurrentQueue<Message> Created, ConcurrentQueue<Message> Updated)> StartAsync(
         FakeDiscord discord,
-        GatewayIntents intents)
+        GatewayIntents intents
+    )
     {
         var client = discord.CreateGatewayClient(new() { Intents = intents });
         var created = new ConcurrentQueue<Message>();
@@ -48,7 +49,8 @@ public sealed class MessageContentTests
     private static CreateMessageInput Full(ulong channelId, ulong authorId, string content = "secret")
     {
         using var components = JsonDocument.Parse(
-            """[{"type":1,"id":1,"components":[{"type":2,"id":2,"style":1,"label":"Go","custom_id":"go"}]}]""");
+            """[{"type":1,"id":1,"components":[{"type":2,"id":2,"style":1,"label":"Go","custom_id":"go"}]}]"""
+        );
         return new CreateMessageInput(
             channelId,
             authorId,
@@ -56,10 +58,12 @@ public sealed class MessageContentTests
             Embeds: [new EmbedValue("Title", null, null, null, null, null, null, null, null, [])],
             Attachments: [new NewAttachment("a.txt", 3)],
             Components: components.RootElement.Clone(),
-            Poll: new PollInput("Q", [new PollAnswerInput("A", null)], 24, false, 1));
+            Poll: new PollInput("Q", [new PollAnswerInput("A", null)], 24, false, 1)
+        );
     }
 
-    private static ulong Create(FakeDiscord discord, CreateMessageInput input) => discord.State.CreateMessage(StateCaller.Fixture, input).ValueOrThrow().Id;
+    private static ulong Create(FakeDiscord discord, CreateMessageInput input) =>
+        discord.State.CreateMessage(StateCaller.Fixture, input).ValueOrThrow().Id;
 
     private static void AssertReadable(RestMessage message, string content = "secret")
     {
@@ -92,7 +96,9 @@ public sealed class MessageContentTests
         using var second = with;
 
         var id = Create(discord, Full(general.Id, alice));
-        discord.State.EditMessage(StateCaller.Fixture, new EditMessageInput(general.Id, id, ChangeContent: true, Content: "edited")).ValueOrThrow();
+        discord
+            .State.EditMessage(StateCaller.Fixture, new EditMessageInput(general.Id, id, ChangeContent: true, Content: "edited"))
+            .ValueOrThrow();
         await discord.Gateway.FlushAsync(Ct);
 
         AssertHidden(Assert.Single(hiddenCreated));
@@ -191,7 +197,9 @@ public sealed class MessageContentTests
         using var owned = client;
 
         var id = Create(discord, Full(general.Id, alice, $"hi <@{discord.ApplicationId}>"));
-        discord.State.EditMessage(StateCaller.Fixture, new EditMessageInput(general.Id, id, ChangeContent: true, Content: "nothing")).ValueOrThrow();
+        discord
+            .State.EditMessage(StateCaller.Fixture, new EditMessageInput(general.Id, id, ChangeContent: true, Content: "nothing"))
+            .ValueOrThrow();
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.NotEqual(string.Empty, Assert.Single(created).Content);
@@ -228,8 +236,9 @@ public sealed class MessageContentTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var response = await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct), cancellationToken: Ct);
+        var response = await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct), cancellationToken: Ct);
         var (client, created, _) = await StartAsync(discord, Without);
         using var owned = client;
         var reply = new SeededMessageOptions { ReplyTo = response.Response!.Id };
@@ -289,7 +298,10 @@ public sealed class MessageContentTests
 
         var reply = general.Message(content, alice, options: new() { ReplyTo = mine });
         await client.Rest.SendMessageAsync(
-            general.Id, new MessageProperties { Content = "re", MessageReference = MessageReferenceProperties.Reply(reply) }, cancellationToken: Ct);
+            general.Id,
+            new MessageProperties { Content = "re", MessageReference = MessageReferenceProperties.Reply(reply) },
+            cancellationToken: Ct
+        );
         await discord.Gateway.FlushAsync(Ct);
 
         var expected = named || target == "ordinary" ? content : string.Empty;
@@ -307,13 +319,16 @@ public sealed class MessageContentTests
         }
 
         ulong followup = 0;
-        var result = await discord.Interactions.SlashCommand("ping", userId, channelId).ExecuteAsync(
-            async i =>
-            {
-                await i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
-                followup = (await i.SendFollowupMessageAsync("more", cancellationToken: Ct)).Id;
-            },
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", userId, channelId)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
+                    followup = (await i.SendFollowupMessageAsync("more", cancellationToken: Ct)).Id;
+                },
+                cancellationToken: Ct
+            );
         return kind == "followup" ? followup : result.Response!.Id;
     }
 
@@ -334,7 +349,10 @@ public sealed class MessageContentTests
         foreach (var target in new[] { plain, mentioning })
         {
             await client.Rest.SendMessageAsync(
-                general.Id, new MessageProperties { Content = "re", MessageReference = MessageReferenceProperties.Reply(target) }, cancellationToken: Ct);
+                general.Id,
+                new MessageProperties { Content = "re", MessageReference = MessageReferenceProperties.Reply(target) },
+                cancellationToken: Ct
+            );
         }
 
         await discord.Gateway.FlushAsync(Ct);
@@ -358,13 +376,16 @@ public sealed class MessageContentTests
         var (client, created, updated) = await StartAsync(discord, Without);
         using var owned = client;
 
-        await discord.Interactions.MessageCommand("Bookmark", alice, target).ExecuteAsync(
-            async i =>
-            {
-                await i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct);
-                await i.ModifyResponseAsync(m => m.Content = "saved!", cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        await discord
+            .Interactions.MessageCommand("Bookmark", alice, target)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(InteractionCallback.Message("saved"), cancellationToken: Ct);
+                    await i.ModifyResponseAsync(m => m.Content = "saved!", cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
         await discord.Gateway.FlushAsync(Ct);
 
         AssertReadable(Assert.Single(created).ReferencedMessage!);
@@ -381,11 +402,18 @@ public sealed class MessageContentTests
         var (client, created, _) = await StartAsync(discord, Without);
         using var owned = client;
 
-        await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Message(new InteractionMessageProperties { Content = "secret", Flags = MessageFlags.Ephemeral }),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Message(
+                            new InteractionMessageProperties { Content = "secret", Flags = MessageFlags.Ephemeral }
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal("secret", Assert.Single(created).Content);
@@ -402,10 +430,20 @@ public sealed class MessageContentTests
         var (client, created, _) = await StartAsync(discord, Without);
         using var owned = client;
 
-        Create(discord, new CreateMessageInput(
-            general.Id, alice, string.Empty, Reference: new MessageReferenceInput(original, general.Id, true, FakeDiscordState.ForwardReferenceType)));
+        Create(
+            discord,
+            new CreateMessageInput(
+                general.Id,
+                alice,
+                string.Empty,
+                Reference: new MessageReferenceInput(original, general.Id, true, FakeDiscordState.ForwardReferenceType)
+            )
+        );
         await client.Rest.SendMessageAsync(
-            general.Id, new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original) }, cancellationToken: Ct);
+            general.Id,
+            new MessageProperties { MessageReference = MessageReferenceProperties.Forward(general.Id, original) },
+            cancellationToken: Ct
+        );
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal([alice, discord.ApplicationId], created.Select(m => m.Author.Id));

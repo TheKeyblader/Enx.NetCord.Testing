@@ -25,14 +25,20 @@ internal sealed record RunSettings(
     JsonObject? Bot = null,
     string? BotId = null,
     BufferedJournal? Preflight = null,
-    IReadOnlyList<string>? BotGuildIds = null);
+    IReadOnlyList<string>? BotGuildIds = null
+);
 
 /// <summary>How a run ended.</summary>
 /// <param name="Completed"><see langword="true"/> when the run went to the end, deviations included.</param>
 /// <param name="AbortReason">Why it stopped, otherwise.</param>
 /// <param name="Counts">Step verdicts, by name.</param>
 /// <param name="CleanupFailures">Resources that could not be removed, with the manual gesture.</param>
-internal sealed record RunOutcome(bool Completed, string? AbortReason, IReadOnlyDictionary<string, int> Counts, IReadOnlyList<string> CleanupFailures);
+internal sealed record RunOutcome(
+    bool Completed,
+    string? AbortReason,
+    IReadOnlyDictionary<string, int> Counts,
+    IReadOnlyList<string> CleanupFailures
+);
 
 /// <summary>Runs the plan of a scenario: setup, steps, then the cleanup registry in a <c>finally</c>.</summary>
 internal sealed class ScenarioRunner(
@@ -44,7 +50,8 @@ internal sealed class ScenarioRunner(
     InvalidResponseBudget budget,
     TimeProvider time,
     Action<string> progress,
-    GatewaySession? gateway = null)
+    GatewaySession? gateway = null
+)
 {
     /// <summary>Runs the scenario. Cancellation and aborts end the run; the cleanup always runs.</summary>
     public async Task<RunOutcome> RunAsync(ProbePlan plan, RunSettings settings, CancellationToken cancellationToken)
@@ -186,7 +193,13 @@ internal sealed class ScenarioRunner(
         return result;
     }
 
-    private async Task SetupAsync(ProbePlan plan, RunState state, List<CleanupItem> cleanup, List<string> lost, CancellationToken cancellationToken)
+    private async Task SetupAsync(
+        ProbePlan plan,
+        RunState state,
+        List<CleanupItem> cleanup,
+        List<string> lost,
+        CancellationToken cancellationToken
+    )
     {
         foreach (var resource in plan.Setup)
         {
@@ -210,13 +223,19 @@ internal sealed class ScenarioRunner(
             {
                 // The request may have reached Discord before the exception (a journal failure after the response, an
                 // interruption): the ID is lost, so say how to find the resource.
-                lost.Add($"the creation of the {resource.Kind} {resource.Reference.Label} (named probe-…-{state.RunId}) was cut short " +
-                    $"({exception.GetType().Name}) and may have succeeded: run `sweep` to remove it");
+                lost.Add(
+                    $"the creation of the {resource.Kind} {resource.Reference.Label} (named probe-…-{state.RunId}) was cut short "
+                        + $"({exception.GetType().Name}) and may have succeeded: run `sweep` to remove it"
+                );
                 throw;
             }
 
-            if (response.Failure != RestFailure.None || response.Status is < 200 or >= 300
-                || !JsonPath.TryGet(response.Json, resource.IdPath, out var node) || node?.ToString() is not { Length: > 0 } id)
+            if (
+                response.Failure != RestFailure.None
+                || response.Status is < 200 or >= 300
+                || !JsonPath.TryGet(response.Json, resource.IdPath, out var node)
+                || node?.ToString() is not { Length: > 0 } id
+            )
             {
                 var reason = response.FailureReason ?? $"status {response.Status}";
                 journal.Write("setup", "setup", SetupFields(resource, "failed", reason));
@@ -232,21 +251,43 @@ internal sealed class ScenarioRunner(
                 gateway?.Runtime.Privacy.TrustChannel(id);
             }
 
-            cleanup.Add(new CleanupItem(
-                resource.Reference.Label,
-                resource.Cleanup,
-                $"delete the {resource.Kind} {resource.Reference.Label} (named probe-…-{state.RunId}) in the server settings, or run `sweep`"));
-            journal.Write("resource", "setup", new JsonObject { ["alias"] = resource.Reference.Label, ["id"] = id, ["created"] = true });
+            cleanup.Add(
+                new CleanupItem(
+                    resource.Reference.Label,
+                    resource.Cleanup,
+                    $"delete the {resource.Kind} {resource.Reference.Label} (named probe-…-{state.RunId}) in the server settings, or run `sweep`"
+                )
+            );
+            journal.Write(
+                "resource",
+                "setup",
+                new JsonObject
+                {
+                    ["alias"] = resource.Reference.Label,
+                    ["id"] = id,
+                    ["created"] = true,
+                }
+            );
             journal.Write("setup", "setup", SetupFields(resource, "created", null));
         }
     }
 
     private static JsonObject SetupFields(SetupResource resource, string outcome, string? reason) =>
-        new() { ["resource"] = resource.Reference.Label, ["resource_kind"] = resource.Kind, ["outcome"] = outcome, ["reason"] = reason };
+        new()
+        {
+            ["resource"] = resource.Reference.Label,
+            ["resource_kind"] = resource.Kind,
+            ["outcome"] = outcome,
+            ["reason"] = reason,
+        };
 
     private async Task<Verdict> RunStepAsync(ProbeStep step, RunState state, List<CleanupItem> cleanup, CancellationToken cancellationToken)
     {
-        journal.Write("step.start", step.Number, new JsonObject { ["title"] = step.Title, ["trigger"] = step.Trigger.ToString().ToLowerInvariant() });
+        journal.Write(
+            "step.start",
+            step.Number,
+            new JsonObject { ["title"] = step.Title, ["trigger"] = step.Trigger.ToString().ToLowerInvariant() }
+        );
         Verdict verdict;
         string? reason = null;
         var ran = true;
@@ -277,13 +318,17 @@ internal sealed class ScenarioRunner(
                 (verdict, reason) = await gateway!.RunExchangeAsync(step, state, cancellationToken).ConfigureAwait(false);
                 break;
             case StepTrigger.Wait:
-                journal.Write("rest.wait", step.Number, new JsonObject
-                {
-                    ["cause"] = "scenario",
-                    ["wait_ms"] = (long)step.WaitDuration.TotalMilliseconds,
-                    ["global"] = false,
-                    ["scope"] = step.Reason,
-                });
+                journal.Write(
+                    "rest.wait",
+                    step.Number,
+                    new JsonObject
+                    {
+                        ["cause"] = "scenario",
+                        ["wait_ms"] = (long)step.WaitDuration.TotalMilliseconds,
+                        ["global"] = false,
+                        ["scope"] = step.Reason,
+                    }
+                );
                 await Task.Delay(step.WaitDuration, time, cancellationToken).ConfigureAwait(false);
                 verdict = Verdict.Observed;
                 break;
@@ -303,7 +348,9 @@ internal sealed class ScenarioRunner(
         {
             if (ran)
             {
-                var (dispatchVerdict, dispatchReason) = await gateway.EvaluateDispatchesAsync(step, mark, state, cancellationToken).ConfigureAwait(false);
+                var (dispatchVerdict, dispatchReason) = await gateway
+                    .EvaluateDispatchesAsync(step, mark, state, cancellationToken)
+                    .ConfigureAwait(false);
                 verdict = VerdictExtensions.Worst([verdict, dispatchVerdict]);
                 reason ??= dispatchReason;
             }
@@ -323,7 +370,12 @@ internal sealed class ScenarioRunner(
         return verdict;
     }
 
-    private async Task<(Verdict Verdict, string? Reason, bool Ran)> RunRestStepAsync(ProbeStep step, RunState state, List<CleanupItem> cleanup, CancellationToken cancellationToken)
+    private async Task<(Verdict Verdict, string? Reason, bool Ran)> RunRestStepAsync(
+        ProbeStep step,
+        RunState state,
+        List<CleanupItem> cleanup,
+        CancellationToken cancellationToken
+    )
     {
         ProbeRestRequest request;
         try
@@ -361,12 +413,15 @@ internal sealed class ScenarioRunner(
 
         if (step.Cleanup is { } stepCleanup && captureFailures.Count == 0 && response.Status is >= 200 and < 300)
         {
-            cleanup.Add(new CleanupItem(
-                stepCleanup.Route.Render(),
-                stepCleanup,
-                stepCleanup.Method == HttpMethod.Delete
-                    ? $"undo step {step.Number} by hand: send {stepCleanup.Method.Method} {stepCleanup.Route.Render()} (close the direct message or delete the resource)"
-                    : $"undo step {step.Number} by hand: put back what it changed ({stepCleanup.Method.Method} {stepCleanup.Route.Render()}{CleanupBody(stepCleanup, state)})"));
+            cleanup.Add(
+                new CleanupItem(
+                    stepCleanup.Route.Render(),
+                    stepCleanup,
+                    stepCleanup.Method == HttpMethod.Delete
+                        ? $"undo step {step.Number} by hand: send {stepCleanup.Method.Method} {stepCleanup.Route.Render()} (close the direct message or delete the resource)"
+                        : $"undo step {step.Number} by hand: put back what it changed ({stepCleanup.Method.Method} {stepCleanup.Route.Render()}{CleanupBody(stepCleanup, state)})"
+                )
+            );
         }
 
         if (step.Expectation is { } expectation)
@@ -412,12 +467,16 @@ internal sealed class ScenarioRunner(
         foreach (var observe in step.Observes)
         {
             var found = JsonPath.TryGet(response.Json, observe.Path, out var value);
-            journal.Write("observation", step.Number, new JsonObject
-            {
-                ["name"] = observe.Name,
-                ["path"] = observe.Path,
-                ["value"] = found ? BodySanitizer.Body(value?.ToJsonString()) : "absent",
-            });
+            journal.Write(
+                "observation",
+                step.Number,
+                new JsonObject
+                {
+                    ["name"] = observe.Name,
+                    ["path"] = observe.Path,
+                    ["value"] = found ? BodySanitizer.Body(value?.ToJsonString()) : "absent",
+                }
+            );
             verdicts.Add(Verdict.Observed);
         }
 
@@ -428,7 +487,12 @@ internal sealed class ScenarioRunner(
     /// Runs a series (a request repeated, or sent for each item of a list): every iteration is journaled as a <c>rest</c> entry, and the
     /// step has one <c>expectation</c> entry, the first iteration that differs (with how many do) or "all as expected".
     /// </summary>
-    private async Task<(Verdict Verdict, string? Reason, bool Ran)> RunSeriesStepAsync(ProbeStep step, RunState state, List<CleanupItem> cleanup, CancellationToken cancellationToken)
+    private async Task<(Verdict Verdict, string? Reason, bool Ran)> RunSeriesStepAsync(
+        ProbeStep step,
+        RunState state,
+        List<CleanupItem> cleanup,
+        CancellationToken cancellationToken
+    )
     {
         var series = step.Series!;
         var firstSeq = 0L;
@@ -468,19 +532,39 @@ internal sealed class ScenarioRunner(
             lastSeq = response.JournalSeq;
 
             // Define the capture and register the cleanup of this item before anything that can fail (the journal).
-            if (series.Captured is { } list && response.Status is >= 200 and < 300
-                && JsonPath.TryGet(response.Json, series.CapturePath!, out var node) && node is JsonValue value
-                && value.TryGetValue<string>(out var text) && text.Length > 0)
+            if (
+                series.Captured is { } list
+                && response.Status is >= 200 and < 300
+                && JsonPath.TryGet(response.Json, series.CapturePath!, out var node)
+                && node is JsonValue value
+                && value.TryGetValue<string>(out var text)
+                && text.Length > 0
+            )
             {
                 state.Define(list.Items[i], text);
                 policy.AllowCaptured(text);
                 if (i < series.CleanupEach.Count)
                 {
                     var undo = series.CleanupEach[i];
-                    cleanup.Add(new CleanupItem(undo.Route.Render(), undo, $"undo step {step.Number} by hand: send {undo.Method.Method} {undo.Route.Render()} (delete what the series created)"));
+                    cleanup.Add(
+                        new CleanupItem(
+                            undo.Route.Render(),
+                            undo,
+                            $"undo step {step.Number} by hand: send {undo.Method.Method} {undo.Route.Render()} (delete what the series created)"
+                        )
+                    );
                 }
 
-                journal.Write("resource", step.Number, new JsonObject { ["alias"] = list.Items[i].Label, ["id"] = text, ["created"] = false });
+                journal.Write(
+                    "resource",
+                    step.Number,
+                    new JsonObject
+                    {
+                        ["alias"] = list.Items[i].Label,
+                        ["id"] = text,
+                        ["created"] = false,
+                    }
+                );
             }
 
             if (expectation is not null)
@@ -507,12 +591,16 @@ internal sealed class ScenarioRunner(
             foreach (var observe in step.Observes)
             {
                 var found = JsonPath.TryGet(response.Json, observe.Path, out var observed);
-                journal.Write("observation", step.Number, new JsonObject
-                {
-                    ["name"] = $"{observe.Name}[{i + 1}]",
-                    ["path"] = observe.Path,
-                    ["value"] = found ? BodySanitizer.Body(observed?.ToJsonString()) : "absent",
-                });
+                journal.Write(
+                    "observation",
+                    step.Number,
+                    new JsonObject
+                    {
+                        ["name"] = $"{observe.Name}[{i + 1}]",
+                        ["path"] = observe.Path,
+                        ["value"] = found ? BodySanitizer.Body(observed?.ToJsonString()) : "absent",
+                    }
+                );
             }
         }
 
@@ -534,32 +622,43 @@ internal sealed class ScenarioRunner(
 
         if (firstDifference is { } difference)
         {
-            journal.Write("expectation", step.Number, new JsonObject
-            {
-                ["subject"] = "rest",
-                ["expected"] = difference.Expected,
-                ["observed"] = difference.Observed,
-                ["expected_text"] = difference.ExpectedText,
-                ["observed_text"] = $"{difference.ObservedText} (iteration {differenceIndex} of {series.Count}; {differences} iteration(s) differ)",
-                ["verdict"] = difference.Verdict.ToJournal(),
-                ["alternative"] = difference.Alternative,
-                ["reason"] = difference.Reason,
-                ["evidence"] = new JsonArray(JsonValue.Create(differenceSeq)),
-            });
+            journal.Write(
+                "expectation",
+                step.Number,
+                new JsonObject
+                {
+                    ["subject"] = "rest",
+                    ["expected"] = difference.Expected,
+                    ["observed"] = difference.Observed,
+                    ["expected_text"] = difference.ExpectedText,
+                    ["observed_text"] =
+                        $"{difference.ObservedText} (iteration {differenceIndex} of {series.Count}; {differences} iteration(s) differ)",
+                    ["verdict"] = difference.Verdict.ToJournal(),
+                    ["alternative"] = difference.Alternative,
+                    ["reason"] = difference.Reason,
+                    ["evidence"] = new JsonArray(JsonValue.Create(differenceSeq)),
+                }
+            );
             verdicts.Add(difference.Verdict);
             reason ??= difference.Reason;
         }
         else if (step.Expectation is { } expected && failure is null && unresolved.Count == 0 && sent > 0)
         {
-            var expectedText = ExpectationEvaluator.Text(expected) + (series.LastExpectation is { } lastExpectation ? $"; last: {ExpectationEvaluator.Text(lastExpectation)}" : string.Empty);
-            journal.Write("expectation", step.Number, new JsonObject
-            {
-                ["subject"] = "rest",
-                ["expected_text"] = expectedText,
-                ["observed_text"] = $"all {sent} iterations as expected",
-                ["verdict"] = "match",
-                ["evidence"] = new JsonArray(JsonValue.Create(firstSeq), JsonValue.Create(lastSeq)),
-            });
+            var expectedText =
+                ExpectationEvaluator.Text(expected)
+                + (series.LastExpectation is { } lastExpectation ? $"; last: {ExpectationEvaluator.Text(lastExpectation)}" : string.Empty);
+            journal.Write(
+                "expectation",
+                step.Number,
+                new JsonObject
+                {
+                    ["subject"] = "rest",
+                    ["expected_text"] = expectedText,
+                    ["observed_text"] = $"all {sent} iterations as expected",
+                    ["verdict"] = "match",
+                    ["evidence"] = new JsonArray(JsonValue.Create(firstSeq), JsonValue.Create(lastSeq)),
+                }
+            );
             verdicts.Add(Verdict.Match);
         }
         else if (step.Expectation is null && sent > 0)
@@ -580,11 +679,13 @@ internal sealed class ScenarioRunner(
         }
 
         string? captured = null;
-        if (response.Status is >= 200 and < 300
+        if (
+            response.Status is >= 200 and < 300
             && JsonPath.TryGet(response.Json, capture.Path, out var node)
             && node is JsonValue value
             && value.TryGetValue<string>(out var text)
-            && text.Length > 0)
+            && text.Length > 0
+        )
         {
             captured = text;
         }
@@ -600,7 +701,17 @@ internal sealed class ScenarioRunner(
         {
             state.Define(reference, captured);
             policy.AllowCaptured(captured);
-            pending.Add(("resource", new JsonObject { ["alias"] = reference.Label, ["id"] = captured, ["created"] = false }));
+            pending.Add(
+                (
+                    "resource",
+                    new JsonObject
+                    {
+                        ["alias"] = reference.Label,
+                        ["id"] = captured,
+                        ["created"] = false,
+                    }
+                )
+            );
         }
         else if (capture.Secret is { } secret)
         {
@@ -638,9 +749,14 @@ internal sealed class ScenarioRunner(
                 var request = RequestFactory.Build(item.Request, "cleanup", state, redactor, Expect.Status(200), isCleanup: true);
                 var response = await rest.SendAsync(request, CancellationToken.None).ConfigureAwait(false);
                 evidence = response.JournalSeq;
-                outcome = response.Failure == RestFailure.None && (response.Status is >= 200 and < 300 || response.Status == 404)
-                    ? (response.Status == 404 ? "already-gone" : item.Request.Method == HttpMethod.Delete ? "deleted" : "restored")
-                    : "failed";
+                outcome =
+                    response.Failure == RestFailure.None && (response.Status is >= 200 and < 300 || response.Status == 404)
+                        ? (
+                            response.Status == 404 ? "already-gone"
+                            : item.Request.Method == HttpMethod.Delete ? "deleted"
+                            : "restored"
+                        )
+                        : "failed";
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
@@ -654,13 +770,17 @@ internal sealed class ScenarioRunner(
 
             try
             {
-                journal.Write("cleanup", "cleanup", new JsonObject
-                {
-                    ["resource"] = item.Label,
-                    ["outcome"] = outcome,
-                    ["manual"] = outcome == "failed" ? item.ManualGesture : null,
-                    ["evidence"] = evidence == 0 ? new JsonArray() : new JsonArray(JsonValue.Create(evidence)),
-                });
+                journal.Write(
+                    "cleanup",
+                    "cleanup",
+                    new JsonObject
+                    {
+                        ["resource"] = item.Label,
+                        ["outcome"] = outcome,
+                        ["manual"] = outcome == "failed" ? item.ManualGesture : null,
+                        ["evidence"] = evidence == 0 ? new JsonArray() : new JsonArray(JsonValue.Create(evidence)),
+                    }
+                );
             }
             catch (Exception journalFailure) when (journalFailure is not OutOfMemoryException)
             {

@@ -291,18 +291,24 @@ public sealed class RecordedGatewayFrameAssertionsTests
             Assert.StartsWith(
                 $"The event name '{eventName}' is not valid: write the name Discord sends in the `t` field, in upper snake case, such as MESSAGE_CREATE.",
                 exception.Message,
-                StringComparison.Ordinal);
+                StringComparison.Ordinal
+            );
         }
 
         Assert.False(frames.Enumerated);
     }
 
     [Theory]
-    [InlineData(GatewayOpcode.Dispatch, "The opcode Dispatch (0) is sent", "To assert on an event the bot was sent, use ShouldHaveDispatched.")]
+    [InlineData(
+        GatewayOpcode.Dispatch,
+        "The opcode Dispatch (0) is sent",
+        "To assert on an event the bot was sent, use ShouldHaveDispatched."
+    )]
     [InlineData(
         GatewayOpcode.Reconnect,
         "The opcode Reconnect (7) is sent",
-        "To assert that the bot did not reconnect, use ShouldHaveSentOnce(GatewayOpcode.Identify) and ShouldNotHaveSent(GatewayOpcode.Resume).")]
+        "To assert that the bot did not reconnect, use ShouldHaveSentOnce(GatewayOpcode.Identify) and ShouldNotHaveSent(GatewayOpcode.Resume)."
+    )]
     [InlineData(GatewayOpcode.InvalidSession, "The opcode InvalidSession (9) is sent", "so no frame from a client can match it.")]
     [InlineData(GatewayOpcode.Hello, "The opcode Hello (10) is sent", "so no frame from a client can match it.")]
     [InlineData(GatewayOpcode.HeartbeatACK, "The opcode HeartbeatACK (11) is sent", "so no frame from a client can match it.")]
@@ -363,20 +369,16 @@ public sealed class RecordedGatewayFrameAssertionsTests
         var seen = new List<RecordedGatewayFrame>();
         var failure = new InvalidTimeZoneException("boom");
 
-        frames.ShouldHaveDispatchedOnce(
-            "GUILD_CREATE",
-            f =>
-            {
-                seen.Add(f);
-                return true;
-            });
-        frames.ShouldHaveSentOnce(
-            GatewayOpcode.Identify,
-            f =>
-            {
-                seen.Add(f);
-                return true;
-            });
+        frames.ShouldHaveDispatchedOnce("GUILD_CREATE", f =>
+        {
+            seen.Add(f);
+            return true;
+        });
+        frames.ShouldHaveSentOnce(GatewayOpcode.Identify, f =>
+        {
+            seen.Add(f);
+            return true;
+        });
 
         Assert.Equal(["GUILD_CREATE", null], seen.Select(f => f.EventName));
         Assert.Equal([GatewayOpcode.Dispatch, GatewayOpcode.Identify], seen.Select(f => f.Opcode!.Value));

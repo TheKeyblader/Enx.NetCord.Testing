@@ -6,9 +6,7 @@ namespace Enx.NetCord.Testing.Serialization;
 /// <summary>One validation message of a field: an upper-case Discord code and a human message.</summary>
 /// <param name="Code">The text code, such as <c>BASE_TYPE_MAX_LENGTH</c>.</param>
 /// <param name="Message">The message.</param>
-internal sealed record FieldError(
-    [property: JsonPropertyName("code")] string Code,
-    [property: JsonPropertyName("message")] string Message);
+internal sealed record FieldError([property: JsonPropertyName("code")] string Code, [property: JsonPropertyName("message")] string Message);
 
 /// <summary>
 /// A node of the <c>errors</c> tree of an <c>Invalid Form Body</c> error: child objects keyed by property name
@@ -46,8 +44,8 @@ internal sealed class FormErrorNode
 internal sealed class FormErrorNodeConverter : JsonConverter<FormErrorNode>
 {
     /// <inheritdoc />
-    public override FormErrorNode Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        => throw new NotSupportedException("The fake never reads form error trees.");
+    public override FormErrorNode Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        throw new NotSupportedException("The fake never reads form error trees.");
 
     /// <inheritdoc />
     public override void Write(Utf8JsonWriter writer, FormErrorNode value, JsonSerializerOptions options)

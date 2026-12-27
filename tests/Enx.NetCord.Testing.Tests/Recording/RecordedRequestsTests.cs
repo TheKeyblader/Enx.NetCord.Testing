@@ -24,7 +24,8 @@ public sealed class RecordedRequestsTests
             HttpMethod.Post,
             new StringContent("{\"content\":\"hello\"}", Encoding.UTF8, "application/json"),
             $"/channels/123/messages",
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var post = Assert.Single(discord.Recorded.Requests);
         Assert.Equal("POST", post.Method);
@@ -82,7 +83,9 @@ public sealed class RecordedRequestsTests
     [Fact]
     public async Task Requests_UnimplementedRouteInStrictMode_RecordsNoStatusAndNoResponse()
     {
-        await using var discord = Facade.FacadeTestSupport.CreateWithoutHandlers(new FakeDiscordOptions { UnimplementedRoutes = UnimplementedRouteMode.Strict });
+        await using var discord = Facade.FacadeTestSupport.CreateWithoutHandlers(
+            new FakeDiscordOptions { UnimplementedRoutes = UnimplementedRouteMode.Strict }
+        );
         using var rest = discord.CreateRestClient();
 
         await Assert.ThrowsAsync<NotSupportedException>(() => rest.GetCurrentUserAsync(cancellationToken: Ct));
@@ -99,8 +102,9 @@ public sealed class RecordedRequestsTests
         await using var discord = CreateFake();
         using var rest = discord.CreateRestClient();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, $"/users/@me", cancellationToken: Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, $"/users/@me", cancellationToken: Ct)
+        );
 
         var request = Assert.Single(discord.Recorded.Requests);
         Assert.Equal("PATCH", request.Method);
@@ -114,8 +118,7 @@ public sealed class RecordedRequestsTests
         await using var discord = CreateFake();
         using var rest = discord.CreateRestClient();
 
-        await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Put, $"/users/@me", cancellationToken: Ct));
+        await Assert.ThrowsAsync<RestException>(() => rest.SendRequestAsync(HttpMethod.Put, $"/users/@me", cancellationToken: Ct));
 
         var request = Assert.Single(discord.Recorded.Requests);
         Assert.Equal(HttpStatusCode.MethodNotAllowed, request.StatusCode);
@@ -162,7 +165,12 @@ public sealed class RecordedRequestsTests
         Assert.Equal("[redacted]", request.RouteParameters["webhook_token"]);
         Assert.Equal("55", request.RouteParameters["webhook_id"]);
         Assert.Equal([("token", "[redacted]"), ("wait", "true")], request.Query.Select(pair => (pair.Key, pair.Value)));
-        var everything = string.Join('|', request.Path, string.Join(',', request.RouteParameters.Values), request.ResponseBody?.GetRawText());
+        var everything = string.Join(
+            '|',
+            request.Path,
+            string.Join(',', request.RouteParameters.Values),
+            request.ResponseBody?.GetRawText()
+        );
         Assert.DoesNotContain(Secret, everything, StringComparison.Ordinal);
         Assert.DoesNotContain(discord.Token.RawToken, everything, StringComparison.Ordinal);
     }
@@ -203,7 +211,11 @@ public sealed class RecordedRequestsTests
         using var rest = discord.CreateRestClient();
 
         await rest.SendRequestAsync(
-            HttpMethod.Post, new StringContent("just text", Encoding.UTF8, "text/plain"), $"/channels/123/messages", cancellationToken: Ct);
+            HttpMethod.Post,
+            new StringContent("just text", Encoding.UTF8, "text/plain"),
+            $"/channels/123/messages",
+            cancellationToken: Ct
+        );
 
         var request = Assert.Single(discord.Recorded.Requests);
         Assert.Null(request.RequestBody);
@@ -217,7 +229,11 @@ public sealed class RecordedRequestsTests
         using var rest = discord.CreateRestClient();
 
         await rest.SendRequestAsync(
-            HttpMethod.Post, new StringContent("{not json", Encoding.UTF8, "application/json"), $"/channels/123/messages", cancellationToken: Ct);
+            HttpMethod.Post,
+            new StringContent("{not json", Encoding.UTF8, "application/json"),
+            $"/channels/123/messages",
+            cancellationToken: Ct
+        );
 
         var request = Assert.Single(discord.Recorded.Requests);
         Assert.Null(request.RequestBody);
@@ -231,7 +247,11 @@ public sealed class RecordedRequestsTests
         using var rest = discord.CreateRestClient();
 
         await rest.SendRequestAsync(
-            HttpMethod.Post, new StringContent("null", Encoding.UTF8, "application/json"), $"/channels/123/messages", cancellationToken: Ct);
+            HttpMethod.Post,
+            new StringContent("null", Encoding.UTF8, "application/json"),
+            $"/channels/123/messages",
+            cancellationToken: Ct
+        );
 
         var body = Assert.Single(discord.Recorded.Requests).RequestBody;
         Assert.NotNull(body);
@@ -312,9 +332,14 @@ public sealed class RecordedRequestsTests
         await using var discord = CreateFake();
         using var rest = discord.CreateRestClient();
 
-        await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(
-                HttpMethod.Put, new StringContent("{\"a\":1}", Encoding.UTF8, "application/json"), $"/users/@me", cancellationToken: Ct));
+        await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
+                HttpMethod.Put,
+                new StringContent("{\"a\":1}", Encoding.UTF8, "application/json"),
+                $"/users/@me",
+                cancellationToken: Ct
+            )
+        );
 
         var request = Assert.Single(discord.Recorded.Requests);
         Assert.Equal(HttpStatusCode.MethodNotAllowed, request.StatusCode);
@@ -327,9 +352,14 @@ public sealed class RecordedRequestsTests
         await using var discord = Facade.FacadeTestSupport.CreateWithoutHandlers();
         using var rest = discord.CreateRestClient();
 
-        await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(
-                HttpMethod.Post, new StringContent("{\"a\":1}", Encoding.UTF8, "application/json"), $"/channels/123/messages", cancellationToken: Ct));
+        await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
+                HttpMethod.Post,
+                new StringContent("{\"a\":1}", Encoding.UTF8, "application/json"),
+                $"/channels/123/messages",
+                cancellationToken: Ct
+            )
+        );
 
         var request = Assert.Single(discord.Recorded.Requests);
         Assert.Equal(HttpStatusCode.NotFound, request.StatusCode);
@@ -342,9 +372,14 @@ public sealed class RecordedRequestsTests
         await using var discord = CreateFake();
         using var rest = discord.CreateRestClient();
 
-        await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(
-                HttpMethod.Post, new StringContent("{\"a\":1}", Encoding.UTF8, "application/json"), $"/not-a-route", cancellationToken: Ct));
+        await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
+                HttpMethod.Post,
+                new StringContent("{\"a\":1}", Encoding.UTF8, "application/json"),
+                $"/not-a-route",
+                cancellationToken: Ct
+            )
+        );
 
         var request = Assert.Single(discord.Recorded.Requests);
         Assert.Null(request.RouteTemplate);
@@ -466,11 +501,8 @@ public sealed class RecordedRequestsTests
         Assert.Same(first[0], second[0]);
     }
 
-    private static StringContent Multipart(string disposition)
-        => new(
-            $"--xyz\r\nContent-Disposition: {disposition}\r\n\r\n{{\"a\":1}}\r\n--xyz--\r\n",
-            Encoding.UTF8,
-            "multipart/form-data");
+    private static StringContent Multipart(string disposition) =>
+        new($"--xyz\r\nContent-Disposition: {disposition}\r\n\r\n{{\"a\":1}}\r\n--xyz--\r\n", Encoding.UTF8, "multipart/form-data");
 
     private static FakeDiscord CreateFake()
     {
@@ -485,6 +517,6 @@ public sealed class RecordedRequestsTests
         return FakeDiscord.Create(null, RouteTable.Create(RouteInventory.All, bindings));
     }
 
-    private static RestResult User(string id, string username)
-        => RestResult.Ok(new TestUserDto(id, username), TestJsonContext.Default.TestUserDto);
+    private static RestResult User(string id, string username) =>
+        RestResult.Ok(new TestUserDto(id, username), TestJsonContext.Default.TestUserDto);
 }

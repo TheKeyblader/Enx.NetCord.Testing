@@ -17,8 +17,8 @@ internal static class RateLimitHeaders
     /// <param name="response">The response to complete.</param>
     /// <param name="entry">The resolved operation.</param>
     /// <param name="now">The virtual response time.</param>
-    public static void AddOrdinary(FakeRestResponse response, RouteEntry entry, DateTimeOffset now)
-        => Add(response, entry, now, remaining: 4, resetAfterSeconds: 0);
+    public static void AddOrdinary(FakeRestResponse response, RouteEntry entry, DateTimeOffset now) =>
+        Add(response, entry, now, remaining: 4, resetAfterSeconds: 0);
 
     /// <summary>Adds the headers of an injected per-user 429.</summary>
     /// <param name="response">The response to complete.</param>
@@ -42,8 +42,6 @@ internal static class RateLimitHeaders
         response.Headers.Add(new(Reset, FormatUnixSeconds(resetMilliseconds)));
     }
 
-    private static string FormatUnixSeconds(long milliseconds)
-        => string.Create(
-            CultureInfo.InvariantCulture,
-            $"{milliseconds / 1000}.{milliseconds % 1000:D3}");
+    private static string FormatUnixSeconds(long milliseconds) =>
+        string.Create(CultureInfo.InvariantCulture, $"{milliseconds / 1000}.{milliseconds % 1000:D3}");
 }

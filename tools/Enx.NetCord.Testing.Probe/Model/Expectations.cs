@@ -30,18 +30,19 @@ internal abstract record JsonExpectation
     internal sealed record IsReference(Ref Reference) : JsonExpectation;
 
     /// <summary>A short text for the plan.</summary>
-    public string Describe() => this switch
-    {
-        Number number => number.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        Text text => $"\"{text.Value}\"",
-        Flag flag => flag.Value ? "true" : "false",
-        Null => "null",
-        PresentValue => "present",
-        AbsentValue => "absent",
-        AbsentOrNullValue => "absent or null",
-        IsReference reference => reference.Reference.Label,
-        _ => "?",
-    };
+    public string Describe() =>
+        this switch
+        {
+            Number number => number.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            Text text => $"\"{text.Value}\"",
+            Flag flag => flag.Value ? "true" : "false",
+            Null => "null",
+            PresentValue => "present",
+            AbsentValue => "absent",
+            AbsentOrNullValue => "absent or null",
+            IsReference reference => reference.Reference.Label,
+            _ => "?",
+        };
 }
 
 /// <summary>Builders for <see cref="JsonExpectation"/>.</summary>
@@ -109,19 +110,23 @@ internal sealed record RestExpectation
 
     /// <summary>Expects an error of this code (and message, when given) on a field of <c>errors</c>.</summary>
     public RestExpectation FieldError(string path, string code, string? message = null) =>
-        this with { Fields = Fields.Add(new FieldExpectation(path, code, message)) };
+        this with
+        {
+            Fields = Fields.Add(new FieldExpectation(path, code, message)),
+        };
 
     /// <summary>Expects at least one error on a field of <c>errors</c>, whatever its code.</summary>
-    public RestExpectation FieldErrorPresent(string path) =>
-        this with { Fields = Fields.Add(new FieldExpectation(path, null, null)) };
+    public RestExpectation FieldErrorPresent(string path) => this with { Fields = Fields.Add(new FieldExpectation(path, null, null)) };
 
     /// <summary>Expects a value in the body, at a dotted path.</summary>
-    public RestExpectation WithBody(string path, JsonExpectation value) =>
-        this with { Body = Body.Add(new BodyExpectation(path, value)) };
+    public RestExpectation WithBody(string path, JsonExpectation value) => this with { Body = Body.Add(new BodyExpectation(path, value)) };
 
     /// <summary>Names another result that the point already anticipates; matching it is still a mismatch.</summary>
     public RestExpectation Or(string label, RestExpectation alternative) =>
-        this with { Alternatives = Alternatives.Add(new NamedAlternative(label, alternative with { Alternatives = [] })) };
+        this with
+        {
+            Alternatives = Alternatives.Add(new NamedAlternative(label, alternative with { Alternatives = [] })),
+        };
 
     /// <summary>Every HTTP status the expectation or one of its alternatives mentions.</summary>
     public IEnumerable<int> AllStatuses() => Alternatives.Select(a => a.Expectation.Status).Prepend(Status);

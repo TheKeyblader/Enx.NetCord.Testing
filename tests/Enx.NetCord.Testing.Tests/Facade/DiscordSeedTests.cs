@@ -84,7 +84,8 @@ public sealed class DiscordSeedTests
         Assert.Equal(created.Guild.CreatedAt, membership.JoinedAt); // virtual clock: creation and join share the instant
         Assert.Equal(
             [discord.ApplicationId, guild.OwnerId],
-            discord.State.ListGuildMembers(StateCaller.Fixture, guild.Id).Value.Select(m => m.UserId).Order());
+            discord.State.ListGuildMembers(StateCaller.Fixture, guild.Id).Value.Select(m => m.UserId).Order()
+        );
         Assert.NotNull(discord.State.GetGuild(StateCaller.Bot, guild.Id).Value);
     }
 
@@ -137,8 +138,9 @@ public sealed class DiscordSeedTests
         await using var discord = FakeDiscord.Create();
 
         var mine = discord.Seed.Guild("Mine", ownerId: discord.ApplicationId);
-        var exception = Assert.Throws<ArgumentException>(
-            () => discord.Seed.Guild("Nowhere", withBot: false, ownerId: discord.ApplicationId));
+        var exception = Assert.Throws<ArgumentException>(() =>
+            discord.Seed.Guild("Nowhere", withBot: false, ownerId: discord.ApplicationId)
+        );
 
         Assert.Equal(discord.ApplicationId, mine.OwnerId);
         Assert.Equal([discord.ApplicationId], discord.State.ListGuildMembers(StateCaller.Fixture, mine.Id).Value.Select(m => m.UserId));
@@ -203,7 +205,10 @@ public sealed class DiscordSeedTests
         Assert.Null(discord.State.FindMember(elsewhere.Id, discord.ApplicationId));
         Assert.Equal(StateFailureKind.UnknownGuild, discord.State.GetGuild(StateCaller.Bot, elsewhere.Id).Failure.Kind);
         Assert.Equal(StateFailureKind.MissingAccess, discord.State.GetChannel(StateCaller.Bot, channel.Id).Failure.Kind);
-        Assert.Equal([elsewhere.OwnerId, carol], discord.State.ListGuildMembers(StateCaller.Fixture, elsewhere.Id).Value.Select(m => m.UserId));
+        Assert.Equal(
+            [elsewhere.OwnerId, carol],
+            discord.State.ListGuildMembers(StateCaller.Fixture, elsewhere.Id).Value.Select(m => m.UserId)
+        );
     }
 
     [Fact]
@@ -341,7 +346,8 @@ public sealed class DiscordSeedTests
         Assert.Collection(
             StateTestSupport.Drain(subscription),
             change => Assert.Equal(alice, Assert.IsType<UserCreated>(change).User.Id),
-            change => Assert.Equal(alice, Assert.IsType<MemberAdded>(change).Member.UserId));
+            change => Assert.Equal(alice, Assert.IsType<MemberAdded>(change).Member.UserId)
+        );
     }
 
     [Fact]
@@ -413,7 +419,8 @@ public sealed class DiscordSeedTests
         // Only the bot and the owner: the failed call added nobody.
         Assert.Equal(
             [discord.ApplicationId, guild.OwnerId],
-            discord.State.ListGuildMembers(StateCaller.Fixture, guild.Id).Value.Select(m => m.UserId).Order());
+            discord.State.ListGuildMembers(StateCaller.Fixture, guild.Id).Value.Select(m => m.UserId).Order()
+        );
     }
 
     [Fact]

@@ -147,8 +147,8 @@ public sealed class FakeDiscordInteractions
     /// <exception cref="ArgumentException">The custom ID is invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An ID is zero.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    public InteractionRequest Button(string customId, ulong user, ulong message)
-        => Component(customId, MessageComponents.Button, user, message, [], []);
+    public InteractionRequest Button(string customId, ulong user, ulong message) =>
+        Component(customId, MessageComponents.Button, user, message, [], []);
 
     /// <summary>Describes a choice in a string select of a message.</summary>
     /// <remarks>
@@ -165,8 +165,8 @@ public sealed class FakeDiscordInteractions
     /// <exception cref="ArgumentException">The custom ID or the values are invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An ID is zero.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    public InteractionRequest StringMenu(string customId, ulong user, ulong message, params string[] values)
-        => Component(customId, MessageComponents.StringSelect, user, message, InteractionArguments.ValidateValues(values, nameof(values)), []);
+    public InteractionRequest StringMenu(string customId, ulong user, ulong message, params string[] values) =>
+        Component(customId, MessageComponents.StringSelect, user, message, InteractionArguments.ValidateValues(values, nameof(values)), []);
 
     /// <summary>Describes a choice of users in a user select of a message.</summary>
     /// <remarks>
@@ -182,8 +182,8 @@ public sealed class FakeDiscordInteractions
     /// <exception cref="ArgumentException">The custom ID or the IDs are invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An ID is zero.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    public InteractionRequest UserMenu(string customId, ulong user, ulong message, params ulong[] users)
-        => Component(customId, MessageComponents.UserSelect, user, message, [], InteractionArguments.ValidateIds(users, nameof(users)));
+    public InteractionRequest UserMenu(string customId, ulong user, ulong message, params ulong[] users) =>
+        Component(customId, MessageComponents.UserSelect, user, message, [], InteractionArguments.ValidateIds(users, nameof(users)));
 
     /// <summary>Describes a choice of roles in a role select of a message.</summary>
     /// <remarks>Checked as <see cref="StringMenu"/>; each role must be a role of the message's guild, resolved in <c>data.resolved.roles</c>.</remarks>
@@ -196,8 +196,8 @@ public sealed class FakeDiscordInteractions
     /// <exception cref="ArgumentException">The custom ID or the IDs are invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An ID is zero.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    public InteractionRequest RoleMenu(string customId, ulong user, ulong message, params ulong[] roles)
-        => Component(customId, MessageComponents.RoleSelect, user, message, [], InteractionArguments.ValidateIds(roles, nameof(roles)));
+    public InteractionRequest RoleMenu(string customId, ulong user, ulong message, params ulong[] roles) =>
+        Component(customId, MessageComponents.RoleSelect, user, message, [], InteractionArguments.ValidateIds(roles, nameof(roles)));
 
     /// <summary>Describes a choice of users or roles in a mentionable select of a message.</summary>
     /// <remarks>Checked as <see cref="StringMenu"/>; each ID is resolved as a user of the fake, otherwise as a role of the message's guild.</remarks>
@@ -210,8 +210,15 @@ public sealed class FakeDiscordInteractions
     /// <exception cref="ArgumentException">The custom ID or the IDs are invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An ID is zero.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    public InteractionRequest MentionableMenu(string customId, ulong user, ulong message, params ulong[] mentionables)
-        => Component(customId, MessageComponents.MentionableSelect, user, message, [], InteractionArguments.ValidateIds(mentionables, nameof(mentionables)));
+    public InteractionRequest MentionableMenu(string customId, ulong user, ulong message, params ulong[] mentionables) =>
+        Component(
+            customId,
+            MessageComponents.MentionableSelect,
+            user,
+            message,
+            [],
+            InteractionArguments.ValidateIds(mentionables, nameof(mentionables))
+        );
 
     /// <summary>Describes a choice of channels in a channel select of a message.</summary>
     /// <remarks>
@@ -227,8 +234,15 @@ public sealed class FakeDiscordInteractions
     /// <exception cref="ArgumentException">The custom ID or the IDs are invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An ID is zero.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    public InteractionRequest ChannelMenu(string customId, ulong user, ulong message, params ulong[] channels)
-        => Component(customId, MessageComponents.ChannelSelect, user, message, [], InteractionArguments.ValidateIds(channels, nameof(channels)));
+    public InteractionRequest ChannelMenu(string customId, ulong user, ulong message, params ulong[] channels) =>
+        Component(
+            customId,
+            MessageComponents.ChannelSelect,
+            user,
+            message,
+            [],
+            InteractionArguments.ValidateIds(channels, nameof(channels))
+        );
 
     /// <summary>Describes the submission of a modal not tied to a displayed one, to test a modal handler alone.</summary>
     /// <remarks>
@@ -271,7 +285,13 @@ public sealed class FakeDiscordInteractions
     }
 
     private ComponentRequest Component(
-        string customId, int componentType, ulong user, ulong message, ImmutableArray<string> strings, ImmutableArray<ulong> entities)
+        string customId,
+        int componentType,
+        ulong user,
+        ulong message,
+        ImmutableArray<string> strings,
+        ImmutableArray<ulong> entities
+    )
     {
         _fake.ThrowIfDisposed();
         return new ComponentRequest(this, customId, componentType, user, message, strings, entities);
@@ -297,7 +317,11 @@ public sealed class FakeDiscordInteractions
 
     /// <summary>Runs the direct path of ADR 0007: materialize, read back with NetCord, run the handler.</summary>
     internal async Task<InteractionResult> ExecuteAsync(
-        InteractionRequest request, Func<Interaction, Task> handler, InteractionExecutionOptions? options, CancellationToken cancellationToken)
+        InteractionRequest request,
+        Func<Interaction, Task> handler,
+        InteractionExecutionOptions? options,
+        CancellationToken cancellationToken
+    )
     {
         var transport = options?.Transport ?? InteractionTransport.Gateway;
         if (!Enum.IsDefined(transport))
@@ -313,11 +337,18 @@ public sealed class FakeDiscordInteractions
         var json = JsonSerializer.Deserialize(payload, JsonInteractionInfo)
             ?? throw new InvalidOperationException("NetCord read no interaction from the fake's payload.");
 
-        var interaction = Interaction.CreateFromJson(json, CachedGuild(transport, creation, client), CreateResponder(transport, client), client);
+        var interaction = Interaction.CreateFromJson(
+            json,
+            CachedGuild(transport, creation, client),
+            CreateResponder(transport, client),
+            client
+        );
 
         // The handler is neither interrupted nor informed by the token: only the wait is abandoned (ADR 0007, § 4).
         var running = handler(interaction)
-            ?? throw new InvalidOperationException("The interaction handler returned a null task; return Task.CompletedTask when there is nothing to await.");
+            ?? throw new InvalidOperationException(
+                "The interaction handler returned a null task; return Task.CompletedTask when there is nothing to await."
+            );
         await running.WaitAsync(cancellationToken).ConfigureAwait(false);
         return TakeResult(creation.Interaction.Id, client);
     }
@@ -352,14 +383,16 @@ public sealed class FakeDiscordInteractions
             throw new OperationCanceledException(
                 $"The interaction {interactionId} was dispatched, but the wait was canceled; discord.Interactions.GetResult({interactionId}) reads its outcome. {canceled.Message}",
                 canceled,
-                cancellationToken);
+                cancellationToken
+            );
         }
         catch (InvalidOperationException unsettled) when (unsettled is not ObjectDisposedException)
         {
             // The Gateway does not settle or its pump stopped. ObjectDisposedException derives from it and stays as is: nothing can be read any more.
             throw new InvalidOperationException(
                 $"The interaction {interactionId} was created, but the Gateway did not become idle; discord.Interactions.GetResult({interactionId}) reads its outcome. {unsettled.Message}",
-                unsettled);
+                unsettled
+            );
         }
 
         var result = TakeResult(interactionId, client, out _, out _, out var faults);
@@ -389,7 +422,8 @@ public sealed class FakeDiscordInteractions
         // OrderBy is stable: the order of arrival decides within a session.
         throw new AggregateException(
             $"Several handlers threw while handling the interaction {interactionId}.",
-            faults.OrderBy(fault => fault.SessionNumber).Select(fault => fault.Exception.SourceException));
+            faults.OrderBy(fault => fault.SessionNumber).Select(fault => fault.Exception.SourceException)
+        );
     }
 
     /// <summary>
@@ -408,11 +442,26 @@ public sealed class FakeDiscordInteractions
         _fake.ThrowIfDisposed();
 
         var request = new RestRequestBody(body, contentType);
-        if (!InteractionCallbackValidators.TryRead(request, interactionId, token: null, InteractionCallbackEntry.Inline, out var input, out var error))
+        if (
+            !InteractionCallbackValidators.TryRead(
+                request,
+                interactionId,
+                token: null,
+                InteractionCallbackEntry.Inline,
+                out var input,
+                out var error
+            )
+        )
         {
             // The status and code the REST route would have answered; the instant this entry refused, as the pipeline reads one for its journal.
             _fake.State.RecordInteractionCallbackRefusal(
-                interactionId, InteractionCallbackPeek.PeekType(request), error.Status, error.Code, InteractionCallbackEntry.Inline, _fake.State.Clock.GetUtcNow());
+                interactionId,
+                InteractionCallbackPeek.PeekType(request),
+                error.Status,
+                error.Code,
+                InteractionCallbackEntry.Inline,
+                _fake.State.Clock.GetUtcNow()
+            );
             return;
         }
 
@@ -439,7 +488,12 @@ public sealed class FakeDiscordInteractions
     /// <returns>The snapshot.</returns>
     /// <exception cref="InvalidOperationException">No interaction of this fake has this ID.</exception>
     private InteractionResult TakeResult(
-        ulong interactionId, RestClient client, out Task changed, out Task attached, out ImmutableArray<InteractionHandlerFault> faults)
+        ulong interactionId,
+        RestClient client,
+        out Task changed,
+        out Task attached,
+        out ImmutableArray<InteractionHandlerFault> faults
+    )
     {
         // The journal first (ADR 0007, amendment 07B, § 5): a request it shows has already left its effect in the state read next. Its signal is
         // armed before it is read (amendment 07C), so an attempt added after the read wakes the wait.
@@ -452,7 +506,13 @@ public sealed class FakeDiscordInteractions
         faults = outcome.HandlerFaults;
 
         var callback = outcome.Callback is { } accepted
-            ? new InteractionCallbackSnapshot((InteractionCallbackType)accepted.Type, accepted.Data, accepted.IsDeferred, accepted.IsEphemeral, accepted.Entry)
+            ? new InteractionCallbackSnapshot(
+                (InteractionCallbackType)accepted.Type,
+                accepted.Data,
+                accepted.IsDeferred,
+                accepted.IsEphemeral,
+                accepted.Entry
+            )
             : null;
         var response = outcome.Response is { } message ? ToRestMessage(message, client) : null;
         var followups = Array.AsReadOnly(outcome.Followups.Select(followup => ToRestMessage(followup, client)).ToArray());
@@ -514,7 +574,11 @@ public sealed class FakeDiscordInteractions
     /// A handler of a connected client threw while handling this interaction, before or during the wait; checked before the condition. Its exception
     /// is rethrown unchanged (an <see cref="AggregateException"/> when several did).
     /// </exception>
-    public Task<InteractionResult> WaitForAsync(ulong interactionId, Func<InteractionResult, bool> condition, CancellationToken cancellationToken = default)
+    public Task<InteractionResult> WaitForAsync(
+        ulong interactionId,
+        Func<InteractionResult, bool> condition,
+        CancellationToken cancellationToken = default
+    )
     {
         ArgumentNullException.ThrowIfNull(condition);
         _fake.ThrowIfDisposed();
@@ -531,7 +595,11 @@ public sealed class FakeDiscordInteractions
     // recorded, between the snapshot and the wait completes an armed signal, and no waiter ever runs under the lock of the change or of the
     // journal. Every resumption is forced onto the thread pool, so neither a change, nor the fake's disposal, nor the test's cancellation runs it.
     // The journal's signal is never completed by the disposal: the linked token _disposal abandons the wait.
-    private async Task<InteractionResult> WaitCoreAsync(ulong interactionId, Func<InteractionResult, bool> condition, CancellationToken cancellationToken)
+    private async Task<InteractionResult> WaitCoreAsync(
+        ulong interactionId,
+        Func<InteractionResult, bool> condition,
+        CancellationToken cancellationToken
+    )
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposal.Token);
         var client = OwnedClient();
@@ -595,13 +663,14 @@ public sealed class FakeDiscordInteractions
         detach.Cancel();
         cancellationToken.ThrowIfCancellationRequested();
 
-        static void Relay(Task signal, TaskCompletionSource resumed, CancellationToken cancellationToken)
-            => _ = signal.ContinueWith(
+        static void Relay(Task signal, TaskCompletionSource resumed, CancellationToken cancellationToken) =>
+            _ = signal.ContinueWith(
                 static (_, relay) => ((TaskCompletionSource)relay!).TrySetResult(),
                 resumed,
                 cancellationToken,
                 TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);
+                TaskScheduler.Default
+            );
     }
 
     // A refusal of a rule of the state is read through the table that built the REST answer: the result says what the bot was answered.
@@ -615,19 +684,23 @@ public sealed class FakeDiscordInteractions
     {
         // The JSON the fake would answer, read back by NetCord: no mirror of NetCord's message model (ADR 0007, § 4).
         var bytes = JsonSerializer.SerializeToUtf8Bytes(
-            MessageWire.ToResponse(message, _fake.State.FindUser), FakeDiscordJsonContext.Default.MessageResponse);
+            MessageWire.ToResponse(message, _fake.State.FindUser),
+            FakeDiscordJsonContext.Default.MessageResponse
+        );
         var json = JsonSerializer.Deserialize(bytes, JsonMessageInfo)
             ?? throw new InvalidOperationException("NetCord read no message from the fake's payload.");
         return new RestMessage(json, client);
     }
 
-    private static ApplicationCommandOptionChoice ToChoice(AutocompleteChoiceValue choice)
-        => new(new JsonApplicationCommandOptionChoice
-        {
-            Name = choice.Name,
-            NameLocalizations = choice.NameLocalizations,
-            Value = choice.Value,
-        });
+    private static ApplicationCommandOptionChoice ToChoice(AutocompleteChoiceValue choice) =>
+        new(
+            new JsonApplicationCommandOptionChoice
+            {
+                Name = choice.Name,
+                NameLocalizations = choice.NameLocalizations,
+                Value = choice.Value,
+            }
+        );
 
     /// <summary>
     /// Fails the pending waits with <see cref="ObjectDisposedException"/> and disposes the client the fake lent to interactions; called once by
@@ -653,10 +726,10 @@ public sealed class FakeDiscordInteractions
     /// <c>GUILD_CREATE</c>, read in the state at execution (<see cref="InteractionGuildCache"/>). HTTP: <see langword="null"/>, as NetCord.Rest's
     /// <c>HttpInteractionFactory</c> (<c>IInteraction.CreateFromJson</c>, without a cache). A DM has no guild.
     /// </summary>
-    private Guild? CachedGuild(InteractionTransport transport, InteractionCreation creation, RestClient client)
-        => transport == InteractionTransport.Gateway
-            && creation.Interaction.GuildId is { } guildId
-            && _fake.State.ProjectInteractionGuild(guildId) is { } projection
+    private Guild? CachedGuild(InteractionTransport transport, InteractionCreation creation, RestClient client) =>
+        transport == InteractionTransport.Gateway
+        && creation.Interaction.GuildId is { } guildId
+        && _fake.State.ProjectInteractionGuild(guildId) is { } projection
             ? InteractionGuildCache.Create(projection, client)
             : null;
 
@@ -670,13 +743,26 @@ public sealed class FakeDiscordInteractions
     /// The HTTP body goes to <see cref="RespondInline"/>: the same reader and the same mutation as the REST callback route. A refused inline
     /// response is not reported to the bot (Discord does not tell an HTTP bot); it is kept for <see cref="InteractionResult.RejectedCallbacks"/>.
     /// </remarks>
-    private Func<IInteraction, InteractionCallbackProperties, bool, RestRequestProperties?, CancellationToken, Task<InteractionCallbackResponse?>> CreateResponder(
-        InteractionTransport transport, RestClient client)
+    private Func<
+        IInteraction,
+        InteractionCallbackProperties,
+        bool,
+        RestRequestProperties?,
+        CancellationToken,
+        Task<InteractionCallbackResponse?>
+    > CreateResponder(InteractionTransport transport, RestClient client)
     {
         if (transport == InteractionTransport.Gateway)
         {
-            return (interaction, callback, withResponse, properties, cancellationToken)
-                => client.SendInteractionResponseAsync(interaction.Id, interaction.Token, callback, withResponse, properties, cancellationToken);
+            return (interaction, callback, withResponse, properties, cancellationToken) =>
+                client.SendInteractionResponseAsync(
+                    interaction.Id,
+                    interaction.Token,
+                    callback,
+                    withResponse,
+                    properties,
+                    cancellationToken
+                );
         }
 
         var responded = 0;
@@ -687,7 +773,8 @@ public sealed class FakeDiscordInteractions
             if (Interlocked.Exchange(ref responded, 1) != 0)
             {
                 throw new InvalidOperationException(
-                    "The initial response of an HTTP interaction has already been written to the HTTP response; it can be sent only once.");
+                    "The initial response of an HTTP interaction has already been written to the HTTP response; it can be sent only once."
+                );
             }
 
             using var body = callback.Serialize();

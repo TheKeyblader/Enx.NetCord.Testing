@@ -12,7 +12,12 @@ public sealed class GatewayCaptureTests
     private static readonly Uri Gateway = new("wss://gateway.discord.gg/?v=10&encoding=json&compress=uncompressed");
 
     // No spacing by default: these tests send several IDENTIFY without moving the virtual clock (the spacing has its own tests).
-    private static (GatewayFixture Fixture, HandleCapture Capture, IWebSocketConnection Connection, ScriptedWebSocketConnection Server) Open(int planned = 20, int slack = 10, bool logReceived = true, TimeSpan? spacing = null)
+    private static (
+        GatewayFixture Fixture,
+        HandleCapture Capture,
+        IWebSocketConnection Connection,
+        ScriptedWebSocketConnection Server
+    ) Open(int planned = 20, int slack = 10, bool logReceived = true, TimeSpan? spacing = null)
     {
         var fixture = new GatewayFixture(planned, spacing ?? TimeSpan.Zero, slack);
         var capture = new HandleCapture("bot", fixture.Runtime);
@@ -25,7 +30,7 @@ public sealed class GatewayCaptureTests
     {
         var buffer = new byte[8192];
         var last = string.Empty;
-        for (var received = 0; received < messages;)
+        for (var received = 0; received < messages; )
         {
             var result = await connection.ReceiveAsync(buffer, token);
             if (result.EndOfMessage)
@@ -70,7 +75,12 @@ public sealed class GatewayCaptureTests
             ["d"] = new System.Text.Json.Nodes.JsonObject { ["token"] = token, ["intents"] = 513 },
         }.ToJsonString();
 
-        await connection.SendAsync(Encoding.UTF8.GetBytes(identify), WebSocketMessageType.Text, WebSocketMessageFlags.EndOfMessage, TestContext.Current.CancellationToken);
+        await connection.SendAsync(
+            Encoding.UTF8.GetBytes(identify),
+            WebSocketMessageType.Text,
+            WebSocketMessageFlags.EndOfMessage,
+            TestContext.Current.CancellationToken
+        );
 
         Assert.DoesNotContain(token, fixture.Journal.Text, StringComparison.Ordinal);
         Assert.Contains("<redacted:bot-token#1>", fixture.Journal.Text, StringComparison.Ordinal);
@@ -88,12 +98,28 @@ public sealed class GatewayCaptureTests
         await connection.OpenAsync(Gateway, TestContext.Current.CancellationToken);
         var bytes = Encoding.UTF8.GetBytes("""{"op":2,"d":{"token":"x","intents":1}}""");
 
-        await connection.SendAsync(bytes, WebSocketMessageType.Text, WebSocketMessageFlags.EndOfMessage, TestContext.Current.CancellationToken);
-        await connection.SendAsync(bytes, WebSocketMessageType.Text, WebSocketMessageFlags.EndOfMessage, TestContext.Current.CancellationToken);
+        await connection.SendAsync(
+            bytes,
+            WebSocketMessageType.Text,
+            WebSocketMessageFlags.EndOfMessage,
+            TestContext.Current.CancellationToken
+        );
+        await connection.SendAsync(
+            bytes,
+            WebSocketMessageType.Text,
+            WebSocketMessageFlags.EndOfMessage,
+            TestContext.Current.CancellationToken
+        );
         Assert.Null(fixture.Runtime.Failure);
 
         await Assert.ThrowsAsync<ProbeAbortException>(async () =>
-            await connection.SendAsync(bytes, WebSocketMessageType.Text, WebSocketMessageFlags.EndOfMessage, TestContext.Current.CancellationToken));
+            await connection.SendAsync(
+                bytes,
+                WebSocketMessageType.Text,
+                WebSocketMessageFlags.EndOfMessage,
+                TestContext.Current.CancellationToken
+            )
+        );
 
         Assert.NotNull(fixture.Runtime.Failure);
         Assert.Contains("IDENTIFY", fixture.Runtime.Failure, StringComparison.Ordinal);
@@ -108,8 +134,14 @@ public sealed class GatewayCaptureTests
         await connection.OpenAsync(Gateway, TestContext.Current.CancellationToken);
         fixture.Runtime.Fail("a guild outside the whitelist");
 
-        await Assert.ThrowsAsync<ProbeAbortException>(async () => await connection.SendAsync(
-            Encoding.UTF8.GetBytes("""{"op":2,"d":{"token":"x","intents":1}}"""), WebSocketMessageType.Text, WebSocketMessageFlags.EndOfMessage, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ProbeAbortException>(async () =>
+            await connection.SendAsync(
+                Encoding.UTF8.GetBytes("""{"op":2,"d":{"token":"x","intents":1}}"""),
+                WebSocketMessageType.Text,
+                WebSocketMessageFlags.EndOfMessage,
+                TestContext.Current.CancellationToken
+            )
+        );
 
         Assert.Equal(0, fixture.Runtime.IdentifyCount);
         Assert.Equal(1, fixture.Runtime.IdentifyRefused);
@@ -138,7 +170,9 @@ public sealed class GatewayCaptureTests
     {
         var (fixture, _, connection, server) = Open();
 
-        await Assert.ThrowsAsync<ProbeGuardException>(async () => await connection.OpenAsync(new Uri(uri), TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ProbeGuardException>(async () =>
+            await connection.OpenAsync(new Uri(uri), TestContext.Current.CancellationToken)
+        );
 
         Assert.NotNull(fixture.Runtime.Failure);
         Assert.Null(server.Opened);
@@ -153,7 +187,11 @@ public sealed class GatewayCaptureTests
         server.Push(Wire.Ready(guilds: Ids.G1));
         await ReceiveAllAsync(connection, 1, TestContext.Current.CancellationToken);
 
-        var second = new CapturingWebSocketConnectionProvider(new ScriptedWebSocketProvider(() => new ScriptedWebSocketConnection()), new HandleCapture("bot", fixture.Runtime), 0).CreateConnection();
+        var second = new CapturingWebSocketConnectionProvider(
+            new ScriptedWebSocketProvider(() => new ScriptedWebSocketConnection()),
+            new HandleCapture("bot", fixture.Runtime),
+            0
+        ).CreateConnection();
         await second.OpenAsync(new Uri("wss://resume.discord.gg/?v=10&encoding=json"), TestContext.Current.CancellationToken);
 
         Assert.Null(fixture.Runtime.Failure);
@@ -272,7 +310,9 @@ public sealed class GatewayCaptureTests
         var provider = new CapturingWebSocketConnectionProvider(new ThrowingProvider(), capture, 0);
         var connection = provider.CreateConnection();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await connection.OpenAsync(Gateway, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await connection.OpenAsync(Gateway, TestContext.Current.CancellationToken)
+        );
 
         var close = Assert.Single(fixture.Journal.Of("gateway.close"));
         Assert.Equal("error", close["by"]!.GetValue<string>());
@@ -284,13 +324,9 @@ public sealed class GatewayCaptureTests
 
         public ReadOnlySpan<byte> Decompress(ReadOnlySpan<byte> payload) => payload.ToArray();
 
-        public void Initialize()
-        {
-        }
+        public void Initialize() { }
 
-        public void Dispose()
-        {
-        }
+        public void Dispose() { }
     }
 
     private sealed class ThrowingProvider : IWebSocketConnectionProvider
@@ -303,21 +339,27 @@ public sealed class GatewayCaptureTests
 
             public string? CloseStatusDescription => null;
 
-            public ValueTask OpenAsync(Uri uri, CancellationToken cancellationToken = default) => throw new InvalidOperationException("no network");
+            public ValueTask OpenAsync(Uri uri, CancellationToken cancellationToken = default) =>
+                throw new InvalidOperationException("no network");
 
-            public void Abort()
-            {
-            }
+            public void Abort() { }
 
-            public ValueTask CloseAsync(int closeStatus, string? closeStatusDescription, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+            public ValueTask CloseAsync(int closeStatus, string? closeStatusDescription, CancellationToken cancellationToken = default) =>
+                ValueTask.CompletedTask;
 
-            public ValueTask<WebSocketConnectionReceiveResult> ReceiveAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => throw new InvalidOperationException();
+            public ValueTask<WebSocketConnectionReceiveResult> ReceiveAsync(
+                Memory<byte> buffer,
+                CancellationToken cancellationToken = default
+            ) => throw new InvalidOperationException();
 
-            public ValueTask SendAsync(ReadOnlyMemory<byte> buffer, WebSocketMessageType messageType, WebSocketMessageFlags messageFlags, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+            public ValueTask SendAsync(
+                ReadOnlyMemory<byte> buffer,
+                WebSocketMessageType messageType,
+                WebSocketMessageFlags messageFlags,
+                CancellationToken cancellationToken = default
+            ) => ValueTask.CompletedTask;
 
-            public void Dispose()
-            {
-            }
+            public void Dispose() { }
         }
     }
 }

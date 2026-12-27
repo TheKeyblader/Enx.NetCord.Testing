@@ -41,7 +41,10 @@ internal sealed partial class FakeDiscordState
 
             if (input.UserId == botId || input.OtherUserId == botId)
             {
-                throw new ArgumentException("The bot is not part of a DM between two users: open its own DM with GetOrCreateDmChannel.", nameof(input));
+                throw new ArgumentException(
+                    "The bot is not part of a DM between two users: open its own DM with GetOrCreateDmChannel.",
+                    nameof(input)
+                );
             }
 
             if (!_users.ContainsKey(input.UserId))
@@ -54,8 +57,12 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.UnknownUser, input.OtherUserId);
             }
 
-            var existing = _channels.Values.FirstOrDefault(channel => channel.Kind == ChannelKind.Dm && channel.BotAbsent
-                && channel.RecipientIds.Contains(input.UserId) && channel.RecipientIds.Contains(input.OtherUserId));
+            var existing = _channels.Values.FirstOrDefault(channel =>
+                channel.Kind == ChannelKind.Dm
+                && channel.BotAbsent
+                && channel.RecipientIds.Contains(input.UserId)
+                && channel.RecipientIds.Contains(input.OtherUserId)
+            );
             if (existing is not null)
             {
                 return (existing.ToSnapshot(), false);
@@ -106,7 +113,8 @@ internal sealed partial class FakeDiscordState
                 input.WithBot
                     ? $"A group DM has between 1 and {MaxGroupDmRecipients} recipients besides the bot."
                     : $"A group DM without the bot has between 1 and {MaxGroupDmParticipants} participants.",
-                nameof(input));
+                nameof(input)
+            );
         }
 
         if (input.RecipientIds.Distinct().Count() != input.RecipientIds.Length)
@@ -116,7 +124,11 @@ internal sealed partial class FakeDiscordState
 
         if (input.Name is { } name && !IsValidChannelName(name))
         {
-            throw new ArgumentOutOfRangeException(nameof(input), name, $"A group DM name is between 1 and {MaxChannelNameLength} characters long.");
+            throw new ArgumentOutOfRangeException(
+                nameof(input),
+                name,
+                $"A group DM name is between 1 and {MaxChannelNameLength} characters long."
+            );
         }
 
         lock (_gate)
@@ -132,7 +144,8 @@ internal sealed partial class FakeDiscordState
                     input.WithBot
                         ? "The bot is a participant of every group DM, not one of its recipients."
                         : "The bot is not part of this group DM: it cannot be one of its recipients.",
-                    nameof(input));
+                    nameof(input)
+                );
             }
 
             foreach (var recipientId in input.RecipientIds)
@@ -143,7 +156,10 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
-            if (input.WithBot && _channels.Values.Count(channel => channel.Kind == ChannelKind.GroupDm && !channel.BotAbsent) >= MaxGroupDmChannels)
+            if (
+                input.WithBot
+                && _channels.Values.Count(channel => channel.Kind == ChannelKind.GroupDm && !channel.BotAbsent) >= MaxGroupDmChannels
+            )
             {
                 return new StateFailure(StateFailureKind.MaxGroupDms, botId);
             }
@@ -196,9 +212,7 @@ internal sealed partial class FakeDiscordState
                 return new StateFailure(StateFailureKind.CannotExecuteOnChannelType, channelId);
             }
 
-            return _users.ContainsKey(userId)
-                ? channel.ToSnapshot()
-                : new StateFailure(StateFailureKind.UnknownUser, userId);
+            return _users.ContainsKey(userId) ? channel.ToSnapshot() : new StateFailure(StateFailureKind.UnknownUser, userId);
         }
     }
 
@@ -263,10 +277,10 @@ internal sealed partial class FakeDiscordState
     /// recipient, or the bot where it is part of the channel, in a private one. The messages of an interaction do not go through it: the bot
     /// writes its response in a channel it is not part of (amendment 14B, § 1). Call only under the lock.
     /// </summary>
-    private bool MayActIn(ChannelEntity channel, ulong userId)
-        => ChannelTraits.Of(channel.Kind).Family != ChannelFamily.Private
-            || (userId == _botId && !channel.BotAbsent)
-            || channel.RecipientIds.Contains(userId);
+    private bool MayActIn(ChannelEntity channel, ulong userId) =>
+        ChannelTraits.Of(channel.Kind).Family != ChannelFamily.Private
+        || (userId == _botId && !channel.BotAbsent)
+        || channel.RecipientIds.Contains(userId);
 
     /// <summary>Whether a channel is the DM between the bot and a user: a 1:1 DM the bot is part of (ADR 0014, amendment 14B).</summary>
     private static bool IsBotDm(ChannelEntity channel) => channel.Kind == ChannelKind.Dm && !channel.BotAbsent;

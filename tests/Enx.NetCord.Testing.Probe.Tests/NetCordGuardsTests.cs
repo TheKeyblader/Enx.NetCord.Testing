@@ -20,7 +20,8 @@ public sealed class NetCordGuardsTests
         using var request = new HttpRequestMessage(new HttpMethod(method), uri);
 
         var exception = await Assert.ThrowsAsync<ProbeGuardException>(async () =>
-            await handler.SendAsync(request, TestContext.Current.CancellationToken));
+            await handler.SendAsync(request, TestContext.Current.CancellationToken)
+        );
 
         Assert.Contains("REST request", exception.Message, StringComparison.Ordinal);
     }
@@ -35,7 +36,8 @@ public sealed class NetCordGuardsTests
         request.Headers.TryAddWithoutValidation("Authorization", secret);
 
         var exception = await Assert.ThrowsAsync<ProbeGuardException>(async () =>
-            await handler.SendAsync(request, TestContext.Current.CancellationToken));
+            await handler.SendAsync(request, TestContext.Current.CancellationToken)
+        );
 
         Assert.DoesNotContain(secret, exception.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain(secret, exception.Message, StringComparison.Ordinal);
@@ -50,7 +52,8 @@ public sealed class NetCordGuardsTests
         handler.AddDefaultHeader("User-Agent", ["probe"]);
 
         // The Authorization header NetCord deposits is held by no object of the tool: the type has no field and no property.
-        const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        const BindingFlags all =
+            BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
         Assert.Empty(typeof(RefusingRestRequestHandler).GetFields(all));
         Assert.Empty(typeof(RefusingRestRequestHandler).GetProperties(all));
     }

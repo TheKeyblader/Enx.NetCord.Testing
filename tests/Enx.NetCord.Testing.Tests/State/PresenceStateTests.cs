@@ -95,9 +95,19 @@ public sealed class PresenceStateTests
         using var subscription = state.SubscribeGateway();
         clock.Advance(TimeSpan.FromMinutes(1));
 
-        var changed = state.SetPresence(
-            StateCaller.Fixture,
-            new SetPresenceInput(user.Id, Online([Activity("chess") with { CreatedAt = clock.GetUtcNow() }, Activity("go")], PresencePlatform.Desktop, PresencePlatform.Web))).ValueOrThrow();
+        var changed = state
+            .SetPresence(
+                StateCaller.Fixture,
+                new SetPresenceInput(
+                    user.Id,
+                    Online(
+                        [Activity("chess") with { CreatedAt = clock.GetUtcNow() }, Activity("go")],
+                        PresencePlatform.Desktop,
+                        PresencePlatform.Web
+                    )
+                )
+            )
+            .ValueOrThrow();
 
         Assert.False(changed);
         Assert.Empty(Drain(subscription));
@@ -142,13 +152,17 @@ public sealed class PresenceStateTests
         state.SetPresence(StateCaller.Fixture, new SetPresenceInput(user.Id, Online([Activity("chess")]))).ValueOrThrow();
 
         clock.Advance(TimeSpan.FromMinutes(1));
-        state.SetPresence(
-            StateCaller.Fixture,
-            new SetPresenceInput(user.Id, Online([Activity("go"), Activity("chess")]) with { Status = PresenceStatus.DoNotDisturb })).ValueOrThrow();
+        state
+            .SetPresence(
+                StateCaller.Fixture,
+                new SetPresenceInput(user.Id, Online([Activity("go"), Activity("chess")]) with { Status = PresenceStatus.DoNotDisturb })
+            )
+            .ValueOrThrow();
 
         Assert.Equal(
             [("go", Start.AddMinutes(1)), ("chess", Start)],
-            Read(state, guild.Id, user.Id)!.Activities.Select(activity => (activity.Name, activity.CreatedAt)));
+            Read(state, guild.Id, user.Id)!.Activities.Select(activity => (activity.Name, activity.CreatedAt))
+        );
     }
 
     [Fact]
@@ -247,13 +261,15 @@ public sealed class PresenceStateTests
         return (state, guild, users[0], users[1], users[2]);
     }
 
-    private static PresenceValue? Read(FakeDiscordState state, ulong guildId, ulong userId)
-        => state.FindGuildMembers(StateCaller.Fixture, guildId, [userId]).ValueOrThrow().Presences.SingleOrDefault()?.Presence;
+    private static PresenceValue? Read(FakeDiscordState state, ulong guildId, ulong userId) =>
+        state.FindGuildMembers(StateCaller.Fixture, guildId, [userId]).ValueOrThrow().Presences.SingleOrDefault()?.Presence;
 
     private static ActivityValue Activity(string name) => new(name, 0, State: null, Details: null, Url: null, CreatedAt: default);
 
-    private static PresenceValue Online(ActivityValue[]? activities = null, params PresencePlatform[] platforms) => new(
-        PresenceStatus.Online,
-        EquatableArray<ActivityValue>.From(activities ?? []),
-        EquatableArray<PresencePlatform>.From(platforms.Length == 0 ? [PresencePlatform.Desktop] : platforms));
+    private static PresenceValue Online(ActivityValue[]? activities = null, params PresencePlatform[] platforms) =>
+        new(
+            PresenceStatus.Online,
+            EquatableArray<ActivityValue>.From(activities ?? []),
+            EquatableArray<PresencePlatform>.From(platforms.Length == 0 ? [PresencePlatform.Desktop] : platforms)
+        );
 }

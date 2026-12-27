@@ -27,7 +27,8 @@ public sealed class GatewayPumpFailureTests
             RestPipelineContext.DefaultHostname,
             TimeSpan.FromSeconds(45),
             GatewayIntents.MessageContent,
-            translate: _ => throw new FormatException("translation bug"));
+            translate: _ => throw new FormatException("translation bug")
+        );
         try
         {
             using var connection = server.CreateProvider().CreateConnection();
@@ -59,7 +60,8 @@ public sealed class GatewayPumpFailureTests
             RestPipelineContext.DefaultHostname,
             TimeSpan.FromSeconds(45),
             GatewayIntents.MessageContent,
-            translate: _ => _failNow ? throw new FormatException("translation bug") : []);
+            translate: _ => _failNow ? throw new FormatException("translation bug") : []
+        );
         try
         {
             using var connection = server.CreateProvider().CreateConnection();
@@ -85,7 +87,9 @@ public sealed class GatewayPumpFailureTests
         await using var discord = FakeDiscord.Create();
         using var connection = await GatewayTestSupport.OpenAsync(discord);
 
-        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => discord.Gateway.FlushAsync(new CancellationToken(canceled: true)));
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            discord.Gateway.FlushAsync(new CancellationToken(canceled: true))
+        );
 
         Assert.Contains("1 frame(s) not read", error.Message, StringComparison.Ordinal);
     }

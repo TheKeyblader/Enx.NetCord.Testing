@@ -37,7 +37,11 @@ public sealed class RecordedRequestAssertionsTests
 
         var exception = Assert.Throws<FakeDiscordAssertionException>(() => discord.Recorded.ShouldHaveRequested(PostMessage));
 
-        Assert.StartsWith($"Expected at least one request matching {PostMessage}, but found none.", exception.Message, StringComparison.Ordinal);
+        Assert.StartsWith(
+            $"Expected at least one request matching {PostMessage}, but found none.",
+            exception.Message,
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -62,7 +66,11 @@ public sealed class RecordedRequestAssertionsTests
 
         var exception = Assert.Throws<FakeDiscordAssertionException>(() => discord.Recorded.ShouldHaveRequestedOnce(PostMessage));
 
-        Assert.StartsWith($"Expected exactly one request matching {PostMessage}, but found none.", exception.Message, StringComparison.Ordinal);
+        Assert.StartsWith(
+            $"Expected exactly one request matching {PostMessage}, but found none.",
+            exception.Message,
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -73,9 +81,15 @@ public sealed class RecordedRequestAssertionsTests
         await SendAsync(rest, HttpMethod.Post, $"/channels/{100}/messages", "{}");
         await SendAsync(rest, HttpMethod.Post, $"/channels/{100}/messages", "{}");
 
-        var exception = Assert.Throws<FakeDiscordAssertionException>(() => discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{100}/messages"));
+        var exception = Assert.Throws<FakeDiscordAssertionException>(() =>
+            discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{100}/messages")
+        );
 
-        Assert.StartsWith("Expected exactly one request matching POST /channels/100/messages, but found 2.", exception.Message, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "Expected exactly one request matching POST /channels/100/messages, but found 2.",
+            exception.Message,
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -141,7 +155,9 @@ public sealed class RecordedRequestAssertionsTests
 
         var attempts = discord.Recorded.ShouldHaveRequested($"POST /channels/{channel.Id}/messages");
         Assert.Equal([HttpStatusCode.TooManyRequests, HttpStatusCode.OK], attempts.Select(static a => a.StatusCode));
-        Assert.Throws<FakeDiscordAssertionException>(() => discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{channel.Id}/messages"));
+        Assert.Throws<FakeDiscordAssertionException>(() =>
+            discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{channel.Id}/messages")
+        );
     }
 
     [Fact]
@@ -184,13 +200,11 @@ public sealed class RecordedRequestAssertionsTests
         await SendAsync(rest, HttpMethod.Post, $"/channels/{200}/messages", "{}");
         var seen = new List<string>();
 
-        discord.Recorded.ShouldHaveRequested(
-            PostMessage,
-            r =>
-            {
-                seen.Add(r.Path);
-                return true;
-            });
+        discord.Recorded.ShouldHaveRequested(PostMessage, r =>
+        {
+            seen.Add(r.Path);
+            return true;
+        });
 
         Assert.Equal(["/channels/100/messages", "/channels/101/messages", "/channels/200/messages"], seen);
     }
@@ -202,8 +216,9 @@ public sealed class RecordedRequestAssertionsTests
         using var rest = discord.CreateRestClient();
         await SendAsync(rest, HttpMethod.Post, $"/channels/{100}/messages", "{}");
 
-        var exception = Assert.Throws<InvalidOperationException>(
-            () => discord.Recorded.ShouldHaveRequested(PostMessage, static _ => throw new InvalidOperationException("boom")));
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            discord.Recorded.ShouldHaveRequested(PostMessage, static _ => throw new InvalidOperationException("boom"))
+        );
 
         Assert.Equal("boom", exception.Message);
     }
@@ -227,13 +242,15 @@ public sealed class RecordedRequestAssertionsTests
         using var rest = discord.CreateRestClient();
         await SendAsync(rest, HttpMethod.Post, $"/channels/{100}/messages", "{}");
 
-        var exception = Assert.Throws<FakeDiscordAssertionException>(
-            () => discord.Recorded.ShouldHaveRequested(PostMessage, r => r.StatusCode == HttpStatusCode.Created));
+        var exception = Assert.Throws<FakeDiscordAssertionException>(() =>
+            discord.Recorded.ShouldHaveRequested(PostMessage, r => r.StatusCode == HttpStatusCode.Created)
+        );
 
         Assert.StartsWith(
             $"Expected at least one request matching {PostMessage} where r => r.StatusCode == HttpStatusCode.Created, but found none.",
             exception.Message,
-            StringComparison.Ordinal);
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -318,7 +335,9 @@ public sealed class RecordedRequestAssertionsTests
     [Fact]
     public void Sequence_EmptySequence_ReportsThatNothingWasRecorded()
     {
-        var exception = Assert.Throws<FakeDiscordAssertionException>(() => Array.Empty<RecordedRestRequest>().ShouldHaveRequested("GET /users/@me"));
+        var exception = Assert.Throws<FakeDiscordAssertionException>(() =>
+            Array.Empty<RecordedRestRequest>().ShouldHaveRequested("GET /users/@me")
+        );
 
         Assert.Contains("No request was recorded.", exception.Message, StringComparison.Ordinal);
     }

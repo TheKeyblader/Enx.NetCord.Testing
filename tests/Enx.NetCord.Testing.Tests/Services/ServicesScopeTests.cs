@@ -53,7 +53,9 @@ public sealed class ServicesScopeTests
         commands.AddModule<SlashModule>();
         await using var bot = await discord.Services().UseServices(services).AddApplicationCommands(commands).BuildAsync(Ct);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => bot.ExecuteAsync(discord.Interactions.SlashCommand("boom", alice, general), Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            bot.ExecuteAsync(discord.Interactions.SlashCommand("boom", alice, general), Ct)
+        );
 
         Assert.True(Assert.Single(services.Scopes).IsDisposed);
     }

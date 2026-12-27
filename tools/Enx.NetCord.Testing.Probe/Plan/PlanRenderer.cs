@@ -41,12 +41,16 @@ internal static partial class PlanRenderer
         lines.Add("costs     " + CostAnalyzer.Analyze(plan).Describe());
         foreach (var gateway in plan.Gateways)
         {
-            lines.Add($"gateway   {gateway.Label}: NetCord client, intents {gateway.Intents}, {gateway.Shards} shard(s), {gateway.Shards} IDENTIFY");
+            lines.Add(
+                $"gateway   {gateway.Label}: NetCord client, intents {gateway.Intents}, {gateway.Shards} shard(s), {gateway.Shards} IDENTIFY"
+            );
         }
 
         foreach (var raw in plan.RawGateways)
         {
-            lines.Add($"raw       {raw.Label}: raw WebSocket, heartbeat {(raw.Heartbeat == RawHeartbeat.Manual ? "manual" : "automatic between exchanges")}");
+            lines.Add(
+                $"raw       {raw.Label}: raw WebSocket, heartbeat {(raw.Heartbeat == RawHeartbeat.Manual ? "manual" : "automatic between exchanges")}"
+            );
         }
 
         foreach (var deviation in plan.Deviations)
@@ -83,7 +87,9 @@ internal static partial class PlanRenderer
 
             if (step.Series is { CleanupEach.Count: > 0 } series)
             {
-                lines.Add($"cleanup   {RenderRequest(series.CleanupEach[0])}  … {series.CleanupEach.Count.ToString(CultureInfo.InvariantCulture)} items, each once {step.Number} created it");
+                lines.Add(
+                    $"cleanup   {RenderRequest(series.CleanupEach[0])}  … {series.CleanupEach.Count.ToString(CultureInfo.InvariantCulture)} items, each once {step.Number} created it"
+                );
             }
         }
 
@@ -104,7 +110,9 @@ internal static partial class PlanRenderer
                 lines.Add($"{head} {RenderRequest(step.Request!)}{SeriesSuffix(step)}");
                 break;
             case StepTrigger.Wait:
-                lines.Add($"{head} wait {step.WaitDuration.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s ({step.Reason})");
+                lines.Add(
+                    $"{head} wait {step.WaitDuration.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s ({step.Reason})"
+                );
                 break;
             case StepTrigger.Connect:
                 lines.Add($"{head} CONNECT {step.Handle!.Label} ({step.Handle.Shards} shard(s), {step.Handle.Shards} IDENTIFY)");
@@ -133,7 +141,9 @@ internal static partial class PlanRenderer
 
         foreach (var capture in step.Captures)
         {
-            lines.Add($"{Indent}capture {capture.Path} -> {(capture.Reference?.Label ?? capture.Secret?.Label)}{(capture.OnlyIfCreated ? " (only if created)" : string.Empty)}");
+            lines.Add(
+                $"{Indent}capture {capture.Path} -> {(capture.Reference?.Label ?? capture.Secret?.Label)}{(capture.OnlyIfCreated ? " (only if created)" : string.Empty)}"
+            );
         }
 
         if (step.Series is { Captured: { } list } captured)
@@ -165,23 +175,26 @@ internal static partial class PlanRenderer
         }
     }
 
-    private static string SeriesSuffix(ProbeStep step) => step.Series is { } series
-        ? series.PerItem is { Count: > 0 } per
-            ? $"  × {series.Count.ToString(CultureInfo.InvariantCulture)} (each item: first {per[0].Route.Render()}, last {per[^1].Route.Render()})"
-            : $"  × {series.Count.ToString(CultureInfo.InvariantCulture)}"
-        : string.Empty;
+    private static string SeriesSuffix(ProbeStep step) =>
+        step.Series is { } series
+            ? series.PerItem is { Count: > 0 } per
+                ? $"  × {series.Count.ToString(CultureInfo.InvariantCulture)} (each item: first {per[0].Route.Render()}, last {per[^1].Route.Render()})"
+                : $"  × {series.Count.ToString(CultureInfo.InvariantCulture)}"
+            : string.Empty;
 
-    private static string RenderAction(RawAction action) => action switch
-    {
-        RawAction.Open open => "open " + (open.Query ?? "?v=10&encoding=json"),
-        RawAction.Send send => "send " + send.Frame.Describe(),
-        RawAction.Expect expect => "expect " + FrameText(expect.Expectation),
-        RawAction.Collect collect => $"collect {collect.Name} for {collect.Duration.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s",
-        RawAction.CaptureFromLast capture => $"capture {capture.Path} -> {capture.Target.Label}",
-        RawAction.Abort => "abort (no closing handshake)",
-        RawAction.CloseClient close => $"close {close.Code.ToString(CultureInfo.InvariantCulture)} from the client",
-        _ => action.GetType().Name,
-    };
+    private static string RenderAction(RawAction action) =>
+        action switch
+        {
+            RawAction.Open open => "open " + (open.Query ?? "?v=10&encoding=json"),
+            RawAction.Send send => "send " + send.Frame.Describe(),
+            RawAction.Expect expect => "expect " + FrameText(expect.Expectation),
+            RawAction.Collect collect =>
+                $"collect {collect.Name} for {collect.Duration.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} s",
+            RawAction.CaptureFromLast capture => $"capture {capture.Path} -> {capture.Target.Label}",
+            RawAction.Abort => "abort (no closing handshake)",
+            RawAction.CloseClient close => $"close {close.Code.ToString(CultureInfo.InvariantCulture)} from the client",
+            _ => action.GetType().Name,
+        };
 
     private static string FrameText(FrameExpectation expectation)
     {
@@ -197,7 +210,8 @@ internal static partial class PlanRenderer
     private static void RenderDispatches(List<string> lines, ProbeStep step, DispatchSpec spec)
     {
         var note = step.Trigger == StepTrigger.NotAutomated ? " (intended: not evaluated until the step is automated)" : string.Empty;
-        var scope = spec.Expectation.Scope.Count == 0 ? string.Empty : $" scope {string.Join(", ", spec.Expectation.Scope.Select(r => r.Label))}";
+        var scope =
+            spec.Expectation.Scope.Count == 0 ? string.Empty : $" scope {string.Join(", ", spec.Expectation.Scope.Select(r => r.Label))}";
         lines.Add($"{Indent}dispatches on {spec.Handle.Label}{scope}, window {WindowText(spec.Expectation)}{note}");
         RenderWindow(lines, spec.Expectation, "  ");
         foreach (var alternative in spec.Expectation.Alternatives)
@@ -262,7 +276,10 @@ internal static partial class PlanRenderer
     internal static string RenderRequest(ProbeRequestSpec request)
     {
         var text = $"{request.Method.Method} {request.Route.Render()}";
-        var query = request.Query.Select(q => $"{q.Key}={q.Value}").Concat((request.RefQuery ?? []).Select(q => $"{q.Key}={q.Value.Label}")).ToList();
+        var query = request
+            .Query.Select(q => $"{q.Key}={q.Value}")
+            .Concat((request.RefQuery ?? []).Select(q => $"{q.Key}={q.Value.Label}"))
+            .ToList();
         if (query.Count > 0)
         {
             text += "?" + string.Join('&', query);
@@ -303,7 +320,11 @@ internal static partial class PlanRenderer
     [GeneratedRegex(@"(?<c>[^\\])\k<c>{63,}", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
     private static partial Regex Run();
 
-    private static readonly JsonSerializerOptions CompactOptions = new() { WriteIndented = false, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private static readonly JsonSerializerOptions CompactOptions = new()
+    {
+        WriteIndented = false,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 }
 
 /// <summary>Defaults added to every request the tool sends.</summary>
@@ -356,7 +377,9 @@ internal static partial class RequestDefaults
             return true;
         }
 
-        return method == HttpMethod.Patch && template.StartsWith("/webhooks/", StringComparison.Ordinal) && template.Contains("/messages/", StringComparison.Ordinal);
+        return method == HttpMethod.Patch
+            && template.StartsWith("/webhooks/", StringComparison.Ordinal)
+            && template.Contains("/messages/", StringComparison.Ordinal);
     }
 
     [GeneratedRegex(@"^/channels/\{\}/messages$")]

@@ -31,7 +31,11 @@ public sealed class ChannelDispatchTests
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
 
-        var channel = await client.Rest.CreateGuildChannelAsync(guild.Id, new("general", ChannelType.TextGuildChannel), cancellationToken: Ct);
+        var channel = await client.Rest.CreateGuildChannelAsync(
+            guild.Id,
+            new("general", ChannelType.TextGuildChannel),
+            cancellationToken: Ct
+        );
         await discord.Gateway.FlushAsync(Ct);
 
         var received = Assert.IsType<TextGuildChannel>(Assert.Single(created));
@@ -134,7 +138,11 @@ public sealed class ChannelDispatchTests
         await discord.Gateway.WaitForReadyAsync(client, Ct);
         var start = client.SequenceNumber;
 
-        var channel = await client.Rest.CreateGuildChannelAsync(guild.Id, new("general", ChannelType.TextGuildChannel), cancellationToken: Ct);
+        var channel = await client.Rest.CreateGuildChannelAsync(
+            guild.Id,
+            new("general", ChannelType.TextGuildChannel),
+            cancellationToken: Ct
+        );
         await client.Rest.ModifyGuildChannelAsync(channel.Id, o => o.Name = "renamed", cancellationToken: Ct);
         await client.Rest.DeleteChannelAsync(channel.Id, cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);

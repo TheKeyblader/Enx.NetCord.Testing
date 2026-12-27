@@ -26,7 +26,13 @@ internal sealed partial class FakeDiscordState
     /// <param name="before">Only bans of users below this ID, or <see langword="null"/>.</param>
     /// <param name="after">Only bans of users above this ID, or <see langword="null"/>.</param>
     /// <returns>The page, <see cref="StateFailureKind.UnknownGuild"/> or <see cref="StateFailureKind.MissingAccess"/>.</returns>
-    internal StateResult<ImmutableArray<BanDetails>> ListGuildBans(StateCaller caller, ulong guildId, int limit, ulong? before, ulong? after)
+    internal StateResult<ImmutableArray<BanDetails>> ListGuildBans(
+        StateCaller caller,
+        ulong guildId,
+        int limit,
+        ulong? before,
+        ulong? after
+    )
     {
         lock (_gate)
         {
@@ -168,10 +174,12 @@ internal sealed partial class FakeDiscordState
             var failed = ImmutableArray.CreateBuilder<ulong>();
             foreach (var userId in requested)
             {
-                if (_users.ContainsKey(userId)
+                if (
+                    _users.ContainsKey(userId)
                     && !IsProtectedFromBan(guild, userId)
                     && !_bans.ContainsKey((guild.Id, userId))
-                    && !eligible.Contains(userId))
+                    && !eligible.Contains(userId)
+                )
                 {
                     eligible.Add(userId);
                 }
@@ -209,9 +217,7 @@ internal sealed partial class FakeDiscordState
         var key = (guild.Id, userId);
 
         // What the ban purges is decided before anything is written, so a re-ban that purges nothing and changes nothing publishes nothing.
-        var purge = deleteMessageSeconds > 0
-            ? FindRecentMessagesOf(guild, userId, now - TimeSpan.FromSeconds(deleteMessageSeconds))
-            : [];
+        var purge = deleteMessageSeconds > 0 ? FindRecentMessagesOf(guild, userId, now - TimeSpan.FromSeconds(deleteMessageSeconds)) : [];
 
         var isNew = !_bans.TryGetValue(key, out var ban);
         var reasonChanged = false;
@@ -253,9 +259,11 @@ internal sealed partial class FakeDiscordState
             RefreshLastPinTimestamp(channel);
 
             // One message is a MESSAGE_DELETE, several are a MESSAGE_DELETE_BULK (hypothesis, docs/user-review.md UR-027).
-            Publish(messageIds.Length == 1
-                ? new MessageDeleted(NextChangeNumber(), guild.Id, channel.Id, messageIds[0])
-                : new MessagesBulkDeleted(NextChangeNumber(), guild.Id, channel.Id, messageIds));
+            Publish(
+                messageIds.Length == 1
+                    ? new MessageDeleted(NextChangeNumber(), guild.Id, channel.Id, messageIds[0])
+                    : new MessagesBulkDeleted(NextChangeNumber(), guild.Id, channel.Id, messageIds)
+            );
         }
 
         return isNew;
@@ -265,14 +273,18 @@ internal sealed partial class FakeDiscordState
     /// Finds the messages a user sent in the channels of a guild since <paramref name="since"/> (the instant encoded in the message ID,
     /// inclusive), by channel ID then ascending message ID, without deleting them. Channels with none are left out. Call only under the lock.
     /// </summary>
-    private List<(ChannelEntity Channel, ImmutableArray<ulong> MessageIds)> FindRecentMessagesOf(GuildEntity guild, ulong userId, DateTimeOffset since)
+    private List<(ChannelEntity Channel, ImmutableArray<ulong> MessageIds)> FindRecentMessagesOf(
+        GuildEntity guild,
+        ulong userId,
+        DateTimeOffset since
+    )
     {
         var found = new List<(ChannelEntity, ImmutableArray<ulong>)>();
         foreach (var channelId in guild.ChannelIds.Order())
         {
             var channel = _channels[channelId];
-            var ids = channel.MessageIds
-                .Where(id => _messages[id].AuthorId == userId && Snowflake.CreatedAt(id) >= since)
+            var ids = channel
+                .MessageIds.Where(id => _messages[id].AuthorId == userId && Snowflake.CreatedAt(id) >= since)
                 .ToImmutableArray();
             if (!ids.IsEmpty)
             {

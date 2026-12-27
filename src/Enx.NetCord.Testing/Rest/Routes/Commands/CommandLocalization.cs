@@ -21,8 +21,8 @@ internal readonly record struct CommandLocalization
     /// <summary>Returns the dictionary to write for a field, or <see langword="null"/> when none is written.</summary>
     /// <param name="localizations">The stored localizations of the field.</param>
     /// <returns>The dictionary.</returns>
-    public Dictionary<string, string>? DictionaryOf(EquatableArray<LocalizedText>? localizations)
-        => WithDictionaries && localizations is { } entries
+    public Dictionary<string, string>? DictionaryOf(EquatableArray<LocalizedText>? localizations) =>
+        WithDictionaries && localizations is { } entries
             ? entries.ToDictionary(entry => entry.Locale, entry => entry.Text, StringComparer.Ordinal)
             : null;
 

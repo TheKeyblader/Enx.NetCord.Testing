@@ -60,7 +60,9 @@ internal static class GuildRoutes
     private static RestResult CreateGuildChannel(FakeRestRequest request)
     {
         var result = request.State.CreateGuildChannel(StateCaller.Bot, request.GetPayload<CreateGuildChannelInput>());
-        return result.TryGetValue(out var channel) ? GuildWire.RenderCreatedChannel(channel) : DiscordError.FromStateFailure(result.Failure);
+        return result.TryGetValue(out var channel)
+            ? GuildWire.RenderCreatedChannel(channel)
+            : DiscordError.FromStateFailure(result.Failure);
     }
 
     private static RestResult ModifyGuildChannelPositions(FakeRestRequest request)

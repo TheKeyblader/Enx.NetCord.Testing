@@ -17,8 +17,7 @@ internal static class RecipientValidators
     /// <summary>Assembles the route of <c>DELETE …/recipients/{user_id}</c>: there is no body.</summary>
     /// <param name="request">The request.</param>
     /// <returns>A <see cref="RecipientRoute"/> payload.</returns>
-    public static RestValidation ValidateRoute(FakeRestRequest request)
-        => RestValidation.Valid(ReadRoute(request));
+    public static RestValidation ValidateRoute(FakeRestRequest request) => RestValidation.Valid(ReadRoute(request));
 
     /// <summary>
     /// Validates <c>PUT …/recipients/{user_id}</c> with the spec's body: it is required (a missing or non-JSON body is <c>50109</c>), and
@@ -51,6 +50,5 @@ internal static class RecipientValidators
         }
     }
 
-    private static RecipientRoute ReadRoute(FakeRestRequest request)
-        => new(request.Scope.Id, request.GetRouteId("user_id"));
+    private static RecipientRoute ReadRoute(FakeRestRequest request) => new(request.Scope.Id, request.GetRouteId("user_id"));
 }

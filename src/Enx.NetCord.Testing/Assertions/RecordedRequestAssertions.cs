@@ -27,7 +27,8 @@ public static class RecordedRequestAssertions
         this DiscordRecording recording,
         string route,
         Func<RecordedRestRequest, bool>? predicate = null,
-        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null)
+        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null
+    )
     {
         var (requests, pattern) = Prepare(recording, route);
         return AtLeastOne(requests, pattern, predicate, predicateExpression);
@@ -47,7 +48,8 @@ public static class RecordedRequestAssertions
         this DiscordRecording recording,
         string route,
         Func<RecordedRestRequest, bool>? predicate = null,
-        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null)
+        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null
+    )
     {
         var (requests, pattern) = Prepare(recording, route);
         return ExactlyOne(requests, pattern, predicate, predicateExpression);
@@ -66,7 +68,8 @@ public static class RecordedRequestAssertions
         this DiscordRecording recording,
         string route,
         Func<RecordedRestRequest, bool>? predicate = null,
-        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null)
+        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null
+    )
     {
         var (requests, pattern) = Prepare(recording, route);
         None(requests, pattern, predicate, predicateExpression);
@@ -88,7 +91,8 @@ public static class RecordedRequestAssertions
         this IEnumerable<RecordedRestRequest> requests,
         string route,
         Func<RecordedRestRequest, bool>? predicate = null,
-        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null)
+        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null
+    )
     {
         var pattern = Prepare(requests, route);
         return AtLeastOne(requests, pattern, predicate, predicateExpression);
@@ -110,7 +114,8 @@ public static class RecordedRequestAssertions
         this IEnumerable<RecordedRestRequest> requests,
         string route,
         Func<RecordedRestRequest, bool>? predicate = null,
-        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null)
+        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null
+    )
     {
         var pattern = Prepare(requests, route);
         return ExactlyOne(requests, pattern, predicate, predicateExpression);
@@ -131,7 +136,8 @@ public static class RecordedRequestAssertions
         this IEnumerable<RecordedRestRequest> requests,
         string route,
         Func<RecordedRestRequest, bool>? predicate = null,
-        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null)
+        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null
+    )
     {
         var pattern = Prepare(requests, route);
         None(requests, pattern, predicate, predicateExpression);
@@ -163,7 +169,8 @@ public static class RecordedRequestAssertions
         IEnumerable<RecordedRestRequest> requests,
         RoutePattern pattern,
         Func<RecordedRestRequest, bool>? predicate,
-        string? predicateExpression)
+        string? predicateExpression
+    )
     {
         var examination = Examine(requests, pattern, predicate);
         if (examination.Matches.Count == 0)
@@ -178,7 +185,8 @@ public static class RecordedRequestAssertions
         IEnumerable<RecordedRestRequest> requests,
         RoutePattern pattern,
         Func<RecordedRestRequest, bool>? predicate,
-        string? predicateExpression)
+        string? predicateExpression
+    )
     {
         var examination = Examine(requests, pattern, predicate);
         if (examination.Matches.Count != 1)
@@ -193,7 +201,8 @@ public static class RecordedRequestAssertions
         IEnumerable<RecordedRestRequest> requests,
         RoutePattern pattern,
         Func<RecordedRestRequest, bool>? predicate,
-        string? predicateExpression)
+        string? predicateExpression
+    )
     {
         var examination = Examine(requests, pattern, predicate);
         if (examination.Matches.Count != 0)
@@ -202,7 +211,11 @@ public static class RecordedRequestAssertions
         }
     }
 
-    private static Examination Examine(IEnumerable<RecordedRestRequest> requests, RoutePattern pattern, Func<RecordedRestRequest, bool>? predicate)
+    private static Examination Examine(
+        IEnumerable<RecordedRestRequest> requests,
+        RoutePattern pattern,
+        Func<RecordedRestRequest, bool>? predicate
+    )
     {
         var examined = new List<RecordedRestRequest>();
         var isMatch = new List<bool>();
@@ -232,11 +245,20 @@ public static class RecordedRequestAssertions
         RequestExpectation expectation,
         Func<RecordedRestRequest, bool>? predicate,
         string? predicateExpression,
-        Examination examination)
+        Examination examination
+    )
     {
         var predicateText = predicate is null ? null : predicateExpression ?? "<predicate>";
         return new FakeDiscordAssertionException(
-            AssertionMessage.Build(pattern, expectation, predicateText, examination.Examined, examination.IsMatch, examination.Matches.Count));
+            AssertionMessage.Build(
+                pattern,
+                expectation,
+                predicateText,
+                examination.Examined,
+                examination.IsMatch,
+                examination.Matches.Count
+            )
+        );
     }
 
     private sealed record Examination(List<RecordedRestRequest> Examined, List<bool> IsMatch, List<RecordedRestRequest> Matches);

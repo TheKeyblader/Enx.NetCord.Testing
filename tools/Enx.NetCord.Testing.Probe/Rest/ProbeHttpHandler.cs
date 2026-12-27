@@ -62,11 +62,15 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
     {
         if (!request.Options.TryGetValue(RequestKey, out var info) || !request.Options.TryGetValue(OutcomeKey, out var outcome))
         {
-            throw new ProbeGuardException("A request without a probe description was refused: every request goes through the probe transport.");
+            throw new ProbeGuardException(
+                "A request without a probe description was refused: every request goes through the probe transport."
+            );
         }
 
         var path = CheckHost(request.RequestUri);
-        var bodyBytes = request.Content is null ? null : await request.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+        var bodyBytes = request.Content is null
+            ? null
+            : await request.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
         var bodyText = bodyBytes is null ? null : Encoding.UTF8.GetString(bodyBytes);
         runtime.Policy.Check(request.Method, path, bodyText);
         var authorization = runtime.Credentials.HeaderFor(info.Auth);
@@ -78,7 +82,8 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await SendWithRetriesAsync(request, info, outcome, bodyBytes, bodyText, authorization, cancellationToken).ConfigureAwait(false);
+            return await SendWithRetriesAsync(request, info, outcome, bodyBytes, bodyText, authorization, cancellationToken)
+                .ConfigureAwait(false);
         }
         finally
         {
@@ -89,12 +94,15 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
     /// <summary>Checks the host and the version prefix, and returns the path after <c>/api/v10</c>.</summary>
     private static string CheckHost(Uri? uri)
     {
-        if (uri is null || !uri.IsAbsoluteUri
+        if (
+            uri is null
+            || !uri.IsAbsoluteUri
             || uri.Scheme != Uri.UriSchemeHttps
             || !string.Equals(uri.Host, "discord.com", StringComparison.Ordinal)
             || !uri.IsDefaultPort
             || !string.IsNullOrEmpty(uri.UserInfo)
-            || !uri.AbsolutePath.StartsWith("/api/v10/", StringComparison.Ordinal))
+            || !uri.AbsolutePath.StartsWith("/api/v10/", StringComparison.Ordinal)
+        )
         {
             throw new ProbeGuardException($"The host is frozen to {ApiBase}/: another URI was refused.");
         }
@@ -109,7 +117,8 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
         byte[]? bodyBytes,
         string? bodyText,
         string? authorization,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken
+    )
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -171,15 +180,24 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
 
             if (status == 429 && !info.Expect429)
             {
-                if (attempt <= runtime.MaxRetries && TryRetryAfter(text, headers, out var wait, out var isGlobal) && wait <= MaxPatience && !runtime.Budget.Exhausted)
+                if (
+                    attempt <= runtime.MaxRetries
+                    && TryRetryAfter(text, headers, out var wait, out var isGlobal)
+                    && wait <= MaxPatience
+                    && !runtime.Budget.Exhausted
+                )
                 {
-                    runtime.Journal.Write("rest.wait", info.Step, new JsonObject
-                    {
-                        ["cause"] = "429",
-                        ["wait_ms"] = (long)wait.TotalMilliseconds,
-                        ["global"] = isGlobal,
-                        ["scope"] = info.RouteTemplate,
-                    });
+                    runtime.Journal.Write(
+                        "rest.wait",
+                        info.Step,
+                        new JsonObject
+                        {
+                            ["cause"] = "429",
+                            ["wait_ms"] = (long)wait.TotalMilliseconds,
+                            ["global"] = isGlobal,
+                            ["scope"] = info.RouteTemplate,
+                        }
+                    );
                     if (isGlobal)
                     {
                         _globalUntil = time.GetUtcNow() + wait;
@@ -195,7 +213,9 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
 
             if (status == 401 && info.Auth != ProbeAuth.None && !info.IsCleanup && info.ExpectedStatuses?.Contains(401) != true)
             {
-                throw new ProbeAbortException("A 401 on a route authenticated by the bot token: the token is wrong or revoked. The run stops.");
+                throw new ProbeAbortException(
+                    "A 401 on a route authenticated by the bot token: the token is wrong or revoked. The run stops."
+                );
             }
 
             if (runtime.Budget.Exhausted && !info.IsCleanup)
@@ -236,22 +256,29 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
             return;
         }
 
-        runtime.Journal.Write("rest.wait", info.Step, new JsonObject
-        {
-            ["cause"] = cause,
-            ["wait_ms"] = (long)wait.TotalMilliseconds,
-            ["global"] = cause == "429",
-            ["scope"] = info.RouteTemplate,
-        });
+        runtime.Journal.Write(
+            "rest.wait",
+            info.Step,
+            new JsonObject
+            {
+                ["cause"] = cause,
+                ["wait_ms"] = (long)wait.TotalMilliseconds,
+                ["global"] = cause == "429",
+                ["scope"] = info.RouteTemplate,
+            }
+        );
         await Task.Delay(wait, time, cancellationToken).ConfigureAwait(false);
     }
 
     private void UpdateBuckets(ProbeRestRequest info, Dictionary<string, string> headers)
     {
-        if (headers.TryGetValue("x-ratelimit-remaining", out var remaining) && remaining == "0"
+        if (
+            headers.TryGetValue("x-ratelimit-remaining", out var remaining)
+            && remaining == "0"
             && headers.TryGetValue("x-ratelimit-reset-after", out var reset)
             && double.TryParse(reset, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds)
-            && seconds > 0)
+            && seconds > 0
+        )
         {
             _bucketUntil[BucketKey(info)] = time.GetUtcNow() + TimeSpan.FromSeconds(seconds);
         }
@@ -281,8 +308,11 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
             // Fall back to the header.
         }
 
-        if (seconds is null && headers.TryGetValue("retry-after", out var header)
-            && double.TryParse(header, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
+        if (
+            seconds is null
+            && headers.TryGetValue("retry-after", out var header)
+            && double.TryParse(header, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+        )
         {
             seconds = parsed;
         }
@@ -301,7 +331,10 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
         var message = new HttpRequestMessage(original.Method, original.RequestUri);
         foreach (var header in original.Headers)
         {
-            if (header.Key.Equals("Authorization", StringComparison.OrdinalIgnoreCase) || header.Key.Equals("User-Agent", StringComparison.OrdinalIgnoreCase))
+            if (
+                header.Key.Equals("Authorization", StringComparison.OrdinalIgnoreCase)
+                || header.Key.Equals("User-Agent", StringComparison.OrdinalIgnoreCase)
+            )
             {
                 continue;
             }
@@ -353,7 +386,8 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
         int status,
         Dictionary<string, string> headers,
         string text,
-        long elapsedMs)
+        long elapsedMs
+    )
     {
         var requestHeaders = info.Headers.Select(h => h).ToList();
         if (request.Content?.Headers.ContentType is { } contentType)
@@ -371,7 +405,12 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
         {
             ["attempt"] = attempt,
             ["via"] = "raw",
-            ["auth"] = info.Auth switch { ProbeAuth.Bot => "bot", ProbeAuth.SecondBot => "second-bot", _ => "none" },
+            ["auth"] = info.Auth switch
+            {
+                ProbeAuth.Bot => "bot",
+                ProbeAuth.SecondBot => "second-bot",
+                _ => "none",
+            },
             ["method"] = info.Method.Method,
             ["route"] = info.RouteTemplate,
             ["path"] = info.Path,
@@ -389,7 +428,10 @@ internal sealed partial class ProbeHttpHandler(HttpMessageHandler inner, RestRun
     /// <summary>Registers webhook tokens found in a response (<c>token</c>, <c>url</c>) before the entry is written.</summary>
     private void RegisterSecrets(string text)
     {
-        if (text.Length == 0 || !text.Contains("token", StringComparison.OrdinalIgnoreCase) && !text.Contains("/webhooks/", StringComparison.Ordinal))
+        if (
+            text.Length == 0
+            || !text.Contains("token", StringComparison.OrdinalIgnoreCase) && !text.Contains("/webhooks/", StringComparison.Ordinal)
+        )
         {
             return;
         }

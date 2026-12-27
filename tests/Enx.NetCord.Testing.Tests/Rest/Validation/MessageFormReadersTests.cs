@@ -79,7 +79,8 @@ public sealed class MessageFormReadersTests
             ("payload_json", null, """{"content":"hi"}"""),
             ("files[1]", "b.txt", "bb"),
             ("files[0]", "a.txt", "a"),
-            ("other", null, "x"));
+            ("other", null, "x")
+        );
 
         Assert.True(MessageFormReaders.TryReadBody(body, out var document, out var files, out _));
 
@@ -123,7 +124,8 @@ public sealed class MessageFormReadersTests
         var value = MessageFormReaders.ReadAllowedMentions(
             Root("""{"allowed_mentions":{"parse":["roles","everyone"],"users":["5","6"],"replied_user":true}}"""),
             errors,
-            rejectParseWithList: true);
+            rejectParseWithList: true
+        );
 
         Assert.True(errors.IsEmpty);
         Assert.NotNull(value);
@@ -140,7 +142,11 @@ public sealed class MessageFormReadersTests
     {
         var errors = new FormErrors();
 
-        MessageFormReaders.ReadAllowedMentions(Root("""{"allowed_mentions":{"parse":["users","nobody"]}}"""), errors, rejectParseWithList: false);
+        MessageFormReaders.ReadAllowedMentions(
+            Root("""{"allowed_mentions":{"parse":["users","nobody"]}}"""),
+            errors,
+            rejectParseWithList: false
+        );
 
         using var document = JsonDocument.Parse(Codes(errors));
         var error = document.RootElement.GetProperty("allowed_mentions").GetProperty("parse").GetProperty("1").GetProperty("_errors")[0];
@@ -169,7 +175,10 @@ public sealed class MessageFormReadersTests
         var errors = new FormErrors();
 
         var value = MessageFormReaders.ReadAllowedMentions(
-            Root("""{"allowed_mentions":{"parse":["users"],"users":["5"]}}"""), errors, rejectParseWithList: false);
+            Root("""{"allowed_mentions":{"parse":["users"],"users":["5"]}}"""),
+            errors,
+            rejectParseWithList: false
+        );
 
         Assert.True(errors.IsEmpty);
         Assert.NotNull(value);
@@ -177,8 +186,8 @@ public sealed class MessageFormReadersTests
         Assert.Equal([5UL], value.Users);
     }
 
-    private static IReadOnlyDictionary<int, MultipartPart> Files(params int[] indexes)
-        => indexes.ToDictionary(i => i, i => new MultipartPart($"files[{i}]", $"f{i}.txt", "text/plain", new byte[i + 1]));
+    private static IReadOnlyDictionary<int, MultipartPart> Files(params int[] indexes) =>
+        indexes.ToDictionary(i => i, i => new MultipartPart($"files[{i}]", $"f{i}.txt", "text/plain", new byte[i + 1]));
 
     [Fact]
     public void ReadAttachmentMetadata_UploadedAndRetained_SplitsByFileIndex()
@@ -190,7 +199,8 @@ public sealed class MessageFormReadersTests
             Files(0),
             errors,
             checkTitleLength: true,
-            out var exceeded);
+            out var exceeded
+        );
 
         Assert.True(errors.IsEmpty);
         Assert.False(exceeded);
@@ -201,7 +211,13 @@ public sealed class MessageFormReadersTests
     [Fact]
     public void ReadAttachmentMetadata_Absent_RetainsNothingKnown()
     {
-        var (metadata, retained) = MessageFormReaders.ReadAttachmentMetadata(Root("{}"), Files(0), new FormErrors(), true, out var exceeded);
+        var (metadata, retained) = MessageFormReaders.ReadAttachmentMetadata(
+            Root("{}"),
+            Files(0),
+            new FormErrors(),
+            true,
+            out var exceeded
+        );
 
         Assert.Empty(metadata);
         Assert.Null(retained);
@@ -214,7 +230,13 @@ public sealed class MessageFormReadersTests
         var errors = new FormErrors();
         var items = string.Join(",", Enumerable.Range(0, 11).Select(i => $$"""{"id":"{{i + 100}}"}"""));
 
-        var (_, retained) = MessageFormReaders.ReadAttachmentMetadata(Root($$"""{"attachments":[{{items}}]}"""), Files(), errors, true, out var exceeded);
+        var (_, retained) = MessageFormReaders.ReadAttachmentMetadata(
+            Root($$"""{"attachments":[{{items}}]}"""),
+            Files(),
+            errors,
+            true,
+            out var exceeded
+        );
 
         Assert.True(exceeded);
         Assert.Null(retained);
@@ -244,7 +266,13 @@ public sealed class MessageFormReadersTests
         var errors = new FormErrors();
         var title = new string('t', 1025);
 
-        MessageFormReaders.ReadAttachmentMetadata(Root($$"""{"attachments":[{"id":"1","title":"{{title}}"}]}"""), Files(), errors, checkTitleLength, out _);
+        MessageFormReaders.ReadAttachmentMetadata(
+            Root($$"""{"attachments":[{"id":"1","title":"{{title}}"}]}"""),
+            Files(),
+            errors,
+            checkTitleLength,
+            out _
+        );
 
         Assert.Equal(accepted, errors.IsEmpty);
     }
@@ -256,7 +284,12 @@ public sealed class MessageFormReadersTests
         var description = new string('d', 1025);
 
         MessageFormReaders.ReadAttachmentMetadata(
-            Root($$"""{"attachments":[{"id":"1","description":"{{description}}"}]}"""), Files(), errors, checkTitleLength: false, out _);
+            Root($$"""{"attachments":[{"id":"1","description":"{{description}}"}]}"""),
+            Files(),
+            errors,
+            checkTitleLength: false,
+            out _
+        );
 
         Assert.False(errors.IsEmpty);
     }
@@ -279,7 +312,11 @@ public sealed class MessageFormReadersTests
     {
         var errors = new FormErrors();
 
-        var result = MessageFormReaders.ReadFiles(Files([.. Enumerable.Range(0, 11)]), new Dictionary<int, (string?, string?, string?)>(), errors);
+        var result = MessageFormReaders.ReadFiles(
+            Files([.. Enumerable.Range(0, 11)]),
+            new Dictionary<int, (string?, string?, string?)>(),
+            errors
+        );
 
         Assert.Empty(result);
         Assert.Contains("BASE_TYPE_MAX_LENGTH", Codes(errors));
@@ -292,7 +329,11 @@ public sealed class MessageFormReadersTests
         var items = string.Join(",", Enumerable.Range(0, 11).Select(i => $$"""{"id":"{{i + 100}}"}"""));
 
         var result = MessageFormReaders.ReadNewAttachments(
-            Root($$"""{"attachments":[{{items}}]}"""), Files([.. Enumerable.Range(0, 11)]), errors, out var retained);
+            Root($$"""{"attachments":[{{items}}]}"""),
+            Files([.. Enumerable.Range(0, 11)]),
+            errors,
+            out var retained
+        );
 
         Assert.Empty(result);
         Assert.Null(retained);

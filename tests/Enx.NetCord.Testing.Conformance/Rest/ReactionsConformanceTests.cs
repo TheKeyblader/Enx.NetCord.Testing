@@ -41,7 +41,11 @@ public sealed class ReactionsConformanceTests
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Put, $"/channels/{general.Id}/messages/{message}/reactions/{"nope"}/@me", cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Put,
+                $"/channels/{general.Id}/messages/{message}/reactions/{"nope"}/@me",
+                cancellationToken: Ct
+            );
         });
 
         Assert.Equal((HttpStatusCode.BadRequest, 10014), (exception.StatusCode, exception.Error!.Code)); // observed, UR-014
@@ -65,7 +69,9 @@ public sealed class ReactionsConformanceTests
 
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.AddMessageReactionAsync(general.Id, message, "🚀", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddMessageReactionAsync(general.Id, message, "🚀", cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.Forbidden, 30010), (exception.StatusCode, exception.Error!.Code)); // observed, UR-014
         ContractAssert.Conforms(discord, "PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me");
@@ -131,7 +137,9 @@ public sealed class ReactionsConformanceTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.DeleteUserMessageReactionAsync(general.Id, 123456789, "👍", 1, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteUserMessageReactionAsync(general.Id, 123456789, "👍", 1, cancellationToken: Ct)
+        );
 
         Assert.Equal(10008, exception.Error!.Code);
         ContractAssert.Conforms(discord, "DELETE /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/{user_id}");
@@ -167,7 +175,13 @@ public sealed class ReactionsConformanceTests
         var message = general.Message("hello", guild.Member("alice"));
         using var rest = discord.CreateRestClient();
 
-        var users = await rest.GetMessageReactionsAsync(general.Id, message, "🔥", new MessageReactionsPaginationProperties { Type = ReactionType.Burst }).ToListAsync(Ct);
+        var users = await rest.GetMessageReactionsAsync(
+                general.Id,
+                message,
+                "🔥",
+                new MessageReactionsPaginationProperties { Type = ReactionType.Burst }
+            )
+            .ToListAsync(Ct);
 
         Assert.Empty(users);
         ContractAssert.Conforms(discord, "GET /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}");
@@ -181,7 +195,9 @@ public sealed class ReactionsConformanceTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(async () => await rest.GetMessageReactionsAsync(123456789, 1, "👍").ToListAsync(Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(async () =>
+            await rest.GetMessageReactionsAsync(123456789, 1, "👍").ToListAsync(Ct)
+        );
 
         Assert.Equal(10003, exception.Error!.Code);
         ContractAssert.Conforms(discord, "GET /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}");
@@ -216,7 +232,9 @@ public sealed class ReactionsConformanceTests
         var hidden = secret.Message("hidden", discord.Seed.User("alice"));
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.DeleteAllMessageReactionsAsync(secret.Id, hidden, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteAllMessageReactionsAsync(secret.Id, hidden, cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.Forbidden, 50001), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "DELETE /channels/{channel_id}/messages/{message_id}/reactions");

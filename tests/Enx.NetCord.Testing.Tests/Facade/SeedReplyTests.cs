@@ -18,12 +18,15 @@ public sealed class SeedReplyTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static SeededMessageOptions ReplyTo(ulong target, bool ping = true)
-        => new() { ReplyTo = target, MentionRepliedUser = ping };
+    private static SeededMessageOptions ReplyTo(ulong target, bool ping = true) => new() { ReplyTo = target, MentionRepliedUser = ping };
 
     private static async Task<JsonElement> RawMessageAsync(RestClient rest, ulong channelId, ulong messageId)
     {
-        using var stream = await rest.SendRequestAsync(HttpMethod.Get, $"/channels/{channelId}/messages/{messageId}", cancellationToken: Ct);
+        using var stream = await rest.SendRequestAsync(
+            HttpMethod.Get,
+            $"/channels/{channelId}/messages/{messageId}",
+            cancellationToken: Ct
+        );
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: Ct);
         return document.RootElement.Clone();
     }
@@ -100,7 +103,8 @@ public sealed class SeedReplyTests
         var reply = general.Message(
             content.Replace("{alice}", $"<@{alice}>", StringComparison.Ordinal).Replace("{bob}", $"<@{bob}>", StringComparison.Ordinal),
             discord.ApplicationId,
-            options: ReplyTo(question, ping));
+            options: ReplyTo(question, ping)
+        );
         using var rest = discord.CreateRestClient();
 
         var read = await rest.GetMessageAsync(general.Id, reply, cancellationToken: Ct);
@@ -173,11 +177,18 @@ public sealed class SeedReplyTests
                 target = guild.TextChannel("other").Message("elsewhere", alice);
                 break;
             default:
-                var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
-                    i => i.SendResponseAsync(
-                        InteractionCallback.Message(new InteractionMessageProperties { Content = "psst", Flags = MessageFlags.Ephemeral }),
-                        cancellationToken: Ct),
-                    cancellationToken: Ct);
+                var result = await discord
+                    .Interactions.SlashCommand("ping", alice, general.Id)
+                    .ExecuteAsync(
+                        i =>
+                            i.SendResponseAsync(
+                                InteractionCallback.Message(
+                                    new InteractionMessageProperties { Content = "psst", Flags = MessageFlags.Ephemeral }
+                                ),
+                                cancellationToken: Ct
+                            ),
+                        cancellationToken: Ct
+                    );
                 target = result.Response!.Id;
                 break;
         }
@@ -189,7 +200,8 @@ public sealed class SeedReplyTests
 
         Assert.Equal(
             $"Message {target} is not a message of channel {general.Id}: a reply targets an existing message of the same channel, and never an ephemeral one.",
-            exception.Message);
+            exception.Message
+        );
         Assert.Equal((calls, change), (generator.Calls, discord.State.TakeProjection().LastChangeNumber));
         Assert.Equal(requests, discord.Recorded.Requests.Count);
     }
@@ -270,7 +282,8 @@ public sealed class SeedReplyTests
                 ReplyTo = question,
                 Components = [new ActionRowProperties([new ButtonProperties("go", "Go", ButtonStyle.Primary)])],
                 ComponentsV2 = componentsV2,
-            });
+            }
+        );
         using var rest = discord.CreateRestClient();
 
         var read = await rest.GetMessageAsync(general.Id, reply, cancellationToken: Ct);
@@ -353,8 +366,9 @@ public sealed class SeedReplyTests
         var question = general.Message("question", alice);
         general.Pin(question, alice);
         using var rest = discord.CreateRestClient();
-        var pinNotice = (await rest.GetMessagesAsync(general.Id).ToListAsync(Ct))
-            .Single(message => message.Type == MessageType.MessagePinned);
+        var pinNotice = (await rest.GetMessagesAsync(general.Id).ToListAsync(Ct)).Single(message =>
+            message.Type == MessageType.MessagePinned
+        );
 
         var own = general.Message("bump", alice, options: ReplyTo(question));
         var toSystem = general.Message("noted", alice, options: ReplyTo(pinNotice.Id));
@@ -399,7 +413,8 @@ public sealed class SeedReplyTests
         Assert.Equal(question, stored.ReferencedMessage!.Id);
         Assert.Equal(
             $"The user is not a participant of private channel {between.Id}: the bot is not part of this channel, only its participants write, react or pin in it.",
-            exception.Message);
+            exception.Message
+        );
         Assert.Equal((calls, change), (generator.Calls, discord.State.TakeProjection().LastChangeNumber));
         Assert.Empty(discord.Recorded.Requests);
     }
@@ -410,20 +425,24 @@ public sealed class SeedReplyTests
     [Parity("message-content")]
     public async Task SeedReply_ToAnInteractionResponse_PingsTheBotButStaysHiddenWithoutMessageContent()
     {
-        await using var discord = FakeDiscord.Create(new() { PrivilegedIntents = GatewayIntents.GuildUsers });   // no MESSAGE_CONTENT
+        await using var discord = FakeDiscord.Create(new() { PrivilegedIntents = GatewayIntents.GuildUsers }); // no MESSAGE_CONTENT
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var pong = (await discord.Interactions.SlashCommand("ping", alice, general.Id)
-            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct), cancellationToken: Ct))
-            .Response!.Id;
+        var pong = (
+            await discord
+                .Interactions.SlashCommand("ping", alice, general.Id)
+                .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct), cancellationToken: Ct)
+        )
+            .Response!
+            .Id;
         var thanks = general.Message("thanks", alice, options: new() { ReplyTo = pong });
         var quiet = general.Message("ok", alice, options: new() { ReplyTo = thanks, MentionRepliedUser = false });
         using var rest = discord.CreateRestClient();
 
         var read = await rest.GetMessageAsync(general.Id, thanks, cancellationToken: Ct);
 
-        Assert.Equal((MessageType.Reply, pong, ""), (read.Type, read.ReferencedMessage!.Id, read.Content));   // pinged, yet hidden
+        Assert.Equal((MessageType.Reply, pong, ""), (read.Type, read.ReferencedMessage!.Id, read.Content)); // pinged, yet hidden
         Assert.Contains(read.MentionedUsers, user => user.Id == discord.ApplicationId);
         Assert.Empty((await rest.GetMessageAsync(general.Id, quiet, cancellationToken: Ct)).MentionedUsers);
     }

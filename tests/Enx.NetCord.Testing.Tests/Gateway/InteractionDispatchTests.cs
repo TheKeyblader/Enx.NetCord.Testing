@@ -37,7 +37,10 @@ public sealed class InteractionDispatchTests
     }
 
     private static async Task<(GatewayClient Client, ConcurrentQueue<Interaction> Received)> StartAsync(
-        FakeDiscord discord, GatewayIntents intents = GatewayIntents.Guilds, Func<Interaction, ValueTask>? handler = null)
+        FakeDiscord discord,
+        GatewayIntents intents = GatewayIntents.Guilds,
+        Func<Interaction, ValueTask>? handler = null
+    )
     {
         var client = discord.CreateGatewayClient(new() { Intents = intents });
         var received = new ConcurrentQueue<Interaction>();
@@ -51,8 +54,8 @@ public sealed class InteractionDispatchTests
         return (client, received);
     }
 
-    private static List<GatewayFrameEntry> InteractionFrames(FakeDiscord discord)
-        => [.. discord.GatewayServer.Frames.Snapshot().Where(frame => frame.EventName == "INTERACTION_CREATE")];
+    private static List<GatewayFrameEntry> InteractionFrames(FakeDiscord discord) =>
+        [.. discord.GatewayServer.Frames.Snapshot().Where(frame => frame.EventName == "INTERACTION_CREATE")];
 
     [Fact, Parity("INTERACTION_CREATE"), Parity("interaction:2/chat_input")]
     public async Task InteractionCreate_SlashCommandInAGuild_IsReceivedWithTheCachedGuild()
@@ -83,7 +86,11 @@ public sealed class InteractionDispatchTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         var panel = await ComponentInteractionTests.PanelAsync(
-            discord, alice, general.Id, new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)]));
+            discord,
+            alice,
+            general.Id,
+            new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)])
+        );
         var (client, received) = await StartAsync(discord);
         using var owned = client;
 
@@ -132,8 +139,9 @@ public sealed class InteractionDispatchTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var (client, _) = await StartAsync(
-            discord, handler: async interaction => await interaction.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct));
+        var (client, _) = await StartAsync(discord, handler: async interaction =>
+            await interaction.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct)
+        );
         using var owned = client;
 
         var (id, _) = Dispatch(discord, discord.Interactions.SlashCommand("ping", alice, general.Id));
@@ -233,10 +241,13 @@ public sealed class InteractionDispatchTests
         var (client, received) = await StartAsync(discord);
         using var owned = client;
 
-        await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
-            interaction => interaction.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct),
-            new() { Transport = transport },
-            Ct);
+        await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                interaction => interaction.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct),
+                new() { Transport = transport },
+                Ct
+            );
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Empty(received);
@@ -375,10 +386,16 @@ public sealed class InteractionDispatchTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         var message = general.Message("hello", alice);
-        var secret = await discord.Interactions.SlashCommand("secret", alice, general.Id).ExecuteAsync(
-            interaction => interaction.SendResponseAsync(
-                InteractionCallback.Message(new InteractionMessageProperties { Content = "psst", Flags = MessageFlags.Ephemeral }), cancellationToken: Ct),
-            cancellationToken: Ct);
+        var secret = await discord
+            .Interactions.SlashCommand("secret", alice, general.Id)
+            .ExecuteAsync(
+                interaction =>
+                    interaction.SendResponseAsync(
+                        InteractionCallback.Message(new InteractionMessageProperties { Content = "psst", Flags = MessageFlags.Ephemeral }),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
         Assert.Equal((general.Id, (ulong?)guild.Id), Place(message));
         Assert.Equal((general.Id, (ulong?)guild.Id), Place(secret.Response!.Id));

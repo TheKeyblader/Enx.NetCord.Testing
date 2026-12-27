@@ -14,7 +14,8 @@ public sealed class PrivateChannelWithoutBotRouteTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private sealed record Place(FakeDiscord Discord, RestClient Rest, ulong Channel, ulong Alice, ulong Bob, ulong Message, ulong Other) : IAsyncDisposable
+    private sealed record Place(FakeDiscord Discord, RestClient Rest, ulong Channel, ulong Alice, ulong Bob, ulong Message, ulong Other)
+        : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {
@@ -29,7 +30,9 @@ public sealed class PrivateChannelWithoutBotRouteTests
         var discord = FakeDiscord.Create();
         var alice = discord.Seed.User("alice");
         var bob = discord.Seed.User("bob");
-        var channel = group ? discord.Seed.GroupDMChannel([alice, bob], "Friends", withBot: false) : discord.Seed.DMChannelBetween(alice, bob);
+        var channel = group
+            ? discord.Seed.GroupDMChannel([alice, bob], "Friends", withBot: false)
+            : discord.Seed.DMChannelBetween(alice, bob);
         var message = channel.Message("hello", alice);
         var other = channel.Message("again", bob);
         channel.Reaction(message, "👍", bob);
@@ -66,7 +69,8 @@ public sealed class PrivateChannelWithoutBotRouteTests
             place,
             () => rest.GetChannelAsync(id, cancellationToken: Ct),
             () => rest.ModifyGroupDMChannelAsync(id, options => options.Name = "Renamed", cancellationToken: Ct),
-            () => rest.DeleteChannelAsync(id, cancellationToken: Ct));
+            () => rest.DeleteChannelAsync(id, cancellationToken: Ct)
+        );
 
         Assert.NotNull(place.Discord.State.FindChannel(id));
     }
@@ -86,7 +90,8 @@ public sealed class PrivateChannelWithoutBotRouteTests
         await AssertRefusedAsync(
             place,
             async () => await rest.GetGuildChannelInvitesAsync(id, cancellationToken: Ct),
-            () => rest.CreateGuildChannelInviteAsync(id, cancellationToken: Ct));
+            () => rest.CreateGuildChannelInviteAsync(id, cancellationToken: Ct)
+        );
     }
 
     [Theory]
@@ -113,7 +118,8 @@ public sealed class PrivateChannelWithoutBotRouteTests
             () => rest.ModifyMessageAsync(id, message, options => options.Content = "edited", cancellationToken: Ct),
             () => rest.DeleteMessageAsync(id, message, cancellationToken: Ct),
             () => rest.DeleteMessagesAsync(id, [message, place.Other], cancellationToken: Ct),
-            () => rest.CrosspostMessageAsync(id, message, cancellationToken: Ct));
+            () => rest.CrosspostMessageAsync(id, message, cancellationToken: Ct)
+        );
     }
 
     [Theory]
@@ -150,7 +156,8 @@ public sealed class PrivateChannelWithoutBotRouteTests
             () => rest.DeleteUserMessageReactionAsync(id, message, "👍", place.Bob, cancellationToken: Ct),
             async () => await rest.GetMessageReactionsAsync(id, message, "👍").ToListAsync(Ct),
             () => rest.DeleteAllMessageReactionsForEmojiAsync(id, message, "👍", cancellationToken: Ct),
-            () => rest.DeleteAllMessageReactionsAsync(id, message, cancellationToken: Ct));
+            () => rest.DeleteAllMessageReactionsAsync(id, message, cancellationToken: Ct)
+        );
     }
 
     [Theory]
@@ -172,7 +179,8 @@ public sealed class PrivateChannelWithoutBotRouteTests
             () => rest.PinMessageAsync(id, place.Other, cancellationToken: Ct),
             () => rest.UnpinMessageAsync(id, place.Message, cancellationToken: Ct),
             () => rest.UnpinMessageAsync(id, place.Other, cancellationToken: Ct), // not pinned: publishes elsewhere (UR-017)
-            () => rest.TriggerTypingAsync(id, cancellationToken: Ct));
+            () => rest.TriggerTypingAsync(id, cancellationToken: Ct)
+        );
 
         Assert.True(place.Discord.State.FindMessage(id, place.Message)!.Pinned);
     }
@@ -194,7 +202,8 @@ public sealed class PrivateChannelWithoutBotRouteTests
             () => rest.GroupDMChannelAddUserAsync(id, place.Alice, new("an-access-token"), cancellationToken: Ct),
             () => rest.GroupDMChannelAddUserAsync(id, 424242, new("an-access-token"), cancellationToken: Ct),
             () => rest.GroupDMChannelDeleteUserAsync(id, place.Bob, cancellationToken: Ct),
-            () => rest.GroupDMChannelDeleteUserAsync(id, place.Discord.ApplicationId, cancellationToken: Ct));
+            () => rest.GroupDMChannelDeleteUserAsync(id, place.Discord.ApplicationId, cancellationToken: Ct)
+        );
 
         Assert.Equal([place.Alice, place.Bob], place.Discord.State.FindChannel(id)!.RecipientIds);
     }

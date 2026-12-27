@@ -26,7 +26,12 @@ public sealed class BanUserTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        await rest.BanGuildUserAsync(guild.Id, alice, properties: new RestRequestProperties { AuditLogReason = "spam & ads é" }, cancellationToken: Ct);
+        await rest.BanGuildUserAsync(
+            guild.Id,
+            alice,
+            properties: new RestRequestProperties { AuditLogReason = "spam & ads é" },
+            cancellationToken: Ct
+        );
 
         var ban = await rest.GetGuildBanAsync(guild.Id, alice, cancellationToken: Ct);
         Assert.Equal((alice, "spam & ads é"), (ban.User.Id, ban.Reason));
@@ -38,7 +43,10 @@ public sealed class BanUserTests
         var added = Assert.IsType<BanAdded>(facts[1]);
         Assert.Equal(2, facts.Count);
         Assert.Equal((alice, guild.Id), (removed.Member.UserId, removed.Member.GuildId));
-        Assert.Equal((guild.Id, alice, "spam & ads é", "alice"), (added.Ban.GuildId, added.Ban.UserId, added.Ban.Reason, added.User.Username));
+        Assert.Equal(
+            (guild.Id, alice, "spam & ads é", "alice"),
+            (added.Ban.GuildId, added.Ban.UserId, added.Ban.Reason, added.User.Username)
+        );
         Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests[0].StatusCode);
         Assert.True(removed.Number < added.Number);
     }
@@ -126,7 +134,12 @@ public sealed class BanUserTests
         var lastWeek = general.Message("last week", alice, IdAt(Now - TimeSpan.FromDays(3), 2));
         using var rest = discord.CreateRestClient();
 
-        await rest.SendRequestAsync(HttpMethod.Put, Json("""{"delete_message_days":1}"""), $"/guilds/{guild.Id}/bans/{alice}", cancellationToken: Ct);
+        await rest.SendRequestAsync(
+            HttpMethod.Put,
+            Json("""{"delete_message_days":1}"""),
+            $"/guilds/{guild.Id}/bans/{alice}",
+            cancellationToken: Ct
+        );
 
         Assert.Equal(lastWeek, Assert.Single(await rest.GetMessagesAsync(general.Id).ToListAsync(Ct)).Id);
         Assert.Null(discord.State.FindMessage(general.Id, yesterday));
@@ -145,8 +158,18 @@ public sealed class BanUserTests
         var oldBob = general.Message("b", bob, IdAt(Now - TimeSpan.FromHours(5), 2));
         using var rest = discord.CreateRestClient();
 
-        await rest.SendRequestAsync(HttpMethod.Put, Json("""{"delete_message_seconds":60,"delete_message_days":7}"""), $"/guilds/{guild.Id}/bans/{alice}", cancellationToken: Ct);
-        await rest.SendRequestAsync(HttpMethod.Put, Json("""{"delete_message_seconds":null,"delete_message_days":null}"""), $"/guilds/{guild.Id}/bans/{bob}", cancellationToken: Ct);
+        await rest.SendRequestAsync(
+            HttpMethod.Put,
+            Json("""{"delete_message_seconds":60,"delete_message_days":7}"""),
+            $"/guilds/{guild.Id}/bans/{alice}",
+            cancellationToken: Ct
+        );
+        await rest.SendRequestAsync(
+            HttpMethod.Put,
+            Json("""{"delete_message_seconds":null,"delete_message_days":null}"""),
+            $"/guilds/{guild.Id}/bans/{bob}",
+            cancellationToken: Ct
+        );
 
         Assert.NotNull(discord.State.FindMessage(general.Id, oldAlice)); // 60 seconds, not 7 days
         Assert.NotNull(discord.State.FindMessage(general.Id, oldBob));
@@ -174,10 +197,20 @@ public sealed class BanUserTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        await rest.BanGuildUserAsync(guild.Id, alice, properties: new RestRequestProperties { AuditLogReason = "first" }, cancellationToken: Ct);
+        await rest.BanGuildUserAsync(
+            guild.Id,
+            alice,
+            properties: new RestRequestProperties { AuditLogReason = "first" },
+            cancellationToken: Ct
+        );
         using var subscription = discord.State.SubscribeGateway();
 
-        await rest.BanGuildUserAsync(guild.Id, alice, properties: new RestRequestProperties { AuditLogReason = "second" }, cancellationToken: Ct);
+        await rest.BanGuildUserAsync(
+            guild.Id,
+            alice,
+            properties: new RestRequestProperties { AuditLogReason = "second" },
+            cancellationToken: Ct
+        );
 
         Assert.Equal("second", (await rest.GetGuildBanAsync(guild.Id, alice, cancellationToken: Ct)).Reason);
         var updated = Assert.IsType<BanUpdated>(Assert.Single(Drain(subscription)));
@@ -251,9 +284,13 @@ public sealed class BanUserTests
         var owned = discord.Seed.Guild("Owned", ownerId: alice);
         using var rest = discord.CreateRestClient();
 
-        var itself = await Assert.ThrowsAsync<RestException>(() => rest.BanGuildUserAsync(guild.Id, discord.ApplicationId, cancellationToken: Ct));
+        var itself = await Assert.ThrowsAsync<RestException>(() =>
+            rest.BanGuildUserAsync(guild.Id, discord.ApplicationId, cancellationToken: Ct)
+        );
         var owner = await Assert.ThrowsAsync<RestException>(() => rest.BanGuildUserAsync(owned.Id, alice, cancellationToken: Ct));
-        var defaultOwner = await Assert.ThrowsAsync<RestException>(() => rest.BanGuildUserAsync(guild.Id, guild.OwnerId, cancellationToken: Ct));
+        var defaultOwner = await Assert.ThrowsAsync<RestException>(() =>
+            rest.BanGuildUserAsync(guild.Id, guild.OwnerId, cancellationToken: Ct)
+        );
 
         AssertError(itself, HttpStatusCode.Forbidden, 50013);
         AssertError(owner, HttpStatusCode.Forbidden, 50013);
@@ -299,8 +336,9 @@ public sealed class BanUserTests
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Put, Json(body), $"/guilds/{guild.Id}/bans/{alice}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Put, Json(body), $"/guilds/{guild.Id}/bans/{alice}", cancellationToken: Ct)
+        );
 
         Assert.Equal(code, Assert.Single(FieldErrors(exception, field)).Code);
         Assert.Null(discord.State.FindBan(guild.Id, alice));
@@ -318,12 +356,15 @@ public sealed class BanUserTests
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
 
-        var noBody = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Put, $"/guilds/{guild.Id}/bans/{alice}", cancellationToken: Ct));
-        var array = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Put, Json("[]"), $"/guilds/{guild.Id}/bans/{alice}", cancellationToken: Ct));
-        var badId = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Put, Json("{}"), $"/guilds/{guild.Id}/bans/{"abc"}", cancellationToken: Ct));
+        var noBody = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Put, $"/guilds/{guild.Id}/bans/{alice}", cancellationToken: Ct)
+        );
+        var array = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Put, Json("[]"), $"/guilds/{guild.Id}/bans/{alice}", cancellationToken: Ct)
+        );
+        var badId = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Put, Json("{}"), $"/guilds/{guild.Id}/bans/{"abc"}", cancellationToken: Ct)
+        );
 
         AssertError(noBody, HttpStatusCode.BadRequest, 50109);
         Assert.Equal("MODEL_TYPE_CONVERT", Assert.Single(FieldErrors(array)).Code);
@@ -341,8 +382,9 @@ public sealed class BanUserTests
         using var rest = discord.CreateRestClient();
         await rest.BanGuildUserAsync(guild.Id, stranger, cancellationToken: Ct);
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.AddGuildUserAsync(guild.Id, stranger, new GuildUserProperties("token"), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddGuildUserAsync(guild.Id, stranger, new GuildUserProperties("token"), cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.Forbidden, 40007);
         Assert.Null(discord.State.FindMember(guild.Id, stranger));

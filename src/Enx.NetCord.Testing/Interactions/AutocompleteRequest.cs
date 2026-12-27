@@ -25,6 +25,6 @@ internal sealed class AutocompleteRequest : InteractionRequest
     internal override ChannelSnapshot? FindTargetChannel(FakeDiscordState state) => state.FindChannel(_input.ChannelId);
 
     /// <inheritdoc />
-    internal override InteractionCreation Create(FakeDiscordState state, InteractionDelivery delivery)
-        => state.CreateSlashCommandInteraction(_input with { Locale = Locale, Delivery = delivery, UserInstall = UserInstall });
+    internal override InteractionCreation Create(FakeDiscordState state, InteractionDelivery delivery) =>
+        state.CreateSlashCommandInteraction(_input with { Locale = Locale, Delivery = delivery, UserInstall = UserInstall });
 }

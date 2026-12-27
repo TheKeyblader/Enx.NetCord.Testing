@@ -49,7 +49,8 @@ internal sealed record VoiceStateSnapshot(
     bool Mute,
     bool SelfDeaf,
     bool SelfMute,
-    bool Suppress);
+    bool Suppress
+);
 
 /// <summary>What a user asks for its voice state in a guild (Gateway opcode 4).</summary>
 /// <param name="GuildId">The guild.</param>

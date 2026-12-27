@@ -117,11 +117,17 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
         {
             throw new NotSupportedException(
                 $"The fake Discord Gateway sends uncompressed text frames, but the client asked for compress={compress}. "
-                + "Use UncompressedGatewayCompression (FakeDiscord.CreateGatewayClient sets it).");
+                    + "Use UncompressedGatewayCompression (FakeDiscord.CreateGatewayClient sets it)."
+            );
         }
 
         int? supportedVersion = query.TryGetValue("v", out var version)
-            ? version switch { "9" => 9, "10" => 10, _ => null }
+            ? version switch
+            {
+                "9" => 9,
+                "10" => 10,
+                _ => null,
+            }
             : 10;
 
         lock (_server.Gate)
@@ -151,7 +157,12 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
     /// <param name="cancellationToken">Unused: the operation completes synchronously.</param>
     /// <returns>A completed task.</returns>
     /// <exception cref="WebSocketException">The connection is closed.</exception>
-    public ValueTask SendAsync(ReadOnlyMemory<byte> buffer, WebSocketMessageType messageType, WebSocketMessageFlags messageFlags, CancellationToken cancellationToken = default)
+    public ValueTask SendAsync(
+        ReadOnlyMemory<byte> buffer,
+        WebSocketMessageType messageType,
+        WebSocketMessageFlags messageFlags,
+        CancellationToken cancellationToken = default
+    )
     {
         lock (_server.Gate)
         {
@@ -238,7 +249,8 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
                     var (connection, tcs) = ((FakeWebSocketConnection, TaskCompletionSource<WebSocketConnectionReceiveResult>))state!;
                     connection.CancelPendingReceive(tcs, token);
                 },
-                (this, pending));
+                (this, pending)
+            );
             lock (_server.Gate)
             {
                 if (ReferenceEquals(_pendingReceive, pending))
@@ -270,14 +282,16 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
                 CloseStatusDescription ??= closeStatusDescription;
                 if (Opened && !ServerCut)
                 {
-                    _server.Frames.Record(new GatewayFrameEntry
-                    {
-                        ConnectionNumber = Number,
-                        SessionId = Session?.Id,
-                        Direction = GatewayFrameDirection.FromClient,
-                        CloseCode = closeStatus,
-                        CloseDescription = closeStatusDescription,
-                    });
+                    _server.Frames.Record(
+                        new GatewayFrameEntry
+                        {
+                            ConnectionNumber = Number,
+                            SessionId = Session?.Id,
+                            Direction = GatewayFrameDirection.FromClient,
+                            CloseCode = closeStatus,
+                            CloseDescription = closeStatusDescription,
+                        }
+                    );
                 }
 
                 EndByClientUnderLock(ClientEnd.Closed, closeStatus);
@@ -308,7 +322,8 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
     /// <summary>Queues a frame for the client and hands it to a pending read. Call under the Gateway lock.</summary>
     /// <param name="frame">The text frame.</param>
     /// <param name="replay">Whether the frame is a retained dispatch replayed by a RESUME, for the journal.</param>
-    internal void EnqueueUnderLock(GatewayFrame frame, bool replay = false) => EnqueueUnderLock(new OutgoingFrame(frame, replay, null, null));
+    internal void EnqueueUnderLock(GatewayFrame frame, bool replay = false) =>
+        EnqueueUnderLock(new OutgoingFrame(frame, replay, null, null));
 
     /// <summary>Queues the close frame after the frames already waiting. Call under the Gateway lock.</summary>
     /// <param name="code">The close code.</param>
@@ -357,19 +372,21 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
             return; // nothing is written after a close
         }
 
-        _server.Frames.Record(new GatewayFrameEntry
-        {
-            ConnectionNumber = Number,
-            SessionId = Session?.Id,
-            Direction = GatewayFrameDirection.ToClient,
-            Opcode = frame.Text?.Opcode,
-            EventName = frame.Text?.EventName,
-            Sequence = frame.Text?.Sequence,
-            Json = frame.Text?.Json,
-            IsReplay = frame.Replay,
-            CloseCode = frame.CloseCode,
-            CloseDescription = frame.Description,
-        });
+        _server.Frames.Record(
+            new GatewayFrameEntry
+            {
+                ConnectionNumber = Number,
+                SessionId = Session?.Id,
+                Direction = GatewayFrameDirection.ToClient,
+                Opcode = frame.Text?.Opcode,
+                EventName = frame.Text?.EventName,
+                Sequence = frame.Text?.Sequence,
+                Json = frame.Text?.Json,
+                IsReplay = frame.Replay,
+                CloseCode = frame.CloseCode,
+                CloseDescription = frame.Description,
+            }
+        );
         _outgoing.Enqueue(frame);
         if (_pendingReceive is { } pending)
         {
@@ -441,7 +458,9 @@ internal sealed class FakeWebSocketConnection : IWebSocketConnection
             _pendingMark = null;
             _pendingRegistration.Unregister();
             _pendingRegistration = default;
-            pending.TrySetException(new WebSocketException(WebSocketError.ConnectionClosedPrematurely, "The fake WebSocket connection was closed."));
+            pending.TrySetException(
+                new WebSocketException(WebSocketError.ConnectionClosedPrematurely, "The fake WebSocket connection was closed.")
+            );
         }
     }
 

@@ -64,7 +64,14 @@ internal static class MemberSearchValidators
 
         if (FormValidation.TryReadObject(query, "user_id", errors.Scope(name), out var userId))
         {
-            var ids = FormValidation.ReadSnowflakeArray(userId, "or_query", 0, int.MaxValue, unique: false, errors.Scope($"{name}.user_id"));
+            var ids = FormValidation.ReadSnowflakeArray(
+                userId,
+                "or_query",
+                0,
+                int.MaxValue,
+                unique: false,
+                errors.Scope($"{name}.user_id")
+            );
             terms = terms with { UserIds = ids };
         }
 
@@ -188,8 +195,8 @@ internal static class MemberSearchValidators
         return scope.IsEmpty && joinedAt is { } milliseconds ? new MemberSearchCursor(milliseconds, userId) : null;
     }
 
-    private static bool HasValue(JsonElement root, string name)
-        => root.TryGetProperty(name, out var element) && element.ValueKind != JsonValueKind.Null;
+    private static bool HasValue(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var element) && element.ValueKind != JsonValueKind.Null;
 
     // An integer that does not fit an `int` (Unix milliseconds), sent as a JSON number or, tolerated, as a numeric string. Absent and
     // null give null; anything else is BIGINT_TYPE_COERCE (the code is a hypothesis, as for the permissions of a role).

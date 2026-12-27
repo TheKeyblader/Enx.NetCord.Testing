@@ -62,9 +62,15 @@ public sealed class ClearReactionsTests
         secret.Reaction(hidden, "👍", alice);
         using var rest = discord.CreateRestClient();
 
-        var unknownChannel = await Assert.ThrowsAsync<RestException>(() => rest.DeleteAllMessageReactionsAsync(123456789, 1, cancellationToken: Ct));
-        var unknownMessage = await Assert.ThrowsAsync<RestException>(() => rest.DeleteAllMessageReactionsAsync(general.Id, 424242, cancellationToken: Ct));
-        var forbidden = await Assert.ThrowsAsync<RestException>(() => rest.DeleteAllMessageReactionsAsync(secret.Id, hidden, cancellationToken: Ct));
+        var unknownChannel = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteAllMessageReactionsAsync(123456789, 1, cancellationToken: Ct)
+        );
+        var unknownMessage = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteAllMessageReactionsAsync(general.Id, 424242, cancellationToken: Ct)
+        );
+        var forbidden = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteAllMessageReactionsAsync(secret.Id, hidden, cancellationToken: Ct)
+        );
 
         AssertError(unknownChannel, HttpStatusCode.NotFound, 10003);
         AssertError(unknownMessage, HttpStatusCode.NotFound, 10008);
@@ -83,7 +89,11 @@ public sealed class ClearReactionsTests
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Delete, $"/channels/{general.Id}/messages/{"abc"}/reactions", cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Delete,
+                $"/channels/{general.Id}/messages/{"abc"}/reactions",
+                cancellationToken: Ct
+            );
         });
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "message_id")).Code);
@@ -150,7 +160,11 @@ public sealed class ClearReactionsTests
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Delete, $"/channels/{general.Id}/messages/{message}/reactions/{"nope"}", cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Delete,
+                $"/channels/{general.Id}/messages/{message}/reactions/{"nope"}",
+                cancellationToken: Ct
+            );
         });
 
         AssertError(exception, HttpStatusCode.NotFound, 10014);
@@ -171,9 +185,15 @@ public sealed class ClearReactionsTests
         secret.Reaction(hidden, "👍", alice);
         using var rest = discord.CreateRestClient();
 
-        var unknownChannel = await Assert.ThrowsAsync<RestException>(() => rest.DeleteAllMessageReactionsForEmojiAsync(123456789, 1, "👍", cancellationToken: Ct));
-        var unknownMessage = await Assert.ThrowsAsync<RestException>(() => rest.DeleteAllMessageReactionsForEmojiAsync(general.Id, 424242, "👍", cancellationToken: Ct));
-        var forbidden = await Assert.ThrowsAsync<RestException>(() => rest.DeleteAllMessageReactionsForEmojiAsync(secret.Id, hidden, "👍", cancellationToken: Ct));
+        var unknownChannel = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteAllMessageReactionsForEmojiAsync(123456789, 1, "👍", cancellationToken: Ct)
+        );
+        var unknownMessage = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteAllMessageReactionsForEmojiAsync(general.Id, 424242, "👍", cancellationToken: Ct)
+        );
+        var forbidden = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteAllMessageReactionsForEmojiAsync(secret.Id, hidden, "👍", cancellationToken: Ct)
+        );
 
         AssertError(unknownChannel, HttpStatusCode.NotFound, 10003);
         AssertError(unknownMessage, HttpStatusCode.NotFound, 10008);

@@ -11,24 +11,25 @@ public sealed class SeriesAndSetupTests
 {
     private static string IdOf(int number) => (600000000000000000L + number).ToString(CultureInfo.InvariantCulture);
 
-    private static ProbePlan Pins(int count, bool lastRefused = true) => GatewayFixture.Plan(s =>
-    {
-        var channel = s.TempTextChannel(s.Guild("G1"), "ur017");
-        s.Step("3.a", "send the messages")
-            .Rest(HttpMethod.Post, $"/channels/{channel}/messages")
-            .Json($$"""{"content": "probe pin"}""")
-            .Times(count)
-            .CaptureEach("id", out var batch)
-            .CleanupEach(HttpMethod.Delete, item => ProbeRoute.From("/channels/", channel, "/messages/", item))
-            .Expect(Expect.Status(200).WithBody("id", Json.Present));
-        var pin = s.Step("3.b", "pin them")
-            .ForEach(HttpMethod.Put, batch, item => ProbeRoute.From("/channels/", channel, "/messages/pins/", item))
-            .Expect(Expect.Status(204));
-        if (lastRefused)
+    private static ProbePlan Pins(int count, bool lastRefused = true) =>
+        GatewayFixture.Plan(s =>
         {
-            pin.ExpectLast(Expect.Status(400).Code(30003));
-        }
-    });
+            var channel = s.TempTextChannel(s.Guild("G1"), "ur017");
+            s.Step("3.a", "send the messages")
+                .Rest(HttpMethod.Post, $"/channels/{channel}/messages")
+                .Json($$"""{"content": "probe pin"}""")
+                .Times(count)
+                .CaptureEach("id", out var batch)
+                .CleanupEach(HttpMethod.Delete, item => ProbeRoute.From("/channels/", channel, "/messages/", item))
+                .Expect(Expect.Status(200).WithBody("id", Json.Present));
+            var pin = s.Step("3.b", "pin them")
+                .ForEach(HttpMethod.Put, batch, item => ProbeRoute.From("/channels/", channel, "/messages/pins/", item))
+                .Expect(Expect.Status(204));
+            if (lastRefused)
+            {
+                pin.ExpectLast(Expect.Status(400).Code(30003));
+            }
+        });
 
     private static Func<ProbeRestRequest, ProbeRestResponse> Server(int refusedFrom = int.MaxValue, int failing = -1)
     {
@@ -94,7 +95,8 @@ public sealed class SeriesAndSetupTests
                 $"/channels/{Ids.TempChannel}/messages/{IdOf(1)}",
                 $"/channels/{Ids.TempChannel}",
             ],
-            deletions);
+            deletions
+        );
     }
 
     [Fact]
@@ -126,9 +128,13 @@ public sealed class SeriesAndSetupTests
                 .ExpectLast(Expect.Status(400).Code(50035));
         });
         var created = 0;
-        var harness = ScenarioHarness.Create(request => request.Method == HttpMethod.Post
-            ? ++created < 3 ? Replies.Json(201, $$"""{"id":"{{IdOf(created)}}"}""") : Replies.Json(400, """{"code":50035,"message":"Invalid Form Body"}""")
-            : Replies.Json(200, "{}"));
+        var harness = ScenarioHarness.Create(request =>
+            request.Method == HttpMethod.Post
+                ? ++created < 3
+                    ? Replies.Json(201, $$"""{"id":"{{IdOf(created)}}"}""")
+                    : Replies.Json(400, """{"code":50035,"message":"Invalid Form Body"}""")
+                : Replies.Json(200, "{}")
+        );
 
         await harness.Runner.RunAsync(plan, ScenarioHarness.Settings(), CancellationToken.None);
 
@@ -182,32 +188,53 @@ public sealed class SeriesAndSetupTests
     [Fact]
     public void Series_MisuseIsAPlanError()
     {
-        Assert.Throws<ScenarioException>(() => GatewayFixture.Plan(s => s.Step("1", "x").Rest(HttpMethod.Get, $"/channels/{s.Channel("CH1")}").Times(1)));
-        Assert.Throws<ScenarioException>(() => GatewayFixture.Plan(s => s.Step("1", "x").Rest(HttpMethod.Get, $"/channels/{s.Channel("CH1")}").CaptureEach("id", out _)));
-        Assert.Throws<ScenarioException>(() => GatewayFixture.Plan(s => s.Step("1", "x").Rest(HttpMethod.Get, $"/channels/{s.Channel("CH1")}").ExpectLast(Expect.Status(400))));
-        Assert.Throws<ScenarioException>(() => GatewayFixture.Plan(s => s.Step("1", "x")
-            .Rest(HttpMethod.Post, $"/guilds/{s.Guild("G1")}/channels").Times(2).Capture("id", out _)));
-        Assert.Throws<ScenarioException>(() => GatewayFixture.Plan(s =>
-        {
-            var step = s.Step("1", "x").Rest(HttpMethod.Post, $"/guilds/{s.Guild("G1")}/channels").Times(2);
-            step.Rest(HttpMethod.Get, $"/channels/{s.Channel("CH1")}");
-        }));
+        Assert.Throws<ScenarioException>(() =>
+            GatewayFixture.Plan(s => s.Step("1", "x").Rest(HttpMethod.Get, $"/channels/{s.Channel("CH1")}").Times(1))
+        );
+        Assert.Throws<ScenarioException>(() =>
+            GatewayFixture.Plan(s => s.Step("1", "x").Rest(HttpMethod.Get, $"/channels/{s.Channel("CH1")}").CaptureEach("id", out _))
+        );
+        Assert.Throws<ScenarioException>(() =>
+            GatewayFixture.Plan(s => s.Step("1", "x").Rest(HttpMethod.Get, $"/channels/{s.Channel("CH1")}").ExpectLast(Expect.Status(400)))
+        );
+        Assert.Throws<ScenarioException>(() =>
+            GatewayFixture.Plan(s =>
+                s.Step("1", "x").Rest(HttpMethod.Post, $"/guilds/{s.Guild("G1")}/channels").Times(2).Capture("id", out _)
+            )
+        );
+        Assert.Throws<ScenarioException>(() =>
+            GatewayFixture.Plan(s =>
+            {
+                var step = s.Step("1", "x").Rest(HttpMethod.Post, $"/guilds/{s.Guild("G1")}/channels").Times(2);
+                step.Rest(HttpMethod.Get, $"/channels/{s.Channel("CH1")}");
+            })
+        );
     }
 
     [Fact]
     public void Series_ForEachBeforeTheStepThatCapturesTheList_IsAPlanError()
     {
-        Assert.Throws<ScenarioException>(() => GatewayFixture.Plan(s =>
-        {
-            RefList list = null!;
-            s.Step("1", "pins").ForEach(HttpMethod.Put, list = Capture(s), item => ProbeRoute.From("/channels/", s.Channel("CH1"), "/messages/pins/", item));
-            _ = list;
-        }));
+        Assert.Throws<ScenarioException>(() =>
+            GatewayFixture.Plan(s =>
+            {
+                RefList list = null!;
+                s.Step("1", "pins")
+                    .ForEach(HttpMethod.Put, list = Capture(s), item =>
+                        ProbeRoute.From("/channels/", s.Channel("CH1"), "/messages/pins/", item)
+                    );
+                _ = list;
+            })
+        );
 
         static RefList Capture(ScenarioBuilder scenario)
         {
             RefList batch = null!;
-            scenario.Step("2", "later").Rest(HttpMethod.Post, $"/channels/{scenario.Channel("CH1")}/messages").Json($$"""{"content": "x"}""").Times(2).CaptureEach("id", out batch);
+            scenario
+                .Step("2", "later")
+                .Rest(HttpMethod.Post, $"/channels/{scenario.Channel("CH1")}/messages")
+                .Json($$"""{"content": "x"}""")
+                .Times(2)
+                .CaptureEach("id", out batch);
             return batch;
         }
     }
@@ -221,9 +248,12 @@ public sealed class SeriesAndSetupTests
             var message = s.TempMessage(channel, "probe message M");
             s.Step("1", "read it").Rest(HttpMethod.Get, $"/channels/{channel}/messages/{message}").Expect(Expect.Status(200));
         });
-        var harness = ScenarioHarness.Create(request => request.Method == HttpMethod.Post && request.Path.EndsWith("/channels", StringComparison.Ordinal)
-            ? Replies.Json(201, $$"""{"id":"{{Ids.TempChannel}}"}""")
-            : request.Method == HttpMethod.Post ? Replies.Json(200, $$"""{"id":"{{IdOf(1)}}"}""") : Replies.Json(200, "{}"));
+        var harness = ScenarioHarness.Create(request =>
+            request.Method == HttpMethod.Post && request.Path.EndsWith("/channels", StringComparison.Ordinal)
+                ? Replies.Json(201, $$"""{"id":"{{Ids.TempChannel}}"}""")
+            : request.Method == HttpMethod.Post ? Replies.Json(200, $$"""{"id":"{{IdOf(1)}}"}""")
+            : Replies.Json(200, "{}")
+        );
 
         await harness.Runner.RunAsync(plan, ScenarioHarness.Settings(), CancellationToken.None);
 
@@ -233,7 +263,8 @@ public sealed class SeriesAndSetupTests
         Assert.Contains("\"allowed_mentions\":{\"parse\":[]}", setup[1].Body, StringComparison.Ordinal);
         Assert.Equal(
             [$"/channels/{Ids.TempChannel}/messages/{IdOf(1)}", $"/channels/{Ids.TempChannel}"],
-            harness.Transport.Requests.Where(r => r.Step == "cleanup").Select(r => r.Path));
+            harness.Transport.Requests.Where(r => r.Step == "cleanup").Select(r => r.Path)
+        );
         Assert.Equal("match", harness.Verdicts()["1"]);
     }
 
@@ -251,7 +282,8 @@ public sealed class SeriesAndSetupTests
     {
         var shardOfG1 = (int)((ulong.Parse(Ids.G1, CultureInfo.InvariantCulture) >> 22) % 2);
         var plan = GatewayFixture.Plan(s =>
-            s.Step("1", "read the guild").Rest(HttpMethod.Get, $"/guilds/{s.GuildOnShard(shardOfG1, 2)}").Expect(Expect.Status(200)));
+            s.Step("1", "read the guild").Rest(HttpMethod.Get, $"/guilds/{s.GuildOnShard(shardOfG1, 2)}").Expect(Expect.Status(200))
+        );
         var harness = ScenarioHarness.Create(_ => Replies.Json(200, "{}"));
 
         await harness.Runner.RunAsync(plan, ScenarioHarness.Settings() with { BotGuildIds = [Ids.G1] }, CancellationToken.None);
@@ -265,7 +297,8 @@ public sealed class SeriesAndSetupTests
         var taken = new[] { Ids.G1, Ids.G2 }.Select(id => (int)((ulong.Parse(id, CultureInfo.InvariantCulture) >> 22) % 1000)).ToHashSet();
         var free = Enumerable.Range(0, 1000).First(shard => !taken.Contains(shard));
         var plan = GatewayFixture.Plan(s =>
-            s.Step("1", "read the guild").Rest(HttpMethod.Get, $"/guilds/{s.GuildOnShard(free, 1000)}").Expect(Expect.Status(200)));
+            s.Step("1", "read the guild").Rest(HttpMethod.Get, $"/guilds/{s.GuildOnShard(free, 1000)}").Expect(Expect.Status(200))
+        );
         var harness = ScenarioHarness.Create(_ => Replies.Json(200, "{}"));
 
         await harness.Runner.RunAsync(plan, ScenarioHarness.Settings(), CancellationToken.None);
@@ -280,7 +313,8 @@ public sealed class SeriesAndSetupTests
     {
         var shardOfG1 = (int)((ulong.Parse(Ids.G1, CultureInfo.InvariantCulture) >> 22) % 2);
         var plan = GatewayFixture.Plan(s =>
-            s.Step("1", "read the guild").Rest(HttpMethod.Get, $"/guilds/{s.GuildOnShard(shardOfG1, 2)}").Expect(Expect.Status(200)));
+            s.Step("1", "read the guild").Rest(HttpMethod.Get, $"/guilds/{s.GuildOnShard(shardOfG1, 2)}").Expect(Expect.Status(200))
+        );
         var harness = ScenarioHarness.Create(_ => Replies.Json(200, "{}"));
 
         await harness.Runner.RunAsync(plan, ScenarioHarness.Settings() with { BotGuildIds = [Ids.G2] }, CancellationToken.None);

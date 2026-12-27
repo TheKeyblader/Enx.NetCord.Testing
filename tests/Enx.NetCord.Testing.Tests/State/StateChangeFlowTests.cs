@@ -39,7 +39,8 @@ public sealed class StateChangeFlowTests
             {
                 var deleted = Assert.IsType<MessageDeleted>(c);
                 Assert.Equal((guild.Id, channel.Id, message.Id), (deleted.GuildId, deleted.ChannelId, deleted.MessageId));
-            });
+            }
+        );
     }
 
     [Fact]
@@ -50,7 +51,12 @@ public sealed class StateChangeFlowTests
         using var subscription = state.SubscribeGateway();
 
         state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "hi"));
-        state.EditMessageContent(StateCaller.Fixture, channel.Id, state.ListMessages(StateCaller.Fixture, channel.Id, 1).Value[0].Id, "edited");
+        state.EditMessageContent(
+            StateCaller.Fixture,
+            channel.Id,
+            state.ListMessages(StateCaller.Fixture, channel.Id, 1).Value[0].Id,
+            "edited"
+        );
 
         var changes = Drain(subscription);
         var created = Assert.IsType<MessageCreated>(changes[0]);
@@ -124,18 +130,26 @@ public sealed class StateChangeFlowTests
         var group = discord.Seed.GroupDMChannel([alice, discord.Seed.User("bob")], withBot: false);
         using var subscription = discord.State.SubscribeGateway();
 
-        await discord.Interactions.SlashCommand("game", alice, group.Id).WithUserInstall().ExecuteAsync(
-            async interaction =>
-            {
-                await interaction.SendResponseAsync(InteractionCallback.Message("public"), cancellationToken: ct);
-                await interaction.SendFollowupMessageAsync(new() { Content = "secret", Flags = MessageFlags.Ephemeral }, cancellationToken: ct);
-            },
-            cancellationToken: ct);
+        await discord
+            .Interactions.SlashCommand("game", alice, group.Id)
+            .WithUserInstall()
+            .ExecuteAsync(
+                async interaction =>
+                {
+                    await interaction.SendResponseAsync(InteractionCallback.Message("public"), cancellationToken: ct);
+                    await interaction.SendFollowupMessageAsync(
+                        new() { Content = "secret", Flags = MessageFlags.Ephemeral },
+                        cancellationToken: ct
+                    );
+                },
+                cancellationToken: ct
+            );
 
         Assert.Collection(
             Drain(subscription),
             c => Assert.IsType<InteractionCreated>(c),
-            c => Assert.Equal("secret", Assert.IsType<MessageCreated>(c).Message.Content));
+            c => Assert.Equal("secret", Assert.IsType<MessageCreated>(c).Message.Content)
+        );
     }
 
     [Fact]
@@ -148,16 +162,20 @@ public sealed class StateChangeFlowTests
         using var subscription = discord.State.SubscribeGateway();
 
         // A modal submission answers with default messages (type 0), which can be pinned; a slash command's cannot.
-        await discord.Interactions.ModalSubmit("form", alice, group.Id).WithUserInstall().ExecuteAsync(
-            async interaction =>
-            {
-                await interaction.SendResponseAsync(InteractionCallback.Message("public"), cancellationToken: ct);
-                var followup = await interaction.SendFollowupMessageAsync(new() { Content = "pin me" }, cancellationToken: ct);
-                group.Pin(followup.Id, alice);
-                Assert.NotNull(discord.State.FindChannel(group.Id)!.LastPinTimestamp);
-                await interaction.DeleteFollowupMessageAsync(followup.Id, cancellationToken: ct);
-            },
-            cancellationToken: ct);
+        await discord
+            .Interactions.ModalSubmit("form", alice, group.Id)
+            .WithUserInstall()
+            .ExecuteAsync(
+                async interaction =>
+                {
+                    await interaction.SendResponseAsync(InteractionCallback.Message("public"), cancellationToken: ct);
+                    var followup = await interaction.SendFollowupMessageAsync(new() { Content = "pin me" }, cancellationToken: ct);
+                    group.Pin(followup.Id, alice);
+                    Assert.NotNull(discord.State.FindChannel(group.Id)!.LastPinTimestamp);
+                    await interaction.DeleteFollowupMessageAsync(followup.Id, cancellationToken: ct);
+                },
+                cancellationToken: ct
+            );
 
         Assert.IsType<InteractionCreated>(Assert.Single(Drain(subscription)));
         Assert.Null(discord.State.FindChannel(group.Id)!.LastPinTimestamp);
@@ -307,13 +325,20 @@ public sealed class StateChangeFlowTests
         var state = NewState();
         using var subscription = state.SubscribeGateway();
 
-        await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
-        {
-            for (var i = 0; i < 500; i++)
-            {
-                state.CreateUser(new CreateUserInput("u"));
-            }
-        }))).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await Task.WhenAll(
+                Enumerable
+                    .Range(0, 4)
+                    .Select(_ =>
+                        Task.Run(() =>
+                        {
+                            for (var i = 0; i < 500; i++)
+                            {
+                                state.CreateUser(new CreateUserInput("u"));
+                            }
+                        })
+                    )
+            )
+            .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
         var numbers = Drain(subscription).Select(c => c.Number).ToList();
         Assert.Equal(Enumerable.Range(1, 2000).Select(i => (long)i), numbers);

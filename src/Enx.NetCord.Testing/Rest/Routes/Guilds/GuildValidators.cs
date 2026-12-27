@@ -37,15 +37,46 @@ internal static class GuildValidators
     // The AvailableLocalesEnum of the pinned spec.
     private static readonly string[] Locales =
     [
-        "ar", "bg", "cs", "da", "de", "el", "en-GB", "en-US", "es-419", "es-ES", "fi", "fr", "he", "hi", "hr", "hu", "id", "it", "ja", "ko",
-        "lt", "nl", "no", "pl", "pt-BR", "ro", "ru", "sv-SE", "th", "tr", "uk", "vi", "zh-CN", "zh-TW",
+        "ar",
+        "bg",
+        "cs",
+        "da",
+        "de",
+        "el",
+        "en-GB",
+        "en-US",
+        "es-419",
+        "es-ES",
+        "fi",
+        "fr",
+        "he",
+        "hi",
+        "hr",
+        "hu",
+        "id",
+        "it",
+        "ja",
+        "ko",
+        "lt",
+        "nl",
+        "no",
+        "pl",
+        "pt-BR",
+        "ro",
+        "ru",
+        "sv-SE",
+        "th",
+        "tr",
+        "uk",
+        "vi",
+        "zh-CN",
+        "zh-TW",
     ];
 
     /// <summary>Validates <c>GET /guilds/{guild_id}/preview</c> and <c>GET /guilds/{guild_id}/channels</c>: the route parameter must be a snowflake.</summary>
     /// <param name="request">The request.</param>
     /// <returns>The parsed guild ID as payload, or <c>50035</c>.</returns>
-    public static RestValidation ValidateGuildId(FakeRestRequest request)
-        => FormValidation.ValidateRouteSnowflake(request, "guild_id");
+    public static RestValidation ValidateGuildId(FakeRestRequest request) => FormValidation.ValidateRouteSnowflake(request, "guild_id");
 
     /// <summary>
     /// Validates <c>GET /guilds/{guild_id}</c>: the guild ID and the optional <c>with_counts</c> query. NetCord writes the query as
@@ -128,27 +159,30 @@ internal static class GuildValidators
             var progressBar = FormValidation.ReadOptionalBoolean(root, "premium_progress_bar_enabled", errors);
 
             return errors.IsEmpty
-                ? RestValidation.Valid(new UpdateGuildInput(
-                    (ulong)route.Payload!,
-                    name,
-                    changeDescription ? Change<string>.To(description) : default,
-                    icon,
-                    splash,
-                    banner,
-                    discoverySplash,
-                    homeHeader,
-                    verification,
-                    notifications,
-                    contentFilter,
-                    locale,
-                    afkTimeout,
-                    afkChannel,
-                    systemChannel,
-                    systemFlags,
-                    rulesChannel,
-                    publicUpdatesChannel,
-                    safetyAlertsChannel,
-                    progressBar))
+                ? RestValidation.Valid(
+                    new UpdateGuildInput(
+                        (ulong)route.Payload!,
+                        name,
+                        changeDescription ? Change<string>.To(description) : default,
+                        icon,
+                        splash,
+                        banner,
+                        discoverySplash,
+                        homeHeader,
+                        verification,
+                        notifications,
+                        contentFilter,
+                        locale,
+                        afkTimeout,
+                        afkChannel,
+                        systemChannel,
+                        systemFlags,
+                        rulesChannel,
+                        publicUpdatesChannel,
+                        safetyAlertsChannel,
+                        progressBar
+                    )
+                )
                 : DiscordError.InvalidFormBody(errors);
         }
     }
@@ -211,12 +245,20 @@ internal static class GuildValidators
             var bitrate = FormValidation.ReadOptionalInteger(root, "bitrate", ChannelValidators.MinBitrate, int.MaxValue, errors);
             var userLimit = FormValidation.ReadOptionalInteger(root, "user_limit", 0, int.MaxValue, errors);
             var nsfw = FormValidation.ReadOptionalBoolean(root, "nsfw", errors);
-            var rateLimit = FormValidation.ReadOptionalInteger(root, "rate_limit_per_user", 0, ChannelValidators.MaxRateLimitPerUser, errors);
+            var rateLimit = FormValidation.ReadOptionalInteger(
+                root,
+                "rate_limit_per_user",
+                0,
+                ChannelValidators.MaxRateLimitPerUser,
+                errors
+            );
 
             ulong? parentId = null;
-            if (root.TryGetProperty("parent_id", out var parent)
+            if (
+                root.TryGetProperty("parent_id", out var parent)
                 && parent.ValueKind != JsonValueKind.Null
-                && FormValidation.TryReadSnowflake(parent, "parent_id", errors, out var parsedParent))
+                && FormValidation.TryReadSnowflake(parent, "parent_id", errors, out var parsedParent)
+            )
             {
                 parentId = parsedParent;
             }
@@ -228,28 +270,42 @@ internal static class GuildValidators
 
             var rtcRegion = FormValidation.ReadNullableString(root, "rtc_region", errors, out _);
             var videoQualityMode = FormValidation.ReadEnumeration(root, "video_quality_mode", ChannelValidators.VideoQualityModes, errors);
-            var autoArchive = ChannelValidators.ReadChoice(root, "default_auto_archive_duration", ChannelValidators.AutoArchiveDurations, errors);
+            var autoArchive = ChannelValidators.ReadChoice(
+                root,
+                "default_auto_archive_duration",
+                ChannelValidators.AutoArchiveDurations,
+                errors
+            );
             ChannelValidators.ValidateDefaultReactionEmoji(root, errors);
-            var threadRateLimit = FormValidation.ReadOptionalInteger(root, "default_thread_rate_limit_per_user", 0, ChannelValidators.MaxRateLimitPerUser, errors);
+            var threadRateLimit = FormValidation.ReadOptionalInteger(
+                root,
+                "default_thread_rate_limit_per_user",
+                0,
+                ChannelValidators.MaxRateLimitPerUser,
+                errors
+            );
             var sortOrder = ChannelValidators.ReadChoice(root, "default_sort_order", ChannelValidators.SortOrders, errors);
             var forumLayout = ChannelValidators.ReadChoice(root, "default_forum_layout", ChannelValidators.ForumLayouts, errors);
             ChannelValidators.ValidateTagSetting(root, errors);
             ChannelValidators.ValidateAvailableTags(root, errors);
 
             return errors.IsEmpty
-                ? RestValidation.Valid(new CreateGuildChannelInput(
-                    (ulong)route.Payload!,
-                    (ChannelKind)(type ?? (int)ChannelKind.GuildText),
-                    name!,
-                    ParentId: parentId,
-                    Position: position,
-                    Topic: topic,
-                    Nsfw: nsfw ?? false,
-                    RateLimitPerUser: rateLimit ?? 0,
-                    Voice: new VoiceSettings(bitrate ?? ChannelTraits.DefaultBitrate, userLimit ?? 0, rtcRegion, videoQualityMode),
-                    Forum: new ForumSettings(sortOrder, forumLayout ?? 0),
-                    DefaultAutoArchiveDuration: autoArchive,
-                    DefaultThreadRateLimitPerUser: threadRateLimit ?? 0))
+                ? RestValidation.Valid(
+                    new CreateGuildChannelInput(
+                        (ulong)route.Payload!,
+                        (ChannelKind)(type ?? (int)ChannelKind.GuildText),
+                        name!,
+                        ParentId: parentId,
+                        Position: position,
+                        Topic: topic,
+                        Nsfw: nsfw ?? false,
+                        RateLimitPerUser: rateLimit ?? 0,
+                        Voice: new VoiceSettings(bitrate ?? ChannelTraits.DefaultBitrate, userLimit ?? 0, rtcRegion, videoQualityMode),
+                        Forum: new ForumSettings(sortOrder, forumLayout ?? 0),
+                        DefaultAutoArchiveDuration: autoArchive,
+                        DefaultThreadRateLimitPerUser: threadRateLimit ?? 0
+                    )
+                )
                 : DiscordError.InvalidFormBody(errors);
         }
     }

@@ -11,7 +11,10 @@ namespace Enx.NetCord.Testing.Probe.Tests;
 public sealed class GatewayHandleTests
 {
     /// <summary>A client that keeps itself, so that a REST script can make the server say something.</summary>
-    private static (GatewayFixture Fixture, Func<ScriptedGatewayClient> Client) Fixture(Action<ScriptedWebSocketConnection, int>? afterReady = null, params string[] guilds)
+    private static (GatewayFixture Fixture, Func<ScriptedGatewayClient> Client) Fixture(
+        Action<ScriptedWebSocketConnection, int>? afterReady = null,
+        params string[] guilds
+    )
     {
         var fixture = new GatewayFixture();
         ScriptedGatewayClient? created = null;
@@ -81,10 +84,14 @@ public sealed class GatewayHandleTests
             s.Step("1.a", "pin")
                 .Rest(HttpMethod.Put, $"/channels/{channel}/messages/pins/{message}")
                 .Expect(Expect.Status(204))
-                .ExpectDispatches(bot, w => w.Scope(channel).InOrder(
-                    Dispatch.Named("MESSAGE_UPDATE").Where("pinned", Json.Is(true)),
-                    Dispatch.Named("CHANNEL_PINS_UPDATE").Observing("last_pin_timestamp"),
-                    Dispatch.Named("MESSAGE_CREATE").Where("type", Json.Is(6))));
+                .ExpectDispatches(bot, w =>
+                    w.Scope(channel)
+                        .InOrder(
+                            Dispatch.Named("MESSAGE_UPDATE").Where("pinned", Json.Is(true)),
+                            Dispatch.Named("CHANNEL_PINS_UPDATE").Observing("last_pin_timestamp"),
+                            Dispatch.Named("MESSAGE_CREATE").Where("type", Json.Is(6))
+                        )
+                );
         });
         var created = false;
 
@@ -105,7 +112,13 @@ public sealed class GatewayHandleTests
                 created = true;
                 var server = client().Servers[0];
                 server.Push(Wire.Dispatch("MESSAGE_UPDATE", 3, $$"""{"id":"1","channel_id":"{{Ids.TempChannel}}","pinned":true}"""));
-                server.Push(Wire.Dispatch("CHANNEL_PINS_UPDATE", 4, $$"""{"channel_id":"{{Ids.TempChannel}}","last_pin_timestamp":"2026-12-06T10:00:00+00:00"}"""));
+                server.Push(
+                    Wire.Dispatch(
+                        "CHANNEL_PINS_UPDATE",
+                        4,
+                        $$"""{"channel_id":"{{Ids.TempChannel}}","last_pin_timestamp":"2026-12-06T10:00:00+00:00"}"""
+                    )
+                );
                 server.Push(Wire.Dispatch("MESSAGE_CREATE", 5, $$"""{"id":"2","channel_id":"{{Ids.TempChannel}}","type":6}"""));
             }
 
@@ -132,9 +145,10 @@ public sealed class GatewayHandleTests
             s.Step("0.connect", "connect").Connect(bot);
             s.Step("1", "do")
                 .Rest(HttpMethod.Put, $"/channels/{s.Channel("CH1")}/typing")
-                .ExpectDispatches(bot, w => w
-                    .InOrder(Dispatch.Named("A"), Dispatch.Named("B"))
-                    .Or("B first", other => other.InOrder(Dispatch.Named("B"), Dispatch.Named("A"))));
+                .ExpectDispatches(bot, w =>
+                    w.InOrder(Dispatch.Named("A"), Dispatch.Named("B"))
+                        .Or("B first", other => other.InOrder(Dispatch.Named("B"), Dispatch.Named("A")))
+                );
         });
 
         await fixture.RunAsync(plan, _ =>
@@ -159,9 +173,11 @@ public sealed class GatewayHandleTests
         {
             var bot = s.Gateway("bot", GatewayIntents.Guilds);
             s.Step("0.connect", "connect").Connect(bot);
-            s.Step("1.a", "quiet").Rest(HttpMethod.Put, $"/channels/{s.Channel("CH1")}/typing")
+            s.Step("1.a", "quiet")
+                .Rest(HttpMethod.Put, $"/channels/{s.Channel("CH1")}/typing")
                 .ExpectDispatches(bot, w => w.Never("CHANNEL_PINS_UPDATE"));
-            s.Step("1.b", "noisy").Rest(HttpMethod.Put, $"/channels/{s.Channel("CH1")}/pins")
+            s.Step("1.b", "noisy")
+                .Rest(HttpMethod.Put, $"/channels/{s.Channel("CH1")}/pins")
                 .ExpectDispatches(bot, w => w.Never("CHANNEL_PINS_UPDATE"));
         });
 
@@ -188,7 +204,8 @@ public sealed class GatewayHandleTests
         {
             var bot = s.Gateway("bot", GatewayIntents.Guilds);
             s.Step("0.connect", "connect").Connect(bot);
-            s.Step("1", "do").Rest(HttpMethod.Put, $"/channels/{s.Channel("CH1")}/typing")
+            s.Step("1", "do")
+                .Rest(HttpMethod.Put, $"/channels/{s.Channel("CH1")}/typing")
                 .ExpectDispatches(bot, w => w.Scope(s.Channel("CH1")).InOrder(Dispatch.Named("X")).Never("Y"));
         });
 
@@ -201,7 +218,10 @@ public sealed class GatewayHandleTests
         });
 
         Assert.Equal("match", fixture.Verdicts()["1"]);
-        Assert.Equal("X", fixture.Expectations("1").Single(e => e["subject"]!.GetValue<string>() == "gateway")["observed_text"]!.GetValue<string>());
+        Assert.Equal(
+            "X",
+            fixture.Expectations("1").Single(e => e["subject"]!.GetValue<string>() == "gateway")["observed_text"]!.GetValue<string>()
+        );
     }
 
     [Fact]
@@ -212,13 +232,16 @@ public sealed class GatewayHandleTests
         {
             var bot = s.Gateway("bot", GatewayIntents.Guilds);
             s.Step("0.connect", "connect").Connect(bot);
-            s.Step("1", "do").Rest(HttpMethod.Put, $"/channels/{s.Channel("CH1")}/typing")
+            s.Step("1", "do")
+                .Rest(HttpMethod.Put, $"/channels/{s.Channel("CH1")}/typing")
                 .ExpectDispatches(bot, w => w.InOrder(Dispatch.Named("MESSAGE_CREATE").Where("author.id", Json.Is(s.Bot))));
         });
 
         await fixture.RunAsync(plan, _ =>
         {
-            client().Servers[0].Push(Wire.Dispatch("MESSAGE_CREATE", 3, $$"""{"author":{"id":"{{Ids.Bot}}"},"channel_id":"{{Ids.CH1}}"}"""));
+            client()
+                .Servers[0]
+                .Push(Wire.Dispatch("MESSAGE_CREATE", 3, $$"""{"author":{"id":"{{Ids.Bot}}"},"channel_id":"{{Ids.CH1}}"}"""));
             return NoContent();
         });
 
@@ -229,11 +252,13 @@ public sealed class GatewayHandleTests
     public async Task Connect_TheClosingBeforeReady_IsInconclusiveWithTheCodeAndTheStepsThatNeedTheHandleAreToo()
     {
         var fixture = new GatewayFixture();
-        fixture.Transports.Client = fixture.Client((server, _) =>
-        {
-            server.Push(Wire.Hello());
-            server.WhenSent(1, () => server.PushClose(4014, "Disallowed intent(s)"));
-        });
+        fixture.Transports.Client = fixture.Client(
+            (server, _) =>
+            {
+                server.Push(Wire.Hello());
+                server.WhenSent(1, () => server.PushClose(4014, "Disallowed intent(s)"));
+            }
+        );
         var plan = GatewayFixture.Plan(s =>
         {
             var bot = s.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildUsers);
@@ -256,17 +281,20 @@ public sealed class GatewayHandleTests
     {
         var fixture = new GatewayFixture();
         // The first client built is the uncompressed one, refused; the second one is the zlib one.
-        fixture.Transports.Client = (spec, capture) => fixture.Client((server, _) =>
-        {
-            if (spec.Compression == GatewayCompressionMode.Uncompressed)
-            {
-                server.PushClose(4000, "unknown compression");
-                return;
-            }
+        fixture.Transports.Client = (spec, capture) =>
+            fixture.Client(
+                (server, _) =>
+                {
+                    if (spec.Compression == GatewayCompressionMode.Uncompressed)
+                    {
+                        server.PushClose(4000, "unknown compression");
+                        return;
+                    }
 
-            server.Push(Wire.Hello());
-            server.WhenSent(1, () => server.Push(Wire.Ready()));
-        })(spec, capture);
+                    server.Push(Wire.Hello());
+                    server.WhenSent(1, () => server.Push(Wire.Ready()));
+                }
+            )(spec, capture);
         var plan = GatewayFixture.Plan(s =>
         {
             var bot = s.Gateway("bot", GatewayIntents.Guilds);
@@ -275,7 +303,10 @@ public sealed class GatewayHandleTests
 
         await fixture.RunAsync(plan);
 
-        Assert.Equal([GatewayCompressionMode.Uncompressed, GatewayCompressionMode.ZLibStream], fixture.Transports.Specs.Select(x => x.Compression).ToArray());
+        Assert.Equal(
+            [GatewayCompressionMode.Uncompressed, GatewayCompressionMode.ZLibStream],
+            fixture.Transports.Specs.Select(x => x.Compression).ToArray()
+        );
         Assert.Contains(fixture.Journal.Of("observation"), o => o["name"]!.GetValue<string>() == "compress=uncompressed");
         var compression = Assert.Single(fixture.Journal.Of("expectation"), e => e["subject"]!.GetValue<string>() == "gateway.compression");
         Assert.Equal("mismatch", compression["verdict"]!.GetValue<string>());
@@ -314,11 +345,16 @@ public sealed class GatewayHandleTests
             _ = channel;
         });
 
-        await fixture.RunAsync(plan, request => request.Method == HttpMethod.Post ? Replies.Json(201, $$"""{"id":"{{Ids.TempChannel}}"}""") : Replies.Json(200, "{}"));
+        await fixture.RunAsync(plan, request =>
+            request.Method == HttpMethod.Post ? Replies.Json(201, $$"""{"id":"{{Ids.TempChannel}}"}""") : Replies.Json(200, "{}")
+        );
 
         Assert.True(client().Disposed);
         var kinds = fixture.Kinds.ToList();
-        Assert.True(kinds.LastIndexOf("gateway.close") < kinds.IndexOf("cleanup"), "the connection is closed before the temporary channel is deleted");
+        Assert.True(
+            kinds.LastIndexOf("gateway.close") < kinds.IndexOf("cleanup"),
+            "the connection is closed before the temporary channel is deleted"
+        );
         Assert.Equal([1000], client().Servers[0].ClosedByClient);
     }
 
@@ -383,7 +419,16 @@ public sealed class GatewayHandleTests
         var capture = new HandleCapture("bot", fixture.Runtime);
         var token = FakeTokens.Bot();
 
-        capture.OnFrame(1, 0, "out", new JsonObject { ["op"] = 2, ["d"] = new JsonObject { ["token"] = token } }.ToJsonString());
+        capture.OnFrame(
+            1,
+            0,
+            "out",
+            new JsonObject
+            {
+                ["op"] = 2,
+                ["d"] = new JsonObject { ["token"] = token },
+            }.ToJsonString()
+        );
 
         Assert.DoesNotContain(token, fixture.Journal.Text, StringComparison.Ordinal);
         Assert.Equal(1, fixture.Runtime.IdentifyCount);

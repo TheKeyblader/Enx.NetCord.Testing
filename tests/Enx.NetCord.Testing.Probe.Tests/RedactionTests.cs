@@ -75,7 +75,10 @@ public sealed class RedactionTests
     [Fact]
     public void Fuse_BotTokenWithLongerSegments_IsStillFound()
     {
-        var token = FakeTokens.Bot("14450011223344556671445001122334455667", "Gh3kQa-ZxyW1mN8pRt5uVb2cD9eFg1hJ4kLGh3kQa-ZxyW1mN8pRt5uVb2cD9eFg1hJ4kL");
+        var token = FakeTokens.Bot(
+            "14450011223344556671445001122334455667",
+            "Gh3kQa-ZxyW1mN8pRt5uVb2cD9eFg1hJ4kLGh3kQa-ZxyW1mN8pRt5uVb2cD9eFg1hJ4kL"
+        );
 
         Assert.True(Redactor.TryFindLeak(token, out _));
     }
@@ -237,7 +240,8 @@ public sealed class RedactionTests
         var token = FakeTokens.Interaction();
 
         Assert.Throws<RedactionFailureException>(() =>
-            journal.Writer.Write("rest", "1", new JsonObject { ["response_body"] = new JsonObject { ["token"] = token } }));
+            journal.Writer.Write("rest", "1", new JsonObject { ["response_body"] = new JsonObject { ["token"] = token } })
+        );
 
         var entry = Assert.Single(journal.Entries);
         Assert.Equal("redaction.failure", entry["kind"]!.GetValue<string>());
@@ -275,13 +279,17 @@ public sealed class RedactionTests
     [Fact]
     public void BodySanitizer_Headers_KeepOnlyTheInclusionList()
     {
-        var request = BodySanitizer.RequestHeaderObject(
-        [
-            new("Authorization", "Bot x"), new("Content-Type", "application/json"), new("X-Audit-Log-Reason", "why"), new("Cookie", "c"),
+        var request = BodySanitizer.RequestHeaderObject([
+            new("Authorization", "Bot x"),
+            new("Content-Type", "application/json"),
+            new("X-Audit-Log-Reason", "why"),
+            new("Cookie", "c"),
         ]);
-        var response = BodySanitizer.ResponseHeaderObject(
-        [
-            new("Set-Cookie", "c"), new("Retry-After", "2"), new("X-RateLimit-Remaining", "0"), new("Date", "now"),
+        var response = BodySanitizer.ResponseHeaderObject([
+            new("Set-Cookie", "c"),
+            new("Retry-After", "2"),
+            new("X-RateLimit-Remaining", "0"),
+            new("Date", "now"),
         ]);
 
         Assert.Equal(["content-type", "x-audit-log-reason"], request.Select(p => p.Key));

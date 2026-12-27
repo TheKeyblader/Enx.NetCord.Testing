@@ -14,6 +14,6 @@ public sealed class ExceptionsLastCollectionOrderer : ITestCollectionOrderer
 {
     /// <inheritdoc/>
     public IReadOnlyCollection<TTestCollection> OrderTestCollections<TTestCollection>(IReadOnlyCollection<TTestCollection> testCollections)
-        where TTestCollection : ITestCollection
-        => [.. testCollections.OrderBy(static c => c.TestCollectionDisplayName == ContractExceptionsCollection.Name ? 1 : 0)];
+        where TTestCollection : ITestCollection =>
+        [.. testCollections.OrderBy(static c => c.TestCollectionDisplayName == ContractExceptionsCollection.Name ? 1 : 0)];
 }

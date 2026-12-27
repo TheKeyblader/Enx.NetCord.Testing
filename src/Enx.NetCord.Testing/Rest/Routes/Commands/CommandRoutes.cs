@@ -30,12 +30,32 @@ internal static class CommandRoutes
         RouteBinding.Of("GET /applications/{application_id}/guilds/{guild_id}/commands", List, CommandValidators.ValidateList),
         RouteBinding.Of("POST /applications/{application_id}/guilds/{guild_id}/commands", Upsert, CommandValidators.ValidateUpsert),
         RouteBinding.Of("PUT /applications/{application_id}/guilds/{guild_id}/commands", Overwrite, CommandValidators.ValidateOverwrite),
-        RouteBinding.Of("GET /applications/{application_id}/guilds/{guild_id}/commands/permissions", ListPermissions, CommandValidators.ValidateRoute),
+        RouteBinding.Of(
+            "GET /applications/{application_id}/guilds/{guild_id}/commands/permissions",
+            ListPermissions,
+            CommandValidators.ValidateRoute
+        ),
         RouteBinding.Of("GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}", Get, CommandValidators.ValidateRoute),
-        RouteBinding.Of("PATCH /applications/{application_id}/guilds/{guild_id}/commands/{command_id}", Patch, CommandValidators.ValidatePatch),
-        RouteBinding.Of("DELETE /applications/{application_id}/guilds/{guild_id}/commands/{command_id}", Delete, CommandValidators.ValidateRoute),
-        RouteBinding.Of("GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions", GetPermissions, CommandValidators.ValidateRoute),
-        RouteBinding.Of("PUT /applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions", SetPermissions, CommandValidators.ValidateRoute),
+        RouteBinding.Of(
+            "PATCH /applications/{application_id}/guilds/{guild_id}/commands/{command_id}",
+            Patch,
+            CommandValidators.ValidatePatch
+        ),
+        RouteBinding.Of(
+            "DELETE /applications/{application_id}/guilds/{guild_id}/commands/{command_id}",
+            Delete,
+            CommandValidators.ValidateRoute
+        ),
+        RouteBinding.Of(
+            "GET /applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions",
+            GetPermissions,
+            CommandValidators.ValidateRoute
+        ),
+        RouteBinding.Of(
+            "PUT /applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions",
+            SetPermissions,
+            CommandValidators.ValidateRoute
+        ),
     ];
 
     // The two list routes are the ones that localize (application-commands.mdx): the full dictionaries with `with_localizations`, else the
@@ -46,7 +66,10 @@ internal static class CommandRoutes
         var route = payload.Route;
         var result = request.State.ListApplicationCommands(StateCaller.Bot, route.ApplicationId, route.GuildId);
         return result.TryGetValue(out var commands)
-            ? RestResult.Ok([.. commands.Select(command => CommandWire.ToResponse(command, payload.Localization))], FakeDiscordJsonContext.Default.ListApplicationCommandResponse)
+            ? RestResult.Ok(
+                [.. commands.Select(command => CommandWire.ToResponse(command, payload.Localization))],
+                FakeDiscordJsonContext.Default.ListApplicationCommandResponse
+            )
             : DiscordError.FromStateFailure(result.Failure);
     }
 
@@ -66,7 +89,8 @@ internal static class CommandRoutes
             ? RestResult.Json(
                 upsert.Created ? HttpStatusCode.Created : HttpStatusCode.OK,
                 CommandWire.ToResponse(upsert.Command),
-                FakeDiscordJsonContext.Default.ApplicationCommandResponse)
+                FakeDiscordJsonContext.Default.ApplicationCommandResponse
+            )
             : DiscordError.FromStateFailure(result.Failure);
     }
 
@@ -74,7 +98,9 @@ internal static class CommandRoutes
     {
         var payload = request.GetPayload<CommandPatchRequest>();
         var route = payload.Route;
-        return Render(request.State.UpdateApplicationCommand(StateCaller.Bot, route.ApplicationId, route.GuildId, route.CommandId, payload.Patch));
+        return Render(
+            request.State.UpdateApplicationCommand(StateCaller.Bot, route.ApplicationId, route.GuildId, route.CommandId, payload.Patch)
+        );
     }
 
     private static RestResult Delete(FakeRestRequest request)
@@ -108,15 +134,19 @@ internal static class CommandRoutes
         var route = request.GetPayload<CommandRoute>();
         var result = request.State.GetCommandPermissions(StateCaller.Bot, route.ApplicationId, route.GuildId!.Value, route.CommandId);
         return result.TryGetValue(out var permissions)
-            ? RestResult.Json(HttpStatusCode.OK, CommandWire.ToResponse(permissions), FakeDiscordJsonContext.Default.CommandPermissionsResponse)
+            ? RestResult.Json(
+                HttpStatusCode.OK,
+                CommandWire.ToResponse(permissions),
+                FakeDiscordJsonContext.Default.CommandPermissionsResponse
+            )
             : DiscordError.FromStateFailure(result.Failure);
     }
 
     // See the remarks: a bot token is refused whatever the body says.
     private static RestResult SetPermissions(FakeRestRequest request) => DiscordError.BotsCannotUseThisEndpoint();
 
-    private static RestResult Render(StateResult<CommandSnapshot> result)
-        => result.TryGetValue(out var command)
+    private static RestResult Render(StateResult<CommandSnapshot> result) =>
+        result.TryGetValue(out var command)
             ? RestResult.Json(HttpStatusCode.OK, CommandWire.ToResponse(command), FakeDiscordJsonContext.Default.ApplicationCommandResponse)
             : DiscordError.FromStateFailure(result.Failure);
 }

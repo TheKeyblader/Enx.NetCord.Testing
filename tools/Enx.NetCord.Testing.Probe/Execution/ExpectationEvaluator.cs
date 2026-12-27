@@ -20,7 +20,8 @@ internal sealed record EvaluationResult(
     JsonObject Expected,
     JsonObject Observed,
     string ExpectedText,
-    string ObservedText);
+    string ObservedText
+);
 
 /// <summary>Compares a REST response with the expectation of a step: statuses, JSON codes, field errors and body values.</summary>
 internal static class ExpectationEvaluator
@@ -53,7 +54,8 @@ internal static class ExpectationEvaluator
                     expected,
                     observed,
                     expectedText,
-                    observedText);
+                    observedText
+                );
             }
         }
 
@@ -129,11 +131,16 @@ internal static class ExpectationEvaluator
             JsonExpectation.Number number => exists && value is JsonValue v && v.TryGetValue<long>(out var l) && l == number.Value,
             JsonExpectation.Text text => exists && value is JsonValue v && v.TryGetValue<string>(out var s) && s == text.Value,
             JsonExpectation.Flag flag => exists && value is JsonValue v && v.TryGetValue<bool>(out var b) && b == flag.Value,
-            JsonExpectation.IsReference reference => exists && value is JsonValue v && v.TryGetValue<string>(out var s) && s == resolve(reference.Reference),
+            JsonExpectation.IsReference reference => exists
+                && value is JsonValue v
+                && v.TryGetValue<string>(out var s)
+                && s == resolve(reference.Reference),
             _ => false,
         };
 
-        return ok ? null : $"body {body.Path}: {(exists ? (value?.ToJsonString() ?? "null") : "absent")} instead of {body.Value.Describe()}";
+        return ok
+            ? null
+            : $"body {body.Path}: {(exists ? (value?.ToJsonString() ?? "null") : "absent")} instead of {body.Value.Describe()}";
     }
 
     private static int? Number(JsonNode? json, string name) =>
@@ -243,7 +250,10 @@ internal static class ExpectationEvaluator
             result["errors"] = node;
         }
 
-        var paths = expectation.Body.Select(b => b.Path).Concat(expectation.Alternatives.SelectMany(a => a.Expectation.Body.Select(b => b.Path))).Distinct();
+        var paths = expectation
+            .Body.Select(b => b.Path)
+            .Concat(expectation.Alternatives.SelectMany(a => a.Expectation.Body.Select(b => b.Path)))
+            .Distinct();
         var body = new JsonObject();
         foreach (var path in paths)
         {
@@ -269,7 +279,11 @@ internal static class ExpectationEvaluator
 
         foreach (var field in expectation.Fields)
         {
-            parts.Add(field.Code is null ? $"errors.{field.Path}: any" : $"errors.{field.Path}: {field.Code}" + (field.Message is null ? string.Empty : $" \"{field.Message}\""));
+            parts.Add(
+                field.Code is null
+                    ? $"errors.{field.Path}: any"
+                    : $"errors.{field.Path}: {field.Code}" + (field.Message is null ? string.Empty : $" \"{field.Message}\"")
+            );
         }
 
         foreach (var body in expectation.Body)
@@ -302,7 +316,10 @@ internal static class ExpectationEvaluator
             }
         }
 
-        var paths = expectation.Body.Select(b => b.Path).Concat(expectation.Alternatives.SelectMany(a => a.Expectation.Body.Select(b => b.Path))).Distinct();
+        var paths = expectation
+            .Body.Select(b => b.Path)
+            .Concat(expectation.Alternatives.SelectMany(a => a.Expectation.Body.Select(b => b.Path)))
+            .Distinct();
         foreach (var path in paths)
         {
             parts.Add($"{path} = {(JsonPath.TryGet(response.Json, path, out var value) ? (value?.ToJsonString() ?? "null") : "absent")}");

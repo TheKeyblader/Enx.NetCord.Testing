@@ -27,7 +27,13 @@ public sealed class SeedMemberOptionsTests
         var guild = discord.Seed.Guild("Test");
         var mods = guild.Role("mods");
         var helpers = guild.Role("helpers");
-        var options = new SeededMemberOptions { RoleIds = [mods, helpers, mods], Nickname = "Al", TimedOutFor = TimeSpan.FromHours(1), JoinedAt = Joined };
+        var options = new SeededMemberOptions
+        {
+            RoleIds = [mods, helpers, mods],
+            Nickname = "Al",
+            TimedOutFor = TimeSpan.FromHours(1),
+            JoinedAt = Joined,
+        };
 
         var alice = existingUser ? guild.Member(discord.Seed.User("alice"), options) : guild.Member("alice", options: options);
 
@@ -122,8 +128,16 @@ public sealed class SeedMemberOptionsTests
         var alice = guild.Member("alice", options: new() { JoinedAt = Joined, Nickname = "Al" });
         GuildInteractionUser? user = null;
 
-        await discord.Interactions.SlashCommand("ping", alice, general.Id)
-            .ExecuteAsync(i => { user = (GuildInteractionUser)i.User; return Task.CompletedTask; }, cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                i =>
+                {
+                    user = (GuildInteractionUser)i.User;
+                    return Task.CompletedTask;
+                },
+                cancellationToken: Ct
+            );
 
         Assert.NotNull(user);
         Assert.Equal(("Al", Joined, TimeSpan.Zero), (user.Nickname, user.JoinedAt!.Value, user.JoinedAt.Value.Offset));
@@ -220,7 +234,8 @@ public sealed class SeedMemberOptionsTests
         Assert.Throws<InvalidOperationException>(() => guild.Member(user, new() { RoleIds = [424242] }));
 
         var options = new SeededMemberOptions { RoleIds = [admins], TimedOutFor = TimeSpan.FromHours(1) };
-        const string Expected = "A member who has the ADMINISTRATOR permission cannot be timed out: drop TimedOutFor or the administrator role.";
+        const string Expected =
+            "A member who has the ADMINISTRATOR permission cannot be timed out: drop TimedOutFor or the administrator role.";
         Assert.Equal(Expected, Assert.Throws<InvalidOperationException>(() => guild.Member("alice", options: options)).Message);
         Assert.Equal(Expected, Assert.Throws<InvalidOperationException>(() => guild.Member(user, options)).Message);
 

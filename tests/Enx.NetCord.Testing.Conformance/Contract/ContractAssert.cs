@@ -21,10 +21,16 @@ internal static class ContractAssert
         {
             Assert.True(
                 attempted.Contains(expected),
-                $"The scenario never reached '{expected}'. Recorded: {string.Join(", ", attempted)}.");
+                $"The scenario never reached '{expected}'. Recorded: {string.Join(", ", attempted)}."
+            );
         }
 
         var violations = requests.SelectMany(OpenApiContract.Current.Validate).ToList();
-        Assert.True(violations.Count == 0, "The fake's responses violate the Discord OpenAPI contract:" + Environment.NewLine + string.Join(Environment.NewLine, violations));
+        Assert.True(
+            violations.Count == 0,
+            "The fake's responses violate the Discord OpenAPI contract:"
+                + Environment.NewLine
+                + string.Join(Environment.NewLine, violations)
+        );
     }
 }

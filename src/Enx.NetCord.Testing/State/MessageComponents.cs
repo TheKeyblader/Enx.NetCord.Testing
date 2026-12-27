@@ -25,7 +25,14 @@ namespace Enx.NetCord.Testing.State;
 /// The number of characters of all the text displays of a Components V2 message, when it is above <see cref="MessageComponents.MaxTextLength"/>;
 /// otherwise zero (M2-06B).
 /// </param>
-internal readonly record struct ComponentsRefusal(int Count, int Max, EquatableArray<int> NotAllowedIndexes, bool IsV2, EquatableArray<string> LegacyFields = default, int TextLength = 0);
+internal readonly record struct ComponentsRefusal(
+    int Count,
+    int Max,
+    EquatableArray<int> NotAllowedIndexes,
+    bool IsV2,
+    EquatableArray<string> LegacyFields = default,
+    int TextLength = 0
+);
 
 /// <summary>
 /// The components of a message, as the state keeps them (M2-05): a detached JSON array, the one the bot sent, normalized as Discord answers
@@ -99,7 +106,18 @@ internal static class MessageComponents
         [UserSelect] = ["type", "id", "custom_id", "placeholder", "min_values", "max_values", "disabled", "default_values"],
         [RoleSelect] = ["type", "id", "custom_id", "placeholder", "min_values", "max_values", "disabled", "default_values"],
         [MentionableSelect] = ["type", "id", "custom_id", "placeholder", "min_values", "max_values", "disabled", "default_values"],
-        [ChannelSelect] = ["type", "id", "custom_id", "placeholder", "min_values", "max_values", "disabled", "channel_types", "default_values"],
+        [ChannelSelect] =
+        [
+            "type",
+            "id",
+            "custom_id",
+            "placeholder",
+            "min_values",
+            "max_values",
+            "disabled",
+            "channel_types",
+            "default_values",
+        ],
     };
 
     // The fields the response schemas require that a request may omit, with the value Discord gives them (reference.mdx: a separator's divider
@@ -124,7 +142,8 @@ internal static class MessageComponents
     /// <summary>Whether a component array holds at least one component.</summary>
     /// <param name="components">The array, or <see langword="null"/>.</param>
     /// <returns><see langword="true"/> when it is a non-empty array.</returns>
-    internal static bool HasAny(JsonElement? components) => components is { ValueKind: JsonValueKind.Array } array && array.GetArrayLength() > 0;
+    internal static bool HasAny(JsonElement? components) =>
+        components is { ValueKind: JsonValueKind.Array } array && array.GetArrayLength() > 0;
 
     /// <summary>
     /// Judges the top level of the components an edit sends against the flags the message will have (M2-05D): a message that is not Components V2
@@ -174,8 +193,8 @@ internal static class MessageComponents
     /// </summary>
     /// <param name="components">The array as sent or as normalized.</param>
     /// <returns>The total number of characters; a text display whose <c>content</c> is not a string counts for none.</returns>
-    internal static int TextLengthOf(JsonElement components)
-        => Enumerate(components)
+    internal static int TextLengthOf(JsonElement components) =>
+        Enumerate(components)
             .Where(component => TypeOf(component) == TextDisplay)
             .Sum(component => ReadString(component, "content") is { } content ? content.EnumerateRunes().Count() : 0);
 
@@ -190,7 +209,13 @@ internal static class MessageComponents
     /// <param name="embedCountAfter">The number of embeds of the message after the edit.</param>
     /// <param name="hasPoll">Whether the message has a poll (an edit cannot remove it).</param>
     /// <returns>The refusal, or <see langword="null"/> when the edit is allowed.</returns>
-    internal static ComponentsRefusal? CheckEdited(int flagsAfter, JsonElement? sentComponents, string contentAfter, int embedCountAfter, bool hasPoll)
+    internal static ComponentsRefusal? CheckEdited(
+        int flagsAfter,
+        JsonElement? sentComponents,
+        string contentAfter,
+        int embedCountAfter,
+        bool hasPoll
+    )
     {
         var topLevel = sentComponents is { } components ? CheckTopLevel(flagsAfter, components) : null;
         var isV2 = (flagsAfter & ComponentsV2Flag) != 0;
@@ -218,7 +243,10 @@ internal static class MessageComponents
             return null;
         }
 
-        return (topLevel ?? new ComponentsRefusal(0, 0, default, isV2)) with { LegacyFields = EquatableArray<string>.From(legacy) };
+        return (topLevel ?? new ComponentsRefusal(0, 0, default, isV2)) with
+        {
+            LegacyFields = EquatableArray<string>.From(legacy),
+        };
     }
 
     /// <summary>
@@ -301,35 +329,35 @@ internal static class MessageComponents
     /// <summary>Reads the <c>type</c> of a component object.</summary>
     /// <param name="component">The element.</param>
     /// <returns>The type, or <see langword="null"/> when the element is not a component object.</returns>
-    internal static int? TypeOf(JsonElement component)
-        => component.ValueKind == JsonValueKind.Object
-           && component.TryGetProperty("type", out var type)
-           && type.ValueKind == JsonValueKind.Number
-           && type.TryGetInt32(out var value)
+    internal static int? TypeOf(JsonElement component) =>
+        component.ValueKind == JsonValueKind.Object
+        && component.TryGetProperty("type", out var type)
+        && type.ValueKind == JsonValueKind.Number
+        && type.TryGetInt32(out var value)
             ? value
             : null;
 
     /// <summary>Reads the non-zero <c>id</c> of a component object.</summary>
     /// <param name="component">The component.</param>
     /// <returns>The ID, or <see langword="null"/> when absent or zero.</returns>
-    internal static int? IdOf(JsonElement component)
-        => component.ValueKind == JsonValueKind.Object
-           && component.TryGetProperty("id", out var id)
-           && id.ValueKind == JsonValueKind.Number
-           && id.TryGetInt32(out var value)
-           && value != 0
+    internal static int? IdOf(JsonElement component) =>
+        component.ValueKind == JsonValueKind.Object
+        && component.TryGetProperty("id", out var id)
+        && id.ValueKind == JsonValueKind.Number
+        && id.TryGetInt32(out var value)
+        && value != 0
             ? value
             : null;
 
     /// <summary>Reads an integer property, or its default when absent or not an integer.</summary>
-    internal static int ReadInt(JsonElement component, string name, int defaultValue)
-        => component.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number)
+    internal static int ReadInt(JsonElement component, string name, int defaultValue) =>
+        component.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number)
             ? number
             : defaultValue;
 
     /// <summary>Reads a boolean property, or its default when absent or not a boolean.</summary>
-    internal static bool ReadBool(JsonElement component, string name, bool defaultValue)
-        => component.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
+    internal static bool ReadBool(JsonElement component, string name, bool defaultValue) =>
+        component.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
             ? value.GetBoolean()
             : defaultValue;
 
@@ -363,7 +391,13 @@ internal static class MessageComponents
         {
             case JsonValueKind.Number when value.TryGetInt32(out result):
                 return true;
-            case JsonValueKind.String when int.TryParse(value.GetString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out result):
+            case JsonValueKind.String
+                when int.TryParse(
+                    value.GetString(),
+                    System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out result
+                ):
                 return true;
             default:
                 result = 0;
@@ -372,19 +406,26 @@ internal static class MessageComponents
     }
 
     /// <summary>Reads a string property, or <see langword="null"/> when absent or not a string.</summary>
-    internal static string? ReadString(JsonElement component, string name)
-        => component.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+    internal static string? ReadString(JsonElement component, string name) =>
+        component.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     /// <summary>Reads the <c>value</c> of every option of a string select, radio group or checkbox group, in order.</summary>
-    internal static List<string> OptionValues(JsonElement component)
-        => component.TryGetProperty("options", out var options) && options.ValueKind == JsonValueKind.Array
+    internal static List<string> OptionValues(JsonElement component) =>
+        component.TryGetProperty("options", out var options) && options.ValueKind == JsonValueKind.Array
             ? [.. options.EnumerateArray().Select(option => ReadString(option, "value")).OfType<string>()]
             : [];
 
     /// <summary>Reads the <c>value</c> of the options marked <c>default</c>, in order.</summary>
-    internal static List<string> DefaultOptionValues(JsonElement component)
-        => component.TryGetProperty("options", out var options) && options.ValueKind == JsonValueKind.Array
-            ? [.. options.EnumerateArray().Where(option => ReadBool(option, "default", false)).Select(option => ReadString(option, "value")).OfType<string>()]
+    internal static List<string> DefaultOptionValues(JsonElement component) =>
+        component.TryGetProperty("options", out var options) && options.ValueKind == JsonValueKind.Array
+            ?
+            [
+                .. options
+                    .EnumerateArray()
+                    .Where(option => ReadBool(option, "default", false))
+                    .Select(option => ReadString(option, "value"))
+                    .OfType<string>(),
+            ]
             : [];
 
     /// <summary>Reads the IDs of the <c>default_values</c> of an entity select, in order.</summary>
@@ -395,9 +436,11 @@ internal static class MessageComponents
         {
             foreach (var value in defaults.EnumerateArray())
             {
-                if (value.ValueKind == JsonValueKind.Object
+                if (
+                    value.ValueKind == JsonValueKind.Object
                     && value.TryGetProperty("id", out var id)
-                    && (id.ValueKind == JsonValueKind.String ? ulong.TryParse(id.GetString(), out var parsed) : id.TryGetUInt64(out parsed)))
+                    && (id.ValueKind == JsonValueKind.String ? ulong.TryParse(id.GetString(), out var parsed) : id.TryGetUInt64(out parsed))
+                )
                 {
                     ids.Add(parsed);
                 }
@@ -446,8 +489,7 @@ internal static class MessageComponents
             do
             {
                 next++;
-            }
-            while (used.Contains(next));
+            } while (used.Contains(next));
 
             used.Add(next);
             writer.WriteNumber("id", next);
@@ -463,7 +505,11 @@ internal static class MessageComponents
             }
 
             // A null the response schema does not allow (a separator's spacing) is the field left out: its default is written below.
-            if (property.Value.ValueKind == JsonValueKind.Null && defaults is not null && defaults.Any(d => property.NameEquals(d.Name) && d.Raw != "null"))
+            if (
+                property.Value.ValueKind == JsonValueKind.Null
+                && defaults is not null
+                && defaults.Any(d => property.NameEquals(d.Name) && d.Raw != "null")
+            )
             {
                 continue;
             }
@@ -496,14 +542,20 @@ internal static class MessageComponents
             }
 
             // The spellings phase 1 accepts for a boolean (1, "true") or an enumeration ("2") are written as the real value, as Discord answers them.
-            if (type is Thumbnail or File or Separator or Container && property.Name is "spoiler" or "divider" && TryCoerceBoolean(property.Value, out var flag))
+            if (
+                type is Thumbnail or File or Separator or Container
+                && property.Name is "spoiler" or "divider"
+                && TryCoerceBoolean(property.Value, out var flag)
+            )
             {
                 writer.WriteBoolean(property.Name, flag);
                 continue;
             }
 
-            if (((type == Separator && property.NameEquals("spacing")) || (type == Container && property.NameEquals("accent_color")))
-                && TryCoerceInteger(property.Value, out var number))
+            if (
+                ((type == Separator && property.NameEquals("spacing")) || (type == Container && property.NameEquals("accent_color")))
+                && TryCoerceInteger(property.Value, out var number)
+            )
             {
                 writer.WriteNumber(property.Name, number);
                 continue;
@@ -535,7 +587,8 @@ internal static class MessageComponents
 
         foreach (var (name, raw) in defaults ?? [])
         {
-            var written = element.TryGetProperty(name, out var sent)
+            var written =
+                element.TryGetProperty(name, out var sent)
                 && (fields is null || Array.IndexOf(fields, name) >= 0)
                 && !(sent.ValueKind == JsonValueKind.Null && raw != "null");
             if (!written)
@@ -564,8 +617,8 @@ internal static class MessageComponents
     /// <summary>Whether a component array holds a component that carries an unfurled media item (thumbnail, media gallery, file).</summary>
     /// <param name="components">The normalized array.</param>
     /// <returns><see langword="true"/> when <see cref="ResolveMedia"/> has something to give an ID to.</returns>
-    internal static bool HasMedia(JsonElement components)
-        => Enumerate(components).Any(component => TypeOf(component) is Thumbnail or MediaGallery or File);
+    internal static bool HasMedia(JsonElement components) =>
+        Enumerate(components).Any(component => TypeOf(component) is Thumbnail or MediaGallery or File);
 
     /// <summary>
     /// Completes the unfurled media items of normalized components as Discord answers them (<c>reference.mdx</c>, "Unfurled Media Item": only
@@ -579,7 +632,12 @@ internal static class MessageComponents
     /// <param name="attachments">The attachments the message has once the request is applied.</param>
     /// <param name="nextId">Gives the next ID of the state's generator; called once per media item.</param>
     /// <returns>A detached copy with the media items completed.</returns>
-    internal static JsonElement ResolveMedia(JsonElement components, ulong channelId, IReadOnlyList<AttachmentValue> attachments, Func<ulong> nextId)
+    internal static JsonElement ResolveMedia(
+        JsonElement components,
+        ulong channelId,
+        IReadOnlyList<AttachmentValue> attachments,
+        Func<ulong> nextId
+    )
     {
         ArgumentNullException.ThrowIfNull(attachments);
         ArgumentNullException.ThrowIfNull(nextId);
@@ -592,7 +650,13 @@ internal static class MessageComponents
         return Parse(buffer.WrittenSpan);
     }
 
-    private static void WriteResolved(Utf8JsonWriter writer, JsonElement element, ulong channelId, IReadOnlyList<AttachmentValue> attachments, Func<ulong> nextId)
+    private static void WriteResolved(
+        Utf8JsonWriter writer,
+        JsonElement element,
+        ulong channelId,
+        IReadOnlyList<AttachmentValue> attachments,
+        Func<ulong> nextId
+    )
     {
         if (element.ValueKind == JsonValueKind.Array)
         {
@@ -613,8 +677,12 @@ internal static class MessageComponents
         }
 
         var type = TypeOf(element);
-        var isGalleryItem = type is null && element.TryGetProperty("media", out var itemMedia) && itemMedia.ValueKind == JsonValueKind.Object;
-        AttachmentValue? file = type == File && element.TryGetProperty("file", out var fileMedia) ? AttachmentLinks.Find(ReadString(fileMedia, "url"), attachments) : null;
+        var isGalleryItem =
+            type is null && element.TryGetProperty("media", out var itemMedia) && itemMedia.ValueKind == JsonValueKind.Object;
+        AttachmentValue? file =
+            type == File && element.TryGetProperty("file", out var fileMedia)
+                ? AttachmentLinks.Find(ReadString(fileMedia, "url"), attachments)
+                : null;
 
         writer.WriteStartObject();
         foreach (var property in element.EnumerateObject())
@@ -625,8 +693,10 @@ internal static class MessageComponents
             }
 
             writer.WritePropertyName(property.Name);
-            if (((type == Thumbnail || isGalleryItem) && property.NameEquals("media") || type == File && property.NameEquals("file"))
-                && property.Value.ValueKind == JsonValueKind.Object)
+            if (
+                ((type == Thumbnail || isGalleryItem) && property.NameEquals("media") || type == File && property.NameEquals("file"))
+                && property.Value.ValueKind == JsonValueKind.Object
+            )
             {
                 WriteMedia(writer, property.Value, channelId, attachments, nextId);
             }
@@ -653,7 +723,13 @@ internal static class MessageComponents
         writer.WriteEndObject();
     }
 
-    private static void WriteMedia(Utf8JsonWriter writer, JsonElement media, ulong channelId, IReadOnlyList<AttachmentValue> attachments, Func<ulong> nextId)
+    private static void WriteMedia(
+        Utf8JsonWriter writer,
+        JsonElement media,
+        ulong channelId,
+        IReadOnlyList<AttachmentValue> attachments,
+        Func<ulong> nextId
+    )
     {
         var url = ReadString(media, "url") ?? string.Empty;
         var attachment = AttachmentLinks.Find(url, attachments);

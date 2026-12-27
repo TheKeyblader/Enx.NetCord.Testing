@@ -66,7 +66,8 @@ internal readonly record struct ChannelTraits(
     bool HasNsfw,
     bool HasSlowmode,
     int BitrateMax,
-    int UserLimitMax)
+    int UserLimitMax
+)
 {
     /// <summary>Default bitrate of a new voice or stage channel (hypothesis of ADR 0013, lot C).</summary>
     internal const int DefaultBitrate = 64000;
@@ -85,12 +86,13 @@ internal readonly record struct ChannelTraits(
     /// </summary>
     /// <param name="kind">The kind of the channel.</param>
     /// <returns>The kinds it can become; empty for every other kind.</returns>
-    internal static ReadOnlySpan<ChannelKind> ConvertibleTo(ChannelKind kind) => kind switch
-    {
-        ChannelKind.GuildText => TextConversions,
-        ChannelKind.GuildAnnouncement => AnnouncementConversions,
-        _ => [],
-    };
+    internal static ReadOnlySpan<ChannelKind> ConvertibleTo(ChannelKind kind) =>
+        kind switch
+        {
+            ChannelKind.GuildText => TextConversions,
+            ChannelKind.GuildAnnouncement => AnnouncementConversions,
+            _ => [],
+        };
 
     /// <summary>
     /// The values <c>type</c> may take in a request about a guild channel of this kind: the kind itself and the conversions the caller is allowed in the
@@ -116,18 +118,28 @@ internal readonly record struct ChannelTraits(
     /// <param name="kind">The kind.</param>
     /// <returns>The traits.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The kind is not modeled.</exception>
-    internal static ChannelTraits Of(ChannelKind kind) => kind switch
-    {
-        ChannelKind.Dm or ChannelKind.GroupDm => new(ChannelFamily.Private, ChannelSortGroup.None, false, true, 0, false, false, 0, 0),
-        ChannelKind.GuildText => new(ChannelFamily.Text, ChannelSortGroup.Textual, true, true, 1024, true, true, 0, 0),
-        ChannelKind.GuildAnnouncement => new(ChannelFamily.Text, ChannelSortGroup.Textual, true, true, 1024, true, false, 0, 0),
-        ChannelKind.GuildVoice => new(ChannelFamily.Voice, ChannelSortGroup.Voice, true, true, 0, true, true, 96000, 99),
-        ChannelKind.GuildStageVoice => new(ChannelFamily.Voice, ChannelSortGroup.Voice, true, true, 0, true, true, 64000, 10000),
-        ChannelKind.GuildCategory => new(ChannelFamily.Category, ChannelSortGroup.Category, false, false, 0, false, false, 0, 0),
-        ChannelKind.GuildForum or ChannelKind.GuildMedia =>
-            new(ChannelFamily.Forum, ChannelSortGroup.Textual, true, false, 4096, true, true, 0, 0),
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "The channel kind is not modeled."),
-    };
+    internal static ChannelTraits Of(ChannelKind kind) =>
+        kind switch
+        {
+            ChannelKind.Dm or ChannelKind.GroupDm => new(ChannelFamily.Private, ChannelSortGroup.None, false, true, 0, false, false, 0, 0),
+            ChannelKind.GuildText => new(ChannelFamily.Text, ChannelSortGroup.Textual, true, true, 1024, true, true, 0, 0),
+            ChannelKind.GuildAnnouncement => new(ChannelFamily.Text, ChannelSortGroup.Textual, true, true, 1024, true, false, 0, 0),
+            ChannelKind.GuildVoice => new(ChannelFamily.Voice, ChannelSortGroup.Voice, true, true, 0, true, true, 96000, 99),
+            ChannelKind.GuildStageVoice => new(ChannelFamily.Voice, ChannelSortGroup.Voice, true, true, 0, true, true, 64000, 10000),
+            ChannelKind.GuildCategory => new(ChannelFamily.Category, ChannelSortGroup.Category, false, false, 0, false, false, 0, 0),
+            ChannelKind.GuildForum or ChannelKind.GuildMedia => new(
+                ChannelFamily.Forum,
+                ChannelSortGroup.Textual,
+                true,
+                false,
+                4096,
+                true,
+                true,
+                0,
+                0
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "The channel kind is not modeled."),
+        };
 }
 
 /// <summary>The settings of a voice or stage channel.</summary>
@@ -165,14 +177,10 @@ internal sealed record UserSnapshot(
     string? BannerHash,
     bool IsBot,
     DateTimeOffset CreatedAt,
-    long Ordinal);
+    long Ordinal
+);
 
-internal sealed record ApplicationSnapshot(
-    ulong Id,
-    string Name,
-    string Description,
-    DateTimeOffset CreatedAt,
-    long Ordinal)
+internal sealed record ApplicationSnapshot(ulong Id, string Name, string Description, DateTimeOffset CreatedAt, long Ordinal)
 {
     /// <summary>Gets the ID of the bot user; it equals <see cref="Id"/>.</summary>
     internal ulong BotUserId => Id;
@@ -187,7 +195,8 @@ internal sealed record GuildSnapshot(
     string? IconHash,
     string? Description,
     DateTimeOffset CreatedAt,
-    long Ordinal)
+    long Ordinal
+)
 {
     /// <summary>Gets the settings a guild update changes (verification level, channels it points to, images…).</summary>
     internal GuildSettings Settings { get; init; } = GuildSettings.Default;
@@ -211,7 +220,8 @@ internal sealed record ChannelSnapshot(
     VoiceSettings? Voice,
     ForumSettings? Forum,
     DateTimeOffset CreatedAt,
-    long Ordinal)
+    long Ordinal
+)
 {
     /// <summary>Gets when the most recent message was pinned in the channel, or <see langword="null"/> when none was.</summary>
     internal DateTimeOffset? LastPinTimestamp { get; init; }
@@ -237,7 +247,8 @@ internal sealed record RoleSnapshot(
     bool Managed,
     int Position,
     DateTimeOffset CreatedAt,
-    long Ordinal)
+    long Ordinal
+)
 {
     /// <summary>Gets whether this is the guild's <c>@everyone</c> role (same ID as the guild).</summary>
     internal bool IsEveryone => Id == GuildId;
@@ -263,7 +274,8 @@ internal sealed record MemberSnapshot(
     DateTimeOffset JoinedAt,
     bool Deaf,
     bool Mute,
-    long Ordinal)
+    long Ordinal
+)
 {
     /// <summary>Gets the member's guild avatar hash, or <see langword="null"/> when the member uses their user avatar.</summary>
     internal string? AvatarHash { get; init; }
@@ -295,7 +307,8 @@ internal sealed record MessageSnapshot(
     bool Pinned,
     int Type,
     int Flags,
-    long Ordinal)
+    long Ordinal
+)
 {
     /// <summary>Gets the embeds, in order.</summary>
     internal ImmutableArray<EmbedValue> Embeds { get; init; } = [];
@@ -369,7 +382,8 @@ internal sealed record StateProjection(
     ImmutableArray<GuildSnapshot> Guilds,
     ImmutableArray<ChannelSnapshot> Channels,
     ImmutableArray<RoleSnapshot> Roles,
-    ImmutableArray<MemberSnapshot> Members)
+    ImmutableArray<MemberSnapshot> Members
+)
 {
     /// <summary>
     /// Gets the guilds the bot is a member of, complete, in guild creation order: the source of <c>READY.guilds</c> and of the initial

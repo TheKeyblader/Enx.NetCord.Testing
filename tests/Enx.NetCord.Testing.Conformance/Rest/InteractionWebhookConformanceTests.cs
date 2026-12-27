@@ -32,11 +32,16 @@ public sealed class InteractionWebhookConformanceTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         Interaction kept = null!;
-        await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(i =>
-        {
-            kept = i;
-            return i.SendResponseAsync(callback, cancellationToken: Ct);
-        }, cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                i =>
+                {
+                    kept = i;
+                    return i.SendResponseAsync(callback, cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
         return (discord, kept);
     }
 
@@ -48,7 +53,9 @@ public sealed class InteractionWebhookConformanceTests
         await using var _ = discord;
 
         var followup = await interaction.SendFollowupMessageAsync(
-            new InteractionMessageProperties { Content = "more", Embeds = [new EmbedProperties { Title = "card" }] }, cancellationToken: Ct);
+            new InteractionMessageProperties { Content = "more", Embeds = [new EmbedProperties { Title = "card" }] },
+            cancellationToken: Ct
+        );
 
         Assert.Equal("more", followup.Content);
         ContractAssert.Conforms(discord, CallbackRoute, ExecuteRoute);
@@ -67,11 +74,19 @@ public sealed class InteractionWebhookConformanceTests
             new InteractionMessageProperties
             {
                 Content = "pick",
-                Components = [new ActionRowProperties([new ButtonProperties("a", "A", ButtonStyle.Primary)]), new UserMenuProperties("who")],
+                Components =
+                [
+                    new ActionRowProperties([new ButtonProperties("a", "A", ButtonStyle.Primary)]),
+                    new UserMenuProperties("who"),
+                ],
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         var edited = await interaction.ModifyFollowupMessageAsync(
-            followup.Id, m => m.Components = [new ActionRowProperties([new ButtonProperties("b", "B", ButtonStyle.Danger) { Disabled = true }])], cancellationToken: Ct);
+            followup.Id,
+            m => m.Components = [new ActionRowProperties([new ButtonProperties("b", "B", ButtonStyle.Danger) { Disabled = true }])],
+            cancellationToken: Ct
+        );
 
         Assert.Equal(2, followup.Components.Count);
         Assert.Single(edited.Components);
@@ -88,11 +103,16 @@ public sealed class InteractionWebhookConformanceTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
 
-        await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(async i =>
-        {
-            var early = await Assert.ThrowsAsync<RestException>(() => i.SendFollowupMessageAsync("early", cancellationToken: Ct));
-            Assert.Equal(10015, early.Error!.Code);
-        }, cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                async i =>
+                {
+                    var early = await Assert.ThrowsAsync<RestException>(() => i.SendFollowupMessageAsync("early", cancellationToken: Ct));
+                    Assert.Equal(10015, early.Error!.Code);
+                },
+                cancellationToken: Ct
+            );
 
         ContractAssert.Conforms(discord, ExecuteRoute);
     }
@@ -105,8 +125,9 @@ public sealed class InteractionWebhookConformanceTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendInteractionFollowupMessageAsync(discord.ApplicationId, "no-such-token", "hi", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendInteractionFollowupMessageAsync(discord.ApplicationId, "no-such-token", "hi", cancellationToken: Ct)
+        );
 
         Assert.Equal(50027, exception.Error!.Code);
         ContractAssert.Conforms(discord, ExecuteRoute);
@@ -165,7 +186,10 @@ public sealed class InteractionWebhookConformanceTests
         var followup = await interaction.SendFollowupMessageAsync("draft", cancellationToken: Ct);
 
         Assert.Equal("draft", (await interaction.GetFollowupMessageAsync(followup.Id, cancellationToken: Ct)).Content);
-        Assert.Equal("final", (await interaction.ModifyFollowupMessageAsync(followup.Id, m => m.Content = "final", cancellationToken: Ct)).Content);
+        Assert.Equal(
+            "final",
+            (await interaction.ModifyFollowupMessageAsync(followup.Id, m => m.Content = "final", cancellationToken: Ct)).Content
+        );
         await interaction.DeleteFollowupMessageAsync(followup.Id, cancellationToken: Ct);
 
         ContractAssert.Conforms(discord, CallbackRoute, ExecuteRoute, GetMessageRoute, EditMessageRoute, DeleteMessageRoute);
@@ -187,40 +211,69 @@ public sealed class InteractionWebhookConformanceTests
         using var rest = discord.CreateRestClient();
 
         // Application command: a user command writes target_user, a command's response also writes the deprecated object.
-        var command = await discord.Interactions.UserCommand("High Five", alice, general.Id, bob).ExecuteAsync(
-            async i =>
-            {
-                await i.SendResponseAsync(InteractionCallback.Message("hi"), cancellationToken: Ct);
-                await i.SendFollowupMessageAsync("again", cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
-        Assert.Equal(command.InteractionId, (await rest.GetMessageAsync(general.Id, command.Response!.Id, cancellationToken: Ct)).InteractionMetadata!.Id);
+        var command = await discord
+            .Interactions.UserCommand("High Five", alice, general.Id, bob)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(InteractionCallback.Message("hi"), cancellationToken: Ct);
+                    await i.SendFollowupMessageAsync("again", cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
+        Assert.Equal(
+            command.InteractionId,
+            (await rest.GetMessageAsync(general.Id, command.Response!.Id, cancellationToken: Ct)).InteractionMetadata!.Id
+        );
 
         // Message component, then the modal it opens (triggering_interaction_metadata).
-        var panel = await discord.Interactions.SlashCommand("panel", alice, general.Id).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Message(new InteractionMessageProperties
+        var panel = await discord
+            .Interactions.SlashCommand("panel", alice, general.Id)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Message(
+                            new InteractionMessageProperties
+                            {
+                                Content = "Panel",
+                                Components = [new ActionRowProperties([new ButtonProperties("go", "Go", ButtonStyle.Primary)])],
+                            }
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
+        var opened = await discord
+            .Interactions.Button("go", alice, panel.Response!.Id)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Modal(
+                            new ModalProperties(
+                                "why",
+                                "Why?",
+                                [new LabelProperties("Reason", new TextInputProperties("reason", TextInputStyle.Short))]
+                            )
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
+        var clicked = await discord
+            .Interactions.Button("go", alice, panel.Response.Id)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("clicked"), cancellationToken: Ct), cancellationToken: Ct);
+        var submitted = await discord
+            .Interactions.ModalSubmit(opened)
+            .WithText("reason", "x")
+            .ExecuteAsync(
+                async i =>
                 {
-                    Content = "Panel",
-                    Components = [new ActionRowProperties([new ButtonProperties("go", "Go", ButtonStyle.Primary)])],
-                }),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
-        var opened = await discord.Interactions.Button("go", alice, panel.Response!.Id).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Modal(new ModalProperties("why", "Why?", [new LabelProperties("Reason", new TextInputProperties("reason", TextInputStyle.Short))])),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
-        var clicked = await discord.Interactions.Button("go", alice, panel.Response.Id).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("clicked"), cancellationToken: Ct), cancellationToken: Ct);
-        var submitted = await discord.Interactions.ModalSubmit(opened).WithText("reason", "x").ExecuteAsync(
-            async i =>
-            {
-                await i.SendResponseAsync(InteractionCallback.Message("thanks"), cancellationToken: Ct);
-                await i.SendFollowupMessageAsync("really", cancellationToken: Ct);
-                await i.GetResponseAsync(cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+                    await i.SendResponseAsync(InteractionCallback.Message("thanks"), cancellationToken: Ct);
+                    await i.SendFollowupMessageAsync("really", cancellationToken: Ct);
+                    await i.GetResponseAsync(cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal(InteractionType.MessageComponent, clicked.Response!.InteractionMetadata!.Type);
         Assert.Equal(opened.InteractionId, submitted.Response!.InteractionMetadata!.TriggeringInteractionMetadata!.Id);
@@ -238,8 +291,9 @@ public sealed class InteractionWebhookConformanceTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct), cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct), cancellationToken: Ct);
 
         var read = await rest.GetMessageAsync(general.Id, result.Response!.Id, cancellationToken: Ct);
 
@@ -265,23 +319,33 @@ public sealed class InteractionWebhookConformanceTests
         var target = general.Message("some message", alice);
         using var rest = discord.CreateRestClient();
 
-        var command = await discord.Interactions.MessageCommand("Bookmark", alice, target).ExecuteAsync(
-            async i =>
-            {
-                await i.SendResponseAsync(
-                    InteractionCallback.Message(new InteractionMessageProperties
-                    {
-                        Content = "Pick",
-                        Components = [new ActionRowProperties([new ButtonProperties("pick", "Pick", ButtonStyle.Primary)])],
-                    }),
-                    cancellationToken: Ct);
-                await i.GetResponseAsync(cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
-        var clicked = await discord.Interactions.Button("pick", alice, command.Response!.Id).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("picked"), cancellationToken: Ct), cancellationToken: Ct);
+        var command = await discord
+            .Interactions.MessageCommand("Bookmark", alice, target)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(
+                        InteractionCallback.Message(
+                            new InteractionMessageProperties
+                            {
+                                Content = "Pick",
+                                Components = [new ActionRowProperties([new ButtonProperties("pick", "Pick", ButtonStyle.Primary)])],
+                            }
+                        ),
+                        cancellationToken: Ct
+                    );
+                    await i.GetResponseAsync(cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
+        var clicked = await discord
+            .Interactions.Button("pick", alice, command.Response!.Id)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("picked"), cancellationToken: Ct), cancellationToken: Ct);
         Assert.Equal(target, (await rest.GetMessageAsync(general.Id, command.Response.Id, cancellationToken: Ct)).ReferencedMessage!.Id);
-        Assert.Equal(command.Response.Id, (await rest.GetMessageAsync(general.Id, clicked.Response!.Id, cancellationToken: Ct)).MessageReference!.MessageId);
+        Assert.Equal(
+            command.Response.Id,
+            (await rest.GetMessageAsync(general.Id, clicked.Response!.Id, cancellationToken: Ct)).MessageReference!.MessageId
+        );
 
         // The target is gone: the reference stays and referenced_message is null.
         await rest.DeleteMessageAsync(general.Id, target, cancellationToken: Ct);

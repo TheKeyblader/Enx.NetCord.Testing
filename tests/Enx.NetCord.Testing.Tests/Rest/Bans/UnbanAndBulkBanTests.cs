@@ -32,7 +32,10 @@ public sealed class UnbanAndBulkBanTests
         AssertError(gone, HttpStatusCode.NotFound, 10026);
         Assert.Empty(await rest.GetGuildBansAsync(guild.Id).ToListAsync(Ct));
         var removed = Assert.IsType<BanRemoved>(Assert.Single(Drain(subscription)));
-        Assert.Equal((guild.Id, alice, "oops", "alice"), (removed.Ban.GuildId, removed.Ban.UserId, removed.Ban.Reason, removed.User.Username));
+        Assert.Equal(
+            (guild.Id, alice, "oops", "alice"),
+            (removed.Ban.GuildId, removed.Ban.UserId, removed.Ban.Reason, removed.User.Username)
+        );
         Assert.Null(discord.State.FindMember(guild.Id, alice)); // the user does not come back by themselves
         Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests.Single(r => r.Method == "DELETE").StatusCode);
     }
@@ -112,7 +115,8 @@ public sealed class UnbanAndBulkBanTests
             [bob, 424242, alice, already, stranger, discord.ApplicationId],
             3600,
             new RestRequestProperties { AuditLogReason = "raid" },
-            Ct);
+            Ct
+        );
 
         Assert.Equal([bob, alice, stranger], result.BannedUsers);
         Assert.Equal([424242UL, already, discord.ApplicationId], result.FailedUsers); // unknown, already banned, the bot
@@ -124,9 +128,12 @@ public sealed class UnbanAndBulkBanTests
         Assert.Equal(old, Assert.Single(await rest.GetMessagesAsync(general.Id).ToListAsync(Ct)).Id);
         Assert.Null(discord.State.FindMessage(general.Id, recent));
         var facts = Drain(subscription);
+
+        // bob, then alice (and her recent message), then stranger
         Assert.Equal(
             [typeof(MemberRemoved), typeof(BanAdded), typeof(MemberRemoved), typeof(BanAdded), typeof(MessageDeleted), typeof(BanAdded)],
-            facts.Select(f => f.GetType()).ToArray()); // bob, then alice (and her recent message), then stranger
+            facts.Select(f => f.GetType()).ToArray()
+        );
         Assert.Equal(HttpStatusCode.OK, discord.Recorded.Requests.Last().StatusCode);
     }
 
@@ -142,8 +149,9 @@ public sealed class UnbanAndBulkBanTests
         guild.Ban(alice);
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.BanGuildUsersAsync(guild.Id, [alice, 424242, discord.ApplicationId], cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.BanGuildUsersAsync(guild.Id, [alice, 424242, discord.ApplicationId], cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.InternalServerError, 500000);
         Assert.Equal("Failed to ban users", exception.Error!.Message);
@@ -262,8 +270,9 @@ public sealed class UnbanAndBulkBanTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json(body), $"/guilds/{guild.Id}/bulk-ban", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, Json(body), $"/guilds/{guild.Id}/bulk-ban", cancellationToken: Ct)
+        );
 
         Assert.Equal(code, Assert.Single(FieldErrors(exception, field.Split('.'))).Code);
     }
@@ -277,8 +286,9 @@ public sealed class UnbanAndBulkBanTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, $"/guilds/{guild.Id}/bulk-ban", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, $"/guilds/{guild.Id}/bulk-ban", cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50109);
     }

@@ -52,7 +52,12 @@ internal sealed partial class FakeDiscordState
     /// <param name="messageId">The message ID, or <see langword="null"/> for <c>@original</c>.</param>
     /// <param name="input">The validated edit.</param>
     /// <returns>The message after the edit, or the refusal.</returns>
-    internal InteractionWebhookOutcome EditInteractionWebhookMessage(ulong webhookId, string token, ulong? messageId, InteractionWebhookMessageInput input)
+    internal InteractionWebhookOutcome EditInteractionWebhookMessage(
+        ulong webhookId,
+        string token,
+        ulong? messageId,
+        InteractionWebhookMessageInput input
+    )
     {
         ArgumentNullException.ThrowIfNull(token);
         ArgumentNullException.ThrowIfNull(input);
@@ -76,16 +81,23 @@ internal sealed partial class FakeDiscordState
                 return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.UnknownAttachment) with { AttachmentIndex = unknown };
             }
 
-            if (MessageComponents.CheckEdited(
-                EditedFlags(message, input.Flags),
-                input.Components,
-                input.ChangeContent ? input.Content ?? string.Empty : message.Content,
-                input.Embeds?.Count ?? message.Embeds.Count,
-                message.Poll is not null) is { } componentsRefusal)
+            if (
+                MessageComponents.CheckEdited(
+                    EditedFlags(message, input.Flags),
+                    input.Components,
+                    input.ChangeContent ? input.Content ?? string.Empty : message.Content,
+                    input.Embeds?.Count ?? message.Embeds.Count,
+                    message.Poll is not null
+                ) is
+                { } componentsRefusal
+            )
             {
                 // The top level the stored flag allows (M2-05D) and the legacy fields a V2 message no longer has (M2-06): judged before the
                 // emptiness, as the field errors of phase 1 are.
-                return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.InvalidComponents) with { ComponentsRefusal = componentsRefusal };
+                return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.InvalidComponents) with
+                {
+                    ComponentsRefusal = componentsRefusal,
+                };
             }
 
             if (WouldBeEmpty(message, input))
@@ -166,10 +178,12 @@ internal sealed partial class FakeDiscordState
                 return InteractionWebhookOutcome.Refused(InteractionWebhookRefusal.UnknownChannel);
             }
 
-            if (interaction.Callback is { Type: InteractionCallbackKind.DeferredChannelMessageWithSource }
+            if (
+                interaction.Callback is { Type: InteractionCallbackKind.DeferredChannelMessageWithSource }
                 && interaction.ResponseMessageId is { } pendingId
                 && FindInteractionMessageUnderLock(pendingId) is { } pending
-                && (pending.Flags & LoadingFlag) != 0)
+                && (pending.Flags & LoadingFlag) != 0
+            )
             {
                 // "Functions as Edit Original Interaction Response" (l. 479): the loading message is completed, its ephemeral state kept.
                 return InteractionWebhookOutcome.Accepted(ApplyInteractionEditUnderLock(pending, input with { ChangeContent = true }, now));
@@ -255,7 +269,12 @@ internal sealed partial class FakeDiscordState
     /// Call only under the lock.
     /// </summary>
     /// <returns>The refusal, or <see langword="null"/> with the interaction.</returns>
-    private InteractionWebhookRefusal? ResolveInteractionTokenUnderLock(ulong webhookId, string token, DateTimeOffset now, out InteractionEntity interaction)
+    private InteractionWebhookRefusal? ResolveInteractionTokenUnderLock(
+        ulong webhookId,
+        string token,
+        DateTimeOffset now,
+        out InteractionEntity interaction
+    )
     {
         interaction = null!;
         if (_botId != webhookId)
@@ -304,7 +323,8 @@ internal sealed partial class FakeDiscordState
     /// </summary>
     private static bool WouldBeEmpty(MessageEntity message, InteractionWebhookMessageInput input)
     {
-        var editsContent = input.ChangeContent || input.Embeds is not null || input.RetainedAttachments is not null || input.Attachments.Count > 0;
+        var editsContent =
+            input.ChangeContent || input.Embeds is not null || input.RetainedAttachments is not null || input.Attachments.Count > 0;
         if (!editsContent || input.HasOtherParts || (input.Components is null && MessageComponents.HasAny(message.Components)))
         {
             return false;
@@ -350,7 +370,14 @@ internal sealed partial class FakeDiscordState
         message.Flags &= ~LoadingFlag;
         message.EditedTimestamp = now;
         var snapshot = Snapshot(message, channel.GuildId);
-        Publish(new MessageEdited(NextChangeNumber(), snapshot, _users[message.AuthorId].ToSnapshot(), AuthorMemberOf(channel, message.AuthorId)));
+        Publish(
+            new MessageEdited(
+                NextChangeNumber(),
+                snapshot,
+                _users[message.AuthorId].ToSnapshot(),
+                AuthorMemberOf(channel, message.AuthorId)
+            )
+        );
         return snapshot;
     }
 }

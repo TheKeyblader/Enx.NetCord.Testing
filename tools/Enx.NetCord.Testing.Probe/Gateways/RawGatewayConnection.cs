@@ -130,7 +130,17 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
             }
         }
 
-        GatewayJournal.Frame(_runtime.Journal, _runtime.CurrentStep, _runtime.Privacy.DropReason(frame, inbound: false), _handle.Label, _connection, 0, "raw", "out", frame);
+        GatewayJournal.Frame(
+            _runtime.Journal,
+            _runtime.CurrentStep,
+            _runtime.Privacy.DropReason(frame, inbound: false),
+            _handle.Label,
+            _connection,
+            0,
+            "raw",
+            "out",
+            frame
+        );
         await _socket.SendTextAsync(text, cancellationToken).ConfigureAwait(false);
     }
 
@@ -200,7 +210,13 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
                 await reader.WaitAsync(CloseWait, _runtime.Time, cancellationToken).ConfigureAwait(false);
             }
         }
-        catch (Exception exception) when (exception is TimeoutException or System.Net.WebSockets.WebSocketException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception exception)
+            when (exception
+                    is TimeoutException
+                        or System.Net.WebSockets.WebSocketException
+                        or ObjectDisposedException
+                        or InvalidOperationException
+            )
         {
             _socket.Abort();
         }
@@ -305,7 +321,9 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
 
         if (_runtime.Privacy.IsForeignGuildCreate(frame))
         {
-            _runtime.Fail("A GUILD_CREATE for a guild outside the whitelist arrived: the run stops (the bot must be a member of the guilds of the whitelist only).");
+            _runtime.Fail(
+                "A GUILD_CREATE for a guild outside the whitelist arrived: the run stops (the bot must be a member of the guilds of the whitelist only)."
+            );
         }
 
         // The rule is asked ONCE per frame: it learns as the run goes on, and the journal, the event and the capture must agree.
@@ -314,11 +332,32 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
         if (frame.Op == 11 && automatic && Interlocked.CompareExchange(ref _pendingAutoAcks, 0, 0) > 0)
         {
             Interlocked.Decrement(ref _pendingAutoAcks);
-            GatewayJournal.Frame(_runtime.Journal, _runtime.CurrentStep, dropReason, _handle.Label, _connection, 0, "raw", "in", frame, auto: true);
+            GatewayJournal.Frame(
+                _runtime.Journal,
+                _runtime.CurrentStep,
+                dropReason,
+                _handle.Label,
+                _connection,
+                0,
+                "raw",
+                "in",
+                frame,
+                auto: true
+            );
             return;
         }
 
-        var seq = GatewayJournal.Frame(_runtime.Journal, _runtime.CurrentStep, dropReason, _handle.Label, _connection, 0, "raw", "in", frame);
+        var seq = GatewayJournal.Frame(
+            _runtime.Journal,
+            _runtime.CurrentStep,
+            dropReason,
+            _handle.Label,
+            _connection,
+            0,
+            "raw",
+            "in",
+            frame
+        );
         if (frame.Op == 1 && automatic)
         {
             // The server asks for a heartbeat between two exchanges: answer it, the exchange never sees it.
@@ -326,8 +365,14 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
             return;
         }
 
-        if (frame.Op == 10 && _handle.Heartbeat == RawHeartbeat.AutomaticBetweenExchanges
-            && frame.Data is JsonObject hello && hello["heartbeat_interval"] is JsonValue interval && interval.TryGetValue<double>(out var milliseconds) && milliseconds > 0)
+        if (
+            frame.Op == 10
+            && _handle.Heartbeat == RawHeartbeat.AutomaticBetweenExchanges
+            && frame.Data is JsonObject hello
+            && hello["heartbeat_interval"] is JsonValue interval
+            && interval.TryGetValue<double>(out var milliseconds)
+            && milliseconds > 0
+        )
         {
             // Started here, not on another thread: the loop runs up to its first delay before HELLO can be read, so the interval counts
             // from HELLO and an advance of the clock made after it is never missed (MP-TEST-03). Rounded up to a whole millisecond: a delay of
@@ -368,10 +413,27 @@ internal sealed class RawGatewayConnection : IAsyncDisposable
         {
             var text = new JsonObject { ["op"] = 1, ["d"] = LastSequence }.ToJsonString();
             Interlocked.Increment(ref _pendingAutoAcks);
-            GatewayJournal.Frame(_runtime.Journal, _runtime.CurrentStep, null, _handle.Label, _connection, 0, "raw", "out", GatewayFrame.Parse(text), auto: true);
+            GatewayJournal.Frame(
+                _runtime.Journal,
+                _runtime.CurrentStep,
+                null,
+                _handle.Label,
+                _connection,
+                0,
+                "raw",
+                "out",
+                GatewayFrame.Parse(text),
+                auto: true
+            );
             await _socket.SendTextAsync(text, _stop.Token).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is OperationCanceledException or System.Net.WebSockets.WebSocketException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception exception)
+            when (exception
+                    is OperationCanceledException
+                        or System.Net.WebSockets.WebSocketException
+                        or ObjectDisposedException
+                        or InvalidOperationException
+            )
         {
             // The connection is going away: the reader reports it.
         }

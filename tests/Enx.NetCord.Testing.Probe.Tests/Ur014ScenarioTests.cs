@@ -31,7 +31,10 @@ public sealed class Ur014ScenarioTests
             "1.a" or "1.b" or "1.c" => Error(404, 10014, "Unknown Emoji"),
             "2" => Replies.Json(200, "[]"),
             "4.u" => Error(400, 30010, "Maximum number of reactions reached (20)"),
-            "5" => Replies.Json(400, """{"code":50035,"message":"Invalid Form Body","errors":{"type":{"_errors":[{"code":"BASE_TYPE_CHOICES","message":"Value must be one of (0, 1)."}]}}}"""),
+            "5" => Replies.Json(
+                400,
+                """{"code":50035,"message":"Invalid Form Body","errors":{"type":{"_errors":[{"code":"BASE_TYPE_CHOICES","message":"Value must be one of (0, 1)."}]}}}"""
+            ),
             "6.d" => Replies.Json(200, """{"reactions":[{"count":1},{"count":1}]}"""),
             "7" or "8.b" => Error(404, 10003, "Unknown Channel"),
             "8.a" => Error(404, 10014, "Unknown Emoji"),
@@ -60,8 +63,10 @@ public sealed class Ur014ScenarioTests
     {
         var plan = ScenarioPlans.Build(new Ur014Reactions());
 
-        var paths = plan.Steps.Where(s => s.Number.StartsWith("4.", StringComparison.Ordinal) && s.Number != "4.v")
-            .Select(s => s.Request!.Route.Render()).ToList();
+        var paths = plan
+            .Steps.Where(s => s.Number.StartsWith("4.", StringComparison.Ordinal) && s.Number != "4.v")
+            .Select(s => s.Request!.Route.Render())
+            .ToList();
         var repeat = plan.Steps.Single(s => s.Number == "4.v").Request!.Route.Render();
 
         Assert.Equal(21, paths.Count);
@@ -77,7 +82,11 @@ public sealed class Ur014ScenarioTests
     {
         var harness = ScenarioHarness.Create(Conforming);
 
-        await harness.Runner.RunAsync(ScenarioPlans.Build(new Ur014Reactions()), ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+        await harness.Runner.RunAsync(
+            ScenarioPlans.Build(new Ur014Reactions()),
+            ScenarioHarness.Settings(),
+            TestContext.Current.CancellationToken
+        );
 
         Assert.Equal($"/channels/{Ids.TempChannel}/messages/{Message}/reactions/%F0%9F%91%8D/@me", harness.Request("1.a").Path);
         Assert.Equal($"/channels/{Ids.TempChannel}/messages/{Message}/reactions/%F0%9F%91%8D/{Ids.Operator}", harness.Request("1.b").Path);
@@ -95,11 +104,15 @@ public sealed class Ur014ScenarioTests
     [Fact]
     public async Task RunAsync_Ur014_WhenTheVariationSelectorIsIgnored_6dIsAMismatchThatNamesTheAlternative()
     {
-        var harness = ScenarioHarness.Create(request => request.Step == "6.d"
-            ? Replies.Json(200, """{"reactions":[{"count":2}]}""")
-            : Conforming(request));
+        var harness = ScenarioHarness.Create(request =>
+            request.Step == "6.d" ? Replies.Json(200, """{"reactions":[{"count":2}]}""") : Conforming(request)
+        );
 
-        await harness.Runner.RunAsync(ScenarioPlans.Build(new Ur014Reactions()), ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+        await harness.Runner.RunAsync(
+            ScenarioPlans.Build(new Ur014Reactions()),
+            ScenarioHarness.Settings(),
+            TestContext.Current.CancellationToken
+        );
 
         Assert.Equal("mismatch", harness.Verdicts()["6.d"]);
         Assert.Equal("one reaction: the variation selector is ignored", harness.AlternativeOf("6.d"));
@@ -110,7 +123,11 @@ public sealed class Ur014ScenarioTests
     {
         var harness = ScenarioHarness.Create(request => request.Step == "1.a" ? Replies.Empty(204) : Conforming(request));
 
-        await harness.Runner.RunAsync(ScenarioPlans.Build(new Ur014Reactions()), ScenarioHarness.Settings(), TestContext.Current.CancellationToken);
+        await harness.Runner.RunAsync(
+            ScenarioPlans.Build(new Ur014Reactions()),
+            ScenarioHarness.Settings(),
+            TestContext.Current.CancellationToken
+        );
 
         Assert.Equal("mismatch", harness.Verdicts()["1.a"]);
         Assert.Equal("fauxcord: 204", harness.AlternativeOf("1.a"));
@@ -128,8 +145,12 @@ public sealed class Ur014ScenarioTests
         Assert.Equal((404, 10014), (Of("8.a").Status, Of("8.a").ErrorCode));
         Assert.Equal((404, 10003), (Of("8.b").Status, Of("8.b").ErrorCode));
         // The routes have no route scope yet: the alternative is what the fake answers today (PAR-ERR-03C/D).
-        Assert.Contains(Of("7").Alternatives, a => a.Label == "emoji checked first (current fake, before PAR-ERR-03C)" && a.Expectation is { Status: 404, ErrorCode: 10014 });
-        Assert.Contains(Of("8.b").Alternatives, a => a.Label == "form of the path first (current fake, before PAR-ERR-03C)" && a.Expectation is { Status: 400, ErrorCode: 50035 });
+        Assert.Contains(Of("7").Alternatives, a =>
+            a.Label == "emoji checked first (current fake, before PAR-ERR-03C)" && a.Expectation is { Status: 404, ErrorCode: 10014 }
+        );
+        Assert.Contains(Of("8.b").Alternatives, a =>
+            a.Label == "form of the path first (current fake, before PAR-ERR-03C)" && a.Expectation is { Status: 400, ErrorCode: 50035 }
+        );
         Assert.Contains(plan.Deviations, d => d.Contains("--steps 0,3", StringComparison.Ordinal));
         Assert.Contains(Of("8.a").Alternatives, a => a.Expectation.Status == 400 && a.Expectation.ErrorCode == 10014);
         Assert.Contains(Of("8.a").Alternatives, a => a.Expectation.Status == 404 && a.Expectation.ErrorCode == 10008);

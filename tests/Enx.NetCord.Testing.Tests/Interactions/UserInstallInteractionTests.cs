@@ -26,15 +26,25 @@ public sealed class UserInstallInteractionTests
     /// EMBED_LINKS, and bob is the owner: what derives from alice, from bob and from a bot with a role of its own differs.
     /// </summary>
     private sealed record Fixture(
-        FakeDiscord Discord, SeededGuild Home, ulong HomeChannel, SeededGuild Elsewhere, ulong ElsewhereChannel, ulong Dm, ulong Group, ulong Alice, ulong Bob) : IAsyncDisposable
+        FakeDiscord Discord,
+        SeededGuild Home,
+        ulong HomeChannel,
+        SeededGuild Elsewhere,
+        ulong ElsewhereChannel,
+        ulong Dm,
+        ulong Group,
+        ulong Alice,
+        ulong Bob
+    ) : IAsyncDisposable
     {
-        public ulong Channel(string place) => place switch
-        {
-            "home" => HomeChannel,
-            "elsewhere" => ElsewhereChannel,
-            "dm" => Dm,
-            _ => Group,
-        };
+        public ulong Channel(string place) =>
+            place switch
+            {
+                "home" => HomeChannel,
+                "elsewhere" => ElsewhereChannel,
+                "dm" => Dm,
+                _ => Group,
+            };
 
         public ValueTask DisposeAsync() => Discord.DisposeAsync();
     }
@@ -50,7 +60,12 @@ public sealed class UserInstallInteractionTests
         foreach (var guild in new[] { home, elsewhere })
         {
             guild.Member(alice);
-            await rest.ModifyGuildRoleAsync(guild.Id, guild.Id, role => role.Permissions = (Permissions)InvokerPermissions, cancellationToken: Ct);
+            await rest.ModifyGuildRoleAsync(
+                guild.Id,
+                guild.Id,
+                role => role.Permissions = (Permissions)InvokerPermissions,
+                cancellationToken: Ct
+            );
         }
 
         elsewhere.RemoveMember(discord.ApplicationId);
@@ -63,7 +78,8 @@ public sealed class UserInstallInteractionTests
             discord.Seed.DMChannel(alice).Id,
             discord.Seed.GroupDMChannel([alice, bob], "Raid").Id,
             alice,
-            bob);
+            bob
+        );
     }
 
     private static string Id(ulong id) => id.ToString(CultureInfo.InvariantCulture);
@@ -85,29 +101,33 @@ public sealed class UserInstallInteractionTests
                 received = Assert.IsType<T>(i);
                 return Task.CompletedTask;
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         return received!;
     }
 
     private static async Task<string> RefusedAsync(InteractionRequest request)
     {
         var called = false;
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => request.ExecuteAsync(
-            _ =>
-            {
-                called = true;
-                return Task.CompletedTask;
-            },
-            cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            request.ExecuteAsync(
+                _ =>
+                {
+                    called = true;
+                    return Task.CompletedTask;
+                },
+                cancellationToken: Ct
+            )
+        );
         Assert.False(called);
         return refused.Message;
     }
 
-    private static void AssertOwners(Interaction interaction, ulong? guildInstall, ulong? userInstall)
-        => AssertOwners(interaction.AuthorizingIntegrationOwners, guildInstall, userInstall);
+    private static void AssertOwners(Interaction interaction, ulong? guildInstall, ulong? userInstall) =>
+        AssertOwners(interaction.AuthorizingIntegrationOwners, guildInstall, userInstall);
 
-    private static void AssertOwners(MessageInteractionMetadata metadata, ulong? guildInstall, ulong? userInstall)
-        => AssertOwners(metadata.AuthorizingIntegrationOwners, guildInstall, userInstall);
+    private static void AssertOwners(MessageInteractionMetadata metadata, ulong? guildInstall, ulong? userInstall) =>
+        AssertOwners(metadata.AuthorizingIntegrationOwners, guildInstall, userInstall);
 
     private static void AssertOwners(IReadOnlyDictionary<ApplicationIntegrationType, ulong> owners, ulong? guildInstall, ulong? userInstall)
     {
@@ -134,15 +154,20 @@ public sealed class UserInstallInteractionTests
         }
 
         return request.ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Message(new InteractionMessageProperties
-                {
-                    Content = "Panel",
-                    Components = [new ActionRowProperties([new ButtonProperties("join", "Join", ButtonStyle.Primary)])],
-                    Flags = flags,
-                }),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+            i =>
+                i.SendResponseAsync(
+                    InteractionCallback.Message(
+                        new InteractionMessageProperties
+                        {
+                            Content = "Panel",
+                            Components = [new ActionRowProperties([new ButtonProperties("join", "Join", ButtonStyle.Primary)])],
+                            Flags = flags,
+                        }
+                    ),
+                    cancellationToken: Ct
+                ),
+            cancellationToken: Ct
+        );
     }
 
     private static Task<InteractionResult> OpenModalAsync(Fixture f, string place, bool userInstall)
@@ -154,10 +179,19 @@ public sealed class UserInstallInteractionTests
         }
 
         return request.ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Modal(new ModalProperties("form", "Form", [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))])),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+            i =>
+                i.SendResponseAsync(
+                    InteractionCallback.Modal(
+                        new ModalProperties(
+                            "form",
+                            "Form",
+                            [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))]
+                        )
+                    ),
+                    cancellationToken: Ct
+                ),
+            cancellationToken: Ct
+        );
     }
 
     // ----- place ------------------------------------------------------------------------------------------------------------------
@@ -174,7 +208,13 @@ public sealed class UserInstallInteractionTests
     [InlineData("dm", true, 1, true, true, 442368UL)]
     [InlineData("group", true, 2, false, true, 180224UL)]
     public async Task ExecuteAsync_EachPlace_WritesItsContextOwnersAndPermissions(
-        string place, bool userInstall, int context, bool guildKey, bool userKey, ulong appPermissions)
+        string place,
+        bool userInstall,
+        int context,
+        bool guildKey,
+        bool userKey,
+        ulong appPermissions
+    )
     {
         await using var f = await SeedAsync();
         SlashCommandRequest Request()
@@ -197,7 +237,10 @@ public sealed class UserInstallInteractionTests
             expected.Add("1", Id(f.Alice));
         }
 
-        Assert.Equal(expected, payload.GetProperty("authorizing_integration_owners").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!));
+        Assert.Equal(
+            expected,
+            payload.GetProperty("authorizing_integration_owners").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!)
+        );
         Assert.Equal(context, payload.GetProperty("context").GetInt32());
         Assert.Equal(Id(appPermissions), payload.GetProperty("app_permissions").GetString());
 
@@ -235,8 +278,8 @@ public sealed class UserInstallInteractionTests
         Assert.False(channel.TryGetProperty("app_permissions", out _));
     }
 
-    private static JsonElement ResolvedChannel(JsonElement payload, ulong channel)
-        => payload.GetProperty("data").GetProperty("resolved").GetProperty("channels").GetProperty(Id(channel));
+    private static JsonElement ResolvedChannel(JsonElement payload, ulong channel) =>
+        payload.GetProperty("data").GetProperty("resolved").GetProperty("channels").GetProperty(Id(channel));
 
     [Fact]
     [Parity("field:resolved")]
@@ -248,11 +291,19 @@ public sealed class UserInstallInteractionTests
     {
         await using var f = await SeedAsync();
         var interactions = f.Discord.Interactions;
-        var panel = await interactions.SlashCommand("panel", f.Alice, f.ElsewhereChannel).WithUserInstall().ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Message(new InteractionMessageProperties { Content = "Panel", Components = [new ChannelMenuProperties("where")] }),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+        var panel = await interactions
+            .SlashCommand("panel", f.Alice, f.ElsewhereChannel)
+            .WithUserInstall()
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Message(
+                            new InteractionMessageProperties { Content = "Panel", Components = [new ChannelMenuProperties("where")] }
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
         InteractionRequest[] requests =
         [
@@ -289,9 +340,13 @@ public sealed class UserInstallInteractionTests
                 IntegrationTypes = [ApplicationIntegrationType.UserInstall],
                 Options = [new ApplicationCommandOptionProperties(ApplicationCommandOptionType.Channel, "where", "Where")],
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
-        var payload = Materialize(f.Discord, f.Discord.Interactions.SlashCommand("mine", f.Alice, f.HomeChannel).WithChannel("where", f.HomeChannel).WithUserInstall());
+        var payload = Materialize(
+            f.Discord,
+            f.Discord.Interactions.SlashCommand("mine", f.Alice, f.HomeChannel).WithChannel("where", f.HomeChannel).WithUserInstall()
+        );
 
         Assert.Equal(Id(1UL << 14), payload.GetProperty("app_permissions").GetString());
         foreach (var channel in new[] { payload.GetProperty("channel"), ResolvedChannel(payload, f.HomeChannel) })
@@ -309,7 +364,8 @@ public sealed class UserInstallInteractionTests
     public async Task ExecuteAsync_GroupDM_SendsTheUserAndThePartialGroupChannel()
     {
         await using var f = await SeedAsync();
-        SlashCommandRequest Request() => f.Discord.Interactions.SlashCommand("game", f.Alice, f.Group).WithChannel("where", f.Group).WithUserInstall();
+        SlashCommandRequest Request() =>
+            f.Discord.Interactions.SlashCommand("game", f.Alice, f.Group).WithChannel("where", f.Group).WithUserInstall();
 
         var payload = Materialize(f.Discord, Request());
         var received = await ReceiveAsync<SlashCommandInteraction>(Request());
@@ -357,10 +413,26 @@ public sealed class UserInstallInteractionTests
         var interactions = f.Discord.Interactions;
         var slash = interactions.SlashCommand("game", f.Alice, f.ElsewhereChannel).WithUserInstall();
 
-        AssertOwners(await ReceiveAsync<UserCommandInteraction>(interactions.UserCommand("Inspect", f.Alice, f.ElsewhereChannel, f.Bob).WithUserInstall()), null, f.Alice);
-        AssertOwners(await ReceiveAsync<MessageCommandInteraction>(interactions.MessageCommand("Quote", f.Alice, target.Id).WithUserInstall()), null, f.Alice);
+        AssertOwners(
+            await ReceiveAsync<UserCommandInteraction>(
+                interactions.UserCommand("Inspect", f.Alice, f.ElsewhereChannel, f.Bob).WithUserInstall()
+            ),
+            null,
+            f.Alice
+        );
+        AssertOwners(
+            await ReceiveAsync<MessageCommandInteraction>(interactions.MessageCommand("Quote", f.Alice, target.Id).WithUserInstall()),
+            null,
+            f.Alice
+        );
         AssertOwners(await ReceiveAsync<AutocompleteInteraction>(slash.Autocomplete("name", "ch")), null, f.Alice);
-        AssertOwners(await ReceiveAsync<ModalInteraction>(interactions.ModalSubmit("form", f.Alice, f.ElsewhereChannel).WithUserInstall().WithText("name", "x")), null, f.Alice);
+        AssertOwners(
+            await ReceiveAsync<ModalInteraction>(
+                interactions.ModalSubmit("form", f.Alice, f.ElsewhereChannel).WithUserInstall().WithText("name", "x")
+            ),
+            null,
+            f.Alice
+        );
 
         // Set on the autocompletion itself, it does not change the command it was described from.
         var plain = interactions.SlashCommand("game", f.Alice, f.ElsewhereChannel);
@@ -379,11 +451,14 @@ public sealed class UserInstallInteractionTests
 
         Assert.Equal(
             $"The channel {f.ElsewhereChannel} belongs to the guild {f.Elsewhere.Id}, where the application is not installed: Discord only delivers this interaction "
-            + "to an application the user installed. Seed the guild with the bot, add it with guild.Member(discord.ApplicationId), install the application with "
-            + "guild.InstallApplication(), or call WithUserInstall() on the request.",
-            guild);
+                + "to an application the user installed. Seed the guild with the bot, add it with guild.Member(discord.ApplicationId), install the application with "
+                + "guild.InstallApplication(), or call WithUserInstall() on the request.",
+            guild
+        );
         Assert.Equal(
-            $"The channel {f.Group} is a group DM: only an application the user installed receives interactions there. Call WithUserInstall() on the request.", group);
+            $"The channel {f.Group} is a group DM: only an application the user installed receives interactions there. Call WithUserInstall() on the request.",
+            group
+        );
     }
 
     [Fact]
@@ -395,11 +470,21 @@ public sealed class UserInstallInteractionTests
         var panel = await PanelAsync(f, f.Alice, "home", userInstall: false);
         var opened = await OpenModalAsync(f, "home", userInstall: false);
 
-        var button = Assert.Throws<InvalidOperationException>(() => f.Discord.Interactions.Button("join", f.Bob, panel.Response!.Id).WithUserInstall());
+        var button = Assert.Throws<InvalidOperationException>(() =>
+            f.Discord.Interactions.Button("join", f.Bob, panel.Response!.Id).WithUserInstall()
+        );
         var modal = Assert.Throws<InvalidOperationException>(() => f.Discord.Interactions.ModalSubmit(opened).WithUserInstall());
 
-        Assert.StartsWith("A component interaction is authorized by the installation of its message", button.Message, StringComparison.Ordinal);
-        Assert.StartsWith("The submission of a displayed modal is authorized like the interaction that opened it", modal.Message, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "A component interaction is authorized by the installation of its message",
+            button.Message,
+            StringComparison.Ordinal
+        );
+        Assert.StartsWith(
+            "The submission of a displayed modal is authorized like the interaction that opened it",
+            modal.Message,
+            StringComparison.Ordinal
+        );
     }
 
     // ----- components and modals --------------------------------------------------------------------------------------------------
@@ -448,8 +533,16 @@ public sealed class UserInstallInteractionTests
         await using var f = await SeedAsync();
         var panel = await PanelAsync(f, f.Alice, "elsewhere", userInstall: true, MessageFlags.Ephemeral);
 
-        AssertOwners(await ReceiveAsync<ButtonInteraction>(f.Discord.Interactions.Button("join", f.Alice, panel.Response!.Id)), null, f.Alice);
-        Assert.Contains("ephemeral", await RefusedAsync(f.Discord.Interactions.Button("join", f.Bob, panel.Response!.Id)), StringComparison.Ordinal);
+        AssertOwners(
+            await ReceiveAsync<ButtonInteraction>(f.Discord.Interactions.Button("join", f.Alice, panel.Response!.Id)),
+            null,
+            f.Alice
+        );
+        Assert.Contains(
+            "ephemeral",
+            await RefusedAsync(f.Discord.Interactions.Button("join", f.Bob, panel.Response!.Id)),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -459,7 +552,11 @@ public sealed class UserInstallInteractionTests
     {
         await using var f = await SeedAsync();
         using var rest = f.Discord.CreateRestClient();
-        var properties = new MessageProperties { Content = "Panel", Components = [new ActionRowProperties([new ButtonProperties("join", "Join", ButtonStyle.Primary)])] };
+        var properties = new MessageProperties
+        {
+            Content = "Panel",
+            Components = [new ActionRowProperties([new ButtonProperties("join", "Join", ButtonStyle.Primary)])],
+        };
         var inGuild = await rest.SendMessageAsync(f.HomeChannel, properties, cancellationToken: Ct);
         var inDm = await rest.SendMessageAsync(f.Dm, properties, cancellationToken: Ct);
         var inGroup = await rest.SendMessageAsync(f.Group, properties, cancellationToken: Ct);
@@ -468,7 +565,8 @@ public sealed class UserInstallInteractionTests
         AssertOwners(await ReceiveAsync<ButtonInteraction>(f.Discord.Interactions.Button("join", f.Alice, inDm.Id)), 0, null);
         Assert.Equal(
             $"The message {inGroup.Id} is in a group DM, and no user installation authorized it: Discord would not deliver this interaction.",
-            await RefusedAsync(f.Discord.Interactions.Button("join", f.Alice, inGroup.Id)));
+            await RefusedAsync(f.Discord.Interactions.Button("join", f.Alice, inGroup.Id))
+        );
     }
 
     [Fact]
@@ -497,7 +595,11 @@ public sealed class UserInstallInteractionTests
     {
         await using var f = await SeedAsync();
         var panel = await PanelAsync(f, f.Alice, "home", userInstall: true);
-        AssertOwners(await ReceiveAsync<ButtonInteraction>(f.Discord.Interactions.Button("join", f.Bob, panel.Response!.Id)), f.Home.Id, f.Alice);
+        AssertOwners(
+            await ReceiveAsync<ButtonInteraction>(f.Discord.Interactions.Button("join", f.Bob, panel.Response!.Id)),
+            f.Home.Id,
+            f.Alice
+        );
 
         f.Home.RemoveMember(f.Discord.ApplicationId);
         var clicked = await ReceiveAsync<ButtonInteraction>(f.Discord.Interactions.Button("join", f.Bob, panel.Response!.Id));
@@ -508,7 +610,11 @@ public sealed class UserInstallInteractionTests
 
         // The message keeps what its interaction had: the key comes back with the bot.
         f.Home.Member(f.Discord.ApplicationId);
-        AssertOwners(await ReceiveAsync<ButtonInteraction>(f.Discord.Interactions.Button("join", f.Bob, panel.Response!.Id)), f.Home.Id, f.Alice);
+        AssertOwners(
+            await ReceiveAsync<ButtonInteraction>(f.Discord.Interactions.Button("join", f.Bob, panel.Response!.Id)),
+            f.Home.Id,
+            f.Alice
+        );
     }
 
     [Fact]
@@ -521,8 +627,9 @@ public sealed class UserInstallInteractionTests
 
         Assert.Equal(
             $"The message {panel.Response!.Id} is in the guild {f.Home.Id}, where the application is not installed, and no user installation authorized it: "
-            + "Discord would not deliver this interaction.",
-            await RefusedAsync(f.Discord.Interactions.Button("join", f.Alice, panel.Response.Id)));
+                + "Discord would not deliver this interaction.",
+            await RefusedAsync(f.Discord.Interactions.Button("join", f.Alice, panel.Response.Id))
+        );
     }
 
     [Fact]
@@ -535,7 +642,11 @@ public sealed class UserInstallInteractionTests
         var panel = await PanelAsync(f, f.Alice, "elsewhere", userInstall: true);
         f.Elsewhere.Member(f.Discord.ApplicationId);
 
-        AssertOwners(await ReceiveAsync<ButtonInteraction>(f.Discord.Interactions.Button("join", f.Bob, panel.Response!.Id)), null, f.Alice);
+        AssertOwners(
+            await ReceiveAsync<ButtonInteraction>(f.Discord.Interactions.Button("join", f.Bob, panel.Response!.Id)),
+            null,
+            f.Alice
+        );
     }
 
     [Fact]
@@ -563,8 +674,9 @@ public sealed class UserInstallInteractionTests
 
         Assert.Equal(
             $"The modal was displayed in the guild {f.Home.Id}, where the application is no longer installed, and no user installation authorized the interaction "
-            + "that opened it: Discord would not deliver this submission.",
-            await RefusedAsync(f.Discord.Interactions.ModalSubmit(opened).WithText("name", "Alice")));
+                + "that opened it: Discord would not deliver this submission.",
+            await RefusedAsync(f.Discord.Interactions.ModalSubmit(opened).WithText("name", "Alice"))
+        );
     }
 
     [Fact]
@@ -594,8 +706,10 @@ public sealed class UserInstallInteractionTests
         var panel = await PanelAsync(f, f.Alice, "elsewhere", userInstall: true);
         var opened = await OpenModalAsync(f, "home", userInstall: true);
         f.Home.RemoveMember(f.Discord.ApplicationId);
-        var submitted = await f.Discord.Interactions.ModalSubmit(opened).WithText("name", "Alice").ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("thanks"), cancellationToken: Ct), cancellationToken: Ct);
+        var submitted = await f
+            .Discord.Interactions.ModalSubmit(opened)
+            .WithText("name", "Alice")
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("thanks"), cancellationToken: Ct), cancellationToken: Ct);
 
         var userOnly = f.Discord.State.GetInteractionOutcome(panel.InteractionId)!.Response!.Interaction!.Metadata;
         var narrowed = f.Discord.State.GetInteractionOutcome(submitted.InteractionId)!.Response!.Interaction!.Metadata;
@@ -620,11 +734,18 @@ public sealed class UserInstallInteractionTests
     [InlineData("home", true, true, true)]
     [InlineData("dm", true, true, true)]
     [InlineData("group", true, false, true)]
-    public async Task MessageOfAnInteraction_OnEveryPath_ShowsTheKeysOfItsInteraction(string place, bool userInstall, bool guildKey, bool userKey)
+    public async Task MessageOfAnInteraction_OnEveryPath_ShowsTheKeysOfItsInteraction(
+        string place,
+        bool userInstall,
+        bool guildKey,
+        bool userKey
+    )
     {
         await using var f = await SeedAsync();
         using var rest = f.Discord.CreateRestClient();
-        using var client = f.Discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.DirectMessages });
+        using var client = f.Discord.CreateGatewayClient(
+            new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.DirectMessages }
+        );
         var dispatched = new ConcurrentQueue<Message>();
         client.MessageCreate += message =>
         {
@@ -648,7 +769,8 @@ public sealed class UserInstallInteractionTests
                 original = await i.GetResponseAsync(cancellationToken: Ct);
                 followup = await i.SendFollowupMessageAsync("again", cancellationToken: Ct);
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         var read = await rest.GetMessageAsync(f.Channel(place), original!.Id, cancellationToken: Ct);
         await f.Discord.Gateway.FlushAsync(Ct);
 
@@ -669,13 +791,17 @@ public sealed class UserInstallInteractionTests
         await using var f = await SeedAsync();
         RestMessage? original = null;
 
-        await f.Discord.Interactions.SlashCommand("game", f.Alice, f.ElsewhereChannel).WithUserInstall().ExecuteAsync(
-            async i =>
-            {
-                await i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
-                original = await i.GetResponseAsync(cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        await f
+            .Discord.Interactions.SlashCommand("game", f.Alice, f.ElsewhereChannel)
+            .WithUserInstall()
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
+                    original = await i.GetResponseAsync(cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         AssertOwners(original!.InteractionMetadata!, null, f.Alice);
     }

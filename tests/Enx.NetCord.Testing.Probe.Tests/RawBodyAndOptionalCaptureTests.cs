@@ -23,7 +23,9 @@ public sealed class RawBodyAndOptionalCaptureTests
         public void Describe(ScenarioBuilder scenario) => describe(scenario);
     }
 
-    private static (ScenarioRunner Runner, MemoryJournal Journal, ScriptedTransport Transport) Create(Func<ProbeRestRequest, ProbeRestResponse> script)
+    private static (ScenarioRunner Runner, MemoryJournal Journal, ScriptedTransport Transport) Create(
+        Func<ProbeRestRequest, ProbeRestResponse> script
+    )
     {
         var journal = new MemoryJournal();
         var transport = new ScriptedTransport(script);
@@ -35,7 +37,8 @@ public sealed class RawBodyAndOptionalCaptureTests
             journal.Redactor,
             new InvalidResponseBudget(),
             new FakeTimeProvider(),
-            _ => { });
+            _ => { }
+        );
         return (runner, journal, transport);
     }
 
@@ -47,8 +50,12 @@ public sealed class RawBodyAndOptionalCaptureTests
     [Fact]
     public async Task RawBody_IsSentAsWritten_WithNothingAddedAndNoJsonParsing()
     {
-        var (runner, journal, transport) = Create(_ => Replies.Json(400, """{"code":50109,"message":"The request body contains invalid JSON."}"""));
-        var scenario = new Inline(s => s.Step("1", "malformed").Rest(HttpMethod.Post, $"/channels/{s.Channel("CH1")}/messages").RawBody("{"));
+        var (runner, journal, transport) = Create(_ =>
+            Replies.Json(400, """{"code":50109,"message":"The request body contains invalid JSON."}""")
+        );
+        var scenario = new Inline(s =>
+            s.Step("1", "malformed").Rest(HttpMethod.Post, $"/channels/{s.Channel("CH1")}/messages").RawBody("{")
+        );
 
         await runner.RunAsync(ScenarioPlans.Build(scenario), Settings(), TestContext.Current.CancellationToken);
 
@@ -70,12 +77,21 @@ public sealed class RawBodyAndOptionalCaptureTests
     [Fact]
     public void RawBody_WithAJsonBody_OnANonRestStep_OrWithALiteralId_IsAPlanError()
     {
-        var both = Assert.Throws<ScenarioException>(() => ScenarioPlans.Build(new Inline(s =>
-            s.Step("1", "x").Rest(HttpMethod.Post, $"/users/@me/channels").Json($$"""{"a": 1}""").RawBody("{"))));
-        var wait = Assert.Throws<ScenarioException>(() => ScenarioPlans.Build(new Inline(s =>
-            s.Step("1", "x").Wait(TimeSpan.FromSeconds(1), "pause").RawBody("{"))));
-        var id = Assert.Throws<ScenarioException>(() => ScenarioPlans.Build(new Inline(s =>
-            s.Step("1", "x").Rest(HttpMethod.Post, $"/users/@me/channels").RawBody("{\"recipient_id\":123456789012345678"))));
+        var both = Assert.Throws<ScenarioException>(() =>
+            ScenarioPlans.Build(
+                new Inline(s => s.Step("1", "x").Rest(HttpMethod.Post, $"/users/@me/channels").Json($$"""{"a": 1}""").RawBody("{"))
+            )
+        );
+        var wait = Assert.Throws<ScenarioException>(() =>
+            ScenarioPlans.Build(new Inline(s => s.Step("1", "x").Wait(TimeSpan.FromSeconds(1), "pause").RawBody("{")))
+        );
+        var id = Assert.Throws<ScenarioException>(() =>
+            ScenarioPlans.Build(
+                new Inline(s =>
+                    s.Step("1", "x").Rest(HttpMethod.Post, $"/users/@me/channels").RawBody("{\"recipient_id\":123456789012345678")
+                )
+            )
+        );
 
         Assert.Contains("JSON body or a raw body", both.Message);
         Assert.Contains("only a Rest step", wait.Message);
@@ -84,20 +100,23 @@ public sealed class RawBodyAndOptionalCaptureTests
 
     // --- CaptureIfCreated --------------------------------------------------------------------------------------------
 
-    private static Inline Creation() => new(s =>
-    {
-        s.Step("1", "create with an empty name")
-            .Rest(HttpMethod.Post, $"/guilds/{s.Guild("G1")}/channels")
-            .Json($$"""{"name": ""}""")
-            .CaptureIfCreated("id", out var created)
-            .Cleanup(HttpMethod.Delete, $"/channels/{created}")
-            .Expect(Expect.Status(400).Code(50035).Or("created", Expect.Status(201)));
-    });
+    private static Inline Creation() =>
+        new(s =>
+        {
+            s.Step("1", "create with an empty name")
+                .Rest(HttpMethod.Post, $"/guilds/{s.Guild("G1")}/channels")
+                .Json($$"""{"name": ""}""")
+                .CaptureIfCreated("id", out var created)
+                .Cleanup(HttpMethod.Delete, $"/channels/{created}")
+                .Expect(Expect.Status(400).Code(50035).Or("created", Expect.Status(201)));
+        });
 
     [Fact]
     public async Task CaptureIfCreated_RefusalIsTheExpectedResult_NoFailedCaptureNoCleanup()
     {
-        var (runner, journal, transport) = Create(_ => Replies.FormError("name", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."));
+        var (runner, journal, transport) = Create(_ =>
+            Replies.FormError("name", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length.")
+        );
 
         await runner.RunAsync(ScenarioPlans.Build(Creation()), Settings(), TestContext.Current.CancellationToken);
 
@@ -110,9 +129,9 @@ public sealed class RawBodyAndOptionalCaptureTests
     [Fact]
     public async Task CaptureIfCreated_WhenDiscordCreatesTheChannelAfterAll_ItIsReportedAndDeleted()
     {
-        var (runner, journal, transport) = Create(request => request.Method == HttpMethod.Delete
-            ? Replies.Json(200, "{}")
-            : Replies.Json(201, $$"""{"id":"{{Ids.Dm}}","type":0}"""));
+        var (runner, journal, transport) = Create(request =>
+            request.Method == HttpMethod.Delete ? Replies.Json(200, "{}") : Replies.Json(201, $$"""{"id":"{{Ids.Dm}}","type":0}""")
+        );
 
         await runner.RunAsync(ScenarioPlans.Build(Creation()), Settings(), TestContext.Current.CancellationToken);
 
@@ -163,13 +182,20 @@ public sealed class RawBodyAndOptionalCaptureTests
         Assert.Equal("""{"name":"probe-ur004-voice-101500","type":2}""", create.Body);
         var patch = Assert.Single(transport.Requests, r => r.Step == "11.b");
         Assert.Equal($"/channels/{Ids.VoiceChannel}", patch.Path);
-        Assert.Equal([$"/channels/{Ids.VoiceChannel}", $"/channels/{Ids.TempChannel}"], transport.Requests.Where(r => r.Method == HttpMethod.Delete).Select(r => r.Path));
+        Assert.Equal(
+            [$"/channels/{Ids.VoiceChannel}", $"/channels/{Ids.TempChannel}"],
+            transport.Requests.Where(r => r.Method == HttpMethod.Delete).Select(r => r.Path)
+        );
     }
 
     [Fact]
     public async Task Ur004_Step11_WhenTheVoiceChannelCannotBeCreated_TheTurnIntoTextIsInconclusive()
     {
-        var (runner, journal, _) = Create(request => request.Step == "11.a" ? Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""") : ScenarioRunnerTests.Conforming(request));
+        var (runner, journal, _) = Create(request =>
+            request.Step == "11.a"
+                ? Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""")
+                : ScenarioRunnerTests.Conforming(request)
+        );
 
         await runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings(["11"]), TestContext.Current.CancellationToken);
 
@@ -184,7 +210,11 @@ public sealed class RawBodyAndOptionalCaptureTests
         var (runner, journal, _) = Create(request => request.Step == step ? reply : ScenarioRunnerTests.Conforming(request));
 
         // The whole number is selected: 11.c needs the voice channel that 11.a creates.
-        await runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings([Number(step)]), TestContext.Current.CancellationToken);
+        await runner.RunAsync(
+            ScenarioPlans.Build(new Ur004PatchChannel()),
+            Settings([Number(step)]),
+            TestContext.Current.CancellationToken
+        );
 
         return journal.Of("expectation").Single(e => e["step"]!.GetValue<string>() == step);
     }
@@ -226,19 +256,39 @@ public sealed class RawBodyAndOptionalCaptureTests
     public async Task Ur004_Step7a_TheValueOutsideTheEnumeration_IsEnumTypeCoerce_AndTheFormerAnswersAreNamedAlternatives()
     {
         await AssertMatchAsync("7.a", Form("type", "ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value."));
-        await AssertNamedAlternativeAsync("7.a", Form("type", "BASE_TYPE_CHOICES", "Value must be one of (0, 2, 4, 5, 13, 14, 15)."), "the list of the spec (the fake before PAR-ERR-03G)");
-        await AssertNamedAlternativeAsync("7.a", Form("type", "BASE_TYPE_CHOICES", "Value must be one of (0,)."), "the list of what this channel may be");
-        await AssertNamedAlternativeAsync("7.a", Form("type", "BASE_TYPE_CHOICES", "Value must be one of (0, 5)."), "the list of what this channel may be, with NEWS");
+        await AssertNamedAlternativeAsync(
+            "7.a",
+            Form("type", "BASE_TYPE_CHOICES", "Value must be one of (0, 2, 4, 5, 13, 14, 15)."),
+            "the list of the spec (the fake before PAR-ERR-03G)"
+        );
+        await AssertNamedAlternativeAsync(
+            "7.a",
+            Form("type", "BASE_TYPE_CHOICES", "Value must be one of (0,)."),
+            "the list of what this channel may be"
+        );
+        await AssertNamedAlternativeAsync(
+            "7.a",
+            Form("type", "BASE_TYPE_CHOICES", "Value must be one of (0, 5)."),
+            "the list of what this channel may be, with NEWS"
+        );
     }
 
     [Fact]
     public async Task Ur004_Step7b_TheTypeAloneIsTheExpectedAnswer_TheFormAndTheTypeGatheredIsANamedAlternative()
     {
         const string coerce = "Value \"99\" is not a valid enum value.";
-        (string Code, string Message)[] name = [("BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."), ("CHANNEL_NAME_INVALID", "Channel name cannot be \"\"")];
+        (string Code, string Message)[] name =
+        [
+            ("BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."),
+            ("CHANNEL_NAME_INVALID", "Channel name cannot be \"\""),
+        ];
 
         await AssertMatchAsync("7.b", Form("type", "ENUM_TYPE_COERCE", coerce));
-        await AssertNamedAlternativeAsync("7.b", Replies.FormErrors(("name", name), ("type", [("ENUM_TYPE_COERCE", coerce)])), "name and type gathered");
+        await AssertNamedAlternativeAsync(
+            "7.b",
+            Replies.FormErrors(("name", name), ("type", [("ENUM_TYPE_COERCE", coerce)])),
+            "name and type gathered"
+        );
         await AssertNamedAlternativeAsync("7.b", Replies.FormErrors(("name", [name[0]])), "type judged after the form");
     }
 
@@ -246,7 +296,11 @@ public sealed class RawBodyAndOptionalCaptureTests
     public async Task Ur004_Step11b_TheChangeInvalidIsTheExpectedAnswer_TheListOfTheChannelIsANamedAlternative()
     {
         await AssertMatchAsync("11.b", Form("type", "CHANNEL_TYPE_CHANGE_INVALID", "This channel's type cannot be changed"));
-        await AssertNamedAlternativeAsync("11.b", Form("type", "BASE_TYPE_CHOICES", "Value must be one of (2,)."), "the list of what this channel may be (the fake before PAR-ERR-03G)");
+        await AssertNamedAlternativeAsync(
+            "11.b",
+            Form("type", "BASE_TYPE_CHOICES", "Value must be one of (2,)."),
+            "the list of what this channel may be (the fake before PAR-ERR-03G)"
+        );
     }
 
     [Fact]
@@ -256,7 +310,8 @@ public sealed class RawBodyAndOptionalCaptureTests
         await AssertNamedAlternativeAsync(
             "12.b",
             Form("type", "BASE_TYPE_CHOICES", "Value must be one of (0, 2, 4, 5, 13, 15, 16)."),
-            "the list of the types the fake creates (the fake before PAR-ERR-03G)");
+            "the list of the types the fake creates (the fake before PAR-ERR-03G)"
+        );
     }
 
     [Fact]
@@ -266,7 +321,8 @@ public sealed class RawBodyAndOptionalCaptureTests
         await AssertNamedAlternativeAsync(
             "10",
             Form("with_counts", "BOOLEAN_TYPE_COERCE", "Value \"maybe\" is not boolean."),
-            "a coercion message (the fake before PAR-ERR-03F)");
+            "a coercion message (the fake before PAR-ERR-03F)"
+        );
     }
 
     [Theory]
@@ -303,7 +359,11 @@ public sealed class RawBodyAndOptionalCaptureTests
     {
         var (runner, _, transport) = Create(ScenarioRunnerTests.Conforming);
 
-        await runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings([Number(step)]), TestContext.Current.CancellationToken);
+        await runner.RunAsync(
+            ScenarioPlans.Build(new Ur004PatchChannel()),
+            Settings([Number(step)]),
+            TestContext.Current.CancellationToken
+        );
 
         Assert.Equal(body, Assert.Single(transport.Requests, r => r.Step == step).Body);
     }
@@ -313,11 +373,16 @@ public sealed class RawBodyAndOptionalCaptureTests
     {
         const string coerce = "Value \"x\" is not int.";
 
-        await AssertNamedAlternativeAsync("6.j", Replies.FormErrors(("rate_limit_per_user", [("NUMBER_TYPE_COERCE", coerce)])), "the conversion error cuts the validation");
+        await AssertNamedAlternativeAsync(
+            "6.j",
+            Replies.FormErrors(("rate_limit_per_user", [("NUMBER_TYPE_COERCE", coerce)])),
+            "the conversion error cuts the validation"
+        );
         await AssertNamedAlternativeAsync(
             "6.j",
             Replies.FormErrors(("name", [("BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length.")])),
-            "only the constraints are judged");
+            "only the constraints are judged"
+        );
     }
 
     [Theory]
@@ -326,7 +391,12 @@ public sealed class RawBodyAndOptionalCaptureTests
     [InlineData("7.e", "ENUM_TYPE_COERCE", "Value \"11\" is not a valid enum value.", "type 11 is outside the enumeration")]
     [InlineData("7.f", "BASE_TYPE_CHOICES", "Value must be one of (0,).", "type 21 is in the enumeration")]
     [InlineData("7.g", "BASE_TYPE_CHOICES", "Value must be one of (0,).", "type 6 is in the enumeration")]
-    public async Task Ur004_TheTypesOfTheErratum_TheOtherReadingOfTheEnumerationIsANamedAlternative(string step, string code, string message, string label)
+    public async Task Ur004_TheTypesOfTheErratum_TheOtherReadingOfTheEnumerationIsANamedAlternative(
+        string step,
+        string code,
+        string message,
+        string label
+    )
     {
         await AssertNamedAlternativeAsync(step, Form("type", code, message), label);
     }
@@ -351,30 +421,59 @@ public sealed class RawBodyAndOptionalCaptureTests
     [Fact]
     public async Task Ur004_Step11_TheQuestionsOnTheVoiceChannel_OtherReadingsAreNamedAlternatives()
     {
-        (string Code, string Message)[] name = [("BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."), ("CHANNEL_NAME_INVALID", "Channel name cannot be \"\"")];
+        (string Code, string Message)[] name =
+        [
+            ("BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."),
+            ("CHANNEL_NAME_INVALID", "Channel name cannot be \"\""),
+        ];
         const string changeInvalid = "This channel's type cannot be changed";
 
         await AssertNamedAlternativeAsync(
             "11.c",
             Replies.FormErrors(("name", [name[0]]), ("type", [("CHANNEL_TYPE_CHANGE_INVALID", changeInvalid)])),
-            "type refused with the form");
+            "type refused with the form"
+        );
         await AssertNamedAlternativeAsync("11.c", Form("type", "CHANNEL_TYPE_CHANGE_INVALID", changeInvalid), "type refused alone");
-        await AssertNamedAlternativeAsync("11.d", Form("type", "CHANNEL_TYPE_CHANGE_INVALID", changeInvalid), "even its own type is refused");
-        await AssertNamedAlternativeAsync("11.e", Form("type", "BASE_TYPE_CHOICES", "Value must be one of (2,)."), "the list of what this channel may be");
-        await AssertNamedAlternativeAsync("11.f", Form("video_quality_mode", "ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value."), "an enumeration like type");
+        await AssertNamedAlternativeAsync(
+            "11.d",
+            Form("type", "CHANNEL_TYPE_CHANGE_INVALID", changeInvalid),
+            "even its own type is refused"
+        );
+        await AssertNamedAlternativeAsync(
+            "11.e",
+            Form("type", "BASE_TYPE_CHOICES", "Value must be one of (2,)."),
+            "the list of what this channel may be"
+        );
+        await AssertNamedAlternativeAsync(
+            "11.f",
+            Form("video_quality_mode", "ENUM_TYPE_COERCE", "Value \"99\" is not a valid enum value."),
+            "an enumeration like type"
+        );
     }
 
     [Fact]
     public async Task Ur004_Step12_TheOrderOfTheCreationErrors_OtherReadingsAreNamedAlternatives()
     {
-        (string Code, string Message)[] name = [("BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."), ("CHANNEL_NAME_INVALID", "Channel name cannot be \"\"")];
+        (string Code, string Message)[] name =
+        [
+            ("BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."),
+            ("CHANNEL_NAME_INVALID", "Channel name cannot be \"\""),
+        ];
         const string coerce = "Value \"99\" is not a valid enum value.";
         var cannotExecute = Replies.Json(400, """{"code":50024,"message":"Cannot execute action on this channel type"}""");
 
         await AssertNamedAlternativeAsync("12.d", cannotExecute, "the channel cannot be created");
-        await AssertNamedAlternativeAsync("12.e", Replies.FormErrors(("name", name), ("type", [("ENUM_TYPE_COERCE", coerce)])), "name and type gathered");
+        await AssertNamedAlternativeAsync(
+            "12.e",
+            Replies.FormErrors(("name", name), ("type", [("ENUM_TYPE_COERCE", coerce)])),
+            "name and type gathered"
+        );
         await AssertNamedAlternativeAsync("12.f", cannotExecute, "the type is refused before the form");
-        await AssertNamedAlternativeAsync("12.g", Form("type", "ENUM_TYPE_COERCE", "Value \"1\" is not a valid enum value."), "type 1 is outside the enumeration");
+        await AssertNamedAlternativeAsync(
+            "12.g",
+            Form("type", "ENUM_TYPE_COERCE", "Value \"1\" is not a valid enum value."),
+            "type 1 is outside the enumeration"
+        );
     }
 
     [Fact]
@@ -397,12 +496,21 @@ public sealed class RawBodyAndOptionalCaptureTests
     [Fact]
     public async Task Ur004_Step5_ATypeErrorGatheredWithTheForm_IsANamedAlternative_NotAMatch()
     {
-        var (runner, journal, _) = Create(request => request.Step == "5"
-            ? Replies.FormErrors(
-                ("name", [("BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."), ("CHANNEL_NAME_INVALID", "Channel name cannot be \"\"")]),
-                ("rate_limit_per_user", [("NUMBER_TYPE_MIN", "m")]),
-                ("type", [("BASE_TYPE_CHOICES", "Value must be one of (0, 5).")]))
-            : ScenarioRunnerTests.Conforming(request));
+        var (runner, journal, _) = Create(request =>
+            request.Step == "5"
+                ? Replies.FormErrors(
+                    (
+                        "name",
+                        [
+                            ("BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."),
+                            ("CHANNEL_NAME_INVALID", "Channel name cannot be \"\""),
+                        ]
+                    ),
+                    ("rate_limit_per_user", [("NUMBER_TYPE_MIN", "m")]),
+                    ("type", [("BASE_TYPE_CHOICES", "Value must be one of (0, 5).")])
+                )
+                : ScenarioRunnerTests.Conforming(request)
+        );
 
         await runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings(["5"]), TestContext.Current.CancellationToken);
 
@@ -414,9 +522,9 @@ public sealed class RawBodyAndOptionalCaptureTests
     [Fact]
     public async Task Ur004_Step12_ACreationThatSucceeds_IsDeletedAtTheEnd_AndTheRefusalsLeaveNothing()
     {
-        var (okRunner, _, okTransport) = Create(request => request.Step == "12.b"
-            ? Replies.Json(201, $$"""{"id":"{{Ids.Dm}}","type":14}""")
-            : ScenarioRunnerTests.Conforming(request));
+        var (okRunner, _, okTransport) = Create(request =>
+            request.Step == "12.b" ? Replies.Json(201, $$"""{"id":"{{Ids.Dm}}","type":14}""") : ScenarioRunnerTests.Conforming(request)
+        );
         var (refusedRunner, _, refusedTransport) = Create(ScenarioRunnerTests.Conforming);
         var plan = ScenarioPlans.Build(new Ur004PatchChannel());
 
@@ -424,7 +532,10 @@ public sealed class RawBodyAndOptionalCaptureTests
         await refusedRunner.RunAsync(plan, Settings(["12"]), TestContext.Current.CancellationToken);
 
         Assert.Contains(okTransport.Requests, r => r.Method == HttpMethod.Delete && r.Path == $"/channels/{Ids.Dm}");
-        Assert.Equal([$"/channels/{Ids.TempChannel}"], refusedTransport.Requests.Where(r => r.Method == HttpMethod.Delete).Select(r => r.Path));
+        Assert.Equal(
+            [$"/channels/{Ids.TempChannel}"],
+            refusedTransport.Requests.Where(r => r.Method == HttpMethod.Delete).Select(r => r.Path)
+        );
     }
 
     [Theory]
@@ -434,14 +545,17 @@ public sealed class RawBodyAndOptionalCaptureTests
     [InlineData("12.g")]
     public async Task Ur004_Step12_AnUnexpected201OfTheCreationSteps_IsDeletedAtTheEnd(string step)
     {
-        var (runner, journal, transport) = Create(request => request.Step == step
-            ? Replies.Json(201, $$"""{"id":"{{Ids.Dm}}","type":0}""")
-            : ScenarioRunnerTests.Conforming(request));
+        var (runner, journal, transport) = Create(request =>
+            request.Step == step ? Replies.Json(201, $$"""{"id":"{{Ids.Dm}}","type":0}""") : ScenarioRunnerTests.Conforming(request)
+        );
 
         await runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), Settings(["12"]), TestContext.Current.CancellationToken);
 
         // The created channel is deleted, then the temporary channel; the other creations were refused and leave nothing.
-        Assert.Equal([$"/channels/{Ids.Dm}", $"/channels/{Ids.TempChannel}"], transport.Requests.Where(r => r.Method == HttpMethod.Delete).Select(r => r.Path));
+        Assert.Equal(
+            [$"/channels/{Ids.Dm}", $"/channels/{Ids.TempChannel}"],
+            transport.Requests.Where(r => r.Method == HttpMethod.Delete).Select(r => r.Path)
+        );
         var expectation = journal.Of("expectation").Single(e => e["step"]!.GetValue<string>() == step);
         Assert.Equal("mismatch", expectation["verdict"]!.GetValue<string>());
         Assert.Equal("deleted", journal.Of("cleanup").First()["outcome"]!.GetValue<string>());

@@ -553,8 +553,8 @@ internal sealed class InteractionOptionValue
 internal sealed class InteractionOptionValueConverter : JsonConverter<InteractionOptionValue>
 {
     /// <inheritdoc />
-    public override InteractionOptionValue Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        => throw new NotSupportedException("The fake only writes interaction option values.");
+    public override InteractionOptionValue Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        throw new NotSupportedException("The fake only writes interaction option values.");
 
     /// <inheritdoc />
     public override void Write(Utf8JsonWriter writer, InteractionOptionValue value, JsonSerializerOptions options)

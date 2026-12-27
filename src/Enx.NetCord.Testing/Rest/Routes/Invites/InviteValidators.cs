@@ -74,16 +74,19 @@ internal static class InviteValidators
             }
 
             return errors.IsEmpty
-                ? RestValidation.Valid(new CreateInviteInput(
-                    channelId,
-                    request.Caller.UserId,
-                    maxAge ?? FakeDiscordState.DefaultInviteMaxAge,
-                    maxUses ?? 0,
-                    temporary ?? false,
-                    unique ?? false,
-                    targetType,
-                    targetUserId,
-                    targetApplicationId))
+                ? RestValidation.Valid(
+                    new CreateInviteInput(
+                        channelId,
+                        request.Caller.UserId,
+                        maxAge ?? FakeDiscordState.DefaultInviteMaxAge,
+                        maxUses ?? 0,
+                        temporary ?? false,
+                        unique ?? false,
+                        targetType,
+                        targetUserId,
+                        targetApplicationId
+                    )
+                )
                 : DiscordError.InvalidFormBody(errors);
         }
     }
@@ -113,10 +116,10 @@ internal static class InviteValidators
     public static RestValidation ValidateDeleteInvite(FakeRestRequest request) => RestValidation.Valid(request.RouteParameters["code"]);
 
     // A nullable snowflake of the body: absent and null are both "not sent".
-    private static ulong? ReadOptionalSnowflake(JsonElement root, string name, FormErrors errors)
-        => root.TryGetProperty(name, out var element)
-           && element.ValueKind != JsonValueKind.Null
-           && FormValidation.TryReadSnowflake(element, name, errors, out var id)
+    private static ulong? ReadOptionalSnowflake(JsonElement root, string name, FormErrors errors) =>
+        root.TryGetProperty(name, out var element)
+        && element.ValueKind != JsonValueKind.Null
+        && FormValidation.TryReadSnowflake(element, name, errors, out var id)
             ? id
             : null;
 

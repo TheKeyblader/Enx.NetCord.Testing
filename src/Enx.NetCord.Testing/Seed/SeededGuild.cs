@@ -39,8 +39,8 @@ public sealed class SeededGuild
     /// <exception cref="ArgumentException">An option has no object for a category (a topic, nsfw or a slowmode).</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild no longer exists, it already has 500 channels, or the ID was already assigned in this fake.</exception>
-    public SeededCategory Category(string name, ulong? id = null, SeededChannelOptions? options = null)
-        => new(_fake, Id, Create(ChannelKind.GuildCategory, name, id, options).Id);
+    public SeededCategory Category(string name, ulong? id = null, SeededChannelOptions? options = null) =>
+        new(_fake, Id, Create(ChannelKind.GuildCategory, name, id, options).Id);
 
     /// <summary>Creates a guild text channel outside any category and returns its handle.</summary>
     /// <param name="name">The channel name.</param>
@@ -51,8 +51,8 @@ public sealed class SeededGuild
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero, <paramref name="name"/> is not 1-100 characters long, or an option is out of Discord's bounds.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild no longer exists, it already has 500 channels, or the ID was already assigned in this fake.</exception>
-    public SeededTextChannel TextChannel(string name, ulong? id = null, SeededChannelOptions? options = null)
-        => new(_fake, Create(ChannelKind.GuildText, name, id, options).Id);
+    public SeededTextChannel TextChannel(string name, ulong? id = null, SeededChannelOptions? options = null) =>
+        new(_fake, Create(ChannelKind.GuildText, name, id, options).Id);
 
     /// <summary>Creates an announcement channel outside any category and returns its handle.</summary>
     /// <remarks>
@@ -69,8 +69,8 @@ public sealed class SeededGuild
     /// <exception cref="ArgumentException">An option has no object for an announcement channel.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild no longer exists, it already has 500 channels, or the ID was already assigned in this fake.</exception>
-    public SeededTextChannel AnnouncementChannel(string name, ulong? id = null, SeededChannelOptions? options = null)
-        => new(_fake, Create(ChannelKind.GuildAnnouncement, name, id, options).Id);
+    public SeededTextChannel AnnouncementChannel(string name, ulong? id = null, SeededChannelOptions? options = null) =>
+        new(_fake, Create(ChannelKind.GuildAnnouncement, name, id, options).Id);
 
     /// <summary>Creates a voice channel outside any category and returns its handle.</summary>
     /// <remarks>A voice channel has no topic: a non-null <see cref="SeededChannelOptions.Topic"/> throws <see cref="ArgumentException"/>.</remarks>
@@ -83,8 +83,8 @@ public sealed class SeededGuild
     /// <exception cref="ArgumentException">An option has no object for a voice channel.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild no longer exists, it already has 500 channels, or the ID was already assigned in this fake.</exception>
-    public SeededVoiceChannel VoiceChannel(string name, ulong? id = null, SeededChannelOptions? options = null)
-        => new(_fake, Create(ChannelKind.GuildVoice, name, id, options).Id);
+    public SeededVoiceChannel VoiceChannel(string name, ulong? id = null, SeededChannelOptions? options = null) =>
+        new(_fake, Create(ChannelKind.GuildVoice, name, id, options).Id);
 
     /// <summary>Creates a stage channel outside any category and returns its handle.</summary>
     /// <remarks>The fake does not check the guild's features: any guild accepts a stage channel (ADR 0013, § 5).</remarks>
@@ -97,8 +97,8 @@ public sealed class SeededGuild
     /// <exception cref="ArgumentException">An option has no object for a stage channel.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild no longer exists, it already has 500 channels, or the ID was already assigned in this fake.</exception>
-    public SeededVoiceChannel StageChannel(string name, ulong? id = null, SeededChannelOptions? options = null)
-        => new(_fake, Create(ChannelKind.GuildStageVoice, name, id, options).Id);
+    public SeededVoiceChannel StageChannel(string name, ulong? id = null, SeededChannelOptions? options = null) =>
+        new(_fake, Create(ChannelKind.GuildStageVoice, name, id, options).Id);
 
     /// <summary>Creates a forum channel outside any category and returns its handle.</summary>
     /// <remarks>A forum topic (its guidelines) is at most 4096 characters long.</remarks>
@@ -110,11 +110,11 @@ public sealed class SeededGuild
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="id"/> is zero, <paramref name="name"/> is not 1-100 characters long, or an option is out of Discord's bounds.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild no longer exists, it already has 500 channels, or the ID was already assigned in this fake.</exception>
-    public SeededForumChannel ForumChannel(string name, ulong? id = null, SeededChannelOptions? options = null)
-        => new(_fake, Create(ChannelKind.GuildForum, name, id, options).Id);
+    public SeededForumChannel ForumChannel(string name, ulong? id = null, SeededChannelOptions? options = null) =>
+        new(_fake, Create(ChannelKind.GuildForum, name, id, options).Id);
 
-    private ChannelSnapshot Create(ChannelKind kind, string name, ulong? id, SeededChannelOptions? options)
-        => SeedChannels.Create(_fake, Id, null, kind, name, id, options);
+    private ChannelSnapshot Create(ChannelKind kind, string name, ulong? id, SeededChannelOptions? options) =>
+        SeedChannels.Create(_fake, Id, null, kind, name, id, options);
 
     /// <summary>Creates a guild role and returns the role ID.</summary>
     /// <param name="name">The role name.</param>
@@ -151,8 +151,8 @@ public sealed class SeededGuild
     /// The guild no longer exists, a role is not a role of the guild, a timed out member would have the <c>ADMINISTRATOR</c>
     /// permission, or the ID was already assigned in this fake. Nothing is created.
     /// </exception>
-    public ulong Member(string username, ulong? id = null, SeededMemberOptions? options = null)
-        => SeedGuard.CreateUserAndMember(_fake, Id, username, id, options);
+    public ulong Member(string username, ulong? id = null, SeededMemberOptions? options = null) =>
+        SeedGuard.CreateUserAndMember(_fake, Id, username, id, options);
 
     /// <summary>Adds an existing user to the guild and returns the same user ID.</summary>
     /// <remarks>
@@ -171,8 +171,7 @@ public sealed class SeededGuild
     /// The guild or the user does not exist in this fake, the user is already a member or is banned, a role is not a role of the
     /// guild, or a timed out member would have the <c>ADMINISTRATOR</c> permission. Nothing is written.
     /// </exception>
-    public ulong Member(ulong userId, SeededMemberOptions? options = null)
-        => SeedGuard.AddMember(_fake, Id, userId, options);
+    public ulong Member(ulong userId, SeededMemberOptions? options = null) => SeedGuard.AddMember(_fake, Id, userId, options);
 
     /// <summary>Replaces the roles of a member; an empty list removes them all. What a moderator other than the bot does.</summary>
     /// <remarks>
@@ -187,8 +186,7 @@ public sealed class SeededGuild
     /// <exception cref="ArgumentException"><paramref name="roleIds"/> lists <see cref="Id"/> (<c>@everyone</c>).</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild, the user or a role does not exist, or the user is not a member. Nothing is written.</exception>
-    public void SetMemberRoles(ulong userId, IEnumerable<ulong> roleIds)
-        => SeedGuard.SetMemberRoles(_fake, Id, userId, roleIds);
+    public void SetMemberRoles(ulong userId, IEnumerable<ulong> roleIds) => SeedGuard.SetMemberRoles(_fake, Id, userId, roleIds);
 
     /// <summary>Sets the guild nickname of a member; <see langword="null"/> or empty removes it. What a moderator other than the bot does.</summary>
     /// <remarks>
@@ -201,8 +199,7 @@ public sealed class SeededGuild
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="nickname"/> is longer than 32 characters.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild or the user does not exist, or the user is not a member. Nothing is written.</exception>
-    public void SetMemberNickname(ulong userId, string? nickname)
-        => SeedGuard.SetMemberNickname(_fake, Id, userId, nickname);
+    public void SetMemberNickname(ulong userId, string? nickname) => SeedGuard.SetMemberNickname(_fake, Id, userId, nickname);
 
     /// <summary>Times a member out for a duration counted from the fake's clock; <see langword="null"/> lifts the timeout. What a moderator other than the bot does.</summary>
     /// <remarks>
@@ -218,8 +215,7 @@ public sealed class SeededGuild
     /// <exception cref="InvalidOperationException">
     /// The guild or the user does not exist, the user is not a member, or the member cannot be timed out. Nothing is written.
     /// </exception>
-    public void SetMemberTimeout(ulong userId, TimeSpan? duration)
-        => SeedGuard.SetMemberTimeout(_fake, Id, OwnerId, userId, duration);
+    public void SetMemberTimeout(ulong userId, TimeSpan? duration) => SeedGuard.SetMemberTimeout(_fake, Id, OwnerId, userId, duration);
 
     /// <summary>Mutes or unmutes a member for the whole guild, as a moderator other than the bot would.</summary>
     /// <remarks>
@@ -234,8 +230,7 @@ public sealed class SeededGuild
     /// <exception cref="InvalidOperationException">
     /// The guild or the user does not exist, the user is not a member, or is not in a voice channel of the guild. Nothing is written.
     /// </exception>
-    public void SetMemberMute(ulong userId, bool mute)
-        => SeedGuard.SetMemberMute(_fake, Id, userId, mute);
+    public void SetMemberMute(ulong userId, bool mute) => SeedGuard.SetMemberMute(_fake, Id, userId, mute);
 
     /// <summary>Deafens or undeafens a member for the whole guild, as a moderator other than the bot would.</summary>
     /// <remarks>
@@ -250,8 +245,7 @@ public sealed class SeededGuild
     /// <exception cref="InvalidOperationException">
     /// The guild or the user does not exist, the user is not a member, or is not in a voice channel of the guild. Nothing is written.
     /// </exception>
-    public void SetMemberDeaf(ulong userId, bool deaf)
-        => SeedGuard.SetMemberDeaf(_fake, Id, userId, deaf);
+    public void SetMemberDeaf(ulong userId, bool deaf) => SeedGuard.SetMemberDeaf(_fake, Id, userId, deaf);
 
     /// <summary>Bans a user from the guild, as a moderator other than the bot would, and returns the same user ID.</summary>
     /// <remarks>
@@ -321,6 +315,6 @@ public sealed class SeededGuild
     /// <exception cref="ArgumentException">More than 100 overwrites, a null or duplicate one, or an undefined type.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild, the command, or the role, user or channel of an overwrite does not exist. Nothing is written.</exception>
-    public void SetCommandPermissions(ulong commandId, IEnumerable<ApplicationCommandGuildPermissionProperties> permissions)
-        => SeedGuard.SetCommandPermissions(_fake, Id, commandId, permissions);
+    public void SetCommandPermissions(ulong commandId, IEnumerable<ApplicationCommandGuildPermissionProperties> permissions) =>
+        SeedGuard.SetCommandPermissions(_fake, Id, commandId, permissions);
 }

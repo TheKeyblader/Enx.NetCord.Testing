@@ -39,7 +39,8 @@ public sealed class GuildAccessTests
         Assert.Equal(member, state.FindMember(creation.Guild.Id, botId));
         Assert.Equal(
             new[] { botId, creation.Guild.OwnerId }.Order(),
-            state.ListGuildMembers(StateCaller.Fixture, creation.Guild.Id).Value.Select(m => m.UserId));
+            state.ListGuildMembers(StateCaller.Fixture, creation.Guild.Id).Value.Select(m => m.UserId)
+        );
     }
 
     [Fact]
@@ -204,7 +205,9 @@ public sealed class GuildAccessTests
         var guild = CreateGuild(state, "elsewhere", withBot: false).Guild;
 
         Assert.Single(state.ListGuildRoles(StateCaller.Fixture, guild.Id).Value);
-        Assert.True(state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "c")).IsSuccess);
+        Assert.True(
+            state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "c")).IsSuccess
+        );
         Assert.True(state.CreateRole(StateCaller.Fixture, new CreateRoleInput(guild.Id, "r")).IsSuccess);
         Assert.True(state.CreateUserAndMember(StateCaller.Fixture, guild.Id, new CreateUserInput("carol")).IsSuccess);
     }
@@ -218,7 +221,10 @@ public sealed class GuildAccessTests
         using var subscription = state.SubscribeGateway();
         var denied = new StateFailure(StateFailureKind.MissingAccess, guild.Id);
 
-        Assert.Equal(denied, state.CreateGuildChannel(StateCaller.Bot, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "c")).Failure);
+        Assert.Equal(
+            denied,
+            state.CreateGuildChannel(StateCaller.Bot, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "c")).Failure
+        );
         Assert.Equal(denied, state.CreateRole(StateCaller.Bot, new CreateRoleInput(guild.Id, "r")).Failure);
         Assert.Equal(denied, state.AddMember(StateCaller.Bot, new AddMemberInput(guild.Id, user.Id)).Failure);
         Assert.Equal(denied, state.CreateUserAndMember(StateCaller.Bot, guild.Id, new CreateUserInput("dave")).Failure);
@@ -240,8 +246,12 @@ public sealed class GuildAccessTests
     // ----- Installation of the application (amendment 04L) ------------------------------------
 
     // The guild's application commands are the one family that judges the installation, not the membership.
-    private static StateResult<ImmutableArray<CommandSnapshot>> Commands(FakeDiscordState state, StateCaller caller, ulong botId, ulong guildId)
-        => state.ListApplicationCommands(caller, botId, guildId);
+    private static StateResult<ImmutableArray<CommandSnapshot>> Commands(
+        FakeDiscordState state,
+        StateCaller caller,
+        ulong botId,
+        ulong guildId
+    ) => state.ListApplicationCommands(caller, botId, guildId);
 
     [Fact]
     [Parity("50001")]
@@ -253,7 +263,10 @@ public sealed class GuildAccessTests
         var home = CreateGuild(state, "home", withBot: true).Guild;
         Assert.True(state.InstallApplication(StateCaller.Fixture, installed.Id).Value);
 
-        Assert.Equal(new StateFailure(StateFailureKind.MissingAccess, notInstalled.Id), Commands(state, StateCaller.Bot, botId, notInstalled.Id).Failure);
+        Assert.Equal(
+            new StateFailure(StateFailureKind.MissingAccess, notInstalled.Id),
+            Commands(state, StateCaller.Bot, botId, notInstalled.Id).Failure
+        );
         Assert.True(Commands(state, StateCaller.Bot, botId, installed.Id).IsSuccess);
         Assert.True(Commands(state, StateCaller.Bot, botId, home.Id).IsSuccess);
         Assert.Equal(new StateFailure(StateFailureKind.UnknownGuild, 999), Commands(state, StateCaller.Bot, botId, 999).Failure);
@@ -274,12 +287,17 @@ public sealed class GuildAccessTests
     {
         var (state, _) = NewStateWithBot();
         var guild = CreateGuild(state, "installed", withBot: false).Guild;
-        var channel = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "general")).Value;
+        var channel = state
+            .CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "general"))
+            .Value;
         state.InstallApplication(StateCaller.Fixture, guild.Id);
 
         Assert.Equal(new StateFailure(StateFailureKind.UnknownGuild, guild.Id), state.GetGuild(StateCaller.Bot, guild.Id).Failure);
         Assert.Equal(new StateFailure(StateFailureKind.MissingAccess, guild.Id), state.ListGuildRoles(StateCaller.Bot, guild.Id).Failure);
-        Assert.Equal(new StateFailure(StateFailureKind.MissingAccess, guild.Id), state.ListGuildChannels(StateCaller.Bot, guild.Id).Failure);
+        Assert.Equal(
+            new StateFailure(StateFailureKind.MissingAccess, guild.Id),
+            state.ListGuildChannels(StateCaller.Bot, guild.Id).Failure
+        );
         Assert.Equal(new StateFailure(StateFailureKind.MissingAccess, channel.Id), state.GetChannel(StateCaller.Bot, channel.Id).Failure);
     }
 
@@ -290,7 +308,9 @@ public sealed class GuildAccessTests
     {
         var (state, _) = NewStateWithBot();
         var guild = CreateGuild(state, "elsewhere", withBot: false).Guild;
-        var channel = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "general")).Value;
+        var channel = state
+            .CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "general"))
+            .Value;
 
         Assert.Equal(new StateFailure(StateFailureKind.MissingAccess, channel.Id), state.GetChannel(StateCaller.Bot, channel.Id).Failure);
         Assert.Equal(new StateFailure(StateFailureKind.UnknownChannel, 999), state.GetChannel(StateCaller.Bot, 999).Failure);
@@ -302,7 +322,9 @@ public sealed class GuildAccessTests
     {
         var (state, _) = NewStateWithBot();
         var guild = CreateGuild(state, "home", withBot: true).Guild;
-        var channel = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "general")).Value;
+        var channel = state
+            .CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "general"))
+            .Value;
         var user = state.CreateUser(new CreateUserInput("alice"));
         var dm = state.GetOrCreateDmChannel(new CreateDmChannelInput(user.Id)).Value.Channel;
 
@@ -347,7 +369,9 @@ public sealed class GuildAccessTests
     {
         var (state, _) = NewStateWithBot();
         var guild = CreateGuild(state, "elsewhere", withBot: false).Guild;
-        var channel = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "general")).Value;
+        var channel = state
+            .CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "general"))
+            .Value;
         var alice = state.CreateUser(new CreateUserInput("alice"));
         var message = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, alice.Id, "hi")).Value;
         using var subscription = state.SubscribeGateway();
@@ -369,7 +393,9 @@ public sealed class GuildAccessTests
     {
         var (state, _) = NewStateWithBot();
         var guild = CreateGuild(state, "home", withBot: true).Guild;
-        var channel = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "general")).Value;
+        var channel = state
+            .CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "general"))
+            .Value;
         var alice = state.CreateUser(new CreateUserInput("alice"));
 
         var message = state.CreateMessage(StateCaller.Bot, new CreateMessageInput(channel.Id, alice.Id, "hi")).Value;
@@ -378,7 +404,8 @@ public sealed class GuildAccessTests
         Assert.Equal("yo", state.EditMessageContent(StateCaller.Bot, channel.Id, message.Id, "yo").Value.Content);
         Assert.Equal(
             new StateFailure(StateFailureKind.UnknownMessage, 12345),
-            state.DeleteMessage(StateCaller.Bot, channel.Id, 12345).Failure);
+            state.DeleteMessage(StateCaller.Bot, channel.Id, 12345).Failure
+        );
         Assert.Equal(message.Id, state.DeleteMessage(StateCaller.Bot, channel.Id, message.Id).Value.Id);
     }
 

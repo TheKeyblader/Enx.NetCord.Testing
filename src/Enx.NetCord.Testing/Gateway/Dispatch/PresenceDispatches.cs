@@ -19,11 +19,12 @@ internal static class PresenceDispatches
     /// <summary>Translates a changed presence, for one guild of the user.</summary>
     /// <param name="updated">The fact.</param>
     /// <returns>The dispatch.</returns>
-    public static GatewayDispatch UpdateOf(PresenceUpdated updated)
-        => new(
+    public static GatewayDispatch UpdateOf(PresenceUpdated updated) =>
+        new(
             PresenceUpdate,
             updated.GuildId,
-            GatewayFrames.Serialize(PayloadOf(updated.Presence, updated.GuildId), GatewayJsonContext.Default.PresencePayload));
+            GatewayFrames.Serialize(PayloadOf(updated.Presence, updated.GuildId), GatewayJsonContext.Default.PresencePayload)
+        );
 
     /// <summary>Projects a presence of <c>GUILD_CREATE</c> or <c>GUILD_MEMBERS_CHUNK</c>: the same object without <c>guild_id</c> (hypothesis, UR-150).</summary>
     /// <param name="presence">The presence.</param>
@@ -52,21 +53,23 @@ internal static class PresenceDispatches
         string? StatusOn(PresencePlatform platform) => presence is not null && presence.Platforms.Contains(platform) ? status : null;
     }
 
-    private static ActivityPayload ActivityOf(ActivityValue activity) => new()
-    {
-        Name = activity.Name,
-        Type = activity.Type,
-        CreatedAt = activity.CreatedAt.ToUnixTimeMilliseconds(),
-        State = activity.State,
-        Details = activity.Details,
-        Url = activity.Url,
-    };
+    private static ActivityPayload ActivityOf(ActivityValue activity) =>
+        new()
+        {
+            Name = activity.Name,
+            Type = activity.Type,
+            CreatedAt = activity.CreatedAt.ToUnixTimeMilliseconds(),
+            State = activity.State,
+            Details = activity.Details,
+            Url = activity.Url,
+        };
 
-    private static string NameOf(PresenceStatus status) => status switch
-    {
-        PresenceStatus.Online => "online",
-        PresenceStatus.Idle => "idle",
-        PresenceStatus.DoNotDisturb => "dnd",
-        _ => throw new UnreachableException($"The status {status} is not modeled."),
-    };
+    private static string NameOf(PresenceStatus status) =>
+        status switch
+        {
+            PresenceStatus.Online => "online",
+            PresenceStatus.Idle => "idle",
+            PresenceStatus.DoNotDisturb => "dnd",
+            _ => throw new UnreachableException($"The status {status} is not modeled."),
+        };
 }

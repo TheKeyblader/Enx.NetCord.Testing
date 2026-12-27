@@ -10,8 +10,8 @@ namespace Enx.NetCord.Testing.Tests.Rest.Messages;
 /// <summary>The size limits of an upload (M1-REST-03D): 20 MiB per file and 25 MiB per request, refused with <c>413</c> <c>40005</c> (status, message and order are hypotheses, UR-106).</summary>
 public sealed class UploadLimitTests
 {
-    private static MessageProperties Upload(params int[] sizes)
-        => new()
+    private static MessageProperties Upload(params int[] sizes) =>
+        new()
         {
             Content = "files",
             Attachments = [.. sizes.Select((size, index) => new AttachmentProperties($"f{index}.bin", new MemoryStream(new byte[size])))],
@@ -40,8 +40,9 @@ public sealed class UploadLimitTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(general.Id, Upload(MessageFormReaders.MaxFileSize + 1), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(general.Id, Upload(MessageFormReaders.MaxFileSize + 1), cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.RequestEntityTooLarge, 40005);
         Assert.Equal("Request entity too large. Try sending something smaller in size", exception.Error!.Message);
@@ -60,8 +61,9 @@ public sealed class UploadLimitTests
         using var rest = discord.CreateRestClient();
         const int Half = (MessageFormReaders.MaxRequestSize / 2) + 1024;
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(general.Id, Upload(Half, Half), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(general.Id, Upload(Half, Half), cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.RequestEntityTooLarge, 40005);
         Assert.Empty(discord.State.ListMessages(StateCaller.Fixture, general.Id, 10).Value);
@@ -76,8 +78,9 @@ public sealed class UploadLimitTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(1UL, Upload(MessageFormReaders.MaxFileSize + 1), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(1UL, Upload(MessageFormReaders.MaxFileSize + 1), cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.NotFound, 10003);
     }
@@ -92,15 +95,18 @@ public sealed class UploadLimitTests
         using var rest = discord.CreateRestClient();
         var sent = await rest.SendMessageAsync(general.Id, "v1", cancellationToken: Ct);
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.ModifyMessageAsync(
-            general.Id,
-            sent.Id,
-            o =>
-            {
-                o.Content = "v2";
-                o.Attachments = [new AttachmentProperties("big.bin", new MemoryStream(new byte[MessageFormReaders.MaxFileSize + 1]))];
-            },
-            cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyMessageAsync(
+                general.Id,
+                sent.Id,
+                o =>
+                {
+                    o.Content = "v2";
+                    o.Attachments = [new AttachmentProperties("big.bin", new MemoryStream(new byte[MessageFormReaders.MaxFileSize + 1]))];
+                },
+                cancellationToken: Ct
+            )
+        );
 
         AssertError(exception, HttpStatusCode.RequestEntityTooLarge, 40005);
         Assert.Equal("v1", (await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct)).Content);

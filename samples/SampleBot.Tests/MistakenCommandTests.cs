@@ -22,8 +22,9 @@ public sealed class MistakenCommandTests
         var (discord, bot) = (harness.Discord, harness.Bot);
 
         // "pign" is a typo for "ping": no such command is registered, and the exception lists the ones that are.
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("pign", harness.Alice, harness.General), Ct));
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            bot.ExecuteAsync(discord.Interactions.SlashCommand("pign", harness.Alice, harness.General), Ct)
+        );
 
         Assert.Contains("slash command '/pign'", exception.Message, StringComparison.Ordinal);
         Assert.Contains("slash command '/ping'", exception.Message, StringComparison.Ordinal);
@@ -39,8 +40,9 @@ public sealed class MistakenCommandTests
         var (discord, bot) = (harness.Discord, harness.Bot);
 
         // "/greet" requires its "user" option: Discord does not let a member submit the command without it.
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("greet", harness.Alice, harness.General), Ct));
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            bot.ExecuteAsync(discord.Interactions.SlashCommand("greet", harness.Alice, harness.General), Ct)
+        );
 
         Assert.Contains("requires 'user' (a USER, required)", exception.Message, StringComparison.Ordinal);
     }

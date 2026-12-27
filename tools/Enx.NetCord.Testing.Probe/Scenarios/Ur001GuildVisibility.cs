@@ -29,107 +29,145 @@ internal sealed class Ur001GuildVisibility : IProbeScenario
         var app = scenario.Application;
         var unknown = scenario.Unknown;
 
-        scenario.Costs(Cost.Destructive("if the bot is a member of $G2 (it must not be: `doctor` checks it, `run` does not), 1.b renames $G2 to \"x\" without restoring the name and step 5 makes the bot leave $G2; the other steps write nothing"));
-        scenario.Deviation("1 and 8: the preview of step 8 is the request of 1.c (GET /guilds/$G2/preview): one request answers both; the alternative \"preview of a guild that is public\" is the question of 8");
+        scenario.Costs(
+            Cost.Destructive(
+                "if the bot is a member of $G2 (it must not be: `doctor` checks it, `run` does not), 1.b renames $G2 to \"x\" without restoring the name and step 5 makes the bot leave $G2; the other steps write nothing"
+            )
+        );
+        scenario.Deviation(
+            "1 and 8: the preview of step 8 is the request of 1.c (GET /guilds/$G2/preview): one request answers both; the alternative \"preview of a guild that is public\" is the question of 8"
+        );
         scenario.Deviation("2.b: $APP is the application ID, which is the ID of the bot user");
         scenario.Deviation("6: answered by UR-004 step 3.b (403 50001, observed 2026-12-03): not repeated here");
-        scenario.Deviation("9: the form is wrong on purpose and nothing is created or changed, whatever Discord answers: the name is empty and the guild 1 does not exist");
+        scenario.Deviation(
+            "9: the form is wrong on purpose and nothing is created or changed, whatever Discord answers: the name is empty and the guild 1 does not exist"
+        );
 
         // Step 1: the guild itself.
-        scenario.Step("1.a", "GET the guild the bot is not a member of")
+        scenario
+            .Step("1.a", "GET the guild the bot is not a member of")
             .Rest(HttpMethod.Get, $"/guilds/{g2}")
-            .Expect(Expect.Status(404).Code(10004)
-                .Or("access refused like a sub-resource", Expect.Status(403).Code(50001))
-                .Or("the guild is served", Expect.Status(200)));
+            .Expect(
+                Expect
+                    .Status(404)
+                    .Code(10004)
+                    .Or("access refused like a sub-resource", Expect.Status(403).Code(50001))
+                    .Or("the guild is served", Expect.Status(200))
+            );
 
-        scenario.Step("1.b", "PATCH the name of the guild the bot is not a member of")
+        scenario
+            .Step("1.b", "PATCH the name of the guild the bot is not a member of")
             .Rest(HttpMethod.Patch, $"/guilds/{g2}")
             .Json($$"""{"name": "x"}""")
-            .Expect(Expect.Status(404).Code(10004)
-                .Or("access refused like a sub-resource", Expect.Status(403).Code(50001)));
+            .Expect(Expect.Status(404).Code(10004).Or("access refused like a sub-resource", Expect.Status(403).Code(50001)));
 
-        scenario.Step("1.c", "GET the preview of the guild (and 8: a public guild)")
+        scenario
+            .Step("1.c", "GET the preview of the guild (and 8: a public guild)")
             .Rest(HttpMethod.Get, $"/guilds/{g2}/preview")
-            .Expect(Expect.Status(404).Code(10004)
-                .Or("access refused like a sub-resource", Expect.Status(403).Code(50001))
-                .Or("the preview of a guild that is public (discovery)", Expect.Status(200).WithBody("id", Json.Is(g2))));
+            .Expect(
+                Expect
+                    .Status(404)
+                    .Code(10004)
+                    .Or("access refused like a sub-resource", Expect.Status(403).Code(50001))
+                    .Or("the preview of a guild that is public (discovery)", Expect.Status(200).WithBody("id", Json.Is(g2)))
+            );
 
-        scenario.Step("1.d", "GET a guild that does not exist")
+        scenario
+            .Step("1.d", "GET a guild that does not exist")
             .Rest(HttpMethod.Get, $"/guilds/{unknown}")
             .Expect(Expect.Status(404).Code(10004));
 
         // Step 2: the sub-resources of the guild.
-        scenario.Step("2.a", "GET the channels of the guild")
+        scenario
+            .Step("2.a", "GET the channels of the guild")
             .Rest(HttpMethod.Get, $"/guilds/{g2}/channels")
-            .Expect(Expect.Status(403).Code(50001)
-                .Or("the guild is hidden", Expect.Status(404).Code(10004)));
+            .Expect(Expect.Status(403).Code(50001).Or("the guild is hidden", Expect.Status(404).Code(10004)));
 
-        scenario.Step("2.b", "GET the member that is the application")
+        scenario
+            .Step("2.b", "GET the member that is the application")
             .Rest(HttpMethod.Get, $"/guilds/{g2}/members/{app}")
-            .Expect(Expect.Status(403).Code(50001)
-                .Or("the guild is hidden", Expect.Status(404).Code(10004)));
+            .Expect(Expect.Status(403).Code(50001).Or("the guild is hidden", Expect.Status(404).Code(10004)));
 
-        scenario.Step("2.c", "GET the roles of the guild")
+        scenario
+            .Step("2.c", "GET the roles of the guild")
             .Rest(HttpMethod.Get, $"/guilds/{g2}/roles")
-            .Expect(Expect.Status(403).Code(50001)
-                .Or("the guild is hidden", Expect.Status(404).Code(10004)));
+            .Expect(Expect.Status(403).Code(50001).Or("the guild is hidden", Expect.Status(404).Code(10004)));
 
         // Step 3: a channel of that guild.
-        scenario.Step("3.a", "GET a channel of the guild")
+        scenario
+            .Step("3.a", "GET a channel of the guild")
             .Rest(HttpMethod.Get, $"/channels/{ch2}")
-            .Expect(Expect.Status(403).Code(50001)
-                .Or("the channel is hidden", Expect.Status(404).Code(10003)));
+            .Expect(Expect.Status(403).Code(50001).Or("the channel is hidden", Expect.Status(404).Code(10003)));
 
-        scenario.Step("3.b", "GET the messages of a channel of the guild")
+        scenario
+            .Step("3.b", "GET the messages of a channel of the guild")
             .Rest(HttpMethod.Get, $"/channels/{ch2}/messages")
-            .Expect(Expect.Status(403).Code(50001)
-                .Or("the channel is hidden", Expect.Status(404).Code(10003)));
+            .Expect(Expect.Status(403).Code(50001).Or("the channel is hidden", Expect.Status(404).Code(10003)));
 
         // Step 4: the commands of the application in that guild, then in a guild that does not exist.
-        scenario.Step("4.a", "GET the commands of the application in the guild")
+        scenario
+            .Step("4.a", "GET the commands of the application in the guild")
             .Rest(HttpMethod.Get, $"/applications/{app}/guilds/{g2}/commands")
-            .Expect(Expect.Status(403).Code(50001)
-                .Or("the guild is hidden", Expect.Status(404).Code(10004)));
+            .Expect(Expect.Status(403).Code(50001).Or("the guild is hidden", Expect.Status(404).Code(10004)));
 
-        scenario.Step("4.b", "GET the commands of the application in a guild that does not exist")
+        scenario
+            .Step("4.b", "GET the commands of the application in a guild that does not exist")
             .Rest(HttpMethod.Get, $"/applications/{app}/guilds/{unknown}/commands")
             .Expect(Expect.Status(404).Code(10004));
 
         // Step 5: leaving a guild the bot is not in.
-        scenario.Step("5", "leave a guild the bot is not a member of")
+        scenario
+            .Step("5", "leave a guild the bot is not a member of")
             .Rest(HttpMethod.Delete, $"/users/@me/guilds/{g2}")
-            .Expect(Expect.Status(404).Code(10004)
-                .Or("access refused like a sub-resource", Expect.Status(403).Code(50001))
-                .Or("accepted", Expect.Status(204)));
+            .Expect(
+                Expect
+                    .Status(404)
+                    .Code(10004)
+                    .Or("access refused like a sub-resource", Expect.Status(403).Code(50001))
+                    .Or("accepted", Expect.Status(204))
+            );
 
         // Step 7: a human step.
-        scenario.Step("7", "receive an interaction in $G1, remove the bot from $G1, and POST a followup within 15 minutes")
-            .NotAutomated("the interaction is a slash command run by a human in $G1 and the removal of the bot is a kick by a human (MP-04B); the intended result is a followup accepted (204 or 200) after the bot left, because the token of the interaction still lives");
+        scenario
+            .Step("7", "receive an interaction in $G1, remove the bot from $G1, and POST a followup within 15 minutes")
+            .NotAutomated(
+                "the interaction is a slash command run by a human in $G1 and the removal of the bot is a kick by a human (MP-04B); the intended result is a followup accepted (204 or 200) after the bot left, because the token of the interaction still lives"
+            );
 
         // Step 9 (amendment 05C of ADR 0005, E2): the access to the guild comes before the form of the body.
-        scenario.Step("9.a", "PATCH a guild that does not exist with a name that is empty")
+        scenario
+            .Step("9.a", "PATCH a guild that does not exist with a name that is empty")
             .Rest(HttpMethod.Patch, $"/guilds/{unknown}")
             .Json($$"""{"name": ""}""")
-            .Expect(Expect.Status(404).Code(10004)
-                .Or(CurrentFakeGuild("structure checked first"), Expect.Status(400).Code(50035)))
+            .Expect(Expect.Status(404).Code(10004).Or(CurrentFakeGuild("structure checked first"), Expect.Status(400).Code(50035)))
             .Observe("error message", "message");
 
-        scenario.Step("9.b", "PATCH the guild the bot is not a member of with a name that is empty")
+        scenario
+            .Step("9.b", "PATCH the guild the bot is not a member of with a name that is empty")
             .Rest(HttpMethod.Patch, $"/guilds/{g2}")
             .Json($$"""{"name": ""}""")
-            .Expect(Expect.Status(404).Code(10004)
-                .Or(CurrentFakeGuild("structure checked first"), Expect.Status(400).Code(50035))
-                .Or("access refused like a sub-resource", Expect.Status(403).Code(50001)))
+            .Expect(
+                Expect
+                    .Status(404)
+                    .Code(10004)
+                    .Or(CurrentFakeGuild("structure checked first"), Expect.Status(400).Code(50035))
+                    .Or("access refused like a sub-resource", Expect.Status(403).Code(50001))
+            )
             .Observe("error message", "message");
 
-        scenario.Step("9.c", "create a channel with a name that is empty in the guild the bot is not a member of")
+        scenario
+            .Step("9.c", "create a channel with a name that is empty in the guild the bot is not a member of")
             .Rest(HttpMethod.Post, $"/guilds/{g2}/channels")
             .Json($$"""{"name": ""}""")
             .CaptureIfCreated("id", out var created)
             .Cleanup(HttpMethod.Delete, $"/channels/{created}")
-            .Expect(Expect.Status(403).Code(50001)
-                .Or(CurrentFakeGuild("structure checked first"), Expect.Status(400).Code(50035))
-                .Or("the guild is hidden", Expect.Status(404).Code(10004)))
+            .Expect(
+                Expect
+                    .Status(403)
+                    .Code(50001)
+                    .Or(CurrentFakeGuild("structure checked first"), Expect.Status(400).Code(50035))
+                    .Or("the guild is hidden", Expect.Status(404).Code(10004))
+            )
             .Observe("error message", "message");
     }
 }

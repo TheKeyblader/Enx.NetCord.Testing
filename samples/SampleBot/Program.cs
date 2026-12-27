@@ -13,8 +13,8 @@ using SampleBot;
 // The tests of SampleBot.Tests never run this file: they register the same modules against a fake Discord.
 var builder = Host.CreateApplicationBuilder(args);
 
-builder.Services
-    .AddSingleton<IDice, RandomDice>()
+builder
+    .Services.AddSingleton<IDice, RandomDice>()
     .AddDiscordGateway(options => options.Intents = BotSettings.Intents)
     .AddApplicationCommands()
     .AddCommands(options => options.Prefix = BotSettings.Prefix)

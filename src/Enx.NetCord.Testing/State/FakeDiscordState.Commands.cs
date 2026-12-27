@@ -61,7 +61,12 @@ internal sealed partial class FakeDiscordState
     /// <param name="guildId">The guild of a guild scope, or <see langword="null"/> for the global one.</param>
     /// <param name="definition">The validated definition.</param>
     /// <returns>The command and whether it is new, or the refusal.</returns>
-    internal StateResult<CommandUpsertResult> UpsertApplicationCommand(StateCaller caller, ulong applicationId, ulong? guildId, CommandDefinition definition)
+    internal StateResult<CommandUpsertResult> UpsertApplicationCommand(
+        StateCaller caller,
+        ulong applicationId,
+        ulong? guildId,
+        CommandDefinition definition
+    )
     {
         ArgumentNullException.ThrowIfNull(definition);
 
@@ -124,7 +129,13 @@ internal sealed partial class FakeDiscordState
     /// <param name="commandId">The command ID.</param>
     /// <param name="patch">The validated update.</param>
     /// <returns>The command after the update, or the refusal.</returns>
-    internal StateResult<CommandSnapshot> UpdateApplicationCommand(StateCaller caller, ulong applicationId, ulong? guildId, ulong commandId, CommandPatch patch)
+    internal StateResult<CommandSnapshot> UpdateApplicationCommand(
+        StateCaller caller,
+        ulong applicationId,
+        ulong? guildId,
+        ulong commandId,
+        CommandPatch patch
+    )
     {
         ArgumentNullException.ThrowIfNull(patch);
 
@@ -169,11 +180,17 @@ internal sealed partial class FakeDiscordState
                 Name = name,
                 NameLocalizations = patch.NameLocalizations.IsSet ? patch.NameLocalizations.Value : current.NameLocalizations,
                 Description = description,
-                DescriptionLocalizations = patch.DescriptionLocalizations.IsSet && CommandRules.HasDescription(type)
-                    ? patch.DescriptionLocalizations.Value
-                    : current.DescriptionLocalizations,
-                Options = patch.Options.IsSet && type == CommandType.ChatInput ? patch.Options.Value ?? EquatableArray<CommandOptionValue>.Empty : current.Options,
-                DefaultMemberPermissions = patch.DefaultMemberPermissions.IsSet ? patch.DefaultMemberPermissions.Value : current.DefaultMemberPermissions,
+                DescriptionLocalizations =
+                    patch.DescriptionLocalizations.IsSet && CommandRules.HasDescription(type)
+                        ? patch.DescriptionLocalizations.Value
+                        : current.DescriptionLocalizations,
+                Options =
+                    patch.Options.IsSet && type == CommandType.ChatInput
+                        ? patch.Options.Value ?? EquatableArray<CommandOptionValue>.Empty
+                        : current.Options,
+                DefaultMemberPermissions = patch.DefaultMemberPermissions.IsSet
+                    ? patch.DefaultMemberPermissions.Value
+                    : current.DefaultMemberPermissions,
                 DmPermission = patch.DmPermission ?? current.DmPermission,
                 Contexts = patch.Contexts ?? current.Contexts,
                 IntegrationTypes = patch.IntegrationTypes ?? current.IntegrationTypes,
@@ -240,7 +257,8 @@ internal sealed partial class FakeDiscordState
         StateCaller caller,
         ulong applicationId,
         ulong? guildId,
-        ImmutableArray<CommandOverwrite> entries)
+        ImmutableArray<CommandOverwrite> entries
+    )
     {
         if (entries.IsDefault)
         {
@@ -271,11 +289,13 @@ internal sealed partial class FakeDiscordState
             var taken = new HashSet<ulong>();
             for (var i = 0; i < entries.Length; i++)
             {
-                if (entries[i].Id is { } id
+                if (
+                    entries[i].Id is { } id
                     && _commands.TryGetValue(id, out var byId)
                     && byId.GuildId == guildId
                     && byId.Definition.Type == entries[i].Definition.Type
-                    && taken.Add(id))
+                    && taken.Add(id)
+                )
                 {
                     matched[i] = byId;
                 }
@@ -289,9 +309,11 @@ internal sealed partial class FakeDiscordState
                 }
 
                 var definition = entries[i].Definition;
-                var byName = scope.FirstOrDefault(c => !taken.Contains(c.Id)
+                var byName = scope.FirstOrDefault(c =>
+                    !taken.Contains(c.Id)
                     && c.Definition.Type == definition.Type
-                    && string.Equals(c.Definition.Name, definition.Name, StringComparison.Ordinal));
+                    && string.Equals(c.Definition.Name, definition.Name, StringComparison.Ordinal)
+                );
                 if (byName is not null)
                 {
                     taken.Add(byName.Id);
@@ -323,8 +345,13 @@ internal sealed partial class FakeDiscordState
             }
 
             // The rank of a kept command among the kept commands, before and after: a pure reorder changes what a read returns, so it is a fact.
-            var rankBefore = scope.Where(c => taken.Contains(c.Id)).Select((c, rank) => (c.Id, rank)).ToDictionary(pair => pair.Id, pair => pair.rank);
-            var rankAfter = plan.Where(p => p.Existing is not null).Select((p, rank) => (p.Existing!.Id, rank)).ToDictionary(pair => pair.Id, pair => pair.rank);
+            var rankBefore = scope
+                .Where(c => taken.Contains(c.Id))
+                .Select((c, rank) => (c.Id, rank))
+                .ToDictionary(pair => pair.Id, pair => pair.rank);
+            var rankAfter = plan.Where(p => p.Existing is not null)
+                .Select((p, rank) => (p.Existing!.Id, rank))
+                .ToDictionary(pair => pair.Id, pair => pair.rank);
 
             foreach (var gone in scope.Where(c => !taken.Contains(c.Id)))
             {
@@ -373,13 +400,21 @@ internal sealed partial class FakeDiscordState
     /// <param name="applicationId">The application ID of the route.</param>
     /// <param name="guildId">The guild ID.</param>
     /// <returns>The permissions, or the refusal.</returns>
-    internal StateResult<ImmutableArray<CommandPermissionsSnapshot>> ListCommandPermissions(StateCaller caller, ulong applicationId, ulong guildId)
+    internal StateResult<ImmutableArray<CommandPermissionsSnapshot>> ListCommandPermissions(
+        StateCaller caller,
+        ulong applicationId,
+        ulong guildId
+    )
     {
         lock (_gate)
         {
             return CheckCommandScope(caller, applicationId, guildId) is { } failure
                 ? failure
-                : _commandPermissions.Where(pair => pair.Key.GuildId == guildId).OrderBy(pair => pair.Key.CommandId).Select(pair => pair.Value).ToImmutableArray();
+                : _commandPermissions
+                    .Where(pair => pair.Key.GuildId == guildId)
+                    .OrderBy(pair => pair.Key.CommandId)
+                    .Select(pair => pair.Value)
+                    .ToImmutableArray();
         }
     }
 
@@ -392,7 +427,12 @@ internal sealed partial class FakeDiscordState
     /// <param name="guildId">The guild ID.</param>
     /// <param name="commandId">The command ID.</param>
     /// <returns>The permissions, or the refusal.</returns>
-    internal StateResult<CommandPermissionsSnapshot> GetCommandPermissions(StateCaller caller, ulong applicationId, ulong guildId, ulong commandId)
+    internal StateResult<CommandPermissionsSnapshot> GetCommandPermissions(
+        StateCaller caller,
+        ulong applicationId,
+        ulong guildId,
+        ulong commandId
+    )
     {
         lock (_gate)
         {
@@ -427,7 +467,8 @@ internal sealed partial class FakeDiscordState
         ulong applicationId,
         ulong guildId,
         ulong commandId,
-        ImmutableArray<CommandPermissionEntry> permissions)
+        ImmutableArray<CommandPermissionEntry> permissions
+    )
     {
         if (permissions.IsDefault || permissions.Length > MaxCommandPermissions)
         {
@@ -446,7 +487,12 @@ internal sealed partial class FakeDiscordState
                 return missing;
             }
 
-            var value = new CommandPermissionsSnapshot(commandId, applicationId, guildId, new EquatableArray<CommandPermissionEntry>(permissions));
+            var value = new CommandPermissionsSnapshot(
+                commandId,
+                applicationId,
+                guildId,
+                new EquatableArray<CommandPermissionEntry>(permissions)
+            );
             var before = _commandPermissions.GetValueOrDefault((guildId, commandId));
             if (permissions.IsEmpty)
             {
@@ -470,8 +516,9 @@ internal sealed partial class FakeDiscordState
     /// Finds the command an interaction invokes: the guild's own command of this type and name wins over the global one, as in the client.
     /// For a test and the interaction builders; never for a handler of <c>Rest/</c>. Call only under the lock.
     /// </summary>
-    private CommandEntity? FindRegisteredCommandUnderLock(int type, string name, ulong? guildId)
-        => (guildId is { } guild ? FindCommandByName(guild, type, name, except: null) : null) ?? FindCommandByName(null, type, name, except: null);
+    private CommandEntity? FindRegisteredCommandUnderLock(int type, string name, ulong? guildId) =>
+        (guildId is { } guild ? FindCommandByName(guild, type, name, except: null) : null)
+        ?? FindCommandByName(null, type, name, except: null);
 
     // ----- helpers (under the lock) ---------------------------------------------------------
 
@@ -522,7 +569,9 @@ internal sealed partial class FakeDiscordState
             return failure;
         }
 
-        return commandId == applicationId || (_commands.TryGetValue(commandId, out var command) && (command.GuildId == guildId || command.GuildId is null))
+        return
+            commandId == applicationId
+            || (_commands.TryGetValue(commandId, out var command) && (command.GuildId == guildId || command.GuildId is null))
             ? null
             : new StateFailure(StateFailureKind.UnknownApplicationCommand, commandId);
     }
@@ -574,17 +623,24 @@ internal sealed partial class FakeDiscordState
         instants.Enqueue(now);
     }
 
-    private ImmutableArray<CommandSnapshot> CommandsOfScope(ulong? guildId)
-        => [.. _commands.Values.Where(command => command.GuildId == guildId).OrderBy(command => command.Ordinal).Select(command => command.ToSnapshot())];
+    private ImmutableArray<CommandSnapshot> CommandsOfScope(ulong? guildId) =>
+        [
+            .. _commands
+                .Values.Where(command => command.GuildId == guildId)
+                .OrderBy(command => command.Ordinal)
+                .Select(command => command.ToSnapshot()),
+        ];
 
-    private int CountOfType(ulong? guildId, int type)
-        => _commands.Values.Count(command => command.GuildId == guildId && command.Definition.Type == type);
+    private int CountOfType(ulong? guildId, int type) =>
+        _commands.Values.Count(command => command.GuildId == guildId && command.Definition.Type == type);
 
-    private CommandEntity? FindCommandByName(ulong? guildId, int type, string name, CommandEntity? except)
-        => _commands.Values.FirstOrDefault(command => command.GuildId == guildId
+    private CommandEntity? FindCommandByName(ulong? guildId, int type, string name, CommandEntity? except) =>
+        _commands.Values.FirstOrDefault(command =>
+            command.GuildId == guildId
             && command.Definition.Type == type
             && !ReferenceEquals(command, except)
-            && string.Equals(command.Definition.Name, name, StringComparison.Ordinal));
+            && string.Equals(command.Definition.Name, name, StringComparison.Ordinal)
+        );
 
     private void RemoveCommandUnderLock(CommandEntity command)
     {

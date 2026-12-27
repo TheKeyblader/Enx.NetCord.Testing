@@ -91,9 +91,24 @@ public sealed class GuildCreateTests
         Assert.Equal(FakeEpoch, d.GetProperty("joined_at").GetDateTimeOffset());
         Assert.Equal(guild.OwnerId.ToString(System.Globalization.CultureInfo.InvariantCulture), d.GetProperty("owner_id").GetString());
         var member = Assert.Single(d.GetProperty("members").EnumerateArray());
-        Assert.Equal(discord.ApplicationId.ToString(System.Globalization.CultureInfo.InvariantCulture), member.GetProperty("user").GetProperty("id").GetString());
+        Assert.Equal(
+            discord.ApplicationId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            member.GetProperty("user").GetProperty("id").GetString()
+        );
         // emojis and stickers: empty until the state models them (ADR 0017, M4-REST-04A).
-        foreach (var empty in new[] { "emojis", "stickers", "voice_states", "threads", "presences", "stage_instances", "guild_scheduled_events", "soundboard_sounds" })
+        foreach (
+            var empty in new[]
+            {
+                "emojis",
+                "stickers",
+                "voice_states",
+                "threads",
+                "presences",
+                "stage_instances",
+                "guild_scheduled_events",
+                "soundboard_sounds",
+            }
+        )
         {
             Assert.Equal(0, d.GetProperty(empty).GetArrayLength());
         }
@@ -251,7 +266,11 @@ public sealed class GuildCreateTests
     [InlineData(GatewayIntents.Guilds | GatewayIntents.GuildPresences, false, new[] { "alice", "bob" })] // hypothesis: no offline member (UR-150)
     [InlineData(GatewayIntents.Guilds | GatewayIntents.GuildPresences, true, new[] { "alice", "bob" })] // documented: « only include non-offline members »
     [InlineData(GatewayIntents.Guilds, false, new[] { "bob" })] // documented: « your bot and users in voice channels »
-    public async Task StartAsync_MembersOnline_GuildCreateHasThePresencesOfTheListedMembers(GatewayIntents intents, bool large, string[] expected)
+    public async Task StartAsync_MembersOnline_GuildCreateHasThePresencesOfTheListedMembers(
+        GatewayIntents intents,
+        bool large,
+        string[] expected
+    )
     {
         // Alice and bob are online, bob and carol in voice; dave went offline, erin is a member without a presence.
         await using var discord = FakeDiscord.Create();
@@ -300,12 +319,14 @@ public sealed class GuildCreateTests
 
         var guildCreate = await DispatchTestSupport.ReceiveDispatchAsync(connection, "GUILD_CREATE");
 
-        using var expected = JsonDocument.Parse($$$"""
+        using var expected = JsonDocument.Parse(
+            $$$"""
             [
               {"user":{"id":"{{{alice}}}"},"status":"idle","activities":[],"client_status":{"desktop":"idle"}},
               {"user":{"id":"{{{bob}}}"},"status":"online","activities":[{"name":"chess","type":0,"created_at":{{{FakeEpoch.ToUnixTimeMilliseconds()}}}}],"client_status":{"mobile":"online"}}
             ]
-            """);
+            """
+        );
         var presences = guildCreate.GetProperty("presences");
         Assert.True(JsonElement.DeepEquals(expected.RootElement, presences), presences.GetRawText());
     }
@@ -437,13 +458,18 @@ public sealed class GuildCreateTests
         using var hello = await GatewayTestSupport.ReceiveAsync(connection);
 
         await GatewayTestSupport.SendTextAsync(
-            connection, $$$"""{"op":2,"d":{"token":"{{{discord.Token.RawToken}}}","properties":{},"intents":1,"large_threshold":1}}""");
+            connection,
+            $$$"""{"op":2,"d":{"token":"{{{discord.Token.RawToken}}}","properties":{},"intents":1,"large_threshold":1}}"""
+        );
         using var ready = await GatewayTestSupport.ReceiveAsync(connection);
         using var guildCreate = await GatewayTestSupport.ReceiveAsync(connection);
 
         // Two members: large with a threshold of 1, not with the clamped 50.
         Assert.Equal(JsonValueKind.False, guildCreate!.RootElement.GetProperty("d").GetProperty("large").ValueKind);
-        Assert.Equal(guild.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), guildCreate.RootElement.GetProperty("d").GetProperty("id").GetString());
+        Assert.Equal(
+            guild.Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            guildCreate.RootElement.GetProperty("d").GetProperty("id").GetString()
+        );
     }
 
     [Fact]
@@ -461,7 +487,9 @@ public sealed class GuildCreateTests
         using var hello = await GatewayTestSupport.ReceiveAsync(connection);
 
         await GatewayTestSupport.SendTextAsync(
-            connection, $$$"""{"op":2,"d":{"token":"{{{discord.Token.RawToken}}}","properties":{},"intents":1,"large_threshold":300}}""");
+            connection,
+            $$$"""{"op":2,"d":{"token":"{{{discord.Token.RawToken}}}","properties":{},"intents":1,"large_threshold":300}}"""
+        );
         using var ready = await GatewayTestSupport.ReceiveAsync(connection);
         using var guildCreate = await GatewayTestSupport.ReceiveAsync(connection);
 

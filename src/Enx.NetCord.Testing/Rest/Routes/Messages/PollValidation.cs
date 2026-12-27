@@ -98,7 +98,8 @@ internal static class PollValidation
             errors.Add(
                 "answers",
                 "BASE_TYPE_BAD_LENGTH",
-                $"Must be between 1 and {MaxAnswers.ToString(CultureInfo.InvariantCulture)} in length.");
+                $"Must be between 1 and {MaxAnswers.ToString(CultureInfo.InvariantCulture)} in length."
+            );
             return null;
         }
 
@@ -177,8 +178,11 @@ internal static class PollValidation
 
         var scope = errors.Scope("emoji");
         ulong? id = null;
-        if (emoji.TryGetProperty("id", out var idElement) && idElement.ValueKind != JsonValueKind.Null
-            && FormValidation.TryReadSnowflake(idElement, "id", scope, out var parsed))
+        if (
+            emoji.TryGetProperty("id", out var idElement)
+            && idElement.ValueKind != JsonValueKind.Null
+            && FormValidation.TryReadSnowflake(idElement, "id", scope, out var parsed)
+        )
         {
             id = parsed;
         }

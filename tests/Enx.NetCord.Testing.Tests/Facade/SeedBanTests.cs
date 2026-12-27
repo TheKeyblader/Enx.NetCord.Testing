@@ -114,7 +114,9 @@ public sealed class SeedBanTests
         guild.Ban(alice);
         using var rest = discord.CreateRestClient();
 
-        var blocked = await Assert.ThrowsAsync<RestException>(() => rest.AddGuildUserAsync(guild.Id, alice, new GuildUserProperties("token"), cancellationToken: Ct));
+        var blocked = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddGuildUserAsync(guild.Id, alice, new GuildUserProperties("token"), cancellationToken: Ct)
+        );
         AssertError(blocked, HttpStatusCode.Forbidden, 40007);
         await rest.UnbanGuildUserAsync(guild.Id, alice, cancellationToken: Ct);
 

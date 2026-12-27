@@ -34,8 +34,14 @@ public sealed class ContractExceptionsTests
         var reversed = new ExceptionsLastCollectionOrderer().OrderTestCollections<ITestCollection>([other, audit]);
 
         Assert.Equal(ContractExceptionsCollection.Name, audit.TestCollectionDisplayName);
-        Assert.Equal([other.TestCollectionDisplayName, audit.TestCollectionDisplayName], ordered.Select(static c => c.TestCollectionDisplayName));
-        Assert.Equal([other.TestCollectionDisplayName, audit.TestCollectionDisplayName], reversed.Select(static c => c.TestCollectionDisplayName));
+        Assert.Equal(
+            [other.TestCollectionDisplayName, audit.TestCollectionDisplayName],
+            ordered.Select(static c => c.TestCollectionDisplayName)
+        );
+        Assert.Equal(
+            [other.TestCollectionDisplayName, audit.TestCollectionDisplayName],
+            reversed.Select(static c => c.TestCollectionDisplayName)
+        );
     }
 
     [Fact]
@@ -55,7 +61,9 @@ public sealed class ContractExceptionsTests
 
         Assert.True(
             dead.Count == 0,
-            "The fake no longer sends these properties; remove the exceptions: " + string.Join(", ", dead.Select(static e => $"{e.Schema}.{e.Property}")));
+            "The fake no longer sends these properties; remove the exceptions: "
+                + string.Join(", ", dead.Select(static e => $"{e.Schema}.{e.Property}"))
+        );
     }
 
     [Fact]
@@ -88,7 +96,11 @@ public sealed class ContractExceptionsTests
         var contract = OpenApiContract.Create([exception]);
 
         // The reactions route also returns UserResponse items, but the exception is registered for GET /users/{user_id}.
-        Assert.Empty(contract.Validate(Attempt($"[{UserJson}]", HttpStatusCode.OK, "GET", "/channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}")));
+        Assert.Empty(
+            contract.Validate(
+                Attempt($"[{UserJson}]", HttpStatusCode.OK, "GET", "/channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}")
+            )
+        );
 
         Assert.Empty(contract.FindDeadExceptions([exception]));
     }
@@ -142,8 +154,12 @@ public sealed class ContractExceptionsTests
     public void Audit_SchemaThatAcceptsAnyProperty_IsReportedAsSuch()
     {
         // No component of the pinned spec accepts any property at its root, so the case is built from a synthetic extract.
-        using var schemas = JsonDocument.Parse("""{"Free":{"type":"object","additionalProperties":true},"Tags":{"type":"object","additionalProperties":{"type":"string"}},"Closed":{"type":"object","properties":{"a":{"type":"string"}}}}""");
-        var validator = new JsonSchemaValidator(schemas.RootElement.EnumerateObject().ToDictionary(static p => p.Name, static p => p.Value, StringComparer.Ordinal));
+        using var schemas = JsonDocument.Parse(
+            """{"Free":{"type":"object","additionalProperties":true},"Tags":{"type":"object","additionalProperties":{"type":"string"}},"Closed":{"type":"object","properties":{"a":{"type":"string"}}}}"""
+        );
+        var validator = new JsonSchemaValidator(
+            schemas.RootElement.EnumerateObject().ToDictionary(static p => p.Name, static p => p.Value, StringComparer.Ordinal)
+        );
 
         Assert.True(validator.Declares("Free", "anything"));
         Assert.True(validator.Declares("Tags", "anything"));
@@ -157,9 +173,9 @@ public sealed class ContractExceptionsTests
             Assert.Contains(problems, p => p.Contains("the spec accepts any property", StringComparison.Ordinal));
         }
 
-        Assert.Contains(
-            ContractExceptions.Audit([Registered("Closed", "a")], validator, static _ => true),
-            p => p.Contains("the spec now declares this property", StringComparison.Ordinal));
+        Assert.Contains(ContractExceptions.Audit([Registered("Closed", "a")], validator, static _ => true), p =>
+            p.Contains("the spec now declares this property", StringComparison.Ordinal)
+        );
     }
 
     [Fact]
@@ -201,7 +217,10 @@ public sealed class ContractExceptionsTests
     [Fact]
     public void Audit_DuplicateEntry_IsReported()
     {
-        var problems = ContractExceptions.Audit([Registered("UserResponse", "x"), Registered("UserResponse", "x")], OpenApiContract.Current);
+        var problems = ContractExceptions.Audit(
+            [Registered("UserResponse", "x"), Registered("UserResponse", "x")],
+            OpenApiContract.Current
+        );
 
         Assert.Contains(problems, p => p.Contains("registered more than once", StringComparison.Ordinal));
     }
@@ -214,22 +233,31 @@ public sealed class ContractExceptionsTests
 
         public string TestCollectionDisplayName { get; } = displayName;
 
-        public IReadOnlyDictionary<string, IReadOnlyCollection<string>> Traits { get; } = new Dictionary<string, IReadOnlyCollection<string>>();
+        public IReadOnlyDictionary<string, IReadOnlyCollection<string>> Traits { get; } =
+            new Dictionary<string, IReadOnlyCollection<string>>();
 
         public string UniqueID { get; } = Guid.NewGuid().ToString("N");
     }
 
-    private const string UserJson = """{"id":"1","username":"a","avatar":null,"discriminator":"0","public_flags":0,"flags":0,"global_name":null,"primary_guild":null}""";
+    private const string UserJson =
+        """{"id":"1","username":"a","avatar":null,"discriminator":"0","public_flags":0,"flags":0,"global_name":null,"primary_guild":null}""";
 
-    private static ContractException Registered(string schema, string property)
-        => new(schema, property, "The spec forgot it.", "developers/resources/user.mdx:10", GetMe, "PAR-SPEC-01");
+    private static ContractException Registered(string schema, string property) =>
+        new(schema, property, "The spec forgot it.", "developers/resources/user.mdx:10", GetMe, "PAR-SPEC-01");
 
-    private static RecordedRestRequest Attempt(string responseJson, HttpStatusCode status = HttpStatusCode.OK, string method = "GET", string template = "/users/{user_id}")
-        => RecordedRestRequest.From(new RestAttempt
-        {
-            Method = method,
-            RouteTemplate = template,
-            StatusCode = status,
-            ResponseBody = System.Text.Encoding.UTF8.GetBytes(responseJson),
-        });
+    private static RecordedRestRequest Attempt(
+        string responseJson,
+        HttpStatusCode status = HttpStatusCode.OK,
+        string method = "GET",
+        string template = "/users/{user_id}"
+    ) =>
+        RecordedRestRequest.From(
+            new RestAttempt
+            {
+                Method = method,
+                RouteTemplate = template,
+                StatusCode = status,
+                ResponseBody = System.Text.Encoding.UTF8.GetBytes(responseJson),
+            }
+        );
 }

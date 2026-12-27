@@ -14,10 +14,16 @@ namespace Enx.NetCord.Testing.Probe.Gateways;
 /// <param name="capture">Where the frames go.</param>
 /// <param name="shard">The shard this provider serves.</param>
 /// <param name="logReceived">False when the frames are read by the decorator of the compression instead (the fallback).</param>
-internal sealed class CapturingWebSocketConnectionProvider(IWebSocketConnectionProvider inner, HandleCapture capture, int shard, bool logReceived = true) : IWebSocketConnectionProvider
+internal sealed class CapturingWebSocketConnectionProvider(
+    IWebSocketConnectionProvider inner,
+    HandleCapture capture,
+    int shard,
+    bool logReceived = true
+) : IWebSocketConnectionProvider
 {
     /// <inheritdoc />
-    public IWebSocketConnection CreateConnection() => new CapturingWebSocketConnection(inner.CreateConnection(), capture, shard, logReceived);
+    public IWebSocketConnection CreateConnection() =>
+        new CapturingWebSocketConnection(inner.CreateConnection(), capture, shard, logReceived);
 }
 
 /// <summary>
@@ -90,7 +96,10 @@ internal sealed class CapturingWebSocketConnection : IWebSocketConnection
     }
 
     /// <inheritdoc />
-    public async ValueTask<WebSocketConnectionReceiveResult> ReceiveAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    public async ValueTask<WebSocketConnectionReceiveResult> ReceiveAsync(
+        Memory<byte> buffer,
+        CancellationToken cancellationToken = default
+    )
     {
         var result = await _inner.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
         if (result.MessageType == WebSocketMessageType.Close)
@@ -113,7 +122,12 @@ internal sealed class CapturingWebSocketConnection : IWebSocketConnection
     }
 
     /// <inheritdoc />
-    public async ValueTask SendAsync(ReadOnlyMemory<byte> buffer, WebSocketMessageType messageType, WebSocketMessageFlags messageFlags, CancellationToken cancellationToken = default)
+    public async ValueTask SendAsync(
+        ReadOnlyMemory<byte> buffer,
+        WebSocketMessageType messageType,
+        WebSocketMessageFlags messageFlags,
+        CancellationToken cancellationToken = default
+    )
     {
         if (messageType == WebSocketMessageType.Text)
         {

@@ -6,9 +6,7 @@ namespace Enx.NetCord.Testing.Services.Internal;
 /// <summary>How the execution of a received event ended (ADR 0008, amendment 08B).</summary>
 internal abstract record ExecutionOutcome
 {
-    private ExecutionOutcome()
-    {
-    }
+    private ExecutionOutcome() { }
 
     /// <summary>The service ran: a success or an <see cref="IFailResult"/>, never an <see cref="IExceptionResult"/>.</summary>
     /// <param name="Execution">NetCord's result.</param>

@@ -15,33 +15,35 @@ internal static class UserRoutes
         RouteBinding.Of("POST /users/@me/channels", CreateDm, UserValidators.ValidateCreateDm),
         RouteBinding.Of("GET /users/@me/guilds", ListMyGuilds, UserValidators.ValidateListMyGuilds),
         RouteBinding.Of("DELETE /users/@me/guilds/{guild_id}", LeaveGuild, UserValidators.ValidateLeaveGuild),
-
         // GET /users/@me/guilds/{guild_id}/member has no handler: the spec accepts only an OAuth2 token with the `guilds.members.read`
         // scope, and the fake has no Bearer identity, so the pipeline answers 401 to the bot before any handler (ADR 0005).
     ];
 
-    private static RestResult GetCurrentUser(FakeRestRequest request)
-        => request.State.FindUser(request.Caller.UserId) is { } user
+    private static RestResult GetCurrentUser(FakeRestRequest request) =>
+        request.State.FindUser(request.Caller.UserId) is { } user
             ? RestResult.Ok(UserWire.ToCurrentUser(user), FakeDiscordJsonContext.Default.CurrentUserResponse)
             : DiscordError.Unauthorized();
 
     private static RestResult ModifyCurrentUser(FakeRestRequest request)
     {
         var patch = request.GetPayload<CurrentUserPatch>();
-        var result = request.State.UpdateUser(new UpdateUserInput(
-            request.Caller.UserId,
-            patch.Username,
-            patch.ChangeAvatar,
-            patch.AvatarHash,
-            patch.ChangeBanner,
-            patch.BannerHash));
+        var result = request.State.UpdateUser(
+            new UpdateUserInput(
+                request.Caller.UserId,
+                patch.Username,
+                patch.ChangeAvatar,
+                patch.AvatarHash,
+                patch.ChangeBanner,
+                patch.BannerHash
+            )
+        );
         return result.TryGetValue(out var user)
             ? RestResult.Ok(UserWire.ToCurrentUser(user), FakeDiscordJsonContext.Default.CurrentUserResponse)
             : DiscordError.Unauthorized();
     }
 
-    private static RestResult GetUser(FakeRestRequest request)
-        => request.State.FindUser(request.GetPayload<ulong>()) is { } user
+    private static RestResult GetUser(FakeRestRequest request) =>
+        request.State.FindUser(request.GetPayload<ulong>()) is { } user
             ? RestResult.Ok(UserWire.ToUser(user), FakeDiscordJsonContext.Default.UserResponse)
             : DiscordError.UnknownUser();
 
@@ -49,7 +51,10 @@ internal static class UserRoutes
     {
         var query = request.GetPayload<ListMyGuildsRequest>();
         var guilds = request.State.ListCurrentUserGuilds(StateCaller.Bot, query.Before, query.After, query.Limit);
-        return RestResult.Ok([.. guilds.Select(guild => UserWire.ToMyGuild(guild, query.WithCounts))], FakeDiscordJsonContext.Default.ListMyGuildResponse);
+        return RestResult.Ok(
+            [.. guilds.Select(guild => UserWire.ToMyGuild(guild, query.WithCounts))],
+            FakeDiscordJsonContext.Default.ListMyGuildResponse
+        );
     }
 
     private static RestResult LeaveGuild(FakeRestRequest request)
@@ -75,10 +80,7 @@ internal static class UserRoutes
             return DiscordError.FromStateFailure(result.Failure);
         }
 
-        var recipients = created.Channel.RecipientIds
-            .Select(request.State.FindUser)
-            .OfType<UserSnapshot>()
-            .ToList();
+        var recipients = created.Channel.RecipientIds.Select(request.State.FindUser).OfType<UserSnapshot>().ToList();
         return RestResult.Ok(UserWire.ToDmChannel(created.Channel, recipients), FakeDiscordJsonContext.Default.PrivateChannelResponse);
     }
 }

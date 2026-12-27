@@ -27,12 +27,10 @@ public sealed class GatewayConfigurationTests
         nameof(GatewayClientConfiguration.Compression),
         nameof(GatewayClientConfiguration.Hostname),
         nameof(GatewayClientConfiguration.RestClientConfiguration),
-
         // The caller's when set, otherwise deterministic.
         nameof(GatewayClientConfiguration.ReconnectStrategy),
         nameof(GatewayClientConfiguration.RateLimiterProvider),
         nameof(GatewayClientConfiguration.LatencyTimer),
-
         // The caller's.
         nameof(GatewayClientConfiguration.DefaultMessageProperties),
         nameof(GatewayClientConfiguration.Version),
@@ -77,12 +75,13 @@ public sealed class GatewayConfigurationTests
         nameof(RestClientConfiguration.Logger),
     ];
 
-    public static TheoryData<Type, string[]> Configurations => new()
-    {
-        { typeof(GatewayClientConfiguration), KnownGatewayProperties },
-        { typeof(ShardedGatewayClientConfiguration), KnownShardedProperties },
-        { typeof(RestClientConfiguration), KnownRestProperties },
-    };
+    public static TheoryData<Type, string[]> Configurations =>
+        new()
+        {
+            { typeof(GatewayClientConfiguration), KnownGatewayProperties },
+            { typeof(ShardedGatewayClientConfiguration), KnownShardedProperties },
+            { typeof(RestClientConfiguration), KnownRestProperties },
+        };
 
     [Theory]
     [MemberData(nameof(Configurations))]
@@ -113,7 +112,13 @@ public sealed class GatewayConfigurationTests
             WebSocketConnectionProvider = new WebSocketConnectionProvider(),
             Compression = new ZLibGatewayCompression(),
             Hostname = "gateway.discord.gg",
-            RestClientConfiguration = new() { Hostname = "discord.com", Version = ApiVersion.V9, DefaultRequestProperties = restProperties, Logger = logger },
+            RestClientConfiguration = new()
+            {
+                Hostname = "discord.com",
+                Version = ApiVersion.V9,
+                DefaultRequestProperties = restProperties,
+                Logger = logger,
+            },
             ReconnectStrategy = reconnect,
             RateLimiterProvider = rateLimiter,
             LatencyTimer = latency,
@@ -217,7 +222,11 @@ public sealed class GatewayConfigurationTests
         using var harness = new Rest.RestTestHarness();
         var server = GatewayTestSupport.CreateServer(harness);
 
-        var configuration = GatewayClientFactory.CreateShardedConfiguration(harness.Context, server, new() { TotalShardCount = 4, MaxConcurrency = 2 });
+        var configuration = GatewayClientFactory.CreateShardedConfiguration(
+            harness.Context,
+            server,
+            new() { TotalShardCount = 4, MaxConcurrency = 2 }
+        );
 
         Assert.Equal(2, configuration.MaxConcurrency);
     }
@@ -233,7 +242,9 @@ public sealed class GatewayConfigurationTests
         var server = GatewayTestSupport.CreateServer(harness);
         var caller = new RecordingLogger();
         var logger = sharded
-            ? GatewayClientFactory.CreateShardedConfiguration(harness.Context, server, new() { LoggerFactory = _ => caller }).LoggerFactory!(new Shard(0, 1))!
+            ? GatewayClientFactory
+                .CreateShardedConfiguration(harness.Context, server, new() { LoggerFactory = _ => caller })
+                .LoggerFactory!(new Shard(0, 1))!
             : GatewayClientFactory.CreateConfiguration(harness.Context, server, new() { Logger = caller }).Logger!;
         var state = new object();
         var exception = new InvalidOperationException();
@@ -274,28 +285,50 @@ public sealed class GatewayConfigurationTests
         var (both, rest, gatewayOnly) = (new ConsoleLogger(), new ConsoleLogger(), new RecordingLogger());
 
         Assert.Same(both, RestLoggerOf(new() { Logger = both }));
-        Assert.Same(both, RestLoggerOf(new() { Logger = both, RestClientConfiguration = new() { Version = ApiVersion.V10 } }));
-        Assert.Same(rest, RestLoggerOf(new() { Logger = both, RestClientConfiguration = new() { Logger = rest } }));
+        Assert.Same(
+            both,
+            RestLoggerOf(
+                new()
+                {
+                    Logger = both,
+                    RestClientConfiguration = new() { Version = ApiVersion.V10 },
+                }
+            )
+        );
+        Assert.Same(
+            rest,
+            RestLoggerOf(
+                new()
+                {
+                    Logger = both,
+                    RestClientConfiguration = new() { Logger = rest },
+                }
+            )
+        );
         Assert.Null(RestLoggerOf(new() { Logger = gatewayOnly }));
 
         // Sharded: NetCord asks the factory, without a shard, for the logger of the REST client. It gets the caller's, as is.
         var asked = new List<int?>();
-        var sharded = GatewayClientFactory.CreateShardedConfiguration(harness.Context, server, new()
-        {
-            LoggerFactory = shard =>
+        var sharded = GatewayClientFactory.CreateShardedConfiguration(
+            harness.Context,
+            server,
+            new()
             {
-                asked.Add(shard?.Id);
-                return both;
-            },
-        });
+                LoggerFactory = shard =>
+                {
+                    asked.Add(shard?.Id);
+                    return both;
+                },
+            }
+        );
         Assert.Empty(asked);
         Assert.Null(sharded.RestClientConfiguration!.Logger);
         Assert.Same(both, sharded.LoggerFactory!(null));
         Assert.IsType<FakeGatewayLogger>(sharded.LoggerFactory(new Shard(1, 2)));
         Assert.Equal([null, 1], asked);
 
-        IRestLogger? RestLoggerOf(GatewayClientConfiguration caller)
-            => GatewayClientFactory.CreateConfiguration(harness.Context, server, caller).RestClientConfiguration!.Logger;
+        IRestLogger? RestLoggerOf(GatewayClientConfiguration caller) =>
+            GatewayClientFactory.CreateConfiguration(harness.Context, server, caller).RestClientConfiguration!.Logger;
     }
 
     private sealed class RecordingLogger : IGatewayLogger
@@ -304,8 +337,8 @@ public sealed class GatewayConfigurationTests
 
         public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
 
-        public void Log<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-            => Calls.Add((logLevel, state, exception, formatter));
+        public void Log<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Calls.Add((logLevel, state, exception, formatter));
     }
 
     [Fact]

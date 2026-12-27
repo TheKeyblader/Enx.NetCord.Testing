@@ -12,7 +12,11 @@ public sealed class RateLimitHeaderTests
 
     private static readonly string[] Names =
     [
-        "X-RateLimit-Bucket", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset-After", "X-RateLimit-Reset",
+        "X-RateLimit-Bucket",
+        "X-RateLimit-Limit",
+        "X-RateLimit-Remaining",
+        "X-RateLimit-Reset-After",
+        "X-RateLimit-Reset",
     ];
 
     [Fact]
@@ -66,7 +70,11 @@ public sealed class RateLimitHeaderTests
         using var harness = new RestTestHarness();
 
         using var response = await harness.SendRawAsync(
-            HttpMethod.Get, path, authorization: anonymous ? null : "Bot " + RestTestHarness.BotRawToken, cancellationToken: Ct);
+            HttpMethod.Get,
+            path,
+            authorization: anonymous ? null : "Bot " + RestTestHarness.BotRawToken,
+            cancellationToken: Ct
+        );
 
         Assert.Equal(expected, response.StatusCode);
         foreach (var name in Names)

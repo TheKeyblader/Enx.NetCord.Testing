@@ -21,7 +21,9 @@ internal static class GatewayScope
                 case StepTrigger.Connect:
                     if (!everConnected.Add(step.Handle!))
                     {
-                        throw new ScenarioException($"Step {step.Number}: the gateway '{step.Handle!.Label}' connects once; declare another handle for another pass.");
+                        throw new ScenarioException(
+                            $"Step {step.Number}: the gateway '{step.Handle!.Label}' connects once; declare another handle for another pass."
+                        );
                     }
 
                     connected.Add(step.Handle!);
@@ -29,7 +31,9 @@ internal static class GatewayScope
                 case StepTrigger.Disconnect:
                     if (!connected.Remove(step.Handle!))
                     {
-                        throw new ScenarioException($"Step {step.Number}: the gateway '{step.Handle!.Label}' is not connected at this point of the plan.");
+                        throw new ScenarioException(
+                            $"Step {step.Number}: the gateway '{step.Handle!.Label}' is not connected at this point of the plan."
+                        );
                     }
 
                     break;
@@ -40,7 +44,9 @@ internal static class GatewayScope
 
             if (step.Dispatches is { } dispatches && !connected.Contains(dispatches.Handle))
             {
-                throw new ScenarioException($"Step {step.Number} expects dispatches on '{dispatches.Handle.Label}', which is not connected at this point of the plan.");
+                throw new ScenarioException(
+                    $"Step {step.Number} expects dispatches on '{dispatches.Handle.Label}', which is not connected at this point of the plan."
+                );
             }
         }
     }
@@ -75,7 +81,9 @@ internal static class GatewayScope
                     {
                         if (!everOpened.Contains(seq.Handle))
                         {
-                            throw new ScenarioException($"Step {step.Number}: the seq of '{seq.Handle.Label}' is read before that connection was opened.");
+                            throw new ScenarioException(
+                                $"Step {step.Number}: the seq of '{seq.Handle.Label}' is read before that connection was opened."
+                            );
                         }
                     }
 
@@ -87,18 +95,21 @@ internal static class GatewayScope
         }
     }
 
-    private static IEnumerable<SeqSpec.LastSeq> Seqs(RawFrame frame) => frame switch
-    {
-        ResumeFrame { Seq: SeqSpec.LastSeq last } => [last],
-        HeartbeatFrame { Seq: SeqSpec.LastSeq last } => [last],
-        _ => [],
-    };
+    private static IEnumerable<SeqSpec.LastSeq> Seqs(RawFrame frame) =>
+        frame switch
+        {
+            ResumeFrame { Seq: SeqSpec.LastSeq last } => [last],
+            HeartbeatFrame { Seq: SeqSpec.LastSeq last } => [last],
+            _ => [],
+        };
 
     private static void RequireOpen(ProbeStep step, RawGatewayHandle handle, HashSet<RawGatewayHandle> open)
     {
         if (!open.Contains(handle))
         {
-            throw new ScenarioException($"Step {step.Number}: the raw connection '{handle.Label}' is not open at this point of the exchange (Open it first).");
+            throw new ScenarioException(
+                $"Step {step.Number}: the raw connection '{handle.Label}' is not open at this point of the exchange (Open it first)."
+            );
         }
     }
 }

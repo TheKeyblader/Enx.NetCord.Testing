@@ -37,7 +37,9 @@ public sealed class GroupDmRecipientTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GroupDMChannelAddUserAsync(group.Id, carol, Token, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelAddUserAsync(group.Id, carol, Token, cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.Forbidden, 50025);
         Assert.Equal([alice], Assert.IsType<GroupDMChannel>(await rest.GetChannelAsync(group.Id, cancellationToken: Ct)).Users.Keys);
@@ -59,8 +61,9 @@ public sealed class GroupDmRecipientTests
         var group = discord.Seed.GroupDMChannel([discord.Seed.User("alice")]);
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Put, Json(body), $"/channels/{group.Id}/recipients/{carol}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Put, Json(body), $"/channels/{group.Id}/recipients/{carol}", cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.Forbidden, 50025);
     }
@@ -75,8 +78,12 @@ public sealed class GroupDmRecipientTests
         var group = discord.Seed.GroupDMChannel([alice]);
         using var rest = discord.CreateRestClient();
 
-        var forBot = await Assert.ThrowsAsync<RestException>(() => rest.GroupDMChannelAddUserAsync(group.Id, discord.ApplicationId, Token, cancellationToken: Ct));
-        var forRecipient = await Assert.ThrowsAsync<RestException>(() => rest.GroupDMChannelAddUserAsync(group.Id, alice, Token, cancellationToken: Ct));
+        var forBot = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelAddUserAsync(group.Id, discord.ApplicationId, Token, cancellationToken: Ct)
+        );
+        var forRecipient = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelAddUserAsync(group.Id, alice, Token, cancellationToken: Ct)
+        );
 
         AssertError(forBot, HttpStatusCode.Forbidden, 50025);
         AssertError(forRecipient, HttpStatusCode.Forbidden, 50025);
@@ -91,7 +98,9 @@ public sealed class GroupDmRecipientTests
         var carol = discord.Seed.User("carol");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GroupDMChannelAddUserAsync(123456789, carol, Token, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelAddUserAsync(123456789, carol, Token, cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.NotFound, 10003);
     }
@@ -107,7 +116,9 @@ public sealed class GroupDmRecipientTests
         using var rest = discord.CreateRestClient();
         await rest.DeleteChannelAsync(group.Id, cancellationToken: Ct);
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GroupDMChannelAddUserAsync(group.Id, carol, Token, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelAddUserAsync(group.Id, carol, Token, cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.NotFound, 10003);
     }
@@ -122,7 +133,9 @@ public sealed class GroupDmRecipientTests
         var hidden = discord.Seed.Guild("Elsewhere", withBot: false).TextChannel("secret");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GroupDMChannelAddUserAsync(hidden.Id, carol, Token, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelAddUserAsync(hidden.Id, carol, Token, cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.Forbidden, 50001);
     }
@@ -138,8 +151,12 @@ public sealed class GroupDmRecipientTests
         var dm = discord.Seed.DMChannel(alice);
         using var rest = discord.CreateRestClient();
 
-        var inGuild = await Assert.ThrowsAsync<RestException>(() => rest.GroupDMChannelAddUserAsync(general.Id, alice, Token, cancellationToken: Ct));
-        var inDm = await Assert.ThrowsAsync<RestException>(() => rest.GroupDMChannelAddUserAsync(dm.Id, alice, Token, cancellationToken: Ct));
+        var inGuild = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelAddUserAsync(general.Id, alice, Token, cancellationToken: Ct)
+        );
+        var inDm = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelAddUserAsync(dm.Id, alice, Token, cancellationToken: Ct)
+        );
 
         AssertError(inGuild, HttpStatusCode.BadRequest, 50024);
         AssertError(inDm, HttpStatusCode.BadRequest, 50024);
@@ -154,7 +171,9 @@ public sealed class GroupDmRecipientTests
         var group = discord.Seed.GroupDMChannel([discord.Seed.User("alice")]);
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GroupDMChannelAddUserAsync(group.Id, 987654321, Token, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelAddUserAsync(group.Id, 987654321, Token, cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.NotFound, 10013);
     }
@@ -169,9 +188,15 @@ public sealed class GroupDmRecipientTests
         using var rest = discord.CreateRestClient();
 
         // Channel before group DM before user: a bad channel with an unknown user is still the channel's error.
-        var unknownChannel = await Assert.ThrowsAsync<RestException>(() => rest.GroupDMChannelAddUserAsync(123456789, 987654321, Token, cancellationToken: Ct));
-        var hiddenChannel = await Assert.ThrowsAsync<RestException>(() => rest.GroupDMChannelAddUserAsync(hidden.Id, 987654321, Token, cancellationToken: Ct));
-        var notAGroup = await Assert.ThrowsAsync<RestException>(() => rest.GroupDMChannelAddUserAsync(general.Id, 987654321, Token, cancellationToken: Ct));
+        var unknownChannel = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelAddUserAsync(123456789, 987654321, Token, cancellationToken: Ct)
+        );
+        var hiddenChannel = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelAddUserAsync(hidden.Id, 987654321, Token, cancellationToken: Ct)
+        );
+        var notAGroup = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelAddUserAsync(general.Id, 987654321, Token, cancellationToken: Ct)
+        );
 
         AssertError(unknownChannel, HttpStatusCode.NotFound, 10003);
         AssertError(hiddenChannel, HttpStatusCode.Forbidden, 50001);
@@ -188,8 +213,9 @@ public sealed class GroupDmRecipientTests
         var group = discord.Seed.GroupDMChannel([discord.Seed.User("alice")]);
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Put, $"/channels/{group.Id}/recipients/{carol}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Put, $"/channels/{group.Id}/recipients/{carol}", cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50109);
     }
@@ -204,8 +230,14 @@ public sealed class GroupDmRecipientTests
         var group = discord.Seed.GroupDMChannel([discord.Seed.User("alice")]);
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Put, new StringContent("{nope", Encoding.UTF8, "application/json"), $"/channels/{group.Id}/recipients/{carol}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
+                HttpMethod.Put,
+                new StringContent("{nope", Encoding.UTF8, "application/json"),
+                $"/channels/{group.Id}/recipients/{carol}",
+                cancellationToken: Ct
+            )
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50109);
     }
@@ -218,8 +250,9 @@ public sealed class GroupDmRecipientTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Put, Json("{}"), $"/channels/abc/recipients/def", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Put, Json("{}"), $"/channels/abc/recipients/def", cancellationToken: Ct)
+        );
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "channel_id")).Code);
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "user_id")).Code);
@@ -235,8 +268,9 @@ public sealed class GroupDmRecipientTests
         var group = discord.Seed.GroupDMChannel([discord.Seed.User("alice")]);
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Put, Json("[]"), $"/channels/{group.Id}/recipients/{carol}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Put, Json("[]"), $"/channels/{group.Id}/recipients/{carol}", cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);
         var rootError = discord.Recorded.Requests[^1].ResponseBody!.Value.GetProperty("errors").GetProperty("_errors")[0];
@@ -254,12 +288,30 @@ public sealed class GroupDmRecipientTests
         using var rest = discord.CreateRestClient();
         var tooLong = new string('n', RecipientLimit + 1);
 
-        var types = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Put, Json("""{"access_token":5,"nick":6}"""), $"/channels/{group.Id}/recipients/{carol}", cancellationToken: Ct));
-        var lengths = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Put, Json($$"""{"access_token":"{{tooLong}}","nick":"{{tooLong}}"}"""), $"/channels/{group.Id}/recipients/{carol}", cancellationToken: Ct));
-        var mixed = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Put, Json($$"""{"access_token":5,"nick":"{{tooLong}}"}"""), $"/channels/{group.Id}/recipients/{carol}", cancellationToken: Ct));
+        var types = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
+                HttpMethod.Put,
+                Json("""{"access_token":5,"nick":6}"""),
+                $"/channels/{group.Id}/recipients/{carol}",
+                cancellationToken: Ct
+            )
+        );
+        var lengths = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
+                HttpMethod.Put,
+                Json($$"""{"access_token":"{{tooLong}}","nick":"{{tooLong}}"}"""),
+                $"/channels/{group.Id}/recipients/{carol}",
+                cancellationToken: Ct
+            )
+        );
+        var mixed = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
+                HttpMethod.Put,
+                Json($$"""{"access_token":5,"nick":"{{tooLong}}"}"""),
+                $"/channels/{group.Id}/recipients/{carol}",
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(types, "access_token")).Code);
         Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(types, "nick")).Code);
@@ -281,8 +333,14 @@ public sealed class GroupDmRecipientTests
         using var rest = discord.CreateRestClient();
         var longest = new string('n', RecipientLimit);
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Put, Json($$"""{"access_token":"{{longest}}","nick":"{{longest}}"}"""), $"/channels/{group.Id}/recipients/{carol}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
+                HttpMethod.Put,
+                Json($$"""{"access_token":"{{longest}}","nick":"{{longest}}"}"""),
+                $"/channels/{group.Id}/recipients/{carol}",
+                cancellationToken: Ct
+            )
+        );
 
         AssertError(exception, HttpStatusCode.Forbidden, 50025);
     }
@@ -297,8 +355,14 @@ public sealed class GroupDmRecipientTests
 
         // The channel is resolved before the form of the body is read (observed for the 50035 of the body on PATCH /channels/{channel_id},
         // UR-004; extrapolated here).
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Put, Json("""{"access_token":5}"""), $"/channels/123456789/recipients/987654321", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
+                HttpMethod.Put,
+                Json("""{"access_token":5}"""),
+                $"/channels/123456789/recipients/987654321",
+                cancellationToken: Ct
+            )
+        );
 
         AssertError(exception, HttpStatusCode.NotFound, 10003);
     }
@@ -312,8 +376,9 @@ public sealed class GroupDmRecipientTests
         var hidden = discord.Seed.Guild("Elsewhere", withBot: false).TextChannel("secret");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Put, Json("[]"), $"/channels/{hidden.Id}/recipients/987654321", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Put, Json("[]"), $"/channels/{hidden.Id}/recipients/987654321", cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.Forbidden, 50001);
     }
@@ -328,8 +393,14 @@ public sealed class GroupDmRecipientTests
 
         // The IDs of the path are judged before the channel (observed for a message ID, UR-014; extrapolated here): an unknown channel and a
         // bad body change nothing.
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Put, Json("""{"access_token":5}"""), $"/channels/123456789/recipients/def", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
+                HttpMethod.Put,
+                Json("""{"access_token":5}"""),
+                $"/channels/123456789/recipients/def",
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "user_id")).Code);
         Assert.False(Channels.ChannelsTestSupport.HasFieldError(exception, "access_token"));
@@ -390,7 +461,10 @@ public sealed class GroupDmRecipientTests
         await rest.GroupDMChannelDeleteUserAsync(group.Id, bob, cancellationToken: Ct);
 
         Assert.Empty(Assert.IsType<GroupDMChannel>(await rest.GetChannelAsync(group.Id, cancellationToken: Ct)).Users);
-        Assert.NotEqual(0UL, (await rest.SendMessageAsync(group.Id, new MessageProperties { Content = "alone" }, cancellationToken: Ct)).Id);
+        Assert.NotEqual(
+            0UL,
+            (await rest.SendMessageAsync(group.Id, new MessageProperties { Content = "alone" }, cancellationToken: Ct)).Id
+        );
     }
 
     [Fact]
@@ -473,8 +547,12 @@ public sealed class GroupDmRecipientTests
         using var rest = discord.CreateRestClient();
         await rest.DeleteChannelAsync(group.Id, cancellationToken: Ct);
 
-        var unknown = await Assert.ThrowsAsync<RestException>(() => rest.GroupDMChannelDeleteUserAsync(123456789, alice, cancellationToken: Ct));
-        var left = await Assert.ThrowsAsync<RestException>(() => rest.GroupDMChannelDeleteUserAsync(group.Id, alice, cancellationToken: Ct));
+        var unknown = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelDeleteUserAsync(123456789, alice, cancellationToken: Ct)
+        );
+        var left = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelDeleteUserAsync(group.Id, alice, cancellationToken: Ct)
+        );
 
         AssertError(unknown, HttpStatusCode.NotFound, 10003);
         AssertError(left, HttpStatusCode.NotFound, 10003);
@@ -490,7 +568,9 @@ public sealed class GroupDmRecipientTests
         var hidden = discord.Seed.Guild("Elsewhere", withBot: false).TextChannel("secret");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GroupDMChannelDeleteUserAsync(hidden.Id, alice, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelDeleteUserAsync(hidden.Id, alice, cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.Forbidden, 50001);
     }
@@ -506,7 +586,9 @@ public sealed class GroupDmRecipientTests
         var dm = discord.Seed.DMChannel(alice);
         using var rest = discord.CreateRestClient();
 
-        var inGuild = await Assert.ThrowsAsync<RestException>(() => rest.GroupDMChannelDeleteUserAsync(general.Id, alice, cancellationToken: Ct));
+        var inGuild = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GroupDMChannelDeleteUserAsync(general.Id, alice, cancellationToken: Ct)
+        );
         var inDm = await Assert.ThrowsAsync<RestException>(() => rest.GroupDMChannelDeleteUserAsync(dm.Id, alice, cancellationToken: Ct));
 
         AssertError(inGuild, HttpStatusCode.BadRequest, 50024);
@@ -522,8 +604,9 @@ public sealed class GroupDmRecipientTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Delete, $"/channels/abc/recipients/def", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Delete, $"/channels/abc/recipients/def", cancellationToken: Ct)
+        );
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "channel_id")).Code);
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "user_id")).Code);

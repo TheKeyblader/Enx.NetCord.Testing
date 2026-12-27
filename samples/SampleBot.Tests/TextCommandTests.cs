@@ -141,12 +141,12 @@ public sealed class TextCommandTests
     }
 
     // The bot sent one message in #general: a reply to the command, with this text. Returns that request.
-    private static RecordedRestRequest AssertReplied(SampleBotHarness harness, ulong command, string content)
-        => harness.Discord.Recorded.ShouldHaveRequestedOnce(
-            $"POST /channels/{harness.General}/messages",
-            request => request.RequestBody is { } body
-                && body.GetProperty("content").GetString() == content
-                && body.GetProperty("message_reference").GetProperty("message_id").ToString() == command.ToString(CultureInfo.InvariantCulture));
+    private static RecordedRestRequest AssertReplied(SampleBotHarness harness, ulong command, string content) =>
+        harness.Discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{harness.General}/messages", request =>
+            request.RequestBody is { } body
+            && body.GetProperty("content").GetString() == content
+            && body.GetProperty("message_reference").GetProperty("message_id").ToString() == command.ToString(CultureInfo.InvariantCulture)
+        );
 
     // A die that always shows the same face, and remembers the number of sides of each throw.
     private sealed class LoadedDice(int face) : IDice

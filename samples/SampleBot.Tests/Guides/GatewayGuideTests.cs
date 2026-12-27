@@ -24,10 +24,9 @@ public sealed class GatewayGuideTests
         var alice = guild.Member("alice");
         var general = guild.TextChannel("general");
 
-        using var client = discord.CreateGatewayClient(new()
-        {
-            Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent,
-        });
+        using var client = discord.CreateGatewayClient(
+            new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent }
+        );
         var received = new List<string>();
         client.MessageCreate += message =>
         {
@@ -60,10 +59,9 @@ public sealed class GatewayGuideTests
         var bob = guild.Member("bob");
         var question = general.Message("Anyone there?", alice);
 
-        using var client = discord.CreateGatewayClient(new()
-        {
-            Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent,
-        });
+        using var client = discord.CreateGatewayClient(
+            new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent }
+        );
         Message? reply = null;
         client.MessageCreate += message =>
         {
@@ -156,7 +154,8 @@ public sealed class GatewayGuideTests
     {
         await using var discord = FakeDiscord.Create();
         using var client = discord.CreateGatewayClient(
-            new() { Intents = GatewayIntents.GuildUsers | GatewayIntents.GuildPresences | GatewayIntents.MessageContent });
+            new() { Intents = GatewayIntents.GuildUsers | GatewayIntents.GuildPresences | GatewayIntents.MessageContent }
+        );
 
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
@@ -171,11 +170,7 @@ public sealed class GatewayGuideTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
 
-        using var sharded = discord.CreateShardedGatewayClient(new()
-        {
-            TotalShardCount = 2,
-            IntentsFactory = _ => GatewayIntents.Guilds,
-        });
+        using var sharded = discord.CreateShardedGatewayClient(new() { TotalShardCount = 2, IntentsFactory = _ => GatewayIntents.Guilds });
         await sharded.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(sharded, Ct);
 
@@ -194,10 +189,9 @@ public sealed class GatewayGuideTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         var general = guild.TextChannel("general");
-        using var client = discord.CreateGatewayClient(new()
-        {
-            Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent,
-        });
+        using var client = discord.CreateGatewayClient(
+            new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent }
+        );
         var received = new List<string>();
         client.MessageCreate += message =>
         {
@@ -247,10 +241,9 @@ public sealed class GatewayGuideTests
         var guild = discord.Seed.Guild("Test");
         var alice = guild.Member("alice");
         var general = guild.TextChannel("general");
-        using var client = discord.CreateGatewayClient(new()
-        {
-            Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent,
-        });
+        using var client = discord.CreateGatewayClient(
+            new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.MessageContent }
+        );
         var received = new List<string>();
         client.MessageCreate += message =>
         {
@@ -342,8 +335,9 @@ public sealed class GatewayGuideTests
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => discord.Interactions.SlashCommand("ping", alice, general.Id).DispatchAsync(Ct));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.SlashCommand("ping", alice, general.Id).DispatchAsync(Ct)
+        );
 
         Assert.Equal("broken handler", error.Message);
         discord.Interactions.GetResult(interactionId).ShouldHaveRespondedWithMessage(m => m.Content == "pong");
@@ -367,10 +361,7 @@ public sealed class GatewayGuideTests
         await client.StartAsync(cancellationToken: Ct);
         await discord.Gateway.WaitForReadyAsync(client, Ct);
 
-        discord.Gateway.Dispatch(
-            "WEBHOOKS_UPDATE",
-            $$"""{"guild_id":"{{guild.Id}}","channel_id":"{{general.Id}}"}""",
-            guild.Id);
+        discord.Gateway.Dispatch("WEBHOOKS_UPDATE", $$"""{"guild_id":"{{guild.Id}}","channel_id":"{{general.Id}}"}""", guild.Id);
         await discord.Gateway.FlushAsync(Ct);
 
         Assert.Equal([general.Id], updated);

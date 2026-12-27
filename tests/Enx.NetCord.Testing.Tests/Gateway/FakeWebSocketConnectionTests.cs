@@ -36,8 +36,9 @@ public sealed class FakeWebSocketConnectionTests
         await using var discord = FakeDiscord.Create();
         using var connection = discord.GatewayServer.CreateProvider().CreateConnection();
 
-        var error = await Assert.ThrowsAsync<NotSupportedException>(
-            () => connection.OpenAsync(new Uri("wss://fake.discord.test/?v=10&encoding=json&compress=zlib-stream"), Ct).AsTask());
+        var error = await Assert.ThrowsAsync<NotSupportedException>(() =>
+            connection.OpenAsync(new Uri("wss://fake.discord.test/?v=10&encoding=json&compress=zlib-stream"), Ct).AsTask()
+        );
 
         Assert.Contains("UncompressedGatewayCompression", error.Message, StringComparison.Ordinal);
     }
@@ -141,7 +142,9 @@ public sealed class FakeWebSocketConnectionTests
         await using var discord = FakeDiscord.Create();
         using var connection = await GatewayTestSupport.OpenAsync(discord);
         using var hello = await GatewayTestSupport.ReceiveAsync(connection);
-        var identify = Encoding.UTF8.GetBytes($$$"""{"op":2,"d":{"token":"Bot {{{discord.Token.RawToken}}}","properties":{},"intents":1}}""");
+        var identify = Encoding.UTF8.GetBytes(
+            $$$"""{"op":2,"d":{"token":"Bot {{{discord.Token.RawToken}}}","properties":{},"intents":1}}"""
+        );
 
         await connection.SendAsync(identify.AsMemory(0, 10), WebSocketMessageType.Text, WebSocketMessageFlags.None, Ct);
         await connection.SendAsync(identify.AsMemory(10), WebSocketMessageType.Text, WebSocketMessageFlags.EndOfMessage, Ct);
@@ -207,13 +210,17 @@ public sealed class FakeWebSocketConnectionTests
 
         await GatewayTestSupport.SendTextAsync(
             connection,
-            $$$"""{"op":2,"d":{"token":"{{{discord.Token.RawToken}}}","properties":{},"intents":1,"shard":[1,3]}}""");
+            $$$"""{"op":2,"d":{"token":"{{{discord.Token.RawToken}}}","properties":{},"intents":1,"shard":[1,3]}}"""
+        );
         using var ready = await GatewayTestSupport.ReceiveAsync(connection);
 
         var d = ready!.RootElement.GetProperty("d");
         Assert.Equal([1, 3], d.GetProperty("shard").EnumerateArray().Select(x => x.GetInt32()));
         Assert.Equal(10, d.GetProperty("v").GetInt32());
-        Assert.Equal(discord.ApplicationId.ToString(System.Globalization.CultureInfo.InvariantCulture), d.GetProperty("application").GetProperty("id").GetString());
+        Assert.Equal(
+            discord.ApplicationId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            d.GetProperty("application").GetProperty("id").GetString()
+        );
         Assert.Equal(0, d.GetProperty("application").GetProperty("flags").GetInt32());
         Assert.True(d.GetProperty("user").GetProperty("bot").GetBoolean());
     }

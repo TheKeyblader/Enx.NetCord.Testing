@@ -18,9 +18,13 @@ internal static class CommandDispatches
     /// <summary>Translates the permissions of a command in a guild after a change.</summary>
     /// <param name="updated">The fact.</param>
     /// <returns>The dispatch.</returns>
-    public static GatewayDispatch PermissionsUpdateOf(CommandPermissionsUpdated updated)
-        => new(
+    public static GatewayDispatch PermissionsUpdateOf(CommandPermissionsUpdated updated) =>
+        new(
             ApplicationCommandPermissionsUpdate,
             updated.Permissions.GuildId,
-            JsonSerializer.SerializeToUtf8Bytes(CommandWire.ToResponse(updated.Permissions), FakeDiscordJsonContext.Default.CommandPermissionsResponse));
+            JsonSerializer.SerializeToUtf8Bytes(
+                CommandWire.ToResponse(updated.Permissions),
+                FakeDiscordJsonContext.Default.CommandPermissionsResponse
+            )
+        );
 }

@@ -39,7 +39,9 @@ public sealed class SeedReactionTests
         channel.Reaction(message, "👍", alice);
 
         using var rest = discord.CreateRestClient();
-        var reaction = Assert.Single((await rest.GetMessageAsync(channel.Id, message, cancellationToken: TestContext.Current.CancellationToken)).Reactions);
+        var reaction = Assert.Single(
+            (await rest.GetMessageAsync(channel.Id, message, cancellationToken: TestContext.Current.CancellationToken)).Reactions
+        );
         Assert.Equal((2, 1, 1), (reaction.Count, reaction.CountDetails.Normal, reaction.CountDetails.Burst));
     }
 

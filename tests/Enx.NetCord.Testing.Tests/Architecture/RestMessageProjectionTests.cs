@@ -16,7 +16,8 @@ public sealed partial class RestMessageProjectionTests
     // (`new MessageResponse`, or a `MessageResponse` variable initialized with a target-typed `new`).
     [GeneratedRegex(
         @"\bMessageWire\s*\.\s*ToResponse\b|\busing\s+(?:static\s+|\w+\s*=\s*)[\w.:]*\bMessageWire\s*;|\bnew\s+MessageResponse\b"
-        + @"|\bMessageResponse\s*\??\s+\w+\s*=\s*new\s*\(")]
+            + @"|\bMessageResponse\s*\??\s+\w+\s*=\s*new\s*\("
+    )]
     private static partial Regex Bypass();
 
     private static bool Bypasses(string source) => Bypass().IsMatch(RestIsolationScanner.Sanitize(source));
@@ -25,7 +26,8 @@ public sealed partial class RestMessageProjectionTests
     public void RestSources_NeverProjectAMessageWithoutTheContentRule()
     {
         var root = RestIsolationScanner.FindRepositoryRoot();
-        var files = Directory.EnumerateFiles(Path.Combine(root, "src", "Enx.NetCord.Testing", "Rest"), "*.cs", SearchOption.AllDirectories)
+        var files = Directory
+            .EnumerateFiles(Path.Combine(root, "src", "Enx.NetCord.Testing", "Rest"), "*.cs", SearchOption.AllDirectories)
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
             .Where(path => path != Projector)
             .Order(StringComparer.Ordinal)
@@ -37,8 +39,9 @@ public sealed partial class RestMessageProjectionTests
         Assert.True(
             offenders.Count == 0,
             "A route answers a message through MessageWire.ToRestResponse (MESSAGE_CONTENT intent):"
-            + Environment.NewLine
-            + string.Join(Environment.NewLine, offenders));
+                + Environment.NewLine
+                + string.Join(Environment.NewLine, offenders)
+        );
     }
 
     [Theory]

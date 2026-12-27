@@ -28,7 +28,8 @@ internal static class SeedChannels
         ChannelKind kind,
         string name,
         ulong? id,
-        SeededChannelOptions? options)
+        SeededChannelOptions? options
+    )
     {
         ArgumentNullException.ThrowIfNull(name);
         ValidateName(name);
@@ -46,7 +47,8 @@ internal static class SeedChannels
             options?.Position,
             options?.Topic,
             options?.Nsfw ?? false,
-            options?.Slowmode ?? 0);
+            options?.Slowmode ?? 0
+        );
         return SeedGuard.Unwrap(fake.State.CreateGuildChannel(StateCaller.Fixture, input));
     }
 
@@ -57,7 +59,10 @@ internal static class SeedChannels
         if (length is < 1 or > FakeDiscordState.MaxChannelNameLength)
         {
             throw new ArgumentOutOfRangeException(
-                nameof(name), length, $"A channel name is between 1 and {FakeDiscordState.MaxChannelNameLength} characters long.");
+                nameof(name),
+                length,
+                $"A channel name is between 1 and {FakeDiscordState.MaxChannelNameLength} characters long."
+            );
         }
     }
 
@@ -78,7 +83,10 @@ internal static class SeedChannels
             if (topic.Length > traits.TopicMaxLength)
             {
                 throw new ArgumentOutOfRangeException(
-                    nameof(options), topic.Length, $"The topic of a {Describe(kind)} is at most {traits.TopicMaxLength} characters long.");
+                    nameof(options),
+                    topic.Length,
+                    $"The topic of a {Describe(kind)} is at most {traits.TopicMaxLength} characters long."
+                );
             }
         }
 
@@ -95,7 +103,10 @@ internal static class SeedChannels
         if (options.Slowmode is < 0 or > MaxSlowmode)
         {
             throw new ArgumentOutOfRangeException(
-                nameof(options), options.Slowmode, $"The slowmode is between 0 and {MaxSlowmode} seconds.");
+                nameof(options),
+                options.Slowmode,
+                $"The slowmode is between 0 and {MaxSlowmode} seconds."
+            );
         }
 
         if (options.Position is < 0)
@@ -104,15 +115,16 @@ internal static class SeedChannels
         }
     }
 
-    private static string Describe(ChannelKind kind) => kind switch
-    {
-        ChannelKind.GuildText => "text channel",
-        ChannelKind.GuildAnnouncement => "announcement channel",
-        ChannelKind.GuildVoice => "voice channel",
-        ChannelKind.GuildStageVoice => "stage channel",
-        ChannelKind.GuildCategory => "category",
-        ChannelKind.GuildForum => "forum channel",
-        ChannelKind.GuildMedia => "media channel",
-        _ => "channel",
-    };
+    private static string Describe(ChannelKind kind) =>
+        kind switch
+        {
+            ChannelKind.GuildText => "text channel",
+            ChannelKind.GuildAnnouncement => "announcement channel",
+            ChannelKind.GuildVoice => "voice channel",
+            ChannelKind.GuildStageVoice => "stage channel",
+            ChannelKind.GuildCategory => "category",
+            ChannelKind.GuildForum => "forum channel",
+            ChannelKind.GuildMedia => "media channel",
+            _ => "channel",
+        };
 }

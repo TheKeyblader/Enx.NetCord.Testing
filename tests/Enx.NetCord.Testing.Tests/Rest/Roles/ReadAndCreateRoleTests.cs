@@ -105,7 +105,9 @@ public sealed class ReadAndCreateRoleTests
         using var rest = discord.CreateRestClient();
 
         var unknownRole = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildRoleAsync(guild.Id, 424242, cancellationToken: Ct));
-        var roleOfAnotherGuild = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildRoleAsync(guild.Id, foreign, cancellationToken: Ct));
+        var roleOfAnotherGuild = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetGuildRoleAsync(guild.Id, foreign, cancellationToken: Ct)
+        );
         var unknownGuild = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildRoleAsync(424242, foreign, cancellationToken: Ct));
         var denied = await Assert.ThrowsAsync<RestException>(() => rest.GetGuildRoleAsync(elsewhere.Id, hidden, cancellationToken: Ct));
 
@@ -123,8 +125,9 @@ public sealed class ReadAndCreateRoleTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{"abc"}/roles/{"def"}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{"abc"}/roles/{"def"}", cancellationToken: Ct)
+        );
 
         Assert.Single(FieldErrors(exception, "guild_id"));
         Assert.Single(FieldErrors(exception, "role_id"));
@@ -172,7 +175,8 @@ public sealed class ReadAndCreateRoleTests
                 Icon = Image(1, 2, 3),
                 UnicodeIcon = "🛡️",
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal("Moderators", role.Name);
         Assert.Equal(Permissions.ManageMessages | Permissions.KickUsers, role.Permissions);
@@ -195,9 +199,13 @@ public sealed class ReadAndCreateRoleTests
         var role = await rest.CreateGuildRoleAsync(
             guild.Id,
             new RoleProperties { Colors = new RoleColorsProperties(new Color(1)) { TertiaryColor = new Color(2) } },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
-        Assert.Equal((11127295, 16759788, 16761760), (role.Colors.PrimaryColor.RawValue, role.Colors.SecondaryColor!.Value.RawValue, role.Colors.TertiaryColor!.Value.RawValue));
+        Assert.Equal(
+            (11127295, 16759788, 16761760),
+            (role.Colors.PrimaryColor.RawValue, role.Colors.SecondaryColor!.Value.RawValue, role.Colors.TertiaryColor!.Value.RawValue)
+        );
     }
 
     [Fact]
@@ -209,10 +217,20 @@ public sealed class ReadAndCreateRoleTests
         using var rest = discord.CreateRestClient();
 
         using var json = await ReadJsonAsync(
-            rest.SendRequestAsync(HttpMethod.Post, Json("""{"name":"Legacy","color":255,"permissions":8}"""), $"/guilds/{guild.Id}/roles", cancellationToken: Ct), Ct);
+            rest.SendRequestAsync(
+                HttpMethod.Post,
+                Json("""{"name":"Legacy","color":255,"permissions":8}"""),
+                $"/guilds/{guild.Id}/roles",
+                cancellationToken: Ct
+            ),
+            Ct
+        );
 
         var root = json.RootElement;
-        Assert.Equal(("Legacy", "8", 255), (root.GetProperty("name").GetString(), root.GetProperty("permissions").GetString(), root.GetProperty("color").GetInt32()));
+        Assert.Equal(
+            ("Legacy", "8", 255),
+            (root.GetProperty("name").GetString(), root.GetProperty("permissions").GetString(), root.GetProperty("color").GetInt32())
+        );
         Assert.Equal(255, root.GetProperty("colors").GetProperty("primary_color").GetInt32());
         Assert.Equal(JsonValueKind.Null, root.GetProperty("icon").ValueKind);
     }
@@ -259,9 +277,14 @@ public sealed class ReadAndCreateRoleTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        await using (await rest.SendRequestAsync(HttpMethod.Post, Json("""{"name":"vip","mentionable":1}"""), $"/guilds/{guild.Id}/roles", cancellationToken: Ct))
-        {
-        }
+        await using (
+            await rest.SendRequestAsync(
+                HttpMethod.Post,
+                Json("""{"name":"vip","mentionable":1}"""),
+                $"/guilds/{guild.Id}/roles",
+                cancellationToken: Ct
+            )
+        ) { }
 
         var roles = await rest.GetGuildRolesAsync(guild.Id, cancellationToken: Ct);
         var created = Assert.Single(roles, r => r.Name == "vip");
@@ -280,8 +303,9 @@ public sealed class ReadAndCreateRoleTests
             .Replace("NAME", new string('n', 101), StringComparison.Ordinal)
             .Replace("EMOJI", new string('e', 101), StringComparison.Ordinal);
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json(body), $"/guilds/{guild.Id}/roles", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, Json(body), $"/guilds/{guild.Id}/roles", cancellationToken: Ct)
+        );
 
         Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(exception, "name")).Code);
         Assert.Equal("BASE_TYPE_MAX_LENGTH", Assert.Single(FieldErrors(exception, "unicode_emoji")).Code);
@@ -297,10 +321,12 @@ public sealed class ReadAndCreateRoleTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var notAnObject = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json("[]"), $"/guilds/{guild.Id}/roles", cancellationToken: Ct));
-        var invalid = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json("{name:"), $"/guilds/{guild.Id}/roles", cancellationToken: Ct));
+        var notAnObject = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, Json("[]"), $"/guilds/{guild.Id}/roles", cancellationToken: Ct)
+        );
+        var invalid = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, Json("{name:"), $"/guilds/{guild.Id}/roles", cancellationToken: Ct)
+        );
 
         Assert.Equal(50035, notAnObject.Error!.Code);
         AssertError(invalid, HttpStatusCode.BadRequest, 50109);
@@ -317,8 +343,12 @@ public sealed class ReadAndCreateRoleTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var unknown = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildRoleAsync(424242, new RoleProperties(), cancellationToken: Ct));
-        var denied = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildRoleAsync(elsewhere.Id, new RoleProperties(), cancellationToken: Ct));
+        var unknown = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildRoleAsync(424242, new RoleProperties(), cancellationToken: Ct)
+        );
+        var denied = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildRoleAsync(elsewhere.Id, new RoleProperties(), cancellationToken: Ct)
+        );
 
         AssertError(unknown, HttpStatusCode.NotFound, 10004);
         AssertError(denied, HttpStatusCode.Forbidden, 50001);
@@ -341,7 +371,9 @@ public sealed class ReadAndCreateRoleTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.CreateGuildRoleAsync(guild.Id, new RoleProperties { Name = "one too many" }, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildRoleAsync(guild.Id, new RoleProperties { Name = "one too many" }, cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 30005);
         Assert.Equal(FakeDiscordState.MaxRolesPerGuild, discord.State.ListGuildRoles(StateCaller.Fixture, guild.Id).Value.Length);

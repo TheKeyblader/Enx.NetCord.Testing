@@ -60,7 +60,10 @@ public sealed class ComponentValidationTests
     [Parity("component:validation")]
     public void ReadMessageComponents_ValidRowsAndMenu_NoError()
     {
-        var components = Array(RowOf(Button("a"), Button("b"), """{"type":2,"style":5,"label":"docs","url":"https://example.com"}"""), RowOf(Select()));
+        var components = Array(
+            RowOf(Button("a"), Button("b"), """{"type":2,"style":5,"label":"docs","url":"https://example.com"}"""),
+            RowOf(Select())
+        );
 
         Assert.Empty(Errors(components));
     }
@@ -121,7 +124,10 @@ public sealed class ComponentValidationTests
     [Parity("component:validation")]
     [Parity("50035")]
     [InlineData("""[{"type":1,"components":[{"type":1,"components":[]}]}]""", "components.0.components.0.type=UNION_TYPE_CHOICES")]
-    [InlineData("""[{"type":1,"components":[{"type":4,"custom_id":"t","style":1}]}]""", "components.0.components.0.type=UNION_TYPE_CHOICES")]
+    [InlineData(
+        """[{"type":1,"components":[{"type":4,"custom_id":"t","style":1}]}]""",
+        "components.0.components.0.type=UNION_TYPE_CHOICES"
+    )]
     [InlineData("""[{"type":1,"components":[{"type":10,"content":"x"}]}]""", "components.0.components.0.type=UNION_TYPE_CHOICES")]
     [InlineData("""[{"type":1,"components":[]}]""", "components.0.components=BASE_TYPE_BAD_LENGTH")]
     [InlineData("""[{"type":1}]""", "components.0.components=BASE_TYPE_REQUIRED")]
@@ -163,19 +169,37 @@ public sealed class ComponentValidationTests
     [InlineData("""{"type":2,"label":"x","custom_id":"a"}""", "components.0.components.0.style=BASE_TYPE_REQUIRED")]
     [InlineData("""{"type":2,"style":9,"custom_id":"a"}""", "components.0.components.0.style=ENUM_TYPE_COERCE")]
     [InlineData("""{"type":2,"style":1}""", "components.0.components.0.custom_id=BASE_TYPE_REQUIRED")]
-    [InlineData("""{"type":2,"style":3,"custom_id":"a","url":"https://example.com"}""", "components.0.components.0.url=BUTTON_COMPONENT_FIELD_NOT_ALLOWED")]
+    [InlineData(
+        """{"type":2,"style":3,"custom_id":"a","url":"https://example.com"}""",
+        "components.0.components.0.url=BUTTON_COMPONENT_FIELD_NOT_ALLOWED"
+    )]
     [InlineData("""{"type":2,"style":5,"label":"x"}""", "components.0.components.0.url=BASE_TYPE_REQUIRED")]
-    [InlineData("""{"type":2,"style":5,"url":"https://example.com","custom_id":"a"}""", "components.0.components.0.custom_id=BUTTON_COMPONENT_FIELD_NOT_ALLOWED")]
+    [InlineData(
+        """{"type":2,"style":5,"url":"https://example.com","custom_id":"a"}""",
+        "components.0.components.0.custom_id=BUTTON_COMPONENT_FIELD_NOT_ALLOWED"
+    )]
     [InlineData("""{"type":2,"style":5,"url":"ftp://example.com"}""", "components.0.components.0.url=BUTTON_COMPONENT_INVALID_URL")]
     [InlineData("""{"type":2,"style":5,"url":"not a url"}""", "components.0.components.0.url=URL_TYPE_INVALID_URL")]
     [InlineData("""{"type":2,"style":5,"url":"/path"}""", "components.0.components.0.url=URL_TYPE_INVALID_URL")]
     [InlineData("""{"type":2,"style":5,"url":"file:///path"}""", "components.0.components.0.url=BUTTON_COMPONENT_INVALID_URL")]
     [InlineData("""{"type":2,"style":6}""", "components.0.components.0.sku_id=BASE_TYPE_REQUIRED")]
     [InlineData("""{"type":2,"style":6,"sku_id":"1","label":"x"}""", "components.0.components.0.label=BUTTON_COMPONENT_FIELD_NOT_ALLOWED")]
-    [InlineData("""{"type":2,"style":6,"sku_id":"1","custom_id":"a"}""", "components.0.components.0.custom_id=BUTTON_COMPONENT_FIELD_NOT_ALLOWED")]
-    [InlineData("""{"type":2,"style":6,"sku_id":"1","emoji":{"name":"x"}}""", "components.0.components.0.emoji=BUTTON_COMPONENT_FIELD_NOT_ALLOWED")]
-    [InlineData("""{"type":2,"style":1,"custom_id":"a","sku_id":"1"}""", "components.0.components.0.sku_id=BUTTON_COMPONENT_FIELD_NOT_ALLOWED")]
-    [InlineData("""{"type":2,"style":1,"custom_id":"a","emoji":{"id":"x","name":"y"}}""", "components.0.components.0.emoji.id=NUMBER_TYPE_COERCE")]
+    [InlineData(
+        """{"type":2,"style":6,"sku_id":"1","custom_id":"a"}""",
+        "components.0.components.0.custom_id=BUTTON_COMPONENT_FIELD_NOT_ALLOWED"
+    )]
+    [InlineData(
+        """{"type":2,"style":6,"sku_id":"1","emoji":{"name":"x"}}""",
+        "components.0.components.0.emoji=BUTTON_COMPONENT_FIELD_NOT_ALLOWED"
+    )]
+    [InlineData(
+        """{"type":2,"style":1,"custom_id":"a","sku_id":"1"}""",
+        "components.0.components.0.sku_id=BUTTON_COMPONENT_FIELD_NOT_ALLOWED"
+    )]
+    [InlineData(
+        """{"type":2,"style":1,"custom_id":"a","emoji":{"id":"x","name":"y"}}""",
+        "components.0.components.0.emoji.id=NUMBER_TYPE_COERCE"
+    )]
     [InlineData("""{"type":2,"style":1,"custom_id":"a","emoji":{"id":"1"}}""", "components.0.components.0.emoji.name=BASE_TYPE_REQUIRED")]
     [InlineData("""{"type":2,"style":1,"custom_id":"a","disabled":"x"}""", "components.0.components.0.disabled=BOOLEAN_TYPE_CONVERT")]
     public void ReadMessageComponents_Button_IsJudgedByItsStyle(string button, string expected)
@@ -245,17 +269,50 @@ public sealed class ComponentValidationTests
     [InlineData("""{"type":3,"custom_id":"m","options":["x"]}""", "components.0.components.0.options.0=MODEL_TYPE_CONVERT")]
     [InlineData("""{"type":3,"custom_id":"m","options":[{"value":"a"}]}""", "components.0.components.0.options.0.label=BASE_TYPE_REQUIRED")]
     [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A"}]}""", "components.0.components.0.options.0.value=BASE_TYPE_REQUIRED")]
-    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"","value":"a"}]}""", "components.0.components.0.options.0.label=BASE_TYPE_BAD_LENGTH")]
-    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a","emoji":{"name":"x"},"default":"x"}]}""", "components.0.components.0.options.0.default=BOOLEAN_TYPE_CONVERT")]
-    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"}],"min_values":26}""", "components.0.components.0.min_values=NUMBER_TYPE_MAX")]
-    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"}],"min_values":-1}""", "components.0.components.0.min_values=NUMBER_TYPE_MIN")]
-    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"}],"max_values":0}""", "components.0.components.0.max_values=NUMBER_TYPE_MIN")]
-    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"}],"max_values":26}""", "components.0.components.0.max_values=NUMBER_TYPE_MAX")]
-    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"},{"label":"B","value":"b"},{"label":"C","value":"c"}],"min_values":3,"max_values":2}""", "components.0.components.0.min_values=SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES")]
-    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"},{"label":"B","value":"b"}],"max_values":3}""", "components.0.components.0.max_values=SELECT_COMPONENT_MAX_VALUES_EXCEEDS_OPTIONS")]
-    [InlineData("""{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"},{"label":"B","value":"a"}]}""", "components.0.components.0.options.1.value=SELECT_COMPONENT_OPTION_VALUE_DUPLICATED")]
-    [InlineData("""{"type":5,"custom_id":"m","default_values":[{"id":"1","type":"user"},{"id":"2","type":"user"}]}""", "components.0.components.0.default_values=SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE")]
-    [InlineData("""{"type":5,"custom_id":"m","min_values":2,"max_values":3,"default_values":[{"id":"1","type":"user"}]}""", "components.0.components.0.default_values=SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE")]
+    [InlineData(
+        """{"type":3,"custom_id":"m","options":[{"label":"","value":"a"}]}""",
+        "components.0.components.0.options.0.label=BASE_TYPE_BAD_LENGTH"
+    )]
+    [InlineData(
+        """{"type":3,"custom_id":"m","options":[{"label":"A","value":"a","emoji":{"name":"x"},"default":"x"}]}""",
+        "components.0.components.0.options.0.default=BOOLEAN_TYPE_CONVERT"
+    )]
+    [InlineData(
+        """{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"}],"min_values":26}""",
+        "components.0.components.0.min_values=NUMBER_TYPE_MAX"
+    )]
+    [InlineData(
+        """{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"}],"min_values":-1}""",
+        "components.0.components.0.min_values=NUMBER_TYPE_MIN"
+    )]
+    [InlineData(
+        """{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"}],"max_values":0}""",
+        "components.0.components.0.max_values=NUMBER_TYPE_MIN"
+    )]
+    [InlineData(
+        """{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"}],"max_values":26}""",
+        "components.0.components.0.max_values=NUMBER_TYPE_MAX"
+    )]
+    [InlineData(
+        """{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"},{"label":"B","value":"b"},{"label":"C","value":"c"}],"min_values":3,"max_values":2}""",
+        "components.0.components.0.min_values=SELECT_COMPONENT_MIN_VALUES_EXCEEDS_MAX_VALUES"
+    )]
+    [InlineData(
+        """{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"},{"label":"B","value":"b"}],"max_values":3}""",
+        "components.0.components.0.max_values=SELECT_COMPONENT_MAX_VALUES_EXCEEDS_OPTIONS"
+    )]
+    [InlineData(
+        """{"type":3,"custom_id":"m","options":[{"label":"A","value":"a"},{"label":"B","value":"a"}]}""",
+        "components.0.components.0.options.1.value=SELECT_COMPONENT_OPTION_VALUE_DUPLICATED"
+    )]
+    [InlineData(
+        """{"type":5,"custom_id":"m","default_values":[{"id":"1","type":"user"},{"id":"2","type":"user"}]}""",
+        "components.0.components.0.default_values=SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE"
+    )]
+    [InlineData(
+        """{"type":5,"custom_id":"m","min_values":2,"max_values":3,"default_values":[{"id":"1","type":"user"}]}""",
+        "components.0.components.0.default_values=SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE"
+    )]
     [InlineData("""{"type":5,"custom_id":"m","default_values":"x"}""", "components.0.components.0.default_values=BASE_TYPE_BAD_TYPE")]
     [InlineData("""{"type":8,"custom_id":"m","channel_types":"x"}""", "components.0.components.0.channel_types=BASE_TYPE_BAD_TYPE")]
     public void ReadMessageComponents_SelectMenu_IsJudged(string menu, string expected)
@@ -268,14 +325,50 @@ public sealed class ComponentValidationTests
     [Parity("50035")]
     public void ReadMessageComponents_BoundsOfASelectMenu_AreJudged()
     {
-        var options = string.Join(",", Enumerable.Range(0, 26).Select(i => $$"""{"label":"L{{i.ToString(CultureInfo.InvariantCulture)}}","value":"v{{i.ToString(CultureInfo.InvariantCulture)}}"}"""));
+        var options = string.Join(
+            ",",
+            Enumerable
+                .Range(0, 26)
+                .Select(i =>
+                    $$"""{"label":"L{{i.ToString(CultureInfo.InvariantCulture)}}","value":"v{{i.ToString(CultureInfo.InvariantCulture)}}"}"""
+                )
+        );
         var tooMany = Errors(Array(RowOf($$"""{"type":3,"custom_id":"m","options":[{{options}}]}""")));
-        var longest = Errors(Array(RowOf($$"""{"type":3,"custom_id":"m","placeholder":"{{Chars('p', 150)}}","min_values":0,"max_values":1,"options":[{"label":"{{Chars('l', 100)}}","value":"{{Chars('v', 100)}}","description":"{{Chars('d', 100)}}"}]}""")));
-        var maxOptions = string.Join(",", Enumerable.Range(0, 25).Select(i => $$"""{"label":"L{{i.ToString(CultureInfo.InvariantCulture)}}","value":"v{{i.ToString(CultureInfo.InvariantCulture)}}"}"""));
-        var maxValuesAtTheOptionCount = Errors(Array(RowOf($$"""{"type":3,"custom_id":"m","min_values":0,"max_values":25,"options":[{{maxOptions}}]}""")));
-        var placeholder = Errors(Array(RowOf($$"""{"type":3,"custom_id":"m","placeholder":"{{Chars('p', 151)}}","options":[{"label":"A","value":"a"}]}""")));
-        var option = Errors(Array(RowOf($$"""{"type":3,"custom_id":"m","options":[{"label":"{{Chars('l', 101)}}","value":"{{Chars('v', 101)}}","description":"{{Chars('d', 101)}}"}]}""")));
-        var defaults = Errors(Array(RowOf($$"""{"type":6,"custom_id":"m","default_values":[{{string.Join(",", Enumerable.Repeat("""{"id":"1","type":"role"}""", 26))}}]}""")));
+        var longest = Errors(
+            Array(
+                RowOf(
+                    $$"""{"type":3,"custom_id":"m","placeholder":"{{Chars('p', 150)}}","min_values":0,"max_values":1,"options":[{"label":"{{Chars('l', 100)}}","value":"{{Chars('v', 100)}}","description":"{{Chars('d', 100)}}"}]}"""
+                )
+            )
+        );
+        var maxOptions = string.Join(
+            ",",
+            Enumerable
+                .Range(0, 25)
+                .Select(i =>
+                    $$"""{"label":"L{{i.ToString(CultureInfo.InvariantCulture)}}","value":"v{{i.ToString(CultureInfo.InvariantCulture)}}"}"""
+                )
+        );
+        var maxValuesAtTheOptionCount = Errors(
+            Array(RowOf($$"""{"type":3,"custom_id":"m","min_values":0,"max_values":25,"options":[{{maxOptions}}]}"""))
+        );
+        var placeholder = Errors(
+            Array(RowOf($$"""{"type":3,"custom_id":"m","placeholder":"{{Chars('p', 151)}}","options":[{"label":"A","value":"a"}]}"""))
+        );
+        var option = Errors(
+            Array(
+                RowOf(
+                    $$"""{"type":3,"custom_id":"m","options":[{"label":"{{Chars('l', 101)}}","value":"{{Chars('v', 101)}}","description":"{{Chars('d', 101)}}"}]}"""
+                )
+            )
+        );
+        var defaults = Errors(
+            Array(
+                RowOf(
+                    $$"""{"type":6,"custom_id":"m","default_values":[{{string.Join(",", Enumerable.Repeat("""{"id":"1","type":"role"}""", 26))}}]}"""
+                )
+            )
+        );
 
         Assert.Equal(["components.0.components.0.options=BASE_TYPE_BAD_LENGTH"], tooMany);
         Assert.Empty(longest);
@@ -287,7 +380,8 @@ public sealed class ComponentValidationTests
                 "components.0.components.0.options.0.label=BASE_TYPE_BAD_LENGTH",
                 "components.0.components.0.options.0.value=BASE_TYPE_BAD_LENGTH",
             ],
-            option);
+            option
+        );
         Assert.Equal(["components.0.components.0.default_values=BASE_TYPE_MAX_LENGTH"], defaults);
     }
 
@@ -296,7 +390,11 @@ public sealed class ComponentValidationTests
     public void ReadMessageComponents_AllFiveEntityMenus_NoError()
     {
         // "ComponentType" is the stray field NetCord writes on its entity menus: it is ignored, not refused.
-        var menus = new[] { 5, 6, 7, 8 }.Select(type => $$"""{"type":{{type.ToString(CultureInfo.InvariantCulture)}},"custom_id":"m{{type.ToString(CultureInfo.InvariantCulture)}}","min_values":0,"max_values":3,"placeholder":"p","disabled":true,"ComponentType":{{type.ToString(CultureInfo.InvariantCulture)}}}""").ToArray();
+        var menus = new[] { 5, 6, 7, 8 }
+            .Select(type =>
+                $$"""{"type":{{type.ToString(CultureInfo.InvariantCulture)}},"custom_id":"m{{type.ToString(CultureInfo.InvariantCulture)}}","min_values":0,"max_values":3,"placeholder":"p","disabled":true,"ComponentType":{{type.ToString(CultureInfo.InvariantCulture)}}}"""
+            )
+            .ToArray();
         var rows = Array([.. menus.Select(menu => RowOf(menu)), RowOf(Select())]);
 
         // Five rows: one per menu kind (the string menu included).
@@ -397,8 +495,10 @@ public sealed class ComponentValidationTests
     [Parity("component:validation")]
     public void ReadMessageComponents_V2ContentComponents_AreAcceptedWithTheirOptionalFields()
     {
-        var section = $$$"""{"type":9,"components":[{{{Text()}}}],"accessory":{"type":11,"media":{"url":"https://example.com/a.png"},"description":"alt","spoiler":true,"size":4}}""";
-        var gallery = """{"type":12,"items":[{"media":{"url":"attachment://a.png"},"description":"alt","spoiler":false},{"media":{"url":"https://example.com/b.gif"}}]}""";
+        var section =
+            $$$"""{"type":9,"components":[{{{Text()}}}],"accessory":{"type":11,"media":{"url":"https://example.com/a.png"},"description":"alt","spoiler":true,"size":4}}""";
+        var gallery =
+            """{"type":12,"items":[{"media":{"url":"attachment://a.png"},"description":"alt","spoiler":false},{"media":{"url":"https://example.com/b.gif"}}]}""";
         var file = """{"type":13,"file":{"url":"attachment://a.txt"},"spoiler":true,"name":"ignored","size":3}""";
         var separator = """{"type":14,"divider":false,"spacing":2}""";
         var container = $$"""{"type":17,"accent_color":0,"spoiler":true,"components":[{{gallery}},{{file}},{{separator}}]}""";
@@ -411,13 +511,19 @@ public sealed class ComponentValidationTests
     [Parity("50035")]
     [InlineData("""{"type":12}""", "components.0.items=BASE_TYPE_REQUIRED")]
     [InlineData("""{"type":12,"items":[]}""", "components.0.items=BASE_TYPE_BAD_LENGTH")]
-    [InlineData("""{"type":12,"items":[{"media":{"url":"https://a.b/c"},"spoiler":"x"}]}""", "components.0.items.0.spoiler=BOOLEAN_TYPE_CONVERT")]
+    [InlineData(
+        """{"type":12,"items":[{"media":{"url":"https://a.b/c"},"spoiler":"x"}]}""",
+        "components.0.items.0.spoiler=BOOLEAN_TYPE_CONVERT"
+    )]
     [InlineData("""{"type":12,"items":["x"]}""", "components.0.items.0=MODEL_TYPE_CONVERT")]
     [InlineData("""{"type":12,"items":[{"description":"d"}]}""", "components.0.items.0.media=BASE_TYPE_REQUIRED")]
     [InlineData("""{"type":12,"items":[{"media":{}}]}""", "components.0.items.0.media.url=BASE_TYPE_REQUIRED")]
     [InlineData("""{"type":12,"items":[{"media":"x"}]}""", "components.0.items.0.media=MODEL_TYPE_CONVERT")]
     [InlineData("""{"type":12,"items":[{"media":{"url":"not a url"}}]}""", "components.0.items.0.media.url=URL_TYPE_INVALID_URL")]
-    [InlineData("""{"type":12,"items":[{"media":{"url":"https://a.b/c"},"description":""}]}""", "components.0.items.0.description=BASE_TYPE_BAD_LENGTH")]
+    [InlineData(
+        """{"type":12,"items":[{"media":{"url":"https://a.b/c"},"description":""}]}""",
+        "components.0.items.0.description=BASE_TYPE_BAD_LENGTH"
+    )]
     [InlineData("""{"type":13}""", "components.0.file=BASE_TYPE_REQUIRED")]
     [InlineData("""{"type":13,"file":{"url":"https://a.b/c.zip"}}""", "components.0.file.url=FILE_COMPONENT_ATTACHMENT_REFERENCE_REQUIRED")]
     [InlineData("""{"type":14,"spacing":3}""", "components.0.spacing=ENUM_TYPE_COERCE")]
@@ -437,11 +543,29 @@ public sealed class ComponentValidationTests
         string Section(string accessory) => $$"""{"type":9,"components":[{{Text()}}],"accessory":{{accessory}}}""";
 
         Assert.Equal(["components.0.accessory.media=BASE_TYPE_REQUIRED"], Errors(Array(Section("""{"type":11}""")), ComponentMode.V2));
-        Assert.Equal(["components.0.accessory.description=BASE_TYPE_BAD_LENGTH"], Errors(Array(Section("""{"type":11,"media":{"url":"https://a.b/c"},"description":"%s"}""".Replace("%s", Chars('d', 1025), StringComparison.Ordinal))), ComponentMode.V2));
-        Assert.Equal(["components.0.accessory.size=ENUM_TYPE_COERCE"], Errors(Array(Section("""{"type":11,"media":{"url":"https://a.b/c"},"size":5}""")), ComponentMode.V2));
+        Assert.Equal(
+            ["components.0.accessory.description=BASE_TYPE_BAD_LENGTH"],
+            Errors(
+                Array(
+                    Section(
+                        """{"type":11,"media":{"url":"https://a.b/c"},"description":"%s"}""".Replace(
+                            "%s",
+                            Chars('d', 1025),
+                            StringComparison.Ordinal
+                        )
+                    )
+                ),
+                ComponentMode.V2
+            )
+        );
+        Assert.Equal(
+            ["components.0.accessory.size=ENUM_TYPE_COERCE"],
+            Errors(Array(Section("""{"type":11,"media":{"url":"https://a.b/c"},"size":5}""")), ComponentMode.V2)
+        );
         Assert.Equal(
             ["components.0.accessory.media.url=BASE_TYPE_MAX_LENGTH"],
-            Errors(Array(Section($$$"""{"type":11,"media":{"url":"https://a.b/{{{Chars('x', 2040)}}}"}}""")), ComponentMode.V2));
+            Errors(Array(Section($$$"""{"type":11,"media":{"url":"https://a.b/{{{Chars('x', 2040)}}}"}}""")), ComponentMode.V2)
+        );
     }
 
     [Fact]
@@ -451,7 +575,8 @@ public sealed class ComponentValidationTests
     {
         var duplicated = Array(
             """{"type":10,"id":7,"content":"a"}""",
-            $$"""{"type":9,"id":8,"components":[{"type":10,"id":7,"content":"b"}],"accessory":{{Button("a")}}}""");
+            $$"""{"type":9,"id":8,"components":[{"type":10,"id":7,"content":"b"}],"accessory":{{Button("a")}}}"""
+        );
         var zeros = Array("""{"type":10,"id":0,"content":"a"}""", """{"type":10,"id":0,"content":"b"}""", """{"type":10,"content":"c"}""");
 
         Assert.Equal(["components.1.components.0.id=COMPONENT_ID_DUPLICATED"], Errors(duplicated, ComponentMode.V2));
@@ -464,7 +589,14 @@ public sealed class ComponentValidationTests
     public void CheckLegacyFields_OnlyAComponentsV2Message_RefusesContentEmbedsStickersAndPoll()
     {
         var errors = new FormErrors();
-        ComponentValidation.CheckLegacyFields(errors, ComponentMode.V2, hasContent: true, hasEmbeds: true, hasStickers: true, hasPoll: true);
+        ComponentValidation.CheckLegacyFields(
+            errors,
+            ComponentMode.V2,
+            hasContent: true,
+            hasEmbeds: true,
+            hasStickers: true,
+            hasPoll: true
+        );
         var legacy = new FormErrors();
         ComponentValidation.CheckLegacyFields(legacy, ComponentMode.Legacy, true, true, true, true);
         ComponentValidation.CheckLegacyFields(legacy, mode: null, true, true, true, true);
@@ -481,7 +613,8 @@ public sealed class ComponentValidationTests
                 "poll=MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2",
                 "sticker_ids=MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2",
             ],
-            flat);
+            flat
+        );
         Assert.True(legacy.IsEmpty);
         Assert.True(none.IsEmpty);
     }
@@ -507,8 +640,12 @@ public sealed class ComponentValidationTests
     [Parity("50035")]
     public void ReadMessageComponents_TextDisplays_TotalAtMost4000CharactersOnlyForAV2Message()
     {
-        static string Section(params string[] texts)
-            => """{"type":9,"components":[TEXTS],"accessory":{"type":11,"media":{"url":"https://a.b/c"}}}""".Replace("TEXTS", string.Join(",", texts), StringComparison.Ordinal);
+        static string Section(params string[] texts) =>
+            """{"type":9,"components":[TEXTS],"accessory":{"type":11,"media":{"url":"https://a.b/c"}}}""".Replace(
+                "TEXTS",
+                string.Join(",", texts),
+                StringComparison.Ordinal
+            );
 
         var atTheLimit = Array(Text(Chars('a', 2000)), Section(Text(Chars('b', 1000)), Text(Chars('c', 1000))));
         var over = Array(Text(Chars('a', 2000)), Section(Text(Chars('b', 1000)), Text(Chars('c', 1001))));
@@ -551,8 +688,8 @@ public sealed class ComponentValidationTests
     {
         const string Channel = """{"type":8,"custom_id":"c","channel_types":CHANNEL_TYPES}""";
         string ChannelSelect(string types) => Channel.Replace("CHANNEL_TYPES", types, StringComparison.Ordinal);
-        string Options(string max, params bool[] defaults)
-            => $$"""{"type":3,"custom_id":"m"{{max}},"options":[{{string.Join(",", defaults.Select((d, i) => $$"""{"label":"L{{i.ToString(CultureInfo.InvariantCulture)}}","value":"v{{i.ToString(CultureInfo.InvariantCulture)}}","default":{{(d ? "true" : "false")}}}"""))}}]}""";
+        string Options(string max, params bool[] defaults) =>
+            $$"""{"type":3,"custom_id":"m"{{max}},"options":[{{string.Join(",", defaults.Select((d, i) => $$"""{"label":"L{{i.ToString(CultureInfo.InvariantCulture)}}","value":"v{{i.ToString(CultureInfo.InvariantCulture)}}","default":{{(d ? "true" : "false")}}}"""))}}]}""";
 
         Assert.Empty(Errors(Array(RowOf(ChannelSelect("[0,2,16]")))));
 
@@ -592,7 +729,10 @@ public sealed class ComponentValidationTests
     [Parity("50035")]
     public void AddTopLevelRefusal_RowsAndTypes_AddsTheErrorsOfPhaseOneAtTheSamePaths()
     {
-        var sevenItems = Array([.. Enumerable.Range(0, 6).Select(i => RowOf(Button($"b{i.ToString(CultureInfo.InvariantCulture)}"))), Text()]);
+        var sevenItems = Array([
+            .. Enumerable.Range(0, 6).Select(i => RowOf(Button($"b{i.ToString(CultureInfo.InvariantCulture)}"))),
+            Text(),
+        ]);
         using var document = JsonDocument.Parse(sevenItems);
         var refusal = StateComponents.CheckTopLevel(0, document.RootElement);
         var errors = new FormErrors();

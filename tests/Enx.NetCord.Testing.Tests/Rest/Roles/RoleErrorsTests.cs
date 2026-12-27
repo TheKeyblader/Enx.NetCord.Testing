@@ -14,7 +14,10 @@ public sealed class RoleErrorsTests
     {
         var error = DiscordError.FromStateFailure(new StateFailure(StateFailureKind.MaxGuildRoles, 1));
 
-        Assert.Equal((HttpStatusCode.BadRequest, 30005, "Maximum number of guild roles reached (250)"), (error.Status, error.Code, error.Message));
+        Assert.Equal(
+            (HttpStatusCode.BadRequest, 30005, "Maximum number of guild roles reached (250)"),
+            (error.Status, error.Code, error.Message)
+        );
         Assert.True(DiscordError.TryCreateSimple(HttpStatusCode.BadRequest, 30005, out var simple));
         Assert.Equal(30005, simple.Code);
     }

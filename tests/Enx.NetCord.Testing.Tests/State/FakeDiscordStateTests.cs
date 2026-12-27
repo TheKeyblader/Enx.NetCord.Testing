@@ -44,13 +44,17 @@ public sealed class FakeDiscordStateTests
 
             return checks;
         });
-        var writers = Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
-        {
-            for (var i = 0; i < 250; i++)
-            {
-                state.CreateGuild(new CreateGuildInput("g"));
-            }
-        }));
+        var writers = Enumerable
+            .Range(0, 4)
+            .Select(_ =>
+                Task.Run(() =>
+                {
+                    for (var i = 0; i < 250; i++)
+                    {
+                        state.CreateGuild(new CreateGuildInput("g"));
+                    }
+                })
+            );
 
         await Task.WhenAll(writers).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         Volatile.Write(ref writersDone, true);
@@ -375,7 +379,8 @@ public sealed class FakeDiscordStateTests
         state.DeleteMessage(StateCaller.Fixture, channel.Id, message.Id);
 
         Assert.Throws<InvalidOperationException>(() =>
-            state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "again", Id: message.Id)));
+            state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "again", Id: message.Id))
+        );
     }
 
     [Fact]
@@ -534,9 +539,7 @@ public sealed class FakeDiscordStateTests
         Assert.Equal(2, second.Position);
         Assert.Equal(8UL, first.Permissions);
         Assert.False(first.IsEveryone);
-        Assert.Equal(
-            [guild.Id, first.Id, second.Id],
-            state.ListGuildRoles(StateCaller.Fixture, guild.Id).Value.Select(r => r.Id));
+        Assert.Equal([guild.Id, first.Id, second.Id], state.ListGuildRoles(StateCaller.Fixture, guild.Id).Value.Select(r => r.Id));
     }
 
     [Fact]
@@ -550,7 +553,10 @@ public sealed class FakeDiscordStateTests
 
         Assert.Equal(StateFailureKind.UnknownGuild, state.AddMember(StateCaller.Fixture, new AddMemberInput(1, user.Id)).Failure.Kind);
         Assert.Equal(StateFailureKind.UnknownUser, state.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, 1)).Failure.Kind);
-        Assert.Equal(StateFailureKind.MemberAlreadyExists, state.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, user.Id)).Failure.Kind);
+        Assert.Equal(
+            StateFailureKind.MemberAlreadyExists,
+            state.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, user.Id)).Failure.Kind
+        );
         var badRole = state.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, newcomer.Id, RoleIds: [foreignRole.Id]));
         Assert.Equal(new StateFailure(StateFailureKind.UnknownRole, foreignRole.Id), badRole.Failure);
 
@@ -565,7 +571,9 @@ public sealed class FakeDiscordStateTests
         var role = state.CreateRole(StateCaller.Fixture, new CreateRoleInput(guild.Id, "r")).Value;
         var user = state.CreateUser(new CreateUserInput("u"));
 
-        var member = state.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, user.Id, "nick", [guild.Id, role.Id, role.Id])).Value;
+        var member = state
+            .AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, user.Id, "nick", [guild.Id, role.Id, role.Id]))
+            .Value;
 
         Assert.Equal([role.Id], member.RoleIds);
         Assert.Equal("nick", member.Nick);
@@ -601,8 +609,12 @@ public sealed class FakeDiscordStateTests
         var state = NewState();
         var guild = state.CreateGuild(new CreateGuildInput("g")).Value.Guild;
 
-        var a = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "a", Topic: "t")).Value;
-        var b = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "b", Nsfw: true)).Value;
+        var a = state
+            .CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "a", Topic: "t"))
+            .Value;
+        var b = state
+            .CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "b", Nsfw: true))
+            .Value;
 
         Assert.Equal(ChannelKind.GuildText, a.Kind);
         Assert.Equal(guild.Id, a.GuildId);
@@ -618,8 +630,18 @@ public sealed class FakeDiscordStateTests
         var state = NewState();
         var guild = state.CreateGuild(new CreateGuildInput("g")).Value.Guild;
 
-        var late = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "late", Id: IdAt(Start.AddDays(2)))).Value;
-        var early = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "early", Id: IdAt(Start.AddDays(1)))).Value;
+        var late = state
+            .CreateGuildChannel(
+                StateCaller.Fixture,
+                new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "late", Id: IdAt(Start.AddDays(2)))
+            )
+            .Value;
+        var early = state
+            .CreateGuildChannel(
+                StateCaller.Fixture,
+                new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "early", Id: IdAt(Start.AddDays(1)))
+            )
+            .Value;
 
         Assert.Equal([early.Id, late.Id], state.ListGuildChannels(StateCaller.Fixture, guild.Id).Value.Select(c => c.Id));
         Assert.Equal((0, 1), (late.Position, early.Position));
@@ -686,11 +708,16 @@ public sealed class FakeDiscordStateTests
         using var subscription = state.SubscribeGateway();
         using var start = new ManualResetEventSlim(false);
 
-        var tasks = Enumerable.Range(0, 16).Select(_ => Task.Run(() =>
-        {
-            start.Wait(TestContext.Current.CancellationToken);
-            return state.GetOrCreateDmChannel(new CreateDmChannelInput(user.Id)).Value;
-        })).ToArray();
+        var tasks = Enumerable
+            .Range(0, 16)
+            .Select(_ =>
+                Task.Run(() =>
+                {
+                    start.Wait(TestContext.Current.CancellationToken);
+                    return state.GetOrCreateDmChannel(new CreateDmChannelInput(user.Id)).Value;
+                })
+            )
+            .ToArray();
         start.Set();
         var results = await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
@@ -738,7 +765,9 @@ public sealed class FakeDiscordStateTests
     {
         var state = NewState();
         var (guild, channel, user) = Seed(state);
-        var other = state.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "other")).Value;
+        var other = state
+            .CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "other"))
+            .Value;
         var message = state.CreateMessage(StateCaller.Fixture, new CreateMessageInput(channel.Id, user.Id, "x")).Value;
 
         Assert.Null(state.FindMessage(other.Id, message.Id));
@@ -878,8 +907,7 @@ public sealed class FakeDiscordStateTests
         Send(20);
         Send(40);
 
-        ulong[] Ids(StateResult<System.Collections.Immutable.ImmutableArray<MessageSnapshot>> r) =>
-            [.. r.Value.Select(m => m.Id)];
+        ulong[] Ids(StateResult<System.Collections.Immutable.ImmutableArray<MessageSnapshot>> r) => [.. r.Value.Select(m => m.Id)];
 
         Assert.Equal([50UL, 40, 30, 20, 10], Ids(state.ListMessages(StateCaller.Fixture, channel.Id, 100)));
         Assert.Equal([50UL, 40], Ids(state.ListMessages(StateCaller.Fixture, channel.Id, 2)));

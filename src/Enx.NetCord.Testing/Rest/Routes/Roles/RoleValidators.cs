@@ -36,8 +36,7 @@ internal static class RoleValidators
     /// <summary>Validates <c>GET /guilds/{guild_id}/roles</c>: the route parameter must be a snowflake.</summary>
     /// <param name="request">The request.</param>
     /// <returns>The parsed guild ID as payload, or <c>50035</c>.</returns>
-    public static RestValidation ValidateGuildId(FakeRestRequest request)
-        => FormValidation.ValidateRouteSnowflake(request, "guild_id");
+    public static RestValidation ValidateGuildId(FakeRestRequest request) => FormValidation.ValidateRouteSnowflake(request, "guild_id");
 
     /// <summary>Validates <c>GET</c> and <c>DELETE</c> of <c>/guilds/{guild_id}/roles/{role_id}</c>: the two IDs.</summary>
     /// <param name="request">The request.</param>
@@ -70,17 +69,20 @@ internal static class RoleValidators
         {
             var fields = ReadFields(document.RootElement, errors);
             return errors.IsEmpty
-                ? RestValidation.Valid(new CreateRoleInput(
-                    guildId,
-                    fields.Name ?? DefaultName,
-                    Permissions: fields.Permissions ?? 0,
-                    Color: fields.Color ?? 0,
-                    Hoist: fields.Hoist ?? false,
-                    Mentionable: fields.Mentionable ?? false,
-                    InheritEveryonePermissions: fields.Permissions is null,
-                    Colors: fields.Colors,
-                    IconHash: fields.Icon.IsSet ? fields.Icon.Value : null,
-                    UnicodeEmoji: fields.UnicodeEmoji.IsSet ? fields.UnicodeEmoji.Value : null))
+                ? RestValidation.Valid(
+                    new CreateRoleInput(
+                        guildId,
+                        fields.Name ?? DefaultName,
+                        Permissions: fields.Permissions ?? 0,
+                        Color: fields.Color ?? 0,
+                        Hoist: fields.Hoist ?? false,
+                        Mentionable: fields.Mentionable ?? false,
+                        InheritEveryonePermissions: fields.Permissions is null,
+                        Colors: fields.Colors,
+                        IconHash: fields.Icon.IsSet ? fields.Icon.Value : null,
+                        UnicodeEmoji: fields.UnicodeEmoji.IsSet ? fields.UnicodeEmoji.Value : null
+                    )
+                )
                 : DiscordError.InvalidFormBody(errors);
         }
     }
@@ -105,17 +107,20 @@ internal static class RoleValidators
         {
             var fields = ReadFields(document.RootElement, errors);
             return errors.IsEmpty
-                ? RestValidation.Valid(new UpdateRoleInput(
-                    route.GuildId,
-                    route.RoleId,
-                    fields.Name,
-                    fields.Permissions,
-                    fields.Color,
-                    fields.Colors,
-                    fields.Hoist,
-                    fields.Mentionable,
-                    fields.Icon,
-                    fields.UnicodeEmoji))
+                ? RestValidation.Valid(
+                    new UpdateRoleInput(
+                        route.GuildId,
+                        route.RoleId,
+                        fields.Name,
+                        fields.Permissions,
+                        fields.Color,
+                        fields.Colors,
+                        fields.Hoist,
+                        fields.Mentionable,
+                        fields.Icon,
+                        fields.UnicodeEmoji
+                    )
+                )
                 : DiscordError.InvalidFormBody(errors);
         }
     }
@@ -181,10 +186,8 @@ internal static class RoleValidators
         }
     }
 
-    private static RoleRoute ReadRoleRoute(FakeRestRequest request, FormErrors errors)
-        => new(
-            FormValidation.ReadRouteSnowflake(request, "guild_id", errors),
-            FormValidation.ReadRouteSnowflake(request, "role_id", errors));
+    private static RoleRoute ReadRoleRoute(FakeRestRequest request, FormErrors errors) =>
+        new(FormValidation.ReadRouteSnowflake(request, "guild_id", errors), FormValidation.ReadRouteSnowflake(request, "role_id", errors));
 
     // The fields `CreateRoleRequest` and `UpdateRoleRequestPartial` share, read once.
     private sealed record RoleFields(
@@ -195,7 +198,8 @@ internal static class RoleValidators
         bool? Hoist,
         bool? Mentionable,
         Change<string> Icon,
-        Change<string> UnicodeEmoji);
+        Change<string> UnicodeEmoji
+    );
 
     private static RoleFields ReadFields(JsonElement root, FormErrors errors)
     {
@@ -226,7 +230,8 @@ internal static class RoleValidators
             hoist,
             mentionable,
             icon,
-            emojiPresent ? Change<string>.To(emoji) : default);
+            emojiPresent ? Change<string>.To(emoji) : default
+        );
     }
 
     // `permissions`: a stringified bitfield (NetCord, the docs) or an integer (the spec); anything that is not a non-negative 64-bit integer

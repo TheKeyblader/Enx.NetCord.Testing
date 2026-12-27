@@ -37,9 +37,9 @@ public sealed class CommandTests
     {
         await using var harness = await SampleBotHarness.CreateAsync();
 
-        harness.Discord.Recorded.ShouldHaveRequestedOnce(
-            "PUT /applications/{application_id}/commands",
-            request => request.RequestBody?.EnumerateArray().Any(c => c.GetProperty("name").GetString() == "greet") == true);
+        harness.Discord.Recorded.ShouldHaveRequestedOnce("PUT /applications/{application_id}/commands", request =>
+            request.RequestBody?.EnumerateArray().Any(c => c.GetProperty("name").GetString() == "greet") == true
+        );
     }
 
     [Fact]

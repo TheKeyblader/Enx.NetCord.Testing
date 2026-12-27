@@ -96,7 +96,8 @@ internal static class EmbedValidation
             var scope = errors.Scope("footer");
             footer = new EmbedFooterValue(
                 ReadText(footerObject, "text", MaxFooterText, scope, ref characters),
-                ReadUrl(footerObject, "icon_url", scope, allowAttachment: true));
+                ReadUrl(footerObject, "icon_url", scope, allowAttachment: true)
+            );
         }
 
         EmbedAuthorValue? author = null;
@@ -106,7 +107,8 @@ internal static class EmbedValidation
             author = new EmbedAuthorValue(
                 ReadText(authorObject, "name", MaxAuthorName, scope, ref characters),
                 ReadUrl(authorObject, "url", scope, allowAttachment: false),
-                ReadUrl(authorObject, "icon_url", scope, allowAttachment: true));
+                ReadUrl(authorObject, "icon_url", scope, allowAttachment: true)
+            );
         }
 
         var image = ReadMedia(root, "image", errors);
@@ -117,8 +119,10 @@ internal static class EmbedValidation
 
     private static ImmutableArray<EmbedFieldValue> ReadFields(JsonElement root, FormErrors errors, ref int characters)
     {
-        if (!FormValidation.TryReadArray(root, "fields", errors, out var array)
-            || !FormValidation.CheckMaxCount(array.GetArrayLength(), "fields", MaxFields, errors))
+        if (
+            !FormValidation.TryReadArray(root, "fields", errors, out var array)
+            || !FormValidation.CheckMaxCount(array.GetArrayLength(), "fields", MaxFields, errors)
+        )
         {
             return [];
         }
@@ -243,8 +247,8 @@ internal static class EmbedValidation
         }
     }
 
-    private static bool IsSupportedScheme(string scheme, bool allowAttachment)
-        => scheme.Equals("http", StringComparison.OrdinalIgnoreCase)
-            || scheme.Equals("https", StringComparison.OrdinalIgnoreCase)
-            || allowAttachment && scheme.Equals("attachment", StringComparison.OrdinalIgnoreCase);
+    private static bool IsSupportedScheme(string scheme, bool allowAttachment) =>
+        scheme.Equals("http", StringComparison.OrdinalIgnoreCase)
+        || scheme.Equals("https", StringComparison.OrdinalIgnoreCase)
+        || allowAttachment && scheme.Equals("attachment", StringComparison.OrdinalIgnoreCase);
 }

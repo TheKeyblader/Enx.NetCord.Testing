@@ -39,14 +39,23 @@ public sealed class InteractionWebhookRouteTests
 
     // Runs a slash command whose handler sends the initial response, and keeps the NetCord interaction for the token routes.
     private static async Task<(InteractionResult Result, Interaction Interaction)> RespondAsync(
-        FakeDiscord discord, ulong user, ulong channel, InteractionCallbackProperties callback)
+        FakeDiscord discord,
+        ulong user,
+        ulong channel,
+        InteractionCallbackProperties callback
+    )
     {
         Interaction kept = null!;
-        var result = await discord.Interactions.SlashCommand("ping", user, channel).ExecuteAsync(i =>
-        {
-            kept = i;
-            return i.SendResponseAsync(callback, cancellationToken: Ct);
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", user, channel)
+            .ExecuteAsync(
+                i =>
+                {
+                    kept = i;
+                    return i.SendResponseAsync(callback, cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
         return (result, kept);
     }
 
@@ -74,7 +83,8 @@ public sealed class InteractionWebhookRouteTests
 
         var followup = await interaction.SendFollowupMessageAsync(
             new InteractionMessageProperties { Content = $"more for <@{alice}>", Embeds = [new EmbedProperties { Title = "card" }] },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal($"more for <@{alice}>", followup.Content);
         Assert.Equal(discord.ApplicationId, followup.Author.Id);
@@ -105,7 +115,9 @@ public sealed class InteractionWebhookRouteTests
         var (first, interaction) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.Message("pong"));
 
         var followup = await interaction.SendFollowupMessageAsync(
-            new InteractionMessageProperties { Content = "secret", Flags = MessageFlags.Ephemeral }, cancellationToken: Ct);
+            new InteractionMessageProperties { Content = "secret", Flags = MessageFlags.Ephemeral },
+            cancellationToken: Ct
+        );
 
         Assert.True(followup.Flags.HasFlag(MessageFlags.Ephemeral));
         var unknown = await Assert.ThrowsAsync<RestException>(() => rest.GetMessageAsync(channel.Id, followup.Id, cancellationToken: Ct));
@@ -130,7 +142,9 @@ public sealed class InteractionWebhookRouteTests
 
         // The ephemeral flag is ignored: the state of an existing message cannot change (receiving-and-responding.mdx:479).
         var completed = await interaction.SendFollowupMessageAsync(
-            new InteractionMessageProperties { Content = "done", Flags = MessageFlags.Ephemeral }, cancellationToken: Ct);
+            new InteractionMessageProperties { Content = "done", Flags = MessageFlags.Ephemeral },
+            cancellationToken: Ct
+        );
         var second = await interaction.SendFollowupMessageAsync("and more", cancellationToken: Ct);
 
         Assert.Equal(loadingId, completed.Id);
@@ -154,7 +168,12 @@ public sealed class InteractionWebhookRouteTests
         var (discord, _, channel, alice) = Seed();
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
-        var (deferred, interaction) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.DeferredMessage(MessageFlags.Ephemeral));
+        var (deferred, interaction) = await RespondAsync(
+            discord,
+            alice,
+            channel.Id,
+            InteractionCallback.DeferredMessage(MessageFlags.Ephemeral)
+        );
 
         var completed = await interaction.SendFollowupMessageAsync("only you", cancellationToken: Ct);
 
@@ -172,13 +191,18 @@ public sealed class InteractionWebhookRouteTests
         var (discord, _, channel, alice) = Seed();
         await using var _ = discord;
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, channel.Id).ExecuteAsync(async i =>
-        {
-            var early = await Assert.ThrowsAsync<RestException>(() => i.SendFollowupMessageAsync("early", cancellationToken: Ct));
-            AssertError(early, HttpStatusCode.NotFound, 10015);
-            var original = await Assert.ThrowsAsync<RestException>(() => i.GetResponseAsync(cancellationToken: Ct));
-            AssertError(original, HttpStatusCode.NotFound, 10015);
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, channel.Id)
+            .ExecuteAsync(
+                async i =>
+                {
+                    var early = await Assert.ThrowsAsync<RestException>(() => i.SendFollowupMessageAsync("early", cancellationToken: Ct));
+                    AssertError(early, HttpStatusCode.NotFound, 10015);
+                    var original = await Assert.ThrowsAsync<RestException>(() => i.GetResponseAsync(cancellationToken: Ct));
+                    AssertError(original, HttpStatusCode.NotFound, 10015);
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Null(result.Callback);
         Assert.Empty(result.Followups);
@@ -215,8 +239,9 @@ public sealed class InteractionWebhookRouteTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendInteractionFollowupMessageAsync(discord.ApplicationId, "no-such-token", "hi", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendInteractionFollowupMessageAsync(discord.ApplicationId, "no-such-token", "hi", cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.Unauthorized, 50027);
     }
@@ -233,9 +258,12 @@ public sealed class InteractionWebhookRouteTests
         var (_, interaction) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.Message("pong"));
 
         // An ordinary webhook: the fake has none before M4-REST-02.
-        var send = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendInteractionFollowupMessageAsync(424242, interaction.Token, "hi", cancellationToken: Ct));
-        var read = await Assert.ThrowsAsync<RestException>(() => rest.GetInteractionResponseAsync(424242, interaction.Token, cancellationToken: Ct));
+        var send = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendInteractionFollowupMessageAsync(424242, interaction.Token, "hi", cancellationToken: Ct)
+        );
+        var read = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetInteractionResponseAsync(424242, interaction.Token, cancellationToken: Ct)
+        );
 
         AssertError(send, HttpStatusCode.NotFound, 10015);
         AssertError(read, HttpStatusCode.NotFound, 10015);
@@ -250,8 +278,9 @@ public sealed class InteractionWebhookRouteTests
         await using var _ = discord;
         var (first, interaction) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.Message("pong"));
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => interaction.SendFollowupMessageAsync(new string('a', 2001), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            interaction.SendFollowupMessageAsync(new string('a', 2001), cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);
         Assert.Equal("BASE_TYPE_MAX_LENGTH", Assert.Single(FieldErrors(exception, "content")).Code);
@@ -267,11 +296,22 @@ public sealed class InteractionWebhookRouteTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
         var (_, interaction) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.Message("pong"));
-        using var body = Json("""{"content":"hi","allowed_mentions":{"parse":["users"],"users":["USER"]}}""".Replace("USER", alice.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
+        using var body = Json(
+            """{"content":"hi","allowed_mentions":{"parse":["users"],"users":["USER"]}}""".Replace(
+                "USER",
+                alice.ToString(CultureInfo.InvariantCulture),
+                StringComparison.Ordinal
+            )
+        );
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Post, body, $"/webhooks/{discord.ApplicationId}/{interaction.Token}", cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Post,
+                body,
+                $"/webhooks/{discord.ApplicationId}/{interaction.Token}",
+                cancellationToken: Ct
+            );
         });
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);
@@ -295,7 +335,12 @@ public sealed class InteractionWebhookRouteTests
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
             await using var stream = await rest.SendRequestAsync(
-                HttpMethod.Post, body, $"/webhooks/{discord.ApplicationId}/{interaction.Token}", $"?{parameter}=maybe", cancellationToken: Ct);
+                HttpMethod.Post,
+                body,
+                $"/webhooks/{discord.ApplicationId}/{interaction.Token}",
+                $"?{parameter}=maybe",
+                cancellationToken: Ct
+            );
         });
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);
@@ -319,10 +364,15 @@ public sealed class InteractionWebhookRouteTests
         using var body = Json(json);
 
         // wait=false and thread_id are not supported by followups either: the message is still returned (wait is always true, l. 477).
-        await using (var stream = await rest.SendRequestAsync(
-            HttpMethod.Post, body, $"/webhooks/{discord.ApplicationId}/{interaction.Token}", "?wait=false&thread_id=1", cancellationToken: Ct))
-        {
-        }
+        await using (
+            var stream = await rest.SendRequestAsync(
+                HttpMethod.Post,
+                body,
+                $"/webhooks/{discord.ApplicationId}/{interaction.Token}",
+                "?wait=false&thread_id=1",
+                cancellationToken: Ct
+            )
+        ) { }
 
         Assert.Equal(HttpStatusCode.OK, discord.Recorded.ShouldHaveRequestedOnce(ExecuteRoute).StatusCode);
         var followup = Assert.Single(discord.Interactions.GetResult(first.InteractionId).Followups);
@@ -338,8 +388,9 @@ public sealed class InteractionWebhookRouteTests
         await using var _ = discord;
         var (_, interaction) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.Message("pong"));
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => interaction.SendFollowupMessageAsync(new InteractionMessageProperties(), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            interaction.SendFollowupMessageAsync(new InteractionMessageProperties(), cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50006);
     }
@@ -353,7 +404,12 @@ public sealed class InteractionWebhookRouteTests
         using var anonymous = discord.CreateAnonymousRestClient();
         var (first, interaction) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.Message("pong"));
 
-        var followup = await anonymous.SendInteractionFollowupMessageAsync(discord.ApplicationId, interaction.Token, "no bot token", cancellationToken: Ct);
+        var followup = await anonymous.SendInteractionFollowupMessageAsync(
+            discord.ApplicationId,
+            interaction.Token,
+            "no bot token",
+            cancellationToken: Ct
+        );
 
         Assert.Equal(followup.Id, Assert.Single(discord.Interactions.GetResult(first.InteractionId).Followups).Id);
     }
@@ -370,7 +426,9 @@ public sealed class InteractionWebhookRouteTests
 
         // Amendment 04F: the token routes act in the scope of the interaction and do not check the bot's membership.
         guild.RemoveMember(discord.ApplicationId);
-        var hidden = await Assert.ThrowsAsync<RestException>(() => rest.GetMessageAsync(channel.Id, first.Response!.Id, cancellationToken: Ct));
+        var hidden = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetMessageAsync(channel.Id, first.Response!.Id, cancellationToken: Ct)
+        );
         AssertError(hidden, HttpStatusCode.Forbidden, 50001);
 
         var followup = await interaction.SendFollowupMessageAsync("still here", cancellationToken: Ct);
@@ -392,25 +450,36 @@ public sealed class InteractionWebhookRouteTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
         var (first, interaction) = await RespondAsync(
-            discord, alice, channel.Id, InteractionCallback.Message(new InteractionMessageProperties { Content = "closing", Flags = MessageFlags.Ephemeral }));
+            discord,
+            alice,
+            channel.Id,
+            InteractionCallback.Message(new InteractionMessageProperties { Content = "closing", Flags = MessageFlags.Ephemeral })
+        );
         var followup = await interaction.SendFollowupMessageAsync("bye", cancellationToken: Ct);
 
         await rest.DeleteChannelAsync(channel.Id, cancellationToken: Ct);
 
         // Hypotheses UR-043 (amendment 07B, § 4): the messages left with their channel.
-        AssertError(await Assert.ThrowsAsync<RestException>(() => interaction.GetResponseAsync(cancellationToken: Ct)), HttpStatusCode.NotFound, 10008);
+        AssertError(
+            await Assert.ThrowsAsync<RestException>(() => interaction.GetResponseAsync(cancellationToken: Ct)),
+            HttpStatusCode.NotFound,
+            10008
+        );
         AssertError(
             await Assert.ThrowsAsync<RestException>(() => interaction.ModifyResponseAsync(m => m.Content = "x", cancellationToken: Ct)),
             HttpStatusCode.NotFound,
-            10008);
+            10008
+        );
         AssertError(
             await Assert.ThrowsAsync<RestException>(() => interaction.GetFollowupMessageAsync(followup.Id, cancellationToken: Ct)),
             HttpStatusCode.NotFound,
-            10008);
+            10008
+        );
         AssertError(
             await Assert.ThrowsAsync<RestException>(() => interaction.SendFollowupMessageAsync("late", cancellationToken: Ct)),
             HttpStatusCode.NotFound,
-            10003);
+            10003
+        );
 
         var after = discord.Interactions.GetResult(first.InteractionId);
         Assert.NotNull(after.Callback);
@@ -434,7 +503,8 @@ public sealed class InteractionWebhookRouteTests
         AssertError(
             await Assert.ThrowsAsync<RestException>(() => interaction.SendFollowupMessageAsync("done", cancellationToken: Ct)),
             HttpStatusCode.NotFound,
-            10003);
+            10003
+        );
     }
 
     // ----- Original response ------------------------------------------------------------------------------------------------------
@@ -448,7 +518,11 @@ public sealed class InteractionWebhookRouteTests
         var (discord, _, channel, alice) = Seed();
         await using var _ = discord;
         var (first, interaction) = await RespondAsync(
-            discord, alice, channel.Id, InteractionCallback.Message(new InteractionMessageProperties { Content = "secret", Flags = MessageFlags.Ephemeral }));
+            discord,
+            alice,
+            channel.Id,
+            InteractionCallback.Message(new InteractionMessageProperties { Content = "secret", Flags = MessageFlags.Ephemeral })
+        );
 
         var response = await interaction.GetResponseAsync(cancellationToken: Ct);
 
@@ -469,11 +543,14 @@ public sealed class InteractionWebhookRouteTests
         var (deferred, interaction) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.DeferredMessage());
         Drain(subscription);
 
-        var edited = await interaction.ModifyResponseAsync(m =>
-        {
-            m.Content = "ready";
-            m.Embeds = [new EmbedProperties { Title = "report" }];
-        }, cancellationToken: Ct);
+        var edited = await interaction.ModifyResponseAsync(
+            m =>
+            {
+                m.Content = "ready";
+                m.Embeds = [new EmbedProperties { Title = "report" }];
+            },
+            cancellationToken: Ct
+        );
 
         Assert.Equal((deferred.Response!.Id, "ready"), (edited.Id, edited.Content));
         Assert.Equal(default, edited.Flags);
@@ -497,11 +574,14 @@ public sealed class InteractionWebhookRouteTests
         using var rest = discord.CreateRestClient();
         var (_, interaction) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.Message("public"));
 
-        var edited = await interaction.ModifyResponseAsync(m =>
-        {
-            m.Content = "still public";
-            m.Flags = MessageFlags.Ephemeral | MessageFlags.SuppressEmbeds;
-        }, cancellationToken: Ct);
+        var edited = await interaction.ModifyResponseAsync(
+            m =>
+            {
+                m.Content = "still public";
+                m.Flags = MessageFlags.Ephemeral | MessageFlags.SuppressEmbeds;
+            },
+            cancellationToken: Ct
+        );
 
         Assert.Equal(MessageFlags.SuppressEmbeds, edited.Flags);
         Assert.Equal("still public", (await rest.GetMessageAsync(channel.Id, edited.Id, cancellationToken: Ct)).Content);
@@ -516,7 +596,9 @@ public sealed class InteractionWebhookRouteTests
         await using var _ = discord;
         var (first, interaction) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.Message("keep me"));
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => interaction.ModifyResponseAsync(m => m.Content = string.Empty, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            interaction.ModifyResponseAsync(m => m.Content = string.Empty, cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50006);
         Assert.Equal("keep me", discord.Interactions.GetResult(first.InteractionId).Response!.Content);
@@ -531,8 +613,9 @@ public sealed class InteractionWebhookRouteTests
         await using var _ = discord;
         var (_, interaction) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.Message("pong"));
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => interaction.ModifyResponseAsync(m => m.Content = new string('a', 2001), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            interaction.ModifyResponseAsync(m => m.Content = new string('a', 2001), cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);
         Assert.Equal("BASE_TYPE_MAX_LENGTH", Assert.Single(FieldErrors(exception, "content")).Code);
@@ -559,7 +642,11 @@ public sealed class InteractionWebhookRouteTests
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
             await using var stream = await rest.SendRequestAsync(
-                HttpMethod.Patch, body, $"/webhooks/{discord.ApplicationId}/{interaction.Token}/messages/{target}", cancellationToken: Ct);
+                HttpMethod.Patch,
+                body,
+                $"/webhooks/{discord.ApplicationId}/{interaction.Token}/messages/{target}",
+                cancellationToken: Ct
+            );
         });
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);
@@ -588,7 +675,11 @@ public sealed class InteractionWebhookRouteTests
         var after = discord.Interactions.GetResult(first.InteractionId);
         Assert.NotNull(after.Callback);
         Assert.Null(after.Response);
-        AssertError(await Assert.ThrowsAsync<RestException>(() => interaction.GetResponseAsync(cancellationToken: Ct)), HttpStatusCode.NotFound, 10008);
+        AssertError(
+            await Assert.ThrowsAsync<RestException>(() => interaction.GetResponseAsync(cancellationToken: Ct)),
+            HttpStatusCode.NotFound,
+            10008
+        );
         Assert.Empty(await rest.GetMessagesAsync(channel.Id).ToListAsync(Ct));
         var deleted = Assert.IsType<MessageDeleted>(Assert.Single(Drain(subscription)));
         Assert.Equal((first.Response!.Id, false), (deleted.MessageId, deleted.IsEphemeral));
@@ -604,19 +695,32 @@ public sealed class InteractionWebhookRouteTests
         await using var _ = discord;
         using var rest = discord.CreateRestClient();
         // The response to a command cannot be pinned here (type 20): a press on a button answers with a default message.
-        var (panel, _) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.Message(new InteractionMessageProperties
-        {
-            Content = "panel",
-            Components = [new ActionRowProperties([new ButtonProperties("confirm", "Confirm", global::NetCord.ButtonStyle.Success)])],
-        }));
+        var (panel, _) = await RespondAsync(
+            discord,
+            alice,
+            channel.Id,
+            InteractionCallback.Message(
+                new InteractionMessageProperties
+                {
+                    Content = "panel",
+                    Components =
+                    [
+                        new ActionRowProperties([new ButtonProperties("confirm", "Confirm", global::NetCord.ButtonStyle.Success)]),
+                    ],
+                }
+            )
+        );
         Interaction interaction = null!;
-        var pressed = await discord.Interactions.Button("confirm", alice, panel.Response!.Id).ExecuteAsync(
-            i =>
-            {
-                interaction = i;
-                return i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
-            },
-            cancellationToken: Ct);
+        var pressed = await discord
+            .Interactions.Button("confirm", alice, panel.Response!.Id)
+            .ExecuteAsync(
+                i =>
+                {
+                    interaction = i;
+                    return i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
         await rest.PinMessageAsync(channel.Id, pressed.Response!.Id, cancellationToken: Ct);
         Assert.NotNull(discord.State.FindChannel(channel.Id)?.LastPinTimestamp);
         using var subscription = discord.State.SubscribeGateway();
@@ -636,13 +740,20 @@ public sealed class InteractionWebhookRouteTests
         await using var _ = discord;
         using var subscription = discord.State.SubscribeGateway();
         var (first, interaction) = await RespondAsync(
-            discord, alice, channel.Id, InteractionCallback.Message(new InteractionMessageProperties { Content = "secret", Flags = MessageFlags.Ephemeral }));
+            discord,
+            alice,
+            channel.Id,
+            InteractionCallback.Message(new InteractionMessageProperties { Content = "secret", Flags = MessageFlags.Ephemeral })
+        );
         Drain(subscription);
 
         await interaction.DeleteResponseAsync(cancellationToken: Ct);
 
         var deleted = Assert.IsType<MessageDeleted>(Assert.Single(Drain(subscription)));
-        Assert.Equal((first.Response!.Id, channel.Id, (ulong?)guild.Id, true), (deleted.MessageId, deleted.ChannelId, deleted.GuildId, deleted.IsEphemeral));
+        Assert.Equal(
+            (first.Response!.Id, channel.Id, (ulong?)guild.Id, true),
+            (deleted.MessageId, deleted.ChannelId, deleted.GuildId, deleted.IsEphemeral)
+        );
         Assert.Null(discord.Interactions.GetResult(first.InteractionId).Response);
     }
 
@@ -653,10 +764,24 @@ public sealed class InteractionWebhookRouteTests
     {
         var (discord, _, channel, alice) = Seed();
         await using var _ = discord;
-        var (_, interaction) = await RespondAsync(discord, alice, channel.Id, InteractionCallback.Modal(
-            new ModalProperties("feedback", "Your feedback", [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))])));
+        var (_, interaction) = await RespondAsync(
+            discord,
+            alice,
+            channel.Id,
+            InteractionCallback.Modal(
+                new ModalProperties(
+                    "feedback",
+                    "Your feedback",
+                    [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))]
+                )
+            )
+        );
 
-        AssertError(await Assert.ThrowsAsync<RestException>(() => interaction.GetResponseAsync(cancellationToken: Ct)), HttpStatusCode.NotFound, 10008);
+        AssertError(
+            await Assert.ThrowsAsync<RestException>(() => interaction.GetResponseAsync(cancellationToken: Ct)),
+            HttpStatusCode.NotFound,
+            10008
+        );
     }
 
     // ----- Messages of the interaction ---------------------------------------------------------------------------------------------
@@ -685,11 +810,13 @@ public sealed class InteractionWebhookRouteTests
         AssertError(
             await Assert.ThrowsAsync<RestException>(() => interaction.GetFollowupMessageAsync(followup.Id, cancellationToken: Ct)),
             HttpStatusCode.NotFound,
-            10008);
+            10008
+        );
         AssertError(
             await Assert.ThrowsAsync<RestException>(() => rest.GetMessageAsync(channel.Id, followup.Id, cancellationToken: Ct)),
             HttpStatusCode.NotFound,
-            10008);
+            10008
+        );
         Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.ShouldHaveRequestedOnce(DeleteMessageRoute).StatusCode);
     }
 
@@ -724,13 +851,22 @@ public sealed class InteractionWebhookRouteTests
         foreach (var messageId in new[] { othersFollowup.Id, channelMessage })
         {
             AssertError(
-                await Assert.ThrowsAsync<RestException>(() => mine.GetFollowupMessageAsync(messageId, cancellationToken: Ct)), HttpStatusCode.NotFound, 10008);
-            AssertError(
-                await Assert.ThrowsAsync<RestException>(() => mine.ModifyFollowupMessageAsync(messageId, m => m.Content = "x", cancellationToken: Ct)),
+                await Assert.ThrowsAsync<RestException>(() => mine.GetFollowupMessageAsync(messageId, cancellationToken: Ct)),
                 HttpStatusCode.NotFound,
-                10008);
+                10008
+            );
             AssertError(
-                await Assert.ThrowsAsync<RestException>(() => mine.DeleteFollowupMessageAsync(messageId, cancellationToken: Ct)), HttpStatusCode.NotFound, 10008);
+                await Assert.ThrowsAsync<RestException>(() =>
+                    mine.ModifyFollowupMessageAsync(messageId, m => m.Content = "x", cancellationToken: Ct)
+                ),
+                HttpStatusCode.NotFound,
+                10008
+            );
+            AssertError(
+                await Assert.ThrowsAsync<RestException>(() => mine.DeleteFollowupMessageAsync(messageId, cancellationToken: Ct)),
+                HttpStatusCode.NotFound,
+                10008
+            );
         }
 
         Assert.Equal("not yours", (await other.GetFollowupMessageAsync(othersFollowup.Id, cancellationToken: Ct)).Content);
@@ -749,7 +885,10 @@ public sealed class InteractionWebhookRouteTests
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
             await using var stream = await rest.SendRequestAsync(
-                HttpMethod.Get, $"/webhooks/{discord.ApplicationId}/{interaction.Token}/messages/{"abc"}", cancellationToken: Ct);
+                HttpMethod.Get,
+                $"/webhooks/{discord.ApplicationId}/{interaction.Token}/messages/{"abc"}",
+                cancellationToken: Ct
+            );
         });
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);

@@ -19,8 +19,8 @@ public sealed class SeedMessageComponentsTests
 
     private static ActionRowProperties ConfirmRow() => new([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)]);
 
-    private static int MessageCount(FakeDiscord discord, ulong channelId)
-        => discord.State.ListMessages(StateCaller.Fixture, channelId, limit: 100).Value.Length;
+    private static int MessageCount(FakeDiscord discord, ulong channelId) =>
+        discord.State.ListMessages(StateCaller.Fixture, channelId, limit: 100).Value.Length;
 
     /// <summary>A component of a test whose <c>WriteTo</c> fails: NetCord cannot write it.</summary>
     private sealed class ThrowingComponent : IMessageComponentProperties
@@ -52,7 +52,13 @@ public sealed class SeedMessageComponentsTests
         var rawRow = raw.RootElement.GetProperty("components")[0];
         Assert.Equal(0, raw.RootElement.GetProperty("flags").GetInt32());
         Assert.Equal((1, 1), (rawRow.GetProperty("type").GetInt32(), rawRow.GetProperty("id").GetInt32()));
-        Assert.Equal((2, 2), (rawRow.GetProperty("components")[0].GetProperty("type").GetInt32(), rawRow.GetProperty("components")[0].GetProperty("id").GetInt32()));
+        Assert.Equal(
+            (2, 2),
+            (
+                rawRow.GetProperty("components")[0].GetProperty("type").GetInt32(),
+                rawRow.GetProperty("components")[0].GetProperty("id").GetInt32()
+            )
+        );
         Assert.Equal(["GET", "GET"], discord.Recorded.Requests.Select(request => request.Method));
     }
 
@@ -61,7 +67,13 @@ public sealed class SeedMessageComponentsTests
     {
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
-        var row = new ActionRowProperties([new ButtonProperties("a", "A", ButtonStyle.Primary), new ButtonProperties("b", "B", ButtonStyle.Primary) { Id = 1 }]) { Id = 2 };
+        var row = new ActionRowProperties([
+            new ButtonProperties("a", "A", ButtonStyle.Primary),
+            new ButtonProperties("b", "B", ButtonStyle.Primary) { Id = 1 },
+        ])
+        {
+            Id = 2,
+        };
 
         var id = general.Message("ids", discord.ApplicationId, options: Panel(row));
 
@@ -77,7 +89,11 @@ public sealed class SeedMessageComponentsTests
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
 
-        var id = general.Message("menu", discord.ApplicationId, options: Panel(new StringMenuProperties("colors", [new("Red", "red"), new("Blue", "blue")])));
+        var id = general.Message(
+            "menu",
+            discord.ApplicationId,
+            options: Panel(new StringMenuProperties("colors", [new("Red", "red"), new("Blue", "blue")]))
+        );
 
         var row = discord.State.FindMessage(general.Id, id)!.Components[0];
         var menu = Assert.Single(row.GetProperty("components").EnumerateArray());
@@ -97,19 +113,26 @@ public sealed class SeedMessageComponentsTests
         var panel = general.Message("Ready?", discord.ApplicationId, options: Panel(ConfirmRow()));
 
         ButtonInteraction? received = null;
-        var result = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            i =>
-            {
-                received = Assert.IsType<ButtonInteraction>(i);
-                return Task.CompletedTask;
-            },
-            cancellationToken: Ct);
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => discord.Interactions.Button("cancel", alice, panel).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        var result = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                i =>
+                {
+                    received = Assert.IsType<ButtonInteraction>(i);
+                    return Task.CompletedTask;
+                },
+                cancellationToken: Ct
+            );
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.Button("cancel", alice, panel).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
 
         Assert.NotNull(result);
         Assert.Equal("confirm", received!.Data.CustomId);
-        var (_, payload) = discord.Interactions.Materialize(discord.Interactions.Button("confirm", alice, panel), InteractionDelivery.Direct);
+        var (_, payload) = discord.Interactions.Materialize(
+            discord.Interactions.Button("confirm", alice, panel),
+            InteractionDelivery.Direct
+        );
         using var document = JsonDocument.Parse(payload);
         Assert.Equal(2, document.RootElement.GetProperty("data").GetProperty("id").GetInt32());
         Assert.Equal(panel, received.Message.Id);
@@ -126,20 +149,37 @@ public sealed class SeedMessageComponentsTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var panel = general.Message("controls", discord.ApplicationId, options: Panel(
-            new ActionRowProperties([new ButtonProperties("off", "Off", ButtonStyle.Secondary) { Disabled = true }]),
-            new StringMenuProperties("colors", [new("Red", "red"), new("Blue", "blue")])));
+        var panel = general.Message(
+            "controls",
+            discord.ApplicationId,
+            options: Panel(
+                new ActionRowProperties([new ButtonProperties("off", "Off", ButtonStyle.Secondary) { Disabled = true }]),
+                new StringMenuProperties("colors", [new("Red", "red"), new("Blue", "blue")])
+            )
+        );
 
-        var disabled = Assert.Throws<InvalidOperationException>(() => discord.Interactions.Materialize(discord.Interactions.Button("off", alice, panel), InteractionDelivery.Direct));
-        var wrongType = Assert.Throws<InvalidOperationException>(() => discord.Interactions.Materialize(discord.Interactions.Button("colors", alice, panel), InteractionDelivery.Direct));
-        var unknownOption = Assert.Throws<InvalidOperationException>(() => discord.Interactions.Materialize(discord.Interactions.StringMenu("colors", alice, panel, "green"), InteractionDelivery.Direct));
-        var (_, payload) = discord.Interactions.Materialize(discord.Interactions.StringMenu("colors", alice, panel, "red"), InteractionDelivery.Direct);
+        var disabled = Assert.Throws<InvalidOperationException>(() =>
+            discord.Interactions.Materialize(discord.Interactions.Button("off", alice, panel), InteractionDelivery.Direct)
+        );
+        var wrongType = Assert.Throws<InvalidOperationException>(() =>
+            discord.Interactions.Materialize(discord.Interactions.Button("colors", alice, panel), InteractionDelivery.Direct)
+        );
+        var unknownOption = Assert.Throws<InvalidOperationException>(() =>
+            discord.Interactions.Materialize(discord.Interactions.StringMenu("colors", alice, panel, "green"), InteractionDelivery.Direct)
+        );
+        var (_, payload) = discord.Interactions.Materialize(
+            discord.Interactions.StringMenu("colors", alice, panel, "red"),
+            InteractionDelivery.Direct
+        );
 
         Assert.Contains("disabled", disabled.Message, StringComparison.Ordinal);
         Assert.Contains("string select", wrongType.Message, StringComparison.Ordinal);
         Assert.Contains("'green'", unknownOption.Message, StringComparison.Ordinal);
         using var document = JsonDocument.Parse(payload);
-        Assert.Equal(["red"], document.RootElement.GetProperty("data").GetProperty("values").EnumerateArray().Select(value => value.GetString()));
+        Assert.Equal(
+            ["red"],
+            document.RootElement.GetProperty("data").GetProperty("values").EnumerateArray().Select(value => value.GetString())
+        );
     }
 
     [Fact]
@@ -153,9 +193,12 @@ public sealed class SeedMessageComponentsTests
         var alice = guild.Member("alice");
         var panel = general.Message("Ready?", discord.ApplicationId, options: Panel(ConfirmRow()));
 
-        var result = await discord.Interactions.Button("confirm", alice, panel).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = "Confirmed"), cancellationToken: Ct),
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.Button("confirm", alice, panel)
+            .ExecuteAsync(
+                i => i.SendResponseAsync(InteractionCallback.ModifyMessage(m => m.Content = "Confirmed"), cancellationToken: Ct),
+                cancellationToken: Ct
+            );
         using var rest = discord.CreateRestClient();
         await rest.ModifyMessageAsync(general.Id, panel, m => m.Content = "Edited", cancellationToken: Ct);
         var read = await rest.GetMessageAsync(general.Id, panel, cancellationToken: Ct);
@@ -174,11 +217,19 @@ public sealed class SeedMessageComponentsTests
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
 
-        var id = general.Message(string.Empty, discord.ApplicationId, options: new SeededMessageOptions
-        {
-            ComponentsV2 = true,
-            Components = [new TextDisplayProperties("# Title"), new ComponentContainerProperties([new TextDisplayProperties("body"), ConfirmRow()])],
-        });
+        var id = general.Message(
+            string.Empty,
+            discord.ApplicationId,
+            options: new SeededMessageOptions
+            {
+                ComponentsV2 = true,
+                Components =
+                [
+                    new TextDisplayProperties("# Title"),
+                    new ComponentContainerProperties([new TextDisplayProperties("body"), ConfirmRow()]),
+                ],
+            }
+        );
 
         using var rest = discord.CreateRestClient();
         var read = await rest.GetMessageAsync(general.Id, id, cancellationToken: Ct);
@@ -195,7 +246,11 @@ public sealed class SeedMessageComponentsTests
     {
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
-        var id = general.Message(string.Empty, discord.ApplicationId, options: new SeededMessageOptions { ComponentsV2 = true, Components = [new TextDisplayProperties("text")] });
+        var id = general.Message(
+            string.Empty,
+            discord.ApplicationId,
+            options: new SeededMessageOptions { ComponentsV2 = true, Components = [new TextDisplayProperties("text")] }
+        );
         using var rest = discord.CreateRestClient();
 
         // A text display is not a legacy component: only a V2 message takes it at the top level.
@@ -222,28 +277,35 @@ public sealed class SeedMessageComponentsTests
             {
                 ComponentsV2 = true,
                 Components = [new MediaGalleryProperties([new("https://example.com/a.png"), new("https://example.com/b.png")])],
-            });
+            }
+        );
 
         Assert.Equal(calls + 3, ids.Calls);
         var items = discord.State.FindMessage(general.Id, id)!.Components[0].GetProperty("items");
-        var mediaIds = items.EnumerateArray().Select(item => ulong.Parse(item.GetProperty("media").GetProperty("id").GetString()!, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        var mediaIds = items
+            .EnumerateArray()
+            .Select(item =>
+                ulong.Parse(item.GetProperty("media").GetProperty("id").GetString()!, System.Globalization.CultureInfo.InvariantCulture)
+            )
+            .ToArray();
         Assert.True(id < mediaIds[0] && mediaIds[0] < mediaIds[1]);
     }
 
-    public static TheoryData<string> Refusals => new()
-    {
-        "null-element",
-        "v2-without-components",
-        "v2-with-empty-components",
-        "v2-with-content",
-        "not-the-bot",
-        "netcord-throws",
-        "text-without-v2",
-        "six-rows",
-        "duplicate-custom-id",
-        "empty-row",
-        "null-custom-id",
-    };
+    public static TheoryData<string> Refusals =>
+        new()
+        {
+            "null-element",
+            "v2-without-components",
+            "v2-with-empty-components",
+            "v2-with-content",
+            "not-the-bot",
+            "netcord-throws",
+            "text-without-v2",
+            "six-rows",
+            "duplicate-custom-id",
+            "empty-row",
+            "null-custom-id",
+        };
 
     [Theory]
     [MemberData(nameof(Refusals))]
@@ -257,20 +319,60 @@ public sealed class SeedMessageComponentsTests
         var before = general.Message("before", discord.ApplicationId);
         using var subscription = discord.State.SubscribeGateway();
         var calls = ids.Calls;
-        var rows = Enumerable.Range(0, 6).Select(index => (IMessageComponentProperties)new ActionRowProperties([new ButtonProperties($"b{index}", "B", ButtonStyle.Primary)])).ToArray();
+        var rows = Enumerable
+            .Range(0, 6)
+            .Select(index =>
+                (IMessageComponentProperties)new ActionRowProperties([new ButtonProperties($"b{index}", "B", ButtonStyle.Primary)])
+            )
+            .ToArray();
         var (content, author, options, expected) = scenario switch
         {
             "null-element" => ("x", discord.ApplicationId, Panel(ConfirmRow(), null!), "cannot contain null"),
-            "v2-without-components" => (string.Empty, discord.ApplicationId, new SeededMessageOptions { ComponentsV2 = true }, "needs at least one component"),
-            "v2-with-empty-components" => (string.Empty, discord.ApplicationId, new SeededMessageOptions { ComponentsV2 = true, Components = [] }, "needs at least one component"),
-            "v2-with-content" => ("text", discord.ApplicationId, new SeededMessageOptions { ComponentsV2 = true, Components = [new TextDisplayProperties("t")] }, "has no content"),
+            "v2-without-components" => (
+                string.Empty,
+                discord.ApplicationId,
+                new SeededMessageOptions { ComponentsV2 = true },
+                "needs at least one component"
+            ),
+            "v2-with-empty-components" => (
+                string.Empty,
+                discord.ApplicationId,
+                new SeededMessageOptions { ComponentsV2 = true, Components = [] },
+                "needs at least one component"
+            ),
+            "v2-with-content" => (
+                "text",
+                discord.ApplicationId,
+                new SeededMessageOptions { ComponentsV2 = true, Components = [new TextDisplayProperties("t")] },
+                "has no content"
+            ),
             "not-the-bot" => ("x", alice, Panel(ConfirmRow()), $"user {alice} cannot author"),
             "netcord-throws" => ("x", discord.ApplicationId, Panel(new ThrowingComponent()), "could not be written by NetCord: boom"),
-            "text-without-v2" => ("x", discord.ApplicationId, Panel(new TextDisplayProperties("t")), "components.0.type: UNION_TYPE_CHOICES"),
+            "text-without-v2" => (
+                "x",
+                discord.ApplicationId,
+                Panel(new TextDisplayProperties("t")),
+                "components.0.type: UNION_TYPE_CHOICES"
+            ),
             "six-rows" => ("x", discord.ApplicationId, Panel(rows), "components: "),
-            "duplicate-custom-id" => ("x", discord.ApplicationId, Panel(new ActionRowProperties([new ButtonProperties("same", "A", ButtonStyle.Primary), new ButtonProperties("same", "B", ButtonStyle.Primary)])), "custom_id"),
+            "duplicate-custom-id" => (
+                "x",
+                discord.ApplicationId,
+                Panel(
+                    new ActionRowProperties([
+                        new ButtonProperties("same", "A", ButtonStyle.Primary),
+                        new ButtonProperties("same", "B", ButtonStyle.Primary),
+                    ])
+                ),
+                "custom_id"
+            ),
             "empty-row" => ("x", discord.ApplicationId, Panel(new ActionRowProperties([])), "components.0.components"),
-            "null-custom-id" => ("x", discord.ApplicationId, Panel(new ActionRowProperties([new ButtonProperties(null!, "A", ButtonStyle.Primary)])), "custom_id"),
+            "null-custom-id" => (
+                "x",
+                discord.ApplicationId,
+                Panel(new ActionRowProperties([new ButtonProperties(null!, "A", ButtonStyle.Primary)])),
+                "custom_id"
+            ),
             _ => throw new InvalidOperationException(scenario),
         };
 
@@ -311,7 +413,11 @@ public sealed class SeedMessageComponentsTests
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
 
-        var id = general.Message("plain", discord.ApplicationId, options: emptyOption ? new SeededMessageOptions { Components = [] } : null);
+        var id = general.Message(
+            "plain",
+            discord.ApplicationId,
+            options: emptyOption ? new SeededMessageOptions { Components = [] } : null
+        );
 
         using var rest = discord.CreateRestClient();
         using var raw = await GetRawAsync(rest, $"/channels/{general.Id}/messages/{id}");
@@ -346,7 +452,11 @@ public sealed class SeedMessageComponentsTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var subscription = discord.State.SubscribeGateway();
 
-        var id = general.Message("rules", discord.ApplicationId, options: new SeededMessageOptions { Pinned = true, Components = [ConfirmRow()] });
+        var id = general.Message(
+            "rules",
+            discord.ApplicationId,
+            options: new SeededMessageOptions { Pinned = true, Components = [ConfirmRow()] }
+        );
 
         var changes = Drain(subscription);
         Assert.Equal(2, changes.Count);
@@ -367,7 +477,8 @@ public sealed class SeedMessageComponentsTests
         button.Label = "Changed";
         var second = general.Message("two", discord.ApplicationId, options: options);
 
-        string Label(ulong id) => discord.State.FindMessage(general.Id, id)!.Components[0].GetProperty("components")[0].GetProperty("label").GetString()!;
+        string Label(ulong id) =>
+            discord.State.FindMessage(general.Id, id)!.Components[0].GetProperty("components")[0].GetProperty("label").GetString()!;
         Assert.Equal("Confirm", Label(first));
         Assert.Equal("Changed", Label(second));
     }

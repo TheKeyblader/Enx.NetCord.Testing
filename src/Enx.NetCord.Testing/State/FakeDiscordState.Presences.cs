@@ -47,10 +47,14 @@ internal sealed partial class FakeDiscordState
                 var now = ReadClock();
                 _presences[input.UserId] = asked with
                 {
-                    Activities = EquatableArray<ActivityValue>.From(asked.Activities.Select(activity => activity with
-                    {
-                        CreatedAt = previous?.Activities.FirstOrDefault(kept => IsSameActivity(kept, activity))?.CreatedAt ?? now,
-                    })),
+                    Activities = EquatableArray<ActivityValue>.From(
+                        asked.Activities.Select(activity =>
+                            activity with
+                            {
+                                CreatedAt = previous?.Activities.FirstOrDefault(kept => IsSameActivity(kept, activity))?.CreatedAt ?? now,
+                            }
+                        )
+                    ),
                 };
             }
 
@@ -64,26 +68,26 @@ internal sealed partial class FakeDiscordState
         }
     }
 
-    private static bool IsSamePresence(PresenceValue left, PresenceValue right)
-        => left.Status == right.Status
-            && left.Platforms == right.Platforms
-            && left.Activities.Count == right.Activities.Count
-            && left.Activities.Zip(right.Activities).All(pair => IsSameActivity(pair.First, pair.Second));
+    private static bool IsSamePresence(PresenceValue left, PresenceValue right) =>
+        left.Status == right.Status
+        && left.Platforms == right.Platforms
+        && left.Activities.Count == right.Activities.Count
+        && left.Activities.Zip(right.Activities).All(pair => IsSameActivity(pair.First, pair.Second));
 
     private static bool IsSameActivity(ActivityValue left, ActivityValue right) => left with { CreatedAt = right.CreatedAt } == right;
 
     /// <summary>The presences of the users who are not offline among <paramref name="userIds"/>, in their order. Call only under the lock.</summary>
-    private ImmutableArray<PresenceSnapshot> PresencesUnderLock(IEnumerable<ulong> userIds)
-        => [.. userIds.Where(_presences.ContainsKey).Select(userId => new PresenceSnapshot(userId, _presences[userId]))];
+    private ImmutableArray<PresenceSnapshot> PresencesUnderLock(IEnumerable<ulong> userIds) =>
+        [.. userIds.Where(_presences.ContainsKey).Select(userId => new PresenceSnapshot(userId, _presences[userId]))];
 
     /// <summary>The presences of the members of a guild who are not offline, by ascending user ID. Call only under the lock.</summary>
-    private ImmutableArray<PresenceSnapshot> PresencesOfUnderLock(ulong guildId)
-        => PresencesUnderLock(_guilds[guildId].MemberUserIds.Order());
+    private ImmutableArray<PresenceSnapshot> PresencesOfUnderLock(ulong guildId) =>
+        PresencesUnderLock(_guilds[guildId].MemberUserIds.Order());
 
     /// <summary>
     /// The number of members of a guild who are not offline (<c>approximate_presence_count</c>), the bot never counted since its presence is
     /// not modeled. Call only under the lock.
     /// </summary>
-    private int PresenceCountUnderLock(GuildEntity guild)
-        => guild.MemberUserIds.Count(userId => userId != _botId && _presences.ContainsKey(userId));
+    private int PresenceCountUnderLock(GuildEntity guild) =>
+        guild.MemberUserIds.Count(userId => userId != _botId && _presences.ContainsKey(userId));
 }

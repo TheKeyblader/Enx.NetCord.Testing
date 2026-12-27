@@ -84,7 +84,8 @@ public sealed class GuildsConformanceTests
                 o.SystemChannelId = system.Id;
                 o.PreferredLocale = "fr";
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(("Renamed", "About us", afk.Id), (updated.Name, updated.Description, updated.AfkChannelId));
         ContractAssert.Conforms(discord, "PATCH /guilds/{guild_id}");
@@ -99,11 +100,15 @@ public sealed class GuildsConformanceTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildAsync(guild.Id, o => o.Name = "x", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildAsync(guild.Id, o => o.Name = "x", cancellationToken: Ct)
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "PATCH /guilds/{guild_id}");
-        var fieldError = discord.Recorded.Requests[^1].ResponseBody!.Value.GetProperty("errors").GetProperty("name").GetProperty("_errors")[0];
+        var fieldError = discord.Recorded.Requests[^1].ResponseBody!.Value.GetProperty("errors").GetProperty("name").GetProperty("_errors")[
+            0
+        ];
         Assert.Equal("BASE_TYPE_BAD_LENGTH", fieldError.GetProperty("code").GetString());
     }
 
@@ -182,12 +187,36 @@ public sealed class GuildsConformanceTests
         var lobby = guild.Category("Lobby");
         using var rest = discord.CreateRestClient();
 
-        var text = await rest.CreateGuildChannelAsync(guild.Id, new GuildChannelProperties("general", ChannelType.TextGuildChannel) { Topic = "Hi", ParentId = lobby.Id }, cancellationToken: Ct);
-        var voice = await rest.CreateGuildChannelAsync(guild.Id, new GuildChannelProperties("voice", ChannelType.VoiceGuildChannel) { Bitrate = 96000, UserLimit = 5 }, cancellationToken: Ct);
-        var category = await rest.CreateGuildChannelAsync(guild.Id, new GuildChannelProperties("Archive", ChannelType.CategoryChannel), cancellationToken: Ct);
-        var news = await rest.CreateGuildChannelAsync(guild.Id, new GuildChannelProperties("news", ChannelType.AnnouncementGuildChannel), cancellationToken: Ct);
-        var stage = await rest.CreateGuildChannelAsync(guild.Id, new GuildChannelProperties("stage", ChannelType.StageGuildChannel), cancellationToken: Ct);
-        var forum = await rest.CreateGuildChannelAsync(guild.Id, new GuildChannelProperties("help", ChannelType.ForumGuildChannel) { DefaultThreadSlowmode = 30 }, cancellationToken: Ct);
+        var text = await rest.CreateGuildChannelAsync(
+            guild.Id,
+            new GuildChannelProperties("general", ChannelType.TextGuildChannel) { Topic = "Hi", ParentId = lobby.Id },
+            cancellationToken: Ct
+        );
+        var voice = await rest.CreateGuildChannelAsync(
+            guild.Id,
+            new GuildChannelProperties("voice", ChannelType.VoiceGuildChannel) { Bitrate = 96000, UserLimit = 5 },
+            cancellationToken: Ct
+        );
+        var category = await rest.CreateGuildChannelAsync(
+            guild.Id,
+            new GuildChannelProperties("Archive", ChannelType.CategoryChannel),
+            cancellationToken: Ct
+        );
+        var news = await rest.CreateGuildChannelAsync(
+            guild.Id,
+            new GuildChannelProperties("news", ChannelType.AnnouncementGuildChannel),
+            cancellationToken: Ct
+        );
+        var stage = await rest.CreateGuildChannelAsync(
+            guild.Id,
+            new GuildChannelProperties("stage", ChannelType.StageGuildChannel),
+            cancellationToken: Ct
+        );
+        var forum = await rest.CreateGuildChannelAsync(
+            guild.Id,
+            new GuildChannelProperties("help", ChannelType.ForumGuildChannel) { DefaultThreadSlowmode = 30 },
+            cancellationToken: Ct
+        );
 
         // Type 16 (media) is not exercised here: the pinned spec's enumeration of channel types lacks it (ADR 0013, § 1), so its response
         // cannot conform; it is covered by CreateGuildChannelAsync_EachChannelType_IsCreatedWithTheTypeOfTheRequest.
@@ -215,8 +244,13 @@ public sealed class GuildsConformanceTests
 
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.CreateGuildChannelAsync(guild.Id, new GuildChannelProperties("one-too-many", ChannelType.TextGuildChannel), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(
+                guild.Id,
+                new GuildChannelProperties("one-too-many", ChannelType.TextGuildChannel),
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 30013), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "POST /guilds/{guild_id}/channels");
@@ -232,12 +266,21 @@ public sealed class GuildsConformanceTests
         var rules = guild.TextChannel("rules");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.CreateGuildChannelAsync(guild.Id, new GuildChannelProperties("x", ChannelType.TextGuildChannel) { ParentId = rules.Id }, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGuildChannelAsync(
+                guild.Id,
+                new GuildChannelProperties("x", ChannelType.TextGuildChannel) { ParentId = rules.Id },
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 50035), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "POST /guilds/{guild_id}/channels");
-        var fieldError = discord.Recorded.Requests[^1].ResponseBody!.Value.GetProperty("errors").GetProperty("parent_id").GetProperty("_errors")[0];
+        var fieldError = discord
+            .Recorded.Requests[^1]
+            .ResponseBody!.Value.GetProperty("errors")
+            .GetProperty("parent_id")
+            .GetProperty("_errors")[0];
         Assert.Equal("CHANNEL_PARENT_INVALID_TYPE", fieldError.GetProperty("code").GetString());
     }
 
@@ -254,8 +297,17 @@ public sealed class GuildsConformanceTests
 
         await rest.ModifyGuildChannelPositionsAsync(
             guild.Id,
-            [new GuildChannelPositionProperties(a.Id) { Position = 4, ParentId = archive.Id, LockPermissions = true }, new GuildChannelPositionProperties(b.Id) { Position = 1 }],
-            cancellationToken: Ct);
+            [
+                new GuildChannelPositionProperties(a.Id)
+                {
+                    Position = 4,
+                    ParentId = archive.Id,
+                    LockPermissions = true,
+                },
+                new GuildChannelPositionProperties(b.Id) { Position = 1 },
+            ],
+            cancellationToken: Ct
+        );
 
         Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests[^1].StatusCode);
         ContractAssert.Conforms(discord, "PATCH /guilds/{guild_id}/channels");
@@ -273,11 +325,16 @@ public sealed class GuildsConformanceTests
         var b = guild.TextChannel("b");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildChannelPositionsAsync(
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelPositionsAsync(
                 guild.Id,
-                [new GuildChannelPositionProperties(a.Id) { ParentId = archive.Id }, new GuildChannelPositionProperties(b.Id) { ParentId = archive.Id }],
-                cancellationToken: Ct));
+                [
+                    new GuildChannelPositionProperties(a.Id) { ParentId = archive.Id },
+                    new GuildChannelPositionProperties(b.Id) { ParentId = archive.Id },
+                ],
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal((HttpStatusCode.BadRequest, 40009), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "PATCH /guilds/{guild_id}/channels");
@@ -292,8 +349,13 @@ public sealed class GuildsConformanceTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildChannelPositionsAsync(guild.Id, [new GuildChannelPositionProperties(123456789) { Position = 1 }], cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelPositionsAsync(
+                guild.Id,
+                [new GuildChannelPositionProperties(123456789) { Position = 1 }],
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal((HttpStatusCode.NotFound, 10003), (exception.StatusCode, exception.Error!.Code));
         ContractAssert.Conforms(discord, "PATCH /guilds/{guild_id}/channels");

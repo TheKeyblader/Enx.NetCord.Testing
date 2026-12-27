@@ -27,9 +27,12 @@ public sealed class InteractionCallbackConformanceTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
-            async i => Assert.Null(await i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct)),
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                async i => Assert.Null(await i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct)),
+                cancellationToken: Ct
+            );
 
         Assert.Equal("pong", result.Response!.Content);
         ContractAssert.Conforms(discord, CallbackRoute);
@@ -45,9 +48,13 @@ public sealed class InteractionCallbackConformanceTests
         var alice = guild.Member("alice");
         InteractionCallbackResponse? received = null;
 
-        await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
-            async i => received = await i.SendResponseAsync(InteractionCallback.Message("pong"), withResponse: true, cancellationToken: Ct),
-            cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                async i =>
+                    received = await i.SendResponseAsync(InteractionCallback.Message("pong"), withResponse: true, cancellationToken: Ct),
+                cancellationToken: Ct
+            );
 
         Assert.Equal("pong", received!.Resource!.Message!.Content);
         ContractAssert.Conforms(discord, CallbackRoute);
@@ -64,25 +71,39 @@ public sealed class InteractionCallbackConformanceTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var shown = await discord.Interactions.SlashCommand("panel", alice, general.Id).ExecuteAsync(
-            i => i.SendResponseAsync(
-                InteractionCallback.Message(new InteractionMessageProperties
-                {
-                    Content = "Panel",
-                    Components =
-                    [
-                        new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)]),
-                        new StringMenuProperties("color", [new("Red", "red"), new("Blue", "blue")]),
-                    ],
-                }),
-                cancellationToken: Ct),
-            cancellationToken: Ct);
+        var shown = await discord
+            .Interactions.SlashCommand("panel", alice, general.Id)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Message(
+                            new InteractionMessageProperties
+                            {
+                                Content = "Panel",
+                                Components =
+                                [
+                                    new ActionRowProperties([new ButtonProperties("confirm", "Confirm", ButtonStyle.Success)]),
+                                    new StringMenuProperties("color", [new("Red", "red"), new("Blue", "blue")]),
+                                ],
+                            }
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
         InteractionCallbackResponse? received = null;
 
-        await discord.Interactions.Button("confirm", alice, shown.Response!.Id).ExecuteAsync(
-            async i => received = await i.SendResponseAsync(
-                InteractionCallback.ModifyMessage(m => m.Content = "Confirmed"), withResponse: true, cancellationToken: Ct),
-            cancellationToken: Ct);
+        await discord
+            .Interactions.Button("confirm", alice, shown.Response!.Id)
+            .ExecuteAsync(
+                async i =>
+                    received = await i.SendResponseAsync(
+                        InteractionCallback.ModifyMessage(m => m.Content = "Confirmed"),
+                        withResponse: true,
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
         Assert.Equal("Confirmed", received!.Resource!.Message!.Content);
         Assert.Equal(2, received.Resource.Message.Components.Count);
@@ -99,12 +120,19 @@ public sealed class InteractionCallbackConformanceTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
 
-        await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(async i =>
-        {
-            await i.SendResponseAsync(InteractionCallback.Message("first"), cancellationToken: Ct);
-            var second = await Assert.ThrowsAsync<RestException>(() => i.SendResponseAsync(InteractionCallback.Message("second"), cancellationToken: Ct));
-            Assert.Equal(40060, second.Error!.Code);
-        }, cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                async i =>
+                {
+                    await i.SendResponseAsync(InteractionCallback.Message("first"), cancellationToken: Ct);
+                    var second = await Assert.ThrowsAsync<RestException>(() =>
+                        i.SendResponseAsync(InteractionCallback.Message("second"), cancellationToken: Ct)
+                    );
+                    Assert.Equal(40060, second.Error!.Code);
+                },
+                cancellationToken: Ct
+            );
 
         ContractAssert.Conforms(discord, CallbackRoute);
     }
@@ -117,8 +145,9 @@ public sealed class InteractionCallbackConformanceTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendInteractionResponseAsync(424242, "no-such-token", InteractionCallback.Message("hi"), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendInteractionResponseAsync(424242, "no-such-token", InteractionCallback.Message("hi"), cancellationToken: Ct)
+        );
 
         Assert.Equal(10062, exception.Error!.Code);
         ContractAssert.Conforms(discord, CallbackRoute);

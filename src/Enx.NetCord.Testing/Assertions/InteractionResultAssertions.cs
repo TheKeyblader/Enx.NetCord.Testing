@@ -52,7 +52,8 @@ public static class InteractionResultAssertions
         if (result.RejectedCallbacks.Count > 0)
         {
             var count = result.RejectedCallbacks.Count;
-            var refused = count == 1 ? "1 attempt was refused" : string.Create(CultureInfo.InvariantCulture, $"{count} attempts were refused");
+            var refused =
+                count == 1 ? "1 attempt was refused" : string.Create(CultureInfo.InvariantCulture, $"{count} attempts were refused");
             throw Fail(result, $"have no initial response, but {refused}.");
         }
     }
@@ -71,7 +72,8 @@ public static class InteractionResultAssertions
     public static RestMessage ShouldHaveRespondedWithMessage(
         this InteractionResult result,
         Func<RestMessage, bool>? predicate = null,
-        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null)
+        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null
+    )
     {
         ArgumentNullException.ThrowIfNull(result);
 
@@ -86,8 +88,12 @@ public static class InteractionResultAssertions
 
         if (response is null)
         {
-            var existed = callback.Type is InteractionCallbackType.Message or InteractionCallbackType.DeferredMessage
-                or InteractionCallbackType.DeferredModifyMessage or InteractionCallbackType.ModifyMessage;
+            var existed =
+                callback.Type
+                is InteractionCallbackType.Message
+                    or InteractionCallbackType.DeferredMessage
+                    or InteractionCallbackType.DeferredModifyMessage
+                    or InteractionCallbackType.ModifyMessage;
             var reason = existed
                 ? "the response message no longer exists (deleted, alone or with its channel)."
                 : $"it responded with {InteractionAssertionMessage.TypeName(callback.Type)}, which creates no message.";
@@ -121,7 +127,8 @@ public static class InteractionResultAssertions
     public static IReadOnlyList<RestMessage> ShouldHaveFollowedUp(
         this InteractionResult result,
         Func<RestMessage, bool>? predicate = null,
-        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null)
+        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null
+    )
     {
         ArgumentNullException.ThrowIfNull(result);
 
@@ -132,7 +139,8 @@ public static class InteractionResultAssertions
                 result,
                 $"have at least one followup{Where(predicate, predicateExpression)}, but found none.",
                 MissingFollowupNotes(result),
-                predicate is null ? null : marks);
+                predicate is null ? null : marks
+            );
         }
 
         return matches;
@@ -149,7 +157,8 @@ public static class InteractionResultAssertions
     public static RestMessage ShouldHaveFollowedUpOnce(
         this InteractionResult result,
         Func<RestMessage, bool>? predicate = null,
-        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null)
+        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null
+    )
     {
         ArgumentNullException.ThrowIfNull(result);
 
@@ -164,7 +173,8 @@ public static class InteractionResultAssertions
             result,
             $"have exactly one followup{Where(predicate, predicateExpression)}, but found {found}.",
             matches.Count == 0 ? MissingFollowupNotes(result) : InteractionNotes.None,
-            predicate is null ? null : marks);
+            predicate is null ? null : marks
+        );
     }
 
     /// <summary>Asserts that no followup satisfies the predicate.</summary>
@@ -177,7 +187,8 @@ public static class InteractionResultAssertions
     public static void ShouldNotHaveFollowedUp(
         this InteractionResult result,
         Func<RestMessage, bool>? predicate = null,
-        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null)
+        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null
+    )
     {
         ArgumentNullException.ThrowIfNull(result);
 
@@ -186,9 +197,13 @@ public static class InteractionResultAssertions
         {
             throw Fail(
                 result,
-                string.Create(CultureInfo.InvariantCulture, $"have no followup{Where(predicate, predicateExpression)}, but found {matches.Count}."),
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"have no followup{Where(predicate, predicateExpression)}, but found {matches.Count}."
+                ),
                 InteractionNotes.None,
-                predicate is null ? null : marks);
+                predicate is null ? null : marks
+            );
         }
     }
 
@@ -248,7 +263,10 @@ public static class InteractionResultAssertions
     /// <returns>The refused attempts that match, in the order the fake refused them; never empty.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="result"/> is <see langword="null"/>.</exception>
     /// <exception cref="FakeDiscordAssertionException">No attempt was refused, or none with this code.</exception>
-    public static IReadOnlyList<RejectedInteractionCallback> ShouldHaveRejectedCallback(this InteractionResult result, int? errorCode = null)
+    public static IReadOnlyList<RejectedInteractionCallback> ShouldHaveRejectedCallback(
+        this InteractionResult result,
+        int? errorCode = null
+    )
     {
         ArgumentNullException.ThrowIfNull(result);
 
@@ -273,14 +291,20 @@ public static class InteractionResultAssertions
 
         if (result.RejectedCallbacks.Count > 0)
         {
-            throw Fail(result, string.Create(CultureInfo.InvariantCulture, $"have no rejected callback, but found {result.RejectedCallbacks.Count}."));
+            throw Fail(
+                result,
+                string.Create(CultureInfo.InvariantCulture, $"have no rejected callback, but found {result.RejectedCallbacks.Count}.")
+            );
         }
     }
 
-    private static string Where(Delegate? predicate, string? predicateExpression)
-        => predicate is null ? string.Empty : $" where {predicateExpression ?? "<predicate>"}";
+    private static string Where(Delegate? predicate, string? predicateExpression) =>
+        predicate is null ? string.Empty : $" where {predicateExpression ?? "<predicate>"}";
 
-    private static (List<RestMessage> Matches, FollowupMarks Marks) ExamineFollowups(InteractionResult result, Func<RestMessage, bool>? predicate)
+    private static (List<RestMessage> Matches, FollowupMarks Marks) ExamineFollowups(
+        InteractionResult result,
+        Func<RestMessage, bool>? predicate
+    )
     {
         var followups = result.Followups;
         var matches = new List<RestMessage>();
@@ -298,20 +322,20 @@ public static class InteractionResultAssertions
     }
 
     // The snapshot note, and the one on `defer` when the followup the test looks for may be the original response.
-    private static InteractionNotes MissingFollowupNotes(InteractionResult result)
-        => result.Callback is { Type: InteractionCallbackType.DeferredMessage }
-            && result.Response is { } response
-            && !response.Flags.HasFlag(MessageFlags.Loading)
-                ? InteractionNotes.Defer | InteractionNotes.Snapshot
-                : InteractionNotes.Snapshot;
+    private static InteractionNotes MissingFollowupNotes(InteractionResult result) =>
+        result.Callback is { Type: InteractionCallbackType.DeferredMessage }
+        && result.Response is { } response
+        && !response.Flags.HasFlag(MessageFlags.Loading)
+            ? InteractionNotes.Defer | InteractionNotes.Snapshot
+            : InteractionNotes.Snapshot;
 
-    private static InteractionNotes NotesWhenNoResponse(InteractionResult result)
-        => result.Callback is null ? InteractionNotes.Snapshot : InteractionNotes.None;
+    private static InteractionNotes NotesWhenNoResponse(InteractionResult result) =>
+        result.Callback is null ? InteractionNotes.Snapshot : InteractionNotes.None;
 
     private static FakeDiscordAssertionException Fail(
         InteractionResult result,
         string expectation,
         InteractionNotes notes = InteractionNotes.None,
-        FollowupMarks? marks = null)
-        => new(InteractionAssertionMessage.Build(result, expectation, notes, marks));
+        FollowupMarks? marks = null
+    ) => new(InteractionAssertionMessage.Build(result, expectation, notes, marks));
 }

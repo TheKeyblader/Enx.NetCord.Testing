@@ -32,8 +32,10 @@ internal static class DispatchTestSupport
         {
             using (frame)
             {
-                if (frame.RootElement.GetProperty("t").ValueKind == JsonValueKind.String
-                    && frame.RootElement.GetProperty("t").GetString() == eventName)
+                if (
+                    frame.RootElement.GetProperty("t").ValueKind == JsonValueKind.String
+                    && frame.RootElement.GetProperty("t").GetString() == eventName
+                )
                 {
                     return frame.RootElement.GetProperty("d").Clone();
                 }

@@ -27,23 +27,23 @@ internal static class Ids
     public const string VoiceChannel = "500000000000000003";
 
     /// <summary>The configuration of the offline tests.</summary>
-    public static ProbeConfiguration Configuration() => ProbeConfiguration.FromPairs(
-    [
-        new("ApplicationId", App),
-        new("Guilds:G1", G1),
-        new("Guilds:G2", G2),
-        new("Channels:CH1", CH1),
-        new("Channels:CH2", CH2),
-        new("Users:Operator", Operator),
-        new("Users:Second", Second),
-    ]);
+    public static ProbeConfiguration Configuration() =>
+        ProbeConfiguration.FromPairs([
+            new("ApplicationId", App),
+            new("Guilds:G1", G1),
+            new("Guilds:G2", G2),
+            new("Channels:CH1", CH1),
+            new("Channels:CH2", CH2),
+            new("Users:Operator", Operator),
+            new("Users:Second", Second),
+        ]);
 
     /// <summary>The configuration of the offline tests, plus the other bot some scenarios need.</summary>
-    public static ProbeConfiguration ConfigurationWithOtherBot() => ProbeConfiguration.FromPairs(
-    [
-        .. Configuration().Pairs.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value)),
-        new("Users:OtherBot", OtherBot),
-    ]);
+    public static ProbeConfiguration ConfigurationWithOtherBot() =>
+        ProbeConfiguration.FromPairs([
+            .. Configuration().Pairs.Select(pair => new KeyValuePair<string, string?>(pair.Key, pair.Value)),
+            new("Users:OtherBot", OtherBot),
+        ]);
 }
 
 /// <summary>A token-shaped string for tests. It is synthetic: no account owns it.</summary>
@@ -57,8 +57,7 @@ internal static class FakeTokens
     }
 
     /// <summary>An interaction token: the base64 of <c>interaction:</c> prefix, then random text.</summary>
-    public static string Interaction(string suffix = "MTQ0NTAwMTEyMjMzNDQ1NTY2NzpBYmNEZWY") =>
-        "aW50ZXJhY3Rpb246" + suffix;
+    public static string Interaction(string suffix = "MTQ0NTAwMTEyMjMzNDQ1NTY2NzpBYmNEZWY") => "aW50ZXJhY3Rpb246" + suffix;
 }
 
 /// <summary>Collects journal lines in memory. A test may read it while the threads of the tool write (MP-TEST-05).</summary>
@@ -69,7 +68,11 @@ internal sealed class MemoryJournal
     public MemoryJournal(Redactor? redactor = null, TimeProvider? time = null)
     {
         Redactor = redactor ?? new Redactor();
-        Writer = new JournalWriter(_writer, Redactor, time ?? new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 10, 15, 0, TimeSpan.Zero)));
+        Writer = new JournalWriter(
+            _writer,
+            Redactor,
+            time ?? new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 10, 15, 0, TimeSpan.Zero))
+        );
     }
 
     public Redactor Redactor { get; }
@@ -139,8 +142,7 @@ internal static class Replies
 
     public static ProbeRestResponse Empty(int status) => new(status, new Dictionary<string, string>(), string.Empty, null, 12, 1);
 
-    public static ProbeRestResponse FormError(string field, string code, string message) =>
-        FormErrors((field, [(code, message)]));
+    public static ProbeRestResponse FormError(string field, string code, string message) => FormErrors((field, [(code, message)]));
 
     /// <summary>A 400 <c>50035</c> with several fields, each with its list of <c>(code, message)</c> errors, in order.</summary>
     public static ProbeRestResponse FormErrors(params (string Field, (string Code, string Message)[] Errors)[] fields)
@@ -157,7 +159,12 @@ internal static class Replies
             errors[field] = new JsonObject { ["_errors"] = array };
         }
 
-        var body = new JsonObject { ["message"] = "Invalid Form Body", ["code"] = 50035, ["errors"] = errors };
+        var body = new JsonObject
+        {
+            ["message"] = "Invalid Form Body",
+            ["code"] = 50035,
+            ["errors"] = errors,
+        };
         return Json(400, body.ToJsonString());
     }
 }
@@ -241,7 +248,12 @@ internal sealed class FakeSession : IProbeSession
         Rest = rest;
         Configuration = configuration ?? Ids.Configuration();
         var secrets = redactor ?? new Redactor();
-        Runtime = new RestRuntime(secrets, new ProbeCredentials(secrets, FakeTokens.Bot()), TargetPolicy.From(Configuration), "DiscordBot (https://example.com, 1.0.0)");
+        Runtime = new RestRuntime(
+            secrets,
+            new ProbeCredentials(secrets, FakeTokens.Bot()),
+            TargetPolicy.From(Configuration),
+            "DiscordBot (https://example.com, 1.0.0)"
+        );
     }
 
     public ProbeConfiguration Configuration { get; }
@@ -268,11 +280,15 @@ internal static class TestServices
         Func<SessionRequest, CancellationToken, Task<IProbeSession>>? open = null,
         string? logDirectory = null,
         IConfigurationStore? store = null,
-        TimeProvider? time = null) => new()
+        TimeProvider? time = null
+    ) =>
+        new()
         {
             Console = console,
             Time = time ?? new FakeTimeProvider(new DateTimeOffset(2026, 12, 3, 10, 15, 0, TimeSpan.Zero)),
-            Catalog = scenarios is null ? Enx.NetCord.Testing.Probe.Scenarios.ScenarioCatalog.Default : new Enx.NetCord.Testing.Probe.Scenarios.ScenarioCatalog(scenarios),
+            Catalog = scenarios is null
+                ? Enx.NetCord.Testing.Probe.Scenarios.ScenarioCatalog.Default
+                : new Enx.NetCord.Testing.Probe.Scenarios.ScenarioCatalog(scenarios),
             ToolVersion = "1.0.0+test",
             LogDirectory = () => logDirectory ?? throw new InvalidOperationException("this test must not need a log directory"),
             OpenSession = open,
@@ -287,9 +303,12 @@ internal sealed class TempDirectory : IDisposable
     /// The name is made of letters only: a console line or a summary that shows the path must not hold a run of 17 digits, which the
     /// tests that look for a leaked ID would take for one (a hexadecimal GUID has such a run about once in 450).
     /// </summary>
-    public string Path { get; } = System.IO.Path.Combine(
-        System.IO.Path.GetTempPath(),
-        "probe-tests-" + string.Concat(Guid.NewGuid().ToByteArray().Select(b => new string([(char)('a' + (b >> 4)), (char)('a' + (b & 0xF))]))));
+    public string Path { get; } =
+        System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(),
+            "probe-tests-"
+                + string.Concat(Guid.NewGuid().ToByteArray().Select(b => new string([(char)('a' + (b >> 4)), (char)('a' + (b & 0xF))])))
+        );
 
     public void Dispose()
     {

@@ -62,12 +62,16 @@ public sealed class ConnectedHarnessTests
         return service;
     }
 
-    private static Task<FakeDiscordServices> SlashBotAsync(Fixture fixture)
-        => fixture.Discord.Services().AddApplicationCommands(Slash<SlashModule>()).ConnectGateway().BuildAsync(Ct);
+    private static Task<FakeDiscordServices> SlashBotAsync(Fixture fixture) =>
+        fixture.Discord.Services().AddApplicationCommands(Slash<SlashModule>()).ConnectGateway().BuildAsync(Ct);
 
-    private static Task<ulong> ButtonsAsync(Fixture fixture, params string[] customIds)
-        => ComponentInteractionTests.PanelAsync(
-            fixture.Discord, fixture.Alice, fixture.General, new ActionRowProperties([.. customIds.Select(id => new ButtonProperties(id, id, ButtonStyle.Primary))]));
+    private static Task<ulong> ButtonsAsync(Fixture fixture, params string[] customIds) =>
+        ComponentInteractionTests.PanelAsync(
+            fixture.Discord,
+            fixture.Alice,
+            fixture.General,
+            new ActionRowProperties([.. customIds.Select(id => new ButtonProperties(id, id, ButtonStyle.Primary))])
+        );
 
     // --- Connection ---
 
@@ -89,7 +93,8 @@ public sealed class ConnectedHarnessTests
         await using var fixture = Seed();
         var configuration = new GatewayClientConfiguration { Intents = GatewayIntents.Guilds };
 
-        await using var bot = await fixture.Discord.Services()
+        await using var bot = await fixture
+            .Discord.Services()
             .ConnectGateway(new() { Intents = GatewayIntents.All })
             .ConnectGateway(configuration) // the last call wins
             .AddApplicationCommands(Slash<SlashModule>())
@@ -108,7 +113,8 @@ public sealed class ConnectedHarnessTests
         await using var text = Seed();
 
         await using var first = await SlashBotAsync(interactions);
-        await using var second = await text.Discord.Services()
+        await using var second = await text
+            .Discord.Services()
             .ConnectGateway(new() { Intents = GatewayIntents.Guilds })
             .ConnectGateway() // back to the defaults
             .AddCommands(new global::NetCord.Services.Commands.CommandService<global::NetCord.Services.Commands.CommandContext>(), "!")
@@ -123,10 +129,12 @@ public sealed class ConnectedHarnessTests
     {
         await using var discord = FakeDiscord.Create();
 
-        var after = Assert.Throws<InvalidOperationException>(
-            () => discord.Services().AddApplicationCommands(new ApplicationCommandService<HttpSlashCommandContext>()).ConnectGateway());
-        var before = Assert.Throws<InvalidOperationException>(
-            () => discord.Services().ConnectGateway().AddApplicationCommands(new ApplicationCommandService<HttpSlashCommandContext>()));
+        var after = Assert.Throws<InvalidOperationException>(() =>
+            discord.Services().AddApplicationCommands(new ApplicationCommandService<HttpSlashCommandContext>()).ConnectGateway()
+        );
+        var before = Assert.Throws<InvalidOperationException>(() =>
+            discord.Services().ConnectGateway().AddApplicationCommands(new ApplicationCommandService<HttpSlashCommandContext>())
+        );
 
         Assert.Contains("the gateway connection runs as a Gateway bot", after.Message, StringComparison.Ordinal);
         Assert.All([after, before], e => Assert.Contains("one harness per transport", e.Message, StringComparison.Ordinal));
@@ -151,8 +159,14 @@ public sealed class ConnectedHarnessTests
         await using var discord = FakeDiscord.Create();
         var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
 
-        await Assert.ThrowsAsync<RestException>(
-            () => discord.Services().ConnectGateway().RegisterCommandsInGuild(elsewhere.Id).AddApplicationCommands(Slash<SlashModule>()).BuildAsync(Ct));
+        await Assert.ThrowsAsync<RestException>(() =>
+            discord
+                .Services()
+                .ConnectGateway()
+                .RegisterCommandsInGuild(elsewhere.Id)
+                .AddApplicationCommands(Slash<SlashModule>())
+                .BuildAsync(Ct)
+        );
 
         Assert.Equal(1000, Assert.Single(discord.GatewayServer.Frames.Snapshot(), f => f.CloseCode is not null).CloseCode);
     }
@@ -228,7 +242,8 @@ public sealed class ConnectedHarnessTests
         await using var fixture = Seed();
         var discord = fixture.Discord;
         var panel = await ButtonsAsync(fixture, "feedback");
-        await using var bot = await discord.Services()
+        await using var bot = await discord
+            .Services()
             .ConnectGateway()
             .AddComponentInteractions(Components<ButtonInteractionContext, ButtonModule>())
             .AddComponentInteractions(Components<ModalInteractionContext, ModalModule>())
@@ -246,7 +261,8 @@ public sealed class ConnectedHarnessTests
     {
         await using var fixture = Seed();
         var panel = await ButtonsAsync(fixture, "cached");
-        await using var bot = await fixture.Discord.Services()
+        await using var bot = await fixture
+            .Discord.Services()
             .ConnectGateway()
             .AddComponentInteractions(Components<ButtonInteractionContext, CachedGuildButtonModule>())
             .BuildAsync(Ct);
@@ -294,7 +310,9 @@ public sealed class ConnectedHarnessTests
         {
             "context factory" => builder.AddApplicationCommands(
                 Slash<SlashModule>(),
-                SlashCommandContext (SlashCommandInteraction _, GatewayClient _, IServiceProvider? _) => throw new InvalidOperationException(origin)),
+                SlashCommandContext (SlashCommandInteraction _, GatewayClient _, IServiceProvider? _) =>
+                    throw new InvalidOperationException(origin)
+            ),
             "scope" => builder.AddApplicationCommands(Slash<SlashModule>()).UseServices(new ThrowingScopeProvider(origin)),
             _ => builder.AddApplicationCommands(Slash<SlashModule>()),
         };
@@ -318,8 +336,12 @@ public sealed class ConnectedHarnessTests
     {
         await using var fixture = Seed();
         var gate = new TestGate();
-        await using var bot = await fixture.Discord.Services()
-            .UseServices(new GateServiceProvider(gate)).AddApplicationCommands(Slash<GatedSlashModule>()).ConnectGateway().BuildAsync(Ct);
+        await using var bot = await fixture
+            .Discord.Services()
+            .UseServices(new GateServiceProvider(gate))
+            .AddApplicationCommands(Slash<GatedSlashModule>())
+            .ConnectGateway()
+            .BuildAsync(Ct);
 
         var execution = bot.ExecuteAsync(fixture.Slash("waitboom"), Ct);
         await gate.Entered.WaitAsync(Guard, Ct);
@@ -331,8 +353,9 @@ public sealed class ConnectedHarnessTests
         Assert.Equal(SlashModule.ModuleFailure, thrown.Message);
         var frame = Assert.Single(fixture.Discord.GatewayServer.Frames.Snapshot(), f => f.EventName == "INTERACTION_CREATE");
         var id = ulong.Parse(frame.ReadPayload()!.Value.GetProperty("d").GetProperty("id").GetString()!, CultureInfo.InvariantCulture);
-        var kept = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => fixture.Discord.Interactions.WaitForAsync(id, _ => false, Ct).WaitAsync(Guard, Ct));
+        var kept = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            fixture.Discord.Interactions.WaitForAsync(id, _ => false, Ct).WaitAsync(Guard, Ct)
+        );
         Assert.Same(thrown, kept);
     }
 
@@ -341,15 +364,20 @@ public sealed class ConnectedHarnessTests
     {
         await using var fixture = Seed();
         var gate = new TestGate();
-        await using var bot = await fixture.Discord.Services()
-            .UseServices(new GateServiceProvider(gate)).AddApplicationCommands(Slash<GatedSlashModule>()).ConnectGateway().BuildAsync(Ct);
+        await using var bot = await fixture
+            .Discord.Services()
+            .UseServices(new GateServiceProvider(gate))
+            .AddApplicationCommands(Slash<GatedSlashModule>())
+            .ConnectGateway()
+            .BuildAsync(Ct);
 
         var result = await fixture.Slash("waitboom").DispatchAsync(Ct);
         result.ShouldNotHaveResponded();
         gate.Release();
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => fixture.Discord.Interactions.WaitForAsync(result.InteractionId, _ => false, Ct).WaitAsync(Guard, Ct));
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            fixture.Discord.Interactions.WaitForAsync(result.InteractionId, _ => false, Ct).WaitAsync(Guard, Ct)
+        );
         Assert.Equal(SlashModule.ModuleFailure, thrown.Message);
     }
 
@@ -360,17 +388,23 @@ public sealed class ConnectedHarnessTests
     {
         await using var fixture = Seed();
         var panel = await ButtonsAsync(fixture, "confirm");
-        InteractionRequest Request() => family == "button"
-            ? fixture.Discord.Interactions.Button("confirm", fixture.Alice, panel)
-            : fixture.Slash("pick").Autocomplete("fruit", "ap");
+        InteractionRequest Request() =>
+            family == "button"
+                ? fixture.Discord.Interactions.Button("confirm", fixture.Alice, panel)
+                : fixture.Slash("pick").Autocomplete("fruit", "ap");
         using var other = fixture.Discord.CreateGatewayClient(new() { Intents = GatewayIntents.Guilds });
-        other.InteractionCreate += async interaction => await interaction.SendResponseAsync(
-            interaction is AutocompleteInteraction ? InteractionCallback.Autocomplete([new("Apple", "apple")]) : InteractionCallback.Message("other"),
-            cancellationToken: Ct);
+        other.InteractionCreate += async interaction =>
+            await interaction.SendResponseAsync(
+                interaction is AutocompleteInteraction
+                    ? InteractionCallback.Autocomplete([new("Apple", "apple")])
+                    : InteractionCallback.Message("other"),
+                cancellationToken: Ct
+            );
         await other.StartAsync(cancellationToken: Ct);
         await fixture.Discord.Gateway.WaitForReadyAsync(other, Ct);
         var logger = new InteractionDispatchAsyncTests.ExceptionLogger();
-        await using var bot = await fixture.Discord.Services()
+        await using var bot = await fixture
+            .Discord.Services()
             .AddComponentInteractions(Components<ModalInteractionContext, ModalModule>())
             .ConnectGateway(new() { Logger = logger })
             .BuildAsync(Ct);
@@ -399,7 +433,10 @@ public sealed class ConnectedHarnessTests
 
         if (moduleThrows)
         {
-            Assert.Equal(["other", SlashModule.ModuleFailure], Assert.IsType<AggregateException>(thrown).InnerExceptions.Select(e => e.Message));
+            Assert.Equal(
+                ["other", SlashModule.ModuleFailure],
+                Assert.IsType<AggregateException>(thrown).InnerExceptions.Select(e => e.Message)
+            );
         }
         else
         {
@@ -416,11 +453,17 @@ public sealed class ConnectedHarnessTests
         await other.StartAsync(cancellationToken: Ct);
         await fixture.Discord.Gateway.WaitForReadyAsync(other, Ct);
         var gate = new TestGate();
-        await using var bot = await fixture.Discord.Services()
-            .UseServices(new GateServiceProvider(gate)).AddApplicationCommands(Slash<GatedSlashModule>()).ConnectGateway().BuildAsync(Ct);
+        await using var bot = await fixture
+            .Discord.Services()
+            .UseServices(new GateServiceProvider(gate))
+            .AddApplicationCommands(Slash<GatedSlashModule>())
+            .ConnectGateway()
+            .BuildAsync(Ct);
 
         // The gate is still closed when the call ends.
-        var thrown = await Assert.ThrowsAsync<NotSupportedException>(() => bot.ExecuteAsync(fixture.Slash("waitboom"), Ct).WaitAsync(Guard, Ct));
+        var thrown = await Assert.ThrowsAsync<NotSupportedException>(() =>
+            bot.ExecuteAsync(fixture.Slash("waitboom"), Ct).WaitAsync(Guard, Ct)
+        );
 
         Assert.Equal("other", thrown.Message);
         Assert.True(gate.Entered.IsCompleted);
@@ -446,8 +489,9 @@ public sealed class ConnectedHarnessTests
         result.ShouldHaveSucceeded();
         work.SetResult();
 
-        var thrown = await Assert.ThrowsAsync<NotSupportedException>(
-            () => fixture.Discord.Interactions.WaitForAsync(result.Interaction.InteractionId, _ => false, Ct).WaitAsync(Guard, Ct));
+        var thrown = await Assert.ThrowsAsync<NotSupportedException>(() =>
+            fixture.Discord.Interactions.WaitForAsync(result.Interaction.InteractionId, _ => false, Ct).WaitAsync(Guard, Ct)
+        );
         Assert.Equal("other", thrown.Message);
     }
 
@@ -458,8 +502,9 @@ public sealed class ConnectedHarnessTests
         var panel = await ButtonsAsync(fixture, "confirm");
         await using var bot = await SlashBotAsync(fixture);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => bot.ExecuteAsync(fixture.Discord.Interactions.Button("confirm", fixture.Alice, panel), Ct));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            bot.ExecuteAsync(fixture.Discord.Interactions.Button("confirm", fixture.Alice, panel), Ct)
+        );
 
         Assert.Contains($"No service of the harness receives a {nameof(ButtonInteraction)}", error.Message, StringComparison.Ordinal);
     }
@@ -471,7 +516,9 @@ public sealed class ConnectedHarnessTests
         await using var bot = await SlashBotAsync(fixture);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => bot.ExecuteAsync(fixture.Slash("mistyped"), Ct));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => bot.ExecuteAsync(fixture.Slash("ping"), new CancellationToken(canceled: true)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            bot.ExecuteAsync(fixture.Slash("ping"), new CancellationToken(canceled: true))
+        );
 
         Assert.Equal(0, fixture.Dispatched);
     }
@@ -481,8 +528,12 @@ public sealed class ConnectedHarnessTests
     {
         await using var fixture = Seed();
         var services = new ScopingServiceProvider();
-        await using var bot = await fixture.Discord.Services()
-            .UseServices(services).AddApplicationCommands(Slash<ProbeModule>()).ConnectGateway().BuildAsync(Ct);
+        await using var bot = await fixture
+            .Discord.Services()
+            .UseServices(services)
+            .AddApplicationCommands(Slash<ProbeModule>())
+            .ConnectGateway()
+            .BuildAsync(Ct);
 
         var result = await bot.ExecuteAsync(fixture.Slash("probe"), Ct);
 
@@ -496,8 +547,12 @@ public sealed class ConnectedHarnessTests
     {
         await using var fixture = Seed();
         var gate = new TestGate();
-        await using var bot = await fixture.Discord.Services()
-            .UseServices(new GateServiceProvider(gate)).AddApplicationCommands(Slash<GatedSlashModule>()).ConnectGateway().BuildAsync(Ct);
+        await using var bot = await fixture
+            .Discord.Services()
+            .UseServices(new GateServiceProvider(gate))
+            .AddApplicationCommands(Slash<GatedSlashModule>())
+            .ConnectGateway()
+            .BuildAsync(Ct);
 
         var execution = bot.ExecuteAsync(fixture.Slash("wait"), Ct);
         await gate.Entered.WaitAsync(Ct);
@@ -513,8 +568,12 @@ public sealed class ConnectedHarnessTests
     {
         await using var fixture = Seed();
         var gate = new TestGate();
-        await using var bot = await fixture.Discord.Services()
-            .UseServices(new GateServiceProvider(gate)).AddApplicationCommands(Slash<GatedSlashModule>()).ConnectGateway().BuildAsync(Ct);
+        await using var bot = await fixture
+            .Discord.Services()
+            .UseServices(new GateServiceProvider(gate))
+            .AddApplicationCommands(Slash<GatedSlashModule>())
+            .ConnectGateway()
+            .BuildAsync(Ct);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Ct);
 
         var execution = bot.ExecuteAsync(fixture.Slash("wait"), cancellation.Token);
@@ -547,8 +606,12 @@ public sealed class ConnectedHarnessTests
         await other.StartAsync(cancellationToken: Ct);
         await fixture.Discord.Gateway.WaitForReadyAsync(other, Ct);
         var gate = new TestGate();
-        await using var bot = await fixture.Discord.Services()
-            .UseServices(new GateServiceProvider(gate)).AddApplicationCommands(Slash<GatedSlashModule>()).ConnectGateway().BuildAsync(Ct);
+        await using var bot = await fixture
+            .Discord.Services()
+            .UseServices(new GateServiceProvider(gate))
+            .AddApplicationCommands(Slash<GatedSlashModule>())
+            .ConnectGateway()
+            .BuildAsync(Ct);
 
         // The harness's module is held until the other client has answered: the order does not depend on the scheduling of the two read loops.
         var execution = bot.ExecuteAsync(fixture.Slash("wait"), Ct);
@@ -576,7 +639,8 @@ public sealed class ConnectedHarnessTests
         };
         await other.StartAsync(cancellationToken: Ct);
         await fixture.Discord.Gateway.WaitForReadyAsync(other, Ct);
-        await using var bot = await fixture.Discord.Services()
+        await using var bot = await fixture
+            .Discord.Services()
             .AddApplicationCommands(Slash<SlashModule>())
             .ConnectGateway(new() { Intents = GatewayIntents.Guilds, Shard = new Shard(0, 2) })
             .BuildAsync(Ct);
@@ -589,7 +653,11 @@ public sealed class ConnectedHarnessTests
         Assert.Null(fixture.Discord.Interactions.GetResult(received).Callback); // no module of the harness ran
     }
 
-    private static int IdentifiedIntents(FakeDiscord discord)
-        => Assert.Single(discord.GatewayServer.Frames.Snapshot(), f => f is { Opcode: 2, Direction: GatewayFrameDirection.FromClient })
-            .ReadPayload()!.Value.GetProperty("d").GetProperty("intents").GetInt32();
+    private static int IdentifiedIntents(FakeDiscord discord) =>
+        Assert
+            .Single(discord.GatewayServer.Frames.Snapshot(), f => f is { Opcode: 2, Direction: GatewayFrameDirection.FromClient })
+            .ReadPayload()!
+            .Value.GetProperty("d")
+            .GetProperty("intents")
+            .GetInt32();
 }

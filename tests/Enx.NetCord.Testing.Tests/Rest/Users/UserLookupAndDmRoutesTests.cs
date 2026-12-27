@@ -92,8 +92,9 @@ public sealed class UserLookupAndDmRoutesTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Get, $"/users/abc", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Get, $"/users/abc", cancellationToken: Ct)
+        );
 
         var error = Assert.Single(FieldErrors(exception, "user_id"));
         Assert.Equal("NUMBER_TYPE_COERCE", error.Code);
@@ -153,8 +154,14 @@ public sealed class UserLookupAndDmRoutesTests
 
         // The recipient is also accepted as a string, the documented snowflake form (NetCord itself sends a number).
         using var json = await ReadJsonAsync(
-            rest.SendRequestAsync(HttpMethod.Post, Json($$"""{"recipient_id":"{{aliceId}}"}"""), $"/users/@me/channels", cancellationToken: Ct),
-            Ct);
+            rest.SendRequestAsync(
+                HttpMethod.Post,
+                Json($$"""{"recipient_id":"{{aliceId}}"}"""),
+                $"/users/@me/channels",
+                cancellationToken: Ct
+            ),
+            Ct
+        );
 
         var root = json.RootElement;
         Assert.Equal(1, root.GetProperty("type").GetInt32());
@@ -211,8 +218,9 @@ public sealed class UserLookupAndDmRoutesTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json(body), $"/users/@me/channels", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, Json(body), $"/users/@me/channels", cancellationToken: Ct)
+        );
 
         Assert.Equal(code, Assert.Single(FieldErrors(exception, "recipient_id")).Code);
     }
@@ -225,8 +233,9 @@ public sealed class UserLookupAndDmRoutesTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json("{"), $"/users/@me/channels", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Post, Json("{"), $"/users/@me/channels", cancellationToken: Ct)
+        );
 
         Assert.Equal(50109, exception.Error!.Code);
     }
@@ -241,10 +250,12 @@ public sealed class UserLookupAndDmRoutesTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.CreateGroupDMChannelAsync(
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CreateGroupDMChannelAsync(
                 new GroupDMChannelProperties(["not-a-granted-token"]) { Nicknames = new Dictionary<ulong, string> { [aliceId] = "Al" } },
-                cancellationToken: Ct));
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal(HttpStatusCode.Forbidden, exception.StatusCode);
         Assert.Equal(50025, exception.Error!.Code);
@@ -259,12 +270,14 @@ public sealed class UserLookupAndDmRoutesTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
                 HttpMethod.Post,
                 Json("""{"access_tokens":["ok",3],"nicks":"x"}"""),
                 $"/users/@me/channels",
-                cancellationToken: Ct));
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(exception, "access_tokens", "1")).Code);
         Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(exception, "nicks")).Code);

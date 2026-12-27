@@ -19,7 +19,8 @@ internal sealed record GuildProjection(
     ImmutableArray<MemberDetails> Members,
     MemberDetails BotMember,
     ImmutableArray<VoiceStateSnapshot> VoiceStates,
-    ImmutableArray<PresenceSnapshot> Presences)
+    ImmutableArray<PresenceSnapshot> Presences
+)
 {
     /// <summary>Gets the guild.</summary>
     internal GuildSnapshot Guild => Details.Guild;

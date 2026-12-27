@@ -87,7 +87,14 @@ internal sealed partial class FakeDiscordState
                 channel.LastMessageId = systemId;
             }
 
-            Publish(new MessageCreated(NextChangeNumber(), Snapshot(system, channel.GuildId), pinner.ToSnapshot(), AuthorMemberOf(channel, pinner.Id)));
+            Publish(
+                new MessageCreated(
+                    NextChangeNumber(),
+                    Snapshot(system, channel.GuildId),
+                    pinner.ToSnapshot(),
+                    AuthorMemberOf(channel, pinner.Id)
+                )
+            );
             return true;
         }
     }
@@ -129,16 +136,19 @@ internal sealed partial class FakeDiscordState
 
     // The most recent pin still in the channel, or null: call under the lock after a pin was removed or a message left the channel.
     // Deleting a pinned message refreshes it too, without a ChannelPinsUpdated (what Discord then shows is not observed, UR-143).
-    private void RefreshLastPinTimestamp(ChannelEntity channel)
-        => channel.LastPinTimestamp = channel.MessageIds.Select(id => _messages[id].PinnedAt).Max();
+    private void RefreshLastPinTimestamp(ChannelEntity channel) =>
+        channel.LastPinTimestamp = channel.MessageIds.Select(id => _messages[id].PinnedAt).Max();
 
     // The message as it is now, for a change of its pinned flag: call under the lock.
-    private void PublishMessageEdited(ChannelEntity channel, MessageEntity message)
-        => Publish(new MessageEdited(
-            NextChangeNumber(),
-            Snapshot(message, channel.GuildId),
-            _users[message.AuthorId].ToSnapshot(),
-            AuthorMemberOf(channel, message.AuthorId)));
+    private void PublishMessageEdited(ChannelEntity channel, MessageEntity message) =>
+        Publish(
+            new MessageEdited(
+                NextChangeNumber(),
+                Snapshot(message, channel.GuildId),
+                _users[message.AuthorId].ToSnapshot(),
+                AuthorMemberOf(channel, message.AuthorId)
+            )
+        );
 
     /// <summary>
     /// Lists the pins of a channel, newest pin first (by pin time, then by message ID). <paramref name="before"/> is exclusive.
@@ -162,25 +172,22 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
-            var pins = channel.MessageIds
-                .Select(id => _messages[id])
+            var pins = channel
+                .MessageIds.Select(id => _messages[id])
                 .Where(message => message.PinnedAt is { } at && (before is not { } bound || at < bound))
                 .OrderByDescending(message => message.PinnedAt)
                 .ThenByDescending(message => message.Id)
                 .ToList();
 
-            var items = pins
-                .Take(limit)
+            var items = pins.Take(limit)
                 .Select(message => new PinnedMessageSnapshot(message.PinnedAt!.Value, Snapshot(message, channel.GuildId)))
                 .ToImmutableArray();
             return new PinPage(items, pins.Count > limit);
         }
     }
 
-    private int CountPins(ulong channelId)
-        => _channels.TryGetValue(channelId, out var channel)
-            ? channel.MessageIds.Count(id => _messages[id].PinnedAt is not null)
-            : 0;
+    private int CountPins(ulong channelId) =>
+        _channels.TryGetValue(channelId, out var channel) ? channel.MessageIds.Count(id => _messages[id].PinnedAt is not null) : 0;
 
     /// <summary>
     /// The time of a new pin: the clock cut to the second, and at least one second after the most recent pin of the channel. Whole

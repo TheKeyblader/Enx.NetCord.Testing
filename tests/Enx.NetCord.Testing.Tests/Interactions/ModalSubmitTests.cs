@@ -18,12 +18,19 @@ public sealed class ModalSubmitTests
 
     private static string Id(ulong id) => id.ToString(CultureInfo.InvariantCulture);
 
-    private static async Task<InteractionResult> OpenAsync(FakeDiscord discord, ulong user, ulong channel, params IModalComponentProperties[] components)
-        => await discord.Interactions.SlashCommand("form", user, channel)
+    private static async Task<InteractionResult> OpenAsync(
+        FakeDiscord discord,
+        ulong user,
+        ulong channel,
+        params IModalComponentProperties[] components
+    ) =>
+        await discord
+            .Interactions.SlashCommand("form", user, channel)
             .WithLocale("fr")
             .ExecuteAsync(
                 i => i.SendResponseAsync(InteractionCallback.Modal(new ModalProperties("form", "Form", components)), cancellationToken: Ct),
-                cancellationToken: Ct);
+                cancellationToken: Ct
+            );
 
     private static async Task<ModalInteraction> ReceiveAsync(InteractionRequest request)
     {
@@ -34,13 +41,13 @@ public sealed class ModalSubmitTests
                 received = Assert.IsType<ModalInteraction>(i);
                 return Task.CompletedTask;
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         return received!;
     }
 
     private static T Field<T>(ModalInteraction modal, int index)
-        where T : ILabelComponent
-        => Assert.IsType<T>(Assert.IsType<Label>(modal.Data.Components[index]).Component);
+        where T : ILabelComponent => Assert.IsType<T>(Assert.IsType<Label>(modal.Data.Components[index]).Component);
 
     [Fact]
     [Parity("interaction:5")]
@@ -53,9 +60,9 @@ public sealed class ModalSubmitTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
 
-        var received = await ReceiveAsync(discord.Interactions.ModalSubmit("feedback", alice, general.Id)
-            .WithText("comment", "Great bot")
-            .WithCheckbox("subscribe", true));
+        var received = await ReceiveAsync(
+            discord.Interactions.ModalSubmit("feedback", alice, general.Id).WithText("comment", "Great bot").WithCheckbox("subscribe", true)
+        );
 
         Assert.Equal("feedback", received.Data.CustomId);
         Assert.Equal(alice, received.User.Id);
@@ -80,7 +87,8 @@ public sealed class ModalSubmitTests
 
         var (_, payload) = discord.Interactions.Materialize(
             discord.Interactions.ModalSubmit("feedback", alice, general.Id).WithText("comment", "ok").WithRadioGroup("rating", null),
-            InteractionDelivery.Direct);
+            InteractionDelivery.Direct
+        );
         using var document = JsonDocument.Parse(payload);
         var root = document.RootElement;
         var data = root.GetProperty("data");
@@ -110,7 +118,8 @@ public sealed class ModalSubmitTests
             general.Id,
             new TextDisplayProperties("Tell us"),
             new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short)),
-            new LabelProperties("Color", new StringMenuProperties("color", [new("Red", "red"), new("Blue", "blue")])));
+            new LabelProperties("Color", new StringMenuProperties("color", [new("Red", "red"), new("Blue", "blue")]))
+        );
 
         var received = await ReceiveAsync(discord.Interactions.ModalSubmit(opened).WithText("name", "Alice").WithValues("color", "blue"));
 
@@ -133,7 +142,12 @@ public sealed class ModalSubmitTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var opened = await OpenAsync(discord, alice, general.Id, new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short) { Value = "Anonymous" }));
+        var opened = await OpenAsync(
+            discord,
+            alice,
+            general.Id,
+            new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short) { Value = "Anonymous" })
+        );
 
         var received = await ReceiveAsync(discord.Interactions.ModalSubmit(opened));
 
@@ -148,10 +162,17 @@ public sealed class ModalSubmitTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var opened = await OpenAsync(discord, alice, general.Id, new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short)));
+        var opened = await OpenAsync(
+            discord,
+            alice,
+            general.Id,
+            new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))
+        );
         using var subscription = discord.State.SubscribeGateway();
 
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.ModalSubmit(opened).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.ModalSubmit(opened).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
 
         Assert.Contains("'name' is required", refused.Message, StringComparison.Ordinal);
         Assert.Empty(Drain(subscription));
@@ -165,7 +186,12 @@ public sealed class ModalSubmitTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var opened = await OpenAsync(discord, alice, general.Id, new LabelProperties("Note", new TextInputProperties("note", TextInputStyle.Short) { Required = false }));
+        var opened = await OpenAsync(
+            discord,
+            alice,
+            general.Id,
+            new LabelProperties("Note", new TextInputProperties("note", TextInputStyle.Short) { Required = false })
+        );
 
         var received = await ReceiveAsync(discord.Interactions.ModalSubmit(opened));
 
@@ -180,10 +206,16 @@ public sealed class ModalSubmitTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var opened = await OpenAsync(discord, alice, general.Id, new LabelProperties("Code", new TextInputProperties("code", TextInputStyle.Short) { MaxLength = 4 }));
+        var opened = await OpenAsync(
+            discord,
+            alice,
+            general.Id,
+            new LabelProperties("Code", new TextInputProperties("code", TextInputStyle.Short) { MaxLength = 4 })
+        );
 
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.ModalSubmit(opened).WithText("code", "12345")
-            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.ModalSubmit(opened).WithText("code", "12345").ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
 
         Assert.Contains("takes 0 to 4 characters", refused.Message, StringComparison.Ordinal);
     }
@@ -196,10 +228,20 @@ public sealed class ModalSubmitTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var opened = await OpenAsync(discord, alice, general.Id, new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short)));
+        var opened = await OpenAsync(
+            discord,
+            alice,
+            general.Id,
+            new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))
+        );
 
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.ModalSubmit(opened).WithText("name", "a").WithText("age", "3")
-            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord
+                .Interactions.ModalSubmit(opened)
+                .WithText("name", "a")
+                .WithText("age", "3")
+                .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
 
         Assert.Contains("no field 'age'; its fields are: 'name'", refused.Message, StringComparison.Ordinal);
     }
@@ -212,10 +254,16 @@ public sealed class ModalSubmitTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var opened = await OpenAsync(discord, alice, general.Id, new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short)));
+        var opened = await OpenAsync(
+            discord,
+            alice,
+            general.Id,
+            new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))
+        );
 
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.ModalSubmit(opened).WithValues("name", "a")
-            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.ModalSubmit(opened).WithValues("name", "a").ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
 
         Assert.Contains("is a text input (WithText)", refused.Message, StringComparison.Ordinal);
     }
@@ -238,7 +286,8 @@ public sealed class ModalSubmitTests
             alice,
             general.Id,
             new LabelProperties("Who", new UserMenuProperties("who")),
-            new LabelProperties("Role", new RoleMenuProperties("role")));
+            new LabelProperties("Role", new RoleMenuProperties("role"))
+        );
 
         var received = await ReceiveAsync(discord.Interactions.ModalSubmit(opened).WithUsers("who", bob).WithRoles("role", mods));
 
@@ -255,11 +304,19 @@ public sealed class ModalSubmitTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var opened = await OpenAsync(discord, alice, general.Id, new LabelProperties("Files", new FileUploadProperties("files") { MaxValues = 2 }));
+        var opened = await OpenAsync(
+            discord,
+            alice,
+            general.Id,
+            new LabelProperties("Files", new FileUploadProperties("files") { MaxValues = 2 })
+        );
 
-        var received = await ReceiveAsync(discord.Interactions.ModalSubmit(opened)
-            .WithFile("files", "a.png", new byte[] { 1, 2, 3 }, "image/png")
-            .WithFile("files", "b.txt", new byte[] { 4 }));
+        var received = await ReceiveAsync(
+            discord
+                .Interactions.ModalSubmit(opened)
+                .WithFile("files", "a.png", new byte[] { 1, 2, 3 }, "image/png")
+                .WithFile("files", "b.txt", new byte[] { 4 })
+        );
 
         var upload = Field<FileUpload>(received, 0);
         Assert.Equal("files", upload.CustomId);
@@ -270,7 +327,8 @@ public sealed class ModalSubmitTests
                 Assert.Equal("a.png", first.FileName);
                 Assert.Equal(3, first.Size);
             },
-            second => Assert.Equal("b.txt", second.FileName));
+            second => Assert.Equal("b.txt", second.FileName)
+        );
     }
 
     [Fact]
@@ -290,12 +348,16 @@ public sealed class ModalSubmitTests
             general.Id,
             new LabelProperties("Size", new RadioGroupProperties("size", [new("Small", "s"), new("Large", "l")])),
             new LabelProperties("Toppings", new CheckboxGroupProperties("toppings", [new("Cheese", "cheese"), new("Ham", "ham")])),
-            new LabelProperties("Gift", new CheckboxProperties("gift")));
+            new LabelProperties("Gift", new CheckboxProperties("gift"))
+        );
 
-        var received = await ReceiveAsync(discord.Interactions.ModalSubmit(opened)
-            .WithRadioGroup("size", "l")
-            .WithCheckboxGroup("toppings", "cheese", "ham")
-            .WithCheckbox("gift", true));
+        var received = await ReceiveAsync(
+            discord
+                .Interactions.ModalSubmit(opened)
+                .WithRadioGroup("size", "l")
+                .WithCheckboxGroup("toppings", "cheese", "ham")
+                .WithCheckbox("gift", true)
+        );
 
         Assert.Equal("l", Field<RadioGroup>(received, 0).SelectedValue);
         Assert.Equal(["cheese", "ham"], Field<CheckboxGroup>(received, 1).CheckedValues);
@@ -311,10 +373,19 @@ public sealed class ModalSubmitTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var opened = await OpenAsync(discord, alice, general.Id, new LabelProperties("Size", new RadioGroupProperties("size", [new("Small", "s"), new("Large", "l")])));
+        var opened = await OpenAsync(
+            discord,
+            alice,
+            general.Id,
+            new LabelProperties("Size", new RadioGroupProperties("size", [new("Small", "s"), new("Large", "l")]))
+        );
 
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.ModalSubmit(opened).WithRadioGroup("size", "xl")
-            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord
+                .Interactions.ModalSubmit(opened)
+                .WithRadioGroup("size", "xl")
+                .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
 
         Assert.Contains("'xl' is not an option", refused.Message, StringComparison.Ordinal);
     }
@@ -328,21 +399,39 @@ public sealed class ModalSubmitTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var opened = await discord.Interactions.SlashCommand("form", alice, general.Id).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Modal(new ModalProperties("form", "Form", [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))])), cancellationToken: Ct),
-            cancellationToken: Ct);
+        var opened = await discord
+            .Interactions.SlashCommand("form", alice, general.Id)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Modal(
+                            new ModalProperties(
+                                "form",
+                                "Form",
+                                [new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))]
+                            )
+                        ),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
         // A modal written as before labels (an action row holding a text input), sent straight to the fake's state.
         using var legacy = JsonDocument.Parse("""[{"type":1,"components":[{"type":4,"custom_id":"name","style":1,"label":"Name"}]}]""");
-        var legacyOpened = discord.State.CreateSlashCommandInteraction(new CreateSlashCommandInput("legacy", null, null, alice, general.Id, "en-US", [], InteractionDelivery.Direct));
-        discord.State.RespondToInteraction(new InteractionCallbackInput(legacyOpened.Interaction.Id, null, 9, null, InteractionCallbackEntry.Inline)
-        {
-            Modal = new InteractionModalValue("legacy", "Legacy", legacy.RootElement.Clone()),
-        });
+        var legacyOpened = discord.State.CreateSlashCommandInteraction(
+            new CreateSlashCommandInput("legacy", null, null, alice, general.Id, "en-US", [], InteractionDelivery.Direct)
+        );
+        discord.State.RespondToInteraction(
+            new InteractionCallbackInput(legacyOpened.Interaction.Id, null, 9, null, InteractionCallbackEntry.Inline)
+            {
+                Modal = new InteractionModalValue("legacy", "Legacy", legacy.RootElement.Clone()),
+            }
+        );
 
         var (_, payload) = discord.Interactions.Materialize(
             discord.Interactions.ModalSubmit(discord.Interactions.GetResult(legacyOpened.Interaction.Id)).WithText("name", "Alice"),
-            InteractionDelivery.Direct);
+            InteractionDelivery.Direct
+        );
         using var document = JsonDocument.Parse(payload);
 
         Assert.NotNull(opened.Modal);
@@ -359,10 +448,21 @@ public sealed class ModalSubmitTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var opened = await OpenAsync(discord, alice, general.Id, new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short)));
+        var opened = await OpenAsync(
+            discord,
+            alice,
+            general.Id,
+            new LabelProperties("Name", new TextInputProperties("name", TextInputStyle.Short))
+        );
 
-        var first = await discord.Interactions.ModalSubmit(opened).WithText("name", "a").ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct);
-        var second = await discord.Interactions.ModalSubmit(opened).WithText("name", "b").ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct);
+        var first = await discord
+            .Interactions.ModalSubmit(opened)
+            .WithText("name", "a")
+            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct);
+        var second = await discord
+            .Interactions.ModalSubmit(opened)
+            .WithText("name", "b")
+            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct);
 
         Assert.NotEqual(first.InteractionId, second.InteractionId);
     }
@@ -375,9 +475,9 @@ public sealed class ModalSubmitTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var answered = await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct),
-            cancellationToken: Ct);
+        var answered = await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(i => i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct), cancellationToken: Ct);
 
         Assert.Throws<ArgumentException>(() => discord.Interactions.ModalSubmit(answered));
     }
@@ -391,8 +491,12 @@ public sealed class ModalSubmitTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.ModalSubmit("pick", alice, general.Id).WithUsers("who", 987654321)
-            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord
+                .Interactions.ModalSubmit("pick", alice, general.Id)
+                .WithUsers("who", 987654321)
+                .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
     }
 
     [Fact]
@@ -408,7 +512,8 @@ public sealed class ModalSubmitTests
 
         var (_, payload) = discord.Interactions.Materialize(
             discord.Interactions.ModalSubmit("pick", alice, general.Id).WithMentionables("who", bob).WithChannels("where", general.Id),
-            InteractionDelivery.Direct);
+            InteractionDelivery.Direct
+        );
         using var document = JsonDocument.Parse(payload);
         var data = document.RootElement.GetProperty("data");
 

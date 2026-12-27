@@ -16,29 +16,31 @@ internal static class GatewayCloseCodes
     /// <summary>Gets Discord's description of a close code (<c>opcodes-and-status-codes.mdx</c>), or <see langword="null"/> for another code.</summary>
     /// <param name="code">The close code.</param>
     /// <returns>The description sent as the close reason.</returns>
-    public static string? Describe(int code) => code switch
-    {
-        4000 => "Unknown error",
-        4001 => "Unknown opcode",
-        4002 => "Decode error",
-        4003 => "Not authenticated",
-        4004 => "Authentication failed",
-        4005 => "Already authenticated",
-        4007 => "Invalid seq",
-        4008 => "Rate limited",
-        4009 => "Session timed out",
-        4010 => "Invalid shard",
-        4011 => "Sharding required",
-        4012 => "Invalid API version",
-        4013 => "Invalid intent(s)",
-        4014 => "Disallowed intent(s)",
-        _ => null,
-    };
+    public static string? Describe(int code) =>
+        code switch
+        {
+            4000 => "Unknown error",
+            4001 => "Unknown opcode",
+            4002 => "Decode error",
+            4003 => "Not authenticated",
+            4004 => "Authentication failed",
+            4005 => "Already authenticated",
+            4007 => "Invalid seq",
+            4008 => "Rate limited",
+            4009 => "Session timed out",
+            4010 => "Invalid shard",
+            4011 => "Sharding required",
+            4012 => "Invalid API version",
+            4013 => "Invalid intent(s)",
+            4014 => "Disallowed intent(s)",
+            _ => null,
+        };
 
     /// <summary>Formats a close code with its description, such as <c>4014 Disallowed intent(s)</c>.</summary>
     /// <param name="code">The close code.</param>
     /// <returns>The label used in diagnostics.</returns>
-    public static string Label(int code) => Describe(code) is { } description ? $"{code} {description}" : code.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public static string Label(int code) =>
+        Describe(code) is { } description ? $"{code} {description}" : code.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>
     /// Tells whether NetCord reconnects after this close code: it does for every code except 4004 and 4010 to 4014
@@ -56,5 +58,6 @@ internal static class GatewayCloseCodes
     /// <returns>
     /// <see cref="SessionFate.End"/> for 4004, 4005 (observed, UR-039), 4007, 4009 and 4010 to 4014; otherwise <see cref="SessionFate.Detach"/>.
     /// </returns>
-    public static SessionFate FateOf(int code) => code is 4004 or 4005 or 4007 or 4009 or (>= 4010 and <= 4014) ? SessionFate.End : SessionFate.Detach;
+    public static SessionFate FateOf(int code) =>
+        code is 4004 or 4005 or 4007 or 4009 or (>= 4010 and <= 4014) ? SessionFate.End : SessionFate.Detach;
 }

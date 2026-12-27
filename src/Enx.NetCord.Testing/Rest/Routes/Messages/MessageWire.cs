@@ -81,11 +81,16 @@ internal static class MessageWire
             // replied-to message is a BasicMessageResponse: it never carries its own referenced_message, whatever it replies to.
             // A forward has no referenced_message: its coupled field is message_snapshots (message.mdx, « Message Reference Types »).
             // The response to a component has a message_reference to the message of the component, and no referenced_message (type 0: message.mdx, footnote 4).
-            ReferencedMessage = nested || message.Reference is not { } resolving || !resolving.IsResolvedFor(message.Type)
-                ? null
-                : new ReferencedMessageResponse(message.ReferencedMessage is { } referenced ? ToResponse(referenced, findUser, nested: true) : null),
+            ReferencedMessage =
+                nested || message.Reference is not { } resolving || !resolving.IsResolvedFor(message.Type)
+                    ? null
+                    : new ReferencedMessageResponse(
+                        message.ReferencedMessage is { } referenced ? ToResponse(referenced, findUser, nested: true) : null
+                    ),
             Poll = message.Poll is { } poll ? ToPoll(poll) : null,
-            MessageSnapshots = message.Forwarded is { } forwarded ? [new MessageSnapshotResponse { Message = ToSnapshot(forwarded) }] : null,
+            MessageSnapshots = message.Forwarded is { } forwarded
+                ? [new MessageSnapshotResponse { Message = ToSnapshot(forwarded) }]
+                : null,
 
             // The message an interaction created: its webhook is the application (message.mdx, webhook_id / application_id), and the
             // interaction it answers is described by its metadata, plus the deprecated object for a command (M2-15).
@@ -105,64 +110,72 @@ internal static class MessageWire
         };
     }
 
-    private static MessageInteractionMetadataResponse ToMetadata(InteractionMetadataValue metadata, Func<ulong, UserSnapshot?> findUser) => new()
-    {
-        Id = Id(metadata.InteractionId),
-        Type = metadata.Type,
-        User = User(metadata.UserId, findUser),
+    private static MessageInteractionMetadataResponse ToMetadata(InteractionMetadataValue metadata, Func<ulong, UserSnapshot?> findUser) =>
+        new()
+        {
+            Id = Id(metadata.InteractionId),
+            Type = metadata.Type,
+            User = User(metadata.UserId, findUser),
 
-        // The same keys as the payload of the interaction, written by the same projection.
-        AuthorizingIntegrationOwners = InteractionWire.ToOwners(metadata.Owners),
-        OriginalResponseMessageId = metadata.OriginalResponseMessageId is { } original ? Id(original) : null,
-        TargetUser = metadata.TargetUserId is { } target ? User(target, findUser) : null,
-        TargetMessageId = metadata.TargetMessageId is { } targetMessage ? Id(targetMessage) : null,
-        InteractedMessageId = metadata.InteractedMessageId is { } interacted ? Id(interacted) : null,
-        TriggeringInteractionMetadata = metadata.Triggering is { } triggering ? ToMetadata(triggering, findUser) : null,
-    };
+            // The same keys as the payload of the interaction, written by the same projection.
+            AuthorizingIntegrationOwners = InteractionWire.ToOwners(metadata.Owners),
+            OriginalResponseMessageId = metadata.OriginalResponseMessageId is { } original ? Id(original) : null,
+            TargetUser = metadata.TargetUserId is { } target ? User(target, findUser) : null,
+            TargetMessageId = metadata.TargetMessageId is { } targetMessage ? Id(targetMessage) : null,
+            InteractedMessageId = metadata.InteractedMessageId is { } interacted ? Id(interacted) : null,
+            TriggeringInteractionMetadata = metadata.Triggering is { } triggering ? ToMetadata(triggering, findUser) : null,
+        };
 
-    private static PollResponse ToPoll(PollValue poll) => new()
-    {
-        Question = new PollMediaResponse { Text = poll.Question },
-        Answers =
-        [
-            .. poll.Answers.Select(answer => new PollAnswerResponse
-            {
-                AnswerId = answer.AnswerId,
-                PollMedia = new PollMediaResponse
+    private static PollResponse ToPoll(PollValue poll) =>
+        new()
+        {
+            Question = new PollMediaResponse { Text = poll.Question },
+            Answers =
+            [
+                .. poll.Answers.Select(answer => new PollAnswerResponse
                 {
-                    Text = answer.Text,
-                    Emoji = answer.Emoji is { } emoji
-                        ? new PollEmojiResponse { Id = emoji.Id is { } emojiId ? Id(emojiId) : null, Name = emoji.Name, Animated = emoji.Animated }
-                        : null,
-                },
-            }),
-        ],
-        Expiry = poll.Expiry.ToString("O", CultureInfo.InvariantCulture),
-        AllowMultiselect = poll.AllowMultiselect,
-        LayoutType = poll.LayoutType,
+                    AnswerId = answer.AnswerId,
+                    PollMedia = new PollMediaResponse
+                    {
+                        Text = answer.Text,
+                        Emoji = answer.Emoji is { } emoji
+                            ? new PollEmojiResponse
+                            {
+                                Id = emoji.Id is { } emojiId ? Id(emojiId) : null,
+                                Name = emoji.Name,
+                                Animated = emoji.Animated,
+                            }
+                            : null,
+                    },
+                }),
+            ],
+            Expiry = poll.Expiry.ToString("O", CultureInfo.InvariantCulture),
+            AllowMultiselect = poll.AllowMultiselect,
+            LayoutType = poll.LayoutType,
 
-        // No vote is modeled yet (M4-REST-06): the counts stay empty and the tally is never final.
-        Results = new PollResultsResponse { AnswerCounts = [], IsFinalized = false },
-    };
+            // No vote is modeled yet (M4-REST-06): the counts stay empty and the tally is never final.
+            Results = new PollResultsResponse { AnswerCounts = [], IsFinalized = false },
+        };
 
     // The users a snapshot mentions are frozen in it (ForwardedMessageValue.MentionedUsers): nothing is looked up, so no path that shows a
     // forward needs to collect them (Gateway context, interaction payloads).
-    private static MinimalContentMessageResponse ToSnapshot(ForwardedMessageValue copy) => new()
-    {
-        Type = copy.Type,
-        Content = copy.Content,
-        Mentions = [.. copy.MentionedUsers.Select(UserWire.ToUser)],
-        MentionRoles = [.. copy.MentionRoleIds.Select(Id)],
-        Attachments = [.. copy.Attachments.Select(a => ToAttachment(copy.SourceChannelId, a))],
-        Embeds = [.. copy.Embeds.Select(ToEmbed)],
-        Timestamp = copy.Timestamp.ToString("O", CultureInfo.InvariantCulture),
-        EditedTimestamp = copy.EditedTimestamp?.ToString("O", CultureInfo.InvariantCulture),
-        Flags = copy.Flags,
-        Components = [.. copy.Components.EnumerateArray().Select(component => new MessageComponentResponse(component))],
-    };
+    private static MinimalContentMessageResponse ToSnapshot(ForwardedMessageValue copy) =>
+        new()
+        {
+            Type = copy.Type,
+            Content = copy.Content,
+            Mentions = [.. copy.MentionedUsers.Select(UserWire.ToUser)],
+            MentionRoles = [.. copy.MentionRoleIds.Select(Id)],
+            Attachments = [.. copy.Attachments.Select(a => ToAttachment(copy.SourceChannelId, a))],
+            Embeds = [.. copy.Embeds.Select(ToEmbed)],
+            Timestamp = copy.Timestamp.ToString("O", CultureInfo.InvariantCulture),
+            EditedTimestamp = copy.EditedTimestamp?.ToString("O", CultureInfo.InvariantCulture),
+            Flags = copy.Flags,
+            Components = [.. copy.Components.EnumerateArray().Select(component => new MessageComponentResponse(component))],
+        };
 
-    private static UserResponse User(ulong id, Func<ulong, UserSnapshot?> findUser)
-        => findUser(id) is { } user
+    private static UserResponse User(ulong id, Func<ulong, UserSnapshot?> findUser) =>
+        findUser(id) is { } user
             ? UserWire.ToUser(user)
             : throw new InvalidOperationException($"The user {id} of a message does not exist in the state.");
 
@@ -182,27 +195,46 @@ internal static class MessageWire
         };
     }
 
-    private static MessageEmbedResponse ToEmbed(EmbedValue embed) => new()
-    {
-        Type = "rich",
-        Title = embed.Title,
-        Description = embed.Description,
-        Url = embed.Url,
-        Color = embed.Color,
-        Timestamp = embed.Timestamp,
-        Footer = embed.Footer is { } footer ? new MessageEmbedFooterResponse { Text = footer.Text, IconUrl = footer.IconUrl } : null,
-        Image = embed.Image is { } image ? ToImage(image) : null,
-        Thumbnail = embed.Thumbnail is { } thumbnail ? ToImage(thumbnail) : null,
-        Author = embed.Author is { } author
-            ? new MessageEmbedAuthorResponse { Name = author.Name, Url = author.Url, IconUrl = author.IconUrl }
-            : null,
-        Fields = embed.Fields.IsEmpty
-            ? null
-            : [.. embed.Fields.Select(f => new MessageEmbedFieldResponse { Name = f.Name, Value = f.Value, Inline = f.Inline })],
-    };
+    private static MessageEmbedResponse ToEmbed(EmbedValue embed) =>
+        new()
+        {
+            Type = "rich",
+            Title = embed.Title,
+            Description = embed.Description,
+            Url = embed.Url,
+            Color = embed.Color,
+            Timestamp = embed.Timestamp,
+            Footer = embed.Footer is { } footer ? new MessageEmbedFooterResponse { Text = footer.Text, IconUrl = footer.IconUrl } : null,
+            Image = embed.Image is { } image ? ToImage(image) : null,
+            Thumbnail = embed.Thumbnail is { } thumbnail ? ToImage(thumbnail) : null,
+            Author = embed.Author is { } author
+                ? new MessageEmbedAuthorResponse
+                {
+                    Name = author.Name,
+                    Url = author.Url,
+                    IconUrl = author.IconUrl,
+                }
+                : null,
+            Fields = embed.Fields.IsEmpty
+                ? null
+                :
+                [
+                    .. embed.Fields.Select(f => new MessageEmbedFieldResponse
+                    {
+                        Name = f.Name,
+                        Value = f.Value,
+                        Inline = f.Inline,
+                    }),
+                ],
+        };
 
-    private static MessageEmbedImageResponse ToImage(EmbedMediaValue media)
-        => new() { Url = media.Url, Width = media.Width, Height = media.Height };
+    private static MessageEmbedImageResponse ToImage(EmbedMediaValue media) =>
+        new()
+        {
+            Url = media.Url,
+            Width = media.Width,
+            Height = media.Height,
+        };
 
     private static string Id(ulong id) => id.ToString(CultureInfo.InvariantCulture);
 }

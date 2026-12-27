@@ -18,21 +18,24 @@ public sealed class ComponentsV2InteractionTests
 
     // A Components V2 panel: a title, a section whose accessory is the "confirm" button, and a container that holds a text, an action row with the
     // "colors" string select (NetCord wraps a menu in a row) and an action row with the disabled "off" button.
-    private static SeededMessageOptions Panel() => new()
-    {
-        ComponentsV2 = true,
-        Components =
-        [
-            new TextDisplayProperties("# Settings"),
-            new ComponentSectionProperties(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success), [new TextDisplayProperties("Ready?")]),
-            new ComponentContainerProperties(
+    private static SeededMessageOptions Panel() =>
+        new()
+        {
+            ComponentsV2 = true,
+            Components =
             [
-                new TextDisplayProperties("Pick colors"),
-                new StringMenuProperties("colors", [new("Red", "red"), new("Blue", "blue"), new("Green", "green")]) { MaxValues = 2 },
-                new ActionRowProperties([new ButtonProperties("off", "Off", ButtonStyle.Secondary) { Disabled = true }]),
-            ]),
-        ],
-    };
+                new TextDisplayProperties("# Settings"),
+                new ComponentSectionProperties(
+                    new ButtonProperties("confirm", "Confirm", ButtonStyle.Success),
+                    [new TextDisplayProperties("Ready?")]
+                ),
+                new ComponentContainerProperties([
+                    new TextDisplayProperties("Pick colors"),
+                    new StringMenuProperties("colors", [new("Red", "red"), new("Blue", "blue"), new("Green", "green")]) { MaxValues = 2 },
+                    new ActionRowProperties([new ButtonProperties("off", "Off", ButtonStyle.Secondary) { Disabled = true }]),
+                ]),
+            ],
+        };
 
     private static async Task<T> ReceiveAsync<T>(InteractionRequest request)
         where T : Interaction
@@ -44,7 +47,8 @@ public sealed class ComponentsV2InteractionTests
                 received = Assert.IsType<T>(i);
                 return Task.CompletedTask;
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         return received!;
     }
 
@@ -111,8 +115,14 @@ public sealed class ComponentsV2InteractionTests
         await using var discord = FakeDiscord.Create();
         var (alice, _, panel) = SeedPanel(discord);
 
-        var (_, button) = discord.Interactions.Materialize(discord.Interactions.Button("confirm", alice, panel), InteractionDelivery.Direct);
-        var (_, menu) = discord.Interactions.Materialize(discord.Interactions.StringMenu("colors", alice, panel, "blue"), InteractionDelivery.Direct);
+        var (_, button) = discord.Interactions.Materialize(
+            discord.Interactions.Button("confirm", alice, panel),
+            InteractionDelivery.Direct
+        );
+        var (_, menu) = discord.Interactions.Materialize(
+            discord.Interactions.StringMenu("colors", alice, panel, "blue"),
+            InteractionDelivery.Direct
+        );
         using var buttonDocument = JsonDocument.Parse(button);
         using var menuDocument = JsonDocument.Parse(menu);
 
@@ -144,17 +154,23 @@ public sealed class ComponentsV2InteractionTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var panel = general.Message(string.Empty, discord.ApplicationId, options: new SeededMessageOptions
-        {
-            ComponentsV2 = true,
-            Components =
-            [
-                new ComponentContainerProperties(
+        var panel = general.Message(
+            string.Empty,
+            discord.ApplicationId,
+            options: new SeededMessageOptions
+            {
+                ComponentsV2 = true,
+                Components =
                 [
-                    new ComponentSectionProperties(new ButtonProperties("confirm", "Confirm", ButtonStyle.Success) { Id = 42 }, [new TextDisplayProperties("Ready?")]),
-                ]),
-            ],
-        });
+                    new ComponentContainerProperties([
+                        new ComponentSectionProperties(
+                            new ButtonProperties("confirm", "Confirm", ButtonStyle.Success) { Id = 42 },
+                            [new TextDisplayProperties("Ready?")]
+                        ),
+                    ]),
+                ],
+            }
+        );
 
         var received = await ReceiveAsync<ButtonInteraction>(discord.Interactions.Button("confirm", alice, panel));
 
@@ -185,13 +201,16 @@ public sealed class ComponentsV2InteractionTests
         };
         var handled = false;
 
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => request.ExecuteAsync(
-            _ =>
-            {
-                handled = true;
-                return Task.CompletedTask;
-            },
-            cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            request.ExecuteAsync(
+                _ =>
+                {
+                    handled = true;
+                    return Task.CompletedTask;
+                },
+                cancellationToken: Ct
+            )
+        );
 
         // Refused before anything is allocated: the handler never runs, and nothing reaches the journal.
         Assert.Contains(expected, refused.Message, StringComparison.Ordinal);

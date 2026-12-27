@@ -22,16 +22,21 @@ public sealed class PositionsAndDeleteRoleTests
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
-        var first = guild.Role("First");   // position 1
+        var first = guild.Role("First"); // position 1
         var second = guild.Role("Second"); // position 2
-        var third = guild.Role("Third");   // position 3
+        var third = guild.Role("Third"); // position 3
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
         var roles = await rest.ModifyGuildRolePositionsAsync(
             guild.Id,
-            [new RolePositionProperties(first) { Position = 3 }, new RolePositionProperties(third) { Position = 1 }, new RolePositionProperties(second) { Position = 2 }],
-            cancellationToken: Ct);
+            [
+                new RolePositionProperties(first) { Position = 3 },
+                new RolePositionProperties(third) { Position = 1 },
+                new RolePositionProperties(second) { Position = 2 },
+            ],
+            cancellationToken: Ct
+        );
 
         Assert.Equal([guild.Id, first, second, third], roles.Select(r => r.Id));
         Assert.Equal([0, 3, 2, 1], roles.Select(r => r.RawPosition));
@@ -51,7 +56,11 @@ public sealed class PositionsAndDeleteRoleTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var same = await rest.ModifyGuildRolePositionsAsync(guild.Id, [new RolePositionProperties(first) { Position = 1 }, new RolePositionProperties(first)], cancellationToken: Ct);
+        var same = await rest.ModifyGuildRolePositionsAsync(
+            guild.Id,
+            [new RolePositionProperties(first) { Position = 1 }, new RolePositionProperties(first)],
+            cancellationToken: Ct
+        );
         var empty = await rest.ModifyGuildRolePositionsAsync(guild.Id, [], cancellationToken: Ct);
 
         Assert.Equal(2, same.Count);
@@ -69,7 +78,11 @@ public sealed class PositionsAndDeleteRoleTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        await rest.ModifyGuildRolePositionsAsync(guild.Id, [new RolePositionProperties(first) { Position = 5 }, new RolePositionProperties(first) { Position = 7 }], cancellationToken: Ct);
+        await rest.ModifyGuildRolePositionsAsync(
+            guild.Id,
+            [new RolePositionProperties(first) { Position = 5 }, new RolePositionProperties(first) { Position = 7 }],
+            cancellationToken: Ct
+        );
 
         var update = Assert.Single(Drain(subscription).OfType<RoleUpdated>());
         Assert.Equal(7, update.Role.Position);
@@ -86,8 +99,13 @@ public sealed class PositionsAndDeleteRoleTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildRolePositionsAsync(guild.Id, [new RolePositionProperties(first) { Position = 9 }, new RolePositionProperties(guild.Id) { Position = 4 }], cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildRolePositionsAsync(
+                guild.Id,
+                [new RolePositionProperties(first) { Position = 9 }, new RolePositionProperties(guild.Id) { Position = 4 }],
+                cancellationToken: Ct
+            )
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50028);
         Assert.Equal(1, discord.State.FindRole(first)!.Position);
@@ -103,7 +121,11 @@ public sealed class PositionsAndDeleteRoleTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var roles = await rest.ModifyGuildRolePositionsAsync(guild.Id, [new RolePositionProperties(guild.Id) { Position = 0 }, new RolePositionProperties(guild.Id)], cancellationToken: Ct);
+        var roles = await rest.ModifyGuildRolePositionsAsync(
+            guild.Id,
+            [new RolePositionProperties(guild.Id) { Position = 0 }, new RolePositionProperties(guild.Id)],
+            cancellationToken: Ct
+        );
 
         Assert.Equal([0], roles.Select(r => r.RawPosition));
     }
@@ -121,10 +143,16 @@ public sealed class PositionsAndDeleteRoleTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var unknown = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildRolePositionsAsync(guild.Id, [new RolePositionProperties(first) { Position = 9 }, new RolePositionProperties(424242) { Position = 1 }], cancellationToken: Ct));
-        var ofAnotherGuild = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildRolePositionsAsync(guild.Id, [new RolePositionProperties(foreign) { Position = 1 }], cancellationToken: Ct));
+        var unknown = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildRolePositionsAsync(
+                guild.Id,
+                [new RolePositionProperties(first) { Position = 9 }, new RolePositionProperties(424242) { Position = 1 }],
+                cancellationToken: Ct
+            )
+        );
+        var ofAnotherGuild = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildRolePositionsAsync(guild.Id, [new RolePositionProperties(foreign) { Position = 1 }], cancellationToken: Ct)
+        );
 
         AssertError(unknown, HttpStatusCode.NotFound, 10011);
         AssertError(ofAnotherGuild, HttpStatusCode.NotFound, 10011);
@@ -143,8 +171,12 @@ public sealed class PositionsAndDeleteRoleTests
         var hidden = elsewhere.Role("Hidden");
         using var rest = discord.CreateRestClient();
 
-        var unknown = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildRolePositionsAsync(424242, [new RolePositionProperties(hidden) { Position = 3 }], cancellationToken: Ct));
-        var denied = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildRolePositionsAsync(elsewhere.Id, [new RolePositionProperties(hidden) { Position = 3 }], cancellationToken: Ct));
+        var unknown = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildRolePositionsAsync(424242, [new RolePositionProperties(hidden) { Position = 3 }], cancellationToken: Ct)
+        );
+        var denied = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildRolePositionsAsync(elsewhere.Id, [new RolePositionProperties(hidden) { Position = 3 }], cancellationToken: Ct)
+        );
 
         AssertError(unknown, HttpStatusCode.NotFound, 10004);
         AssertError(denied, HttpStatusCode.Forbidden, 50001);
@@ -159,14 +191,20 @@ public sealed class PositionsAndDeleteRoleTests
     [InlineData("""[{"id":"1","position":-1}]""", "0", "position", "NUMBER_TYPE_MIN")]
     [InlineData("""[{"id":"1","position":"x"}]""", "0", "position", "NUMBER_TYPE_COERCE")]
     [InlineData("""[{"id":"1"},5]""", "1", "", "MODEL_TYPE_CONVERT")]
-    public async Task SendRequest_InvalidPositionsBody_Returns50035AtTheIndexOfTheEntry(string body, string index, string field, string code)
+    public async Task SendRequest_InvalidPositionsBody_Returns50035AtTheIndexOfTheEntry(
+        string body,
+        string index,
+        string field,
+        string code
+    )
     {
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json(body), $"/guilds/{guild.Id}/roles", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json(body), $"/guilds/{guild.Id}/roles", cancellationToken: Ct)
+        );
 
         var path = field.Length == 0 ? new[] { index } : [index, field];
         Assert.Equal(code, Assert.Single(FieldErrors(exception, path)).Code);
@@ -180,10 +218,12 @@ public sealed class PositionsAndDeleteRoleTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json("""[{"id":"abc"}]"""), $"/guilds/{"abc"}/roles", cancellationToken: Ct));
-        var required = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json("""[{"position":1}]"""), $"/guilds/{"abc"}/roles", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json("""[{"id":"abc"}]"""), $"/guilds/{"abc"}/roles", cancellationToken: Ct)
+        );
+        var required = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json("""[{"position":1}]"""), $"/guilds/{"abc"}/roles", cancellationToken: Ct)
+        );
 
         Assert.Single(FieldErrors(exception, "guild_id"));
         Assert.Single(FieldErrors(exception, "0", "id"));
@@ -202,10 +242,12 @@ public sealed class PositionsAndDeleteRoleTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var notAnArray = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json("""{"id":"1"}"""), $"/guilds/{guild.Id}/roles", cancellationToken: Ct));
-        var invalid = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json("[{"), $"/guilds/{guild.Id}/roles", cancellationToken: Ct));
+        var notAnArray = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json("""{"id":"1"}"""), $"/guilds/{guild.Id}/roles", cancellationToken: Ct)
+        );
+        var invalid = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json("[{"), $"/guilds/{guild.Id}/roles", cancellationToken: Ct)
+        );
 
         Assert.Equal(("BASE_TYPE_BAD_TYPE", 50035), (Assert.Single(FieldErrors(notAnArray)).Code, notAnArray.Error!.Code));
         AssertError(invalid, HttpStatusCode.BadRequest, 50109);
@@ -297,7 +339,9 @@ public sealed class PositionsAndDeleteRoleTests
 
         var twice = await Assert.ThrowsAsync<RestException>(() => rest.DeleteGuildRoleAsync(guild.Id, moderators, cancellationToken: Ct));
         var unknown = await Assert.ThrowsAsync<RestException>(() => rest.DeleteGuildRoleAsync(guild.Id, 424242, cancellationToken: Ct));
-        var ofAnotherGuild = await Assert.ThrowsAsync<RestException>(() => rest.DeleteGuildRoleAsync(guild.Id, foreign, cancellationToken: Ct));
+        var ofAnotherGuild = await Assert.ThrowsAsync<RestException>(() =>
+            rest.DeleteGuildRoleAsync(guild.Id, foreign, cancellationToken: Ct)
+        );
         var unknownGuild = await Assert.ThrowsAsync<RestException>(() => rest.DeleteGuildRoleAsync(424242, foreign, cancellationToken: Ct));
         var denied = await Assert.ThrowsAsync<RestException>(() => rest.DeleteGuildRoleAsync(elsewhere.Id, hidden, cancellationToken: Ct));
 
@@ -318,8 +362,9 @@ public sealed class PositionsAndDeleteRoleTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Delete, $"/guilds/{"abc"}/roles/{"def"}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Delete, $"/guilds/{"abc"}/roles/{"def"}", cancellationToken: Ct)
+        );
 
         Assert.Single(FieldErrors(exception, "guild_id"));
         Assert.Single(FieldErrors(exception, "role_id"));

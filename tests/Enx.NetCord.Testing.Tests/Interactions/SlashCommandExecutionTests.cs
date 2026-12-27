@@ -27,13 +27,16 @@ public sealed class SlashCommandExecutionTests
         var alice = guild.Member("alice");
         Interaction? received = null;
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
-            i =>
-            {
-                received = i;
-                return Task.CompletedTask;
-            },
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                i =>
+                {
+                    received = i;
+                    return Task.CompletedTask;
+                },
+                cancellationToken: Ct
+            );
 
         var slash = Assert.IsType<SlashCommandInteraction>(received);
         Assert.Equal(result.InteractionId, slash.Id);
@@ -63,7 +66,10 @@ public sealed class SlashCommandExecutionTests
         Assert.Equal("en-US", slash.UserLocale);
         Assert.Equal("en-US", slash.GuildLocale);
         Assert.Empty(slash.Entitlements);
-        Assert.Equal(guild.Id, Assert.Single(slash.AuthorizingIntegrationOwners, o => o.Key == ApplicationIntegrationType.GuildInstall).Value);
+        Assert.Equal(
+            guild.Id,
+            Assert.Single(slash.AuthorizingIntegrationOwners, o => o.Key == ApplicationIntegrationType.GuildInstall).Value
+        );
         Assert.Equal(InteractionContextType.Guild, slash.Context);
         Assert.Equal(20 * 1024 * 1024, slash.AttachmentSizeLimit); // the per-file limit the fake enforces (reference.mdx, M2-19)
         Assert.Empty(discord.Recorded.Requests);
@@ -80,13 +86,16 @@ public sealed class SlashCommandExecutionTests
         var dm = discord.Seed.DMChannel(alice);
         SlashCommandInteraction? received = null;
 
-        await discord.Interactions.SlashCommand("ping", alice, dm.Id).ExecuteAsync(
-            i =>
-            {
-                received = (SlashCommandInteraction)i;
-                return Task.CompletedTask;
-            },
-            cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("ping", alice, dm.Id)
+            .ExecuteAsync(
+                i =>
+                {
+                    received = (SlashCommandInteraction)i;
+                    return Task.CompletedTask;
+                },
+                cancellationToken: Ct
+            );
 
         Assert.NotNull(received);
         Assert.Null(received.GuildId);
@@ -101,7 +110,8 @@ public sealed class SlashCommandExecutionTests
         Assert.Equal(0UL, received.AuthorizingIntegrationOwners[ApplicationIntegrationType.GuildInstall]);
         Assert.Equal(
             Permissions.EmbedLinks | Permissions.AttachFiles | Permissions.MentionEveryone | Permissions.UseExternalEmojis,
-            received.AppPermissions);
+            received.AppPermissions
+        );
     }
 
     [Fact]
@@ -123,8 +133,16 @@ public sealed class SlashCommandExecutionTests
         async Task<Permissions> PermissionsOf(ulong user)
         {
             Permissions permissions = default;
-            await discord.Interactions.SlashCommand("whoami", user, general.Id)
-                .ExecuteAsync(i => { permissions = ((GuildInteractionUser)i.User).Permissions; return Task.CompletedTask; }, cancellationToken: Ct);
+            await discord
+                .Interactions.SlashCommand("whoami", user, general.Id)
+                .ExecuteAsync(
+                    i =>
+                    {
+                        permissions = ((GuildInteractionUser)i.User).Permissions;
+                        return Task.CompletedTask;
+                    },
+                    cancellationToken: Ct
+                );
             return permissions;
         }
 
@@ -145,8 +163,17 @@ public sealed class SlashCommandExecutionTests
         var alice = guild.Member("alice");
         Interaction? received = null;
 
-        await discord.Interactions.SlashCommand("ping", alice, general.Id).WithLocale("fr")
-            .ExecuteAsync(i => { received = i; return Task.CompletedTask; }, cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .WithLocale("fr")
+            .ExecuteAsync(
+                i =>
+                {
+                    received = i;
+                    return Task.CompletedTask;
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Equal("fr", received!.UserLocale);
         Assert.Equal("en-US", received.GuildLocale);
@@ -210,13 +237,19 @@ public sealed class SlashCommandExecutionTests
         var alice = guild.Member("alice");
         ulong id = 0;
 
-        var thrown = await Assert.ThrowsAsync<FormatException>(() => discord.Interactions.SlashCommand("ping", alice, general.Id)
-            .ExecuteAsync(async i =>
-            {
-                id = i.Id;
-                await Task.Yield();
-                throw new FormatException("bot bug");
-            }, cancellationToken: Ct));
+        var thrown = await Assert.ThrowsAsync<FormatException>(() =>
+            discord
+                .Interactions.SlashCommand("ping", alice, general.Id)
+                .ExecuteAsync(
+                    async i =>
+                    {
+                        id = i.Id;
+                        await Task.Yield();
+                        throw new FormatException("bot bug");
+                    },
+                    cancellationToken: Ct
+                )
+        );
 
         Assert.Equal("bot bug", thrown.Message);
         Assert.NotNull(discord.State.FindInteraction(id));
@@ -230,8 +263,9 @@ public sealed class SlashCommandExecutionTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
 
-        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(_ => null!, cancellationToken: Ct));
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(_ => null!, cancellationToken: Ct)
+        );
 
         Assert.Contains("null task", thrown.Message, StringComparison.Ordinal);
     }
@@ -246,8 +280,16 @@ public sealed class SlashCommandExecutionTests
         using var subscription = discord.State.SubscribeGateway();
         string? token = null;
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, general.Id)
-            .ExecuteAsync(i => { token = i.Token; return Task.CompletedTask; }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                i =>
+                {
+                    token = i.Token;
+                    return Task.CompletedTask;
+                },
+                cancellationToken: Ct
+            );
 
         var created = Assert.IsType<InteractionCreated>(Assert.Single(Drain(subscription)));
         Assert.Equal(result.InteractionId, created.Creation.Interaction.Id);
@@ -266,14 +308,22 @@ public sealed class SlashCommandExecutionTests
         var alice = guild.Member("alice");
         InteractionCallbackResponse? response = null;
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(async i =>
-        {
-            response = await i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
-        }, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                async i =>
+                {
+                    response = await i.SendResponseAsync(InteractionCallback.Message("pong"), cancellationToken: Ct);
+                },
+                cancellationToken: Ct
+            );
 
         Assert.Null(response);
         var request = discord.Recorded.ShouldHaveRequestedOnce("POST /interactions/{interaction_id}/{interaction_token}/callback");
-        Assert.Equal(result.InteractionId.ToString(System.Globalization.CultureInfo.InvariantCulture), request.RouteParameters["interaction_id"]);
+        Assert.Equal(
+            result.InteractionId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            request.RouteParameters["interaction_id"]
+        );
         Assert.Equal(System.Net.HttpStatusCode.NoContent, request.StatusCode);
         Assert.Equal(InteractionCallbackEntry.Rest, result.Callback!.Entry);
         Assert.Equal("pong", result.Response!.Content);
@@ -293,12 +343,20 @@ public sealed class SlashCommandExecutionTests
         InvalidOperationException? second = null;
         global::NetCord.Gateway.Guild? receivedGuild = null;
 
-        var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(async i =>
-        {
-            receivedGuild = i.Guild;
-            response = await i.SendResponseAsync(InteractionCallback.Message("pong"), withResponse: true, cancellationToken: Ct);
-            second = await Assert.ThrowsAsync<InvalidOperationException>(() => i.SendResponseAsync(InteractionCallback.Message("again"), cancellationToken: Ct));
-        }, http, Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                async i =>
+                {
+                    receivedGuild = i.Guild;
+                    response = await i.SendResponseAsync(InteractionCallback.Message("pong"), withResponse: true, cancellationToken: Ct);
+                    second = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                        i.SendResponseAsync(InteractionCallback.Message("again"), cancellationToken: Ct)
+                    );
+                },
+                http,
+                Ct
+            );
 
         Assert.Null(response);
         Assert.NotNull(second);
@@ -319,10 +377,13 @@ public sealed class SlashCommandExecutionTests
         using var client = discord.CreateRestClient();
         RestMessage? sent = null;
 
-        await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(
-            async i => sent = await i.Channel.SendMessageAsync("from the channel", cancellationToken: Ct),
-            new InteractionExecutionOptions { Client = client },
-            Ct);
+        await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                async i => sent = await i.Channel.SendMessageAsync("from the channel", cancellationToken: Ct),
+                new InteractionExecutionOptions { Client = client },
+                Ct
+            );
 
         Assert.Equal("from the channel", sent!.Content);
         discord.Recorded.ShouldHaveRequestedOnce($"POST /channels/{general.Id}/messages");
@@ -340,8 +401,18 @@ public sealed class SlashCommandExecutionTests
         await canceled.CancelAsync();
         var calls = 0;
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => discord.Interactions.SlashCommand("ping", alice, general.Id)
-            .ExecuteAsync(_ => { calls++; return Task.CompletedTask; }, cancellationToken: canceled.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            discord
+                .Interactions.SlashCommand("ping", alice, general.Id)
+                .ExecuteAsync(
+                    _ =>
+                    {
+                        calls++;
+                        return Task.CompletedTask;
+                    },
+                    cancellationToken: canceled.Token
+                )
+        );
 
         Assert.Equal(0, calls);
         Assert.Empty(Drain(subscription));
@@ -358,11 +429,16 @@ public sealed class SlashCommandExecutionTests
         var started = new TaskCompletionSource<ulong>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var cancellation = new CancellationTokenSource();
 
-        var execution = discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(async i =>
-        {
-            started.SetResult(i.Id);
-            await release.Task;
-        }, cancellationToken: cancellation.Token);
+        var execution = discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(
+                async i =>
+                {
+                    started.SetResult(i.Id);
+                    await release.Task;
+                },
+                cancellationToken: cancellation.Token
+            );
         var id = await started.Task.WaitAsync(TimeSpan.FromSeconds(5), Ct);
         await cancellation.CancelAsync();
 

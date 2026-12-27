@@ -89,9 +89,13 @@ public sealed class RemoveAndAddMemberTests
         var owned = discord.Seed.Guild("Owned", ownerId: alice);
         using var rest = discord.CreateRestClient();
 
-        var itself = await Assert.ThrowsAsync<RestException>(() => rest.KickGuildUserAsync(guild.Id, discord.ApplicationId, cancellationToken: Ct));
+        var itself = await Assert.ThrowsAsync<RestException>(() =>
+            rest.KickGuildUserAsync(guild.Id, discord.ApplicationId, cancellationToken: Ct)
+        );
         var owner = await Assert.ThrowsAsync<RestException>(() => rest.KickGuildUserAsync(owned.Id, alice, cancellationToken: Ct));
-        var defaultOwner = await Assert.ThrowsAsync<RestException>(() => rest.KickGuildUserAsync(guild.Id, guild.OwnerId, cancellationToken: Ct));
+        var defaultOwner = await Assert.ThrowsAsync<RestException>(() =>
+            rest.KickGuildUserAsync(guild.Id, guild.OwnerId, cancellationToken: Ct)
+        );
 
         AssertError(itself, HttpStatusCode.Forbidden, 50013);
         AssertError(owner, HttpStatusCode.Forbidden, 50013);
@@ -130,8 +134,9 @@ public sealed class RemoveAndAddMemberTests
         var stranger = discord.Seed.User("stranger");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.AddGuildUserAsync(guild.Id, stranger, new GuildUserProperties("token") { Nickname = "Newbie" }, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddGuildUserAsync(guild.Id, stranger, new GuildUserProperties("token") { Nickname = "Newbie" }, cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.Forbidden, 50025);
         Assert.Null(discord.State.FindMember(guild.Id, stranger));
@@ -149,8 +154,9 @@ public sealed class RemoveAndAddMemberTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.AddGuildUserAsync(guild.Id, alice, new GuildUserProperties("bogus") { Nickname = "Other" }, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddGuildUserAsync(guild.Id, alice, new GuildUserProperties("bogus") { Nickname = "Other" }, cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.Forbidden, 50025);
         Assert.Null(discord.State.FindMember(guild.Id, alice)!.Nick);
@@ -168,9 +174,13 @@ public sealed class RemoveAndAddMemberTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var patch = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildUserAsync(guild.Id, 424242, o => o.Nickname = "x", cancellationToken: Ct));
+        var patch = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildUserAsync(guild.Id, 424242, o => o.Nickname = "x", cancellationToken: Ct)
+        );
         var kick = await Assert.ThrowsAsync<RestException>(() => rest.KickGuildUserAsync(guild.Id, 424242, cancellationToken: Ct));
-        var role = await Assert.ThrowsAsync<RestException>(() => rest.AddGuildUserRoleAsync(guild.Id, 424242, guild.Role("R"), cancellationToken: Ct));
+        var role = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddGuildUserRoleAsync(guild.Id, 424242, guild.Role("R"), cancellationToken: Ct)
+        );
 
         AssertError(patch, HttpStatusCode.NotFound, 10013);
         AssertError(kick, HttpStatusCode.NotFound, 10013);
@@ -188,8 +198,12 @@ public sealed class RemoveAndAddMemberTests
         var stranger = discord.Seed.User("stranger");
         using var rest = discord.CreateRestClient();
 
-        var unknown = await Assert.ThrowsAsync<RestException>(() => rest.AddGuildUserAsync(424242, stranger, new GuildUserProperties("token"), cancellationToken: Ct));
-        var denied = await Assert.ThrowsAsync<RestException>(() => rest.AddGuildUserAsync(elsewhere.Id, stranger, new GuildUserProperties("token"), cancellationToken: Ct));
+        var unknown = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddGuildUserAsync(424242, stranger, new GuildUserProperties("token"), cancellationToken: Ct)
+        );
+        var denied = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddGuildUserAsync(elsewhere.Id, stranger, new GuildUserProperties("token"), cancellationToken: Ct)
+        );
 
         AssertError(unknown, HttpStatusCode.NotFound, 10004);
         AssertError(denied, HttpStatusCode.Forbidden, 50001);
@@ -211,8 +225,9 @@ public sealed class RemoveAndAddMemberTests
         using var rest = discord.CreateRestClient();
         var json = body.Replace("%NICK33%", new string('n', 33), StringComparison.Ordinal);
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Put, Json(json), $"/guilds/{guild.Id}/members/{stranger}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Put, Json(json), $"/guilds/{guild.Id}/members/{stranger}", cancellationToken: Ct)
+        );
 
         Assert.Equal(code, Assert.Single(FieldErrors(exception, field)).Code);
     }

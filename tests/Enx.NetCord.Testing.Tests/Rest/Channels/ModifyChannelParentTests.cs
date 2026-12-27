@@ -17,11 +17,12 @@ public sealed class ModifyChannelParentTests
     {
         using var json = await ReadJsonAsync(rest.SendRequestAsync(HttpMethod.Get, $"/channels/{channelId}", cancellationToken: Ct), Ct);
         var parent = json.RootElement.GetProperty("parent_id");
-        return parent.ValueKind == JsonValueKind.Null ? null : ulong.Parse(parent.GetString()!, System.Globalization.CultureInfo.InvariantCulture);
+        return parent.ValueKind == JsonValueKind.Null
+            ? null
+            : ulong.Parse(parent.GetString()!, System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    private static string FieldMessage(RestException exception, string field)
-        => Assert.Single(FieldErrors(exception, field)).Message;
+    private static string FieldMessage(RestException exception, string field) => Assert.Single(FieldErrors(exception, field)).Message;
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}")]
@@ -36,7 +37,8 @@ public sealed class ModifyChannelParentTests
         using var subscription = discord.State.SubscribeGateway();
 
         var moved = Assert.IsType<TextGuildChannel>(
-            await rest.ModifyGuildChannelAsync(general.Id, o => o.ParentId = archive.Id, cancellationToken: Ct));
+            await rest.ModifyGuildChannelAsync(general.Id, o => o.ParentId = archive.Id, cancellationToken: Ct)
+        );
 
         Assert.Equal(archive.Id, moved.ParentId);
         Assert.Equal((7, "kept"), (moved.Position, moved.Topic)); // a move changes only the parent (ADR 0013, § 2)
@@ -69,7 +71,14 @@ public sealed class ModifyChannelParentTests
         await using var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
         var lobby = guild.Category("Lobby");
-        var ids = new[] { guild.TextChannel("t").Id, guild.AnnouncementChannel("n").Id, guild.VoiceChannel("v").Id, guild.StageChannel("s").Id, guild.ForumChannel("f").Id };
+        var ids = new[]
+        {
+            guild.TextChannel("t").Id,
+            guild.AnnouncementChannel("n").Id,
+            guild.VoiceChannel("v").Id,
+            guild.StageChannel("s").Id,
+            guild.ForumChannel("f").Id,
+        };
         using var rest = discord.CreateRestClient();
 
         foreach (var id in ids)
@@ -96,7 +105,8 @@ public sealed class ModifyChannelParentTests
 
         using var json = await ReadJsonAsync(
             rest.SendRequestAsync(HttpMethod.Patch, Json("""{"parent_id":null}"""), $"/channels/{general.Id}", cancellationToken: Ct),
-            Ct);
+            Ct
+        );
 
         Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("parent_id").ValueKind);
         Assert.Null(await ReadParentAsync(rest, general.Id));
@@ -132,7 +142,8 @@ public sealed class ModifyChannelParentTests
         await rest.ModifyGuildChannelAsync(inside.Id, o => o.ParentId = lobby.Id, cancellationToken: Ct);
         using var cleared = await ReadJsonAsync(
             rest.SendRequestAsync(HttpMethod.Patch, Json("""{"parent_id":null}"""), $"/channels/{outside.Id}", cancellationToken: Ct),
-            Ct);
+            Ct
+        );
 
         Assert.Empty(Drain(subscription));
         Assert.Equal(JsonValueKind.Null, cleared.RootElement.GetProperty("parent_id").ValueKind);
@@ -146,9 +157,7 @@ public sealed class ModifyChannelParentTests
     {
         await using var discord = FakeDiscord.Create();
         var lobby = discord.Seed.Guild("Test").Category("Lobby");
-        var children = Enumerable.Range(0, FakeDiscordState.MaxChannelsPerCategory)
-            .Select(i => lobby.TextChannel($"c{i}").Id)
-            .ToList();
+        var children = Enumerable.Range(0, FakeDiscordState.MaxChannelsPerCategory).Select(i => lobby.TextChannel($"c{i}").Id).ToList();
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
@@ -168,7 +177,16 @@ public sealed class ModifyChannelParentTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        await rest.ModifyGuildChannelAsync(general.Id, o => { o.ParentId = archive.Id; o.Name = "old-general"; o.Topic = "archived"; }, cancellationToken: Ct);
+        await rest.ModifyGuildChannelAsync(
+            general.Id,
+            o =>
+            {
+                o.ParentId = archive.Id;
+                o.Name = "old-general";
+                o.Topic = "archived";
+            },
+            cancellationToken: Ct
+        );
 
         var change = Assert.IsType<ChannelUpdated>(Assert.Single(Drain(subscription)));
         Assert.Equal((archive.Id, "old-general", "archived"), (change.Channel.ParentId, change.Channel.Name, change.Channel.Topic));
@@ -184,8 +202,17 @@ public sealed class ModifyChannelParentTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildChannelAsync(general.Id, o => { o.ParentId = 424242; o.Name = "renamed"; }, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelAsync(
+                general.Id,
+                o =>
+                {
+                    o.ParentId = 424242;
+                    o.Name = "renamed";
+                },
+                cancellationToken: Ct
+            )
+        );
 
         var error = Assert.Single(FieldErrors(exception, "parent_id"));
         Assert.Equal(("CHANNEL_PARENT_INVALID", "Category does not exist"), (error.Code, error.Message));
@@ -203,8 +230,9 @@ public sealed class ModifyChannelParentTests
         var foreign = discord.Seed.Guild("Elsewhere").Category("Foreign");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildChannelAsync(general.Id, o => o.ParentId = foreign.Id, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelAsync(general.Id, o => o.ParentId = foreign.Id, cancellationToken: Ct)
+        );
 
         Assert.Equal("CHANNEL_PARENT_INVALID", Assert.Single(FieldErrors(exception, "parent_id")).Code);
         Assert.Null(discord.State.FindChannel(general.Id)!.ParentId);
@@ -221,8 +249,9 @@ public sealed class ModifyChannelParentTests
         var rules = guild.TextChannel("rules");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildChannelAsync(general.Id, o => o.ParentId = rules.Id, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelAsync(general.Id, o => o.ParentId = rules.Id, cancellationToken: Ct)
+        );
 
         var error = Assert.Single(FieldErrors(exception, "parent_id"));
         Assert.Equal(("CHANNEL_PARENT_INVALID_TYPE", "Not a category"), (error.Code, error.Message));
@@ -240,8 +269,9 @@ public sealed class ModifyChannelParentTests
         var archive = guild.Category("Archive");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildChannelAsync(archive.Id, o => o.ParentId = lobby.Id, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelAsync(archive.Id, o => o.ParentId = lobby.Id, cancellationToken: Ct)
+        );
 
         var error = Assert.Single(FieldErrors(exception, "parent_id"));
         Assert.Equal(("CHANNEL_PARENT_INVALID", "Categories cannot have subcategories"), (error.Code, error.Message));
@@ -260,8 +290,9 @@ public sealed class ModifyChannelParentTests
         var rules = guild.TextChannel("rules");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildChannelAsync(lobby.Id, o => o.ParentId = rules.Id, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelAsync(lobby.Id, o => o.ParentId = rules.Id, cancellationToken: Ct)
+        );
 
         Assert.Equal("CHANNEL_PARENT_INVALID_TYPE", Assert.Single(FieldErrors(exception, "parent_id")).Code);
     }
@@ -283,8 +314,9 @@ public sealed class ModifyChannelParentTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildChannelAsync(outsider.Id, o => o.ParentId = lobby.Id, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelAsync(outsider.Id, o => o.ParentId = lobby.Id, cancellationToken: Ct)
+        );
 
         var error = Assert.Single(FieldErrors(exception, "parent_id"));
         Assert.Equal(("CHANNEL_PARENT_MAX_CHANNELS", "Maximum number of channels in category reached (50)"), (error.Code, error.Message));
@@ -301,8 +333,19 @@ public sealed class ModifyChannelParentTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyGuildChannelAsync(general.Id, o => { o.ParentId = 424242; o.Topic = "new"; o.Nsfw = true; o.Position = 9; }, cancellationToken: Ct));
+        await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildChannelAsync(
+                general.Id,
+                o =>
+                {
+                    o.ParentId = 424242;
+                    o.Topic = "new";
+                    o.Nsfw = true;
+                    o.Position = 9;
+                },
+                cancellationToken: Ct
+            )
+        );
 
         var stored = discord.State.FindChannel(general.Id)!;
         Assert.Equal((null, false, 0), (stored.Topic, stored.Nsfw, stored.Position));
@@ -317,8 +360,9 @@ public sealed class ModifyChannelParentTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json("""{"parent_id":"abc"}"""), $"/channels/{general.Id}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json("""{"parent_id":"abc"}"""), $"/channels/{general.Id}", cancellationToken: Ct)
+        );
 
         Assert.Equal("Value \"abc\" is not snowflake.", FieldMessage(exception, "parent_id"));
     }

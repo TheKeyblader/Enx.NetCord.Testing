@@ -113,8 +113,9 @@ public sealed class ReadMembersTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{"abc"}/members/{"def"}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{"abc"}/members/{"def"}", cancellationToken: Ct)
+        );
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "guild_id")).Code);
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "user_id")).Code);
@@ -175,7 +176,10 @@ public sealed class ReadMembersTests
         guild.Member("alice");
         using var rest = discord.CreateRestClient();
 
-        using var json = await ReadJsonAsync(rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{guild.Id}/members", cancellationToken: Ct), Ct);
+        using var json = await ReadJsonAsync(
+            rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{guild.Id}/members", cancellationToken: Ct),
+            Ct
+        );
 
         var only = Assert.Single(json.RootElement.EnumerateArray().ToList());
         Assert.Equal(Raw(discord.ApplicationId), only.GetProperty("user").GetProperty("id").GetString());
@@ -194,8 +198,9 @@ public sealed class ReadMembersTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{guild.Id}/members", query, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{guild.Id}/members", query, cancellationToken: Ct)
+        );
 
         Assert.Equal(code, Assert.Single(FieldErrors(exception, field)).Code);
     }
@@ -268,10 +273,11 @@ public sealed class ReadMembersTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => query.Length == 0
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            query.Length == 0
                 ? rest.FindGuildUserAsync(guild.Id, string.Empty, 5, cancellationToken: Ct)
-                : rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{guild.Id}/members/search", query, cancellationToken: Ct));
+                : rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{guild.Id}/members/search", query, cancellationToken: Ct)
+        );
 
         Assert.Equal(code, Assert.Single(FieldErrors(exception, "query")).Code);
     }
@@ -285,7 +291,9 @@ public sealed class ReadMembersTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var tooLong = await Assert.ThrowsAsync<RestException>(() => rest.FindGuildUserAsync(guild.Id, new string('a', 101), 5, cancellationToken: Ct));
+        var tooLong = await Assert.ThrowsAsync<RestException>(() =>
+            rest.FindGuildUserAsync(guild.Id, new string('a', 101), 5, cancellationToken: Ct)
+        );
         var tooMany = await Assert.ThrowsAsync<RestException>(() => rest.FindGuildUserAsync(guild.Id, "a", 1001, cancellationToken: Ct));
 
         Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(tooLong, "query")).Code);

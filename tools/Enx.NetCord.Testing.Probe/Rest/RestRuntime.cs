@@ -26,19 +26,21 @@ internal sealed class ProbeCredentials
     }
 
     /// <summary>The <c>Authorization</c> header value for a kind of authentication, or <see langword="null"/> for none.</summary>
-    internal string? HeaderFor(ProbeAuth auth) => auth switch
-    {
-        ProbeAuth.Bot => _bot is null ? throw new ProbeGuardException("No bot token is available for this request.") : "Bot " + _bot,
-        ProbeAuth.SecondBot => _secondBot is null ? throw new ProbeGuardException("This request needs the second bot, whose token was not typed.") : "Bot " + _secondBot,
-        _ => null,
-    };
+    internal string? HeaderFor(ProbeAuth auth) =>
+        auth switch
+        {
+            ProbeAuth.Bot => _bot is null ? throw new ProbeGuardException("No bot token is available for this request.") : "Bot " + _bot,
+            ProbeAuth.SecondBot => _secondBot is null
+                ? throw new ProbeGuardException("This request needs the second bot, whose token was not typed.")
+                : "Bot " + _secondBot,
+            _ => null,
+        };
 
     /// <summary>
     /// The bare bot token an <c>IDENTIFY</c> or a <c>RESUME</c> of a raw connection carries. Only the Gateway code reads it, when it
     /// renders a frame; a scenario describes the frame (<c>TokenKind.Bot</c>) and never sees the value.
     /// </summary>
-    internal string BotTokenForGateway() =>
-        _bot ?? throw new ProbeGuardException("No bot token is available for this Gateway frame.");
+    internal string BotTokenForGateway() => _bot ?? throw new ProbeGuardException("No bot token is available for this Gateway frame.");
 
     /// <inheritdoc />
     public override string ToString() => "ProbeCredentials(<hidden>)";

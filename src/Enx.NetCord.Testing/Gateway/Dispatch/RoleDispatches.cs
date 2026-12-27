@@ -35,8 +35,16 @@ internal static class RoleDispatches
     /// <returns>The dispatch.</returns>
     public static GatewayDispatch DeleteOf(RoleDeleted deleted)
     {
-        var payload = new GuildRoleDeletePayload { GuildId = DispatchJson.Id(deleted.Role.GuildId), RoleId = DispatchJson.Id(deleted.Role.Id) };
-        return new(GuildRoleDelete, deleted.Role.GuildId, GatewayFrames.Serialize(payload, GatewayJsonContext.Default.GuildRoleDeletePayload));
+        var payload = new GuildRoleDeletePayload
+        {
+            GuildId = DispatchJson.Id(deleted.Role.GuildId),
+            RoleId = DispatchJson.Id(deleted.Role.Id),
+        };
+        return new(
+            GuildRoleDelete,
+            deleted.Role.GuildId,
+            GatewayFrames.Serialize(payload, GatewayJsonContext.Default.GuildRoleDeletePayload)
+        );
     }
 
     private static GatewayDispatch Of(string eventName, RoleSnapshot role)

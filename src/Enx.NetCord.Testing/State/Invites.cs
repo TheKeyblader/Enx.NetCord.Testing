@@ -16,7 +16,16 @@ namespace Enx.NetCord.Testing.State;
 /// <param name="createdAt">When the invite was created.</param>
 /// <param name="ordinal">The internal creation order.</param>
 internal sealed class InviteEntity(
-    string code, ulong guildId, ulong channelId, ulong? inviterId, int maxAge, int maxUses, bool temporary, DateTimeOffset createdAt, long ordinal)
+    string code,
+    ulong guildId,
+    ulong channelId,
+    ulong? inviterId,
+    int maxAge,
+    int maxUses,
+    bool temporary,
+    DateTimeOffset createdAt,
+    long ordinal
+)
 {
     internal string Code { get; } = code;
     internal ulong GuildId { get; } = guildId;
@@ -38,7 +47,22 @@ internal sealed class InviteEntity(
     internal bool IsExpiredAt(DateTimeOffset now) => ExpiresAt is { } expiresAt && now >= expiresAt;
 
     internal InviteSnapshot ToSnapshot() =>
-        new(Code, GuildId, ChannelId, InviterId, MaxAge, MaxUses, Temporary, Uses, CreatedAt, ExpiresAt, TargetType, TargetUserId, TargetApplicationId, Ordinal);
+        new(
+            Code,
+            GuildId,
+            ChannelId,
+            InviterId,
+            MaxAge,
+            MaxUses,
+            Temporary,
+            Uses,
+            CreatedAt,
+            ExpiresAt,
+            TargetType,
+            TargetUserId,
+            TargetApplicationId,
+            Ordinal
+        );
 }
 
 /// <summary>A detached invite.</summary>
@@ -70,7 +94,8 @@ internal sealed record InviteSnapshot(
     int? TargetType,
     ulong? TargetUserId,
     ulong? TargetApplicationId,
-    long Ordinal);
+    long Ordinal
+);
 
 /// <summary>An invite with what the invite routes render of it: its guild, its channel, its inviter, its target user and the guild's counts, taken under one lock.</summary>
 /// <param name="Invite">The invite.</param>
@@ -81,7 +106,14 @@ internal sealed record InviteSnapshot(
 /// <param name="MemberCount">The number of members of the guild.</param>
 /// <param name="PresenceCount">The number of members who are not offline, the bot never counted.</param>
 internal sealed record InviteDetails(
-    InviteSnapshot Invite, GuildSnapshot Guild, ChannelSnapshot Channel, UserSnapshot? Inviter, UserSnapshot? TargetUser, int MemberCount, int PresenceCount);
+    InviteSnapshot Invite,
+    GuildSnapshot Guild,
+    ChannelSnapshot Channel,
+    UserSnapshot? Inviter,
+    UserSnapshot? TargetUser,
+    int MemberCount,
+    int PresenceCount
+);
 
 /// <summary>
 /// An invite was created (the Gateway turns it into <c>INVITE_CREATE</c>). Not committed when the request reused an existing invite.
@@ -122,4 +154,5 @@ internal sealed record CreateInviteInput(
     bool Unique = false,
     int? TargetType = null,
     ulong? TargetUserId = null,
-    ulong? TargetApplicationId = null);
+    ulong? TargetApplicationId = null
+);

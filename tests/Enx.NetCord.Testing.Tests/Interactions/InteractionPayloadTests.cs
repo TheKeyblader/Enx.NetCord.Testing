@@ -37,9 +37,28 @@ public sealed class InteractionPayloadTests
         var json = Materialize(discord, discord.Interactions.SlashCommand("ping", alice, general.Id));
 
         Assert.Equal(
-            ["app_permissions", "application_id", "attachment_size_limit", "authorizing_integration_owners", "channel", "channel_id", "context",
-             "data", "entitlements", "guild", "guild_id", "guild_locale", "id", "locale", "member", "token", "type", "version"],
-            Names(json));
+            [
+                "app_permissions",
+                "application_id",
+                "attachment_size_limit",
+                "authorizing_integration_owners",
+                "channel",
+                "channel_id",
+                "context",
+                "data",
+                "entitlements",
+                "guild",
+                "guild_id",
+                "guild_locale",
+                "id",
+                "locale",
+                "member",
+                "token",
+                "type",
+                "version",
+            ],
+            Names(json)
+        );
         Assert.Equal(JsonValueKind.String, json.GetProperty("id").ValueKind);
         Assert.Equal(Id(discord.ApplicationId), json.GetProperty("application_id").GetString());
         Assert.Equal(2, json.GetProperty("type").GetInt32());
@@ -105,8 +124,16 @@ public sealed class InteractionPayloadTests
         var alice = guild.Member("alice");
         var bob = guild.Member("bob");
 
-        var json = Materialize(discord, discord.Interactions.SlashCommand("x", alice, general.Id)
-            .WithInteger("n", 42).WithNumber("d", 1.5).WithBoolean("b", false).WithUser("u", bob).WithChannel("c", general.Id));
+        var json = Materialize(
+            discord,
+            discord
+                .Interactions.SlashCommand("x", alice, general.Id)
+                .WithInteger("n", 42)
+                .WithNumber("d", 1.5)
+                .WithBoolean("b", false)
+                .WithUser("u", bob)
+                .WithChannel("c", general.Id)
+        );
 
         var options = json.GetProperty("data").GetProperty("options").EnumerateArray().ToArray();
         Assert.Equal(JsonValueKind.Number, options[0].GetProperty("value").ValueKind);
@@ -139,7 +166,9 @@ public sealed class InteractionPayloadTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var talk = guild.VoiceChannel("talk");
-        var helper = discord.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(guild.Id, "helper", Permissions: 1UL << 13)).Value.Id;
+        var helper = discord
+            .State.CreateRole(StateCaller.Fixture, new CreateRoleInput(guild.Id, "helper", Permissions: 1UL << 13))
+            .Value.Id;
         var erin = discord.Seed.User("erin");
         discord.State.AddMember(StateCaller.Fixture, new AddMemberInput(guild.Id, erin, RoleIds: [helper])).ValueOrThrow();
         var botRole = discord.State.CreateRole(StateCaller.Fixture, new CreateRoleInput(guild.Id, "bot", Permissions: 1UL << 28)).Value.Id;
@@ -181,7 +210,10 @@ public sealed class InteractionPayloadTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
 
-        var json = Materialize(discord, discord.Interactions.SlashCommand("upload", alice, general.Id).WithAttachment("file", "a.txt", "hi"u8.ToArray()));
+        var json = Materialize(
+            discord,
+            discord.Interactions.SlashCommand("upload", alice, general.Id).WithAttachment("file", "a.txt", "hi"u8.ToArray())
+        );
 
         var attachment = json.GetProperty("data").GetProperty("resolved").GetProperty("attachments").EnumerateObject().Single().Value;
         Assert.True(attachment.GetProperty("ephemeral").GetBoolean());
@@ -192,14 +224,17 @@ public sealed class InteractionPayloadTests
     public async Task Materialize_SubMillisecondClock_StoresTheInstantReadByTheMutation()
     {
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(
-            new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero).AddTicks(4_321));
+            new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero).AddTicks(4_321)
+        );
         await using var discord = FakeDiscord.Create(new FakeDiscordOptions { TimeProvider = clock });
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
 
         var (creation, _) = discord.Interactions.Materialize(
-            discord.Interactions.SlashCommand("ping", alice, general.Id), InteractionDelivery.Direct);
+            discord.Interactions.SlashCommand("ping", alice, general.Id),
+            InteractionDelivery.Direct
+        );
 
         Assert.Equal(clock.GetUtcNow(), creation.Interaction.CreatedAt);
         Assert.Equal(clock.GetUtcNow(), discord.State.FindInteraction(creation.Interaction.Id)!.CreatedAt);

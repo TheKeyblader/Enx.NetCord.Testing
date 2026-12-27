@@ -54,7 +54,8 @@ public sealed class HarnessGuildTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         var message = general.Message("hello", alice);
-        await using var bot = await discord.Services()
+        await using var bot = await discord
+            .Services()
             .AddApplicationCommands(Commands<SlashCommandContext, GuildSlashModule>())
             .AddApplicationCommands(Commands<UserCommandContext, GuildUserModule>())
             .AddApplicationCommands(Commands<MessageCommandContext, GuildMessageModule>())
@@ -73,7 +74,10 @@ public sealed class HarnessGuildTests
         await using var discord = FakeDiscord.Create();
         var alice = discord.Seed.User("alice");
         var dm = discord.Seed.DMChannel(alice);
-        await using var bot = await discord.Services().AddApplicationCommands(Commands<SlashCommandContext, GuildSlashModule>()).BuildAsync(Ct);
+        await using var bot = await discord
+            .Services()
+            .AddApplicationCommands(Commands<SlashCommandContext, GuildSlashModule>())
+            .BuildAsync(Ct);
 
         Succeeded(await bot.ExecuteAsync(discord.Interactions.SlashCommand("where", alice, dm.Id), Ct), GuildDescription.None);
     }
@@ -87,12 +91,20 @@ public sealed class HarnessGuildTests
         var guild = discord.Seed.Guild("Elsewhere", withBot: false);
         var lobby = guild.TextChannel("lobby");
         var alice = guild.Member("alice");
-        await using var bot = await discord.Services().AddApplicationCommands(Commands<SlashCommandContext, UserInstallSlashModule>()).BuildAsync(Ct);
+        await using var bot = await discord
+            .Services()
+            .AddApplicationCommands(Commands<SlashCommandContext, UserInstallSlashModule>())
+            .BuildAsync(Ct);
 
-        Succeeded(await bot.ExecuteAsync(discord.Interactions.SlashCommand("whereami", alice, lobby.Id).WithUserInstall(), Ct), GuildDescription.None);
+        Succeeded(
+            await bot.ExecuteAsync(discord.Interactions.SlashCommand("whereami", alice, lobby.Id).WithUserInstall(), Ct),
+            GuildDescription.None
+        );
 
         // The module's IntegrationTypes reach the registry: without a user installation the command does not exist for alice.
-        await Assert.ThrowsAsync<InvalidOperationException>(() => bot.ExecuteAsync(discord.Interactions.SlashCommand("whereami", alice, lobby.Id), Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            bot.ExecuteAsync(discord.Interactions.SlashCommand("whereami", alice, lobby.Id), Ct)
+        );
     }
 
     [Fact]
@@ -104,15 +116,24 @@ public sealed class HarnessGuildTests
         await using var discord = FakeDiscord.Create();
         var alice = discord.Seed.User("alice");
         var dm = discord.Seed.DMChannelBetween(alice, discord.Seed.User("bob"));
-        await using var bot = await discord.Services().AddApplicationCommands(Commands<SlashCommandContext, PrivateChannelSlashModule>()).BuildAsync(Ct);
+        await using var bot = await discord
+            .Services()
+            .AddApplicationCommands(Commands<SlashCommandContext, PrivateChannelSlashModule>())
+            .BuildAsync(Ct);
 
-        Succeeded(await bot.ExecuteAsync(discord.Interactions.SlashCommand("whisper", alice, dm.Id).WithUserInstall(), Ct), $"{alice} in {dm.Id}: {GuildDescription.None}");
-        await Assert.ThrowsAsync<InvalidOperationException>(() => bot.ExecuteAsync(discord.Interactions.SlashCommand("whisper", alice, dm.Id), Ct));
+        Succeeded(
+            await bot.ExecuteAsync(discord.Interactions.SlashCommand("whisper", alice, dm.Id).WithUserInstall(), Ct),
+            $"{alice} in {dm.Id}: {GuildDescription.None}"
+        );
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            bot.ExecuteAsync(discord.Interactions.SlashCommand("whisper", alice, dm.Id), Ct)
+        );
 
         // The DM with the bot is another context.
         var botDm = discord.Seed.DMChannel(alice);
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => bot.ExecuteAsync(discord.Interactions.SlashCommand("whisper", alice, botDm.Id).WithUserInstall(), Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            bot.ExecuteAsync(discord.Interactions.SlashCommand("whisper", alice, botDm.Id).WithUserInstall(), Ct)
+        );
     }
 
     [Fact]
@@ -126,7 +147,8 @@ public sealed class HarnessGuildTests
         guild.InstallApplication();
         var lobby = guild.TextChannel("lobby");
         var alice = guild.Member("alice");
-        await using var bot = await discord.Services()
+        await using var bot = await discord
+            .Services()
             .RegisterCommandsInGuild(guild.Id)
             .AddApplicationCommands(Commands<SlashCommandContext, GuildSlashModule>())
             .BuildAsync(Ct);
@@ -143,7 +165,10 @@ public sealed class HarnessGuildTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        await using var bot = await discord.Services().AddApplicationCommands(Commands<HttpSlashCommandContext, HttpGuildSlashModule>()).BuildAsync(Ct);
+        await using var bot = await discord
+            .Services()
+            .AddApplicationCommands(Commands<HttpSlashCommandContext, HttpGuildSlashModule>())
+            .BuildAsync(Ct);
 
         Succeeded(await bot.ExecuteAsync(discord.Interactions.SlashCommand("where", alice, general.Id), Ct), GuildDescription.None);
     }
@@ -162,8 +187,13 @@ public sealed class HarnessGuildTests
             discord,
             alice,
             general.Id,
-            new ActionRowProperties([new ButtonProperties("where", "Where", ButtonStyle.Primary), new ButtonProperties("form", "Form", ButtonStyle.Primary)]));
-        await using var bot = await discord.Services()
+            new ActionRowProperties([
+                new ButtonProperties("where", "Where", ButtonStyle.Primary),
+                new ButtonProperties("form", "Form", ButtonStyle.Primary),
+            ])
+        );
+        await using var bot = await discord
+            .Services()
             .AddComponentInteractions(Components<ButtonInteractionContext, GuildButtonModule>())
             .AddComponentInteractions(Components<ModalInteractionContext, GuildModalModule>())
             .BuildAsync(Ct);
@@ -183,8 +213,13 @@ public sealed class HarnessGuildTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         var panel = await ComponentInteractionTests.PanelAsync(
-            discord, alice, general.Id, new ActionRowProperties([new ButtonProperties("where", "Where", ButtonStyle.Primary)]));
-        await using var bot = await discord.Services()
+            discord,
+            alice,
+            general.Id,
+            new ActionRowProperties([new ButtonProperties("where", "Where", ButtonStyle.Primary)])
+        );
+        await using var bot = await discord
+            .Services()
             .AddComponentInteractions(Components<HttpButtonInteractionContext, HttpGuildButtonModule>())
             .BuildAsync(Ct);
 

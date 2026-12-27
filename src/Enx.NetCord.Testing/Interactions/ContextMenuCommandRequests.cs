@@ -23,8 +23,10 @@ internal sealed class UserCommandRequest : InteractionRequest
     internal override ChannelSnapshot? FindTargetChannel(FakeDiscordState state) => state.FindChannel(_channel);
 
     /// <inheritdoc />
-    internal override InteractionCreation Create(FakeDiscordState state, InteractionDelivery delivery)
-        => state.CreateUserCommandInteraction(new CreateUserCommandInput(_name, _user, _channel, _target, Locale, delivery) { UserInstall = UserInstall });
+    internal override InteractionCreation Create(FakeDiscordState state, InteractionDelivery delivery) =>
+        state.CreateUserCommandInteraction(
+            new CreateUserCommandInput(_name, _user, _channel, _target, Locale, delivery) { UserInstall = UserInstall }
+        );
 }
 
 /// <summary>A message command invocation (<c>MESSAGE</c>): <c>data.target_id</c> and <c>data.resolved.messages</c> name the target message.</summary>
@@ -46,6 +48,8 @@ internal sealed class MessageCommandRequest : InteractionRequest
     internal override ChannelSnapshot? FindTargetChannel(FakeDiscordState state) => state.FindInteractionMessageChannel(_target);
 
     /// <inheritdoc />
-    internal override InteractionCreation Create(FakeDiscordState state, InteractionDelivery delivery)
-        => state.CreateMessageCommandInteraction(new CreateMessageCommandInput(_name, _user, _target, Locale, delivery) { UserInstall = UserInstall });
+    internal override InteractionCreation Create(FakeDiscordState state, InteractionDelivery delivery) =>
+        state.CreateMessageCommandInteraction(
+            new CreateMessageCommandInput(_name, _user, _target, Locale, delivery) { UserInstall = UserInstall }
+        );
 }

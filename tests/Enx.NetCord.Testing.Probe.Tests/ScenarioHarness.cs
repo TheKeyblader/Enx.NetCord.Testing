@@ -24,13 +24,21 @@ internal sealed record ScenarioHarness(ScenarioRunner Runner, MemoryJournal Jour
             journal.Redactor,
             new InvalidResponseBudget(),
             new FakeTimeProvider(),
-            _ => { });
+            _ => { }
+        );
         return new ScenarioHarness(runner, journal, transport);
     }
 
     /// <summary>The settings of a run for <paramref name="steps"/>, or every step.</summary>
     public static RunSettings Settings(IReadOnlyList<string>? steps = null) =>
-        new("101500", steps, "1.0.0+test", "none (0 requests, about 0 s, 0 IDENTIFY)", new JsonObject { ["id"] = Ids.Bot, ["username"] = "probe-bot" }, Ids.Bot);
+        new(
+            "101500",
+            steps,
+            "1.0.0+test",
+            "none (0 requests, about 0 s, 0 IDENTIFY)",
+            new JsonObject { ["id"] = Ids.Bot, ["username"] = "probe-bot" },
+            Ids.Bot
+        );
 
     /// <summary>The verdict of every step, by step number.</summary>
     public IReadOnlyDictionary<string, string> Verdicts() =>

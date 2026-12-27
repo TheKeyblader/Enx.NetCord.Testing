@@ -39,7 +39,8 @@ internal sealed class GuildAccess(
     Dictionary<ulong, GuildEntity> guilds,
     Dictionary<ulong, ChannelEntity> channels,
     Dictionary<(ulong GuildId, ulong UserId), MemberEntity> members,
-    Func<ulong?> botId)
+    Func<ulong?> botId
+)
 {
     /// <summary>Resolves a guild for a caller.</summary>
     /// <param name="caller">The caller.</param>
@@ -54,7 +55,10 @@ internal sealed class GuildAccess(
             return new StateFailure(StateFailureKind.UnknownGuild, guildId);
         }
 
-        if (caller == StateCaller.Bot && !(profile == GuildAccessProfile.Installation ? IsApplicationInstalled(guild) : BotIsMember(guildId)))
+        if (
+            caller == StateCaller.Bot
+            && !(profile == GuildAccessProfile.Installation ? IsApplicationInstalled(guild) : BotIsMember(guildId))
+        )
         {
             return profile == GuildAccessProfile.Hidden
                 ? new StateFailure(StateFailureKind.UnknownGuild, guildId)

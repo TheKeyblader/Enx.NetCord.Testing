@@ -20,7 +20,14 @@ internal sealed class FakeGatewaySession
     /// <param name="bound">The last change number already reflected in the projection taken at IDENTIFY.</param>
     /// <param name="largeThreshold">The <c>large_threshold</c> of IDENTIFY, 50 to 250.</param>
     public FakeGatewaySession(
-        long number, FakeWebSocketConnectionProvider provider, int shardId, int shardCount, GatewayIntents intents, long bound, int largeThreshold)
+        long number,
+        FakeWebSocketConnectionProvider provider,
+        int shardId,
+        int shardCount,
+        GatewayIntents intents,
+        long bound,
+        int largeThreshold
+    )
     {
         Number = number;
         Id = number.ToString("x32", CultureInfo.InvariantCulture);
@@ -105,6 +112,6 @@ internal sealed class FakeGatewaySession
     /// <param name="shardId">The shard ID.</param>
     /// <param name="shardCount">The shard count, at least 1.</param>
     /// <returns><see langword="true"/> when the shard receives the events of the guild.</returns>
-    public static bool IsOnShard(ulong? guildId, int shardId, int shardCount)
-        => guildId is { } id ? (id >> 22) % (ulong)shardCount == (ulong)shardId : shardId == 0;
+    public static bool IsOnShard(ulong? guildId, int shardId, int shardCount) =>
+        guildId is { } id ? (id >> 22) % (ulong)shardCount == (ulong)shardId : shardId == 0;
 }

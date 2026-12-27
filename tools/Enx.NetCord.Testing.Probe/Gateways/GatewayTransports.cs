@@ -18,7 +18,13 @@ internal enum GatewayCompressionMode
 /// <param name="Shards">The shard count.</param>
 /// <param name="MaxConcurrency"><c>max_concurrency</c> of <c>GET /gateway/bot</c>, which a sharded client needs not to ask for it itself.</param>
 /// <param name="Compression">How the frames are compressed.</param>
-internal sealed record GatewayClientSpec(string Label, GatewayIntents Intents, int Shards, int MaxConcurrency, GatewayCompressionMode Compression);
+internal sealed record GatewayClientSpec(
+    string Label,
+    GatewayIntents Intents,
+    int Shards,
+    int MaxConcurrency,
+    GatewayCompressionMode Compression
+);
 
 /// <summary>The NetCord client of a handle, behind the capturing transport: started, then closed.</summary>
 internal interface IGatewayClientHandle : IAsyncDisposable
@@ -59,9 +65,7 @@ internal interface IRawSocket : IAsyncDisposable
     /// The connection is done reading this socket (closing, abort, failure): every event it got is queued for the exchanges. The real socket
     /// has nothing to do; a scripted one knows from it that its last message was handled.
     /// </summary>
-    void OnReadingEnded()
-    {
-    }
+    void OnReadingEnded() { }
 }
 
 /// <summary>

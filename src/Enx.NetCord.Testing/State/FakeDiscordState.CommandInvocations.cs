@@ -53,7 +53,8 @@ internal sealed partial class FakeDiscordState
         bool isAutocomplete,
         ChannelEntity channel,
         GuildEntity? guild,
-        InteractionPlace place)
+        InteractionPlace place
+    )
     {
         var label = CommandLabel(type, name);
         var ownGuildId = CommandGuildOf(guild, place);
@@ -74,7 +75,8 @@ internal sealed partial class FakeDiscordState
 
             throw new InvalidOperationException(
                 $"The {label} is not one of the commands visible in the channel {channel.Id}: {string.Join(", ", visible.Select(c => CommandLabel(c.Definition.Type, c.Definition.Name)))}. "
-                + "Register it (or fix the name and type of the request), or invoke it where no command is registered to use an ad hoc command.");
+                    + "Register it (or fix the name and type of the request), or invoke it where no command is registered to use an ad hoc command."
+            );
         }
 
         if (type == CommandType.ChatInput)
@@ -93,58 +95,80 @@ internal sealed partial class FakeDiscordState
     private List<CommandEntity> VisibleCommandsUnderLock(ulong? ownGuildId, InteractionPlace place)
     {
         List<CommandEntity> own = ownGuildId is { } guildId ? [.. _commands.Values.Where(command => command.GuildId == guildId)] : [];
-        var global = _commands.Values.Where(command => command.GuildId is null
+        var global = _commands.Values.Where(command =>
+            command.GuildId is null
             && IsGlobalCommandUsable(command.Definition, place)
-            && !own.Exists(o => o.Definition.Type == command.Definition.Type && string.Equals(o.Definition.Name, command.Definition.Name, StringComparison.Ordinal)));
-        return [.. own.Concat(global).OrderBy(command => command.Definition.Type).ThenBy(command => command.GuildId is null).ThenBy(command => command.Ordinal)];
+            && !own.Exists(o =>
+                o.Definition.Type == command.Definition.Type
+                && string.Equals(o.Definition.Name, command.Definition.Name, StringComparison.Ordinal)
+            )
+        );
+        return
+        [
+            .. own.Concat(global)
+                .OrderBy(command => command.Definition.Type)
+                .ThenBy(command => command.GuildId is null)
+                .ThenBy(command => command.Ordinal),
+        ];
     }
 
     /// <summary>
     /// The guild whose own commands count in a place: the channel's while the application is installed there, with or without its bot user (a guild
     /// command left in the registry once the installation ended, with the bot's departure, is neither visible nor resolved), otherwise none.
     /// </summary>
-    private static ulong? CommandGuildOf(GuildEntity? guild, InteractionPlace place) => place.Owners.GuildInstall is null ? null : guild?.Id;
+    private static ulong? CommandGuildOf(GuildEntity? guild, InteractionPlace place) =>
+        place.Owners.GuildInstall is null ? null : guild?.Id;
 
     /// <summary>
     /// Whether a global command can be used in a place: its <c>contexts</c> include the place's (with the deprecated <c>dm_permission</c> in the DM
     /// with the bot) and its <c>integration_types</c> include an installation of the place (ADR 0007, amendment 07D, § 2).
     /// </summary>
-    private static bool IsGlobalCommandUsable(CommandDefinition definition, InteractionPlace place)
-        => IsContextAllowed(definition, place.Context) && !NarrowOwners(place.Owners, definition).IsEmpty;
+    private static bool IsGlobalCommandUsable(CommandDefinition definition, InteractionPlace place) =>
+        IsContextAllowed(definition, place.Context) && !NarrowOwners(place.Owners, definition).IsEmpty;
 
-    private static bool IsContextAllowed(CommandDefinition definition, int context)
-        => definition.Contexts.Items.Contains(context) && (context != BotDmInteractionContext || definition.DmPermission);
+    private static bool IsContextAllowed(CommandDefinition definition, int context) =>
+        definition.Contexts.Items.Contains(context) && (context != BotDmInteractionContext || definition.DmPermission);
 
     /// <summary>The installations of a place that a global command allows (<c>integration_types</c>).</summary>
-    private static InteractionOwners NarrowOwners(InteractionOwners owners, CommandDefinition definition)
-        => new(
+    private static InteractionOwners NarrowOwners(InteractionOwners owners, CommandDefinition definition) =>
+        new(
             definition.IntegrationTypes.Items.Contains(GuildInstallation) ? owners.GuildInstall : null,
-            definition.IntegrationTypes.Items.Contains(UserInstallation) ? owners.UserInstall : null);
+            definition.IntegrationTypes.Items.Contains(UserInstallation) ? owners.UserInstall : null
+        );
 
     /// <summary>
     /// The installations written in the interaction of a command (ADR 0007, amendment 07D, § 2): every one of the place for an ad hoc command, the
     /// guild installation alone for a guild command (hypothesis, UR-125), those its <c>integration_types</c> allow for a global one. Never
     /// empty: <see cref="ResolveInvokedCommandUnderLock"/> refused such a command.
     /// </summary>
-    private static InteractionOwners WrittenOwners(InteractionOwners owners, CommandEntity? command) => command switch
-    {
-        null => owners,
-        { GuildId: not null } => owners with { UserInstall = null },
-        _ => NarrowOwners(owners, command.Definition),
-    };
+    private static InteractionOwners WrittenOwners(InteractionOwners owners, CommandEntity? command) =>
+        command switch
+        {
+            null => owners,
+            { GuildId: not null } => owners with { UserInstall = null },
+            _ => NarrowOwners(owners, command.Definition),
+        };
 
     /// <summary>Says why a global command cannot be used in a place: its <c>contexts</c> first, then its <c>integration_types</c>.</summary>
     private static string UnusableGlobalCommandMessage(
-        CommandDefinition definition, string label, ChannelEntity channel, GuildEntity? guild, InteractionPlace place)
+        CommandDefinition definition,
+        string label,
+        ChannelEntity channel,
+        GuildEntity? guild,
+        InteractionPlace place
+    )
     {
         if (!IsContextAllowed(definition, place.Context))
         {
             var contexts = FormatContexts(definition);
             return place.Context switch
             {
-                GuildInteractionContext => $"The global {label} cannot be used in the guild {guild?.Id}: its contexts {contexts} do not include GUILD (0).",
-                BotDmInteractionContext => $"The global {label} cannot be used in the DM channel {channel.Id}: its contexts {contexts} do not include BOT_DM (1), or its dm_permission is false.",
-                _ => $"The global {label} cannot be used in {PrivatePlaceLabel(channel)}: its contexts {contexts} do not include PRIVATE_CHANNEL (2).",
+                GuildInteractionContext =>
+                    $"The global {label} cannot be used in the guild {guild?.Id}: its contexts {contexts} do not include GUILD (0).",
+                BotDmInteractionContext =>
+                    $"The global {label} cannot be used in the DM channel {channel.Id}: its contexts {contexts} do not include BOT_DM (1), or its dm_permission is false.",
+                _ =>
+                    $"The global {label} cannot be used in {PrivatePlaceLabel(channel)}: its contexts {contexts} do not include PRIVATE_CHANNEL (2).",
             };
         }
 
@@ -160,12 +184,17 @@ internal sealed partial class FakeDiscordState
     }
 
     /// <summary>Names a private channel other than the DM with the bot in a message: a group DM, or a DM between two users.</summary>
-    private static string PrivatePlaceLabel(ChannelEntity channel)
-        => channel.Kind == ChannelKind.GroupDm ? $"the group DM {channel.Id}" : $"the DM {channel.Id} between two users";
+    private static string PrivatePlaceLabel(ChannelEntity channel) =>
+        channel.Kind == ChannelKind.GroupDm ? $"the group DM {channel.Id}" : $"the DM {channel.Id} between two users";
 
     /// <summary>The options of the leaf a request names: the command, a subcommand, or a subcommand of a group.</summary>
     /// <exception cref="InvalidOperationException">The path names no leaf of the definition.</exception>
-    private static EquatableArray<CommandOptionValue> ResolveCommandPathOrThrow(CommandDefinition definition, string? groupName, string? subcommandName, string label)
+    private static EquatableArray<CommandOptionValue> ResolveCommandPathOrThrow(
+        CommandDefinition definition,
+        string? groupName,
+        string? subcommandName,
+        string label
+    )
     {
         var top = definition.Options;
         var branches = top.Where(o => o.Type is CommandOptionType.SubCommand or CommandOptionType.SubCommandGroup).ToList();
@@ -174,7 +203,8 @@ internal sealed partial class FakeDiscordState
             if (branches.Count > 0)
             {
                 throw new InvalidOperationException(
-                    $"The {label} has subcommands: it cannot be invoked alone. Name one of {FormatPaths(definition.Name, branches)}.");
+                    $"The {label} has subcommands: it cannot be invoked alone. Name one of {FormatPaths(definition.Name, branches)}."
+                );
             }
 
             return top;
@@ -187,20 +217,30 @@ internal sealed partial class FakeDiscordState
             {
                 { Type: CommandOptionType.SubCommand } => sub.Options,
                 { Type: CommandOptionType.SubCommandGroup } => throw new InvalidOperationException(
-                    $"'{subcommandName}' is a subcommand group of the {label}, not a subcommand. Name one of {FormatPaths(definition.Name, [sub])}."),
-                _ => throw new InvalidOperationException(branches.Count == 0
-                    ? $"The {label} has no subcommand: invoke it as '{definition.Name}'."
-                    : $"The {label} has no subcommand '{subcommandName}'. Name one of {FormatPaths(definition.Name, branches)}."),
+                    $"'{subcommandName}' is a subcommand group of the {label}, not a subcommand. Name one of {FormatPaths(definition.Name, [sub])}."
+                ),
+                _ => throw new InvalidOperationException(
+                    branches.Count == 0
+                        ? $"The {label} has no subcommand: invoke it as '{definition.Name}'."
+                        : $"The {label} has no subcommand '{subcommandName}'. Name one of {FormatPaths(definition.Name, branches)}."
+                ),
             };
         }
 
-        var group = branches.Find(o => o.Type == CommandOptionType.SubCommandGroup && string.Equals(o.Name, groupName, StringComparison.Ordinal))
-            ?? throw new InvalidOperationException(branches.Count == 0
-                ? $"The {label} has no subcommand group: invoke it as '{definition.Name}'."
-                : $"The {label} has no subcommand group '{groupName}'. Name one of {FormatPaths(definition.Name, branches)}.");
-        var leaf = group.Options.FirstOrDefault(o => o.Type == CommandOptionType.SubCommand && string.Equals(o.Name, subcommandName, StringComparison.Ordinal))
+        var group = branches.Find(o =>
+            o.Type == CommandOptionType.SubCommandGroup && string.Equals(o.Name, groupName, StringComparison.Ordinal)
+        )
             ?? throw new InvalidOperationException(
-                $"The subcommand group '{groupName}' of the {label} has no subcommand '{subcommandName}'. Name one of {FormatPaths(definition.Name, [group])}.");
+                branches.Count == 0
+                    ? $"The {label} has no subcommand group: invoke it as '{definition.Name}'."
+                    : $"The {label} has no subcommand group '{groupName}'. Name one of {FormatPaths(definition.Name, branches)}."
+            );
+        var leaf = group.Options.FirstOrDefault(o =>
+            o.Type == CommandOptionType.SubCommand && string.Equals(o.Name, subcommandName, StringComparison.Ordinal)
+        )
+            ?? throw new InvalidOperationException(
+                $"The subcommand group '{groupName}' of the {label} has no subcommand '{subcommandName}'. Name one of {FormatPaths(definition.Name, [group])}."
+            );
         return leaf.Options;
     }
 
@@ -211,29 +251,37 @@ internal sealed partial class FakeDiscordState
     /// a channel is of one of the <c>channel_types</c>. The focused option's partial input is checked by nothing but its type.
     /// </summary>
     private void CheckOptionsAgainstDefinition(
-        EquatableArray<CommandOptionValue> definitions, ImmutableArray<InteractionOptionInput> options, bool isAutocomplete, string label)
+        EquatableArray<CommandOptionValue> definitions,
+        ImmutableArray<InteractionOptionInput> options,
+        bool isAutocomplete,
+        string label
+    )
     {
         foreach (var option in options)
         {
             var definition = definitions.FirstOrDefault(d => string.Equals(d.Name, option.Name, StringComparison.Ordinal))
-                ?? throw new InvalidOperationException(definitions.Count == 0
-                    ? $"The {label} has no option, but the request gives '{option.Name}'."
-                    : $"The {label} has no option '{option.Name}'. Its options are {FormatOptionNames(definitions)}.");
+                ?? throw new InvalidOperationException(
+                    definitions.Count == 0
+                        ? $"The {label} has no option, but the request gives '{option.Name}'."
+                        : $"The {label} has no option '{option.Name}'. Its options are {FormatOptionNames(definitions)}."
+                );
             if (definition.Type != option.Type)
             {
                 throw new InvalidOperationException(
                     $"The option '{option.Name}' of the {label} is {OptionTypeName(definition.Type)}, but the request gives {OptionTypeName(option.Type)}"
-                    + (MethodOf(definition.Type) is { } method ? $": fill it with {method}." : "."));
+                        + (MethodOf(definition.Type) is { } method ? $": fill it with {method}." : ".")
+                );
             }
         }
 
         if (!isAutocomplete)
         {
-            var missing = definitions.Where(d => d.Required && !options.Any(o => string.Equals(o.Name, d.Name, StringComparison.Ordinal))).ToList();
+            var missing = definitions
+                .Where(d => d.Required && !options.Any(o => string.Equals(o.Name, d.Name, StringComparison.Ordinal)))
+                .ToList();
             if (missing.Count > 0)
             {
-                throw new InvalidOperationException(
-                    $"The {label} requires {FormatOptionNames(missing)}, which the request does not give.");
+                throw new InvalidOperationException($"The {label} requires {FormatOptionNames(missing)}, which the request does not give.");
             }
         }
 
@@ -245,7 +293,8 @@ internal sealed partial class FakeDiscordState
                 if (!definition.Autocomplete)
                 {
                     throw new InvalidOperationException(
-                        $"The option '{option.Name}' of the {label} does not enable autocomplete: Discord sends no autocompletion for it.");
+                        $"The option '{option.Name}' of the {label} does not enable autocomplete: Discord sends no autocompletion for it."
+                    );
                 }
 
                 continue;
@@ -271,7 +320,8 @@ internal sealed partial class FakeDiscordState
             if (!offered)
             {
                 throw new InvalidOperationException(
-                    $"The value {FormatValue(option)} of {where} is not one of its choices: {FormatChoices(definition.Choices)}.");
+                    $"The value {FormatValue(option)} of {where} is not one of its choices: {FormatChoices(definition.Choices)}."
+                );
             }
         }
 
@@ -295,12 +345,16 @@ internal sealed partial class FakeDiscordState
                 var length = option.String?.Length ?? 0;
                 if (definition.MinLength is { } minLength && length < minLength)
                 {
-                    throw new InvalidOperationException($"The value of {where} has {length} characters, fewer than its min_length {minLength}.");
+                    throw new InvalidOperationException(
+                        $"The value of {where} has {length} characters, fewer than its min_length {minLength}."
+                    );
                 }
 
                 if (definition.MaxLength is { } maxLength && length > maxLength)
                 {
-                    throw new InvalidOperationException($"The value of {where} has {length} characters, more than its max_length {maxLength}.");
+                    throw new InvalidOperationException(
+                        $"The value of {where} has {length} characters, more than its max_length {maxLength}."
+                    );
                 }
 
                 break;
@@ -310,24 +364,26 @@ internal sealed partial class FakeDiscordState
                 if (!definition.ChannelTypes.Items.Contains((int)chosen.Kind))
                 {
                     throw new InvalidOperationException(
-                        $"The channel {option.Id} of {where} is of type {(int)chosen.Kind} ({chosen.Kind}), not one of its channel_types [{string.Join(", ", definition.ChannelTypes)}].");
+                        $"The channel {option.Id} of {where} is of type {(int)chosen.Kind} ({chosen.Kind}), not one of its channel_types [{string.Join(", ", definition.ChannelTypes)}]."
+                    );
                 }
 
                 break;
         }
     }
 
-    private static string CommandLabel(int type, string name) => type switch
-    {
-        CommandType.ChatInput => $"slash command '/{name}'",
-        CommandType.User => $"user command '{name}'",
-        CommandType.Message => $"message command '{name}'",
-        CommandType.PrimaryEntryPoint => $"entry point command '{name}'",
-        _ => $"command '{name}' of type {type}",
-    };
+    private static string CommandLabel(int type, string name) =>
+        type switch
+        {
+            CommandType.ChatInput => $"slash command '/{name}'",
+            CommandType.User => $"user command '{name}'",
+            CommandType.Message => $"message command '{name}'",
+            CommandType.PrimaryEntryPoint => $"entry point command '{name}'",
+            _ => $"command '{name}' of type {type}",
+        };
 
-    private static string InvocationLabel(string label, string? groupName, string? subcommandName)
-        => subcommandName is null ? label : $"{label} ({string.Join(' ', new[] { groupName, subcommandName }.OfType<string>())})";
+    private static string InvocationLabel(string label, string? groupName, string? subcommandName) =>
+        subcommandName is null ? label : $"{label} ({string.Join(' ', new[] { groupName, subcommandName }.OfType<string>())})";
 
     private static string FormatContexts(CommandDefinition definition) => $"[{string.Join(", ", definition.Contexts)}]";
 
@@ -342,14 +398,16 @@ internal sealed partial class FakeDiscordState
                 continue;
             }
 
-            paths.AddRange(branch.Options.Where(o => o.Type == CommandOptionType.SubCommand).Select(o => $"'{commandName} {branch.Name} {o.Name}'"));
+            paths.AddRange(
+                branch.Options.Where(o => o.Type == CommandOptionType.SubCommand).Select(o => $"'{commandName} {branch.Name} {o.Name}'")
+            );
         }
 
         return string.Join(", ", paths);
     }
 
-    private static string FormatOptionNames(IEnumerable<CommandOptionValue> definitions)
-        => string.Join(", ", definitions.Select(d => $"'{d.Name}' ({OptionTypeName(d.Type)}{(d.Required ? ", required" : string.Empty)})"));
+    private static string FormatOptionNames(IEnumerable<CommandOptionValue> definitions) =>
+        string.Join(", ", definitions.Select(d => $"'{d.Name}' ({OptionTypeName(d.Type)}{(d.Required ? ", required" : string.Empty)})"));
 
     private static string FormatChoices(EquatableArray<CommandChoiceValue> choices)
     {
@@ -361,47 +419,54 @@ internal sealed partial class FakeDiscordState
                 builder.Append(", ");
             }
 
-            builder.Append(choice.Text is { } text ? $"\"{text}\"" : choice.Number?.ToString()).Append(" (").Append(choice.Name).Append(')');
+            builder
+                .Append(choice.Text is { } text ? $"\"{text}\"" : choice.Number?.ToString())
+                .Append(" (")
+                .Append(choice.Name)
+                .Append(')');
         }
 
         return builder.ToString();
     }
 
-    private static string FormatValue(InteractionOptionInput option) => option.Type switch
-    {
-        CommandOptionType.String => $"\"{option.String}\"",
-        CommandOptionType.Integer => option.Integer.ToString(CultureInfo.InvariantCulture),
-        CommandOptionType.Number => option.Number.ToString("R", CultureInfo.InvariantCulture),
-        _ => option.Id.ToString(CultureInfo.InvariantCulture),
-    };
+    private static string FormatValue(InteractionOptionInput option) =>
+        option.Type switch
+        {
+            CommandOptionType.String => $"\"{option.String}\"",
+            CommandOptionType.Integer => option.Integer.ToString(CultureInfo.InvariantCulture),
+            CommandOptionType.Number => option.Number.ToString("R", CultureInfo.InvariantCulture),
+            _ => option.Id.ToString(CultureInfo.InvariantCulture),
+        };
 
-    private static string OptionTypeName(int type) => type switch
-    {
-        CommandOptionType.SubCommand => "a SUB_COMMAND",
-        CommandOptionType.SubCommandGroup => "a SUB_COMMAND_GROUP",
-        CommandOptionType.String => "a STRING",
-        CommandOptionType.Integer => "an INTEGER",
-        CommandOptionType.Boolean => "a BOOLEAN",
-        CommandOptionType.User => "a USER",
-        CommandOptionType.Channel => "a CHANNEL",
-        CommandOptionType.Role => "a ROLE",
-        CommandOptionType.Mentionable => "a MENTIONABLE",
-        CommandOptionType.Number => "a NUMBER",
-        CommandOptionType.Attachment => "an ATTACHMENT",
-        _ => $"an option of type {type}",
-    };
+    private static string OptionTypeName(int type) =>
+        type switch
+        {
+            CommandOptionType.SubCommand => "a SUB_COMMAND",
+            CommandOptionType.SubCommandGroup => "a SUB_COMMAND_GROUP",
+            CommandOptionType.String => "a STRING",
+            CommandOptionType.Integer => "an INTEGER",
+            CommandOptionType.Boolean => "a BOOLEAN",
+            CommandOptionType.User => "a USER",
+            CommandOptionType.Channel => "a CHANNEL",
+            CommandOptionType.Role => "a ROLE",
+            CommandOptionType.Mentionable => "a MENTIONABLE",
+            CommandOptionType.Number => "a NUMBER",
+            CommandOptionType.Attachment => "an ATTACHMENT",
+            _ => $"an option of type {type}",
+        };
 
-    private static string? MethodOf(int type) => type switch
-    {
-        CommandOptionType.String => "WithString",
-        CommandOptionType.Integer => "WithInteger",
-        CommandOptionType.Boolean => "WithBoolean",
-        CommandOptionType.User => "WithUser",
-        CommandOptionType.Channel => "WithChannel",
-        CommandOptionType.Role => "WithRole",
-        CommandOptionType.Mentionable => "WithMentionable",
-        CommandOptionType.Number => "WithNumber",
-        CommandOptionType.Attachment => "WithAttachment",
-        _ => null,
-    };
+    private static string? MethodOf(int type) =>
+        type switch
+        {
+            CommandOptionType.String => "WithString",
+            CommandOptionType.Integer => "WithInteger",
+            CommandOptionType.Boolean => "WithBoolean",
+            CommandOptionType.User => "WithUser",
+            CommandOptionType.Channel => "WithChannel",
+            CommandOptionType.Role => "WithRole",
+            CommandOptionType.Mentionable => "WithMentionable",
+            CommandOptionType.Number => "WithNumber",
+            CommandOptionType.Attachment => "WithAttachment",
+            _ => null,
+        };
 }

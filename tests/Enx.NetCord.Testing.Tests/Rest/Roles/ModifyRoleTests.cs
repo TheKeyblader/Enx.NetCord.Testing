@@ -40,9 +40,13 @@ public sealed class ModifyRoleTests
                 o.Icon = Image(9, 9);
                 o.UnicodeIcon = "👑";
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
-        Assert.Equal(("Admins", Permissions.ManageGuild, true, true, "👑"), (updated.Name, updated.Permissions, updated.Hoist, updated.Mentionable, updated.UnicodeEmoji));
+        Assert.Equal(
+            ("Admins", Permissions.ManageGuild, true, true, "👑"),
+            (updated.Name, updated.Permissions, updated.Hoist, updated.Mentionable, updated.UnicodeEmoji)
+        );
         Assert.Equal(0xABCDEF, updated.Colors.PrimaryColor.RawValue);
         Assert.NotNull(updated.IconHash);
         var read = await rest.GetGuildRoleAsync(guild.Id, moderators, cancellationToken: Ct);
@@ -61,7 +65,17 @@ public sealed class ModifyRoleTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var updated = await rest.ModifyGuildRoleAsync(guild.Id, moderators, o => { o.Name = "Moderators"; o.Hoist = false; o.Permissions = default; }, cancellationToken: Ct);
+        var updated = await rest.ModifyGuildRoleAsync(
+            guild.Id,
+            moderators,
+            o =>
+            {
+                o.Name = "Moderators";
+                o.Hoist = false;
+                o.Permissions = default;
+            },
+            cancellationToken: Ct
+        );
 
         Assert.Equal("Moderators", updated.Name);
         Assert.Empty(Drain(subscription));
@@ -76,12 +90,23 @@ public sealed class ModifyRoleTests
         using var rest = discord.CreateRestClient();
         var role = await rest.CreateGuildRoleAsync(
             guild.Id,
-            new RoleProperties { Name = "Keep", Permissions = Permissions.ManageMessages, Hoist = true, Mentionable = true, UnicodeIcon = "🔥" },
-            cancellationToken: Ct);
+            new RoleProperties
+            {
+                Name = "Keep",
+                Permissions = Permissions.ManageMessages,
+                Hoist = true,
+                Mentionable = true,
+                UnicodeIcon = "🔥",
+            },
+            cancellationToken: Ct
+        );
 
         var updated = await rest.ModifyGuildRoleAsync(guild.Id, role.Id, o => o.Name = "Renamed", cancellationToken: Ct);
 
-        Assert.Equal(("Renamed", Permissions.ManageMessages, true, true, "🔥"), (updated.Name, updated.Permissions, updated.Hoist, updated.Mentionable, updated.UnicodeEmoji));
+        Assert.Equal(
+            ("Renamed", Permissions.ManageMessages, true, true, "🔥"),
+            (updated.Name, updated.Permissions, updated.Hoist, updated.Mentionable, updated.UnicodeEmoji)
+        );
     }
 
     [Fact]
@@ -93,20 +118,35 @@ public sealed class ModifyRoleTests
         using var rest = discord.CreateRestClient();
         var role = await rest.CreateGuildRoleAsync(
             guild.Id,
-            new RoleProperties { Name = "Keep", Permissions = Permissions.ManageMessages, Hoist = true, Icon = Image(1), UnicodeIcon = "🔥" },
-            cancellationToken: Ct);
+            new RoleProperties
+            {
+                Name = "Keep",
+                Permissions = Permissions.ManageMessages,
+                Hoist = true,
+                Icon = Image(1),
+                UnicodeIcon = "🔥",
+            },
+            cancellationToken: Ct
+        );
 
         using var json = await ReadJsonAsync(
             rest.SendRequestAsync(
                 HttpMethod.Patch,
-                Json("""{"name":null,"permissions":null,"color":null,"colors":null,"hoist":null,"mentionable":null,"icon":null,"unicode_emoji":null}"""),
+                Json(
+                    """{"name":null,"permissions":null,"color":null,"colors":null,"hoist":null,"mentionable":null,"icon":null,"unicode_emoji":null}"""
+                ),
                 $"/guilds/{guild.Id}/roles/{role.Id}",
-                cancellationToken: Ct),
-            Ct);
+                cancellationToken: Ct
+            ),
+            Ct
+        );
 
         var root = json.RootElement;
         Assert.Equal(("Keep", true), (root.GetProperty("name").GetString(), root.GetProperty("hoist").GetBoolean()));
-        Assert.Equal(((ulong)Permissions.ManageMessages).ToString(System.Globalization.CultureInfo.InvariantCulture), root.GetProperty("permissions").GetString());
+        Assert.Equal(
+            ((ulong)Permissions.ManageMessages).ToString(System.Globalization.CultureInfo.InvariantCulture),
+            root.GetProperty("permissions").GetString()
+        );
         Assert.Equal(JsonValueKind.Null, root.GetProperty("icon").ValueKind);
         Assert.Equal(JsonValueKind.Null, root.GetProperty("unicode_emoji").ValueKind);
     }
@@ -136,13 +176,23 @@ public sealed class ModifyRoleTests
         var role = await rest.CreateGuildRoleAsync(
             guild.Id,
             new RoleProperties { Colors = new RoleColorsProperties(new Color(1)) { SecondaryColor = new Color(2) } },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         using var json = await ReadJsonAsync(
-            rest.SendRequestAsync(HttpMethod.Patch, Json("""{"color":99}"""), $"/guilds/{guild.Id}/roles/{role.Id}", cancellationToken: Ct), Ct);
+            rest.SendRequestAsync(HttpMethod.Patch, Json("""{"color":99}"""), $"/guilds/{guild.Id}/roles/{role.Id}", cancellationToken: Ct),
+            Ct
+        );
 
         var colors = json.RootElement.GetProperty("colors");
-        Assert.Equal((99, 99, 2), (json.RootElement.GetProperty("color").GetInt32(), colors.GetProperty("primary_color").GetInt32(), colors.GetProperty("secondary_color").GetInt32()));
+        Assert.Equal(
+            (99, 99, 2),
+            (
+                json.RootElement.GetProperty("color").GetInt32(),
+                colors.GetProperty("primary_color").GetInt32(),
+                colors.GetProperty("secondary_color").GetInt32()
+            )
+        );
     }
 
     [Fact]
@@ -153,7 +203,12 @@ public sealed class ModifyRoleTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var updated = await rest.ModifyGuildRoleAsync(guild.Id, guild.Id, o => o.Permissions = Permissions.ViewChannel, cancellationToken: Ct);
+        var updated = await rest.ModifyGuildRoleAsync(
+            guild.Id,
+            guild.Id,
+            o => o.Permissions = Permissions.ViewChannel,
+            cancellationToken: Ct
+        );
 
         Assert.Equal((guild.Id, Permissions.ViewChannel), (updated.Id, updated.Permissions));
         Assert.Equal(Permissions.ViewChannel, (await rest.GetGuildRoleAsync(guild.Id, guild.Id, cancellationToken: Ct)).Permissions);
@@ -175,10 +230,18 @@ public sealed class ModifyRoleTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var unknownRole = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildRoleAsync(guild.Id, 424242, o => o.Name = "x", cancellationToken: Ct));
-        var roleOfAnotherGuild = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildRoleAsync(guild.Id, foreign, o => o.Name = "x", cancellationToken: Ct));
-        var unknownGuild = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildRoleAsync(424242, foreign, o => o.Name = "x", cancellationToken: Ct));
-        var denied = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildRoleAsync(elsewhere.Id, hidden, o => o.Name = "x", cancellationToken: Ct));
+        var unknownRole = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildRoleAsync(guild.Id, 424242, o => o.Name = "x", cancellationToken: Ct)
+        );
+        var roleOfAnotherGuild = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildRoleAsync(guild.Id, foreign, o => o.Name = "x", cancellationToken: Ct)
+        );
+        var unknownGuild = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildRoleAsync(424242, foreign, o => o.Name = "x", cancellationToken: Ct)
+        );
+        var denied = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildRoleAsync(elsewhere.Id, hidden, o => o.Name = "x", cancellationToken: Ct)
+        );
 
         AssertError(unknownRole, HttpStatusCode.NotFound, 10011);
         AssertError(roleOfAnotherGuild, HttpStatusCode.NotFound, 10011);
@@ -207,8 +270,9 @@ public sealed class ModifyRoleTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json(body), $"/guilds/{guild.Id}/roles/{moderators}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json(body), $"/guilds/{guild.Id}/roles/{moderators}", cancellationToken: Ct)
+        );
 
         Assert.Equal(code, Assert.Single(FieldErrors(exception, field)).Code);
         Assert.Equal("Moderators", discord.State.FindRole(moderators)!.Name);
@@ -223,8 +287,9 @@ public sealed class ModifyRoleTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json("{}"), $"/guilds/{"abc"}/roles/{"def"}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json("{}"), $"/guilds/{"abc"}/roles/{"def"}", cancellationToken: Ct)
+        );
 
         Assert.Single(FieldErrors(exception, "guild_id"));
         Assert.Single(FieldErrors(exception, "role_id"));

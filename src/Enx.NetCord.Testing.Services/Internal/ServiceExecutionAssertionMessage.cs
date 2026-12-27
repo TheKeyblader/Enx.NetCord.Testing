@@ -19,13 +19,14 @@ internal static class ServiceExecutionAssertionMessage
     /// <summary>Finds the exception a fail result carries without being an <see cref="IExceptionResult"/>: the one of a type reader.</summary>
     /// <param name="execution">The execution result.</param>
     /// <returns>The carried exception, or <see langword="null"/>.</returns>
-    internal static Exception? CarriedException(IExecutionResult execution) => execution switch
-    {
-        SlashCommandTypeReaderExceptionResult slash => slash.Exception,
-        ComponentInteractionTypeReaderExceptionResult component => component.Exception,
-        CommandTypeReaderExceptionResult text => text.Exception,
-        _ => null,
-    };
+    internal static Exception? CarriedException(IExecutionResult execution) =>
+        execution switch
+        {
+            SlashCommandTypeReaderExceptionResult slash => slash.Exception,
+            ComponentInteractionTypeReaderExceptionResult component => component.Exception,
+            CommandTypeReaderExceptionResult text => text.Exception,
+            _ => null,
+        };
 
     /// <summary>Builds the message: the sentence, the execution block with the interaction if any, then the note if any.</summary>
     /// <param name="verdict">The judged result.</param>
@@ -60,7 +61,9 @@ internal static class ServiceExecutionAssertionMessage
 
         if (exceptionResultNote)
         {
-            builder.Append("\n\nThe harness rethrows the exception of an IExceptionResult from ").Append(verdict.RethrownBy)
+            builder
+                .Append("\n\nThe harness rethrows the exception of an IExceptionResult from ")
+                .Append(verdict.RethrownBy)
                 .Append(", so Execution never holds one: assert that exception with the test library.");
         }
 
@@ -88,9 +91,13 @@ internal static class ServiceExecutionAssertionMessage
         if (interaction.Callback is { } callback)
         {
             var type = callback.Type;
-            builder.Append("initial response ").Append(Enum.IsDefined(type)
-                ? string.Create(CultureInfo.InvariantCulture, $"{type} ({(int)type})")
-                : ((int)type).ToString(CultureInfo.InvariantCulture));
+            builder
+                .Append("initial response ")
+                .Append(
+                    Enum.IsDefined(type)
+                        ? string.Create(CultureInfo.InvariantCulture, $"{type} ({(int)type})")
+                        : ((int)type).ToString(CultureInfo.InvariantCulture)
+                );
         }
         else
         {
@@ -100,7 +107,9 @@ internal static class ServiceExecutionAssertionMessage
         var rejected = interaction.RejectedCallbacks.Count;
         if (rejected > 0)
         {
-            builder.Append(rejected == 1 ? ", 1 rejected callback" : string.Create(CultureInfo.InvariantCulture, $", {rejected} rejected callbacks"));
+            builder.Append(
+                rejected == 1 ? ", 1 rejected callback" : string.Create(CultureInfo.InvariantCulture, $", {rejected} rejected callbacks")
+            );
         }
 
         return builder.ToString();

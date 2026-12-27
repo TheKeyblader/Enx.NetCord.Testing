@@ -17,14 +17,14 @@ internal sealed record CostSummary(
     int Identify,
     int Gestures,
     IReadOnlyList<string> ApplicationEffects,
-    IReadOnlyList<Cost> Declared)
+    IReadOnlyList<Cost> Declared
+)
 {
     /// <summary>The estimated duration: half a second per request (pacing and latency), plus the waits.</summary>
     public TimeSpan EstimatedDuration => TimeSpan.FromSeconds(Requests * 0.5) + Waits;
 
     /// <summary>True when the confirmation must be the typed scenario identifier (ADR 0015 section 7.7).</summary>
-    public bool RequiresTypedConfirmation =>
-        Declared.Count > 0 || ApplicationEffects.Count > 0 || Waits > TimeSpan.FromMinutes(2);
+    public bool RequiresTypedConfirmation => Declared.Count > 0 || ApplicationEffects.Count > 0 || Waits > TimeSpan.FromMinutes(2);
 
     /// <summary>The cost line of <c>plan</c>, <c>list</c> and the confirmation.</summary>
     public string Describe()
@@ -81,7 +81,10 @@ internal static class CostAnalyzer
 
             waits += step.Exchange is { } exchange
                 ? exchange.Actions.OfType<RawAction.Collect>().Aggregate(TimeSpan.Zero, (sum, c) => sum + c.Duration)
-                    + exchange.Actions.OfType<RawAction.Expect>().Where(e => e.Expectation.Kind == FrameKind.Quiet).Aggregate(TimeSpan.Zero, (sum, e) => sum + e.Expectation.Duration)
+                    + exchange
+                        .Actions.OfType<RawAction.Expect>()
+                        .Where(e => e.Expectation.Kind == FrameKind.Quiet)
+                        .Aggregate(TimeSpan.Zero, (sum, e) => sum + e.Expectation.Duration)
                 : TimeSpan.Zero;
 
             if (step.Cleanup is not null)

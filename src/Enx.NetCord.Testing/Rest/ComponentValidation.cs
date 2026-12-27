@@ -94,10 +94,10 @@ internal static class ComponentValidation
     /// <returns><see cref="ComponentMode.V2"/> with the flag; otherwise <see cref="ComponentMode.Legacy"/> for a new message, and
     /// <see langword="null"/> for an edit: the stored flag, which cannot be removed, decides, phase 1 does not read the state, and the state
     /// judges the top level (<see cref="MessageComponents.CheckTopLevel"/>, <see cref="AddTopLevelRefusal"/>).</returns>
-    internal static ComponentMode? ModeOf(int? flags, bool creating)
-        => flags is { } value && (value & ComponentsV2Flag) != 0
-            ? ComponentMode.V2
-            : creating ? ComponentMode.Legacy : null;
+    internal static ComponentMode? ModeOf(int? flags, bool creating) =>
+        flags is { } value && (value & ComponentsV2Flag) != 0 ? ComponentMode.V2
+        : creating ? ComponentMode.Legacy
+        : null;
 
     /// <summary>
     /// Adds the errors of a top level the state refused (<see cref="MessageComponents.CheckTopLevel"/>): the same ones, at the same paths, as phase 1
@@ -116,7 +116,10 @@ internal static class ComponentValidation
 
         foreach (var index in refusal.NotAllowedIndexes)
         {
-            AddNotAllowedType(errors.Scope($"{name}.{index.ToString(CultureInfo.InvariantCulture)}"), refusal.IsV2 ? V2TopLevel : LegacyTopLevel);
+            AddNotAllowedType(
+                errors.Scope($"{name}.{index.ToString(CultureInfo.InvariantCulture)}"),
+                refusal.IsV2 ? V2TopLevel : LegacyTopLevel
+            );
         }
 
         if (refusal.TextLength > 0)
@@ -142,7 +145,15 @@ internal static class ComponentValidation
     /// <param name="hasStickers">Whether <c>sticker_ids</c> holds at least one ID.</param>
     /// <param name="hasPoll">Whether <c>poll</c> is an object.</param>
     /// <param name="hasSharedTheme">Whether <c>shared_client_theme</c> is an object (only the route of a channel has it).</param>
-    internal static void CheckLegacyFields(FormErrors errors, ComponentMode? mode, bool hasContent, bool hasEmbeds, bool hasStickers, bool hasPoll, bool hasSharedTheme = false)
+    internal static void CheckLegacyFields(
+        FormErrors errors,
+        ComponentMode? mode,
+        bool hasContent,
+        bool hasEmbeds,
+        bool hasStickers,
+        bool hasPoll,
+        bool hasSharedTheme = false
+    )
     {
         ArgumentNullException.ThrowIfNull(errors);
         if (mode != ComponentMode.V2)
@@ -176,11 +187,15 @@ internal static class ComponentValidation
         }
     }
 
-    private static void AddLegacyField(FormErrors errors, string field)
-        => errors.Add(field, "MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2", $"The field \"{field}\" cannot be used in a message with the IS_COMPONENTS_V2 flag.");
+    private static void AddLegacyField(FormErrors errors, string field) =>
+        errors.Add(
+            field,
+            "MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2",
+            $"The field \"{field}\" cannot be used in a message with the IS_COMPONENTS_V2 flag."
+        );
 
-    private static void AddNotAllowedType(FormErrors scope, int[] allowed)
-        => scope.Add("type", "UNION_TYPE_CHOICES", $"Value of field \"type\" must be one of {FormValidation.FormatChoices(allowed)}.");
+    private static void AddNotAllowedType(FormErrors scope, int[] allowed) =>
+        scope.Add("type", "UNION_TYPE_CHOICES", $"Value of field \"type\" must be one of {FormValidation.FormatChoices(allowed)}.");
 
     /// <summary>
     /// Reads the <c>components</c> property of a message body: it must be an array of at most 40 items (<c>BASE_TYPE_BAD_TYPE</c>,
@@ -197,7 +212,13 @@ internal static class ComponentValidation
     /// <param name="errors">The collector.</param>
     /// <param name="array">The array as sent when it is one; it belongs to the caller's document.</param>
     /// <returns>The normalized components, or <see langword="null"/> when the property is absent, <c>null</c> or not an array (an error was then added).</returns>
-    internal static JsonElement? ReadMessageComponents(JsonElement root, string name, ComponentMode? mode, FormErrors errors, out JsonElement array)
+    internal static JsonElement? ReadMessageComponents(
+        JsonElement root,
+        string name,
+        ComponentMode? mode,
+        FormErrors errors,
+        out JsonElement array
+    )
     {
         ArgumentNullException.ThrowIfNull(errors);
         if (!FormValidation.TryReadArray(root, name, errors, out array))
@@ -222,7 +243,13 @@ internal static class ComponentValidation
         {
             // Without a mode the type of a top-level component is the state's to judge, with the list of the message's real mode: a type
             // that no mode allows there is left unread here rather than refused with the list of the wrong one.
-            Read(item, errors.Scope($"{name}.{index.ToString(CultureInfo.InvariantCulture)}"), state.TopLevel, state, reportDisallowedType: mode is not null);
+            Read(
+                item,
+                errors.Scope($"{name}.{index.ToString(CultureInfo.InvariantCulture)}"),
+                state.TopLevel,
+                state,
+                reportDisallowedType: mode is not null
+            );
             index++;
         }
 
@@ -481,7 +508,11 @@ internal static class ComponentValidation
             var optionCount = ReadOptions(select, scope, out var defaultCount);
             if (max is { } most && optionCount is { } available && most > available)
             {
-                scope.Add("max_values", "SELECT_COMPONENT_MAX_VALUES_EXCEEDS_OPTIONS", "max_values cannot be greater than the number of options");
+                scope.Add(
+                    "max_values",
+                    "SELECT_COMPONENT_MAX_VALUES_EXCEEDS_OPTIONS",
+                    "max_values cannot be greater than the number of options"
+                );
             }
 
             // The options shown as selected cannot outnumber what the menu lets a user choose; max_values defaults to 1, and a bound that was
@@ -489,15 +520,21 @@ internal static class ComponentValidation
             var ceiling = max ?? (Has(select, "max_values") ? null : 1);
             if (ceiling is { } allowed && defaultCount > allowed)
             {
-                scope.Add("options", "SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE", "Number of default options cannot be greater than max_values");
+                scope.Add(
+                    "options",
+                    "SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE",
+                    "Number of default options cannot be greater than max_values"
+                );
             }
 
             return;
         }
 
-        if (FormValidation.TryReadArray(select, "default_values", scope, out var defaults)
+        if (
+            FormValidation.TryReadArray(select, "default_values", scope, out var defaults)
             && FormValidation.CheckMaxCount(defaults.GetArrayLength(), "default_values", MaxSelectValues, scope)
-            && defaults.GetArrayLength() > 0)
+            && defaults.GetArrayLength() > 0
+        )
         {
             // "Number of default values must be in the range defined by min_values and max_values" (reference.mdx); both default to 1. A bound
             // that was refused above is not judged again.
@@ -506,7 +543,11 @@ internal static class ComponentValidation
             var highest = max ?? (Has(select, "max_values") ? null : 1);
             if ((lowest is { } floor && count < floor) || (highest is { } ceiling && count > ceiling))
             {
-                scope.Add("default_values", "SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE", "Number of default values must be in the range defined by min_values and max_values");
+                scope.Add(
+                    "default_values",
+                    "SELECT_COMPONENT_DEFAULT_VALUES_OUT_OF_RANGE",
+                    "Number of default values must be in the range defined by min_values and max_values"
+                );
             }
         }
 
@@ -532,7 +573,12 @@ internal static class ComponentValidation
         var index = 0;
         foreach (var item in array.EnumerateArray())
         {
-            var value = FormValidation.ReadEnumerationValue(item, $"channel_types.{index.ToString(CultureInfo.InvariantCulture)}", FormValidation.ChannelTypeEnumeration, scope);
+            var value = FormValidation.ReadEnumerationValue(
+                item,
+                $"channel_types.{index.ToString(CultureInfo.InvariantCulture)}",
+                FormValidation.ChannelTypeEnumeration,
+                scope
+            );
             index++;
             if (value is not { } known)
             {
@@ -718,7 +764,10 @@ internal static class ComponentValidation
             return;
         }
 
-        if (FormValidation.ReadOptionalString(media, "url", mediaScope) is not { } url || !FormValidation.CheckMaxLength(url, "url", MaxMediaUrlLength, mediaScope))
+        if (
+            FormValidation.ReadOptionalString(media, "url", mediaScope) is not { } url
+            || !FormValidation.CheckMaxLength(url, "url", MaxMediaUrlLength, mediaScope)
+        )
         {
             return;
         }
@@ -726,9 +775,15 @@ internal static class ComponentValidation
         if (attachmentOnly && !url.StartsWith("attachment://", StringComparison.Ordinal))
         {
             // reference.mdx: the file component "only supports attachment references using the attachment://<filename> syntax" (hypothesis code, UR-098).
-            mediaScope.Add("url", "FILE_COMPONENT_ATTACHMENT_REFERENCE_REQUIRED", "The file component only supports attachment://<filename> references");
+            mediaScope.Add(
+                "url",
+                "FILE_COMPONENT_ATTACHMENT_REFERENCE_REQUIRED",
+                "The file component only supports attachment://<filename> references"
+            );
         }
-        else if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !url.StartsWith(uri.Scheme + ":", StringComparison.OrdinalIgnoreCase))
+        else if (
+            !Uri.TryCreate(url, UriKind.Absolute, out var uri) || !url.StartsWith(uri.Scheme + ":", StringComparison.OrdinalIgnoreCase)
+        )
         {
             mediaScope.Add("url", "URL_TYPE_INVALID_URL", "Not a well formed URL.");
         }
@@ -768,7 +823,11 @@ internal static class ComponentValidation
         var count = array.GetArrayLength();
         if (count < min || count > max)
         {
-            scope.Add(name, "BASE_TYPE_BAD_LENGTH", $"Must be between {min.ToString(CultureInfo.InvariantCulture)} and {max.ToString(CultureInfo.InvariantCulture)} in length.");
+            scope.Add(
+                name,
+                "BASE_TYPE_BAD_LENGTH",
+                $"Must be between {min.ToString(CultureInfo.InvariantCulture)} and {max.ToString(CultureInfo.InvariantCulture)} in length."
+            );
             return false;
         }
 
@@ -834,7 +893,11 @@ internal static class ComponentValidation
         }
         else if (uri.Scheme is not ("http" or "https" or "discord"))
         {
-            scope.Add("url", "BUTTON_COMPONENT_INVALID_URL", $"Scheme \"{uri.Scheme}\" is not supported. Scheme must be one of ('http', 'https', 'discord').");
+            scope.Add(
+                "url",
+                "BUTTON_COMPONENT_INVALID_URL",
+                $"Scheme \"{uri.Scheme}\" is not supported. Scheme must be one of ('http', 'https', 'discord')."
+            );
         }
     }
 
@@ -862,6 +925,6 @@ internal static class ComponentValidation
     }
 
     // Whether a property is present and not null.
-    private static bool Has(JsonElement parent, string name)
-        => parent.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null;
+    private static bool Has(JsonElement parent, string name) =>
+        parent.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null;
 }

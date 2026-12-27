@@ -22,7 +22,9 @@ public sealed class InteractionCallbackStateTests
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
-        var result = await discord.Interactions.SlashCommand("ping", alice, general.Id).ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct);
+        var result = await discord
+            .Interactions.SlashCommand("ping", alice, general.Id)
+            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct);
         return (discord, discord.State.FindInteraction(result.InteractionId)!);
     }
 
@@ -30,15 +32,30 @@ public sealed class InteractionCallbackStateTests
     {
         Assert.True(
             InteractionCallbackValidators.TryRead(
-                new RestRequestBody(Encoding.UTF8.GetBytes(json), "application/json"), interactionId, token, InteractionCallbackEntry.Rest, out var input, out var error),
-            error?.Message);
+                new RestRequestBody(Encoding.UTF8.GetBytes(json), "application/json"),
+                interactionId,
+                token,
+                InteractionCallbackEntry.Rest,
+                out var input,
+                out var error
+            ),
+            error?.Message
+        );
         return input;
     }
 
     private static DiscordError Refused(string json)
     {
-        Assert.False(InteractionCallbackValidators.TryRead(
-            new RestRequestBody(Encoding.UTF8.GetBytes(json), "application/json"), 1, "t", InteractionCallbackEntry.Rest, out _, out var error));
+        Assert.False(
+            InteractionCallbackValidators.TryRead(
+                new RestRequestBody(Encoding.UTF8.GetBytes(json), "application/json"),
+                1,
+                "t",
+                InteractionCallbackEntry.Rest,
+                out _,
+                out var error
+            )
+        );
         return error;
     }
 
@@ -70,7 +87,9 @@ public sealed class InteractionCallbackStateTests
         var (discord, interaction) = await CreateInteractionAsync();
         await using var _ = discord;
 
-        var unknown = discord.State.RespondToInteraction(Read("""{"type":4,"data":{"content":"x"}}""", interaction.Id + 1, interaction.Token));
+        var unknown = discord.State.RespondToInteraction(
+            Read("""{"type":4,"data":{"content":"x"}}""", interaction.Id + 1, interaction.Token)
+        );
         var foreign = discord.State.RespondToInteraction(Read("""{"type":4,"data":{"content":"x"}}""", interaction.Id, "not-the-token"));
 
         Assert.Equal(InteractionCallbackRefusal.UnknownInteraction, unknown.Refusal);
@@ -100,14 +119,18 @@ public sealed class InteractionCallbackStateTests
     [InlineData(3, new[] { 4, 5, 6, 7, 9, 12 })]
     [InlineData(4, new[] { 8 })]
     [InlineData(5, new[] { 4, 5, 6, 7, 12 })]
-    public void AllowedCallbackTypes_ByInteractionType_FollowTheDocumentedMatrix(int interactionType, int[] expected)
-        => Assert.Equal(expected, FakeDiscordState.AllowedCallbackTypes(interactionType).AsEnumerable());
+    public void AllowedCallbackTypes_ByInteractionType_FollowTheDocumentedMatrix(int interactionType, int[] expected) =>
+        Assert.Equal(expected, FakeDiscordState.AllowedCallbackTypes(interactionType).AsEnumerable());
 
     [Fact]
     [Parity("callback:8")]
     public void TryRead_AutocompleteChoices_ReadsUpTo25Choices()
     {
-        var input = Read("""{"type":8,"data":{"choices":[{"name":"One","value":"1"},{"name":"Two","value":2,"name_localizations":{"fr":"Deux"}}]}}""", 1, "t");
+        var input = Read(
+            """{"type":8,"data":{"choices":[{"name":"One","value":"1"},{"name":"Two","value":2,"name_localizations":{"fr":"Deux"}}]}}""",
+            1,
+            "t"
+        );
 
         var choices = input.Choices!.Value;
         Assert.Equal(2, choices.Length);
@@ -136,13 +159,11 @@ public sealed class InteractionCallbackStateTests
     [InlineData("""{"type":9,"data":{"custom_id":"m","title":"t","components":[]}}""")]
     [InlineData("""{"type":9}""")]
     [InlineData("""{"type":4,"data":"text"}""")]
-    public void TryRead_MalformedResponse_IsRefusedWith50035(string json)
-        => Assert.Equal(50035, Refused(json).Code);
+    public void TryRead_MalformedResponse_IsRefusedWith50035(string json) => Assert.Equal(50035, Refused(json).Code);
 
     [Fact]
     [Parity("50109")]
-    public void TryRead_InvalidJson_IsRefusedWith50109()
-        => Assert.Equal(50109, Refused("{").Code);
+    public void TryRead_InvalidJson_IsRefusedWith50109() => Assert.Equal(50109, Refused("{").Code);
 
     [Fact]
     public async Task RespondToInteraction_DeferredMessage_IgnoresItsContent()
@@ -150,7 +171,9 @@ public sealed class InteractionCallbackStateTests
         var (discord, interaction) = await CreateInteractionAsync();
         await using var _ = discord;
 
-        var outcome = discord.State.RespondToInteraction(Read("""{"type":5,"data":{"content":"ignored","flags":4}}""", interaction.Id, interaction.Token));
+        var outcome = discord.State.RespondToInteraction(
+            Read("""{"type":5,"data":{"content":"ignored","flags":4}}""", interaction.Id, interaction.Token)
+        );
 
         Assert.Equal(string.Empty, outcome.Message!.Content);
         Assert.Equal(128, outcome.Message.Flags);

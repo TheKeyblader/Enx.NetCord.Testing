@@ -20,6 +20,10 @@ internal static class UserDispatches
     /// </summary>
     /// <param name="updated">The fact.</param>
     /// <returns>The dispatch, without guild (shard 0).</returns>
-    public static GatewayDispatch UpdateOf(UserUpdated updated)
-        => new(UserUpdate, null, JsonSerializer.SerializeToUtf8Bytes(UserWire.ToCurrentUser(updated.User), FakeDiscordJsonContext.Default.CurrentUserResponse));
+    public static GatewayDispatch UpdateOf(UserUpdated updated) =>
+        new(
+            UserUpdate,
+            null,
+            JsonSerializer.SerializeToUtf8Bytes(UserWire.ToCurrentUser(updated.User), FakeDiscordJsonContext.Default.CurrentUserResponse)
+        );
 }

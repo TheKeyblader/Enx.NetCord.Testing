@@ -33,13 +33,14 @@ internal static class InteractionRoutes
             CreateResponse,
             ValidateCreateResponse,
             RecordRefusal,
-            interactionAttacher: AttachToInteraction),
+            interactionAttacher: AttachToInteraction
+        ),
     ];
 
     // Every answered attempt on the route for an interaction of this fake belongs to it (M2-03B; ADR 0007, § 4), keyed by the ID alone as the
     // refusals are: a callback with a wrong token is refused with 10062 and kept in RejectedCallbacks, so it is in Requests too.
-    private static ulong? AttachToInteraction(FakeRestRequest request)
-        => ulong.TryParse(request.RouteParameters["interaction_id"], NumberStyles.None, CultureInfo.InvariantCulture, out var interactionId)
+    private static ulong? AttachToInteraction(FakeRestRequest request) =>
+        ulong.TryParse(request.RouteParameters["interaction_id"], NumberStyles.None, CultureInfo.InvariantCulture, out var interactionId)
             ? request.State.FindCallbackRouteInteraction(interactionId)
             : null;
 
@@ -48,13 +49,26 @@ internal static class InteractionRoutes
     // The type is read with indulgence from the body as sent; an interaction this fake never created keeps nothing.
     private static void RecordRefusal(FakeRestRequest request, HttpStatusCode status, int code, DateTimeOffset at)
     {
-        if (!ulong.TryParse(request.RouteParameters["interaction_id"], NumberStyles.None, CultureInfo.InvariantCulture, out var interactionId))
+        if (
+            !ulong.TryParse(
+                request.RouteParameters["interaction_id"],
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out var interactionId
+            )
+        )
         {
             return;
         }
 
         request.State.RecordInteractionCallbackRefusal(
-            interactionId, InteractionCallbackPeek.PeekType(request.Body), status, code, InteractionCallbackEntry.Rest, at);
+            interactionId,
+            InteractionCallbackPeek.PeekType(request.Body),
+            status,
+            code,
+            InteractionCallbackEntry.Rest,
+            at
+        );
     }
 
     private static RestValidation ValidateCreateResponse(FakeRestRequest request)
@@ -73,7 +87,8 @@ internal static class InteractionRoutes
             request.RouteParameters["interaction_token"],
             InteractionCallbackEntry.Rest,
             out var input,
-            out var error)
+            out var error
+        )
             ? RestValidation.Valid(new InteractionCallbackRequest(input, withResponse))
             : error;
     }
@@ -112,13 +127,16 @@ internal static class InteractionRoutes
         return RestResult.Json(HttpStatusCode.OK, body, FakeDiscordJsonContext.Default.InteractionCallbackResponseBody);
     }
 
-    private static InteractionCallbackResourceResponse? ResourceOf(FakeRestRequest request, int type, InteractionCallbackOutcome outcome)
-        => type switch
+    private static InteractionCallbackResourceResponse? ResourceOf(FakeRestRequest request, int type, InteractionCallbackOutcome outcome) =>
+        type switch
         {
-            InteractionCallbackKind.ChannelMessageWithSource or InteractionCallbackKind.UpdateMessage when outcome.Message is { } message
-                => new InteractionCallbackResourceResponse { Type = type, Message = MessageWire.ToRestResponse(message, request.State) },
-            InteractionCallbackKind.LaunchActivity when outcome.ActivityInstanceId is { } id
-                => new InteractionCallbackResourceResponse { Type = type, ActivityInstance = new ActivityInstanceResponse { Id = id } },
+            InteractionCallbackKind.ChannelMessageWithSource or InteractionCallbackKind.UpdateMessage when outcome.Message is { } message =>
+                new InteractionCallbackResourceResponse { Type = type, Message = MessageWire.ToRestResponse(message, request.State) },
+            InteractionCallbackKind.LaunchActivity when outcome.ActivityInstanceId is { } id => new InteractionCallbackResourceResponse
+            {
+                Type = type,
+                ActivityInstance = new ActivityInstanceResponse { Id = id },
+            },
             _ => null,
         };
 }

@@ -13,8 +13,12 @@ public sealed class SeedPrivateChannelGatewayTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     // GUILDS and every DM intent, so that only the filter explains a silence.
-    private const GatewayIntents Intents = GatewayIntents.Guilds | GatewayIntents.DirectMessages
-        | GatewayIntents.DirectMessageReactions | GatewayIntents.DirectMessageTyping | GatewayIntents.DirectMessagePolls;
+    private const GatewayIntents Intents =
+        GatewayIntents.Guilds
+        | GatewayIntents.DirectMessages
+        | GatewayIntents.DirectMessageReactions
+        | GatewayIntents.DirectMessageTyping
+        | GatewayIntents.DirectMessagePolls;
 
     private static async Task<(GatewayClient Client, ConcurrentQueue<string> Events)> ConnectAsync(FakeDiscord discord)
     {

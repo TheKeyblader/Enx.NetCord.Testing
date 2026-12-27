@@ -35,14 +35,12 @@ internal static class UserValidators
     /// <summary>Validates <c>GET /users/{user_id}</c>: the route parameter must be a snowflake.</summary>
     /// <param name="request">The request.</param>
     /// <returns>The parsed user ID as payload, or <c>50035</c>.</returns>
-    public static RestValidation ValidateUserId(FakeRestRequest request)
-        => FormValidation.ValidateRouteSnowflake(request, "user_id");
+    public static RestValidation ValidateUserId(FakeRestRequest request) => FormValidation.ValidateRouteSnowflake(request, "user_id");
 
     /// <summary>Validates <c>DELETE /users/@me/guilds/{guild_id}</c>: the route parameter must be a snowflake.</summary>
     /// <param name="request">The request.</param>
     /// <returns>The parsed guild ID as payload, or <c>50035</c>.</returns>
-    public static RestValidation ValidateLeaveGuild(FakeRestRequest request)
-        => FormValidation.ValidateRouteSnowflake(request, "guild_id");
+    public static RestValidation ValidateLeaveGuild(FakeRestRequest request) => FormValidation.ValidateRouteSnowflake(request, "guild_id");
 
     /// <summary>
     /// Validates <c>GET /users/@me/guilds</c>: <c>before</c> and <c>after</c> (snowflakes), <c>limit</c> (1-200, default 200),
@@ -158,9 +156,7 @@ internal static class UserValidators
                 }
             }
 
-            return errors.IsEmpty
-                ? RestValidation.Valid(new CreateDmRequest(recipientId))
-                : DiscordError.InvalidFormBody(errors);
+            return errors.IsEmpty ? RestValidation.Valid(new CreateDmRequest(recipientId)) : DiscordError.InvalidFormBody(errors);
         }
     }
 

@@ -36,30 +36,38 @@ internal sealed class RunState(ProbeConfiguration configuration, string runId)
     public void Define(SecretRef secret, string value) => _secrets[secret] = value;
 
     /// <summary>The ID of a reference, or <see langword="null"/> when it has none.</summary>
-    public string? TryResolve(Ref reference) => reference.Kind switch
-    {
-        RefKind.Unknown => TargetPolicy.Sentinel,
-        RefKind.Bot => BotId,
-        RefKind.Temporary or RefKind.Captured => _ids.GetValueOrDefault(reference),
-        RefKind.ShardGuild => GuildOnShard(reference),
-        _ => reference.ConfigurationKey is { } key ? configuration.Get(key) : null,
-    };
+    public string? TryResolve(Ref reference) =>
+        reference.Kind switch
+        {
+            RefKind.Unknown => TargetPolicy.Sentinel,
+            RefKind.Bot => BotId,
+            RefKind.Temporary or RefKind.Captured => _ids.GetValueOrDefault(reference),
+            RefKind.ShardGuild => GuildOnShard(reference),
+            _ => reference.ConfigurationKey is { } key ? configuration.Get(key) : null,
+        };
 
     /// <summary>The first whitelisted guild the bot is in whose shard (<c>(id &gt;&gt; 22) % count</c>) is the one asked for.</summary>
     private string? GuildOnShard(Ref reference) =>
-        configuration.WhitelistedGuilds
-            .Where(id => MemberGuilds is null || MemberGuilds.Contains(id))
-            .FirstOrDefault(id => ulong.TryParse(id, out var value) && (int)((value >> 22) % (ulong)reference.ShardCount) == reference.Shard);
+        configuration
+            .WhitelistedGuilds.Where(id => MemberGuilds is null || MemberGuilds.Contains(id))
+            .FirstOrDefault(id =>
+                ulong.TryParse(id, out var value) && (int)((value >> 22) % (ulong)reference.ShardCount) == reference.Shard
+            );
 
     /// <summary>The ID of a reference; throws <see cref="UnresolvedException"/> when it has none.</summary>
     public string Resolve(Ref reference) =>
-        TryResolve(reference) ?? throw new UnresolvedException(reference.Kind switch
-        {
-            RefKind.Captured or RefKind.Temporary => $"{reference.Label} has no value: the step or setup that defines it failed or was not selected",
-            RefKind.Bot => "the bot user ID is not known",
-            RefKind.ShardGuild => $"no configured guild the bot is in maps to shard {reference.Shard} of {reference.ShardCount} (add a guild under Guilds:*)",
-            _ => $"{reference.Label} is not configured ({reference.ConfigurationKey})",
-        });
+        TryResolve(reference)
+        ?? throw new UnresolvedException(
+            reference.Kind switch
+            {
+                RefKind.Captured or RefKind.Temporary =>
+                    $"{reference.Label} has no value: the step or setup that defines it failed or was not selected",
+                RefKind.Bot => "the bot user ID is not known",
+                RefKind.ShardGuild =>
+                    $"no configured guild the bot is in maps to shard {reference.Shard} of {reference.ShardCount} (add a guild under Guilds:*)",
+                _ => $"{reference.Label} is not configured ({reference.ConfigurationKey})",
+            }
+        );
 
     /// <summary>
     /// The value of a secret. An altered token is derived here and registered for masking under its own alias before
@@ -114,7 +122,8 @@ internal static class RequestFactory
         RunState state,
         Redactor redactor,
         RestExpectation? expectation,
-        bool isCleanup = false)
+        bool isCleanup = false
+    )
     {
         var path = new StringBuilder();
         foreach (var part in spec.Route.Parts)
@@ -139,7 +148,13 @@ internal static class RequestFactory
             var text = json.Render(reference => state.Resolve(reference)).Replace("<run>", state.RunId, StringComparison.Ordinal);
             var node = JsonNode.Parse(text);
             node = RequestDefaults.WithAllowedMentions(spec.Method, spec.Route.Template, node, spec.KeepAllowedMentions);
-            body = node?.ToJsonString(new JsonSerializerOptions { WriteIndented = false, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+            body = node?.ToJsonString(
+                new JsonSerializerOptions
+                {
+                    WriteIndented = false,
+                    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+                }
+            );
         }
 
         IReadOnlyList<KeyValuePair<string, string>> query = spec.RefQuery is { Count: > 0 } refs
@@ -157,6 +172,7 @@ internal static class RequestFactory
             step,
             expectation?.Status == 429,
             expectation is null ? null : expectation.AllStatuses().ToHashSet(),
-            isCleanup);
+            isCleanup
+        );
     }
 }

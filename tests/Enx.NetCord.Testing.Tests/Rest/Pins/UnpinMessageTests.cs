@@ -59,7 +59,10 @@ public sealed class UnpinMessageTests
 
         var pins = Assert.Single(Drain(subscription).OfType<ChannelPinsUpdated>());
         Assert.Equal(Now, pins.LastPinTimestamp);
-        Assert.Equal([older], (await rest.GetChannelPinsAsync(general.Id, cancellationToken: Ct).ToListAsync(Ct)).Select(pin => pin.Message.Id));
+        Assert.Equal(
+            [older],
+            (await rest.GetChannelPinsAsync(general.Id, cancellationToken: Ct).ToListAsync(Ct)).Select(pin => pin.Message.Id)
+        );
     }
 
     [Theory]
@@ -139,7 +142,8 @@ public sealed class UnpinMessageTests
         var pins = Assert.IsType<ChannelPinsUpdated>(changes[1]);
         Assert.Equal(
             (guild.Id, general.Id, anotherMessageIsPinned ? Now : (DateTimeOffset?)null),
-            (pins.GuildId, pins.ChannelId, pins.LastPinTimestamp));
+            (pins.GuildId, pins.ChannelId, pins.LastPinTimestamp)
+        );
         Assert.Equal(pins.LastPinTimestamp, discord.State.FindChannel(general.Id)?.LastPinTimestamp);
         Assert.Equal(HttpStatusCode.NoContent, discord.Recorded.Requests.Single().StatusCode);
     }
@@ -155,7 +159,9 @@ public sealed class UnpinMessageTests
         using var rest = discord.CreateRestClient();
 
         var unknownChannel = await Assert.ThrowsAsync<RestException>(() => rest.UnpinMessageAsync(123456789, 1, cancellationToken: Ct));
-        var unknownMessage = await Assert.ThrowsAsync<RestException>(() => rest.UnpinMessageAsync(general.Id, 424242, cancellationToken: Ct));
+        var unknownMessage = await Assert.ThrowsAsync<RestException>(() =>
+            rest.UnpinMessageAsync(general.Id, 424242, cancellationToken: Ct)
+        );
         var forbidden = await Assert.ThrowsAsync<RestException>(() => rest.UnpinMessageAsync(secret.Id, hidden, cancellationToken: Ct));
 
         AssertError(unknownChannel, HttpStatusCode.NotFound, 10003);
@@ -173,7 +179,11 @@ public sealed class UnpinMessageTests
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Delete, $"/channels/{"abc"}/messages/pins/{"def"}", cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Delete,
+                $"/channels/{"abc"}/messages/pins/{"def"}",
+                cancellationToken: Ct
+            );
         });
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);

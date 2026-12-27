@@ -56,13 +56,15 @@ public sealed class ModifyMessageTests
         var sent = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Content = "keep", Embeds = [new EmbedProperties { Title = "old" }] },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var edited = await rest.ModifyMessageAsync(
             general.Id,
             sent.Id,
             o => o.Embeds = [new EmbedProperties { Title = "new" }],
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal("keep", edited.Content);
         Assert.Equal("new", Assert.Single(edited.Embeds).Title);
@@ -78,10 +80,21 @@ public sealed class ModifyMessageTests
         var sent = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Content = "text", Embeds = [new EmbedProperties { Title = "e" }] },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
-        using var clearedContent = await SendRawAsync(rest, HttpMethod.Patch, $"/channels/{general.Id}/messages/{sent.Id}", """{"content":null}""");
-        var exception = await SendRawFailingAsync(rest, HttpMethod.Patch, $"/channels/{general.Id}/messages/{sent.Id}", """{"embeds":null}""");
+        using var clearedContent = await SendRawAsync(
+            rest,
+            HttpMethod.Patch,
+            $"/channels/{general.Id}/messages/{sent.Id}",
+            """{"content":null}"""
+        );
+        var exception = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Patch,
+            $"/channels/{general.Id}/messages/{sent.Id}",
+            """{"embeds":null}"""
+        );
 
         Assert.Equal(string.Empty, clearedContent.RootElement.GetProperty("content").GetString());
         Assert.Equal(1, clearedContent.RootElement.GetProperty("embeds").GetArrayLength());
@@ -115,15 +128,20 @@ public sealed class ModifyMessageTests
         using var rest = discord.CreateRestClient();
         var sent = await rest.SendMessageAsync(general.Id, "link", cancellationToken: Ct);
 
-        var set = await rest.ModifyMessageAsync(general.Id, sent.Id, o => o.Flags = MessageFlags.SuppressEmbeds | MessageFlags.Crossposted, cancellationToken: Ct);
+        var set = await rest.ModifyMessageAsync(
+            general.Id,
+            sent.Id,
+            o => o.Flags = MessageFlags.SuppressEmbeds | MessageFlags.Crossposted,
+            cancellationToken: Ct
+        );
         var unset = await rest.ModifyMessageAsync(general.Id, sent.Id, o => o.Flags = 0, cancellationToken: Ct);
 
         Assert.Equal(MessageFlags.SuppressEmbeds, set.Flags);
         Assert.Equal((MessageFlags)0, unset.Flags);
     }
 
-    private static async Task<RestMessage> SendWithTwoFilesAsync(RestClient rest, ulong channelId)
-        => await rest.SendMessageAsync(
+    private static async Task<RestMessage> SendWithTwoFilesAsync(RestClient rest, ulong channelId) =>
+        await rest.SendMessageAsync(
             channelId,
             new MessageProperties
             {
@@ -134,7 +152,8 @@ public sealed class ModifyMessageTests
                     new AttachmentProperties("b.txt", new MemoryStream([1, 2])),
                 ],
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
     [Fact]
     [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
@@ -164,7 +183,8 @@ public sealed class ModifyMessageTests
             general.Id,
             sent.Id,
             o => o.Attachments = [new AttachmentProperties("c.txt", new MemoryStream([1, 2, 3]))],
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var attachment = Assert.Single(edited.Attachments);
         Assert.Equal(("c.txt", 3), (attachment.FileName, attachment.Size));
@@ -181,7 +201,12 @@ public sealed class ModifyMessageTests
         var sent = await SendWithTwoFilesAsync(rest, general.Id);
         var keep = sent.Attachments.Single(a => a.FileName == "b.txt");
 
-        using var json = await SendRawAsync(rest, HttpMethod.Patch, $"/channels/{general.Id}/messages/{sent.Id}", $$"""{"attachments":[{"id":"{{keep.Id}}"}]}""");
+        using var json = await SendRawAsync(
+            rest,
+            HttpMethod.Patch,
+            $"/channels/{general.Id}/messages/{sent.Id}",
+            $$"""{"attachments":[{"id":"{{keep.Id}}"}]}"""
+        );
 
         var attachment = Assert.Single(json.RootElement.GetProperty("attachments").EnumerateArray());
         Assert.Equal(keep.Id.ToString(), attachment.GetProperty("id").GetString());
@@ -203,7 +228,11 @@ public sealed class ModifyMessageTests
         Drain(subscription);
 
         var exception = await SendRawFailingAsync(
-            rest, HttpMethod.Patch, $"/channels/{general.Id}/messages/{sent.Id}", $$"""{"content":"changed","attachments":[{"id":"{{keep.Id}}"},{"id":"424242"}]}""");
+            rest,
+            HttpMethod.Patch,
+            $"/channels/{general.Id}/messages/{sent.Id}",
+            $$"""{"content":"changed","attachments":[{"id":"{{keep.Id}}"},{"id":"424242"}]}"""
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);
         var error = Assert.Single(FieldErrors(exception, "attachments", "1"));
@@ -224,7 +253,8 @@ public sealed class ModifyMessageTests
         var sent = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Content = "files", Attachments = [new AttachmentProperties("a.txt", new MemoryStream([1]))] },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var edited = await rest.ModifyMessageAsync(general.Id, sent.Id, o => o.Attachments = [], cancellationToken: Ct);
 
@@ -244,8 +274,9 @@ public sealed class ModifyMessageTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyMessageAsync(general.Id, theirs, o => o.Content = "mine now", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyMessageAsync(general.Id, theirs, o => o.Content = "mine now", cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.Forbidden, 50005);
         var read = await rest.GetMessageAsync(general.Id, theirs, cancellationToken: Ct);
@@ -267,7 +298,11 @@ public sealed class ModifyMessageTests
         using var rest = discord.CreateRestClient();
 
         var exception = await SendRawFailingAsync(
-            rest, HttpMethod.Patch, $"/channels/{general.Id}/messages/{theirs}", """{"attachments":[{"id":"424242"}]}""");
+            rest,
+            HttpMethod.Patch,
+            $"/channels/{general.Id}/messages/{theirs}",
+            """{"attachments":[{"id":"424242"}]}"""
+        );
 
         AssertError(exception, HttpStatusCode.Forbidden, 50005);
     }
@@ -297,7 +332,9 @@ public sealed class ModifyMessageTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.ModifyMessageAsync(general.Id, 424242, o => o.Content = "x", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyMessageAsync(general.Id, 424242, o => o.Content = "x", cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.NotFound, 10008);
     }
@@ -313,8 +350,12 @@ public sealed class ModifyMessageTests
         var hidden = secret.Message("hidden", discord.Seed.User("alice"));
         using var rest = discord.CreateRestClient();
 
-        var unknown = await Assert.ThrowsAsync<RestException>(() => rest.ModifyMessageAsync(123456789, 1, o => o.Content = "x", cancellationToken: Ct));
-        var forbidden = await Assert.ThrowsAsync<RestException>(() => rest.ModifyMessageAsync(secret.Id, hidden, o => o.Content = "x", cancellationToken: Ct));
+        var unknown = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyMessageAsync(123456789, 1, o => o.Content = "x", cancellationToken: Ct)
+        );
+        var forbidden = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyMessageAsync(secret.Id, hidden, o => o.Content = "x", cancellationToken: Ct)
+        );
 
         AssertError(unknown, HttpStatusCode.NotFound, 10003);
         AssertError(forbidden, HttpStatusCode.Forbidden, 50001);
@@ -330,7 +371,9 @@ public sealed class ModifyMessageTests
         using var rest = discord.CreateRestClient();
         var sent = await rest.SendMessageAsync(general.Id, "text", cancellationToken: Ct);
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.ModifyMessageAsync(general.Id, sent.Id, o => o.Content = string.Empty, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyMessageAsync(general.Id, sent.Id, o => o.Content = string.Empty, cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50006);
         Assert.Equal("text", (await rest.GetMessageAsync(general.Id, sent.Id, cancellationToken: Ct)).Content);
@@ -344,7 +387,11 @@ public sealed class ModifyMessageTests
     [InlineData("""{"flags":"x"}""", "flags", "NUMBER_TYPE_COERCE")]
     [InlineData("""{"allowed_mentions":[]}""", "allowed_mentions", "MODEL_TYPE_CONVERT")]
     [InlineData("""{"attachments":[{}]}""", "attachments.0.id", "BASE_TYPE_REQUIRED")]
-    [InlineData("""{"embeds":[{"title":null,"fields":[{"name":"n","value":"v","inline":"x"}]}]}""", "embeds.0.fields.0.inline", "BOOLEAN_TYPE_CONVERT")]
+    [InlineData(
+        """{"embeds":[{"title":null,"fields":[{"name":"n","value":"v","inline":"x"}]}]}""",
+        "embeds.0.fields.0.inline",
+        "BOOLEAN_TYPE_CONVERT"
+    )]
     public async Task SendRequest_PatchWithAnInvalidField_Returns50035AtTheFieldPath(string body, string path, string code)
     {
         await using var discord = FakeDiscord.Create();
@@ -368,8 +415,9 @@ public sealed class ModifyMessageTests
         using var rest = discord.CreateRestClient();
         var sent = await rest.SendMessageAsync(general.Id, "text", cancellationToken: Ct);
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyMessageAsync(general.Id, sent.Id, o => o.Content = new string('x', 2001), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyMessageAsync(general.Id, sent.Id, o => o.Content = new string('x', 2001), cancellationToken: Ct)
+        );
 
         Assert.Equal("BASE_TYPE_MAX_LENGTH", Assert.Single(FieldErrors(exception, "content")).Code);
     }

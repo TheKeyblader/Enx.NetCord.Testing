@@ -31,7 +31,8 @@ public sealed class GatewayWaitTests
                 return capture.Closes > 0;
             },
             TimeSpan.FromSeconds(30),
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken
+        );
 
         Assert.True(holds);
         Assert.Equal(2, checks);
@@ -41,7 +42,12 @@ public sealed class GatewayWaitTests
     /// Parks a wait whose condition throws once the run has failed, then runs <paramref name="cause"/>. The clock of the run never moves:
     /// only a wake-up by the failure can end the wait (before the fix it ended at the timeout, 30 s in a real run).
     /// </summary>
-    private static async Task AssertTheFailureWakesTheWaitAsync(GatewayFixture fixture, HandleCapture capture, CancellationToken cancellationToken, Func<CancellationToken, Task> cause)
+    private static async Task AssertTheFailureWakesTheWaitAsync(
+        GatewayFixture fixture,
+        HandleCapture capture,
+        CancellationToken cancellationToken,
+        Func<CancellationToken, Task> cause
+    )
     {
         var evaluated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var wait = capture.WaitUntilAsync(
@@ -52,7 +58,8 @@ public sealed class GatewayWaitTests
                 return false;
             },
             TimeSpan.FromSeconds(30),
-            cancellationToken);
+            cancellationToken
+        );
         await evaluated.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
 
         await cause(cancellationToken);
@@ -92,12 +99,18 @@ public sealed class GatewayWaitTests
     {
         var fixture = new GatewayFixture();
         var capture = new HandleCapture("bot", fixture.Runtime);
-        var provider = new CapturingWebSocketConnectionProvider(new ScriptedWebSocketProvider(() => new ScriptedWebSocketConnection()), capture, 0);
+        var provider = new CapturingWebSocketConnectionProvider(
+            new ScriptedWebSocketProvider(() => new ScriptedWebSocketConnection()),
+            capture,
+            0
+        );
 
         await AssertTheFailureWakesTheWaitAsync(fixture, capture, TestContext.Current.CancellationToken, async cancellationToken =>
         {
             var connection = provider.CreateConnection();
-            await Assert.ThrowsAsync<ProbeGuardException>(async () => await connection.OpenAsync(new Uri("wss://not-discord.example/?v=10"), cancellationToken));
+            await Assert.ThrowsAsync<ProbeGuardException>(async () =>
+                await connection.OpenAsync(new Uri("wss://not-discord.example/?v=10"), cancellationToken)
+            );
         });
     }
 
@@ -107,7 +120,9 @@ public sealed class GatewayWaitTests
         var fixture = new GatewayFixture();
         var capture = new HandleCapture("bot", fixture.Runtime);
 
-        var holds = await fixture.Time.CompleteRealAsync(capture.WaitUntilAsync(() => false, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        var holds = await fixture.Time.CompleteRealAsync(
+            capture.WaitUntilAsync(() => false, TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)
+        );
 
         Assert.False(holds);
     }
@@ -133,7 +148,8 @@ public sealed class GatewayWaitTests
                 return capture.Closes > 0;
             },
             TimeSpan.FromSeconds(5),
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken
+        );
 
         Assert.True(holds);
     }
@@ -178,7 +194,8 @@ public sealed class GatewayWaitTests
         var wait = capture.WaitUntilAsync(
             () => ++checks > 100 ? throw new InvalidOperationException("the wait spins") : false,
             TimeSpan.FromMilliseconds(0.5),
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken
+        );
         Assert.False(wait.IsFaulted, "the wait spins");
         await fixture.Time.ArmedAsync(TimeSpan.FromMilliseconds(1));
         fixture.Time.Advance(TimeSpan.FromMilliseconds(1));
@@ -192,9 +209,12 @@ public sealed class GatewayWaitTests
         var fixture = new GatewayFixture();
         var capture = new HandleCapture("bot", fixture.Runtime);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => capture.WaitUntilAsync(
-            () => throw new InvalidOperationException("stop"),
-            TimeSpan.FromSeconds(30),
-            TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            capture.WaitUntilAsync(
+                () => throw new InvalidOperationException("stop"),
+                TimeSpan.FromSeconds(30),
+                TestContext.Current.CancellationToken
+            )
+        );
     }
 }

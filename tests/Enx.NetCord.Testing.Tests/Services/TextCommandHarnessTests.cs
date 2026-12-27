@@ -48,11 +48,12 @@ public sealed class TextCommandHarnessTests
 
     private static CommandService<CommandContext> Commands() => Service<CommandContext, TextModule>();
 
-    private static Task<FakeDiscordServices> BotAsync(Fixture fixture) => fixture.Discord.Services().AddCommands(Commands(), "!").BuildAsync(Ct);
+    private static Task<FakeDiscordServices> BotAsync(Fixture fixture) =>
+        fixture.Discord.Services().AddCommands(Commands(), "!").BuildAsync(Ct);
 
-    private static IEnumerable<string?> Answers(FakeDiscord discord)
-        => discord.Recorded.Requests
-            .Where(r => $"{r.Method} {r.RouteTemplate}" == SendMessage)
+    private static IEnumerable<string?> Answers(FakeDiscord discord) =>
+        discord
+            .Recorded.Requests.Where(r => $"{r.Method} {r.RouteTemplate}" == SendMessage)
             .Select(r => r.RequestBody!.Value.GetProperty("content").GetString());
 
     // --- Nominal ---
@@ -138,7 +139,10 @@ public sealed class TextCommandHarnessTests
         Assert.IsType<NotFoundResult>(unknown.Execution);
         Assert.Equal(RefusingTextPreconditionAttribute.Reason, Assert.IsType<PreconditionFailResult>(guarded.Execution).Message);
         Assert.IsAssignableFrom<IFailResult>(unreadable.Execution);
-        Assert.Equal(ThrowingCommandTypeReader.Failure, Assert.IsType<CommandTypeReaderExceptionResult>(throwing.Execution).Exception.Message);
+        Assert.Equal(
+            ThrowingCommandTypeReader.Failure,
+            Assert.IsType<CommandTypeReaderExceptionResult>(throwing.Execution).Exception.Message
+        );
         Assert.Empty(Answers(fixture.Discord));
     }
 
@@ -161,10 +165,9 @@ public sealed class TextCommandHarnessTests
     public async Task WaitForCommandAsync_PrefixFunctionOrContextFactoryThrows_RethrowsTheOriginalException()
     {
         await using var fixture = Seed();
-        await using var prefix = await fixture.Discord.Services()
-            .AddCommands(Commands(), ThrowingPrefix)
-            .BuildAsync(Ct);
-        await using var factory = await fixture.Discord.Services()
+        await using var prefix = await fixture.Discord.Services().AddCommands(Commands(), ThrowingPrefix).BuildAsync(Ct);
+        await using var factory = await fixture
+            .Discord.Services()
             .AddCommands(Service<TextBotContext, TextBotContextModule>(), "!", ThrowingFactory)
             .BuildAsync(Ct);
         var message = fixture.Say("!probe");
@@ -181,11 +184,11 @@ public sealed class TextCommandHarnessTests
         Assert.Equal("boom from the factory", fromFactory.Message);
         Assert.Contains(nameof(ThrowingFactory), fromFactory.StackTrace, StringComparison.Ordinal);
 
-        static ValueTask<int> ThrowingPrefix(Message message, GatewayClient client, IServiceProvider? services)
-            => throw new FormatException("boom from the prefix");
+        static ValueTask<int> ThrowingPrefix(Message message, GatewayClient client, IServiceProvider? services) =>
+            throw new FormatException("boom from the prefix");
 
-        static TextBotContext ThrowingFactory(Message message, GatewayClient client, IServiceProvider? services)
-            => throw new FormatException("boom from the factory");
+        static TextBotContext ThrowingFactory(Message message, GatewayClient client, IServiceProvider? services) =>
+            throw new FormatException("boom from the factory");
     }
 
     // --- Messages that are not commands ---
@@ -213,12 +216,14 @@ public sealed class TextCommandHarnessTests
         Assert.Equal(["!loop"], Answers(fixture.Discord));
         var answer = ulong.Parse(
             fixture.Discord.Recorded.ShouldHaveRequestedOnce(SendMessage).ResponseBody!.Value.GetProperty("id").GetString()!,
-            System.Globalization.CultureInfo.InvariantCulture);
+            System.Globalization.CultureInfo.InvariantCulture
+        );
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => bot.WaitForCommandAsync(answer, Ct));
         Assert.Equal(
             $"Message {answer} was not run as a command: its author is a bot, and a string prefix ignores bots as NetCord.Hosting.Services does. "
-            + "Use a prefix function to decide otherwise.",
-            error.Message);
+                + "Use a prefix function to decide otherwise.",
+            error.Message
+        );
     }
 
     [Fact, Parity(Key)]
@@ -226,7 +231,8 @@ public sealed class TextCommandHarnessTests
     {
         await using var fixture = Seed();
         GatewayClient? received = null;
-        await using var bot = await fixture.Discord.Services()
+        await using var bot = await fixture
+            .Discord.Services()
             .AddCommands(Commands(), (message, client, services) =>
             {
                 received = client;
@@ -270,9 +276,10 @@ public sealed class TextCommandHarnessTests
             var error = await Assert.ThrowsAsync<InvalidOperationException>(() => bot.WaitForCommandAsync(message, Ct));
             Assert.Equal(
                 $"No MESSAGE_CREATE for message {message} reached the harness's gateway client (intents: "
-                + $"{GatewayIntents.AllNonPrivileged | GatewayIntents.MessageContent}). The message must be created after BuildAsync, in a guild the "
-                + "bot is a member of (GuildMessages) or in a DM with the bot (DirectMessages).",
-                error.Message);
+                    + $"{GatewayIntents.AllNonPrivileged | GatewayIntents.MessageContent}). The message must be created after BuildAsync, in a guild the "
+                    + "bot is a member of (GuildMessages) or in a DM with the bot (DirectMessages).",
+                error.Message
+            );
         }
 
         Assert.Empty(Answers(fixture.Discord));
@@ -285,7 +292,8 @@ public sealed class TextCommandHarnessTests
     {
         await using var fixture = Seed();
         await using var bot = await fixture.Discord.Services().ConnectGateway(new()).AddCommands(Commands(), "!").BuildAsync(Ct);
-        await using var function = await fixture.Discord.Services()
+        await using var function = await fixture
+            .Discord.Services()
             .ConnectGateway(new())
             .AddCommands(Commands(), (message, _, _) => new(message.Content.StartsWith('!') ? 1 : -1))
             .BuildAsync(Ct);
@@ -304,10 +312,16 @@ public sealed class TextCommandHarnessTests
     {
         await using var fixture = Seed();
         var mention = $"<@{fixture.Discord.ApplicationId}> ";
-        await using var bot = await fixture.Discord.Services()
+        await using var bot = await fixture
+            .Discord.Services()
             .ConnectGateway(new() { Intents = GatewayIntents.AllNonPrivileged })
-            .AddCommands(Commands(), (message, _, _) => new(
-                message.Content.StartsWith(mention, StringComparison.Ordinal) ? mention.Length : message.Content.StartsWith('!') ? 1 : -1))
+            .AddCommands(Commands(), (message, _, _) =>
+                new(
+                    message.Content.StartsWith(mention, StringComparison.Ordinal) ? mention.Length
+                    : message.Content.StartsWith('!') ? 1
+                    : -1
+                )
+            )
             .BuildAsync(Ct);
         var dm = fixture.Discord.Seed.DMChannel(fixture.Alice);
 
@@ -324,8 +338,9 @@ public sealed class TextCommandHarnessTests
         var slash = new ApplicationCommandService<SlashCommandContext>();
         slash.AddModule<SlashModule>();
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => fixture.Discord.Services().AddApplicationCommands(slash).AddCommands(Commands(), "!").BuildAsync(Ct));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            fixture.Discord.Services().AddApplicationCommands(slash).AddCommands(Commands(), "!").BuildAsync(Ct)
+        );
 
         Assert.Contains("4014", error.Message, StringComparison.Ordinal);
         Assert.Empty(fixture.Discord.Recorded.Requests);
@@ -341,7 +356,8 @@ public sealed class TextCommandHarnessTests
 
         Assert.Equal(
             "Text commands are run from MESSAGE_CREATE, but the gateway configuration requests neither GuildMessages nor DirectMessages (intents: Guilds).",
-            error.Message);
+            error.Message
+        );
         Assert.Empty(fixture.Discord.GatewayServer.Frames.Snapshot());
         await using var bot = await builder.ConnectGateway().BuildAsync(Ct);
         (await bot.WaitForCommandAsync(fixture.Say("!ping"), Ct)).ShouldHaveSucceeded();
@@ -354,7 +370,8 @@ public sealed class TextCommandHarnessTests
     {
         await using var fixture = Seed();
         var gate = new TestGate();
-        await using var bot = await fixture.Discord.Services()
+        await using var bot = await fixture
+            .Discord.Services()
             .UseServices(new GateServiceProvider(gate))
             .AddCommands(Service<CommandContext, GatedTextModule>(), "!")
             .BuildAsync(Ct);
@@ -386,7 +403,8 @@ public sealed class TextCommandHarnessTests
     {
         await using var fixture = Seed();
         var gate = new TestGate();
-        await using var bot = await fixture.Discord.Services()
+        await using var bot = await fixture
+            .Discord.Services()
             .UseServices(new GateServiceProvider(gate))
             .AddCommands(Service<CommandContext, GatedTextModule>(), "!")
             .BuildAsync(Ct);
@@ -403,7 +421,8 @@ public sealed class TextCommandHarnessTests
     {
         await using var fixture = Seed();
         var gate = new TestGate();
-        await using var bot = await fixture.Discord.Services()
+        await using var bot = await fixture
+            .Discord.Services()
             .UseServices(new GateServiceProvider(gate))
             .AddCommands(Service<CommandContext, GatedTextModule>(), "!")
             .BuildAsync(Ct);
@@ -426,7 +445,8 @@ public sealed class TextCommandHarnessTests
         await using var fixture = Seed();
         GatewayClient? client = null; // the harness's own client, which only its callbacks receive
         var prefixed = new List<ulong>();
-        await using var bot = await fixture.Discord.Services()
+        await using var bot = await fixture
+            .Discord.Services()
             .AddCommands(Commands(), (message, gateway, _) =>
             {
                 client = gateway;
@@ -485,7 +505,10 @@ public sealed class TextCommandHarnessTests
         {
             fixture.Say("hello");
             await fixture.Discord.Gateway.FlushAsync(Ct);
-            Assert.True(expected == called, "NetCord no longer calls its handlers before reading the next frame: see PAR-SEAM-* in docs/roadmap.md.");
+            Assert.True(
+                expected == called,
+                "NetCord no longer calls its handlers before reading the next frame: see PAR-SEAM-* in docs/roadmap.md."
+            );
         }
 
         release.SetResult();
@@ -498,7 +521,11 @@ public sealed class TextCommandHarnessTests
     {
         await using var fixture = Seed();
         var services = new ScopingServiceProvider();
-        await using var bot = await fixture.Discord.Services().UseServices(services).AddCommands(Service<CommandContext, ProbeTextModule>(), "!").BuildAsync(Ct);
+        await using var bot = await fixture
+            .Discord.Services()
+            .UseServices(services)
+            .AddCommands(Service<CommandContext, ProbeTextModule>(), "!")
+            .BuildAsync(Ct);
 
         (await bot.WaitForCommandAsync(fixture.Say("!probe"), Ct)).ShouldHaveSucceeded();
 
@@ -517,16 +544,19 @@ public sealed class TextCommandHarnessTests
         var prefixProviders = new List<IServiceProvider?>();
         var builder = fixture.Discord.Services().UseServices(services);
         var commands = Service<TextBotContext, TextBotContextModule>();
-        await using var bot = await (prefixFunction
-            ? builder.AddCommands(
-                commands,
-                (message, _, provider) =>
-                {
-                    prefixProviders.Add(provider);
-                    return new(message.Author.IsBot ? -1 : 1);
-                },
-                (message, client, provider) => new TextBotContext(message, client, provider))
-            : builder.AddCommands(commands, "!", (message, client, provider) => new TextBotContext(message, client, provider))).BuildAsync(Ct);
+        await using var bot = await (
+            prefixFunction
+                ? builder.AddCommands(
+                    commands,
+                    (message, _, provider) =>
+                    {
+                        prefixProviders.Add(provider);
+                        return new(message.Author.IsBot ? -1 : 1);
+                    },
+                    (message, client, provider) => new TextBotContext(message, client, provider)
+                )
+                : builder.AddCommands(commands, "!", (message, client, provider) => new TextBotContext(message, client, provider))
+        ).BuildAsync(Ct);
 
         (await bot.WaitForCommandAsync(fixture.Say("!probe"), Ct)).ShouldHaveSucceeded();
 
@@ -542,7 +572,9 @@ public sealed class TextCommandHarnessTests
         await using var discord = FakeDiscord.Create();
 
         var error = Assert.Throws<NotSupportedException>(() => discord.Services().AddCommands(new CommandService<TextBotContext>(), "!"));
-        Assert.Throws<NotSupportedException>(() => discord.Services().AddCommands(new CommandService<TextBotContext>(), (_, _, _) => new(1)));
+        Assert.Throws<NotSupportedException>(() =>
+            discord.Services().AddCommands(new CommandService<TextBotContext>(), (_, _, _) => new(1))
+        );
 
         Assert.Contains("AddCommands(service, prefix, createContext)", error.Message, StringComparison.Ordinal);
         Assert.Contains("AddCommands(service, getPrefixLength, createContext)", error.Message, StringComparison.Ordinal);
@@ -558,7 +590,8 @@ public sealed class TextCommandHarnessTests
 
         Assert.Equal(
             "The harness already has a text command service (CommandService<CommandContext>); a harness runs one. Create another harness for another service.",
-            error.Message);
+            error.Message
+        );
     }
 
     [Fact, Parity(Key)]
@@ -574,8 +607,9 @@ public sealed class TextCommandHarnessTests
         Assert.Throws<ArgumentNullException>("prefix", () => builder.AddCommands(Commands(), (string)null!));
         Assert.Throws<ArgumentException>("prefix", () => builder.AddCommands(Commands(), ""));
         Assert.Throws<ArgumentNullException>("service", () => builder.AddCommands<CommandContext>(null!, prefix));
-        Assert.Throws<ArgumentNullException>(
-            "getPrefixLength", () => builder.AddCommands(Commands(), (Func<Message, GatewayClient, IServiceProvider?, ValueTask<int>>)null!));
+        Assert.Throws<ArgumentNullException>("getPrefixLength", () =>
+            builder.AddCommands(Commands(), (Func<Message, GatewayClient, IServiceProvider?, ValueTask<int>>)null!)
+        );
         Assert.Throws<ArgumentNullException>("service", () => builder.AddCommands(null!, "!", create));
         Assert.Throws<ArgumentException>("prefix", () => builder.AddCommands(custom, "", create));
         Assert.Throws<ArgumentNullException>("createContext", () => builder.AddCommands(custom, "!", null!));
@@ -591,10 +625,12 @@ public sealed class TextCommandHarnessTests
     {
         await using var discord = FakeDiscord.Create();
 
-        var after = Assert.Throws<InvalidOperationException>(
-            () => discord.Services().AddApplicationCommands(new ApplicationCommandService<HttpSlashCommandContext>()).AddCommands(Commands(), "!"));
-        var before = Assert.Throws<InvalidOperationException>(
-            () => discord.Services().AddCommands(Commands(), "!").AddApplicationCommands(new ApplicationCommandService<HttpSlashCommandContext>()));
+        var after = Assert.Throws<InvalidOperationException>(() =>
+            discord.Services().AddApplicationCommands(new ApplicationCommandService<HttpSlashCommandContext>()).AddCommands(Commands(), "!")
+        );
+        var before = Assert.Throws<InvalidOperationException>(() =>
+            discord.Services().AddCommands(Commands(), "!").AddApplicationCommands(new ApplicationCommandService<HttpSlashCommandContext>())
+        );
 
         Assert.All([after, before], e => Assert.Contains("one harness per transport", e.Message, StringComparison.Ordinal));
         Assert.Contains("CommandService<CommandContext> runs as a Gateway bot", after.Message, StringComparison.Ordinal);
@@ -632,11 +668,15 @@ public sealed class TextCommandHarnessTests
         var configuration = new GatewayClientConfiguration { Intents = intents };
         var builder = fixture.Discord.Services();
 
-        await using var bot = await (commandsFirst
-            ? builder.AddCommands(Commands(), "!").ConnectGateway(configuration)
-            : builder.ConnectGateway(configuration).AddCommands(Commands(), "!")).BuildAsync(Ct);
+        await using var bot = await (
+            commandsFirst
+                ? builder.AddCommands(Commands(), "!").ConnectGateway(configuration)
+                : builder.ConnectGateway(configuration).AddCommands(Commands(), "!")
+        ).BuildAsync(Ct);
 
-        var identify = Assert.Single(fixture.Discord.GatewayServer.Frames.Snapshot(), f => f is { Opcode: 2, Direction: GatewayFrameDirection.FromClient });
+        var identify = Assert.Single(fixture.Discord.GatewayServer.Frames.Snapshot(), f =>
+            f is { Opcode: 2, Direction: GatewayFrameDirection.FromClient }
+        );
         Assert.Equal((int)intents, identify.ReadPayload()!.Value.GetProperty("d").GetProperty("intents").GetInt32());
         (await bot.WaitForCommandAsync(fixture.Say("!ping"), Ct)).ShouldHaveSucceeded();
     }

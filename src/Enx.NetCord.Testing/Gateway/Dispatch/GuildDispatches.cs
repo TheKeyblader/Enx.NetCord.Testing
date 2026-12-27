@@ -35,8 +35,8 @@ internal static class GuildDispatches
     /// <summary>Creates the <c>GUILD_CREATE</c> of a complete guild, shaped for each session.</summary>
     /// <param name="guild">The complete guild.</param>
     /// <returns>The dispatch.</returns>
-    public static GatewayDispatch GuildCreateOf(GuildProjection guild)
-        => GatewayDispatch.Shaped(GuildCreate, guild.Guild.Id, shape => WriteGuildCreate(guild, shape));
+    public static GatewayDispatch GuildCreateOf(GuildProjection guild) =>
+        GatewayDispatch.Shaped(GuildCreate, guild.Guild.Id, shape => WriteGuildCreate(guild, shape));
 
     /// <summary>
     /// Translates a changed guild: the guild object of <c>GET /guilds/{guild_id}</c> (<c>gateway-events.mdx</c>, « Guild Update »), with the
@@ -51,7 +51,8 @@ internal static class GuildDispatches
         // The member count is only read with the counts, which the guild object of a dispatch never has.
         var guild = JsonSerializer.SerializeToUtf8Bytes(
             GuildWire.ToGuild(new GuildDetails(updated.Guild, updated.Roles, MemberCount: 0), withCounts: false),
-            FakeDiscordJsonContext.Default.GuildResponse);
+            FakeDiscordJsonContext.Default.GuildResponse
+        );
         var buffer = new ArrayBufferWriter<byte>(guild.Length + 64);
         using (var writer = new Utf8JsonWriter(buffer))
         {
@@ -70,8 +71,12 @@ internal static class GuildDispatches
     /// </summary>
     /// <param name="guildId">The guild.</param>
     /// <returns>The dispatch.</returns>
-    public static GatewayDispatch GuildDeleteOf(ulong guildId)
-        => new(GuildDelete, guildId, GatewayFrames.Serialize(new GuildDeletePayload { Id = DispatchJson.Id(guildId) }, GatewayJsonContext.Default.GuildDeletePayload));
+    public static GatewayDispatch GuildDeleteOf(ulong guildId) =>
+        new(
+            GuildDelete,
+            guildId,
+            GatewayFrames.Serialize(new GuildDeletePayload { Id = DispatchJson.Id(guildId) }, GatewayJsonContext.Default.GuildDeletePayload)
+        );
 
     /// <summary>
     /// Writes the <c>d</c> of a <c>GUILD_CREATE</c> for one session: the guild object, then <c>joined_at</c> (the bot's), <c>large</c>
@@ -90,7 +95,9 @@ internal static class GuildDispatches
     public static byte[] WriteGuildCreate(GuildProjection guild, GatewaySessionShape shape)
     {
         var guildObject = JsonSerializer.SerializeToUtf8Bytes(
-            GuildWire.ToGuild(guild.Details, withCounts: false), FakeDiscordJsonContext.Default.GuildResponse);
+            GuildWire.ToGuild(guild.Details, withCounts: false),
+            FakeDiscordJsonContext.Default.GuildResponse
+        );
         List<GuildChannelUnion> channels = [.. guild.Channels.Select(GuildWire.ToChannelUnion)];
 
         var buffer = new ArrayBufferWriter<byte>(guildObject.Length * 2);

@@ -63,8 +63,8 @@ public sealed class RefusingTextPreconditionAttribute(string reason) : Precondit
 {
     public const string Reason = "refused by the text precondition";
 
-    public override ValueTask<PreconditionResult> EnsureCanExecuteAsync(CommandContext context, IServiceProvider? serviceProvider)
-        => new(PreconditionResult.Fail(reason));
+    public override ValueTask<PreconditionResult> EnsureCanExecuteAsync(CommandContext context, IServiceProvider? serviceProvider) =>
+        new(PreconditionResult.Fail(reason));
 }
 
 /// <summary>A type reader that throws (NetCord keeps it in a fail result that is not an exception result).</summary>
@@ -73,9 +73,12 @@ public sealed class ThrowingCommandTypeReader : CommandTypeReader<CommandContext
     public const string Failure = "boom from the text type reader";
 
     public override ValueTask<CommandTypeReaderResult> ReadAsync(
-        ReadOnlyMemory<char> input, CommandContext context, CommandParameter<CommandContext> parameter,
-        CommandServiceConfiguration<CommandContext> configuration, IServiceProvider? serviceProvider)
-        => throw new FormatException(Failure);
+        ReadOnlyMemory<char> input,
+        CommandContext context,
+        CommandParameter<CommandContext> parameter,
+        CommandServiceConfiguration<CommandContext> configuration,
+        IServiceProvider? serviceProvider
+    ) => throw new FormatException(Failure);
 }
 
 /// <summary>Holds a module suspended until the test releases it: real suspension, without any delay.</summary>

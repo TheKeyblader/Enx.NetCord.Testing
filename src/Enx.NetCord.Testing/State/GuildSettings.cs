@@ -40,7 +40,8 @@ internal sealed record GuildSettings(
     string? SplashHash = null,
     string? BannerHash = null,
     string? DiscoverySplashHash = null,
-    string? HomeHeaderHash = null)
+    string? HomeHeaderHash = null
+)
 {
     /// <summary>The locale of a new guild.</summary>
     internal const string DefaultLocale = "en-US";

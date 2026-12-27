@@ -187,9 +187,12 @@ qui fait foi pour les décisions, et `docs/technical/probe.md` pour la conceptio
    la même tâche, `docs/technical/probe.md` (conception interne telle que livrée : réécrite en
    place, types, méthodes et fichiers cités, jamais de numéro de ligne ; règles de
    `docs/technical/README.md`).
-   Termine par `dotnet build -c Release`, `dotnet test`, `dotnet format --verify-no-changes`,
-   puis `dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan UR-NNN` pour chaque
-   scénario touché ; la sortie de `plan` va dans ton rapport.
+   Termine par `dotnet build -c Release`, `dotnet test`, `dotnet format style --verify-no-changes`,
+   `dotnet format analyzers --verify-no-changes`, puis
+   `dotnet run --project tools/Enx.NetCord.Testing.Probe -- plan UR-NNN` pour chaque scénario
+   touché ; la sortie de `plan` va dans ton rapport. Ne lance pas CSharpier (ta liste blanche n'a
+   pas `dotnet tool`, `dotnet tool restore` compris) : l'orchestrateur met en page ton lot et
+   commite le résultat avant la revue.
 2. **Analyser** (lecture seule, sans worktree) : lire le résumé puis le JSONL d'un journal que
    l'utilisateur a produit, vérifier `plan_hash`, et rendre pour chaque point la « Réponse »
    proposée, les écarts, les lignes de parité concernées, les tâches à créer et les étapes

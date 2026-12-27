@@ -32,17 +32,25 @@ internal sealed partial class FakeDiscordState
         {
             var botId = InteractionBotIdUnderLock();
             var message = FindInteractionMessageUnderLock(input.MessageId)
-                ?? throw new InvalidOperationException($"The message {input.MessageId} of the component '{input.CustomId}' does not exist in this fake.");
+                ?? throw new InvalidOperationException(
+                    $"The message {input.MessageId} of the component '{input.CustomId}' does not exist in this fake."
+                );
             if (message.AuthorId != botId)
             {
                 throw new InvalidOperationException(
-                    $"The message {message.Id} was sent by the user {message.AuthorId}, not by the application: only the application's messages carry its components.");
+                    $"The message {message.Id} was sent by the user {message.AuthorId}, not by the application: only the application's messages carry its components."
+                );
             }
 
-            if (_ephemeralMessages.ContainsKey(message.Id) && EphemeralRecipientUnderLock(message.Id) is { } recipient && recipient != input.UserId)
+            if (
+                _ephemeralMessages.ContainsKey(message.Id)
+                && EphemeralRecipientUnderLock(message.Id) is { } recipient
+                && recipient != input.UserId
+            )
             {
                 throw new InvalidOperationException(
-                    $"The message {message.Id} is ephemeral: only the user {recipient} sees it and can use its components.");
+                    $"The message {message.Id} is ephemeral: only the user {recipient} sees it and can use its components."
+                );
             }
 
             var (channel, guild) = FindInteractionChannelUnderLock(message.ChannelId);
@@ -53,16 +61,24 @@ internal sealed partial class FakeDiscordState
             var owners = InheritedOwnersUnderLock(inherited, guild);
             if (owners.IsEmpty)
             {
-                throw new InvalidOperationException(guild is null
-                    ? $"The message {message.Id} is in a group DM, and no user installation authorized it: Discord would not deliver this interaction."
-                    : $"The message {message.Id} is in the guild {guild.Id}, where the application is not installed, and no user installation authorized "
-                      + "it: Discord would not deliver this interaction.");
+                throw new InvalidOperationException(
+                    guild is null
+                        ? $"The message {message.Id} is in a group DM, and no user installation authorized it: Discord would not deliver this interaction."
+                        : $"The message {message.Id} is in the guild {guild.Id}, where the application is not installed, and no user installation authorized "
+                            + "it: Discord would not deliver this interaction."
+                );
             }
 
             CheckMessageable(channel);
             var (user, member) = ResolveInvokerUnderLock(input.UserId, botId, channel, guild);
             var component = FindMessageComponentUnderLock(message, input);
-            var (userPermissions, appPermissions, channelAppPermissions) = InvocationPermissionsUnderLock(channel, guild, member, owners, botId);
+            var (userPermissions, appPermissions, channelAppPermissions) = InvocationPermissionsUnderLock(
+                channel,
+                guild,
+                member,
+                owners,
+                botId
+            );
             var entities = input.EntityValues.Select(id => new ModalEntity(input.CustomId, input.ComponentType, id));
             var resolved = ResolveSelectedEntitiesUnderLock(entities, channel, guild, userPermissions, channelAppPermissions);
             if (input.ComponentType == MessageComponents.ChannelSelect)
@@ -70,39 +86,45 @@ internal sealed partial class FakeDiscordState
                 CheckChannelTypes(component, input.CustomId, resolved.Channels);
             }
 
-            ImmutableArray<string> values = input.ComponentType == MessageComponents.StringSelect
-                ? input.StringValues
-                : [.. input.EntityValues.Select(id => id.ToString(CultureInfo.InvariantCulture))];
-            return CommitCommandInteractionUnderLock(new CommandInteractionDraft(
-                InteractionKind.MessageComponent,
-                0,
-                string.Empty,
-                null,
-                null,
-                null,
-                user,
-                member,
-                userPermissions,
-                channel,
-                guild,
-                appPermissions,
-                [],
-                resolved,
-                input.Locale,
-                input.Delivery,
-                new InteractionPlace(InteractionContextOf(channel), owners))
-            {
-                ChannelAppPermissions = channelAppPermissions,
-                CustomId = input.CustomId,
-                SourceMessage = ResolveMessageUnderLock(message, channel.GuildId),
-                Component = new ComponentInteractionData(
-                    input.CustomId,
-                    input.ComponentType,
-                    MessageComponents.IdOf(component)
-                        ?? throw new UnreachableException(
-                            $"The component '{input.CustomId}' of the message {message.Id} has no id: every stored component list is normalized."),
-                    input.ComponentType == MessageComponents.Button ? [] : values),
-            });
+            ImmutableArray<string> values =
+                input.ComponentType == MessageComponents.StringSelect
+                    ? input.StringValues
+                    : [.. input.EntityValues.Select(id => id.ToString(CultureInfo.InvariantCulture))];
+            return CommitCommandInteractionUnderLock(
+                new CommandInteractionDraft(
+                    InteractionKind.MessageComponent,
+                    0,
+                    string.Empty,
+                    null,
+                    null,
+                    null,
+                    user,
+                    member,
+                    userPermissions,
+                    channel,
+                    guild,
+                    appPermissions,
+                    [],
+                    resolved,
+                    input.Locale,
+                    input.Delivery,
+                    new InteractionPlace(InteractionContextOf(channel), owners)
+                )
+                {
+                    ChannelAppPermissions = channelAppPermissions,
+                    CustomId = input.CustomId,
+                    SourceMessage = ResolveMessageUnderLock(message, channel.GuildId),
+                    Component = new ComponentInteractionData(
+                        input.CustomId,
+                        input.ComponentType,
+                        MessageComponents.IdOf(component)
+                            ?? throw new UnreachableException(
+                                $"The component '{input.CustomId}' of the message {message.Id} has no id: every stored component list is normalized."
+                            ),
+                        input.ComponentType == MessageComponents.Button ? [] : values
+                    ),
+                }
+            );
         }
     }
 
@@ -139,7 +161,8 @@ internal sealed partial class FakeDiscordState
 
                 var modal = opened.Modal
                     ?? throw new InvalidOperationException(
-                        $"The interaction {openedId} did not answer with a modal (InteractionCallback.Modal): there is no modal to submit.");
+                        $"The interaction {openedId} did not answer with a modal (InteractionCallback.Modal): there is no modal to submit."
+                    );
                 (userId, channelId) = (opened.Snapshot.UserId, opened.Snapshot.ChannelId);
                 openerOwners = opened.Snapshot.Owners;
                 locale ??= opened.Snapshot.Locale;
@@ -155,39 +178,54 @@ internal sealed partial class FakeDiscordState
                 ? ResolveModalPlaceUnderLock(channelId, inherited)
                 : ResolveInteractionChannelUnderLock(channelId, input.UserInstall ? userId : null);
             var (user, member) = ResolveInvokerUnderLock(userId, botId, channel, guild);
-            var (userPermissions, appPermissions, channelAppPermissions) = InvocationPermissionsUnderLock(channel, guild, member, place.Owners, botId);
+            var (userPermissions, appPermissions, channelAppPermissions) = InvocationPermissionsUnderLock(
+                channel,
+                guild,
+                member,
+                place.Owners,
+                botId
+            );
             var resolved = ResolveSelectedEntitiesUnderLock(submission.Entities, channel, guild, userPermissions, channelAppPermissions);
 
             // One attachment option per file, named by its field: the commit allocates the IDs, the projection reads them back per field.
             ImmutableArray<InteractionOptionInput> files =
             [
-                .. submission.Files.Select(file => new InteractionOptionInput(file.CustomId, InteractionOptionType.Attachment) { Upload = file.Upload }),
+                .. submission.Files.Select(file => new InteractionOptionInput(file.CustomId, InteractionOptionType.Attachment)
+                {
+                    Upload = file.Upload,
+                }),
             ];
-            return CommitCommandInteractionUnderLock(new CommandInteractionDraft(
-                InteractionKind.ModalSubmit,
-                0,
-                string.Empty,
-                null,
-                null,
-                null,
-                user,
-                member,
-                userPermissions,
-                channel,
-                guild,
-                appPermissions,
-                files,
-                resolved,
-                locale ?? throw new ArgumentException("A modal named by the request has a locale.", nameof(input)),
-                input.Delivery,
-                place)
-            {
-                ChannelAppPermissions = channelAppPermissions,
-                CustomId = submission.Data.CustomId,
-                SourceMessage = source is null || !_channels.ContainsKey(source.ChannelId) ? null : ResolveMessageUnderLock(source, channel.GuildId),
-                ModalSubmit = submission.Data,
-                OpenedInteractionId = input.OpenedInteractionId,
-            });
+            return CommitCommandInteractionUnderLock(
+                new CommandInteractionDraft(
+                    InteractionKind.ModalSubmit,
+                    0,
+                    string.Empty,
+                    null,
+                    null,
+                    null,
+                    user,
+                    member,
+                    userPermissions,
+                    channel,
+                    guild,
+                    appPermissions,
+                    files,
+                    resolved,
+                    locale ?? throw new ArgumentException("A modal named by the request has a locale.", nameof(input)),
+                    input.Delivery,
+                    place
+                )
+                {
+                    ChannelAppPermissions = channelAppPermissions,
+                    CustomId = submission.Data.CustomId,
+                    SourceMessage =
+                        source is null || !_channels.ContainsKey(source.ChannelId)
+                            ? null
+                            : ResolveMessageUnderLock(source, channel.GuildId),
+                    ModalSubmit = submission.Data,
+                    OpenedInteractionId = input.OpenedInteractionId,
+                }
+            );
         }
     }
 
@@ -196,7 +234,10 @@ internal sealed partial class FakeDiscordState
     /// 07D, § 3): in a guild, by the guild installation only while the application is still installed there. Call only under the lock.
     /// </summary>
     /// <exception cref="InvalidOperationException">The channel is gone, or nothing authorizes the submission any more.</exception>
-    private (ChannelEntity Channel, GuildEntity? Guild, InteractionPlace Place) ResolveModalPlaceUnderLock(ulong channelId, InteractionOwners inherited)
+    private (ChannelEntity Channel, GuildEntity? Guild, InteractionPlace Place) ResolveModalPlaceUnderLock(
+        ulong channelId,
+        InteractionOwners inherited
+    )
     {
         var (channel, guild) = FindInteractionChannelUnderLock(channelId);
         var owners = InheritedOwnersUnderLock(inherited, guild);
@@ -205,7 +246,8 @@ internal sealed partial class FakeDiscordState
             // Only a guild key is ever dropped: the modal was displayed in a guild.
             throw new InvalidOperationException(
                 $"The modal was displayed in the guild {guild?.Id}, where the application is no longer installed, and no user installation authorized "
-                + "the interaction that opened it: Discord would not deliver this submission.");
+                    + "the interaction that opened it: Discord would not deliver this submission."
+            );
         }
 
         CheckMessageable(channel);
@@ -218,13 +260,13 @@ internal sealed partial class FakeDiscordState
     /// <c>"0"</c> of the DM with the bot and the user installation always stay, and none is ever added (hypothesis, UR-125). The value of the
     /// message or of the opener is not rewritten. Call only under the lock.
     /// </summary>
-    private InteractionOwners InheritedOwnersUnderLock(InteractionOwners inherited, GuildEntity? guild)
-        => guild is not null && !_access.IsApplicationInstalled(guild) ? inherited with { GuildInstall = null } : inherited;
+    private InteractionOwners InheritedOwnersUnderLock(InteractionOwners inherited, GuildEntity? guild) =>
+        guild is not null && !_access.IsApplicationInstalled(guild) ? inherited with { GuildInstall = null } : inherited;
 
     /// <summary>The user an ephemeral message of an interaction is shown to: the user of the interaction that created it. Call only under the lock.</summary>
-    private ulong? EphemeralRecipientUnderLock(ulong messageId)
-        => _interactions.Values
-            .FirstOrDefault(interaction => interaction.ResponseMessageId == messageId || interaction.FollowupIds.Contains(messageId))
+    private ulong? EphemeralRecipientUnderLock(ulong messageId) =>
+        _interactions
+            .Values.FirstOrDefault(interaction => interaction.ResponseMessageId == messageId || interaction.FollowupIds.Contains(messageId))
             ?.Snapshot.UserId;
 
     /// <summary>
@@ -236,22 +278,31 @@ internal sealed partial class FakeDiscordState
         var components = message.Components;
         if (MessageComponents.FindByCustomId(components, input.CustomId) is not { } component)
         {
-            var known = MessageComponents.Enumerate(components).Select(c => MessageComponents.ReadString(c, "custom_id")).OfType<string>().ToList();
-            throw new InvalidOperationException(known.Count == 0
-                ? $"The message {message.Id} has no component with the custom ID '{input.CustomId}': it has no component."
-                : $"The message {message.Id} has no component with the custom ID '{input.CustomId}'; its custom IDs are: {string.Join(", ", known.Select(k => $"'{k}'"))}.");
+            var known = MessageComponents
+                .Enumerate(components)
+                .Select(c => MessageComponents.ReadString(c, "custom_id"))
+                .OfType<string>()
+                .ToList();
+            throw new InvalidOperationException(
+                known.Count == 0
+                    ? $"The message {message.Id} has no component with the custom ID '{input.CustomId}': it has no component."
+                    : $"The message {message.Id} has no component with the custom ID '{input.CustomId}'; its custom IDs are: {string.Join(", ", known.Select(k => $"'{k}'"))}."
+            );
         }
 
         var type = MessageComponents.TypeOf(component);
         if (type != input.ComponentType)
         {
             throw new InvalidOperationException(
-                $"The component '{input.CustomId}' of the message {message.Id} is a {ComponentKind(type ?? 0)}, not a {ComponentKind(input.ComponentType)}.");
+                $"The component '{input.CustomId}' of the message {message.Id} is a {ComponentKind(type ?? 0)}, not a {ComponentKind(input.ComponentType)}."
+            );
         }
 
         if (MessageComponents.ReadBool(component, "disabled", false))
         {
-            throw new InvalidOperationException($"The component '{input.CustomId}' of the message {message.Id} is disabled: a user cannot use it.");
+            throw new InvalidOperationException(
+                $"The component '{input.CustomId}' of the message {message.Id} is disabled: a user cannot use it."
+            );
         }
 
         if (MessageComponents.IsSelect(input.ComponentType))
@@ -262,7 +313,8 @@ internal sealed partial class FakeDiscordState
             if (count < min || count > max)
             {
                 throw new InvalidOperationException(
-                    $"The select menu '{input.CustomId}' of the message {message.Id} takes {min} to {max} values; the request has {count}.");
+                    $"The select menu '{input.CustomId}' of the message {message.Id} takes {min} to {max} values; the request has {count}."
+                );
             }
 
             if (input.ComponentType == MessageComponents.StringSelect)
@@ -273,7 +325,8 @@ internal sealed partial class FakeDiscordState
                     if (!options.Contains(value, StringComparer.Ordinal))
                     {
                         throw new InvalidOperationException(
-                            $"'{value}' is not an option of the select menu '{input.CustomId}'; its options are: {string.Join(", ", options.Select(o => $"'{o}'"))}.");
+                            $"'{value}' is not an option of the select menu '{input.CustomId}'; its options are: {string.Join(", ", options.Select(o => $"'{o}'"))}."
+                        );
                     }
                 }
             }
@@ -284,7 +337,11 @@ internal sealed partial class FakeDiscordState
 
     private static void CheckChannelTypes(JsonElement component, string customId, ImmutableArray<ResolvedChannel> channels)
     {
-        if (!component.TryGetProperty("channel_types", out var types) || types.ValueKind != JsonValueKind.Array || types.GetArrayLength() == 0)
+        if (
+            !component.TryGetProperty("channel_types", out var types)
+            || types.ValueKind != JsonValueKind.Array
+            || types.GetArrayLength() == 0
+        )
         {
             return;
         }
@@ -295,7 +352,8 @@ internal sealed partial class FakeDiscordState
             if (!allowed.Contains((int)channel.Channel.Kind))
             {
                 throw new InvalidOperationException(
-                    $"The channel {channel.Channel.Id} is a {channel.Channel.Kind} channel, which the channel select '{customId}' does not offer (channel_types).");
+                    $"The channel {channel.Channel.Id} is a {channel.Channel.Kind} channel, which the channel select '{customId}' does not offer (channel_types)."
+                );
             }
         }
     }
@@ -305,7 +363,12 @@ internal sealed partial class FakeDiscordState
     /// the guild, a mentionable as a user then a role, a channel of the guild (in a DM, the DM itself). Call only under the lock.
     /// </summary>
     private InteractionResolved ResolveSelectedEntitiesUnderLock(
-        IEnumerable<ModalEntity> entities, ChannelEntity channel, GuildEntity? guild, ulong userPermissions, ulong? channelAppPermissions)
+        IEnumerable<ModalEntity> entities,
+        ChannelEntity channel,
+        GuildEntity? guild,
+        ulong userPermissions,
+        ulong? channelAppPermissions
+    )
     {
         ImmutableArray<InteractionOptionInput> options =
         [
@@ -317,7 +380,8 @@ internal sealed partial class FakeDiscordState
                     MessageComponents.RoleSelect => InteractionOptionType.Role,
                     MessageComponents.MentionableSelect => InteractionOptionType.Mentionable,
                     _ => InteractionOptionType.Channel,
-                })
+                }
+            )
             {
                 Id = entity.Id,
             }),
@@ -325,14 +389,15 @@ internal sealed partial class FakeDiscordState
         return ResolveOptionsUnderLock(options, channel, guild, userPermissions, channelAppPermissions);
     }
 
-    private static string ComponentKind(int type) => type switch
-    {
-        MessageComponents.Button => "button",
-        MessageComponents.StringSelect => "string select",
-        MessageComponents.UserSelect => "user select",
-        MessageComponents.RoleSelect => "role select",
-        MessageComponents.MentionableSelect => "mentionable select",
-        MessageComponents.ChannelSelect => "channel select",
-        _ => ModalSubmissions.KindOf(type),
-    };
+    private static string ComponentKind(int type) =>
+        type switch
+        {
+            MessageComponents.Button => "button",
+            MessageComponents.StringSelect => "string select",
+            MessageComponents.UserSelect => "user select",
+            MessageComponents.RoleSelect => "role select",
+            MessageComponents.MentionableSelect => "mentionable select",
+            MessageComponents.ChannelSelect => "channel select",
+            _ => ModalSubmissions.KindOf(type),
+        };
 }

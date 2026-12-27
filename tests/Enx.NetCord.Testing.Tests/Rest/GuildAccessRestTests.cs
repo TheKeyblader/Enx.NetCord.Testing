@@ -34,13 +34,13 @@ public sealed class GuildAccessRestTests
         RouteBinding[] bindings =
         [
             RouteBinding.Of(GuildKey, request => Answer(request.State.GetGuild(StateCaller.Bot, Id(request, "guild_id")))),
-            RouteBinding.Of(
-                RolesKey,
-                request =>
-                {
-                    var roles = request.State.ListGuildRoles(StateCaller.Bot, Id(request, "guild_id"));
-                    return roles.IsSuccess ? RestResult.Ok<string[]>([], GuildAccessJsonContext.Default.StringArray) : DiscordError.FromStateFailure(roles.Failure);
-                }),
+            RouteBinding.Of(RolesKey, request =>
+            {
+                var roles = request.State.ListGuildRoles(StateCaller.Bot, Id(request, "guild_id"));
+                return roles.IsSuccess
+                    ? RestResult.Ok<string[]>([], GuildAccessJsonContext.Default.StringArray)
+                    : DiscordError.FromStateFailure(roles.Failure);
+            }),
             RouteBinding.Of(ChannelKey, request => Answer(request.State.GetChannel(StateCaller.Bot, Id(request, "channel_id")))),
         ];
         return FakeDiscord.Create(null, RouteTable.Create(RouteInventory.All, bindings));
@@ -167,7 +167,8 @@ public sealed class GuildAccessRestTests
     public async Task Intercept_GuildAccessErrorOnAGuildOfTheBot_ShortCircuitsOnceWithoutSeedingAnything(
         HttpStatusCode status,
         int code,
-        string message)
+        string message
+    )
     {
         await using var discord = CreateFake();
         var home = discord.Seed.Guild("Home");

@@ -103,7 +103,8 @@ internal sealed record CreateSlashCommandInput(
     ulong ChannelId,
     string Locale,
     ImmutableArray<InteractionOptionInput> Options,
-    InteractionDelivery Delivery)
+    InteractionDelivery Delivery
+)
 {
     /// <summary>
     /// Gets whether the command is being typed (<c>APPLICATION_COMMAND_AUTOCOMPLETE</c>, type 4) rather than sent (type 2); exactly one
@@ -123,7 +124,13 @@ internal sealed record CreateSlashCommandInput(
 /// <param name="Locale">The invoking user's locale.</param>
 /// <param name="Delivery">How the interaction reaches the bot.</param>
 internal sealed record CreateUserCommandInput(
-    string CommandName, ulong UserId, ulong ChannelId, ulong TargetUserId, string Locale, InteractionDelivery Delivery)
+    string CommandName,
+    ulong UserId,
+    ulong ChannelId,
+    ulong TargetUserId,
+    string Locale,
+    InteractionDelivery Delivery
+)
 {
     /// <summary>Gets whether the invoking user installed the application (<c>WithUserInstall()</c>, ADR 0007, amendment 07D).</summary>
     internal bool UserInstall { get; init; }
@@ -136,7 +143,12 @@ internal sealed record CreateUserCommandInput(
 /// <param name="Locale">The invoking user's locale.</param>
 /// <param name="Delivery">How the interaction reaches the bot.</param>
 internal sealed record CreateMessageCommandInput(
-    string CommandName, ulong UserId, ulong TargetMessageId, string Locale, InteractionDelivery Delivery)
+    string CommandName,
+    ulong UserId,
+    ulong TargetMessageId,
+    string Locale,
+    InteractionDelivery Delivery
+)
 {
     /// <summary>Gets whether the invoking user installed the application (<c>WithUserInstall()</c>, ADR 0007, amendment 07D).</summary>
     internal bool UserInstall { get; init; }
@@ -179,12 +191,14 @@ internal sealed record InteractionResolved(
     ImmutableArray<ResolvedMember> Members,
     ImmutableArray<RoleSnapshot> Roles,
     ImmutableArray<ResolvedChannel> Channels,
-    ImmutableArray<InteractionAttachment> Attachments)
+    ImmutableArray<InteractionAttachment> Attachments
+)
 {
     /// <summary>Gets the target message of a message command (<c>resolved.messages</c>).</summary>
     internal ImmutableArray<ResolvedMessage> Messages { get; init; } = [];
 
-    internal bool IsEmpty => Users.IsEmpty && Members.IsEmpty && Roles.IsEmpty && Channels.IsEmpty && Attachments.IsEmpty && Messages.IsEmpty;
+    internal bool IsEmpty =>
+        Users.IsEmpty && Members.IsEmpty && Roles.IsEmpty && Channels.IsEmpty && Attachments.IsEmpty && Messages.IsEmpty;
 }
 
 /// <summary>A detached interaction (ADR 0007, § 6). Its token is never shown to the test: the bot reads it on the NetCord object.</summary>
@@ -203,7 +217,8 @@ internal sealed record InteractionSnapshot(
     string Locale,
     InteractionDelivery Delivery,
     DateTimeOffset CreatedAt,
-    long Ordinal)
+    long Ordinal
+)
 {
     /// <summary>Gets the interaction context (<c>context</c>): <c>0</c> in a guild, <c>1</c> in the DM with the bot, <c>2</c> in any other private channel.</summary>
     internal required int Context { get; init; }
@@ -254,7 +269,8 @@ internal sealed record InteractionCreation(
     GuildSnapshot? Guild,
     ulong AppPermissions,
     ImmutableArray<InteractionOptionInput> Options,
-    InteractionResolved Resolved)
+    InteractionResolved Resolved
+)
 {
     /// <summary>
     /// Gets the <c>app_permissions</c> of the interaction's partial channel: the bot user's, as for a <see cref="ResolvedChannel"/>, or
@@ -281,7 +297,11 @@ internal sealed record InteractionCreation(
 /// </summary>
 internal sealed record InteractionCreated(long Number, InteractionCreation Creation) : StateChange(Number);
 
-internal sealed class InteractionEntity(InteractionSnapshot snapshot, ImmutableArray<InteractionOptionInput> options, ImmutableArray<InteractionAttachment> attachments)
+internal sealed class InteractionEntity(
+    InteractionSnapshot snapshot,
+    ImmutableArray<InteractionOptionInput> options,
+    ImmutableArray<InteractionAttachment> attachments
+)
 {
     internal InteractionSnapshot Snapshot { get; } = snapshot;
 
@@ -381,7 +401,8 @@ internal sealed record InteractionMessageData(
     IReadOnlyList<EmbedValue>? Embeds,
     AllowedMentionsValue? AllowedMentions,
     IReadOnlyList<NewAttachment> Attachments,
-    IReadOnlyList<RetainedAttachment>? RetainedAttachments)
+    IReadOnlyList<RetainedAttachment>? RetainedAttachments
+)
 {
     /// <summary>Gets the normalized components, or <see langword="null"/> when <c>components</c> was not sent (or was <c>null</c>).</summary>
     internal JsonElement? Components { get; init; }
@@ -414,7 +435,8 @@ internal sealed record InteractionCallbackInput(
     string? Token,
     int Type,
     JsonElement? Data,
-    InteractionCallbackEntry Entry)
+    InteractionCallbackEntry Entry
+)
 {
     /// <summary>Gets the message of a callback 4, 5 or 7.</summary>
     internal InteractionMessageData? Message { get; init; }
@@ -439,7 +461,8 @@ internal sealed record InteractionCallbackValue(
     DateTimeOffset At,
     bool IsDeferred,
     bool IsEphemeral,
-    InteractionCallbackEntry Entry);
+    InteractionCallbackEntry Entry
+);
 
 /// <summary>Why the state refused an initial response (ADR 0007, § 5, checked in this order).</summary>
 internal enum InteractionCallbackRefusal
@@ -492,7 +515,13 @@ internal enum InteractionCallbackRefusal
 /// <param name="Status">The HTTP status answered before the state was reached; unused when <paramref name="Reason"/> is set.</param>
 /// <param name="Code">The Discord JSON code answered before the state was reached, or zero; unused when <paramref name="Reason"/> is set.</param>
 internal sealed record InteractionCallbackRefusalRecord(
-    int? Type, InteractionCallbackEntry Entry, TimeSpan Elapsed, InteractionCallbackRefusal? Reason, HttpStatusCode Status, int Code);
+    int? Type,
+    InteractionCallbackEntry Entry,
+    TimeSpan Elapsed,
+    InteractionCallbackRefusal? Reason,
+    HttpStatusCode Status,
+    int Code
+);
 
 /// <summary>
 /// The outcome of an initial response: accepted (<see cref="Refusal"/> <see langword="null"/>), with what the <c>with_response</c> body needs,
@@ -542,7 +571,8 @@ internal sealed record InteractionOutcomeSnapshot(
     MessageSnapshot? Response,
     InteractionModalValue? Modal,
     ImmutableArray<AutocompleteChoiceValue>? Choices,
-    ImmutableArray<InteractionCallbackRefusalRecord> RefusedAttempts)
+    ImmutableArray<InteractionCallbackRefusalRecord> RefusedAttempts
+)
 {
     /// <summary>Gets the followup messages that still exist, in their current state and in creation order (M2-03).</summary>
     internal ImmutableArray<MessageSnapshot> Followups { get; init; } = [];
@@ -626,7 +656,8 @@ internal sealed record InteractionWebhookMessageInput(
     AllowedMentionsValue? AllowedMentions,
     IReadOnlyList<NewAttachment> Attachments,
     IReadOnlyList<RetainedAttachment>? RetainedAttachments,
-    bool HasOtherParts)
+    bool HasOtherParts
+)
 {
     /// <summary>Gets the normalized components, or <see langword="null"/> when <c>components</c> was not sent (or was <c>null</c>).</summary>
     internal JsonElement? Components { get; init; }

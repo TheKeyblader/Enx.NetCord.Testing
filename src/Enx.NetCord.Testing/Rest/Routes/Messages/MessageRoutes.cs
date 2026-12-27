@@ -21,17 +21,44 @@ internal static class MessageRoutes
             ListMessages,
             MessageValidators.ValidateList,
             scope: RouteScope.Channel(),
-            queryReader: MessageValidators.ReadWindow),
-        RouteBinding.Of("POST /channels/{channel_id}/messages", CreateMessage, MessageValidators.ValidateCreate, scope: RouteScope.Channel()),
-        RouteBinding.Of("POST /channels/{channel_id}/messages/bulk-delete", BulkDelete, MessageValidators.ValidateBulkDelete, scope: RouteScope.Channel()),
-        RouteBinding.Of("GET /channels/{channel_id}/messages/{message_id}", GetMessage, MessageValidators.ValidateMessageRoute, scope: RouteScope.Channel()),
-        RouteBinding.Of("PATCH /channels/{channel_id}/messages/{message_id}", EditMessage, MessageValidators.ValidateEdit, scope: RouteScope.Channel()),
-        RouteBinding.Of("DELETE /channels/{channel_id}/messages/{message_id}", DeleteMessage, MessageValidators.ValidateMessageRoute, scope: RouteScope.Channel()),
+            queryReader: MessageValidators.ReadWindow
+        ),
+        RouteBinding.Of(
+            "POST /channels/{channel_id}/messages",
+            CreateMessage,
+            MessageValidators.ValidateCreate,
+            scope: RouteScope.Channel()
+        ),
+        RouteBinding.Of(
+            "POST /channels/{channel_id}/messages/bulk-delete",
+            BulkDelete,
+            MessageValidators.ValidateBulkDelete,
+            scope: RouteScope.Channel()
+        ),
+        RouteBinding.Of(
+            "GET /channels/{channel_id}/messages/{message_id}",
+            GetMessage,
+            MessageValidators.ValidateMessageRoute,
+            scope: RouteScope.Channel()
+        ),
+        RouteBinding.Of(
+            "PATCH /channels/{channel_id}/messages/{message_id}",
+            EditMessage,
+            MessageValidators.ValidateEdit,
+            scope: RouteScope.Channel()
+        ),
+        RouteBinding.Of(
+            "DELETE /channels/{channel_id}/messages/{message_id}",
+            DeleteMessage,
+            MessageValidators.ValidateMessageRoute,
+            scope: RouteScope.Channel()
+        ),
         RouteBinding.Of(
             "POST /channels/{channel_id}/messages/{message_id}/crosspost",
             Crosspost,
             MessageValidators.ValidateMessageRoute,
-            scope: RouteScope.Channel()),
+            scope: RouteScope.Channel()
+        ),
     ];
 
     private static RestResult ListMessages(FakeRestRequest request)
@@ -59,8 +86,8 @@ internal static class MessageRoutes
         return Render(request, request.State.GetMessage(StateCaller.Bot, route.ChannelId, route.MessageId));
     }
 
-    private static RestResult EditMessage(FakeRestRequest request)
-        => Render(request, request.State.EditMessage(StateCaller.Bot, request.GetPayload<EditMessageInput>()));
+    private static RestResult EditMessage(FakeRestRequest request) =>
+        Render(request, request.State.EditMessage(StateCaller.Bot, request.GetPayload<EditMessageInput>()));
 
     private static RestResult DeleteMessage(FakeRestRequest request)
     {
@@ -82,8 +109,12 @@ internal static class MessageRoutes
         return Render(request, request.State.CrosspostMessage(StateCaller.Bot, route.ChannelId, route.MessageId));
     }
 
-    private static RestResult Render(FakeRestRequest request, StateResult<MessageSnapshot> result)
-        => result.TryGetValue(out var message)
-            ? RestResult.Json(HttpStatusCode.OK, MessageWire.ToRestResponse(message, request.State), FakeDiscordJsonContext.Default.MessageResponse)
+    private static RestResult Render(FakeRestRequest request, StateResult<MessageSnapshot> result) =>
+        result.TryGetValue(out var message)
+            ? RestResult.Json(
+                HttpStatusCode.OK,
+                MessageWire.ToRestResponse(message, request.State),
+                FakeDiscordJsonContext.Default.MessageResponse
+            )
             : DiscordError.FromStateFailure(result.Failure);
 }

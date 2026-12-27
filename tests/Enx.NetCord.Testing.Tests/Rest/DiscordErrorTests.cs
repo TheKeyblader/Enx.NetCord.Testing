@@ -26,7 +26,10 @@ public sealed class DiscordErrorTests
         Assert.Equal("{\"message\":\"Unknown Message\",\"code\":10008}", Json(DiscordError.UnknownMessage()));
         Assert.Equal("{\"message\":\"Unknown User\",\"code\":10013}", Json(DiscordError.UnknownUser()));
         Assert.Equal("{\"message\":\"Unknown interaction\",\"code\":10062}", Json(DiscordError.UnknownInteraction()));
-        Assert.Equal("{\"message\":\"Interaction has already been acknowledged.\",\"code\":40060}", Json(DiscordError.InteractionAlreadyAcknowledged()));
+        Assert.Equal(
+            "{\"message\":\"Interaction has already been acknowledged.\",\"code\":40060}",
+            Json(DiscordError.InteractionAlreadyAcknowledged())
+        );
         Assert.Equal("{\"message\":\"Invalid OAuth2 access token\",\"code\":50025}", Json(DiscordError.InvalidOAuth2AccessToken()));
         Assert.Equal("{\"message\":\"Missing Permissions\",\"code\":50013}", Json(DiscordError.MissingPermissions()));
         Assert.Equal("{\"message\":\"The request body contains invalid JSON.\",\"code\":50109}", Json(DiscordError.InvalidJson()));
@@ -120,8 +123,9 @@ public sealed class DiscordErrorTests
 
     // Simple (detail-free) factories: public static, parameterless, returning DiscordError, and not an Invalid Form Body (50035), which carries
     // field details. Excluding 50035 deliberately mirrors the refusal of RestEffect.Error (RestEffect.cs): such an error cannot be injected as a simple one.
-    private static IEnumerable<MethodInfo> SimpleFactories()
-        => typeof(DiscordError).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+    private static IEnumerable<MethodInfo> SimpleFactories() =>
+        typeof(DiscordError)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
             .Where(method => method.ReturnType == typeof(DiscordError) && method.GetParameters().Length == 0)
             .Where(method => ((DiscordError)method.Invoke(null, null)!).Code != 50035);
 
@@ -152,7 +156,8 @@ public sealed class DiscordErrorTests
             DiscordError.FromStateFailure(new StateFailure(StateFailureKind.MaxReactions, 1)),
             HttpStatusCode.Forbidden,
             30010,
-            "Maximum number of reactions reached (20)");
+            "Maximum number of reactions reached (20)"
+        );
     }
 
     [Fact]
@@ -176,10 +181,14 @@ public sealed class DiscordErrorTests
             {
                 problems.Add($"{factory.Name}: ({(int)expected.Status}, {expected.Code}) is not accepted by TryCreateSimple.");
             }
-            else if ((actual.Status, actual.Code, actual.Message) != (expected.Status, expected.Code, expected.Message)
-                || !actual.ToJson().AsSpan().SequenceEqual(expected.ToJson()))
+            else if (
+                (actual.Status, actual.Code, actual.Message) != (expected.Status, expected.Code, expected.Message)
+                || !actual.ToJson().AsSpan().SequenceEqual(expected.ToJson())
+            )
             {
-                problems.Add($"{factory.Name}: TryCreateSimple({(int)expected.Status}, {expected.Code}) rebuilds '{actual.Message}' ({Json(actual)}), expected '{expected.Message}' ({Json(expected)}).");
+                problems.Add(
+                    $"{factory.Name}: TryCreateSimple({(int)expected.Status}, {expected.Code}) rebuilds '{actual.Message}' ({Json(actual)}), expected '{expected.Message}' ({Json(expected)})."
+                );
             }
         }
 
@@ -193,11 +202,15 @@ public sealed class DiscordErrorTests
         var factories = SimpleFactories().ToDictionary(method => method.Name);
         foreach (var name in FactoriesAbsentFromTryCreateSimple)
         {
-            Assert.True(factories.TryGetValue(name, out var factory), $"{name} is no longer a simple factory: remove it from the exception list.");
+            Assert.True(
+                factories.TryGetValue(name, out var factory),
+                $"{name} is no longer a simple factory: remove it from the exception list."
+            );
             var error = (DiscordError)factory.Invoke(null, null)!;
             Assert.False(
                 DiscordError.TryCreateSimple(error.Status, error.Code, out _),
-                $"{name} is now accepted by TryCreateSimple: remove it from the exception list.");
+                $"{name} is now accepted by TryCreateSimple: remove it from the exception list."
+            );
         }
     }
 
@@ -228,13 +241,13 @@ public sealed class DiscordErrorTests
 
     [Fact]
     [Parity("10015")]
-    public void UnknownWebhook_Factory_ProducesTheCatalogStatusCodeAndMessage()
-        => AssertCatalogError(DiscordError.UnknownWebhook(), HttpStatusCode.NotFound, 10015, "Unknown Webhook");
+    public void UnknownWebhook_Factory_ProducesTheCatalogStatusCodeAndMessage() =>
+        AssertCatalogError(DiscordError.UnknownWebhook(), HttpStatusCode.NotFound, 10015, "Unknown Webhook");
 
     [Fact]
     [Parity("50027")]
-    public void InvalidWebhookToken_Factory_ProducesTheCatalogStatusCodeAndMessage()
-        => AssertCatalogError(DiscordError.InvalidWebhookToken(), HttpStatusCode.Unauthorized, 50027, "Invalid Webhook Token");
+    public void InvalidWebhookToken_Factory_ProducesTheCatalogStatusCodeAndMessage() =>
+        AssertCatalogError(DiscordError.InvalidWebhookToken(), HttpStatusCode.Unauthorized, 50027, "Invalid Webhook Token");
 
     private static void AssertCatalogError(DiscordError error, HttpStatusCode status, int code, string message)
     {
@@ -333,9 +346,17 @@ public sealed class DiscordErrorTests
         var components = json.RootElement.GetProperty("errors").GetProperty("components");
         var count = components.GetProperty("_errors")[0];
         var type = components.GetProperty("2").GetProperty("type").GetProperty("_errors")[0];
-        Assert.Equal(("BASE_TYPE_MAX_LENGTH", "Must be 5 or fewer in length."), (count.GetProperty("code").GetString(), count.GetProperty("message").GetString()));
-        Assert.Equal(("UNION_TYPE_CHOICES", "Value of field \"type\" must be one of (1,)."), (type.GetProperty("code").GetString(), type.GetProperty("message").GetString()));
-        Assert.Throws<InvalidOperationException>(() => DiscordError.FromStateFailure(new StateFailure(StateFailureKind.InvalidMessageComponents, 1)));
+        Assert.Equal(
+            ("BASE_TYPE_MAX_LENGTH", "Must be 5 or fewer in length."),
+            (count.GetProperty("code").GetString(), count.GetProperty("message").GetString())
+        );
+        Assert.Equal(
+            ("UNION_TYPE_CHOICES", "Value of field \"type\" must be one of (1,)."),
+            (type.GetProperty("code").GetString(), type.GetProperty("message").GetString())
+        );
+        Assert.Throws<InvalidOperationException>(() =>
+            DiscordError.FromStateFailure(new StateFailure(StateFailureKind.InvalidMessageComponents, 1))
+        );
     }
 
     [Fact]
@@ -348,7 +369,10 @@ public sealed class DiscordErrorTests
         Assert.Equal((HttpStatusCode.BadRequest, 50035), (error.Status, error.Code));
         using var json = JsonDocument.Parse(error.ToJson());
         var field = json.RootElement.GetProperty("errors").GetProperty("type").GetProperty("_errors").EnumerateArray().Single();
-        Assert.Equal(("CHANNEL_TYPE_CHANGE_INVALID", "This channel's type cannot be changed"), (field.GetProperty("code").GetString(), field.GetProperty("message").GetString()));
+        Assert.Equal(
+            ("CHANNEL_TYPE_CHANGE_INVALID", "This channel's type cannot be changed"),
+            (field.GetProperty("code").GetString(), field.GetProperty("message").GetString())
+        );
     }
 
     [Fact]
@@ -359,11 +383,16 @@ public sealed class DiscordErrorTests
         var error = DiscordError.FromStateFailure(new StateFailure(StateFailureKind.InvalidChannelName, 1));
 
         using var json = JsonDocument.Parse(error.ToJson());
-        var codes = json.RootElement.GetProperty("errors").GetProperty("name").GetProperty("_errors").EnumerateArray()
+        var codes = json
+            .RootElement.GetProperty("errors")
+            .GetProperty("name")
+            .GetProperty("_errors")
+            .EnumerateArray()
             .Select(entry => (entry.GetProperty("code").GetString(), entry.GetProperty("message").GetString()));
         Assert.Equal(
             [("BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."), ("CHANNEL_NAME_INVALID", "Channel name cannot be \"\"")],
-            codes);
+            codes
+        );
     }
 
     [Theory]
@@ -387,7 +416,10 @@ public sealed class DiscordErrorTests
     {
         var error = DiscordError.FromStateFailure(new StateFailure(StateFailureKind.ChannelBitrateTooHigh, 1));
 
-        Assert.Equal((HttpStatusCode.BadRequest, 30052, "Bitrate is too high for channel of this type"), (error.Status, error.Code, error.Message));
+        Assert.Equal(
+            (HttpStatusCode.BadRequest, 30052, "Bitrate is too high for channel of this type"),
+            (error.Status, error.Code, error.Message)
+        );
         Assert.True(DiscordError.TryCreateSimple(HttpStatusCode.BadRequest, 30052, out var simple));
         Assert.Equal(30052, simple.Code);
     }
@@ -426,7 +458,9 @@ public sealed class DiscordErrorTests
     [Fact]
     public void FromStateFailure_KindWithoutACatalogError_IsRejected()
     {
-        Assert.Throws<NotSupportedException>(() => DiscordError.FromStateFailure(new StateFailure(StateFailureKind.MemberAlreadyExists, 1)));
+        Assert.Throws<NotSupportedException>(() =>
+            DiscordError.FromStateFailure(new StateFailure(StateFailureKind.MemberAlreadyExists, 1))
+        );
     }
 
     [Theory]
@@ -484,7 +518,12 @@ public sealed class DiscordErrorTests
         using var json = JsonDocument.Parse(error.ToJson());
         Assert.Equal(
             "INVALID_COMMUNICATION_DISABLED_TIMESTAMP",
-            json.RootElement.GetProperty("errors").GetProperty("communication_disabled_until").GetProperty("_errors")[0].GetProperty("code").GetString());
+            json.RootElement.GetProperty("errors")
+                .GetProperty("communication_disabled_until")
+                .GetProperty("_errors")[0]
+                .GetProperty("code")
+                .GetString()
+        );
     }
 
     [Fact]
@@ -493,7 +532,10 @@ public sealed class DiscordErrorTests
     {
         var error = DiscordError.FromStateFailure(new StateFailure(StateFailureKind.UserNotConnectedToVoice, 1));
 
-        Assert.Equal((HttpStatusCode.BadRequest, 40032, "Target user is not connected to voice."), (error.Status, error.Code, error.Message));
+        Assert.Equal(
+            (HttpStatusCode.BadRequest, 40032, "Target user is not connected to voice."),
+            (error.Status, error.Code, error.Message)
+        );
         Assert.True(DiscordError.TryCreateSimple(HttpStatusCode.BadRequest, 40032, out var simple));
         Assert.Equal(40032, simple.Code);
     }
@@ -521,8 +563,14 @@ public sealed class DiscordErrorTests
         using var harness = new RestTestHarness();
         using var client = harness.CreateClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => client.SendRequestAsync(
-            HttpMethod.Patch, new StringContent("{}", Encoding.UTF8, "application/json"), $"/channels/{1UL}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            client.SendRequestAsync(
+                HttpMethod.Patch,
+                new StringContent("{}", Encoding.UTF8, "application/json"),
+                $"/channels/{1UL}",
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal(HttpStatusCode.Forbidden, exception.StatusCode);
         Assert.Equal(50013, exception.Error!.Code);
@@ -536,8 +584,14 @@ public sealed class DiscordErrorTests
         using var harness = new RestTestHarness();
         using var client = harness.CreateClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => client.SendRequestAsync(
-            HttpMethod.Post, new StringContent("{}", Encoding.UTF8, "application/json"), $"/channels/{1UL}/messages", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            client.SendRequestAsync(
+                HttpMethod.Post,
+                new StringContent("{}", Encoding.UTF8, "application/json"),
+                $"/channels/{1UL}/messages",
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal(HttpStatusCode.BadRequest, exception.StatusCode);
         Assert.Equal(50035, exception.Error!.Code);
@@ -557,8 +611,14 @@ public sealed class DiscordErrorTests
         using var harness = new RestTestHarness();
         using var client = harness.CreateClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => client.SendRequestAsync(
-            HttpMethod.Post, new StringContent("{\"content\":", Encoding.UTF8, "application/json"), $"/channels/{1UL}/messages", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            client.SendRequestAsync(
+                HttpMethod.Post,
+                new StringContent("{\"content\":", Encoding.UTF8, "application/json"),
+                $"/channels/{1UL}/messages",
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal(HttpStatusCode.BadRequest, exception.StatusCode);
         Assert.Equal(50109, exception.Error!.Code);
@@ -572,7 +632,11 @@ public sealed class DiscordErrorTests
         using var client = harness.CreateClient();
 
         await using var stream = await client.SendRequestAsync(
-            HttpMethod.Post, new StringContent("{\"content\":\"hi\"}", Encoding.UTF8, "application/json"), $"/channels/{1UL}/messages", cancellationToken: Ct);
+            HttpMethod.Post,
+            new StringContent("{\"content\":\"hi\"}", Encoding.UTF8, "application/json"),
+            $"/channels/{1UL}/messages",
+            cancellationToken: Ct
+        );
 
         var attempt = Assert.Single(harness.Journal.Attempts);
         Assert.True(attempt.RequestBodyRead);

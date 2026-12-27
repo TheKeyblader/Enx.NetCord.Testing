@@ -11,14 +11,16 @@ namespace Enx.NetCord.Testing.State;
 internal sealed class ChangeSubscription : IDisposable
 {
     private readonly FakeDiscordState _owner;
-    private readonly Channel<StateChange> _channel = Channel.CreateUnbounded<StateChange>(new UnboundedChannelOptions
-    {
-        // Reads happen one at a time under the Gateway lock, but the Gateway's background task waits (WaitToReadAsync) while
-        // IDENTIFY or FlushAsync read: the multi-reader channel makes that overlap safe and supports Count (ADR 0009, § 5).
-        SingleReader = false,
-        SingleWriter = true, // every write happens under the state lock
-        AllowSynchronousContinuations = false,
-    });
+    private readonly Channel<StateChange> _channel = Channel.CreateUnbounded<StateChange>(
+        new UnboundedChannelOptions
+        {
+            // Reads happen one at a time under the Gateway lock, but the Gateway's background task waits (WaitToReadAsync) while
+            // IDENTIFY or FlushAsync read: the multi-reader channel makes that overlap safe and supports Count (ADR 0009, § 5).
+            SingleReader = false,
+            SingleWriter = true, // every write happens under the state lock
+            AllowSynchronousContinuations = false,
+        }
+    );
 
     internal ChangeSubscription(FakeDiscordState owner, StateProjection initial)
     {

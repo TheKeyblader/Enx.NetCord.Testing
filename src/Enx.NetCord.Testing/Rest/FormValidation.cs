@@ -161,8 +161,15 @@ internal static class FormValidation
     {
         ArgumentNullException.ThrowIfNull(errors);
         var shown = element.ValueKind == JsonValueKind.String ? element.GetString()! : element.GetRawText();
-        if (element.ValueKind is not (JsonValueKind.Number or JsonValueKind.String)
-            || !int.TryParse(shown, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value))
+        if (
+            element.ValueKind is not (JsonValueKind.Number or JsonValueKind.String)
+            || !int.TryParse(
+                shown,
+                NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite | NumberStyles.AllowLeadingSign,
+                CultureInfo.InvariantCulture,
+                out var value
+            )
+        )
         {
             errors.Add(path, "NUMBER_TYPE_COERCE", $"Value \"{shown}\" is not int32.");
             return null;
@@ -230,7 +237,8 @@ internal static class FormValidation
     public static bool TryReadJsonObject(
         FakeRestRequest request,
         [NotNullWhen(true)] out JsonDocument? document,
-        [NotNullWhen(false)] out DiscordError? error)
+        [NotNullWhen(false)] out DiscordError? error
+    )
     {
         ArgumentNullException.ThrowIfNull(request);
         return TryReadJsonObject(request.Body, out document, out error);
@@ -244,7 +252,8 @@ internal static class FormValidation
     public static bool TryReadJsonObject(
         RestRequestBody? body,
         [NotNullWhen(true)] out JsonDocument? document,
-        [NotNullWhen(false)] out DiscordError? error)
+        [NotNullWhen(false)] out DiscordError? error
+    )
     {
         if (body is null)
         {
@@ -457,13 +466,21 @@ internal static class FormValidation
 
         if (value < minimum)
         {
-            errors.Add(name, "NUMBER_TYPE_MIN", $"int value should be greater than or equal to {minimum.ToString(CultureInfo.InvariantCulture)}.");
+            errors.Add(
+                name,
+                "NUMBER_TYPE_MIN",
+                $"int value should be greater than or equal to {minimum.ToString(CultureInfo.InvariantCulture)}."
+            );
             return null;
         }
 
         if (value > maximum)
         {
-            errors.Add(name, "NUMBER_TYPE_MAX", $"int value should be less than or equal to {maximum.ToString(CultureInfo.InvariantCulture)}.");
+            errors.Add(
+                name,
+                "NUMBER_TYPE_MAX",
+                $"int value should be less than or equal to {maximum.ToString(CultureInfo.InvariantCulture)}."
+            );
             return null;
         }
 
@@ -536,7 +553,15 @@ internal static class FormValidation
     {
         ArgumentNullException.ThrowIfNull(raw);
         ArgumentNullException.ThrowIfNull(errors);
-        if (DateTimeOffset.TryParseExact(raw, Iso8601Formats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out value))
+        if (
+            DateTimeOffset.TryParseExact(
+                raw,
+                Iso8601Formats,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                out value
+            )
+        )
         {
             return true;
         }
@@ -672,7 +697,8 @@ internal static class FormValidation
         int minItems,
         int maxItems,
         bool unique,
-        FormErrors errors)
+        FormErrors errors
+    )
     {
         ArgumentNullException.ThrowIfNull(errors);
         if (!TryReadArray(root, name, errors, out var array))
@@ -688,7 +714,8 @@ internal static class FormValidation
                 errors.Add(
                     name,
                     "BASE_TYPE_BAD_LENGTH",
-                    $"Must be between {minItems.ToString(CultureInfo.InvariantCulture)} and {maxItems.ToString(CultureInfo.InvariantCulture)} in length.");
+                    $"Must be between {minItems.ToString(CultureInfo.InvariantCulture)} and {maxItems.ToString(CultureInfo.InvariantCulture)} in length."
+                );
             }
             else
             {

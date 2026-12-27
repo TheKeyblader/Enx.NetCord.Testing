@@ -69,7 +69,15 @@ internal sealed record GatewayFrame(string Text, int? Op, string? Type, long? Se
 internal sealed class GatewayFramePrivacy(ProbeConfiguration configuration)
 {
     /// <summary>The fields whose value is the ID of an account (a user object is recognized by its shape instead).</summary>
-    internal static readonly IReadOnlyList<string> AccountIdFields = ["user_id", "message_author_id", "author_id", "recipient_id", "owner_id", "inviter_id"];
+    internal static readonly IReadOnlyList<string> AccountIdFields =
+    [
+        "user_id",
+        "message_author_id",
+        "author_id",
+        "recipient_id",
+        "owner_id",
+        "inviter_id",
+    ];
 
     /// <summary>The keys whose object (or array of objects) is an account: any <c>id</c> in it names one, with or without a <c>username</c>.</summary>
     internal static readonly IReadOnlyList<string> AccountKeys = ["user", "author", "recipients", "mentions", "member"];
@@ -168,7 +176,11 @@ internal sealed class GatewayFramePrivacy(ProbeConfiguration configuration)
     /// <summary>The private channel a dispatch is about: <c>channel_id</c>, or the <c>id</c> of a <c>CHANNEL_*</c> event.</summary>
     private static string? ChannelOf(string? type, JsonObject data) =>
         data["channel_id"]?.ToString()
-        ?? (type is not null && type.StartsWith("CHANNEL_", StringComparison.Ordinal) && type != "CHANNEL_PINS_UPDATE" ? data["id"]?.ToString() : null);
+        ?? (
+            type is not null && type.StartsWith("CHANNEL_", StringComparison.Ordinal) && type != "CHANNEL_PINS_UPDATE"
+                ? data["id"]?.ToString()
+                : null
+        );
 
     /// <summary>
     /// The accounts that ACT in a dispatch, read at the first level of its payload only: <c>author.id</c>, <c>user.id</c>, <c>user_id</c> and the
@@ -235,7 +247,10 @@ internal sealed class GatewayFramePrivacy(ProbeConfiguration configuration)
         switch (node)
         {
             case JsonObject obj:
-                if (obj["id"] is JsonValue id && (accountObject || (obj["username"] is JsonValue name && name.GetValueKind() == JsonValueKind.String)))
+                if (
+                    obj["id"] is JsonValue id
+                    && (accountObject || (obj["username"] is JsonValue name && name.GetValueKind() == JsonValueKind.String))
+                )
                 {
                     AddId(accounts, id);
                 }
@@ -294,7 +309,8 @@ internal static class GatewayJournal
         string direction,
         GatewayFrame frame,
         bool auto = false,
-        bool refused = false)
+        bool refused = false
+    )
     {
         var fields = new JsonObject
         {
@@ -331,25 +347,43 @@ internal static class GatewayJournal
 
     /// <summary>Writes a <c>gateway.open</c> entry.</summary>
     public static long Open(IJournal journal, string? step, string handle, int connection, int shard, string transport, Uri uri) =>
-        journal.Write("gateway.open", step, new JsonObject
-        {
-            ["conn"] = connection,
-            ["handle"] = handle,
-            ["shard"] = shard,
-            ["transport"] = transport,
-            ["uri"] = uri.ToString(),
-        });
+        journal.Write(
+            "gateway.open",
+            step,
+            new JsonObject
+            {
+                ["conn"] = connection,
+                ["handle"] = handle,
+                ["shard"] = shard,
+                ["transport"] = transport,
+                ["uri"] = uri.ToString(),
+            }
+        );
 
     /// <summary>Writes a <c>gateway.close</c> entry.</summary>
-    public static long Close(IJournal journal, string? step, string handle, int connection, int shard, string transport, int? code, string? description, string by) =>
-        journal.Write("gateway.close", step, new JsonObject
-        {
-            ["conn"] = connection,
-            ["handle"] = handle,
-            ["shard"] = shard,
-            ["transport"] = transport,
-            ["code"] = code,
-            ["description"] = description,
-            ["by"] = by,
-        });
+    public static long Close(
+        IJournal journal,
+        string? step,
+        string handle,
+        int connection,
+        int shard,
+        string transport,
+        int? code,
+        string? description,
+        string by
+    ) =>
+        journal.Write(
+            "gateway.close",
+            step,
+            new JsonObject
+            {
+                ["conn"] = connection,
+                ["handle"] = handle,
+                ["shard"] = shard,
+                ["transport"] = transport,
+                ["code"] = code,
+                ["description"] = description,
+                ["by"] = by,
+            }
+        );
 }

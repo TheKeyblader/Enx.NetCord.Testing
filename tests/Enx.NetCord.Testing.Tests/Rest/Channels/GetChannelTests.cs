@@ -152,8 +152,9 @@ public sealed class GetChannelTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Get, $"/channels/abc", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Get, $"/channels/abc", cancellationToken: Ct)
+        );
 
         var error = Assert.Single(FieldErrors(exception, "channel_id"));
         Assert.Equal("NUMBER_TYPE_COERCE", error.Code);
@@ -169,7 +170,9 @@ public sealed class GetChannelTests
     {
         using var harness = CreateRealRoutesHarness();
         var guild = harness.Context.State.CreateGuild(new CreateGuildInput("Test", WithBot: true)).Value.Guild;
-        var channel = harness.Context.State.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "general")).Value;
+        var channel = harness
+            .Context.State.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guild.Id, ChannelKind.GuildText, "general"))
+            .Value;
         using var anonymous = harness.CreateClient(rawToken: null);
         using var stranger = harness.CreateClient("NDM.other.token");
 

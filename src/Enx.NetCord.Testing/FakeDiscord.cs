@@ -32,7 +32,8 @@ public sealed class FakeDiscord : IAsyncDisposable
         RestPipelineContext context,
         FakeGatewayServer gateway,
         BotToken token,
-        ulong applicationId)
+        ulong applicationId
+    )
     {
         State = state;
         ApplicationId = applicationId;
@@ -107,21 +108,28 @@ public sealed class FakeDiscord : IAsyncDisposable
         if (!Enum.IsDefined(options.UnimplementedRoutes))
         {
             throw new ArgumentOutOfRangeException(
-                nameof(options), options.UnimplementedRoutes, "The unimplemented-route mode is not a defined value.");
+                nameof(options),
+                options.UnimplementedRoutes,
+                "The unimplemented-route mode is not a defined value."
+            );
         }
 
         if ((options.PrivilegedIntents & ~GatewayIntentRules.Privileged) != 0)
         {
             throw new ArgumentException(
                 $"PrivilegedIntents may only contain GuildUsers, GuildPresences and MessageContent; it was {options.PrivilegedIntents}.",
-                nameof(options));
+                nameof(options)
+            );
         }
 
         var heartbeat = options.GatewayHeartbeatInterval.TotalMilliseconds;
         if (heartbeat < 1 || heartbeat > MaxHeartbeatIntervalMilliseconds)
         {
             throw new ArgumentOutOfRangeException(
-                nameof(options), options.GatewayHeartbeatInterval, "GatewayHeartbeatInterval must be between 1 ms and 4 294 967 294 ms.");
+                nameof(options),
+                options.GatewayHeartbeatInterval,
+                "GatewayHeartbeatInterval must be between 1 ms and 4 294 967 294 ms."
+            );
         }
 
         var token = options.BotToken is { } raw ? new BotToken(raw) : null;
@@ -139,14 +147,16 @@ public sealed class FakeDiscord : IAsyncDisposable
             state,
             new BotIdentityResolver(token.RawToken, token.Id),
             options.UnimplementedRoutes,
-            journal);
+            journal
+        );
         var gateway = new FakeGatewayServer(
             state,
             token.RawToken,
             identity.User.Id,
             context.Hostname,
             options.GatewayHeartbeatInterval,
-            options.PrivilegedIntents);
+            options.PrivilegedIntents
+        );
         return new FakeDiscord(state, journal, context, gateway, token, identity.User.Id);
     }
 
@@ -286,7 +296,9 @@ public sealed class FakeDiscord : IAsyncDisposable
             if (options.ApplicationId is { } applicationId && applicationId != token.Id)
             {
                 throw new ArgumentException(
-                    $"ApplicationId {applicationId} disagrees with the ID {token.Id} encoded in the bot token.", nameof(options));
+                    $"ApplicationId {applicationId} disagrees with the ID {token.Id} encoded in the bot token.",
+                    nameof(options)
+                );
             }
 
             return token.Id;

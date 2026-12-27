@@ -8,8 +8,14 @@ namespace Enx.NetCord.Testing.Tests.Rest.Messages;
 
 public sealed class ReplyMessageTests
 {
-    private static async Task<(FakeDiscord Discord, RestClient Client, ulong ChannelId, ulong AuthorId, ulong OriginalId, ulong ReplyId)> ReplyAsync(
-        bool ping = true)
+    private static async Task<(
+        FakeDiscord Discord,
+        RestClient Client,
+        ulong ChannelId,
+        ulong AuthorId,
+        ulong OriginalId,
+        ulong ReplyId
+    )> ReplyAsync(bool ping = true)
     {
         var discord = FakeDiscord.Create();
         var guild = discord.Seed.Guild("Test");
@@ -27,7 +33,8 @@ public sealed class ReplyMessageTests
                 // Allowed mentions without replied_user: the reply does not ping.
                 AllowedMentions = ping ? null : new AllowedMentionsProperties(),
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         return (discord, rest, general.Id, aliceId, original, reply.Id);
     }
 
@@ -80,7 +87,8 @@ public sealed class ReplyMessageTests
         var last = await rest.SendMessageAsync(
             channelId,
             new MessageProperties { Content = "reply to the reply", MessageReference = MessageReferenceProperties.Reply(replyId) },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         using var single = await GetRawAsync(rest, $"/channels/{channelId}/messages/{last.Id}");
         using var list = await GetRawAsync(rest, $"/channels/{channelId}/messages", "?limit=1");
@@ -101,7 +109,10 @@ public sealed class ReplyMessageTests
     [InlineData(false, false)]
     [InlineData(false, true)]
     [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
-    public async Task ModifyMessageAsync_ContentOfAReplyWithoutAllowedMentions_KeepsThePingChoiceOfItsCreation(bool ping, bool targetDeleted)
+    public async Task ModifyMessageAsync_ContentOfAReplyWithoutAllowedMentions_KeepsThePingChoiceOfItsCreation(
+        bool ping,
+        bool targetDeleted
+    )
     {
         var (discord, rest, channelId, aliceId, originalId, replyId) = await ReplyAsync(ping);
         await using var disposableDiscord = discord;
@@ -131,7 +142,10 @@ public sealed class ReplyMessageTests
     [InlineData(false, false, true)]
     [Parity("PATCH /channels/{channel_id}/messages/{message_id}")]
     public async Task ModifyMessageAsync_ContentOfAReplyWithAllowedMentions_FollowsTheRepliedUserOfTheEdit(
-        bool ping, bool editPing, bool targetDeleted)
+        bool ping,
+        bool editPing,
+        bool targetDeleted
+    )
     {
         var (discord, rest, channelId, aliceId, originalId, replyId) = await ReplyAsync(ping);
         await using var disposableDiscord = discord;
@@ -149,7 +163,8 @@ public sealed class ReplyMessageTests
                 o.Content = "better answer";
                 o.AllowedMentions = new AllowedMentionsProperties { ReplyMention = editPing };
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         ulong[] expected = editPing ? [aliceId] : [];
         Assert.Equal(expected, edited.MentionedUsers.Select(user => user.Id));
@@ -174,7 +189,8 @@ public sealed class ReplyMessageTests
                 o.Content = "other";
                 o.AllowedMentions = new AllowedMentionsProperties { ReplyMention = !ping };
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var edited = await rest.ModifyMessageAsync(channelId, replyId, o => o.Content = "better answer", cancellationToken: Ct);
 

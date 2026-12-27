@@ -27,7 +27,8 @@ internal sealed class RestPipelineContext
         IRestIdentityResolver identities,
         UnimplementedRouteMode unimplementedRoutes = UnimplementedRouteMode.Lenient,
         IRestAttemptSink? journal = null,
-        string hostname = DefaultHostname)
+        string hostname = DefaultHostname
+    )
     {
         Routes = routes;
         State = state;

@@ -51,8 +51,14 @@ public sealed class CreateDmWithTheBotTests
         discord.Seed.GroupDMChannel([alice]);
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Post, Json("""{"access_tokens":["token"],"nicks":{}}"""), $"/users/@me/channels", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
+                HttpMethod.Post,
+                Json("""{"access_tokens":["token"],"nicks":{}}"""),
+                $"/users/@me/channels",
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal((HttpStatusCode.Forbidden, 50025), (exception.StatusCode, exception.Error!.Code));
         Assert.Single(discord.State.TakeProjection().Channels);

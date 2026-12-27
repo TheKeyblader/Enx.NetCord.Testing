@@ -75,10 +75,10 @@ public sealed class RestRoutingAndAuthTests
     [Parity("0")]
     public async Task GetCurrentUser_WhenLiteralRouteIsNotImplemented_DoesNotFallBackToParameterRoute()
     {
-        using var harness = new RestTestHarness(defaultBindings: false, extraBindings:
-        [
-            RouteBinding.Of("GET /users/{user_id}", _ => RestResult.NoContent()),
-        ]);
+        using var harness = new RestTestHarness(
+            defaultBindings: false,
+            extraBindings: [RouteBinding.Of("GET /users/{user_id}", _ => RestResult.NoContent())]
+        );
         using var client = harness.CreateClient();
 
         var exception = await Assert.ThrowsAsync<RestException>(() => client.GetCurrentUserAsync(cancellationToken: Ct));
@@ -98,8 +98,9 @@ public sealed class RestRoutingAndAuthTests
             using var harness = new RestTestHarness(mode);
             using var client = harness.CreateClient();
 
-            var exception = await Assert.ThrowsAsync<RestException>(
-                () => client.SendRequestAsync(HttpMethod.Put, $"/users/@me", cancellationToken: Ct));
+            var exception = await Assert.ThrowsAsync<RestException>(() =>
+                client.SendRequestAsync(HttpMethod.Put, $"/users/@me", cancellationToken: Ct)
+            );
             using var raw = await harness.SendRawAsync(HttpMethod.Put, "/users/@me", cancellationToken: Ct);
 
             Assert.Equal(HttpStatusCode.MethodNotAllowed, exception.StatusCode);
@@ -118,8 +119,9 @@ public sealed class RestRoutingAndAuthTests
         using var harness = new RestTestHarness();
         using var client = harness.CreateClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => client.SendRequestAsync(HttpMethod.Get, $"/this-route-does-not-exist", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            client.SendRequestAsync(HttpMethod.Get, $"/this-route-does-not-exist", cancellationToken: Ct)
+        );
 
         Assert.Equal(HttpStatusCode.NotFound, exception.StatusCode);
         Assert.Equal(0, exception.Error!.Code);
@@ -168,8 +170,9 @@ public sealed class RestRoutingAndAuthTests
         using var client = harness.CreateClient();
         var secret = new string('s', 70);
 
-        var exception = await Assert.ThrowsAsync<NotSupportedException>(
-            () => client.SendRequestAsync(HttpMethod.Get, $"/nothing/{secret}/here", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<NotSupportedException>(() =>
+            client.SendRequestAsync(HttpMethod.Get, $"/nothing/{secret}/here", cancellationToken: Ct)
+        );
 
         Assert.DoesNotContain(secret, exception.Message, StringComparison.Ordinal);
         Assert.Contains("[redacted]", exception.Message, StringComparison.Ordinal);
@@ -252,7 +255,12 @@ public sealed class RestRoutingAndAuthTests
         var content = new SpyContent("{}");
 
         using var response = await harness.SendRawAsync(
-            HttpMethod.Post, "/channels/1/messages", authorization: null, content: content, cancellationToken: Ct);
+            HttpMethod.Post,
+            "/channels/1/messages",
+            authorization: null,
+            content: content,
+            cancellationToken: Ct
+        );
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.False(content.WasRead);
@@ -269,7 +277,8 @@ public sealed class RestRoutingAndAuthTests
             HttpMethod.Post,
             new StringContent("{\"type\":1}", System.Text.Encoding.UTF8, "application/json"),
             $"/interactions/{1UL}/{"interaction-token"}/callback",
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal(1, harness.Calls("POST /interactions/{interaction_id}/{interaction_token}/callback"));
     }
@@ -281,7 +290,11 @@ public sealed class RestRoutingAndAuthTests
         using var harness = new RestTestHarness();
 
         using var response = await harness.SendRawAsync(
-            HttpMethod.Post, "/interactions/1/some-token/callback", authorization: "Bot NDM.other.token", cancellationToken: Ct);
+            HttpMethod.Post,
+            "/interactions/1/some-token/callback",
+            authorization: "Bot NDM.other.token",
+            cancellationToken: Ct
+        );
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.Equal(1, harness.Calls(Key));
@@ -291,7 +304,9 @@ public sealed class RestRoutingAndAuthTests
     [Fact]
     public async Task SendRequest_OnlyOAuth2Operation_RefusesTheBotToken()
     {
-        using var harness = new RestTestHarness(extraBindings: [RouteBinding.Of("GET /users/@me/guilds/{guild_id}/member", _ => RestResult.NoContent())]);
+        using var harness = new RestTestHarness(
+            extraBindings: [RouteBinding.Of("GET /users/@me/guilds/{guild_id}/member", _ => RestResult.NoContent())]
+        );
         using var client = harness.CreateClient();
 
         var exception = await Assert.ThrowsAsync<RestException>(() => client.GetCurrentUserGuildUserAsync(1, cancellationToken: Ct));
@@ -307,7 +322,10 @@ public sealed class RestRoutingAndAuthTests
         var stranger = harness.CreateClient("NDM.other.token");
         var second = harness.CreateClient();
 
-        Assert.Equal(HttpStatusCode.Unauthorized, (await Assert.ThrowsAsync<RestException>(() => stranger.GetCurrentUserAsync(cancellationToken: Ct))).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await Assert.ThrowsAsync<RestException>(() => stranger.GetCurrentUserAsync(cancellationToken: Ct))).StatusCode
+        );
         Assert.Equal(RestTestHarness.BotId, (await good.GetCurrentUserAsync(cancellationToken: Ct)).Id);
 
         good.Dispose();
@@ -324,7 +342,9 @@ public sealed class RestRoutingAndAuthTests
         handler.AddDefaultHeader("authorization", ["Bot NDM.other.token"]);
 
         using var denied = await handler.SendAsync(
-            new HttpRequestMessage(HttpMethod.Get, "https://fake.discord.test/api/v10/users/@me"), Ct);
+            new HttpRequestMessage(HttpMethod.Get, "https://fake.discord.test/api/v10/users/@me"),
+            Ct
+        );
         using var request = new HttpRequestMessage(HttpMethod.Get, "https://fake.discord.test/api/v10/users/@me");
         request.Headers.TryAddWithoutValidation("Authorization", "Bot " + RestTestHarness.BotRawToken);
         using var allowed = await handler.SendAsync(request, Ct);
@@ -338,8 +358,9 @@ public sealed class RestRoutingAndAuthTests
     {
         using var harness = new RestTestHarness();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => harness.SendRawAsync(HttpMethod.Get, "/users/@me", host: "discord.com", cancellationToken: Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            harness.SendRawAsync(HttpMethod.Get, "/users/@me", host: "discord.com", cancellationToken: Ct)
+        );
 
         var attempt = Assert.Single(harness.Journal.Attempts);
         Assert.Equal(RestAttemptOutcome.Faulted, attempt.Outcome);

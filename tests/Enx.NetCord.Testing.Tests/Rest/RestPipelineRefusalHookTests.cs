@@ -35,12 +35,15 @@ public sealed class RestPipelineRefusalHookTests
                     RouteBinding.Of(
                         Key,
                         handler ?? (_ => RestResult.NoContent()),
-                        request => request.Body is { } body && Encoding.UTF8.GetString(body.Content.Span).Contains("bad", StringComparison.Ordinal)
-                            ? DiscordError.InvalidJson()
-                            : RestValidation.Valid("ok"),
-                        (_, status, code, at) => calls.Add(new Call(status, code, at, holder!.Journal.Attempts.Count))),
+                        request =>
+                            request.Body is { } body && Encoding.UTF8.GetString(body.Content.Span).Contains("bad", StringComparison.Ordinal)
+                                ? DiscordError.InvalidJson()
+                                : RestValidation.Valid("ok"),
+                        (_, status, code, at) => calls.Add(new Call(status, code, at, holder!.Journal.Attempts.Count))
+                    ),
                 ],
-                defaultBindings: false);
+                defaultBindings: false
+            );
             holder = _harness;
         }
 

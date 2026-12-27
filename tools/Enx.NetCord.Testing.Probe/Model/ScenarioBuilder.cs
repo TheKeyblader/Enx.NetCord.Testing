@@ -57,15 +57,9 @@ internal sealed partial class ScenarioBuilder
             ProbeAuth.Bot,
             [],
             [],
-            false);
-        var cleanup = new ProbeRequestSpec(
-            HttpMethod.Delete,
-            ProbeRoute.From("/channels/", reference),
-            null,
-            ProbeAuth.Bot,
-            [],
-            [],
-            false);
+            false
+        );
+        var cleanup = new ProbeRequestSpec(HttpMethod.Delete, ProbeRoute.From("/channels/", reference), null, ProbeAuth.Bot, [], [], false);
         create.Route.Validate();
         cleanup.Route.Validate();
         _setup.Add(new SetupResource("channel", reference, create, "id", cleanup));
@@ -98,7 +92,10 @@ internal sealed partial class ScenarioBuilder
     /// </summary>
     public Ref TempMessage(Ref channel, string content)
     {
-        if (channel.Kind != RefKind.Temporary && !(channel.Kind == RefKind.Configured && channel.ConfigurationKey?.StartsWith("Channels:", StringComparison.Ordinal) == true))
+        if (
+            channel.Kind != RefKind.Temporary
+            && !(channel.Kind == RefKind.Configured && channel.ConfigurationKey?.StartsWith("Channels:", StringComparison.Ordinal) == true)
+        )
         {
             throw new ScenarioException($"A temporary message needs a temporary or a configured channel, not {channel.Label}.");
         }
@@ -111,7 +108,8 @@ internal sealed partial class ScenarioBuilder
             ProbeAuth.Bot,
             [],
             [],
-            false);
+            false
+        );
         var cleanup = new ProbeRequestSpec(
             HttpMethod.Delete,
             ProbeRoute.From("/channels/", channel, "/messages/", reference),
@@ -119,7 +117,8 @@ internal sealed partial class ScenarioBuilder
             ProbeAuth.Bot,
             [],
             [],
-            false);
+            false
+        );
         create.Route.Validate();
         cleanup.Route.Validate();
         _setup.Add(new SetupResource("message", reference, create, "id", cleanup));
@@ -215,7 +214,18 @@ internal sealed partial class ScenarioBuilder
             }
         }
 
-        return new ProbePlan(id, title, [.. requires], [.. _replaces], [.. _costs], [.. _deviations], [.. _setup], steps, [.. _gateways], [.. _rawGateways]);
+        return new ProbePlan(
+            id,
+            title,
+            [.. requires],
+            [.. _replaces],
+            [.. _costs],
+            [.. _deviations],
+            [.. _setup],
+            steps,
+            [.. _gateways],
+            [.. _rawGateways]
+        );
     }
 
     internal string NextLabel(string kind)
@@ -244,7 +254,8 @@ internal sealed partial class ScenarioBuilder
 
     private static void EnsureGuildAlias(Ref guild)
     {
-        var configured = guild.Kind == RefKind.Configured && guild.ConfigurationKey?.StartsWith("Guilds:", StringComparison.Ordinal) == true;
+        var configured =
+            guild.Kind == RefKind.Configured && guild.ConfigurationKey?.StartsWith("Guilds:", StringComparison.Ordinal) == true;
         if (!configured && guild.Kind != RefKind.ShardGuild)
         {
             throw new ScenarioException($"A temporary channel needs a configured guild, not {guild.Label}.");
@@ -602,7 +613,9 @@ internal sealed partial class StepBuilder
     {
         if (name is not ("X-Audit-Log-Reason" or "X-Discord-Locale" or "Accept-Language"))
         {
-            throw new ScenarioException($"Step {Number}: header '{name}' is not allowed; the tool sends X-Audit-Log-Reason, X-Discord-Locale and Accept-Language only.");
+            throw new ScenarioException(
+                $"Step {Number}: header '{name}' is not allowed; the tool sends X-Audit-Log-Reason, X-Discord-Locale and Accept-Language only."
+            );
         }
 
         _headers.Add(new(name, value));
@@ -659,7 +672,12 @@ internal sealed partial class StepBuilder
     }
 
     /// <summary>Keeps the string at <paramref name="path"/> of the response as a secret (registered for redaction before it is journaled).</summary>
-    public StepBuilder CaptureSecret(string path, string kind, out SecretRef value, [CallerArgumentExpression(nameof(value))] string? name = null)
+    public StepBuilder CaptureSecret(
+        string path,
+        string kind,
+        out SecretRef value,
+        [CallerArgumentExpression(nameof(value))] string? name = null
+    )
     {
         value = new SecretRef(kind, "{" + CleanName(name) + "}", definedAt: _index);
         _captures.Add(new CaptureSpec(path, null, value));
@@ -694,7 +712,9 @@ internal sealed partial class StepBuilder
 
         if (_dispatches is not null && _trigger == StepTrigger.Raw)
         {
-            throw new ScenarioException($"Step {Number}: a raw exchange reads its own frames; dispatches are expected on a NetCord handle.");
+            throw new ScenarioException(
+                $"Step {Number}: a raw exchange reads its own frames; dispatches are expected on a NetCord handle."
+            );
         }
 
         if (_dispatches is not null && _trigger == StepTrigger.Disconnect && _dispatches.Handle == _handle)
@@ -702,7 +722,10 @@ internal sealed partial class StepBuilder
             throw new ScenarioException($"Step {Number}: a disconnecting step cannot expect dispatches on the handle it closes.");
         }
 
-        if (_trigger != StepTrigger.Rest && (_expectation is not null || _captures.Count > 0 || _observes.Count > 0 || _body is not null || _rawBody is not null))
+        if (
+            _trigger != StepTrigger.Rest
+            && (_expectation is not null || _captures.Count > 0 || _observes.Count > 0 || _body is not null || _rawBody is not null)
+        )
         {
             throw new ScenarioException($"Step {Number}: only a Rest step takes a body, captures, observations or an expectation.");
         }
@@ -716,23 +739,39 @@ internal sealed partial class StepBuilder
         SeriesSpec? series = null;
         if (_trigger == StepTrigger.Rest)
         {
-            request = new ProbeRequestSpec(_method!, _route!, _body, _auth, [.. _query], [.. _headers], _keepAllowedMentions, _rawBody, [.. _refQuery]);
+            request = new ProbeRequestSpec(
+                _method!,
+                _route!,
+                _body,
+                _auth,
+                [.. _query],
+                [.. _headers],
+                _keepAllowedMentions,
+                _rawBody,
+                [.. _refQuery]
+            );
             if (_times > 0)
             {
                 if (_captures.Count > 0 || _cleanup is not null)
                 {
-                    throw new ScenarioException($"Step {Number}: a series keeps its captures with CaptureEach and its cleanup with CleanupEach.");
+                    throw new ScenarioException(
+                        $"Step {Number}: a series keeps its captures with CaptureEach and its cleanup with CleanupEach."
+                    );
                 }
 
-                IReadOnlyList<ProbeRequestSpec>? perItem = _perItem?.Select(spec => spec with
-                {
-                    Body = _body,
-                    Query = [.. _query],
-                    Headers = [.. _headers],
-                    KeepAllowedMentions = _keepAllowedMentions,
-                    RawBody = _rawBody,
-                    RefQuery = [.. _refQuery],
-                }).ToList();
+                IReadOnlyList<ProbeRequestSpec>? perItem = _perItem
+                    ?.Select(spec =>
+                        spec with
+                        {
+                            Body = _body,
+                            Query = [.. _query],
+                            Headers = [.. _headers],
+                            KeepAllowedMentions = _keepAllowedMentions,
+                            RawBody = _rawBody,
+                            RefQuery = [.. _refQuery],
+                        }
+                    )
+                    .ToList();
                 series = new SeriesSpec(_times, perItem, _last, _captureList, _captureEachPath, [.. _cleanupEach ?? []]);
             }
             else if (_last is not null || _captureList is not null)
@@ -746,7 +785,22 @@ internal sealed partial class StepBuilder
             throw new ScenarioException($"Step {Number}: only a Rest step registers a cleanup.");
         }
 
-        return new ProbeStep(Number, Title, _trigger.Value, request, _expectation, [.. _captures], [.. _observes], _wait, _reason, _cleanup, _handle, _exchange, _dispatches, series);
+        return new ProbeStep(
+            Number,
+            Title,
+            _trigger.Value,
+            request,
+            _expectation,
+            [.. _captures],
+            [.. _observes],
+            _wait,
+            _reason,
+            _cleanup,
+            _handle,
+            _exchange,
+            _dispatches,
+            series
+        );
     }
 
     private void SetTrigger(StepTrigger trigger)

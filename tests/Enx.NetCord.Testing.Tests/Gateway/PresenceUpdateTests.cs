@@ -18,7 +18,10 @@ public sealed class PresenceUpdateTests
     {
         await using var discord = FakeDiscord.Create();
         discord.Seed.Guild("Test");
-        var presence = new PresenceProperties(UserStatusType.DoNotDisturb) { Activities = [new UserActivityProperties("tests", UserActivityType.Playing)] };
+        var presence = new PresenceProperties(UserStatusType.DoNotDisturb)
+        {
+            Activities = [new UserActivityProperties("tests", UserActivityType.Playing)],
+        };
         using var client = discord.CreateGatewayClient(new() { Intents = GatewayIntents.All, Presence = presence });
         var updates = 0;
         client.PresenceUpdate += _ =>
@@ -60,7 +63,9 @@ public sealed class PresenceUpdateTests
         using var connection = await GatewayTestSupport.OpenAsync(discord);
 
         await GatewayTestSupport.SendTextAsync(
-            connection, $$"""{"op":2,"d":{"token":"{{discord.Token.RawToken}}","properties":{},"intents":1,"presence":{{presence}} } }""");
+            connection,
+            $$"""{"op":2,"d":{"token":"{{discord.Token.RawToken}}","properties":{},"intents":1,"presence":{{presence}} } }"""
+        );
 
         // A null presence of IDENTIFY is an absent one.
         if (presence == "null")
@@ -74,19 +79,19 @@ public sealed class PresenceUpdateTests
 
     /// <summary>Gets presences that break the documented structure.</summary>
     public static TheoryData<string> MalformedPresences =>
-    [
-        "null",
-        "[]",
-        "{}",
-        """{"status":"away"}""",
-        """{"status":1}""",
-        """{"status":"online","since":"now"}""",
-        """{"status":"online","afk":"no"}""",
-        """{"status":"online","activities":{} }""",
-        """{"status":"online","activities":["tests"]}""",
-        """{"status":"online","activities":[{"name":"tests"}]}""",
-        """{"status":"online","activities":[{"type":0}]}""",
-    ];
+        [
+            "null",
+            "[]",
+            "{}",
+            """{"status":"away"}""",
+            """{"status":1}""",
+            """{"status":"online","since":"now"}""",
+            """{"status":"online","afk":"no"}""",
+            """{"status":"online","activities":{} }""",
+            """{"status":"online","activities":["tests"]}""",
+            """{"status":"online","activities":[{"name":"tests"}]}""",
+            """{"status":"online","activities":[{"type":0}]}""",
+        ];
 
     [Theory]
     [InlineData(31, "null")]

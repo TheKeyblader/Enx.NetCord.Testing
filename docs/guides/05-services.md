@@ -36,9 +36,7 @@ var general = guild.TextChannel("general").Id;
 
 var commands = new ApplicationCommandService<ApplicationCommandContext>();
 commands.AddModule<CommandModule>(); // the sample bot's module
-await using var bot = await discord.Services()
-    .AddApplicationCommands(commands)
-    .BuildAsync(Ct);
+await using var bot = await discord.Services().AddApplicationCommands(commands).BuildAsync(Ct);
 
 var result = await bot.ExecuteAsync(discord.Interactions.SlashCommand("ping", alice, general), Ct);
 
@@ -54,10 +52,7 @@ l'interaction par `INTERACTION_CREATE`, et `Context.Guild` vient du cache du cli
 montage que ci-dessus :
 
 ```csharp
-await using var bot = await discord.Services()
-    .AddApplicationCommands(commands)
-    .ConnectGateway()
-    .BuildAsync(Ct);
+await using var bot = await discord.Services().AddApplicationCommands(commands).ConnectGateway().BuildAsync(Ct);
 
 var result = await bot.ExecuteAsync(discord.Interactions.SlashCommand("ping", alice, general), Ct);
 
@@ -89,9 +84,7 @@ var general = guild.TextChannel("general");
 
 var commands = new CommandService<CommandContext>();
 commands.AddModule<TextModule>();
-await using var bot = await discord.Services()
-    .AddCommands(commands, "!")
-    .BuildAsync(Ct);
+await using var bot = await discord.Services().AddCommands(commands, "!").BuildAsync(Ct);
 
 var message = general.Message("!add 40 2", alice);
 var result = await bot.WaitForCommandAsync(message, Ct);
@@ -127,7 +120,8 @@ partage la valeur entre `Program.cs` et ses tests
 l'oubli se voit :
 
 ```csharp
-await using var bot = await discord.Services()
+await using var bot = await discord
+    .Services()
     .ConnectGateway(new() { Intents = GatewayIntents.AllNonPrivileged })
     .AddCommands(commands, "!")
     .BuildAsync(Ct);

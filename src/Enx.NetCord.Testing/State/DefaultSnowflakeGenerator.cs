@@ -13,21 +13,18 @@ internal sealed class DefaultSnowflakeGenerator : ISnowflakeGenerator
     public ulong Next(DateTimeOffset timestamp)
     {
         var requested = Snowflake.MillisecondsOf(timestamp)
-            ?? throw new InvalidOperationException(
-                "The requested instant is outside the 42-bit snowflake timestamp range.");
+            ?? throw new InvalidOperationException("The requested instant is outside the 42-bit snowflake timestamp range.");
 
         ulong counter;
         if (requested < _lastMilliseconds)
         {
-            throw new InvalidOperationException(
-                "The requested instant is earlier than the last millisecond allocated by this generator.");
+            throw new InvalidOperationException("The requested instant is earlier than the last millisecond allocated by this generator.");
         }
         else if (requested == _lastMilliseconds)
         {
             if (_counter >= Snowflake.MaxCounter)
             {
-                throw new InvalidOperationException(
-                    "The 22-bit snowflake counter is exhausted for the requested millisecond.");
+                throw new InvalidOperationException("The 22-bit snowflake counter is exhausted for the requested millisecond.");
             }
 
             counter = _counter + 1;

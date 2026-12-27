@@ -39,7 +39,11 @@ internal sealed record ActivityValue(string Name, int Type, string? State, strin
 /// <param name="Status">The status.</param>
 /// <param name="Activities">The activities, in display order.</param>
 /// <param name="Platforms">The clients the user is active on, without duplicates, in the order of <see cref="PresencePlatform"/>.</param>
-internal sealed record PresenceValue(PresenceStatus Status, EquatableArray<ActivityValue> Activities, EquatableArray<PresencePlatform> Platforms);
+internal sealed record PresenceValue(
+    PresenceStatus Status,
+    EquatableArray<ActivityValue> Activities,
+    EquatableArray<PresencePlatform> Platforms
+);
 
 /// <summary>A detached presence of a user.</summary>
 /// <param name="UserId">The user.</param>

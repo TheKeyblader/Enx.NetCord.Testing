@@ -85,7 +85,10 @@ public abstract class InteractionRequest
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The transport of <paramref name="options"/> is not a defined value.</exception>
     public Task<InteractionResult> ExecuteAsync(
-        Func<Interaction, ValueTask> handler, InteractionExecutionOptions? options = null, CancellationToken cancellationToken = default)
+        Func<Interaction, ValueTask> handler,
+        InteractionExecutionOptions? options = null,
+        CancellationToken cancellationToken = default
+    )
     {
         ArgumentNullException.ThrowIfNull(handler);
         return Owner.ExecuteAsync(this, interaction => handler(interaction).AsTask(), options, cancellationToken);
@@ -109,7 +112,10 @@ public abstract class InteractionRequest
     /// <exception cref="ArgumentOutOfRangeException">The transport of <paramref name="options"/> is not a defined value.</exception>
     [OverloadResolutionPriority(1)]
     public Task<InteractionResult> ExecuteAsync(
-        Func<Interaction, Task> handler, InteractionExecutionOptions? options = null, CancellationToken cancellationToken = default)
+        Func<Interaction, Task> handler,
+        InteractionExecutionOptions? options = null,
+        CancellationToken cancellationToken = default
+    )
     {
         ArgumentNullException.ThrowIfNull(handler);
         return Owner.ExecuteAsync(this, handler, options, cancellationToken);
@@ -165,7 +171,8 @@ public abstract class InteractionRequest
     /// A handler of a connected client threw while handling this interaction: its exception is rethrown unchanged (an
     /// <see cref="AggregateException"/> when several did). The interaction and what the bot sent remain.
     /// </exception>
-    public Task<InteractionResult> DispatchAsync(CancellationToken cancellationToken = default) => Owner.DispatchAsync(this, cancellationToken);
+    public Task<InteractionResult> DispatchAsync(CancellationToken cancellationToken = default) =>
+        Owner.DispatchAsync(this, cancellationToken);
 
     /// <summary>
     /// Finds the channel the interaction would happen in, without creating or checking anything else: its guild decides the shard that must be

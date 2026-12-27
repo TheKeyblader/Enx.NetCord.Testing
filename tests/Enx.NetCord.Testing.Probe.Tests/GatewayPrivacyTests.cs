@@ -25,28 +25,89 @@ public sealed class GatewayPrivacyTests
     private static string User(string id) => $$"""{"id":"{{id}}","username":"{{(id == Stranger ? Secret + "-name" : "known-name")}}"}""";
 
     /// <summary>One entry per family: the event, a payload of a stranger, the reason it is dropped.</summary>
-    public static TheoryData<string, string, string> Families() => new()
-    {
-        { "MESSAGE_CREATE", $$"""{"id":"{{StrangerMessage}}","channel_id":"{{StrangerChannel}}","content":"{{Secret}}","author":{{User(Stranger)}} }""", "foreign-dm" },
-        { "MESSAGE_UPDATE", $$"""{"id":"{{StrangerMessage}}","channel_id":"{{StrangerChannel}}","content":"{{Secret}}","author":{{User(Stranger)}} }""", "foreign-dm" },
-        { "MESSAGE_CREATE", $$"""{"id":"{{StrangerMessage}}","channel_id":"{{StrangerChannel}}","content":"{{Secret}}","author":{{User(Ids.Operator)}},"mentions":[{{User(Stranger)}}]}""", "foreign-dm" },
-        { "MESSAGE_CREATE", $$"""{"id":"{{StrangerMessage}}","channel_id":"{{StrangerChannel}}","content":"x","author":{{User(Ids.Operator)}},"referenced_message":{"id":"1","content":"{{Secret}}","author":{{User(Stranger)}} } }""", "foreign-dm" },
-        { "TYPING_START", $$"""{"channel_id":"{{StrangerChannel}}","user_id":"{{Stranger}}","timestamp":1700000000}""", "foreign-dm" },
-        { "MESSAGE_REACTION_ADD", $$"""{"user_id":"{{Stranger}}","channel_id":"{{StrangerChannel}}","message_id":"{{StrangerMessage}}","emoji":{"id":null,"name":"{{Secret}}" } }""", "foreign-dm" },
-        { "MESSAGE_REACTION_ADD", $$"""{"user_id":"{{Ids.Operator}}","channel_id":"{{StrangerChannel}}","message_id":"{{StrangerMessage}}","message_author_id":"{{Stranger}}","emoji":{"id":null,"name":"x"} }""", "foreign-dm" },
-        { "MESSAGE_REACTION_REMOVE", $$"""{"user_id":"{{Stranger}}","channel_id":"{{StrangerChannel}}","message_id":"{{StrangerMessage}}","emoji":{"id":null,"name":"{{Secret}}" } }""", "foreign-dm" },
-        { "MESSAGE_REACTION_REMOVE_ALL", $$"""{"channel_id":"{{StrangerChannel}}","message_id":"{{StrangerMessage}}"}""", "unknown-private-channel" },
-        { "MESSAGE_REACTION_REMOVE_EMOJI", $$"""{"channel_id":"{{StrangerChannel}}","message_id":"{{StrangerMessage}}","emoji":{"id":null,"name":"{{Secret}}" } }""", "unknown-private-channel" },
-        { "MESSAGE_DELETE", $$"""{"id":"{{StrangerMessage}}","channel_id":"{{StrangerChannel}}"}""", "unknown-private-channel" },
-        { "MESSAGE_DELETE_BULK", $$"""{"ids":["{{StrangerMessage}}"],"channel_id":"{{StrangerChannel}}"}""", "unknown-private-channel" },
-        { "CHANNEL_PINS_UPDATE", $$"""{"channel_id":"{{StrangerChannel}}","last_pin_timestamp":"2026-12-06T10:00:00+00:00"}""", "unknown-private-channel" },
-        { "CHANNEL_CREATE", $$"""{"id":"{{StrangerChannel}}","type":1,"recipients":[{{User(Stranger)}}]}""", "foreign-dm" },
-        { "CHANNEL_UPDATE", $$"""{"id":"{{StrangerChannel}}","type":3,"name":"{{Secret}}","owner_id":"{{Stranger}}","recipients":[{{User(Ids.Operator)}}]}""", "foreign-dm" },
-        { "CHANNEL_DELETE", $$"""{"id":"{{StrangerChannel}}","type":1}""", "unknown-private-channel" },
-        { "INTERACTION_CREATE", $$"""{"id":"{{StrangerMessage}}","type":2,"channel_id":"{{StrangerChannel}}","user":{{User(Stranger)}},"data":{"name":"{{Secret}}" } }""", "foreign-dm" },
-        { "MESSAGE_POLL_VOTE_ADD", $$"""{"user_id":"{{Stranger}}","channel_id":"{{StrangerChannel}}","message_id":"{{StrangerMessage}}","answer_id":1}""", "foreign-dm" },
-        { "ENTITLEMENT_CREATE", $$"""{"id":"{{StrangerMessage}}","user_id":"{{Stranger}}","sku_id":"1","application_id":"2","type":8}""", "foreign-dm" },
-    };
+    public static TheoryData<string, string, string> Families() =>
+        new()
+        {
+            {
+                "MESSAGE_CREATE",
+                $$"""{"id":"{{StrangerMessage}}","channel_id":"{{StrangerChannel}}","content":"{{Secret}}","author":{{User(Stranger)}} }""",
+                "foreign-dm"
+            },
+            {
+                "MESSAGE_UPDATE",
+                $$"""{"id":"{{StrangerMessage}}","channel_id":"{{StrangerChannel}}","content":"{{Secret}}","author":{{User(Stranger)}} }""",
+                "foreign-dm"
+            },
+            {
+                "MESSAGE_CREATE",
+                $$"""{"id":"{{StrangerMessage}}","channel_id":"{{StrangerChannel}}","content":"{{Secret}}","author":{{User(Ids.Operator)}},"mentions":[{{User(Stranger)}}]}""",
+                "foreign-dm"
+            },
+            {
+                "MESSAGE_CREATE",
+                $$"""{"id":"{{StrangerMessage}}","channel_id":"{{StrangerChannel}}","content":"x","author":{{User(Ids.Operator)}},"referenced_message":{"id":"1","content":"{{Secret}}","author":{{User(Stranger)}} } }""",
+                "foreign-dm"
+            },
+            { "TYPING_START", $$"""{"channel_id":"{{StrangerChannel}}","user_id":"{{Stranger}}","timestamp":1700000000}""", "foreign-dm" },
+            {
+                "MESSAGE_REACTION_ADD",
+                $$"""{"user_id":"{{Stranger}}","channel_id":"{{StrangerChannel}}","message_id":"{{StrangerMessage}}","emoji":{"id":null,"name":"{{Secret}}" } }""",
+                "foreign-dm"
+            },
+            {
+                "MESSAGE_REACTION_ADD",
+                $$"""{"user_id":"{{Ids.Operator}}","channel_id":"{{StrangerChannel}}","message_id":"{{StrangerMessage}}","message_author_id":"{{Stranger}}","emoji":{"id":null,"name":"x"} }""",
+                "foreign-dm"
+            },
+            {
+                "MESSAGE_REACTION_REMOVE",
+                $$"""{"user_id":"{{Stranger}}","channel_id":"{{StrangerChannel}}","message_id":"{{StrangerMessage}}","emoji":{"id":null,"name":"{{Secret}}" } }""",
+                "foreign-dm"
+            },
+            {
+                "MESSAGE_REACTION_REMOVE_ALL",
+                $$"""{"channel_id":"{{StrangerChannel}}","message_id":"{{StrangerMessage}}"}""",
+                "unknown-private-channel"
+            },
+            {
+                "MESSAGE_REACTION_REMOVE_EMOJI",
+                $$"""{"channel_id":"{{StrangerChannel}}","message_id":"{{StrangerMessage}}","emoji":{"id":null,"name":"{{Secret}}" } }""",
+                "unknown-private-channel"
+            },
+            { "MESSAGE_DELETE", $$"""{"id":"{{StrangerMessage}}","channel_id":"{{StrangerChannel}}"}""", "unknown-private-channel" },
+            {
+                "MESSAGE_DELETE_BULK",
+                $$"""{"ids":["{{StrangerMessage}}"],"channel_id":"{{StrangerChannel}}"}""",
+                "unknown-private-channel"
+            },
+            {
+                "CHANNEL_PINS_UPDATE",
+                $$"""{"channel_id":"{{StrangerChannel}}","last_pin_timestamp":"2026-12-06T10:00:00+00:00"}""",
+                "unknown-private-channel"
+            },
+            { "CHANNEL_CREATE", $$"""{"id":"{{StrangerChannel}}","type":1,"recipients":[{{User(Stranger)}}]}""", "foreign-dm" },
+            {
+                "CHANNEL_UPDATE",
+                $$"""{"id":"{{StrangerChannel}}","type":3,"name":"{{Secret}}","owner_id":"{{Stranger}}","recipients":[{{User(Ids.Operator)}}]}""",
+                "foreign-dm"
+            },
+            { "CHANNEL_DELETE", $$"""{"id":"{{StrangerChannel}}","type":1}""", "unknown-private-channel" },
+            {
+                "INTERACTION_CREATE",
+                $$"""{"id":"{{StrangerMessage}}","type":2,"channel_id":"{{StrangerChannel}}","user":{{User(Stranger)}},"data":{"name":"{{Secret}}" } }""",
+                "foreign-dm"
+            },
+            {
+                "MESSAGE_POLL_VOTE_ADD",
+                $$"""{"user_id":"{{Stranger}}","channel_id":"{{StrangerChannel}}","message_id":"{{StrangerMessage}}","answer_id":1}""",
+                "foreign-dm"
+            },
+            {
+                "ENTITLEMENT_CREATE",
+                $$"""{"id":"{{StrangerMessage}}","user_id":"{{Stranger}}","sku_id":"1","application_id":"2","type":8}""",
+                "foreign-dm"
+            },
+        };
 
     private static void AssertNothingOfTheStrangerIn(string text)
     {
@@ -71,8 +132,14 @@ public sealed class GatewayPrivacyTests
     [InlineData("MESSAGE_CREATE", """{"id":"1","channel_id":"2","content":"hi","author":{"id":"300000000000000001","username":"u"}}""")]
     [InlineData("MESSAGE_CREATE", """{"id":"1","channel_id":"2","content":"hi","author":{"id":"400000000000000002","username":"bot"}}""")]
     [InlineData("TYPING_START", """{"channel_id":"2","user_id":"300000000000000001","timestamp":1}""")]
-    [InlineData("MESSAGE_REACTION_ADD", """{"user_id":"300000000000000002","channel_id":"2","message_id":"1","emoji":{"id":null,"name":"x"}}""")]
-    [InlineData("MESSAGE_REACTION_ADD", """{"user_id":"400000000000000002","channel_id":"2","message_id":"1","message_author_id":"300000000000000001","emoji":{"id":null,"name":"x"}}""")]
+    [InlineData(
+        "MESSAGE_REACTION_ADD",
+        """{"user_id":"300000000000000002","channel_id":"2","message_id":"1","emoji":{"id":null,"name":"x"}}"""
+    )]
+    [InlineData(
+        "MESSAGE_REACTION_ADD",
+        """{"user_id":"400000000000000002","channel_id":"2","message_id":"1","message_author_id":"300000000000000001","emoji":{"id":null,"name":"x"}}"""
+    )]
     [InlineData("CHANNEL_CREATE", """{"id":"2","type":1,"recipients":[{"id":"300000000000000001","username":"u"}]}""")]
     [InlineData("USER_UPDATE", """{"id":"400000000000000002","username":"bot"}""")]
     [InlineData("READY", """{"session_id":"s","user":{"id":"777777777777777777","username":"u"},"guilds":[]}""")]
@@ -86,7 +153,9 @@ public sealed class GatewayPrivacyTests
     public void DropReason_ADispatchOfAGuildOfTheWhitelist_IsKeptWhoeverItNames()
     {
         // The guild rule is the one of MP-03: the whitelist decides, the accounts of a guild are not a private matter.
-        var frame = GatewayFrame.Parse(Wire.Dispatch("TYPING_START", 5, $$"""{"guild_id":"{{Ids.G1}}","channel_id":"{{Ids.CH1}}","user_id":"{{Stranger}}"}"""));
+        var frame = GatewayFrame.Parse(
+            Wire.Dispatch("TYPING_START", 5, $$"""{"guild_id":"{{Ids.G1}}","channel_id":"{{Ids.CH1}}","user_id":"{{Stranger}}"}""")
+        );
 
         Assert.Null(Privacy().DropReason(frame));
     }
@@ -113,8 +182,7 @@ public sealed class GatewayPrivacyTests
         string.Concat(Enumerable.Repeat("{\"n\":", levels)) + innermost + new string('}', levels);
 
     /// <summary>A text JsonNode.Parse refuses (deeper than 64 levels), with the secret at the bottom.</summary>
-    private static string Unreadable() =>
-        "{\"op\":0,\"s\":5,\"t\":\"MESSAGE_CREATE\",\"d\":" + Nested(70, $"\"{Secret}\"") + "}";
+    private static string Unreadable() => "{\"op\":0,\"s\":5,\"t\":\"MESSAGE_CREATE\",\"d\":" + Nested(70, $"\"{Secret}\"") + "}";
 
     [Fact]
     public void DropReason_AnInboundFrameThatCannotBeRead_IsUnreadable_AndAnOutboundOneIsNot()
@@ -133,14 +201,16 @@ public sealed class GatewayPrivacyTests
         var fixture = new GatewayFixture(spacing: TimeSpan.Zero);
         var capture = new HandleCapture("bot", fixture.Runtime);
         var server = new ScriptedWebSocketConnection();
-        var connection = new CapturingWebSocketConnectionProvider(new ScriptedWebSocketProvider(() => server), capture, 0).CreateConnection();
+        var connection = new CapturingWebSocketConnectionProvider(
+            new ScriptedWebSocketProvider(() => server),
+            capture,
+            0
+        ).CreateConnection();
         await connection.OpenAsync(GatewayUri, TestContext.Current.CancellationToken);
         server.Push(Unreadable());
 
         var buffer = new byte[8192];
-        while (!(await connection.ReceiveAsync(buffer, TestContext.Current.CancellationToken)).EndOfMessage)
-        {
-        }
+        while (!(await connection.ReceiveAsync(buffer, TestContext.Current.CancellationToken)).EndOfMessage) { }
 
         var entry = Assert.Single(fixture.Journal.Of("gateway.frame"));
         Assert.Equal("unreadable", entry["dropped"]!.GetValue<string>());
@@ -189,7 +259,9 @@ public sealed class GatewayPrivacyTests
         Assert.Null(fixture.Runtime.Privacy.DropReason(received.Value));
         Assert.True(received.Dropped);
         Assert.Equal("unknown-private-channel", Assert.Single(fixture.Journal.Of("gateway.frame"))["dropped"]!.GetValue<string>());
-        var result = FrameEvaluator.Evaluate(Frame.Dispatch("MESSAGE_DELETE").Where("channel_id", Json.Is(StrangerChannel)), received, _ => null);
+        var result = FrameEvaluator.Evaluate(Frame.Dispatch("MESSAGE_DELETE").Where("channel_id", Json.Is(StrangerChannel)), received, _ =>
+            null
+        );
         Assert.Equal(Verdict.Mismatch, result.Verdict);
         AssertNothingOfTheStrangerIn(fixture.Journal.Text + result.Reason + result.ObservedText);
         await connection.DisposeAsync();
@@ -200,7 +272,13 @@ public sealed class GatewayPrivacyTests
     {
         // The bot writes in a stranger's DM and mentions the operator: the operator is named, not acting.
         var privacy = Privacy();
-        var mention = GatewayFrame.Parse(Wire.Dispatch("MESSAGE_CREATE", 4, $$"""{"id":"1","channel_id":"2","content":"hi","author":{{User(Ids.Bot)}},"mentions":[{{User(Ids.Operator)}}]}"""));
+        var mention = GatewayFrame.Parse(
+            Wire.Dispatch(
+                "MESSAGE_CREATE",
+                4,
+                $$"""{"id":"1","channel_id":"2","content":"hi","author":{{User(Ids.Bot)}},"mentions":[{{User(Ids.Operator)}}]}"""
+            )
+        );
         var delete = GatewayFrame.Parse(Wire.Dispatch("MESSAGE_DELETE", 5, """{"id":"1","channel_id":"2"}"""));
         var pins = GatewayFrame.Parse(Wire.Dispatch("CHANNEL_PINS_UPDATE", 6, """{"channel_id":"2"}"""));
 
@@ -214,17 +292,32 @@ public sealed class GatewayPrivacyTests
     public void DropReason_ACitedMessageOfTheOperator_TeachesNoChannel()
     {
         var privacy = Privacy();
-        var cited = GatewayFrame.Parse(Wire.Dispatch("MESSAGE_CREATE", 4, $$"""{"id":"1","channel_id":"2","content":"hi","author":{{User(Ids.Bot)}},"referenced_message":{"id":"0","author":{{User(Ids.Operator)}} } }"""));
+        var cited = GatewayFrame.Parse(
+            Wire.Dispatch(
+                "MESSAGE_CREATE",
+                4,
+                $$"""{"id":"1","channel_id":"2","content":"hi","author":{{User(Ids.Bot)}},"referenced_message":{"id":"0","author":{{User(Ids.Operator)}} } }"""
+            )
+        );
 
         Assert.Null(privacy.DropReason(cited));
 
-        Assert.Equal("unknown-private-channel", privacy.DropReason(GatewayFrame.Parse(Wire.Dispatch("MESSAGE_DELETE", 5, """{"id":"1","channel_id":"2"}"""))));
+        Assert.Equal(
+            "unknown-private-channel",
+            privacy.DropReason(GatewayFrame.Parse(Wire.Dispatch("MESSAGE_DELETE", 5, """{"id":"1","channel_id":"2"}""")))
+        );
     }
 
     [Theory]
     [InlineData("TYPING_START", """{"channel_id":"2","user_id":"300000000000000001"}""")]
-    [InlineData("MESSAGE_REACTION_ADD", """{"user_id":"300000000000000001","channel_id":"2","message_id":"1","message_author_id":"400000000000000002","emoji":{"name":"x"}}""")]
-    [InlineData("MESSAGE_CREATE", """{"id":"1","channel_id":"2","author":{"id":"300000000000000001","username":"u"},"mentions":[{"id":"400000000000000002","username":"bot"}]}""")]
+    [InlineData(
+        "MESSAGE_REACTION_ADD",
+        """{"user_id":"300000000000000001","channel_id":"2","message_id":"1","message_author_id":"400000000000000002","emoji":{"name":"x"}}"""
+    )]
+    [InlineData(
+        "MESSAGE_CREATE",
+        """{"id":"1","channel_id":"2","author":{"id":"300000000000000001","username":"u"},"mentions":[{"id":"400000000000000002","username":"bot"}]}"""
+    )]
     [InlineData("INTERACTION_CREATE", """{"id":"1","channel_id":"2","user":{"id":"300000000000000001","username":"u"}}""")]
     [InlineData("CHANNEL_CREATE", """{"id":"2","type":1,"recipients":[{"id":"300000000000000001","username":"u"}]}""")]
     public void DropReason_AnActorThatIsAConfiguredAccount_TeachesItsChannel(string type, string data)
@@ -239,8 +332,12 @@ public sealed class GatewayPrivacyTests
     }
 
     [Theory]
-    [InlineData("""{"id":"1","channel_id":"2","author":{"id":"300000000000000001","username":"u"},"mentions":[{"id":"777777777777777777"}]}""")]
-    [InlineData("""{"id":"1","channel_id":"2","author":{"id":"300000000000000001","username":"u"},"member":{"user":{"id":"777777777777777777"}}}""")]
+    [InlineData(
+        """{"id":"1","channel_id":"2","author":{"id":"300000000000000001","username":"u"},"mentions":[{"id":"777777777777777777"}]}"""
+    )]
+    [InlineData(
+        """{"id":"1","channel_id":"2","author":{"id":"300000000000000001","username":"u"},"member":{"user":{"id":"777777777777777777"}}}"""
+    )]
     [InlineData("""{"id":"1","channel_id":"2","author":{"id":"300000000000000001","username":"u"},"member":{"id":"777777777777777777"}}""")]
     [InlineData("""{"id":"1","channel_id":"2","user_id":777777777777777777}""")]
     [InlineData("""{"id":"1","channel_id":"2","user":{"id":777777777777777777}}""")]
@@ -269,7 +366,9 @@ public sealed class GatewayPrivacyTests
         Assert.Equal("unknown-private-channel", privacy.DropReason(delete));
 
         // The account of the configuration writes in channel 2: from then on, what names only that channel is the configuration's own.
-        var message = GatewayFrame.Parse(Wire.Dispatch("MESSAGE_CREATE", 4, $$"""{"id":"1","channel_id":"2","content":"hi","author":{{User(Ids.Operator)}}}"""));
+        var message = GatewayFrame.Parse(
+            Wire.Dispatch("MESSAGE_CREATE", 4, $$"""{"id":"1","channel_id":"2","content":"hi","author":{{User(Ids.Operator)}}}""")
+        );
         Assert.Null(privacy.DropReason(message));
 
         Assert.Null(privacy.DropReason(delete));
@@ -283,7 +382,10 @@ public sealed class GatewayPrivacyTests
         var privacy = Privacy();
 
         Assert.Null(privacy.DropReason(GatewayFrame.Parse(Wire.Dispatch("CHANNEL_PINS_UPDATE", 5, $$"""{"channel_id":"{{Ids.CH1}}"}"""))));
-        Assert.Equal("unknown-private-channel", privacy.DropReason(GatewayFrame.Parse(Wire.Dispatch("CHANNEL_PINS_UPDATE", 6, $$"""{"channel_id":"{{StrangerChannel}}"}"""))));
+        Assert.Equal(
+            "unknown-private-channel",
+            privacy.DropReason(GatewayFrame.Parse(Wire.Dispatch("CHANNEL_PINS_UPDATE", 6, $$"""{"channel_id":"{{StrangerChannel}}"}""")))
+        );
     }
 
     [Fact]
@@ -291,7 +393,9 @@ public sealed class GatewayPrivacyTests
     {
         // The bot writes to a channel whose other party the dispatch does not name: that channel is not the configuration's.
         var privacy = Privacy();
-        var own = GatewayFrame.Parse(Wire.Dispatch("MESSAGE_CREATE", 4, $$"""{"id":"1","channel_id":"2","content":"hi","author":{{User(Ids.Bot)}}}"""));
+        var own = GatewayFrame.Parse(
+            Wire.Dispatch("MESSAGE_CREATE", 4, $$"""{"id":"1","channel_id":"2","content":"hi","author":{{User(Ids.Bot)}}}""")
+        );
         var delete = GatewayFrame.Parse(Wire.Dispatch("MESSAGE_DELETE", 5, """{"id":"1","channel_id":"2"}"""));
 
         Assert.Null(privacy.DropReason(own));
@@ -307,24 +411,33 @@ public sealed class GatewayPrivacyTests
 
         Assert.Null(privacy.DropReason(GatewayFrame.Parse(Wire.Dispatch("MESSAGE_DELETE", 5, """{"id":"1","channel_id":"2"}"""))));
         Assert.Null(privacy.DropReason(GatewayFrame.Parse(Wire.Dispatch("CHANNEL_PINS_UPDATE", 6, """{"channel_id":"2"}"""))));
-        Assert.Equal("foreign-dm", privacy.DropReason(GatewayFrame.Parse(Wire.Dispatch("TYPING_START", 7, $$"""{"channel_id":"2","user_id":"{{Stranger}}"}"""))));
+        Assert.Equal(
+            "foreign-dm",
+            privacy.DropReason(GatewayFrame.Parse(Wire.Dispatch("TYPING_START", 7, $$"""{"channel_id":"2","user_id":"{{Stranger}}"}""")))
+        );
     }
 
     [Theory]
     [MemberData(nameof(Families))]
-    public async Task NetCordRoute_APrivateDispatchOfAThirdParty_HasNoPayloadInTheJournal_AndIsNeverCompared(string type, string data, string reason)
+    public async Task NetCordRoute_APrivateDispatchOfAThirdParty_HasNoPayloadInTheJournal_AndIsNeverCompared(
+        string type,
+        string data,
+        string reason
+    )
     {
         var fixture = new GatewayFixture(spacing: TimeSpan.Zero);
         var capture = new HandleCapture("bot", fixture.Runtime);
         var server = new ScriptedWebSocketConnection();
-        var connection = new CapturingWebSocketConnectionProvider(new ScriptedWebSocketProvider(() => server), capture, 0).CreateConnection();
+        var connection = new CapturingWebSocketConnectionProvider(
+            new ScriptedWebSocketProvider(() => server),
+            capture,
+            0
+        ).CreateConnection();
         await connection.OpenAsync(GatewayUri, TestContext.Current.CancellationToken);
         server.Push(Wire.Dispatch(type, 5, data));
 
         var buffer = new byte[8192];
-        while (!(await connection.ReceiveAsync(buffer, TestContext.Current.CancellationToken)).EndOfMessage)
-        {
-        }
+        while (!(await connection.ReceiveAsync(buffer, TestContext.Current.CancellationToken)).EndOfMessage) { }
 
         var entry = Assert.Single(fixture.Journal.Of("gateway.frame"));
         Assert.Equal(reason, entry["dropped"]!.GetValue<string>());
@@ -344,34 +457,59 @@ public sealed class GatewayPrivacyTests
         fixture.Transports.Client = (spec, capture) => created = (ScriptedGatewayClient)inner(spec, capture);
         var plan = GatewayFixture.Plan(s =>
         {
-            var bot = s.Gateway("bot", GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.DirectMessages | GatewayIntents.DirectMessageTyping, shards: 1);
+            var bot = s.Gateway(
+                "bot",
+                GatewayIntents.Guilds | GatewayIntents.GuildMessages | GatewayIntents.DirectMessages | GatewayIntents.DirectMessageTyping,
+                shards: 1
+            );
             s.Step("0.connect", "connect").Connect(bot);
 
             // The trigger of the window: the dispatches come while it is open.
             s.Step("1", "a request, then the dispatches")
                 .Rest(HttpMethod.Get, $"/channels/{s.Channel("CH1")}")
-                .ExpectDispatches(bot, w => w.Scope(s.Guild("G1")).InOrder(Dispatch.Named("MESSAGE_CREATE")).Never("TYPING_START", "MESSAGE_DELETE"));
+                .ExpectDispatches(bot, w =>
+                    w.Scope(s.Guild("G1")).InOrder(Dispatch.Named("MESSAGE_CREATE")).Never("TYPING_START", "MESSAGE_DELETE")
+                );
         });
 
         await fixture.RunAsync(plan, _ =>
         {
             var server = created!.Servers[0];
-            server.Push(Wire.Dispatch("TYPING_START", 10, $$"""{"channel_id":"{{StrangerChannel}}","user_id":"{{Stranger}}","timestamp":1}"""));
+            server.Push(
+                Wire.Dispatch("TYPING_START", 10, $$"""{"channel_id":"{{StrangerChannel}}","user_id":"{{Stranger}}","timestamp":1}""")
+            );
             server.Push(Wire.Dispatch("MESSAGE_DELETE", 11, $$"""{"id":"{{StrangerMessage}}","channel_id":"{{StrangerChannel}}"}"""));
-            server.Push(Wire.Dispatch("MESSAGE_CREATE", 12, $$"""{"id":"1","channel_id":"{{Ids.CH1}}","guild_id":"{{Ids.G1}}","content":"hi","author":{{User(Ids.Operator)}} }"""));
+            server.Push(
+                Wire.Dispatch(
+                    "MESSAGE_CREATE",
+                    12,
+                    $$"""{"id":"1","channel_id":"{{Ids.CH1}}","guild_id":"{{Ids.G1}}","content":"hi","author":{{User(Ids.Operator)}} }"""
+                )
+            );
             return Replies.Json(200, "{}");
         });
 
         Assert.False(TestContext.Current.CancellationToken.IsCancellationRequested);
-        Assert.True(fixture.Verdicts()["1"] == "match", string.Join(" | ", fixture.Expectations("1").Select(e => e["reason"] + " / " + e["observed_text"])));
-        var dropped = fixture.Journal.Of("gateway.frame").Where(f => f["dropped"] is not null).Select(f => f["t"]!.GetValue<string>()).ToArray();
+        Assert.True(
+            fixture.Verdicts()["1"] == "match",
+            string.Join(" | ", fixture.Expectations("1").Select(e => e["reason"] + " / " + e["observed_text"]))
+        );
+        var dropped = fixture
+            .Journal.Of("gateway.frame")
+            .Where(f => f["dropped"] is not null)
+            .Select(f => f["t"]!.GetValue<string>())
+            .ToArray();
         Assert.Equal(["TYPING_START", "MESSAGE_DELETE"], dropped);
         AssertNothingOfTheStrangerIn(fixture.Journal.Text);
     }
 
     [Theory]
     [MemberData(nameof(Families))]
-    public async Task RawRoute_AnExpectationOfAnyDispatch_SkipsAPrivateDispatchOfAThirdParty_AndNoValueOfItIsQuoted(string type, string data, string reason)
+    public async Task RawRoute_AnExpectationOfAnyDispatch_SkipsAPrivateDispatchOfAThirdParty_AndNoValueOfItIsQuoted(
+        string type,
+        string data,
+        string reason
+    )
     {
         _ = reason;
         var fixture = new GatewayFixture();
@@ -383,13 +521,22 @@ public sealed class GatewayPrivacyTests
             {
                 socket.Push(Wire.Ready("session-9", 1));
                 socket.Push(Wire.Dispatch(type, 2, data));
-                socket.Push(Wire.Dispatch("MESSAGE_CREATE", 3, $$"""{"id":"1","channel_id":"{{Ids.CH1}}","guild_id":"{{Ids.G1}}","content":"hi","author":{{User(Ids.Operator)}} }"""));
+                socket.Push(
+                    Wire.Dispatch(
+                        "MESSAGE_CREATE",
+                        3,
+                        $$"""{"id":"1","channel_id":"{{Ids.CH1}}","guild_id":"{{Ids.G1}}","content":"hi","author":{{User(Ids.Operator)}} }"""
+                    )
+                );
             });
         };
         var plan = GatewayFixture.Plan(s =>
         {
             var a = s.RawGateway("A");
-            s.Step("1", "any dispatch").Raw(a, e => e.Open().ExpectOp(10).Send(Frames.Identify()).ExpectDispatch("READY").Expect(Frame.Op(0)).Capture("d.channel_id", out _));
+            s.Step("1", "any dispatch")
+                .Raw(a, e =>
+                    e.Open().ExpectOp(10).Send(Frames.Identify()).ExpectDispatch("READY").Expect(Frame.Op(0)).Capture("d.channel_id", out _)
+                );
         });
 
         await fixture.RunAsync(plan);

@@ -33,7 +33,14 @@ internal static class SeedGuard
     /// <exception cref="ArgumentException">The components are not a structure Discord accepts, contain <see langword="null"/> or cannot be written by NetCord, the author is not the bot, or <see cref="SeededMessageOptions.ComponentsV2"/> is set with a content or without components.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The channel or the author is unknown, the ID was already assigned, the channel already has 250 pinned messages, or the replied-to message is not a message of the channel.</exception>
-    public static ulong CreateMessage(FakeDiscord fake, ulong channelId, string content, ulong authorId, ulong? id, SeededMessageOptions? options)
+    public static ulong CreateMessage(
+        FakeDiscord fake,
+        ulong channelId,
+        string content,
+        ulong authorId,
+        ulong? id,
+        SeededMessageOptions? options
+    )
     {
         ArgumentNullException.ThrowIfNull(content);
         ValidateId(id);
@@ -46,7 +53,15 @@ internal static class SeedGuard
         var (components, flags) = SeedComponents.Read(fake, content, authorId, options);
         fake.ThrowIfDisposed();
 
-        var input = new CreateMessageInput(channelId, authorId, content, id, Pinned: options?.Pinned ?? false, Flags: flags, Components: components);
+        var input = new CreateMessageInput(
+            channelId,
+            authorId,
+            content,
+            id,
+            Pinned: options?.Pinned ?? false,
+            Flags: flags,
+            Components: components
+        );
         if (replyTo is { } target)
         {
             // The channel is left out, so it is the message's own. A missing target always fails: a reply silently created
@@ -56,7 +71,14 @@ internal static class SeedGuard
                 Reference = new MessageReferenceInput(target, ChannelId: null, FailIfNotExists: true),
                 AllowedMentions = options!.MentionRepliedUser
                     ? null
-                    : new AllowedMentionsValue(ParseUsers: true, ParseRoles: true, ParseEveryone: true, Users: [], Roles: [], RepliedUser: false),
+                    : new AllowedMentionsValue(
+                        ParseUsers: true,
+                        ParseRoles: true,
+                        ParseEveryone: true,
+                        Users: [],
+                        Roles: [],
+                        RepliedUser: false
+                    ),
             };
         }
 
@@ -64,7 +86,8 @@ internal static class SeedGuard
         if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.UnknownMessageReference)
         {
             throw new InvalidOperationException(
-                $"Message {replyTo} is not a message of channel {channelId}: a reply targets an existing message of the same channel, and never an ephemeral one.");
+                $"Message {replyTo} is not a message of channel {channelId}: a reply targets an existing message of the same channel, and never an ephemeral one."
+            );
         }
 
         return UnwrapInChannel(fake, result).Id;
@@ -146,7 +169,9 @@ internal static class SeedGuard
         // With such an input, the only component refusal is a content given to a Components V2 message.
         if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.InvalidMessageComponents)
         {
-            throw new InvalidOperationException($"Message {messageId} is a Components V2 message: it shows only its components and cannot be given a content.");
+            throw new InvalidOperationException(
+                $"Message {messageId} is a Components V2 message: it shows only its components and cannot be given a content."
+            );
         }
 
         Unwrap(result);
@@ -313,9 +338,11 @@ internal static class SeedGuard
         // For the fixture caller, only the owner and the administrators yield MissingPermissions here (the bot rule is the route's alone).
         if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.MissingPermissions)
         {
-            throw new InvalidOperationException(userId == ownerId
-                ? $"User {userId} owns guild {guildId} and cannot be timed out."
-                : $"User {userId} has the ADMINISTRATOR permission in guild {guildId} and cannot be timed out.");
+            throw new InvalidOperationException(
+                userId == ownerId
+                    ? $"User {userId} owns guild {guildId} and cannot be timed out."
+                    : $"User {userId} has the ADMINISTRATOR permission in guild {guildId} and cannot be timed out."
+            );
         }
 
         Unwrap(result);
@@ -337,7 +364,10 @@ internal static class SeedGuard
         var bot = userId == fake.ApplicationId;
         if (bot && options is not null)
         {
-            throw new ArgumentException("The self mute and deafen flags of the bot are its own: pass no options to move it.", nameof(options));
+            throw new ArgumentException(
+                "The self mute and deafen flags of the bot are its own: pass no options to move it.",
+                nameof(options)
+            );
         }
 
         fake.ThrowIfDisposed();
@@ -347,7 +377,9 @@ internal static class SeedGuard
         // Only the move without flags, the bot's, needs a voice state.
         if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.UserNotConnectedToVoice)
         {
-            throw new InvalidOperationException("The bot joins a voice channel through its own Gateway client (opcode 4): the seed only moves or disconnects it once it is in voice.");
+            throw new InvalidOperationException(
+                "The bot joins a voice channel through its own Gateway client (opcode 4): the seed only moves or disconnects it once it is in voice."
+            );
         }
 
         Unwrap(result);
@@ -378,8 +410,8 @@ internal static class SeedGuard
     /// <param name="mute">Whether the member is muted by the guild.</param>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild or the user does not exist, the user is not a member, or is not in voice.</exception>
-    public static void SetMemberMute(FakeDiscord fake, ulong guildId, ulong userId, bool mute)
-        => SetMemberVoice(fake, new UpdateMemberInput(guildId, userId, Mute: mute));
+    public static void SetMemberMute(FakeDiscord fake, ulong guildId, ulong userId, bool mute) =>
+        SetMemberVoice(fake, new UpdateMemberInput(guildId, userId, Mute: mute));
 
     /// <summary>Deafens or undeafens a member in voice through the state, as the fixture caller: the operation of <c>PATCH /guilds/{guild_id}/members/{user_id}</c>.</summary>
     /// <param name="fake">The fake.</param>
@@ -388,8 +420,8 @@ internal static class SeedGuard
     /// <param name="deaf">Whether the member is deafened by the guild.</param>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild or the user does not exist, the user is not a member, or is not in voice.</exception>
-    public static void SetMemberDeaf(FakeDiscord fake, ulong guildId, ulong userId, bool deaf)
-        => SetMemberVoice(fake, new UpdateMemberInput(guildId, userId, Deaf: deaf));
+    public static void SetMemberDeaf(FakeDiscord fake, ulong guildId, ulong userId, bool deaf) =>
+        SetMemberVoice(fake, new UpdateMemberInput(guildId, userId, Deaf: deaf));
 
     private static void SetMemberVoice(FakeDiscord fake, UpdateMemberInput input)
     {
@@ -398,7 +430,8 @@ internal static class SeedGuard
         if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.UserNotConnectedToVoice)
         {
             throw new InvalidOperationException(
-                $"User {input.UserId} is not in a voice channel of guild {input.GuildId}: a member is muted or deafened by the guild only while connected to voice.");
+                $"User {input.UserId} is not in a voice channel of guild {input.GuildId}: a member is muted or deafened by the guild only while connected to voice."
+            );
         }
 
         Unwrap(result);
@@ -419,7 +452,10 @@ internal static class SeedGuard
     {
         if (userId == fake.ApplicationId)
         {
-            throw new ArgumentException("The bot sets its own presence through the Gateway (IDENTIFY, opcode 3), not through the seed.", nameof(userId));
+            throw new ArgumentException(
+                "The bot sets its own presence through the Gateway (IDENTIFY, opcode 3), not through the seed.",
+                nameof(userId)
+            );
         }
 
         if (status == UserStatusType.Invisible)
@@ -453,7 +489,10 @@ internal static class SeedGuard
                     _ => PresenceStatus.DoNotDisturb,
                 },
                 EquatableArray<ActivityValue>.From(activities),
-                platforms.Count == 0 ? EquatableArray<PresencePlatform>.From([PresencePlatform.Desktop]) : EquatableArray<PresencePlatform>.From(platforms));
+                platforms.Count == 0
+                    ? EquatableArray<PresencePlatform>.From([PresencePlatform.Desktop])
+                    : EquatableArray<PresencePlatform>.From(platforms)
+            );
         }
 
         fake.ThrowIfDisposed();
@@ -471,7 +510,9 @@ internal static class SeedGuard
                 throw new ArgumentException("An activity has a name and a type Discord defines.", "options");
             }
 
-            values.Add(new ActivityValue(activity.Name, (int)activity.Type, activity.State, activity.Details, activity.Url, CreatedAt: default));
+            values.Add(
+                new ActivityValue(activity.Name, (int)activity.Type, activity.State, activity.Details, activity.Url, CreatedAt: default)
+            );
         }
 
         return values;
@@ -504,7 +545,9 @@ internal static class SeedGuard
     {
         if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.MissingPermissions)
         {
-            throw new InvalidOperationException("A member who has the ADMINISTRATOR permission cannot be timed out: drop TimedOutFor or the administrator role.");
+            throw new InvalidOperationException(
+                "A member who has the ADMINISTRATOR permission cannot be timed out: drop TimedOutFor or the administrator role."
+            );
         }
 
         return Unwrap(result);
@@ -542,7 +585,10 @@ internal static class SeedGuard
         {
             if (roleId == guildId)
             {
-                throw new ArgumentException($"Role {roleId} is @everyone, which every member has: it is never listed among a member's roles.", paramName);
+                throw new ArgumentException(
+                    $"Role {roleId} is @everyone, which every member has: it is never listed among a member's roles.",
+                    paramName
+                );
             }
 
             if (seen.Add(roleId))
@@ -563,7 +609,11 @@ internal static class SeedGuard
 
         return nickname.EnumerateRunes().Count() <= FakeDiscordState.MaxMemberNickLength
             ? nickname
-            : throw new ArgumentOutOfRangeException(paramName, nickname, $"A nickname is at most {FakeDiscordState.MaxMemberNickLength} characters long.");
+            : throw new ArgumentOutOfRangeException(
+                paramName,
+                nickname,
+                $"A nickname is at most {FakeDiscordState.MaxMemberNickLength} characters long."
+            );
     }
 
     private static TimeSpan? ReadMemberTimeout(TimeSpan? duration, string paramName)
@@ -575,7 +625,11 @@ internal static class SeedGuard
 
         return value > TimeSpan.Zero && value <= TimeSpan.FromDays(FakeDiscordState.MaxMemberTimeoutDays)
             ? value
-            : throw new ArgumentOutOfRangeException(paramName, value, $"A timeout lasts more than zero and at most {FakeDiscordState.MaxMemberTimeoutDays} days.");
+            : throw new ArgumentOutOfRangeException(
+                paramName,
+                value,
+                $"A timeout lasts more than zero and at most {FakeDiscordState.MaxMemberTimeoutDays} days."
+            );
     }
 
     /// <summary>Makes a user pin a message through the state, as the fixture caller: the operation of <c>PUT /channels/{channel_id}/messages/pins/{message_id}</c>.</summary>
@@ -617,7 +671,12 @@ internal static class SeedGuard
     /// <exception cref="ArgumentException">There are more than 100 overwrites, one is <see langword="null"/>, has an undefined type, or repeats the type and ID of another.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
     /// <exception cref="InvalidOperationException">The guild, the command, or the role, user or channel of an overwrite does not exist. Nothing is written.</exception>
-    public static void SetCommandPermissions(FakeDiscord fake, ulong guildId, ulong commandId, IEnumerable<ApplicationCommandGuildPermissionProperties> permissions)
+    public static void SetCommandPermissions(
+        FakeDiscord fake,
+        ulong guildId,
+        ulong commandId,
+        IEnumerable<ApplicationCommandGuildPermissionProperties> permissions
+    )
     {
         ArgumentNullException.ThrowIfNull(permissions);
 
@@ -630,19 +689,35 @@ internal static class SeedGuard
                 throw new ArgumentException("The permission overwrites of a command cannot contain null.", nameof(permissions));
             }
 
-            if (permission.Type is not (ApplicationCommandGuildPermissionType.Role or ApplicationCommandGuildPermissionType.User or ApplicationCommandGuildPermissionType.Channel))
+            if (
+                permission.Type
+                is not (
+                    ApplicationCommandGuildPermissionType.Role
+                    or ApplicationCommandGuildPermissionType.User
+                    or ApplicationCommandGuildPermissionType.Channel
+                )
+            )
             {
-                throw new ArgumentException($"Permission overwrite {permission.Id} has the undefined type {(int)permission.Type}: use Role, User or Channel.", nameof(permissions));
+                throw new ArgumentException(
+                    $"Permission overwrite {permission.Id} has the undefined type {(int)permission.Type}: use Role, User or Channel.",
+                    nameof(permissions)
+                );
             }
 
             if (!seen.Add((permission.Type, permission.Id)))
             {
-                throw new ArgumentException($"Permission overwrite {permission.Type} {permission.Id} is given twice: a command has one overwrite per role, user or channel.", nameof(permissions));
+                throw new ArgumentException(
+                    $"Permission overwrite {permission.Type} {permission.Id} is given twice: a command has one overwrite per role, user or channel.",
+                    nameof(permissions)
+                );
             }
 
             if (entries.Count == FakeDiscordState.MaxCommandPermissions)
             {
-                throw new ArgumentException($"A command has at most {FakeDiscordState.MaxCommandPermissions} permission overwrites.", nameof(permissions));
+                throw new ArgumentException(
+                    $"A command has at most {FakeDiscordState.MaxCommandPermissions} permission overwrites.",
+                    nameof(permissions)
+                );
             }
 
             entries.Add(new CommandPermissionEntry(permission.Id, (int)permission.Type, permission.Permission));
@@ -656,11 +731,14 @@ internal static class SeedGuard
             throw failure.Kind switch
             {
                 StateFailureKind.UnknownApplicationCommand => new InvalidOperationException(
-                    $"Command {commandId} is neither a command of guild {guildId}, nor a global command, nor the application ID ({fake.ApplicationId})."),
+                    $"Command {commandId} is neither a command of guild {guildId}, nor a global command, nor the application ID ({fake.ApplicationId})."
+                ),
                 StateFailureKind.UnknownRole => new InvalidOperationException(
-                    $"Role {failure.ResourceId} is not a role of guild {guildId}: a role overwrite names one of its roles, or {guildId} for @everyone."),
+                    $"Role {failure.ResourceId} is not a role of guild {guildId}: a role overwrite names one of its roles, or {guildId} for @everyone."
+                ),
                 StateFailureKind.UnknownChannel => new InvalidOperationException(
-                    $"Channel {failure.ResourceId} is not a channel of guild {guildId}: a channel overwrite names one of its channels, or {guildId - 1} for all channels."),
+                    $"Channel {failure.ResourceId} is not a channel of guild {guildId}: a channel overwrite names one of its channels, or {guildId - 1} for all channels."
+                ),
                 _ => Describe(failure),
             };
         }
@@ -671,8 +749,7 @@ internal static class SeedGuard
     /// <param name="result">The result.</param>
     /// <returns>The detached value.</returns>
     /// <exception cref="InvalidOperationException">The reference is unknown in this fake, or the membership already exists.</exception>
-    public static T Unwrap<T>(StateResult<T> result)
-        => result.TryGetValue(out var value) ? value : throw Describe(result.Failure);
+    public static T Unwrap<T>(StateResult<T> result) => result.TryGetValue(out var value) ? value : throw Describe(result.Failure);
 
     /// <summary>
     /// Unwraps the result of an operation a user performs in a channel: a refused participant of a private channel the bot is
@@ -681,11 +758,15 @@ internal static class SeedGuard
     private static T UnwrapInChannel<T>(FakeDiscord fake, StateResult<T> result)
     {
         // The ResourceId of a NotChannelRecipient is the channel ID; a channel's BotAbsent never changes.
-        if (!result.TryGetValue(out _) && result.Failure.Kind == StateFailureKind.NotChannelRecipient
-            && fake.State.FindChannel(result.Failure.ResourceId) is { BotAbsent: true })
+        if (
+            !result.TryGetValue(out _)
+            && result.Failure.Kind == StateFailureKind.NotChannelRecipient
+            && fake.State.FindChannel(result.Failure.ResourceId) is { BotAbsent: true }
+        )
         {
             throw new InvalidOperationException(
-                $"The user is not a participant of private channel {result.Failure.ResourceId}: the bot is not part of this channel, only its participants write, react or pin in it.");
+                $"The user is not a participant of private channel {result.Failure.ResourceId}: the bot is not part of this channel, only its participants write, react or pin in it."
+            );
         }
 
         return Unwrap(result);
@@ -696,24 +777,29 @@ internal static class SeedGuard
         var message = failure.Kind switch
         {
             StateFailureKind.MemberAlreadyExists => $"User {failure.ResourceId} is already a member of the guild.",
-            StateFailureKind.UserBanned => $"User {failure.ResourceId} is banned from the guild and cannot be added until the ban is lifted through REST.",
+            StateFailureKind.UserBanned =>
+                $"User {failure.ResourceId} is banned from the guild and cannot be added until the ban is lifted through REST.",
             StateFailureKind.UnknownUser => $"User {failure.ResourceId} does not exist in this fake.",
             StateFailureKind.UnknownGuild => $"Guild {failure.ResourceId} does not exist in this fake.",
             StateFailureKind.UnknownChannel => $"Channel {failure.ResourceId} does not exist in this fake.",
             StateFailureKind.UnknownRole => $"Role {failure.ResourceId} does not exist in this guild of this fake.",
             StateFailureKind.UnknownMember => $"Member {failure.ResourceId} does not exist in this guild of this fake.",
             StateFailureKind.UnknownMessage => $"Message {failure.ResourceId} does not exist in this fake.",
-            StateFailureKind.EmptyMessage => $"Message {failure.ResourceId} would be left empty: a message keeps a content, an embed, an attachment or a component.",
-            StateFailureKind.InvalidChannelParent => $"Category {failure.ResourceId} does not exist in this guild of this fake (it may have been deleted).",
+            StateFailureKind.EmptyMessage =>
+                $"Message {failure.ResourceId} would be left empty: a message keeps a content, an embed, an attachment or a component.",
+            StateFailureKind.InvalidChannelParent =>
+                $"Category {failure.ResourceId} does not exist in this guild of this fake (it may have been deleted).",
             StateFailureKind.ChannelParentNotCategory => $"Channel {failure.ResourceId} is not a category.",
             StateFailureKind.ChannelCannotHaveParent => $"A category cannot have a parent ({failure.ResourceId}).",
             StateFailureKind.ChannelParentFull => $"Category {failure.ResourceId} already holds 50 channels.",
             StateFailureKind.MaxGuildChannels => $"Guild {failure.ResourceId} already has 500 channels.",
             StateFailureKind.MissingAccess => $"The bot cannot access resource {failure.ResourceId}.",
             StateFailureKind.MaxPins => $"Channel {failure.ResourceId} already has 250 pinned messages.",
-            StateFailureKind.CannotExecuteOnSystemMessage => $"Message {failure.ResourceId} is a system message: this action does not apply to it.",
+            StateFailureKind.CannotExecuteOnSystemMessage =>
+                $"Message {failure.ResourceId} is a system message: this action does not apply to it.",
             StateFailureKind.MaxGroupDms => "The bot already belongs to 10 group DMs.",
-            StateFailureKind.NotChannelRecipient => $"The user is not a participant of private channel {failure.ResourceId}: only the bot and the recipients of a DM or group DM write or react in it.",
+            StateFailureKind.NotChannelRecipient =>
+                $"The user is not a participant of private channel {failure.ResourceId}: only the bot and the recipients of a DM or group DM write or react in it.",
             _ => failure.ToString(),
         };
         return new InvalidOperationException(message);

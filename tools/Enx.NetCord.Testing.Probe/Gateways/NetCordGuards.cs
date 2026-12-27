@@ -23,13 +23,17 @@ internal sealed class HandleLogger(HandleCapture capture) : IGatewayLogger
         }
 
         // NetCord catches what a logger throws: a redaction failure is raised again by the next entry of the run.
-        capture.Runtime.Journal.Write("netcord.log", capture.Runtime.CurrentStep, new JsonObject
-        {
-            ["handle"] = capture.Label,
-            ["level"] = logLevel.ToString(),
-            ["message"] = formatter(state, exception),
-            ["exception"] = exception?.GetType().Name,
-        });
+        capture.Runtime.Journal.Write(
+            "netcord.log",
+            capture.Runtime.CurrentStep,
+            new JsonObject
+            {
+                ["handle"] = capture.Label,
+                ["level"] = logLevel.ToString(),
+                ["message"] = formatter(state, exception),
+                ["exception"] = exception?.GetType().Name,
+            }
+        );
     }
 }
 
@@ -42,15 +46,13 @@ internal sealed class RefusingRestRequestHandler : IRestRequestHandler
 {
     /// <inheritdoc />
     public Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken = default) =>
-        throw new ProbeGuardException("A NetCord Gateway client tried to send a REST request: every request goes through the probe transport.");
+        throw new ProbeGuardException(
+            "A NetCord Gateway client tried to send a REST request: every request goes through the probe transport."
+        );
 
     /// <inheritdoc />
-    public void AddDefaultHeader(string name, IEnumerable<string> values)
-    {
-    }
+    public void AddDefaultHeader(string name, IEnumerable<string> values) { }
 
     /// <inheritdoc />
-    public void Dispose()
-    {
-    }
+    public void Dispose() { }
 }

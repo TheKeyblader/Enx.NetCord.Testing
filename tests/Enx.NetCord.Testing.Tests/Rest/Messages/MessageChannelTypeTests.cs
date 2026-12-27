@@ -11,8 +11,10 @@ namespace Enx.NetCord.Testing.Tests.Rest.Messages;
 /// <summary>What the message routes do per channel type (ADR 0013): chats, categories, forum and media channels, second crosspost.</summary>
 public sealed class MessageChannelTypeTests
 {
-    private static ulong CreateMedia(FakeDiscord discord, ulong guildId)
-        => discord.State.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guildId, ChannelKind.GuildMedia, "gallery")).Value.Id;
+    private static ulong CreateMedia(FakeDiscord discord, ulong guildId) =>
+        discord
+            .State.CreateGuildChannel(StateCaller.Fixture, new CreateGuildChannelInput(guildId, ChannelKind.GuildMedia, "gallery"))
+            .Value.Id;
 
     [Theory]
     [InlineData("voice")]
@@ -231,7 +233,9 @@ public sealed class MessageChannelTypeTests
         using var rest = discord.CreateRestClient();
 
         var get = await Assert.ThrowsAsync<RestException>(() => rest.GetMessageAsync(channelId, 424242, cancellationToken: Ct));
-        var edit = await Assert.ThrowsAsync<RestException>(() => rest.ModifyMessageAsync(channelId, 424242, m => m.Content = "x", cancellationToken: Ct));
+        var edit = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyMessageAsync(channelId, 424242, m => m.Content = "x", cancellationToken: Ct)
+        );
         var delete = await Assert.ThrowsAsync<RestException>(() => rest.DeleteMessageAsync(channelId, 424242, cancellationToken: Ct));
 
         AssertError(get, HttpStatusCode.NotFound, 10008);
@@ -253,7 +257,9 @@ public sealed class MessageChannelTypeTests
         using var subscription = discord.State.SubscribeGateway();
         Drain(subscription);
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.CrosspostMessageAsync(news.Id, messageId, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.CrosspostMessageAsync(news.Id, messageId, cancellationToken: Ct)
+        );
         var otherMessage = await rest.CrosspostMessageAsync(news.Id, other, cancellationToken: Ct);
 
         AssertError(exception, HttpStatusCode.BadRequest, 40033);

@@ -84,15 +84,16 @@ internal sealed class DiscordError
     /// (<c>opcodes-and-status-codes.mdx</c>); the HTTP status is a hypothesis corroborated by fauxcord (see <c>docs/parity/errors.md</c>).
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError InteractionAlreadyAcknowledged() => new(HttpStatusCode.BadRequest, 40060, "Interaction has already been acknowledged.");
+    public static DiscordError InteractionAlreadyAcknowledged() =>
+        new(HttpStatusCode.BadRequest, 40060, "Interaction has already been acknowledged.");
 
     /// <summary>
     /// 400 with code 40094: a sixth followup for an interaction only a user installation authorizes (ADR 0007, amendment 07D, § 4). The code and
     /// message are documented (<c>opcodes-and-status-codes.mdx</c>); the HTTP status is a hypothesis (UR-126, see <c>docs/parity/errors.md</c>).
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError FollowupLimitReached()
-        => new(HttpStatusCode.BadRequest, 40094, "This interaction has hit the maximum number of follow up messages");
+    public static DiscordError FollowupLimitReached() =>
+        new(HttpStatusCode.BadRequest, 40094, "This interaction has hit the maximum number of follow up messages");
 
     /// <summary>
     /// 404 with code 10015: no webhook has this ID, or the interaction of the token has no initial response yet (ADR 0007, § 5). The code and
@@ -159,7 +160,8 @@ internal sealed class DiscordError
     /// hypothesis elsewhere (see <c>docs/parity/errors.md</c>).
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError CannotExecuteOnSystemMessage() => new(HttpStatusCode.BadRequest, 50021, "Cannot execute action on a system message");
+    public static DiscordError CannotExecuteOnSystemMessage() =>
+        new(HttpStatusCode.BadRequest, 50021, "Cannot execute action on a system message");
 
     /// <summary>
     /// 403 with code 160014: an application without the <c>MESSAGE_CONTENT</c> intent forwards a message whose content it cannot read. The code
@@ -167,8 +169,8 @@ internal sealed class DiscordError
     /// <c>docs/parity/errors.md</c>).
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError CannotForwardUnreadableMessage()
-        => new(HttpStatusCode.Forbidden, 160014, "You cannot forward a message whose content you cannot read");
+    public static DiscordError CannotForwardUnreadableMessage() =>
+        new(HttpStatusCode.Forbidden, 160014, "You cannot forward a message whose content you cannot read");
 
     /// <summary>
     /// 403 with code 50025: an OAuth2 access token (guild member add, group DM) is not one the fake knows. Status and message are
@@ -191,7 +193,8 @@ internal sealed class DiscordError
 
     /// <summary>403 with code 50005: the bot edits the content of a message another user wrote.</summary>
     /// <returns>The error.</returns>
-    public static DiscordError CannotEditOtherAuthor() => new(HttpStatusCode.Forbidden, 50005, "Cannot edit a message authored by another user");
+    public static DiscordError CannotEditOtherAuthor() =>
+        new(HttpStatusCode.Forbidden, 50005, "Cannot edit a message authored by another user");
 
     /// <summary>400 with code 50006: the message would have neither content, embed nor attachment.</summary>
     /// <returns>The error.</returns>
@@ -199,18 +202,21 @@ internal sealed class DiscordError
 
     /// <summary>400 with code 50024: the action does not apply to this type of channel.</summary>
     /// <returns>The error.</returns>
-    public static DiscordError CannotExecuteOnChannelType() => new(HttpStatusCode.BadRequest, 50024, "Cannot execute action on this channel type");
+    public static DiscordError CannotExecuteOnChannelType() =>
+        new(HttpStatusCode.BadRequest, 50024, "Cannot execute action on this channel type");
 
     /// <summary>
     /// 400 with code 50008: a message is sent to a channel that takes none (a category, a forum or a media channel). Status observed on a
     /// category and a forum (UR-011); a media channel is treated as a forum (UR-108).
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError CannotSendInNonTextChannel() => new(HttpStatusCode.BadRequest, 50008, "Cannot send messages in a non-text channel");
+    public static DiscordError CannotSendInNonTextChannel() =>
+        new(HttpStatusCode.BadRequest, 50008, "Cannot send messages in a non-text channel");
 
     /// <summary>400 with code 40033: the message was already crossposted. Status and text observed (UR-011, step 9.m).</summary>
     /// <returns>The error.</returns>
-    public static DiscordError MessageAlreadyCrossposted() => new(HttpStatusCode.BadRequest, 40033, "This message has already been crossposted.");
+    public static DiscordError MessageAlreadyCrossposted() =>
+        new(HttpStatusCode.BadRequest, 40033, "This message has already been crossposted.");
 
     /// <summary>
     /// 400 with code 50035, <c>ATTACHMENT_NOT_FOUND</c> on <c>attachments.N</c>: an edit asks to keep an attachment the message does not have
@@ -227,7 +233,8 @@ internal sealed class DiscordError
 
     /// <summary>400 with code 50034: a message named by a bulk delete is older than two weeks.</summary>
     /// <returns>The error.</returns>
-    public static DiscordError MessageTooOldToBulkDelete() => new(HttpStatusCode.BadRequest, 50034, "You can only bulk delete messages that are under 14 days old.");
+    public static DiscordError MessageTooOldToBulkDelete() =>
+        new(HttpStatusCode.BadRequest, 50034, "You can only bulk delete messages that are under 14 days old.");
 
     /// <summary>
     /// 400 with code 30052: the bitrate of a voice or stage channel exceeds what the channel type allows. The code and message are
@@ -241,7 +248,8 @@ internal sealed class DiscordError
     /// (<c>opcodes-and-status-codes.mdx</c>); the HTTP status is not (hypothesis, see <c>docs/parity/errors.md</c>).
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError MaxGuildChannels() => new(HttpStatusCode.BadRequest, 30013, "Maximum number of guild channels reached (500)");
+    public static DiscordError MaxGuildChannels() =>
+        new(HttpStatusCode.BadRequest, 30013, "Maximum number of guild channels reached (500)");
 
     /// <summary>
     /// 400 with code 40009: more than one channel of a <c>PATCH /guilds/{guild_id}/channels</c> changes its parent. The code, the message
@@ -249,7 +257,8 @@ internal sealed class DiscordError
     /// "changing" the parent is a hypothesis (see <c>docs/parity/errors.md</c>).
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError OnlyOneParentChange() => new(HttpStatusCode.BadRequest, 40009, "Only one channel can have a parent_id modified at a time");
+    public static DiscordError OnlyOneParentChange() =>
+        new(HttpStatusCode.BadRequest, 40009, "Only one channel can have a parent_id modified at a time");
 
     /// <summary>400 <c>50035</c> on a guild setting that names a channel: it is not a channel of the guild, or of the wrong type. The field code and message are hypotheses.</summary>
     /// <param name="field">The wire field, such as <c>afk_channel_id</c>.</param>
@@ -282,8 +291,8 @@ internal sealed class DiscordError
     /// Discord for a voice channel (UR-004, second run, 11.b).
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError ChannelTypeChangeInvalid()
-        => InvalidFormBody(new FormErrors().Add("type", "CHANNEL_TYPE_CHANGE_INVALID", "This channel's type cannot be changed"));
+    public static DiscordError ChannelTypeChangeInvalid() =>
+        InvalidFormBody(new FormErrors().Add("type", "CHANNEL_TYPE_CHANGE_INVALID", "This channel's type cannot be changed"));
 
     /// <summary>
     /// Adds the errors of an empty guild channel name: <c>BASE_TYPE_BAD_LENGTH</c> "Must be between 1 and 100 in length." then
@@ -320,40 +329,49 @@ internal sealed class DiscordError
     /// <summary>400 <c>50035</c> on <c>parent_id</c>: the parent does not exist in the guild. The field code and message are hypotheses (the message is reported by a third party).</summary>
     /// <param name="index">The index of the offending entry of a batch (<c>PATCH /guilds/{guild_id}/channels</c>), or <see langword="null"/> for a single channel.</param>
     /// <returns>The error.</returns>
-    public static DiscordError InvalidChannelParent(int? index = null)
-        => InvalidFormBody(new FormErrors().Add(ParentPath(index), "CHANNEL_PARENT_INVALID", "Category does not exist"));
+    public static DiscordError InvalidChannelParent(int? index = null) =>
+        InvalidFormBody(new FormErrors().Add(ParentPath(index), "CHANNEL_PARENT_INVALID", "Category does not exist"));
 
     /// <summary>400 <c>50035</c> on <c>parent_id</c>: the parent exists but is not a category. The field code and message are hypotheses.</summary>
     /// <param name="index">The index of the offending entry of a batch, or <see langword="null"/> for a single channel.</param>
     /// <returns>The error.</returns>
-    public static DiscordError ChannelParentNotCategory(int? index = null)
-        => InvalidFormBody(new FormErrors().Add(ParentPath(index), "CHANNEL_PARENT_INVALID_TYPE", "Not a category"));
+    public static DiscordError ChannelParentNotCategory(int? index = null) =>
+        InvalidFormBody(new FormErrors().Add(ParentPath(index), "CHANNEL_PARENT_INVALID_TYPE", "Not a category"));
 
     /// <summary>400 <c>50035</c> on <c>parent_id</c>: the channel is a category, which cannot have a parent. The field code and message are hypotheses.</summary>
     /// <param name="index">The index of the offending entry of a batch, or <see langword="null"/> for a single channel.</param>
     /// <returns>The error.</returns>
-    public static DiscordError ChannelCannotHaveParent(int? index = null)
-        => InvalidFormBody(new FormErrors().Add(ParentPath(index), "CHANNEL_PARENT_INVALID", "Categories cannot have subcategories"));
+    public static DiscordError ChannelCannotHaveParent(int? index = null) =>
+        InvalidFormBody(new FormErrors().Add(ParentPath(index), "CHANNEL_PARENT_INVALID", "Categories cannot have subcategories"));
 
     /// <summary>400 <c>50035</c> on <c>parent_id</c>: the category already holds 50 channels (documented limit; field code and message are hypotheses).</summary>
     /// <param name="index">The index of the offending entry of a batch, or <see langword="null"/> for a single channel.</param>
     /// <returns>The error.</returns>
-    public static DiscordError ChannelParentFull(int? index = null)
-        => InvalidFormBody(new FormErrors().Add(ParentPath(index), "CHANNEL_PARENT_MAX_CHANNELS", "Maximum number of channels in category reached (50)"));
+    public static DiscordError ChannelParentFull(int? index = null) =>
+        InvalidFormBody(
+            new FormErrors().Add(ParentPath(index), "CHANNEL_PARENT_MAX_CHANNELS", "Maximum number of channels in category reached (50)")
+        );
 
     // `parent_id`, or `N.parent_id` for entry N of a batch body (the path the structural validator uses for `N.id`).
-    private static string ParentPath(int? index) => index is { } entry ? $"{entry.ToString(CultureInfo.InvariantCulture)}.parent_id" : "parent_id";
+    private static string ParentPath(int? index) =>
+        index is { } entry ? $"{entry.ToString(CultureInfo.InvariantCulture)}.parent_id" : "parent_id";
 
     /// <summary>400 <c>50035</c> on <c>topic</c>: longer than the 1024 characters of a channel that is not a forum or media channel. The form is a hypothesis.</summary>
     /// <returns>The error.</returns>
-    public static DiscordError InvalidChannelTopic()
-        => InvalidFormBody(new FormErrors().Add("topic", "BASE_TYPE_BAD_LENGTH", "Must be between 0 and 1024 in length."));
+    public static DiscordError InvalidChannelTopic() =>
+        InvalidFormBody(new FormErrors().Add("topic", "BASE_TYPE_BAD_LENGTH", "Must be between 0 and 1024 in length."));
 
     /// <summary>400 <c>50035</c> on <c>user_limit</c>: above what the voice (99) or stage (10000) channel allows. The form is a hypothesis.</summary>
     /// <param name="limit">The maximum of the channel type.</param>
     /// <returns>The error.</returns>
-    public static DiscordError InvalidChannelUserLimit(int limit)
-        => InvalidFormBody(new FormErrors().Add("user_limit", "NUMBER_TYPE_MAX", $"int value should be less than or equal to {limit.ToString(CultureInfo.InvariantCulture)}."));
+    public static DiscordError InvalidChannelUserLimit(int limit) =>
+        InvalidFormBody(
+            new FormErrors().Add(
+                "user_limit",
+                "NUMBER_TYPE_MAX",
+                $"int value should be less than or equal to {limit.ToString(CultureInfo.InvariantCulture)}."
+            )
+        );
 
     /// <summary>
     /// 404 with code 10063: the scope (global, or the guild) has no application command with this ID. The code and message are documented
@@ -367,7 +385,8 @@ internal sealed class DiscordError
     /// The code and message are documented; the HTTP status is not (hypothesis, see <c>docs/parity/errors.md</c>).
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError MaxApplicationCommands() => new(HttpStatusCode.BadRequest, 30032, "Maximum number of application commands reached");
+    public static DiscordError MaxApplicationCommands() =>
+        new(HttpStatusCode.BadRequest, 30032, "Maximum number of application commands reached");
 
     /// <summary>
     /// 400 with code 30034: a scope (global, or one guild) already took 200 command creates in the last day. The code and message are documented;
@@ -379,8 +398,8 @@ internal sealed class DiscordError
     /// <c>RestException</c> carrying the <c>30034</c> code, which the code table lists.
     /// </remarks>
     /// <returns>The error.</returns>
-    public static DiscordError MaxDailyApplicationCommandCreates()
-        => new(HttpStatusCode.BadRequest, 30034, "Maximum number of daily application command creates has been reached (200)");
+    public static DiscordError MaxDailyApplicationCommandCreates() =>
+        new(HttpStatusCode.BadRequest, 30034, "Maximum number of daily application command creates has been reached (200)");
 
     /// <summary>400 <c>50035</c> on the command itself: it exceeds 8000 characters. The field code is the one bot developers report; its use here is a hypothesis.</summary>
     /// <returns>The error.</returns>
@@ -390,8 +409,8 @@ internal sealed class DiscordError
     /// <param name="errors">The collector.</param>
     /// <param name="path">The path of the command; empty for the root.</param>
     /// <returns><paramref name="errors"/>.</returns>
-    public static FormErrors AddCommandTooLarge(FormErrors errors, string path)
-        => errors.Add(path, "APPLICATION_COMMAND_TOO_LARGE", "Command exceeds maximum size (8000)");
+    public static FormErrors AddCommandTooLarge(FormErrors errors, string path) =>
+        errors.Add(path, "APPLICATION_COMMAND_TOO_LARGE", "Command exceeds maximum size (8000)");
 
     /// <summary>
     /// 403 with code 20001: the route cannot be used with a bot token. Discord documents that editing command permissions needs a Bearer token and
@@ -412,8 +431,8 @@ internal sealed class DiscordError
     /// <param name="errors">The collector.</param>
     /// <param name="path">The path of the name, such as <c>name</c> or <c>3.options.0.name</c>.</param>
     /// <returns><paramref name="errors"/>.</returns>
-    public static FormErrors AddInvalidCommandName(FormErrors errors, string path)
-        => errors.Add(path, "STRING_TYPE_REGEX", "String value did not match validation regex.");
+    public static FormErrors AddInvalidCommandName(FormErrors errors, string path) =>
+        errors.Add(path, "STRING_TYPE_REGEX", "String value did not match validation regex.");
 
     /// <summary>400 <c>50035</c> on <c>name</c> of a command: another command of the scope has this type and name. The field code is a hypothesis (reported by fauxcord).</summary>
     /// <returns>The error.</returns>
@@ -423,13 +442,13 @@ internal sealed class DiscordError
     /// <param name="errors">The collector.</param>
     /// <param name="path">The path of the name, such as <c>name</c> or <c>3.name</c>.</param>
     /// <returns><paramref name="errors"/>.</returns>
-    public static FormErrors AddDuplicateCommandName(FormErrors errors, string path)
-        => errors.Add(path, "APPLICATION_COMMAND_NAME_ALREADY_EXISTS", "A command with that name already exists.");
+    public static FormErrors AddDuplicateCommandName(FormErrors errors, string path) =>
+        errors.Add(path, "APPLICATION_COMMAND_NAME_ALREADY_EXISTS", "A command with that name already exists.");
 
     /// <summary>400 <c>50035</c> on <c>description</c> of a command whose type has one: not 1-100 characters.</summary>
     /// <returns>The error.</returns>
-    public static DiscordError InvalidCommandDescription()
-        => InvalidFormBody(new FormErrors().Add("description", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."));
+    public static DiscordError InvalidCommandDescription() =>
+        InvalidFormBody(new FormErrors().Add("description", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length."));
 
     /// <summary>404 with code 10006: no live invite has this code, or it expired.</summary>
     /// <returns>The error.</returns>
@@ -482,8 +501,8 @@ internal sealed class DiscordError
     /// <summary>Adds the field error of a timeout that ends more than 28 days from now, the one of the validator and of the state.</summary>
     /// <param name="errors">The errors of the request.</param>
     /// <returns><paramref name="errors"/>.</returns>
-    public static FormErrors AddInvalidMemberTimeout(FormErrors errors)
-        => errors.Add("communication_disabled_until", "INVALID_COMMUNICATION_DISABLED_TIMESTAMP", "Invalid communication disabled timestamp");
+    public static FormErrors AddInvalidMemberTimeout(FormErrors errors) =>
+        errors.Add("communication_disabled_until", "INVALID_COMMUNICATION_DISABLED_TIMESTAMP", "Invalid communication disabled timestamp");
 
     /// <summary>400 with code 40032: the update needs the member to be in a voice channel (status and message observed, UR-019).</summary>
     /// <returns>The error.</returns>
@@ -503,7 +522,8 @@ internal sealed class DiscordError
     /// is not (hypothesis, <c>docs/parity/errors.md</c>, UR-106).
     /// </summary>
     /// <returns>The error.</returns>
-    public static DiscordError RequestEntityTooLarge() => new(HttpStatusCode.RequestEntityTooLarge, 40005, "Request entity too large. Try sending something smaller in size");
+    public static DiscordError RequestEntityTooLarge() =>
+        new(HttpStatusCode.RequestEntityTooLarge, 40005, "Request entity too large. Try sending something smaller in size");
 
     /// <summary>500 with code 0.</summary>
     /// <returns>The error.</returns>
@@ -535,8 +555,8 @@ internal sealed class DiscordError
     /// <param name="failure">The refusal.</param>
     /// <returns>The error.</returns>
     /// <exception cref="NotSupportedException">The kind has no catalog error yet.</exception>
-    public static DiscordError FromStateFailure(StateFailure failure)
-        => failure.Kind switch
+    public static DiscordError FromStateFailure(StateFailure failure) =>
+        failure.Kind switch
         {
             StateFailureKind.UnknownGuild => UnknownGuild(),
             StateFailureKind.UnknownChannel => UnknownChannel(),
@@ -567,7 +587,8 @@ internal sealed class DiscordError
             StateFailureKind.CannotSendInNonTextChannel => CannotSendInNonTextChannel(),
             StateFailureKind.CannotForwardUnreadableMessage => CannotForwardUnreadableMessage(),
             StateFailureKind.UnknownAttachment => AttachmentNotFound(
-                failure.Index ?? throw new InvalidOperationException("An UnknownAttachment failure carries its index.")),
+                failure.Index ?? throw new InvalidOperationException("An UnknownAttachment failure carries its index.")
+            ),
             StateFailureKind.MessageAlreadyCrossposted => MessageAlreadyCrossposted(),
             StateFailureKind.CannotLeaveOwnedGuild => InvalidGuild(),
             StateFailureKind.UnknownApplicationCommand => UnknownApplicationCommand(),
@@ -578,7 +599,8 @@ internal sealed class DiscordError
             StateFailureKind.CommandTooLarge => CommandTooLarge(),
             StateFailureKind.MaxDailyApplicationCommandCreates => MaxDailyApplicationCommandCreates(),
             StateFailureKind.InvalidMessageComponents => InvalidMessageComponents(
-                failure.Components ?? throw new InvalidOperationException("An InvalidMessageComponents failure carries its refusal.")),
+                failure.Components ?? throw new InvalidOperationException("An InvalidMessageComponents failure carries its refusal.")
+            ),
 
             // Hypotheses, see docs/parity/errors.md: the codes of these field errors are not documented by Discord.
             StateFailureKind.InvalidChannelType => InvalidChannelType(failure.Choices),
@@ -594,10 +616,13 @@ internal sealed class DiscordError
             StateFailureKind.MaxGuildChannels => MaxGuildChannels(),
             StateFailureKind.TooManyParentChanges => OnlyOneParentChange(),
             StateFailureKind.InvalidGuildChannelReference => InvalidGuildChannelReference(
-                failure.Field ?? throw new InvalidOperationException("An InvalidGuildChannelReference failure carries its field.")),
+                failure.Field ?? throw new InvalidOperationException("An InvalidGuildChannelReference failure carries its field.")
+            ),
 
             // Hypothesis (docs/parity/errors.md): the code of the field error of a reply to a message that does not exist.
-            StateFailureKind.UnknownMessageReference => InvalidFormBody(new FormErrors().Add("message_reference", "MESSAGE_REFERENCE_UNKNOWN_MESSAGE", "Unknown message")),
+            StateFailureKind.UnknownMessageReference => InvalidFormBody(
+                new FormErrors().Add("message_reference", "MESSAGE_REFERENCE_UNKNOWN_MESSAGE", "Unknown message")
+            ),
             _ => throw new NotSupportedException($"The state failure {failure.Kind} has no catalog error yet."),
         };
 
@@ -666,8 +691,14 @@ internal sealed class DiscordError
 
     /// <summary>Serializes the Discord JSON body.</summary>
     /// <returns>UTF-8 JSON bytes.</returns>
-    public byte[] ToJson()
-        => JsonSerializer.SerializeToUtf8Bytes(
-            new ErrorResponse { Message = Message, Code = Code, Errors = _formErrors?.Root },
-            FakeDiscordJsonContext.Default.ErrorResponse);
+    public byte[] ToJson() =>
+        JsonSerializer.SerializeToUtf8Bytes(
+            new ErrorResponse
+            {
+                Message = Message,
+                Code = Code,
+                Errors = _formErrors?.Root,
+            },
+            FakeDiscordJsonContext.Default.ErrorResponse
+        );
 }

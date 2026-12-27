@@ -44,7 +44,8 @@ public sealed class PresenceDispatchTests
 
         AssertJson(
             $$"""{"user":{"id":"{{alice}}"},"guild_id":"{{guild.Id}}","status":"{{expected}}","activities":[],"client_status":{{clientStatus}}}""",
-            presence);
+            presence
+        );
     }
 
     [Fact, Parity("PRESENCE_UPDATE")]
@@ -55,16 +56,20 @@ public sealed class PresenceDispatchTests
         var alice = guild.Member("alice");
         using var connection = await IdentifyRawAsync(discord, Intents);
 
-        discord.Seed.SetPresence(alice, UserStatusType.DoNotDisturb, new()
-        {
-            Activities =
-            [
-                new("Rocket League"),
-                new("Custom Status", UserActivityType.Custom) { State = "brb" },
-                new("Twitch", UserActivityType.Streaming) { Details = "speedrun", Url = "https://twitch.tv/alice" },
-            ],
-            Platforms = [Platform.Web, Platform.Mobile, Platform.Desktop],
-        });
+        discord.Seed.SetPresence(
+            alice,
+            UserStatusType.DoNotDisturb,
+            new()
+            {
+                Activities =
+                [
+                    new("Rocket League"),
+                    new("Custom Status", UserActivityType.Custom) { State = "brb" },
+                    new("Twitch", UserActivityType.Streaming) { Details = "speedrun", Url = "https://twitch.tv/alice" },
+                ],
+                Platforms = [Platform.Web, Platform.Mobile, Platform.Desktop],
+            }
+        );
         var presence = await ReceiveDispatchAsync(connection, "PRESENCE_UPDATE");
 
         // The optional fields of an activity are omitted, created_at is in Unix milliseconds.
@@ -77,7 +82,8 @@ public sealed class PresenceDispatchTests
               {"name":"Twitch","type":1,"created_at":{{createdAt}},"details":"speedrun","url":"https://twitch.tv/alice"}
             ]
             """,
-            presence.GetProperty("activities"));
+            presence.GetProperty("activities")
+        );
         AssertJson("""{"desktop":"dnd","mobile":"dnd","web":"dnd"}""", presence.GetProperty("client_status"));
     }
 
@@ -93,18 +99,25 @@ public sealed class PresenceDispatchTests
         discord.Seed.SetPresence(
             alice,
             UserStatusType.Idle,
-            new() { Activities = [new("chess", UserActivityType.Competing) { Details = "blitz" }], Platforms = [Platform.Web] });
+            new() { Activities = [new("chess", UserActivityType.Competing) { Details = "blitz" }], Platforms = [Platform.Web] }
+        );
+
+        // The same presence again: nothing changes.
         discord.Seed.SetPresence(
             alice,
             UserStatusType.Idle,
-            new() { Activities = [new("chess", UserActivityType.Competing) { Details = "blitz" }], Platforms = [Platform.Web] }); // nothing changes
+            new() { Activities = [new("chess", UserActivityType.Competing) { Details = "blitz" }], Platforms = [Platform.Web] }
+        );
         await discord.Gateway.FlushAsync(Ct);
 
         var presence = Assert.Single(seen);
         Assert.Equal((alice, guild.Id, UserStatusType.Idle), (presence.User.Id, presence.GuildId, presence.Status));
         Assert.Null(presence.User.Username); // the user is reduced to its ID
         var activity = Assert.Single(presence.Activities);
-        Assert.Equal(("chess", UserActivityType.Competing, "blitz", FakeEpoch), (activity.Name, activity.Type, activity.Details, activity.CreatedAt));
+        Assert.Equal(
+            ("chess", UserActivityType.Competing, "blitz", FakeEpoch),
+            (activity.Name, activity.Type, activity.Details, activity.CreatedAt)
+        );
         Assert.Null(activity.State);
         Assert.Null(activity.Url);
         Assert.Equal([new(Platform.Web, UserStatusType.Idle)], presence.Platform);
@@ -144,7 +157,9 @@ public sealed class PresenceDispatchTests
     [Fact, Parity("PRESENCE_UPDATE"), Parity("privileged-4014"), Parity("4014")]
     public async Task SetPresence_PresencesIntentNotEnabled_NoSessionCanAskForThem()
     {
-        await using var discord = FakeDiscord.Create(new() { PrivilegedIntents = GatewayIntents.GuildUsers | GatewayIntents.MessageContent });
+        await using var discord = FakeDiscord.Create(
+            new() { PrivilegedIntents = GatewayIntents.GuildUsers | GatewayIntents.MessageContent }
+        );
         var alice = discord.Seed.Guild("Test").Member("alice");
         using var refused = discord.CreateGatewayClient(new() { Intents = Intents });
         var disconnected = GatewayTestSupport.ObserveDisconnect(refused);
@@ -169,7 +184,10 @@ public sealed class PresenceDispatchTests
 
         // (id >> 22) % 3 is the shard: 99 999 999 999 is a multiple of 3.
         var alice = discord.Seed.User("alice");
-        var guilds = Enumerable.Range(0, 3).Select(shard => discord.Seed.Guild($"Shard {shard}", id: (99_999_999_999UL + (ulong)shard) << 22)).ToList();
+        var guilds = Enumerable
+            .Range(0, 3)
+            .Select(shard => discord.Seed.Guild($"Shard {shard}", id: (99_999_999_999UL + (ulong)shard) << 22))
+            .ToList();
         guilds.ForEach(guild => guild.Member(alice));
         using var sharded = discord.CreateShardedGatewayClient(new() { TotalShardCount = 3, IntentsFactory = _ => Intents });
         await sharded.StartAsync(cancellationToken: Ct);
@@ -181,9 +199,13 @@ public sealed class PresenceDispatchTests
 
         // One dispatch per guild, on its shard only, in the order of the guild IDs.
         var shards = sharded.ToDictionary(shard => shard.SessionId!, shard => shard.Shard!.Value.Id);
-        var received = discord.GatewayServer.Frames.Snapshot().Skip(mark)
+        var received = discord
+            .GatewayServer.Frames.Snapshot()
+            .Skip(mark)
             .Where(frame => frame.EventName is not null)
-            .Select(frame => (frame.EventName, shards[frame.SessionId!], frame.ReadPayload()!.Value.GetProperty("d").GetProperty("guild_id").GetString()));
+            .Select(frame =>
+                (frame.EventName, shards[frame.SessionId!], frame.ReadPayload()!.Value.GetProperty("d").GetProperty("guild_id").GetString())
+            );
         Assert.Equal(guilds.Select((guild, shard) => ((string?)"PRESENCE_UPDATE", shard, (string?)Id(guild.Id))), received);
     }
 

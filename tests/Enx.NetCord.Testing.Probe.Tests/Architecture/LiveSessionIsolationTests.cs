@@ -16,12 +16,25 @@ public sealed class LiveSessionIsolationTests
     // Names of the real transports and of the configuration sources. Spelled in strings: the sanitizer blanks them here.
     private static readonly string[] RealTransportNames =
     [
-        "HttpClient", "HttpClientHandler", "SocketsHttpHandler", "ClientWebSocket", "WebSocketConnectionProvider",
-        "GatewayClient", "ShardedGatewayClient", "RestClient",
-        "WebRequest", "HttpWebRequest", "WebClient", "TcpClient", "Socket", "SslStream",
-
+        "HttpClient",
+        "HttpClientHandler",
+        "SocketsHttpHandler",
+        "ClientWebSocket",
+        "WebSocketConnectionProvider",
+        "GatewayClient",
+        "ShardedGatewayClient",
+        "RestClient",
+        "WebRequest",
+        "HttpWebRequest",
+        "WebClient",
+        "TcpClient",
+        "Socket",
+        "SslStream",
         // Other ways to reach a network, a process or a type by name, which would sidestep the names above.
-        "Type.GetType", "Activator", "Assembly.Load", "Process",
+        "Type.GetType",
+        "Activator",
+        "Assembly.Load",
+        "Process",
     ];
 
     private static readonly string[] ConfigurationSourceNames = ["ConfigurationBuilder", "AddUserSecrets", "AddEnvironmentVariables"];
@@ -53,7 +66,9 @@ public sealed class LiveSessionIsolationTests
         {
             if (file != LiveFile)
             {
-                offenders.AddRange(Find(file, code, ["BotToken", "RestRequestHandler", "UncompressedGatewayCompression", "ZLibGatewayCompression"]));
+                offenders.AddRange(
+                    Find(file, code, ["BotToken", "RestRequestHandler", "UncompressedGatewayCompression", "ZLibGatewayCompression"])
+                );
             }
         }
 
@@ -74,7 +89,10 @@ public sealed class LiveSessionIsolationTests
             offenders.AddRange(Find(file, code, FactoryNames));
         }
 
-        Assert.True(offenders.Count == 0, "The factory types may only be named in the factory file and Program.cs:\n" + string.Join('\n', offenders));
+        Assert.True(
+            offenders.Count == 0,
+            "The factory types may only be named in the factory file and Program.cs:\n" + string.Join('\n', offenders)
+        );
     }
 
     [Fact]
@@ -118,7 +136,8 @@ public sealed class LiveSessionIsolationTests
     {
         var code = Sources("tools/Enx.NetCord.Testing.Probe").Single(s => s.File == LiveFile).Code;
 
-        var entries = Regex.Matches(code, @"\b(?<name>Load|Save|OpenAsync)\s*\([^)]*\)\s*\{\s*SessionGuard\s*\.\s*Require\(")
+        var entries = Regex
+            .Matches(code, @"\b(?<name>Load|Save|OpenAsync)\s*\([^)]*\)\s*\{\s*SessionGuard\s*\.\s*Require\(")
             .Select(m => m.Groups["name"].Value)
             .Order()
             .ToList();
@@ -134,11 +153,20 @@ public sealed class LiveSessionIsolationTests
         Assert.Equal(3, Regex.Matches(code, @"SessionGuard\s*\.\s*Require\(").Count);
         var guard = code.IndexOf("SessionGuard.Require(", StringComparison.Ordinal);
         Assert.True(guard >= 0);
-        foreach (var transport in new[]
-        {
-            "new SocketsHttpHandler", "new HttpClient", "ReadKey", "new ConfigurationBuilder",
-            "new LiveGatewayTransports", "new GatewayClient(", "new ShardedGatewayClient(", "new WebSocketConnectionProvider(", "new BotToken(",
-        })
+        foreach (
+            var transport in new[]
+            {
+                "new SocketsHttpHandler",
+                "new HttpClient",
+                "ReadKey",
+                "new ConfigurationBuilder",
+                "new LiveGatewayTransports",
+                "new GatewayClient(",
+                "new ShardedGatewayClient(",
+                "new WebSocketConnectionProvider(",
+                "new BotToken(",
+            }
+        )
         {
             var at = code.IndexOf(transport, StringComparison.Ordinal);
             Assert.True(at < 0 || at > guard, $"'{transport}' appears before the first guard call");
@@ -156,7 +184,12 @@ public sealed class LiveSessionIsolationTests
         var implementers = new List<string>();
         foreach (var (file, code) in Sources("tools/Enx.NetCord.Testing.Probe"))
         {
-            foreach (Match match in Regex.Matches(code, @"\b(class|record|struct)\s+(?<name>\w+)[^{;=]*:[^{;=]*\b(IProbeGatewayTransports|IRawSocket|IGatewayClientHandle)\b"))
+            foreach (
+                Match match in Regex.Matches(
+                    code,
+                    @"\b(class|record|struct)\s+(?<name>\w+)[^{;=]*:[^{;=]*\b(IProbeGatewayTransports|IRawSocket|IGatewayClientHandle)\b"
+                )
+            )
             {
                 implementers.Add($"{file}: {match.Groups["name"].Value}");
             }
@@ -172,14 +205,19 @@ public sealed class LiveSessionIsolationTests
         var code = Sources("tools/Enx.NetCord.Testing.Probe").Single(s => s.File == LiveFile).Code;
 
         Assert.Single(Regex.Matches(code, @"new\s+LiveGatewayTransports\s*\("));
-        Assert.True(code.IndexOf("new LiveGatewayTransports", StringComparison.Ordinal) > code.IndexOf("SessionGuard.Require(", StringComparison.Ordinal));
+        Assert.True(
+            code.IndexOf("new LiveGatewayTransports", StringComparison.Ordinal)
+                > code.IndexOf("SessionGuard.Require(", StringComparison.Ordinal)
+        );
         Assert.Single(Regex.Matches(code, @"new\s+RawClientSocket\s*\("));
     }
 
     [Fact]
     public void ToolSources_TheCapturingTransport_WrapsAProviderItIsGiven_AndNeverBuildsOne()
     {
-        var capturing = Sources("tools/Enx.NetCord.Testing.Probe").Single(s => s.File.EndsWith("Gateways/CapturingWebSocket.cs", StringComparison.Ordinal)).Code;
+        var capturing = Sources("tools/Enx.NetCord.Testing.Probe")
+            .Single(s => s.File.EndsWith("Gateways/CapturingWebSocket.cs", StringComparison.Ordinal))
+            .Code;
 
         Assert.DoesNotContain("new WebSocketConnectionProvider", capturing, StringComparison.Ordinal);
         Assert.DoesNotContain("new ClientWebSocket", capturing, StringComparison.Ordinal);
@@ -205,20 +243,38 @@ public sealed class LiveSessionIsolationTests
 
         // HandleCapture: its declaration and the call of WaitUntilAsync. GatewaySession: the call of CollectWindowAsync, nothing else.
         Assert.Equal(
-            ["tools/Enx.NetCord.Testing.Probe/Execution/GatewaySession.cs:1", "tools/Enx.NetCord.Testing.Probe/Gateways/HandleCapture.cs:2"],
-            occurrences.Select(entry => $"{entry.Key}:{entry.Value}").Order(StringComparer.Ordinal));
+            [
+                "tools/Enx.NetCord.Testing.Probe/Execution/GatewaySession.cs:1",
+                "tools/Enx.NetCord.Testing.Probe/Gateways/HandleCapture.cs:2",
+            ],
+            occurrences.Select(entry => $"{entry.Key}:{entry.Value}").Order(StringComparer.Ordinal)
+        );
 
-        var capture = Sources("tools/Enx.NetCord.Testing.Probe").Single(s => s.File.EndsWith("Gateways/HandleCapture.cs", StringComparison.Ordinal)).Code;
+        var capture = Sources("tools/Enx.NetCord.Testing.Probe")
+            .Single(s => s.File.EndsWith("Gateways/HandleCapture.cs", StringComparison.Ordinal))
+            .Code;
         var until = capture.IndexOf("Task<bool> WaitUntilAsync(", StringComparison.Ordinal);
         var declaration = capture.IndexOf("Task WaitForChangeAsync(", StringComparison.Ordinal);
         var call = capture.IndexOf("WaitForChangeAsync(version", StringComparison.Ordinal);
-        Assert.True(until >= 0 && until < call && call < declaration, "the call of the raw wait must be the one of WaitUntilAsync, reading the version it took first");
+        Assert.True(
+            until >= 0 && until < call && call < declaration,
+            "the call of the raw wait must be the one of WaitUntilAsync, reading the version it took first"
+        );
 
-        var session = Sources("tools/Enx.NetCord.Testing.Probe").Single(s => s.File.EndsWith("Execution/GatewaySession.cs", StringComparison.Ordinal)).Code;
+        var session = Sources("tools/Enx.NetCord.Testing.Probe")
+            .Single(s => s.File.EndsWith("Execution/GatewaySession.cs", StringComparison.Ordinal))
+            .Code;
         var collector = session.IndexOf("Task<List<CapturedFrame>> CollectWindowAsync(", StringComparison.Ordinal);
         var rawWait = session.IndexOf("WaitForChangeAsync(version", StringComparison.Ordinal);
-        Assert.True(collector >= 0 && collector < rawWait, "the only other call must be in CollectWindowAsync, with a version read before the frames");
-        Assert.True(session.IndexOf("var version = capture.Version;", collector, StringComparison.Ordinal) is var read && read > collector && read < rawWait);
+        Assert.True(
+            collector >= 0 && collector < rawWait,
+            "the only other call must be in CollectWindowAsync, with a version read before the frames"
+        );
+        Assert.True(
+            session.IndexOf("var version = capture.Version;", collector, StringComparison.Ordinal) is var read
+                && read > collector
+                && read < rawWait
+        );
     }
 
     [Fact]

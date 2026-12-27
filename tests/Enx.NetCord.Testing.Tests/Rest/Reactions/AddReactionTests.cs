@@ -32,7 +32,10 @@ public sealed class AddReactionTests
         Assert.Equal((1, true, false), (reaction.Count, reaction.Me, reaction.MeBurst));
         Assert.Equal((1, 0), (reaction.CountDetails.Normal, reaction.CountDetails.Burst));
         var added = Assert.IsType<ReactionAdded>(Assert.Single(Drain(subscription)));
-        Assert.Equal((guild.Id, general.Id, message, alice, discord.ApplicationId), (added.GuildId, added.ChannelId, added.MessageId, added.MessageAuthorId, added.UserId));
+        Assert.Equal(
+            (guild.Id, general.Id, message, alice, discord.ApplicationId),
+            (added.GuildId, added.ChannelId, added.MessageId, added.MessageAuthorId, added.UserId)
+        );
         Assert.Equal(new ReactionEmoji("👍", null), added.Emoji);
         Assert.False(added.Burst);
         Assert.Equal(discord.ApplicationId, added.Member?.UserId);
@@ -51,7 +54,12 @@ public sealed class AddReactionTests
         using var rest = discord.CreateRestClient();
 
         await rest.AddMessageReactionAsync(general.Id, message, new ReactionEmojiProperties("wave", CustomEmojiId), cancellationToken: Ct);
-        await rest.AddMessageReactionAsync(general.Id, message, new ReactionEmojiProperties("renamed", CustomEmojiId), cancellationToken: Ct);
+        await rest.AddMessageReactionAsync(
+            general.Id,
+            message,
+            new ReactionEmojiProperties("renamed", CustomEmojiId),
+            cancellationToken: Ct
+        );
 
         var reaction = Assert.Single((await rest.GetMessageAsync(general.Id, message, cancellationToken: Ct)).Reactions);
         Assert.Equal((CustomEmojiId, "wave"), (reaction.Emoji.Id, reaction.Emoji.Name));
@@ -131,7 +139,9 @@ public sealed class AddReactionTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.AddMessageReactionAsync(general.Id, message, "🚀", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddMessageReactionAsync(general.Id, message, "🚀", cancellationToken: Ct)
+        );
         await rest.AddMessageReactionAsync(general.Id, message, char.ConvertFromUtf32(0x1F600), cancellationToken: Ct);
 
         AssertError(exception, HttpStatusCode.Forbidden, 30010);
@@ -155,9 +165,15 @@ public sealed class AddReactionTests
         var hidden = secret.Message("hidden", discord.Seed.User("alice"));
         using var rest = discord.CreateRestClient();
 
-        var unknownChannel = await Assert.ThrowsAsync<RestException>(() => rest.AddMessageReactionAsync(123456789, 1, "👍", cancellationToken: Ct));
-        var unknownMessage = await Assert.ThrowsAsync<RestException>(() => rest.AddMessageReactionAsync(general.Id, 424242, "👍", cancellationToken: Ct));
-        var forbidden = await Assert.ThrowsAsync<RestException>(() => rest.AddMessageReactionAsync(secret.Id, hidden, "👍", cancellationToken: Ct));
+        var unknownChannel = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddMessageReactionAsync(123456789, 1, "👍", cancellationToken: Ct)
+        );
+        var unknownMessage = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddMessageReactionAsync(general.Id, 424242, "👍", cancellationToken: Ct)
+        );
+        var forbidden = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddMessageReactionAsync(secret.Id, hidden, "👍", cancellationToken: Ct)
+        );
 
         AssertError(unknownChannel, HttpStatusCode.NotFound, 10003);
         AssertError(unknownMessage, HttpStatusCode.NotFound, 10008);
@@ -177,7 +193,9 @@ public sealed class AddReactionTests
         var message = other.Message("elsewhere", guild.Member("alice"));
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.AddMessageReactionAsync(general.Id, message, "👍", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.AddMessageReactionAsync(general.Id, message, "👍", cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.NotFound, 10008);
         Assert.Empty(discord.State.FindMessage(other.Id, message)!.Reactions);
@@ -210,7 +228,11 @@ public sealed class AddReactionTests
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Put, $"/channels/{general.Id}/messages/{message}/reactions/{segment}/@me", cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Put,
+                $"/channels/{general.Id}/messages/{message}/reactions/{segment}/@me",
+                cancellationToken: Ct
+            );
         });
 
         AssertError(exception, HttpStatusCode.BadRequest, 10014);
@@ -230,12 +252,18 @@ public sealed class AddReactionTests
         using var rest = discord.CreateRestClient();
         using var rule = discord.Rest.Intercept(
             "PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me",
-            RestEffect.Error(HttpStatusCode.InternalServerError));
+            RestEffect.Error(HttpStatusCode.InternalServerError)
+        );
 
-        async Task<RestException> FailAsync() => await Assert.ThrowsAsync<RestException>(async () =>
-        {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Put, $"/channels/{general.Id}/messages/{message}/reactions/{"abc"}/@me", cancellationToken: Ct);
-        });
+        async Task<RestException> FailAsync() =>
+            await Assert.ThrowsAsync<RestException>(async () =>
+            {
+                await using var stream = await rest.SendRequestAsync(
+                    HttpMethod.Put,
+                    $"/channels/{general.Id}/messages/{message}/reactions/{"abc"}/@me",
+                    cancellationToken: Ct
+                );
+            });
 
         var injected = await FailAsync();
         var refused = await FailAsync();
@@ -259,7 +287,11 @@ public sealed class AddReactionTests
         var message = general.Message("hello", guild.Member("alice"));
         using var rest = discord.CreateRestClient();
 
-        await using var stream = await rest.SendRequestAsync(HttpMethod.Put, $"/channels/{general.Id}/messages/{message}/reactions/{segment}/@me", cancellationToken: Ct);
+        await using var stream = await rest.SendRequestAsync(
+            HttpMethod.Put,
+            $"/channels/{general.Id}/messages/{message}/reactions/{segment}/@me",
+            cancellationToken: Ct
+        );
 
         Assert.Single(discord.State.FindMessage(general.Id, message)!.Reactions);
     }
@@ -311,7 +343,11 @@ public sealed class AddReactionTests
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Put, $"/channels/{general.Id}/messages/{"abc"}/reactions/{"nope"}/@me", cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Put,
+                $"/channels/{general.Id}/messages/{"abc"}/reactions/{"nope"}/@me",
+                cancellationToken: Ct
+            );
         });
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(exception, "message_id")).Code);

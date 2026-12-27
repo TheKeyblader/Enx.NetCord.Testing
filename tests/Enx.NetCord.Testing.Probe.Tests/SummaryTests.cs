@@ -21,8 +21,14 @@ public sealed class SummaryTests
             journal.Redactor,
             new InvalidResponseBudget(),
             new FakeTimeProvider(),
-            _ => { });
-        var settings = new RunSettings("101500", steps.Length == 0 ? null : steps, "1.0.0+abc1234", "none (13 requests, about 7 s, 0 IDENTIFY)");
+            _ => { }
+        );
+        var settings = new RunSettings(
+            "101500",
+            steps.Length == 0 ? null : steps,
+            "1.0.0+abc1234",
+            "none (13 requests, about 7 s, 0 IDENTIFY)"
+        );
         await runner.RunAsync(ScenarioPlans.Build(new Ur004PatchChannel()), settings, TestContext.Current.CancellationToken);
         return journal;
     }
@@ -51,8 +57,13 @@ public sealed class SummaryTests
     public async Task Build_MismatchAndInconclusive_AreListedWithTheirReasonAndEvidence()
     {
         var journal = await RunAsync(
-            request => request.Path == $"/channels/{Ids.CH2}" ? Replies.Json(400, """{"message":"Invalid Form Body","code":50035,"errors":{}}""", seq: 42) : ScenarioRunnerTests.Conforming(request),
-            "3", "4.b");
+            request =>
+                request.Path == $"/channels/{Ids.CH2}"
+                    ? Replies.Json(400, """{"message":"Invalid Form Body","code":50035,"errors":{}}""", seq: 42)
+                    : ScenarioRunnerTests.Conforming(request),
+            "3",
+            "4.b"
+        );
 
         var summary = SummaryWriter.Build(journal.Text.Split('\n'));
 
@@ -69,7 +80,10 @@ public sealed class SummaryTests
     {
         var journal = await RunAsync(ScenarioRunnerTests.Conforming, "4");
 
-        var summary = SummaryWriter.Build([.. journal.Text.Split('\n'), """{"seq":99,"kind":"observation","step":"4.b","name":"stray","value":"seen 777777777777777777"}"""]);
+        var summary = SummaryWriter.Build([
+            .. journal.Text.Split('\n'),
+            """{"seq":99,"kind":"observation","step":"4.b","name":"stray","value":"seen 777777777777777777"}""",
+        ]);
 
         Assert.Contains("{dm}", summary);
         Assert.DoesNotContain(Ids.Dm, summary);
@@ -81,32 +95,39 @@ public sealed class SummaryTests
     private const string AvatarHash = "a_0123456789abcdef0123456789abcdef";
     private const string StrangerId = "900000000000000009";
 
-    private static string FullProfile(string id, string username) => new JsonObject
-    {
-        ["id"] = id,
-        ["username"] = username,
-        ["discriminator"] = "0",
-        ["global_name"] = OperatorGlobalName,
-        ["avatar"] = AvatarHash,
-        ["banner"] = "b_ffeeddccbbaa99887766554433221100",
-        ["clan"] = new JsonObject { ["tag"] = "ZZZ", ["identity_guild_id"] = Ids.G1 },
-        ["primary_guild"] = new JsonObject { ["tag"] = "ZZZ" },
-        ["avatar_decoration_data"] = new JsonObject { ["asset"] = "a_dec0" },
-        ["collectibles"] = new JsonObject { ["nameplate"] = new JsonObject { ["label"] = "x" } },
-        ["display_name_styles"] = new JsonObject { ["font_id"] = 3 },
-        ["public_flags"] = 0,
-    }.ToJsonString();
+    private static string FullProfile(string id, string username) =>
+        new JsonObject
+        {
+            ["id"] = id,
+            ["username"] = username,
+            ["discriminator"] = "0",
+            ["global_name"] = OperatorGlobalName,
+            ["avatar"] = AvatarHash,
+            ["banner"] = "b_ffeeddccbbaa99887766554433221100",
+            ["clan"] = new JsonObject { ["tag"] = "ZZZ", ["identity_guild_id"] = Ids.G1 },
+            ["primary_guild"] = new JsonObject { ["tag"] = "ZZZ" },
+            ["avatar_decoration_data"] = new JsonObject { ["asset"] = "a_dec0" },
+            ["collectibles"] = new JsonObject { ["nameplate"] = new JsonObject { ["label"] = "x" } },
+            ["display_name_styles"] = new JsonObject { ["font_id"] = 3 },
+            ["public_flags"] = 0,
+        }.ToJsonString();
 
     private static ProbeRestResponse DmWithProfiles(ProbeRestRequest request)
     {
         if (request.Method == HttpMethod.Post && request.Path == "/users/@me/channels")
         {
-            return Replies.Json(200, $$"""{"id":"{{Ids.Dm}}","type":1,"last_message_id":null,"recipients":[{{FullProfile(Ids.Operator, OperatorName)}}]}""");
+            return Replies.Json(
+                200,
+                $$"""{"id":"{{Ids.Dm}}","type":1,"last_message_id":null,"recipients":[{{FullProfile(Ids.Operator, OperatorName)}}]}"""
+            );
         }
 
         if (request.Path == $"/channels/{Ids.Dm}")
         {
-            return Replies.Json(200, $$"""{"id":"{{Ids.Dm}}","type":1,"recipients":[{{FullProfile(Ids.Operator, OperatorName)}},{{FullProfile(StrangerId, "stranger_login_yy")}}]}""");
+            return Replies.Json(
+                200,
+                $$"""{"id":"{{Ids.Dm}}","type":1,"recipients":[{{FullProfile(Ids.Operator, OperatorName)}},{{FullProfile(StrangerId, "stranger_login_yy")}}]}"""
+            );
         }
 
         return ScenarioRunnerTests.Conforming(request);
@@ -116,12 +137,30 @@ public sealed class SummaryTests
     public async Task Build_RecipientsWithAFullProfile_AreReducedToTheirAlias_AndTheJournalKeepsThem()
     {
         var journal = await RunAsync(DmWithProfiles, "4");
-        var aliases = JsonNode.Parse(journal.Text.Split('\n').First(l => l.Contains("\"run.start\"", StringComparison.Ordinal)))!["aliases"]!;
+        var aliases = JsonNode.Parse(journal.Text.Split('\n').First(l => l.Contains("\"run.start\"", StringComparison.Ordinal)))![
+            "aliases"
+        ]!;
         Assert.Contains(OperatorName, journal.Text);
 
         var summary = SummaryWriter.Build(journal.Text.Split('\n'));
 
-        foreach (var personal in new[] { OperatorName, "stranger_login_yy", OperatorGlobalName, AvatarHash, "clan", "primary_guild", "avatar_decoration_data", "collectibles", "display_name_styles", "banner", "username", "global_name" })
+        foreach (
+            var personal in new[]
+            {
+                OperatorName,
+                "stranger_login_yy",
+                OperatorGlobalName,
+                AvatarHash,
+                "clan",
+                "primary_guild",
+                "avatar_decoration_data",
+                "collectibles",
+                "display_name_styles",
+                "banner",
+                "username",
+                "global_name",
+            }
+        )
         {
             Assert.DoesNotContain(personal, summary);
         }
@@ -156,7 +195,8 @@ public sealed class SummaryTests
     {
         var journal = await RunAsync(DmWithProfiles, "4");
         var profile = FullProfile(Ids.Operator, OperatorName).Replace("\"", "\\\"", StringComparison.Ordinal);
-        var quoted = $$"""{"seq":99,"kind":"expectation","step":"4.b","verdict":"mismatch","reason":"body recipients: [{{profile}}] instead of absent","expected_text":"recipients = absent","observed_text":"recipients = [{{profile}}]","evidence":[7]}""";
+        var quoted =
+            $$"""{"seq":99,"kind":"expectation","step":"4.b","verdict":"mismatch","reason":"body recipients: [{{profile}}] instead of absent","expected_text":"recipients = absent","observed_text":"recipients = [{{profile}}]","evidence":[7]}""";
 
         var summary = SummaryWriter.Build([.. journal.Text.Split('\n'), quoted]);
 
@@ -186,7 +226,11 @@ public sealed class SummaryTests
         var path = Path.Combine(directory.Path, "UR-004-20261203T101500Z.jsonl");
         await File.WriteAllTextAsync(path, journal.Text, TestContext.Current.CancellationToken);
 
-        var code = await ProbeApp.RunAsync(["report", path], TestServices.Create(new ScriptedConsole()), TestContext.Current.CancellationToken);
+        var code = await ProbeApp.RunAsync(
+            ["report", path],
+            TestServices.Create(new ScriptedConsole()),
+            TestContext.Current.CancellationToken
+        );
 
         Assert.Equal(ExitCodes.Completed, code);
         var markdown = await File.ReadAllTextAsync(Path.ChangeExtension(path, ".md"), TestContext.Current.CancellationToken);
@@ -211,7 +255,9 @@ public sealed class SummaryTests
     {
         var scrubber = new UserScrubber([KeyValuePair.Create("111", "$Operator")]);
 
-        var text = scrubber.ScrubText("""author = {"id":"111","username":"u"}, members = [{"user":{"id":"222","username":"v"},"nick":"n"}], owner = {"id":"333","username":"w"}, note [x] {not json}""");
+        var text = scrubber.ScrubText(
+            """author = {"id":"111","username":"u"}, members = [{"user":{"id":"222","username":"v"},"nick":"n"}], owner = {"id":"333","username":"w"}, note [x] {not json}"""
+        );
 
         Assert.Equal("""author = "$Operator", members = [{"user":"{user#1}","nick":"n"}], owner = "{user#2}", note [x] {not json}""", text);
         Assert.Equal("plain {\"id\":\"1\",\"name\":\"x\"}", scrubber.ScrubText("plain {\"id\":\"1\",\"name\":\"x\"}"));
@@ -224,10 +270,27 @@ public sealed class SummaryTests
     {
         var scrubber = new UserScrubber([KeyValuePair.Create(Ids.Operator, "$Operator")]);
 
-        var resolved = ScrubJson(scrubber, """{"resolved":{"members":{"OPERATOR":{"nick":"secret nick","avatar":"a_h","banner":"b_h","joined_at":"2026-01-01T00:00:00+00:00","roles":["1"]}}}}""".Replace("OPERATOR", Ids.Operator, StringComparison.Ordinal));
-        var message = ScrubJson(scrubber, """{"content":"hi","author":{"id":"OPERATOR","username":"op"},"member":{"nick":"secret nick","joined_at":"2026-01-01T00:00:00+00:00","roles":[]}}""".Replace("OPERATOR", Ids.Operator, StringComparison.Ordinal));
+        var resolved = ScrubJson(
+            scrubber,
+            """{"resolved":{"members":{"OPERATOR":{"nick":"secret nick","avatar":"a_h","banner":"b_h","joined_at":"2026-01-01T00:00:00+00:00","roles":["1"]}}}}""".Replace(
+                "OPERATOR",
+                Ids.Operator,
+                StringComparison.Ordinal
+            )
+        );
+        var message = ScrubJson(
+            scrubber,
+            """{"content":"hi","author":{"id":"OPERATOR","username":"op"},"member":{"nick":"secret nick","joined_at":"2026-01-01T00:00:00+00:00","roles":[]}}""".Replace(
+                "OPERATOR",
+                Ids.Operator,
+                StringComparison.Ordinal
+            )
+        );
 
-        Assert.Equal("""{"resolved":{"members":{"OPERATOR":"{member of $Operator}"}}}""".Replace("OPERATOR", Ids.Operator, StringComparison.Ordinal), resolved);
+        Assert.Equal(
+            """{"resolved":{"members":{"OPERATOR":"{member of $Operator}"}}}""".Replace("OPERATOR", Ids.Operator, StringComparison.Ordinal),
+            resolved
+        );
         Assert.Equal("""{"content":"hi","author":"$Operator","member":"{member of $Operator}"}""", message);
         Assert.DoesNotContain("secret nick", resolved + message);
     }
@@ -239,7 +302,10 @@ public sealed class SummaryTests
 
         var lone = ScrubJson(scrubber, """{"member":{"nick":"n","joined_at":"2026-01-01T00:00:00+00:00","roles":[]}}""");
         var other = ScrubJson(scrubber, """[{"nick":"n2","joined_at":"2026-01-01T00:00:00+00:00","roles":[]}]""");
-        var withUser = ScrubJson(scrubber, """{"nick":"n3","avatar":"a_h","banner":"b_h","joined_at":"2026-01-01T00:00:00Z","roles":["1"],"user":{"id":"123","username":"u"}}""");
+        var withUser = ScrubJson(
+            scrubber,
+            """{"nick":"n3","avatar":"a_h","banner":"b_h","joined_at":"2026-01-01T00:00:00Z","roles":["1"],"user":{"id":"123","username":"u"}}"""
+        );
 
         Assert.Equal("""{"member":"{member#1}"}""", lone);
         Assert.Equal("""["{member#2}"]""", other);
@@ -255,7 +321,8 @@ public sealed class SummaryTests
             scrubber,
             """{"presences":[{"user":{"id":"OPERATOR"},"status":"online","activities":[{"name":"a private game"}]},{"user":{"id":"STRANGER"},"status":"idle"}]}"""
                 .Replace("OPERATOR", Ids.Operator, StringComparison.Ordinal)
-                .Replace("STRANGER", StrangerId, StringComparison.Ordinal));
+                .Replace("STRANGER", StrangerId, StringComparison.Ordinal)
+        );
 
         Assert.Equal("""{"presences":["{presence of $Operator}","{presence of {user#1}}"]}""", presences);
         Assert.DoesNotContain("private game", presences);
@@ -298,7 +365,13 @@ public sealed class SummaryTests
     [Fact]
     public async Task Build_FailedCleanup_IsShownWithTheGestureToDoByHand()
     {
-        var journal = await RunAsync(request => request.Method == HttpMethod.Delete ? Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""") : ScenarioRunnerTests.Conforming(request), "5");
+        var journal = await RunAsync(
+            request =>
+                request.Method == HttpMethod.Delete
+                    ? Replies.Json(403, """{"code":50013,"message":"Missing Permissions"}""")
+                    : ScenarioRunnerTests.Conforming(request),
+            "5"
+        );
 
         var summary = SummaryWriter.Build(journal.Text.Split('\n'));
 
@@ -339,7 +412,11 @@ public sealed class SummaryTests
     {
         var console = new ScriptedConsole();
 
-        var code = await ProbeApp.RunAsync(["report", Path.Combine(Path.GetTempPath(), "probe-no-such-" + name)], TestServices.Create(console), TestContext.Current.CancellationToken);
+        var code = await ProbeApp.RunAsync(
+            ["report", Path.Combine(Path.GetTempPath(), "probe-no-such-" + name)],
+            TestServices.Create(console),
+            TestContext.Current.CancellationToken
+        );
 
         Assert.Equal(ExitCodes.Refused, code);
     }

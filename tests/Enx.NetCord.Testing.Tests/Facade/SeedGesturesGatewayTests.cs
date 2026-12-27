@@ -9,9 +9,15 @@ public sealed class SeedGesturesGatewayTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private const GatewayIntents Intents = GatewayIntents.Guilds | GatewayIntents.MessageContent
-        | GatewayIntents.GuildMessages | GatewayIntents.GuildMessageReactions | GatewayIntents.GuildMessageTyping
-        | GatewayIntents.DirectMessages | GatewayIntents.DirectMessageReactions | GatewayIntents.DirectMessageTyping;
+    private const GatewayIntents Intents =
+        GatewayIntents.Guilds
+        | GatewayIntents.MessageContent
+        | GatewayIntents.GuildMessages
+        | GatewayIntents.GuildMessageReactions
+        | GatewayIntents.GuildMessageTyping
+        | GatewayIntents.DirectMessages
+        | GatewayIntents.DirectMessageReactions
+        | GatewayIntents.DirectMessageTyping;
 
     private static async Task<(GatewayClient Client, ConcurrentQueue<string> Events)> ConnectAsync(FakeDiscord discord)
     {
@@ -22,7 +28,10 @@ public sealed class SeedGesturesGatewayTests
         client.TypingStart += args => Record($"TYPING_START {args.GuildId} {args.ChannelId} {args.UserId} {args.User?.Username}");
         client.MessageUpdate += message => Record($"MESSAGE_UPDATE {message.GuildId} {message.ChannelId} {message.Id} {message.Content}");
         client.MessageDelete += args => Record($"MESSAGE_DELETE {args.GuildId} {args.ChannelId} {args.MessageId}");
-        client.MessageReactionRemove += args => Record($"MESSAGE_REACTION_REMOVE {args.GuildId} {args.ChannelId} {args.MessageId} {args.UserId} {args.Emoji.Name} {args.Burst}");
+        client.MessageReactionRemove += args =>
+            Record(
+                $"MESSAGE_REACTION_REMOVE {args.GuildId} {args.ChannelId} {args.MessageId} {args.UserId} {args.Emoji.Name} {args.Burst}"
+            );
         return (client, events);
 
         ValueTask Record(string entry)
@@ -64,7 +73,8 @@ public sealed class SeedGesturesGatewayTests
                 $"MESSAGE_REACTION_REMOVE {guild.Id} {general.Id} {message} {alice} 👍 True",
                 $"MESSAGE_DELETE {guild.Id} {general.Id} {message}",
             ],
-            events);
+            events
+        );
         Assert.Empty(discord.Recorded.Requests);
     }
 
@@ -99,7 +109,8 @@ public sealed class SeedGesturesGatewayTests
                 $"MESSAGE_REACTION_REMOVE  {dm.Id} {message} {alice} 👍 True",
                 $"MESSAGE_DELETE  {dm.Id} {message}",
             ],
-            events);
+            events
+        );
     }
 
     [Fact, Parity("membership-filter")]

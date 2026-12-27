@@ -32,8 +32,8 @@ internal static class RestRedaction
     /// <summary>Masks query values whose name carries a token.</summary>
     /// <param name="query">The decoded pairs.</param>
     /// <returns>A masked copy.</returns>
-    public static IReadOnlyList<KeyValuePair<string, string>> RedactQuery(IReadOnlyList<KeyValuePair<string, string>> query)
-        => [.. query.Select(static p => IsTokenName(p.Key) ? new KeyValuePair<string, string>(p.Key, Mask) : p)];
+    public static IReadOnlyList<KeyValuePair<string, string>> RedactQuery(IReadOnlyList<KeyValuePair<string, string>> query) =>
+        [.. query.Select(static p => IsTokenName(p.Key) ? new KeyValuePair<string, string>(p.Key, Mask) : p)];
 
     /// <summary>Builds the path of a resolved route, masking token parameter segments.</summary>
     /// <param name="template">The winning template.</param>
@@ -55,6 +55,6 @@ internal static class RestRedaction
     /// <summary>Builds a path for an unresolved route: segments are not assumed publishable, so long or dotted ones are masked.</summary>
     /// <param name="segments">The decoded segments.</param>
     /// <returns>The conservatively masked path.</returns>
-    public static string RedactUnresolvedPath(IReadOnlyList<string> segments)
-        => "/" + string.Join('/', segments.Select(static s => s.Length > MaxPublishableSegmentLength || s.Contains('.') ? Mask : s));
+    public static string RedactUnresolvedPath(IReadOnlyList<string> segments) =>
+        "/" + string.Join('/', segments.Select(static s => s.Length > MaxPublishableSegmentLength || s.Contains('.') ? Mask : s));
 }

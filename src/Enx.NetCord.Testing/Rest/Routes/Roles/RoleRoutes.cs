@@ -53,8 +53,8 @@ internal static class RoleRoutes
         return Render(request.State.GetGuildRole(StateCaller.Bot, route.GuildId, route.RoleId));
     }
 
-    private static RestResult ModifyRole(FakeRestRequest request)
-        => Render(request.State.UpdateGuildRole(StateCaller.Bot, request.GetPayload<UpdateRoleInput>()));
+    private static RestResult ModifyRole(FakeRestRequest request) =>
+        Render(request.State.UpdateGuildRole(StateCaller.Bot, request.GetPayload<UpdateRoleInput>()));
 
     private static RestResult DeleteRole(FakeRestRequest request)
     {
@@ -63,8 +63,8 @@ internal static class RoleRoutes
         return result.IsSuccess ? RestResult.NoContent() : DiscordError.FromStateFailure(result.Failure);
     }
 
-    private static RestResult Render(StateResult<RoleSnapshot> result)
-        => result.TryGetValue(out var role)
+    private static RestResult Render(StateResult<RoleSnapshot> result) =>
+        result.TryGetValue(out var role)
             ? RestResult.Json(HttpStatusCode.OK, RoleWire.ToRole(role), FakeDiscordJsonContext.Default.GuildRoleResponse)
             : DiscordError.FromStateFailure(result.Failure);
 }

@@ -74,8 +74,9 @@ public sealed class FakeDiscordIdentityTests
     [Fact]
     public void Create_ApplicationIdDisagreesWithToken_ThrowsArgumentException()
     {
-        var exception = Assert.Throws<ArgumentException>(
-            () => FakeDiscord.Create(new FakeDiscordOptions { BotToken = "NDI.fake.test", ApplicationId = 43 }));
+        var exception = Assert.Throws<ArgumentException>(() =>
+            FakeDiscord.Create(new FakeDiscordOptions { BotToken = "NDI.fake.test", ApplicationId = 43 })
+        );
 
         Assert.Contains("43", exception.Message, StringComparison.Ordinal);
     }
@@ -104,8 +105,9 @@ public sealed class FakeDiscordIdentityTests
     [Fact]
     public void Create_UndefinedUnimplementedRouteMode_ThrowsArgumentOutOfRangeException()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(
-            () => FakeDiscord.Create(new FakeDiscordOptions { UnimplementedRoutes = (UnimplementedRouteMode)42 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            FakeDiscord.Create(new FakeDiscordOptions { UnimplementedRoutes = (UnimplementedRouteMode)42 })
+        );
     }
 
     [Fact]

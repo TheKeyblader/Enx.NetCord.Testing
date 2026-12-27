@@ -151,7 +151,10 @@ public sealed class GatewaySessionProtocolTests
         using var connection = await GatewayTestSupport.OpenAsync(discord);
         using var hello = await GatewayTestSupport.ReceiveAsync(connection);
 
-        await GatewayTestSupport.SendTextAsync(connection, $$$"""{"op":6,"d":{"token":{{{token}}},"session_id":"{{{FirstSession}}}","seq":1}}""");
+        await GatewayTestSupport.SendTextAsync(
+            connection,
+            $$$"""{"op":6,"d":{"token":{{{token}}},"session_id":"{{{FirstSession}}}","seq":1}}"""
+        );
         using var invalid = await GatewayTestSupport.ReceiveAsync(connection);
         await GatewayTestSupport.ResumeAsync(connection, discord, FirstSession, 1);
         using var resumed = await GatewayTestSupport.ReceiveAsync(connection);
@@ -273,7 +276,10 @@ public sealed class GatewaySessionProtocolTests
         await second.ResumeAsync(first.SessionId!, first.SequenceNumber, Ct);
         await discord.Gateway.WaitForReadyAsync(second, Ct);
 
-        await first.SendMessageAsync(Encoding.UTF8.GetBytes(GatewayTestSupport.ResumeJson(discord, FirstSession, second.SequenceNumber)), cancellationToken: Ct);
+        await first.SendMessageAsync(
+            Encoding.UTF8.GetBytes(GatewayTestSupport.ResumeJson(discord, FirstSession, second.SequenceNumber)),
+            cancellationToken: Ct
+        );
         await discord.Gateway.FlushAsync(Ct);
 
         var last = Frames(discord)[^1];
@@ -386,7 +392,10 @@ public sealed class GatewaySessionProtocolTests
             return default;
         };
 
-        await client.SendMessageAsync(Encoding.UTF8.GetBytes(GatewayTestSupport.ResumeJson(discord, FirstSession, 1)), cancellationToken: Ct);
+        await client.SendMessageAsync(
+            Encoding.UTF8.GetBytes(GatewayTestSupport.ResumeJson(discord, FirstSession, 1)),
+            cancellationToken: Ct
+        );
         await discord.Gateway.WaitForReadyAsync(client, Ct);
         await client.Rest.SendMessageAsync(general.Id, "after", cancellationToken: Ct);
         await discord.Gateway.FlushAsync(Ct);
@@ -394,7 +403,13 @@ public sealed class GatewaySessionProtocolTests
         Assert.Equal(1, Volatile.Read(ref resumed));
         Assert.Equal(["after"], received); // still bound to the same connection
         (string?, int?, bool)[] expected =
-            [("READY", 1, false), ("GUILD_CREATE", 2, false), ("GUILD_CREATE", 2, true), ("RESUMED", 3, false), ("MESSAGE_CREATE", 4, false)];
+        [
+            ("READY", 1, false),
+            ("GUILD_CREATE", 2, false),
+            ("GUILD_CREATE", 2, true),
+            ("RESUMED", 3, false),
+            ("MESSAGE_CREATE", 4, false),
+        ];
         var frames = Frames(discord);
         Assert.Equal(expected, frames.Where(f => f.Opcode == 0).Select(f => (f.EventName, f.Sequence, f.IsReplay)));
         Assert.All(frames, f => Assert.Equal((1, (int?)null), (f.ConnectionNumber, f.CloseCode)));
@@ -412,7 +427,10 @@ public sealed class GatewaySessionProtocolTests
         using var first = await DispatchTestSupport.IdentifyRawAsync(discord, GatewayIntents.Guilds);
         using var second = await DispatchTestSupport.IdentifyRawAsync(discord, GatewayIntents.Guilds);
 
-        await GatewayTestSupport.SendTextAsync(second, $$"""{"op":6,"d":{{data.Replace("TOKEN", discord.Token.RawToken, StringComparison.Ordinal)}}}""");
+        await GatewayTestSupport.SendTextAsync(
+            second,
+            $$"""{"op":6,"d":{{data.Replace("TOKEN", discord.Token.RawToken, StringComparison.Ordinal)}}}"""
+        );
 
         Assert.Equal(4005, await GatewayTestSupport.ReceiveCloseAsync(second));
         Assert.True(discord.GatewayServer.IsSessionReady(FirstSession)); // not transferred
@@ -426,7 +444,9 @@ public sealed class GatewaySessionProtocolTests
         using var connection = await DispatchTestSupport.IdentifyRawAsync(discord, GatewayIntents.Guilds);
 
         await GatewayTestSupport.SendTextAsync(
-            connection, $$$"""{"op":6,"d":{"token":"{{{discord.Token.RawToken}}}","session_id":"{{{FirstSession}}}"}}""");
+            connection,
+            $$$"""{"op":6,"d":{"token":"{{{discord.Token.RawToken}}}","session_id":"{{{FirstSession}}}"}}"""
+        );
 
         Assert.Equal(4001, await GatewayTestSupport.ReceiveCloseAsync(connection));
     }
@@ -458,9 +478,16 @@ public sealed class GatewaySessionProtocolTests
         return received;
     }
 
-    private static ValueTask SendIdentifyAsync(global::NetCord.Gateway.WebSockets.IWebSocketConnection connection, string token, string intents, string shard)
-        => GatewayTestSupport.SendTextAsync(
-            connection, $$$"""{"op":2,"d":{"token":{{{token}}},"properties":{},"intents":{{{intents}}},"shard":{{{shard}}}}}""");
+    private static ValueTask SendIdentifyAsync(
+        global::NetCord.Gateway.WebSockets.IWebSocketConnection connection,
+        string token,
+        string intents,
+        string shard
+    ) =>
+        GatewayTestSupport.SendTextAsync(
+            connection,
+            $$$"""{"op":2,"d":{"token":{{{token}}},"properties":{},"intents":{{{intents}}},"shard":{{{shard}}}}}"""
+        );
 
     private static IReadOnlyList<GatewayFrameEntry> Frames(FakeDiscord discord) => discord.GatewayServer.Frames.Snapshot();
 

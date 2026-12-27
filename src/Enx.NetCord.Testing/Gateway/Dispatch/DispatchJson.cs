@@ -46,8 +46,8 @@ internal static class DispatchJson
     /// <param name="member">The membership, or <see langword="null"/>.</param>
     /// <param name="user">The user the state attached, or <see langword="null"/>.</param>
     /// <returns>The DTO, or <see langword="null"/>.</returns>
-    public static GuildMemberResponse? FullMember(ulong? guildId, MemberSnapshot? member, UserSnapshot? user)
-        => guildId is not null && member is not null && user is not null ? MemberWire.ToMember(new MemberDetails(member, user)) : null;
+    public static GuildMemberResponse? FullMember(ulong? guildId, MemberSnapshot? member, UserSnapshot? user) =>
+        guildId is not null && member is not null && user is not null ? MemberWire.ToMember(new MemberDetails(member, user)) : null;
 
     private static bool IsExcluded(string name, ReadOnlySpan<string> excluded)
     {

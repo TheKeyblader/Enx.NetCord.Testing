@@ -59,7 +59,8 @@ public sealed class SeedVoiceTests
         var states = Drain(subscription).Cast<VoiceStateUpdated>().Select(fact => fact.VoiceState).ToList();
         Assert.Equal(
             [((ulong?)lounge.Id, true, false), (afk.Id, true, false), (afk.Id, false, true), (afk.Id, false, false)],
-            states.Select(state => (state.ChannelId, state.SelfMute, state.SelfDeaf)));
+            states.Select(state => (state.ChannelId, state.SelfMute, state.SelfDeaf))
+        );
         Assert.Single(states.Select(state => state.SessionId).Distinct());
     }
 
@@ -186,7 +187,8 @@ public sealed class SeedVoiceTests
 
         Assert.Equal(
             "The bot joins a voice channel through its own Gateway client (opcode 4): the seed only moves or disconnects it once it is in voice.",
-            exception.Message);
+            exception.Message
+        );
         Assert.Empty(Drain(subscription));
     }
 
@@ -199,7 +201,11 @@ public sealed class SeedVoiceTests
         var exception = Assert.Throws<ArgumentException>(() => lounge.Join(discord.ApplicationId, new()));
 
         Assert.Equal("options", exception.ParamName);
-        Assert.StartsWith("The self mute and deafen flags of the bot are its own: pass no options to move it.", exception.Message, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "The self mute and deafen flags of the bot are its own: pass no options to move it.",
+            exception.Message,
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -296,7 +302,8 @@ public sealed class SeedVoiceTests
                 var voice = Assert.IsType<VoiceState>(second);
                 Assert.Equal((bot, (ulong?)lounge.Id, client.SessionId), (voice.UserId, voice.ChannelId, voice.SessionId));
                 Assert.Equal((!deaf, deaf, true, false), (voice.IsMuted, voice.IsDeafened, voice.IsSelfMuted, voice.IsSelfDeafened));
-            });
+            }
+        );
         Assert.Empty(discord.Recorded.Requests);
     }
 
@@ -327,7 +334,8 @@ public sealed class SeedVoiceTests
 
         Assert.Equal(
             $"User {alice} is not in a voice channel of guild {guild.Id}: a member is muted or deafened by the guild only while connected to voice.",
-            exception.Message);
+            exception.Message
+        );
         Assert.Empty(Drain(subscription));
     }
 
@@ -380,7 +388,9 @@ public sealed class SeedVoiceTests
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
 
-        var refused = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildUserAsync(guild.Id, alice, o => o.Muted = true, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildUserAsync(guild.Id, alice, o => o.Muted = true, cancellationToken: Ct)
+        );
         lounge.Join(alice, new() { SelfDeaf = true });
         using var subscription = discord.State.SubscribeGateway();
         var updated = await rest.ModifyGuildUserAsync(
@@ -392,7 +402,8 @@ public sealed class SeedVoiceTests
                 o.Deafened = true;
                 o.ChannelId = afk.Id;
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         AssertError(refused, HttpStatusCode.BadRequest, 40032);
         Assert.Equal((true, true), (updated.Muted, updated.Deafened));

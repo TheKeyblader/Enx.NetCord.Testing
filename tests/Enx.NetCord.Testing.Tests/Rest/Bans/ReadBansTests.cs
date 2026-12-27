@@ -133,8 +133,15 @@ public sealed class ReadBansTests
         }
 
         var bans = await rest.GetGuildBansAsync(
-            guild.Id,
-            new PaginationProperties<ulong> { Direction = PaginationDirection.Before, From = users[4], BatchSize = 2 }).ToListAsync(Ct);
+                guild.Id,
+                new PaginationProperties<ulong>
+                {
+                    Direction = PaginationDirection.Before,
+                    From = users[4],
+                    BatchSize = 2,
+                }
+            )
+            .ToListAsync(Ct);
 
         // NetCord reverses each page: the page before u5 is [u3, u4], then [u1, u2], then nothing.
         Assert.Equal([users[3], users[2], users[1], users[0]], bans.Select(b => b.User.Id));
@@ -153,13 +160,33 @@ public sealed class ReadBansTests
             guild.Ban(user);
         }
 
-        using var both = await ReadJsonAsync(rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{guild.Id}/bans", $"?before={users[2]}&after={users[0]}", cancellationToken: Ct), Ct);
+        using var both = await ReadJsonAsync(
+            rest.SendRequestAsync(
+                HttpMethod.Get,
+                $"/guilds/{guild.Id}/bans",
+                $"?before={users[2]}&after={users[0]}",
+                cancellationToken: Ct
+            ),
+            Ct
+        );
         using var all = await ReadJsonAsync(rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{guild.Id}/bans", cancellationToken: Ct), Ct);
-        using var after = await ReadJsonAsync(rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{guild.Id}/bans", $"?after={users[1]}&limit=1", cancellationToken: Ct), Ct);
+        using var after = await ReadJsonAsync(
+            rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{guild.Id}/bans", $"?after={users[1]}&limit=1", cancellationToken: Ct),
+            Ct
+        );
 
-        Assert.Equal([users[0], users[1]], both.RootElement.EnumerateArray().Select(b => ulong.Parse(b.GetProperty("user").GetProperty("id").GetString()!, System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.Equal(
+            [users[0], users[1]],
+            both.RootElement.EnumerateArray()
+                .Select(b =>
+                    ulong.Parse(b.GetProperty("user").GetProperty("id").GetString()!, System.Globalization.CultureInfo.InvariantCulture)
+                )
+        );
         Assert.Equal(4, all.RootElement.GetArrayLength());
-        Assert.Equal(users[2].ToString(System.Globalization.CultureInfo.InvariantCulture), Assert.Single(after.RootElement.EnumerateArray()).GetProperty("user").GetProperty("id").GetString());
+        Assert.Equal(
+            users[2].ToString(System.Globalization.CultureInfo.InvariantCulture),
+            Assert.Single(after.RootElement.EnumerateArray()).GetProperty("user").GetProperty("id").GetString()
+        );
     }
 
     [Theory]
@@ -176,8 +203,9 @@ public sealed class ReadBansTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{guild.Id}/bans", query, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{guild.Id}/bans", query, cancellationToken: Ct)
+        );
 
         Assert.Equal(code, Assert.Single(FieldErrors(exception, field)).Code);
     }
@@ -192,14 +220,18 @@ public sealed class ReadBansTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var list = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{"abc"}/bans", cancellationToken: Ct));
-        var one = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{"1"}/bans/{"xyz"}", cancellationToken: Ct));
-        var unban = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Delete, $"/guilds/{"1"}/bans/{"xyz"}", cancellationToken: Ct));
-        var unbanGuild = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Delete, $"/guilds/{"abc"}/bans/{"1"}", cancellationToken: Ct));
+        var list = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{"abc"}/bans", cancellationToken: Ct)
+        );
+        var one = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Get, $"/guilds/{"1"}/bans/{"xyz"}", cancellationToken: Ct)
+        );
+        var unban = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Delete, $"/guilds/{"1"}/bans/{"xyz"}", cancellationToken: Ct)
+        );
+        var unbanGuild = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Delete, $"/guilds/{"abc"}/bans/{"1"}", cancellationToken: Ct)
+        );
 
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(list, "guild_id")).Code);
         Assert.Equal("NUMBER_TYPE_COERCE", Assert.Single(FieldErrors(one, "user_id")).Code);

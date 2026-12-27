@@ -244,7 +244,11 @@ public sealed class GatewayReconnectBarrierTests
 
         firstAttempt.Dispose();
 
-        Assert.Contains("reconnection expected after the close 4000 Unknown error on connection #2", await BusyAsync(discord), StringComparison.Ordinal);
+        Assert.Contains(
+            "reconnection expected after the close 4000 Unknown error on connection #2",
+            await BusyAsync(discord),
+            StringComparison.Ordinal
+        );
         secondAttempt.Dispose();
         Assert.True(discord.Gateway.FlushAsync(ct).IsCompletedSuccessfully);
     }
@@ -362,7 +366,11 @@ public sealed class GatewayReconnectBarrierTests
     }
 
     /// <summary>Closes a connection with 4000, then does what NetCord does: reads the close, releases the connection, starts enumerating the delays.</summary>
-    private static async Task<IEnumerator<TimeSpan>> DropAsync(FakeDiscord discord, FakeWebSocketConnectionProvider provider, IWebSocketConnection connection)
+    private static async Task<IEnumerator<TimeSpan>> DropAsync(
+        FakeDiscord discord,
+        FakeWebSocketConnectionProvider provider,
+        IWebSocketConnection connection
+    )
     {
         discord.Gateway.Disconnect(DiscordGatewayCloseCode.UnknownError);
         Assert.Equal(4000, await GatewayTestSupport.ReceiveCloseAsync(connection));
@@ -373,8 +381,10 @@ public sealed class GatewayReconnectBarrierTests
     }
 
     /// <summary>Gets what keeps the Gateway busy.</summary>
-    private static async Task<string> BusyAsync(FakeDiscord discord)
-        => (await Assert.ThrowsAsync<OperationCanceledException>(() => discord.Gateway.FlushAsync(new CancellationToken(canceled: true)))).Message;
+    private static async Task<string> BusyAsync(FakeDiscord discord) =>
+        (
+            await Assert.ThrowsAsync<OperationCanceledException>(() => discord.Gateway.FlushAsync(new CancellationToken(canceled: true)))
+        ).Message;
 
     private sealed class CallerStrategy : IReconnectStrategy
     {

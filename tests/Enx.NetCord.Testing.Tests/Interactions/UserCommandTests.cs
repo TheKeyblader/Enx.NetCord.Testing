@@ -27,7 +27,8 @@ public sealed class UserCommandTests
                 received = Assert.IsType<UserCommandInteraction>(i);
                 return Task.CompletedTask;
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         return received!;
     }
 
@@ -115,7 +116,10 @@ public sealed class UserCommandTests
 
         Assert.Equal(2, json.GetProperty("type").GetInt32());
         var data = json.GetProperty("data");
-        Assert.Equal(["id", "name", "resolved", "target_id", "type"], data.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            ["id", "name", "resolved", "target_id", "type"],
+            data.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal)
+        );
         Assert.Equal(2, data.GetProperty("type").GetInt32());
         Assert.Equal("High Five", data.GetProperty("name").GetString());
         Assert.Equal(Id(bob), data.GetProperty("target_id").GetString());
@@ -138,9 +142,16 @@ public sealed class UserCommandTests
         var alice = guild.Member("alice");
         var bob = guild.Member("bob");
 
-        var result = await discord.Interactions.UserCommand("High Five", alice, general.Id, bob).ExecuteAsync(
-            i => i.SendResponseAsync(InteractionCallback.Message($"High five, <@{((UserCommandInteraction)i).Data.TargetUser.Id}>!"), cancellationToken: Ct),
-            cancellationToken: Ct);
+        var result = await discord
+            .Interactions.UserCommand("High Five", alice, general.Id, bob)
+            .ExecuteAsync(
+                i =>
+                    i.SendResponseAsync(
+                        InteractionCallback.Message($"High five, <@{((UserCommandInteraction)i).Data.TargetUser.Id}>!"),
+                        cancellationToken: Ct
+                    ),
+                cancellationToken: Ct
+            );
 
         Assert.Equal(InteractionCallbackType.Message, result.Callback!.Type);
         Assert.Equal(InteractionCallbackEntry.Rest, result.Callback.Entry);
@@ -158,8 +169,16 @@ public sealed class UserCommandTests
         var alice = guild.Member("alice");
         var bob = guild.Member("bob");
         ulong slashId = 0;
-        await discord.Interactions.SlashCommand("inspect", alice, general.Id)
-            .ExecuteAsync(i => { slashId = ((SlashCommandInteraction)i).Data.Id; return Task.CompletedTask; }, cancellationToken: Ct);
+        await discord
+            .Interactions.SlashCommand("inspect", alice, general.Id)
+            .ExecuteAsync(
+                i =>
+                {
+                    slashId = ((SlashCommandInteraction)i).Data.Id;
+                    return Task.CompletedTask;
+                },
+                cancellationToken: Ct
+            );
 
         var first = await ReceiveAsync(discord, discord.Interactions.UserCommand("inspect", alice, general.Id, bob));
         var second = await ReceiveAsync(discord, discord.Interactions.UserCommand("inspect", alice, general.Id, alice));
@@ -177,8 +196,16 @@ public sealed class UserCommandTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         using var rest = discord.CreateRestClient();
-        var registered = await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new UserCommandProperties("High Five"), cancellationToken: Ct);
-        await rest.CreateGlobalApplicationCommandAsync(discord.ApplicationId, new MessageCommandProperties("High Five"), cancellationToken: Ct);
+        var registered = await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new UserCommandProperties("High Five"),
+            cancellationToken: Ct
+        );
+        await rest.CreateGlobalApplicationCommandAsync(
+            discord.ApplicationId,
+            new MessageCommandProperties("High Five"),
+            cancellationToken: Ct
+        );
 
         var received = await ReceiveAsync(discord, discord.Interactions.UserCommand("High Five", alice, general.Id, alice));
 
@@ -195,8 +222,18 @@ public sealed class UserCommandTests
         using var subscription = discord.State.SubscribeGateway();
         var calls = 0;
 
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.UserCommand("Inspect", alice, general.Id, 123456789)
-            .ExecuteAsync(_ => { calls++; return Task.CompletedTask; }, cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord
+                .Interactions.UserCommand("Inspect", alice, general.Id, 123456789)
+                .ExecuteAsync(
+                    _ =>
+                    {
+                        calls++;
+                        return Task.CompletedTask;
+                    },
+                    cancellationToken: Ct
+                )
+        );
 
         Assert.Contains("123456789", refused.Message, StringComparison.Ordinal);
         Assert.Equal(0, calls);
@@ -212,8 +249,11 @@ public sealed class UserCommandTests
         var bob = guild.Member("bob");
         var stranger = discord.Seed.User("stranger");
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => discord.Interactions.UserCommand("Inspect", stranger, general.Id, bob)
-            .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            discord
+                .Interactions.UserCommand("Inspect", stranger, general.Id, bob)
+                .ExecuteAsync(_ => Task.CompletedTask, cancellationToken: Ct)
+        );
     }
 
     [Theory]

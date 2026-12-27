@@ -25,7 +25,8 @@ internal static class InteractionGuildCache
     /// <c>GUILD_PRESENCES</c>) and the default <c>large_threshold</c>; its <c>members</c> are therefore the bot and the members in voice, as
     /// for a real bot that keeps NetCord's defaults. The direct path knows no session: a <see cref="RestClient"/> is all it is given.
     /// </summary>
-    internal static GatewaySessionShape DefaultSession { get; } = GatewaySessionShape.Of(GatewayIntents.AllNonPrivileged, FakeGatewayServer.DefaultLargeThreshold);
+    internal static GatewaySessionShape DefaultSession { get; } =
+        GatewaySessionShape.Of(GatewayIntents.AllNonPrivileged, FakeGatewayServer.DefaultLargeThreshold);
 
     /// <summary>Gets NetCord's metadata for the guild object of <c>GUILD_CREATE</c> (ADR 0006: the NetCord model the API requires).</summary>
     private static JsonTypeInfo<JsonGuild> JsonGuildInfo { get; } =
@@ -42,7 +43,8 @@ internal static class InteractionGuildCache
             ?? throw new InvalidOperationException("NetCord read no guild from the fake's GUILD_CREATE.");
 
         // NetCord's cache, built from JSON as NetCord builds it: the guild's dictionaries are those of a real Gateway client.
-        var cache = ImmutableGatewayClientCacheProvider.FromJson(new JsonGatewayClientCache { Guilds = [json] })
+        var cache = ImmutableGatewayClientCacheProvider
+            .FromJson(new JsonGatewayClientCache { Guilds = [json] })
             .Create(guild.BotMember.Member.UserId, client);
         return cache.Guilds[guild.Guild.Id];
     }

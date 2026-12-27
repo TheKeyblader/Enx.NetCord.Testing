@@ -9,23 +9,23 @@ internal sealed class ScenarioCatalog
     public ScenarioCatalog(IEnumerable<IProbeScenario> scenarios) => _scenarios = [.. scenarios.OrderBy(s => s.Id, StringComparer.Ordinal)];
 
     /// <summary>The scenarios of the repository.</summary>
-    public static ScenarioCatalog Default { get; } = new(
-    [
-        new Ur001GuildVisibility(),
-        new Ur002BotGuild(),
-        new Ur003Users(),
-        new Ur004PatchChannel(),
-        new Ur008CategoryParent(),
-        new Ur009Positions(),
-        new Ur010ChannelBounds(),
-        new Ur011Messages(),
-        new Ur014Reactions(),
-        new Ur016GuildSettings(),
-        new Ur017Pins(),
-        new Ur019Members(),
-        new Ur023SystemMessageDelete(),
-        new Ur039GatewaySession(),
-    ]);
+    public static ScenarioCatalog Default { get; } =
+        new([
+            new Ur001GuildVisibility(),
+            new Ur002BotGuild(),
+            new Ur003Users(),
+            new Ur004PatchChannel(),
+            new Ur008CategoryParent(),
+            new Ur009Positions(),
+            new Ur010ChannelBounds(),
+            new Ur011Messages(),
+            new Ur014Reactions(),
+            new Ur016GuildSettings(),
+            new Ur017Pins(),
+            new Ur019Members(),
+            new Ur023SystemMessageDelete(),
+            new Ur039GatewaySession(),
+        ]);
 
     /// <summary>Every scenario, by identifier.</summary>
     public IReadOnlyList<IProbeScenario> All => _scenarios;

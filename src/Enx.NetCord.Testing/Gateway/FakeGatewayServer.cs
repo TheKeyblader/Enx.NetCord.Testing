@@ -86,7 +86,8 @@ internal sealed class FakeGatewayServer
         string hostname,
         TimeSpan heartbeatInterval,
         GatewayIntents enabledPrivilegedIntents,
-        Func<StateChange, IReadOnlyList<GatewayDispatch>>? translate = null)
+        Func<StateChange, IReadOnlyList<GatewayDispatch>>? translate = null
+    )
     {
         _state = state;
         _rawToken = rawToken;
@@ -194,12 +195,14 @@ internal sealed class FakeGatewayServer
         if (provider.ExpectedReconnect is { } expected)
         {
             var ownsExpectation = expected.AfterConnection == connection.Number;
-            var stops = ReferenceEquals(expected.LastAttempt, connection) || end switch
-            {
-                ClientEnd.Closed => true,
-                ClientEnd.Aborted => ownsExpectation && !connection.ReconnectDelivered,
-                _ => ownsExpectation && !connection.CloseDelivered,
-            };
+            var stops =
+                ReferenceEquals(expected.LastAttempt, connection)
+                || end switch
+                {
+                    ClientEnd.Closed => true,
+                    ClientEnd.Aborted => ownsExpectation && !connection.ReconnectDelivered,
+                    _ => ownsExpectation && !connection.CloseDelivered,
+                };
             if (stops)
             {
                 provider.ClearReconnect();
@@ -222,7 +225,9 @@ internal sealed class FakeGatewayServer
     {
         lock (Gate)
         {
-            return provider.ExpectedReconnect is { } expected && !_connections.Exists(c => c.Number == expected.AfterConnection) ? expected : null;
+            return provider.ExpectedReconnect is { } expected && !_connections.Exists(c => c.Number == expected.AfterConnection)
+                ? expected
+                : null;
         }
     }
 
@@ -266,17 +271,20 @@ internal sealed class FakeGatewayServer
         using (var document = Decode(type, message, tooLarge))
         {
             var root = document?.RootElement ?? default;
-            int? opcode = root.ValueKind == JsonValueKind.Object && root.TryGetMember("op", out var op) && op.TryGetInt32Strict(out var value)
-                ? value
-                : null;
-            Frames.Record(new GatewayFrameEntry
-            {
-                ConnectionNumber = connection.Number,
-                SessionId = connection.Session?.Id,
-                Direction = GatewayFrameDirection.FromClient,
-                Opcode = opcode,
-                Json = document is null ? null : GatewayFrameRedaction.MaskTokens(message),
-            });
+            int? opcode =
+                root.ValueKind == JsonValueKind.Object && root.TryGetMember("op", out var op) && op.TryGetInt32Strict(out var value)
+                    ? value
+                    : null;
+            Frames.Record(
+                new GatewayFrameEntry
+                {
+                    ConnectionNumber = connection.Number,
+                    SessionId = connection.Session?.Id,
+                    Direction = GatewayFrameDirection.FromClient,
+                    Opcode = opcode,
+                    Json = document is null ? null : GatewayFrameRedaction.MaskTokens(message),
+                }
+            );
 
             if (connection.QueuedCloseCode is not null)
             {
@@ -308,8 +316,11 @@ internal sealed class FakeGatewayServer
                     connection.Dispossessed = false;
                     Resume(connection, data);
                     break;
-                case GatewayFrames.PresenceUpdate or GatewayFrames.VoiceStateUpdate or GatewayFrames.RequestGuildMembers
-                    or GatewayFrames.RequestSoundboardSounds or GatewayFrames.RequestChannelInfo:
+                case GatewayFrames.PresenceUpdate
+                or GatewayFrames.VoiceStateUpdate
+                or GatewayFrames.RequestGuildMembers
+                or GatewayFrames.RequestSoundboardSounds
+                or GatewayFrames.RequestChannelInfo:
                     if (connection.Session is not { } session)
                     {
                         CloseUnderLock(connection, (int)DiscordGatewayCloseCode.NotAuthenticated);
@@ -374,7 +385,8 @@ internal sealed class FakeGatewayServer
         // A refusal (unknown guild, guild without the bot, channel that is not a voice channel of the guild) is dropped: nothing answers opcode 4.
         _ = _state.SetVoiceState(
             StateCaller.Bot,
-            new SetVoiceStateInput(request.GuildId, _botId, request.ChannelId, request.SelfMute, request.SelfDeaf, session.Id));
+            new SetVoiceStateInput(request.GuildId, _botId, request.ChannelId, request.SelfMute, request.SelfDeaf, session.Id)
+        );
         PumpUnderLock();
     }
 
@@ -395,7 +407,8 @@ internal sealed class FakeGatewayServer
         if (request.UserIds is { } userIds)
         {
             // The first 100 IDs count (hypothesis, UR-144); the docs only bound the answer.
-            _state.FindGuildMembers(StateCaller.Bot, request.GuildId, [.. userIds.Distinct().Take(GuildMembersRequest.MaxFilteredMembers)])
+            _state
+                .FindGuildMembers(StateCaller.Bot, request.GuildId, [.. userIds.Distinct().Take(GuildMembersRequest.MaxFilteredMembers)])
                 .TryGetValue(out answer);
         }
         else
@@ -422,7 +435,12 @@ internal sealed class FakeGatewayServer
     /// <paramref name="interactionId"/> is the interaction it delivers, passed by the translation of facts only: the frame then also carries the
     /// number of the session, which the connection may have lost by the time the client reads it.
     /// </summary>
-    private static void DispatchUnderLock(FakeGatewaySession session, string eventName, ReadOnlySpan<byte> data, ulong? interactionId = null)
+    private static void DispatchUnderLock(
+        FakeGatewaySession session,
+        string eventName,
+        ReadOnlySpan<byte> data,
+        ulong? interactionId = null
+    )
     {
         var frame = GatewayFrames.WriteDispatch(eventName, session.NextSequence(), data);
         if (interactionId is not null)
@@ -476,13 +494,15 @@ internal sealed class FakeGatewayServer
         var (shardId, shardCount, shardSent) = (0, 1, false);
         if (data.TryGetMember("shard", out var shard) && shard.ValueKind != JsonValueKind.Null)
         {
-            if (shard.ValueKind != JsonValueKind.Array
+            if (
+                shard.ValueKind != JsonValueKind.Array
                 || shard.GetArrayLength() != 2
                 || !shard[0].TryGetInt32Strict(out shardId)
                 || !shard[1].TryGetInt32Strict(out shardCount)
                 || shardCount < 1
                 || shardId < 0
-                || shardId >= shardCount)
+                || shardId >= shardCount
+            )
             {
                 CloseUnderLock(connection, (int)DiscordGatewayCloseCode.InvalidShard);
                 return;
@@ -552,9 +572,7 @@ internal sealed class FakeGatewayServer
         EnsureSubscribedUnderLock();
         PumpUnderLock();
         var projection = _state.TakeProjection();
-        var guilds = projection.BotGuilds
-            .Where(g => FakeGatewaySession.IsOnShard(g.Guild.Id, shardId, shardCount))
-            .ToList();
+        var guilds = projection.BotGuilds.Where(g => FakeGatewaySession.IsOnShard(g.Guild.Id, shardId, shardCount)).ToList();
 
         // 8. Too many guilds on this shard.
         if (guilds.Count > MaxGuildsPerShard)
@@ -566,15 +584,27 @@ internal sealed class FakeGatewayServer
         // One live session per client and per shard: the detached session this provider left for the shard ends.
         foreach (var stale in _sessions.Values)
         {
-            if (!stale.Ended && stale.Connection is null && ReferenceEquals(stale.Provider, connection.Provider)
-                && stale.ShardId == shardId && stale.ShardCount == shardCount)
+            if (
+                !stale.Ended
+                && stale.Connection is null
+                && ReferenceEquals(stale.Provider, connection.Provider)
+                && stale.ShardId == shardId
+                && stale.ShardCount == shardCount
+            )
             {
                 EndSessionUnderLock(stale);
             }
         }
 
         var session = new FakeGatewaySession(
-            ++_sessionCount, connection.Provider, shardId, shardCount, intents, projection.LastChangeNumber, largeThreshold);
+            ++_sessionCount,
+            connection.Provider,
+            shardId,
+            shardCount,
+            intents,
+            projection.LastChangeNumber,
+            largeThreshold
+        );
         _sessions.Add(session.Id, session);
         BindUnderLock(connection, session);
 
@@ -584,7 +614,14 @@ internal sealed class FakeGatewayServer
             Version = connection.ApiVersion,
             User = UserWire.ToCurrentUser(bot.User),
             // Every guild of the bot on the shard, whatever the intents (ADR 0009, § 2; observed shape, UR-002).
-            Guilds = [.. guilds.Select(g => new UnavailableGuildPayload { Id = g.Guild.Id.ToString(CultureInfo.InvariantCulture), Unavailable = true })],
+            Guilds =
+            [
+                .. guilds.Select(g => new UnavailableGuildPayload
+                {
+                    Id = g.Guild.Id.ToString(CultureInfo.InvariantCulture),
+                    Unavailable = true,
+                }),
+            ],
             SessionId = session.Id,
             ResumeGatewayUrl = UrlOf(_hostname),
             Shard = shardSent ? [shardId, shardCount] : null,
@@ -714,15 +751,14 @@ internal sealed class FakeGatewayServer
     /// <param name="target">The client, or <see langword="null"/> for every ready session.</param>
     /// <exception cref="InvalidOperationException">No session is targeted; or translating a change failed earlier.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    public void Disconnect(int closeCode, GatewayCommandTarget? target)
-        => ForEachTargetedSession(target, (_, connection) => CloseUnderLock(connection, closeCode));
+    public void Disconnect(int closeCode, GatewayCommandTarget? target) =>
+        ForEachTargetedSession(target, (_, connection) => CloseUnderLock(connection, closeCode));
 
     /// <summary>Sends a Reconnect (opcode 7): the session stays bound until the client leaves, then resumable.</summary>
     /// <param name="target">The client, or <see langword="null"/> for every ready session.</param>
     /// <exception cref="InvalidOperationException">No session is targeted; or translating a change failed earlier.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    public void RequestReconnect(GatewayCommandTarget? target)
-        => ForEachTargetedSession(target, static (_, connection) =>
+    public void RequestReconnect(GatewayCommandTarget? target) => ForEachTargetedSession(target, static (_, connection) =>
         {
             // Without it, a barrier would see an idle Gateway between NetCord's abort and its new connection.
             connection.Provider.ExpectReconnect("the Reconnect (opcode 7)", connection.Number);
@@ -737,8 +773,7 @@ internal sealed class FakeGatewayServer
     /// <param name="target">The client, or <see langword="null"/> for every ready session.</param>
     /// <exception cref="InvalidOperationException">No session is targeted; or translating a change failed earlier.</exception>
     /// <exception cref="ObjectDisposedException">The fake has been disposed.</exception>
-    public void InvalidateSession(bool resumable, GatewayCommandTarget? target)
-        => ForEachTargetedSession(target, (session, connection) =>
+    public void InvalidateSession(bool resumable, GatewayCommandTarget? target) => ForEachTargetedSession(target, (session, connection) =>
         {
             connection.EnqueueUnderLock(GatewayFrames.WriteInvalidSession(resumable));
             connection.Session = null;
@@ -759,14 +794,19 @@ internal sealed class FakeGatewayServer
         {
             PrepareCommandUnderLock();
 
-            var sessions = _sessions.Values.Where(session => session.IsReady && (target is null || session.Id == target.SessionId)).ToList();
+            var sessions = _sessions
+                .Values.Where(session => session.IsReady && (target is null || session.Id == target.SessionId))
+                .ToList();
             if (sessions.Count == 0)
             {
                 throw new InvalidOperationException(
-                    (target is null
-                        ? "No gateway client is ready. Connect a client with CreateGatewayClient() (or CreateShardedGatewayClient()) and call StartAsync, then await "
-                        : $"The gateway client has no ready session (status {target.Status}, session {target.SessionId ?? "none"}). Await ")
-                    + "discord.Gateway.WaitForReadyAsync(client) before a command; between two commands, await discord.Gateway.FlushAsync().");
+                    (
+                        target is null
+                            ? "No gateway client is ready. Connect a client with CreateGatewayClient() (or CreateShardedGatewayClient()) and call StartAsync, then await "
+                            : $"The gateway client has no ready session (status {target.Status}, session {target.SessionId ?? "none"}). Await "
+                    )
+                        + "discord.Gateway.WaitForReadyAsync(client) before a command; between two commands, await discord.Gateway.FlushAsync()."
+                );
             }
 
             foreach (var session in sessions)
@@ -808,7 +848,8 @@ internal sealed class FakeGatewayServer
 
                 var shard = guildId is { } id ? $"the shard of the guild {id}" : "shard 0, which receives the events without guild";
                 throw new InvalidOperationException(
-                    $"No gateway client covers {shard}, for the event {eventName}: the connected shards are {DescribeShards(live)}. {Advice}");
+                    $"No gateway client covers {shard}, for the event {eventName}: the connected shards are {DescribeShards(live)}. {Advice}"
+                );
             }
 
             foreach (var session in targets)
@@ -833,8 +874,8 @@ internal sealed class FakeGatewayServer
         ThrowIfPumpFailedUnderLock();
     }
 
-    private static string DescribeShards(IEnumerable<FakeGatewaySession> sessions)
-        => string.Join(", ", sessions.Select(session => $"{session.ShardId} of {session.ShardCount}").Distinct());
+    private static string DescribeShards(IEnumerable<FakeGatewaySession> sessions) =>
+        string.Join(", ", sessions.Select(session => $"{session.ShardId} of {session.ShardCount}").Distinct());
 
     // ----- Facts ----------------------------------------------------------------------------
 
@@ -937,9 +978,12 @@ internal sealed class FakeGatewayServer
             if (_factsRead - waiter.StartFacts > MaxFactsPerFlush)
             {
                 _waiters.Remove(waiter);
-                waiter.Fail(new InvalidOperationException(
-                    $"The Gateway does not settle: more than {MaxFactsPerFlush} state changes were committed during one FlushAsync. "
-                    + "A handler may be reacting to its own events."));
+                waiter.Fail(
+                    new InvalidOperationException(
+                        $"The Gateway does not settle: more than {MaxFactsPerFlush} state changes were committed during one FlushAsync. "
+                            + "A handler may be reacting to its own events."
+                    )
+                );
             }
         }
     }
@@ -962,7 +1006,8 @@ internal sealed class FakeGatewayServer
         // 3. Per session: bound, membership, shard, intents (EventIntents), then the session's shape of d (GUILD_PRESENCES, MESSAGE_CONTENT).
         foreach (var dispatch in dispatches)
         {
-            var member = dispatch.IgnoresMembership
+            var member =
+                dispatch.IgnoresMembership
                 || dispatch.GuildId is not { } guildId
                 || (guildId == membershipGuild ? wasMember || isMember : _botGuilds.Contains(guildId));
             if (!member)
@@ -973,10 +1018,12 @@ internal sealed class FakeGatewayServer
             Dictionary<GatewaySessionShape, ReadOnlyMemory<byte>>? shaped = null;
             foreach (var session in _sessions.Values)
             {
-                if (session.Ended
+                if (
+                    session.Ended
                     || change.Number <= session.Bound
                     || !session.OwnsGuild(dispatch.GuildId)
-                    || !EventIntents.Allows(dispatch, session.Intents))
+                    || !EventIntents.Allows(dispatch, session.Intents)
+                )
                 {
                     continue;
                 }
@@ -1020,18 +1067,21 @@ internal sealed class FakeGatewayServer
         }
     }
 
-    private InvalidOperationException CreatePumpFailure() => new(
-        "The fake Gateway stopped: translating a state change threw. This is a bug of the fake; no further dispatch is delivered.",
-        _pumpFailure);
+    private InvalidOperationException CreatePumpFailure() =>
+        new(
+            "The fake Gateway stopped: translating a state change threw. This is a bug of the fake; no further dispatch is delivered.",
+            _pumpFailure
+        );
 
-    private ulong? MembershipGuildOf(StateChange change) => change switch
-    {
-        GuildCreated created => created.Guild.Id,
-        BotJoinedGuild joined => joined.Guild.Guild.Id,
-        MemberAdded added when added.Member.UserId == _botId => added.Member.GuildId,
-        MemberRemoved removed when removed.Member.UserId == _botId => removed.Member.GuildId,
-        _ => null,
-    };
+    private ulong? MembershipGuildOf(StateChange change) =>
+        change switch
+        {
+            GuildCreated created => created.Guild.Id,
+            BotJoinedGuild joined => joined.Guild.Guild.Id,
+            MemberAdded added when added.Member.UserId == _botId => added.Member.GuildId,
+            MemberRemoved removed when removed.Member.UserId == _botId => removed.Member.GuildId,
+            _ => null,
+        };
 
     private void ApplyMembership(StateChange change)
     {
@@ -1074,7 +1124,9 @@ internal sealed class FakeGatewayServer
             if (cancellationToken.IsCancellationRequested)
             {
                 throw new OperationCanceledException(
-                    $"FlushAsync was canceled before the Gateway became idle. Not idle: {busy}.", cancellationToken);
+                    $"FlushAsync was canceled before the Gateway became idle. Not idle: {busy}.",
+                    cancellationToken
+                );
             }
 
             waiter = new FlushWaiter(_factsRead);
@@ -1090,7 +1142,8 @@ internal sealed class FakeGatewayServer
                     var (server, w) = ((FakeGatewayServer, FlushWaiter))state!;
                     server.CancelWaiter(w, token);
                 },
-                (this, waiter));
+                (this, waiter)
+            );
             lock (Gate)
             {
                 waiter.Attach(registration);
@@ -1170,9 +1223,12 @@ internal sealed class FakeGatewayServer
                 throw new InvalidOperationException($"No gateway client is ready to receive the interaction. {Advice}");
             }
 
-            var target = guildId is { } id ? $"the shard of the guild {id}" : "shard 0, which receives the interactions of private channels";
+            var target = guildId is { } id
+                ? $"the shard of the guild {id}"
+                : "shard 0, which receives the interactions of private channels";
             throw new InvalidOperationException(
-                $"No ready gateway client covers {target}: the ready shards are {DescribeShards(ready)}. {Advice}");
+                $"No ready gateway client covers {target}: the ready shards are {DescribeShards(ready)}. {Advice}"
+            );
         }
     }
 
@@ -1203,9 +1259,12 @@ internal sealed class FakeGatewayServer
             }
 
             var busy = DescribeBusyUnderLock();
-            waiter.Fail(new OperationCanceledException(
-                $"FlushAsync was canceled before the Gateway became idle. Not idle: {busy ?? "nothing (it became idle at the same time)"}.",
-                token));
+            waiter.Fail(
+                new OperationCanceledException(
+                    $"FlushAsync was canceled before the Gateway became idle. Not idle: {busy ?? "nothing (it became idle at the same time)"}.",
+                    token
+                )
+            );
         }
     }
 
@@ -1225,7 +1284,9 @@ internal sealed class FakeGatewayServer
             if (connection.CloseDelivered)
             {
                 // The client read the close and has not dropped the connection yet: NetCord is still handling the disconnection.
-                reasons.Add($"connection #{connection.Number}: close {GatewayCloseCodes.Label(connection.CloseStatus ?? 0)} read, the client has not released the connection");
+                reasons.Add(
+                    $"connection #{connection.Number}: close {GatewayCloseCodes.Label(connection.CloseStatus ?? 0)} read, the client has not released the connection"
+                );
             }
             else if (connection.PendingFrames > 0)
             {

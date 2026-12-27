@@ -17,8 +17,8 @@ public sealed class PollMessageTests
 {
     private static MessagePollMediaProperties Text(string text) => new() { Text = text };
 
-    private static MessagePollProperties Poll(string question, params string[] answers)
-        => new(Text(question), answers.Select(answer => new MessagePollAnswerProperties(Text(answer))));
+    private static MessagePollProperties Poll(string question, params string[] answers) =>
+        new(Text(question), answers.Select(answer => new MessagePollAnswerProperties(Text(answer))));
 
     [Fact]
     [Parity("POST /channels/{channel_id}/messages")]
@@ -65,7 +65,8 @@ public sealed class PollMessageTests
             rest,
             HttpMethod.Post,
             $"/channels/{general.Id}/messages",
-            """{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A","emoji":{}}}]}}""");
+            """{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A","emoji":{}}}]}}"""
+        );
 
         var media = sent.RootElement.GetProperty("poll").GetProperty("answers")[0].GetProperty("poll_media");
         Assert.Equal("A", media.GetProperty("text").GetString());
@@ -84,7 +85,8 @@ public sealed class PollMessageTests
             rest,
             HttpMethod.Post,
             $"/channels/{general.Id}/messages",
-            """{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A"}}]}}""");
+            """{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A"}}]}}"""
+        );
 
         var poll = sent.RootElement.GetProperty("poll");
         Assert.Equal("Q", poll.GetProperty("question").GetProperty("text").GetString());
@@ -107,7 +109,8 @@ public sealed class PollMessageTests
             [
                 new MessagePollAnswerProperties(new MessagePollMediaProperties { Text = "Up", Emoji = EmojiProperties.Standard("👍") }),
                 new MessagePollAnswerProperties(new MessagePollMediaProperties { Emoji = EmojiProperties.Custom(123456789) }),
-            ]);
+            ]
+        );
 
         var sent = await rest.SendMessageAsync(general.Id, new MessageProperties { Poll = poll }, cancellationToken: Ct);
 
@@ -126,7 +129,11 @@ public sealed class PollMessageTests
         await using var discord = FakeDiscord.Create();
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
-        var sent = await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "Vote!", Poll = Poll("Q", "A", "B") }, cancellationToken: Ct);
+        var sent = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "Vote!", Poll = Poll("Q", "A", "B") },
+            cancellationToken: Ct
+        );
 
         var edited = await rest.ModifyMessageAsync(general.Id, sent.Id, o => o.Content = string.Empty, cancellationToken: Ct);
 
@@ -148,7 +155,8 @@ public sealed class PollMessageTests
             rest,
             HttpMethod.Patch,
             $"/channels/{general.Id}/messages/{sent.Id}",
-            """{"content":"hi","poll":{"question":{"text":"other"},"answers":[{"poll_media":{"text":"X"}}]}}""");
+            """{"content":"hi","poll":{"question":{"text":"other"},"answers":[{"poll_media":{"text":"X"}}]}}"""
+        );
 
         Assert.Equal("Q", edited.RootElement.GetProperty("poll").GetProperty("question").GetProperty("text").GetString());
     }
@@ -178,8 +186,9 @@ public sealed class PollMessageTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(123456789, new MessageProperties { Poll = Poll("Q", "A") }, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(123456789, new MessageProperties { Poll = Poll("Q", "A") }, cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.NotFound, 10003);
     }
@@ -190,7 +199,11 @@ public sealed class PollMessageTests
     [InlineData("""{"poll":5}""", "poll", "MODEL_TYPE_CONVERT")]
     [InlineData("""{"poll":{"answers":[{"poll_media":{"text":"A"}}]}}""", "poll.question", "BASE_TYPE_REQUIRED")]
     [InlineData("""{"poll":{"question":{},"answers":[{"poll_media":{"text":"A"}}]}}""", "poll.question.text", "BASE_TYPE_REQUIRED")]
-    [InlineData("""{"poll":{"question":{"text":""},"answers":[{"poll_media":{"text":"A"}}]}}""", "poll.question.text", "BASE_TYPE_BAD_LENGTH")]
+    [InlineData(
+        """{"poll":{"question":{"text":""},"answers":[{"poll_media":{"text":"A"}}]}}""",
+        "poll.question.text",
+        "BASE_TYPE_BAD_LENGTH"
+    )]
     [InlineData("""{"poll":{"question":{"text":5},"answers":[{"poll_media":{"text":"A"}}]}}""", "poll.question.text", "BASE_TYPE_BAD_TYPE")]
     [InlineData("""{"poll":{"question":"Q","answers":[{"poll_media":{"text":"A"}}]}}""", "poll.question", "MODEL_TYPE_CONVERT")]
     [InlineData("""{"poll":{"question":{"text":"Q"}}}""", "poll.answers", "BASE_TYPE_REQUIRED")]
@@ -198,15 +211,51 @@ public sealed class PollMessageTests
     [InlineData("""{"poll":{"question":{"text":"Q"},"answers":"A"}}""", "poll.answers", "BASE_TYPE_BAD_TYPE")]
     [InlineData("""{"poll":{"question":{"text":"Q"},"answers":[5]}}""", "poll.answers.0", "MODEL_TYPE_CONVERT")]
     [InlineData("""{"poll":{"question":{"text":"Q"},"answers":[{}]}}""", "poll.answers.0.poll_media", "BASE_TYPE_REQUIRED")]
-    [InlineData("""{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{}}]}}""", "poll.answers.0.poll_media.text", "BASE_TYPE_REQUIRED")]
-    [InlineData("""{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A"}},{"poll_media":{"text":""}}]}}""", "poll.answers.1.poll_media.text", "BASE_TYPE_BAD_LENGTH")]
-    [InlineData("""{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"emoji":{}}}]}}""", "poll.answers.0.poll_media.text", "BASE_TYPE_REQUIRED")]
-    [InlineData("""{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"emoji":{"id":null,"name":null}}}]}}""", "poll.answers.0.poll_media.text", "BASE_TYPE_REQUIRED")]
-    [InlineData("""{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A","emoji":{"id":"x"}}}]}}""", "poll.answers.0.poll_media.emoji.id", "NUMBER_TYPE_COERCE")]
-    [InlineData("""{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A"}}],"duration":0}}""", "poll.duration", "NUMBER_TYPE_MIN")]
-    [InlineData("""{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A"}}],"duration":769}}""", "poll.duration", "NUMBER_TYPE_MAX")]
-    [InlineData("""{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A"}}],"allow_multiselect":"maybe"}}""", "poll.allow_multiselect", "BOOLEAN_TYPE_CONVERT")]
-    [InlineData("""{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A"}}],"layout_type":2}}""", "poll.layout_type", "ENUM_TYPE_COERCE")]
+    [InlineData(
+        """{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{}}]}}""",
+        "poll.answers.0.poll_media.text",
+        "BASE_TYPE_REQUIRED"
+    )]
+    [InlineData(
+        """{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A"}},{"poll_media":{"text":""}}]}}""",
+        "poll.answers.1.poll_media.text",
+        "BASE_TYPE_BAD_LENGTH"
+    )]
+    [InlineData(
+        """{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"emoji":{}}}]}}""",
+        "poll.answers.0.poll_media.text",
+        "BASE_TYPE_REQUIRED"
+    )]
+    [InlineData(
+        """{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"emoji":{"id":null,"name":null}}}]}}""",
+        "poll.answers.0.poll_media.text",
+        "BASE_TYPE_REQUIRED"
+    )]
+    [InlineData(
+        """{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A","emoji":{"id":"x"}}}]}}""",
+        "poll.answers.0.poll_media.emoji.id",
+        "NUMBER_TYPE_COERCE"
+    )]
+    [InlineData(
+        """{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A"}}],"duration":0}}""",
+        "poll.duration",
+        "NUMBER_TYPE_MIN"
+    )]
+    [InlineData(
+        """{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A"}}],"duration":769}}""",
+        "poll.duration",
+        "NUMBER_TYPE_MAX"
+    )]
+    [InlineData(
+        """{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A"}}],"allow_multiselect":"maybe"}}""",
+        "poll.allow_multiselect",
+        "BOOLEAN_TYPE_CONVERT"
+    )]
+    [InlineData(
+        """{"poll":{"question":{"text":"Q"},"answers":[{"poll_media":{"text":"A"}}],"layout_type":2}}""",
+        "poll.layout_type",
+        "ENUM_TYPE_COERCE"
+    )]
     public async Task SendRequest_InvalidPoll_Returns50035AtThePathAndCreatesNothing(string body, string path, string code)
     {
         await using var discord = FakeDiscord.Create();
@@ -228,22 +277,54 @@ public sealed class PollMessageTests
         var general = discord.Seed.Guild("Test").TextChannel("general");
         using var rest = discord.CreateRestClient();
         static string Answer(string text) => "{\"poll_media\":{\"text\":\"" + text + "\"}}";
-        static string Body(string question, string answers, string extra = "")
-            => "{\"poll\":{\"question\":{\"text\":\"" + question + "\"},\"answers\":[" + answers + "]" + extra + "}}";
-        var tenAnswers = string.Join(",", Enumerable.Range(0, 10).Select(i => Answer(i.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+        static string Body(string question, string answers, string extra = "") =>
+            "{\"poll\":{\"question\":{\"text\":\"" + question + "\"},\"answers\":[" + answers + "]" + extra + "}}";
+        var tenAnswers = string.Join(
+            ",",
+            Enumerable.Range(0, 10).Select(i => Answer(i.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+        );
         var elevenAnswers = tenAnswers + "," + Answer("x");
 
-        using var ok = await SendRawAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", Body(new string('q', 300), tenAnswers, ",\"duration\":768"));
+        using var ok = await SendRawAsync(
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            Body(new string('q', 300), tenAnswers, ",\"duration\":768")
+        );
         var tooMany = await SendRawFailingAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", Body("Q", elevenAnswers));
-        var longQuestion = await SendRawFailingAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", Body(new string('q', 301), tenAnswers));
-        var longAnswer = await SendRawFailingAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", Body("Q", Answer(new string('a', 56))));
-        using var longestAnswer = await SendRawAsync(rest, HttpMethod.Post, $"/channels/{general.Id}/messages", Body("Q", Answer(new string('a', 55))));
+        var longQuestion = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            Body(new string('q', 301), tenAnswers)
+        );
+        var longAnswer = await SendRawFailingAsync(
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            Body("Q", Answer(new string('a', 56)))
+        );
+        using var longestAnswer = await SendRawAsync(
+            rest,
+            HttpMethod.Post,
+            $"/channels/{general.Id}/messages",
+            Body("Q", Answer(new string('a', 55)))
+        );
 
         Assert.Equal(10, ok.RootElement.GetProperty("poll").GetProperty("answers").GetArrayLength());
         Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(tooMany, "poll", "answers")).Code);
         Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(longQuestion, "poll", "question", "text")).Code);
         Assert.Equal("BASE_TYPE_BAD_LENGTH", Assert.Single(FieldErrors(longAnswer, "poll", "answers", "0", "poll_media", "text")).Code);
-        Assert.Equal(55, longestAnswer.RootElement.GetProperty("poll").GetProperty("answers")[0].GetProperty("poll_media").GetProperty("text").GetString()!.Length);
+        Assert.Equal(
+            55,
+            longestAnswer
+                .RootElement.GetProperty("poll")
+                .GetProperty("answers")[0]
+                .GetProperty("poll_media")
+                .GetProperty("text")
+                .GetString()!
+                .Length
+        );
     }
 
     [Fact]
@@ -258,7 +339,8 @@ public sealed class PollMessageTests
             rest,
             HttpMethod.Post,
             $"/channels/{general.Id}/messages",
-            "{\"content\":\"" + new string('x', 2001) + "\",\"poll\":{\"question\":{},\"answers\":[],\"duration\":0}}");
+            "{\"content\":\"" + new string('x', 2001) + "\",\"poll\":{\"question\":{},\"answers\":[],\"duration\":0}}"
+        );
 
         Assert.Equal("BASE_TYPE_MAX_LENGTH", Assert.Single(FieldErrors(exception, "content")).Code);
         Assert.Equal("BASE_TYPE_REQUIRED", Assert.Single(FieldErrors(exception, "poll", "question", "text")).Code);

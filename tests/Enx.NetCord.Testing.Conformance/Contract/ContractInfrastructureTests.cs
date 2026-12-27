@@ -19,7 +19,10 @@ public sealed class ContractInfrastructureTests
     [Fact]
     public void Contract_Extract_AndRouteInventory_DescribeTheSameSpecOperations()
     {
-        var inventory = RouteTable.Default.Entries.Where(static e => e.Operation.InSpecification).Select(static e => e.Operation.Key).ToHashSet(StringComparer.Ordinal);
+        var inventory = RouteTable
+            .Default.Entries.Where(static e => e.Operation.InSpecification)
+            .Select(static e => e.Operation.Key)
+            .ToHashSet(StringComparer.Ordinal);
         var extract = OpenApiContract.Current.OperationKeys.ToHashSet(StringComparer.Ordinal);
 
         var notExtracted = inventory.Except(extract).Order(StringComparer.Ordinal).ToList();
@@ -28,8 +31,11 @@ public sealed class ContractInfrastructureTests
         Assert.True(
             notExtracted.Count == 0 && notInventoried.Count == 0,
             "The inventory and the contract extract are out of sync (after a /parity/sync, re-run tools/generate-route-inventory.py and "
-            + "Contract/extract-openapi-contract.py). Not extracted: " + string.Join(", ", notExtracted)
-            + ". Not inventoried: " + string.Join(", ", notInventoried));
+                + "Contract/extract-openapi-contract.py). Not extracted: "
+                + string.Join(", ", notExtracted)
+                + ". Not inventoried: "
+                + string.Join(", ", notInventoried)
+        );
     }
 
     [Fact]
@@ -37,15 +43,23 @@ public sealed class ContractInfrastructureTests
     {
         var problems = OpenApiContract.Current.FindUnsupported();
 
-        Assert.True(problems.Count == 0, "Extend JsonSchemaValidator or document the strategy for: " + string.Join("; ", problems.Take(20)));
+        Assert.True(
+            problems.Count == 0,
+            "Extend JsonSchemaValidator or document the strategy for: " + string.Join("; ", problems.Take(20))
+        );
     }
 
     [Fact]
     public void ConformanceTests_EveryImplementedOperation_HasAScenarioTaggedWithItsKey()
     {
-        var tagged = typeof(ContractInfrastructureTests).Assembly.GetTypes()
+        var tagged = typeof(ContractInfrastructureTests)
+            .Assembly.GetTypes()
             .SelectMany(static t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
-            .Where(static m => !m.GetCustomAttributes<FactAttribute>().Any(static f => f.Skip is not null || f.SkipUnless is not null || f.SkipWhen is not null)) // a skipped test proves nothing
+            // A skipped test proves nothing.
+            .Where(static m =>
+                !m.GetCustomAttributes<FactAttribute>()
+                    .Any(static f => f.Skip is not null || f.SkipUnless is not null || f.SkipWhen is not null)
+            )
             .SelectMany(static m => m.GetCustomAttributes<ParityAttribute>())
             .SelectMany(static a => a.GetTraits())
             .Select(static trait => trait.Value)
@@ -54,15 +68,15 @@ public sealed class ContractInfrastructureTests
 
         var missing = implemented.Where(key => !tagged.Contains(key)).Order(StringComparer.Ordinal).ToList();
 
-        Assert.True(
-            missing.Count == 0,
-            "Write a conformance scenario with [Parity(\"<key>\")] for: " + string.Join(", ", missing));
+        Assert.True(missing.Count == 0, "Write a conformance scenario with [Parity(\"<key>\")] for: " + string.Join(", ", missing));
     }
 
     [Fact]
     public void Validate_DocumentedResponse_AcceptsAMinimalUser()
     {
-        using var body = JsonDocument.Parse("""{"id":"1","username":"a","avatar":null,"discriminator":"0","public_flags":0,"flags":0,"global_name":null,"primary_guild":null}""");
+        using var body = JsonDocument.Parse(
+            """{"id":"1","username":"a","avatar":null,"discriminator":"0","public_flags":0,"flags":0,"global_name":null,"primary_guild":null}"""
+        );
 
         var errors = OpenApiContract.Current.Validator.ValidateNamed(body.RootElement, "UserResponse");
 
@@ -99,13 +113,15 @@ public sealed class ContractInfrastructureTests
     [Fact]
     public void Validate_ErrorEnvelope_AcceptsFieldErrorsAndRejectsAMissingMessage()
     {
-        using var good = JsonDocument.Parse("""{"code":50035,"message":"Invalid Form Body","errors":{"name":{"_errors":[{"code":"BASE_TYPE_REQUIRED","message":"This field is required"}]}}}""");
+        using var good = JsonDocument.Parse(
+            """{"code":50035,"message":"Invalid Form Body","errors":{"name":{"_errors":[{"code":"BASE_TYPE_REQUIRED","message":"This field is required"}]}}}"""
+        );
         using var bad = JsonDocument.Parse("""{"code":10003}""");
 
         Assert.Empty(OpenApiContract.Current.Validator.ValidateNamed(good.RootElement, "ErrorResponse"));
-        Assert.Contains(
-            OpenApiContract.Current.Validator.ValidateNamed(bad.RootElement, "ErrorResponse"),
-            e => e.Contains("missing required property 'message'", StringComparison.Ordinal));
+        Assert.Contains(OpenApiContract.Current.Validator.ValidateNamed(bad.RootElement, "ErrorResponse"), e =>
+            e.Contains("missing required property 'message'", StringComparison.Ordinal)
+        );
     }
 
     [Fact]
@@ -124,7 +140,11 @@ public sealed class ContractInfrastructureTests
     [InlineData("""{"oneOf":[{"type":"string"},{"type":"string","maxLength":5}]}""", "\"abc\"", "matches 2 oneOf branches")]
     [InlineData("""{"oneOf":[{"type":"integer"},{"type":"boolean"}]}""", "\"x\"", "matches none of the oneOf branches")]
     [InlineData("""{"anyOf":[{"type":"integer"},{"type":"boolean"}]}""", "\"x\"", "matches none of the anyOf branches")]
-    [InlineData("""{"allOf":[{"type":"object","required":["a"]},{"type":"object","required":["b"]}]}""", """{"a":1}""", "missing required property 'b'")]
+    [InlineData(
+        """{"allOf":[{"type":"object","required":["a"]},{"type":"object","required":["b"]}]}""",
+        """{"a":1}""",
+        "missing required property 'b'"
+    )]
     [InlineData("""{"type":"string","format":"date-time"}""", "\"2026-13-45T00:00:00Z\"", "RFC 3339")]
     [InlineData("""{"type":"string","format":"date-time"}""", "\"2026-01-01 00:00:00\"", "RFC 3339")]
     [InlineData("""{"type":"string","format":"date-time"}""", "\"2026-01-01T00:00:00\"", "RFC 3339")]
@@ -139,7 +159,11 @@ public sealed class ContractInfrastructureTests
     [InlineData("""{"type":"integer"}""", "1.5", "expected integer")]
     [InlineData("""{"type":"string","enum":["a","b"]}""", "\"c\"", "is not one of")]
     [InlineData("""{"const":3}""", "4", "expected 3")]
-    [InlineData("""{"type":"object","properties":{"a":{"type":"integer"}},"additionalProperties":false}""", """{"a":1,"b":2}""", "unexpected property 'b'")]
+    [InlineData(
+        """{"type":"object","properties":{"a":{"type":"integer"}},"additionalProperties":false}""",
+        """{"a":1,"b":2}""",
+        "unexpected property 'b'"
+    )]
     [InlineData("""{"type":"object","additionalProperties":{"type":"integer"}}""", """{"a":"x"}""", "expected integer")]
     [InlineData("""{"type":"object","required":["a"]}""", "{}", "missing required property 'a'")]
     [InlineData("""{"type":"array","items":{"type":"integer"}}""", """[1,"x"]""", "$[1]: expected integer")]
@@ -247,7 +271,9 @@ public sealed class ContractInfrastructureTests
     [Fact]
     public void Validate_ClientError_MustMatchTheErrorEnvelope()
     {
-        var good = OpenApiContract.Current.Validate(Attempt(GetMe, HttpStatusCode.NotFound, """{"code":10003,"message":"Unknown Channel"}"""));
+        var good = OpenApiContract.Current.Validate(
+            Attempt(GetMe, HttpStatusCode.NotFound, """{"code":10003,"message":"Unknown Channel"}""")
+        );
         var bad = OpenApiContract.Current.Validate(Attempt(GetMe, HttpStatusCode.NotFound, """{"code":"10003"}"""));
         var none = OpenApiContract.Current.Validate(Attempt(GetMe, HttpStatusCode.NotFound));
 
@@ -260,9 +286,15 @@ public sealed class ContractInfrastructureTests
     public void Validate_TooManyRequests_MustMatchTheRatelimitEnvelopeNotTheGenericError()
     {
         var good = OpenApiContract.Current.Validate(
-            Attempt(GetMe, HttpStatusCode.TooManyRequests, """{"code":0,"message":"You are being rate limited.","retry_after":1.5,"global":false}"""));
+            Attempt(
+                GetMe,
+                HttpStatusCode.TooManyRequests,
+                """{"code":0,"message":"You are being rate limited.","retry_after":1.5,"global":false}"""
+            )
+        );
         var genericOnly = OpenApiContract.Current.Validate(
-            Attempt(GetMe, HttpStatusCode.TooManyRequests, """{"code":0,"message":"You are being rate limited."}"""));
+            Attempt(GetMe, HttpStatusCode.TooManyRequests, """{"code":0,"message":"You are being rate limited."}""")
+        );
 
         Assert.Empty(good);
         Assert.Contains(genericOnly, e => e.Contains("missing required property 'retry_after'", StringComparison.Ordinal));
@@ -294,12 +326,14 @@ public sealed class ContractInfrastructureTests
     private static RecordedRestRequest Attempt(string key, HttpStatusCode? status, string? responseJson = null)
     {
         var space = key.IndexOf(' ', StringComparison.Ordinal);
-        return RecordedRestRequest.From(new RestAttempt
-        {
-            Method = key[..space],
-            RouteTemplate = key[(space + 1)..],
-            StatusCode = status,
-            ResponseBody = responseJson is null ? null : System.Text.Encoding.UTF8.GetBytes(responseJson),
-        });
+        return RecordedRestRequest.From(
+            new RestAttempt
+            {
+                Method = key[..space],
+                RouteTemplate = key[(space + 1)..],
+                StatusCode = status,
+                ResponseBody = responseJson is null ? null : System.Text.Encoding.UTF8.GetBytes(responseJson),
+            }
+        );
     }
 }

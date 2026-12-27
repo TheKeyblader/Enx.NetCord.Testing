@@ -208,8 +208,8 @@ internal sealed class MessageComponentResponse(JsonElement value)
 internal sealed class MessageComponentResponseConverter : JsonConverter<MessageComponentResponse>
 {
     /// <inheritdoc />
-    public override MessageComponentResponse Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        => new(JsonElement.ParseValue(ref reader));
+    public override MessageComponentResponse Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        new(JsonElement.ParseValue(ref reader));
 
     /// <inheritdoc />
     public override void Write(Utf8JsonWriter writer, MessageComponentResponse value, JsonSerializerOptions options)
@@ -626,8 +626,8 @@ internal sealed record NonceResponse(string Text, bool IsNumber);
 internal sealed class NonceResponseConverter : JsonConverter<NonceResponse>
 {
     /// <inheritdoc />
-    public override NonceResponse Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        => throw new NotSupportedException("The fake only writes nonces.");
+    public override NonceResponse Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        throw new NotSupportedException("The fake only writes nonces.");
 
     /// <inheritdoc />
     public override void Write(Utf8JsonWriter writer, NonceResponse value, JsonSerializerOptions options)
@@ -655,8 +655,8 @@ internal sealed record ReferencedMessageResponse(MessageResponse? Message);
 internal sealed class ReferencedMessageResponseConverter : JsonConverter<ReferencedMessageResponse>
 {
     /// <inheritdoc />
-    public override ReferencedMessageResponse Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        => throw new NotSupportedException("The fake only writes referenced messages.");
+    public override ReferencedMessageResponse Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        throw new NotSupportedException("The fake only writes referenced messages.");
 
     /// <inheritdoc />
     public override void Write(Utf8JsonWriter writer, ReferencedMessageResponse value, JsonSerializerOptions options)

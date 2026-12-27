@@ -9,8 +9,7 @@ namespace Enx.NetCord.Testing.State;
 /// </summary>
 internal abstract record StateChange(long Number);
 
-internal sealed record BotIdentityCreated(long Number, UserSnapshot User, ApplicationSnapshot Application)
-    : StateChange(Number);
+internal sealed record BotIdentityCreated(long Number, UserSnapshot User, ApplicationSnapshot Application) : StateChange(Number);
 
 internal sealed record UserCreated(long Number, UserSnapshot User) : StateChange(Number);
 
@@ -22,8 +21,13 @@ internal sealed record UserUpdated(long Number, UserSnapshot User) : StateChange
 /// commit, without a <see cref="MemberAdded"/>) and, when the bot joined in the same commit, the bot's membership
 /// (<see cref="BotMember"/>, <see langword="null"/> for a guild the bot cannot see; the same membership as the owner's when the bot owns the guild).
 /// </summary>
-internal sealed record GuildCreated(long Number, GuildSnapshot Guild, RoleSnapshot Everyone, MemberSnapshot OwnerMember, MemberSnapshot? BotMember)
-    : StateChange(Number)
+internal sealed record GuildCreated(
+    long Number,
+    GuildSnapshot Guild,
+    RoleSnapshot Everyone,
+    MemberSnapshot OwnerMember,
+    MemberSnapshot? BotMember
+) : StateChange(Number)
 {
     /// <summary>
     /// Gets the complete guild as the bot receives it when it joined in the same commit (the Gateway turns it into <c>GUILD_CREATE</c>,
@@ -120,22 +124,16 @@ internal sealed record VoiceStateUpdated(long Number, VoiceStateSnapshot VoiceSt
 internal sealed record PresenceUpdated(long Number, ulong GuildId, PresenceSnapshot Presence) : StateChange(Number);
 
 /// <summary>A message was created (the Gateway turns it into <c>MESSAGE_CREATE</c>).</summary>
-internal sealed record MessageCreated(
-    long Number,
-    MessageSnapshot Message,
-    UserSnapshot Author,
-    MemberSnapshot? AuthorMember) : StateChange(Number)
+internal sealed record MessageCreated(long Number, MessageSnapshot Message, UserSnapshot Author, MemberSnapshot? AuthorMember)
+    : StateChange(Number)
 {
     /// <summary>Gets the users the message names besides its author, and their memberships (attached at publication, <c>WithGatewayContextUnderLock</c>).</summary>
     internal MessageUsers Users { get; init; } = MessageUsers.Empty;
 }
 
 /// <summary>A message changed: edit, pin, unpin, crosspost… (the Gateway turns it into <c>MESSAGE_UPDATE</c>).</summary>
-internal sealed record MessageEdited(
-    long Number,
-    MessageSnapshot Message,
-    UserSnapshot Author,
-    MemberSnapshot? AuthorMember) : StateChange(Number)
+internal sealed record MessageEdited(long Number, MessageSnapshot Message, UserSnapshot Author, MemberSnapshot? AuthorMember)
+    : StateChange(Number)
 {
     /// <summary>Gets the users the message names besides its author, and their memberships (attached at publication, <c>WithGatewayContextUnderLock</c>).</summary>
     internal MessageUsers Users { get; init; } = MessageUsers.Empty;

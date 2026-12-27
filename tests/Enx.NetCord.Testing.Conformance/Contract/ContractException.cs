@@ -16,4 +16,5 @@ internal sealed record ContractException(
     string Justification,
     string Reference,
     string Operation,
-    string Task);
+    string Task
+);

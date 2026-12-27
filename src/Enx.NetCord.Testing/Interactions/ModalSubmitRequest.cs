@@ -40,7 +40,9 @@ public sealed class ModalSubmitRequest : InteractionRequest
         ArgumentNullException.ThrowIfNull(opened);
         var modal = opened.Modal
             ?? throw new ArgumentException(
-                $"The interaction {opened.InteractionId} did not answer with a modal (InteractionCallback.Modal): there is no modal to submit.", nameof(opened));
+                $"The interaction {opened.InteractionId} did not answer with a modal (InteractionCallback.Modal): there is no modal to submit.",
+                nameof(opened)
+            );
         _customId = modal.CustomId;
         _opened = opened.InteractionId;
     }
@@ -94,8 +96,13 @@ public sealed class ModalSubmitRequest : InteractionRequest
     /// <returns>This request.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="customId"/> or <paramref name="values"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The custom ID is invalid or already filled, or the values are invalid.</exception>
-    public ModalSubmitRequest WithValues(string customId, params string[] values)
-        => Add(new ModalFieldInput(Field(customId), MessageComponents.StringSelect) { Values = InteractionArguments.ValidateValues(values, nameof(values)) });
+    public ModalSubmitRequest WithValues(string customId, params string[] values) =>
+        Add(
+            new ModalFieldInput(Field(customId), MessageComponents.StringSelect)
+            {
+                Values = InteractionArguments.ValidateValues(values, nameof(values)),
+            }
+        );
 
     /// <summary>Chooses users in a user select; they are resolved in <c>data.resolved</c> (with their membership in a guild).</summary>
     /// <param name="customId">The custom ID of the user select.</param>
@@ -103,8 +110,13 @@ public sealed class ModalSubmitRequest : InteractionRequest
     /// <returns>This request.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="customId"/> or <paramref name="users"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The custom ID is invalid or already filled, or the IDs are invalid.</exception>
-    public ModalSubmitRequest WithUsers(string customId, params ulong[] users)
-        => Add(new ModalFieldInput(Field(customId), MessageComponents.UserSelect) { Ids = InteractionArguments.ValidateIds(users, nameof(users)) });
+    public ModalSubmitRequest WithUsers(string customId, params ulong[] users) =>
+        Add(
+            new ModalFieldInput(Field(customId), MessageComponents.UserSelect)
+            {
+                Ids = InteractionArguments.ValidateIds(users, nameof(users)),
+            }
+        );
 
     /// <summary>Chooses roles in a role select; they are resolved in <c>data.resolved</c>.</summary>
     /// <param name="customId">The custom ID of the role select.</param>
@@ -112,8 +124,13 @@ public sealed class ModalSubmitRequest : InteractionRequest
     /// <returns>This request.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="customId"/> or <paramref name="roles"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The custom ID is invalid or already filled, or the IDs are invalid.</exception>
-    public ModalSubmitRequest WithRoles(string customId, params ulong[] roles)
-        => Add(new ModalFieldInput(Field(customId), MessageComponents.RoleSelect) { Ids = InteractionArguments.ValidateIds(roles, nameof(roles)) });
+    public ModalSubmitRequest WithRoles(string customId, params ulong[] roles) =>
+        Add(
+            new ModalFieldInput(Field(customId), MessageComponents.RoleSelect)
+            {
+                Ids = InteractionArguments.ValidateIds(roles, nameof(roles)),
+            }
+        );
 
     /// <summary>Chooses users or roles in a mentionable select; each is resolved as a user, otherwise as a role of the guild.</summary>
     /// <param name="customId">The custom ID of the mentionable select.</param>
@@ -121,8 +138,13 @@ public sealed class ModalSubmitRequest : InteractionRequest
     /// <returns>This request.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="customId"/> or <paramref name="mentionables"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The custom ID is invalid or already filled, or the IDs are invalid.</exception>
-    public ModalSubmitRequest WithMentionables(string customId, params ulong[] mentionables)
-        => Add(new ModalFieldInput(Field(customId), MessageComponents.MentionableSelect) { Ids = InteractionArguments.ValidateIds(mentionables, nameof(mentionables)) });
+    public ModalSubmitRequest WithMentionables(string customId, params ulong[] mentionables) =>
+        Add(
+            new ModalFieldInput(Field(customId), MessageComponents.MentionableSelect)
+            {
+                Ids = InteractionArguments.ValidateIds(mentionables, nameof(mentionables)),
+            }
+        );
 
     /// <summary>Chooses channels in a channel select; they are resolved in <c>data.resolved</c>.</summary>
     /// <param name="customId">The custom ID of the channel select.</param>
@@ -130,8 +152,13 @@ public sealed class ModalSubmitRequest : InteractionRequest
     /// <returns>This request.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="customId"/> or <paramref name="channels"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The custom ID is invalid or already filled, or the IDs are invalid.</exception>
-    public ModalSubmitRequest WithChannels(string customId, params ulong[] channels)
-        => Add(new ModalFieldInput(Field(customId), MessageComponents.ChannelSelect) { Ids = InteractionArguments.ValidateIds(channels, nameof(channels)) });
+    public ModalSubmitRequest WithChannels(string customId, params ulong[] channels) =>
+        Add(
+            new ModalFieldInput(Field(customId), MessageComponents.ChannelSelect)
+            {
+                Ids = InteractionArguments.ValidateIds(channels, nameof(channels)),
+            }
+        );
 
     /// <summary>Uploads a file in a file upload; call it again with the same custom ID to upload several files.</summary>
     /// <remarks>Each execution allocates a new attachment ID, resolved in <c>data.resolved.attachments</c>; its URLs are fictitious: the fake serves no file.</remarks>
@@ -176,8 +203,8 @@ public sealed class ModalSubmitRequest : InteractionRequest
     /// <returns>This request.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="customId"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The custom ID is invalid or already filled.</exception>
-    public ModalSubmitRequest WithRadioGroup(string customId, string? value)
-        => Add(new ModalFieldInput(Field(customId), MessageComponents.RadioGroup) { Text = value });
+    public ModalSubmitRequest WithRadioGroup(string customId, string? value) =>
+        Add(new ModalFieldInput(Field(customId), MessageComponents.RadioGroup) { Text = value });
 
     /// <summary>Checks options of a checkbox group.</summary>
     /// <param name="customId">The custom ID of the checkbox group.</param>
@@ -185,8 +212,13 @@ public sealed class ModalSubmitRequest : InteractionRequest
     /// <returns>This request.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="customId"/> or <paramref name="values"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The custom ID is invalid or already filled, or the values are invalid.</exception>
-    public ModalSubmitRequest WithCheckboxGroup(string customId, params string[] values)
-        => Add(new ModalFieldInput(Field(customId), MessageComponents.CheckboxGroup) { Values = InteractionArguments.ValidateValues(values, nameof(values)) });
+    public ModalSubmitRequest WithCheckboxGroup(string customId, params string[] values) =>
+        Add(
+            new ModalFieldInput(Field(customId), MessageComponents.CheckboxGroup)
+            {
+                Values = InteractionArguments.ValidateValues(values, nameof(values)),
+            }
+        );
 
     /// <summary>Checks or unchecks a checkbox.</summary>
     /// <param name="customId">The custom ID of the checkbox.</param>
@@ -194,8 +226,8 @@ public sealed class ModalSubmitRequest : InteractionRequest
     /// <returns>This request.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="customId"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">The custom ID is invalid or already filled.</exception>
-    public ModalSubmitRequest WithCheckbox(string customId, bool value)
-        => Add(new ModalFieldInput(Field(customId), MessageComponents.Checkbox) { Checked = value });
+    public ModalSubmitRequest WithCheckbox(string customId, bool value) =>
+        Add(new ModalFieldInput(Field(customId), MessageComponents.Checkbox) { Checked = value });
 
     /// <inheritdoc />
     internal override ChannelSnapshot? FindTargetChannel(FakeDiscordState state)
@@ -206,22 +238,25 @@ public sealed class ModalSubmitRequest : InteractionRequest
     }
 
     /// <inheritdoc />
-    internal override InteractionCreation Create(FakeDiscordState state, InteractionDelivery delivery)
-        => state.CreateModalSubmitInteraction(new CreateModalSubmitInput(
-            _customId,
-            _user,
-            _channel,
-            _opened,
-            [.. _fields],
-            _opened is null || HasLocale ? Locale : null,
-            delivery)
-        {
-            UserInstall = UserInstall,
-        });
+    internal override InteractionCreation Create(FakeDiscordState state, InteractionDelivery delivery) =>
+        state.CreateModalSubmitInteraction(
+            new CreateModalSubmitInput(
+                _customId,
+                _user,
+                _channel,
+                _opened,
+                [.. _fields],
+                _opened is null || HasLocale ? Locale : null,
+                delivery
+            )
+            {
+                UserInstall = UserInstall,
+            }
+        );
 
     /// <inheritdoc />
-    private protected override string? UserInstallRefusal
-        => _opened is null
+    private protected override string? UserInstallRefusal =>
+        _opened is null
             ? null
             : "The submission of a displayed modal is authorized like the interaction that opened it: WithUserInstall() does not apply.";
 

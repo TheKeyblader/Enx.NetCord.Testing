@@ -198,7 +198,9 @@ public sealed class PinMessageTests
         var unknownChannel = await Assert.ThrowsAsync<RestException>(() => rest.PinMessageAsync(123456789, 1, cancellationToken: Ct));
         var unknownMessage = await Assert.ThrowsAsync<RestException>(() => rest.PinMessageAsync(general.Id, 424242, cancellationToken: Ct));
         var forbidden = await Assert.ThrowsAsync<RestException>(() => rest.PinMessageAsync(secret.Id, hidden, cancellationToken: Ct));
-        var foreignMessageInHiddenChannel = await Assert.ThrowsAsync<RestException>(() => rest.PinMessageAsync(secret.Id, elsewhere, cancellationToken: Ct));
+        var foreignMessageInHiddenChannel = await Assert.ThrowsAsync<RestException>(() =>
+            rest.PinMessageAsync(secret.Id, elsewhere, cancellationToken: Ct)
+        );
 
         AssertError(unknownChannel, HttpStatusCode.NotFound, 10003);
         AssertError(unknownMessage, HttpStatusCode.NotFound, 10008);
@@ -223,7 +225,9 @@ public sealed class PinMessageTests
         Assert.Equal(6, discord.State.FindMessage(general.Id, systemMessage)!.Type);
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.PinMessageAsync(general.Id, systemMessage, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.PinMessageAsync(general.Id, systemMessage, cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50021);
         Assert.False(discord.State.FindMessage(general.Id, systemMessage)!.Pinned);
@@ -239,7 +243,11 @@ public sealed class PinMessageTests
         var general = guild.TextChannel("general");
         var original = general.Message("question", guild.Member("alice"));
         using var rest = discord.CreateRestClient();
-        var reply = await rest.SendMessageAsync(general.Id, new MessageProperties { Content = "answer", MessageReference = MessageReferenceProperties.Reply(original) }, cancellationToken: Ct);
+        var reply = await rest.SendMessageAsync(
+            general.Id,
+            new MessageProperties { Content = "answer", MessageReference = MessageReferenceProperties.Reply(original) },
+            cancellationToken: Ct
+        );
 
         await rest.PinMessageAsync(general.Id, reply.Id, cancellationToken: Ct);
 
@@ -284,7 +292,11 @@ public sealed class PinMessageTests
 
         var exception = await Assert.ThrowsAsync<RestException>(async () =>
         {
-            await using var stream = await rest.SendRequestAsync(HttpMethod.Put, $"/channels/{"abc"}/messages/pins/{"def"}", cancellationToken: Ct);
+            await using var stream = await rest.SendRequestAsync(
+                HttpMethod.Put,
+                $"/channels/{"abc"}/messages/pins/{"def"}",
+                cancellationToken: Ct
+            );
         });
 
         AssertError(exception, HttpStatusCode.BadRequest, 50035);
@@ -308,7 +320,10 @@ public sealed class PinMessageTests
 
         await rest.DeleteMessageAsync(general.Id, doomed, cancellationToken: Ct);
 
-        Assert.Equal([kept], (await rest.GetChannelPinsAsync(general.Id, cancellationToken: Ct).ToListAsync(Ct)).Select(pin => pin.Message.Id));
+        Assert.Equal(
+            [kept],
+            (await rest.GetChannelPinsAsync(general.Id, cancellationToken: Ct).ToListAsync(Ct)).Select(pin => pin.Message.Id)
+        );
         Assert.Empty(Drain(subscription).OfType<ChannelPinsUpdated>());
     }
 
@@ -323,7 +338,10 @@ public sealed class PinMessageTests
     [Parity("DELETE /channels/{channel_id}/messages/{message_id}")]
     [Parity("POST /channels/{channel_id}/messages/bulk-delete")]
     [Parity("PUT /guilds/{guild_id}/bans/{user_id}")]
-    public async Task DeletingTheNewestPinnedMessage_AnyRoute_RefreshesLastPinTimestampWithoutAChannelPinsUpdate(string route, bool olderPinRemains)
+    public async Task DeletingTheNewestPinnedMessage_AnyRoute_RefreshesLastPinTimestampWithoutAChannelPinsUpdate(
+        string route,
+        bool olderPinRemains
+    )
     {
         // Hypothesis (UR-143): Discord was only observed to dispatch the deletion. The key follows the pins that remain.
         await using var discord = FakeDiscord.Create();
@@ -340,12 +358,14 @@ public sealed class PinMessageTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        await (route switch
-        {
-            "delete" => rest.DeleteMessageAsync(general.Id, doomed, cancellationToken: Ct),
-            "bulk" => rest.DeleteMessagesAsync(general.Id, [doomed, other], cancellationToken: Ct),
-            _ => rest.BanGuildUserAsync(guild.Id, alice, 3600, cancellationToken: Ct),
-        });
+        await (
+            route switch
+            {
+                "delete" => rest.DeleteMessageAsync(general.Id, doomed, cancellationToken: Ct),
+                "bulk" => rest.DeleteMessagesAsync(general.Id, [doomed, other], cancellationToken: Ct),
+                _ => rest.BanGuildUserAsync(guild.Id, alice, 3600, cancellationToken: Ct),
+            }
+        );
 
         using var channel = await GetRawAsync(rest, $"/channels/{general.Id}");
         Assert.Equal(olderPinRemains, channel.RootElement.TryGetProperty("last_pin_timestamp", out var lastPin));

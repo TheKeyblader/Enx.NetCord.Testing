@@ -40,7 +40,11 @@ internal sealed partial class FakeDiscordState
             }
 
             PurgeExpiredInvitesUnderLock(ReadClock());
-            return _invites.Values.Where(invite => invite.ChannelId == channel.Id).OrderBy(invite => invite.Ordinal).Select(DetailsOf).ToImmutableArray();
+            return _invites
+                .Values.Where(invite => invite.ChannelId == channel.Id)
+                .OrderBy(invite => invite.Ordinal)
+                .Select(DetailsOf)
+                .ToImmutableArray();
         }
     }
 
@@ -61,7 +65,11 @@ internal sealed partial class FakeDiscordState
             }
 
             PurgeExpiredInvitesUnderLock(ReadClock());
-            return _invites.Values.Where(invite => invite.GuildId == guild.Id).OrderBy(invite => invite.Ordinal).Select(DetailsOf).ToImmutableArray();
+            return _invites
+                .Values.Where(invite => invite.GuildId == guild.Id)
+                .OrderBy(invite => invite.Ordinal)
+                .Select(DetailsOf)
+                .ToImmutableArray();
         }
     }
 
@@ -104,8 +112,8 @@ internal sealed partial class FakeDiscordState
 
             if (!input.Unique)
             {
-                var similar = _invites.Values
-                    .Where(invite => IsSimilarInvite(invite, channel.Id, input))
+                var similar = _invites
+                    .Values.Where(invite => IsSimilarInvite(invite, channel.Id, input))
                     .OrderBy(invite => invite.Ordinal)
                     .FirstOrDefault();
                 if (similar is not null)
@@ -116,7 +124,16 @@ internal sealed partial class FakeDiscordState
 
             var code = NextInviteCode(now);
             var invite = new InviteEntity(
-                code, channel.GuildId!.Value, channel.Id, input.InviterId, input.MaxAge, input.MaxUses, input.Temporary, now, NextOrdinal())
+                code,
+                channel.GuildId!.Value,
+                channel.Id,
+                input.InviterId,
+                input.MaxAge,
+                input.MaxUses,
+                input.Temporary,
+                now,
+                NextOrdinal()
+            )
             {
                 TargetType = input.TargetType,
                 TargetUserId = input.TargetUserId,
@@ -143,9 +160,7 @@ internal sealed partial class FakeDiscordState
         lock (_gate)
         {
             PurgeExpiredInvitesUnderLock(ReadClock());
-            return _invites.TryGetValue(code, out var invite)
-                ? DetailsOf(invite)
-                : new StateFailure(StateFailureKind.UnknownInvite, 0);
+            return _invites.TryGetValue(code, out var invite) ? DetailsOf(invite) : new StateFailure(StateFailureKind.UnknownInvite, 0);
         }
     }
 
@@ -218,16 +233,16 @@ internal sealed partial class FakeDiscordState
     }
 
     // A live invite the new request may reuse: same channel, inviter and settings, still usable. Expired invites are already purged.
-    private static bool IsSimilarInvite(InviteEntity invite, ulong channelId, CreateInviteInput input)
-        => invite.ChannelId == channelId
-            && invite.InviterId == input.InviterId
-            && invite.MaxAge == input.MaxAge
-            && invite.MaxUses == input.MaxUses
-            && invite.Temporary == input.Temporary
-            && invite.TargetType == input.TargetType
-            && invite.TargetUserId == input.TargetUserId
-            && invite.TargetApplicationId == input.TargetApplicationId
-            && (invite.MaxUses == 0 || invite.Uses < invite.MaxUses);
+    private static bool IsSimilarInvite(InviteEntity invite, ulong channelId, CreateInviteInput input) =>
+        invite.ChannelId == channelId
+        && invite.InviterId == input.InviterId
+        && invite.MaxAge == input.MaxAge
+        && invite.MaxUses == input.MaxUses
+        && invite.Temporary == input.Temporary
+        && invite.TargetType == input.TargetType
+        && invite.TargetUserId == input.TargetUserId
+        && invite.TargetApplicationId == input.TargetApplicationId
+        && (invite.MaxUses == 0 || invite.Uses < invite.MaxUses);
 
     // Forgets the invites whose lifetime is over, without a fact: the docs announce a deleted invite, not an expired one, and the fake has no
     // timer to tell it on time (hypothesis, UR-088). Call only under the lock.
@@ -307,8 +322,8 @@ internal sealed partial class FakeDiscordState
         return new string(chars);
     }
 
-    private UserSnapshot? InviterOf(InviteEntity invite)
-        => invite.InviterId is { } inviterId && _users.TryGetValue(inviterId, out var user) ? user.ToSnapshot() : null;
+    private UserSnapshot? InviterOf(InviteEntity invite) =>
+        invite.InviterId is { } inviterId && _users.TryGetValue(inviterId, out var user) ? user.ToSnapshot() : null;
 
     private InviteDetails DetailsOf(InviteEntity invite)
     {
@@ -320,6 +335,7 @@ internal sealed partial class FakeDiscordState
             InviterOf(invite),
             invite.TargetUserId is { } targetId && _users.TryGetValue(targetId, out var target) ? target.ToSnapshot() : null,
             guild.MemberUserIds.Count,
-            PresenceCountUnderLock(guild));
+            PresenceCountUnderLock(guild)
+        );
     }
 }

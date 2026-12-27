@@ -21,9 +21,9 @@ internal static class AssertionTestSupport
         RouteBinding[] bindings =
         [
             RouteBinding.Of("GET /users/@me", _ => Ok("42", "bot")),
-            RouteBinding.Of(
-                PostMessage,
-                request => request.RouteParameters["channel_id"] == "200" ? DiscordError.MissingAccess() : Ok("1", "created")),
+            RouteBinding.Of(PostMessage, request =>
+                request.RouteParameters["channel_id"] == "200" ? DiscordError.MissingAccess() : Ok("1", "created")
+            ),
             RouteBinding.Of("DELETE /channels/{channel_id}/messages/{message_id}", _ => RestResult.NoContent()),
             RouteBinding.Of("PUT /channels/{channel_id}/messages/{message_id}/reactions/{emoji_name}/@me", _ => RestResult.NoContent()),
             RouteBinding.Of("GET /webhooks/{webhook_id}/{webhook_token}", _ => Ok("1", "webhook")),
@@ -39,7 +39,13 @@ internal static class AssertionTestSupport
     /// <param name="json">An optional JSON body.</param>
     /// <param name="query">An optional query string, with its <c>?</c>.</param>
     /// <returns>A task that completes when the request ended.</returns>
-    public static async Task SendAsync(RestClient rest, HttpMethod method, FormattableString route, string? json = null, string? query = null)
+    public static async Task SendAsync(
+        RestClient rest,
+        HttpMethod method,
+        FormattableString route,
+        string? json = null,
+        string? query = null
+    )
     {
         var ct = TestContext.Current.CancellationToken;
         try
@@ -60,6 +66,6 @@ internal static class AssertionTestSupport
         }
     }
 
-    private static RestResult Ok(string id, string username)
-        => RestResult.Ok(new TestUserDto(id, username), TestJsonContext.Default.TestUserDto);
+    private static RestResult Ok(string id, string username) =>
+        RestResult.Ok(new TestUserDto(id, username), TestJsonContext.Default.TestUserDto);
 }

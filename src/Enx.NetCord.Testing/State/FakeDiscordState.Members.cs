@@ -33,8 +33,8 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
-            return guild.MemberUserIds
-                .Where(userId => userId > after)
+            return guild
+                .MemberUserIds.Where(userId => userId > after)
                 .Order()
                 .Take(limit)
                 .Select(userId => DetailsOf(guild.Id, userId))
@@ -71,11 +71,13 @@ internal sealed partial class FakeDiscordState
     /// The prefix search of <see cref="SearchGuildMembers"/>, also the member list of the Gateway (<see cref="RequestGuildMembers"/>): the
     /// members whose username or nickname starts with <paramref name="query"/>, by ascending user ID. Call only under the lock.
     /// </summary>
-    private ImmutableArray<MemberDetails> SearchMembersUnderLock(GuildEntity guild, string query, int limit)
-        => guild.MemberUserIds
-            .Order()
-            .Where(userId => _users[userId].Username.StartsWith(query, StringComparison.OrdinalIgnoreCase)
-                || _members[(guild.Id, userId)].Nick?.StartsWith(query, StringComparison.OrdinalIgnoreCase) == true)
+    private ImmutableArray<MemberDetails> SearchMembersUnderLock(GuildEntity guild, string query, int limit) =>
+        guild
+            .MemberUserIds.Order()
+            .Where(userId =>
+                _users[userId].Username.StartsWith(query, StringComparison.OrdinalIgnoreCase)
+                || _members[(guild.Id, userId)].Nick?.StartsWith(query, StringComparison.OrdinalIgnoreCase) == true
+            )
             .Take(limit)
             .Select(userId => DetailsOf(guild.Id, userId))
             .ToImmutableArray();
@@ -102,8 +104,8 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
-            var matches = guild.MemberUserIds
-                .Select(userId => DetailsOf(guild.Id, userId))
+            var matches = guild
+                .MemberUserIds.Select(userId => DetailsOf(guild.Id, userId))
                 .Where(details => MatchesSearch(details, input))
                 .Select(details => (Key: (details.Member.JoinedAt.ToUnixTimeMilliseconds(), details.User.Id), Details: details))
                 .ToList();
@@ -116,9 +118,10 @@ internal sealed partial class FakeDiscordState
             else
             {
                 var position = (cursor.JoinedAtMilliseconds, cursor.UserId);
-                page = input.Direction == MemberSearchDirection.After
-                    ? matches.Where(match => match.Key.CompareTo(position) < 0).OrderByDescending(match => match.Key).Take(input.Limit)
-                    : matches.Where(match => match.Key.CompareTo(position) > 0).OrderBy(match => match.Key).Take(input.Limit).Reverse();
+                page =
+                    input.Direction == MemberSearchDirection.After
+                        ? matches.Where(match => match.Key.CompareTo(position) < 0).OrderByDescending(match => match.Key).Take(input.Limit)
+                        : matches.Where(match => match.Key.CompareTo(position) > 0).OrderBy(match => match.Key).Take(input.Limit).Reverse();
             }
 
             return new MemberSearchPage([.. page.Select(match => match.Details)], matches.Count);
@@ -150,9 +153,7 @@ internal sealed partial class FakeDiscordState
                 return access.Failure;
             }
 
-            return _bans.ContainsKey((guildId, userId))
-                ? new StateFailure(StateFailureKind.UserBanned, userId)
-                : true;
+            return _bans.ContainsKey((guildId, userId)) ? new StateFailure(StateFailureKind.UserBanned, userId) : true;
         }
     }
 
@@ -259,7 +260,8 @@ internal sealed partial class FakeDiscordState
                 }
             }
 
-            var voiceChanged = voice is not null
+            var voiceChanged =
+                voice is not null
                 && ((input.Mute is { } newMute && member.Mute != newMute) || (input.Deaf is { } newDeaf && member.Deaf != newDeaf));
             var changed = false;
             if (input.Nick.IsSet)
@@ -359,8 +361,8 @@ internal sealed partial class FakeDiscordState
     /// <param name="userId">The user ID.</param>
     /// <param name="roleId">The role ID.</param>
     /// <returns><see langword="true"/> when the member did not have the role, or the refusal.</returns>
-    internal StateResult<bool> AddMemberRole(StateCaller caller, ulong guildId, ulong userId, ulong roleId)
-        => ChangeMemberRole(caller, guildId, userId, roleId, give: true);
+    internal StateResult<bool> AddMemberRole(StateCaller caller, ulong guildId, ulong userId, ulong roleId) =>
+        ChangeMemberRole(caller, guildId, userId, roleId, give: true);
 
     /// <summary>
     /// Takes a role away from a member (<c>DELETE /guilds/{guild_id}/members/{user_id}/roles/{role_id}</c>), with the checks and the
@@ -371,8 +373,8 @@ internal sealed partial class FakeDiscordState
     /// <param name="userId">The user ID.</param>
     /// <param name="roleId">The role ID.</param>
     /// <returns><see langword="true"/> when the member had the role, or the refusal.</returns>
-    internal StateResult<bool> RemoveMemberRole(StateCaller caller, ulong guildId, ulong userId, ulong roleId)
-        => ChangeMemberRole(caller, guildId, userId, roleId, give: false);
+    internal StateResult<bool> RemoveMemberRole(StateCaller caller, ulong guildId, ulong userId, ulong roleId) =>
+        ChangeMemberRole(caller, guildId, userId, roleId, give: false);
 
     private StateResult<bool> ChangeMemberRole(StateCaller caller, ulong guildId, ulong userId, ulong roleId, bool give)
     {
@@ -495,12 +497,14 @@ internal sealed partial class FakeDiscordState
     private bool IsProtectedMember(GuildEntity guild, ulong userId) => userId == _botId || userId == guild.OwnerId;
 
     /// <summary>Whether the member owns the guild or is an administrator of it (<see cref="HasAdministratorUnderLock"/>): the members nobody can time out. Call only under the lock.</summary>
-    private bool IsOwnerOrAdministrator(GuildEntity guild, MemberEntity member)
-        => member.UserId == guild.OwnerId || HasAdministratorUnderLock(guild, member.RoleIds);
+    private bool IsOwnerOrAdministrator(GuildEntity guild, MemberEntity member) =>
+        member.UserId == guild.OwnerId || HasAdministratorUnderLock(guild, member.RoleIds);
 
     /// <summary>Whether <c>@everyone</c> or one of the given roles of the guild has the <c>ADMINISTRATOR</c> permission. Call only under the lock.</summary>
-    private bool HasAdministratorUnderLock(GuildEntity guild, IEnumerable<ulong> roleIds)
-        => roleIds.Append(guild.Id).Any(roleId => _roles.TryGetValue(roleId, out var role) && (role.Permissions & AdministratorPermission) != 0);
+    private bool HasAdministratorUnderLock(GuildEntity guild, IEnumerable<ulong> roleIds) =>
+        roleIds
+            .Append(guild.Id)
+            .Any(roleId => _roles.TryGetValue(roleId, out var role) && (role.Permissions & AdministratorPermission) != 0);
 
     /// <summary>
     /// The one check of what a new membership starts with, shared by <see cref="CreateUserAndMember"/> and <see cref="AddMember"/>, before

@@ -37,8 +37,8 @@ public static class RecordedGatewayFrameAssertions
         this IEnumerable<RecordedGatewayFrame> frames,
         string eventName,
         Func<RecordedGatewayFrame, bool>? predicate = null,
-        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null)
-        => AtLeastOne(frames, DispatchTarget(frames, eventName), predicate, predicateExpression);
+        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null
+    ) => AtLeastOne(frames, DispatchTarget(frames, eventName), predicate, predicateExpression);
 
     /// <summary>Asserts that exactly one dispatch of the event, satisfying the predicate, was written to a client.</summary>
     /// <param name="frames">Recorded frames, such as <see cref="DiscordRecording.GatewayFrames"/> or a slice of them; enumerated once.</param>
@@ -59,8 +59,8 @@ public static class RecordedGatewayFrameAssertions
         this IEnumerable<RecordedGatewayFrame> frames,
         string eventName,
         Func<RecordedGatewayFrame, bool>? predicate = null,
-        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null)
-        => ExactlyOne(frames, DispatchTarget(frames, eventName), predicate, predicateExpression);
+        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null
+    ) => ExactlyOne(frames, DispatchTarget(frames, eventName), predicate, predicateExpression);
 
     /// <summary>Asserts that no dispatch of the event, satisfying the predicate, was written to a client.</summary>
     /// <param name="frames">Recorded frames, such as <see cref="DiscordRecording.GatewayFrames"/> or a slice of them; enumerated once.</param>
@@ -83,8 +83,8 @@ public static class RecordedGatewayFrameAssertions
         this IEnumerable<RecordedGatewayFrame> frames,
         string eventName,
         Func<RecordedGatewayFrame, bool>? predicate = null,
-        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null)
-        => None(frames, DispatchTarget(frames, eventName), predicate, predicateExpression);
+        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null
+    ) => None(frames, DispatchTarget(frames, eventName), predicate, predicateExpression);
 
     /// <summary>Asserts that a client sent at least one frame of the opcode that satisfies the predicate.</summary>
     /// <param name="frames">Recorded frames, such as <see cref="DiscordRecording.GatewayFrames"/> or a slice of them; enumerated once.</param>
@@ -106,8 +106,8 @@ public static class RecordedGatewayFrameAssertions
         this IEnumerable<RecordedGatewayFrame> frames,
         GatewayOpcode opcode,
         Func<RecordedGatewayFrame, bool>? predicate = null,
-        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null)
-        => AtLeastOne(frames, SentTarget(frames, opcode), predicate, predicateExpression);
+        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null
+    ) => AtLeastOne(frames, SentTarget(frames, opcode), predicate, predicateExpression);
 
     /// <summary>Asserts that a client sent exactly one frame of the opcode that satisfies the predicate.</summary>
     /// <param name="frames">Recorded frames, such as <see cref="DiscordRecording.GatewayFrames"/> or a slice of them; enumerated once.</param>
@@ -129,8 +129,8 @@ public static class RecordedGatewayFrameAssertions
         this IEnumerable<RecordedGatewayFrame> frames,
         GatewayOpcode opcode,
         Func<RecordedGatewayFrame, bool>? predicate = null,
-        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null)
-        => ExactlyOne(frames, SentTarget(frames, opcode), predicate, predicateExpression);
+        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null
+    ) => ExactlyOne(frames, SentTarget(frames, opcode), predicate, predicateExpression);
 
     /// <summary>Asserts that a client sent no frame of the opcode that satisfies the predicate.</summary>
     /// <param name="frames">Recorded frames, such as <see cref="DiscordRecording.GatewayFrames"/> or a slice of them; enumerated once.</param>
@@ -151,8 +151,8 @@ public static class RecordedGatewayFrameAssertions
         this IEnumerable<RecordedGatewayFrame> frames,
         GatewayOpcode opcode,
         Func<RecordedGatewayFrame, bool>? predicate = null,
-        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null)
-        => None(frames, SentTarget(frames, opcode), predicate, predicateExpression);
+        [CallerArgumentExpression(nameof(predicate))] string? predicateExpression = null
+    ) => None(frames, SentTarget(frames, opcode), predicate, predicateExpression);
 
     // Order of checks: null arguments, event name or opcode, then enumeration, so that a wrong call consumes nothing.
     private static GatewayFrameTarget DispatchTarget(IEnumerable<RecordedGatewayFrame> frames, string eventName)
@@ -164,7 +164,8 @@ public static class RecordedGatewayFrameAssertions
         {
             throw new ArgumentException(
                 $"The event name '{eventName}' is not valid: write the name Discord sends in the `t` field, in upper snake case, such as MESSAGE_CREATE.",
-                nameof(eventName));
+                nameof(eventName)
+            );
         }
 
         return GatewayFrameTarget.Dispatched(eventName);
@@ -188,21 +189,26 @@ public static class RecordedGatewayFrameAssertions
             throw new ArgumentException(
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"The opcode {GatewayFrameAssertionMessage.Name(opcode)} is sent by Discord, never by a client, so no frame from a client can match it.{advice}"),
-                nameof(opcode));
+                    $"The opcode {GatewayFrameAssertionMessage.Name(opcode)} is sent by Discord, never by a client, so no frame from a client can match it.{advice}"
+                ),
+                nameof(opcode)
+            );
         }
 
         return GatewayFrameTarget.Sent(opcode);
     }
 
-    private static bool IsEventName(string name)
-        => name.Length > 0 && char.IsAsciiLetterUpper(name[0]) && name.All(static c => char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c) || c == '_');
+    private static bool IsEventName(string name) =>
+        name.Length > 0
+        && char.IsAsciiLetterUpper(name[0])
+        && name.All(static c => char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c) || c == '_');
 
     private static IReadOnlyList<RecordedGatewayFrame> AtLeastOne(
         IEnumerable<RecordedGatewayFrame> frames,
         GatewayFrameTarget target,
         Func<RecordedGatewayFrame, bool>? predicate,
-        string? predicateExpression)
+        string? predicateExpression
+    )
     {
         var examination = Examine(frames, target, predicate);
         if (examination.Matches.Count == 0)
@@ -217,7 +223,8 @@ public static class RecordedGatewayFrameAssertions
         IEnumerable<RecordedGatewayFrame> frames,
         GatewayFrameTarget target,
         Func<RecordedGatewayFrame, bool>? predicate,
-        string? predicateExpression)
+        string? predicateExpression
+    )
     {
         var examination = Examine(frames, target, predicate);
         if (examination.Matches.Count != 1)
@@ -232,7 +239,8 @@ public static class RecordedGatewayFrameAssertions
         IEnumerable<RecordedGatewayFrame> frames,
         GatewayFrameTarget target,
         Func<RecordedGatewayFrame, bool>? predicate,
-        string? predicateExpression)
+        string? predicateExpression
+    )
     {
         var examination = Examine(frames, target, predicate);
         if (examination.Matches.Count != 0)
@@ -241,7 +249,11 @@ public static class RecordedGatewayFrameAssertions
         }
     }
 
-    private static Examination Examine(IEnumerable<RecordedGatewayFrame> frames, GatewayFrameTarget target, Func<RecordedGatewayFrame, bool>? predicate)
+    private static Examination Examine(
+        IEnumerable<RecordedGatewayFrame> frames,
+        GatewayFrameTarget target,
+        Func<RecordedGatewayFrame, bool>? predicate
+    )
     {
         var examined = new List<RecordedGatewayFrame>();
         var isMatch = new List<bool>();
@@ -271,11 +283,13 @@ public static class RecordedGatewayFrameAssertions
         RequestExpectation expectation,
         Func<RecordedGatewayFrame, bool>? predicate,
         string? predicateExpression,
-        Examination examination)
+        Examination examination
+    )
     {
         var predicateText = predicate is null ? null : predicateExpression ?? "<predicate>";
         return new FakeDiscordAssertionException(
-            GatewayFrameAssertionMessage.Build(target, expectation, predicateText, examination.Examined, examination.IsMatch));
+            GatewayFrameAssertionMessage.Build(target, expectation, predicateText, examination.Examined, examination.IsMatch)
+        );
     }
 
     private sealed record Examination(List<RecordedGatewayFrame> Examined, List<bool> IsMatch, List<RecordedGatewayFrame> Matches);

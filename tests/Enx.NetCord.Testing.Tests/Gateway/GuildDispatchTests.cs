@@ -134,7 +134,8 @@ public sealed class GuildDispatchTests
         var other = discord.Seed.Guild("Other");
         var otherChannel = other.TextChannel("general");
         using var client = discord.CreateGatewayClient(
-            new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildUsers | GatewayIntents.GuildMessages });
+            new() { Intents = GatewayIntents.Guilds | GatewayIntents.GuildUsers | GatewayIntents.GuildMessages }
+        );
         var events = new ConcurrentQueue<string>();
         client.GuildDelete += args =>
         {
@@ -160,9 +161,7 @@ public sealed class GuildDispatchTests
         otherChannel.Message("elsewhere", other.Member("bob"));
         await discord.Gateway.FlushAsync(Ct);
 
-        Assert.Equal(
-            [$"delete {guild.Id} unavailable=False", $"remove {guild.Id} {discord.ApplicationId}", $"message {other.Id}"],
-            events);
+        Assert.Equal([$"delete {guild.Id} unavailable=False", $"remove {guild.Id} {discord.ApplicationId}", $"message {other.Id}"], events);
         Assert.False(client.Cache.Guilds.ContainsKey(guild.Id));
         Assert.True(client.Cache.Guilds.ContainsKey(other.Id));
     }
@@ -260,7 +259,11 @@ public sealed class GuildDispatchTests
 
         // Discord no longer sends APPLICATION_COMMAND_CREATE: creating the command sends nothing.
         var command = await client.Rest.CreateGuildApplicationCommandAsync(
-            discord.ApplicationId, guild.Id, new SlashCommandProperties("greet", "Say hello"), cancellationToken: Ct);
+            discord.ApplicationId,
+            guild.Id,
+            new SlashCommandProperties("greet", "Say hello"),
+            cancellationToken: Ct
+        );
         await discord.Gateway.FlushAsync(Ct);
         Assert.Equal(beforeCommand, client.SequenceNumber);
 
@@ -269,7 +272,8 @@ public sealed class GuildDispatchTests
             [
                 new ApplicationCommandGuildPermissionProperties(alice, ApplicationCommandGuildPermissionType.User, true),
                 new ApplicationCommandGuildPermissionProperties(moderators, ApplicationCommandGuildPermissionType.Role, false),
-            ]);
+            ]
+        );
         await discord.Gateway.FlushAsync(Ct);
 
         // The permissions sent one dispatch.
@@ -278,6 +282,7 @@ public sealed class GuildDispatchTests
         Assert.Equal((command.Id, discord.ApplicationId, guild.Id), (update.CommandId, update.ApplicationId, update.GuildId));
         Assert.Equal(
             [(moderators, ApplicationCommandGuildPermissionType.Role, false), (alice, ApplicationCommandGuildPermissionType.User, true)],
-            update.Permissions.Values.Select(p => (p.Id, p.Type, p.Permission)).OrderBy(p => p.Type));
+            update.Permissions.Values.Select(p => (p.Id, p.Type, p.Permission)).OrderBy(p => p.Type)
+        );
     }
 }

@@ -24,7 +24,15 @@ public sealed class ModifyGuildTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var updated = await rest.ModifyGuildAsync(guild.Id, o => { o.Name = "Renamed"; o.Description = "About us"; }, cancellationToken: Ct);
+        var updated = await rest.ModifyGuildAsync(
+            guild.Id,
+            o =>
+            {
+                o.Name = "Renamed";
+                o.Description = "About us";
+            },
+            cancellationToken: Ct
+        );
 
         Assert.Equal(("Renamed", "About us"), (updated.Name, updated.Description));
         var read = await rest.GetGuildAsync(guild.Id, cancellationToken: Ct);
@@ -60,7 +68,8 @@ public sealed class ModifyGuildTests
                 o.SystemChannelFlags = (SystemChannelFlags)3;
                 o.PremiumProgressBarEnabled = true;
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         var read = await rest.GetGuildAsync(guild.Id, cancellationToken: Ct);
         foreach (var guildRead in new[] { updated, read })
@@ -92,7 +101,8 @@ public sealed class ModifyGuildTests
                 o.Splash = Image(ImageFormat.Jpeg, 4);
                 o.Banner = Image(ImageFormat.Gif, 5);
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Matches("^[0-9a-f]{32}$", updated.IconHash!);
         Assert.Matches("^[0-9a-f]{32}$", updated.SplashHash!);
@@ -113,7 +123,15 @@ public sealed class ModifyGuildTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        await rest.ModifyGuildAsync(guild.Id, o => { o.Name = "Renamed"; o.VerificationLevel = VerificationLevel.Low; }, cancellationToken: Ct);
+        await rest.ModifyGuildAsync(
+            guild.Id,
+            o =>
+            {
+                o.Name = "Renamed";
+                o.VerificationLevel = VerificationLevel.Low;
+            },
+            cancellationToken: Ct
+        );
 
         var change = Assert.IsType<GuildUpdated>(Assert.Single(Drain(subscription)));
         Assert.Equal((guild.Id, "Renamed", 1), (change.Guild.Id, change.Guild.Name, change.Guild.Settings.VerificationLevel));
@@ -128,7 +146,15 @@ public sealed class ModifyGuildTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var same = await rest.ModifyGuildAsync(guild.Id, o => { o.Name = "Test"; o.AfkTimeout = 300; }, cancellationToken: Ct);
+        var same = await rest.ModifyGuildAsync(
+            guild.Id,
+            o =>
+            {
+                o.Name = "Test";
+                o.AfkTimeout = 300;
+            },
+            cancellationToken: Ct
+        );
         var none = await rest.ModifyGuildAsync(guild.Id, _ => { }, cancellationToken: Ct);
 
         Assert.Equal("Test", same.Name);
@@ -152,7 +178,8 @@ public sealed class ModifyGuildTests
                 o.Features = ["COMMUNITY"];
                 o.OwnerId = alice;
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
         var read = await rest.GetGuildAsync(guild.Id, cancellationToken: Ct);
 
         Assert.Empty(updated.Features);
@@ -170,15 +197,25 @@ public sealed class ModifyGuildTests
         var guild = discord.Seed.Guild("Test");
         var system = guild.TextChannel("system");
         using var rest = discord.CreateRestClient();
-        await rest.ModifyGuildAsync(guild.Id, o => { o.Description = "About"; o.SystemChannelId = system.Id; }, cancellationToken: Ct);
+        await rest.ModifyGuildAsync(
+            guild.Id,
+            o =>
+            {
+                o.Description = "About";
+                o.SystemChannelId = system.Id;
+            },
+            cancellationToken: Ct
+        );
 
         using var json = await ReadJsonAsync(
             rest.SendRequestAsync(
                 HttpMethod.Patch,
                 Json("""{"description":null,"system_channel_id":null,"icon":null}"""),
                 $"/guilds/{guild.Id}",
-                cancellationToken: Ct),
-            Ct);
+                cancellationToken: Ct
+            ),
+            Ct
+        );
 
         Assert.Equal(System.Text.Json.JsonValueKind.Null, json.RootElement.GetProperty("description").ValueKind);
         var read = await rest.GetGuildAsync(guild.Id, cancellationToken: Ct);
@@ -196,8 +233,12 @@ public sealed class ModifyGuildTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var tooShort = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildAsync(guild.Id, o => o.Name = "x", cancellationToken: Ct));
-        var tooLong = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildAsync(guild.Id, o => o.Name = new string('x', 101), cancellationToken: Ct));
+        var tooShort = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildAsync(guild.Id, o => o.Name = "x", cancellationToken: Ct)
+        );
+        var tooLong = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildAsync(guild.Id, o => o.Name = new string('x', 101), cancellationToken: Ct)
+        );
 
         foreach (var exception in new[] { tooShort, tooLong })
         {
@@ -218,12 +259,21 @@ public sealed class ModifyGuildTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var level = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildAsync(guild.Id, o => o.VerificationLevel = (VerificationLevel)9, cancellationToken: Ct));
-        var timeout = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildAsync(guild.Id, o => o.AfkTimeout = 61, cancellationToken: Ct));
-        var locale = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildAsync(guild.Id, o => o.PreferredLocale = "xx", cancellationToken: Ct));
-        var description = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildAsync(guild.Id, o => o.Description = new string('d', 301), cancellationToken: Ct));
-        var icon = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json("""{"icon":"not an image"}"""), $"/guilds/{guild.Id}", cancellationToken: Ct));
+        var level = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildAsync(guild.Id, o => o.VerificationLevel = (VerificationLevel)9, cancellationToken: Ct)
+        );
+        var timeout = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildAsync(guild.Id, o => o.AfkTimeout = 61, cancellationToken: Ct)
+        );
+        var locale = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildAsync(guild.Id, o => o.PreferredLocale = "xx", cancellationToken: Ct)
+        );
+        var description = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildAsync(guild.Id, o => o.Description = new string('d', 301), cancellationToken: Ct)
+        );
+        var icon = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json("""{"icon":"not an image"}"""), $"/guilds/{guild.Id}", cancellationToken: Ct)
+        );
 
         Assert.Equal("BASE_TYPE_CHOICES", Assert.Single(FieldErrors(level, "verification_level")).Code);
         Assert.Equal("Value must be one of (60, 300, 900, 1800, 3600).", Assert.Single(FieldErrors(timeout, "afk_timeout")).Message);
@@ -245,10 +295,26 @@ public sealed class ModifyGuildTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var unknown = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildAsync(guild.Id, o => { o.Name = "Renamed"; o.SystemChannelId = 424242; }, cancellationToken: Ct));
-        var otherGuild = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildAsync(guild.Id, o => o.RulesChannelId = elsewhere.Id, cancellationToken: Ct));
-        var textAsAfk = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildAsync(guild.Id, o => o.AfkChannelId = general.Id, cancellationToken: Ct));
-        var voiceAsSystem = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildAsync(guild.Id, o => o.SystemChannelId = voice.Id, cancellationToken: Ct));
+        var unknown = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildAsync(
+                guild.Id,
+                o =>
+                {
+                    o.Name = "Renamed";
+                    o.SystemChannelId = 424242;
+                },
+                cancellationToken: Ct
+            )
+        );
+        var otherGuild = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildAsync(guild.Id, o => o.RulesChannelId = elsewhere.Id, cancellationToken: Ct)
+        );
+        var textAsAfk = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildAsync(guild.Id, o => o.AfkChannelId = general.Id, cancellationToken: Ct)
+        );
+        var voiceAsSystem = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildAsync(guild.Id, o => o.SystemChannelId = voice.Id, cancellationToken: Ct)
+        );
 
         Assert.Equal("GUILD_CHANNEL_INVALID", Assert.Single(FieldErrors(unknown, "system_channel_id")).Code);
         Assert.Single(FieldErrors(otherGuild, "rules_channel_id"));
@@ -267,8 +333,12 @@ public sealed class ModifyGuildTests
         var elsewhere = discord.Seed.Guild("Elsewhere", withBot: false);
         using var rest = discord.CreateRestClient();
 
-        var unknown = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildAsync(424242, o => o.Name = "x2", cancellationToken: Ct));
-        var hidden = await Assert.ThrowsAsync<RestException>(() => rest.ModifyGuildAsync(elsewhere.Id, o => o.Name = "Hijacked", cancellationToken: Ct));
+        var unknown = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildAsync(424242, o => o.Name = "x2", cancellationToken: Ct)
+        );
+        var hidden = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyGuildAsync(elsewhere.Id, o => o.Name = "Hijacked", cancellationToken: Ct)
+        );
 
         AssertError(unknown, HttpStatusCode.NotFound, 10004);
         AssertError(hidden, HttpStatusCode.NotFound, 10004);
@@ -284,8 +354,9 @@ public sealed class ModifyGuildTests
         var guild = discord.Seed.Guild("Test");
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json("{nope"), $"/guilds/{guild.Id}", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json("{nope"), $"/guilds/{guild.Id}", cancellationToken: Ct)
+        );
 
         AssertError(exception, HttpStatusCode.BadRequest, 50109);
     }

@@ -81,8 +81,8 @@ public sealed class SeedPinTests
         Assert.Equal(2, MessageCount(discord, general.Id));
     }
 
-    private static int MessageCount(FakeDiscord discord, ulong channelId)
-        => discord.State.ListMessages(StateCaller.Fixture, channelId, limit: 100).Value.Length;
+    private static int MessageCount(FakeDiscord discord, ulong channelId) =>
+        discord.State.ListMessages(StateCaller.Fixture, channelId, limit: 100).Value.Length;
 
     [Fact]
     public async Task Pin_SeededPinThenPinThenRestPin_GivesStrictlyIncreasingPinTimes()
@@ -120,7 +120,9 @@ public sealed class SeedPinTests
         await rest.PinMessageAsync(general.Id, routed, cancellationToken: Ct);
 
         Assert.Equal(0, journalAfterSeed);
-        var systems = (await rest.GetMessagesAsync(general.Id).ToListAsync(Ct)).Where(message => message.Type == MessageType.MessagePinned).ToList();
+        var systems = (await rest.GetMessagesAsync(general.Id).ToListAsync(Ct))
+            .Where(message => message.Type == MessageType.MessagePinned)
+            .ToList();
         Assert.Equal(2, systems.Count);
         Assert.All(systems, system => Assert.Equal(discord.ApplicationId, system.Author.Id));
     }
@@ -136,7 +138,9 @@ public sealed class SeedPinTests
 
         general.Pin(rules, stranger);
 
-        var system = Assert.Single((await discord.CreateRestClient().GetMessagesAsync(general.Id).ToListAsync(Ct)), message => message.Type == MessageType.MessagePinned);
+        var system = Assert.Single((await discord.CreateRestClient().GetMessagesAsync(general.Id).ToListAsync(Ct)), message =>
+            message.Type == MessageType.MessagePinned
+        );
         Assert.Equal(stranger, system.Author.Id);
     }
 
@@ -181,7 +185,11 @@ public sealed class SeedPinTests
 
         Assert.Empty(discord.Recorded.Requests);
         var messages = await rest.GetMessagesAsync(dm.Id).ToListAsync(Ct);
-        var systems = messages.Where(message => message.Type == MessageType.MessagePinned).Select(message => message.Author.Id).Order().ToList();
+        var systems = messages
+            .Where(message => message.Type == MessageType.MessagePinned)
+            .Select(message => message.Author.Id)
+            .Order()
+            .ToList();
         Assert.Equal(new[] { discord.ApplicationId, alice }.Order(), systems);
     }
 

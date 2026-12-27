@@ -107,7 +107,9 @@ public sealed class MessageReactionsProjectionTests
 
         await rest.DeleteMessageAsync(general.Id, message.Id, cancellationToken: Ct);
 
-        var exception = await Assert.ThrowsAsync<RestException>(() => rest.GetMessageReactionsAsync(general.Id, message.Id, "👍").ToListAsync(Ct).AsTask());
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.GetMessageReactionsAsync(general.Id, message.Id, "👍").ToListAsync(Ct).AsTask()
+        );
         AssertError(exception, System.Net.HttpStatusCode.NotFound, 10008);
     }
 }

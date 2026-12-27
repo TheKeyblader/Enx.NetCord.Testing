@@ -120,7 +120,11 @@ internal sealed partial class FakeDiscordState
     /// <param name="guildId">The guild ID.</param>
     /// <param name="placements">The entries, in order.</param>
     /// <returns>All the roles of the guild, in creation order, or the refusal.</returns>
-    internal StateResult<ImmutableArray<RoleSnapshot>> UpdateRolePositions(StateCaller caller, ulong guildId, IReadOnlyList<RolePlacement> placements)
+    internal StateResult<ImmutableArray<RoleSnapshot>> UpdateRolePositions(
+        StateCaller caller,
+        ulong guildId,
+        IReadOnlyList<RolePlacement> placements
+    )
     {
         ArgumentNullException.ThrowIfNull(placements);
         var entries = placements.ToArray(); // copy: the caller's list may change under us

@@ -16,22 +16,30 @@ namespace Enx.NetCord.Testing.Tests.Rest.Messages;
 /// </summary>
 public sealed class MessageContentRestTests
 {
-    private static FakeDiscord WithoutContentIntent()
-        => FakeDiscord.Create(new FakeDiscordOptions { PrivilegedIntents = GatewayIntents.GuildUsers | GatewayIntents.GuildPresences });
+    private static FakeDiscord WithoutContentIntent() =>
+        FakeDiscord.Create(new FakeDiscordOptions { PrivilegedIntents = GatewayIntents.GuildUsers | GatewayIntents.GuildPresences });
 
     // A message that has every field the intent protects (no route creates one with all of them, the state does).
     private static ulong Full(FakeDiscord discord, ulong channelId, ulong authorId, string content = "secret", bool poll = true)
     {
         using var components = JsonDocument.Parse(
-            """[{"type":1,"id":1,"components":[{"type":2,"id":2,"style":1,"label":"Go","custom_id":"go"}]}]""");
-        return discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(
-            channelId,
-            authorId,
-            content,
-            Embeds: [new EmbedValue("Title", null, null, null, null, null, null, null, null, [])],
-            Attachments: [new NewAttachment("a.txt", 3)],
-            Components: components.RootElement.Clone(),
-            Poll: poll ? new PollInput("Q", [new PollAnswerInput("A", null)], 24, false, 1) : null)).ValueOrThrow().Id;
+            """[{"type":1,"id":1,"components":[{"type":2,"id":2,"style":1,"label":"Go","custom_id":"go"}]}]"""
+        );
+        return discord
+            .State.CreateMessage(
+                StateCaller.Fixture,
+                new CreateMessageInput(
+                    channelId,
+                    authorId,
+                    content,
+                    Embeds: [new EmbedValue("Title", null, null, null, null, null, null, null, null, [])],
+                    Attachments: [new NewAttachment("a.txt", 3)],
+                    Components: components.RootElement.Clone(),
+                    Poll: poll ? new PollInput("Q", [new PollAnswerInput("A", null)], 24, false, 1) : null
+                )
+            )
+            .ValueOrThrow()
+            .Id;
     }
 
     private static void AssertHidden(RestMessage message)
@@ -51,8 +59,8 @@ public sealed class MessageContentRestTests
         Assert.Single(message.Components);
     }
 
-    private static MessageProperties ForwardOf(ulong channelId, ulong messageId)
-        => new() { MessageReference = MessageReferenceProperties.Forward(channelId, messageId) };
+    private static MessageProperties ForwardOf(ulong channelId, ulong messageId) =>
+        new() { MessageReference = MessageReferenceProperties.Forward(channelId, messageId) };
 
     [Fact]
     [Parity("message-content")]
@@ -151,8 +159,17 @@ public sealed class MessageContentRestTests
         async Task<(ulong, string, ulong)> ReplyToTheBotAsync()
         {
             var own = await rest.SendMessageAsync(general.Id, "question", cancellationToken: Ct);
-            var reply = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(
-                general.Id, alice, "answer", Reference: new MessageReferenceInput(own.Id, null, FailIfNotExists: true))).ValueOrThrow();
+            var reply = discord
+                .State.CreateMessage(
+                    StateCaller.Fixture,
+                    new CreateMessageInput(
+                        general.Id,
+                        alice,
+                        "answer",
+                        Reference: new MessageReferenceInput(own.Id, null, FailIfNotExists: true)
+                    )
+                )
+                .ValueOrThrow();
             return (general.Id, "answer", reply.Id);
         }
     }
@@ -171,7 +188,8 @@ public sealed class MessageContentRestTests
         var reply = await rest.SendMessageAsync(
             general.Id,
             new MessageProperties { Content = "answer", MessageReference = MessageReferenceProperties.Reply(original) },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Equal("answer", reply.Content);
         AssertHidden(reply.ReferencedMessage!);
@@ -187,8 +205,16 @@ public sealed class MessageContentRestTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         var original = Full(discord, general.Id, guild.Member("bob"));
-        var reply = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(
-            general.Id, alice, $"see <@{discord.ApplicationId}>", Reference: new MessageReferenceInput(original, null, FailIfNotExists: true)))
+        var reply = discord
+            .State.CreateMessage(
+                StateCaller.Fixture,
+                new CreateMessageInput(
+                    general.Id,
+                    alice,
+                    $"see <@{discord.ApplicationId}>",
+                    Reference: new MessageReferenceInput(original, null, FailIfNotExists: true)
+                )
+            )
             .ValueOrThrow();
         using var rest = discord.CreateRestClient();
 
@@ -243,8 +269,16 @@ public sealed class MessageContentRestTests
         var general = guild.TextChannel("general");
         var alice = guild.Member("alice");
         var original = Full(discord, general.Id, alice, poll: false);
-        var forward = discord.State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(
-            general.Id, alice, string.Empty, Reference: new MessageReferenceInput(original, general.Id, true, FakeDiscordState.ForwardReferenceType)))
+        var forward = discord
+            .State.CreateMessage(
+                StateCaller.Fixture,
+                new CreateMessageInput(
+                    general.Id,
+                    alice,
+                    string.Empty,
+                    Reference: new MessageReferenceInput(original, general.Id, true, FakeDiscordState.ForwardReferenceType)
+                )
+            )
             .ValueOrThrow();
         using var rest = discord.CreateRestClient();
 
@@ -270,8 +304,9 @@ public sealed class MessageContentRestTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(archive.Id, ForwardOf(general.Id, original), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(archive.Id, ForwardOf(general.Id, original), cancellationToken: Ct)
+        );
 
         AssertError(exception, System.Net.HttpStatusCode.Forbidden, 160014);
         Assert.Equal("You cannot forward a message whose content you cannot read", exception.Error!.Message);
@@ -315,12 +350,15 @@ public sealed class MessageContentRestTests
         await using var discord = WithoutContentIntent();
         var guild = discord.Seed.Guild("Test");
         var general = guild.TextChannel("general");
-        var system = discord.State.CreateMessage(
-            StateCaller.Fixture, new CreateMessageInput(general.Id, guild.Member("alice"), string.Empty, Type: 7)).ValueOrThrow().Id;
+        var system = discord
+            .State.CreateMessage(StateCaller.Fixture, new CreateMessageInput(general.Id, guild.Member("alice"), string.Empty, Type: 7))
+            .ValueOrThrow()
+            .Id;
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendMessageAsync(general.Id, ForwardOf(general.Id, system), cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendMessageAsync(general.Id, ForwardOf(general.Id, system), cancellationToken: Ct)
+        );
 
         AssertError(exception, System.Net.HttpStatusCode.BadRequest, 50021);
     }

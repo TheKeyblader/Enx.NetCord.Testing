@@ -146,7 +146,8 @@ public sealed class CurrentUserRoutesTests
                 o.Avatar = Image(ImageFormat.Png, 1, 2, 3);
                 o.Banner = Image(ImageFormat.Gif, 4, 5, 6);
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Matches("^[0-9a-f]{32}$", updated.AvatarHash!);
         Assert.Matches("^a_[0-9a-f]{32}$", updated.BannerHash!);
@@ -163,7 +164,8 @@ public sealed class CurrentUserRoutesTests
                 o.Avatar = ImageProperties.Empty;
                 o.Banner = ImageProperties.Empty;
             },
-            cancellationToken: Ct);
+            cancellationToken: Ct
+        );
 
         Assert.Null(cleared.AvatarHash);
         Assert.Null(cleared.BannerHash);
@@ -181,7 +183,11 @@ public sealed class CurrentUserRoutesTests
         var updated = await rest.ModifyCurrentUserAsync(o => o.Avatar = Image(ImageFormat.Jpeg, 7, 8, 9), cancellationToken: Ct);
 
         Assert.Matches("^[0-9a-f]{32}$", updated.AvatarHash!);
-        Assert.StartsWith("data:image/jpg;base64,", discord.Recorded.Requests[^1].RequestBody!.Value.GetProperty("avatar").GetString(), StringComparison.Ordinal);
+        Assert.StartsWith(
+            "data:image/jpg;base64,",
+            discord.Recorded.Requests[^1].RequestBody!.Value.GetProperty("avatar").GetString(),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -211,8 +217,9 @@ public sealed class CurrentUserRoutesTests
         using var rest = discord.CreateRestClient();
         using var subscription = discord.State.SubscribeGateway();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.ModifyCurrentUserAsync(o => o.Username = username, cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.ModifyCurrentUserAsync(o => o.Username = username, cancellationToken: Ct)
+        );
 
         var error = Assert.Single(FieldErrors(exception, "username"));
         Assert.Equal("BASE_TYPE_BAD_LENGTH", error.Code);
@@ -242,12 +249,14 @@ public sealed class CurrentUserRoutesTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(
                 HttpMethod.Patch,
                 Json("""{"username":5,"avatar":"not-an-image","banner":7}"""),
                 $"/users/@me",
-                cancellationToken: Ct));
+                cancellationToken: Ct
+            )
+        );
 
         Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(exception, "username")).Code);
         Assert.Equal("BASE_TYPE_BAD_TYPE", Assert.Single(FieldErrors(exception, "banner")).Code);
@@ -262,8 +271,9 @@ public sealed class CurrentUserRoutesTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json("""{"avatar":"not-an-image"}"""), $"/users/@me", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json("""{"avatar":"not-an-image"}"""), $"/users/@me", cancellationToken: Ct)
+        );
 
         Assert.Equal("IMAGE_INVALID", Assert.Single(FieldErrors(exception, "avatar")).Code);
     }
@@ -276,8 +286,9 @@ public sealed class CurrentUserRoutesTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json("[]"), $"/users/@me", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json("[]"), $"/users/@me", cancellationToken: Ct)
+        );
 
         Assert.Equal(50035, exception.Error!.Code);
         Assert.Equal("MODEL_TYPE_CONVERT", Assert.Single(Assert.IsType<RestErrorDetailGroup>(exception.Error.Error).Errors).Code);
@@ -291,8 +302,9 @@ public sealed class CurrentUserRoutesTests
         await using var discord = FakeDiscord.Create();
         using var rest = discord.CreateRestClient();
 
-        var exception = await Assert.ThrowsAsync<RestException>(
-            () => rest.SendRequestAsync(HttpMethod.Patch, Json("{not json"), $"/users/@me", cancellationToken: Ct));
+        var exception = await Assert.ThrowsAsync<RestException>(() =>
+            rest.SendRequestAsync(HttpMethod.Patch, Json("{not json"), $"/users/@me", cancellationToken: Ct)
+        );
 
         Assert.Equal(HttpStatusCode.BadRequest, exception.StatusCode);
         Assert.Equal(50109, exception.Error!.Code);
